@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -111,11 +111,14 @@ function AlertBannerCard({
   hideAfterMs: number;
   onDismiss: () => void;
 }) {
+  const router = useRouter();
   const [dragY, setDragY] = useState(0);
   const [motion, setMotion] = useState<BannerMotion>("enter");
   const startRef = useRef<{ y: number; t: number } | null>(null);
+  const dragYRef = useRef(0);
   const swipedRef = useRef(false);
   const dismissingRef = useRef(false);
+  const navigatedRef = useRef(false);
   const autoHideTimerRef = useRef<number | null>(null);
 
   const clearAutoHideTimer = useCallback(() => {
@@ -149,34 +152,56 @@ function AlertBannerCard({
     return clearAutoHideTimer;
   }, [hideAfterMs, finishDismiss, clearAutoHideTimer]);
 
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const goToAlert = useCallback(() => {
+    if (dismissingRef.current || navigatedRef.current) return;
+    navigatedRef.current = true;
+    router.push(href);
+  }, [href, router]);
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLAnchorElement>) => {
     if (motion === "exit") return;
     startRef.current = { y: e.clientY, t: Date.now() };
+    dragYRef.current = 0;
     swipedRef.current = false;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    navigatedRef.current = false;
+    // 탭은 capture 없이 두어 Link 클릭이 살게 함. 스와이프 시작 후에만 capture.
   };
 
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (e: ReactPointerEvent<HTMLAnchorElement>) => {
     if (!startRef.current || motion === "exit") return;
-    const dy = e.clientY - startRef.current.y;
-    if (Math.abs(dy) > TAP_SLOP_PX) swipedRef.current = true;
-    setDragY(Math.min(0, dy));
+    const dy = Math.min(0, e.clientY - startRef.current.y);
+    dragYRef.current = dy;
+    if (Math.abs(dy) > TAP_SLOP_PX) {
+      swipedRef.current = true;
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+    }
+    setDragY(dy);
   };
 
-  const onPointerEnd = () => {
+  const onPointerEnd = (e: ReactPointerEvent<HTMLAnchorElement>) => {
     if (!startRef.current || motion === "exit") return;
-    const dy = dragY;
+    const dy = dragYRef.current;
+    const wasSwipe = swipedRef.current;
     const elapsed = Math.max(Date.now() - startRef.current.t, 1);
     const velocity = -dy / elapsed;
     startRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
 
     if (dy < -SWIPE_DISMISS_PX || velocity > 0.45) {
+      dragYRef.current = 0;
       setDragY(0);
       finishDismiss();
       return;
     }
 
+    dragYRef.current = 0;
     setDragY(0);
+    // 먼저 온 알람(href = pickAlertBannerHref)으로 이동
+    if (!wasSwipe) goToAlert();
   };
 
   const motionClass =
@@ -198,16 +223,18 @@ function AlertBannerCard({
         motionClass,
       ].join(" ")}
       style={dragStyle}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerEnd}
-      onPointerCancel={onPointerEnd}
     >
       <Link
         href={href}
         className="flex w-full items-center gap-2 rounded-2xl border border-[#3182F6]/30 bg-[#3182F6] px-3.5 py-2.5 text-[13px] font-bold leading-snug text-white shadow-[0_12px_32px_rgba(15,23,42,0.28)] ring-1 ring-black/5 active:scale-[0.99] transition-transform"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
         onClick={(e) => {
-          if (swipedRef.current) e.preventDefault();
+          e.preventDefault();
+          if (swipedRef.current || dismissingRef.current) return;
+          goToAlert();
         }}
       >
         <span className="shrink-0 text-[15px]" aria-hidden>
