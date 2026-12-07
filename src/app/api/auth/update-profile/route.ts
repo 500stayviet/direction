@@ -30,6 +30,33 @@ async function syncCreatorDisplayName(
     .eq("user_id", userId);
 }
 
+async function syncCreatorAgencySnapshots(
+  admin: AdminClient,
+  userId: string,
+  shopName: string,
+  phone: string
+) {
+  const tables = ["customers", "listed_properties"] as const;
+  for (const table of tables) {
+    const { data: rows } = await admin
+      .from(table)
+      .select("id, payload")
+      .eq("created_by", userId)
+      .not("id", "like", DEMO_ENTITY_ID_LIKE);
+    for (const row of rows ?? []) {
+      const payload = (row.payload ?? {}) as Record<string, unknown>;
+      const next: Record<string, unknown> = { ...payload };
+      if (shopName && shopName !== "현장동선") next.createdByShopName = shopName;
+      if (phone) next.createdByPhone = phone;
+      await admin
+        .from(table)
+        .update({ payload: next })
+        .eq("id", row.id)
+        .eq("user_id", userId);
+    }
+  }
+}
+
 async function __POST_handler(request: Request) {
   try {
     const body = (await request.json()) as {
@@ -146,6 +173,7 @@ async function __POST_handler(request: Request) {
 
     try {
       await syncCreatorDisplayName(admin, userId, name);
+      await syncCreatorAgencySnapshots(admin, userId, shopName, phone);
     } catch {
       /* 프로필은 저장됨. 공유자 표시 동기화 실패는 다음 저장·조회에서 보정 */
     }

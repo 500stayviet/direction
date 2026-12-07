@@ -30,6 +30,9 @@ async function __POST_handler(request: Request) {
     }
 
     const auth = await getAuthUserFromToken(getBearerToken(request));
+    if (!auth) {
+      return NextResponse.json({ ok: true, skipped: true });
+    }
 
     const raw: NaviMeetingRawPayload = buildNaviMeetingRawPayload(schedule);
     const parsed = buildNaviMeetingParsedPayload(raw);
@@ -38,7 +41,7 @@ async function __POST_handler(request: Request) {
     const admin = createAdminClient();
     const { error } = await admin.from("navi_meeting_parse_samples").upsert(
       {
-        user_id: auth?.user.id ?? null,
+        user_id: auth.user.id,
         schedule_id: schedule.id,
         raw_payload: raw,
         parsed,

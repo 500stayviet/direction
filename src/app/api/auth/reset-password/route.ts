@@ -11,8 +11,14 @@ import {
 
 async function findAuthUserByUsername(
   admin: ReturnType<typeof createAdminClient>,
-  username: string
+  username: string,
+  knownUserId?: string
 ) {
+  // profiles에서 id를 이미 알고 있으면 단건 조회로 대체 (listUsers 전체 순회 회피)
+  if (knownUserId) {
+    const { data, error } = await admin.auth.admin.getUserById(knownUserId);
+    if (!error && data.user) return data.user;
+  }
   const email = usernameToEmail(username);
   let page = 1;
   for (;;) {
@@ -107,7 +113,11 @@ async function __POST_handler(request: Request) {
       .eq("username", username)
       .maybeSingle();
 
-    const authUser = await findAuthUserByUsername(admin, username);
+    const authUser = await findAuthUserByUsername(
+      admin,
+      username,
+      profile?.id as string | undefined
+    );
     const userId = (profile?.id as string | undefined) ?? authUser?.id;
     if (!userId) {
       await recordResetFailure(admin, username, ip);

@@ -38,6 +38,9 @@ async function __POST_handler(request: Request) {
     }
 
     const auth = await getAuthUserFromToken(getBearerToken(request));
+    if (!auth) {
+      return NextResponse.json({ ok: true, skipped: true });
+    }
     const parsed = body.parsed ?? {};
     const missingFields = Array.isArray(body.missingFields)
       ? body.missingFields.filter((v) => typeof v === "string")
@@ -45,7 +48,7 @@ async function __POST_handler(request: Request) {
 
     const admin = createAdminClient();
     const { error } = await admin.from("intake_parse_samples").insert({
-      user_id: auth?.user.id ?? null,
+      user_id: auth.user.id,
       kind,
       source,
       raw_text: rawText,
