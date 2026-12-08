@@ -39,6 +39,8 @@ export type CustomerValidationInput = {
   depositSingle: boolean;
   /** 월세에서 `보증금 없음`(최소 0원)을 명시했는지. 초안 상태로, 초기값 0·공란과 구분한다 */
   depositNone?: boolean;
+  /** 범위의 `까지`를 명시적 0으로 입력했는지(공란과 구분) */
+  depositToNone?: boolean;
   monthlyRent: number;
   monthlyRentTo: number;
   monthlyRentSingle: boolean;
@@ -137,8 +139,10 @@ export function getMissingCustomerFields(
   if (!noDeposit && (!input.deposit || input.deposit <= 0)) missing.push("deposit");
   if (!input.depositSingle) {
     if (noDeposit) {
-      // 0~양수 범위 또는 0~0(무보증만). 상한은 최소값 이상이어야 한다.
-      if (!(input.depositTo >= 0)) missing.push("depositTo");
+      // 0~양수 범위 또는 명시적 0~0(무보증만). 상한 공란은 미입력이다.
+      if (!(input.depositTo > 0) && !(input.depositTo === 0 && input.depositToNone === true)) {
+        missing.push("depositTo");
+      }
     } else if (!input.depositTo || input.depositTo <= 0) missing.push("depositTo");
     else if (input.depositTo < input.deposit) missing.push("depositTo");
   }

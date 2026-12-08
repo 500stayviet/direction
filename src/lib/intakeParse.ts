@@ -3636,6 +3636,7 @@ export function applyIntakeToCustomer(
   if (parsed.deposit && parsed.deposit > 0) {
     next.deposit = parsed.deposit;
     next.depositNone = false;
+    next.depositToNone = false;
     if (parsed.depositTo && parsed.depositTo !== parsed.deposit) {
       next.depositTo = parsed.depositTo;
       next.depositSingle = false;
@@ -3652,9 +3653,11 @@ export function applyIntakeToCustomer(
     if (parsed.depositTo && parsed.depositTo > 0) {
       next.depositTo = parsed.depositTo;
       next.depositSingle = false;
+      next.depositToNone = false;
     } else {
       next.depositTo = 0;
       next.depositSingle = true;
+      next.depositToNone = true;
     }
     next.insuranceNeeded = "";
   }

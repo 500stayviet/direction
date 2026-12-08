@@ -40,6 +40,8 @@ export type CustomerFormDraft = {
    * 초기값 0·공란은 미입력이므로 false로 둔다.
    */
   depositNone: boolean;
+  /** 범위 입력의 `까지` 경계를 명시적 0으로 입력했는지(공란과 구분). 초안 전용 */
+  depositToNone: boolean;
   monthlyRent: number;
   monthlyRentTo: number;
   monthlyRentSingle: boolean;
@@ -148,6 +150,10 @@ export function createCustomerFormDraft(
     ),
     // 저장된 무보증 월세(보증금 0)는 다시 편집할 때 명시한 값으로 본다.
     depositNone: initial?.dealType === "월세" && initial.deposit === 0,
+    depositToNone:
+      initial?.dealType === "월세" &&
+      (initial.depositTo ?? initial.deposit ?? 0) === 0 &&
+      initial.deposit === 0,
     monthlyRent,
     monthlyRentTo: initial?.monthlyRentTo ?? initial?.monthlyRent ?? 0,
     monthlyRentSingle: initialMoneySingle(
@@ -185,6 +191,7 @@ export function customerFormHasContent(draft: CustomerFormDraft): boolean {
       draft.notes.trim() ||
       draft.deposit > 0 ||
       draft.depositNone ||
+      draft.depositToNone ||
       draft.preferredDongs.length > 0
   );
 }
@@ -221,6 +228,11 @@ export function applyCustomerDealType(
     // 거래 유형을 바꾸면 무보증 확정은 다시 선택하게 한다(월세 유지이고 보증금이 그대로 0일 때만 유지).
     depositNone:
       next === "월세" && prev === "월세" && draft.depositNone && money.deposit === 0,
+    depositToNone:
+      next === "월세" &&
+      prev === "월세" &&
+      draft.depositToNone &&
+      money.depositTo === 0,
     monthlyRent: money.monthlyRent,
     monthlyRentTo: money.monthlyRentTo,
     ...(isDealMoneyCleared(money)
@@ -237,11 +249,18 @@ export function applyCustomerDepositNone(
   draft: CustomerFormDraft,
   on: boolean
 ): CustomerFormDraft {
-  if (!on) return { ...draft, depositNone: false };
+  if (!on) {
+    return {
+      ...draft,
+      depositNone: false,
+      depositToNone: draft.depositSingle ? false : draft.depositToNone,
+    };
+  }
   if (draft.dealType !== "월세") return draft;
   return {
     ...draft,
     depositNone: true,
+    depositToNone: draft.depositSingle ? true : draft.depositToNone,
     deposit: 0,
     depositTo: draft.depositSingle ? 0 : draft.depositTo,
     insuranceNeeded: "",
@@ -305,4 +324,29 @@ export function applyCustomerRoomType(
     nextDraft.usableArea = undefined;
   }
   return nextDraft;
+}
+
+/**
+ * 보증금 숫자 입력 한 번을 초안에 반영한다. 월세에서만 공란과 명시적 0을 구분한다.
+ * - `from`(단일 입력 포함): 명시적 0이면 무보증 확정, 공란 삭제·양수·다른 거래는 해제. 단일이면 상한도 함께.
+ * - `to`: 범위 `까지` 경계만 갱신한다.
+ */
+export function applyCustomerDepositInput(
+  draft: CustomerFormDraft,
+  boundary: "from" | "to",
+  value: number,
+  explicitZero: boolean
+): CustomerFormDraft {
+  const zero = draft.dealType === "월세" && explicitZero && value === 0;
+  if (boundary === "to") {
+    return { ...draft, depositTo: value, depositToNone: zero };
+  }
+  return {
+    ...draft,
+    deposit: value,
+    depositNone: zero,
+    ...(draft.depositSingle ? { depositTo: value, depositToNone: zero } : {}),
+    // 무보증은 보험 대상이 아니므로 응답을 비운다
+    ...(zero ? { insuranceNeeded: "" as const } : {}),
+  };
 }

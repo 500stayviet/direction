@@ -195,6 +195,7 @@ export function CustomerRegistrationFlow({
       depositTo: draft.depositTo,
       depositSingle: draft.depositSingle,
       depositNone: draft.depositNone,
+      depositToNone: draft.depositToNone,
       monthlyRent: draft.monthlyRent,
       monthlyRentTo: draft.monthlyRentTo,
       monthlyRentSingle: draft.monthlyRentSingle,

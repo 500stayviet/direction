@@ -15,46 +15,26 @@ export function ManAmountInput({
   placeholder,
   hint,
   unitHint,
-  noneChip,
+  zeroMode,
 }: {
   label: string;
   value: number;
-  onChange: (value: number) => void;
+  /** 두 번째 인자: 월세 보증금 전용(zeroMode)에서 사용자가 숫자 0을 직접 입력했는지. 공란이면 false */
+  onChange: (value: number, explicitZero: boolean) => void;
   required?: boolean;
   invalid?: boolean;
   placeholder?: string;
   hint?: string;
   unitHint?: string;
-  /** 명시적 `보증금 없음`(0원) 선택 상태. 칩을 누르면 선택을 해제하고 다시 입력한다 */
-  noneChip?: { label: string; onClear: () => void };
+  /**
+   * 월세 보증금 전용 — 공란과 명시적 0을 구별한다. active가 true이고 값이 0이면 `0원`으로 표시하며,
+   * 다시 눌러 수정할 수 있다.
+   */
+  zeroMode?: { active: boolean };
 }) {
   const [focused, setFocused] = useState(false);
-  const showChip = value > 0 && !focused && !invalid;
-
-  if (noneChip && value === 0) {
-    return (
-      <Field
-        label={label}
-        required={required}
-        invalid={invalid}
-        hint={hint}
-        unitHint={unitHint}
-      >
-        <button
-          type="button"
-          onClick={noneChip.onClear}
-          data-testid="deposit-none-chip"
-          className={[
-            "flex h-[36px] min-h-[36px] w-full items-center justify-center rounded-xl px-3.5 text-[16px]",
-            controlStatusClass({ filled: true }),
-            "active:scale-95 transition-all duration-150",
-          ].join(" ")}
-        >
-          {noneChip.label}
-        </button>
-      </Field>
-    );
-  }
+  const explicitZero = zeroMode?.active === true && value === 0;
+  const showChip = (value > 0 || explicitZero) && !focused && !invalid;
 
   if (showChip) {
     return (
@@ -68,13 +48,14 @@ export function ManAmountInput({
         <button
           type="button"
           onClick={() => setFocused(true)}
+          data-testid={explicitZero ? "deposit-zero-chip" : undefined}
           className={[
             "flex h-[36px] min-h-[36px] w-full items-center justify-center rounded-xl px-3.5 text-[16px]",
             controlStatusClass({ filled: true }),
             "active:scale-95 transition-all duration-150",
           ].join(" ")}
         >
-          {formatManReadable(value)}
+          {explicitZero ? "0원" : formatManReadable(value)}
         </button>
       </Field>
     );
@@ -90,13 +71,18 @@ export function ManAmountInput({
       type="text"
       inputMode="numeric"
       autoFocus={focused}
-      value={value || ""}
+      value={explicitZero ? "0" : value || ""}
       placeholder={placeholder}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onChange={(e) => {
         const raw = e.target.value.replace(/[^\d]/g, "");
-        onChange(raw === "" ? 0 : Number(raw) || 0);
+        if (raw === "") {
+          onChange(0, false);
+          return;
+        }
+        const n = Number(raw) || 0;
+        onChange(n, zeroMode !== undefined && n === 0);
       }}
     />
   );

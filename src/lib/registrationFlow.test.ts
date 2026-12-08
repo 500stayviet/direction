@@ -40,6 +40,7 @@ import { getMissingRequiredFields } from "./propertyValidation.ts";
 import {
   applyCustomerDealType,
   applyCustomerDepositNone,
+  applyCustomerDepositInput,
   createCustomerFormDraft,
 } from "./customerFormDraft.ts";
 import { createEmptyProperty } from "./constants.ts";
@@ -984,6 +985,35 @@ describe("무보증 월세 검증·확인 화면", () => {
     // 전세 0은 계속 미입력
     const jeonse0 = { ...base, dealType: "전세" as const, depositNone: true };
     assert.equal(getMissingCustomerFields(customerValidationInputFromDraft(jeonse0)).includes("deposit"), true);
+  });
+
+  it("고객 보증금 입력: 공란→0→삭제, 범위 경계, 거래 전환을 구분한다", () => {
+    const base = { ...createCustomerFormDraft(), dealType: "월세" as const, roomType: "원룸" as const };
+    const missing = (d: typeof base) => getMissingCustomerFields(customerValidationInputFromDraft(d));
+    // 공란은 미입력
+    assert.equal(missing(base).includes("deposit"), true);
+    // 숫자 0 직접 입력 → 명시적 0(통과)
+    const zero = applyCustomerDepositInput(base, "from", 0, true);
+    assert.equal(zero.depositNone, true);
+    assert.equal(missing(zero).includes("deposit"), false);
+    // 삭제(공란) → 다시 미입력
+    const cleared = applyCustomerDepositInput(zero, "from", 0, false);
+    assert.equal(cleared.depositNone, false);
+    assert.equal(missing(cleared).includes("deposit"), true);
+    // 양수 입력은 확정을 해제
+    assert.equal(applyCustomerDepositInput(zero, "from", 1000, false).depositNone, false);
+    // 범위: 부터 0 + 까지 공란 → 까지 미입력, 까지 명시적 0 → 통과, 까지 양수 → 통과
+    const range = { ...applyCustomerDepositInput({ ...base, depositSingle: false }, "from", 0, true) };
+    assert.equal(missing(range).includes("depositTo"), true);
+    const toZero = applyCustomerDepositInput(range, "to", 0, true);
+    assert.equal(toZero.depositToNone, true);
+    assert.equal(missing(toZero).includes("depositTo"), false);
+    assert.equal(missing(applyCustomerDepositInput(toZero, "to", 0, false)).includes("depositTo"), true);
+    assert.equal(missing(applyCustomerDepositInput(range, "to", 3000, false)).includes("depositTo"), false);
+    // 거래 전환·전세 0은 확정이 아니다
+    assert.equal(applyCustomerDealType(zero, "전세").depositNone, false);
+    assert.equal(applyCustomerDealType(toZero, "전세").depositToNone, false);
+    assert.equal(applyCustomerDepositInput({ ...base, dealType: "전세" }, "from", 0, true).depositNone, false);
   });
 
   it("고객 확인 화면: 무보증 월세 금액 행", () => {

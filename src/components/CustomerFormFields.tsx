@@ -218,6 +218,7 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
     | "depositTo"
     | "depositSingle"
     | "depositNone"
+    | "depositToNone"
     | "monthlyRent"
     | "monthlyRentTo"
     | "monthlyRentSingle"
@@ -243,32 +244,32 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
     depositTo,
     depositSingle,
     depositNone,
+    depositToNone,
     monthlyRent,
     monthlyRentTo,
     monthlyRentSingle,
     landCategory,
     usableArea,
   } = draft;
-  const noDepositActive = effectiveDealType === "월세" && depositNone && deposit === 0;
-  // 보증금 없음 선택·해제. 무보증은 보험 대상이 아니므로 선택 시 보험 응답을 비운다.
-  const setDepositNone = (on: boolean) =>
-    onPatch(
-      on
-        ? {
-            depositNone: true,
-            deposit: 0,
-            depositTo: depositSingle ? 0 : depositTo,
-            insuranceNeeded: "",
-          }
-        : { depositNone: false }
-    );
-  // 양수 보증금을 입력하면 무보증 확정은 자동으로 해제한다.
-  const patchDeposit = (patch: Partial<CustomerFormDraft>) =>
-    onPatch(
-      typeof patch.deposit === "number" && patch.deposit > 0
-        ? { ...patch, depositNone: false }
-        : patch
-    );
+  // 월세 보증금은 공란과 명시적 0을 구분한다(별도 `보증금 없음` 체크 없음).
+  const isRentDeal = effectiveDealType === "월세" && !isLandOrBuilding;
+  const patchDepositInput = (
+    boundary: "from" | "to",
+    next: number,
+    explicitZero: boolean
+  ) => {
+    const zero = isRentDeal && explicitZero && next === 0;
+    if (boundary === "to") {
+      onPatch({ depositTo: next, depositToNone: zero });
+      return;
+    }
+    onPatch({
+      deposit: next,
+      depositNone: zero,
+      ...(depositSingle ? { depositTo: next, depositToNone: zero } : {}),
+      ...(zero ? { insuranceNeeded: "" as const } : {}),
+    });
+  };
 
   const showType = !part || part === "type";
   // 신규 슬라이드의 `deal` 장: 거래 종류를 먼저 보여주고, 선택하면 같은 장 아래에 금액을 표시한다.
@@ -387,7 +388,11 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
       <div className="space-y-2">
         <div
           className={
-            effectiveDealType === "월세" ? "grid grid-cols-2 gap-2" : undefined
+            effectiveDealType === "월세"
+              ? part
+                ? "space-y-3" // 신규 슬라이드: 보증금 위·월세 아래 전폭
+                : "grid grid-cols-2 gap-2"
+              : undefined
           }
         >
           <div
@@ -416,17 +421,6 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                   </span>
                 ) : null}
               </p>
-              {effectiveDealType === "월세" ? (
-                <label className="flex shrink-0 items-center gap-2 active:scale-95 transition-all duration-150">
-                  <CircleCheck
-                    checked={noDepositActive}
-                    onChange={(e) => setDepositNone(e.target.checked)}
-                  />
-                  <span className="text-[14px] font-semibold text-gray-700">
-                    보증금 없음
-                  </span>
-                </label>
-              ) : null}
               <label className="flex shrink-0 items-center gap-2 active:scale-95 transition-all duration-150">
                 <CircleCheck
                   checked={depositSingle}
@@ -434,8 +428,8 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                     const on = e.target.checked;
                     onPatch({
                       depositSingle: on,
-                      ...(on && (deposit || noDepositActive)
-                        ? { depositTo: deposit }
+                      ...(on && (deposit || depositNone)
+                        ? { depositTo: deposit, depositToNone: depositNone }
                         : {}),
                     });
                   }}
@@ -455,14 +449,8 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                   required
                   invalid={isInvalid("deposit")}
                   value={deposit}
-                  noneChip={
-                    noDepositActive
-                      ? { label: "보증금 없음", onClear: () => setDepositNone(false) }
-                      : undefined
-                  }
-                  onChange={(next) => {
-                    patchDeposit({ deposit: next, depositTo: next });
-                  }}
+                  zeroMode={isRentDeal ? { active: depositNone } : undefined}
+                  onChange={(next, zero) => patchDepositInput("from", next, zero)}
                   placeholder="예) 1억 → 10000"
                 />
               </div>
@@ -474,12 +462,8 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                     required
                     invalid={isInvalid("deposit")}
                     value={deposit}
-                    noneChip={
-                      noDepositActive
-                        ? { label: "없음(0원)부터", onClear: () => setDepositNone(false) }
-                        : undefined
-                    }
-                    onChange={(next) => patchDeposit({ deposit: next })}
+                    zeroMode={isRentDeal ? { active: depositNone } : undefined}
+                    onChange={(next, zero) => patchDepositInput("from", next, zero)}
                     placeholder="예) 1억 → 10000"
                   />
                 </div>
@@ -489,7 +473,8 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                     required
                     invalid={isInvalid("depositTo")}
                     value={depositTo}
-                    onChange={(next) => onPatch({ depositTo: next })}
+                    zeroMode={isRentDeal ? { active: depositToNone } : undefined}
+                    onChange={(next, zero) => patchDepositInput("to", next, zero)}
                     placeholder="예) 1억 → 10000"
                   />
                 </div>

@@ -1125,7 +1125,9 @@ export function PropertyEditor({
         <div
           className={
             property.dealType === "월세" && !isBuilding && !isLand
-              ? "grid grid-cols-2 gap-2"
+              ? slide
+                ? "space-y-3" // 신규 슬라이드: 보증금 위·월세 아래 전폭
+                : "grid grid-cols-2 gap-2"
               : undefined
           }
         >
@@ -1138,33 +1140,27 @@ export function PropertyEditor({
               }
               invalid={isInvalid("deposit")}
               value={property.deposit || 0}
-              noneChip={
-                noDepositOn && property.dealType === "월세"
-                  ? { label: "보증금 없음", onClear: () => setNoDeposit(false) }
+              zeroMode={
+                property.dealType === "월세" && !isBuilding && !isLand
+                  ? { active: noDepositOn }
                   : undefined
               }
-              onChange={(deposit) => update({ deposit })}
+              onChange={(deposit, explicitZero) => {
+                if (property.dealType === "월세" && !isBuilding && !isLand) {
+                  // 명시적 0 입력만 무보증 확정 — 공란 삭제·양수 입력은 해제
+                  update(
+                    explicitZero
+                      ? { deposit: 0, insuranceType: undefined }
+                      : { deposit }
+                  );
+                  setNoDeposit(explicitZero);
+                  return;
+                }
+                update({ deposit });
+              }}
               placeholder="예) 1억 → 10000"
               required
             />
-            {property.dealType === "월세" && !isBuilding && !isLand ? (
-              <label className="mt-1.5 flex items-center gap-2 active:scale-95 transition-all duration-150">
-                <CircleCheck
-                  checked={noDepositOn}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      update({ deposit: 0, insuranceType: undefined });
-                      setNoDeposit(true);
-                    } else {
-                      setNoDeposit(false);
-                    }
-                  }}
-                />
-                <span className="text-[14px] font-semibold text-gray-700">
-                  보증금 없음
-                </span>
-              </label>
-            ) : null}
           </div>
           {property.dealType === "월세" && !isBuilding && !isLand && (
             <div ref={setFieldRef("monthlyRent")}>
