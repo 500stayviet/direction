@@ -70,6 +70,7 @@ import {
   LandSelectPicker,
 } from "@/components/LandCategoryPicker";
 import { LandAreaDualFields } from "@/components/LandAreaDualFields";
+import { InlineChoice } from "@/components/InlineChoice";
 import { SeoulAddressField } from "@/components/SeoulAddressField";
 import { CircleCheck } from "@/components/ui/CircleCheck";
 import { SchedulePropertySwapModal } from "@/components/SchedulePropertySwapModal";
@@ -121,14 +122,11 @@ export type PropertySlide =
   | "contact"
   | "type"
   | "deal"
-  | "money"
   | "address"
   | "moveIn"
   | "loan"
   | "insurance"
-  | "parking"
-  | "elevator"
-  | "options"
+  | "amenities"
   | "buildingInfo"
   | "memo";
 
@@ -138,14 +136,11 @@ const SLIDE_GROUP: Record<PropertySlide, PropertyGroup> = {
   contact: "contact",
   type: "type",
   deal: "deal",
-  money: "deal",
   address: "place",
   moveIn: "place",
   loan: "extra",
   insurance: "extra",
-  parking: "extra",
-  elevator: "extra",
-  options: "extra",
+  amenities: "extra",
   buildingInfo: "extra",
   memo: "extra",
 };
@@ -327,6 +322,10 @@ export function PropertyEditor({
   const showContactFields = !property.hasPartnerAgency;
   const show = (group: PropertyGroup) => !slide || SLIDE_GROUP[slide] === group;
   const only = (id: PropertySlide) => !slide || slide === id;
+  /** 기존 한 화면 폼의 그룹 구분선. 슬라이드에서는 구분선·위 여백을 쓰지 않는다. */
+  const groupCls = slide
+    ? "space-y-1.5"
+    : "mt-2 space-y-1.5 border-t border-gray-200 pt-3";
 
   const toggleList = (key: "maintenanceIncludes" | "options", value: string) => {
     const current = property[key] ?? [];
@@ -426,7 +425,8 @@ export function PropertyEditor({
     if (needsRoomBathCounts(roomType)) {
       const defaults = defaultRoomBathCounts(roomType);
       patch.roomCount = defaults.roomCount;
-      patch.bathroomCount = defaults.bathroomCount;
+      // 신규 슬라이드 등록은 화장실 수를 사용자가 직접 고르게 한다.
+      patch.bathroomCount = slide ? undefined : defaults.bathroomCount;
     } else {
       patch.roomCount = undefined;
       patch.bathroomCount = undefined;
@@ -435,9 +435,6 @@ export function PropertyEditor({
       patch.usableArea = undefined;
     }
     update(patch);
-    if (!needsRoomBathCounts(roomType) && roomType !== "건물" && roomType !== "토지") {
-      onChoice?.("type");
-    }
   };
 
   const teamShareFields = showTeamShare ? (
@@ -799,8 +796,107 @@ export function PropertyEditor({
       </div>
       )}
 
-      {show("type") && (
-      <div className="mt-2 space-y-1.5 border-t border-gray-200 pt-3">
+      {slide === "type" && (
+      <div className="space-y-3">
+        <InlineChoice
+          label="매물 유형"
+          value={normalizeRoomType(property.roomType) ?? property.roomType}
+          options={roomTypesForDeal(
+            isBuilding || isLand ? "매매" : property.dealType ?? ""
+          )}
+          onChange={handleRoomTypeChange}
+          invalid={isInvalid("roomType")}
+        />
+        {isBuilding ? (
+          <div ref={setFieldRef("buildingKind")}>
+            <InlineChoice
+              label="건물 종류"
+              value={
+                normalizeBuildingKind(property.buildingKind) ??
+                property.buildingKind
+              }
+              options={BUILDING_KINDS}
+              columns={1}
+              invalid={isInvalid("buildingKind")}
+              onChange={(next) => {
+                update({
+                  buildingKind: next,
+                  unitCounts: pruneUnitCountsForKind(property.unitCounts, next),
+                });
+                onChoice?.("type");
+              }}
+            />
+          </div>
+        ) : null}
+        {isLand ? (
+          <div className="space-y-1.5">
+            <LandCategoryPicker
+              value={property.landCategory ?? ""}
+              onChange={(landCategory) =>
+                update({
+                  landCategory,
+                  landUse: pruneLandUseForCategory(landCategory, property.landUse),
+                })
+              }
+            />
+            {needsLandUseZone(property.landCategory) ? (
+              <LandSelectPicker
+                label="용도지역"
+                selectLabel="용도지역선택"
+                title="용도지역 선택"
+                description="지목에 맞는 용도지역을 선택하세요"
+                value={landUseValue}
+                options={landUseOptions}
+                onChange={(landUse) => update({ landUse })}
+              />
+            ) : null}
+            <LandAreaDualFields
+              label="대지면적"
+              pyeong={property.landArea}
+              onChange={(landArea) => update({ landArea })}
+            />
+          </div>
+        ) : null}
+        {needsRoomBathCounts(property.roomType) ? (
+          <div ref={setFieldRef("roomCount")}>
+            <RoomBathCountGrids
+              roomType={normalizeRoomType(property.roomType) ?? property.roomType}
+              roomCount={property.roomCount}
+              bathroomCount={property.bathroomCount}
+              invalidRoomCount={isInvalid("roomCount")}
+              noBathDefault
+              onChange={({ roomCount, bathroomCount }) =>
+                update({ roomCount, bathroomCount })
+              }
+            />
+            {isInvalid("bathroomCount") ? (
+              <p className={`mt-1 text-xs ${invalidHintClass}`}>
+                화장실 수를 선택해 주세요
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {isUnitRoomType(
+          normalizeRoomType(property.roomType) ?? property.roomType
+        ) &&
+        (!needsRoomBathCounts(property.roomType) ||
+          (property.bathroomCount ?? 0) > 0) ? (
+          <div ref={setFieldRef("usableArea")}>
+            <LandAreaDualFields
+              label="평형"
+              labelNote="(약)"
+              required
+              invalid={isInvalid("usableArea")}
+              pyeong={property.usableArea}
+              onChange={(usableArea) => update({ usableArea })}
+              pyeongPlaceholder="예) 10평"
+            />
+          </div>
+        ) : null}
+      </div>
+      )}
+      {slide !== "type" && show("type") && (
+      <div className={groupCls}>
         <div
           ref={setFieldRef("roomType")}
           className="space-y-1"
@@ -945,9 +1041,9 @@ export function PropertyEditor({
       )}
 
       {show("deal") && (
-      <div className="mt-2 space-y-1.5 border-t border-gray-200 pt-3">
+      <div className={groupCls}>
         {!slide && <p className="text-sm font-bold text-gray-800">금액 & 조건</p>}
-        {only("deal") && (
+        {only("deal") && !(slide && (isBuilding || isLand)) && (
         <div className="border-b border-gray-200 pb-3">
         <div ref={setFieldRef("dealType")}>
           <DealTypeToggle
@@ -959,7 +1055,6 @@ export function PropertyEditor({
             }
             onChange={(dealType) => {
               update({ dealType: dealType || undefined });
-              if (dealType) onChoice?.("deal");
             }}
             types={
               isBuilding || isLand ? (["매매"] as const) : undefined
@@ -968,7 +1063,7 @@ export function PropertyEditor({
         </div>
         </div>
         )}
-        {only("money") && (
+        {only("deal") && (!slide || isBuilding || isLand || Boolean(property.dealType)) && (
         <>
         <div
           className={
@@ -992,10 +1087,11 @@ export function PropertyEditor({
             />
           </div>
           {property.dealType === "월세" && !isBuilding && !isLand && (
-            <div>
+            <div ref={setFieldRef("monthlyRent")}>
               <ManWonInput
                 label="월세"
                 required
+                invalid={isInvalid("monthlyRent")}
                 value={property.monthlyRent || undefined}
                 onChange={(monthlyRent) =>
                   update({ monthlyRent: monthlyRent ?? 0 })
@@ -1053,7 +1149,7 @@ export function PropertyEditor({
       )}
 
       {show("place") && (
-      <div className="mt-2 space-y-1.5 border-t border-gray-200 pt-3">
+      <div className={groupCls}>
         {!slide && <p className="text-sm font-bold text-gray-800">위치 / 현장</p>}
         {only("address") && (
         <>
@@ -1098,7 +1194,7 @@ export function PropertyEditor({
           {only("moveIn") && (
           <div
             ref={setFieldRef("moveIn")}
-            className="border-t border-gray-200 pt-3"
+            className={slide ? undefined : "border-t border-gray-200 pt-3"}
           >
           <div
             className="space-y-1"
@@ -1272,7 +1368,7 @@ export function PropertyEditor({
       {show("extra") && (
       <>
       {isBuilding && (
-        <div className="mt-2 space-y-1.5 border-t border-gray-200 pt-3">
+        <div className={groupCls}>
           {only("buildingInfo") && (
           <BuildingLandFields
             property={property}
@@ -1297,7 +1393,7 @@ export function PropertyEditor({
               />
             </div>
             )}
-            {only("elevator") && (
+            {only("amenities") && (
             <div ref={setFieldRef("elevator")}>
             <OptionToggle
               label="엘리베이터"
@@ -1310,7 +1406,6 @@ export function PropertyEditor({
               onChange={(v) => {
                 const next = booleanFromElevator(v);
                 update({ elevator: next });
-                if (next !== undefined) onChoice?.("elevator");
               }}
             />
             </div>
@@ -1334,7 +1429,7 @@ export function PropertyEditor({
       )}
 
       {isLand && only("memo") && (
-        <div className="mt-2 space-y-1.5 border-t border-gray-200 pt-3">
+        <div className={groupCls}>
           <div>
             <TextArea
               label="메모"
@@ -1349,10 +1444,10 @@ export function PropertyEditor({
       )}
 
       {!isLand && !isBuilding && (
-        <div className="mt-2 space-y-1.5 border-t border-gray-200 pt-3">
+        <div className={slide ? "flex flex-col gap-1.5" : groupCls}>
           {!slide && <p className="text-sm font-bold text-gray-800">기타</p>}
-          {!hideResidentialExtras && only("options") && (
-            <div>
+          {!hideResidentialExtras && only("amenities") && (
+            <div className={slide ? "order-3" : undefined}>
               <p className="mb-1.5 text-[13px] font-semibold text-gray-600">
                 옵션
               </p>
@@ -1403,8 +1498,8 @@ export function PropertyEditor({
               />
             </div>
           )}
-          {only("parking") && (
-          <div ref={setFieldRef("parking")}>
+          {only("amenities") && (
+          <div ref={setFieldRef("parking")} className={slide ? "order-1" : undefined}>
             {!propertySkipsParkingSelection(
               property.roomType,
               property.dealType
@@ -1423,7 +1518,7 @@ export function PropertyEditor({
                   update({ parkingType: undefined, parkingFee: undefined });
                   return;
                 }
-                if (parkingType === "무") onChoice?.("parking");
+
                 update({
                   parkingType,
                   parkingFeeType:
@@ -1442,12 +1537,12 @@ export function PropertyEditor({
             ) : null}
           </div>
           )}
-          {only("parking") && property.parkingType === "유" &&
+          {only("amenities") && property.parkingType === "유" &&
             !propertySkipsParkingSelection(
               property.roomType,
               property.dealType
             ) && (
-            <div className="space-y-1">
+            <div className={slide ? "order-1 space-y-1" : "space-y-1"}>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[13px] font-semibold text-gray-600">
                   주차비
@@ -1499,8 +1594,8 @@ export function PropertyEditor({
               )}
             </div>
           )}
-          {only("elevator") && !propertySkipsElevatorSelection(property.roomType) ? (
-          <div ref={setFieldRef("elevator")}>
+          {only("amenities") && !propertySkipsElevatorSelection(property.roomType) ? (
+          <div ref={setFieldRef("elevator")} className={slide ? "order-2" : undefined}>
           <OptionToggle
             label="엘리베이터"
             required
@@ -1512,7 +1607,6 @@ export function PropertyEditor({
             onChange={(v) => {
               const next = booleanFromElevator(v);
               update({ elevator: next });
-              if (next !== undefined) onChoice?.("elevator");
             }}
           />
           </div>

@@ -9,12 +9,16 @@ import { getMissingRequiredFields } from "@/lib/propertyValidation";
 import {
   isBuildingType,
   isLandType,
+  isUnitRoomType,
+  needsMaintenanceFee,
+  needsRoomBathCounts,
   propertySkipsElevatorSelection,
   propertySkipsParkingSelection,
   skipsResidentialExtras,
 } from "@/lib/constants";
 import {
   formatDepositRent,
+  formatMoney,
   formatMoveInRange,
   formatPhoneInput,
   needsJeonseInsurance,
@@ -49,16 +53,15 @@ export function rowsForSteps(
 
 /* ───────── 고객 ───────── */
 
-const CUSTOMER_DEPENDENT_ROWS = ["dealType", "money", "moveIn", "loan", "insurance", "parking", "elevator"];
-
 export const CUSTOMER_DEPENDENCIES: DependencyMap = {
-  roomType: CUSTOMER_DEPENDENT_ROWS,
+  roomType: ["dealType", "money", "moveIn", "loan", "insurance", "parking", "elevator"],
   dealType: ["money", "insurance"],
 };
 
 /**
  * 고객 입력 슬라이드. 건너뛰는 기준은 `customerValidation.ts`의 필수 조건과
  * `CustomerFormFields`의 노출 조건을 따른다.
+ * - 고객명은 선택, 전화번호는 필수이며 `고객 연락처` 한 장에 함께 표시
  * - 토지·건물: 거래종류(매매 고정) 생략. 토지는 입주일·엘리베이터도 생략
  * - 상가·사무실·토지·건물: 대출·보증보험 생략. 토지·건물: 주차 생략
  * - 건물 매수 고객의 입주 희망일은 유지(비입주는 그 슬라이드에서 선택)
@@ -70,9 +73,12 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
   const deal = effectiveCustomerDealType(draft);
   const hideLoan = type === "상가" || type === "사무실" || landOrBuilding;
   const steps: RegistrationStepSpec[] = [
-    { id: "name", title: "고객명 또는 명칭을 알려주세요", fields: ["name"] },
-    { id: "phone", title: "고객 전화번호를 알려주세요", fields: ["phone"] },
-    { id: "type", title: "어떤 매물을 찾으세요?", fields: ["roomType", "buildingKind", "roomCount"] },
+    { id: "contact", title: "고객 연락처를 알려주세요", fields: ["phone"] },
+    {
+      id: "type",
+      title: "어떤 매물을 찾으세요?",
+      fields: ["roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea"],
+    },
   ];
   if (!landOrBuilding) {
     steps.push({ id: "deal", title: "거래종류를 선택해 주세요", fields: ["dealType"] });
@@ -108,15 +114,20 @@ function yesNo(label: string, v: string | undefined): string {
   return v === "유" || v === "무" ? `${label} ${v}` : "";
 }
 
+function areaLabel(area: number | undefined): string {
+  return typeof area === "number" && area > 0 ? `${area}평` : "";
+}
+
 export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
   const deal = effectiveCustomerDealType(draft);
   const typeParts = [
     draft.roomType,
     draft.roomType === "건물" ? draft.buildingKind : "",
-    draft.roomType === "원룸" || draft.roomType === "투룸" || draft.roomType === "3룸+"
-      ? draft.roomCount > 0
-        ? `방 ${draft.roomCount}`
-        : ""
+    needsRoomBathCounts(draft.roomType) && draft.roomCount > 0
+      ? `방 ${draft.roomCount}`
+      : "",
+    needsRoomBathCounts(draft.roomType) && draft.bathroomCount > 0
+      ? `화장실 ${draft.bathroomCount}`
       : "",
   ].filter(Boolean);
   const rent = deal === "월세" ? draft.monthlyRent || undefined : undefined;
@@ -141,12 +152,12 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
             draft.moveInSingle ? draft.moveInFrom : draft.moveInTo
           )
         : "";
-  return [
-    { key: "name", label: "고객명", stepId: "name", value: draft.name.trim(), fieldKeys: ["name"] },
+  const rows: ReviewRowDef[] = [
+    { key: "name", label: "고객명", stepId: "contact", value: draft.name.trim(), fieldKeys: [] },
     {
       key: "phone",
       label: "전화번호",
-      stepId: "phone",
+      stepId: "contact",
       value: onlyDigits(draft.phone) ? formatPhoneInput(draft.phone) : "",
       fieldKeys: ["phone"],
     },
@@ -155,8 +166,19 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       label: "매물 유형",
       stepId: "type",
       value: typeParts.join(" · "),
-      fieldKeys: ["roomType", "buildingKind", "roomCount"],
+      fieldKeys: ["roomType", "buildingKind", "roomCount", "bathroomCount"],
     },
+  ];
+  if (isUnitRoomType(draft.roomType)) {
+    rows.push({
+      key: "usableArea",
+      label: "평형",
+      stepId: "type",
+      value: areaLabel(draft.usableArea),
+      fieldKeys: ["usableArea"],
+    });
+  }
+  rows.push(
     { key: "dealType", label: "거래종류", stepId: "deal", value: deal, fieldKeys: ["dealType"] },
     {
       key: "money",
@@ -189,12 +211,16 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       value: yesNo("", draft.elevatorNeeded).trim(),
       fieldKeys: [],
     },
-    { key: "notes", label: "메모", stepId: "memo", value: draft.notes.trim(), fieldKeys: [] },
-  ];
+    { key: "notes", label: "메모", stepId: "memo", value: draft.notes.trim(), fieldKeys: [] }
+  );
+  return rows;
 }
 
+/** 신규 슬라이드 등록용 필수 검사. 평형(requireArea)을 포함한다. */
 export function customerMissingFields(draft: CustomerFormDraft): string[] {
-  return getMissingCustomerFields(customerValidationInputFromDraft(draft));
+  return getMissingCustomerFields(
+    customerValidationInputFromDraft(draft, { requireArea: true })
+  );
 }
 
 /* ───────── 매물 ───────── */
@@ -203,6 +229,8 @@ export const PROPERTY_DEPENDENCIES: DependencyMap = {
   roomType: [
     "dealType",
     "money",
+    "monthlyRent",
+    "maintenance",
     "moveIn",
     "loan",
     "insurance",
@@ -211,7 +239,7 @@ export const PROPERTY_DEPENDENCIES: DependencyMap = {
     "options",
     "buildingInfo",
   ],
-  dealType: ["money", "insurance"],
+  dealType: ["money", "monthlyRent", "maintenance", "insurance"],
 };
 
 /** 건물 정보는 입력한 값만 요약한다. 모두 비어 있으면 빈 문자열(미입력). */
@@ -233,36 +261,54 @@ export function buildingInfoSummary(property: Property): string {
   return parts.join(" · ");
 }
 
+/** `주차·엘리베이터·옵션` 슬라이드에서 유형에 해당하는 항목 */
+export function propertyAmenities(property: Property): {
+  parking: boolean;
+  elevator: boolean;
+  options: boolean;
+} {
+  const land = isLandType(property.roomType);
+  const building = isBuildingType(property.roomType);
+  return {
+    parking:
+      !land &&
+      !building &&
+      !propertySkipsParkingSelection(property.roomType, property.dealType),
+    elevator: !land && !propertySkipsElevatorSelection(property.roomType),
+    options: !land && !building && !skipsResidentialExtras(property.roomType),
+  };
+}
+
 /**
  * 매물 입력 슬라이드. 건너뛰는 기준은 `propertyValidation.ts`의 필수 조건과
  * `PropertyEditor`의 노출 조건을 따른다.
- * - 토지·건물: 거래종류(매매 고정) 생략. 토지는 입주일·대출·주차·엘리베이터도 생략
- * - 건물: 입주일 생략, 필수 대출·엘리베이터는 유지
- * - 상가·사무실: 대출·보증보험 생략. 아파트·오피스텔: 엘리베이터 생략
+ * - 거래 종류·금액·관리비는 한 장. 토지·건물은 거래종류 없이 매매가부터 표시
+ * - 토지는 입주일·대출·주차·엘리베이터를 생략, 건물은 입주일 생략(대출·엘리베이터 유지)
+ * - 주차·엘리베이터·옵션은 한 장이며 적용되는 항목이 없으면 생략
  */
 export function propertySteps(property: Property): RegistrationStepSpec[] {
   const land = isLandType(property.roomType);
   const building = isBuildingType(property.roomType);
   const hideExtras = skipsResidentialExtras(property.roomType);
+  const amenities = propertyAmenities(property);
   const steps: RegistrationStepSpec[] = [
     {
       id: "contact",
       title: "연락처를 알려주세요",
       fields: ["partnerName", "partnerDong", "partnerPhone", "contacts"],
     },
-    { id: "type", title: "어떤 매물인가요?", fields: ["roomType", "buildingKind", "roomCount"] },
-  ];
-  if (!land && !building) {
-    steps.push({ id: "deal", title: "거래종류를 선택해 주세요", fields: ["dealType"] });
-  }
-  steps.push(
     {
-      id: "money",
-      title: property.dealType === "매매" || land || building ? "매매가는요?" : "금액은요?",
-      fields: ["deposit"],
+      id: "type",
+      title: "어떤 매물인가요?",
+      fields: ["roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea"],
     },
-    { id: "address", title: "매물 주소를 입력해 주세요", fields: ["address"] }
-  );
+    {
+      id: "deal",
+      title: land || building ? "매매가는요?" : "거래종류와 금액은요?",
+      fields: land || building ? ["deposit"] : ["dealType", "deposit", "monthlyRent"],
+    },
+    { id: "address", title: "매물 주소를 입력해 주세요", fields: ["address"] },
+  ];
   if (!land && !building) {
     steps.push({ id: "moveIn", title: "임대 희망일은요?", fields: ["moveIn"] });
   }
@@ -272,14 +318,15 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
   if (!land && !building && !hideExtras && needsJeonseInsurance(property.dealType, property.roomType)) {
     steps.push({ id: "insurance", title: "전세보증보험 가입이 가능한가요?", fields: ["insurance"] });
   }
-  if (!land && !building && !propertySkipsParkingSelection(property.roomType, property.dealType)) {
-    steps.push({ id: "parking", title: "주차가 가능한가요?", fields: ["parking"] });
-  }
-  if (!land && !propertySkipsElevatorSelection(property.roomType)) {
-    steps.push({ id: "elevator", title: "엘리베이터가 있나요?", fields: ["elevator"] });
-  }
-  if (!land && !building && !hideExtras) {
-    steps.push({ id: "options", title: "옵션을 선택해 주세요", fields: [] });
+  if (amenities.parking || amenities.elevator || amenities.options) {
+    steps.push({
+      id: "amenities",
+      title: "주차·엘리베이터·옵션",
+      fields: [
+        ...(amenities.parking ? ["parking"] : []),
+        ...(amenities.elevator ? ["elevator"] : []),
+      ],
+    });
   }
   if (building) {
     steps.push({ id: "buildingInfo", title: "건물 정보를 입력해 주세요", fields: [] });
@@ -302,17 +349,35 @@ export function propertyReviewRows(property: Property): ReviewRowDef[] {
   const typeValue = [
     property.roomType,
     building ? property.buildingKind : "",
-    property.roomCount && property.roomCount > 0 ? `방 ${property.roomCount}` : "",
+    needsRoomBathCounts(property.roomType) && property.roomCount && property.roomCount > 0
+      ? `방 ${property.roomCount}`
+      : "",
+    needsRoomBathCounts(property.roomType) && property.bathroomCount && property.bathroomCount > 0
+      ? `화장실 ${property.bathroomCount}`
+      : "",
   ]
     .filter(Boolean)
     .join(" · ");
+  // 월세는 보증금을 `금액` 행에 유지하고 월세액은 별도 행으로 검증한다.
+  const isRent = property.dealType === "월세";
   const money =
     property.deposit > 0
-      ? formatDepositRent(
-          property.dealType ?? "",
-          property.deposit,
-          property.dealType === "월세" ? property.monthlyRent || undefined : undefined
-        )
+      ? formatDepositRent(isRent ? "전세" : property.dealType ?? "", property.deposit)
+      : "";
+  const rentValue =
+    property.monthlyRent && property.monthlyRent > 0
+      ? formatMoney(property.monthlyRent)
+      : "";
+  const maintenance =
+    property.maintenanceFee && property.maintenanceFee > 0
+      ? [
+          `${property.maintenanceFee}만원`,
+          (property.maintenanceIncludes ?? []).length > 0
+            ? `포함 ${(property.maintenanceIncludes ?? []).join(", ")}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
       : "";
   const address = isPlaceholderAddress(property.address ?? "")
     ? ""
@@ -331,7 +396,7 @@ export function propertyReviewRows(property: Property): ReviewRowDef[] {
         : "";
   const elevator =
     property.elevator === true ? "유" : property.elevator === false ? "무" : "";
-  return [
+  const rows: ReviewRowDef[] = [
     {
       key: "contact",
       label: "연락처",
@@ -344,10 +409,29 @@ export function propertyReviewRows(property: Property): ReviewRowDef[] {
       label: "매물 유형",
       stepId: "type",
       value: typeValue,
-      fieldKeys: ["roomType", "buildingKind", "roomCount"],
+      fieldKeys: ["roomType", "buildingKind", "roomCount", "bathroomCount"],
     },
+  ];
+  if (isUnitRoomType(property.roomType)) {
+    rows.push({
+      key: "usableArea",
+      label: "평형",
+      stepId: "type",
+      value: areaLabel(property.usableArea),
+      fieldKeys: ["usableArea"],
+    });
+  }
+  rows.push(
     { key: "dealType", label: "거래종류", stepId: "deal", value: property.dealType ?? "", fieldKeys: ["dealType"] },
-    { key: "money", label: "금액", stepId: "money", value: money, fieldKeys: ["deposit"] },
+    { key: "money", label: "금액", stepId: "deal", value: money, fieldKeys: ["deposit"] }
+  );
+  if (isRent && !isBuildingType(property.roomType) && !isLandType(property.roomType)) {
+    rows.push({ key: "monthlyRent", label: "월세", stepId: "deal", value: rentValue, fieldKeys: ["monthlyRent"] });
+  }
+  if (needsMaintenanceFee(property.dealType, property.roomType)) {
+    rows.push({ key: "maintenance", label: "관리비", stepId: "deal", value: maintenance, fieldKeys: [] });
+  }
+  rows.push(
     { key: "address", label: "주소", stepId: "address", value: address, fieldKeys: ["address"] },
     { key: "moveIn", label: "임대 희망일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },
     { key: "loan", label: "대출", stepId: "loan", value: yesNo("", property.loanAvailable).trim(), fieldKeys: ["loan"] },
@@ -358,14 +442,16 @@ export function propertyReviewRows(property: Property): ReviewRowDef[] {
       value: yesNo("", property.insuranceType).trim(),
       fieldKeys: ["insurance"],
     },
-    { key: "parking", label: "주차", stepId: "parking", value: yesNo("", property.parkingType).trim(), fieldKeys: ["parking"] },
-    { key: "elevator", label: "엘리베이터", stepId: "elevator", value: elevator, fieldKeys: ["elevator"] },
-    { key: "options", label: "옵션", stepId: "options", value: (property.options ?? []).join(", "), fieldKeys: [] },
+    { key: "parking", label: "주차", stepId: "amenities", value: yesNo("", property.parkingType).trim(), fieldKeys: ["parking"] },
+    { key: "elevator", label: "엘리베이터", stepId: "amenities", value: elevator, fieldKeys: ["elevator"] },
+    { key: "options", label: "옵션", stepId: "amenities", value: (property.options ?? []).join(", "), fieldKeys: [] },
     { key: "buildingInfo", label: "건물 정보", stepId: "buildingInfo", value: buildingInfoSummary(property), fieldKeys: [] },
-    { key: "notes", label: "메모", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] },
-  ];
+    { key: "notes", label: "메모", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] }
+  );
+  return rows;
 }
 
+/** 신규 슬라이드 등록용 필수 검사. 평형(requireArea)을 포함한다. */
 export function propertyMissingFields(property: Property): string[] {
-  return getMissingRequiredFields(property);
+  return getMissingRequiredFields(property, { requireArea: true });
 }

@@ -24,9 +24,16 @@ type Props = {
   embedded?: boolean;
   /** 폼의 방/화장실 버튼을 누르면 유형 모달을 염 */
   onEdit?: () => void;
+  /** true면 화장실 수의 기본 선택을 표시하지 않는다 (신규 슬라이드 등록) */
+  noBathDefault?: boolean;
 };
 
-function countsFor(roomType?: string | null, roomCount?: number, bathroomCount?: number) {
+function countsFor(
+  roomType?: string | null,
+  roomCount?: number,
+  bathroomCount?: number,
+  noBathDefault = false
+) {
   const fixedRooms = isRoomCountFixed(roomType);
   const minRooms = roomType === "3룸+" ? 3 : 1;
   const defaults = roomType ? defaultRoomBathCounts(roomType) : null;
@@ -40,7 +47,9 @@ function countsFor(roomType?: string | null, roomCount?: number, bathroomCount?:
   const baths =
     bathroomCount && bathroomCount > 0
       ? bathroomCount
-      : defaults && needsRoomBathCounts(roomType)
+      : noBathDefault
+        ? 0
+        : defaults && needsRoomBathCounts(roomType)
         ? defaults.bathroomCount
         : 0;
   return {
@@ -58,12 +67,14 @@ export function RoomBathCountGrids({
   bathroomCount,
   onChange,
   invalidRoomCount,
+  noBathDefault,
 }: Props) {
   if (!needsRoomBathCounts(roomType)) return null;
   const { fixedRooms, roomOptions, bathOptions, rooms, baths } = countsFor(
     roomType,
     roomCount,
-    bathroomCount
+    bathroomCount,
+    noBathDefault
   );
 
   return (

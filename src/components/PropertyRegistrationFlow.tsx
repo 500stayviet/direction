@@ -99,6 +99,7 @@ export function PropertyRegistrationFlow({
   );
 
   const intake = useIntakeApply({
+    sourceLayout: "stack",
     kind: "property",
     hasDraftContent: hasContent,
     onResetDraft: resetDraft,
@@ -138,11 +139,18 @@ export function PropertyRegistrationFlow({
     requestCancel();
   }, [cancelRequestNonce, requestCancel]);
 
-  const validateStep = (stepId: string): string | null => {
+  const backToStart = () => {
+    resetDraft();
+    intake.setFilledFromIntake(false);
+  };
+
+  const validateStep = (stepId: string, silent = false): string | null => {
     const first = firstMissingInStep(missing, stepFields, stepId);
     if (!first) return null;
-    setValidationActive(true);
-    setFocusField(first as PropertyFieldKey);
+    if (!silent) {
+      setValidationActive(true);
+      setFocusField(first as PropertyFieldKey);
+    }
     return getFieldErrorMessage(first as PropertyFieldKey, property);
   };
 
@@ -192,6 +200,7 @@ export function PropertyRegistrationFlow({
         hasContent={hasContent || intake.filledFromIntake}
         intakeSource={intake.sourceSection}
         validateStep={validateStep}
+        onBackToStart={backToStart}
         onStepConfirmed={(stepId) =>
           setMarks((prev) => confirmReselect(prev, defs, stepId))
         }

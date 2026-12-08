@@ -33,6 +33,8 @@ export function useIntakeApply(opts: {
   onResetDraft: () => void;
   onApplyParsed: (parsed: IntakeParseResult) => void;
   sourceClassName?: string;
+  /** 소스 버튼 배치. 단계형 등록 첫 화면은 stack */
+  sourceLayout?: "grid" | "stack";
   photoErrorClassName?: string;
 }): {
   filledFromIntake: boolean;
@@ -179,7 +181,7 @@ export function useIntakeApply(opts: {
 
   const sourceSection = enabled ? (
     <div className={opts.sourceClassName}>
-      <IntakeSourceBar onSelect={requestIntake} />
+      <IntakeSourceBar onSelect={requestIntake} layout={opts.sourceLayout} />
       {photoError ? (
         <p
           className={

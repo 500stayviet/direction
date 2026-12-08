@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { StickyActionBar } from "@/components/StickyActionBar";
+import { INTAKE_STACK_BUTTON_CLASS } from "@/components/IntakeSourceBar";
 import { stepCounter, type ReviewRow } from "@/lib/registrationFlow";
 
 export interface RegistrationStepDef {
@@ -26,8 +27,13 @@ interface RegistrationStepperProps {
   hasContent: boolean;
   /** 메시지·대화·사진 입력 버튼 (기존 입력 기능을 연다) */
   intakeSource: ReactNode;
-  /** `다음` 전에 현재 슬라이드를 검사한다. 막히면 안내 문구를 반환 */
-  validateStep: (stepId: string) => string | null;
+  /**
+   * `다음` 전에 현재 슬라이드를 검사한다. 막히면 안내 문구를 반환.
+   * silent면 자동 진행 확인용이므로 `입력 필요` 표시를 켜지 않는다.
+   */
+  validateStep: (stepId: string, silent?: boolean) => string | null;
+  /** 첫 슬라이드에서 `이전`으로 입력 방법 화면에 돌아갈 때 초안·검증·재선택 상태를 초기화 */
+  onBackToStart?: () => void;
   /** 슬라이드를 확인하고 넘어갈 때 호출 */
   onStepConfirmed?: (stepId: string) => void;
   onRegister: () => void;
@@ -56,6 +62,7 @@ export function RegistrationStepper({
   hasContent,
   intakeSource,
   validateStep,
+  onBackToStart,
   onStepConfirmed,
   onRegister,
   onCancelRequest,
@@ -119,13 +126,13 @@ export function RegistrationStepper({
     return (
       <div className="space-y-3 pb-6">
         {cancelButton}
-        <Button
-          fullWidth
-          size="lg"
+        <button
+          type="button"
+          className={INTAKE_STACK_BUTTON_CLASS}
           onClick={() => setPhase({ kind: "step", id: steps[0].id, fromReview: false })}
         >
           직접 입력
-        </Button>
+        </button>
         {intakeSource}
         {hasContent ? (
           <Button
@@ -145,10 +152,10 @@ export function RegistrationStepper({
     const step = steps[idx];
     if (!step) return null;
     const counter = stepCounter(stepIds, phase.id);
-    const goNext = () => {
-      const message = validateStep(step.id);
+    const goNext = (silent = false) => {
+      const message = validateStep(step.id, silent);
       if (message) {
-        setWarn(message);
+        if (!silent) setWarn(message);
         return;
       }
       onStepConfirmed?.(step.id);
@@ -160,16 +167,19 @@ export function RegistrationStepper({
         setPhase({ kind: "review" });
       }
     };
-    goNextRef.current = goNext;
+    goNextRef.current = () => goNext(true);
     const goPrev = () => {
       if (phase.fromReview) setPhase({ kind: "review", scrollKey: phase.rowKey });
-      else if (idx === 0) setPhase({ kind: "method" });
+      else if (idx === 0) {
+        onBackToStart?.();
+        setPhase({ kind: "method" });
+      }
       else setPhase({ kind: "step", id: steps[idx - 1].id, fromReview: false });
     };
     return (
       <div className="pb-28">
         {cancelButton}
-        <Card className="relative mt-1 space-y-3 !p-4">
+        <Card className="relative mt-1 space-y-4 !p-4">
           {counter ? (
             <span className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
               {counter.current}/{counter.total}
@@ -185,7 +195,7 @@ export function RegistrationStepper({
             <Button variant="secondary" size="lg" onClick={goPrev}>
               {phase.fromReview ? "취소" : "이전"}
             </Button>
-            <Button size="lg" onClick={goNext}>
+            <Button size="lg" onClick={() => goNext()}>
               {phase.fromReview ? "수정 완료" : "다음"}
             </Button>
           </div>

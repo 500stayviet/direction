@@ -82,7 +82,12 @@ export function LandAreaDualFields({
   onChange,
   pyeongPlaceholder = "예) 45.00",
   m2Placeholder = "예) 148.76",
+  required = false,
+  invalid = false,
 }: {
+  /** 신규 슬라이드 등록에서 평형을 필수로 표시할 때 */
+  required?: boolean;
+  invalid?: boolean;
   label: string;
   labelNote?: string;
   pyeong?: number;
@@ -96,7 +101,10 @@ export function LandAreaDualFields({
     <Field
       label={label}
       labelNote={labelNote}
-      invalid={false}
+      required={required}
+      invalid={invalid}
+      invalidHighlight="input"
+      invalidLabelRight="입력 필요"
     >
       <div className="grid grid-cols-2 gap-2">
         <AreaUnitInput

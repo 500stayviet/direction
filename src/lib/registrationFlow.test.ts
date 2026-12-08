@@ -26,6 +26,9 @@ import {
   stepFieldsOf,
 } from "./registrationReview.ts";
 import type { RoomType } from "./types.ts";
+import { customerValidationInputFromDraft } from "./customerFromDraft.ts";
+import { getMissingCustomerFields } from "./customerValidation.ts";
+import { getMissingRequiredFields } from "./propertyValidation.ts";
 import { createCustomerFormDraft } from "./customerFormDraft.ts";
 import { createEmptyProperty } from "./constants.ts";
 
@@ -68,10 +71,10 @@ describe("단계 계산", () => {
 
   it("검증 키로 슬라이드를 찾는다", () => {
     const fields = stepFieldsOf(propertySteps({ ...createEmptyProperty(), roomType: "원룸" }));
-    assert.equal(stepOfField("deposit", fields), "money");
+    assert.equal(stepOfField("deposit", fields), "deal");
     assert.equal(stepOfField("moveIn", fields), "moveIn");
     assert.equal(stepOfField("none", fields), null);
-    assert.equal(firstMissingInStep(["address", "deposit"], fields, "money"), "deposit");
+    assert.equal(firstMissingInStep(["address", "deposit"], fields, "deal"), "deposit");
     assert.equal(firstMissingInStep(["deposit"], fields, "address"), null);
   });
 });
@@ -86,14 +89,14 @@ const draftOf = (roomType: RoomType, dealType: "매매" | "전세" | "월세" | 
 describe("고객 단계 생략", () => {
   it("원룸 전세는 대출·보증보험·주차·엘리베이터를 모두 거친다", () => {
     assert.deepEqual(ids(customerSteps(draftOf("원룸", "전세"))), [
-      "name", "phone", "type", "deal", "money", "location", "moveIn",
+      "contact", "type", "deal", "money", "location", "moveIn",
       "loan", "insurance", "parking", "elevator", "memo",
     ]);
   });
 
   it("토지는 거래종류·입주일·대출·주차·엘리베이터를 생략한다", () => {
     assert.deepEqual(ids(customerSteps(draftOf("토지", "매매"))), [
-      "name", "phone", "type", "money", "location", "memo",
+      "contact", "type", "money", "location", "memo",
     ]);
   });
 
@@ -132,7 +135,7 @@ describe("고객 단계 생략", () => {
     const steps = customerSteps(d);
     const rows = rowsForSteps(customerReviewRows(d), steps);
     assert.ok(!rows.some((r) => r.key === "moveIn" || r.key === "parking"));
-    assert.equal(stepCounter(ids(steps), "money")?.total, 6);
+    assert.equal(stepCounter(ids(steps), "money")?.total, 5);
   });
 });
 
@@ -145,14 +148,14 @@ describe("매물 단계 생략", () => {
 
   it("토지는 거래종류·입주일·대출·주차·엘리베이터를 생략한다", () => {
     assert.deepEqual(ids(propertySteps(pOf("토지", "매매"))), [
-      "contact", "type", "money", "address", "memo",
+      "contact", "type", "deal", "address", "memo",
     ]);
   });
 
   it("건물은 입주일을 생략하되 필수 대출·엘리베이터를 유지한다", () => {
     const list = ids(propertySteps(pOf("건물", "매매")));
-    assert.ok(!list.includes("moveIn") && !list.includes("deal"));
-    assert.ok(list.includes("loan") && list.includes("elevator"));
+    assert.ok(!list.includes("moveIn"));
+    assert.ok(list.includes("loan") && list.includes("amenities") && list.includes("deal"));
   });
 
   it("아파트는 엘리베이터를, 상가는 대출을 생략한다", () => {
@@ -219,7 +222,8 @@ describe("고객 확인 행", () => {
   it("빈 초안은 필수 항목이 입력 필요이고 메모는 선택 미입력이다", () => {
     const draft = createCustomerFormDraft();
     const rows = buildReviewRows(customerReviewRows(draft), customerMissingFields(draft), []);
-    assert.equal(rows.find((r) => r.key === "name")?.status, "required");
+    assert.equal(rows.find((r) => r.key === "name")?.status, "optional");
+    assert.equal(rows.find((r) => r.key === "phone")?.status, "required");
     assert.equal(rows.find((r) => r.key === "notes")?.status, "optional");
     assert.equal(canRegister(rows), false);
   });
@@ -324,37 +328,45 @@ describe("재선택 표시 해제 범위", () => {
   });
 });
 
-describe("매물 옵션·건물 정보 슬라이드", () => {
+describe("매물 주차·엘리베이터·옵션 슬라이드", () => {
   const pOf = (roomType: RoomType, dealType: "매매" | "전세" | "월세") => ({
     ...createEmptyProperty(),
     roomType,
     dealType,
   });
 
-  it("주거 매물은 옵션만, 건물은 건물 정보만, 토지는 둘 다 생략한다", () => {
-    const home = ids(propertySteps(pOf("원룸", "월세")));
-    assert.ok(home.includes("options") && !home.includes("buildingInfo"));
-    const building = ids(propertySteps(pOf("건물", "매매")));
-    assert.ok(building.includes("buildingInfo") && !building.includes("options"));
-    const land = ids(propertySteps(pOf("토지", "매매")));
-    assert.ok(!land.includes("options") && !land.includes("buildingInfo"));
+  it("주거 매물은 주차·엘리베이터·옵션을 한 장에 거치고 건물은 엘리베이터만 거친다", () => {
+    const home = propertySteps(pOf("원룸", "월세"));
+    assert.ok(ids(home).includes("amenities"));
+    assert.deepEqual(home.find((s) => s.id === "amenities")?.fields, ["parking", "elevator"]);
+    assert.ok(!ids(home).includes("parking") && !ids(home).includes("options"));
+    const building = propertySteps(pOf("건물", "매매"));
+    assert.deepEqual(building.find((s) => s.id === "amenities")?.fields, ["elevator"]);
+    assert.ok(ids(building).includes("buildingInfo"));
   });
 
-  it("상가·사무실은 옵션을 생략한다", () => {
-    assert.ok(!ids(propertySteps(pOf("상가", "월세"))).includes("options"));
+  it("토지는 주차·엘리베이터·옵션 장이 없다", () => {
+    const list = ids(propertySteps(pOf("토지", "매매")));
+    assert.ok(!list.includes("amenities") && !list.includes("buildingInfo"));
   });
 
-  it("옵션·건물 정보는 메모 앞의 별도 단계이고 확인 행도 따로 보인다", () => {
-    const b = pOf("건물", "매매");
-    const list = ids(propertySteps(b));
-    assert.equal(list[list.length - 1], "memo");
-    assert.ok(list.indexOf("buildingInfo") < list.indexOf("memo"));
-    const rows = rowsForSteps(propertyReviewRows(b), propertySteps(b));
-    assert.equal(rows.find((r) => r.key === "buildingInfo")?.stepId, "buildingInfo");
-    assert.equal(rows.some((r) => r.key === "options"), false);
-    const home = pOf("원룸", "월세");
-    const homeRows = rowsForSteps(propertyReviewRows(home), propertySteps(home));
-    assert.equal(homeRows.find((r) => r.key === "options")?.stepId, "options");
+  it("적용되는 항목이 없으면 슬라이드를 건너뛴다", () => {
+    // 아파트 매매: 주차 선택 생략 + 엘리베이터 생략, 옵션은 해당 → 슬라이드 유지
+    assert.ok(ids(propertySteps(pOf("아파트", "매매"))).includes("amenities"));
+    // 상가 매매: 주차 선택 대상이 아니면서 옵션 없음 / 엘리베이터 해당 → 유지
+    const shop = propertySteps(pOf("상가", "매매"));
+    const fields = shop.find((s) => s.id === "amenities")?.fields ?? [];
+    assert.ok(!fields.includes("loan"));
+  });
+
+  it("관련 확인 행은 모두 주차·엘리베이터·옵션 슬라이드로 연결된다", () => {
+    const p = { ...pOf("원룸", "월세"), options: ["에어컨", "세탁기"] };
+    const rows = rowsForSteps(propertyReviewRows(p), propertySteps(p));
+    for (const key of ["parking", "elevator", "options"]) {
+      assert.equal(rows.find((r) => r.key === key)?.stepId, "amenities");
+    }
+    assert.equal(rows.find((r) => r.key === "options")?.value, "에어컨, 세탁기");
+    assert.equal(rows.find((r) => r.key === "loan")?.stepId, "loan");
   });
 
   it("건물 정보는 입력한 값만 요약하고 모두 비면 미입력이다", () => {
@@ -371,9 +383,188 @@ describe("매물 옵션·건물 정보 슬라이드", () => {
       "지상 4층 · 주차 지상 5대"
     );
   });
+});
 
-  it("옵션 값이 있으면 확인 행에 표시한다", () => {
-    const p = { ...pOf("원룸", "월세"), options: ["에어컨", "세탁기"] };
-    assert.equal(propertyReviewRows(p).find((r) => r.key === "options")?.value, "에어컨, 세탁기");
+describe("매물 거래 종류·금액·관리비 한 장", () => {
+  it("거래 종류·금액·관리비 확인 행이 같은 슬라이드로 연결된다", () => {
+    const p = {
+      ...createEmptyProperty(),
+      roomType: "원룸" as const,
+      dealType: "월세" as const,
+      deposit: 1000,
+      monthlyRent: 50,
+      maintenanceFee: 10,
+      maintenanceIncludes: ["수도"],
+    };
+    const rows = rowsForSteps(propertyReviewRows(p), propertySteps(p));
+    for (const key of ["dealType", "money", "maintenance"]) {
+      assert.equal(rows.find((r) => r.key === key)?.stepId, "deal");
+    }
+    assert.equal(rows.find((r) => r.key === "maintenance")?.value, "10만원 · 포함 수도");
+  });
+
+  it("매매·토지·건물은 관리비 행이 없고 토지·건물은 매매가부터 검증한다", () => {
+    for (const [t, d] of [["원룸", "매매"], ["토지", "매매"], ["건물", "매매"]] as const) {
+      const p = { ...createEmptyProperty(), roomType: t as RoomType, dealType: d };
+      assert.ok(!propertyReviewRows(p).some((r) => r.key === "maintenance"), t);
+    }
+    const land = propertySteps({ ...createEmptyProperty(), roomType: "토지", dealType: "매매" });
+    assert.deepEqual(land.find((s) => s.id === "deal")?.fields, ["deposit"]);
+  });
+});
+
+describe("고객 연락처 한 장", () => {
+  it("고객명은 선택, 전화번호는 필수이며 한 슬라이드에 연결된다", () => {
+    const d = createCustomerFormDraft();
+    const rows = buildReviewRows(
+      rowsForSteps(customerReviewRows(d), customerSteps(d)),
+      customerMissingFields(d),
+      []
+    );
+    assert.equal(rows.find((r) => r.key === "name")?.status, "optional");
+    assert.equal(rows.find((r) => r.key === "phone")?.status, "required");
+    assert.equal(rows.find((r) => r.key === "name")?.stepId, "contact");
+    assert.equal(rows.find((r) => r.key === "phone")?.stepId, "contact");
+    assert.ok(!customerMissingFields(d).includes("name"));
+  });
+
+  it("짧거나 빈 전화번호는 현재 슬라이드를 막는다", () => {
+    const d = { ...createCustomerFormDraft(), phone: "010" };
+    const fields = stepFieldsOf(customerSteps(d));
+    assert.equal(firstMissingInStep(customerMissingFields(d), fields, "contact"), "phone");
+    const ok = { ...d, phone: "01012345678" };
+    assert.equal(firstMissingInStep(customerMissingFields(ok), fields, "contact"), null);
+  });
+});
+
+describe("신규 슬라이드 평형 필수 (requireArea)", () => {
+  const cust = (roomType: RoomType, extra = {}) => ({
+    ...createCustomerFormDraft(),
+    roomType,
+    ...extra,
+  });
+
+  it("고객: 원룸·상가·사무실은 평형이 없으면 막고 양수면 통과한다", () => {
+    for (const t of ["원룸", "상가", "사무실"] as RoomType[]) {
+      assert.ok(customerMissingFields(cust(t)).includes("usableArea"), t);
+      assert.ok(!customerMissingFields(cust(t, { usableArea: 12 })).includes("usableArea"), t);
+      assert.ok(customerMissingFields(cust(t, { usableArea: 0 })).includes("usableArea"), t);
+    }
+  });
+
+  it("고객: 화장실 수를 고르기 전에는 화장실 수가 먼저 필요하다", () => {
+    const base = cust("투룸", { bathroomCount: 0 });
+    assert.ok(customerMissingFields(base).includes("bathroomCount"));
+    assert.ok(!customerMissingFields(base).includes("usableArea"));
+    const picked = cust("투룸", { bathroomCount: 1 });
+    assert.ok(customerMissingFields(picked).includes("usableArea"));
+    assert.ok(!customerMissingFields({ ...picked, usableArea: 20 }).includes("usableArea"));
+  });
+
+  it("고객: 토지·건물은 평형 검증을 요구하지 않는다", () => {
+    for (const t of ["토지", "건물"] as RoomType[]) {
+      const m = customerMissingFields(cust(t));
+      assert.ok(!m.includes("usableArea") && !m.includes("bathroomCount"), t);
+    }
+  });
+
+  it("매물: 주거·상가·사무실은 평형이 필수이고 토지·건물은 아니다", () => {
+    const prop = (roomType: RoomType, extra = {}) => ({ ...createEmptyProperty(), roomType, ...extra });
+    for (const t of ["원룸", "상가", "사무실"] as RoomType[]) {
+      assert.ok(propertyMissingFields(prop(t)).includes("usableArea"), t);
+      assert.ok(!propertyMissingFields(prop(t, { usableArea: 8 })).includes("usableArea"), t);
+    }
+    for (const t of ["토지", "건물"] as RoomType[]) {
+      assert.ok(!propertyMissingFields(prop(t)).includes("usableArea"), t);
+    }
+    assert.ok(propertyMissingFields(prop("아파트", { bathroomCount: undefined })).includes("bathroomCount"));
+  });
+
+  it("평형 행은 유형 슬라이드로 연결되고 비대상 유형에는 없다", () => {
+    const d = cust("원룸");
+    const rows = rowsForSteps(customerReviewRows(d), customerSteps(d));
+    assert.equal(rows.find((r) => r.key === "usableArea")?.stepId, "type");
+    assert.ok(!customerReviewRows(cust("토지")).some((r) => r.key === "usableArea"));
+  });
+
+  it("기존 한 화면 폼 검증은 평형을 강제하지 않는다", () => {
+    const legacy = getMissingCustomerFields(
+      customerValidationInputFromDraft(cust("원룸"))
+    );
+    assert.ok(!legacy.includes("usableArea") && !legacy.includes("bathroomCount"));
+    assert.ok(!getMissingRequiredFields({ ...createEmptyProperty(), roomType: "원룸" }).includes("usableArea"));
+  });
+
+  it("평형이 비어 있으면 최종 등록 행도 막힌다", () => {
+    const d = cust("원룸");
+    const rows = buildReviewRows(
+      rowsForSteps(customerReviewRows(d), customerSteps(d)),
+      customerMissingFields(d),
+      []
+    );
+    assert.equal(rows.find((r) => r.key === "usableArea")?.status, "required");
+    assert.equal(canRegister(rows), false);
+  });
+});
+
+describe("월세 매물 필수 월세액 (requireArea)", () => {
+  const rent = (extra = {}) => ({
+    ...createEmptyProperty(),
+    roomType: "원룸" as const,
+    dealType: "월세" as const,
+    deposit: 1000,
+    usableArea: 8,
+    ...extra,
+  });
+
+  it("월세액이 비어 있거나 0이면 거래 슬라이드를 막고 양수면 통과한다", () => {
+    const fields = stepFieldsOf(propertySteps(rent()));
+    for (const monthlyRent of [undefined, 0]) {
+      const m = propertyMissingFields(rent({ monthlyRent }));
+      assert.ok(m.includes("monthlyRent"));
+      assert.equal(firstMissingInStep(m, fields, "deal"), "monthlyRent");
+    }
+    const ok = propertyMissingFields(rent({ monthlyRent: 50 }));
+    assert.ok(!ok.includes("monthlyRent"));
+    assert.equal(firstMissingInStep(ok, fields, "deal"), null);
+  });
+
+  it("확인 화면은 보증금을 유지하고 월세만 입력 필요로 표시한다", () => {
+    const p = rent();
+    const rows = buildReviewRows(
+      rowsForSteps(propertyReviewRows(p), propertySteps(p)),
+      propertyMissingFields(p),
+      []
+    );
+    const money = rows.find((r) => r.key === "money");
+    const monthly = rows.find((r) => r.key === "monthlyRent");
+    assert.equal(money?.status, "filled");
+    assert.ok(money?.value.includes("보증금"));
+    assert.equal(monthly?.status, "required");
+    assert.equal(monthly?.stepId, "deal");
+    assert.equal(canRegister(rows), false);
+  });
+
+  it("월세액을 입력하면 등록 행이 통과한다", () => {
+    const p = rent({ monthlyRent: 50 });
+    const rows = buildReviewRows(
+      rowsForSteps(propertyReviewRows(p), propertySteps(p)),
+      propertyMissingFields(p),
+      []
+    );
+    assert.equal(rows.find((r) => r.key === "monthlyRent")?.status, "filled");
+  });
+
+  it("매매·전세와 토지·건물은 월세 검사를 받지 않는다", () => {
+    for (const dealType of ["매매", "전세"] as const) {
+      assert.ok(!propertyMissingFields(rent({ dealType })).includes("monthlyRent"));
+      assert.ok(!propertyReviewRows(rent({ dealType })).some((r) => r.key === "monthlyRent"));
+    }
+    const land = { ...createEmptyProperty(), roomType: "토지" as const, dealType: "월세" as const, deposit: 1 };
+    assert.ok(!propertyMissingFields(land).includes("monthlyRent"));
+  });
+
+  it("기존 한 화면 폼·기록 편집 검증은 월세액을 강제하지 않는다", () => {
+    assert.ok(!getMissingRequiredFields(rent({ monthlyRent: 0 })).includes("monthlyRent"));
   });
 });

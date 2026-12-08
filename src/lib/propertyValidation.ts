@@ -3,6 +3,7 @@ import { parseJibunDetail, parseSeoulAddress } from "@/lib/seoulRegions";
 import {
   isBuildingType,
   isLandType,
+  isUnitRoomType,
   needsRoomBathCounts,
   propertySkipsElevatorSelection,
   propertySkipsParkingSelection,
@@ -18,9 +19,12 @@ export type PropertyFieldKey =
   | "address"
   | "roomType"
   | "roomCount"
+  | "bathroomCount"
+  | "usableArea"
   | "buildingKind"
   | "dealType"
   | "deposit"
+  | "monthlyRent"
   | "moveIn"
   | "loan"
   | "insurance"
@@ -30,6 +34,8 @@ export type PropertyFieldKey =
 export interface ValidationOptions {
   /** false면 주소·협력부동산 동 필수 제외. 기본 true */
   requireDong?: boolean;
+  /** true면 평형(및 화장실 수)과 월세 매물의 월세액을 필수로 본다. 신규 단계형 등록 전용 */
+  requireArea?: boolean;
 }
 
 export interface PropertyValidationIssue {
@@ -60,8 +66,11 @@ const FIELD_MESSAGES: Record<PropertyFieldKey, (p: Property) => string> = {
   address: () => requiredInputMessage("매물 주소"),
   roomType: () => requiredInputMessage("매물 유형"),
   roomCount: () => requiredInputMessage("방 수"),
+  bathroomCount: () => requiredInputMessage("화장실 수"),
+  usableArea: () => requiredInputMessage("평형"),
   buildingKind: () => requiredInputMessage("건물 종류"),
   dealType: () => requiredInputMessage("거래종류"),
+  monthlyRent: () => requiredInputMessage("월세"),
   deposit: (p) =>
     requiredInputMessage(
       p.dealType === "매매" ? "매매가" : "보증금"
@@ -82,8 +91,11 @@ export const PROPERTY_FIELD_ORDER: PropertyFieldKey[] = [
   "roomType",
   "buildingKind",
   "roomCount",
+  "bathroomCount",
+  "usableArea",
   "dealType",
   "deposit",
+  "monthlyRent",
   "moveIn",
   "address",
   "loan",
@@ -131,9 +143,31 @@ export function getMissingRequiredFields(
     const min = property.roomType === "3룸+" ? 3 : 1;
     if (!rooms || rooms < min) missing.push("roomCount");
   }
+  if (options?.requireArea && property.roomType) {
+    if (
+      needsRoomBathCounts(property.roomType) &&
+      !(property.bathroomCount && property.bathroomCount > 0)
+    ) {
+      missing.push("bathroomCount");
+    } else if (
+      isUnitRoomType(property.roomType) &&
+      !(typeof property.usableArea === "number" && property.usableArea > 0)
+    ) {
+      missing.push("usableArea");
+    }
+  }
   if (!property.dealType) missing.push("dealType");
 
   if (!property.deposit || property.deposit <= 0) missing.push("deposit");
+  if (
+    options?.requireArea &&
+    property.dealType === "월세" &&
+    !isBuildingType(property.roomType) &&
+    !isLandType(property.roomType) &&
+    !(typeof property.monthlyRent === "number" && property.monthlyRent > 0)
+  ) {
+    missing.push("monthlyRent");
+  }
 
   const isLand = isLandType(property.roomType);
   const isBuilding = isBuildingType(property.roomType);

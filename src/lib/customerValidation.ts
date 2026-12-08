@@ -1,5 +1,5 @@
 import { needsJeonseInsurance, onlyDigits } from "@/lib/format";
-import { needsRoomBathCounts } from "@/lib/constants";
+import { isUnitRoomType, needsRoomBathCounts } from "@/lib/constants";
 import type { BuildingKind, DealType, RoomType } from "@/lib/types";
 
 export type CustomerFieldKey =
@@ -7,6 +7,8 @@ export type CustomerFieldKey =
   | "phone"
   | "buildingKind"
   | "roomCount"
+  | "bathroomCount"
+  | "usableArea"
   | "roomType"
   | "dealType"
   | "deposit"
@@ -26,6 +28,11 @@ export type CustomerValidationInput = {
   roomType?: RoomType | "";
   buildingKind: BuildingKind | "";
   roomCount: number;
+  /** 신규 슬라이드 등록에서만 쓰는 화장실 수·평형 (requireArea일 때 검사) */
+  bathroomCount?: number;
+  usableArea?: number;
+  /** true면 평형(및 화장실 수)을 필수로 본다. 신규 단계형 등록 전용 */
+  requireArea?: boolean;
   dealType: DealType | "";
   deposit: number;
   depositTo: number;
@@ -56,6 +63,8 @@ const MESSAGES: Record<CustomerFieldKey, (dealType: DealType) => string> = {
   phone: () => requiredInputMessage("고객 전화번호"),
   buildingKind: () => requiredInputMessage("건물 종류"),
   roomCount: () => requiredInputMessage("방 수"),
+  bathroomCount: () => requiredInputMessage("화장실 수"),
+  usableArea: () => requiredInputMessage("평형"),
   roomType: () => requiredInputMessage("매물 유형"),
   dealType: () => requiredInputMessage("거래종류"),
   deposit: (dealType) =>
@@ -79,6 +88,8 @@ export const CUSTOMER_FIELD_ORDER: CustomerFieldKey[] = [
   "roomType",
   "buildingKind",
   "roomCount",
+  "bathroomCount",
+  "usableArea",
   "dealType",
   "deposit",
   "depositTo",
@@ -96,7 +107,6 @@ export function getMissingCustomerFields(
   input: CustomerValidationInput
 ): CustomerFieldKey[] {
   const missing: CustomerFieldKey[] = [];
-  if (!input.name.trim()) missing.push("name");
   if (onlyDigits(input.phone).length < 7) missing.push("phone");
   if (!input.roomType) missing.push("roomType");
   if (input.roomType === "건물" && !input.buildingKind) {
@@ -106,6 +116,16 @@ export function getMissingCustomerFields(
     const rooms = input.roomType === "투룸" ? 2 : input.roomCount;
     const min = input.roomType === "3룸+" ? 3 : 1;
     if (!rooms || rooms < min) missing.push("roomCount");
+  }
+  if (input.requireArea && input.roomType) {
+    if (needsRoomBathCounts(input.roomType) && !(input.bathroomCount && input.bathroomCount > 0)) {
+      missing.push("bathroomCount");
+    } else if (
+      isUnitRoomType(input.roomType) &&
+      !(typeof input.usableArea === "number" && input.usableArea > 0)
+    ) {
+      missing.push("usableArea");
+    }
   }
   if (!input.deposit || input.deposit <= 0) missing.push("deposit");
   if (!input.depositSingle) {

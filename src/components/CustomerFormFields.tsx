@@ -35,6 +35,7 @@ import { DatePicker } from "@/components/DatePicker";
 import { DateRangePicker } from "@/components/DateRangePicker";
 import { PhoneInput } from "@/components/PhoneInput";
 import { LandCategoryPicker } from "@/components/LandCategoryPicker";
+import { InlineChoice } from "@/components/InlineChoice";
 import { LandAreaDualFields } from "@/components/LandAreaDualFields";
 import { PreferredLocationPicker } from "@/components/PreferredLocationPicker";
 import { requiredStarClass, invalidHintClass, invalidLabelClass, controlStatusClass } from "@/lib/uiInvalid";
@@ -71,7 +72,6 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
       <div ref={setFieldRef("name")}>
         <Input
           label="고객명 또는 명칭"
-          required
           invalid={nameInvalid}
           filledVariant="identity"
           value={name}
@@ -102,6 +102,93 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
     </>
   );
 });
+
+/** 신규 슬라이드: 유형 선택지를 카드에 바로 펼치고 후속 입력을 순서대로 보여준다. */
+function CustomerTypeInline({
+  draft,
+  effectiveDealType,
+  isInvalid,
+  onRoomType,
+  onPatch,
+}: {
+  draft: Pick<
+    CustomerFormDraft,
+    | "roomType"
+    | "buildingKind"
+    | "roomCount"
+    | "bathroomCount"
+    | "landCategory"
+    | "usableArea"
+  >;
+  effectiveDealType: DealType | "";
+  isInvalid: (key: CustomerFieldKey) => boolean;
+  onRoomType: (next: RoomType) => void;
+  onPatch: (patch: Partial<CustomerFormDraft>) => void;
+}) {
+  const { roomType } = draft;
+  const hasCounts = needsRoomBathCounts(roomType);
+  const showArea =
+    Boolean(roomType) &&
+    isUnitRoomType(roomType) &&
+    (!hasCounts || draft.bathroomCount > 0);
+  return (
+    <div className="space-y-3">
+      <InlineChoice
+        label="매물 유형"
+        value={roomType}
+        options={roomTypesForDeal(effectiveDealType)}
+        onChange={onRoomType}
+        invalid={isInvalid("roomType")}
+      />
+      {roomType === "건물" ? (
+        <InlineChoice
+          label="건물 종류"
+          value={normalizeBuildingKind(draft.buildingKind) ?? draft.buildingKind}
+          options={BUILDING_KINDS}
+          onChange={(next) => onPatch({ buildingKind: next })}
+          columns={1}
+          invalid={isInvalid("buildingKind")}
+        />
+      ) : null}
+      {roomType === "토지" ? (
+        <LandCategoryPicker
+          value={draft.landCategory}
+          onChange={(next) => onPatch({ landCategory: next })}
+        />
+      ) : null}
+      {hasCounts ? (
+        <div>
+          <RoomBathCountGrids
+            roomType={roomType}
+            roomCount={draft.roomCount}
+            bathroomCount={draft.bathroomCount}
+            invalidRoomCount={isInvalid("roomCount")}
+            noBathDefault
+            onChange={({ roomCount, bathroomCount }) =>
+              onPatch({ roomCount, bathroomCount })
+            }
+          />
+          {isInvalid("bathroomCount") ? (
+            <p className={`mt-1 text-xs ${invalidHintClass}`}>
+              화장실 수를 선택해 주세요
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {showArea ? (
+        <LandAreaDualFields
+          label="평형"
+          labelNote="(약)"
+          required
+          invalid={isInvalid("usableArea")}
+          pyeong={draft.usableArea}
+          onChange={(next) => onPatch({ usableArea: next })}
+          pyeongPlaceholder="예) 10평"
+        />
+      ) : null}
+    </div>
+  );
+}
 
 export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFields({
   draft,
@@ -161,6 +248,18 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
   const showType = !part || part === "type";
   const showDeal = !part || part === "deal";
   const showMoney = !part || part === "money";
+
+  if (part === "type") {
+    return (
+      <CustomerTypeInline
+        draft={draft}
+        effectiveDealType={effectiveDealType}
+        isInvalid={isInvalid}
+        onRoomType={onRoomType}
+        onPatch={onPatch}
+      />
+    );
+  }
 
   return (
     <>

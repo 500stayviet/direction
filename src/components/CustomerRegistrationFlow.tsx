@@ -109,13 +109,14 @@ export function CustomerRegistrationFlow({
   );
   const applyRoomType = useCallback(
     (next: RoomType) => {
-      setDraft((prev) => applyCustomerRoomType(prev, next));
-      // 방 수·건물 종류·지목처럼 추가 입력이 있는 유형은 `다음`에서 진행한다.
-      if (!needsRoomBathCounts(next) && next !== "건물" && next !== "토지") {
-        requestAdvance("type");
-      }
+      setDraft((prev) => {
+        const applied = applyCustomerRoomType(prev, next);
+        // 신규 입력은 화장실 수를 기본 선택하지 않고 사용자가 고르게 한다.
+        return needsRoomBathCounts(next) ? { ...applied, bathroomCount: 0 } : applied;
+      });
+      // 평형·방 수 등 후속 입력이 있으므로 유형 선택만으로 자동 진행하지 않는다.
     },
-    [requestAdvance]
+    []
   );
   const patchChoice = useCallback(
     (stepId: string, next: Partial<CustomerFormDraft>) => {
@@ -145,6 +146,7 @@ export function CustomerRegistrationFlow({
 
   const hasContent = customerFormHasContent(draft);
   const intake = useIntakeApply({
+    sourceLayout: "stack",
     kind: "customer",
     hasDraftContent: hasContent,
     onResetDraft: resetDraft,
@@ -213,10 +215,15 @@ export function CustomerRegistrationFlow({
     requestCancel();
   }, [cancelRequestNonce, requestCancel]);
 
-  const validateStep = (stepId: string): string | null => {
+  const backToStart = () => {
+    resetDraft();
+    intake.setFilledFromIntake(false);
+  };
+
+  const validateStep = (stepId: string, silent = false): string | null => {
     const first = firstMissingInStep(missing, stepFields, stepId);
     if (!first) return null;
-    setValidationActive(true);
+    if (!silent) setValidationActive(true);
     return getCustomerFieldMessage(first as CustomerFieldKey, dealForMessage);
   };
 
@@ -241,11 +248,9 @@ export function CustomerRegistrationFlow({
   const renderStep = (id: string) => {
     const common = { setFieldRef: NOOP_REF, onPatch: patch };
     switch (id) {
-      case "name":
-      case "phone":
+      case "contact":
         return (
           <CustomerFormIdentityFields
-            part={id}
             name={draft.name}
             phone={draft.phone}
             phoneNonce={phoneNonce}
@@ -333,6 +338,7 @@ export function CustomerRegistrationFlow({
         hasContent={hasContent || intake.filledFromIntake}
         intakeSource={intake.sourceSection}
         validateStep={validateStep}
+        onBackToStart={backToStart}
         onStepConfirmed={(stepId) =>
           setMarks((prev) => confirmReselect(prev, defs, stepId))
         }

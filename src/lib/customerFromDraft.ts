@@ -22,9 +22,13 @@ export function effectiveCustomerDealType(
 
 /** 폼 초안을 필수값 검사 입력으로 변환한다. */
 export function customerValidationInputFromDraft(
-  snap: CustomerFormDraft
+  snap: CustomerFormDraft,
+  opts: { requireArea?: boolean } = {}
 ): CustomerValidationInput {
   return {
+    bathroomCount: snap.bathroomCount,
+    usableArea: snap.usableArea,
+    requireArea: opts.requireArea === true,
     name: snap.name,
     phone: snap.phone,
     roomType: snap.roomType,

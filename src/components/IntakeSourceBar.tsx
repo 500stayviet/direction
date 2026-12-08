@@ -90,10 +90,23 @@ const ITEMS = [
   },
 ];
 
+/** 단계형 등록 첫 화면의 세로 버튼 공통 스타일 (직접 입력 버튼과 같은 너비·높이) */
+export const INTAKE_STACK_BUTTON_CLASS =
+  "flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white px-5 text-[17px] font-bold text-gray-800 shadow-sm active:scale-95 transition-all duration-150";
+
+const STACK_LABELS: Record<IntakeMethod, string> = {
+  message: "메시지로 입력",
+  talk: "대화로 입력",
+  photo: "사진으로 입력",
+};
+
 export function IntakeSourceBar({
   onSelect,
+  layout = "grid",
 }: {
   onSelect: (method: IntakeMethod) => void;
+  /** stack: 위에서 아래로 같은 크기 버튼 (단계형 등록 첫 화면) */
+  layout?: "grid" | "stack";
 }) {
   const [consentKind, setConsentKind] = useState<
     ReturnType<typeof consentKindForIntake> | null
@@ -122,8 +135,21 @@ export function IntakeSourceBar({
 
   return (
     <>
-      <div className="grid grid-cols-3 gap-2">
-        {ITEMS.map((item) => (
+      <div
+        className={layout === "stack" ? "flex flex-col gap-2" : "grid grid-cols-3 gap-2"}
+      >
+        {ITEMS.map((item) =>
+          layout === "stack" ? (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => requestMethod(item.id)}
+              className={INTAKE_STACK_BUTTON_CLASS}
+            >
+              <item.Icon className="h-[24px] w-[24px] shrink-0 text-[#3182F6]" />
+              {STACK_LABELS[item.id]}
+            </button>
+          ) : (
           <button
             key={item.id}
             type="button"
@@ -136,7 +162,8 @@ export function IntakeSourceBar({
               {item.hint}
             </span>
           </button>
-        ))}
+          )
+        )}
       </div>
       <DeviceConsentModal
         kind={consentKind}

@@ -25,7 +25,7 @@ describe("customerFromDraft", () => {
     const missing = getMissingCustomerFields(
       customerValidationInputFromDraft(createCustomerFormDraft())
     );
-    assert.ok(missing.includes("name"));
+    assert.ok(!missing.includes("name"));
     assert.ok(missing.includes("phone"));
   });
 
