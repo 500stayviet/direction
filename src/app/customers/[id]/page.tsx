@@ -22,6 +22,11 @@ import {
   MatchAmountFilterModal,
 } from "@/components/MatchAmountFilterModal";
 import { SaveCompleteModal } from "@/components/SaveCompleteModal";
+import {
+  NetworkShareConfirmModal,
+  type ShareChoice,
+} from "@/components/NetworkShareConfirmModal";
+import { useHasTeam } from "@/hooks/useHasTeam";
 import { NetworkShareButton } from "@/components/NetworkShareButton";
 import { deleteBlockReason, listShareRights } from "@/lib/networkShare";
 import {
@@ -72,6 +77,10 @@ export default function CustomerDetailPage() {
   const { items: properties } = usePropertiesList();
   const [editing, setEditing] = useState(false);
   const [restoreMode, setRestoreMode] = useState(false);
+  /** 복구 저장 직전의 공유 범위 선택 — 검증을 통과한 수정 초안을 보관한다 */
+  const [restoreDraft, setRestoreDraft] = useState<Customer | null>(null);
+  const [restoreSaving, setRestoreSaving] = useState(false);
+  const hasTeam = useHasTeam();
   const restoreStarted = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
@@ -268,6 +277,35 @@ export default function CustomerDetailPage() {
 
   const isForeign = isForeignTeamItem(customer.createdBy, myId);
 
+  const finishSave = (list: Customer[], next: Customer) => {
+    // 실제 반영된 행(서버가 정한 공유·완료 상태)을 화면에 쓴다
+    setCustomer(list.find((c) => c.id === next.id) ?? next);
+    setRestoreMode(false);
+    setRestoreDraft(null);
+    setEditing(false);
+    setSavedOpen(true);
+    if (searchParams.get("restore") === "1") {
+      router.replace(`/customers/${customer.id}`);
+    }
+  };
+
+  const confirmRestoreShare = async (choice: ShareChoice) => {
+    if (!restoreDraft) return;
+    setRestoreSaving(true);
+    try {
+      const list = await upsertCustomer(restoreDraft, {
+        restoreContract: true,
+        restoreShare: choice,
+      });
+      finishSave(list, restoreDraft);
+    } catch (err) {
+      // 실패 시 모달·초안·기존 완료 상태 유지
+      alert(err instanceof Error ? err.message : "저장에 실패했습니다.");
+    } finally {
+      setRestoreSaving(false);
+    }
+  };
+
   const handleDelete = () => {
     // 공유 중인 본인 항목은 공유를 모두 끈 뒤에만 삭제할 수 있다
     const blocked = deleteBlockReason({
@@ -423,18 +461,13 @@ export default function CustomerDetailPage() {
           restoreMode={restoreMode}
           submitLabel="변경사항 저장"
           onSubmit={(next) => {
-            // 복구/수정은 소유자의 명시 동작 — 완료 해제와 두 공유 OFF 를 서버가 한 번에 처리한다
-            void upsertCustomer(next, restoreMode ? { restoreContract: true } : undefined)
-              .then((list) => {
-                // 실제 반영된 행(서버가 정한 공유·완료 상태)을 화면에 쓴다
-                setCustomer(list.find((c) => c.id === next.id) ?? next);
-                setRestoreMode(false);
-                setEditing(false);
-                setSavedOpen(true);
-                if (searchParams.get("restore") === "1") {
-                  router.replace(`/customers/${customer.id}`);
-                }
-              })
+            // 복구는 공유 범위를 다시 고른 뒤 저장 — 일반 수정은 바로 저장
+            if (restoreMode) {
+              setRestoreDraft(next);
+              return;
+            }
+            void upsertCustomer(next)
+              .then((list) => finishSave(list, next))
               .catch((err: unknown) => {
                 alert(
                   err instanceof Error ? err.message : "저장에 실패했습니다."
@@ -543,6 +576,16 @@ export default function CustomerDetailPage() {
         onClose={() => setFilterOpen(false)}
       />
 
+      <NetworkShareConfirmModal
+        open={restoreDraft !== null}
+        hasTeam={hasTeam}
+        saving={restoreSaving}
+        description="복구 후 공유할 범위를 다시 선택해 주세요."
+        confirmLabel="복구하기"
+        savingLabel="복구 중..."
+        onClose={() => setRestoreDraft(null)}
+        onConfirm={(choice) => void confirmRestoreShare(choice)}
+      />
       <SaveCompleteModal
         open={savedOpen}
         onClose={() => setSavedOpen(false)}

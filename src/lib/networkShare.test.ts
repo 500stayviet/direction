@@ -177,6 +177,43 @@ describe("planEntityWrite", () => {
     assert.equal(plan.workspaceShared, false);
   });
 
+  it("복구 공유 범위: 선택한 조합을 그대로 보내고 선택이 없으면 모두 OFF", () => {
+    const base = { incoming: { contractCompleted: false, workspaceShared: true }, existing: done, actorId: owner };
+    for (const [n, w] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+      const plan = planEntityWrite({ ...base, opts: { restoreContract: true, restoreShare: { networkShared: n, workspaceShared: w } } });
+      assert.equal(plan.useRestoreRpc, true);
+      assert.equal(plan.restoreNetworkShared, n);
+      assert.equal(plan.workspaceShared, w);
+    }
+    const none = planEntityWrite({ ...base, opts: { restoreContract: true } });
+    assert.equal(none.restoreNetworkShared, false);
+    assert.equal(none.workspaceShared, false);
+  });
+
+  it("복구 공유 범위: 일반 수정·완료 유지 저장에는 적용되지 않는다", () => {
+    const share = { networkShared: true, workspaceShared: true };
+    // 일반 수정(복구 아님)은 restoreShare 를 무시
+    const edit = planEntityWrite({ incoming: { workspaceShared: false }, existing: open, actorId: owner, opts: { restoreShare: share } });
+    assert.equal(edit.useRestoreRpc, false);
+    assert.equal(edit.restoreNetworkShared, false);
+    assert.equal(edit.workspaceShared, false);
+    // 완료 상태의 일반 저장은 계속 OFF
+    const kept = planEntityWrite({ incoming: { workspaceShared: true }, existing: done, actorId: owner, opts: { restoreShare: share } });
+    assert.equal(kept.workspaceShared, false);
+    assert.equal(kept.restoreNetworkShared, false);
+  });
+
+  it("복구 거부(팀원·진행 건)는 공유 선택이 있어도 저장하지 않는다", () => {
+    const share = { networkShared: true, workspaceShared: true };
+    const mate = planEntityWrite({ incoming: {}, existing: done, actorId: "other", opts: { restoreContract: true, restoreShare: share } });
+    assert.equal(mate.rejectReason, "restore_not_owner");
+    assert.equal(mate.skipWrite, true);
+    assert.equal(mate.restoreNetworkShared, false);
+    const live = planEntityWrite({ incoming: {}, existing: open, actorId: owner, opts: { restoreContract: true, restoreShare: share } });
+    assert.equal(live.rejectReason, "restore_not_completed");
+    assert.equal(live.workspaceShared, false);
+  });
+
   it("소유자의 미완료→완료는 완료일을 보내지 않고(서버 기록) 공유를 끈다", () => {
     const plan = planEntityWrite({
       incoming: { contractCompleted: true, workspaceShared: true },

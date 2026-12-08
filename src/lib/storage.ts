@@ -844,13 +844,17 @@ async function callRestoreRpc(
   id: string,
   payload: unknown,
   label: string,
-  actorId: string
+  actorId: string,
+  share: { networkShared: boolean; workspaceShared: boolean }
 ): Promise<RowMeta> {
   const supabase = createClient();
+  // 029: 공유 범위를 함께 보내 완료 해제·편집값·공유를 한 트랜잭션으로 저장한다
   const { data, error } = await supabase.rpc("restore_entity_contract", {
     p_table: table,
     p_id: id,
     p_payload: payload,
+    p_network_shared: share.networkShared,
+    p_workspace_shared: share.workspaceShared,
   });
   throwIfError(error, label);
   const row = rowFromRpc(data);
@@ -881,7 +885,10 @@ export async function upsertCustomer(
   const boundWorkspace = demo
     ? null
     : workspaceId || existing?.workspace_id || null;
-  const shared = state.workspaceShared;
+  // 복구에서 고른 팀 공유는 팀 자격(워크스페이스 소속)이 없으면 OFF
+  const shared = state.useRestoreRpc
+    ? state.workspaceShared && Boolean(boundWorkspace)
+    : state.workspaceShared;
   // 협업 공유 원본은 DB 컬럼 — payload 에 저장하지 않는다
   const { networkShared: _networkShared, ...customerBody } = customer;
   const payload = withCreatorMeta(
@@ -920,7 +927,8 @@ export async function upsertCustomer(
         payload.id,
         payload,
         "고객 복구 저장 실패",
-        actor.userId
+        actor.userId,
+        { networkShared: state.restoreNetworkShared, workspaceShared: shared }
       )
     : await writeEntityRow("customers", existing, rowBody, "고객 저장 실패");
   // DB 가 돌려준 행(트리거 반영 후)을 기준으로 캐시를 갱신한다
@@ -1353,7 +1361,10 @@ export async function upsertListedProperty(
   const boundWorkspace = demo
     ? null
     : workspaceId || existing?.workspace_id || null;
-  const shared = state.workspaceShared;
+  // 복구에서 고른 팀 공유는 팀 자격(워크스페이스 소속)이 없으면 OFF
+  const shared = state.useRestoreRpc
+    ? state.workspaceShared && Boolean(boundWorkspace)
+    : state.workspaceShared;
   // 협업 공유 원본은 DB 컬럼 — payload 에 저장하지 않는다
   const { networkShared: _networkShared, ...propertyBody } = property;
   const folded = foldDoorPasswordsIntoNotes(propertyBody);
@@ -1404,7 +1415,8 @@ export async function upsertListedProperty(
         payload.id,
         payload,
         "매물 복구 저장 실패",
-        actor.userId
+        actor.userId,
+        { networkShared: state.restoreNetworkShared, workspaceShared: shared }
       )
     : await writeEntityRow(
         "listed_properties",

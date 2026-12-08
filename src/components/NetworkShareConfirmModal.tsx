@@ -56,6 +56,9 @@ export function NetworkShareConfirmModal({
   saving = false,
   onClose,
   onConfirm,
+  description = "등록 후에도 목록과 상세에서 바꿀 수 있어요.",
+  confirmLabel = "등록하기",
+  savingLabel = "등록 중...",
 }: {
   open: boolean;
   /** 팀 공유 자격 — 없으면 팀 스위치를 숨기고 false 로 제출 */
@@ -63,6 +66,10 @@ export function NetworkShareConfirmModal({
   saving?: boolean;
   onClose: () => void;
   onConfirm: (choice: ShareChoice) => void;
+  /** 복구 저장 등 다른 흐름에서 문구만 바꿔 재사용한다 */
+  description?: string;
+  confirmLabel?: string;
+  savingLabel?: string;
 }) {
   const [network, setNetwork] = useState(false);
   const [team, setTeam] = useState(false);
@@ -86,7 +93,7 @@ export function NetworkShareConfirmModal({
       position="center"
       dense
       title="공유 범위 선택"
-      description="등록 후에도 목록과 상세에서 바꿀 수 있어요."
+      description={description}
     >
       <div className="mt-3 space-y-2">
         <SwitchRow
@@ -115,7 +122,7 @@ export function NetworkShareConfirmModal({
             onConfirm({ networkShared: network, workspaceShared: hasTeam && team })
           }
         >
-          {saving ? "등록 중..." : "등록하기"}
+          {saving ? savingLabel : confirmLabel}
         </Button>
       </div>
     </Modal>

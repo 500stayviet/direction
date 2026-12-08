@@ -90,6 +90,8 @@ export type ExistingEntityState = {
 export type EntityWriteOptions = {
   /** 소유자의 명시적 복구/수정 저장 */
   restoreContract?: boolean;
+  /** 복구 시 다시 고른 공유 범위. 없으면 두 공유 OFF. 팀 자격이 없으면 팀 공유는 OFF 로 처리된다 */
+  restoreShare?: { networkShared: boolean; workspaceShared: boolean };
   /** 화면 조회 중 자동(기한 경과) 완료 판정의 백그라운드 저장 */
   autoComplete?: boolean;
 };
@@ -104,6 +106,8 @@ export type EntityWritePlan = {
   /** payload 에 덮어쓸 완료 필드 (완료일은 서버가 기록하므로 보내지 않는다) */
   completion: { contractCompleted?: boolean; contractCompletedAt?: string };
   workspaceShared: boolean;
+  /** 복구 RPC 로 보낼 협업 공유 값 (복구가 아니면 항상 false) */
+  restoreNetworkShared: boolean;
   /** 신규 INSERT 에서만 보내는 값 (기존 행 UPDATE 는 컬럼을 보내지 않는다) */
   insertNetworkShared: boolean;
 };
@@ -133,6 +137,7 @@ export function planEntityWrite(args: {
       useRestoreRpc: false,
       completion: {},
       workspaceShared: false,
+      restoreNetworkShared: false,
       insertNetworkShared: false,
     };
   }
@@ -143,6 +148,7 @@ export function planEntityWrite(args: {
       useRestoreRpc: false,
       completion: {},
       workspaceShared: false,
+      restoreNetworkShared: false,
       insertNetworkShared: false,
     };
   }
@@ -160,6 +166,7 @@ export function planEntityWrite(args: {
       useRestoreRpc: false,
       completion: {},
       workspaceShared: false,
+      restoreNetworkShared: false,
       insertNetworkShared: false,
     };
   }
@@ -177,12 +184,18 @@ export function planEntityWrite(args: {
           : { contractCompleted: false, contractCompletedAt: undefined }
         : {};
 
-  const sharesOff = keepCompleted || restore || (wantsComplete && isOwner);
+  const sharesOff = keepCompleted || (wantsComplete && isOwner);
+  const restoreShare = opts?.restoreShare;
   return {
     skipWrite: false,
     useRestoreRpc: restore,
     completion,
-    workspaceShared: sharesOff ? false : incoming.workspaceShared === true,
+    workspaceShared: restore
+      ? restoreShare?.workspaceShared === true
+      : sharesOff
+        ? false
+        : incoming.workspaceShared === true,
+    restoreNetworkShared: restore && restoreShare?.networkShared === true,
     insertNetworkShared:
       !existing && !sharesOff && incoming.networkShared === true,
   };

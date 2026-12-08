@@ -26,6 +26,11 @@ import {
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { DuplicatePropertyModal } from "@/components/DuplicatePropertyModal";
 import { SaveCompleteModal } from "@/components/SaveCompleteModal";
+import {
+  NetworkShareConfirmModal,
+  type ShareChoice,
+} from "@/components/NetworkShareConfirmModal";
+import { useHasTeam } from "@/hooks/useHasTeam";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import {
   getMissingRequiredFields,
@@ -82,6 +87,10 @@ export default function PropertyDetailPage() {
   const { items: listed } = usePropertiesList();
   const [editing, setEditing] = useState(false);
   const [restoreMode, setRestoreMode] = useState(false);
+  /** 복구 저장 직전의 공유 범위 선택 모달 */
+  const [restoreShareOpen, setRestoreShareOpen] = useState(false);
+  const [restoreSaving, setRestoreSaving] = useState(false);
+  const hasTeam = useHasTeam();
   const restoreStarted = useRef(false);
   const [dupOpen, setDupOpen] = useState(false);
   const [validationActive, setValidationActive] = useState(false);
@@ -305,7 +314,7 @@ export default function PropertyDetailPage() {
     setUndoPair({ customerId: c.id, propertyId: property.id });
   };
 
-  const saveProperty = async () => {
+  const saveProperty = async (choice?: ShareChoice) => {
     const next: ListedProperty = {
       ...property,
       // 토지·건물로 바뀌면 불필요한 구조 주소를 저장하지 않는다
@@ -317,15 +326,39 @@ export default function PropertyDetailPage() {
     // 복구/수정은 소유자의 명시 동작 — 완료 해제와 두 공유 OFF 를 서버가 한 번에 처리한다
     const list = await upsertListedProperty(
       next,
-      restoreMode ? { restoreContract: true } : undefined
+      restoreMode
+        ? { restoreContract: true, restoreShare: choice }
+        : undefined
     );
     // 실제 반영된 행(서버가 정한 공유·완료 상태)을 화면에 쓴다
     setProperty(list.find((p) => p.id === next.id) ?? next);
     setRestoreMode(false);
+    setRestoreShareOpen(false);
     setEditing(false);
     setSavedOpen(true);
     if (searchParams.get("restore") === "1") {
       router.replace(`/properties/${property.id}`);
+    }
+  };
+
+  /** 검증·중복 확인을 마친 뒤: 복구면 공유 범위를 다시 고르고, 일반 수정은 바로 저장 */
+  const proceedSave = async () => {
+    if (restoreMode) {
+      setRestoreShareOpen(true);
+      return;
+    }
+    await saveProperty();
+  };
+
+  const confirmRestoreShare = async (choice: ShareChoice) => {
+    setRestoreSaving(true);
+    try {
+      await saveProperty(choice);
+    } catch (err) {
+      // 실패 시 모달·초안·기존 완료 상태 유지
+      alert(err instanceof Error ? err.message : "저장에 실패했습니다.");
+    } finally {
+      setRestoreSaving(false);
     }
   };
 
@@ -364,7 +397,7 @@ export default function PropertyDetailPage() {
       setDupOpen(true);
       return;
     }
-    await saveProperty();
+    await proceedSave();
   };
 
   const handleDelete = () => {
@@ -673,8 +706,18 @@ export default function PropertyDetailPage() {
         onCancel={() => setDupOpen(false)}
         onConfirm={() => {
           setDupOpen(false);
-          void saveProperty();
+          void proceedSave();
         }}
+      />
+      <NetworkShareConfirmModal
+        open={restoreShareOpen}
+        hasTeam={hasTeam}
+        saving={restoreSaving}
+        description="복구 후 공유할 범위를 다시 선택해 주세요."
+        confirmLabel="복구하기"
+        savingLabel="복구 중..."
+        onClose={() => setRestoreShareOpen(false)}
+        onConfirm={(choice) => void confirmRestoreShare(choice)}
       />
       <RequiredFieldWarnModal
         open={warnOpen}
