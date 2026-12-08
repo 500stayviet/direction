@@ -71,7 +71,7 @@ import {
 } from "@/components/LandCategoryPicker";
 import { LandAreaDualFields } from "@/components/LandAreaDualFields";
 import { InlineChoice } from "@/components/InlineChoice";
-import type { ConditionId } from "@/lib/registrationFlow";
+import { optionsToggleState, type ConditionId, type OptionsAnswer } from "@/lib/registrationFlow";
 import { visiblePropertyConditions } from "@/lib/registrationReview";
 import { SeoulAddressField } from "@/components/SeoulAddressField";
 import { CircleCheck } from "@/components/ui/CircleCheck";
@@ -204,6 +204,7 @@ export function PropertyEditor({
     {}
   );
   const [moveOpen, setMoveOpen] = useState(false);
+  const [optionsAnswer, setOptionsAnswer] = useState<OptionsAnswer>("");
   const [lockHintOpen, setLockHintOpen] = useState(false);
   const lockedListedId = property.listedFromId?.trim() || "";
   const [roomTypeOpen, setRoomTypeOpen] = useState(false);
@@ -1448,10 +1449,25 @@ export function PropertyEditor({
         <div className={slide ? "flex flex-col gap-1.5" : groupCls}>
           {!slide && <p className="text-sm font-bold text-gray-800">기타</p>}
           {!hideResidentialExtras && cond("options") && (
-            <div className={slide ? "order-5" : undefined}>
-              <p className="mb-1.5 text-[13px] font-semibold text-gray-600">
-                옵션
-              </p>
+            <div className={slide ? "order-5 space-y-1.5" : undefined}>
+              {slide ? (
+                <OptionToggle
+                  label="옵션"
+                  columns={2}
+                  keepLayout
+                  value={optionsToggleState(property.options, optionsAnswer).value}
+                  options={["있음", "없음"] as const}
+                  onChange={(next) => {
+                    setOptionsAnswer(next as OptionsAnswer);
+                    if (next === "없음") update({ options: [] });
+                  }}
+                />
+              ) : (
+                <p className="mb-1.5 text-[13px] font-semibold text-gray-600">
+                  옵션
+                </p>
+              )}
+              {!slide || optionsToggleState(property.options, optionsAnswer).showChips ? (
               <div className="flex flex-wrap gap-1.5">
                 {PROPERTY_OPTIONS.map((opt) => (
                   <ChipToggle
@@ -1462,6 +1478,7 @@ export function PropertyEditor({
                   />
                 ))}
               </div>
+              ) : null}
             </div>
           )}
           {!hideResidentialExtras && cond("loan") && (

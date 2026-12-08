@@ -7,6 +7,7 @@ import {
   firstBlockedRow,
   firstMissingInStep,
   nextReselectKeys,
+  optionsToggleState,
   reviewValuesOf,
   stepCounter,
   stepOfField,
@@ -683,5 +684,48 @@ describe("월세 매물 필수 월세액 (requireArea)", () => {
 
   it("기존 한 화면 폼·기록 편집 검증은 월세액을 강제하지 않는다", () => {
     assert.ok(!getMissingRequiredFields(rent({ monthlyRent: 0 })).includes("monthlyRent"));
+  });
+});
+
+describe("옵션 있음/없음 토글", () => {
+  it("처음에는 선택 없이 칩도 숨긴다", () => {
+    assert.deepEqual(optionsToggleState([], ""), { value: "", showChips: false });
+    assert.deepEqual(optionsToggleState(undefined, ""), { value: "", showChips: false });
+  });
+
+  it("있음을 누르면 아래에 옵션 칩이 나타난다", () => {
+    assert.deepEqual(optionsToggleState([], "있음"), { value: "있음", showChips: true });
+  });
+
+  it("없음이면 칩을 숨기고 옵션 목록이 비어 있다", () => {
+    assert.deepEqual(optionsToggleState([], "없음"), { value: "없음", showChips: false });
+  });
+
+  it("선택된 옵션이 있으면 응답과 관계없이 있음으로 보이고 값이 보존된다", () => {
+    const options = ["에어컨", "세탁기"];
+    assert.deepEqual(optionsToggleState(options, ""), { value: "있음", showChips: true });
+    assert.deepEqual(optionsToggleState(options, "없음"), { value: "있음", showChips: true });
+    assert.deepEqual(options, ["에어컨", "세탁기"]);
+  });
+
+  it("옵션은 선택 입력이라 비워도 조건 장 진행을 막지 않는다", () => {
+    const p = {
+      ...createEmptyProperty(),
+      roomType: "원룸" as const,
+      dealType: "월세" as const,
+      usableArea: 8,
+      loanAvailable: "유" as const,
+      parkingType: "무" as const,
+      elevator: true,
+      options: [] as string[],
+    };
+    const fields = stepFieldsOf(propertySteps(p));
+    assert.equal(firstMissingInStep(propertyMissingFields(p), fields, "conditions"), null);
+    const rows = buildReviewRows(
+      rowsForSteps(propertyReviewRows(p), propertySteps(p)),
+      propertyMissingFields(p),
+      []
+    );
+    assert.equal(rows.find((r) => r.key === "options")?.status, "optional");
   });
 });

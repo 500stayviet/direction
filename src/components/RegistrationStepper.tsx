@@ -125,12 +125,25 @@ export function RegistrationStepper({
   if (phase.kind === "method") {
     return (
       <div className="space-y-3 pb-6">
-        {cancelButton}
         <button
           type="button"
           className={INTAKE_STACK_BUTTON_CLASS}
           onClick={() => setPhase({ kind: "step", id: steps[0].id, fromReview: false })}
         >
+          <svg
+            className="h-[24px] w-[24px] shrink-0 text-[#3182F6]"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden
+          >
+            <path
+              d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Zm9.5-13.5 3 3"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
           직접 입력
         </button>
         {intakeSource}

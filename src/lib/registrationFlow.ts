@@ -152,3 +152,19 @@ export function visibleConditions(
   }
   return out;
 }
+
+/* ───────── 옵션 있음/없음 ───────── */
+
+export type OptionsAnswer = "" | "있음" | "없음";
+
+/**
+ * 옵션은 목록(string[])만 저장하므로 `있음`은 선택된 옵션이 있으면 자동으로 켜지고,
+ * 아직 칩을 고르지 않은 `있음`/`없음` 응답은 화면 안에서만 기억한다.
+ */
+export function optionsToggleState(
+  options: readonly string[] | undefined,
+  answer: OptionsAnswer
+): { value: OptionsAnswer; showChips: boolean } {
+  if ((options ?? []).length > 0) return { value: "있음", showChips: true };
+  return { value: answer, showChips: answer === "있음" };
+}
