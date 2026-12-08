@@ -125,3 +125,30 @@ export function reviewValuesOf(
 ): Record<string, string> {
   return Object.fromEntries(rows.map((r) => [r.key, r.value]));
 }
+
+/* ───────── 조건 장의 순차 표시 ───────── */
+
+export type ConditionId = "loan" | "insurance" | "parking" | "elevator" | "options";
+
+export interface ConditionSpec {
+  id: ConditionId;
+  /** 필수 항목은 값을 고른 뒤에야 다음 질문이 열린다. 선택 항목은 비워도 다음 질문을 연다. */
+  required: boolean;
+}
+
+/**
+ * 같은 장 안에서 현재 보여줄 질문. 첫 질문은 항상 보이고,
+ * 앞선 필수 질문을 모두 마쳐야 다음 질문이 아래에 나타난다.
+ * 이미 입력된 값은 유지되므로 filled인 질문은 계속 열려 있다.
+ */
+export function visibleConditions(
+  specs: readonly ConditionSpec[],
+  filled: Partial<Record<ConditionId, boolean>>
+): ConditionId[] {
+  const out: ConditionId[] = [];
+  for (const spec of specs) {
+    out.push(spec.id);
+    if (spec.required && !filled[spec.id]) break;
+  }
+  return out;
+}

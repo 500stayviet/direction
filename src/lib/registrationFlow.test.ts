@@ -18,6 +18,10 @@ import {
   customerReviewRows,
   customerMissingFields,
   customerSteps,
+  customerConditions,
+  propertyConditions,
+  visibleCustomerConditions,
+  visiblePropertyConditions,
   propertyReviewRows,
   propertyMissingFields,
   propertySteps,
@@ -87,34 +91,36 @@ const draftOf = (roomType: RoomType, dealType: "매매" | "전세" | "월세" | 
 });
 
 describe("고객 단계 생략", () => {
-  it("원룸 전세는 대출·보증보험·주차·엘리베이터를 모두 거친다", () => {
+  it("원룸 전세는 거래·금액 한 장과 조건 한 장을 거친다", () => {
     assert.deepEqual(ids(customerSteps(draftOf("원룸", "전세"))), [
-      "contact", "type", "deal", "money", "location", "moveIn",
-      "loan", "insurance", "parking", "elevator", "memo",
+      "contact", "type", "deal", "location", "moveIn", "conditions", "memo",
     ]);
+    assert.deepEqual(
+      customerConditions("원룸", "전세").map((c) => c.id),
+      ["loan", "insurance", "parking", "elevator"]
+    );
   });
 
-  it("토지는 거래종류·입주일·대출·주차·엘리베이터를 생략한다", () => {
-    assert.deepEqual(ids(customerSteps(draftOf("토지", "매매"))), [
-      "contact", "type", "money", "location", "memo",
-    ]);
+  it("토지는 입주일·조건 장을 생략하고 금액부터 표시한다", () => {
+    const steps = customerSteps(draftOf("토지", "매매"));
+    assert.deepEqual(ids(steps), ["contact", "type", "deal", "location", "memo"]);
+    assert.ok(!steps.find((s) => s.id === "deal")?.fields.includes("dealType"));
   });
 
   it("건물 매수 고객은 입주 희망일을 유지하고 대출·주차는 생략한다", () => {
     const list = ids(customerSteps(draftOf("건물", "매매")));
     assert.ok(list.includes("moveIn"));
-    assert.ok(list.includes("elevator"));
-    assert.ok(!list.includes("deal") && !list.includes("loan") && !list.includes("parking"));
+    assert.ok(list.includes("conditions"));
+    assert.deepEqual(customerConditions("건물", "매매").map((c) => c.id), ["elevator"]);
   });
 
   it("상가는 대출·보증보험을 생략하고 주차는 유지한다", () => {
-    const list = ids(customerSteps(draftOf("상가", "전세")));
-    assert.ok(!list.includes("loan") && !list.includes("insurance"));
-    assert.ok(list.includes("parking"));
+    assert.deepEqual(customerConditions("상가", "전세").map((c) => c.id), ["parking", "elevator"]);
   });
 
   it("매매·월세는 보증보험을 생략한다", () => {
-    assert.ok(!ids(customerSteps(draftOf("원룸", "월세"))).includes("insurance"));
+    assert.ok(!customerConditions("원룸", "월세").some((c) => c.id === "insurance"));
+    assert.ok(!customerConditions("원룸", "매매").some((c) => c.id === "insurance"));
   });
 
   it("어떤 유형에서도 필수 항목이 슬라이드 없이 숨지 않는다", () => {
@@ -135,7 +141,7 @@ describe("고객 단계 생략", () => {
     const steps = customerSteps(d);
     const rows = rowsForSteps(customerReviewRows(d), steps);
     assert.ok(!rows.some((r) => r.key === "moveIn" || r.key === "parking"));
-    assert.equal(stepCounter(ids(steps), "money")?.total, 5);
+    assert.equal(stepCounter(ids(steps), "deal")?.total, 5);
   });
 });
 
@@ -146,7 +152,7 @@ describe("매물 단계 생략", () => {
     dealType,
   });
 
-  it("토지는 거래종류·입주일·대출·주차·엘리베이터를 생략한다", () => {
+  it("토지는 입주일·조건 장을 생략한다", () => {
     assert.deepEqual(ids(propertySteps(pOf("토지", "매매"))), [
       "contact", "type", "deal", "address", "memo",
     ]);
@@ -155,17 +161,18 @@ describe("매물 단계 생략", () => {
   it("건물은 입주일을 생략하되 필수 대출·엘리베이터를 유지한다", () => {
     const list = ids(propertySteps(pOf("건물", "매매")));
     assert.ok(!list.includes("moveIn"));
-    assert.ok(list.includes("loan") && list.includes("amenities") && list.includes("deal"));
+    assert.ok(list.includes("conditions") && list.includes("deal"));
+    assert.deepEqual(propertyConditions(pOf("건물", "매매")).map((c) => c.id), ["loan", "elevator"]);
   });
 
   it("아파트는 엘리베이터를, 상가는 대출을 생략한다", () => {
-    assert.ok(!ids(propertySteps(pOf("아파트", "전세"))).includes("elevator"));
-    assert.ok(!ids(propertySteps(pOf("상가", "월세"))).includes("loan"));
+    assert.ok(!propertyConditions(pOf("아파트", "전세")).some((c) => c.id === "elevator"));
+    assert.ok(!propertyConditions(pOf("상가", "월세")).some((c) => c.id === "loan"));
   });
 
   it("전세 원룸은 보증보험을 거친다", () => {
-    assert.ok(ids(propertySteps(pOf("원룸", "전세"))).includes("insurance"));
-    assert.ok(!ids(propertySteps(pOf("원룸", "월세"))).includes("insurance"));
+    assert.ok(propertyConditions(pOf("원룸", "전세")).some((c) => c.id === "insurance"));
+    assert.ok(!propertyConditions(pOf("원룸", "월세")).some((c) => c.id === "insurance"));
   });
 
   it("어떤 유형에서도 필수 항목이 슬라이드 없이 숨지 않는다", () => {
@@ -328,45 +335,98 @@ describe("재선택 표시 해제 범위", () => {
   });
 });
 
-describe("매물 주차·엘리베이터·옵션 슬라이드", () => {
+describe("매물 조건 한 장 순차 표시", () => {
   const pOf = (roomType: RoomType, dealType: "매매" | "전세" | "월세") => ({
     ...createEmptyProperty(),
     roomType,
     dealType,
   });
 
-  it("주거 매물은 주차·엘리베이터·옵션을 한 장에 거치고 건물은 엘리베이터만 거친다", () => {
-    const home = propertySteps(pOf("원룸", "월세"));
-    assert.ok(ids(home).includes("amenities"));
-    assert.deepEqual(home.find((s) => s.id === "amenities")?.fields, ["parking", "elevator"]);
-    assert.ok(!ids(home).includes("parking") && !ids(home).includes("options"));
-    const building = propertySteps(pOf("건물", "매매"));
-    assert.deepEqual(building.find((s) => s.id === "amenities")?.fields, ["elevator"]);
-    assert.ok(ids(building).includes("buildingInfo"));
+  it("주거 매물은 대출 → 보증보험 → 주차 → 엘리베이터 → 옵션 순서로 한 장에 둔다", () => {
+    const p = pOf("원룸", "전세");
+    assert.deepEqual(
+      propertyConditions(p).map((c) => c.id),
+      ["loan", "insurance", "parking", "elevator", "options"]
+    );
+    const steps = propertySteps(p);
+    assert.equal(steps.filter((s) => s.id === "conditions").length, 1);
+    assert.deepEqual(steps.find((s) => s.id === "conditions")?.fields, [
+      "loan", "insurance", "parking", "elevator",
+    ]);
+    for (const old of ["loan", "insurance", "amenities", "parking", "elevator"]) {
+      assert.ok(!ids(steps).includes(old), old);
+    }
   });
 
-  it("토지는 주차·엘리베이터·옵션 장이 없다", () => {
-    const list = ids(propertySteps(pOf("토지", "매매")));
-    assert.ok(!list.includes("amenities") && !list.includes("buildingInfo"));
+  it("빈 상태는 첫 질문만 보이고 선택할 때마다 아래에 다음 질문이 나타난다", () => {
+    const base = { ...pOf("원룸", "전세"), loanAvailable: undefined as undefined | "유" | "무" };
+    assert.deepEqual(visiblePropertyConditions(base), ["loan"]);
+    const loan = { ...base, loanAvailable: "유" as const };
+    assert.deepEqual(visiblePropertyConditions(loan), ["loan", "insurance"]);
+    const ins = { ...loan, insuranceType: "무" as const };
+    assert.deepEqual(visiblePropertyConditions(ins), ["loan", "insurance", "parking"]);
+    const park = { ...ins, parkingType: "유" as const };
+    assert.deepEqual(visiblePropertyConditions(park), ["loan", "insurance", "parking", "elevator"]);
   });
 
-  it("적용되는 항목이 없으면 슬라이드를 건너뛴다", () => {
-    // 아파트 매매: 주차 선택 생략 + 엘리베이터 생략, 옵션은 해당 → 슬라이드 유지
-    assert.ok(ids(propertySteps(pOf("아파트", "매매"))).includes("amenities"));
-    // 상가 매매: 주차 선택 대상이 아니면서 옵션 없음 / 엘리베이터 해당 → 유지
-    const shop = propertySteps(pOf("상가", "매매"));
-    const fields = shop.find((s) => s.id === "amenities")?.fields ?? [];
-    assert.ok(!fields.includes("loan"));
+  it("엘리베이터까지 마치면 선택 항목인 옵션이 열린다", () => {
+    const p = {
+      ...pOf("원룸", "월세"),
+      loanAvailable: "유" as const,
+      parkingType: "무" as const,
+      elevator: false,
+    };
+    assert.deepEqual(visiblePropertyConditions(p), ["loan", "parking", "elevator", "options"]);
   });
 
-  it("관련 확인 행은 모두 주차·엘리베이터·옵션 슬라이드로 연결된다", () => {
+  it("앞 질문을 바꿔도 이미 입력한 뒤 값은 보존되고 계속 보인다", () => {
+    const p = {
+      ...pOf("원룸", "월세"),
+      loanAvailable: "유" as const,
+      parkingType: "유" as const,
+      parkingFee: 10,
+      elevator: true,
+    };
+    const changed = { ...p, loanAvailable: "무" as const };
+    assert.equal(changed.parkingFee, 10);
+    assert.equal(changed.elevator, true);
+    assert.deepEqual(visiblePropertyConditions(changed), ["loan", "parking", "elevator", "options"]);
+  });
+
+  it("건물은 대출 선택 후 엘리베이터를 같은 장에 표시한다", () => {
+    const b = pOf("건물", "매매");
+    assert.deepEqual(visiblePropertyConditions(b), ["loan"]);
+    assert.deepEqual(
+      visiblePropertyConditions({ ...b, loanAvailable: "무" }),
+      ["loan", "elevator"]
+    );
+  });
+
+  it("토지는 조건 장이 없고 상가·사무실은 옵션이 없다", () => {
+    assert.ok(!ids(propertySteps(pOf("토지", "매매"))).includes("conditions"));
+    assert.ok(!propertyConditions(pOf("상가", "월세")).some((c) => c.id === "options"));
+  });
+
+  it("필수 조건을 비우면 다음 장으로 가지 못하고 채우면 이동할 수 있다", () => {
+    const p = { ...pOf("원룸", "월세"), usableArea: 8 };
+    const fields = stepFieldsOf(propertySteps(p));
+    assert.equal(firstMissingInStep(propertyMissingFields(p), fields, "conditions"), "loan");
+    const done = {
+      ...p,
+      loanAvailable: "유" as const,
+      parkingType: "무" as const,
+      elevator: true,
+    };
+    assert.equal(firstMissingInStep(propertyMissingFields(done), fields, "conditions"), null);
+  });
+
+  it("관련 확인 행은 모두 조건 장으로 연결된다", () => {
     const p = { ...pOf("원룸", "월세"), options: ["에어컨", "세탁기"] };
     const rows = rowsForSteps(propertyReviewRows(p), propertySteps(p));
-    for (const key of ["parking", "elevator", "options"]) {
-      assert.equal(rows.find((r) => r.key === key)?.stepId, "amenities");
+    for (const key of ["loan", "parking", "elevator", "options"]) {
+      assert.equal(rows.find((r) => r.key === key)?.stepId, "conditions");
     }
     assert.equal(rows.find((r) => r.key === "options")?.value, "에어컨, 세탁기");
-    assert.equal(rows.find((r) => r.key === "loan")?.stepId, "loan");
   });
 
   it("건물 정보는 입력한 값만 요약하고 모두 비면 미입력이다", () => {
@@ -434,6 +494,63 @@ describe("고객 연락처 한 장", () => {
     assert.equal(firstMissingInStep(customerMissingFields(d), fields, "contact"), "phone");
     const ok = { ...d, phone: "01012345678" };
     assert.equal(firstMissingInStep(customerMissingFields(ok), fields, "contact"), null);
+  });
+});
+
+describe("고객 조건 한 장 순차 표시", () => {
+  const d = (roomType: RoomType, dealType: "매매" | "전세" | "월세", extra = {}) => ({
+    ...createCustomerFormDraft(),
+    roomType,
+    dealType,
+    ...extra,
+  });
+
+  it("빈 상태는 대출만 보이고 선택하면 보증보험·주차·엘리베이터가 차례로 열린다", () => {
+    assert.deepEqual(visibleCustomerConditions(d("원룸", "전세")), ["loan"]);
+    assert.deepEqual(visibleCustomerConditions(d("원룸", "전세", { loanNeeded: "유" })), ["loan", "insurance"]);
+    assert.deepEqual(
+      visibleCustomerConditions(d("원룸", "전세", { loanNeeded: "유", insuranceNeeded: "무" })),
+      ["loan", "insurance", "parking"]
+    );
+    assert.deepEqual(
+      visibleCustomerConditions(
+        d("원룸", "전세", { loanNeeded: "유", insuranceNeeded: "무", parkingType: "유" })
+      ),
+      ["loan", "insurance", "parking", "elevator"]
+    );
+  });
+
+  it("고객에게 옵션은 표시하지 않고 엘리베이터는 선택 항목이다", () => {
+    const list = customerConditions("원룸", "월세");
+    assert.ok(!list.some((c) => c.id === "options"));
+    assert.equal(list.find((c) => c.id === "elevator")?.required, false);
+    const steps = customerSteps(d("원룸", "월세"));
+    assert.ok(!steps.find((s) => s.id === "conditions")?.fields.includes("elevator"));
+  });
+
+  it("엘리베이터를 비워도 필수 조건만 채우면 진행할 수 있다", () => {
+    const draft = d("원룸", "월세", { loanNeeded: "유", parkingType: "무", usableArea: 8 });
+    const fields = stepFieldsOf(customerSteps(draft));
+    assert.equal(firstMissingInStep(customerMissingFields(draft), fields, "conditions"), null);
+    const empty = d("원룸", "월세", { usableArea: 8 });
+    assert.equal(firstMissingInStep(customerMissingFields(empty), fields, "conditions"), "loan");
+  });
+
+  it("건물·토지는 적용되는 항목만 보이고 적용 항목이 없으면 장을 생략한다", () => {
+    assert.deepEqual(visibleCustomerConditions(d("건물", "매매")), ["elevator"]);
+    assert.ok(ids(customerSteps(d("건물", "매매"))).includes("conditions"));
+    assert.ok(!ids(customerSteps(d("토지", "매매"))).includes("conditions"));
+  });
+
+  it("거래종류·금액 확인 행은 같은 장으로 돌아오고 조건 행은 조건 장으로 연결된다", () => {
+    const draft = d("원룸", "전세", { loanNeeded: "유" });
+    const rows = rowsForSteps(customerReviewRows(draft), customerSteps(draft));
+    assert.equal(rows.find((r) => r.key === "dealType")?.stepId, "deal");
+    assert.equal(rows.find((r) => r.key === "money")?.stepId, "deal");
+    for (const key of ["loan", "insurance", "parking", "elevator"]) {
+      assert.equal(rows.find((r) => r.key === key)?.stepId, "conditions");
+    }
+    assert.ok(ids(customerSteps(draft)).indexOf("conditions") > ids(customerSteps(draft)).indexOf("deal"));
   });
 });
 

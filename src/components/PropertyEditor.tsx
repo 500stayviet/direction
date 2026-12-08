@@ -71,6 +71,8 @@ import {
 } from "@/components/LandCategoryPicker";
 import { LandAreaDualFields } from "@/components/LandAreaDualFields";
 import { InlineChoice } from "@/components/InlineChoice";
+import type { ConditionId } from "@/lib/registrationFlow";
+import { visiblePropertyConditions } from "@/lib/registrationReview";
 import { SeoulAddressField } from "@/components/SeoulAddressField";
 import { CircleCheck } from "@/components/ui/CircleCheck";
 import { SchedulePropertySwapModal } from "@/components/SchedulePropertySwapModal";
@@ -124,9 +126,7 @@ export type PropertySlide =
   | "deal"
   | "address"
   | "moveIn"
-  | "loan"
-  | "insurance"
-  | "amenities"
+  | "conditions"
   | "buildingInfo"
   | "memo";
 
@@ -138,9 +138,7 @@ const SLIDE_GROUP: Record<PropertySlide, PropertyGroup> = {
   deal: "deal",
   address: "place",
   moveIn: "place",
-  loan: "extra",
-  insurance: "extra",
-  amenities: "extra",
+  conditions: "extra",
   buildingInfo: "extra",
   memo: "extra",
 };
@@ -322,6 +320,10 @@ export function PropertyEditor({
   const showContactFields = !property.hasPartnerAgency;
   const show = (group: PropertyGroup) => !slide || SLIDE_GROUP[slide] === group;
   const only = (id: PropertySlide) => !slide || slide === id;
+  /** 신규 슬라이드 `조건` 장: 앞 질문을 마쳐야 아래에 다음 질문이 나타난다. */
+  const visibleConds = slide === "conditions" ? visiblePropertyConditions(property) : [];
+  const cond = (id: ConditionId) =>
+    !slide || (slide === "conditions" && visibleConds.includes(id));
   /** 기존 한 화면 폼의 그룹 구분선. 슬라이드에서는 구분선·위 여백을 쓰지 않는다. */
   const groupCls = slide
     ? "space-y-1.5"
@@ -1376,7 +1378,7 @@ export function PropertyEditor({
           />
           )}
           <div className="mt-3 space-y-1.5">
-            {only("loan") && (
+            {cond("loan") && (
             <div ref={setFieldRef("loan")}>
               <OptionToggle
                 label="대출"
@@ -1388,12 +1390,11 @@ export function PropertyEditor({
                 options={AVAIL_TOGGLE}
                 onChange={(next) => {
                   update({ loanAvailable: yesNoFromAvail(next) || undefined });
-                  if (yesNoFromAvail(next)) onChoice?.("loan");
                 }}
               />
             </div>
             )}
-            {only("amenities") && (
+            {cond("elevator") && (
             <div ref={setFieldRef("elevator")}>
             <OptionToggle
               label="엘리베이터"
@@ -1446,8 +1447,8 @@ export function PropertyEditor({
       {!isLand && !isBuilding && (
         <div className={slide ? "flex flex-col gap-1.5" : groupCls}>
           {!slide && <p className="text-sm font-bold text-gray-800">기타</p>}
-          {!hideResidentialExtras && only("amenities") && (
-            <div className={slide ? "order-3" : undefined}>
+          {!hideResidentialExtras && cond("options") && (
+            <div className={slide ? "order-5" : undefined}>
               <p className="mb-1.5 text-[13px] font-semibold text-gray-600">
                 옵션
               </p>
@@ -1463,8 +1464,8 @@ export function PropertyEditor({
               </div>
             </div>
           )}
-          {!hideResidentialExtras && only("loan") && (
-            <div ref={setFieldRef("loan")}>
+          {!hideResidentialExtras && cond("loan") && (
+            <div ref={setFieldRef("loan")} className={slide ? "order-1" : undefined}>
               <OptionToggle
                 label="대출"
                 required
@@ -1475,14 +1476,13 @@ export function PropertyEditor({
                 options={AVAIL_TOGGLE}
                 onChange={(next) => {
                   update({ loanAvailable: yesNoFromAvail(next) || undefined });
-                  if (yesNoFromAvail(next)) onChoice?.("loan");
                 }}
               />
             </div>
           )}
-          {!hideResidentialExtras && only("insurance") &&
+          {!hideResidentialExtras && cond("insurance") &&
             needsJeonseInsurance(property.dealType, property.roomType) && (
-            <div ref={setFieldRef("insurance")}>
+            <div ref={setFieldRef("insurance")} className={slide ? "order-2" : undefined}>
               <OptionToggle
                 label="전세보증보험 가입 가능 여부"
                 required
@@ -1493,13 +1493,12 @@ export function PropertyEditor({
                 options={AVAIL_TOGGLE}
                 onChange={(next) => {
                   update({ insuranceType: yesNoFromAvail(next) || undefined });
-                  if (yesNoFromAvail(next)) onChoice?.("insurance");
                 }}
               />
             </div>
           )}
-          {only("amenities") && (
-          <div ref={setFieldRef("parking")} className={slide ? "order-1" : undefined}>
+          {cond("parking") && (
+          <div ref={setFieldRef("parking")} className={slide ? "order-3" : undefined}>
             {!propertySkipsParkingSelection(
               property.roomType,
               property.dealType
@@ -1537,12 +1536,12 @@ export function PropertyEditor({
             ) : null}
           </div>
           )}
-          {only("amenities") && property.parkingType === "유" &&
+          {cond("parking") && property.parkingType === "유" &&
             !propertySkipsParkingSelection(
               property.roomType,
               property.dealType
             ) && (
-            <div className={slide ? "order-1 space-y-1" : "space-y-1"}>
+            <div className={slide ? "order-3 space-y-1" : "space-y-1"}>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[13px] font-semibold text-gray-600">
                   주차비
@@ -1594,8 +1593,8 @@ export function PropertyEditor({
               )}
             </div>
           )}
-          {only("amenities") && !propertySkipsElevatorSelection(property.roomType) ? (
-          <div ref={setFieldRef("elevator")} className={slide ? "order-2" : undefined}>
+          {cond("elevator") && !propertySkipsElevatorSelection(property.roomType) ? (
+          <div ref={setFieldRef("elevator")} className={slide ? "order-4" : undefined}>
           <OptionToggle
             label="엘리베이터"
             required

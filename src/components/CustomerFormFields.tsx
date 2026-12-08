@@ -36,6 +36,8 @@ import { DateRangePicker } from "@/components/DateRangePicker";
 import { PhoneInput } from "@/components/PhoneInput";
 import { LandCategoryPicker } from "@/components/LandCategoryPicker";
 import { InlineChoice } from "@/components/InlineChoice";
+import { visibleConditions } from "@/lib/registrationFlow";
+import { customerConditions } from "@/lib/registrationReview";
 import { LandAreaDualFields } from "@/components/LandAreaDualFields";
 import { PreferredLocationPicker } from "@/components/PreferredLocationPicker";
 import { requiredStarClass, invalidHintClass, invalidLabelClass, controlStatusClass } from "@/lib/uiInvalid";
@@ -246,8 +248,13 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
   } = draft;
 
   const showType = !part || part === "type";
-  const showDeal = !part || part === "deal";
-  const showMoney = !part || part === "money";
+  // 신규 슬라이드의 `deal` 장: 거래 종류를 먼저 보여주고, 선택하면 같은 장 아래에 금액을 표시한다.
+  // 거래 종류가 고정된 유형(토지·건물)은 거래 종류 없이 금액부터 표시한다.
+  const showDeal = !part || (part === "deal" && !isLandOrBuilding);
+  const showMoney =
+    !part ||
+    part === "money" ||
+    (part === "deal" && (isLandOrBuilding || Boolean(effectiveDealType)));
 
   if (part === "type") {
     return (
@@ -708,7 +715,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   part,
 }: {
   /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
-  part?: "loan" | "insurance" | "parking" | "elevator" | "memo";
+  part?: "conditions" | "memo";
   roomType: RoomType | "";
   dealType: DealType | "";
   loanNeeded: YesNoBlank;
@@ -722,6 +729,18 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   setFieldRef: FieldRef;
   onPatch: (patch: Partial<CustomerFormDraft>) => void;
 }) {
+  // 신규 슬라이드 `조건` 장: 앞 질문을 마쳐야 아래에 다음 질문이 나타난다.
+  const visibleIds =
+    part === "conditions"
+      ? visibleConditions(customerConditions(roomType, dealType), {
+          loan: loanNeeded === "유" || loanNeeded === "무",
+          insurance: insuranceNeeded === "유" || insuranceNeeded === "무",
+          parking: parkingType === "유" || parkingType === "무",
+          elevator: elevatorNeeded === "유" || elevatorNeeded === "무",
+        })
+      : null;
+  const inPart = (id: "loan" | "insurance" | "parking" | "elevator") =>
+    part === undefined || (visibleIds?.includes(id) ?? false);
   const hideLoanInsurance =
     roomType === "상가" ||
     roomType === "사무실" ||
@@ -736,7 +755,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
       }
     >
       {!part && <p className="text-sm font-bold text-gray-800">기타</p>}
-      {!hideLoanInsurance && (!part || part === "loan") && (
+      {!hideLoanInsurance && inPart("loan") && (
         <div ref={setFieldRef("loan")}>
           <OptionToggle
             label="대출"
@@ -750,7 +769,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           />
         </div>
       )}
-      {showInsurance && (!part || part === "insurance") && (
+      {showInsurance && inPart("insurance") && (
         <div ref={setFieldRef("insurance")}>
           <OptionToggle
             label="전세보증보험"
@@ -767,7 +786,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
         </div>
       )}
       {!(roomType === "토지" || roomType === "건물") &&
-        (!part || part === "parking") && (
+        inPart("parking") && (
         <div ref={setFieldRef("parking")}>
           <OptionToggle
             label="주차"
@@ -781,7 +800,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           />
         </div>
       )}
-      {roomType !== "토지" && (!part || part === "elevator") && (
+      {roomType !== "토지" && inPart("elevator") && (
         <OptionToggle
           label="엘리베이터"
           columns={2}

@@ -102,10 +102,10 @@ export function CustomerRegistrationFlow({
   const onPhoneChange = useCallback((phone: string) => patch({ phone }), [patch]);
   const handleDealTypeChange = useCallback(
     (next: DealType | "") => {
+      // 거래 종류를 고르면 장을 넘기지 않고 같은 장 아래에 금액이 나타난다.
       setDraft((prev) => applyCustomerDealType(prev, next));
-      if (next) requestAdvance("deal");
     },
-    [requestAdvance]
+    []
   );
   const applyRoomType = useCallback(
     (next: RoomType) => {
@@ -118,14 +118,6 @@ export function CustomerRegistrationFlow({
     },
     []
   );
-  const patchChoice = useCallback(
-    (stepId: string, next: Partial<CustomerFormDraft>) => {
-      setDraft((prev) => ({ ...prev, ...next }));
-      if (Object.values(next).some(Boolean)) requestAdvance(stepId);
-    },
-    [requestAdvance]
-  );
-
   const resetDraft = useCallback(() => {
     setDraft(createCustomerFormDraft());
     setValidationActive(false);
@@ -264,7 +256,6 @@ export function CustomerRegistrationFlow({
         );
       case "type":
       case "deal":
-      case "money":
         return (
           <CustomerFormTypeMoneyFields
             part={id}
@@ -301,7 +292,7 @@ export function CustomerRegistrationFlow({
       default:
         return (
           <CustomerFormExtraFields
-            part={id as "loan" | "insurance" | "parking" | "elevator" | "memo"}
+            part={id as "conditions" | "memo"}
             roomType={draft.roomType}
             dealType={draft.dealType}
             loanNeeded={draft.loanNeeded}
@@ -313,10 +304,7 @@ export function CustomerRegistrationFlow({
             hasTeam={hasTeam}
             isInvalid={isInvalid}
             setFieldRef={NOOP_REF}
-            onPatch={(next) => {
-              if (id === "memo") patch(next);
-              else patchChoice(id, next);
-            }}
+            onPatch={patch}
           />
         );
     }

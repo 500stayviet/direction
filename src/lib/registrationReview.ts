@@ -26,7 +26,13 @@ import {
 } from "@/lib/format";
 import { composeRestAddress } from "@/lib/propertyRoomNo";
 import { isPlaceholderAddress } from "@/lib/seoulRegions";
-import type { DependencyMap, ReviewRowDef } from "@/lib/registrationFlow";
+import {
+  visibleConditions,
+  type ConditionId,
+  type ConditionSpec,
+  type DependencyMap,
+  type ReviewRowDef,
+} from "@/lib/registrationFlow";
 
 /** 실제로 거치는 입력 슬라이드. 진행 번호·검증·확인 행 이동이 모두 이 목록을 쓴다. */
 export interface RegistrationStepSpec {
@@ -58,12 +64,54 @@ export const CUSTOMER_DEPENDENCIES: DependencyMap = {
   dealType: ["money", "insurance"],
 };
 
+/** 고객 `조건` 장에서 적용되는 질문 (대출 → 전세보증보험 → 주차 → 엘리베이터). 옵션은 없다. */
+export function customerConditions(
+  roomType: string | undefined,
+  dealType: string | undefined
+): ConditionSpec[] {
+  const land = roomType === "토지";
+  const landOrBuilding = land || roomType === "건물";
+  const hideLoan = roomType === "상가" || roomType === "사무실" || landOrBuilding;
+  const specs: ConditionSpec[] = [];
+  if (!hideLoan) {
+    specs.push({ id: "loan", required: true });
+    if (needsJeonseInsurance(dealType, roomType)) {
+      specs.push({ id: "insurance", required: true });
+    }
+  }
+  if (!landOrBuilding) specs.push({ id: "parking", required: true });
+  if (!land) specs.push({ id: "elevator", required: false });
+  return specs;
+}
+
+const isYesNo = (v: string | undefined) => v === "유" || v === "무";
+
+export function customerConditionFilled(
+  draft: CustomerFormDraft
+): Partial<Record<ConditionId, boolean>> {
+  return {
+    loan: isYesNo(draft.loanNeeded),
+    insurance: isYesNo(draft.insuranceNeeded),
+    parking: isYesNo(draft.parkingType),
+    elevator: isYesNo(draft.elevatorNeeded),
+  };
+}
+
+/** 지금 화면에 보여줄 고객 조건 질문 */
+export function visibleCustomerConditions(draft: CustomerFormDraft): ConditionId[] {
+  return visibleConditions(
+    customerConditions(draft.roomType, effectiveCustomerDealType(draft)),
+    customerConditionFilled(draft)
+  );
+}
+
 /**
  * 고객 입력 슬라이드. 건너뛰는 기준은 `customerValidation.ts`의 필수 조건과
  * `CustomerFormFields`의 노출 조건을 따른다.
  * - 고객명은 선택, 전화번호는 필수이며 `고객 연락처` 한 장에 함께 표시
  * - 토지·건물: 거래종류(매매 고정) 생략. 토지는 입주일·엘리베이터도 생략
- * - 상가·사무실·토지·건물: 대출·보증보험 생략. 토지·건물: 주차 생략
+ * - 거래 종류·희망 금액은 한 장. 토지·건물은 거래 종류 없이 금액부터 표시
+ * - 대출·보증보험·주차·엘리베이터는 `조건` 한 장에 순서대로 표시. 적용 항목이 없으면 생략
  * - 건물 매수 고객의 입주 희망일은 유지(비입주는 그 슬라이드에서 선택)
  */
 export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] {
@@ -71,7 +119,6 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
   const land = type === "토지";
   const landOrBuilding = land || type === "건물";
   const deal = effectiveCustomerDealType(draft);
-  const hideLoan = type === "상가" || type === "사무실" || landOrBuilding;
   const steps: RegistrationStepSpec[] = [
     { id: "contact", title: "고객 연락처를 알려주세요", fields: ["phone"] },
     {
@@ -80,31 +127,32 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
       fields: ["roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea"],
     },
   ];
-  if (!landOrBuilding) {
-    steps.push({ id: "deal", title: "거래종류를 선택해 주세요", fields: ["dealType"] });
-  }
   steps.push(
     {
-      id: "money",
-      title: deal === "매매" ? "희망 매매가는요?" : "희망 금액은요?",
-      fields: ["deposit", "depositTo", "monthlyRent", "monthlyRentTo"],
+      id: "deal",
+      title: landOrBuilding
+        ? "희망 매매가는요?"
+        : "거래종류와 희망 금액은요?",
+      fields: [
+        ...(landOrBuilding ? [] : ["dealType"]),
+        "deposit",
+        "depositTo",
+        "monthlyRent",
+        "monthlyRentTo",
+      ],
     },
     { id: "location", title: "희망 지역을 선택해 주세요", fields: ["preferredLocation"] }
   );
   if (!land) {
     steps.push({ id: "moveIn", title: "입주 희망일은요?", fields: ["moveIn"] });
   }
-  if (!hideLoan) {
-    steps.push({ id: "loan", title: "대출이 필요한가요?", fields: ["loan"] });
-    if (needsJeonseInsurance(deal, type)) {
-      steps.push({ id: "insurance", title: "전세보증보험이 필요한가요?", fields: ["insurance"] });
-    }
-  }
-  if (!landOrBuilding) {
-    steps.push({ id: "parking", title: "주차가 필요한가요?", fields: ["parking"] });
-  }
-  if (!land) {
-    steps.push({ id: "elevator", title: "엘리베이터가 필요한가요?", fields: [] });
+  const conditions = customerConditions(type, deal);
+  if (conditions.length > 0) {
+    steps.push({
+      id: "conditions",
+      title: "조건을 알려주세요",
+      fields: conditions.filter((c) => c.required).map((c) => c.id),
+    });
   }
   steps.push({ id: "memo", title: "메모를 남기시겠어요?", fields: [] });
   return steps;
@@ -183,7 +231,7 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
     {
       key: "money",
       label: "희망 금액",
-      stepId: "money",
+      stepId: "deal",
       value: money,
       fieldKeys: ["deposit", "depositTo", "monthlyRent", "monthlyRentTo"],
     },
@@ -195,19 +243,19 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       fieldKeys: ["preferredLocation"],
     },
     { key: "moveIn", label: "입주 희망일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },
-    { key: "loan", label: "대출", stepId: "loan", value: yesNo("", draft.loanNeeded).trim(), fieldKeys: ["loan"] },
+    { key: "loan", label: "대출", stepId: "conditions", value: yesNo("", draft.loanNeeded).trim(), fieldKeys: ["loan"] },
     {
       key: "insurance",
       label: "전세보증보험",
-      stepId: "insurance",
+      stepId: "conditions",
       value: yesNo("", draft.insuranceNeeded).trim(),
       fieldKeys: ["insurance"],
     },
-    { key: "parking", label: "주차", stepId: "parking", value: yesNo("", draft.parkingType).trim(), fieldKeys: ["parking"] },
+    { key: "parking", label: "주차", stepId: "conditions", value: yesNo("", draft.parkingType).trim(), fieldKeys: ["parking"] },
     {
       key: "elevator",
       label: "엘리베이터",
-      stepId: "elevator",
+      stepId: "conditions",
       value: yesNo("", draft.elevatorNeeded).trim(),
       fieldKeys: [],
     },
@@ -261,7 +309,45 @@ export function buildingInfoSummary(property: Property): string {
   return parts.join(" · ");
 }
 
-/** `주차·엘리베이터·옵션` 슬라이드에서 유형에 해당하는 항목 */
+/** 매물 `조건` 장에서 적용되는 질문 (대출 → 전세보증보험 → 주차 → 엘리베이터 → 옵션) */
+export function propertyConditions(property: Property): ConditionSpec[] {
+  const land = isLandType(property.roomType);
+  const building = isBuildingType(property.roomType);
+  const hideExtras = skipsResidentialExtras(property.roomType);
+  const amenities = propertyAmenities(property);
+  const specs: ConditionSpec[] = [];
+  if (!land && (building || !hideExtras)) specs.push({ id: "loan", required: true });
+  if (
+    !land &&
+    !building &&
+    !hideExtras &&
+    needsJeonseInsurance(property.dealType, property.roomType)
+  ) {
+    specs.push({ id: "insurance", required: true });
+  }
+  if (amenities.parking) specs.push({ id: "parking", required: true });
+  if (amenities.elevator) specs.push({ id: "elevator", required: true });
+  if (amenities.options) specs.push({ id: "options", required: false });
+  return specs;
+}
+
+export function propertyConditionFilled(
+  property: Property
+): Partial<Record<ConditionId, boolean>> {
+  return {
+    loan: isYesNo(property.loanAvailable),
+    insurance: isYesNo(property.insuranceType),
+    parking: isYesNo(property.parkingType),
+    elevator: property.elevator === true || property.elevator === false,
+  };
+}
+
+/** 지금 화면에 보여줄 매물 조건 질문 */
+export function visiblePropertyConditions(property: Property): ConditionId[] {
+  return visibleConditions(propertyConditions(property), propertyConditionFilled(property));
+}
+
+/** `주차·엘리베이터·옵션` 항목 적용 여부 */
 export function propertyAmenities(property: Property): {
   parking: boolean;
   elevator: boolean;
@@ -289,8 +375,6 @@ export function propertyAmenities(property: Property): {
 export function propertySteps(property: Property): RegistrationStepSpec[] {
   const land = isLandType(property.roomType);
   const building = isBuildingType(property.roomType);
-  const hideExtras = skipsResidentialExtras(property.roomType);
-  const amenities = propertyAmenities(property);
   const steps: RegistrationStepSpec[] = [
     {
       id: "contact",
@@ -312,20 +396,12 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
   if (!land && !building) {
     steps.push({ id: "moveIn", title: "임대 희망일은요?", fields: ["moveIn"] });
   }
-  if (!land && (building || !hideExtras)) {
-    steps.push({ id: "loan", title: "대출이 가능한가요?", fields: ["loan"] });
-  }
-  if (!land && !building && !hideExtras && needsJeonseInsurance(property.dealType, property.roomType)) {
-    steps.push({ id: "insurance", title: "전세보증보험 가입이 가능한가요?", fields: ["insurance"] });
-  }
-  if (amenities.parking || amenities.elevator || amenities.options) {
+  const conditions = propertyConditions(property);
+  if (conditions.length > 0) {
     steps.push({
-      id: "amenities",
-      title: "주차·엘리베이터·옵션",
-      fields: [
-        ...(amenities.parking ? ["parking"] : []),
-        ...(amenities.elevator ? ["elevator"] : []),
-      ],
+      id: "conditions",
+      title: "조건을 알려주세요",
+      fields: conditions.filter((c) => c.required).map((c) => c.id),
     });
   }
   if (building) {
@@ -434,17 +510,17 @@ export function propertyReviewRows(property: Property): ReviewRowDef[] {
   rows.push(
     { key: "address", label: "주소", stepId: "address", value: address, fieldKeys: ["address"] },
     { key: "moveIn", label: "임대 희망일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },
-    { key: "loan", label: "대출", stepId: "loan", value: yesNo("", property.loanAvailable).trim(), fieldKeys: ["loan"] },
+    { key: "loan", label: "대출", stepId: "conditions", value: yesNo("", property.loanAvailable).trim(), fieldKeys: ["loan"] },
     {
       key: "insurance",
       label: "전세보증보험",
-      stepId: "insurance",
+      stepId: "conditions",
       value: yesNo("", property.insuranceType).trim(),
       fieldKeys: ["insurance"],
     },
-    { key: "parking", label: "주차", stepId: "amenities", value: yesNo("", property.parkingType).trim(), fieldKeys: ["parking"] },
-    { key: "elevator", label: "엘리베이터", stepId: "amenities", value: elevator, fieldKeys: ["elevator"] },
-    { key: "options", label: "옵션", stepId: "amenities", value: (property.options ?? []).join(", "), fieldKeys: [] },
+    { key: "parking", label: "주차", stepId: "conditions", value: yesNo("", property.parkingType).trim(), fieldKeys: ["parking"] },
+    { key: "elevator", label: "엘리베이터", stepId: "conditions", value: elevator, fieldKeys: ["elevator"] },
+    { key: "options", label: "옵션", stepId: "conditions", value: (property.options ?? []).join(", "), fieldKeys: [] },
     { key: "buildingInfo", label: "건물 정보", stepId: "buildingInfo", value: buildingInfoSummary(property), fieldKeys: [] },
     { key: "notes", label: "메모", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] }
   );
