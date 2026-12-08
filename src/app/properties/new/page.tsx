@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { PropertyEditor } from "@/components/PropertyEditor";
+import { PropertyRegistrationFlow } from "@/components/PropertyRegistrationFlow";
 import { BlankFormModal } from "@/components/BlankFormModal";
 import { DuplicatePropertyModal } from "@/components/DuplicatePropertyModal";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
@@ -26,8 +27,16 @@ import { upsertListedProperty } from "@/lib/storage";
 import { usePropertiesList } from "@/hooks/useEntityList";
 import type { ListedProperty, Property, User } from "@/lib/types";
 
+/**
+ * 단계형 등록 화면 사용 여부.
+ * false로 바꾸면 기존 한 화면 폼(PropertyEditor 전체 + 하단 등록 버튼)으로 즉시 복구된다.
+ */
+const USE_STEP_REGISTRATION = true;
+
 export default function NewPropertyPage() {
   const router = useRouter();
+  const [cancelNonce, setCancelNonce] = useState(0);
+  const [saving, setSaving] = useState(false);
   const { items: listed } = usePropertiesList();
   const [property, setProperty] = useState<Property>(() => createEmptyProperty());
   const [dupOpen, setDupOpen] = useState(false);
@@ -61,11 +70,15 @@ export default function NewPropertyPage() {
       createdAt: now,
       updatedAt: now,
     };
+    if (saving) return;
+    setSaving(true);
     try {
       await upsertListedProperty(saved);
       setSavedOpen(true);
     } catch (err) {
       alert(err instanceof Error ? err.message : "매물 저장에 실패했습니다.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -75,6 +88,22 @@ export default function NewPropertyPage() {
       return;
     }
     void saveProperty(false);
+  };
+
+  /** 단계형 화면: 필수 검증은 확인 화면이 끝냈으므로 중복 확인부터 진행한다. */
+  const registerFromSteps = () => {
+    if (
+      findPropertyBySameAddressRoom(
+        property.address,
+        composeRestAddress(property.buildingName, property.roomNo),
+        listed,
+        property.id
+      )
+    ) {
+      setDupOpen(true);
+      return;
+    }
+    proceedToSave();
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -106,6 +135,10 @@ export default function NewPropertyPage() {
   };
 
   const goBack = () => {
+    if (USE_STEP_REGISTRATION) {
+      setCancelNonce((n) => n + 1);
+      return;
+    }
     if (typeof window !== "undefined" && window.history.length > 1) {
       router.back();
       return;
@@ -126,6 +159,17 @@ export default function NewPropertyPage() {
         }
       />
 
+      {USE_STEP_REGISTRATION ? (
+        <PropertyRegistrationFlow
+          property={property}
+          onChange={setProperty}
+          onRegister={registerFromSteps}
+          onExit={() => router.replace("/properties")}
+          cancelRequestNonce={cancelNonce}
+          saving={saving}
+        />
+      ) : (
+        <>
       <form
         id="property-create-form"
         noValidate
@@ -150,6 +194,8 @@ export default function NewPropertyPage() {
           매물등록하기
         </Button>
       </StickyActionBar>
+        </>
+      )}
 
       <BlankFormModal
         open={formOpen}

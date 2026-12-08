@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -8,12 +8,9 @@ import { PropertyBrief } from "@/components/PropertyBrief";
 import { CustomerBrief } from "@/components/CustomerBrief";
 import { PropertyListCard } from "@/components/PropertyListCard";
 import { CustomerListCard } from "@/components/CustomerListCard";
-import { deleteCustomer, deleteListedProperty, getListedProperties } from "@/lib/storage";
+import { SwipeRevealRow } from "@/components/SwipeRevealRow";
+import type { CardCheck } from "@/lib/matchPoolFreshness";
 import { peekCurrentUser } from "@/lib/auth";
-import {
-  foreignTeamDeleteMessage,
-  isForeignTeamItem,
-} from "@/lib/teamActionGuard";
 import {
   formatOwnMatchBadgeLabel,
   formatSiteMatchBadgeLabel,
@@ -33,20 +30,80 @@ function useAlertsTick() {
   );
 }
 
-function CloseXButton({ onClick }: { onClick: () => void }) {
+/** 매칭에서만 제외(원본 등록 건은 보존) — 누르면 확인 모달을 연다. */
+function ExcludeButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
-      aria-label="삭제"
+      aria-label="매칭에서 제외"
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
         onClick();
       }}
-      className="relative z-20 flex h-7 w-7 items-center justify-center rounded-full bg-gray-100 text-[15px] font-bold text-gray-500 shadow-sm transition-colors hover:bg-red-50 hover:text-red-500"
+      className="relative z-20 whitespace-nowrap rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500 shadow-sm transition-colors hover:bg-red-50 hover:text-red-500"
     >
-      ×
+      매칭에서 제외
     </button>
+  );
+}
+
+/** 제외 확인 — 버튼과 좌우 스와이프가 같은 모달을 연다. 확인 버튼을 누를 때만 적용. */
+function ExcludeConfirmModal({
+  open,
+  target,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  target: "매물" | "고객";
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Modal
+      open={open}
+      title="이 매칭을 제외할까요?"
+      description={`제외하면 금액을 바꿔 다시 조회해도 이 ${target}은 표시되지 않습니다.`}
+      onClose={onCancel}
+      position="center"
+      dense
+    >
+      <div className="flex gap-2">
+        <Button fullWidth variant="secondary" onClick={onCancel}>
+          취소
+        </Button>
+        <Button fullWidth onClick={onConfirm}>
+          매칭에서 제외
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+const CHECK_ERROR_TEXT =
+  "조회 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
+
+/**
+ * 카드 확인 알림(조회 불가·일시 오류) — 잠시 보였다가 사라진다.
+ * 일시적인 조회 오류는 접근 철회와 다른 문구로 구별한다.
+ */
+function useCardNotice() {
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+  return [notice, setNotice] as const;
+}
+
+function CardNotice({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <p role="status" className="px-1 text-xs font-semibold text-amber-700">
+      {text}
+    </p>
   );
 }
 
@@ -73,7 +130,11 @@ export function MatchingPropertiesSection({
   titleRight,
   items,
   emptyText,
-  onRemoved,
+  onExclude,
+  onOpenMatch,
+  partnerIds,
+  availableIds,
+  onVerify,
   customerId,
   matchKind = "own",
 }: {
@@ -82,7 +143,16 @@ export function MatchingPropertiesSection({
   titleRight?: React.ReactNode;
   items: ListedProperty[];
   emptyText: ReactNode;
-  onRemoved: (id: string) => void;
+  /** 확인 후 이 고객·매물 쌍을 매칭에서 제외 */
+  onExclude: (item: ListedProperty) => void;
+  /** 카드를 열어 확인함(신규 매칭 → 일반 목록 이동) */
+  onOpenMatch?: (id: string) => void;
+  /** 한 목록에 own/partner가 섞인 경우(신규 매칭 그룹) partner인 ID */
+  partnerIds?: ReadonlySet<string>;
+  /** 지금도 조회 가능한 매물 ID — 열린 미리보기가 여기서 빠지면 닫는다(미지정이면 확인 안 함) */
+  availableIds?: ReadonlySet<string>;
+  /** 카드를 열기 전 최신 접근·활성 상태 확인 */
+  onVerify?: (id: string) => Promise<CardCheck>;
   /** 매칭 알람 앵커(고객 id) */
   customerId?: string;
   /** own=내 리스트 매칭(파랑), partner=사이트내 공유 새매칭(노랑) */
@@ -91,37 +161,48 @@ export function MatchingPropertiesSection({
   useAlertsTick();
   const viewerId = peekCurrentUser()?.id;
   const [preview, setPreview] = useState<ListedProperty | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<ListedProperty | null>(
-    null
-  );
-  const [busy, setBusy] = useState(false);
+  const [pendingExclude, setPendingExclude] = useState<ListedProperty | null>(null);
+  const [notice, setNotice] = useCardNotice();
+  const [checking, setChecking] = useState(false);
 
-  const confirmDelete = async () => {
-    if (!pendingDelete || busy) return;
-    const target = pendingDelete;
-    setBusy(true);
-    onRemoved(target.id);
-    if (preview?.id === target.id) setPreview(null);
-    setPendingDelete(null);
-    try {
-      await deleteListedProperty(target.id);
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
-      try {
-        await getListedProperties();
-      } catch {
-        /* ignore */
-      }
-    } finally {
-      setBusy(false);
+  // 열려 있는 미리보기의 매물이 더 이상 조회할 수 없으면 닫는다.
+  useEffect(() => {
+    if (preview && availableIds && !availableIds.has(preview.id)) {
+      setPreview(null);
+      setNotice("이 매물은 더 이상 조회할 수 없습니다.");
     }
+  }, [preview, availableIds, setNotice]);
+
+  const tryOpen = async (p: ListedProperty) => {
+    if (checking) return;
+    if (onVerify) {
+      setChecking(true);
+      try {
+        const r = await onVerify(p.id);
+        if (r === "gone") {
+          setNotice("이 매물은 더 이상 조회할 수 없습니다.");
+          return;
+        }
+        if (r === "error") {
+          setNotice(CHECK_ERROR_TEXT);
+          return;
+        }
+      } finally {
+        setChecking(false);
+      }
+    }
+    openPreview(p);
   };
+
+  const kindOf = (id: string): "own" | "partner" =>
+    partnerIds ? (partnerIds.has(id) ? "partner" : "own") : matchKind;
 
   const openPreview = (p: ListedProperty) => {
     if (customerId) {
       // 매칭 알람 해제 — 반짝이는 카드 미리보기 진입 시에만 (상세·푸시 진입만으로는 해제 안 함)
-      markMatchSeen(customerId, p.id, "customer", matchKind === "partner");
+      markMatchSeen(customerId, p.id, "customer", kindOf(p.id) === "partner");
     }
+    onOpenMatch?.(p.id);
     setPreview(p);
   };
 
@@ -142,13 +223,14 @@ export function MatchingPropertiesSection({
         </p>
         {titleRight ? <div className="shrink-0">{titleRight}</div> : null}
       </div>
+      <CardNotice text={notice} />
       {items.length === 0 ? (
         <Card className="!p-3">
           <div className="text-sm leading-relaxed text-gray-500">{emptyText}</div>
         </Card>
       ) : (
         items.map((p) => {
-          const partner = matchKind === "partner";
+          const partner = kindOf(p.id) === "partner";
           const matchNew =
             Boolean(customerId) &&
             isMatchUnseen(customerId!, p.id, "customer", partner);
@@ -163,26 +245,35 @@ export function MatchingPropertiesSection({
                 viewerId={viewerId}
                 className="!mb-1.5"
                 showSavedDate={false}
-                showAgencyBadge={matchKind !== "partner"}
-                matchPartnerContact={matchKind === "partner"}
+                showAgencyBadge={!partner}
+                matchPartnerContact={partner}
                 showListAlerts={false}
-                inlineBadges={matchInlineBadge(matchKind, matchNew)}
-                right={<CloseXButton onClick={() => setPendingDelete(p)} />}
+                inlineBadges={matchInlineBadge(kindOf(p.id), matchNew)}
+                right={<ExcludeButton onClick={() => setPendingExclude(p)} />}
                 renderCard={(card) => (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    className="w-full cursor-pointer text-left transition-transform duration-150 active:scale-[0.98]"
-                    onClick={() => openPreview(p)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        openPreview(p);
-                      }
-                    }}
+                  <SwipeRevealRow
+                    onTap={() => void tryOpen(p)}
+                    leftActionLabel="제외"
+                    rightActionLabel="제외"
+                    leftActionClassName="bg-gray-500"
+                    rightActionClassName="bg-gray-500"
+                    onSwipeLeft={() => setPendingExclude(p)}
+                    onSwipeRight={() => setPendingExclude(p)}
                   >
-                    {card}
-                  </div>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="w-full cursor-pointer text-left"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void tryOpen(p);
+                        }
+                      }}
+                    >
+                      {card}
+                    </div>
+                  </SwipeRevealRow>
                 )}
               />
             </div>
@@ -208,46 +299,24 @@ export function MatchingPropertiesSection({
               showTitle={false}
               showArriveTime={false}
               matchPreview
-              matchPartnerPreview={matchKind === "partner"}
+              matchPartnerPreview={kindOf(preview.id) === "partner"}
             />
           </div>
         ) : null}
       </Modal>
 
-      <Modal
-        open={Boolean(pendingDelete)}
-        title="매물 삭제"
-        description={
-          pendingDelete &&
-          isForeignTeamItem(pendingDelete.createdBy, peekCurrentUser()?.id)
-            ? foreignTeamDeleteMessage("매물")
-            : "삭제하시겠습니까? 조건에 맞는 매물 리스트에서 영구적으로 제외됩니다."
-        }
-        onClose={() => {
-          if (!busy) setPendingDelete(null);
+      <ExcludeConfirmModal
+        open={Boolean(pendingExclude)}
+        target="매물"
+        onCancel={() => setPendingExclude(null)}
+        onConfirm={() => {
+          if (!pendingExclude) return;
+          const target = pendingExclude;
+          setPendingExclude(null);
+          if (preview?.id === target.id) setPreview(null);
+          onExclude(target);
         }}
-        position="center"
-        dense
-      >
-        <div className="flex gap-2">
-          <Button
-            fullWidth
-            variant="secondary"
-            disabled={busy}
-            onClick={() => setPendingDelete(null)}
-          >
-            취소
-          </Button>
-          <Button
-            fullWidth
-            disabled={busy}
-            className="!bg-red-500 hover:!bg-red-600"
-            onClick={() => void confirmDelete()}
-          >
-            {busy ? "삭제 중…" : "삭제"}
-          </Button>
-        </div>
-      </Modal>
+      />
     </div>
   );
 }
@@ -258,7 +327,11 @@ export function MatchingCustomersSection({
   titleRight,
   items,
   emptyText,
-  onRemoved,
+  onExclude,
+  onOpenMatch,
+  partnerIds,
+  availableIds,
+  onVerify,
   propertyId,
   matchKind = "own",
 }: {
@@ -267,7 +340,13 @@ export function MatchingCustomersSection({
   titleRight?: React.ReactNode;
   items: Customer[];
   emptyText: ReactNode;
-  onRemoved: (id: string) => void;
+  onExclude: (item: Customer) => void;
+  onOpenMatch?: (id: string) => void;
+  partnerIds?: ReadonlySet<string>;
+  /** 지금도 조회 가능한 고객 ID — 열린 미리보기가 여기서 빠지면 닫는다 */
+  availableIds?: ReadonlySet<string>;
+  /** 카드를 열기 전 최신 접근·활성 상태 확인 */
+  onVerify?: (id: string) => Promise<CardCheck>;
   /** 매칭 알람 앵커(매물 id) */
   propertyId?: string;
   matchKind?: "own" | "partner";
@@ -275,29 +354,48 @@ export function MatchingCustomersSection({
   useAlertsTick();
   const viewerId = peekCurrentUser()?.id;
   const [preview, setPreview] = useState<Customer | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<Customer | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pendingExclude, setPendingExclude] = useState<Customer | null>(null);
+  const [notice, setNotice] = useCardNotice();
+  const [checking, setChecking] = useState(false);
 
-  const confirmDelete = async () => {
-    if (!pendingDelete || busy) return;
-    setBusy(true);
-    try {
-      await deleteCustomer(pendingDelete.id);
-      onRemoved(pendingDelete.id);
-      if (preview?.id === pendingDelete.id) setPreview(null);
-      setPendingDelete(null);
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
-    } finally {
-      setBusy(false);
+  // 열려 있는 미리보기의 고객이 더 이상 조회할 수 없으면 닫는다.
+  useEffect(() => {
+    if (preview && availableIds && !availableIds.has(preview.id)) {
+      setPreview(null);
+      setNotice("이 고객은 더 이상 조회할 수 없습니다.");
     }
+  }, [preview, availableIds, setNotice]);
+
+  const tryOpen = async (c: Customer) => {
+    if (checking) return;
+    if (onVerify) {
+      setChecking(true);
+      try {
+        const r = await onVerify(c.id);
+        if (r === "gone") {
+          setNotice("이 고객은 더 이상 조회할 수 없습니다.");
+          return;
+        }
+        if (r === "error") {
+          setNotice(CHECK_ERROR_TEXT);
+          return;
+        }
+      } finally {
+        setChecking(false);
+      }
+    }
+    openPreview(c);
   };
+
+  const kindOf = (id: string): "own" | "partner" =>
+    partnerIds ? (partnerIds.has(id) ? "partner" : "own") : matchKind;
 
   const openPreview = (c: Customer) => {
     if (propertyId) {
       // 매칭 알람 해제 — 반짝이는 카드 미리보기 진입 시에만
-      markMatchSeen(c.id, propertyId, "property", matchKind === "partner");
+      markMatchSeen(c.id, propertyId, "property", kindOf(c.id) === "partner");
     }
+    onOpenMatch?.(c.id);
     setPreview(c);
   };
 
@@ -318,13 +416,14 @@ export function MatchingCustomersSection({
         </p>
         {titleRight ? <div className="shrink-0">{titleRight}</div> : null}
       </div>
+      <CardNotice text={notice} />
       {items.length === 0 ? (
         <Card className="!p-3">
           <div className="text-sm leading-relaxed text-gray-500">{emptyText}</div>
         </Card>
       ) : (
         items.map((c) => {
-          const partner = matchKind === "partner";
+          const partner = kindOf(c.id) === "partner";
           const matchNew =
             Boolean(propertyId) &&
             isMatchUnseen(c.id, propertyId!, "property", partner);
@@ -340,25 +439,34 @@ export function MatchingCustomersSection({
                 className="!mb-1.5"
                 showDeadline={false}
                 showSavedDate={false}
-                matchPartnerContact={matchKind === "partner"}
+                matchPartnerContact={partner}
                 showListAlerts={false}
-                inlineBadges={matchInlineBadge(matchKind, matchNew)}
-                right={<CloseXButton onClick={() => setPendingDelete(c)} />}
+                inlineBadges={matchInlineBadge(kindOf(c.id), matchNew)}
+                right={<ExcludeButton onClick={() => setPendingExclude(c)} />}
                 renderCard={(card) => (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    className="w-full cursor-pointer text-left transition-transform duration-150 active:scale-[0.98]"
-                    onClick={() => openPreview(c)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        openPreview(c);
-                      }
-                    }}
+                  <SwipeRevealRow
+                    onTap={() => void tryOpen(c)}
+                    leftActionLabel="제외"
+                    rightActionLabel="제외"
+                    leftActionClassName="bg-gray-500"
+                    rightActionClassName="bg-gray-500"
+                    onSwipeLeft={() => setPendingExclude(c)}
+                    onSwipeRight={() => setPendingExclude(c)}
                   >
-                    {card}
-                  </div>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="w-full cursor-pointer text-left"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void tryOpen(c);
+                        }
+                      }}
+                    >
+                      {card}
+                    </div>
+                  </SwipeRevealRow>
                 )}
               />
             </div>
@@ -381,46 +489,57 @@ export function MatchingCustomersSection({
             <CustomerBrief
               customer={preview}
               showPhoneHint
-              matchPartnerPreview={matchKind === "partner"}
+              matchPartnerPreview={kindOf(preview.id) === "partner"}
             />
           </div>
         ) : null}
       </Modal>
 
-      <Modal
-        open={Boolean(pendingDelete)}
-        title="고객 삭제"
-        description={
-          pendingDelete &&
-          isForeignTeamItem(pendingDelete.createdBy, peekCurrentUser()?.id)
-            ? foreignTeamDeleteMessage("고객")
-            : "삭제하시겠습니까? 고객 리스트에서도 제외됩니다."
-        }
-        onClose={() => {
-          if (!busy) setPendingDelete(null);
+      <ExcludeConfirmModal
+        open={Boolean(pendingExclude)}
+        target="고객"
+        onCancel={() => setPendingExclude(null)}
+        onConfirm={() => {
+          if (!pendingExclude) return;
+          const target = pendingExclude;
+          setPendingExclude(null);
+          if (preview?.id === target.id) setPreview(null);
+          onExclude(target);
         }}
-        position="center"
-        dense
+      />
+    </div>
+  );
+}
+
+/** 매칭 제외 직후 하단에 잠시 보이는 실행 취소 안내 */
+export function MatchExcludeUndoToast({
+  open,
+  onUndo,
+  onDismiss,
+}: {
+  open: boolean;
+  onUndo: () => void;
+  onDismiss: () => void;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const t = window.setTimeout(onDismiss, 8000);
+    return () => window.clearTimeout(t);
+  }, [open, onDismiss]);
+  if (!open) return null;
+  return (
+    <div
+      role="status"
+      className="fixed inset-x-0 bottom-24 z-[80] mx-auto flex w-[calc(100%-2rem)] max-w-[398px] items-center justify-between gap-3 rounded-2xl bg-gray-900 px-4 py-3 text-sm text-white shadow-lg"
+    >
+      <span>매칭에서 제외했어요.</span>
+      <button
+        type="button"
+        onClick={onUndo}
+        className="shrink-0 font-bold text-[#8FBDFF]"
       >
-        <div className="flex gap-2">
-          <Button
-            fullWidth
-            variant="secondary"
-            disabled={busy}
-            onClick={() => setPendingDelete(null)}
-          >
-            취소
-          </Button>
-          <Button
-            fullWidth
-            disabled={busy}
-            className="!bg-red-500 hover:!bg-red-600"
-            onClick={() => void confirmDelete()}
-          >
-            {busy ? "삭제 중…" : "삭제"}
-          </Button>
-        </div>
-      </Modal>
+        실행 취소
+      </button>
     </div>
   );
 }

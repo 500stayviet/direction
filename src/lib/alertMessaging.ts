@@ -69,10 +69,11 @@ export function deepLinkForMatchPair(
   propertyId: string,
   prefer: "customer" | "property" = "customer"
 ): string {
+  // 대상 식별 정보(match)는 상세가 현재 매칭 결과에서 확인한다. 옛 링크(scrollMatch만)도 계속 동작한다.
   if (prefer === "property") {
-    return `/properties/${propertyId}?scrollMatch=1`;
+    return `/properties/${propertyId}?scrollMatch=1&match=${encodeURIComponent(customerId)}`;
   }
-  return `/customers/${customerId}?scrollMatch=1`;
+  return `/customers/${customerId}?scrollMatch=1&match=${encodeURIComponent(propertyId)}`;
 }
 
 /** 팀공유 알람 — 리스트에서 카드 반짝임까지. 탭(상세 진입) 시 markShareSeen */

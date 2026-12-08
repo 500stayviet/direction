@@ -21,6 +21,11 @@ type Props = {
   onSwipeRight: () => void;
   /** 왼쪽 밀기 때 보이는 문구. 기본 종료(네비). 고객·매물은 계약완료, 종료 카드는 복구/수정 */
   leftActionLabel?: string;
+  /** 오른쪽 밀기 때 보이는 문구. 기본 삭제 */
+  rightActionLabel?: string;
+  /** 배경색 클래스 재지정(기본 삭제=빨강, 왼쪽=초록) */
+  rightActionClassName?: string;
+  leftActionClassName?: string;
 };
 
 function isInteractiveTarget(target: EventTarget | null) {
@@ -36,6 +41,9 @@ export function SwipeRevealRow({
   onSwipeLeft,
   onSwipeRight,
   leftActionLabel = "종료",
+  rightActionLabel = "삭제",
+  rightActionClassName = "bg-red-500",
+  leftActionClassName = "bg-emerald-500",
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const startX = useRef(0);
@@ -232,13 +240,13 @@ export function SwipeRevealRow({
       style={{ touchAction: "pan-y" }}
     >
       <div
-        className="pointer-events-none absolute inset-y-0 left-0 flex w-24 items-center justify-center bg-red-500 text-[13px] font-extrabold text-white"
+        className={`pointer-events-none absolute inset-y-0 left-0 flex w-24 items-center justify-center text-[13px] font-extrabold text-white ${rightActionClassName}`}
         aria-hidden
       >
-        삭제
+        {rightActionLabel}
       </div>
       <div
-        className="pointer-events-none absolute inset-y-0 right-0 flex w-24 items-center justify-center bg-emerald-500 text-[13px] font-extrabold text-white"
+        className={`pointer-events-none absolute inset-y-0 right-0 flex w-24 items-center justify-center text-[13px] font-extrabold text-white ${leftActionClassName}`}
         aria-hidden
       >
         {leftActionLabel}

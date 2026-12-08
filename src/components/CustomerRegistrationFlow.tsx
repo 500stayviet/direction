@@ -1,0 +1,356 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Customer, DealType, RoomType } from "@/lib/types";
+import {
+  applyCustomerDealType,
+  applyCustomerRoomType,
+  createCustomerFormDraft,
+  customerFormHasContent,
+  isCustomerLandOrBuilding,
+  type CustomerFormDraft,
+} from "@/lib/customerFormDraft";
+import {
+  buildCustomerFromDraft,
+  effectiveCustomerDealType,
+} from "@/lib/customerFromDraft";
+import {
+  getCustomerFieldMessage,
+  type CustomerFieldKey,
+} from "@/lib/customerValidation";
+import {
+  CUSTOMER_DEPENDENCIES,
+  customerMissingFields,
+  customerReviewRows,
+  customerSteps,
+  rowsForSteps,
+  stepFieldsOf,
+} from "@/lib/registrationReview";
+import {
+  buildReviewRows,
+  confirmReselect,
+  firstBlockedRow,
+  firstMissingInStep,
+  nextReselectKeys,
+  reviewValuesOf,
+} from "@/lib/registrationFlow";
+import type { IntakeParseResult } from "@/lib/intakeParse";
+import { findCustomerBySamePhone } from "@/lib/duplicateEntity";
+import { useCustomersList } from "@/hooks/useEntityList";
+import { needsRoomBathCounts } from "@/lib/constants";
+import { useHasTeam } from "@/hooks/useHasTeam";
+import { useIntakeApply } from "@/hooks/useIntakeApply";
+import {
+  CustomerFormExtraFields,
+  CustomerFormIdentityFields,
+  CustomerFormLocationMoveInFields,
+  CustomerFormTypeMoneyFields,
+} from "@/components/CustomerFormFields";
+import {
+  RegistrationCancelModal,
+  RegistrationStepper,
+} from "@/components/RegistrationStepper";
+
+interface CustomerRegistrationFlowProps {
+  onSubmit: (customer: Customer) => Promise<void> | void;
+  /** 저장 없이 등록 화면을 나갈 때 (리스트로 이동) */
+  onExit: () => void;
+  /** 페이지 헤더의 뒤로가기 등 외부 이탈 요청. 값이 바뀔 때마다 취소 절차를 연다 */
+  cancelRequestNonce?: number;
+  submitLabel?: string;
+}
+
+const NOOP_REF = () => () => {};
+
+/**
+ * 고객 신규 등록 단계형 화면. 기존 `CustomerForm`의 초안·변경 핸들러·저장 변환을 그대로 쓴다.
+ * 기존 한 화면 폼(CustomerForm)은 삭제하지 않고 등록 페이지에서 되돌릴 수 있게 유지한다.
+ */
+export function CustomerRegistrationFlow({
+  onSubmit,
+  onExit,
+  cancelRequestNonce = 0,
+  submitLabel = "고객등록하기",
+}: CustomerRegistrationFlowProps) {
+  const hasTeam = useHasTeam();
+  const { items: customers } = useCustomersList();
+  const [draft, setDraft] = useState<CustomerFormDraft>(() =>
+    createCustomerFormDraft()
+  );
+  const [validationActive, setValidationActive] = useState(false);
+  const [phoneNonce, setPhoneNonce] = useState(0);
+  const [roomTypeOpen, setRoomTypeOpen] = useState(false);
+  const [marks, setMarks] = useState<string[]>([]);
+  const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number } | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [advance, setAdvance] = useState<{ stepId: string; nonce: number } | null>(null);
+
+  /** 단일 선택이 확정되면 해당 슬라이드의 자동 진행을 요청한다. */
+  const requestAdvance = useCallback((stepId: string) => {
+    setAdvance((a) => ({ stepId, nonce: (a?.nonce ?? 0) + 1 }));
+  }, []);
+
+  const patch = useCallback(
+    (next: Partial<CustomerFormDraft>) => {
+      setDraft((prev) => ({ ...prev, ...next }));
+      if (next.buildingKind) requestAdvance("type");
+    },
+    [requestAdvance]
+  );
+  const onNameChange = useCallback((name: string) => patch({ name }), [patch]);
+  const onPhoneChange = useCallback((phone: string) => patch({ phone }), [patch]);
+  const handleDealTypeChange = useCallback(
+    (next: DealType | "") => {
+      setDraft((prev) => applyCustomerDealType(prev, next));
+      if (next) requestAdvance("deal");
+    },
+    [requestAdvance]
+  );
+  const applyRoomType = useCallback(
+    (next: RoomType) => {
+      setDraft((prev) => applyCustomerRoomType(prev, next));
+      // 방 수·건물 종류·지목처럼 추가 입력이 있는 유형은 `다음`에서 진행한다.
+      if (!needsRoomBathCounts(next) && next !== "건물" && next !== "토지") {
+        requestAdvance("type");
+      }
+    },
+    [requestAdvance]
+  );
+  const patchChoice = useCallback(
+    (stepId: string, next: Partial<CustomerFormDraft>) => {
+      setDraft((prev) => ({ ...prev, ...next }));
+      if (Object.values(next).some(Boolean)) requestAdvance(stepId);
+    },
+    [requestAdvance]
+  );
+
+  const resetDraft = useCallback(() => {
+    setDraft(createCustomerFormDraft());
+    setValidationActive(false);
+    setMarks([]);
+  }, []);
+
+  const applyIntakeParsed = useCallback(
+    (parsed: IntakeParseResult) => {
+      const nextPhone = parsed.phone || parsed.tenantPhone || parsed.landlordPhone || "";
+      if (nextPhone) setPhoneNonce((n) => n + 1);
+      void import("@/lib/intakeParse").then(({ applyIntakeToCustomer }) => {
+        setDraft((prev) => applyIntakeToCustomer(prev, parsed, { hasTeam }));
+        setValidationActive(true);
+      });
+    },
+    [hasTeam]
+  );
+
+  const hasContent = customerFormHasContent(draft);
+  const intake = useIntakeApply({
+    kind: "customer",
+    hasDraftContent: hasContent,
+    onResetDraft: resetDraft,
+    onApplyParsed: applyIntakeParsed,
+    sourceClassName: "space-y-1",
+    photoErrorClassName: "-mt-1 text-[12px] font-semibold text-red-400",
+  });
+
+  const steps = useMemo(() => customerSteps(draft), [draft]);
+  const stepFields = useMemo(() => stepFieldsOf(steps), [steps]);
+  const allDefs = useMemo(() => customerReviewRows(draft), [draft]);
+  const defs = useMemo(() => rowsForSteps(allDefs, steps), [allDefs, steps]);
+  const missing = useMemo(() => customerMissingFields(draft), [draft]);
+
+  // 앞 항목이 바뀌면 의존 항목을 `다시 선택 필요`로 표시한다.
+  const valuesSig = JSON.stringify(reviewValuesOf(allDefs));
+  const prevValuesRef = useRef<Record<string, string>>(reviewValuesOf(allDefs));
+  useEffect(() => {
+    const next = JSON.parse(valuesSig) as Record<string, string>;
+    setMarks((prev) => {
+      const out = nextReselectKeys(prev, prevValuesRef.current, next, CUSTOMER_DEPENDENCIES);
+      return out.length === prev.length && out.every((k, i) => k === prev[i]) ? prev : out;
+    });
+    prevValuesRef.current = next;
+  }, [valuesSig]);
+
+  const rows = useMemo(() => buildReviewRows(defs, missing, marks), [defs, missing, marks]);
+
+  const dealForMessage = effectiveCustomerDealType(draft);
+  const isInvalid = useCallback(
+    (key: CustomerFieldKey) => validationActive && missing.includes(key),
+    [validationActive, missing]
+  );
+
+  const isLandOrBuilding = isCustomerLandOrBuilding(draft.roomType);
+  const effectiveDealType: DealType | "" = dealForMessage;
+
+  const typeMoneyDraft = useMemo(
+    () => ({
+      roomType: draft.roomType,
+      buildingKind: draft.buildingKind,
+      roomCount: draft.roomCount,
+      bathroomCount: draft.bathroomCount,
+      deposit: draft.deposit,
+      depositTo: draft.depositTo,
+      depositSingle: draft.depositSingle,
+      monthlyRent: draft.monthlyRent,
+      monthlyRentTo: draft.monthlyRentTo,
+      monthlyRentSingle: draft.monthlyRentSingle,
+      landCategory: draft.landCategory,
+      usableArea: draft.usableArea,
+    }),
+    [draft]
+  );
+
+  const requestCancel = useCallback(() => {
+    if (saving) return;
+    if (hasContent || intake.filledFromIntake) setCancelOpen(true);
+    else onExit();
+  }, [saving, hasContent, intake.filledFromIntake, onExit]);
+
+  const lastCancelNonce = useRef(cancelRequestNonce);
+  useEffect(() => {
+    if (cancelRequestNonce === lastCancelNonce.current) return;
+    lastCancelNonce.current = cancelRequestNonce;
+    requestCancel();
+  }, [cancelRequestNonce, requestCancel]);
+
+  const validateStep = (stepId: string): string | null => {
+    const first = firstMissingInStep(missing, stepFields, stepId);
+    if (!first) return null;
+    setValidationActive(true);
+    return getCustomerFieldMessage(first as CustomerFieldKey, dealForMessage);
+  };
+
+  const register = async () => {
+    if (saving) return;
+    const blocked = firstBlockedRow(rows);
+    if (blocked) {
+      setValidationActive(true);
+      setJumpTo((j) => ({ stepId: blocked.stepId, nonce: (j?.nonce ?? 0) + 1 }));
+      return;
+    }
+    const built = buildCustomerFromDraft(draft);
+    if (!built) return;
+    setSaving(true);
+    try {
+      await onSubmit(built);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const renderStep = (id: string) => {
+    const common = { setFieldRef: NOOP_REF, onPatch: patch };
+    switch (id) {
+      case "name":
+      case "phone":
+        return (
+          <CustomerFormIdentityFields
+            part={id}
+            name={draft.name}
+            phone={draft.phone}
+            phoneNonce={phoneNonce}
+            nameInvalid={isInvalid("name")}
+            phoneInvalid={isInvalid("phone")}
+            duplicateHint={Boolean(findCustomerBySamePhone(draft.phone, customers))}
+            setFieldRef={NOOP_REF}
+            onNameChange={onNameChange}
+            onPhoneChange={onPhoneChange}
+          />
+        );
+      case "type":
+      case "deal":
+      case "money":
+        return (
+          <CustomerFormTypeMoneyFields
+            part={id}
+            draft={typeMoneyDraft}
+            effectiveDealType={effectiveDealType}
+            isLandOrBuilding={isLandOrBuilding}
+            isInvalid={isInvalid}
+            roomTypeOpen={roomTypeOpen}
+            onRoomTypeOpenChange={setRoomTypeOpen}
+            onRoomType={applyRoomType}
+            onDealType={handleDealTypeChange}
+            {...common}
+          />
+        );
+      case "location":
+      case "moveIn":
+        return (
+          <CustomerFormLocationMoveInFields
+            part={id}
+            preferredGus={draft.preferredGus}
+            preferredDongs={draft.preferredDongs}
+            moveInFrom={draft.moveInFrom}
+            moveInTo={draft.moveInTo}
+            moveInSingle={draft.moveInSingle}
+            nonOccupancy={draft.nonOccupancy}
+            effectiveDealType={effectiveDealType}
+            showMoveIn={draft.roomType !== "토지"}
+            locationInvalid={isInvalid("preferredLocation")}
+            moveInInvalid={isInvalid("moveIn")}
+            onPreferredChange={patch}
+            {...common}
+          />
+        );
+      default:
+        return (
+          <CustomerFormExtraFields
+            part={id as "loan" | "insurance" | "parking" | "elevator" | "memo"}
+            roomType={draft.roomType}
+            dealType={draft.dealType}
+            loanNeeded={draft.loanNeeded}
+            insuranceNeeded={draft.insuranceNeeded}
+            parkingType={draft.parkingType}
+            elevatorNeeded={draft.elevatorNeeded}
+            notes={draft.notes}
+            workspaceShared={draft.workspaceShared}
+            hasTeam={hasTeam}
+            isInvalid={isInvalid}
+            setFieldRef={NOOP_REF}
+            onPatch={(next) => {
+              if (id === "memo") patch(next);
+              else patchChoice(id, next);
+            }}
+          />
+        );
+    }
+  };
+
+  const stepDefs = steps.map((st) => ({
+    id: st.id,
+    title: st.title,
+    render: () => renderStep(st.id),
+  }));
+
+  return (
+    <>
+      {intake.overlay}
+      <RegistrationStepper
+        steps={stepDefs}
+        advanceRequest={advance}
+        rows={rows}
+        hasContent={hasContent || intake.filledFromIntake}
+        intakeSource={intake.sourceSection}
+        validateStep={validateStep}
+        onStepConfirmed={(stepId) =>
+          setMarks((prev) => confirmReselect(prev, defs, stepId))
+        }
+        onRegister={() => void register()}
+        onCancelRequest={requestCancel}
+        jumpTo={jumpTo}
+        saving={saving}
+        registerLabel={submitLabel}
+      />
+      <RegistrationCancelModal
+        open={cancelOpen}
+        onKeep={() => setCancelOpen(false)}
+        onConfirm={() => {
+          setCancelOpen(false);
+          onExit();
+        }}
+      />
+      {intake.modals}
+    </>
+  );
+}

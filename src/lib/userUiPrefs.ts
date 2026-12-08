@@ -9,6 +9,25 @@ import {
   type AlertState,
 } from "@/lib/teamAlerts";
 import {
+  mergeMatchFilterPrefs,
+  matchFilterKey,
+  sanitizeMatchFilterPrefs,
+  type MatchAmountFilter,
+  type MatchFilterKind,
+  type MatchFilterPrefs,
+} from "@/lib/matchAmountFilter";
+import {
+  mergeExcludePrefs,
+  mergeSeenPrefs,
+  markSeenEntry,
+  reconcileSeen,
+  sanitizeExcludePrefs,
+  sanitizeSeenPrefs,
+  type MatchExcludePrefs,
+  type MatchSeenPrefs,
+} from "@/lib/matchNewMatch";
+import { matchPairKey } from "@/lib/alertMessaging";
+import {
   applyHideStateFromRemote,
   ensureTeamShareHidesUser,
   getHideSnapshot,
@@ -18,9 +37,285 @@ import {
 export type UiPrefs = {
   hides: HideState;
   alerts: AlertState;
+  /** 고객·매물 상세별 수동 금액 조정(계정별). 없으면 빈 값으로 취급 */
+  matchFilters?: MatchFilterPrefs;
+  /** 상세별 신규 매칭 기록(계정별) */
+  matchSeen?: MatchSeenPrefs;
+  /** 제외한 고객·매물 쌍(계정별, 실행 취소 기록 포함) */
+  matchExcludes?: MatchExcludePrefs;
 };
 
-let pushTimer: number | null = null;
+// ─────────────────────────────────────────────
+// 상세별 매칭 금액 조정 설정 — 계정별 localStorage + profiles.ui_prefs 동기화
+// ─────────────────────────────────────────────
+
+const MATCH_FILTER_STORAGE_PREFIX = "realty_match_amount_filters_v1";
+const EMPTY_MATCH_FILTERS: MatchFilterPrefs = {};
+let matchFilterUserId: string | null = null;
+let matchFilters: MatchFilterPrefs = EMPTY_MATCH_FILTERS;
+const matchFilterListeners = new Set<() => void>();
+
+function emitMatchFilters() {
+  matchFilterListeners.forEach((fn) => fn());
+}
+
+function persistMatchFilters() {
+  if (typeof window === "undefined" || !matchFilterUserId) return;
+  try {
+    localStorage.setItem(
+      `${MATCH_FILTER_STORAGE_PREFIX}:${matchFilterUserId}`,
+      JSON.stringify(matchFilters)
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+export function ensureMatchFiltersUser(uid: string | null, emit = true) {
+  if (matchFilterUserId === uid) return;
+  matchFilterUserId = uid;
+  if (!uid || typeof window === "undefined") {
+    matchFilters = EMPTY_MATCH_FILTERS;
+  } else {
+    try {
+      const raw = localStorage.getItem(`${MATCH_FILTER_STORAGE_PREFIX}:${uid}`);
+      matchFilters = raw
+        ? sanitizeMatchFilterPrefs(JSON.parse(raw))
+        : EMPTY_MATCH_FILTERS;
+    } catch {
+      matchFilters = EMPTY_MATCH_FILTERS;
+    }
+  }
+  if (emit) emitMatchFilters();
+}
+
+export function getMatchFiltersSnapshot(): MatchFilterPrefs {
+  return matchFilters;
+}
+
+/** 렌더 중 읽기용 — 계정이 바뀌었으면 해당 계정의 저장값을 먼저 불러온다(알림 없음). */
+export function readMatchFiltersFor(uid: string | null): MatchFilterPrefs {
+  ensureMatchFiltersUser(uid, false);
+  return matchFilters;
+}
+
+export function subscribeMatchFilters(fn: () => void): () => void {
+  matchFilterListeners.add(fn);
+  return () => {
+    matchFilterListeners.delete(fn);
+  };
+}
+
+/** 저장된 조정 범위. 없거나 초기화한 상세는 null(기본 자동 결과) */
+export function getMatchFilter(
+  kind: MatchFilterKind,
+  id: string
+): MatchAmountFilter | null {
+  return matchFilters[matchFilterKey(kind, id)]?.filter ?? null;
+}
+
+/** filter=null 은 초기화 — 지운 사실도 기록해 다른 기기의 이전 값이 되살아나지 않게 한다. */
+export function saveMatchFilter(
+  kind: MatchFilterKind,
+  id: string,
+  filter: MatchAmountFilter | null
+) {
+  ensureMatchFiltersUser(deps.userId() ?? matchFilterUserId);
+  if (!matchFilterUserId || !id) return;
+  matchFilters = {
+    ...matchFilters,
+    [matchFilterKey(kind, id)]: { filter, updatedAt: Date.now() },
+  };
+  persistMatchFilters();
+  emitMatchFilters();
+  scheduleUiPrefsPush();
+}
+
+// ─────────────────────────────────────────────
+// 신규 매칭 기록·매칭 제외 — 같은 계정별 저장·병합·동기화 경로를 쓰는 키-값 저장소
+// ─────────────────────────────────────────────
+
+function createKeyedPrefsStore<T>(
+  storagePrefix: string,
+  sanitize: (raw: unknown) => Record<string, T>
+) {
+  const EMPTY: Record<string, T> = {};
+  let storeUserId: string | null = null;
+  let data: Record<string, T> = EMPTY;
+  const listeners = new Set<() => void>();
+  const emit = () => listeners.forEach((fn) => fn());
+
+  const persist = () => {
+    if (typeof window === "undefined" || !storeUserId) return;
+    try {
+      localStorage.setItem(`${storagePrefix}:${storeUserId}`, JSON.stringify(data));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  function ensureUser(uid: string | null, doEmit = true) {
+    if (storeUserId === uid) return;
+    storeUserId = uid;
+    if (!uid || typeof window === "undefined") {
+      data = EMPTY;
+    } else {
+      try {
+        const raw = localStorage.getItem(`${storagePrefix}:${uid}`);
+        data = raw ? sanitize(JSON.parse(raw)) : EMPTY;
+      } catch {
+        data = EMPTY;
+      }
+    }
+    if (doEmit) emit();
+  }
+
+  return {
+    ensureUser,
+    snapshot: () => data,
+    /** 렌더 중 읽기용 — 계정이 바뀌었으면 해당 계정 저장값을 먼저 불러온다. */
+    readFor(uid: string | null) {
+      ensureUser(uid, false);
+      return data;
+    },
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    get(key: string): T | undefined {
+      return data[key];
+    },
+    /** 로컬 변경 — 저장하고 서버 동기화를 예약한다. */
+    set(key: string, value: T) {
+      ensureUser(deps.userId() ?? storeUserId);
+      if (!storeUserId || !key) return;
+      data = { ...data, [key]: value };
+      persist();
+      emit();
+      scheduleUiPrefsPush();
+    },
+    /** 원격 병합 결과 반영 — 서버로 되보내지 않는다. */
+    apply(next: Record<string, T>) {
+      data = next;
+      persist();
+      emit();
+    },
+  };
+}
+
+const seenStore = createKeyedPrefsStore<MatchSeenPrefs[string]>(
+  "realty_match_seen_v1",
+  sanitizeSeenPrefs
+);
+const excludeStore = createKeyedPrefsStore<MatchExcludePrefs[string]>(
+  "realty_match_excludes_v1",
+  sanitizeExcludePrefs
+);
+
+function ensureMatchPrefsUsers(uid: string | null) {
+  ensureMatchFiltersUser(uid);
+  seenStore.ensureUser(uid);
+  excludeStore.ensureUser(uid);
+}
+
+export const subscribeMatchSeen = seenStore.subscribe;
+export const readMatchSeenFor = seenStore.readFor;
+export const subscribeMatchExcludes = excludeStore.subscribe;
+export const readMatchExcludesFor = excludeStore.readFor;
+
+/** 현재 결과를 기록과 대조 — 새로 들어온 ID만 신규로 올리고, 조건이 바뀌면 현재 결과를 기준으로 다시 잡는다. */
+export function reconcileMatchSeen(
+  detailKey: string,
+  sig: string,
+  currentIds: string[],
+  suppressIds: string[] = []
+) {
+  const { entry, changed } = reconcileSeen(
+    seenStore.get(detailKey),
+    sig,
+    currentIds,
+    Date.now(),
+    suppressIds
+  );
+  if (changed) seenStore.set(detailKey, entry);
+}
+
+/** 카드를 열어 확인하면 신규 그룹에서 일반 목록으로 이동 */
+export function markMatchNewSeen(detailKey: string, id: string) {
+  const { entry, changed } = markSeenEntry(seenStore.get(detailKey), id, Date.now());
+  if (changed && entry) seenStore.set(detailKey, entry);
+}
+
+/** 고객·매물 쌍 제외(true) 또는 실행 취소(false). 원본 등록 건은 건드리지 않는다. */
+export function setMatchExcluded(customerId: string, propertyId: string, excluded: boolean) {
+  excludeStore.set(matchPairKey(customerId, propertyId), { excluded, updatedAt: Date.now() });
+}
+
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+let pushDirty = false;
+let deps: {
+  client: () => ReturnType<typeof createClient>;
+  userId: () => string | null | undefined;
+  debounceMs: number;
+  retryBaseMs: number;
+  retryMaxMs: number;
+  testMode: boolean;
+} = {
+  client: () => createClient(),
+  userId: () => peekCurrentUser()?.id,
+  debounceMs: 450,
+  retryBaseMs: 5_000,
+  retryMaxMs: 300_000,
+  testMode: false,
+};
+
+// 서버 저장 실패 후 재시도 — 미전송 변경은 로컬(계정별 저장소)과 pushDirty에 남아 있다.
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryUserId: string | null = null;
+let retryFails = 0;
+
+function clearRetry() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retryUserId = null;
+  retryFails = 0;
+}
+
+/** 지수 백오프(상한 있음)로 한 번에 하나만 예약 — 지속 오류에도 즉시 반복하지 않는다. */
+function scheduleRetry(userId: string) {
+  if (retryTimer) return;
+  retryUserId = userId;
+  const delay = Math.min(deps.retryBaseMs * 2 ** retryFails, deps.retryMaxMs);
+  retryFails += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void runRetry();
+  }, delay);
+}
+
+/** 다른 계정으로 바뀌었으면 포기(그 계정의 변경은 로컬에 남아 다음 읽기 때 병합). 아니면 원격과 병합해 재전송. */
+async function runRetry() {
+  const target = retryUserId;
+  if (!target || currentUserId() !== target) {
+    clearRetry();
+    return;
+  }
+  await pullAndMergeUiPrefs();
+}
+
+/** 네트워크가 돌아오면 대기 중인 재시도를 바로 실행 */
+function kickRetry() {
+  if (!retryUserId) return;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  void runRetry();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", kickRetry);
+}
 let pushing = false;
 let pulling = false;
 let applyingRemote = false;
@@ -162,7 +457,16 @@ export function mergeAlerts(local: AlertState, remote: AlertState): AlertState {
 
 export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
   if (!raw || typeof raw !== "object") return null;
-  const o = raw as { hides?: Partial<HideState>; alerts?: Partial<AlertState> };
+  const o = raw as {
+    hides?: Partial<HideState>;
+    alerts?: Partial<AlertState>;
+    matchFilters?: unknown;
+    matchSeen?: unknown;
+    matchExcludes?: unknown;
+  };
+  const matchFilters = sanitizeMatchFilterPrefs(o.matchFilters);
+  const matchSeen = sanitizeSeenPrefs(o.matchSeen);
+  const matchExcludes = sanitizeExcludePrefs(o.matchExcludes);
   const hides: HideState = {
     customers: Array.isArray(o.hides?.customers) ? o.hides.customers : [],
     properties: Array.isArray(o.hides?.properties) ? o.hides.properties : [],
@@ -173,10 +477,16 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
     return {
       hides,
       alerts: getTeamAlertsSnapshot(),
+      matchFilters,
+      matchSeen,
+      matchExcludes,
     };
   }
   return {
     hides,
+    matchFilters,
+    matchSeen,
+    matchExcludes,
     alerts: {
       shareSeeded: {
         customers: Boolean(a.shareSeeded?.customers),
@@ -217,11 +527,23 @@ function currentPrefs(): UiPrefs {
   return {
     hides: getHideSnapshot(),
     alerts: getTeamAlertsSnapshot(),
+    matchFilters: getMatchFiltersSnapshot(),
+    matchSeen: seenStore.snapshot(),
+    matchExcludes: excludeStore.snapshot(),
   };
 }
 
+/** 키 순서와 무관하게 비교 — 서버(jsonb)는 키 순서를 바꿔 돌려준다. */
+function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_k, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))
+      : v
+  );
+}
+
 export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return stableStringify(a) === stableStringify(b);
 }
 
 function mergeLocalWithRemote(remote: UiPrefs): UiPrefs {
@@ -229,6 +551,12 @@ function mergeLocalWithRemote(remote: UiPrefs): UiPrefs {
   return {
     hides: mergeHides(local.hides, remote.hides),
     alerts: mergeAlerts(local.alerts, remote.alerts),
+    matchFilters: mergeMatchFilterPrefs(
+      local.matchFilters ?? EMPTY_MATCH_FILTERS,
+      remote.matchFilters ?? EMPTY_MATCH_FILTERS
+    ),
+    matchSeen: mergeSeenPrefs(local.matchSeen ?? {}, remote.matchSeen ?? {}),
+    matchExcludes: mergeExcludePrefs(local.matchExcludes ?? {}, remote.matchExcludes ?? {}),
   };
 }
 
@@ -237,6 +565,11 @@ function applyMergedPrefs(merged: UiPrefs) {
   try {
     applyHideStateFromRemote(merged.hides);
     applyAlertStateFromRemote(merged.alerts);
+    matchFilters = merged.matchFilters ?? EMPTY_MATCH_FILTERS;
+    persistMatchFilters();
+    emitMatchFilters();
+    seenStore.apply(merged.matchSeen ?? {});
+    excludeStore.apply(merged.matchExcludes ?? {});
   } finally {
     applyingRemote = false;
   }
@@ -267,83 +600,164 @@ export function applyRemoteUiPrefs(raw: unknown): boolean {
   return true;
 }
 
+/**
+ * 저장 요청은 버리지 않는다. 읽기·쓰기 중에 들어온 변경은 pushDirty로 남겨
+ * 진행 중인 작업이 끝난 직후 최신 상태로 한 번 더 저장한다.
+ */
+function currentUserId(): string | null {
+  return deps.userId() ?? null;
+}
+
+function flushDirty() {
+  if (!pushDirty || pushing || pulling || applyingRemote) return;
+  void pushUiPrefs();
+}
+
 export function scheduleUiPrefsPush() {
-  if (pulling || applyingRemote || typeof window === "undefined") return;
+  if (applyingRemote) return;
+  if (typeof window === "undefined" && !deps.testMode) return;
   lastPushedSnapshot = null;
-  if (pushTimer) window.clearTimeout(pushTimer);
-  pushTimer = window.setTimeout(() => {
+  pushDirty = true;
+  // 읽기·쓰기 중이면 타이머 없이 끝난 뒤 flushDirty가 이어서 저장한다.
+  if (pulling || pushing) return;
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
     pushTimer = null;
     void pushUiPrefs();
-  }, 450);
+  }, deps.debounceMs);
 }
 
 export async function pullAndMergeUiPrefs(): Promise<void> {
-  const userId = peekCurrentUser()?.id;
+  const userId = currentUserId();
   if (!userId || pulling) return;
   ensureTeamAlertsUser(userId);
   ensureTeamShareHidesUser(userId);
+  ensureMatchPrefsUsers(userId);
   pulling = true;
+  let needPush = false;
+  let canFlush = false;
   try {
-    const supabase = createClient();
+    const supabase = deps.client();
     const { data, error } = await supabase
       .from("profiles")
       .select("ui_prefs")
       .eq("id", userId)
       .maybeSingle();
     if (error) {
-      if (!isMissingUiPrefsColumn(error)) {
-        /* ignore network — 로컬 캐시 유지 */
-      }
+      // 읽기 실패: 병합 없이 덮어쓰지 않도록 변경은 dirty로 남겨 다음 기회에 저장
+      if (!isMissingUiPrefsColumn(error) && pushDirty) scheduleRetry(userId);
       return;
     }
+    // 읽는 동안 계정이 바뀌면 이전 계정의 서버 값을 새 계정에 섞지 않는다.
+    if (currentUserId() !== userId) return;
+    canFlush = true;
     const remote = parseRemoteUiPrefs(data?.ui_prefs);
+    // 이 시점의 로컬 — 읽는 동안 생긴 저장·초기화를 포함한다.
     const local = currentPrefs();
     if (!remote) {
-      if (
+      needPush =
         local.hides.customers.length +
           local.hides.properties.length +
           local.hides.schedules.length >
           0 ||
         local.alerts.shareSeeded.customers ||
-        local.alerts.matchSeeded
-      ) {
-        await pushUiPrefs();
-      }
+        local.alerts.matchSeeded ||
+        Object.keys(local.matchFilters ?? {}).length > 0 ||
+        Object.keys(local.matchSeen ?? {}).length > 0 ||
+        Object.keys(local.matchExcludes ?? {}).length > 0;
       return;
     }
     const merged = mergeLocalWithRemote(remote);
     if (!sameUiPrefs(merged, local)) {
       applyMergedPrefs(merged);
     }
-    if (!sameUiPrefs(merged, remote)) {
-      await pushUiPrefs();
-    }
+    needPush = !sameUiPrefs(merged, remote);
   } catch {
-    /* ignore */
+    if (pushDirty) scheduleRetry(userId);
   } finally {
     pulling = false;
+    // pulling이 풀린 뒤에 보내야 병합본·읽는 중 저장분이 버려지지 않는다.
+    if (needPush) pushDirty = true;
+    if (canFlush && currentUserId() === userId) flushDirty();
   }
 }
 
 async function pushUiPrefs(): Promise<void> {
-  const userId = peekCurrentUser()?.id;
-  if (!userId || pushing || pulling || applyingRemote) return;
+  const userId = currentUserId();
+  if (!userId) return;
+  if (pushing || pulling || applyingRemote) {
+    pushDirty = true; // 진행 중인 작업이 끝나면 이어서 저장
+    return;
+  }
   pushing = true;
+  pushDirty = false;
+  // 메모리 상태가 이 계정 것인지 보장 — 다른 계정 값이 섞여 전송되지 않게 한다.
+  ensureTeamAlertsUser(userId);
+  ensureTeamShareHidesUser(userId);
+  ensureMatchPrefsUsers(userId);
   const prefs = currentPrefs();
   lastPushedSnapshot = prefs;
+  let ok = false;
   try {
-    const supabase = createClient();
+    const supabase = deps.client();
     const { error } = await supabase
       .from("profiles")
       .update({ ui_prefs: prefs })
       .eq("id", userId);
     if (error) {
-      if (isMissingUiPrefsColumn(error)) return;
+      if (isMissingUiPrefsColumn(error)) return; // 재시도해도 소용없는 구성 오류
       lastPushedSnapshot = null;
+    } else {
+      ok = true;
     }
   } catch {
     lastPushedSnapshot = null;
   } finally {
     pushing = false;
   }
+  if (ok) {
+    if (retryUserId === userId) clearRetry();
+    flushDirty();
+    return;
+  }
+  // 일시 오류: 미전송 변경을 유지하고 즉시 반복하지 않고 백오프 후 병합 재시도
+  pushDirty = true;
+  scheduleRetry(userId);
+}
+
+/** 테스트 전용 — 네트워크·계정·타이머를 대체한다. null이면 원래대로 복구. */
+export function setUiPrefsDepsForTest(
+  next: {
+    client: () => ReturnType<typeof createClient>;
+    userId: () => string | null | undefined;
+    debounceMs?: number;
+    retryBaseMs?: number;
+    retryMaxMs?: number;
+  } | null
+) {
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = null;
+  pushing = false;
+  pulling = false;
+  applyingRemote = false;
+  pushDirty = false;
+  lastPushedSnapshot = null;
+  clearRetry();
+  deps = next
+    ? {
+        client: next.client,
+        userId: next.userId,
+        debounceMs: next.debounceMs ?? 0,
+        retryBaseMs: next.retryBaseMs ?? 40,
+        retryMaxMs: next.retryMaxMs ?? 400,
+        testMode: true,
+      }
+    : {
+        client: () => createClient(),
+        userId: () => peekCurrentUser()?.id,
+        debounceMs: 450,
+        retryBaseMs: 5_000,
+        retryMaxMs: 300_000,
+        testMode: false,
+      };
 }

@@ -1,13 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Customer, DealType, ParkingType, RoomType } from "@/lib/types";
-import {
-  defaultRoomBathCounts,
-  needsRoomBathCounts,
-} from "@/lib/constants";
-import { createId } from "@/lib/id";
-import { formatDepositRent, formatMoveInRange, formatPhoneInput } from "@/lib/format";
+import type { Customer, DealType, RoomType } from "@/lib/types";
 import { findCustomerBySamePhone } from "@/lib/duplicateEntity";
 import {
   getCustomerFieldMessage,
@@ -19,7 +13,11 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { StickyActionBar } from "@/components/StickyActionBar";
-import { completedPreferredGus } from "@/lib/preferredLocation";
+import {
+  buildCustomerFromDraft,
+  customerValidationInputFromDraft,
+  effectiveCustomerDealType,
+} from "@/lib/customerFromDraft";
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { useIntakeApply } from "@/hooks/useIntakeApply";
 import type { IntakeParseResult } from "@/lib/intakeParse";
@@ -215,42 +213,10 @@ export function CustomerForm({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const snap = draftRef.current;
-    const savedDealType: DealType | "" = isCustomerLandOrBuilding(snap.roomType)
-      ? "매매"
-      : snap.dealType;
-    const isLand = snap.roomType === "토지";
-    const isNonOccupancy =
-      !isLand && savedDealType === "매매" && snap.nonOccupancy;
-    const toDate = isLand
-      ? ""
-      : snap.moveInSingle
-        ? snap.moveInFrom
-        : snap.moveInTo;
-    const missing = getMissingCustomerFields({
-      ...customerInput,
-      name: snap.name,
-      phone: snap.phone,
-      roomType: snap.roomType,
-      buildingKind: snap.buildingKind,
-      roomCount: snap.roomCount,
-      dealType: savedDealType,
-      deposit: snap.deposit,
-      depositTo: snap.depositTo,
-      depositSingle: snap.depositSingle,
-      monthlyRent: snap.monthlyRent,
-      monthlyRentTo: snap.monthlyRentTo,
-      monthlyRentSingle: snap.monthlyRentSingle,
-      nonOccupancy: snap.nonOccupancy,
-      moveInFrom: snap.moveInFrom,
-      moveInTo: snap.moveInTo,
-      moveInSingle: snap.moveInSingle,
-      parkingType: snap.parkingType,
-      loanNeeded: snap.loanNeeded,
-      insuranceNeeded: snap.insuranceNeeded,
-      workspaceShared: snap.workspaceShared,
-      preferredGus: snap.preferredGus,
-      preferredDongs: snap.preferredDongs,
-    });
+    const savedDealType = effectiveCustomerDealType(snap);
+    const missing = getMissingCustomerFields(
+      customerValidationInputFromDraft(snap)
+    );
     if (missing.length > 0) {
       const field = missing[0];
       setValidationActive(true);
@@ -260,115 +226,11 @@ export function CustomerForm({
       warnTimer.current = setTimeout(() => setWarnOpen(true), 350);
       return;
     }
-    if (!snap.roomType || !savedDealType) return;
+    const built = buildCustomerFromDraft(snap, { initial, restoreMode });
+    if (!built) return;
     setValidationActive(false);
     setWarnOpen(false);
-    const now = new Date().toISOString();
-    const rent =
-      savedDealType === "월세" ? snap.monthlyRent || undefined : undefined;
-    const savedDepositTo = snap.depositSingle ? snap.deposit : snap.depositTo;
-    const savedRentTo =
-      savedDealType === "월세"
-        ? snap.monthlyRentSingle
-          ? snap.monthlyRent
-          : snap.monthlyRentTo
-        : undefined;
-    const doneGus = completedPreferredGus(
-      snap.preferredGus,
-      snap.preferredDongs
-    );
-    const landOrBuilding = isCustomerLandOrBuilding(snap.roomType);
-    onSubmit({
-      id: initial?.id ?? createId("cus"),
-      name: snap.name.trim(),
-      phone: formatPhoneInput(snap.phone),
-      dealType: savedDealType,
-      roomType: snap.roomType,
-      buildingKind:
-        snap.roomType === "건물" ? snap.buildingKind || undefined : undefined,
-      roomCount: needsRoomBathCounts(snap.roomType)
-        ? snap.roomType === "투룸"
-          ? 2
-          : snap.roomCount > 0
-            ? snap.roomCount
-            : defaultRoomBathCounts(snap.roomType).roomCount
-        : undefined,
-      bathroomCount: needsRoomBathCounts(snap.roomType)
-        ? snap.bathroomCount > 0
-          ? snap.bathroomCount
-          : defaultRoomBathCounts(snap.roomType).bathroomCount
-        : undefined,
-      deposit: snap.deposit,
-      depositTo: savedDepositTo,
-      depositSingle: snap.depositSingle,
-      monthlyRent: rent,
-      monthlyRentTo: savedDealType === "월세" ? savedRentTo : undefined,
-      monthlyRentSingle:
-        savedDealType === "월세" ? snap.monthlyRentSingle : undefined,
-      budget: formatDepositRent(
-        savedDealType,
-        snap.deposit,
-        rent,
-        snap.depositSingle ? undefined : savedDepositTo,
-        savedDealType === "월세" && !snap.monthlyRentSingle
-          ? savedRentTo
-          : undefined
-      ),
-      moveInFrom: isLand || isNonOccupancy ? "" : snap.moveInFrom,
-      moveInTo: isLand || isNonOccupancy ? "" : toDate,
-      moveInSingle: isLand || isNonOccupancy ? undefined : snap.moveInSingle,
-      moveInDate: isLand
-        ? ""
-        : isNonOccupancy
-          ? "비입주"
-          : formatMoveInRange(snap.moveInFrom, toDate),
-      nonOccupancy: isNonOccupancy,
-      loanNeeded:
-        snap.roomType === "상가" ||
-        snap.roomType === "사무실" ||
-        landOrBuilding
-          ? "무"
-          : (snap.loanNeeded as ParkingType),
-      loanType:
-        snap.roomType === "상가" ||
-        snap.roomType === "사무실" ||
-        landOrBuilding ||
-        snap.loanNeeded === "무"
-          ? "해당없음"
-          : "",
-      insuranceNeeded:
-        snap.roomType === "상가" ||
-        snap.roomType === "사무실" ||
-        landOrBuilding
-          ? "무"
-          : (snap.insuranceNeeded as ParkingType),
-      elevatorNeeded:
-        snap.roomType === "토지"
-          ? "무"
-          : snap.elevatorNeeded === "유" || snap.elevatorNeeded === "무"
-            ? snap.elevatorNeeded
-            : undefined,
-      parkingType:
-        snap.roomType === "토지" || snap.roomType === "건물"
-          ? "무"
-          : (snap.parkingType as ParkingType),
-      carType: undefined,
-      petAllowed: "무",
-      notes: snap.notes.trim(),
-      usableArea: snap.usableArea,
-      landCategory:
-        snap.roomType === "토지"
-          ? snap.landCategory.trim() || undefined
-          : undefined,
-      preferredGus: doneGus.length > 0 ? doneGus : undefined,
-      preferredDongs:
-        snap.preferredDongs.length > 0 ? snap.preferredDongs : undefined,
-      workspaceShared: snap.workspaceShared === true,
-      siteShared: initial?.siteShared === true,
-      contractCompleted: restoreMode ? false : initial?.contractCompleted,
-      createdAt: initial?.createdAt ?? now,
-      updatedAt: now,
-    });
+    onSubmit(built);
   };
 
   return (

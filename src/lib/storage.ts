@@ -57,6 +57,7 @@ import { findDongInText, parseSeoulAddress } from "./seoulRegions";
 import { parsePreferredDong } from "./preferredLocation";
 import { applyMatchPoolRedaction } from "./matchPoolRedaction";
 import { MATCH_POOL_CACHE_TTL_MS } from "./accountStatusPolicy";
+import { emitMatchPoolEvent, isRemovalChange } from "./matchPoolFreshness";
 
 type EntityTable = "customers" | "listed_properties" | "schedules";
 
@@ -761,6 +762,8 @@ export async function deleteCustomer(id: string): Promise<void> {
   }
   await softDeleteRow("customers", id, "고객");
   removeCustomerFromCache(id);
+  emitMatchPoolEvent({ type: "removed", table: "customers", id });
+  invalidateMatchPoolCache();
 
   try {
     const actor = await resolveActor();
@@ -900,6 +903,9 @@ let matchPoolCache: {
   at: number;
 } | null = null;
 
+/** 무효화할 때마다 올라간다 — 무효화 전에 시작한 응답이 캐시를 되살리지 못하게 한다. */
+let matchPoolEpoch = 0;
+
 async function fetchMatchPoolFromApi(): Promise<{
   customers: Customer[];
   properties: ListedProperty[];
@@ -914,7 +920,11 @@ async function fetchMatchPoolFromApi(): Promise<{
     };
   }
   if (matchPoolFetchInflight) return matchPoolFetchInflight;
-  matchPoolFetchInflight = (async () => {
+  const epoch = matchPoolEpoch;
+  const request: Promise<{
+    customers: Customer[];
+    properties: ListedProperty[];
+  } | null> = (async () => {
     const { getAccessToken } = await import("./auth");
     const token = await getAccessToken();
     if (!token) return null;
@@ -936,19 +946,22 @@ async function fetchMatchPoolFromApi(): Promise<{
       ) {
         return null;
       }
-      matchPoolCache = {
-        customers: body.customers,
-        properties: body.properties,
-        at: Date.now(),
-      };
+      if (epoch === matchPoolEpoch) {
+        matchPoolCache = {
+          customers: body.customers,
+          properties: body.properties,
+          at: Date.now(),
+        };
+      }
       return { customers: body.customers, properties: body.properties };
     } catch {
       return null;
     }
   })().finally(() => {
-    matchPoolFetchInflight = null;
+    if (matchPoolFetchInflight === request) matchPoolFetchInflight = null;
   });
-  return matchPoolFetchInflight;
+  matchPoolFetchInflight = request;
+  return request;
 }
 
 let matchPoolCustomersInflight: Promise<Customer[]> | null = null;
@@ -1013,11 +1026,35 @@ export async function getMatchPoolProperties(): Promise<ListedProperty[]> {
   return matchPoolPropertiesInflight;
 }
 
-export function invalidateMatchPoolCache(): void {
+/**
+ * 열린 매칭 목록용 한 번에 읽기. 조회 실패(ok:false)를 빈 목록과 구별해
+ * 일시 오류가 카드를 지우지 않게 한다. 변환은 getMatchPool*와 같다.
+ */
+export async function loadMatchPool(options?: { force?: boolean }): Promise<
+  | { ok: true; customers: Customer[]; properties: ListedProperty[] }
+  | { ok: false }
+> {
+  // force: 카드 확인처럼 캐시 없이 최신 상태가 필요할 때(다른 화면에 알리지 않고 새로 읽는다)
+  if (options?.force) invalidateMatchPoolCache(false);
+  const fromApi = await fetchMatchPoolFromApi();
+  // 서버 오류를 권한이 더 좁은 일반 조회 성공으로 바꾸지 않는다 — 그러면 상대 매물이
+  // 삭제된 것처럼 보인다. 인증된 매칭 풀 응답이 없으면 실패로 돌려 기존 카드를 유지한다.
+  if (!fromApi) return { ok: false };
+  return {
+    ok: true,
+    customers: fromApi.customers.map(applyCustomerDueComplete),
+    properties: fromApi.properties.map(applyPropertyDueComplete),
+  };
+}
+
+/** 캐시를 비우고 열린 상세가 다시 읽도록 알린다. */
+export function invalidateMatchPoolCache(notify = true): void {
+  matchPoolEpoch += 1;
   matchPoolCache = null;
   matchPoolFetchInflight = null;
   matchPoolCustomersInflight = null;
   matchPoolPropertiesInflight = null;
+  if (notify) emitMatchPoolEvent({ type: "changed" });
 }
 
 export async function saveListedProperties(
@@ -1121,6 +1158,8 @@ export async function deleteListedProperty(id: string): Promise<void> {
   if (await hideForeignSharedRow("listed_properties", id)) return;
   await softDeleteRow("listed_properties", id, "매물");
   removePropertyFromCache(id);
+  emitMatchPoolEvent({ type: "removed", table: "listed_properties", id });
+  invalidateMatchPoolCache();
 }
 
 export async function getListedPropertyById(
@@ -1276,6 +1315,21 @@ export async function applyRealtimeEntityChange(input: {
     (typeof input.oldRecord?.id === "string" && input.oldRecord.id) ||
     "";
   if (!id) return;
+
+  // 고객·매물의 상태 변경(삭제·계약완료 포함)은 열린 매칭 목록에 반영한다.
+  // 비공개 원본은 전달하지 않고 매칭 풀을 다시 읽게만 한다.
+  if (table === "customers" || table === "listed_properties") {
+    if (
+      isRemovalChange({
+        eventType: event,
+        deletedAt: (input.newRecord?.deleted_at as string | null | undefined) ?? null,
+        payload: input.newRecord?.payload,
+      })
+    ) {
+      emitMatchPoolEvent({ type: "removed", table, id });
+    }
+    invalidateMatchPoolCache();
+  }
 
   if (event === "DELETE") {
     unhideSharedEntity(hideBucketForTable(table), id);

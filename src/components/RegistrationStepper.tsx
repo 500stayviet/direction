@@ -1,0 +1,281 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
+import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
+import { StickyActionBar } from "@/components/StickyActionBar";
+import { stepCounter, type ReviewRow } from "@/lib/registrationFlow";
+
+export interface RegistrationStepDef {
+  id: string;
+  title: string;
+  render: () => ReactNode;
+}
+
+type Phase =
+  | { kind: "method" }
+  | { kind: "step"; id: string; fromReview: boolean; rowKey?: string }
+  | { kind: "review"; scrollKey?: string };
+
+interface RegistrationStepperProps {
+  steps: readonly RegistrationStepDef[];
+  rows: readonly ReviewRow[];
+  /** 입력 또는 인테이크로 채운 내용이 있는지 */
+  hasContent: boolean;
+  /** 메시지·대화·사진 입력 버튼 (기존 입력 기능을 연다) */
+  intakeSource: ReactNode;
+  /** `다음` 전에 현재 슬라이드를 검사한다. 막히면 안내 문구를 반환 */
+  validateStep: (stepId: string) => string | null;
+  /** 슬라이드를 확인하고 넘어갈 때 호출 */
+  onStepConfirmed?: (stepId: string) => void;
+  onRegister: () => void;
+  onCancelRequest: () => void;
+  /** 부모가 특정 슬라이드로 되돌릴 때 nonce를 올린다 */
+  jumpTo?: { stepId: string; nonce: number } | null;
+  /**
+   * 단일 선택이 확정됐을 때 부모가 nonce를 올리면 현재 슬라이드가 해당 stepId일 때
+   * `다음`과 같은 검증을 거쳐 진행한다. 금액·주소처럼 입력을 마쳐야 하는 단계는 요청하지 않는다.
+   */
+  advanceRequest?: { stepId: string; nonce: number } | null;
+  saving?: boolean;
+  registerLabel: string;
+}
+
+const STATUS_TEXT: Record<ReviewRow["status"], string> = {
+  filled: "",
+  required: "입력 필요",
+  optional: "미입력",
+  reselect: "다시 선택 필요",
+};
+
+export function RegistrationStepper({
+  steps,
+  rows,
+  hasContent,
+  intakeSource,
+  validateStep,
+  onStepConfirmed,
+  onRegister,
+  onCancelRequest,
+  jumpTo,
+  advanceRequest,
+  saving = false,
+  registerLabel,
+}: RegistrationStepperProps) {
+  const [phase, setPhase] = useState<Phase>({ kind: "method" });
+  const [warn, setWarn] = useState<string | null>(null);
+  const lastJump = useRef(0);
+  const lastAdvance = useRef(0);
+  const goNextRef = useRef<(() => void) | null>(null);
+  const phaseStepId = phase.kind === "step" ? phase.id : null;
+  const phaseStepMissing =
+    phaseStepId !== null && !steps.some((s) => s.id === phaseStepId);
+  const stepIds = steps.map((s) => s.id);
+
+  useEffect(() => {
+    if (!jumpTo || jumpTo.nonce === lastJump.current) return;
+    lastJump.current = jumpTo.nonce;
+    if (stepIds.includes(jumpTo.stepId)) {
+      setPhase({ kind: "step", id: jumpTo.stepId, fromReview: true });
+    }
+    // stepIds는 steps 정의에서 파생되며 jumpTo.nonce 변경 때만 반응한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTo]);
+
+  useEffect(() => {
+    if (!advanceRequest || advanceRequest.nonce === lastAdvance.current) return;
+    lastAdvance.current = advanceRequest.nonce;
+    if (phaseStepId === advanceRequest.stepId) goNextRef.current?.();
+  }, [advanceRequest, phaseStepId]);
+
+  // 선택 결과로 현재 슬라이드가 적용 대상에서 빠지면 확인 화면으로 돌아간다.
+  useEffect(() => {
+    if (phaseStepMissing) setPhase({ kind: "review" });
+  }, [phaseStepMissing]);
+
+  useEffect(() => {
+    if (phase.kind !== "review" || !phase.scrollKey) return;
+    document
+      .querySelector(`[data-review-row="${phase.scrollKey}"]`)
+      ?.scrollIntoView({ block: "center" });
+  }, [phase]);
+
+  const cancelButton = (
+    <div className="flex justify-end">
+      <button
+        type="button"
+        onClick={onCancelRequest}
+        disabled={saving}
+        className="min-h-[40px] rounded-xl px-3 text-[14px] font-semibold text-gray-500 disabled:opacity-50"
+      >
+        등록 취소
+      </button>
+    </div>
+  );
+
+  if (phase.kind === "method") {
+    return (
+      <div className="space-y-3 pb-6">
+        {cancelButton}
+        <Button
+          fullWidth
+          size="lg"
+          onClick={() => setPhase({ kind: "step", id: steps[0].id, fromReview: false })}
+        >
+          직접 입력
+        </Button>
+        {intakeSource}
+        {hasContent ? (
+          <Button
+            fullWidth
+            variant="outline"
+            onClick={() => setPhase({ kind: "review" })}
+          >
+            입력 내용 확인
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (phase.kind === "step") {
+    const idx = steps.findIndex((s) => s.id === phase.id);
+    const step = steps[idx];
+    if (!step) return null;
+    const counter = stepCounter(stepIds, phase.id);
+    const goNext = () => {
+      const message = validateStep(step.id);
+      if (message) {
+        setWarn(message);
+        return;
+      }
+      onStepConfirmed?.(step.id);
+      if (phase.fromReview) {
+        setPhase({ kind: "review", scrollKey: phase.rowKey });
+      } else if (idx + 1 < steps.length) {
+        setPhase({ kind: "step", id: steps[idx + 1].id, fromReview: false });
+      } else {
+        setPhase({ kind: "review" });
+      }
+    };
+    goNextRef.current = goNext;
+    const goPrev = () => {
+      if (phase.fromReview) setPhase({ kind: "review", scrollKey: phase.rowKey });
+      else if (idx === 0) setPhase({ kind: "method" });
+      else setPhase({ kind: "step", id: steps[idx - 1].id, fromReview: false });
+    };
+    return (
+      <div className="pb-28">
+        {cancelButton}
+        <Card className="relative mt-1 space-y-3 !p-4">
+          {counter ? (
+            <span className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
+              {counter.current}/{counter.total}
+            </span>
+          ) : null}
+          <h2 className="pr-12 text-[20px] font-extrabold text-gray-900">
+            {step.title}
+          </h2>
+          <div key={step.id}>{step.render()}</div>
+        </Card>
+        <StickyActionBar>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" size="lg" onClick={goPrev}>
+              {phase.fromReview ? "취소" : "이전"}
+            </Button>
+            <Button size="lg" onClick={goNext}>
+              {phase.fromReview ? "수정 완료" : "다음"}
+            </Button>
+          </div>
+        </StickyActionBar>
+        <RequiredFieldWarnModal
+          open={warn !== null}
+          message={warn ?? ""}
+          onClose={() => setWarn(null)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="pb-28">
+      {cancelButton}
+      <h2 className="mb-2 mt-1 text-[20px] font-extrabold text-gray-900">
+        입력 내용 확인
+      </h2>
+      <Card className="divide-y divide-gray-100 !p-0">
+        {rows.map((row) => (
+          <button
+            key={row.key}
+            type="button"
+            data-review-row={row.key}
+            onClick={() =>
+              setPhase({ kind: "step", id: row.stepId, fromReview: true, rowKey: row.key })
+            }
+            className="flex min-h-[52px] w-full items-center justify-between gap-3 px-4 py-3 text-left active:bg-gray-50"
+          >
+            <span className="shrink-0 text-[14px] font-semibold text-gray-500">
+              {row.label}
+            </span>
+            <span
+              className={[
+                "min-w-0 break-words text-right text-[15px] font-semibold",
+                row.status === "required" || row.status === "reselect"
+                  ? "text-red-500"
+                  : row.status === "optional"
+                    ? "text-gray-400"
+                    : "text-gray-900",
+              ].join(" ")}
+            >
+              {row.status === "filled" || row.status === "reselect" ? (
+                <>
+                  {row.value}
+                  {row.status === "reselect" ? (
+                    <span className="block text-[12px]">{STATUS_TEXT.reselect}</span>
+                  ) : null}
+                </>
+              ) : (
+                STATUS_TEXT[row.status]
+              )}
+            </span>
+          </button>
+        ))}
+      </Card>
+      <StickyActionBar>
+        <Button fullWidth size="lg" onClick={onRegister} disabled={saving}>
+          {registerLabel}
+        </Button>
+      </StickyActionBar>
+    </div>
+  );
+}
+
+/** 등록 취소 확인. 확인하면 저장 없이 목록으로 나간다. */
+export function RegistrationCancelModal({
+  open,
+  onKeep,
+  onConfirm,
+}: {
+  open: boolean;
+  onKeep: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onKeep}
+      position="center"
+      dense
+      title="입력한 내용이 저장되지 않습니다. 등록을 취소할까요?"
+    >
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" onClick={onKeep}>
+          계속 입력
+        </Button>
+        <Button onClick={onConfirm}>등록 취소</Button>
+      </div>
+    </Modal>
+  );
+}

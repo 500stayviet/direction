@@ -19,8 +19,8 @@ async function __GET_handler(request: Request) {
 
   try {
     const [rawCustomers, rawProperties] = await Promise.all([
-      loadMatchPoolCustomersForUser(auth.admin, auth.user.id),
-      loadMatchPoolPropertiesForUser(auth.admin, auth.user.id),
+      loadMatchPoolCustomersForUser(auth.admin, auth.user.id, { strict: true }),
+      loadMatchPoolPropertiesForUser(auth.admin, auth.user.id, { strict: true }),
     ]);
     const { customers, properties } = applyMatchPoolRedaction({
       customers: rawCustomers,
@@ -29,6 +29,7 @@ async function __GET_handler(request: Request) {
     });
     return NextResponse.json({ ok: true, customers, properties });
   } catch (e) {
+    // 필수 조회 실패는 빈 결과가 아니라 오류로 — 클라이언트가 기존 카드를 유지한다.
     return NextResponse.json(
       {
         ok: false,

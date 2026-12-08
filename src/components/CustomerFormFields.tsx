@@ -51,7 +51,10 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
   setFieldRef,
   onNameChange,
   onPhoneChange,
+  part,
 }: {
+  /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
+  part?: "name" | "phone";
   name: string;
   phone: string;
   phoneNonce: number;
@@ -64,6 +67,7 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
 }) {
   return (
     <>
+      {!part || part === "name" ? (
       <div ref={setFieldRef("name")}>
         <Input
           label="고객명 또는 명칭"
@@ -75,6 +79,8 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
           placeholder="예) 홍길동"
         />
       </div>
+      ) : null}
+      {!part || part === "phone" ? (
       <div ref={setFieldRef("phone")} className="space-y-1.5">
         <PhoneInput
           key={phoneNonce}
@@ -92,6 +98,7 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
           않습니다.
         </p>
       </div>
+      ) : null}
     </>
   );
 });
@@ -107,7 +114,10 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
   onRoomType,
   onDealType,
   onPatch,
+  part,
 }: {
+  /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
+  part?: "type" | "deal" | "money";
   draft: Pick<
     CustomerFormDraft,
     | "roomType"
@@ -148,8 +158,14 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
     usableArea,
   } = draft;
 
+  const showType = !part || part === "type";
+  const showDeal = !part || part === "deal";
+  const showMoney = !part || part === "money";
+
   return (
     <>
+      {showType ? (
+      <>
       <div ref={setFieldRef("roomType")}>
         <ModalChoice
           label="매물 유형"
@@ -222,7 +238,10 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
           pyeongPlaceholder="예) 10평"
         />
       ) : null}
+      </>
+      ) : null}
 
+      {showDeal ? (
       <div ref={setFieldRef("dealType")}>
         <DealTypeToggle
           label="거래종류"
@@ -233,7 +252,9 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
           types={isLandOrBuilding ? (["매매"] as const) : undefined}
         />
       </div>
+      ) : null}
 
+      {showMoney ? (
       <div className="space-y-2">
         <div
           className={
@@ -402,6 +423,7 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
           ) : null}
         </div>
       </div>
+      ) : null}
     </>
   );
 });
@@ -421,7 +443,10 @@ export const CustomerFormLocationMoveInFields = memo(
     setFieldRef,
     onPreferredChange,
     onPatch,
+    part,
   }: {
+    /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
+    part?: "location" | "moveIn";
     preferredGus: string[];
     preferredDongs: string[];
     moveInFrom: string;
@@ -444,6 +469,7 @@ export const CustomerFormLocationMoveInFields = memo(
 
     return (
       <>
+        {!part || part === "location" ? (
         <div ref={setFieldRef("preferredLocation")}>
           <PreferredLocationPicker
             preferredGus={preferredGus}
@@ -452,8 +478,9 @@ export const CustomerFormLocationMoveInFields = memo(
             onChange={onPreferredChange}
           />
         </div>
+        ) : null}
 
-        {showMoveIn ? (
+        {showMoveIn && (!part || part === "moveIn") ? (
           <div
             ref={setFieldRef("moveIn")}
             className="space-y-1"
@@ -579,7 +606,10 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   isInvalid,
   setFieldRef,
   onPatch,
+  part,
 }: {
+  /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
+  part?: "loan" | "insurance" | "parking" | "elevator" | "memo";
   roomType: RoomType | "";
   dealType: DealType | "";
   loanNeeded: YesNoBlank;
@@ -601,9 +631,13 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
     !hideLoanInsurance && needsJeonseInsurance(dealType, roomType);
 
   return (
-    <div className="mt-2 space-y-1.5 border-t border-gray-200 pt-3">
-      <p className="text-sm font-bold text-gray-800">기타</p>
-      {!hideLoanInsurance && (
+    <div
+      className={
+        part ? "space-y-1.5" : "mt-2 space-y-1.5 border-t border-gray-200 pt-3"
+      }
+    >
+      {!part && <p className="text-sm font-bold text-gray-800">기타</p>}
+      {!hideLoanInsurance && (!part || part === "loan") && (
         <div ref={setFieldRef("loan")}>
           <OptionToggle
             label="대출"
@@ -617,7 +651,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           />
         </div>
       )}
-      {showInsurance && (
+      {showInsurance && (!part || part === "insurance") && (
         <div ref={setFieldRef("insurance")}>
           <OptionToggle
             label="전세보증보험"
@@ -633,7 +667,8 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           />
         </div>
       )}
-      {!(roomType === "토지" || roomType === "건물") && (
+      {!(roomType === "토지" || roomType === "건물") &&
+        (!part || part === "parking") && (
         <div ref={setFieldRef("parking")}>
           <OptionToggle
             label="주차"
@@ -647,7 +682,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           />
         </div>
       )}
-      {roomType !== "토지" && (
+      {roomType !== "토지" && (!part || part === "elevator") && (
         <OptionToggle
           label="엘리베이터"
           columns={2}
@@ -657,21 +692,25 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           onChange={(next) => onPatch({ elevatorNeeded: yesNoFromNeed(next) })}
         />
       )}
-      <div>
-        <TextArea
-          label="메모"
-          filledVariant="plain"
-          value={notes}
-          onChange={(e) => onPatch({ notes: e.target.value })}
-          placeholder={customerMemoPlaceholder(roomType)}
-        />
-      </div>
-      <TeamShareFormField
-        value={workspaceShared}
-        onChange={(next) => onPatch({ workspaceShared: next })}
-        hasTeam={hasTeam}
-      />
-      <SiteShareFormField value={false} onChange={() => {}} />
+      {!part || part === "memo" ? (
+        <>
+          <div>
+            <TextArea
+              label="메모"
+              filledVariant="plain"
+              value={notes}
+              onChange={(e) => onPatch({ notes: e.target.value })}
+              placeholder={customerMemoPlaceholder(roomType)}
+            />
+          </div>
+          <TeamShareFormField
+            value={workspaceShared}
+            onChange={(next) => onPatch({ workspaceShared: next })}
+            hasTeam={hasTeam}
+          />
+          <SiteShareFormField value={false} onChange={() => {}} />
+        </>
+      ) : null}
     </div>
   );
 });

@@ -99,13 +99,37 @@ async function listTable<T>(
     .map(mapRow);
 }
 
+/** 매칭 풀의 필수 DB 조회 실패 — 빈·부분 결과로 숨기지 않는다. */
+export class MatchPoolLoadError extends Error {
+  constructor(message = "매칭 풀을 불러오지 못했습니다.") {
+    super(message);
+    this.name = "MatchPoolLoadError";
+  }
+}
+
+async function getWorkspaceIdStrict(
+  admin: Admin,
+  userId: string
+): Promise<string | null> {
+  const { data, error } = await admin
+    .from("workspace_members")
+    .select("workspace_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new MatchPoolLoadError();
+  return (data?.workspace_id as string | undefined) ?? null;
+}
+
 async function listTableAllWorkspace<T>(
   admin: Admin,
   table: "customers" | "listed_properties",
   userId: string,
-  mapRow: (row: RowMeta) => T
+  mapRow: (row: RowMeta) => T,
+  strict = false
 ): Promise<T[]> {
-  const workspaceId = await getWorkspaceId(admin, userId);
+  const workspaceId = strict
+    ? await getWorkspaceIdStrict(admin, userId)
+    : await getWorkspaceId(admin, userId);
   const selectCols =
     "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, payload";
 
@@ -115,6 +139,7 @@ async function listTableAllWorkspace<T>(
     .eq("user_id", userId)
     .is("deleted_at", null);
 
+  if (strict && (error || !own)) throw new MatchPoolLoadError();
   if (error || !own) return [];
 
   const byId = new Map<string, RowMeta>();
@@ -123,11 +148,12 @@ async function listTableAllWorkspace<T>(
   }
 
   if (workspaceId) {
-    const { data: workspaceRows } = await admin
+    const { data: workspaceRows, error: workspaceError } = await admin
       .from(table)
       .select(selectCols)
       .eq("workspace_id", workspaceId)
       .is("deleted_at", null);
+    if (strict && (workspaceError || !workspaceRows)) throw new MatchPoolLoadError();
     if (workspaceRows) {
       for (const row of workspaceRows as unknown as RowMeta[]) {
         if (!byId.has(row.id)) byId.set(row.id, row);
@@ -154,22 +180,32 @@ export async function loadWorkspacePropertiesForUser(
   return listTable(admin, "listed_properties", userId, enrichProperty);
 }
 
+/** strict: 필수 조회 실패 시 MatchPoolLoadError — 빈·부분 응답으로 성공 처리하지 않는다(match-pool API). */
 export async function loadMatchPoolCustomersForUser(
   admin: Admin,
-  userId: string
+  userId: string,
+  options?: { strict?: boolean }
 ): Promise<Customer[]> {
-  return listTableAllWorkspace(admin, "customers", userId, enrichCustomer);
+  return listTableAllWorkspace(
+    admin,
+    "customers",
+    userId,
+    enrichCustomer,
+    options?.strict
+  );
 }
 
 export async function loadMatchPoolPropertiesForUser(
   admin: Admin,
-  userId: string
+  userId: string,
+  options?: { strict?: boolean }
 ): Promise<ListedProperty[]> {
   return listTableAllWorkspace(
     admin,
     "listed_properties",
     userId,
-    enrichProperty
+    enrichProperty,
+    options?.strict
   );
 }
 

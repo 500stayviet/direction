@@ -1,5 +1,20 @@
 import { normalizeRoomType, normalizeBuildingKind } from "@/lib/constants";
 import { isInsuranceJoined, needsJeonseInsurance, needsLoanFlag, resolveCustomerLoanNeeded } from "@/lib/format";
+import {
+  autoAmountRange,
+  compareMatchOrder,
+  distanceToWish,
+  boundContains,
+  boundOverlapsWish,
+  isAmountInRange,
+  isBoundActive,
+  ratioToWish,
+  type AmountBound,
+  type AmountKind,
+  type AmountRange,
+  type MatchAmountFilter,
+  type MatchFilterKind,
+} from "@/lib/matchAmountFilter";
 import type { Customer, ListedProperty, RoomType } from "@/lib/types";
 
 /**
@@ -11,9 +26,6 @@ export const CROSS_MEMBER_PROPERTY_MATCH_ENABLED = true;
 // ─────────────────────────────────────────────
 // 기존 후보군 생성(boolean) 로직 — 배지/알람에서 계속 사용
 // ─────────────────────────────────────────────
-
-const AMOUNT_MIN_RATIO = 0.5;
-const AMOUNT_MAX_RATIO = 1.1;
 
 function rangeBounds(
   from: number | undefined,
@@ -38,15 +50,20 @@ function parseDay(iso?: string): string | null {
   return s.slice(0, 10);
 }
 
+/**
+ * openEnded(매물용): 단일일이 명시되지 않고 시작일만 있으면 "그 날부터 입주 가능"으로 해석한다.
+ * 고객 희망일은 기존처럼 시작일만 있으면 하루로 본다.
+ */
 function moveInDayRange(
   from?: string,
   to?: string,
-  single?: boolean
+  single?: boolean,
+  openEnded = false
 ): { start: string; end: string } | null {
   const f = parseDay(from);
   const t = parseDay(to);
   if (!f && !t) return null;
-  if (single || (f && (!t || t === f))) {
+  if (single || (!openEnded && f && !t) || (f && t === f)) {
     const d = f ?? t!;
     return { start: d, end: d };
   }
@@ -70,25 +87,38 @@ function moveInPeriodsOverlap(
   const p = moveInDayRange(
     property.moveInFrom,
     property.moveInTo,
-    property.moveInSingle
+    property.moveInSingle,
+    true
   );
   if (!c || !p) return true;
   return c.start <= p.end && p.start <= c.end;
+}
+
+/** 고객 희망 금액이 의미 있을 때만 범위를 돌려준다(미입력·0 이하는 조건 없음). */
+function wishBounds(
+  from: number | undefined,
+  to: number | undefined,
+  single?: boolean
+): { min: number; max: number } | null {
+  const bounds = rangeBounds(from, to, single);
+  if (!bounds || bounds.max <= 0) return null;
+  return bounds;
 }
 
 function amountFits(
   propertyAmount: number | undefined,
   customerFrom: number | undefined,
   customerTo: number | undefined,
-  customerSingle?: boolean
+  customerSingle: boolean | undefined,
+  kind: AmountKind
 ): boolean {
   if (typeof propertyAmount !== "number") return true;
-  const bounds = rangeBounds(customerFrom, customerTo, customerSingle);
+  const bounds = wishBounds(customerFrom, customerTo, customerSingle);
   if (!bounds) return true;
-  const lo = bounds.min * AMOUNT_MIN_RATIO;
-  const hi = bounds.max * AMOUNT_MAX_RATIO;
-  if (bounds.max <= 0) return true;
-  return propertyAmount >= lo && propertyAmount <= hi;
+  return isAmountInRange(
+    propertyAmount,
+    autoAmountRange(bounds.min, bounds.max, kind)
+  );
 }
 
 function effectiveRoomCount(
@@ -155,17 +185,83 @@ function wantsYesFits(
   return false;
 }
 
+/** 로컬 기준 오늘(YYYY-MM-DD) */
+function todayDay(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/**
+ * 입주 가능 기간이 끝난 매물. 종료일(또는 명시적 단일일)이 오늘 이전일 때만 만료이며
+ * 종료일 당일은 유효하다. 시작일만 지난 열린 기간·공실·협의가능은 유지한다.
+ */
+function isMoveInExpired(property: ListedProperty): boolean {
+  if (property.moveInVacant || property.moveInNegotiable) return false;
+  const range = moveInDayRange(
+    property.moveInFrom,
+    property.moveInTo,
+    property.moveInSingle,
+    true
+  );
+  return !!range && range.end < todayDay();
+}
+
+/**
+ * 상세 화면 전용 수동 금액 조정. 알림 판정에는 전달하지 않는다.
+ * - detail "customer": 고객 상세 — 후보 매물의 실제 금액이 입력 범위 안인지
+ * - detail "property": 매물 상세 — 입력 범위와 후보 고객의 희망 범위가 겹치는지
+ * 조정한 항목만 자동 규칙을 대체하고, 후보 금액이 미입력이면 충족으로 보지 않는다.
+ */
+export type ManualAmountFilter = {
+  detail: MatchFilterKind;
+  filter: MatchAmountFilter;
+};
+
+function manualAmountFits(
+  detail: MatchFilterKind,
+  bound: AmountBound,
+  propertyAmount: number | undefined,
+  from: number | undefined,
+  to: number | undefined,
+  single: boolean | undefined
+): boolean {
+  if (detail === "customer") {
+    return typeof propertyAmount === "number" && boundContains(propertyAmount, bound);
+  }
+  const wish = rangeBounds(from, to, single);
+  if (!wish) return false;
+  return boundOverlapsWish(wish.min, wish.max, bound);
+}
+
+/**
+ * 고객·매물 쌍의 유일한 후보 판정 — 고객 상세, 매물 상세, 알림이 모두 이 함수를 쓴다.
+ * 정렬·표시 개수와 무관하다. 미입력 값은 기존처럼 조건을 막지 않는다.
+ */
 export function propertyMatchesCustomer(
   customer: Customer,
-  property: ListedProperty
+  property: ListedProperty,
+  manual?: ManualAmountFilter
 ): boolean {
-  if (property.contractCompleted) return false;
+  if (customer.contractCompleted || property.contractCompleted) return false;
   if (property.dealType !== customer.dealType) return false;
   if (!roomTypesCompatible(customer, property)) return false;
-  if (!amountFits(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle)) return false;
-  if (customer.dealType === "월세") {
-    if (!amountFits(property.monthlyRent, customer.monthlyRent, customer.monthlyRentTo, customer.monthlyRentSingle)) return false;
+  const depositBound = manual?.filter.deposit;
+  if (manual && isBoundActive(depositBound)) {
+    if (!manualAmountFits(manual.detail, depositBound!, property.deposit, customer.deposit, customer.depositTo, customer.depositSingle)) return false;
+  } else if (!amountFits(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle, "price")) {
+    return false;
   }
+  if (customer.dealType === "월세") {
+    const rentBound = manual?.filter.monthlyRent;
+    if (manual && isBoundActive(rentBound)) {
+      if (!manualAmountFits(manual.detail, rentBound!, property.monthlyRent, customer.monthlyRent, customer.monthlyRentTo, customer.monthlyRentSingle)) return false;
+    } else if (!amountFits(property.monthlyRent, customer.monthlyRent, customer.monthlyRentTo, customer.monthlyRentSingle, "rent")) {
+      return false;
+    }
+  }
+  if (isMoveInExpired(property)) return false;
   if (!moveInPeriodsOverlap(customer, property)) return false;
   if (needsLoanFlag(customer.roomType) && !wantsYesFits(resolveCustomerLoanNeeded(customer), property.loanAvailable)) return false;
   if (needsJeonseInsurance(customer.dealType, customer.roomType) && !wantsYesFits(customer.insuranceNeeded, isInsuranceJoined(property.insuranceType) ? "유" : property.insuranceType)) return false;
@@ -414,7 +510,7 @@ function moveInScore(customer: Customer, property: ListedProperty): number {
   if (!overlaps) return 0.1;
   // 날짜가 정확히 맞으면 더 높은 점수
   const c = moveInDayRange(customer.moveInFrom, customer.moveInTo, customer.moveInSingle);
-  const p = moveInDayRange(property.moveInFrom, property.moveInTo, property.moveInSingle);
+  const p = moveInDayRange(property.moveInFrom, property.moveInTo, property.moveInSingle, true);
   if (!c || !p) return 0.7;
   // 고객 희망 시작일과 매물 입주 가능일의 차이(일)
   const cStart = new Date(c.start).getTime();
@@ -706,166 +802,156 @@ export function scorePropertyForCustomer(
 }
 
 // ─────────────────────────────────────────────
-// 동적 임계값: 매물 수에 따라 후보군 금액 오차 확대
+// 금액 조정 모달 기준값 — 2번(모달)에서 사용
 // ─────────────────────────────────────────────
 
-/**
- * 단계별 금액 허용 비율.
- * 1단계(기본): 후보 3개 이상
- * 2단계(확장): 후보 1~2개
- * 3단계(최대): 후보 0개
- */
-function amountFitsWithExpansion(
+/** prefill: 처음 열기·초기화 때 채울 값 / baseline: 확인 문구의 기본 자동 범위 */
+export type ManualFilterField = {
+  prefill: AmountBound | null;
+  baseline: AmountRange | null;
+};
+
+export type ManualFilterBasis = {
+  deposit: ManualFilterField;
+  /** 월세 거래일 때만 */
+  monthlyRent: ManualFilterField | null;
+};
+
+const EMPTY_FIELD: ManualFilterField = { prefill: null, baseline: null };
+
+function customerField(
+  from: number | undefined,
+  to: number | undefined,
+  single: boolean | undefined,
+  kind: AmountKind
+): ManualFilterField {
+  const bounds = wishBounds(from, to, single);
+  if (!bounds) return EMPTY_FIELD;
+  const range = autoAmountRange(bounds.min, bounds.max, kind);
+  return { prefill: { min: range.min, max: range.max }, baseline: range };
+}
+
+/** 고객 상세: 실제 자동 조회 범위를 채우고 같은 범위를 확인 기준으로 쓴다. */
+export function customerFilterBasis(customer: Customer): ManualFilterBasis {
+  return {
+    deposit: customerField(customer.deposit, customer.depositTo, customer.depositSingle, "price"),
+    monthlyRent:
+      customer.dealType === "월세"
+        ? customerField(customer.monthlyRent, customer.monthlyRentTo, customer.monthlyRentSingle, "rent")
+        : null,
+  };
+}
+
+function propertyField(amount: number | undefined, kind: AmountKind): ManualFilterField {
+  if (typeof amount !== "number" || !(amount > 0)) return EMPTY_FIELD;
+  return {
+    prefill: { min: amount, max: amount },
+    baseline: autoAmountRange(amount, amount, kind),
+  };
+}
+
+/** 매물 상세: 등록 금액을 최소·최대에 채우고, 거래별 범위 계산 값은 확인 기준으로만 쓴다. */
+export function propertyFilterBasis(property: ListedProperty): ManualFilterBasis {
+  return {
+    deposit: propertyField(property.deposit, "price"),
+    monthlyRent:
+      property.dealType === "월세" ? propertyField(property.monthlyRent, "rent") : null,
+  };
+}
+
+// ─────────────────────────────────────────────
+// 금액 적합도 정렬 + 공개 API
+// 후보 판정(propertyMatchesCustomer)이 먼저, 정렬은 그 결과에만 적용한다.
+// 표시 개수 제한은 matchDisplay.ts에서 알림과 무관하게 적용한다.
+// ─────────────────────────────────────────────
+
+function componentFitness(
   propertyAmount: number | undefined,
-  customerFrom: number | undefined,
-  customerTo: number | undefined,
-  customerSingle: boolean | undefined,
-  expansion: number
-): boolean {
-  if (typeof propertyAmount !== "number") return true;
-  const bounds = rangeBounds(customerFrom, customerTo, customerSingle);
-  if (!bounds || bounds.max <= 0) return true;
-  const lo = bounds.min * (AMOUNT_MIN_RATIO - expansion);
-  const hi = bounds.max * (AMOUNT_MAX_RATIO + expansion);
-  return propertyAmount >= lo && propertyAmount <= hi;
+  from: number | undefined,
+  to: number | undefined,
+  single: boolean | undefined,
+  asRatio: boolean
+): number | null {
+  const bounds = wishBounds(from, to, single);
+  if (!bounds) return null;
+  if (typeof propertyAmount !== "number") return Infinity;
+  return asRatio
+    ? ratioToWish(propertyAmount, bounds.min, bounds.max)
+    : distanceToWish(propertyAmount, bounds.min, bounds.max);
 }
 
 /**
- * 확장 단계 적용 후보 필터.
- * 0: 기본, 0.1: 확장, 0.2: 최대
+ * 희망 금액과의 차이(작을수록 적합). 범위 안은 0.
+ * 월세는 보증금·월세 차이를 각 희망 대비 비율로 구해 평균한다.
  */
-function candidatesAtExpansion(
+export function amountFitnessForPair(
   customer: Customer,
-  properties: ListedProperty[],
-  expansion: number
-): ListedProperty[] {
-  return properties.filter((p) => {
-    if (p.contractCompleted) return false;
-    if (p.dealType !== customer.dealType) return false;
-    if (!roomTypesCompatible(customer, p)) return false;
-    if (!amountFitsWithExpansion(p.deposit, customer.deposit, customer.depositTo, customer.depositSingle, expansion)) return false;
-    if (customer.dealType === "월세") {
-      if (!amountFitsWithExpansion(p.monthlyRent, customer.monthlyRent, customer.monthlyRentTo, customer.monthlyRentSingle, expansion)) return false;
-    }
-    // ── 필수 조건 하드 필터 ──
-    // "무(無)" 명시 매물만 제외. 미기재는 점수만 낮게 유지.
-    // 주차: 고객이 유 필요 + 매물이 무 → 제외
-    if (customer.parkingType === "유" && p.parkingType === "무") return false;
-    // 대출: 고객이 대출 필요 + 매물이 무 → 제외
-    if (needsLoanFlag(customer.roomType) && resolveCustomerLoanNeeded(customer) === "유" && p.loanAvailable === "무") return false;
-    // 전세보증보험: 고객이 유 필요 + 매물이 미가입/무 → 제외
-    if (needsJeonseInsurance(customer.dealType, customer.roomType) && customer.insuranceNeeded === "유" &&
-        (p.insuranceType === "무" || p.insuranceType === "미가입")) return false;
-    return true;
-  });
+  property: ListedProperty
+): number {
+  if (customer.dealType === "월세") {
+    const parts = [
+      componentFitness(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle, true),
+      componentFitness(property.monthlyRent, customer.monthlyRent, customer.monthlyRentTo, customer.monthlyRentSingle, true),
+    ].filter((v): v is number => v !== null);
+    if (parts.length === 0) return 0;
+    return parts.reduce((s, v) => s + v, 0) / parts.length;
+  }
+  return (
+    componentFitness(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle, false) ?? 0
+  );
 }
 
-/**
- * 동적 임계값을 적용한 후보군.
- * 기본 후보가 3개 미만이면 자동으로 금액 오차를 확대해 재검색.
- */
-function dynamicCandidates(
-  customer: Customer,
-  properties: ListedProperty[]
-): ListedProperty[] {
-  let candidates = candidatesAtExpansion(customer, properties, 0);
-  if (candidates.length >= 3) return candidates;
-  // 2단계 확장
-  candidates = candidatesAtExpansion(customer, properties, 0.1);
-  if (candidates.length >= 1) return candidates;
-  // 3단계 최대 확장
-  return candidatesAtExpansion(customer, properties, 0.2);
-}
-
-// ─────────────────────────────────────────────
-// 공개 API — 기존 인터페이스 유지 + 점수 정렬 추가
-// ─────────────────────────────────────────────
-
+/** 후보 매물 전체(개수 제한 없음) — 금액 적합도 → 최초 등록일 최신 → ID 순 */
 export function findMatchingProperties(
   customer: Customer,
-  properties: ListedProperty[]
+  properties: ListedProperty[],
+  manual?: ManualAmountFilter
 ): ListedProperty[] {
   return properties
-    .filter((p) => propertyMatchesCustomer(customer, p))
-    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    .filter((p) => propertyMatchesCustomer(customer, p, manual))
+    .map((p) => ({ p, fitness: amountFitnessForPair(customer, p) }))
+    .sort((a, b) =>
+      compareMatchOrder(
+        { fitness: a.fitness, createdAt: a.p.createdAt, id: a.p.id },
+        { fitness: b.fitness, createdAt: b.p.createdAt, id: b.p.id }
+      )
+    )
+    .map(({ p }) => p);
 }
 
-/** 추천 매물 최대 노출 수 */
-const MAX_SCORED_RESULTS = 10;
-
-/**
- * 입주일이 현재보다 이미 지난 매물인지 판정.
- * 공실·협의가능은 항상 유효. 날짜가 있으면 오늘 이후여야 함.
- */
-function isMoveInExpired(property: ListedProperty): boolean {
-  if (property.moveInVacant || property.moveInNegotiable) return false;
-  const from = parseDay(property.moveInFrom);
-  if (!from) return false;
-  const today = new Date().toISOString().slice(0, 10);
-  return from < today;
-}
-
-/**
- * 점수 배열의 중간값(median).
- */
-function median(scores: number[]): number {
-  if (scores.length === 0) return 0;
-  const sorted = [...scores].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 !== 0
-    ? sorted[mid]
-    : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-/**
- * 점수 기반 정렬 매칭 (화면 표시용).
- *
- * 적용 순서:
- * 1. 동적 임계값으로 후보군 생성
- * 2. 입주일이 이미 지난 매물 제외
- * 3. 점수 내림차순 정렬
- * 4. 중간값 이상인 매물만 유지
- *    (더 나은 매물이 있으면 낮은 점수 매물 제한)
- * 5. 최대 MAX_SCORED_RESULTS개로 상한
- */
-export function findMatchingPropertiesScored(
-  customer: Customer,
-  properties: ListedProperty[]
-): ListedProperty[] {
-  const candidates = dynamicCandidates(customer, properties)
-    .filter((p) => !isMoveInExpired(p));
-
-  const scored = candidates
-    .map((p) => ({ p, score: scorePropertyForCustomer(customer, p) }))
-    .sort((a, b) => b.score - a.score);
-
-  if (scored.length === 0) return [];
-
-  // 중간값 계산 후 중간값 이상만 유지
-  // (매물이 3개 이하면 중간값 필터 적용 안 함 — 너무 빨리 제거 방지)
-  if (scored.length > 3) {
-    const med = median(scored.map((s) => s.score));
-    const filtered = scored.filter((s) => s.score >= med);
-    return filtered.slice(0, MAX_SCORED_RESULTS).map(({ p }) => p);
-  }
-
-  return scored.slice(0, MAX_SCORED_RESULTS).map(({ p }) => p);
+/** 후보 고객 전체(개수 제한 없음) — 같은 판정·같은 정렬 규칙 */
+export function findMatchingCustomers(
+  property: ListedProperty,
+  customers: Customer[],
+  manual?: ManualAmountFilter
+): Customer[] {
+  return customers
+    .filter((c) => propertyMatchesCustomer(c, property, manual))
+    .map((c) => ({ c, fitness: amountFitnessForPair(c, property) }))
+    .sort((a, b) =>
+      compareMatchOrder(
+        { fitness: a.fitness, createdAt: a.c.createdAt, id: a.c.id },
+        { fitness: b.fitness, createdAt: b.c.createdAt, id: b.c.id }
+      )
+    )
+    .map(({ c }) => c);
 }
 
 /**
  * 내 리스트 매물 + (향후) 사이트내공유 매물 매칭.
  * - own: 내가 등록한 매물 전부(협력부동산 태그 포함)
- * - partner: 다른 계정 사이트내공유 매물 — 현재 비활성
+ * - partner: 다른 계정 사이트내공유 매물
  */
 export function findMatchingPropertiesGrouped(
   customer: Customer,
   myProperties: ListedProperty[],
-  crossMemberProperties: ListedProperty[] = []
+  crossMemberProperties: ListedProperty[] = [],
+  manual?: ManualAmountFilter
 ): {
   own: ListedProperty[];
   partner: ListedProperty[];
 } {
-  const own = findMatchingPropertiesScored(customer, myProperties);
+  const own = findMatchingProperties(customer, myProperties, manual);
   if (
     !CROSS_MEMBER_PROPERTY_MATCH_ENABLED ||
     crossMemberProperties.length === 0
@@ -873,53 +959,29 @@ export function findMatchingPropertiesGrouped(
     return { own, partner: [] };
   }
   const ownIds = new Set(own.map((p) => p.id));
-  const partner = findMatchingPropertiesScored(
+  const partner = findMatchingProperties(
     customer,
-    crossMemberProperties
+    crossMemberProperties,
+    manual
   ).filter((p) => !ownIds.has(p.id));
   return { own, partner };
-}
-
-export function findMatchingCustomers(
-  property: ListedProperty,
-  customers: Customer[]
-): Customer[] {
-  return customers
-    .filter((c) => !c.contractCompleted && propertyMatchesCustomer(c, property))
-    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-}
-
-/**
- * 점수 기반 고객 정렬 (화면 표시용).
- * 매물 기준으로 고객 조건 근접도를 점수화해 정렬.
- */
-export function findMatchingCustomersScored(
-  property: ListedProperty,
-  customers: Customer[]
-): Customer[] {
-  const eligible = customers.filter(
-    (c) => !c.contractCompleted && propertyMatchesCustomer(c, property)
-  );
-  return eligible
-    .map((c) => ({ c, score: scorePropertyForCustomer(c, property) }))
-    .sort((a, b) => b.score - a.score)
-    .map(({ c }) => c);
 }
 
 /**
  * 내 고객 + (향후) 사이트내공유 고객 매칭.
  * - own: 내가 등록한 고객
- * - partner: 다른 계정 사이트내공유 고객 — 현재 비활성
+ * - partner: 다른 계정 사이트내공유 고객
  */
 export function findMatchingCustomersGrouped(
   property: ListedProperty,
   myCustomers: Customer[],
-  crossMemberCustomers: Customer[] = []
+  crossMemberCustomers: Customer[] = [],
+  manual?: ManualAmountFilter
 ): {
   own: Customer[];
   partner: Customer[];
 } {
-  const own = findMatchingCustomersScored(property, myCustomers);
+  const own = findMatchingCustomers(property, myCustomers, manual);
   if (
     !CROSS_MEMBER_PROPERTY_MATCH_ENABLED ||
     crossMemberCustomers.length === 0
@@ -927,10 +989,10 @@ export function findMatchingCustomersGrouped(
     return { own, partner: [] };
   }
   const ownIds = new Set(own.map((c) => c.id));
-  const partner = findMatchingCustomersScored(
+  const partner = findMatchingCustomers(
     property,
-    crossMemberCustomers
+    crossMemberCustomers,
+    manual
   ).filter((c) => !ownIds.has(c.id));
   return { own, partner };
 }
-

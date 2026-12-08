@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -13,7 +13,14 @@ import {
   SiteShareMatchingEmpty,
   TeamShareButton,
 } from "@/components/SiteShareUi";
-import { MatchingPropertiesSection } from "@/components/MatchListPanel";
+import {
+  MatchExcludeUndoToast,
+  MatchingPropertiesSection,
+} from "@/components/MatchListPanel";
+import {
+  MatchAmountFilterButtons,
+  MatchAmountFilterModal,
+} from "@/components/MatchAmountFilterModal";
 import { SaveCompleteModal } from "@/components/SaveCompleteModal";
 import {
   confirmForeignTeamDelete,
@@ -29,7 +36,23 @@ import {
 } from "@/lib/storage";
 import { usePropertiesList } from "@/hooks/useEntityList";
 import { useMatchPoolEntities } from "@/hooks/useMatchPool";
+import {
+  availableIdSet,
+  judgeAlertTarget,
+} from "@/lib/matchPoolFreshness";
 import { groupedMatchesForCustomer } from "@/lib/matchDisplay";
+import {
+  amountFitnessForPair,
+  customerFilterBasis,
+} from "@/lib/matchCustomerProperty";
+import { isFilterActive, matchFilterKey } from "@/lib/matchAmountFilter";
+import {
+  filterSignature,
+  pickAlertEntryItem,
+  splitNewMatches,
+} from "@/lib/matchNewMatch";
+import { useMatchAmountFilter } from "@/hooks/useMatchAmountFilter";
+import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
 import {
   getTeamAlertsSnapshot,
   pickEarlierUnseenMatchPropertyId,
@@ -43,7 +66,7 @@ export default function CustomerDetailPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [customer, setCustomer] = useState<Customer | null>(null);
-  const { items: properties, setItems: setProperties } = usePropertiesList();
+  const { items: properties } = usePropertiesList();
   const [editing, setEditing] = useState(false);
   const [restoreMode, setRestoreMode] = useState(false);
   const restoreStarted = useRef(false);
@@ -51,6 +74,8 @@ export default function CustomerDetailPage() {
   const [shareBusy, setShareBusy] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
   const [hasTeammates, setHasTeammates] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [undoPair, setUndoPair] = useState<{ customerId: string; propertyId: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -92,39 +117,145 @@ export default function CustomerDetailPage() {
   }, [customer, searchParams, router]);
 
   const myId = peekCurrentUser()?.id;
-  const matchPool = useMatchPoolEntities(myId);
+  const matchPool = useMatchPoolEntities(myId, { poll: true });
   const propertiesForMatch = matchPool.properties ?? properties;
 
+  // 저장된 금액 조정(개인 조회 설정) — 없으면 기본 자동 결과
+  const { filter: savedFilter, save: saveFilter } = useMatchAmountFilter(
+    "customer",
+    params.id
+  );
+  const filterActive = isFilterActive(savedFilter);
+  // 제외한 쌍은 기본·금액 조정 결과 모두에서 뺀다(계정별 저장)
+  const { excluded, exclude, undo } = useMatchExcludes();
   const matches = useMemo(
     () =>
       customer
-        ? groupedMatchesForCustomer(customer, propertiesForMatch, myId)
-        : { own: [], partner: [] },
-    [customer, propertiesForMatch, myId]
+        ? groupedMatchesForCustomer(
+            customer,
+            propertiesForMatch,
+            myId,
+            filterActive ? savedFilter : null,
+            excluded
+          )
+        : {
+            own: [],
+            partner: [],
+            ownAll: [],
+            partnerAll: [],
+            eligibleIds: [],
+            excludedIds: [],
+          },
+    [customer, propertiesForMatch, myId, filterActive, savedFilter, excluded]
   );
 
+  // 신규 매칭: 같은 조건에서 새로 들어온 항목만 상단 그룹으로(조건 저장 시 현재 결과가 기준)
+  const { entry: seenEntry, reconcile, markSeen } = useMatchSeen(
+    matchFilterKey("customer", params.id)
+  );
+  const filterSig = filterSignature(filterActive ? savedFilter : null);
+  const poolReady = matchPool.properties !== null;
+  // 신규 판정은 제외·10개 제한 전의 전체 적격 결과 기준 — 순위 변화나 실행 취소로는 신규가 되지 않는다
+  const eligibleKey = [...matches.eligibleIds].sort().join(",");
+  const excludedKey = [...matches.excludedIds].sort().join(",");
+  useEffect(() => {
+    if (!customer || editing || !poolReady) return;
+    reconcile(
+      filterSig,
+      eligibleKey ? eligibleKey.split(",") : [],
+      excludedKey ? excludedKey.split(",") : []
+    );
+  }, [customer, editing, poolReady, filterSig, eligibleKey, excludedKey, reconcile]);
+  const split = useMemo(
+    () =>
+      customer
+        ? splitNewMatches(matches.own, matches.partner, seenEntry, filterSig, (p) =>
+            amountFitnessForPair(customer, p)
+          )
+        : { fresh: [], own: [], partner: [], partnerIds: new Set<string>() },
+    [customer, matches, seenEntry, filterSig]
+  );
+
+  // 알림 진입은 저장한 수동 필터와 분리 — 자동(기본) 결과 기준으로 대상을 찾는다.
+  const defaultMatches = useMemo(
+    () =>
+      !customer
+        ? matches
+        : !filterActive
+          ? matches
+          : groupedMatchesForCustomer(customer, propertiesForMatch, myId, null, excluded),
+    [customer, matches, filterActive, propertiesForMatch, myId, excluded]
+  );
+  const wantScroll = searchParams.get("scrollMatch") === "1";
+  const displayedIds = useMemo(
+    () => new Set([...matches.own, ...matches.partner].map((x) => x.id)),
+    [matches]
+  );
+  // 새 알림 링크의 대상 ID(match) — 현재 자동 결과에서 확인한다. 옛 링크(scrollMatch만)는 ID가 없다.
+  const matchParam = searchParams.get("match");
+  const alertTargetId = useMemo(() => {
+    if (!customer || editing) return null;
+    if (matchParam && defaultMatches.eligibleIds.includes(matchParam)) return matchParam;
+    const picked = pickEarlierUnseenMatchPropertyId(
+      customer.id,
+      defaultMatches.ownAll.map((x) => x.id),
+      defaultMatches.partnerAll.map((x) => x.id),
+      getTeamAlertsSnapshot().alertSince
+    );
+    if (picked) return picked;
+    if (wantScroll && displayedIds.size === 0) {
+      return defaultMatches.ownAll[0]?.id ?? defaultMatches.partnerAll[0]?.id ?? null;
+    }
+    return null;
+  }, [customer, editing, defaultMatches, wantScroll, displayedIds, matchParam]);
+
+  // 접근 철회·삭제·계약완료로 대상을 더 이상 조회할 수 없을 때의 안내(일시 오류와 구별: 풀이 준비된 뒤에만 판단)
+  const targetJudgement = judgeAlertTarget({
+    poolReady,
+    targetId: matchParam,
+    wantScroll,
+    eligibleIds: defaultMatches.eligibleIds,
+  });
+  const availableIds = useMemo(
+    () => availableIdSet(matchPool.properties),
+    [matchPool.properties]
+  );
+  const verifyPool = matchPool.verify;
+  const verifyCard = useCallback(
+    (id: string) => verifyPool("properties", id),
+    [verifyPool]
+  );
+  // 카드를 열어 알림이 해제돼도 이미 연 대상이 사라지지 않게 처음 잡은 대상을 유지
+  const [pinnedAlert, setPinnedAlert] = useState<{ forId: string; id: string } | null>(null);
+  useEffect(() => {
+    if (alertTargetId && pinnedAlert?.forId !== params.id) {
+      setPinnedAlert({ forId: params.id, id: alertTargetId });
+    }
+  }, [alertTargetId, pinnedAlert, params.id]);
+  const alertExtra = useMemo(
+    () =>
+      pickAlertEntryItem(
+        { own: defaultMatches.ownAll, partner: defaultMatches.partnerAll },
+        displayedIds,
+        pinnedAlert?.forId === params.id ? pinnedAlert.id : null
+      ),
+    [defaultMatches, displayedIds, pinnedAlert, params.id]
+  );
+  const scrolledFor = useRef<string | null>(null);
   useEffect(() => {
     if (!customer || editing) return;
-    const wantScroll = searchParams.get("scrollMatch") === "1";
-    const alertSince = getTeamAlertsSnapshot().alertSince;
-    const targetId = pickEarlierUnseenMatchPropertyId(
-      customer.id,
-      matches.own.map((p) => p.id),
-      matches.partner.map((p) => p.id),
-      alertSince
-    );
-    if (!wantScroll && !targetId) return;
     const scrollId =
-      targetId ??
-      (wantScroll ? matches.own[0]?.id ?? matches.partner[0]?.id : null);
-    if (!scrollId) return;
+      alertTargetId ??
+      (wantScroll ? matches.own[0]?.id ?? matches.partner[0]?.id ?? null : null);
+    if (!scrollId || scrolledFor.current === scrollId) return;
     const t = window.setTimeout(() => {
-      document
-        .getElementById(`match-property-${scrollId}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const el = document.getElementById(`match-property-${scrollId}`);
+      if (!el) return;
+      scrolledFor.current = scrollId;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 150);
     return () => window.clearTimeout(t);
-  }, [customer, editing, matches.own, matches.partner, searchParams]);
+  }, [customer, editing, alertTargetId, wantScroll, matches.own, matches.partner, alertExtra]);
 
   if (!customer) {
     return (
@@ -150,6 +281,12 @@ export default function CustomerDetailPage() {
         alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
         setDeleting(false);
       });
+  };
+
+  const handleExclude = (p: { id: string }) => {
+    markSeen(p.id);
+    exclude(customer.id, p.id);
+    setUndoPair({ customerId: customer.id, propertyId: p.id });
   };
 
   const startEditing = () => {
@@ -257,28 +394,68 @@ export default function CustomerDetailPage() {
             <CustomerBrief customer={customer} showPhoneHint />
 
             <div className="space-y-3">
-              <p className="px-1 text-sm font-bold text-gray-800">
-                조건에 맞는 매물
-              </p>
+              <div className="flex items-center justify-between gap-2 px-1">
+                <p className="text-sm font-bold text-gray-800">
+                  조건에 맞는 매물
+                </p>
+                <MatchAmountFilterButtons
+                  active={filterActive}
+                  onOpen={() => setFilterOpen(true)}
+                  onShowDefault={() => saveFilter(null)}
+                />
+              </div>
+              {targetJudgement === "unavailable" && !editing ? (
+                <p role="status" className="px-1 text-sm font-semibold text-amber-700">
+                  이 매물은 더 이상 조회할 수 없습니다.
+                </p>
+              ) : null}
+              {alertExtra ? (
+                <MatchingPropertiesSection
+                  title="알림 매칭"
+                  items={[alertExtra.item]}
+                  partnerIds={new Set(alertExtra.partner ? [alertExtra.item.id] : [])}
+                  customerId={customer.id}
+                  emptyText=""
+                  onOpenMatch={markSeen}
+                  availableIds={availableIds}
+                  onVerify={verifyCard}
+                  onExclude={handleExclude}
+                />
+              ) : null}
+              {split.fresh.length > 0 ? (
+                <MatchingPropertiesSection
+                  title="신규 매칭"
+                  items={split.fresh}
+                  partnerIds={split.partnerIds}
+                  customerId={customer.id}
+                  emptyText=""
+                  onOpenMatch={markSeen}
+                  availableIds={availableIds}
+                  onVerify={verifyCard}
+                  onExclude={handleExclude}
+                />
+              ) : null}
               <MatchingPropertiesSection
                 title="내 매물"
                 listHint="(내 매물리스트)"
-                items={matches.own}
+                items={split.own}
                 customerId={customer.id}
                 emptyText="조건에 맞는 내 매물이 없습니다."
-                onRemoved={(id) =>
-                  setProperties((prev) => prev.filter((p) => p.id !== id))
-                }
+                onOpenMatch={markSeen}
+                availableIds={availableIds}
+                onVerify={verifyCard}
+                onExclude={handleExclude}
               />
               <MatchingPropertiesSection
                 title="현장동선내 공유 매물"
-                items={matches.partner}
+                items={split.partner}
                 customerId={customer.id}
                 matchKind="partner"
                 emptyText={<SiteShareMatchingEmpty kind="property" />}
-                onRemoved={(id) =>
-                  setProperties((prev) => prev.filter((p) => p.id !== id))
-                }
+                onOpenMatch={markSeen}
+                availableIds={availableIds}
+                onVerify={verifyCard}
+                onExclude={handleExclude}
               />
             </div>
           </div>
@@ -292,6 +469,25 @@ export default function CustomerDetailPage() {
           </StickyActionBar>
         </>
       )}
+
+      <MatchExcludeUndoToast
+        open={undoPair !== null}
+        onDismiss={() => setUndoPair(null)}
+        onUndo={() => {
+          if (undoPair) undo(undoPair.customerId, undoPair.propertyId);
+          setUndoPair(null);
+        }}
+      />
+
+      <MatchAmountFilterModal
+        open={filterOpen && !editing}
+        detail="customer"
+        dealType={customer.dealType}
+        basis={customerFilterBasis(customer)}
+        saved={filterActive ? savedFilter : null}
+        onApply={saveFilter}
+        onClose={() => setFilterOpen(false)}
+      />
 
       <SaveCompleteModal
         open={savedOpen}
