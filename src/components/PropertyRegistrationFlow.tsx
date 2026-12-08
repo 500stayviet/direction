@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Property } from "@/lib/types";
 import { createEmptyProperty } from "@/lib/constants";
 import { onlyDigits } from "@/lib/format";
+import { syncUnitAddress } from "@/lib/duplicateEntity";
 import { isPlaceholderAddress } from "@/lib/seoulRegions";
 import {
   getFieldErrorMessage,
@@ -13,6 +14,8 @@ import {
   PROPERTY_DEPENDENCIES,
   propertyMissingFields,
   propertyReviewRows,
+  propertyUnitError,
+  UNIT_ADDRESS_FIELD,
   propertySteps,
   rowsForSteps,
   stepFieldsOf,
@@ -44,6 +47,8 @@ interface PropertyRegistrationFlowProps {
   cancelRequestNonce?: number;
   saving?: boolean;
   registerLabel?: string;
+  /** 구조화 주소(건물명·동·지상/지하·호) 입력 사용 — 신규 매물 페이지에서 활성화 */
+  structuredAddress?: boolean;
 }
 
 /**
@@ -58,6 +63,7 @@ export function PropertyRegistrationFlow({
   cancelRequestNonce = 0,
   saving = false,
   registerLabel = "매물등록하기",
+  structuredAddress = false,
 }: PropertyRegistrationFlowProps) {
   const hasTeam = useHasTeam();
   /** 오류를 표시 중인 단계. "*"는 전체(인테이크 반영 직후), null은 표시 없음 */
@@ -97,8 +103,10 @@ export function PropertyRegistrationFlow({
   const applyIntakeParsed = useCallback(
     (parsed: IntakeParseResult) => {
       void import("@/lib/intakeParse").then(({ applyIntakeToProperty }) => {
-        const next = applyIntakeToProperty(propertyRef.current, parsed);
-        if (!hasTeam) next.workspaceShared = false;
+        const applied = applyIntakeToProperty(propertyRef.current, parsed);
+        if (!hasTeam) applied.workspaceShared = false;
+        // 주소 슬라이드를 거치지 않고 확인 화면으로 가도 구조 주소를 만든다
+        const next = structuredAddress ? syncUnitAddress(applied) : applied;
         onChange(next);
         // 명시한 무보증만 확정하고, 양수 보증금이나 월세 외 거래로 바뀌면 해제한다.
         setNoDeposit(
@@ -112,7 +120,7 @@ export function PropertyRegistrationFlow({
         setReviewRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
       });
     },
-    [hasTeam, onChange]
+    [hasTeam, onChange, structuredAddress]
   );
 
   const intake = useIntakeApply({
@@ -126,7 +134,13 @@ export function PropertyRegistrationFlow({
   });
 
   const steps = useMemo(() => propertySteps(property), [property]);
-  const stepFields = useMemo(() => stepFieldsOf(steps), [steps]);
+  const stepFields = useMemo(() => {
+    const base = stepFieldsOf(steps);
+    // 구조 주소 오류는 주소 슬라이드에서 검증한다
+    return structuredAddress && base.address
+      ? { ...base, address: [...base.address, UNIT_ADDRESS_FIELD] }
+      : base;
+  }, [steps, structuredAddress]);
   noDepositRef.current = noDeposit;
   const allDefs = useMemo(
     () => propertyReviewRows(property, { noDeposit }),
@@ -134,8 +148,12 @@ export function PropertyRegistrationFlow({
   );
   const defs = useMemo(() => rowsForSteps(allDefs, steps), [allDefs, steps]);
   const missing = useMemo(
-    () => propertyMissingFields(property, { noDeposit }),
-    [property, noDeposit]
+    () =>
+      propertyMissingFields(property, {
+        noDeposit,
+        requireUnit: structuredAddress,
+      }),
+    [property, noDeposit, structuredAddress]
   );
 
   const valuesSig = JSON.stringify(reviewValuesOf(allDefs));
@@ -174,7 +192,12 @@ export function PropertyRegistrationFlow({
     if (!first) return null;
     if (!silent) {
       setValidationStep(stepId);
-      setFocusField(first as PropertyFieldKey);
+      setFocusField(
+        first === UNIT_ADDRESS_FIELD ? undefined : (first as PropertyFieldKey)
+      );
+    }
+    if (first === UNIT_ADDRESS_FIELD) {
+      return propertyUnitError(property) ?? "주소의 동·호를 확인해 주세요.";
     }
     return getFieldErrorMessage(first as PropertyFieldKey, property);
   };
@@ -184,9 +207,11 @@ export function PropertyRegistrationFlow({
     const blocked = firstBlockedRow(rows);
     if (blocked) {
       setValidationStep(blocked.stepId);
+      const blockedKey = missing.find((k) => blocked.fieldKeys.includes(k));
       setFocusField(
-        (missing.find((k) => blocked.fieldKeys.includes(k)) as PropertyFieldKey | undefined) ??
-          undefined
+        blockedKey && blockedKey !== UNIT_ADDRESS_FIELD
+          ? (blockedKey as PropertyFieldKey)
+          : undefined
       );
       setJumpTo((j) => ({ stepId: blocked.stepId, nonce: (j?.nonce ?? 0) + 1 }));
       return;
@@ -214,6 +239,7 @@ export function PropertyRegistrationFlow({
         validationActive={validationStep === "*" || validationStep === st.id}
         focusField={focusField}
         requireArea
+        structuredAddress={structuredAddress}
       />
     ),
   }));

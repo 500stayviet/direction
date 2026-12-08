@@ -115,4 +115,41 @@ describe("matchPoolRedaction", () => {
     assert.equal(customers[0]?.name, "내고객");
     assert.equal(customers[1]?.name, "");
   });
+
+  it("권한 없는 사이트 매칭 요약에 신규 구조 주소 필드를 노출하지 않는다", () => {
+    const site = {
+      id: "p-site",
+      createdBy: "u2",
+      workspaceShared: false,
+      address: "서울 강남구 역삼동 123-4",
+      buildingName: "가나빌라",
+      roomNo: "101호",
+      tenantPhone: "010-1111-2222",
+      unitAddress: {
+        buildingNameNone: false,
+        buildingName: "가나빌라",
+        dongMode: "single",
+        dong: "",
+        floorKind: "above",
+        ho: "101",
+      },
+    } as unknown as ListedProperty;
+    const team = { ...site, id: "p-team", workspaceShared: true } as ListedProperty;
+    const { properties } = applyMatchPoolRedaction({
+      customers: [],
+      properties: [site, team],
+      viewerUserId: "u1",
+    });
+    const redacted = properties[0]!;
+    assert.equal(redacted.unitAddress, undefined);
+    assert.equal(JSON.stringify(redacted).includes("unitAddress"), false);
+    assert.equal(redacted.tenantPhone, undefined);
+    // 기존 허용 필드는 유지
+    assert.equal(redacted.address, "서울 강남구 역삼동 123-4");
+    assert.equal(redacted.buildingName, "가나빌라");
+    assert.deepEqual(assertSitePoolPayloadClean(redacted, "property"), []);
+    // 팀 공유 항목은 그대로
+    assert.ok(properties[1]?.unitAddress);
+    assert.deepEqual(assertSitePoolPayloadClean(site, "property").includes("unitAddress"), true);
+  });
 });

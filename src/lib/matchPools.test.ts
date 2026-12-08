@@ -56,7 +56,7 @@ function property(
 }
 
 describe("matchPools", () => {
-  it("팀원 비공유 항목은 sitePool로 분리", () => {
+  it("팀원 비공유 항목은 어느 풀에도 넣지 않는다", () => {
     const userId = "u1";
     const customers = [
       customer("c-own", userId, "2026-01-01T00:00:00.000Z"),
@@ -72,7 +72,7 @@ describe("matchPools", () => {
       split.ownPool.map((c) => c.id),
       ["c-own", "c-team"]
     );
-    assert.deepEqual(split.sitePool.map((c) => c.id), ["c-site"]);
+    assert.deepEqual(split.sitePool, []);
   });
 
   it("① own 매칭은 나중 등록 쪽에만 알람", () => {
@@ -135,8 +135,8 @@ describe("matchPools", () => {
       userId,
     });
     assert.ok(ownKeys.includes("c-own::p-own"));
-    assert.ok(siteKeys.includes("c-own::p-site"));
-    assert.ok(siteKeys.includes("c-site::p-own"));
+    // 타인 비공유 건은 후보로 쓰지 않는다
+    assert.deepEqual(siteKeys, []);
     assert.equal(ownKeys.includes("c-site::p-site"), false);
 
     const sideMaps = buildMatchAlertSideMaps({
@@ -147,7 +147,36 @@ describe("matchPools", () => {
       propertiesById: new Map(properties.map((p) => [p.id, p])),
     });
     assert.equal(sideMaps.ownSides.get("c-own::p-own"), "customer");
-    assert.equal(sideMaps.siteSides.get("c-own::p-site"), "customer");
-    assert.equal(sideMaps.siteSides.get("c-site::p-own"), "property");
+    assert.equal(sideMaps.siteSides.size, 0);
+  });
+
+  it("7-4 보완: 공유 철회·계약완료 항목은 알림 후보 쌍에서 빠진다", () => {
+    const me = customer("c1", "u1", "2026-01-01T00:00:00.000Z");
+    const shared = property("p1", "u2", "2026-01-02T00:00:00.000Z", { workspaceShared: true });
+    const before = computeMatchPairKeys({ customers: [me], properties: [shared], userId: "u1" });
+    assert.equal(before.ownKeys.length, 1);
+    // 철회 후 서버 풀에서 빠진 상태
+    const afterRevoke = computeMatchPairKeys({ customers: [me], properties: [], userId: "u1" });
+    assert.deepEqual(afterRevoke, { ownKeys: [], siteKeys: [] });
+    // 계약완료는 풀에 남아 있어도 쌍을 만들지 않는다
+    const done = computeMatchPairKeys({
+      customers: [me],
+      properties: [{ ...shared, contractCompleted: true }],
+      userId: "u1",
+    });
+    assert.deepEqual(done, { ownKeys: [], siteKeys: [] });
+  });
+
+  it("7-4 최종 보완: 철회된(비공유) 타인 객체가 남아 있어도 후보에서 제외", () => {
+    const me = customer("c1", "u1", "2026-01-01T00:00:00.000Z");
+    const revoked = property("p1", "u2", "2026-01-02T00:00:00.000Z", { workspaceShared: false });
+    const keys = computeMatchPairKeys({ customers: [me], properties: [revoked], userId: "u1" });
+    assert.deepEqual(keys, { ownKeys: [], siteKeys: [] });
+    const meProp = property("p2", "u1", "2026-01-02T00:00:00.000Z");
+    const revokedCust = customer("c2", "u2", "2026-01-01T00:00:00.000Z", { workspaceShared: false });
+    assert.deepEqual(
+      computeMatchPairKeys({ customers: [revokedCust], properties: [meProp], userId: "u1" }),
+      { ownKeys: [], siteKeys: [] }
+    );
   });
 });

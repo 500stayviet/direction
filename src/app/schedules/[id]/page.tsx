@@ -65,11 +65,19 @@ import {
 } from "@/lib/format";
 import {
   findPropertiesValidationIssue,
+  isSavedNoDepositRental,
   type PropertyFieldKey,
 } from "@/lib/propertyValidation";
 import type { Customer, Property, Schedule, User } from "@/lib/types";
 
 type CustomerMode = "search" | "guest" | "selected";
+
+/** 저장된 무보증 월세 매물만 확정 상태로 시작한다 */
+function savedNoDepositIds(list: Property[]): Record<string, boolean> {
+  return Object.fromEntries(
+    list.filter(isSavedNoDepositRental).map((p) => [p.id, true])
+  );
+}
 
 type ScheduleFocus =
   | { target: "customer"; message: string }
@@ -127,6 +135,11 @@ function ScheduleDetailInner() {
   const [visitDate, setVisitDate] = useState("");
   const [visitTime, setVisitTime] = useState("");
   const [properties, setProperties] = useState<Property[]>([]);
+  /**
+   * 매물 ID별 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태).
+   * 불러온 기록의 무보증 월세(보증금 0 + 월세액)만 확정으로 시작하고, 새로 추가한 매물의 공란은 미입력이다.
+   */
+  const [noDepositById, setNoDepositById] = useState<Record<string, boolean>>({});
   const [validationFocus, setValidationFocus] = useState<ScheduleFocus | null>(
     null
   );
@@ -196,6 +209,7 @@ function ScheduleDetailInner() {
       setVisitDate(found.visitDate ?? "");
       setVisitTime(found.visitTime ?? "");
       setProperties(found.properties);
+      setNoDepositById(savedNoDepositIds(found.properties));
 
       // 매물 1개: 이전에 네비게이션 시작한 시각이 있으면 복원 (30분 후 완료)
       if (singleNavDoneTimer.current) {
@@ -433,7 +447,9 @@ function ScheduleDetailInner() {
       });
       return;
     }
-    const propertyIssue = findPropertiesValidationIssue(properties);
+    const propertyIssue = findPropertiesValidationIssue(properties, {
+      noDepositConfirmedById: noDepositById,
+    });
     if (propertyIssue) {
       showWarn({
         target: "property",
@@ -500,6 +516,7 @@ function ScheduleDetailInner() {
     setVisitDate(schedule.visitDate ?? "");
     setVisitTime(schedule.visitTime ?? "");
     setProperties(schedule.properties);
+    setNoDepositById(savedNoDepositIds(schedule.properties));
     restoreCustomerFromSchedule(schedule);
     setEditing(false);
     if (searchParams.get("restore") === "1") {
@@ -787,6 +804,10 @@ function ScheduleDetailInner() {
                   <PropertyEditor
                     index={index}
                     property={property}
+                    noDeposit={noDepositById[property.id] === true}
+                    onNoDepositChange={(on) =>
+                      setNoDepositById((prev) => ({ ...prev, [property.id]: on }))
+                    }
                     onChange={(next) =>
                       setProperties((prev) => {
                         const prevItem = prev[index];

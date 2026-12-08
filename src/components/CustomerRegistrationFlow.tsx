@@ -60,6 +60,8 @@ interface CustomerRegistrationFlowProps {
   /** 페이지 헤더의 뒤로가기 등 외부 이탈 요청. 값이 바뀔 때마다 취소 절차를 연다 */
   cancelRequestNonce?: number;
   submitLabel?: string;
+  /** 신규 등록 페이지에서 팀 공유 필드를 숨긴다 (공유 범위는 저장 직전 모달에서 정한다) */
+  hideTeamShare?: boolean;
 }
 
 const NOOP_REF = () => () => {};
@@ -73,6 +75,7 @@ export function CustomerRegistrationFlow({
   onExit,
   cancelRequestNonce = 0,
   submitLabel = "고객등록하기",
+  hideTeamShare = false,
 }: CustomerRegistrationFlowProps) {
   const hasTeam = useHasTeam();
   const { items: customers } = useCustomersList();
@@ -310,7 +313,7 @@ export function CustomerRegistrationFlow({
             elevatorNeeded={draft.elevatorNeeded}
             notes={draft.notes}
             workspaceShared={draft.workspaceShared}
-            hasTeam={hasTeam}
+            hasTeam={hasTeam && !hideTeamShare}
             isInvalid={isInvalid}
             setFieldRef={NOOP_REF}
             onPatch={patch}

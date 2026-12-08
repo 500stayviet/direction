@@ -78,6 +78,8 @@ function ScheduleCreateInner() {
   const [guestName, setGuestName] = useState("");
   const [visitDate, setVisitDate] = useState("");
   const [visitTime, setVisitTime] = useState("");
+  /** 매물 ID별 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태). 공란은 미입력 */
+  const [noDepositById, setNoDepositById] = useState<Record<string, boolean>>({});
   const [properties, setProperties] = useState<Property[]>([
     createEmptyProperty(),
   ]);
@@ -269,7 +271,9 @@ function ScheduleCreateInner() {
       });
       return;
     }
-    const propertyIssue = findPropertiesValidationIssue(properties);
+    const propertyIssue = findPropertiesValidationIssue(properties, {
+      noDepositConfirmedById: noDepositById,
+    });
     if (propertyIssue) {
       showWarn({
         target: "property",
@@ -494,6 +498,10 @@ function ScheduleCreateInner() {
               <PropertyEditor
                 index={index}
                 property={property}
+                noDeposit={noDepositById[property.id] === true}
+                onNoDepositChange={(on) =>
+                  setNoDepositById((prev) => ({ ...prev, [property.id]: on }))
+                }
                 onChange={(next) => updateProperty(index, next)}
                 canRemove={properties.length > 1}
                 onRemove={() => removeProperty(index)}

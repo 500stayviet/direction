@@ -1,4 +1,5 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { canEnterMatchPool } from "@/lib/matchPoolEligibility";
 import type { ForeignSharedEntity } from "@/lib/serverShareAlertScan";
 import type { Customer, ListedProperty } from "@/lib/types";
 
@@ -120,6 +121,8 @@ async function getWorkspaceIdStrict(
   return (data?.workspace_id as string | undefined) ?? null;
 }
 
+export { canEnterMatchPool };
+
 async function listTableAllWorkspace<T>(
   admin: Admin,
   table: "customers" | "listed_properties",
@@ -152,6 +155,7 @@ async function listTableAllWorkspace<T>(
       .from(table)
       .select(selectCols)
       .eq("workspace_id", workspaceId)
+      .eq("workspace_shared", true)
       .is("deleted_at", null);
     if (strict && (workspaceError || !workspaceRows)) throw new MatchPoolLoadError();
     if (workspaceRows) {
@@ -162,6 +166,7 @@ async function listTableAllWorkspace<T>(
   }
 
   return [...byId.values()]
+    .filter((row) => canEnterMatchPool(row, userId))
     .filter((row) => !row.id.startsWith("demo_") || row.user_id === userId)
     .map(mapRow);
 }

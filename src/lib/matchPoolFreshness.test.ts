@@ -18,6 +18,7 @@ import {
 import { deepLinkForMatchPair } from "./alertMessaging.ts";
 import { groupedMatchesForCustomer } from "./matchDisplay.ts";
 import {
+  canEnterMatchPool,
   loadMatchPoolCustomersForUser,
   loadMatchPoolPropertiesForUser,
   MatchPoolLoadError,
@@ -278,5 +279,56 @@ describe("4-보완: 오류 구별과 이벤트 없는 변경 감지", () => {
     assert.deepEqual(await loadMatchPoolPropertiesForUser(fakeAdmin({ own: { data: null, error: err } }), "u1"), []);
     const partial = await loadMatchPoolPropertiesForUser(fakeAdmin({ workspace: { data: null, error: err } }), "u1");
     assert.deepEqual(partial.map((p) => p.id), ["p1"]);
+  });
+
+  describe("7-4 보완: 공유 권한 서버 반영", () => {
+    const mk = (over: Record<string, unknown> = {}, payload: Record<string, unknown> = {}) => ({
+      id: "x", user_id: "u2", workspace_id: "w1", created_by: "u2", created_by_name: "t",
+      deleted_at: null, workspace_shared: false, payload: { id: "x", ...payload }, ...over,
+    });
+
+    it("타인 비공유·삭제·계약완료는 제외, 본인 진행·팀 공유만 통과", () => {
+      assert.equal(canEnterMatchPool(mk(), "u1"), false); // 타인 두 공유 OFF
+      assert.equal(canEnterMatchPool(mk({ workspace_shared: true }), "u1"), true);
+      assert.equal(canEnterMatchPool(mk({ user_id: "u1" }), "u1"), true); // 본인 비공유 진행
+      assert.equal(canEnterMatchPool(mk({ user_id: "u1", deleted_at: "2026-02-01" }), "u1"), false);
+      assert.equal(canEnterMatchPool(mk({ workspace_shared: true }, { contractCompleted: true }), "u1"), false);
+      assert.equal(canEnterMatchPool(mk({ user_id: "u1" }, { contractCompleted: true }), "u1"), false);
+    });
+
+    const adminWith = (own: unknown[], workspace: unknown[]) =>
+      ({
+        from(table: string) {
+          let col = "";
+          const q: Record<string, unknown> = {
+            select: () => q,
+            eq: (c: string) => ((col = c), q),
+            is: () => q,
+            maybeSingle: async () => ({ data: { workspace_id: "w1" }, error: null }),
+            then: (res: (v: unknown) => unknown) =>
+              res(table === "workspace_members" ? { data: { workspace_id: "w1" }, error: null } : { data: col === "user_id" ? own : workspace, error: null }),
+          };
+          return q;
+        },
+      }) as never;
+
+    it("기본·수동(strict) 조회가 같은 권한 결과를 낸다", async () => {
+      const mine = mk({ id: "m", user_id: "u1" }, { id: "m" });
+      const priv = mk({ id: "priv" }, { id: "priv" });
+      const shared = mk({ id: "sh", workspace_shared: true }, { id: "sh" });
+      const done = mk({ id: "dn", workspace_shared: true }, { id: "dn", contractCompleted: true });
+      const admin = adminWith([mine], [mine, priv, shared, done]);
+      const a = await loadMatchPoolPropertiesForUser(admin, "u1");
+      const b = await loadMatchPoolPropertiesForUser(admin, "u1", { strict: true });
+      assert.deepEqual(a.map((p) => p.id).sort(), ["m", "sh"]);
+      assert.deepEqual(b.map((p) => p.id).sort(), ["m", "sh"]);
+    });
+
+    it("공유 철회 후 풀을 다시 읽으면 해당 항목이 빠진다", async () => {
+      const before = mk({ id: "sh", workspace_shared: true }, { id: "sh" });
+      const after = { ...before, workspace_shared: false };
+      assert.equal((await loadMatchPoolCustomersForUser(adminWith([], [before]), "u1")).length, 1);
+      assert.equal((await loadMatchPoolCustomersForUser(adminWith([], [after]), "u1")).length, 0);
+    });
   });
 });

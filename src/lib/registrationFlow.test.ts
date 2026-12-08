@@ -28,6 +28,7 @@ import {
   propertyReviewRows,
   propertyMissingFields,
   propertySteps,
+  propertyUnitError,
   buildingInfoSummary,
   rowsForSteps,
   stepFieldsOf,
@@ -42,6 +43,13 @@ import {
   createCustomerFormDraft,
 } from "./customerFormDraft.ts";
 import { createEmptyProperty } from "./constants.ts";
+import { syncUnitAddress, unitAddressKey } from "./duplicateEntity.ts";
+import {
+  composeUnitAddress,
+  defaultUnitAddress,
+  normalizeHoInput,
+} from "./propertyRoomNo.ts";
+import type { PropertyUnitAddress } from "./types.ts";
 
 const defs: ReviewRowDef[] = [
   { key: "a", label: "A", stepId: "s1", value: "x", fieldKeys: ["fa"] },
@@ -982,5 +990,112 @@ describe("무보증 월세 검증·확인 화면", () => {
     const draft = { ...applyCustomerDepositNone({ ...createCustomerFormDraft(), dealType: "월세" as const, roomType: "원룸" as const, monthlyRent: 50, monthlyRentTo: 50 }, true) };
     const money = customerReviewRows(draft).find((r) => r.key === "money");
     assert.match(money?.value ?? "", /보증금 없음/);
+  });
+});
+
+describe("구조 주소 — 자동 입력→확인→저장", () => {
+  const base = () => ({
+    ...createEmptyProperty(),
+    roomType: "원룸" as const,
+    address: "서울 강남구 역삼동 123-4",
+  });
+
+  it("주소 슬라이드를 거치지 않은 자동 입력도 구조 주소로 변환한다", () => {
+    const applied = { ...base(), buildingName: "힐스테이트", roomNo: "101동 1202호" };
+    const synced = syncUnitAddress(applied as typeof applied & { unitAddress?: PropertyUnitAddress });
+    assert.equal(synced.unitAddress?.dongMode, "dong");
+    assert.equal(synced.unitAddress?.dong, "101");
+    assert.equal(synced.unitAddress?.ho, "1202");
+    assert.equal(propertyUnitError(synced), null);
+    // 확인 화면 값은 기존 합성 문자열과 일치한다
+    const c = composeUnitAddress(synced.unitAddress!);
+    assert.equal(c.roomNo, "101동 1202호");
+  });
+
+  it("사용자가 확정한 구조 값은 같은 표시 문자열이면 다시 만들지 않는다", () => {
+    const unit: PropertyUnitAddress = { ...defaultUnitAddress(), ho: "101" };
+    const c = composeUnitAddress(unit);
+    const p = { ...base(), ...c, unitAddress: unit };
+    assert.equal(syncUnitAddress(p), p);
+  });
+
+  it("구조 대상의 unitAddress 누락은 최종 등록을 막고 주소 행이 입력 필요다", () => {
+    const p = base();
+    assert.ok(propertyUnitError(p));
+    const missing = propertyMissingFields(p, { requireUnit: true });
+    assert.ok(missing.includes("unitAddress"));
+    const rows = buildReviewRows(propertyReviewRows(p), missing, []);
+    assert.equal(rows.find((r) => r.key === "address")?.status, "required");
+    assert.ok(firstBlockedRow(rows));
+    // 기존 한 화면 폼 등 옵션 없는 호출은 영향을 받지 않는다
+    assert.ok(!propertyMissingFields(p).includes("unitAddress"));
+  });
+
+  it("가져온 주소의 동 미확인은 확인 전까지 막고, 단일 건물로 확인하면 풀린다", () => {
+    const imported = syncUnitAddress({ ...base(), buildingName: "", roomNo: "101호" } as ReturnType<typeof base> & { unitAddress?: PropertyUnitAddress });
+    assert.equal(imported.unitAddress?.dongMode, "unset");
+    assert.ok(propertyMissingFields(imported, { requireUnit: true }).includes("unitAddress"));
+    const confirmed = {
+      ...imported,
+      unitAddress: { ...imported.unitAddress!, dongMode: "single" as const },
+    };
+    assert.equal(propertyUnitError(confirmed), null);
+    assert.ok(!propertyMissingFields(confirmed, { requireUnit: true }).includes("unitAddress"));
+  });
+
+  it("지상/지하 충돌은 해결 전까지 막고 호실 키를 만들지 않는다", () => {
+    const parsed = normalizeHoInput("B101", "above", true);
+    assert.equal(parsed.conflict, true);
+    const conflicted: PropertyUnitAddress = {
+      ...defaultUnitAddress(),
+      ho: parsed.ho,
+      floorKind: "above",
+      floorConflict: true,
+    };
+    const p = { ...base(), unitAddress: conflicted };
+    assert.ok(propertyUnitError(p));
+    assert.equal(unitAddressKey(p.address, conflicted), null);
+    // 지하로 정리하면 풀리고 올바른 키가 생긴다
+    const fixed = { ...conflicted, floorKind: "basement" as const, floorConflict: false };
+    assert.equal(propertyUnitError({ ...p, unitAddress: fixed }), null);
+    assert.ok(unitAddressKey(p.address, fixed)?.endsWith("|B|101"));
+  });
+
+  it("토지·건물과 기존 자유 입력은 구조 주소를 요구하지 않는다", () => {
+    for (const roomType of ["토지", "건물"] as const) {
+      const p = { ...base(), roomType };
+      assert.equal(propertyUnitError(p), null);
+      assert.ok(!propertyMissingFields(p, { requireUnit: true }).includes("unitAddress"));
+      const withUnit = syncUnitAddress({ ...p, unitAddress: defaultUnitAddress() });
+      assert.equal(withUnit.unitAddress, undefined);
+    }
+  });
+
+  it("syncUnitAddress 는 구조 변환과 표시 문자열(buildingName·roomNo)을 함께 갱신해 반환한다", () => {
+    const input = { ...base(), buildingName: "OO빌라", roomNo: "B101호" };
+    const out = syncUnitAddress(input as typeof input & { unitAddress?: PropertyUnitAddress });
+    assert.equal(out.unitAddress?.floorKind, "basement");
+    assert.equal(out.unitAddress?.ho, "101");
+    // 표시 문자열도 구조에서 다시 만든 값으로 갱신된다 (B101호 → 지하 101호)
+    assert.equal(out.roomNo, "지하 101호");
+    assert.equal(out.buildingName, "OO빌라");
+    const c = composeUnitAddress(out.unitAddress!);
+    assert.equal(out.roomNo, c.roomNo);
+    assert.equal(out.buildingName, c.buildingName);
+    // 다시 동기화해도 같은 객체(확정 구조 보존)
+    assert.equal(syncUnitAddress(out), out);
+  });
+
+  it("이미 확정한 구조가 있으면 표시 문자열이 같을 때 반환 객체의 구조 값을 바꾸지 않는다", () => {
+    const unit: PropertyUnitAddress = {
+      ...defaultUnitAddress(),
+      dongMode: "dong",
+      dong: "A",
+      ho: "7",
+    };
+    const p = { ...base(), ...composeUnitAddress(unit), unitAddress: unit };
+    const out = syncUnitAddress(p);
+    assert.equal(out, p);
+    assert.equal(out.unitAddress, unit);
   });
 });

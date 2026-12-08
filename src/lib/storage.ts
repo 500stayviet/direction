@@ -10,6 +10,12 @@ import type {
 } from "./types";
 import { createClient } from "./supabase/client";
 import {
+  planEntityWrite,
+  type EntityWriteOptions,
+  type EntityWritePlan,
+  type ExistingEntityState,
+} from "./networkShare";
+import {
   getCachedUser,
   getCurrentUser,
   getSessionUserId,
@@ -56,6 +62,7 @@ import {
 import { findDongInText, parseSeoulAddress } from "./seoulRegions";
 import { parsePreferredDong } from "./preferredLocation";
 import { applyMatchPoolRedaction } from "./matchPoolRedaction";
+import { canEnterMatchPool } from "./matchPoolEligibility";
 import { MATCH_POOL_CACHE_TTL_MS } from "./accountStatusPolicy";
 import { emitMatchPoolEvent, isRemovalChange } from "./matchPoolFreshness";
 
@@ -69,6 +76,8 @@ type RowMeta = {
   created_by_name: string;
   deleted_at: string | null;
   workspace_shared?: boolean;
+  /** 028 — 고객·매물만 (협업업체 공유 원본) */
+  network_shared?: boolean;
   payload: unknown;
 };
 
@@ -251,10 +260,11 @@ function hasWorkspaceSharedColumn(table: EntityTable) {
   );
 }
 
-function baseSelectCols(withShared: boolean) {
+function baseSelectCols(withShared: boolean, table: EntityTable) {
   return (
     "id, user_id, workspace_id, created_by, created_by_name, deleted_at, payload" +
-    (withShared ? ", workspace_shared" : "")
+    (withShared ? ", workspace_shared" : "") +
+    (withShared && table !== "schedules" ? ", network_shared" : "")
   );
 }
 
@@ -267,7 +277,11 @@ function isMissingWorkspaceSharedColumn(error: { message?: string } | null) {
   );
 }
 
-async function findRow(
+/**
+ * 조회 실패(throw)와 행 없음·접근 불가(null)를 구분한다.
+ * 저장 경로는 조회 실패를 "없는 행"으로 보고 INSERT 하지 않도록 이 함수를 쓴다.
+ */
+async function findRowOrThrow(
   table: EntityTable,
   id: string
 ): Promise<RowMeta | null> {
@@ -275,7 +289,9 @@ async function findRow(
   const trySelect = async (withShared: boolean) => {
     const { data, error } = await supabase
       .from(table)
-      .select(baseSelectCols(withShared && hasWorkspaceSharedColumn(table)))
+      .select(
+        baseSelectCols(withShared && hasWorkspaceSharedColumn(table), table)
+      )
       .eq("id", id)
       .maybeSingle();
     return { data, error };
@@ -289,24 +305,38 @@ async function findRow(
   ) {
     ({ data, error } = await trySelect(false));
   }
-  if (error || !data) return null;
+  if (error) throwIfError(error, "조회 실패");
+  if (!data) return null;
   const row = data as unknown as RowMeta;
   if (!(await canAccessEntityRow(row))) return null;
   return row;
 }
 
+async function findRow(
+  table: EntityTable,
+  id: string
+): Promise<RowMeta | null> {
+  try {
+    return await findRowOrThrow(table, id);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 기존 행은 UPDATE만 (팀원 수정 시 upsert INSERT RLS를 피함).
  * 등록자·소속 팀은 바꾸지 않음 (013 트리거).
+ * DB 가 돌려준 행(트리거 반영 후)을 반환한다 — 반환 행이 없으면 실패.
  */
 async function writeEntityRow(
   table: EntityTable,
   existing: RowMeta | null,
   rowBody: Record<string, unknown>,
   label: string
-) {
+): Promise<RowMeta> {
   const supabase = createClient();
-  const run = async (body: Record<string, unknown>) => {
+  const run = async (body: Record<string, unknown>, withShared: boolean) => {
+    const cols = baseSelectCols(withShared && hasWorkspaceSharedColumn(table), table);
     if (existing) {
       const {
         user_id: _userId,
@@ -319,17 +349,29 @@ async function writeEntityRow(
         .from(table)
         .update(patch)
         .eq("user_id", existing.user_id)
-        .eq("id", existing.id);
+        .eq("id", existing.id)
+        .select(cols)
+        .maybeSingle();
     }
-    return supabase.from(table).insert(body);
+    return supabase.from(table).insert(body).select(cols).maybeSingle();
   };
 
-  let { error } = await run(rowBody);
+  let { data, error } = await run(rowBody, true);
+  if (error && (error.message || "").toLowerCase().includes("network_shared")) {
+    // 028 미적용 — 협업 공유 선택을 버린 채 성공시키지 않는다
+    throwIfError(error, label);
+  }
   if (error && isMissingWorkspaceSharedColumn(error)) {
+    if (rowBody.network_shared === true) throwIfError(error, label);
     const { workspace_shared: _ignored, ...withoutShared } = rowBody;
-    ({ error } = await run(withoutShared));
+    ({ data, error } = await run(withoutShared, false));
   }
   throwIfError(error, label);
+  if (!data) {
+    // 오류는 아니지만 반영된 행이 없음 — 권한·삭제·동시 변경
+    throw new Error(`${label}: 반영된 항목이 없습니다. 새로고침 후 다시 시도해 주세요.`);
+  }
+  return data as unknown as RowMeta;
 }
 
 /** 본인 행이거나, 같은 팀 + 팀 공유 켠 행만 접근 허용 */
@@ -420,7 +462,7 @@ async function listActivePayloads<T>(
     const canSharedCol = hasWorkspaceSharedColumn(table);
 
     const selectOwn = async (withSharedCol: boolean) => {
-      const selectCols = baseSelectCols(withSharedCol && canSharedCol);
+      const selectCols = baseSelectCols(withSharedCol && canSharedCol, table);
       return supabase
         .from(table)
         .select(selectCols)
@@ -444,7 +486,7 @@ async function listActivePayloads<T>(
 
     // 팀 공유 행 (다른 회원) — workspace_shared = true 만
     if (workspaceId && canSharedCol) {
-      const selectCols = baseSelectCols(true);
+      const selectCols = baseSelectCols(true, table);
       const shared = await supabase
         .from(table)
         .select(selectCols)
@@ -483,7 +525,7 @@ async function listActivePayloads<T>(
   }
 }
 
-/** 매칭 풀 — 워크스페이스 전체(팀원 비공유 포함). 리스트 표시용 아님 */
+/** 매칭 풀 — 본인 진행 건 + 팀 공유 건만(API 실패 시 대체 경로). 리스트 표시용 아님 */
 async function listWorkspaceMatchPoolPayloads<T>(
   table: EntityTable,
   mapRow: (row: RowMeta) => T
@@ -500,7 +542,7 @@ async function listWorkspaceMatchPoolPayloads<T>(
     const canSharedCol = hasWorkspaceSharedColumn(table);
 
     const selectOwn = async (withSharedCol: boolean) => {
-      const selectCols = baseSelectCols(withSharedCol && canSharedCol);
+      const selectCols = baseSelectCols(withSharedCol && canSharedCol, table);
       return supabase
         .from(table)
         .select(selectCols)
@@ -522,26 +564,29 @@ async function listWorkspaceMatchPoolPayloads<T>(
     const byId = new Map((data as unknown as RowMeta[]).map((r) => [r.id, r]));
 
     if (workspaceId && canSharedCol) {
-      const selectCols = baseSelectCols(true);
+      const selectCols = baseSelectCols(true, table);
       const workspaceRows = await supabase
         .from(table)
         .select(selectCols)
         .eq("workspace_id", workspaceId)
+        .eq("workspace_shared", true)
         .is("deleted_at", null)
         .order("updated_at", { ascending: false });
-      if (!workspaceRows.error && workspaceRows.data) {
-        for (const row of workspaceRows.data as unknown as RowMeta[]) {
-          if (!byId.has(row.id)) byId.set(row.id, row);
-        }
+      // 팀 공유 조회 실패를 부분 결과로 숨기지 않는다
+      if (workspaceRows.error || !workspaceRows.data) return { ok: false };
+      for (const row of workspaceRows.data as unknown as RowMeta[]) {
+        if (!byId.has(row.id)) byId.set(row.id, row);
       }
     }
 
     const demoExpired = isDemoHiddenForUser(peekCurrentUser());
-    const rows = [...byId.values()].filter((row) => {
-      if (!isDemoEntityId(row.id)) return true;
-      if (demoExpired) return false;
-      return row.user_id === userId;
-    });
+    const rows = [...byId.values()]
+      .filter((row) => canEnterMatchPool(row, userId))
+      .filter((row) => {
+        if (!isDemoEntityId(row.id)) return true;
+        if (demoExpired) return false;
+        return row.user_id === userId;
+      });
 
     return { ok: true, items: rows.map(mapRow) };
   } catch {
@@ -549,6 +594,7 @@ async function listWorkspaceMatchPoolPayloads<T>(
   }
 }
 
+/** 협업 공유 원본은 DB 컬럼 — payload 값은 쓰지 않고, 누락은 OFF */
 function enrichCustomer(row: RowMeta): Customer {
   const payload = row.payload as Customer;
   return {
@@ -559,6 +605,7 @@ function enrichCustomer(row: RowMeta): Customer {
     workspaceId: row.workspace_id || payload.workspaceId,
     workspaceShared:
       row.workspace_shared ?? payload.workspaceShared ?? false,
+    networkShared: row.network_shared === true,
   };
 }
 
@@ -572,7 +619,72 @@ function enrichProperty(row: RowMeta): ListedProperty {
     workspaceId: row.workspace_id || payload.workspaceId,
     workspaceShared:
       row.workspace_shared ?? payload.workspaceShared ?? false,
+    networkShared: row.network_shared === true,
   };
+}
+
+function isCompletedPayload(payload: unknown): boolean {
+  return (
+    (payload as { contractCompleted?: boolean } | null)?.contractCompleted ===
+    true
+  );
+}
+
+type ShareEntityTable = "customers" | "listed_properties";
+
+/** RPC 가 돌려준 jsonb 행 → RowMeta (없거나 형식이 다르면 null) */
+function rowFromRpc(data: unknown): RowMeta | null {
+  if (!data || typeof data !== "object") return null;
+  const row = data as RowMeta;
+  if (typeof row.id !== "string" || typeof row.user_id !== "string") return null;
+  return row;
+}
+
+async function callOwnerRpc(
+  fn: "set_entity_all_sharing_off" | "complete_entity_contract",
+  table: ShareEntityTable,
+  id: string,
+  label: string
+): Promise<RowMeta> {
+  const actor = await resolveActor();
+  if (isDemoEntityId(id)) {
+    throw new Error(`${label}: 데모 항목은 변경할 수 없습니다.`);
+  }
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc(fn, { p_table: table, p_id: id });
+  throwIfError(error, label);
+  const row = rowFromRpc(data);
+  if (!row || row.user_id !== actor.userId) {
+    throw new Error(`${label}: 변경할 수 있는 항목이 없습니다.`);
+  }
+  return row;
+}
+
+/** 소유자 미삭제 행의 network_shared 만 갱신 — 반환 행이 없으면 실패 */
+async function updateOwnNetworkShared(
+  table: ShareEntityTable,
+  id: string,
+  next: boolean,
+  label: string
+): Promise<RowMeta> {
+  const actor = await resolveActor();
+  if (isDemoEntityId(id)) {
+    throw new Error(`${label}: 데모 항목은 변경할 수 없습니다.`);
+  }
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from(table)
+    .update({ network_shared: next })
+    .eq("user_id", actor.userId)
+    .eq("id", id)
+    .is("deleted_at", null)
+    .select(baseSelectCols(true, table))
+    .maybeSingle();
+  throwIfError(error, label);
+  if (!data) {
+    throw new Error(`${label}: 변경할 수 있는 항목이 없습니다.`);
+  }
+  return data as unknown as RowMeta;
 }
 
 function enrichSchedule(row: RowMeta): Schedule {
@@ -594,7 +706,9 @@ function persistDueCustomers(original: Customer[], next: Customer[]) {
   );
   if (changed.length === 0) return;
   void Promise.all(
-    changed.map((c) => upsertCustomer(c).catch(() => undefined))
+    changed.map((c) =>
+      upsertCustomer(c, { autoComplete: true }).catch(() => undefined)
+    )
   );
 }
 
@@ -607,7 +721,9 @@ function persistDueProperties(
   );
   if (changed.length === 0) return;
   void Promise.all(
-    changed.map((p) => upsertListedProperty(p).catch(() => undefined))
+    changed.map((p) =>
+      upsertListedProperty(p, { autoComplete: true }).catch(() => undefined)
+    )
   );
 }
 
@@ -697,19 +813,81 @@ export async function saveCustomers(customers: Customer[]): Promise<void> {
   }
 }
 
-export async function upsertCustomer(customer: Customer): Promise<Customer[]> {
+/** 저장 옵션 — 계약완료 복구는 소유자의 명시적 동작으로만 한다 */
+export type UpsertEntityOptions = EntityWriteOptions;
+
+function throwIfRestoreRejected(
+  reason: EntityWritePlan["rejectReason"],
+  label: string
+): void {
+  if (reason === "restore_not_completed") {
+    throw new Error(`${label} 복구 저장 실패: 계약완료 상태가 아니거나 이미 복구되었습니다.`);
+  }
+  if (reason === "restore_not_owner") {
+    throw new Error(`${label} 복구 저장 실패: 등록자만 복구할 수 있습니다.`);
+  }
+}
+
+function existingEntityState(row: RowMeta | null): ExistingEntityState | null {
+  if (!row) return null;
+  const payload = (row.payload ?? {}) as { contractCompletedAt?: string };
+  return {
+    ownerId: row.user_id,
+    contractCompleted: isCompletedPayload(row.payload),
+    contractCompletedAt: payload.contractCompletedAt,
+  };
+}
+
+/** 복구/수정 저장 — 028 RPC 한 번으로 완료 해제·편집 내용·공유 OFF 를 원자적으로 반영 */
+async function callRestoreRpc(
+  table: ShareEntityTable,
+  id: string,
+  payload: unknown,
+  label: string,
+  actorId: string
+): Promise<RowMeta> {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("restore_entity_contract", {
+    p_table: table,
+    p_id: id,
+    p_payload: payload,
+  });
+  throwIfError(error, label);
+  const row = rowFromRpc(data);
+  if (!row || row.user_id !== actorId) {
+    throw new Error(`${label}: 변경할 수 있는 항목이 없습니다.`);
+  }
+  return row;
+}
+
+export async function upsertCustomer(
+  customer: Customer,
+  opts?: UpsertEntityOptions
+): Promise<Customer[]> {
   const actor = await resolveActor();
   const workspaceId = await getWorkspaceId(actor.userId);
-  const existing = await findRow("customers", customer.id);
+  // 조회 실패는 "없는 행"으로 보고 INSERT 하지 않는다
+  const existing = await findRowOrThrow("customers", customer.id);
   const ownerId = existing?.user_id || actor.userId;
   const demo = isDemoEntityId(customer.id);
+  const state = planEntityWrite({
+    incoming: customer,
+    existing: existingEntityState(existing),
+    actorId: actor.userId,
+    opts,
+  });
+  throwIfRestoreRejected(state.rejectReason, "고객");
+  if (state.skipWrite) return peekCustomers() ?? [customer];
   const boundWorkspace = demo
     ? null
     : workspaceId || existing?.workspace_id || null;
-  const shared = Boolean(customer.workspaceShared === true);
+  const shared = state.workspaceShared;
+  // 협업 공유 원본은 DB 컬럼 — payload 에 저장하지 않는다
+  const { networkShared: _networkShared, ...customerBody } = customer;
   const payload = withCreatorMeta(
     {
-      ...customer,
+      ...customerBody,
+      ...state.completion,
       workspaceShared: shared,
     },
     actor,
@@ -729,32 +907,107 @@ export async function upsertCustomer(customer: Customer): Promise<Customer[]> {
     created_by: payload.createdBy,
     created_by_name: payload.createdByName,
     workspace_shared: shared,
+    // 신규 INSERT 에서만 — 기존 행 UPDATE 는 network_shared 를 건드리지 않는다
+    ...(existing ? {} : { network_shared: state.insertNetworkShared }),
     payload,
     created_at: payload.createdAt,
     updated_at: payload.updatedAt,
     deleted_at: null,
   };
-  await writeEntityRow("customers", existing, rowBody, "고객 저장 실패");
-  const saved: Customer = {
-    ...payload,
-    workspaceId: boundWorkspace || undefined,
-    workspaceShared: shared,
-  };
+  const row = state.useRestoreRpc
+    ? await callRestoreRpc(
+        "customers",
+        payload.id,
+        payload,
+        "고객 복구 저장 실패",
+        actor.userId
+      )
+    : await writeEntityRow("customers", existing, rowBody, "고객 저장 실패");
+  // DB 가 돌려준 행(트리거 반영 후)을 기준으로 캐시를 갱신한다
+  const saved = enrichCustomer(row);
   // 방금 쓴 값만 캐시에 반영 — 저장 직후 전체 재조회 생략
   upsertCustomerInCache(saved);
+  if (saved.contractCompleted) {
+    emitMatchPoolEvent({ type: "removed", table: "customers", id: saved.id });
+  }
   invalidateMatchPoolCache();
   postImmediateAlertDispatch({
     entityKind: "customer",
     entityId: saved.id,
     label: saved.name?.trim() || "고객",
-    workspaceId: boundWorkspace,
-    workspaceShared: shared,
+    workspaceId: saved.workspaceId ?? boundWorkspace,
+    workspaceShared: saved.workspaceShared === true,
   });
   return peekCustomers() ?? [saved];
 }
 
+/** 협업업체 공유만 변경 (팀 공유·알림 불변). 반환 행이 없으면 실패 */
+export async function setCustomerNetworkShared(
+  id: string,
+  next: boolean
+): Promise<Customer> {
+  const row = await updateOwnNetworkShared(
+    "customers",
+    id,
+    next,
+    "고객 협업 공유 변경 실패"
+  );
+  const item = enrichCustomer(row);
+  upsertCustomerInCache(item);
+  invalidateMatchPoolCache();
+  return item;
+}
+
+/** 팀·협업 공유를 한 번에 해제 (028 RPC) */
+export async function clearCustomerAllSharing(id: string): Promise<Customer> {
+  const row = await callOwnerRpc(
+    "set_entity_all_sharing_off",
+    "customers",
+    id,
+    "고객 공유 해제 실패"
+  );
+  const item = enrichCustomer(row);
+  upsertCustomerInCache(item);
+  invalidateMatchPoolCache();
+  return item;
+}
+
+/** 계약완료 (028 RPC) — 서버 시각 기록, 두 공유 OFF. 재요청해도 최초 완료 시각 유지 */
+export async function completeCustomerContract(id: string): Promise<Customer> {
+  const row = await callOwnerRpc(
+    "complete_entity_contract",
+    "customers",
+    id,
+    "고객 계약완료 실패"
+  );
+  const item = enrichCustomer(row);
+  upsertCustomerInCache(item);
+  emitMatchPoolEvent({ type: "removed", table: "customers", id: item.id });
+  invalidateMatchPoolCache();
+  return item;
+}
+
+/** 본인 소유 항목이 공유 중이면 삭제를 막는다 — 현재 저장 상태 기준 */
+async function assertNotSharedBeforeDelete(
+  table: ShareEntityTable,
+  id: string,
+  label: string
+): Promise<void> {
+  const actor = await resolveActor();
+  const row = await findRowOrThrow(table, id);
+  if (
+    row &&
+    row.user_id === actor.userId &&
+    (row.workspace_shared === true || row.network_shared === true)
+  ) {
+    throw new Error(`${label}: 공유를 모두 끈 후 삭제할 수 있습니다.`);
+  }
+}
+
 export async function deleteCustomer(id: string): Promise<void> {
   if (await hideForeignSharedRow("customers", id)) return;
+  // 연결 일정 삭제 전에 먼저 확인한다
+  await assertNotSharedBeforeDelete("customers", id, "고객 삭제 실패");
   const related = await getSchedulesByCustomer(id);
   for (const s of related) {
     await softDeleteRow("schedules", s.id, "일정");
@@ -818,7 +1071,7 @@ export async function getCustomerById(
         const item = applyCustomerDueComplete(enrichCustomer(row));
         upsertCustomerInCache(item);
         if (item.contractCompleted && !cached.contractCompleted) {
-          void upsertCustomer(item).catch(() => undefined);
+          void upsertCustomer(item, { autoComplete: true }).catch(() => undefined);
         }
       } catch {
         /* ignore background refresh */
@@ -837,7 +1090,7 @@ export async function getCustomerById(
     const item = applyCustomerDueComplete(enrichCustomer(row));
     upsertCustomerInCache(item);
     if (item.contractCompleted && !(row.payload as Customer).contractCompleted) {
-      void upsertCustomer(item).catch(() => undefined);
+      void upsertCustomer(item, { autoComplete: true }).catch(() => undefined);
     }
     return item;
   } catch {
@@ -987,7 +1240,7 @@ export async function getMatchPoolCustomers(): Promise<Customer[]> {
       });
       return redacted.customers.map(applyCustomerDueComplete);
     } catch {
-      return result.items.map(applyCustomerDueComplete);
+      return [];
     }
   })().finally(() => {
     matchPoolCustomersInflight = null;
@@ -1018,7 +1271,7 @@ export async function getMatchPoolProperties(): Promise<ListedProperty[]> {
       });
       return redacted.properties.map(applyPropertyDueComplete);
     } catch {
-      return result.items.map(applyPropertyDueComplete);
+      return [];
     }
   })().finally(() => {
     matchPoolPropertiesInflight = null;
@@ -1081,18 +1334,29 @@ export async function saveListedProperties(
 }
 
 export async function upsertListedProperty(
-  property: ListedProperty
+  property: ListedProperty,
+  opts?: UpsertEntityOptions
 ): Promise<ListedProperty[]> {
   const actor = await resolveActor();
   const workspaceId = await getWorkspaceId(actor.userId);
-  const existing = await findRow("listed_properties", property.id);
+  const existing = await findRowOrThrow("listed_properties", property.id);
   const ownerId = existing?.user_id || actor.userId;
   const demo = isDemoEntityId(property.id);
+  const state = planEntityWrite({
+    incoming: property,
+    existing: existingEntityState(existing),
+    actorId: actor.userId,
+    opts,
+  });
+  throwIfRestoreRejected(state.rejectReason, "매물");
+  if (state.skipWrite) return peekProperties() ?? [property];
   const boundWorkspace = demo
     ? null
     : workspaceId || existing?.workspace_id || null;
-  const shared = Boolean(property.workspaceShared === true);
-  const folded = foldDoorPasswordsIntoNotes(property);
+  const shared = state.workspaceShared;
+  // 협업 공유 원본은 DB 컬럼 — payload 에 저장하지 않는다
+  const { networkShared: _networkShared, ...propertyBody } = property;
+  const folded = foldDoorPasswordsIntoNotes(propertyBody);
   const sanitized: ListedProperty = folded.hasPartnerAgency
     ? {
         ...folded,
@@ -1104,6 +1368,7 @@ export async function upsertListedProperty(
   const payload = withCreatorMeta(
     {
       ...sanitized,
+      ...state.completion,
       workspaceShared: shared,
       partnerAgencyShared: sanitized.hasPartnerAgency
         ? false
@@ -1126,36 +1391,97 @@ export async function upsertListedProperty(
     created_by: payload.createdBy,
     created_by_name: payload.createdByName,
     workspace_shared: shared,
+    // 신규 INSERT 에서만 — 기존 행 UPDATE 는 network_shared 를 건드리지 않는다
+    ...(existing ? {} : { network_shared: state.insertNetworkShared }),
     payload,
     created_at: payload.createdAt,
     updated_at: payload.updatedAt,
     deleted_at: null,
   };
-  await writeEntityRow(
-    "listed_properties",
-    existing,
-    rowBody,
-    "매물 저장 실패"
-  );
-  const saved: ListedProperty = {
-    ...payload,
-    workspaceId: boundWorkspace || undefined,
-    workspaceShared: shared,
-  };
+  const row = state.useRestoreRpc
+    ? await callRestoreRpc(
+        "listed_properties",
+        payload.id,
+        payload,
+        "매물 복구 저장 실패",
+        actor.userId
+      )
+    : await writeEntityRow(
+        "listed_properties",
+        existing,
+        rowBody,
+        "매물 저장 실패"
+      );
+  // DB 가 돌려준 행(트리거 반영 후)을 기준으로 캐시를 갱신한다
+  const saved = enrichProperty(row);
   upsertPropertyInCache(saved);
+  if (saved.contractCompleted) {
+    emitMatchPoolEvent({ type: "removed", table: "listed_properties", id: saved.id });
+  }
   invalidateMatchPoolCache();
   postImmediateAlertDispatch({
     entityKind: "property",
     entityId: saved.id,
     label: saved.address?.trim() || saved.roomType?.trim() || "매물",
-    workspaceId: boundWorkspace,
-    workspaceShared: shared,
+    workspaceId: saved.workspaceId ?? boundWorkspace,
+    workspaceShared: saved.workspaceShared === true,
   });
   return peekProperties() ?? [saved];
 }
 
+/** 협업업체 공유만 변경 (팀 공유·알림 불변). 반환 행이 없으면 실패 */
+export async function setListedPropertyNetworkShared(
+  id: string,
+  next: boolean
+): Promise<ListedProperty> {
+  const row = await updateOwnNetworkShared(
+    "listed_properties",
+    id,
+    next,
+    "매물 협업 공유 변경 실패"
+  );
+  const item = enrichProperty(row);
+  upsertPropertyInCache(item);
+  invalidateMatchPoolCache();
+  return item;
+}
+
+/** 팀·협업 공유를 한 번에 해제 (028 RPC) */
+export async function clearListedPropertyAllSharing(
+  id: string
+): Promise<ListedProperty> {
+  const row = await callOwnerRpc(
+    "set_entity_all_sharing_off",
+    "listed_properties",
+    id,
+    "매물 공유 해제 실패"
+  );
+  const item = enrichProperty(row);
+  upsertPropertyInCache(item);
+  invalidateMatchPoolCache();
+  return item;
+}
+
+/** 계약완료 (028 RPC) — 서버 시각 기록, 두 공유 OFF. 재요청해도 최초 완료 시각 유지 */
+export async function completeListedPropertyContract(
+  id: string
+): Promise<ListedProperty> {
+  const row = await callOwnerRpc(
+    "complete_entity_contract",
+    "listed_properties",
+    id,
+    "매물 계약완료 실패"
+  );
+  const item = enrichProperty(row);
+  upsertPropertyInCache(item);
+  emitMatchPoolEvent({ type: "removed", table: "listed_properties", id: item.id });
+  invalidateMatchPoolCache();
+  return item;
+}
+
 export async function deleteListedProperty(id: string): Promise<void> {
   if (await hideForeignSharedRow("listed_properties", id)) return;
+  await assertNotSharedBeforeDelete("listed_properties", id, "매물 삭제 실패");
   await softDeleteRow("listed_properties", id, "매물");
   removePropertyFromCache(id);
   emitMatchPoolEvent({ type: "removed", table: "listed_properties", id });
@@ -1187,7 +1513,7 @@ export async function getListedPropertyById(
       const item = applyPropertyDueComplete(enrichProperty(row));
       upsertPropertyInCache(item);
       if (item.contractCompleted && !cached.contractCompleted) {
-        void upsertListedProperty(item).catch(() => undefined);
+        void upsertListedProperty(item, { autoComplete: true }).catch(() => undefined);
       }
       return item;
     } catch {
@@ -1208,7 +1534,7 @@ export async function getListedPropertyById(
       item.contractCompleted &&
       !(row.payload as ListedProperty).contractCompleted
     ) {
-      void upsertListedProperty(item).catch(() => undefined);
+      void upsertListedProperty(item, { autoComplete: true }).catch(() => undefined);
     }
     return item;
   } catch {
@@ -1283,6 +1609,7 @@ function asRealtimeRow(
     created_by_name: String(record.created_by_name ?? ""),
     deleted_at: (record.deleted_at as string | null) ?? null,
     workspace_shared: Boolean(record.workspace_shared),
+    network_shared: record.network_shared === true,
     payload: record.payload,
   };
 }

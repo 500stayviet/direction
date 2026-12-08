@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import type { Property, RoomType } from "@/lib/types";
+import type { Property, PropertyWithUnit, RoomType } from "@/lib/types";
 import {
   MAINTENANCE_OPTIONS,
   PROPERTY_OPTIONS,
@@ -76,7 +76,9 @@ import { visiblePropertyConditions } from "@/lib/registrationReview";
 import { SeoulAddressField } from "@/components/SeoulAddressField";
 import { CircleCheck } from "@/components/ui/CircleCheck";
 import { SchedulePropertySwapModal } from "@/components/SchedulePropertySwapModal";
-import { composeRestAddress, splitRestAddress } from "@/lib/propertyRoomNo";
+import { composeRestAddress, composeUnitAddress, splitRestAddress } from "@/lib/propertyRoomNo";
+import { PropertyUnitAddressField } from "@/components/PropertyUnitAddressField";
+import { syncUnitAddress } from "@/lib/duplicateEntity";
 import {
   applyListedToProperty,
   PropertyLoadPicker,
@@ -185,6 +187,11 @@ interface PropertyEditorProps {
    */
   noDeposit?: boolean;
   onNoDepositChange?: (next: boolean) => void;
+  /**
+   * 구조화 주소(건물명·동·지상/지하·호) 입력 사용 — 신규 등록 및 구조 데이터가 있는 매물 수정에서만.
+   * 값은 property.unitAddress 에 담고 buildingName·roomNo 는 함께 갱신한다.
+   */
+  structuredAddress?: boolean;
 }
 
 export function PropertyEditor({
@@ -210,6 +217,7 @@ export function PropertyEditor({
   highlightLoaded = false,
   noDeposit: noDepositProp,
   onNoDepositChange,
+  structuredAddress = false,
 }: PropertyEditorProps) {
   const fieldRefs = useRef<Partial<Record<PropertyFieldKey, HTMLDivElement | null>>>(
     {}
@@ -267,8 +275,9 @@ export function PropertyEditor({
   const applyIntakeParsed = useCallback(
     (parsed: import("@/lib/intakeParse").IntakeParseResult) => {
       void import("@/lib/intakeParse").then(({ applyIntakeToProperty }) => {
-        const next = applyIntakeToProperty(propertyRef.current, parsed);
-        if (!hasTeam) next.workspaceShared = false;
+        const applied = applyIntakeToProperty(propertyRef.current, parsed);
+        if (!hasTeam) applied.workspaceShared = false;
+        const next = structuredAddress ? syncUnitAddress(applied) : applied;
         onChange(next);
         // 명시한 무보증은 켜고, 양수 보증금이 들어오면 끈다. 월세액만 말한 경우는 그대로 둔다.
         if (parsed.depositNone) setNoDeposit(true);
@@ -276,7 +285,7 @@ export function PropertyEditor({
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hasTeam, onChange, noDepositControlled, onNoDepositChange]
+    [hasTeam, onChange, noDepositControlled, onNoDepositChange, structuredAddress]
   );
 
   const intake = useIntakeApply({
@@ -1242,7 +1251,23 @@ export function PropertyEditor({
         )}
         {!isLand && !isBuilding && (
           <>
-          {only("address") && (
+          {only("address") && structuredAddress && (
+          <PropertyUnitAddressField
+            unit={(property as PropertyWithUnit).unitAddress}
+            buildingName={property.buildingName}
+            roomNo={property.roomNo}
+            validationActive={validationActive}
+            onChange={(unit) => {
+              const composed = composeUnitAddress(unit);
+              onChange({
+                ...property,
+                ...composed,
+                unitAddress: unit,
+              } as PropertyWithUnit);
+            }}
+          />
+          )}
+          {only("address") && !structuredAddress && (
           <Input
             label="나머지 주소"
             value={composeRestAddress(property.buildingName, property.roomNo)}

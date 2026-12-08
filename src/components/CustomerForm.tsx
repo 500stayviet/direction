@@ -44,6 +44,8 @@ interface CustomerFormProps {
   restoreMode?: boolean;
   onSubmit: (customer: Customer) => void;
   submitLabel?: string;
+  /** 신규 등록 페이지에서 팀 공유 필드를 숨긴다 (공유 범위는 저장 직전 모달에서 정한다) */
+  hideTeamShare?: boolean;
 }
 
 export function CustomerForm({
@@ -51,6 +53,7 @@ export function CustomerForm({
   restoreMode = false,
   onSubmit,
   submitLabel = "저장하기",
+  hideTeamShare = false,
 }: CustomerFormProps) {
   const { items: customers } = useCustomersList();
   const hasTeam = useHasTeam();
@@ -204,6 +207,7 @@ export function CustomerForm({
       draft.deposit,
       draft.depositTo,
       draft.depositSingle,
+      draft.depositNone,
       draft.monthlyRent,
       draft.monthlyRentTo,
       draft.monthlyRentSingle,
@@ -295,7 +299,7 @@ export function CustomerForm({
             elevatorNeeded={draft.elevatorNeeded}
             notes={draft.notes}
             workspaceShared={draft.workspaceShared}
-            hasTeam={hasTeam}
+            hasTeam={hasTeam && !hideTeamShare}
             isInvalid={isInvalid}
             setFieldRef={setFieldRef}
             onPatch={patch}

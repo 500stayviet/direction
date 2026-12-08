@@ -1,3 +1,5 @@
+import type { PropertyUnitAddress, UnitFloorKind } from "./types";
+
 /** 매물 동·호실 문자열을 건물동 / 호수로 나눈다 */
 export function splitPropertyRoomNo(roomNo: string): { dong: string; ho: string } {
   const text = (roomNo ?? "").trim();
@@ -147,4 +149,118 @@ export function formatPropertyPlaceLine(p: {
   roomNo?: string;
 }): string {
   return composeRestAddress(p.buildingName, p.roomNo);
+}
+
+// ---------------------------------------------------------------------------
+// 구조화 주소 (건물명·동·지상/지하·호) — 신규 입력 전용
+// ---------------------------------------------------------------------------
+
+export function defaultUnitAddress(): PropertyUnitAddress {
+  return {
+    buildingNameNone: true,
+    buildingName: "",
+    dongMode: "single",
+    dong: "",
+    floorKind: "above",
+    ho: "",
+  };
+}
+
+/** `101동`·`A동`·` a 동 ` → `101`·`A` */
+export function normalizeDongId(raw: string): string {
+  return (raw ?? "")
+    .replace(/\s+/g, "")
+    .replace(/동+$/, "")
+    .toUpperCase();
+}
+
+/**
+ * 호 입력 정규화. `101호`→`101`, `B101호`·`지하101`→ 지하 101.
+ * 선택(`selected`)과 입력의 지하 표기가 충돌하면 conflict (사용자가 직접 지하/지상을
+ * 고른 경우에만 — 기본값 지상은 충돌로 보지 않고 입력의 지하 표기를 따른다).
+ */
+export function normalizeHoInput(
+  raw: string,
+  selected: UnitFloorKind,
+  explicitSelection = false
+): { ho: string; floorKind: UnitFloorKind; conflict: boolean } {
+  let text = (raw ?? "").replace(/\s+/g, "").replace(/호+$/, "");
+  const hint = text.match(/^(?:지하|B)(\d.*)$/i);
+  if (hint) text = hint[1] ?? "";
+  const ho = text.toUpperCase();
+  if (hint) {
+    return {
+      ho,
+      floorKind: "basement",
+      conflict: explicitSelection && selected === "above",
+    };
+  }
+  return { ho, floorKind: selected, conflict: false };
+}
+
+/** 표시용 buildingName·roomNo — 기존 카드·상세·공유 텍스트 호환 */
+export function composeUnitAddress(unit: PropertyUnitAddress): {
+  buildingName: string;
+  roomNo: string;
+} {
+  const buildingName = unit.buildingNameNone ? "" : unit.buildingName.trim();
+  const dongPart =
+    unit.dongMode === "dong" && unit.dong ? `${unit.dong}동` : "";
+  const hoPart = unit.ho
+    ? unit.floorKind === "basement"
+      ? `지하 ${unit.ho}호`
+      : `${unit.ho}호`
+    : "";
+  return { buildingName, roomNo: [dongPart, hoPart].filter(Boolean).join(" ") };
+}
+
+/**
+ * 자유 입력(붙여넣기·인테이크)으로 채워진 buildingName·roomNo → 구조 값.
+ * 동을 알 수 없으면 `unset` 으로 두어 사용자가 단일 건물 확인 또는 동 입력을 하게 한다.
+ */
+export function parseUnitFromFree(
+  buildingName?: string,
+  roomNo?: string
+): PropertyUnitAddress {
+  const name = (buildingName ?? "").trim();
+  const room = (roomNo ?? "").trim().replace(/\s+/g, " ");
+  const base: PropertyUnitAddress = {
+    ...defaultUnitAddress(),
+    buildingNameNone: !name,
+    buildingName: name,
+  };
+  if (!room) return base;
+  const dongMatch = room.match(/^([0-9A-Za-z]+)\s*동\s*(.*)$/);
+  const dong = dongMatch ? normalizeDongId(dongMatch[1] ?? "") : "";
+  const hoRaw = dongMatch ? (dongMatch[2] ?? "") : room;
+  const ho = normalizeHoInput(hoRaw, "above");
+  return {
+    ...base,
+    dongMode: dong ? "dong" : "unset",
+    dong,
+    floorKind: ho.floorKind,
+    ho: ho.ho,
+  };
+}
+
+/**
+ * 구조 값 → 저장 전 오류 문구 (없으면 null).
+ * 동 입력을 연 채 비어 있으면 단일 건물로 저장하지 않고, 지상/지하 충돌은 해결 전까지 막는다.
+ * required 면 구조 값 자체가 없는 경우도 오류다 (신규 등록 대상).
+ */
+export function validateUnitAddress(
+  unit?: PropertyUnitAddress,
+  opts: { required?: boolean } = {}
+): string | null {
+  if (!unit) return opts.required ? "주소의 동·호를 확인해 주세요." : null;
+  if (unit.dongMode === "dong" && !unit.dong.trim()) {
+    return "동을 입력하거나 단일 건물(동 없음)을 선택해 주세요.";
+  }
+  if (unit.dongMode === "unset") {
+    return "동을 입력하거나 단일 건물(동 없음)을 선택해 주세요.";
+  }
+  if (unit.floorConflict) {
+    return "호에 지하 표기가 있어요. 지상/지하 선택과 호 입력을 맞춰 주세요.";
+  }
+  return null;
 }

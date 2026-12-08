@@ -37,6 +37,8 @@ export function redactPropertyForSiteMatch(
     roomPassword: undefined,
     password: undefined,
     createdByName: undefined,
+    // 신규 구조 주소(동·호 식별자 등)는 권한 없는 사이트 매칭 요약에 노출하지 않는다
+    unitAddress: undefined,
   };
 }
 
@@ -82,6 +84,7 @@ export function assertSitePoolPayloadClean(
     if (p.roomPassword?.trim()) issues.push("roomPassword");
     if (p.password?.trim()) issues.push("password");
     if (p.createdByName?.trim()) issues.push("createdByName");
+    if (p.unitAddress) issues.push("unitAddress");
   }
   return issues;
 }

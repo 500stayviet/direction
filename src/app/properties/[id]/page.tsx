@@ -9,6 +9,8 @@ import { PropertyBrief } from "@/components/PropertyBrief";
 import { PropertyEditor } from "@/components/PropertyEditor";
 import { SharePropertyModal } from "@/components/SharePropertyModal";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
+import { NetworkShareButton } from "@/components/NetworkShareButton";
+import { deleteBlockReason, listShareRights } from "@/lib/networkShare";
 import {
   SiteShareMatchingEmpty,
   TeamShareButton,
@@ -31,8 +33,8 @@ import {
   getFieldErrorMessage,
   type PropertyFieldKey,
 } from "@/lib/propertyValidation";
-import { findPropertyBySameAddressRoom } from "@/lib/duplicateEntity";
-import { composeRestAddress } from "@/lib/propertyRoomNo";
+import { findDuplicateProperty, structuredUnitOf } from "@/lib/duplicateEntity";
+import { validateUnitAddress } from "@/lib/propertyRoomNo";
 import { groupedMatchesForProperty } from "@/lib/matchDisplay";
 import {
   amountFitnessForPair,
@@ -49,6 +51,7 @@ import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
 import {
   deleteListedProperty,
   getListedPropertyById,
+  setListedPropertyNetworkShared,
   upsertListedProperty,
 } from "@/lib/storage";
 import {
@@ -305,12 +308,19 @@ export default function PropertyDetailPage() {
   const saveProperty = async () => {
     const next: ListedProperty = {
       ...property,
+      // 토지·건물로 바뀌면 불필요한 구조 주소를 저장하지 않는다
+      unitAddress: structuredUnitOf(property),
       address: property.address.trim(),
       contractCompleted: restoreMode ? false : property.contractCompleted,
       updatedAt: new Date().toISOString(),
     };
-    await upsertListedProperty(next);
-    setProperty(next);
+    // 복구/수정은 소유자의 명시 동작 — 완료 해제와 두 공유 OFF 를 서버가 한 번에 처리한다
+    const list = await upsertListedProperty(
+      next,
+      restoreMode ? { restoreContract: true } : undefined
+    );
+    // 실제 반영된 행(서버가 정한 공유·완료 상태)을 화면에 쓴다
+    setProperty(list.find((p) => p.id === next.id) ?? next);
     setRestoreMode(false);
     setEditing(false);
     setSavedOpen(true);
@@ -334,12 +344,19 @@ export default function PropertyDetailPage() {
       warnTimer.current = setTimeout(() => setWarnOpen(true), 350);
       return;
     }
+    const unitError = validateUnitAddress(structuredUnitOf(property));
+    if (unitError) {
+      setValidationActive(true);
+      setWarnMessage(unitError);
+      if (warnTimer.current) clearTimeout(warnTimer.current);
+      warnTimer.current = setTimeout(() => setWarnOpen(true), 350);
+      return;
+    }
     setValidationActive(false);
     setWarnOpen(false);
     if (
-      findPropertyBySameAddressRoom(
-        property.address,
-        composeRestAddress(property.buildingName, property.roomNo),
+      findDuplicateProperty(
+        { ...property, unitAddress: structuredUnitOf(property) },
         listed,
         property.id
       )
@@ -351,6 +368,16 @@ export default function PropertyDetailPage() {
   };
 
   const handleDelete = () => {
+    // 공유 중인 본인 항목은 공유를 모두 끈 뒤에만 삭제할 수 있다
+    const blocked = deleteBlockReason({
+      ownerId: property.createdBy,
+      myUserId: myId,
+      item: property,
+    });
+    if (blocked) {
+      alert(blocked);
+      return;
+    }
     if (!window.confirm("이 매물을 삭제할까요?")) return;
     if (isForeign && !confirmForeignTeamDelete("매물")) return;
     setDeleting(true);
@@ -401,9 +428,38 @@ export default function PropertyDetailPage() {
     }
   };
 
+  /** 협업업체 공유만 변경 — 팀 공유는 건드리지 않는다. 실패하면 최신 저장 상태로 되돌린다 */
+  const toggleNetworkShare = async () => {
+    if (!property || shareBusy) return;
+    setShareBusy(true);
+    try {
+      const saved = await setListedPropertyNetworkShared(
+        property.id,
+        property.networkShared !== true
+      );
+      setProperty(saved);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "협업 공유 변경에 실패했습니다.");
+      const latest = await getListedPropertyById(property.id);
+      if (latest) setProperty(latest);
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const shareRights = listShareRights({
+    ownerId: isDemoEntityId(property.id) ? myId : property.createdBy,
+    myUserId: myId,
+    isDemo: isDemoEntityId(property.id),
+    item: property,
+  });
+
   const teamOn = property.workspaceShared === true;
   const showTeamShare =
-    !editing && hasTeammates && !isDemoEntityId(property.id);
+    !editing &&
+    hasTeammates &&
+    !isDemoEntityId(property.id) &&
+    property.contractCompleted !== true;
 
   return (
     <main>
@@ -461,6 +517,16 @@ export default function PropertyDetailPage() {
         }
       />
 
+      {!editing && shareRights.canToggleShare ? (
+        <div className="mb-2 flex justify-end gap-2 px-1">
+          <NetworkShareButton
+            active={property.networkShared === true}
+            disabled={shareBusy}
+            onToggle={() => void toggleNetworkShare()}
+          />
+        </div>
+      ) : null}
+
       {editing ? (
         <>
           <form
@@ -475,6 +541,8 @@ export default function PropertyDetailPage() {
               showArriveTime={false}
               enableIntake
               property={property}
+              // 구조 데이터를 가진 신규 매물만 새 주소 입력 — 기존 매물은 자유 입력 유지
+              structuredAddress={Boolean(structuredUnitOf(property))}
               noDeposit={
                 noDepositState ?? isSavedNoDepositRental(property)
               }

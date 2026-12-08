@@ -41,6 +41,11 @@ export interface ValidationOptions {
    * true여도 보증금이 정확히 0인 월세에만 적용하고, 그때는 양수 월세액을 필수로 본다.
    */
   noDepositConfirmed?: boolean;
+  /**
+   * 여러 매물을 함께 검사할 때 매물 ID별 무보증 확정 상태(일정 등). 해당 ID가 있으면 noDepositConfirmed보다 우선한다.
+   * 없는 ID는 확정되지 않은 것으로 본다(초기값 0·공란은 미입력).
+   */
+  noDepositConfirmedById?: Record<string, boolean>;
 }
 
 export interface PropertyValidationIssue {
@@ -293,7 +298,16 @@ export function findPropertiesValidationIssue(
   for (let i = 0; i < properties.length; i += 1) {
     const property = properties[i];
     if (property.listedFromId?.trim()) continue;
-    const fields = getMissingRequiredFields(property, options);
+    const fields = getMissingRequiredFields(
+      property,
+      options?.noDepositConfirmedById
+        ? {
+            ...options,
+            noDepositConfirmed:
+              options.noDepositConfirmedById[property.id] === true,
+          }
+        : options
+    );
     if (fields.length === 0) continue;
     const focusField = fields[0];
     return {

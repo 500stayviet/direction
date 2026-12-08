@@ -7,7 +7,7 @@ import {
   loadMatchPoolPropertiesForUser,
 } from "@/lib/serverWorkspaceEntities";
 
-/** 매칭 풀 — 워크스페이스 전체(팀원 비공유 포함). RLS 우회는 서버에서만 */
+/** 매칭 풀 — 본인 진행 건 + 팀 공유 건만(타인 비공유·완료·삭제 제외). RLS 우회는 서버에서만 */
 async function __GET_handler(request: Request) {
   const auth = await getAuthUserFromToken(getBearerToken(request));
   if (!auth) {

@@ -22,6 +22,8 @@ import {
   MatchAmountFilterModal,
 } from "@/components/MatchAmountFilterModal";
 import { SaveCompleteModal } from "@/components/SaveCompleteModal";
+import { NetworkShareButton } from "@/components/NetworkShareButton";
+import { deleteBlockReason, listShareRights } from "@/lib/networkShare";
 import {
   confirmForeignTeamDelete,
   confirmForeignTeamEdit,
@@ -31,6 +33,7 @@ import { peekCurrentUser } from "@/lib/auth";
 import {
   deleteCustomer,
   getCustomerById,
+  setCustomerNetworkShared,
   touchRecentCustomer,
   upsertCustomer,
 } from "@/lib/storage";
@@ -266,6 +269,16 @@ export default function CustomerDetailPage() {
   const isForeign = isForeignTeamItem(customer.createdBy, myId);
 
   const handleDelete = () => {
+    // 공유 중인 본인 항목은 공유를 모두 끈 뒤에만 삭제할 수 있다
+    const blocked = deleteBlockReason({
+      ownerId: customer.createdBy,
+      myUserId: myId,
+      item: customer,
+    });
+    if (blocked) {
+      alert(blocked);
+      return;
+    }
     if (
       !window.confirm(
         "이 고객을 삭제할까요?\n관련된 방문 일정도 함께 삭제됩니다."
@@ -323,9 +336,38 @@ export default function CustomerDetailPage() {
     }
   };
 
+  /** 협업업체 공유만 변경 — 팀 공유는 건드리지 않는다. 실패하면 최신 저장 상태로 되돌린다 */
+  const toggleNetworkShare = async () => {
+    if (!customer || shareBusy) return;
+    setShareBusy(true);
+    try {
+      const saved = await setCustomerNetworkShared(
+        customer.id,
+        customer.networkShared !== true
+      );
+      setCustomer(saved);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "협업 공유 변경에 실패했습니다.");
+      const latest = await getCustomerById(customer.id);
+      if (latest) setCustomer(latest);
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const shareRights = listShareRights({
+    ownerId: isDemoEntityId(customer.id) ? myId : customer.createdBy,
+    myUserId: myId,
+    isDemo: isDemoEntityId(customer.id),
+    item: customer,
+  });
+
   // 팀원 2명 이상일 때만 표시 (데모·이미 공유중이어도 팀 없으면 숨김)
   const showTeamShare =
-    !editing && hasTeammates && !isDemoEntityId(customer.id);
+    !editing &&
+    hasTeammates &&
+    !isDemoEntityId(customer.id) &&
+    customer.contractCompleted !== true;
 
   return (
     <main>
@@ -365,15 +407,27 @@ export default function CustomerDetailPage() {
         }
       />
 
+      {!editing && shareRights.canToggleShare ? (
+        <div className="mb-2 flex justify-end gap-2 px-1">
+          <NetworkShareButton
+            active={customer.networkShared === true}
+            disabled={shareBusy}
+            onToggle={() => void toggleNetworkShare()}
+          />
+        </div>
+      ) : null}
+
       {editing ? (
         <CustomerForm
           initial={customer}
           restoreMode={restoreMode}
           submitLabel="변경사항 저장"
           onSubmit={(next) => {
-            void upsertCustomer(next)
-              .then(() => {
-                setCustomer(next);
+            // 복구/수정은 소유자의 명시 동작 — 완료 해제와 두 공유 OFF 를 서버가 한 번에 처리한다
+            void upsertCustomer(next, restoreMode ? { restoreContract: true } : undefined)
+              .then((list) => {
+                // 실제 반영된 행(서버가 정한 공유·완료 상태)을 화면에 쓴다
+                setCustomer(list.find((c) => c.id === next.id) ?? next);
                 setRestoreMode(false);
                 setEditing(false);
                 setSavedOpen(true);

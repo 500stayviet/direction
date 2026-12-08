@@ -168,6 +168,10 @@ export interface Customer extends SharedMeta {
   preferredDongs?: string[];
   /** 계약 완료 여부 */
   contractCompleted?: boolean;
+  /** 계약완료 시각(서버 기록). 기존 완료 건은 정렬용 추정값일 수 있음 */
+  contractCompletedAt?: string;
+  /** 협업업체 공유 여부 — DB `network_shared` 컬럼이 원본(payload에 저장하지 않음) */
+  networkShared?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -279,12 +283,42 @@ export interface Property extends SharedMeta {
   lng?: number;
 }
 
+/** 지상/지하 */
+export type UnitFloorKind = "above" | "basement";
+
+/**
+ * 신규 입력에서만 만드는 구조화 주소 (건물명·동·지상/지하·호).
+ * dongMode: single=단일 건물(동 없음), dong=동 지정, unset=가져온 주소에서 동을 알 수 없어 확인 필요.
+ * 기존 행에는 백필하지 않으며, 표시용 buildingName·roomNo 는 이 값에서 함께 갱신한다.
+ */
+export interface PropertyUnitAddress {
+  buildingNameNone: boolean;
+  buildingName: string;
+  dongMode: "single" | "dong" | "unset";
+  /** 동 식별자 (예: "101", "A") — "동" 접미사 없음 */
+  dong: string;
+  floorKind: UnitFloorKind;
+  /** 호 식별자 (예: "101", "A") — "호" 접미사·지하 표기 없음 */
+  ho: string;
+  /** 직접 고른 지상/지하와 호 입력의 지하 표기가 충돌한 채 미해결 — 저장·비교 불가 */
+  floorConflict?: boolean;
+}
+
+/** 편집기가 구조화 주소를 함께 다루는 매물 (일정의 Property 형태는 유지) */
+export type PropertyWithUnit = Property & { unitAddress?: PropertyUnitAddress };
+
 /** 매물 리스트에 단독 저장된 매물 */
 export interface ListedProperty extends Property {
+  /** 신규 입력의 구조화 주소 — 있을 때만 동일 호실 비교에 사용 */
+  unitAddress?: PropertyUnitAddress;
   createdAt: string;
   updatedAt: string;
   /** 계약/거래 완료 여부 */
   contractCompleted?: boolean;
+  /** 계약완료 시각(서버 기록). 기존 완료 건은 정렬용 추정값일 수 있음 */
+  contractCompletedAt?: string;
+  /** 협업업체 공유 여부 — DB `network_shared` 컬럼이 원본(payload에 저장하지 않음) */
+  networkShared?: boolean;
 }
 
 export interface RouteSummary {

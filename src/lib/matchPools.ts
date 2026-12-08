@@ -10,7 +10,7 @@ export { matchPairKey };
 
 export type MatchEntityKind = "customer" | "property";
 
-/** ① own pool: 내 등록 + 팀원이 workspaceShared 켠 항목 */
+/** ① own pool: 내 등록 + 팀원이 workspaceShared 켠 항목. 타인 비공유는 제외 */
 export function splitCustomersForMatching(
   customers: Customer[],
   userId: string | null | undefined
@@ -24,8 +24,8 @@ export function splitCustomersForMatching(
       ownPool.push(c);
       continue;
     }
+    // 타인의 비공유 건은 재분류하지 않고 제외한다(철회된 객체가 남아 있어도 후보 불가)
     if (c.workspaceShared) ownPool.push(c);
-    else sitePool.push(c);
   }
   return { ownPool, sitePool };
 }
@@ -44,7 +44,6 @@ export function splitPropertiesForMatching(
       continue;
     }
     if (p.workspaceShared) ownPool.push(p);
-    else sitePool.push(p);
   }
   return { ownPool, sitePool };
 }

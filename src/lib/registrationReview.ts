@@ -1,4 +1,4 @@
-import type { Property } from "@/lib/types";
+import type { Property, PropertyUnitAddress } from "@/lib/types";
 import type { CustomerFormDraft } from "@/lib/customerFormDraft";
 import {
   effectiveCustomerDealType,
@@ -25,7 +25,7 @@ import {
   insuranceDepositOf,
   onlyDigits,
 } from "@/lib/format";
-import { composeRestAddress } from "@/lib/propertyRoomNo";
+import { composeRestAddress, validateUnitAddress } from "@/lib/propertyRoomNo";
 import { isPlaceholderAddress } from "@/lib/seoulRegions";
 import {
   visibleConditions,
@@ -463,6 +463,21 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
  */
 export interface PropertyDraftOptions {
   noDeposit?: boolean;
+  /** 구조화 주소(unitAddress)를 필수로 검사 — 신규 매물 등록(토지·건물 제외) */
+  requireUnit?: boolean;
+}
+
+/** 확인 행·검증에 쓰는 구조 주소 필드 키 */
+export const UNIT_ADDRESS_FIELD = "unitAddress";
+
+/** 신규 구조 주소 대상(토지·건물 제외)의 누락·미확인·충돌 오류 문구. 대상이 아니거나 정상이면 null */
+export function propertyUnitError(
+  property: Property & { unitAddress?: PropertyUnitAddress }
+): string | null {
+  if (isLandType(property.roomType) || isBuildingType(property.roomType)) {
+    return null;
+  }
+  return validateUnitAddress(property.unitAddress, { required: true });
 }
 
 export function propertyReviewRows(
@@ -567,7 +582,7 @@ export function propertyReviewRows(
     rows.push({ key: "maintenance", label: "관리비", stepId: "deal", value: maintenance, fieldKeys: [] });
   }
   rows.push(
-    { key: "address", label: "주소", stepId: "address", value: address, fieldKeys: ["address"] },
+    { key: "address", label: "주소", stepId: "address", value: address, fieldKeys: ["address", UNIT_ADDRESS_FIELD] },
     { key: "moveIn", label: "임대 희망일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },
     { key: "loan", label: "대출", stepId: "conditions", value: yesNo("", property.loanAvailable).trim(), fieldKeys: ["loan"] },
     {
@@ -595,8 +610,12 @@ export function propertyMissingFields(
   property: Property,
   opts: PropertyDraftOptions = {}
 ): string[] {
-  return getMissingRequiredFields(property, {
+  const missing: string[] = getMissingRequiredFields(property, {
     requireArea: true,
     noDepositConfirmed: opts.noDeposit === true,
   });
+  if (opts.requireUnit && propertyUnitError(property)) {
+    missing.push(UNIT_ADDRESS_FIELD);
+  }
+  return missing;
 }
