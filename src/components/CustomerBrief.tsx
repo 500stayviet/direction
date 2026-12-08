@@ -14,6 +14,7 @@ import {
   getCustomerParkingLabel,
   customerNeedLabel,
   needsJeonseInsurance,
+  insuranceDepositOf,
   formatPhone,
 } from "@/lib/format";
 import { Card } from "@/components/ui/Card";
@@ -294,7 +295,7 @@ export function CustomerBrief({
               />
             ) : null}
             {showLoanInsurancePet &&
-            needsJeonseInsurance(customer.dealType, customer.roomType) ? (
+            needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo)) ? (
               <StatusChip
                 label="보증보험"
                 value={customerNeedLabel(insuranceLabel)}

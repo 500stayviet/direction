@@ -27,6 +27,7 @@ import { SaveCompleteModal } from "@/components/SaveCompleteModal";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import {
   getMissingRequiredFields,
+  isSavedNoDepositRental,
   getFieldErrorMessage,
   type PropertyFieldKey,
 } from "@/lib/propertyValidation";
@@ -81,6 +82,8 @@ export default function PropertyDetailPage() {
   const restoreStarted = useRef(false);
   const [dupOpen, setDupOpen] = useState(false);
   const [validationActive, setValidationActive] = useState(false);
+  /** 월세 `보증금 없음` 명시 여부. null이면 저장된 기록(보증금 0 + 월세액)에서 유추한다 */
+  const [noDepositState, setNoDepositState] = useState<boolean | null>(null);
   const [focusField, setFocusField] = useState<PropertyFieldKey | undefined>();
   const [warnOpen, setWarnOpen] = useState(false);
   const [warnMessage, setWarnMessage] = useState("");
@@ -318,7 +321,10 @@ export default function PropertyDetailPage() {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    const missing = getMissingRequiredFields(property);
+    const missing = getMissingRequiredFields(property, {
+      noDepositConfirmed:
+        noDepositState ?? (property ? isSavedNoDepositRental(property) : false),
+    });
     if (missing.length > 0) {
       const field = missing[0];
       setValidationActive(true);
@@ -469,6 +475,10 @@ export default function PropertyDetailPage() {
               showArriveTime={false}
               enableIntake
               property={property}
+              noDeposit={
+                noDepositState ?? isSavedNoDepositRental(property)
+              }
+              onNoDepositChange={setNoDepositState}
               validationActive={validationActive}
               focusField={focusField}
               onChange={(next) =>

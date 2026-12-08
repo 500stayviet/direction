@@ -27,6 +27,7 @@ import {
   availFromYesNo,
   formatCustomerTalkFlagValue,
   formatPhoneInput,
+  insuranceDepositOf,
   isTalkPhoneComplete,
   needsJeonseInsurance,
 } from "@/lib/format";
@@ -34,6 +35,7 @@ import {
   PROPERTY_ROOM_TYPE_EXAMPLE,
   PROPERTY_DEAL_TYPE_EXAMPLE,
   isUnitRoomType,
+  needsRoomBathCounts,
   propertySkipsElevatorSelection,
   propertySkipsParkingSelection,
   skipsResidentialExtras,
@@ -242,9 +244,22 @@ function isLandOrBuilding(roomType?: string | null): boolean {
   return roomType === "토지" || roomType === "건물";
 }
 
-/** 아파트·오피스텔만 유형 다음 칸에 방·화 */
+/** 방·화 칸 적용 유형. 등록·검증의 `needsRoomBathCounts`와 동일하다. */
 export function talkNeedsRoomBathStep(roomType?: string | null): boolean {
-  return roomType === "아파트" || roomType === "오피스텔";
+  return needsRoomBathCounts(roomType);
+}
+
+/**
+ * 음성 거래가액 칸의 값으로 보험 적용 판정에 쓸 보증금을 구한다.
+ * 금액이 아직 없으면 undefined(미확정). 실제 입력된 보증금(0 포함)만 확정으로 본다.
+ */
+export function talkInsuranceDepositOf(
+  money: Partial<IntakeParseResult> | undefined
+): number | undefined {
+  if (!money || money.deposit === undefined || money.deposit === null) {
+    return undefined;
+  }
+  return insuranceDepositOf(money.deposit, money.depositTo);
 }
 
 function skipTalkGuideLine(
@@ -262,6 +277,7 @@ function skipTalkGuideLine(
   if (kind === "property" && (land || building) && key === "dates") return true;
   if (kind === "customer" && land && key === "dates") return true;
   if (land && key === "flags") return true;
+  if (kind === "customer" && building && key === "flags") return true;
   if (land && key === "elevator") return true;
   if (
     kind === "property" &&
@@ -497,15 +513,17 @@ const ELEVATOR_FIELD: IntakeYesNoField = "elevator";
 function flagFieldsForContext(
   dealType?: IntakeParseResult["dealType"],
   roomType?: IntakeParseResult["roomType"],
-  kind: IntakeKind = "property"
+  kind: IntakeKind = "property",
+  deposit?: number
 ): IntakeYesNoField[] {
   if (roomType === "건물") {
-    return ["loan"];
+    // 건물 매수 고객은 대출·보험·주차를 묻지 않는다(고객 검증과 동일).
+    return kind === "customer" ? [] : ["loan"];
   }
   let fields: IntakeYesNoField[];
   if (skipsResidentialExtras(roomType)) {
     fields = ["parking"];
-  } else if (dealType && !needsJeonseInsurance(dealType, roomType)) {
+  } else if (dealType && !needsJeonseInsurance(dealType, roomType, deposit)) {
     fields = ["loan", "parking"];
   } else {
     fields = FLAG_FIELDS;
@@ -522,7 +540,8 @@ function flagFieldsForContext(
 export function flagsGuideCopy(
   kind: IntakeKind,
   dealType?: IntakeParseResult["dealType"],
-  roomType?: IntakeParseResult["roomType"]
+  roomType?: IntakeParseResult["roomType"],
+  deposit?: number
 ): { name: string; nameHint: string; example: string; valueInline: boolean } {
   const customer = kind === "customer";
   let copy: { name: string; nameHint: string; example: string };
@@ -538,7 +557,7 @@ export function flagsGuideCopy(
       nameHint: customer ? "(필요/불필요)" : "(가능/불가)",
       example: customer ? "주차필요" : "주차가능",
     };
-  } else if (needsJeonseInsurance(dealType, roomType) || !dealType) {
+  } else if (needsJeonseInsurance(dealType, roomType, deposit) || !dealType) {
     copy = {
       name: "대출 · 보증보험 · 주차",
       nameHint: customer ? "(필요/불필요)" : "(가능/불가)",
@@ -561,7 +580,8 @@ export function flagsGuideCopy(
   }
   return {
     ...copy,
-    valueInline: flagFieldsForContext(dealType, roomType, kind).length < 3,
+    valueInline:
+      flagFieldsForContext(dealType, roomType, kind, deposit).length < 3,
   };
 }
 
@@ -578,12 +598,15 @@ export function flagsStepComplete(
   partial: Partial<IntakeParseResult> | undefined,
   dealType?: IntakeParseResult["dealType"],
   roomType?: IntakeParseResult["roomType"],
-  kind: IntakeKind = "property"
+  kind: IntakeKind = "property",
+  deposit?: number
 ): boolean {
+  const deal = dealType ?? partial?.dealType;
+  const room = roomType ?? partial?.roomType;
+  const fields = flagFieldsForContext(deal, room, kind, deposit);
+  if (fields.length === 0) return true;
   if (!partial) return false;
-  const deal = dealType ?? partial.dealType;
-  const room = roomType ?? partial.roomType;
-  return flagFieldsForContext(deal, room, kind).every((field) => partial[field]);
+  return fields.every((field) => partial[field]);
 }
 
 export function elevatorStepComplete(
@@ -610,7 +633,11 @@ export function moneyFieldsComplete(
   if (!partial) return false;
   const deal = dealType ?? partial.dealType;
   if (deal === "월세") {
-    return Boolean(partial.deposit) && Boolean(partial.monthlyRent);
+    // 보증금은 양수이거나 `보증금 없음`을 명시해야 한다. 월세액만으로는 보증금 미확정이다.
+    return (
+      (Boolean(partial.deposit) || partial.depositNone === true) &&
+      Boolean(partial.monthlyRent)
+    );
   }
   return Boolean(partial.deposit || partial.monthlyRent);
 }
@@ -651,6 +678,21 @@ export function dealTypeStepExample(
   return DEAL_TYPE_EXAMPLE;
 }
 
+/**
+ * 방·화장실 응답이 등록 검증(`needsRoomBathCounts`)과 같은 기준을 만족하는지.
+ * 투룸은 방 수 2 고정(화장실만 양수), 3룸+는 방 3 이상, 그 밖에는 방 1 이상. 화장실은 모두 양수.
+ */
+export function roomBathCountsValid(
+  roomType: string | null | undefined,
+  roomCount: number | undefined,
+  bathroomCount: number | undefined
+): boolean {
+  if (!(bathroomCount && bathroomCount > 0)) return false;
+  if (roomType === "투룸") return true;
+  const min = roomType === "3룸+" ? 3 : 1;
+  return Boolean(roomCount && roomCount >= min);
+}
+
 export function guideStepComplete(
   key: IntakeStepKey,
   row: IntakeGuideStepRow | undefined,
@@ -663,10 +705,20 @@ export function guideStepComplete(
       allSteps?.money?.partial
     );
     const room = allSteps?.roomType?.partial?.roomType;
-    return flagsStepComplete(row?.partial, deal, room, kind);
+    return flagsStepComplete(
+      row?.partial,
+      deal,
+      room,
+      kind,
+      talkInsuranceDepositOf(allSteps?.money?.partial)
+    );
   }
   if (key === "roomBath") {
-    return Boolean(row?.partial?.roomCount && row?.partial?.bathroomCount);
+    return roomBathCountsValid(
+      allSteps?.roomType?.partial?.roomType,
+      row?.partial?.roomCount,
+      row?.partial?.bathroomCount
+    );
   }
   if (key === "buildingKind") return Boolean(row?.display || row?.partial?.buildingKind);
   if (key === "landCategory") return Boolean(row?.display || row?.partial?.landCategory);
@@ -685,6 +737,66 @@ export function guideStepComplete(
     return Boolean(row?.display);
   }
   return Boolean(row?.display);
+}
+
+export type TalkCardLeaveCheck = { ok: boolean; message: string };
+
+/**
+ * 신규 등록 대화 카드에서 `다음`·`건너뛰기`로 이동해도 되는지 판정한다.
+ * 선택 항목(고객명·고객 엘리베이터·나머지 주소·메모, 임차인/임대인 연락처 중 하나)만 비워 둘 수 있다.
+ * 필수 카드는 응답이 완전할 때만 이동한다. 미입력은 공통 확인 화면에서 고칠 수 있다.
+ */
+export function talkCardLeaveCheck(
+  kind: IntakeKind,
+  key: IntakeStepKey,
+  steps: Partial<Record<IntakeStepKey, IntakeGuideStepRow>>
+): TalkCardLeaveCheck {
+  const ok: TalkCardLeaveCheck = { ok: true, message: "" };
+  if (guideStepComplete(key, steps[key], steps, kind)) return ok;
+  if (key === "notes" || key === "restAddress") return ok;
+  if (kind === "customer" && (key === "name" || key === "elevator")) return ok;
+  if (kind === "property" && key === "tenantPhone") return ok;
+  if (kind === "property" && key === "landlordPhone") {
+    if (steps.tenantPhone?.display) return ok;
+    return {
+      ok: false,
+      message: "임차인 또는 임대인 연락처 중 하나를 입력해 주세요.",
+    };
+  }
+  return { ok: false, message: "이 항목을 모두 입력해야 다음으로 넘어갈 수 있어요." };
+}
+
+/**
+ * 현재 카드에 필요한 값이 모두 인식·확정돼 음성 인식을 멈춰도 되는지.
+ * 일부 값만 들어온 금액·방/화장실·조건과, 말이 이어질 수 있는 자유 응답·여러 선호지역은 false.
+ */
+export function talkCardRecognitionDone(
+  kind: IntakeKind,
+  key: IntakeStepKey,
+  steps: Partial<Record<IntakeStepKey, IntakeGuideStepRow>>
+): boolean {
+  const row = steps[key];
+  if (!row) return false;
+  if (key === "notes") return false;
+  if (!guideStepComplete(key, row, steps, kind)) return false;
+  const partial = row.partial;
+  if (key === "location") {
+    return kind === "property" && !locationStepNeedsHold(partial, kind);
+  }
+  if (key === "restAddress") return !restAddressStepNeedsHold(partial);
+  if (key === "roomBath") return !roomBathStepNeedsHold(partial);
+  if (key === "dates") {
+    // 시작일만 말해도 moveInTo가 시작일로 채워지므로, 시작일보다 뒤인 종료일이 있는 범위만 확정으로 본다.
+    // 단일일은 이어서 말할 수 있어 정지·발화 종료로 확정한다.
+    const from = partial?.moveInFrom;
+    const to = partial?.moveInTo;
+    return Boolean(
+      partial?.moveInImmediate ||
+        partial?.moveInNegotiable ||
+        (from && to && to > from)
+    );
+  }
+  return true;
 }
 
 export function allGuideStepsComplete(
@@ -721,11 +833,12 @@ export function formatFlagsValueLine(
   partial: Partial<IntakeParseResult>,
   kind: IntakeKind,
   dealType?: IntakeParseResult["dealType"],
-  roomType?: IntakeParseResult["roomType"]
+  roomType?: IntakeParseResult["roomType"],
+  deposit?: number
 ): string {
   const deal = dealType ?? partial.dealType;
   const room = roomType ?? partial.roomType;
-  const keep = new Set(flagFieldsForContext(deal, room, kind));
+  const keep = new Set(flagFieldsForContext(deal, room, kind, deposit));
   const parts: string[] = [];
   if (keep.has("loan") && partial.loan) {
     parts.push(`대출${formatTalkFlagLabel(partial.loan, kind)}`);
@@ -756,10 +869,11 @@ function mergeFlagsFromText(
   text: string,
   dealType?: IntakeParseResult["dealType"],
   roomType?: IntakeParseResult["roomType"],
-  kind: IntakeKind = "property"
+  kind: IntakeKind = "property",
+  deposit?: number
 ): Partial<IntakeParseResult> | null {
   const parsed = parseAllYesNoFields(text);
-  const keep = flagFieldsForContext(dealType, roomType, kind);
+  const keep = flagFieldsForContext(dealType, roomType, kind, deposit);
   const partial: Partial<IntakeParseResult> = { ...existing, options: [] };
   if (!keep.includes("insurance")) delete partial.insurance;
   if (!keep.includes("loan")) delete partial.loan;
@@ -893,7 +1007,7 @@ function restAddressConsumedRange(
 const TALK_MONEY_COMPOUND =
   String.raw`\d+(?:\.\d+)?\s*억(?:\s*\d+(?:\.\d+)?\s*천)?(?:\s*\d+(?:\.\d+)?\s*백)?(?:\s*\d+(?:\.\d+)?\s*만|\s*\d{2,4}(?!\d))?`;
 const TALK_MONEY_SPAN = new RegExp(
-  String.raw`(?:매매(?:가)?|전세(?:가)?|보증금|보증|월세|(?<![가-힣\d])월|거래\s*가액|금\s*액)\s*(?:${TALK_MONEY_COMPOUND}|\d+(?:\.\d+)?\s*만|\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?)|(?:^|\s)(${TALK_MONEY_COMPOUND})`,
+  String.raw`무\s*보증|보증금\s*(?:은|이|도)?\s*(?:없(?:음|이|어|고|는|다|어요)|무|0\s*원?(?![\d.]|\s*[억만천])|영\s*원)|(?:매매(?:가)?|전세(?:가)?|보증금|보증|월세|(?<![가-힣\d])월|거래\s*가액|금\s*액)\s*(?:${TALK_MONEY_COMPOUND}|\d+(?:\.\d+)?\s*만|\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?)|(?:^|\s)(${TALK_MONEY_COMPOUND})`,
   "g"
 );
 
@@ -1305,7 +1419,10 @@ export function extractTalkStepRemainder(
     const after = text.slice(end).replace(/^\s+/, "");
     return [before, after].filter(Boolean).join(" ");
   }
-  if (step === "money" && (partial.deposit || partial.monthlyRent)) {
+  if (
+    step === "money" &&
+    (partial.deposit || partial.monthlyRent || partial.depositNone)
+  ) {
     const end = moneyConsumedEnd(text);
     return end > 0 ? text.slice(end).replace(/^\s+/, "") : "";
   }
@@ -1494,7 +1611,8 @@ export function parseIntakeStepChain(
         parsed.partial,
         resolveTalkDealType(steps.dealType, steps.money),
         steps.roomType?.roomType,
-        kind
+        kind,
+        talkInsuranceDepositOf(steps.money)
       )
     ) {
       continue;
@@ -1548,15 +1666,19 @@ export function parseIntakeStep(
       parking: prior?.parking,
       options: [],
     };
-    if (flagsStepComplete(existing, deal, room, kind)) {
+    const flagsDeposit =
+      prior?.deposit === undefined
+        ? undefined
+        : insuranceDepositOf(prior.deposit, prior.depositTo);
+    if (flagsStepComplete(existing, deal, room, kind, flagsDeposit)) {
       return { ok: false, partial: {}, display: "" };
     }
-    const merged = mergeFlagsFromText(existing, text, deal, room, kind);
+    const merged = mergeFlagsFromText(existing, text, deal, room, kind, flagsDeposit);
     if (!merged) return { ok: false, partial: {}, display: "" };
     return {
       ok: true,
       partial: merged,
-      display: formatFlagsValueLine(merged, kind, deal, room),
+      display: formatFlagsValueLine(merged, kind, deal, room, flagsDeposit),
     };
   }
 
@@ -1597,7 +1719,11 @@ export function parseIntakeStep(
     const skipCounts = talkNeedsRoomBathStep(room.roomType);
     const partial: Partial<IntakeParseResult> = {
       roomType: room.roomType,
-      roomCount: skipCounts ? undefined : room.roomCount,
+      roomCount: skipCounts
+        ? room.roomType === "투룸"
+          ? 2
+          : undefined
+        : room.roomCount,
       bathroomCount: skipCounts ? undefined : room.bathroomCount,
       ...(isLandOrBuilding(room.roomType) ? { dealType: "매매" as const } : {}),
       options: [],
@@ -1614,7 +1740,12 @@ export function parseIntakeStep(
       roomCount: prior?.roomCount,
       bathroomCount: prior?.bathroomCount,
     });
-    const roomCount = bath.roomCount ?? prior?.roomCount;
+    // 투룸은 방 수 2 고정. 3룸+는 방 3 미만을 받지 않는다.
+    const roomCount =
+      prior?.roomType === "투룸" ? 2 : (bath.roomCount ?? prior?.roomCount);
+    if (prior?.roomType === "3룸+" && roomCount != null && roomCount < 3) {
+      return { ok: false, partial: {}, display: "" };
+    }
     let bathroomCount = bath.bathroomCount;
     if (bathroomCount == null && /화장실/.test(text)) {
       bathroomCount = undefined;
@@ -1774,12 +1905,17 @@ export function parseIntakeStep(
   if (step === "money") {
     const deposit = parsed.deposit ?? prior?.deposit;
     const monthlyRent = parsed.monthlyRent ?? prior?.monthlyRent;
-    if (!deposit && !monthlyRent) {
+    // 양수 보증금이 있으면 무보증 표시는 버린다. 월세액만 말하면 보증금은 미확정으로 둔다.
+    const depositNone =
+      !deposit && (parsed.depositNone === true || prior?.depositNone === true);
+    if (!deposit && !monthlyRent && !depositNone) {
       return { ok: false, partial: {}, display: "" };
     }
-    const dealType = parsed.dealType ?? prior?.dealType;
+    const dealType =
+      parsed.dealType ?? prior?.dealType ?? (depositNone ? "월세" : undefined);
     const partial: Partial<IntakeParseResult> = {
-      deposit,
+      ...(depositNone ? { depositNone: true } : {}),
+      deposit: depositNone ? 0 : deposit,
       depositTo: parsed.depositTo ?? prior?.depositTo,
       monthlyRent,
       monthlyRentTo: parsed.monthlyRentTo ?? prior?.monthlyRentTo,
@@ -1902,7 +2038,14 @@ function mergePartial(
   if (partial.landCategory) target.landCategory = partial.landCategory;
   if (partial.landArea != null) target.landArea = partial.landArea;
   if (partial.usableArea != null) target.usableArea = partial.usableArea;
-  if (partial.deposit) target.deposit = partial.deposit;
+  if (partial.deposit) {
+    target.deposit = partial.deposit;
+    // 양수 보증금이 들어오면 이전의 `보증금 없음`은 취소된다.
+    delete target.depositNone;
+  } else if (partial.depositNone) {
+    target.deposit = 0;
+    target.depositNone = true;
+  }
   if (partial.depositTo) target.depositTo = partial.depositTo;
   if (partial.monthlyRent) target.monthlyRent = partial.monthlyRent;
   if (partial.monthlyRentTo) target.monthlyRentTo = partial.monthlyRentTo;

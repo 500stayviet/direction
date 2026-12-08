@@ -12,6 +12,7 @@ import {
   isInsuranceJoined,
   yesNoLabel,
   needsJeonseInsurance,
+  insuranceDepositOf,
   formatBuildingParking,
   propertyElevatorLabel,
 } from "@/lib/format";
@@ -212,7 +213,7 @@ function buildPropertyFields(
   if (p.roomType !== "토지" && p.roomType !== "건물") {
     if (!skipsResidentialExtras(p.roomType)) {
       push(fields, "대출", yesNoLabel(p.loanAvailable));
-      if (needsJeonseInsurance(p.dealType, p.roomType)) {
+      if (needsJeonseInsurance(p.dealType, p.roomType, p.deposit)) {
         push(
           fields,
           "보증보험",
@@ -310,7 +311,7 @@ export function buildAdminCustomerDetail(args: {
 
   if (showLoanInsurancePet) {
     push(fields, "대출", customerNeedLabel(getCustomerLoanLabel(c)));
-    if (needsJeonseInsurance(c.dealType, c.roomType)) {
+    if (needsJeonseInsurance(c.dealType, c.roomType, insuranceDepositOf(c.deposit, c.depositTo))) {
       push(fields, "보증보험", customerNeedLabel(c.insuranceNeeded));
     }
   }

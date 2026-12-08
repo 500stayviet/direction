@@ -30,6 +30,8 @@ import {
   buildReviewRows,
   confirmReselect,
   firstBlockedRow,
+  isStepFieldInvalid,
+  validationStepAfterChange,
   firstMissingInStep,
   nextReselectKeys,
   reviewValuesOf,
@@ -77,7 +79,8 @@ export function CustomerRegistrationFlow({
   const [draft, setDraft] = useState<CustomerFormDraft>(() =>
     createCustomerFormDraft()
   );
-  const [validationActive, setValidationActive] = useState(false);
+  /** 오류를 표시 중인 단계. "*"는 전체(인테이크 반영 직후), null은 표시 없음 */
+  const [validationStep, setValidationStep] = useState<string | null>(null);
   const [phoneNonce, setPhoneNonce] = useState(0);
   const [roomTypeOpen, setRoomTypeOpen] = useState(false);
   const [marks, setMarks] = useState<string[]>([]);
@@ -85,6 +88,7 @@ export function CustomerRegistrationFlow({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [advance, setAdvance] = useState<{ stepId: string; nonce: number } | null>(null);
+  const [reviewRequest, setReviewRequest] = useState<{ nonce: number } | null>(null);
 
   /** 단일 선택이 확정되면 해당 슬라이드의 자동 진행을 요청한다. */
   const requestAdvance = useCallback((stepId: string) => {
@@ -120,7 +124,7 @@ export function CustomerRegistrationFlow({
   );
   const resetDraft = useCallback(() => {
     setDraft(createCustomerFormDraft());
-    setValidationActive(false);
+    setValidationStep(null);
     setMarks([]);
   }, []);
 
@@ -130,7 +134,8 @@ export function CustomerRegistrationFlow({
       if (nextPhone) setPhoneNonce((n) => n + 1);
       void import("@/lib/intakeParse").then(({ applyIntakeToCustomer }) => {
         setDraft((prev) => applyIntakeToCustomer(prev, parsed, { hasTeam }));
-        setValidationActive(true);
+        setValidationStep("*");
+        setReviewRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
       });
     },
     [hasTeam]
@@ -139,6 +144,7 @@ export function CustomerRegistrationFlow({
   const hasContent = customerFormHasContent(draft);
   const intake = useIntakeApply({
     sourceLayout: "stack",
+    waitForNext: true,
     kind: "customer",
     hasDraftContent: hasContent,
     onResetDraft: resetDraft,
@@ -169,8 +175,8 @@ export function CustomerRegistrationFlow({
 
   const dealForMessage = effectiveCustomerDealType(draft);
   const isInvalid = useCallback(
-    (key: CustomerFieldKey) => validationActive && missing.includes(key),
-    [validationActive, missing]
+    (key: CustomerFieldKey) => isStepFieldInvalid(validationStep, stepFields, missing, key),
+    [validationStep, missing, stepFields]
   );
 
   const isLandOrBuilding = isCustomerLandOrBuilding(draft.roomType);
@@ -185,6 +191,7 @@ export function CustomerRegistrationFlow({
       deposit: draft.deposit,
       depositTo: draft.depositTo,
       depositSingle: draft.depositSingle,
+      depositNone: draft.depositNone,
       monthlyRent: draft.monthlyRent,
       monthlyRentTo: draft.monthlyRentTo,
       monthlyRentSingle: draft.monthlyRentSingle,
@@ -215,7 +222,7 @@ export function CustomerRegistrationFlow({
   const validateStep = (stepId: string, silent = false): string | null => {
     const first = firstMissingInStep(missing, stepFields, stepId);
     if (!first) return null;
-    if (!silent) setValidationActive(true);
+    if (!silent) setValidationStep(stepId);
     return getCustomerFieldMessage(first as CustomerFieldKey, dealForMessage);
   };
 
@@ -223,7 +230,7 @@ export function CustomerRegistrationFlow({
     if (saving) return;
     const blocked = firstBlockedRow(rows);
     if (blocked) {
-      setValidationActive(true);
+      setValidationStep(blocked.stepId);
       setJumpTo((j) => ({ stepId: blocked.stepId, nonce: (j?.nonce ?? 0) + 1 }));
       return;
     }
@@ -292,6 +299,8 @@ export function CustomerRegistrationFlow({
       default:
         return (
           <CustomerFormExtraFields
+            deposit={draft.deposit}
+            depositTo={draft.depositTo}
             part={id as "conditions" | "memo"}
             roomType={draft.roomType}
             dealType={draft.dealType}
@@ -322,10 +331,12 @@ export function CustomerRegistrationFlow({
       <RegistrationStepper
         steps={stepDefs}
         advanceRequest={advance}
+        reviewRequest={reviewRequest}
         rows={rows}
         hasContent={hasContent || intake.filledFromIntake}
         intakeSource={intake.sourceSection}
         validateStep={validateStep}
+        onStepChange={(id) => setValidationStep((v) => validationStepAfterChange(v, id))}
         onBackToStart={backToStart}
         onStepConfirmed={(stepId) =>
           setMarks((prev) => confirmReselect(prev, defs, stepId))

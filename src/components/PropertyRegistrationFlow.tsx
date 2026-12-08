@@ -21,6 +21,7 @@ import {
   buildReviewRows,
   confirmReselect,
   firstBlockedRow,
+  validationStepAfterChange,
   firstMissingInStep,
   nextReselectKeys,
   reviewValuesOf,
@@ -59,14 +60,19 @@ export function PropertyRegistrationFlow({
   registerLabel = "매물등록하기",
 }: PropertyRegistrationFlowProps) {
   const hasTeam = useHasTeam();
-  const [validationActive, setValidationActive] = useState(false);
+  /** 오류를 표시 중인 단계. "*"는 전체(인테이크 반영 직후), null은 표시 없음 */
+  const [validationStep, setValidationStep] = useState<string | null>(null);
   const [focusField, setFocusField] = useState<PropertyFieldKey | undefined>();
   const [marks, setMarks] = useState<string[]>([]);
   const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [advance, setAdvance] = useState<{ stepId: string; nonce: number } | null>(null);
+  const [reviewRequest, setReviewRequest] = useState<{ nonce: number } | null>(null);
+  /** 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태). 초기값 0·공란은 미입력 */
+  const [noDeposit, setNoDeposit] = useState(false);
 
   const propertyRef = useRef(property);
+  const noDepositRef = useRef(false);
   propertyRef.current = property;
 
   const hasContent = Boolean(
@@ -82,8 +88,10 @@ export function PropertyRegistrationFlow({
 
   const resetDraft = useCallback(() => {
     onChange({ ...createEmptyProperty(), id: propertyRef.current.id });
-    setValidationActive(false);
+    setValidationStep(null);
+    setFocusField(undefined);
     setMarks([]);
+    setNoDeposit(false);
   }, [onChange]);
 
   const applyIntakeParsed = useCallback(
@@ -92,7 +100,16 @@ export function PropertyRegistrationFlow({
         const next = applyIntakeToProperty(propertyRef.current, parsed);
         if (!hasTeam) next.workspaceShared = false;
         onChange(next);
-        setValidationActive(true);
+        // 명시한 무보증만 확정하고, 양수 보증금이나 월세 외 거래로 바뀌면 해제한다.
+        setNoDeposit(
+          parsed.depositNone === true
+            ? true
+            : (next.deposit ?? 0) > 0 || next.dealType !== "월세"
+              ? false
+              : noDepositRef.current
+        );
+        setValidationStep("*");
+        setReviewRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
       });
     },
     [hasTeam, onChange]
@@ -100,6 +117,7 @@ export function PropertyRegistrationFlow({
 
   const intake = useIntakeApply({
     sourceLayout: "stack",
+    waitForNext: true,
     kind: "property",
     hasDraftContent: hasContent,
     onResetDraft: resetDraft,
@@ -109,9 +127,16 @@ export function PropertyRegistrationFlow({
 
   const steps = useMemo(() => propertySteps(property), [property]);
   const stepFields = useMemo(() => stepFieldsOf(steps), [steps]);
-  const allDefs = useMemo(() => propertyReviewRows(property), [property]);
+  noDepositRef.current = noDeposit;
+  const allDefs = useMemo(
+    () => propertyReviewRows(property, { noDeposit }),
+    [property, noDeposit]
+  );
   const defs = useMemo(() => rowsForSteps(allDefs, steps), [allDefs, steps]);
-  const missing = useMemo(() => propertyMissingFields(property), [property]);
+  const missing = useMemo(
+    () => propertyMissingFields(property, { noDeposit }),
+    [property, noDeposit]
+  );
 
   const valuesSig = JSON.stringify(reviewValuesOf(allDefs));
   const prevValuesRef = useRef<Record<string, string>>(reviewValuesOf(allDefs));
@@ -148,7 +173,7 @@ export function PropertyRegistrationFlow({
     const first = firstMissingInStep(missing, stepFields, stepId);
     if (!first) return null;
     if (!silent) {
-      setValidationActive(true);
+      setValidationStep(stepId);
       setFocusField(first as PropertyFieldKey);
     }
     return getFieldErrorMessage(first as PropertyFieldKey, property);
@@ -158,7 +183,7 @@ export function PropertyRegistrationFlow({
     if (saving) return;
     const blocked = firstBlockedRow(rows);
     if (blocked) {
-      setValidationActive(true);
+      setValidationStep(blocked.stepId);
       setFocusField(
         (missing.find((k) => blocked.fieldKeys.includes(k)) as PropertyFieldKey | undefined) ??
           undefined
@@ -181,11 +206,14 @@ export function PropertyRegistrationFlow({
         index={0}
         property={property}
         onChange={onChange}
+        noDeposit={noDeposit}
+        onNoDepositChange={setNoDeposit}
         showTitle={false}
         showArriveTime={false}
         showTeamShare={false}
-        validationActive={validationActive}
+        validationActive={validationStep === "*" || validationStep === st.id}
         focusField={focusField}
+        requireArea
       />
     ),
   }));
@@ -196,10 +224,18 @@ export function PropertyRegistrationFlow({
       <RegistrationStepper
         steps={stepDefs}
         advanceRequest={advance}
+        reviewRequest={reviewRequest}
         rows={rows}
         hasContent={hasContent || intake.filledFromIntake}
         intakeSource={intake.sourceSection}
         validateStep={validateStep}
+        onStepChange={(id) => {
+          // 검증한 단계가 아닌 장으로 옮기면 오류·포커스를 정리한다.
+          if (validationStepAfterChange(validationStep, id) === null) {
+            setValidationStep(null);
+            setFocusField(undefined);
+          }
+        }}
         onBackToStart={backToStart}
         onStepConfirmed={(stepId) =>
           setMarks((prev) => confirmReselect(prev, defs, stepId))

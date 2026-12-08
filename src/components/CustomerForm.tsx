@@ -134,6 +134,7 @@ export function CustomerForm({
     deposit: draft.deposit,
     depositTo: draft.depositTo,
     depositSingle: draft.depositSingle,
+    depositNone: draft.depositNone,
     monthlyRent: draft.monthlyRent,
     monthlyRentTo: draft.monthlyRentTo,
     monthlyRentSingle: draft.monthlyRentSingle,
@@ -188,6 +189,7 @@ export function CustomerForm({
       deposit: draft.deposit,
       depositTo: draft.depositTo,
       depositSingle: draft.depositSingle,
+      depositNone: draft.depositNone,
       monthlyRent: draft.monthlyRent,
       monthlyRentTo: draft.monthlyRentTo,
       monthlyRentSingle: draft.monthlyRentSingle,
@@ -283,6 +285,8 @@ export function CustomerForm({
             onPatch={patch}
           />
           <CustomerFormExtraFields
+            deposit={draft.deposit}
+            depositTo={draft.depositTo}
             roomType={draft.roomType}
             dealType={draft.dealType}
             loanNeeded={draft.loanNeeded}

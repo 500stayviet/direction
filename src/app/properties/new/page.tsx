@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { PropertyEditor } from "@/components/PropertyEditor";
+import { USE_STEP_REGISTRATION } from "@/lib/registrationFlag";
 import { PropertyRegistrationFlow } from "@/components/PropertyRegistrationFlow";
 import { BlankFormModal } from "@/components/BlankFormModal";
 import { DuplicatePropertyModal } from "@/components/DuplicatePropertyModal";
@@ -27,18 +28,14 @@ import { upsertListedProperty } from "@/lib/storage";
 import { usePropertiesList } from "@/hooks/useEntityList";
 import type { ListedProperty, Property, User } from "@/lib/types";
 
-/**
- * 단계형 등록 화면 사용 여부.
- * false로 바꾸면 기존 한 화면 폼(PropertyEditor 전체 + 하단 등록 버튼)으로 즉시 복구된다.
- */
-const USE_STEP_REGISTRATION = true;
-
 export default function NewPropertyPage() {
   const router = useRouter();
   const [cancelNonce, setCancelNonce] = useState(0);
   const [saving, setSaving] = useState(false);
   const { items: listed } = usePropertiesList();
   const [property, setProperty] = useState<Property>(() => createEmptyProperty());
+  /** 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태) */
+  const [noDeposit, setNoDeposit] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
   const [validationActive, setValidationActive] = useState(false);
   const [focusField, setFocusField] = useState<PropertyFieldKey | undefined>();
@@ -108,7 +105,9 @@ export default function NewPropertyPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const missing = getMissingRequiredFields(property);
+    const missing = getMissingRequiredFields(property, {
+      noDepositConfirmed: noDeposit,
+    });
     if (missing.length > 0) {
       const field = missing[0];
       setValidationActive(true);
@@ -180,6 +179,8 @@ export default function NewPropertyPage() {
           index={0}
           property={property}
           onChange={setProperty}
+          noDeposit={noDeposit}
+          onNoDepositChange={setNoDeposit}
           showTitle={false}
           showArriveTime={false}
           showTeamShare={false}

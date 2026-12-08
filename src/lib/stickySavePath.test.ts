@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { needsStickySavePadding } from "./stickySavePath.ts";
+
+describe("needsStickySavePadding", () => {
+  it("단계형 신규 등록은 고정 버튼 여백을 쓰지 않는다", () => {
+    assert.equal(needsStickySavePadding("/customers/new", true), false);
+    assert.equal(needsStickySavePadding("/properties/new", true), false);
+  });
+
+  it("복구한 한 화면 폼은 고정 버튼 여백을 쓴다", () => {
+    assert.equal(needsStickySavePadding("/customers/new", false), true);
+    assert.equal(needsStickySavePadding("/properties/new", false), true);
+  });
+
+  it("실제 상세 경로는 단계형 설정과 무관하게 고정 버튼 여백을 쓴다", () => {
+    for (const useStep of [true, false]) {
+      assert.equal(needsStickySavePadding("/customers/abc123", useStep), true);
+      assert.equal(needsStickySavePadding("/properties/abc123", useStep), true);
+      assert.equal(needsStickySavePadding("/schedules/abc123", useStep), true);
+    }
+  });
+
+  it("new가 포함된 다른 상세 ID와 하위 경로를 구분한다", () => {
+    assert.equal(needsStickySavePadding("/customers/newton", true), true);
+    assert.equal(needsStickySavePadding("/customers/new/extra", true), false);
+  });
+
+  it("목록·기타 고정 CTA 경로는 기존대로 여백을 쓴다", () => {
+    for (const p of ["/customers", "/properties", "/signup", "/schedules/new", "/navi", "/account/edit"]) {
+      assert.equal(needsStickySavePadding(p, true), true, p);
+    }
+    assert.equal(needsStickySavePadding("/", true), false);
+    assert.equal(needsStickySavePadding("/navi/route", true), false);
+  });
+});

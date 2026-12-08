@@ -168,3 +168,25 @@ export function optionsToggleState(
   if ((options ?? []).length > 0) return { value: "있음", showChips: true };
   return { value: answer, showChips: answer === "있음" };
 }
+
+/**
+ * 오류 표시 대상 판정. `validationStep`은 오류를 표시 중인 단계(없으면 null, "*"는 전체).
+ * 이전 단계의 오류 경험이 새 장으로 이어지지 않도록 해당 단계의 필드에만 적용한다.
+ */
+export function isStepFieldInvalid(
+  validationStep: string | null,
+  stepFields: Readonly<Record<string, readonly string[]>>,
+  missing: readonly string[],
+  key: string
+): boolean {
+  if (validationStep === null || !missing.includes(key)) return false;
+  return validationStep === "*" || (stepFields[validationStep]?.includes(key) ?? false);
+}
+
+/** 슬라이드가 바뀌면(검증한 단계가 아니면) 표시 중인 오류 단계를 정리한다. */
+export function validationStepAfterChange(
+  validationStep: string | null,
+  currentStepId: string | null
+): string | null {
+  return validationStep !== null && validationStep !== currentStepId ? null : validationStep;
+}

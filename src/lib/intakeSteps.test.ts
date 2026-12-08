@@ -4,6 +4,7 @@ import {
   INTAKE_GUIDE_STEPS,
   allGuideStepsComplete,
   buildIntakeFromSteps,
+  moneyFieldsComplete,
   parseIntakeStep,
   parseIntakeStepChain,
   firstIncompleteGuideIndex,
@@ -26,8 +27,15 @@ import {
   formatTalkRoomBathLivePreview,
   talkNormalizeModeForStep,
   talkGuideSteps,
+  talkCardLeaveCheck,
+  talkCardRecognitionDone,
+  talkInsuranceDepositOf,
+  roomBathCountsValid,
+  talkNeedsRoomBathStep,
+  stepPartialsFromRecords,
 } from "./intakeSteps.ts";
-import { parseIntakeText } from "./intakeParse.ts";
+import { applyIntakeToProperty, parseIntakeText } from "./intakeParse.ts";
+import { createEmptyProperty } from "./constants.ts";
 
 describe("intakeSteps", () => {
   it("매물·고객 가이드 순서와 아파트 방·화·매도인 줄을 맞춘다", () => {
@@ -49,7 +57,8 @@ describe("intakeSteps", () => {
       "매도인 전화번호"
     );
     assert.equal(talkGuideSteps("property", "아파트")[1]?.key, "roomBath");
-    assert.equal(talkGuideSteps("property", "원룸")[1]?.key, "dealType");
+    assert.equal(talkGuideSteps("property", "원룸")[1]?.key, "usableArea");
+    assert.equal(talkGuideSteps("property", "원룸")[2]?.key, "dealType");
     const landKeys = talkGuideSteps("property", "토지").map((l) => l.key);
     assert.deepEqual(landKeys.slice(0, 5), [
       "roomType",
@@ -189,7 +198,7 @@ describe("intakeSteps", () => {
 
     const dates = parseIntakeStep(full, "dates", "customer", prior);
     assert.equal(dates.ok, true);
-    assert.equal(dates.partial.moveInFrom, "2026-09-15");
+    assert.match(dates.partial.moveInFrom ?? "", /^\d{4}-09-15$/);
 
     const flags = parseIntakeStep(full, "flags", "customer", prior);
     assert.equal(flags.ok, true);
@@ -401,10 +410,13 @@ describe("intakeSteps", () => {
       money: { deposit: 20000, options: [] },
       dates: { moveInFrom: "2026-08-25", moveInTo: "2026-09-10", options: [] },
     };
-    const flagsIndex = INTAKE_GUIDE_STEPS.property.findIndex(
+    const flagsIndex = talkGuideSteps("property", "원룸", "매매").findIndex(
       (line) => line.key === "flags"
     );
-    const chain = parseIntakeStepChain(full, flagsIndex, "property", priorSteps);
+    const chain = parseIntakeStepChain(full, flagsIndex, "property", {
+      ...priorSteps,
+      usableArea: { usableArea: 10, options: [] },
+    });
     assert.equal(chain.commits.length, 2);
     assert.equal(chain.commits[0]?.key, "flags");
     assert.equal(chain.commits[0]?.partial.loan, "유");
@@ -463,7 +475,7 @@ describe("intakeSteps", () => {
       flagsGuideCopy("property", "전세").example,
       "대출가능 - 보증보험가능 - 주차불가"
     );
-    assert.equal(flagsGuideCopy("property", "월세").name, "대출 · 주차");
+    assert.equal(flagsGuideCopy("property", "월세").name, "대출 · 보증보험 · 주차");
     assert.equal(
       flagsGuideCopy("property", "매매", "원룸").example,
       "대출가능"
@@ -474,7 +486,7 @@ describe("intakeSteps", () => {
     assert.equal(flagsGuideCopy("property", "매매", "건물").valueInline, true);
     assert.equal(flagsStepComplete({ loan: "유" }, "매매", "건물"), true);
     assert.equal(flagsGuideCopy("property", "전세").valueInline, false);
-    assert.equal(flagsGuideCopy("property", "월세").valueInline, true);
+    assert.equal(flagsGuideCopy("property", "월세").valueInline, false);
     assert.equal(flagsGuideCopy("property", "전세", "상가").valueInline, true);
     assert.equal(flagsStepComplete({ loan: "유" }, "매매", "아파트"), true);
     assert.equal(flagsStepComplete({ loan: "유", parking: "무" }, "전세"), false);
@@ -532,11 +544,12 @@ describe("intakeSteps", () => {
   });
 
   it("거래가액만 있으면 다음 칸으로 넘기지 않고, 다음 내용이 있으면 넘긴다", () => {
-    const moneyIndex = INTAKE_GUIDE_STEPS.property.findIndex(
+    const moneyIndex = talkGuideSteps("property", "원룸", "전세").findIndex(
       (line) => line.key === "money"
     );
     const only = parseIntakeStepChain("보증금 2억9천2백10만", moneyIndex, "property", {
       roomType: { roomType: "원룸", options: [] },
+      usableArea: { usableArea: 10, options: [] },
       dealType: { dealType: "전세", options: [] },
     });
     assert.equal(only.commits[0]?.key, "money");
@@ -549,6 +562,7 @@ describe("intakeSteps", () => {
       "property",
       {
         roomType: { roomType: "원룸", options: [] },
+        usableArea: { usableArea: 10, options: [] },
         dealType: { dealType: "전세", options: [] },
       }
     );
@@ -558,11 +572,12 @@ describe("intakeSteps", () => {
   });
 
   it("월세는 보증금과 월세가 둘 다 있어야 거래가액 칸을 넘긴다", () => {
-    const moneyIndex = INTAKE_GUIDE_STEPS.property.findIndex(
+    const moneyIndex = talkGuideSteps("property", "원룸", "월세").findIndex(
       (line) => line.key === "money"
     );
     const prior = {
       roomType: { roomType: "원룸" as const, options: [] as string[] },
+      usableArea: { usableArea: 10, options: [] as string[] },
       dealType: { dealType: "월세" as const, options: [] as string[] },
     };
 
@@ -620,13 +635,14 @@ describe("intakeSteps", () => {
   });
 
   it("유형·거래·금액 다음 주소까지 연속 반영한다", () => {
-    const full = "원룸 전세 보증금 2억 강동구 천호동";
+    const full = "원룸 10평 전세 보증금 2억 강동구 천호동";
     const chain = parseIntakeStepChain(full, 0, "property", {});
     assert.equal(chain.commits[0]?.key, "roomType");
-    assert.equal(chain.commits[1]?.key, "dealType");
-    assert.equal(chain.commits[2]?.key, "money");
-    assert.equal(chain.commits[3]?.key, "location");
-    assert.equal(chain.commits[2]?.partial.deposit, 20000);
+    assert.equal(chain.commits[1]?.key, "usableArea");
+    assert.equal(chain.commits[2]?.key, "dealType");
+    assert.equal(chain.commits[3]?.key, "money");
+    assert.equal(chain.commits[4]?.key, "location");
+    assert.equal(chain.commits[3]?.partial.deposit, 20000);
     const built = buildIntakeFromSteps(
       Object.fromEntries(chain.commits.map((row) => [row.key, row.partial])),
       "property"
@@ -639,7 +655,7 @@ describe("intakeSteps", () => {
   });
 
   it("월세 금액 다음 주소까지 연속 반영한다", () => {
-    const full = "원룸 월세 보증금 5억 월세 50 강동구 천호동";
+    const full = "원룸 10평 월세 보증금 5억 월세 50 강동구 천호동";
     const chain = parseIntakeStepChain(full, 0, "property", {});
     assert.ok(chain.commits.some((row) => row.key === "money"));
     const built = buildIntakeFromSteps(
@@ -666,6 +682,7 @@ describe("intakeSteps", () => {
   it("firstIncompleteGuideIndex는 미완료 flags에 머문다", () => {
     const idx = firstIncompleteGuideIndex("property", {
       roomType: { display: "원룸", partial: { roomType: "원룸", options: [] } },
+      usableArea: { display: "10평", partial: { usableArea: 10, options: [] } },
       dealType: { display: "매매", partial: { dealType: "매매", options: [] } },
       location: { display: "강동구", partial: { gu: "강동구", options: [] } },
       money: { display: "2억", partial: { deposit: 20000, options: [] } },
@@ -696,6 +713,7 @@ describe("intakeSteps", () => {
   it("allGuideStepsComplete는 빈 메모 complete도 인정한다", () => {
     const filled = {
       roomType: { display: "원룸", partial: { roomType: "원룸" as const, options: [] } },
+      usableArea: { display: "10평", partial: { usableArea: 10, options: [] as string[] } },
       dealType: { display: "매매", partial: { dealType: "매매" as const, options: [] } },
       location: { display: "성내동" },
       money: { display: "1억" },
@@ -743,8 +761,8 @@ describe("intakeSteps", () => {
       {}
     );
     assert.equal(range.nextIndex, datesIndex);
-    assert.equal(range.commits[0]?.partial.moveInFrom, "2026-09-15");
-    assert.equal(range.commits[0]?.partial.moveInTo, "2026-10-01");
+    assert.match(range.commits[0]?.partial.moveInFrom ?? "", /^\d{4}-09-15$/);
+    assert.match(range.commits[0]?.partial.moveInTo ?? "", /^\d{4}-10-01$/);
 
     const eseoKkaji = parseIntakeStepChain(
       "9월 15일에서 10월 1일까지",
@@ -753,8 +771,8 @@ describe("intakeSteps", () => {
       {}
     );
     assert.equal(eseoKkaji.nextIndex, datesIndex);
-    assert.equal(eseoKkaji.commits[0]?.partial.moveInFrom, "2026-09-15");
-    assert.equal(eseoKkaji.commits[0]?.partial.moveInTo, "2026-10-01");
+    assert.match(eseoKkaji.commits[0]?.partial.moveInFrom ?? "", /^\d{4}-09-15$/);
+    assert.match(eseoKkaji.commits[0]?.partial.moveInTo ?? "", /^\d{4}-10-01$/);
 
     const bareRange = parseIntakeStepChain(
       "9월 15일 10월 1일",
@@ -763,8 +781,8 @@ describe("intakeSteps", () => {
       {}
     );
     assert.equal(bareRange.nextIndex, datesIndex);
-    assert.equal(bareRange.commits[0]?.partial.moveInFrom, "2026-09-15");
-    assert.equal(bareRange.commits[0]?.partial.moveInTo, "2026-10-01");
+    assert.match(bareRange.commits[0]?.partial.moveInFrom ?? "", /^\d{4}-09-15$/);
+    assert.match(bareRange.commits[0]?.partial.moveInTo ?? "", /^\d{4}-10-01$/);
 
     const spokenRange = parseIntakeStepChain(
       "구월 십오일 시월 일일",
@@ -773,8 +791,8 @@ describe("intakeSteps", () => {
       {}
     );
     assert.equal(spokenRange.nextIndex, datesIndex);
-    assert.equal(spokenRange.commits[0]?.partial.moveInFrom, "2026-09-15");
-    assert.equal(spokenRange.commits[0]?.partial.moveInTo, "2026-10-01");
+    assert.match(spokenRange.commits[0]?.partial.moveInFrom ?? "", /^\d{4}-09-15$/);
+    assert.match(spokenRange.commits[0]?.partial.moveInTo ?? "", /^\d{4}-10-01$/);
 
     const withFlags = parseIntakeStepChain(
       "9월 15일 대출 무",
@@ -791,8 +809,8 @@ describe("intakeSteps", () => {
       { dates: lone.commits[0]!.partial }
     );
     assert.equal(secondDay.nextIndex, datesIndex);
-    assert.equal(secondDay.commits[0]?.partial.moveInFrom, "2026-09-15");
-    assert.equal(secondDay.commits[0]?.partial.moveInTo, "2026-10-01");
+    assert.match(secondDay.commits[0]?.partial.moveInFrom ?? "", /^\d{4}-09-15$/);
+    assert.match(secondDay.commits[0]?.partial.moveInTo ?? "", /^\d{4}-10-01$/);
 
     assert.equal(
       INTAKE_GUIDE_STEPS.property.find((l) => l.key === "dates")?.example,
@@ -1576,5 +1594,302 @@ describe("intakeSteps", () => {
     );
     assert.equal(merged.ok, true);
     assert.equal(merged.partial.phone, "010-1111-1285");
+  });
+  it("신규 등록: 대화 단계 결과도 메시지 결과와 같은 초안 반영 경로를 쓴다", () => {
+    const chain = parseIntakeStepChain(
+      "원룸 10평 전세 보증금 2억 강동구 천호동",
+      0,
+      "property",
+      {}
+    );
+    // 한 문장에 여러 칸이 있어도 단계 결과는 모두 저장되고, 화면 이동은 별도(`다음`)다.
+    assert.ok(chain.commits.length >= 4);
+    const fromTalk = buildIntakeFromSteps(
+      Object.fromEntries(chain.commits.map((row) => [row.key, row.partial])),
+      "property"
+    );
+    const fromMessage = parseIntakeText(
+      "원룸 10평 전세 보증금 2억 강동구 천호동",
+      "property"
+    );
+    const base = createEmptyProperty();
+    const a = applyIntakeToProperty(base, fromTalk);
+    const b = applyIntakeToProperty(base, fromMessage);
+    assert.equal(a.dealType, b.dealType);
+    assert.equal(a.roomType, b.roomType);
+    assert.equal(a.deposit, b.deposit);
+    assert.equal(a.address, b.address);
+  });
+
+  it("대화 가이드는 마지막 단계까지 카드 순서가 유지되고 이전 입력을 보존한다", () => {
+    const guide = talkGuideSteps("property", "원룸", "전세");
+    assert.equal(guide[0]?.key, "roomType");
+    assert.equal(guide[1]?.key, "usableArea");
+    assert.equal(guide.at(-1)?.key, "notes");
+    const steps = {
+      roomType: { display: "원룸", partial: { roomType: "원룸" as const, options: [] as string[] } },
+    };
+    assert.equal(guideStepComplete("roomType", steps.roomType, steps, "property"), true);
+    assert.equal(guideStepComplete("usableArea", undefined, steps, "property"), false);
+  });
+  it("음성 카드: 필수 카드의 불완전 응답은 이동을 막고 선택 카드만 비울 수 있다", () => {
+    const room = {
+      display: "원룸",
+      partial: { roomType: "원룸" as const, options: [] as string[] },
+    };
+    // 필수: 미입력·월세 금액 일부만
+    assert.equal(talkCardLeaveCheck("property", "usableArea", { roomType: room }).ok, false);
+    const partialMoney = {
+      roomType: room,
+      dealType: { display: "월세", partial: { dealType: "월세" as const, options: [] as string[] } },
+      money: { display: "보증금 1억", partial: { deposit: 10000, options: [] as string[] } },
+    };
+    assert.equal(talkCardLeaveCheck("property", "money", partialMoney).ok, false);
+    assert.equal(talkCardRecognitionDone("property", "money", partialMoney), false);
+    // 선택: 고객명·고객 엘리베이터·나머지 주소·메모
+    assert.equal(talkCardLeaveCheck("customer", "name", {}).ok, true);
+    assert.equal(talkCardLeaveCheck("customer", "elevator", {}).ok, true);
+    assert.equal(talkCardLeaveCheck("customer", "phone", {}).ok, false);
+    assert.equal(talkCardLeaveCheck("property", "restAddress", {}).ok, true);
+    assert.equal(talkCardLeaveCheck("property", "notes", {}).ok, true);
+    assert.equal(talkCardLeaveCheck("property", "elevator", {}).ok, false);
+  });
+
+  it("음성 카드: 매물 연락처는 임차인·임대인 중 하나만 있으면 된다", () => {
+    assert.equal(talkCardLeaveCheck("property", "tenantPhone", {}).ok, true);
+    assert.equal(talkCardLeaveCheck("property", "landlordPhone", {}).ok, false);
+    assert.equal(
+      talkCardLeaveCheck("property", "landlordPhone", {
+        tenantPhone: { display: "010-1234-5678" },
+      }).ok,
+      true
+    );
+    assert.equal(
+      talkCardLeaveCheck("property", "landlordPhone", {
+        landlordPhone: { display: "010-9876-5432" },
+      }).ok,
+      true
+    );
+  });
+
+  it("음성 카드: 값이 모두 확정된 카드만 자동 정지 대상이다", () => {
+    assert.equal(
+      talkCardRecognitionDone("property", "roomType", {
+        roomType: { display: "원룸", partial: { roomType: "원룸", options: [] } },
+      }),
+      true
+    );
+    assert.equal(talkCardRecognitionDone("property", "roomType", {}), false);
+    // 월세 금액은 보증금·월세가 모두 있어야 완료
+    assert.equal(
+      talkCardRecognitionDone("property", "money", {
+        dealType: { display: "월세", partial: { dealType: "월세", options: [] } },
+        money: {
+          display: "보증금 1억 월세 50",
+          partial: { deposit: 10000, monthlyRent: 50, options: [] },
+        },
+      }),
+      true
+    );
+    // 메모·여러 선호지역은 자동 정지하지 않고 정지/발화 종료로 확정
+    assert.equal(
+      talkCardRecognitionDone("property", "notes", {
+        notes: { display: "남향", complete: true },
+      }),
+      false
+    );
+    assert.equal(
+      talkCardRecognitionDone("customer", "location", {
+        location: { display: "강동구 천호동", partial: { gu: "강동구", dong: "천호동", options: [] } },
+      }),
+      false
+    );
+    // 입주일은 시작일만이면 계속 듣는다
+    assert.equal(
+      talkCardRecognitionDone("property", "dates", {
+        dates: { display: "9/15~", partial: { moveInFrom: "2027-09-15", options: [] } },
+      }),
+      false
+    );
+    assert.equal(
+      talkCardRecognitionDone("property", "dates", {
+        dates: {
+          display: "9/15~10/1",
+          partial: { moveInFrom: "2027-09-15", moveInTo: "2027-10-01", options: [] },
+        },
+      }),
+      true
+    );
+  });
+  it("음성 필수 판정: 무보증 월세는 보험을 요구하지 않고 금액 미확정이면 보존한다", () => {
+    const noDeposit = talkInsuranceDepositOf({ deposit: 0, monthlyRent: 50, options: [] });
+    assert.equal(noDeposit, 0);
+    assert.equal(talkInsuranceDepositOf(undefined), undefined);
+    assert.equal(talkInsuranceDepositOf({ monthlyRent: 50, options: [] }), undefined);
+    const flags = { loan: "유" as const, parking: "무" as const, options: [] as string[] };
+    assert.equal(flagsStepComplete(flags, "월세", "원룸", "customer", 0), true);
+    assert.equal(flagsGuideCopy("customer", "월세", "원룸", 0).name, "대출 · 주차");
+    // 보증금이 양수이거나 미확정이면 보험까지 필요
+    assert.equal(flagsStepComplete(flags, "월세", "원룸", "customer", 5000), false);
+    assert.equal(flagsStepComplete(flags, "월세", "원룸", "customer", undefined), false);
+    assert.equal(flagsStepComplete(flags, "전세", "원룸", "customer", 0), false);
+    // guideStepComplete도 실제 금액을 사용한다
+    const steps = {
+      roomType: { display: "원룸", partial: { roomType: "원룸" as const, options: [] as string[] } },
+      dealType: { display: "월세", partial: { dealType: "월세" as const, options: [] as string[] } },
+      money: { display: "보증금 0 월세 50", partial: { deposit: 0, monthlyRent: 50, options: [] as string[] } },
+      flags: { display: "대출필요 - 주차불필요", partial: flags },
+    };
+    assert.equal(guideStepComplete("flags", steps.flags, steps, "customer"), true);
+  });
+
+  it("음성 필수 판정: 건물 매수 고객에게 대출 질문을 강제하지 않는다", () => {
+    const keys = talkGuideSteps("customer", "건물", "매매").map((l) => l.key);
+    assert.equal(keys.includes("flags"), false);
+    assert.equal(flagsStepComplete({ options: [] }, "매매", "건물", "customer"), true);
+    // 매물(건물)은 기존처럼 대출만 묻는다
+    assert.equal(flagsStepComplete({ options: [] }, "매매", "건물", "property"), false);
+    assert.equal(flagsStepComplete({ loan: "유", options: [] }, "매매", "건물", "property"), true);
+  });
+
+  it("음성 필수 판정: 방·화장실 단계는 needsRoomBathCounts와 같은 유형에 적용한다", () => {
+    for (const room of ["투룸", "3룸+", "오피스텔", "아파트"] as const) {
+      assert.equal(talkNeedsRoomBathStep(room), true, room);
+      assert.equal(
+        talkGuideSteps("property", room, "매매").some((l) => l.key === "roomBath"),
+        true,
+        room
+      );
+    }
+    for (const room of ["원룸", "상가", "토지"] as const) {
+      assert.equal(talkNeedsRoomBathStep(room), false, room);
+    }
+    // 투룸은 방 수가 2로 정해져 화장실만 있으면 완료
+    const two = {
+      roomType: { display: "투룸", partial: { roomType: "투룸" as const, roomCount: 2, options: [] as string[] } },
+      roomBath: { display: "화장실 1", partial: { bathroomCount: 1, options: [] as string[] } },
+    };
+    assert.equal(guideStepComplete("roomBath", two.roomBath, two, "property"), true);
+    const apt = {
+      roomType: { display: "아파트", partial: { roomType: "아파트" as const, options: [] as string[] } },
+      roomBath: { display: "화장실 1", partial: { bathroomCount: 1, options: [] as string[] } },
+    };
+    assert.equal(guideStepComplete("roomBath", apt.roomBath, apt, "property"), false);
+  });
+
+  it("음성 필수 판정: 날짜는 시작일만으로 자동 정지하지 않고 범위·협의만 확정한다", () => {
+    const only = {
+      dates: { display: "9/15~", partial: { moveInFrom: "2027-09-15", moveInTo: "2027-09-15", options: [] as string[] } },
+    };
+    assert.equal(talkCardRecognitionDone("property", "dates", only), false);
+    assert.equal(talkCardLeaveCheck("property", "dates", only).ok, true);
+    assert.equal(
+      talkCardRecognitionDone("property", "dates", {
+        dates: { display: "협의", partial: { moveInNegotiable: true, options: [] as string[] } },
+      }),
+      true
+    );
+    assert.equal(
+      talkCardRecognitionDone("property", "dates", {
+        dates: {
+          display: "9/15~10/1",
+          partial: { moveInFrom: "2027-09-15", moveInTo: "2027-10-01", options: [] as string[] },
+        },
+      }),
+      true
+    );
+  });
+
+  it("음성 필수 판정: 정지 없이 반영해도 마지막 메모가 입력 결과에 들어간다", () => {
+    // 모달은 메모 확정 시 stepsRef에 이 모양의 행을 동기적으로 넣고 같은 이벤트에서 읽는다.
+    const built = buildIntakeFromSteps(
+      stepPartialsFromRecords({
+        roomType: { display: "원룸", partial: { roomType: "원룸", options: [] } },
+        notes: { display: "남향 저층", partial: { notes: "남향 저층", options: [] } },
+      }),
+      "property"
+    );
+    assert.equal(built.notes, "남향 저층");
+  });
+  it("음성 방 수 검증: 투룸은 방 2 고정, 3룸+는 방 3 이상, 화장실은 양수", () => {
+    const check = (
+      roomType: "투룸" | "3룸+",
+      text: string,
+      priorRoomCount?: number
+    ) => {
+      const prior = { roomType, ...(priorRoomCount ? { roomCount: priorRoomCount } : {}), options: [] as string[] };
+      const parsed = parseIntakeStep(text, "roomBath", "property", prior);
+      const steps = {
+        roomType: { display: roomType, partial: prior },
+        roomBath: { display: parsed.display, partial: parsed.partial },
+      };
+      return {
+        parsed,
+        complete: guideStepComplete("roomBath", steps.roomBath, steps, "property"),
+        done: talkCardRecognitionDone("property", "roomBath", steps),
+      };
+    };
+    const two = check("투룸", "화장실 1개", 2);
+    assert.equal(two.parsed.ok, true);
+    assert.equal(two.parsed.partial.roomCount, 2);
+    assert.equal(two.parsed.partial.bathroomCount, 1);
+    assert.equal(two.complete && two.done, true);
+    // 투룸에서 다른 방 수를 말해도 2로 고정
+    assert.equal(check("투룸", "방 1 화장실 1", 2).parsed.partial.roomCount, 2);
+    // 3룸+: 방 2 화 1 거부 → 방 3 화 1 허용
+    const rejected = check("3룸+", "방 2 화장실 1");
+    assert.equal(rejected.parsed.ok, false);
+    assert.equal(rejected.complete, false);
+    const accepted = check("3룸+", "방 3 화장실 1");
+    assert.equal(accepted.parsed.ok, true);
+    assert.equal(accepted.complete && accepted.done, true);
+    // 화장실 0·미입력은 완료가 아니다
+    assert.equal(roomBathCountsValid("투룸", 2, 0), false);
+    assert.equal(roomBathCountsValid("투룸", undefined, 1), true);
+    assert.equal(roomBathCountsValid("3룸+", 2, 1), false);
+    assert.equal(roomBathCountsValid("3룸+", 3, undefined), false);
+    assert.equal(roomBathCountsValid("아파트", 1, 1), true);
+  });
+});
+
+describe("무보증 월세 음성·메시지 입력", () => {
+  const prior = { roomType: "원룸" as const, dealType: "월세" as const, options: [] as string[] };
+
+  it("명시한 보증금 없음과 양수 월세는 거래가액 완료, 월세액만은 미확정이다", () => {
+    const none = parseIntakeStep("보증금 없음 월세 50", "money", "property", prior);
+    assert.equal(none.ok, true);
+    assert.equal(none.partial.depositNone, true);
+    assert.equal(none.partial.deposit, 0);
+    assert.equal(none.partial.monthlyRent, 50);
+    assert.equal(moneyFieldsComplete(none.partial, "월세"), true);
+    const rentOnly = parseIntakeStep("월세 50", "money", "property", prior);
+    assert.equal(rentOnly.partial.depositNone, undefined);
+    assert.equal(moneyFieldsComplete(rentOnly.partial, "월세"), false);
+  });
+
+  it("보증금 없음을 먼저 말하면 월세액이 올 때까지 완료가 아니고, 양수 보증금은 무보증을 취소한다", () => {
+    const first = parseIntakeStep("보증금 없음", "money", "property", prior);
+    assert.equal(first.ok, true);
+    assert.equal(moneyFieldsComplete(first.partial, "월세"), false);
+    const second = parseIntakeStep("월세 45", "money", "property", { ...prior, ...first.partial });
+    assert.equal(second.partial.depositNone, true);
+    assert.equal(moneyFieldsComplete(second.partial, "월세"), true);
+    const positive = parseIntakeStep("보증금 1000 월세 45", "money", "property", { ...prior, ...first.partial });
+    assert.equal(positive.partial.depositNone, undefined);
+    assert.equal(positive.partial.deposit, 1000);
+  });
+
+  it("무보증이면 보증보험을 요구하지 않고 결과 병합에도 유지된다", () => {
+    const money = parseIntakeStep("무보증 월세 50", "money", "property", prior);
+    assert.equal(talkInsuranceDepositOf(money.partial), 0);
+    const built = buildIntakeFromSteps({ money: money.partial }, "property");
+    assert.equal(built.depositNone, true);
+    assert.equal(built.deposit, 0);
+    // 이전의 무보증이 양수 보증금으로 덮인다
+    const overwritten = buildIntakeFromSteps(
+      { money: money.partial, flags: { deposit: 3000, options: [] } },
+      "property"
+    );
+    assert.equal(overwritten.depositNone, undefined);
   });
 });

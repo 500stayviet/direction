@@ -15,6 +15,7 @@ export function ManAmountInput({
   placeholder,
   hint,
   unitHint,
+  noneChip,
 }: {
   label: string;
   value: number;
@@ -24,9 +25,36 @@ export function ManAmountInput({
   placeholder?: string;
   hint?: string;
   unitHint?: string;
+  /** 명시적 `보증금 없음`(0원) 선택 상태. 칩을 누르면 선택을 해제하고 다시 입력한다 */
+  noneChip?: { label: string; onClear: () => void };
 }) {
   const [focused, setFocused] = useState(false);
   const showChip = value > 0 && !focused && !invalid;
+
+  if (noneChip && value === 0) {
+    return (
+      <Field
+        label={label}
+        required={required}
+        invalid={invalid}
+        hint={hint}
+        unitHint={unitHint}
+      >
+        <button
+          type="button"
+          onClick={noneChip.onClear}
+          data-testid="deposit-none-chip"
+          className={[
+            "flex h-[36px] min-h-[36px] w-full items-center justify-center rounded-xl px-3.5 text-[16px]",
+            controlStatusClass({ filled: true }),
+            "active:scale-95 transition-all duration-150",
+          ].join(" ")}
+        >
+          {noneChip.label}
+        </button>
+      </Field>
+    );
+  }
 
   if (showChip) {
     return (

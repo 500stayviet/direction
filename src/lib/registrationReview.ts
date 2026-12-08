@@ -22,6 +22,7 @@ import {
   formatMoveInRange,
   formatPhoneInput,
   needsJeonseInsurance,
+  insuranceDepositOf,
   onlyDigits,
 } from "@/lib/format";
 import { composeRestAddress } from "@/lib/propertyRoomNo";
@@ -67,7 +68,8 @@ export const CUSTOMER_DEPENDENCIES: DependencyMap = {
 /** 고객 `조건` 장에서 적용되는 질문 (대출 → 전세보증보험 → 주차 → 엘리베이터). 옵션은 없다. */
 export function customerConditions(
   roomType: string | undefined,
-  dealType: string | undefined
+  dealType: string | undefined,
+  deposit?: number
 ): ConditionSpec[] {
   const land = roomType === "토지";
   const landOrBuilding = land || roomType === "건물";
@@ -75,7 +77,7 @@ export function customerConditions(
   const specs: ConditionSpec[] = [];
   if (!hideLoan) {
     specs.push({ id: "loan", required: true });
-    if (needsJeonseInsurance(dealType, roomType)) {
+    if (needsJeonseInsurance(dealType, roomType, deposit)) {
       specs.push({ id: "insurance", required: true });
     }
   }
@@ -85,6 +87,19 @@ export function customerConditions(
 }
 
 const isYesNo = (v: string | undefined) => v === "유" || v === "무";
+
+const CONDITION_ROW_KEYS: readonly string[] = ["loan", "insurance", "parking", "elevator", "options"];
+
+/** 적용되지 않는 조건 행(대출·보증보험·주차·엘리베이터·옵션)을 확인 화면에서 숨긴다. */
+function withApplicableConditionRows(
+  rows: ReviewRowDef[],
+  specs: readonly ConditionSpec[]
+): ReviewRowDef[] {
+  const applicable = new Set<string>(specs.map((c) => c.id));
+  return rows.filter(
+    (r) => !CONDITION_ROW_KEYS.includes(r.key) || applicable.has(r.key)
+  );
+}
 
 export function customerConditionFilled(
   draft: CustomerFormDraft
@@ -100,7 +115,11 @@ export function customerConditionFilled(
 /** 지금 화면에 보여줄 고객 조건 질문 */
 export function visibleCustomerConditions(draft: CustomerFormDraft): ConditionId[] {
   return visibleConditions(
-    customerConditions(draft.roomType, effectiveCustomerDealType(draft)),
+    customerConditions(
+      draft.roomType,
+      effectiveCustomerDealType(draft),
+      insuranceDepositOf(draft.deposit, draft.depositTo)
+    ),
     customerConditionFilled(draft)
   );
 }
@@ -146,7 +165,11 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
   if (!land) {
     steps.push({ id: "moveIn", title: "입주 희망일은요?", fields: ["moveIn"] });
   }
-  const conditions = customerConditions(type, deal);
+  const conditions = customerConditions(
+    type,
+    deal,
+    insuranceDepositOf(draft.deposit, draft.depositTo)
+  );
   if (conditions.length > 0) {
     steps.push({
       id: "conditions",
@@ -179,8 +202,23 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       : "",
   ].filter(Boolean);
   const rent = deal === "월세" ? draft.monthlyRent || undefined : undefined;
-  const money =
-    draft.deposit > 0
+  const noDeposit = deal === "월세" && draft.depositNone && draft.deposit === 0;
+  const money = noDeposit
+    ? [
+        !draft.depositSingle && draft.depositTo > 0
+          ? `보증금 없음~${formatMoney(draft.depositTo)}`
+          : "보증금 없음",
+        rent
+          ? `월세 ${formatMoney(rent)}${
+              !draft.monthlyRentSingle && draft.monthlyRentTo > rent
+                ? `~${formatMoney(draft.monthlyRentTo)}`
+                : ""
+            }`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" / ")
+    : draft.deposit > 0
       ? formatDepositRent(
           deal,
           draft.deposit,
@@ -261,7 +299,16 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
     },
     { key: "notes", label: "메모", stepId: "memo", value: draft.notes.trim(), fieldKeys: [] }
   );
-  return rows;
+  const landOrBuilding = draft.roomType === "토지" || draft.roomType === "건물";
+  return withApplicableConditionRows(
+    // 거래 종류가 매매로 고정된 유형은 선택 항목이 아니므로 행을 숨긴다.
+    landOrBuilding ? rows.filter((r) => r.key !== "dealType") : rows,
+    customerConditions(
+      draft.roomType,
+      deal,
+      insuranceDepositOf(draft.deposit, draft.depositTo)
+    )
+  );
 }
 
 /** 신규 슬라이드 등록용 필수 검사. 평형(requireArea)을 포함한다. */
@@ -321,7 +368,7 @@ export function propertyConditions(property: Property): ConditionSpec[] {
     !land &&
     !building &&
     !hideExtras &&
-    needsJeonseInsurance(property.dealType, property.roomType)
+    needsJeonseInsurance(property.dealType, property.roomType, property.deposit)
   ) {
     specs.push({ id: "insurance", required: true });
   }
@@ -411,7 +458,17 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
   return steps;
 }
 
-export function propertyReviewRows(property: Property): ReviewRowDef[] {
+/**
+ * 신규 등록 초안 전용 옵션. `noDeposit`은 월세에서 `보증금 없음`을 명시했는지(저장하지 않는 초안 상태).
+ */
+export interface PropertyDraftOptions {
+  noDeposit?: boolean;
+}
+
+export function propertyReviewRows(
+  property: Property,
+  opts: PropertyDraftOptions = {}
+): ReviewRowDef[] {
   const building = isBuildingType(property.roomType);
   const contact = property.hasPartnerAgency
     ? [property.partnerAgency?.name, property.partnerAgency?.dong, property.partnerAgency?.phone]
@@ -436,8 +493,10 @@ export function propertyReviewRows(property: Property): ReviewRowDef[] {
     .join(" · ");
   // 월세는 보증금을 `금액` 행에 유지하고 월세액은 별도 행으로 검증한다.
   const isRent = property.dealType === "월세";
-  const money =
-    property.deposit > 0
+  const noDeposit = isRent && opts.noDeposit === true && property.deposit === 0;
+  const money = noDeposit
+    ? "보증금 없음"
+    : property.deposit > 0
       ? formatDepositRent(isRent ? "전세" : property.dealType ?? "", property.deposit)
       : "";
   const rentValue =
@@ -524,10 +583,20 @@ export function propertyReviewRows(property: Property): ReviewRowDef[] {
     { key: "buildingInfo", label: "건물 정보", stepId: "buildingInfo", value: buildingInfoSummary(property), fieldKeys: [] },
     { key: "notes", label: "메모", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] }
   );
-  return rows;
+  const fixedDeal = isLandType(property.roomType) || building;
+  return withApplicableConditionRows(
+    fixedDeal ? rows.filter((r) => r.key !== "dealType") : rows,
+    propertyConditions(property)
+  );
 }
 
 /** 신규 슬라이드 등록용 필수 검사. 평형(requireArea)을 포함한다. */
-export function propertyMissingFields(property: Property): string[] {
-  return getMissingRequiredFields(property, { requireArea: true });
+export function propertyMissingFields(
+  property: Property,
+  opts: PropertyDraftOptions = {}
+): string[] {
+  return getMissingRequiredFields(property, {
+    requireArea: true,
+    noDepositConfirmed: opts.noDeposit === true,
+  });
 }

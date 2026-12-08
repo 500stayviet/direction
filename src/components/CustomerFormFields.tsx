@@ -15,6 +15,7 @@ import {
   CUSTOMER_NEED_TOGGLE,
   needFromYesNo,
   needsJeonseInsurance,
+  insuranceDepositOf,
   yesNoFromNeed,
 } from "@/lib/format";
 import {
@@ -216,6 +217,7 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
     | "deposit"
     | "depositTo"
     | "depositSingle"
+    | "depositNone"
     | "monthlyRent"
     | "monthlyRentTo"
     | "monthlyRentSingle"
@@ -240,12 +242,33 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
     deposit,
     depositTo,
     depositSingle,
+    depositNone,
     monthlyRent,
     monthlyRentTo,
     monthlyRentSingle,
     landCategory,
     usableArea,
   } = draft;
+  const noDepositActive = effectiveDealType === "월세" && depositNone && deposit === 0;
+  // 보증금 없음 선택·해제. 무보증은 보험 대상이 아니므로 선택 시 보험 응답을 비운다.
+  const setDepositNone = (on: boolean) =>
+    onPatch(
+      on
+        ? {
+            depositNone: true,
+            deposit: 0,
+            depositTo: depositSingle ? 0 : depositTo,
+            insuranceNeeded: "",
+          }
+        : { depositNone: false }
+    );
+  // 양수 보증금을 입력하면 무보증 확정은 자동으로 해제한다.
+  const patchDeposit = (patch: Partial<CustomerFormDraft>) =>
+    onPatch(
+      typeof patch.deposit === "number" && patch.deposit > 0
+        ? { ...patch, depositNone: false }
+        : patch
+    );
 
   const showType = !part || part === "type";
   // 신규 슬라이드의 `deal` 장: 거래 종류를 먼저 보여주고, 선택하면 같은 장 아래에 금액을 표시한다.
@@ -393,6 +416,17 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                   </span>
                 ) : null}
               </p>
+              {effectiveDealType === "월세" ? (
+                <label className="flex shrink-0 items-center gap-2 active:scale-95 transition-all duration-150">
+                  <CircleCheck
+                    checked={noDepositActive}
+                    onChange={(e) => setDepositNone(e.target.checked)}
+                  />
+                  <span className="text-[14px] font-semibold text-gray-700">
+                    보증금 없음
+                  </span>
+                </label>
+              ) : null}
               <label className="flex shrink-0 items-center gap-2 active:scale-95 transition-all duration-150">
                 <CircleCheck
                   checked={depositSingle}
@@ -400,7 +434,9 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                     const on = e.target.checked;
                     onPatch({
                       depositSingle: on,
-                      ...(on && deposit ? { depositTo: deposit } : {}),
+                      ...(on && (deposit || noDepositActive)
+                        ? { depositTo: deposit }
+                        : {}),
                     });
                   }}
                 />
@@ -419,8 +455,13 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                   required
                   invalid={isInvalid("deposit")}
                   value={deposit}
+                  noneChip={
+                    noDepositActive
+                      ? { label: "보증금 없음", onClear: () => setDepositNone(false) }
+                      : undefined
+                  }
                   onChange={(next) => {
-                    onPatch({ deposit: next, depositTo: next });
+                    patchDeposit({ deposit: next, depositTo: next });
                   }}
                   placeholder="예) 1억 → 10000"
                 />
@@ -433,7 +474,12 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                     required
                     invalid={isInvalid("deposit")}
                     value={deposit}
-                    onChange={(next) => onPatch({ deposit: next })}
+                    noneChip={
+                      noDepositActive
+                        ? { label: "없음(0원)부터", onClear: () => setDepositNone(false) }
+                        : undefined
+                    }
+                    onChange={(next) => patchDeposit({ deposit: next })}
                     placeholder="예) 1억 → 10000"
                   />
                 </div>
@@ -702,6 +748,8 @@ export const CustomerFormLocationMoveInFields = memo(
 export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   roomType,
   dealType,
+  deposit,
+  depositTo,
   loanNeeded,
   insuranceNeeded,
   parkingType,
@@ -722,6 +770,8 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   insuranceNeeded: YesNoBlank;
   parkingType: YesNoBlank;
   elevatorNeeded: YesNoBlank;
+  deposit?: number;
+  depositTo?: number;
   notes: string;
   workspaceShared: boolean;
   hasTeam: boolean;
@@ -732,7 +782,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   // 신규 슬라이드 `조건` 장: 앞 질문을 마쳐야 아래에 다음 질문이 나타난다.
   const visibleIds =
     part === "conditions"
-      ? visibleConditions(customerConditions(roomType, dealType), {
+      ? visibleConditions(customerConditions(roomType, dealType, insuranceDepositOf(deposit, depositTo)), {
           loan: loanNeeded === "유" || loanNeeded === "무",
           insurance: insuranceNeeded === "유" || insuranceNeeded === "무",
           parking: parkingType === "유" || parkingType === "무",
@@ -746,7 +796,8 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
     roomType === "사무실" ||
     isCustomerLandOrBuilding(roomType);
   const showInsurance =
-    !hideLoanInsurance && needsJeonseInsurance(dealType, roomType);
+    !hideLoanInsurance &&
+    needsJeonseInsurance(dealType, roomType, insuranceDepositOf(deposit, depositTo));
 
   return (
     <div

@@ -59,6 +59,7 @@ import {
   getCustomerMoveInLabel,
   getCustomerParkingLabel,
   needsJeonseInsurance,
+  insuranceDepositOf,
   matchesBudgetSearch,
   matchesPhoneSearch,
 } from "@/lib/format";
@@ -983,7 +984,8 @@ function ScheduleDetailInner() {
                             />
                             {needsJeonseInsurance(
                               customer.dealType,
-                              customer.roomType
+                              customer.roomType,
+                              insuranceDepositOf(customer.deposit, customer.depositTo)
                             ) ? (
                             <CustomerMeta
                               label="보증보험"

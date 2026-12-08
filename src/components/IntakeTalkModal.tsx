@@ -13,9 +13,12 @@ import {
   allGuideStepsComplete,
   buildIntakeFromSteps,
   flagsStepComplete,
+  talkInsuranceDepositOf,
   flagsGuideCopy,
   formatFlagsValueLine,
   guideStepComplete,
+  talkCardLeaveCheck,
+  talkCardRecognitionDone,
   moneyFieldsComplete,
   moneyStepExample,
   dealTypeStepExample,
@@ -59,6 +62,7 @@ import {
   isTalkMicError,
   talkPrimaryKind,
   talkPrimaryLabel,
+  type TalkPrimaryKind,
   talkStepUsesFieldHold,
   looksLikeTalkJibunUtterance,
   looksLikeTalkRestAddressContinuation,
@@ -167,11 +171,14 @@ export function IntakeTalkModal({
   kind,
   onClose,
   onApply,
+  waitForNext = false,
 }: {
   open: boolean;
   kind: IntakeKind;
   onClose: () => void;
   onApply: (parsed: IntakeParseResult) => void;
+  /** 신규 등록: 인식 후 자동으로 넘기지 않고 현재 카드에서 `다음`을 기다린다 */
+  waitForNext?: boolean;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [steps, setSteps] = useState<Partial<Record<IntakeStepKey, StepRecord>>>(
@@ -211,6 +218,13 @@ export function IntakeTalkModal({
   const stepLiveRef = useRef("");
   const lastSpeechAtRef = useRef(0);
   const silenceAutoStoppedRef = useRef(false);
+  /** 신규 등록: 마이크 허용이 확인된 뒤에만 다음 카드에서 자동으로 듣기 시작한다 */
+  const autoOkRef = useRef(false);
+  const autoStartingRef = useRef(false);
+  const haltRef = useRef<() => void>(() => {});
+  const startListeningRef = useRef<() => void>(() => {});
+  const commitNotesRef = useRef<() => void>(() => {});
+  const [cardNotice, setCardNotice] = useState("");
 
   useScreenWakeLock(open && listening);
 
@@ -314,6 +328,7 @@ export function IntakeTalkModal({
 
   const scheduleFieldHoldAdvance = useCallback(() => {
     clearFieldHoldTimer();
+    if (waitForNext) return;
     if (!listeningRef.current) return;
     const idx = activeIndexRef.current;
     const key = guide[idx]?.key;
@@ -412,7 +427,7 @@ export function IntakeTalkModal({
       activeIndexRef.current = next;
       setActiveIndex(next);
     }, holdMs);
-  }, [clearFieldHoldTimer, guide, kind]);
+  }, [clearFieldHoldTimer, guide, kind, waitForNext]);
 
   useEffect(() => {
     scheduleFieldHoldRef.current = scheduleFieldHoldAdvance;
@@ -421,9 +436,11 @@ export function IntakeTalkModal({
   const applySteps = useCallback(
     (
       nextSteps: Partial<Record<IntakeStepKey, StepRecord>>,
-      nextIndex: number,
+      requestedIndex: number,
       fromIndex: number
     ) => {
+      // 신규 등록: 인식 후에도 현재 카드에 머문다. 이동은 `다음`으로만 한다.
+      const nextIndex = waitForNext ? fromIndex : requestedIndex;
       stepsRef.current = nextSteps;
       setSteps(nextSteps);
       const fromKey = guide[fromIndex]?.key;
@@ -437,9 +454,25 @@ export function IntakeTalkModal({
             );
       const flagsDone =
         fromKey === "flags" &&
-        flagsStepComplete(nextSteps.flags?.partial, resolvedDeal, resolvedRoom, kind);
+        flagsStepComplete(
+          nextSteps.flags?.partial,
+          resolvedDeal,
+          resolvedRoom,
+          kind,
+          talkInsuranceDepositOf(nextSteps.money?.partial)
+        );
       if (fromKey === "flags" && !flagsDone) {
         resetStepSpeech();
+        return;
+      }
+      if (
+        waitForNext &&
+        fromKey &&
+        talkCardRecognitionDone(kind, fromKey, nextSteps)
+      ) {
+        // 현재 카드의 값이 모두 확정됐다. 인식을 멈추고 값을 보여주며 `다음`을 기다린다.
+        clearFieldHoldTimer();
+        haltRef.current();
         return;
       }
       if (nextIndex === fromIndex) {
@@ -471,6 +504,7 @@ export function IntakeTalkModal({
       kind,
       resetStepSpeech,
       scheduleFieldHoldAdvance,
+      waitForNext,
     ]
   );
 
@@ -781,9 +815,11 @@ export function IntakeTalkModal({
 
   const stopCurrentTake = useCallback(() => {
     haltListening();
+    // 신규 등록 카드는 정지·이동으로 저장된 응답을 지우지 않는다.
+    if (waitForNext) return;
     const key = guide[activeIndexRef.current]?.key;
     if (key) clearStep(key);
-  }, [clearStep, guide, haltListening]);
+  }, [clearStep, guide, haltListening, waitForNext]);
 
   const bumpIdleTimer = useCallback(() => {
     clearIdleTimer();
@@ -795,6 +831,7 @@ export function IntakeTalkModal({
         if (idleFor >= TALK_IDLE_MS) {
           silenceAutoStoppedRef.current = true;
           haltListening();
+          if (waitForNext) commitNotesRef.current();
           setShowSilenceStop(true);
           return;
         }
@@ -802,7 +839,7 @@ export function IntakeTalkModal({
       }, 1_000);
     };
     scheduleNext();
-  }, [clearIdleTimer, haltListening]);
+  }, [clearIdleTimer, haltListening, waitForNext]);
 
   const buildRecognition = useCallback((): SpeechRec | null => {
     const rec = getSpeechRecognition();
@@ -811,6 +848,8 @@ export function IntakeTalkModal({
     rec.interimResults = true;
     rec.continuous = true;
     rec.onresult = (ev) => {
+      // 이동·정지로 끝난 인식의 늦은 이벤트가 다른 카드에 반영되지 않게 한다.
+      if (waitForNext && recRef.current !== rec) return;
       const spoken = readSpeechResultsSince(ev.results, 0);
       if (spoken.sessionFinal || spoken.live) {
         silenceAutoStoppedRef.current = false;
@@ -830,6 +869,7 @@ export function IntakeTalkModal({
           processLivePartialStepRef.current(composed);
         }
       }
+      if (waitForNext && !listeningRef.current) return;
       stepLiveRef.current = spoken.live;
       setStepLive(spoken.live);
     };
@@ -849,7 +889,11 @@ export function IntakeTalkModal({
     };
     rec.onerror = (ev) => {
       if (ev?.error === "aborted" || ev?.error === "no-speech") return;
+      if (waitForNext && recRef.current !== rec) return;
       haltListening();
+      // 오류 뒤에는 자동으로 다시 듣지 않는다.
+      autoOkRef.current = false;
+      autoStartingRef.current = false;
       setError(
         isTalkMicError(ev?.error) ? TALK_MIC_FAIL : TALK_RECOGNITION_FAIL
       );
@@ -862,6 +906,7 @@ export function IntakeTalkModal({
     resetStepSpeech,
     scheduleFieldHoldAdvance,
     guide,
+    waitForNext,
   ]);
 
   useEffect(() => {
@@ -896,7 +941,17 @@ export function IntakeTalkModal({
       ?.query({ name: "microphone" })
       .then((status) => {
         if (cancelled) return;
-        if (status.state === "denied") setError(TALK_MIC_FAIL);
+        if (status.state === "denied") {
+          setError(TALK_MIC_FAIL);
+          return;
+        }
+        if (status.state === "granted" && waitForNext) {
+          autoOkRef.current = true;
+          if (!listeningRef.current && activeIndexRef.current === 0) {
+            autoStartingRef.current = true;
+            startListeningRef.current();
+          }
+        }
       })
       .catch(() => {
         /* Safari 등 permissions 미지원 — 시작 시 오류로 안내 */
@@ -911,6 +966,7 @@ export function IntakeTalkModal({
     stopRecognition,
     clearIdleTimer,
     clearFieldHoldTimer,
+    waitForNext,
   ]);
 
   useEffect(() => {
@@ -965,6 +1021,8 @@ export function IntakeTalkModal({
     try {
       rec.start();
       listenRetryRef.current = 0;
+      if (waitForNext) autoOkRef.current = true;
+      autoStartingRef.current = false;
       setListeningBoth(true);
       bumpIdleTimer();
     } catch {
@@ -981,9 +1039,15 @@ export function IntakeTalkModal({
       listenRetryRef.current = 0;
       pendingListenRef.current = false;
       setListeningBoth(false);
-      setError(TALK_MIC_FAIL);
+      // 자동 시작이 브라우저에서 막히면 오류 없이 `말하기` 버튼으로 이어간다.
+      if (autoStartingRef.current) {
+        autoStartingRef.current = false;
+        autoOkRef.current = false;
+      } else {
+        setError(TALK_MIC_FAIL);
+      }
     }
-  }, [buildRecognition, bumpIdleTimer, clearListenRetryTimer]);
+  }, [buildRecognition, bumpIdleTimer, clearListenRetryTimer, waitForNext]);
 
   useEffect(() => {
     startFreshRef.current = startFreshRecognition;
@@ -1015,14 +1079,14 @@ export function IntakeTalkModal({
 
   const commitNotesDraft = useCallback(() => {
     const notes = notesDraftRef.current.trim();
-    setSteps((prev) => ({
-      ...prev,
-      notes: {
-        partial: { notes, options: [] },
-        display: notes,
-        complete: true,
-      },
-    }));
+    const notesRow = {
+      partial: { notes, options: [] as string[] },
+      display: notes,
+      complete: true,
+    };
+    // handleApply·continueManually가 같은 이벤트에서 stepsRef를 읽으므로 동기적으로 반영한다.
+    stepsRef.current = { ...stepsRef.current, notes: notesRow };
+    setSteps((prev) => ({ ...prev, notes: notesRow }));
     clearStepSpeechBuffer();
     resetStepSpeech();
   }, [clearStepSpeechBuffer, resetStepSpeech]);
@@ -1053,17 +1117,67 @@ export function IntakeTalkModal({
     finishTalkingRef.current = finishTalking;
   }, [finishTalking]);
 
+  useEffect(() => {
+    haltRef.current = haltListening;
+    startListeningRef.current = startListening;
+    commitNotesRef.current = () => {
+      if (
+        guide[activeIndexRef.current]?.key === "notes" &&
+        notesDraftRef.current.trim()
+      ) {
+        commitNotesDraft();
+      }
+    };
+  });
+
+  // 신규 등록: 카드가 바뀌면 안내를 지우고, 마이크 허용 뒤 미입력 카드에서는 자동으로 듣기 시작한다.
+  // 이미 응답이 있는 카드로 돌아오면 자동 재녹음하지 않는다(`다시 말하기`로 수정).
+  useEffect(() => {
+    if (!waitForNext || !open) return;
+    setCardNotice("");
+    if (!autoOkRef.current || listeningRef.current) return;
+    const key = guide[activeIndex]?.key;
+    if (!key) return;
+    const row = stepsRef.current[key];
+    if (row?.display || row?.complete) return;
+    autoStartingRef.current = true;
+    const id = window.setTimeout(() => startListeningRef.current(), 0);
+    return () => window.clearTimeout(id);
+    // 카드가 바뀔 때만 판단한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIndex, open, waitForNext]);
+
   const allComplete = allGuideStepsComplete(kind, steps);
   const currentKey = guide[activeIndex]?.key;
-  const primaryKind = talkPrimaryKind({
-    talkStarted,
-    listening,
-    currentKey,
-    allComplete,
-  });
-  const primaryLabel = talkPrimaryLabel(primaryKind);
+  const currentRowFilled = Boolean(
+    currentKey &&
+      (steps[currentKey]?.display ||
+        (currentKey === "notes" && steps.notes?.complete))
+  );
+  const primaryKind: TalkPrimaryKind = waitForNext
+    ? listening
+      ? "stop"
+      : "start"
+    : talkPrimaryKind({
+        talkStarted,
+        listening,
+        currentKey,
+        allComplete,
+      });
+  const primaryLabel = waitForNext
+    ? listening
+      ? "정지"
+      : currentRowFilled
+        ? "다시 말하기"
+        : "말하기"
+    : talkPrimaryLabel(primaryKind);
 
   const handlePrimary = () => {
+    if (waitForNext) {
+      if (listeningRef.current) settleTake();
+      else startListening();
+      return;
+    }
     if (primaryKind === "finish") {
       finishTalking();
       return;
@@ -1092,8 +1206,19 @@ export function IntakeTalkModal({
     startListening();
   };
 
+  /** 현재 카드의 인식을 확정하고 멈춘다(저장된 응답은 지우지 않는다). 메모 초안도 확정한다. */
+  const settleTake = () => {
+    clearFieldHoldTimer();
+    const live = stepLiveRef.current.trim();
+    if (listeningRef.current && live) processUtteranceRef.current(live);
+    if (listeningRef.current) haltListening();
+    stepLiveRef.current = "";
+    commitNotesRef.current();
+  };
+
   const goPrevious = () => {
     clearFieldHoldTimer();
+    if (waitForNext) settleTake();
     setActiveIndex((idx) => Math.max(0, idx - 1));
   };
 
@@ -1104,8 +1229,45 @@ export function IntakeTalkModal({
     }
   };
 
+  const goNextCard = () => {
+    settleTake();
+    const key = guide[activeIndexRef.current]?.key;
+    if (key) {
+      const check = talkCardLeaveCheck(
+        kind,
+        key,
+        stepsRef.current as Parameters<typeof talkCardLeaveCheck>[2]
+      );
+      if (!check.ok) {
+        setCardNotice(check.message);
+        return;
+      }
+    }
+    if (activeIndexRef.current >= guide.length - 1) return;
+    const next = activeIndexRef.current + 1;
+    activeIndexRef.current = next;
+    setActiveIndex(next);
+  };
+
   const handleApply = () => {
-    onApply(buildIntakeFromSteps(stepPartialsFromRecords(steps), kind));
+    if (waitForNext) settleTake();
+    const latest = waitForNext ? stepsRef.current : steps;
+    onApply(buildIntakeFromSteps(stepPartialsFromRecords(latest), kind));
+  };
+
+  /** 마이크 미지원·권한 거부·오류: 인식된 초안을 보존한 채 공통 확인 화면(직접 입력)으로 이어간다 */
+  const continueManually = () => {
+    settleTake();
+    const hasAny = Object.values(stepsRef.current).some(
+      (row) => row?.display || row?.complete
+    );
+    if (hasAny) {
+      onApply(
+        buildIntakeFromSteps(stepPartialsFromRecords(stepsRef.current), kind)
+      );
+      return;
+    }
+    onClose();
   };
 
   const hasAnyStep = Object.values(steps).some(
@@ -1224,7 +1386,57 @@ export function IntakeTalkModal({
           {error ? (
             <p className="text-center text-[12px] font-semibold text-red-400">{error}</p>
           ) : null}
-          {talkStarted ? (
+          {waitForNext && cardNotice ? (
+            <p
+              className="text-center text-[12px] font-semibold text-red-400"
+              data-testid="intake-talk-notice"
+            >
+              {cardNotice}
+            </p>
+          ) : null}
+          {waitForNext && (!speechSupported || error) ? (
+            <Button
+              variant="secondary"
+              fullWidth
+              className="!min-h-11 !py-0 !text-[14px]"
+              onClick={continueManually}
+              data-testid="intake-talk-manual"
+            >
+              직접 입력으로 이어가기
+            </Button>
+          ) : null}
+          {waitForNext ? (
+            <div className="grid grid-cols-3 items-stretch gap-1.5">
+              <button
+                type="button"
+                disabled={activeIndex === 0}
+                onClick={goPrevious}
+                className={navStepButtonClass(activeIndex === 0)}
+                data-testid="intake-talk-prev"
+              >
+                <span className="text-[12px] font-bold leading-none">&lt;</span>
+                이전
+              </button>
+              {primaryButton}
+              <button
+                type="button"
+                disabled={activeIndex >= guide.length - 1}
+                onClick={goNextCard}
+                className={navStepButtonClass(activeIndex >= guide.length - 1)}
+                data-testid="intake-talk-next"
+              >
+                {currentRowFilled || !currentKey ||
+                !talkCardLeaveCheck(
+                  kind,
+                  currentKey,
+                  steps as Parameters<typeof talkCardLeaveCheck>[2]
+                ).ok
+                  ? "다음"
+                  : "건너뛰기"}
+                <span className="text-[12px] font-bold leading-none">&gt;</span>
+              </button>
+            </div>
+          ) : talkStarted ? (
             <div className="grid grid-cols-3 items-stretch gap-1.5">
               <button
                 type="button"
@@ -1248,7 +1460,14 @@ export function IntakeTalkModal({
           ) : (
             primaryButton
           )}
-          <div className="grid grid-cols-2 gap-1.5">
+          <div
+            className={[
+              "grid gap-1.5",
+              waitForNext && activeIndex < guide.length - 1
+                ? "grid-cols-1"
+                : "grid-cols-2",
+            ].join(" ")}
+          >
             <Button
               variant="secondary"
               fullWidth
@@ -1257,20 +1476,100 @@ export function IntakeTalkModal({
             >
               취소
             </Button>
-            <Button
-              fullWidth
-              className="!min-h-11 !py-0 !text-[14px]"
-              disabled={!hasAnyStep}
-              onClick={handleApply}
-              data-testid="intake-talk-apply"
-            >
-              반영하기
-            </Button>
+            {!waitForNext || activeIndex >= guide.length - 1 ? (
+              <Button
+                fullWidth
+                className="!min-h-11 !py-0 !text-[14px]"
+                disabled={!hasAnyStep}
+                onClick={handleApply}
+                data-testid="intake-talk-apply"
+              >
+                {waitForNext ? "입력 내용 확인" : "반영하기"}
+              </Button>
+            ) : null}
           </div>
         </div>
       }
     >
-      <ul className="-mx-1 space-y-0.5 overflow-x-hidden rounded-2xl bg-gray-50 px-1 py-1">
+      {waitForNext
+        ? (() => {
+            const line = guide[activeIndex];
+            if (!line) return null;
+            const row = steps[line.key];
+            const isFlags = line.key === "flags";
+            const deal = resolveTalkDealType(
+              steps.dealType?.partial,
+              steps.money?.partial
+            );
+            const room = steps.roomType?.partial?.roomType;
+            const flagsCopy = flagsGuideCopy(
+              kind,
+              deal,
+              room,
+              talkInsuranceDepositOf(steps.money?.partial)
+            );
+            const example =
+              line.key === "money"
+                ? moneyStepExample(deal)
+                : line.key === "dealType"
+                  ? dealTypeStepExample(deal)
+                  : isFlags
+                    ? flagsCopy.example
+                    : line.example;
+            const saved = isFlags
+              ? formatFlagsValueLine(
+                  row?.partial ?? {},
+                  kind,
+                  deal,
+                  room,
+                  talkInsuranceDepositOf(steps.money?.partial)
+                ) ||
+                row?.display ||
+                ""
+              : row?.display || "";
+            const live =
+              line.key === "notes"
+                ? notesPreview.trim()
+                : line.key === "roomBath" && roomBathLivePreview
+                  ? roomBathLivePreview
+                  : composedLive.trim();
+            const shown = live || saved;
+            return (
+              <div
+                className="flex min-h-[200px] flex-col gap-3 rounded-2xl bg-gray-50 px-4 py-5"
+                data-testid={`intake-talk-card-${line.key}`}
+              >
+                <p
+                  className="text-[12px] font-bold text-blue-700"
+                  data-testid="intake-talk-progress"
+                >
+                  {activeIndex + 1}/{guide.length}
+                </p>
+                <p className="text-[20px] font-bold leading-snug text-gray-900">
+                  {isFlags ? flagsCopy.name : line.name}
+                </p>
+                {example ? (
+                  <p className="text-[13px] font-medium text-gray-500">
+                    예) {example}
+                  </p>
+                ) : null}
+                <p
+                  className={[
+                    "min-h-[2.5rem] whitespace-pre-wrap break-words text-[17px] font-semibold leading-snug",
+                    live ? "text-blue-700" : saved ? "text-green-700" : "text-gray-400",
+                  ].join(" ")}
+                  data-testid="intake-talk-card-value"
+                >
+                  {shown || "마이크 버튼을 눌러 말해 주세요."}
+                </p>
+              </div>
+            );
+          })()
+        : null}
+      <ul
+        hidden={waitForNext}
+        className="-mx-1 space-y-0.5 overflow-x-hidden rounded-2xl bg-gray-50 px-1 py-1"
+      >
         {guide.map((line, index) => {
           const row = steps[line.key];
           const isFlags = line.key === "flags";
@@ -1279,7 +1578,12 @@ export function IntakeTalkModal({
             steps.money?.partial
           );
           const resolvedRoom = steps.roomType?.partial?.roomType;
-          const flagsCopy = flagsGuideCopy(kind, resolvedDeal, resolvedRoom);
+          const flagsCopy = flagsGuideCopy(
+            kind,
+            resolvedDeal,
+            resolvedRoom,
+            talkInsuranceDepositOf(steps.money?.partial)
+          );
           const stepExample =
             line.key === "money"
               ? moneyStepExample(resolvedDeal)
@@ -1293,7 +1597,8 @@ export function IntakeTalkModal({
                 row?.partial ?? {},
                 kind,
                 resolvedDeal,
-                resolvedRoom
+                resolvedRoom,
+                talkInsuranceDepositOf(steps.money?.partial)
               )
             : "";
           const rowDisplay = isFlags
@@ -1301,7 +1606,13 @@ export function IntakeTalkModal({
             : row?.display || "";
           const hasEnteredValue = Boolean(rowDisplay);
           const filled = isFlags
-            ? flagsStepComplete(row?.partial, resolvedDeal, resolvedRoom, kind)
+            ? flagsStepComplete(
+                row?.partial,
+                resolvedDeal,
+                resolvedRoom,
+                kind,
+                talkInsuranceDepositOf(steps.money?.partial)
+              )
             : line.key === "roomBath"
               ? guideStepComplete("roomBath", row, steps)
               : hasEnteredValue ||

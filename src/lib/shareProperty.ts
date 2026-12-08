@@ -140,7 +140,7 @@ export function buildPropertyShareText(
 
     if (showResidential) {
       lines.push(`대출: ${property.loanAvailable === "유" ? "가능" : "불가"}`);
-      if (needsJeonseInsurance(property.dealType, property.roomType)) {
+      if (needsJeonseInsurance(property.dealType, property.roomType, property.deposit)) {
         const insuranceOn = isInsuranceJoined(property.insuranceType);
         lines.push(
           `보증보험: ${

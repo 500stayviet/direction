@@ -4,6 +4,8 @@ import { usePathname } from "next/navigation";
 import { AuthGate } from "@/components/AuthGate";
 import { AccountSuspendedGate } from "@/components/AccountSuspendedGate";
 import { BottomTabBar } from "@/components/BottomTabBar";
+import { USE_STEP_REGISTRATION } from "@/lib/registrationFlag";
+import { needsStickySavePadding } from "@/lib/stickySavePath";
 import { AdConsentNotice } from "@/components/ads/AdConsentNotice";
 import { EntityListWarmup } from "@/components/EntityListWarmup";
 import { EntityRealtimeSync } from "@/components/EntityRealtimeSync";
@@ -22,18 +24,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isAdmin ||
     (pathname.startsWith("/navi/") && pathname !== "/navi");
   // 하단 고정 CTA가 있는 화면 (스크롤 여유)
-  const stickySave =
-    pathname === "/signup" ||
-    pathname === "/schedules/new" ||
-    pathname === "/customers" ||
-    pathname === "/customers/new" ||
-    pathname === "/properties" ||
-    pathname === "/properties/new" ||
-    pathname === "/navi" ||
-    pathname === "/account/edit" ||
-    /^\/customers\/[^/]+$/.test(pathname) ||
-    /^\/properties\/[^/]+$/.test(pathname) ||
-    /^\/schedules\/[^/]+$/.test(pathname);
+  const stickySave = needsStickySavePadding(pathname, USE_STEP_REGISTRATION);
 
   return (
     <div className="min-h-dvh bg-[#F9FAFB] text-gray-900">

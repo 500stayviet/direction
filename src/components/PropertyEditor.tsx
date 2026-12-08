@@ -165,6 +165,8 @@ interface PropertyEditorProps {
   focusField?: PropertyFieldKey;
   /** false면 동 필수 제외 (방문 일정). 기본 true */
   requireDong?: boolean;
+  /** 신규 슬라이드 검증 기준(평형·화장실·월세 필수) */
+  requireArea?: boolean;
   /** 전체 매물 수 — 제목 탭으로 순서 변경할 때 사용 */
   propertyCount?: number;
   /** 순서 변경 모달에 보여줄 전체 매물 목록 */
@@ -177,6 +179,12 @@ interface PropertyEditorProps {
   enableIntake?: boolean;
   /** 매물리스트에서 불러온 직후 — 빠진 필수 칸 빨간 테두리 */
   highlightLoaded?: boolean;
+  /**
+   * 월세에서 `보증금 없음`을 명시했는지(저장하지 않는 초안 상태).
+   * onNoDepositChange와 함께 주면 부모가 상태를 소유하고, 없으면 에디터가 자체 상태를 쓴다.
+   */
+  noDeposit?: boolean;
+  onNoDepositChange?: (next: boolean) => void;
 }
 
 export function PropertyEditor({
@@ -195,10 +203,13 @@ export function PropertyEditor({
   validationActive = false,
   focusField,
   requireDong = true,
+  requireArea = false,
   propertyCount,
   allProperties,
   onSwapWith,
   highlightLoaded = false,
+  noDeposit: noDepositProp,
+  onNoDepositChange,
 }: PropertyEditorProps) {
   const fieldRefs = useRef<Partial<Record<PropertyFieldKey, HTMLDivElement | null>>>(
     {}
@@ -206,6 +217,22 @@ export function PropertyEditor({
   const [moveOpen, setMoveOpen] = useState(false);
   const [optionsAnswer, setOptionsAnswer] = useState<OptionsAnswer>("");
   const [lockHintOpen, setLockHintOpen] = useState(false);
+  // 저장된 무보증 월세(보증금 0 + 월세액)는 다시 편집할 때 명시한 값으로 본다. 초기 0·공란은 미입력.
+  const [localNoDeposit, setLocalNoDeposit] = useState(
+    () =>
+      property.dealType === "월세" &&
+      property.deposit === 0 &&
+      (property.monthlyRent ?? 0) > 0
+  );
+  const noDepositControlled = onNoDepositChange !== undefined;
+  const noDepositOn =
+    (noDepositControlled ? noDepositProp === true : localNoDeposit) &&
+    property.dealType === "월세" &&
+    property.deposit === 0;
+  const setNoDeposit = (next: boolean) => {
+    if (noDepositControlled) onNoDepositChange?.(next);
+    else setLocalNoDeposit(next);
+  };
   const lockedListedId = property.listedFromId?.trim() || "";
   const [roomTypeOpen, setRoomTypeOpen] = useState(false);
   const hasFloorPw = Boolean(property.floorPassword?.trim());
@@ -233,7 +260,9 @@ export function PropertyEditor({
       ...empty,
       id: property.id,
     });
-  }, [onChange, property.id]);
+    setNoDeposit(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onChange, property.id, noDepositControlled, onNoDepositChange]);
 
   const applyIntakeParsed = useCallback(
     (parsed: import("@/lib/intakeParse").IntakeParseResult) => {
@@ -241,9 +270,13 @@ export function PropertyEditor({
         const next = applyIntakeToProperty(propertyRef.current, parsed);
         if (!hasTeam) next.workspaceShared = false;
         onChange(next);
+        // 명시한 무보증은 켜고, 양수 보증금이 들어오면 끈다. 월세액만 말한 경우는 그대로 둔다.
+        if (parsed.depositNone) setNoDeposit(true);
+        else if ((next.deposit ?? 0) > 0 || next.dealType !== "월세") setNoDeposit(false);
       });
     },
-    [hasTeam, onChange]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hasTeam, onChange, noDepositControlled, onNoDepositChange]
   );
 
   const intake = useIntakeApply({
@@ -255,6 +288,7 @@ export function PropertyEditor({
         onlyDigits(property.landlordPhone ?? "").length >= 9 ||
         (property.notes ?? "").trim() ||
         (property.deposit ?? 0) > 0 ||
+        noDepositOn ||
         (property.roomNo ?? "").trim() ||
         (property.buildingName ?? "").trim() ||
         !isPlaceholderAddress(property.address ?? "")
@@ -282,6 +316,13 @@ export function PropertyEditor({
     if (isBuildingType(next.roomType) || isLandType(next.roomType)) {
       next.dealType = "매매";
     }
+    // 거래 유형이 바뀌거나 양수 보증금을 입력하면 무보증 확정은 해제한다.
+    if (
+      noDepositOn &&
+      (property.dealType !== next.dealType || (next.deposit ?? 0) > 0)
+    ) {
+      setNoDeposit(false);
+    }
     if (property.dealType !== next.dealType) {
       const money = applyDealTypeToMoney(
         property.dealType,
@@ -295,7 +336,7 @@ export function PropertyEditor({
       );
       next.deposit = money.deposit;
       next.monthlyRent = money.monthlyRent;
-      if (!needsJeonseInsurance(next.dealType, next.roomType)) {
+      if (!needsJeonseInsurance(next.dealType, next.roomType, next.deposit)) {
         next.insuranceType = undefined;
       }
       if (!needsMaintenanceFee(next.dealType, next.roomType)) {
@@ -340,7 +381,11 @@ export function PropertyEditor({
 
   const missingFields =
     validationActive || showMissing
-      ? getMissingRequiredFields(property, { requireDong })
+      ? getMissingRequiredFields(property, {
+          requireDong,
+          requireArea,
+          noDepositConfirmed: noDepositOn,
+        })
       : [];
   const isInvalid = (key: PropertyFieldKey) => missingFields.includes(key);
 
@@ -1084,10 +1129,33 @@ export function PropertyEditor({
               }
               invalid={isInvalid("deposit")}
               value={property.deposit || 0}
+              noneChip={
+                noDepositOn && property.dealType === "월세"
+                  ? { label: "보증금 없음", onClear: () => setNoDeposit(false) }
+                  : undefined
+              }
               onChange={(deposit) => update({ deposit })}
               placeholder="예) 1억 → 10000"
               required
             />
+            {property.dealType === "월세" && !isBuilding && !isLand ? (
+              <label className="mt-1.5 flex items-center gap-2 active:scale-95 transition-all duration-150">
+                <CircleCheck
+                  checked={noDepositOn}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      update({ deposit: 0, insuranceType: undefined });
+                      setNoDeposit(true);
+                    } else {
+                      setNoDeposit(false);
+                    }
+                  }}
+                />
+                <span className="text-[14px] font-semibold text-gray-700">
+                  보증금 없음
+                </span>
+              </label>
+            ) : null}
           </div>
           {property.dealType === "월세" && !isBuilding && !isLand && (
             <div ref={setFieldRef("monthlyRent")}>
@@ -1498,7 +1566,7 @@ export function PropertyEditor({
             </div>
           )}
           {!hideResidentialExtras && cond("insurance") &&
-            needsJeonseInsurance(property.dealType, property.roomType) && (
+            needsJeonseInsurance(property.dealType, property.roomType, property.deposit) && (
             <div ref={setFieldRef("insurance")} className={slide ? "order-2" : undefined}>
               <OptionToggle
                 label="전세보증보험 가입 가능 여부"

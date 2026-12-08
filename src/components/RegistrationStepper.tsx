@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
-import { StickyActionBar } from "@/components/StickyActionBar";
 import { INTAKE_STACK_BUTTON_CLASS } from "@/components/IntakeSourceBar";
 import { stepCounter, type ReviewRow } from "@/lib/registrationFlow";
 
@@ -32,6 +31,8 @@ interface RegistrationStepperProps {
    * silent면 자동 진행 확인용이므로 `입력 필요` 표시를 켜지 않는다.
    */
   validateStep: (stepId: string, silent?: boolean) => string | null;
+  /** 현재 보이는 슬라이드가 바뀔 때(확인·시작 화면은 null) 호출한다. 오류 표시 정리용 */
+  onStepChange?: (stepId: string | null) => void;
   /** 첫 슬라이드에서 `이전`으로 입력 방법 화면에 돌아갈 때 초안·검증·재선택 상태를 초기화 */
   onBackToStart?: () => void;
   /** 슬라이드를 확인하고 넘어갈 때 호출 */
@@ -45,6 +46,8 @@ interface RegistrationStepperProps {
    * `다음`과 같은 검증을 거쳐 진행한다. 금액·주소처럼 입력을 마쳐야 하는 단계는 요청하지 않는다.
    */
   advanceRequest?: { stepId: string; nonce: number } | null;
+  /** 메시지·대화·사진 입력이 초안에 반영된 뒤 nonce를 올리면 공통 확인 화면으로 이동 */
+  reviewRequest?: { nonce: number } | null;
   saving?: boolean;
   registerLabel: string;
 }
@@ -62,12 +65,14 @@ export function RegistrationStepper({
   hasContent,
   intakeSource,
   validateStep,
+  onStepChange,
   onBackToStart,
   onStepConfirmed,
   onRegister,
   onCancelRequest,
   jumpTo,
   advanceRequest,
+  reviewRequest,
   saving = false,
   registerLabel,
 }: RegistrationStepperProps) {
@@ -75,6 +80,7 @@ export function RegistrationStepper({
   const [warn, setWarn] = useState<string | null>(null);
   const lastJump = useRef(0);
   const lastAdvance = useRef(0);
+  const lastReview = useRef(0);
   const goNextRef = useRef<(() => void) | null>(null);
   const phaseStepId = phase.kind === "step" ? phase.id : null;
   const phaseStepMissing =
@@ -92,10 +98,23 @@ export function RegistrationStepper({
   }, [jumpTo]);
 
   useEffect(() => {
+    onStepChange?.(phaseStepId);
+    // 슬라이드가 바뀔 때만 알린다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phaseStepId]);
+
+  useEffect(() => {
     if (!advanceRequest || advanceRequest.nonce === lastAdvance.current) return;
     lastAdvance.current = advanceRequest.nonce;
     if (phaseStepId === advanceRequest.stepId) goNextRef.current?.();
   }, [advanceRequest, phaseStepId]);
+
+  useEffect(() => {
+    if (!reviewRequest || reviewRequest.nonce === lastReview.current) return;
+    lastReview.current = reviewRequest.nonce;
+    setWarn(null);
+    setPhase({ kind: "review" });
+  }, [reviewRequest]);
 
   // 선택 결과로 현재 슬라이드가 적용 대상에서 빠지면 확인 화면으로 돌아간다.
   useEffect(() => {
@@ -124,7 +143,7 @@ export function RegistrationStepper({
 
   if (phase.kind === "method") {
     return (
-      <div className="space-y-3 pb-6">
+      <div className="space-y-3">
         <button
           type="button"
           className={INTAKE_STACK_BUTTON_CLASS}
@@ -190,7 +209,7 @@ export function RegistrationStepper({
       else setPhase({ kind: "step", id: steps[idx - 1].id, fromReview: false });
     };
     return (
-      <div className="pb-28">
+      <div>
         {cancelButton}
         <Card className="relative mt-1 space-y-4 !p-4">
           {counter ? (
@@ -203,7 +222,8 @@ export function RegistrationStepper({
           </h2>
           <div key={step.id}>{step.render()}</div>
         </Card>
-        <StickyActionBar>
+        {/* 버튼은 현재 입력 바로 아래에 두어 순차 입력과 함께 아래로 내려간다 */}
+        <div className="mt-3">
           <div className="grid grid-cols-2 gap-2">
             <Button variant="secondary" size="lg" onClick={goPrev}>
               {phase.fromReview ? "취소" : "이전"}
@@ -212,7 +232,7 @@ export function RegistrationStepper({
               {phase.fromReview ? "수정 완료" : "다음"}
             </Button>
           </div>
-        </StickyActionBar>
+        </div>
         <RequiredFieldWarnModal
           open={warn !== null}
           message={warn ?? ""}
@@ -223,7 +243,7 @@ export function RegistrationStepper({
   }
 
   return (
-    <div className="pb-28">
+    <div>
       {cancelButton}
       <h2 className="mb-2 mt-1 text-[20px] font-extrabold text-gray-900">
         입력 내용 확인
@@ -237,14 +257,14 @@ export function RegistrationStepper({
             onClick={() =>
               setPhase({ kind: "step", id: row.stepId, fromReview: true, rowKey: row.key })
             }
-            className="flex min-h-[52px] w-full items-center justify-between gap-3 px-4 py-3 text-left active:bg-gray-50"
+            className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2 text-left active:bg-gray-50"
           >
-            <span className="shrink-0 text-[14px] font-semibold text-gray-500">
+            <span className="shrink-0 text-[13px] font-semibold leading-tight text-gray-500">
               {row.label}
             </span>
             <span
               className={[
-                "min-w-0 break-words text-right text-[15px] font-semibold",
+                "min-w-0 break-words text-right text-[14px] font-semibold leading-snug",
                 row.status === "required" || row.status === "reselect"
                   ? "text-red-500"
                   : row.status === "optional"
@@ -256,7 +276,7 @@ export function RegistrationStepper({
                 <>
                   {row.value}
                   {row.status === "reselect" ? (
-                    <span className="block text-[12px]">{STATUS_TEXT.reselect}</span>
+                    <span className="block text-[11px] leading-tight">{STATUS_TEXT.reselect}</span>
                   ) : null}
                 </>
               ) : (
@@ -266,11 +286,11 @@ export function RegistrationStepper({
           </button>
         ))}
       </Card>
-      <StickyActionBar>
+      <div className="mt-3">
         <Button fullWidth size="lg" onClick={onRegister} disabled={saving}>
           {registerLabel}
         </Button>
-      </StickyActionBar>
+      </div>
     </div>
   );
 }

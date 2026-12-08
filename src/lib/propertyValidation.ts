@@ -36,6 +36,11 @@ export interface ValidationOptions {
   requireDong?: boolean;
   /** true면 평형(및 화장실 수)과 월세 매물의 월세액을 필수로 본다. 신규 단계형 등록 전용 */
   requireArea?: boolean;
+  /**
+   * 월세 매물에서 사용자가 `보증금 없음`(또는 0원)을 명시했는지. 초안 상태이며 DB에는 저장하지 않는다.
+   * true여도 보증금이 정확히 0인 월세에만 적용하고, 그때는 양수 월세액을 필수로 본다.
+   */
+  noDepositConfirmed?: boolean;
 }
 
 export interface PropertyValidationIssue {
@@ -158,9 +163,12 @@ export function getMissingRequiredFields(
   }
   if (!property.dealType) missing.push("dealType");
 
-  if (!property.deposit || property.deposit <= 0) missing.push("deposit");
+  const noDeposit = isConfirmedNoDepositRental(property, options);
+  if (!noDeposit && (!property.deposit || property.deposit <= 0)) {
+    missing.push("deposit");
+  }
   if (
-    options?.requireArea &&
+    (options?.requireArea || noDeposit) &&
     property.dealType === "월세" &&
     !isBuildingType(property.roomType) &&
     !isLandType(property.roomType) &&
@@ -196,7 +204,7 @@ export function getMissingRequiredFields(
     }
     if (!isBuilding && !skipsResidentialExtras(property.roomType)) {
       if (
-        needsJeonseInsurance(property.dealType, property.roomType) &&
+        needsJeonseInsurance(property.dealType, property.roomType, property.deposit) &&
         property.insuranceType !== "유" &&
         property.insuranceType !== "무"
       ) {
@@ -229,6 +237,34 @@ export function getFieldErrorMessage(
   property: Property
 ): string {
   return FIELD_MESSAGES[field](property);
+}
+
+/** 명시적 무보증 월세(보증금 정확히 0 + 확정 표시)인지. 초기값 0·공란은 해당하지 않는다. */
+export function isConfirmedNoDepositRental(
+  property: Pick<Property, "dealType" | "roomType" | "deposit">,
+  options?: Pick<ValidationOptions, "noDepositConfirmed">
+): boolean {
+  return (
+    options?.noDepositConfirmed === true &&
+    property.dealType === "월세" &&
+    property.deposit === 0 &&
+    !isBuildingType(property.roomType) &&
+    !isLandType(property.roomType)
+  );
+}
+
+/**
+ * 저장된 무보증 월세(보증금 0 + 양수 월세액)인지. 기존 기록·복구 폼을 다시 편집할 때 확정 상태의 초기값으로 쓴다.
+ * 새 초안의 초기 0·공란(월세액 없음)은 해당하지 않는다.
+ */
+export function isSavedNoDepositRental(
+  property: Pick<Property, "dealType" | "deposit" | "monthlyRent">
+): boolean {
+  return (
+    property.dealType === "월세" &&
+    property.deposit === 0 &&
+    (property.monthlyRent ?? 0) > 0
+  );
 }
 
 /** 매물 필수값 검사. 통과 시 null, 실패 시 안내 문구 */

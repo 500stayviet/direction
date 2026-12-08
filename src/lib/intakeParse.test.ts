@@ -1558,7 +1558,7 @@ describe("parseIntakeText", () => {
     assert.equal(clearDate.moveInFrom, "2026-04-22");
   });
 
-  it("월세 매물은 파싱된 보증보험을 칸에 넣지 않는다", () => {
+  it("보증금 있는 월세 매물은 파싱된 보증보험을 칸에 넣는다", () => {
     const parsed = parseIntakeText(
       "원룸 월세 1000/50 암사동 대출 유 전세보증보험 유 주차 유",
       "property"
@@ -1566,7 +1566,12 @@ describe("parseIntakeText", () => {
     assert.equal(parsed.insurance, "유");
     const next = applyIntakeToProperty(createEmptyProperty(), parsed);
     assert.equal(next.dealType, "월세");
-    assert.equal(next.insuranceType, undefined);
+    assert.equal(next.insuranceType, "유");
+    const noDeposit = applyIntakeToProperty(createEmptyProperty(), {
+      ...parsed,
+      deposit: 0,
+    });
+    assert.equal(noDeposit.insuranceType, undefined);
 
     const jeonse = applyIntakeToProperty(
       createEmptyProperty(),

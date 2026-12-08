@@ -12,6 +12,7 @@ import {
 import {
   formatPhoneInput,
   needsJeonseInsurance,
+  insuranceDepositOf,
   onlyDigits,
   resolveCustomerLoanNeeded,
 } from "@/lib/format";
@@ -34,6 +35,11 @@ export type CustomerFormDraft = {
   deposit: number;
   depositTo: number;
   depositSingle: boolean;
+  /**
+   * 월세에서 `보증금 없음`(최소 0원)을 명시했는지. 초안 전용이며 DB에는 저장하지 않는다.
+   * 초기값 0·공란은 미입력이므로 false로 둔다.
+   */
+  depositNone: boolean;
   monthlyRent: number;
   monthlyRentTo: number;
   monthlyRentSingle: boolean;
@@ -140,6 +146,8 @@ export function createCustomerFormDraft(
       initial?.deposit,
       initial?.depositTo
     ),
+    // 저장된 무보증 월세(보증금 0)는 다시 편집할 때 명시한 값으로 본다.
+    depositNone: initial?.dealType === "월세" && initial.deposit === 0,
     monthlyRent,
     monthlyRentTo: initial?.monthlyRentTo ?? initial?.monthlyRent ?? 0,
     monthlyRentSingle: initialMoneySingle(
@@ -155,7 +163,11 @@ export function createCustomerFormDraft(
     moveInSingle: clearMoveIn ? false : initialMoveInSingle(initial),
     loanNeeded: initial ? resolveCustomerLoanNeeded(initial) : "",
     parkingType: initialYesNo(initial?.parkingType, Boolean(initial)),
-    insuranceNeeded: initialYesNo(initial?.insuranceNeeded, Boolean(initial)),
+    // 기존 월세 고객의 보험 미입력은 `무`로 자동 확정하지 않고 미확인으로 둔다.
+    insuranceNeeded: initialYesNo(
+      initial?.insuranceNeeded,
+      Boolean(initial) && initial?.dealType !== "월세"
+    ),
     elevatorNeeded: initialYesNo(initial?.elevatorNeeded, Boolean(initial)),
     notes: initial?.notes ?? "",
     landCategory: initial?.landCategory ?? "",
@@ -172,6 +184,7 @@ export function customerFormHasContent(draft: CustomerFormDraft): boolean {
       onlyDigits(draft.phone).length >= 7 ||
       draft.notes.trim() ||
       draft.deposit > 0 ||
+      draft.depositNone ||
       draft.preferredDongs.length > 0
   );
 }
@@ -193,16 +206,45 @@ export function applyCustomerDealType(
     ...draft,
     dealType: next,
     nonOccupancy: next !== "매매" ? false : draft.nonOccupancy,
-    insuranceNeeded: needsJeonseInsurance(next, draft.roomType)
+    insuranceNeeded: needsJeonseInsurance(
+      next,
+      draft.roomType,
+      // 월세로 바뀌며 금액이 비면 미확정으로 보고 기존 보험값을 유지한다
+      next === "월세" && insuranceDepositOf(money.deposit, money.depositTo) <= 0
+        ? undefined
+        : insuranceDepositOf(money.deposit, money.depositTo)
+    )
       ? draft.insuranceNeeded
       : "",
     deposit: money.deposit,
     depositTo: money.depositTo,
+    // 거래 유형을 바꾸면 무보증 확정은 다시 선택하게 한다(월세 유지이고 보증금이 그대로 0일 때만 유지).
+    depositNone:
+      next === "월세" && prev === "월세" && draft.depositNone && money.deposit === 0,
     monthlyRent: money.monthlyRent,
     monthlyRentTo: money.monthlyRentTo,
     ...(isDealMoneyCleared(money)
       ? { depositSingle: true, monthlyRentSingle: true }
       : {}),
+  };
+}
+
+/**
+ * `보증금 없음` 선택·해제. 선택하면 보증금을 명시적 0원으로 두고 보험 응답은 비운다(무보증은 보험 대상이 아님).
+ * 해제하면 확정 상태만 지워 다시 미입력으로 돌아간다.
+ */
+export function applyCustomerDepositNone(
+  draft: CustomerFormDraft,
+  on: boolean
+): CustomerFormDraft {
+  if (!on) return { ...draft, depositNone: false };
+  if (draft.dealType !== "월세") return draft;
+  return {
+    ...draft,
+    depositNone: true,
+    deposit: 0,
+    depositTo: draft.depositSingle ? 0 : draft.depositTo,
+    insuranceNeeded: "",
   };
 }
 
@@ -219,6 +261,20 @@ export function applyCustomerRoomType(
   ) {
     nextDraft.loanNeeded = "무";
     nextDraft.insuranceNeeded = "";
+  }
+  // 비대상 유형에서 내부 기본값으로 들어간 대출·주차 `무`는 사용자의 답이 아니므로,
+  // 다시 적용되는 유형으로 돌아오면 미선택으로 되돌려 재선택하게 한다.
+  const hidesLoan = (t: string) =>
+    t === "상가" || t === "사무실" || t === "토지" || t === "건물";
+  if (hidesLoan(draft.roomType) && !hidesLoan(next)) {
+    nextDraft.loanNeeded = "";
+  }
+  if (
+    (draft.roomType === "토지" || draft.roomType === "건물") &&
+    next !== "토지" &&
+    next !== "건물"
+  ) {
+    nextDraft.parkingType = "";
   }
   if (next === "토지" || next === "건물") {
     nextDraft = applyCustomerDealType(nextDraft, "매매");

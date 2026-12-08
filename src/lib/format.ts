@@ -466,12 +466,62 @@ export function needsLoanFlag(roomType?: string | null): boolean {
   return !skipsResidentialExtras(roomType) && roomType !== "토지";
 }
 
-/** 전세만, 그리고 상가·사무실이 아닐 때만 전세보증보험 칸을 쓴다 */
+/**
+ * 전세, 그리고 보증금이 양수인 주거 월세·반전세에 보증보험 칸을 쓴다.
+ * 매매·무보증 월세·상가·사무실·토지·건물은 제외.
+ * deposit이 undefined/null(금액 미확정)이면 월세를 비적용으로 단정하지 않는다.
+ */
 export function needsJeonseInsurance(
   dealType?: string | null,
-  roomType?: string | null
+  roomType?: string | null,
+  deposit?: number | null
 ): boolean {
-  return dealType === "전세" && needsLoanFlag(roomType);
+  if (!needsLoanFlag(roomType) || roomType === "건물") return false;
+  if (dealType === "전세") return true;
+  if (dealType === "월세") {
+    if (deposit === undefined || deposit === null) return true;
+    return deposit > 0;
+  }
+  return false;
+}
+
+/**
+ * 인테이크 반영용 판정 입력.
+ * - 거래 종류 미선택이거나, 월세인데 보증금이 아직 양수가 아니면 금액 미확정으로 보아
+ *   먼저 들어온 보험 응답을 보존한다(월세액만 있거나 초안의 초기 0은 무보증 확정이 아니다).
+ * - 이번 파싱 결과에서 보증금 0이 명시된 경우에만 무보증(0)으로 확정한다.
+ * 반환 undefined는 "미확정"이다.
+ */
+export function intakeInsuranceDeposit(
+  dealType: string | null | undefined,
+  deposit: number,
+  explicitNoDeposit = false
+): number | undefined {
+  if (dealType === "월세" && deposit <= 0) return explicitNoDeposit ? 0 : undefined;
+  return deposit;
+}
+
+/** 인테이크 보험 판정: 거래 종류 미선택은 미확정으로 적용 가능 상태로 본다 */
+export function intakeInsuranceApplies(
+  dealType: string | null | undefined,
+  roomType: string | null | undefined,
+  deposit: number,
+  explicitNoDeposit = false
+): boolean {
+  if (!dealType) return needsLoanFlag(roomType) && roomType !== "건물";
+  return needsJeonseInsurance(
+    dealType,
+    roomType,
+    intakeInsuranceDeposit(dealType, deposit, explicitNoDeposit)
+  );
+}
+
+/** 고객 희망 보증금(단일/범위) 중 큰 값 — 보험 적용 판정용 */
+export function insuranceDepositOf(
+  deposit?: number | null,
+  depositTo?: number | null
+): number {
+  return Math.max(deposit ?? 0, depositTo ?? 0);
 }
 
 export const AVAIL_TOGGLE = ["가능", "불가"] as const;

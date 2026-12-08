@@ -628,7 +628,7 @@ export function PropertyBrief({
           />
           ) : null}
           {showResidentialExtras &&
-          needsJeonseInsurance(property.dealType, property.roomType) &&
+          needsJeonseInsurance(property.dealType, property.roomType, property.deposit) &&
           (!omitEmpty ||
             property.insuranceType === "유" ||
             property.insuranceType === "무") ? (

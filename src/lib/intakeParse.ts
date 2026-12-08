@@ -11,7 +11,8 @@ import {
   formatMoveInRange,
   formatPhoneInput,
   isTalkPhoneComplete,
-  needsJeonseInsurance,
+  insuranceDepositOf,
+  intakeInsuranceApplies,
   needsLoanFlag,
   toKrPhoneDigits,
 } from "@/lib/format";
@@ -57,6 +58,8 @@ export type IntakeParseResult = {
   dealType?: DealType;
   deposit?: number;
   depositTo?: number;
+  /** 월세에서 `보증금 없음`·`무보증`·보증금 0원을 명시했다. 월세액만 말한 경우는 해당하지 않는다 */
+  depositNone?: boolean;
   monthlyRent?: number;
   monthlyRentTo?: number;
   maintenanceFee?: number;
@@ -1512,6 +1515,13 @@ function findLabeledMonthlyRent(
     return m;
   }
   return null;
+}
+
+/** `보증금 없음`·`무보증`·`보증금 0(원)`처럼 무보증을 명시한 표현인지 */
+export function hasExplicitNoDeposit(text: string): boolean {
+  return /(?:무\s*보증|보증금\s*(?:은|이|도)?\s*(?:없(?:음|이|어|고|는|다|어요)|무|0\s*원?(?![\d.]|\s*[억만천])|영\s*원))/.test(
+    text
+  );
 }
 
 function parseMoneyManwon(
@@ -3299,6 +3309,16 @@ export function parseIntakeText(
     }
     if (!result.dealType || money.twoPartSlash) result.dealType = "월세";
   }
+  if (
+    (result.monthlyRent || result.dealType === "월세") &&
+    !(money.deposit && money.deposit > 0) &&
+    (result.dealType === undefined || result.dealType === "월세") &&
+    hasExplicitNoDeposit(moneyText)
+  ) {
+    result.deposit = 0;
+    result.depositNone = true;
+    result.dealType = "월세";
+  }
   if (kind === "property") {
     if (money.maintenanceFee) {
       result.maintenanceFee = money.maintenanceFee;
@@ -3483,11 +3503,16 @@ export function applyIntakeToProperty(
   }
   if (parsed.dealType) next.dealType = parsed.dealType;
   if (parsed.deposit && parsed.deposit > 0) next.deposit = parsed.deposit;
+  if (parsed.depositNone === true && !(parsed.deposit && parsed.deposit > 0)) {
+    // 명시한 무보증 월세만 보증금 0을 확정한다. 확정 표시는 호출부의 초안 상태로 따로 관리한다.
+    next.deposit = 0;
+    next.dealType = "월세";
+  }
   if (parsed.monthlyRent && parsed.monthlyRent > 0) {
     next.monthlyRent = parsed.monthlyRent;
     if (!parsed.dealType) next.dealType = "월세";
   }
-  if (!needsJeonseInsurance(next.dealType, next.roomType)) {
+  if (!intakeInsuranceApplies(next.dealType, next.roomType, next.deposit ?? 0, parsed.deposit === 0 || parsed.depositNone === true)) {
     next.insuranceType = undefined;
   }
   if (!needsLoanFlag(next.roomType)) {
@@ -3543,7 +3568,7 @@ export function applyIntakeToProperty(
   if (parsed.loan && needsLoanFlag(next.roomType)) {
     next.loanAvailable = parsed.loan as ParkingType;
   }
-  if (parsed.insurance && needsJeonseInsurance(next.dealType, next.roomType)) {
+  if (parsed.insurance && intakeInsuranceApplies(next.dealType, next.roomType, next.deposit ?? 0, parsed.deposit === 0)) {
     next.insuranceType = parsed.insurance;
   }
   if (parsed.parking) next.parkingType = parsed.parking as ParkingType;
@@ -3610,6 +3635,7 @@ export function applyIntakeToCustomer(
   if (parsed.dealType) next = applyCustomerDealType(next, parsed.dealType);
   if (parsed.deposit && parsed.deposit > 0) {
     next.deposit = parsed.deposit;
+    next.depositNone = false;
     if (parsed.depositTo && parsed.depositTo !== parsed.deposit) {
       next.depositTo = parsed.depositTo;
       next.depositSingle = false;
@@ -3617,6 +3643,20 @@ export function applyIntakeToCustomer(
       next.depositTo = parsed.deposit;
       next.depositSingle = true;
     }
+  }
+  if (parsed.depositNone === true && !(parsed.deposit && parsed.deposit > 0)) {
+    // 명시한 무보증 월세: 최소 0원을 확정한다. 상한이 있으면 0~상한 범위로 둔다.
+    next.dealType = "월세";
+    next.depositNone = true;
+    next.deposit = 0;
+    if (parsed.depositTo && parsed.depositTo > 0) {
+      next.depositTo = parsed.depositTo;
+      next.depositSingle = false;
+    } else {
+      next.depositTo = 0;
+      next.depositSingle = true;
+    }
+    next.insuranceNeeded = "";
   }
   if (parsed.monthlyRent && parsed.monthlyRent > 0) {
     next.monthlyRent = parsed.monthlyRent;
@@ -3640,13 +3680,27 @@ export function applyIntakeToCustomer(
     next.moveInTo = move.to;
     next.moveInSingle = move.single;
   }
-  if (!needsJeonseInsurance(next.dealType, next.roomType)) {
+  if (
+    !intakeInsuranceApplies(
+      next.dealType,
+      next.roomType,
+      insuranceDepositOf(next.deposit, next.depositTo),
+      parsed.deposit === 0
+    )
+  ) {
     next.insuranceNeeded = "";
   }
   if (parsed.loan && needsLoanFlag(next.roomType)) {
     next.loanNeeded = parsed.loan;
   }
-  if (parsed.insurance && needsJeonseInsurance(next.dealType, next.roomType)) {
+  if (parsed.insurance &&
+    intakeInsuranceApplies(
+      next.dealType,
+      next.roomType,
+      insuranceDepositOf(next.deposit, next.depositTo),
+      parsed.deposit === 0
+    )
+  ) {
     next.insuranceNeeded = parsed.insurance;
   }
   if (parsed.parking) next.parkingType = parsed.parking;

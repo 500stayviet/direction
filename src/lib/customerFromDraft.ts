@@ -38,6 +38,7 @@ export function customerValidationInputFromDraft(
     deposit: snap.deposit,
     depositTo: snap.depositTo,
     depositSingle: snap.depositSingle,
+    depositNone: snap.depositNone,
     monthlyRent: snap.monthlyRent,
     monthlyRentTo: snap.monthlyRentTo,
     monthlyRentSingle: snap.monthlyRentSingle,

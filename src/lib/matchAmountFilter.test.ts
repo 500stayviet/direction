@@ -380,3 +380,60 @@ describe("2번: 수동 금액 조정", () => {
     assert.deepEqual(sanitizeMatchFilterPrefs(null), {});
   });
 });
+
+describe("무보증 월세 희망·매물 경계", () => {
+  const noDepositCustomer = (extra: Partial<Customer> = {}) =>
+    cust("nd", { dealType: "월세", deposit: 0, depositTo: 0, depositSingle: true, monthlyRent: 50, monthlyRentTo: 50, ...extra });
+  const rentProp = (id: string, deposit: number | undefined, rent = 50) =>
+    prop(id, { dealType: "월세", deposit: deposit as number, monthlyRent: rent });
+
+  it("명시한 무보증 고객은 무보증 매물과만 매칭된다(자동 범위 0)", () => {
+    const c = noDepositCustomer();
+    assert.equal(propertyMatchesCustomer(c, rentProp("zero", 0)), true);
+    assert.equal(propertyMatchesCustomer(c, rentProp("some", 1000)), false);
+    assert.deepEqual(
+      findMatchingProperties(c, [rentProp("a", 0), rentProp("b", 500), rentProp("c", 3000)]).map((p) => p.id),
+      ["a"]
+    );
+  });
+
+  it("0~양수 희망 범위는 실제 경계다", () => {
+    const c = noDepositCustomer({ depositTo: 2000, depositSingle: false });
+    assert.equal(propertyMatchesCustomer(c, rentProp("zero", 0)), true);
+    assert.equal(propertyMatchesCustomer(c, rentProp("mid", 1000)), true);
+    assert.equal(propertyMatchesCustomer(c, rentProp("high", 5000)), false);
+  });
+
+  it("미입력(숫자 없음)은 기존처럼 조건이 아니고, 양수 희망은 무보증 매물을 제외한다", () => {
+    const blank = cust("blank", { dealType: "월세", deposit: undefined, monthlyRent: 50 });
+    assert.equal(propertyMatchesCustomer(blank, rentProp("any", 3000)), true);
+    const positive = cust("pos", { dealType: "월세", deposit: 1000, depositTo: 1000, monthlyRent: 50, monthlyRentTo: 50 });
+    assert.equal(propertyMatchesCustomer(positive, rentProp("zero", 0)), false);
+    assert.equal(propertyMatchesCustomer(positive, rentProp("fit", 1000)), true);
+  });
+
+  it("매물 상세에서도 같은 판정(양방향)이며 월세액 조건은 유지된다", () => {
+    const zeroProp = rentProp("zero", 0, 50);
+    const customers = [
+      noDepositCustomer({ id: "nd1" } as Partial<Customer>),
+      cust("pos", { dealType: "월세", deposit: 1000, depositTo: 1000, monthlyRent: 50, monthlyRentTo: 50 }),
+      noDepositCustomer({ id: "nd2", monthlyRent: 300, monthlyRentTo: 300 } as Partial<Customer>),
+    ];
+    assert.deepEqual(findMatchingCustomers(zeroProp, customers).map((c) => c.id), ["nd1"]);
+  });
+
+  it("금액 조정 모달 기준: 무보증 고객·매물은 0을 채우고 전세 0·미입력은 비운다", () => {
+    const c = noDepositCustomer();
+    assert.deepEqual(customerFilterBasis(c).deposit.prefill, { min: 0, max: 0 });
+    assert.deepEqual(customerFilterBasis(c).deposit.baseline, { min: 0, max: 0 });
+    assert.deepEqual(propertyFilterBasis(rentProp("z", 0)).deposit.prefill, { min: 0, max: 0 });
+    assert.equal(propertyFilterBasis(prop("jeonse0", { dealType: "전세", deposit: 0 })).deposit.prefill, null);
+    assert.equal(customerFilterBasis(cust("e", { dealType: "월세", deposit: undefined })).deposit.prefill, null);
+  });
+
+  it("양수 보증금 매칭 기존 범위는 그대로다", () => {
+    const c = cust("pos2", { dealType: "월세", deposit: 10000, depositTo: 10000, monthlyRent: 50, monthlyRentTo: 50 });
+    assert.equal(propertyMatchesCustomer(c, rentProp("in", 12000)), true);
+    assert.equal(propertyMatchesCustomer(c, rentProp("out", 13000)), false);
+  });
+});

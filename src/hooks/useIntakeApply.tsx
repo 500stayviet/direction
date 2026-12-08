@@ -35,6 +35,8 @@ export function useIntakeApply(opts: {
   sourceClassName?: string;
   /** 소스 버튼 배치. 단계형 등록 첫 화면은 stack */
   sourceLayout?: "grid" | "stack";
+  /** 신규 등록: 대화 입력을 카드 단위로 진행하고 `다음`을 기다린다 */
+  waitForNext?: boolean;
   photoErrorClassName?: string;
 }): {
   filledFromIntake: boolean;
@@ -236,6 +238,7 @@ export function useIntakeApply(opts: {
         <IntakeTalkModal
           open={talkOpen}
           kind={opts.kind}
+          waitForNext={opts.waitForNext}
           onClose={() => setTalkOpen(false)}
           onApply={(parsed) => applyFromTalk(parsed)}
         />

@@ -5,18 +5,13 @@ import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
 import { CustomerForm } from "@/components/CustomerForm";
+import { USE_STEP_REGISTRATION } from "@/lib/registrationFlag";
 import { CustomerRegistrationFlow } from "@/components/CustomerRegistrationFlow";
 import { BlankFormModal } from "@/components/BlankFormModal";
 import { SaveCompleteModal } from "@/components/SaveCompleteModal";
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { touchRecentCustomer, upsertCustomer } from "@/lib/storage";
 import type { Customer, User } from "@/lib/types";
-
-/**
- * 단계형 등록 화면 사용 여부.
- * false로 바꾸면 기존 한 화면 폼(CustomerForm)으로 즉시 복구된다.
- */
-const USE_STEP_REGISTRATION = true;
 
 export default function NewCustomerPage() {
   const router = useRouter();

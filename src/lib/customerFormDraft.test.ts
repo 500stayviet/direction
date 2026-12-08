@@ -85,7 +85,8 @@ describe("customerFormDraft", () => {
     assert.equal(next.depositSingle, true);
     assert.equal(next.monthlyRentSingle, true);
     assert.equal(next.loanNeeded, "유");
-    assert.equal(next.insuranceNeeded, "");
+    // 보증금 있는 월세는 보증보험 적용 대상이다
+    assert.equal(next.insuranceNeeded, "무");
     assert.equal(next.parkingType, "유");
     assert.equal(next.elevatorNeeded, "유");
     assert.equal(next.notes, "저층");
@@ -175,14 +176,15 @@ describe("customerFormDraft", () => {
     assert.equal(sale.moveInFrom, "");
   });
 
-  it("전세가 아니면 보증보험을 비운다", () => {
+  it("매매로 바꾸면 보증보험을 비우고, 월세 전환은 값을 유지한다", () => {
     const jeonse = applyCustomerDealType(
       { ...createCustomerFormDraft(), insuranceNeeded: "유" },
       "전세"
     );
     assert.equal(jeonse.insuranceNeeded, "유");
     const wolse = applyCustomerDealType(jeonse, "월세");
-    assert.equal(wolse.insuranceNeeded, "");
+    assert.equal(wolse.insuranceNeeded, "유");
+    assert.equal(applyCustomerDealType(wolse, "매매").insuranceNeeded, "");
   });
 
   it("메시지 적용은 전세일 때만 보증보험을 넣는다", () => {
@@ -196,10 +198,12 @@ describe("customerFormDraft", () => {
     const wolse = applyIntakeToCustomer(createCustomerFormDraft(), {
       dealType: "월세",
       insurance: "유",
+      deposit: 0,
       monthlyRent: 50,
       options: [],
       notes: "",
     });
+    // 보증금 없는 월세는 보험 비대상
     assert.equal(wolse.insuranceNeeded, "");
   });
 

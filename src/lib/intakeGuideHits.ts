@@ -52,6 +52,14 @@ export function formatRoomBathGuide(parsed: IntakeParseResult): string {
 }
 
 function formatMoneyGuide(parsed: IntakeParseResult, kind: IntakeKind): string {
+  if (parsed.depositNone && !parsed.deposit) {
+    return [
+      "보증금 없음",
+      parsed.monthlyRent ? `월세 ${formatMoney(parsed.monthlyRent)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" / ");
+  }
   if (!parsed.deposit && !parsed.monthlyRent) return "";
   const deal =
     parsed.dealType || (parsed.monthlyRent ? "월세" : "전세");

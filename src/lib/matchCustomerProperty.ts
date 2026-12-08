@@ -1,5 +1,5 @@
 import { normalizeRoomType, normalizeBuildingKind } from "@/lib/constants";
-import { isInsuranceJoined, needsJeonseInsurance, needsLoanFlag, resolveCustomerLoanNeeded } from "@/lib/format";
+import { insuranceDepositOf, isInsuranceJoined, needsJeonseInsurance, needsLoanFlag, resolveCustomerLoanNeeded } from "@/lib/format";
 import {
   autoAmountRange,
   compareMatchOrder,
@@ -94,15 +94,28 @@ function moveInPeriodsOverlap(
   return c.start <= p.end && p.start <= c.end;
 }
 
-/** 고객 희망 금액이 의미 있을 때만 범위를 돌려준다(미입력·0 이하는 조건 없음). */
+/**
+ * 고객 희망 금액이 의미 있을 때만 범위를 돌려준다(미입력·0 이하는 조건 없음).
+ * zeroWish는 월세 보증금을 정확히 0으로 명시한 고객이다. 이때만 0~0을 실제 경계로 처리해
+ * 무보증만 원하는 고객이 보증금 있는 매물과 무조건 매칭되지 않게 한다. 자동 범위는 0으로 유지된다.
+ */
 function wishBounds(
   from: number | undefined,
   to: number | undefined,
-  single?: boolean
+  single?: boolean,
+  zeroWish = false
 ): { min: number; max: number } | null {
   const bounds = rangeBounds(from, to, single);
-  if (!bounds || bounds.max <= 0) return null;
+  if (!bounds) return null;
+  if (bounds.max <= 0) return zeroWish ? bounds : null;
   return bounds;
+}
+
+/** 월세 고객이 보증금 0원(무보증)을 명시한 희망인지. 0~양수 범위는 일반 범위로 처리된다. */
+export function customerWantsNoDeposit(
+  customer: Pick<Customer, "dealType" | "deposit">
+): boolean {
+  return customer.dealType === "월세" && customer.deposit === 0;
 }
 
 function amountFits(
@@ -110,10 +123,11 @@ function amountFits(
   customerFrom: number | undefined,
   customerTo: number | undefined,
   customerSingle: boolean | undefined,
-  kind: AmountKind
+  kind: AmountKind,
+  zeroWish = false
 ): boolean {
   if (typeof propertyAmount !== "number") return true;
-  const bounds = wishBounds(customerFrom, customerTo, customerSingle);
+  const bounds = wishBounds(customerFrom, customerTo, customerSingle, zeroWish);
   if (!bounds) return true;
   return isAmountInRange(
     propertyAmount,
@@ -250,7 +264,7 @@ export function propertyMatchesCustomer(
   const depositBound = manual?.filter.deposit;
   if (manual && isBoundActive(depositBound)) {
     if (!manualAmountFits(manual.detail, depositBound!, property.deposit, customer.deposit, customer.depositTo, customer.depositSingle)) return false;
-  } else if (!amountFits(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle, "price")) {
+  } else if (!amountFits(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle, "price", customerWantsNoDeposit(customer))) {
     return false;
   }
   if (customer.dealType === "월세") {
@@ -264,7 +278,7 @@ export function propertyMatchesCustomer(
   if (isMoveInExpired(property)) return false;
   if (!moveInPeriodsOverlap(customer, property)) return false;
   if (needsLoanFlag(customer.roomType) && !wantsYesFits(resolveCustomerLoanNeeded(customer), property.loanAvailable)) return false;
-  if (needsJeonseInsurance(customer.dealType, customer.roomType) && !wantsYesFits(customer.insuranceNeeded, isInsuranceJoined(property.insuranceType) ? "유" : property.insuranceType)) return false;
+  if (needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo)) && !wantsYesFits(customer.insuranceNeeded, isInsuranceJoined(property.insuranceType) ? "유" : property.insuranceType)) return false;
   if (!wantsYesFits(customer.parkingType, property.parkingType)) return false;
   if (!wantsYesFits(customer.elevatorNeeded, property.elevator)) return false;
   return true;
@@ -488,7 +502,7 @@ function loanAvailableScore(customer: Customer, property: ListedProperty): numbe
  *   - 미기재: 중간 감점
  */
 function insuranceScore(customer: Customer, property: ListedProperty): number {
-  if (!needsJeonseInsurance(customer.dealType, customer.roomType)) return 0.5;
+  if (!needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo))) return 0.5;
   if (customer.insuranceNeeded !== "유") return 0.5;
   if (isInsuranceJoined(property.insuranceType)) return 1.0;
   if (property.insuranceType === "무" || property.insuranceType === "미가입") return 0.05;
@@ -823,9 +837,10 @@ function customerField(
   from: number | undefined,
   to: number | undefined,
   single: boolean | undefined,
-  kind: AmountKind
+  kind: AmountKind,
+  zeroWish = false
 ): ManualFilterField {
-  const bounds = wishBounds(from, to, single);
+  const bounds = wishBounds(from, to, single, zeroWish);
   if (!bounds) return EMPTY_FIELD;
   const range = autoAmountRange(bounds.min, bounds.max, kind);
   return { prefill: { min: range.min, max: range.max }, baseline: range };
@@ -834,7 +849,13 @@ function customerField(
 /** 고객 상세: 실제 자동 조회 범위를 채우고 같은 범위를 확인 기준으로 쓴다. */
 export function customerFilterBasis(customer: Customer): ManualFilterBasis {
   return {
-    deposit: customerField(customer.deposit, customer.depositTo, customer.depositSingle, "price"),
+    deposit: customerField(
+      customer.deposit,
+      customer.depositTo,
+      customer.depositSingle,
+      "price",
+      customerWantsNoDeposit(customer)
+    ),
     monthlyRent:
       customer.dealType === "월세"
         ? customerField(customer.monthlyRent, customer.monthlyRentTo, customer.monthlyRentSingle, "rent")
@@ -842,8 +863,13 @@ export function customerFilterBasis(customer: Customer): ManualFilterBasis {
   };
 }
 
-function propertyField(amount: number | undefined, kind: AmountKind): ManualFilterField {
-  if (typeof amount !== "number" || !(amount > 0)) return EMPTY_FIELD;
+function propertyField(
+  amount: number | undefined,
+  kind: AmountKind,
+  allowZero = false
+): ManualFilterField {
+  if (typeof amount !== "number") return EMPTY_FIELD;
+  if (!(amount > 0) && !(allowZero && amount === 0)) return EMPTY_FIELD;
   return {
     prefill: { min: amount, max: amount },
     baseline: autoAmountRange(amount, amount, kind),
@@ -853,7 +879,8 @@ function propertyField(amount: number | undefined, kind: AmountKind): ManualFilt
 /** 매물 상세: 등록 금액을 최소·최대에 채우고, 거래별 범위 계산 값은 확인 기준으로만 쓴다. */
 export function propertyFilterBasis(property: ListedProperty): ManualFilterBasis {
   return {
-    deposit: propertyField(property.deposit, "price"),
+    // 월세 보증금 0원은 무보증 등록 금액이므로 실제 값으로 채운다. 그 밖의 0은 미입력이다.
+    deposit: propertyField(property.deposit, "price", property.dealType === "월세"),
     monthlyRent:
       property.dealType === "월세" ? propertyField(property.monthlyRent, "rent") : null,
   };
@@ -870,9 +897,10 @@ function componentFitness(
   from: number | undefined,
   to: number | undefined,
   single: boolean | undefined,
-  asRatio: boolean
+  asRatio: boolean,
+  zeroWish = false
 ): number | null {
-  const bounds = wishBounds(from, to, single);
+  const bounds = wishBounds(from, to, single, zeroWish);
   if (!bounds) return null;
   if (typeof propertyAmount !== "number") return Infinity;
   return asRatio
@@ -890,7 +918,7 @@ export function amountFitnessForPair(
 ): number {
   if (customer.dealType === "월세") {
     const parts = [
-      componentFitness(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle, true),
+      componentFitness(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle, true, customerWantsNoDeposit(customer)),
       componentFitness(property.monthlyRent, customer.monthlyRent, customer.monthlyRentTo, customer.monthlyRentSingle, true),
     ].filter((v): v is number => v !== null);
     if (parts.length === 0) return 0;

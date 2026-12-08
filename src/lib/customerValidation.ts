@@ -1,4 +1,4 @@
-import { needsJeonseInsurance, onlyDigits } from "@/lib/format";
+import { insuranceDepositOf, needsJeonseInsurance, onlyDigits } from "@/lib/format";
 import { isUnitRoomType, needsRoomBathCounts } from "@/lib/constants";
 import type { BuildingKind, DealType, RoomType } from "@/lib/types";
 
@@ -37,6 +37,8 @@ export type CustomerValidationInput = {
   deposit: number;
   depositTo: number;
   depositSingle: boolean;
+  /** 월세에서 `보증금 없음`(최소 0원)을 명시했는지. 초안 상태로, 초기값 0·공란과 구분한다 */
+  depositNone?: boolean;
   monthlyRent: number;
   monthlyRentTo: number;
   monthlyRentSingle: boolean;
@@ -127,9 +129,17 @@ export function getMissingCustomerFields(
       missing.push("usableArea");
     }
   }
-  if (!input.deposit || input.deposit <= 0) missing.push("deposit");
+  const noDeposit =
+    input.depositNone === true &&
+    input.dealType === "월세" &&
+    input.deposit === 0 &&
+    (input.roomType !== "토지" && input.roomType !== "건물");
+  if (!noDeposit && (!input.deposit || input.deposit <= 0)) missing.push("deposit");
   if (!input.depositSingle) {
-    if (!input.depositTo || input.depositTo <= 0) missing.push("depositTo");
+    if (noDeposit) {
+      // 0~양수 범위 또는 0~0(무보증만). 상한은 최소값 이상이어야 한다.
+      if (!(input.depositTo >= 0)) missing.push("depositTo");
+    } else if (!input.depositTo || input.depositTo <= 0) missing.push("depositTo");
     else if (input.depositTo < input.deposit) missing.push("depositTo");
   }
   if (input.dealType === "월세") {
@@ -167,7 +177,11 @@ export function getMissingCustomerFields(
       missing.push("loan");
     }
     if (
-      needsJeonseInsurance(input.dealType, input.roomType) &&
+      needsJeonseInsurance(
+        input.dealType,
+        input.roomType,
+        insuranceDepositOf(input.deposit, input.depositTo)
+      ) &&
       input.insuranceNeeded !== "유" &&
       input.insuranceNeeded !== "무"
     ) {
