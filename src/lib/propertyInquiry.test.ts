@@ -31,6 +31,8 @@ import {
   isInquiryCleanupEnabled,
   listThreadsPage,
   normalizeCleanupResult,
+  normalizeHideResult,
+  parseHideBody,
   normalizeListResult,
   parseListCursor,
   retentionCutoffIso,
@@ -944,5 +946,111 @@ describe("8-10 서버 최종 보완 — 잠금 순서·적용 전제", () => {
     assert.match(sql, /033 자체를 적용하지 않는다/);
     assert.match(sql, /잠금 획득 순서\(교착 방지 계약\)/);
     assert.match(sql, /교착 회귀\(잠금 순서/);
+  });
+});
+
+describe("내 목록에서 숨기기(8-12)", () => {
+  const sql = readFileSync("supabase/migrations/034_property_inquiry_hide.sql", "utf8");
+  const route = readFileSync("src/app/api/property-inquiries/[threadId]/hide/route.ts", "utf8");
+  const code = sql.replace(/^--.*$/gm, "");
+  const fn = (name: string) => {
+    const start = code.indexOf(`function public.${name}(`);
+    const next = code.indexOf("create or replace function", start + 10);
+    return code.slice(start, next < 0 ? undefined : next);
+  };
+
+  const RID = "hide-req-0001";
+
+  it("parseHideBody: lastMessageId 필드(빈 방이면 명시적 null)와 요청 식별자가 필수이고 누락을 null 로 보지 않는다", () => {
+    assert.deepEqual(parseHideBody({ lastMessageId: null, clientRequestId: RID }), { ok: true, lastMessageId: null, clientRequestId: RID });
+    assert.deepEqual(parseHideBody({ lastMessageId: MSG_ID.toUpperCase(), clientRequestId: RID }), { ok: true, lastMessageId: MSG_ID, clientRequestId: RID });
+    for (const bad of [undefined, null, {}, [], "a", { clientRequestId: RID }, { lastMessageId: undefined, clientRequestId: RID }]) {
+      assert.equal(parseHideBody(bad).ok, false);
+    }
+    assert.equal(parseHideBody({ lastMessageId: "x", clientRequestId: RID }).ok, false);
+    assert.equal(parseHideBody({ lastMessageId: 5, clientRequestId: RID }).ok, false);
+    assert.equal(parseHideBody({ lastMessageId: null }).ok, false);
+    assert.equal(parseHideBody({ lastMessageId: null, clientRequestId: "short" }).ok, false);
+  });
+
+  it("normalizeHideResult: 형식이 이상하면 성공으로 보지 않는다", () => {
+    assert.deepEqual(normalizeHideResult({ hidden: true, unread_count: 0, replayed: false }), { hidden: true, unreadCount: 0, replayed: false });
+    assert.deepEqual(normalizeHideResult({ hidden: false, unread_count: 2, replayed: true }), { hidden: false, unreadCount: 2, replayed: true });
+    for (const bad of [null, [], {}, { hidden: true, unread_count: 0 }, { hidden: "true", unread_count: 0, replayed: false }, { hidden: true, unread_count: -1, replayed: false }, { hidden: true, unread_count: 1.5, replayed: false }]) {
+      assert.throws(() => normalizeHideResult(bad));
+    }
+  });
+
+  it("빈 방의 null 은 '본 메시지 없음' 경계이며 처리 시점의 최신 메시지로 대체하지 않는다", () => {
+    const hide = fn("hide_property_inquiry");
+    assert.match(hide, /v_at := '-infinity'/);
+    assert.ok(!/order by m\.created_at desc/.test(hide), "최신 메시지 fallback 없음");
+    assert.ok(!/p_seen_message_id uuid default/.test(hide), "스냅샷 인자는 기본값 없이 필수");
+    assert.match(hide, /p_request_id text\s*\)/);
+  });
+
+  it("같은 요청 식별자 재전송은 상태를 바꾸지 않고(최근 20개 기억) 새 식별자만 숨긴다", () => {
+    const hide = fn("hide_property_inquiry");
+    assert.match(hide, /p_request_id = any \(v_h\.request_ids\)/);
+    assert.ok(hide.indexOf("v_replayed := true") < hide.indexOf("insert into public.property_inquiry_thread_hides"));
+    assert.match(hide, /request_ids = \(h\.request_ids \|\| p_request_id\)\[greatest\(1, cardinality\(h\.request_ids\) \+ 1 - 19\):\]/);
+    assert.match(code, /request_ids text\[\] not null default '\{\}'/);
+    assert.match(hide, /'replayed', v_replayed/);
+  });
+
+  it("숨기기는 방 행을 for update 로 잠가 send 와 직렬화하고 경계는 앞으로만 이동한다", () => {
+    const hide = fn("hide_property_inquiry");
+    assert.match(hide, /from public\.property_inquiry_threads\s+where id = p_thread_id\s+for update/);
+    assert.ok(hide.indexOf("for update") < hide.indexOf("insert into public.property_inquiry_thread_hides"));
+    assert.match(hide, /\(excluded\.boundary_at, excluded\.boundary_message_id\) > \(h\.boundary_at, h\.boundary_message_id\)/);
+    assert.match(hide, /p_seen_message_id/);
+    assert.match(hide, /from public\.property_inquiry_thread_hides\s+where thread_id = p_thread_id and user_id = p_actor\s+for update/);
+    assert.match(hide, /errcode = 'PI004'/);
+    assert.match(hide, /errcode = 'PI003'/);
+    assert.ok(!/delete from/.test(hide), "방·메시지·읽음 기록을 삭제하지 않는다");
+    assert.ok(!/property_inquiry_message_reads\s*\(/.test(hide) && !/insert into public\.property_inquiry_message_reads/.test(hide));
+    assert.ok(!/pg_advisory_xact_lock/.test(hide), "숨기기는 계정·쌍 잠금을 새로 잡지 않는다(잠금 순서 유지)");
+  });
+
+  it("목록은 숨김 제외를 페이지 처리 전에, 미읽음 집계·읽음 응답은 경계 뒤 메시지만 센다", () => {
+    const list = fn("list_property_inquiries");
+    assert.ok(list.indexOf("thread_hides") < list.indexOf("row_number()"), "mine(제외) → ranked(페이지)");
+    assert.match(list, /m\.sender_id <> p_user/);
+    assert.match(list, /\(m\.created_at, m\.id\) > \(h\.boundary_at, h\.boundary_message_id\)/);
+    assert.match(list, /h\.hidden is false/);
+    for (const name of ["property_inquiry_unread_counts", "mark_property_inquiry_read"]) {
+      assert.match(fn(name), /\(m\.created_at, m\.id\) > \(h\.boundary_at, h\.boundary_message_id\)/);
+    }
+  });
+
+  it("본인의 정상 신규 문의만 숨김을 풀고(경계 유지) 최초 메시지 전에 같은 트랜잭션에서 처리한다", () => {
+    const create = fn("create_property_inquiry");
+    assert.match(create, /update public\.property_inquiry_thread_hides\s+set hidden = false\s+where thread_id = v_thread_id and user_id = p_actor/);
+    assert.ok(create.indexOf("set hidden = false") < create.indexOf("v_msg := public.send_property_inquiry_message("));
+    // 033 의 잠금 순서(쌍 → 계정 → 원본 → 방) 유지
+    assert.ok(create.indexOf("property_inquiry_pair:") < create.indexOf("property_inquiry_rate:"));
+    assert.ok(create.indexOf("property_inquiry_rate:") < create.indexOf("for share"));
+    assert.ok(create.indexOf("for share") < create.indexOf("for update"));
+    // send 는 이 파일이 바꾸지 않는다 — 본인 전송만으로는 다시 표시하지 않는다
+    assert.ok(!/replace function public\.send_property_inquiry_message/.test(code));
+  });
+
+  it("새 테이블은 방 삭제·계정 삭제 시 cascade 되고 일반 역할 권한이 없다", () => {
+    assert.match(code, /thread_id uuid not null references public\.property_inquiry_threads \(id\) on delete cascade/);
+    assert.match(code, /user_id uuid not null references auth\.users \(id\) on delete cascade/);
+    assert.match(code, /alter table public\.property_inquiry_thread_hides enable row level security/);
+    assert.ok(!/grant[^;]*to (anon|authenticated)/.test(code));
+    assert.match(code, /grant execute on function public\.hide_property_inquiry\(uuid, uuid, uuid, text\) to service_role/);
+    assert.ok(!/replace function public\.cleanup_property_inquiries/.test(code), "033 정리는 변경하지 않는다");
+  });
+
+  it("hide 라우트는 로그인·참여자 확인·로그 래퍼를 쓰고 PI 오류를 매핑한다", () => {
+    assert.match(route, /getAuthUserFromToken/);
+    assert.match(route, /loadParticipantThread/);
+    assert.match(route, /withApiErrorLog\(__POST_handler\)/);
+    assert.match(route, /mapInquiryRpcError/);
+    assert.match(route, /p_seen_message_id: parsed\.lastMessageId/);
+    assert.match(route, /p_request_id: parsed\.clientRequestId/);
+    assert.ok(!/request\.text\(\)/.test(route), "본문 없는 요청을 빈 경계로 해석하지 않는다");
   });
 });

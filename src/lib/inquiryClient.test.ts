@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  dropHiddenSince,
+  hideAttemptFor,
+  hideSnapshotOf,
+  removeAfterHide,
   INQUIRY_CLOSED_TEXT,
   INQUIRY_GUIDE_TEXT,
   INQUIRY_PLACEHOLDER,
@@ -330,5 +334,51 @@ describe("목록 갱신 병합(8-10 UI 최종)", () => {
     const r = mergeThreadPages([a, fresh, old], [a, fresh], "cursor-b", "cursor-c");
     assert.deepEqual(ids(r), ["a", "b", "c"], "병합 자체는 뒤쪽을 유지하고");
     assert.deepEqual(ids({ threads: dropExpiredThreads(r.threads, now) }), ["a", "b"], "캐시 정리가 만료 방을 뺀다");
+  });
+});
+
+describe("내 목록에서 숨기기(8-12 UI)", () => {
+  const th = (id: string, lastId: string | null): InquiryThread => ({
+    threadId: id,
+    role: "initiator",
+    initiatorKind: "customer",
+    summary: null,
+    createdAt: "2026-02-01T00:00:00Z",
+    lastMessageAt: "2026-02-01T00:00:00Z",
+    lastMessage: lastId ? { id: lastId, mine: false, body: "x", createdAt: "2026-02-01T00:00:00Z" } : null,
+    counterpartName: "A",
+    counterpartPhone: null,
+  });
+
+  it("스냅샷 경계 — 마지막 메시지 ID, 빈 방은 명시적 null", () => {
+    assert.equal(hideSnapshotOf(th("t1", "m1")), "m1");
+    assert.equal(hideSnapshotOf(th("t1", null)), null);
+  });
+
+  it("같은 방·같은 경계의 재시도는 같은 요청 ID, 경계·방이 다르면 새 ID", () => {
+    let n = 0;
+    const make = () => `id${++n}`;
+    const a = hideAttemptFor(null, "t1", "m1", make);
+    assert.deepEqual(a, { threadId: "t1", lastMessageId: "m1", id: "id1" });
+    assert.equal(hideAttemptFor(a, "t1", "m1", make), a);
+    assert.equal(hideAttemptFor(a, "t1", "m2", make).id, "id2");
+    assert.equal(hideAttemptFor(a, "t2", "m1", make).id, "id3");
+    const empty = hideAttemptFor(null, "t1", null, make);
+    assert.equal(hideAttemptFor(empty, "t1", null, make), empty);
+    assert.notEqual(hideAttemptFor(empty, "t1", "m1", make).id, empty.id);
+  });
+
+  it("hidden=true 일 때만 목록에서 뺀다(replayed 여부와 무관하게 현재 상태 기준)", () => {
+    assert.equal(removeAfterHide({ hidden: true }), true);
+    assert.equal(removeAfterHide({ hidden: false }), false);
+  });
+
+  it("숨김 성공 전에 시작한 조회 응답은 그 방을 되살리지 못하고, 이후 시작한 조회는 그대로 쓴다", () => {
+    const list = [th("t1", "m1"), th("t2", "m2")];
+    const hidden = new Map([["t1", 3]]);
+    assert.deepEqual(dropHiddenSince(list, hidden, 2).map((t) => t.threadId), ["t2"]);
+    // 숨김 뒤 시작한 조회(새 메시지·재문의로 돌아온 방 포함)는 서버 결과를 따른다
+    assert.equal(dropHiddenSince(list, hidden, 3), list);
+    assert.equal(dropHiddenSince(list, new Map(), 0), list);
   });
 });

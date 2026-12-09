@@ -10,6 +10,7 @@ import {
   applyUnreadSnapshot,
   clearUnread,
   ensureUnreadOwner,
+  getUnreadEpoch,
   getUnreadEvents,
   getUnreadSnapshot,
   setUnreadRefreshHandler,
@@ -82,9 +83,16 @@ export function InquiryUnreadSync() {
     }
     inFlight.current = true;
     const gen = genRef.current;
+    const epoch = getUnreadEpoch();
     const res = await loadUnread();
     if (gen !== genRef.current) return; // 계정 변경·정리 — 새 세대가 관리한다
     inFlight.current = false;
+    if (epoch !== getUnreadEpoch()) {
+      // 조회 도중 숨기기 등 로컬 확정이 있었다 — 이 응답은 방 건수·알림 사건을 되살릴 수 있으므로 버리고 바로 다시 조회한다
+      dirty.current = false;
+      void refresh();
+      return;
+    }
     if (!res.ok) {
       if (res.status === 401) clearUnread(userId);
       // 그 외 실패: 마지막 성공 상태를 유지한다(가짜 0 금지)

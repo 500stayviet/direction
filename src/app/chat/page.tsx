@@ -1,31 +1,41 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
+import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { useUnreadByThread } from "@/components/InquiryUnreadSync";
-import { unreadBadgeText } from "@/lib/inquiryUnread";
+import { invalidateUnreadFetches, requestUnreadRefresh, settleGoneThread, unreadBadgeText } from "@/lib/inquiryUnread";
 import {
   LIST_POLL_MS,
   dropExpiredThreads,
+  dropHiddenSince,
   firstClosedThreadId,
   formatChatTime,
+  hideAttemptFor,
+  hideInquiryThread,
+  hideSnapshotOf,
   inquiryGuide,
   sortThreadsForList,
   listThreads,
   mergeThreadPages,
+  removeAfterHide,
   moreResponseIsCurrent,
   threadSummary,
   threadTargetLabel,
+  type HideAttempt,
   type InquiryThread,
 } from "@/lib/inquiryClient";
 
 type Status = "loading" | "ready" | "error" | "auth";
 
 export default function ChatListPage() {
+  const router = useRouter();
   const userId = useAuthUserId();
   // 방별 숫자는 서버의 전체 집계 기준 — 더 보기 여부와 무관
   const unreadByThread = useUnreadByThread();
@@ -36,6 +46,13 @@ export default function ChatListPage() {
   const [moreError, setMoreError] = useState(false);
   const genRef = useRef(0);
   const inFlight = useRef(false);
+  // 숨기기 — 확인 모달에서 고른 목록 스냅샷, 재시도용 요청 ID, 진행 중 조회가 숨긴 방을 되살리지 않게 하는 카운터
+  const [pendingHide, setPendingHide] = useState<InquiryThread | null>(null);
+  const [hideBusy, setHideBusy] = useState(false);
+  const [hideNotice, setHideNotice] = useState<string | null>(null);
+  const hideAttempt = useRef<HideAttempt | null>(null);
+  const hideCounter = useRef(0);
+  const hiddenAt = useRef(new Map<string, number>());
   const stateRef = useRef({ threads, nextCursor });
   stateRef.current = { threads, nextCursor };
   // 보관 기간이 지난 방은 서버 정리·응답 전에도 목록 캐시에서 빼기 위해 1분마다 다시 판정한다
@@ -51,6 +68,11 @@ export default function ChatListPage() {
   useEffect(() => {
     genRef.current += 1;
     inFlight.current = false;
+    hiddenAt.current = new Map();
+    hideAttempt.current = null;
+    setPendingHide(null);
+    setHideBusy(false);
+    setHideNotice(null);
     setThreads([]);
     setNextCursor(null);
     setMoreBusy(false);
@@ -69,8 +91,14 @@ export default function ChatListPage() {
 
   /** 인증 실패 — 기존 목록과 커서를 모두 정리한다 */
   const clearAuth = useCallback(() => {
-    genRef.current += 1; // 진행 중인 갱신·더 보기 응답이 목록을 다시 채우지 못하게 한다
+    genRef.current += 1; // 진행 중인 갱신·더 보기·숨김 응답이 목록·UI 를 다시 건드리지 못하게 한다
     inFlight.current = false;
+    // 진행 중이던 숨김 요청의 늦은 응답은 세대 불일치로 버려지므로, 모달·busy·재시도 상태를 여기서 함께 정리한다
+    hiddenAt.current = new Map();
+    hideAttempt.current = null;
+    setPendingHide(null);
+    setHideBusy(false);
+    setHideNotice(null);
     setThreads([]);
     setNextCursor(null);
     setMoreBusy(false);
@@ -82,6 +110,7 @@ export default function ChatListPage() {
     if (!userId || inFlight.current) return;
     inFlight.current = true;
     const gen = genRef.current;
+    const startedAt = hideCounter.current;
     const res = await listThreads();
     if (gen !== genRef.current) return; // 오래된 응답(계정 변경)은 버린다 — inFlight 는 새 세대가 관리
     inFlight.current = false;
@@ -93,9 +122,10 @@ export default function ChatListPage() {
       }
       return;
     }
+    // 이 조회가 시작된 뒤 숨김이 성공한 방은 낡은 응답으로 되살리지 않는다
     const merged = mergeThreadPages(
       stateRef.current.threads,
-      res.threads,
+      dropHiddenSince(res.threads, hiddenAt.current, startedAt),
       res.nextCursor,
       stateRef.current.nextCursor
     );
@@ -115,6 +145,7 @@ export default function ChatListPage() {
     const cursor = nextCursor;
     if (!cursor || moreBusy) return;
     const gen = genRef.current;
+    const startedAt = hideCounter.current;
     setMoreBusy(true);
     setMoreError(false);
     const res = await listThreads(cursor);
@@ -129,9 +160,63 @@ export default function ChatListPage() {
     if (!moreResponseIsCurrent(cursor, stateRef.current.nextCursor)) return;
     setThreads((prev) => {
       const seen = new Set(prev.map((t) => t.threadId));
-      return sortThreadsForList(dropExpiredThreads([...prev, ...res.threads.filter((t) => !seen.has(t.threadId))]));
+      return sortThreadsForList(dropExpiredThreads([...prev, ...dropHiddenSince(res.threads, hiddenAt.current, startedAt).filter((t) => !seen.has(t.threadId))]));
     });
     setNextCursor(res.nextCursor);
+  };
+
+  /**
+   * 숨기기 확인 — 모달을 연 시점의 스냅샷(마지막 메시지 ID, 빈 방이면 null)을 경계로 보낸다.
+   * 실패 후 같은 스냅샷으로 다시 누르면 같은 요청 ID 를 재사용한다.
+   */
+  const confirmHide = async () => {
+    const target = pendingHide;
+    if (!target || hideBusy || !userId) return;
+    const gen = genRef.current;
+    const attempt = hideAttemptFor(hideAttempt.current, target.threadId, hideSnapshotOf(target));
+    hideAttempt.current = attempt;
+    setHideBusy(true);
+    setHideNotice(null);
+    const res = await hideInquiryThread(attempt.threadId, attempt.lastMessageId, attempt.id);
+    if (gen !== genRef.current) return; // 계정 변경·화면 이탈
+    setHideBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) {
+        clearAuth();
+      } else if (res.status === 404) {
+        // 이미 없어졌거나 만료된 방 — 오래된 카드·배지·대기 알림을 정리하고 새로 조회한다(조회가 실패하면 기존 상태 유지)
+        setPendingHide(null);
+        hideAttempt.current = null;
+        hideCounter.current += 1;
+        hiddenAt.current.set(attempt.threadId, hideCounter.current);
+        setThreads((prev) => prev.filter((t) => t.threadId !== attempt.threadId));
+        settleGoneThread(userId, attempt.threadId);
+        setHideNotice("이미 사라졌거나 찾을 수 없는 대화예요.");
+        void refresh();
+        requestUnreadRefresh();
+      } else {
+        // 원래 상태 유지 — 모달을 닫고 안내만 띄운다(다시 누르면 같은 요청 ID 로 재시도)
+        setPendingHide(null);
+        setHideNotice("대화를 숨기지 못했어요. 잠시 후 다시 시도해 주세요.");
+      }
+      return;
+    }
+    setPendingHide(null);
+    hideAttempt.current = null; // 처리 끝 — 다음 숨기기는 새 요청
+    if (removeAfterHide(res)) {
+      hideCounter.current += 1;
+      hiddenAt.current.set(attempt.threadId, hideCounter.current);
+      setThreads((prev) => prev.filter((t) => t.threadId !== attempt.threadId));
+      // 오래된 배지·대기 중인 이 방의 채팅 알림을 정리하고, 성공 전에 시작한 전역 집계 응답은 무효화한다
+      settleGoneThread(userId, attempt.threadId);
+    } else {
+      // 숨기는 사이 새 메시지가 도착했다 — 경계 뒤 미읽음은 지우지 않는다. 진행 중이던 집계 응답만 무효화하고
+      // 서버의 최신 집계로 다시 맞춘다(새 수신 알림은 그 조회의 정상 비교에서 생긴다).
+      invalidateUnreadFetches();
+      setHideNotice("새 메시지가 있어 숨기지 않았어요.");
+      void refresh();
+    }
+    requestUnreadRefresh();
   };
 
   return (
@@ -141,6 +226,11 @@ export default function ChatListPage() {
       {status === "error" ? (
         <p role="status" className="mb-2 px-1 text-xs font-semibold text-amber-700">
           최신 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.
+        </p>
+      ) : null}
+      {hideNotice ? (
+        <p role="status" className="mb-2 px-1 text-xs font-semibold text-amber-700">
+          {hideNotice}
         </p>
       ) : null}
       {status === "auth" ? (
@@ -168,7 +258,32 @@ export default function ChatListPage() {
                 {closedStart === t.threadId ? (
                   <p className="mb-1 mt-3 px-1 text-[11px] font-bold text-gray-400">거래가 종료된 대화</p>
                 ) : null}
-                <Link href={`/chat/${t.threadId}`} className="block">
+                <SwipeRevealRow
+                  onTap={() => router.push(`/chat/${t.threadId}`)}
+                  leftActionLabel="숨기기"
+                  rightActionLabel="숨기기"
+                  leftActionClassName="bg-gray-500"
+                  rightActionClassName="bg-gray-500"
+                  onSwipeLeft={() => setPendingHide(t)}
+                  onSwipeRight={() => setPendingHide(t)}
+                >
+                  <div
+                    role="link"
+                    tabIndex={0}
+                    aria-label={`${t.counterpartName} 대화 열기`}
+                    className="block cursor-pointer"
+                    onKeyDown={(e) => {
+                      // 안쪽 버튼의 키 입력은 이동으로 처리하지 않는다
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        router.push(`/chat/${t.threadId}`);
+                      } else if (e.key === "Delete") {
+                        e.preventDefault();
+                        setPendingHide(t);
+                      }
+                    }}
+                  >
                   <Card className={`!p-3 text-left ${t.closed ? "opacity-70" : ""}`}>
                     <div className="flex items-baseline justify-between gap-2">
                       <p className="min-w-0 truncate text-sm font-bold text-gray-900">
@@ -197,14 +312,42 @@ export default function ChatListPage() {
                           {unreadBadgeText(unread)}
                         </span>
                       ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setPendingHide(t)}
+                        aria-label={`${t.counterpartName} 대화를 내 목록에서 숨기기`}
+                        className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-gray-400 hover:bg-gray-100"
+                      >
+                        숨기기
+                      </button>
                     </div>
                   </Card>
-                </Link>
+                  </div>
+                </SwipeRevealRow>
               </li>
             );
           })}
         </ul>
       )}
+      <Modal
+        open={pendingHide !== null}
+        title="이 대화를 내 목록에서 숨길까요?"
+        description="상대방의 목록과 대화 기록은 그대로 남아요. 새 메시지가 오거나 새로 문의하면 다시 표시돼요."
+        onClose={() => {
+          if (!hideBusy) setPendingHide(null);
+        }}
+        position="center"
+        dense
+      >
+        <div className="flex gap-2">
+          <Button fullWidth variant="secondary" disabled={hideBusy} onClick={() => setPendingHide(null)}>
+            취소
+          </Button>
+          <Button fullWidth disabled={hideBusy} onClick={() => void confirmHide()}>
+            {hideBusy ? "숨기는 중..." : "숨기기"}
+          </Button>
+        </div>
+      </Modal>
       {nextCursor ? (
         <div className="mt-2 text-center">
           <button

@@ -11,6 +11,11 @@ import {
   diffUnreadByThread,
   isBubbleReadable,
   ensureUnreadOwner,
+  setThreadUnread,
+  settleGoneThread,
+  getUnreadEpoch,
+  invalidateUnreadFetches,
+  getUnreadEvents,
   getUnreadEvents,
   getUnreadSnapshot,
   parseUnreadResponse,
@@ -338,5 +343,66 @@ describe("읽음 가능한 화면 상태", () => {
     assert.equal(canMarkRead({ visibilityState: "hidden", hasFocus: () => true }), false);
     assert.equal(canMarkRead({ visibilityState: "visible", hasFocus: () => false }), false);
     assert.equal(canMarkRead(null), false);
+  });
+});
+
+describe("숨기기 직후 방별 미읽음 즉시 반영(8-12 UI)", () => {
+  const mk = (byThread: Record<string, number>) => ({
+    total: Object.values(byThread).reduce((a, b) => a + b, 0),
+    byThread,
+  });
+
+  it("해당 방만 조정하고 합계를 맞추며 스냅샷이 없거나 다른 계정이면 무시한다", () => {
+    ensureUnreadOwner(null);
+    ensureUnreadOwner("h1");
+    setThreadUnread("h1", "a", 0); // 스냅샷 전 — 가짜 값을 만들지 않는다
+    assert.equal(getUnreadSnapshot("h1"), null);
+    applyUnreadSnapshot("h1", mk({ a: 2, b: 1 }));
+    setThreadUnread("other", "a", 0);
+    assert.deepEqual(getUnreadSnapshot("h1"), mk({ a: 2, b: 1 }));
+    setThreadUnread("h1", "a", 0);
+    assert.deepEqual(getUnreadSnapshot("h1"), mk({ b: 1 }));
+    setThreadUnread("h1", "b", 3); // 경계 뒤 새 수신이 있으면 그 수만 남는다
+    assert.deepEqual(getUnreadSnapshot("h1"), mk({ b: 3 }));
+    setThreadUnread("h1", "b", -1); // 이상한 값은 무시
+    assert.deepEqual(getUnreadSnapshot("h1"), mk({ b: 3 }));
+  });
+});
+
+describe("숨김·404 방 정리와 집계 응답 무효화(8-12 UI 보완)", () => {
+  const mk = (byThread: Record<string, number>) => ({
+    total: Object.values(byThread).reduce((a, b) => a + b, 0),
+    byThread,
+  });
+
+  it("그 방의 배지·대기 알림 사건만 지우고 다른 방은 유지하며 세대를 올린다", () => {
+    ensureUnreadOwner(null);
+    ensureUnreadOwner("g1");
+    applyUnreadSnapshot("g1", mk({ a: 1, b: 1 }));
+    applyUnreadSnapshot("g1", mk({ a: 2, b: 2 })); // a·b 모두 증가 사건
+    assert.equal(getUnreadEvents("g1").length, 2);
+    const e0 = getUnreadEpoch();
+    settleGoneThread("g1", "a");
+    assert.ok(getUnreadEpoch() > e0);
+    assert.deepEqual(getUnreadSnapshot("g1"), mk({ b: 2 }));
+    assert.deepEqual(getUnreadEvents("g1").map((e) => e.threadId), ["b"]);
+  });
+
+  it("무효화된 오래된 응답을 적용하지 않는 쪽(동기화)이 쓰는 세대는 단조 증가하고 상태는 바꾸지 않는다", () => {
+    ensureUnreadOwner("g2");
+    applyUnreadSnapshot("g2", mk({ a: 1 }));
+    const before = getUnreadSnapshot("g2");
+    const e = getUnreadEpoch();
+    invalidateUnreadFetches();
+    assert.equal(getUnreadEpoch(), e + 1);
+    assert.equal(getUnreadSnapshot("g2"), before);
+  });
+
+  it("다른 계정이거나 집계 전이어도 세대만 올리고 상태를 만들지 않는다", () => {
+    ensureUnreadOwner("g3");
+    settleGoneThread("g3", "z");
+    assert.equal(getUnreadSnapshot("g3"), null);
+    settleGoneThread("someone-else", "z");
+    assert.equal(getUnreadSnapshot("g3"), null);
   });
 });

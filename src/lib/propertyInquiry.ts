@@ -457,6 +457,45 @@ export function normalizeReadResult(
 }
 
 // ---------------------------------------------------------------------------
+// 내 목록에서 숨기기(8-12) — 저장·경계 판정은 DB RPC(034), 여기서는 입력 검증과 응답 정리만 한다.
+// ---------------------------------------------------------------------------
+
+/**
+ * POST …/hide 본문 — lastMessageId 필드는 필수다(목록 스냅샷의 마지막 메시지 ID, 빈 방이면 명시적 null).
+ * 누락을 null 로 보지 않는다: DB 가 처리 시점의 최신 메시지로 대체해 아직 보지 못한 새 수신을 숨기는 일을 막는다.
+ * clientRequestId 는 재전송 식별자(같은 값 재전송은 상태를 바꾸지 않는다).
+ */
+export function parseHideBody(
+  raw: unknown
+): { ok: true; lastMessageId: string | null; clientRequestId: string } | { ok: false; message: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, message: "요청 형식이 올바르지 않아요." };
+  const o = raw as Record<string, unknown>;
+  if (!("lastMessageId" in o) || o.lastMessageId === undefined) {
+    return { ok: false, message: "마지막 메시지 ID(없으면 null)가 필요해요." };
+  }
+  const id = o.lastMessageId;
+  if (id !== null && (typeof id !== "string" || !UUID_RE.test(id))) {
+    return { ok: false, message: "마지막 메시지 ID가 올바르지 않아요." };
+  }
+  const rid = o.clientRequestId;
+  if (typeof rid !== "string" || !CLIENT_REQUEST_ID_RE.test(rid)) {
+    return { ok: false, message: "요청 식별자가 올바르지 않아요." };
+  }
+  return { ok: true, lastMessageId: id === null ? null : id.toLowerCase(), clientRequestId: rid };
+}
+
+/** hide RPC 결과 검증 — hidden 은 boolean, unread_count 는 0 이상 안전 정수 */
+export function normalizeHideResult(data: unknown): { hidden: boolean; unreadCount: number; replayed: boolean } {
+  const o = (data && typeof data === "object" && !Array.isArray(data) ? data : null) as
+    | { hidden?: unknown; unread_count?: unknown; replayed?: unknown }
+    | null;
+  if (!o || typeof o.hidden !== "boolean" || !isCount(o.unread_count) || typeof o.replayed !== "boolean") {
+    throw new InquiryLoadError();
+  }
+  return { hidden: o.hidden, unreadCount: o.unread_count, replayed: o.replayed };
+}
+
+// ---------------------------------------------------------------------------
 // 거래 종료·목록 정렬(8-10) — 종료 여부는 저장하지 않고 항상 원본 고객·매물의 현재 상태로 DB 가 판정한다.
 // ---------------------------------------------------------------------------
 

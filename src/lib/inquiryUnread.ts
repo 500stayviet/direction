@@ -143,6 +143,54 @@ export function applyUnreadSnapshot(
   return true;
 }
 
+/** 한 방의 미읽음을 즉시 맞춘다(숨기기 성공 직후 배지) — 합계도 함께 조정. 스냅샷이 없거나 계정이 다르면 무시. */
+export function setThreadUnread(uid: string, threadId: string, count: number) {
+  if (uid !== owner || snap === null || !isCount(count)) return;
+  const prev = snap.byThread[threadId] ?? 0;
+  if (prev === count) return;
+  const byThread: Record<string, number> = { ...snap.byThread };
+  if (count > 0) byThread[threadId] = count;
+  else delete byThread[threadId];
+  snap = { total: Math.max(0, snap.total - prev + count), byThread };
+  emit();
+}
+
+/**
+ * 전역 집계 조회의 무효화 세대 — 숨기기 같은 로컬 확정이 있으면 올린다.
+ * 조회를 시작할 때의 값과 응답 때의 값이 다르면 그 응답은(방 건수를 되살리거나 중복 알림을 만들 수 있어) 적용하지 않는다.
+ */
+let unreadEpoch = 0;
+export function getUnreadEpoch(): number {
+  return unreadEpoch;
+}
+/** 진행 중인 집계 응답을 무효화한다(상태는 바꾸지 않음) — 호출한 쪽이 이어서 즉시 재조회를 요청한다 */
+export function invalidateUnreadFetches() {
+  unreadEpoch += 1;
+}
+
+/**
+ * 방이 내 목록에서 사라졌을 때(숨김 성공 hidden=true·404) — 그 방의 오래된 미읽음 배지와
+ * 대기 중인 채팅 알림 사건을 정리하고 진행 중 집계 응답을 무효화한다. 다른 방은 건드리지 않는다.
+ */
+export function settleGoneThread(uid: string, threadId: string) {
+  unreadEpoch += 1;
+  if (uid !== owner) return;
+  let changed = false;
+  if (snap !== null && (snap.byThread[threadId] ?? 0) > 0) {
+    const prev = snap.byThread[threadId];
+    const byThread: Record<string, number> = { ...snap.byThread };
+    delete byThread[threadId];
+    snap = { total: Math.max(0, snap.total - prev), byThread };
+    changed = true;
+  }
+  const rest = events.filter((e) => e.threadId !== threadId);
+  if (rest.length !== events.length) {
+    events = rest.length === 0 ? EMPTY_EVENTS : rest;
+    changed = true;
+  }
+  if (changed) emit();
+}
+
 /** 인증 만료 등 — 상태·알림을 비운다 */
 export function clearUnread(uid: string) {
   if (uid !== owner) return;

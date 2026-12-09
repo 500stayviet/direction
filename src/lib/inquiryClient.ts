@@ -191,6 +191,67 @@ export const sendInquiryMessage = (threadId: string, body: string, clientRequest
     (r) => validSendResult(r, body)
   );
 
+// ---------------------------------------------------------------------------
+// 내 목록에서 숨기기(8-12 UI) — 서버 계약: lastMessageId 필수(빈 방이면 명시적 null)·clientRequestId 필수
+// ---------------------------------------------------------------------------
+
+export type HideResult = { hidden: boolean; unreadCount: number; replayed: boolean };
+
+/** 숨기기 — 목록 스냅샷의 마지막 메시지 ID(없으면 null)를 반드시 보낸다. 응답 값도 검증한다. */
+export const hideInquiryThread = (threadId: string, lastMessageId: string | null, clientRequestId: string) =>
+  checked(
+    call<HideResult>(`/api/property-inquiries/${encodeURIComponent(threadId)}/hide`, {
+      method: "POST",
+      body: { lastMessageId, clientRequestId },
+    }),
+    (r) => typeof r.hidden === "boolean" && isCount(r.unreadCount) && typeof r.replayed === "boolean"
+  );
+
+export type HideAttempt = { threadId: string; lastMessageId: string | null; id: string };
+
+/** 확인 모달을 연 시점의 목록 스냅샷에서 숨김 경계로 보낼 값 — 마지막 메시지 ID, 빈 방이면 null */
+export function hideSnapshotOf(thread: Pick<InquiryThread, "lastMessage">): string | null {
+  return thread.lastMessage?.id ?? null;
+}
+
+/**
+ * 같은 방·같은 경계의 재시도는 같은 요청 ID 를 다시 쓰고(서버가 재전송을 판별), 경계가 바뀌었거나
+ * 다른 방이면 새 ID 를 만든다. 서버가 처리한 요청의 재전송은 상태를 바꾸지 않는다.
+ */
+export function hideAttemptFor(
+  pending: HideAttempt | null,
+  threadId: string,
+  lastMessageId: string | null,
+  make: () => string = newRequestId
+): HideAttempt {
+  return pending && pending.threadId === threadId && pending.lastMessageId === lastMessageId
+    ? pending
+    : { threadId, lastMessageId, id: make() };
+}
+
+/** 성공 응답이 hidden=true 일 때만 내 목록에서 뺀다(false 는 새 수신 등 서버의 현재 상태를 다시 조회해 따른다) */
+export function removeAfterHide(result: Pick<HideResult, "hidden">): boolean {
+  return result.hidden === true;
+}
+
+/**
+ * 숨긴 방이 진행 중이던 조회 응답으로 되살아나지 않게 한다.
+ * hiddenAt: 방 ID → 숨김 성공 시점의 카운터. 조회 시작 카운터가 그보다 작으면(숨김 성공 전에 시작) 그 방은 뺀다.
+ * 숨김 성공 뒤에 시작한 조회는 서버가 이미 반영한 결과이므로 그대로 쓴다(새 메시지·재문의로 돌아온 방 포함).
+ */
+export function dropHiddenSince(
+  threads: InquiryThread[],
+  hiddenAt: ReadonlyMap<string, number>,
+  startedAt: number
+): InquiryThread[] {
+  if (hiddenAt.size === 0) return threads;
+  const out = threads.filter((t) => {
+    const at = hiddenAt.get(t.threadId);
+    return at === undefined || startedAt >= at;
+  });
+  return out.length === threads.length ? threads : out;
+}
+
 /** 현재 저장된(화면에 적용된) 금액 범위를 서버 검증용 본문으로 — 공란과 0을 구분한다. */
 export function inquiryFilterBody(filter: MatchAmountFilter | null | undefined) {
   if (!isFilterActive(filter)) return undefined;
