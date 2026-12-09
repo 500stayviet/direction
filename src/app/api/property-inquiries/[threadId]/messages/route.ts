@@ -6,6 +6,8 @@ import {
   formatCursor,
   keysetFilter,
   loadParticipantThread,
+  loadThreadClosed,
+  retentionCutoffIso,
   loadCounterparts,
   mapInquiryRpcError,
   parseCursor,
@@ -47,10 +49,12 @@ async function __GET_handler(request: Request, { params }: Params) {
     const thread = await loadParticipantThread(auth.admin, threadId, auth.user.id);
     if (!thread) return NextResponse.json(NOT_FOUND, { status: 404 });
     const names = await loadCounterparts(auth.admin, [counterpartId(thread, auth.user.id)]);
+    // 거래 종료(열람만) 여부 — 원본 고객·매물의 현재 상태를 DB 가 판정한다
+    const closed = await loadThreadClosed(auth.admin, thread.id);
     const head = {
       ok: true as const,
       thread: {
-        ...toThreadView(thread, auth.user.id),
+        ...toThreadView(thread, auth.user.id, closed),
         counterpartName: names.get(counterpartId(thread, auth.user.id))?.name ?? "등록 업체",
         // 상대의 최신 공개 동의 기준 — 동의가 없거나 철회됐으면 null
         counterpartPhone: names.get(counterpartId(thread, auth.user.id))?.phone ?? null,
@@ -60,7 +64,9 @@ async function __GET_handler(request: Request, { params }: Params) {
     let q = auth.admin
       .from("property_inquiry_messages")
       .select("id, sender_id, body, created_at")
-      .eq("thread_id", thread.id);
+      .eq("thread_id", thread.id)
+      // 작성 후 30일이 지난 메시지는 정리 전에도 보여주지 않는다
+      .gte("created_at", retentionCutoffIso());
     if (after) {
       const { data, error } = await q
         .or(keysetFilter("created_at", "id", after, "gt"))

@@ -1,5 +1,6 @@
 "use client";
 
+import { requestInAppNavigation } from "@/lib/notificationNavigation";
 import {
   channelKeyForPair,
   loadNotifiedPairKeys,
@@ -94,7 +95,8 @@ export function showMatchWebNotification(input: {
     });
     n.onclick = () => {
       window.focus();
-      if (input.url) window.location.assign(input.url);
+      // 유효한 같은 서비스 경로일 때만 앱 안에서 이동(전체 새로고침·임의 주소 이동 없음)
+      requestInAppNavigation(input.url);
     };
     rememberNotifiedPairKey(input.userId, ck);
     return true;

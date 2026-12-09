@@ -7,6 +7,8 @@ import {
   subscribeAuthChange,
 } from "@/lib/auth";
 import { useMatchPoolEntities } from "@/hooks/useMatchPool";
+import { useExternalBadgeCounts, useExternalMatchAlerts } from "@/hooks/useExternalMatchAlerts";
+import { canSyncMatchAlerts, canSyncShareAlerts } from "@/lib/alertSyncGate";
 import { isForeignTeamItem } from "@/lib/teamActionGuard";
 import {
   buildMatchAlertSideMaps,
@@ -77,52 +79,73 @@ function useCachedSchedules() {
 export function useAlertBadgeCounts() {
   const snap = useTeamAlertsState();
   const userId = useAuthUserId();
+  // 외부 협업 매칭 알림은 내부 알림과 별도 상태 — 탭 배지에만 합산한다(푸시·내부 집계 함수는 그대로)
+  const external = useExternalBadgeCounts(userId);
   return useMemo(() => {
     if (!userId) {
       return { customers: 0, properties: 0, navi: 0 };
     }
     void snap;
-    return getAlertBadgeCounts();
-  }, [snap, userId]);
+    const own = getAlertBadgeCounts();
+    return {
+      customers: own.customers + external.customers,
+      properties: own.properties + external.properties,
+      navi: own.navi,
+    };
+  }, [snap, userId, external]);
 }
 
-/** 로그인 후 리스트 기준으로 공유·매칭 알람 동기화 */
+/**
+ * 로그인 후 공유·매칭 알람 동기화.
+ * - 매칭 알림은 인증된 매칭 풀만 기준으로 한다 — 리스트·일정 캐시 준비나 상세 진입과 무관하다.
+ * - 풀은 이벤트와 함께, 화면이 활성인 동안 제한된 주기(30초)·재포커스 때 다시 읽는다.
+ * - 풀 조회 실패(null)와 빈 목록([])을 구분한다. 실패하면 기존 알림 기록을 건드리지 않는다.
+ */
 export function TeamAlertsSync() {
   const userId = useAuthUserId();
   const customers = useCachedCustomers();
   const properties = useCachedProperties();
   const schedules = useCachedSchedules();
-  const matchPool = useMatchPoolEntities(userId);
+  const matchPool = useMatchPoolEntities(userId, { poll: true });
+  // 외부 협업 매칭 알림 — 내부 siteKeys 동기화와 별도로 읽고 저장한다
+  useExternalMatchAlerts(userId);
 
   useEffect(() => {
     ensureTeamAlertsUser(userId);
+  }, [userId]);
+
+  useEffect(() => {
     if (!userId) return;
     // 캐시 미로드(null)일 때 []로 동기화하면 known/unseen이 비었다가
     // 다시 채워지며 꺼둔 알람이 신규처럼 부활함
-    if (customers === null || properties === null || schedules === null) return;
-
+    if (!canSyncShareAlerts(userId, { customers, properties, schedules })) return;
     syncShareIds(
       "customers",
-      customers
+      customers!
         .filter((c) => isForeignTeamItem(c.createdBy, userId))
         .map((c) => c.id)
     );
     syncShareIds(
       "properties",
-      properties
+      properties!
         .filter((p) => isForeignTeamItem(p.createdBy, userId))
         .map((p) => p.id)
     );
     syncShareIds(
       "navi",
-      schedules
+      schedules!
         .filter((s) => isForeignTeamItem(s.createdBy, userId))
         .map((s) => s.id)
     );
+  }, [userId, customers, properties, schedules]);
+
+  useEffect(() => {
+    const poolCustomers = matchPool.customers;
+    const poolProperties = matchPool.properties;
+    if (!userId || poolCustomers === null || poolProperties === null) return;
+    if (!canSyncMatchAlerts(userId, { customers: poolCustomers, properties: poolProperties })) return;
 
     const runMatch = () => {
-      const poolCustomers = matchPool.customers ?? customers;
-      const poolProperties = matchPool.properties ?? properties;
       const { ownKeys, siteKeys } = computeMatchPairKeys({
         customers: poolCustomers,
         properties: poolProperties,
@@ -145,14 +168,7 @@ export function TeamAlertsSync() {
     }
     const timer = window.setTimeout(runMatch, 0);
     return () => window.clearTimeout(timer);
-  }, [
-    userId,
-    customers,
-    properties,
-    schedules,
-    matchPool.customers,
-    matchPool.properties,
-  ]);
+  }, [userId, matchPool.customers, matchPool.properties]);
 
   return null;
 }

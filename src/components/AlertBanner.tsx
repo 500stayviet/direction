@@ -19,6 +19,8 @@ import {
   totalUnseenFromState,
   unseenMatchSummaryFromState,
 } from "@/lib/alertCounts";
+import { useExternalAlertState } from "@/hooks/useExternalMatchAlerts";
+import { externalBannerHref, externalUnseenTotal } from "@/lib/externalMatchAlerts";
 import {
   getTeamAlertsSnapshot,
   subscribeTeamAlerts,
@@ -253,6 +255,7 @@ function AlertBannerCard({
 export function AlertBanner() {
   const pathname = usePathname();
   const snap = useAlertSnap();
+  const externalSnap = useExternalAlertState();
   const loggedIn = useLoggedIn();
   const [mounted, setMounted] = useState(false);
 
@@ -260,9 +263,13 @@ export function AlertBanner() {
     setMounted(true);
   }, []);
 
-  const summary = unseenMatchSummaryFromState(snap);
+  const internalSummary = unseenMatchSummaryFromState(snap);
+  const externalTotal = loggedIn ? externalUnseenTotal(externalSnap) : 0;
+  // 외부 협업 신규 매칭은 "새 매칭"으로 함께 안내한다
+  const summary = { ...internalSummary, matchPartner: internalSummary.matchPartner + externalTotal };
   const text = formatAlertBannerText(summary);
-  const unseenTotal = totalUnseenFromState(snap);
+  const internalTotal = totalUnseenFromState(snap);
+  const unseenTotal = internalTotal + externalTotal;
   const { show, hideAfterMs, dismiss } = useBannerSession(
     Boolean(text),
     unseenTotal,
@@ -271,7 +278,8 @@ export function AlertBanner() {
 
   if (!mounted || !loggedIn || !text || !show) return null;
 
-  const href = pickAlertBannerHref(snap);
+  // 내부 알림이 있으면 기존 이동을 그대로, 외부 알림만 있을 때만 본인 기준 상세로 이동한다
+  const href = (internalTotal === 0 ? externalBannerHref(externalSnap) : null) ?? pickAlertBannerHref(snap);
 
   return createPortal(
     <div

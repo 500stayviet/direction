@@ -3,21 +3,21 @@ import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { resolveInquiryTarget } from "@/lib/publicNetworkMatch";
 import {
-  THREAD_COLS,
   counterpartId,
   firstMessageConfirmed,
-  formatCursor,
+  formatListCursor,
   loadParticipantThread,
   loadCounterparts,
+  listThreadsPage,
+  loadUnreadCounts,
   mapInquiryRpcError,
-  parseCursor,
+  parseListCursor,
   parseInquiryCreateBody,
   parseLimit,
   summaryWithoutPhone,
   toMessageView,
   toThreadView,
   type InquiryCreateInput,
-  type ThreadRow,
 } from "@/lib/propertyInquiry";
 
 const UNAUTH = { ok: false, message: "로그인이 필요합니다." };
@@ -129,8 +129,9 @@ async function __POST_handler(request: Request) {
 }
 
 /**
- * 내 대화방 목록 — (마지막 메시지 시각, ID) 커서로 페이지 처리한다.
- * 마지막 메시지는 각 방 행에 같은 트랜잭션으로 갱신된 값을 쓴다.
+ * 내 대화방 목록 — 진행 중인 방이 위, 거래 종료된 방이 아래(페이지를 넘어도 유지).
+ * 구역 안은 최근 대화 순이며 (구역, 마지막 메시지 시각, ID) 커서로 페이지 처리한다.
+ * 보관 기간(30일)이 지난 방은 정리 전에도 나오지 않는다. 정렬·종료 판정·만료 제외는 DB 가 한다.
  */
 async function __GET_handler(request: Request) {
   const auth = await getAuthUserFromToken(getBearerToken(request));
@@ -139,41 +140,33 @@ async function __GET_handler(request: Request) {
   const params = new URL(request.url).searchParams;
   const limit = parseLimit(params.get("limit"), LIST_DEFAULT, LIST_MAX);
   const rawCursor = params.get("cursor");
-  const cursor = rawCursor ? parseCursor(rawCursor) : null;
+  const cursor = rawCursor ? parseListCursor(rawCursor) : null;
   if (rawCursor && !cursor) {
     return NextResponse.json({ ok: false, message: "cursor 형식이 올바르지 않아요." }, { status: 400 });
   }
 
   try {
     const me = auth.user.id; // 서버가 인증한 UUID — 사용자 입력이 아니다
-    const mine = `or(customer_owner_id.eq.${me},property_owner_id.eq.${me})`;
-    const filter = cursor
-      ? `and(${mine},or(last_message_at.lt.${cursor.at},and(last_message_at.eq.${cursor.at},id.lt.${cursor.id})))`
-      : mine;
-    const { data, error } = await auth.admin
-      .from("property_inquiry_threads")
-      .select(THREAD_COLS)
-      .or(filter)
-      .order("last_message_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(limit + 1);
-    if (error || !data) throw new Error("thread list failed");
-
-    const all = data as unknown as ThreadRow[];
-    const rows = all.slice(0, limit);
+    const page = await listThreadsPage(auth.admin, me, limit, cursor);
+    const rows = page.threads;
     const names = await loadCounterparts(
       auth.admin,
       rows.map((r) => counterpartId(r, me))
+    );
+    // 이 페이지 방들의 미읽음 — 집계는 DB 가 한다(실패는 오류로, 0 으로 숨기지 않는다)
+    const unread = new Map(
+      (await loadUnreadCounts(auth.admin, me, rows.map((r) => r.id))).threads.map((u) => [u.threadId, u.unreadCount])
     );
     const last = rows[rows.length - 1];
     return NextResponse.json({
       ok: true,
       threads: rows.map((r) => ({
-        ...toThreadView(r, me),
+        ...toThreadView(r, me, r.closed),
+        unreadCount: unread.get(r.id.toLowerCase()) ?? 0,
         counterpartName: names.get(counterpartId(r, me))?.name ?? "등록 업체",
         counterpartPhone: names.get(counterpartId(r, me))?.phone ?? null,
       })),
-      nextCursor: all.length > limit && last ? formatCursor(last.last_message_at, last.id) : null,
+      nextCursor: page.hasMore && last ? formatListCursor(last.closed, last.last_message_at, last.id) : null,
     });
   } catch {
     return NextResponse.json({ ok: false, message: "문의 목록을 불러오지 못했습니다." }, { status: 500 });

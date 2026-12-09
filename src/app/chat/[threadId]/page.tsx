@@ -1,14 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import {
   AFTER_PAGE_LIMIT,
+  INQUIRY_CLOSED_TEXT,
+  INQUIRY_GONE_TEXT,
   INQUIRY_MESSAGE_MAX,
+  INQUIRY_PLACEHOLDER,
   THREAD_POLL_MS,
+  canSendIn,
+  dropExpiredMessages,
+  inquiryGuide,
   cooldownSeconds,
   draftAfterSend,
   formatChatTime,
@@ -16,6 +22,7 @@ import {
   loadLatestMessages,
   loadNewerMessages,
   loadOlderMessages,
+  markMessagesRead,
   mergeMessages,
   newRequestId,
   phoneToDial,
@@ -28,6 +35,13 @@ import {
   type InquiryMessage,
   type InquiryThread,
 } from "@/lib/inquiryClient";
+import {
+  canMarkRead,
+  clearUnread,
+  createReadQueue,
+  isBubbleReadable,
+  requestUnreadRefresh,
+} from "@/lib/inquiryUnread";
 
 type Status = "loading" | "ready" | "gone" | "auth" | "error";
 
@@ -35,6 +49,7 @@ export default function ChatThreadPage() {
   const params = useParams<{ threadId: string }>();
   const threadId = params.threadId;
   const userId = useAuthUserId();
+  const router = useRouter();
 
   const [thread, setThread] = useState<InquiryThread | null>(null);
   const [messages, setMessages] = useState<InquiryMessage[]>([]);
@@ -50,6 +65,14 @@ export default function ChatThreadPage() {
   /** 429 이후 다시 보낼 수 있을 때까지 남은 초 */
   const [cooldown, setCooldown] = useState(0);
 
+  // 보관 기간이 지난 메시지는 서버 정리·응답 전에도 열린 방 캐시에서 빼기 위해 1분마다 다시 판정한다
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setClock(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const shownMessages = useMemo(() => dropExpiredMessages(messages, new Date(clock)), [messages, clock]);
+
   const genRef = useRef(0);
   const inFlight = useRef(false);
   const newestRef = useRef<string | null>(null);
@@ -59,6 +82,18 @@ export default function ChatThreadPage() {
   const stickBottom = useRef(true);
   const forceBottom = useRef(false);
   const prependSnapshot = useRef<{ top: number; height: number } | null>(null);
+  // 실제로 보인 수신 메시지만 읽음 저장 — 큐·관찰 세대는 방·계정 변경과 종료 때 끊는다
+  const readQueueRef = useRef<ReturnType<typeof createReadQueue> | null>(null);
+  const intersecting = useRef<Set<string>>(new Set());
+  /** 지금 화면 캐시에 남은 상대 메시지 ID — 만료로 빠진 메시지는 읽음 대상에서도 뺀다 */
+  const shownIncoming = useRef<Set<string>>(new Set());
+  const readGen = useRef(0);
+  // 만료로 화면 캐시에서 빠진 메시지는 읽음 대상·관찰 대상에서도 실제로 뺀다
+  useEffect(() => {
+    const ids = new Set(shownMessages.filter((m) => !m.mine).map((m) => m.id));
+    shownIncoming.current = ids;
+    for (const id of [...intersecting.current]) if (!ids.has(id)) intersecting.current.delete(id);
+  }, [shownMessages]);
 
   // 방·계정이 바뀌면 이전 대화와 진행 중 응답, 입력 중이던 전송 상태를 모두 정리한다
   useEffect(() => {
@@ -93,6 +128,13 @@ export default function ChatThreadPage() {
     []
   );
 
+  // 보관 기간이 지났거나 없는 방 — 안내를 잠깐 보여 준 뒤 목록으로 돌아간다
+  useEffect(() => {
+    if (status !== "gone") return;
+    const t = window.setTimeout(() => router.replace("/chat"), 2500);
+    return () => window.clearTimeout(t);
+  }, [status, router]);
+
   // 429 대기 — 1초마다 줄이고, 방 변경·이탈·0초에서 타이머를 정리한다
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -103,6 +145,10 @@ export default function ChatThreadPage() {
   /** 인증 실패·대화 없음 — 대화·상호·번호·커서·보내던 상태를 모두 정리한다 */
   const clearAll = useCallback((next: "gone" | "auth") => {
     genRef.current += 1; // 진행 중인 다른 응답도 무효화
+    readGen.current += 1; // 읽음 큐·관찰기의 늦은 콜백 무효화
+    readQueueRef.current?.dispose();
+    readQueueRef.current = null;
+    intersecting.current = new Set();
     inFlight.current = false;
     newestRef.current = null;
     pendingRef.current = null;
@@ -131,6 +177,89 @@ export default function ChatThreadPage() {
     },
     [clearAll]
   );
+
+  const commitRead = useCallback(() => {
+    const q = readQueueRef.current;
+    if (!q || q.isClosed()) return;
+    // 화면 숨김·포커스 상실 중에는 보인 것으로 치지 않는다
+    if (canMarkRead(typeof document === "undefined" ? null : document)) {
+      q.see([...intersecting.current].filter((id) => shownIncoming.current.has(id)));
+    }
+    void q.flush(); // 일시 실패한 ID 는 큐에 남아 있어 다음 호출(폴링·재노출·포커스)에서 다시 보낸다
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    const gen = (readGen.current += 1);
+    const queue = createReadQueue({
+      send: async (ids) => {
+        const res = await markMessagesRead(threadId, ids);
+        return res.ok ? { ok: true } : { ok: false, status: res.status };
+      },
+      onSaved: () => {
+        if (gen === readGen.current) requestUnreadRefresh(); // 읽음 성공 뒤 전역 미읽음 즉시 갱신
+      },
+      // 인증 만료/방 없음 — 전역 미읽음과 이 방 화면을 함께 정리한다(이전 콜백이면 무시)
+      onAuthLost: () => {
+        if (gen !== readGen.current) return;
+        clearUnread(userId);
+        fail(401);
+      },
+      onGone: () => {
+        if (gen === readGen.current) fail(404);
+      },
+    });
+    readQueueRef.current = queue;
+    intersecting.current = new Set();
+    const onWake = () => {
+      if (gen === readGen.current) commitRead();
+    };
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("focus", onWake);
+    window.addEventListener("blur", onWake);
+    return () => {
+      readGen.current += 1;
+      queue.dispose();
+      if (readQueueRef.current === queue) readQueueRef.current = null;
+      intersecting.current = new Set();
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("focus", onWake);
+      window.removeEventListener("blur", onWake);
+    };
+  }, [threadId, userId, commitRead, fail]);
+
+  // 스크롤 영역에서 읽을 수 있게 보이는 상대 말풍선만 대상(이전 페이지·본인 메시지 제외).
+  // 영역보다 큰 긴 말풍선은 영역의 절반 이상이 보이면 된다. 방·계정이 바뀐 뒤의 옛 콜백은 무시한다.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root || typeof IntersectionObserver === "undefined") return;
+    const gen = readGen.current;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (gen !== readGen.current) return;
+        for (const e of entries) {
+          const id = (e.target as HTMLElement).dataset.incomingId;
+          if (!id) continue;
+          const readable =
+            e.isIntersecting &&
+            isBubbleReadable({
+              visibleHeight: e.intersectionRect.height,
+              targetHeight: e.boundingClientRect.height,
+              rootHeight: e.rootBounds?.height ?? root.clientHeight,
+            });
+          if (readable) intersecting.current.add(id);
+          else intersecting.current.delete(id);
+        }
+        commitRead();
+      },
+      { root, threshold: Array.from({ length: 21 }, (_, i) => i / 20) }
+    );
+    root.querySelectorAll<HTMLElement>("[data-incoming-id]").forEach((el) => obs.observe(el));
+    return () => {
+      obs.disconnect();
+      intersecting.current = new Set();
+    };
+  }, [shownMessages, status, threadId, userId, commitRead]);
 
   /** 최신 페이지(첫 진입) 또는 이후 새 메시지를 끝까지 읽는다. */
   const refresh = useCallback(async () => {
@@ -174,7 +303,12 @@ export default function ChatThreadPage() {
     void refresh();
   }, [refresh]);
 
-  useVisiblePolling(refresh, THREAD_POLL_MS, Boolean(userId) && status !== "gone" && status !== "auth");
+  // 기존 5초 갱신 유지 — 같은 주기에 읽음 저장 실패분도 다시 시도한다
+  const pollThread = useCallback(async () => {
+    await refresh();
+    commitRead();
+  }, [refresh, commitRead]);
+  useVisiblePolling(pollThread, THREAD_POLL_MS, Boolean(userId) && status !== "gone" && status !== "auth");
 
   const loadOlder = async () => {
     if (!olderCursor || olderBusy) return;
@@ -243,6 +377,8 @@ export default function ChatThreadPage() {
         setSendError(`메시지를 너무 자주 보냈어요. ${secs}초 뒤에 다시 보낼 수 있어요.`);
       } else {
         setSendError(res.message);
+        // 거래 종료 등 상태가 바뀐 경우 — 바로 다시 확인해 읽기 전용 표시를 맞춘다
+        if (res.status === 409) void refresh();
       }
       return;
     }
@@ -257,6 +393,7 @@ export default function ChatThreadPage() {
   const summary = thread ? threadSummary(thread) : null;
   const phone = phoneToDial(thread, latestOk);
   const over = draft.length > INQUIRY_MESSAGE_MAX;
+  const canSend = canSendIn(thread); // 종료된 방은 읽기 전용, 복구되면 다음 갱신에서 다시 활성화
 
   return (
     <div
@@ -264,6 +401,7 @@ export default function ChatThreadPage() {
       data-testid="chat-thread"
     >
       <PageHeader title={thread?.counterpartName ?? "문의"} backHref="/chat" />
+      <p className="mb-1 px-1 text-[11px] leading-relaxed text-gray-500">{inquiryGuide()}</p>
 
       {thread ? (
         <div className="mb-2 rounded-xl border border-gray-100 bg-white p-3 text-xs text-gray-600">
@@ -287,6 +425,12 @@ export default function ChatThreadPage() {
         </div>
       ) : null}
 
+      {thread?.closed ? (
+        <p role="status" className="mb-1 rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-600">
+          {INQUIRY_CLOSED_TEXT}
+        </p>
+      ) : null}
+
       {status === "error" || (status === "ready" && !latestOk) ? (
         <p role="status" className="mb-1 px-1 text-xs font-semibold text-amber-700">
           최신 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.
@@ -294,9 +438,16 @@ export default function ChatThreadPage() {
       ) : null}
 
       {status === "gone" ? (
-        <p role="status" className="px-1 py-6 text-center text-sm text-gray-500">
-          대화를 찾을 수 없어요.
-        </p>
+        <div role="status" className="px-1 py-6 text-center text-sm text-gray-500">
+          <p>{INQUIRY_GONE_TEXT}</p>
+          <button
+            type="button"
+            onClick={() => router.replace("/chat")}
+            className="mt-3 rounded-full bg-gray-100 px-4 py-2 text-xs font-semibold text-gray-600"
+          >
+            채팅 목록으로
+          </button>
+        </div>
       ) : status === "auth" ? (
         <p role="status" className="px-1 py-6 text-center text-sm text-gray-500">
           로그인이 필요해요.
@@ -326,13 +477,17 @@ export default function ChatThreadPage() {
               </div>
             ) : null}
             {status === "loading" ? <p className="text-center text-sm text-gray-500">불러오는 중...</p> : null}
-            {status === "ready" && messages.length === 0 ? (
+            {status === "ready" && shownMessages.length === 0 ? (
               <p className="py-6 text-center text-sm text-gray-500">
-                첫 메시지를 보내 보세요. 예: `금액 협의가 될까요?`
+                {canSend ? INQUIRY_PLACEHOLDER : "표시할 메시지가 없어요."}
               </p>
             ) : null}
-            {messages.map((m) => (
-              <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
+            {shownMessages.map((m) => (
+              <div
+                key={m.id}
+                data-incoming-id={m.mine ? undefined : m.id}
+                className={`flex ${m.mine ? "justify-end" : "justify-start"}`}
+              >
                 <div
                   className={`max-w-[80%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${
                     m.mine ? "bg-[#3182F6] text-white" : "bg-white text-gray-800 shadow-sm"
@@ -347,6 +502,7 @@ export default function ChatThreadPage() {
             ))}
           </div>
 
+          {canSend ? (
           <form
             className="shrink-0 border-t border-gray-100 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
             onSubmit={(e) => {
@@ -371,13 +527,14 @@ export default function ChatThreadPage() {
                   }, 250);
                 }}
                 rows={1}
+                disabled={!canSend}
                 aria-label="메시지 입력"
-                placeholder="메시지를 입력하세요"
+                placeholder={INQUIRY_PLACEHOLDER}
                 className="max-h-28 min-h-[40px] min-w-0 flex-1 resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#3182F6]"
               />
               <button
                 type="submit"
-                disabled={sending || cooldown > 0 || !draft.trim() || over || status !== "ready"}
+                disabled={!canSend || sending || cooldown > 0 || !draft.trim() || over || status !== "ready"}
                 className="h-10 shrink-0 rounded-xl bg-[#3182F6] px-4 text-sm font-bold text-white disabled:opacity-50"
               >
                 {sending ? "전송 중" : cooldown > 0 ? `${cooldown}초` : "보내기"}
@@ -387,6 +544,7 @@ export default function ChatThreadPage() {
               {draft.length}/{INQUIRY_MESSAGE_MAX}
             </p>
           </form>
+          ) : null}
         </>
       )}
     </div>

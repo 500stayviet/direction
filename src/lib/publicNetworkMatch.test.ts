@@ -12,6 +12,11 @@ import {
   parseNetworkMatchFilter,
   resolveInquiryTarget,
   loadPublicNetworkMatches,
+  loadNetworkAlertPairs,
+  buildNetworkAlertPairs,
+  isExternalCandidate,
+  MAX_ALERT_PAIRS,
+  MAX_ALERT_OWN_ROWS,
   toPublicProperty,
 } from "@/lib/publicNetworkMatch";
 import { propertyMatchesCustomer } from "@/lib/matchCustomerProperty";
@@ -746,5 +751,273 @@ describe("문의 대상 재검증(8-3)", () => {
       filter: { deposit: { min: 12000, max: 13000 } },
     });
     assert.equal(r.ok, true);
+  });
+});
+
+describe("외부 매칭 알림 스냅샷(8-8)", () => {
+  const mine = <T extends { id: string }>(payload: T, over: Partial<NetworkRow<T>> = {}) =>
+    row(payload, { user_id: ME, workspace_id: TEAM, network_shared: false, ...over });
+  const base = (over: Partial<Parameters<typeof buildNetworkAlertPairs>[0]> = {}) => ({
+    viewerUserId: ME,
+    viewerWorkspaceId: TEAM as string | null,
+    ownCustomers: [] as NetworkRow<Customer>[],
+    ownProperties: [] as NetworkRow<ListedProperty>[],
+    candidateCustomers: [] as NetworkRow<Customer>[],
+    candidateProperties: [] as NetworkRow<ListedProperty>[],
+    secret: SECRET,
+    ...over,
+  });
+
+  it("양방향 기준 모두에서 같은 판정으로 쌍을 만들고 공개 ID 만 담는다", () => {
+    const pairs = buildNetworkAlertPairs(
+      base({
+        ownCustomers: [mine(customer({ id: "c-mine" }))],
+        ownProperties: [mine(property({ id: "p-mine" }))],
+        candidateProperties: [row(property({ id: "p-ext" }))],
+        candidateCustomers: [row(customer({ id: "c-ext" }))],
+      })
+    );
+    assert.deepEqual(pairs, [
+      { baseKind: "customer", baseId: "c-mine", publicId: publicIdFor("property", "p-ext", SECRET) },
+      { baseKind: "property", baseId: "p-mine", publicId: publicIdFor("customer", "c-ext", SECRET) },
+    ]);
+    const json = JSON.stringify(pairs);
+    for (const leak of ["p-ext", "c-ext", "owner-other", "010-", "햇살빌라", "메모", "비공개고객"]) {
+      assert.ok(!json.includes(leak), `leak: ${leak}`);
+    }
+    // 상세 API 와 같은 기본 판정
+    assert.equal(propertyMatchesCustomer(customer(), property()), true);
+  });
+
+  it("조건이 맞지 않으면 제외한다", () => {
+    const pairs = buildNetworkAlertPairs(
+      base({
+        ownCustomers: [mine(customer({ id: "c-mine" }))],
+        candidateProperties: [row(property({ id: "far", deposit: 90000 }))],
+      })
+    );
+    assert.deepEqual(pairs, []);
+  });
+
+  it("비공유·삭제·완료·데모·본인·내부 우선 후보와 비적격 기준 기록은 제외한다", () => {
+    const pairs = buildNetworkAlertPairs(
+      base({
+        ownCustomers: [
+          mine(customer({ id: "c-ok" })),
+          mine(customer({ id: "c-done", contractCompleted: true })),
+          mine(customer({ id: "demo_c" })),
+          mine(customer({ id: "c-del" }), { deleted_at: "2026-01-01T00:00:00Z" }),
+          row(customer({ id: "c-other" })), // 타인 소유 기준
+        ],
+        candidateProperties: [
+          row(property({ id: "off" }), { network_shared: false }),
+          row(property({ id: "deleted" }), { deleted_at: "2026-01-01T00:00:00Z" }),
+          row(property({ id: "done", contractCompleted: true })),
+          row(property({ id: "demo_p" })),
+          row(property({ id: "self" }), { user_id: ME }),
+          row(property({ id: "team-on" }), { workspace_id: TEAM, workspace_shared: true }),
+          row(property({ id: "team-off-net-on" }), { workspace_id: TEAM, workspace_shared: false }),
+        ],
+      })
+    );
+    assert.deepEqual(
+      pairs.map((p) => [p.baseId, p.publicId]),
+      [["c-ok", publicIdFor("property", "team-off-net-on", SECRET)]]
+    );
+  });
+
+  it("정렬은 안정적이다", () => {
+    const input = base({
+      ownCustomers: [mine(customer({ id: "c2" })), mine(customer({ id: "c1" }))],
+      candidateProperties: [row(property({ id: "pb" })), row(property({ id: "pa" }))],
+    });
+    const a = buildNetworkAlertPairs(input);
+    const b = buildNetworkAlertPairs({ ...input, ownCustomers: [...input.ownCustomers].reverse() });
+    assert.deepEqual(a, b);
+    assert.equal(a[0].baseId, "c1");
+  });
+
+  // 표 이름과 필터를 구분하는 가짜 admin
+  function tableAdmin(tables: Record<string, FakeRow[]>, opts: { failTable?: string; failPage?: number } = {}) {
+    const calls: Record<string, number> = {};
+    const admin = {
+      from(table: string) {
+        calls[table] = (calls[table] ?? 0) + 1;
+        const eqs: Record<string, unknown> = {};
+        const neqs: Record<string, unknown> = {};
+        let range: [number, number] = [0, 0];
+        const q = {
+          select() { return q; },
+          eq(c: string, v: unknown) { eqs[c] = v; return q; },
+          neq(c: string, v: unknown) { neqs[c] = v; return q; },
+          is() { return q; },
+          order() { return q; },
+          range(a: number, b: number) { range = [a, b]; return q; },
+          async maybeSingle() {
+            return { data: null, error: null }; // workspace_members
+          },
+          then(resolve: (v: unknown) => unknown) {
+            if (opts.failTable === table) return resolve({ data: null, error: new Error("x") });
+            if (opts.failPage !== undefined && Math.floor(range[0] / (range[1] - range[0] + 1)) === opts.failPage) {
+              return resolve({ data: null, error: new Error("x") });
+            }
+            let rows = (tables[table] ?? []).filter((r) => r.deleted_at == null);
+            for (const [c, v] of Object.entries(eqs)) rows = rows.filter((r) => r[c] === v);
+            for (const [c, v] of Object.entries(neqs)) rows = rows.filter((r) => r[c] !== v);
+            rows = [...rows].sort((x, y) => String(x.id).localeCompare(String(y.id)));
+            return resolve({ data: rows.slice(range[0], range[1] + 1), error: null });
+          },
+        };
+        return q;
+      },
+    };
+    return { admin: admin as never, calls };
+  }
+
+  process.env.NETWORK_MATCH_ID_SECRET = "0123456789abcdef0123";
+
+  it("종류별로 한 번씩 조회하고(상세별 반복 없음) 본인·후보를 구분한다", async () => {
+    const { admin, calls } = tableAdmin({
+      customers: [
+        dbRow("customers", customer({ id: "c-mine" }), { user_id: ME, network_shared: false }),
+        dbRow("customers", customer({ id: "c-ext" })),
+      ],
+      listed_properties: [
+        dbRow("listed_properties", property({ id: "p-mine" }), { user_id: ME, network_shared: false }),
+        dbRow("listed_properties", property({ id: "p-ext" })),
+      ],
+    });
+    const pairs = await loadNetworkAlertPairs(admin, ME);
+    assert.equal(pairs.length, 2);
+    assert.deepEqual(pairs.map((p) => p.baseKind).sort(), ["customer", "property"]);
+    // 고객·매물 각각 본인 1회 + 후보 1회 = 2회, 워크스페이스 1회
+    assert.equal(calls.customers, 2);
+    assert.equal(calls.listed_properties, 2);
+    assert.equal(calls.workspace_members, 1);
+  });
+
+  it("500건을 넘는 본인 기록도 끝까지 읽는다", async () => {
+    const customers: FakeRow[] = [];
+    for (let i = 0; i < 1100; i += 1) {
+      customers.push(dbRow("customers", customer({ id: `c${String(i).padStart(5, "0")}` }), { user_id: ME, network_shared: false }));
+    }
+    const { admin } = tableAdmin({
+      customers,
+      listed_properties: [dbRow("listed_properties", property({ id: "p-ext" }))],
+    });
+    const pairs = await loadNetworkAlertPairs(admin, ME);
+    assert.equal(pairs.length, 1100);
+  });
+
+  it("조회 오류는 빈 성공이 아니라 오류로 전달한다", async () => {
+    const { admin } = tableAdmin({ customers: [], listed_properties: [] }, { failTable: "listed_properties" });
+    await assert.rejects(() => loadNetworkAlertPairs(admin, ME));
+    const second = tableAdmin(
+      {
+        customers: Array.from({ length: 600 }, (_, i) =>
+          dbRow("customers", customer({ id: `c${String(i).padStart(4, "0")}` }), { user_id: ME, network_shared: false })
+        ),
+        listed_properties: [],
+      },
+      { failPage: 1 }
+    );
+    await assert.rejects(() => loadNetworkAlertPairs(second.admin, ME)); // 두 번째 페이지 실패 — 부분 성공 금지
+  });
+
+  it("고정 서버 비밀이 없으면 거부한다", async () => {
+    const saved = process.env.NETWORK_MATCH_ID_SECRET;
+    process.env.NETWORK_MATCH_ID_SECRET = "";
+    try {
+      const { admin } = tableAdmin({ customers: [], listed_properties: [] });
+      await assert.rejects(() => loadNetworkAlertPairs(admin, ME));
+    } finally {
+      process.env.NETWORK_MATCH_ID_SECRET = saved;
+    }
+  });
+
+  it("쌍 수가 상한을 넘으면 일부만 성공시키지 않고 오류로 처리한다", async () => {
+    const props: FakeRow[] = [];
+    for (let i = 0; i < MAX_ALERT_PAIRS + 1; i += 1) {
+      props.push(dbRow("listed_properties", property({ id: `p${String(i).padStart(6, "0")}` })));
+    }
+    const { admin } = tableAdmin({
+      customers: [dbRow("customers", customer({ id: "c-mine" }), { user_id: ME, network_shared: false })],
+      listed_properties: props,
+    });
+    await assert.rejects(() => loadNetworkAlertPairs(admin, ME));
+  });
+
+  it("본인 기준 기록이 없는 방향은 외부 후보 조회를 생략한다", async () => {
+    const { admin, calls } = tableAdmin({
+      customers: [dbRow("customers", customer({ id: "c-mine" }), { user_id: ME, network_shared: false })],
+      listed_properties: [dbRow("listed_properties", property({ id: "p-ext" }))],
+    });
+    const pairs = await loadNetworkAlertPairs(admin, ME);
+    assert.equal(pairs.length, 1);
+    assert.equal(calls.customers, 1); // 본인 고객만 — 외부 고객 후보 조회 없음
+    assert.equal(calls.listed_properties, 2); // 본인 매물 + 외부 매물 후보
+    // 본인 기록이 전혀 없으면 후보 조회도 없다
+    const none = tableAdmin({ customers: [dbRow("customers", customer({ id: "c-ext" }))], listed_properties: [] });
+    assert.deepEqual(await loadNetworkAlertPairs(none.admin, ME), []);
+    assert.equal(none.calls.customers, 1);
+    assert.equal(none.calls.listed_properties, 1);
+  });
+
+  it("완료·데모뿐인 방향도 후보 조회를 생략한다", async () => {
+    const { admin, calls } = tableAdmin({
+      customers: [dbRow("customers", customer({ id: "c-done", contractCompleted: true }), { user_id: ME, network_shared: false })],
+      listed_properties: [dbRow("listed_properties", property({ id: "p-ext" }))],
+    });
+    assert.deepEqual(await loadNetworkAlertPairs(admin, ME), []);
+    assert.equal(calls.listed_properties, 1);
+  });
+
+  it("거래 종류별 묶음 결과는 전체 비교(brute force)와 같다", () => {
+    const deals = ["전세", "월세", "매매"] as const;
+    const ownCustomers = deals.map((d, i) => mine(customer({ id: `c${i}`, dealType: d })));
+    const candidateProperties = Array.from({ length: 12 }, (_, i) =>
+      row(property({ id: `p${String(i).padStart(2, "0")}`, dealType: deals[i % 3], deposit: 10000 }))
+    );
+    const got = buildNetworkAlertPairs(base({ ownCustomers, candidateProperties }));
+    const expected = ownCustomers.flatMap((b) =>
+      candidateProperties
+        .filter((r) => isExternalCandidate(r, ME, TEAM) && propertyMatchesCustomer(b.payload, r.payload))
+        .map((r) => ({ baseKind: "customer", baseId: b.id, publicId: publicIdFor("property", r.id, SECRET) }))
+    );
+    expected.sort((a, b) => (a.baseId + a.publicId < b.baseId + b.publicId ? -1 : 1));
+    assert.deepEqual(got.map((p) => [p.baseId, p.publicId]), expected.map((p) => [p.baseId, p.publicId]));
+  });
+
+  it("비교 횟수 상한은 계산 전에 거래 종류별 묶음 크기로 검사한다", () => {
+    const ownCustomers = [mine(customer({ id: "c1", dealType: "전세" }))];
+    const candidateProperties = [
+      ...Array.from({ length: 10 }, (_, i) => row(property({ id: `j${i}`, dealType: "전세" }))),
+      ...Array.from({ length: 1000 }, (_, i) => row(property({ id: `w${i}`, dealType: "월세" }))),
+    ];
+    // 월세 1000건은 비교 대상이 아니므로 상한 10 에서 통과, 9 에서는 초과
+    assert.doesNotThrow(() =>
+      buildNetworkAlertPairs(base({ ownCustomers, candidateProperties, limits: { maxComparisons: 10 } }))
+    );
+    assert.throws(() =>
+      buildNetworkAlertPairs(base({ ownCustomers, candidateProperties, limits: { maxComparisons: 9 } }))
+    );
+  });
+
+  it("쌍 수 상한은 계산 중에도 적용하고 부분 결과를 돌려주지 않는다", () => {
+    const candidateProperties = Array.from({ length: 5 }, (_, i) => row(property({ id: `p${i}` })));
+    const ownCustomers = [mine(customer({ id: "c1" }))];
+    assert.equal(buildNetworkAlertPairs(base({ ownCustomers, candidateProperties, limits: { maxPairs: 5 } })).length, 5);
+    assert.throws(() =>
+      buildNetworkAlertPairs(base({ ownCustomers, candidateProperties, limits: { maxPairs: 4 } }))
+    );
+  });
+
+  it("본인 기록 수 상한을 넘으면 읽는 도중 오류로 끝낸다", async () => {
+    const customers: FakeRow[] = [];
+    for (let i = 0; i < MAX_ALERT_OWN_ROWS + 1; i += 1) {
+      customers.push(dbRow("customers", customer({ id: `c${String(i).padStart(5, "0")}` }), { user_id: ME, network_shared: false }));
+    }
+    const { admin } = tableAdmin({ customers, listed_properties: [] });
+    await assert.rejects(() => loadNetworkAlertPairs(admin, ME));
   });
 });

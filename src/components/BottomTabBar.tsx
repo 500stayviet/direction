@@ -6,6 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { RequireAuthModal } from "@/components/RequireAuthModal";
 import { useAccountSuspended } from "@/components/AccountSuspendedGate";
 import { useAlertBadgeCounts } from "@/components/TeamAlertsSync";
+import { useUnreadTotal } from "@/components/InquiryUnreadSync";
+import { unreadBadgeText } from "@/lib/inquiryUnread";
 import {
   getAuthEpoch,
   peekCurrentUser,
@@ -150,6 +152,7 @@ export function BottomTabBar() {
   const router = useRouter();
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const badges = useAlertBadgeCounts();
+  const chatUnread = useUnreadTotal();
   const { blockOrExplain } = useAccountSuspended();
   const authEpoch = useSyncExternalStore(
     subscribeAuthChange,
@@ -199,8 +202,14 @@ export function BottomTabBar() {
           <div className="grid grid-cols-5 px-1 pt-1">
             {tabs.map((tab) => {
               const active = tab.match(pathname);
-              const badgeCount =
-                loggedIn && "badgeKey" in tab ? badges[tab.badgeKey] : 0;
+              // 채팅 탭은 받은 미읽음 메시지 총 수(1,2…), 나머지는 기존 알림 기록 수
+              const badgeCount = !loggedIn
+                ? 0
+                : tab.href === "/chat"
+                  ? chatUnread
+                  : "badgeKey" in tab
+                    ? badges[tab.badgeKey]
+                    : 0;
               const className = [
                 "flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-semibold",
                 "active:scale-95 transition-all duration-150",
@@ -213,9 +222,9 @@ export function BottomTabBar() {
                   {badgeCount > 0 ? (
                     <span
                       className="absolute -right-1.5 top-1 flex h-[15px] min-w-[15px] animate-pulse items-center justify-center rounded-full bg-red-500 px-[3px] text-[9px] font-extrabold leading-none text-white ring-2 ring-white"
-                      aria-label={`새 알림 ${badgeCount}건`}
+                      aria-label={`새 알림 ${unreadBadgeText(badgeCount)}건`}
                     >
-                      {badgeCount > 99 ? "99+" : badgeCount}
+                      {unreadBadgeText(badgeCount)}
                     </span>
                   ) : null}
                 </span>

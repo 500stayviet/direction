@@ -1,0 +1,327 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  EMPTY_UNREAD,
+  READ_BATCH_MAX,
+  applyUnreadSnapshot,
+  canMarkRead,
+  clearUnread,
+  createReadQueue,
+  dismissUnreadAlert,
+  diffUnread,
+  isBubbleReadable,
+  ensureUnreadOwner,
+  getUnreadAlert,
+  getUnreadSnapshot,
+  parseUnreadResponse,
+  unreadBadgeText,
+  type UnreadSnapshot,
+} from "./inquiryUnread.ts";
+
+const snap = (by: Record<string, number>): UnreadSnapshot => ({
+  total: Object.values(by).reduce((a, b) => a + b, 0),
+  byThread: by,
+});
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+describe("미읽음 응답 검증", () => {
+  it("정상·빈 응답을 받아들인다", () => {
+    assert.deepEqual(parseUnreadResponse({ ok: true, total: 0, threads: [] }), { total: 0, byThread: {} });
+    assert.deepEqual(parseUnreadResponse({ total: 5, threads: [{ threadId: "a", unreadCount: 3 }, { threadId: "b", unreadCount: 2 }] }), {
+      total: 5,
+      byThread: { a: 3, b: 2 },
+    });
+  });
+
+  it("null·공란·중복·음수·비정수·범위 밖·합계 불일치는 성공으로 다루지 않는다", () => {
+    const bad: unknown[] = [
+      null,
+      {},
+      { total: 1 },
+      { total: "1", threads: [{ threadId: "a", unreadCount: 1 }] },
+      { total: -1, threads: [] },
+      { total: 1.5, threads: [] },
+      { total: Number.MAX_SAFE_INTEGER + 1, threads: [] },
+      { total: 1, threads: [{ threadId: "", unreadCount: 1 }] },
+      { total: 1, threads: [{ threadId: null, unreadCount: 1 }] },
+      { total: 1, threads: [{ threadId: "a", unreadCount: 0 }] },
+      { total: 1, threads: [{ threadId: "a", unreadCount: "1" }] },
+      { total: 2, threads: [{ threadId: "a", unreadCount: 1 }, { threadId: "a", unreadCount: 1 }] },
+      { total: 9, threads: [{ threadId: "a", unreadCount: 1 }] },
+    ];
+    for (const b of bad) assert.equal(parseUnreadResponse(b), null, JSON.stringify(b));
+  });
+
+  it("배지는 99 초과 시 99+", () => {
+    assert.equal(unreadBadgeText(1), "1");
+    assert.equal(unreadBadgeText(99), "99");
+    assert.equal(unreadBadgeText(100), "99+");
+    assert.equal(unreadBadgeText(1234), "99+");
+  });
+});
+
+describe("알림 판정", () => {
+  it("첫 스냅샷은 배지만, 동일·감소는 알림 없음, 증가는 알림", () => {
+    assert.equal(diffUnread(null, snap({ a: 3 }), null), null);
+    assert.equal(diffUnread(snap({ a: 3 }), snap({ a: 3 }), null), null);
+    assert.equal(diffUnread(snap({ a: 3 }), snap({ a: 1 }), null), null);
+    assert.equal(diffUnread(snap({ a: 3 }), snap({}), null), null);
+    assert.deepEqual(diffUnread(snap({ a: 1 }), snap({ a: 3 }), null), { threadId: "a", added: 2 });
+    assert.deepEqual(diffUnread(snap({}), snap({ b: 1 }), null), { threadId: "b", added: 1 });
+  });
+
+  it("여러 방이 늘면 목록 이동(threadId null)이고, 열린 방의 증가는 알리지 않는다", () => {
+    assert.deepEqual(diffUnread(snap({}), snap({ a: 1, b: 2 }), null), { threadId: null, added: 3 });
+    assert.equal(diffUnread(snap({}), snap({ a: 2 }), "a"), null);
+    assert.deepEqual(diffUnread(snap({}), snap({ a: 2, b: 1 }), "a"), { threadId: "b", added: 1 });
+  });
+});
+
+describe("계정별 단일 저장소", () => {
+  it("첫 적용은 알림 없이 배지만, 이후 증가는 알림·반복 적용은 중복 알림 없음", () => {
+    ensureUnreadOwner(null);
+    ensureUnreadOwner("u1");
+    assert.equal(getUnreadSnapshot("u1"), null, "응답 전에는 모른다(가짜 0 없음)");
+    assert.equal(applyUnreadSnapshot("u1", snap({ a: 1 })), true);
+    assert.equal(getUnreadAlert("u1"), null);
+    applyUnreadSnapshot("u1", snap({ a: 1, b: 2 }));
+    const first = getUnreadAlert("u1");
+    assert.deepEqual([first?.threadId, first?.added], ["b", 2]);
+    applyUnreadSnapshot("u1", snap({ a: 1, b: 2 })); // 같은 스냅샷 반복
+    assert.equal(getUnreadAlert("u1")?.id, first?.id);
+    dismissUnreadAlert(first!.id);
+    assert.equal(getUnreadAlert("u1"), null);
+    applyUnreadSnapshot("u1", snap({ a: 1 })); // 감소
+    assert.equal(getUnreadAlert("u1"), null);
+    ensureUnreadOwner(null);
+  });
+
+  it("계정 전환 시 이전 상태·알림을 버리고 이전 계정의 늦은 응답은 무시한다", () => {
+    ensureUnreadOwner("u1");
+    applyUnreadSnapshot("u1", snap({ a: 1 }));
+    applyUnreadSnapshot("u1", snap({ a: 5 }));
+    assert.ok(getUnreadAlert("u1"));
+    ensureUnreadOwner("u2");
+    assert.equal(getUnreadSnapshot("u1"), null);
+    assert.equal(getUnreadSnapshot("u2"), null);
+    assert.equal(getUnreadAlert("u2"), null);
+    assert.equal(applyUnreadSnapshot("u1", snap({ z: 9 })), false);
+    assert.equal(getUnreadSnapshot("u2"), null);
+    // 새 계정의 첫 스냅샷은 알림 없이 기준만
+    applyUnreadSnapshot("u2", snap({ x: 4 }));
+    assert.equal(getUnreadAlert("u2"), null);
+    assert.equal(getUnreadSnapshot("u2")?.total, 4);
+    clearUnread("u2");
+    assert.equal(getUnreadSnapshot("u2"), null);
+    ensureUnreadOwner(null);
+  });
+
+  it("같은 내용은 같은 객체를 유지하고 빈 상수는 가짜 0 이 아닌 기본값일 뿐이다", () => {
+    ensureUnreadOwner("u1");
+    const a = snap({ a: 1 });
+    applyUnreadSnapshot("u1", a);
+    applyUnreadSnapshot("u1", snap({ a: 1 }));
+    assert.equal(getUnreadSnapshot("u1"), a);
+    assert.equal(EMPTY_UNREAD.total, 0);
+    ensureUnreadOwner(null);
+  });
+});
+
+describe("실제 읽음 큐", () => {
+  function make(results: ("ok" | "fail" | "auth" | "gone" | "bad")[] = []) {
+    const sent: string[][] = [];
+    let saved = 0;
+    let lost = 0;
+    let gone = 0;
+    let gate: (() => void) | null = null;
+    let hold = false;
+    const q = createReadQueue({
+      onGone: () => void (gone += 1),
+      send: async (ids) => {
+        sent.push(ids);
+        if (hold) await new Promise<void>((r) => (gate = r));
+        const r = results.shift() ?? "ok";
+        return r === "ok" ? { ok: true } : { ok: false, status: r === "auth" ? 401 : r === "gone" ? 404 : r === "bad" ? 400 : 500 };
+      },
+      onSaved: () => void (saved += 1),
+      onAuthLost: () => void (lost += 1),
+    });
+    return {
+      q,
+      sent,
+      saved: () => saved,
+      lost: () => lost,
+      gone: () => gone,
+      holdNext: () => (hold = true),
+      release: () => {
+        hold = false;
+        gate?.();
+      },
+    };
+  }
+
+  it("본 ID 만 한 번 저장하고 성공 뒤 전역 갱신을 요청하며 반복 노출은 다시 보내지 않는다", async () => {
+    const h = make();
+    h.q.see(["m1", "m2"]);
+    await h.q.flush();
+    assert.deepEqual(h.sent, [["m1", "m2"]]);
+    assert.equal(h.saved(), 1);
+    h.q.see(["m1", "m2"]); // 다시 보여도 중복 저장 없음
+    await h.q.flush();
+    assert.equal(h.sent.length, 1);
+    h.q.see(["m3"]);
+    await h.q.flush();
+    assert.deepEqual(h.sent[1], ["m3"]);
+  });
+
+  it("100개 단위로 나눠 순차 저장한다", async () => {
+    const h = make();
+    const ids = Array.from({ length: 250 }, (_, i) => `m${i}`);
+    h.q.see(ids);
+    await h.q.flush();
+    assert.deepEqual(h.sent.map((b) => b.length), [READ_BATCH_MAX, READ_BATCH_MAX, 50]);
+    assert.equal(new Set(h.sent.flat()).size, 250);
+    assert.equal(h.saved(), 3);
+  });
+
+  it("요청 중 새로 보인 ID 는 끝난 뒤 이어서 합류한다(동시 요청 없음)", async () => {
+    const h = make();
+    h.holdNext();
+    h.q.see(["a"]);
+    const p = h.q.flush();
+    await tick();
+    h.q.see(["b"]);
+    await h.q.flush(); // 진행 중 — 합류 예약
+    assert.equal(h.sent.length, 1);
+    h.release();
+    await p;
+    assert.deepEqual(h.sent, [["a"], ["b"]]);
+  });
+
+  it("실패한 ID 는 남겨 두었다가 다음 flush 에서 다시 보내고, 성공하면 더는 보내지 않는다", async () => {
+    const h = make(["fail", "ok"]);
+    h.q.see(["a"]);
+    await h.q.flush();
+    assert.equal(h.saved(), 0);
+    assert.equal(h.q.pendingCount(), 1);
+    await h.q.flush(); // 폴링 주기에 재시도
+    assert.deepEqual(h.sent, [["a"], ["a"]]);
+    assert.equal(h.q.pendingCount(), 0);
+    await h.q.flush();
+    assert.equal(h.sent.length, 2);
+  });
+
+  it("401 은 대기분을 비우고 큐를 종료해 이후 노출·flush 도 보내지 않는다", async () => {
+    const h = make(["auth"]);
+    h.q.see(["a", "b"]);
+    await h.q.flush();
+    assert.equal(h.lost(), 1);
+    assert.equal(h.q.pendingCount(), 0);
+    assert.equal(h.q.isClosed(), true);
+    h.q.see(["c", "a"]); // 401 뒤 추가 노출
+    await h.q.flush();
+    assert.equal(h.q.pendingCount(), 0);
+    assert.equal(h.sent.length, 1, "추가 요청 없음");
+    assert.equal(h.lost(), 1, "콜백 중복 없음");
+  });
+
+  it("404 도 대기분을 비우고 종료하며 방 종료 콜백을 한 번만 부른다", async () => {
+    const h = make(["gone"]);
+    h.q.see(["a"]);
+    await h.q.flush();
+    assert.equal(h.gone(), 1);
+    assert.equal(h.lost(), 0);
+    h.q.see(["b"]);
+    await h.q.flush();
+    assert.equal(h.sent.length, 1);
+    assert.equal(h.gone(), 1);
+  });
+
+  it("일시 실패는 큐를 종료하지 않아 새로 보인 ID 와 함께 재시도한다", async () => {
+    const h = make(["fail", "ok"]);
+    h.q.see(["a"]);
+    await h.q.flush();
+    assert.equal(h.q.isClosed(), false);
+    h.q.see(["b"]);
+    await h.q.flush();
+    assert.deepEqual(h.sent[1].sort(), ["a", "b"]);
+    assert.equal(h.q.pendingCount(), 0);
+  });
+
+  it("거절된(400) 묶음의 ID 는 버리고 그 뒤 정상 메시지 읽음은 계속 처리한다(만료 ID 가 영구히 막지 않음)", async () => {
+    const h = make(["bad", "ok"]);
+    h.q.see(["expired-1"]);
+    await h.q.flush();
+    assert.equal(h.q.pendingCount(), 0, "거절된 ID 는 남지 않는다");
+    assert.equal(h.q.isClosed(), false);
+    h.q.see(["good-1"]);
+    await h.q.flush();
+    assert.deepEqual(h.sent[1], ["good-1"]);
+    assert.equal(h.saved(), 1);
+  });
+
+  it("요청 중 401 이 오면 그 사이 새로 보인 ID 도 보내지 않는다", async () => {
+    const h = make(["auth"]);
+    h.holdNext();
+    h.q.see(["a"]);
+    const p = h.q.flush();
+    await tick();
+    h.q.see(["b"]);
+    await h.q.flush(); // 합류 예약
+    h.release();
+    await p;
+    assert.equal(h.sent.length, 1);
+    assert.equal(h.q.pendingCount(), 0);
+  });
+
+  it("정리(dispose) 뒤에는 보내지 않고 늦은 응답도 반영하지 않는다", async () => {
+    const h = make();
+    h.holdNext();
+    h.q.see(["a"]);
+    const p = h.q.flush();
+    await tick();
+    h.q.dispose();
+    h.release();
+    await p;
+    assert.equal(h.saved(), 0, "방·계정이 바뀐 뒤의 응답은 무효");
+    h.q.see(["z"]);
+    await h.q.flush();
+    assert.equal(h.sent.length, 1);
+  });
+});
+
+describe("말풍선 가시 기준", () => {
+  it("짧은 말풍선은 절반 이상 보여야 한다", () => {
+    assert.equal(isBubbleReadable({ visibleHeight: 30, targetHeight: 40, rootHeight: 600 }), true);
+    assert.equal(isBubbleReadable({ visibleHeight: 20, targetHeight: 40, rootHeight: 600 }), true);
+    assert.equal(isBubbleReadable({ visibleHeight: 10, targetHeight: 40, rootHeight: 600 }), false);
+  });
+
+  it("화면보다 큰 긴 말풍선(1000자)은 영역 높이의 절반이 보이면 읽을 수 있다", () => {
+    // 영역 400px, 말풍선 1500px: 비율로는 최대 0.27 이라 0.5 기준이면 영원히 안 읽힌다
+    assert.equal(isBubbleReadable({ visibleHeight: 400, targetHeight: 1500, rootHeight: 400 }), true);
+    assert.equal(isBubbleReadable({ visibleHeight: 200, targetHeight: 1500, rootHeight: 400 }), true);
+    assert.equal(isBubbleReadable({ visibleHeight: 120, targetHeight: 1500, rootHeight: 400 }), false);
+  });
+
+  it("값이 이상하거나 보이지 않으면 읽지 않은 것으로 본다", () => {
+    for (const m of [
+      { visibleHeight: 0, targetHeight: 40, rootHeight: 400 },
+      { visibleHeight: 10, targetHeight: 0, rootHeight: 400 },
+      { visibleHeight: 10, targetHeight: 40, rootHeight: 0 },
+      { visibleHeight: NaN, targetHeight: 40, rootHeight: 400 },
+      { visibleHeight: -1, targetHeight: 40, rootHeight: 400 },
+    ]) {
+      assert.equal(isBubbleReadable(m), false, JSON.stringify(m));
+    }
+  });
+});
+
+describe("읽음 가능한 화면 상태", () => {
+  it("보이고 포커스가 있을 때만 읽음 처리한다", () => {
+    assert.equal(canMarkRead({ visibilityState: "visible", hasFocus: () => true }), true);
+    assert.equal(canMarkRead({ visibilityState: "hidden", hasFocus: () => true }), false);
+    assert.equal(canMarkRead({ visibilityState: "visible", hasFocus: () => false }), false);
+    assert.equal(canMarkRead(null), false);
+  });
+});

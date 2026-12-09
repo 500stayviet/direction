@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo } from "react";
 import { useNetworkMatches } from "@/hooks/useNetworkMatches";
+import { useExternalUnseenFor } from "@/hooks/useExternalMatchAlerts";
+import { markExternalPairSeenNow } from "@/lib/externalMatchAlerts";
 import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import {
@@ -31,6 +33,8 @@ export function useExternalMatches<T extends NetworkMatchItem>(
   const net = useNetworkMatches<T>(kind, baseId, filter, enabled, userId);
   const { excluded, exclude } = useMatchExcludes();
   const { entry, reconcile, markSeen } = useMatchSeen(networkDetailKey(kind, baseId));
+  // 앱 알림(전역 스냅샷)으로 새로 생긴 쌍도 신규 그룹에 함께 표시한다
+  const alertUnseen = useExternalUnseenFor(kind, baseId);
 
   const parts = useMemo(
     () =>
@@ -50,20 +54,29 @@ export function useExternalMatches<T extends NetworkMatchItem>(
   }, [enabled, net.status, net.matches, net.sig, eligibleKey, excludedKey, reconcile]);
 
   const view = useMemo(() => {
-    const unseen = new Set(entry && entry.sig === net.sig ? entry.unseen : []);
+    const unseen = new Set([...(entry && entry.sig === net.sig ? entry.unseen : []), ...alertUnseen]);
     const split = splitFreshKeepOrder(parts.visible, unseen);
     return { fresh: split.fresh, items: split.rest };
-  }, [parts.visible, entry, net.sig]);
+  }, [parts.visible, entry, net.sig, alertUnseen]);
+
+  /** 카드를 열면 신규 기록과 앱 내부 외부 알림을 함께 확인 처리한다. */
+  const markSeenAndAlert = useCallback(
+    (publicId: string) => {
+      markSeen(publicId);
+      markExternalPairSeenNow(userId, kind, baseId, publicId);
+    },
+    [markSeen, userId, kind, baseId]
+  );
 
   /** 제외 확정 — 저장 후 실행 취소에 쓸 쌍을 돌려준다. */
   const excludeItem = useCallback(
     (publicId: string) => {
       const args = networkPairArgs(kind, baseId, publicId);
-      markSeen(publicId);
+      markSeenAndAlert(publicId);
       exclude(args.customerId, args.propertyId);
       return args;
     },
-    [kind, baseId, markSeen, exclude]
+    [kind, baseId, markSeenAndAlert, exclude]
   );
 
   return {
@@ -72,7 +85,7 @@ export function useExternalMatches<T extends NetworkMatchItem>(
     sessionKey: net.sessionKey,
     fresh: view.fresh as NetworkMatchItem[],
     items: view.items as NetworkMatchItem[],
-    markSeen,
+    markSeen: markSeenAndAlert,
     excludeItem,
   };
 }

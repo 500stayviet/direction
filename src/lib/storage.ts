@@ -65,6 +65,7 @@ import { applyMatchPoolRedaction } from "./matchPoolRedaction";
 import { canEnterMatchPool } from "./matchPoolEligibility";
 import { MATCH_POOL_CACHE_TTL_MS } from "./accountStatusPolicy";
 import { emitMatchPoolEvent, isRemovalChange } from "./matchPoolFreshness";
+import { createMatchPoolStore } from "./matchPoolCacheStore";
 
 type EntityTable = "customers" | "listed_properties" | "schedules";
 
@@ -1153,92 +1154,67 @@ export async function getListedProperties(): Promise<ListedProperty[]> {
   return result.items;
 }
 
-let matchPoolFetchInflight: Promise<{
-  customers: Customer[];
-  properties: ListedProperty[];
-} | null> | null = null;
+type MatchPoolData = { customers: Customer[]; properties: ListedProperty[] };
 
-let matchPoolCache: {
-  customers: Customer[];
-  properties: ListedProperty[];
-  at: number;
-} | null = null;
+/** 계정·세대(로그인/로그아웃)별로 격리된 캐시와 진행 중 조회 */
+const matchPoolStore = createMatchPoolStore<MatchPoolData>({ ttlMs: MATCH_POOL_CACHE_TTL_MS });
 
-/** 무효화할 때마다 올라간다 — 무효화 전에 시작한 응답이 캐시를 되살리지 못하게 한다. */
-let matchPoolEpoch = 0;
-
-async function fetchMatchPoolFromApi(): Promise<{
-  customers: Customer[];
-  properties: ListedProperty[];
-} | null> {
-  if (
-    matchPoolCache &&
-    Date.now() - matchPoolCache.at < MATCH_POOL_CACHE_TTL_MS
-  ) {
-    return {
-      customers: matchPoolCache.customers,
-      properties: matchPoolCache.properties,
-    };
-  }
-  if (matchPoolFetchInflight) return matchPoolFetchInflight;
-  const epoch = matchPoolEpoch;
-  const request: Promise<{
-    customers: Customer[];
-    properties: ListedProperty[];
-  } | null> = (async () => {
-    const { getAccessToken } = await import("./auth");
-    const token = await getAccessToken();
-    if (!token) return null;
-    try {
-      const res = await fetch("/api/match-pool", {
-        headers: { Authorization: `Bearer ${token}` },
-        credentials: "same-origin",
-      });
-      if (!res.ok) return null;
-      const body = (await res.json()) as {
-        ok?: boolean;
-        customers?: Customer[];
-        properties?: ListedProperty[];
-      };
-      if (
-        !body.ok ||
-        !Array.isArray(body.customers) ||
-        !Array.isArray(body.properties)
-      ) {
-        return null;
-      }
-      if (epoch === matchPoolEpoch) {
-        matchPoolCache = {
-          customers: body.customers,
-          properties: body.properties,
-          at: Date.now(),
-        };
-      }
-      return { customers: body.customers, properties: body.properties };
-    } catch {
-      return null;
-    }
-  })().finally(() => {
-    if (matchPoolFetchInflight === request) matchPoolFetchInflight = null;
-  });
-  matchPoolFetchInflight = request;
-  return request;
+/** 현재 계정·세대 키 — 로그아웃이면 null */
+async function currentMatchPoolKey(): Promise<string | null> {
+  const { peekCurrentUser, getAuthEpoch } = await import("./auth");
+  const id = peekCurrentUser()?.id;
+  return id ? `${id}:${getAuthEpoch()}` : null;
 }
 
-let matchPoolCustomersInflight: Promise<Customer[]> | null = null;
+async function fetchMatchPoolFromApi(force = false): Promise<MatchPoolData | null> {
+  const key = await currentMatchPoolKey();
+  if (!key) return null;
+  const data = await matchPoolStore.fetch(
+    key,
+    async () => {
+      const { getAccessToken } = await import("./auth");
+      const token = await getAccessToken();
+      if (!token) return null;
+      try {
+        const res = await fetch("/api/match-pool", {
+          headers: { Authorization: `Bearer ${token}` },
+          credentials: "same-origin",
+        });
+        if (!res.ok) return null;
+        const body = (await res.json()) as {
+          ok?: boolean;
+          customers?: Customer[];
+          properties?: ListedProperty[];
+        };
+        if (!body.ok || !Array.isArray(body.customers) || !Array.isArray(body.properties)) {
+          return null;
+        }
+        return { customers: body.customers, properties: body.properties };
+      } catch {
+        return null;
+      }
+    },
+    force
+  );
+  // 응답을 기다리는 동안 계정이 바뀌었으면 이전 계정의 응답은 쓰지 않는다
+  if (data && (await currentMatchPoolKey()) !== key) return null;
+  return data;
+}
 
 export async function getMatchPoolCustomers(): Promise<Customer[]> {
-  if (matchPoolCustomersInflight) return matchPoolCustomersInflight;
-  matchPoolCustomersInflight = (async () => {
+  const key = await currentMatchPoolKey();
+  if (!key) return [];
+  const result = await matchPoolStore.join<Customer[]>("customers", key, async (isCurrent) => {
     const fromApi = await fetchMatchPoolFromApi();
     if (fromApi) {
       return fromApi.customers.map(applyCustomerDueComplete);
     }
+    if (!isCurrent()) return []; // 무효화된 세대 — 일반 조회 fallback 을 시작하지 않는다
     const result = await listWorkspaceMatchPoolPayloads(
       "customers",
       enrichCustomer
     );
-    if (!result.ok) return [];
+    if (!result.ok || !isCurrent()) return [];
     try {
       const userId = await requireUserId();
       const redacted = applyMatchPoolRedaction({
@@ -1250,26 +1226,24 @@ export async function getMatchPoolCustomers(): Promise<Customer[]> {
     } catch {
       return [];
     }
-  })().finally(() => {
-    matchPoolCustomersInflight = null;
-  });
-  return matchPoolCustomersInflight;
+  }, []);
+  return (await currentMatchPoolKey()) === key ? result : [];
 }
 
-let matchPoolPropertiesInflight: Promise<ListedProperty[]> | null = null;
-
 export async function getMatchPoolProperties(): Promise<ListedProperty[]> {
-  if (matchPoolPropertiesInflight) return matchPoolPropertiesInflight;
-  matchPoolPropertiesInflight = (async () => {
+  const key = await currentMatchPoolKey();
+  if (!key) return [];
+  const result = await matchPoolStore.join<ListedProperty[]>("properties", key, async (isCurrent) => {
     const fromApi = await fetchMatchPoolFromApi();
     if (fromApi) {
       return fromApi.properties.map(applyPropertyDueComplete);
     }
+    if (!isCurrent()) return []; // 무효화된 세대 — 일반 조회 fallback 을 시작하지 않는다
     const result = await listWorkspaceMatchPoolPayloads(
       "listed_properties",
       enrichProperty
     );
-    if (!result.ok) return [];
+    if (!result.ok || !isCurrent()) return [];
     try {
       const userId = await requireUserId();
       const redacted = applyMatchPoolRedaction({
@@ -1281,10 +1255,8 @@ export async function getMatchPoolProperties(): Promise<ListedProperty[]> {
     } catch {
       return [];
     }
-  })().finally(() => {
-    matchPoolPropertiesInflight = null;
-  });
-  return matchPoolPropertiesInflight;
+  }, []);
+  return (await currentMatchPoolKey()) === key ? result : [];
 }
 
 /**
@@ -1295,9 +1267,8 @@ export async function loadMatchPool(options?: { force?: boolean }): Promise<
   | { ok: true; customers: Customer[]; properties: ListedProperty[] }
   | { ok: false }
 > {
-  // force: 카드 확인처럼 캐시 없이 최신 상태가 필요할 때(다른 화면에 알리지 않고 새로 읽는다)
-  if (options?.force) invalidateMatchPoolCache(false);
-  const fromApi = await fetchMatchPoolFromApi();
+  // force: 캐시(TTL)를 건너뛰고 새로 읽는다. 같은 계정의 진행 중 요청과는 합쳐 중복 조회를 줄인다.
+  const fromApi = await fetchMatchPoolFromApi(options?.force === true);
   // 서버 오류를 권한이 더 좁은 일반 조회 성공으로 바꾸지 않는다 — 그러면 상대 매물이
   // 삭제된 것처럼 보인다. 인증된 매칭 풀 응답이 없으면 실패로 돌려 기존 카드를 유지한다.
   if (!fromApi) return { ok: false };
@@ -1308,13 +1279,9 @@ export async function loadMatchPool(options?: { force?: boolean }): Promise<
   };
 }
 
-/** 캐시를 비우고 열린 상세가 다시 읽도록 알린다. */
+/** 캐시와 진행 중 조회를 비우고 열린 상세가 다시 읽도록 알린다. */
 export function invalidateMatchPoolCache(notify = true): void {
-  matchPoolEpoch += 1;
-  matchPoolCache = null;
-  matchPoolFetchInflight = null;
-  matchPoolCustomersInflight = null;
-  matchPoolPropertiesInflight = null;
+  matchPoolStore.invalidate();
   if (notify) emitMatchPoolEvent({ type: "changed" });
 }
 

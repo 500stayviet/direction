@@ -18,6 +18,25 @@ export const CLIENT_REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const CURSOR_RE =
   /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2}))\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
+/** 보관 기간 — 메시지는 작성 후, 방은 마지막 대화(메시지 없으면 생성일) 후 이 기간이 지나면 삭제 대상 */
+export const RETENTION_DAYS = 30;
+
+/** 이 시각보다 이전이면 만료 — 033 의 property_inquiry_retention_cutoff() 와 같은 기준(정확히 30일은 유지) */
+export function retentionCutoff(now: Date = new Date()): Date {
+  return new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
+}
+
+export function retentionCutoffIso(now: Date = new Date()): string {
+  return retentionCutoff(now).toISOString();
+}
+
+/** 만료 여부 — 파싱할 수 없는 시각은 만료로 본다(보여주지 않는다) */
+export function isExpiredAt(iso: unknown, now: Date = new Date()): boolean {
+  if (typeof iso !== "string") return true;
+  const t = Date.parse(iso);
+  return !Number.isFinite(t) || t < retentionCutoff(now).getTime();
+}
+
 export class InquiryLoadError extends Error {
   constructor(message = "문의 정보를 불러오지 못했습니다.") {
     super(message);
@@ -184,6 +203,8 @@ export function mapInquiryRpcError(
       return { status: 400, message: "요청 내용이 올바르지 않아요." };
     case "PI004":
       return { status: 404, message: "대화를 찾을 수 없습니다." };
+    case "PI005":
+      return { status: 409, message: "거래가 종료된 대화에서는 메시지를 보낼 수 없어요." };
     default:
       return { status: 500, message: "요청을 처리하지 못했습니다." };
   }
@@ -222,7 +243,8 @@ export const THREAD_COLS =
 export async function loadParticipantThread(
   admin: Admin,
   threadId: string,
-  userId: string
+  userId: string,
+  now: Date = new Date()
 ): Promise<ThreadRow | null> {
   if (!isThreadId(threadId)) return null;
   const { data, error } = await admin
@@ -233,7 +255,9 @@ export async function loadParticipantThread(
   if (error) throw new InquiryLoadError();
   if (!data) return null;
   const row = data as unknown as ThreadRow;
-  return isParticipant(row, userId) ? row : null;
+  if (!isParticipant(row, userId)) return null;
+  // 보관 기간이 지난 방은 정리 전이어도 없는 방과 같다(조회·전송·읽음 모두 404)
+  return isExpiredAt(row.last_message_at, now) ? null : row;
 }
 
 export function isParticipant(
@@ -310,9 +334,10 @@ export function toMessageView(
   return { id: m.id, mine: m.sender_id === userId, body: m.body, createdAt: m.created_at };
 }
 
-/** 목록·메시지 응답용 — 기준·대상 원본 ID와 계정 ID를 빼고 공개 값만 담는다. */
-export function toThreadView(row: ThreadRow, userId: string) {
+/** 목록·메시지 응답용 — 기준·대상 원본 ID와 계정 ID를 빼고 공개 값만 담는다. closed: 거래 종료(열람만) */
+export function toThreadView(row: ThreadRow, userId: string, closed = false) {
   return {
+    closed,
     threadId: row.id,
     role: row.initiator_id === userId ? ("initiator" as const) : ("recipient" as const),
     initiatorKind: row.initiator_kind,
@@ -328,4 +353,232 @@ export function toThreadView(row: ThreadRow, userId: string) {
         }
       : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// 읽음 상태·미읽음 집계(8-9) — 저장은 DB RPC(032), 여기서는 입력 검증과 응답 정리만 한다.
+// ---------------------------------------------------------------------------
+
+export const READ_IDS_MAX = 100;
+
+/** POST …/read 본문 — 실제로 확인한 메시지 ID 목록(중복 제거, 1~100개, UUID 만) */
+export function parseReadBody(
+  raw: unknown
+): { ok: true; messageIds: string[] } | { ok: false; message: string } {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const ids = o.messageIds;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > READ_IDS_MAX * 5) {
+    return { ok: false, message: "읽은 메시지 목록이 올바르지 않아요." };
+  }
+  if (!ids.every((id) => typeof id === "string" && UUID_RE.test(id))) {
+    return { ok: false, message: "읽은 메시지 목록이 올바르지 않아요." };
+  }
+  const unique = [...new Set((ids as string[]).map((id) => id.toLowerCase()))];
+  if (unique.length > READ_IDS_MAX) {
+    return { ok: false, message: `한 번에 ${READ_IDS_MAX}개까지 읽음 처리할 수 있어요.` };
+  }
+  return { ok: true, messageIds: unique };
+}
+
+export type UnreadRow = { threadId: string; unreadCount: number };
+export type UnreadResult = { total: number; threads: UnreadRow[] };
+
+/** 0 이상의 안전한 정수인가(문자열·null·NaN·음수·소수·범위 초과는 모두 거부) */
+export function isCount(v: unknown): v is number {
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+}
+
+/**
+ * 집계 RPC 결과({total, threads})를 엄격히 검증한다 — 하나라도 이상하면 예외(성공·0 으로 숨기지 않는다).
+ * - total·건수는 0 이상 안전 정수, 방 건수는 1 이상(미읽음 있는 방만 오는 계약)
+ * - 방 ID 는 UUID, 중복 없음(대소문자 무시), 합계는 방별 합과 같고 합도 안전 정수
+ */
+export function normalizeUnreadResult(data: unknown): UnreadResult {
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new InquiryLoadError();
+  const o = data as { total?: unknown; threads?: unknown };
+  if (!isCount(o.total) || !Array.isArray(o.threads)) throw new InquiryLoadError();
+  const seen = new Set<string>();
+  const threads: UnreadRow[] = [];
+  let sum = 0;
+  for (const r of o.threads as { thread_id?: unknown; unread_count?: unknown }[]) {
+    if (!r || typeof r !== "object" || !isThreadId(r.thread_id) || !isCount(r.unread_count) || r.unread_count < 1) {
+      throw new InquiryLoadError();
+    }
+    const key = r.thread_id.toLowerCase();
+    if (seen.has(key)) throw new InquiryLoadError();
+    seen.add(key);
+    sum += r.unread_count;
+    if (!Number.isSafeInteger(sum)) throw new InquiryLoadError();
+    threads.push({ threadId: key, unreadCount: r.unread_count });
+  }
+  if (sum !== o.total) throw new InquiryLoadError();
+  return { total: o.total, threads };
+}
+
+/**
+ * 계정의 미읽음 — threadIds 를 주면 그 방(내가 참여한 것만)으로 한정, 없으면 전체.
+ * 단일 RPC 응답(합계+방별)이라 행 제한으로 잘리지 않는다. 한정 조회에서 요청하지 않은 방이 오면 오류.
+ */
+export async function loadUnreadCounts(
+  admin: Admin,
+  userId: string,
+  threadIds?: string[]
+): Promise<UnreadResult> {
+  if (threadIds && threadIds.length === 0) return { total: 0, threads: [] };
+  const { data, error } = await admin.rpc("property_inquiry_unread_counts", {
+    p_user: userId,
+    p_thread_ids: threadIds ?? null,
+  });
+  if (error) throw new InquiryLoadError();
+  const result = normalizeUnreadResult(data);
+  if (threadIds) {
+    const asked = new Set(threadIds.map((id) => id.toLowerCase()));
+    if (result.threads.some((t) => !asked.has(t.threadId))) throw new InquiryLoadError();
+  }
+  return result;
+}
+
+/** 읽음 저장 RPC 결과 검증 — marked 는 요청 수 이하, 둘 다 0 이상 안전 정수 */
+export function normalizeReadResult(
+  data: unknown,
+  requested: number
+): { marked: number; unreadCount: number } {
+  const o = (data && typeof data === "object" && !Array.isArray(data) ? data : null) as
+    | { marked?: unknown; unread_count?: unknown; skipped?: unknown }
+    | null;
+  if (!o || !isCount(o.marked) || !isCount(o.unread_count) || o.marked > requested) {
+    throw new InquiryLoadError();
+  }
+  // 033 이후: 만료·정리로 사라진 ID 를 건너뛴 수(있으면 요청 수 이하)
+  if (o.skipped !== undefined && (!isCount(o.skipped) || o.skipped > requested || o.marked + o.skipped > requested)) {
+    throw new InquiryLoadError();
+  }
+  return { marked: o.marked, unreadCount: o.unread_count };
+}
+
+// ---------------------------------------------------------------------------
+// 거래 종료·목록 정렬(8-10) — 종료 여부는 저장하지 않고 항상 원본 고객·매물의 현재 상태로 DB 가 판정한다.
+// ---------------------------------------------------------------------------
+
+/** 한 방의 종료 여부 — 실패는 예외(열려 있는 것으로 가정하지 않는다) */
+export async function loadThreadClosed(admin: Admin, threadId: string): Promise<boolean> {
+  const { data, error } = await admin.rpc("property_inquiry_thread_closed", { p_thread_id: threadId });
+  if (error || typeof data !== "boolean") throw new InquiryLoadError();
+  return data;
+}
+
+/** 목록 커서 — 진행 중(a)·종료(c) 구역 + (시각, ID). 구역 경계를 넘어도 이어진다. */
+export type ListCursor = { closed: boolean; at: string; id: string };
+
+export function formatListCursor(closed: boolean, at: string, id: string): string {
+  return `${closed ? "c" : "a"}|${at}|${id}`;
+}
+
+/** 새 형식(a|… / c|…)과 예전 형식(시각|ID, 진행 중 구역으로 간주)을 받는다 */
+export function parseListCursor(raw: unknown): ListCursor | null {
+  if (typeof raw !== "string") return null;
+  const m = /^([ac])\|(.+)$/.exec(raw);
+  const body = m ? m[2] : raw;
+  const c = parseCursor(body);
+  return c ? { closed: m ? m[1] === "c" : false, at: c.at, id: c.id } : null;
+}
+
+export type ListedThread = ThreadRow & { closed: boolean };
+
+/** list_property_inquiries 결과 검증 — 형식이 이상하면 예외(빈 목록 성공으로 숨기지 않는다) */
+export function normalizeListResult(data: unknown): { threads: ListedThread[]; hasMore: boolean } {
+  const o = data as { threads?: unknown; has_more?: unknown } | null;
+  if (!o || typeof o !== "object" || !Array.isArray(o.threads) || typeof o.has_more !== "boolean") {
+    throw new InquiryLoadError();
+  }
+  const seen = new Set<string>();
+  const threads: ListedThread[] = [];
+  for (const r of o.threads as Record<string, unknown>[]) {
+    if (
+      !r ||
+      !isThreadId(r.id) ||
+      seen.has(String(r.id).toLowerCase()) ||
+      typeof r.customer_owner_id !== "string" ||
+      typeof r.property_owner_id !== "string" ||
+      (r.initiator_kind !== "customer" && r.initiator_kind !== "property") ||
+      typeof r.initiator_id !== "string" ||
+      typeof r.last_message_at !== "string" ||
+      typeof r.created_at !== "string" ||
+      typeof r.closed !== "boolean"
+    ) {
+      throw new InquiryLoadError();
+    }
+    seen.add(String(r.id).toLowerCase());
+    threads.push(r as unknown as ListedThread);
+  }
+  return { threads, hasMore: o.has_more };
+}
+
+/** 한 페이지 목록 — 진행 중 방 먼저, 종료 방 뒤. 만료된 방은 DB 가 제외한다. */
+export async function listThreadsPage(
+  admin: Admin,
+  userId: string,
+  limit: number,
+  cursor: ListCursor | null
+): Promise<{ threads: ListedThread[]; hasMore: boolean }> {
+  const { data, error } = await admin.rpc("list_property_inquiries", {
+    p_user: userId,
+    p_limit: limit,
+    p_after_closed: cursor ? cursor.closed : null,
+    p_after_at: cursor ? cursor.at : null,
+    p_after_id: cursor ? cursor.id : null,
+  });
+  if (error) throw new InquiryLoadError();
+  return normalizeListResult(data);
+}
+
+/** 자동 정리는 서버 설정이 명시적으로 "true" 일 때만 켠다(기본 OFF) */
+export function isInquiryCleanupEnabled(value: string | undefined | null): boolean {
+  return typeof value === "string" && value.trim() === "true";
+}
+
+/** 정리 RPC 결과 검증 — 삭제 건수만 담는다 */
+export function normalizeCleanupResult(data: unknown): {
+  skipped: boolean;
+  threadsDeleted: number;
+  messagesDeleted: number;
+  batch: number;
+} {
+  const o = data as { skipped?: unknown; threads_deleted?: unknown; messages_deleted?: unknown; batch?: unknown } | null;
+  if (
+    !o ||
+    typeof o.skipped !== "boolean" ||
+    !isCount(o.threads_deleted) ||
+    !isCount(o.messages_deleted) ||
+    !isCount(o.batch) ||
+    o.batch < 1
+  ) {
+    throw new InquiryLoadError();
+  }
+  return { skipped: o.skipped, threadsDeleted: o.threads_deleted, messagesDeleted: o.messages_deleted, batch: o.batch };
+}
+
+/** 제한 배치를 반복 실행 — 배치가 가득 찬 동안 계속하되 라운드 상한을 둔다. 건수만 합산한다. */
+export async function runInquiryCleanup(
+  admin: Admin,
+  opts: { batch?: number; maxRounds?: number } = {}
+): Promise<{ threadsDeleted: number; messagesDeleted: number; rounds: number; skipped: boolean; more: boolean }> {
+  const batch = opts.batch ?? 1000;
+  const maxRounds = opts.maxRounds ?? 20;
+  let threadsDeleted = 0;
+  let messagesDeleted = 0;
+  let rounds = 0;
+  let more = false;
+  while (rounds < maxRounds) {
+    const { data, error } = await admin.rpc("cleanup_property_inquiries", { p_batch: batch });
+    if (error) throw new InquiryLoadError();
+    const r = normalizeCleanupResult(data);
+    rounds += 1;
+    if (r.skipped) return { threadsDeleted, messagesDeleted, rounds, skipped: true, more: false };
+    threadsDeleted += r.threadsDeleted;
+    messagesDeleted += r.messagesDeleted;
+    more = r.threadsDeleted >= r.batch || r.messagesDeleted >= r.batch;
+    if (!more) break;
+  }
+  return { threadsDeleted, messagesDeleted, rounds, skipped: false, more };
 }

@@ -5,6 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { getCurrentUser, getSessionUserId, BOOT_SPLASH_DONE_KEY, peekCurrentUser } from "@/lib/auth";
 import { seedDemoDataIfNeeded } from "@/lib/seedDemo";
 import { createClient } from "@/lib/supabase/client";
+import {
+  discardPendingIfArrived,
+  peekPendingNotificationPath,
+  savePendingNotificationPath,
+} from "@/lib/notificationNavigation";
 
 /** 로그인 없이 볼 수 있는 경로 */
 const PUBLIC_PATHS = ["/", "/login", "/signup", "/terms", "/about", "/admin"];
@@ -74,6 +79,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: () => T): Pro
   });
 }
 
+/** 세션이 없어 막힌 내부 목적지(알림 링크 등)를 경로만 보관하고 홈으로 보낸다. 로그인 뒤에만 복원한다. */
+function holdDestinationAndGoHome(router: { replace: (href: string) => void }) {
+  savePendingNotificationPath(`${window.location.pathname}${window.location.search}`);
+  router.replace("/");
+}
+
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -138,7 +149,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         const currentPublic = isPublicPath(currentPath);
 
         if (!user && !currentPublic) {
-          router.replace("/");
+          holdDestinationAndGoHome(router);
           setReady(true);
           return;
         }
@@ -146,7 +157,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         if (user && (currentPath === "/login" || currentPath === "/signup")) {
           void seedDemoDataIfNeeded().catch(() => undefined);
           if (cancelled) return;
-          router.replace("/");
+          router.replace(peekPendingNotificationPath() ?? "/");
           setReady(true);
           return;
         }
@@ -158,8 +169,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         setReady(true);
       } catch {
         if (cancelled) return;
-        if (!isPublicPath(window.location.pathname)) {
-          router.replace("/");
+        // 이미 로그인돼 있으면 일시 오류로 홈으로 초기화하지 않는다
+        if (!isPublicPath(window.location.pathname) && !peekCurrentUser()) {
+          holdDestinationAndGoHome(router);
         }
         setReady(true);
       }
@@ -198,11 +210,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     if (!ready) return;
     const user = peekCurrentUser();
     if (!user && !isPublicPath(pathname)) {
-      router.replace("/");
+      holdDestinationAndGoHome(router);
       return;
     }
     if (user && (pathname === "/login" || pathname === "/signup")) {
-      router.replace("/");
+      router.replace(peekPendingNotificationPath() ?? "/");
+    } else if (user) {
+      // 보관한 목적지는 실제 경로·쿼리 도착이 확인될 때만 지운다(아무 화면 도착으로 지우지 않는다)
+      discardPendingIfArrived(`${window.location.pathname}${window.location.search}`);
     }
   }, [pathname, ready, router]);
 

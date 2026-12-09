@@ -9,6 +9,7 @@ import { needsStickySavePadding } from "@/lib/stickySavePath";
 import { AdConsentNotice } from "@/components/ads/AdConsentNotice";
 import { EntityListWarmup } from "@/components/EntityListWarmup";
 import { EntityRealtimeSync } from "@/components/EntityRealtimeSync";
+import { InquiryUnreadSync } from "@/components/InquiryUnreadSync";
 import { TeamAlertsSync } from "@/components/TeamAlertsSync";
 import { AlertUxSync } from "@/components/AlertUxHost";
 import { FeatureIntroHost } from "@/components/FeatureIntroHost";
@@ -36,6 +37,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <EntityListWarmup />
           <EntityRealtimeSync />
           <TeamAlertsSync />
+          <InquiryUnreadSync />
           <AlertUxSync />
           <div
             className={[

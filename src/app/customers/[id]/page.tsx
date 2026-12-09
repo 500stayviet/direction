@@ -10,7 +10,6 @@ import { CustomerBrief } from "@/components/CustomerBrief";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
 import {
-  SiteShareMatchingEmpty,
   TeamShareButton,
 } from "@/components/SiteShareUi";
 import {
@@ -63,6 +62,8 @@ import { useMatchAmountFilter } from "@/hooks/useMatchAmountFilter";
 import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
 import { useExternalMatches } from "@/hooks/useExternalMatches";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useExternalUnseenFor } from "@/hooks/useExternalMatchAlerts";
+import { markExternalPairSeenNow, parseExternalTarget } from "@/lib/externalMatchAlerts";
 import { NetworkMatchList, useNetworkCardController } from "@/components/NetworkMatchSection";
 import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import {
@@ -194,10 +195,26 @@ export default function CustomerDetailPage() {
 
   // 외부 협력업체 매물 — 서버가 같은 수동 금액 범위로 판정하고, 신규·제외는 외부 공개 ID 기준
   const authUserId = useAuthUserId();
+  // 알림 진입(extAlert=1)이면 저장한 수동 범위와 분리해 기본(자동) 범위로 조회한다 — 저장 필터는 바꾸지 않는다
+  const extAlertEntry = searchParams.get("extAlert") === "1";
+  const [viewDefaultRange, setViewDefaultRange] = useState(extAlertEntry);
+  useEffect(() => {
+    setViewDefaultRange(extAlertEntry);
+  }, [params.id, extAlertEntry]);
+  const externalFilter = viewDefaultRange ? null : filterActive ? savedFilter : null;
+  const externalUnseen = useExternalUnseenFor("customer", params.id);
+  // 금액 조정을 적용(또는 초기화)하면 임시 기본 범위 보기를 끝내고 입력한 조건으로 다시 조회한다
+  const applyFilterAndEndDefault = useCallback(
+    (next: Parameters<typeof saveFilter>[0]) => {
+      setViewDefaultRange(false);
+      saveFilter(next);
+    },
+    [saveFilter]
+  );
   const external = useExternalMatches<PublicNetworkProperty>(
     "customer",
     params.id,
-    filterActive ? savedFilter : null,
+    externalFilter,
     // 본인 소유·진행 중인 고객 상세에서만 조회한다(팀원 소유·계약완료·편집 화면은 제외)
     Boolean(customer) &&
       !editing &&
@@ -210,7 +227,7 @@ export default function CustomerDetailPage() {
     sessionKey: external.sessionKey,
     kind: "customer",
     baseId: params.id,
-    filter: filterActive ? savedFilter : null,
+    filter: externalFilter,
     status: external.status,
     fresh: external.fresh,
     items: external.items,
@@ -218,6 +235,55 @@ export default function CustomerDetailPage() {
     onOpen: external.markSeen,
     onExclude: (publicId) => setUndoPair(external.excludeItem(publicId)),
   });
+
+  // 저장한 수동 범위 밖(기본 범위에서만 보이는) 외부 알림 대상을 별도로 확인할 수 있게 안내한다
+  const externalVisibleIds = useMemo(
+    () => new Set([...external.fresh, ...external.items].map((i) => i.publicId)),
+    [external.fresh, external.items]
+  );
+  const hiddenExternalAlerts = externalUnseen.filter((id) => !externalVisibleIds.has(id)).length;
+  // 알림 링크의 대상(공개 ID) 위치 확인 — 보이면 스크롤, 더 이상 조회되지 않으면 안내하고 확인 처리한다
+  const extTarget = parseExternalTarget(searchParams.get("extTarget"), "customer");
+  const [extTargetGone, setExtTargetGone] = useState(false);
+  const extTargetHandled = useRef<string | null>(null);
+  useEffect(() => {
+    setExtTargetGone(false);
+    extTargetHandled.current = null;
+  }, [params.id, extTarget]);
+  useEffect(() => {
+    if (!extTarget || external.status !== "ready" || extTargetHandled.current === extTarget) return;
+    extTargetHandled.current = extTarget;
+    if (externalVisibleIds.has(extTarget)) {
+      window.requestAnimationFrame(() =>
+        document.getElementById(`ext-match-${extTarget}`)?.scrollIntoView({ block: "center", behavior: "smooth" })
+      );
+    } else {
+      setExtTargetGone(true);
+      markExternalPairSeenNow(authUserId, "customer", params.id, extTarget);
+    }
+  }, [extTarget, external.status, externalVisibleIds, params.id, authUserId]);
+  const externalNotice =
+    extTargetGone ? (
+      <p role="status" className="px-1 text-xs font-semibold text-amber-700">
+        알림을 받은 협업 매칭이 더 이상 조회되지 않아요.
+      </p>
+    ) : external.status !== "ready" ? null : viewDefaultRange && filterActive ? (
+      <button
+        type="button"
+        onClick={() => setViewDefaultRange(false)}
+        className="px-1 text-left text-xs font-semibold text-[#3182F6]"
+      >
+        기본 범위 결과를 보는 중 · 저장한 금액 범위로 돌아가기
+      </button>
+    ) : filterActive && hiddenExternalAlerts > 0 ? (
+      <button
+        type="button"
+        onClick={() => setViewDefaultRange(true)}
+        className="px-1 text-left text-xs font-semibold text-[#3182F6]"
+      >
+        저장한 금액 범위 밖의 새 협업 매칭 {hiddenExternalAlerts}건 · 기본 범위로 보기
+      </button>
+    ) : null;
 
   // 알림 진입은 저장한 수동 필터와 분리 — 자동(기본) 결과 기준으로 대상을 찾는다.
   const defaultMatches = useMemo(
@@ -519,7 +585,7 @@ export default function CustomerDetailPage() {
                 <MatchAmountFilterButtons
                   active={filterActive}
                   onOpen={() => setFilterOpen(true)}
-                  onShowDefault={() => saveFilter(null)}
+                  onShowDefault={() => applyFilterAndEndDefault(null)}
                 />
               </div>
               {targetJudgement === "unavailable" && !editing ? (
@@ -556,7 +622,7 @@ export default function CustomerDetailPage() {
               {externalVisible && external.fresh.length > 0 ? (
                 <NetworkMatchList
                   kind="customer"
-                  title="신규 매칭 · 협력업체 매물"
+                  title="신규 매칭 · 현장동선내 공유 매물"
                   items={external.fresh}
                   status="ready"
                   emptyText=""
@@ -575,24 +641,14 @@ export default function CustomerDetailPage() {
                 onVerify={verifyCard}
                 onExclude={handleExclude}
               />
-              <MatchingPropertiesSection
-                title="현장동선내 공유 매물"
-                items={split.partner}
-                customerId={customer.id}
-                matchKind="partner"
-                emptyText={<SiteShareMatchingEmpty kind="property" />}
-                onOpenMatch={markSeen}
-                availableIds={availableIds}
-                onVerify={verifyCard}
-                onExclude={handleExclude}
-              />
               {externalVisible ? (
                 <NetworkMatchList
                   kind="customer"
-                  title="협력업체 공유 매물"
+                  extraNotice={externalNotice}
+                  title="현장동선내 공유 매물"
                   items={external.items}
                   status={external.status}
-                  emptyText="조건에 맞는 협력업체 공유 매물이 없습니다."
+                  emptyText="조건에 맞는 현장동선내 공유 매물이 없습니다."
                   notice={externalCards.notice}
                   onOpenCard={externalCards.openCard}
                   onRequestExclude={externalCards.requestExclude}
@@ -628,7 +684,7 @@ export default function CustomerDetailPage() {
         dealType={customer.dealType}
         basis={customerFilterBasis(customer)}
         saved={filterActive ? savedFilter : null}
-        onApply={saveFilter}
+        onApply={applyFilterAndEndDefault}
         onClose={() => setFilterOpen(false)}
       />
 

@@ -13,9 +13,15 @@ import {
   setUiPrefsDepsForTest,
   mergeAlerts,
   mergeHides,
+  parseRemoteUiPrefs,
   sameUiPrefs,
   type UiPrefs,
 } from "./userUiPrefs.ts";
+import {
+  applyExternalSnapshot,
+  ensureExternalAlertsUser,
+  getExternalAlertsSnapshot,
+} from "./externalMatchAlerts.ts";
 import { ensureTeamAlertsUser, type AlertState } from "./teamAlerts.ts";
 import {
   applyHideStateFromRemote,
@@ -104,6 +110,8 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
   let writeGate: Deferred | null = null;
   let updates: { id: string; prefs: UiPrefs }[] = [];
   let failWrites = false;
+  let failReads = false;
+  let reads = 0;
 
   function setup(user = "u1", remoteValue: unknown = null) {
     uid = user;
@@ -112,12 +120,16 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
     writeGate = null;
     updates = [];
     failWrites = false;
+    failReads = false;
+    reads = 0;
     const client = {
       from: () => ({
         select: () => ({
           eq: () => ({
             maybeSingle: async () => {
               if (readGate) await readGate.promise;
+              reads += 1;
+              if (failReads) return { data: null, error: { message: "network down" } };
               return { data: { ui_prefs: remote }, error: null };
             },
           }),
@@ -270,6 +282,28 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
     assert.ok(updates[n - 1].prefs.matchFilters?.["customer:down1"]);
   });
 
+  it("첫 설정 조회 실패 뒤에 외부 스냅샷이 와도 백오프 재조회로 기준을 잡고, 정상 준비 뒤 재조회를 멈춘다", async () => {
+    setup("u1");
+    failReads = true;
+    ensureExternalAlertsUser(null);
+    await pullAndMergeUiPrefs(); // 실패: 예약할 보류 스냅샷이 아직 없다
+    assert.equal(reads, 1);
+    // 그 뒤에 스냅샷이 도착 — 기준을 잡지 않고 보류, 재조회를 예약
+    assert.equal(applyExternalSnapshot("u1", [{ baseKind: "customer", baseId: "c1", publicId: "nm_p_a" }], () => false, 1), false);
+    assert.equal(getExternalAlertsSnapshot("u1").baselineDone, false);
+    // 중복 도착해도 예약은 하나(재조회가 폭증하지 않는다)
+    applyExternalSnapshot("u1", [{ baseKind: "customer", baseId: "c1", publicId: "nm_p_a" }], () => false, 2);
+    await tick(20);
+    assert.equal(reads, 1, "백오프 전에는 다시 읽지 않는다");
+    failReads = false;
+    await tick(150);
+    assert.equal(reads, 2, "백오프 뒤 한 번 재조회");
+    assert.equal(getExternalAlertsSnapshot("u1").baselineDone, true);
+    await tick(400);
+    assert.equal(reads, 2, "정상 준비 뒤에는 더 읽지 않는다");
+    ensureExternalAlertsUser(null);
+  });
+
   it("재시도 전에 계정이 바뀌면 다른 계정으로 보내지 않는다", async () => {
     setup("u1");
     failWrites = true;
@@ -310,5 +344,28 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
     assert.equal(last.matchExcludes?.["cx::px"].excluded, true, "원격 제외 병합");
     assert.equal(last.matchExcludes?.["c9::p9"].excluded, false, "취소 기록 유지");
     assert.ok(last.matchSeen?.["customer:cx"], "원격 신규 기록 병합");
+  });
+});
+
+describe("외부 협업 알림 설정(ui_prefs)", () => {
+  it("원격 값을 검증해 읽고 기존 설정은 그대로 보존한다", () => {
+    const parsed = parseRemoteUiPrefs({
+      hides: { customers: ["h1"], properties: [], schedules: [] },
+      matchExcludes: {},
+      externalAlerts: { baselineDone: true, known: ["customer:c1:nm_p_a", 5], read: ["customer:c1:nm_p_a"] },
+    });
+    assert.ok(parsed);
+    assert.deepEqual(parsed.externalAlerts, {
+      baselineDone: true,
+      known: ["customer:c1:nm_p_a"],
+      read: ["customer:c1:nm_p_a"],
+      unseen: [],
+    });
+    assert.deepEqual(parsed.hides.customers, ["h1"]);
+  });
+
+  it("값이 없는 원격은 빈 기준으로 취급해 기존 계정 설정을 지우지 않는다", () => {
+    const parsed = parseRemoteUiPrefs({ hides: { customers: [], properties: [], schedules: [] } });
+    assert.deepEqual(parsed?.externalAlerts, { baselineDone: false, known: [], read: [], unseen: [] });
   });
 });

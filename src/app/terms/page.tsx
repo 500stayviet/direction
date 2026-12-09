@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SITE, siteMailtoHref } from "@/lib/constants/site";
+import { retentionNoticeEnabled } from "@/lib/inquiryClient";
 
 type Tab = "service" | "privacy" | "ads" | "disclaimer";
 
@@ -333,6 +334,22 @@ function ServiceTerms() {
           보여 줄 수 있습니다.
         </p>
       </Section>
+      <Section title="5-1. 협력업체 문의 채팅">
+        <p>
+          문의 채팅은 거래 가능 여부, 금액, 방문 일정 등 간단한 거래 문의를
+          위한 기능입니다. 자세한 협의와 계약 체결은 전화 등 별도의 방법으로
+          진행해 주세요. 계약서나 중요한 거래 자료의 영구 보관 기능은 제공하지
+          않습니다.
+        </p>
+        {retentionNoticeEnabled() ? (
+          <p>
+            고객 또는 매물이 계약완료되거나 삭제되면 해당 채팅방은 읽기 전용으로
+            전환됩니다. 대화 내용은 원칙적으로 작성일로부터 30일 후 삭제되며,
+            마지막 대화 이후 30일이 지난 채팅방도 삭제 대상이 됩니다. 관계
+            법령에 따라 별도 보존하여야 하는 기록은 해당 법령에 따릅니다.
+          </p>
+        ) : null}
+      </Section>
       <Section title="6. 회원 탈퇴·악의적 삭제">
         <p>
           회원 탈퇴는{" "}
@@ -511,6 +528,13 @@ function PrivacyTerms() {
             여부. 삭제 계정 기록(재가입 차단용 아이디 등)이 남을 수 있습니다.
           </li>
           <li>
+            <strong className="font-bold text-gray-800">협력업체 문의 채팅</strong> —
+            문의 메시지, 전송 시각, 대화 참여 계정과 거래 연결 정보, 공개 매칭
+            요약 및 확인 상태(읽음 기록)를 대화 제공과 알림·목록 관리 목적으로
+            처리합니다. 불필요한 고객 개인정보나 계약서 등 민감한 자료를 채팅에
+            입력하지 마세요.
+          </li>
+          <li>
             <strong className="font-bold text-gray-800">이용 환경 설정</strong> —
             팀 공유·조건 매칭·사이트내 매칭 신규 알림의 읽음/미확인, 팀원
             화면에서의 항목 숨김 등 UI 선호가 계정에 저장되어 같은 계정으로
@@ -578,6 +602,24 @@ function PrivacyTerms() {
           절차에 따릅니다.
         </p>
       </Section>
+      {retentionNoticeEnabled() ? (
+        <Section title="5-1. 문의 채팅의 보유기간 및 파기">
+          <p>
+            일반 문의 메시지는 작성일부터 30일간 보관합니다. 기간이 지나면
+            조회 대상에서 제외하고 정기 정리 과정에서 데이터베이스의 메시지와
+            관련 읽음 기록을 삭제합니다. 마지막 대화(대화가 없는 방은 생성일)
+            이후 30일이 지나면 채팅방과 관련 연결 정보도 삭제 대상이 됩니다.
+            일반 업무 데이터의 소프트 삭제·복원 정책과 구분됩니다.
+          </p>
+          <p>
+            관계 법령에 따라 보존하여야 하는 정보는 해당 법령에 필요한 범위와
+            기간에 한해 별도로 관리하고, 보존기간이 끝나면 파기합니다. 장애 복구용
+            백업은 일상적인 채팅 열람이나 영구 보관에 사용하지 않으며, 정해진
+            백업 보존기간이 지나면 파기하고 복구 시에도 만료된 채팅을 다시
+            제공하지 않도록 관리합니다.
+          </p>
+        </Section>
+      ) : null}
       <Section title="6. 운영자(관리자) 접근">
         <p>
           서비스 운영을 위해 슈퍼관리자·직원 계정이 별도로 둘 수 있습니다.

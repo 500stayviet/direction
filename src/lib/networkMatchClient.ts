@@ -247,3 +247,42 @@ export function splitFreshKeepOrder<T extends { publicId: string }>(
   for (const item of items) (unseenIds.has(item.publicId) ? fresh : rest).push(item);
   return { fresh, rest };
 }
+
+export type NetworkAlertPairDto = { baseKind: NetworkBaseKind; baseId: string; publicId: string };
+
+/** 외부 매칭 알림 스냅샷 — 오류·인증 실패는 빈 성공이 아닌 실패로 돌려준다. */
+export async function fetchNetworkAlertPairs(
+  signal?: AbortSignal
+): Promise<{ ok: true; pairs: NetworkAlertPairDto[] } | { ok: false; reason: "auth" | "error" }> {
+  try {
+    if (signal?.aborted) return { ok: false, reason: "error" };
+    const { getAccessToken } = await import("./auth");
+    const token = await getAccessToken();
+    if (!token) return { ok: false, reason: "auth" };
+    const res = await fetch("/api/network-match-alerts", {
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    });
+    if (res.status === 401) return { ok: false, reason: "auth" };
+    if (!res.ok) return { ok: false, reason: "error" };
+    const body = (await res.json()) as { ok?: boolean; pairs?: unknown };
+    if (!body.ok || !Array.isArray(body.pairs)) return { ok: false, reason: "error" };
+    const pairs: NetworkAlertPairDto[] = [];
+    for (const p of body.pairs as Record<string, unknown>[]) {
+      if (
+        !p ||
+        (p.baseKind !== "customer" && p.baseKind !== "property") ||
+        typeof p.baseId !== "string" ||
+        typeof p.publicId !== "string"
+      ) {
+        return { ok: false, reason: "error" }; // 일부만 신뢰하지 않는다
+      }
+      pairs.push({ baseKind: p.baseKind, baseId: p.baseId, publicId: p.publicId });
+    }
+    return { ok: true, pairs };
+  } catch {
+    return { ok: false, reason: "error" };
+  }
+}

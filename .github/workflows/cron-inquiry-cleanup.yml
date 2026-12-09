@@ -1,0 +1,26 @@
+# 문의 채팅 30일 보관 정리 — 푸시(VAPID) 설정과 무관하게 매일 호출한다.
+# 기본 OFF: 서버 환경변수 INQUIRY_CLEANUP_ENABLED=true 가 명시되기 전에는 호출해도 아무것도 삭제하지 않는다
+# (응답 disabled=true). 법정 보존 대상·백업 정책 확인 후 운영자가 서버 설정으로 켠다. main 푸시로는 삭제되지 않는다.
+name: Cron inquiry cleanup
+
+on:
+  schedule:
+    - cron: "23 18 * * *"
+  workflow_dispatch:
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger /api/cron/inquiry-cleanup
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Skip: APP_URL or CRON_SECRET not configured in repo secrets."
+            exit 0
+          fi
+          curl -fsS --retry 2 --retry-delay 10 -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/cron/inquiry-cleanup"

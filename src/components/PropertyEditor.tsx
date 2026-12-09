@@ -90,7 +90,11 @@ import {
   type PropertyFieldKey,
 } from "@/lib/propertyValidation";
 import { RoomBathCountFields, RoomBathCountGrids } from "@/components/RoomBathCountFields";
-import { isPlaceholderAddress } from "@/lib/seoulRegions";
+import {
+  isPlaceholderAddress,
+  parseJibunDetail,
+  parseSeoulAddress,
+} from "@/lib/seoulRegions";
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { useIntakeApply } from "@/hooks/useIntakeApply";
 import { invalidLabelClass, requiredStarClass, invalidHintClass, controlStatusClass } from "@/lib/uiInvalid";
@@ -407,6 +411,26 @@ export function PropertyEditor({
   const setFieldRef = (key: PropertyFieldKey) => (node: HTMLDivElement | null) => {
     fieldRefs.current[key] = node;
   };
+
+  // 구조 주소 입력은 구·동과 실제 본번이 유효해진 뒤 같은 장 하단에 표시한다
+  const [addressMain, setAddressMain] = useState(() =>
+    parseJibunDetail(parseSeoulAddress(property.address).detail).main.trim()
+  );
+  const parsedAddress = parseSeoulAddress(property.address);
+  const addressPicked = requireDong
+    ? Boolean(parsedAddress.gu && parsedAddress.dong)
+    : Boolean(parsedAddress.gu);
+  const existingUnit = (property as PropertyWithUnit).unitAddress;
+  // 자동 입력·기존 구조 주소·수정값이 이미 있으면 주소가 덜 채워져 있어도 감추지 않는다
+  const unitHasContent = Boolean(
+    existingUnit &&
+      (existingUnit.ho ||
+        existingUnit.buildingName ||
+        existingUnit.dong ||
+        !existingUnit.buildingNameNone ||
+        existingUnit.dongMode !== "single")
+  );
+  const showUnitFields = (addressPicked && Boolean(addressMain)) || unitHasContent;
 
   const moveInFrom =
     property.moveInFrom ||
@@ -1236,6 +1260,7 @@ export function PropertyEditor({
             invalid={isInvalid("address")}
             value={property.address}
             onChange={(address) => update({ address })}
+            onJibunMainChange={setAddressMain}
           />
         </div>
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold leading-snug text-amber-800">
@@ -1247,7 +1272,7 @@ export function PropertyEditor({
         )}
         {!isLand && !isBuilding && (
           <>
-          {only("address") && structuredAddress && (
+          {only("address") && structuredAddress && showUnitFields && (
           <PropertyUnitAddressField
             unit={(property as PropertyWithUnit).unitAddress}
             buildingName={property.buildingName}
@@ -1291,7 +1316,7 @@ export function PropertyEditor({
           <div
             className="space-y-1"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col gap-0.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2">
               <p
                 className={[
                   "text-[13px] font-semibold",
@@ -1301,8 +1326,8 @@ export function PropertyEditor({
                 임대희망일
                 <span className={requiredStarClass}>*</span>
               </p>
-              <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                <label className="flex items-center gap-2 active:scale-95 transition-all duration-150">
+              <div className="flex flex-nowrap items-center justify-end gap-x-2.5 whitespace-nowrap">
+                <label className="flex min-h-[36px] items-center gap-1.5 active:scale-95 transition-all duration-150">
                   <CircleCheck
                     checked={Boolean(property.moveInNegotiable)}
                     onChange={(e) => {
@@ -1327,11 +1352,38 @@ export function PropertyEditor({
                       });
                     }}
                   />
-                  <span className="text-[14px] font-semibold text-gray-700">
+                  <span className="text-[13px] font-semibold text-gray-700">
                     협의가능
                   </span>
                 </label>
-                <label className="flex items-center gap-2 active:scale-95 transition-all duration-150">
+                <label className="flex min-h-[36px] items-center gap-1.5 active:scale-95 transition-all duration-150">
+                  <CircleCheck
+                    checked={
+                      moveInSingle &&
+                      !property.moveInVacant &&
+                      !property.moveInNegotiable
+                    }
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      const to = on ? moveInFrom : "";
+                      update({
+                        moveInVacant: false,
+                        moveInNegotiable: false,
+                        moveInSingle: on,
+                        moveInFrom,
+                        moveInTo: to,
+                        moveInDate: formatMoveInRange(
+                          moveInFrom,
+                          to || undefined
+                        ),
+                      });
+                    }}
+                  />
+                  <span className="text-[13px] font-semibold text-gray-700">
+                    단일
+                  </span>
+                </label>
+                <label className="flex min-h-[36px] items-center gap-1.5 active:scale-95 transition-all duration-150">
                   <CircleCheck
                     checked={Boolean(property.moveInVacant)}
                     onChange={(e) => {
@@ -1356,35 +1408,8 @@ export function PropertyEditor({
                       });
                     }}
                   />
-                  <span className="text-[14px] font-semibold text-gray-700">
+                  <span className="text-[13px] font-semibold text-gray-700">
                     공실
-                  </span>
-                </label>
-                <label className="flex items-center gap-2 active:scale-95 transition-all duration-150">
-                  <CircleCheck
-                    checked={
-                      moveInSingle &&
-                      !property.moveInVacant &&
-                      !property.moveInNegotiable
-                    }
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      const to = on ? moveInFrom : "";
-                      update({
-                        moveInVacant: false,
-                        moveInNegotiable: false,
-                        moveInSingle: on,
-                        moveInFrom,
-                        moveInTo: to,
-                        moveInDate: formatMoveInRange(
-                          moveInFrom,
-                          to || undefined
-                        ),
-                      });
-                    }}
-                  />
-                  <span className="text-[14px] font-semibold text-gray-700">
-                    단일
                   </span>
                 </label>
               </div>

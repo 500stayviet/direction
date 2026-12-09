@@ -379,4 +379,32 @@ describe("8-2 보완: 실패 응답도 세대 판정을 받는다", () => {
     );
     assert.deepEqual(await refresher.refresh(), { status: "error", reason: "auth" });
   });
+
+  it("폐기된 세션의 카드 확인은 새 요청을 시작하지 않는다", async () => {
+    let calls = 0;
+    const refresher = {
+      refresh: async () => {
+        calls += 1;
+        return { status: "stale" } as const;
+      },
+    };
+    let closed = false;
+    const r = await verifyCardFresh(
+      refresher as never,
+      (d: { properties: { id: string }[] }) => d.properties,
+      "a",
+      3,
+      () => {
+        const was = closed;
+        closed = true; // 첫 확인 뒤에는 폐기된 것으로 본다
+        return was;
+      }
+    );
+    assert.equal(r, "error");
+    assert.ok(calls <= 1);
+    assert.equal(
+      await verifyCardFresh(refresher as never, (d: { properties: { id: string }[] }) => d.properties, "a", 3, () => true),
+      "error"
+    );
+  });
 });

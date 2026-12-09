@@ -229,6 +229,7 @@ export function NetworkMatchList({
   status,
   emptyText,
   notice,
+  extraNotice,
   onOpenCard,
   onRequestExclude,
 }: {
@@ -238,6 +239,8 @@ export function NetworkMatchList({
   status: NetworkMatchStatus;
   emptyText: string;
   notice?: string | null;
+  /** 목록 위 추가 안내(예: 기본 범위 보기 전환) */
+  extraNotice?: ReactNode;
   onOpenCard: (publicId: string) => void;
   onRequestExclude: (publicId: string) => void;
 }) {
@@ -249,6 +252,7 @@ export function NetworkMatchList({
           {items.length > 0 ? ` ${items.length}건` : ""}
         </p>
       </div>
+      {extraNotice}
       {notice ? (
         <p role="status" className="px-1 text-xs font-semibold text-amber-700">
           {notice}
@@ -283,7 +287,7 @@ export function NetworkMatchList({
         items.map((item) => {
           const s = summarizeNetworkItem(kind, item);
           return (
-            <div key={item.publicId} className="relative">
+            <div key={item.publicId} id={`ext-match-${item.publicId}`} className="relative">
               <SwipeRevealRow
                 onTap={() => onOpenCard(item.publicId)}
                 leftActionLabel="제외"

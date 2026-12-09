@@ -34,6 +34,19 @@ import {
   type HideState,
 } from "@/lib/teamShareHides";
 
+import {
+  applyExternalPrefsFromRemote,
+  ensureExternalAlertsUser,
+  getExternalPrefsSnapshot,
+  hasPendingExternalBaseline,
+  markExternalServerReady,
+  mergeExternalPrefsValues,
+  sanitizeExternalPrefs,
+  setExternalAlertsChangeHandler,
+  setExternalServerNeededHandler,
+  type ExternalAlertPrefs,
+} from "@/lib/externalMatchAlerts";
+
 export type UiPrefs = {
   hides: HideState;
   alerts: AlertState;
@@ -43,6 +56,8 @@ export type UiPrefs = {
   matchSeen?: MatchSeenPrefs;
   /** 제외한 고객·매물 쌍(계정별, 실행 취소 기록 포함) */
   matchExcludes?: MatchExcludePrefs;
+  /** 외부 협업 매칭 알림의 기준·known·읽음 기록(계정별) — 기기 간 병합 */
+  externalAlerts?: ExternalAlertPrefs;
 };
 
 // ─────────────────────────────────────────────
@@ -215,6 +230,7 @@ const excludeStore = createKeyedPrefsStore<MatchExcludePrefs[string]>(
 );
 
 function ensureMatchPrefsUsers(uid: string | null) {
+  ensureExternalAlertsUser(uid);
   ensureMatchFiltersUser(uid);
   seenStore.ensureUser(uid);
   excludeStore.ensureUser(uid);
@@ -253,6 +269,14 @@ export function setMatchExcluded(customerId: string, propertyId: string, exclude
   excludeStore.set(matchPairKey(customerId, propertyId), { excluded, updatedAt: Date.now() });
 }
 
+// 외부 알림 상태가 로컬에서 바뀌면 계정 설정 저장을 예약한다
+setExternalAlertsChangeHandler(() => scheduleUiPrefsPush());
+// 첫 설정 조회가 이미 실패한 뒤 외부 스냅샷이 도착해도 같은 백오프 재조회에 올린다(예약은 한 번만)
+setExternalServerNeededHandler((uid) => {
+  if (pulling || lastPullFailedFor !== uid || currentUserId() !== uid) return;
+  scheduleRetry(uid);
+});
+
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 let pushDirty = false;
 let deps: {
@@ -275,6 +299,8 @@ let deps: {
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryUserId: string | null = null;
 let retryFails = 0;
+/** 마지막 설정 조회가 실패한 계정 — 성공하면 비운다 */
+let lastPullFailedFor: string | null = null;
 
 function clearRetry() {
   if (retryTimer) clearTimeout(retryTimer);
@@ -463,7 +489,9 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
     matchFilters?: unknown;
     matchSeen?: unknown;
     matchExcludes?: unknown;
+    externalAlerts?: unknown;
   };
+  const externalAlerts = sanitizeExternalPrefs(o.externalAlerts);
   const matchFilters = sanitizeMatchFilterPrefs(o.matchFilters);
   const matchSeen = sanitizeSeenPrefs(o.matchSeen);
   const matchExcludes = sanitizeExcludePrefs(o.matchExcludes);
@@ -480,6 +508,7 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
       matchFilters,
       matchSeen,
       matchExcludes,
+      externalAlerts,
     };
   }
   return {
@@ -487,6 +516,7 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
     matchFilters,
     matchSeen,
     matchExcludes,
+    externalAlerts,
     alerts: {
       shareSeeded: {
         customers: Boolean(a.shareSeeded?.customers),
@@ -530,6 +560,7 @@ function currentPrefs(): UiPrefs {
     matchFilters: getMatchFiltersSnapshot(),
     matchSeen: seenStore.snapshot(),
     matchExcludes: excludeStore.snapshot(),
+    externalAlerts: getExternalPrefsSnapshot(),
   };
 }
 
@@ -557,6 +588,10 @@ function mergeLocalWithRemote(remote: UiPrefs): UiPrefs {
     ),
     matchSeen: mergeSeenPrefs(local.matchSeen ?? {}, remote.matchSeen ?? {}),
     matchExcludes: mergeExcludePrefs(local.matchExcludes ?? {}, remote.matchExcludes ?? {}),
+    externalAlerts: mergeExternalPrefsValues(
+      local.externalAlerts ?? sanitizeExternalPrefs(null),
+      remote.externalAlerts ?? sanitizeExternalPrefs(null)
+    ),
   };
 }
 
@@ -570,6 +605,7 @@ function applyMergedPrefs(merged: UiPrefs) {
     emitMatchFilters();
     seenStore.apply(merged.matchSeen ?? {});
     excludeStore.apply(merged.matchExcludes ?? {});
+    applyExternalPrefsFromRemote(merged.externalAlerts ?? sanitizeExternalPrefs(null));
   } finally {
     applyingRemote = false;
   }
@@ -645,12 +681,17 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
       .maybeSingle();
     if (error) {
       // 읽기 실패: 병합 없이 덮어쓰지 않도록 변경은 dirty로 남겨 다음 기회에 저장
-      if (!isMissingUiPrefsColumn(error) && pushDirty) scheduleRetry(userId);
+      // 외부 알림 최초 기준이 서버 설정을 기다리는 중이면 기준을 잡지 않고 같은 재시도 정책으로 다시 읽는다
+      if (!isMissingUiPrefsColumn(error)) {
+        lastPullFailedFor = userId;
+        if (pushDirty || hasPendingExternalBaseline(userId)) scheduleRetry(userId);
+      }
       return;
     }
     // 읽는 동안 계정이 바뀌면 이전 계정의 서버 값을 새 계정에 섞지 않는다.
     if (currentUserId() !== userId) return;
     canFlush = true;
+    lastPullFailedFor = null;
     const remote = parseRemoteUiPrefs(data?.ui_prefs);
     // 이 시점의 로컬 — 읽는 동안 생긴 저장·초기화를 포함한다.
     const local = currentPrefs();
@@ -664,7 +705,10 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
         local.alerts.matchSeeded ||
         Object.keys(local.matchFilters ?? {}).length > 0 ||
         Object.keys(local.matchSeen ?? {}).length > 0 ||
-        Object.keys(local.matchExcludes ?? {}).length > 0;
+        Object.keys(local.matchExcludes ?? {}).length > 0 ||
+        Boolean(local.externalAlerts?.baselineDone) ||
+        (local.externalAlerts?.read.length ?? 0) > 0 ||
+        (local.externalAlerts?.unseen.length ?? 0) > 0;
       return;
     }
     const merged = mergeLocalWithRemote(remote);
@@ -673,9 +717,14 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
     }
     needPush = !sameUiPrefs(merged, remote);
   } catch {
-    if (pushDirty) scheduleRetry(userId);
+    lastPullFailedFor = userId;
+    if (pushDirty || hasPendingExternalBaseline(userId)) scheduleRetry(userId);
   } finally {
     pulling = false;
+    // 서버 설정을 읽어 병합한 뒤에만 외부 알림의 최초 기준을 잡는다(읽기 실패 시에는 기준을 잡지 않는다)
+    if (canFlush && currentUserId() === userId) markExternalServerReady(userId);
+    // 정상 준비 뒤 저장할 것이 없으면 재시도 예약을 끝낸다
+    if (canFlush && !needPush && !pushDirty && retryUserId === userId) clearRetry();
     // pulling이 풀린 뒤에 보내야 병합본·읽는 중 저장분이 버려지지 않는다.
     if (needPush) pushDirty = true;
     if (canFlush && currentUserId() === userId) flushDirty();

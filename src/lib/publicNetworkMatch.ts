@@ -536,7 +536,8 @@ const AGENCY_CHUNK = 100;
 async function loadCandidates<T>(
   admin: Admin,
   table: Table,
-  userId: string
+  userId: string,
+  maxRows = Infinity
 ): Promise<NetworkRow<T>[]> {
   const out: NetworkRow<T>[] = [];
   for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -551,6 +552,7 @@ async function loadCandidates<T>(
       .range(from, from + PAGE_SIZE - 1);
     if (error || !data) throw new NetworkMatchLoadError();
     for (const r of data as unknown[]) out.push(normalizeRow<T>(r));
+    if (out.length > maxRows) throw new NetworkMatchLoadError();
     if (data.length < PAGE_SIZE) return out;
   }
   throw new NetworkMatchLoadError();
@@ -667,6 +669,180 @@ export async function loadPublicNetworkMatches(
     candidateProperties: [],
     manualFilter: target.filter,
     agencies,
+    secret,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 알림용 스냅샷 (8-8) — 본인 진행 기록 전체 × 외부 협업 후보를 종류별로 한 번씩 조회한다
+// ---------------------------------------------------------------------------
+
+/** 알림 스냅샷의 매칭 쌍 — 본인 기준 기록과 상대의 공개 ID만. 상대 원본 ID·연락처·주소는 없다. */
+export type NetworkAlertPair = {
+  baseKind: "customer" | "property";
+  baseId: string;
+  /** 기준이 고객이면 외부 매물의 공개 ID, 기준이 매물이면 외부 고객의 공개 ID */
+  publicId: string;
+};
+
+/**
+ * 규모 상한 — 넘으면 일부만 성공시키지 않고 `NetworkMatchLoadError`(기존 오류 경로)로 끝낸다.
+ * - 응답 쌍 수 20000: 알림 스냅샷 응답이 커지는 것을 막는다. 계산 중에도 매번 적용한다.
+ * - 비교 횟수 2,000,000: 기준×후보 판정(`propertyMatchesCustomer`)은 한 번에 수 µs 라
+ *   이 정도면 요청 한 번이 수 초 안에 끝난다. 계산 시작 전에 거래 종류별 묶음 크기로 미리 합산해 검사한다.
+ * - 본인 기록 5000건/종류, 외부 후보 50000건/종류: 페이지를 읽는 도중 넘으면 즉시 중단한다.
+ * 실제 운영 규모를 본 뒤 조정한다.
+ */
+export const MAX_ALERT_PAIRS = 20000;
+export const MAX_ALERT_COMPARISONS = 2_000_000;
+export const MAX_ALERT_OWN_ROWS = 5000;
+export const MAX_ALERT_CANDIDATE_ROWS = 50000;
+
+export type BuildNetworkAlertPairsInput = {
+  viewerUserId: string;
+  viewerWorkspaceId: string | null;
+  ownCustomers: NetworkRow<Customer>[];
+  ownProperties: NetworkRow<ListedProperty>[];
+  candidateCustomers: NetworkRow<Customer>[];
+  candidateProperties: NetworkRow<ListedProperty>[];
+  secret: string;
+  /** 테스트용 상한 재정의 */
+  limits?: { maxPairs?: number; maxComparisons?: number };
+};
+
+/** 거래 종류가 같아야만 매칭되므로(`propertyMatchesCustomer`) 후보를 거래 종류별로 묶는다. */
+function groupByDealType<T extends { dealType?: unknown }>(
+  rows: NetworkRow<T>[]
+): Map<unknown, NetworkRow<T>[]> {
+  const out = new Map<unknown, NetworkRow<T>[]>();
+  for (const r of rows) {
+    const list = out.get(r.payload?.dealType);
+    if (list) list.push(r);
+    else out.set(r.payload?.dealType, [r]);
+  }
+  return out;
+}
+
+/**
+ * 순수 판정 — 상세 화면과 같은 규칙(`isOwnedBase`·`isExternalCandidate`·`propertyMatchesCustomer`)을
+ * 기본(자동) 금액 기준으로 적용한다. 수동 금액 범위는 알림에 쓰지 않는다.
+ * 비교 횟수와 쌍 수가 상한을 넘으면 던진다(부분 결과를 돌려주지 않는다).
+ */
+export function buildNetworkAlertPairs(input: BuildNetworkAlertPairsInput): NetworkAlertPair[] {
+  const { viewerUserId, viewerWorkspaceId, secret } = input;
+  const maxPairs = input.limits?.maxPairs ?? MAX_ALERT_PAIRS;
+  const maxComparisons = input.limits?.maxComparisons ?? MAX_ALERT_COMPARISONS;
+
+  const ownCustomers = input.ownCustomers.filter((r) => isOwnedBase(r, viewerUserId));
+  const ownProperties = input.ownProperties.filter((r) => isOwnedBase(r, viewerUserId));
+  // 본인 기준 기록이 없는 방향은 후보 자격 검사·묶음 자체를 생략한다
+  const propertiesByDeal = ownCustomers.length
+    ? groupByDealType(
+        input.candidateProperties.filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+      )
+    : new Map<unknown, NetworkRow<ListedProperty>[]>();
+  const customersByDeal = ownProperties.length
+    ? groupByDealType(
+        input.candidateCustomers.filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+      )
+    : new Map<unknown, NetworkRow<Customer>[]>();
+
+  // 계산 전에 비교 횟수를 합산해 상한을 검사한다
+  let comparisons = 0;
+  for (const base of ownCustomers) comparisons += propertiesByDeal.get(base.payload.dealType)?.length ?? 0;
+  for (const base of ownProperties) comparisons += customersByDeal.get(base.payload.dealType)?.length ?? 0;
+  if (comparisons > maxComparisons) throw new NetworkMatchLoadError();
+
+  // 공개 ID 는 후보당 한 번만 계산한다
+  const idCache = new Map<string, string>();
+  const publicOf = (kind: "customer" | "property", id: string) => {
+    const key = `${kind}:${id}`;
+    let v = idCache.get(key);
+    if (v === undefined) {
+      v = publicIdFor(kind, id, secret);
+      idCache.set(key, v);
+    }
+    return v;
+  };
+
+  const pairs: NetworkAlertPair[] = [];
+  const push = (pair: NetworkAlertPair) => {
+    if (pairs.length >= maxPairs) throw new NetworkMatchLoadError(); // 계산 중에도 상한 적용
+    pairs.push(pair);
+  };
+
+  for (const base of ownCustomers) {
+    for (const cand of propertiesByDeal.get(base.payload.dealType) ?? []) {
+      if (propertyMatchesCustomer(base.payload, cand.payload)) {
+        push({ baseKind: "customer", baseId: base.id, publicId: publicOf("property", cand.id) });
+      }
+    }
+  }
+  for (const base of ownProperties) {
+    for (const cand of customersByDeal.get(base.payload.dealType) ?? []) {
+      if (propertyMatchesCustomer(cand.payload, base.payload)) {
+        push({ baseKind: "property", baseId: base.id, publicId: publicOf("customer", cand.id) });
+      }
+    }
+  }
+
+  return pairs.sort(
+    (a, b) =>
+      (a.baseKind === b.baseKind ? 0 : a.baseKind < b.baseKind ? -1 : 1) ||
+      (a.baseId === b.baseId ? 0 : a.baseId < b.baseId ? -1 : 1) ||
+      (a.publicId === b.publicId ? 0 : a.publicId < b.publicId ? -1 : 1)
+  );
+}
+
+/** 본인 소유·미삭제 기록 전체를 id 순으로 끝까지 읽는다. 상한 초과·오류는 부분 성공 없이 던진다. */
+async function loadOwnedAll<T>(admin: Admin, table: Table, userId: string): Promise<NetworkRow<T>[]> {
+  const out: NetworkRow<T>[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const from = page * PAGE_SIZE;
+    const { data, error } = await admin
+      .from(table)
+      .select(COLS)
+      .eq("user_id", userId)
+      .is("deleted_at", null)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error || !data) throw new NetworkMatchLoadError();
+    for (const r of data as unknown[]) out.push(normalizeRow<T>(r));
+    if (out.length > MAX_ALERT_OWN_ROWS) throw new NetworkMatchLoadError();
+    if (data.length < PAGE_SIZE) return out;
+  }
+  throw new NetworkMatchLoadError();
+}
+
+/**
+ * 인증된 본인의 진행 고객·매물 전체와 외부 협업 공유 후보를 종류별로 한 번씩 읽어 알림용 쌍을 만든다.
+ * 본인 기준 기록이 없는 방향은 외부 후보 조회를 생략한다.
+ * 오류·상한 초과는 던진다(빈 성공으로 바꾸지 않는다).
+ */
+export async function loadNetworkAlertPairs(admin: Admin, viewerUserId: string): Promise<NetworkAlertPair[]> {
+  const secret = networkMatchSecret();
+  const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
+  const [ownCustomers, ownProperties] = await Promise.all([
+    loadOwnedAll<Customer>(admin, "customers", viewerUserId),
+    loadOwnedAll<ListedProperty>(admin, "listed_properties", viewerUserId),
+  ]);
+  const needProperties = ownCustomers.some((r) => isOwnedBase(r, viewerUserId));
+  const needCustomers = ownProperties.some((r) => isOwnedBase(r, viewerUserId));
+  const [candidateCustomers, candidateProperties] = await Promise.all([
+    needCustomers
+      ? loadCandidates<Customer>(admin, "customers", viewerUserId, MAX_ALERT_CANDIDATE_ROWS)
+      : Promise.resolve([] as NetworkRow<Customer>[]),
+    needProperties
+      ? loadCandidates<ListedProperty>(admin, "listed_properties", viewerUserId, MAX_ALERT_CANDIDATE_ROWS)
+      : Promise.resolve([] as NetworkRow<ListedProperty>[]),
+  ]);
+  return buildNetworkAlertPairs({
+    viewerUserId,
+    viewerWorkspaceId,
+    ownCustomers,
+    ownProperties,
+    candidateCustomers,
+    candidateProperties,
     secret,
   });
 }

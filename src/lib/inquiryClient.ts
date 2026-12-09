@@ -5,6 +5,8 @@
 import { isFilterActive, type MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { summarizeNetworkItem, type NetworkBaseKind, type NetworkItemSummary, type NetworkMatchItem } from "@/lib/networkMatchClient";
 
+import { READ_BATCH_MAX, isCount, parseUnreadResponse, type UnreadSnapshot } from "@/lib/inquiryUnread";
+
 export const INQUIRY_MESSAGE_MAX = 1000;
 export const LIST_POLL_MS = 15_000;
 export const THREAD_POLL_MS = 5_000;
@@ -24,6 +26,10 @@ export type InquiryThread = {
   counterpartName: string;
   /** 최신 공개 동의가 확인된 번호만 — 없으면 null */
   counterpartPhone: string | null;
+  /** 목록 응답에만 있다 — 내가 받고 아직 확인하지 않은 메시지 수 */
+  unreadCount?: number;
+  /** 거래 종료(원본 고객·매물 중 하나가 계약완료·삭제) — 열람만 가능. 없으면 진행 중으로 본다 */
+  closed?: boolean;
 };
 
 export type ApiFail = {
@@ -85,7 +91,14 @@ function isMessage(m: unknown): m is InquiryMessage {
 }
 function isThread(t: unknown): t is InquiryThread {
   const o = t as InquiryThread | null;
-  return !!o && typeof o.threadId === "string" && o.threadId !== "" && typeof o.counterpartName === "string";
+  return (
+    !!o &&
+    typeof o.threadId === "string" &&
+    o.threadId !== "" &&
+    typeof o.counterpartName === "string" &&
+    (o.unreadCount === undefined || isCount(o.unreadCount)) && // 있으면 0 이상 안전 정수
+    (o.closed === undefined || typeof o.closed === "boolean")
+  );
 }
 
 /** 성공 응답이어도 필수 값이 빠졌으면 성공으로 다루지 않는다. */
@@ -93,6 +106,26 @@ async function checked<T>(p: Promise<ApiResult<T>>, valid: (r: T) => boolean): P
   const r = await p;
   if (!r.ok) return r;
   return valid(r) ? r : MALFORMED;
+}
+
+/** 전체 미읽음(합계·방별) — 응답을 엄격히 검증하고, 이상하면 성공으로 다루지 않는다 */
+export async function loadUnread(): Promise<ApiResult<{ unread: UnreadSnapshot }>> {
+  const r = await call<{ total: unknown; threads: unknown }>("/api/property-inquiries/unread");
+  if (!r.ok) return r;
+  const unread = parseUnreadResponse(r);
+  return unread ? { ok: true, unread } : MALFORMED;
+}
+
+/** 읽음 저장 — 실제로 본 수신 메시지 ID(최대 100개). 응답 값도 검증한다. */
+export async function markMessagesRead(threadId: string, messageIds: string[]): Promise<ApiResult<{ marked: number; unreadCount: number }>> {
+  if (messageIds.length === 0 || messageIds.length > READ_BATCH_MAX) return MALFORMED;
+  return checked(
+    call<{ marked: number; unreadCount: number }>(`/api/property-inquiries/${encodeURIComponent(threadId)}/read`, {
+      method: "POST",
+      body: { messageIds },
+    }),
+    (r) => isCount(r.marked) && isCount(r.unreadCount) && r.marked <= messageIds.length
+  );
 }
 
 export const listThreads = (cursor?: string | null) =>
@@ -281,7 +314,17 @@ export function mergeThreadPages(
   const lastFresh = fresh[fresh.length - 1];
   // 새 첫 페이지의 마지막 항목 뒤로 이미 읽어 둔 항목만 유지한다. 위치를 찾지 못하면 더 읽기를 다시 시작한다.
   const idx = lastFresh ? prev.findIndex((t) => t.threadId === lastFresh.threadId) : -1;
-  const tail = idx >= 0 ? prev.slice(idx + 1).filter((t) => !freshIds.has(t.threadId)) : [];
+  const candidateTail = idx >= 0 ? prev.slice(idx + 1) : [];
+  // 진행/종료 구역이 이동했는지 — 이미 알던 방의 closed 가 바뀌었거나, 뒤쪽에 있던 방이 새 첫 페이지로 올라왔다면
+  // 정렬 위치가 달라졌으므로 낡은 뒤쪽 항목·커서를 다시 쓰지 않는다(더 보기를 새로 시작).
+  const prevById = new Map(prev.map((t) => [t.threadId, t]));
+  const shifted =
+    fresh.some((t) => {
+      const old = prevById.get(t.threadId);
+      return old !== undefined && (old.closed === true) !== (t.closed === true);
+    }) || candidateTail.some((t) => freshIds.has(t.threadId));
+  // 전체 결과를 받았으면(freshNextCursor=null) 예전에 읽어 둔 뒤쪽 방을 되살리지 않는다(종료·만료·삭제 반영)
+  const tail = freshNextCursor === null || shifted ? [] : candidateTail;
   return {
     threads: [...fresh, ...tail],
     nextCursor: tail.length > 0 ? prevNextCursor : freshNextCursor,
@@ -331,4 +374,70 @@ export function formatChatTime(iso: string, now: Date = new Date()): string {
   return sameDay
     ? d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })
     : d.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
+}
+
+// ---------------------------------------------------------------------------
+// 안내 문구·거래 종료·보관(8-10)
+// ---------------------------------------------------------------------------
+
+export const INQUIRY_GUIDE_TEXT = "간단한 거래 문의는 채팅으로, 자세한 협의는 전화로 진행해 주세요.";
+export const INQUIRY_RETENTION_TEXT = "대화 내용은 원칙적으로 작성일로부터 30일 후 삭제됩니다.";
+export const INQUIRY_PLACEHOLDER = "거래 가능 여부, 금액 협의 등을 문의해 보세요.";
+export const INQUIRY_CLOSED_TEXT = "거래가 종료된 대화예요. 지난 대화는 볼 수 있지만 메시지는 보낼 수 없어요.";
+export const INQUIRY_GONE_TEXT = "보관 기간이 지났거나 찾을 수 없는 대화예요. 채팅 목록으로 돌아갈게요.";
+
+/**
+ * 30일 보관 문구는 033 적용과 정리 운영 확인 뒤에만 노출한다 — 서버 설정(NEXT_PUBLIC_INQUIRY_RETENTION_NOTICE=true)이
+ * 명시될 때만 켠다(기본 OFF).
+ */
+export function retentionNoticeEnabled(value: string | undefined | null = process.env.NEXT_PUBLIC_INQUIRY_RETENTION_NOTICE): boolean {
+  return typeof value === "string" && value.trim() === "true";
+}
+
+/** 채팅 상단 안내 — 보관 문구는 스위치가 켜졌을 때만 붙인다 */
+export function inquiryGuide(withRetention: boolean = retentionNoticeEnabled()): string {
+  return withRetention ? `${INQUIRY_GUIDE_TEXT} ${INQUIRY_RETENTION_TEXT}` : INQUIRY_GUIDE_TEXT;
+}
+
+/** 서버와 같은 보관 기준 — 정확히 30일은 유지, 더 오래되면 만료 */
+export const RETENTION_DAYS = 30;
+export function isExpiredIso(iso: string, now: Date = new Date()): boolean {
+  const t = Date.parse(iso);
+  return !Number.isFinite(t) || t < now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000;
+}
+
+/** 열린 방의 메시지 캐시에서 만료분을 걸러낸다(서버 정리·응답 전에도 화면에 남기지 않는다). 변화가 없으면 같은 배열. */
+export function dropExpiredMessages(messages: InquiryMessage[], now: Date = new Date()): InquiryMessage[] {
+  return messages.some((m) => isExpiredIso(m.createdAt, now))
+    ? messages.filter((m) => !isExpiredIso(m.createdAt, now))
+    : messages;
+}
+
+/** 목록 캐시에서 만료된 방(마지막 대화 30일 경과)을 걸러낸다. 변화가 없으면 같은 배열. */
+export function dropExpiredThreads(threads: InquiryThread[], now: Date = new Date()): InquiryThread[] {
+  return threads.some((t) => isExpiredIso(t.lastMessageAt, now))
+    ? threads.filter((t) => !isExpiredIso(t.lastMessageAt, now))
+    : threads;
+}
+
+/** 진행 중 방 → 종료된 방, 각 구역 안은 최근 대화 순(서버 정렬과 같은 키). 페이지·갱신이 섞여도 구역이 유지된다. */
+export function sortThreadsForList(threads: InquiryThread[]): InquiryThread[] {
+  const key = (t: InquiryThread) => ({ createdAt: t.lastMessageAt, id: t.threadId });
+  return [...threads].sort((a, b) => {
+    const ca = a.closed === true ? 1 : 0;
+    const cb = b.closed === true ? 1 : 0;
+    if (ca !== cb) return ca - cb;
+    return compareMessageKey(key(b), key(a));
+  });
+}
+
+/** 진행 중 구역에서 종료 구역으로 넘어가는 첫 방 — 구분선 위치 */
+export function firstClosedThreadId(threads: InquiryThread[]): string | null {
+  const i = threads.findIndex((t) => t.closed === true);
+  return i > 0 ? threads[i].threadId : null;
+}
+
+/** 전송 가능 상태 — 종료된 방은 읽기 전용(복구되면 다음 갱신에서 다시 가능) */
+export function canSendIn(thread: Pick<InquiryThread, "closed"> | null): boolean {
+  return !!thread && thread.closed !== true;
 }

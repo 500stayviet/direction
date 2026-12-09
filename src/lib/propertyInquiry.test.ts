@@ -20,6 +20,21 @@ import {
   type ThreadRow,
   loadCounterparts,
   summaryWithoutPhone,
+  READ_IDS_MAX,
+  loadUnreadCounts,
+  normalizeReadResult,
+  normalizeUnreadResult,
+  parseReadBody,
+  RETENTION_DAYS,
+  formatListCursor,
+  isExpiredAt,
+  isInquiryCleanupEnabled,
+  listThreadsPage,
+  normalizeCleanupResult,
+  normalizeListResult,
+  parseListCursor,
+  retentionCutoffIso,
+  runInquiryCleanup,
 } from "@/lib/propertyInquiry";
 
 const PID_P = `nm_p_${"a".repeat(32)}`;
@@ -134,9 +149,10 @@ describe("대화방 접근", () => {
     assert.equal(isParticipant(row, "u-cust"), true);
     assert.equal(isParticipant(row, "u-prop"), true);
     assert.equal(isParticipant(row, "u-other"), false);
-    assert.ok(await loadParticipantThread(admin(row), THREAD, "u-cust"));
-    assert.ok(await loadParticipantThread(admin(row), THREAD, "u-prop"));
-    assert.equal(await loadParticipantThread(admin(row), THREAD, "u-other"), null);
+    const now = new Date("2026-02-10T00:00:00Z"); // 보관 기간 안(마지막 대화 2026-02-01)
+    assert.ok(await loadParticipantThread(admin(row), THREAD, "u-cust", now));
+    assert.ok(await loadParticipantThread(admin(row), THREAD, "u-prop", now));
+    assert.equal(await loadParticipantThread(admin(row), THREAD, "u-other", now), null);
     assert.equal(counterpartId(row, "u-cust"), "u-prop");
     assert.equal(counterpartId(row, "u-prop"), "u-cust");
   });
@@ -399,5 +415,534 @@ describe("상대 업체 공개 번호(8-3 보완)", () => {
       "u1"
     );
     assert.equal(JSON.stringify(view.summary).includes("0212345678"), false);
+  });
+});
+
+const M1 = "323e4567-e89b-12d3-a456-426614174001";
+const M2 = "323e4567-e89b-12d3-a456-426614174002";
+
+describe("읽음 저장 요청 검증(8-9 서버)", () => {
+  it("UUID 메시지 ID 1~100개만 받고 중복은 합친다", () => {
+    const ok = parseReadBody({ messageIds: [M1, M2, M1.toUpperCase()] });
+    assert.deepEqual(ok.ok && ok.messageIds, [M1, M2]);
+    for (const bad of [null, {}, { messageIds: [] }, { messageIds: "x" }, { messageIds: [M1, 5] }, { messageIds: ["not-uuid"] }]) {
+      assert.equal(parseReadBody(bad).ok, false, JSON.stringify(bad));
+    }
+    const many = Array.from({ length: READ_IDS_MAX + 1 }, (_, i) => `323e4567-e89b-12d3-a456-4266141${String(i).padStart(5, "0")}`);
+    assert.equal(parseReadBody({ messageIds: many }).ok, false);
+    assert.equal(parseReadBody({ messageIds: many.slice(0, READ_IDS_MAX) }).ok, true);
+  });
+
+  it("본문에 방·계정 ID 를 실어도 무시한다(메시지 ID 만 사용)", () => {
+    const r = parseReadBody({ messageIds: [M1], userId: "u-other", threadId: THREAD });
+    assert.deepEqual(r, { ok: true, messageIds: [M1] });
+  });
+});
+
+const tid = (i: number) => `623e4567-e89b-12d3-a456-${String(i).padStart(12, "0")}`;
+
+describe("미읽음 집계 정리(8-9 서버 보완)", () => {
+  it("빈 결과와 정상 결과를 받아들인다", () => {
+    assert.deepEqual(normalizeUnreadResult({ total: 0, threads: [] }), { total: 0, threads: [] });
+    const r = normalizeUnreadResult({
+      total: 123,
+      threads: [
+        { thread_id: THREAD, unread_count: 3 },
+        { thread_id: tid(5), unread_count: 120 },
+      ],
+    });
+    assert.equal(r.total, 123);
+    assert.deepEqual(r.threads, [
+      { threadId: THREAD, unreadCount: 3 },
+      { threadId: tid(5), unreadCount: 120 },
+    ]);
+  });
+
+  it("1000개를 넘는 방도 누락 없이 합계와 방별 건수가 맞는다", () => {
+    const threads = Array.from({ length: 1500 }, (_, i) => ({ thread_id: tid(i + 1), unread_count: (i % 3) + 1 }));
+    const total = threads.reduce((n, t) => n + t.unread_count, 0);
+    const r = normalizeUnreadResult({ total, threads });
+    assert.equal(r.threads.length, 1500);
+    assert.equal(r.total, total);
+    // 일부만 온 응답(합계와 불일치)은 성공으로 보지 않는다 — 행 제한으로 잘린 경우를 잡는다
+    assert.throws(() => normalizeUnreadResult({ total, threads: threads.slice(0, 1000) }));
+  });
+
+  it("null·공란·중복 방·음수·비정수·안전 정수 범위 밖·문자열 건수는 오류다", () => {
+    const ok = { thread_id: THREAD, unread_count: 1 };
+    const bad: unknown[] = [
+      null,
+      undefined,
+      [],
+      "x",
+      {},
+      { total: 1 },
+      { total: null, threads: [] },
+      { total: -1, threads: [] },
+      { total: 1.5, threads: [] },
+      { total: "1", threads: [ok] },
+      { total: Number.MAX_SAFE_INTEGER + 1, threads: [] },
+      { total: 1, threads: [{ thread_id: null, unread_count: 1 }] },
+      { total: 1, threads: [{ thread_id: "", unread_count: 1 }] },
+      { total: 1, threads: [{ thread_id: "x", unread_count: 1 }] },
+      { total: 1, threads: [null] },
+      { total: 1, threads: [{ thread_id: THREAD, unread_count: null }] },
+      { total: 1, threads: [{ thread_id: THREAD, unread_count: "1" }] },
+      { total: 0, threads: [{ thread_id: THREAD, unread_count: 0 }] },
+      { total: -1, threads: [{ thread_id: THREAD, unread_count: -1 }] },
+      { total: 1, threads: [{ thread_id: THREAD, unread_count: 1.2 }] },
+      { total: 2, threads: [ok, { thread_id: THREAD.toUpperCase(), unread_count: 1 }] }, // 중복 방
+      { total: 5, threads: [ok] }, // 합계 불일치
+      { total: Number.MAX_SAFE_INTEGER, threads: [{ thread_id: THREAD, unread_count: Number.MAX_SAFE_INTEGER }, { thread_id: tid(2), unread_count: 1 }] },
+    ];
+    for (const b of bad) assert.throws(() => normalizeUnreadResult(b), JSON.stringify(b));
+  });
+
+  it("읽음 응답도 같은 기준으로 검증한다", () => {
+    assert.deepEqual(normalizeReadResult({ marked: 2, unread_count: 1 }, 3), { marked: 2, unreadCount: 1 });
+    assert.deepEqual(normalizeReadResult({ marked: 0, unread_count: 0 }, 1), { marked: 0, unreadCount: 0 });
+    for (const b of [null, [], {}, { marked: -1, unread_count: 0 }, { marked: 1.5, unread_count: 0 }, { marked: "1", unread_count: 0 }, { marked: 1, unread_count: null }, { marked: 4, unread_count: 0 }, { marked: 1, unread_count: Number.MAX_SAFE_INTEGER + 1 }]) {
+      assert.throws(() => normalizeReadResult(b, 3), JSON.stringify(b));
+    }
+  });
+
+  it("RPC 를 한 번만 호출하고(전체·한정), 빈 목록은 호출하지 않으며, 실패·이상 응답·요청 밖 방은 오류다", async () => {
+    const calls: { fn: string; args: unknown }[] = [];
+    let mode: "ok" | "fail" | "strange" | "other" = "ok";
+    const admin = {
+      rpc: async (fn: string, args: unknown) => {
+        calls.push({ fn, args });
+        if (mode === "fail") return { data: null, error: { message: "x" } };
+        if (mode === "strange") return { data: [{ thread_id: THREAD, unread_count: 2 }], error: null }; // 옛 행 형식
+        if (mode === "other") return { data: { total: 1, threads: [{ thread_id: tid(9), unread_count: 1 }] }, error: null };
+        return { data: { total: 2, threads: [{ thread_id: THREAD, unread_count: 2 }] }, error: null };
+      },
+    };
+    const all = await loadUnreadCounts(admin as never, "u-me");
+    assert.deepEqual(all, { total: 2, threads: [{ threadId: THREAD, unreadCount: 2 }] });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], { fn: "property_inquiry_unread_counts", args: { p_user: "u-me", p_thread_ids: null } });
+    await loadUnreadCounts(admin as never, "u-me", [THREAD]);
+    assert.deepEqual((calls[1].args as { p_thread_ids: string[] }).p_thread_ids, [THREAD]);
+    assert.deepEqual(await loadUnreadCounts(admin as never, "u-me", []), { total: 0, threads: [] });
+    assert.equal(calls.length, 2);
+    mode = "other";
+    await assert.rejects(() => loadUnreadCounts(admin as never, "u-me", [THREAD]));
+    mode = "strange";
+    await assert.rejects(() => loadUnreadCounts(admin as never, "u-me"));
+    mode = "fail";
+    await assert.rejects(() => loadUnreadCounts(admin as never, "u-me"));
+  });
+});
+
+describe("032 읽음 상태 SQL·라우트 정적 검증", () => {
+  const sql = readFileSync("supabase/migrations/032_property_inquiry_read_state.sql", "utf8");
+  const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  const read = readFileSync("src/app/api/property-inquiries/[threadId]/read/route.ts", "utf8");
+  const unread = readFileSync("src/app/api/property-inquiries/unread/route.ts", "utf8");
+  const list = readFileSync("src/app/api/property-inquiries/route.ts", "utf8");
+
+  it("(계정, 메시지) 단위 멱등 저장이고 방 소속·참여자·본인 발신을 DB 에서 확인한다", () => {
+    assert.match(code, /primary key \(user_id, message_id\)/);
+    assert.match(code, /on conflict \(user_id, message_id\) do nothing/);
+    assert.match(code, /errcode = 'PI004'/);
+    assert.match(code, /message_not_in_thread/);
+    assert.match(code, /m\.sender_id <> p_actor/);
+    assert.match(code, /cardinality\(p_message_ids\) not between 1 and 100/);
+    // 읽음 요청 외의 메시지(과거 페이지·새 메시지)를 읽음으로 만드는 일괄 처리가 없다
+    assert.ok(!/insert into public\.property_inquiry_message_reads[\s\S]{0,200}select[\s\S]{0,200}where m\.thread_id = p_thread_id\s*(and m\.sender_id|on conflict)/.test(code));
+  });
+
+  it("미읽음은 받은 메시지 중 내 읽음 기록이 없는 것이고 참여한 방으로 한정된다", () => {
+    assert.match(code, /m\.sender_id <> p_user/);
+    assert.match(code, /not exists \(\s*select 1 from public\.property_inquiry_message_reads r/);
+    assert.match(code, /p_user in \(t\.customer_owner_id, t\.property_owner_id\)/);
+    assert.match(code, /group by m\.thread_id/);
+    // 행 집합이 아니라 단일 jsonb(total + threads)를 반환해 PostgREST max_rows 에 잘리지 않는다
+    assert.match(code, /returns jsonb\s+language sql\s+stable/);
+    assert.match(code, /'total', coalesce\(sum\(unread_count\), 0\)::bigint/);
+    assert.match(code, /jsonb_agg\(/);
+    assert.ok(!/returns table/i.test(code));
+    assert.ok(!/limit\s+\d+/i.test(code), "집계에 페이지 제한이 없다");
+  });
+
+  it("새 테이블·함수는 일반 역할에 권한을 주지 않고 함수는 security definer + 고정 search_path", () => {
+    assert.match(code, /revoke all on table public\.property_inquiry_message_reads from anon, authenticated/);
+    assert.match(code, /alter table public\.property_inquiry_message_reads enable row level security/);
+    assert.ok(!/grant[^;]*to authenticated/.test(code.replace(/grant execute[^;]*;/g, "")));
+    assert.ok(!/grant[^;]*to (anon|authenticated)/.test(code));
+    assert.equal((code.match(/security definer/g) ?? []).length, 2);
+    assert.equal((code.match(/set search_path = pg_catalog, public/g) ?? []).length, 2);
+    assert.match(code, /grant execute on function public\.mark_property_inquiry_read\(uuid, uuid, uuid\[\]\) to service_role/);
+    assert.match(code, /grant execute on function public\.property_inquiry_unread_counts\(uuid, uuid\[\]\) to service_role/);
+  });
+
+  it("030·031 객체를 바꾸지 않는다", () => {
+    assert.ok(!/alter table public\.property_inquiry_(threads|messages|thread_links)/.test(code));
+    assert.ok(!/create or replace function public\.(send_property_inquiry_message|create_property_inquiry)/.test(code));
+    assert.ok(!/agency_public_contacts|drop (table|function|index|column)/i.test(code));
+  });
+
+  it("라우트는 withApiErrorLog·서버 인증을 쓰고 응답에 계정 ID·본문을 담지 않는다", () => {
+    for (const src of [read, unread]) {
+      assert.match(src, /withApiErrorLog\(/);
+      assert.match(src, /getAuthUserFromToken\(getBearerToken\(request\)\)/);
+      assert.match(src, /status: 401/);
+      assert.ok(!/sender_id|owner_id|\.body\b|counterpart/.test(src));
+    }
+    assert.match(read, /loadParticipantThread/);
+    assert.match(read, /p_actor: auth\.user\.id/);
+    assert.match(unread, /loadUnreadCounts\(auth\.admin, auth\.user\.id\)/);
+    assert.match(read, /normalizeReadResult\(data, parsed\.messageIds\.length\)/);
+    assert.match(list, /unreadCount: unread\.get\(r\.id\.toLowerCase\(\)\) \?\? 0/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8-10 서버 — 거래 종료·30일 보관
+// ---------------------------------------------------------------------------
+
+const DAY = 24 * 60 * 60 * 1000;
+const T1 = "723e4567-e89b-12d3-a456-426614174001";
+const T2 = "723e4567-e89b-12d3-a456-426614174002";
+
+describe("보관 기준(30일)", () => {
+  const now = new Date("2026-06-30T00:00:00.000Z");
+  it("정확히 30일 전은 유지, 1ms 라도 더 오래되면 만료", () => {
+    assert.equal(RETENTION_DAYS, 30);
+    const edge = new Date(now.getTime() - 30 * DAY).toISOString();
+    assert.equal(isExpiredAt(edge, now), false);
+    assert.equal(isExpiredAt(new Date(now.getTime() - 30 * DAY - 1).toISOString(), now), true);
+    assert.equal(isExpiredAt(new Date(now.getTime() - 29 * DAY).toISOString(), now), false);
+    assert.equal(retentionCutoffIso(now), edge);
+  });
+
+  it("이상한 시각은 보여주지 않는다(만료로 취급)", () => {
+    for (const bad of [null, undefined, "", "not-a-date", 5]) assert.equal(isExpiredAt(bad, now), true);
+  });
+
+  it("만료된 방은 참여자여도 열 수 없다(조회·전송·읽음 공통 진입)", async () => {
+    const admin = (data: unknown) =>
+      ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error: null }) }) }) }) }) as never;
+    const old = { ...row, last_message_at: new Date(now.getTime() - 31 * DAY).toISOString() };
+    const fresh = { ...row, last_message_at: new Date(now.getTime() - 29 * DAY).toISOString() };
+    assert.equal(await loadParticipantThread(admin(old), THREAD, "u-cust", now), null);
+    assert.ok(await loadParticipantThread(admin(fresh), THREAD, "u-cust", now));
+  });
+});
+
+describe("거래 종료 오류·뷰", () => {
+  it("PI005 는 409 로 매핑되고 종료 안내 문구를 쓴다", () => {
+    const m = mapInquiryRpcError({ code: "PI005" });
+    assert.equal(m.status, 409);
+    assert.match(m.message, /종료/);
+  });
+
+  it("뷰는 closed 를 담고 기본은 진행 중이다", () => {
+    assert.equal(toThreadView(row, "u-cust").closed, false);
+    assert.equal(toThreadView(row, "u-cust", true).closed, true);
+  });
+});
+
+describe("목록 정렬·커서(진행 중 먼저)", () => {
+  it("커서는 구역(a/c)과 시각·ID 를 담고, 예전 형식은 진행 중 구역으로 읽는다", () => {
+    const at = "2026-02-01T00:00:00.123456+00:00";
+    assert.deepEqual(parseListCursor(formatListCursor(false, at, T1)), { closed: false, at, id: T1 });
+    assert.deepEqual(parseListCursor(formatListCursor(true, at, T1)), { closed: true, at, id: T1 });
+    assert.deepEqual(parseListCursor(`${at}|${T1}`), { closed: false, at, id: T1 });
+    for (const bad of ["", "x", "c|bad", "z|" + at + "|" + T1, null, 5]) assert.equal(parseListCursor(bad), null, String(bad));
+  });
+
+  const listRow = (id: string, closed: boolean, at = "2026-02-01T00:00:00+00:00") => ({
+    id,
+    customer_owner_id: "u-cust",
+    property_owner_id: "u-prop",
+    initiator_kind: "customer",
+    initiator_id: "u-cust",
+    target_summary: {},
+    last_message_id: null,
+    last_message_sender_id: null,
+    last_message_body: null,
+    last_message_at: at,
+    created_at: at,
+    closed,
+  });
+
+  it("목록 결과를 검증하고 이상하면 예외다", () => {
+    const ok = normalizeListResult({ threads: [listRow(T1, false), listRow(T2, true)], has_more: true });
+    assert.equal(ok.hasMore, true);
+    assert.deepEqual(ok.threads.map((t) => t.closed), [false, true]);
+    assert.deepEqual(normalizeListResult({ threads: [], has_more: false }), { threads: [], hasMore: false });
+    for (const bad of [
+      null,
+      {},
+      { threads: [], has_more: "no" },
+      { threads: [listRow(T1, false), listRow(T1, false)], has_more: false },
+      { threads: [{ ...listRow(T1, false), closed: "x" }], has_more: false },
+      { threads: [{ ...listRow(T1, false), id: "not-uuid" }], has_more: false },
+      { threads: [null], has_more: false },
+    ]) {
+      assert.throws(() => normalizeListResult(bad), JSON.stringify(bad));
+    }
+  });
+
+  it("RPC 에 계정·한도·커서를 넘기고 실패는 예외다", async () => {
+    const calls: { fn: string; args: Record<string, unknown> }[] = [];
+    let fail = false;
+    const admin = {
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        calls.push({ fn, args });
+        return fail ? { data: null, error: { message: "x" } } : { data: { threads: [], has_more: false }, error: null };
+      },
+    } as never;
+    await listThreadsPage(admin, "u-me", 30, null);
+    assert.deepEqual(calls[0].args, { p_user: "u-me", p_limit: 30, p_after_closed: null, p_after_at: null, p_after_id: null });
+    await listThreadsPage(admin, "u-me", 2, { closed: true, at: "2026-02-01T00:00:00+00:00", id: T1 });
+    assert.equal(calls[1].args.p_after_closed, true);
+    fail = true;
+    await assert.rejects(() => listThreadsPage(admin, "u-me", 30, null));
+  });
+});
+
+describe("정기 정리", () => {
+  const rpcFrom = (results: unknown[]) => {
+    const calls: unknown[] = [];
+    return {
+      calls,
+      admin: {
+        rpc: async (fn: string, args: unknown) => {
+          calls.push({ fn, args });
+          const r = results.shift();
+          return r instanceof Error ? { data: null, error: { message: r.message } } : { data: r, error: null };
+        },
+      } as never,
+    };
+  };
+  const res = (t: number, m: number, batch = 1000, skipped = false) => ({
+    skipped,
+    threads_deleted: t,
+    messages_deleted: m,
+    batch,
+  });
+
+  it("건수만 검증해 돌려주고 이상한 결과는 예외다", () => {
+    assert.deepEqual(normalizeCleanupResult(res(3, 5)), { skipped: false, threadsDeleted: 3, messagesDeleted: 5, batch: 1000 });
+    for (const bad of [null, {}, { ...res(1, 1), skipped: "x" }, res(-1, 0), res(1.5, 0), { ...res(0, 0), batch: 0 }, { ...res(0, 0), threads_deleted: "1" }]) {
+      assert.throws(() => normalizeCleanupResult(bad), JSON.stringify(bad));
+    }
+  });
+
+  it("배치가 가득 찬 동안 반복하고 가득 차지 않으면 끝난다(재실행 안전)", async () => {
+    const { admin, calls } = rpcFrom([res(1000, 200), res(40, 1000), res(0, 7)]);
+    const r = await runInquiryCleanup(admin, { batch: 1000 });
+    assert.deepEqual([r.threadsDeleted, r.messagesDeleted, r.rounds, r.more], [1040, 1207, 3, false]);
+    assert.equal(calls.length, 3);
+    const again = rpcFrom([res(0, 0)]);
+    const r2 = await runInquiryCleanup(again.admin);
+    assert.deepEqual([r2.threadsDeleted, r2.messagesDeleted, r2.rounds], [0, 0, 1]);
+  });
+
+  it("라운드 상한에 걸리면 more=true 로 다음 실행에 넘기고, 건너뜀·실패를 구분한다", async () => {
+    const full = rpcFrom([res(1000, 0), res(1000, 0)]);
+    const r = await runInquiryCleanup(full.admin, { maxRounds: 2 });
+    assert.deepEqual([r.rounds, r.more], [2, true]);
+    const skipped = rpcFrom([res(0, 0, 1000, true)]);
+    const s = await runInquiryCleanup(skipped.admin);
+    assert.deepEqual([s.skipped, s.more, s.rounds], [true, false, 1]);
+    await assert.rejects(() => runInquiryCleanup(rpcFrom([new Error("db down")]).admin));
+  });
+});
+
+describe("033 SQL·라우트·워크플로 정적 검증", () => {
+  const sql = readFileSync("supabase/migrations/033_property_inquiry_lifecycle.sql", "utf8");
+  const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  const cron = readFileSync("src/app/api/cron/inquiry-cleanup/route.ts", "utf8");
+  const flow = readFileSync(".github/workflows/cron-inquiry-cleanup.yml", "utf8");
+  const list = readFileSync("src/app/api/property-inquiries/route.ts", "utf8");
+  const messages = readFileSync("src/app/api/property-inquiries/[threadId]/messages/route.ts", "utf8");
+
+  it("종료 판정은 원본 고객·매물의 삭제·계약완료·없음이고 공유 해제·날짜는 보지 않는다", () => {
+    const fn = code.slice(code.indexOf("function public.property_inquiry_is_closed"), code.indexOf("property_inquiry_thread_closed"));
+    assert.match(fn, /deleted_at is null/);
+    assert.match(fn, /contractCompleted/);
+    assert.ok(!/network_shared|move_in|rental|date/i.test(fn));
+  });
+
+  it("전송은 원본 행을 공유 잠금한 뒤 종료를 판정해 PI005 로 거부하고 만료 방은 PI004", () => {
+    const send = code.slice(code.indexOf("function public.send_property_inquiry_message"), code.indexOf("function public.create_property_inquiry"));
+    assert.match(send, /for share/);
+    assert.match(send, /errcode = 'PI005'/);
+    assert.match(send, /last_message_at < public\.property_inquiry_retention_cutoff\(\)/);
+    assert.ok(send.indexOf("for share") < send.indexOf("PI005"));
+    // 중복 재전송 확인은 종료 판정보다 앞이다(이미 성공한 전송은 그대로 돌려준다)
+    assert.ok(send.indexOf("v_existing") < send.indexOf("PI005"));
+    assert.ok(!/network_shared/.test(send), "공유 해제만으로 막지 않는다");
+  });
+
+  it("만료 기준은 경계 포함 30일 미만 유지(<) 이고 조회·집계·읽음에 모두 적용된다", () => {
+    assert.match(code, /now\(\) - interval '30 days'/);
+    assert.match(code, /m\.created_at >= public\.property_inquiry_retention_cutoff\(\)/);
+    assert.match(code, /created_at >= v_cutoff/);
+    assert.match(code, /v_thread\.last_message_at < v_cutoff/);
+    assert.match(code, /t\.last_message_at >= public\.property_inquiry_retention_cutoff\(\)/);
+  });
+
+  it("목록은 진행 중이 먼저이고 단일 jsonb 로 반환한다", () => {
+    assert.match(code, /order by m\.closed, m\.last_message_at desc, m\.id desc/);
+    assert.match(code, /m\.closed > p_after_closed/);
+    assert.match(code, /function public\.list_property_inquiries[\s\S]*?returns jsonb/);
+  });
+
+  it("정리는 제한 배치·동시 실행 방지·skip locked 이고 건수만 반환한다", () => {
+    assert.match(code, /least\(greatest\(coalesce\(p_batch, 1000\), 1\), 5000\)/);
+    assert.match(code, /pg_try_advisory_xact_lock/);
+    assert.equal((code.match(/for update skip locked/g) ?? []).length, 2);
+    assert.match(code, /'threads_deleted'/);
+    assert.ok(!/last_message_body'?\s*,\s*v_/.test(code.slice(code.indexOf("cleanup_property_inquiries"))));
+  });
+
+  it("만료된 기존 방은 새 문의에서 삭제 후 새로 만든다(되살리지 않음)", () => {
+    const create = code.slice(code.indexOf("function public.create_property_inquiry"), code.indexOf("function public.cleanup_property_inquiries"));
+    assert.match(create, /delete from public\.property_inquiry_threads where id = v_thread_id/);
+  });
+
+  it("새 함수는 일반 역할에 권한을 주지 않고 테이블 권한·030~032 파일은 바꾸지 않는다", () => {
+    assert.ok(!/grant[^;]*to (anon|authenticated)/.test(code));
+    assert.ok(!/alter table|create table|drop /i.test(code));
+    for (const f of ["list_property_inquiries", "cleanup_property_inquiries", "property_inquiry_is_closed", "property_inquiry_thread_closed"]) {
+      assert.match(code, new RegExp(`grant execute on function public\\.${f}\\(`));
+    }
+    for (const n of ["030_network_property_inquiries", "031_agency_public_contacts", "032_property_inquiry_read_state"]) {
+      assert.ok(!sql.includes(`alter table public.${n}`));
+    }
+  });
+
+  it("cron 은 기존 CRON_SECRET 인증을 쓰고 푸시 설정과 무관하며 건수만 기록한다", () => {
+    assert.match(cron, /Bearer \$\{secret\}/);
+    assert.match(cron, /withApiErrorLog\(/);
+    assert.ok(!/isWebPushConfigured|VAPID/.test(cron));
+    assert.ok(!/body|sender|owner/.test(cron.replace(/\/\*[\s\S]*?\*\//g, "")));
+    assert.match(flow, /schedule:/);
+    assert.match(flow, /secrets\.APP_URL/);
+    assert.match(flow, /secrets\.CRON_SECRET/);
+    assert.match(flow, /\/api\/cron\/inquiry-cleanup/);
+  });
+
+  it("목록·메시지 라우트는 종료 여부를 담고 만료 메시지를 거른다", () => {
+    assert.match(list, /toThreadView\(r, me, r\.closed\)/);
+    assert.match(messages, /loadThreadClosed\(auth\.admin, thread\.id\)/);
+    assert.match(messages, /\.gte\("created_at", retentionCutoffIso\(\)\)/);
+  });
+});
+
+describe("8-10 서버 보완 — 동시성·운영 안전", () => {
+  const sql = readFileSync("supabase/migrations/033_property_inquiry_lifecycle.sql", "utf8");
+  const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  const cron = readFileSync("src/app/api/cron/inquiry-cleanup/route.ts", "utf8");
+  const flow = readFileSync(".github/workflows/cron-inquiry-cleanup.yml", "utf8");
+  const createFn = code.slice(code.indexOf("function public.create_property_inquiry"), code.indexOf("function public.cleanup_property_inquiries"));
+  const markFn = code.slice(code.indexOf("function public.mark_property_inquiry_read"), code.indexOf("function public.property_inquiry_unread_counts"));
+
+  it("새 문의: 기존 방 행을 잠근 뒤 없으면 새 방, 만료면 교체, 아니면 재사용한다(사라진 방 ID 반환 없음)", () => {
+    const lock = createFn.indexOf("for update");
+    assert.ok(lock > 0);
+    // 링크 조회 → 방 행 잠금 → (없음|만료|재사용) → 새 방 생성 순서
+    assert.ok(createFn.indexOf("from public.property_inquiry_thread_links") < lock);
+    assert.ok(lock < createFn.indexOf("insert into public.property_inquiry_threads"));
+    assert.match(createFn, /if not found then\s+v_thread_id := null;/);
+    assert.match(createFn, /elsif v_last < public\.property_inquiry_retention_cutoff\(\) then\s+delete from public\.property_inquiry_threads where id = v_thread_id;\s+v_thread_id := null;/);
+    // 링크 조회만으로 만료를 따로 확인하던 비잠금 exists 판정은 없다
+    assert.ok(!/exists \(\s*select 1 from public\.property_inquiry_threads\s+where id = v_thread_id/.test(createFn));
+  });
+
+  it("읽음 저장: 방 행·메시지 행을 공유 잠금해 정리와 충돌하지 않고, 사라진/외부 ID 는 건너뛴다", () => {
+    assert.match(markFn, /where id = p_thread_id\s+for share;/);
+    assert.match(markFn, /for share\s+\) locked/);
+    assert.ok(markFn.indexOf("p_thread_id\n  for share") < markFn.indexOf("insert into public.property_inquiry_message_reads"));
+    assert.ok(!/message_not_in_thread/.test(markFn), "ID 하나 때문에 요청 전체가 실패하지 않는다");
+    assert.match(markFn, /'skipped', cardinality\(v_ids\) - v_found/);
+    assert.match(markFn, /m\.created_at >= v_cutoff/);
+  });
+
+  it("읽음 결과의 skipped 는 요청 수 범위 안이어야 한다", () => {
+    assert.deepEqual(normalizeReadResult({ marked: 1, unread_count: 2, skipped: 2 }, 3), { marked: 1, unreadCount: 2 });
+    assert.deepEqual(normalizeReadResult({ marked: 1, unread_count: 2 }, 3), { marked: 1, unreadCount: 2 });
+    for (const bad of [{ skipped: -1 }, { skipped: 4 }, { skipped: 1.5 }, { skipped: "1" }, { skipped: 3 }]) {
+      assert.throws(() => normalizeReadResult({ marked: 1, unread_count: 0, ...bad }, 3), JSON.stringify(bad));
+    }
+  });
+
+  it("정리는 진행 중인 읽음·전송과 같은 행을 skip locked 로 건너뛴다", () => {
+    const cleanup = code.slice(code.indexOf("function public.cleanup_property_inquiries"));
+    assert.equal((cleanup.match(/for update skip locked/g) ?? []).length, 2);
+    assert.match(code, /send_property_inquiry_message[\s\S]*?for update;/); // 전송은 방 행 for update
+  });
+
+  it("자동 정리는 기본 OFF — INQUIRY_CLEANUP_ENABLED=true 가 명시될 때만 켜진다", () => {
+    for (const v of [undefined, null, "", "false", "1", "yes", "TRUE", "enabled", " false "]) {
+      assert.equal(isInquiryCleanupEnabled(v), false, String(v));
+    }
+    assert.equal(isInquiryCleanupEnabled("true"), true);
+    assert.equal(isInquiryCleanupEnabled(" true "), true);
+  });
+
+  it("cron 은 인증 뒤 스위치를 확인하고 꺼져 있으면 DB 에 접근하지 않는다", () => {
+    const auth = cron.indexOf("authorizeCron(request)");
+    const flag = cron.indexOf("isInquiryCleanupEnabled(process.env.INQUIRY_CLEANUP_ENABLED)");
+    const admin = cron.indexOf("createAdminClient()");
+    assert.ok(auth > 0 && auth < flag && flag < admin, "인증 → 스위치 → DB");
+    assert.match(cron, /disabled: true/);
+    assert.match(flow, /INQUIRY_CLEANUP_ENABLED/);
+    assert.match(flow, /기본 OFF/);
+  });
+});
+
+describe("8-10 서버 최종 보완 — 잠금 순서·적용 전제", () => {
+  const sql = readFileSync("supabase/migrations/033_property_inquiry_lifecycle.sql", "utf8");
+  const NL = String.fromCharCode(10);
+  const code = sql.split(NL).filter((l) => !l.trim().startsWith("--")).join(NL);
+  const fn = (name: string, next: string) => code.slice(code.indexOf(`function public.${name}`), code.indexOf(`function public.${next}`));
+  const send = fn("send_property_inquiry_message", "create_property_inquiry");
+  const create = fn("create_property_inquiry", "cleanup_property_inquiries");
+
+  it("send: 계정 잠금 → 방 행 for update → 원본 for share 순서이고 속도 제한·중복·종료 판정이 보존된다", () => {
+    const acct = send.indexOf("pg_advisory_xact_lock");
+    const thread = send.indexOf("for update;");
+    const orig = send.indexOf("for share;");
+    assert.ok(acct > 0 && acct < thread && thread < orig, "계정 → 방 → 원본");
+    assert.ok(send.indexOf("v_existing") < send.indexOf("PI005"), "중복 확인이 종료 판정 앞");
+    assert.match(send, /v_count >= 20/);
+    assert.match(send, /v_count >= 10/);
+    assert.match(send, /errcode = 'PI002'/);
+    assert.match(send, /last_message_at \+ interval '1 microsecond'/);
+  });
+
+  it("create: 쌍 잠금 → 계정 잠금 → 원본 for share → 기존 방 for update 순서(방 행을 쥔 채 계정 잠금을 기다리지 않는다)", () => {
+    const pair = create.indexOf("property_inquiry_pair:");
+    const acct = create.indexOf("property_inquiry_rate:");
+    const share = create.indexOf("for share");
+    const thread = create.indexOf("for update");
+    assert.ok(pair > 0 && pair < acct && acct < share && share < thread, "쌍 → 계정 → 원본 → 방");
+    // 계정 잠금 키는 send 와 같아야 같은 계정의 전송과 직렬화된다
+    assert.match(create, /'property_inquiry_rate:' \|\| p_actor::text/);
+    assert.match(send, /'property_inquiry_rate:' \|\| p_actor::text/);
+    // 최초 메시지는 같은 트랜잭션에서 send 를 호출한다(원자성 유지)
+    assert.match(create, /v_msg := public\.send_property_inquiry_message\(/);
+  });
+
+  it("정리는 기다리지 않는 잠금(skip locked)만 쓰고 읽음은 방→메시지 순서의 공유 잠금만 쓴다", () => {
+    const cleanup = code.slice(code.indexOf("function public.cleanup_property_inquiries"), code.indexOf("revoke all on function public.property_inquiry_retention_cutoff"));
+    assert.ok(!/pg_advisory_xact_lock\(/.test(cleanup), "정리는 계정·쌍 잠금을 기다리지 않는다(try lock 만)");
+    assert.match(cleanup, /pg_try_advisory_xact_lock/);
+    assert.equal((cleanup.match(/skip locked/g) ?? []).length, 2);
+    const mark = fn("mark_property_inquiry_read", "property_inquiry_unread_counts");
+    assert.ok(mark.indexOf("for share;") < mark.search(/for share\s*\) locked/), "방 행 → 메시지 행");
+    assert.ok(!/pg_advisory_xact_lock/.test(mark));
+  });
+
+  it("적용 전제(cron OFF 는 정기 삭제만 멈춤)와 잠금 순서 계약이 파일에 명시된다", () => {
+    assert.match(sql, /033 자체를 적용하지 않는다/);
+    assert.match(sql, /잠금 획득 순서\(교착 방지 계약\)/);
+    assert.match(sql, /교착 회귀\(잠금 순서/);
   });
 });

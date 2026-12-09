@@ -1,0 +1,264 @@
+/**
+ * 채팅 미읽음(8-9) — 앱 전역 계정별 단일 상태, 알림 판정, 실제 읽음 큐.
+ * 서버가 계산한 전체 집계(합계·방별)만 쓴다. 목록 페이지(더 보기)와 무관하다.
+ * 이 모듈은 화면 표시 알림용 폴링 상태이며 OS 푸시·실시간 보장은 하지 않는다.
+ */
+
+export const UNREAD_POLL_MS = 5_000;
+/** 서버가 한 번에 받는 읽음 ID 상한 */
+export const READ_BATCH_MAX = 100;
+
+export type UnreadRow = { threadId: string; unreadCount: number };
+export type UnreadSnapshot = { total: number; byThread: Readonly<Record<string, number>> };
+
+export const EMPTY_UNREAD: UnreadSnapshot = Object.freeze({ total: 0, byThread: Object.freeze({}) });
+
+/** 0 이상 안전 정수 */
+export function isCount(v: unknown): v is number {
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+}
+
+/** 서버 응답(total, threads)을 검증해 스냅샷으로 — 하나라도 이상하면 null(성공·0 으로 다루지 않는다). */
+export function parseUnreadResponse(json: unknown): UnreadSnapshot | null {
+  const o = json as { total?: unknown; threads?: unknown } | null;
+  if (!o || typeof o !== "object" || !isCount(o.total) || !Array.isArray(o.threads)) return null;
+  const by: Record<string, number> = {};
+  let sum = 0;
+  for (const r of o.threads as { threadId?: unknown; unreadCount?: unknown }[]) {
+    if (!r || typeof r.threadId !== "string" || r.threadId === "" || !isCount(r.unreadCount) || r.unreadCount < 1) {
+      return null;
+    }
+    if (Object.prototype.hasOwnProperty.call(by, r.threadId)) return null; // 중복 방
+    by[r.threadId] = r.unreadCount;
+    sum += r.unreadCount;
+    if (!Number.isSafeInteger(sum)) return null;
+  }
+  if (sum !== o.total) return null;
+  return { total: o.total, byThread: by };
+}
+
+/** 99 초과는 "99+" */
+export function unreadBadgeText(n: number): string {
+  return n > 99 ? "99+" : String(n);
+}
+
+export type UnreadAlert = {
+  id: number;
+  /** 한 방에서만 늘었으면 그 방, 여러 방이면 null(목록으로) */
+  threadId: string | null;
+  /** 늘어난 메시지 수 */
+  added: number;
+};
+
+/**
+ * 이전·새 스냅샷 비교 — 알림은 "다른 방"의 미읽음이 늘었을 때만.
+ * - 첫 스냅샷(prev=null)은 배지만, 동일·감소는 알림 없음.
+ * - 지금 열린 방(openThreadId)의 증가는 알리지 않는다(그 방 화면이 직접 보여준다).
+ */
+export function diffUnread(
+  prev: UnreadSnapshot | null,
+  next: UnreadSnapshot,
+  openThreadId: string | null
+): { threadId: string | null; added: number } | null {
+  if (!prev) return null;
+  const grown: { id: string; by: number }[] = [];
+  for (const [id, n] of Object.entries(next.byThread)) {
+    if (id === openThreadId) continue;
+    const before = prev.byThread[id] ?? 0;
+    if (n > before) grown.push({ id, by: n - before });
+  }
+  if (grown.length === 0) return null;
+  return { threadId: grown.length === 1 ? grown[0].id : null, added: grown.reduce((s, g) => s + g.by, 0) };
+}
+
+function sameSnapshot(a: UnreadSnapshot | null, b: UnreadSnapshot): boolean {
+  if (!a || a.total !== b.total) return false;
+  const ka = Object.keys(a.byThread);
+  if (ka.length !== Object.keys(b.byThread).length) return false;
+  return ka.every((k) => a.byThread[k] === b.byThread[k]);
+}
+
+// ---------------------------------------------------------------------------
+// 계정별 단일 저장소
+// ---------------------------------------------------------------------------
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+let owner: string | null = null;
+let snap: UnreadSnapshot | null = null;
+let alert: UnreadAlert | null = null;
+let alertSeq = 0;
+let refreshHandler: (() => void) | null = null;
+
+function emit() {
+  listeners.forEach((fn) => fn());
+}
+
+export function subscribeUnread(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/** 계정이 바뀌면 이전 계정의 상태·알림을 모두 버린다 */
+export function ensureUnreadOwner(uid: string | null | undefined) {
+  const next = uid ?? null;
+  if (next === owner) return;
+  owner = next;
+  snap = null;
+  alert = null;
+  emit();
+}
+
+/** 현재 계정의 마지막 성공 스냅샷 — 모르면(첫 응답 전·실패만) null. 가짜 0 을 만들지 않는다. */
+export function getUnreadSnapshot(uid: string | null | undefined): UnreadSnapshot | null {
+  return uid && uid === owner ? snap : null;
+}
+
+export function getUnreadAlert(uid: string | null | undefined): UnreadAlert | null {
+  return uid && uid === owner ? alert : null;
+}
+
+/** 성공한 집계 적용 — 다른 계정의 응답은 무시한다. 적용했으면 true. */
+export function applyUnreadSnapshot(
+  uid: string,
+  next: UnreadSnapshot,
+  opts: { openThreadId?: string | null } = {}
+): boolean {
+  if (uid !== owner) return false;
+  const found = diffUnread(snap, next, opts.openThreadId ?? null);
+  const changed = !sameSnapshot(snap, next);
+  if (changed) snap = next;
+  if (found) alert = { id: ++alertSeq, ...found };
+  if (changed || found) emit();
+  return true;
+}
+
+/** 인증 만료 등 — 상태·알림을 비운다 */
+export function clearUnread(uid: string) {
+  if (uid !== owner) return;
+  if (snap === null && alert === null) return;
+  snap = null;
+  alert = null;
+  emit();
+}
+
+export function dismissUnreadAlert(id: number) {
+  if (!alert || alert.id !== id) return;
+  alert = null;
+  emit();
+}
+
+/** 전역 동기화에 즉시 갱신을 요청한다(읽음 저장 성공 뒤 등) */
+export function setUnreadRefreshHandler(fn: (() => void) | null) {
+  refreshHandler = fn;
+}
+export function requestUnreadRefresh() {
+  refreshHandler?.();
+}
+
+// ---------------------------------------------------------------------------
+// 실제 읽음 큐 — 화면에 보인 수신 메시지만 100개 단위로 저장
+// ---------------------------------------------------------------------------
+
+export type ReadSendResult = { ok: true } | { ok: false; status: number };
+
+export type ReadQueueDeps = {
+  send: (ids: string[]) => Promise<ReadSendResult>;
+  /** 저장 성공 — 전역 미읽음 갱신 요청용 */
+  onSaved: () => void;
+  /** 인증 만료(401) — 이후 이 큐는 종료되어 더 보내지 않는다 */
+  onAuthLost?: () => void;
+  /** 방 없음/접근 불가(404) — 이후 이 큐는 종료되어 더 보내지 않는다 */
+  onGone?: () => void;
+};
+
+/**
+ * - see(ids): 실제로 보인 ID 를 기록(이미 저장했거나 요청 중인 ID 는 중복 없이 건너뜀)
+ * - flush(): 진행 중이면 합류(끝난 뒤 새 ID 를 이어서), 아니면 최대 100개씩 순차 저장
+ * - 일시 실패: ID 를 남겨 두고 다음 flush(폴링·재노출)에서 다시 보낸다.
+ * - 401/404: 대기분을 비우고 큐를 종료한다 — 이후 see/flush 는 아무것도 하지 않는다(다시 보내지 않음).
+ * - dispose(): 방·계정 변경 — 이후 응답·콜백은 무시한다
+ */
+export function createReadQueue(deps: ReadQueueDeps) {
+  const done = new Set<string>();
+  const wanted = new Set<string>();
+  let running = false;
+  let rerun = false;
+  let closed = false; // dispose 또는 401/404 종료
+
+  const flush = async (): Promise<void> => {
+    if (closed) return;
+    if (running) {
+      rerun = true; // 요청 중 새로 보인 ID 는 끝난 뒤 이어서 합류
+      return;
+    }
+    running = true;
+    try {
+      do {
+        rerun = false;
+        while (!closed && wanted.size > 0) {
+          const batch = [...wanted].slice(0, READ_BATCH_MAX);
+          const res = await deps.send(batch);
+          if (closed) return; // 정리된 뒤의 늦은 응답은 반영하지 않는다
+          if (!res.ok) {
+            if (res.status === 401 || res.status === 404) {
+              closed = true;
+              wanted.clear();
+              if (res.status === 401) deps.onAuthLost?.();
+              else deps.onGone?.();
+            }
+            if (res.status === 400) {
+              // 요청 자체가 거절된 묶음(예: 만료된 ID) — 그 ID 들을 버리고 나머지 정상 메시지를 계속 처리한다
+              for (const id of batch) wanted.delete(id);
+              continue;
+            }
+            // 일시 실패: ID 를 남겨 다음 flush 에서 재시도(여기서 즉시 반복하지 않는다)
+            return;
+          }
+          for (const id of batch) {
+            wanted.delete(id);
+            done.add(id);
+          }
+          deps.onSaved();
+        }
+      } while (rerun && !closed);
+    } finally {
+      running = false;
+    }
+  };
+
+  return {
+    see(ids: Iterable<string>) {
+      if (closed) return;
+      for (const id of ids) if (!done.has(id)) wanted.add(id);
+    },
+    flush,
+    pendingCount: () => wanted.size,
+    isClosed: () => closed,
+    dispose() {
+      closed = true;
+      wanted.clear();
+    },
+  };
+}
+
+/**
+ * 말풍선이 "화면에서 읽을 수 있게" 보이는가.
+ * 짧은 말풍선은 절반 이상, 화면(스크롤 영역)보다 큰 긴 말풍선은 영역 높이의 절반 이상이 보이면 된다.
+ * (비율만 보면 영역보다 3배 큰 말풍선은 영원히 0.5 에 못 미친다)
+ */
+export function isBubbleReadable(m: { visibleHeight: number; targetHeight: number; rootHeight: number }): boolean {
+  const { visibleHeight, targetHeight, rootHeight } = m;
+  if (![visibleHeight, targetHeight, rootHeight].every((n) => Number.isFinite(n) && n >= 0)) return false;
+  if (targetHeight === 0 || rootHeight === 0 || visibleHeight <= 0) return false;
+  return visibleHeight >= Math.min(targetHeight, rootHeight) * 0.5;
+}
+
+/** 지금 읽음 처리할 수 있는 상태인가 — 화면이 보이고 창이 포커스를 가졌을 때만 */
+export function canMarkRead(doc: { visibilityState?: string; hasFocus?: () => boolean } | null | undefined): boolean {
+  if (!doc) return false;
+  if (doc.visibilityState !== "visible") return false;
+  return typeof doc.hasFocus === "function" ? doc.hasFocus() : true;
+}

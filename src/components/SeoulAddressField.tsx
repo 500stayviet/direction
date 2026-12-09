@@ -24,6 +24,8 @@ interface SeoulAddressFieldProps {
   value: string;
   onChange: (address: string) => void;
   onDongChange?: (dong: string) => void;
+  /** 실제 본번(숫자) 상태 — 부번만 입력한 것을 본번으로 보지 않도록 부모가 이 값을 쓴다 */
+  onJibunMainChange?: (main: string) => void;
   required?: boolean;
   /** false면 동 필수 표시/검증 UI 제외. 기본 true */
   requireDong?: boolean;
@@ -36,6 +38,7 @@ export function SeoulAddressField({
   value,
   onChange,
   onDongChange,
+  onJibunMainChange,
   required,
   requireDong = true,
   invalid,
@@ -51,14 +54,27 @@ export function SeoulAddressField({
   const [dongOpen, setDongOpen] = useState(false);
   const [draftGu, setDraftGu] = useState("");
 
+  // 본번이 없으면 부번은 주소 문자열에 싣지 않는다(저장된 "45"가 본번으로 읽히는 것을 막는다)
+  const detailOf = (main: string, sub: string) =>
+    main.trim() ? composeJibunDetail(main, sub) : "";
+
   useEffect(() => {
     const next = parseSeoulAddress(value);
     setGu(next.gu);
     setDong(next.dong || "");
-    const jibun = parseJibunDetail(next.detail);
-    setJibunMain(jibun.main);
-    setJibunSub(jibun.sub);
+    // 화면의 본번·부번이 이미 이 주소를 만든 값이면(부번만 입력 중 포함) 덮어쓰지 않는다
+    if (detailOf(jibunMain, jibunSub) !== next.detail.trim()) {
+      const jibun = parseJibunDetail(next.detail);
+      setJibunMain(jibun.main);
+      setJibunSub(jibun.sub);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
+
+  useEffect(() => {
+    onJibunMainChange?.(jibunMain.trim());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jibunMain]);
 
   const hasSelection = requireDong ? Boolean(gu && dong) : Boolean(gu);
   const selectedLabel = dong ? `${gu} · ${dong}` : gu;
@@ -77,11 +93,7 @@ export function SeoulAddressField({
       return;
     }
     onChange(
-      composeSeoulAddress(
-        nextGu,
-        nextDong,
-        composeJibunDetail(nextMain, nextSub)
-      )
+      composeSeoulAddress(nextGu, nextDong, detailOf(nextMain, nextSub))
     );
     onDongChange?.(nextDong);
   };

@@ -1,0 +1,322 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  EXTERNAL_KNOWN_MAX,
+  applyExternalSnapshot,
+  emptyExternalState,
+  ensureExternalAlertsUser,
+  externalBadgeCounts,
+  externalBannerHref,
+  externalPairKey,
+  externalUnseenFor,
+  getExternalAlertsSnapshot,
+  markExternalBaseSeen,
+  markExternalServerReady,
+  markExternalPairSeenNow,
+  mergeExternalAlertPrefs,
+  mergeExternalPrefsValues,
+  applyExternalPrefsFromRemote,
+  getExternalPrefsSnapshot,
+  parseExternalTarget,
+  sanitizeExternalPrefs,
+  externalAlertHref,
+  externalUnseenTotal,
+  markExternalPairSeen,
+  reconcileExternalAlerts,
+  type ExternalAlertPair,
+} from "@/lib/externalMatchAlerts";
+
+const P = (baseKind: "customer" | "property", baseId: string, publicId: string): ExternalAlertPair => ({
+  baseKind,
+  baseId,
+  publicId,
+});
+const none = () => false;
+const getPrefs = (s: ReturnType<typeof emptyExternalState>) => ({
+  baselineDone: s.baselineDone,
+  known: s.known,
+  read: s.read,
+  unseen: s.unseen,
+});
+
+describe("externalMatchAlerts", () => {
+  it("첫 성공 스냅샷은 기준으로만 기록하고 알림을 만들지 않는다", () => {
+    const s = reconcileExternalAlerts(emptyExternalState(), [P("customer", "c1", "nm_p_a"), P("property", "p1", "nm_c_b")], {
+      isExcluded: none,
+      now: 1,
+    });
+    assert.equal(s.baselineDone, true);
+    assert.equal(s.unseen.length, 0);
+    assert.equal(s.known.length, 2);
+  });
+
+  it("이후에는 처음 보는 쌍만 미확인 알림이 된다", () => {
+    const base = reconcileExternalAlerts(emptyExternalState(), [P("customer", "c1", "nm_p_a")], { isExcluded: none, now: 1 });
+    const next = reconcileExternalAlerts(base, [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_new")], {
+      isExcluded: none,
+      now: 2,
+    });
+    assert.deepEqual(next.unseen.map((u) => [u.baseId, u.publicId, u.since]), [["c1", "nm_p_new", 2]]);
+    // 같은 스냅샷을 다시 반영해도 중복·재알림 없음
+    const again = reconcileExternalAlerts(next, [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_new")], {
+      isExcluded: none,
+      now: 3,
+    });
+    assert.equal(again.unseen.length, 1);
+    assert.equal(again.unseen[0].since, 2);
+  });
+
+  it("확인 처리한 쌍은 다시 알림이 되지 않고, 사라졌다 돌아와도 재알림하지 않는다", () => {
+    let s = reconcileExternalAlerts(emptyExternalState(), [], { isExcluded: none, now: 1 });
+    s = reconcileExternalAlerts(s, [P("customer", "c1", "nm_p_x")], { isExcluded: none, now: 2 });
+    assert.equal(s.unseen.length, 1);
+    s = markExternalPairSeen(s, "customer", "c1", "nm_p_x");
+    assert.equal(s.unseen.length, 0);
+    s = reconcileExternalAlerts(s, [P("customer", "c1", "nm_p_x")], { isExcluded: none, now: 3 });
+    assert.equal(s.unseen.length, 0);
+    s = reconcileExternalAlerts(s, [], { isExcluded: none, now: 4 }); // 사라짐
+    s = reconcileExternalAlerts(s, [P("customer", "c1", "nm_p_x")], { isExcluded: none, now: 5 }); // 재등장
+    assert.equal(s.unseen.length, 0);
+  });
+
+  it("제외한 쌍은 알림이 되지 않고, 제외 해제(실행 취소)해도 재알림하지 않는다", () => {
+    const ex = new Set([externalPairKey("customer", "c1", "nm_p_x")]);
+    const isEx = (p: ExternalAlertPair) => ex.has(externalPairKey(p.baseKind, p.baseId, p.publicId));
+    let s = reconcileExternalAlerts(emptyExternalState(), [], { isExcluded: isEx, now: 1 });
+    s = reconcileExternalAlerts(s, [P("customer", "c1", "nm_p_x")], { isExcluded: isEx, now: 2 });
+    assert.equal(s.unseen.length, 0);
+    ex.clear(); // 실행 취소
+    s = reconcileExternalAlerts(s, [P("customer", "c1", "nm_p_x")], { isExcluded: isEx, now: 3 });
+    assert.equal(s.unseen.length, 0);
+    // 이미 알림인 쌍을 나중에 제외하면 미확인에서 빠진다
+    s = reconcileExternalAlerts(s, [P("customer", "c1", "nm_p_x"), P("customer", "c1", "nm_p_y")], { isExcluded: isEx, now: 4 });
+    assert.equal(s.unseen.length, 1);
+    ex.add(externalPairKey("customer", "c1", "nm_p_y"));
+    s = reconcileExternalAlerts(s, [P("customer", "c1", "nm_p_y")], { isExcluded: isEx, now: 5 });
+    assert.equal(s.unseen.length, 0);
+  });
+
+  it("스냅샷에서 사라진 미확인 쌍은 알림에서 뺀다", () => {
+    let s = reconcileExternalAlerts(emptyExternalState(), [], { isExcluded: none, now: 1 });
+    s = reconcileExternalAlerts(s, [P("property", "p1", "nm_c_a")], { isExcluded: none, now: 2 });
+    s = reconcileExternalAlerts(s, [], { isExcluded: none, now: 3 });
+    assert.equal(s.unseen.length, 0);
+  });
+
+  it("배지는 기준 기록 수로 세고 기준 단위 확인 처리를 지원한다", () => {
+    let s = reconcileExternalAlerts(emptyExternalState(), [], { isExcluded: none, now: 1 });
+    s = reconcileExternalAlerts(
+      s,
+      [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_b"), P("property", "p1", "nm_c_a")],
+      { isExcluded: none, now: 2 }
+    );
+    assert.deepEqual(externalBadgeCounts(s), { customers: 1, properties: 1 });
+    assert.deepEqual(externalUnseenFor(s, "customer", "c1").sort(), ["nm_p_a", "nm_p_b"]);
+    s = markExternalBaseSeen(s, "customer", "c1");
+    assert.deepEqual(externalBadgeCounts(s), { customers: 0, properties: 1 });
+  });
+
+  it("배너 이동은 본인 기준 상세·알림 진입 표시·공개 대상 ID만 쓰고 상대 원본 ID를 쓰지 않는다", () => {
+    let s = reconcileExternalAlerts(emptyExternalState(), [], { isExcluded: none, now: 1 });
+    assert.equal(externalBannerHref(s), null);
+    const pid = `nm_c_${"z".repeat(32)}`;
+    s = reconcileExternalAlerts(s, [P("property", "p9", pid)], { isExcluded: none, now: 5 });
+    s = reconcileExternalAlerts(s, [P("property", "p9", pid), P("customer", "c3", `nm_p_${"q".repeat(32)}`)], {
+      isExcluded: none,
+      now: 9,
+    });
+    assert.equal(externalBannerHref(s), `/properties/p9?extAlert=1&extTarget=${pid}`); // 가장 먼저 생긴 알림
+    assert.equal(parseExternalTarget(pid, "property"), pid);
+    assert.equal(parseExternalTarget(pid, "customer"), null); // 방향이 맞지 않는 대상
+    assert.equal(parseExternalTarget("bad", "property"), null);
+    assert.equal(parseExternalTarget(null, "property"), null);
+    assert.match(externalAlertHref(P("customer", "c 1", "nm_p_x")), /^\/customers\/c%201\?extAlert=1&extTarget=nm_p_x$/);
+  });
+
+  it("known 상한을 넘어도 현재 쌍과 최근 기록은 남기고 오래된 기록만 덜어낸다", () => {
+    const old = Array.from({ length: EXTERNAL_KNOWN_MAX }, (_, i) => externalPairKey("customer", "c", `old${i}`));
+    const prev = { baselineDone: true, known: old, read: [], unseen: [] };
+    const next = reconcileExternalAlerts(prev, [P("customer", "c", "fresh")], { isExcluded: none, now: 1 });
+    assert.equal(next.known.length, EXTERNAL_KNOWN_MAX);
+    assert.ok(next.known.includes(externalPairKey("customer", "c", "fresh")));
+    assert.ok(!next.known.includes(externalPairKey("customer", "c", "old0"))); // 가장 오래된 것만 제거
+    assert.ok(next.known.includes(externalPairKey("customer", "c", `old${EXTERNAL_KNOWN_MAX - 1}`)));
+    assert.equal(next.unseen.length, 1);
+  });
+
+  it("내용이 바뀌지 않으면 같은 객체를 돌려준다(저장·알림 생략)", () => {
+    const pairs = [P("customer", "c1", "nm_p_a")];
+    let s = reconcileExternalAlerts(emptyExternalState(), pairs, { isExcluded: none, now: 1 });
+    const again = reconcileExternalAlerts(s, pairs, { isExcluded: none, now: 2 });
+    assert.equal(again, s);
+    s = markExternalPairSeen(s, "customer", "c1", "nm_p_a");
+    assert.equal(markExternalPairSeen(s, "customer", "c1", "nm_p_a"), s);
+    assert.equal(markExternalBaseSeen(s, "customer", "c1"), s);
+  });
+
+  it("다른 기기에서 먼저 읽은 쌍은 병합 뒤 알림이 되지 않는다", () => {
+    const base = reconcileExternalAlerts(emptyExternalState(), [], { isExcluded: none, now: 1 });
+    // A 기기: 새 쌍 x 를 알림으로 보유
+    const a = reconcileExternalAlerts(base, [P("customer", "c1", "nm_p_x")], { isExcluded: none, now: 2 });
+    assert.equal(a.unseen.length, 1);
+    // B 기기가 먼저 x 를 열어 읽음 처리했고 그 설정이 서버에 있다
+    const b = markExternalPairSeen(reconcileExternalAlerts(base, [P("customer", "c1", "nm_p_x")], { isExcluded: none, now: 2 }), "customer", "c1", "nm_p_x");
+    const merged = mergeExternalAlertPrefs(a, { baselineDone: b.baselineDone, known: b.known, read: b.read, unseen: b.unseen });
+    assert.equal(merged.unseen.length, 0);
+    assert.ok(merged.read.includes(externalPairKey("customer", "c1", "nm_p_x")));
+    // 아직 알림이 되기 전에 B 가 먼저 열어 본 쌍도 A 에서 신규 알림이 되지 않는다
+    const early = markExternalPairSeen(base, "customer", "c1", "nm_p_y");
+    const aMerged = mergeExternalAlertPrefs(base, { baselineDone: true, known: early.known, read: early.read, unseen: early.unseen });
+    const aNext = reconcileExternalAlerts(aMerged, [P("customer", "c1", "nm_p_y")], { isExcluded: none, now: 3 });
+    assert.equal(aNext.unseen.length, 0);
+  });
+
+  it("계정 설정 병합은 합집합이고 잘못된 값은 걸러낸다", () => {
+    const m = mergeExternalPrefsValues(
+      { baselineDone: false, known: ["a"], read: [], unseen: [] },
+      { baselineDone: true, known: ["b", "a"], read: ["b"], unseen: [] }
+    );
+    assert.deepEqual(m, { baselineDone: true, known: ["a", "b"], read: ["b"], unseen: [] });
+    assert.deepEqual(sanitizeExternalPrefs({ baselineDone: 1, known: ["x", 3, "x"], read: "no" }), {
+      baselineDone: false,
+      known: ["x"],
+      read: [],
+      unseen: [],
+    });
+    assert.deepEqual(sanitizeExternalPrefs(null), { baselineDone: false, known: [], read: [], unseen: [] });
+  });
+
+  it("기록 단위 건수는 탭 배지와 같다", () => {
+    let s = reconcileExternalAlerts(emptyExternalState(), [], { isExcluded: none, now: 1 });
+    s = reconcileExternalAlerts(
+      s,
+      [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_b"), P("property", "p1", "nm_c_a")],
+      { isExcluded: none, now: 2 }
+    );
+    assert.equal(externalUnseenTotal(s), 2); // 고객 c1 + 매물 p1
+  });
+
+  it("서버 설정이 준비되기 전에는 최초 기준을 잡지 않고, 준비되면 그때 기준으로 처리한다", () => {
+    ensureExternalAlertsUser("u1");
+    assert.equal(applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_a")], none, 1), false); // 보류
+    assert.equal(getExternalAlertsSnapshot().baselineDone, false);
+    markExternalServerReady("u1");
+    assert.equal(getExternalAlertsSnapshot().baselineDone, true);
+    assert.equal(getExternalAlertsSnapshot().unseen.length, 0);
+    // 같은 스냅샷 재적용은 객체를 바꾸지 않는다
+    const before = getExternalAlertsSnapshot();
+    applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_a")], none, 2);
+    assert.equal(getExternalAlertsSnapshot(), before);
+    markExternalPairSeenNow("u1", "customer", "c1", "nm_p_zzz");
+    assert.ok(getExternalAlertsSnapshot().read.length === 1);
+    ensureExternalAlertsUser(null);
+  });
+
+  it("계정이 바뀌면 이전 계정의 상태·보류 응답을 버리고 다른 계정 응답은 적용하지 않는다", () => {
+    ensureExternalAlertsUser("u1");
+    markExternalServerReady("u1");
+    applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_a")], none, 1); // 기준
+    applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_b")], none, 2);
+    assert.equal(getExternalAlertsSnapshot().unseen.length, 1);
+    ensureExternalAlertsUser("u2");
+    assert.equal(getExternalAlertsSnapshot().unseen.length, 0);
+    assert.equal(applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_z")], none, 3), false); // 이전 계정 응답
+    assert.equal(getExternalAlertsSnapshot().baselineDone, false);
+    // 새 계정은 서버 준비 전이라 이전 계정의 준비 표시를 물려받지 않는다
+    assert.equal(applyExternalSnapshot("u2", [P("customer", "c1", "nm_p_z")], none, 4), false);
+    ensureExternalAlertsUser(null);
+    assert.equal(getExternalAlertsSnapshot().unseen.length, 0);
+  });
+
+  it("두 기기: 한 기기의 미확인이 계정 설정으로 합쳐지고, 읽음이 미확인보다 우선한다", () => {
+    const base = reconcileExternalAlerts(emptyExternalState(), [P("customer", "c1", "nm_p_a")], { isExcluded: none, now: 1 });
+    // 기기 A 가 새 쌍 b, c 를 알림으로 만든다
+    const a = reconcileExternalAlerts(
+      base,
+      [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_b"), P("customer", "c1", "nm_p_c")],
+      { isExcluded: none, now: 5 }
+    );
+    assert.equal(a.unseen.length, 2);
+    // 기기 B(아직 모름)가 A 의 설정을 받으면 같은 미확인을 갖는다(발생 시각 유지)
+    const bMerged = mergeExternalAlertPrefs(base, {
+      baselineDone: a.baselineDone,
+      known: a.known,
+      read: a.read,
+      unseen: a.unseen,
+    });
+    assert.deepEqual(bMerged.unseen.map((u) => [u.publicId, u.since]), [["nm_p_b", 5], ["nm_p_c", 5]]);
+    // B 가 b 를 읽고, 그 상태를 A 가 병합하면 b 는 A 에서도 사라진다
+    const bRead = markExternalPairSeen(bMerged, "customer", "c1", "nm_p_b");
+    const aMerged = mergeExternalAlertPrefs(a, getPrefs(bRead));
+    assert.deepEqual(aMerged.unseen.map((u) => u.publicId), ["nm_p_c"]);
+    // 반대로 A 의 오래된 미확인이 뒤늦게 와도 읽은 b 는 되살아나지 않는다
+    const bAgain = mergeExternalAlertPrefs(bRead, getPrefs(a));
+    assert.deepEqual(bAgain.unseen.map((u) => u.publicId), ["nm_p_c"]);
+  });
+
+  it("최초 기준에만 있던 쌍은 병합·재조회로 신규 알림이 되지 않는다", () => {
+    const base = reconcileExternalAlerts(emptyExternalState(), [P("customer", "c1", "nm_p_old")], { isExcluded: none, now: 1 });
+    assert.equal(base.unseen.length, 0);
+    const merged = mergeExternalAlertPrefs(emptyExternalState(), getPrefs(base));
+    assert.equal(merged.baselineDone, true);
+    const next = reconcileExternalAlerts(merged, [P("customer", "c1", "nm_p_old")], { isExcluded: none, now: 9 });
+    assert.equal(next.unseen.length, 0);
+  });
+
+  it("병합으로 들어온 미확인은 성공한 현재 스냅샷으로 확인하기 전에는 보이지 않고, 사라졌거나 제외된 쌍은 걸러진다", () => {
+    ensureExternalAlertsUser("u1");
+    markExternalServerReady("u1");
+    applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_a")], none, 1); // 기준
+    // 다른 기기의 미확인 3건이 병합으로 들어온다(아직 이 기기의 스냅샷으로 확인 전: 새 계정 상태 재현)
+    ensureExternalAlertsUser(null);
+    ensureExternalAlertsUser("u1");
+    markExternalServerReady("u1");
+    const remote = {
+      baselineDone: true,
+      known: ["customer:c1:nm_p_a"],
+      read: [],
+      unseen: [
+        { baseKind: "customer" as const, baseId: "c1", publicId: "nm_p_b", key: "customer:c1:nm_p_b", since: 3 },
+        { baseKind: "customer" as const, baseId: "c1", publicId: "nm_p_gone", key: "customer:c1:nm_p_gone", since: 3 },
+        { baseKind: "customer" as const, baseId: "c1", publicId: "nm_p_ex", key: "customer:c1:nm_p_ex", since: 3 },
+      ],
+    };
+    applyExternalPrefsFromRemote(remote);
+    assert.equal(getExternalAlertsSnapshot("u1").unseen.length, 0); // 확인 전에는 숨김
+    assert.equal(getExternalPrefsSnapshot().unseen.length, 3); // 설정에는 보존
+    applyExternalSnapshot(
+      "u1",
+      [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_b"), P("customer", "c1", "nm_p_ex")],
+      (p) => p.publicId === "nm_p_ex",
+      4
+    );
+    assert.deepEqual(getExternalAlertsSnapshot("u1").unseen.map((u) => u.publicId), ["nm_p_b"]);
+    ensureExternalAlertsUser(null);
+  });
+
+  it("저장소 스냅샷·확인 처리는 현재 계정 것만 다룬다", () => {
+    ensureExternalAlertsUser("u1");
+    markExternalServerReady("u1");
+    applyExternalSnapshot("u1", [], none, 1);
+    applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_a")], none, 2);
+    assert.equal(getExternalAlertsSnapshot("u1").unseen.length, 1);
+    assert.equal(getExternalAlertsSnapshot("u2").unseen.length, 0); // 다른 계정이 조회하면 빈 상태
+    markExternalPairSeenNow("u2", "customer", "c1", "nm_p_a"); // 다른 계정 호출은 무시
+    assert.equal(getExternalAlertsSnapshot("u1").unseen.length, 1);
+    markExternalPairSeenNow("u1", "customer", "c1", "nm_p_a");
+    assert.equal(getExternalAlertsSnapshot("u1").unseen.length, 0);
+    ensureExternalAlertsUser(null);
+  });
+
+  it("미확인 기록은 값에서 키를 다시 만들고 잘못된 항목은 버린다", () => {
+    const s = sanitizeExternalPrefs({
+      unseen: [
+        { baseKind: "customer", baseId: "c1", publicId: "nm_p_a", key: "forged", since: 4 },
+        { baseKind: "other", baseId: "c1", publicId: "x", since: 1 },
+        { baseKind: "property", baseId: "p1", publicId: "nm_c_a", since: "no" },
+        null,
+      ],
+    });
+    assert.deepEqual(s.unseen, [{ baseKind: "customer", baseId: "c1", publicId: "nm_p_a", key: "customer:c1:nm_p_a", since: 4 }]);
+  });
+});

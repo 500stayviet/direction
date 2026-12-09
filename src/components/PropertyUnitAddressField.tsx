@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/Input";
+import { CircleCheck } from "@/components/ui/CircleCheck";
 import {
   composeUnitAddress,
   defaultUnitAddress,
@@ -12,29 +13,21 @@ import {
 } from "@/lib/propertyRoomNo";
 import type { PropertyUnitAddress, UnitFloorKind } from "@/lib/types";
 
-function Choice({
+/** 입력칸 옆에 두는 작은 동그라미 체크 — 큰 선택 버튼 대신 쓴다 */
+function SideCheck({
   label,
-  active,
-  onClick,
+  checked,
+  onChange,
 }: {
   label: string;
-  active: boolean;
-  onClick: () => void;
+  checked: boolean;
+  onChange: (on: boolean) => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={[
-        "w-full min-w-0 whitespace-normal break-words rounded-xl px-3 py-2.5 text-left text-[14px] font-semibold leading-snug transition-all duration-150 active:scale-[0.99]",
-        active
-          ? "bg-[#3182F6] text-white"
-          : "bg-gray-100 text-gray-600 hover:bg-gray-200",
-      ].join(" ")}
-    >
+    <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] font-semibold text-gray-700 active:scale-95 transition-all duration-150">
+      <CircleCheck checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
-    </button>
+    </label>
   );
 }
 
@@ -121,27 +114,38 @@ export function PropertyUnitAddressField({
   const dongError =
     unitError && !current.floorConflict ? unitError : null;
 
+  // 제목+체크 줄과 텍스트 입력은 서로 독립된 형제 요소다(체크가 입력 label 안에 중첩되지 않는다)
+  const heading = (text: string, check: React.ReactNode, invalid = false) => (
+    <div className="flex items-center justify-between gap-2">
+      <p
+        className={[
+          "text-[13px] font-semibold",
+          invalid ? "text-red-500" : "text-gray-600",
+        ].join(" ")}
+      >
+        {text}
+      </p>
+      {check}
+    </div>
+  );
+
   return (
     <div className="min-w-0 space-y-3">
       <div className="space-y-1.5">
-        <p className="text-[13px] font-semibold text-gray-600">건물명</p>
-        <Choice
-          label="건물명 없음"
-          active={current.buildingNameNone}
-          onClick={() => patch({ buildingNameNone: true, buildingName: "" })}
-        />
-        <Choice
-          label={
-            !current.buildingNameNone && current.buildingName.trim()
-              ? current.buildingName.trim()
-              : "건물명 입력"
-          }
-          active={!current.buildingNameNone}
-          onClick={() => patch({ buildingNameNone: false })}
-        />
+        {heading(
+          "건물명",
+          <SideCheck
+            label="없음"
+            checked={current.buildingNameNone}
+            onChange={(on) =>
+              patch(on ? { buildingNameNone: true, buildingName: "" } : { buildingNameNone: false })
+            }
+          />
+        )}
         {!current.buildingNameNone && (
           <Input
-            label="건물명"
+            label=""
+            aria-label="건물명"
             value={current.buildingName}
             onChange={(e) => patch({ buildingName: e.target.value })}
             placeholder="예) 힐스테이트 OO"
@@ -150,33 +154,32 @@ export function PropertyUnitAddressField({
       </div>
 
       <div className="space-y-1.5">
-        <p className="text-[13px] font-semibold text-gray-600">동</p>
-        <Choice
-          label="단일 건물 (동 없음)"
-          active={current.dongMode === "single"}
-          onClick={() => patch({ dongMode: "single", dong: "" })}
-        />
-        <Choice
-          label={
-            current.dongMode === "dong" && current.dong
-              ? `${current.dong}동`
-              : "동 입력"
-          }
-          active={current.dongMode === "dong"}
-          onClick={() => patch({ dongMode: "dong" })}
-        />
-        {current.dongMode === "dong" && (
+        {heading(
+          "동",
+          <SideCheck
+            label="동 없음"
+            checked={current.dongMode === "single"}
+            onChange={(on) =>
+              patch(on ? { dongMode: "single", dong: "" } : { dongMode: "dong" })
+            }
+          />,
+          Boolean(dongError) && current.dongMode !== "single"
+        )}
+        {current.dongMode !== "single" && (
           <Input
-            label="동"
+            label=""
+            aria-label="동"
             value={current.dong}
-            onChange={(e) => patch({ dong: normalizeDongId(e.target.value) })}
+            onChange={(e) =>
+              patch({ dongMode: "dong", dong: normalizeDongId(e.target.value) })
+            }
             placeholder="예) 101 또는 A"
             invalid={Boolean(dongError)}
           />
         )}
         {current.dongMode === "unset" && (
           <p className="text-[12px] font-semibold text-amber-700">
-            가져온 주소에서 동을 확인하지 못했어요. 단일 건물이면 위 버튼을, 아니면 동을 입력해 주세요.
+            가져온 주소에서 동을 확인하지 못했어요. 단일 건물이면 `동 없음`을 체크하고, 아니면 동을 입력해 주세요.
           </p>
         )}
         {dongError && current.dongMode !== "dong" ? (
@@ -185,28 +188,24 @@ export function PropertyUnitAddressField({
       </div>
 
       <div className="space-y-1.5">
-        <p className="text-[13px] font-semibold text-gray-600">지상 / 지하</p>
-        <div className="grid grid-cols-2 gap-2">
-          <Choice
-            label="지상"
-            active={current.floorKind === "above"}
-            onClick={() => setFloor("above")}
-          />
-          <Choice
+        {heading(
+          "호",
+          <SideCheck
             label="지하"
-            active={current.floorKind === "basement"}
-            onClick={() => setFloor("basement")}
+            checked={current.floorKind === "basement"}
+            onChange={(on) => setFloor(on ? "basement" : "above")}
           />
-        </div>
+        )}
         <Input
-          label="호"
+          label=""
+          aria-label="호"
           value={hoText}
           onChange={(e) => onHoChange(e.target.value)}
           placeholder="예) 101 또는 A (없으면 비워 두세요)"
         />
         {conflict || current.floorConflict ? (
           <p className="text-[12px] font-semibold text-red-500">
-            입력한 호에 지하 표기가 있어요. 지하로 바꾸거나 호 입력을 정리해 주세요.
+            입력한 호에 지하 표기가 있어요. `지하` 체크와 호 입력을 맞춰 주세요.
           </p>
         ) : null}
       </div>

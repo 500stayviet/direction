@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadMatchPool } from "@/lib/storage";
+import { poolForUser } from "@/lib/alertSyncGate";
 import {
   createPoolRefresher,
   dropIds,
@@ -30,9 +31,14 @@ export function useMatchPoolEntities(
   options?: { poll?: boolean }
 ) {
   const poll = options?.poll === true;
-  const [customers, setCustomers] = useState<Customer[] | null>(null);
-  const [properties, setProperties] = useState<ListedProperty[] | null>(null);
+  const [rawCustomers, setCustomers] = useState<Customer[] | null>(null);
+  const [rawProperties, setProperties] = useState<ListedProperty[] | null>(null);
+  /** 현재 데이터를 불러온 계정 — 계정 전환 직후 이전 계정의 풀을 쓰지 않기 위함 */
+  const [ownerId, setOwnerId] = useState<string | null>(null);
   const aliveRef = useRef(true);
+  const userRef = useRef<string | null>(null);
+  /** 효과(세션)가 정리될 때마다 올라간다 — 이전 세션의 카드 확인 재시도를 멈춘다 */
+  const sessionRef = useRef(0);
 
   const refresher = useMemo(
     () =>
@@ -45,6 +51,7 @@ export function useMatchPoolEntities(
         },
         (data) => {
           if (!aliveRef.current) return;
+          setOwnerId(userRef.current);
           setCustomers(data.customers);
           setProperties(data.properties);
         }
@@ -54,10 +61,15 @@ export function useMatchPoolEntities(
 
   useEffect(() => {
     aliveRef.current = true;
-    if (!userId) {
-      refresher.invalidate(); // 진행 중 응답 무효화
+    if (userRef.current !== (userId ?? null)) {
+      // 계정 세대가 바뀌면 진행 중 응답을 무효화하고 이전 계정의 풀을 비운다
+      refresher.invalidate();
+      userRef.current = userId ?? null;
+      setOwnerId(null);
       setCustomers(null);
       setProperties(null);
+    }
+    if (!userId) {
       return () => {
         aliveRef.current = false;
       };
@@ -66,9 +78,9 @@ export function useMatchPoolEntities(
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = subscribeMatchPoolEvents((e) => {
+      // 어떤 변경 이벤트든 이미 시작된 응답이 이전 상태를 최신처럼 반영하지 못하게 세대를 먼저 무효화한다.
+      refresher.invalidate();
       if (e.type === "removed") {
-        // 이미 시작된 응답이 이 항목을 되살리지 못하게 세대를 먼저 무효화한다.
-        refresher.invalidate();
         if (e.table === "customers") setCustomers((prev) => (prev ? dropIds(prev, e.id) : prev));
         else setProperties((prev) => (prev ? dropIds(prev, e.id) : prev));
       }
@@ -103,6 +115,8 @@ export function useMatchPoolEntities(
 
     return () => {
       aliveRef.current = false;
+      sessionRef.current += 1;
+      refresher.invalidate(); // 폐기된 훅 세션의 진행 중 응답·재시도를 정리한다
       unsubscribe();
       stopPolling?.();
       if (timer) clearTimeout(timer);
@@ -111,12 +125,18 @@ export function useMatchPoolEntities(
 
   /** 카드 탭 시 최신 상태 확인 — 세대가 무효화된 응답은 쓰지 않고, 서버 오류는 "error". */
   const verify = useCallback(
-    (kind: "customers" | "properties", id: string): Promise<CardCheck> =>
-      kind === "customers"
-        ? verifyCardFresh(refresher, (d) => d.customers, id)
-        : verifyCardFresh(refresher, (d) => d.properties, id),
+    (kind: "customers" | "properties", id: string): Promise<CardCheck> => {
+      const session = sessionRef.current;
+      const closed = () => sessionRef.current !== session;
+      return kind === "customers"
+        ? verifyCardFresh(refresher, (d) => d.customers, id, 3, closed)
+        : verifyCardFresh(refresher, (d) => d.properties, id, 3, closed);
+    },
     [refresher]
   );
+
+  const customers = poolForUser(ownerId, userId, rawCustomers);
+  const properties = poolForUser(ownerId, userId, rawProperties);
 
   return { customers, properties, verify };
 }

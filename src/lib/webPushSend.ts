@@ -7,6 +7,7 @@ import {
   formatShareAlertBody,
   formatShareAlertTitle,
 } from "@/lib/alertMessaging";
+import { normalizeNotificationPath } from "@/lib/notificationNavigation";
 import type { Customer, ListedProperty } from "@/lib/types";
 
 export type PushSubscriptionRow = {
@@ -16,6 +17,11 @@ export type PushSubscriptionRow = {
 };
 
 let configured = false;
+
+/** 푸시에는 같은 서비스의 안전한 상대 경로만 싣는다(origin 은 클라이언트가 자기 것으로 해석). */
+function pushPath(path: string): string {
+  return normalizeNotificationPath(path) ?? "/";
+}
 
 export function isWebPushConfigured(): boolean {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
@@ -44,7 +50,8 @@ export async function sendMatchWebPush(input: {
   customerId: string;
   propertyId: string;
   side?: "customer" | "property";
-  origin: string;
+  /** 호환용 — 더 이상 링크에 쓰지 않는다 */
+  origin?: string;
 }): Promise<boolean> {
   if (!ensureWebPushConfigured()) return false;
 
@@ -53,14 +60,13 @@ export async function sendMatchWebPush(input: {
     input.propertyId,
     input.side ?? "customer"
   );
-  const url = `${input.origin.replace(/\/$/, "")}${path}`;
   const payload = JSON.stringify({
     title: formatMatchAlertTitle(input.kind),
     body: formatMatchAlertBody(input.customer, input.property, {
       kind: input.kind,
       side: input.side,
     }),
-    url,
+    url: pushPath(path),
     tag: `${input.kind}:${input.customerId}::${input.propertyId}`,
   });
 
@@ -90,16 +96,16 @@ export async function sendShareWebPush(input: {
   tab: "customers" | "properties" | "navi";
   entityId: string;
   label: string;
-  origin: string;
+  /** 호환용 — 더 이상 링크에 쓰지 않는다 */
+  origin?: string;
 }): Promise<boolean> {
   if (!ensureWebPushConfigured()) return false;
 
   const path = deepLinkForShareAlert(input.tab, input.entityId);
-  const url = `${input.origin.replace(/\/$/, "")}${path}`;
   const payload = JSON.stringify({
     title: formatShareAlertTitle(),
     body: formatShareAlertBody(input.label),
-    url,
+    url: pushPath(path),
     tag: `share:${input.tab}:${input.entityId}`,
   });
 

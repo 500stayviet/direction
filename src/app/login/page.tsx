@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { loginUser, resetPasswordWithHint } from "@/lib/auth";
+import { peekPendingNotificationPath } from "@/lib/notificationNavigation";
 import { InstallAppGuide } from "@/components/InstallAppGuide";
 import { isAutoLoginEnabled, setAutoLoginEnabled } from "@/lib/loginPrefs";
 
@@ -77,7 +78,8 @@ function LoginPageInner() {
       setAutoLoginEnabled(autoLogin);
 
       // 세션 백업 저장 후 홈으로 (하드 새로고침 없이 → 스플래시 재표시 방지)
-      router.replace("/");
+      // 알림 링크로 막혔던 목적지가 있으면(같은 서비스 내부 경로만) 로그인 뒤 그곳으로
+      router.replace(peekPendingNotificationPath() ?? "/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "로그인 중 오류가 났습니다.");
       setLoading(false);

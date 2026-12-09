@@ -145,10 +145,14 @@ export async function verifyCardFresh<S, T extends { id: string; contractComplet
   refresher: { refresh: (o?: { force?: boolean }) => Promise<PoolRefreshResult<S>> },
   pick: (data: S) => T[],
   id: string,
-  maxAttempts = 3
+  maxAttempts = 3,
+  /** 훅 세션이 폐기되면 true — 이후 새 요청을 시작하지 않고 결과도 쓰지 않는다 */
+  isClosed: () => boolean = () => false
 ): Promise<CardCheck> {
   for (let i = 0; i < maxAttempts; i++) {
+    if (isClosed()) return "error";
     const r = await refresher.refresh({ force: true });
+    if (isClosed()) return "error";
     if (r.status === "error") return "error";
     if (r.status === "applied") {
       return checkCardAvailability({ ok: true, items: pick(r.data) }, id);

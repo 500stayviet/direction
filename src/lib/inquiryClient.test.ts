@@ -1,6 +1,18 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  INQUIRY_CLOSED_TEXT,
+  INQUIRY_GUIDE_TEXT,
+  INQUIRY_PLACEHOLDER,
+  INQUIRY_RETENTION_TEXT,
+  canSendIn,
+  dropExpiredMessages,
+  dropExpiredThreads,
+  firstClosedThreadId,
+  inquiryGuide,
+  isExpiredIso,
+  retentionNoticeEnabled,
+  sortThreadsForList,
   compareMessageKey,
   validMessagePage,
   validSendResult,
@@ -166,5 +178,157 @@ describe("inquiryClient", () => {
     assert.equal(validSendResult({ ...ok, message: { ...ok.message, mine: false } }, "hi"), false);
     assert.equal(validSendResult({ duplicate: true, message: { id: "", mine: true, body: "hi", createdAt: "x" } }, "hi"), false);
     assert.equal(validSendResult({ duplicate: false }, "hi"), false);
+  });
+});
+
+describe("미읽음 필드 검증(8-9 UI)", () => {
+  const page = (unreadCount: unknown) =>
+    ({
+      thread: { ...thr("t1"), unreadCount },
+      messages: [],
+      hasMore: false,
+      newestCursor: null,
+    }) as unknown as Parameters<typeof validMessagePage>[0];
+
+  it("unreadCount 는 없거나 0 이상 안전 정수여야 한다", () => {
+    assert.equal(validMessagePage(page(undefined), "t1", "latest"), true);
+    assert.equal(validMessagePage(page(0), "t1", "latest"), true);
+    assert.equal(validMessagePage(page(7), "t1", "latest"), true);
+    for (const bad of [-1, 1.5, "3", null, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.equal(validMessagePage(page(bad), "t1", "latest"), false, String(bad));
+    }
+  });
+});
+
+describe("거래 종료·보관 UI(8-10)", () => {
+  const now = new Date("2026-06-30T00:00:00.000Z");
+  const DAY = 24 * 60 * 60 * 1000;
+  const ago = (days: number, extraMs = 0) => new Date(now.getTime() - days * DAY - extraMs).toISOString();
+  const T = (id: string, lastMessageAt: string, closed?: boolean): InquiryThread => ({
+    ...thr(id),
+    lastMessageAt,
+    ...(closed === undefined ? {} : { closed }),
+  });
+
+  it("안내·입력 예시 문구와 30일 보관 문구는 스위치가 켜질 때만 붙는다(기본 OFF)", () => {
+    assert.equal(INQUIRY_GUIDE_TEXT, "간단한 거래 문의는 채팅으로, 자세한 협의는 전화로 진행해 주세요.");
+    assert.equal(INQUIRY_RETENTION_TEXT, "대화 내용은 원칙적으로 작성일로부터 30일 후 삭제됩니다.");
+    assert.equal(INQUIRY_PLACEHOLDER, "거래 가능 여부, 금액 협의 등을 문의해 보세요.");
+    assert.equal(inquiryGuide(false), INQUIRY_GUIDE_TEXT);
+    assert.equal(inquiryGuide(true), `${INQUIRY_GUIDE_TEXT} ${INQUIRY_RETENTION_TEXT}`);
+    for (const v of [undefined, null, "", "false", "1", "TRUE"]) assert.equal(retentionNoticeEnabled(v), false, String(v));
+    assert.equal(retentionNoticeEnabled("true"), true);
+    assert.equal(retentionNoticeEnabled(), false, "환경 설정이 없으면 OFF");
+  });
+
+  it("정확히 30일은 유지하고 그보다 오래되면 만료로 본다", () => {
+    assert.equal(isExpiredIso(ago(30), now), false);
+    assert.equal(isExpiredIso(ago(30, 1), now), true);
+    assert.equal(isExpiredIso("not-a-date", now), true);
+  });
+
+  it("열린 방의 메시지 캐시에서 만료분을 빼고 변화가 없으면 같은 배열을 돌려준다", () => {
+    const fresh = { ...msg("a"), createdAt: ago(1) };
+    const old = { ...msg("b"), createdAt: ago(31) };
+    const edge = { ...msg("c"), createdAt: ago(30) };
+    assert.deepEqual(dropExpiredMessages([old, edge, fresh], now).map((m) => m.id), ["c", "a"]);
+    const same = [edge, fresh];
+    assert.equal(dropExpiredMessages(same, now), same);
+  });
+
+  it("목록 캐시에서 만료된 방을 뺀다", () => {
+    const list = [T("a", ago(1)), T("b", ago(31)), T("c", ago(30))];
+    assert.deepEqual(dropExpiredThreads(list, now).map((t) => t.threadId), ["a", "c"]);
+    const same = [T("a", ago(1))];
+    assert.equal(dropExpiredThreads(same, now), same);
+  });
+
+  it("진행 중 방이 위, 종료 방이 아래이며 구역 안은 최근 순이다(페이지가 섞여도 유지)", () => {
+    const list = [
+      T("c-old", ago(5), true),
+      T("a-old", ago(4), false),
+      T("c-new", ago(1), true),
+      T("a-new", ago(2)), // closed 없음 = 진행 중
+    ];
+    const sorted = sortThreadsForList(list);
+    assert.deepEqual(sorted.map((t) => t.threadId), ["a-new", "a-old", "c-new", "c-old"]);
+    assert.equal(firstClosedThreadId(sorted), "c-new");
+    assert.equal(firstClosedThreadId(sorted.filter((t) => t.closed !== true)), null);
+    assert.equal(firstClosedThreadId(sorted.filter((t) => t.closed === true)), null, "진행 중 구역이 없으면 구분선 없음");
+    // 같은 시각이면 ID 로 안정 정렬
+    const same = sortThreadsForList([T("a", ago(1)), T("b", ago(1))]);
+    assert.deepEqual(same.map((t) => t.threadId), ["b", "a"]);
+  });
+
+  it("종료된 방은 전송할 수 없고 복구(closed=false)되면 다시 보낼 수 있다", () => {
+    assert.equal(canSendIn(null), false);
+    assert.equal(canSendIn({ closed: true }), false);
+    assert.equal(canSendIn({ closed: false }), true);
+    assert.equal(canSendIn({}), true);
+    assert.match(INQUIRY_CLOSED_TEXT, /종료/);
+  });
+
+  it("closed 는 있으면 불리언이어야 한다", () => {
+    const page = (closed: unknown) =>
+      ({ thread: { ...thr("t1"), closed }, messages: [], hasMore: false, newestCursor: null }) as unknown as Parameters<typeof validMessagePage>[0];
+    assert.equal(validMessagePage(page(undefined), "t1", "latest"), true);
+    assert.equal(validMessagePage(page(true), "t1", "latest"), true);
+    for (const bad of ["true", 1, null]) assert.equal(validMessagePage(page(bad), "t1", "latest"), false, String(bad));
+  });
+});
+
+describe("목록 갱신 병합(8-10 UI 최종)", () => {
+  const T2 = (id: string, closed?: boolean): InquiryThread => ({ ...thr(id), ...(closed === undefined ? {} : { closed }) });
+  const ids = (r: { threads: InquiryThread[] }) => r.threads.map((t) => t.threadId);
+
+  it("전체 결과를 받았으면(freshNextCursor=null) 읽어 둔 예전 뒤쪽 방을 되살리지 않는다", () => {
+    const prev = [T2("a"), T2("b"), T2("c"), T2("d")];
+    const r = mergeThreadPages(prev, [T2("a"), T2("b")], null, "cursor-d");
+    assert.deepEqual(ids(r), ["a", "b"]);
+    assert.equal(r.nextCursor, null);
+  });
+
+  it("빈 목록(전부 만료·삭제)도 캐시를 비우고 커서를 없앤다", () => {
+    const r = mergeThreadPages([T2("a"), T2("b")], [], null, "cursor-b");
+    assert.deepEqual(ids(r), []);
+    assert.equal(r.nextCursor, null);
+  });
+
+  it("더 불러올 게 남은 경우에는 기존처럼 뒤쪽을 유지하고 이전 커서를 쓴다", () => {
+    const prev = [T2("a"), T2("b"), T2("c"), T2("d")];
+    const r = mergeThreadPages(prev, [T2("a"), T2("b")], "cursor-b", "cursor-d");
+    assert.deepEqual(ids(r), ["a", "b", "c", "d"]);
+    assert.equal(r.nextCursor, "cursor-d");
+  });
+
+  it("종료로 바뀐 방이 있으면 구역 이동이므로 낡은 뒤쪽·커서를 버리고 새 커서로 다시 시작한다", () => {
+    const prev = [T2("a", false), T2("b", false), T2("c", false), T2("d", false)];
+    const r = mergeThreadPages(prev, [T2("a", false), T2("b", true)], "cursor-fresh", "cursor-d");
+    assert.deepEqual(ids(r), ["a", "b"]);
+    assert.equal(r.nextCursor, "cursor-fresh");
+  });
+
+  it("복구(종료→진행 중)도 같다", () => {
+    const prev = [T2("a", false), T2("x", true), T2("y", true)];
+    const r = mergeThreadPages(prev, [T2("a", false), T2("x", false)], "cursor-fresh", "cursor-y");
+    assert.deepEqual(ids(r), ["a", "x"]);
+    assert.equal(r.nextCursor, "cursor-fresh");
+  });
+
+  it("뒤쪽에 있던 방이 새 첫 페이지로 올라왔다면(정렬 이동) 낡은 커서를 재사용하지 않는다", () => {
+    const prev = [T2("a"), T2("b"), T2("c"), T2("d")];
+    const r = mergeThreadPages(prev, [T2("a"), T2("b"), T2("d")], "cursor-fresh", "cursor-d");
+    assert.deepEqual(ids(r), ["a", "b", "d"]);
+    assert.equal(r.nextCursor, "cursor-fresh");
+  });
+
+  it("구역 변화가 없고 만료만 있으면 병합 뒤 만료 방은 캐시 정리로 빠진다", () => {
+    const now = new Date("2026-06-30T00:00:00.000Z");
+    const old = { ...T2("c"), lastMessageAt: new Date(now.getTime() - 31 * 24 * 60 * 60 * 1000).toISOString() };
+    const fresh = { ...T2("b"), lastMessageAt: new Date(now.getTime() - 1000).toISOString() };
+    const a = { ...T2("a"), lastMessageAt: new Date(now.getTime() - 500).toISOString() };
+    const r = mergeThreadPages([a, fresh, old], [a, fresh], "cursor-b", "cursor-c");
+    assert.deepEqual(ids(r), ["a", "b", "c"], "병합 자체는 뒤쪽을 유지하고");
+    assert.deepEqual(ids({ threads: dropExpiredThreads(r.threads, now) }), ["a", "b"], "캐시 정리가 만료 방을 뺀다");
   });
 });
