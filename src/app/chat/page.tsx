@@ -10,6 +10,20 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { useUnreadByThread } from "@/components/InquiryUnreadSync";
+import { getAuthEpoch } from "@/lib/auth";
+import {
+  clearListCache,
+  ensureListCacheOwner,
+  getListCache,
+  getListGen,
+  isListCacheFresh,
+  joinListFetch,
+  removeFromListCache,
+  setListCache,
+  setListRefreshHandler,
+  subscribeListCache,
+  updateListCacheItems,
+} from "@/lib/inquiryListCache";
 import { invalidateUnreadFetches, requestUnreadRefresh, settleGoneThread, unreadBadgeText } from "@/lib/inquiryUnread";
 import {
   LIST_POLL_MS,
@@ -58,9 +72,17 @@ export default function ChatListPage() {
   // 보관 기간이 지난 방은 서버 정리·응답 전에도 목록 캐시에서 빼기 위해 1분마다 다시 판정한다
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
-    const t = window.setInterval(() => setClock(Date.now()), 60_000);
+    const t = window.setInterval(() => {
+      setClock(Date.now());
+      // 만료된 방은 캐시에서도 제거(조회 시각은 유지)
+      if (userId) {
+        const st = stateRef.current;
+        const kept = dropExpiredThreads(st.threads);
+        if (kept.length !== st.threads.length) updateListCacheItems(userId, kept, st.nextCursor);
+      }
+    }, 60_000);
     return () => window.clearInterval(t);
-  }, []);
+  }, [userId]);
   const shown = useMemo(() => dropExpiredThreads(threads, new Date(clock)), [threads, clock]);
   const closedStart = firstClosedThreadId(shown);
 
@@ -73,11 +95,17 @@ export default function ChatListPage() {
     setPendingHide(null);
     setHideBusy(false);
     setHideNotice(null);
-    setThreads([]);
-    setNextCursor(null);
+    // 같은 계정의 최근 성공 목록(앱 메모리)이 있으면 즉시 표시하고 뒤에서 최신 조회 — 다른 계정이면 비운다
+    ensureListCacheOwner(userId);
+    const cached = getListCache(userId, getAuthEpoch());
+    const cachedKept = cached ? dropExpiredThreads(cached.threads) : [];
+    // 만료된 방은 메모리에서도 정리
+    if (cached && cachedKept.length !== cached.threads.length) updateListCacheItems(userId!, cachedKept, cached.nextCursor);
+    setThreads(cachedKept);
+    setNextCursor(cached ? cached.nextCursor : null);
     setMoreBusy(false);
     setMoreError(false);
-    setStatus(userId ? "loading" : "auth");
+    setStatus(userId ? (cached ? "ready" : "loading") : "auth");
   }, [userId]);
 
   // 화면을 떠난 뒤 도착하는 응답은 상태에 반영하지 않는다
@@ -99,6 +127,7 @@ export default function ChatListPage() {
     setPendingHide(null);
     setHideBusy(false);
     setHideNotice(null);
+    clearListCache(); // 401 — 이전 카드가 다시 보이지 않게 캐시도 제거
     setThreads([]);
     setNextCursor(null);
     setMoreBusy(false);
@@ -106,19 +135,40 @@ export default function ChatListPage() {
     setStatus("auth");
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!userId || inFlight.current) return;
+  const dirtyRef = useRef(false);
+  const runRefresh = useCallback(async (staleRetries = 0): Promise<void> => {
+    if (!userId) return;
+    if (inFlight.current) {
+      dirtyRef.current = true; // 진행 중 새 갱신 요청은 유실하지 않고 끝난 뒤 한 번 더 조회
+      return;
+    }
     inFlight.current = true;
     const gen = genRef.current;
     const startedAt = hideCounter.current;
-    const res = await listThreads();
+    const cacheGen = getListGen();
+    const epoch = getAuthEpoch(); // 조회 시작 당시 인증 세대
+    const res = await joinListFetch(userId, () => listThreads(), epoch);
     if (gen !== genRef.current) return; // 오래된 응답(계정 변경)은 버린다 — inFlight 는 새 세대가 관리
     inFlight.current = false;
+    if (epoch !== getAuthEpoch()) {
+      // 같은 계정 재로그인 등 인증 세대가 바뀜 — 이 응답은 화면·캐시에 반영하지 않고 새 세대로 다시 조회
+      dirtyRef.current = false;
+      void runRefresh();
+      return;
+    }
+    const rerun = dirtyRef.current;
+    dirtyRef.current = false;
+    // 조회 중 무효화(새 수신·전송·숨김·404·정리)된 응답은 화면에도 적용하지 않고 최신 조회를 예약한다(연속 3회까지)
+    if (cacheGen !== getListGen() && res.ok) {
+      if (staleRetries < 3) void runRefresh(staleRetries + 1);
+      return;
+    }
     if (!res.ok) {
       if (res.status === 401) {
         clearAuth();
       } else {
         setStatus("error"); // 기존 목록은 유지하고 안내만 띄운다
+        if (rerun) void runRefresh();
       }
       return;
     }
@@ -130,14 +180,47 @@ export default function ChatListPage() {
       stateRef.current.nextCursor
     );
     // 서버 정렬(진행 중 → 종료)을 유지하고 만료된 방은 뺀다
-    setThreads(sortThreadsForList(dropExpiredThreads(merged.threads)));
+    const nextThreads = sortThreadsForList(dropExpiredThreads(merged.threads));
+    setThreads(nextThreads);
     setNextCursor(merged.nextCursor);
     setStatus("ready");
+    // 조회 중 무효화(전송·숨기기 등)된 세대의 응답은 캐시에 쓰지 않는다
+    setListCache(userId, cacheGen, nextThreads, merged.nextCursor, Date.now(), getAuthEpoch());
+    if (rerun) void runRefresh();
   }, [userId, clearAuth]);
 
+  /** 폴링·새 메시지 감지·숨기기 후 — TTL 과 무관하게 항상 조회 */
+  const refresh = runRefresh;
+
+  // 화면 진입: 캐시가 15초 안이면 요청 생략, 아니면(없음·만료) 표시를 유지한 채 백그라운드 조회
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    const c = userId ? getListCache(userId, getAuthEpoch()) : null;
+    // 만료된 방이 남아 있으면 TTL 과 무관하게 재조회
+    const hasExpired = !!c && dropExpiredThreads(c.threads).length !== c.threads.length;
+    if (userId && isListCacheFresh(userId, Date.now(), undefined, getAuthEpoch()) && !hasExpired) return;
+    void runRefresh();
+  }, [userId, runRefresh]);
+
+  // 현재 계정의 인증 종료·방 접근 종료(404)를 열린 목록에도 즉시 반영 — 늦은 응답은 세대 확인으로 무시된다
+  useEffect(
+    () =>
+      subscribeListCache((e) => {
+        if (e.type === "ended") {
+          clearAuth();
+        } else {
+          hiddenAt.current.set(e.threadId, ++hideCounter.current);
+          setThreads((prev) => prev.filter((t) => t.threadId !== e.threadId));
+          if (userId) settleGoneThread(userId, e.threadId);
+        }
+      }),
+    [clearAuth, userId]
+  );
+
+  // 새 메시지 감지 시 열린 목록 즉시 갱신
+  useEffect(() => {
+    setListRefreshHandler(() => void runRefresh());
+    return () => setListRefreshHandler(null);
+  }, [runRefresh]);
 
   useVisiblePolling(refresh, LIST_POLL_MS, Boolean(userId));
 
@@ -146,11 +229,17 @@ export default function ChatListPage() {
     if (!cursor || moreBusy) return;
     const gen = genRef.current;
     const startedAt = hideCounter.current;
+    const moreGen = getListGen();
+    const moreEpoch = getAuthEpoch();
     setMoreBusy(true);
     setMoreError(false);
     const res = await listThreads(cursor);
     if (gen !== genRef.current) return; // 계정 변경·화면 이탈 — 초기화 쪽이 상태를 관리한다
     setMoreBusy(false);
+    if (moreEpoch !== getAuthEpoch()) {
+      void runRefresh(); // 인증 세대가 바뀐 뒤의 더 보기 응답은 버리고 첫 페이지부터 다시
+      return;
+    }
     if (!res.ok) {
       if (res.status === 401) clearAuth();
       else setMoreError(true);
@@ -158,11 +247,21 @@ export default function ChatListPage() {
     }
     // 그사이 목록 갱신으로 커서가 바뀌었다면 이 응답은 일관되지 않으므로 버린다
     if (!moreResponseIsCurrent(cursor, stateRef.current.nextCursor)) return;
-    setThreads((prev) => {
-      const seen = new Set(prev.map((t) => t.threadId));
-      return sortThreadsForList(dropExpiredThreads([...prev, ...dropHiddenSince(res.threads, hiddenAt.current, startedAt).filter((t) => !seen.has(t.threadId))]));
-    });
+    // 무효화된 세대의 더 보기 응답은 화면·캐시에 적용하지 않고 최신 첫 페이지 조회를 예약한다
+    if (moreGen !== getListGen()) {
+      void runRefresh();
+      return;
+    }
+    const seen = new Set(stateRef.current.threads.map((t) => t.threadId));
+    const grown = sortThreadsForList(
+      dropExpiredThreads([
+        ...stateRef.current.threads,
+        ...dropHiddenSince(res.threads, hiddenAt.current, startedAt).filter((t) => !seen.has(t.threadId)),
+      ])
+    );
+    setThreads(grown);
     setNextCursor(res.nextCursor);
+    if (userId) updateListCacheItems(userId, grown, res.nextCursor, moreEpoch);
   };
 
   /**
@@ -177,9 +276,16 @@ export default function ChatListPage() {
     hideAttempt.current = attempt;
     setHideBusy(true);
     setHideNotice(null);
+    const hideEpoch = getAuthEpoch();
     const res = await hideInquiryThread(attempt.threadId, attempt.lastMessageId, attempt.id);
     if (gen !== genRef.current) return; // 계정 변경·화면 이탈
     setHideBusy(false);
+    if (hideEpoch !== getAuthEpoch()) {
+      // 인증 세대가 바뀐 뒤의 응답은 화면·캐시에 반영하지 않는다 — 서버 상태로 다시 맞춘다
+      setPendingHide(null);
+      void refresh();
+      return;
+    }
     if (!res.ok) {
       if (res.status === 401) {
         clearAuth();
@@ -190,6 +296,7 @@ export default function ChatListPage() {
         hideCounter.current += 1;
         hiddenAt.current.set(attempt.threadId, hideCounter.current);
         setThreads((prev) => prev.filter((t) => t.threadId !== attempt.threadId));
+        removeFromListCache(userId, attempt.threadId);
         settleGoneThread(userId, attempt.threadId);
         setHideNotice("이미 사라졌거나 찾을 수 없는 대화예요.");
         void refresh();
@@ -207,6 +314,7 @@ export default function ChatListPage() {
       hideCounter.current += 1;
       hiddenAt.current.set(attempt.threadId, hideCounter.current);
       setThreads((prev) => prev.filter((t) => t.threadId !== attempt.threadId));
+      removeFromListCache(userId, attempt.threadId);
       // 오래된 배지·대기 중인 이 방의 채팅 알림을 정리하고, 성공 전에 시작한 전역 집계 응답은 무효화한다
       settleGoneThread(userId, attempt.threadId);
     } else {

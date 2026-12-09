@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
-import { getSessionUserId } from "@/lib/auth";
+import { getAuthEpoch, getSessionUserId, subscribeAuthChange } from "@/lib/auth";
 import {
   startEntityRealtime,
   stopEntityRealtime,
 } from "@/lib/entityRealtime";
-import { subscribeWorkspaceIdCache } from "@/lib/storage";
+import {
+  refreshEntityListsOnResume,
+  subscribeWorkspaceIdCache,
+} from "@/lib/storage";
 
 /** 로그인 후, 앱이 앞에 있을 때만 고객·매물·네비 캐시를 실시간으로 맞춤 */
 export function EntityRealtimeSync() {
@@ -29,20 +32,43 @@ export function EntityRealtimeSync() {
       }
     });
 
-    document.addEventListener("visibilitychange", sync);
-    window.addEventListener("pageshow", sync);
-
-    void getSessionUserId().then((id) => {
-      if (cancelled) return;
-      userId = id;
+    // 재포커스·pageshow: 구독 복구 + 보이는 목록 즉시 갱신(동시 발생은 한 번으로 통합)
+    const resume = () => {
       sync();
+      if (!cancelled && userId && document.visibilityState === "visible") {
+        void refreshEntityListsOnResume();
+      }
+    };
+
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", resume);
+
+    const resolveUser = () =>
+      getSessionUserId().then((id) => {
+        if (cancelled) return;
+        userId = id;
+        sync();
+      });
+    void resolveUser();
+
+    // 계정 변경/로그아웃: 이전 계정 구독 정리 후 새 계정으로 다시 구독
+    let lastEpoch = getAuthEpoch();
+    const unsubAuth = subscribeAuthChange(() => {
+      const epoch = getAuthEpoch();
+      if (epoch === lastEpoch || cancelled) return;
+      lastEpoch = epoch;
+      userId = null;
+      void stopEntityRealtime({ resetUser: true }).then(() => {
+        if (!cancelled) void resolveUser();
+      });
     });
 
     return () => {
       cancelled = true;
       unsubWorkspace();
-      document.removeEventListener("visibilitychange", sync);
-      window.removeEventListener("pageshow", sync);
+      unsubAuth();
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", resume);
       void stopEntityRealtime();
     };
   }, []);

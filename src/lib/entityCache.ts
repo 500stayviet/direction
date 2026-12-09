@@ -59,23 +59,28 @@ function persist() {
   try {
     // null 버킷은 기존 session 값을 유지 — 고객만 갱신해도 매물·네비 캐시가 지워지지 않게
     const prev = readStored(state.userId) ?? {};
+    const cur = {
+      customers: partial.customers ? null : state.customers,
+      properties: partial.properties ? null : state.properties,
+      schedules: partial.schedules ? null : state.schedules,
+    };
     sessionStorage.setItem(
       `${STORAGE_KEY}:${state.userId}`,
       JSON.stringify({
-        customers: state.customers ?? prev.customers ?? null,
-        properties: state.properties ?? prev.properties ?? null,
-        schedules: state.schedules ?? prev.schedules ?? null,
+        customers: cur.customers ?? prev.customers ?? null,
+        properties: cur.properties ?? prev.properties ?? null,
+        schedules: cur.schedules ?? prev.schedules ?? null,
         updatedAt: {
           customers:
-            state.customers !== null
+            cur.customers !== null
               ? state.updatedAt.customers
               : (prev.updatedAt?.customers ?? 0),
           properties:
-            state.properties !== null
+            cur.properties !== null
               ? state.updatedAt.properties
               : (prev.updatedAt?.properties ?? 0),
           schedules:
-            state.schedules !== null
+            cur.schedules !== null
               ? state.updatedAt.schedules
               : (prev.updatedAt?.schedules ?? 0),
         },
@@ -89,6 +94,11 @@ function persist() {
 /** sessionStorage에서 아직 비어 있는 버킷만 채움 */
 function fillMissingFromSession(userId: string) {
   if (typeof window === "undefined") return false;
+  if (state.userId !== userId) {
+    partial.customers = false;
+    partial.properties = false;
+    partial.schedules = false;
+  }
   const parsed = readStored(userId);
   if (!parsed) {
     if (state.userId !== userId) {
@@ -150,6 +160,151 @@ export function ensureEntityCacheUser(userId: string | null) {
   }
 }
 
+/**
+ * 화면 진입용 조회 TTL — 서버 조회 성공 시각만 기록(메모리 전용, 저장하지 않음).
+ * 로컬 수정·Realtime 변경은 갱신하지 않는다. 계정이 바뀌면 자동 무효.
+ */
+export const ENTITY_ENTRY_TTL_MS = 15_000;
+
+const fetchedAt: Record<EntityBucket, number> = {
+  customers: 0,
+  properties: 0,
+  schedules: 0,
+};
+let fetchedUser: string | null = null;
+
+export function markEntityFetched(bucket: EntityBucket, now = Date.now()) {
+  if (!state.userId) return;
+  if (fetchedUser !== state.userId) {
+    fetchedAt.customers = 0;
+    fetchedAt.properties = 0;
+    fetchedAt.schedules = 0;
+    fetchedUser = state.userId;
+  }
+  fetchedAt[bucket] = now;
+  partial[bucket] = false;
+}
+
+/** 같은 계정의 캐시가 있고 최근 서버 조회 성공이 TTL 안일 때만 true */
+export function isEntityFresh(
+  bucket: EntityBucket,
+  userId: string | null | undefined,
+  now = Date.now(),
+  ttlMs = ENTITY_ENTRY_TTL_MS
+): boolean {
+  if (!userId || state.userId !== userId || fetchedUser !== userId) return false;
+  const hasData =
+    bucket === "customers"
+      ? state.customers !== null
+      : bucket === "properties"
+        ? state.properties !== null
+        : state.schedules !== null;
+  if (!hasData || partial[bucket]) return false;
+  const at = fetchedAt[bucket];
+  return at > 0 && now - at >= 0 && now - at < ttlMs;
+}
+
+/** 다음 진입 조회가 TTL을 무시하고 서버에서 다시 읽게 함 (재연결·공유 변경 등) */
+export function invalidateEntityFresh() {
+  fetchedAt.customers = 0;
+  fetchedAt.properties = 0;
+  fetchedAt.schedules = 0;
+}
+
+/**
+ * 버킷별 조회 세대 — 로컬 저장/삭제·Realtime 반영·무효화 때 올린다.
+ * 조회 시작 때 캡처한 세대와 응답 시점 세대가 다르면 그 응답은 캐시에 쓰지 않는다.
+ */
+/** 로컬 upsert/Realtime 만으로 생긴 부분 목록 — 서버 전체 조회 성공 전에는 완전한 목록으로 보지 않는다 */
+const partial: Record<EntityBucket, boolean> = {
+  customers: false,
+  properties: false,
+  schedules: false,
+};
+
+export function isEntityListComplete(bucket: EntityBucket): boolean {
+  const has =
+    bucket === "customers"
+      ? state.customers !== null
+      : bucket === "properties"
+        ? state.properties !== null
+        : state.schedules !== null;
+  return has && !partial[bucket];
+}
+
+const generation: Record<EntityBucket, number> = {
+  customers: 0,
+  properties: 0,
+  schedules: 0,
+};
+
+export function getEntityGen(bucket: EntityBucket): number {
+  return generation[bucket];
+}
+
+export function bumpEntityGen(bucket?: EntityBucket) {
+  if (bucket) generation[bucket] += 1;
+  else {
+    generation.customers += 1;
+    generation.properties += 1;
+    generation.schedules += 1;
+  }
+}
+
+/**
+ * 같은 시점에 몰린 호출(visibilitychange·pageshow·재연결)을 통합한다.
+ * - 같은 키(계정·인증 세대·버킷 세대)의 진행 중 실행에만 합류, 키가 다르면 끝난 뒤 최신 키로 후속 1회 실행(유실 없음)
+ * - 성공 직후 windowMs 안의 같은 키 호출만 생략. 실패(throw 또는 false)는 차단하지 않아 즉시 재시도 가능
+ */
+export function createCoalescedRunner(
+  fn: () => Promise<void | boolean>,
+  windowMs: number,
+  now: () => number = Date.now,
+  getKey: () => string = () => ""
+): () => Promise<void> {
+  let running: { key: string; promise: Promise<void> } | null = null;
+  let queued: Promise<void> | null = null;
+  let lastOk: { key: string; at: number } | null = null;
+
+  const run = (): Promise<void> => {
+    const key = getKey();
+    if (running) {
+      if (running.key === key) return running.promise;
+      if (!queued) {
+        queued = running.promise.then(() => {
+          queued = null;
+          return run();
+        });
+      }
+      return queued;
+    }
+    if (lastOk && lastOk.key === key && now() - lastOk.at < windowMs) {
+      return Promise.resolve();
+    }
+    const entry: { key: string; promise: Promise<void> } = {
+      key,
+      promise: null as never,
+    };
+    entry.promise = fn()
+      .then(
+        (r) => r !== false,
+        () => false
+      )
+      .then((ok) => {
+        if (running === entry) running = null;
+        lastOk = ok && getKey() === key ? { key, at: now() } : null;
+      });
+    running = entry;
+    return entry.promise;
+  };
+  return run;
+}
+
+/** 응답이 캐시에 써도 되는지 (조회 시작 때의 세대와 같은지) */
+export function isEntityGenCurrent(bucket: EntityBucket, captured: number) {
+  return generation[bucket] === captured;
+}
+
 export function subscribeEntityCache(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -189,6 +344,8 @@ export function setSchedulesCache(list: Schedule[]) {
 }
 
 export function upsertCustomerInCache(customer: Customer) {
+  bumpEntityGen("customers");
+  if (state.customers === null) partial.customers = true;
   const prev = state.customers ?? [];
   const idx = prev.findIndex((c) => c.id === customer.id);
   const next =
@@ -199,14 +356,18 @@ export function upsertCustomerInCache(customer: Customer) {
 }
 
 export function removeCustomerFromCache(id: string) {
+  bumpEntityGen("customers");
   if (!state.customers) return;
   setCustomersCache(state.customers.filter((c) => c.id !== id));
   if (state.schedules) {
+    bumpEntityGen("schedules");
     setSchedulesCache(state.schedules.filter((s) => s.customerId !== id));
   }
 }
 
 export function upsertPropertyInCache(property: ListedProperty) {
+  bumpEntityGen("properties");
+  if (state.properties === null) partial.properties = true;
   const prev = state.properties ?? [];
   const idx = prev.findIndex((p) => p.id === property.id);
   const next =
@@ -217,11 +378,14 @@ export function upsertPropertyInCache(property: ListedProperty) {
 }
 
 export function removePropertyFromCache(id: string) {
+  bumpEntityGen("properties");
   if (!state.properties) return;
   setPropertiesCache(state.properties.filter((p) => p.id !== id));
 }
 
 export function upsertScheduleInCache(schedule: Schedule) {
+  bumpEntityGen("schedules");
+  if (state.schedules === null) partial.schedules = true;
   const prev = state.schedules ?? [];
   const idx = prev.findIndex((s) => s.id === schedule.id);
   const next =
@@ -232,11 +396,18 @@ export function upsertScheduleInCache(schedule: Schedule) {
 }
 
 export function removeScheduleFromCache(id: string) {
+  bumpEntityGen("schedules");
   if (!state.schedules) return;
   setSchedulesCache(state.schedules.filter((s) => s.id !== id));
 }
 
 export function clearEntityCache() {
+  bumpEntityGen();
+  partial.customers = false;
+  partial.properties = false;
+  partial.schedules = false;
+  invalidateEntityFresh();
+  fetchedUser = null;
   if (state.userId && typeof window !== "undefined") {
     try {
       sessionStorage.removeItem(`${STORAGE_KEY}:${state.userId}`);
@@ -270,6 +441,7 @@ export function findScheduleInCache(id: string): Schedule | undefined {
 export function patchCreatedByNameInCache(ownerUserId: string, name: string) {
   const next = name.trim();
   if (!ownerUserId || !next) return;
+  bumpEntityGen();
   if (state.customers) {
     setCustomersCache(
       state.customers.map((c) =>

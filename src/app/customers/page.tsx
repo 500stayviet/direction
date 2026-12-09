@@ -1,5 +1,6 @@
 "use client";
 
+import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { Fragment, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -34,7 +35,6 @@ import {
 } from "@/lib/teamAlerts";
 import {
   isEntityListEmptyConfirmed,
-  showEntityListLoading,
   useCustomersList,
 } from "@/hooks/useEntityList";
 import { isDemoEntityId } from "@/lib/demoSeedPayload";
@@ -92,6 +92,9 @@ function CustomerListPageInner() {
   const {
     items: customers,
     status,
+    loading,
+    failed,
+    retry,
     setItems: setCustomers,
   } = useCustomersList();
   const [shareTab, setShareTab] = useShareTab();
@@ -263,8 +266,6 @@ function CustomerListPageInner() {
     );
   };
 
-  const loading = showEntityListLoading(status, customers.length);
-
   return (
     <main className="-mx-4 min-h-dvh bg-[#F9FAFB] px-4 pb-4">
       <ListScrollShareTarget
@@ -290,11 +291,12 @@ function CustomerListPageInner() {
           className="min-h-[44px] rounded-full border-gray-300 bg-white px-4 shadow-none"
         />
 
+        {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
         {loading ? (
           <div className="rounded-2xl border border-gray-200 bg-white px-4 py-10 text-center">
             <p className="text-[15px] font-semibold text-gray-400">불러오는 중…</p>
           </div>
-        ) : visibleCount === 0 ? (
+        ) : visibleCount === 0 && failed ? null : visibleCount === 0 ? (
           <div className="rounded-2xl border border-gray-200 bg-white px-4 py-10 text-center">
             <p className="text-[15px] font-semibold text-gray-500">
               {query.trim()

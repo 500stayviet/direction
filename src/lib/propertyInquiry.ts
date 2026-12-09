@@ -457,6 +457,72 @@ export function normalizeReadResult(
 }
 
 // ---------------------------------------------------------------------------
+// 상대방 읽음 표시(8-13) — 032 의 property_inquiry_message_reads 를 읽기만 한다(새 SQL·테이블 권한 변경 없음).
+// ---------------------------------------------------------------------------
+
+/** POST …/read-status 본문 — 확인할 내 발신 메시지 ID(중복 제거, 1~100개, UUID 만) */
+export function parseReadStatusBody(
+  raw: unknown
+): { ok: true; messageIds: string[] } | { ok: false; message: string } {
+  const o = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const ids = o.messageIds;
+  const bad = { ok: false as const, message: "확인할 메시지 목록이 올바르지 않아요." };
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > READ_IDS_MAX * 5) return bad;
+  if (!ids.every((id) => typeof id === "string" && UUID_RE.test(id))) return bad;
+  const unique = [...new Set((ids as string[]).map((id) => id.toLowerCase()))];
+  if (unique.length > READ_IDS_MAX) {
+    return { ok: false, message: `한 번에 ${READ_IDS_MAX}개까지 확인할 수 있어요.` };
+  }
+  return { ok: true, messageIds: unique };
+}
+
+export type ReadStatus = { messageId: string; read: boolean };
+
+/**
+ * 내 발신 메시지에 대한 상대의 실제 읽음 여부.
+ * - 대상: 이 방 소속·내가 보낸·보관 기간 안의 메시지만(그 외 ID 는 응답에서 빠진다 — 존재 여부를 알리지 않음).
+ * - read: 상대 참여자의 읽음 기록(메시지 단위)이 있을 때만 true. 상대의 숨기기 경계는 읽음으로 취급하지 않는다(숨김 테이블은 보지 않는다).
+ * - 조회 실패는 예외 — 빈 결과·미확인으로 대체하지 않는다. 상대 계정 ID·읽음 시각·본문은 반환하지 않는다.
+ */
+export async function loadReadStatuses(
+  admin: Admin,
+  thread: Pick<ThreadRow, "id" | "customer_owner_id" | "property_owner_id">,
+  userId: string,
+  messageIds: string[],
+  now: Date = new Date()
+): Promise<ReadStatus[]> {
+  if (!isParticipant(thread, userId) || messageIds.length === 0) return [];
+  const ids = [...new Set(messageIds.map((id) => id.toLowerCase()))].slice(0, READ_IDS_MAX);
+
+  const msgs = await admin
+    .from("property_inquiry_messages")
+    .select("id, sender_id")
+    .eq("thread_id", thread.id)
+    .eq("sender_id", userId)
+    .gte("created_at", retentionCutoffIso(now))
+    .in("id", ids);
+  if (msgs.error || !Array.isArray(msgs.data)) throw new InquiryLoadError();
+  const mine = (msgs.data as { id?: unknown; sender_id?: unknown }[])
+    .filter((m) => typeof m.id === "string" && m.sender_id === userId)
+    .map((m) => (m.id as string).toLowerCase());
+  if (mine.length === 0) return [];
+
+  const reads = await admin
+    .from("property_inquiry_message_reads")
+    .select("message_id")
+    .eq("thread_id", thread.id)
+    .eq("user_id", counterpartId(thread, userId))
+    .in("message_id", mine);
+  if (reads.error || !Array.isArray(reads.data)) throw new InquiryLoadError();
+  const read = new Set(
+    (reads.data as { message_id?: unknown }[])
+      .map((r) => (typeof r.message_id === "string" ? r.message_id.toLowerCase() : ""))
+      .filter(Boolean)
+  );
+  return ids.filter((id) => mine.includes(id)).map((id) => ({ messageId: id, read: read.has(id) }));
+}
+
+// ---------------------------------------------------------------------------
 // 내 목록에서 숨기기(8-12) — 저장·경계 판정은 DB RPC(034), 여기서는 입력 검증과 응답 정리만 한다.
 // ---------------------------------------------------------------------------
 

@@ -1,10 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { subscribeMatchPoolEvents } from "@/lib/matchPoolFreshness";
+import { subscribeAuthChange } from "@/lib/auth";
 import { usePathname } from "next/navigation";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { loadUnread } from "@/lib/inquiryClient";
+import {
+  endListSession,
+  ensureListCacheOwner,
+  hasUnreadIncrease,
+  invalidateListCache,
+  requestListRefresh,
+} from "@/lib/inquiryListCache";
 import {
   UNREAD_POLL_MS,
   applyUnreadSnapshot,
@@ -69,6 +78,7 @@ export function InquiryUnreadSync() {
     inFlight.current = false;
     dirty.current = false;
     ensureUnreadOwner(userId);
+    ensureListCacheOwner(userId); // 앱 전역: 채팅 화면 밖에서도 계정 변경·로그아웃 시 이전 목록 제거
     return () => {
       genRef.current += 1;
       inFlight.current = false;
@@ -94,10 +104,19 @@ export function InquiryUnreadSync() {
       return;
     }
     if (!res.ok) {
-      if (res.status === 401) clearUnread(userId);
+      if (res.status === 401) {
+        clearUnread(userId);
+        endListSession();
+      }
       // 그 외 실패: 마지막 성공 상태를 유지한다(가짜 0 금지)
     } else {
+      const before = getUnreadSnapshot(userId);
       applyUnreadSnapshot(userId, res.unread, { openThreadId: openRef.current });
+      // 새 수신(방별 미읽음 증가) — 목록 캐시를 무효화하고 열려 있는 채팅 목록은 바로 다시 조회
+      if (hasUnreadIncrease(before?.byThread, res.unread.byThread)) {
+        invalidateListCache();
+        requestListRefresh();
+      }
     }
     if (dirty.current) {
       dirty.current = false;
@@ -110,6 +129,19 @@ export function InquiryUnreadSync() {
     void refresh();
     return () => setUnreadRefreshHandler(null);
   }, [refresh]);
+
+  // 인증 세대 변경(로그인/로그아웃): 예약된 통합 갱신은 정리되었으므로 열린 목록이 새 세대로 한 번 다시 조회하게 요청
+  useEffect(() => subscribeAuthChange(() => requestListRefresh()), []);
+
+  // 계약완료·삭제·공유 변경 등(내부 변경 신호) — 방의 종료 상태가 바뀔 수 있으므로 목록 캐시 무효화, 열린 목록은 갱신
+  useEffect(
+    () =>
+      subscribeMatchPoolEvents(() => {
+        invalidateListCache();
+        requestListRefresh();
+      }),
+    []
+  );
 
   useVisiblePolling(refresh, UNREAD_POLL_MS, Boolean(userId));
 

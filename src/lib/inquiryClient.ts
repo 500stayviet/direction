@@ -7,6 +7,8 @@ import { summarizeNetworkItem, type NetworkBaseKind, type NetworkItemSummary, ty
 
 import { READ_BATCH_MAX, isCount, parseUnreadResponse, type UnreadSnapshot } from "@/lib/inquiryUnread";
 
+import { endListSession, invalidateListCache, removeThreadFromListCache, requestListRefresh } from "@/lib/inquiryListCache";
+
 export const INQUIRY_MESSAGE_MAX = 1000;
 export const LIST_POLL_MS = 15_000;
 export const THREAD_POLL_MS = 5_000;
@@ -44,9 +46,15 @@ const GENERIC_ERROR = "요청을 처리하지 못했어요. 잠시 후 다시 �
 
 async function call<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }): Promise<ApiResult<T>> {
   try {
-    const { getAccessToken } = await import("./auth");
-    const token = await getAccessToken();
-    if (!token) return { ok: false, status: 401, message: "로그인이 필요합니다." };
+    const auth = await import("./auth");
+    const token = await auth.getAccessToken();
+    // 요청 시작 시점의 인증 세대 — 응답이 돌아왔을 때 계정이 바뀌었다면 전역 상태를 건드리지 않는다
+    const epoch0 = auth.getAuthEpoch();
+    const sameAuth = () => auth.getAuthEpoch() === epoch0;
+    if (!token) {
+      endListSession();
+      return { ok: false, status: 401, message: "로그인이 필요합니다." };
+    }
     const res = await fetch(path, {
       method: init?.method ?? "GET",
       headers: {
@@ -57,10 +65,18 @@ async function call<T>(path: string, init?: { method?: "GET" | "POST"; body?: un
       credentials: "same-origin",
       cache: "no-store",
     });
+    noteServerDate(res.headers?.get?.("date") ?? null);
     const json = (await res.json().catch(() => null)) as
       | (Record<string, unknown> & { ok?: boolean; message?: string; retryAfterSeconds?: number })
       | null;
     if (!res.ok || !json?.ok) {
+      // 401 은 전역 정리, 방 단위 경로의 404 는 그 방만 캐시에서 제거(늦은 응답은 세대로 무효화)
+      if (res.status === 401) {
+        if (sameAuth()) endListSession();
+      } else if (res.status === 404 && sameAuth()) {
+        const m = /^\/api\/property-inquiries\/([^/?]+)/.exec(path);
+        if (m) removeThreadFromListCache(decodeURIComponent(m[1]));
+      }
       return {
         ok: false,
         status: res.status,
@@ -68,10 +84,39 @@ async function call<T>(path: string, init?: { method?: "GET" | "POST"; body?: un
         ...(typeof json?.retryAfterSeconds === "number" ? { retryAfterSeconds: json.retryAfterSeconds } : {}),
       };
     }
+    // 전송·신규 문의·숨기기 같은 변경 성공은 목록 캐시를 무효화한다(읽음 저장은 목록 내용을 바꾸지 않음)
+    if (init?.method === "POST" && sameAuth() && !/\/read(-status)?$/.test(path)) {
+      invalidateListCache();
+      // 숨김은 확정 응답을 받은 화면이 직접 처리한다 — 그 외 전송·신규 문의 성공은 열린 목록 갱신으로 연결
+      if (!/\/hide$/.test(path)) requestListRefresh();
+    }
     return json as unknown as ApiResult<T>;
   } catch {
     return { ok: false, status: 0, message: GENERIC_ERROR };
   }
+}
+
+// ---------------------------------------------------------------------------
+// 서버 시각 보정 — 기기 시계 오차가 "30분 경과" 판단을 흔들지 않게 응답 Date 헤더로 보정한다
+// ---------------------------------------------------------------------------
+
+let serverOffsetMs: number | null = null;
+
+/** 응답 Date 헤더(초 단위)와 기기 시각의 차이 — 읽을 수 없으면 null */
+export function offsetFromDateHeader(header: string | null | undefined, deviceNowMs: number): number | null {
+  if (!header) return null;
+  const t = Date.parse(header);
+  return Number.isFinite(t) ? t - deviceNowMs : null;
+}
+
+function noteServerDate(header: string | null) {
+  const off = offsetFromDateHeader(header, Date.now());
+  if (off !== null) serverOffsetMs = off;
+}
+
+/** 서버 기준 현재 시각(ms) — 아직 서버 시각을 받지 못했으면 기기 시각 */
+export function serverNowMs(deviceNowMs: number = Date.now()): number {
+  return deviceNowMs + (serverOffsetMs ?? 0);
 }
 
 export function newRequestId(): string {
@@ -250,6 +295,177 @@ export function dropHiddenSince(
     return at === undefined || startedAt >= at;
   });
   return out.length === threads.length ? threads : out;
+}
+
+// ---------------------------------------------------------------------------
+// 상대방 읽음 표시(8-13 UI) — 서버 계약: POST …/read-status {messageIds(≤100)} → statuses[{messageId, read}]
+// ---------------------------------------------------------------------------
+
+export const READ_STATUS_BATCH_MAX = 100;
+export type ReadStatusRow = { messageId: string; read: boolean };
+
+/** 응답 검증 — 요청한 ID 만, 중복 없이, read 는 boolean. 이상하면 성공으로 다루지 않는다. */
+export function validReadStatuses(statuses: unknown, requested: readonly string[]): statuses is ReadStatusRow[] {
+  if (!Array.isArray(statuses)) return false;
+  const asked = new Set(requested.map((id) => id.toLowerCase()));
+  const seen = new Set<string>();
+  for (const r of statuses as Partial<ReadStatusRow>[]) {
+    if (!r || typeof r.messageId !== "string" || typeof r.read !== "boolean") return false;
+    const id = r.messageId.toLowerCase();
+    if (!asked.has(id) || seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
+/** 내 발신 메시지의 상대 읽음 상태 조회(읽기 전용) */
+export function loadReadStatuses(threadId: string, messageIds: string[]) {
+  if (messageIds.length === 0 || messageIds.length > READ_STATUS_BATCH_MAX) return Promise.resolve(MALFORMED);
+  return checked(
+    call<{ statuses: ReadStatusRow[] }>(`/api/property-inquiries/${encodeURIComponent(threadId)}/read-status`, {
+      method: "POST",
+      body: { messageIds },
+    }),
+    (r) => validReadStatuses(r.statuses, messageIds)
+  );
+}
+
+/** 화면이 들고 있는 읽음 상태 — read 는 한 번 확정되면 되돌리지 않는다(후속 오류·재조회로 지워지지 않음) */
+export type ReadView = {
+  read: ReadonlySet<string>;
+  checked: ReadonlySet<string>;
+  failed: boolean;
+  /** 메시지 ID → 마지막으로 조회를 시도한 회차(없으면 아직 시도 전). 제한 배치 순환의 기준 */
+  attempted: ReadonlyMap<string, number>;
+  round: number;
+};
+export const EMPTY_READ_VIEW: ReadView = { read: new Set(), checked: new Set(), failed: false, attempted: new Map(), round: 0 };
+
+/**
+ * 이번에 조회할 내 메시지 ID(최대 100개) — 읽음이 확정되지 않은 것만(확정 초록은 다시 묻지 않는다).
+ * 아직 한 번도 시도하지 않은 항목을 먼저(최신순), 그다음은 가장 오래 전에 시도한 항목부터 돌려서
+ * 100개를 넘는 미확인 메시지도 모두 조회 기회를 갖는다(최신 100개만 반복하지 않는다).
+ */
+export function readCheckIds(
+  messages: readonly Pick<InquiryMessage, "id" | "mine">[],
+  view: ReadView,
+  max: number = READ_STATUS_BATCH_MAX
+): string[] {
+  const cand: { id: string; order: number; at: number }[] = [];
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.mine && !view.read.has(m.id.toLowerCase())) {
+      cand.push({ id: m.id, order: messages.length - 1 - i, at: view.attempted.get(m.id.toLowerCase()) ?? 0 });
+    }
+  }
+  // 시도 회차가 낮을수록(시도 전=0) 먼저, 같은 회차 안에서는 최신 메시지 먼저
+  cand.sort((a, b) => a.at - b.at || a.order - b.order);
+  return cand.slice(0, max).map((c) => c.id);
+}
+
+/**
+ * 성공한 조회 반영 — read 는 합집합, 응답에 있는 항목은 checked.
+ * requested(이번에 물은 ID 전체)는 응답에 없어도(만료·대상 아님) 시도한 것으로 기록해 다음 배치에서 뒤로 보낸다.
+ */
+export function applyReadCheck(
+  view: ReadView,
+  statuses: readonly ReadStatusRow[],
+  requested: readonly string[] = statuses.map((s) => s.messageId)
+): ReadView {
+  const read = new Set(view.read);
+  const checkedIds = new Set(view.checked);
+  for (const s of statuses) {
+    const id = s.messageId.toLowerCase();
+    checkedIds.add(id);
+    if (s.read) read.add(id);
+  }
+  const round = view.round + 1;
+  const attempted = new Map(view.attempted);
+  for (const id of requested) attempted.set(id.toLowerCase(), round);
+  return { read, checked: checkedIds, failed: false, attempted, round };
+}
+
+/** 조회 실패 — 이미 확정된 읽음은 유지하고, 미확정 항목은 "확인 불가"로 표시되게 한다 */
+export function markReadCheckFailed(view: ReadView): ReadView {
+  return view.failed ? view : { ...view, failed: true };
+}
+
+export type ReadDotState = "read" | "unread" | "checking" | "unknown";
+
+/** 말풍선 점 — read=초록, unread=회색, checking=조회 전, unknown=조회 오류(미확정 항목) */
+export function readDotState(view: ReadView, messageId: string): ReadDotState {
+  const id = messageId.toLowerCase();
+  if (view.read.has(id)) return "read";
+  if (view.failed) return "unknown";
+  return view.checked.has(id) ? "unread" : "checking";
+}
+
+export const READ_DOT_LABEL: Record<ReadDotState, string> = {
+  read: "상대가 확인했어요",
+  unread: "상대가 아직 확인하지 않았어요",
+  checking: "읽음 여부 확인 중",
+  unknown: "읽음 여부를 확인하지 못했어요",
+};
+
+// ---------------------------------------------------------------------------
+// 30분 무응답 전화 안내(8-13 UI)
+// ---------------------------------------------------------------------------
+
+export const REPLY_REMINDER_MS = 30 * 60 * 1000;
+export const REPLY_REMINDER_TEXT = "아직 답변이 없어요. 필요하면 전화로 문의해 보세요.";
+/** 공개 번호가 없으면 누를 수 없는 전화를 권하지 않는다 */
+export const REPLY_REMINDER_TEXT_NO_PHONE = "아직 답변이 없어요.";
+
+export function replyReminderText(contact: { kind: string } | null): string {
+  return contact?.kind === "dial" ? REPLY_REMINDER_TEXT : REPLY_REMINDER_TEXT_NO_PHONE;
+}
+export const PHONE_UNDISCLOSED_TEXT = "상대가 업무 전화번호를 공개하지 않았어요.";
+export const PHONE_UNKNOWN_TEXT = "연락처 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.";
+
+/**
+ * 실제 최신 메시지 — 로컬 목록의 마지막과 서버가 알려 준 방의 lastMessage 중 더 나중 것.
+ * (after 페이지가 다 도착하기 전에도 이미 도착한 상대 답변을 무시하지 않고, 방금 보낸 로컬 성공 발신도 놓치지 않는다)
+ */
+export function latestMessageOf(
+  messages: readonly InquiryMessage[],
+  threadLast: InquiryMessage | null | undefined
+): InquiryMessage | null {
+  const local = messages[messages.length - 1] ?? null;
+  if (!local) return threadLast ?? null;
+  if (!threadLast) return local;
+  return compareMessageKey(threadLast, local) > 0 ? threadLast : local;
+}
+
+/**
+ * 안내가 되는 시각(ms) — 진행 중인 방이고 최신 조회가 성공했으며 실제 최신 메시지가 내 발신일 때만 값이 있다.
+ * (상대 답변·새 발신·종료·조회 실패·메시지 없음이면 null — 안내 대상이 아니다)
+ */
+export function replyReminderDueAt(
+  messages: readonly InquiryMessage[],
+  thread: Pick<InquiryThread, "closed" | "lastMessage"> | null,
+  latestOk: boolean
+): number | null {
+  if (!thread || thread.closed === true || !latestOk) return null;
+  const last = latestMessageOf(messages, thread.lastMessage);
+  if (!last || !last.mine) return null;
+  const t = Date.parse(last.createdAt);
+  return Number.isFinite(t) ? t + REPLY_REMINDER_MS : null;
+}
+
+/** 서버 기준 현재 시각이 due 이상(정확히 30:00 포함, 29:59 는 아님)일 때 표시 */
+export function shouldShowReplyReminder(dueAt: number | null, nowMs: number): boolean {
+  return dueAt !== null && nowMs >= dueAt;
+}
+
+/** 연락처 영역의 상태 — 번호가 있으면 tel, 없으면 이유를 구분한다(로그인 전화번호 등으로 대체하지 않음) */
+export function phoneStatus(
+  thread: Pick<InquiryThread, "counterpartPhone"> | null,
+  latestOk: boolean
+): { kind: "dial"; phone: string } | { kind: "undisclosed" } | { kind: "unknown" } | null {
+  if (!thread) return null;
+  if (!latestOk) return { kind: "unknown" };
+  const phone = phoneToDial(thread, latestOk);
+  return phone ? { kind: "dial", phone } : { kind: "undisclosed" };
 }
 
 /** 현재 저장된(화면에 적용된) 금액 범위를 서버 검증용 본문으로 — 공란과 0을 구분한다. */

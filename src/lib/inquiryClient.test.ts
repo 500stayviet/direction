@@ -1,6 +1,22 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  EMPTY_READ_VIEW,
+  PHONE_UNDISCLOSED_TEXT,
+  REPLY_REMINDER_MS,
+  REPLY_REMINDER_TEXT,
+  REPLY_REMINDER_TEXT_NO_PHONE,
+  latestMessageOf,
+  replyReminderText,
+  applyReadCheck,
+  markReadCheckFailed,
+  offsetFromDateHeader,
+  phoneStatus,
+  readCheckIds,
+  readDotState,
+  replyReminderDueAt,
+  shouldShowReplyReminder,
+  validReadStatuses,
   dropHiddenSince,
   hideAttemptFor,
   hideSnapshotOf,
@@ -380,5 +396,166 @@ describe("내 목록에서 숨기기(8-12 UI)", () => {
     // 숨김 뒤 시작한 조회(새 메시지·재문의로 돌아온 방 포함)는 서버 결과를 따른다
     assert.equal(dropHiddenSince(list, hidden, 3), list);
     assert.equal(dropHiddenSince(list, new Map(), 0), list);
+  });
+});
+
+describe("상대 읽음 점·30분 안내(8-13 UI)", () => {
+  const msg = (id: string, mine: boolean, createdAt = "2026-02-01T00:00:00.000Z") => ({ id, mine, body: "x", createdAt });
+
+  it("응답 검증 — 요청한 ID 만, 중복·잘못된 형식은 거부", () => {
+    assert.equal(validReadStatuses([{ messageId: "A", read: true }], ["a"]), true);
+    assert.equal(validReadStatuses([], ["a"]), true);
+    assert.equal(validReadStatuses([{ messageId: "b", read: true }], ["a"]), false);
+    assert.equal(validReadStatuses([{ messageId: "a", read: true }, { messageId: "a", read: false }], ["a"]), false);
+    assert.equal(validReadStatuses([{ messageId: "a", read: "yes" }], ["a"]), false);
+    assert.equal(validReadStatuses(null, ["a"]), false);
+  });
+
+  it("점 상태 — 조회 전은 checking, 확인 뒤 회색(unread)/초록(read), 오류는 unknown", () => {
+    let v = EMPTY_READ_VIEW;
+    assert.equal(readDotState(v, "m1"), "checking");
+    v = applyReadCheck(v, [{ messageId: "m1", read: false }, { messageId: "m2", read: true }]);
+    assert.equal(readDotState(v, "m1"), "unread");
+    assert.equal(readDotState(v, "m2"), "read");
+    assert.equal(readDotState(v, "m3"), "checking");
+  });
+
+  it("읽음 확정은 후속 오류·미확인 응답으로 되돌리지 않고, 미확정만 확인 불가가 된다", () => {
+    let v = applyReadCheck(EMPTY_READ_VIEW, [{ messageId: "m1", read: true }, { messageId: "m2", read: false }]);
+    v = markReadCheckFailed(v);
+    assert.equal(readDotState(v, "m1"), "read");
+    assert.equal(readDotState(v, "m2"), "unknown");
+    v = applyReadCheck(v, [{ messageId: "m1", read: false }]); // 서버가 (이상하게) 미확인을 줘도 확정 읽음 유지
+    assert.equal(readDotState(v, "m1"), "read");
+    assert.equal(readDotState(v, "m2"), "unread"); // 성공 응답이 오면 오류 표시 해제
+    assert.equal(v.failed, false);
+  });
+
+  it("조회 대상 — 내 메시지 중 읽음 미확정만 최신순 100개 이하, 확정 항목은 재조회하지 않는다", () => {
+    const list = [msg("a", true), msg("b", false), msg("c", true), msg("d", true)];
+    const v = applyReadCheck(EMPTY_READ_VIEW, [{ messageId: "c", read: true }]);
+    assert.deepEqual(readCheckIds(list, v), ["d", "a"]);
+    const many = Array.from({ length: 150 }, (_, i) => msg(`m${i}`, true));
+    assert.equal(readCheckIds(many, EMPTY_READ_VIEW).length, 100);
+    assert.equal(readCheckIds(many, EMPTY_READ_VIEW)[0], "m149");
+  });
+
+  it("30분 안내 — 29:59 는 아니고 30:00 부터, 마지막 실제 메시지가 내 발신일 때만", () => {
+    const t0 = Date.parse("2026-02-01T00:00:00.000Z");
+    const open = { closed: false, lastMessage: null };
+    const mine = [msg("a", false), msg("b", true, "2026-02-01T00:00:00.000Z")];
+    const due = replyReminderDueAt(mine, open, true);
+    assert.equal(due, t0 + REPLY_REMINDER_MS);
+    assert.equal(shouldShowReplyReminder(due, t0 + REPLY_REMINDER_MS - 1000), false); // 29:59
+    assert.equal(shouldShowReplyReminder(due, t0 + REPLY_REMINDER_MS), true); // 30:00
+    // 상대 답변이 마지막이면 없음, 새 발신이면 기준이 새 메시지로 이동
+    assert.equal(replyReminderDueAt([...mine, msg("c", false, "2026-02-01T00:10:00.000Z")], open, true), null);
+    assert.equal(replyReminderDueAt([...mine, msg("d", true, "2026-02-01T00:20:00.000Z")], open, true), t0 + 20 * 60_000 + REPLY_REMINDER_MS);
+    assert.equal(replyReminderDueAt([], open, true), null);
+  });
+
+  it("종료·조회 실패·방 없음이면 안내 대상이 아니다(최신 서버 상태일 때만)", () => {
+    const mine = [msg("b", true)];
+    assert.equal(replyReminderDueAt(mine, { closed: true, lastMessage: null }, true), null);
+    assert.equal(replyReminderDueAt(mine, { closed: false, lastMessage: null }, false), null);
+    assert.equal(replyReminderDueAt(mine, null, true), null);
+    assert.equal(shouldShowReplyReminder(null, Date.now()), false);
+  });
+
+  it("서버 시각 보정 — Date 헤더와 기기 시각의 차이를 구하고 읽을 수 없으면 null", () => {
+    const dev = Date.parse("2026-02-01T00:00:00Z");
+    assert.equal(offsetFromDateHeader("Sun, 01 Feb 2026 00:05:00 GMT", dev), 5 * 60_000);
+    assert.equal(offsetFromDateHeader(null, dev), null);
+    assert.equal(offsetFromDateHeader("nonsense", dev), null);
+  });
+
+  it("연락처 — 번호 있으면 dial, 없으면 미공개, 조회 오류는 별도(로그인 번호 대체 없음)", () => {
+    assert.deepEqual(phoneStatus({ counterpartPhone: "01012345678" }, true), { kind: "dial", phone: "01012345678" });
+    assert.deepEqual(phoneStatus({ counterpartPhone: null }, true), { kind: "undisclosed" });
+    assert.deepEqual(phoneStatus({ counterpartPhone: "01012345678" }, false), { kind: "unknown" });
+    assert.deepEqual(phoneStatus({ counterpartPhone: "bad" }, true), { kind: "undisclosed" });
+    assert.equal(phoneStatus(null, true), null);
+    assert.ok(PHONE_UNDISCLOSED_TEXT.length > 0);
+  });
+});
+
+describe("읽음 점 순환·미응답 안내 정합성(8-13 UI 보완)", () => {
+  const mine = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `m${String(i).padStart(3, "0")}`, mine: true, body: "x", createdAt: `2026-02-01T00:${String(i % 60).padStart(2, "0")}:00.000Z` }));
+
+  it("100개를 넘는 계속 미확인 메시지도 순환하며 모두 조회 기회를 갖는다", () => {
+    const list = mine(250);
+    let v = EMPTY_READ_VIEW;
+    const asked = new Set<string>();
+    for (let round = 0; round < 3; round += 1) {
+      const ids = readCheckIds(list, v);
+      assert.ok(ids.length <= 100);
+      ids.forEach((id) => asked.add(id));
+      v = applyReadCheck(v, ids.map((messageId) => ({ messageId, read: false })), ids);
+    }
+    assert.equal(asked.size, 250); // 3번의 배치로 전부 한 번씩
+    // 첫 배치는 최신 100개, 그다음은 아직 시도하지 않은 항목이 우선
+    assert.equal(readCheckIds(list, EMPTY_READ_VIEW)[0], "m249");
+    // 모두 한 번씩 시도한 뒤에는 가장 오래 전에 시도한 것부터 다시 돈다(3회차 배치가 남는 칸을 채운 m249~m200 은 뒤로)
+    assert.equal(readCheckIds(list, v)[0], "m199");
+    assert.equal(v.round, 3);
+  });
+
+  it("새 메시지가 합류하면 시도 전인 새 메시지가 먼저 조회된다", () => {
+    const list = mine(150);
+    let v = EMPTY_READ_VIEW;
+    const first = readCheckIds(list, v);
+    v = applyReadCheck(v, first.map((messageId) => ({ messageId, read: false })), first);
+    const grown = [...list, { id: "new1", mine: true, body: "x", createdAt: "2026-02-01T05:00:00.000Z" }];
+    const next = readCheckIds(grown, v);
+    assert.equal(next[0], "new1");
+    assert.equal(next.length, 100);
+    // 시도 전인 항목(새 1 + 이전에 못 묻힌 50)이 앞 51칸, 이미 시도한 항목은 남는 칸에만
+    assert.ok(next.slice(0, 51).every((id) => id === "new1" || Number(id.slice(1)) < 50));
+  });
+
+  it("확정 초록은 순환에서 빠지고, 응답에 없는 ID(만료 등)도 시도로 기록되어 굶지 않는다", () => {
+    const list = mine(3);
+    let v = applyReadCheck(EMPTY_READ_VIEW, [{ messageId: "m002", read: true }], ["m002", "m001"]);
+    assert.deepEqual(readCheckIds(list, v), ["m000", "m001"]); // m001 은 응답에 없었지만 시도됨 → 뒤로
+    v = applyReadCheck(v, [{ messageId: "m000", read: false }], ["m000"]);
+    assert.deepEqual(readCheckIds(list, v), ["m001", "m000"]);
+    assert.equal(readDotState(v, "m002"), "read");
+    // 실패는 시도 기록·읽음 확정을 바꾸지 않는다
+    assert.equal(markReadCheckFailed(v).attempted, v.attempted);
+  });
+
+  it("실제 최신 메시지 — 서버 lastMessage 의 상대 답변이 로컬 목록보다 새로우면 안내하지 않는다", () => {
+    const m = (id: string, mineFlag: boolean, at: string) => ({ id, mine: mineFlag, body: "x", createdAt: at });
+    const local = [m("a", true, "2026-02-01T00:00:00.000000Z")];
+    const reply = m("b", false, "2026-02-01T00:10:00.000000Z");
+    // after 페이지가 다 도착하지 않아 로컬엔 답변이 없지만 방 요약은 이미 답변을 가리킨다
+    assert.equal(latestMessageOf(local, reply), reply);
+    assert.equal(replyReminderDueAt(local, { closed: false, lastMessage: reply }, true), null);
+    // 방금 보낸 로컬 성공 발신이 오래된 방 요약보다 새로우면 그것이 최신
+    const sent = m("c", true, "2026-02-01T01:00:00.000000Z");
+    assert.equal(latestMessageOf([...local, sent], reply), sent);
+    assert.equal(
+      replyReminderDueAt([...local, sent], { closed: false, lastMessage: reply }, true),
+      Date.parse("2026-02-01T01:00:00Z") + REPLY_REMINDER_MS
+    );
+    // 서버 요약도 내 발신이면 그대로 안내 대상
+    const mineLast = m("a", true, "2026-02-01T00:00:00.000000Z");
+    assert.equal(replyReminderDueAt([], { closed: false, lastMessage: mineLast }, true), Date.parse("2026-02-01T00:00:00Z") + REPLY_REMINDER_MS);
+    // 같은 시각(마이크로초 포함)은 ID 순
+    assert.equal(latestMessageOf([m("a", true, "2026-02-01T00:00:00.000001Z")], m("b", false, "2026-02-01T00:00:00.000002Z"))?.id, "b");
+  });
+
+  it("종료·조회 실패 가드 유지 + 공개 번호가 없으면 전화를 권하지 않는 문구만", () => {
+    const m = { id: "a", mine: true, body: "x", createdAt: "2026-02-01T00:00:00.000Z" };
+    assert.equal(replyReminderDueAt([m], { closed: true, lastMessage: m }, true), null);
+    assert.equal(replyReminderDueAt([m], { closed: false, lastMessage: m }, false), null);
+    assert.equal(replyReminderText({ kind: "dial" }), REPLY_REMINDER_TEXT);
+    for (const k of ["undisclosed", "unknown"]) assert.equal(replyReminderText({ kind: k }), REPLY_REMINDER_TEXT_NO_PHONE);
+    assert.equal(replyReminderText(null), REPLY_REMINDER_TEXT_NO_PHONE);
+    assert.ok(!REPLY_REMINDER_TEXT_NO_PHONE.includes("전화"));
+    // 30분 경계(번호 없음이어도 판단은 같다)
+    const due = replyReminderDueAt([m], { closed: false, lastMessage: m }, true);
+    assert.equal(shouldShowReplyReminder(due, Date.parse(m.createdAt) + REPLY_REMINDER_MS - 1), false);
+    assert.equal(shouldShowReplyReminder(due, Date.parse(m.createdAt) + REPLY_REMINDER_MS), true);
   });
 });

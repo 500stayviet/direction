@@ -1,5 +1,6 @@
 "use client";
 
+import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { Fragment, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -31,7 +32,6 @@ import {
 } from "@/lib/teamAlerts";
 import {
   isEntityListEmptyConfirmed,
-  showEntityListLoading,
   usePropertiesList,
 } from "@/hooks/useEntityList";
 import { isDemoEntityId } from "@/lib/demoSeedPayload";
@@ -93,8 +93,14 @@ export default function PropertyListPage() {
 function PropertyListPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { items: properties, status, setItems: setProperties } =
-    usePropertiesList();
+  const {
+    items: properties,
+    status,
+    loading,
+    failed,
+    retry,
+    setItems: setProperties,
+  } = usePropertiesList();
   const [shareTab, setShareTab] = useShareTab();
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -297,8 +303,6 @@ function PropertyListPageInner() {
       renderSingle(entry.property, index)
     );
 
-  const loading = showEntityListLoading(status, properties.length);
-
   return (
     <main className="-mx-4 min-h-dvh bg-[#F9FAFB] px-4 pb-4">
       <ListScrollShareTarget
@@ -323,11 +327,12 @@ function PropertyListPageInner() {
           className="min-h-[44px] rounded-full border-gray-300 bg-white px-4 shadow-none"
         />
 
+        {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
         {loading ? (
           <Card>
             <p className="text-sm text-gray-400">불러오는 중…</p>
           </Card>
-        ) : visibleCount === 0 ? (
+        ) : visibleCount === 0 && failed ? null : visibleCount === 0 ? (
           <Card>
             <p className="text-sm text-gray-500">
               {query.trim()

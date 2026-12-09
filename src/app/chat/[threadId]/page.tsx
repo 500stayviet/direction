@@ -7,11 +7,17 @@ import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import {
   AFTER_PAGE_LIMIT,
+  EMPTY_READ_VIEW,
   INQUIRY_CLOSED_TEXT,
   INQUIRY_GONE_TEXT,
   INQUIRY_MESSAGE_MAX,
   INQUIRY_PLACEHOLDER,
+  PHONE_UNDISCLOSED_TEXT,
+  PHONE_UNKNOWN_TEXT,
+  READ_DOT_LABEL,
+  replyReminderText,
   THREAD_POLL_MS,
+  applyReadCheck,
   canSendIn,
   dropExpiredMessages,
   inquiryGuide,
@@ -22,18 +28,26 @@ import {
   loadLatestMessages,
   loadNewerMessages,
   loadOlderMessages,
+  loadReadStatuses,
+  markReadCheckFailed,
   markMessagesRead,
   mergeMessages,
   newRequestId,
-  phoneToDial,
+  phoneStatus,
+  readCheckIds,
+  readDotState,
+  replyReminderDueAt,
   requestIdForSend,
   scrollTopAfterPrepend,
   sendInquiryMessage,
+  serverNowMs,
+  shouldShowReplyReminder,
   threadSummary,
   threadTargetLabel,
   validateDraft,
   type InquiryMessage,
   type InquiryThread,
+  type ReadView,
 } from "@/lib/inquiryClient";
 import {
   canMarkRead,
@@ -44,6 +58,25 @@ import {
 } from "@/lib/inquiryUnread";
 
 type Status = "loading" | "ready" | "gone" | "auth" | "error";
+
+/** 내 발신 말풍선의 읽음 점 — 회색(미확인)·초록(상대가 실제 확인)·빈 원(확인 중/불가), 의미는 aria-label 로도 구분 */
+function ReadDot({ state }: { state: ReturnType<typeof readDotState> }) {
+  const cls =
+    state === "read"
+      ? "bg-emerald-400"
+      : state === "unread"
+        ? "bg-gray-300"
+        : "border border-blue-100/80 bg-transparent";
+  return (
+    <span
+      role="img"
+      aria-label={READ_DOT_LABEL[state]}
+      title={READ_DOT_LABEL[state]}
+      data-read-state={state}
+      className={`inline-block h-2 w-2 shrink-0 rounded-full ${cls}`}
+    />
+  );
+}
 
 export default function ChatThreadPage() {
   const params = useParams<{ threadId: string }>();
@@ -73,7 +106,15 @@ export default function ChatThreadPage() {
   }, []);
   const shownMessages = useMemo(() => dropExpiredMessages(messages, new Date(clock)), [messages, clock]);
 
+  // 상대 읽음 상태 — 확정된 읽음은 후속 오류로 되돌리지 않는다. 방·계정 변경과 401/404 에서 비운다.
+  const [readView, setReadView] = useState<ReadView>(EMPTY_READ_VIEW);
+  const readViewRef = useRef<ReadView>(EMPTY_READ_VIEW);
+  readViewRef.current = readView;
+  const readCheckBusy = useRef(false);
+
   const genRef = useRef(0);
+  const messagesRef = useRef<InquiryMessage[]>([]);
+  messagesRef.current = shownMessages;
   const inFlight = useRef(false);
   const newestRef = useRef<string | null>(null);
   const pendingRef = useRef<{ body: string; id: string } | null>(null);
@@ -115,6 +156,8 @@ export default function ChatThreadPage() {
     setSending(false);
     setSendError(null);
     setCooldown(0);
+    readCheckBusy.current = false;
+    setReadView(EMPTY_READ_VIEW);
     setStatus(userId ? "loading" : "auth");
   }, [threadId, userId]);
 
@@ -164,6 +207,8 @@ export default function ChatThreadPage() {
     setSendError(null);
     setCooldown(0);
     setDraft(""); // 인증 종료·대화 없음 — 보내지 못한 초안도 남기지 않는다
+    readCheckBusy.current = false;
+    setReadView(EMPTY_READ_VIEW);
     setStatus(next);
   }, []);
 
@@ -303,11 +348,30 @@ export default function ChatThreadPage() {
     void refresh();
   }, [refresh]);
 
-  // 기존 5초 갱신 유지 — 같은 주기에 읽음 저장 실패분도 다시 시도한다
+  /** 내 발신 메시지의 상대 읽음 상태 — 아직 확정되지 않은 것만 100개 이하로 묻는다(읽음 확인된 항목은 재조회하지 않음) */
+  const checkReadStatus = useCallback(async () => {
+    if (!userId || readCheckBusy.current) return;
+    const ids = readCheckIds(messagesRef.current, readViewRef.current);
+    if (ids.length === 0) return;
+    readCheckBusy.current = true;
+    const gen = genRef.current;
+    const res = await loadReadStatuses(threadId, ids);
+    if (gen !== genRef.current) return; // 방·계정 변경·정리 — 새 세대가 상태를 관리한다
+    readCheckBusy.current = false;
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 404) return fail(res.status);
+      setReadView((v) => markReadCheckFailed(v)); // 확정된 읽음은 유지, 미확정은 "확인 불가"
+      return;
+    }
+    setReadView((v) => applyReadCheck(v, res.statuses, ids)); // 물은 ID 전체를 시도로 기록 — 다음 배치는 다른 항목부터
+  }, [threadId, userId, fail]);
+
+  // 기존 5초 갱신 유지 — 같은 주기에 읽음 저장 실패분과 상대 읽음 상태도 다시 확인한다
   const pollThread = useCallback(async () => {
     await refresh();
     commitRead();
-  }, [refresh, commitRead]);
+    await checkReadStatus();
+  }, [refresh, commitRead, checkReadStatus]);
   useVisiblePolling(pollThread, THREAD_POLL_MS, Boolean(userId) && status !== "gone" && status !== "auth");
 
   const loadOlder = async () => {
@@ -391,7 +455,19 @@ export default function ChatThreadPage() {
   };
 
   const summary = thread ? threadSummary(thread) : null;
-  const phone = phoneToDial(thread, latestOk);
+  const contact = phoneStatus(thread, latestOk);
+
+  // 30분 무응답 안내 — 서버 기준 시각으로 판단하고, 기준 시각에 맞춰 정확히 한 번 다시 계산한다
+  const dueAt = replyReminderDueAt(shownMessages, thread, latestOk && status === "ready");
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (dueAt === null) return;
+    const wait = dueAt - serverNowMs();
+    if (wait <= 0) return;
+    const t = window.setTimeout(() => setTick((n) => n + 1), Math.min(wait + 50, 2_147_000_000));
+    return () => window.clearTimeout(t);
+  }, [dueAt]);
+  const showReminder = shouldShowReplyReminder(dueAt, serverNowMs());
   const over = draft.length > INQUIRY_MESSAGE_MAX;
   const canSend = canSendIn(thread); // 종료된 방은 읽기 전용, 복구되면 다음 갱신에서 다시 활성화
 
@@ -401,6 +477,22 @@ export default function ChatThreadPage() {
       data-testid="chat-thread"
     >
       <PageHeader title={thread?.counterpartName ?? "문의"} backHref="/chat" />
+      {contact ? (
+        <div className="mb-1 px-1">
+          {contact.kind === "dial" ? (
+            <a
+              href={`tel:${contact.phone}`}
+              className="block rounded-lg bg-[#3182F6] py-2 text-center text-sm font-bold text-white"
+            >
+              원터치 전화걸기
+            </a>
+          ) : (
+            <p role="status" className="text-[11px] font-semibold text-gray-500">
+              {contact.kind === "undisclosed" ? PHONE_UNDISCLOSED_TEXT : PHONE_UNKNOWN_TEXT}
+            </p>
+          )}
+        </div>
+      ) : null}
       <p className="mb-1 px-1 text-[11px] leading-relaxed text-gray-500">{inquiryGuide()}</p>
 
       {thread ? (
@@ -414,14 +506,6 @@ export default function ChatThreadPage() {
               {line}
             </p>
           ))}
-          {phone ? (
-            <a
-              href={`tel:${phone}`}
-              className="mt-2 block rounded-lg bg-[#3182F6] py-2 text-center text-sm font-bold text-white"
-            >
-              전화하기
-            </a>
-          ) : null}
         </div>
       ) : null}
 
@@ -494,13 +578,30 @@ export default function ChatThreadPage() {
                   }`}
                 >
                   {m.body}
-                  <span className={`mt-0.5 block text-[10px] ${m.mine ? "text-blue-100" : "text-gray-400"}`}>
+                  <span
+                    className={`mt-0.5 flex items-center gap-1 text-[10px] ${m.mine ? "justify-end text-blue-100" : "text-gray-400"}`}
+                  >
+                    {m.mine ? <ReadDot state={readDotState(readView, m.id)} /> : null}
                     {formatChatTime(m.createdAt)}
                   </span>
                 </div>
               </div>
             ))}
           </div>
+
+          {showReminder ? (
+            <div role="status" className="mx-1 mb-1 shrink-0 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <p className="font-semibold">{replyReminderText(contact)}</p>
+              {contact?.kind === "dial" ? (
+                <a
+                  href={`tel:${contact.phone}`}
+                  className="mt-1.5 block rounded-lg bg-[#3182F6] py-1.5 text-center text-xs font-bold text-white"
+                >
+                  전화하기
+                </a>
+              ) : null}
+            </div>
+          ) : null}
 
           {canSend ? (
           <form

@@ -5,6 +5,7 @@ import { createClient, resetBrowserClient } from "./supabase/client";
 import { normalizeUsername } from "./supabase/email";
 import { clearAppAuth, loadAppAuth, saveAppAuth } from "./supabase/appAuth";
 import { clearEntityCache, patchCreatedByNameInCache } from "./entityCache";
+import { clearListCache } from "./inquiryListCache";
 import { backfillShopName } from "./format";
 import {
   ACCOUNT_STATUS_SYNC_MIN_MS,
@@ -98,6 +99,7 @@ export function clearAuthRuntimeCache(): void {
   cachedUser = null;
   clearAppAuth();
   clearEntityCache();
+  clearListCache(); // 채팅 화면 밖에서도 로그아웃·계정 변경 시 목록 캐시·진행 응답 정리
   void import("./teamAlerts")
     .then((m) => m.ensureTeamAlertsUser(null))
     .catch(() => undefined);

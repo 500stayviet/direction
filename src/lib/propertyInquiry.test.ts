@@ -32,6 +32,8 @@ import {
   listThreadsPage,
   normalizeCleanupResult,
   normalizeHideResult,
+  loadReadStatuses,
+  parseReadStatusBody,
   parseHideBody,
   normalizeListResult,
   parseListCursor,
@@ -1052,5 +1054,121 @@ describe("내 목록에서 숨기기(8-12)", () => {
     assert.match(route, /p_seen_message_id: parsed\.lastMessageId/);
     assert.match(route, /p_request_id: parsed\.clientRequestId/);
     assert.ok(!/request\.text\(\)/.test(route), "본문 없는 요청을 빈 경계로 해석하지 않는다");
+  });
+});
+
+describe("상대방 읽음 표시 데이터(8-13)", () => {
+  const route = readFileSync("src/app/api/property-inquiries/[threadId]/read-status/route.ts", "utf8");
+  const M1 = "323e4567-e89b-12d3-a456-426614174001";
+  const M2 = "323e4567-e89b-12d3-a456-426614174002";
+  const M3 = "323e4567-e89b-12d3-a456-426614174003";
+  const th = { id: THREAD, customer_owner_id: "u-cust", property_owner_id: "u-prop" };
+
+  type Q = { table: string; eq: Record<string, unknown>; gte: Record<string, unknown>; in: Record<string, unknown[]> };
+  function fakeAdmin(data: Record<string, { id?: string; sender_id?: string; message_id?: string }[] | null>, failTable?: string) {
+    const queries: Q[] = [];
+    const admin = {
+      from(table: string) {
+        const q: Q = { table, eq: {}, gte: {}, in: {} };
+        queries.push(q);
+        const b: Record<string, unknown> = {
+          select: () => b,
+          eq: (k: string, v: unknown) => ((q.eq[k] = v), b),
+          gte: (k: string, v: unknown) => ((q.gte[k] = v), b),
+          in: (k: string, v: unknown[]) => ((q.in[k] = v), b),
+          then: (res: (v: unknown) => unknown) =>
+            res(table === failTable ? { data: null, error: { message: "x" } } : { data: data[table] ?? [], error: null }),
+        };
+        return b;
+      },
+    };
+    return { admin: admin as never, queries };
+  }
+
+  it("parseReadStatusBody: 1~100개 UUID, 중복 제거, 소문자화. 빈 값·초과·잘못된 값은 거부", () => {
+    assert.deepEqual(parseReadStatusBody({ messageIds: [M1.toUpperCase(), M1, M2] }), { ok: true, messageIds: [M1, M2] });
+    for (const bad of [undefined, null, {}, { messageIds: [] }, { messageIds: ["x"] }, { messageIds: "a" }, { messageIds: [1] }]) {
+      assert.equal(parseReadStatusBody(bad).ok, false);
+    }
+    const many = Array.from({ length: READ_IDS_MAX + 1 }, (_, i) => `323e4567-e89b-12d3-a456-${String(i).padStart(12, "0")}`);
+    assert.equal(parseReadStatusBody({ messageIds: many }).ok, false);
+    assert.equal(parseReadStatusBody({ messageIds: many.slice(0, READ_IDS_MAX) }).ok, true);
+  });
+
+  it("미확인/확인 — 상대(u-prop)의 읽음 기록이 있는 내 발신 메시지만 true", async () => {
+    const { admin, queries } = fakeAdmin({
+      property_inquiry_messages: [{ id: M1, sender_id: "u-cust" }, { id: M2, sender_id: "u-cust" }],
+      property_inquiry_message_reads: [{ message_id: M2 }],
+    });
+    const r = await loadReadStatuses(admin, th, "u-cust", [M1, M2]);
+    assert.deepEqual(r, [{ messageId: M1, read: false }, { messageId: M2, read: true }]);
+    // 내 발신·이 방·보관 기준으로 한정하고, 읽음은 상대 계정·같은 방으로 한정한다
+    assert.equal(queries[0].eq.sender_id, "u-cust");
+    assert.equal(queries[0].eq.thread_id, THREAD);
+    assert.ok(typeof queries[0].gte.created_at === "string");
+    assert.equal(queries[1].table, "property_inquiry_message_reads");
+    assert.equal(queries[1].eq.user_id, "u-prop");
+    assert.equal(queries[1].eq.thread_id, THREAD);
+  });
+
+  it("상대 입장(u-prop 요청)에서는 상대가 u-cust 로 바뀌어 계정별로 독립이다", async () => {
+    const { admin, queries } = fakeAdmin({
+      property_inquiry_messages: [{ id: M1, sender_id: "u-prop" }],
+      property_inquiry_message_reads: [],
+    });
+    assert.deepEqual(await loadReadStatuses(admin, th, "u-prop", [M1]), [{ messageId: M1, read: false }]);
+    assert.equal(queries[1].eq.user_id, "u-cust");
+  });
+
+  it("내 발신이 아닌·다른 방·만료된 ID 는 응답에서 빠지고 읽음 조회도 하지 않는다", async () => {
+    const { admin, queries } = fakeAdmin({
+      property_inquiry_messages: [{ id: M1, sender_id: "u-prop" }], // 상대 발신이 섞여 와도 거른다
+    });
+    assert.deepEqual(await loadReadStatuses(admin, th, "u-cust", [M1, M3]), []);
+    assert.equal(queries.length, 1);
+    // 응답에 요청하지 않은 ID 가 섞여도 요청 ID 만 돌려준다
+    const f2 = fakeAdmin({
+      property_inquiry_messages: [{ id: M1, sender_id: "u-cust" }, { id: M2, sender_id: "u-cust" }],
+      property_inquiry_message_reads: [{ message_id: M2 }],
+    });
+    assert.deepEqual(await loadReadStatuses(f2.admin, th, "u-cust", [M1]), [{ messageId: M1, read: false }]);
+  });
+
+  it("참여자가 아니거나 ID 가 없으면 DB 를 보지 않고 빈 결과", async () => {
+    const { admin, queries } = fakeAdmin({});
+    assert.deepEqual(await loadReadStatuses(admin, th, "u-other", [M1]), []);
+    assert.deepEqual(await loadReadStatuses(admin, th, "u-cust", []), []);
+    assert.equal(queries.length, 0);
+  });
+
+  it("조회 실패는 예외 — 미확인이나 빈 성공으로 대체하지 않는다", async () => {
+    await assert.rejects(() => loadReadStatuses(fakeAdmin({}, "property_inquiry_messages").admin, th, "u-cust", [M1]));
+    const f = fakeAdmin({ property_inquiry_messages: [{ id: M1, sender_id: "u-cust" }] }, "property_inquiry_message_reads");
+    await assert.rejects(() => loadReadStatuses(f.admin, th, "u-cust", [M1]));
+  });
+
+  it("보관 기간 기준 시각을 쓰고(만료 메시지 제외) 응답에는 boolean 과 메시지 ID 만 담는다", async () => {
+    const now = new Date("2026-03-01T00:00:00Z");
+    const { admin, queries } = fakeAdmin({ property_inquiry_messages: [] });
+    await loadReadStatuses(admin, th, "u-cust", [M1], now);
+    assert.equal(queries[0].gte.created_at, retentionCutoffIso(now));
+    const { admin: a2 } = fakeAdmin({
+      property_inquiry_messages: [{ id: M1, sender_id: "u-cust" }],
+      property_inquiry_message_reads: [{ message_id: M1 }],
+    });
+    const [only] = await loadReadStatuses(a2, th, "u-cust", [M1]);
+    assert.deepEqual(Object.keys(only).sort(), ["messageId", "read"]);
+  });
+
+  it("라우트: 로그인·참여자 확인·읽기 전용·no-store·withApiErrorLog, 쓰기·숨김 테이블 접근 없음", () => {
+    assert.match(route, /getAuthUserFromToken/);
+    assert.match(route, /loadParticipantThread/);
+    assert.match(route, /withApiErrorLog\(__POST_handler\)/);
+    assert.match(route, /no-store/);
+    assert.ok(!/\.rpc\(|\.insert\(|\.update\(|\.delete\(|\.upsert\(/.test(route));
+    assert.ok(!/thread_hides|read_at|sender_id|body/.test(route.replace(/\/\*[\s\S]*?\*\//g, "")), "숨김·읽음 시각·본문 미사용");
+    const lib = readFileSync("src/lib/propertyInquiry.ts", "utf8");
+    const fn = lib.slice(lib.indexOf("export async function loadReadStatuses"), lib.indexOf("// 내 목록에서 숨기기(8-12)"));
+    assert.ok(!/thread_hides|read_at|\.insert\(|\.update\(|\.delete\(|\.upsert\(|\.rpc\(/.test(fn));
   });
 });

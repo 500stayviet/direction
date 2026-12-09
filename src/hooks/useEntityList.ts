@@ -19,15 +19,17 @@ import {
 import {
   ensureEntityCacheUser,
   hydrateEntityCacheIfNeeded,
+  isEntityListComplete,
+  type EntityBucket,
   peekCustomers,
   peekProperties,
   peekSchedules,
   subscribeEntityCache,
 } from "@/lib/entityCache";
 import {
-  loadCustomersList,
-  loadListedPropertiesList,
-  loadSchedulesList,
+  loadCustomersListForEntry,
+  loadListedPropertiesListForEntry,
+  loadSchedulesListForEntry,
   type EntityListLoadResult,
 } from "@/lib/storage";
 import type { Customer, ListedProperty, Schedule } from "@/lib/types";
@@ -35,8 +37,9 @@ import type { Customer, ListedProperty, Schedule } from "@/lib/types";
 /** pending = 아직 확정 전(로딩). ready = fetch 성공 또는 캐시로 표시 가능 */
 export type EntityListStatus = "pending" | "ready";
 
-function hasListCache<T>(peek: () => T[] | null): boolean {
-  return peek() !== null;
+/** 부분 갱신만 있는 캐시는 완전한 목록으로 보지 않는다 */
+function hasListCache(bucket: EntityBucket): boolean {
+  return isEntityListComplete(bucket);
 }
 
 /** 카드 없을 때 「불러오는 중」 */
@@ -56,11 +59,11 @@ export function isEntityListEmptyConfirmed(
 }
 
 function resolveStatusAfterFetch<T>(
-  peek: () => T[] | null,
+  bucket: EntityBucket,
   result: EntityListLoadResult<T>
 ): EntityListStatus {
   if (result.ok) return "ready";
-  if (hasListCache(peek)) return "ready";
+  if (hasListCache(bucket)) return "ready";
   return "pending";
 }
 
@@ -70,17 +73,23 @@ function resolveStatusAfterFetch<T>(
  * 캐시 있으면 즉시 ready( stale-while-revalidate ).
  */
 function useEntityListState<T>(
+  bucket: EntityBucket,
   peek: () => T[] | null,
   loadFresh: () => Promise<EntityListLoadResult<T>>
 ) {
+  const [authEpoch, setAuthEpoch] = useState(0);
+
   const readSnapshot = useMemo(
     () => () => {
-      if (typeof window !== "undefined") {
-        hydrateEntityCacheIfNeeded(peekCurrentUser()?.id ?? null);
-      }
+      // 인증 확인 전에는 이전 캐시를 표시하지 않음
+      const uid = peekCurrentUser()?.id ?? null;
+      if (!uid) return null;
+      if (typeof window !== "undefined") hydrateEntityCacheIfNeeded(uid);
       return peek();
     },
-    [peek]
+    // authEpoch 변경(로그인/로그아웃/계정 교체) 시 스냅샷 재평가
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [peek, authEpoch]
   );
 
   const cached = useSyncExternalStore(
@@ -91,10 +100,15 @@ function useEntityListState<T>(
 
   const [override, setOverride] = useState<T[] | null>(null);
   const [status, setStatus] = useState<EntityListStatus>("pending");
-  const [authEpoch, setAuthEpoch] = useState(0);
-
   const items = override ?? cached ?? [];
-  const loading = showEntityListLoading(status, items.length);
+  // 재시도 후에도 최초 조회가 실패하면 무한 로딩 대신 failed — retry() 로 다시 조회
+  const [failed, setFailed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  const loading = showEntityListLoading(status, items.length) && !failed;
+  const retry = useCallback(() => {
+    setFailed(false);
+    setReloadTick((n) => n + 1);
+  }, []);
 
   const setItems = useCallback<Dispatch<SetStateAction<T[]>>>(
     (action) => {
@@ -107,22 +121,33 @@ function useEntityListState<T>(
   );
 
   useEffect(() => {
-    if (cached !== null) {
+    if (cached !== null && hasListCache(bucket)) {
       setOverride(null);
+      setFailed(false);
       setStatus("ready");
       return;
     }
-    if (!hasListCache(peek)) {
+    if (!hasListCache(bucket)) {
       setStatus("pending");
     }
-  }, [cached, peek]);
+  }, [cached, peek, bucket]);
 
   useEffect(() => {
     const syncedId = peekCurrentUser()?.id ?? null;
     if (syncedId) ensureEntityCacheUser(syncedId);
   }, []);
 
-  useEffect(() => subscribeAuthChange(() => setAuthEpoch(getAuthEpoch())), []);
+  useEffect(
+    () =>
+      subscribeAuthChange(() => {
+        // 계정 변경: 이전 계정 화면 상태 정리 (진행 중 조회 결과는 effect cleanup 으로 무시)
+        setOverride(null);
+        setFailed(false);
+        setStatus("pending");
+        setAuthEpoch(getAuthEpoch());
+      }),
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -135,43 +160,46 @@ function useEntityListState<T>(
       const user = peekCurrentUser();
       const token = await getAccessToken();
       if (!user?.id || !token) {
-        setStatus(hasListCache(peek) ? "ready" : "pending");
+        setStatus(hasListCache(bucket) ? "ready" : "pending");
         return;
       }
 
-      if (!hasListCache(peek)) {
+      if (!hasListCache(bucket)) {
         setStatus("pending");
       }
 
       try {
         const result = await loadFresh();
         if (cancelled) return;
-        setStatus(resolveStatusAfterFetch(peek, result));
+        setStatus(resolveStatusAfterFetch(bucket, result));
+        setFailed(!result.ok && !hasListCache(bucket));
       } catch {
         if (cancelled) return;
-        setStatus(hasListCache(peek) ? "ready" : "pending");
+        setStatus(hasListCache(bucket) ? "ready" : "pending");
+        setFailed(!hasListCache(bucket));
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [loadFresh, peek, authEpoch]);
+  }, [loadFresh, peek, bucket, authEpoch, reloadTick]);
 
-  return { items, status, loading, setItems };
+  return { items, status, loading, failed, retry, setItems };
 }
 
 export function useCustomersList() {
-  return useEntityListState<Customer>(peekCustomers, loadCustomersList);
+  return useEntityListState<Customer>("customers", peekCustomers, loadCustomersListForEntry);
 }
 
 export function usePropertiesList() {
   return useEntityListState<ListedProperty>(
+    "properties",
     peekProperties,
-    loadListedPropertiesList
+    loadListedPropertiesListForEntry
   );
 }
 
 export function useSchedulesList() {
-  return useEntityListState<Schedule>(peekSchedules, loadSchedulesList);
+  return useEntityListState<Schedule>("schedules", peekSchedules, loadSchedulesListForEntry);
 }

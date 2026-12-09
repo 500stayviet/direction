@@ -17,6 +17,7 @@ import {
 } from "./networkShare";
 import {
   getCachedUser,
+  getAuthEpoch,
   getCurrentUser,
   getSessionUserId,
   peekCurrentUser,
@@ -38,6 +39,14 @@ import {
   findCustomerInCache,
   findPropertyInCache,
   findScheduleInCache,
+  bumpEntityGen,
+  createCoalescedRunner,
+  getEntityGen,
+  isEntityFresh,
+  isEntityGenCurrent,
+  isEntityListComplete,
+  type EntityBucket,
+  markEntityFetched,
   peekCustomers,
   peekProperties,
   peekSchedules,
@@ -495,10 +504,10 @@ async function listActivePayloads<T>(
         .eq("workspace_shared", true)
         .is("deleted_at", null)
         .order("updated_at", { ascending: false });
-      if (!shared.error && shared.data) {
-        for (const row of shared.data as unknown as RowMeta[]) {
-          if (!byId.has(row.id)) byId.set(row.id, row);
-        }
+      // 팀 조회 실패를 성공으로 처리하지 않음 — 공유 항목이 빠진 부분 목록이 캐시되지 않게
+      if (shared.error || !shared.data) return { ok: false };
+      for (const row of shared.data as unknown as RowMeta[]) {
+        if (!byId.has(row.id)) byId.set(row.id, row);
       }
     }
 
@@ -731,27 +740,82 @@ function persistDueProperties(
 export type EntityListLoadResult<T> = {
   ok: boolean;
   items: T[];
+  /** 같은 계정에서 세대 변경(저장·Realtime 등)으로 버려진 응답 — 최초 목록이면 제한 재시도 대상 */
+  stale?: boolean;
 };
 
-/** 부팅 직후 빈 응답이 캐시를 지우며 「없습니다」 깜빡임 — 기존 캐시가 있으면 거부 */
-function rejectSuspiciousEmptyFetch<T>(
-  next: T[],
-  peek: () => T[] | null,
-  mapCached: (items: T[]) => T[]
-): EntityListLoadResult<T> | null {
-  const prev = peek();
-  if (next.length === 0 && (prev?.length ?? 0) > 0) {
-    return { ok: false, items: mapCached(prev!) };
+const FIRST_LOAD_MAX_RETRIES = 2;
+
+/** 캐시가 없는 최초 목록 조회가 세대 변경으로 버려지면 최신 세대로 최대 2회 재시도(무한 로딩 방지) */
+async function retryStaleFirstLoad<T>(
+  bucket: EntityBucket,
+  fetchOnce: () => Promise<EntityListLoadResult<T>>
+): Promise<EntityListLoadResult<T>> {
+  let result = await fetchOnce();
+  for (
+    let i = 0;
+    i < FIRST_LOAD_MAX_RETRIES && !result.ok && result.stale && !isEntityListComplete(bucket);
+    i++
+  ) {
+    result = await fetchOnce();
   }
-  return null;
+  return result;
 }
 
-let customersInflight: Promise<EntityListLoadResult<Customer>> | null = null;
+/** 계정+인증 세대 키 — 다른 계정/세대의 진행 중 조회 합류·캐시 쓰기 금지 */
+function entityFetchKey(): string | null {
+  const id = peekCurrentUser()?.id;
+  return id ? `${id}:${getAuthEpoch()}` : null;
+}
+
+type EntityInflight<T> = { key: string | null; promise: Promise<EntityListLoadResult<T>> };
+
+function joinEntityInflight<T>(
+  bucket: "customers" | "properties" | "schedules",
+  cur: EntityInflight<T> | null,
+  start: () => Promise<EntityListLoadResult<T>>,
+  assign: (v: EntityInflight<T> | null, only?: EntityInflight<T>) => void
+): Promise<EntityListLoadResult<T>> {
+  // 동일 계정·인증 세대·버킷 조회 세대만 합류
+  const key = `${entityFetchKey()}:${getEntityGen(bucket)}`;
+  if (cur && cur.key === key) return cur.promise;
+  const entry: EntityInflight<T> = { key, promise: null as never };
+  entry.promise = start().finally(() => {
+    assign(null, entry);
+  });
+  assign(entry);
+  return entry.promise;
+}
+/** 화면 진입용: 같은 계정 캐시가 TTL 안이면 서버 요청 없이 캐시 반환 */
+function entryLoad<T>(
+  bucket: "customers" | "properties" | "schedules",
+  peek: () => T[] | null,
+  load: () => Promise<EntityListLoadResult<T>>
+): Promise<EntityListLoadResult<T>> {
+  const cached = peek();
+  if (cached !== null && isEntityFresh(bucket, peekCurrentUser()?.id)) {
+    return Promise.resolve({ ok: true, items: cached });
+  }
+  return load();
+}
+
+let customersInflight: EntityInflight<Customer> | null = null;
 
 async function fetchCustomersList(): Promise<EntityListLoadResult<Customer>> {
+  const fetchKey = entityFetchKey();
+  const fetchGen = getEntityGen("customers");
   const userId = await getSessionUserId();
   if (userId) ensureEntityCacheUser(userId);
   const result = await listActivePayloads("customers", enrichCustomer);
+  // 계정·인증 세대가 바뀐 뒤 도착한 응답은 캐시에 쓰지 않음
+  if (
+    (fetchKey !== null && fetchKey !== entityFetchKey()) ||
+    !isEntityGenCurrent("customers", fetchGen)
+  ) {
+    // 저장·삭제·Realtime으로 더 새로운 상태가 있음 — 늦은 응답은 캐시에 쓰지 않음
+    const sameAccount = fetchKey !== null && fetchKey === entityFetchKey();
+    return { ok: false, stale: sameAccount, items: sameAccount ? (peekCustomers() ?? []) : [] };
+  }
   if (!result.ok) {
     const cached = peekCustomers();
     if (cached === null) return { ok: false, items: [] };
@@ -761,13 +825,8 @@ async function fetchCustomersList(): Promise<EntityListLoadResult<Customer>> {
     };
   }
   const next = result.items.map(applyCustomerDueComplete);
-  const suspicious = rejectSuspiciousEmptyFetch(
-    next,
-    peekCustomers,
-    (items) => items.map(applyCustomerDueComplete)
-  );
-  if (suspicious) return suspicious;
   persistDueCustomers(result.items, next);
+  markEntityFetched("customers");
   setCustomersCache(next);
   return { ok: true, items: next };
 }
@@ -775,11 +834,20 @@ async function fetchCustomersList(): Promise<EntityListLoadResult<Customer>> {
 export async function loadCustomersList(): Promise<
   EntityListLoadResult<Customer>
 > {
-  if (customersInflight) return customersInflight;
-  customersInflight = fetchCustomersList().finally(() => {
-    customersInflight = null;
-  });
-  return customersInflight;
+  return joinEntityInflight(
+    "customers",
+    customersInflight,
+    () => retryStaleFirstLoad("customers", fetchCustomersList),
+    (v, only) => {
+      if (only && customersInflight !== only) return;
+      customersInflight = v;
+    }
+  );
+}
+
+/** 화면 진입용 조회 — 15초 TTL 안이면 요청 생략. 강제 조회는 loadCustomersList */
+export function loadCustomersListForEntry(): Promise<EntityListLoadResult<Customer>> {
+  return entryLoad("customers", peekCustomers, loadCustomersList);
 }
 
 export async function getCustomers(): Promise<Customer[]> {
@@ -1107,18 +1175,28 @@ export async function getCustomerById(
   }
 }
 
-let propertiesInflight: Promise<EntityListLoadResult<ListedProperty>> | null =
-  null;
+let propertiesInflight: EntityInflight<ListedProperty> | null = null;
 
 async function fetchListedPropertiesList(): Promise<
   EntityListLoadResult<ListedProperty>
 > {
+  const fetchKey = entityFetchKey();
+  const fetchGen = getEntityGen("properties");
   const userId = await getSessionUserId();
   if (userId) ensureEntityCacheUser(userId);
   const result = await listActivePayloads(
     "listed_properties",
     enrichProperty
   );
+  // 계정·인증 세대가 바뀐 뒤 도착한 응답은 캐시에 쓰지 않음
+  if (
+    (fetchKey !== null && fetchKey !== entityFetchKey()) ||
+    !isEntityGenCurrent("properties", fetchGen)
+  ) {
+    // 저장·삭제·Realtime으로 더 새로운 상태가 있음 — 늦은 응답은 캐시에 쓰지 않음
+    const sameAccount = fetchKey !== null && fetchKey === entityFetchKey();
+    return { ok: false, stale: sameAccount, items: sameAccount ? (peekProperties() ?? []) : [] };
+  }
   if (!result.ok) {
     const cached = peekProperties();
     if (cached === null) return { ok: false, items: [] };
@@ -1128,13 +1206,8 @@ async function fetchListedPropertiesList(): Promise<
     };
   }
   const next = result.items.map(applyPropertyDueComplete);
-  const suspicious = rejectSuspiciousEmptyFetch(
-    next,
-    peekProperties,
-    (items) => items.map(applyPropertyDueComplete)
-  );
-  if (suspicious) return suspicious;
   persistDueProperties(result.items, next);
+  markEntityFetched("properties");
   setPropertiesCache(next);
   return { ok: true, items: next };
 }
@@ -1142,11 +1215,20 @@ async function fetchListedPropertiesList(): Promise<
 export async function loadListedPropertiesList(): Promise<
   EntityListLoadResult<ListedProperty>
 > {
-  if (propertiesInflight) return propertiesInflight;
-  propertiesInflight = fetchListedPropertiesList().finally(() => {
-    propertiesInflight = null;
-  });
-  return propertiesInflight;
+  return joinEntityInflight(
+    "properties",
+    propertiesInflight,
+    () => retryStaleFirstLoad("properties", fetchListedPropertiesList),
+    (v, only) => {
+      if (only && propertiesInflight !== only) return;
+      propertiesInflight = v;
+    }
+  );
+}
+
+/** 화면 진입용 조회 — 15초 TTL 안이면 요청 생략. 강제 조회는 loadListedPropertiesList */
+export function loadListedPropertiesListForEntry(): Promise<EntityListLoadResult<ListedProperty>> {
+  return entryLoad("properties", peekProperties, loadListedPropertiesList);
 }
 
 export async function getListedProperties(): Promise<ListedProperty[]> {
@@ -1531,12 +1613,23 @@ function persistDueSchedules(original: Schedule[], next: Schedule[]) {
   );
 }
 
-let schedulesInflight: Promise<EntityListLoadResult<Schedule>> | null = null;
+let schedulesInflight: EntityInflight<Schedule> | null = null;
 
 async function fetchSchedulesList(): Promise<EntityListLoadResult<Schedule>> {
+  const fetchKey = entityFetchKey();
+  const fetchGen = getEntityGen("schedules");
   const userId = await getSessionUserId();
   if (userId) ensureEntityCacheUser(userId);
   const result = await listActivePayloads("schedules", enrichSchedule);
+  // 계정·인증 세대가 바뀐 뒤 도착한 응답은 캐시에 쓰지 않음
+  if (
+    (fetchKey !== null && fetchKey !== entityFetchKey()) ||
+    !isEntityGenCurrent("schedules", fetchGen)
+  ) {
+    // 저장·삭제·Realtime으로 더 새로운 상태가 있음 — 늦은 응답은 캐시에 쓰지 않음
+    const sameAccount = fetchKey !== null && fetchKey === entityFetchKey();
+    return { ok: false, stale: sameAccount, items: sameAccount ? (peekSchedules() ?? []) : [] };
+  }
   if (!result.ok) {
     const cached = peekSchedules();
     if (cached === null) return { ok: false, items: [] };
@@ -1546,13 +1639,8 @@ async function fetchSchedulesList(): Promise<EntityListLoadResult<Schedule>> {
     };
   }
   const next = result.items.map(applyScheduleDueComplete);
-  const suspicious = rejectSuspiciousEmptyFetch(
-    next,
-    peekSchedules,
-    (items) => items.map(applyScheduleDueComplete)
-  );
-  if (suspicious) return suspicious;
   persistDueSchedules(result.items, next);
+  markEntityFetched("schedules");
   setSchedulesCache(next);
   return { ok: true, items: next };
 }
@@ -1560,11 +1648,20 @@ async function fetchSchedulesList(): Promise<EntityListLoadResult<Schedule>> {
 export async function loadSchedulesList(): Promise<
   EntityListLoadResult<Schedule>
 > {
-  if (schedulesInflight) return schedulesInflight;
-  schedulesInflight = fetchSchedulesList().finally(() => {
-    schedulesInflight = null;
-  });
-  return schedulesInflight;
+  return joinEntityInflight(
+    "schedules",
+    schedulesInflight,
+    () => retryStaleFirstLoad("schedules", fetchSchedulesList),
+    (v, only) => {
+      if (only && schedulesInflight !== only) return;
+      schedulesInflight = v;
+    }
+  );
+}
+
+/** 화면 진입용 조회 — 15초 TTL 안이면 요청 생략. 강제 조회는 loadSchedulesList */
+export function loadSchedulesListForEntry(): Promise<EntityListLoadResult<Schedule>> {
+  return entryLoad("schedules", peekSchedules, loadSchedulesList);
 }
 
 export async function getSchedules(): Promise<Schedule[]> {
@@ -1572,9 +1669,32 @@ export async function getSchedules(): Promise<Schedule[]> {
   return result.items;
 }
 
-export async function refreshAllEntityLists(): Promise<void> {
-  await Promise.all([getCustomers(), getListedProperties(), getSchedules()]);
+/** 세 버킷 모두 완전한 목록 조회에 성공했는지 반환 */
+async function refreshAllEntityListsOk(): Promise<boolean> {
+  const rs = await Promise.all([
+    loadCustomersList(),
+    loadListedPropertiesList(),
+    loadSchedulesList(),
+  ]);
+  return rs.every((r) => r.ok);
 }
+
+export async function refreshAllEntityLists(): Promise<void> {
+  await refreshAllEntityListsOk();
+}
+
+/** 재포커스·pageshow·Realtime 재연결 — 동시에 몰려도 한 번만 강제 조회(진행 중이면 합류, 직후 1.5초 내 생략) */
+export const refreshEntityListsOnResume = createCoalescedRunner(
+  async () => {
+    if (!peekCurrentUser()?.id) return true;
+    return refreshAllEntityListsOk();
+  },
+  1500,
+  Date.now,
+  // 계정·인증 세대·버킷 세대가 같을 때만 합류/생략
+  () =>
+    `${entityFetchKey()}:${getEntityGen("customers")}:${getEntityGen("properties")}:${getEntityGen("schedules")}`
+);
 
 function asRealtimeRow(
   record: Record<string, unknown> | null | undefined
@@ -1615,6 +1735,13 @@ export async function applyRealtimeEntityChange(input: {
     return;
   }
 
+  bumpEntityGen(
+    table === "customers"
+      ? "customers"
+      : table === "listed_properties"
+        ? "properties"
+        : "schedules"
+  );
   const event = input.eventType.toUpperCase();
   const id =
     (typeof input.newRecord?.id === "string" && input.newRecord.id) ||

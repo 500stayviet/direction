@@ -1,5 +1,6 @@
 "use client";
 
+import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -29,7 +30,6 @@ import {
 } from "@/lib/teamAlerts";
 import {
   isEntityListEmptyConfirmed,
-  showEntityListLoading,
   useCustomersList,
   useSchedulesList,
 } from "@/hooks/useEntityList";
@@ -85,8 +85,14 @@ function sortSchedules(list: Schedule[], mode: SortMode): Schedule[] {
 
 export default function NaviEntryPage() {
   const router = useRouter();
-  const { items: schedules, status, setItems: setSchedules } =
-    useSchedulesList();
+  const {
+    items: schedules,
+    status,
+    loading,
+    failed,
+    retry,
+    setItems: setSchedules,
+  } = useSchedulesList();
   const { items: customerList } = useCustomersList();
   const customers = useMemo(() => {
     const map: Record<string, Customer> = {};
@@ -235,11 +241,12 @@ export default function NaviEntryPage() {
       </div>
 
       <div className="space-y-2 overflow-visible pr-2">
-        {showEntityListLoading(status, schedules.length) ? (
+        {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
+        {loading ? (
           <Card>
             <p className="text-sm text-gray-400">불러오는 중…</p>
           </Card>
-        ) : sorted.length === 0 ? (
+        ) : sorted.length === 0 && failed ? null : sorted.length === 0 ? (
           <Card>
             <p className="text-sm text-gray-500">
               {isEntityListEmptyConfirmed(status, schedules.length)
