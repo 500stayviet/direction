@@ -49,7 +49,7 @@ function ExcludeButton({ onClick }: { onClick: () => void }) {
 }
 
 /** 제외 확인 — 버튼과 좌우 스와이프가 같은 모달을 연다. 확인 버튼을 누를 때만 적용. */
-function ExcludeConfirmModal({
+export function ExcludeConfirmModal({
   open,
   target,
   onCancel,
@@ -81,7 +81,7 @@ function ExcludeConfirmModal({
   );
 }
 
-const CHECK_ERROR_TEXT =
+export const CHECK_ERROR_TEXT =
   "조회 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
 
 /**

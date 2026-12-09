@@ -1,0 +1,663 @@
+/**
+ * 외부 협력업체 매칭(8-1) — 서버 조회와 공개 DTO.
+ *
+ * - 기준 기록은 요청자 본인 소유·미삭제·미완료 건만 인정한다.
+ * - 후보는 network_shared=true 인 타인 건. 같은 팀의 팀 공유 ON 건은 내부 매칭이 우선이라 제외한다.
+ * - 판정은 기존 `propertyMatchesCustomer` 를 그대로 쓴다.
+ * - 응답은 공개 허용 항목만으로 새로 구성한다(원본 객체를 펼치지 않는다).
+ */
+import { createHmac } from "node:crypto";
+import type { createAdminClient } from "@/lib/supabase/admin";
+import {
+  BUILDING_KINDS,
+  DEAL_TYPES,
+  MAINTENANCE_OPTIONS,
+  PROPERTY_OPTIONS,
+  ROOM_TYPES,
+} from "@/lib/constants";
+import {
+  SEOUL_GU_LIST,
+  canonicalizeDongName,
+  isKnownSeoulDong,
+  resolveGuFromDong,
+} from "@/lib/seoulRegions";
+import {
+  isFilterActive,
+  parseAmountBound,
+  type MatchAmountFilter,
+} from "@/lib/matchAmountFilter";
+import {
+  propertyMatchesCustomer,
+  type ManualAmountFilter,
+} from "@/lib/matchCustomerProperty";
+import type { Customer, ListedProperty } from "@/lib/types";
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+export class NetworkMatchLoadError extends Error {
+  constructor(message = "외부 매칭을 불러오지 못했습니다.") {
+    super(message);
+    this.name = "NetworkMatchLoadError";
+  }
+}
+
+/** 서버가 알고 있는 행 정보(원본 payload 포함) — 응답에는 직접 쓰지 않는다. */
+export type NetworkRow<T> = {
+  id: string;
+  user_id: string;
+  workspace_id: string | null;
+  workspace_shared: boolean;
+  network_shared: boolean;
+  deleted_at: string | null;
+  payload: T;
+};
+
+export type PublicAgency = {
+  name: string;
+  /** 공개를 허용한 업무 번호가 확인된 경우에만 숫자 문자열, 아니면 null */
+  phone: string | null;
+};
+
+export type PublicRegion = {
+  /** 시·구·행정동으로 확인된 부분까지만 (예: "서울 강동구 성내동") */
+  label: string;
+};
+
+export type PublicNetworkProperty = {
+  publicId: string;
+  roomType: string | null;
+  buildingKind: string | null;
+  dealType: string | null;
+  deposit: number | null;
+  monthlyRent: number | null;
+  maintenanceFee: number | null;
+  areaBand: string | null;
+  roomCount: number | null;
+  bathroomCount: number | null;
+  moveInLabel: string | null;
+  region: string | null;
+  options: string[];
+  maintenanceIncludes: string[];
+  parking: "유" | "무" | null;
+  elevator: boolean | null;
+  petAllowed: "유" | "무" | null;
+  agency: PublicAgency;
+  /** 한국 시간 기준 YYYY-MM-DD */
+  registeredDate: string | null;
+};
+
+export type PublicNetworkCustomer = {
+  publicId: string;
+  roomType: string | null;
+  buildingKind: string | null;
+  dealType: string | null;
+  deposit: { from: number | null; to: number | null };
+  monthlyRent: { from: number | null; to: number | null };
+  areaBand: string | null;
+  roomCount: number | null;
+  bathroomCount: number | null;
+  moveInLabel: string | null;
+  preferredRegions: string[];
+  wantsParking: "유" | "무" | null;
+  wantsElevator: "유" | "무" | null;
+  hasPet: "유" | "무" | null;
+  agency: PublicAgency;
+  registeredDate: string | null;
+};
+
+export type NetworkMatchBase =
+  | { kind: "customer"; row: NetworkRow<Customer> }
+  | { kind: "property"; row: NetworkRow<ListedProperty> };
+
+export type NetworkMatchResult =
+  | { kind: "customer"; matches: PublicNetworkProperty[] }
+  | { kind: "property"; matches: PublicNetworkCustomer[] };
+
+// ---------------------------------------------------------------------------
+// 공통 유틸
+// ---------------------------------------------------------------------------
+
+function num(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function yn(v: unknown): "유" | "무" | null {
+  return v === "유" || v === "무" ? v : null;
+}
+
+/** 등록 건 단위 불투명 식별자 — 원본 ID를 노출하지 않는다. */
+export function publicIdFor(
+  kind: "customer" | "property",
+  rowId: string,
+  secret: string
+): string {
+  const digest = createHmac("sha256", secret)
+    .update(`${kind}:${rowId}`)
+    .digest("base64url");
+  return `nm_${kind === "customer" ? "c" : "p"}_${digest.slice(0, 32)}`;
+}
+
+/** 한국 시간 기준 날짜(YYYY-MM-DD). 정확한 시각은 내보내지 않는다. */
+export function toKstDate(iso: unknown): string | null {
+  if (typeof iso !== "string" || !iso) return null;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  return new Date(t + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+const GU_SET: ReadonlySet<string> = new Set(SEOUL_GU_LIST);
+
+function allowedValue<T extends string>(v: unknown, allowed: readonly T[]): T | null {
+  return typeof v === "string" && (allowed as readonly string[]).includes(v)
+    ? (v as T)
+    : null;
+}
+
+/** 확인된 서울 자치구·행정동만으로 지역 문구를 만든다. 확인되지 않은 부분은 생략한다. */
+function confirmedRegion(
+  hasCity: boolean,
+  guRaw: string | undefined,
+  dongRaw: string | undefined
+): string | null {
+  let gu = guRaw && GU_SET.has(guRaw) ? guRaw : undefined;
+  let dong: string | undefined;
+  if (dongRaw) {
+    const canon = canonicalizeDongName(dongRaw, gu);
+    if (isKnownSeoulDong(canon.dong)) {
+      const resolved = resolveGuFromDong(canon.dong, gu);
+      if (!gu || !resolved || resolved === gu) {
+        dong = canon.dong;
+        gu = gu ?? resolved;
+      }
+    }
+  }
+  if (!hasCity && !gu && !dong) return null;
+  return ["서울", gu, dong].filter(Boolean).join(" ");
+}
+
+/**
+ * 주소에서 `seoulRegions` 목록으로 확인되는 서울 시·구·행정동만 추출한다.
+ * 번지·건물명·동호수 등은 버린다. 확인되지 않으면 null.
+ */
+export function publicRegionOf(address: unknown): string | null {
+  if (typeof address !== "string") return null;
+  const tokens = address.trim().split(/\s+/).filter(Boolean);
+  let i = 0;
+  const hasCity = /^서울(특별시|시)?$/.test(tokens[0] ?? "");
+  if (hasCity) i = 1;
+  const gu = GU_SET.has(tokens[i] ?? "") ? tokens[i] : undefined;
+  if (gu) i += 1;
+  return confirmedRegion(hasCity, gu, tokens[i]);
+}
+
+/** 실제 평수 대신 구간으로만 표현한다. */
+export function areaBandOf(area: unknown): string | null {
+  const a = num(area);
+  if (a === null || a <= 0) return null;
+  if (a < 10) return "10평 미만";
+  return `${Math.floor(a / 10) * 10}평대`;
+}
+
+function monthOf(date: unknown): number | null {
+  if (typeof date !== "string") return null;
+  const m = /^\d{4}-(\d{2})-\d{2}$/.exec(date);
+  if (!m) return null;
+  const month = Number(m[1]);
+  return month >= 1 && month <= 12 ? month : null;
+}
+
+function monthRangeLabel(from: unknown, to: unknown, suffix: string): string | null {
+  const a = monthOf(from);
+  if (a === null) return null;
+  const b = monthOf(to);
+  if (b === null || b === a) return `${a}월 ${suffix}`;
+  return `${a}월~${b}월 ${suffix}`;
+}
+
+function propertyMoveInLabel(p: ListedProperty): string | null {
+  if (p.moveInVacant === true) return "공실";
+  if (p.moveInNegotiable === true) return "협의 가능";
+  return monthRangeLabel(p.moveInFrom, p.moveInSingle ? undefined : p.moveInTo, "입주 가능");
+}
+
+function customerMoveInLabel(c: Customer): string | null {
+  return monthRangeLabel(c.moveInFrom, c.moveInSingle ? undefined : c.moveInTo, "입주 희망");
+}
+
+function propertyArea(p: ListedProperty): number | null {
+  if (p.roomType === "토지") return num(p.landArea);
+  if (p.roomType === "건물") return num(p.landArea) ?? num(p.buildingArea);
+  const byType =
+    p.roomType === "원룸" || p.roomType === "투룸" || p.roomType === "3룸+"
+      ? num(p.roomAreas?.[p.roomType])
+      : null;
+  return num(p.usableArea) ?? byType;
+}
+
+function allowedOnly(values: unknown, allowed: readonly string[]): string[] {
+  if (!Array.isArray(values)) return [];
+  return allowed.filter((opt) => values.includes(opt));
+}
+
+/**
+ * 공개 업체 정보 — 상호만 사용한다. 공개 업무 번호 설정은 `userUiPrefs.ts` 가 안전하게
+ * 보존하는 후속 작업 전까지 번호를 전혀 공개하지 않고, 로그인 전화번호도 쓰지 않는다.
+ */
+export function publicAgencyFromProfile(profile: {
+  shop_name?: unknown;
+} | null | undefined): PublicAgency {
+  const shop = typeof profile?.shop_name === "string" ? profile.shop_name.trim() : "";
+  return { name: shop || "등록 업체", phone: null };
+}
+
+// ---------------------------------------------------------------------------
+// 공개 DTO 구성 — 허용 항목을 하나씩 옮긴다
+// ---------------------------------------------------------------------------
+
+export function toPublicProperty(
+  row: NetworkRow<ListedProperty>,
+  agency: PublicAgency,
+  secret: string
+): PublicNetworkProperty {
+  const p = row.payload;
+  return {
+    publicId: publicIdFor("property", row.id, secret),
+    roomType: allowedValue(p.roomType, ROOM_TYPES),
+    buildingKind: allowedValue(p.buildingKind, BUILDING_KINDS),
+    dealType: allowedValue(p.dealType, DEAL_TYPES),
+    deposit: num(p.deposit),
+    monthlyRent: num(p.monthlyRent),
+    maintenanceFee: num(p.maintenanceFee),
+    areaBand: areaBandOf(propertyArea(p)),
+    roomCount: num(p.roomCount),
+    bathroomCount: num(p.bathroomCount),
+    moveInLabel: propertyMoveInLabel(p),
+    region: publicRegionOf(p.address),
+    options: allowedOnly(p.options, PROPERTY_OPTIONS),
+    maintenanceIncludes: allowedOnly(p.maintenanceIncludes, MAINTENANCE_OPTIONS),
+    parking: yn(p.parkingType),
+    elevator: typeof p.elevator === "boolean" ? p.elevator : null,
+    petAllowed: yn(p.petAllowed),
+    agency: { name: agency.name, phone: agency.phone },
+    registeredDate: toKstDate(p.createdAt),
+  };
+}
+
+export function toPublicCustomer(
+  row: NetworkRow<Customer>,
+  agency: PublicAgency,
+  secret: string
+): PublicNetworkCustomer {
+  const c = row.payload;
+  const single = (v: boolean | undefined) => v === true;
+  const preferredRegions = Array.isArray(c.preferredDongs)
+    ? [
+        ...new Set(
+          c.preferredDongs
+            .filter((x): x is string => typeof x === "string")
+            .map((x) => {
+              const [gu, dong] = x.split("|").map((t) => t.trim());
+              return confirmedRegion(false, gu, dong);
+            })
+            .filter((x): x is string => x !== null)
+        ),
+      ]
+    : [];
+  return {
+    publicId: publicIdFor("customer", row.id, secret),
+    roomType: allowedValue(c.roomType, ROOM_TYPES),
+    buildingKind: allowedValue(c.buildingKind, BUILDING_KINDS),
+    dealType: allowedValue(c.dealType, DEAL_TYPES),
+    deposit: {
+      from: num(c.deposit),
+      to: single(c.depositSingle) ? num(c.deposit) : (num(c.depositTo) ?? num(c.deposit)),
+    },
+    monthlyRent: {
+      from: num(c.monthlyRent),
+      to: single(c.monthlyRentSingle)
+        ? num(c.monthlyRent)
+        : (num(c.monthlyRentTo) ?? num(c.monthlyRent)),
+    },
+    areaBand: areaBandOf(c.usableArea),
+    roomCount: num(c.roomCount),
+    bathroomCount: num(c.bathroomCount),
+    moveInLabel: customerMoveInLabel(c),
+    preferredRegions,
+    wantsParking: yn(c.parkingType),
+    wantsElevator: yn(c.elevatorNeeded),
+    hasPet: yn(c.petAllowed),
+    agency: { name: agency.name, phone: agency.phone },
+    registeredDate: toKstDate(c.createdAt),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 후보 자격과 매칭 (순수 함수)
+// ---------------------------------------------------------------------------
+
+/**
+ * 외부 후보 자격 — 협업 공유 ON, 타인 소유, 미삭제·미완료·비데모.
+ * 같은 팀의 팀 공유 ON 건은 내부 매칭이 우선이므로 제외한다.
+ */
+export function isExternalCandidate<T extends { contractCompleted?: boolean }>(
+  row: NetworkRow<T>,
+  viewerUserId: string,
+  viewerWorkspaceId: string | null
+): boolean {
+  if (row.network_shared !== true) return false;
+  if (row.deleted_at) return false;
+  if (row.user_id === viewerUserId) return false;
+  if (row.id.startsWith("demo_")) return false;
+  if (row.payload?.contractCompleted === true) return false;
+  if (
+    viewerWorkspaceId &&
+    row.workspace_id === viewerWorkspaceId &&
+    row.workspace_shared === true
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** 기준 기록 자격 — 본인 소유·미삭제·미완료·비데모만. */
+export function isOwnedBase(
+  row: Pick<NetworkRow<{ contractCompleted?: boolean }>, "id" | "user_id" | "deleted_at" | "payload">,
+  viewerUserId: string
+): boolean {
+  return (
+    row.user_id === viewerUserId &&
+    !row.deleted_at &&
+    !row.id.startsWith("demo_") &&
+    row.payload?.contractCompleted !== true
+  );
+}
+
+function compareNewest(
+  a: { createdAt: string; id: string },
+  b: { createdAt: string; id: string }
+): number {
+  const ta = Date.parse(a.createdAt);
+  const tb = Date.parse(b.createdAt);
+  const va = Number.isNaN(ta) ? -Infinity : ta;
+  const vb = Number.isNaN(tb) ? -Infinity : tb;
+  if (va !== vb) return vb > va ? 1 : -1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * 수동 금액 조회 쿼리(depositMin·depositMax·rentMin·rentMax) 파싱 — 공란과 0을 구분하고
+ * 상세 화면과 같은 `parseAmountBound` 로 검증한다. 모두 비어 있으면 null(자동 범위).
+ */
+export function parseNetworkMatchFilter(
+  params: URLSearchParams
+): { ok: true; filter: MatchAmountFilter | null } | { ok: false; message: string } {
+  const deposit = parseAmountBound(
+    params.get("depositMin") ?? "",
+    params.get("depositMax") ?? ""
+  );
+  const rent = parseAmountBound(params.get("rentMin") ?? "", params.get("rentMax") ?? "");
+  if (!deposit.ok) return { ok: false, message: deposit.message };
+  if (!rent.ok) return { ok: false, message: rent.message };
+  const filter: MatchAmountFilter = {};
+  if (deposit.bound.min !== undefined || deposit.bound.max !== undefined) {
+    filter.deposit = deposit.bound;
+  }
+  if (rent.bound.min !== undefined || rent.bound.max !== undefined) {
+    filter.monthlyRent = rent.bound;
+  }
+  return { ok: true, filter: isFilterActive(filter) ? filter : null };
+}
+
+function manualFor(
+  detail: "customer" | "property",
+  filter: MatchAmountFilter | null | undefined
+): ManualAmountFilter | undefined {
+  return filter && isFilterActive(filter) ? { detail, filter } : undefined;
+}
+
+export type BuildNetworkMatchesInput = {
+  /** 수동 금액 조정 — 서버 판정(`propertyMatchesCustomer`)에 그대로 전달한다. */
+  manualFilter?: MatchAmountFilter | null;
+  base: NetworkMatchBase;
+  viewerUserId: string;
+  viewerWorkspaceId: string | null;
+  candidateCustomers: NetworkRow<Customer>[];
+  candidateProperties: NetworkRow<ListedProperty>[];
+  /** 후보 소유자 user_id → 공개 업체 정보 */
+  agencies: ReadonlyMap<string, PublicAgency>;
+  secret: string;
+};
+
+const UNKNOWN_AGENCY: PublicAgency = { name: "등록 업체", phone: null };
+
+/** 기준 기록과 맞는 외부 후보를 최초 등록 최신순으로 공개 DTO에 담아 반환한다. */
+export function buildNetworkMatches(input: BuildNetworkMatchesInput): NetworkMatchResult {
+  const { base, viewerUserId, viewerWorkspaceId, agencies, secret } = input;
+  if (!isOwnedBase(base.row, viewerUserId)) {
+    return base.kind === "customer"
+      ? { kind: "customer", matches: [] }
+      : { kind: "property", matches: [] };
+  }
+
+  if (base.kind === "customer") {
+    const customer = base.row.payload;
+    const hits = input.candidateProperties
+      .filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+      .filter((r) => propertyMatchesCustomer(customer, r.payload, manualFor("customer", input.manualFilter)))
+      .sort((a, b) =>
+        compareNewest(
+          { createdAt: a.payload.createdAt, id: a.id },
+          { createdAt: b.payload.createdAt, id: b.id }
+        )
+      );
+    return {
+      kind: "customer",
+      matches: hits.map((r) =>
+        toPublicProperty(r, agencies.get(r.user_id) ?? UNKNOWN_AGENCY, secret)
+      ),
+    };
+  }
+
+  const property = base.row.payload;
+  const hits = input.candidateCustomers
+    .filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+    .filter((r) => propertyMatchesCustomer(r.payload, property, manualFor("property", input.manualFilter)))
+    .sort((a, b) =>
+      compareNewest(
+        { createdAt: a.payload.createdAt, id: a.id },
+        { createdAt: b.payload.createdAt, id: b.id }
+      )
+    );
+  return {
+    kind: "property",
+    matches: hits.map((r) =>
+      toPublicCustomer(r, agencies.get(r.user_id) ?? UNKNOWN_AGENCY, secret)
+    ),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 서버 조회 (service_role — 라우트에서만 호출)
+// ---------------------------------------------------------------------------
+
+const COLS =
+  "id, user_id, workspace_id, workspace_shared, network_shared, deleted_at, payload";
+
+type Table = "customers" | "listed_properties";
+
+function normalizeRow<T>(raw: unknown): NetworkRow<T> {
+  const r = raw as Record<string, unknown>;
+  return {
+    id: String(r.id),
+    user_id: String(r.user_id),
+    workspace_id: (r.workspace_id as string | null) ?? null,
+    workspace_shared: r.workspace_shared === true,
+    network_shared: r.network_shared === true,
+    deleted_at: (r.deleted_at as string | null) ?? null,
+    payload: (r.payload ?? {}) as T,
+  };
+}
+
+async function loadViewerWorkspaceId(admin: Admin, userId: string): Promise<string | null> {
+  const { data, error } = await admin
+    .from("workspace_members")
+    .select("workspace_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new NetworkMatchLoadError();
+  return (data?.workspace_id as string | undefined) ?? null;
+}
+
+async function loadOwnedBase<T>(
+  admin: Admin,
+  table: Table,
+  id: string,
+  userId: string
+): Promise<NetworkRow<T> | null> {
+  const { data, error } = await admin
+    .from(table)
+    .select(COLS)
+    .eq("id", id)
+    .eq("user_id", userId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw new NetworkMatchLoadError();
+  return data ? normalizeRow<T>(data) : null;
+}
+
+const PAGE_SIZE = 500;
+const MAX_PAGES = 400;
+const AGENCY_CHUNK = 100;
+
+/** id 순으로 끝까지 페이지를 읽는다. 조회 상한이나 오류로 일부만 읽은 채 성공 처리하지 않는다. */
+async function loadCandidates<T>(
+  admin: Admin,
+  table: Table,
+  userId: string
+): Promise<NetworkRow<T>[]> {
+  const out: NetworkRow<T>[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const from = page * PAGE_SIZE;
+    const { data, error } = await admin
+      .from(table)
+      .select(COLS)
+      .eq("network_shared", true)
+      .is("deleted_at", null)
+      .neq("user_id", userId)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error || !data) throw new NetworkMatchLoadError();
+    for (const r of data as unknown[]) out.push(normalizeRow<T>(r));
+    if (data.length < PAGE_SIZE) return out;
+  }
+  throw new NetworkMatchLoadError();
+}
+
+/** 조건에 맞은 업체만 묶음으로 조회한다. */
+async function loadAgencies(
+  admin: Admin,
+  userIds: string[]
+): Promise<Map<string, PublicAgency>> {
+  const out = new Map<string, PublicAgency>();
+  for (let i = 0; i < userIds.length; i += AGENCY_CHUNK) {
+    const chunk = userIds.slice(i, i + AGENCY_CHUNK);
+    const { data, error } = await admin
+      .from("profiles")
+      .select("id, shop_name")
+      .in("id", chunk);
+    if (error || !data) throw new NetworkMatchLoadError();
+    for (const row of data as { id: string; shop_name?: unknown }[]) {
+      out.set(row.id, publicAgencyFromProfile(row));
+    }
+  }
+  return out;
+}
+
+/** 불투명 식별자용 고정 서버 비밀 — 서비스 키와 분리한다. 없으면 조회를 거부한다. */
+export function networkMatchSecret(): string {
+  const secret = process.env.NETWORK_MATCH_ID_SECRET ?? "";
+  if (secret.length < 16) throw new NetworkMatchLoadError();
+  return secret;
+}
+
+/**
+ * 요청자 소유 기준 기록 하나에 대한 외부 매칭을 조회한다.
+ * 기준 기록이 없거나 본인 소유가 아니면 null(→ 404).
+ */
+export async function loadPublicNetworkMatches(
+  admin: Admin,
+  viewerUserId: string,
+  target: { kind: "customer" | "property"; id: string; filter?: MatchAmountFilter | null }
+): Promise<NetworkMatchResult | null> {
+  const secret = networkMatchSecret();
+  const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
+
+  if (target.kind === "customer") {
+    const row = await loadOwnedBase<Customer>(admin, "customers", target.id, viewerUserId);
+    if (!row || !isOwnedBase(row, viewerUserId)) return null;
+    const candidateProperties = await loadCandidates<ListedProperty>(
+      admin,
+      "listed_properties",
+      viewerUserId
+    );
+    const first = buildNetworkMatches({
+      base: { kind: "customer", row },
+      viewerUserId,
+      viewerWorkspaceId,
+      candidateCustomers: [],
+      candidateProperties,
+      manualFilter: target.filter,
+      agencies: new Map(),
+      secret,
+    });
+    const matchedIds = new Set(first.matches.map((m) => m.publicId));
+    const matched = candidateProperties.filter((r) =>
+      matchedIds.has(publicIdFor("property", r.id, secret))
+    );
+    const agencies = await loadAgencies(admin, [...new Set(matched.map((r) => r.user_id))]);
+    return buildNetworkMatches({
+      base: { kind: "customer", row },
+      viewerUserId,
+      viewerWorkspaceId,
+      candidateCustomers: [],
+      candidateProperties: matched,
+      manualFilter: target.filter,
+      agencies,
+      secret,
+    });
+  }
+
+  const row = await loadOwnedBase<ListedProperty>(
+    admin,
+    "listed_properties",
+    target.id,
+    viewerUserId
+  );
+  if (!row || !isOwnedBase(row, viewerUserId)) return null;
+  const candidateCustomers = await loadCandidates<Customer>(admin, "customers", viewerUserId);
+  const first = buildNetworkMatches({
+    base: { kind: "property", row },
+    viewerUserId,
+    viewerWorkspaceId,
+    candidateCustomers,
+    candidateProperties: [],
+    manualFilter: target.filter,
+    agencies: new Map(),
+    secret,
+  });
+  const matchedIds = new Set(first.matches.map((m) => m.publicId));
+  const matched = candidateCustomers.filter((r) =>
+    matchedIds.has(publicIdFor("customer", r.id, secret))
+  );
+  const agencies = await loadAgencies(admin, [...new Set(matched.map((r) => r.user_id))]);
+  return buildNetworkMatches({
+    base: { kind: "property", row },
+    viewerUserId,
+    viewerWorkspaceId,
+    candidateCustomers: matched,
+    candidateProperties: [],
+    manualFilter: target.filter,
+    agencies,
+    secret,
+  });
+}

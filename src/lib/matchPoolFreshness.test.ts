@@ -332,3 +332,51 @@ describe("4-보완: 오류 구별과 이벤트 없는 변경 감지", () => {
     });
   });
 });
+
+describe("8-2 보완: 실패 응답도 세대 판정을 받는다", () => {
+  type Pool = { properties: ListedProperty[] };
+  const deferred = <T,>() => {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  it("세대가 지난 실패 응답은 error 가 아니라 stale 이다", async () => {
+    const first = deferred<PoolLoadResult<Pool>>();
+    let call = 0;
+    const refresher = createPoolRefresher<Pool>(
+      () => {
+        call += 1;
+        return call === 1
+          ? first.promise
+          : Promise.resolve({ ok: true, data: { properties: [prop("a")] } });
+      },
+      () => {}
+    );
+    const slow = refresher.refresh();
+    const fast = await refresher.refresh();
+    first.resolve({ ok: false, reason: "gone" });
+    assert.equal(fast.status, "applied");
+    assert.deepEqual(await slow, { status: "stale" });
+  });
+
+  it("취소(invalidate)된 요청의 예외도 상태를 바꾸지 않는다", async () => {
+    const gate = deferred<PoolLoadResult<Pool>>();
+    const refresher = createPoolRefresher<Pool>(
+      () => gate.promise.then(() => Promise.reject(new Error("net"))),
+      () => {}
+    );
+    const pending = refresher.refresh();
+    refresher.invalidate();
+    gate.resolve({ ok: false });
+    assert.deepEqual(await pending, { status: "stale" });
+  });
+
+  it("최신 세대의 실패는 reason 과 함께 error 로 전달한다", async () => {
+    const refresher = createPoolRefresher<Pool>(
+      async () => ({ ok: false, reason: "auth" }),
+      () => {}
+    );
+    assert.deepEqual(await refresher.refresh(), { status: "error", reason: "auth" });
+  });
+});

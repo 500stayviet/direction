@@ -53,6 +53,10 @@ import {
 } from "@/lib/matchNewMatch";
 import { useMatchAmountFilter } from "@/hooks/useMatchAmountFilter";
 import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
+import { useExternalMatches } from "@/hooks/useExternalMatches";
+import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { NetworkMatchList, useNetworkCardController } from "@/components/NetworkMatchSection";
+import type { PublicNetworkCustomer } from "@/lib/publicNetworkMatch";
 import {
   deleteListedProperty,
   getListedPropertyById,
@@ -218,6 +222,30 @@ export default function PropertyDetailPage() {
         : { fresh: [], own: [], partner: [], partnerIds: new Set<string>() },
     [property, matches, seenEntry, filterSig]
   );
+
+  // 외부 협력업체 고객 — 서버가 같은 수동 금액 범위로 판정하고, 신규·제외는 외부 공개 ID 기준
+  const authUserId = useAuthUserId();
+  const external = useExternalMatches<PublicNetworkCustomer>(
+    "property",
+    params.id,
+    filterActive ? savedFilter : null,
+    // 본인 소유·진행 중인 매물 상세에서만 조회한다(팀원 소유·계약완료·편집 화면은 제외)
+    Boolean(property) &&
+      !editing &&
+      !property?.contractCompleted &&
+      !isForeignTeamItem(property?.createdBy, authUserId),
+    authUserId
+  );
+  const externalVisible = external.status !== "idle";
+  const externalCards = useNetworkCardController({
+    sessionKey: external.sessionKey,
+    kind: "property",
+    fresh: external.fresh,
+    items: external.items,
+    onVerify: external.verify,
+    onOpen: external.markSeen,
+    onExclude: (publicId) => setUndoPair(external.excludeItem(publicId)),
+  });
 
   // 알림 진입은 저장한 수동 필터와 분리 — 자동(기본) 결과 기준으로 대상을 찾는다.
   const defaultMatches = useMemo(
@@ -649,6 +677,17 @@ export default function PropertyDetailPage() {
                 onExclude={handleExclude}
               />
             ) : null}
+            {externalVisible && external.fresh.length > 0 ? (
+              <NetworkMatchList
+                kind="property"
+                title="신규 매칭 · 협력업체 고객"
+                items={external.fresh}
+                status="ready"
+                emptyText=""
+                onOpenCard={externalCards.openCard}
+                onRequestExclude={externalCards.requestExclude}
+              />
+            ) : null}
             <MatchingCustomersSection
               title="내 고객"
               listHint="(내 고객리스트)"
@@ -671,9 +710,23 @@ export default function PropertyDetailPage() {
               onVerify={verifyCard}
               onExclude={handleExclude}
             />
+            {externalVisible ? (
+              <NetworkMatchList
+                kind="property"
+                title="협력업체 공유 고객"
+                items={external.items}
+                status={external.status}
+                emptyText="조건에 맞는 협력업체 공유 고객이 없습니다."
+                notice={externalCards.notice}
+                onOpenCard={externalCards.openCard}
+                onRequestExclude={externalCards.requestExclude}
+              />
+            ) : null}
           </div>
         </div>
       )}
+
+      {externalCards.modals}
 
       <MatchExcludeUndoToast
         open={undoPair !== null}

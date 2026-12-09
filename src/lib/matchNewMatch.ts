@@ -158,7 +158,7 @@ export function sanitizeSeenPrefs(raw: unknown): MatchSeenPrefs {
   const ids = (v: unknown) =>
     Array.isArray(v) ? uniqSorted(v.filter((x): x is string => typeof x === "string" && x !== "")) : [];
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!/^(customer|property):.+/.test(key) || !value || typeof value !== "object") continue;
+    if (!/^(network-)?(customer|property):.+/.test(key) || !value || typeof value !== "object") continue;
     const e = value as Partial<MatchSeenEntry>;
     if (typeof e.sig !== "string" || typeof e.updatedAt !== "number" || !Number.isFinite(e.updatedAt)) continue;
     const known = ids(e.known);

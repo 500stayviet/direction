@@ -93,14 +93,15 @@ export function judgeAlertTarget(input: {
 // 4-보완: 오류 구별 · 세대 관리 · 이벤트 없는 변경 감지
 // ─────────────────────────────────────────────
 
-export type PoolLoadResult<S> = { ok: true; data: S } | { ok: false };
+/** reason: 호출부가 실패 종류를 구별할 때 쓰는 선택 값(예: 철회·인증 실패·일시 오류) */
+export type PoolLoadResult<S> = { ok: true; data: S } | { ok: false; reason?: string };
 
 export type PoolRefreshResult<S> =
   | { status: "applied"; data: S }
   /** 응답이 오는 사이 더 새로운 요청·제거 이벤트로 세대가 바뀜 — 이 응답은 쓰지 않는다 */
   | { status: "stale" }
-  /** 서버·네트워크 오류 — 기존 목록을 그대로 둔다 */
-  | { status: "error" };
+  /** 서버·네트워크 오류 — 최신 세대의 실패만 여기에 온다. 기존 목록을 그대로 둔다 */
+  | { status: "error"; reason?: string };
 
 /**
  * 매칭 풀 읽기 세대 관리. 가장 마지막에 시작한 요청의 응답만 반영한다.
@@ -121,10 +122,15 @@ export function createPoolRefresher<S>(
       try {
         result = await load(options);
       } catch {
-        return { status: "error" };
+        // 취소·세대가 지난 요청의 실패는 현재 상태를 바꾸지 않는다
+        return guard.isLatest(token) ? { status: "error" } : { status: "stale" };
       }
-      if (!result.ok) return { status: "error" };
       if (!guard.isLatest(token)) return { status: "stale" };
+      if (!result.ok) {
+        return result.reason === undefined
+          ? { status: "error" }
+          : { status: "error", reason: result.reason };
+      }
       apply(result.data);
       return { status: "applied", data: result.data };
     },
