@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
@@ -12,12 +13,14 @@ import {
   type NetworkMatchItem,
 } from "@/lib/networkMatchClient";
 import type { NetworkMatchStatus } from "@/hooks/useNetworkMatches";
+import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
+import { createInquiry } from "@/lib/inquiryClient";
 
 /**
  * 외부 협력업체 매칭 카드 — 공개 요약(공개 DTO)만 표시한다.
  * 신규 그룹과 일반 그룹이 같은 미리보기·제외 확인을 공유하도록 상태를 컨트롤러 한 곳에서 관리한다
  * (신규 → 일반으로 옮겨져도 열린 미리보기는 유지된다).
- * 전화 버튼은 번호가 확인된 경우에만, 문의 버튼은 문의 기능이 연결되기 전까지 두지 않는다.
+ * 전화 버튼은 번호가 확인된 경우에만, `채팅 문의`는 조회가 최신(ready)일 때 대상 공개 ID와 현재 금액 범위로 문의를 만든 뒤 대화로 이동한다.
  */
 
 const GONE_TEXT = { customer: "이 매물은 더 이상 조회할 수 없습니다.", property: "이 고객은 더 이상 조회할 수 없습니다." } as const;
@@ -25,6 +28,8 @@ const GONE_TEXT = { customer: "이 매물은 더 이상 조회할 수 없습니�
 export function useNetworkCardController({
   sessionKey,
   kind,
+  baseId,
+  filter,
   status,
   fresh,
   items,
@@ -35,6 +40,10 @@ export function useNetworkCardController({
   /** 계정·기준·금액·활성 상태가 바뀌면 달라지는 키 — 바뀌면 모달·확인·안내를 초기화한다 */
   sessionKey: string;
   kind: NetworkBaseKind;
+  /** 문의의 기준 기록(내 고객·매물) ID */
+  baseId: string;
+  /** 현재 화면에 적용된(저장된) 수동 금액 범위 — 문의 판정에 같은 범위를 전달한다 */
+  filter: MatchAmountFilter | null;
   /** 최신 조회 상태 — ready 가 아니면(오류·갱신 중) 이전 결과의 전화번호를 최신처럼 보이지 않는다 */
   status: NetworkMatchStatus;
   fresh: NetworkMatchItem[];
@@ -48,8 +57,17 @@ export function useNetworkCardController({
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [inquiring, setInquiring] = useState(false);
+  const router = useRouter();
   const target = kind === "customer" ? "매물" : "고객";
   const keyRef = useRef(sessionKey);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false; // 화면을 떠난 뒤의 문의 응답으로는 이동·안내하지 않는다
+    };
+  }, []);
 
   useEffect(() => {
     keyRef.current = sessionKey;
@@ -57,6 +75,7 @@ export function useNetworkCardController({
     setPendingId(null);
     setNotice(null);
     setChecking(false);
+    setInquiring(false);
   }, [sessionKey]);
 
   const byId = useMemo(() => {
@@ -107,6 +126,35 @@ export function useNetworkCardController({
     setPreviewId(publicId);
   };
 
+  const startInquiry = async (publicId: string) => {
+    if (inquiring) return; // 처리 중 중복 클릭 방지
+    const startKey = keyRef.current;
+    setInquiring(true);
+    const res = await createInquiry({ baseKind: kind, baseId, targetPublicId: publicId, filter });
+    // 지난 세션(계정·기준·금액이 바뀜)·이탈 뒤의 응답은 이동·안내하지 않는다
+    if (!mountedRef.current || keyRef.current !== startKey) return;
+    setInquiring(false);
+    if (res.ok && res.thread?.threadId) {
+      setPreviewId(null);
+      router.push(`/chat/${res.thread.threadId}`);
+      return;
+    }
+    setPreviewId(null);
+    if (!res.ok && (res.status === 409 || res.status === 404)) {
+      // 대상이 사라졌거나 조건이 바뀜 — 안내 뒤 실제 최신 조회로 목록을 갱신한다
+      void onVerify(publicId).catch(() => undefined);
+    }
+    setNotice(
+      res.ok
+        ? "문의를 열지 못했어요. 잠시 후 다시 시도해 주세요."
+        : res.status === 409 || res.status === 404
+          ? `${res.message} 목록을 새로 확인해요.`
+          : res.status === 401
+            ? "로그인이 필요해요."
+            : res.message
+    );
+  };
+
   const summary = preview ? summarizeNetworkItem(kind, preview) : null;
   const modals: ReactNode = (
     <>
@@ -140,6 +188,14 @@ export function useNetworkCardController({
                 전화하기
               </a>
             ) : null}
+            <button
+              type="button"
+              disabled={inquiring || status !== "ready"}
+              onClick={() => preview && void startInquiry(preview.publicId)}
+              className="mt-2 block w-full rounded-xl border border-[#3182F6] py-2.5 text-center text-sm font-bold text-[#3182F6] disabled:opacity-50"
+            >
+              {inquiring ? "문의 여는 중..." : "채팅 문의"}
+            </button>
           </div>
         ) : null}
       </Modal>

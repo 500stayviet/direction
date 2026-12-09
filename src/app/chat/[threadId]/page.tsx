@@ -1,0 +1,394 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useParams } from "next/navigation";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useVisiblePolling } from "@/hooks/useVisiblePolling";
+import {
+  AFTER_PAGE_LIMIT,
+  INQUIRY_MESSAGE_MAX,
+  THREAD_POLL_MS,
+  cooldownSeconds,
+  draftAfterSend,
+  formatChatTime,
+  isNearBottom,
+  loadLatestMessages,
+  loadNewerMessages,
+  loadOlderMessages,
+  mergeMessages,
+  newRequestId,
+  phoneToDial,
+  requestIdForSend,
+  scrollTopAfterPrepend,
+  sendInquiryMessage,
+  threadSummary,
+  threadTargetLabel,
+  validateDraft,
+  type InquiryMessage,
+  type InquiryThread,
+} from "@/lib/inquiryClient";
+
+type Status = "loading" | "ready" | "gone" | "auth" | "error";
+
+export default function ChatThreadPage() {
+  const params = useParams<{ threadId: string }>();
+  const threadId = params.threadId;
+  const userId = useAuthUserId();
+
+  const [thread, setThread] = useState<InquiryThread | null>(null);
+  const [messages, setMessages] = useState<InquiryMessage[]>([]);
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>("loading");
+  /** 가장 최근 조회가 성공했는가 — 실패하면 이전 번호를 최신처럼 보이지 않도록 전화 버튼을 숨긴다 */
+  const [latestOk, setLatestOk] = useState(false);
+  const [olderBusy, setOlderBusy] = useState(false);
+  const [olderError, setOlderError] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  /** 429 이후 다시 보낼 수 있을 때까지 남은 초 */
+  const [cooldown, setCooldown] = useState(0);
+
+  const genRef = useRef(0);
+  const inFlight = useRef(false);
+  const newestRef = useRef<string | null>(null);
+  const pendingRef = useRef<{ body: string; id: string } | null>(null);
+  const sendingRef = useRef(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickBottom = useRef(true);
+  const forceBottom = useRef(false);
+  const prependSnapshot = useRef<{ top: number; height: number } | null>(null);
+
+  // 방·계정이 바뀌면 이전 대화와 진행 중 응답, 입력 중이던 전송 상태를 모두 정리한다
+  useEffect(() => {
+    genRef.current += 1;
+    inFlight.current = false;
+    newestRef.current = null;
+    pendingRef.current = null;
+    sendingRef.current = false;
+    prependSnapshot.current = null;
+    stickBottom.current = true;
+    forceBottom.current = true;
+    setThread(null);
+    setMessages([]);
+    setOlderCursor(null);
+    setLatestOk(false);
+    setOlderError(false);
+    setOlderBusy(false);
+    setDraft("");
+    setSending(false);
+    setSendError(null);
+    setCooldown(0);
+    setStatus(userId ? "loading" : "auth");
+  }, [threadId, userId]);
+
+  // 화면을 떠난 뒤 도착하는 응답은 상태에 반영하지 않는다
+  useEffect(
+    () => () => {
+      genRef.current += 1;
+      inFlight.current = false;
+      sendingRef.current = false;
+    },
+    []
+  );
+
+  // 429 대기 — 1초마다 줄이고, 방 변경·이탈·0초에서 타이머를 정리한다
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
+
+  /** 인증 실패·대화 없음 — 대화·상호·번호·커서·보내던 상태를 모두 정리한다 */
+  const clearAll = useCallback((next: "gone" | "auth") => {
+    genRef.current += 1; // 진행 중인 다른 응답도 무효화
+    inFlight.current = false;
+    newestRef.current = null;
+    pendingRef.current = null;
+    sendingRef.current = false;
+    prependSnapshot.current = null;
+    setThread(null);
+    setMessages([]);
+    setOlderCursor(null);
+    setLatestOk(false);
+    setOlderBusy(false);
+    setOlderError(false);
+    setSending(false);
+    setSendError(null);
+    setCooldown(0);
+    setDraft(""); // 인증 종료·대화 없음 — 보내지 못한 초안도 남기지 않는다
+    setStatus(next);
+  }, []);
+
+  /** 조회 실패 — 인증·404 는 전부 정리, 일시 오류는 내용을 유지하고 전화만 숨긴다 */
+  const fail = useCallback(
+    (statusCode: number) => {
+      if (statusCode === 404) return clearAll("gone");
+      if (statusCode === 401) return clearAll("auth");
+      setLatestOk(false);
+      setStatus((s) => (s === "loading" ? "error" : s));
+    },
+    [clearAll]
+  );
+
+  /** 최신 페이지(첫 진입) 또는 이후 새 메시지를 끝까지 읽는다. */
+  const refresh = useCallback(async () => {
+    if (!userId || inFlight.current) return;
+    inFlight.current = true;
+    const gen = genRef.current;
+    try {
+      if (newestRef.current === null) {
+        const res = await loadLatestMessages(threadId);
+        if (gen !== genRef.current) return;
+        if (!res.ok) return fail(res.status);
+        setThread(res.thread);
+        setMessages((prev) => (prev.length === 0 ? res.messages : mergeMessages(prev, res.messages)));
+        setOlderCursor((prev) => (prev === null && res.hasMore ? (res.olderCursor ?? null) : prev));
+        newestRef.current = res.newestCursor;
+        setLatestOk(true);
+        setStatus("ready");
+        return;
+      }
+      let cursor: string = newestRef.current;
+      for (let i = 0; i < AFTER_PAGE_LIMIT; i += 1) {
+        const res = await loadNewerMessages(threadId, cursor);
+        if (gen !== genRef.current) return;
+        if (!res.ok) return fail(res.status);
+        setThread(res.thread);
+        setMessages((prev) => mergeMessages(prev, res.messages));
+        if (res.newestCursor) {
+          newestRef.current = res.newestCursor;
+          cursor = res.newestCursor;
+        }
+        setLatestOk(true);
+        setStatus("ready");
+        if (!res.hasMore) break; // hasMore 면 끝까지 이어서 읽는다
+      }
+    } finally {
+      if (gen === genRef.current) inFlight.current = false;
+    }
+  }, [threadId, userId, fail]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useVisiblePolling(refresh, THREAD_POLL_MS, Boolean(userId) && status !== "gone" && status !== "auth");
+
+  const loadOlder = async () => {
+    if (!olderCursor || olderBusy) return;
+    const gen = genRef.current;
+    const el = scrollRef.current;
+    setOlderBusy(true);
+    setOlderError(false);
+    const res = await loadOlderMessages(threadId, olderCursor);
+    if (gen !== genRef.current) return;
+    setOlderBusy(false);
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 404) return fail(res.status);
+      setLatestOk(false); // 일시 오류 — 내용은 두되 번호는 최신으로 보이지 않게 한다
+      setOlderError(true);
+      return;
+    }
+    if (el) prependSnapshot.current = { top: el.scrollTop, height: el.scrollHeight };
+    setMessages((prev) => mergeMessages(prev, res.messages));
+    setOlderCursor(res.hasMore ? (res.olderCursor ?? null) : null);
+  };
+
+  // 과거 메시지를 붙인 뒤에는 보던 위치를 유지하고, 새 메시지는 하단에 있을 때만(또는 내가 보냈을 때) 따라간다
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const snap = prependSnapshot.current;
+    if (snap) {
+      prependSnapshot.current = null;
+      el.scrollTop = scrollTopAfterPrepend(snap.top, snap.height, el.scrollHeight);
+      return;
+    }
+    if (forceBottom.current || stickBottom.current) {
+      el.scrollTop = el.scrollHeight;
+      if (messages.length > 0) forceBottom.current = false;
+    }
+  }, [messages]);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (el) stickBottom.current = isNearBottom(el);
+  };
+
+  const send = async () => {
+    if (sendingRef.current) return; // 중복 클릭 방지
+    const v = validateDraft(draft);
+    if (!v.ok) {
+      setSendError(v.message);
+      return;
+    }
+    const gen = genRef.current;
+    const req = requestIdForSend(pendingRef.current, v.body, newRequestId);
+    pendingRef.current = req;
+    sendingRef.current = true;
+    setSending(true);
+    setSendError(null);
+    const res = await sendInquiryMessage(threadId, req.body, req.id);
+    if (gen !== genRef.current) return; // 방·계정이 바뀐 뒤의 응답은 버린다
+    sendingRef.current = false;
+    setSending(false);
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 404) return fail(res.status);
+      // 입력과 요청 ID는 그대로 둔다 — 같은 본문 재시도는 중복 전송이 되지 않는다
+      if (res.status === 429) {
+        const secs = cooldownSeconds(res.retryAfterSeconds);
+        setCooldown(secs);
+        setSendError(`메시지를 너무 자주 보냈어요. ${secs}초 뒤에 다시 보낼 수 있어요.`);
+      } else {
+        setSendError(res.message);
+      }
+      return;
+    }
+    pendingRef.current = null;
+    // 전송 중 새로 쓴 초안은 지우지 않는다
+    setDraft((cur) => draftAfterSend(cur, req.body));
+    forceBottom.current = true;
+    // 전송 응답은 목록에만 병합한다 — 새 메시지 커서(newestRef)는 폴링 응답으로만 움직인다
+    setMessages((prev) => mergeMessages(prev, [res.message]));
+  };
+
+  const summary = thread ? threadSummary(thread) : null;
+  const phone = phoneToDial(thread, latestOk);
+  const over = draft.length > INQUIRY_MESSAGE_MAX;
+
+  return (
+    <div
+      className="flex h-[calc(100dvh-0.5rem-env(safe-area-inset-top))] flex-col"
+      data-testid="chat-thread"
+    >
+      <PageHeader title={thread?.counterpartName ?? "문의"} backHref="/chat" />
+
+      {thread ? (
+        <div className="mb-2 rounded-xl border border-gray-100 bg-white p-3 text-xs text-gray-600">
+          <p className="font-semibold text-gray-800">
+            {threadTargetLabel(thread)}
+            {summary ? ` · ${summary.title}` : ""}
+          </p>
+          {summary?.lines.map((line) => (
+            <p key={line} className="truncate">
+              {line}
+            </p>
+          ))}
+          {phone ? (
+            <a
+              href={`tel:${phone}`}
+              className="mt-2 block rounded-lg bg-[#3182F6] py-2 text-center text-sm font-bold text-white"
+            >
+              전화하기
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+
+      {status === "error" || (status === "ready" && !latestOk) ? (
+        <p role="status" className="mb-1 px-1 text-xs font-semibold text-amber-700">
+          최신 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.
+        </p>
+      ) : null}
+
+      {status === "gone" ? (
+        <p role="status" className="px-1 py-6 text-center text-sm text-gray-500">
+          대화를 찾을 수 없어요.
+        </p>
+      ) : status === "auth" ? (
+        <p role="status" className="px-1 py-6 text-center text-sm text-gray-500">
+          로그인이 필요해요.
+        </p>
+      ) : (
+        <>
+          <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-1 py-2"
+          >
+            {olderCursor ? (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => void loadOlder()}
+                  disabled={olderBusy}
+                  className="rounded-full bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-600 disabled:opacity-60"
+                >
+                  {olderBusy ? "불러오는 중..." : "이전 메시지 더 보기"}
+                </button>
+                {olderError ? (
+                  <p role="status" className="mt-1 text-xs font-semibold text-amber-700">
+                    불러오지 못했어요. 다시 시도해 주세요.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {status === "loading" ? <p className="text-center text-sm text-gray-500">불러오는 중...</p> : null}
+            {status === "ready" && messages.length === 0 ? (
+              <p className="py-6 text-center text-sm text-gray-500">
+                첫 메시지를 보내 보세요. 예: `금액 협의가 될까요?`
+              </p>
+            ) : null}
+            {messages.map((m) => (
+              <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[80%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${
+                    m.mine ? "bg-[#3182F6] text-white" : "bg-white text-gray-800 shadow-sm"
+                  }`}
+                >
+                  {m.body}
+                  <span className={`mt-0.5 block text-[10px] ${m.mine ? "text-blue-100" : "text-gray-400"}`}>
+                    {formatChatTime(m.createdAt)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <form
+            className="shrink-0 border-t border-gray-100 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send();
+            }}
+          >
+            {sendError ? (
+              <p role="alert" className="mb-1 text-xs font-semibold text-red-600">
+                {sendError} 입력한 내용은 그대로 남아 있어요.
+              </p>
+            ) : null}
+            <div className="flex items-end gap-2">
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onFocus={() => {
+                  stickBottom.current = true;
+                  window.setTimeout(() => {
+                    const el = scrollRef.current;
+                    if (el) el.scrollTop = el.scrollHeight;
+                  }, 250);
+                }}
+                rows={1}
+                aria-label="메시지 입력"
+                placeholder="메시지를 입력하세요"
+                className="max-h-28 min-h-[40px] min-w-0 flex-1 resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#3182F6]"
+              />
+              <button
+                type="submit"
+                disabled={sending || cooldown > 0 || !draft.trim() || over || status !== "ready"}
+                className="h-10 shrink-0 rounded-xl bg-[#3182F6] px-4 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {sending ? "전송 중" : cooldown > 0 ? `${cooldown}초` : "보내기"}
+              </button>
+            </div>
+            <p className={`mt-0.5 text-right text-[10px] ${over ? "text-red-600" : "text-gray-400"}`}>
+              {draft.length}/{INQUIRY_MESSAGE_MAX}
+            </p>
+          </form>
+        </>
+      )}
+    </div>
+  );
+}

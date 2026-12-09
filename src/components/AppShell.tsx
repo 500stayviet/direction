@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { AuthGate } from "@/components/AuthGate";
 import { AccountSuspendedGate } from "@/components/AccountSuspendedGate";
-import { BottomTabBar } from "@/components/BottomTabBar";
+import { BottomTabBar, isChatThreadPath } from "@/components/BottomTabBar";
 import { USE_STEP_REGISTRATION } from "@/lib/registrationFlag";
 import { needsStickySavePadding } from "@/lib/stickySavePath";
 import { AdConsentNotice } from "@/components/ads/AdConsentNotice";
@@ -20,8 +20,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useAppScreenWakeLock();
   const isAdmin = pathname.startsWith("/admin");
   // 현장 리드·관리자에서는 탭바 숨김 (로그인·가입은 홈 탭으로 나갈 수 있게 표시)
+  const isChatThread = isChatThreadPath(pathname);
   const hideTab =
     isAdmin ||
+    isChatThread ||
     (pathname.startsWith("/navi/") && pathname !== "/navi");
   // 하단 고정 CTA가 있는 화면 (스크롤 여유)
   const stickySave = needsStickySavePadding(pathname, USE_STEP_REGISTRATION);
@@ -40,6 +42,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               "min-h-dvh px-4 pt-[max(0.5rem,env(safe-area-inset-top))]",
               isAdmin
                 ? "pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+                : isChatThread
+                  ? "pb-0"
                 : hideTab && stickySave
                   ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))]"
                   : hideTab

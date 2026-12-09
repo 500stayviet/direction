@@ -12,6 +12,11 @@ import {
   subscribeAuthChange,
 } from "@/lib/auth";
 
+/** `/chat/[threadId]` — 메시지 입력이 하단을 차지해 탭바를 숨긴다 */
+export function isChatThreadPath(pathname: string): boolean {
+  return /^\/chat\/[^/]+$/.test(pathname);
+}
+
 const tabs = [
   {
     href: "/",
@@ -35,6 +40,13 @@ const tabs = [
     match: (p: string) => p.startsWith("/properties"),
     public: false,
     badgeKey: "properties" as const,
+  },
+  {
+    href: "/chat",
+    label: "채팅",
+    Icon: ChatIcon,
+    match: (p: string) => p.startsWith("/chat"),
+    public: false,
   },
   {
     href: "/navi",
@@ -106,6 +118,20 @@ function PropertiesIcon({ className }: { className?: string }) {
   );
 }
 
+function ChatIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.2a1.5 1.5 0 0 1-1.5 1.5h-7.3L8 20v-3.3H5A1.5 1.5 0 0 1 3.5 15.2V7A1.5 1.5 0 0 1 5 5.5Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path d="M8 10h8M8 13h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function NaviIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -142,6 +168,8 @@ export function BottomTabBar() {
   if (pathname.startsWith("/navi/") && pathname !== "/navi") {
     return null;
   }
+  // 대화 화면은 입력창이 하단을 쓴다
+  if (isChatThreadPath(pathname)) return null;
 
   const onTabClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -168,20 +196,20 @@ export function BottomTabBar() {
           className="pointer-events-auto w-full max-w-[430px] border-t border-gray-100 bg-white/95 backdrop-blur"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >
-          <div className="grid grid-cols-4 px-2 pt-1">
+          <div className="grid grid-cols-5 px-1 pt-1">
             {tabs.map((tab) => {
               const active = tab.match(pathname);
               const badgeCount =
                 loggedIn && "badgeKey" in tab ? badges[tab.badgeKey] : 0;
               const className = [
-                "flex min-h-[60px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold",
+                "flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-semibold",
                 "active:scale-95 transition-all duration-150",
                 active ? "text-[#3182F6]" : "text-gray-400",
               ].join(" ");
 
               const icon = (
                 <span className="relative inline-flex">
-                  <tab.Icon className="h-8 w-8" />
+                  <tab.Icon className="h-7 w-7" />
                   {badgeCount > 0 ? (
                     <span
                       className="absolute -right-1.5 top-1 flex h-[15px] min-w-[15px] animate-pulse items-center justify-center rounded-full bg-red-500 px-[3px] text-[9px] font-extrabold leading-none text-white ring-2 ring-white"
@@ -203,7 +231,7 @@ export function BottomTabBar() {
                   className={className}
                 >
                   {icon}
-                  <span>{tab.label}</span>
+                  <span className="max-w-full truncate">{tab.label}</span>
                 </Link>
               );
             })}

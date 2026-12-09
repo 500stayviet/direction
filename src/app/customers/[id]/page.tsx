@@ -209,6 +209,8 @@ export default function CustomerDetailPage() {
   const externalCards = useNetworkCardController({
     sessionKey: external.sessionKey,
     kind: "customer",
+    baseId: params.id,
+    filter: filterActive ? savedFilter : null,
     status: external.status,
     fresh: external.fresh,
     items: external.items,
