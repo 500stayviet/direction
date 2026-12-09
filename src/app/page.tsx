@@ -170,7 +170,7 @@ export default function HomePage() {
 
   return (
     <main className="flex min-h-[calc(100dvh-6.5rem)] flex-col pt-6">
-      <div className="mb-3 px-1">
+      <div className="mb-3 px-1" data-alert-anchor>
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">

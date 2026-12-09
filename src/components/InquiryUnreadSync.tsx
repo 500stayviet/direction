@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
@@ -10,13 +9,12 @@ import {
   UNREAD_POLL_MS,
   applyUnreadSnapshot,
   clearUnread,
-  dismissUnreadAlert,
   ensureUnreadOwner,
-  getUnreadAlert,
+  getUnreadEvents,
   getUnreadSnapshot,
   setUnreadRefreshHandler,
   subscribeUnread,
-  type UnreadAlert,
+  type UnreadEvent,
   type UnreadSnapshot,
 } from "@/lib/inquiryUnread";
 
@@ -35,9 +33,14 @@ export function useUnreadByThread(): UnreadSnapshot["byThread"] {
   const snap = useSyncExternalStore(subscribeUnread, get, get);
   return snap?.byThread ?? EMPTY;
 }
-const EMPTY: UnreadSnapshot["byThread"] = Object.freeze({});
+/** 아직 카드로 소비되지 않은 방별 증가 사건(앱 내부 알림 큐용) */
+export function useUnreadEvents(): readonly UnreadEvent[] {
+  const uid = useAuthUserId();
+  const get = useCallback(() => getUnreadEvents(uid), [uid]);
+  return useSyncExternalStore(subscribeUnread, get, get);
+}
 
-const ALERT_SHOW_MS = 6_000;
+const EMPTY: UnreadSnapshot["byThread"] = Object.freeze({});
 
 function threadIdFromPath(pathname: string): string | null {
   const m = /^\/chat\/([^/]+)$/.exec(pathname);
@@ -47,7 +50,7 @@ function threadIdFromPath(pathname: string): string | null {
 /**
  * 앱 전역 채팅 미읽음 동기화 — 계정별 단일 상태를 화면이 보이는 동안 5초 주기·재포커스로 갱신한다.
  * - 계정 전환·로그아웃·401 은 상태를 비우고 이전 응답은 무효. 일시 실패는 마지막 성공 상태를 유지한다.
- * - 첫 스냅샷은 배지만, 다른 방의 미읽음이 늘었을 때만 앱 내부 알림(OS 푸시 아님).
+ * - 첫 스냅샷은 배지만, 다른 방의 미읽음이 늘면 방별 사건만 기록한다(카드는 AlertBanner 큐가 표시).
  * - 갱신 중 요청이 오면 끝난 뒤 한 번 더 갱신한다.
  */
 export function InquiryUnreadSync() {
@@ -102,45 +105,5 @@ export function InquiryUnreadSync() {
 
   useVisiblePolling(refresh, UNREAD_POLL_MS, Boolean(userId));
 
-  return <UnreadToast userId={userId} />;
-}
-
-function UnreadToast({ userId }: { userId: string | null }) {
-  const get = useCallback(() => getUnreadAlert(userId), [userId]);
-  const alert = useSyncExternalStore(subscribeUnread, get, get);
-  if (!alert) return null;
-  return <ToastBody key={alert.id} alert={alert} />;
-}
-
-function ToastBody({ alert }: { alert: UnreadAlert }) {
-  useEffect(() => {
-    const t = window.setTimeout(() => dismissUnreadAlert(alert.id), ALERT_SHOW_MS);
-    return () => window.clearTimeout(t);
-  }, [alert.id]);
-  const href = alert.threadId ? `/chat/${encodeURIComponent(alert.threadId)}` : "/chat";
-  return (
-    <div className="pointer-events-none fixed inset-x-0 top-[max(0.5rem,env(safe-area-inset-top))] z-50 flex justify-center px-3">
-      <div
-        role="status"
-        className="pointer-events-auto flex w-full max-w-[400px] items-center gap-2 rounded-xl bg-gray-900/95 px-3 py-2.5 text-white shadow-lg"
-      >
-        <p className="min-w-0 flex-1 text-xs font-semibold">새 채팅 메시지 {alert.added}건이 도착했어요.</p>
-        <Link
-          href={href}
-          onClick={() => dismissUnreadAlert(alert.id)}
-          className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-gray-900"
-        >
-          {alert.threadId ? "채팅방 열기" : "채팅 보기"}
-        </Link>
-        <button
-          type="button"
-          aria-label="알림 닫기"
-          onClick={() => dismissUnreadAlert(alert.id)}
-          className="shrink-0 px-1 text-sm text-gray-300"
-        >
-          ✕
-        </button>
-      </div>
-    </div>
-  );
+  return null;
 }

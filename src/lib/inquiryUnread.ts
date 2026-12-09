@@ -42,33 +42,27 @@ export function unreadBadgeText(n: number): string {
   return n > 99 ? "99+" : String(n);
 }
 
-export type UnreadAlert = {
-  id: number;
-  /** 한 방에서만 늘었으면 그 방, 여러 방이면 null(목록으로) */
-  threadId: string | null;
-  /** 늘어난 메시지 수 */
-  added: number;
-};
+/** 방별 새 미읽음 증가 사건 — 알림 카드 큐가 소비한다 */
+export type UnreadEvent = { id: string; threadId: string; added: number; at: number };
 
 /**
- * 이전·새 스냅샷 비교 — 알림은 "다른 방"의 미읽음이 늘었을 때만.
+ * 이전·새 스냅샷 비교 — 알림은 "다른 방"의 미읽음이 늘었을 때만, 방마다 한 건씩.
  * - 첫 스냅샷(prev=null)은 배지만, 동일·감소는 알림 없음.
  * - 지금 열린 방(openThreadId)의 증가는 알리지 않는다(그 방 화면이 직접 보여준다).
  */
-export function diffUnread(
+export function diffUnreadByThread(
   prev: UnreadSnapshot | null,
   next: UnreadSnapshot,
   openThreadId: string | null
-): { threadId: string | null; added: number } | null {
-  if (!prev) return null;
-  const grown: { id: string; by: number }[] = [];
+): { threadId: string; added: number }[] {
+  if (!prev) return [];
+  const grown: { threadId: string; added: number }[] = [];
   for (const [id, n] of Object.entries(next.byThread)) {
     if (id === openThreadId) continue;
     const before = prev.byThread[id] ?? 0;
-    if (n > before) grown.push({ id, by: n - before });
+    if (n > before) grown.push({ threadId: id, added: n - before });
   }
-  if (grown.length === 0) return null;
-  return { threadId: grown.length === 1 ? grown[0].id : null, added: grown.reduce((s, g) => s + g.by, 0) };
+  return grown;
 }
 
 function sameSnapshot(a: UnreadSnapshot | null, b: UnreadSnapshot): boolean {
@@ -81,13 +75,19 @@ function sameSnapshot(a: UnreadSnapshot | null, b: UnreadSnapshot): boolean {
 // ---------------------------------------------------------------------------
 // 계정별 단일 저장소
 // ---------------------------------------------------------------------------
+const EMPTY_EVENTS: readonly UnreadEvent[] = Object.freeze([]);
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
 let owner: string | null = null;
 let snap: UnreadSnapshot | null = null;
-let alert: UnreadAlert | null = null;
-let alertSeq = 0;
+let events: readonly UnreadEvent[] = EMPTY_EVENTS;
+let eventSeq = 0;
+/** 발생 시각+세션 내 순번 — 새로고침으로 순번이 다시 시작해도 겹치지 않는다 */
+function nextEventId(at: number): string {
+  return `${at.toString(36)}-${(++eventSeq).toString(36)}`;
+}
+const EVENTS_MAX = 50;
 let refreshHandler: (() => void) | null = null;
 
 function emit() {
@@ -107,7 +107,7 @@ export function ensureUnreadOwner(uid: string | null | undefined) {
   if (next === owner) return;
   owner = next;
   snap = null;
-  alert = null;
+  events = EMPTY_EVENTS;
   emit();
 }
 
@@ -116,8 +116,9 @@ export function getUnreadSnapshot(uid: string | null | undefined): UnreadSnapsho
   return uid && uid === owner ? snap : null;
 }
 
-export function getUnreadAlert(uid: string | null | undefined): UnreadAlert | null {
-  return uid && uid === owner ? alert : null;
+/** 아직 카드로 소비되지 않은 방별 증가 사건 — 참조는 바뀔 때만 달라진다 */
+export function getUnreadEvents(uid: string | null | undefined): readonly UnreadEvent[] {
+  return uid && uid === owner ? events : EMPTY_EVENTS;
 }
 
 /** 성공한 집계 적용 — 다른 계정의 응답은 무시한다. 적용했으면 true. */
@@ -127,26 +128,37 @@ export function applyUnreadSnapshot(
   opts: { openThreadId?: string | null } = {}
 ): boolean {
   if (uid !== owner) return false;
-  const found = diffUnread(snap, next, opts.openThreadId ?? null);
+  const found = diffUnreadByThread(snap, next, opts.openThreadId ?? null);
   const changed = !sameSnapshot(snap, next);
   if (changed) snap = next;
-  if (found) alert = { id: ++alertSeq, ...found };
-  if (changed || found) emit();
+  // 지금 열린 방의 대기 사건은 의미가 없다(그 방 화면이 직접 보여준다)
+  let nextEvents = opts.openThreadId ? events.filter((e) => e.threadId !== opts.openThreadId) : events;
+  if (found.length > 0) {
+    const at = Date.now();
+    nextEvents = [...nextEvents, ...found.map((f) => ({ id: nextEventId(at), threadId: f.threadId, added: f.added, at }))].slice(-EVENTS_MAX);
+  }
+  const eventsChanged = nextEvents !== events && (nextEvents.length !== events.length || found.length > 0);
+  if (eventsChanged) events = nextEvents;
+  if (changed || eventsChanged) emit();
   return true;
 }
 
 /** 인증 만료 등 — 상태·알림을 비운다 */
 export function clearUnread(uid: string) {
   if (uid !== owner) return;
-  if (snap === null && alert === null) return;
+  if (snap === null && events.length === 0) return;
   snap = null;
-  alert = null;
+  events = EMPTY_EVENTS;
   emit();
 }
 
-export function dismissUnreadAlert(id: number) {
-  if (!alert || alert.id !== id) return;
-  alert = null;
+/** 카드를 끝낸 사건만 소비한다 — 같은 방에 그 뒤 생긴 새 사건은 남는다 */
+export function consumeUnreadEvents(uid: string, ids: readonly string[]) {
+  if (uid !== owner || ids.length === 0) return;
+  const drop = new Set(ids);
+  const next = events.filter((e) => !drop.has(e.id));
+  if (next.length === events.length) return;
+  events = next.length === 0 ? EMPTY_EVENTS : next;
   emit();
 }
 

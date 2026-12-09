@@ -314,6 +314,11 @@ export function getTeamAlertsSnapshot(): AlertState {
   return state;
 }
 
+/** 현재 상태가 속한 계정 — 다른 계정 상태를 후보로 쓰지 않기 위한 확인용 */
+export function getTeamAlertsOwner(): string | null {
+  return userId;
+}
+
 export function applyAlertStateFromRemote(next: AlertState) {
   skipRemoteUiPrefsSync = true;
   state = stripDemoShareAlerts(next);

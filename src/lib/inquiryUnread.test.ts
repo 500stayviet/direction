@@ -7,11 +7,11 @@ import {
   canMarkRead,
   clearUnread,
   createReadQueue,
-  dismissUnreadAlert,
-  diffUnread,
+  consumeUnreadEvents,
+  diffUnreadByThread,
   isBubbleReadable,
   ensureUnreadOwner,
-  getUnreadAlert,
+  getUnreadEvents,
   getUnreadSnapshot,
   parseUnreadResponse,
   unreadBadgeText,
@@ -61,55 +61,70 @@ describe("미읽음 응답 검증", () => {
 });
 
 describe("알림 판정", () => {
-  it("첫 스냅샷은 배지만, 동일·감소는 알림 없음, 증가는 알림", () => {
-    assert.equal(diffUnread(null, snap({ a: 3 }), null), null);
-    assert.equal(diffUnread(snap({ a: 3 }), snap({ a: 3 }), null), null);
-    assert.equal(diffUnread(snap({ a: 3 }), snap({ a: 1 }), null), null);
-    assert.equal(diffUnread(snap({ a: 3 }), snap({}), null), null);
-    assert.deepEqual(diffUnread(snap({ a: 1 }), snap({ a: 3 }), null), { threadId: "a", added: 2 });
-    assert.deepEqual(diffUnread(snap({}), snap({ b: 1 }), null), { threadId: "b", added: 1 });
+  it("첫 스냅샷은 배지만, 동일·감소는 사건 없음, 증가는 방별 사건", () => {
+    assert.deepEqual(diffUnreadByThread(null, snap({ a: 3 }), null), []);
+    assert.deepEqual(diffUnreadByThread(snap({ a: 3 }), snap({ a: 3 }), null), []);
+    assert.deepEqual(diffUnreadByThread(snap({ a: 3 }), snap({ a: 1 }), null), []);
+    assert.deepEqual(diffUnreadByThread(snap({ a: 3 }), snap({}), null), []);
+    assert.deepEqual(diffUnreadByThread(snap({ a: 1 }), snap({ a: 3 }), null), [{ threadId: "a", added: 2 }]);
+    assert.deepEqual(diffUnreadByThread(snap({}), snap({ b: 1 }), null), [{ threadId: "b", added: 1 }]);
   });
 
-  it("여러 방이 늘면 목록 이동(threadId null)이고, 열린 방의 증가는 알리지 않는다", () => {
-    assert.deepEqual(diffUnread(snap({}), snap({ a: 1, b: 2 }), null), { threadId: null, added: 3 });
-    assert.equal(diffUnread(snap({}), snap({ a: 2 }), "a"), null);
-    assert.deepEqual(diffUnread(snap({}), snap({ a: 2, b: 1 }), "a"), { threadId: "b", added: 1 });
+  it("여러 방이 늘면 방마다 따로, 열린 방의 증가는 사건으로 만들지 않는다", () => {
+    assert.deepEqual(diffUnreadByThread(snap({}), snap({ a: 1, b: 2 }), null), [
+      { threadId: "a", added: 1 },
+      { threadId: "b", added: 2 },
+    ]);
+    assert.deepEqual(diffUnreadByThread(snap({}), snap({ a: 2 }), "a"), []);
+    assert.deepEqual(diffUnreadByThread(snap({}), snap({ a: 2, b: 1 }), "a"), [{ threadId: "b", added: 1 }]);
   });
 });
 
 describe("계정별 단일 저장소", () => {
-  it("첫 적용은 알림 없이 배지만, 이후 증가는 알림·반복 적용은 중복 알림 없음", () => {
+  it("첫 적용은 사건 없이 배지만, 이후 증가는 방별 사건·반복 적용은 중복 없음·소비한 것만 사라진다", () => {
     ensureUnreadOwner(null);
     ensureUnreadOwner("u1");
     assert.equal(getUnreadSnapshot("u1"), null, "응답 전에는 모른다(가짜 0 없음)");
     assert.equal(applyUnreadSnapshot("u1", snap({ a: 1 })), true);
-    assert.equal(getUnreadAlert("u1"), null);
-    applyUnreadSnapshot("u1", snap({ a: 1, b: 2 }));
-    const first = getUnreadAlert("u1");
-    assert.deepEqual([first?.threadId, first?.added], ["b", 2]);
-    applyUnreadSnapshot("u1", snap({ a: 1, b: 2 })); // 같은 스냅샷 반복
-    assert.equal(getUnreadAlert("u1")?.id, first?.id);
-    dismissUnreadAlert(first!.id);
-    assert.equal(getUnreadAlert("u1"), null);
-    applyUnreadSnapshot("u1", snap({ a: 1 })); // 감소
-    assert.equal(getUnreadAlert("u1"), null);
+    assert.equal(getUnreadEvents("u1").length, 0);
+    applyUnreadSnapshot("u1", snap({ a: 1, b: 2, c: 1 }));
+    const ev = getUnreadEvents("u1");
+    assert.deepEqual(ev.map((e) => [e.threadId, e.added]), [["b", 2], ["c", 1]]);
+    applyUnreadSnapshot("u1", snap({ a: 1, b: 2, c: 1 })); // 같은 스냅샷 반복
+    assert.equal(getUnreadEvents("u1"), ev, "참조 유지");
+    applyUnreadSnapshot("u1", snap({ a: 1, b: 3, c: 1 })); // 같은 방 추가 증가는 새 사건
+    assert.equal(getUnreadEvents("u1").length, 3);
+    consumeUnreadEvents("u1", [ev[0].id]);
+    assert.deepEqual(getUnreadEvents("u1").map((e) => e.threadId), ["c", "b"]);
+    applyUnreadSnapshot("u1", snap({ a: 1 })); // 감소 — 대기 사건은 유지(이미 일어난 일)
+    assert.equal(getUnreadEvents("u1").length, 2);
     ensureUnreadOwner(null);
   });
 
-  it("계정 전환 시 이전 상태·알림을 버리고 이전 계정의 늦은 응답은 무시한다", () => {
+  it("열린 방으로 들어오면 그 방의 대기 사건은 버린다", () => {
+    ensureUnreadOwner("u1");
+    applyUnreadSnapshot("u1", snap({}));
+    applyUnreadSnapshot("u1", snap({ a: 1, b: 1 }));
+    applyUnreadSnapshot("u1", snap({ a: 1, b: 1 }), { openThreadId: "a" });
+    assert.deepEqual(getUnreadEvents("u1").map((e) => e.threadId), ["b"]);
+    ensureUnreadOwner(null);
+  });
+
+  it("계정 전환 시 이전 상태·사건을 버리고 이전 계정의 늦은 응답은 무시한다", () => {
     ensureUnreadOwner("u1");
     applyUnreadSnapshot("u1", snap({ a: 1 }));
     applyUnreadSnapshot("u1", snap({ a: 5 }));
-    assert.ok(getUnreadAlert("u1"));
+    assert.equal(getUnreadEvents("u1").length, 1);
     ensureUnreadOwner("u2");
     assert.equal(getUnreadSnapshot("u1"), null);
     assert.equal(getUnreadSnapshot("u2"), null);
-    assert.equal(getUnreadAlert("u2"), null);
+    assert.equal(getUnreadEvents("u1").length, 0);
+    assert.equal(getUnreadEvents("u2").length, 0);
     assert.equal(applyUnreadSnapshot("u1", snap({ z: 9 })), false);
     assert.equal(getUnreadSnapshot("u2"), null);
-    // 새 계정의 첫 스냅샷은 알림 없이 기준만
+    // 새 계정의 첫 스냅샷은 사건 없이 기준만
     applyUnreadSnapshot("u2", snap({ x: 4 }));
-    assert.equal(getUnreadAlert("u2"), null);
+    assert.equal(getUnreadEvents("u2").length, 0);
     assert.equal(getUnreadSnapshot("u2")?.total, 4);
     clearUnread("u2");
     assert.equal(getUnreadSnapshot("u2"), null);

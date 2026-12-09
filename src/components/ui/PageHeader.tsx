@@ -111,6 +111,7 @@ export function PageHeader({
         {/* 하단 탭바와 같이 fixed — 스크롤해도 탑바 버튼 유지 */}
         <div className="pointer-events-none fixed inset-x-0 top-0 z-[35] flex justify-center">
           <div
+            data-alert-anchor
             className="pointer-events-auto w-full max-w-[430px] border-b border-gray-200 bg-[#F9FAFB]/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-[#F9FAFB]/85"
             style={{ paddingTop: "env(safe-area-inset-top)" }}
           >
@@ -149,7 +150,7 @@ export function PageHeader({
   }
 
   return (
-    <header className="sticky top-0 z-20 -mx-4 mb-3 bg-[#F9FAFB]/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-[#F9FAFB]/85">
+    <header data-alert-anchor className="sticky top-0 z-20 -mx-4 mb-3 bg-[#F9FAFB]/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-[#F9FAFB]/85">
       <div
         className="flex items-center gap-2 border-b border-gray-200 py-2"
         style={{ paddingTop: "env(safe-area-inset-top)" }}

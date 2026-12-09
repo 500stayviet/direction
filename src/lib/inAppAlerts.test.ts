@@ -1,0 +1,238 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { deepLinkForMatchPair, deepLinkForShareAlert } from "./alertMessaging.ts";
+import { emptyExternalState, externalAlertHref, type ExternalAlertState } from "./externalMatchAlerts.ts";
+import type { AlertState } from "./teamAlerts.ts";
+import {
+  HISTORY_GRACE_MS,
+  HISTORY_MAX,
+  alertsHiddenOnPath,
+  canRecordShown,
+  buildInAppCandidates,
+  classifyGesture,
+  dismissHead,
+  loadShownHistory,
+  mergeQueue,
+  pruneHistory,
+  recordShown,
+  saveShownHistory,
+  type ChatEvent,
+  type InAppAlert,
+} from "./inAppAlerts.ts";
+
+const team = (p: Partial<AlertState> = {}): AlertState => ({
+  shareSeeded: { customers: true, properties: true, navi: true },
+  matchSeeded: true,
+  newMatchSeeded: true,
+  knownShare: { customers: [], properties: [], navi: [] },
+  unseenShare: { customers: [], properties: [], navi: [] },
+  knownMatch: [],
+  knownNewMatch: [],
+  unseenMatchCustomer: [],
+  unseenMatchProperty: [],
+  unseenNewMatchCustomer: [],
+  unseenNewMatchProperty: [],
+  alertSince: {},
+  preserveDemoMatchAlerts: false,
+  ...p,
+});
+const ext = (unseen: ExternalAlertState["unseen"] = []): ExternalAlertState => ({ ...emptyExternalState(), baselineDone: true, unseen });
+const NOW = 1_000_000;
+const build = (t: AlertState, e: ExternalAlertState, c: ChatEvent[] = []) => buildInAppCandidates({ team: t, external: e, chatEvents: c, now: NOW });
+const al = (id: string, href = `/x/${id}`): InAppAlert => ({ id, kind: "share", text: "t", href, since: 1 });
+
+describe("후보 생성", () => {
+  it("매칭·공유·협업·채팅이 각자 고유 ID와 정확한 기존 링크를 가진다", () => {
+    const list = build(
+      team({ unseenMatchCustomer: ["c1::p1"], unseenShare: { customers: ["c9"], properties: [], navi: [] } }),
+      ext([{ baseKind: "customer", baseId: "c2", publicId: "pub", key: "k1", since: 5 }]),
+      [{ id: "a1", threadId: "t1", added: 2, at: 7 }]
+    );
+    assert.equal(list.length, 4);
+    assert.equal(new Set(list.map((a) => a.id)).size, 4);
+    const hrefs = list.map((a) => a.href);
+    assert.ok(hrefs.includes(deepLinkForMatchPair("c1", "p1", "customer")));
+    assert.ok(hrefs.includes(deepLinkForShareAlert("customers", "c9")));
+    assert.ok(hrefs.includes(externalAlertHref({ baseKind: "customer", baseId: "c2", publicId: "pub" })));
+    assert.ok(hrefs.includes("/chat/t1"));
+    assert.equal(new Set(hrefs).size, 4);
+  });
+
+  it("같은 방의 여러 사건은 한 카드로 묶고 같은 링크는 한 번만", () => {
+    const list = build(team(), ext(), [
+      { id: "a3", threadId: "t1", added: 1, at: 9 },
+      { id: "a4", threadId: "t1", added: 2, at: 10 },
+      { id: "a5", threadId: "t2", added: 1, at: 11 },
+    ]);
+    assert.equal(list.length, 2);
+    const t1 = list.find((a) => a.href === "/chat/t1")!;
+    assert.deepEqual(t1.eventIds, ["a3", "a4"]);
+    assert.match(t1.text, /3건/);
+    const dup = build(team({ unseenShare: { customers: ["a", "a"], properties: [], navi: [] } }), ext());
+    assert.equal(dup.length, 1);
+  });
+
+  it("문구에 이름·주소·메시지 본문이 들어가지 않는다", () => {
+    const list = build(team({ unseenMatchCustomer: ["홍길동::서울시청"] }), ext());
+    for (const a of list) assert.ok(!/홍길동|서울시청/.test(a.text));
+  });
+
+  it("같은 대상이 사라졌다 다시 생기면(발생 시각이 다르면) 다른 ID", () => {
+    const a = build(team({ unseenShare: { customers: ["c"], properties: [], navi: [] }, alertSince: { "share:customers:c": 10 } }), ext());
+    const b = build(team({ unseenShare: { customers: ["c"], properties: [], navi: [] }, alertSince: { "share:customers:c": 20 } }), ext());
+    assert.notEqual(a[0].id, b[0].id);
+  });
+});
+
+describe("안정 ID·초기화 게이트", () => {
+  it("발생 시각이 없는 기존 알림도 재계산해도 ID 가 같다", () => {
+    const t = team({ unseenShare: { customers: ["c"], properties: [], navi: [] }, unseenMatchCustomer: ["c::p"] });
+    const a = buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: 1 });
+    const b = buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: 999 });
+    assert.deepEqual(a.map((x) => x.id).sort(), b.map((x) => x.id).sort());
+  });
+
+  it("초기화되지 않은 상태는 후보로 쓰지 않는다", () => {
+    const t = team({
+      matchSeeded: false,
+      newMatchSeeded: false,
+      shareSeeded: { customers: false, properties: false, navi: false },
+      unseenShare: { customers: ["c"], properties: [], navi: [] },
+      unseenMatchCustomer: ["c::p"],
+      unseenNewMatchProperty: ["c::p"],
+    });
+    assert.equal(build(t, { ...ext([{ baseKind: "customer", baseId: "c", publicId: "p", key: "k", since: 1 }]), baselineDone: false }).length, 0);
+  });
+
+  it("새로고침 뒤 채팅 사건 번호가 다시 시작해도 이전 표시 이력과 겹치지 않는다", () => {
+    const before = build(team(), ext(), [{ id: "m1a-1", threadId: "t", added: 1, at: 1 }])[0];
+    const after = build(team(), ext(), [{ id: "m9z-1", threadId: "t", added: 1, at: 2 }])[0];
+    assert.notEqual(before.id, after.id);
+    assert.equal(mergeQueue([], [after], new Set([before.id])).length, 1, "새 사건은 표시");
+    assert.equal(mergeQueue([], [before], new Set([before.id])).length, 0, "같은 사건은 재표시 안 함");
+  });
+});
+
+describe("큐", () => {
+  it("이미 보여 준 알림은 넣지 않고, 새 알림은 뒤에 합류하며 순서가 유지된다", () => {
+    let q = mergeQueue([], [al("a"), al("b")], new Set());
+    assert.deepEqual(q.map((x) => x.id), ["a", "b"]);
+    q = mergeQueue(q, [al("a"), al("b"), al("c")], new Set());
+    assert.deepEqual(q.map((x) => x.id), ["a", "b", "c"]);
+    q = mergeQueue(q, [al("a"), al("b"), al("c")], new Set(["c"]));
+    assert.deepEqual(q.map((x) => x.id), ["a", "b"]);
+    assert.deepEqual(mergeQueue([], [al("z")], new Set(["z"])), []);
+  });
+
+  it("같은 대상(링크)은 큐에 중복되지 않고, 다른 곳에서 해제된 대기 알림은 빠진다", () => {
+    const q = mergeQueue([al("a", "/same")], [al("a", "/same"), al("b", "/same")], new Set());
+    assert.deepEqual(q.map((x) => x.id), ["a"]);
+    assert.deepEqual(mergeQueue(q, [], new Set()), []);
+  });
+
+  it("내용이 같으면 같은 배열을 돌려준다", () => {
+    const q = mergeQueue([], [al("a")], new Set());
+    assert.equal(mergeQueue(q, [al("a")], new Set()), q);
+  });
+
+  it("맨 앞 카드만 끝내고 다음 카드가 이어진다(스와이프 뒤 오이동 없음)", () => {
+    const q = [al("a", "/a"), al("b", "/b")];
+    const next = dismissHead(q, "a");
+    assert.equal(next[0].href, "/b");
+    assert.equal(dismissHead(q, "b"), q, "맨 앞이 아니면 그대로");
+    // 자동 종료 후 새 알림 합류
+    const joined = mergeQueue(next, [al("b", "/b"), al("c", "/c")], new Set(["a"]));
+    assert.deepEqual(joined.map((x) => x.id), ["b", "c"]);
+  });
+
+  it("큐 길이를 제한하되 한도 밖 대기 후보는 앞 카드가 끝나면 다시 합류한다", () => {
+    const many = Array.from({ length: 50 }, (_, i) => al(`n${i}`));
+    let q = mergeQueue([], many, new Set());
+    assert.equal(q.length, 20);
+    const shown = new Set<string>();
+    const seen = new Set<string>();
+    while (q.length > 0) {
+      seen.add(q[0].id);
+      shown.add(q[0].id);
+      q = mergeQueue(dismissHead(q, q[0].id), many, shown);
+    }
+    assert.equal(seen.size, 50, "표시하지 않은 알림이 누락되지 않는다");
+  });
+
+  it("이미 표시한 알림은 정리된 뒤 같은 후보로 다시 들어오지 않는다", () => {
+    const shown = new Set(["a"]);
+    assert.deepEqual(mergeQueue([], [al("a"), al("b")], shown).map((x) => x.id), ["b"]);
+  });
+});
+
+describe("표시 이력", () => {
+  const mem = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  };
+
+  it("계정별로 저장·복원하고 망가진 값은 빈 이력으로 본다", () => {
+    const s = mem();
+    saveShownHistory("u1", { a: 1 }, s);
+    assert.deepEqual(loadShownHistory("u1", s), { a: 1 });
+    assert.deepEqual(loadShownHistory("u2", s), {});
+    s.setItem("realty_inapp_alert_shown_v1:u3", "{oops");
+    assert.deepEqual(loadShownHistory("u3", s), {});
+    s.setItem("realty_inapp_alert_shown_v1:u4", JSON.stringify({ a: "x", b: 2 }));
+    assert.deepEqual(loadShownHistory("u4", s), { b: 2 });
+    assert.deepEqual(loadShownHistory("u1", null), {});
+  });
+
+  it("기록은 한 번만, 정리는 사라진 알림 중 유예가 지난 것만", () => {
+    const h = recordShown({}, "a", 100);
+    assert.equal(recordShown(h, "a", 999), h);
+    const hist = { keep: 0, gone: 0, recentGone: NOW + HISTORY_GRACE_MS };
+    // 유예 안에서는 사라진 알림의 이력도 유지(동기화 지연으로 되살아나는 재표시 방지)
+    const within = pruneHistory({ gone: NOW }, new Set(), NOW + HISTORY_GRACE_MS - 1);
+    assert.deepEqual(Object.keys(within), ["gone"]);
+    const out2 = pruneHistory(hist, new Set(["keep"]), NOW + HISTORY_GRACE_MS + 1);
+    assert.deepEqual(Object.keys(out2), ["keep"].concat(Object.keys(out2).filter((k) => k === "recentGone")));
+    assert.equal(pruneHistory({ k: 0 }, new Set(["k"]), NOW * 10).k, 0, "존재하는 알림 이력은 유지");
+  });
+
+  it("상한을 넘으면 존재하지 않는 오래된 것부터 줄인다", () => {
+    const hist: Record<string, number> = {};
+    for (let i = 0; i < HISTORY_MAX + 10; i++) hist[`h${i}`] = NOW + i;
+    const out = pruneHistory(hist, new Set(["h0"]), NOW + 1);
+    assert.equal(Object.keys(out).length, HISTORY_MAX);
+    assert.ok("h0" in out);
+    assert.ok(!("h1" in out));
+  });
+});
+
+describe("제스처", () => {
+  it("짧은 탭은 이동, 위로 쓸기는 닫기, 끌다 놓기는 아무것도 안 함", () => {
+    assert.equal(classifyGesture({ dy: 0, elapsedMs: 80 }), "tap");
+    assert.equal(classifyGesture({ dy: -8, elapsedMs: 80 }), "tap");
+    assert.equal(classifyGesture({ dy: -40, elapsedMs: 300 }), "dismiss");
+    assert.equal(classifyGesture({ dy: -20, elapsedMs: 20 }), "dismiss", "빠른 쓸기");
+    assert.equal(classifyGesture({ dy: -20, elapsedMs: 600 }), "none");
+    assert.equal(classifyGesture({ dy: 30, elapsedMs: 100 }), "none");
+    assert.equal(classifyGesture({ dy: Number.NaN, elapsedMs: 100 }), "tap");
+    assert.equal(classifyGesture({ dy: -50, dx: 80, elapsedMs: 100 }), "none", "가로 우세는 닫기 아님");
+    assert.equal(classifyGesture({ dy: -2, dx: 40, elapsedMs: 100 }), "none", "가로 끌기는 탭 아님");
+    assert.equal(classifyGesture({ dy: -50, dx: 6, elapsedMs: 100 }), "dismiss");
+    assert.equal(classifyGesture({ dy: 2, dx: 3, elapsedMs: 100 }), "tap");
+  });
+});
+
+describe("표시 화면", () => {
+  it("관리자·로그인·가입에서는 숨긴다", () => {
+    for (const p of ["/admin", "/admin/users", "/login", "/signup"]) assert.equal(alertsHiddenOnPath(p), true, p);
+    for (const p of ["/", "/chat", "/chat/t1", "/customers/c1", "/adminx"]) assert.equal(alertsHiddenOnPath(p), false, p);
+  });
+});
+
+describe("표시 기록 조건", () => {
+  const ok = { hasHead: true, mounted: true, hiddenPath: false, docVisible: true, headerMeasured: true };
+  it("카드가 실제로 그려진 상태에서만 기록한다", () => {
+    assert.equal(canRecordShown(ok), true);
+    for (const k of ["hasHead", "mounted", "docVisible", "headerMeasured"] as const) assert.equal(canRecordShown({ ...ok, [k]: false }), false, k);
+    assert.equal(canRecordShown({ ...ok, hiddenPath: true }), false);
+  });
+});
