@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import webpush from "web-push";
 import {
   deepLinkForMatchPair,
@@ -17,6 +18,11 @@ export type PushSubscriptionRow = {
 };
 
 let configured = false;
+
+/** 알림의 계정 귀속 키 — userId 의 SHA-256 앞 16자(클라이언트 pushAccountKey 와 같은 값). 원본 ID·상대 정보는 싣지 않는다. */
+export function pushAccountKey(userId: string): string {
+  return createHash("sha256").update(userId).digest("hex").slice(0, 16);
+}
 
 /** 푸시에는 같은 서비스의 안전한 상대 경로만 싣는다(origin 은 클라이언트가 자기 것으로 해석). */
 function pushPath(path: string): string {
@@ -50,6 +56,8 @@ export async function sendMatchWebPush(input: {
   customerId: string;
   propertyId: string;
   side?: "customer" | "property";
+  /** 수신 계정 — 알림에 해시 키로만 귀속한다 */
+  userId?: string;
   /** 호환용 — 더 이상 링크에 쓰지 않는다 */
   origin?: string;
 }): Promise<boolean> {
@@ -68,6 +76,7 @@ export async function sendMatchWebPush(input: {
     }),
     url: pushPath(path),
     tag: `${input.kind}:${input.customerId}::${input.propertyId}`,
+    ...(input.userId ? { account: pushAccountKey(input.userId) } : {}),
   });
 
   try {
@@ -96,6 +105,8 @@ export async function sendShareWebPush(input: {
   tab: "customers" | "properties" | "navi";
   entityId: string;
   label: string;
+  /** 수신 계정 — 알림에 해시 키로만 귀속한다 */
+  userId?: string;
   /** 호환용 — 더 이상 링크에 쓰지 않는다 */
   origin?: string;
 }): Promise<boolean> {
@@ -107,6 +118,7 @@ export async function sendShareWebPush(input: {
     body: formatShareAlertBody(input.label),
     url: pushPath(path),
     tag: `share:${input.tab}:${input.entityId}`,
+    ...(input.userId ? { account: pushAccountKey(input.userId) } : {}),
   });
 
   try {

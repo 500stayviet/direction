@@ -1,5 +1,6 @@
 "use client";
 
+import { homeShareView, shareViewHref } from "@/lib/networkShare";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -17,7 +18,7 @@ import {
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { useCustomersList } from "@/hooks/useEntityList";
 import { findCustomerBySamePhone } from "@/lib/duplicateEntity";
-import { classifyShareTab, shareTabHref, type ShareTab } from "@/lib/networkShare";
+
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { touchRecentCustomer, upsertCustomer } from "@/lib/storage";
 import type { Customer, User } from "@/lib/types";
@@ -26,7 +27,8 @@ export default function NewCustomerPage() {
   const router = useRouter();
   const [cancelNonce, setCancelNonce] = useState(0);
   const [savedOpen, setSavedOpen] = useState(false);
-  const [savedTab, setSavedTab] = useState<ShareTab>("private");
+  /** 저장된 공유 상태에 맞는 목록 탭 주소 */
+  const [savedHref, setSavedHref] = useState("/customers");
   const [saving, setSaving] = useState(false);
   /** 검증을 마친 저장 대기 스냅샷 — 있으면 공유 범위 모달이 열린다. 취소하면 해제하고 초안은 그대로 둔다 */
   const [pending, setPending] = useState<Customer | null>(null);
@@ -64,11 +66,8 @@ export default function NewCustomerPage() {
       networkShared: choice.networkShared,
     };
     setSaving(true);
-    let actual: Customer = saved;
     try {
-      const list = await upsertCustomer(saved);
-      // 요청값이 아닌 실제 DB 반영 상태(반환 목록의 해당 ID)로 이동 탭을 정한다
-      actual = list.find((c) => c.id === saved.id) ?? saved;
+      await upsertCustomer(saved); // 저장 뒤에는 저장된 공유 상태에 맞는 탭으로 이동한다
     } catch (e) {
       // 모달과 선택을 유지해 같은 입력으로 재시도할 수 있게 한다
       alert(e instanceof Error ? e.message : "고객 저장에 실패했습니다.");
@@ -81,9 +80,9 @@ export default function NewCustomerPage() {
     } catch {
       /* ignore */
     }
-    setSavedTab(classifyShareTab(actual));
     setPending(null);
     setSaving(false);
+    setSavedHref(shareViewHref("/customers", homeShareView(saved)));
     setSavedOpen(true);
   };
 
@@ -149,7 +148,7 @@ export default function NewCustomerPage() {
         message="등록이 완료되었습니다"
         onClose={() => {
           setSavedOpen(false);
-          router.replace(shareTabHref("/customers", savedTab));
+          router.replace(savedHref); // 저장된 공유 상태에 맞는 탭으로 이동
         }}
       />
     </main>

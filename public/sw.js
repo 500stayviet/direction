@@ -73,10 +73,14 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/icon-192.png?v=20260823d",
-      badge: "/icon-192.png?v=20260823d",
+      badge: "/notification-badge-96.png?v=20260823f", // 투명 단색 — 상태 표시줄 마스킹용
       tag: payload.tag,
       // 상대 경로로 정규화해 저장 — 이전 절대 링크도 같은 서비스일 때만 경로로 바뀐다
-      data: { url: normalizePath(payload.url) },
+      // account: 수신 계정의 해시 키(16자 hex)만 허용 — 앱이 확인 완료한 알림을 같은 계정에서만 정리하는 데 쓴다
+      data: {
+        url: normalizePath(payload.url),
+        ...(typeof payload.account === "string" && /^[0-9a-f]{16}$/.test(payload.account) ? { account: payload.account } : {}),
+      },
     })
   );
 });

@@ -56,6 +56,7 @@ export function PropertyUnitAddressField({
   const [hoText, setHoText] = useState(current.ho);
   const [floorExplicit, setFloorExplicit] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [textKeyboardOn, setTextKeyboardOn] = useState(false);
 
   // 외부(붙여넣기·인테이크)가 buildingName·roomNo 를 바꾼 경우 구조 값으로 반영
   const composed = composeUnitAddress(current);
@@ -129,6 +130,45 @@ export function PropertyUnitAddressField({
     </div>
   );
 
+  // 영문(A/B동·문자 호)이 이미 있으면 문자 키패드, 아니면 기본 숫자 키패드 — 사용자가 직접 전환할 수도 있다
+  const hasLetters = /[A-Za-z가-힣]/.test(`${current.dong}${hoText}`);
+  const textKeyboard = textKeyboardOn || hasLetters;
+  const kbMode = textKeyboard ? "text" : "numeric";
+  const single = current.dongMode === "single";
+
+  const dongHeading = heading(
+    "동",
+    <SideCheck
+      label="동 없음"
+      checked={single}
+      onChange={(on) =>
+        patch(on ? { dongMode: "single", dong: "" } : { dongMode: "dong" })
+      }
+    />,
+    Boolean(dongError) && !single
+  );
+
+  const hoBlock = (
+    <div className="min-w-0 space-y-1.5">
+      {heading(
+        "호",
+        <SideCheck
+          label="지하"
+          checked={current.floorKind === "basement"}
+          onChange={(on) => setFloor(on ? "basement" : "above")}
+        />
+      )}
+      <Input
+        label=""
+        aria-label="호"
+        inputMode={kbMode}
+        value={hoText}
+        onChange={(e) => onHoChange(e.target.value)}
+        placeholder="예) 101 또는 A"
+      />
+    </div>
+  );
+
   return (
     <div className="min-w-0 space-y-3">
       <div className="space-y-1.5">
@@ -153,62 +193,56 @@ export function PropertyUnitAddressField({
         )}
       </div>
 
-      <div className="space-y-1.5">
-        {heading(
-          "동",
-          <SideCheck
-            label="동 없음"
-            checked={current.dongMode === "single"}
-            onChange={(on) =>
-              patch(on ? { dongMode: "single", dong: "" } : { dongMode: "dong" })
-            }
-          />,
-          Boolean(dongError) && current.dongMode !== "single"
-        )}
-        {current.dongMode !== "single" && (
-          <Input
-            label=""
-            aria-label="동"
-            value={current.dong}
-            onChange={(e) =>
-              patch({ dongMode: "dong", dong: normalizeDongId(e.target.value) })
-            }
-            placeholder="예) 101 또는 A"
-            invalid={Boolean(dongError)}
-          />
-        )}
-        {current.dongMode === "unset" && (
-          <p className="text-[12px] font-semibold text-amber-700">
-            가져온 주소에서 동을 확인하지 못했어요. 단일 건물이면 `동 없음`을 체크하고, 아니면 동을 입력해 주세요.
-          </p>
-        )}
-        {dongError && current.dongMode !== "dong" ? (
-          <p className="text-[12px] font-semibold text-red-500">{dongError}</p>
-        ) : null}
-      </div>
+      {single ? (
+        // 동 없음 — 동 입력은 숨기고(해제는 제목 줄 체크로) 호를 전폭으로 넓힌다
+        <div className="space-y-3">
+          <div className="space-y-1.5">{dongHeading}</div>
+          {hoBlock}
+        </div>
+      ) : (
+        // 동·호 동일 폭 한 줄
+        <div className="grid grid-cols-2 items-start gap-2">
+          <div className="min-w-0 space-y-1.5">
+            {dongHeading}
+            <Input
+              label=""
+              aria-label="동"
+              inputMode={kbMode}
+              value={current.dong}
+              onChange={(e) =>
+                patch({ dongMode: "dong", dong: normalizeDongId(e.target.value) })
+              }
+              placeholder="예) 101 또는 A"
+              invalid={Boolean(dongError)}
+            />
+          </div>
+          {hoBlock}
+        </div>
+      )}
 
-      <div className="space-y-1.5">
-        {heading(
-          "호",
-          <SideCheck
-            label="지하"
-            checked={current.floorKind === "basement"}
-            onChange={(on) => setFloor(on ? "basement" : "above")}
-          />
-        )}
-        <Input
-          label=""
-          aria-label="호"
-          value={hoText}
-          onChange={(e) => onHoChange(e.target.value)}
-          placeholder="예) 101 또는 A (없으면 비워 두세요)"
-        />
-        {conflict || current.floorConflict ? (
-          <p className="text-[12px] font-semibold text-red-500">
-            입력한 호에 지하 표기가 있어요. `지하` 체크와 호 입력을 맞춰 주세요.
-          </p>
-        ) : null}
-      </div>
+      {current.dongMode === "unset" && (
+        <p className="text-[12px] font-semibold text-amber-700">
+          가져온 주소에서 동을 확인하지 못했어요. 단일 건물이면 `동 없음`을 체크하고, 아니면 동을 입력해 주세요.
+        </p>
+      )}
+      {dongError && current.dongMode !== "dong" ? (
+        <p className="text-[12px] font-semibold text-red-500">{dongError}</p>
+      ) : null}
+      {conflict || current.floorConflict ? (
+        <p className="text-[12px] font-semibold text-red-500">
+          입력한 호에 지하 표기가 있어요. `지하` 체크와 호 입력을 맞춰 주세요.
+        </p>
+      ) : null}
+
+      {!hasLetters ? (
+        <button
+          type="button"
+          onClick={() => setTextKeyboardOn((v) => !v)}
+          className="min-h-[36px] text-[12px] font-semibold text-[#3182F6] underline underline-offset-2"
+        >
+          {textKeyboardOn ? "숫자 키보드로 전환" : "A·B동, 문자 호는 문자 키보드로 전환"}
+        </button>
+      ) : null}
     </div>
   );
 }

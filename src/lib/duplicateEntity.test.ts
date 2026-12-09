@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildPropertyListEntries,
+  listEntriesContain,
   findDuplicateProperty,
   findPropertyBySameAddressRoom,
   findPropertyBySameUnit,
@@ -14,7 +16,8 @@ import type { ListedProperty, PropertyUnitAddress } from "./types";
 const ADDR = "서울 강남구 역삼동 123-4";
 
 function unit(over: Partial<PropertyUnitAddress> = {}): PropertyUnitAddress {
-  return { ...defaultUnitAddress(), ho: "101", ...over };
+  // 단일 건물(동 없음) 기준 — 신규 기본값은 동 입력 상태이므로 명시한다
+  return { ...defaultUnitAddress(), dongMode: "single", ho: "101", ...over };
 }
 
 function listed(
@@ -157,5 +160,73 @@ describe("groupTeamOnlyBySameUnit", () => {
       findPropertyBySameUnit(ADDR, unit(), [listed("land", { roomType: "토지", unitAddress: unit() })]),
       undefined
     );
+  });
+});
+
+describe("전체·팀 필터 목록 항목(8-17)", () => {
+  const u = (id: string, over: Record<string, unknown> = {}) =>
+    listed(id, { workspaceShared: true, networkShared: false, unitAddress: unit(), ...over });
+  const all = () => true;
+
+  it("팀만 공유 같은 호실은 첫 구성원 위치에 한 번만 묶이고 순서를 보존한다", () => {
+    const list = [u("a"), listed("x", { unitAddress: unit({ ho: "999" }) }), u("b")];
+    const out = buildPropertyListEntries(list, all);
+    assert.deepEqual(out.map((e) => (e.kind === "group" ? `g:${e.items.map((i) => i.id).join("+")}` : e.property.id)), ["g:a+b", "x"]);
+  });
+
+  it("협업 ON 원본은 같은 호실이어도 임의로 합치지 않는다", () => {
+    const list = [u("a"), u("b", { networkShared: true }), u("c")];
+    const out = buildPropertyListEntries(list, all);
+    const ids = out.map((e) => (e.kind === "group" ? `g:${e.items.map((i) => i.id).join("+")}` : e.property.id));
+    assert.deepEqual(ids, ["g:a+c", "b"]);
+  });
+
+  it("같은 원본은 한 번만 나온다", () => {
+    const out = buildPropertyListEntries([u("a"), u("a")], all);
+    assert.equal(out.length, 1);
+  });
+
+  it("묶음은 구성원 하나라도 검색에 맞으면 보이고, 개별은 자신이 맞아야 한다", () => {
+    const list = [u("a"), u("b"), listed("x", { unitAddress: unit({ ho: "999" }) })];
+    const onlyB = (p: ListedProperty) => p.id === "b";
+    const out = buildPropertyListEntries(list, onlyB);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].kind, "group");
+    assert.equal(buildPropertyListEntries(list, (p) => p.id === "x").length, 1);
+  });
+
+  it("묶음 옵션을 끄면(공유·비공유 필터) 모두 개별 카드", () => {
+    const out = buildPropertyListEntries([u("a"), u("b")], all, { group: false });
+    assert.deepEqual(out.map((e) => e.kind), ["single", "single"]);
+  });
+});
+
+describe("알림 대상 표시 여부(묶음 포함, 8-17 보완)", () => {
+  const u = (id: string, over: Record<string, unknown> = {}) =>
+    listed(id, { workspaceShared: true, networkShared: false, unitAddress: unit(), ...over });
+
+  it("단일 카드·묶음 구성원 모두 원본 ID 로 찾는다", () => {
+    const list = [u("a"), u("b"), listed("x", { unitAddress: unit({ ho: "999" }) })];
+    const entries = buildPropertyListEntries(list, () => true);
+    assert.equal(listEntriesContain(entries, "a"), true); // 묶음 첫 구성원
+    assert.equal(listEntriesContain(entries, "b"), true); // 묶음 두 번째 구성원(별도 카드 아님)
+    assert.equal(listEntriesContain(entries, "x"), true);
+    assert.equal(listEntriesContain(entries, "zzz"), false);
+  });
+
+  it("검색이 묶음 구성원 모두를 가리면 대상은 보이지 않고, 한 명이라도 맞으면 보인다", () => {
+    const list = [u("a"), u("b")];
+    const none = buildPropertyListEntries(list, () => false);
+    assert.equal(listEntriesContain(none, "a"), false);
+    assert.equal(listEntriesContain(none, "b"), false);
+    const onlyA = buildPropertyListEntries(list, (p) => p.id === "a");
+    assert.equal(listEntriesContain(onlyA, "b"), true); // 묶음 카드가 보이므로 b 위치도 존재
+  });
+
+  it("협업 ON 원본은 묶음이 아닌 개별 카드로 찾는다", () => {
+    const list = [u("a"), u("b", { networkShared: true }), u("c")];
+    const entries = buildPropertyListEntries(list, () => true);
+    assert.equal(listEntriesContain(entries, "b"), true);
+    assert.equal(buildPropertyListEntries(list, (p) => p.id === "b").length, 1);
   });
 });

@@ -1043,7 +1043,7 @@ describe("구조 주소 — 자동 입력→확인→저장", () => {
   });
 
   it("사용자가 확정한 구조 값은 같은 표시 문자열이면 다시 만들지 않는다", () => {
-    const unit: PropertyUnitAddress = { ...defaultUnitAddress(), ho: "101" };
+    const unit: PropertyUnitAddress = { ...defaultUnitAddress(), dongMode: "single", ho: "101" };
     const c = composeUnitAddress(unit);
     const p = { ...base(), ...c, unitAddress: unit };
     assert.equal(syncUnitAddress(p), p);
@@ -1078,6 +1078,7 @@ describe("구조 주소 — 자동 입력→확인→저장", () => {
     assert.equal(parsed.conflict, true);
     const conflicted: PropertyUnitAddress = {
       ...defaultUnitAddress(),
+      dongMode: "single",
       ho: parsed.ho,
       floorKind: "above",
       floorConflict: true,

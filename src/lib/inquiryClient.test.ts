@@ -2,6 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   EMPTY_READ_VIEW,
+  INQUIRY_GUIDE_TEXT,
+  INQUIRY_PLACEHOLDER,
+  INQUIRY_RETENTION_TEXT,
+  inquiryGuide,
+  retentionNoticeEnabled,
   canDispatchSend,
   canStartSend,
   hasFailedOutbox,
@@ -26,6 +31,9 @@ import {
   phoneStatus,
   readCheckIds,
   readDotState,
+  readDotClassName,
+  READ_DOT_SIZE_PX,
+  READ_DOT_LABEL,
   replyReminderDueAt,
   shouldShowReplyReminder,
   validReadStatuses,
@@ -245,7 +253,7 @@ describe("거래 종료·보관 UI(8-10)", () => {
   it("안내·입력 예시 문구와 30일 보관 문구는 스위치가 켜질 때만 붙는다(기본 OFF)", () => {
     assert.equal(INQUIRY_GUIDE_TEXT, "간단한 거래 문의는 채팅으로, 자세한 협의는 전화로 진행해 주세요.");
     assert.equal(INQUIRY_RETENTION_TEXT, "대화 내용은 원칙적으로 작성일로부터 30일 후 삭제됩니다.");
-    assert.equal(INQUIRY_PLACEHOLDER, "거래 가능 여부, 금액 협의 등을 문의해 보세요.");
+    assert.equal(INQUIRY_PLACEHOLDER, "문의 내용을 입력하세요.");
     assert.equal(inquiryGuide(false), INQUIRY_GUIDE_TEXT);
     assert.equal(inquiryGuide(true), `${INQUIRY_GUIDE_TEXT} ${INQUIRY_RETENTION_TEXT}`);
     for (const v of [undefined, null, "", "false", "1", "TRUE"]) assert.equal(retentionNoticeEnabled(v), false, String(v));
@@ -704,5 +712,66 @@ describe("전송·재전송 공통 조건(8-15 보완)", () => {
     const failed = outboxFail(outboxAdd([], "req-aaaaaaaa", "문의"), "req-aaaaaaaa", "x");
     assert.equal(canStartSend(false, failed), false);
     assert.equal(canDispatchSend(ok), true);
+  });
+});
+
+describe("채팅 표시·안내(8-18)", () => {
+  it("입력 placeholder 는 짧은 문구, 긴 상담 안내를 넣지 않는다", () => {
+    assert.equal(INQUIRY_PLACEHOLDER, "문의 내용을 입력하세요.");
+    assert.ok(INQUIRY_PLACEHOLDER.length <= 20);
+  });
+
+  it("공개 안내 문구와 30일 보관 문구·환경변수 스위치는 그대로다", () => {
+    assert.equal(INQUIRY_GUIDE_TEXT, "간단한 거래 문의는 채팅으로, 자세한 협의는 전화로 진행해 주세요.");
+    assert.equal(INQUIRY_RETENTION_TEXT, "대화 내용은 원칙적으로 작성일로부터 30일 후 삭제됩니다.");
+    assert.equal(retentionNoticeEnabled(undefined), false);
+    assert.equal(retentionNoticeEnabled("true"), true);
+    assert.equal(inquiryGuide(false), INQUIRY_GUIDE_TEXT);
+    assert.equal(inquiryGuide(true), `${INQUIRY_GUIDE_TEXT} ${INQUIRY_RETENTION_TEXT}`);
+  });
+});
+
+describe("읽음 점 표시(8-18 보완)", () => {
+  const states = ["checking", "unread", "read", "unknown"] as const;
+
+  it("상태별 클래스가 서로 달라 구분되고 크기는 10px", () => {
+    const set = new Set(states.map((st) => readDotClassName(st)));
+    assert.equal(set.size, 4);
+    assert.equal(READ_DOT_SIZE_PX, 10);
+    for (const st of states) assert.ok(readDotClassName(st).includes("h-2.5 w-2.5"), st);
+  });
+
+  it("확인 중은 은은한 펄스(움직임 줄이기 시 정지)와 보이는 회색, 투명 배경이 아니다", () => {
+    const c = readDotClassName("checking");
+    assert.ok(c.includes("bg-gray-200"));
+    assert.ok(c.includes("animate-pulse") && c.includes("motion-reduce:animate-none"));
+    assert.ok(!c.includes("bg-transparent"));
+  });
+
+  it("미읽음은 회색, 읽음은 초록, 조회 실패는 앰버 테두리로 구분(미읽음으로 단정하지 않음)", () => {
+    assert.ok(readDotClassName("unread").includes("bg-gray-300"));
+    assert.ok(readDotClassName("read").includes("bg-emerald-400"));
+    const u = readDotClassName("unknown");
+    assert.ok(u.includes("border-amber-300") && !u.includes("bg-gray-300") && !u.includes("bg-emerald-400"));
+    assert.ok(!u.includes("animate-pulse"));
+  });
+
+  it("지연→정상→실패→읽음 전이: 확정 초록은 이후 오류·재조회에도 유지", () => {
+    let v = EMPTY_READ_VIEW;
+    assert.equal(readDotState(v, "M1"), "checking"); // 서버 전송 성공 직후(조회 전)
+    v = applyReadCheck(v, [{ messageId: "m1", read: false }]);
+    assert.equal(readDotState(v, "m1"), "unread");
+    v = markReadCheckFailed(v);
+    assert.equal(readDotState(v, "m1"), "unknown"); // 실패는 미읽음으로 단정하지 않음
+    v = applyReadCheck(v, [{ messageId: "m1", read: true }]);
+    assert.equal(readDotState(v, "m1"), "read");
+    v = markReadCheckFailed(v);
+    assert.equal(readDotState(v, "m1"), "read"); // 확정 읽음 유지
+    assert.equal(readDotState(v, "m2"), "unknown");
+  });
+
+  it("접근성 이름은 상태마다 다르고 확인 중은 '확인 중'을 포함", () => {
+    assert.equal(new Set(states.map((st) => READ_DOT_LABEL[st])).size, 4);
+    assert.ok(READ_DOT_LABEL.checking.includes("확인 중"));
   });
 });

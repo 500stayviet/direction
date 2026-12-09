@@ -4,6 +4,7 @@ import {
   composeRestAddress,
   composeUnitAddress,
   defaultUnitAddress,
+  unitAddressHasContent,
   normalizeDongId,
   normalizeHoInput,
   parseUnitFromFree,
@@ -174,7 +175,9 @@ describe("구조화 주소", () => {
   it("동 입력을 연 채 비었거나 동이 미확인이면 단일 건물로 저장하지 않는다", () => {
     const base = defaultUnitAddress();
     assert.equal(validateUnitAddress(undefined), null);
-    assert.equal(validateUnitAddress(base), null);
+    // 신규 기본값은 동 입력 상태 — 동을 넣거나 `동 없음`을 직접 선택해야 한다
+    assert.ok(validateUnitAddress(base));
+    assert.equal(validateUnitAddress({ ...base, dongMode: "single" }), null);
     assert.ok(validateUnitAddress({ ...base, dongMode: "dong", dong: "" }));
     assert.ok(validateUnitAddress({ ...base, dongMode: "unset" }));
     assert.equal(
@@ -184,10 +187,61 @@ describe("구조화 주소", () => {
   });
 
   it("지상/지하 충돌 상태는 저장 검증에서 막는다", () => {
-    const unit = { ...defaultUnitAddress(), ho: "101", floorConflict: true };
+    const unit = { ...defaultUnitAddress(), dongMode: "single" as const, ho: "101", floorConflict: true };
     assert.ok(validateUnitAddress(unit));
     assert.equal(validateUnitAddress({ ...unit, floorConflict: false }), null);
     assert.ok(validateUnitAddress(undefined, { required: true }));
     assert.equal(validateUnitAddress(undefined), null);
+  });
+});
+
+describe("신규 주소 기본값(8-16)", () => {
+  it("건물명 없음 OFF·동 없음 OFF(동 입력)·호 지상, 호는 빈 값", () => {
+    const d = defaultUnitAddress();
+    assert.equal(d.buildingNameNone, false);
+    assert.equal(d.dongMode, "dong");
+    assert.equal(d.floorKind, "above");
+    assert.equal(d.ho, "");
+    assert.equal(d.dong, "");
+    assert.deepEqual(composeUnitAddress(d), { buildingName: "", roomNo: "" });
+  });
+
+  it("건물명·호는 선택 입력 — 동 없음만 고르면 저장 가능", () => {
+    const d = { ...defaultUnitAddress(), dongMode: "single" as const };
+    assert.equal(validateUnitAddress(d), null);
+    assert.equal(validateUnitAddress({ ...defaultUnitAddress(), dong: "101" }), null);
+  });
+
+  it("빈 기본 구조는 입력값으로 오인하지 않고, 실제 값·미확인·지하·충돌은 값으로 본다", () => {
+    assert.equal(unitAddressHasContent(undefined), false);
+    assert.equal(unitAddressHasContent(defaultUnitAddress()), false);
+    assert.equal(unitAddressHasContent({ ...defaultUnitAddress(), buildingNameNone: true, dongMode: "single" }), false); // 토글만
+    assert.equal(unitAddressHasContent({ ...defaultUnitAddress(), ho: "101" }), true);
+    assert.equal(unitAddressHasContent({ ...defaultUnitAddress(), buildingName: "힐스" }), true);
+    assert.equal(unitAddressHasContent({ ...defaultUnitAddress(), dong: "A" }), true);
+    assert.equal(unitAddressHasContent({ ...defaultUnitAddress(), dongMode: "unset" }), true);
+    assert.equal(unitAddressHasContent({ ...defaultUnitAddress(), floorKind: "basement" }), true);
+    assert.equal(unitAddressHasContent({ ...defaultUnitAddress(), floorConflict: true }), true);
+  });
+
+  it("기존·인테이크 자유 입력 파싱은 이전 동작 유지(호실 없으면 단일 건물, 동 모르면 unset)", () => {
+    const none = parseUnitFromFree("", "");
+    assert.equal(none.dongMode, "single");
+    assert.equal(none.buildingNameNone, true);
+    assert.equal(parseUnitFromFree("힐스", "").buildingNameNone, false);
+    assert.equal(parseUnitFromFree("힐스", "1202호").dongMode, "unset");
+    const withDong = parseUnitFromFree("힐스", "101동 1202호");
+    assert.equal(withDong.dongMode, "dong");
+    assert.equal(withDong.dong, "101");
+    assert.equal(withDong.ho, "1202");
+  });
+
+  it("동·호는 문자열로 유지되고 문자 동·호·지하 표기를 정규화한다", () => {
+    assert.equal(normalizeDongId("a동"), "A");
+    assert.equal(normalizeHoInput("B101호", "above").ho, "101");
+    assert.equal(normalizeHoInput("B101호", "above").floorKind, "basement");
+    assert.equal(normalizeHoInput("a-2", "above").ho, "A-2");
+    assert.equal(typeof normalizeHoInput("0101", "above").ho, "string");
+    assert.equal(normalizeHoInput("0101", "above").ho, "0101"); // 선행 0 유지
   });
 });

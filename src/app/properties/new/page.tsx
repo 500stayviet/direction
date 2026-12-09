@@ -1,5 +1,6 @@
 "use client";
 
+import { homeShareView, shareViewHref } from "@/lib/networkShare";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -17,7 +18,7 @@ import {
   NetworkShareConfirmModal,
   type ShareChoice,
 } from "@/components/NetworkShareConfirmModal";
-import { classifyShareTab, shareTabHref, type ShareTab } from "@/lib/networkShare";
+
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { createEmptyProperty } from "@/lib/constants";
@@ -46,9 +47,10 @@ export default function NewPropertyPage() {
   const [warnOpen, setWarnOpen] = useState(false);
   const [warnMessage, setWarnMessage] = useState("");
   const [savedOpen, setSavedOpen] = useState(false);
+  /** 저장된 공유 상태에 맞는 목록 탭 주소 */
+  const [savedHref, setSavedHref] = useState("/properties");
   /** 검증을 마친 저장 대기 스냅샷 — 있으면 공유 범위 모달이 열린다. 취소하면 해제하고 초안은 그대로 둔다 */
   const [shareSnapshot, setShareSnapshot] = useState<PropertyWithUnit | null>(null);
-  const [savedTab, setSavedTab] = useState<ShareTab>("private");
   const [formOpen, setFormOpen] = useState(false);
   const [agent, setAgent] = useState<User | null>(() => peekCurrentUser());
   const hasTeam = useHasTeam();
@@ -79,10 +81,9 @@ export default function NewPropertyPage() {
     };
     setSaving(true);
     try {
-      const list = await upsertListedProperty(saved);
-      // 요청값이 아닌 실제 DB 반영 상태(반환 목록의 해당 ID)로 이동 탭을 정한다
-      setSavedTab(classifyShareTab(list.find((p) => p.id === saved.id) ?? saved));
+      await upsertListedProperty(saved); // 저장 뒤에는 저장된 공유 상태에 맞는 탭으로 이동한다
       setShareSnapshot(null);
+      setSavedHref(shareViewHref("/properties", homeShareView(saved)));
       setSavedOpen(true);
     } catch (err) {
       // 모달과 선택을 유지해 같은 입력으로 재시도할 수 있게 한다
@@ -256,7 +257,7 @@ export default function NewPropertyPage() {
         message="등록이 완료되었습니다"
         onClose={() => {
           setSavedOpen(false);
-          router.replace(shareTabHref("/properties", savedTab));
+          router.replace(savedHref); // 저장된 공유 상태에 맞는 탭으로 이동
         }}
       />
     </main>

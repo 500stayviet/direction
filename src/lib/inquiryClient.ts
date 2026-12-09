@@ -401,6 +401,28 @@ export function readDotState(view: ReadView, messageId: string): ReadDotState {
   return view.checked.has(id) ? "unread" : "checking";
 }
 
+/** 점 크기(px) — 파란 말풍선 위에서도 PC·모바일 모두 보이도록 10px */
+export const READ_DOT_SIZE_PX = 10;
+
+/**
+ * 파란 말풍선(#3182F6) 위 읽음 점 스타일 — 상태마다 모양·색이 달라 구분된다.
+ * checking=은은히 깜빡이는 연회색(미확정, 미읽음으로 단정하지 않음), unread=회색, read=초록(확정),
+ * unknown=앰버 빈 원(조회 실패 — 미읽음으로 단정하지 않음). 투명 배경 점은 없다(unknown 은 굵은 테두리).
+ */
+export function readDotClassName(state: ReadDotState): string {
+  const base = "inline-block h-2.5 w-2.5 shrink-0 rounded-full";
+  switch (state) {
+    case "read":
+      return `${base} bg-emerald-400 ring-1 ring-white/80`;
+    case "unread":
+      return `${base} bg-gray-300 ring-1 ring-white/80`;
+    case "checking":
+      return `${base} bg-gray-200 ring-1 ring-white/60 animate-pulse motion-reduce:animate-none`;
+    default:
+      return `${base} border-2 border-amber-300 bg-blue-600/40`;
+  }
+}
+
 export const READ_DOT_LABEL: Record<ReadDotState, string> = {
   read: "상대가 확인했어요",
   unread: "상대가 아직 확인하지 않았어요",
@@ -562,6 +584,22 @@ export function mergeMessages(existing: InquiryMessage[], incoming: InquiryMessa
   if (add.length === 0) return existing;
   return [...existing, ...add].sort(compareMessageKey);
 }
+/**
+ * 재진입 첫 최신 조회 결과와 캐시를 합친다 — 빈틈·중복 없이.
+ * 최신 페이지와 캐시가 겹칠 때만(연속 구간 보장) 병합하고 캐시의 확정 커서를 유지한다.
+ * 겹치지 않거나 캐시가 잘렸거나 서버에 더 이전이 없으면 최신 페이지와 서버 커서만 쓴다(커서를 만들어 내지 않는다).
+ */
+export function reconcileLatest(
+  cached: { messages: InquiryMessage[]; olderCursor: string | null; olderKnown: boolean },
+  latest: { messages: InquiryMessage[]; olderCursor: string | null; hasMore: boolean }
+): { messages: InquiryMessage[]; olderCursor: string | null } {
+  const fromServer = { messages: latest.messages, olderCursor: latest.hasMore ? latest.olderCursor : null };
+  if (!latest.hasMore || cached.messages.length === 0 || !cached.olderKnown) return fromServer;
+  const have = new Set(cached.messages.map((m) => m.id));
+  if (!latest.messages.some((m) => have.has(m.id))) return fromServer;
+  return { messages: mergeMessages(cached.messages, latest.messages), olderCursor: cached.olderCursor };
+}
+
 export const appendMessages = mergeMessages;
 export const prependMessages = mergeMessages;
 
@@ -711,7 +749,7 @@ export function formatChatTime(iso: string, now: Date = new Date()): string {
 
 export const INQUIRY_GUIDE_TEXT = "간단한 거래 문의는 채팅으로, 자세한 협의는 전화로 진행해 주세요.";
 export const INQUIRY_RETENTION_TEXT = "대화 내용은 원칙적으로 작성일로부터 30일 후 삭제됩니다.";
-export const INQUIRY_PLACEHOLDER = "거래 가능 여부, 금액 협의 등을 문의해 보세요.";
+export const INQUIRY_PLACEHOLDER = "문의 내용을 입력하세요.";
 export const INQUIRY_CLOSED_TEXT = "거래가 종료된 대화예요. 지난 대화는 볼 수 있지만 메시지는 보낼 수 없어요.";
 export const INQUIRY_GONE_TEXT = "보관 기간이 지났거나 찾을 수 없는 대화예요. 채팅 목록으로 돌아갈게요.";
 

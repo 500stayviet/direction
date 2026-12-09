@@ -76,7 +76,7 @@ import { visiblePropertyConditions } from "@/lib/registrationReview";
 import { SeoulAddressField } from "@/components/SeoulAddressField";
 import { CircleCheck } from "@/components/ui/CircleCheck";
 import { SchedulePropertySwapModal } from "@/components/SchedulePropertySwapModal";
-import { composeRestAddress, composeUnitAddress, splitRestAddress } from "@/lib/propertyRoomNo";
+import { composeRestAddress, composeUnitAddress, splitRestAddress, unitAddressHasContent } from "@/lib/propertyRoomNo";
 import { PropertyUnitAddressField } from "@/components/PropertyUnitAddressField";
 import { syncUnitAddress } from "@/lib/duplicateEntity";
 import {
@@ -422,14 +422,7 @@ export function PropertyEditor({
     : Boolean(parsedAddress.gu);
   const existingUnit = (property as PropertyWithUnit).unitAddress;
   // 자동 입력·기존 구조 주소·수정값이 이미 있으면 주소가 덜 채워져 있어도 감추지 않는다
-  const unitHasContent = Boolean(
-    existingUnit &&
-      (existingUnit.ho ||
-        existingUnit.buildingName ||
-        existingUnit.dong ||
-        !existingUnit.buildingNameNone ||
-        existingUnit.dongMode !== "single")
-  );
+  const unitHasContent = unitAddressHasContent(existingUnit);
   const showUnitFields = (addressPicked && Boolean(addressMain)) || unitHasContent;
 
   const moveInFrom =
@@ -852,7 +845,7 @@ export function PropertyEditor({
                 임차인 또는 임대인 택1 필수 입니다.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-2">
               <PhoneInput
                 label="임차인 전화번호"
                 value={formatPhoneInput(property.tenantPhone ?? "")}

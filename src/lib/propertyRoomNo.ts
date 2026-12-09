@@ -155,15 +155,35 @@ export function formatPropertyPlaceLine(p: {
 // 구조화 주소 (건물명·동·지상/지하·호) — 신규 입력 전용
 // ---------------------------------------------------------------------------
 
+/**
+ * 신규 직접 입력 기본값 — 건물명 없음 OFF, 동 없음 OFF(동 입력칸 표시), 호 지상.
+ * 동을 입력하지 않으면 `동 없음`을 직접 선택해야 한다(validateUnitAddress). 건물명·호는 선택 입력.
+ */
 export function defaultUnitAddress(): PropertyUnitAddress {
   return {
-    buildingNameNone: true,
+    buildingNameNone: false,
     buildingName: "",
-    dongMode: "single",
+    dongMode: "dong",
     dong: "",
     floorKind: "above",
     ho: "",
   };
+}
+
+/**
+ * 구조 주소에 사용자가 실제로 넣은 값이 있는지 — 빈 기본 구조를 기존 입력값으로 오인하지 않기 위한 판정.
+ * 토글(없음 선택)만으로는 값으로 보지 않는다. 동 미확인(unset)·지하·충돌은 값이 있는 것으로 본다.
+ */
+export function unitAddressHasContent(unit: PropertyUnitAddress | undefined): boolean {
+  if (!unit) return false;
+  return Boolean(
+    (unit.ho ?? "").trim() ||
+      (unit.buildingName ?? "").trim() ||
+      (unit.dong ?? "").trim() ||
+      unit.floorKind === "basement" ||
+      unit.floorConflict ||
+      unit.dongMode === "unset"
+  );
 }
 
 /** `101동`·`A동`·` a 동 ` → `101`·`A` */
@@ -224,10 +244,12 @@ export function parseUnitFromFree(
 ): PropertyUnitAddress {
   const name = (buildingName ?? "").trim();
   const room = (roomNo ?? "").trim().replace(/\s+/g, " ");
+  // 자유 입력(붙여넣기·인테이크)에 호실 정보가 없으면 기존처럼 단일 건물로 시작한다(신규 직접 입력 기본값과 별개)
   const base: PropertyUnitAddress = {
     ...defaultUnitAddress(),
     buildingNameNone: !name,
     buildingName: name,
+    dongMode: "single",
   };
   if (!room) return base;
   const dongMatch = room.match(/^([0-9A-Za-z]+)\s*동\s*(.*)$/);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import vm from "node:vm";
+import { inflateSync } from "node:zlib";
 
 const SRC = readFileSync("public/sw.js", "utf8");
 const ORIGIN = "https://app.example.com";
@@ -203,4 +204,118 @@ describe("sw.js notificationclick", () => {
     assert.equal(sw.shown[0].options.data.url, "/customers/c1?scrollMatch=1&match=p1");
     assert.equal(sw.shown[1].options.data.url, "/");
   });
+
+  it("push 알림은 컬러 앱 아이콘(icon)과 전용 투명 배지(badge)를 분리하고 링크·tag 는 유지한다", async () => {
+    const sw = loadSw([]);
+    await sw.push({ title: "t", body: "b", url: "/chat/t1", tag: "match:1" });
+    const o = sw.shown[0].options as { icon: string; badge: string; tag: string; data: { url: string } };
+    assert.match(o.icon, /^\/icon-192\.png/);
+    assert.match(o.badge, /^\/notification-badge-96\.png\?v=20260823f$/);
+    assert.notEqual(o.icon.split("?")[0], o.badge.split("?")[0]);
+    assert.equal(o.tag, "match:1");
+    assert.equal(o.data.url, "/chat/t1");
+  });
+
+  it("push 의 account 는 16자 hex 해시일 때만 data 에 보관하고, 아니면 버린다(링크·tag 회귀 없음)", async () => {
+    const sw = loadSw([]);
+    await sw.push({ title: "t", body: "b", url: "/customers", tag: "x", account: "0123456789abcdef" });
+    await sw.push({ title: "t", body: "b", url: "/customers", tag: "y", account: "user-uuid-raw" });
+    await sw.push({ title: "t", body: "b", url: "/customers", tag: "z" });
+    const d = (i: number) => sw.shown[i].options.data as { url: string; account?: string };
+    assert.equal(d(0).account, "0123456789abcdef");
+    assert.equal(d(1).account, undefined);
+    assert.equal(d(2).account, undefined);
+    assert.equal(d(0).url, "/customers");
+  });
+
+  it("페이지 Notification 도 같은 배지를 넘기고 icon 은 그대로 둔다", () => {
+    const src = readFileSync("src/lib/webNotifications.ts", "utf8");
+    assert.match(src, /icon: "\/icon-192\.png\?v=20260823d"/);
+    assert.match(src, /badge: "\/notification-badge-96\.png\?v=20260823f"/);
+  });
+
+  it("notification-badge-96.png — 96×96 RGBA, 투명 배경, 흰색 단색 글자 마스크, 2×2 글자 배치", () => {
+    const { w, h, px } = decodePng(readFileSync("public/notification-badge-96.png"));
+    assert.deepEqual([w, h], [96, 96]);
+    let transparent = 0;
+    let opaque = 0;
+    for (let i = 0; i < w * h; i += 1) {
+      const a = px[i * 4 + 3];
+      if (a === 0) transparent += 1;
+      if (a > 200) opaque += 1;
+      if (a > 0) assert.deepEqual([px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], [255, 255, 255]); // 모양은 알파로만
+    }
+    for (const i of [0, w - 1, (h - 1) * w, h * w - 1]) assert.equal(px[i * 4 + 3], 0); // 네 모서리 투명(흰 네모 없음)
+    assert.ok(transparent / (w * h) > 0.4, "투명 영역이 충분해야 한다");
+    assert.ok(opaque / (w * h) > 0.12, "글자 획이 충분히 굵어야 한다");
+    // 2×2 글자(현장/동선) — 네 사분면 모두에 글자 픽셀이 있고 중앙 십자 여백이 있다
+    const quad = [0, 0, 0, 0];
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (px[(y * w + x) * 4 + 3] > 200) quad[(y >= 48 ? 2 : 0) + (x >= 48 ? 1 : 0)] += 1;
+    for (const q of quad) assert.ok(q > 150, `사분면 글자 픽셀 ${q}`);
+    // 24px 축소(Android 상태 표시줄) — 4x4 평균 알파가 높은 칸이 충분히 남아 글자가 뭉개지지 않는다
+    let solid = 0;
+    let partial = 0;
+    for (let cy = 0; cy < 24; cy += 1) {
+      for (let cx = 0; cx < 24; cx += 1) {
+        let sum = 0;
+        for (let y = 0; y < 4; y += 1) for (let x = 0; x < 4; x += 1) sum += px[((cy * 4 + y) * w + cx * 4 + x) * 4 + 3];
+        if (sum / 16 > 200) solid += 1;
+        else if (sum / 16 > 60) partial += 1;
+      }
+    }
+    assert.ok(solid + partial >= 90, `24px 에서 글자 칸 ${solid + partial}`);
+  });
+
+  it("notification-badge.svg 는 글자 마스크 이미지만 담고 배경·색 도형·폰트를 쓰지 않는다", () => {
+    const svg = readFileSync("public/notification-badge.svg", "utf8");
+    assert.match(svg, /<image [^>]*data:image\/png;base64,/);
+    assert.doesNotMatch(svg, /<(rect|circle|path|text)|fill=|stroke=|font/);
+  });
 });
+
+/** 8비트 RGBA 비인터레이스 PNG 디코더(테스트용) */
+function decodePng(buf: Buffer): { w: number; h: number; px: Uint8Array } {
+  let off = 8;
+  let w = 0;
+  let h = 0;
+  const idat: Buffer[] = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString("ascii", off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === "IHDR") {
+      w = data.readUInt32BE(0);
+      h = data.readUInt32BE(4);
+      assert.equal(data[8], 8);
+      assert.equal(data[9], 6); // RGBA
+      assert.equal(data[12], 0); // 비인터레이스
+    } else if (type === "IDAT") idat.push(data);
+    off += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const bpp = 4;
+  const stride = w * bpp;
+  const px = new Uint8Array(h * stride);
+  for (let y = 0; y < h; y += 1) {
+    const f = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x += 1) {
+      const v = raw[y * (stride + 1) + 1 + x];
+      const a = x >= bpp ? px[y * stride + x - bpp] : 0;
+      const b = y > 0 ? px[(y - 1) * stride + x] : 0;
+      const c = x >= bpp && y > 0 ? px[(y - 1) * stride + x - bpp] : 0;
+      let add = 0;
+      if (f === 1) add = a;
+      else if (f === 2) add = b;
+      else if (f === 3) add = (a + b) >> 1;
+      else if (f === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        add = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      px[y * stride + x] = (v + add) & 255;
+    }
+  }
+  return { w, h, px };
+}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { InquiryGuideNotice } from "@/components/InquiryGuideNotice";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
@@ -34,7 +35,6 @@ import {
   hideAttemptFor,
   hideInquiryThread,
   hideSnapshotOf,
-  inquiryGuide,
   sortThreadsForList,
   listThreads,
   mergeThreadPages,
@@ -330,7 +330,7 @@ export default function ChatListPage() {
   return (
     <div className="pb-4" data-testid="chat-list">
       <PageHeader title="채팅" />
-      <p className="mb-2 px-1 text-xs leading-relaxed text-gray-500">{inquiryGuide()}</p>
+      <InquiryGuideNotice userId={userId} />
       {status === "error" ? (
         <p role="status" className="mb-2 px-1 text-xs font-semibold text-amber-700">
           최신 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.
@@ -394,7 +394,7 @@ export default function ChatListPage() {
                   >
                   <Card className={`!p-3 text-left ${t.closed ? "opacity-70" : ""}`}>
                     <div className="flex items-baseline justify-between gap-2">
-                      <p className="min-w-0 truncate text-sm font-bold text-gray-900">
+                      <p className="min-w-0 break-words text-sm font-bold text-gray-900">
                         {t.counterpartName}
                         {t.closed ? (
                           <span className="ml-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">
@@ -404,12 +404,12 @@ export default function ChatListPage() {
                       </p>
                       <span className="shrink-0 text-[11px] text-gray-400">{formatChatTime(t.lastMessageAt)}</span>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-gray-500">
+                    <p className="mt-0.5 break-words text-xs text-gray-500">
                       {threadTargetLabel(t)}
                       {s ? ` · ${s.title}` : ""}
                     </p>
                     <div className="mt-1 flex items-center gap-2">
-                      <p className="min-w-0 flex-1 truncate text-xs text-gray-700">
+                      <p className="line-clamp-2 min-w-0 flex-1 break-words text-xs text-gray-700">
                         {last ? `${last.mine ? "나: " : ""}${last.body}` : "대화를 시작해 보세요."}
                       </p>
                       {unread > 0 ? (

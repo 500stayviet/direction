@@ -161,6 +161,54 @@ export function groupTeamOnlyBySameUnit(
   return groups;
 }
 
+export type PropertyListEntry =
+  | { kind: "single"; property: ListedProperty }
+  | { kind: "group"; key: string; items: ListedProperty[] };
+
+/**
+ * 전체·팀 필터 목록 항목 — 팀만 공유 원본(협업 OFF)의 같은 호실만 묶고 협업 ON 원본은 개별로 둔다.
+ * 입력 순서(최신순)를 유지하며 묶음은 첫 구성원 위치에 한 번만 나온다. 같은 원본은 한 번만 나온다.
+ * 묶음은 구성원 하나라도 검색(matches)에 맞으면 보이고, 개별 항목은 자기 자신이 맞아야 한다.
+ */
+export function buildPropertyListEntries(
+  active: ListedProperty[],
+  matches: (p: ListedProperty) => boolean,
+  opts: { group: boolean } = { group: true }
+): PropertyListEntry[] {
+  const groupOf = new Map<string, { key: string; items: ListedProperty[] }>();
+  if (opts.group) {
+    for (const g of groupTeamOnlyBySameUnit(active)) {
+      if (g.items.length >= 2 && g.key) {
+        const group = { key: g.key, items: g.items };
+        for (const item of g.items) groupOf.set(item.id, group);
+      }
+    }
+  }
+  const emitted = new Set<string>();
+  const seen = new Set<string>();
+  const out: PropertyListEntry[] = [];
+  for (const p of active) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    const group = groupOf.get(p.id);
+    if (group) {
+      if (emitted.has(group.key)) continue;
+      emitted.add(group.key);
+      if (group.items.some(matches)) out.push({ kind: "group", key: group.key, items: group.items });
+    } else if (matches(p)) {
+      out.push({ kind: "single", property: p });
+    }
+  }
+  return out;
+}
+
+/** 목록 항목(단일 카드·묶음 구성원)에 해당 원본 ID 가 실제로 표시되는지 */
+export function listEntriesContain(entries: readonly PropertyListEntry[], id: string): boolean {
+  return entries.some((e) =>
+    e.kind === "group" ? e.items.some((p) => p.id === id) : e.property.id === id
+  );
+}
+
 /** 토지·건물 전체는 기존 주소 흐름을 쓰므로 구조 주소를 저장·비교하지 않는다 */
 export function structuredUnitOf(p: {
   roomType?: string | null;

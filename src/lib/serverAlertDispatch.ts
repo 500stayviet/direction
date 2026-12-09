@@ -131,6 +131,7 @@ async function dispatchMatchCandidates(
         customerId: candidate.customerId,
         propertyId: candidate.propertyId,
         side: candidate.side,
+        userId,
         origin,
       })
     );
@@ -177,6 +178,7 @@ async function dispatchShareCandidates(
         tab: candidate.tab,
         entityId: candidate.entityId,
         label: candidate.label,
+        userId,
         origin,
       })
     );

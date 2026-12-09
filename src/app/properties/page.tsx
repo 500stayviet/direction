@@ -1,7 +1,7 @@
 "use client";
 
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
-import { Fragment, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
@@ -36,18 +36,22 @@ import {
 } from "@/hooks/useEntityList";
 import { isDemoEntityId } from "@/lib/demoSeedPayload";
 import { ListShareChips } from "@/components/ListShareChips";
-import { ShareTabBar } from "@/components/ShareTabBar";
+import { ShareCategoryTabs } from "@/components/ShareCategoryTabs";
+import { ShareFilterControl } from "@/components/ShareFilterControl";
 import { TeamPropertyGroupCard } from "@/components/TeamPropertyGroupCard";
-import { useShareTab } from "@/hooks/useShareTab";
+import { useShareView } from "@/hooks/useShareTab";
 import { useListShareActions } from "@/hooks/useListShareActions";
-import { groupTeamOnlyBySameUnit } from "@/lib/duplicateEntity";
+import { buildPropertyListEntries, listEntriesContain } from "@/lib/duplicateEntity";
 import {
-  classifyShareTab,
   completeShareWarning,
-  countByShareTab,
+  countByShareView,
+  homeShareView,
   listShareRights,
+  matchesShareView,
+  planScrollReveal,
   revokeActionLabel,
-  splitPrivateTab,
+  shareViewTab,
+  splitByShareView,
 } from "@/lib/networkShare";
 import type { ListedProperty } from "@/lib/types";
 
@@ -67,13 +71,6 @@ function matchesQuery(p: ListedProperty, q: string): boolean {
     (p.moveInFrom ?? "").includes(q) ||
     (p.moveInTo ?? "").includes(q) ||
     (p.moveInDate ?? "").toLowerCase().includes(q)
-  );
-}
-
-function byCreatedDesc(a: ListedProperty, b: ListedProperty): number {
-  return (
-    new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
-    (a.id < b.id ? 1 : -1)
   );
 }
 
@@ -101,7 +98,7 @@ function PropertyListPageInner() {
     retry,
     setItems: setProperties,
   } = usePropertiesList();
-  const [shareTab, setShareTab] = useShareTab();
+  const [shareView, setShareView] = useShareView();
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [nudgeFirstCard, setNudgeFirstCard] = useState(false);
@@ -143,49 +140,55 @@ function PropertyListPageInner() {
     if (consumeListSwipeNudge("properties")) setNudgeFirstCard(true);
   }, [properties.length]);
 
-  // 검색 전 건수 — 항목당 한 탭만 센다
-  const counts = useMemo(() => countByShareTab(view), [view]);
+  // 검색 전 건수 — 필터마다 항목을 한 번씩만 센다(이미 로드된 목록에서 계산, 서버 요청 없음)
+  const counts = useMemo(() => countByShareView(view), [view]);
 
   const { entries, completed } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const inTab = view.filter((p) => classifyShareTab(p) === shareTab);
-    if (shareTab === "private") {
-      const split = splitPrivateTab(inTab);
-      const pick = (list: ListedProperty[]): ListEntry[] =>
-        list
-          .filter((p) => matchesQuery(p, q))
-          .map((property) => ({ kind: "single", property }));
-      return { entries: pick(split.active), completed: pick(split.completed) };
+    const split = splitByShareView(view, shareView);
+    const single = (property: ListedProperty): ListEntry => ({ kind: "single", property });
+    if (shareView === "private" || shareView === "both" || shareView === "network") {
+      return {
+        entries: split.active.filter((p) => matchesQuery(p, q)).map(single),
+        completed: split.completed.filter((p) => matchesQuery(p, q)).map(single),
+      };
     }
-    const sorted = [...inTab].sort(byCreatedDesc);
-    if (shareTab === "team") {
-      // 원본 행을 먼저 묶고, 구성원 하나라도 검색에 맞으면 묶음 카드를 보인다
-      const groups = groupTeamOnlyBySameUnit(sorted);
-      const out: ListEntry[] = [];
-      for (const g of groups) {
-        if (!g.items.some((p) => matchesQuery(p, q))) continue;
-        const first = g.items[0];
-        if (g.items.length >= 2 && g.key) {
-          out.push({ kind: "group", key: g.key, items: g.items });
-        } else if (first) {
-          out.push({ kind: "single", property: first });
-        }
-      }
-      return { entries: out, completed: [] as ListEntry[] };
-    }
+    // 공유중 모두·팀만 — 팀만 공유 원본의 같은 호실만 묶고, 협업 ON 원본은 임의로 합치지 않는다
+    const out = buildPropertyListEntries(split.active, (p) => matchesQuery(p, q));
     return {
-      entries: sorted
-        .filter((p) => matchesQuery(p, q))
-        .map((property): ListEntry => ({ kind: "single", property })),
-      completed: [] as ListEntry[],
+      entries: out,
+      completed: split.completed.filter((p) => matchesQuery(p, q)).map(single),
     };
-  }, [view, shareTab, query]);
+  }, [view, shareView, query]);
 
   const visibleCount = entries.length + completed.length;
   const scrollShareId = searchParams.get("scrollShare");
   const scrollTarget = scrollShareId
     ? view.find((p) => p.id === scrollShareId)
     : undefined;
+
+  // 알림 대상(묶음이면 구성원 모두)이 검색에 가려져 있으면 대상당 한 번 검색만 해제한다 — 필터 전환은 ListScrollShareTarget 이 맡는다
+  const revealedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!scrollShareId || !scrollTarget || revealedFor.current === scrollShareId) return;
+    revealedFor.current = scrollShareId;
+    const q = query.trim().toLowerCase();
+    const home = homeShareView(scrollTarget);
+    const inAll = splitByShareView(view, home);
+    const allEntries = buildPropertyListEntries(inAll.active, (p) => matchesQuery(p, q));
+    const allCompleted = inAll.completed.filter((p) => matchesQuery(p, q));
+    const plan = planScrollReveal({
+      hasTarget: true,
+      shownNow:
+        listEntriesContain(entries, scrollTarget.id) ||
+        completed.some((e) => e.kind === "single" && e.property.id === scrollTarget.id),
+      viewMatches: matchesShareView(scrollTarget, shareView),
+      shownInHomeWithQuery:
+        listEntriesContain(allEntries, scrollTarget.id) ||
+        allCompleted.some((p) => p.id === scrollTarget.id),
+    });
+    if (plan.clearSearch) setQuery("");
+  }, [scrollShareId, scrollTarget, view, entries, completed, shareView, query]);
 
   const pendingProperty = pending
     ? view.find((p) => p.id === pending.id)
@@ -307,9 +310,15 @@ function PropertyListPageInner() {
     <main className="-mx-4 min-h-dvh bg-[#F9FAFB] px-4 pb-4">
       <ListScrollShareTarget
         idPrefix="list-property"
-        targetTab={scrollTarget ? classifyShareTab(scrollTarget) : null}
-        currentTab={shareTab}
-        onSelectTab={setShareTab}
+        targetTab={
+          scrollTarget
+            ? matchesShareView(scrollTarget, shareView)
+              ? shareView
+              : homeShareView(scrollTarget)
+            : null
+        }
+        currentTab={shareView}
+        onSelectTab={setShareView}
       />
       <PageHeader
         title="매물 리스트"
@@ -318,14 +327,25 @@ function PropertyListPageInner() {
       />
 
       <div className="space-y-2 pb-4">
-        <ShareTabBar value={shareTab} counts={counts} onChange={setShareTab} />
-        <ListSearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder="주소 · 호실 · 유형"
-          aria-label="매물 검색"
-          className="min-h-[44px] rounded-full border-gray-300 bg-white px-4 shadow-none"
+        <ShareCategoryTabs
+          value={shareView}
+          counts={{ shared: counts.shared, private: counts.private }}
+          onChange={setShareView}
         />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <ListSearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="주소 · 호실 · 유형"
+              aria-label="매물 검색"
+              className="min-h-[44px] rounded-full border-gray-300 bg-white px-4 shadow-none"
+            />
+          </div>
+          {shareViewTab(shareView) === "shared" && shareView !== "private" ? (
+            <ShareFilterControl value={shareView} counts={counts} onChange={setShareView} />
+          ) : null}
+        </div>
 
         {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
         {loading ? (
@@ -339,7 +359,7 @@ function PropertyListPageInner() {
                 ? "검색 결과가 없습니다."
                 : isEntityListEmptyConfirmed(status, properties.length)
                   ? "등록된 매물이 없습니다. 아래 버튼으로 추가해 주세요."
-                  : "이 탭에 해당하는 매물이 없습니다."}
+                  : "이 목록에 해당하는 매물이 없습니다."}
             </p>
           </Card>
         ) : (

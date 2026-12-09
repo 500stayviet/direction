@@ -183,6 +183,30 @@ main {
   }
 }
 
+/* 채팅 안내 — 상단에서 내려왔다가 위로 사라짐 */
+@keyframes inquiry-guide-in {
+  from { transform: translateY(-100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes inquiry-guide-out {
+  from { transform: translateY(0); opacity: 1; }
+  to { transform: translateY(-100%); opacity: 0; }
+}
+.animate-inquiry-guide-in {
+  animation: inquiry-guide-in 0.25s ease-out both;
+}
+.animate-inquiry-guide-out {
+  animation: inquiry-guide-out 0.22s ease-in forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-inquiry-guide-in {
+    animation: alert-banner-fade-in 0.12s linear both;
+  }
+  .animate-inquiry-guide-out {
+    animation: alert-banner-fade-out 0.12s linear forwards;
+  }
+}
+
 @keyframes alert-banner-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }

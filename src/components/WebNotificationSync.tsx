@@ -13,6 +13,7 @@ import {
   subscribeEntityCache,
 } from "@/lib/entityCache";
 import {
+  getTeamAlertsOwner,
   getTeamAlertsSnapshot,
   subscribeTeamAlerts,
 } from "@/lib/teamAlerts";
@@ -70,10 +71,22 @@ export function WebNotificationSync() {
     null
   );
 
+  const ownerRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!userId) {
       prevRef.current = null;
+      ownerRef.current = null;
       return;
+    }
+    // 현재 계정의 팀 상태일 때만 사용 — 계정 전환 직후 이전 계정 상태로 알림을 만들지 않고, 전환 시 기준을 초기화한다
+    if (getTeamAlertsOwner() !== userId) {
+      prevRef.current = null;
+      return;
+    }
+    if (ownerRef.current !== userId) {
+      ownerRef.current = userId;
+      prevRef.current = null;
     }
     if (customers === null || properties === null) return;
 

@@ -81,6 +81,155 @@ export function splitPrivateTab<T extends ShareFlags & CompletedSortFields>(
   return { active, completed };
 }
 
+// ---------------------------------------------------------------------------
+// 목록 화면 분류(8-17) — 저장/권한 의미를 가진 classifyShareTab 과 별개의 화면 판정
+// 상단 두 탭(공유중/비공유) + 공유중 탭의 세부 필터(모두/둘 다/협업만/팀만, 서로 배타)
+// ---------------------------------------------------------------------------
+
+/** 화면 위치 하나 — shared=공유중·모두, both/network/team=공유중 세부, private=비공유 탭 */
+export type ShareView = "shared" | "both" | "network" | "team" | "private";
+export type ShareViewTab = "shared" | "private";
+
+export const DEFAULT_SHARE_VIEW: ShareView = "shared";
+
+export const SHARE_VIEW_TAB_LABEL: Record<ShareViewTab, string> = { shared: "공유중", private: "비공유" };
+
+/** 공유중 탭의 세부 필터 순서 — 첫 항목(모두)이 기본 */
+export const SHARE_DETAIL_ORDER: readonly Exclude<ShareView, "private">[] = ["shared", "both", "network", "team"];
+
+export const SHARE_DETAIL_LABEL: Record<Exclude<ShareView, "private">, string> = {
+  shared: "모두",
+  both: "둘 다 공유중",
+  network: "협업만 공유중",
+  team: "팀만 공유중",
+};
+
+export function shareViewTab(view: ShareView): ShareViewTab {
+  return view === "private" ? "private" : "shared";
+}
+
+/**
+ * URL 해석 — 새 `shareTab`(shared|private) + `shareDetail`(all|both|network|team),
+ * 구 링크 `shareTab=shared|team|private`, `shareFilter=all|shared|team|private|completed` 도 대응 위치로 읽는다.
+ * 완료 링크는 비공유(하단 완료 구역), 알 수 없거나 없으면 공유중·모두.
+ */
+export function parseShareView(
+  tab: string | null | undefined,
+  detail?: string | null,
+  legacyFilter?: string | null
+): ShareView {
+  const t = (tab ?? "").trim();
+  const d = (detail ?? "").trim();
+  if (t === "private") return "private";
+  if (t === "shared" || t === "team") {
+    if (t === "team") return "team"; // 구 shareTab=team
+    if (d === "both" || d === "network" || d === "team") return d;
+    return "shared";
+  }
+  const f = (legacyFilter ?? "").trim();
+  if (f === "private" || f === "completed") return "private";
+  if (f === "team") return "team";
+  if (f === "shared" || f === "all") return "shared";
+  return DEFAULT_SHARE_VIEW;
+}
+
+/** 위치를 URL 쿼리 값으로 — 공유중·모두는 값 없음(기본) */
+export function shareViewParams(view: ShareView): { shareTab: string | null; shareDetail: string | null } {
+  if (view === "private") return { shareTab: "private", shareDetail: null };
+  if (view === "shared") return { shareTab: null, shareDetail: null };
+  return { shareTab: "shared", shareDetail: view };
+}
+
+/**
+ * 한 항목이 화면 위치에 속하는지. 공유중=진행 중 협업 또는 팀 ON, 세부 셋은 서로 배타,
+ * 비공유=진행 중 두 공유 OFF + 계약완료(하단 구역). 값 누락은 OFF.
+ */
+export function matchesShareView(item: ShareFlags, view: ShareView): boolean {
+  const done = item.contractCompleted === true;
+  const net = item.networkShared === true;
+  const team = item.workspaceShared === true;
+  if (view === "private") return done || (!net && !team);
+  if (done) return false;
+  if (view === "shared") return net || team;
+  if (view === "both") return net && team;
+  if (view === "network") return net && !team;
+  return team && !net;
+}
+
+/** 목록 경로 + 위치 쿼리 — 등록 직후 저장된 공유 상태에 맞는 탭으로 이동할 때 쓴다 */
+export function shareViewHref(basePath: string, view: ShareView): string {
+  const q = shareViewParams(view);
+  return q.shareTab ? `${basePath}?shareTab=${q.shareTab}${q.shareDetail ? `&shareDetail=${q.shareDetail}` : ""}` : basePath;
+}
+
+/** 항목이 실제로 속한 탭의 기본 위치 — 알림 이동·등록 후 이동에 사용 */
+export function homeShareView(item: ShareFlags): ShareView {
+  return matchesShareView(item, "shared") ? "shared" : "private";
+}
+
+/**
+ * 현재 위치가 항목을 포함하면 그대로, 아니면 항목의 탭 기본 위치.
+ * 같은 탭의 다른 세부 필터면 모두로 옮긴다.
+ */
+export function viewForItem(item: ShareFlags, current: ShareView): ShareView {
+  return matchesShareView(item, current) ? current : homeShareView(item);
+}
+
+/** 위치별 개수(원본 단위, 검색 전) — 공유중 = 세부 셋의 합, 비공유에는 완료 포함 */
+export function countByShareView(items: readonly (ShareFlags & { id?: string })[]): Record<ShareView, number> {
+  const counts: Record<ShareView, number> = { shared: 0, both: 0, network: 0, team: 0, private: 0 };
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (item.id !== undefined) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+    }
+    for (const v of ["shared", "both", "network", "team", "private"] as const) {
+      if (matchesShareView(item, v)) counts[v] += 1;
+    }
+  }
+  return counts;
+}
+
+/**
+ * 위치 적용 + 정렬 — 진행 항목은 등록 최신순, 비공유 탭에서만 하단 완료 구역(완료일 최신순).
+ * 같은 원본은 한 번만 나온다(입력 id 중복 제거).
+ */
+export function splitByShareView<T extends ShareFlags & CompletedSortFields>(
+  items: readonly T[],
+  view: ShareView
+): { active: T[]; completed: T[] } {
+  const seen = new Set<string>();
+  const active: T[] = [];
+  const completed: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    if (!matchesShareView(item, view)) continue;
+    seen.add(item.id);
+    (item.contractCompleted === true ? completed : active).push(item);
+  }
+  active.sort((a, b) => desc(a.createdAt ?? "", b.createdAt ?? "") || desc(a.id, b.id));
+  completed.sort(compareCompletedDesc);
+  return { active, completed };
+}
+
+/**
+ * 알림 대상(scrollShare) 카드를 보이게 하는 최소 조치.
+ * - 대상이 없거나(미로드·접근 불가) 이미 보이면 아무것도 바꾸지 않는다(기존 권한·일반 검색/필터 유지).
+ * - 현재 위치가 대상을 포함하지 않으면 대상의 탭(기본 위치)으로 전환하고, 그 위치에서도 검색이 가리면 검색을 해제한다.
+ * - 위치는 맞는데 검색이 가리면 검색만 해제한다.
+ */
+export function planScrollReveal(input: {
+  hasTarget: boolean;
+  shownNow: boolean;
+  viewMatches: boolean;
+  shownInHomeWithQuery: boolean;
+}): { nextView: "home" | null; clearSearch: boolean } {
+  if (!input.hasTarget || input.shownNow) return { nextView: null, clearSearch: false };
+  if (!input.viewMatches) return { nextView: "home", clearSearch: !input.shownInHomeWithQuery };
+  return { nextView: null, clearSearch: true };
+}
+
 export type ExistingEntityState = {
   ownerId: string;
   contractCompleted: boolean;

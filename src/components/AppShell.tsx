@@ -12,6 +12,7 @@ import { EntityRealtimeSync } from "@/components/EntityRealtimeSync";
 import { InquiryUnreadSync } from "@/components/InquiryUnreadSync";
 import { TeamAlertsSync } from "@/components/TeamAlertsSync";
 import { AlertUxSync } from "@/components/AlertUxHost";
+import { NativeNotificationBadgeSync } from "@/components/NativeNotificationBadgeSync";
 import { FeatureIntroHost } from "@/components/FeatureIntroHost";
 import { useAppScreenWakeLock } from "@/hooks/useScreenWakeLock";
 
@@ -32,6 +33,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-[#F9FAFB] text-gray-900">
       <div className="relative mx-auto min-h-dvh w-full max-w-[430px] bg-[#F9FAFB] shadow-[0_0_0_1px_rgba(0,0,0,0.04)]">
+        {/* AuthGate 의 세션 키 재마운트 밖 — 로그아웃·계정 전환에도 배지 생명주기가 끊기지 않는다 */}
+        <NativeNotificationBadgeSync />
         <AuthGate>
           <AccountSuspendedGate>
           <EntityListWarmup />

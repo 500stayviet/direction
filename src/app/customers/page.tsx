@@ -1,7 +1,7 @@
 "use client";
 
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
-import { Fragment, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
@@ -39,16 +39,20 @@ import {
 } from "@/hooks/useEntityList";
 import { isDemoEntityId } from "@/lib/demoSeedPayload";
 import { ListShareChips } from "@/components/ListShareChips";
-import { ShareTabBar } from "@/components/ShareTabBar";
-import { useShareTab } from "@/hooks/useShareTab";
+import { ShareCategoryTabs } from "@/components/ShareCategoryTabs";
+import { ShareFilterControl } from "@/components/ShareFilterControl";
+import { useShareView } from "@/hooks/useShareTab";
 import { useListShareActions } from "@/hooks/useListShareActions";
 import {
-  classifyShareTab,
   completeShareWarning,
-  countByShareTab,
+  countByShareView,
+  homeShareView,
   listShareRights,
+  matchesShareView,
+  planScrollReveal,
   revokeActionLabel,
-  splitPrivateTab,
+  shareViewTab,
+  splitByShareView,
 } from "@/lib/networkShare";
 import type { Customer } from "@/lib/types";
 
@@ -66,13 +70,6 @@ function matchesQuery(c: Customer, q: string): boolean {
     (c.moveInFrom ?? "").includes(q) ||
     (c.moveInTo ?? "").includes(q) ||
     (c.moveInDate ?? "").toLowerCase().includes(q)
-  );
-}
-
-function byCreatedDesc(a: Customer, b: Customer): number {
-  return (
-    new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
-    (a.id < b.id ? 1 : -1)
   );
 }
 
@@ -97,7 +94,7 @@ function CustomerListPageInner() {
     retry,
     setItems: setCustomers,
   } = useCustomersList();
-  const [shareTab, setShareTab] = useShareTab();
+  const [shareView, setShareView] = useShareView();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [nudgeFirstCard, setNudgeFirstCard] = useState(false);
   useSyncExternalStore(
@@ -138,30 +135,38 @@ function CustomerListPageInner() {
     if (consumeListSwipeNudge("customers")) setNudgeFirstCard(true);
   }, [customers.length]);
 
-  // 검색 전 건수 — 항목당 한 탭만 센다
-  const counts = useMemo(() => countByShareTab(view), [view]);
+  // 검색 전 건수 — 필터마다 항목을 한 번씩만 센다(이미 로드된 목록에서 계산, 서버 요청 없음)
+  const counts = useMemo(() => countByShareView(view), [view]);
 
   const { active, completed } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const inTab = view.filter((c) => classifyShareTab(c) === shareTab);
-    if (shareTab === "private") {
-      const split = splitPrivateTab(inTab);
-      return {
-        active: split.active.filter((c) => matchesQuery(c, q)),
-        completed: split.completed.filter((c) => matchesQuery(c, q)),
-      };
-    }
+    const split = splitByShareView(view, shareView);
     return {
-      active: [...inTab].sort(byCreatedDesc).filter((c) => matchesQuery(c, q)),
-      completed: [] as Customer[],
+      active: split.active.filter((c) => matchesQuery(c, q)),
+      completed: split.completed.filter((c) => matchesQuery(c, q)),
     };
-  }, [view, shareTab, query]);
+  }, [view, shareView, query]);
 
   const visibleCount = active.length + completed.length;
   const scrollShareId = searchParams.get("scrollShare");
   const scrollTarget = scrollShareId
     ? view.find((c) => c.id === scrollShareId)
     : undefined;
+
+  // 알림 대상이 검색에 가려져 있으면(대상당 한 번) 검색만 해제한다 — 필터 전환은 ListScrollShareTarget 이 맡는다
+  const revealedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!scrollShareId || !scrollTarget || revealedFor.current === scrollShareId) return;
+    revealedFor.current = scrollShareId;
+    const q = query.trim().toLowerCase();
+    const plan = planScrollReveal({
+      hasTarget: true,
+      shownNow: [...active, ...completed].some((c) => c.id === scrollTarget.id),
+      viewMatches: matchesShareView(scrollTarget, shareView),
+      shownInHomeWithQuery: matchesQuery(scrollTarget, q),
+    });
+    if (plan.clearSearch) setQuery("");
+  }, [scrollShareId, scrollTarget, active, completed, shareView, query]);
 
   const pendingCustomer = pending
     ? view.find((c) => c.id === pending.id)
@@ -270,9 +275,15 @@ function CustomerListPageInner() {
     <main className="-mx-4 min-h-dvh bg-[#F9FAFB] px-4 pb-4">
       <ListScrollShareTarget
         idPrefix="list-customer"
-        targetTab={scrollTarget ? classifyShareTab(scrollTarget) : null}
-        currentTab={shareTab}
-        onSelectTab={setShareTab}
+        targetTab={
+          scrollTarget
+            ? matchesShareView(scrollTarget, shareView)
+              ? shareView
+              : homeShareView(scrollTarget)
+            : null
+        }
+        currentTab={shareView}
+        onSelectTab={setShareView}
       />
       <PageHeader
         title="고객리스트"
@@ -282,14 +293,25 @@ function CustomerListPageInner() {
       />
 
       <div className="space-y-3 pb-4">
-        <ShareTabBar value={shareTab} counts={counts} onChange={setShareTab} />
-        <ListSearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder="이름 · 전화 · 보증금"
-          aria-label="고객 검색"
-          className="min-h-[44px] rounded-full border-gray-300 bg-white px-4 shadow-none"
+        <ShareCategoryTabs
+          value={shareView}
+          counts={{ shared: counts.shared, private: counts.private }}
+          onChange={setShareView}
         />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <ListSearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="이름 · 전화 · 보증금"
+              aria-label="고객 검색"
+              className="min-h-[44px] rounded-full border-gray-300 bg-white px-4 shadow-none"
+            />
+          </div>
+          {shareViewTab(shareView) === "shared" && shareView !== "private" ? (
+            <ShareFilterControl value={shareView} counts={counts} onChange={setShareView} />
+          ) : null}
+        </div>
 
         {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
         {loading ? (
@@ -303,7 +325,7 @@ function CustomerListPageInner() {
                 ? "검색 결과가 없습니다."
                 : isEntityListEmptyConfirmed(status, customers.length)
                   ? "등록된 고객이 없습니다."
-                  : "이 탭에 해당하는 고객이 없습니다."}
+                  : "이 목록에 해당하는 고객이 없습니다."}
             </p>
             {isEntityListEmptyConfirmed(status, customers.length) ? (
               <p className="mt-1 text-[13px] text-gray-400">

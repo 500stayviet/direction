@@ -67,6 +67,30 @@ export async function requestWebNotificationPermission(): Promise<NotificationPe
   }
 }
 
+/** 이 페이지가 띄운 Notification 객체 — 메모리 전용(계정별로 구분), 앱이 확인 완료한 것만 닫기 위해 보관한다 */
+const pageNotifications = new Map<string, { n: Notification; userId: string; shownAt: number }>();
+
+export function listPageNotifications(): { tag: string; userId: string; timestamp: number; close: () => void }[] {
+  return [...pageNotifications.entries()].map(([tag, v]) => ({
+    tag,
+    userId: v.userId,
+    timestamp: v.shownAt,
+    close: () => {
+      try {
+        v.n.close();
+      } finally {
+        // 그 사이 같은 태그로 교체된 새 알림 객체는 지우지 않는다
+        if (pageNotifications.get(tag)?.n === v.n) pageNotifications.delete(tag);
+      }
+    },
+  }));
+}
+
+/** 로그아웃·계정 전환 — 이전 계정의 페이지 알림 객체 참조를 버린다(OS 알림은 건드리지 않음) */
+export function forgetPageNotificationsExcept(userId: string | null): void {
+  for (const [tag, v] of pageNotifications) if (v.userId !== userId) pageNotifications.delete(tag);
+}
+
 export function showMatchWebNotification(input: {
   userId: string;
   kind: MatchAlertKind;
@@ -90,9 +114,14 @@ export function showMatchWebNotification(input: {
         side: input.side,
       }),
       icon: "/icon-192.png?v=20260823d",
+      badge: "/notification-badge-96.png?v=20260823f", // 미지원 환경은 무시되어 기본 아이콘 사용
       tag: ck,
       data: { url: input.url },
     });
+    pageNotifications.set(ck, { n, userId: input.userId, shownAt: Date.now() });
+    n.onclose = () => {
+      if (pageNotifications.get(ck)?.n === n) pageNotifications.delete(ck);
+    };
     n.onclick = () => {
       window.focus();
       // 유효한 같은 서비스 경로일 때만 앱 안에서 이동(전체 새로고침·임의 주소 이동 없음)

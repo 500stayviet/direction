@@ -1,5 +1,6 @@
 "use client";
 
+import { isConfirmedSignedOut } from "./notificationBadgeSync";
 import type { User } from "./types";
 import { createClient, resetBrowserClient } from "./supabase/client";
 import { normalizeUsername } from "./supabase/email";
@@ -37,8 +38,56 @@ const authListeners = new Set<AuthListener>();
 /** useSyncExternalStore 스냅샷 — 로그인/로그아웃마다 증가 */
 let authEpoch = 0;
 
+/**
+ * 인증 확정 상태 — signedIn(사용자 있음) / signedOut(세션 조회가 타임아웃·오류 없이 "세션 없음"으로 끝남) / unknown(그 외).
+ * getCurrentUser 의 반환값(타임아웃·오류도 null)과 별개로, 조회가 정상 완료된 비로그인만 확정으로 기록한다.
+ * 로그인·로그아웃(인증 세대 변경) 때는 확정 비로그인을 해제하고, 늦게 끝난 이전 세대의 조회 결과는 반영하지 않는다.
+ */
+export type AuthResolution = "signedIn" | "signedOut" | "unknown";
+let confirmedSignedOut = false;
+/** getCurrentUser 시작 순서 — 나중에 시작된 조회가 있으면 먼저 시작된 조회의 응답은 늦은 응답 */
+let authCallSeq = 0;
+const resolutionListeners = new Set<AuthListener>();
+
+export function getAuthResolution(): AuthResolution {
+  if (typeof window === "undefined") return "unknown";
+  if (peekCurrentUser()?.id) return "signedIn";
+  return confirmedSignedOut ? "signedOut" : "unknown";
+}
+
+export function subscribeAuthResolution(listener: AuthListener): () => void {
+  resolutionListeners.add(listener);
+  return () => {
+    resolutionListeners.delete(listener);
+  };
+}
+
+function emitResolution() {
+  resolutionListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+function setConfirmedSignedOut(next: boolean) {
+  if (confirmedSignedOut === next) return;
+  confirmedSignedOut = next;
+  emitResolution();
+}
+
 function notifyAuthChange() {
   authEpoch += 1;
+  if (confirmedSignedOut) setConfirmedSignedOut(false); // 세션이 바뀌면 이전 확정은 무효
+  resolutionListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      /* ignore */
+    }
+  });
   authListeners.forEach((fn) => {
     try {
       fn();
@@ -522,21 +571,34 @@ export async function getCurrentUser(): Promise<User | null> {
     }
     // 화면 로그인 유지용 — 백그라운드 토큰 강제 갱신은 하지 않음
     // (만료 refresh_token setSession → 400 콘솔 노이즈 /admin·로그인에서도 발생)
+    authCallSeq += 1; // 저장 세션이 최신 사실 — 먼저 시작된 비동기 조회의 응답은 늦은 응답이 된다
     return cachedUser;
   }
 
+  const epochAtStart = authEpoch;
+  const callSeq = (authCallSeq += 1);
+  /** 이 조회가 시작된 뒤 인증 세대가 바뀌었거나 더 나중에 시작된 조회가 있으면 늦은 응답 — 확정·현재 계정 상태를 바꾸지 않는다 */
+  const isLateResponse = () => epochAtStart !== authEpoch || callSeq !== authCallSeq;
+  let sessionTimedOut = false;
   try {
     const supabase = createClient();
     const {
       data: { session },
+      error: sessionError,
     } = await Promise.race([
       supabase.auth.getSession(),
-      new Promise<{ data: { session: null } }>((resolve) =>
-        window.setTimeout(() => resolve({ data: { session: null } }), 2000)
+      new Promise<{ data: { session: null }; error: null }>((resolve) =>
+        window.setTimeout(() => {
+          sessionTimedOut = true;
+          resolve({ data: { session: null }, error: null });
+        }, 2000)
       ),
     ]);
 
     if (session?.user) {
+      // 성공 응답도 시작 세대·조회 순서가 현재와 같을 때만 반영한다
+      if (isLateResponse()) return cachedUser;
+      setConfirmedSignedOut(false);
       try {
         const { data, error } = await supabase
           .from("profiles")
@@ -546,10 +608,12 @@ export async function getCurrentUser(): Promise<User | null> {
           .eq("id", session.user.id)
           .maybeSingle();
 
+        if (isLateResponse()) return cachedUser; // 프로필 응답이 늦었다면 현재 상태를 덮지 않는다
         if (!error && data) {
           const rawShop = String(data.shop_name ?? "")
             .trim()
             .replace(/\s+/g, " ");
+          const prevId = cachedUser?.id ?? null;
           cachedUser = rowToUser(data);
           const restored = String(
             session.user.user_metadata?.demo_restored_at ?? ""
@@ -569,11 +633,14 @@ export async function getCurrentUser(): Promise<User | null> {
             },
             cachedUser
           );
+          if (prevId !== cachedUser.id) emitResolution(); // 성공 복원으로 사용자가 바뀌면 기존 구독 경로로 반영
           return cachedUser;
         }
       } catch {
         /* 프로필 조회 실패 시 메타데이터로 표시 */
       }
+      if (isLateResponse()) return cachedUser; // fallback 도 현재 세대일 때만
+      const prevFallbackId = cachedUser?.id ?? null;
       cachedUser = userFromAuthSession(session.user);
       saveAppAuth(
         {
@@ -582,13 +649,28 @@ export async function getCurrentUser(): Promise<User | null> {
         },
         cachedUser
       );
+      if (prevFallbackId !== cachedUser.id) emitResolution();
       return cachedUser;
     }
 
+    // 늦은 응답은 현재 계정 상태(cachedUser)도 확정 상태도 건드리지 않는다
+    if (isLateResponse()) return cachedUser;
     cachedUser = null;
+    // 정상 완료(오류 없음·타임아웃 아님)된 "세션 없음"만 확정 비로그인 — 응답 error 객체는 미확정
+    setConfirmedSignedOut(
+      isConfirmedSignedOut({
+        hasSession: false,
+        timedOut: sessionTimedOut,
+        threw: false,
+        responseError: Boolean(sessionError),
+        epochChanged: false,
+      })
+    );
     return null;
   } catch {
+    if (isLateResponse()) return cachedUser;
     cachedUser = null;
+    setConfirmedSignedOut(false); // 오류는 미확정
     return null;
   }
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -14,6 +15,16 @@ import {
   planEntityWrite,
   splitPrivateTab,
   withShareOverride,
+  countByShareView,
+  homeShareView,
+  matchesShareView,
+  parseShareView,
+  shareViewHref,
+  shareViewParams,
+  shareViewTab,
+  splitByShareView,
+  viewForItem,
+  planScrollReveal,
 } from "@/lib/networkShare";
 
 describe("classifyShareTab", () => {
@@ -365,5 +376,163 @@ describe("리스트 카드 조작 권한", () => {
       deleteBlockReason({ ownerId: "u2", myUserId: "u1", item: { workspaceShared: true } }),
       null
     );
+  });
+});
+
+describe("공유중·비공유 두 목록(8-17 재구성)", () => {
+  const item = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    networkShared: false,
+    workspaceShared: false,
+    contractCompleted: false,
+    ...over,
+  });
+  const both = item("both", { networkShared: true, workspaceShared: true });
+  const net = item("net", { networkShared: true });
+  const team = item("team", { workspaceShared: true });
+  const none = item("none");
+  const all4 = [both, net, team, none];
+  const hit = (v: Parameters<typeof matchesShareView>[1]) => all4.map((i) => matchesShareView(i, v));
+
+  it("공유 4조합: 공유중=협업 또는 팀 ON, 세부 셋은 서로 배타, 비공유=둘 다 OFF", () => {
+    assert.deepEqual(hit("shared"), [true, true, true, false]);
+    assert.deepEqual(hit("both"), [true, false, false, false]);
+    assert.deepEqual(hit("network"), [false, true, false, false]);
+    assert.deepEqual(hit("team"), [false, false, true, false]);
+    assert.deepEqual(hit("private"), [false, false, false, true]);
+    // 세부 셋은 한 항목이 정확히 하나에만 속하고, 합치면 공유중과 같다
+    for (const i of [both, net, team]) {
+      assert.equal(["both", "network", "team"].filter((v) => matchesShareView(i, v as "both")).length, 1);
+    }
+  });
+
+  it("값 누락은 OFF — 비공유, 계약완료는 공유 ON 이어도 비공유 탭(하단 구역)", () => {
+    assert.equal(matchesShareView({}, "private"), true);
+    assert.equal(matchesShareView({ networkShared: null, workspaceShared: null }, "shared"), false);
+    const done = item("d", { contractCompleted: true, networkShared: true, workspaceShared: true });
+    for (const v of ["shared", "both", "network", "team"] as const) assert.equal(matchesShareView(done, v), false);
+    assert.equal(matchesShareView(done, "private"), true);
+  });
+
+  it("공유중 탭은 진행만(완료 구역 없음), 비공유 탭은 진행 최신순 + 하단 완료(완료일 최신순), 한 원본은 한 번", () => {
+    const list = [
+      item("a", { createdAt: "2026-01-01T00:00:00.000Z" }),
+      item("b", { createdAt: "2026-03-01T00:00:00.000Z", networkShared: true, workspaceShared: true }),
+      item("c", { createdAt: "2026-02-01T00:00:00.000Z", workspaceShared: true }),
+      item("d1", { contractCompleted: true, contractCompletedAt: "2026-04-01T00:00:00.000Z" }),
+      item("d2", { contractCompleted: true, contractCompletedAt: "2026-05-01T00:00:00.000Z", networkShared: true }),
+      item("b", { createdAt: "2026-03-01T00:00:00.000Z", networkShared: true, workspaceShared: true }), // 중복 원본
+    ];
+    const shared = splitByShareView(list, "shared");
+    assert.deepEqual(shared.active.map((i) => i.id), ["b", "c"]);
+    assert.deepEqual(shared.completed, []);
+    const priv = splitByShareView(list, "private");
+    assert.deepEqual(priv.active.map((i) => i.id), ["a"]);
+    assert.deepEqual(priv.completed.map((i) => i.id), ["d2", "d1"]);
+    assert.deepEqual(splitByShareView(list, "both").active.map((i) => i.id), ["b"]);
+  });
+
+  it("검색 교집합: 위치 결과에 검색을 적용해도 위치 밖 항목은 나오지 않는다", () => {
+    const list = [item("net", { networkShared: true, name: "홍길동" }), item("none", { name: "홍길순" })];
+    const q = (i: object) => String((i as { name?: unknown }).name).includes("홍");
+    assert.deepEqual(splitByShareView(list, "network").active.filter(q).map((i) => i.id), ["net"]);
+    assert.deepEqual(splitByShareView(list, "private").active.filter(q).map((i) => i.id), ["none"]);
+  });
+
+  it("건수는 원본 단위 — 공유중=세부 합, 비공유에는 완료 포함", () => {
+    const c = countByShareView([both, net, team, none, item("done", { contractCompleted: true }), item("net", { networkShared: true })]);
+    assert.deepEqual(c, { shared: 3, both: 1, network: 1, team: 1, private: 2 });
+    assert.equal(c.shared, c.both + c.network + c.team);
+  });
+
+  it("URL: 새 shareTab/shareDetail, 구 shareTab·shareFilter 호환, 완료 링크는 비공유, 새 진입은 공유중·모두", () => {
+    assert.equal(parseShareView(null), "shared");
+    assert.equal(parseShareView("shared", "both"), "both");
+    assert.equal(parseShareView("shared", "network"), "network");
+    assert.equal(parseShareView("shared", "team"), "team");
+    assert.equal(parseShareView("shared", "bogus"), "shared");
+    assert.equal(parseShareView("private", "both"), "private");
+    assert.equal(parseShareView("team"), "team"); // 구 shareTab=team
+    assert.equal(parseShareView("bogus", "bogus", "bogus"), "shared");
+    assert.equal(parseShareView(null, null, "completed"), "private");
+    assert.equal(parseShareView(null, null, "private"), "private");
+    assert.equal(parseShareView(null, null, "team"), "team");
+    assert.equal(parseShareView(null, null, "shared"), "shared");
+    assert.equal(parseShareView(null, null, "all"), "shared");
+    // 쓰기 → 읽기 왕복
+    for (const v of ["shared", "both", "network", "team", "private"] as const) {
+      const q = shareViewParams(v);
+      assert.equal(parseShareView(q.shareTab, q.shareDetail), v);
+    }
+  });
+
+  it("등록 후 이동: 저장된 공유 상태에 맞는 탭 주소", () => {
+    assert.equal(shareViewHref("/customers", homeShareView(none)), "/customers?shareTab=private");
+    assert.equal(shareViewHref("/customers", homeShareView(both)), "/customers");
+    assert.equal(shareViewHref("/properties", "network"), "/properties?shareTab=shared&shareDetail=network");
+    assert.equal(homeShareView(item("d", { contractCompleted: true, networkShared: true })), "private");
+    assert.equal(shareViewTab("team"), "shared");
+    assert.equal(shareViewTab("private"), "private");
+  });
+
+  it("공유 상태 변경 후 위치 이동: 맞지 않는 위치에서는 자연스럽게 제외되고 대상 위치로 안내된다", () => {
+    assert.equal(viewForItem(net, "network"), "network");
+    assert.equal(viewForItem(net, "team"), "shared"); // 같은 탭의 다른 세부 → 모두
+    assert.equal(viewForItem(net, "private"), "shared"); // 다른 탭 → 대상의 탭
+    assert.equal(viewForItem(none, "shared"), "private");
+  });
+
+  it("기존 classifyShareTab 의 저장·권한 의미는 변하지 않는다", () => {
+    assert.equal(classifyShareTab({ networkShared: true, workspaceShared: true }), "shared");
+    assert.equal(classifyShareTab({ contractCompleted: true, networkShared: true }), "private");
+  });
+});
+
+describe("알림 대상 이동 계획", () => {
+  const base = { hasTarget: true, shownNow: false, viewMatches: true, shownInHomeWithQuery: true };
+
+  it("이미 보이면 아무것도 바꾸지 않는다(일반 검색·필터 유지)", () => {
+    assert.deepEqual(planScrollReveal({ ...base, shownNow: true }), { nextView: null, clearSearch: false });
+  });
+
+  it("위치만 불일치 — 대상의 탭으로 전환, 검색은 유지", () => {
+    assert.deepEqual(planScrollReveal({ ...base, viewMatches: false }), { nextView: "home", clearSearch: false });
+  });
+
+  it("검색만 불일치(위치는 맞음) — 검색만 해제", () => {
+    assert.deepEqual(planScrollReveal({ ...base, shownInHomeWithQuery: false }), { nextView: null, clearSearch: true });
+  });
+
+  it("둘 다 불일치 — 대상의 탭으로 전환하고 검색도 해제", () => {
+    assert.deepEqual(
+      planScrollReveal({ ...base, viewMatches: false, shownInHomeWithQuery: false }),
+      { nextView: "home", clearSearch: true }
+    );
+  });
+
+  it("미로드·대상 없음/접근 불가 — 아무 조치 없음(기존 권한 유지)", () => {
+    assert.deepEqual(
+      planScrollReveal({ ...base, hasTarget: false, viewMatches: false, shownInHomeWithQuery: false }),
+      { nextView: null, clearSearch: false }
+    );
+  });
+});
+
+describe("목록 화면 연결 계약(8-17 재구성)", () => {
+  for (const page of ["customers", "properties"]) {
+    const src = readFileSync(`src/app/${page}/page.tsx`, "utf8");
+    it(`${page}: 두 탭, 공유중 탭에서만 세부 필터, 로드된 목록에서만 계산`, () => {
+      assert.match(src, /<ShareCategoryTabs/);
+      assert.match(src, /shareViewTab\(shareView\) === "shared" && shareView !== "private" \? \(\s*<ShareFilterControl/);
+      assert.doesNotMatch(src, /useShareFilter|splitByShareFilter/);
+    });
+  }
+  it("신규 등록은 저장된 공유 상태에 맞는 탭으로 이동한다", () => {
+    for (const page of ["customers", "properties"]) {
+      const src = readFileSync(`src/app/${page}/new/page.tsx`, "utf8");
+      assert.match(src, /setSavedHref\(shareViewHref\(/);
+      assert.match(src, /router\.replace\(savedHref\)/);
+    }
   });
 });

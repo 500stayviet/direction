@@ -81,6 +81,27 @@ let userId: string | null = null;
 let state: AlertState = emptyState();
 let skipRemoteUiPrefsSync = false;
 
+/**
+ * 사용자가 실제로 "확인"한 사건(markShareSeen/markMatchSeen) — OS 알림 정리의 유일한 근거.
+ * 공유 철회·매칭 조건 소멸·원격 동기화로 목록에서 사라진 것은 확인이 아니므로 기록하지 않는다.
+ * 메모리 전용·계정 전환 시 비움. tag 는 OS 알림 태그(match:/newMatch:/share:) 형식, at 은 확인 시각.
+ */
+export type SeenEvent = { seq: number; uid: string; tag: string; at: number };
+const EMPTY_SEEN: readonly SeenEvent[] = Object.freeze([]);
+let seenEvents: readonly SeenEvent[] = EMPTY_SEEN;
+let seenSeq = 0;
+
+function noteSeen(tag: string) {
+  if (!userId) return;
+  seenSeq += 1;
+  seenEvents = [...seenEvents.slice(-199), { seq: seenSeq, uid: userId, tag, at: Date.now() }];
+}
+
+/** 현재 계정의 확인 사건 — 참조는 새 사건이 생길 때만 바뀐다 */
+export function getSeenEvents(): readonly SeenEvent[] {
+  return seenEvents;
+}
+
 function notify() {
   listeners.forEach((fn) => {
     try {
@@ -332,6 +353,7 @@ export function ensureTeamAlertsUser(uid: string | null | undefined) {
   if (next === userId) return;
   userId = next;
   state = next ? loadFromStorage(next) : emptyState();
+  seenEvents = EMPTY_SEEN; // 이전 계정의 확인 사건은 버린다
   notify();
 }
 
@@ -627,6 +649,7 @@ export function markShareSeen(tab: AlertTab, id: string) {
     },
   };
   clearAlertSince(shareAlertKey(tab, id));
+  noteSeen(`share:${tab}:${id}`);
   persist();
   notify();
 }
@@ -681,6 +704,12 @@ export function markMatchSeen(
     if (!hasUnseenOwnMatchForProperty(propertyId)) {
       clearAlertSince(matchAlertKey("property", propertyId));
     }
+  }
+  // 같은 태그가 양쪽(고객·매물 방향)에 미확인으로 남아 있으면 아직 확인 완료가 아니다
+  if (partner) {
+    if (!state.unseenNewMatchCustomer.includes(key) && !state.unseenNewMatchProperty.includes(key)) noteSeen(`newMatch:${key}`);
+  } else if (!state.unseenMatchCustomer.includes(key) && !state.unseenMatchProperty.includes(key)) {
+    noteSeen(`match:${key}`);
   }
   persist();
   notify();

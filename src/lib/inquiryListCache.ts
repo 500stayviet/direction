@@ -4,6 +4,7 @@
  * 15초 목록 폴링·5초 미읽음 갱신·5초 열린 방 갱신은 이 캐시와 무관하게 그대로 동작한다(폴링은 강제 조회).
  */
 import type { InquiryThread } from "@/lib/inquiryClient";
+import { clearThreadCache, removeThreadCache } from "@/lib/inquiryThreadCache";
 
 export const LIST_ENTRY_TTL_MS = 15_000;
 
@@ -70,6 +71,7 @@ export function removeThreadFromListCache(threadId: string) {
   gen += 1;
   inflight = null;
   if (entry) entry = { ...entry, threads: entry.threads.filter((t) => t.threadId !== threadId) };
+  removeThreadCache(threadId); // 목록 쪽에서 발생한 방 404 도 방 캐시를 정리
   emitListEvent({ type: "removed", threadId }); // 열린 목록에서도 즉시 제거
 }
 
@@ -123,6 +125,7 @@ export function clearListCache() {
   gen += 1;
   inflight = null;
   entry = null;
+  clearThreadCache(); // 방 캐시도 같은 시점에 제거(로그아웃·계정 변경·401)
 }
 
 /** 계정이 바뀌었으면 이전 계정의 캐시 제거 */

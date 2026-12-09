@@ -377,6 +377,11 @@ function set(next: ExternalAlertState, opts: { syncRemote: boolean }) {
   if (opts.syncRemote && prefsChanged) onLocalChange?.();
 }
 
+/** 현재 계정의 외부 미확인 목록이 서버 성공 조회로 검증됐는가 — 저장값·기준(baseline)만으로는 준비로 보지 않는다 */
+export function isExternalAlertsReady(uid: string | null | undefined): boolean {
+  return !!uid && uid === currentUser && validatedFor === uid;
+}
+
 export function subscribeExternalAlerts(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
@@ -461,6 +466,7 @@ export function applyExternalSnapshot(
     return false;
   }
   lastSnapshot = { uid, pairs, isExcluded };
+  const wasValidated = validatedFor === uid;
   validatedFor = uid;
   const next = reconcileExternalAlerts(state, pairs, { isExcluded, now });
   if (next !== state) {
@@ -469,7 +475,8 @@ export function applyExternalSnapshot(
     // 내용은 같아도 유효성 확인 상태가 바뀌었을 수 있어 화면 상태만 다시 계산한다
     const prev = view;
     refreshView();
-    if (view !== prev) listeners.forEach((fn) => fn());
+    // 내용이 같아도 첫 성공 검증(준비 상태 변경)은 구독자에게 알린다
+    if (view !== prev || !wasValidated) listeners.forEach((fn) => fn());
   }
   return true;
 }
