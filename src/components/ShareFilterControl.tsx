@@ -6,7 +6,7 @@ import { SHARE_DETAIL_LABEL, SHARE_DETAIL_ORDER, type ShareView } from "@/lib/ne
 type Detail = Exclude<ShareView, "private">;
 
 /**
- * 검색칸 오른쪽 필터 버튼 — 공유중 탭에서만 쓰는 세부 필터 — 현재 값이 버튼에 보이고, 누르면 모두·둘 다·협업만·팀만 공유중을 고른다.
+ * 검색칸 오른쪽 필터 버튼 — 공유중 탭에서만 모두·협업공유·팀공유를 고른다.
  * 좁은 폭(320px)에서도 검색칸이 줄어들도록 버튼은 내용 폭만 차지한다.
  */
 export function ShareFilterControl({

@@ -6,7 +6,7 @@ import { parseShareView, shareViewParams, type ShareView } from "@/lib/networkSh
 
 /**
  * URL 의 목록 위치(공유중 세부 / 비공유)를 읽고 쓴다(기본 공유중·모두).
- * 새 값은 `shareTab`(shared|private) + `shareDetail`(both|network|team), 구 `shareTab=shared|team|private`·
+ * 새 값은 `shareTab`(shared|private) + `shareDetail`(network|team), 구 `shareDetail=both`와 `shareTab=shared|team|private`·
  * `shareFilter=...` 링크도 대응 위치로 읽는다. 바꿔도 다른 쿼리(scrollShare 등)는 유지하고 구 `shareFilter` 는 지운다.
  * `useSearchParams` 를 쓰므로 호출하는 페이지는 Suspense 안에서 렌더해야 한다.
  */

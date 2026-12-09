@@ -35,6 +35,7 @@ import {
   type OutboxItem,
   formatChatTime,
   isNearBottom,
+  isChatSendEnter,
   loadLatestMessages,
   loadNewerMessages,
   loadOlderMessages,
@@ -136,6 +137,7 @@ export default function ChatThreadPage() {
   const inFlight = useRef(false);
   const newestRef = useRef<string | null>(null);
   const sendingRef = useRef(false);
+  const composingRef = useRef(false);
   const outboxRef = useRef<OutboxItem[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickBottom = useRef(true);
@@ -621,6 +623,7 @@ export default function ChatThreadPage() {
   const showReminder = shouldShowReplyReminder(dueAt, serverNowMs());
   const over = draft.length > INQUIRY_MESSAGE_MAX;
   const canSend = canSendIn(thread); // 종료된 방은 읽기 전용, 복구되면 다음 갱신에서 다시 활성화
+  const canSubmit = canSend && !sending && !sendBlocked && cooldown <= 0 && !!draft.trim() && !over && status === "ready" && !unconfirmed;
   const resendEnabled = canDispatchSend({ sending, cooldown, canSend, ready: status === "ready" && !unconfirmed });
 
   return (
@@ -628,7 +631,7 @@ export default function ChatThreadPage() {
       className="flex h-[calc(100dvh-0.5rem-env(safe-area-inset-top))] flex-col"
       data-testid="chat-thread"
     >
-      <PageHeader title={thread?.counterpartName ?? "문의"} backHref="/chat" />
+      <PageHeader title={thread?.counterpartName ?? "문의"} backHref="/chat" right={<InquiryGuideNotice userId={userId} />} />
       {contact ? (
         <div className="mb-1 px-1">
           {contact.kind === "dial" ? (
@@ -645,7 +648,6 @@ export default function ChatThreadPage() {
           )}
         </div>
       ) : null}
-      <InquiryGuideNotice userId={userId} />
 
       {thread ? (
         <div className="mb-2 rounded-xl border border-gray-100 bg-white p-3 text-xs text-gray-600">
@@ -803,7 +805,7 @@ export default function ChatThreadPage() {
             className="shrink-0 border-t border-gray-100 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
             onSubmit={(e) => {
               e.preventDefault();
-              void send();
+              if (canSubmit) void send();
             }}
           >
             {sendError ? (
@@ -825,6 +827,17 @@ export default function ChatThreadPage() {
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                enterKeyHint="send"
+                onCompositionStart={() => { composingRef.current = true; }}
+                onCompositionEnd={() => { composingRef.current = false; }}
+                onKeyDown={(e) => {
+                  if (composingRef.current || !isChatSendEnter({
+                    key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
+                    metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing, keyCode: e.nativeEvent.keyCode,
+                  })) return;
+                  e.preventDefault();
+                  if (!e.repeat && canSubmit) void send();
+                }}
                 onFocus={() => {
                   stickBottom.current = true;
                   window.setTimeout(() => {
@@ -840,7 +853,7 @@ export default function ChatThreadPage() {
               />
               <button
                 type="submit"
-                disabled={!canSend || sending || sendBlocked || cooldown > 0 || !draft.trim() || over || status !== "ready" || unconfirmed}
+                disabled={!canSubmit}
                 className="h-10 shrink-0 rounded-xl bg-[#3182F6] px-4 text-sm font-bold text-white disabled:opacity-50"
               >
                 {sending ? "전송 중" : cooldown > 0 ? `${cooldown}초` : "보내기"}

@@ -539,6 +539,15 @@ export function validateDraft(raw: string): { ok: true; body: string } | { ok: f
   return { ok: true, body };
 }
 
+/** 일반 Enter만 전송으로 처리한다. 한글 IME 조합 완료와 줄바꿈은 그대로 둔다. */
+export function isChatSendEnter(event: {
+  key: string; shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean;
+  metaKey?: boolean; isComposing?: boolean; keyCode?: number;
+}): boolean {
+  return event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.altKey &&
+    !event.metaKey && !event.isComposing && event.keyCode !== 229;
+}
+
 /**
  * 실패한 전송의 재시도 — 본문이 같으면 같은 요청 ID를 다시 쓰고(서버가 중복을 걸러냄),
  * 본문이 바뀌었으면 새 ID를 만든다.

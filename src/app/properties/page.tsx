@@ -147,13 +147,13 @@ function PropertyListPageInner() {
     const q = query.trim().toLowerCase();
     const split = splitByShareView(view, shareView);
     const single = (property: ListedProperty): ListEntry => ({ kind: "single", property });
-    if (shareView === "private" || shareView === "both" || shareView === "network") {
+    if (shareView === "private" || shareView === "network") {
       return {
         entries: split.active.filter((p) => matchesQuery(p, q)).map(single),
         completed: split.completed.filter((p) => matchesQuery(p, q)).map(single),
       };
     }
-    // 공유중 모두·팀만 — 팀만 공유 원본의 같은 호실만 묶고, 협업 ON 원본은 임의로 합치지 않는다
+    // 공유중 모두·팀공유 — 팀만 공유 원본의 같은 호실만 묶고, 협업 ON 원본은 임의로 합치지 않는다
     const out = buildPropertyListEntries(split.active, (p) => matchesQuery(p, q));
     return {
       entries: out,

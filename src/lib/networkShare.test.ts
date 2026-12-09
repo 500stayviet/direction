@@ -25,6 +25,8 @@ import {
   splitByShareView,
   viewForItem,
   planScrollReveal,
+  SHARE_DETAIL_ORDER,
+  SHARE_DETAIL_LABEL,
 } from "@/lib/networkShare";
 
 describe("classifyShareTab", () => {
@@ -395,23 +397,22 @@ describe("공유중·비공유 두 목록(8-17 재구성)", () => {
   const all4 = [both, net, team, none];
   const hit = (v: Parameters<typeof matchesShareView>[1]) => all4.map((i) => matchesShareView(i, v));
 
-  it("공유 4조합: 공유중=협업 또는 팀 ON, 세부 셋은 서로 배타, 비공유=둘 다 OFF", () => {
+  it("공유 필터 메뉴는 모두·협업공유·팀공유만 표시한다", () => {
+    assert.deepEqual(SHARE_DETAIL_ORDER.map((v) => SHARE_DETAIL_LABEL[v]), ["모두", "협업공유", "팀공유"]);
+  });
+
+  it("공유 4조합: 두 공유 ON이면 협업공유와 팀공유 모두에 포함", () => {
     assert.deepEqual(hit("shared"), [true, true, true, false]);
-    assert.deepEqual(hit("both"), [true, false, false, false]);
-    assert.deepEqual(hit("network"), [false, true, false, false]);
-    assert.deepEqual(hit("team"), [false, false, true, false]);
+    assert.deepEqual(hit("network"), [true, true, false, false]);
+    assert.deepEqual(hit("team"), [true, false, true, false]);
     assert.deepEqual(hit("private"), [false, false, false, true]);
-    // 세부 셋은 한 항목이 정확히 하나에만 속하고, 합치면 공유중과 같다
-    for (const i of [both, net, team]) {
-      assert.equal(["both", "network", "team"].filter((v) => matchesShareView(i, v as "both")).length, 1);
-    }
   });
 
   it("값 누락은 OFF — 비공유, 계약완료는 공유 ON 이어도 비공유 탭(하단 구역)", () => {
     assert.equal(matchesShareView({}, "private"), true);
     assert.equal(matchesShareView({ networkShared: null, workspaceShared: null }, "shared"), false);
     const done = item("d", { contractCompleted: true, networkShared: true, workspaceShared: true });
-    for (const v of ["shared", "both", "network", "team"] as const) assert.equal(matchesShareView(done, v), false);
+    for (const v of ["shared", "network", "team"] as const) assert.equal(matchesShareView(done, v), false);
     assert.equal(matchesShareView(done, "private"), true);
   });
 
@@ -430,7 +431,8 @@ describe("공유중·비공유 두 목록(8-17 재구성)", () => {
     const priv = splitByShareView(list, "private");
     assert.deepEqual(priv.active.map((i) => i.id), ["a"]);
     assert.deepEqual(priv.completed.map((i) => i.id), ["d2", "d1"]);
-    assert.deepEqual(splitByShareView(list, "both").active.map((i) => i.id), ["b"]);
+    assert.deepEqual(splitByShareView(list, "network").active.map((i) => i.id), ["b"]);
+    assert.deepEqual(splitByShareView(list, "team").active.map((i) => i.id), ["b", "c"]);
   });
 
   it("검색 교집합: 위치 결과에 검색을 적용해도 위치 밖 항목은 나오지 않는다", () => {
@@ -440,15 +442,14 @@ describe("공유중·비공유 두 목록(8-17 재구성)", () => {
     assert.deepEqual(splitByShareView(list, "private").active.filter(q).map((i) => i.id), ["none"]);
   });
 
-  it("건수는 원본 단위 — 공유중=세부 합, 비공유에는 완료 포함", () => {
+  it("건수는 원본 단위 — 모두는 중복 없이, 두 세부 필터에 동시 포함 가능", () => {
     const c = countByShareView([both, net, team, none, item("done", { contractCompleted: true }), item("net", { networkShared: true })]);
-    assert.deepEqual(c, { shared: 3, both: 1, network: 1, team: 1, private: 2 });
-    assert.equal(c.shared, c.both + c.network + c.team);
+    assert.deepEqual(c, { shared: 3, network: 2, team: 2, private: 2 });
   });
 
   it("URL: 새 shareTab/shareDetail, 구 shareTab·shareFilter 호환, 완료 링크는 비공유, 새 진입은 공유중·모두", () => {
     assert.equal(parseShareView(null), "shared");
-    assert.equal(parseShareView("shared", "both"), "both");
+    assert.equal(parseShareView("shared", "both"), "shared");
     assert.equal(parseShareView("shared", "network"), "network");
     assert.equal(parseShareView("shared", "team"), "team");
     assert.equal(parseShareView("shared", "bogus"), "shared");
@@ -461,7 +462,7 @@ describe("공유중·비공유 두 목록(8-17 재구성)", () => {
     assert.equal(parseShareView(null, null, "shared"), "shared");
     assert.equal(parseShareView(null, null, "all"), "shared");
     // 쓰기 → 읽기 왕복
-    for (const v of ["shared", "both", "network", "team", "private"] as const) {
+    for (const v of ["shared", "network", "team", "private"] as const) {
       const q = shareViewParams(v);
       assert.equal(parseShareView(q.shareTab, q.shareDetail), v);
     }
@@ -478,6 +479,8 @@ describe("공유중·비공유 두 목록(8-17 재구성)", () => {
 
   it("공유 상태 변경 후 위치 이동: 맞지 않는 위치에서는 자연스럽게 제외되고 대상 위치로 안내된다", () => {
     assert.equal(viewForItem(net, "network"), "network");
+    assert.equal(viewForItem(both, "team"), "team");
+    assert.equal(viewForItem(both, "network"), "network");
     assert.equal(viewForItem(net, "team"), "shared"); // 같은 탭의 다른 세부 → 모두
     assert.equal(viewForItem(net, "private"), "shared"); // 다른 탭 → 대상의 탭
     assert.equal(viewForItem(none, "shared"), "private");

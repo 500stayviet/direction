@@ -86,8 +86,8 @@ export function splitPrivateTab<T extends ShareFlags & CompletedSortFields>(
 // 상단 두 탭(공유중/비공유) + 공유중 탭의 세부 필터(모두/둘 다/협업만/팀만, 서로 배타)
 // ---------------------------------------------------------------------------
 
-/** 화면 위치 하나 — shared=공유중·모두, both/network/team=공유중 세부, private=비공유 탭 */
-export type ShareView = "shared" | "both" | "network" | "team" | "private";
+/** 화면 위치 하나 — shared=공유중·모두, network/team=공유중 세부, private=비공유 탭 */
+export type ShareView = "shared" | "network" | "team" | "private";
 export type ShareViewTab = "shared" | "private";
 
 export const DEFAULT_SHARE_VIEW: ShareView = "shared";
@@ -95,13 +95,12 @@ export const DEFAULT_SHARE_VIEW: ShareView = "shared";
 export const SHARE_VIEW_TAB_LABEL: Record<ShareViewTab, string> = { shared: "공유중", private: "비공유" };
 
 /** 공유중 탭의 세부 필터 순서 — 첫 항목(모두)이 기본 */
-export const SHARE_DETAIL_ORDER: readonly Exclude<ShareView, "private">[] = ["shared", "both", "network", "team"];
+export const SHARE_DETAIL_ORDER: readonly Exclude<ShareView, "private">[] = ["shared", "network", "team"];
 
 export const SHARE_DETAIL_LABEL: Record<Exclude<ShareView, "private">, string> = {
   shared: "모두",
-  both: "둘 다 공유중",
-  network: "협업만 공유중",
-  team: "팀만 공유중",
+  network: "협업공유",
+  team: "팀공유",
 };
 
 export function shareViewTab(view: ShareView): ShareViewTab {
@@ -109,7 +108,7 @@ export function shareViewTab(view: ShareView): ShareViewTab {
 }
 
 /**
- * URL 해석 — 새 `shareTab`(shared|private) + `shareDetail`(all|both|network|team),
+ * URL 해석 — 새 `shareTab`(shared|private) + `shareDetail`(all|network|team), 구 both는 모두로 해석.
  * 구 링크 `shareTab=shared|team|private`, `shareFilter=all|shared|team|private|completed` 도 대응 위치로 읽는다.
  * 완료 링크는 비공유(하단 완료 구역), 알 수 없거나 없으면 공유중·모두.
  */
@@ -123,7 +122,7 @@ export function parseShareView(
   if (t === "private") return "private";
   if (t === "shared" || t === "team") {
     if (t === "team") return "team"; // 구 shareTab=team
-    if (d === "both" || d === "network" || d === "team") return d;
+    if (d === "network" || d === "team") return d;
     return "shared";
   }
   const f = (legacyFilter ?? "").trim();
@@ -141,7 +140,7 @@ export function shareViewParams(view: ShareView): { shareTab: string | null; sha
 }
 
 /**
- * 한 항목이 화면 위치에 속하는지. 공유중=진행 중 협업 또는 팀 ON, 세부 셋은 서로 배타,
+ * 한 항목이 화면 위치에 속하는지. 공유중=진행 중 협업 또는 팀 ON, 두 공유가 ON이면 두 세부 필터 모두 포함,
  * 비공유=진행 중 두 공유 OFF + 계약완료(하단 구역). 값 누락은 OFF.
  */
 export function matchesShareView(item: ShareFlags, view: ShareView): boolean {
@@ -151,9 +150,8 @@ export function matchesShareView(item: ShareFlags, view: ShareView): boolean {
   if (view === "private") return done || (!net && !team);
   if (done) return false;
   if (view === "shared") return net || team;
-  if (view === "both") return net && team;
-  if (view === "network") return net && !team;
-  return team && !net;
+  if (view === "network") return net;
+  return team;
 }
 
 /** 목록 경로 + 위치 쿼리 — 등록 직후 저장된 공유 상태에 맞는 탭으로 이동할 때 쓴다 */
@@ -175,16 +173,16 @@ export function viewForItem(item: ShareFlags, current: ShareView): ShareView {
   return matchesShareView(item, current) ? current : homeShareView(item);
 }
 
-/** 위치별 개수(원본 단위, 검색 전) — 공유중 = 세부 셋의 합, 비공유에는 완료 포함 */
+/** 위치별 개수(원본 단위, 검색 전) — 공유중 전체는 중복 없이, 두 세부 필터는 중복 포함 가능 */
 export function countByShareView(items: readonly (ShareFlags & { id?: string })[]): Record<ShareView, number> {
-  const counts: Record<ShareView, number> = { shared: 0, both: 0, network: 0, team: 0, private: 0 };
+  const counts: Record<ShareView, number> = { shared: 0, network: 0, team: 0, private: 0 };
   const seen = new Set<string>();
   for (const item of items) {
     if (item.id !== undefined) {
       if (seen.has(item.id)) continue;
       seen.add(item.id);
     }
-    for (const v of ["shared", "both", "network", "team", "private"] as const) {
+    for (const v of ["shared", "network", "team", "private"] as const) {
       if (matchesShareView(item, v)) counts[v] += 1;
     }
   }

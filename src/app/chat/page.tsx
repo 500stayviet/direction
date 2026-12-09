@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { InquiryGuideNotice } from "@/components/InquiryGuideNotice";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
@@ -330,7 +329,6 @@ export default function ChatListPage() {
   return (
     <div className="pb-4" data-testid="chat-list">
       <PageHeader title="채팅" />
-      <InquiryGuideNotice userId={userId} />
       {status === "error" ? (
         <p role="status" className="mb-2 px-1 text-xs font-semibold text-amber-700">
           최신 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.

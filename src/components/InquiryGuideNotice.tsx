@@ -24,7 +24,7 @@ function localStore() {
  * 채팅 안내 — 계정별 하루 한 번 자동으로 내려왔다가 약 5초 뒤 사라지고, 「ⓘ 안내」로 언제든 다시 열 수 있다.
  * - 가려진 화면(탭 숨김)에서는 표시 이력을 소비하지 않고, 보이게 될 때 판단·기록한다.
  * - 수동으로 연 안내는 닫기·위 스와이프 전까지 유지하고 표시 이력은 바꾸지 않는다.
- * - 헤더·전화·입력을 가리지 않도록 흐름 안에 두고, 움직임 줄이기 설정을 따른다(globals.css).
+ * - 채팅방 PageHeader의 right 슬롯에서 헤더 아래 오버레이로 표시한다. 본문 레이아웃은 밀지 않는다.
  */
 export function InquiryGuideNotice({ userId }: { userId: string | null }) {
   const [mode, setMode] = useState<Mode>("hidden");
@@ -71,17 +71,15 @@ export function InquiryGuideNotice({ userId }: { userId: string | null }) {
   const dismiss = () => setMode((m) => (m === "hidden" ? m : "leaving"));
 
   return (
-    <div>
-      <div className="flex justify-end px-1">
-        <button
-          type="button"
-          onClick={() => setMode("manual")}
-          aria-label="채팅 안내 보기"
-          className="min-h-[36px] rounded-full px-2 text-[12px] font-semibold text-gray-500 active:scale-95"
-        >
-          ⓘ 안내
-        </button>
-      </div>
+    <>
+      <button
+        type="button"
+        onClick={() => setMode("manual")}
+        aria-label="채팅 안내 보기"
+        className="min-h-[36px] rounded-full px-2 text-[12px] font-semibold text-gray-500 active:scale-95"
+      >
+        ⓘ 안내
+      </button>
       {mode !== "hidden" ? (
         <div
           role="status"
@@ -99,7 +97,7 @@ export function InquiryGuideNotice({ userId }: { userId: string | null }) {
             touchY.current = null;
           }}
           className={[
-            "mb-2 flex items-start gap-2 rounded-xl bg-blue-50 px-3 py-2 text-[12px] leading-relaxed text-blue-900",
+            "absolute inset-x-4 top-full z-30 flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-[12px] leading-relaxed text-blue-900 shadow-lg",
             mode === "leaving" ? "animate-inquiry-guide-out" : "animate-inquiry-guide-in",
           ].join(" ")}
         >
@@ -114,6 +112,6 @@ export function InquiryGuideNotice({ userId }: { userId: string | null }) {
           </button>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

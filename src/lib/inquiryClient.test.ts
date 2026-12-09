@@ -63,6 +63,7 @@ import {
   appendMessages,
   inquiryFilterBody,
   isNearBottom,
+  isChatSendEnter,
   mergeThreadPages,
   phoneToDial,
   prependMessages,
@@ -89,6 +90,14 @@ const thr = (id: string): InquiryThread => ({
 });
 
 describe("inquiryClient", () => {
+  it("Enter 전송, Shift+Enter 줄바꿈, 한글 IME 조합 및 보조키는 전송하지 않는다", () => {
+    assert.equal(isChatSendEnter({ key: "Enter" }), true);
+    for (const event of [
+      { key: "Enter", shiftKey: true }, { key: "Enter", isComposing: true },
+      { key: "Enter", keyCode: 229 }, { key: "Enter", ctrlKey: true },
+      { key: "Enter", altKey: true }, { key: "Enter", metaKey: true }, { key: "a" },
+    ]) assert.equal(isChatSendEnter(event), false);
+  });
   it("입력은 공백 금지·1000자 제한", () => {
     assert.equal(validateDraft("   ").ok, false);
     assert.equal(validateDraft("a".repeat(1001)).ok, false);
