@@ -5,6 +5,7 @@ import {
   counterpartId,
   formatCursor,
   keysetFilter,
+  loadIndependent,
   loadParticipantThread,
   loadThreadClosed,
   retentionCutoffIso,
@@ -48,9 +49,34 @@ async function __GET_handler(request: Request, { params }: Params) {
   try {
     const thread = await loadParticipantThread(auth.admin, threadId, auth.user.id);
     if (!thread) return NextResponse.json(NOT_FOUND, { status: 404 });
-    const names = await loadCounterparts(auth.admin, [counterpartId(thread, auth.user.id)]);
-    // 거래 종료(열람만) 여부 — 원본 고객·매물의 현재 상태를 DB 가 판정한다
-    const closed = await loadThreadClosed(auth.admin, thread.id);
+    /** after: 이후 새 메시지(오름차순) / 그 외: 최신 또는 before 이전(내림차순) — 모두 limit+1 로 더 있음을 판정 */
+    const fetchMessageRows = async (threadRowId: string): Promise<MessageRow[]> => {
+      const q = auth.admin
+        .from("property_inquiry_messages")
+        .select("id, sender_id, body, created_at, client_request_id")
+        .eq("thread_id", threadRowId)
+        // 작성 후 30일이 지난 메시지는 정리 전에도 보여주지 않는다
+        .gte("created_at", retentionCutoffIso());
+      const { data, error } = after
+        ? await q
+            .or(keysetFilter("created_at", "id", after, "gt"))
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .limit(limit + 1)
+        : await (before ? q.or(keysetFilter("created_at", "id", before, "lt")) : q)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(limit + 1);
+      if (error || !data) throw new Error("message list failed");
+      return data as MessageRow[];
+    };
+    // 참여 확인이 끝난 뒤의 상대 정보·거래 종료 여부·메시지 목록은 서로 독립 — 함께 조회한다(하나라도 실패하면 오류 응답)
+    const [names, closed, rows] = await loadIndependent(
+      () => loadCounterparts(auth.admin, [counterpartId(thread, auth.user.id)]),
+      // 거래 종료(열람만) 여부 — 원본 고객·매물의 현재 상태를 DB 가 판정한다
+      () => loadThreadClosed(auth.admin, thread.id),
+      () => fetchMessageRows(thread.id)
+    );
     const head = {
       ok: true as const,
       thread: {
@@ -61,20 +87,7 @@ async function __GET_handler(request: Request, { params }: Params) {
       },
     };
 
-    let q = auth.admin
-      .from("property_inquiry_messages")
-      .select("id, sender_id, body, created_at, client_request_id")
-      .eq("thread_id", thread.id)
-      // 작성 후 30일이 지난 메시지는 정리 전에도 보여주지 않는다
-      .gte("created_at", retentionCutoffIso());
     if (after) {
-      const { data, error } = await q
-        .or(keysetFilter("created_at", "id", after, "gt"))
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true })
-        .limit(limit + 1);
-      if (error || !data) throw new Error("message list failed");
-      const rows = data as MessageRow[];
       const page = rows.slice(0, limit);
       const newest = page[page.length - 1];
       return NextResponse.json({
@@ -85,13 +98,6 @@ async function __GET_handler(request: Request, { params }: Params) {
       });
     }
 
-    if (before) q = q.or(keysetFilter("created_at", "id", before, "lt"));
-    const { data, error } = await q
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(limit + 1);
-    if (error || !data) throw new Error("message list failed");
-    const rows = data as MessageRow[];
     const page = rows.slice(0, limit).reverse(); // 화면용 오름차순
     const oldest = page[0];
     const newest = page[page.length - 1];

@@ -9,6 +9,7 @@ import {
   loadParticipantThread,
   loadCounterparts,
   listThreadsPage,
+  loadIndependent,
   loadUnreadCounts,
   mapInquiryRpcError,
   parseListCursor,
@@ -149,14 +150,17 @@ async function __GET_handler(request: Request) {
     const me = auth.user.id; // 서버가 인증한 UUID — 사용자 입력이 아니다
     const page = await listThreadsPage(auth.admin, me, limit, cursor);
     const rows = page.threads;
-    const names = await loadCounterparts(
-      auth.admin,
-      rows.map((r) => counterpartId(r, me))
+    // 페이지 방·상대 계정이 확정된 뒤 상대 정보와 미읽음 집계는 서로 독립 — 함께 조회한다(어느 쪽 실패도 오류로 처리)
+    // 미읽음 — 집계는 DB 가 한다(실패는 오류로, 0 으로 숨기지 않는다)
+    const [names, unreadCounts] = await loadIndependent(
+      () =>
+        loadCounterparts(
+          auth.admin,
+          rows.map((r) => counterpartId(r, me))
+        ),
+      () => loadUnreadCounts(auth.admin, me, rows.map((r) => r.id))
     );
-    // 이 페이지 방들의 미읽음 — 집계는 DB 가 한다(실패는 오류로, 0 으로 숨기지 않는다)
-    const unread = new Map(
-      (await loadUnreadCounts(auth.admin, me, rows.map((r) => r.id))).threads.map((u) => [u.threadId, u.unreadCount])
-    );
+    const unread = new Map(unreadCounts.threads.map((u) => [u.threadId, u.unreadCount]));
     const last = rows[rows.length - 1];
     return NextResponse.json({
       ok: true,

@@ -7,6 +7,7 @@ import {
   THREAD_CACHE_MAX_ROOMS,
   clearThreadCache,
   getThreadCache,
+  peekThreadCache,
   removeThreadCache,
   setThreadCache,
 } from "./inquiryThreadCache";
@@ -115,6 +116,95 @@ describe("inquiryThreadCache", () => {
   });
 });
 
+describe("peekThreadCache — 첫 렌더 읽기 전용 스냅샷(8-20-1)", () => {
+  beforeEach(() => clearThreadCache());
+
+  it("같은 계정·세대·방은 적중하고 전화번호는 비어 있다", () => {
+    put("t1", { readIds: ["M0001"], olderCursor: "c9" });
+    const c = peekThreadCache("u1", 1, "t1", NOW + 1000);
+    assert.equal(c?.messages.length, 5);
+    assert.equal(c?.olderCursor, "c9");
+    assert.deepEqual(c?.readIds, ["m0001"]);
+    assert.equal(c?.thread.counterpartPhone, null);
+  });
+
+  it("미적중·다른 계정·세대·방은 null 이며 불일치 항목을 폐기하지 않는다", () => {
+    assert.equal(peekThreadCache("u1", 1, "t1", NOW), null);
+    put();
+    assert.equal(peekThreadCache("u2", 1, "t1", NOW), null);
+    assert.equal(peekThreadCache("u1", 2, "t1", NOW), null);
+    assert.equal(peekThreadCache("u1", 1, "t2", NOW), null);
+    assert.equal(peekThreadCache(null, 1, "t1", NOW), null);
+    assert.equal(peekThreadCache("u1", 1, "t1", NOW)?.messages.length, 5); // 읽기만으로 폐기되지 않음
+  });
+
+  it("빈 방도 유효한 적중으로 구분한다", () => {
+    put("t1", { messages: [], olderCursor: null });
+    const c = peekThreadCache("u1", 1, "t1", NOW);
+    assert.notEqual(c, null);
+    assert.equal(c?.messages.length, 0);
+  });
+
+  it("유휴 5분 이상·30일 지난 메시지는 적중하지 않거나 걸러낸다", () => {
+    put();
+    assert.equal(peekThreadCache("u1", 1, "t1", NOW + THREAD_CACHE_IDLE_MS), null);
+    put("t2", { messages: [msg(1, false, NOW - 31 * 24 * 3600_000), msg(2)] });
+    assert.equal(peekThreadCache("u1", 1, "t2", NOW)?.messages.length, 1);
+  });
+
+  it("순수성 — 접근 시각·항목 수·만료 정리를 바꾸지 않는다", () => {
+    put("t1");
+    put("t2", {}, NOW - THREAD_CACHE_IDLE_MS + 1000); // 곧 만료될 항목
+    peekThreadCache("u1", 1, "t1", NOW + THREAD_CACHE_IDLE_MS - 1); // t1 은 아직 유효
+    peekThreadCache("u1", 1, "t2", NOW + 10 * THREAD_CACHE_IDLE_MS); // 만료 판정만, 삭제 없음
+    // peek 가 lastAccess 를 갱신했다면 이후 getThreadCache 가 t1 을 살려 둘 것 — 갱신 없음을 확인
+    assert.equal(getThreadCache("u1", 1, "t1", NOW + THREAD_CACHE_IDLE_MS), null);
+  });
+
+  const oldThread = (id = "t1"): InquiryThread => ({ ...thread(id), lastMessageAt: new Date(NOW - 31 * 24 * 3600_000).toISOString() });
+
+  it("보관 기간(30일)이 지난 방은 peek/get 모두 복원하지 않고, 유효한 빈 방과 구별한다", () => {
+    put("old", { thread: oldThread("old"), messages: [] });
+    put("empty", { messages: [] });
+    assert.equal(peekThreadCache("u1", 1, "old", NOW), null);
+    assert.notEqual(peekThreadCache("u1", 1, "empty", NOW), null);
+    assert.equal(getThreadCache("u1", 1, "old", NOW), null);
+    assert.notEqual(getThreadCache("u1", 1, "empty", NOW), null);
+  });
+
+  it("peek 는 만료 방을 삭제하지 않고 get 이 정리한다", () => {
+    put("old", { thread: oldThread("old") });
+    assert.equal(peekThreadCache("u1", 1, "old", NOW), null);
+    // 삭제 여부 확인 — 만료 판정이 풀리는 과거 시각에서는 아직 남아 있다
+    assert.notEqual(peekThreadCache("u1", 1, "old", NOW - 10 * 24 * 3600_000), null);
+    assert.equal(getThreadCache("u1", 1, "old", NOW), null);
+    assert.equal(peekThreadCache("u1", 1, "old", NOW - 10 * 24 * 3600_000), null);
+  });
+
+  it("소유 경계가 바뀌면 첫 렌더 스냅샷은 이전 계정·세대·방의 상태를 내지 않는다", () => {
+    put("t1", { userId: "u1", epoch: 1 });
+    for (const [u, e, id] of [["u2", 1, "t1"], ["u1", 2, "t1"], ["u1", 1, "t9"], [null, 1, "t1"]] as const) {
+      assert.equal(peekThreadCache(u, e, id, NOW), null);
+    }
+    assert.equal(peekThreadCache("u1", 1, "t1", NOW)?.threadId, "t1");
+  });
+
+  it("페이지는 소유 경계를 key 로 지정해 본문을 새로 마운트한다", () => {
+    const room = readFileSync("src/app/chat/[threadId]/page.tsx", "utf8");
+    const list = readFileSync("src/app/chat/page.tsx", "utf8");
+    assert.match(room, /<ChatThreadView\s+key=\{`\$\{userId \?\? "anon"\}:\$\{params\.threadId\}`\}/);
+    assert.match(list, /<ChatListView key=\{`\$\{userId \?\? "anon"\}:\$\{epoch\}`\}/);
+  });
+
+  it("방 페이지는 첫 렌더 스냅샷으로 방 상태 전체를 복원하고 빈 방도 적중으로 본다", () => {
+    const src = readFileSync("src/app/chat/[threadId]/page.tsx", "utf8");
+    assert.match(src, /peekThreadCache\(userId, epoch, threadId\)/); // 래퍼가 내려준 epoch props 기준
+    assert.match(src, /useState\(Boolean\(initial\)\)/);
+    assert.match(src, /useState<Status>\(initial \? "ready" : "loading"\)/);
+    assert.doesNotMatch(src, /cached\.messages\.length > 0/);
+  });
+});
+
 describe("reconcileLatest", () => {
   const cached = (a: number, b: number, known = true) => ({ messages: seq(a, b), olderCursor: "cc", olderKnown: known });
 
@@ -151,15 +241,15 @@ describe("채팅방 페이지 계약", () => {
     assert.match(src, /setThreadCache\(/);
     assert.match(src, /removeThreadCache\(threadId\)/);
     assert.match(src, /reconcileLatest\(/);
-    assert.match(src, /unconfirmedRef\.current\) return/);
-    assert.match(src, /ready: status === "ready" && !unconfirmed/);
+    assert.match(src, /unconfirmedNow\(\)\) return/);
+    assert.match(src, /ready: status === "ready" && !unconfirmedView/);
     assert.match(src, /loadedFor\.current !== threadId/);
     assert.doesNotMatch(src, /disabled=\{!canSend \|\| unconfirmed\}/); // 작성(textarea)은 막지 않는다
   });
   it("잠정 상태에서는 과거 조회·읽음 조회를 막고, 응답은 시작 세대 기준으로 검증한다", () => {
-    assert.match(src, /olderBusy \|\| unconfirmedRef\.current\) return/);
-    assert.match(src, /disabled=\{olderBusy \|\| unconfirmed\}/);
-    assert.match(src, /readCheckBusy\.current \|\| unconfirmedRef\.current\) return/);
+    assert.match(src, /olderBusy \|\| unconfirmedNow\(\)\) return/);
+    assert.match(src, /disabled=\{olderBusy \|\| unconfirmedView\}/);
+    assert.match(src, /readCheckBusy\.current \|\| unconfirmedNow\(\)\) return/);
     assert.equal((src.match(/epoch !== getAuthEpoch\(\)/g) ?? []).length >= 5, true); // 최신·이후·읽음·과거·전송
     assert.match(src, /stateEpoch\.current !== getAuthEpoch\(\)\) return/); // 저장은 확정 세대일 때만
   });
@@ -173,12 +263,45 @@ describe("채팅방 페이지 계약", () => {
     assert.match(src, /if \(gen !== genRef\.current\) return; \/\/ 방·계정 변경/); // 이전 응답은 새 세대 상태에 영향 없음
   });
   it("같은 방에서 인증 세대만 바뀌면 다시 제한하고 재확인하되 초안은 지우지 않는다", () => {
-    const block = src.slice(src.indexOf("stateEpoch.current !== epoch"), src.indexOf("const res = await loadLatestMessages"));
+    const block = src.slice(src.indexOf("newestRef.current !== null && stateEpoch.current !== epoch"), src.indexOf("const res = await loadLatestMessages"));
     assert.match(block, /setUnconfirmed\(true\)/);
     assert.match(block, /unconfirmedRef\.current = true/);
     assert.match(block, /readCheckBusy\.current = false/);
     assert.doesNotMatch(block, /setDraft/);
     assert.match(src, /immediateRead\.current = true/); // 확인 성공 뒤 읽음 재확인 연결
+  });
+  it("인증 세대 변경 — 렌더 단계 잠정 판정과 즉시 재확인·요청 소유권(소스 계약)", () => {
+    // 렌더 단계: effect 전에도 확정 세대 불일치를 잠정으로 보고 UI·조작 경로를 함께 제한
+    assert.match(src, /const epochStale = stateEpoch\.current !== null && stateEpoch\.current !== epoch/);
+    assert.match(src, /const unconfirmedView = unconfirmed \|\| epochStale/);
+    assert.match(src, /stateEpoch\.current !== getAuthEpoch\(\)\) unconfirmedRef\.current = true/);
+    assert.match(src, /canSubmit = [^;]*!unconfirmedView/);
+    assert.match(src, /phoneStatus\(thread, latestEff\)/);
+    // effect: 세대가 바뀌면 즉시 잠정 전환 + 지연 없는 재조회, 같은 세대는 건너뜀, 초안은 건드리지 않음
+    const eff = src.slice(src.indexOf("seenEpoch.current === epoch"), src.indexOf("}, [epoch, refresh]"));
+    assert.ok(eff.length > 0 && eff.length < 2000);
+    assert.match(eff, /newestRef\.current = null/);
+    assert.match(eff, /setUnconfirmed\(true\)/);
+    assert.match(eff, /readCheckBusy\.current = false/);
+    assert.match(eff, /outboxFail\(/);
+    assert.doesNotMatch(eff, /setDraft/);
+    // 요청 소유권: 이전 요청의 finally·읽음·전송 완료가 새 요청의 잠금을 풀지 못한다
+    assert.match(src, /token === reqSeq\.current\) inFlight\.current = false/);
+    assert.match(src, /tok !== readSeq\.current\) return/);
+    assert.match(src, /token !== sendSeq\.current\) return/);
+  });
+  it("인증 세대 변경 — 읽음 저장 큐·관찰기 재연결, 과거 조회 소유권, 재전송은 실제 조작 시 세대 확인", () => {
+    assert.match(src, /\[threadId, userId, epoch, commitRead, fail\]/); // 큐 effect: 세대 변경 시 dispose 후 재생성
+    assert.match(src, /\[shownMessages, status, threadId, userId, epoch, commitRead\]/); // 관찰기도 재연결
+    assert.match(src, /olderTok !== olderSeq\.current\) return/);
+    const eff = src.slice(src.indexOf("seenEpoch.current === epoch"), src.indexOf("}, [epoch, refresh]"));
+    assert.match(eff, /olderSeq\.current \+= 1/);
+    assert.match(eff, /setOlderBusy\(false\)/);
+    assert.doesNotMatch(eff, /setDraft/);
+    assert.match(src, /ready: status === "ready" && !unconfirmedNow\(\)/); // dispatchAllowed(재전송 포함)
+    // 읽음 저장은 최신 확인 전(잠정)에는 큐로 보내지 않는다
+    const commit = src.slice(src.indexOf("const commitRead"), src.indexOf("}, [unconfirmedNow]"));
+    assert.match(commit, /unconfirmedNow\(\)\) return/);
   });
   it("메모리 전용 — 브라우저 저장소를 쓰지 않는다", () => {
     const mod = readFileSync("src/lib/inquiryThreadCache.ts", "utf8");

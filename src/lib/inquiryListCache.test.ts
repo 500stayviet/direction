@@ -11,6 +11,9 @@ import {
   ensureListCacheOwner,
   getListCache,
   getListGen,
+  peekListSnapshot,
+  PREFETCH_MAX_ROOMS,
+  selectPrefetchPaths,
   hasUnreadIncrease,
   invalidateListCache,
   isListCacheFresh,
@@ -128,6 +131,89 @@ describe("inquiryListCache", () => {
     requestListRefresh();
     await new Promise((r) => setTimeout(r, REFRESH_COALESCE_MS + 80));
     assert.equal(n, 1);
+  });
+});
+
+describe("첫 렌더 스냅샷(8-20-1)", () => {
+  beforeEach(() => {
+    clearListCache();
+    setListRefreshHandler(null);
+  });
+
+  it("같은 계정·세대는 적중, 미적중·다른 계정·다른 세대는 null", () => {
+    assert.equal(peekListSnapshot("u1", 1), null); // 미적중
+    setListCache("u1", getListGen(), [t("a")], "c1", 1000, 1);
+    const s = peekListSnapshot("u1", 1);
+    assert.equal(s?.threads.length, 1);
+    assert.equal(s?.nextCursor, "c1");
+    assert.equal(peekListSnapshot("u2", 1), null);
+    assert.equal(peekListSnapshot("u1", 2), null);
+    assert.equal(peekListSnapshot(null, 1), null);
+  });
+
+  it("유효한 빈 목록도 적중으로 구분한다", () => {
+    setListCache("u1", getListGen(), [], null, 1000, 1);
+    const s = peekListSnapshot("u1", 1);
+    assert.notEqual(s, null);
+    assert.equal(s?.threads.length, 0);
+  });
+
+  it("TTL 이 지나도 표시용 스냅샷은 유지되고(재조회는 별도 판정) 읽기는 공유 상태를 바꾸지 않는다", () => {
+    setListCache("u1", getListGen(), [t("a")], null, 1000, 1);
+    const genBefore = getListGen();
+    peekListSnapshot("u1", 2); // 다른 세대 읽기 — 폐기하지 않는다
+    peekListSnapshot("u2", 1); // 다른 계정 읽기 — 폐기하지 않는다
+    assert.equal(getListGen(), genBefore);
+    assert.equal(peekListSnapshot("u1", 1)?.threads.length, 1);
+    assert.equal(isListCacheFresh("u1", 1000 + LIST_ENTRY_TTL_MS, undefined, 1), false);
+  });
+
+  it("목록 페이지는 첫 렌더 스냅샷으로 threads·nextCursor·status 를 함께 복원한다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/app/chat/page.tsx", "utf8");
+    assert.match(src, /peekListSnapshot\(userId, epoch\)/);
+    assert.match(src, /<ChatListView key=\{`\$\{userId \?\? "anon"\}:\$\{epoch\}`\} userId=\{userId\} epoch=\{epoch\}/);
+    assert.match(src, /useState<Status>\(initial \? "ready" : "loading"\)/);
+    assert.match(src, /useState<string \| null>\(initial\?\.nextCursor \?\? null\)/);
+  });
+});
+
+describe("방 페이지 사전 로딩 선택(8-20-2)", () => {
+  it("상위 3개 방의 페이지 경로만, 메시지·전화·읽음 API 경로는 아니다", () => {
+    assert.equal(PREFETCH_MAX_ROOMS, 3);
+    const paths = selectPrefetchPaths(["a", "b", "c", "d", "e"], new Set());
+    assert.deepEqual(paths, ["/chat/a", "/chat/b", "/chat/c"]);
+    for (const p of paths) assert.doesNotMatch(p, /api|messages|read|phone/);
+  });
+
+  it("이미 요청한 경로는 제외하고 4번째 이후로 밀려 요청하지 않는다(폴링·재렌더 중복 방지)", () => {
+    const done = new Set(["/chat/a", "/chat/b"]);
+    assert.deepEqual(selectPrefetchPaths(["a", "b", "c", "d"], done), ["/chat/c"]);
+    assert.deepEqual(selectPrefetchPaths(["a", "b", "c", "d"], new Set(["/chat/a", "/chat/b", "/chat/c"])), []);
+  });
+
+  it("숨겨져 목록에서 빠진 방은 다음 순위가 아닌 현재 상위 3개 기준으로 다시 계산한다", () => {
+    const done = new Set(["/chat/a", "/chat/b", "/chat/c"]);
+    // a 가 숨겨져 [b, c, d] 가 상위가 되면 새로 상위에 든 d 만 대상
+    assert.deepEqual(selectPrefetchPaths(["b", "c", "d", "e"], done), ["/chat/d"]);
+  });
+
+  it("빈 목록·빈 ID·중복 ID 는 대상이 아니다", () => {
+    assert.deepEqual(selectPrefetchPaths([], new Set()), []);
+    assert.deepEqual(selectPrefetchPaths(["", "a", "a"], new Set()), ["/chat/a"]);
+  });
+
+  it("목록 페이지 연결 — ready·가시 상태에서 여유 시간에만 router.prefetch, 기존 이동 유지(소스 계약)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/app/chat/page.tsx", "utf8");
+    assert.match(src, /selectPrefetchPaths\(topIds\.split\(","\), prefetched\.current\)/);
+    assert.match(src, /status !== "ready"/);
+    assert.match(src, /document\.visibilityState === "hidden"/);
+    assert.match(src, /requestIdleCallback/);
+    assert.match(src, /router\.prefetch\(p\)/);
+    assert.equal((src.match(/router\.prefetch\(/g) ?? []).length, 1);
+    assert.match(src, /router\.push\(`\/chat\/\$\{t\.threadId\}`\)/); // 탭·키보드 이동 유지
+    assert.doesNotMatch(src, /prefetch[^\n]*(listThreads|loadLatestMessages|markMessagesRead)/);
   });
 });
 

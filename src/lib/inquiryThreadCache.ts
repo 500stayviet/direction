@@ -17,6 +17,12 @@ function dropExpired(messages: InquiryMessage[], now: number): InquiryMessage[] 
   return messages.some(bad) ? messages.filter((m) => !bad(m)) : messages;
 }
 
+/** 방 자체의 30일 보관 만료(lastMessageAt 기준) — 메시지가 없는 유효한 빈 방과 구별한다 */
+function roomExpired(thread: InquiryThread, now: number): boolean {
+  const t = Date.parse(thread.lastMessageAt);
+  return !Number.isFinite(t) || t < now - RETENTION_MS;
+}
+
 export const THREAD_CACHE_MAX_ROOMS = 5;
 export const THREAD_CACHE_MAX_MESSAGES = 100;
 export const THREAD_CACHE_IDLE_MS = 5 * 60 * 1000;
@@ -47,6 +53,30 @@ function purge(now: number) {
   }
 }
 
+/**
+ * 읽기 전용 스냅샷 — 첫 렌더에서 호출해도 공유 Map(접근 기록·만료 제거·불일치 폐기)을 바꾸지 않는다.
+ * 소유자·인증 세대·방이 모두 일치하고 유휴 기간 안인 유효한 항목만 돌려준다(메시지가 없는 빈 방도 적중).
+ * 실제 접근 기록과 정리는 이후 effect 의 getThreadCache 가 맡는다.
+ */
+export function peekThreadCache(
+  userId: string | null | undefined,
+  epoch: number,
+  threadId: string,
+  now: number = Date.now()
+): ThreadCacheEntry | null {
+  const e = entries.get(threadId);
+  if (!userId || !e) return null;
+  if (e.userId !== userId || e.epoch !== epoch) return null;
+  if (now - e.lastAccess >= THREAD_CACHE_IDLE_MS) return null;
+  if (roomExpired(e.thread, now)) return null; // 보관 기간이 지난 방은 복원하지 않는다(삭제는 get/effect 몫)
+  const alive = dropExpired(e.messages, now);
+  return {
+    ...e,
+    messages: alive,
+    readIds: e.readIds.filter((id) => alive.some((m) => m.id.toLowerCase() === id)),
+  };
+}
+
 export function getThreadCache(
   userId: string | null | undefined,
   epoch: number,
@@ -58,6 +88,10 @@ export function getThreadCache(
   if (!userId || !e) return null;
   if (e.userId !== userId || e.epoch !== epoch) {
     entries.delete(threadId); // 다른 계정·인증 세대의 것은 즉시 폐기
+    return null;
+  }
+  if (roomExpired(e.thread, now)) {
+    entries.delete(threadId); // 보관 기간이 지난 방은 복원하지 않고 정리
     return null;
   }
   const alive = dropExpired(e.messages, now);

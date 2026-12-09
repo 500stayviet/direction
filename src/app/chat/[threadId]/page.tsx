@@ -67,7 +67,7 @@ import {
   isBubbleReadable,
   requestUnreadRefresh,
 } from "@/lib/inquiryUnread";
-import { getThreadCache, removeThreadCache, setThreadCache } from "@/lib/inquiryThreadCache";
+import { getThreadCache, peekThreadCache, removeThreadCache, setThreadCache } from "@/lib/inquiryThreadCache";
 
 type Status = "loading" | "ready" | "gone" | "auth" | "error";
 
@@ -84,16 +84,34 @@ function ReadDot({ state }: { state: ReturnType<typeof readDotState> }) {
   );
 }
 
+/**
+ * 소유 경계(계정·방)를 key 로 지정 — 경계가 바뀌면 본문 상태·refs 를 통째로 새로 마운트해
+ * 이전 계정·방의 내용이 한 프레임도 표시·조작되지 않고, 첫 렌더 캐시 스냅샷이 항상 현재 경계와 일치한다.
+ * 같은 계정·같은 방에서 인증 세대만 바뀐 경우는 초안을 지우지 않는 기존 경로(stateEpoch 재확인)로 처리한다.
+ */
 export default function ChatThreadPage() {
   const params = useParams<{ threadId: string }>();
-  const threadId = params.threadId;
-  const userId = useAuthUserId();
+  const userId = useAuthUserId(); // 인증 변경 시 다시 렌더된다
+  return (
+    <ChatThreadView
+      key={`${userId ?? "anon"}:${params.threadId}`}
+      userId={userId}
+      threadId={params.threadId}
+      epoch={getAuthEpoch()}
+    />
+  );
+}
+
+function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; threadId: string; epoch: number }) {
   const router = useRouter();
 
-  const [thread, setThread] = useState<InquiryThread | null>(null);
-  const [messages, setMessages] = useState<InquiryMessage[]>([]);
-  const [olderCursor, setOlderCursor] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status>("loading");
+  // 첫 렌더 스냅샷 — 같은 계정·인증 세대·방의 메모리 캐시를 한 번에 복원(읽기 전용, 공유 Map 변경 없음).
+  // 메모리 전용 캐시라 새로고침 직후(hydration)에는 항상 비어 서버 HTML 과 어긋나지 않는다.
+  const [initial] = useState(() => peekThreadCache(userId, epoch, threadId));
+  const [thread, setThread] = useState<InquiryThread | null>(initial?.thread ?? null);
+  const [messages, setMessages] = useState<InquiryMessage[]>(initial?.messages ?? []);
+  const [olderCursor, setOlderCursor] = useState<string | null>(initial?.olderCursor ?? null);
+  const [status, setStatus] = useState<Status>(initial ? "ready" : "loading");
   /** 가장 최근 조회가 성공했는가 — 실패하면 이전 번호를 최신처럼 보이지 않도록 전화 버튼을 숨긴다 */
   const [latestOk, setLatestOk] = useState(false);
   const [olderBusy, setOlderBusy] = useState(false);
@@ -115,13 +133,15 @@ export default function ChatThreadPage() {
   const shownMessages = useMemo(() => dropExpiredMessages(messages, new Date(clock)), [messages, clock]);
 
   // 상대 읽음 상태 — 확정된 읽음은 후속 오류로 되돌리지 않는다. 방·계정 변경과 401/404 에서 비운다.
-  const [readView, setReadView] = useState<ReadView>(EMPTY_READ_VIEW);
+  const [readView, setReadView] = useState<ReadView>(() =>
+    initial ? { ...EMPTY_READ_VIEW, read: new Set(initial.readIds) } : EMPTY_READ_VIEW
+  );
   const readViewRef = useRef<ReadView>(EMPTY_READ_VIEW);
   readViewRef.current = readView;
   const readCheckBusy = useRef(false);
   /** 메모리 캐시로 복원했고 아직 최신 조회로 서버가 확인하지 않음 — 이 동안 전송·읽음 저장만 막고 작성은 허용 */
-  const [unconfirmed, setUnconfirmed] = useState(false);
-  const unconfirmedRef = useRef(false);
+  const [unconfirmed, setUnconfirmed] = useState(Boolean(initial));
+  const unconfirmedRef = useRef(Boolean(initial));
   /** 복원 직후 첫 최신 조회 결과와 합칠 때 쓰는 캐시 경계 */
   const restoredRef = useRef<{ olderCursor: string | null; olderKnown: boolean } | null>(null);
   /** 서버가 확인한 방 ID — 새 방 상태가 헌 방 키로 저장되지 않게 한다 */
@@ -130,6 +150,22 @@ export default function ChatThreadPage() {
   /** 현재 화면 상태를 확정한 인증 세대 — 다르면 저장하지 않고 첫 조회부터 다시 확정한다 */
   const stateEpoch = useRef<number | null>(null);
   const immediateRead = useRef(false);
+  /** 요청 소유권 — 이전 요청의 finally·완료가 새 요청의 잠금(inFlight·readCheckBusy·sending)을 풀지 못하게 한다 */
+  const reqSeq = useRef(0);
+  const readSeq = useRef(0);
+  const sendSeq = useRef(0);
+  const olderSeq = useRef(0);
+  /** 마지막으로 반영한 인증 세대 — 바뀌면 즉시 잠정 전환 후 재확인 */
+  const seenEpoch = useRef(epoch);
+  /** 렌더 단계 판정 — 확정 세대(stateEpoch)와 현재 세대가 다르면 effect 실행 전에도 잠정으로 본다 */
+  const epochStale = stateEpoch.current !== null && stateEpoch.current !== epoch;
+  if (epochStale) unconfirmedRef.current = true;
+  const unconfirmedView = unconfirmed || epochStale;
+  /** 조작 경로 판정 — 렌더 사이에도 현재 세대와 확정 세대의 불일치를 잠정으로 본다 */
+  const unconfirmedNow = useCallback(() => {
+    if (stateEpoch.current !== null && stateEpoch.current !== getAuthEpoch()) unconfirmedRef.current = true;
+    return unconfirmedRef.current;
+  }, []);
 
   const genRef = useRef(0);
   const messagesRef = useRef<InquiryMessage[]>([]);
@@ -183,7 +219,7 @@ export default function ChatThreadPage() {
     immediateRead.current = false;
     lastReadCheckAt.current = 0;
     const cached = userId ? getThreadCache(userId, getAuthEpoch(), threadId) : null;
-    if (cached && cached.messages.length > 0) {
+    if (cached) {
       // 같은 계정·인증 세대·방의 확정분 — 잠정 표시(번호 없음), 최신 조회 전에는 전송·읽음 저장 불가
       restoredRef.current = { olderCursor: cached.olderCursor, olderKnown: cached.olderKnown };
       lastReadCheckAt.current = cached.readCheckedAt;
@@ -273,13 +309,13 @@ export default function ChatThreadPage() {
 
   const commitRead = useCallback(() => {
     const q = readQueueRef.current;
-    if (!q || q.isClosed() || unconfirmedRef.current) return; // 서버 확인 전 캐시 본문으로는 읽음 저장하지 않는다
+    if (!q || q.isClosed() || unconfirmedNow()) return; // 서버 확인 전 캐시 본문으로는 읽음 저장하지 않는다
     // 화면 숨김·포커스 상실 중에는 보인 것으로 치지 않는다
     if (canMarkRead(typeof document === "undefined" ? null : document)) {
       q.see([...intersecting.current].filter((id) => shownIncoming.current.has(id)));
     }
     void q.flush(); // 일시 실패한 ID 는 큐에 남아 있어 다음 호출(폴링·재노출·포커스)에서 다시 보낸다
-  }, []);
+  }, [unconfirmedNow]);
 
   useEffect(() => {
     if (!userId) return;
@@ -319,7 +355,8 @@ export default function ChatThreadPage() {
       window.removeEventListener("focus", onWake);
       window.removeEventListener("blur", onWake);
     };
-  }, [threadId, userId, commitRead, fail]);
+    // epoch: 인증 세대가 바뀌면 이전 세대의 큐를 dispose 하고 현재 세대의 큐·이벤트를 다시 연결한다
+  }, [threadId, userId, epoch, commitRead, fail]);
 
   // 스크롤 영역에서 읽을 수 있게 보이는 상대 말풍선만 대상(이전 페이지·본인 메시지 제외).
   // 영역보다 큰 긴 말풍선은 영역의 절반 이상이 보이면 된다. 방·계정이 바뀐 뒤의 옛 콜백은 무시한다.
@@ -352,12 +389,14 @@ export default function ChatThreadPage() {
       obs.disconnect();
       intersecting.current = new Set();
     };
-  }, [shownMessages, status, threadId, userId, commitRead]);
+    // epoch: 큐와 함께 관찰기도 현재 세대의 readGen 으로 다시 연결한다
+  }, [shownMessages, status, threadId, userId, epoch, commitRead]);
 
   /** 최신 페이지(첫 진입) 또는 이후 새 메시지를 끝까지 읽는다. */
   const refresh = useCallback(async () => {
     if (!userId || inFlight.current) return;
     inFlight.current = true;
+    const token = (reqSeq.current += 1); // 요청 소유권 — 이전 요청의 finally 가 새 요청의 잠금을 풀지 못하게 한다
     const gen = genRef.current;
     const epoch = getAuthEpoch(); // 조회 시작 시점의 인증 세대 — 응답 때 다르면 버린다
     try {
@@ -415,7 +454,7 @@ export default function ChatThreadPage() {
         if (!res.hasMore) break; // hasMore 면 끝까지 이어서 읽는다
       }
     } finally {
-      if (gen === genRef.current) inFlight.current = false;
+      if (gen === genRef.current && token === reqSeq.current) inFlight.current = false;
     }
   }, [threadId, userId, fail]);
 
@@ -423,17 +462,48 @@ export default function ChatThreadPage() {
     void refresh();
   }, [refresh]);
 
+  // 같은 계정·방에서 인증 세대만 바뀐 경우 — 즉시 잠정 전환하고 현재 세대로 최신 조회를 지연 없이 다시 시작한다.
+  // 초안은 지우지 않는다. 진행 중 전송은 같은 요청 ID 로 다시 보낼 수 있게 실패로 남기고 잠금을 푼다.
+  useEffect(() => {
+    if (seenEpoch.current === epoch) return; // 같은 세대에서는 추가 조회 없음
+    seenEpoch.current = epoch;
+    reqSeq.current += 1; // 이전 세대의 조회·읽음 확인·전송 응답은 새 상태를 덮거나 잠금을 풀지 못한다
+    readSeq.current += 1;
+    sendSeq.current += 1;
+    olderSeq.current += 1;
+    setOlderBusy(false); // 진행 중이던 과거 조회의 busy 를 정리(재시도 가능, 오류 표시는 유지하지 않는다)
+    setOlderError(false);
+    inFlight.current = false;
+    readCheckBusy.current = false;
+    newestRef.current = null;
+    loadedFor.current = null;
+    restoredRef.current = null;
+    immediateRead.current = false;
+    unconfirmedRef.current = true;
+    setUnconfirmed(true);
+    setLatestOk(false);
+    if (sendingRef.current) {
+      sendingRef.current = false;
+      setSending(false);
+      const ids = outboxRef.current.filter((o) => o.state === "sending").map((o) => o.id);
+      setOutbox((prev) => ids.reduce((l, id) => outboxFail(l, id, "인증이 바뀌어 전송 결과를 확인하지 못했어요."), prev));
+    }
+    void refresh();
+  }, [epoch, refresh]);
+
   /** 내 발신 메시지의 상대 읽음 상태 — 아직 확정되지 않은 것만 100개 이하로 묻는다(읽음 확인된 항목은 재조회하지 않음) */
   const checkReadStatus = useCallback(async () => {
-    if (!userId || readCheckBusy.current || unconfirmedRef.current) return; // 서버 최신 확인 전에는 읽음 조회도 하지 않는다
+    if (!userId || readCheckBusy.current || unconfirmedNow()) return; // 서버 최신 확인 전에는 읽음 조회도 하지 않는다
     const ids = readCheckIds(messagesRef.current, readViewRef.current);
     if (ids.length === 0) return;
     readCheckBusy.current = true;
+    const tok = (readSeq.current += 1);
     lastReadCheckAt.current = Date.now();
     const gen = genRef.current;
     const epoch = getAuthEpoch();
     const res = await loadReadStatuses(threadId, ids);
     if (gen !== genRef.current) return; // 방·계정 변경·정리 — 새 세대가 상태를 관리한다
+    if (tok !== readSeq.current) return; // 세대 변경으로 무효화된 이전 요청 — 새 요청의 잠금을 풀지 않는다
     readCheckBusy.current = false;
     if (epoch !== getAuthEpoch()) return; // 인증 세대가 바뀐 뒤의 읽음 응답은 반영하지 않는다
     if (!res.ok) {
@@ -442,19 +512,19 @@ export default function ChatThreadPage() {
       return;
     }
     setReadView((v) => applyReadCheck(v, res.statuses, ids)); // 물은 ID 전체를 시도로 기록 — 다음 배치는 다른 항목부터
-  }, [threadId, userId, fail]);
+  }, [threadId, userId, fail, unconfirmedNow]);
 
   // 첫 최신 조회 직후 읽음 확인 1회 — 최근 5초 안에 확인했다면 건너뛴다(기존 5초 주기·100개 순환 유지)
   useEffect(() => {
-    if (!immediateRead.current || unconfirmed) return;
+    if (!immediateRead.current || unconfirmedView) return;
     immediateRead.current = false;
     if (Date.now() - lastReadCheckAt.current < THREAD_POLL_MS) return;
     void checkReadStatus();
-  }, [shownMessages, unconfirmed, checkReadStatus]);
+  }, [shownMessages, unconfirmedView, checkReadStatus]);
 
   // 서버가 확인한 확정 메시지·확정 읽음만 저장 — 임시 전송분·초안·번호는 넣지 않는다
   useEffect(() => {
-    if (!userId || unconfirmed || status !== "ready" || !latestOk || !thread) return;
+    if (!userId || unconfirmedView || status !== "ready" || !latestOk || !thread) return;
     if (loadedFor.current !== threadId) return;
     if (stateEpoch.current === null || stateEpoch.current !== getAuthEpoch()) return; // 확정 세대가 현재와 다르면 저장 금지
     setThreadCache({
@@ -467,7 +537,7 @@ export default function ChatThreadPage() {
       readIds: readView.read,
       readCheckedAt: lastReadCheckAt.current,
     });
-  }, [userId, unconfirmed, status, latestOk, thread, threadId, shownMessages, olderCursor, readView]);
+  }, [userId, unconfirmedView, status, latestOk, thread, threadId, shownMessages, olderCursor, readView]);
 
   // 기존 5초 갱신 유지 — 같은 주기에 읽음 저장 실패분과 상대 읽음 상태도 다시 확인한다
   const pollThread = useCallback(async () => {
@@ -480,14 +550,16 @@ export default function ChatThreadPage() {
   useVisiblePolling(pollThread, THREAD_POLL_MS, Boolean(userId) && status !== "gone" && status !== "auth");
 
   const loadOlder = async () => {
-    if (!olderCursor || olderBusy || unconfirmedRef.current) return; // 최신 확인 전에는 과거 조회 금지
+    if (!olderCursor || olderBusy || unconfirmedNow()) return; // 최신 확인 전에는 과거 조회 금지
     const gen = genRef.current;
     const epoch = getAuthEpoch();
     const el = scrollRef.current;
+    const olderTok = (olderSeq.current += 1);
     setOlderBusy(true);
     setOlderError(false);
     const res = await loadOlderMessages(threadId, olderCursor);
     if (gen !== genRef.current) return;
+    if (olderTok !== olderSeq.current) return; // 세대 변경으로 이미 정리된 이전 요청 — 새 진행 상태를 건드리지 않는다
     setOlderBusy(false);
     if (epoch !== getAuthEpoch()) return; // 세대가 바뀐 뒤의 과거 응답은 버린다
     if (!res.ok) {
@@ -526,11 +598,14 @@ export default function ChatThreadPage() {
   const dispatchOutbox = async (id: string, body: string) => {
     const gen = genRef.current;
     const epoch = getAuthEpoch();
+    const token = (sendSeq.current += 1);
     sendingRef.current = true;
     setSending(true);
     setOutbox((prev) => outboxSending(prev, id));
     const res = await sendInquiryMessage(threadId, body, id);
     if (gen !== genRef.current) return; // 방·계정이 바뀐 뒤의 응답은 버린다
+    // 인증 세대 변경으로 이미 실패 처리·잠금 해제된 이전 전송 — 새 전송 상태를 건드리지 않는다(같은 요청 ID 로 다시 보낼 수 있다)
+    if (token !== sendSeq.current) return;
     sendingRef.current = false;
     setSending(false);
     if (epoch !== getAuthEpoch()) {
@@ -560,7 +635,7 @@ export default function ChatThreadPage() {
   };
 
   const send = async () => {
-    if (unconfirmedRef.current) return; // 최신 조회 전에는 전송만 제한(작성·초안은 유지)
+    if (unconfirmedNow()) return; // 최신 조회 전에는 전송만 제한(작성·초안은 유지)
     if (!canStartSend(sendingRef.current, outboxRef.current)) return; // 중복 클릭·실패 항목 미해결 시 새 전송 금지
     if (!dispatchAllowed()) return; // 429 대기·최신 조회 실패·거래 종료 시 차단(재전송과 같은 조건)
     const v = validateDraft(draft);
@@ -581,7 +656,7 @@ export default function ChatThreadPage() {
 
   // 일반 전송과 다시 보내기에 같은 조건 적용 — 복구되어 정상 조회에 성공하면 다시 활성화된다
   const dispatchAllowed = () =>
-    canDispatchSend({ sending: sendingRef.current, cooldown, canSend: canSendIn(thread), ready: status === "ready" && !unconfirmed });
+    canDispatchSend({ sending: sendingRef.current, cooldown, canSend: canSendIn(thread), ready: status === "ready" && !unconfirmedNow() });
 
   const resendOutbox = (id: string) => {
     const item = outboxRef.current.find((o) => o.id === id);
@@ -608,10 +683,11 @@ export default function ChatThreadPage() {
   }, [visibleOutbox]);
 
   const summary = thread ? threadSummary(thread) : null;
-  const contact = phoneStatus(thread, latestOk);
+  const latestEff = latestOk && !epochStale; // 세대가 달라진 확정 상태는 최신으로 보지 않는다(번호·안내)
+  const contact = phoneStatus(thread, latestEff);
 
   // 30분 무응답 안내 — 서버 기준 시각으로 판단하고, 기준 시각에 맞춰 정확히 한 번 다시 계산한다
-  const dueAt = replyReminderDueAt(shownMessages, thread, latestOk && status === "ready");
+  const dueAt = replyReminderDueAt(shownMessages, thread, latestEff && status === "ready");
   const [, setTick] = useState(0);
   useEffect(() => {
     if (dueAt === null) return;
@@ -623,8 +699,8 @@ export default function ChatThreadPage() {
   const showReminder = shouldShowReplyReminder(dueAt, serverNowMs());
   const over = draft.length > INQUIRY_MESSAGE_MAX;
   const canSend = canSendIn(thread); // 종료된 방은 읽기 전용, 복구되면 다음 갱신에서 다시 활성화
-  const canSubmit = canSend && !sending && !sendBlocked && cooldown <= 0 && !!draft.trim() && !over && status === "ready" && !unconfirmed;
-  const resendEnabled = canDispatchSend({ sending, cooldown, canSend, ready: status === "ready" && !unconfirmed });
+  const canSubmit = canSend && !sending && !sendBlocked && cooldown <= 0 && !!draft.trim() && !over && status === "ready" && !unconfirmedView;
+  const resendEnabled = canDispatchSend({ sending, cooldown, canSend, ready: status === "ready" && !unconfirmedView });
 
   return (
     <div
@@ -702,7 +778,7 @@ export default function ChatThreadPage() {
                 <button
                   type="button"
                   onClick={() => void loadOlder()}
-                  disabled={olderBusy || unconfirmed}
+                  disabled={olderBusy || unconfirmedView}
                   className="rounded-full bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-600 disabled:opacity-60"
                 >
                   {olderBusy ? "불러오는 중..." : "이전 메시지 더 보기"}
@@ -813,7 +889,7 @@ export default function ChatThreadPage() {
                 {sendError} 입력한 내용은 그대로 남아 있어요.
               </p>
             ) : null}
-            {unconfirmed ? (
+            {unconfirmedView ? (
               <p role="status" className="mb-1 text-xs font-semibold text-gray-500">
                 최신 내용을 확인하는 중이에요. 확인되면 보낼 수 있어요. 쓰던 내용은 그대로 보관돼요.
               </p>

@@ -18,6 +18,9 @@ import {
   getListGen,
   isListCacheFresh,
   joinListFetch,
+  PREFETCH_MAX_ROOMS,
+  peekListSnapshot,
+  selectPrefetchPaths,
   removeFromListCache,
   setListCache,
   setListRefreshHandler,
@@ -47,14 +50,26 @@ import {
 
 type Status = "loading" | "ready" | "error" | "auth";
 
+/** 소유 경계(계정+인증 세대)를 key 로 지정 — 바뀌면 목록 상태·refs 를 새로 마운트해 이전 계정·세대의 목록이 보이거나 조작되지 않게 한다 */
 export default function ChatListPage() {
+  const userId = useAuthUserId(); // 인증 변경 시 다시 렌더된다
+  const epoch = getAuthEpoch();
+  return <ChatListView key={`${userId ?? "anon"}:${epoch}`} userId={userId} epoch={epoch} />;
+}
+
+function ChatListView({ userId, epoch }: { userId: string | null; epoch: number }) {
   const router = useRouter();
-  const userId = useAuthUserId();
   // 방별 숫자는 서버의 전체 집계 기준 — 더 보기 여부와 무관
   const unreadByThread = useUnreadByThread();
-  const [threads, setThreads] = useState<InquiryThread[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status>("loading");
+  // 첫 렌더 스냅샷 — 같은 계정·인증 세대의 메모리 캐시가 있으면 첫 화면부터 표시(읽기 전용, 공유 상태 변경 없음).
+  // 메모리 전용 캐시라 새로고침 직후(SSR hydration)에는 항상 비어 있어 서버 HTML 과 어긋나지 않는다.
+  const [initial] = useState(() => {
+    const c = peekListSnapshot(userId, epoch);
+    return c ? { threads: dropExpiredThreads(c.threads), nextCursor: c.nextCursor } : null;
+  });
+  const [threads, setThreads] = useState<InquiryThread[]>(initial?.threads ?? []);
+  const [nextCursor, setNextCursor] = useState<string | null>(initial?.nextCursor ?? null);
+  const [status, setStatus] = useState<Status>(initial ? "ready" : "loading");
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState(false);
   const genRef = useRef(0);
@@ -84,6 +99,55 @@ export default function ChatListPage() {
   }, [userId]);
   const shown = useMemo(() => dropExpiredThreads(threads, new Date(clock)), [threads, clock]);
   const closedStart = firstClosedThreadId(shown);
+
+  // 방 페이지 경로 사전 로딩 — 정상 목록의 상위 3개만, 여유 시간·화면 가시 상태에서 한 번씩(페이지 경로만, API 호출 없음).
+  // 목록은 계정+세대 key 로 재마운트되므로 기록(ref)도 계정·세대가 바뀌면 함께 초기화된다.
+  const prefetched = useRef(new Set<string>());
+  const topIds = shown.slice(0, PREFETCH_MAX_ROOMS).map((t) => t.threadId).join(",");
+  useEffect(() => {
+    if (!userId || status !== "ready" || !topIds) return;
+    const paths = selectPrefetchPaths(topIds.split(","), prefetched.current);
+    if (paths.length === 0) return; // 폴링·재렌더로 같은 경로를 다시 요청하지 않는다
+    let cancelled = false;
+    const run = () => {
+      if (cancelled) return;
+      handle = null;
+      if (document.visibilityState === "hidden") {
+        document.addEventListener("visibilitychange", onVisible); // 비가시 상태면 건너뛰고 다시 보일 때 시도
+        return;
+      }
+      document.removeEventListener("visibilitychange", onVisible);
+      for (const p of paths) {
+        if (prefetched.current.has(p)) continue;
+        prefetched.current.add(p);
+        try {
+          router.prefetch(p);
+        } catch {
+          /* 사전 로딩 실패는 이동에 영향 없음 */
+        }
+      }
+    };
+    const onVisible = () => schedule();
+    let handle: number | null = null;
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
+      .requestIdleCallback;
+    const schedule = () => {
+      if (cancelled || document.visibilityState === "hidden") return;
+      if (handle !== null) return;
+      handle = idle ? idle(run, { timeout: 2000 }) : window.setTimeout(run, 300);
+    };
+    if (document.visibilityState === "hidden") document.addEventListener("visibilitychange", onVisible);
+    else schedule();
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      if (handle !== null) {
+        const cancelIdle = (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback;
+        if (idle && cancelIdle) cancelIdle(handle);
+        else window.clearTimeout(handle);
+      }
+    };
+  }, [userId, status, topIds, router]);
 
   // 계정이 바뀌면 이전 계정의 목록과 진행 중 응답을 버린다
   useEffect(() => {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   INQUIRY_MESSAGE_MAX,
+  loadIndependent,
   counterpartId,
   firstMessageConfirmed,
   formatCursor,
@@ -1197,5 +1198,63 @@ describe("toMessageView — 발신 요청 ID 공개 범위(8-15)", () => {
     const b = toMessageView({ ...row, sender_id: "me", client_request_id: "" }, "me");
     assert.deepEqual(Object.keys(a).sort(), ["body", "createdAt", "id", "mine"]);
     assert.equal("clientRequestId" in b, false);
+  });
+});
+
+describe("독립 조회 병렬화(8-20-3)", () => {
+  const delay = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+
+  it("모든 조회를 같은 틱에 시작하고 결과를 순서대로 결합한다", async () => {
+    const started: string[] = [];
+    const load = (name: string, ms: number) => async () => {
+      started.push(name);
+      return delay(ms, name);
+    };
+    const p = loadIndependent(load("names", 20), load("closed", 5), load("rows", 10));
+    assert.deepEqual(started, ["names", "closed", "rows"]); // 첫 await 이전에 모두 시작(순차 실행이면 1개)
+    assert.deepEqual(await p, ["names", "closed", "rows"]);
+  });
+
+  it("지연된 조회가 겹쳐 실행되어 전체 시간이 합이 아닌 최댓값에 가깝다", async () => {
+    const t0 = Date.now();
+    await loadIndependent(() => delay(60, 1), () => delay(60, 2), () => delay(60, 3));
+    assert.ok(Date.now() - t0 < 150);
+  });
+
+  it("하나라도 실패하면 거부되어 기존 오류 응답으로 이어지고 빈 값 성공으로 대체하지 않는다", async () => {
+    await assert.rejects(
+      loadIndependent(
+        () => delay(5, "ok"),
+        async () => {
+          throw new Error("unread failed");
+        }
+      ),
+      /unread failed/
+    );
+  });
+
+  it("라우트: 선행 확인 뒤에만 병렬 조회하고, 계약(DTO·오류 응답·withApiErrorLog·cutoff)은 유지한다", () => {
+    const list = readFileSync("src/app/api/property-inquiries/route.ts", "utf8");
+    const msgs = readFileSync("src/app/api/property-inquiries/[threadId]/messages/route.ts", "utf8");
+    // 목록: listThreadsPage 완료 후 상대 정보·미읽음 병렬
+    assert.ok(list.indexOf("await listThreadsPage(") < list.indexOf("loadIndependent("));
+    assert.match(list, /loadIndependent\(\s*\(\) =>\s*loadCounterparts\([\s\S]*?\(\) => loadUnreadCounts\(auth\.admin, me,/);
+    assert.match(list, /unreadCount: unread\.get\(r\.id\.toLowerCase\(\)\) \?\? 0/);
+    assert.match(list, /문의 목록을 불러오지 못했습니다/);
+    assert.match(list, /withApiErrorLog\(__GET_handler\)/);
+    // 방: 인증·참여 확인(404) 이후에만 병렬 조회
+    const guard = msgs.indexOf("return NextResponse.json(NOT_FOUND, { status: 404 })");
+    assert.ok(msgs.indexOf("getAuthUserFromToken") < guard);
+    assert.ok(guard < msgs.indexOf("await loadIndependent("));
+    assert.match(msgs, /loadIndependent\(\s*\(\) => loadCounterparts[\s\S]*?\(\) => loadThreadClosed\(auth\.admin, thread\.id\),\s*\(\) => fetchMessageRows\(thread\.id\)/);
+    assert.match(msgs, /\.gte\("created_at", retentionCutoffIso\(\)\)/);
+    assert.match(msgs, /\.limit\(limit \+ 1\)/);
+    assert.match(msgs, /keysetFilter\("created_at", "id", after, "gt"\)/);
+    assert.match(msgs, /keysetFilter\("created_at", "id", before, "lt"\)/);
+    assert.match(msgs, /메시지를 불러오지 못했습니다/);
+    assert.match(msgs, /withApiErrorLog\(__GET_handler\)/);
+    // 순차 await 가 남지 않았다
+    assert.doesNotMatch(msgs, /await loadCounterparts\(/);
+    assert.doesNotMatch(list, /await loadUnreadCounts\(/); // (POST 의 단일 상대 조회는 선행 의존이라 범위 밖)
   });
 });

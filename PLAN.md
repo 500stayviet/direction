@@ -128,6 +128,68 @@
 | 8-19 배지 인증확정 마무리 | 최초 비로그인과 인증 미확정을 정확히 구분 | `src/components/NativeNotificationBadgeSync.tsx`, `src/lib/auth.ts`, 필요 시 `src/components/AuthGate.tsx`의 기존 세션 확인 전달 경로, `src/lib/notificationBadgeSync.test.ts`: 실제 컴포넌트 격리 Chromium 검증에서 getCurrentUser가 null로 확정된 모의 비로그인에서도 clearAppBadge 호출 0회 재현. stale 비교의 optional chaining 결과 undefined와 cur.userId null 불일치가 원인. 단순 null 정규화만 하면 getCurrentUser가 2초 timeout·오류도 null로 반환하여 미확정 상태에서 배지를 지우게 됨. 기존 인증 확인 흐름에 확정 상태(확정 비로그인/로그인/미확정)를 명시적으로 구분해 전달하고, 조회 timeout·오류·늦은 응답은 미확정으로 유지, 배지 쪽 추가 중복 인증 요청을 제거 또는 기존 확인에 합류. 로그인·로그아웃·직접 계정 전환과 앱 전역 writer 유지. 테스트: 실제 컴포넌트/브라우저 모의 API에서 초기 확정 비로그인 clear 1회, timeout·오류 clear 0회, 늦은 인증 복원/계정 변경, 로그아웃 clear, 재마운트. 기존 인증 가드·세션 정책·알림 발송/폴링·SQL/환경변수 변경 금지. |
 | 8-19 배지 인증 응답 오류 구분 | 정상 비로그인만 확정, 이전 조회는 무시 | `src/lib/auth.ts`, `src/lib/notificationBadgeSync.ts`, `src/components/NativeNotificationBadgeSync.tsx`, `src/lib/notificationBadgeSync.test.ts`: 격리 Chromium 실제 getCurrentUser/getAuthResolution에서 정상 session:null/error:null → signedOut 정상, 그러나 session:null/error 객체가 반환된 경우에도 signedOut 재현(예외 throw와 timeout은 unknown 정상). Supabase 응답 error를 반드시 판정에 포함하고 정상 완료만 확정. 시작 인증 세대 및 조회 순서가 달라진 늦은 응답은 확정 상태를 변경하거나 현재 계정 상태를 초기화하지 않게 차단. 명시적 로그아웃/계정 전환은 기존 전역 writer로 즉시 처리. 실제 auth 함수에 반환 error/throw/timeout/정상 null 및 늦은 응답 모의 테스트를 추가(순수 진리표 또는 소스 계약만으로 완료하지 않음). 배지 쪽 추가 인증 요청 없이 실제 컴포넌트 초기 확정 0 1회/미확정 0회/로그아웃 0 검증. 기존 인증 가드·세션 정책·발송/폴링·SQL/환경변수 유지. |
 | 8-19 인증 성공 응답 세대 보호 | 현재 인증 세대의 성공 결과만 반영 | `src/lib/auth.ts`, `src/lib/notificationBadgeSync.test.ts`: 직전 보완은 비로그인·예외 결과의 isLateResponse만 적용했으며 세션/프로필 성공 처리 경로에는 동일한 보호가 누락됨. 성공·실패·fallback을 포함한 모든 비동기 인증 결과는 시작 세대 및 조회 순서가 현재와 일치할 때만 상태에 반영하도록 방어적으로 통일. 동기 저장 세션 사용 흐름도 신규 조회와 일관되게 보호하고, 현재 인증 상태 변경이 발생하면 기존 구독 경로에서 반영. 기존 로그인/로그아웃 및 프로필 복원 정책과 서버 요청·SQL·환경변수는 유지. 정상 세션 복원 및 모든 응답 경로의 세대 가드 회귀 검증, 배지 컴포넌트 검증 유지. |
+| 8-20-1 | 채팅 목록·채팅방 캐시 첫 화면 표시 | 아래 8-20 세부 계획의 1단계만 구현. 동일 계정·인증 세대의 캐시가 있으면 최초 화면부터 표시하고 백그라운드 최신 조회, 캐시 미적중 시에만 로딩. 완료 검증 후 8-20-2. |
+| 8-20-1 보완 | 최초 화면 캐시 소유 경계 및 만료 정합성 | 8-20-2 선행 필수. 아래 보완 범위만 구현하고 Codex 재검증 후 다음 단계 진행. |
+| 8-20-1 인증 세대 마무리 | 동일 계정 인증 재확인과 초안 보존 | 8-20-2 선행 필수. 아래 범위만 구현 후 Codex 재검증. |
+| 8-20-1 최종 검증 보완 | 남은 읽음·과거 조회·테스트 정합성 | 8-20-2 선행 필수. 이미 반영된 세대 키·초안 보존·조회 토큰은 다시 구현하지 않음. |
+| 8-20-2 | 채팅방 페이지 사전 로딩 | 아래 8-20 세부 계획의 2단계만 구현. 목록 상위 소수의 경로 사전 로딩으로 화면 이동 비용 감소, 메시지 API 사전 조회 금지. 완료 검증 후 8-20-3. |
+| 8-20-3 | 채팅 목록·메시지 API 조회 병렬화 | 아래 8-20 세부 계획의 3단계만 구현. 인증 및 참여 확인 이후 독립 조회만 병렬화, API 응답·권한·보관 정책 유지. 완료 검증 후 8-20-4. |
+| 8-20-4 | 채팅 속도 통합 검증 | Codex 담당. 캐시 적중·미적중·화면 이동·API 응답 시간 및 요청 수 측정, 회귀 확인. 운영 실측 후 추가 최적화 여부 판단. |
+
+### 8-20 세부 계획 — 채팅 목록 및 채팅방 체감 속도
+
+**작업 개요:** 이미 방문한 목록·채팅방은 기존 내용을 첫 화면부터 보여 주고 최신 정보만 뒤에서 확인한다. 최초 진입 및 라우트 이동·서버 조회 지연도 각각 줄인다.
+사용자가 느린 목록과 방 진입을 보고함. 현재 소스에서 빈 초기 state 후 effect 복원, 목록 카드 router.push 이동, GET의 순차 조회를 확인했지만 운영 지연의 실제 비중은 미측정이다. 8-19 및 5135b54까지 완료된 기능은 재구현하지 않는다.
+
+**8-20-1 — 최초 렌더 캐시 복원**
+- 수정 대상: `src/app/chat/page.tsx`, `src/app/chat/[threadId]/page.tsx`, `src/lib/inquiryListCache.ts`, `src/lib/inquiryThreadCache.ts`, `src/lib/inquiryListCache.test.ts`, `src/lib/inquiryThreadCache.test.ts`. 직접 호출부 확인용: `src/hooks/useAuthUserId.ts`, `src/lib/auth.ts`, `src/lib/inquiryClient.ts` (동작 확인만; 변경 필요 시 범위 보고).
+- 목록의 threads/nextCursor/status 및 방의 thread/messages/olderCursor/readView/status/unconfirmed를 같은 계정·getAuthEpoch()·방에 해당하는 하나의 일관된 초기 스냅샷에서 복원한다. 캐시 읽기 전용 스냅샷과 실제 접근 기록/만료 제거는 분리하여 렌더 중 공유 Map 변경이나 외부 상태 변경을 하지 않는다. SSR/hydration 불일치 없이 클라이언트 재진입 첫 화면에서 복원할 것. 유효한 빈 목록/빈 방도 적중으로 구분하고 실패·미확정 캐시와 혼동 금지.
+- 기존 초기화 effect가 첫 화면의 값을 다시 비우거나 다른 방/계정의 이전 상태를 한 프레임이라도 노출하지 않도록 소유자·인증세대·방 키를 일치시킨다. 로그아웃·401/404·계정 전환·만료·숨김 및 늦은 응답 차단 유지. 읽음 초록 상태·실제 커서·겹침 병합·스크롤 하단 위치는 유지하되 캐시 복원만으로 읽음 처리 금지. 최신 확인 전 전송·전화 공개·과거 조회 제한과 안전한 재시도 유지. 목록의 기존 TTL 15초, 방 5개/100개/5분 정책 유지. 백그라운드 갱신에서 기존 내용 지우지 않음; 실제 캐시 없는 첫 진입은 기존 로딩 상태 유지.
+- 테스트: 같은 계정 캐시 적중/미적중/빈 결과/만료, 다른 계정·인증 세대·방, 숨김/401/404, 스냅샷 순수성, 느린 최신 응답 동안 이전 내용 유지, 새 메시지 병합·읽음 점·커서. 320/430px에서 최초 렌더 및 뒤로 가기 확인, 모바일 입력창/안내/Enter 전송 유지.
+
+**8-20-1 보완 — 최초 화면 캐시 소유 경계 및 만료 정합성**
+- Codex 검수: 전체 단위 테스트 1106건 통과, lint 오류 0/기존 경고 16, build 성공. 샌드박스 tsx의 OS 사용자 조회 오류는 정상 환경에서 재실행해 해결. 다만 현재 추가 테스트는 헬퍼와 소스 문자열 확인이며 실제 렌더 전환을 검증하지 못했다. 브라우저 검증 미실행. 8-20-1 아직 완료 판정하지 않음.
+- 대상: `src/app/chat/page.tsx`, `src/app/chat/[threadId]/page.tsx`, `src/lib/inquiryThreadCache.ts`, `src/lib/inquiryListCache.test.ts`, `src/lib/inquiryThreadCache.test.ts`. 인증 직접 호출부 `src/hooks/useAuthUserId.ts`, `src/lib/auth.ts`, `src/components/AuthGate.tsx`는 확인만.
+- 최초 useState 초기값은 마운트에만 적용되고 현재 두 화면의 소유 경계 초기화는 useEffect에 의존한다. 렌더 상태를 현재 계정·인증 세대·방 키에 일치시키도록 페이지 내부의 키 지정 경계 또는 동등한 렌더 단계 보호를 적용한다. 이전 상태를 다음 소유 경계의 화면에서 표시하거나 조작하지 않도록 하고 리셋·정리·늦은 응답 차단을 함께 유지한다. 같은 계정의 동일 방 재진입은 기존 첫 렌더 캐시 복원 유지. 초기 마운트의 캐시 스냅샷 상태와 최신 조회 경계/refs도 일관되게 연결한다.
+- 방 캐시의 읽기 전용 peek와 실제 get 모두 방 자체의 30일 보관 만료(lastMessageAt)를 확인해 만료된 방은 복원하지 않는다. 유효한 빈 방과 보관 기간 만료 방을 구별한다. 기존 메시지별 만료 필터, 5분 유휴 기간, 목록 TTL, 캐시 전화번호 제거 및 최신 확인 전 제한은 그대로 유지.
+- 테스트: 계정·인증 세대·방 소유 경계 변경 시 최초 렌더 상태의 일치, 유효 빈 방 및 만료 방의 peek/get 동작, 캐시 적중 시 API 응답 전 표시, 느린 조회 동안 복원 상태 유지, 401/404·숨김·읽음/전송 제한 회귀. 소스 문자열 검사만으로 렌더 동작 완료 판정 금지. Codex가 격리 브라우저 320/430px 및 전체 테스트·lint·build로 확인 후 8-20-2 승인. 다른 기능이나 서버 API·SQL 변경 금지.
+
+**8-20-1 인증 세대 마무리 — 동일 계정 재확인과 초안 보존**
+- Codex 재검수: 계정·방 key 및 방 자체 만료 peek/get 보완 확인. 전체 1110건 통과(병렬 실행 중 기존 notificationBadgeSync.test.ts 타이밍 1건 실패, 동일 전체 테스트 단독 재실행 성공), lint 오류 0/기존 경고 16, build 성공. 동일 계정 인증 세대 key 제외 자체는 초안 보존 취지 수용하되 활성 재확인 경계가 필요하다. 현재 목록 및 방의 갱신 effect가 계정/방 변화에만 반응하며 기존 stateEpoch 재확인은 다음 refresh에서만 시작한다. 즉시 제한 및 재확인이 완료 조건이므로 다음 단계 전에 수정한다.
+- 대상: `src/app/chat/page.tsx`, `src/app/chat/[threadId]/page.tsx`, `src/lib/inquiryListCache.test.ts`, `src/lib/inquiryThreadCache.test.ts`. `src/hooks/useAuthUserId.ts`, `src/lib/auth.ts`, `src/hooks/useVisiblePolling.ts` 확인만.
+- 현재 인증 세대 값을 렌더 경계에 명시적으로 전달하고 목록은 계정+세대 키로 새 상태를 복원한다. 방은 계정+방 키 유지로 같은 계정 및 방의 초안을 보존한다. 인증 세대가 바뀌면 최신 확정 상태를 즉시 잠정 상태로 전환하고 현재 세대 조회를 지연 없이 예약한다. 최신 확인 전 기존 전송/읽음/전화/과거 조회 제한이 모든 관련 경로에 적용되어야 하며, 이전 세대의 비동기 작업이 새 상태를 덮지 않도록 한다. 같은 세대에서는 불필요한 재마운트·추가 요청 없음. 계정/방 변경은 기존 전체 정리 유지. 원인에 필요한 최소 수정만 하고 기존 캐시 적중 표시 및 만료 기준 유지.
+- 승인 추가 조건: effect 실행 전 첫 렌더에서도 현재 epoch와 확정 stateEpoch의 불일치를 잠정으로 판정해 UI와 실제 조작 경로를 함께 제한한다. 이전 요청의 완료/finally가 새 요청의 inFlight·readCheckBusy 등 잠금을 해제하지 못하도록 요청 소유권(세대/토큰)을 확인한다. 진행 중 전송을 정리할 때는 초안 및 동일 요청 ID 재시도 가능성을 보존하며 영구 busy나 중복 전송이 생기지 않도록 한다.
+- 테스트: 목록 인증 세대 경계, 동일 계정·방 인증 변경 즉시 잠정 전환과 확인 성공까지 제한, 초안 보존, 이전 응답 무시 및 새 확인 재개, 빈 방·만료 회귀. Codex는 보완 뒤 실제 페이지 렌더의 격리 320/430px 확인 및 test/lint/build. 단위 테스트가 통과하더라도 화면 검증 전 완료 판정하지 않는다. 다른 배지 테스트/서버 API/SQL 변경 금지.
+
+**8-20-1 최종 검증 보완 — 남은 조회 경계와 테스트**
+- Codex 검수: 목록 계정+세대 키, 방 계정+방 키, 즉시 잠정 렌더, reqSeq/readSeq/sendSeq 및 초안 보존 확인. 단위 테스트 1111건 중 1110 통과/1 실패로 재실행에서도 동일 실패 확인. `src/lib/inquiryThreadCache.test.ts`의 '방 페이지는 첫 렌더 스냅샷으로 방 상태 전체를 복원하고 빈 방도 적중으로 본다'가 이전 getAuthEpoch() 직접 호출을 요구하므로 실제 epoch props 계약에 맞게 검증을 갱신한다(빈 방·소유 경계 검증 유지).
+- 수정 대상: `src/app/chat/[threadId]/page.tsx`, `src/lib/inquiryThreadCache.test.ts`. 필요 시 `src/lib/inquiryUnread.test.ts`로 기존 큐 정리 계약 테스트 보강, `src/lib/inquiryUnread.ts`는 호출부 확인만. 기존 계정 키/캐시 정책/서버 API/SQL 변경 금지.
+- 읽음 확인(read-status)의 토큰과 별개인 기존 읽음 저장 큐(createReadQueue)는 인증 세대 경계에서도 기존 dispose/콜백 세대 보호를 적용하고 현재 세대의 큐/관찰기를 다시 연결한다. 최신 조회 확인 전에는 읽음 저장이 진행되지 않게 유지하며 새 확인 후 실제 보이는 메시지에 대한 읽음 저장 재개. 과거 메시지 요청도 세대 전환 시 busy를 정상 정리하고 이전 완료가 새로운 진행 상태를 건드리지 않도록 소유권을 확인. resend/dispatchAllowed도 실제 조작 시 현재 세대 확인을 사용. 기존 최신/과거 커서·읽음·재시도 정책 유지.
+- 검증: 기존 1건 실패 해결, 읽음 큐의 세대 정리/재연결, 과거 조회 잠금 및 재시도 상태, 이전 응답 무시, 초안 보존과 최신 확인 전 조작 제한. 이미 통과한 캐시 스냅샷/만료/계정 키 구현 재작업 금지. Codex가 전체 test/lint/build 및 실제 화면의 캐시 표시 검증 후 다음 단계 승인.
+
+- 8-20-1 Codex 최종 검증 완료: 전체 단위 테스트 1112건 통과, lint 오류 0/기존 경고 16, build 성공. 최종 보완의 읽음 큐·과거 조회·재전송 경계 및 테스트 확인. 320/430px 격리 Chromium에서 실제 채팅 목록/방 컴포넌트와 빌드 CSS, 모의 라우터/인증/API를 사용해 최신 API 1.5초 지연 중 목록 캐시 표시(뒤로가기 조작 포함 466/28ms), 방 캐시 말풍선 표시(모의 경로 변경 후 7/8ms), 로딩 문구 없음, 잠정 상태 전송 제한 및 최신 응답 후 전송 가능, 인증 세대 변경 시 초안 유지·재확인 확인. 실제 Next 라우트 이동 시간·OS 키보드·운영 응답 시간은 미측정. 8-20-2 진행 가능; SQL/환경변수 변경 없음.
+
+**8-20-2 — 이동 비용 감소**
+- 수정 대상: `src/app/chat/page.tsx`, 필요 시 `src/lib/inquiryListCache.ts`, `src/lib/inquiryListCache.test.ts`. 확인용 `src/components/SwipeRevealRow.tsx`, `src/components/BottomTabBar.tsx` (공통 동작 변경 금지).
+- Next 16 로컬 문서 `node_modules/next/dist/docs/01-app/02-guides/prefetching.md`, `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/use-router.md` 확인. 기존 router.push 탭/키보드 이동을 유지하면서 정상 목록의 상위 최대 3개 방만 router.prefetch로 여유 시간에 준비한다. 화면 비가시·계정 미확정/변경·숨겨진 방에서는 예약을 취소하거나 건너뛰고, 반복 렌더/15초 폴링마다 같은 경로를 재요청하지 않도록 제한한다. 전역 prefetch 설정 및 페이지 전체 구조 변경 금지.
+- 사전 로딩은 페이지 경로만 대상으로 하며 실제 메시지 API, 전화번호, 읽음 API를 미리 호출하지 않는다. 스와이프·숨기기 확인·키보드 Enter/Space/Delete·브라우저 뒤로 가기·링크 이동 유지. 실효성은 production build에서 확인하고 dev 환경만으로 결론 내리지 않는다.
+- 테스트: 경로별 중복 방지/상한/계정 전환/폴링/숨김 여부, 목록 탭 및 키보드 이동, 모의 요청 수와 클릭→첫 화면 표시 시간. 사전 로딩이 최신 조회 회수를 늘리지 않는지 확인.
+
+- 8-20-2 Codex 검증: 전체 단위 테스트 1117건 통과, lint 오류 0/기존 경고 16, production build 성공. 격리 Chromium 실제 목록/방 UI와 빌드 CSS, 모의 라우터/인증/API에서 320/430px 상위 3개 경로만 호출, hidden 상태 0회→visible 후 3회, requestIdleCallback 및 타이머 대체, 320px 15초 폴링 후 중복 0회, 방 메시지 사전 API 요청 0회, Enter 이동·뒤로가기 정상, 기존 캐시 재표시 정상. 임시 검증 파일 정리 후 lint 재통과. 실제 Next production 라우터의 RSC 사전 로딩 적중 및 클릭→첫 화면 개선 폭은 모의 라우터로 입증하지 못했으므로 8-20-4 통합 검증에서 별도로 확인한다. 구현·로컬 동작 검증 완료, 8-20-3 진행 가능. SQL/환경변수 변경 없음.
+
+**8-20-3 — 서버 독립 조회 병렬화**
+- 수정 대상: `src/app/api/property-inquiries/route.ts` GET, `src/app/api/property-inquiries/[threadId]/messages/route.ts` GET, `src/lib/propertyInquiry.test.ts`; 필요한 경우 기존 독립 조회 헬퍼만 `src/lib/propertyInquiry.ts`에 추가. 클라이언트 호출부 `src/lib/inquiryClient.ts` 확인(응답 계약 변경 금지).
+- 목록: 인증 후 listThreadsPage 완료로 현재 페이지 방과 상대 계정이 확정된 뒤 loadCounterparts와 loadUnreadCounts를 Promise.all로 독립 실행한다. 방: 인증 및 loadParticipantThread 성공 후에만 loadCounterparts, loadThreadClosed, 기존 커서 조건에 따른 메시지 조회를 병렬 실행한다. 조회 준비는 공통화 가능하지만 before/after/default 정렬·limit+1·30일 cutoff·응답 커서 유지. 독립 호출 하나라도 실패하면 기존 오류 응답 유지(빈 값 성공으로 대체 금지). 조회 수를 늘리지 않으며, POST·read·read-status·unread·hide 및 RPC는 변경 금지.
+- 테스트: 지연된 모의 조회에서 독립 호출의 실제 동시 시작과 결과 결합, 최신/이전/이후 커서 및 동일 시각, 빈 페이지, 오류, 인증 실패/참여 불가 시 후속 조회 없음, 공개 전화 동의·종료 상태·미읽음 유지. 응답 DTO/HTTP 상태/withApiErrorLog 유지.
+
+- 8-20-3 Codex 검증 완료: 전체 단위 테스트 1121건 통과, lint 오류 0/기존 경고 16, build 성공. 실제 GET 핸들러와 propertyInquiry 헬퍼를 모의 인증·DB로 실행하고 HEAD의 순차 구현과 비교(각 DB 조회 60ms 지연). 목록 187→125ms/4회 동일, 최신 메시지 268→138ms/5회 동일, before 267→126ms/5회 동일, after 250→125ms/5회 동일. 같은 시각의 메시지·최신/이전/이후 커서 DTO 기존 응답과 동일, 빈 목록/방 및 DB 오류 500 확인. 인증·참여 확인 및 POST 등 기존 경로 유지 코드 확인. 실제 운영 DB 및 Next 라우터 이동 성능은 미측정이며 모의 측정은 운영 실측 아님. 8-20-4는 Codex 담당, Claude 추가 구현 없음. SQL/환경변수 변경 없음.
+
+**8-20-4 — Codex 검증 및 완료 기준**
+
+- 8-20-4 인수 보고 및 Codex 확인: 자동 검증 재실행 보고(1121건 통과·lint 오류 0/기존 경고 16·build 성공), 앞 단계 Codex 검증 결과와 일치. git diff 확인: PLAN.md 포함 수정 11개, 변경 코드/테스트 10개, diff --check 통과. 기존 격리 브라우저·모의 API 측정 결과는 재사용. 실제 Next production 라우터의 RSC 적중·클릭→표시 시간/요청 수 및 운영 PC·Android·iOS는 미검증으로 유지하고 배포 후 정상 로그인 계정으로 확인한다. 로컬 구현·자동 검증은 완료, main 커밋·푸시 준비(별도 승인); 운영 성능 최종 검증은 대기. .claudeignore 및 docs/MODU_STARTUP_APPLICATION.md는 범위 밖으로 이번 기능 커밋에서 제외. Claude 추가 구현 없음.
+- 각 단계 구현 후 Claude는 변경 파일·재사용 함수·관련 테스트 작성 결과 및 남은 문제만 보고한다. Codex가 코드와 호출부를 검수하고 단계별 `npm run test:unit`, `npm run lint`, `npm run build`를 실행한다. 테스트 파일 추가 시 package.json의 명시적 test:unit 목록 등록 여부 확인.
+- 통합 검증은 production build/격리 브라우저에서 목록→방→목록→같은 방, 미방문 방, 느린 API 모의 응답, 캐시 적중/미적중을 각각 측정한다. 클릭→페이지 표시와 최초 카드/말풍선 표시, 최신 API 응답 완료, 요청 수를 나눠 기록한다. 적중 시 API 응답 전에 첫 화면에 캐시 내용이 보이고 빈 로딩 화면이 나타나지 않는 것을 필수 조건으로 한다. 가능한 동일 조건의 전후 비교 및 실제 운영 PC/Android/iOS 확인은 별도 기록. 모의 결과를 실제 운영 속도로 단정하지 않는다.
+- 유지/금지: 15초 목록·5초 미읽음·5초 열린 방 폴링, 알림/배지·30일 정책·권한·개인정보 보호·숨김/재등장·즉시 전송/재시도, 공유 필터/안내 UI 유지. SQL/환경변수/Service Worker/전역 인증·매칭 캐시 정책 변경, 채팅 본문 영구 저장, 모든 방 데이터 사전 조회 금지. 캐시 크기/수명 확대는 운영 적중률 측정 후 별도 합의. E2E 실행 시 기존 cleanup 명령 필수. 각 단계 검증 후 다음 단계만 승인하며 8-20-4 완료 후 세션 클리어 가능.
 - 8-16 Codex 검증: 전체 단위 테스트 983건 통과, lint 오류 0/기존 경고 16, build 성공. 실제 주소·전화 입력 컴포넌트와 빌드 CSS를 사용한 격리 Chromium 320/430px 확인: 체크 3개 기본 OFF, 동·호 동일 폭 한 줄, 동 없음 선택 시 호 확장 및 검증 통과, 문자 키패드 전환/A동·지하101 입력, 전화 type/inputMode tel·16px 및 두 샘플 번호 전체 표시(320 세로/430 가로), 가로 넘침 없음. 실제 Android/iOS OS 키보드 및 전체 등록·인테이크/편집 화면 실사용은 배포 후 검증. SQL 변경 없음.
 - 8-17 Codex 최종 검증: 전체 단위 테스트 1005건 통과, lint 오류 0/기존 경고 16, build 성공. 격리 Chromium 320/430px에서 실제 planScrollReveal 및 ListScrollShareTarget 사용 모의 목록의 검색·필터 동시 불일치 해제, 대상 렌더 후 스크롤 1회, 이후 수동 검색/필터 보존 확인. 실제 배포된 두 계정 알림 링크 및 전체 고객·매물 목록은 실사용 검증으로 남김. SQL/환경변수 변경 없음.
 - 8-18 채팅 표시 및 안내 Codex 검증: 전체 단위 테스트 1019건 통과, lint 오류 0/기존 경고 16, build 성공. 격리 Chromium 실제 InquiryGuideNotice 및 빌드 CSS 320/430px에서 숨김 중 기록 없음→보일 때 표시, 5초 후 자동 제거, 24시간 내 재마운트 미표시, 수동 열기 6초 후 유지/기록 불변, 위 스와이프 실시간 재검증 통과, 긴 문자열 모의 요약 가로 넘침 없음. 실제 전체 채팅 목록/방 레이아웃·OS 키보드·스크롤 및 사용자 계정은 배포 후 확인. SQL/환경변수 변경 없음.

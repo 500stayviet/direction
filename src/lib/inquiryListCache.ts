@@ -30,6 +30,35 @@ export function getListCache(userId: string | null | undefined, epoch?: number):
   return entry;
 }
 
+/**
+ * 첫 렌더용 읽기 전용 스냅샷 — 공유 상태를 바꾸지 않는다(계정 교체 정리·만료 제거는 effect 몫).
+ * 같은 계정·인증 세대의 항목만 돌려주며, 빈 목록도 유효한 적중으로 본다.
+ */
+export function peekListSnapshot(userId: string | null | undefined, epoch: number): Entry | null {
+  return getListCache(userId, epoch);
+}
+
+/** 방 페이지 경로 사전 로딩 상한 — 목록 상위 이만큼만 */
+export const PREFETCH_MAX_ROOMS = 3;
+
+/**
+ * 사전 로딩할 방 페이지 경로 — 화면 순서 상위 PREFETCH_MAX_ROOMS 개 중 아직 요청하지 않은 것만.
+ * 페이지 경로만 대상(메시지·전화번호·읽음 API 아님). 4번째 이후 방은 상위가 이미 처리됐어도 대상이 아니다.
+ */
+export function selectPrefetchPaths(
+  threadIds: readonly string[],
+  done: ReadonlySet<string>,
+  max: number = PREFETCH_MAX_ROOMS
+): string[] {
+  const out: string[] = [];
+  for (const id of threadIds.slice(0, max)) {
+    if (!id) continue;
+    const path = `/chat/${id}`;
+    if (!done.has(path) && !out.includes(path)) out.push(path);
+  }
+  return out;
+}
+
 export function getListGen(): number {
   return gen;
 }

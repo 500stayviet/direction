@@ -30,6 +30,17 @@ export function retentionCutoffIso(now: Date = new Date()): string {
   return retentionCutoff(now).toISOString();
 }
 
+/**
+ * 서로 독립인 조회를 같은 틱에 모두 시작해 결과를 순서대로 결합한다.
+ * 하나라도 실패하면 그대로 거부 — 호출부의 기존 오류 응답으로 이어지며 빈 값 성공으로 대체하지 않는다.
+ * 인증·참여 확인처럼 선행이 필요한 조회는 이 함수 밖에서 먼저 끝낸다.
+ */
+export function loadIndependent<T extends readonly (() => Promise<unknown>)[]>(
+  ...loaders: T
+): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
+  return Promise.all(loaders.map((load) => load())) as Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }>;
+}
+
 /** 만료 여부 — 파싱할 수 없는 시각은 만료로 본다(보여주지 않는다) */
 export function isExpiredAt(iso: unknown, now: Date = new Date()): boolean {
   if (typeof iso !== "string") return true;
