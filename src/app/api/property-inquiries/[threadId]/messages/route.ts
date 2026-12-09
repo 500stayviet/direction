@@ -18,7 +18,7 @@ import {
 } from "@/lib/propertyInquiry";
 
 type Params = { params: Promise<{ threadId: string }> };
-type MessageRow = { id: string; sender_id: string; body: string; created_at: string };
+type MessageRow = { id: string; sender_id: string; body: string; created_at: string; client_request_id?: string | null };
 
 const UNAUTH = { ok: false, message: "로그인이 필요합니다." };
 const NOT_FOUND = { ok: false, message: "대화를 찾을 수 없습니다." };
@@ -63,7 +63,7 @@ async function __GET_handler(request: Request, { params }: Params) {
 
     let q = auth.admin
       .from("property_inquiry_messages")
-      .select("id, sender_id, body, created_at")
+      .select("id, sender_id, body, created_at, client_request_id")
       .eq("thread_id", thread.id)
       // 작성 후 30일이 지난 메시지는 정리 전에도 보여주지 않는다
       .gte("created_at", retentionCutoffIso());

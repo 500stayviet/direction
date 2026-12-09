@@ -2,6 +2,18 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   EMPTY_READ_VIEW,
+  canDispatchSend,
+  canStartSend,
+  hasFailedOutbox,
+  outboxAdd,
+  outboxDropConfirmed,
+  outboxFail,
+  outboxRemove,
+  outboxSending,
+  mergeMessages as mergeMessagesFn,
+  cooldownSeconds as cooldownSecondsFn,
+  validSendResult as validSendResultFn,
+  type OutboxItem,
   PHONE_UNDISCLOSED_TEXT,
   REPLY_REMINDER_MS,
   REPLY_REMINDER_TEXT,
@@ -557,5 +569,140 @@ describe("읽음 점 순환·미응답 안내 정합성(8-13 UI 보완)", () => 
     const due = replyReminderDueAt([m], { closed: false, lastMessage: m }, true);
     assert.equal(shouldShowReplyReminder(due, Date.parse(m.createdAt) + REPLY_REMINDER_MS - 1), false);
     assert.equal(shouldShowReplyReminder(due, Date.parse(m.createdAt) + REPLY_REMINDER_MS), true);
+  });
+});
+
+describe("즉시 전송 임시 말풍선(8-15)", () => {
+  const msg = (id: string, body: string, mine: boolean, rid?: string, createdAt = "2026-12-09T00:00:00.000001+00:00") => ({
+    id,
+    body,
+    mine,
+    createdAt,
+    ...(rid ? { clientRequestId: rid } : {}),
+  });
+
+  it("전송 즉시 임시 항목이 생기고(서버 응답 전) 확정 메시지 목록은 그대로다", () => {
+    const messages = [msg("m1", "안녕", false)];
+    const ob = outboxAdd([], "req-aaaaaaaa", "문의드립니다");
+    assert.equal(ob.length, 1);
+    assert.equal(ob[0].state, "sending");
+    assert.equal(messages.length, 1); // 확정 목록(커서·읽음·미읽음·30분 안내 기준)은 변하지 않는다
+  });
+
+  it("성공: 임시 항목 제거 + 서버 확정 메시지가 병합된다", () => {
+    let ob: OutboxItem[] = outboxAdd([], "req-aaaaaaaa", "문의");
+    ob = outboxRemove(ob, "req-aaaaaaaa");
+    const merged = mergeMessagesFn([], [msg("m9", "문의", true, "req-aaaaaaaa")]);
+    assert.equal(ob.length, 0);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].id, "m9");
+  });
+
+  it("폴링이 먼저 내 메시지를 받으면(요청 ID 일치) 임시 항목을 숨겨 중복 표시하지 않는다", () => {
+    const ob = outboxAdd([], "req-aaaaaaaa", "문의");
+    const out = outboxDropConfirmed(ob, [msg("m9", "문의", true, "req-aaaaaaaa")]);
+    assert.equal(out.length, 0);
+  });
+
+  it("동일 본문·비슷한 시각의 별개 전송은 합치지 않는다(요청 ID 로만 판별)", () => {
+    let ob = outboxAdd([], "req-aaaaaaaa", "네");
+    ob = outboxAdd(ob, "req-bbbbbbbb", "네");
+    const out = outboxDropConfirmed(ob, [msg("m1", "네", true, "req-aaaaaaaa")]);
+    assert.deepEqual(out.map((o) => o.id), ["req-bbbbbbbb"]);
+    // 요청 ID 가 없는 내 메시지(또는 상대 메시지)는 본문이 같아도 합치지 않는다
+    assert.equal(outboxDropConfirmed(ob, [msg("m2", "네", true)]).length, 2);
+    assert.equal(outboxDropConfirmed(ob, [msg("m3", "네", false, "req-bbbbbbbb")]).length, 2);
+  });
+
+  it("실패: 오류가 임시 항목에 남고 같은 본문·같은 요청 ID 로 재시도(sending 복귀)", () => {
+    let ob = outboxAdd([], "req-aaaaaaaa", "문의");
+    ob = outboxFail(ob, "req-aaaaaaaa", "전송 실패");
+    assert.equal(ob[0].state, "failed");
+    assert.equal(ob[0].error, "전송 실패");
+    ob = outboxSending(ob, "req-aaaaaaaa");
+    assert.equal(ob[0].state, "sending");
+    assert.equal(ob[0].error, null);
+    assert.equal(ob[0].id, "req-aaaaaaaa");
+    assert.equal(ob[0].body, "문의");
+  });
+
+  it("취소하면 임시 항목이 사라진다", () => {
+    const ob = outboxRemove(outboxFail(outboxAdd([], "req-aaaaaaaa", "문의"), "req-aaaaaaaa", "x"), "req-aaaaaaaa");
+    assert.equal(ob.length, 0);
+  });
+
+  it("같은 요청 ID 를 중복 추가하지 않는다", () => {
+    const ob = outboxAdd(outboxAdd([], "req-aaaaaaaa", "문의"), "req-aaaaaaaa", "문의");
+    assert.equal(ob.length, 1);
+  });
+
+  it("중복 클릭 방지: 진행 중이거나 실패 항목이 남아 있으면 새 전송 불가, 해결되면 가능", () => {
+    const sendingOb = outboxAdd([], "req-aaaaaaaa", "문의");
+    assert.equal(canStartSend(true, []), false);
+    assert.equal(canStartSend(false, []), true);
+    const failed = outboxFail(sendingOb, "req-aaaaaaaa", "x");
+    assert.equal(hasFailedOutbox(failed), true);
+    assert.equal(canStartSend(false, failed), false); // 새 초안 작성은 허용되지만 전송은 막는다
+    assert.equal(canStartSend(false, outboxRemove(failed, "req-aaaaaaaa")), true); // 취소·재전송 성공 뒤
+  });
+
+  it("429: 대기 초 보정, 409 등 오류는 실패 항목으로 남는다", () => {
+    assert.equal(cooldownSecondsFn(12), 12);
+    assert.equal(cooldownSecondsFn(undefined), 30);
+    assert.equal(cooldownSecondsFn(9999), 300);
+    const ob = outboxFail(outboxAdd([], "req-aaaaaaaa", "문의"), "req-aaaaaaaa", "거래가 종료되었습니다");
+    assert.equal(hasFailedOutbox(ob), true);
+  });
+
+  it("전송 성공 응답 검증은 내 메시지·같은 본문만 인정, clientRequestId 는 선택", () => {
+    assert.equal(validSendResultFn({ duplicate: false, message: msg("m1", "문의", true, "req-aaaaaaaa") }, "문의"), true);
+    assert.equal(validSendResultFn({ duplicate: false, message: msg("m1", "문의", true) }, "문의"), true);
+    assert.equal(validSendResultFn({ duplicate: false, message: msg("m1", "다른", true) }, "문의"), false);
+    assert.equal(validSendResultFn({ duplicate: false, message: { ...msg("m1", "문의", true), clientRequestId: 5 } }, "문의"), false);
+  });
+
+  it("확정 메시지가 서버 정렬 순서로 병합되고 임시 항목은 목록 뒤에 별도로 남는다", () => {
+    const merged = mergeMessagesFn(
+      [msg("m1", "a", false, undefined, "2026-12-09T00:00:01.000001+00:00")],
+      [msg("m2", "b", true, "req-aaaaaaaa", "2026-12-09T00:00:02.000001+00:00")]
+    );
+    assert.deepEqual(merged.map((m) => m.id), ["m1", "m2"]);
+    const pending = outboxAdd([], "req-bbbbbbbb", "c");
+    assert.equal(outboxDropConfirmed(pending, merged).length, 1);
+  });
+});
+
+describe("전송·재전송 공통 조건(8-15 보완)", () => {
+  const ok = { sending: false, cooldown: 0, canSend: true, ready: true };
+
+  it("정상 상태에서만 허용", () => {
+    assert.equal(canDispatchSend(ok), true);
+  });
+
+  it("진행 중·429 대기·거래 종료·최신 조회 미확정이면 각각 차단", () => {
+    assert.equal(canDispatchSend({ ...ok, sending: true }), false);
+    assert.equal(canDispatchSend({ ...ok, cooldown: 5 }), false);
+    assert.equal(canDispatchSend({ ...ok, canSend: false }), false);
+    assert.equal(canDispatchSend({ ...ok, ready: false }), false);
+  });
+
+  it("복구되어 정상 조회에 성공하면 다시 허용된다", () => {
+    const closed = { ...ok, canSend: false };
+    assert.equal(canDispatchSend(closed), false);
+    assert.equal(canDispatchSend({ ...closed, canSend: true }), true);
+  });
+
+  it("종료 중에도 실패 항목·요청 ID·본문은 유지되어 복구 후 같은 ID 로 재시도 가능", () => {
+    const ob = outboxFail(outboxAdd([], "req-aaaaaaaa", "문의"), "req-aaaaaaaa", "거래가 종료되었습니다");
+    assert.equal(canDispatchSend({ ...ok, canSend: false }), false);
+    assert.equal(ob[0].id, "req-aaaaaaaa");
+    assert.equal(ob[0].body, "문의");
+    assert.equal(outboxSending(ob, "req-aaaaaaaa")[0].id, "req-aaaaaaaa");
+  });
+
+  it("실패 항목이 있으면 새 전송은 막히지만 초안 작성은 영향 없음(canStartSend 와 함께 사용)", () => {
+    const failed = outboxFail(outboxAdd([], "req-aaaaaaaa", "문의"), "req-aaaaaaaa", "x");
+    assert.equal(canStartSend(false, failed), false);
+    assert.equal(canDispatchSend(ok), true);
   });
 });

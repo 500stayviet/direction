@@ -8,6 +8,7 @@ import {
   formatCursor,
   isParticipant,
   isThreadId,
+  toMessageView,
   keysetFilter,
   loadParticipantThread,
   mapInquiryRpcError,
@@ -1170,5 +1171,31 @@ describe("상대방 읽음 표시 데이터(8-13)", () => {
     const lib = readFileSync("src/lib/propertyInquiry.ts", "utf8");
     const fn = lib.slice(lib.indexOf("export async function loadReadStatuses"), lib.indexOf("// 내 목록에서 숨기기(8-12)"));
     assert.ok(!/thread_hides|read_at|\.insert\(|\.update\(|\.delete\(|\.upsert\(|\.rpc\(/.test(fn));
+  });
+});
+
+describe("toMessageView — 발신 요청 ID 공개 범위(8-15)", () => {
+  const row = { id: "m1", body: "hi", created_at: "2026-12-09T00:00:00.000001+00:00" };
+
+  it("내 메시지에만 clientRequestId 를 싣는다", () => {
+    const v = toMessageView({ ...row, sender_id: "me", client_request_id: "req-12345678" }, "me");
+    assert.equal(v.mine, true);
+    assert.equal((v as { clientRequestId?: string }).clientRequestId, "req-12345678");
+  });
+
+  it("상대 메시지에는 요청 식별자도 발신 계정 ID 도 싣지 않는다", () => {
+    const v = toMessageView({ ...row, sender_id: "other-user", client_request_id: "req-87654321" }, "me");
+    assert.equal(v.mine, false);
+    const json = JSON.stringify(v);
+    assert.equal(json.includes("req-87654321"), false);
+    assert.equal(json.includes("other-user"), false);
+    assert.equal("clientRequestId" in v, false);
+  });
+
+  it("식별자가 없거나 비어 있으면 필드를 생략한다(기존 응답 형태 유지)", () => {
+    const a = toMessageView({ ...row, sender_id: "me" }, "me");
+    const b = toMessageView({ ...row, sender_id: "me", client_request_id: "" }, "me");
+    assert.deepEqual(Object.keys(a).sort(), ["body", "createdAt", "id", "mine"]);
+    assert.equal("clientRequestId" in b, false);
   });
 });

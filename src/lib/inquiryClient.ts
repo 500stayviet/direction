@@ -15,7 +15,8 @@ export const THREAD_POLL_MS = 5_000;
 /** 새 메시지 `after` 페이지를 끝까지 읽는 반복 상한(무한 루프 방지) */
 export const AFTER_PAGE_LIMIT = 20;
 
-export type InquiryMessage = { id: string; mine: boolean; body: string; createdAt: string };
+/** clientRequestId 는 내가 보낸 메시지에만 서버가 돌려준다(임시 말풍선 병합용) */
+export type InquiryMessage = { id: string; mine: boolean; body: string; createdAt: string; clientRequestId?: string };
 
 export type InquiryThread = {
   threadId: string;
@@ -132,7 +133,7 @@ const MALFORMED: ApiFail = { ok: false, status: 0, message: GENERIC_ERROR };
 
 function isMessage(m: unknown): m is InquiryMessage {
   const o = m as InquiryMessage | null;
-  return !!o && typeof o.id === "string" && o.id !== "" && typeof o.body === "string" && typeof o.createdAt === "string" && typeof o.mine === "boolean";
+  return !!o && typeof o.id === "string" && o.id !== "" && typeof o.body === "string" && typeof o.createdAt === "string" && typeof o.mine === "boolean" && (o.clientRequestId === undefined || typeof o.clientRequestId === "string");
 }
 function isThread(t: unknown): t is InquiryThread {
   const o = t as InquiryThread | null;
@@ -573,6 +574,57 @@ export function cooldownSeconds(retryAfterSeconds: number | undefined): number {
 /** 전송 성공 뒤 입력 정리 — 전송 중 사용자가 새로 쓴 초안은 지우지 않는다. */
 export function draftAfterSend(currentDraft: string, sentBody: string): string {
   return currentDraft.trim() === sentBody ? "" : currentDraft;
+}
+
+// ---------------------------------------------------------------------------
+// 즉시 전송 UI(8-15) — 서버 응답 전 임시 말풍선(메모리 전용). 확정 메시지와 분리한다.
+// ---------------------------------------------------------------------------
+
+export type OutboxItem = { id: string; body: string; state: "sending" | "failed"; error: string | null };
+
+export function outboxAdd(list: readonly OutboxItem[], id: string, body: string): OutboxItem[] {
+  return list.some((o) => o.id === id) ? [...list] : [...list, { id, body, state: "sending", error: null }];
+}
+
+export function outboxSending(list: readonly OutboxItem[], id: string): OutboxItem[] {
+  return list.map((o) => (o.id === id ? { ...o, state: "sending" as const, error: null } : o));
+}
+
+export function outboxFail(list: readonly OutboxItem[], id: string, error: string): OutboxItem[] {
+  return list.map((o) => (o.id === id ? { ...o, state: "failed" as const, error } : o));
+}
+
+export function outboxRemove(list: readonly OutboxItem[], id: string): OutboxItem[] {
+  return list.filter((o) => o.id !== id);
+}
+
+/**
+ * 서버가 이미 확정한 내 메시지(요청 식별자 일치)는 임시 항목에서 뺀다.
+ * 본문·시각이 비슷하다는 이유로 합치지 않는다 — 같은 본문의 별개 전송은 별개 말풍선이다.
+ */
+export function outboxDropConfirmed(list: readonly OutboxItem[], messages: readonly InquiryMessage[]): OutboxItem[] {
+  if (list.length === 0) return [];
+  const confirmed = new Set<string>();
+  for (const m of messages) if (m.mine && m.clientRequestId) confirmed.add(m.clientRequestId);
+  const out = list.filter((o) => !confirmed.has(o.id));
+  return out.length === list.length ? (list as OutboxItem[]) : out;
+}
+
+export function hasFailedOutbox(list: readonly OutboxItem[]): boolean {
+  return list.some((o) => o.state === "failed");
+}
+
+/** 새 전송 시작 가능 여부 — 진행 중 1건·실패 항목이 남아 있으면 막는다(작성·초안 보존은 허용). */
+export function canStartSend(sending: boolean, list: readonly OutboxItem[]): boolean {
+  return !sending && !hasFailedOutbox(list);
+}
+
+/**
+ * 일반 전송·실패 말풍선 재전송 공통 조건 — 진행 중 아님, 429 대기 없음, 최신 조회 성공, 거래 종료 아님.
+ * (복구되어 정상 조회에 성공하면 다시 true)
+ */
+export function canDispatchSend(s: { sending: boolean; cooldown: number; canSend: boolean; ready: boolean }): boolean {
+  return !s.sending && s.cooldown <= 0 && s.canSend && s.ready;
 }
 
 /** 더 보기 응답은 요청 때의 커서가 그대로일 때만 반영한다(그사이 목록 갱신이 커서를 바꿨다면 버린다). */

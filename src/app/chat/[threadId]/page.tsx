@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthEpoch } from "@/lib/auth";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -22,7 +23,15 @@ import {
   dropExpiredMessages,
   inquiryGuide,
   cooldownSeconds,
-  draftAfterSend,
+  canDispatchSend,
+  canStartSend,
+  hasFailedOutbox,
+  outboxAdd,
+  outboxDropConfirmed,
+  outboxFail,
+  outboxRemove,
+  outboxSending,
+  type OutboxItem,
   formatChatTime,
   isNearBottom,
   loadLatestMessages,
@@ -37,7 +46,6 @@ import {
   readCheckIds,
   readDotState,
   replyReminderDueAt,
-  requestIdForSend,
   scrollTopAfterPrepend,
   sendInquiryMessage,
   serverNowMs,
@@ -95,6 +103,8 @@ export default function ChatThreadPage() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  /** 서버 응답 전·실패한 내 메시지(임시 말풍선) — 메모리 전용, 확정 메시지와 분리 */
+  const [outbox, setOutbox] = useState<OutboxItem[]>([]);
   /** 429 이후 다시 보낼 수 있을 때까지 남은 초 */
   const [cooldown, setCooldown] = useState(0);
 
@@ -117,8 +127,8 @@ export default function ChatThreadPage() {
   messagesRef.current = shownMessages;
   const inFlight = useRef(false);
   const newestRef = useRef<string | null>(null);
-  const pendingRef = useRef<{ body: string; id: string } | null>(null);
   const sendingRef = useRef(false);
+  const outboxRef = useRef<OutboxItem[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickBottom = useRef(true);
   const forceBottom = useRef(false);
@@ -141,7 +151,6 @@ export default function ChatThreadPage() {
     genRef.current += 1;
     inFlight.current = false;
     newestRef.current = null;
-    pendingRef.current = null;
     sendingRef.current = false;
     prependSnapshot.current = null;
     stickBottom.current = true;
@@ -154,6 +163,7 @@ export default function ChatThreadPage() {
     setOlderBusy(false);
     setDraft("");
     setSending(false);
+    setOutbox([]);
     setSendError(null);
     setCooldown(0);
     readCheckBusy.current = false;
@@ -194,7 +204,6 @@ export default function ChatThreadPage() {
     intersecting.current = new Set();
     inFlight.current = false;
     newestRef.current = null;
-    pendingRef.current = null;
     sendingRef.current = false;
     prependSnapshot.current = null;
     setThread(null);
@@ -204,6 +213,7 @@ export default function ChatThreadPage() {
     setOlderBusy(false);
     setOlderError(false);
     setSending(false);
+    setOutbox([]);
     setSendError(null);
     setCooldown(0);
     setDraft(""); // 인증 종료·대화 없음 — 보내지 못한 초안도 남기지 않는다
@@ -415,44 +425,89 @@ export default function ChatThreadPage() {
     if (el) stickBottom.current = isNearBottom(el);
   };
 
-  const send = async () => {
-    if (sendingRef.current) return; // 중복 클릭 방지
-    const v = validateDraft(draft);
-    if (!v.ok) {
-      setSendError(v.message);
-      return;
-    }
+  /** 임시 항목 하나를 서버로 보낸다 — 같은 본문·같은 요청 ID 로 재시도해도 중복 전송이 되지 않는다 */
+  const dispatchOutbox = async (id: string, body: string) => {
     const gen = genRef.current;
-    const req = requestIdForSend(pendingRef.current, v.body, newRequestId);
-    pendingRef.current = req;
+    const epoch = getAuthEpoch();
     sendingRef.current = true;
     setSending(true);
-    setSendError(null);
-    const res = await sendInquiryMessage(threadId, req.body, req.id);
+    setOutbox((prev) => outboxSending(prev, id));
+    const res = await sendInquiryMessage(threadId, body, id);
     if (gen !== genRef.current) return; // 방·계정이 바뀐 뒤의 응답은 버린다
     sendingRef.current = false;
     setSending(false);
+    if (epoch !== getAuthEpoch()) {
+      // 인증 세대가 바뀐 뒤의 응답은 반영하지 않는다 — 같은 요청 ID 로 다시 보내 확인할 수 있게 실패로 남긴다
+      setOutbox((prev) => outboxFail(prev, id, "인증이 바뀌어 전송 결과를 확인하지 못했어요."));
+      void refresh();
+      return;
+    }
     if (!res.ok) {
       if (res.status === 401 || res.status === 404) return fail(res.status);
-      // 입력과 요청 ID는 그대로 둔다 — 같은 본문 재시도는 중복 전송이 되지 않는다
       if (res.status === 429) {
         const secs = cooldownSeconds(res.retryAfterSeconds);
         setCooldown(secs);
-        setSendError(`메시지를 너무 자주 보냈어요. ${secs}초 뒤에 다시 보낼 수 있어요.`);
+        setOutbox((prev) => outboxFail(prev, id, `너무 자주 보냈어요. ${secs}초 뒤에 다시 보낼 수 있어요.`));
       } else {
-        setSendError(res.message);
+        setOutbox((prev) => outboxFail(prev, id, res.message));
         // 거래 종료 등 상태가 바뀐 경우 — 바로 다시 확인해 읽기 전용 표시를 맞춘다
         if (res.status === 409) void refresh();
       }
       return;
     }
-    pendingRef.current = null;
-    // 전송 중 새로 쓴 초안은 지우지 않는다
-    setDraft((cur) => draftAfterSend(cur, req.body));
-    forceBottom.current = true;
+    // 확정 — 임시 말풍선을 서버 ID·시각의 확정 메시지로 교체한다
     // 전송 응답은 목록에만 병합한다 — 새 메시지 커서(newestRef)는 폴링 응답으로만 움직인다
+    setOutbox((prev) => outboxRemove(prev, id));
+    forceBottom.current = true;
     setMessages((prev) => mergeMessages(prev, [res.message]));
   };
+
+  const send = async () => {
+    if (!canStartSend(sendingRef.current, outboxRef.current)) return; // 중복 클릭·실패 항목 미해결 시 새 전송 금지
+    if (!dispatchAllowed()) return; // 429 대기·최신 조회 실패·거래 종료 시 차단(재전송과 같은 조건)
+    const v = validateDraft(draft);
+    if (!v.ok) {
+      setSendError(v.message);
+      return;
+    }
+    const id = newRequestId();
+    setSendError(null);
+    // 검증된 본문을 즉시 임시 말풍선으로 보여주고 입력창을 비운 뒤 하단으로 이동
+    setOutbox((prev) => outboxAdd(prev, id, v.body));
+    outboxRef.current = outboxAdd(outboxRef.current, id, v.body);
+    setDraft("");
+    stickBottom.current = true;
+    forceBottom.current = true;
+    await dispatchOutbox(id, v.body);
+  };
+
+  // 일반 전송과 다시 보내기에 같은 조건 적용 — 복구되어 정상 조회에 성공하면 다시 활성화된다
+  const dispatchAllowed = () =>
+    canDispatchSend({ sending: sendingRef.current, cooldown, canSend: canSendIn(thread), ready: status === "ready" });
+
+  const resendOutbox = (id: string) => {
+    const item = outboxRef.current.find((o) => o.id === id);
+    if (!item || item.state !== "failed" || !dispatchAllowed()) return; // 거래 종료 확인 시 함수에서도 차단
+    void dispatchOutbox(item.id, item.body);
+  };
+
+  const cancelOutbox = (id: string) => {
+    setOutbox((prev) => outboxRemove(prev, id));
+  };
+
+  // 폴링이 먼저 저장된 내 메시지를 받으면(요청 ID 일치) 임시 말풍선은 숨기고 정리한다
+  const visibleOutbox = useMemo(() => outboxDropConfirmed(outbox, messages), [outbox, messages]);
+  outboxRef.current = visibleOutbox;
+  useEffect(() => {
+    if (visibleOutbox.length !== outbox.length) setOutbox(visibleOutbox);
+  }, [visibleOutbox, outbox.length]);
+  const sendBlocked = hasFailedOutbox(visibleOutbox);
+
+  // 임시 말풍선이 생기거나 바뀌면 하단 유지(내가 막 보냈을 때·하단에 있을 때)
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && (forceBottom.current || stickBottom.current)) el.scrollTop = el.scrollHeight;
+  }, [visibleOutbox]);
 
   const summary = thread ? threadSummary(thread) : null;
   const contact = phoneStatus(thread, latestOk);
@@ -470,6 +525,7 @@ export default function ChatThreadPage() {
   const showReminder = shouldShowReplyReminder(dueAt, serverNowMs());
   const over = draft.length > INQUIRY_MESSAGE_MAX;
   const canSend = canSendIn(thread); // 종료된 방은 읽기 전용, 복구되면 다음 갱신에서 다시 활성화
+  const resendEnabled = canDispatchSend({ sending, cooldown, canSend, ready: status === "ready" });
 
   return (
     <div
@@ -587,6 +643,49 @@ export default function ChatThreadPage() {
                 </div>
               </div>
             ))}
+            {visibleOutbox.map((o) => (
+              <div key={`outbox-${o.id}`} data-outbox-id={o.id} className="flex justify-end">
+                <div className="max-w-[80%]">
+                  <div
+                    className={`whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm text-white ${
+                      o.state === "failed" ? "bg-[#3182F6]/60 ring-1 ring-red-400" : "bg-[#3182F6]/70"
+                    }`}
+                  >
+                    {o.body}
+                    <span className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-blue-100">
+                      {o.state === "sending" ? "전송 중" : "전송 실패"}
+                    </span>
+                  </div>
+                  {o.state === "failed" ? (
+                    <div role="alert" className="mt-1 text-right text-xs">
+                      <p className="font-semibold text-red-600">{o.error ?? "전송하지 못했어요."}</p>
+                      {!canSend ? (
+                        <p className="mt-0.5 font-semibold text-gray-500">거래가 종료되어 다시 보낼 수 없어요.</p>
+                      ) : null}
+                      <div className="mt-1 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => resendOutbox(o.id)}
+                          disabled={!resendEnabled}
+                          className="rounded-full bg-[#3182F6] px-3 py-1 text-xs font-bold text-white disabled:opacity-50"
+                        >
+                          {cooldown > 0 ? `다시 보내기 (${cooldown}초)` : "다시 보내기"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => cancelOutbox(o.id)}
+                          disabled={sending}
+                          className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600 disabled:opacity-50"
+                        >
+                          취소
+                        </button>
+                      </div>
+                      <p className="mt-1 text-[10px] text-gray-400">내 화면에서만 지워지며, 이미 전송된 메시지는 삭제되지 않아요.</p>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ))}
           </div>
 
           {showReminder ? (
@@ -616,6 +715,11 @@ export default function ChatThreadPage() {
                 {sendError} 입력한 내용은 그대로 남아 있어요.
               </p>
             ) : null}
+            {sendBlocked ? (
+              <p role="status" className="mb-1 text-xs font-semibold text-amber-700">
+                보내지 못한 메시지를 먼저 다시 보내거나 취소해 주세요. 새로 쓰는 내용은 그대로 보관돼요.
+              </p>
+            ) : null}
             <div className="flex items-end gap-2">
               <textarea
                 value={draft}
@@ -635,7 +739,7 @@ export default function ChatThreadPage() {
               />
               <button
                 type="submit"
-                disabled={!canSend || sending || cooldown > 0 || !draft.trim() || over || status !== "ready"}
+                disabled={!canSend || sending || sendBlocked || cooldown > 0 || !draft.trim() || over || status !== "ready"}
                 className="h-10 shrink-0 rounded-xl bg-[#3182F6] px-4 text-sm font-bold text-white disabled:opacity-50"
               >
                 {sending ? "전송 중" : cooldown > 0 ? `${cooldown}초` : "보내기"}

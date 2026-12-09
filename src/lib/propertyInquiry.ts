@@ -328,10 +328,15 @@ export async function loadCounterparts(
 }
 
 export function toMessageView(
-  m: { id: string; sender_id: string; body: string; created_at: string },
+  m: { id: string; sender_id: string; body: string; created_at: string; client_request_id?: string | null },
   userId: string
 ) {
-  return { id: m.id, mine: m.sender_id === userId, body: m.body, createdAt: m.created_at };
+  const mine = m.sender_id === userId;
+  const base = { id: m.id, mine, body: m.body, createdAt: m.created_at };
+  // 내 발신 메시지에만 내 요청 식별자를 돌려준다(임시 말풍선 병합용). 상대 메시지에는 어떤 식별자도 싣지 않는다.
+  return mine && typeof m.client_request_id === "string" && m.client_request_id !== ""
+    ? { ...base, clientRequestId: m.client_request_id }
+    : base;
 }
 
 /** 목록·메시지 응답용 — 기준·대상 원본 ID와 계정 ID를 빼고 공개 값만 담는다. closed: 거래 종료(열람만) */
