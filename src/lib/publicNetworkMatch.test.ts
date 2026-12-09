@@ -10,6 +10,7 @@ import {
   type NetworkRow,
   type PublicAgency,
   parseNetworkMatchFilter,
+  resolveInquiryTarget,
   loadPublicNetworkMatches,
   toPublicProperty,
 } from "@/lib/publicNetworkMatch";
@@ -367,6 +368,8 @@ function fakeAdmin(opts: {
   profiles: FakeRow[];
   failCandidatePage?: number;
   failProfiles?: boolean;
+  contacts?: FakeRow[];
+  failContacts?: boolean;
 }) {
   const calls = { candidatePages: [] as [number, number][], profileIn: [] as string[][] };
   const admin = {
@@ -389,6 +392,13 @@ function fakeAdmin(opts: {
           return { data: opts.base, error: null };
         },
         then(resolve: (v: unknown) => unknown) {
+          if (table === "agency_public_contacts") {
+            if (opts.failContacts) return resolve({ data: null, error: new Error("x") });
+            return resolve({
+              data: (opts.contacts ?? []).filter((c) => (q.inIds ?? []).includes(String(c.user_id))),
+              error: null,
+            });
+          }
           if (table === "profiles") {
             calls.profileIn.push(q.inIds ?? []);
             if (opts.failProfiles) return resolve({ data: null, error: new Error("x") });
@@ -499,6 +509,50 @@ describe("서버 조회", () => {
     await assert.rejects(() => loadPublicNetworkMatches(admin, ME, { kind: "customer", id: "c1" }));
   });
 
+  it("전화번호는 최신 공개 동의가 있는 업체에만 붙는다", async () => {
+    const candidates = [
+      dbRow("listed_properties", property({ id: "p1" }), { user_id: "owner-a" }),
+      dbRow("listed_properties", property({ id: "p2" }), { user_id: "owner-b" }),
+      dbRow("listed_properties", property({ id: "p3" }), { user_id: "owner-c" }),
+    ];
+    const on = (id: string, phone = "0212345678") => ({
+      user_id: id, phone, consent: true, consented_phone: phone,
+    });
+    const { admin } = fakeAdmin({
+      baseTable: "customers",
+      base: dbRow("customers", customer(), { user_id: ME, workspace_id: TEAM, network_shared: false }),
+      candidates,
+      profiles: [
+        { id: "owner-a", shop_name: "A", phone: "01000000001" },
+        { id: "owner-b", shop_name: "B", phone: "01000000002" },
+        { id: "owner-c", shop_name: "C", phone: "01000000003" },
+      ],
+      contacts: [
+        on("owner-a"),
+        { user_id: "owner-b", phone: "0211112222", consent: false, consented_phone: null },
+        { ...on("owner-c"), phone: "0299999999" }, // 번호 변경 후 재동의 없음
+      ],
+    });
+    const r = await loadPublicNetworkMatches(admin, ME, { kind: "customer", id: "c1" });
+    assert.ok(r);
+    const phones = JSON.stringify(r.matches);
+    assert.ok(phones.includes("0212345678"));
+    assert.equal(phones.includes("0211112222"), false);
+    assert.equal(phones.includes("0299999999"), false);
+    assert.equal(phones.includes("01000000001"), false); // 로그인 번호는 쓰지 않는다
+  });
+
+  it("공개 연락처 조회 오류는 번호 없이 성공시키지 않고 오류로 전달한다", async () => {
+    const { admin } = fakeAdmin({
+      baseTable: "customers",
+      base: dbRow("customers", customer(), { user_id: ME, workspace_id: TEAM, network_shared: false }),
+      candidates: [dbRow("listed_properties", property({ id: "ok" }), { user_id: "owner-a" })],
+      profiles: [{ id: "owner-a", shop_name: "A" }],
+      failContacts: true,
+    });
+    await assert.rejects(() => loadPublicNetworkMatches(admin, ME, { kind: "customer", id: "c1" }));
+  });
+
   it("고정 서버 비밀이 없으면 서비스 키로 대체하지 않고 거부한다", async () => {
     const saved = process.env.NETWORK_MATCH_ID_SECRET;
     const savedKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -591,5 +645,106 @@ describe("수동 금액 조회(서버 판정)", () => {
       });
     assert.equal(run({ deposit: { min: 10000, max: 13000 } }).matches.length, 1);
     assert.equal(run({ deposit: { min: 13000, max: 13000 } }).matches.length, 0);
+  });
+});
+
+describe("문의 대상 재검증(8-3)", () => {
+  process.env.NETWORK_MATCH_ID_SECRET = "0123456789abcdef0123";
+  const SEC = "0123456789abcdef0123";
+  const baseRow = () =>
+    dbRow("customers", customer(), { user_id: ME, workspace_id: TEAM, network_shared: false });
+  const admin = (candidates: FakeRow[], base: FakeRow | null = baseRow()) =>
+    fakeAdmin({
+      baseTable: "customers",
+      base: base as never,
+      candidates,
+      profiles: [{ id: "owner-a", shop_name: "A부동산" }],
+    }).admin;
+  const input = (id = "ok") => ({
+    baseKind: "customer" as const,
+    baseId: "c1",
+    targetPublicId: publicIdFor("property", id, SEC),
+  });
+
+  it("매칭되는 협업 공유 건은 상대 계정을 서버가 정해 돌려준다", async () => {
+    const a = admin([dbRow("listed_properties", property({ id: "ok" }), { user_id: "owner-a" })]);
+    const r = await resolveInquiryTarget(a, ME, input());
+    assert.equal(r.ok, true);
+    if (r.ok) {
+      assert.equal(r.target.ownerId, "owner-a");
+      assert.equal(r.target.targetId, "ok");
+      assert.equal(r.target.summary.publicId, publicIdFor("property", "ok", SEC));
+      const json = JSON.stringify(r.target.summary);
+      for (const forbidden of ["햇살빌라", "123-4", "010-3333-4444", "협력부동산", "임대인 사정으로 급매"]) {
+        assert.ok(!json.includes(forbidden), `노출됨: ${forbidden}`);
+      }
+      assert.equal(r.target.summary.agency.phone, null);
+    }
+  });
+
+  it("판정에 쓴 기준·대상 행 상태를 서버 내부 값으로 함께 돌려준다", async () => {
+    const a = admin([
+      dbRow("listed_properties", property({ id: "ok" }), { user_id: "owner-a", workspace_id: "ws-a" }),
+    ]);
+    const r = await resolveInquiryTarget(a, ME, input());
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    const { baseState, targetState } = r.target;
+    assert.equal(baseState.network_shared, false);
+    assert.equal(baseState.workspace_id, TEAM);
+    assert.equal((baseState.payload as { deposit: number }).deposit, 10000);
+    assert.equal(targetState.network_shared, true);
+    assert.equal(targetState.workspace_id, "ws-a");
+    assert.equal(targetState.deleted_at, null);
+    // 금액·유형·조건·기간 등 payload 전체가 비교 대상이다
+    const tp = targetState.payload as { deposit: number; dealType: string; moveInFrom: string };
+    assert.deepEqual([tp.deposit, tp.dealType, tp.moveInFrom], [10000, "전세", "2026-03-05"]);
+    // 공개 DTO 에는 이 상태가 들어가지 않는다
+    const json = JSON.stringify(r.target.summary);
+    assert.ok(!json.includes("payload") && !json.includes("workspace_id") && !json.includes("network_shared"));
+  });
+
+  it("공유 해제·삭제·완료·데모는 새 문의 대상이 아니다", async () => {
+    for (const over of [
+      { network_shared: false },
+      { deleted_at: "2026-02-03T00:00:00Z" },
+    ]) {
+      const a = admin([dbRow("listed_properties", property({ id: "ok" }), { user_id: "owner-a", ...over })]);
+      assert.deepEqual(await resolveInquiryTarget(a, ME, input()), { ok: false, reason: "target_unavailable" });
+    }
+    const done = admin([dbRow("listed_properties", property({ id: "ok", contractCompleted: true }), { user_id: "owner-a" })]);
+    assert.deepEqual(await resolveInquiryTarget(done, ME, input()), { ok: false, reason: "target_unavailable" });
+  });
+
+  it("조건이 맞지 않거나 없는 공개 ID는 거부하고, 팀 공유 중복 건도 제외한다", async () => {
+    const far = admin([dbRow("listed_properties", property({ id: "ok", deposit: 90000 }), { user_id: "owner-a" })]);
+    assert.equal((await resolveInquiryTarget(far, ME, input())).ok, false);
+    const unknown = admin([dbRow("listed_properties", property({ id: "ok" }), { user_id: "owner-a" })]);
+    assert.equal((await resolveInquiryTarget(unknown, ME, input("nope"))).ok, false);
+    const team = admin([
+      dbRow("listed_properties", property({ id: "ok" }), { user_id: "owner-a", workspace_id: "ws-x", workspace_shared: true }),
+    ]);
+    // 같은 팀 workspace 가 아니면 외부 후보 — 같은 팀(workspace) 팀 공유 ON 만 제외
+    assert.equal((await resolveInquiryTarget(team, ME, input())).ok, true);
+  });
+
+  it("기준 기록이 본인 소유가 아니거나 없으면 base_not_found", async () => {
+    const a = admin([dbRow("listed_properties", property({ id: "ok" }), { user_id: "owner-a" })], null);
+    assert.deepEqual(await resolveInquiryTarget(a, ME, input()), { ok: false, reason: "base_not_found" });
+    const done = admin(
+      [dbRow("listed_properties", property({ id: "ok" }), { user_id: "owner-a" })],
+      dbRow("customers", customer({ contractCompleted: true }), { user_id: ME })
+    );
+    assert.deepEqual(await resolveInquiryTarget(done, ME, input()), { ok: false, reason: "base_not_found" });
+  });
+
+  it("수동 금액 범위도 같은 판정으로 다시 확인한다", async () => {
+    const cand = [dbRow("listed_properties", property({ id: "ok", deposit: 13000 }), { user_id: "owner-a" })];
+    assert.equal((await resolveInquiryTarget(admin(cand), ME, input())).ok, false);
+    const r = await resolveInquiryTarget(admin(cand), ME, {
+      ...input(),
+      filter: { deposit: { min: 12000, max: 13000 } },
+    });
+    assert.equal(r.ok, true);
   });
 });

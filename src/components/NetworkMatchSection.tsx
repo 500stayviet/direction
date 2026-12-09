@@ -25,6 +25,7 @@ const GONE_TEXT = { customer: "이 매물은 더 이상 조회할 수 없습니�
 export function useNetworkCardController({
   sessionKey,
   kind,
+  status,
   fresh,
   items,
   onVerify,
@@ -34,6 +35,8 @@ export function useNetworkCardController({
   /** 계정·기준·금액·활성 상태가 바뀌면 달라지는 키 — 바뀌면 모달·확인·안내를 초기화한다 */
   sessionKey: string;
   kind: NetworkBaseKind;
+  /** 최신 조회 상태 — ready 가 아니면(오류·갱신 중) 이전 결과의 전화번호를 최신처럼 보이지 않는다 */
+  status: NetworkMatchStatus;
   fresh: NetworkMatchItem[];
   items: NetworkMatchItem[];
   /** 최신 서버 조회에서 공개 ID를 확인 */
@@ -129,7 +132,7 @@ export function useNetworkCardController({
               {summary.agencyName}
               {summary.registeredDate ? ` · ${summary.registeredDate} 등록` : ""}
             </p>
-            {summary.phone ? (
+            {summary.phone && status === "ready" ? (
               <a
                 href={`tel:${summary.phone}`}
                 className="mt-2 block rounded-xl bg-[#3182F6] py-2.5 text-center text-sm font-bold text-white"

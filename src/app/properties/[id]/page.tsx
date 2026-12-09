@@ -240,6 +240,7 @@ export default function PropertyDetailPage() {
   const externalCards = useNetworkCardController({
     sessionKey: external.sessionKey,
     kind: "property",
+    status: external.status,
     fresh: external.fresh,
     items: external.items,
     onVerify: external.verify,

@@ -209,6 +209,7 @@ export default function CustomerDetailPage() {
   const externalCards = useNetworkCardController({
     sessionKey: external.sessionKey,
     kind: "customer",
+    status: external.status,
     fresh: external.fresh,
     items: external.items,
     onVerify: external.verify,

@@ -7,6 +7,7 @@
  * - 응답은 공개 허용 항목만으로 새로 구성한다(원본 객체를 펼치지 않는다).
  */
 import { createHmac } from "node:crypto";
+import { loadPublicPhones } from "@/lib/publicContact";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import {
   BUILDING_KINDS,
@@ -240,14 +241,16 @@ function allowedOnly(values: unknown, allowed: readonly string[]): string[] {
 }
 
 /**
- * 공개 업체 정보 — 상호만 사용한다. 공개 업무 번호 설정은 `userUiPrefs.ts` 가 안전하게
- * 보존하는 후속 작업 전까지 번호를 전혀 공개하지 않고, 로그인 전화번호도 쓰지 않는다.
+ * 공개 업체 정보 — 상호와, 업체가 직접 입력해 공개에 동의한 업무 번호만 쓴다.
+ * 로그인 전화번호·등록 전화번호는 절대 쓰지 않는다. publicPhone 은 호출부가
+ * `loadPublicPhones`(동의 + 동의 당시 번호 일치)로 얻은 값이며, 없으면 번호는 null 이다.
  */
-export function publicAgencyFromProfile(profile: {
-  shop_name?: unknown;
-} | null | undefined): PublicAgency {
+export function publicAgencyFromProfile(
+  profile: { shop_name?: unknown } | null | undefined,
+  publicPhone?: string | null
+): PublicAgency {
   const shop = typeof profile?.shop_name === "string" ? profile.shop_name.trim() : "";
-  return { name: shop || "등록 업체", phone: null };
+  return { name: shop || "등록 업체", phone: publicPhone ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -553,12 +556,18 @@ async function loadCandidates<T>(
   throw new NetworkMatchLoadError();
 }
 
-/** 조건에 맞은 업체만 묶음으로 조회한다. */
+/** 조건에 맞은 업체만 묶음으로 조회한다. 번호는 최신 공개 동의 기준으로만 채운다. */
 async function loadAgencies(
   admin: Admin,
   userIds: string[]
 ): Promise<Map<string, PublicAgency>> {
   const out = new Map<string, PublicAgency>();
+  let phones: Map<string, string>;
+  try {
+    phones = await loadPublicPhones(admin, userIds);
+  } catch {
+    throw new NetworkMatchLoadError();
+  }
   for (let i = 0; i < userIds.length; i += AGENCY_CHUNK) {
     const chunk = userIds.slice(i, i + AGENCY_CHUNK);
     const { data, error } = await admin
@@ -567,7 +576,7 @@ async function loadAgencies(
       .in("id", chunk);
     if (error || !data) throw new NetworkMatchLoadError();
     for (const row of data as { id: string; shop_name?: unknown }[]) {
-      out.set(row.id, publicAgencyFromProfile(row));
+      out.set(row.id, publicAgencyFromProfile(row, phones.get(row.id) ?? null));
     }
   }
   return out;
@@ -660,4 +669,130 @@ export async function loadPublicNetworkMatches(
     agencies,
     secret,
   });
+}
+
+// ---------------------------------------------------------------------------
+// 문의 대상 재검증 (8-3) — 매칭 목록과 같은 판정으로 공개 ID 하나를 다시 확인한다
+// ---------------------------------------------------------------------------
+
+/**
+ * 서버가 매칭 판정에 사용한 행 상태(서버 내부 전용) — RPC 가 잠근 현재 행과 비교한다.
+ * payload 전체(금액·유형·조건·기간 등)와 공유·삭제 플래그를 포함하며 응답에는 절대 내보내지 않는다.
+ */
+export type InquiryRowState = {
+  payload: unknown;
+  network_shared: boolean;
+  workspace_shared: boolean;
+  workspace_id: string | null;
+  deleted_at: string | null;
+};
+
+export function inquiryRowState(row: NetworkRow<unknown>): InquiryRowState {
+  return {
+    payload: row.payload,
+    network_shared: row.network_shared === true,
+    workspace_shared: row.workspace_shared === true,
+    workspace_id: row.workspace_id ?? null,
+    deleted_at: row.deleted_at ?? null,
+  };
+}
+
+export type InquiryTarget = {
+  /** 대상 기록의 등록 계정 — 클라이언트가 보낸 값이 아니라 서버가 정한다 */
+  ownerId: string;
+  baseKind: "customer" | "property";
+  baseId: string;
+  /** 대상 기록 원본 ID — 서버 내부 저장용, 응답에 내보내지 않는다 */
+  targetId: string;
+  /** 대화방에 저장할 공개 DTO 스냅샷 */
+  summary: PublicNetworkProperty | PublicNetworkCustomer;
+  /** 판정에 쓴 기준·대상 행 상태 — RPC 에만 전달하고 클라이언트 응답에는 넣지 않는다 */
+  baseState: InquiryRowState;
+  targetState: InquiryRowState;
+};
+
+export type InquiryResolveResult =
+  | { ok: true; target: InquiryTarget }
+  | { ok: false; reason: "base_not_found" | "target_unavailable" };
+
+/**
+ * 로그인, 기준 기록 소유권, 후보 공유 상태(협업 공유 ON·팀 공유 중복 제외),
+ * 삭제·완료·데모, 매칭 조건을 모두 다시 확인한다. 공유 해제·완료·삭제된 건은 target_unavailable.
+ */
+export async function resolveInquiryTarget(
+  admin: Admin,
+  viewerUserId: string,
+  input: {
+    baseKind: "customer" | "property";
+    baseId: string;
+    targetPublicId: string;
+    filter?: MatchAmountFilter | null;
+  }
+): Promise<InquiryResolveResult> {
+  const secret = networkMatchSecret();
+  const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
+
+  if (input.baseKind === "customer") {
+    const base = await loadOwnedBase<Customer>(admin, "customers", input.baseId, viewerUserId);
+    if (!base || !isOwnedBase(base, viewerUserId)) return { ok: false, reason: "base_not_found" };
+    const candidates = await loadCandidates<ListedProperty>(admin, "listed_properties", viewerUserId);
+    const hit = candidates.find((r) => publicIdFor("property", r.id, secret) === input.targetPublicId);
+    if (!hit) return { ok: false, reason: "target_unavailable" };
+    const agencies = await loadAgencies(admin, [hit.user_id]);
+    const result = buildNetworkMatches({
+      base: { kind: "customer", row: base },
+      viewerUserId,
+      viewerWorkspaceId,
+      candidateCustomers: [],
+      candidateProperties: [hit],
+      manualFilter: input.filter,
+      agencies,
+      secret,
+    });
+    const summary = result.matches[0];
+    if (!summary) return { ok: false, reason: "target_unavailable" };
+    return {
+      ok: true,
+      target: {
+        ownerId: hit.user_id,
+        baseKind: "customer",
+        baseId: input.baseId,
+        targetId: hit.id,
+        summary,
+        baseState: inquiryRowState(base),
+        targetState: inquiryRowState(hit),
+      },
+    };
+  }
+
+  const base = await loadOwnedBase<ListedProperty>(admin, "listed_properties", input.baseId, viewerUserId);
+  if (!base || !isOwnedBase(base, viewerUserId)) return { ok: false, reason: "base_not_found" };
+  const candidates = await loadCandidates<Customer>(admin, "customers", viewerUserId);
+  const hit = candidates.find((r) => publicIdFor("customer", r.id, secret) === input.targetPublicId);
+  if (!hit) return { ok: false, reason: "target_unavailable" };
+  const agencies = await loadAgencies(admin, [hit.user_id]);
+  const result = buildNetworkMatches({
+    base: { kind: "property", row: base },
+    viewerUserId,
+    viewerWorkspaceId,
+    candidateCustomers: [hit],
+    candidateProperties: [],
+    manualFilter: input.filter,
+    agencies,
+    secret,
+  });
+  const summary = result.matches[0];
+  if (!summary) return { ok: false, reason: "target_unavailable" };
+  return {
+    ok: true,
+    target: {
+      ownerId: hit.user_id,
+      baseKind: "property",
+      baseId: input.baseId,
+      targetId: hit.id,
+      summary,
+      baseState: inquiryRowState(base),
+      targetState: inquiryRowState(hit),
+    },
+  };
 }
