@@ -193,3 +193,119 @@ test("공개 저장 실패 시 contact=off 안내로 이동", async ({ page }) =
   await page.getByRole("button", { name: "가입하고 시작하기" }).click();
   await expect(page).toHaveURL(/\/login\?.*contact=off/);
 });
+
+const FIELD_ORDER = ["영문·숫자 4자 이상", "6자 이상", "비밀번호 다시 입력", "본인만 알아볼 수 있는 힌트", "예: 천호동", "홍길동", PHONE];
+
+test("키보드: Tab/Shift+Tab 순서·중복확인 접근, enterKeyHint, Enter 이동·제출 없음", async ({ page }) => {
+  await prepareAppPage(page);
+  let registerCalls = 0;
+  await page.route("**/api/auth/register", async (route) => {
+    registerCalls += 1;
+    await route.fulfill({ status: 400, json: { ok: false, message: "모의 실패" } });
+  });
+  await page.goto("/signup");
+  await proceedSignupConsent(page);
+
+  const hints = await Promise.all(
+    FIELD_ORDER.map((ph) => page.getByPlaceholder(ph).getAttribute("enterkeyhint"))
+  );
+  expect(hints).toEqual(["next", "next", "next", "next", "next", "next", "done"]);
+
+  // Tab: 아이디 → (중복확인 입력 후 활성) → 비밀번호
+  const username = page.getByPlaceholder(FIELD_ORDER[0]);
+  await username.fill("keyuser1");
+  await username.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "중복확인" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByPlaceholder(FIELD_ORDER[1])).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(username).toBeFocused();
+
+  // Enter: 다음 입력칸으로 이동(중복확인 버튼은 건너뜀), 제출 없음
+  for (let i = 0; i < FIELD_ORDER.length - 1; i++) {
+    await page.getByPlaceholder(FIELD_ORDER[i]).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByPlaceholder(FIELD_ORDER[i + 1])).toBeFocused();
+  }
+  await page.keyboard.press("Enter"); // 마지막(전화번호): 포커스 종료
+  await expect(page.getByPlaceholder(PHONE)).not.toBeFocused();
+  await page.waitForTimeout(200);
+  expect(registerCalls).toBe(0);
+  await expect(page.getByText("모의 실패")).toHaveCount(0);
+});
+
+test("키보드: IME 조합 중 Enter 는 이동·제출하지 않음", async ({ page }) => {
+  await prepareAppPage(page);
+  let registerCalls = 0;
+  await page.route("**/api/auth/register", async (route) => {
+    registerCalls += 1;
+    await route.fulfill({ status: 400, json: { ok: false, message: "모의 실패" } });
+  });
+  await page.goto("/signup");
+  await proceedSignupConsent(page);
+  const name = page.getByPlaceholder("홍길동");
+  await name.focus();
+  await name.evaluate((el) => {
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, isComposing: true, bubbles: true, cancelable: true })
+    );
+  });
+  await expect(name).toBeFocused();
+  await page.waitForTimeout(200);
+  expect(registerCalls).toBe(0);
+});
+
+test("키보드: 명시적 가입 버튼(키보드 활성화)으로만 가입 요청", async ({ page }) => {
+  await prepareAppPage(page);
+  await mockCheckUsername(page);
+  let registerCalls = 0;
+  await page.route("**/api/auth/register", async (route) => {
+    registerCalls += 1;
+    await route.fulfill({
+      json: { ok: true, user: { id: "mock", username: "draftcheck1", name: "초안테스터" } },
+    });
+  });
+  await page.goto("/signup");
+  await proceedSignupConsent(page);
+  await fillInputs(page);
+  await page.getByRole("button", { name: "중복확인" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("사용 가능한 아이디")).toBeVisible();
+  await page.getByPlaceholder(PHONE).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  expect(registerCalls).toBe(0);
+  await page.getByRole("button", { name: "가입하고 시작하기" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/login/);
+  expect(registerCalls).toBe(1);
+});
+
+test("가입 버튼은 고정이 아닌 폼 흐름 안에 있고 320/430px에서 가려지지 않음", async ({ page }) => {
+  for (const [width, height] of [[320, 560], [430, 800]]) {
+    await page.setViewportSize({ width, height });
+    await prepareAppPage(page);
+    await page.goto("/signup");
+    await proceedSignupConsent(page);
+    const btn = page.getByRole("button", { name: "가입하고 시작하기" });
+    await expect(btn).toBeVisible();
+    expect(await btn.evaluate((el) => getComputedStyle(el.parentElement!).position)).not.toBe("fixed");
+    expect(await btn.evaluate((el) => !!el.closest("form#signup-form"))).toBe(true);
+    // 스크롤 끝으로 내리면 버튼이 화면 안에 보임
+    await btn.scrollIntoViewIfNeeded();
+    const box = await btn.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+    // 마지막 입력칸 포커스 시 가시 영역 안
+    await page.getByPlaceholder(PHONE).focus();
+    const pb = await page.getByPlaceholder(PHONE).boundingBox();
+    expect(pb!.y).toBeGreaterThanOrEqual(0);
+    expect(pb!.y + pb!.height).toBeLessThanOrEqual(height);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(overflow).toBe(false);
+  }
+});

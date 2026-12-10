@@ -27,15 +27,15 @@ describe("needsStickySavePadding", () => {
   });
 
   it("목록·기타 고정 CTA 경로는 기존대로 여백을 쓴다", () => {
-    for (const p of ["/customers", "/properties", "/signup/input", "/schedules/new", "/navi", "/account/edit"]) {
+    for (const p of ["/customers", "/properties", "/schedules/new", "/navi", "/account/edit"]) {
       assert.equal(needsStickySavePadding(p, true), true, p);
     }
     assert.equal(needsStickySavePadding("/", true), false);
     assert.equal(needsStickySavePadding("/navi/route", true), false);
   });
 
-  it("가입 동의 화면은 고정 버튼 여백을 쓰지 않고 입력 화면은 쓴다", () => {
+  it("가입 동의·입력 화면은 고정 버튼 여백을 쓰지 않는다", () => {
     assert.equal(needsStickySavePadding("/signup", false), false);
-    assert.equal(needsStickySavePadding("/signup/input", false), true);
+    assert.equal(needsStickySavePadding("/signup/input", false), false);
   });
 });

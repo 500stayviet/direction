@@ -16,6 +16,8 @@ interface PhoneInputProps {
   labelHint?: string;
   unitHint?: string;
   filledVariant?: "field" | "identity" | "plain";
+  /** 모바일 키보드 엔터 키 표시(선택) */
+  enterKeyHint?: React.InputHTMLAttributes<HTMLInputElement>["enterKeyHint"];
 }
 
 export function PhoneInput({
@@ -30,6 +32,7 @@ export function PhoneInput({
   labelHint,
   unitHint,
   filledVariant = "identity",
+  enterKeyHint,
 }: PhoneInputProps) {
   return (
     <Input
@@ -41,6 +44,7 @@ export function PhoneInput({
       labelHint={labelHint}
       unitHint={unitHint}
       type="tel"
+      enterKeyHint={enterKeyHint}
       inputMode="tel"
       // 공통 Input 은 그대로 두고 전화 칸만: 16px(iOS 확대 방지) 유지, 좁은 폭에서 번호 전체가 보이게 좌우 패딩·자간을 줄이고 터치 높이 확보
       className="!h-[40px] !min-h-[40px] !px-2 tracking-tight"

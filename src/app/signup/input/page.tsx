@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
@@ -8,7 +8,6 @@ import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { PhoneInput } from "@/components/PhoneInput";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
-import { StickyActionBar } from "@/components/StickyActionBar";
 import { registerUser } from "@/lib/auth";
 import { clearSignupDraft } from "@/lib/signupDraft";
 import { normalizePublicPhone } from "@/lib/publicContact";
@@ -34,6 +33,17 @@ type UsernameCheck =
 
 /** false면 「이벤트」접기 헤더만 보이고 펼칠 수 없음 (준비 중) */
 const SIGNUP_EVENT_SECTION_UNLOCKED = false;
+
+/** 포커스된 입력칸이 (키보드로 줄어든) 가용 화면 밖일 때만 필요한 만큼 스크롤한다 */
+function ensureFieldVisible(el: Element | null) {
+  if (!(el instanceof HTMLElement)) return;
+  const vv = window.visualViewport;
+  const top = (vv?.offsetTop ?? 0) + 64;
+  const bottom = (vv?.offsetTop ?? 0) + (vv?.height ?? window.innerHeight) - 16;
+  const rect = el.getBoundingClientRect();
+  if (rect.bottom > bottom) window.scrollBy(0, rect.bottom - bottom);
+  else if (rect.top < top) window.scrollBy(0, rect.top - top);
+}
 
 export default function SignupInputPage() {
   const router = useRouter();
@@ -146,6 +156,53 @@ export default function SignupInputPage() {
       window.removeEventListener("pagehide", onPageHide);
     };
   }, [router]);
+
+  // 입력칸 포커스·모바일 키보드(visualViewport) 변화 시 현재 칸이 가려지면 최소한만 스크롤
+  const formMounted = consent !== null;
+  useEffect(() => {
+    if (!formMounted) return;
+    const form = document.getElementById("signup-form");
+    if (!form) return;
+    let raf = 0;
+    const schedule = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && form.contains(active) && active instanceof HTMLInputElement) {
+          ensureFieldVisible(active);
+        }
+      });
+    };
+    const vv = window.visualViewport;
+    form.addEventListener("focusin", schedule);
+    vv?.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(raf);
+      form.removeEventListener("focusin", schedule);
+      vv?.removeEventListener("resize", schedule);
+    };
+  }, [formMounted, formKey]);
+
+  /** Enter: 제출 없이 다음 보이는 입력칸으로 이동, 마지막 칸은 포커스 종료. IME 조합 중에는 가로채지 않는다 */
+  const handleFormKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
+    if (e.key !== "Enter") return;
+    const target = e.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    e.preventDefault(); // 입력 중 Enter 로 암묵적 가입 제출 금지
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    const inputs = Array.from(
+      e.currentTarget.querySelectorAll<HTMLInputElement>("input")
+    ).filter(
+      (el) =>
+        !el.disabled &&
+        !el.readOnly &&
+        el.type !== "hidden" &&
+        el.offsetParent !== null
+    );
+    const next = inputs[inputs.indexOf(target) + 1];
+    if (next) next.focus();
+    else target.blur();
+  };
 
   useEffect(() => {
     if (!validationActive || !focusField) return;
@@ -337,6 +394,7 @@ export default function SignupInputPage() {
         autoComplete="off"
         noValidate
         onSubmit={handleSubmit}
+        onKeyDown={handleFormKeyDown}
         className="space-y-3"
       >
         <Card className="space-y-2.5">
@@ -345,6 +403,7 @@ export default function SignupInputPage() {
               <div className="min-w-0 flex-1">
                 <Input
                   label="아이디"
+                    enterKeyHint="next"
                   required
                   value={username}
                   onChange={(e) => onUsernameChange(e.target.value)}
@@ -396,6 +455,7 @@ export default function SignupInputPage() {
           <div ref={setFieldRef("password")}>
             <Input
               label="비밀번호"
+                enterKeyHint="next"
               required
               type="password"
               value={password}
@@ -410,6 +470,7 @@ export default function SignupInputPage() {
           <div ref={setFieldRef("passwordConfirm")}>
             <Input
               label="비밀번호 확인"
+                enterKeyHint="next"
               required
               type="password"
               value={passwordConfirm}
@@ -425,6 +486,7 @@ export default function SignupInputPage() {
           <div ref={setFieldRef("passwordHint")}>
             <Input
               label="비밀번호 힌트"
+                enterKeyHint="next"
               required
               value={passwordHint}
               onChange={(e) => setPasswordHint(e.target.value)}
@@ -441,6 +503,7 @@ export default function SignupInputPage() {
           </div>
           <Input
             label="업장명 (선택)"
+              enterKeyHint="next"
             value={shopName}
             onChange={(e) => setShopName(e.target.value)}
             placeholder="예: 천호동"
@@ -449,6 +512,7 @@ export default function SignupInputPage() {
           />
           <Input
             label="이름 (선택)"
+              enterKeyHint="next"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="홍길동"
@@ -456,6 +520,9 @@ export default function SignupInputPage() {
           />
           <PhoneInput
             label="전화번호 (선택)"
+            enterKeyHint={
+              SIGNUP_EVENT_SECTION_UNLOCKED && eventOpen ? "next" : "done"
+            }
             value={phone}
             onChange={(v) => {
               setPhone(v);
@@ -494,6 +561,7 @@ export default function SignupInputPage() {
               <div className="space-y-2 border-t border-dashed border-gray-200 px-3 py-3">
                 <Input
                   label="추천인 아이디 · 프로모 코드"
+                  enterKeyHint="done"
                   value={eventCode}
                   onChange={(e) => setEventCode(e.target.value)}
                   placeholder="추천인 아이디 또는 프로모 코드"
@@ -509,19 +577,10 @@ export default function SignupInputPage() {
             {error}
           </p>
         )}
-      </form>
-
-      <StickyActionBar>
-        <Button
-          type="submit"
-          form="signup-form"
-          fullWidth
-          size="lg"
-          disabled={loading}
-        >
+        <Button type="submit" fullWidth size="lg" disabled={loading}>
           {loading ? "가입 중..." : "가입하고 시작하기"}
         </Button>
-      </StickyActionBar>
+      </form>
 
       <RequiredFieldWarnModal
         open={warnOpen}

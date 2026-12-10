@@ -1,4 +1,4 @@
-﻿# PLAN.md — 고객·매물 상세의 매칭 금액 조정
+# PLAN.md — 고객·매물 상세의 매칭 금액 조정
 
 ## Claude Code 작업 순서
 
@@ -994,3 +994,24 @@
 **⑤ 완료 기준:** Codex 전체 단위 테스트/lint/build, 환경 파일 제외 격리 production Chromium(`signup-consent`, `signup-no-draft`, `signup-bfcache` 및 관련 모킹 테스트), 320/430px에서 동의 1회·상세 안내·가입 입력 화면 중복 체크 없음·요청 body 및 기존 가드 검증. 실제 운영 DB/실기기/BFCache 미검증은 명시. Claude는 이 단계만 구현하고 필요한 테스트 코드 작성 후 Codex에 검증 인계한다.
 
 **Codex 완료 검증 (2026-12-10): 8-28 완료·커밋 가능.** 전체 단위 1,235/1,235, lint 오류 0·기존 경고 16, 격리 Turbopack build 73/73, production Chromium 34/34(45.6초; consent 21/no-draft 8/bfcache 1/auth 가입 UI 4) 통과. 제거된 체크박스를 조회하던 E2E 기대값 2곳만 Codex가 `toHaveCount(0)`으로 수정; 제품 코드 수정 없음. 실제 DB 연동 auth 2건 제외, BFCache persisted=false, 운영 DB·실기기 미검증. 합성 루프백 환경 및 API 모킹으로 DB 정리 대상 없음. main HEAD a80ca4b, 커밋·푸시·배포 없음. 세션 클리어 가능. 상세: `docs/WORK_REPORTS/2026-12-10-8-28.md`.
+
+### 8-29 — 회원가입 입력칸 키보드 이동 및 가입 버튼 배치 개선 (2026-12-10, 검증 완료)
+
+**① 개요:** `/signup/input`에서 PC Tab/Shift+Tab과 모바일 키보드 다음/완료로 입력칸을 자연스럽게 이동하고, 포커스된 입력칸이 가려지지 않게 한다. 가입 버튼을 매물등록과 같이 입력 폼 직후의 일반 흐름에 배치해 가용 화면 높이를 늘린다. 8-28은 `6b7ecd1` main 커밋·푸시 완료 확인, 재작업하지 않는다.
+
+**② 대상 파일**
+- `src/app/signup/input/page.tsx`, `src/components/PhoneInput.tsx`(선택적 `enterKeyHint` 전달이 필요한 경우만), `src/lib/stickySavePath.ts`, `src/lib/stickySavePath.test.ts`.
+- `e2e/signup-no-draft.spec.ts` (키보드·버튼 배치 및 기존 가입 흐름 회귀 추가).
+- 확인만: `src/components/ui/Input.tsx`(기존 HTML 입력 props 전달), `src/components/AppShell.tsx`, `src/components/RegistrationStepper.tsx`, `src/components/StickyActionBar.tsx`, `src/lib/signupConsentFlow.ts`, `src/lib/signupValidation.ts`, `e2e/signup-consent.spec.ts`, `e2e/signup-bfcache.spec.ts`, `e2e/auth-signup-login.spec.ts`, `e2e/helpers.ts`.
+
+**③ 구현 로직**
+1. 입력 순서: 아이디 → 비밀번호 → 비밀번호 확인 → 비밀번호 힌트 → 업장명 → 이름 → 전화번호. PC Tab/Shift+Tab은 DOM 기본 순서를 유지하고 중복확인 버튼도 정상적으로 키보드 접근 가능해야 한다. 강제 tabIndex 재배열이나 포커스 트랩 금지. 모바일 입력의 `enterKeyHint`는 다음 입력칸이 있으면 `next`, 마지막 전화번호는 `done`으로 설정한다. `PhoneInput`은 필요할 때 선택 prop만 추가·전달하며 다른 사용처 기본값/동작은 변경하지 않는다.
+2. 가입 폼 내부 텍스트/비밀번호/전화 입력의 Enter는 다음 보이는 활성 입력칸으로 포커스를 이동시키고 마지막 입력칸에서는 키보드를 닫거나 포커스를 종료한다. 입력 중 Enter로 암묵적 가입 제출을 하지 않는다. 한글 IME 조합 중(composing/keyCode 229)에는 이동하거나 제출하지 않도록 보호한다. 아이디 중복확인 자동 실행/생략 금지: 기존 버튼을 통해 확인해야 하며 키보드로 버튼을 활성화할 수 있다. 실제 가입 버튼에서 Enter/Space 활성화는 유지하고 기타 버튼의 키보드 동작은 가로채지 않는다. 잠긴 이벤트 입력은 이동 대상이 아니다.
+3. 폼 내 입력 포커스 이동 및 모바일 키보드에 의한 visualViewport 변화에서 현재 입력칸이 실제 가용 화면 밖이면 필요한 만큼만 스크롤한다. 무조건 center 정렬·과도한 반복 스크롤·포커스 변경 금지. 브라우저 기본 Tab 스크롤과 충돌하지 않고, 화면 이탈 시 리스너/예약 작업 정리한다. visualViewport 미지원 환경은 기본 브라우저 동작/안전한 fallback. 회원가입 포커스 처리만 바꾸며 공통 입력 동작은 수정하지 않는다.
+4. 기존 `/signup/input`의 StickyActionBar와 미사용 import를 제거하고 `가입하고 시작하기` 버튼을 입력 Card/오류 안내 직후 form 내부 일반 흐름에 배치(전체 너비·size=lg·loading disabled·type=submit 유지). 카드 길이에 따라 버튼 위치 이동. `needsStickySavePadding`에서 `/signup/input`만 추가 제외, `/signup` 제외와 다른 경로 정책 유지. `form` id/submit 및 기존 유효성 메시지·중복 확인·가입 API 요청·로딩/이탈 가드 유지. 필수 누락 경고 모달의 스크롤 경로와 충돌하지 않게 한다.
+5. 단위 테스트는 `/signup`, `/signup/input` 비고정 여백과 다른 기존 고정 경로 유지. E2E는 PC Tab/Shift+Tab 및 중복확인 접근성, Enter로 다음 입력칸/마지막 입력에서 가입 요청 0건, IME 보호, 키보드 힌트, 명시적 버튼으로 정상 가입 요청, 320/430px에서 버튼 위치(고정 아님)/가로 넘침/포커스 가시성/기존 필수 검증을 모킹하여 검증한다. 실제 모바일 키보드 동작과 viewport 변화는 별도로 확인 가능한 환경에서만 검증했다고 기록한다.
+
+**④ 변경 금지:** 8-28 공개 동의 1회 및 요청 body 계약, 8-26 동의 인계/초안 미저장/이탈 및 늦은 응답 무효화, 8-27 동의 화면과 홈 안내, 약관·API·SQL·환경 파일·공통 UI의 다른 호출부·이벤트 게이트 변경 금지. Next 16 로컬 문서 확인 후 구현. 운영 DB·커밋/푸시 별도 사용자 승인 전 금지.
+
+**⑤ 완료 기준:** Codex 전체 `npm run test:unit`, `npm run lint`, `npm run build`, 환경 파일 제외 격리 production E2E(`signup-consent`, `signup-no-draft`, `signup-bfcache`, 관련 auth UI 모킹), 320/430px 화면 및 키보드 흐름 확인. 실제 PC/Android/iOS 키보드·운영 DB·BFCache 복귀 등 미검증은 명시한다. Claude는 8-29 구현과 필요한 테스트 작성만 맡고 Codex 검증에 인계한다. 통과 후 완료 보고 및 세션 클리어 가능.
+**Codex 완료 검증 (2026-12-10): 8-29 완료·세션 클리어 가능.** 직전 시간 초과 세션의 격리 검증 로그 및 결과 JSON을 복구 확인: 전체 단위 1,235/1,235, lint 오류 0·경고 16, Turbopack production build 73/73, production Chromium 38/38(52.2초; consent 21/no-draft 12/bfcache 1/auth UI 4), 실패·스킵·플레이키 0. 초기 단위 실행 ENOMEM 및 격리 사본 파일 누락 실패는 최종 재실행 통과로 해소. 변경 대상 코드·테스트 5개 파일의 SHA-256 일치 확인. 실제 PC/Android/iOS 키보드, 실제 BFCache persisted 복귀, 운영 DB·배포 및 DB 정리 여부는 미확인. main HEAD `6b7ecd1`, 이번 기록 세션은 새 테스트·Claude 재호출·커밋·푸시 없음. 상세: `docs/WORK_REPORTS/2026-12-10-8-29.md`.
