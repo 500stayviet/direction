@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { loadUnread } from "@/lib/inquiryClient";
+import { setCounterpartNames } from "@/lib/counterpartNames";
 import {
   endListSession,
   ensureListCacheOwner,
@@ -16,7 +17,7 @@ import {
 } from "@/lib/inquiryListCache";
 import {
   UNREAD_POLL_MS,
-  applyUnreadSnapshot,
+  applyUnreadSnapshotAtEpoch,
   clearUnread,
   ensureUnreadOwner,
   getUnreadEpoch,
@@ -105,13 +106,22 @@ export function InquiryUnreadSync() {
     }
     if (!res.ok) {
       if (res.status === 401) {
-        clearUnread(userId);
+        clearUnread(userId); // 채팅 집계·사건과 함께 채팅 업체명만 비운다(협업 업체명은 유지)
         endListSession();
       }
       // 그 외 실패: 마지막 성공 상태를 유지한다(가짜 0 금지)
     } else {
       const before = getUnreadSnapshot(userId);
-      applyUnreadSnapshot(userId, res.unread, { openThreadId: openRef.current });
+      const applied =
+        applyUnreadSnapshotAtEpoch(userId, res.unread, epoch, { openThreadId: openRef.current }) === "applied";
+      if (applied) {
+        // 표시 전용 상대 업체명 — 적용된 성공 응답의 미읽음 방에 대해서만 통째로 교체(채팅 캐시·로컬 이력·푸시에는 넣지 않는다)
+        const live = new Map<string, string>();
+        for (const [threadId, name] of res.counterpartNames) {
+          if (res.unread.byThread[threadId] !== undefined) live.set(threadId, name);
+        }
+        setCounterpartNames(userId, "chat", live);
+      }
       // 새 수신(방별 미읽음 증가) — 목록 캐시를 무효화하고 열려 있는 채팅 목록은 바로 다시 조회
       if (hasUnreadIncrease(before?.byThread, res.unread.byThread)) {
         invalidateListCache();

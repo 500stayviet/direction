@@ -9,7 +9,6 @@ import {
 import {
   formatMatchAlertBody,
   formatMatchAlertTitle,
-  markDemoAlertText,
   parseMatchPairKey,
   type MatchAlertKind,
 } from "@/lib/alertMessaging";
@@ -109,16 +108,11 @@ export function showMatchWebNotification(input: {
   if (seen.has(ck)) return false;
 
   try {
-    // 체험(demo_) 데이터로 만들어진 매칭은 실제 알림과 구분되게 표시한다(발송 정책·태그·링크는 그대로)
-    const isDemo = input.pairKey.includes("demo_");
-    const n = new Notification(markDemoAlertText(formatMatchAlertTitle(input.kind), isDemo), {
-      body: markDemoAlertText(
-        formatMatchAlertBody(input.customer, input.property, {
-          kind: input.kind,
-          side: input.side,
-        }),
-        isDemo
-      ),
+    const n = new Notification(formatMatchAlertTitle(input.kind), {
+      body: formatMatchAlertBody(input.customer, input.property, {
+        kind: input.kind,
+        side: input.side,
+      }),
       icon: "/icon-192.png?v=20260823d",
       badge: "/notification-badge-96.png?v=20260823f", // 미지원 환경은 무시되어 기본 아이콘 사용
       tag: ck,

@@ -20,7 +20,6 @@ function emptyAlerts(overrides: Partial<AlertState> = {}): AlertState {
     unseenNewMatchCustomer: [],
     unseenNewMatchProperty: [],
     alertSince: {},
-    preserveDemoMatchAlerts: false,
     ...overrides,
   };
 }
@@ -56,10 +55,9 @@ describe("serverShareAlertScan", () => {
     assert.equal(candidates.length, 0);
   });
 
-  it("숨김·데모 제외", () => {
+  it("숨김 제외", () => {
     const candidates = computeSharePushCandidates({
       foreign: [
-        { id: "demo_x", tab: "properties", label: "demo" },
         { id: "p-hide", tab: "properties", label: "hide" },
         { id: "p-ok", tab: "properties", label: "ok" },
       ],
@@ -137,7 +135,6 @@ describe("8-21-5 본인 등록 팀공유 알림 대상", () => {
     customers: [
       row("c-a-shared", "A", true, { name: "A의고객" }),
       row("c-a-off", "A", false, { name: "A비공유" }),
-      row("demo_c1", "A", true, { name: "데모" }),
     ],
     listed_properties: [
       row("p-b-shared", "B", true, { address: "B매물" }),
@@ -156,14 +153,14 @@ describe("8-21-5 본인 등록 팀공유 알림 대상", () => {
     const foreign = await loadForeignSharedEntitiesForUser(admin, "A");
     assert.deepEqual(
       foreign.map((f) => f.id).sort(),
-      ["p-b-shared"] // A 본인(user_id 또는 created_by) 건·공유 OFF·삭제·데모는 모두 제외
+      ["p-b-shared"] // A 본인(user_id 또는 created_by) 건·공유 OFF·삭제는 모두 제외
     );
   });
 
   it("다른 팀원 B 에게는 A 의 공유 ON 건만 대상이고 공유 OFF 건은 0", async () => {
     const foreign = await loadForeignSharedEntitiesForUser(admin, "B");
     const ids = foreign.map((f) => f.id).sort();
-    assert.deepEqual(ids, ["c-a-shared", "s-a-shared"]); // c-a-off(OFF)·demo 제외, A 가 만든 B행 s-a-by-b-row 는 B 소유 행이라 제외
+    assert.deepEqual(ids, ["c-a-shared", "s-a-shared"]); // c-a-off(OFF) 제외, A 가 만든 B행 s-a-by-b-row 는 B 소유 행이라 제외
     assert.ok(!ids.includes("c-a-off"));
   });
 

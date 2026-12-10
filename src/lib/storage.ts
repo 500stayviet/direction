@@ -22,11 +22,6 @@ import {
   getSessionUserId,
   peekCurrentUser,
 } from "./auth";
-import {
-  DEMO_CREATOR_NAME,
-  isDemoEntityId,
-  isDemoHiddenForUser,
-} from "./demoSeedPayload";
 import { foldDoorPasswordsIntoNotes } from "./propertyPasswords";
 import { postImmediateAlertDispatch } from "./immediateAlertDispatch";
 import {
@@ -213,11 +208,10 @@ function withCreatorMeta<T extends { id: string; createdAt?: string }>(
   workspaceId?: string;
 } {
   const createdBy = existing?.created_by || actor.userId;
-  const createdByName = isDemoEntityId(item.id)
-    ? DEMO_CREATOR_NAME
-    : existing?.created_by_name?.trim() ||
-      (item as { createdByName?: string }).createdByName ||
-      actor.name;
+  const createdByName =
+    existing?.created_by_name?.trim() ||
+    (item as { createdByName?: string }).createdByName ||
+    actor.name;
   const preserveAgencySnapshots = Boolean(
     existing?.created_by && existing.created_by !== actor.userId
   );
@@ -229,7 +223,7 @@ function withCreatorMeta<T extends { id: string; createdAt?: string }>(
     address?: string;
   };
   const agencySnapshots =
-    preserveAgencySnapshots || isDemoEntityId(item.id)
+    preserveAgencySnapshots
       ? {
           createdByShopName: itemAgency.createdByShopName,
           createdByPhone: itemAgency.createdByPhone,
@@ -390,7 +384,6 @@ async function canAccessEntityRow(row: RowMeta): Promise<boolean> {
     const userId = await getSessionUserId();
     if (!userId) return false;
     if (row.user_id === userId) return true;
-    if (isDemoEntityId(row.id)) return false;
     const payloadShared = Boolean(
       (row.payload as { workspaceShared?: boolean } | null)?.workspaceShared
     );
@@ -511,12 +504,7 @@ async function listActivePayloads<T>(
       }
     }
 
-    const demoExpired = isDemoHiddenForUser(peekCurrentUser());
-    const rows = [...byId.values()].filter((row) => {
-      if (!isDemoEntityId(row.id)) return true;
-      if (demoExpired) return false;
-      return row.user_id === userId;
-    });
+    const rows = [...byId.values()];
 
     ensureTeamShareHidesUser(userId);
     const bucket = hideBucketForTable(table);
@@ -589,14 +577,9 @@ async function listWorkspaceMatchPoolPayloads<T>(
       }
     }
 
-    const demoExpired = isDemoHiddenForUser(peekCurrentUser());
-    const rows = [...byId.values()]
-      .filter((row) => canEnterMatchPool(row, userId))
-      .filter((row) => {
-        if (!isDemoEntityId(row.id)) return true;
-        if (demoExpired) return false;
-        return row.user_id === userId;
-      });
+    const rows = [...byId.values()].filter((row) =>
+      canEnterMatchPool(row, userId)
+    );
 
     return { ok: true, items: rows.map(mapRow) };
   } catch {
@@ -657,9 +640,6 @@ async function callOwnerRpc(
   label: string
 ): Promise<RowMeta> {
   const actor = await resolveActor();
-  if (isDemoEntityId(id)) {
-    throw new Error(`${label}: 데모 항목은 변경할 수 없습니다.`);
-  }
   const supabase = createClient();
   const { data, error } = await supabase.rpc(fn, { p_table: table, p_id: id });
   throwIfError(error, label);
@@ -678,9 +658,6 @@ async function updateOwnNetworkShared(
   label: string
 ): Promise<RowMeta> {
   const actor = await resolveActor();
-  if (isDemoEntityId(id)) {
-    throw new Error(`${label}: 데모 항목은 변경할 수 없습니다.`);
-  }
   const supabase = createClient();
   const { data, error } = await supabase
     .from(table)
@@ -942,7 +919,6 @@ export async function upsertCustomer(
   // 조회 실패는 "없는 행"으로 보고 INSERT 하지 않는다
   const existing = await findRowOrThrow("customers", customer.id);
   const ownerId = existing?.user_id || actor.userId;
-  const demo = isDemoEntityId(customer.id);
   const state = planEntityWrite({
     incoming: customer,
     existing: existingEntityState(existing),
@@ -951,9 +927,7 @@ export async function upsertCustomer(
   });
   throwIfRestoreRejected(state.rejectReason, "고객");
   if (state.skipWrite) return peekCustomers() ?? [customer];
-  const boundWorkspace = demo
-    ? null
-    : workspaceId || existing?.workspace_id || null;
+  const boundWorkspace = workspaceId || existing?.workspace_id || null;
   // 복구에서 고른 팀 공유는 팀 자격(워크스페이스 소속)이 없으면 OFF
   const shared = state.useRestoreRpc
     ? state.workspaceShared && Boolean(boundWorkspace)
@@ -1138,13 +1112,6 @@ export async function getCustomerById(
           removeCustomerFromCache(id);
           return;
         }
-        if (isDemoEntityId(id)) {
-          const userId = await requireUserId();
-          if (row.user_id !== userId) {
-            removeCustomerFromCache(id);
-            return;
-          }
-        }
         const item = applyCustomerDueComplete(enrichCustomer(row));
         upsertCustomerInCache(item);
         if (item.contractCompleted && !cached.contractCompleted) {
@@ -1160,10 +1127,6 @@ export async function getCustomerById(
     const row = await findRow("customers", id);
     if (!row || row.deleted_at) return undefined;
     if (isHiddenFromMe("customers", id, row.user_id)) return undefined;
-    if (isDemoEntityId(id)) {
-      const userId = await requireUserId();
-      if (row.user_id !== userId) return undefined;
-    }
     const item = applyCustomerDueComplete(enrichCustomer(row));
     upsertCustomerInCache(item);
     if (item.contractCompleted && !(row.payload as Customer).contractCompleted) {
@@ -1398,7 +1361,6 @@ export async function upsertListedProperty(
   const workspaceId = await getWorkspaceId(actor.userId);
   const existing = await findRowOrThrow("listed_properties", property.id);
   const ownerId = existing?.user_id || actor.userId;
-  const demo = isDemoEntityId(property.id);
   const state = planEntityWrite({
     incoming: property,
     existing: existingEntityState(existing),
@@ -1407,9 +1369,7 @@ export async function upsertListedProperty(
   });
   throwIfRestoreRejected(state.rejectReason, "매물");
   if (state.skipWrite) return peekProperties() ?? [property];
-  const boundWorkspace = demo
-    ? null
-    : workspaceId || existing?.workspace_id || null;
+  const boundWorkspace = workspaceId || existing?.workspace_id || null;
   // 복구에서 고른 팀 공유는 팀 자격(워크스페이스 소속)이 없으면 OFF
   const shared = state.useRestoreRpc
     ? state.workspaceShared && Boolean(boundWorkspace)
@@ -1564,13 +1524,6 @@ export async function getListedPropertyById(
         removePropertyFromCache(id);
         return undefined;
       }
-      if (isDemoEntityId(id)) {
-        const userId = await requireUserId();
-        if (row.user_id !== userId) {
-          removePropertyFromCache(id);
-          return undefined;
-        }
-      }
       const item = applyPropertyDueComplete(enrichProperty(row));
       upsertPropertyInCache(item);
       if (item.contractCompleted && !cached.contractCompleted) {
@@ -1585,10 +1538,6 @@ export async function getListedPropertyById(
     const row = await findRow("listed_properties", id);
     if (!row || row.deleted_at) return undefined;
     if (isHiddenFromMe("listed_properties", id, row.user_id)) return undefined;
-    if (isDemoEntityId(id)) {
-      const userId = await requireUserId();
-      if (row.user_id !== userId) return undefined;
-    }
     const item = applyPropertyDueComplete(enrichProperty(row));
     upsertPropertyInCache(item);
     if (
@@ -1782,18 +1731,6 @@ export async function applyRealtimeEntityChange(input: {
     return;
   }
 
-  if (isDemoEntityId(row.id)) {
-    const userId = await getSessionUserId();
-    if (
-      !userId ||
-      row.user_id !== userId ||
-      isDemoHiddenForUser(peekCurrentUser())
-    ) {
-      removeRealtimeId(table, id);
-      return;
-    }
-  }
-
   if (!(await canAccessEntityRow(row))) {
     unhideSharedEntity(hideBucketForTable(table), id);
     removeRealtimeId(table, id);
@@ -1847,10 +1784,7 @@ export async function upsertSchedule(schedule: Schedule): Promise<Schedule[]> {
   const workspaceId = await getWorkspaceId(actor.userId);
   const existing = await findRow("schedules", schedule.id);
   const ownerId = existing?.user_id || actor.userId;
-  const demo = isDemoEntityId(schedule.id);
-  const boundWorkspace = demo
-    ? null
-    : workspaceId || existing?.workspace_id || null;
+  const boundWorkspace = workspaceId || existing?.workspace_id || null;
   const payload = withCreatorMeta(
     {
       ...schedule,
@@ -1920,13 +1854,6 @@ export async function getScheduleById(
           removeScheduleFromCache(id);
           return;
         }
-        if (isDemoEntityId(id)) {
-          const userId = await requireUserId();
-          if (row.user_id !== userId) {
-            removeScheduleFromCache(id);
-            return;
-          }
-        }
         const item = applyScheduleDueComplete(enrichSchedule(row));
         upsertScheduleInCache(item);
         if (item.visitCompleted && !cached.visitCompleted) {
@@ -1942,10 +1869,6 @@ export async function getScheduleById(
     const row = await findRow("schedules", id);
     if (!row || row.deleted_at) return undefined;
     if (isHiddenFromMe("schedules", id, row.user_id)) return undefined;
-    if (isDemoEntityId(id)) {
-      const userId = await requireUserId();
-      if (row.user_id !== userId) return undefined;
-    }
     const item = applyScheduleDueComplete(enrichSchedule(row));
     upsertScheduleInCache(item);
     if (item.visitCompleted && !(row.payload as Schedule).visitCompleted) {
@@ -2100,34 +2023,5 @@ export async function getRecentCustomers(): Promise<Customer[]> {
     return customers.slice(0, 10);
   } catch {
     return [];
-  }
-}
-
-export async function getDemoSeedVersion(): Promise<string | null> {
-  try {
-    const userId = await requireUserId();
-    const supabase = createClient();
-    const { data } = await supabase
-      .from("profiles")
-      .select("demo_seed_version")
-      .eq("id", userId)
-      .maybeSingle();
-
-    return data?.demo_seed_version ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export async function setDemoSeedVersion(version: string): Promise<void> {
-  try {
-    const userId = await requireUserId();
-    const supabase = createClient();
-    await supabase
-      .from("profiles")
-      .update({ demo_seed_version: version })
-      .eq("id", userId);
-  } catch {
-    /* ignore */
   }
 }

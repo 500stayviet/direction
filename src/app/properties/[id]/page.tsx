@@ -74,7 +74,6 @@ import {
   pickEarlierUnseenMatchCustomerId,
 } from "@/lib/teamAlerts";
 import { fetchWorkspaceStatus } from "@/lib/workspace";
-import { isDemoEntityId } from "@/lib/demoSeedPayload";
 import { useCustomersList, usePropertiesList } from "@/hooks/useEntityList";
 import { useMatchPoolEntities } from "@/hooks/useMatchPool";
 import {
@@ -578,9 +577,8 @@ export default function PropertyDetailPage() {
   };
 
   const shareRights = listShareRights({
-    ownerId: isDemoEntityId(property.id) ? myId : property.createdBy,
+    ownerId: property.createdBy,
     myUserId: myId,
-    isDemo: isDemoEntityId(property.id),
     item: property,
   });
 
@@ -588,7 +586,6 @@ export default function PropertyDetailPage() {
   const showTeamShare =
     !editing &&
     hasTeammates &&
-    !isDemoEntityId(property.id) &&
     property.contractCompleted !== true;
 
   return (

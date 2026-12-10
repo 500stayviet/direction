@@ -1435,54 +1435,6 @@ export default function AdminPage() {
               <button
                 type="button"
                 disabled={busy}
-                className="rounded-lg bg-gray-900 px-3 py-2 text-[12px] font-semibold text-white disabled:opacity-50"
-                onClick={() => {
-                  void (async () => {
-                    if (
-                      !confirm(
-                        "개인 계정(비 e2e)에 체험 demo 고객·매물·네비를 다시 넣을까요?\n기존 개인 데이터는 유지됩니다."
-                      )
-                    ) {
-                      return;
-                    }
-                    setBusy(true);
-                    setError("");
-                    try {
-                      const res = await fetch("/api/admin/restore-demo-seed", {
-                        method: "POST",
-                        headers: {
-                          "Content-Type": "application/json",
-                          ...authHeaders(session.token),
-                        },
-                        body: JSON.stringify({}),
-                      });
-                      const body = (await res.json()) as {
-                        ok?: boolean;
-                        message?: string;
-                        restoredCount?: number;
-                        fail?: number;
-                        restored?: string[];
-                      };
-                      if (!res.ok || !body.ok) {
-                        setError(body.message ?? "demo 복구 실패");
-                        return;
-                      }
-                      alert(
-                        `체험 demo 복구 완료\n성공 ${body.restoredCount ?? 0} · 실패 ${body.fail ?? 0}\n${(body.restored ?? []).join(", ")}`
-                      );
-                    } catch {
-                      setError("demo 복구에 실패했습니다.");
-                    } finally {
-                      setBusy(false);
-                    }
-                  })();
-                }}
-              >
-                체험 demo 복구
-              </button>
-              <button
-                type="button"
-                disabled={busy}
                 className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-600 disabled:opacity-50"
                 onClick={() => {
                   void (async () => {

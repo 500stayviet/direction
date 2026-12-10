@@ -8,10 +8,13 @@ import {
   deepLinkForMatchPair,
   deepLinkForShareAlert,
   formatChatAlertText,
+  formatChatAlertTitle,
   formatExternalMatchAlertText,
+  formatExternalMatchAlertTitle,
   formatMatchAlertText,
+  formatMatchAlertTitle,
   formatShareAlertBody,
-  markDemoAlertText,
+  formatShareAlertTitle,
   parseMatchPairKey,
 } from "@/lib/alertMessaging";
 import { externalAlertHref, type ExternalAlertState } from "@/lib/externalMatchAlerts";
@@ -23,6 +26,9 @@ export type InAppAlert = {
   /** 발생 건을 구분하는 식별자 — 같은 대상이 사라졌다 다시 생기면(발생 시각이 다르면) 다른 ID */
   id: string;
   kind: InAppAlertKind;
+  /** 알림 종류(와 협업·채팅의 상대 업체명) — 카드 첫 줄 */
+  title: string;
+  /** 본문 — 종류별 한 문장과 건수 */
   text: string;
   href: string;
   /** 발생 시각(작을수록 먼저) */
@@ -47,13 +53,20 @@ function sinceOf(map: Record<string, number>, key: string): number {
 }
 
 /** 현재 상태에서 알림 후보를 만든다 — 같은 ID·같은 링크는 한 번만(먼저 생긴 것 유지). */
+/** 앱 안 카드에만 쓰는 상대 업체명(표시 전용·메모리) — 협업은 externalAlert key, 채팅은 방 ID 기준 */
+export type CounterpartNames = {
+  external?: ReadonlyMap<string, string>;
+  chat?: ReadonlyMap<string, string>;
+};
+
 export function buildInAppCandidates(input: {
   team: AlertState;
   external: ExternalAlertState;
   chatEvents: readonly ChatEvent[];
   now: number;
+  names?: CounterpartNames;
 }): InAppAlert[] {
-  const { team, external, chatEvents, now } = input;
+  const { team, external, chatEvents, now, names } = input;
   const out: InAppAlert[] = [];
 
   const matchGroups: { keys: string[]; kind: "match" | "newMatch"; side: "customer" | "property" }[] = [
@@ -72,7 +85,8 @@ export function buildInAppCandidates(input: {
       out.push({
         id: `${g.kind}:${g.side}:${pairKey}@${since}`,
         kind: g.kind,
-        text: markDemoAlertText(formatMatchAlertText(g.kind), pairKey.includes("demo_")),
+        title: formatMatchAlertTitle(g.kind),
+        text: formatMatchAlertText(g.kind),
         href: deepLinkForMatchPair(parsed.customerId, parsed.propertyId, g.side),
         since: since || now,
       });
@@ -86,7 +100,8 @@ export function buildInAppCandidates(input: {
       out.push({
         id: `share:${tab}:${id}@${since}`,
         kind: "share",
-        text: markDemoAlertText(formatShareAlertBody(tab), id.startsWith("demo_")),
+        title: formatShareAlertTitle(tab),
+        text: formatShareAlertBody(tab),
         href: deepLinkForShareAlert(tab, id),
         since: since || now,
       });
@@ -97,6 +112,7 @@ export function buildInAppCandidates(input: {
     out.push({
       id: `ext:${u.key}@${u.since}`,
       kind: "external",
+      title: formatExternalMatchAlertTitle(names?.external?.get(u.key)),
       text: formatExternalMatchAlertText(),
       href: externalAlertHref(u),
       since: u.since,
@@ -118,6 +134,7 @@ export function buildInAppCandidates(input: {
     out.push({
       id: `chat:${g.first.threadId}@${g.first.id}`,
       kind: "chat",
+      title: formatChatAlertTitle(names?.chat?.get(g.first.threadId)),
       text: formatChatAlertText(g.added),
       href: `/chat/${encodeURIComponent(g.first.threadId)}`,
       since: g.at,
@@ -149,13 +166,20 @@ export function buildInAppCandidates(input: {
  */
 export function mergeQueue(queue: readonly InAppAlert[], candidates: readonly InAppAlert[], shown: ReadonlySet<string>): InAppAlert[] {
   const candIds = new Set(candidates.map((c) => c.id));
-  const kept = queue.filter((q) => candIds.has(q.id) && !shown.has(q.id));
+  const byId = new Map(candidates.map((c) => [c.id, c]));
+  // 대기 중 카드의 제목만 최신으로 맞춘다(상대 업체명이 나중에 도착해도 반영) — ID·순서·링크·본문은 그대로
+  const kept = queue
+    .filter((q) => candIds.has(q.id) && !shown.has(q.id))
+    .map((q) => {
+      const title = byId.get(q.id)?.title;
+      return title !== undefined && title !== q.title ? { ...q, title } : q;
+    });
   const have = new Set(kept.map((q) => q.id));
   const haveHref = new Set(kept.map((q) => q.href));
   const added = candidates.filter((c) => !shown.has(c.id) && !have.has(c.id) && !haveHref.has(c.href));
   const next = [...kept, ...added].slice(0, MAX_QUEUE);
   // 내용이 같으면 같은 배열(불필요한 렌더 방지)
-  return next.length === queue.length && next.every((n, i) => n.id === queue[i].id && n.text === queue[i].text) ? (queue as InAppAlert[]) : next;
+  return next.length === queue.length && next.every((n, i) => n.id === queue[i].id && n.text === queue[i].text && n.title === queue[i].title) ? (queue as InAppAlert[]) : next;
 }
 
 /** 맨 앞 카드를 끝낸다(탭 이동·닫기·자동 종료·스와이프 모두 같다). 다른 대기 항목은 그대로. */

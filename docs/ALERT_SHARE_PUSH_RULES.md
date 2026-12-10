@@ -9,7 +9,6 @@
 
 ## 제외
 
-- `demo_*` id
 - `ui_prefs.hides`에 숨긴 id
 - 해당 탭 `shareSeeded`가 false (앱에서 한 번도 리스트 동기화 안 함 → 첫 시드와 동일하게 푸시 없음)
 - `knownShare[tab]`에 이미 있는 id (클라이언트가 이미 본 항목)

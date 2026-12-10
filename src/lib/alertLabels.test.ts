@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
@@ -7,14 +7,16 @@ import {
   formatOwnMatchBadgeLabel,
 } from "@/lib/alertLabels";
 import {
+  cleanAlertShopName,
   formatChatAlertText,
+  formatChatAlertTitle,
   formatExternalMatchAlertText,
+  formatExternalMatchAlertTitle,
   formatMatchAlertBody,
   formatMatchAlertText,
   formatMatchAlertTitle,
   formatShareAlertBody,
   formatShareAlertTitle,
-  markDemoAlertText,
   matchPairKey,
   parseMatchPairKey,
 } from "@/lib/alertMessaging";
@@ -58,9 +60,9 @@ describe("alertMessaging", () => {
       id: "p1",
       address: "강동구 천호동 123-4",
     } as ListedProperty;
-    assert.match(formatMatchAlertTitle("match"), /매칭/);
+    assert.equal(formatMatchAlertTitle("match"), "내매칭");
     const body = formatMatchAlertBody(customer, property);
-    assert.equal(body, "새 매칭이 있어요.");
+    assert.equal(body, "새로운 매칭 1건이 있어요.");
     assert.doesNotMatch(body, /김고객|천호동/);
   });
 
@@ -83,47 +85,69 @@ describe("alertMessaging", () => {
     } as ListedProperty;
     for (const side of ["customer", "property"] as const) {
       const body = formatMatchAlertBody(customer, property, { kind: "newMatch", side });
-      assert.equal(body, "공유된 새 매칭이 있어요.");
+      assert.equal(body, "새로운 매칭 1건이 있어요.");
       assert.doesNotMatch(body, /비공개고객|오너부동산|멤버부동산|천호동|010/);
     }
-    assert.notEqual(
-      formatMatchAlertBody(customer, property, { kind: "newMatch" }),
-      formatMatchAlertBody(customer, property, { kind: "match" })
-    ); // 기존 구분(내 매칭 / 공유된 새 매칭) 유지
+    // 유형 구분은 제목이 한다(내매칭 / 내매칭 · 사이트내)
+    assert.notEqual(formatMatchAlertTitle("newMatch"), formatMatchAlertTitle("match"));
   });
 });
 
 describe("알림 공통 문구(8-21-6)", () => {
   it("팀공유는 고객·매물·일정 모두 제목에 유형이 있고 같은 문장 틀이다", () => {
-    assert.equal(formatShareAlertTitle("customers"), "현장동선 · 팀공유 고객");
-    assert.equal(formatShareAlertTitle("properties"), "현장동선 · 팀공유 매물");
-    assert.equal(formatShareAlertTitle("navi"), "현장동선 · 팀공유 일정");
-    assert.equal(formatShareAlertBody("customers"), "팀원이 고객을 공유했어요.");
-    assert.equal(formatShareAlertBody("properties"), "팀원이 매물을 공유했어요.");
-    assert.equal(formatShareAlertBody("navi"), "팀원이 일정을 공유했어요.");
-    assert.equal(formatShareAlertTitle(), "현장동선 · 팀공유"); // 유형 미지정(호환)
+    assert.equal(formatShareAlertTitle("customers"), "팀공유 고객");
+    assert.equal(formatShareAlertTitle("properties"), "팀공유 매물");
+    assert.equal(formatShareAlertTitle("navi"), "팀공유 일정");
+    assert.equal(formatShareAlertBody("customers"), "팀원이 고객 1건을 공유했어요.");
+    assert.equal(formatShareAlertBody("properties"), "팀원이 매물 1건을 공유했어요.");
+    assert.equal(formatShareAlertBody("navi"), "팀원이 일정 1건을 공유했어요.");
+    assert.equal(formatShareAlertBody("customers", 3), "팀원이 고객 3건을 공유했어요.");
+    assert.equal(formatShareAlertTitle(), "팀공유"); // 유형 미지정(호환)
   });
 
-  it("매칭·협업 매칭·채팅은 서로 다른 의미의 문구를 유지한다", () => {
-    const texts = new Set([
-      formatMatchAlertText("match"),
-      formatMatchAlertText("newMatch"),
-      formatExternalMatchAlertText(),
-      formatChatAlertText(2),
-      formatShareAlertBody("customers"),
-    ]);
-    assert.equal(texts.size, 5);
-    assert.equal(formatChatAlertText(3), "새 채팅 메시지 3건이 도착했어요.");
-    assert.equal(formatMatchAlertTitle("match"), "현장동선 · 매칭");
-    assert.equal(formatMatchAlertTitle("newMatch"), "현장동선 · 사이트내");
+  it("종류는 제목이, 건수는 본문이 나타낸다 — '현장동선 · ' 접두어는 없다", () => {
+    assert.equal(formatMatchAlertTitle("match"), "내매칭");
+    assert.equal(formatMatchAlertTitle("newMatch"), "내매칭 · 사이트내");
+    assert.equal(formatExternalMatchAlertTitle("행복부동산"), "협업매칭 · 행복부동산");
+    assert.equal(formatChatAlertTitle("행복부동산"), "채팅 · 행복부동산");
+    assert.equal(formatMatchAlertText("match"), "새로운 매칭 1건이 있어요.");
+    assert.equal(formatExternalMatchAlertText(), "새로운 매칭 1건이 있어요.");
+    assert.equal(formatChatAlertText(3), "새 메시지 3건이 도착했어요.");
+    for (const t of [
+      formatMatchAlertTitle("match"),
+      formatMatchAlertTitle("newMatch"),
+      formatExternalMatchAlertTitle("가"),
+      formatChatAlertTitle("가"),
+      formatShareAlertTitle("customers"),
+    ]) {
+      assert.doesNotMatch(t, /현장동선/);
+    }
   });
 
-  it("체험(데모) 알림은 실제 알림과 구분되는 표시가 붙는다", () => {
-    assert.equal(markDemoAlertText("팀원이 매물을 공유했어요.", true), "체험 · 팀원이 매물을 공유했어요.");
-    assert.equal(markDemoAlertText("팀원이 매물을 공유했어요.", false), "팀원이 매물을 공유했어요.");
+  it("건수는 양의 정수만 쓰고 아니면 1건으로 표기한다", () => {
+    for (const bad of [0, -2, 1.5, Number.NaN, Infinity, undefined as unknown as number, "3" as unknown as number]) {
+      assert.equal(formatChatAlertText(bad), "새 메시지 1건이 도착했어요.");
+      assert.equal(formatMatchAlertText("match", bad), "새로운 매칭 1건이 있어요.");
+    }
+    assert.equal(formatChatAlertText(12), "새 메시지 12건이 도착했어요.");
   });
 
-  it("페이지 OS 알림도 체험 매칭에 '체험 · ' 표시를 붙이고 태그·링크·권한 정책은 그대로다", async () => {
+  it("상대 업체명이 없거나 비정상이면 종류만 표시하고, 개인명·ID 로 대체하지 않는다", () => {
+    for (const bad of [undefined, null, "", "   ", String.fromCharCode(7, 0x200b), 123, {}]) {
+      assert.equal(formatExternalMatchAlertTitle(bad), "협업매칭");
+      assert.equal(formatChatAlertTitle(bad), "채팅");
+    }
+  });
+
+  it("긴 업체명은 줄이고 제어문자·연속 공백은 정리하며 HTML 은 그대로 문자로 둔다", () => {
+    assert.equal(cleanAlertShopName(["  가나다 ", "  부동산  "].join(String.fromCharCode(10))), "가나다 부동산");
+    const long = "가".repeat(80);
+    const cleaned = cleanAlertShopName(long) ?? "";
+    assert.ok(cleaned.endsWith("…") && [...cleaned].length === 31);
+    assert.equal(cleanAlertShopName("<b>행복</b>"), "<b>행복</b>"); // 텍스트로만 그려지므로 변환하지 않는다
+  });
+
+  it("페이지 OS 알림은 체험 표시 없이 제목·본문·태그·링크를 그대로 쓴다", async () => {
     const created: { title: string; opts: { body: string; tag: string; data: { url: string } } }[] = [];
     class FakeNotification {
       static permission = "granted";
@@ -146,38 +170,30 @@ describe("알림 공통 문구(8-21-6)", () => {
     };
     try {
       const { showMatchWebNotification } = await import("@/lib/webNotifications");
-      const customer = { id: "demo_c1", name: "체험고객" } as Customer;
-      const property = { id: "demo_p1", address: "서울 체험동" } as ListedProperty;
-      const base = { kind: "match" as const, customer, property, url: "/customers/demo_c1" };
-      showMatchWebNotification({ ...base, userId: "u1", pairKey: "demo_c1::demo_p1" });
+      const customer = { id: "c1", name: "실고객" } as Customer;
+      const property = { id: "p1", address: "서울 실동" } as ListedProperty;
       showMatchWebNotification({
-        ...base,
+        kind: "match",
+        customer,
+        property,
+        url: "/customers/c1",
         userId: "u1",
-        pairKey: "c9::p9",
-        customer: { id: "c9", name: "실고객" } as Customer,
-        property: { id: "p9", address: "서울 실동" } as ListedProperty,
-        url: "/customers/c9",
+        pairKey: "c1::p1",
       });
-      if (created.length === 2) {
-        assert.equal(created[0].title, "체험 · 현장동선 · 매칭");
-        assert.equal(created[0].opts.body, "체험 · 새 매칭이 있어요.");
-        assert.equal(created[1].title, "현장동선 · 매칭"); // 실제 알림은 그대로
-        assert.equal(created[1].opts.body, "새 매칭이 있어요.");
-        assert.equal(created[0].opts.data.url, "/customers/demo_c1");
-        assert.match(created[0].opts.tag, /demo_c1::demo_p1/);
-        assert.doesNotMatch(JSON.stringify(created), /체험고객|실고객|체험동|실동/);
-      } else {
-        // 모듈이 window 를 import 시점에 고정하는 환경이면 소스 계약으로 확인한다
-        const src = readFileSync("src/lib/webNotifications.ts", "utf8");
-        assert.match(src, /markDemoAlertText\(formatMatchAlertTitle/);
-      }
+      // 실제로 알림이 만들어져야 한다(생성 0건이어도 통과하던 조건부 검증을 필수로)
+      assert.equal(created.length, 1);
+      assert.equal(created[0].title, "내매칭");
+      assert.equal(created[0].opts.body, "새로운 매칭 1건이 있어요.");
+      assert.equal(created[0].opts.data.url, "/customers/c1");
+      assert.match(created[0].opts.tag, /c1::p1/);
+      assert.doesNotMatch(JSON.stringify(created), /체험|실고객|실동|현장동선/);
     } finally {
       g.window = prev.window;
       g.Notification = prev.Notification;
       g.localStorage = prev.localStorage;
     }
     const src = readFileSync("src/lib/webNotifications.ts", "utf8");
-    assert.match(src, /pairKey\.includes\("demo_"\)/);
+    assert.doesNotMatch(src, /markDemoAlertText|체험|demo_/);
     assert.match(src, /tag: ck,/);
     assert.match(src, /data: \{ url: input\.url \}/);
   });
@@ -216,7 +232,6 @@ describe("alertCounts", () => {
       unseenNewMatchCustomer: [],
       unseenNewMatchProperty: [],
       alertSince: {},
-      preserveDemoMatchAlerts: false,
     });
     assert.equal(total, 2);
   });
@@ -238,7 +253,6 @@ describe("alertCounts", () => {
         "newMatch:pair:c_old::p1": 100,
         "newMatch:pair:c_new::p2": 200,
       },
-      preserveDemoMatchAlerts: false,
     };
     assert.equal(
       pickAlertBannerHref(state),
@@ -260,7 +274,6 @@ describe("alertCounts", () => {
       unseenNewMatchCustomer: [],
       unseenNewMatchProperty: [],
       alertSince: { "match:pair:c1::p1": 100 },
-      preserveDemoMatchAlerts: false,
     };
     assert.equal(pickAlertBannerHref(matchState), "/customers/c1?scrollMatch=1");
 
@@ -308,5 +321,57 @@ describe("serverAlertScan", () => {
     const candidates = pairKeysToCandidates(pairs);
     assert.equal(candidates[0]?.kind, "match");
     assert.equal(candidates[0]?.side, "customer");
+  });
+});
+
+describe("OS 푸시 실제 직렬화(8-23)", () => {
+  it("매칭·팀공유 푸시 payload 에 업체명·이름·주소·전화·'현장동선 ·' 접두어가 없고 태그·링크·계정 키는 유지된다", async () => {
+    const webpush = (await import("web-push")).default;
+    const keys = webpush.generateVAPIDKeys();
+    const saved = {
+      pub: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
+      priv: process.env.VAPID_PRIVATE_KEY,
+      subj: process.env.VAPID_SUBJECT,
+    };
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = keys.publicKey;
+    process.env.VAPID_PRIVATE_KEY = keys.privateKey;
+    process.env.VAPID_SUBJECT = "mailto:test@example.com";
+    const sent: string[] = [];
+    const m = mock.method(webpush, "sendNotification", async (_sub: unknown, payload: unknown) => {
+      sent.push(String(payload));
+      return {} as never;
+    });
+    try {
+      const { sendMatchWebPush, sendShareWebPush, pushAccountKey } = await import("@/lib/webPushSend");
+      const sub = { endpoint: "https://push.example/abc", p256dh: "k", auth: "a" };
+      const customer = { id: "c1", name: "비밀고객", phone: "010-1234-5678", createdByShopName: "행복부동산" } as unknown as Customer;
+      const property = { id: "p1", address: "서울 비밀동 1-2", createdByShopName: "하나공인" } as unknown as ListedProperty;
+      for (const kind of ["match", "newMatch"] as const) {
+        assert.equal(
+          await sendMatchWebPush({ subscription: sub, kind, customer, property, customerId: "c1", propertyId: "p1", userId: "u1" }),
+          true
+        );
+      }
+      assert.equal(
+        await sendShareWebPush({ subscription: sub, tab: "properties", entityId: "p1", label: "비밀동 매물", userId: "u1" }),
+        true
+      );
+      assert.equal(sent.length, 3);
+      const parsed = sent.map((x) => JSON.parse(x) as { title: string; body: string; url: string; tag: string; account?: string });
+      assert.deepEqual(parsed.map((p) => p.title), ["내매칭", "내매칭 · 사이트내", "팀공유 매물"]);
+      assert.deepEqual(parsed.map((p) => p.body), ["새로운 매칭 1건이 있어요.", "새로운 매칭 1건이 있어요.", "팀원이 매물 1건을 공유했어요."]);
+      for (const p of parsed) {
+        assert.equal(p.account, pushAccountKey("u1"));
+        assert.doesNotMatch(JSON.stringify(p), /비밀|행복부동산|하나공인|010-|현장동선/);
+      }
+      assert.match(parsed[0].tag, /^match:c1::p1$/);
+      assert.match(parsed[2].tag, /^share:properties:p1$/);
+      assert.match(parsed[2].url, /scrollShare=p1/);
+    } finally {
+      m.mock.restore();
+      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = saved.pub;
+      process.env.VAPID_PRIVATE_KEY = saved.priv;
+      process.env.VAPID_SUBJECT = saved.subj;
+    }
   });
 });

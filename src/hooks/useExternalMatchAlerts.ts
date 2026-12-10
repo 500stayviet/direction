@@ -9,6 +9,7 @@ import {
   applyExternalSnapshot,
   ensureExternalAlertsUser,
   externalBadgeCounts,
+  externalNameMap,
   externalUnseenFor,
   getExternalAlertsSnapshot,
   subscribeExternalAlerts,
@@ -16,6 +17,7 @@ import {
   type ExternalBaseKind,
 } from "@/lib/externalMatchAlerts";
 import { subscribeMatchPoolEvents } from "@/lib/matchPoolFreshness";
+import { clearCounterpartNames, setCounterpartNames } from "@/lib/counterpartNames";
 
 export const EXTERNAL_ALERT_POLL_MS = 15_000;
 
@@ -78,6 +80,7 @@ export function useExternalMatchAlerts(userId: string | null) {
     dirty.current = false;
     lastPairs.current = null;
     ensureExternalAlertsUser(userId);
+    clearCounterpartNames(); // 계정이 바뀌면 이전 계정의 표시용 상호를 남기지 않는다
     return () => {
       genRef.current += 1;
       inFlight.current = false;
@@ -97,8 +100,17 @@ export function useExternalMatchAlerts(userId: string | null) {
     if (gen !== genRef.current) return;
     inFlight.current = false;
     if (res.ok) {
-      lastPairs.current = { uid: userId, pairs: res.pairs };
-      applyExternalSnapshot(userId, res.pairs, isExcluded);
+      // 저장되는 알림 상태에는 상호를 넣지 않는다 — 쌍 식별 필드만 넘긴다
+      const plainPairs: ExternalAlertPair[] = res.pairs.map((p) => ({
+        baseKind: p.baseKind,
+        baseId: p.baseId,
+        publicId: p.publicId,
+      }));
+      lastPairs.current = { uid: userId, pairs: plainPairs };
+      // 표시 전용 상대 업체명 — 현재 성공 스냅샷으로 통째로 교체(저장 상태에는 넣지 않는다)
+      // 키는 알림 카드와 같은 externalPairKey(제외 판정용 networkPairKey 와 다르다)
+      setCounterpartNames(userId, "external", externalNameMap(res.pairs));
+      applyExternalSnapshot(userId, plainPairs, isExcluded);
     } // 오류·미로드·인증 실패는 기록을 바꾸지 않는다
     if (dirty.current) {
       dirty.current = false;

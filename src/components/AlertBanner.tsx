@@ -31,6 +31,7 @@ import {
   type ShownHistory,
 } from "@/lib/inAppAlerts";
 import { consumeUnreadEvents } from "@/lib/inquiryUnread";
+import { getCounterpartNamesRaw, subscribeCounterpartNames } from "@/lib/counterpartNames";
 import { getTeamAlertsOwner, getTeamAlertsSnapshot, subscribeTeamAlerts } from "@/lib/teamAlerts";
 
 const EXIT_MS = 220;
@@ -190,7 +191,12 @@ function AlertCard({
         <span className="shrink-0 text-[15px]" aria-hidden>
           🔔
         </span>
-        <span className="min-w-0 flex-1 break-keep">{alert.text}</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[12px] font-semibold text-white/85" data-alert-title>
+            {alert.title}
+          </span>
+          <span className="break-keep">{alert.text}</span>
+        </span>
         {total > 1 ? (
           <span className="shrink-0 rounded-full bg-white/20 px-1.5 text-[11px] font-semibold tabular-nums" aria-label={`${total}건 중 ${position}번째`}>
             {position}/{total}
@@ -266,6 +272,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const team = useSyncExternalStore(subscribeTeamAlerts, getTeamAlertsSnapshot, getTeamAlertsSnapshot);
   const external = useExternalAlertState();
   const chatEvents = useUnreadEvents();
+  const namesSnap = useSyncExternalStore(subscribeCounterpartNames, getCounterpartNamesRaw, getCounterpartNamesRaw);
   const visible = useDocumentVisible();
   const [queue, setQueue] = useState<InAppAlert[]>([]);
   const historyRef = useRef<ShownHistory | null>(null);
@@ -283,8 +290,10 @@ function AlertQueueHost({ uid }: { uid: string }) {
       getTeamAlertsOwner() === uid
         ? team
         : { ...team, matchSeeded: false, newMatchSeeded: false, shareSeeded: { customers: false, properties: false, navi: false } };
-    return buildInAppCandidates({ team: teamForUser, external, chatEvents, now: Date.now() });
-  }, [team, external, chatEvents, uid]);
+    // 현재 계정의 표시용 상대 업체명만(다른 계정 값은 빈 값)
+    const names = uid && namesSnap.uid === uid ? namesSnap : undefined;
+    return buildInAppCandidates({ team: teamForUser, external, chatEvents, now: Date.now(), names });
+  }, [team, external, chatEvents, uid, namesSnap]);
 
   // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거) + 이력 정리
   useEffect(() => {

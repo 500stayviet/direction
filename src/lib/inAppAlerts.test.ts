@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { deepLinkForMatchPair, deepLinkForShareAlert } from "./alertMessaging.ts";
-import { emptyExternalState, externalAlertHref, type ExternalAlertState } from "./externalMatchAlerts.ts";
+import { readFileSync } from "node:fs";
+import { emptyExternalState, externalAlertHref, externalNameMap, externalPairKey, type ExternalAlertState } from "./externalMatchAlerts.ts";
 import type { AlertState } from "./teamAlerts.ts";
 import {
   HISTORY_GRACE_MS,
@@ -33,13 +34,117 @@ const team = (p: Partial<AlertState> = {}): AlertState => ({
   unseenNewMatchCustomer: [],
   unseenNewMatchProperty: [],
   alertSince: {},
-  preserveDemoMatchAlerts: false,
   ...p,
 });
 const ext = (unseen: ExternalAlertState["unseen"] = []): ExternalAlertState => ({ ...emptyExternalState(), baselineDone: true, unseen });
 const NOW = 1_000_000;
 const build = (t: AlertState, e: ExternalAlertState, c: ChatEvent[] = []) => buildInAppCandidates({ team: t, external: e, chatEvents: c, now: NOW });
-const al = (id: string, href = `/x/${id}`): InAppAlert => ({ id, kind: "share", text: "t", href, since: 1 });
+const al = (id: string, href = `/x/${id}`): InAppAlert => ({ id, kind: "share", title: "팀공유 고객", text: "t", href, since: 1 });
+
+describe("제목·본문·상대 업체명(8-23)", () => {
+  const withNames = (t: AlertState, e: ExternalAlertState, c: ChatEvent[], names: Parameters<typeof buildInAppCandidates>[0]["names"]) =>
+    buildInAppCandidates({ team: t, external: e, chatEvents: c, now: NOW, names });
+  const extItem = { baseKind: "customer" as const, baseId: "c2", publicId: "pub", key: "k1", since: 5 };
+
+  it("종류별 제목과 건수 본문이 나온다", () => {
+    const list = build(
+      team({
+        unseenMatchCustomer: ["c1::p1"],
+        unseenNewMatchProperty: ["c3::p3"],
+        unseenShare: { customers: ["c9"], properties: ["p9"], navi: ["s9"] },
+      }),
+      ext([extItem]),
+      [{ id: "a1", threadId: "t1", added: 3, at: 7 }]
+    );
+    const by = (kind: string, href?: string) => list.find((a) => a.kind === kind && (!href || a.href.includes(href)))!;
+    assert.deepEqual([by("match").title, by("match").text], ["내매칭", "새로운 매칭 1건이 있어요."]);
+    assert.deepEqual([by("newMatch").title, by("newMatch").text], ["내매칭 · 사이트내", "새로운 매칭 1건이 있어요."]);
+    assert.deepEqual([by("share", "customers").title, by("share", "customers").text], ["팀공유 고객", "팀원이 고객 1건을 공유했어요."]);
+    assert.equal(by("share", "properties").title, "팀공유 매물");
+    assert.equal(by("share", "navi").title, "팀공유 일정");
+    assert.deepEqual([by("external").title, by("external").text], ["협업매칭", "새로운 매칭 1건이 있어요."]); // 이름 없음 → 종류만
+    assert.deepEqual([by("chat").title, by("chat").text], ["채팅", "새 메시지 3건이 도착했어요."]);
+    assert.ok(list.every((a) => !a.title.includes("현장동선") && !a.title.includes("체험")));
+  });
+
+  it("실제 협업 쌍 키(externalPairKey)로 고객·매물 양방향 모두 업체명이 표시된다", () => {
+    const pairs = [
+      { baseKind: "customer" as const, baseId: "c1", publicId: "pubP", counterpartShopName: "행복부동산" },
+      { baseKind: "property" as const, baseId: "p1", publicId: "pubC", counterpartShopName: "하나공인" },
+      { baseKind: "customer" as const, baseId: "c2", publicId: "pubQ" }, // 이름 없음
+    ];
+    const unseen = pairs.map((p, i) => ({
+      baseKind: p.baseKind,
+      baseId: p.baseId,
+      publicId: p.publicId,
+      key: externalPairKey(p.baseKind, p.baseId, p.publicId),
+      since: 10 + i,
+    }));
+    const names = externalNameMap(pairs);
+    assert.equal(names.size, 2);
+    const list = withNames(team(), ext(unseen), [], { external: names });
+    const title = (u: (typeof unseen)[number]) => list.find((a) => a.href === externalAlertHref(u))!.title;
+    assert.equal(title(unseen[0]), "협업매칭 · 행복부동산");
+    assert.equal(title(unseen[1]), "협업매칭 · 하나공인");
+    assert.equal(title(unseen[2]), "협업매칭");
+    // 이름만 바뀌어도 알림 ID·링크는 같고 새 알림이 생기지 않는다
+    const renamed = withNames(team(), ext(unseen), [], { external: externalNameMap([{ ...pairs[0], counterpartShopName: "새이름" }]) });
+    assert.deepEqual(
+      renamed.map((a) => a.id).sort(),
+      list.map((a) => a.id).sort()
+    );
+  });
+
+  it("상호는 저장되는 알림 상태에 넘기지 않는다(훅은 쌍 식별 필드만 적용)", () => {
+    const hook = readFileSync("src/hooks/useExternalMatchAlerts.ts", "utf8");
+    assert.match(hook, /plainPairs/);
+    assert.match(hook, /applyExternalSnapshot\(userId, plainPairs, isExcluded\)/);
+    assert.doesNotMatch(hook, /applyExternalSnapshot\(userId, res\.pairs/);
+    assert.match(hook, /externalNameMap\(res\.pairs\)/);
+  });
+
+  it("협업·채팅 카드는 해당 업체명을 제목에 쓰고, 다른 업체·방과 섞이지 않는다", () => {
+    const e2 = { baseKind: "property" as const, baseId: "p5", publicId: "pub2", key: "k2", since: 6 };
+    const list = withNames(
+      team(),
+      ext([extItem, e2]),
+      [
+        { id: "a1", threadId: "t1", added: 1, at: 7 },
+        { id: "a2", threadId: "t2", added: 2, at: 8 },
+      ],
+      {
+        external: new Map([["k1", "행복부동산"]]),
+        chat: new Map([["t2", "하나공인중개사사무소"]]),
+      }
+    );
+    const title = (href: string) => list.find((a) => a.href === href)!.title;
+    assert.equal(title(externalAlertHref(extItem)), "협업매칭 · 행복부동산");
+    assert.equal(title(externalAlertHref(e2)), "협업매칭"); // 이름 없는 카드는 종류만
+    assert.equal(title("/chat/t1"), "채팅");
+    assert.equal(title("/chat/t2"), "채팅 · 하나공인중개사사무소");
+  });
+
+  it("상호만 바뀌어도 알림 ID·표시 이력·링크는 그대로다(새 알림이 생기지 않는다)", () => {
+    const a = withNames(team(), ext([extItem]), [], { external: new Map([["k1", "가게A"]]) });
+    const b = withNames(team(), ext([extItem]), [], { external: new Map([["k1", "가게B"]]) });
+    assert.equal(a[0].id, b[0].id);
+    assert.equal(a[0].href, b[0].href);
+    assert.notEqual(a[0].title, b[0].title);
+    // 큐는 같은 알림이면 순서를 유지하되 제목이 바뀌면 새 배열로 반영한다
+    const merged = mergeQueue(a, b, new Set());
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].title, "협업매칭 · 가게B");
+  });
+
+  it("업체명에 숨은 제어문자·긴 문자열·HTML 이 있어도 제목은 안전한 일반 텍스트다", () => {
+    const list = withNames(team(), ext([extItem]), [], {
+      external: new Map([["k1", "가".repeat(100) + String.fromCharCode(7)]]),
+    });
+    assert.ok(list[0].title.startsWith("협업매칭 · 가"));
+    assert.ok([...list[0].title].length <= "협업매칭 · ".length + 31);
+    assert.doesNotMatch(list[0].title, /\u0007/);
+  });
+});
 
 describe("후보 생성", () => {
   it("매칭·공유·협업·채팅이 각자 고유 ID와 정확한 기존 링크를 가진다", () => {

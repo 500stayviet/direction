@@ -24,6 +24,7 @@ import {
   summaryWithoutPhone,
   READ_IDS_MAX,
   loadUnreadCounts,
+  loadUnreadCounterpartNames,
   normalizeReadResult,
   normalizeUnreadResult,
   parseReadBody,
@@ -616,8 +617,10 @@ describe("032 읽음 상태 SQL·라우트 정적 검증", () => {
       assert.match(src, /withApiErrorLog\(/);
       assert.match(src, /getAuthUserFromToken\(getBearerToken\(request\)\)/);
       assert.match(src, /status: 401/);
-      assert.ok(!/sender_id|owner_id|\.body\b|counterpart/.test(src));
+      // 8-23-3: 미읽음 응답에는 선택적 상대 업체명(counterpartShopName)만 허용 — 계정 ID·본문 필드는 여전히 금지
+      assert.ok(!/sender_id|owner_id|\.body\b|counterpartId|counterpart_id|counterpartName\b/.test(src));
     }
+    assert.match(unread, /counterpartShopName/);
     assert.match(read, /loadParticipantThread/);
     assert.match(read, /p_actor: auth\.user\.id/);
     assert.match(unread, /loadUnreadCounts\(auth\.admin, auth\.user\.id\)/);
@@ -1278,5 +1281,64 @@ describe("독립 조회 병렬화(8-20-3)", () => {
     // 순차 await 가 남지 않았다
     assert.doesNotMatch(msgs, /await loadCounterparts\(/);
     assert.doesNotMatch(list, /await loadUnreadCounts\(/); // (POST 의 단일 상대 조회는 선행 의존이라 범위 밖)
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8-23-3 — 미읽음 방별 상대 업체명(앱 안 채팅 알림 제목용)
+// ---------------------------------------------------------------------------
+describe("미읽음 방별 상대 업체명(8-23-3)", () => {
+  const ME = "u-me";
+  function adminFor(opts: { threads: { id: string; customer_owner_id: string; property_owner_id: string }[]; profiles: { id: string; shop_name?: unknown }[]; fail?: "threads" | "profiles" }) {
+    const calls: Record<string, number> = {};
+    const admin = {
+      from(table: string) {
+        calls[table] = (calls[table] ?? 0) + 1;
+        let ids: string[] = [];
+        const b: Record<string, unknown> = {
+          select: () => b,
+          in: (_c: string, v: string[]) => ((ids = v), b),
+          or: () => b,
+          then: (res: (v: unknown) => unknown) => {
+            if (opts.fail === (table === "profiles" ? "profiles" : "threads")) return res({ data: null, error: { message: "x" } });
+            if (table === "property_inquiry_threads") return res({ data: opts.threads.filter((t) => ids.includes(t.id)), error: null });
+            return res({ data: opts.profiles.filter((p) => ids.includes(p.id)), error: null });
+          },
+        };
+        return b;
+      },
+    };
+    return { admin: admin as never, calls };
+  }
+  const T = (n: number) => `a23e4567-e89b-12d3-a456-42661417400${n}`;
+  const threads = [
+    { id: T(1), customer_owner_id: ME, property_owner_id: "u-a" },
+    { id: T(2), customer_owner_id: "u-b", property_owner_id: ME },
+    { id: T(3), customer_owner_id: "u-x", property_owner_id: "u-y" }, // 내가 참여하지 않은 방
+  ];
+
+  it("내가 참여한 방의 상대 상호만 일괄 조회로 돌려주고 기본 상호는 생략한다", async () => {
+    const { admin, calls } = adminFor({
+      threads,
+      profiles: [
+        { id: "u-a", shop_name: "행복부동산" },
+        { id: "u-b", shop_name: "현장동선" },
+        { id: "u-x", shop_name: "남의가게" },
+      ],
+    });
+    const names = await loadUnreadCounterpartNames(admin, ME, [T(1), T(2), T(3)]);
+    assert.deepEqual([...names.entries()], [[T(1), "행복부동산"]]);
+    assert.equal(calls.profiles, 1); // 방 수와 무관하게 한 번
+    assert.equal(calls.property_inquiry_threads, 1);
+  });
+
+  it("방이 없으면 조회하지 않고, 보강 조회가 실패하면 이름만 생략한다(예외 없음)", async () => {
+    const none = adminFor({ threads, profiles: [] });
+    assert.equal((await loadUnreadCounterpartNames(none.admin, ME, [])).size, 0);
+    assert.equal(none.calls.property_inquiry_threads, undefined);
+    for (const fail of ["threads", "profiles"] as const) {
+      const f = adminFor({ threads, profiles: [{ id: "u-a", shop_name: "행복부동산" }], fail });
+      assert.equal((await loadUnreadCounterpartNames(f.admin, ME, [T(1)])).size, 0);
+    }
   });
 });

@@ -363,14 +363,12 @@ export const ALL_SHARING_OFF = {
   workspaceShared: false,
 } as const;
 
-/** 공유 토글이 허용되는 항목인지 — 본인 소유, 미완료, 비데모 */
+/** 공유 토글이 허용되는 항목인지 — 본인 소유, 미완료 */
 export function canChangeShare(args: {
   ownerId: string | undefined;
   myUserId: string | undefined;
   contractCompleted?: boolean | null;
-  isDemo?: boolean;
 }): boolean {
-  if (args.isDemo) return false;
   if (args.contractCompleted === true) return false;
   return Boolean(args.myUserId) && args.ownerId === args.myUserId;
 }
@@ -380,7 +378,7 @@ export function hasAnyShare(item: ShareFlags): boolean {
 }
 
 export type ListShareRights = {
-  /** 팀·협업 공유 토글 (본인·미완료·비데모) */
+  /** 팀·협업 공유 토글 (본인·미완료) */
   canToggleShare: boolean;
   /** 좌→우: 실제 공유 중인 본인 일반 카드에서만 `비공유로 전환`/`모든 공유 끄기` */
   canRevokeAll: boolean;
@@ -390,11 +388,10 @@ export type ListShareRights = {
   canRestore: boolean;
 };
 
-/** 리스트 카드의 조작 권한 — 팀원 소유·데모·비공유는 좌→우를 숨기고, 팀원 건은 완료도 숨긴다 */
+/** 리스트 카드의 조작 권한 — 팀원 소유·비공유는 좌→우를 숨기고, 팀원 건은 완료도 숨긴다 */
 export function listShareRights(args: {
   ownerId: string | undefined;
   myUserId: string | undefined;
-  isDemo?: boolean;
   item: ShareFlags;
 }): ListShareRights {
   const own = Boolean(args.myUserId) && args.ownerId === args.myUserId;
@@ -403,7 +400,6 @@ export function listShareRights(args: {
     ownerId: args.ownerId,
     myUserId: args.myUserId,
     contractCompleted: args.item.contractCompleted,
-    isDemo: args.isDemo,
   });
   return {
     canToggleShare,

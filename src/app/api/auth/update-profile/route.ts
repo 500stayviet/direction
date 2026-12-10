@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatPhoneInput, normalizeShopName } from "@/lib/format";
 import { withApiErrorLog } from "@/lib/appErrorLog";
-import { DEMO_ENTITY_ID_LIKE } from "@/lib/demoSeedPayload";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -16,13 +15,11 @@ async function syncCreatorDisplayName(
     await admin
       .from(table)
       .update({ created_by_name: displayName })
-      .eq("user_id", userId)
-      .not("id", "like", DEMO_ENTITY_ID_LIKE);
+      .eq("user_id", userId);
     await admin
       .from(table)
       .update({ created_by_name: displayName })
-      .eq("created_by", userId)
-      .not("id", "like", DEMO_ENTITY_ID_LIKE);
+      .eq("created_by", userId);
   }
   await admin
     .from("workspace_members")
@@ -41,8 +38,7 @@ async function syncCreatorAgencySnapshots(
     const { data: rows } = await admin
       .from(table)
       .select("id, payload")
-      .eq("created_by", userId)
-      .not("id", "like", DEMO_ENTITY_ID_LIKE);
+      .eq("created_by", userId);
     for (const row of rows ?? []) {
       const payload = (row.payload ?? {}) as Record<string, unknown>;
       const next: Record<string, unknown> = { ...payload };

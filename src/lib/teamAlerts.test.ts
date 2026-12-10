@@ -6,12 +6,13 @@ import {
   formatSiteMatchBadgeLabel,
   getListCardAlertBadges,
   getTeamAlertsSnapshot,
-  injectDemoTestAlerts,
+  applyAlertStateFromRemote,
   matchPairKey,
   syncMatchPairs,
   syncShareIds,
 } from "./teamAlerts.ts";
 import type { MatchEntityKind } from "./matchPools.ts";
+import { dropLegacyDemoHideState } from "./teamShareHides.ts";
 
 function mockLocalStorage() {
   const store = new Map<string, string>();
@@ -93,30 +94,55 @@ describe("teamAlerts match badges", () => {
     assert.equal(propertyBadges.find((b) => b.kind === "match"), undefined);
   });
 
-  it("데모 알람은 고객 매칭 + 매물 팀공유로 나뉜다", () => {
-    ensureTeamAlertsUser("user-demo-alerts");
-    const pair = matchPairKey("demo_cust_1", "demo_prop_1");
-    injectDemoTestAlerts({
-      matchPairs: [pair],
-      sharePropertyIds: ["demo_prop_1"],
-    });
-    syncShareIds("properties", []);
+  it("예전 상태에 남은 체험 샘플 알림은 불러올 때 제거하고 일반 항목은 보존한다", () => {
+    ensureTeamAlertsUser("user-legacy-demo");
+    const demoPair = matchPairKey("demo_cust_1", "demo_prop_1");
+    const realPair = matchPairKey("c-real", "p-real");
+    const base = getTeamAlertsSnapshot();
+    applyAlertStateFromRemote({
+      ...base,
+      knownMatch: [demoPair, realPair],
+      unseenMatchCustomer: [demoPair, realPair],
+      knownShare: { ...base.knownShare, properties: ["demo_prop_1", "p-real", "demo_prop_real"] },
+      unseenShare: { ...base.unseenShare, properties: ["demo_prop_1", "p-real"], navi: ["demo_sch_1"] },
+      alertSince: {
+        [`match:pair:${demoPair}`]: 1,
+        "match:c:demo_cust_1": 4,
+        "share:properties:demo_prop_1": 2,
+        "share:properties:p-real": 3,
+      },
+      preserveDemoMatchAlerts: true,
+    } as Parameters<typeof applyAlertStateFromRemote>[0]);
 
-    const customerBadges = getListCardAlertBadges({
-      tab: "customers",
-      id: "demo_cust_1",
-    });
-    const propertyBadges = getListCardAlertBadges({
-      tab: "properties",
-      id: "demo_prop_1",
-    });
-    assert.equal(customerBadges.find((b) => b.kind === "match")?.label, "매칭");
-    assert.equal(customerBadges.find((b) => b.kind === "share"), undefined);
-    assert.equal(propertyBadges.find((b) => b.kind === "share")?.label, "팀공유");
-    assert.equal(propertyBadges.find((b) => b.kind === "match"), undefined);
+    const snap = getTeamAlertsSnapshot() as ReturnType<typeof getTeamAlertsSnapshot> & {
+      preserveDemoMatchAlerts?: unknown;
+    };
+    assert.deepEqual(snap.knownMatch, [realPair]);
+    assert.deepEqual(snap.unseenMatchCustomer, [realPair]);
+    assert.deepEqual(snap.knownShare.properties, ["p-real", "demo_prop_real"]); // 비슷한 정상 ID 는 보존
+    assert.deepEqual(snap.unseenShare.properties, ["p-real"]);
+    assert.deepEqual(snap.unseenShare.navi, []);
+    assert.equal(snap.preserveDemoMatchAlerts, undefined);
+    assert.deepEqual(Object.keys(snap.alertSince).filter((k) => k.includes("demo_")), []);
+    assert.equal(snap.alertSince["share:properties:p-real"], 3);
 
-    const snap = getTeamAlertsSnapshot();
-    assert.deepEqual(snap.unseenMatchCustomer, [pair]);
-    assert.equal(snap.unseenMatchProperty.includes(pair), false);
+    // 멱등 — 같은 상태를 다시 적용해도 결과가 같고, 정상 ID 에 샘플 문자열이 들어 있어도 지우지 않는다
+    const lookalike = matchPairKey("my-demo_cust_1-x", "p-real");
+    applyAlertStateFromRemote({ ...snap, knownMatch: [...snap.knownMatch, lookalike] });
+    applyAlertStateFromRemote(getTeamAlertsSnapshot());
+    assert.deepEqual(getTeamAlertsSnapshot().knownMatch, [realPair, lookalike]);
+  });
+
+  it("숨김 목록의 샘플 ID 도 정확히 일치할 때만 지운다", () => {
+    const next = dropLegacyDemoHideState({
+      customers: ["demo_cust_1", "c-real", "demo_cust_real"],
+      properties: ["demo_prop_1"],
+      schedules: ["demo_sch_1", "demo_sch_prop_1a", "s-real"],
+    });
+    assert.deepEqual(next, {
+      customers: ["c-real", "demo_cust_real"],
+      properties: [],
+      schedules: ["s-real"],
+    });
   });
 });

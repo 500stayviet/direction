@@ -260,14 +260,6 @@ export default function AboutPage() {
               </p>
             </GuideItem>
 
-            <GuideItem title="체험(데모) 데이터">
-              <p>
-                처음 로그인 시 체험용 고객·매물·일정이 생길 수 있습니다. 체험
-                데이터는 실제 팀 공유 공간으로 넘어가지 않도록 분리되어
-                있습니다.
-              </p>
-            </GuideItem>
-
             <GuideItem title="허위 등록 · 계정 정지">
               <p>
                 허위 매물·허위 고객을 등록하면 약관에 따라 계정이 정지될 수

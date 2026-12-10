@@ -71,7 +71,6 @@ import {
   pickEarlierUnseenMatchPropertyId,
 } from "@/lib/teamAlerts";
 import { fetchWorkspaceStatus } from "@/lib/workspace";
-import { isDemoEntityId } from "@/lib/demoSeedPayload";
 import type { Customer } from "@/lib/types";
 
 export default function CustomerDetailPage() {
@@ -491,17 +490,15 @@ export default function CustomerDetailPage() {
   };
 
   const shareRights = listShareRights({
-    ownerId: isDemoEntityId(customer.id) ? myId : customer.createdBy,
+    ownerId: customer.createdBy,
     myUserId: myId,
-    isDemo: isDemoEntityId(customer.id),
     item: customer,
   });
 
-  // 팀원 2명 이상일 때만 표시 (데모·이미 공유중이어도 팀 없으면 숨김)
+  // 팀원 2명 이상일 때만 표시 (이미 공유중이어도 팀 없으면 숨김)
   const showTeamShare =
     !editing &&
     hasTeammates &&
-    !isDemoEntityId(customer.id) &&
     customer.contractCompleted !== true;
 
   return (

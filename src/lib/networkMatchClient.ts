@@ -248,7 +248,13 @@ export function splitFreshKeepOrder<T extends { publicId: string }>(
   return { fresh, rest };
 }
 
-export type NetworkAlertPairDto = { baseKind: NetworkBaseKind; baseId: string; publicId: string };
+export type NetworkAlertPairDto = {
+  baseKind: NetworkBaseKind;
+  baseId: string;
+  publicId: string;
+  /** 앱 안 알림 제목 표시용(선택) — 저장하지 않는다 */
+  counterpartShopName?: string;
+};
 
 /** 외부 매칭 알림 스냅샷 — 오류·인증 실패는 빈 성공이 아닌 실패로 돌려준다. */
 export async function fetchNetworkAlertPairs(
@@ -279,7 +285,13 @@ export async function fetchNetworkAlertPairs(
       ) {
         return { ok: false, reason: "error" }; // 일부만 신뢰하지 않는다
       }
-      pairs.push({ baseKind: p.baseKind, baseId: p.baseId, publicId: p.publicId });
+      const name = typeof p.counterpartShopName === "string" ? p.counterpartShopName : undefined;
+      pairs.push({
+        baseKind: p.baseKind,
+        baseId: p.baseId,
+        publicId: p.publicId,
+        ...(name ? { counterpartShopName: name } : {}),
+      });
     }
     return { ok: true, pairs };
   } catch {

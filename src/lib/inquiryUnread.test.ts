@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { clearCounterpartNames, getCounterpartNames, setCounterpartNames } from "./counterpartNames.ts";
 import {
   EMPTY_UNREAD,
   READ_BATCH_MAX,
   applyUnreadSnapshot,
+  applyUnreadSnapshotAtEpoch,
   canMarkRead,
   clearUnread,
   createReadQueue,
@@ -15,7 +18,6 @@ import {
   settleGoneThread,
   getUnreadEpoch,
   invalidateUnreadFetches,
-  getUnreadEvents,
   getUnreadEvents,
   getUnreadSnapshot,
   parseUnreadResponse,
@@ -404,5 +406,93 @@ describe("숨김·404 방 정리와 집계 응답 무효화(8-12 UI 보완)", ()
     assert.equal(getUnreadSnapshot("g3"), null);
     settleGoneThread("someone-else", "z");
     assert.equal(getUnreadSnapshot("g3"), null);
+  });
+});
+
+describe("상대 업체명 표시 메타데이터의 수명(8-23-3)", () => {
+  const seed = (uid: string) => {
+    ensureUnreadOwner(uid);
+    applyUnreadSnapshot(uid, snap({ t1: 2, t2: 1 }));
+    setCounterpartNames(uid, "chat", new Map([["t1", "가게1"], ["t2", "가게2"]]));
+    setCounterpartNames(uid, "external", new Map([["k", "협업가게"]]));
+  };
+  const chat = (uid: string) => [...getCounterpartNames(uid).chat.keys()].sort();
+
+  it("방 미읽음이 0 이 되면 그 방 이름만 즉시 사라진다", () => {
+    seed("u1");
+    setThreadUnread("u1", "t1", 0);
+    assert.deepEqual(chat("u1"), ["t2"]);
+  });
+
+  it("방이 사라지면(숨김·404) 그 방 이름만 즉시 사라지고 다른 방·협업 이름은 유지된다", () => {
+    seed("u1");
+    settleGoneThread("u1", "t2");
+    assert.deepEqual(chat("u1"), ["t1"]);
+    assert.equal(getCounterpartNames("u1").external.get("k"), "협업가게");
+  });
+
+  it("인증 만료(clearUnread)는 채팅 이름만 비우고 협업 이름은 유지한다", () => {
+    seed("u1");
+    clearUnread("u1");
+    assert.deepEqual(chat("u1"), []);
+    assert.equal(getCounterpartNames("u1").external.get("k"), "협업가게");
+  });
+
+  it("인증 만료 전에 시작한 응답은 무효화되어 지운 집계·이름을 되살리지 못한다", () => {
+    seed("u1");
+    const epochAtRequest = getUnreadEpoch(); // 조회 시작 시점의 세대
+    clearUnread("u1");
+    assert.notEqual(getUnreadEpoch(), epochAtRequest); // 동기화 훅은 세대가 다르면 응답을 버리고 다시 조회한다
+    assert.equal(getUnreadSnapshot("u1"), null);
+    assert.deepEqual(chat("u1"), []);
+    // 다른 계정의 clear 는 세대를 올리지 않는다
+    const e2 = getUnreadEpoch();
+    clearUnread("other");
+    assert.equal(getUnreadEpoch(), e2);
+  });
+
+  it("인증 만료·방 정리 전에 시작한 응답과 계정 전환 뒤의 응답은 실제로 적용되지 않는다", () => {
+    seed("u1");
+    // 인증 만료
+    const e1 = getUnreadEpoch();
+    clearUnread("u1");
+    assert.equal(applyUnreadSnapshotAtEpoch("u1", snap({ t1: 5 }), e1), "stale");
+    assert.equal(getUnreadSnapshot("u1"), null);
+    assert.equal(getUnreadEvents("u1").length, 0);
+    assert.deepEqual(chat("u1"), []);
+    // 방 정리(숨김)
+    seed("u1");
+    const e2 = getUnreadEpoch();
+    settleGoneThread("u1", "t1");
+    assert.equal(applyUnreadSnapshotAtEpoch("u1", snap({ t1: 9 }), e2), "stale");
+    assert.equal(getUnreadSnapshot("u1")?.byThread.t1, undefined);
+    // 계정 전환 — 이전 계정의 응답은 무시
+    const e3 = getUnreadEpoch();
+    ensureUnreadOwner("u2");
+    assert.equal(applyUnreadSnapshotAtEpoch("u1", snap({ t1: 3 }), e3), "ignored");
+    assert.equal(getUnreadSnapshot("u2"), null);
+    assert.deepEqual(chat("u2"), []);
+    // 세대가 같고 계정이 맞으면 적용된다
+    assert.equal(applyUnreadSnapshotAtEpoch("u2", snap({ t9: 1 }), getUnreadEpoch()), "applied");
+    // 동기화 컴포넌트는 이 경로로만 응답을 적용한다
+    const src = readFileSync("src/components/InquiryUnreadSync.tsx", "utf8");
+    assert.match(src, /applyUnreadSnapshotAtEpoch\(userId, res\.unread, epoch/);
+  });
+
+  it("계정이 바뀌면 이전 계정의 채팅 이름이 남지 않고, 지연 응답으로 다시 들어오지 않는다", () => {
+    seed("u1");
+    ensureUnreadOwner("u2");
+    assert.deepEqual(chat("u1"), []);
+    // 이전 계정(u1)의 늦은 응답은 현재 계정(u2)에 반영되지 않는다
+    setCounterpartNames("u1", "chat", new Map([["t1", "늦은응답"]]));
+    assert.deepEqual(chat("u2"), []);
+    clearCounterpartNames();
+  });
+
+  it("다른 계정의 방 정리 호출은 현재 계정 이름에 영향이 없다", () => {
+    seed("u1");
+    settleGoneThread("other", "t1");
+    setThreadUnread("other", "t1", 0);
+    assert.deepEqual(chat("u1"), ["t1", "t2"]);
   });
 });

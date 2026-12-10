@@ -50,7 +50,6 @@ import {
   isForeignTeamItem,
 } from "@/lib/teamActionGuard";
 import { fetchWorkspaceStatus } from "@/lib/workspace";
-import { isDemoEntityId } from "@/lib/demoSeedPayload";
 import {
   formatVisitDateTime,
   customerNeedLabel,
@@ -544,7 +543,6 @@ function ScheduleDetailInner() {
         right={
           <>
             {!editing &&
-            !isDemoEntityId(schedule.id) &&
             (hasTeammates || schedule.workspaceShared) ? (
               <TeamShareButton
                 active={Boolean(schedule.workspaceShared)}
@@ -556,7 +554,6 @@ function ScheduleDetailInner() {
                 onToggle={() => {
                   void (async () => {
                     if (!schedule || workspaceShareBusy || isForeign) return;
-                    if (isDemoEntityId(schedule.id)) return;
                     if (!hasTeammates && !schedule.workspaceShared) {
                       return;
                     }

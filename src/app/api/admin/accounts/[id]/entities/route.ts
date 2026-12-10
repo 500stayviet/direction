@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/adminAuth";
-import { DEMO_ENTITY_ID_LIKE } from "@/lib/demoSeedPayload";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
 type Params = { params: Promise<{ id: string }> };
@@ -67,7 +66,6 @@ async function __GET_handler(request: Request, { params }: Params) {
         { count: "exact" }
       )
       .eq("user_id", userId)
-      .not("id", "like", DEMO_ENTITY_ID_LIKE)
       .order("updated_at", { ascending: false })
       .range(fetchOffset, fetchOffset + fetchLimit - 1);
 

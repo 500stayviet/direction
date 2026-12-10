@@ -145,7 +145,7 @@ export async function dismissFeatureIntroIfShown(
   }
 }
 
-/** 데모 시드 고객이 있으면 홈에 뜨는 계약 데드라인 모달 */
+/** 계약 마감이 임박한 고객이 있으면 홈에 뜨는 계약 데드라인 모달 */
 export async function dismissDeadlineModalIfShown(
   page: Page,
   timeoutMs = 2500

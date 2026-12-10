@@ -37,7 +37,6 @@ import {
   isEntityListEmptyConfirmed,
   useCustomersList,
 } from "@/hooks/useEntityList";
-import { isDemoEntityId } from "@/lib/demoSeedPayload";
 import { ListShareChips } from "@/components/ListShareChips";
 import { ShareCategoryTabs } from "@/components/ShareCategoryTabs";
 import { ShareFilterControl } from "@/components/ShareFilterControl";
@@ -107,16 +106,6 @@ function CustomerListPageInner() {
     setNetwork: setCustomerNetworkShared,
     clearAll: clearCustomerAllSharing,
     complete: async (item) => {
-      if (isDemoEntityId(item.id)) {
-        const list = await upsertCustomer({
-          ...item,
-          contractCompleted: true,
-          updatedAt: new Date().toISOString(),
-        });
-        const found = list.find((c) => c.id === item.id);
-        if (!found) throw new Error("계약완료 처리에 실패했습니다.");
-        return found;
-      }
       return completeCustomerContract(item.id);
     },
     setTeam: async (item, next) => {
@@ -206,12 +195,11 @@ function CustomerListPageInner() {
 
   const renderCustomer = (c: Customer, index: number) => {
     const done = Boolean(c.contractCompleted);
-    const showTeamChip = Boolean(c.workspaceId) && !isDemoEntityId(c.id);
+    const showTeamChip = Boolean(c.workspaceId);
     const foreign = isForeignTeamItem(c.createdBy, myId);
     const rights = listShareRights({
-      ownerId: isDemoEntityId(c.id) ? myId : c.createdBy,
+      ownerId: c.createdBy,
       myUserId: myId,
-      isDemo: isDemoEntityId(c.id),
       item: c,
     });
     const busy = actions.isBusy(c.id);

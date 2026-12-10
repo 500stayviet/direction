@@ -339,7 +339,7 @@ export function toPublicCustomer(
 // ---------------------------------------------------------------------------
 
 /**
- * 외부 후보 자격 — 협업 공유 ON, 타인 소유, 미삭제·미완료·비데모.
+ * 외부 후보 자격 — 협업 공유 ON, 타인 소유, 미삭제·미완료.
  * 같은 팀의 팀 공유 ON 건은 내부 매칭이 우선이므로 제외한다.
  */
 export function isExternalCandidate<T extends { contractCompleted?: boolean }>(
@@ -350,7 +350,6 @@ export function isExternalCandidate<T extends { contractCompleted?: boolean }>(
   if (row.network_shared !== true) return false;
   if (row.deleted_at) return false;
   if (row.user_id === viewerUserId) return false;
-  if (row.id.startsWith("demo_")) return false;
   if (row.payload?.contractCompleted === true) return false;
   if (
     viewerWorkspaceId &&
@@ -362,7 +361,7 @@ export function isExternalCandidate<T extends { contractCompleted?: boolean }>(
   return true;
 }
 
-/** 기준 기록 자격 — 본인 소유·미삭제·미완료·비데모만. */
+/** 기준 기록 자격 — 본인 소유·미삭제·미완료만. */
 export function isOwnedBase(
   row: Pick<NetworkRow<{ contractCompleted?: boolean }>, "id" | "user_id" | "deleted_at" | "payload">,
   viewerUserId: string
@@ -370,7 +369,6 @@ export function isOwnedBase(
   return (
     row.user_id === viewerUserId &&
     !row.deleted_at &&
-    !row.id.startsWith("demo_") &&
     row.payload?.contractCompleted !== true
   );
 }
@@ -683,6 +681,8 @@ export type NetworkAlertPair = {
   baseId: string;
   /** 기준이 고객이면 외부 매물의 공개 ID, 기준이 매물이면 외부 고객의 공개 ID */
   publicId: string;
+  /** 상대 등록 업체의 공개 상호(앱 안 알림 제목용·선택). 조회 실패·결측이면 없다. 상대 계정 ID·전화·주소는 없다. */
+  counterpartShopName?: string;
 };
 
 /**
@@ -708,7 +708,16 @@ export type BuildNetworkAlertPairsInput = {
   secret: string;
   /** 테스트용 상한 재정의 */
   limits?: { maxPairs?: number; maxComparisons?: number };
+  /**
+   * 서버 내부 전용 — 쌍별 상대 등록 계정 ID 를 모은다(키: `baseKind|baseId|publicId`).
+   * 반환 쌍(응답)에는 들어가지 않으며 상호 일괄 조회에만 쓴다.
+   */
+  collectOwners?: Map<string, string>;
 };
+
+export function alertPairOwnerKey(p: Pick<NetworkAlertPair, "baseKind" | "baseId" | "publicId">): string {
+  return `${p.baseKind}|${p.baseId}|${p.publicId}`;
+}
 
 /** 거래 종류가 같아야만 매칭되므로(`propertyMatchesCustomer`) 후보를 거래 종류별로 묶는다. */
 function groupByDealType<T extends { dealType?: unknown }>(
@@ -774,14 +783,18 @@ export function buildNetworkAlertPairs(input: BuildNetworkAlertPairsInput): Netw
   for (const base of ownCustomers) {
     for (const cand of propertiesByDeal.get(base.payload.dealType) ?? []) {
       if (propertyMatchesCustomer(base.payload, cand.payload)) {
-        push({ baseKind: "customer", baseId: base.id, publicId: publicOf("property", cand.id) });
+        const pub = publicOf("property", cand.id);
+        push({ baseKind: "customer", baseId: base.id, publicId: pub });
+        input.collectOwners?.set(alertPairOwnerKey({ baseKind: "customer", baseId: base.id, publicId: pub }), cand.user_id);
       }
     }
   }
   for (const base of ownProperties) {
     for (const cand of customersByDeal.get(base.payload.dealType) ?? []) {
       if (propertyMatchesCustomer(cand.payload, base.payload)) {
-        push({ baseKind: "property", baseId: base.id, publicId: publicOf("customer", cand.id) });
+        const pub = publicOf("customer", cand.id);
+        push({ baseKind: "property", baseId: base.id, publicId: pub });
+        input.collectOwners?.set(alertPairOwnerKey({ baseKind: "property", baseId: base.id, publicId: pub }), cand.user_id);
       }
     }
   }
@@ -836,7 +849,8 @@ export async function loadNetworkAlertPairs(admin: Admin, viewerUserId: string):
       ? loadCandidates<ListedProperty>(admin, "listed_properties", viewerUserId, MAX_ALERT_CANDIDATE_ROWS)
       : Promise.resolve([] as NetworkRow<ListedProperty>[]),
   ]);
-  return buildNetworkAlertPairs({
+  const owners = new Map<string, string>();
+  const pairs = buildNetworkAlertPairs({
     viewerUserId,
     viewerWorkspaceId,
     ownCustomers,
@@ -844,7 +858,40 @@ export async function loadNetworkAlertPairs(admin: Admin, viewerUserId: string):
     candidateCustomers,
     candidateProperties,
     secret,
+    collectOwners: owners,
   });
+  // 상대 업체명은 알림 제목용 부가 정보 — 조회 실패는 이름만 생략하고(일반 제목) 매칭 결과 자체는 그대로 돌려준다.
+  const names = await loadAlertShopNames(admin, [...new Set(owners.values())]);
+  if (names.size === 0) return pairs;
+  return pairs.map((p) => {
+    const owner = owners.get(alertPairOwnerKey(p));
+    const name = owner ? names.get(owner) : undefined;
+    return name ? { ...p, counterpartShopName: name } : p;
+  });
+}
+
+/** 기본 상호(미설정)로 쓰이는 값은 업체명으로 보여 주지 않는다 */
+const NON_NAMES = new Set(["", "현장동선", "등록 업체"]);
+
+/** 알림 제목용 상대 상호 일괄 조회(100명씩) — 실패하면 빈 맵(이름만 생략) */
+export async function loadAlertShopNames(admin: Admin, userIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  try {
+    for (let i = 0; i < userIds.length; i += 100) {
+      const { data, error } = await admin
+        .from("profiles")
+        .select("id, shop_name")
+        .in("id", userIds.slice(i, i + 100));
+      if (error || !data) return new Map();
+      for (const p of data as { id: string; shop_name?: unknown }[]) {
+        const name = typeof p.shop_name === "string" ? p.shop_name.trim() : "";
+        if (!NON_NAMES.has(name)) out.set(p.id, name);
+      }
+    }
+  } catch {
+    return new Map();
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -893,7 +940,7 @@ export type InquiryResolveResult =
 
 /**
  * 로그인, 기준 기록 소유권, 후보 공유 상태(협업 공유 ON·팀 공유 중복 제외),
- * 삭제·완료·데모, 매칭 조건을 모두 다시 확인한다. 공유 해제·완료·삭제된 건은 target_unavailable.
+ * 삭제·완료, 매칭 조건을 모두 다시 확인한다. 공유 해제·완료·삭제된 건은 target_unavailable.
  */
 export async function resolveInquiryTarget(
   admin: Admin,

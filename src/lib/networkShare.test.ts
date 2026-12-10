@@ -123,11 +123,10 @@ describe("withShareOverride / canChangeShare", () => {
     assert.equal(withShareOverride(base, undefined), base);
   });
 
-  it("본인 소유·미완료·비데모만 공유를 바꿀 수 있다", () => {
+  it("본인 소유·미완료만 공유를 바꿀 수 있다", () => {
     assert.equal(canChangeShare({ ownerId: "u1", myUserId: "u1" }), true);
     assert.equal(canChangeShare({ ownerId: "u2", myUserId: "u1" }), false);
     assert.equal(canChangeShare({ ownerId: "u1", myUserId: "u1", contractCompleted: true }), false);
-    assert.equal(canChangeShare({ ownerId: "u1", myUserId: "u1", isDemo: true }), false);
     assert.equal(canChangeShare({ ownerId: undefined, myUserId: undefined }), false);
   });
 });
@@ -331,10 +330,6 @@ describe("리스트 카드 조작 권한", () => {
       rights({ workspaceShared: true }, { ownerId: "u2" }).canRevokeAll,
       false
     ); // 팀원 소유
-    assert.equal(
-      rights({ workspaceShared: true }, { isDemo: true }).canRevokeAll,
-      false
-    ); // 데모
     assert.equal(
       rights({ workspaceShared: true, contractCompleted: true }).canRevokeAll,
       false

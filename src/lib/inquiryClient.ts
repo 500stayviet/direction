@@ -155,11 +155,21 @@ async function checked<T>(p: Promise<ApiResult<T>>, valid: (r: T) => boolean): P
 }
 
 /** 전체 미읽음(합계·방별) — 응답을 엄격히 검증하고, 이상하면 성공으로 다루지 않는다 */
-export async function loadUnread(): Promise<ApiResult<{ unread: UnreadSnapshot }>> {
+export async function loadUnread(): Promise<
+  ApiResult<{ unread: UnreadSnapshot; counterpartNames: ReadonlyMap<string, string> }>
+> {
   const r = await call<{ total: unknown; threads: unknown }>("/api/property-inquiries/unread");
   if (!r.ok) return r;
   const unread = parseUnreadResponse(r);
-  return unread ? { ok: true, unread } : MALFORMED;
+  if (!unread) return MALFORMED;
+  // 앱 안 알림 제목용 상대 업체명(선택) — 집계 검증과 별개로, 문자열인 것만 표시 전용으로 받는다
+  const counterpartNames = new Map<string, string>();
+  for (const t of r.threads as { threadId?: unknown; counterpartShopName?: unknown }[]) {
+    if (typeof t?.threadId === "string" && typeof t.counterpartShopName === "string" && t.counterpartShopName) {
+      counterpartNames.set(t.threadId, t.counterpartShopName);
+    }
+  }
+  return { ok: true, unread, counterpartNames };
 }
 
 /** 읽음 저장 — 실제로 본 수신 메시지 ID(최대 100개). 응답 값도 검증한다. */

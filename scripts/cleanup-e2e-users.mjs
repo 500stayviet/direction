@@ -6,8 +6,8 @@
  *   npm run cleanup:e2e-users
  *
  * 원인: Playwright uniqueUser(prefix)가 Auth 가입을 반복하고,
- * 가입마다 demo_* 체험 행 + insertCustomer(e2e)가 쌓임.
- * 시드 버전 bump·선호위치 e2e(pref/prefu) 시 PREFIX에 없으면 정리가 스킵됨.
+ * 가입마다 insertCustomer(e2e) 행이 쌓임.
+ * 선호위치 e2e(pref/prefu) 시 PREFIX에 없으면 정리가 스킵됨.
  */
 import { createClient } from "@supabase/supabase-js";
 
@@ -165,7 +165,7 @@ for (const u of targets) {
 // 1) e2e 마커 엔티티 (유저 유무와 무관)
 await deleteE2eMarkedEntities();
 
-// 2) 대상 유저 소유 엔티티 hard delete (해당 유저의 demo_* 포함)
+// 2) 대상 유저 소유 엔티티 hard delete (해당 유저 소유 행 전부)
 for (const table of ENTITY_TABLES) {
   try {
     const n = await deleteByUserIds(table, "user_id", targetIds);

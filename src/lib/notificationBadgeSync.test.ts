@@ -46,7 +46,6 @@ const state = (over: Partial<AlertState> = {}): AlertState => ({
   unseenNewMatchCustomer: [],
   unseenNewMatchProperty: [],
   alertSince: {},
-  preserveDemoMatchAlerts: false,
   ...over,
 });
 const ACC = "0123456789abcdef";

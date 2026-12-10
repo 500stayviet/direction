@@ -137,12 +137,11 @@ describe("외부 후보 자격", () => {
     assert.equal(r.matches.length, 1);
   });
 
-  it("협업 공유 OFF·삭제·완료·데모는 제외한다", () => {
+  it("협업 공유 OFF·삭제·완료는 제외한다", () => {
     const r = runCustomerBase([
       row(property({ id: "off" }), { network_shared: false }),
       row(property({ id: "del" }), { deleted_at: "2026-02-03T00:00:00Z" }),
       row(property({ id: "done", contractCompleted: true })),
-      row(property({ id: "demo_1" })),
     ]);
     assert.equal(r.matches.length, 0);
   });
@@ -815,13 +814,12 @@ describe("외부 매칭 알림 스냅샷(8-8)", () => {
     assert.deepEqual(pairs, []);
   });
 
-  it("비공유·삭제·완료·데모·본인·내부 우선 후보와 비적격 기준 기록은 제외한다", () => {
+  it("비공유·삭제·완료·본인·내부 우선 후보와 비적격 기준 기록은 제외한다", () => {
     const pairs = buildNetworkAlertPairs(
       base({
         ownCustomers: [
           mine(customer({ id: "c-ok" })),
           mine(customer({ id: "c-done", contractCompleted: true })),
-          mine(customer({ id: "demo_c" })),
           mine(customer({ id: "c-del" }), { deleted_at: "2026-01-01T00:00:00Z" }),
           row(customer({ id: "c-other" })), // 타인 소유 기준
         ],
@@ -829,7 +827,6 @@ describe("외부 매칭 알림 스냅샷(8-8)", () => {
           row(property({ id: "off" }), { network_shared: false }),
           row(property({ id: "deleted" }), { deleted_at: "2026-01-01T00:00:00Z" }),
           row(property({ id: "done", contractCompleted: true })),
-          row(property({ id: "demo_p" })),
           row(property({ id: "self" }), { user_id: ME }),
           row(property({ id: "team-on" }), { workspace_id: TEAM, workspace_shared: true }),
           row(property({ id: "team-off-net-on" }), { workspace_id: TEAM, workspace_shared: false }),
@@ -862,8 +859,10 @@ describe("외부 매칭 알림 스냅샷(8-8)", () => {
         const eqs: Record<string, unknown> = {};
         const neqs: Record<string, unknown> = {};
         let range: [number, number] = [0, 0];
+        let inIds: string[] | undefined;
         const q = {
           select() { return q; },
+          in(_c: string, ids: string[]) { inIds = ids; return q; },
           eq(c: string, v: unknown) { eqs[c] = v; return q; },
           neq(c: string, v: unknown) { neqs[c] = v; return q; },
           is() { return q; },
@@ -876,6 +875,13 @@ describe("외부 매칭 알림 스냅샷(8-8)", () => {
             if (opts.failTable === table) return resolve({ data: null, error: new Error("x") });
             if (opts.failPage !== undefined && Math.floor(range[0] / (range[1] - range[0] + 1)) === opts.failPage) {
               return resolve({ data: null, error: new Error("x") });
+            }
+            if (table === "profiles") {
+              // 알림 제목용 상호 일괄 조회
+              return resolve({
+                data: (tables.profiles ?? []).filter((p) => (inIds ?? []).includes(String(p.id))),
+                error: null,
+              });
             }
             let rows = (tables[table] ?? []).filter((r) => r.deleted_at == null);
             for (const [c, v] of Object.entries(eqs)) rows = rows.filter((r) => r[c] === v);
@@ -910,6 +916,44 @@ describe("외부 매칭 알림 스냅샷(8-8)", () => {
     assert.equal(calls.customers, 2);
     assert.equal(calls.listed_properties, 2);
     assert.equal(calls.workspace_members, 1);
+  });
+
+  it("상대 업체명은 일괄 조회로 붙고 원본 계정 ID·전화는 응답에 없다(8-23-2)", async () => {
+    const { admin, calls } = tableAdmin({
+      customers: [dbRow("customers", customer({ id: "c-mine" }), { user_id: ME, network_shared: false })],
+      listed_properties: [
+        dbRow("listed_properties", property({ id: "p-a" }), { user_id: "owner-a" }),
+        dbRow("listed_properties", property({ id: "p-b" }), { user_id: "owner-b" }),
+        dbRow("listed_properties", property({ id: "p-c" }), { user_id: "owner-a" }),
+      ],
+      profiles: [
+        { id: "owner-a", shop_name: "행복부동산", phone: "010-0000-0000" },
+        { id: "owner-b", shop_name: "현장동선" }, // 기본 상호는 업체명으로 쓰지 않는다
+      ],
+    });
+    const pairs = await loadNetworkAlertPairs(admin, ME);
+    assert.equal(pairs.length, 3);
+    assert.equal(calls.profiles, 1); // 쌍·후보 수와 무관하게 한 번에 일괄 조회
+    const named = pairs.filter((p) => p.counterpartShopName);
+    assert.equal(named.length, 2);
+    assert.ok(named.every((p) => p.counterpartShopName === "행복부동산"));
+    const json = JSON.stringify(pairs);
+    assert.doesNotMatch(json, /owner-a|owner-b|010-0000|user_id|phone/);
+    assert.deepEqual(
+      Object.keys(pairs[0]).sort().filter((k) => k !== "counterpartShopName"),
+      ["baseId", "baseKind", "publicId"]
+    );
+  });
+
+  it("상호 조회가 실패해도 매칭 결과는 그대로이고 이름만 생략한다(8-23-2)", async () => {
+    const { admin } = tableAdmin({
+      customers: [dbRow("customers", customer({ id: "c-mine" }), { user_id: ME, network_shared: false })],
+      listed_properties: [dbRow("listed_properties", property({ id: "p-a" }), { user_id: "owner-a" })],
+      profiles: [{ id: "owner-a", shop_name: "행복부동산" }],
+    }, { failTable: "profiles" });
+    const pairs = await loadNetworkAlertPairs(admin, ME);
+    assert.equal(pairs.length, 1);
+    assert.equal(pairs[0].counterpartShopName, undefined);
   });
 
   it("500건을 넘는 본인 기록도 끝까지 읽는다", async () => {

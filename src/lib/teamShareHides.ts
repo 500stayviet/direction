@@ -1,6 +1,7 @@
 "use client";
 
 import { peekCurrentUser } from "@/lib/auth";
+import { isLegacyDemoId } from "@/lib/legacyDemoIds";
 
 export type HideBucket = "customers" | "properties" | "schedules";
 
@@ -39,12 +40,27 @@ export function getHideSnapshot(): HideState {
   return state;
 }
 
+/** 체험 샘플 폐지(8-24) 호환 — 예전 숨김 목록에서 샘플 ID(정확히 일치)만 걸러낸다 */
+function withoutLegacyDemo(list: unknown): string[] {
+  return Array.isArray(list)
+    ? list.filter((id): id is string => typeof id === "string" && !isLegacyDemoId(id))
+    : [];
+}
+
+export function dropLegacyDemoHideState(h: HideState): HideState {
+  return {
+    customers: withoutLegacyDemo(h.customers),
+    properties: withoutLegacyDemo(h.properties),
+    schedules: withoutLegacyDemo(h.schedules),
+  };
+}
+
 export function applyHideStateFromRemote(next: HideState) {
   skipRemotePush = true;
   state = {
-    customers: Array.isArray(next.customers) ? [...next.customers] : [],
-    properties: Array.isArray(next.properties) ? [...next.properties] : [],
-    schedules: Array.isArray(next.schedules) ? [...next.schedules] : [],
+    customers: withoutLegacyDemo(next.customers),
+    properties: withoutLegacyDemo(next.properties),
+    schedules: withoutLegacyDemo(next.schedules),
   };
   persist();
   skipRemotePush = false;
@@ -57,9 +73,9 @@ function load(uid: string): HideState {
     if (!raw) return emptyState();
     const parsed = JSON.parse(raw) as Partial<HideState>;
     return {
-      customers: Array.isArray(parsed.customers) ? parsed.customers : [],
-      properties: Array.isArray(parsed.properties) ? parsed.properties : [],
-      schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
+      customers: withoutLegacyDemo(parsed.customers),
+      properties: withoutLegacyDemo(parsed.properties),
+      schedules: withoutLegacyDemo(parsed.schedules),
     };
   } catch {
     return emptyState();

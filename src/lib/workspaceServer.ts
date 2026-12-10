@@ -79,24 +79,11 @@ export function shareCodeExpiryIso(from = Date.now()): string {
   return new Date(from + SHARE_CODE_TTL_MS).toISOString();
 }
 
-export async function unlinkDemoFromWorkspace(admin: Admin, userId: string) {
-  const tables = ["customers", "listed_properties", "schedules"] as const;
-  for (const table of tables) {
-    await admin
-      .from(table)
-      .update({ workspace_id: null, workspace_shared: false })
-      .eq("user_id", userId)
-      .like("id", "demo_%");
-  }
-}
-
 export async function migrateUserDataToWorkspace(
   admin: Admin,
   userId: string,
   workspaceId: string
 ) {
-  await unlinkDemoFromWorkspace(admin, userId);
-
   const tables = ["customers", "listed_properties", "schedules"] as const;
   for (const table of tables) {
     // 실데이터만 팀 공간에 workspace_id 연결 (공유 플래그는 끄고 시작 — 항목별 공유)
@@ -107,9 +94,7 @@ export async function migrateUserDataToWorkspace(
       .is("workspace_id", null)
       .is("deleted_at", null);
 
-    const ids = (rows ?? [])
-      .map((r) => String(r.id))
-      .filter((id) => !id.startsWith("demo_"));
+    const ids = (rows ?? []).map((r) => String(r.id));
 
     if (ids.length === 0) continue;
 
@@ -330,7 +315,6 @@ export async function adminRemoveWorkspaceMember(
 }
 
 export async function buildWorkspaceInfo(admin: Admin, userId: string) {
-  await unlinkDemoFromWorkspace(admin, userId);
   const membership = await getMembership(admin, userId);
   if (!membership) return null;
   const members = await listWorkspaceMembers(admin, membership.workspaceId);

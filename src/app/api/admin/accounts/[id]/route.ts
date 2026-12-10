@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/adminAuth";
-import { DEMO_ENTITY_ID_LIKE } from "@/lib/demoSeedPayload";
 import { writeAuditLog } from "@/lib/workspaceServer";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
@@ -52,38 +51,32 @@ async function __GET_handler(request: Request, { params }: Params) {
         .from("customers")
         .select("*", { count: "exact", head: true })
         .eq("user_id", userId)
-        .is("deleted_at", null)
-        .not("id", "like", DEMO_ENTITY_ID_LIKE),
+        .is("deleted_at", null),
       auth.admin
         .from("customers")
         .select("*", { count: "exact", head: true })
         .eq("user_id", userId)
-        .not("deleted_at", "is", null)
-        .not("id", "like", DEMO_ENTITY_ID_LIKE),
+        .not("deleted_at", "is", null),
       auth.admin
         .from("listed_properties")
         .select("*", { count: "exact", head: true })
         .eq("user_id", userId)
-        .is("deleted_at", null)
-        .not("id", "like", DEMO_ENTITY_ID_LIKE),
+        .is("deleted_at", null),
       auth.admin
         .from("listed_properties")
         .select("*", { count: "exact", head: true })
         .eq("user_id", userId)
-        .not("deleted_at", "is", null)
-        .not("id", "like", DEMO_ENTITY_ID_LIKE),
+        .not("deleted_at", "is", null),
       auth.admin
         .from("schedules")
         .select("*", { count: "exact", head: true })
         .eq("user_id", userId)
-        .is("deleted_at", null)
-        .not("id", "like", DEMO_ENTITY_ID_LIKE),
+        .is("deleted_at", null),
       auth.admin
         .from("schedules")
         .select("*", { count: "exact", head: true })
         .eq("user_id", userId)
-        .not("deleted_at", "is", null)
-        .not("id", "like", DEMO_ENTITY_ID_LIKE),
+        .not("deleted_at", "is", null),
       auth.admin
         .from("workspace_members")
         .select("workspace_id, role")

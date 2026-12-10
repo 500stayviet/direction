@@ -23,12 +23,6 @@ const supabase = createClient(
   { auth: { autoRefreshToken: false, persistSession: false } }
 );
 
-const DEMO_IDS = new Set([
-  "demo_cust_1",
-  "demo_prop_1",
-  "demo_sch_1",
-]);
-
 async function countTable(table, filter) {
   let q = supabase.from(table).select("*", { count: "exact", head: true });
   if (filter) q = filter(q);
@@ -46,7 +40,7 @@ async function listIds(table, limit = 50) {
 console.log("=== profiles ===", await countTable("profiles"));
 const { data: profiles } = await supabase
   .from("profiles")
-  .select("id, username, shop_name, plan_tier, promo_source, demo_seed_version");
+  .select("id, username, shop_name, plan_tier, promo_source");
 console.log(profiles);
 
 console.log("\n=== auth users ===");
@@ -57,12 +51,9 @@ for (const u of authList?.users ?? []) {
 
 for (const table of ["customers", "listed_properties", "schedules"]) {
   const rows = await listIds(table, 100);
-  const demo = rows.filter((r) => DEMO_IDS.has(r.id));
   const adminTest = rows.filter((r) => String(r.id).startsWith("admin_test_soft"));
-  const other = rows.filter(
-    (r) => !DEMO_IDS.has(r.id) && !String(r.id).startsWith("admin_test_soft")
-  );
-  console.log(`\n=== ${table} total=${rows.length} demo=${demo.length} admin_test=${adminTest.length} other=${other.length} ===`);
+  const other = rows.filter((r) => !String(r.id).startsWith("admin_test_soft"));
+  console.log(`\n=== ${table} total=${rows.length} admin_test=${adminTest.length} other=${other.length} ===`);
   if (adminTest.length) console.log("  admin_test:", adminTest.map((r) => r.id));
   if (other.length) console.log("  other:", other.slice(0, 20).map((r) => r.id));
 }

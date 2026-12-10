@@ -34,7 +34,6 @@ import {
   isEntityListEmptyConfirmed,
   usePropertiesList,
 } from "@/hooks/useEntityList";
-import { isDemoEntityId } from "@/lib/demoSeedPayload";
 import { ListShareChips } from "@/components/ListShareChips";
 import { ShareCategoryTabs } from "@/components/ShareCategoryTabs";
 import { ShareFilterControl } from "@/components/ShareFilterControl";
@@ -112,16 +111,6 @@ function PropertyListPageInner() {
     setNetwork: setListedPropertyNetworkShared,
     clearAll: clearListedPropertyAllSharing,
     complete: async (item) => {
-      if (isDemoEntityId(item.id)) {
-        const list = await upsertListedProperty({
-          ...item,
-          contractCompleted: true,
-          updatedAt: new Date().toISOString(),
-        });
-        const found = list.find((p) => p.id === item.id);
-        if (!found) throw new Error("계약완료 처리에 실패했습니다.");
-        return found;
-      }
       return completeListedPropertyContract(item.id);
     },
     setTeam: async (item, next) => {
@@ -228,12 +217,11 @@ function PropertyListPageInner() {
 
   const renderSingle = (p: ListedProperty, index: number) => {
     const done = Boolean(p.contractCompleted);
-    const showTeamChip = Boolean(p.workspaceId) && !isDemoEntityId(p.id);
+    const showTeamChip = Boolean(p.workspaceId);
     const foreign = isForeignTeamItem(p.createdBy, myId);
     const rights = listShareRights({
-      ownerId: isDemoEntityId(p.id) ? myId : p.createdBy,
+      ownerId: p.createdBy,
       myUserId: myId,
-      isDemo: isDemoEntityId(p.id),
       item: p,
     });
     const busy = actions.isBusy(p.id);

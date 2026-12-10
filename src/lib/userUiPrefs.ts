@@ -5,6 +5,7 @@ import { peekCurrentUser } from "@/lib/auth";
 import {
   applyAlertStateFromRemote,
   ensureTeamAlertsUser,
+  dropLegacyDemoAlertState,
   getTeamAlertsSnapshot,
   type AlertState,
 } from "@/lib/teamAlerts";
@@ -29,6 +30,7 @@ import {
 import { matchPairKey } from "@/lib/alertMessaging";
 import {
   applyHideStateFromRemote,
+  dropLegacyDemoHideState,
   ensureTeamShareHidesUser,
   getHideSnapshot,
   type HideState,
@@ -472,12 +474,6 @@ export function mergeAlerts(local: AlertState, remote: AlertState): AlertState {
     unseenNewMatchCustomer: newMatchC.unseen,
     unseenNewMatchProperty: newMatchP.unseen,
     alertSince,
-    preserveDemoMatchAlerts: Boolean(
-      local.preserveDemoMatchAlerts ||
-        remote.preserveDemoMatchAlerts ||
-        (local as { preserveDemoShareAlerts?: boolean }).preserveDemoShareAlerts ||
-        (remote as { preserveDemoShareAlerts?: boolean }).preserveDemoShareAlerts
-    ),
   };
 }
 
@@ -545,10 +541,6 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
         a.alertSince && typeof a.alertSince === "object"
           ? (a.alertSince as Record<string, number>)
           : {},
-      preserveDemoMatchAlerts: Boolean(
-        a.preserveDemoMatchAlerts ??
-          (a as { preserveDemoShareAlerts?: boolean }).preserveDemoShareAlerts
-      ),
     },
   };
 }
@@ -579,9 +571,10 @@ export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
 
 function mergeLocalWithRemote(remote: UiPrefs): UiPrefs {
   const local = currentPrefs();
+  // 체험 샘플 폐지(8-24): 병합 결과에서 샘플 흔적을 정확한 ID 로 걸러, 원격과 달라지면 정리된 값이 서버에도 저장되게 한다
   return {
-    hides: mergeHides(local.hides, remote.hides),
-    alerts: mergeAlerts(local.alerts, remote.alerts),
+    hides: dropLegacyDemoHideState(mergeHides(local.hides, remote.hides)),
+    alerts: dropLegacyDemoAlertState(mergeAlerts(local.alerts, remote.alerts)),
     matchFilters: mergeMatchFilterPrefs(
       local.matchFilters ?? EMPTY_MATCH_FILTERS,
       remote.matchFilters ?? EMPTY_MATCH_FILTERS
@@ -627,7 +620,11 @@ export function applyRemoteUiPrefs(raw: unknown): boolean {
 
   const local = currentPrefs();
   const merged = mergeLocalWithRemote(remote);
-  if (sameUiPrefs(merged, local)) return false;
+  if (sameUiPrefs(merged, local)) {
+    // 로컬은 이미 최신이어도 원격에 정리 대상(체험 샘플 흔적 등)이 남아 있으면 정리된 값을 서버에 저장한다
+    if (!sameUiPrefs(merged, remote)) void pushUiPrefs();
+    return false;
+  }
 
   applyMergedPrefs(merged);
   if (!sameUiPrefs(merged, remote)) {

@@ -376,7 +376,7 @@
 - 소스·SQL 변경 없음. 가입 기본 OFF, 명시 동의와 번호 일치 시 매칭 직후 전화, 미동의/철회/변경 전에는 채팅만. 요구사항 중 모든 번호 즉시 공개는 충족하지 못한다. 기존 검증 기록 재사용, 035 운영 적용은 별도 승인.
 
 ### 8-22-4 — 공통 검증 및 마이그레이션 결정
-- 035는 이미 커밋·푸시됐고 사용자 보고상 운영 미적용이다(이번 운영 DB 확인 없음). 기존 검증 기준과 공유 이력을 보존하기 위해 035 원본은 유지. (1) 또는 (3)은 DB 기본 false를 유지하고 신규 SQL 불필요. 정책상 DB 변경이 필요한 경우에만 신규 `supabase/migrations/036_*.sql`로 분리, 001~035 순차 적용 및 035 적용 상태에서의 업그레이드를 격리 합성 PostgreSQL로 검증. 운영 적용/커밋/푸시 별도 승인.
+- 035는 이미 커밋·푸시됐으며 사용자 제공 운영 SQL Editor 조회 결과에서 028~035 대표 구조가 모두 존재함(035 profile_public_contacts 및 032 읽음 테이블 포함)을 확인했다. 전체 함수·트리거·권한·운영 동작까지 검증된 것은 아니므로 035 재적용하지 말고 필요한 정밀 조회만 수행한다. 기존 검증 기준과 공유 이력을 보존하기 위해 035 원본은 유지. (1) 또는 (3)은 DB 기본 false를 유지하고 신규 SQL 불필요. 정책상 DB 변경이 필요한 경우에만 신규 `supabase/migrations/036_*.sql`로 분리, 001~035 순차 적용 및 035 적용 상태에서의 업그레이드를 격리 합성 PostgreSQL로 검증. 운영 적용/커밋/푸시 별도 승인.
 - 직접 호출부 회귀 검수: `src/lib/publicNetworkMatch.ts`, `src/lib/propertyInquiry.ts`, `src/components/NetworkMatchSection.tsx`, `src/app/chat/[threadId]/page.tsx`, `src/hooks/useNetworkMatches.ts`, `src/lib/inquiryThreadCache.ts`, `src/lib/inquiryListCache.ts`, `src/lib/networkMatchClient.ts`, `src/app/api/property-inquiries/route.ts`, `src/app/api/property-inquiries/[threadId]/messages/route.ts`. 채팅 캐시는 번호를 제거하고 최신 응답으로 복원하는 기존 경로 유지. 정책과 별개로 이미 열린 카드/채팅에는 다음 정상 갱신 전 이전 결과가 있을 수 있으므로 신규 조회 즉시 반영과 기존 화면 갱신 지연을 구분하여 검증하고, 실시간 철회 요구가 있으면 별도 범위 확정. 전화 버튼 최신 상태·거래 종료·읽기 전용 정책은 기존 권한 계약 유지.
 - 합성 단위 테스트: `src/lib/publicContact.test.ts`, `src/lib/publicNetworkMatch.test.ts`, `src/lib/propertyInquiry.test.ts`, `src/lib/networkMatchClient.test.ts`, `src/lib/inquiryThreadCache.test.ts`, `src/lib/inquiryListCache.test.ts`. 승인 정책별 유효 번호/빈값/무효값/ON/OFF/기존 회원/철회/번호 교체·삭제·원복·서식 변경/동의 저장 실패/동시 변경·버전 충돌, 비매칭·비공개·비참여·비인증 응답에 번호 없음, 고객·임대인·협력부동산 번호 등 금지 PII 미노출, 요약/캐시/푸시로 번호 확산 없음. 공개 가능 매칭 카드 및 채팅 tel: 값 일치, 채팅 기능 유지. 필요 범위 테스트만 추가하고 신규 파일은 테스트 실행 목록 확인.
 - 격리 320/430px 브라우저 합성 API 검증: 가입 번호 입력·수정·선택·복원·OFF 유지·동의 저장 실패 안내, 내정보수정 ON/OFF 및 번호 변경 재확인, 양방향 매칭과 참여 채팅의 최신 번호/전화 버튼 표시(메시지 전송 불필요), 비공개·철회·무효 번호에서 버튼 없음, 가로 넘침 없음. 실제 전화 발신 금지. Codex가 npm run test:unit, npm run lint, npm run build 및 필요한 격리 SQL/브라우저 검증 수행. 환경 파일 없는 격리 복사본·합성 설정 사용. 실제 운영/실계정/E2E는 별도 승인(승인된 격리 E2E 후 cleanup:e2e-users 및 cleanup:test-data 필수).
@@ -387,6 +387,139 @@
 - 8-22-4 Codex 완료 검증(2026-12-10, 모바일 중계): **8-22-2 구현 및 로컬 검증 통과.** 실제 Git 변경은 가입·내정보수정·약관 안내 및 publicContact.test.ts 4개 파일과 PLAN.md로 한정, 035/서버/매칭·채팅 로직 변경 없음. diff --check 통과. 단위 1193/1193(샌드박스 uv_os_get_passwd ENOMEM 후 정상 권한 재실행), lint 오류 0/기존 경고 16, build 성공(환경 파일 제외 복사본·합성 설정, 74페이지).
 - 격리 Chromium(실제 빌드 HTML/JS/CSS, 외부 요청 차단, 합성 API) 가입 및 내정보수정 320/430px 모두 통과: 문구 잘림·가로 넘침 없음, 가입 기본 미체크·8자리 미만 비활성·라벨 클릭 선택·번호 변경 해제, 계정 공개 ON/OFF 및 번호 수정 중 ON 차단. 초기 검증 도구의 한글 인코딩 및 안내 모달 클릭 가로막힘은 ASCII 선택자와 정상 모달 닫기 후 재검증 통과.
 - 정합성: 명시 동의·즉시 전화·중단/재개·번호 교체 무효화·미동의 채팅 가능, 실제 매칭 선정/참여자 조회에만 동의 번호 제공 및 tel: 조건/캐시 번호 제거 기존 계약 유지, 관련 합성 단위 회귀 통과. 035/격리 SQL 기존 8-21 검증 재사용, 이번 SQL 변경·036 불필요. 신규 실제 매칭·채팅 브라우저 화면, 실인증 E2E·운영 DB·실기기, 이미 열린 화면의 철회 실시간 반영 및 출시 전 법률 검토는 미검증/별도 승인. 소스 수정·Claude 재호출·환경 파일 접근·실제 전화/푸시·커밋/푸시 없음. Claude 세션 클리어 가능; 다음은 출시 전 전문가 확인 및 별도 운영 승인.
+## 8-24 — 체험 샘플 기능 폐지 (2026-12-10, 8-23 선행 단계·구현 승인 대기)
+
+### 8-24-0 — 작업 개요·순서·결정
+- 가입/로그인 이후 자동 생성하는 고객·매물·일정 및 가짜 매칭/공유 알림을 폐지하고, 실제 등록 데이터만 사용하는 서비스로 전환한다.
+- 번호는 기존 8-23 보존을 위해 8-24로 부여하되 실행은 8-24-1 → 8-24-2 → 8-24-3 → Codex 8-24-4 → 8-23-1~3 → Codex 8-23-4 순이다. 기존 8-21~22 검증 이력은 보존한다. 운영 데이터 정리/배포는 별도 승인 및 아래 순서 필수.
+- 읽기 전용 조사 결과: 신규 가입 자체에 직접 시드 호출은 없고 AuthGate 로그인/가입 경로 이동 및 일반 세션 부팅 두 호출이 seedDemoDataIfNeeded → POST /api/demo/seed → service_role upsert로 연결된다. 7일 만료는 숨김 및 soft delete이며 기존 DB 물리 삭제를 보장하지 않는다. 관리자 복구 및 독립 스크립트도 생성 가능하다.
+- 기본 제안: 기존 샘플은 사용자 확인 후 정리(활성/soft-deleted 모두); 운영 DB에서 실제 수량/사용자 수정 여부는 조사하지 않았음. 사용자 변경이 섞인 샘플, 실제 일정이 샘플 고객을 참조하는 경우 등은 별도 보존/정리 정책 확인 전 삭제 금지. 삭제 승인 전에는 기존 행을 보통 데이터처럼 공개하거나 관리자 집계에 넣지 않도록 기존 차단 조건 유지. 완료 상태는 기존 잔존 샘플을 정리한 뒤 모든 상시 데모 전용 분기를 제거하는 것. 데이터 삭제 미승인 상태로 최종 코드 운영 배포 금지.
+- OS 업체명은 8-23의 기존 숨김 기본값 유지. 사용자 기능 소개 모달, 일반 계약마감 알림, 입력 예시, 테스트 전용 합성 데이터, 인테이크/네비 학습 샘플과 E2E 계정은 체험 기능이 아니므로 유지.
+
+### 8-24-1 — 생성원·관리자 복구·체험 안내 폐지 (Claude 구현)
+- 삭제: `src/lib/seedDemo.ts`, `src/app/api/demo/seed/route.ts`, `src/lib/adminDemoRestore.ts`, `src/app/api/admin/restore-demo-seed/route.ts`, `scripts/restore-demo-seed.ts`, `scripts/seed-test-account.mjs`(체험 데이터 생성 전용, 실제 사용자 데이터 초기화 스크립트를 대체 생성하지 않는다). `package.json`의 restore:demo-seed 제거. 다른 참조가 있으면 해당 호출만 제거.
+- 수정: `src/components/AuthGate.tsx`의 import/두 호출 제거(인증, redirect, pending notification, light 경로, ready 유지); `src/app/admin/page.tsx` 데이터 탭 복구 버튼·요청·상태/결과 UI 제거(일반 데이터 복구·E2E 정리·감사 기록 유지); `src/app/about/page.tsx` 체험 GuideItem 삭제. `src/app/terms/page.tsx`, `src/app/signup/page.tsx`, `src/app/login/page.tsx`, `src/app/api/auth/register/route.ts`, `src/app/api/auth/login/route.ts`는 조사상 직접 체험 문구/시드 참조 없음; 추가 발견 없으면 변경하지 않는다.
+- `src/lib/demoSeedPayload.ts`에서 생성 전용 payload/actor/version/date 함수 제거, 아직 8-24-3에서 사용할 기존 행 보호 상수/TTL 함수만 일시 유지. `src/lib/auth.ts`와 `src/lib/types.ts`의 demoRestoredAt은 TTL 의존 제거 단계까지 유지. 기존 세션의 API 호출도 서버에서 더 이상 생성하지 못해야 한다(삭제된 경로 404/405). 관리자 감사 로그 과거 기록은 삭제하지 않는다.
+
+### 8-24-2 — 기존 데이터 정리·DB 전환 설계 및 신규 SQL (Claude 구현, 운영 실행 금지)
+- 현재 마지막 마이그레이션 035_profile_public_contact.sql 확인. 기존 001_init.sql의 profiles.demo_seed_version, recent_customer_ids(jsonb), 030/033/034의 create_property_inquiry demo 제외 중 최신 유효 정의는 034_property_inquiry_hide.sql. 신규 파일 후보 `supabase/migrations/036_retire_demo_data.sql`, `supabase/migrations/037_remove_demo_inquiry_guard.sql` (구현 시 번호 재확인); 운영 삭제 승인 전 데이터 삭제 SQL을 자동 마이그레이션으로 실행하지 않는다. 작성 범위 및 격리 검증만 승인받고, 실제 삭제·컬럼 삭제 시점은 별도 사용자 승인. 036에는 정리/컬럼 제거의 전환 조건 명시, 037은 034의 최신 함수 정의·권한/grant·잠금 및 나머지 검증을 그대로 보존하고 데모 전용 조건만 제거. 001~035 원본 수정 금지.
+- 삭제 전 읽기 전용 집계/검토용 SQL(건수 중심, 개인정보 원문 출력 금지): customers/listed_properties/schedules의 실제 문자 접두어 demo_cust_, demo_prop_, demo_sch_ 및 기타 역사적 demo_ ID, 소유자별 복합키(user_id,id), payload.id 일치, 활성/삭제/공유 상태, 실제 사용자 수정 및 중복 식별. 현재 핵심 ID는 demo_cust_1/demo_prop_1/demo_sch_1, 일정의 내장 매물 demo_sch_prop_1a. LIKE의 _는 와일드카드이므로 기존 demo_%를 그대로 삭제 조건으로 사용하지 말 것. 식별 불확실한 행은 자동 삭제 금지. 실데이터와 동일한 이름/주소/전화로 판정하지 않는다.
+- 실제 일정 payload.customerId 및 내장 매물 참조, profiles.recent_customer_ids, ui_prefs(읽음/숨김/공유·매칭 쌍/시각), auth.users.user_metadata.demo_restored_at, alert_push_log, navi_meeting_parse_samples, 문의 테이블(030~034), soft-deleted 및 삭제 계정 스냅샷 등 참조/보존 제약을 검토. 실제 일정/채팅/기타 실데이터는 통째로 지우지 않는다. 참조 충돌·편집된 샘플은 사용자 정책 결정 전 보류. 승인된 대상만 트랜잭션 정리, 백업/복구 절차 및 전후 수치/실데이터 불변 검증, 필요 시 샘플 일정→매물→고객 순 삭제. 일반 ui_prefs/최근 고객 목록/메타데이터의 다른 키는 보존. 감사/보관 의무 데이터는 정책 없이 삭제 금지.
+- `demo_seed_version` 컬럼 제거는 모든 앱/관리자/스크립트 참조 및 구버전 서버 종료 확인 후 시행. auth metadata는 승인된 정리에서 해당 키만 제거하거나 무해한 역사적 값으로 남긴다. 출시 순서: 시드 생성 서버 먼저 차단 → 백업·대상 검토·사용자 삭제 승인 → 기존 샘플 행 및 관련 상태 정리/동시 재생성 방지 확인 → 최종 코드/DB 전환(구버전 탭 및 SW 캐시, old API/컬럼 참조 호환 확인) → 샘플 제외를 제거한 코드 공개. 운영 DB 조사/SQL 실행/배포는 지금 범위 아님. 운영 승인 전 격리 DB에서만 검증하고 실제 사용자 행 수는 미확인으로 보고.
+
+### 8-24-3 — 잔여 분기·알림·테스트 정리 (Claude 구현, 운영 배포는 8-24-2 전환 의존)
+- 삭제: `src/lib/demoSeedPayload.ts` 잔여 전체. `src/lib/auth.ts`, `src/lib/types.ts`: demoRestoredAt 매핑/타입 제거. `src/lib/storage.ts`: 생성자 관리자 강제/agency snapshot 예외, 만료/본인 데모 전용 조회·Realtime 필터, 공유 변경 데모 거부, 워크스페이스 강제 null, get/setDemoSeedVersion 제거. 일반 소유권/삭제/숨김/공유 검증·정상 snapshot 보존·캐시 갱신 유지.
+- `src/lib/entityCache.ts`: 등록자 메타 갱신 제외 제거. `src/lib/networkShare.ts`: isDemo 인자 및 데모 자격 분기 제거, 본인/계약완료 자격 유지. UI `src/app/customers/page.tsx`, `src/app/customers/[id]/page.tsx`, `src/app/properties/page.tsx`, `src/app/properties/[id]/page.tsx`, `src/app/navi/page.tsx`, `src/app/schedules/[id]/page.tsx`: 예외 소유자 재지정, 칩/스와이프/공유 자격·데모 숨김 제거; 멤버 2명 이상·본인 소유·일반 공유 및 완료 조건 유지.
+- 서버 `src/lib/workspaceServer.ts`: unlinkDemoFromWorkspace 및 두 호출, attach 필터 제거; `src/lib/serverWorkspaceEntities.ts`, `src/lib/publicNetworkMatch.ts`, `src/lib/serverShareAlertScan.ts`: 데모 후보 제외만 제거, 실제 소유자/멤버/공유/완료/삭제/발송·개인정보 차단 유지. 관리자 집계/목록 및 프로필 갱신 `src/app/api/admin/summary/route.ts`, `src/app/api/admin/accounts/[id]/route.ts`, `src/app/api/admin/accounts/[id]/entities/route.ts`, `src/app/api/admin/properties/route.ts`, `src/app/api/auth/update-profile/route.ts`: DEMO_ENTITY_ID_LIKE import 및 not 조건만 제거. 운영 정리 이전에 이 코드가 적용되지 않도록 한다.
+- 알림 `src/lib/alertMessaging.ts`, `src/lib/inAppAlerts.ts`, `src/lib/webNotifications.ts`: markDemoAlertText와 체험 접두어 제거, 8-23 변경은 이 단계에서 하지 않는다. `src/lib/teamAlerts.ts`, `src/lib/serverUiPrefs.ts`, `src/lib/userUiPrefs.ts`: injectDemoTestAlerts, preserveDemoMatchAlerts/구 preserveDemoShareAlerts, stripDemoShareAlerts 및 샘플 쌍·공유 강제 유지 제거. 과거 로컬 저장 상태/remote ui_prefs에서 샘플 ID·쌍·alertSince·숨김/표시 이력을 정리하는 일회성 호환 정규화 필요(일반 읽음 상태와 다른 계정 보존). 구버전 PWA나 저장 상태가 샘플을 재주입하지 않는지 검증. 정리 전용 과거 ID 참조는 기능이 아닌 마이그레이션 예외로 명시하고 영구 필터/생성은 남기지 않는다. 무차별 localStorage.clear 금지. 기존 알림 태그·링크/중복 방지/배지/실제 발송 유지.
+- 테스트 수정: `src/lib/alertLabels.test.ts`, `src/lib/inAppAlerts.test.ts`, `src/lib/notificationBadgeSync.test.ts`, `src/lib/networkShare.test.ts`, `src/lib/publicNetworkMatch.test.ts`, `src/lib/serverShareAlertScan.test.ts`, `src/lib/teamAlerts.test.ts`, `src/lib/userUiPrefs.test.ts`: obsolete demo assertions/flag fixtures 제거·일반 합성 ID로 대체, 보안/정상 알림/계정 격리 및 레거시 정규화 회귀 보강. `scripts/inspect-db.mjs` 조회 컬럼 및 demo 집계 제거, `scripts/cleanup-e2e-users.mjs`는 주석 정리만(E2E 데이터 정리 유지).
+- E2E: 직접 demo ID/시드 호출을 의존하는 스펙 없음(정적 검색); `e2e/auth-signup-login.spec.ts`와 `e2e/helpers.ts`는 데모 계약마감 모달을 전제한 주석/대기 경로 존재. 일반 실데이터 계약마감 닫기 helper는 유지, 신규 빈 계정에 불필요한 데모 대기만 제거. 기존 E2E는 직접 등록/helper 합성 행 중심이며 암묵적 기본 건수/first 선택 여부 검토. 신규 가입→로그인→새로고침→재로그인 3테이블 0건, 신규 등록/일정/공유로 기능 수행하는 격리 테스트 추가. 홈 deadline 모달은 실제 마감 임박 고객이 있을 때만 검증.
+- 빈 상태 조사: `src/app/page.tsx` due.length===0이면 deadline 표시 안 함, customers/properties/navi는 기존 빈 목록 문구 존재, `src/app/schedules/new/page.tsx` 검색 빈 상태/고객 없음 및 매물 직접 입력 확인. 기능 소개는 유지. 빈 상태에서 추가 CTA·등록·게스트 일정·검색·배지 0·비정상 상세 링크/알림 없음 검증; 문제 발견 시 해당 페이지 최소 수정.
+- 문서: `docs/APP_BRIEF_FOR_AI.md`, `docs/ALERT_SHARE_PUSH_RULES.md`, `docs/FLYER_PAMPHLET_GUIDE.md` 현행 기능/안내를 실제 데이터 및 별도 합성 테스트 계정 기준으로 정리. PROJECT_STATUS.md는 구현 후 Codex가 별도 현황 갱신 지시 시 수정(120줄 이내); 기존 작업 보고서/마이그레이션 역사 기록은 보존. 이전 PLAN 실행 명세의 데모 제외는 본 단계로 대체됨(완료 이력은 수정하지 않음).
+
+### 8-24-4 — Codex 검증 기준 (Claude 구현 대상 아님)
+- 실제 변경/직접 호출부 및 전체 참조 검색: demo_, isDemo, demoSeed, demoRestoredAt, preserveDemo, markDemoAlertText, 체험/데모, restore:demo-seed. 허용 잔존은 역사적 SQL/문서·정리 전용 호환/회귀 테스트뿐. 일반 단어(tildeMoney, guide 등)와 별도 테스트·학습 샘플은 유지. 새 생성 경로/API/admin 버튼/가짜 알림 없음.
+- npm run test:unit / npm run lint / npm run build; 추가 테스트 등록 확인. 격리 DB에서 신규 SQL 전후 샘플 활성·삭제 행, 같은 이름/주소의 정상 행, 복합키·실제 일정 참조·보관/감사·정상 ui_prefs, 두 계정의 기존 RLS/013/019/공유/채팅 RPC와 동시성 검증. 신규 SQL은 이미 삭제 승인되지 않은 운영 DB에 적용하지 않는다.
+- 320/430px 격리 브라우저: 빈 계정 홈/고객/매물/내비/일정 등록, 일반 신규 등록·수정·매칭/공유·마감·알림/OS 모의 Notification 및 읽음/계정 전환. 과거 로컬/원격 데모 상태에서 일반 이벤트 이력 보존, 샘플 배지/흔적/알림/링크 삭제. 신규·재로그인에 시드 요청 없음. 실제 발생 건만 알림, PII 차단·권한·공유 조건 회귀. E2E는 승인된 격리 환경에서만 실행, 실행 후 npm run cleanup:e2e-users 및 npm run cleanup:test-data 필수(운영 대상 실행 금지).
+- **절대 금지:** .env* 열람·변경, 비밀값 노출, 운영 DB 실행/외부 발송/커밋·푸시, 기존 001~035 SQL 변경, 보안/약관의 무관한 변경, withApiErrorLog/RLS/013/019/applyMatchPoolRedaction 및 기능 게이트 우회, auth/cache/Realtime 단일 경로 변경. 구현 전 node_modules/next/dist/docs 관련 가이드 참조. 실제 DB/실기기/운영 미검증은 보고. 8-24 검증 통과 후 세션 클리어 가능, 8-23 진행.
+#### 8-24-4 Codex 완료 검증 (2026-12-10, Claude 모바일 중계)
+- **부분 통과 / 완료 보류. 8-23 착수 금지.** 생성 API·관리자 복구·스크립트 삭제 및 빌드 라우트에서 두 API 제거 확인. 실행 코드의 체험 참조는 teamAlerts 호환 정규화에만 남음. 001~035 변경 없음.
+- Codex 직접 실행: 단위 1192/1192 통과(샌드박스 uv_os_get_passwd ENOMEM 후 정상 권한 재실행), lint 오류 0/경고 16, build 성공(환경 파일 없는 임시 복사본·합성 설정, 72페이지; 초기 junction 오류 해결). 변경 단위 테스트 등록 확인. propertyPasswords.test.ts는 기존 npm 단위 목록 미등록. diff --check는 문서 2곳 Markdown 줄 끝 공백 지적(기능 차단 아님).
+- SQL 037: 줄바꿈 정규화 후 034의 create_property_inquiry 본문에서 데모 LIKE 조건만 제거됨 확인, revoke/grant·SECURITY DEFINER·search_path·잠금·보관/숨김 로직 유지. SQL 036: 정확한 ID 비교, 참조 검사 LIKE의 밑줄 escape, service_role 전용 grant 확인. 단, 편집 행/역사적 ID/충돌 정책 미충족.
+- 격리 Docker PostgreSQL 15(네트워크/포트 없음, 최소 합성 스키마, 종료 후 컨테이너 제거): 036 적용 및 false 미삭제, anon/authenticated 실행 불가/service_role 가능, 삭제 샘플 정리 및 다른 ID/참조 충돌 계정 보존, 최근 고객 정상 값/ui_prefs 보존, 반복 호출 0건 통과. **실패 재현:** 수정된 demo_cust_1(생성·수정 시각 다름)도 true 호출로 삭제됨. 037 함수 생성 성공, 실제 RPC 실행/전체 RLS·013/019·공유·동시성 검증은 미수행. 320/430px 신규 가입/재로그인 E2E 미수행(신규 빈 계정 회귀 스펙 미작성). 운영 E2E/cleanup 미실행.
+- **필수 수정 목록(8-24 선행 보완; 소스 수정은 Claude 담당):**
+  1. 036_retire_demo_data.sql: 편집된/식별 불확실한 샘플은 자동 삭제에서 제외하고 별도 건수 보고. exact ID만으로 사용자 수정 여부 확정 금지; payload.id/생성·수정 이력/공유·삭제 상태·역사적 접두어 및 다른 참조·보관 항목을 읽기 전용 검토에 포함. 실제 일정/문의 링크는 소유자 복합키와 구조화된 참조 기준으로 검사하고 정상 상대 계정 과잉 제외 및 공유 참조 누락을 검토. false/true 사이 신규 참조·편집 및 동시에 실행되는 정리의 경쟁 조건을 방지하고 실제 삭제 건수 보고. 충돌/보류 샘플이 남으면 037·최종 앱 공개 금지 또는 사용자 승인된 별도 전환 정책 필요. 036/037 주석의 시드 차단→승인된 정리→최종 분기 제거 공개 순서를 실제 배포 계획과 일치시킬 것. 001~035 원본 유지.
+  2. teamAlerts.ts의 dropLegacyDemoAlertState는 매번 로컬 로드/원격 적용 시 접두어/부분문자열을 제거하므로 정상 ID(예: demo_cust_real) 또는 정상 ID에 포함된 문자열도 누락될 수 있음. 정확한 샘플 ID/쌍/키 파싱과 계정별 버전 있는 일회성 정규화·지속화, 구버전 상태 재주입 방지, teamShareHides/userUiPrefs의 hides 및 표시 이력 정리까지 구현·회귀 검증. 일반 읽음/이력/타 계정 보존. 로컬 로드·원격 반복/계정 전환·정상 유사 ID·숨김과 레거시 상태 테스트 추가.
+  3. e2e/auth-signup-login.spec.ts 및 helpers.ts: 신규 가입→로그인→새로고침→재로그인 3테이블 0건, 시드 요청 없음·빈 화면·일반 등록/게스트 일정/공유·실제 마감 알림 회귀 추가; 일반 helper 유지, 빈 계정에서 불필요한 데모 모달 대기 제거. 수정 후 8-24-4 재검증(격리 DB 및 320/430px 브라우저 포함); 운영 적용/실기기 검증은 별도 승인.
+- 소스 수정·Claude 재호출·환경 파일/운영 DB 접근·커밋/푸시 없음. 보완 작업 완료 후 Codex 재검증을 거쳐 Claude 세션 클리어. 8-23은 아직 시작하지 않음.
+
+#### 8-24-4 Codex 재검증 (2026-12-10, Claude 모바일 중계)
+- **부분 통과 / 완료 보류, 8-23 착수 금지.** 단위 1192/1192 통과(샌드박스 실패 후 승인 재실행), lint 오류 0/경고 16, 기본 Turbopack build 성공(환경 파일 없는 임시 복사본·합성 설정, 72/72페이지; junction 오류 복구). 별도 webpack 시도는 intakeSampleCollect의 node:crypto 오류로 실패했으나 기본 빌드 통과. 삭제 시드/복구 API 빌드 미노출, 기존 001~035 변경 없음.
+- 격리 PostgreSQL 15 최소 합성 스키마(네트워크/포트 없음): 036 적용만으로 6행 유지, false 삭제예정 1/편집 보류 1/공유 보류 1/참조 보류 2 및 6행 유지, true 실제 1행 삭제, 정상 유사 ID와 보류 4행 유지, recent 정상 값 보존, 반복 삭제 0, anon/authenticated EXECUTE 불가/service_role 가능. 동시 호출 첫 고객·매물 각 1건 삭제, 두 번째 0건 직렬화 확인. 037 함수 생성·권한 설정 성공(실제 RPC 미실행). 임시 컨테이너 제거.
+- **필수 수정 1 (036):** 공유되어 보류된 demo_sch_1이 같은 소유자의 demo_cust_1/demo_prop_1을 참조하는 합성 사례에서 일정만 보류되고 고객·매물은 각 1건 삭제됨(실패 재현). 보류 일정 참조 보호 및 공유 경계를 넘는 실제 참조/삭제·보관 이력/역사적 ID 검토 필요. _demo_rows는 잠금 전 판정이며 DELETE updated_at 비교는 동일 행끼리라 최신 편집·공유·참조를 재판정하지 않음(코드 검토). 정리끼리 직렬화는 통과했으나 일반 쓰기 경쟁은 미해결. 최신 판정·실제 건수 및 보류 샘플 recent 값 정책 확인과 회귀 검증 필요.
+- **필수 수정 2 (알림/숨김):** 정확한 ID 및 유사 ID 보존 단위 테스트 통과. userUiPrefs의 applyMergedPrefs에서만 정규화하고 push 판단은 정규화 전 merged와 remote 비교이므로 원격 정리값의 저장이 보장되지 않음. 계정별 버전/지속화, 재주입 방지, inAppAlerts 표시 이력 정리 및 정상 이력·숨김·계정 전환 테스트 보완.
+- **필수 수정 3 (E2E):** 신규 empty-account.spec.ts의 3테이블 0건 및 시드 요청 감시 확인. 두 번째 테스트는 main 표시와 특정 예시 문구 부재만 확인하므로 실제 빈 상태/알림 배지 부재의 직접 assert 필요. 320/430px, 홈·일정 등록 및 일반 등록/수정/매칭/공유/실제 알림·계정 전환 회귀 보완. 승인된 격리 Supabase Auth/API 환경 미확인으로 E2E 및 두 cleanup 명령 미실행(운영 대상 금지). 전체 RLS·013/019·공유/채팅 RPC, 일반 쓰기 동시성 및 실기기 미검증.
+- 소스 수정/Claude 재호출/환경 파일 열람/운영 DB 접근/커밋·푸시 없음. 필수 수정 후 재검증. 8-23 미착수.
+
+
+
+#### 8-24-4 Codex 두 번째 재검증 (2026-12-10, Claude 모바일 중계)
+- **부분 통과 / 완료 보류, 8-23 미착수.** Codex 직접 실행: 단위 1193/1193 통과(샌드박스 uv_os_get_passwd ENOMEM 후 정상 권한 재실행), lint 오류 0/경고 16, 기본 Turbopack build 성공(환경 파일 제외 임시 복사본·합성 설정, 72/72 페이지; junction 오류는 의존성 실복사로 해결). 시드/복구 API 삭제 및 실행 코드의 레거시 참조 제한, 001~035 원본 변경 없음 확인.
+- 격리 PostgreSQL 15(네트워크/포트 없음, 최소 합성 스키마, 원본 SQL 파일 직접 복사): 036 적용·false 무삭제(고객 7행), false 고객/매물/일정 각 2건 예정, 편집·공유 일정·실제 일정/문의 참조 사용자의 전체 샘플 보류. false 뒤 일반 쓰기 트랜잭션이 고객을 수정한 사례에서 true는 최신 변경을 반영하여 각 1건만 실제 삭제, 나머지 5계정 보류 및 최근 고객·정상 유사 ID·ui_prefs 보존. 반복 true 삭제 0, anon/authenticated 권한 없음/service_role 권한 있음. 037 함수 생성·grant/revoke 성공. 첫 SQL 파이프 인코딩 오류는 파일 복사로 해소. 컨테이너 제거 완료.
+- **필수 수정 1 (036):** false의 would_clean_recent_customer_ids는 보류 사용자까지 포함해 6건(실제 삭제 가능 계정은 당시 2건), true는 최신 편집 반영 후 1건만 정리. false 집계도 true의 사용자 단위 보류·삭제 후 잔존 기준과 동일하게 맞추고 회귀 테스트 추가. 보류 건수가 겹치는 사실을 명시. 보류 샘플 존재 시 037 적용/최종 공개 금지 조건 유지.
+- **필수 수정 2 (userUiPrefs):** pull 경로 병합 정규화는 반영됐지만 Realtime의 applyRemoteUiPrefs는 merged와 local이 같으면 즉시 반환하여 원격에 샘플 흔적만 다시 들어온 경우 정리값 push를 건너뜀. entityRealtime.ts의 호출부 확인. 로컬 반영 필요 여부와 원격 push 필요 여부를 분리하고 이미 정규화된 로컬 + 오염된 원격의 pull/Realtime, 일반 이력·계정 전환 보존 회귀를 userUiPrefs.test.ts에 추가.
+- E2E 소스: empty-account.spec.ts의 세 목록 빈 문구는 실제 화면과 일치, 매칭/사이트내/팀공유 배지 부재 및 320/430px 넘침 검사 추가 확인. 격리 Supabase Auth/API 환경 미확인으로 E2E/cleanup 미실행; 이 자체는 실패 사유 아님. 홈·일정 등록·일반 등록/수정·공유/매칭·실제 알림·계정 전환, 실제 RPC 및 전체 RLS/013/019·실기기 검증은 별도 격리 환경 확인 필요. 최소 스키마 검증을 전체 DB 검증으로 간주하지 않음.
+- 소스 수정·Claude 재호출·환경 파일 열람/수정·운영 DB 접근·커밋/푸시 없음. 필수 수정 2건 완료 후 재검증, 현재 세션 클리어 및 8-23 진행 보류.
+
+#### 8-24-4 Codex 세 번째 재검증 (2026-12-10, Claude 모바일 중계)
+- **지정된 기능 재검증 통과 / 8-24 코드·검증 단계 완료, 8-23은 사용자 구현 승인 후 진행 가능.** 단위 1193/1193 통과, lint 오류 0/기존 경고 16, 환경 파일 제외 임시 복사본·합성 설정 기본 Turbopack build 성공(72/72 페이지). 시드/복구 API 미노출, 기존 추적 마이그레이션 001~035 변경 없음 확인.
+- 036 직접 검증: 네트워크·포트 없는 임시 PostgreSQL 15 최소 합성 스키마에서 7개 프로필(샘플 고객 6, 샘플 없이 최근 기록만 남은 1), 편집·공유 일정·실제 일정/문의 참조 보류를 구성. false 고객/매물/일정 각 2, 최근 고객 정리 예정 3(삭제 가능 2 + 잔존 샘플 없음 1), 실제 데이터 변경 없음. 이후 일반 편집 1건을 반영한 true 각 1건 삭제 및 최근 고객 2건 정리, 5계정 보류 유지, 정상 유사 ID·ui_prefs 보존, 반복 true 0건 통과. 037 함수 생성 및 grant/revoke 문 실행 성공(실제 문의 RPC 미실행). 컨테이너 제거 완료.
+- userUiPrefs 직접 모의 클라이언트 검증: 정규화된 로컬과 샘플 흔적이 재주입된 원격의 Realtime 병합에서 로컬 변경 false 반환과 동시에 정리값 push 1회, pull에서도 push 1회, 정상 유사 ID 및 계정 전환 격리 유지 확인. 직전 필수 수정 2건의 기능 검증 통과. 이번 합성 회귀는 Codex 임시 실행으로 검증했으며 userUiPrefs.test.ts에 해당 시나리오가 영구 추가되지는 않았음(후속 회귀 테스트 보강 권장).
+- **사용자 확인 필요(별도):** 승인된 격리 Supabase Auth/API 미확인으로 신규 빈 계정 320/430px E2E·cleanup 미실행. 전체 RLS/013/019 및 실제 문의 RPC, 실제 모바일 검증은 미수행. 운영 적용은 별도 승인 및 백업·정리 건수/보류 0 확인 후 순서대로 진행(보류가 있으면 037 적용/최종 공개 금지). 최소 스키마 검증은 전체 DB 검증이 아님.
+- 소스 변경·Claude 재호출·환경 파일 접근·운영 DB 접근·커밋/푸시 없음. Claude 세션 클리어 가능. 8-23은 아직 착수하지 않음.
+
+## 8-23 — 알림 제목·건수 문구 개선 및 앱 내부 상대 업체명 (2026-12-10, 구현 승인 대기)
+
+### 8-23-0 — 작업 개요·정책
+- 8-21-6의 공통 문구를 개선하여 알림 종류를 제목에서, 실제 발생 건수를 본문에서 바로 파악하게 한다. 앱 안 협업매칭·채팅 알림에는 해당 상대 업체명만 추가한다.
+- 기존 개별 알림/채팅 방별 증가 사건, 정확한 대상 이동 및 읽음·중복 방지 계약을 유지한다. 새 푸시 발송 기능이나 알림함은 만들지 않는다.
+- 현재 확인: `InAppAlert`는 text만 있고 AlertBanner가 직접 표시하며, 외부 매칭 스냅샷과 미읽음 API에는 상호가 없다. 외부 협업/채팅은 현재 앱 내부 알림이고, 기존 OS 발송은 내부 매칭/팀공유 중심이다.
+- 안전한 기본값(이번 구현 범위): 상호는 인증된 앱 내부 카드에서만 사용. 브라우저 Notification API도 OS 알림으로 취급하며 서버 푸시·잠금화면·SW payload/태그/URL에 업체명을 넣지 않는다. **사용자 결정 필요:** 향후에도 OS에서 업체명 숨김을 유지할지, 별도 명시적 선택 옵션을 설계할지. 답변 전 숨김 유지, 옵션·신규 발송은 별도 계획 및 승인. 개인 이름·전화·주소·메시지 본문·메모는 계속 금지.
+
+### 8-23-1 — 공통 제목/본문 및 카드 표시 (Claude 구현)
+- 수정: `src/lib/alertMessaging.ts`, `src/lib/inAppAlerts.ts`, `src/components/AlertBanner.tsx`, `src/lib/webNotifications.ts`, `src/lib/webPushSend.ts`; 테스트: `src/lib/alertLabels.test.ts`, `src/lib/inAppAlerts.test.ts`. 호출부 검토: `src/components/WebNotificationSync.tsx`, `src/lib/alertCounts.ts`, `src/lib/serverAlertDispatch.ts`, `src/lib/serverAlertScan.ts`, `public/sw.js`. 필요한 범위만 수정.
+- 모든 일반 알림 제목에서 '현장동선 · ' 제거. 알림 제목/본문은 아래 공통 formatter로 구성한다. 기존 내부 사이트내(newMatch)와 외부 협업(external)은 혼동하지 않도록 내부 사이트내는 '내매칭 · 사이트내'로 구별한다(기존 매칭 배지 라벨 변경 없음).
+  | 종류 | 제목 | 본문 예시 |
+  |---|---|---|
+  | 팀공유 고객 | 팀공유 고객 | 팀원이 고객 1건을 공유했어요. |
+  | 팀공유 매물 | 팀공유 매물 | 팀원이 매물 1건을 공유했어요. |
+  | 팀공유 일정 | 팀공유 일정 | 팀원이 일정 1건을 공유했어요. |
+  | 내부 매칭 | 내매칭 | 새로운 매칭 1건이 있어요. |
+  | 내부 사이트내 | 내매칭 · 사이트내 | 새로운 매칭 1건이 있어요. |
+  | 외부 협업 | 협업매칭 · 업체명 | 새로운 매칭 1건이 있어요. |
+  | 채팅 | 채팅 · 업체명 | 새 메시지 3건이 도착했어요. |
+- 상호 누락/공백/조회 불가 시 제목은 '협업매칭' 또는 '채팅'만 표시(개인명·원본 ID 등으로 대체 금지). 개별 매칭·공유 카드는 1건, 기존 채팅 방별 묶음은 해당 이벤트 added 합계만 표기(전체 미읽음·전체 큐 건수 혼용 금지). 건수 기본값 1, 유효 양의 정수만 사용.
+- InAppAlert에 title 추가하고 기존 text를 본문으로 유지, AlertBanner에서 제목/본문을 구분 표시. 큐 동일성 비교에 제목도 반영하되 ID, 순서, 표시 이력, 읽음, href, 5초 종료·스와이프/탭·닫기·계정별 상태는 유지. 긴 상호는 모바일에서 줄바꿈/말줄임 가능한 일반 텍스트(HTML 삽입 금지), 클릭/닫기 영역과 safe-area 유지. 상호 없는 상태로도 표시 가능.
+
+### 8-23-2 — 앱 안 협업매칭 상대 업체명 (Claude 구현)
+- 수정: `src/lib/publicNetworkMatch.ts`, `src/app/api/network-match-alerts/route.ts`, `src/lib/networkMatchClient.ts`, `src/lib/externalMatchAlerts.ts`, `src/hooks/useExternalMatchAlerts.ts`, `src/lib/inAppAlerts.ts`, 필요 시 `src/components/AlertBanner.tsx`; 테스트: `src/lib/publicNetworkMatch.test.ts`, `src/lib/networkMatchClient.test.ts`, `src/lib/externalMatchAlerts.test.ts`, `src/lib/inAppAlerts.test.ts`.
+- loadNetworkAlertPairs/buildNetworkAlertPairs의 기존 적격 쌍 계산 결과에 한하여 상대 등록 업체의 기존 공개 상호를 서버에서 매칭한다. 기존 공개 업체명 조회 또는 propertyInquiry.ts의 loadShopNames 재사용 시 서버 모듈 의존 순환을 피한다. 중복 업체 일괄 조회, 쌍별 N+1 금지. 원본 상대 ID·전화·개인명·주소·본문/메모·새 권한을 응답에 추가하지 않는다. 응답에는 기존 baseKind/baseId/publicId 및 선택적 counterpartShopName만 허용. no-store/인증/withApiErrorLog, 기존 후보 상한·공유 상태/제외/소유권/매칭 조건 유지. 상호 결측은 일반 제목으로 처리하고 실제 매칭 조회 실패는 빈 성공으로 처리하지 않는다.
+- fetchNetworkAlertPairs에서 선택적 상호 검증 후, 현재 계정·현재 성공 스냅샷에 귀속된 표시 전용 메모리 맵(기존 쌍 키 기준)으로 전달. 저장되는 ExternalAlertPrefs/unseen/known/read, localStorage 및 ui_prefs에는 상호 추가 금지. 현재 성공 결과에 없는 상호 제거, 계정 전환/로그아웃·지연 응답에서 상대 정보 재사용 금지. 스냅샷 갱신은 기존 useExternalMatchAlerts → applyExternalSnapshot 경로 사용; 상호 변경만으로 새 알림 생성/표시 이력 초기화 금지. 외부 카드별 정확한 업체명 표시, 이름이 없거나 잘못된 경우 종류만 표시.
+
+### 8-23-3 — 앱 안 채팅 알림 상대 업체명 (Claude 구현)
+- 수정: `src/lib/propertyInquiry.ts`, `src/app/api/property-inquiries/unread/route.ts`, `src/lib/inquiryUnread.ts`, `src/lib/inquiryClient.ts`, 필요 시 `src/components/InquiryUnreadSync.tsx`, `src/lib/inAppAlerts.ts`; 테스트: `src/lib/propertyInquiry.test.ts`, `src/lib/inquiryUnread.test.ts`, `src/lib/inquiryClient.test.ts`, `src/lib/inAppAlerts.test.ts`.
+- 기존 loadUnreadCounts RPC 집계(total/threads) 유지. unread API에서 현재 인증 계정에 속하는 미읽음 방만 서버에서 재확인하고 counterpartId 및 loadShopNames로 상대 상호를 일괄 보강(조회 제한 준수, 방별 N+1 금지). 기존 loadUnreadCounts의 다른 호출부 계약을 깨지 않도록 API 전용 보강; 응답 방에는 threadId/unreadCount 및 선택적 counterpartShopName만 추가. 상대 계정 ID/전화/본문/주소 불포함. 기존 숨김/만료/접근 제한 유지. 상호 결측/부가 조회 실패 시 일반 제목, 집계 자체 실패 시 기존 실패 응답 유지. 별도 SQL 불필요.
+- parseUnreadResponse는 기존 건수/중복/합계 검증을 그대로 유지하고 선택적 상호만 검증하여 계정별 메모리 상태 및 UnreadEvent/ChatEvent에 전달. 첫 성공은 배지만, 열린 방 증가 제외, 감소/동일 건수/상호 변경만으로 이벤트 없음, 여러 방 섞이지 않음, 새 증가 added 합계 보존. setThreadUnread/settleGoneThread/clearUnread/ensureUnreadOwner 및 stale epoch 응답 처리와 함께 메타데이터 제거/갱신 검증. 상호를 채팅 캐시/로컬 이력/푸시 payload로 확산하지 않는다.
+
+### 8-23-4 — Codex 완료 검증 (Claude 구현 대상 아님)
+- 8-23-1~3의 실제 Git 변경/직접 호출부를 검수하고 단위 테스트, lint, build 실행: npm run test:unit / npm run lint / npm run build. 위 테스트 파일에 정확한 제목/본문/1·복수 건수/상호 누락/계정 전환/동일 사건 중복 방지/다른 업체·방 구분 등을 추가. 테스트 등록 방식 확인.
+- 합성 서버 및 모의 Notification/web-push로 실제 응답·직렬화 payload 검사: 인증·적격 상대에서만 상호, 비참여/비매칭/숨김/만료/타 계정 정보 없음, OS title/body/data/tag/url 전체에 업체명·금지 개인정보 없음, 기존 제목·본문·태그·계정 해시 및 딥링크 계약 유지(문구만 변경). 조회 제한/일괄 조회, 폴링 빈도, 실패 처리 및 기존 배지 회귀 확인.
+- 이동 회귀: `src/lib/externalMatchAlerts.test.ts`, `src/lib/notificationNavigation.test.ts`, `src/lib/matchPoolFreshness.test.ts`, `src/lib/inAppAlerts.test.ts` 기존 계약 및 합성 320/430px 브라우저 실제 카드 클릭 검증. 고객/매물 양방향 외부 externalAlertHref의 extAlert=1&extTarget 및 내부 deepLinkForMatchPair의 scrollMatch=1&match가 정확한 해당 카드로 이동/스크롤하고, 기존 대상 소멸 안내와 팀공유 scrollShare 및 채팅 방 링크 유지. 기존 상세 페이지 및 NetworkMatchSection 스크롤 구현은 재구현·수정 금지. 제목/본문 가독성, 긴 상호, 가로 넘침·닫기·스와이프·일회 표시·5초·배지/읽음 불변 확인.
+- 공통 금지: .env*·비밀값/운영 DB 접근, 기존 마이그레이션/신규 SQL(이번 불필요), RLS/013/019/withApiErrorLog/applyMatchPoolRedaction 우회, 보안 게이트·권한·발송 조건·보관 정책·푸시 수신/태그·폴링/캐시 정책 변경, 실제 외부 발송/커밋·푸시. 구현 전 Next.js 16 관련 node_modules/next/dist/docs 가이드 확인. 합성 데이터와 환경 파일 제외 격리 빌드 사용, 승인된 E2E 실행 시 두 cleanup 명령 필수. 실제 모바일/잠금화면 수신 및 운영 검증은 별도 승인 및 미검증으로 보고.
+- 실행 순서: 8-24 전체 선행 완료 및 검증 → 사용자 승인 → Claude 8-23-1~3 순차 구현·관련 테스트 작성 및 보고 → Codex 8-23-4 전체 검증 → 통과 후 Claude 세션 클리어. 현재 계획만 작성, 코드 변경·테스트 실행 없음. OS 업체명 표시 여부는 기본 숨김으로 진행 가능하며 별도 확정 전 범위 확대 금지.
+
+### 8-23-4 — Codex 검증 결과 (2026-12-10, **불합격 / 필수 보완 후 재검증**)
+- Claude 8-23-1~3 구현 및 테스트 등록 확인. Codex 직접: 단위 1,210건 모두 통과(샌드박스의 uv_os_get_passwd ENOMEM은 승인된 재실행으로 해결), lint 오류 0·경고 16, 환경 파일 없는 프로젝트 내부 격리 Turbopack build 성공. 초기 외부 임시 복사본의 경로/링크 제한 및 webpack 대체 빌드의 기존 intakeSampleCollect node:crypto 오류는 최종 기본 빌드 성공으로 구분한다.
+- OS 모의 실행: Notification 2건, 실제 발송 함수의 모의 web-push 직렬화 5건 모두 합성 업체명·고객명·주소·전화 표식 없음, 계정 해시·링크·중복 차단 확인. 서버 합성 단위 테스트에서 상대 상호 일괄 조회·비참여 배제·실패 시 이름 생략 통과. 숨김/만료는 기존 034 집계 SQL 조건 유지 확인(실제 DB 실행 아님). 외부 상태에는 식별 필드만 전달되고 ui_prefs/localStorage 저장 경로 및 채팅 집계/표시 이력에 상호 추가 없음(소스 검수 및 기존 단위 테스트).
+- 기존 링크(extAlert/extTarget, scrollMatch/match, scrollShare, /chat/id), 배지·읽음·중복 방지 관련 기존 단위 테스트 통과. 격리 Chromium에서 실제 AlertCard 정적 렌더와 빌드 CSS로 320/430px 카드 폭 288/398px, 문서 가로 넘침 없음, 긴 제목 말줄임 및 닫기 44px, 합성 외부 링크 속성 확인. 실제 React 클릭/스크롤·스와이프·5초·화면 상태 연동은 미검증.
+- **필수 수정 1 (확정 재현):** src/hooks/useExternalMatchAlerts.ts가 업체명 맵에 networkPairKey(제외용 고객::매물)를 쓰지만 src/lib/inAppAlerts.ts는 external unseen의 externalPairKey(기준종류:기준ID:공개ID)로 찾는다. 합성 양방향 실행 모두 이름 표시 실패. 표시용 이름 키만 기존 externalPairKey와 통일하고 제외 키는 그대로 유지한다. src/lib/inAppAlerts.test.ts의 임의 k1 대신 실제 양방향 키/스냅샷으로 이름 표시·누락·변경 시 중복 없음 및 저장값에 상호 없음 검증 추가.
+- **필수 수정 2 (소스 계약 미충족):** src/lib/counterpartNames.ts, src/components/InquiryUnreadSync.tsx, src/lib/inquiryUnread.ts의 이름 수명주기를 연결한다. 현재 setThreadUnread(0)·settleGoneThread 시 이름은 다음 성공 폴링까지 메모리에 남고 clearUnread/ensureUnreadOwner와 이름 제거가 단일 경로가 아니다. 채팅 방 제거/인증·계정 변경 시 즉시 해당 메타데이터를 제거하고 stale 응답 재삽입을 차단한다. 같은 계정의 채팅 401에서 외부 이름까지 전체 clear하는 동작도 종류별 초기화로 분리한다. 기존 사건·배지·읽음 계약은 변경 금지. 실제 호출 경로의 방 제거·계정 전환·동일 사건·지연 응답 회귀 테스트 추가.
+- **검증 보강 필수:** 기존 alertLabels.test.ts의 Notification 검증은 생성 0건이어도 통과하므로 실제 생성/반환값을 필수 assert하고, 모의 web-push 실제 직렬화 검증을 영구 테스트로 추가한다. 실제 카드 클릭·스크롤/스와이프/5초는 보완 후 가능하면 격리 검증한다.
+- 격리 Supabase Auth/API E2E 및 실기기/잠금화면 수신은 별도 미검증(불합격 이유 아님). 운영 DB, 환경 파일, 소스 변경, 실제 발송, Claude 재호출, 커밋·푸시 없음.
+- 다음 실행: Claude는 위 8-23-4 필수 수정 1~2 및 검증 보강만 구현·테스트 작성 → Codex 8-23-4 재검증. 현재 단계 완료 처리 및 클리어는 보류.
+### 8-23-4 — Codex 재검증 (2026-12-10, **불합격 / 필수 보완 1건**)
+- 직전 필수 수정의 협업 키 통일(양방향 실제 externalPairKey, 제외용 networkPairKey 유지), 상호 변경 시 동일 ID, 식별 필드만 저장, 채팅 방 삭제/0건/종류별 초기화는 통과. Notification 생성 1건 필수 assert 및 mock web-push 실제 직렬화 3건 영구 테스트 등록·통과.
+- Codex 직접: 단위 1,218건 전부 통과(샌드박스 uv_os_get_passwd ENOMEM은 승인된 재실행으로 해결), lint 오류 0·기존 경고 16, 환경 파일 없는 합성 설정 격리 Turbopack build 성공. 서버 상호 조회/실패 처리, OS PII/태그·계정 키·링크, 로컬 저장 미포함, 배지·읽음·중복 및 이동 계약 단위 테스트 통과. 실제 DB 조건 실행은 미검증.
+- 격리 Chromium에서 실제 AlertCard 함수와 빌드 CSS를 사용(Next router/Link만 모의): 320/430px 폭 288/398px, 가로 넘침 없음, 긴 제목 말줄임, 닫기 44px, 탭 링크 전달·위로 스와이프 종료·5초 자동 종료 모두 통과. 실제 상세 화면 스크롤/전체 앱 상태 연동은 미검증.
+- **필수 수정:** `src/lib/inquiryUnread.ts`의 clearUnread(uid)는 세대를 올리지 않는다. `src/app/chat/[threadId]/page.tsx` 읽음 큐 401 → clearUnread 호출 후, 이전에 시작한 `src/components/InquiryUnreadSync.tsx` 성공 응답이 동일 uid/epoch로 도착하면 집계와 채팅 이름이 재삽입된다. 합성 호출 경로 재현 결과 epoch 0→0, 정리 후 total=1·이름 1개 복원. 현재 계정 인증 정리 시 진행 중인 unread 응답도 무효화하고 다른 계정 정리 호출은 영향 없도록 한다. 기존 채팅/협업 분리 및 읽음·배지 계약 유지. `src/lib/inquiryUnread.test.ts`에서 실제 epoch/apply 가드로 401 이전 응답 차단을 검증하고, 기존 계정 전환 테스트는 직접 setCounterpartNames로 이전 계정 이름을 다시 넣은 뒤 새 계정에서 안 보이는 것만 검사하므로 실제 적용 거부와 이전 이름 미재삽입을 확인하도록 보강한다. 관련 호출부의 401/404 정리와 지연 응답도 확인한다.
+- 다음: Claude는 위 필수 보완만 구현·테스트 작성 → Codex 재검증. 8-23 완료/세션 클리어 보류. 격리 Supabase E2E·실기기/잠금화면 수신 및 실제 상세 스크롤은 별도 사용자 확인 필요. 소스 수정·환경 파일 열람·운영 DB 접근·실제 발송·Claude 재호출·커밋/푸시 없음.
+
+### 8-23-4 — Codex 두 번째 재검증 (2026-12-10, Claude 모바일 중계)
+- **기능 수정 및 단위/lint/build 통과, 완료 보류(필수 회귀 테스트 보강 미완료).** clearUnread는 현재 owner일 때만 unreadEpoch를 올리고, 빈 상태에서도 진행 중 응답을 무효화한다. InquiryUnreadSync는 응답 이후 epoch 비교에서 반환하여 집계 적용 및 업체명 교체 모두 막는 구조임을 직접 확인. 읽음 큐 401 호출부 및 기존 404 정리 경로 유지.
+- Codex 직접: 전체 단위 1,219/1,219 통과(샌드박스 uv_os_get_passwd ENOMEM 후 승인 재실행), lint 오류 0·기존 경고 16, 환경 파일 제외 프로젝트 내부 격리 합성 설정 Turbopack build 성공(72/72 페이지). 이전 통과 항목의 단위 회귀 통과. 운영 DB·외부 발송·실제 E2E/실기기는 재실행하지 않음.
+- **남은 필수 보완(테스트만):** src/lib/inquiryUnread.test.ts의 신규 테스트는 epoch 불일치 및 clear 직후 빈 상태만 검사하며 실제 지연 응답의 epoch/apply 가드를 실행하지 않는다. 직전 요구한 계정 전환 테스트도 직접 setCounterpartNames로 이전 이름을 재삽입하고 새 계정에서만 안 보이는지 검사하는 상태로 남아 있다. 401 이전 시작 응답이 집계/이벤트/업체명을 다시 넣지 못하는 조건과 계정 전환 시 적용 거부·이전 이름 미재삽입을 실제 응답 적용 경로 또는 동등한 모의 가드로 회귀 검증하고, 중복 getUnreadEvents import(19~20행)를 제거한다. 제품 로직 추가 변경은 현재 필요성이 확인되지 않음.
+- 다음: 위 테스트 보완 후 Codex 재검증. 8-24 코드·검증 단계는 기존 완료 유지, 8-23 및 전체 코드 작업 완료/세션 클리어는 보류. 별도 사용자 확인: 운영 적용 승인 및 백업 → 구 버전 시드 생성 차단 → 036 적용·false 점검 → 승인된 true 정리 및 실제 건수/보류 0 확인 → 037 적용·최종 앱 공개(보류가 있으면 중단). 승인된 격리 Supabase Auth/API E2E(320/430px, 실제 상세 스크롤·전체 상태 연동) 및 안전한 cleanup, 전체 RLS/RPC와 실기기/잠금화면 수신 검증은 미수행. 소스 수정·Claude 재호출·환경 파일 열람·운영 DB 접근·커밋/푸시 없음.
+
 ## ① 작업 개요
 
 자동 매칭에 거래별 기본 금액 범위를 적용하고, 고객·매물 상세 하단에서 금액을 조정해 다시 조회할 수 있게 한다.
@@ -696,3 +829,13 @@
 14. 두 업체가 공개 요약이 붙은 1:1 대화에서 짧은 질문·답변을 주고받고, 공개 업무 번호가 있으면 대화 중 전화로 바로 연결되는지 확인한다. 번호 미공개 시 채팅만 표시되는지, 같은 매물에서 문의가 중복 생성되지 않는지, 제3자의 대화 접근과 매물 공유 해제 후 신규 문의가 막히는지 검증한다. 하단바의 매물·채팅·네비 순서 및 모바일 표시와 기존 팀 전용 호실 묶음 격리를 검증한다.
 15. 내부 팀 공유 상세와 외부 매칭 결과를 같은 매물로 비교한다. 팀 공유된 항목은 권한이 있는 팀원에게 기존 상세와 등록자 표시를 제공하고, 외부에는 허용된 공개 요약만 보낸다. 외부에서 같은 호실의 두 등록 건이 개별 카드로 나오고 최초 등록일 최신순이며, 정확한 등록 시각, 사진, 동일 호실 키·묶음·다른 업체 정보가 없는지 검증한다. 매물 수정으로 최초 등록일 순서가 바뀌지 않아야 한다.
 16. E2E를 실행한 경우 `npm run cleanup:e2e-users`와 `npm run cleanup:test-data`를 실행한다.
+
+### 8-23-4 — Codex 최종 재검증 (2026-12-10, Claude 모바일 중계)
+- **통과 / 8-23 및 8-24 코드 구현·검증 단계 전체 완료. Claude 세션 클리어 가능.** `applyUnreadSnapshotAtEpoch`의 stale/ignored/applied 분기 및 `InquiryUnreadSync`의 조회 세대·계정 가드와 적용 성공 시에만 업체명 교체하는 호출부 확인. 인증 만료·방 정리·계정 전환 후 지연 집계 적용 거부 회귀 추가 및 중복 import 제거 확인. 필수 추가 수정 없음.
+- Codex 직접 실행: 단위 1,220/1,220 통과(초기 PowerShell npm.ps1 제한은 npm.cmd 사용, 샌드박스 uv_os_get_passwd ENOMEM은 승인 재실행으로 해결), lint 오류 0·기존 경고 16, 환경 파일 제외 합성 설정 격리 기본 Turbopack build 성공(72/72 페이지). 이전 통과 항목의 단위 회귀(외부 양방향 키·상호 표시, 모의 Notification/web-push, 저장·배지·읽음·중복·링크 계약) 통과. 시드/복구 API 빌드 미노출, 기존 추적 SQL 001~035 변경 없음. 이전 320/430px 격리 카드 검증 결과 유지(이번 브라우저 재실행 안 함).
+- 사용자 확인 필요(운영/통합 검증 미완료): 운영 적용 승인·백업 → 구버전 시드 생성 차단 → 036 적용·false 점검 → 승인된 true 정리·실제 건수 및 보류 0 확인(보류 있으면 중단) → 037 적용 → 최종 앱 공개. 승인된 격리 Supabase Auth/API E2E 및 두 cleanup, 전체 RLS/RPC, 320/430px 실제 상세 스크롤·앱 상태 연동, 실기기/잠금화면 수신은 별도 검증 필요.
+- 소스 수정·환경 파일 열람·운영 DB 접근·실제 발송·Claude 재호출·커밋/푸시 없음. 격리 빌드 임시 복사본 제거 완료. 다음 Claude 구현 지시 없음.
+
+- 2026-12-10 후속 인수 확인: 8-23/8-24 최종 Codex 검증 기록(1220건, lint 오류 0/기존 경고 16, 격리 72/72 build) 및 현재 미커밋 변경 확인. 사용자가 이전에 제출한 SQL Editor 결과 028~035 대표 구조 모두 true이므로 035를 미적용이라고 반복 안내하지 않음. 운영 036/037은 아직 미확인·미적용 상태로 취급, 백업 및 구버전 시드 생성 차단/공개 중단 → 036 적용 → false 결과 검토 → 실제 삭제 별도 승인 및 보류 0 확인 → 037 → 새 앱 공개 순서. main 푸시로 자동 배포되는 경우 위 운영 전환 준비 전 푸시 보류. 최종 보고서 docs/WORK_REPORTS/2026-12-10-8-23-8-24.md. 검증 재실행·소스 수정·운영 DB 접근 없음.
+
+- 2026-12-10 운영 적용 사용자 보고: 테스트 계정만 존재하여 백업 생략 결정. 036 적용 성공, 수정된 체험 데이터 포함 미리보기 고객/매물/일정 각 7건 및 최근 고객 참조 7건, 공유/참조 보류 0건. 삭제 후 재조회 전 항목 0건, 037 적용 성공. 운영 배포 및 배포 후 재생성 여부 확인은 남음. Codex가 운영 DB에 직접 접속한 것은 아님.

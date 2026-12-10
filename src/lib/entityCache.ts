@@ -1,7 +1,6 @@
 "use client";
 
 import type { Customer, ListedProperty, Schedule } from "@/lib/types";
-import { isDemoEntityId } from "@/lib/demoSeedPayload";
 
 export type EntityBucket = "customers" | "properties" | "schedules";
 
@@ -445,7 +444,7 @@ export function patchCreatedByNameInCache(ownerUserId: string, name: string) {
   if (state.customers) {
     setCustomersCache(
       state.customers.map((c) =>
-        c.createdBy === ownerUserId && !isDemoEntityId(c.id)
+        c.createdBy === ownerUserId
           ? { ...c, createdByName: next }
           : c
       )
@@ -454,7 +453,7 @@ export function patchCreatedByNameInCache(ownerUserId: string, name: string) {
   if (state.properties) {
     setPropertiesCache(
       state.properties.map((p) =>
-        p.createdBy === ownerUserId && !isDemoEntityId(p.id)
+        p.createdBy === ownerUserId
           ? { ...p, createdByName: next }
           : p
       )
@@ -463,7 +462,7 @@ export function patchCreatedByNameInCache(ownerUserId: string, name: string) {
   if (state.schedules) {
     setSchedulesCache(
       state.schedules.map((s) =>
-        s.createdBy === ownerUserId && !isDemoEntityId(s.id)
+        s.createdBy === ownerUserId
           ? { ...s, createdByName: next }
           : s
       )

@@ -46,6 +46,20 @@ export function externalPairKey(baseKind: ExternalBaseKind, baseId: string, publ
   return `${baseKind}:${baseId}:${publicId}`;
 }
 
+/**
+ * 앱 안 알림 제목용 상대 업체명 맵 — 키는 알림 카드(unseen.key)와 같은 externalPairKey.
+ * 쌍 식별 필드와 분리된 표시 전용 값이다(저장되는 알림 상태에 넣지 않는다).
+ */
+export function externalNameMap(
+  pairs: readonly (ExternalAlertPair & { counterpartShopName?: string })[]
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const p of pairs) {
+    if (p.counterpartShopName) out.set(externalPairKey(p.baseKind, p.baseId, p.publicId), p.counterpartShopName);
+  }
+  return out;
+}
+
 function sameStrings(a: readonly string[], b: readonly string[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;

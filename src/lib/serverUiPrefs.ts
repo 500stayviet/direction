@@ -45,10 +45,6 @@ function parseAlerts(raw: unknown): AlertState | null {
       a.alertSince && typeof a.alertSince === "object"
         ? (a.alertSince as Record<string, number>)
         : {},
-    preserveDemoMatchAlerts: Boolean(
-      a.preserveDemoMatchAlerts ??
-        (a as { preserveDemoShareAlerts?: boolean }).preserveDemoShareAlerts
-    ),
   };
 }
 

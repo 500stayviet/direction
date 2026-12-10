@@ -4,6 +4,8 @@
  * 이 모듈은 화면 표시 알림용 폴링 상태이며 OS 푸시·실시간 보장은 하지 않는다.
  */
 
+import { clearCounterpartNames, removeChatCounterpartName } from "@/lib/counterpartNames";
+
 export const UNREAD_POLL_MS = 5_000;
 /** 서버가 한 번에 받는 읽음 ID 상한 */
 export const READ_BATCH_MAX = 100;
@@ -108,6 +110,7 @@ export function ensureUnreadOwner(uid: string | null | undefined) {
   owner = next;
   snap = null;
   events = EMPTY_EVENTS;
+  clearCounterpartNames("chat"); // 표시 전용 상대 업체명도 계정과 함께 비운다
   emit();
 }
 
@@ -143,6 +146,20 @@ export function applyUnreadSnapshot(
   return true;
 }
 
+/**
+ * 조회를 시작할 때의 세대(epoch)와 함께 응답을 적용한다 — 그 사이 숨기기·인증 만료·방 정리로 세대가 바뀌었으면
+ * 응답을 적용하지 않는다("stale"). 계정이 다르면 "ignored". 지운 집계·알림 사건을 늦은 응답이 되살리지 못하게 한다.
+ */
+export function applyUnreadSnapshotAtEpoch(
+  uid: string,
+  next: UnreadSnapshot,
+  epochAtRequest: number,
+  opts: { openThreadId?: string | null } = {}
+): "applied" | "stale" | "ignored" {
+  if (epochAtRequest !== unreadEpoch) return "stale";
+  return applyUnreadSnapshot(uid, next, opts) ? "applied" : "ignored";
+}
+
 /** 한 방의 미읽음을 즉시 맞춘다(숨기기 성공 직후 배지) — 합계도 함께 조정. 스냅샷이 없거나 계정이 다르면 무시. */
 export function setThreadUnread(uid: string, threadId: string, count: number) {
   if (uid !== owner || snap === null || !isCount(count)) return;
@@ -150,7 +167,10 @@ export function setThreadUnread(uid: string, threadId: string, count: number) {
   if (prev === count) return;
   const byThread: Record<string, number> = { ...snap.byThread };
   if (count > 0) byThread[threadId] = count;
-  else delete byThread[threadId];
+  else {
+    delete byThread[threadId];
+    removeChatCounterpartName(uid, threadId);
+  }
   snap = { total: Math.max(0, snap.total - prev + count), byThread };
   emit();
 }
@@ -175,6 +195,7 @@ export function invalidateUnreadFetches() {
 export function settleGoneThread(uid: string, threadId: string) {
   unreadEpoch += 1;
   if (uid !== owner) return;
+  removeChatCounterpartName(uid, threadId);
   let changed = false;
   if (snap !== null && (snap.byThread[threadId] ?? 0) > 0) {
     const prev = snap.byThread[threadId];
@@ -194,6 +215,9 @@ export function settleGoneThread(uid: string, threadId: string) {
 /** 인증 만료 등 — 상태·알림을 비운다 */
 export function clearUnread(uid: string) {
   if (uid !== owner) return;
+  // 인증 만료 전에 요청한 집계 응답이 뒤늦게 와서 지운 집계·업체명을 되살리지 못하게 진행 중 응답을 무효화한다
+  unreadEpoch += 1;
+  clearCounterpartNames("chat");
   if (snap === null && events.length === 0) return;
   snap = null;
   events = EMPTY_EVENTS;

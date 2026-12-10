@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getCurrentUser, getSessionUserId, BOOT_SPLASH_DONE_KEY, peekCurrentUser } from "@/lib/auth";
-import { seedDemoDataIfNeeded } from "@/lib/seedDemo";
 import { createClient } from "@/lib/supabase/client";
 import {
   discardPendingIfArrived,
@@ -14,7 +13,7 @@ import {
 /** 로그인 없이 볼 수 있는 경로 */
 const PUBLIC_PATHS = ["/", "/login", "/signup", "/terms", "/about", "/admin"];
 
-/** 앱 세션 갱신·데모 시드가 필요 없는 경로 */
+/** 앱 세션 갱신이 필요 없는 경로 */
 function skipAppSessionWork(pathname: string) {
   return (
     pathname.startsWith("/admin") ||
@@ -155,16 +154,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         }
 
         if (user && (currentPath === "/login" || currentPath === "/signup")) {
-          void seedDemoDataIfNeeded().catch(() => undefined);
           if (cancelled) return;
           router.replace(peekPendingNotificationPath() ?? "/");
           setReady(true);
           return;
         }
 
-        if (user && !light) {
-          void seedDemoDataIfNeeded().catch(() => undefined);
-        }
         if (cancelled) return;
         setReady(true);
       } catch {

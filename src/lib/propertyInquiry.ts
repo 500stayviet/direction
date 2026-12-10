@@ -454,6 +454,43 @@ export async function loadUnreadCounts(
   return result;
 }
 
+/**
+ * 앱 안 채팅 알림 제목용 — 미읽음 방별 상대 업체명. 내가 참여한 방만 서버에서 다시 확인하고,
+ * 상호는 일괄 조회(방별 N+1 없음)한다. 기본 상호·결측은 생략하고, 보강 조회 실패는 이름만 생략한다(집계는 그대로).
+ * 반환 값에는 상대 계정 ID·전화·본문·주소가 없다(방 ID → 상호).
+ */
+export async function loadUnreadCounterpartNames(
+  admin: Admin,
+  userId: string,
+  threadIds: string[]
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (threadIds.length === 0) return out;
+  try {
+    const owners = new Map<string, string>(); // threadId -> 상대 계정 ID
+    for (let i = 0; i < threadIds.length; i += 100) {
+      const { data, error } = await admin
+        .from("property_inquiry_threads")
+        .select("id, customer_owner_id, property_owner_id")
+        .in("id", threadIds.slice(i, i + 100))
+        .or(`customer_owner_id.eq.${userId},property_owner_id.eq.${userId}`);
+      if (error || !data) return new Map();
+      for (const t of data as Pick<ThreadRow, "id" | "customer_owner_id" | "property_owner_id">[]) {
+        if (!isParticipant(t, userId)) continue;
+        owners.set(t.id, counterpartId(t, userId));
+      }
+    }
+    const names = await loadShopNames(admin, [...new Set(owners.values())]);
+    for (const [threadId, owner] of owners) {
+      const name = names.get(owner);
+      if (name && name !== "등록 업체" && name !== "현장동선") out.set(threadId.toLowerCase(), name);
+    }
+  } catch {
+    return new Map();
+  }
+  return out;
+}
+
 /** 읽음 저장 RPC 결과 검증 — marked 는 요청 수 이하, 둘 다 0 이상 안전 정수 */
 export function normalizeReadResult(
   data: unknown,

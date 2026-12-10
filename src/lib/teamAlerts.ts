@@ -8,6 +8,7 @@ import {
   matchPairKey as matchPairKeyFromMessaging,
   parseMatchPairKey as parseMatchPairKeyFromMessaging,
 } from "@/lib/alertMessaging";
+import { isLegacyDemoId, isLegacyDemoPairKey, isLegacyDemoSinceKey } from "@/lib/legacyDemoIds";
 import type { MatchEntityKind } from "@/lib/matchPools";
 
 export type AlertTab = "customers" | "properties" | "navi";
@@ -32,8 +33,6 @@ export type AlertState = {
   unseenNewMatchProperty: string[];
   /** 뱃지 등장 시각 — key 예: share:customers:id, match:c:id, newMatch:p:id */
   alertSince: Record<string, number>;
-  /** 데모 시드 매칭 알람 — sync 시 demo_* 쌍 유지 */
-  preserveDemoMatchAlerts: boolean;
 };
 
 export type ListCardBadgeKind = "share" | "match" | "newMatch" | "deadline";
@@ -71,7 +70,6 @@ const emptyState = (): AlertState => ({
   unseenNewMatchCustomer: [],
   unseenNewMatchProperty: [],
   alertSince: {},
-  preserveDemoMatchAlerts: false,
 });
 
 type Listener = () => void;
@@ -134,7 +132,7 @@ function loadFromStorage(uid: string): AlertState {
     const raw = localStorage.getItem(storageKey(uid));
     if (!raw) return emptyState();
     const parsed = JSON.parse(raw) as Partial<AlertState>;
-    return stripDemoShareAlerts({
+    return dropLegacyDemoAlertState({
       shareSeeded: {
         customers: Boolean(parsed.shareSeeded?.customers),
         properties: Boolean(parsed.shareSeeded?.properties),
@@ -162,43 +160,45 @@ function loadFromStorage(uid: string): AlertState {
         parsed.alertSince && typeof parsed.alertSince === "object"
           ? (parsed.alertSince as Record<string, number>)
           : {},
-      preserveDemoMatchAlerts: Boolean(
-        parsed.preserveDemoMatchAlerts ??
-          (parsed as { preserveDemoShareAlerts?: boolean }).preserveDemoShareAlerts
-      ),
     });
   } catch {
     return emptyState();
   }
 }
 
-function stripDemoShareAlerts(s: AlertState): AlertState {
-  const stripExceptDemoProps = (ids: string[], tab: AlertTab) =>
-    tab === "properties"
-      ? ids.filter((id) => !id.startsWith("demo_cust_") && !id.startsWith("demo_sch_"))
-      : ids.filter((id) => !id.startsWith("demo_"));
-  const nextKnownShare = {
-    customers: stripExceptDemoProps(s.knownShare.customers, "customers"),
-    properties: stripExceptDemoProps(s.knownShare.properties, "properties"),
-    navi: stripExceptDemoProps(s.knownShare.navi, "navi"),
-  };
-  const nextUnseenShare = {
-    customers: stripExceptDemoProps(s.unseenShare.customers, "customers"),
-    properties: stripExceptDemoProps(s.unseenShare.properties, "properties"),
-    navi: stripExceptDemoProps(s.unseenShare.navi, "navi"),
-  };
-  const nextAlertSince = { ...s.alertSince };
-  for (const tab of ["customers", "navi"] as AlertTab[]) {
-    for (const id of [...s.knownShare[tab], ...s.unseenShare[tab]]) {
-      if (id.startsWith("demo_")) {
-        delete nextAlertSince[shareAlertKey(tab, id)];
-      }
-    }
+/**
+ * 체험 샘플 폐지(8-24) 일회성 호환 정규화 — 예전 로컬/원격 알림 상태에 남은 샘플 항목만 정확한 ID로 제거한다.
+ * 같은 입력에 몇 번을 적용해도 결과가 같다(멱등). 정상 항목·읽음 상태·다른 키·다른 계정 상태는 건드리지 않는다.
+ */
+export function dropLegacyDemoAlertState(s: AlertState): AlertState {
+  const ids = (list: string[]) => list.filter((id) => !isLegacyDemoId(id));
+  const keys = (list: string[]) =>
+    list.filter((key) => !isLegacyDemoPairKey(key) && !isLegacyDemoId(key));
+  const nextAlertSince: Record<string, number> = {};
+  for (const [key, value] of Object.entries(s.alertSince ?? {})) {
+    if (!isLegacyDemoSinceKey(key)) nextAlertSince[key] = value;
   }
+  const legacy = s as AlertState & { preserveDemoMatchAlerts?: unknown };
+  const { preserveDemoMatchAlerts: _drop, ...rest } = legacy;
+  void _drop;
   return {
-    ...s,
-    knownShare: nextKnownShare,
-    unseenShare: nextUnseenShare,
+    ...rest,
+    knownShare: {
+      customers: ids(s.knownShare.customers),
+      properties: ids(s.knownShare.properties),
+      navi: ids(s.knownShare.navi),
+    },
+    unseenShare: {
+      customers: ids(s.unseenShare.customers),
+      properties: ids(s.unseenShare.properties),
+      navi: ids(s.unseenShare.navi),
+    },
+    knownMatch: keys(s.knownMatch),
+    knownNewMatch: keys(s.knownNewMatch),
+    unseenMatchCustomer: keys(s.unseenMatchCustomer),
+    unseenMatchProperty: keys(s.unseenMatchProperty),
+    unseenNewMatchCustomer: keys(s.unseenNewMatchCustomer),
+    unseenNewMatchProperty: keys(s.unseenNewMatchProperty),
     alertSince: nextAlertSince,
   };
 }
@@ -342,7 +342,7 @@ export function getTeamAlertsOwner(): string | null {
 
 export function applyAlertStateFromRemote(next: AlertState) {
   skipRemoteUiPrefsSync = true;
-  state = stripDemoShareAlerts(next);
+  state = dropLegacyDemoAlertState(next);
   persist();
   notify();
   skipRemoteUiPrefsSync = false;
@@ -371,15 +371,6 @@ export function parseMatchPairKey(
 export function syncShareIds(tab: AlertTab, foreignIds: string[]) {
   if (!userId) return;
   const incoming = new Set(foreignIds.filter(Boolean));
-  if (tab === "properties" && state.preserveDemoMatchAlerts) {
-    for (const id of [
-      ...state.knownShare.properties,
-      ...state.unseenShare.properties,
-    ]) {
-      if (id.startsWith("demo_prop_")) incoming.add(id);
-    }
-  }
-
   if (!state.shareSeeded[tab]) {
     state = {
       ...state,
@@ -454,18 +445,6 @@ function syncOwnMatchPairs(
 ) {
   if (!userId) return;
   const incoming = new Set(pairKeys.filter(Boolean));
-
-  if (state.preserveDemoMatchAlerts) {
-    for (const key of state.knownMatch) {
-      if (key.includes("demo_")) incoming.add(key);
-    }
-    for (const key of state.unseenMatchCustomer) {
-      if (key.includes("demo_")) incoming.add(key);
-    }
-    for (const key of state.unseenMatchProperty) {
-      if (key.includes("demo_")) incoming.add(key);
-    }
-  }
 
   if (!state.matchSeeded) {
     const unseen = buildOneSidedUnseen(
@@ -1078,72 +1057,4 @@ export function alertHighlightClass(
     return `!shadow-none ${ALERT_FRAME_CLASS[highlight]}`;
   }
   return "!border-2 !border-solid !border-slate-400 !bg-white !shadow-[0_1px_2px_rgba(15,23,42,0.06)]";
-}
-
-/**
- * 데모 시드 직후 — 고객은 신규 매칭, 매물은 팀공유처럼 보이게.
- * 이미 known에 있는 id는 unseen에 다시 넣지 않음(껐다가 시드 버전 올려도 부활 방지).
- */
-export function injectDemoTestAlerts(input: {
-  matchPairs: string[];
-  sharePropertyIds?: string[];
-}) {
-  if (!userId) return;
-
-  const merge = (prev: string[], add: string[]) =>
-    sortedUnique([...prev, ...add]);
-
-  /** known에 이미 있으면(열람·이전 주입) unseen에 재추가하지 않음 */
-  const mergeUnseenNewOnly = (prevUnseen: string[], known: string[], add: string[]) => {
-    const knownSet = new Set(known);
-    const fresh = add.filter((id) => !knownSet.has(id));
-    if (fresh.length === 0) return sortedUnique(prevUnseen);
-    return merge(prevUnseen, fresh);
-  };
-
-  const sharePropertyIds = (input.sharePropertyIds ?? []).filter(Boolean);
-  const nextKnownMatch = merge(state.knownMatch, input.matchPairs);
-  const nextKnownShareProps = merge(
-    state.knownShare.properties,
-    sharePropertyIds
-  );
-
-  for (const key of input.matchPairs) {
-    notePairAlertSince("match", key);
-  }
-  for (const id of sharePropertyIds) {
-    noteAlertSince(shareAlertKey("properties", id));
-  }
-
-  state = {
-    ...state,
-    preserveDemoMatchAlerts: true,
-    matchSeeded: true,
-    newMatchSeeded: true,
-    shareSeeded: { ...state.shareSeeded, properties: true },
-    knownMatch: nextKnownMatch,
-    knownNewMatch: state.knownNewMatch,
-    knownShare: {
-      ...state.knownShare,
-      properties: nextKnownShareProps,
-    },
-    unseenMatchCustomer: mergeUnseenNewOnly(
-      state.unseenMatchCustomer,
-      state.knownMatch,
-      input.matchPairs
-    ),
-    unseenMatchProperty: state.unseenMatchProperty.filter(
-      (key) => !key.includes("demo_")
-    ),
-    unseenShare: {
-      ...state.unseenShare,
-      properties: mergeUnseenNewOnly(
-        state.unseenShare.properties,
-        state.knownShare.properties,
-        sharePropertyIds
-      ),
-    },
-  };
-  persist();
-  notify();
 }

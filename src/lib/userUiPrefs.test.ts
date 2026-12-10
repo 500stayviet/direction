@@ -42,7 +42,6 @@ function emptyAlerts(): AlertState {
     unseenNewMatchCustomer: [],
     unseenNewMatchProperty: [],
     alertSince: {},
-    preserveDemoMatchAlerts: false,
   };
 }
 

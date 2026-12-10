@@ -33,7 +33,6 @@ export function computeSharePushCandidates(input: {
   if (!alerts) return out;
 
   for (const entity of input.foreign) {
-    if (entity.id.startsWith("demo_")) continue;
     if (!alerts.shareSeeded[entity.tab]) continue;
     if (hiddenIds(input.hides, entity.tab).has(entity.id)) continue;
     if (alerts.knownShare[entity.tab].includes(entity.id)) continue;

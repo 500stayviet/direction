@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/adminAuth";
-import { DEMO_ENTITY_ID_LIKE } from "@/lib/demoSeedPayload";
 import { formatDepositRent } from "@/lib/format";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
@@ -93,7 +92,6 @@ async function __GET_handler(request: Request) {
         { count: "exact" }
       )
       .is("deleted_at", null)
-      .not("id", "like", DEMO_ENTITY_ID_LIKE)
       .order("created_at", { ascending: false })
       .range(fetchOffset, fetchOffset + fetchLimit - 1);
 

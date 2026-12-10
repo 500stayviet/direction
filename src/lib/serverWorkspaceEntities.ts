@@ -95,9 +95,7 @@ async function listTable<T>(
     }
   }
 
-  return [...byId.values()]
-    .filter((row) => !row.id.startsWith("demo_") || row.user_id === userId)
-    .map(mapRow);
+  return [...byId.values()].map(mapRow);
 }
 
 /** 매칭 풀의 필수 DB 조회 실패 — 빈·부분 결과로 숨기지 않는다. */
@@ -167,7 +165,6 @@ async function listTableAllWorkspace<T>(
 
   return [...byId.values()]
     .filter((row) => canEnterMatchPool(row, userId))
-    .filter((row) => !row.id.startsWith("demo_") || row.user_id === userId)
     .map(mapRow);
 }
 
@@ -237,8 +234,7 @@ async function listForeignSharedRows(
   return (data as unknown as RowMeta[]).filter(
     (row) =>
       row.user_id !== userId &&
-      row.created_by !== userId &&
-      !row.id.startsWith("demo_")
+      row.created_by !== userId
   );
 }
 
