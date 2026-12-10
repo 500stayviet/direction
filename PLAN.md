@@ -346,6 +346,47 @@
 - 001~035 번호 중복 없음, 네트워크 차단 임시 PostgreSQL 15 합성 auth 스키마에서 전체 순차 적용 성공, 035 동의 행 0건 확인, 컨테이너 제거. 기존 단계별 SQL 동의·권한·경합 및 격리 브라우저 검증 재사용. 공개 동의 문구와 가입/내정보수정/035 일치. 출시 전 기존 terms 탈퇴 아이디 영구 재사용 불가 문구와 023의 30일 후 재가입 정책 불일치 보완 필요(about 및 개인정보 처리 목적 포함). optionalTo=true의 미사용 반환 계약 변화는 현재 영향 없는 후속 검토 항목. 실기기 Android/iOS PWA, 실계정 가입/공개동의, 실제 DB·운영 성능·보관 검증 남음.
 - 보고서: docs/WORK_REPORTS/2026-12-10-8-21-integrated.md. E2E 미실행(해당 cleanup 불필요), 운영 적용/환경 파일 접근/실제 발송/커밋·푸시/Claude 호출/원본 소스 수정 없음. Claude 세션 클리어 가능. 다음 구현 및 운영 적용은 별도 승인 후 진행.
 
+## 8-22 — 매칭 즉시 원터치 전화 연결 정책 (2026-12-10, 명시 동의 기반 즉시 연결 확정)
+
+### 8-22-0 — 작업 개요 및 정책 확정
+- 외부 협업 매칭 카드와 문의 채팅에서 상대 업체의 등록 업무 전화번호로 즉시 원터치 전화 연결을 제공한다. 매칭 건마다 추가 동의를 받는 방식은 아니다.
+- 사용자 최종 확정: 가입 전화번호를 한 번만 입력하고 협업 연락 목적·제공 대상을 명확히 안내하여 가입 시 선택 공개 동의를 받는다. 동의한 번호는 실제 매칭·문의 상대에게 즉시 전화 연결 가능하며 매칭별 추가 승인/별도 업무 번호/복사 버튼 불필요. 내정보수정에서 공개 중단·재개 가능. 기존 035 명시 동의·번호 변경 무효화·권한 경계 유지. 아래 8-22-2가 최종 실행 범위이며 (1)/(3)은 비교용. 기존 Q1~Q4 추가 질문은 이 확정으로 대체하고 운영 적용·커밋·푸시는 별도 승인.
+- 실제 확인: `src/lib/publicContact.ts`의 normalizePublicPhone(ASCII 숫자/공백/하이픈, 숫자 8~11자리), publicPhoneOf, loadPublicPhones는 035의 public_agency_phones RPC 사용. `src/lib/publicNetworkMatch.ts`의 loadAgencies가 매칭 선정 업체에만 번호를 부착, `src/lib/propertyInquiry.ts`의 loadCounterparts가 문의 상대 번호를 조회하고 summaryWithoutPhone으로 저장 요약의 번호를 제거한다. `src/components/NetworkMatchSection.tsx`와 `src/app/chat/[threadId]/page.tsx`는 전화 가능 시 tel: 링크 표시. 즉 매칭별 재승인 기능이 아니라 계정 등록 번호에 대한 선행 동의 여부가 문제다.
+- 가입 `src/app/signup/page.tsx`는 state 기본 false, 숫자 변경 시 false, 8자리 미만 체크 비활성, registerUser에 publicContactConsent 전달. `src/lib/signupDraft.ts`는 번호는 복원하지만 동의는 저장하지 않는다. `src/lib/auth.ts` → `src/app/api/auth/register/route.ts`는 명시 true에 한해 정규화 후 RPC 호출, 실패 시 가입 성공과 별도로 contact=off 안내. `src/app/account/edit/page.tsx` → `src/lib/publicContactClient.ts` → `src/app/api/account/public-contact/route.ts`는 현재 번호 및 버전으로 ON/OFF 저장, 전화번호 변경은 `src/app/api/auth/update-profile/route.ts`를 거치며 035 트리거가 동의를 무효화한다.
+- `src/app/terms/page.tsx` 개인정보 항목은 기본 비공개·철회·변경 후 재동의를 명시하고 제3자 제공 항목은 협업 상대 제공을 별도로 더 명료화할 필요가 있다. 전화번호가 개인 휴대폰일 수 있으므로 업무 번호라는 명칭만으로 개인정보가 아닌 것으로 보지 않는다.
+
+### 8-22-1 — (1) 가입 시 공개 선택 기본 권장 + 철회 유지 (비선택·비교용)
+- 정확한 수정 대상: `src/app/signup/page.tsx`, `src/app/account/edit/page.tsx`, `src/app/terms/page.tsx`, `src/lib/auth.ts`(주석/계약 정합성), `src/lib/publicContact.test.ts`(회귀 및 가입 전달 계약). API 검토 대상 `src/app/api/auth/register/route.ts`, `src/lib/signupDraft.ts`, `src/lib/publicContactClient.ts`, `src/app/api/account/public-contact/route.ts`, `src/app/api/auth/update-profile/route.ts`; 기존 명시 동의·버전 계약으로 충족되면 수정하지 않는다.
+- 가입 UI에서 유효 번호 입력 시 공개를 권장한다. 사용자가 명시적으로 공개/비공개를 선택하고 제출 전에 대상과 목적을 확인하도록 한다. 요청된 기본 ON 체크는 선택 동의의 적극적 의사표시가 약해지는 위험이 있으므로 법적 적합성 검토 및 사용자 확정 전 구현하지 않는다. 더 안전한 권장 UX는 공개 권장 문구와 공개/비공개 명시 선택(초기 미선택 또는 기존 OFF), 매칭 때마다 승인 없이 저장된 유효 동의로 즉시 전화 연결이다. 기본 ON이 적법하다고 확인된 경우에도 처음 유효 번호 입력 시에만 기본 선택 적용, 명시 OFF를 입력 편집/복원으로 덮어쓰지 않고 새 번호 교체 시 선택을 다시 확인, 가입 완료 전 공개 선택을 명확히 확인한다. 누락/false 요청은 서버에서 계속 비공개, 무효/빈 번호는 공개 불가, 저장 실패 안내 유지. TS/SQL 정규화 기준 일치 유지.
+- 번호 변경 정책 권장: 자동 승계 금지. 새 번호 주체가 다를 수 있고 기존 동의 대상으로 볼 수 없어 현재 035의 무효화를 유지한다. 내정보수정에서 번호 저장 후 새 번호 공개 선택을 바로 안내해 재동의 마찰 감소(저장 성공 및 최신 버전 확인 후 별도 명시 동의, 실패 시 비공개 표시). 형식만 다른 변경은 유지, 삭제/원복은 재동의 필요. 기존 OFF/행 없음 계정은 자동 ON 및 백필 금지; 기존 회원에게 공개 선택 안내는 가능하나 자동 전환 금지.
+- 매칭·채팅 서버와 카드 tel: 로직 및 035 SQL은 변경 불필요. 약관은 선택 방식, 대상(실제 매칭/문의 상대 업체), 제공 항목(등록 번호), 연락 목적, 제공 시점/기간, 거부·철회 방법 및 거부 시 전화만 제한되고 채팅 가능함을 실제 동작과 일치시킨다. 이미 상대가 확인한 번호의 회수는 보장할 수 없다는 점도 검토. 기본 ON 확정 시 기존 기본 비공개 문구를 실제 정책으로 조정하되 운영 고지/법적 검토 선행.
+
+### 8-22-2 — 가입 시 한 번 동의, 실제 매칭·채팅에서 즉시 전화 연결 (사용자 확정)
+
+- **확정 정책:** 신규 가입 시 등록 전화번호(`profiles.phone`) 하나만 사용. 유효 번호를 입력하면 협업 연락 목적·대상·공개 선택을 이해하기 쉽게 안내하고, 이용자가 직접 공개에 동의한 경우에만 저장된 번호를 사용한다. 초기 미선택/OFF 유지(자동 체크·묵시 동의 금지), 번호 미입력·비동의면 채팅 가능, 번호 있는 동의자는 실제 외부 매칭 카드와 기존 문의 채팅의 참여 상대 업체에만 즉시 전화 연결(매칭별 재동의 없음). 내정보수정에서 중단/재개 가능. 기존 테스트 계정은 명시 동의 상태 유지; 031 번호/동의 이전 또는 기존 비동의 자동 공개 금지. 번호 변경/삭제/원복 시 035 무효화·재동의 유지.
+- **대상 및 확인:** `src/app/signup/page.tsx`, `src/app/account/edit/page.tsx`, `src/app/terms/page.tsx`, `src/lib/publicContact.test.ts`; 필요 시 기존 테스트 `src/lib/publicNetworkMatch.test.ts`, `src/lib/propertyInquiry.test.ts`. 실제 확인된 호출부 `src/lib/auth.ts`, `src/app/api/auth/register/route.ts`, `src/lib/signupDraft.ts`, `src/lib/publicContactClient.ts`, `src/app/api/account/public-contact/route.ts`, `src/app/api/auth/update-profile/route.ts`, `src/lib/publicContact.ts`, `supabase/migrations/035_profile_public_contact.sql`, `src/lib/publicNetworkMatch.ts`, `src/lib/propertyInquiry.ts`, `src/components/NetworkMatchSection.tsx`, `src/app/chat/[threadId]/page.tsx`는 기준 계약 확인용. 현재 가입/내정보/035 서버의 명시 동의 흐름이 이미 구현되어 있으므로 충족한 기능은 재구현하지 않으며, 필요 시 사용자 안내와 기존 테스트만 보완한다.
+- **가입 화면:** 한 번 입력한 전화번호 바로 아래에 공개 선택을 배치하고, 공개하면 매칭·채팅 상대 업체가 즉시 전화할 수 있음을 명확하게 권장한다. 선택 항목임을 구별하고 유효 번호 없음일 때 체크 불가, 명시적 OFF 유지, 변경 시 현재 동의 무효화, 가입 요청 누락/false는 비공개, 저장 실패 시 기존 안내 유지. 별도 번호 입력/복사/매칭별 팝업을 추가하지 않는다. 전화번호 입력 및 가입 이벤트 게이트 유지.
+- **내정보수정:** 현재 계정 번호와 공개/비공개 상태, 공개 목적·대상, 쉽게 중단/재개할 수 있는 기존 스위치 명확화. 저장 전 번호 미노출, 번호 변경 후 다시 선택·동의, 동시 변경·버전 충돌·오류 처리 유지. UI 문구만 필요한 경우 서버 변경 없음.
+- **공개 범위·보호:** 실제 서버가 선정한 매칭 업체 또는 실제 참여 채팅 상대에게만 최신 유효 동의 번호를 반환. 비매칭·비참여·비인증·기존 접근 불가 대상, 고객/임대인/임차인/협력부동산 연락처, 상세 주소·메모·비밀번호·원본 ID 등 미공개 정보 신규 노출 금지. 기존 전화 버튼·채팅 캐시 번호 제거·공개 철회 후 최신 조회 효과 유지. 부재/무효/미동의/확인 실패 시 전화 버튼 없음. DB 035 원본 및 동의/RPC/트리거/권한 계약 변경 금지; **036 신규 SQL은 이번 선택에서 불필요**.
+- **약관·고지:** 기존 terms의 계정 항목 및 제3자 제공·처리 절에 실제 협업 상대 업체 제공 목적, 항목(등록 번호), 대상, 제공 시점/보유·이용 기간, 거부/철회 방법, 거부 시 전화 연결만 제한되고 채팅 가능함을 실제 동작에 맞게 구체화한다. 이미 확인한 번호 회수는 보장할 수 없으므로 고지 범위 검토. 타 약관 조항은 이번 범위 밖. 출시 전 전문가 확인은 유지하며 합성 데이터에서 개발·검증, 운영 DB/실계정/배포는 별도 승인. 동의 없는 공개나 기본 공개/opt-out만으로 대체하지 않는다.
+- **검증:** 8-22-4의 기존 035 및 동의/철회/번호 변경/번호 없음/저장 실패/양방향 매칭·참여 채팅/비매칭·비참여 차단·개인정보 비노출 회귀. 가입 및 계정 안내는 320/430px에서 명확하고 중복 입력·팝업 없음. 이미 구현·검증한 부분은 반복하지 말고 이번 변경이 필요한 곳만 구현·테스트 작성. Codex가 최종 검수한다.
+- **실행:** 사용자 승인 확정 범위의 구현은 추가 승인 요청 없이 진행. Claude 8-22-2만 구현 후 Codex 8-22-4 검증. SQL/운영 적용/커밋·푸시는 별도 지시 유지.
+
+### 8-22-3 — (3) 현행 유지 (비선택·비교용)
+- 소스·SQL 변경 없음. 가입 기본 OFF, 명시 동의와 번호 일치 시 매칭 직후 전화, 미동의/철회/변경 전에는 채팅만. 요구사항 중 모든 번호 즉시 공개는 충족하지 못한다. 기존 검증 기록 재사용, 035 운영 적용은 별도 승인.
+
+### 8-22-4 — 공통 검증 및 마이그레이션 결정
+- 035는 이미 커밋·푸시됐고 사용자 보고상 운영 미적용이다(이번 운영 DB 확인 없음). 기존 검증 기준과 공유 이력을 보존하기 위해 035 원본은 유지. (1) 또는 (3)은 DB 기본 false를 유지하고 신규 SQL 불필요. 정책상 DB 변경이 필요한 경우에만 신규 `supabase/migrations/036_*.sql`로 분리, 001~035 순차 적용 및 035 적용 상태에서의 업그레이드를 격리 합성 PostgreSQL로 검증. 운영 적용/커밋/푸시 별도 승인.
+- 직접 호출부 회귀 검수: `src/lib/publicNetworkMatch.ts`, `src/lib/propertyInquiry.ts`, `src/components/NetworkMatchSection.tsx`, `src/app/chat/[threadId]/page.tsx`, `src/hooks/useNetworkMatches.ts`, `src/lib/inquiryThreadCache.ts`, `src/lib/inquiryListCache.ts`, `src/lib/networkMatchClient.ts`, `src/app/api/property-inquiries/route.ts`, `src/app/api/property-inquiries/[threadId]/messages/route.ts`. 채팅 캐시는 번호를 제거하고 최신 응답으로 복원하는 기존 경로 유지. 정책과 별개로 이미 열린 카드/채팅에는 다음 정상 갱신 전 이전 결과가 있을 수 있으므로 신규 조회 즉시 반영과 기존 화면 갱신 지연을 구분하여 검증하고, 실시간 철회 요구가 있으면 별도 범위 확정. 전화 버튼 최신 상태·거래 종료·읽기 전용 정책은 기존 권한 계약 유지.
+- 합성 단위 테스트: `src/lib/publicContact.test.ts`, `src/lib/publicNetworkMatch.test.ts`, `src/lib/propertyInquiry.test.ts`, `src/lib/networkMatchClient.test.ts`, `src/lib/inquiryThreadCache.test.ts`, `src/lib/inquiryListCache.test.ts`. 승인 정책별 유효 번호/빈값/무효값/ON/OFF/기존 회원/철회/번호 교체·삭제·원복·서식 변경/동의 저장 실패/동시 변경·버전 충돌, 비매칭·비공개·비참여·비인증 응답에 번호 없음, 고객·임대인·협력부동산 번호 등 금지 PII 미노출, 요약/캐시/푸시로 번호 확산 없음. 공개 가능 매칭 카드 및 채팅 tel: 값 일치, 채팅 기능 유지. 필요 범위 테스트만 추가하고 신규 파일은 테스트 실행 목록 확인.
+- 격리 320/430px 브라우저 합성 API 검증: 가입 번호 입력·수정·선택·복원·OFF 유지·동의 저장 실패 안내, 내정보수정 ON/OFF 및 번호 변경 재확인, 양방향 매칭과 참여 채팅의 최신 번호/전화 버튼 표시(메시지 전송 불필요), 비공개·철회·무효 번호에서 버튼 없음, 가로 넘침 없음. 실제 전화 발신 금지. Codex가 npm run test:unit, npm run lint, npm run build 및 필요한 격리 SQL/브라우저 검증 수행. 환경 파일 없는 격리 복사본·합성 설정 사용. 실제 운영/실계정/E2E는 별도 승인(승인된 격리 E2E 후 cleanup:e2e-users 및 cleanup:test-data 필수).
+- 개인정보 검토 참고: 개인정보 보호법 제17조(제3자 제공 근거 및 고지 사항), 제22조(구분된 명확한 동의), 시행령 제17조. https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1033215015 및 https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1034515885 . 법적 적합성 확정 아님. 출시 전 전문가 확인 및 사용자 정책 승인 필요.
+- 절대 금지: 환경 파일/운영 DB 접근, 001~035 원본 변경, 031 데이터 복사/자동 공개, service_role 클라이언트 노출, RLS/013/019/withApiErrorLog/applyMatchPoolRedaction 우회, 원본 PII/번호 로그 저장, 기존 기능 게이트 및 매칭/채팅 권한·보관정책 임의 변경. Next.js 16 구현 전 node_modules/next/dist/docs 관련 가이드 확인. 이번 모바일 중계는 PLAN.md만 작성, Claude 재호출·구현·테스트 실행 없음.
+- 진행 순서: 사용자 명시 동의 기반 즉시 연결 정책 확정 → Claude 8-22-2의 필요한 사용자 안내/테스트만 구현 → Codex 8-22-4 검증 → 출시 전 법률 검토 결과 확인 및 별도 운영 승인. Q1~Q4 추가 확인 종료, 기존 8-21 검증 기록 재사용. 035 원본 유지, 036 불필요.
+
+- 8-22-4 Codex 완료 검증(2026-12-10, 모바일 중계): **8-22-2 구현 및 로컬 검증 통과.** 실제 Git 변경은 가입·내정보수정·약관 안내 및 publicContact.test.ts 4개 파일과 PLAN.md로 한정, 035/서버/매칭·채팅 로직 변경 없음. diff --check 통과. 단위 1193/1193(샌드박스 uv_os_get_passwd ENOMEM 후 정상 권한 재실행), lint 오류 0/기존 경고 16, build 성공(환경 파일 제외 복사본·합성 설정, 74페이지).
+- 격리 Chromium(실제 빌드 HTML/JS/CSS, 외부 요청 차단, 합성 API) 가입 및 내정보수정 320/430px 모두 통과: 문구 잘림·가로 넘침 없음, 가입 기본 미체크·8자리 미만 비활성·라벨 클릭 선택·번호 변경 해제, 계정 공개 ON/OFF 및 번호 수정 중 ON 차단. 초기 검증 도구의 한글 인코딩 및 안내 모달 클릭 가로막힘은 ASCII 선택자와 정상 모달 닫기 후 재검증 통과.
+- 정합성: 명시 동의·즉시 전화·중단/재개·번호 교체 무효화·미동의 채팅 가능, 실제 매칭 선정/참여자 조회에만 동의 번호 제공 및 tel: 조건/캐시 번호 제거 기존 계약 유지, 관련 합성 단위 회귀 통과. 035/격리 SQL 기존 8-21 검증 재사용, 이번 SQL 변경·036 불필요. 신규 실제 매칭·채팅 브라우저 화면, 실인증 E2E·운영 DB·실기기, 이미 열린 화면의 철회 실시간 반영 및 출시 전 법률 검토는 미검증/별도 승인. 소스 수정·Claude 재호출·환경 파일 접근·실제 전화/푸시·커밋/푸시 없음. Claude 세션 클리어 가능; 다음은 출시 전 전문가 확인 및 별도 운영 승인.
 ## ① 작업 개요
 
 자동 매칭에 거래별 기본 금액 범위를 적용하고, 고객·매물 상세 하단에서 금액을 조정해 다시 조회할 수 있게 한다.

@@ -201,9 +201,10 @@ export default function AccountEditPage() {
       <Card className="mb-24 space-y-2.5" data-testid="public-contact-card">
         <p className="text-[14px] font-bold text-gray-900">협력업체 전화번호 공개</p>
         <p className="rounded-xl bg-[#F2F4F6] px-3 py-2.5 text-[12px] font-medium leading-relaxed text-gray-600">
-          위에 등록한 내 전화번호를 외부 협업 매칭·채팅 상대 업체가 전화로 연결할 수 있게 공개해요.
-          별도 번호는 받지 않고, 동의한 경우에만 공개돼요. 기본은 공개하지 않아요. 전화번호를
-          바꾸거나 지우면 공개 동의가 해제되니 다시 동의해 주세요.
+          공개하면 외부 협업 매칭된 업체와 문의 채팅 상대가 위에 등록한 내 전화번호로 바로 전화할 수
+          있어요(매칭마다 다시 묻지 않아요). 별도 번호는 받지 않고, 동의한 경우에만 공개돼요.
+          중단해도 채팅은 계속 쓸 수 있고, 이미 확인한 번호까지 회수할 수는 없어요. 전화번호를
+          바꾸거나 지우면 공개가 해제되니 다시 선택해 주세요.
         </p>
         <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 px-3 py-2.5">
           <span className="text-[12px] font-semibold text-gray-500">등록된 번호</span>

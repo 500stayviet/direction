@@ -288,7 +288,7 @@ test("가입·화면·약관: 별도 번호 입력 없이 등록 번호 하나�
   assert.match(register, /p_expected_version: 0/);
   const signup = readFileSync("src/app/signup/page.tsx", "utf8");
   assert.match(signup, /useState\(false\)/); // 기본 OFF
-  assert.match(signup, /\(선택\) 전화번호 공개 동의/);
+  assert.match(signup, /\(선택\) 협업 상대에게 전화번호 공개/);
   assert.ok(!/publicContactConsent[^;\n]*writeSignupDraft/.test(signup));
   const edit = readFileSync("src/app/account/edit/page.tsx", "utf8");
   assert.ok(!/업무용 전화번호|savePublicContactPhone|번호 저장|번호 삭제/.test(edit));
@@ -323,4 +323,27 @@ test("8-21-4 보완: 가입 화면은 번호 변경 시 동의를 해제하고 �
   const login = readFileSync("src/app/login/page.tsx", "utf8");
   assert.match(login, /searchParams\.get\("contact"\) === "off"/);
   assert.match(login, /전화번호 공개 동의는 저장되지 않아 비공개 상태예요/);
+});
+
+test("8-22-2: 가입·내정보수정·약관 안내가 실제 동작(명시 동의·즉시 전화·중단 가능)과 일치한다", () => {
+  const signup = readFileSync("src/app/signup/page.tsx", "utf8");
+  assert.match(signup, /매칭마다 다시 묻지 않아요/);
+  assert.match(signup, /공개하지 않아도 채팅은 쓸 수 있어요/);
+  assert.match(signup, /기본은 공개하지 않아요/);
+  assert.match(signup, /useState\(false\)/); // 자동 체크·묵시 동의 금지
+  assert.ok(!/checked=\{true\}|defaultChecked/.test(signup));
+  const edit = readFileSync("src/app/account/edit/page.tsx", "utf8");
+  assert.match(edit, /매칭마다 다시 묻지 않아요/);
+  assert.match(edit, /중단해도 채팅은 계속 쓸 수 있고/);
+  assert.match(edit, /회수할 수는 없어요/);
+  const terms = readFileSync("src/app/terms/page.tsx", "utf8");
+  const sec = terms.slice(terms.indexOf("8. 제3자 제공·처리"));
+  for (const phrase of ["협업 상대 업체(전화번호 공개)", "동의한 경우에 한해", "전화번호 하나", "실제 외부 협업 매칭 결과", "문의 채팅 상대 업체", "협업 연락(전화 연결)", "언제든 중단", "전화 연결만 제한", "회수하는 것은 보장할 수 없습니다"]) {
+    assert.ok(sec.includes(phrase), phrase);
+  }
+  // 동의 없는 공개·기본 공개로 바뀌지 않았다: 서버 계약과 035 은 그대로
+  const sql = readFileSync("supabase/migrations/035_profile_public_contact.sql", "utf8");
+  assert.match(sql, /c\.consent = true/);
+  assert.match(sql, /consent boolean not null default false/);
+  assert.ok(!readFileSync("src/lib/publicContact.ts", "utf8").includes("default true"));
 });

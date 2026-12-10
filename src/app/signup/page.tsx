@@ -468,11 +468,14 @@ export default function SignupPage() {
               className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-[#3182F6] accent-[#3182F6]"
             />
             <span className="min-w-0 text-[12px] font-medium leading-snug text-gray-600">
-              <span className="font-bold text-gray-800">(선택) 전화번호 공개 동의</span>
+              <span className="font-bold text-gray-800">(선택) 협업 상대에게 전화번호 공개</span>
               <span className="mt-0.5 block">
-                위 전화번호를 외부 협업 매칭·채팅 상대 업체에게 전화 연결용으로 공개해요.
-                전화번호를 입력했을 때만 적용되고, 기본은 공개하지 않아요. 내정보수정에서 언제든
-                끌 수 있고, 번호를 바꾸면 다시 동의해야 해요.
+                공개하면 외부 협업 매칭된 업체와 문의 채팅 상대가 위 번호로 바로 전화할 수 있어요
+                (매칭마다 다시 묻지 않아요). 공개하지 않아도 채팅은 쓸 수 있어요.
+              </span>
+              <span className="mt-0.5 block text-gray-500">
+                번호를 입력했을 때만 선택할 수 있고 기본은 공개하지 않아요. 내정보수정에서 언제든
+                중단·재개할 수 있고, 번호를 바꾸면 다시 선택해야 해요.
               </span>
             </span>
           </label>
