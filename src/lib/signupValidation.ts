@@ -23,11 +23,11 @@ export type SignupValidationInput = {
 
 /** 화면 위→아래 순서. 스크롤 대상은 이 배열의 첫 빠진 칸 */
 export const SIGNUP_FIELD_ORDER: SignupFieldKey[] = [
-  "agreed",
   "username",
   "password",
   "passwordConfirm",
   "passwordHint",
+  "agreed",
 ];
 
 const MESSAGES: Record<SignupFieldKey, (input: SignupValidationInput) => string> =

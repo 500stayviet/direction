@@ -75,9 +75,8 @@ export async function fillSignupForm(page: Page, user: TestUser) {
   await page
     .getByPlaceholder("본인만 알아볼 수 있는 힌트")
     .fill(user.passwordHint);
-  await page
-    .locator('label:has-text("동의합니다") input[type="checkbox"]')
-    .check();
+  await page.getByRole("checkbox", { name: /필수.*이용약관/ }).check();
+  await page.getByRole("checkbox", { name: /필수.*개인정보 수집/ }).check();
 }
 
 export async function fillLoginForm(

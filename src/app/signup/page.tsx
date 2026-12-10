@@ -45,9 +45,13 @@ export default function SignupPage() {
   const [eventCode, setEventCode] = useState("");
   /** 이벤트 섹션: 기본 닫힘. 준비 중에는 펼침 잠금 */
   const [eventOpen, setEventOpen] = useState(false);
-  const [agreed, setAgreed] = useState(false);
+  const [termsAgreed, setTermsAgreed] = useState(false);
+  const [privacyAgreed, setPrivacyAgreed] = useState(false);
+  const agreed = termsAgreed && privacyAgreed;
   /** 선택 동의(기본 OFF) — 새로고침 시 초안에서 복원하지 않고 매번 직접 선택한다 */
   const [publicContactConsent, setPublicContactConsent] = useState(false);
+  const canSharePhone = phone.replace(/\D/g, "").length >= 8;
+  const allAgreed = agreed && (!canSharePhone || publicContactConsent);
   const [error, setError] = useState("");
   const [usernameCheck, setUsernameCheck] = useState<UsernameCheck>({
     status: "idle",
@@ -94,7 +98,8 @@ export default function SignupPage() {
       setPhone(draft.phone);
       setPasswordHint(draft.passwordHint);
       setEventCode(draft.eventCode);
-      setAgreed(draft.agreed);
+      setTermsAgreed(draft.termsAgreed);
+      setPrivacyAgreed(draft.privacyAgreed);
       setUsernameCheck(draft.usernameCheck);
     }
     draftHydrated.current = true;
@@ -111,7 +116,8 @@ export default function SignupPage() {
       phone,
       passwordHint,
       eventCode,
-      agreed,
+      termsAgreed,
+      privacyAgreed,
       usernameCheck: usernameCheckForDraft(usernameCheck),
     });
   }, [
@@ -123,7 +129,8 @@ export default function SignupPage() {
     phone,
     passwordHint,
     eventCode,
-    agreed,
+    termsAgreed,
+    privacyAgreed,
     usernameCheck,
   ]);
 
@@ -295,36 +302,6 @@ export default function SignupPage() {
         <h1 className="mt-2 text-[28px] font-bold tracking-tight text-gray-900">
           회원가입
         </h1>
-        <div ref={setFieldRef("agreed")} className="mt-2">
-          <label
-            className={[
-              "flex cursor-pointer items-center gap-2.5 py-0.5",
-              isInvalid("agreed") ? "rounded-lg bg-red-50 px-2 py-1" : "",
-            ].join(" ")}
-          >
-            <input
-              type="checkbox"
-              checked={agreed}
-              onChange={(e) => setAgreed(e.target.checked)}
-              className="h-4 w-4 shrink-0 rounded border-gray-300 text-[#3182F6] accent-[#3182F6]"
-            />
-            <span
-              className={[
-                "min-w-0 text-[13px] font-medium leading-snug",
-                isInvalid("agreed") ? "text-red-600" : "text-gray-600",
-              ].join(" ")}
-            >
-              <Link
-                href="/terms?from=signup"
-                className="font-bold text-[#3182F6] underline-offset-2 hover:underline"
-                onClick={(e) => e.stopPropagation()}
-              >
-                이용약관 · 개인정보 · 광고 · 면책 안내
-              </Link>
-              에 동의합니다.
-            </span>
-          </label>
-        </div>
       </div>
 
       <form
@@ -459,26 +436,6 @@ export default function SignupPage() {
             hint=""
             filledVariant="plain"
           />
-          <label className="flex items-start gap-2 rounded-xl bg-gray-50 px-3 py-2.5">
-            <input
-              type="checkbox"
-              checked={publicContactConsent}
-              disabled={phone.replace(/\D/g, "").length < 8}
-              onChange={(e) => setPublicContactConsent(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-[#3182F6] accent-[#3182F6]"
-            />
-            <span className="min-w-0 text-[12px] font-medium leading-snug text-gray-600">
-              <span className="font-bold text-gray-800">(선택) 협업 상대에게 전화번호 공개</span>
-              <span className="mt-0.5 block">
-                공개하면 외부 협업 매칭된 업체와 문의 채팅 상대가 위 번호로 바로 전화할 수 있어요
-                (매칭마다 다시 묻지 않아요). 공개하지 않아도 채팅은 쓸 수 있어요.
-              </span>
-              <span className="mt-0.5 block text-gray-500">
-                번호를 입력했을 때만 선택할 수 있고 기본은 공개하지 않아요. 내정보수정에서 언제든
-                중단·재개할 수 있고, 번호를 바꾸면 다시 선택해야 해요.
-              </span>
-            </span>
-          </label>
           <div className="overflow-hidden rounded-xl border border-dashed border-gray-200 bg-gray-50/80">
             <button
               type="button"
@@ -518,6 +475,51 @@ export default function SignupPage() {
                 />
               </div>
             ) : null}
+          </div>
+        </Card>
+        <Card className="space-y-3">
+          <div ref={setFieldRef("agreed")} className="space-y-3">
+            <h2 className="text-sm font-bold text-gray-900">서비스 이용 동의</h2>
+            <label className="flex min-h-10 cursor-pointer items-center gap-2.5 border-b border-gray-200 pb-2 text-sm font-bold text-gray-900">
+              <input type="checkbox" checked={allAgreed} onChange={(e) => {
+                const checked = e.target.checked;
+                setTermsAgreed(checked);
+                setPrivacyAgreed(checked);
+                setPublicContactConsent(checked && canSharePhone);
+              }} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
+              전체 동의
+            </label>
+            <div className={isInvalid("agreed") && !termsAgreed ? "rounded-lg bg-red-50 p-2" : ""}>
+              <label className="flex min-h-8 cursor-pointer items-center gap-2.5 text-[13px] font-medium text-gray-800">
+                <input type="checkbox" checked={termsAgreed} onChange={(e) => setTermsAgreed(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
+                (필수) 이용약관 · 광고 · 면책 안내 동의
+              </label>
+              <div className="flex flex-wrap gap-x-3 pl-6 text-[12px] font-semibold text-[#3182F6]">
+                <Link href="/terms?from=signup&tab=service">이용약관 보기</Link>
+                <Link href="/terms?from=signup&tab=ads">광고 안내 보기</Link>
+                <Link href="/terms?from=signup&tab=disclaimer">면책 안내 보기</Link>
+              </div>
+            </div>
+            <div className={isInvalid("agreed") && !privacyAgreed ? "rounded-lg bg-red-50 p-2" : ""}>
+              <label className="flex min-h-8 cursor-pointer items-center gap-2.5 text-[13px] font-medium text-gray-800">
+                <input type="checkbox" checked={privacyAgreed} onChange={(e) => setPrivacyAgreed(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
+                (필수) 개인정보 수집 및 이용 동의
+              </label>
+              <Link href="/terms?from=signup&tab=privacy" className="ml-6 text-[12px] font-semibold text-[#3182F6]">개인정보 안내 보기</Link>
+            </div>
+            <div>
+              <label className="flex min-h-8 items-center gap-2.5 text-[13px] font-medium text-gray-800">
+                <input type="checkbox" checked={publicContactConsent}
+                  disabled={phone.replace(/\D/g, "").length < 8}
+                  onChange={(e) => setPublicContactConsent(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
+                (선택) 협업 상대에게 전화번호 공개
+              </label>
+              <div className="space-y-1 pl-6 text-[12px] leading-relaxed text-gray-600">
+                <Link href="/terms?from=signup&tab=privacy" className="font-semibold text-[#3182F6]">제3자 제공 안내 보기</Link>
+                <p>실제 협업 매칭 업체와 문의 채팅 상대가 등록 번호로 전화할 수 있어요 (매칭마다 다시 묻지 않아요). 공개하지 않아도 채팅은 쓸 수 있어요.</p>
+                <p>번호를 입력했을 때만 선택할 수 있고 기본은 공개하지 않아요. 내정보수정에서 중단·재개할 수 있고, 번호를 바꾸면 다시 선택해야 해요.</p>
+              </div>
+            </div>
           </div>
         </Card>
         {error && (

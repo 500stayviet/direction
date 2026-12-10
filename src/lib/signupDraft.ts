@@ -15,7 +15,8 @@ export type SignupDraft = {
   phone: string;
   passwordHint: string;
   eventCode: string;
-  agreed: boolean;
+  termsAgreed: boolean;
+  privacyAgreed: boolean;
   usernameCheck: SignupDraftUsernameCheck;
 };
 
@@ -38,7 +39,8 @@ export function readSignupDraft(): SignupDraft | null {
       phone: String(parsed.phone ?? ""),
       passwordHint: String(parsed.passwordHint ?? ""),
       eventCode: String(parsed.eventCode ?? ""),
-      agreed: parsed.agreed === true,
+      termsAgreed: parsed.termsAgreed === true,
+      privacyAgreed: parsed.privacyAgreed === true,
       usernameCheck: parseUsernameCheck(parsed.usernameCheck),
     };
   } catch {

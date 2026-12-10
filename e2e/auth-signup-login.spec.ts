@@ -62,6 +62,10 @@ test("회원가입 약관 미동의 시 안내 모달", async ({ page }) => {
   await expect(page.getByPlaceholder("영문·숫자 4자 이상")).toBeVisible({
     timeout: 30_000,
   });
+  await page.getByPlaceholder("영문·숫자 4자 이상").fill("testconsent");
+  await page.getByPlaceholder("6자 이상").fill("test1234");
+  await page.getByPlaceholder("비밀번호 다시 입력").fill("test1234");
+  await page.getByPlaceholder("본인만 알아볼 수 있는 힌트").fill("test hint");
   await page.getByRole("button", { name: "가입하고 시작하기" }).click();
   await expect(page.getByText("약관 동의는 필수입니다.")).toBeVisible({
     timeout: 5_000,
@@ -75,12 +79,38 @@ test("회원가입 필수칸 미입력 시 라벨 옆 필수 입력", async ({ p
   await expect(page.getByPlaceholder("영문·숫자 4자 이상")).toBeVisible({
     timeout: 30_000,
   });
-  await page
-    .locator('label:has-text("동의합니다") input[type="checkbox"]')
-    .check();
+  await page.getByRole("checkbox", { name: /필수.*이용약관/ }).check();
+  await page.getByRole("checkbox", { name: /필수.*개인정보 수집/ }).check();
   await page.getByRole("button", { name: "가입하고 시작하기" }).click();
   await expect(page.getByText("필수 입력").first()).toBeVisible({
     timeout: 5_000,
   });
   await expect(page.getByText("미입력")).toHaveCount(0);
+});
+
+test("회원가입 하단 개별 동의 및 전체 동의", async ({ page }) => {
+  await prepareAppPage(page);
+  await page.goto("/signup");
+  const all = page.getByRole("checkbox", { name: "전체 동의" });
+  const terms = page.getByRole("checkbox", { name: /필수.*이용약관/ });
+  const privacy = page.getByRole("checkbox", { name: /필수.*개인정보 수집/ });
+  const contact = page.getByRole("checkbox", { name: /선택.*전화번호 공개/ });
+  await expect(all).not.toBeChecked();
+  await expect(contact).toBeDisabled();
+  await all.check();
+  await expect(terms).toBeChecked();
+  await expect(privacy).toBeChecked();
+  await expect(contact).not.toBeChecked();
+  await privacy.uncheck();
+  await expect(all).not.toBeChecked();
+  await expect(terms).toBeChecked();
+  const phone = page.getByPlaceholder("010-1234-5678");
+  await phone.fill("01000000000");
+  await expect(contact).toBeEnabled();
+  await all.check();
+  await expect(contact).toBeChecked();
+  await phone.fill("01000000001");
+  await expect(contact).not.toBeChecked();
+  await expect(all).not.toBeChecked();
+  await expect(privacy).toBeChecked();
 });
