@@ -83,7 +83,8 @@ function deadlineModalKey(userId: string) {
   return `realty_deadline_modal_${userId}_${todayISO()}`;
 }
 
-const FREE_NOTICE_HIDE_KEY = "realty_home_free_notice_hide";
+/** 이 브라우저 탭 세션에서 비로그인 안내를 확인했는지 (영구 숨김 키는 더 이상 쓰지 않는다) */
+const FREE_NOTICE_SEEN_KEY = "realty_home_free_notice_seen";
 
 export default function HomePage() {
   const user = useAuthUser();
@@ -107,7 +108,7 @@ export default function HomePage() {
         return;
       }
       try {
-        if (localStorage.getItem(FREE_NOTICE_HIDE_KEY) !== "1") {
+        if (sessionStorage.getItem(FREE_NOTICE_SEEN_KEY) !== "1") {
           setFreeNoticeOpen(true);
         }
       } catch {
@@ -135,11 +136,9 @@ export default function HomePage() {
     setDeadlineModalOpen(true);
   }, [user, customers]);
 
-  const closeFreeNotice = () => setFreeNoticeOpen(false);
-
-  const hideFreeNoticeForever = () => {
+  const closeFreeNotice = () => {
     try {
-      localStorage.setItem(FREE_NOTICE_HIDE_KEY, "1");
+      sessionStorage.setItem(FREE_NOTICE_SEEN_KEY, "1");
     } catch {
       /* ignore */
     }
@@ -335,18 +334,8 @@ export default function HomePage() {
             <br />
             서비스를 이용할 수 있습니다.
           </p>
-          <div className="mt-1 flex w-full gap-2">
-            <Button
-              variant="secondary"
-              className="min-w-0 flex-1 !bg-white !px-2 !text-[13px] !text-gray-600 ring-1 ring-inset ring-[#3182F6]/15"
-              onClick={hideFreeNoticeForever}
-            >
-              다시 보이지 않기
-            </Button>
-            <Button
-              className="min-w-0 flex-1 !text-[15px]"
-              onClick={closeFreeNotice}
-            >
+          <div className="mt-1 w-full">
+            <Button className="w-full !text-[15px]" onClick={closeFreeNotice}>
               확인
             </Button>
           </div>

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
-import { StickyActionBar } from "@/components/StickyActionBar";
 import { clearSignupDraft } from "@/lib/signupDraft";
 import {
   allSignupConsent,
@@ -146,11 +145,11 @@ export default function SignupConsentPage() {
         </div>
       </Card>
 
-      <StickyActionBar>
+      <div className="mt-3">
         <Button type="button" fullWidth size="lg" disabled={navigating} onClick={goNext}>
           다음
         </Button>
-      </StickyActionBar>
+      </div>
 
       <RequiredFieldWarnModal
         open={warnOpen}

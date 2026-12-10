@@ -948,3 +948,28 @@
 - 입력 화면 pagehide에서 formGen 증가 및 흐름 reset, AuthGate pagehide에서도 reset; persisted pageshow에서 폼/동의 초기화·/signup 복귀. 중복확인 및 가입 결과는 세대 비교로 무효화. 단위 테스트의 동일/다른 owner, pending 소진, 경로 이탈, reset 검증 확인. 기존 번호 공개 동의·약관 왕복 유지.
 - Codex 직접 재실행: 단위 1,234/1,234 통과(샌드박스 ENOMEM 후 승인 재실행), lint 오류 0/기존 경고 16, diff --check 통과, 환경 파일 제외 격리 사본 루프백 합성 설정 기본 Turbopack build 73/73 성공. 격리 production Chromium 26/26(44.4초, consent 17/no-draft 8/bfcache 1, 실패·스킵·플레이키 0). 지연 가입 성공 응답, 번호 공개 조건, 직접 진입/새 탭, 약관 복귀 등 회귀 통과. BFCache persisted=false라 실제 BFCache 복귀 미검증.
 - 승인된 격리 DB 미확인으로 auth-signup-login/account-delete 및 DB 의존 전체 E2E 미실행; 모킹/루프백만 사용하여 DB 생성· cleanup 대상 없음. 운영·실기기 미검증. main HEAD 774903f; 코드 변경, 환경 파일 열람, Claude 재호출, 커밋/푸시/배포 없음. 새 필수 결함 없음. 보고서 docs/WORK_REPORTS/2026-12-10-8-26.md.
+
+### 8-27 — 회원가입 동의 다음 버튼 및 비로그인 홈 안내 간소화 (2026-12-10, 구현 대기)
+
+**① 개요:** 회원가입 동의 화면의 다음 버튼을 매물등록 슬라이드처럼 동의 카드 직후에 배치한다. 비로그인 홈의 서비스 이용 안내는 확인 버튼 하나만 제공하고 확인한 브라우저 탭 세션에서는 반복하지 않는다.
+8-26 구현·필수 보완은 `b5a473e`로 커밋·푸시 완료 확인. 완료된 가입 로직과 기존 기능은 반복 수정하지 않는다.
+
+**② 대상 파일**
+- `src/app/signup/page.tsx`, `src/lib/stickySavePath.ts`, `src/lib/stickySavePath.test.ts`
+- `src/app/page.tsx`, `e2e/signup-consent.spec.ts`
+- 확인만: `src/components/RegistrationStepper.tsx`, `src/components/StickyActionBar.tsx`, `src/components/AppShell.tsx`, `src/app/signup/input/page.tsx`, `src/lib/signupConsentFlow.ts`, `e2e/helpers.ts`.
+
+**③ 구현 로직**
+1. `/signup`의 `StickyActionBar` 및 미사용 import를 제거한다. `Card` 직후 `<div className="mt-3">` 안에 기존 `Button`(fullWidth, size=lg, disabled=navigating, onClick=goNext, 문구 `다음`)을 배치한다. 보기 펼침/접힘에 따라 버튼도 자연스럽게 아래/위로 이동한다. `needsStickySavePadding`에서 `/signup`만 제외하고 `/signup/input` 및 나머지 경로는 그대로 둔다.
+2. 홈의 `freeNoticeOpen && !user` 모달에서 `다시 보이지 않기` 버튼 및 `hideFreeNoticeForever`를 제거하고 기존 `확인` 버튼을 전폭으로 배치한다. 문구·색상·노출 대상은 유지한다. 기존 영구 숨김 localStorage 키 `realty_home_free_notice_hide`는 더 이상 읽거나 쓰지 않는다(다른 저장값 삭제 없음). 새 세션 전용 `sessionStorage` 키 `realty_home_free_notice_seen`을 사용: 인증 확인 후 비로그인이고 해당 세션에서 확인하지 않은 경우에만 표시, `closeFreeNotice`에서 확인/기존 닫기 경로 모두 같은 키를 기록하고 닫는다. 같은 탭 세션에서 재방문·새로고침해도 반복 표시하지 않는다. 새 독립 브라우저 탭/세션에서 다시 표시 가능. 저장소 접근 실패에도 확인·닫기 동작은 정상이어야 한다. 로그인 시 안내는 표시하지 않는다.
+3. `e2e/signup-consent.spec.ts`의 기존 홈 진입 테스트에서 폐지된 버튼 대신 안내 모달의 `확인`을 사용한다. 같은 세션 홈 재진입·새로고침 미표시, 별도 브라우저 컨텍스트 최초 방문 표시, 기존 영구 숨김 키 영향 없음, 단일 버튼, 동의 카드 아래 다음 버튼(고정 아님), 상세 펼침/접힘에 따른 버튼 위치 변화, 필수 미동의 차단과 정상 진행을 검증한다. `stickySavePath.test.ts`에 `/signup` false, `/signup/input` true 회귀 추가.
+
+**④ 변경 금지:** 가입 동의 항목/선택 정책, 8-26 인계·입력 초기화·약관 복귀·전화번호 동의·늦은 응답 가드, 입력 단계의 고정 가입 버튼, 로그인 사용자 기능 소개 모달(일주일 숨김), `RequireAuthModal`, 공통 StickyActionBar/RegistrationStepper/AppShell, API·SQL·환경 파일은 변경하지 않는다. 구현 전에 Next 16 관련 로컬 문서 확인. 운영 DB·커밋·푸시는 별도 요청 전 금지.
+
+**⑤ 완료 기준:** Codex가 전체 `npm run test:unit`, `npm run lint`, `npm run build`, 환경 파일 제외 격리 production E2E(`signup-consent`, `signup-no-draft`, `signup-bfcache`) 및 320/430px 화면의 버튼 위치·접힘/펼침·스크롤·단일 확인·세션 재방문·로그인 상태 미노출을 확인한다. 로그인 확인은 모킹/기존 격리 환경만 사용하며 운영 DB에는 접근하지 않는다. 실제 DB/BFCache/실기기 미검증은 명시한다. 통과 후 완료 보고 및 클리어 가능. Claude는 이 단계만 구현하고 필요한 관련 테스트 작성/실행 후 Codex 검증에 인계한다.
+
+**8-27 Codex 완료 검증 (2026-12-10, 모바일 중계): 8-27 완료·커밋 가능**
+- 코드 및 호출부 검수: 동의 카드 직후 비고정 다음 버튼, /signup만 sticky 여백 제외, 입력 CTA 유지. 홈 확인 전폭 단일 버튼, 세션 키 기록, 영구 키 미사용, 인증 확인 및 !user 표시 가드 확인. Codex 소스·테스트 수정 없음.
+- 직접 검증: 단위 1,235/1,235 통과(샌드박스 ENOMEM 후 승인 재실행), lint 오류 0/기존 경고 16, diff --check 통과. 환경 파일 없는 격리 사본 src/public 해시 및 대상 spec/helper 해시 일치 확인 후 기본 Turbopack build 73/73 통과(상위 경로 권한 오류 후 승인 재실행).
+- 격리 production Chromium 29/29(51.2초, consent 20/no-draft 8/bfcache 1, 실패/스킵/플레이키 0). Windows 예약 포트 EACCES 후 다른 포트 재실행 성공. 320/430px 위치·펼침/접힘·가로 넘침·진행, 홈 단일 확인·동일 세션 재방문/새로고침·독립 컨텍스트 재표시·영구 키 무영향 통과. 로그인 상태 미노출은 소스 가드 확인만 완료, 브라우저 미검증. 실제 BFCache persisted=false, 운영 DB/실기기 및 별도 스크롤 동작 미검증.
+- 루프백 합성 환경/가입 API 모킹으로 DB 생성·정리 대상 없음. main HEAD b5a473e, Codex 환경 파일 열람·Claude 재호출·커밋/푸시/배포 없음. 보고서 docs/WORK_REPORTS/2026-12-10-8-27.md. 세션 클리어 가능.

@@ -37,7 +37,7 @@ async function mockCheckUsername(page: Page) {
 test("홈의 가입 링크 → 첫 화면에는 입력 필드가 없고 필수 미동의는 차단", async ({ page }) => {
   await prepareAppPage(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "다시 보이지 않기", exact: true }).click();
+  await page.getByRole("button", { name: "확인", exact: true }).click();
   await page.getByRole("link", { name: "회원가입" }).first().click();
   await expect(page).toHaveURL(/\/signup$/);
   await expect(all(page)).toBeVisible({ timeout: 30_000 });
@@ -201,3 +201,61 @@ test("새 탭에서 입력 URL 직접 접근은 동의 단계로 이동", async 
   await expect(tab).toHaveURL(/\/signup$/);
   await expect(tab.getByPlaceholder("영문·숫자 4자 이상")).toHaveCount(0);
 });
+
+test("비로그인 홈 안내: 확인 버튼 하나, 같은 세션 재방문·새로고침 미표시, 새 세션 재표시, 영구 숨김 키 무영향", async ({ page, browser }) => {
+  await prepareAppPage(page);
+  // 예전 영구 숨김 키가 있어도 더 이상 영향을 주지 않는다
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("realty_home_free_notice_hide", "1");
+    } catch {
+      /* ignore */
+    }
+  });
+  await page.goto("/");
+  const notice = page.getByText("서비스를 이용할 수 있습니다.");
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "다시 보이지 않기" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "확인", exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "확인", exact: true }).click();
+  await expect(notice).toBeHidden();
+  await page.reload();
+  await page.waitForTimeout(1500);
+  await expect(notice).toBeHidden();
+  await page.goto("/login");
+  await page.goto("/");
+  await page.waitForTimeout(1500);
+  await expect(notice).toBeHidden();
+
+  const ctx = await browser.newContext();
+  const fresh = await ctx.newPage();
+  await prepareAppPage(fresh);
+  await fresh.goto("/");
+  await expect(fresh.getByText("서비스를 이용할 수 있습니다.")).toBeVisible({ timeout: 30_000 });
+  await ctx.close();
+});
+
+for (const width of [320, 430]) {
+  test(`${width}px: 다음 버튼은 동의 카드 바로 아래(고정 아님)이며 펼침에 따라 이동`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await prepareAppPage(page);
+    await page.goto("/signup");
+    await expect(all(page)).toBeVisible({ timeout: 30_000 });
+    const next = page.getByRole("button", { name: "다음", exact: true });
+    const pos = await next.evaluate((el) => getComputedStyle(el.parentElement as HTMLElement).position);
+    expect(pos).not.toBe("fixed");
+    const before = (await next.boundingBox())!;
+    const cardBottom = (await page.getByRole("checkbox", { name: /선택.*전화번호 공개/ }).boundingBox())!;
+    expect(before.y).toBeGreaterThan(cardBottom.y);
+    await page.getByRole("button", { name: "전화번호 공개 안내 보기" }).click();
+    const after = (await next.boundingBox())!;
+    expect(after.y).toBeGreaterThan(before.y);
+    await page.getByRole("button", { name: "전화번호 공개 안내 보기" }).click();
+    const back = (await next.boundingBox())!;
+    expect(Math.abs(back.y - before.y)).toBeLessThan(2);
+    await terms(page).check();
+    await privacy(page).check();
+    await next.click();
+    await expect(page).toHaveURL(/\/signup\/input/);
+  });
+}
