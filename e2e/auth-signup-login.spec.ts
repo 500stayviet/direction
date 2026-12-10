@@ -102,9 +102,9 @@ test("회원가입 1단계 개별 동의 및 전체 동의", async ({ page }) =>
   const contactDetails = page.getByRole("button", { name: "전화번호 공개 안내 보기" });
   await expect(contactDetails).toHaveAttribute("aria-expanded", "false");
   await contactDetails.click();
-  await expect(page.getByText(/공개하지 않아도 채팅은 쓸 수 있어요/)).toBeVisible();
+  await expect(page.getByText(/동의하지 않아도 가입·채팅 등 다른 기능은 그대로/)).toBeVisible();
   await contactDetails.click();
-  await expect(page.getByText(/공개하지 않아도 채팅은 쓸 수 있어요/)).toHaveCount(0);
+  await expect(page.getByText(/동의하지 않아도 가입·채팅 등 다른 기능은 그대로/)).toHaveCount(0);
   await all.check();
   await expect(terms).toBeChecked();
   await expect(privacy).toBeChecked();
@@ -114,19 +114,12 @@ test("회원가입 1단계 개별 동의 및 전체 동의", async ({ page }) =>
   await expect(terms).toBeChecked();
 });
 
-test("회원가입 2단계: 사전 선택만으로 공개 동의되지 않고 번호 변경 시 해제", async ({ page }) => {
+test("회원가입 2단계: 공개 동의는 1단계에서 한 번만, 입력 화면에 중복 체크 없음", async ({ page }) => {
   await prepareAppPage(page);
   await page.goto("/signup");
   await page.getByRole("checkbox", { name: "전체 동의" }).check();
   await page.getByRole("button", { name: "다음", exact: true }).click();
   await expect(page).toHaveURL(/\/signup\/input/);
-  const contact = page.getByRole("checkbox", { name: /선택.*전화번호 공개/ });
-  const phone = page.getByPlaceholder("010-1234-5678");
-  await expect(contact).not.toBeChecked();
-  await phone.fill("01000000000");
-  await expect(contact).not.toBeChecked();
-  await expect(page.getByText(/앞 단계에서 공개 의향을 선택하셨어요/)).toBeVisible();
-  await contact.check();
-  await phone.fill("01000000001");
-  await expect(contact).not.toBeChecked();
+  await expect(page.getByPlaceholder("010-1234-5678")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /전화번호 공개/ })).toHaveCount(0);
 });

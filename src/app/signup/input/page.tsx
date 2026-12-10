@@ -11,6 +11,7 @@ import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { registerUser } from "@/lib/auth";
 import { clearSignupDraft } from "@/lib/signupDraft";
+import { normalizePublicPhone } from "@/lib/publicContact";
 import {
   canProceedSignupConsent,
   consumeSignupHandoff,
@@ -50,10 +51,8 @@ export default function SignupInputPage() {
   const [consent, setConsent] = useState<SignupConsent | null>(null);
   const agreed = consent !== null && canProceedSignupConsent(consent);
   /** 선택 동의(기본 OFF) — 저장·복원하지 않고 매번 직접 선택한다 */
-  const [publicContactConsent, setPublicContactConsent] = useState(false);
   /** 브라우저 history/BFCache가 되살린 폼 값을 버리기 위해 폼을 재마운트하는 키 */
   const [formKey, setFormKey] = useState(0);
-  const canSharePhone = phone.replace(/\D/g, "").length >= 8;
   const [error, setError] = useState("");
   const [usernameCheck, setUsernameCheck] = useState<UsernameCheck>({
     status: "idle",
@@ -114,7 +113,6 @@ export default function SignupInputPage() {
       setPhone("");
       setPasswordHint("");
       setEventCode("");
-      setPublicContactConsent(false);
       setUsernameCheck({ status: "idle" });
       setError("");
       setValidationActive(false);
@@ -239,11 +237,6 @@ export default function SignupInputPage() {
       showFieldWarn(field, getSignupFieldMessage(field, signupInput));
       return;
     }
-    if (publicContactConsent && !canSharePhone) {
-      setError("전화번호 공개에 동의하려면 전화번호를 입력하거나 공개 동의를 해제해 주세요.");
-      return;
-    }
-
     const normalized = normalizeUsername(username);
     const dupOk =
       usernameCheck.status === "ok" &&
@@ -263,8 +256,9 @@ export default function SignupInputPage() {
     setLoading(true);
     const gen = formGen.current;
     try {
+      // 공개 동의는 1단계에서 한 번만 받는다. 최종 입력 번호가 유효할 때만 true 로 보낸다(번호가 없으면 비공개로 가입).
       const wantsPublicContact =
-        publicContactConsent && phone.replace(/\D/g, "").length >= 8;
+        consent?.contactIntent === true && normalizePublicPhone(phone) !== null;
       const result = await registerUser({
         shopName,
         name,
@@ -464,28 +458,11 @@ export default function SignupInputPage() {
             label="전화번호 (선택)"
             value={phone}
             onChange={(v) => {
-              // 동의는 체크 당시의 번호에만 해당한다 — 번호를 바꾸면 다시 선택하게 한다
-              if (v.replace(/\D/g, "") !== phone.replace(/\D/g, "")) setPublicContactConsent(false);
               setPhone(v);
             }}
             hint=""
             filledVariant="plain"
           />
-          <div>
-            <label className="flex min-h-8 items-center gap-2 text-[12px] font-medium leading-snug text-gray-800">
-              <input type="checkbox" checked={publicContactConsent} disabled={!canSharePhone}
-                onChange={(e) => setPublicContactConsent(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
-              (선택) 협업 상대에게 전화번호 공개
-            </label>
-            {consent.contactIntent && !publicContactConsent && canSharePhone && (
-              <p className="pl-6 text-[12px] text-gray-600">앞 단계에서 공개 의향을 선택하셨어요. 위 번호로 공개하려면 직접 체크해 주세요.</p>
-            )}
-            {publicContactConsent && !canSharePhone && <p className="pl-6 text-[12px] text-gray-600">공개할 전화번호를 입력하거나 동의를 해제해 주세요.</p>}
-            <div className="space-y-1 pb-1 pl-6 text-[12px] leading-relaxed text-gray-600">
-              <p>실제 협업 매칭 업체와 문의 채팅 상대가 등록 번호로 전화할 수 있어요 (매칭마다 다시 묻지 않아요). 공개하지 않아도 채팅은 쓸 수 있어요.</p>
-              <p>기본은 공개하지 않아요. 공개 동의 시 번호 입력이 필요해요. 내정보수정에서 중단·재개할 수 있고, 등록할 번호를 변경하면 다시 선택해야 해요.</p>
-            </div>
-          </div>
           <div className="overflow-hidden rounded-xl border border-dashed border-gray-200 bg-gray-50/80">
             <button
               type="button"

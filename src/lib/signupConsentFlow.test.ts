@@ -44,7 +44,7 @@ test("인계는 입력 경로에서 유지되고(재실행 안전) 떠나면 무
   assert.equal(takeSignupConsentRoundTrip(), null);
 });
 
-test("사전 선택은 공개 의향일 뿐 인계 값에 실제 공개 동의가 없다", () => {
+test("1단계 공개 동의(contactIntent)만 인계되고 공개 동의 필드가 따로 없다(번호 유효성은 제출 시 판단)", () => {
   assert.equal(issueSignupHandoff({ ...ok, contactIntent: true }), true);
   const h = consumeSignupHandoff("m1");
   assert.ok(h && !("publicContactConsent" in h));

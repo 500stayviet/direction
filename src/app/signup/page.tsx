@@ -22,7 +22,7 @@ export default function SignupConsentPage() {
   const router = useRouter();
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [privacyAgreed, setPrivacyAgreed] = useState(false);
-  /** 선택 동의(기본 OFF) — 공개 의향만 인계하고, 실제 동의는 입력 단계에서 번호와 함께 다시 체크한다 */
+  /** 선택 동의(기본 OFF) — 가입 시 입력하는 등록 전화번호를 협업 상대에게 공개하는 명시적 1회 동의 */
   const [contactIntent, setContactIntent] = useState(false);
   const [agreementDetails, setAgreementDetails] = useState<"terms" | "contact" | null>(null);
   const [warnOpen, setWarnOpen] = useState(false);
@@ -134,11 +134,14 @@ export default function SignupConsentPage() {
               </label>
               <button type="button" aria-expanded={agreementDetails === "contact"} onClick={() => setAgreementDetails(agreementDetails === "contact" ? null : "contact")} aria-label="전화번호 공개 안내 보기" className="shrink-0 py-2 text-[12px] font-semibold text-[#3182F6]">보기</button>
             </div>
+            <p className="pl-6 text-[11px] leading-snug text-gray-500">다음 화면에서 입력하는 가입 전화번호에 적용돼요. 번호를 입력하지 않으면 공개되지 않아요.</p>
             {agreementDetails === "contact" && (
               <div className="space-y-1 pb-2 pl-6 text-[12px] leading-relaxed text-gray-600">
+                <p><strong>목적·대상:</strong> 실제 외부 협업 매칭 결과에 나타난 업체와 문의 채팅 상대 업체가 전화 연결(협업 연락)을 위해 사용해요 (매칭마다 다시 묻지 않아요).</p>
+                <p><strong>제공 항목:</strong> 계정에 등록한 전화번호 하나예요. 고객·임대인 연락처, 이름, 상세 주소는 제공하지 않아요.</p>
+                <p><strong>기간·철회:</strong> 동의한 동안 제공되며, 내정보수정에서 언제든 중단·재개할 수 있어요. 가입 후 번호를 바꾸거나 삭제하면 동의가 해제돼요.</p>
+                <p><strong>거부해도 괜찮아요:</strong> 동의하지 않아도 가입·채팅 등 다른 기능은 그대로 쓸 수 있고 전화 연결만 제한돼요. 이미 상대가 확인한 번호를 운영자가 회수하는 것은 보장할 수 없어요.</p>
                 <Link href="/terms?from=signup&tab=privacy" className="font-semibold text-[#3182F6]" {...linkProps}>제3자 제공 안내 보기</Link>
-                <p>실제 협업 매칭 업체와 문의 채팅 상대가 등록 번호로 전화할 수 있어요 (매칭마다 다시 묻지 않아요). 공개하지 않아도 채팅은 쓸 수 있어요.</p>
-                <p>기본은 공개하지 않아요. 전화번호는 다음 단계에서 입력하며, 공개하려면 그곳에서 번호와 함께 한 번 더 선택해야 해요.</p>
               </div>
             )}
           </div>

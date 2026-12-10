@@ -10,7 +10,7 @@
 export type SignupConsent = {
   terms: boolean;
   privacy: boolean;
-  /** 선택: 전화번호 공개 "의향" — 실제 공개 동의는 입력 단계에서 번호와 함께 다시 체크한다 */
+  /** 선택: 전화번호 공개 명시적 동의(1단계에서 한 번만 받음). 입력 단계에서는 다시 묻지 않고, 최종 번호가 유효할 때만 가입 요청에 true 로 반영한다 */
   contactIntent: boolean;
 };
 

@@ -973,3 +973,24 @@
 - 직접 검증: 단위 1,235/1,235 통과(샌드박스 ENOMEM 후 승인 재실행), lint 오류 0/기존 경고 16, diff --check 통과. 환경 파일 없는 격리 사본 src/public 해시 및 대상 spec/helper 해시 일치 확인 후 기본 Turbopack build 73/73 통과(상위 경로 권한 오류 후 승인 재실행).
 - 격리 production Chromium 29/29(51.2초, consent 20/no-draft 8/bfcache 1, 실패/스킵/플레이키 0). Windows 예약 포트 EACCES 후 다른 포트 재실행 성공. 320/430px 위치·펼침/접힘·가로 넘침·진행, 홈 단일 확인·동일 세션 재방문/새로고침·독립 컨텍스트 재표시·영구 키 무영향 통과. 로그인 상태 미노출은 소스 가드 확인만 완료, 브라우저 미검증. 실제 BFCache persisted=false, 운영 DB/실기기 및 별도 스크롤 동작 미검증.
 - 루프백 합성 환경/가입 API 모킹으로 DB 생성·정리 대상 없음. main HEAD b5a473e, Codex 환경 파일 열람·Claude 재호출·커밋/푸시/배포 없음. 보고서 docs/WORK_REPORTS/2026-12-10-8-27.md. 세션 클리어 가능.
+
+### 8-28 — 회원가입 전화번호 공개 동의 1회로 통합 (2026-12-10, 완료 검증 통과·커밋 대기)
+
+**① 개요:** 8-26의 전화번호 공개 의향→입력 단계 재체크 정책을 사용자 요청에 따라 명시적 1회 선택 동의로 변경한다. 회원가입 동의 화면에서만 선택하고, 가입 입력 화면에서는 전화번호만 입력한다. 8-27은 `a80ca4b` 커밋·푸시 완료로 재작업하지 않는다.
+
+**② 대상 파일**
+- `src/app/signup/page.tsx`, `src/app/signup/input/page.tsx`, `src/lib/signupConsentFlow.ts`, `src/lib/signupConsentFlow.test.ts`, `src/lib/publicContact.test.ts`.
+- `e2e/signup-consent.spec.ts`, `e2e/signup-no-draft.spec.ts`, `e2e/auth-signup-login.spec.ts` (기존 두 번째 체크를 전제로 한 시나리오 갱신).
+- 확인만: `src/app/api/auth/register/route.ts`, `src/lib/auth.ts`, `src/lib/publicContact.ts`, `src/lib/format.ts`, `src/components/PhoneInput.tsx`, `src/app/account/edit/page.tsx`, `src/app/terms/page.tsx`, `src/lib/signupDraft.test.ts`, `e2e/helpers.ts`, `e2e/signup-bfcache.spec.ts`.
+
+**③ 구현 로직**
+1. `/signup`의 선택 전화번호 공개 체크(기본 OFF, 전체 동의 포함, 필수 두 항목만으로 다음 가능)를 유지한다. 가입 시 최종 입력한 등록 전화번호에 적용하는 명시적 선택 동의임을 체크 옆 짧은 문구로 알리고, `보기`에 목적·제공 대상·항목·기간·거부 및 철회·미동의 시 전화 연결만 제한·이미 제공된 번호 회수 불가를 쉽게 확인할 수 있게 한다(현행 약관과 정합성 유지). 기존 '입력 화면에서 한 번 더 선택' 표현 제거. 전화번호 미등록 시 비공개이며 가입 가능함도 안내한다. 항상 공개·기본 체크 정책이 아니다.
+2. `signupConsentFlow.ts`의 기존 `contactIntent` 필드를 1단계 명시 동의값으로 해석하도록 주석과 테스트를 갱신한다(불필요한 이름 변경 금지). 메모리 전용 1회 인계, owner 경계, 약관 왕복, 새로고침/직접 진입/새 탭/이탈/BFCache 리셋은 그대로 유지한다.
+3. `/signup/input`의 중복 공개 동의 체크박스 및 관련 안내 블록·독립 상태/초기화/번호변경 시 해당 상태 해제·재체크 요구를 제거한다. 가입 입력란의 전화번호는 여전히 선택이다. 제출 시 유효한 인계의 `consent.contactIntent === true`와 최종 입력 번호 유효 조건(서버 `normalizePublicPhone`과 같은 8~11자리 숫자 기준, PhoneInput의 정규화 확인)이 모두 맞을 때만 `registerUser`에 `publicContactConsent: true`를 보낸다. 번호를 입력하지 않았거나 유효하지 않다면 공개 동의 false로 보내고 기존 일반 가입 검증에 따라 가입 가능하게 한다. 번호 수정은 가입 전까지 최종 제출 번호에 반영한다. 가입 후의 번호 변경/삭제 시 기존 DB 동의 무효화는 유지한다. true 요청의 서버 저장 실패 시 기존 `contact=off` 안내 유지. 인계 없는 진입/이탈 이후 응답은 기존 가드 유지.
+4. 기존 소스 계약/동작 테스트 중 입장 후 재체크/비활성/번호 변경 시 입력 단계 체크 해제 조건만 새 정책으로 갱신한다. E2E 요청 body에서 1단계 선택+정상 번호 true, 미선택+번호 false, 선택+번호 없음/미달 false, 선택 후 번호 수정 시 최종 번호+true, 선택 후 번호 삭제 false, 저장 실패 안내, 입력 단계 선택 체크 0개, 필수 두 항목만 가입 가능, 새로고침/복귀 시 이전 동의 폐기 및 늦은 응답 회귀를 확인한다. 이미 통과한 무관 테스트 삭제 금지.
+
+**④ 변경 금지:** API/RPC/SQL/환경 파일, 공개 대상 및 정보 범위·기본 비공개·가입 이후 번호 변경 시 재동의·철회, 이용약관 본문, 가입 입력 초안 미저장, 8-26 흐름 경계, 8-27 다음 버튼/홈 안내, 다른 기능은 유지한다. 새로운 법률 정책이나 실제 운영 DB 적용은 하지 않는다. Next 16 로컬 문서 확인 후 구현. 커밋·푸시는 별도 사용자 승인 전 금지.
+
+**⑤ 완료 기준:** Codex 전체 단위 테스트/lint/build, 환경 파일 제외 격리 production Chromium(`signup-consent`, `signup-no-draft`, `signup-bfcache` 및 관련 모킹 테스트), 320/430px에서 동의 1회·상세 안내·가입 입력 화면 중복 체크 없음·요청 body 및 기존 가드 검증. 실제 운영 DB/실기기/BFCache 미검증은 명시. Claude는 이 단계만 구현하고 필요한 테스트 코드 작성 후 Codex에 검증 인계한다.
+
+**Codex 완료 검증 (2026-12-10): 8-28 완료·커밋 가능.** 전체 단위 1,235/1,235, lint 오류 0·기존 경고 16, 격리 Turbopack build 73/73, production Chromium 34/34(45.6초; consent 21/no-draft 8/bfcache 1/auth 가입 UI 4) 통과. 제거된 체크박스를 조회하던 E2E 기대값 2곳만 Codex가 `toHaveCount(0)`으로 수정; 제품 코드 수정 없음. 실제 DB 연동 auth 2건 제외, BFCache persisted=false, 운영 DB·실기기 미검증. 합성 루프백 환경 및 API 모킹으로 DB 정리 대상 없음. main HEAD a80ca4b, 커밋·푸시·배포 없음. 세션 클리어 가능. 상세: `docs/WORK_REPORTS/2026-12-10-8-28.md`.

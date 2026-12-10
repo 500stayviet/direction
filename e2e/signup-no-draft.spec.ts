@@ -28,7 +28,7 @@ async function expectEmptyInputs(page: Page) {
   for (const ph of ["예: 천호동", "홍길동", "영문·숫자 4자 이상", "6자 이상", "비밀번호 다시 입력", "본인만 알아볼 수 있는 힌트", PHONE]) {
     await expect(page.getByPlaceholder(ph)).toHaveValue("");
   }
-  await expect(page.getByRole("checkbox", { name: /선택.*전화번호 공개/ })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /선택.*전화번호 공개/ })).toHaveCount(0);
   await expect(page.getByText("사용 가능한 아이디")).toHaveCount(0);
 }
 
@@ -148,19 +148,15 @@ test("입력 화면을 떠난 뒤 늦게 도착한 가입 성공 응답은 화�
   await expect(terms(page)).not.toBeChecked();
 });
 
-test("번호 입력 전에는 공개 동의를 체크할 수 없다", async ({ page }) => {
+test("입력 단계에는 공개 동의 체크가 없고 1단계 선택은 이탈 시 폐기", async ({ page }) => {
   await prepareAppPage(page);
   await page.goto("/signup");
   await page.getByRole("checkbox", { name: "전체 동의" }).check();
   await page.getByRole("button", { name: "다음", exact: true }).click();
-  const contact = page.getByRole("checkbox", { name: /선택.*전화번호 공개/ });
-  await expect(contact).toBeDisabled();
-  await page.getByPlaceholder(PHONE).fill("01000000000");
-  await expect(contact).toBeEnabled();
-  await contact.check();
-  await page.getByPlaceholder(PHONE).fill("");
-  await expect(contact).not.toBeChecked();
-  await expect(contact).toBeDisabled();
+  await expect(page.getByPlaceholder(PHONE)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await page.goBack();
+  await expectConsentStepReset(page);
 });
 
 test("입력 단계 320/430px: 가로 넘침 없음, 가입 버튼 노출", async ({ page }) => {
@@ -186,9 +182,12 @@ test("공개 저장 실패 시 contact=off 안내로 이동", async ({ page }) =
     })
   );
   await page.goto("/signup");
-  await proceedSignupConsent(page);
-  await fillInputs(page);
+  await page.getByRole("checkbox", { name: /필수.*이용약관/ }).check();
+  await page.getByRole("checkbox", { name: /필수.*개인정보 수집/ }).check();
   await page.getByRole("checkbox", { name: /선택.*전화번호 공개/ }).check();
+  await page.getByRole("button", { name: "다음", exact: true }).click();
+  await expect(page.getByPlaceholder("영문·숫자 4자 이상")).toBeVisible({ timeout: 30_000 });
+  await fillInputs(page);
   await page.getByRole("button", { name: "중복확인" }).click();
   await expect(page.getByText("사용 가능한 아이디")).toBeVisible();
   await page.getByRole("button", { name: "가입하고 시작하기" }).click();

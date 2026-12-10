@@ -52,7 +52,7 @@ test("선택 동의를 거부해도 필수만으로 가입 입력 단계로 진�
   await prepareAppPage(page);
   await page.goto("/signup");
   await proceedSignupConsent(page);
-  await expect(contact(page)).not.toBeChecked();
+  await expect(contact(page)).toHaveCount(0);
 });
 
 for (const tab of TERMS_TABS) {
@@ -118,7 +118,7 @@ test("/signup/input 직접 진입·새로고침·뒤로/앞으로는 동의 단�
   await expect(page.getByPlaceholder("영문·숫자 4자 이상")).toHaveCount(0);
 });
 
-test("공개 동의 payload: 번호 없음·사전 선택만·실제 체크·번호 변경", async ({ page }) => {
+test("공개 동의 payload: 1단계 한 번만 선택, 최종 번호가 유효할 때만 true", async ({ page }) => {
   await prepareAppPage(page);
   await mockCheckUsername(page);
   const bodies: Record<string, unknown>[] = [];
@@ -129,12 +129,14 @@ test("공개 동의 payload: 번호 없음·사전 선택만·실제 체크·번
     });
   });
 
-  const run = async (opts: { intent: boolean; phone?: string; check?: boolean; change?: string }) => {
+  const run = async (opts: { intent: boolean; phone?: string; finalPhone?: string }) => {
     await page.goto("/signup");
     await terms(page).check();
     await privacy(page).check();
     if (opts.intent) await contact(page).check();
     await page.getByRole("button", { name: "다음", exact: true }).click();
+    // 입력 단계에는 공개 동의 체크가 없다
+    await expect(page.getByRole("checkbox", { name: /전화번호 공개/ })).toHaveCount(0);
     await page.getByPlaceholder("영문·숫자 4자 이상").fill("consentuser1");
     await page.getByRole("button", { name: "중복확인" }).click();
     await expect(page.getByText("사용 가능한 아이디")).toBeVisible();
@@ -142,18 +144,32 @@ test("공개 동의 payload: 번호 없음·사전 선택만·실제 체크·번
     await page.getByPlaceholder("비밀번호 다시 입력").fill("consentpass1");
     await page.getByPlaceholder("본인만 알아볼 수 있는 힌트").fill("hint");
     if (opts.phone) await page.getByPlaceholder(PHONE).fill(opts.phone);
-    if (opts.check) await contact(page).check();
-    if (opts.change) await page.getByPlaceholder(PHONE).fill(opts.change);
+    if (opts.finalPhone !== undefined) await page.getByPlaceholder(PHONE).fill(opts.finalPhone);
     await page.getByRole("button", { name: "가입하고 시작하기" }).click();
     await expect(page).toHaveURL(/\/login/);
   };
 
-  await run({ intent: false });
-  await run({ intent: true, phone: "01000000000" });
-  await run({ intent: true, phone: "01000000000", check: true });
-  await run({ intent: true, phone: "01000000000", check: true, change: "01000000001" });
-  expect(bodies).toHaveLength(4);
-  expect(bodies.map((b) => b.publicContactConsent === true)).toEqual([false, false, true, false]);
+  await run({ intent: true, phone: "01000000000" }); // 선택+정상 번호 → true
+  await run({ intent: false, phone: "01000000000" }); // 미선택+번호 → false
+  await run({ intent: true }); // 선택+번호 없음 → false
+  await run({ intent: true, phone: "0100" }); // 선택+미달 번호 → false
+  await run({ intent: true, phone: "01000000000", finalPhone: "01099998888" }); // 번호 수정 → 최종 번호
+  await run({ intent: true, phone: "01000000000", finalPhone: "" }); // 번호 삭제 → false
+  expect(bodies).toHaveLength(6);
+  expect(bodies.map((b) => b.publicContactConsent === true)).toEqual([true, false, false, false, true, false]);
+  expect(bodies[0].phone).toBe("010-0000-0000");
+  expect(String(bodies[4].phone).replace(/\D/g, "")).toBe("01099998888");
+});
+
+test("동의 화면 보기: 목적·대상·항목·기간·거부·회수 불가 안내", async ({ page }) => {
+  await prepareAppPage(page);
+  await page.goto("/signup");
+  await expect(all(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/다음 화면에서 입력하는 가입 전화번호에 적용돼요/)).toBeVisible();
+  await page.getByRole("button", { name: "전화번호 공개 안내 보기" }).click();
+  for (const re of [/목적·대상/, /제공 항목/, /기간·철회/, /동의하지 않아도 가입·채팅/, /회수하는 것은 보장할 수 없어요/]) {
+    await expect(page.getByText(re)).toBeVisible();
+  }
 });
 
 for (const width of [320, 430]) {
