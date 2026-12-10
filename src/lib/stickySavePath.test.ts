@@ -27,7 +27,7 @@ describe("needsStickySavePadding", () => {
   });
 
   it("목록·기타 고정 CTA 경로는 기존대로 여백을 쓴다", () => {
-    for (const p of ["/customers", "/properties", "/signup", "/schedules/new", "/navi", "/account/edit"]) {
+    for (const p of ["/customers", "/properties", "/signup", "/signup/input", "/schedules/new", "/navi", "/account/edit"]) {
       assert.equal(needsStickySavePadding(p, true), true, p);
     }
     assert.equal(needsStickySavePadding("/", true), false);

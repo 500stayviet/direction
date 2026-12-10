@@ -286,13 +286,16 @@ test("가입·화면·약관: 별도 번호 입력 없이 등록 번호 하나�
   assert.match(register, /body\.publicContactConsent === true/);
   assert.match(register, /save_profile_public_contact/);
   assert.match(register, /p_expected_version: 0/);
-  const signup = readFileSync("src/app/signup/page.tsx", "utf8");
+  const signup = readFileSync("src/app/signup/input/page.tsx", "utf8");
+  const consentStep = readFileSync("src/app/signup/page.tsx", "utf8");
   assert.match(signup, /useState\(false\)/); // 기본 OFF
   assert.match(signup, /\(선택\) 협업 상대에게 전화번호 공개/);
-  assert.ok(!/publicContactConsent[^;\n]*writeSignupDraft/.test(signup));
-  assert.match(signup, /const agreed = termsAgreed && privacyAgreed/);
-  assert.match(signup, /setPublicContactConsent\(checked\)/);
-  assert.ok(signup.indexOf('ref={setFieldRef("agreed")}') > signup.indexOf('label="전화번호 (선택)"'));
+  assert.match(consentStep, /\(선택\) 협업 상대에게 전화번호 공개/);
+  assert.ok(!/writeSignupDraft/.test(signup));
+  assert.match(signup, /canProceedSignupConsent\(consent\)/);
+  // 1단계 선택은 의향만 인계 — 실제 동의는 입력 단계에서 번호 입력 후 직접 체크
+  assert.ok(!/setPublicContactConsent\(consent/.test(signup));
+  assert.ok(signup.indexOf("(선택) 협업 상대에게 전화번호 공개") > signup.indexOf('label="전화번호 (선택)"'));
   const edit = readFileSync("src/app/account/edit/page.tsx", "utf8");
   assert.ok(!/업무용 전화번호|savePublicContactPhone|번호 저장|번호 삭제/.test(edit));
   assert.match(edit, /협력업체에 내 전화번호 공개/);
@@ -317,7 +320,7 @@ test("8-21-4 보완: SQL 번호 정규화는 TS 와 같은 기준(숫자·하이
 });
 
 test("8-21-4 보완: 가입 화면은 번호 변경 시 동의를 해제하고 동의 저장 실패를 알린다", () => {
-  const signup = readFileSync("src/app/signup/page.tsx", "utf8");
+  const signup = readFileSync("src/app/signup/input/page.tsx", "utf8");
   assert.match(signup, /setPublicContactConsent\(false\)/);
   assert.match(signup, /if \(publicContactConsent && !canSharePhone\)/);
   assert.match(signup, /wantsPublicContact && !result\.publicContactSaved/);
@@ -329,7 +332,7 @@ test("8-21-4 보완: 가입 화면은 번호 변경 시 동의를 해제하고 �
 });
 
 test("8-22-2: 가입·내정보수정·약관 안내가 실제 동작(명시 동의·즉시 전화·중단 가능)과 일치한다", () => {
-  const signup = readFileSync("src/app/signup/page.tsx", "utf8");
+  const signup = readFileSync("src/app/signup/input/page.tsx", "utf8");
   assert.match(signup, /매칭마다 다시 묻지 않아요/);
   assert.match(signup, /공개하지 않아도 채팅은 쓸 수 있어요/);
   assert.match(signup, /기본은 공개하지 않아요/);

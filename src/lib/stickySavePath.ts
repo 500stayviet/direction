@@ -12,6 +12,7 @@ export function needsStickySavePadding(
   if (isNewRegistration) return !useStepRegistration;
   return (
     pathname === "/signup" ||
+    pathname === "/signup/input" ||
     pathname === "/schedules/new" ||
     pathname === "/customers" ||
     pathname === "/properties" ||

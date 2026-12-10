@@ -75,8 +75,20 @@ export async function fillSignupForm(page: Page, user: TestUser) {
   await page
     .getByPlaceholder("본인만 알아볼 수 있는 힌트")
     .fill(user.passwordHint);
+}
+
+/** 가입 1단계(/signup): 필수 동의 두 개를 실제로 체크하고 다음 → 입력 화면(/signup/input) 확인 */
+export async function proceedSignupConsent(page: Page) {
+  await expect(page.getByRole("checkbox", { name: "전체 동의" })).toBeVisible({
+    timeout: 30_000,
+  });
   await page.getByRole("checkbox", { name: /필수.*이용약관/ }).check();
   await page.getByRole("checkbox", { name: /필수.*개인정보 수집/ }).check();
+  await page.getByRole("button", { name: "다음", exact: true }).click();
+  await expect(page).toHaveURL(/\/signup\/input/);
+  await expect(page.getByPlaceholder("영문·숫자 4자 이상")).toBeVisible({
+    timeout: 30_000,
+  });
 }
 
 export async function fillLoginForm(
@@ -90,10 +102,8 @@ export async function fillLoginForm(
 export async function signupViaUi(page: Page, user: TestUser) {
   await prepareAppPage(page);
   await page.goto("/signup");
-  // AuthGate booted 전환까지 대기 (invisible 해제)
-  await expect(page.getByPlaceholder("영문·숫자 4자 이상")).toBeVisible({
-    timeout: 30_000,
-  });
+  // AuthGate booted 전환까지 대기 후 동의 단계 → 입력 단계
+  await proceedSignupConsent(page);
   await fillSignupForm(page, user);
   await page.getByRole("button", { name: "가입하고 시작하기" }).click();
   await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });

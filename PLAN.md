@@ -891,3 +891,60 @@
 - 직접 검증: Playwright 1.62.1 Chromium signup-no-draft 5/5, signup-bfcache 1/1, 총 6/6(16.2초), 실패/스킵/플레이키 0. 수집 오류 해결, 변경 E2E 파일 lint 오류/경고 0, diff --check 통과. 소스 불변으로 이전 단위 1,223/1,223, 전체 lint 오류 0/기존 경고 16, 기본 Turbopack build 72/72 결과 재사용.
 - BFCache annotation persisted=false: 실제 BFCache 복귀 미검증(일반 뒤로가기 초기화 통과). 이용약관/광고/면책 실제 링크 및 약관 화면 반환 버튼 클릭은 미검증(직접 URL 이동·back/forward 및 개인정보 실제 링크 검증 통과). 사용자 최종 판정 기준에 따라 완료 차단하지 않고 잔여 검증으로 기록.
 - 루프백 합성 설정/가입 모킹으로 DB 생성·정리 대상 없음. 운영·실기기 미검증. HEAD 0694c6c, 커밋/푸시·배포·환경 파일 열람·Claude 재호출 없음. 이번 요청 범위 종료.
+
+### 8-26 — 회원가입 동의 전용 페이지 분리 (B안, 구현 완료 / 필수 보완 후 재검증 대기)
+
+**① 작업 개요:** 기존 회원가입 진입 URL `/signup`을 동의 전용 화면으로 바꾸고, 필수 동의 후에만 별도 `/signup/input` 입력 화면으로 이동한다.
+8-25의 가입 입력 초안 미저장·미복원 정책과 기존 법적 동의/전화번호 공개/API 계약을 유지하면서 약관 확인을 입력 전에 끝내도록 한다.
+
+**② 대상 파일 (정확한 경로)**
+- 수정: `src/app/signup/page.tsx`, `src/app/terms/page.tsx`(from=signup 복귀 동선만 필요한 경우), `src/components/AuthGate.tsx`, `src/lib/stickySavePath.ts`, `src/lib/stickySavePath.test.ts`, `src/lib/publicContact.test.ts`, `src/lib/signupDraft.test.ts`.
+- 신규: `src/app/signup/input/page.tsx`, `src/lib/signupConsentFlow.ts`, `src/lib/signupConsentFlow.test.ts`, `e2e/signup-consent.spec.ts`.
+- 수정 E2E: `e2e/helpers.ts`, `e2e/auth-signup-login.spec.ts`, `e2e/account-delete.spec.ts`, `e2e/signup-no-draft.spec.ts`, `e2e/signup-bfcache.spec.ts`.
+- 확인만(기존 /signup 링크 유지): `src/app/page.tsx`, `src/app/login/page.tsx`, `src/app/about/page.tsx`, `src/components/RequireAuthModal.tsx`, `src/components/AccountSuspendedGate.tsx`, `src/lib/auth.ts`, `src/lib/inAppAlerts.ts`. 마지막 세 파일의 /signup 하위 경로 분기는 유지한다. `src/lib/signupValidation.ts`의 agreed 검증 계약 유지.
+
+**③ 파일별 구현**
+- `/signup`: 현재 서비스 이용 동의 Card를 분리한다. 전체 동의, 필수 이용약관·광고·면책 안내 동의, 필수 개인정보 수집 및 이용 동의, 선택 협업 상대에게 전화번호 공개(사전 선택), 각 보기/제3자 제공 안내 및 기존 설명 문구를 유지한다. 초기 모두 OFF. 전체 동의는 세 항목을 명시적으로 선택/해제하고 개별 해제 시 전체 체크도 해제한다. 필수 두 항목만 충족하면 다음 가능; 누락 시 기존 필수 동의 안내를 이 화면에서 제공한다. 선택 거부로 진행 제한 금지. 전화번호 자체는 여기서 입력하지 않는다. 다음 버튼은 중복 전환 방지, 필수 동의 재확인 후 클라이언트 router.push('/signup/input'). 기존 Card/Button/StickyActionBar 및 모바일 레이아웃 유지.
+- `signupConsentFlow.ts`: 브라우저 현재 문서에서만 유효한 메모리 모듈 상태 머신을 택한다. 동의 세 boolean과 흐름 단계(약관 열람 왕복/입력 인계)만 저장, 입력 문자열·번호·비밀번호·중복확인·세션 식별자 금지. URL, history.state, session/localStorage, 쿠키, IndexedDB, 서버/DB 저장 없이 새로고침·새 탭에서 자연 소멸하는 최소 UI 전달 방식이다(서버 인증/법적 서명 증빙 기능이 아님). 다음 클릭 시 필수 동의가 확인된 1회 인계만 발급하고 입력 진입에서 소비; 입력을 떠나면 무효화한다. 검증·소비/폐기·약관 복귀 스냅샷을 명확히 분리하며 SSR에서는 빈 상태, 렌더 중 메모리 변경 금지, Strict Mode effect 재실행으로 유효 인계를 잃거나 재발급하지 않도록 동일 마운트에서만 멱등 처리한다.
+- 약관: 현행 `/terms?from=signup&tab=service|ads|disclaimer|privacy` 링크 및 `termsBackHref("signup") === "/signup"` 유지. 보기 실제 클릭에서만 동의 boolean을 일시 보관하고 동일 문서의 해당 약관 방문 후 헤더 복귀/브라우저 back으로 돌아오면 복원하고 소비한다. 약관 탭 전환은 유지; 직접 약관 URL, 로그인/홈 등 다른 경로 이탈, 새로고침/새 탭, 외부 문서 또는 BFCache 복귀는 신규 동의 OFF. 일반 회원가입 링크로 시작하는 경우도 새 흐름(약관 하단 회원가입은 새 시작으로 명시, 헤더 복귀와 구분). URL에는 기존 from/tab만 허용하고 동의 값은 싣지 않는다.
+- `AuthGate.tsx`: 실제 pathname 변경을 관찰해 위 상태 머신이 허용하는 /signup→/terms→/signup 또는 /signup→/signup/input 인계 이외에는 상태를 폐기한다; 약관 직접 진입 및 다른 화면을 경유한 재진입에서 이전 동의가 부활하지 않도록 한다. 입력 route 이탈 시 인계/활성 상태 폐기(뒤로/앞으로 포함); 동일 경로 effect 재실행은 전환으로 취급하지 않는다. pagehide/pageshow persisted에서 초기화 및 입력 가드 재검사, 캐시된 폼/동의 부활 금지. 기존 isAuthPath 및 로그인 사용자 리다이렉트 두 곳의 정확한 /signup 비교에 /signup/input 추가, 해당 경로의 비로그인 공개 경로 인정 및 기존 가입/로그인 UI 숨김 동작을 확인한다. 기존 인증 자체는 변경하지 않는다.
+- `/signup/input`: 현재 SignupPage의 입력·중복확인·필수값·가입 요청을 옮긴다. 인계 확인 전에는 폼 미마운트, 유효하지 않으면 router.replace('/signup'); 직접 URL/새로고침/새 탭/뒤로·앞으로 재진입 및 BFCache 복귀 모두 다시 동의하도록 한다. 입력 단계에서 뒤로 가면 /signup 모두 OFF 및 입력 폐기(뒤로 온 동의 페이지는 약관 복귀 예외가 아니다). agreed는 유효 인계로만 산출하고 submit에서도 검증한다. 이전 동의 Card는 제거하고 필요 시 '동의 단계로 돌아가기' 제공(초안 폐기 안내). 8-25의 clearSignupDraft 잔존 키 삭제, formKey 재마운트, formGen 비동기 세대 무효화, 타이머/로딩 초기화, 동일 화면 가입 실패 재시도 유지. 성공 응답의 login 이동도 떠난 흐름이 아닌 현재 세대인지 확인한다.
+- 선택 공개 순서: 1단계 선택은 공개 의향으로만 인계한다. 실제 번호는 2단계 기존 PhoneInput 하나만 사용하고 바로 아래에 기존 선택 공개 체크 및 핵심 안내를 둔다. 최초 실제 동의는 OFF, 번호가 기존 canSharePhone 기준을 충족하면 1단계 선택 여부를 안내하고 사용자가 해당 번호에 명시적으로 체크하도록 한다(1단계 선택 여부와 무관하게 변경 가능). 미선택/번호 공란이어도 가입 가능; 공개를 원하면 번호 입력 및 체크 필요. 체크한 번호의 숫자값 변경/삭제 시 해제, 동일 숫자 포맷 변경은 유지. 실제 체크 없이 절대 true 전송하지 않는다. 기존 공개 조건/채팅 사용 가능/중단·재개/번호 변경 시 재선택 안내와 저장 실패 contact=off 표시 유지. 2단계에서 외부 약관을 다시 확인하려면 동의 단계로 돌아가므로 입력 초안은 보존하지 않는다.
+- `stickySavePath.ts` 및 테스트: /signup, /signup/input 모두 고정 CTA 여백 적용, 기타 경로 불변. `publicContact.test.ts`의 가입 파일 경로/동의 Card 위치 정규식 등 분리된 화면 구조에 맞게 이동하되 기본 OFF, 명시 동의, 번호 변경 해제, 실패 안내, 서버 계약/SQL/약관 검증은 유지. `signupDraft.test.ts`는 두 화면 및 신규 메모리 모듈까지 미저장·미복원 및 기존 키 삭제만 하는지 검증.
+- `e2e/helpers.ts`: 신규 공통 helper(예: proceedSignupConsent)를 만들어 /signup에서 실제 필수 두 체크→다음→/signup/input 폼 확인. signupViaUi는 이를 호출한 뒤 fillSignupForm(동의 체크 제거)과 기존 가입/성공 검증을 수행한다. 실제 UI를 건너뛰는 우회 helper 금지. 직접 진입하는 auth-signup-login/account-delete는 목적에 맞게 helper 호출, 미동의 테스트는 1단계 차단·필수칸 테스트는 2단계로 분리; 전체/개별/전화 공개 테스트는 양 단계와 번호 변경을 검증한다. 두 기존 8-25 spec은 새 진입 절차로 수정하며 기존 검증 의미 유지.
+- 간접 호출 영향(공통 helper 수정으로 처리, 각 spec 별도 변경 불필요): `e2e/alert-match-dismiss.spec.ts`, `e2e/alert-own-match-side.spec.ts`, `e2e/auth-login-fail.spec.ts`, `e2e/auth-logout-cache.spec.ts`, `e2e/customer-preferred-location.spec.ts`, `e2e/empty-account.spec.ts`, `e2e/intake-message-parser.spec.ts`, `e2e/intake-talk-wizard.spec.ts`, `e2e/property-save.spec.ts`, `e2e/register-choice-ui.spec.ts`, `e2e/schedule-create.spec.ts`, `e2e/schedule-navi.spec.ts`, `e2e/suspend-api.spec.ts`, `e2e/team-join-reject.spec.ts`, `e2e/teamHelpers.ts`(팀원 생성 호출부). fillSignupForm 직접 호출부도 구현 전 확인 후 필요한 경우에만 수정.
+
+**④ 변경 금지**
+- 8-25 전체 입력 초안 저장/복원 금지 및 이전 완료 기록 유지. 동의 메모리는 의도된 이동 및 약관 왕복에만 한정한다. 법적 약관 본문·필수/선택 분류·전화 공개 범위/기본 비공개 정책, registerUser 요청/응답 및 /api/auth/register, check-username, DB/마이그레이션, SITE, 이벤트 잠금 변경 금지. .env* 접근 금지. 별도 운영 DB·배포·커밋/푸시 승인 없음.
+- Claude는 코드 작성 전 해당 설치 버전 Next.js 로컬 문서(Link/router, App Router client navigation 및 layout)를 확인하고 CLAUDE.md 준수. PROJECT_STATUS.md 변경 금지. 다른 완료 단계 재작업 금지.
+
+**⑤ 완료 기준 및 Codex 검증**
+- 신규 단위 `signupConsentFlow.test.ts`: 기본 OFF, 전체/개별 조합과 필수 조건, 유효 인계 1회만 소비(중복 및 무효 인계 차단), 동일 route 재실행, 약관 왕복만 보존/소비, 외부 경로·입력 이탈·문서 복귀 무효화, 재진입/성공 초기화; 실제 공개 여부가 사전 선택만으로 true가 되지 않는지 검증. 기존 signupValidation/publicContact/signupDraft/stickySavePath 회귀 유지.
+- 신규 `e2e/signup-consent.spec.ts`(모킹 가입/중복확인, DB 불필요): 로그인/홈의 기존 가입 링크→첫 화면에 입력 필드 없음; 필수 미동의 차단과 선택 거부 가입 가능; 전체/개별 동의; 네 약관 탭 및 제3자 안내 실제 링크와 헤더 및 브라우저 복귀 시 체크 유지, 직접 약관/다른 경로/새로고침은 초기화; /signup/input 직접 진입·새 탭·새로고침·뒤로/앞으로 모두 초기 동의로 복귀 및 입력 미노출; 정상 인계/폼/중복확인/필수검증/동일 화면 실패 재시도/성공 이동; 번호 미입력·사전 선택만·실제 동의/번호 변경·공개 저장 실패의 요청 payload와 안내; 320/430px 가로 넘침·CTA 안전 영역 확인.
+- 8-25 E2E 재검증: 이전 초안 키 삭제/새 키 없음, 입력 이탈 시 자격·입력·중복확인·오류·동의 초기화, 비동기 응답 무효화, BFCache spec 파일 최상위 worker 옵션 유지; 실제 persisted 발생 여부 기록(미발생 시 미검증 명시, 합성 이벤트를 실제 복귀라고 표시하지 않는다).
+- Codex: 변경 파일 및 호출부 검수, npm run test:unit, npm run lint, npm run build, diff --check 및 위 신규/수정 E2E를 격리 production에서 실행. DB 의존 E2E는 승인된 격리 DB에서만 auth-signup-login/account-delete 및 helper 의존 대표 가입·팀 흐름, 가능하면 전체 E2E 검증 후 두 cleanup 실행; 합성/모킹에서 생성 데이터 없으면 명시. 환경 파일 직접 열람 금지, 운영 DB/실기기 미검증은 별도 기록. 필수 검증의 실패는 수정 및 재검증 후 완료 판정; 구현 담당은 필요한 테스트 코드 작성 및 결과 보고, 전체 완료 검증은 Codex가 담당한다.
+- Claude 실행 명령: '승인합니다. PLAN.md의 8-26번만 진행해 주세요. 완료 검증은 Codex가 맡습니다.' 구현 결과와 변경 파일·관련 테스트·미검증을 보고한 뒤 Codex 검증을 받는다. 기존 사용자 승인 범위이므로 재승인 불필요.
+
+**8-26 Codex 완료 검증 (2026-12-10, 모바일 중계): 커밋 보류**
+- 단위 1,231/1,231 통과(샌드박스 `uv_os_get_passwd ENOMEM` 후 승인 재실행), lint 오류 0/기존 경고 16, 환경 파일 제외 실복사·루프백 합성 설정 기본 Turbopack build 73/73 통과, diff --check 통과. 두 가입 화면, 기존 링크·인증 경로·API 계약 및 이벤트 잠금 유지 확인.
+- 격리 production Chromium 원본 E2E 19/20: 홈 비로그인 가입 안내 모달이 회원가입 링크 클릭을 막아 120초 타임아웃. Codex는 `e2e/signup-consent.spec.ts`에서 실제 '다시 보이지 않기' 버튼 클릭 한 줄만 추가. 변경 파일 lint 통과 및 전체 재실행 20/20(35.1초, 실패/스킵/플레이키 0; consent 15, no-draft 4, bfcache 1). BFCache annotation persisted=false로 실제 캐시 복귀 미검증.
+- 격리 사본에서 별도 모킹 진단 2건 모두 실패: (1) 2단계 번호 없이 공개 체크 후 번호를 입력하면 체크 유지; 해당 번호를 입력한 뒤 명시 동의해야 한다는 확정 정책과 불일치. (2) 가입 응답을 지연시키고 '동의 단계로 돌아가기'로 이동한 뒤 성공 응답을 반환하면 이전 요청이 `/login?registered=1`로 이동시킴. 소스는 수정하지 않음.
+- 1회 소비 대신 `peekSignupHandoff` 반복 읽기 방식인 점과 pagehide 초기화 누락, 실제 제3자 링크/새 탭/공개 저장 실패 안내 등의 미검증은 아래 필수 보완으로 반영. 승인된 격리 DB 미확인으로 auth-signup-login/account-delete 및 DB 의존 E2E 생략. 모킹/루프백으로 DB 생성·정리 대상 없음; 운영·실기기 미검증. main HEAD 774903f, 환경 파일 열람·Claude 재호출·커밋/푸시·배포 없음. 보고서 `docs/WORK_REPORTS/2026-12-10-8-26.md`.
+
+**8-26-1 — 필수 선행 보완 (기존 8-26 승인 범위)**
+- `src/app/signup/input/page.tsx`: 유효한 번호 입력 후에만 실제 공개 체크 가능하도록 하고, 숫자값 변경·삭제 시 해제(동일 숫자 포맷 변경 유지). 번호 없는 가입/공개 거부 가능 유지. 폼 이탈/언마운트 및 문서 이탈에서 `formGen` 등으로 이전 비동기 결과(중복확인, 가입 실패·성공·예외)를 무효화하고 이전 성공 응답이 현재 동의/다른 화면을 이동시키지 않게 한다. 정상 동일 화면 재시도·성공은 유지.
+- `src/lib/signupConsentFlow.ts`, `src/components/AuthGate.tsx`, `src/app/signup/page.tsx`, `src/app/signup/input/page.tsx`: 기존 계획의 1회 인계 소비 및 동일 마운트 Strict Mode 멱등성, 명확한 입력 이탈 폐기·pagehide/pageshow 초기화 조건을 충족하도록 보완. 약관 왕복 예외와 기존 정책 유지. `src/lib/signupConsentFlow.test.ts`에 중복 소비/무효 인계 및 문서 초기화 검증 보강.
+- `e2e/signup-consent.spec.ts`, `e2e/signup-no-draft.spec.ts`, `e2e/signup-bfcache.spec.ts`: 위 두 재현의 회귀(번호 입력 전 체크 차단 또는 숫자 입력 즉시 해제, 이전 성공 응답 후 현재 화면 유지), 제3자 안내 실제 링크/하단 회원가입 새 시작, 로그인 링크, 새 탭 직접 입력 접근, 공개 저장 실패 `contact=off` 안내, 입력 단계 320/430px CTA/가로 넘침 및 약관 탭 전환 유지 등 기존 완료 기준 누락을 보완한다. 실제 persisted 미발생은 명시. Codex가 수정 후 단위/lint/격리 production build 및 대상 E2E 재검증. 환경·API·DB·이벤트 정책 변경 금지. 다른 단계 착수 금지.
+- Claude 명령: PLAN.md의 8-26-1번만 진행해 주세요. 완료 검증은 Codex가 맡습니다.
+
+**8-26-1 Codex 재검증 (2026-12-10, 모바일 중계): 테스트 통과 / 필수 소스 조건 미충족으로 커밋 보류**
+- 단위 1,234/1,234 통과(샌드박스 실패 후 승인 실행에서 기존 notificationBadgeSync 타이밍 1건 실패, 전체 재실행 통과). lint 오류 0/기존 경고 16, 갱신된 격리 소스 기본 Turbopack build 73/73, diff --check 통과.
+- 격리 production Chromium 26/26 통과(44.5초, consent 17/no-draft 8/bfcache 1, 실패/스킵/플레이키 0). 번호 입력 전 체크 차단, 번호 변경, 늦은 성공 응답 무효화, 320/430px, contact=off, 약관·로그인·새 탭 검증 통과. BFCache persisted=false로 실제 복귀 미검증. 테스트 파일 수정 없음.
+- 미완료: signupConsentFlow.ts의 peekSignupHandoff는 여전히 반복 읽기이며 신규 단위 테스트도 반복 조회를 기대한다. AuthGate.tsx와 input/page.tsx는 pageshow만 처리하고 pagehide에서 인계 폐기·비동기 세대 무효화를 하지 않는다. 8-26-1의 두 조건만 보완: 마운트 내 멱등 1회 소비, 문서 이탈 초기화, 단위 테스트 및 지연 응답 회귀 보강. 기존 약관 왕복·일반 가입 흐름 유지. 다른 단계 착수 금지.
+- 승인된 격리 DB 미확인으로 auth-signup-login/account-delete 생략. 루프백 합성 설정/모킹으로 DB 생성 및 정리 대상 없음. 운영/실기기 미검증. HEAD 774903f, 환경 파일 열람·Claude 재호출·커밋/푸시 없음.
+
+**8-26-1 후속 Codex 재검증 (2026-12-10, 모바일 중계): 8-26 완료·커밋 가능**
+- 소스 확인: `consumeSignupHandoff(owner)`는 pending을 active(owner)로 1회 이전하고 pending=null, 동일 owner만 복사본 반환, 다른 owner는 null; peek 제거. 입력 화면 ownerId ref로 effect 재실행 멱등성 유지. AuthGate 경로 관찰로 입력 이탈 시 active 폐기.
+- 입력 화면 pagehide에서 formGen 증가 및 흐름 reset, AuthGate pagehide에서도 reset; persisted pageshow에서 폼/동의 초기화·/signup 복귀. 중복확인 및 가입 결과는 세대 비교로 무효화. 단위 테스트의 동일/다른 owner, pending 소진, 경로 이탈, reset 검증 확인. 기존 번호 공개 동의·약관 왕복 유지.
+- Codex 직접 재실행: 단위 1,234/1,234 통과(샌드박스 ENOMEM 후 승인 재실행), lint 오류 0/기존 경고 16, diff --check 통과, 환경 파일 제외 격리 사본 루프백 합성 설정 기본 Turbopack build 73/73 성공. 격리 production Chromium 26/26(44.4초, consent 17/no-draft 8/bfcache 1, 실패·스킵·플레이키 0). 지연 가입 성공 응답, 번호 공개 조건, 직접 진입/새 탭, 약관 복귀 등 회귀 통과. BFCache persisted=false라 실제 BFCache 복귀 미검증.
+- 승인된 격리 DB 미확인으로 auth-signup-login/account-delete 및 DB 의존 전체 E2E 미실행; 모킹/루프백만 사용하여 DB 생성· cleanup 대상 없음. 운영·실기기 미검증. main HEAD 774903f; 코드 변경, 환경 파일 열람, Claude 재호출, 커밋/푸시/배포 없음. 새 필수 결함 없음. 보고서 docs/WORK_REPORTS/2026-12-10-8-26.md.

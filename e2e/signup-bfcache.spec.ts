@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { prepareAppPage } from "./helpers";
+import { prepareAppPage, proceedSignupConsent } from "./helpers";
 
 // 파일 단위(worker) 옵션: Playwright 기본 인자의 BFCache 비활성화를 해제한다
 test.use({ launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } });
@@ -13,8 +13,6 @@ async function fillSome(page: Page) {
   await page.getByPlaceholder("6자 이상").fill("draftpass1");
   await page.getByPlaceholder("비밀번호 다시 입력").fill("draftpass1");
   await page.getByPlaceholder("본인만 알아볼 수 있는 힌트").fill("draft-hint");
-  await page.getByRole("checkbox", { name: /필수.*이용약관/ }).check();
-  await page.getByRole("checkbox", { name: /필수.*개인정보 수집/ }).check();
 }
 
 async function mockCheckUsername(page: Page, delayMs = 0) {
@@ -27,17 +25,14 @@ async function mockCheckUsername(page: Page, delayMs = 0) {
   });
 }
 
-async function expectFullyReset(page: Page) {
-  for (const ph of ["예: 천호동", "홍길동", "영문·숫자 4자 이상", "6자 이상", "비밀번호 다시 입력", "본인만 알아볼 수 있는 힌트", "010-1234-5678"]) {
-    await expect(page.getByPlaceholder(ph)).toHaveValue("");
-  }
+async function expectConsentStepReset(page: Page) {
+  await expect(page).toHaveURL(/\/signup$/);
+  await expect(page.getByPlaceholder("영문·숫자 4자 이상")).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "전체 동의" })).not.toBeChecked();
   await expect(page.getByRole("checkbox", { name: /필수.*이용약관/ })).not.toBeChecked();
-  await expect(page.getByText("사용 가능한 아이디")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "가입하고 시작하기" })).toBeEnabled();
 }
 
-test("persisted 복귀 시 입력·동의·진행 중 중복확인 응답이 초기화 유지", async ({ page }) => {
+test("persisted 복귀 시 입력·동의·진행 중 중복확인 응답이 동의 단계로 초기화", async ({ page }) => {
   await prepareAppPage(page);
   await mockCheckUsername(page, 1500);
   await page.addInitScript(() => {
@@ -46,6 +41,7 @@ test("persisted 복귀 시 입력·동의·진행 중 중복확인 응답이 초
     });
   });
   await page.goto("/signup");
+  await proceedSignupConsent(page);
   await fillSome(page);
   await page.getByPlaceholder("010-1234-5678").fill(PHONE);
   await page.getByRole("button", { name: "중복확인" }).click(); // 응답 지연 중
@@ -54,5 +50,5 @@ test("persisted 복귀 시 입력·동의·진행 중 중복확인 응답이 초
   await page.waitForTimeout(2500);
   const persisted = await page.evaluate(() => sessionStorage.getItem("__persisted") === "1");
   test.info().annotations.push({ type: "bfcache-persisted", description: String(persisted) });
-  await expectFullyReset(page);
+  await expectConsentStepReset(page);
 });

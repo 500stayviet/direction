@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getCurrentUser, getSessionUserId, BOOT_SPLASH_DONE_KEY, peekCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/client";
+import { resetSignupConsentFlow, trackSignupFlowPath } from "@/lib/signupConsentFlow";
 import {
   discardPendingIfArrived,
   peekPendingNotificationPath,
@@ -59,7 +60,7 @@ function hideBootSplash() {
 }
 
 function isAuthPath(pathname: string): boolean {
-  return pathname === "/login" || pathname === "/signup";
+  return pathname === "/login" || pathname === "/signup" || pathname === "/signup/input";
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: () => T): Promise<T> {
@@ -86,6 +87,25 @@ function holdDestinationAndGoHome(router: { replace: (href: string) => void }) {
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+
+  // 가입 동의 → 입력 인계/약관 왕복 상태는 허용된 이동 이외의 실제 경로 변경에서 폐기한다
+  useEffect(() => {
+    trackSignupFlowPath(pathname);
+  }, [pathname]);
+
+  // BFCache 복귀로 되살아난 문서에서는 동의/인계 상태를 남기지 않는다
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) resetSignupConsentFlow();
+    };
+    const onPageHide = () => resetSignupConsentFlow();
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, []);
   const router = useRouter();
   const [ready, setReady] = useState(false);
   /** 최초 부팅이 끝난 뒤·같은 탭 재진입 시에는 스플래시 생략 */
@@ -153,7 +173,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        if (user && (currentPath === "/login" || currentPath === "/signup")) {
+        if (user && (currentPath === "/login" || currentPath === "/signup" || currentPath === "/signup/input")) {
           if (cancelled) return;
           router.replace(peekPendingNotificationPath() ?? "/");
           setReady(true);
@@ -208,7 +228,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       holdDestinationAndGoHome(router);
       return;
     }
-    if (user && (pathname === "/login" || pathname === "/signup")) {
+    if (user && (pathname === "/login" || pathname === "/signup" || pathname === "/signup/input")) {
       router.replace(peekPendingNotificationPath() ?? "/");
     } else if (user) {
       // 보관한 목적지는 실제 경로·쿼리 도착이 확인될 때만 지운다(아무 화면 도착으로 지우지 않는다)

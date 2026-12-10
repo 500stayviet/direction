@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SITE, siteMailtoHref } from "@/lib/constants/site";
 import { retentionNoticeEnabled } from "@/lib/inquiryClient";
+import { discardSignupConsentFlow } from "@/lib/signupConsentFlow";
 
 type Tab = "service" | "privacy" | "ads" | "disclaimer";
 
@@ -130,6 +131,7 @@ function TermsPageInner() {
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Link
           href="/signup"
+          onClick={discardSignupConsentFlow}
           className="flex min-h-[48px] items-center justify-center rounded-2xl bg-[#3182F6] text-[15px] font-bold text-white active:scale-95 transition-all duration-150"
         >
           회원가입

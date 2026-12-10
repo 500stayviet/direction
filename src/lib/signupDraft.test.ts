@@ -41,6 +41,9 @@ test("저장소 접근 실패 시 예외 없음", () => {
 test("저장·복원 API가 제거되었고 가입 화면은 초안을 쓰지 않음", () => {
   const lib = readFileSync("src/lib/signupDraft.ts", "utf8");
   assert.ok(!/readSignupDraft|writeSignupDraft|setItem/.test(lib));
-  const page = readFileSync("src/app/signup/page.tsx", "utf8");
-  assert.ok(!/readSignupDraft|writeSignupDraft|draftHydrated/.test(page));
+  for (const f of ["src/app/signup/page.tsx", "src/app/signup/input/page.tsx", "src/lib/signupConsentFlow.ts"]) {
+    const src = readFileSync(f, "utf8");
+    assert.ok(!/readSignupDraft|writeSignupDraft|draftHydrated/.test(src), f);
+    assert.ok(!/sessionStorage|localStorage|document\.cookie|history\.state|indexedDB/.test(src), f);
+  }
 });
