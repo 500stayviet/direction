@@ -97,6 +97,13 @@ test("회원가입 하단 개별 동의 및 전체 동의", async ({ page }) => 
   const contact = page.getByRole("checkbox", { name: /선택.*전화번호 공개/ });
   await expect(all).not.toBeChecked();
   await expect(contact).toBeDisabled();
+  const contactDetails = page.getByRole("button", { name: "전화번호 공개 안내 보기" });
+  await expect(contactDetails).toHaveAttribute("aria-expanded", "false");
+  await contactDetails.click();
+  await expect(page.getByText(/공개하지 않아도 채팅은 쓸 수 있어요/)).toBeVisible();
+  await expect(contact).not.toBeChecked();
+  await contactDetails.click();
+  await expect(page.getByText(/공개하지 않아도 채팅은 쓸 수 있어요/)).toHaveCount(0);
   await all.check();
   await expect(terms).toBeChecked();
   await expect(privacy).toBeChecked();

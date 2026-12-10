@@ -50,6 +50,7 @@ export default function SignupPage() {
   const agreed = termsAgreed && privacyAgreed;
   /** 선택 동의(기본 OFF) — 새로고침 시 초안에서 복원하지 않고 매번 직접 선택한다 */
   const [publicContactConsent, setPublicContactConsent] = useState(false);
+  const [agreementDetails, setAgreementDetails] = useState<"terms" | "contact" | null>(null);
   const canSharePhone = phone.replace(/\D/g, "").length >= 8;
   const allAgreed = agreed && (!canSharePhone || publicContactConsent);
   const [error, setError] = useState("");
@@ -477,10 +478,10 @@ export default function SignupPage() {
             ) : null}
           </div>
         </Card>
-        <Card className="space-y-3">
-          <div ref={setFieldRef("agreed")} className="space-y-3">
+        <Card className="!p-3">
+          <div ref={setFieldRef("agreed")} className="space-y-1">
             <h2 className="text-sm font-bold text-gray-900">서비스 이용 동의</h2>
-            <label className="flex min-h-10 cursor-pointer items-center gap-2.5 border-b border-gray-200 pb-2 text-sm font-bold text-gray-900">
+            <label className="flex min-h-9 cursor-pointer items-center gap-2 border-b border-gray-200 text-sm font-bold text-gray-900">
               <input type="checkbox" checked={allAgreed} onChange={(e) => {
                 const checked = e.target.checked;
                 setTermsAgreed(checked);
@@ -489,36 +490,42 @@ export default function SignupPage() {
               }} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
               전체 동의
             </label>
-            <div className={isInvalid("agreed") && !termsAgreed ? "rounded-lg bg-red-50 p-2" : ""}>
-              <label className="flex min-h-8 cursor-pointer items-center gap-2.5 text-[13px] font-medium text-gray-800">
+            <div className={isInvalid("agreed") && !termsAgreed ? "rounded-lg bg-red-50" : ""}>
+              <div className="flex min-h-8 items-center justify-between gap-1">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-[12px] font-medium leading-snug text-gray-800">
                 <input type="checkbox" checked={termsAgreed} onChange={(e) => setTermsAgreed(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
                 (필수) 이용약관 · 광고 · 면책 안내 동의
               </label>
-              <div className="flex flex-wrap gap-x-3 pl-6 text-[12px] font-semibold text-[#3182F6]">
+              <button type="button" aria-expanded={agreementDetails === "terms"} onClick={() => setAgreementDetails(agreementDetails === "terms" ? null : "terms")} className="shrink-0 py-2 text-[12px] font-semibold text-[#3182F6]" aria-label="이용약관 · 광고 · 면책 안내 보기">보기</button>
+              </div>
+              {agreementDetails === "terms" && <div className="flex flex-wrap gap-x-3 gap-y-1 pb-2 pl-6 text-[12px] font-semibold text-[#3182F6]">
                 <Link href="/terms?from=signup&tab=service">이용약관 보기</Link>
                 <Link href="/terms?from=signup&tab=ads">광고 안내 보기</Link>
                 <Link href="/terms?from=signup&tab=disclaimer">면책 안내 보기</Link>
-              </div>
+              </div>}
             </div>
-            <div className={isInvalid("agreed") && !privacyAgreed ? "rounded-lg bg-red-50 p-2" : ""}>
-              <label className="flex min-h-8 cursor-pointer items-center gap-2.5 text-[13px] font-medium text-gray-800">
+            <div className={`flex min-h-8 items-center justify-between gap-1 ${isInvalid("agreed") && !privacyAgreed ? "rounded-lg bg-red-50" : ""}`}>
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-[12px] font-medium leading-snug text-gray-800">
                 <input type="checkbox" checked={privacyAgreed} onChange={(e) => setPrivacyAgreed(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
                 (필수) 개인정보 수집 및 이용 동의
               </label>
-              <Link href="/terms?from=signup&tab=privacy" className="ml-6 text-[12px] font-semibold text-[#3182F6]">개인정보 안내 보기</Link>
+              <Link href="/terms?from=signup&tab=privacy" aria-label="개인정보 안내 보기" className="shrink-0 py-2 text-[12px] font-semibold text-[#3182F6]">보기</Link>
             </div>
             <div>
-              <label className="flex min-h-8 items-center gap-2.5 text-[13px] font-medium text-gray-800">
+              <div className="flex min-h-8 items-center justify-between gap-1">
+              <label className="flex min-w-0 flex-1 items-center gap-2 text-[12px] font-medium leading-snug text-gray-800">
                 <input type="checkbox" checked={publicContactConsent}
                   disabled={phone.replace(/\D/g, "").length < 8}
                   onChange={(e) => setPublicContactConsent(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
                 (선택) 협업 상대에게 전화번호 공개
               </label>
-              <div className="space-y-1 pl-6 text-[12px] leading-relaxed text-gray-600">
+              <button type="button" aria-expanded={agreementDetails === "contact"} onClick={() => setAgreementDetails(agreementDetails === "contact" ? null : "contact")} aria-label="전화번호 공개 안내 보기" className="shrink-0 py-2 text-[12px] font-semibold text-[#3182F6]">보기</button>
+              </div>
+              {agreementDetails === "contact" && <div className="space-y-1 pb-2 pl-6 text-[12px] leading-relaxed text-gray-600">
                 <Link href="/terms?from=signup&tab=privacy" className="font-semibold text-[#3182F6]">제3자 제공 안내 보기</Link>
                 <p>실제 협업 매칭 업체와 문의 채팅 상대가 등록 번호로 전화할 수 있어요 (매칭마다 다시 묻지 않아요). 공개하지 않아도 채팅은 쓸 수 있어요.</p>
                 <p>번호를 입력했을 때만 선택할 수 있고 기본은 공개하지 않아요. 내정보수정에서 중단·재개할 수 있고, 번호를 바꾸면 다시 선택해야 해요.</p>
-              </div>
+              </div>}
             </div>
           </div>
         </Card>
