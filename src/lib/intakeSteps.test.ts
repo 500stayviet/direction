@@ -33,6 +33,8 @@ import {
   roomBathCountsValid,
   talkNeedsRoomBathStep,
   stepPartialsFromRecords,
+  parseTalkOptionsStep,
+  optionsStepComplete,
 } from "./intakeSteps.ts";
 import { applyIntakeToProperty, parseIntakeText } from "./intakeParse.ts";
 import { createEmptyProperty } from "./constants.ts";
@@ -730,10 +732,13 @@ describe("intakeSteps", () => {
         display: "엘베무",
         partial: { elevator: "무" as const },
       },
+      options: { display: "옵션 없음", partial: { options: [] as string[], optionsNone: true } },
       landlordPhone: { display: "010-9876-5432" },
       notes: { display: "", complete: true },
     };
     assert.equal(allGuideStepsComplete("property", filled), true);
+    // 옵션을 아직 묻지 않았거나 인식하지 못했으면 미완료
+    assert.equal(allGuideStepsComplete("property", { ...filled, options: undefined as never }), false);
     assert.equal(
       allGuideStepsComplete("property", { ...filled, notes: { display: "" } }),
       false
@@ -1891,5 +1896,114 @@ describe("무보증 월세 음성·메시지 입력", () => {
       "property"
     );
     assert.equal(overwritten.depositNone, undefined);
+  });
+});
+
+describe("음성 옵션 질문(8-21-1)", () => {
+  const keys = (room: string, deal: "매매" | "전세" | "월세", kind: "property" | "customer" = "property") =>
+    talkGuideSteps(kind, room, deal).map((l) => l.key);
+
+  it("주거용은 유형×거래 3종 모두 엘리베이터 다음에 옵션을 묻는다", () => {
+    for (const room of ["원룸", "투룸", "3룸+", "오피스텔"]) {
+      for (const deal of ["매매", "전세", "월세"] as const) {
+        const k = keys(room, deal);
+        assert.ok(k.includes("options"), `${room}/${deal}`);
+        // 엘리베이터를 묻는 유형은 바로 다음, 생략하는 유형(오피스텔 등)은 대출·보증·주차 다음
+        const prev = k.includes("elevator") ? k.indexOf("elevator") : k.indexOf("flags");
+        assert.equal(k.indexOf("options"), prev + 1, `${room}/${deal}`);
+      }
+    }
+    // 엘리베이터를 생략하는 유형도 옵션은 묻는다
+    for (const deal of ["매매", "전세", "월세"] as const) {
+      assert.ok(keys("아파트", deal).includes("options"), `아파트/${deal}`);
+    }
+  });
+
+  it("상가·사무실·토지·건물과 고객은 옵션 질문을 생략한다", () => {
+    for (const room of ["상가", "사무실", "토지", "건물"]) {
+      assert.ok(!keys(room, "매매").includes("options"), room);
+    }
+    assert.ok(!keys("원룸", "월세", "customer").includes("options"));
+  });
+
+  it("옵션을 말하면 있음, 없음이라고 하면 명시적 없음, 말하지 않으면 미인식이다", () => {
+    const yes = parseIntakeStep("옵션 에어컨 세탁기", "options", "property");
+    assert.equal(yes.ok, true);
+    assert.deepEqual(yes.partial.options, ["에어컨", "세탁기"]);
+    assert.equal(yes.partial.optionsNone, undefined);
+    assert.equal(yes.display, "옵션 에어컨 · 세탁기");
+
+    for (const none of ["옵션 없음", "없음", "없어요", "옵션 없어요", "무"]) {
+      const r = parseIntakeStep(none, "options", "property");
+      assert.equal(r.ok, true, none);
+      assert.deepEqual(r.partial.options, [], none);
+      assert.equal(r.partial.optionsNone, true, none);
+      assert.equal(r.display, "옵션 없음");
+    }
+    // 있음만, 무관한 말, 빈 응답은 미인식 — 있음/없음을 임의로 확정하지 않는다
+    for (const unknown of ["옵션 있음", "있어요", "남향 저층", "주차 불가"]) {
+      assert.equal(parseIntakeStep(unknown, "options", "property").ok, false, unknown);
+    }
+  });
+
+  it("바로 뒤에서 부정한 옵션은 제외하고 나머지는 인식한다", () => {
+    assert.deepEqual(parseTalkOptionsStep("에어컨 없고 세탁기 있어요").options, ["세탁기"]);
+    // 특정 옵션만 부정한 응답은 전체 없음이 아니다 — 옵션 없음으로 확정하지 않고 다시 묻는다
+    const onlyNegated = parseTalkOptionsStep("옵션 에어컨 없음");
+    assert.deepEqual(onlyNegated.options, []);
+    assert.equal(onlyNegated.none, false);
+    assert.equal(parseIntakeStep("에어컨 없음", "options", "property").ok, false);
+  });
+
+  it("음성 옵션 칸도 콜론 표기의 전체 없음은 인식하고 특정 옵션 부정·무관한 없음은 확정하지 않는다", () => {
+    for (const t of ["옵션: 없음", "옵션 : 없음", "옵션：없음"]) {
+      const r = parseIntakeStep(t, "options", "property");
+      assert.equal(r.ok, true, t);
+      assert.equal(r.partial.optionsNone, true, t);
+    }
+    for (const t of ["옵션: 에어컨 없음", "주차: 없음", "엘베 : 무"]) {
+      assert.equal(parseIntakeStep(t, "options", "property").ok, false, t);
+    }
+  });
+
+  it("옵션 칸은 옵션을 말했거나 명시적 없음일 때만 완료다", () => {
+    assert.equal(optionsStepComplete(undefined), false);
+    assert.equal(optionsStepComplete({ options: [] }), false);
+    assert.equal(optionsStepComplete({ options: [], optionsNone: true }), true);
+    assert.equal(optionsStepComplete({ options: ["침대"] }), true);
+    assert.equal(guideStepComplete("options", { partial: { options: [] } }, {}, "property"), false);
+    assert.equal(talkCardLeaveCheck("property", "options", {}).ok, false);
+  });
+
+  it("옵션을 말하면 이전 없음이 취소되고 없음은 이전 옵션을 비운다", () => {
+    const built = buildIntakeFromSteps({ options: { options: ["침대"] } }, "property");
+    assert.deepEqual(built.options, ["침대"]);
+    assert.equal(built.optionsNone, undefined);
+    const none = buildIntakeFromSteps({ options: { options: [], optionsNone: true } }, "property");
+    assert.deepEqual(none.options, []);
+    assert.equal(none.optionsNone, true);
+  });
+
+  it("적용: 없음은 기존 선택을 정리하고, 말하지 않은 경우는 기존 값을 보존한다", () => {
+    const base = { ...createEmptyProperty(), roomType: "원룸" as const, options: ["침대"] };
+    const none = applyIntakeToProperty(base, { options: [], optionsNone: true, notes: "" });
+    assert.deepEqual(none.options, []);
+    const silent = applyIntakeToProperty(base, { options: [], notes: "" });
+    assert.deepEqual(silent.options, ["침대"]);
+    const more = applyIntakeToProperty(base, { options: ["세탁기"], notes: "" });
+    assert.deepEqual(more.options, ["침대", "세탁기"]);
+  });
+
+  it("체인: 엘리베이터 뒤 같은 발화의 옵션을 이어서 채우고, 무관한 남은 말은 옵션을 확정하지 않는다", () => {
+    const steps = {
+      roomType: { roomType: "원룸" as const, options: [] as string[] },
+      dealType: { dealType: "월세" as const, options: [] as string[] },
+    };
+    const guide = talkGuideSteps("property", "원룸", "월세");
+    const elevIdx = guide.findIndex((l) => l.key === "elevator");
+    const withOpt = parseIntakeStepChain("엘베 유 옵션 에어컨", elevIdx, "property", steps);
+    assert.deepEqual(withOpt.commits.map((c) => c.key), ["elevator", "options"]);
+    const noOpt = parseIntakeStepChain("엘베 유", elevIdx, "property", steps);
+    assert.deepEqual(noOpt.commits.map((c) => c.key), ["elevator"]);
   });
 });

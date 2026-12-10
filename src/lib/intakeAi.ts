@@ -301,6 +301,8 @@ function stripUsedFieldPhrases(
     parsed.roomNo,
     parsed.roomType,
     ...(parsed.options ?? []),
+    // 옵션 전체 없음으로 이미 규칙이 읽은 문구는 AI 에 다시 남기지 않는다
+    ...(parsed.optionsNone ? ["옵션 없음", "옵션없음"] : []),
     ...(parsed.tenantPhone ? ["임차인", "세입자"] : []),
     ...(parsed.landlordPhone ? ["임대인", "주인"] : []),
     ...(parsed.places ?? []).flatMap((p) => [p.gu, p.dong]),

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import {
   WEEKDAYS,
   addMonths,
+  canConfirmDateRange,
   currentYear,
   formatDisplayDate,
   formatMonthTitle,
@@ -39,7 +40,7 @@ export function DateRangePicker({
   minDate = todayISO(),
   optionalTo = false,
   invalid,
-  placeholder = "날짜 선택",
+  placeholder = "시작일 ~ 종료일 선택",
 }: DateRangePickerProps) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("from");
@@ -76,9 +77,9 @@ export function DateRangePicker({
 
   const finish = (nextFrom: string, nextTo: string) => {
     if (!nextFrom) return;
-    const end = nextTo || nextFrom;
-    if (end < nextFrom) return;
-    onChange({ from: nextFrom, to: end });
+    // 종료일을 요구하는 기간은 종료일 없이 완료하지 않는다(같은 날 탭은 selectDay 가 단일로 완료)
+    if (!canConfirmDateRange(nextFrom, nextTo, optionalTo)) return;
+    onChange({ from: nextFrom, to: nextTo });
     setOpen(false);
   };
 
@@ -102,6 +103,7 @@ export function DateRangePicker({
     }
     if (Date.now() < toClickReadyAt.current) return;
     if (iso === draftFrom) {
+      // 시작일과 같은 날 = 단일 날짜로 완료
       finish(draftFrom, draftFrom);
       return;
     }
@@ -116,7 +118,7 @@ export function DateRangePicker({
     finish(draftFrom, draftTo);
   };
 
-  const canConfirm = !!draftFrom && (!draftTo || draftTo >= draftFrom);
+  const canConfirm = canConfirmDateRange(draftFrom, draftTo, optionalTo);
 
   const selected = step === "from" ? draftFrom : draftTo;
 
@@ -174,15 +176,15 @@ export function DateRangePicker({
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title={step === "from" ? "부터 선택" : "까지 선택"}
+        title={step === "from" ? "기간 · 시작일 선택" : "기간 · 종료일 선택"}
         description={
           step === "from"
             ? optionalTo
               ? "시작일을 고른 뒤, 종료일은 필요할 때만 선택하세요"
-              : "시작일을 고른 뒤, 같은 날을 누르면 단일 · 다른 날을 누르면 기간입니다"
+              : "1) 시작일을 고르세요. 이어서 종료일을 고르면 기간이 됩니다"
             : optionalTo
               ? `시작일 ${draftFrom ? formatDisplayDate(draftFrom) : ""} · 종료일은 선택 사항`
-              : `시작일 ${draftFrom ? formatDisplayDate(draftFrom) : ""} · 같은 날이면 단일, 다른 날이면 까지`
+              : `시작일 ${draftFrom ? formatDisplayDate(draftFrom) : ""} · 2) 종료일을 고르세요 (시작일과 같은 날을 누르면 단일 날짜)`
         }
       >
         <div className="mb-3 grid grid-cols-2 gap-2">
@@ -194,7 +196,7 @@ export function DateRangePicker({
               step === "from" ? "bg-[#3182F6] text-white" : "bg-gray-100 text-gray-700",
             ].join(" ")}
           >
-            <p className="text-[11px] opacity-80">부터</p>
+            <p className="text-[11px] opacity-80">시작일</p>
             <p className="mt-0.5 text-sm font-bold truncate">
               {draftFrom ? formatDisplayDate(draftFrom) : "선택"}
             </p>
@@ -212,10 +214,10 @@ export function DateRangePicker({
             ].join(" ")}
           >
             <p className="text-[11px] opacity-80">
-              까지{optionalTo ? " (선택)" : ""}
+              종료일{optionalTo ? " (선택)" : ""}
             </p>
             <p className="mt-0.5 text-sm font-bold truncate">
-              {draftTo ? formatDisplayDate(draftTo) : optionalTo ? "생략 가능" : "선택"}
+              {draftTo ? formatDisplayDate(draftTo) : optionalTo ? "생략 가능" : "미선택"}
             </p>
           </button>
         </div>
@@ -327,6 +329,11 @@ export function DateRangePicker({
             >
               시작일만으로 완료
             </Button>
+          )}
+          {!optionalTo && step === "to" && draftFrom && !draftTo && (
+            <p className="text-center text-xs text-gray-500">
+              종료일을 선택하면 완료할 수 있어요
+            </p>
           )}
           <div className="grid grid-cols-2 gap-2">
             <Button

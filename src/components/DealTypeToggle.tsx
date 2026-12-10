@@ -7,7 +7,7 @@ import {
   invalidControlClass,
   invalidHintClass,
   invalidLabelClass,
-  requiredStarClass,
+  requiredStarClass, idleChoiceClass,
 } from "@/lib/uiInvalid";
 
 interface DealTypeToggleProps {
@@ -87,10 +87,10 @@ export function DealTypeToggle({
                 "pointer-events-auto active:scale-95 transition-all duration-150",
                 collapsed || shown.length === 1 ? "w-full" : "",
                 active
-                  ? "bg-[#3182F6] text-white shadow-sm"
+                  ? "border border-transparent bg-[#3182F6] text-white shadow-sm"
                   : invalid
                     ? invalidControlClass
-                    : "bg-gray-100 text-gray-600",
+                    : `${idleChoiceClass} text-gray-600`,
               ].join(" ")}
             >
               {type}

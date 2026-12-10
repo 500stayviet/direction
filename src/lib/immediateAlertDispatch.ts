@@ -25,7 +25,8 @@ export function postImmediateAlertDispatch(
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(input),
+        // 대상 지정만 보낸다 — 워크스페이스·공유 상태·이름은 서버가 저장된 행에서 확인한다
+        body: JSON.stringify({ entityKind: input.entityKind, entityId: input.entityId }),
         keepalive: true,
       });
     } catch {

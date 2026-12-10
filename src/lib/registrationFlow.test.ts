@@ -370,7 +370,7 @@ describe("매물 조건 한 장 순차 표시", () => {
     const steps = propertySteps(p);
     assert.equal(steps.filter((s) => s.id === "conditions").length, 1);
     assert.deepEqual(steps.find((s) => s.id === "conditions")?.fields, [
-      "loan", "insurance", "parking", "elevator",
+      "loan", "insurance", "parking", "elevator", "options",
     ]);
     for (const old of ["loan", "insurance", "amenities", "parking", "elevator"]) {
       assert.ok(!ids(steps).includes(old), old);
@@ -436,7 +436,16 @@ describe("매물 조건 한 장 순차 표시", () => {
       parkingType: "무" as const,
       elevator: true,
     };
-    assert.equal(firstMissingInStep(propertyMissingFields(done), fields, "conditions"), null);
+    // 이전 필수 조건을 마쳐도 옵션 있음/없음 답이 없으면 마지막으로 옵션이 남는다
+    assert.equal(firstMissingInStep(propertyMissingFields(done), fields, "conditions"), "options");
+    assert.equal(
+      firstMissingInStep(propertyMissingFields(done, { optionsNone: true }), fields, "conditions"),
+      null
+    );
+    assert.equal(
+      firstMissingInStep(propertyMissingFields({ ...done, options: ["에어컨"] }), fields, "conditions"),
+      null
+    );
   });
 
   it("관련 확인 행은 모두 조건 장으로 연결된다", () => {
@@ -726,7 +735,7 @@ describe("옵션 있음/없음 토글", () => {
     assert.deepEqual(options, ["에어컨", "세탁기"]);
   });
 
-  it("옵션은 선택 입력이라 비워도 조건 장 진행을 막지 않는다", () => {
+  it("신규 등록은 옵션 있음/없음을 답해야 조건 장을 마칠 수 있다(미확인과 명시적 없음 구분)", () => {
     const p = {
       ...createEmptyProperty(),
       roomType: "원룸" as const,
@@ -738,13 +747,53 @@ describe("옵션 있음/없음 토글", () => {
       options: [] as string[],
     };
     const fields = stepFieldsOf(propertySteps(p));
-    assert.equal(firstMissingInStep(propertyMissingFields(p), fields, "conditions"), null);
-    const rows = buildReviewRows(
-      rowsForSteps(propertyReviewRows(p), propertySteps(p)),
-      propertyMissingFields(p),
-      []
-    );
-    assert.equal(rows.find((r) => r.key === "options")?.status, "optional");
+    // 빈 목록 = 아직 확인하지 않음 → 조건 장이 막히고 확인 행도 입력 필요
+    assert.equal(firstMissingInStep(propertyMissingFields(p), fields, "conditions"), "options");
+    const rowOf = (q: typeof p, opts = {}) =>
+      buildReviewRows(
+        rowsForSteps(propertyReviewRows(q, opts), propertySteps(q)),
+        propertyMissingFields(q, opts),
+        []
+      ).find((r) => r.key === "options");
+    assert.equal(rowOf(p)?.status, "required");
+    // 명시적 없음 → 통과하고 "없음"으로 표시
+    assert.equal(firstMissingInStep(propertyMissingFields(p, { optionsNone: true }), fields, "conditions"), null);
+    assert.equal(rowOf(p, { optionsNone: true })?.status, "filled");
+    assert.equal(rowOf(p, { optionsNone: true })?.value, "없음");
+    // 옵션을 고르면 자동으로 있음
+    const withOpts = { ...p, options: ["에어컨"] };
+    assert.equal(firstMissingInStep(propertyMissingFields(withOpts), fields, "conditions"), null);
+  });
+
+  it("옵션 질문: 주거용 모든 유형×거래 3종에서 묻고, 비주거는 생략한다", () => {
+    const resid: RoomType[] = ["원룸", "투룸", "3룸+", "오피스텔", "아파트"];
+    for (const t of resid) {
+      for (const deal of ["매매", "전세", "월세"] as const) {
+        const p = { ...createEmptyProperty(), roomType: t, dealType: deal, options: [] as string[] };
+        assert.ok(propertyConditions(p).some((c) => c.id === "options" && c.required), `${t}/${deal}`);
+        assert.ok(propertyMissingFields(p).includes("options"), `${t}/${deal}`);
+        assert.ok(!propertyMissingFields(p, { optionsNone: true }).includes("options"), `${t}/${deal}`);
+      }
+    }
+    for (const t of ["상가", "사무실", "토지", "건물"] as RoomType[]) {
+      const p = { ...createEmptyProperty(), roomType: t, dealType: "매매" as const, options: [] as string[] };
+      assert.ok(!propertyConditions(p).some((c) => c.id === "options"), t);
+      assert.ok(!propertyMissingFields(p).includes("options"), t);
+    }
+  });
+
+  it("옵션 없음은 빈 목록일 때만 유효하고, 옵션을 고르면 없음 응답이 있어도 목록이 우선한다", () => {
+    const p = { ...createEmptyProperty(), roomType: "원룸" as const, dealType: "월세" as const };
+    assert.ok(!propertyMissingFields({ ...p, options: ["침대"] }, { optionsNone: true }).includes("options"));
+    assert.equal(propertyReviewRows({ ...p, options: ["침대"] }, { optionsNone: true }).find((r) => r.key === "options")?.value, "침대");
+  });
+
+  it("기존 매물 수정 검증은 저장된 빈 배열을 없음으로 확정하거나 막지 않는다", () => {
+    const p = { ...createEmptyProperty(), roomType: "원룸" as const, dealType: "월세" as const, options: [] as string[] };
+    assert.ok(!getMissingRequiredFields(p).includes("options"));
+    assert.ok(!getMissingRequiredFields(p, { requireArea: true }).includes("options"));
+    assert.ok(getMissingRequiredFields(p, { requireOptionsAnswer: true }).includes("options"));
+    assert.ok(!getMissingRequiredFields(p, { requireOptionsAnswer: true, optionsNoneConfirmed: true }).includes("options"));
   });
 });
 
@@ -847,7 +896,7 @@ describe("주거 매매·전세·월세의 옵션 표시 유지", () => {
           []
         ).find((r) => r.key === "options");
       };
-      assert.equal(build([])?.status, "optional");
+      assert.equal(build([])?.status, "required"); // 신규 등록: 아직 확인하지 않음
       const filled = build(["에어컨", "세탁기"]);
       assert.equal(filled?.status, "filled");
       assert.match(filled?.value ?? "", /에어컨/);
@@ -1128,5 +1177,166 @@ describe("구조 주소 — 자동 입력→확인→저장", () => {
     const out = syncUnitAddress(p);
     assert.equal(out, p);
     assert.equal(out.unitAddress, unit);
+  });
+});
+
+describe("옵션 응답 상태 정리(8-21-1 보완, 소스 계약)", () => {
+  it("비주거 유형으로 바뀌면 응답을 비우고, 칩을 고르면 응답은 있음이 된다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const flow = readFileSync("src/components/PropertyRegistrationFlow.tsx", "utf8");
+    assert.match(flow, /propertyAmenities\(property\)\.options/);
+    assert.match(flow, /if \(!optionsApplicable\) setOptionsAnswer\(""\)/);
+    const editor = readFileSync("src/components/PropertyEditor.tsx", "utf8");
+    assert.match(editor, /key === "options" && next\.length > 0\) setOptionsAnswer\("있음"\)/);
+  });
+});
+
+describe("등록 미선택 흰색 표면(8-21-2)", () => {
+  it("미선택 색은 CSS 변수로 열려 있고 기본값은 기존 회색이라 등록 밖 화면은 그대로다", async () => {
+    const { idleSurfaceClass, idleChoiceClass, idleControlClass, registrationSurfaceClass } = await import("./uiInvalid.ts");
+    assert.match(idleSurfaceClass, /var\(--idle-surface,var\(--color-gray-50\)\)/);
+    assert.match(idleChoiceClass, /var\(--idle-surface,var\(--color-gray-100\)\)/);
+    assert.match(idleChoiceClass, /var\(--idle-border,transparent\)/); // 등록 밖은 테두리 투명
+    assert.match(idleControlClass, /var\(--idle-surface,var\(--color-gray-100\)\)/);
+    // 등록 스코프에서만 흰색 + 연한 회색 테두리
+    assert.match(registrationSurfaceClass, /--idle-surface:#fff/);
+    assert.match(registrationSurfaceClass, /--idle-border:var\(--color-gray-200\)/);
+  });
+
+  it("스코프는 등록 화면 루트(편집기·스테퍼·고객 폼)에만 적용한다", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["PropertyEditor", "RegistrationStepper", "CustomerForm"]) {
+      assert.match(readFileSync(`src/components/${f}.tsx`, "utf8"), /registrationSurfaceClass/, f);
+    }
+    // 공통 컴포넌트 자체는 스코프를 켜지 않는다(회원가입·계정 등 다른 화면 영향 방지)
+    for (const f of ["ui/Input", "OptionToggle", "ui/Card", "ui/Modal"]) {
+      assert.doesNotMatch(readFileSync(`src/components/${f}.tsx`, "utf8"), /registrationSurfaceClass/, f);
+    }
+  });
+
+  it("입력·선택 완료(파랑)·오류(빨강)·포커스·disabled 는 흰색 표면보다 우선한다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const input = readFileSync("src/components/ui/Input.tsx", "utf8");
+    // 흰색은 오류·값 있음이 아닐 때만 붙는다
+    assert.match(input, /\? invalidInputClass\s*:\s*hasValue && useFilledStyle\s*\?\s*filledClass\s*:\s*idleSurfaceClass/);
+    assert.match(input, /focus:bg-white/);
+    // 실제 disabled 배경은 미입력(idleSurfaceClass)에만 — 오류·값 있음 색을 전역으로 덮지 않는다
+    const { idleSurfaceClass } = await import("./uiInvalid.ts");
+    assert.match(idleSurfaceClass, /disabled:bg-\[color:var\(--idle-disabled,var\(--color-gray-50\)\)\]/);
+    const toggle = readFileSync("src/components/OptionToggle.tsx", "utf8");
+    assert.match(toggle, /bg-\[#3182F6\]/); // 선택 파랑
+    assert.match(toggle, /invalidControlClass/); // 필수 누락 빨강
+    assert.match(toggle, /cursor-not-allowed opacity-\[var\(--idle-disabled-opacity,0\.5\)\]/); // disabled 표시 유지(등록 밖은 기존 0.5)
+  });
+});
+
+describe("등록 미선택 흰색·비활성 보완(8-21-2 보완)", () => {
+  const read = async (p: string) => (await import("node:fs")).readFileSync(p, "utf8");
+
+  it("거래종류·방/화장실·유형·건물·지목·선호 위치·주소 선택기의 미선택 회색을 스코프 토큰으로 바꿨다", async () => {
+    for (const f of [
+      "DealTypeToggle", "RoomBathCountFields", "InlineChoice", "ModalChoice",
+      "LandCategoryPicker", "PreferredLocationPicker", "SeoulAddressField",
+    ]) {
+      const src = await read(`src/components/${f}.tsx`);
+      assert.doesNotMatch(src, /"bg-gray-100 text-gray-\d+"/, `${f}: 미선택 gray-100 잔존`);
+      assert.match(src, /idleChoiceClass/, f);
+      assert.match(src, /bg-\[#3182F6\]/, `${f}: 활성 파랑 유지`);
+    }
+  });
+
+  it("선택 버튼 크기 유지 — 활성은 투명 테두리, 미선택은 스코프 밖에서 투명 테두리", async () => {
+    const { idleChoiceClass } = await import("./uiInvalid.ts");
+    assert.match(idleChoiceClass, /^border border-\[color:var\(--idle-border,transparent\)\]/);
+    const toggle = await read("src/components/DealTypeToggle.tsx");
+    assert.match(toggle, /border border-transparent bg-\[#3182F6\]/);
+  });
+
+  it("실제 disabled 는 등록 스코프에서 값이 있어도 회색·진한 글자·흐림 없음이 우선한다", async () => {
+    const { registrationSurfaceClass } = await import("./uiInvalid.ts");
+    for (const t of ["--idle-disabled-filled", "--idle-disabled-border", "--idle-disabled-text", "--idle-disabled-opacity:1"]) {
+      assert.ok(registrationSurfaceClass.includes(t), t);
+    }
+    const css = await read("src/app/globals.css");
+    // 채움 !important 규칙 뒤에 같은 우선순위로 두어 변수가 있을 때만 이긴다
+    const filledAt = css.indexOf("input.input-field-filled:not(:focus),");
+    const disabledAt = css.indexOf("input.input-field-filled:disabled");
+    assert.ok(filledAt >= 0 && disabledAt > filledAt);
+    assert.match(css, /input\.input-field-filled:disabled[\s\S]*?var\(--idle-disabled-filled, #3182f6\) !important/);
+    assert.match(css, /input\.input-identity-filled:disabled[\s\S]*?var\(--idle-disabled-filled, #03b26c\) !important/);
+    const toggle = await read("src/components/OptionToggle.tsx");
+    assert.match(toggle, /opacity-\[var\(--idle-disabled-opacity,0\.5\)\]/);
+    assert.match(toggle, /disabled:bg-\[color:var\(--idle-disabled-filled,#3182F6\)\]/);
+  });
+
+  it("등록 외 화면 기본값은 기존 색 그대로 — 변수 기본값이 기존 파랑·초록·회색이다", async () => {
+    const css = await read("src/app/globals.css");
+    assert.match(css, /--idle-disabled-border, #3182f6/);
+    assert.match(css, /--idle-disabled-text, #fff/);
+    const { registrationSurfaceClass } = await import("./uiInvalid.ts");
+    const input = await read("src/components/ui/Input.tsx");
+    assert.doesNotMatch(input, /registrationSurfaceClass/);
+    assert.ok(registrationSurfaceClass.length > 0);
+  });
+});
+
+describe("등록 미선택 흰색 최종 마무리(8-21-2 최종)", () => {
+  const read = async (p: string) => (await import("node:fs")).readFileSync(p, "utf8");
+
+  it("disabled+filled 는 같은 important 계층의 :disabled 유틸로 우선하고 기본 fallback 은 기존 파랑·초록이다", async () => {
+    const { filledInputClass, filledIdentityInputClass } = await import("./uiInvalid.ts");
+    assert.match(filledInputClass, /!bg-\[#3182F6\]/); // 기존 파랑 유지
+    assert.match(filledInputClass, /disabled:!bg-\[color:var\(--idle-disabled-filled,#3182F6\)\]/);
+    assert.match(filledInputClass, /disabled:!text-\[color:var\(--idle-disabled-text,#fff\)\]/);
+    assert.match(filledInputClass, /disabled:!border-\[color:var\(--idle-disabled-border,#3182F6\)\]/);
+    assert.match(filledIdentityInputClass, /!bg-\[#03B26C\]/);
+    assert.match(filledIdentityInputClass, /disabled:!bg-\[color:var\(--idle-disabled-filled,#03B26C\)\]/);
+  });
+
+  it("disabled+invalid OptionToggle 는 등록 스코프에서 회색, 기본 fallback 은 기존 빨강이다", async () => {
+    const toggle = await read("src/components/OptionToggle.tsx");
+    assert.match(toggle, /invalidControlClass\} disabled:border-\[color:var\(--idle-disabled-border,var\(--color-red-400\)\)\]/);
+    assert.match(toggle, /disabled:bg-\[color:var\(--idle-disabled,var\(--color-red-50\)\)\]/);
+  });
+
+  it("PropertyEditor 는 명시 prop 일 때만 등록 스코프를 켜고 일정 호출은 기본값(기존 스타일)이다", async () => {
+    const editor = await read("src/components/PropertyEditor.tsx");
+    assert.match(editor, /registrationSurface\?: boolean/);
+    assert.match(editor, /registrationSurface = false/);
+    assert.match(editor, /registrationSurface \? registrationSurfaceClass : ""/);
+    for (const f of [
+      "src/components/PropertyRegistrationFlow.tsx",
+      "src/app/properties/new/page.tsx",
+      "src/app/properties/[id]/page.tsx",
+    ]) {
+      assert.match(await read(f), /registrationSurface/, f);
+    }
+    for (const f of ["src/app/schedules/new/page.tsx", "src/app/schedules/[id]/page.tsx"]) {
+      assert.doesNotMatch(await read(f), /registrationSurface/, f);
+    }
+  });
+});
+
+describe("임대희망일 단일/기간 구분(8-21-3)", () => {
+  const read = async (p: string) => (await import("node:fs")).readFileSync(p, "utf8");
+
+  it("기간 피커는 종료일 없이 완료하지 않고 시작·종료 상태를 구분해 안내한다", async () => {
+    const src = await read("src/components/DateRangePicker.tsx");
+    assert.match(src, /canConfirmDateRange\(nextFrom, nextTo, optionalTo\)/);
+    assert.match(src, /canConfirmDateRange\(draftFrom, draftTo, optionalTo\)/);
+    assert.doesNotMatch(src, /nextTo \|\| nextFrom/);
+    assert.match(src, /기간 · 시작일 선택/);
+    assert.match(src, /기간 · 종료일 선택/);
+    assert.match(src, /종료일을 선택하면 완료할 수 있어요/);
+    assert.match(src, /optionalTo && step === "to"/); // 기존 optionalTo 의미 유지
+  });
+
+  it("매물·고객 호출부는 단일/기간 문구를 구분하고 저장 모델은 그대로다", async () => {
+    const editor = await read("src/components/PropertyEditor.tsx");
+    const fields = await read("src/components/CustomerFormFields.tsx");
+    assert.match(editor, /placeholder="단일 날짜 선택"/);
+    assert.match(editor, /placeholder="기간 선택 \(시작일 ~ 종료일\)"/);
+    assert.match(fields, /placeholder="기간 선택 \(시작일 ~ 종료일\)"/);
+    assert.match(editor, /moveInNegotiable: true,\s+moveInVacant: false/);
   });
 });

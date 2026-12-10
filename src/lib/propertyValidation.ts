@@ -29,7 +29,8 @@ export type PropertyFieldKey =
   | "loan"
   | "insurance"
   | "parking"
-  | "elevator";
+  | "elevator"
+  | "options";
 
 export interface ValidationOptions {
   /** false면 주소·협력부동산 동 필수 제외. 기본 true */
@@ -46,6 +47,14 @@ export interface ValidationOptions {
    * 없는 ID는 확정되지 않은 것으로 본다(초기값 0·공란은 미입력).
    */
   noDepositConfirmedById?: Record<string, boolean>;
+  /**
+   * 신규 단계형 등록 전용 — 주거용 옵션의 `있음/없음`을 반드시 답하게 한다.
+   * 옵션은 목록(string[])만 저장하므로 선택한 옵션이 있으면 `있음`으로 보고,
+   * 빈 목록은 `optionsNoneConfirmed`(저장하지 않는 초안 상태)로 명시한 `없음`일 때만 답한 것으로 본다.
+   * 기존 매물 수정·일정 검사에서는 켜지 않으므로 저장된 빈 배열을 임의로 없음으로 확정하거나 막지 않는다.
+   */
+  requireOptionsAnswer?: boolean;
+  optionsNoneConfirmed?: boolean;
 }
 
 export interface PropertyValidationIssue {
@@ -90,6 +99,7 @@ const FIELD_MESSAGES: Record<PropertyFieldKey, (p: Property) => string> = {
   insurance: () => requiredInputMessage("전세보증보험 가입 가능 여부"),
   parking: () => requiredInputMessage("주차"),
   elevator: () => requiredInputMessage("엘리베이터"),
+  options: () => "옵션 있음 또는 없음을 선택해 주세요. 있음이면 옵션을 하나 이상 골라 주세요.",
 };
 
 /** 화면 위→아래 순서. 모달·스크롤은 이 배열의 첫 빠진 칸 */
@@ -112,6 +122,7 @@ export const PROPERTY_FIELD_ORDER: PropertyFieldKey[] = [
   "insurance",
   "parking",
   "elevator",
+  "options",
 ];
 
 /** 해당 매물의 미입력 필수 필드 목록 (표시 순서) */
@@ -232,6 +243,16 @@ export function getMissingRequiredFields(
     property.elevator !== false
   ) {
     missing.push("elevator");
+  }
+  if (
+    options?.requireOptionsAnswer === true &&
+    !isLand &&
+    !isBuilding &&
+    !skipsResidentialExtras(property.roomType) &&
+    (property.options ?? []).length === 0 &&
+    options.optionsNoneConfirmed !== true
+  ) {
+    missing.push("options");
   }
 
   return PROPERTY_FIELD_ORDER.filter((key) => missing.includes(key));

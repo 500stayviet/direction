@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { usernameToEmail, validateUsernameFormat } from "@/lib/supabase/email";
 import { formatPhoneInput, normalizeShopName } from "@/lib/format";
+import { normalizePublicPhone } from "@/lib/publicContact";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import {
   applySignupPromotions,
@@ -28,6 +29,8 @@ async function __POST_handler(request: Request) {
       eventCode?: string;
       referrerUsername?: string;
       promoCode?: string;
+      /** 가입 시 선택 동의 — 등록한 전화번호를 협력업체에 공개(기본 OFF) */
+      publicContactConsent?: boolean;
     };
 
     const usernameCheck = validateUsernameFormat(body.username ?? "");
@@ -219,6 +222,22 @@ async function __POST_handler(request: Request) {
       });
     }
 
+    // 선택 공개 동의 — 명시적으로 true 이고 유효한 번호가 있을 때만 기록한다.
+    // 실패해도 가입은 유지하고 비공개로 남는다(내정보수정에서 다시 동의 가능).
+    let publicContactConsent = false;
+    if (body.publicContactConsent === true) {
+      const digits = normalizePublicPhone(phone);
+      if (digits) {
+        const { error: consentError } = await admin.rpc("save_profile_public_contact", {
+          p_user_id: userId,
+          p_op: "consent_on",
+          p_expected_phone: digits,
+          p_expected_version: 0,
+        });
+        publicContactConsent = !consentError;
+      }
+    }
+
     if (promoEnabled) {
       await applySignupPromotions(admin, {
         userId,
@@ -236,6 +255,7 @@ async function __POST_handler(request: Request) {
 
     return NextResponse.json({
       ok: true,
+      publicContactConsent,
       user: {
         id: userId,
         username,

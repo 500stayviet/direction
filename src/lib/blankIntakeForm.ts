@@ -1,4 +1,5 @@
 import { buildAgentShareFooterLines, stripAgentShareFooter } from "@/lib/shareAgentFooter";
+import { parsePropertyOptionsText } from "@/lib/propertyOptions";
 import type { User } from "@/lib/types";
 
 type Agent = Pick<User, "shopName" | "name" | "phone"> | null | undefined;
@@ -338,7 +339,18 @@ function rebuildPropertyIntakeMessage(
   if (fields.dates) parts.push(fields.dates);
   if (fields.tenantPhone) parts.push(`세 ${fields.tenantPhone}`);
   if (fields.landlordPhone) parts.push(`임 ${fields.landlordPhone}`);
-  if (fields.options) parts.push(fields.options);
+  // 옵션 칸의 값은 라벨이 빠진 채 들어오므로 `없음`의 대상이 사라지지 않게 `옵션` 라벨을 다시 붙인다
+  if (fields.options) {
+    // 옵션 이름이 들어 있으면 그대로(기존 인식·AI 잔여 제거 유지). `없음`처럼 이름이 없는 응답만
+    // 대상(옵션)이 사라지지 않도록 라벨을 다시 붙인다.
+    const named = parsePropertyOptionsText(fields.options);
+    const bare = parsePropertyOptionsText(fields.options, { bareNone: true });
+    parts.push(
+      named.options.length === 0 && named.negated.length === 0 && bare.optionsNone && !/옵션/.test(fields.options)
+        ? `옵션 ${fields.options}`
+        : fields.options
+    );
+  }
   if (fields.loan) parts.push(`대출 ${yesNoToken(fields.loan)}`);
   if (fields.insurance) {
     parts.push(`전세보증보험 ${yesNoToken(fields.insurance)}`);

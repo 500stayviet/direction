@@ -374,14 +374,17 @@ export function propertyConditions(property: Property): ConditionSpec[] {
   }
   if (amenities.parking) specs.push({ id: "parking", required: true });
   if (amenities.elevator) specs.push({ id: "elevator", required: true });
-  if (amenities.options) specs.push({ id: "options", required: false });
+  // 신규 등록에서는 옵션 있음/없음을 답해야 조건 장을 마칠 수 있다(빈 목록만으로는 미확인)
+  if (amenities.options) specs.push({ id: "options", required: true });
   return specs;
 }
 
 export function propertyConditionFilled(
-  property: Property
+  property: Property,
+  opts: Pick<PropertyDraftOptions, "optionsNone"> = {}
 ): Partial<Record<ConditionId, boolean>> {
   return {
+    options: (property.options ?? []).length > 0 || opts.optionsNone === true,
     loan: isYesNo(property.loanAvailable),
     insurance: isYesNo(property.insuranceType),
     parking: isYesNo(property.parkingType),
@@ -390,8 +393,14 @@ export function propertyConditionFilled(
 }
 
 /** 지금 화면에 보여줄 매물 조건 질문 */
-export function visiblePropertyConditions(property: Property): ConditionId[] {
-  return visibleConditions(propertyConditions(property), propertyConditionFilled(property));
+export function visiblePropertyConditions(
+  property: Property,
+  opts: Pick<PropertyDraftOptions, "optionsNone"> = {}
+): ConditionId[] {
+  return visibleConditions(
+    propertyConditions(property),
+    propertyConditionFilled(property, opts)
+  );
 }
 
 /** `주차·엘리베이터·옵션` 항목 적용 여부 */
@@ -463,6 +472,11 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
  */
 export interface PropertyDraftOptions {
   noDeposit?: boolean;
+  /**
+   * 주거용 옵션에 `없음`을 명시했는지(저장하지 않는 초안 상태). 빈 목록만으로는 `없음`이 아니라 미확인이다.
+   * 옵션을 하나라도 고르면 자동으로 `있음`이므로 이 값은 빈 목록일 때만 의미가 있다.
+   */
+  optionsNone?: boolean;
   /** 구조화 주소(unitAddress)를 필수로 검사 — 신규 매물 등록(토지·건물 제외) */
   requireUnit?: boolean;
 }
@@ -594,7 +608,18 @@ export function propertyReviewRows(
     },
     { key: "parking", label: "주차", stepId: "conditions", value: yesNo("", property.parkingType).trim(), fieldKeys: ["parking"] },
     { key: "elevator", label: "엘리베이터", stepId: "conditions", value: elevator, fieldKeys: ["elevator"] },
-    { key: "options", label: "옵션", stepId: "conditions", value: (property.options ?? []).join(", "), fieldKeys: [] },
+    {
+      key: "options",
+      label: "옵션",
+      stepId: "conditions",
+      value:
+        (property.options ?? []).length > 0
+          ? (property.options ?? []).join(", ")
+          : opts.optionsNone === true
+            ? "없음"
+            : "",
+      fieldKeys: ["options"],
+    },
     { key: "buildingInfo", label: "건물 정보", stepId: "buildingInfo", value: buildingInfoSummary(property), fieldKeys: [] },
     { key: "notes", label: "메모", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] }
   );
@@ -613,6 +638,8 @@ export function propertyMissingFields(
   const missing: string[] = getMissingRequiredFields(property, {
     requireArea: true,
     noDepositConfirmed: opts.noDeposit === true,
+    requireOptionsAnswer: true,
+    optionsNoneConfirmed: opts.optionsNone === true,
   });
   if (opts.requireUnit && propertyUnitError(property)) {
     missing.push(UNIT_ADDRESS_FIELD);

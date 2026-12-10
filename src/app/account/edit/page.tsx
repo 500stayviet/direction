@@ -16,7 +16,6 @@ import {
   digitsOf,
   loadPublicContact,
   savePublicContactConsent,
-  savePublicContactPhone,
   type OwnPublicContact,
 } from "@/lib/publicContactClient";
 
@@ -30,9 +29,8 @@ export default function AccountEditPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // 협력업체 공개 업무 연락처 — 프로필 폼과 독립된 저장(기본 OFF, 로그인 전화번호를 복사하지 않는다)
+  // 협력업체 공개 동의 — 등록한 전화번호(profiles.phone) 하나만 사용한다(별도 번호 없음, 기본 OFF)
   const [contact, setContact] = useState<OwnPublicContact | null>(null);
-  const [contactPhone, setContactPhone] = useState("");
   const [contactBusy, setContactBusy] = useState(false);
   const [contactError, setContactError] = useState("");
   const [contactNotice, setContactNotice] = useState("");
@@ -43,7 +41,6 @@ export default function AccountEditPage() {
 
   const applyContact = (c: OwnPublicContact) => {
     setContact(c);
-    setContactPhone(c.phone ? formatPhoneInput(c.phone) : "");
   };
 
   const reloadContact = async () => {
@@ -63,7 +60,6 @@ export default function AccountEditPage() {
   useEffect(() => {
     const session = (sessionRef.current += 1);
     setContact(null);
-    setContactPhone("");
     setContactError("");
     setContactNotice("");
     setContactBusy(false);
@@ -79,15 +75,15 @@ export default function AccountEditPage() {
     };
   }, [authUserId]);
 
+  // 등록된(저장된) 번호. 위 폼에서 고친 번호는 저장하기 전에는 공개 대상이 아니다.
   const savedDigits = contact?.phone ?? "";
-  const inputDigits = digitsOf(contactPhone);
-  const phoneDirty = inputDigits !== savedDigits;
-  // 켜기: 저장된 번호를 화면에서 확인한 상태(입력값 = 저장값)일 때만. 끄기·삭제는 입력 중에도 가능.
+  const phoneDirty = digitsOf(phone) !== savedDigits;
+  // 켜기: 저장된 등록 번호를 화면에서 확인한 상태(폼 값 = 저장값)일 때만. 끄기는 언제나 가능.
   const canTurnOn = !!contact && !!savedDigits && !phoneDirty && !contactBusy && !contact.consent;
   const canTurnOff = !!contact && contact.consent && !contactBusy;
 
   const runContact = async (
-    action: () => ReturnType<typeof savePublicContactPhone>,
+    action: () => ReturnType<typeof savePublicContactConsent>,
     notice: (next: OwnPublicContact, prev: OwnPublicContact | null) => string
   ) => {
     const session = sessionRef.current;
@@ -203,68 +199,30 @@ export default function AccountEditPage() {
       </form>
 
       <Card className="mb-24 space-y-2.5" data-testid="public-contact-card">
-        <p className="text-[14px] font-bold text-gray-900">협력업체 공개 연락처</p>
+        <p className="text-[14px] font-bold text-gray-900">협력업체 전화번호 공개</p>
         <p className="rounded-xl bg-[#F2F4F6] px-3 py-2.5 text-[12px] font-medium leading-relaxed text-gray-600">
-          다른 업체가 매칭 결과에서 전화로 연결할 수 있는 업무용 번호예요. 로그인·등록 전화번호와
-          별개이며, 직접 입력하고 동의한 번호만 공개돼요. 기본은 공개하지 않아요. 번호를 바꾸면 공개
-          동의가 해제되니 다시 동의해 주세요.
+          위에 등록한 내 전화번호를 외부 협업 매칭·채팅 상대 업체가 전화로 연결할 수 있게 공개해요.
+          별도 번호는 받지 않고, 동의한 경우에만 공개돼요. 기본은 공개하지 않아요. 전화번호를
+          바꾸거나 지우면 공개 동의가 해제되니 다시 동의해 주세요.
         </p>
-        <PhoneInput
-          label="업무용 전화번호"
-          value={contactPhone}
-          onChange={(v) => {
-            setContactPhone(v);
-            setContactNotice("");
-          }}
-          hint="공개를 원할 때만 입력하세요"
-        />
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            fullWidth
-            variant="secondary"
-            disabled={contactBusy || !contact || !phoneDirty || inputDigits === ""}
-            onClick={() =>
-              void runContact(
-                () => savePublicContactPhone(contactPhone, contact?.version ?? 0),
-                (next, prev) =>
-                  prev?.consent
-                    ? "번호가 바뀌어 공개 동의가 해제됐어요. 다시 동의해 주세요."
-                    : next.phone
-                      ? "번호를 저장했어요. 공개하려면 아래에서 동의해 주세요."
-                      : ""
-              )
-            }
-          >
-            번호 저장
-          </Button>
-          <Button
-            type="button"
-            fullWidth
-            variant="secondary"
-            disabled={contactBusy || (!!contact && !savedDigits)}
-            onClick={() =>
-              void runContact(
-                () => savePublicContactPhone(""),
-                () => "번호를 삭제했어요. 더 이상 공개되지 않아요."
-              )
-            }
-          >
-            번호 삭제
-          </Button>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 px-3 py-2.5">
+          <span className="text-[12px] font-semibold text-gray-500">등록된 번호</span>
+          <span className="text-[14px] font-bold text-gray-900" data-testid="public-contact-phone">
+            {!contact ? "불러오는 중…" : savedDigits ? formatPhoneInput(savedDigits) : "등록된 번호 없음"}
+          </span>
         </div>
         <label className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 px-3 py-3">
           <span className="min-w-0 text-[13px] font-semibold text-gray-800">
-            협력업체에 이 번호 공개
+            협력업체에 내 전화번호 공개
             <span className="mt-0.5 block text-[11px] font-medium text-gray-500">
               {!contact
                 ? "설정을 불러오지 못했어요"
                 : contact.consent
                   ? "공개 중 · 끄면 바로 비공개돼요"
                   : !savedDigits
-                    ? "번호를 먼저 저장해 주세요"
+                    ? "전화번호를 먼저 등록해 주세요"
                     : phoneDirty
-                      ? "변경한 번호를 저장한 뒤 동의할 수 있어요"
+                      ? "변경한 전화번호를 저장한 뒤 동의할 수 있어요"
                       : "비공개"}
             </span>
           </span>
@@ -272,7 +230,7 @@ export default function AccountEditPage() {
             type="button"
             role="switch"
             aria-checked={contact?.consent === true}
-            aria-label="협력업체에 업무용 번호 공개"
+            aria-label="협력업체에 내 전화번호 공개"
             disabled={!(canTurnOn || canTurnOff)}
             onClick={() =>
               void runContact(

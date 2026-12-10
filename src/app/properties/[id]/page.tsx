@@ -677,6 +677,7 @@ export default function PropertyDetailPage() {
                 noDepositState ?? isSavedNoDepositRental(property)
               }
               onNoDepositChange={setNoDepositState}
+              registrationSurface
               validationActive={validationActive}
               focusField={focusField}
               onChange={(next) =>

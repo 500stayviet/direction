@@ -10,6 +10,7 @@ import {
 } from "@/lib/customerValidation";
 import { useCustomersList } from "@/hooks/useEntityList";
 import { Button } from "@/components/ui/Button";
+import { registrationSurfaceClass } from "@/lib/uiInvalid";
 import { Card } from "@/components/ui/Card";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { StickyActionBar } from "@/components/StickyActionBar";
@@ -252,7 +253,7 @@ export function CustomerForm({
         className="space-y-3 pb-2"
       >
         {intake.sourceSection}
-        <Card className="space-y-2.5">
+        <Card className={`space-y-2.5 ${registrationSurfaceClass}`}>
           <CustomerFormIdentityFields
             name={draft.name}
             phone={draft.phone}

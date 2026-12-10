@@ -237,3 +237,17 @@ export function getCalendarCells(year: number, monthIndex: number) {
 }
 
 export { WEEKDAYS };
+
+/**
+ * 기간 선택 완료 가능 여부. 종료일을 요구하는 기간 선택(optionalTo=false)은 종료일 없이 완료할 수 없다.
+ * 같은 날을 고르면 단일로 취급해 완료할 수 있고, 종료가 시작보다 앞서면 막는다.
+ */
+export function canConfirmDateRange(
+  from: string,
+  to: string,
+  optionalTo = false
+): boolean {
+  if (!from) return false;
+  if (!to) return optionalTo;
+  return to >= from;
+}

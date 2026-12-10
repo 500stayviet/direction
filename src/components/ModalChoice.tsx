@@ -8,7 +8,7 @@ import {
   invalidHintClass,
   invalidLabelClass,
   requiredStarClass,
-  controlStatusClass,
+  controlStatusClass, idleChoiceClass,
 } from "@/lib/uiInvalid";
 
 interface ModalChoiceProps<T extends string> {
@@ -159,8 +159,8 @@ export function ModalChoice<T extends string>({
                   "active:scale-95 transition-all duration-150",
                   columns === 1 ? "text-[15px]" : "",
                   active
-                    ? "bg-[#3182F6] text-white shadow-sm"
-                    : "bg-gray-100 text-gray-700",
+                    ? "border border-transparent bg-[#3182F6] text-white shadow-sm"
+                    : `${idleChoiceClass} text-gray-700`,
                 ].join(" ")}
               >
                 {option}

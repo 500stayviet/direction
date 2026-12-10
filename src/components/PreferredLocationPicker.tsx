@@ -15,7 +15,7 @@ import {
   invalidHintClass,
   invalidLabelClass,
   requiredStarClass,
-  controlStatusClass,
+  controlStatusClass, idleChoiceClass,
 } from "@/lib/uiInvalid";
 import { addPreferredHint, reselectHintClass } from "@/lib/choiceHint";
 
@@ -237,8 +237,8 @@ export function PreferredLocationPicker({
                 className={[
                   "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
                   inResult
-                    ? "bg-[#3182F6] text-white"
-                    : "bg-gray-100 text-gray-700",
+                    ? "border border-transparent bg-[#3182F6] text-white"
+                    : `${idleChoiceClass} text-gray-700`,
                 ].join(" ")}
               >
                 {gu}
@@ -280,8 +280,8 @@ export function PreferredLocationPicker({
                 className={[
                   "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
                   active
-                    ? "bg-[#3182F6] text-white"
-                    : "bg-gray-100 text-gray-700",
+                    ? "border border-transparent bg-[#3182F6] text-white"
+                    : `${idleChoiceClass} text-gray-700`,
                 ].join(" ")}
               >
                 {dong}
@@ -294,8 +294,8 @@ export function PreferredLocationPicker({
             className={[
               "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
               allDraftSelected
-                ? "bg-[#3182F6] text-white"
-                : "bg-gray-100 text-gray-700",
+                ? "border border-transparent bg-[#3182F6] text-white"
+                : `${idleChoiceClass} text-gray-700`,
             ].join(" ")}
           >
             전체

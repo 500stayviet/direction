@@ -1,6 +1,6 @@
 "use client";
 
-import { invalidHintClass, invalidLabelClass } from "@/lib/uiInvalid";
+import { invalidHintClass, invalidLabelClass, idleChoiceClass } from "@/lib/uiInvalid";
 
 /** 모달 없이 선택지를 카드 안에 바로 펼치는 단일 선택 (신규 슬라이드 등록용) */
 export function InlineChoice<T extends string>({
@@ -50,8 +50,8 @@ export function InlineChoice<T extends string>({
               "min-h-[44px] rounded-xl px-2 text-[14px] font-bold",
               "active:scale-95 transition-all duration-150",
               value === option
-                ? "bg-[#3182F6] text-white shadow-sm"
-                : "bg-gray-100 text-gray-700",
+                ? "border border-transparent bg-[#3182F6] text-white shadow-sm"
+                : `${idleChoiceClass} text-gray-700`,
             ].join(" ")}
           >
             {option}

@@ -97,7 +97,7 @@ import {
 } from "@/lib/seoulRegions";
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { useIntakeApply } from "@/hooks/useIntakeApply";
-import { invalidLabelClass, requiredStarClass, invalidHintClass, controlStatusClass } from "@/lib/uiInvalid";
+import { invalidLabelClass, requiredStarClass, invalidHintClass, controlStatusClass, idleChoiceClass, registrationSurfaceClass } from "@/lib/uiInvalid";
 import { reselectHint, reselectHintClass } from "@/lib/choiceHint";
 
 function ChipToggle({
@@ -116,8 +116,8 @@ function ChipToggle({
       className={[
         "rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-all duration-150 active:scale-95",
         active
-          ? "bg-[#3182F6] text-white"
-          : "bg-gray-100 text-gray-600 hover:bg-gray-200",
+          ? "border border-transparent bg-[#3182F6] text-white"
+          : `${idleChoiceClass} text-gray-600 hover:bg-gray-50`,
       ].join(" ")}
     >
       {label}
@@ -192,10 +192,22 @@ interface PropertyEditorProps {
   noDeposit?: boolean;
   onNoDepositChange?: (next: boolean) => void;
   /**
+   * 주거용 옵션의 `있음/없음` 응답(저장하지 않는 초안 상태). 옵션은 목록만 저장하므로
+   * 빈 목록의 `없음`과 아직 고르지 않은 상태를 구분하려면 부모가 소유해야 뒤로 돌아와도 유지된다.
+   * onOptionsAnswerChange와 함께 주면 부모가 소유하고, 없으면 에디터가 자체 상태를 쓴다.
+   */
+  optionsAnswer?: OptionsAnswer;
+  onOptionsAnswerChange?: (next: OptionsAnswer) => void;
+  /**
    * 구조화 주소(건물명·동·지상/지하·호) 입력 사용 — 신규 등록 및 구조 데이터가 있는 매물 수정에서만.
    * 값은 property.unitAddress 에 담고 buildingName·roomNo 는 함께 갱신한다.
    */
   structuredAddress?: boolean;
+  /**
+   * 고객·매물 등록/수정 화면의 흰색 미선택 표면(registrationSurfaceClass)을 켠다. 기본 false —
+   * 일정 등록/수정처럼 같은 편집기를 쓰는 다른 화면은 기존 스타일을 유지한다.
+   */
+  registrationSurface?: boolean;
 }
 
 export function PropertyEditor({
@@ -221,13 +233,22 @@ export function PropertyEditor({
   highlightLoaded = false,
   noDeposit: noDepositProp,
   onNoDepositChange,
+  optionsAnswer: optionsAnswerProp,
+  onOptionsAnswerChange,
   structuredAddress = false,
+  registrationSurface = false,
 }: PropertyEditorProps) {
   const fieldRefs = useRef<Partial<Record<PropertyFieldKey, HTMLDivElement | null>>>(
     {}
   );
   const [moveOpen, setMoveOpen] = useState(false);
-  const [optionsAnswer, setOptionsAnswer] = useState<OptionsAnswer>("");
+  const [localOptionsAnswer, setLocalOptionsAnswer] = useState<OptionsAnswer>("");
+  const optionsAnswer: OptionsAnswer =
+    onOptionsAnswerChange !== undefined ? (optionsAnswerProp ?? "") : localOptionsAnswer;
+  const setOptionsAnswer = (next: OptionsAnswer) => {
+    if (onOptionsAnswerChange !== undefined) onOptionsAnswerChange(next);
+    else setLocalOptionsAnswer(next);
+  };
   const [lockHintOpen, setLockHintOpen] = useState(false);
   // 저장된 무보증 월세(보증금 0 + 월세액)는 다시 편집할 때 명시한 값으로 본다. 초기 0·공란은 미입력.
   const [localNoDeposit, setLocalNoDeposit] = useState(
@@ -390,6 +411,8 @@ export function PropertyEditor({
       ? current.filter((v) => v !== value)
       : [...current, value];
     update({ [key]: next });
+    // 옵션을 고르면 응답은 있음 — 마지막 칩을 해제해도 이전 `없음`이 되살아나지 않고 미확정(있음, 옵션 필요)으로 남는다
+    if (key === "options" && next.length > 0) setOptionsAnswer("있음");
   };
 
   const missingFields =
@@ -398,6 +421,9 @@ export function PropertyEditor({
           requireDong,
           requireArea,
           noDepositConfirmed: noDepositOn,
+          // 신규 단계형 등록에서만 옵션 있음/없음 응답을 필수로 본다(수정 화면의 저장된 빈 배열은 막지 않는다)
+          requireOptionsAnswer: requireArea,
+          optionsNoneConfirmed: optionsToggleState(property.options, optionsAnswer).value === "없음",
         })
       : [];
   const isInvalid = (key: PropertyFieldKey) => missingFields.includes(key);
@@ -679,6 +705,7 @@ export function PropertyEditor({
     <Card
       className={[
         "space-y-2 !p-3",
+        registrationSurface ? registrationSurfaceClass : "",
         showTitle
           ? "border-2 border-gray-200 shadow-md"
           : "",
@@ -763,7 +790,7 @@ export function PropertyEditor({
             "active:scale-[0.99] transition-all duration-150",
             property.hasPartnerAgency
               ? "border-emerald-300 bg-emerald-50"
-              : "border-gray-200 bg-gray-50",
+              : "border-gray-200 bg-[color:var(--idle-surface,var(--color-gray-50))]",
           ].join(" ")}
         >
           <CircleCheck
@@ -1444,13 +1471,14 @@ export function PropertyEditor({
                     moveInDate: next ? formatMoveInRange(next, next) : "",
                   })
                 }
-                placeholder="임대희망일 선택"
+                placeholder="단일 날짜 선택"
               />
             ) : (
               <DateRangePicker
                 label=""
                 required
                 invalid={isInvalid("moveIn")}
+                placeholder="기간 선택 (시작일 ~ 종료일)"
                 from={moveInFrom}
                 to={property.moveInTo || ""}
                 onChange={({ from, to }) => {
@@ -1556,10 +1584,12 @@ export function PropertyEditor({
         <div className={slide ? "flex flex-col gap-1.5" : groupCls}>
           {!slide && <p className="text-sm font-bold text-gray-800">기타</p>}
           {!hideResidentialExtras && cond("options") && (
-            <div className={slide ? "order-5 space-y-1.5" : undefined}>
+            <div ref={setFieldRef("options")} className={slide ? "order-5 space-y-1.5" : undefined}>
               {slide ? (
                 <OptionToggle
                   label="옵션"
+                  required={requireArea}
+                  invalid={isInvalid("options")}
                   columns={2}
                   keepLayout
                   value={optionsToggleState(property.options, optionsAnswer).value}

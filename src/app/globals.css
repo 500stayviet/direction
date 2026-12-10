@@ -96,6 +96,28 @@ input.input-field-filled:not(:focus):-webkit-autofill:hover {
   box-shadow: 0 0 0 1000px #3182f6 inset;
 }
 
+/*
+ * 실제 disabled 입력칸 — 등록 화면(registrationSurfaceClass)에서는 값이 있어도 파랑·초록 채움보다 회색이 우선한다.
+ * 위 !important 채움 규칙과 같은 우선순위이므로 뒤에 두고, 변수가 없는 화면은 기존 채움 색 그대로다.
+ */
+input.input-field-filled:disabled,
+select.input-field-filled:disabled,
+textarea.input-field-filled:disabled {
+  background-color: var(--idle-disabled-filled, #3182f6) !important;
+  border-color: var(--idle-disabled-border, #3182f6) !important;
+  color: var(--idle-disabled-text, #fff) !important;
+  -webkit-text-fill-color: var(--idle-disabled-text, #fff);
+  caret-color: var(--idle-disabled-text, #fff);
+}
+
+input.input-identity-filled:disabled {
+  background-color: var(--idle-disabled-filled, #03b26c) !important;
+  border-color: var(--idle-disabled-border, #03b26c) !important;
+  color: var(--idle-disabled-text, #fff) !important;
+  -webkit-text-fill-color: var(--idle-disabled-text, #fff);
+  caret-color: var(--idle-disabled-text, #fff);
+}
+
 button,
 a {
   /* font: inherit 금지 — Tailwind text-* 크기를 덮어써 휠/피커 글자가 작아짐 */

@@ -4,7 +4,16 @@
  * - 문구에는 이름·번호·주소·메시지 본문을 쓰지 않는다(유형과 건수만).
  * - 표시 이력은 읽음/미확인 기록과 독립이다: 카드를 실제로 보여 준 알림은 다시 자동 표시하지 않는다.
  */
-import { deepLinkForMatchPair, deepLinkForShareAlert, parseMatchPairKey } from "@/lib/alertMessaging";
+import {
+  deepLinkForMatchPair,
+  deepLinkForShareAlert,
+  formatChatAlertText,
+  formatExternalMatchAlertText,
+  formatMatchAlertText,
+  formatShareAlertBody,
+  markDemoAlertText,
+  parseMatchPairKey,
+} from "@/lib/alertMessaging";
 import { externalAlertHref, type ExternalAlertState } from "@/lib/externalMatchAlerts";
 import { pairAlertSinceKey, type AlertState } from "@/lib/teamAlerts";
 
@@ -30,8 +39,6 @@ export const AUTO_HIDE_MS = 5_000;
 export const SWIPE_DISMISS_PX = 36;
 export const TAP_SLOP_PX = 10;
 export const SWIPE_VELOCITY = 0.45;
-
-const SHARE_LABEL = { customers: "고객", properties: "매물", navi: "일정" } as const;
 
 /** 발생 시각 — 기록이 없는 기존 데이터는 0(ID 가 재계산마다 바뀌지 않게). 정렬에는 fallback 을 쓴다. */
 function sinceOf(map: Record<string, number>, key: string): number {
@@ -65,7 +72,7 @@ export function buildInAppCandidates(input: {
       out.push({
         id: `${g.kind}:${g.side}:${pairKey}@${since}`,
         kind: g.kind,
-        text: g.kind === "match" ? "새 매칭이 있어요." : "공유된 새 매칭이 있어요.",
+        text: markDemoAlertText(formatMatchAlertText(g.kind), pairKey.includes("demo_")),
         href: deepLinkForMatchPair(parsed.customerId, parsed.propertyId, g.side),
         since: since || now,
       });
@@ -79,7 +86,7 @@ export function buildInAppCandidates(input: {
       out.push({
         id: `share:${tab}:${id}@${since}`,
         kind: "share",
-        text: `팀에서 공유한 ${SHARE_LABEL[tab]}이(가) 있어요.`,
+        text: markDemoAlertText(formatShareAlertBody(tab), id.startsWith("demo_")),
         href: deepLinkForShareAlert(tab, id),
         since: since || now,
       });
@@ -90,7 +97,7 @@ export function buildInAppCandidates(input: {
     out.push({
       id: `ext:${u.key}@${u.since}`,
       kind: "external",
-      text: "협력업체의 새 매칭이 있어요.",
+      text: formatExternalMatchAlertText(),
       href: externalAlertHref(u),
       since: u.since,
     });
@@ -111,7 +118,7 @@ export function buildInAppCandidates(input: {
     out.push({
       id: `chat:${g.first.threadId}@${g.first.id}`,
       kind: "chat",
-      text: `새 채팅 메시지 ${g.added}건이 도착했어요.`,
+      text: formatChatAlertText(g.added),
       href: `/chat/${encodeURIComponent(g.first.threadId)}`,
       since: g.at,
       eventIds: g.ids,

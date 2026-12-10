@@ -32,6 +32,7 @@ export type IntakeGuideKey =
   | "dates"
   | "flags"
   | "elevator"
+  | "options"
   | "share"
   | "tenantPhone"
   | "landlordPhone"
@@ -168,6 +169,11 @@ export function intakeGuideHits(
       kind === "customer"
         ? `엘베${formatCustomerTalkFlagValue(parsed.elevator)}`
         : `엘베${parsed.elevator}`;
+  }
+  // 매물 옵션 — 고른 옵션이 있으면 나열, 명시적 없음이면 `옵션 없음`, 아니면 미확인(표시 없음)
+  if (kind === "property") {
+    if (parsed.options.length > 0) hits.options = `옵션 ${parsed.options.join(" · ")}`;
+    else if (parsed.optionsNone === true) hits.options = "옵션 없음";
   }
   if (parsed.workspaceShared) hits.share = `팀공유 ${parsed.workspaceShared}`;
 

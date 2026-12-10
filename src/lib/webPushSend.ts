@@ -114,8 +114,9 @@ export async function sendShareWebPush(input: {
 
   const path = deepLinkForShareAlert(input.tab, input.entityId);
   const payload = JSON.stringify({
-    title: formatShareAlertTitle(),
-    body: formatShareAlertBody(input.label),
+    // 이름·주소(label)는 잠금화면에 싣지 않는다 — 유형 문구만(8-21-6)
+    title: formatShareAlertTitle(input.tab),
+    body: formatShareAlertBody(input.tab),
     url: pushPath(path),
     tag: `share:${input.tab}:${input.entityId}`,
     ...(input.userId ? { account: pushAccountKey(input.userId) } : {}),

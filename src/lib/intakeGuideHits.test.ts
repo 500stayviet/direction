@@ -61,3 +61,14 @@ describe("intakeGuideHitsFromText", () => {
     assert.equal(customerHits.dates, "바로입주");
   });
 });
+
+describe("옵션 가이드 표시(8-21-1)", () => {
+  it("매물: 고른 옵션·명시적 없음만 표시하고 미확인은 표시하지 않는다", async () => {
+    const { intakeGuideHits } = await import("./intakeGuideHits.ts");
+    const base = { notes: "" };
+    assert.equal(intakeGuideHits({ ...base, options: ["에어컨", "침대"] }, "property").options, "옵션 에어컨 · 침대");
+    assert.equal(intakeGuideHits({ ...base, options: [], optionsNone: true }, "property").options, "옵션 없음");
+    assert.equal(intakeGuideHits({ ...base, options: [] }, "property").options, undefined);
+    assert.equal(intakeGuideHits({ ...base, options: ["에어컨"] }, "customer").options, undefined);
+  });
+});

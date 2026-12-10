@@ -1,5 +1,5 @@
 /**
- * 공개 업무 연락처(8-3) 클라이언트 — 본인 설정 API 호출.
+ * 공개 연락처(8-21-4) 클라이언트 — 등록된 내 전화번호의 공개 동의 API 호출(번호는 따로 저장하지 않는다).
  * 저장 성공은 서버가 반영한 값을 돌려받았을 때만 true 로 다룬다(실패하면 저장 완료로 표시하지 않는다).
  */
 export type OwnPublicContact = { phone: string; consent: boolean; version: number };
@@ -12,7 +12,7 @@ const NETWORK_ERROR = "저장하지 못했어요. 잠시 후 다시 시도해 �
 
 async function call(
   method: "GET" | "PUT",
-  body?: { phone?: string; consent?: boolean; expectedPhone?: string; expectedVersion?: number }
+  body?: { consent: boolean; expectedPhone?: string; expectedVersion?: number }
 ): Promise<PublicContactResult> {
   try {
     const { getAccessToken } = await import("./auth");
@@ -53,11 +53,8 @@ async function call(
 }
 
 export const loadPublicContact = () => call("GET");
-/** 번호 저장 — 번호가 바뀌면 서버가 공개 동의를 해제한다. 빈 문자열은 삭제. */
-export const savePublicContactPhone = (phone: string, expectedVersion?: number) =>
-  call("PUT", { phone, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
 /** 공개 동의 켜기/끄기 — 즉시 서버에 반영한다. */
-/** 켜기는 화면이 확인한 저장 번호·버전을 함께 보낸다(서버가 최신 번호와 비교). 끄기는 항상 가능. */
+/** 켜기는 화면이 확인한 등록 번호·버전을 함께 보낸다(서버가 최신 번호와 비교). 끄기는 항상 가능. */
 export const savePublicContactConsent = (
   consent: boolean,
   confirmed?: { phone: string; version: number }

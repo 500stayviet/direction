@@ -34,6 +34,8 @@ function LoginPageInner() {
   const [autoLogin, setAutoLogin] = useState(true);
   const [error, setError] = useState("");
   const [signupCompleteOpen, setSignupCompleteOpen] = useState(false);
+  /** 가입은 완료됐지만 선택한 전화번호 공개 동의가 저장되지 않음 */
+  const [contactConsentFailed, setContactConsentFailed] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -41,6 +43,7 @@ function LoginPageInner() {
     const preset = searchParams.get("username")?.trim() ?? "";
     if (registered) {
       setSignupCompleteOpen(true);
+      setContactConsentFailed(searchParams.get("contact") === "off");
     }
     if (preset) setUsername(preset);
     setAutoLogin(isAutoLoginEnabled());
@@ -235,6 +238,11 @@ function LoginPageInner() {
         <p className="mt-2 text-center text-[13px] font-medium leading-relaxed text-gray-500">
           가입한 아이디로 로그인해 주세요.
         </p>
+        {contactConsentFailed ? (
+          <p role="status" className="mt-2 text-center text-[12px] font-semibold leading-relaxed text-[#1B64DA]">
+            전화번호 공개 동의는 저장되지 않아 비공개 상태예요. 로그인 후 내정보수정에서 다시 설정할 수 있어요.
+          </p>
+        ) : null}
         <button
           type="button"
           onClick={closeSignupComplete}

@@ -46,6 +46,8 @@ export default function SignupPage() {
   /** 이벤트 섹션: 기본 닫힘. 준비 중에는 펼침 잠금 */
   const [eventOpen, setEventOpen] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  /** 선택 동의(기본 OFF) — 새로고침 시 초안에서 복원하지 않고 매번 직접 선택한다 */
+  const [publicContactConsent, setPublicContactConsent] = useState(false);
   const [error, setError] = useState("");
   const [usernameCheck, setUsernameCheck] = useState<UsernameCheck>({
     status: "idle",
@@ -231,6 +233,8 @@ export default function SignupPage() {
 
     setLoading(true);
     try {
+      const wantsPublicContact =
+        publicContactConsent && phone.replace(/\D/g, "").length >= 8;
       const result = await registerUser({
         shopName,
         name,
@@ -239,6 +243,7 @@ export default function SignupPage() {
         passwordConfirm,
         phone,
         passwordHint,
+        publicContactConsent: wantsPublicContact,
         eventCode: SIGNUP_EVENT_SECTION_UNLOCKED
           ? eventCode.trim() || undefined
           : undefined,
@@ -260,6 +265,8 @@ export default function SignupPage() {
         registered: "1",
         username: result.user.username,
       });
+      // 선택한 공개 동의가 저장되지 않았으면 가입은 완료로 안내하되 비공개임을 알린다
+      if (wantsPublicContact && !result.publicContactSaved) params.set("contact", "off");
       router.replace(`/login?${params.toString()}`);
     } catch {
       setError("회원가입 요청을 처리하지 못했습니다.");
@@ -444,10 +451,31 @@ export default function SignupPage() {
           <PhoneInput
             label="전화번호 (선택)"
             value={phone}
-            onChange={setPhone}
+            onChange={(v) => {
+              // 동의는 체크 당시의 번호에만 해당한다 — 번호를 바꾸면 다시 선택하게 한다
+              if (v.replace(/\D/g, "") !== phone.replace(/\D/g, "")) setPublicContactConsent(false);
+              setPhone(v);
+            }}
             hint=""
             filledVariant="plain"
           />
+          <label className="flex items-start gap-2 rounded-xl bg-gray-50 px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={publicContactConsent}
+              disabled={phone.replace(/\D/g, "").length < 8}
+              onChange={(e) => setPublicContactConsent(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-[#3182F6] accent-[#3182F6]"
+            />
+            <span className="min-w-0 text-[12px] font-medium leading-snug text-gray-600">
+              <span className="font-bold text-gray-800">(선택) 전화번호 공개 동의</span>
+              <span className="mt-0.5 block">
+                위 전화번호를 외부 협업 매칭·채팅 상대 업체에게 전화 연결용으로 공개해요.
+                전화번호를 입력했을 때만 적용되고, 기본은 공개하지 않아요. 내정보수정에서 언제든
+                끌 수 있고, 번호를 바꾸면 다시 동의해야 해요.
+              </span>
+            </span>
+          </label>
           <div className="overflow-hidden rounded-xl border border-dashed border-gray-200 bg-gray-50/80">
             <button
               type="button"

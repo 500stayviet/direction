@@ -2,7 +2,7 @@
 
 ## Claude Code 작업 순서
 
-한 번에 아래 작업 하나만 맡긴다. 이번에 선택한 행과 연결된 본문만 이번 범위다. `CLAUDE.md`에 따라 작업할 파일과 변경 내용을 5줄 이내로 요약해 확인받은 뒤 구현한다.
+한 번에 아래 작업 하나만 맡긴다. 이번에 선택한 행과 연결된 본문만 이번 범위다. 사용자가 해당 단계 진행을 지시하면 이미 승인된 것으로 보고 `CLAUDE.md`에 따라 실제 대상 파일·직접 호출부를 확인한 뒤 계획과 일치하면 추가 확인 없이 바로 구현한다. 범위·정책·완료 기준의 변경 또는 별도 승인 대상 작업만 확인받는다. 완료 검증은 Codex가 맡는다. 사용자가 활성 계획의 전체 진행을 승인하면 AGENTS.md 11절에 따라 Codex가 미완료 단계를 순서대로 Claude CLI에 직접 맡기고 검증·보완·다음 단계 지시를 이어간다. 완료 후 대화와 docs/WORK_REPORTS/에 결과를 보고한다. Claude 모바일 쪽에서 시작한 경우 AGENTS.md 12절의 중계 모드를 적용하여 Claude가 Codex에게 계획/검증/다음 지시를 요청하고 사용자에게 결과를 보여 준다(상호 재귀 호출 금지).
 
 | 순서 | 작업 | 완료 기준과 세션 전환 |
 | --- | --- | --- |
@@ -135,6 +135,17 @@
 | 8-20-2 | 채팅방 페이지 사전 로딩 | 아래 8-20 세부 계획의 2단계만 구현. 목록 상위 소수의 경로 사전 로딩으로 화면 이동 비용 감소, 메시지 API 사전 조회 금지. 완료 검증 후 8-20-3. |
 | 8-20-3 | 채팅 목록·메시지 API 조회 병렬화 | 아래 8-20 세부 계획의 3단계만 구현. 인증 및 참여 확인 이후 독립 조회만 병렬화, API 응답·권한·보관 정책 유지. 완료 검증 후 8-20-4. |
 | 8-20-4 | 채팅 속도 통합 검증 | Codex 담당. 캐시 적중·미적중·화면 이동·API 응답 시간 및 요청 수 측정, 회귀 확인. 운영 실측 후 추가 최적화 여부 판단. |
+| 8-21-1 | 주거용 매물 옵션 질문 | 아래 8-21 세부 계획 1단계만. 매매·전세·월세 직접/음성 등록의 옵션 누락 개선. |
+| 8-21-1 보완 | 메시지·사진 옵션 응답 정합성 | 8-21-2 선행 필수. 아래 범위만 수정 후 Codex 재검증. |
+| 8-21-1 옵션 표기 마무리 | 콜론이 있는 명시적 없음 인식 | 8-21-2 선행 필수. 공통 규칙·테스트의 작은 보완만. |
+| 8-21-2 | 고객·매물 등록 미선택 흰색 | 아래 2단계만. 입력·선택 완료/오류 색상 유지. |
+| 8-21-2 보완 | 남은 미선택 버튼·disabled 및 적용 범위 | 아래 보완만 진행하고 Codex 검증 후 8-21-3. |
+| 8-21-2 최종 마무리 | disabled 실제 CSS 우선순위·일정 스코프 | 두 가지 남은 경계만 보완, 다음 단계 선행. |
+| 8-21-3 | 임대희망일 기간 선택 정리 | 아래 3단계만. 단일·기간 선택 명확화 및 범위 UX 검증; 복수 독립 날짜/상태는 정책 확정 이후. |
+| 8-21-4 | 계정 전화번호 단일화 | 아래 4단계만. 기존 번호 재입력 없이 동일 계정 전화번호 사용, 명시적 공개 동의/철회/변경 보호 유지. DB 변경은 검수 후 적용. |
+| 8-21-5 | 팀공유 알림 수신 대상 정합성 | 아래 5단계만. 본인 공유 알림 제외, 다른 팀원 공유 및 신규 매칭 유지. |
+| 8-21-6 | 알림 문구와 유형 명확화 | 아래 6단계만. 유형을 알아볼 수 있는 앱/OS 공통 문구, 개인정보 보호와 기존 링크·배지 유지. |
+| 8-21-7 | 통합 검증 | Codex 담당. 단계별 검증 재사용, 사용자 실기기 검증 및 출시 정책 정합성 확인. |
 
 ### 8-20 세부 계획 — 채팅 목록 및 채팅방 체감 속도
 
@@ -225,6 +236,115 @@
 - 각 작업이 끝나면 `완료 번호 / 변경 파일 / 다음에 재사용할 함수·컴포넌트 / 실행한 검증과 결과 / 실제로 남은 작업`을 짧게 출력한다. 작업과 검증이 끝난 상태에서 이 내용을 복사해 두면 세션을 비운 뒤에도 이어갈 수 있다. 수정 중이거나 실패 원인을 확인하는 중에는 현재 세션에서 해당 문제를 먼저 마무리한다.
 - 2번의 출시 전 브라우저 검증에는 모바일 모달, 재로그인 복원, 실제 Supabase 연결에서 두 브라우저 간 저장·초기화와 오프라인 후 복구를 포함한다. 백오프 단위 테스트는 현재 실제 시간 구간에 의존하므로 반복 실행에서 간헐 실패가 확인되면 테스트 타이머를 제어하도록 보완한다.
 - 새 세션의 첫 지시는 `PLAN.md의 Claude Code 작업 순서에서 N번만 진행해. 직전 인수인계는 아래와 같아. 완료된 내용은 관련 파일에서 확인하고, 그 범위를 다시 구현하지 마.`로 시작하고 인수인계를 붙인다. 앞 단계의 전체 대화와 긴 로그를 전달할 필요는 없다.
+
+## 8-21 세부 계획 — 등록 UX·계정 연락처·알림 개선 (2026-12-10)
+
+**작업 개요:** 주거용 매물의 옵션 질문을 거래 유형과 무관하게 제공하고 등록 화면의 미선택·날짜 UX를 명확하게 만든다. 기존 계정 번호를 협업 연락처로 단일화하고, 팀공유 알림의 수신 대상과 문구를 개선한다.
+8-20은 main 86eb665까지 커밋·푸시 완료, 실제 운영 속도 검증은 별도 유지. 완료 코드 재구현 금지. 각 행의 범위만 작업하고 Claude 구현 후 Codex 검증을 진행한다.
+
+### 8-21-1 — 매물 옵션 질문 누락 개선
+- 대상: `src/lib/registrationReview.ts`, `src/lib/registrationFlow.ts`, `src/components/PropertyEditor.tsx`, `src/app/properties/new/page.tsx`, `src/lib/propertyValidation.ts`, `src/lib/registrationFlow.test.ts`, `src/lib/propertyValidation.test.ts`; 음성 `src/lib/intakeGuideHits.ts`, `src/lib/intakeSteps.ts`, `src/components/IntakeTalkModal.tsx`, `src/lib/intakeSteps.test.ts`, `src/lib/intakeGuideHits.test.ts`. 적용 호출부 `src/lib/intakeParse.ts`, `src/hooks/useIntakeApply.tsx`, `src/lib/blankIntakeForm.ts` 및 해당 기존 테스트 확인, 옵션 누락 시 최소 변경만.
+- 현재 propertyConditions의 options는 주거용에서 적용되지만 optional로서 이전 필수 조건 뒤에만 노출된다. 음성 PROPERTY_GUIDE_BASE에는 옵션 질문이 없다. 원룸·투룸·3룸+·오피스텔·아파트 등 주거용의 매매/전세/월세 모두 옵션 있음/없음을 분명히 질문한다. 기존 대출·보험·주차·엘리베이터 생략 정책과 상가·사무실·오피스·토지·건물의 옵션 생략 유지. 있음이면 기존 PROPERTY_OPTIONS 복수 선택, 없음이면 빈 배열 및 이전 선택 정리. 명시적 없음과 아직 확인하지 않음은 신규 등록 초안에서 구분하고 다음/확인/저장 흐름에서 질문 누락 방지. 있음 선택 후 실제 옵션 선택 안내; 기존 값이 있는 수정·인테이크는 보존하며 기존 빈 배열을 임의로 없음 확정하지 않는다. 신규 입력/수정/메시지·사진 공통 확인/음성에서 일관성을 검토하고 옵션은 기존 배열 저장 형식 유지, 고객 옵션 요구사항이나 매칭 로직은 임의 변경 금지. 음성 질문은 규칙 기반이며 명시적 없음과 미인식을 구분, 문장에 있는 기존 옵션 인식 및 다음/이전/다시 말하기 유지, DeepSeek 연결 금지.
+- 테스트: 주거 유형×거래 3종, 비주거 생략, 이전 필수 조건 해결 후 옵션 표시, 있음/없음/복수 칩·뒤로 돌아오기/초안/확인 행, 음성 긍정·부정·여러 옵션·미인식·등록 전 빈 응답, 기존 매물 수정 회귀. 320/430px 실제 입력·확인.
+
+### 8-21-1 보완 — 메시지·사진 입력과 옵션 응답 정합성
+- Codex 검수: 전체 단위 테스트 1133건 통과, lint 오류 0/기존 경고 16, build 성공. 직접 입력과 음성 질문/초안 상태·공통 확인 행 구현 확인. 실제 호출부인 `src/components/PropertyRegistrationFlow.tsx`는 초안 상태 소유가 필요한 합리적 범위로 기존 변경 수용. 추가 320/430px 화면 검증은 보완 후 진행. 사용자/Claude 보고의 lint 경고 1은 제한 범위 검사로 보고, 전체 결과는 16.
+- Codex 직접 재현: `parseIntakeText("옵션 없음","property")`가 options=[]만 반환하고 optionsNone 미설정, `parseIntakeText("옵션: 에어컨 없음, 세탁기 있음","property")`는 두 옵션을 모두 넣는다. 반면 음성 옵션 칸은 부정 구별을 구현했다. 메시지·사진 공통 확인에서도 정확한 상태가 필요하므로 다음 단계 전에 수정한다. 또한 `preprocessPropertyBlankForm`의 options 값에 라벨을 제거하는 기존 동작은 '없음'의 대상 의미를 잃을 수 있다.
+- 대상: `src/lib/intakeParse.ts`, `src/lib/intakeSteps.ts`, `src/lib/blankIntakeForm.ts`, `src/lib/intakeParse.test.ts`, `src/lib/intakeSteps.test.ts`, `src/lib/blankIntakeForm.test.ts`; 필요 시 `src/components/PropertyRegistrationFlow.tsx`, `src/components/PropertyEditor.tsx`, `src/lib/registrationFlow.test.ts`. 확인용 `src/lib/intakeAiClient.ts`, `src/lib/intakeAi.ts`, `src/hooks/useIntakeApply.tsx`(기존 규칙 결과를 보존하는 경로 유지). 공통 순수 옵션 인식 헬퍼가 필요하면 `src/lib/propertyOptions.ts` 및 대응 테스트 신설 허용, 순환 import 금지.
+- 옵션 명시 없음, 명시 긍정 옵션 복수, 특정 옵션 부정, 미확인 상태를 메시지·사진 규칙에서도 구분한다. 옵션과 무관한 '없음'(주차/보증금/엘리베이터 등)을 옵션 없음으로 처리 금지. 명시적 전체 없음만 optionsNone=true; 부정된 특정 옵션을 추가하지 않으며 미확인은 기존값 자동 삭제하지 않음. 양식 옵션 라벨 의미 보존, 기존 파서 인식/고객 입력/메모 및 AI 경로 변경 최소화. 음성에는 AI 연결 금지. 직접 등록의 옵션 응답 변경·마지막 칩 해제·유형 변경 시 과거 없음 확정이 부당하게 유지되지 않는지 확인하고 필요한 경우 최소 보완.
+- 테스트: 위 재현 두 문장, 명시적 긍정 여러 옵션, 무관한 부정 및 미입력, 양식 옵션 없음/선택, OCR/메시지 규칙 결과 보존, 기존 옵션 적용/명시적 없음 정리, 직접·음성 경로 회귀. Codex가 전체 검증과 320/430px 토글·칩·다음·확인 행 및 실제 규칙 음성 흐름 확인 후 8-21-2 승인. 이미 구현된 옵션 저장 배열 및 다른 조건 정책 재구현 금지.
+
+### 8-21-1 옵션 표기 마무리
+- Codex 재검증: 전체 단위 테스트 1146건 통과(Claude 보고 1145), lint 오류 0/기존 경고 16, build 성공. 기존 두 재현 문장, 무관한 부정 및 옵션 삭제 정책 개선 확인. 320/430px 격리 Chromium에서 실제 PropertyEditor+빌드 CSS+확인/검증 헬퍼, 모의 부모 상태로 없음 선택→확인값 없음/검증 통과, 편집 컴포넌트 재마운트 후 유지, 있음만 선택 시 필수, 두 칩 선택/모두 해제 시 미확인·필수 복귀 확인. 실제 전체 등록 화면·마이크 실기기는 별도 남음. intakeAi.ts 토큰 변경은 공통 규칙 결과 보존 목적이라 수용.
+- 추가 재현 한 건: parseIntakeText("옵션: 없음","property") 및 "옵션 : 없음"이 optionsNone을 설정하지 않는다. 일반 메시지 표기에서도 명시 없음이므로 같은 공통 정규식에서 라벨 뒤 콜론(공백 포함, 전각 콜론 포함) 처리만 보완한다. 대상 `src/lib/propertyOptions.ts`, `src/lib/propertyOptions.test.ts`, 필요 시 `src/lib/intakeSteps.test.ts`(음성 경계 회귀). 기존 옵션 있음/없음/미확인, 특정 옵션 부정, 무관한 없음, 양식 적용 및 기존 통과한 UI는 재작업 금지. 헬퍼와 실제 parseIntakeText의 위 두 문장 및 전각 콜론 테스트 추가. unrelated 없음이 전체 없음으로 오인되지 않는 기존 검증 유지. Codex 검증 후 8-21-2.
+
+- 8-21-1 Codex 최종 검증 완료: 전체 단위 테스트 1150건 통과, lint 오류 0/기존 경고 16, build 성공. 콜론 3종·특정 옵션 부정·무관한 없음 회귀 및 실제 파서 테스트 확인. 이전 320/430px 실제 PropertyEditor 격리 검증 재사용(UI 변경 없음). 실제 전체 등록·마이크 실기기 확인은 운영 확인으로 남김. 8-21-2 진행 가능.
+
+### 8-21-2 — 등록 입력칸 미선택 흰색
+- 대상: `src/components/ui/Input.tsx`, `src/components/OptionToggle.tsx`, `src/lib/uiInvalid.ts`, `src/components/PropertyEditor.tsx`, `src/components/CustomerFormFields.tsx`, `src/components/CustomerForm.tsx`, `src/components/DatePicker.tsx`, `src/components/DateRangePicker.tsx`, `src/components/RegistrationStepper.tsx`, 관련 `src/lib/registrationFlow.test.ts`.
+- Input 기본 controlSurfaceClass의 회색·OptionToggle 비활성/미선택 및 idleControlClass 회색, PropertyEditor ChipToggle의 회색을 확인했다. 고객·매물 신규 및 기존 편집의 활성 미입력/미선택 칸만 흰색+연한 회색 테두리로 변경. 기존 선택·입력 완료 파랑, 이름·전화 완료 초록, 필수 누락 빨강, 포커스 파랑 및 실제 disabled 회색/비활성 표시 유지. 공통 컴포넌트는 등록 외 화면에서도 쓰이므로 등록 스코프 또는 기존 prop 확장으로 영향 제한, 배경·모달·카드 등 전역 회색 제거 금지, 달력의 날짜 상태 색은 별개. 텍스트 대비·터치 영역·모바일 키패드 유지.
+- 테스트: 등록 빈 값/선택/포커스/오류/비활성 및 재선택, 320/430px 직접·음성 확인 버튼형 입력과 모달, 회원가입·계정·기존 상세의 공통 컴포넌트 부작용 확인.
+
+### 8-21-2 보완 — 남은 미선택 버튼·실제 비활성 및 적용 범위
+- Codex 검증: 단위 테스트 1153건 통과, lint 오류 0/기존 경고 16, build 성공. 320/430px 격리 Chromium에서 실제 Input/OptionToggle/DealTypeToggle과 빌드 CSS 계산색 확인: 등록 빈 일반 입력/옵션 버튼은 흰색+테두리, 외부 입력·옵션 기존 회색, 값 채운 파랑/identity 초록/오류 빨강 정상. 다만 등록의 거래종류 미선택은 아직 gray-100, disabled 값 있는 Input은 important 파랑이 이겨 회색이 아니며 disabled OptionToggle은 흰색 opacity-50. 다음 단계 전에 누락 부분 마무리.
+- 대상: `src/components/DealTypeToggle.tsx`, `src/components/RoomBathCountFields.tsx`, `src/components/InlineChoice.tsx`, `src/components/ModalChoice.tsx`, `src/components/LandCategoryPicker.tsx`, `src/components/PreferredLocationPicker.tsx`, `src/components/SeoulAddressField.tsx`, `src/components/OptionToggle.tsx`, `src/components/ui/Input.tsx`, `src/lib/uiInvalid.ts`, `src/components/PropertyEditor.tsx`, `src/components/PropertyRegistrationFlow.tsx`, `src/app/properties/new/page.tsx`, `src/app/properties/[id]/page.tsx`, `src/lib/registrationFlow.test.ts`. 직접 호출부 `src/components/CustomerFormFields.tsx`, `src/components/CustomerForm.tsx`, `src/components/RegistrationStepper.tsx`, `src/app/schedules/new/page.tsx`, `src/app/schedules/[id]/page.tsx`, `src/components/ui/Modal.tsx` 확인용(필요 시 스코프 연결만).
+- 거래종류·방/화장실 수·유형·건물/지목·선호 위치·주소 선택기의 활성 미선택 회색 버튼(실제 위 파일에 남은 미선택 분기)을 기존 idleChoiceClass 등의 등록 스코프 토큰으로 교체한다. 등록 외 기본 회색과 버튼 크기·활성 파랑, 필수 빨강 유지; 달력 날짜·시작/종료 탭/카드·목록 배경은 변경하지 않는다. 모달 내부 선택기도 등록 스코프를 상속하고 다른 화면에서는 기존 값 유지. 등록에서 실제 disabled Input/TextArea/Select 및 OptionToggle에 값이 있어도 비활성 회색·명확한 텍스트 대비가 채움/오류 색보다 우선하도록 등록 전용 분기 또는 scoped 토큰으로 처리. 기존 전역 폼 동작/포커스/입력값 변경 금지.
+- PropertyEditor는 일정 신규/상세에서도 호출됨을 확인했다. 고객·매물 등록/편집 범위로 CSS 변수 적용을 명시적으로 제한하고 일정 화면의 기존 스타일 유지. 현재 정상 확인된 Input·OptionToggle 기본색 및 상태는 재작업 금지. 고객/매물 등록의 공통 선택기와 기존 수정 경로 확인.
+- 테스트: 위 실제 계산색 재현, 거래유형·방수·유형·위치 선택 및 모달 미선택 흰색/테두리, 실제 disabled 값 유무 모두 회색, 활성 파랑·초록·오류 빨강 유지, 등록 외 회원가입·계정·일정 및 일반 상세 기존 회색 유지. 320/430px 실제 렌더 검증과 전체 test/lint/build는 Codex.
+
+### 8-21-2 최종 마무리 — disabled 실제 CSS 우선순위·일정 스코프
+- Codex 재검증: 전체 1157건 통과. 320/430px 실제 Input/TextArea/Select/OptionToggle/DealTypeToggle 격리 Chromium+빌드 CSS에서 거래종류·옵션 미선택 흰색, 활성 파랑·identity 초록·오류 빨강, 비선택 및 선택 disabled OptionToggle 회색과 opacity 1, 외부 회색/기존 채움 정상. 그러나 값 있는 disabled Input/TextArea/Select는 여전히 파랑/초록(중요: 실제 CSS 계산색, 소스 순서 검사로는 통과), disabled+invalid OptionToggle도 빨강. Tailwind 4 utility layer의 !important 채움이 unlayered globals.css 뒤쪽 선언보다 우선하는 문제를 해결해야 함. globals.css 변경 자체는 수용.
+- 대상: `src/lib/uiInvalid.ts`, `src/components/ui/Input.tsx`, `src/components/OptionToggle.tsx`, `src/app/globals.css`, `src/components/PropertyEditor.tsx`, `src/components/PropertyRegistrationFlow.tsx`, `src/app/properties/new/page.tsx`, `src/app/properties/[id]/page.tsx`, `src/lib/registrationFlow.test.ts`. 확인용 `src/app/schedules/new/page.tsx`, `src/app/schedules/[id]/page.tsx`. 다른 선택기 수정 금지.
+- 등록 스코프의 disabled + filled 스타일을 기존 important 유틸과 동일 계층에서 disabled 우선으로 실제 적용(예: filledInputClass/filledIdentityInputClass에 disabled important 토큰을 두고 기존 파랑/초록 기본 fallback 유지, 또는 기존 important 채움의 색 토큰 자체를 disabled 상태에서 계산). 전역 CSS 단순 순서 변경으로만 판단 금지. disabled+invalid OptionToggle도 등록 스코프에서는 회색 우선, 등록 밖 기존 오류/채움 색·opacity 유지. 포커스·일반 활성·오류·선택 파랑/초록 유지. 실제 렌더 계산색을 기준으로 검증.
+- PropertyEditor의 registrationSurfaceClass는 현재 모든 호출에서 무조건 적용 중; 일정 등록/수정의 PropertyEditor에도 적용됨. 전용 prop을 명시해 고객·매물 등록/수정(기존 세 호출부: PropertyRegistrationFlow와 매물 new/[id])에만 스코프 적용(스테퍼의 기존 스코프 유지), 일정 호출은 기존 스타일. 일정 파일은 수정하지 않아도 되도록 기본값 유지. 해당 props 또는 동등한 명시 경계를 테스트한다.
+- 검증: 320/430px 실제 disabled 값 없는/있는 일반·identity·textarea/select 및 invalid OptionToggle 회색, 활성 상태 유지, 외부 기본색, 일정 PropertyEditor와 매물 신규/편집 적용 경계. 이미 검증된 기타 미선택 버튼 토큰 유지. Codex 전체 test/lint/build 및 브라우저 재검증 후 8-21-3.
+
+- 8-21-2 Codex 최종 검증: 전체 1160건 통과(단독 실행), lint 오류 0/기존 경고 16, build 성공. 320/430px 격리 Chromium 실제 Input/TextArea/Select/OptionToggle/DealTypeToggle 및 새 production CSS: 빈 입력·옵션/거래종류 흰색, 활성 파랑·identity 초록·오류 빨강, disabled+filled 일반/identity/textarea/select gray-200·진한 글자, disabled+invalid OptionToggle gray-100, 등록 외 기존 채움/회색/opacity 유지. 실제 PropertyEditor 명시 prop on/off의 흰색/회색 구분 및 매물 등록 3개 호출부·일정 미지정 확인. 현재 등록 호출부에서 사용하지 않는 synthetic disabled+invalid Input 조합은 여전히 오류색으로 표시되는 소규모 비차단 사항; 후속 통합 검증에서 실제 사용 여부 확인하고 필요 시 별도 보완(현재 진행 불필요). 8-21-3 진행 가능.
+
+### 8-21-3 — 임대희망일 단일/기간 구분 및 기간 선택
+- 대상: `src/components/PropertyEditor.tsx`, `src/components/CustomerFormFields.tsx`, `src/components/DateRangePicker.tsx`, `src/components/DatePicker.tsx`, `src/lib/date.ts`, `src/lib/date.test.ts`, `src/lib/registrationFlow.test.ts`, `src/lib/propertyValidation.ts` 및 해당 테스트. 확인 호출부 `src/lib/registrationReview.ts`, `src/lib/deadline.ts`, `src/lib/intakeSteps.ts`, `src/lib/matchCustomerProperty.ts` (정책 변경 금지).
+- 현재 협의가능/단일/공실은 서로 배타적이고 기본 기간 피커는 시작일과 종료일을 순차 선택한다. 특히 종료일 없이 완료하면 같은 날짜로 저장되어 단일 전환될 수 있음. 사용자의 복수 선택 의도를 우선 기간 선택으로 가정: '단일'과 '기간'을 명확히 표시하고 기간에서는 시작·종료 선택 상태를 각각 명확히 보여주며 종료일 없이 완료하지 않게 한다(기존 optionalTo를 이용하는 다른 화면 의미는 유지). 날짜 순서/동일 날짜의 단일 처리 및 모달 닫기·다시 열기·기존 수정에 대한 UX 명확화, 입력 칸 흰색 정책 반영. 고객 희망입주일의 공통 DateRangePicker 회귀 검증.
+- 복수 독립 날짜 또는 공실+협의가능 동시 체크를 뜻한 경우 정책 별도 확정 필요. 현재 저장은 moveInFrom/To/Single/Vacant/Negotiable 한 범위 모델이므로 임의로 여러 날짜 배열/여러 상태 허용하거나 매칭/기한 의미를 바꾸지 말 것. 단일·기간·협의가능·공실의 명확한 선택 및 기존 저장·파서·매칭 정책 유지.
+- 테스트: 320/430px 기간 시작/종료, 여러 달, 동일 날짜, 종료 누락, 취소·재선택, 단일/공실/협의, 기존 데이터 및 날짜 기반 매칭·기한 회귀.
+
+- 8-21-3 Codex 검증(2026-12-10): 전체 1165건 통과, lint 오류 0/기존 경고 16, build 성공. 320/430px 실제 DateRangePicker+production CSS 격리 Chromium에서 종료일 미선택 시 완료 비활성, 월 이동 후 2027-01-10~02-15 기간 선택, 같은 날 01-11 단일 확정 확인. 고객·매물 두 직접 호출부의 단일/기간 저장 변환·정책 확인. optionalTo=true의 시작일만 선택 결과는 이전 to=from에서 현재 to=""로 변경됐지만 실제 사용 호출부가 없어 현재 등록/다음 단계에는 영향 없음. 8-21-7 통합 시 기존 계약 유지 여부 검토(필요 시 최소 보완). 독립 날짜 복수 및 공실+협의가능 동시 체크는 미확정 유지. 8-21-4의 착수 범위 검토 진행 가능하며 DB 설계/적용은 기존 승인 조건 유지.
+
+### 8-21-4 — 가입·계정 전화번호 하나로 사용
+
+- 사용자 확정(2026-12-10): 현재 테스트 단계이며 기존 가입 고객의 레거시 업무 번호/동의 이전은 고려할 필요 없음. 신규 정책은 가입/계정에 등록한 profiles.phone 하나만 공개 연락처 후보로 사용한다. 기존 agency_public_contacts 번호·동의 데이터는 이전하지 않고 원본 테이블은 보존한다(새 정책에서 읽지 않음). 신규/기존 테스트 계정 모두 별도 번호 재입력 없이 명시적 공개 동의 후 사용; 동의 기본 OFF·철회 및 번호 변경 시 재동의 원칙은 유지한다. Claude 제안 신규 profile_public_contacts 테이블 및 035 신규 SQL 작성·트리거 기반 동의 무효화는 확정 범위에서 진행 가능하며 재승인 불필요. 실제 운영 DB 적용은 별도 승인. 테스트 계정이라고 해서 명시 동의 없이 등록 번호 전체를 자동 공개하지 않는다.
+- 사용자 방향: 별도 업무 번호 입력란·번호 복사/업무용으로 사용 버튼은 불필요. 가입 시 등록한 계정 전화번호(`profiles.phone`)를 외부 협업 매칭과 채팅의 유일한 공개 연락처 후보로 사용한다. 번호가 선택인 현 가입 정책은 유지. 공개 여부는 개인정보 보호를 위해 가입 과정의 명확한 공개 동의 및 내정보수정의 간단한 공개/비공개 설정만 남긴다. 별도 번호 등록은 제거하되 동의는 제거하지 않는다. 기존 비공개/미동의 계정 자동 공개 금지.
+- 대상: `src/app/signup/page.tsx`, `src/app/api/auth/register/route.ts`, `src/app/account/edit/page.tsx`, `src/app/api/auth/update-profile/route.ts`, `src/app/api/account/public-contact/route.ts`, `src/lib/publicContactClient.ts`, `src/lib/publicContact.ts`, `src/lib/publicContact.test.ts`, `src/lib/publicNetworkMatch.ts` 및 `src/lib/publicNetworkMatch.test.ts`, `src/lib/propertyInquiry.ts` 및 `src/lib/propertyInquiry.test.ts`, `src/app/terms/page.tsx`. 확인용 `src/lib/auth.ts`, `src/lib/inquiryClient.ts`, `src/app/chat/[threadId]/page.tsx`, `supabase/migrations/031_agency_public_contacts.sql`, `supabase/migrations/003_fix_signup.sql`, `supabase/migrations/019_security_hardening.sql`. DB 변경이 필요한 경우 아직 미사용 번호인 신규 `supabase/migrations/035_profile_public_contact.sql`로만 추가하고 운영 적용은 Codex 격리 검증 후 별도 승인.
+- 회원가입에서 계정 번호 공개 용도와 상대 업체 범위를 안내하고 선택 동의를 받을 수 있도록 하며, 기존 사용자는 등록번호를 그대로 보여 주고 명시 동의/철회만 가능; 별도 업무 번호 재입력·복사 버튼 없음. 서버에서 현재 본인 프로필의 등록번호를 읽어 동의 기록과 결부, 유효하지 않거나 번호 없음/미동의/동의 번호 불일치/철회이면 공개 null. 기존 031 동의·버전·충돌 보호 보존, 동의한 번호와 가입 번호가 서로 다른 기존 행은 새 번호를 묵시적으로 공개하지 말고 재동의 대기(기존 별도 업무 번호도 신규 정책 전환 후 공개하지 않음). 프로필 전화번호 바뀌거나 삭제될 때 기존 동의 무효화; 원래 번호로 다시 바뀌어도 재동의 필요, 동시 변경/공개 동의 및 저장 실패에도 안전하도록 서버·DB 경계 설계. 기존 적용 SQL 원본 수정 금지. DB 설계의 실제 프로필 갱신 경로/트리거 검토와 착수 범위 제시는 완료 보고됨. 위 확정 범위 내 신규 SQL 작성은 바로 진행하고 운영 적용·정책 변경만 별도 승인.
+- 공개 DTO/채팅은 기존 loadPublicPhones를 공통 경로로 유지, 서버가 확인한 동의에 따른 업체 번호만 반환하고 일반 이름·고객/임대인 전화·메모·상세 주소·계정 식별 정보는 공개 금지. 기존 계정 번호 무조건 노출/과거 payload/인증 메타데이터 fallback 금지. 캐시 번호 저장 금지 및 최신 상태 확인 전 전화 연결 차단 유지. 화면 안내 '상대가 전화번호를 공개하지 않았어요' / '연락처 확인 중' 구별. terms 문구와 가입 동의 동작 일치, 출시 전 개인정보 처리 정책 검토.
+- 테스트: 신규/기존 번호·동의/비동의·철회·변경/삭제/원복·동시 저장·버전 충돌·실패·다른 번호 동의 이전 금지·외부 매칭/채팅 조회 일치/개인정보 차단, 320/430px. 신규 SQL은 격리 DB 검증 필수, 기존 데이터 자동 공개 금지.
+
+- 8-21-4 Codex 검증(2026-12-10): 실제 변경 및 직접 호출부 검수. 전체 단위 테스트 1166건 통과(샌드박스 tsx OS 사용자 조회 오류 후 정상 환경 재실행), lint 0오류/기존 16경고, build 성공. 외부 요청 차단 production 가입 화면 320/430px 기본 OFF·가로 넘침 없음 확인. 다만 공개 동의 체크 후 번호를 바꾸어도 체크가 유지됨(두 폭 재현): 가입 전화번호 변경 시 동의 초기화 또는 동의 번호 결부가 필요하다. 가입 RPC 실패 여부를 반환하나 registerUser/가입 화면은 처리하지 않아 선택 동의 저장 실패를 이용자에게 알리지 못함. 실제 가입 성공과 동의 실패를 구별해 안내할 것. SQL과 TS 번호 정규화 기준도 일치시킬 것(SQL은 임의 비숫자 제거, TS는 숫자·하이픈·공백만 허용). 공개 조회의 동의·프로필 분리 조회는 일관된 최신 상태를 보장하는지 검토 필요.
+- 격리 PostgreSQL 15(네트워크 차단, 임시 컨테이너, 최소 합성 스키마) 035 적용·자동 백필 없음·일부 기본 권한·ON/OFF·서식 변경 유지·번호 변경/원복 해제·삭제 cascade 통과. 최초 DB 준비 오류는 TCP 준비 확인 후 재실행 성공. 전체 기존 마이그레이션 결합, 동시성/충돌 및 모든 권한 테스트, 실제 인증 계정수정 320/430px 검증은 미완료. 운영 DB 적용·실제 가입·E2E 미실행. 소스 변경 없음. 8-21-4 완료 보류; 위 보완과 추가 격리 검증 후 재검토, 8-21-5 미착수.
+
+
+- 8-21-4 Codex 보완 재검증(2026-12-10, 모바일 중계): 단위 테스트 1168/1168 통과(샌드박스 실행 실패 후 일반 권한 재실행 성공), lint 0오류/기존 16경고, build 성공(74페이지). 외부 통신 차단 production HTML/JS Chromium 320/430px 모두 가입 번호 변경·삭제 시 동의 해제, 빈 번호 체크 비활성, 가로 넘침 없음, 가입 완료 비공개 안내 표시 통과. 내정보수정은 합성 세션/API 응답으로 번호 수정 중 ON 차단, 기존 번호 복원 후 ON/OFF 및 가로 넘침 없음 통과. 실제 가입 API의 동의 저장 실패부터 리다이렉트까지의 전체 연동 및 실인증 계정 수정은 미검증(소스 전달 경로는 확인).
+- 035 격리 PostgreSQL 15(네트워크 없음, 최소 합성 스키마, 임시 컨테이너 제거): 적용, 일반 숫자/하이픈/탭·8~11자리 경계·문자/+ 거부, 번호 변경/원복 후 OFF 및 버전 증가, 동의 저장 후 번호 변경 동시 실행에서 교착 없이 OFF, anon/authenticated SELECT/INSERT/UPDATE/DELETE/RPC 권한 없음 확인. 반대 동시 실행 순서 및 전체 기존 마이그레이션 결합 미검증.
+- 남은 필수 보완: (1) SQL POSIX 공백과 TS JS 공백의 허용 집합이 동일하지 않음(NBSP: TS 허용, 격리 SQL null 확인). 정규화 허용 범위를 정확히 일치시키고 경계 회귀 검증. (2) 분리 조회 안전성을 설명한 주석은 단일 스냅샷을 보장하지 않으므로 경합 중 공개 상태의 일관성 판단 근거로 불충분하다. 번호 변경/원복 및 철회를 포함한 공개 조회를 DB의 일관된 스냅샷으로 판단하는 방식으로 보완하고 사전 동의 없는 공개 방지와 기존 PII 제한을 검증할 것. 실제 운영 DB 적용·실계정/E2E 미실행. 소스 수정·Claude 호출 없음. 8-21-4 완료 보류, 8-21-5 미진행.
+- 8-21-4 필수 보완 최종 재검증(2026-12-10, 모바일 중계): 두 보완 모두 통과. 단위 1169/1169(샌드박스 실패 후 정상 권한 재실행 통과), lint 0오류/기존 16경고, build 성공. TS/035 ASCII 허용 문자 일치, 공개 조회는 public_agency_phones RPC로만 수행(100명 단위 단일 스냅샷, user_id/phone만 반환), 매칭·문의 직접 호출부 확인.
+- 네트워크 차단 임시 PostgreSQL 15 최소 합성 스키마에서 035 적용, NBSP/전각공백 거부, 탭·개행·VT·FF·CR 허용, 7/8/11/12자리 경계, 미동의·철회·번호 변경·삭제·원복 후 비공개 및 재동의+일치 공개 확인. service_role 조회 성공, anon/authenticated 실행 거부 확인. 변경 트랜잭션 중 조회는 이전 커밋 스냅샷만 반환, 커밋 후 미공개; 번호 변경 선행 후 기존 번호 동의 요청은 PC001로 거부, 공개 없음. 임시 컨테이너 제거.
+- 기존 가입 320/430 및 내정보수정 모의 API 결과 재사용. 이번 필수 보완 검증 완료. 전체 마이그레이션 결합, 실인증 계정·E2E, 운영 DB 적용은 미실행(기존 별도 승인 조건 유지). 소스 수정·Claude 재호출 없음. 8-21-5 미착수.
+### 8-21-5 — 본인 등록 팀공유 알림 정합성 확인
+- 대상: `src/components/TeamAlertsSync.tsx`, `src/lib/teamAlerts.ts`, `src/lib/serverAlertDispatch.ts`, `src/lib/serverWorkspaceEntities.ts`, `src/lib/serverShareAlertScan.ts`, `src/lib/teamAlerts.test.ts`, `src/lib/serverShareAlertScan.test.ts`, `src/lib/alertSyncGate.test.ts`, `src/app/api/alerts/dispatch/route.ts`. 확인용 `src/lib/storage.ts`, `src/lib/teamActionGuard.ts`, `src/app/customers/new/page.tsx`, `src/app/properties/new/page.tsx`, `e2e/alert-team-share-badge.spec.ts`, `e2e/alert-team-share-dismiss.spec.ts`.
+- 사용자 보고: 등록 직후 '현장동선 · 팀공유' 알림이 오고 대상·내용 구분 어려움. 현재 TeamAlertsSync isForeignTeamItem과 서버 즉시 발송의 actor 제외 조건이 이미 있다. 본인 등록 자체 알림인지 다른 팀원/기존 사건/매칭 알림인지 운영 근거 확인 전 원인 단정 금지. 로컬 합성 두 계정으로 신규 고객/매물 팀공유 시 등록자 team share 0, 다른 팀원 1, 공유 OFF 0 검증하고 실제 저장의 소유자 및 서버 발송 대상 기준/계정별 미확인·재공유·중복 경로 확인. 확인된 원인만 최소 수정, 소유권/팀 접근 제한 유지. 본인 항목 때문에 발생한 신규 매칭은 별개이므로 유지, 기존 알림 읽음·표시 이력·배지·푸시 클릭 유지. 데모 알림을 실제 작업으로 오인하지 않도록 분리. 운영 실계정 증상은 별도 확인.
+- 검증: 앱·OS 알림 수신 대상, 두 계정·다른 팀/팀 없는 계정, 미확인 중복·공유철회/재공유, 고객/매물/일정 및 신규 매칭 알림 구분, 계정 전환. 실제 문제 미재현이면 관찰 조건/증거 기록하고 기존 정상 경로 재작업 금지.
+
+- 8-21-5 Codex 완료 검증(2026-12-10, 모바일 중계): 합성 DB로 실제 서버 조회·후보 계산 및 클라이언트 판정 6개 추가 테스트 통과. 전체 단위 1175/1175(샌드박스 OS 사용자 조회 오류 후 재실행 성공), lint 오류 0/기존 경고 16, 환경 파일을 제외한 격리 복사본에서 합성 설정으로 npm run build 성공(임시 junction 경로 오류 후 의존성 실복사로 해결). 직접 소스 검수에서 정상 신규 등록자의 자기 공유 알림 근거 없음. Git HEAD 대비 전체 작업 트리에는 선행 단계 변경도 존재하며, 이번 알림 관련 변경은 serverShareAlertScan.test.ts 추가 134줄; 매물 신규 페이지 차이는 기존 registrationSurface UI prop 한 줄뿐이다. 단계 직전 스냅샷 부재로 전체 변경 시점 귀속은 단정하지 않음.
+- 데모 시드가 매물 팀공유 배지를 의도적으로 주입하는 경로 및 기존 회귀 테스트 확인. 실제 사용자 증상의 원인인지는 미확정. 8-21-6 문구 정리 시 체험과 실제 알림을 구분할 후속 항목으로 기록(이번 범위에서는 변경하지 않음). 즉시 발송의 actor 제외는 소스 계약 확인이며 실제 발송 테스트가 아니다. 앱/OS 실제 수신, 공유 철회·재공유, 계정 전환, 실계정 등록 및 운영 증상은 미검증. 정상 경로 회귀 검증 통과, 운영 원인 해결 완료로 간주하지 않음.
+- 8-21-6 전 별도 승인 필요 후속 보안 보완: /api/alerts/dispatch의 서버 권한 검증 누락을 정적 검수로 확인. 서버의 인증 사용자·저장된 엔티티·팀 소속/접근 권한 및 공유 상태를 기준으로 권한과 발송 데이터를 검증하도록 보완하고, 기존 정상 공유/매칭과 개인정보 보호를 유지할 것. 실제 권한 위반 요청·외부 발송은 실행하지 않음. 우선순위 높음; 별도 승인 후 방어적 검수 필요. 이번 요청은 8-21-5 검증만 수행, 소스 수정·Claude 재호출·8-21-6 이후 실행·운영 DB 및 환경 파일 접근·커밋/푸시 없음.
+
+- 8-21-5 후속 보안 보완 Codex 검증(2026-12-10, 모바일 중계): 관련 변경 4파일(serverWorkspaceEntities.ts, alerts/dispatch/route.ts, immediateAlertDispatch.ts, serverShareAlertScan.test.ts) 및 storage.ts 저장 후 호출 3곳 확인. 단위 1181/1181(샌드박스 uv_os_get_passwd ENOMEM 후 재실행 통과), lint 0오류/16기존 경고. 환경 파일 제외 임시 복사본 빌드는 상위 lockfile 경로 권한 오류(Turbopack 및 webpack) 후 복사본에만 root·tracing root 지정 및 합성 설정으로 성공(74페이지). 원본 소스 변경 없음.
+- 정상 등록자 제외 및 다른 팀원 1명 후보, 팀 없는 본인 매칭 경로 유지(정적 검수), 타팀·없는 ID·삭제 행 거부 및 본문 부가 필드 미사용(합성 단위/소스 계약) 확인. 001에서 기본 컬럼, 005에서 workspace_id/created_by/created_by_name/deleted_at 세 테이블 모두 추가, 공유 컬럼은 005 일정·007 매물·010 고객·012 전체 보강 확인. 실 DB 적용 여부 미확인.
+- 완료 보류: 비소유자 대상 권한 판정은 012의 공유 ON 조건과 동일하게 제한하고 신뢰 가능한 소유권 기준 사용을 검토할 것. 즉시 공유 수신자 제외 판정은 등록자/소유자 기준과 기존 스캔 기준을 일치시킬 것. 001 복합 기본키(user_id,id)와 대상 식별의 모호성도 검토할 것. 합성 테스트에 해당 권한 경계·수신자 판정 및 비정상 본문 형식의 400 처리 검증 추가 필요. 현재 이름/주소가 푸시 본문에 포함되는 기존 정책은 8-21-6 예정 사항이며 이번에는 임의 변경하지 않음. 실제 HTTP 연동·실제 푸시·운영 DB·E2E 미검증. 후속 보완 완료 전 8-21-6 진행 금지. Claude 호출·환경 파일 열람·운영 DB 접근·실제 푸시·커밋/푸시 없음.
+
+- 8-21-5 후속 보안 보완 재검증(2026-12-10, 모바일 중계): 관련 변경 5파일 및 storage.ts 저장 호출 3곳 검수. 단위 1185/1185 통과(샌드박스 uv_os_get_passwd ENOMEM 후 재실행 성공), lint 오류 0/기존 경고 16, 환경 파일을 제외한 임시 복사본에서 합성 설정 및 복사본 빌드 root 지정으로 build 성공(74페이지).
+- 요청된 공유 ON/팀 소속 조건, 소유자·등록자 제외 정보 및 라우트 전달, 단일 본인 행 우선·모호 행 거부는 합성 테스트/정적 검수에서 확인. 정상 두 팀원 기준 다른 팀원 1명 수신 후보 및 팀 없는 본인 매칭 호출 유지 확인(실발송 아님). 비정상 본문 400은 인증 및 VAPID 구성 후 분기에서만 확인되며 길이는 trim 이후 검사한다. 실제 HTTP 응답·실제 푸시·운영 DB·E2E 미검증.
+- 보안 완료 보류: 012 SELECT의 본인 기준은 user_id이며 013 잠금도 user_id/workspace_id만 대상으로 한다. created_by는 스캔 수신 제외에는 사용 가능하나 현재 마이그레이션상 권한 판정의 신뢰 가능한 소유권 근거로 확인되지 않음. 권한 기준을 RLS와 일치시키거나 별도 신뢰성 보장 정책을 확정하고, 복합키 모호성 처리 및 본문 검증의 실행 테스트를 보강해야 한다. 소스 변경·Claude 호출·8-21-6 이후 진행·운영 DB 및 환경 파일 접근·실제 푸시·커밋/푸시 없음.
+
+- 8-21-5 후속 보안 보완 최종 재검증(2026-12-10, 모바일 중계): **통과(마지막 created_by 신뢰성 보류 해소)**. 실제 Git 차이 및 라우트·발송 호출부 검수에서 접근 권한은 user_id 본인 또는 공유 ON+해당 워크스페이스 구성원으로만 판정하며 created_by는 ownerUserIds 수신 제외에만 사용함을 확인. 추가 합성 회귀 테스트와 기존 정상 공유·본인 접근·팀 없는 계정·모호 행 판정 유지 확인. 단위 1186/1186(샌드박스 uv_os_get_passwd ENOMEM 후 정상 권한 재실행 성공), lint 0오류/기존 16경고, 환경 파일 제외 임시 복사본·합성 설정·복사본 root 지정으로 build 성공(74페이지). 이전 검증의 HTTP 실응답·실계정/운영 DB·E2E·실제 푸시 미검증 조건은 유지하며 운영 증상 해결을 단정하지 않음. 이번 요청의 마지막 보류 사유 검증 완료. 소스 수정·Claude 재호출·8-21-6 이후 진행·운영 DB/환경 파일 접근·실제 푸시·커밋/푸시 없음.
+
+### 8-21-6 — 알림 무엇인지 알아보기 쉬운 공통 문구
+- 대상: `src/lib/alertMessaging.ts`, `src/lib/webPushSend.ts`, `src/lib/inAppAlerts.ts`, `src/lib/teamAlerts.ts`, `src/components/AlertBanner.tsx`, `src/lib/alertLabels.ts`, `src/lib/alertLabels.test.ts`, `src/lib/inAppAlerts.test.ts`, `src/lib/teamAlerts.test.ts`, `src/lib/serverShareAlertScan.test.ts`. 확인용 `src/lib/serverAlertDispatch.ts`, `src/lib/serverWorkspaceEntities.ts`, `src/lib/externalMatchAlerts.ts`, `src/components/InquiryUnreadSync.tsx`, `src/lib/notificationBadgeSync.ts`, `public/sw.js` (SW·배지 정책 수정 금지).
+- 현재 OS share title은 '현장동선 · 팀공유', body는 이름/주소 등 label만 표시. 앱 내부는 '팀에서 공유한 고객이(가) 있어요' 형태. 사용자 요구: 무엇이 발생했는지 알림만 보고 이해할 수 있도록 알림 유형을 제목·본문에서 명확히 통일. 제안 기본: '현장동선 · 팀공유 고객' + '팀원이 고객을 공유했어요.', 매물/일정도 동일 문장, 신규 매칭/협업 매칭/채팅 메시지는 각 의미에 맞은 명칭(기존 구분 유지). 개인정보 보호를 위해 OS 잠금화면 및 앱 내부 카드에 고객명·전화·상세 주소·메시지 본문 노출하지 않음; 클릭하면 기존 정확한 대상 카드/상세에서 확인. 이름을 의미 없는 단독 body로 사용하지 말고 유형별 공통 formatter 재사용. 기존 태그·발생 건 ID·딥링크·읽음 처리·OS 배지·알림 큐 5초·스와이프·팀 공유 수신 조건/폴링 변경 금지. 기존 알림 종류 모두 의미/표현 일관성 확인, 이번 범위는 문구/표시 분류이며 새로운 알림 기능이나 알림함 추가 금지.
+- 테스트: 고객·매물·일정별 title/body, 매칭/협업/채팅 구분, 개인정보 미노출, 링크·태그 동일, 앱/OS 문구 일관성 및 320/430px 글자 잘림·클릭 위치, 안드로이드 실제 알림 확인.
+
+- 8-21-6 Codex 완료 검증(2026-12-10, 모바일 중계): 단위 1191/1191(초기 샌드박스 실패 후 정상 권한 재실행 통과), lint 오류 0/기존 경고 16, build 성공(환경 파일 제외 임시 복사본·합성 설정; 상위 lockfile 권한 오류 후 복사본 root 지정, 74페이지). Git 변경 및 webPushSend, WebNotificationSync/showMatchWebNotification, inAppAlerts/AlertBanner, 서버 발송·SW 직접 호출부 확인. 공유 고객/매물/일정 및 매칭/사이트내·협업·채팅 문구 구분, 제목/본문의 고객명·전화·주소·업체명·메시지 본문 미노출 확인(정적 계약·단위). 공유 태그·링크·account, 기존 큐/읽음/배지/SW/스와이프 변경 없음(HEAD 대비; 단계 직전 스냅샷 없음).
+- 격리 Chromium에서 실제 빌드 CSS와 카드 DOM 구조를 재현하여 320/430px 각각 체험 공유·긴 채팅 건수·체험 매칭·협업 4문구 잘림 없음, 본문 링크와 닫기 클릭 영역 분리 확인. 실제 React 카드 마운트·라우팅/실계정 E2E·안드로이드 및 실제 푸시는 미검증.
+- 완료 보류(체험 표시 일관성): 앱 카드는 demo_ 매칭/공유에 체험 접두를 붙이지만 WebNotificationSync는 데모 시드 매칭도 새 후보로 처리할 수 있으며 showMatchWebNotification의 OS 제목/본문에는 체험 표시 또는 데모 제외 조건이 없다. 실제 발송 없이 발견한 정적 경로이며 실기기 발생 여부는 미확인. 체험 OS 알림을 기존 발송 정책을 유지한 채 명확히 구분하도록 보완하고 모의 Notification 및 앱 후보에서 실제/체험 구분과 기존 태그·링크 보존 테스트를 추가할 것. 별도 구현 승인 필요. 8-21-7 미착수. 소스 수정·Claude 재호출·운영 DB/환경 파일 접근·실제 발송·커밋/푸시 없음.
+
+- 8-21-6 체험 표시 보완 Codex 재검증(2026-12-10, 모바일 중계): **통과 — 위 체험 OS 표시 완료 보류 해소.** Git 차이 및 WebNotificationSync의 내 매칭/사이트내 매칭 직접 호출부 확인. pairKey에 demo_ 포함 시 제목·본문에만 체험 접두 적용, 실제 문구·권한·중복 방지·태그 ck·data.url·클릭 이동 불변. 앱 후보의 동일 분류 기준 확인(정적 검수). 단위 1192/1192(샌드박스 uv_os_get_passwd ENOMEM 후 정상 권한 재실행 통과), lint 0오류/기존 16경고, build 성공(환경 파일 제외 임시 복사본·합성 설정·복사본 root 지정; junction 제한 후 의존성 복사 재실행, 74페이지). 추가 단위 테스트의 모의 객체 생성 수 불일치 시 소스 계약으로 대체되는 약점은 Codex 독립 엄격 모의 검증으로 보완(내/사이트내 각각 고객만·매물만 체험 및 실제 6건의 반환값·정확한 제목/본문/태그/링크, 중복 및 권한 거부 확인). 실제 앱 후보 마운트·안드로이드 수신·실계정 E2E는 미검증. 이번 요청 범위의 보완 검증 완료, 8-21-7 미착수. 소스 수정·Claude 재호출·운영 DB/환경 파일 접근·실제 푸시·커밋/푸시 없음.
+
+### 8-21-7 — Codex 통합 검증
+- 각 단계에서 Claude는 CLAUDE.md의 중복 승인 금지 원칙에 따라 지시받은 확정 범위는 바로 구현·관련 테스트 작성하고, 범위 변경 또는 별도 승인 대상만 확인받는다. Codex가 변경 코드 및 직접 호출부 검수, `npm run test:unit`, `npm run lint`, `npm run build`와 해당 격리 브라우저 및 SQL 검증. 새 테스트 파일 생성 시 package.json test:unit 등록. E2E 실행 시 두 cleanup 명령 필수. 8-20의 캐시·사전 로딩·병렬화·보관·현재 알림/보안 성능 회귀 방지. 운영 DB 배포는 별도 승인. 출시 전 약관/개인정보·공개 동의 정책 정합성 확인. 완료 후 Claude 세션 클리어 및 다음 작업 판단.
+
+
+- 8-21-7 Codex 통합 검증(2026-12-10, 모바일 중계): **로컬 코드 통합·자동 검증 및 격리 SQL 결합 통과, 출시 정책 일부 보류.** 전체 단위 1192/1192 통과(샌드박스 실패 후 정상 권한 npm.cmd 실행), lint 0오류/기존 16경고, build 성공(환경 파일 제외 임시 복사본·합성 설정·복사본 root 지정, 74페이지). HEAD 86eb665 기준 코드/Git diff --check 검수 통과, 등록 옵션·단일/기간·공개 동의·알림 호출부 충돌 징후 없음. 8-20 채팅 캐시/사전 로딩/병렬화/보관/배지 핵심 파일 변경 없음, 기존 회귀 테스트 포함 통과; 실제 성능 수치 비교는 운영 검증 대기.
+- 001~035 번호 중복 없음, 네트워크 차단 임시 PostgreSQL 15 합성 auth 스키마에서 전체 순차 적용 성공, 035 동의 행 0건 확인, 컨테이너 제거. 기존 단계별 SQL 동의·권한·경합 및 격리 브라우저 검증 재사용. 공개 동의 문구와 가입/내정보수정/035 일치. 출시 전 기존 terms 탈퇴 아이디 영구 재사용 불가 문구와 023의 30일 후 재가입 정책 불일치 보완 필요(about 및 개인정보 처리 목적 포함). optionalTo=true의 미사용 반환 계약 변화는 현재 영향 없는 후속 검토 항목. 실기기 Android/iOS PWA, 실계정 가입/공개동의, 실제 DB·운영 성능·보관 검증 남음.
+- 보고서: docs/WORK_REPORTS/2026-12-10-8-21-integrated.md. E2E 미실행(해당 cleanup 불필요), 운영 적용/환경 파일 접근/실제 발송/커밋·푸시/Claude 호출/원본 소스 수정 없음. Claude 세션 클리어 가능. 다음 구현 및 운영 적용은 별도 승인 후 진행.
 
 ## ① 작업 개요
 

@@ -2,6 +2,7 @@
 
 import { reselectHint, reselectHintClass } from "@/lib/choiceHint";
 import {
+  idleChoiceClass,
   invalidControlClass,
   invalidHintClass,
   invalidLabelClass,
@@ -94,14 +95,14 @@ export function OptionToggle<T extends string>({
                 "relative z-[1] flex min-h-[36px] items-center justify-center rounded-xl text-[15px] font-bold",
                 "pointer-events-auto transition-all duration-150",
                 disabled
-                  ? "cursor-not-allowed opacity-50"
+                  ? "cursor-not-allowed opacity-[var(--idle-disabled-opacity,0.5)]"
                   : "active:scale-95",
                 collapsed || shown.length === 1 ? "w-full" : "",
                 active
-                  ? "bg-[#3182F6] text-white shadow-sm"
+                  ? "border border-transparent bg-[#3182F6] text-white shadow-sm disabled:border-[color:var(--idle-disabled-border,transparent)] disabled:bg-[color:var(--idle-disabled-filled,#3182F6)] disabled:text-[color:var(--idle-disabled-text,#fff)]"
                   : invalid
-                    ? invalidControlClass
-                    : "bg-gray-100 text-gray-600",
+                    ? `${invalidControlClass} disabled:border-[color:var(--idle-disabled-border,var(--color-red-400))] disabled:bg-[color:var(--idle-disabled,var(--color-red-50))]`
+                    : `${idleChoiceClass} text-gray-600 disabled:bg-[color:var(--idle-disabled,var(--idle-surface,var(--color-gray-100)))]`,
               ].join(" ")}
             >
               {option}

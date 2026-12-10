@@ -711,6 +711,7 @@ export const CustomerFormLocationMoveInFields = memo(
                 label=""
                 required
                 invalid={moveInInvalid}
+                placeholder="기간 선택 (시작일 ~ 종료일)"
                 from={moveInFrom}
                 to={moveInTo}
                 onChange={({ from, to }) => {

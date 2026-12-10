@@ -2,8 +2,6 @@ import {
   formatOwnMatchBadgeLabel,
   formatSiteMatchBadgeLabel,
 } from "@/lib/alertLabels";
-import { resolveMatchAgencyContact } from "@/lib/matchAgencyContact";
-import { formatPreferredLocationLabel } from "@/lib/preferredLocation";
 import type { Customer, ListedProperty } from "@/lib/types";
 
 export type MatchAlertKind = "match" | "newMatch";
@@ -34,34 +32,49 @@ export function formatMatchAlertTitle(
   return `현장동선 · ${label}`;
 }
 
+/**
+ * 알림 문구 공통 formatter(8-21-6) — 앱 내부 카드와 OS 알림이 같은 문장을 쓴다.
+ * 개인정보 보호: 고객명·전화번호·상세 주소·메시지 본문은 넣지 않는다(유형과 건수만).
+ * 정확한 대상은 알림을 눌러 기존 카드·상세에서 확인한다.
+ */
+export type ShareAlertTab = "customers" | "properties" | "navi";
+
+const SHARE_ALERT_NOUN: Record<ShareAlertTab, string> = {
+  customers: "고객",
+  properties: "매물",
+  navi: "일정",
+};
+
+/** 체험(데모) 데이터로 만들어진 알림 — 실제 작업으로 오인하지 않도록 문구 앞에 붙인다 */
+export function markDemoAlertText(text: string, isDemo: boolean): string {
+  return isDemo ? `체험 · ${text}` : text;
+}
+
+/** 매칭 알림 본문 — 유형별 한 문장(이름·주소 없음) */
+export function formatMatchAlertText(kind: MatchAlertKind): string {
+  return kind === "newMatch" ? "공유된 새 매칭이 있어요." : "새 매칭이 있어요.";
+}
+
+/** 협력업체(외부 협업) 매칭 알림 문장 */
+export function formatExternalMatchAlertText(): string {
+  return "협력업체의 새 매칭이 있어요.";
+}
+
+/** 채팅 알림 문장 — 메시지 본문이 아니라 건수만 */
+export function formatChatAlertText(added: number): string {
+  return `새 채팅 메시지 ${added}건이 도착했어요.`;
+}
+
+/**
+ * 호환용 시그니처 — 예전에는 고객명·주소를 본문에 넣었으나 개인정보 보호를 위해 유형 문장만 반환한다.
+ * (인자는 호출부 호환을 위해 남겨 두며 문구에 사용하지 않는다.)
+ */
 export function formatMatchAlertBody(
-  customer: Customer,
-  property: ListedProperty,
+  _customer: Customer,
+  _property: ListedProperty,
   input?: { kind?: MatchAlertKind; side?: "customer" | "property" }
 ): string {
-  const kind = input?.kind ?? "match";
-  if (kind === "newMatch") {
-    const side = input?.side ?? "customer";
-    const partnerEntity = side === "customer" ? property : customer;
-    const agency = resolveMatchAgencyContact(partnerEntity);
-    const head = agency.dong
-      ? `${agency.shopName} · ${agency.dong}`
-      : agency.shopName;
-    if (side === "customer") {
-      const addr = property.address?.trim() || "";
-      const pLabel = addr || property.roomType?.trim() || "매물";
-      return `${head} · ${pLabel}`;
-    }
-    const pref =
-      formatPreferredLocationLabel(customer) ||
-      customer.dealType?.trim() ||
-      "매칭 조건";
-    return `${head} · ${pref}`;
-  }
-  const cName = customer.name?.trim() || "고객";
-  const addr = property.address?.trim() || "";
-  const pLabel = addr || property.roomType?.trim() || "매물";
-  return `${cName} · ${pLabel}`;
+  return formatMatchAlertText(input?.kind ?? "match");
 }
 
 export function deepLinkForMatchPair(
@@ -92,12 +105,15 @@ export function sharePairKey(
   return `share:${tab}:${entityId}`;
 }
 
-export function formatShareAlertTitle(): string {
-  return "현장동선 · 팀공유";
+/** 팀공유 제목 — 무엇이 공유됐는지(고객·매물·일정) 제목에서 바로 알 수 있게 한다 */
+export function formatShareAlertTitle(tab?: ShareAlertTab): string {
+  return tab ? `현장동선 · 팀공유 ${SHARE_ALERT_NOUN[tab]}` : "현장동선 · 팀공유";
 }
 
-export function formatShareAlertBody(label: string): string {
-  return label.trim() || "팀에서 공유한 항목";
+/** 팀공유 본문 — 고객·매물·일정 모두 같은 문장 틀, 이름·주소 없음 */
+export function formatShareAlertBody(tab?: ShareAlertTab): string {
+  if (!tab) return "팀원이 항목을 공유했어요.";
+  return `팀원이 ${SHARE_ALERT_NOUN[tab]}을 공유했어요.`;
 }
 
 export function propertyBriefLine(property: ListedProperty): string {

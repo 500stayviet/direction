@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { INTAKE_STACK_BUTTON_CLASS } from "@/components/IntakeSourceBar";
 import { stepCounter, type ReviewRow } from "@/lib/registrationFlow";
+import { registrationSurfaceClass } from "@/lib/uiInvalid";
 
 export interface RegistrationStepDef {
   id: string;
@@ -211,7 +212,7 @@ export function RegistrationStepper({
     return (
       <div>
         {cancelButton}
-        <Card className="relative mt-1 space-y-4 !p-4">
+        <Card className={`relative mt-1 space-y-4 !p-4 ${registrationSurfaceClass}`}>
           {counter ? (
             <span className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
               {counter.current}/{counter.total}

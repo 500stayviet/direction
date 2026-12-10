@@ -11,7 +11,7 @@ import {
   invalidHintClass,
   invalidLabelClass,
   requiredStarClass,
-  controlStatusClass,
+  controlStatusClass, idleChoiceClass,
 } from "@/lib/uiInvalid";
 
 type Props = {
@@ -107,8 +107,8 @@ export function RoomBathCountGrids({
                   "active:scale-95 transition-all duration-150",
                   fixedRooms ? "cursor-default" : "",
                   active
-                    ? "bg-[#3182F6] text-white shadow-sm"
-                    : "bg-gray-100 text-gray-600",
+                    ? "border border-transparent bg-[#3182F6] text-white shadow-sm"
+                    : `${idleChoiceClass} text-gray-600`,
                 ].join(" ")}
               >
                 {opt}개
@@ -136,8 +136,8 @@ export function RoomBathCountGrids({
                   "min-h-[40px] rounded-xl text-[14px] font-bold",
                   "active:scale-95 transition-all duration-150",
                   active
-                    ? "bg-[#3182F6] text-white shadow-sm"
-                    : "bg-gray-100 text-gray-600",
+                    ? "border border-transparent bg-[#3182F6] text-white shadow-sm"
+                    : `${idleChoiceClass} text-gray-600`,
                 ].join(" ")}
               >
                 {opt}개

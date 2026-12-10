@@ -363,8 +363,27 @@ describe("최초 메시지 확인", () => {
 });
 
 describe("상대 업체 공개 번호(8-3 보완)", () => {
-  function counterAdmin(contacts: Record<string, unknown>[], failContacts = false) {
+  function counterAdmin(
+    contacts: Record<string, unknown>[],
+    failContacts = false,
+    profilePhones: Record<string, string> = {}
+  ) {
     return {
+      // public_agency_phones(): 동의 ON + 동의 번호 = 현재 프로필 번호만(DB 한 문장 스냅샷)
+      async rpc(_name: string, args: { p_user_ids: string[] }) {
+        if (failContacts) return { data: null, error: new Error("x") };
+        return {
+          data: contacts
+            .filter(
+              (c) =>
+                args.p_user_ids.includes(String(c.user_id)) &&
+                c.consent === true &&
+                (profilePhones[String(c.user_id)] ?? "0212345678") === c.consented_phone
+            )
+            .map((c) => ({ user_id: c.user_id, phone: c.consented_phone })),
+          error: null,
+        };
+      },
       from(table: string) {
         const q = {
           ids: [] as string[],
@@ -372,7 +391,10 @@ describe("상대 업체 공개 번호(8-3 보완)", () => {
           in(_c: string, ids: string[]) { q.ids = ids; return q; },
           then(resolve: (v: unknown) => unknown) {
             if (table === "profiles") {
-              return resolve({ data: q.ids.map((id) => ({ id, shop_name: `상호-${id}` })), error: null });
+              return resolve({
+                data: q.ids.map((id) => ({ id, shop_name: `상호-${id}`, phone: profilePhones[id] ?? "0212345678" })),
+                error: null,
+              });
             }
             if (failContacts) return resolve({ data: null, error: new Error("x") });
             return resolve({ data: contacts.filter((c) => q.ids.includes(String(c.user_id))), error: null });
@@ -383,7 +405,7 @@ describe("상대 업체 공개 번호(8-3 보완)", () => {
     } as never;
   }
   const row = (user_id: string, over: Record<string, unknown> = {}) => ({
-    user_id, phone: "0212345678", consent: true, consented_phone: "0212345678", ...over,
+    user_id, consent: true, consented_phone: "0212345678", ...over,
   });
 
   it("동의 ON 은 최신 번호, OFF·번호 변경 후 미동의는 null", async () => {
@@ -391,8 +413,8 @@ describe("상대 업체 공개 번호(8-3 보완)", () => {
       counterAdmin([
         row("a"),
         row("b", { consent: false, consented_phone: null }),
-        row("c", { phone: "0299999999" }),
-      ]),
+        row("c"), // 동의 뒤 프로필 번호가 바뀜
+      ], false, { c: "0299999999" }),
       ["a", "b", "c", "d"]
     );
     assert.equal(m.get("a")?.phone, "0212345678");

@@ -17,7 +17,7 @@ import {
   requiredStarClass,
   invalidHintClass,
   invalidLabelClass,
-  controlStatusClass,
+  controlStatusClass, idleChoiceClass,
 } from "@/lib/uiInvalid";
 
 interface SeoulAddressFieldProps {
@@ -249,8 +249,8 @@ export function SeoulAddressField({
                 className={[
                   "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
                   active
-                    ? "bg-[#3182F6] text-white"
-                    : "bg-gray-100 text-gray-700",
+                    ? "border border-transparent bg-[#3182F6] text-white"
+                    : `${idleChoiceClass} text-gray-700`,
                 ].join(" ")}
               >
                 {item}
@@ -284,8 +284,8 @@ export function SeoulAddressField({
                 className={[
                   "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
                   active
-                    ? "bg-[#3182F6] text-white"
-                    : "bg-gray-100 text-gray-700",
+                    ? "border border-transparent bg-[#3182F6] text-white"
+                    : `${idleChoiceClass} text-gray-700`,
                 ].join(" ")}
               >
                 {item}

@@ -56,6 +56,7 @@ import {
   resolveGuFromDong,
 } from "@/lib/seoulRegions";
 import { consumeIntakeAreaPrefix } from "@/lib/landArea";
+import { parsePropertyOptionsText } from "@/lib/propertyOptions";
 
 export type IntakeStepKey = IntakeGuideKey;
 
@@ -196,6 +197,12 @@ const PROPERTY_GUIDE_BASE: IntakeStepLine[] = [
     example: "엘베 유",
   },
   {
+    key: "options",
+    name: "옵션",
+    nameHint: "(유/무)",
+    example: "옵션 에어컨 세탁기 / 옵션 없음",
+  },
+  {
     key: "tenantPhone",
     name: "임차인 전화번호",
     example: "010-1234-5678",
@@ -287,6 +294,13 @@ function skipTalkGuideLine(
     return true;
   }
   if (kind === "property" && key === "tenantPhone" && dealType === "매매") {
+    return true;
+  }
+  // 옵션은 주거용 매물만 묻는다(고객 옵션 요구사항·상가·사무실·토지·건물은 생략)
+  if (
+    key === "options" &&
+    (kind !== "property" || land || building || skipsResidentialExtras(roomType))
+  ) {
     return true;
   }
   return false;
@@ -615,6 +629,25 @@ export function elevatorStepComplete(
   return Boolean(partial?.elevator);
 }
 
+/** 옵션 칸 완료 — 옵션을 말했거나 명시적으로 없음이라고 답한 경우만(미인식·미확인은 미완료) */
+export function optionsStepComplete(
+  partial: Partial<IntakeParseResult> | undefined
+): boolean {
+  return Boolean(partial?.optionsNone === true || (partial?.options?.length ?? 0) > 0);
+}
+
+/**
+ * 음성 옵션 칸 규칙 파서(AI 미사용) — 공통 규칙(propertyOptions)에 옵션 칸의 `없음` 단독 응답을 허용한다.
+ * 옵션을 말하지 않고 `옵션 없음`/`없음`이라고만 하면 명시적 없음, `있음`만 말하거나 특정 옵션만 부정하거나
+ * 인식하지 못하면 어느 쪽도 아니다(ok:false → 같은 칸에서 다시 묻는다).
+ */
+export function parseTalkOptionsStep(
+  text: string
+): { options: string[]; none: boolean } {
+  const r = parsePropertyOptionsText(text, { bareNone: true });
+  return { options: r.options, none: r.optionsNone };
+}
+
 export type IntakeGuideStepRow = {
   partial?: Partial<IntakeParseResult>;
   display?: string;
@@ -725,6 +758,7 @@ export function guideStepComplete(
   if (key === "landArea") return Boolean(row?.partial?.landArea);
   if (key === "usableArea") return Boolean(row?.partial?.usableArea);
   if (key === "elevator") return elevatorStepComplete(row?.partial);
+  if (key === "options") return optionsStepComplete(row?.partial);
   /** 선택 칸: 비어도 다음으로 넘어가지만, 대화 UI 초록은 display가 있을 때만 */
   if (key === "restAddress") return !row || Boolean(row?.display);
   if (key === "notes") return Boolean(row?.complete) || Boolean(row?.display);
@@ -1699,6 +1733,19 @@ export function parseIntakeStep(
     };
   }
 
+  if (step === "options") {
+    if (kind !== "property") return { ok: false, partial: {}, display: "" };
+    const found = parseTalkOptionsStep(text);
+    if (found.options.length === 0 && !found.none) {
+      return { ok: false, partial: {}, display: "" };
+    }
+    const partial: Partial<IntakeParseResult> =
+      found.options.length > 0
+        ? { options: found.options }
+        : { options: [], optionsNone: true };
+    return { ok: true, partial, display: stepDisplay(partial, kind, step) };
+  }
+
   if (step === "share") {
     const shared = parseIntakeText(text, kind, today, mode).workspaceShared;
     if (!shared) return { ok: false, partial: {}, display: "" };
@@ -2085,6 +2132,10 @@ function mergePartial(
   if (partial.notes) target.notes = partial.notes;
   if (partial.options?.length) {
     target.options = [...new Set([...target.options, ...partial.options])];
+    delete target.optionsNone; // 옵션을 고르면 명시적 없음은 취소
+  } else if (partial.optionsNone === true) {
+    target.optionsNone = true;
+    target.options = [];
   }
 }
 

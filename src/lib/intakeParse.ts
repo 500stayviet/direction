@@ -1,3 +1,4 @@
+import { parsePropertyOptionsText } from "@/lib/propertyOptions";
 import { DEAL_TYPES, PROPERTY_OPTIONS, applyPropertyListingDefaults, defaultRoomBathCounts, needsRoomBathCounts, needsMaintenanceFee, normalizeBuildingKind, BUILDING_KINDS } from "@/lib/constants";
 import {
   isoFollowingMonthDay,
@@ -84,6 +85,8 @@ export type IntakeParseResult = {
   usableArea?: number;
   workspaceShared?: YesNo;
   options: string[];
+  /** 매물 옵션을 `없음`으로 명시했는지(음성 옵션 칸). 빈 목록(미확인)과 구분하며 저장하지 않는 초안 신호다. */
+  optionsNone?: boolean;
   notes: string;
   nameLabeled?: boolean;
 };
@@ -3383,11 +3386,18 @@ export function parseIntakeText(
     result.loan = "유";
   }
 
-  const options: string[] = [];
-  for (const opt of PROPERTY_OPTIONS) {
-    if (fieldText.includes(opt)) options.push(opt);
+  // 옵션: 말한 옵션만 담고(부정된 옵션 제외), 옵션 전체를 없음으로 명시했을 때만 optionsNone
+  if (kind === "property") {
+    const parsedOptions = parsePropertyOptionsText(fieldText);
+    result.options = parsedOptions.options;
+    if (parsedOptions.optionsNone) result.optionsNone = true;
+  } else {
+    const options: string[] = [];
+    for (const opt of PROPERTY_OPTIONS) {
+      if (fieldText.includes(opt)) options.push(opt);
+    }
+    result.options = options;
   }
-  result.options = options;
 
   result.notes = buildIntakeMemoNotes(body, labeledMemo);
   for (const phrase of doorPasswordPhrases(fieldText)) {
@@ -3588,6 +3598,8 @@ export function applyIntakeToProperty(
   if (parsed.options.length > 0) {
     const set = new Set([...(next.options ?? []), ...parsed.options]);
     next.options = [...set];
+  } else if (parsed.optionsNone === true) {
+    next.options = []; // 명시적 없음 — 이전에 고른 옵션을 정리한다
   }
   if (parsed.notes) {
     let notes = parsed.notes;

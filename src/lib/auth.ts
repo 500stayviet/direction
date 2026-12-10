@@ -689,10 +689,12 @@ export type RegisterInput = {
   passwordHint: string;
   /** 추천인 아이디 또는 프로모 코드 */
   eventCode?: string;
+  /** 선택 동의 — 등록한 전화번호를 협력업체에 공개(기본 OFF) */
+  publicContactConsent?: boolean;
 };
 
 export type AuthResult =
-  | { ok: true; user: User }
+  | { ok: true; user: User; /** 가입 응답: 선택한 전화번호 공개 동의가 실제로 저장됐는지 */ publicContactSaved?: boolean }
   | { ok: false; message: string };
 
 export async function registerUser(input: RegisterInput): Promise<AuthResult> {
@@ -715,6 +717,7 @@ export async function registerUser(input: RegisterInput): Promise<AuthResult> {
       ok?: boolean;
       message?: string;
       user?: User;
+      publicContactConsent?: boolean;
     };
 
     if (!res.ok || !body.ok || !body.user) {
@@ -724,7 +727,11 @@ export async function registerUser(input: RegisterInput): Promise<AuthResult> {
       };
     }
 
-    return { ok: true, user: body.user };
+    return {
+      ok: true,
+      user: body.user,
+      publicContactSaved: body.publicContactConsent === true,
+    };
   } catch (e) {
     const message =
       e instanceof Error ? e.message : "회원가입 중 오류가 발생했습니다.";

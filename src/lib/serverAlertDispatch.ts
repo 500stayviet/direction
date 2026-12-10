@@ -376,6 +376,8 @@ export async function dispatchImmediateEntityAlerts(
     entityId: string;
     label: string;
     workspaceShared: boolean;
+    /** 소유자·등록자 — 팀공유 알림 수신자에서 제외(없으면 요청자만 제외) */
+    ownerUserIds?: string[];
     origin: string;
   }
 ): Promise<AlertDispatchStats> {
@@ -412,7 +414,8 @@ export async function dispatchImmediateEntityAlerts(
     if (
       input.workspaceShared &&
       input.workspaceId &&
-      userId !== input.actorUserId
+      userId !== input.actorUserId &&
+      !(input.ownerUserIds ?? []).includes(userId)
     ) {
       const shareStats = await dispatchShareAlertForEntity(
         admin,

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { LAND_CATEGORIES } from "@/lib/landCategories";
-import { controlStatusClass } from "@/lib/uiInvalid";
+import { controlStatusClass, idleChoiceClass } from "@/lib/uiInvalid";
 
 export function LandSelectPicker({
   label,
@@ -81,8 +81,8 @@ export function LandSelectPicker({
                 className={[
                   "min-h-[44px] rounded-xl px-1 text-[13px] font-bold transition-all active:scale-95",
                   active
-                    ? "bg-[#3182F6] text-white"
-                    : "bg-gray-100 text-gray-700",
+                    ? "border border-transparent bg-[#3182F6] text-white"
+                    : `${idleChoiceClass} text-gray-700`,
                 ].join(" ")}
               >
                 {opt}

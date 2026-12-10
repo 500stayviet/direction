@@ -287,3 +287,94 @@ export async function loadForeignSharedEntitiesForUser(
 
   return out;
 }
+
+export type AlertDispatchKind = "customer" | "property" | "schedule";
+
+export type VerifiedDispatchTarget = {
+  entityId: string;
+  tab: "customers" | "properties" | "navi";
+  /** 저장된 행에서 서버가 만든 표시 이름 — 요청 본문 값은 쓰지 않는다 */
+  label: string;
+  /** 저장된 행의 워크스페이스 (없으면 null = 본인에게만) */
+  workspaceId: string | null;
+  /** 저장된 행이 공유 ON 이고 요청자가 그 워크스페이스 구성원일 때만 true */
+  workspaceShared: boolean;
+  /** 저장된 행의 소유자(user_id)·등록자(created_by) — 공유 알림 수신자에서 제외한다(스캔 기준과 동일) */
+  ownerUserIds: string[];
+};
+
+const DISPATCH_TABLE = {
+  customer: { table: "customers", tab: "customers" },
+  property: { table: "listed_properties", tab: "properties" },
+  schedule: { table: "schedules", tab: "navi" },
+} as const;
+
+/**
+ * 즉시 알림 발송 대상을 서버 기준으로 확정한다(8-21-5 후속 보안 보완).
+ * - 요청자가 접근 가능한 저장된 행만 인정한다: 본인 소유 행(user_id — RLS 가 보장), 또는 공유 ON(workspace_shared)이고
+ *   행의 워크스페이스 구성원인 행(012 의 공유 ON 접근 정책과 동일). 공유 OFF 인 타인 행은 접근할 수 없다.
+ * - created_by 는 DB 가 무결성을 보장하지 않는 값이라(005: 단순 컬럼) 접근 권한 근거로 쓰지 않는다.
+ *   수신자 제외(ownerUserIds)에만 보수적으로 사용한다.
+ * - 워크스페이스·공유 상태·표시 이름은 요청 본문이 아니라 저장된 행에서 읽는다.
+ * - 같은 id 가 여러 행에 있으면(기본키는 user_id+id) 요청자 본인 소유 행을 우선하고, 본인 행이 없을 때
+ *   접근 가능한 행이 정확히 하나일 때만 인정한다. 모호하면 null.
+ * - 없음·삭제됨·접근 불가·모호이면 null (발송하지 않는다). 조회 오류도 null 로 안전하게 건너뛴다.
+ */
+export async function resolveAlertDispatchTarget(
+  admin: Admin,
+  actorUserId: string,
+  kind: AlertDispatchKind,
+  entityId: string
+): Promise<VerifiedDispatchTarget | null> {
+  const def = DISPATCH_TABLE[kind];
+  if (!def || !actorUserId || !entityId) return null;
+  const { data, error } = await admin
+    .from(def.table)
+    .select(
+      "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, payload"
+    )
+    .eq("id", entityId)
+    .is("deleted_at", null);
+  if (error || !data) return null;
+
+  const isMember = async (workspaceId: string): Promise<boolean> => {
+    const res = await admin
+      .from("workspace_members")
+      .select("workspace_id")
+      .eq("user_id", actorUserId)
+      .eq("workspace_id", workspaceId)
+      .maybeSingle();
+    return !res.error && !!res.data;
+  };
+
+  const accessible: { row: RowMeta; own: boolean; member: boolean }[] = [];
+  for (const row of data as unknown as RowMeta[]) {
+    const own = row.user_id === actorUserId;
+    const member = row.workspace_id ? await isMember(row.workspace_id) : false;
+    if (own || (member && row.workspace_shared === true)) {
+      accessible.push({ row, own, member });
+    }
+  }
+  const mine = accessible.filter((a) => a.own);
+  const picked = mine.length > 0 ? (mine.length === 1 ? mine[0] : null) : accessible.length === 1 ? accessible[0] : null;
+  if (picked) {
+    const { row, member } = picked;
+    const payload = (row.payload ?? {}) as Record<string, unknown>;
+    const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const label =
+      kind === "customer"
+        ? text(payload.name) || "고객"
+        : kind === "property"
+          ? text(payload.address) || text(payload.roomType) || "매물"
+          : text(payload.guestName) || text(payload.title) || "방문 일정";
+    return {
+      entityId: row.id,
+      tab: def.tab,
+      label,
+      workspaceId: member ? row.workspace_id : null,
+      workspaceShared: member && row.workspace_shared === true,
+      ownerUserIds: [...new Set([row.user_id, row.created_by].filter((v): v is string => !!v))],
+    };
+  }
+  return null;
+}

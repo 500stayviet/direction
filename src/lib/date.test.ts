@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isScheduleEnded, isVisitLapsed } from "./date.ts";
+import { canConfirmDateRange, isScheduleEnded, isVisitLapsed } from "./date.ts";
 
 describe("isVisitLapsed", () => {
   it("방문 시각 12시간 전에는 false", () => {
@@ -55,5 +55,21 @@ describe("isScheduleEnded", () => {
       ),
       true
     );
+  });
+});
+
+describe("canConfirmDateRange (8-21-3)", () => {
+  it("종료일을 요구하는 기간은 종료일 없이 완료할 수 없다", () => {
+    assert.equal(canConfirmDateRange("2026-12-20", ""), false);
+    assert.equal(canConfirmDateRange("", ""), false);
+  });
+  it("같은 날(단일)과 이후 종료일은 완료할 수 있고 앞선 종료일은 막는다", () => {
+    assert.equal(canConfirmDateRange("2026-12-20", "2026-12-20"), true);
+    assert.equal(canConfirmDateRange("2026-12-20", "2027-01-05"), true);
+    assert.equal(canConfirmDateRange("2026-12-20", "2026-12-19"), false);
+  });
+  it("optionalTo 화면은 시작일만으로 완료하는 기존 의미를 유지한다", () => {
+    assert.equal(canConfirmDateRange("2026-12-20", "", true), true);
+    assert.equal(canConfirmDateRange("", "", true), false);
   });
 });

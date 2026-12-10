@@ -215,6 +215,7 @@ export default function NewPropertyPage() {
           validationActive={validationActive}
           focusField={focusField}
           structuredAddress
+          registrationSurface
         />
       </form>
 

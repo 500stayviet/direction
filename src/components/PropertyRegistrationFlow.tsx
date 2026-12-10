@@ -12,6 +12,7 @@ import {
 } from "@/lib/propertyValidation";
 import {
   PROPERTY_DEPENDENCIES,
+  propertyAmenities,
   propertyMissingFields,
   propertyReviewRows,
   propertyUnitError,
@@ -28,6 +29,7 @@ import {
   firstMissingInStep,
   nextReselectKeys,
   reviewValuesOf,
+  type OptionsAnswer,
 } from "@/lib/registrationFlow";
 import type { IntakeParseResult } from "@/lib/intakeParse";
 import { useHasTeam } from "@/hooks/useHasTeam";
@@ -76,6 +78,8 @@ export function PropertyRegistrationFlow({
   const [reviewRequest, setReviewRequest] = useState<{ nonce: number } | null>(null);
   /** 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태). 초기값 0·공란은 미입력 */
   const [noDeposit, setNoDeposit] = useState(false);
+  /** 주거용 옵션 `있음/없음` 응답(저장하지 않는 초안 상태) — 슬라이드를 오가도 유지된다 */
+  const [optionsAnswer, setOptionsAnswer] = useState<OptionsAnswer>("");
 
   const propertyRef = useRef(property);
   const noDepositRef = useRef(false);
@@ -98,6 +102,7 @@ export function PropertyRegistrationFlow({
     setFocusField(undefined);
     setMarks([]);
     setNoDeposit(false);
+    setOptionsAnswer("");
   }, [onChange]);
 
   const applyIntakeParsed = useCallback(
@@ -108,6 +113,9 @@ export function PropertyRegistrationFlow({
         // 주소 슬라이드를 거치지 않고 확인 화면으로 가도 구조 주소를 만든다
         const next = structuredAddress ? syncUnitAddress(applied) : applied;
         onChange(next);
+        // 음성·메시지에서 명시한 옵션만 응답으로 반영한다 — 말하지 않은 옵션은 미확인으로 남아 확인 화면에서 묻는다
+        if ((next.options ?? []).length > 0) setOptionsAnswer("있음");
+        else if (parsed.optionsNone === true) setOptionsAnswer("없음");
         // 명시한 무보증만 확정하고, 양수 보증금이나 월세 외 거래로 바뀌면 해제한다.
         setNoDeposit(
           parsed.depositNone === true
@@ -142,19 +150,30 @@ export function PropertyRegistrationFlow({
       : base;
   }, [steps, structuredAddress]);
   noDepositRef.current = noDeposit;
+  // 빈 목록의 명시적 `없음`만 확정 — 옵션을 고르면 자동으로 있음이 된다
+  const optionsNone =
+    optionsAnswer === "없음" && (property.options ?? []).length === 0;
   const allDefs = useMemo(
-    () => propertyReviewRows(property, { noDeposit }),
-    [property, noDeposit]
+    () => propertyReviewRows(property, { noDeposit, optionsNone }),
+    [property, noDeposit, optionsNone]
   );
   const defs = useMemo(() => rowsForSteps(allDefs, steps), [allDefs, steps]);
   const missing = useMemo(
     () =>
       propertyMissingFields(property, {
         noDeposit,
+        optionsNone,
         requireUnit: structuredAddress,
       }),
-    [property, noDeposit, structuredAddress]
+    [property, noDeposit, optionsNone, structuredAddress]
   );
+
+  // 옵션을 묻지 않는 유형(상가·사무실·토지·건물)으로 바뀌면 과거 있음/없음 확정을 버려
+  // 주거용으로 돌아왔을 때 이전 응답이 부당하게 유지되지 않게 한다
+  const optionsApplicable = propertyAmenities(property).options;
+  useEffect(() => {
+    if (!optionsApplicable) setOptionsAnswer("");
+  }, [optionsApplicable]);
 
   const valuesSig = JSON.stringify(reviewValuesOf(allDefs));
   const prevValuesRef = useRef<Record<string, string>>(reviewValuesOf(allDefs));
@@ -233,6 +252,8 @@ export function PropertyRegistrationFlow({
         onChange={onChange}
         noDeposit={noDeposit}
         onNoDepositChange={setNoDeposit}
+        optionsAnswer={optionsAnswer}
+        onOptionsAnswerChange={setOptionsAnswer}
         showTitle={false}
         showArriveTime={false}
         showTeamShare={false}
@@ -240,6 +261,7 @@ export function PropertyRegistrationFlow({
         focusField={focusField}
         requireArea
         structuredAddress={structuredAddress}
+        registrationSurface
       />
     ),
   }));

@@ -397,7 +397,7 @@ function fakeAdmin(opts: {
           return { data: opts.base, error: null };
         },
         then(resolve: (v: unknown) => unknown) {
-          if (table === "agency_public_contacts") {
+          if (table === "profile_public_contacts") {
             if (opts.failContacts) return resolve({ data: null, error: new Error("x") });
             return resolve({
               data: (opts.contacts ?? []).filter((c) => (q.inIds ?? []).includes(String(c.user_id))),
@@ -425,6 +425,21 @@ function fakeAdmin(opts: {
       (q as unknown as { range: (a: number, b: number) => unknown }).range = q.rangeFn;
       return q;
     },
+  };
+  // public_agency_phones(): DB 한 문장 스냅샷(동의 ON + 동의 번호 = 현재 프로필 번호)을 흉내 낸다
+  (admin as unknown as { rpc: unknown }).rpc = async (name: string, args: { p_user_ids: string[] }) => {
+    if (name !== "public_agency_phones") return { data: null, error: new Error("unknown rpc") };
+    if (opts.failContacts) return { data: null, error: new Error("x") };
+    const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+    const rows = (opts.contacts ?? [])
+      .filter((c) => args.p_user_ids.includes(String(c.user_id)) && c.consent === true)
+      .flatMap((c) => {
+        const prof = opts.profiles.find((x) => String(x.id) === String(c.user_id));
+        return prof && digits(prof.phone) === c.consented_phone
+          ? [{ user_id: c.user_id, phone: c.consented_phone }]
+          : [];
+      });
+    return { data: rows, error: null };
   };
   return { admin: admin as never, calls };
 }
@@ -520,22 +535,22 @@ describe("서버 조회", () => {
       dbRow("listed_properties", property({ id: "p2" }), { user_id: "owner-b" }),
       dbRow("listed_properties", property({ id: "p3" }), { user_id: "owner-c" }),
     ];
-    const on = (id: string, phone = "0212345678") => ({
-      user_id: id, phone, consent: true, consented_phone: phone,
+    const on = (id: string, consented = "0212345678") => ({
+      user_id: id, consent: true, consented_phone: consented,
     });
     const { admin } = fakeAdmin({
       baseTable: "customers",
       base: dbRow("customers", customer(), { user_id: ME, workspace_id: TEAM, network_shared: false }),
       candidates,
       profiles: [
-        { id: "owner-a", shop_name: "A", phone: "01000000001" },
-        { id: "owner-b", shop_name: "B", phone: "01000000002" },
-        { id: "owner-c", shop_name: "C", phone: "01000000003" },
+        { id: "owner-a", shop_name: "A", phone: "02-1234-5678" }, // 동의 번호와 서식만 다름 → 공개
+        { id: "owner-b", shop_name: "B", phone: "0211112222" }, // 미동의
+        { id: "owner-c", shop_name: "C", phone: "0288887777" }, // 동의 후 번호 변경(재동의 없음)
       ],
       contacts: [
         on("owner-a"),
-        { user_id: "owner-b", phone: "0211112222", consent: false, consented_phone: null },
-        { ...on("owner-c"), phone: "0299999999" }, // 번호 변경 후 재동의 없음
+        { user_id: "owner-b", consent: false, consented_phone: null },
+        on("owner-c", "0299999999"),
       ],
     });
     const r = await loadPublicNetworkMatches(admin, ME, { kind: "customer", id: "c1" });
@@ -544,7 +559,8 @@ describe("서버 조회", () => {
     assert.ok(phones.includes("0212345678"));
     assert.equal(phones.includes("0211112222"), false);
     assert.equal(phones.includes("0299999999"), false);
-    assert.equal(phones.includes("01000000001"), false); // 로그인 번호는 쓰지 않는다
+    assert.equal(phones.includes("0288887777"), false); // 번호가 바뀌면 새 번호를 묵시적으로 공개하지 않는다
+    assert.equal(phones.includes("02-1234-5678"), false); // 공개 값은 정규화된 숫자만
   });
 
   it("공개 연락처 조회 오류는 번호 없이 성공시키지 않고 오류로 전달한다", async () => {

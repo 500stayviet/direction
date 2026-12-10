@@ -8,6 +8,7 @@ import {
   filledInputClass,
   filledIdentityInputClass,
   inputFocusClass,
+  idleSurfaceClass,
 } from "@/lib/uiInvalid";
 import { reselectHintClass } from "@/lib/choiceHint";
 
@@ -125,8 +126,9 @@ export function Field({
   );
 }
 
+/** 배경은 상태별로 붙인다 — 미입력은 idleSurfaceClass(등록 하위에서 흰색, 실제 disabled 는 회색), 값·오류는 각자 색 */
 const controlSurfaceClass =
-  "w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 text-[16px] text-gray-900 outline-none transition placeholder:text-[13px] placeholder:font-medium placeholder:text-gray-400 focus:border-[#3182F6] focus:bg-white focus:ring-2 focus:ring-[#3182F6]/20";
+  "w-full rounded-xl border border-gray-200 px-3.5 text-[16px] text-gray-900 outline-none transition placeholder:text-[13px] placeholder:font-medium placeholder:text-gray-400 focus:border-[#3182F6] focus:bg-white focus:ring-2 focus:ring-[#3182F6]/20";
 
 const inputClass = `${controlSurfaceClass} h-[36px] min-h-[36px] py-0 leading-[34px]`;
 
@@ -163,7 +165,7 @@ export function Input({
     ? invalidInputClass
     : hasValue && useFilledStyle
       ? filledClass
-      : "";
+      : idleSurfaceClass;
   const identityAlign =
     filledVariant === "identity" && hasValue ? "text-center" : "";
   const filledAlign =
@@ -318,7 +320,7 @@ export const TextArea = forwardRef<
             ? invalidInputClass
             : hasValue && useFilledStyle
               ? filledInputClass
-              : "",
+              : idleSurfaceClass,
           hasValue && !invalid && useFilledStyle
             ? "input-field-filled text-left"
             : "",
@@ -347,7 +349,7 @@ export function Select({
         value={value}
         className={[
           inputClass,
-          invalid ? invalidInputClass : hasValue ? filledInputClass : "",
+          invalid ? invalidInputClass : hasValue ? filledInputClass : idleSurfaceClass,
           hasValue && !invalid ? "input-field-filled" : "",
           invalid ? "" : inputFocusClass,
           className,
