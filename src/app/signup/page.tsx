@@ -10,12 +10,7 @@ import { PhoneInput } from "@/components/PhoneInput";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { registerUser } from "@/lib/auth";
-import {
-  clearSignupDraft,
-  readSignupDraft,
-  usernameCheckForDraft,
-  writeSignupDraft,
-} from "@/lib/signupDraft";
+import { clearSignupDraft } from "@/lib/signupDraft";
 import { normalizeUsername } from "@/lib/supabase/email";
 import {
   getMissingSignupFields,
@@ -48,8 +43,10 @@ export default function SignupPage() {
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [privacyAgreed, setPrivacyAgreed] = useState(false);
   const agreed = termsAgreed && privacyAgreed;
-  /** 선택 동의(기본 OFF) — 새로고침 시 초안에서 복원하지 않고 매번 직접 선택한다 */
+  /** 선택 동의(기본 OFF) — 저장·복원하지 않고 매번 직접 선택한다 */
   const [publicContactConsent, setPublicContactConsent] = useState(false);
+  /** 브라우저 history/BFCache가 되살린 폼 값을 버리기 위해 폼을 재마운트하는 키 */
+  const [formKey, setFormKey] = useState(0);
   const [agreementDetails, setAgreementDetails] = useState<"terms" | "contact" | null>(null);
   const canSharePhone = phone.replace(/\D/g, "").length >= 8;
   const allAgreed = agreed && publicContactConsent;
@@ -66,7 +63,8 @@ export default function SignupPage() {
     Partial<Record<SignupFieldKey, HTMLElement | null>>
   >({});
   const warnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const draftHydrated = useRef(false);
+  /** 폼 초기화(페이지 복귀) 세대 — 이전 세대의 비동기 응답이 초기화된 화면을 바꾸지 못하게 한다 */
+  const formGen = useRef(0);
 
   const setFieldRef =
     (key: SignupFieldKey) => (node: HTMLElement | null) => {
@@ -88,52 +86,48 @@ export default function SignupPage() {
     (key === "username" &&
       (usernameCheck.status === "taken" || usernameCheck.status === "error"));
 
+  // 입력 초안은 저장·복원하지 않는다. 이전 버전이 남긴 잔존 키만 삭제한다.
   useEffect(() => {
-    const draft = readSignupDraft();
-    if (draft) {
-      setShopName(draft.shopName);
-      setName(draft.name);
-      setUsername(draft.username);
-      setPassword(draft.password);
-      setPasswordConfirm(draft.passwordConfirm);
-      setPhone(draft.phone);
-      setPasswordHint(draft.passwordHint);
-      setEventCode(draft.eventCode);
-      setTermsAgreed(draft.termsAgreed);
-      setPrivacyAgreed(draft.privacyAgreed);
-      setUsernameCheck(draft.usernameCheck);
-    }
-    draftHydrated.current = true;
+    clearSignupDraft();
+    const resetForm = () => {
+      formGen.current += 1;
+      if (warnTimer.current) clearTimeout(warnTimer.current);
+      warnTimer.current = null;
+      setLoading(false);
+      setWarnMessage("");
+      setShopName("");
+      setName("");
+      setUsername("");
+      setPassword("");
+      setPasswordConfirm("");
+      setPhone("");
+      setPasswordHint("");
+      setEventCode("");
+      setTermsAgreed(false);
+      setPrivacyAgreed(false);
+      setPublicContactConsent(false);
+      setAgreementDetails(null);
+      setUsernameCheck({ status: "idle" });
+      setError("");
+      setValidationActive(false);
+      setFocusField(null);
+      setWarnOpen(false);
+      setFormKey((k) => k + 1);
+    };
+    // 마운트 직후: 브라우저 폼 복원이 DOM에 남긴 값을 새 DOM으로 교체
+    const raf = requestAnimationFrame(() => setFormKey((k) => k + 1));
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        clearSignupDraft();
+        resetForm();
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("pageshow", onPageShow);
+    };
   }, []);
-
-  useEffect(() => {
-    if (!draftHydrated.current) return;
-    writeSignupDraft({
-      shopName,
-      name,
-      username,
-      password,
-      passwordConfirm,
-      phone,
-      passwordHint,
-      eventCode,
-      termsAgreed,
-      privacyAgreed,
-      usernameCheck: usernameCheckForDraft(usernameCheck),
-    });
-  }, [
-    shopName,
-    name,
-    username,
-    password,
-    passwordConfirm,
-    phone,
-    passwordHint,
-    eventCode,
-    termsAgreed,
-    privacyAgreed,
-    usernameCheck,
-  ]);
 
   useEffect(() => {
     if (!validationActive || !focusField) return;
@@ -172,6 +166,7 @@ export default function SignupPage() {
       return false;
     }
     setUsernameCheck({ status: "checking" });
+    const gen = formGen.current;
     try {
       const res = await fetch("/api/auth/check-username", {
         method: "POST",
@@ -183,6 +178,7 @@ export default function SignupPage() {
         username?: string;
         message?: string;
       } | null;
+      if (gen !== formGen.current) return false;
       if (!res.ok || !body) {
         setUsernameCheck({
           status: "error",
@@ -205,6 +201,7 @@ export default function SignupPage() {
       });
       return false;
     } catch {
+      if (gen !== formGen.current) return false;
       setUsernameCheck({
         status: "error",
         message: "아이디 확인 중 오류가 발생했습니다.",
@@ -244,6 +241,7 @@ export default function SignupPage() {
     setWarnOpen(false);
 
     setLoading(true);
+    const gen = formGen.current;
     try {
       const wantsPublicContact =
         publicContactConsent && phone.replace(/\D/g, "").length >= 8;
@@ -261,6 +259,7 @@ export default function SignupPage() {
           : undefined,
       });
       if (!result.ok) {
+        if (gen !== formGen.current) return;
         setError(result.message);
         if (/이미 사용|사용할 수 없|삭제된 아이디/i.test(result.message)) {
           setUsernameCheck({
@@ -281,6 +280,7 @@ export default function SignupPage() {
       if (wantsPublicContact && !result.publicContactSaved) params.set("contact", "off");
       router.replace(`/login?${params.toString()}`);
     } catch {
+      if (gen !== formGen.current) return;
       setError("회원가입 요청을 처리하지 못했습니다.");
       setLoading(false);
     }
@@ -310,7 +310,9 @@ export default function SignupPage() {
       </div>
 
       <form
+        key={formKey}
         id="signup-form"
+        autoComplete="off"
         noValidate
         onSubmit={handleSubmit}
         className="space-y-3"
