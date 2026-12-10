@@ -52,7 +52,7 @@ export default function SignupPage() {
   const [publicContactConsent, setPublicContactConsent] = useState(false);
   const [agreementDetails, setAgreementDetails] = useState<"terms" | "contact" | null>(null);
   const canSharePhone = phone.replace(/\D/g, "").length >= 8;
-  const allAgreed = agreed && (!canSharePhone || publicContactConsent);
+  const allAgreed = agreed && publicContactConsent;
   const [error, setError] = useState("");
   const [usernameCheck, setUsernameCheck] = useState<UsernameCheck>({
     status: "idle",
@@ -220,6 +220,10 @@ export default function SignupPage() {
     if (missing.length > 0) {
       const field = missing[0];
       showFieldWarn(field, getSignupFieldMessage(field, signupInput));
+      return;
+    }
+    if (publicContactConsent && !canSharePhone) {
+      setError("전화번호 공개에 동의하려면 전화번호를 입력하거나 공개 동의를 해제해 주세요.");
       return;
     }
 
@@ -431,7 +435,7 @@ export default function SignupPage() {
             value={phone}
             onChange={(v) => {
               // 동의는 체크 당시의 번호에만 해당한다 — 번호를 바꾸면 다시 선택하게 한다
-              if (v.replace(/\D/g, "") !== phone.replace(/\D/g, "")) setPublicContactConsent(false);
+              if (canSharePhone && v.replace(/\D/g, "") !== phone.replace(/\D/g, "")) setPublicContactConsent(false);
               setPhone(v);
             }}
             hint=""
@@ -486,7 +490,7 @@ export default function SignupPage() {
                 const checked = e.target.checked;
                 setTermsAgreed(checked);
                 setPrivacyAgreed(checked);
-                setPublicContactConsent(checked && canSharePhone);
+                setPublicContactConsent(checked);
               }} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
               전체 동의
             </label>
@@ -515,16 +519,16 @@ export default function SignupPage() {
               <div className="flex min-h-8 items-center justify-between gap-1">
               <label className="flex min-w-0 flex-1 items-center gap-2 text-[12px] font-medium leading-snug text-gray-800">
                 <input type="checkbox" checked={publicContactConsent}
-                  disabled={phone.replace(/\D/g, "").length < 8}
                   onChange={(e) => setPublicContactConsent(e.target.checked)} className="h-4 w-4 shrink-0 accent-[#3182F6]" />
                 (선택) 협업 상대에게 전화번호 공개
               </label>
               <button type="button" aria-expanded={agreementDetails === "contact"} onClick={() => setAgreementDetails(agreementDetails === "contact" ? null : "contact")} aria-label="전화번호 공개 안내 보기" className="shrink-0 py-2 text-[12px] font-semibold text-[#3182F6]">보기</button>
               </div>
+              {publicContactConsent && !canSharePhone && <p className="pl-6 text-[12px] text-gray-600">공개할 전화번호를 입력하거나 동의를 해제해 주세요.</p>}
               {agreementDetails === "contact" && <div className="space-y-1 pb-2 pl-6 text-[12px] leading-relaxed text-gray-600">
                 <Link href="/terms?from=signup&tab=privacy" className="font-semibold text-[#3182F6]">제3자 제공 안내 보기</Link>
                 <p>실제 협업 매칭 업체와 문의 채팅 상대가 등록 번호로 전화할 수 있어요 (매칭마다 다시 묻지 않아요). 공개하지 않아도 채팅은 쓸 수 있어요.</p>
-                <p>번호를 입력했을 때만 선택할 수 있고 기본은 공개하지 않아요. 내정보수정에서 중단·재개할 수 있고, 번호를 바꾸면 다시 선택해야 해요.</p>
+                <p>기본은 공개하지 않아요. 공개 동의 시 번호 입력이 필요해요. 내정보수정에서 중단·재개할 수 있고, 등록할 번호를 변경하면 다시 선택해야 해요.</p>
               </div>}
             </div>
           </div>

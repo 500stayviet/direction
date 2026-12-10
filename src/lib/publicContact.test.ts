@@ -291,7 +291,7 @@ test("가입·화면·약관: 별도 번호 입력 없이 등록 번호 하나�
   assert.match(signup, /\(선택\) 협업 상대에게 전화번호 공개/);
   assert.ok(!/publicContactConsent[^;\n]*writeSignupDraft/.test(signup));
   assert.match(signup, /const agreed = termsAgreed && privacyAgreed/);
-  assert.match(signup, /setPublicContactConsent\(checked && canSharePhone\)/);
+  assert.match(signup, /setPublicContactConsent\(checked\)/);
   assert.ok(signup.indexOf('ref={setFieldRef("agreed")}') > signup.indexOf('label="전화번호 (선택)"'));
   const edit = readFileSync("src/app/account/edit/page.tsx", "utf8");
   assert.ok(!/업무용 전화번호|savePublicContactPhone|번호 저장|번호 삭제/.test(edit));
@@ -319,7 +319,7 @@ test("8-21-4 보완: SQL 번호 정규화는 TS 와 같은 기준(숫자·하이
 test("8-21-4 보완: 가입 화면은 번호 변경 시 동의를 해제하고 동의 저장 실패를 알린다", () => {
   const signup = readFileSync("src/app/signup/page.tsx", "utf8");
   assert.match(signup, /setPublicContactConsent\(false\)/);
-  assert.ok(signup.includes('disabled={phone.replace(/\\D/g, "").length < 8}'));
+  assert.match(signup, /if \(publicContactConsent && !canSharePhone\)/);
   assert.match(signup, /wantsPublicContact && !result\.publicContactSaved/);
   const auth = readFileSync("src/lib/auth.ts", "utf8");
   assert.match(auth, /publicContactSaved: body\.publicContactConsent === true/);

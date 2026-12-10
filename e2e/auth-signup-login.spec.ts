@@ -96,7 +96,7 @@ test("회원가입 하단 개별 동의 및 전체 동의", async ({ page }) => 
   const privacy = page.getByRole("checkbox", { name: /필수.*개인정보 수집/ });
   const contact = page.getByRole("checkbox", { name: /선택.*전화번호 공개/ });
   await expect(all).not.toBeChecked();
-  await expect(contact).toBeDisabled();
+  await expect(contact).toBeEnabled();
   const contactDetails = page.getByRole("button", { name: "전화번호 공개 안내 보기" });
   await expect(contactDetails).toHaveAttribute("aria-expanded", "false");
   await contactDetails.click();
@@ -107,13 +107,15 @@ test("회원가입 하단 개별 동의 및 전체 동의", async ({ page }) => 
   await all.check();
   await expect(terms).toBeChecked();
   await expect(privacy).toBeChecked();
-  await expect(contact).not.toBeChecked();
+  await expect(contact).toBeChecked();
+  await expect(page.getByText("공개할 전화번호를 입력하거나 동의를 해제해 주세요.")).toBeVisible();
   await privacy.uncheck();
   await expect(all).not.toBeChecked();
   await expect(terms).toBeChecked();
   const phone = page.getByPlaceholder("010-1234-5678");
   await phone.fill("01000000000");
   await expect(contact).toBeEnabled();
+  await expect(contact).toBeChecked();
   await all.check();
   await expect(contact).toBeChecked();
   await phone.fill("01000000001");
