@@ -16,7 +16,7 @@ import {
   getHideSnapshot,
   subscribeHideChanges,
 } from "@/lib/teamShareHides";
-import { filterHiddenFromPool } from "@/lib/teamShareHideGens";
+import { filterHiddenFromPool, type HideFilterItem } from "@/lib/teamShareHideGens";
 import type { Customer, ListedProperty } from "@/lib/types";
 
 type PoolData = { customers: Customer[]; properties: ListedProperty[] };
@@ -182,4 +182,23 @@ export function useMatchPoolEntities(
     verify,
     lastFailed,
   };
+}
+
+/**
+ * 매칭 풀이 준비되기 전 폴백으로 쓰는 목록(캐시 등)에도 현재 숨김을 적용한다.
+ * 오래된 목록에 남은 숨긴 항목이 상세 후보·일정 선택에 보이지 않게 한다.
+ */
+export function useHiddenFiltered<T extends HideFilterItem>(
+  items: T[],
+  bucket: "customers" | "properties",
+  userId: string | null | undefined
+): T[] {
+  useEffect(() => {
+    ensureTeamShareHidesUser(userId ?? null);
+  }, [userId]);
+  const hides = useSyncExternalStore(subscribeHideChanges, getHideSnapshot, getHideSnapshot);
+  return useMemo(
+    () => filterHiddenFromPool(items, bucket, userId ?? null, hides) as T[],
+    [items, bucket, userId, hides]
+  );
 }

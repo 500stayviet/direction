@@ -78,7 +78,7 @@ import {
 } from "@/lib/teamAlerts";
 import { fetchWorkspaceStatus } from "@/lib/workspace";
 import { useCustomersList, usePropertiesList } from "@/hooks/useEntityList";
-import { useMatchPoolEntities } from "@/hooks/useMatchPool";
+import { useHiddenFiltered, useMatchPoolEntities } from "@/hooks/useMatchPool";
 import {
   availableIdSet,
   judgeAlertTarget,
@@ -170,7 +170,8 @@ export default function PropertyDetailPage() {
 
   const myId = peekCurrentUser()?.id ?? agent?.id;
   const matchPool = useMatchPoolEntities(myId, { poll: true });
-  const customersForMatch = matchPool.customers ?? customers;
+  const visibleFallbackCustomers = useHiddenFiltered(customers, "customers", myId);
+  const customersForMatch = matchPool.customers ?? visibleFallbackCustomers;
 
   // 저장된 금액 조정(개인 조회 설정) — 없으면 기본 자동 결과
   const { filter: savedFilter, save: saveFilter } = useMatchAmountFilter(

@@ -33,8 +33,9 @@ import {
   touchRecentCustomer,
   upsertSchedule,
 } from "@/lib/storage";
-import { getAccessToken } from "@/lib/auth";
+import { getAccessToken, peekCurrentUser } from "@/lib/auth";
 import { useCustomersList, usePropertiesList } from "@/hooks/useEntityList";
+import { useHiddenFiltered } from "@/hooks/useMatchPool";
 import type { Customer, ListedProperty, Property, Schedule } from "@/lib/types";
 import {
   matchesBudgetSearch,
@@ -71,7 +72,9 @@ function ScheduleCreateInner() {
 
   const [query, setQuery] = useState("");
   const { items: customers } = useCustomersList();
-  const { items: listedProperties } = usePropertiesList();
+  const { items: rawListedProperties } = usePropertiesList();
+  // 오래된 캐시 목록에 남은 '내가 숨긴' 팀 공유 매물은 매칭 선택 모달에서 뺀다
+  const listedProperties = useHiddenFiltered(rawListedProperties, "properties", peekCurrentUser()?.id);
   const [mode, setMode] = useState<CustomerMode>("search");
   const [pickOpen, setPickOpen] = useState(false);
   const [selected, setSelected] = useState<Customer | null>(null);

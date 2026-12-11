@@ -42,7 +42,7 @@ import {
   upsertCustomer,
 } from "@/lib/storage";
 import { usePropertiesList } from "@/hooks/useEntityList";
-import { useMatchPoolEntities } from "@/hooks/useMatchPool";
+import { useHiddenFiltered, useMatchPoolEntities } from "@/hooks/useMatchPool";
 import {
   availableIdSet,
   judgeAlertTarget,
@@ -140,7 +140,8 @@ export default function CustomerDetailPage() {
 
   const myId = peekCurrentUser()?.id;
   const matchPool = useMatchPoolEntities(myId, { poll: true });
-  const propertiesForMatch = matchPool.properties ?? properties;
+  const visibleFallbackProperties = useHiddenFiltered(properties, "properties", myId);
+  const propertiesForMatch = matchPool.properties ?? visibleFallbackProperties;
 
   // 저장된 금액 조정(개인 조회 설정) — 없으면 기본 자동 결과
   const { filter: savedFilter, save: saveFilter } = useMatchAmountFilter(
