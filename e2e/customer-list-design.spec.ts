@@ -67,7 +67,7 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
     const metaBox = await card.getByTestId("customer-card-meta").boundingBox();
     const phoneBox = await card.getByRole("link", { name: /^전화 걸기/ }).boundingBox();
     expect(metaBox && phoneBox && metaBox.y >= phoneBox.y + phoneBox.height - 1).toBeTruthy();
-    // 전화 버튼 바로 아래·같은 오른쪽 열(우측 정렬)
+    // 전화 버튼 바로 아래 하단 전체 폭 행(우측 정렬)
     expect(
       metaBox && phoneBox && metaBox.y - (phoneBox.y + phoneBox.height) < 12
     ).toBeTruthy();
@@ -92,7 +92,7 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
 });
 
 for (const width of [320, 430]) {
-  test(`고객 목록 ${width}px: 전화 44px·메타 바로 아래·가로 overflow 없음`, async ({ page }) => {
+  test(`고객 목록 ${width}px: 긴 입주기간 비잘림·전화 44px·메타 하단 전체 폭`, async ({ page }) => {
     const user = uniqueUser("clwidth");
     let userId: string | undefined;
     try {
@@ -106,16 +106,49 @@ for (const width of [320, 430]) {
         ownerUserId: auth.user.id,
         name: `폭${user.username}`,
         roomType: "원룸",
+        moveInFrom: "2026-12-29",
+        moveInTo: "2026-12-31",
       });
       await prepareAppPage(page);
       await page.goto("/customers");
       const card = page.locator(`#list-customer-${id}`);
       await expect(card).toBeVisible({ timeout: 30_000 });
 
+      const moveIn = card.getByTestId("customer-card-move-in");
+      await expect(moveIn).toHaveText("2026년 12월 29일 ~ 2026년 12월 31일");
+      const moveInBox = await moveIn.boundingBox();
       const phone = await card.getByRole("link", { name: /^전화 걸기/ }).boundingBox();
       const meta = await card.getByTestId("customer-card-meta").boundingBox();
+      const article = await card.locator("article").boundingBox();
       expect(phone && phone.width >= 44 && phone.height >= 44).toBeTruthy();
+      // 날짜 → 전화 → 메타 순서로 세로로 겹치지 않는다
+      expect(moveInBox && phone && moveInBox.y + moveInBox.height <= phone.y + 1).toBeTruthy();
       expect(phone && meta && meta.y - (phone.y + phone.height) < 12).toBeTruthy();
+      // 메타는 하단 전체 폭 행(카드 콘텐츠 폭과 같다)
+      // 카드 콘텐츠 폭 = article 폭 - 좌우 테두리·패딩(기본 약 2px+12px씩). 오차 2px
+      const padding = await card.locator("article").evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return (
+          parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) +
+          parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)
+        );
+      });
+      expect(
+        meta && article && Math.abs(meta.width - (article.width - padding)) <= 2
+      ).toBeTruthy();
+      // 430px에서는 날짜가 한 줄(13px 글자 한 줄 높이)
+      if (width === 430) expect(moveInBox && moveInBox.height < 24).toBeTruthy();
+      // 줄 수: 430px 한 줄, 320px는 한 줄 우선·불가하면 자연 줄바꿈(잘림 없이 전체 표시)
+      const lines = await moveIn.evaluate((el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+      });
+      expect(lines).toBeGreaterThanOrEqual(1);
+      if (width === 430) expect(lines).toBe(1);
+      // 날짜가 잘리지 않는다
+      const clipped = await moveIn.evaluate((el) => el.scrollWidth > el.clientWidth);
+      expect(clipped).toBeFalsy();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
       );

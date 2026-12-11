@@ -508,11 +508,17 @@ export async function insertCustomer(opts: {
   preferredGus?: string[];
   preferredDongs?: string[];
   landCategory?: string;
+  /** 입주희망 기간(YYYY-MM-DD). 생략하면 2026-12-01 단일 날짜 */
+  moveInFrom?: string;
+  moveInTo?: string;
 }) {
   const admin = serviceSupabase();
   const id = randomUUID();
   const now = new Date().toISOString();
   const roomType = opts.roomType ?? "원룸";
+  const moveInFrom = opts.moveInFrom ?? "2026-12-01";
+  const moveInTo = opts.moveInTo ?? moveInFrom;
+  const moveInSingle = moveInFrom === moveInTo;
   const preferredGus = opts.preferredGus ?? ["강동구"];
   const preferredDongs = opts.preferredDongs ?? ["강동구|성내동"];
   const payload = {
@@ -528,10 +534,12 @@ export async function insertCustomer(opts: {
     monthlyRentTo: 50,
     monthlyRentSingle: true,
     budget: "보증금 1,000 · 월 50",
-    moveInFrom: "2026-12-01",
-    moveInTo: "2026-12-01",
-    moveInSingle: true,
-    moveInDate: "2026.12.01",
+    moveInFrom,
+    moveInTo,
+    moveInSingle,
+    moveInDate: moveInSingle
+      ? moveInFrom.replace(/-/g, ".")
+      : `${moveInFrom.replace(/-/g, ".")} ~ ${moveInTo.replace(/-/g, ".")}`,
     nonOccupancy: false,
     loanNeeded: "무" as const,
     loanType: "해당없음",

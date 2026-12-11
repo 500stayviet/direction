@@ -1110,7 +1110,7 @@
 
 **⑤ 완료 검증:** Claude는 승인받은 DESIGN-3-BADGE 범위 구현 및 관련 테스트 작성 후 보고; Codex가 diff/호출부 검토, npm run test:unit, npm run lint, npm run build 및 대상 E2E를 수행한다. 320/430px에서 실제 fixture 기반 미확인 매칭 단독/신규 공유 단독/동시/일반·완료 카드와 상세 내부·외부 신규/확인된 매칭을 확인한다. 정상 motion에서 대상 요소에 animationName/실행 애니메이션이 있는지, reducedMotion="reduce"에서 animationName이 none이고 기존 정적 뱃지가 보이는지 확인; 일반 회색 매칭 수·기존 공유 on/off·협업공유·다른 화면에는 신규 효과가 없어야 한다. 목록 scrollShare만으로 공유 미확인이 해제되지 않고 카드 열기 후 해제되는 기존 동작, 상세 진입만으로 매칭 미확인이 해제되지 않고 실제 미리보기 열람 시 해제되는 기존 동작, 실제 알림 변경 시 효과 해제를 검증한다. 직접 상세 진입 시 실제 미확인 공유 표시가 존재하는 경우만 강조한다. 기존 testid, 카드 테두리 스타일, 긴 이름표/동시 뱃지 겹침·가로 overflow 없음 및 전화 hit area/스와이프/공유 잠금 안내를 DOM·bounding box·스크린샷으로 검증한다. 기존 alert-match-dismiss, alert-team-share-badge/dismiss, customer-list-design/customer-detail-design 회귀를 확인한다. 실제 DB E2E는 승인된 격리 DB/테스트 계정 확인 후만 실행, 실행 후 npm run cleanup:e2e-users 및 npm run cleanup:test-data 필수; 불가 시 격리 렌더/mock 결과와 실제 DB 미검증을 명시한다. 현재 PLAN 갱신만 완료, 구현·검증 미실행. 사용자 승인 후 Claude 명령: 승인합니다. PLAN.md의 DESIGN-3-BADGE만 진행해 주세요. 완료 검증은 Codex가 맡습니다.
 
-## DESIGN-3-FIX — 고객 목록 전화 위치·미확인 뱃지 반짝임 간격 (승인 완료, 구현 대기)
+## DESIGN-3-FIX — 고객 목록 전화 위치·미확인 뱃지 반짝임 간격 (구현·푸시 완료: ae02fd1, 배치 정정은 DESIGN-3-FIX2)
 
 **① 작업 개요:** DESIGN-3-BADGE는 사용자 보고 기준 커밋 `97048f3` 푸시 완료. 기존 단계는 재작업하지 않는다.
 고객 목록 전화 버튼을 카드 오른쪽 아래 등록일·등록자 바로 위로 이동하고, 미확인 뱃지 반짝임 주기를 3.6초에서 2.6초로 단축한다. 사용자는 이 소단계 구현 → Codex 재검증 → 통과 시 커밋·푸시까지 이미 승인했다.
@@ -1127,3 +1127,21 @@
 **⑤ 완료 검증:** Claude는 지정 구현·필요 테스트 코드 작성 및 보고만 맡고 Codex가 diff/호출부, `npm run test:unit`, `npm run lint`, `npm run build`, 고객 목록/상세 디자인 및 alert-match-dismiss, alert-team-share-badge/dismiss 관련 회귀를 검증한다. 320/430px의 긴 입주희망 날짜 범위, 긴 팀 등록자명, 내 카드/팀 카드, 전화 유무, 입주희망/메타 없음, 완료 카드에서 bounding box·scrollWidth·스크린샷으로 전화 우측 정렬/메타 바로 위·44×44px·날짜 전체 표시·겹침/가로 overflow 없음 확인. 전화 클릭은 tel 동작만 수행하고 카드 열기/스와이프를 일으키지 않으며 카드 본문 tap/Enter 및 스와이프와 공유 칩은 기존대로 동작해야 한다(실제 외부 통화 발신 없이 검증). 일반/완료/확인된 뱃지는 정적이고 정상 motion의 미확인 뱃지는 2.6s, reduced-motion에서는 비활성인지 확인. DB E2E는 승인된 격리 DB/테스트 계정에서만 실행하고 실행 후 `npm run cleanup:e2e-users`, `npm run cleanup:test-data` 필수. 불가하면 격리 렌더링 검증 및 실제 DB/실기기 미검증 명시. 검증 통과 시 승인된 커밋·푸시 진행; 현재는 PLAN 갱신만 완료, 구현 및 검증 미실행.
 
 **Claude 구현 명령:** 승인합니다. PLAN.md의 DESIGN-3-FIX만 진행해 주세요. 완료 검증은 Codex가 맡습니다.
+
+## DESIGN-3-FIX2 — 고객 목록 하단 전체 폭 메타·입주희망 복원 (승인 대기, 2026-12-11)
+
+**① 작업 개요:** 사용자 보고 기준 DESIGN-3-FIX 커밋 `ae02fd1` 푸시 완료(로컬 HEAD 일치). 2.6초 뱃지 효과는 유지하고 전화 배치만 정정한다.
+실제 list variant의 하단 `flex ... gap-2` 안에서 왼쪽 `flex-1` 선호지역/입주희망과 오른쪽 `shrink-0` 전화/메타 열이 경쟁하며, 메타의 `max-w-[9.5rem]` 폭까지 왼쪽에서 차감된다. 기존 테스트는 전화 아래 위치·우측 끝만 검사해 이 회귀를 놓쳤고, 320/430px fixture도 단일 날짜였다. DESIGN-1-FIX처럼 메타를 하단 독립 전체 폭 행으로 복원한다.
+
+**② 정확한 파일:** `src/components/CustomerListCard.tsx` (variant="list"만), `e2e/customer-list-design.spec.ts`, `e2e/helpers.ts` (insertCustomer의 기간 fixture 선택 옵션 및 필요 시 등록자 fixture만). 읽기 전용 확인: `src/app/customers/page.tsx` (variant="list", right, renderCard), `src/components/AppShell.tsx` (430px 최대 폭), `src/lib/format.ts` (getCustomerMoveInLabel → formatMoveInRange → shortDate). 구현 전 `node_modules/next/dist/docs/01-app/01-getting-started/11-css.md` 확인.
+
+**③ 파일별 변경 로직:**
+- CustomerListCard: 기존 조건/금액 행 아래 선호지역 및 입주희망을 전체 폭 `min-w-0 w-full` 콘텐츠로, 그 다음 전화 링크 또는 전화번호 미입력 표시를 독립 전체 폭 행의 오른쪽 끝으로, 마지막에 `showMeta` 조건부 `customer-card-meta`를 article의 직접 하위 전체 폭 `w-full min-w-0 flex justify-end` 행으로 둔다. 즉 `선호지역 | 입주희망(전체 폭) | [오른쪽 전화] | [오른쪽 등록일 · 등록자]` 순서의 세로 배치이며 전화 전용 행은 날짜 아래·메타 바로 위에 위치한다. 전화 행을 날짜와 공유하거나 절대 배치로 겹치지 않는다. 메타 `max-w-[9.5rem]` 제거, 등록일/구분자는 shrink-0, 등록자는 min-w-0 truncate로 전체 폭에서 최대한 표시한다. 일반 메타는 한 줄; 지나치게 긴 등록자명만 기존 말줄임 허용. 날짜는 기존 13px·원문 포맷 유지, nowrap/truncate/고정 높이/overflow-hidden 금지, 좁으면 자연 줄바꿈 허용. 320px에서는 좌우 페이지 16px 및 카드 12px+테두리씩 제외 시 약 262px, 430px에서는 약 372px 확보 예상(실측 필요). 430px의 지정 기간은 한 줄, 320px도 한 줄 우선이나 실제 글꼴 폭이 부족하면 잘림 없는 자연 줄바꿈을 허용한다. 입주희망을 한 줄로 강제하려고 글씨를 축소하거나 날짜를 축약하지 않는다. 빈 선호지역/입주희망/메타 행은 만들지 않고 기존 전화 미입력 표시는 유지한다.
+- e2e/helpers.ts: insertCustomer에 선택적 moveInFrom/moveInTo를 추가하고 제공된 기간에 맞춰 moveInSingle/moveInDate를 일관되게 구성한다. 기존 호출 기본값(2026-12-01 단일 날짜)은 유지. 필요 시 팀 등록자 긴 이름 fixture 옵션을 추가하되 기존 기본값 및 권한 정책 유지.
+- e2e/customer-list-design.spec.ts: 기존 같은 오른쪽 열이라는 주석/검사를 전체 폭 독립 메타 행 검사로 변경한다. 320/430px fixture를 `2026-12-29`~`2026-12-31`로 지정하여 `2026년 12월 29일 ~ 2026년 12월 31일` 전체 텍스트를 확인한다. 날짜에 기존 testid가 없으므로 정확한 텍스트 locator 또는 list variant에 전용 testid(`customer-card-move-in`) 추가 가능. 단순 우측 끝 비교로 끝내지 말고 article 콘텐츠 폭(좌우 border/padding 제외)과 메타 및 날짜의 bounding box를 비교(오차 1~2px), 메타가 직접 하위 마지막 행이고 날짜/전화/메타 순서로 수직 비겹침하며 전화와 메타 간격이 0~12px 미만인지 확인한다. computed style/Range.getClientRects의 줄 위치 및 scrollWidth/clientWidth, 각 텍스트의 실제 렌더 영역과 스크린샷으로 잘림·겹침 없음을 검증한다. 430px는 한 줄 필수, 320px는 한 줄이 가능한 경우 한 줄, 불가한 경우 글자 전체가 자연 줄바꿈되어 표시되는지 검사한다. 44×44px 전화 hit area 및 tel/aria-label 유지, 전화 미입력·토지(입주희망 없음)·짧은/긴 등록자·내 카드/팀 카드·완료 카드와 메타 없음은 가능한 격리 렌더 fixture 포함하여 검증한다.
+
+**④ 금지:** 기존 DESIGN-3-FIX 뱃지 CSS/애니메이션, 기본 variant·상세 카드, 상단 매칭/공유 칩, saved/listSharer/showMeta/showSavedDate 조건, 전화 href/stopPropagation/접근성/포커스, SwipeRevealRow와 카드 tap/Enter, 기존 testid, 공통 레이아웃/CSS, 날짜 포맷, API/DB·마이그레이션·권한·.env* 변경 금지. 이번에는 다른 UI 개선 및 커밋/푸시 승인까지 포함하지 않는다.
+
+**⑤ 완료 검증:** Claude는 승인 후 지정 파일 구현 및 관련 테스트 작성만 맡아 보고한다. Codex가 실제 diff와 호출부, `npm run test:unit`, `npm run lint`, `npm run build`, 고객 목록 관련 E2E 및 320/430px 화면을 검증한다. 카드/페이지 가로 overflow 0, 날짜/전화/메타 비겹침, 메타 전체 폭·한 줄·우측 정렬, 전화 바로 위 우측 정렬, 430px 지정 기간 한 줄 및 320px 무잘림(실제 줄 수 보고), 전화/본문 탭·Enter/스와이프 회귀 없음이 통과 기준. 실제 전화 발신 없이 검사. DB E2E는 승인된 격리 DB/테스트 계정만 사용하고 실행 후 `npm run cleanup:e2e-users`, `npm run cleanup:test-data` 필수. 불가 시 격리 렌더 검증 및 실제 DB/실기기 미검증 명시. 현재는 계획만 갱신, 구현 및 완료 검증 미실행.
+
+**승인 후 Claude 구현 명령:** 승인합니다. PLAN.md의 DESIGN-3-FIX2만 진행해 주세요. 완료 검증은 Codex가 맡습니다.
