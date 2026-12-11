@@ -292,11 +292,11 @@ export function CustomerBrief({
           ) : null}
           {customer.roomType !== "토지" ? (
             <div
-              className="flex flex-col gap-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5 min-[414px]:flex-row min-[414px]:items-center min-[414px]:justify-between min-[414px]:gap-2"
+              className="flex flex-col gap-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2"
               data-testid="customer-brief-movein"
             >
               <p className={labelClass}>입주희망</p>
-              <p className="min-w-0 text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px]">
+              <p className="min-w-0 text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px] min-[380px]:text-[13px] min-[414px]:text-[14px]">
                 {getCustomerMoveInLabel(customer) || "-"}
               </p>
             </div>

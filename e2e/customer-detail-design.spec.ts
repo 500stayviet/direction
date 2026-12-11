@@ -14,7 +14,7 @@ test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
 });
 
-for (const width of [320, 340, 413, 414, 430]) {
+for (const width of [320, 340, 379, 380, 413, 414, 430]) {
   test(`고객 상세 ${width}px: 시안1 [고객명] 뱃지·전체폭 번호 버튼·금액 좌측 정렬·선호지역/입주희망 우측 값·가로 overflow 없음`, async ({ page }) => {
     const user = uniqueUser("cddesign");
     let userId: string | undefined;
@@ -108,11 +108,11 @@ for (const width of [320, 340, 413, 414, 430]) {
       const moveInBoxY = (await page.getByTestId("customer-brief-movein").boundingBox())?.y ?? 0;
       expect(preferredBox && preferredBox.y > amountY && moveInBoxY > preferredBox.y).toBeTruthy();
 
-      // 입주희망 배치: 414px 미만은 라벨 위·값 아래, 이상은 좌우 배치(값 오른쪽 정렬)
+      // 입주희망 배치: 380px 미만은 라벨 위·값 아래, 이상은 좌우 배치(값 오른쪽 정렬)
       const miBox = await page.getByTestId("customer-brief-movein").boundingBox();
       const miLabel = await page.getByTestId("customer-brief-movein").locator("p").nth(0).boundingBox();
       const miValue = await page.getByTestId("customer-brief-movein").locator("p").nth(1).boundingBox();
-      if (width < 414) {
+      if (width < 380) {
         expect(miLabel && miValue && miValue.y >= miLabel.y + miLabel.height - 1).toBeTruthy();
       } else {
         expect(miLabel && miValue && miValue.x >= miLabel.x + miLabel.width).toBeTruthy();
@@ -130,9 +130,9 @@ for (const width of [320, 340, 413, 414, 430]) {
         return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
       });
       expect(lines).toBe(1);
-      // 날짜 글자 크기: 340px 미만 13px, 이상 14px (최대 날짜 길이 기준으로 계산한 값)
+      // 날짜 글자 크기: 340 미만 13 / 340~379 14(라벨 위) / 380~413 13(좌우) / 414 이상 14 (최대 날짜 길이 기준 계산)
       const fontSize = await moveIn.evaluate((el) => getComputedStyle(el).fontSize);
-      expect(fontSize).toBe(width < 340 ? "13px" : "14px");
+      expect(fontSize).toBe(width < 340 ? "13px" : width < 380 ? "14px" : width < 414 ? "13px" : "14px");
       expect(await moveIn.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
       // 날짜 텍스트의 모든 rect가 입주희망 박스 안쪽에 있다
       const inside = await page.getByTestId("customer-brief-movein").evaluate((box) => {
