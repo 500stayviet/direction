@@ -92,7 +92,7 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
 });
 
 for (const width of [320, 430]) {
-  test(`고객 목록 ${width}px: 긴 입주기간 비잘림·전화 44px·메타 하단 전체 폭`, async ({ page }) => {
+  test(`고객 목록 ${width}px: 긴 입주기간 비잘림·전화는 날짜와 같은 줄·메타 하단 전체 폭`, async ({ page }) => {
     const user = uniqueUser("clwidth");
     let userId: string | undefined;
     try {
@@ -117,15 +117,21 @@ for (const width of [320, 430]) {
       const moveIn = card.getByTestId("customer-card-move-in");
       await expect(moveIn).toHaveText("2026년 12월 29일 ~ 2026년 12월 31일");
       const moveInBox = await moveIn.boundingBox();
+      // 선호지역은 전화와 폭 경쟁 없이 날짜·전화 줄 위에 전체 폭으로 있다
+      const preferredBox = await card.getByTestId("customer-card-preferred").boundingBox();
       const phone = await card.getByRole("link", { name: /^전화 걸기/ }).boundingBox();
       const meta = await card.getByTestId("customer-card-meta").boundingBox();
       const article = await card.locator("article").boundingBox();
       expect(phone && phone.width >= 44 && phone.height >= 44).toBeTruthy();
-      // 날짜 → 전화 → 메타 순서로 세로로 겹치지 않는다
-      expect(moveInBox && phone && moveInBox.y + moveInBox.height <= phone.y + 1).toBeTruthy();
+      // 날짜와 전화는 같은 줄(가로로 겹치지 않음), 메타는 그 아래 하단 줄
+      expect(moveInBox && phone && moveInBox.x + moveInBox.width <= phone.x + 1).toBeTruthy();
+      expect(
+        moveInBox && phone && Math.abs(moveInBox.y + moveInBox.height / 2 - (phone.y + phone.height / 2)) <= 12
+      ).toBeTruthy();
+      expect(preferredBox && phone && preferredBox.y + preferredBox.height <= phone.y + 1).toBeTruthy();
+      expect(phone && meta && meta.y >= phone.y + phone.height - 1).toBeTruthy();
       expect(phone && meta && meta.y - (phone.y + phone.height) < 12).toBeTruthy();
       // 메타는 하단 전체 폭 행(카드 콘텐츠 폭과 같다)
-      // 카드 콘텐츠 폭 = article 폭 - 좌우 테두리·패딩(기본 약 2px+12px씩). 오차 2px
       const padding = await card.locator("article").evaluate((el) => {
         const cs = getComputedStyle(el);
         return (

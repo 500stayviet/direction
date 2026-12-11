@@ -316,52 +316,53 @@ export function CustomerListCard({
               ) : null}
             </div>
 
-            <div className="mt-1 w-full min-w-0">
-              {preferredLabel ? (
-                <p
-                  data-testid="customer-card-preferred"
-                  title={`선호지역: ${preferredLabel}`}
-                  className={[
-                    "truncate text-[15px] font-bold leading-snug",
-                    done ? "text-gray-500" : "text-gray-800",
-                  ].join(" ")}
-                >
-                  {`선호지역: ${preferredLabel}`}
-                </p>
-              ) : null}
-              {moveInLabel ? (
-                <p
-                  data-testid="customer-card-move-in"
-                  className={[
-                    "break-words text-[13px] font-semibold leading-snug",
-                    preferredLabel ? "mt-0.5" : "",
-                    done ? "text-gray-400" : "text-gray-600",
-                  ].join(" ")}
-                >
-                  {moveInLabel}
-                </p>
-              ) : null}
-            </div>
-            <div className="flex w-full justify-end">
-              {phone ? (
-                <a
-                  href={toTelHref(phone)}
-                  aria-label={`전화 걸기 ${formatPhone(phone)}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex h-11 w-11 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]"
-                >
-                  <span
+            {preferredLabel ? (
+              <p
+                data-testid="customer-card-preferred"
+                title={`선호지역: ${preferredLabel}`}
+                className={[
+                  "mt-1 w-full min-w-0 truncate text-[15px] font-bold leading-snug",
+                  done ? "text-gray-500" : "text-gray-800",
+                ].join(" ")}
+              >
+                {`선호지역: ${preferredLabel}`}
+              </p>
+            ) : null}
+            <div className="flex w-full min-w-0 items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                {moveInLabel ? (
+                  <p
+                    data-testid="customer-card-move-in"
                     className={[
-                      "flex h-10 w-10 items-center justify-center rounded-xl border-[1.5px] bg-white",
-                      done ? "border-gray-300 text-gray-400" : "border-[#2A93A9] text-[#2A93A9]",
+                      "break-words text-[13px] font-semibold leading-snug",
+                      done ? "text-gray-400" : "text-gray-600",
                     ].join(" ")}
                   >
-                    <PhoneHandsetIcon className="h-[22px] w-[22px]" />
-                  </span>
-                </a>
-              ) : (
-                <span className="text-[12px] font-medium text-gray-400">전화번호 미입력</span>
-              )}
+                    {moveInLabel}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 items-center">
+                {phone ? (
+                  <a
+                    href={toTelHref(phone)}
+                    aria-label={`전화 걸기 ${formatPhone(phone)}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex h-11 w-11 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]"
+                  >
+                    <span
+                      className={[
+                        "flex h-10 w-10 items-center justify-center rounded-xl border-[1.5px] bg-white",
+                        done ? "border-gray-300 text-gray-400" : "border-[#2A93A9] text-[#2A93A9]",
+                      ].join(" ")}
+                    >
+                      <PhoneHandsetIcon className="h-[22px] w-[22px]" />
+                    </span>
+                  </a>
+                ) : (
+                  <span className="text-[12px] font-medium text-gray-400">전화번호 미입력</span>
+                )}
+              </div>
             </div>
             {showMeta ? (
               <p
