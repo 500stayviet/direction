@@ -203,7 +203,7 @@ export function CustomerBrief({
           ) : null}
           <div className="mb-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
             <span className="rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-500">
-              고객
+              고객명
             </span>
             <p
               data-testid="customer-detail-name"
@@ -240,7 +240,7 @@ export function CustomerBrief({
             </span>
           </div>
           <div
-            className="flex flex-wrap items-baseline justify-center gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+            className="flex flex-wrap items-baseline justify-start gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
             data-testid="customer-brief-amount"
           >
             {detailBudgetGroups(customer).map((g, i) => (
@@ -258,10 +258,21 @@ export function CustomerBrief({
           </div>
           {preferredRows.length > 0 ? (
             <div
-              className="flex flex-col justify-center rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+              className="flex items-start justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
               data-testid="customer-brief-preferred"
             >
-              <CustomerPreferredLocationBlock customer={customer} />
+              <p className={labelClass}>선호지역</p>
+              <div className="min-w-0 space-y-0.5 text-right">
+                {preferredRows.map((row) => (
+                  <p
+                    key={row.gu}
+                    className="break-words text-[14px] font-extrabold leading-snug tracking-tight text-gray-900"
+                  >
+                    <span>{row.gu}</span>
+                    {row.dongsLabel ? <span>{`  ·  ${row.dongsLabel}`}</span> : null}
+                  </p>
+                ))}
+              </div>
             </div>
           ) : null}
           {customer.roomType === "토지" && customer.landCategory?.trim() ? (
@@ -281,11 +292,11 @@ export function CustomerBrief({
           ) : null}
           {customer.roomType !== "토지" ? (
             <div
-              className="flex flex-col gap-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5 min-[375px]:flex-row min-[375px]:items-center min-[375px]:justify-between min-[375px]:gap-2"
+              className="flex flex-col gap-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5 min-[414px]:flex-row min-[414px]:items-center min-[414px]:justify-between min-[414px]:gap-2"
               data-testid="customer-brief-movein"
             >
               <p className={labelClass}>입주희망</p>
-              <p className="min-w-0 text-right text-[12px] font-extrabold leading-snug tracking-tight text-gray-900 min-[375px]:text-[13px]">
+              <p className="min-w-0 text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px]">
                 {getCustomerMoveInLabel(customer) || "-"}
               </p>
             </div>
