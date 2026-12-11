@@ -218,7 +218,10 @@ export function CustomerListCard({
     const phone = c.phone?.trim() ?? "";
     const showMatchCount = !hasNew && matchCount !== undefined;
     const budgetParts = getCustomerBudgetLinesCompact(c);
-    const showMeta = Boolean(saved || sharer);
+    // 등록자: 내가 등록한 카드는 이름 대신 '나', 팀원 카드는 기존 '공유자 이름'
+    const viewer = viewerId ?? peekCurrentUser()?.id;
+    const listSharer = viewer && c.createdBy === viewer ? "나" : sharer;
+    const showMeta = Boolean(saved || listSharer);
     return (
       <div className={["relative pt-[7px]", className].join(" ")}>
         {hasNew || showMatchCount || right ? (
@@ -361,8 +364,8 @@ export function CustomerListCard({
                     className="flex max-w-[9rem] items-center justify-end gap-1 text-[9px] leading-none text-[#B3BDCA]"
                   >
                     {saved ? <span className="shrink-0">{saved}</span> : null}
-                    {saved && sharer ? <span className="shrink-0">·</span> : null}
-                    {sharer ? <span className="min-w-0 truncate">{sharer}</span> : null}
+                    {saved && listSharer ? <span className="shrink-0">·</span> : null}
+                    {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
                   </p>
                 ) : null}
               </div>

@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
 import { PrefetchHref } from "@/components/PrefetchHref";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ListSearchInput } from "@/components/CustomerSearchInput";
@@ -276,20 +275,38 @@ function CustomerListPageInner() {
         currentTab={shareView}
         onSelectTab={setShareView}
       />
-      <PageHeader
-        title="고객리스트"
-        backHref="/"
-        titleTone="customer"
-        subtitle={loading ? "불러오는 중…" : `등록 ${customers.length}명`}
-        right={
+      {/* 승인 시안 헤더: 왼쪽 제목 + 작은 총 인원, 오른쪽 등록 버튼 — 하늘색 배경에 녹아들게 투명 처리 */}
+      <header
+        data-alert-anchor
+        className="sticky top-0 z-20 -mx-4 mb-3 bg-[#E0F2FE]/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-[#E0F2FE]/75"
+      >
+        <div
+          className="flex items-center gap-2 py-2"
+          style={{ paddingTop: "env(safe-area-inset-top)" }}
+        >
+          <Link
+            href="/"
+            aria-label="뒤로"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-gray-700 shadow-sm transition-all duration-150 active:scale-95"
+          >
+            ←
+          </Link>
+          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <h1 className="truncate text-[20px] font-extrabold leading-tight tracking-tight text-[#0E7490]">
+              고객리스트
+            </h1>
+            <span className="shrink-0 text-[13px] font-semibold text-slate-500">
+              {loading ? "불러오는 중…" : `총 ${customers.length}명`}
+            </span>
+          </div>
           <Link
             href="/customers/new"
-            className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-[10px] bg-[#0E7490] px-3 text-[14px] font-bold text-white active:scale-[0.98]"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] bg-[#0E7490] px-3 text-[14px] font-bold text-white active:scale-[0.98]"
           >
             + 고객 등록
           </Link>
-        }
-      />
+        </div>
+      </header>
 
       <div className="space-y-3 pb-2">
         <ListSearchInput
