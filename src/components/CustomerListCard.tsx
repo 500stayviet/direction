@@ -316,33 +316,39 @@ export function CustomerListCard({
               ) : null}
             </div>
 
-            {preferredLabel ? (
-              <p
-                data-testid="customer-card-preferred"
-                title={`선호지역: ${preferredLabel}`}
-                className={[
-                  "mt-1 w-full min-w-0 truncate text-[15px] font-bold leading-snug",
-                  done ? "text-gray-500" : "text-gray-800",
-                ].join(" ")}
-              >
-                {`선호지역: ${preferredLabel}`}
-              </p>
-            ) : null}
-            <div className="flex w-full min-w-0 items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                {moveInLabel ? (
-                  <p
-                    data-testid="customer-card-move-in"
-                    className={[
-                      "break-words text-[13px] font-semibold leading-snug",
-                      done ? "text-gray-400" : "text-gray-600",
-                    ].join(" ")}
-                  >
-                    {moveInLabel}
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex shrink-0 items-center">
+            <div
+              className={[
+                "relative mt-1 w-full min-w-0 pr-12",
+                // 한 줄뿐인 카드(날짜 없음 등)는 전화 버튼이 위 칩과 겹치지 않도록 최소 높이 확보
+                preferredLabel && moveInLabel ? "" : "min-h-[44px]",
+              ].join(" ")}
+            >
+              {preferredLabel ? (
+                <p
+                  data-testid="customer-card-preferred"
+                  title={`선호지역: ${preferredLabel}`}
+                  className={[
+                    "truncate text-[15px] font-bold leading-snug",
+                    done ? "text-gray-500" : "text-gray-800",
+                  ].join(" ")}
+                >
+                  {`선호지역: ${preferredLabel}`}
+                </p>
+              ) : null}
+              {moveInLabel ? (
+                <p
+                  data-testid="customer-card-move-in"
+                  className={[
+                    "break-words text-[13px] font-semibold leading-snug",
+                    preferredLabel ? "mt-0.5" : "",
+                    done ? "text-gray-400" : "text-gray-600",
+                  ].join(" ")}
+                >
+                  {moveInLabel}
+                </p>
+              ) : null}
+              {/* 전화는 줄 높이를 늘리지 않도록 오른쪽 아래(날짜 줄 높이)에 겹쳐 둔다 */}
+              <div className="absolute bottom-[-2px] right-0 flex items-center">
                 {phone ? (
                   <a
                     href={toTelHref(phone)}
@@ -367,7 +373,7 @@ export function CustomerListCard({
             {showMeta ? (
               <p
                 data-testid="customer-card-meta"
-                className="flex w-full min-w-0 items-center justify-end gap-1 text-[10px] leading-none text-[#B3BDCA]"
+                className="mt-0.5 flex w-full min-w-0 items-center justify-end gap-1 text-[10px] leading-none text-[#B3BDCA]"
               >
                 {saved ? <span className="shrink-0">{saved}</span> : null}
                 {saved && listSharer ? <span className="shrink-0">·</span> : null}

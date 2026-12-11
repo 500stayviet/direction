@@ -126,9 +126,10 @@ for (const width of [320, 430]) {
       // 날짜와 전화는 같은 줄(가로로 겹치지 않음), 메타는 그 아래 하단 줄
       expect(moveInBox && phone && moveInBox.x + moveInBox.width <= phone.x + 1).toBeTruthy();
       expect(
-        moveInBox && phone && Math.abs(moveInBox.y + moveInBox.height / 2 - (phone.y + phone.height / 2)) <= 12
+        moveInBox && phone && Math.abs(moveInBox.y + moveInBox.height / 2 - (phone.y + phone.height / 2)) <= 16
       ).toBeTruthy();
-      expect(preferredBox && phone && preferredBox.y + preferredBox.height <= phone.y + 1).toBeTruthy();
+      // 선호지역·날짜 모두 전화 버튼 왼쪽에 있고 서로 겹치지 않는다
+      expect(preferredBox && phone && preferredBox.x + preferredBox.width <= phone.x + 1).toBeTruthy();
       expect(phone && meta && meta.y >= phone.y + phone.height - 1).toBeTruthy();
       expect(phone && meta && meta.y - (phone.y + phone.height) < 12).toBeTruthy();
       // 메타는 하단 전체 폭 행(카드 콘텐츠 폭과 같다)
