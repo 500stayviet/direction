@@ -513,6 +513,8 @@ export async function insertCustomer(opts: {
   moveInTo?: string;
   /** 팀 공유(workspace_shared) — 기본 false */
   shared?: boolean;
+  /** 거래종류 — 기본 월세 */
+  dealType?: "매매" | "전세" | "월세";
 }) {
   const admin = serviceSupabase();
   const id = randomUUID();
@@ -527,7 +529,7 @@ export async function insertCustomer(opts: {
     id,
     name: opts.name,
     phone: opts.phone ?? "010-9999-8877",
-    dealType: "월세" as const,
+    dealType: opts.dealType ?? ("월세" as const),
     roomType,
     deposit: 1000,
     depositTo: 1000,

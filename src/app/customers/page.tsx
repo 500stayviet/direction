@@ -37,6 +37,9 @@ import {
 } from "@/hooks/useEntityList";
 import { ListShareChips } from "@/components/ListShareChips";
 import { CustomerShareFilter } from "./CustomerShareFilter";
+import { DealTypeFilter } from "@/components/DealTypeFilter";
+import { useDealTypeFilter } from "@/hooks/useDealTypeFilter";
+import { countByDealFilter, filterByDeal, matchesDealFilter } from "@/lib/listDealFilter";
 import { useCustomerShareView } from "@/hooks/useShareTab";
 import { useCustomerMatchCounts } from "@/hooks/useCustomerMatchCounts";
 import { useListShareActions } from "@/hooks/useListShareActions";
@@ -91,6 +94,7 @@ function CustomerListPageInner() {
     setItems: setCustomers,
   } = useCustomersList();
   const [shareView, setShareView] = useCustomerShareView();
+  const [dealFilter, setDealFilter] = useDealTypeFilter();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [nudgeFirstCard, setNudgeFirstCard] = useState(false);
   useSyncExternalStore(
@@ -122,16 +126,22 @@ function CustomerListPageInner() {
   }, [customers.length]);
 
   // 검색 전 건수 — 필터마다 항목을 한 번씩만 센다(이미 로드된 목록에서 계산, 서버 요청 없음)
-  const counts = useMemo(() => countByCustomerShareView(view), [view]);
+  // 공유 건수는 선택한 거래종류 기준, 거래 건수는 선택한 공유 상태 기준 (모두 검색 전 원본)
+  const dealView = useMemo(() => filterByDeal(view, dealFilter), [view, dealFilter]);
+  const counts = useMemo(() => countByCustomerShareView(dealView), [dealView]);
+  const dealCounts = useMemo(
+    () => countByDealFilter(view.filter((c) => matchesCustomerShareView(c, shareView))),
+    [view, shareView]
+  );
 
   const { active, completed } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const split = splitByCustomerShareView(view, shareView);
+    const split = splitByCustomerShareView(dealView, shareView);
     return {
       active: split.active.filter((c) => matchesQuery(c, q)),
       completed: split.completed.filter((c) => matchesQuery(c, q)),
     };
-  }, [view, shareView, query]);
+  }, [dealView, shareView, query]);
 
   const visibleCount = active.length + completed.length;
   const scrollShareId = searchParams.get("scrollShare");
@@ -144,6 +154,14 @@ function CustomerListPageInner() {
   useEffect(() => {
     if (!scrollShareId || !scrollTarget || revealedFor.current === scrollShareId) return;
     revealedFor.current = scrollShareId;
+    // 공유 탭 전환이 필요하면 ListScrollShareTarget 의 전환(onSelectTab)과 한 번에 해제하고,
+    // 전환이 필요 없을 때만 여기서 직접 해제한다
+    if (
+      !matchesDealFilter(scrollTarget, dealFilter) &&
+      customerViewForItem(scrollTarget, shareView) === shareView
+    ) {
+      setDealFilter("all");
+    }
     const q = query.trim().toLowerCase();
     const plan = planScrollReveal({
       hasTarget: true,
@@ -152,7 +170,7 @@ function CustomerListPageInner() {
       shownInHomeWithQuery: matchesQuery(scrollTarget, q),
     });
     if (plan.clearSearch) setQuery("");
-  }, [scrollShareId, scrollTarget, active, completed, shareView, query]);
+  }, [scrollShareId, scrollTarget, active, completed, shareView, query, dealFilter, setDealFilter]);
 
   const pendingCustomer = pending
     ? view.find((c) => c.id === pending.id)
@@ -273,7 +291,13 @@ function CustomerListPageInner() {
           scrollTarget ? customerViewForItem(scrollTarget, shareView) : null
         }
         currentTab={shareView}
-        onSelectTab={setShareView}
+        onSelectTab={(tab) =>
+          setShareView(tab, {
+            clearDeal: scrollTarget
+              ? !matchesDealFilter(scrollTarget, dealFilter)
+              : false,
+          })
+        }
       />
       {/* 승인 시안 헤더: 왼쪽 제목 + 작은 총 인원, 오른쪽 등록 버튼 — 하늘색 배경에 녹아들게 투명 처리 */}
       <header
@@ -316,6 +340,7 @@ function CustomerListPageInner() {
           aria-label="고객 검색"
           className="min-h-[44px] rounded-[10px] border-sky-300 bg-white px-4 shadow-none"
         />
+        <DealTypeFilter value={dealFilter} counts={dealCounts} onChange={setDealFilter} />
         <CustomerShareFilter value={shareView} counts={counts} onChange={setShareView} />
 
         {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
@@ -330,8 +355,20 @@ function CustomerListPageInner() {
                 ? "검색 결과가 없습니다."
                 : isEntityListEmptyConfirmed(status, customers.length)
                   ? "등록된 고객이 없습니다."
-                  : "이 목록에 해당하는 고객이 없습니다."}
+                  : dealFilter !== "all"
+                    ? "선택한 조건에 해당하는 고객이 없습니다."
+                    : "이 목록에 해당하는 고객이 없습니다."}
             </p>
+            {!isEntityListEmptyConfirmed(status, customers.length) && dealFilter !== "all" ? (
+              <button
+                type="button"
+                data-testid="deal-filter-reset"
+                onClick={() => setDealFilter("all")}
+                className="mt-2 text-[13px] font-bold text-sky-700 underline"
+              >
+                거래종류 초기화
+              </button>
+            ) : null}
             {isEntityListEmptyConfirmed(status, customers.length) ? (
               <p className="mt-1 text-[13px] text-gray-400">
                 오른쪽 위 버튼으로 추가해 주세요.
