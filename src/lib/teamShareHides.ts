@@ -3,9 +3,15 @@
 import { peekCurrentUser } from "@/lib/auth";
 import { isLegacyDemoId } from "@/lib/legacyDemoIds";
 
-export type HideBucket = "customers" | "properties" | "schedules";
+import {
+  isHiddenByState,
+  sanitizeGens,
+  type HideBucket,
+  type HideState,
+} from "@/lib/teamShareHideGens";
 
-export type HideState = Record<HideBucket, string[]>;
+export { isHiddenByState, mergeGens, sanitizeGens } from "@/lib/teamShareHideGens";
+export type { HideBucket, HideState } from "@/lib/teamShareHideGens";
 
 let skipRemotePush = false;
 
@@ -15,6 +21,7 @@ const emptyState = (): HideState => ({
   customers: [],
   properties: [],
   schedules: [],
+  customerGens: {},
 });
 
 let userId: string | null = null;
@@ -52,6 +59,7 @@ export function dropLegacyDemoHideState(h: HideState): HideState {
     customers: withoutLegacyDemo(h.customers),
     properties: withoutLegacyDemo(h.properties),
     schedules: withoutLegacyDemo(h.schedules),
+    customerGens: sanitizeGens(h.customerGens),
   };
 }
 
@@ -61,6 +69,7 @@ export function applyHideStateFromRemote(next: HideState) {
     customers: withoutLegacyDemo(next.customers),
     properties: withoutLegacyDemo(next.properties),
     schedules: withoutLegacyDemo(next.schedules),
+    customerGens: sanitizeGens(next.customerGens),
   };
   persist();
   skipRemotePush = false;
@@ -76,6 +85,7 @@ function load(uid: string): HideState {
       customers: withoutLegacyDemo(parsed.customers),
       properties: withoutLegacyDemo(parsed.properties),
       schedules: withoutLegacyDemo(parsed.schedules),
+      customerGens: sanitizeGens(parsed.customerGens),
     };
   } catch {
     return emptyState();
@@ -107,22 +117,50 @@ export function hideBucketForTable(
   return "customers";
 }
 
-export function isSharedEntityHidden(bucket: HideBucket, id: string): boolean {
+export function isSharedEntityHidden(
+  bucket: HideBucket,
+  id: string,
+  generation = 0
+): boolean {
   if (!ready() || !id) return false;
-  return state[bucket].includes(id);
+  return isHiddenByState(state, bucket, id, generation);
 }
 
-export function hideSharedEntity(bucket: HideBucket, id: string) {
+export function hideSharedEntity(bucket: HideBucket, id: string, generation = 0) {
   if (!ready() || !id) return;
-  if (state[bucket].includes(id)) return;
+  const gen = Math.max(0, Math.floor(generation) || 0);
+  const has = state[bucket].includes(id);
+  if (bucket === "customers") {
+    const prev = state.customerGens?.[id] ?? 0;
+    if (has && prev >= gen) return;
+    const gens = { ...state.customerGens };
+    if (Math.max(prev, gen) > 0) gens[id] = Math.max(prev, gen);
+    state = {
+      ...state,
+      customers: has ? state.customers : [...state.customers, id],
+      customerGens: gens,
+    };
+    persist();
+    return;
+  }
+  if (has) return;
   state = { ...state, [bucket]: [...state[bucket], id] };
   persist();
+}
+
+function withoutGen(gens: Record<string, number> | undefined, drop: (id: string) => boolean) {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(gens ?? {})) if (!drop(k)) out[k] = v;
+  return out;
 }
 
 export function unhideSharedEntity(bucket: HideBucket, id: string) {
   if (!ready() || !id) return;
   if (!state[bucket].includes(id)) return;
   state = { ...state, [bucket]: state[bucket].filter((x) => x !== id) };
+  if (bucket === "customers") {
+    state.customerGens = withoutGen(state.customerGens, (k) => k === id);
+  }
   persist();
 }
 
@@ -133,5 +171,8 @@ export function pruneHiddenToLiveIds(bucket: HideBucket, liveIds: string[]) {
   const next = state[bucket].filter((id) => live.has(id));
   if (next.length === state[bucket].length) return;
   state = { ...state, [bucket]: next };
+  if (bucket === "customers") {
+    state.customerGens = withoutGen(state.customerGens, (k) => !live.has(k));
+  }
   persist();
 }

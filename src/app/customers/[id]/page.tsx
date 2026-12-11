@@ -27,7 +27,6 @@ import { useHasTeam } from "@/hooks/useHasTeam";
 import { deleteBlockReason, listShareRights } from "@/lib/networkShare";
 import {
   confirmForeignTeamDelete,
-  confirmForeignTeamEdit,
   isForeignTeamItem,
 } from "@/lib/teamActionGuard";
 import { peekCurrentUser } from "@/lib/auth";
@@ -114,21 +113,22 @@ export default function CustomerDetailPage() {
     };
   }, [params.id, router]);
 
+  const authUserId = useAuthUserId();
+
   useEffect(() => {
     if (!customer || restoreStarted.current) return;
     if (searchParams.get("restore") !== "1") return;
+    // 소유자 확인 전에는 복구 진입을 보류한다 (id 미확인이면 남의 공유 건 판별 불가)
+    if (!authUserId) return;
     restoreStarted.current = true;
-    const myId = peekCurrentUser()?.id;
-    if (
-      isForeignTeamItem(customer.createdBy, myId) &&
-      !confirmForeignTeamEdit("고객")
-    ) {
+    if (isForeignTeamItem(customer.createdBy, authUserId)) {
+      // 팀 공유로 받은 남의 고객은 수정·복구 진입 불가
       router.replace(`/customers/${customer.id}`);
       return;
     }
     setRestoreMode(true);
     setEditing(true);
-  }, [customer, searchParams, router]);
+  }, [customer, searchParams, router, authUserId]);
 
   const myId = peekCurrentUser()?.id;
   const matchPool = useMatchPoolEntities(myId, { poll: true });
@@ -191,7 +191,6 @@ export default function CustomerDetailPage() {
   );
 
   // 외부 협력업체 매물 — 서버가 같은 수동 금액 범위로 판정하고, 신규·제외는 외부 공개 ID 기준
-  const authUserId = useAuthUserId();
   // 알림 진입(extAlert=1)이면 저장한 수동 범위와 분리해 기본(자동) 범위로 조회한다 — 저장 필터는 바꾸지 않는다
   const extAlertEntry = searchParams.get("extAlert") === "1";
   const [viewDefaultRange, setViewDefaultRange] = useState(extAlertEntry);
@@ -363,6 +362,26 @@ export default function CustomerDetailPage() {
     return () => window.clearTimeout(t);
   }, [customer, editing, alertTargetId, wantScroll, matches.own, matches.partner, alertExtra]);
 
+  // 편집 도중 소유자 확인이 풀리거나 남의 공유 건이 되면 편집·복구 상태를 모두 정리한다
+  const ownerConfirmed =
+    Boolean(authUserId) &&
+    Boolean(customer) &&
+    !isForeignTeamItem(customer?.createdBy, authUserId);
+  useEffect(() => {
+    if (ownerConfirmed) return;
+    setEditing(false);
+    setRestoreMode(false);
+    setRestoreDraft(null);
+    // 남의 공유 건으로 확인되면 복구 쿼리도 제거한다 (id 미확인 상태에서는 보류)
+    if (
+      customer &&
+      authUserId &&
+      searchParams.get("restore") === "1"
+    ) {
+      router.replace(`/customers/${customer.id}`);
+    }
+  }, [ownerConfirmed, customer, authUserId, searchParams, router]);
+
   if (!customer) {
     return (
       <main className="py-20 text-center text-gray-500">불러오는 중...</main>
@@ -370,6 +389,9 @@ export default function CustomerDetailPage() {
   }
 
   const isForeign = isForeignTeamItem(customer.createdBy, myId);
+  /** 확인된 로그인 id 기준으로 내 고객일 때만 수정 가능 (id 미확인 시 차단) */
+  const canEdit =
+    Boolean(authUserId) && !isForeignTeamItem(customer.createdBy, authUserId);
 
   const finishSave = (list: Customer[], next: Customer) => {
     // 실제 반영된 행(서버가 정한 공유·완료 상태)을 화면에 쓴다
@@ -384,7 +406,7 @@ export default function CustomerDetailPage() {
   };
 
   const confirmRestoreShare = async (choice: ShareChoice) => {
-    if (!restoreDraft) return;
+    if (!restoreDraft || !canEdit) return;
     setRestoreSaving(true);
     try {
       const list = await upsertCustomer(restoreDraft, {
@@ -435,7 +457,7 @@ export default function CustomerDetailPage() {
   };
 
   const startEditing = () => {
-    if (isForeign && !confirmForeignTeamEdit("고객")) return;
+    if (!canEdit) return;
     setRestoreMode(false);
     setEditing(true);
   };
@@ -558,16 +580,18 @@ export default function CustomerDetailPage() {
         backHref="/customers"
         right={
           <>
-            <DetailHeaderButton
-              variant="customerDetail"
-              tone={editing ? "cancel" : "edit"}
-              onClick={() => {
-                if (editing) stopEditing();
-                else startEditing();
-              }}
-            >
-              {editing ? "취소" : "수정"}
-            </DetailHeaderButton>
+            {canEdit || editing ? (
+              <DetailHeaderButton
+                variant="customerDetail"
+                tone={editing ? "cancel" : "edit"}
+                onClick={() => {
+                  if (editing) stopEditing();
+                  else startEditing();
+                }}
+              >
+                {editing ? "취소" : "수정"}
+              </DetailHeaderButton>
+            ) : null}
             {!editing ? (
               <DetailHeaderButton
                 variant="customerDetail"
@@ -582,12 +606,13 @@ export default function CustomerDetailPage() {
         }
       />
 
-      {editing ? (
+      {editing && canEdit ? (
         <CustomerForm
           initial={customer}
           restoreMode={restoreMode}
           submitLabel="변경사항 저장"
           onSubmit={(next) => {
+            if (!canEdit) return;
             // 복구는 공유 범위를 다시 고른 뒤 저장 — 일반 수정은 바로 저장
             if (restoreMode) {
               setRestoreDraft(next);

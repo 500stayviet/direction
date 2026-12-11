@@ -13,8 +13,16 @@ type RowMeta = {
   created_by_name: string;
   deleted_at: string | null;
   workspace_shared?: boolean;
+  /** 038 — 고객만. 공유 세대 */
+  workspace_share_generation?: number | string | null;
   payload: unknown;
 };
+
+/** bigint 는 문자열로 올 수 있다 — 숫자가 아니면 0 */
+export function parseShareGeneration(v: unknown): number {
+  const n = typeof v === "string" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
 
 function enrichCustomer(row: RowMeta): Customer {
   const payload = row.payload as Customer;
@@ -223,7 +231,9 @@ async function listForeignSharedRows(
   workspaceId: string
 ): Promise<RowMeta[]> {
   const selectCols =
-    "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, payload";
+    "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared" +
+    (table === "customers" ? ", workspace_share_generation" : "") +
+    ", payload";
   const { data } = await admin
     .from(table)
     .select(selectCols)
@@ -259,6 +269,7 @@ export async function loadForeignSharedEntitiesForUser(
       id: row.id,
       tab: "customers",
       label: payload.name?.trim() || "고객",
+      generation: parseShareGeneration(row.workspace_share_generation),
     });
   }
   for (const row of properties) {
@@ -297,6 +308,8 @@ export type VerifiedDispatchTarget = {
   workspaceShared: boolean;
   /** 저장된 행의 소유자(user_id)·등록자(created_by) — 공유 알림 수신자에서 제외한다(스캔 기준과 동일) */
   ownerUserIds: string[];
+  /** 고객 공유 세대(내부용, 응답에 노출하지 않음) */
+  generation: number;
 };
 
 const DISPATCH_TABLE = {
@@ -327,7 +340,9 @@ export async function resolveAlertDispatchTarget(
   const { data, error } = await admin
     .from(def.table)
     .select(
-      "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, payload"
+      "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared" +
+        (kind === "customer" ? ", workspace_share_generation" : "") +
+        ", payload"
     )
     .eq("id", entityId)
     .is("deleted_at", null);
@@ -370,6 +385,7 @@ export async function resolveAlertDispatchTarget(
       workspaceId: member ? row.workspace_id : null,
       workspaceShared: member && row.workspace_shared === true,
       ownerUserIds: [...new Set([row.user_id, row.created_by].filter((v): v is string => !!v))],
+      generation: parseShareGeneration(row.workspace_share_generation),
     };
   }
   return null;

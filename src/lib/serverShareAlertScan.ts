@@ -1,12 +1,14 @@
 import { sharePairKey } from "@/lib/alertMessaging";
 import type { AlertTab } from "@/lib/teamAlerts";
 import type { AlertState } from "@/lib/teamAlerts";
-import type { HideState } from "@/lib/teamShareHides";
+import { isHiddenByState, type HideState } from "@/lib/teamShareHideGens";
 
 export type ForeignSharedEntity = {
   id: string;
   tab: AlertTab;
   label: string;
+  /** 고객 공유 세대(workspace_share_generation) — 없으면 0 */
+  generation?: number;
 };
 
 export type SharePushCandidate = {
@@ -16,10 +18,12 @@ export type SharePushCandidate = {
   label: string;
 };
 
-function hiddenIds(hides: HideState | null, tab: AlertTab): Set<string> {
-  if (!hides) return new Set();
-  if (tab === "navi") return new Set(hides.schedules);
-  return new Set(hides[tab]);
+function isHidden(
+  hides: HideState | null,
+  entity: ForeignSharedEntity
+): boolean {
+  const bucket = entity.tab === "navi" ? "schedules" : entity.tab;
+  return isHiddenByState(hides, bucket, entity.id, entity.generation ?? 0);
 }
 
 /** 클라이언트 syncShareIds 와 동일 — shareSeeded 탭에서 known에 없는 foreign id */
@@ -34,7 +38,7 @@ export function computeSharePushCandidates(input: {
 
   for (const entity of input.foreign) {
     if (!alerts.shareSeeded[entity.tab]) continue;
-    if (hiddenIds(input.hides, entity.tab).has(entity.id)) continue;
+    if (isHidden(input.hides, entity)) continue;
     if (alerts.knownShare[entity.tab].includes(entity.id)) continue;
 
     out.push({

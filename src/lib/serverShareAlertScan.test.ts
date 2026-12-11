@@ -231,6 +231,7 @@ describe("8-21-5 후속: /api/alerts/dispatch 서버 권한 검증", () => {
       workspaceId: WS,
       workspaceShared: true,
       ownerUserIds: ["A"],
+      generation: 0,
     });
     const p = await resolveAlertDispatchTarget(admin, "A", "property", "p-a");
     assert.equal(p?.label, "서울 A동");
@@ -267,6 +268,7 @@ describe("8-21-5 후속: /api/alerts/dispatch 서버 권한 검증", () => {
       workspaceId: null,
       workspaceShared: false,
       ownerUserIds: ["N"],
+      generation: 0,
     });
   });
 

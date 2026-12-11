@@ -321,6 +321,7 @@ export async function dispatchShareAlertForEntity(
     tab: AlertTab;
     entityId: string;
     label: string;
+    generation?: number;
   },
   origin: string
 ): Promise<AlertDispatchStats> {
@@ -344,6 +345,7 @@ export async function dispatchShareAlertForEntity(
         id: input.entityId,
         tab: input.tab,
         label: input.label,
+        generation: input.generation,
       },
     ],
     alerts: uiPrefs.alerts,
@@ -378,6 +380,8 @@ export async function dispatchImmediateEntityAlerts(
     workspaceShared: boolean;
     /** 소유자·등록자 — 팀공유 알림 수신자에서 제외(없으면 요청자만 제외) */
     ownerUserIds?: string[];
+    /** 고객 공유 세대(내부용) */
+    generation?: number;
     origin: string;
   }
 ): Promise<AlertDispatchStats> {
@@ -424,6 +428,7 @@ export async function dispatchImmediateEntityAlerts(
           tab,
           entityId: input.entityId,
           label: input.label,
+          generation: input.generation,
         },
         input.origin
       );

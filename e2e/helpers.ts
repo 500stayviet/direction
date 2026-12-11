@@ -511,6 +511,8 @@ export async function insertCustomer(opts: {
   /** 입주희망 기간(YYYY-MM-DD). 생략하면 2026-12-01 단일 날짜 */
   moveInFrom?: string;
   moveInTo?: string;
+  /** 팀 공유(workspace_shared) — 기본 false */
+  shared?: boolean;
 }) {
   const admin = serviceSupabase();
   const id = randomUUID();
@@ -551,7 +553,7 @@ export async function insertCustomer(opts: {
     landCategory: opts.landCategory,
     preferredGus,
     preferredDongs,
-    workspaceShared: false,
+    workspaceShared: opts.shared === true,
     createdAt: now,
     updatedAt: now,
     createdBy: opts.ownerUserId,
@@ -563,7 +565,7 @@ export async function insertCustomer(opts: {
     workspace_id: opts.workspaceId ?? null,
     created_by: opts.ownerUserId,
     created_by_name: "e2e",
-    workspace_shared: false,
+    workspace_shared: opts.shared === true,
     payload,
     created_at: now,
     updated_at: now,

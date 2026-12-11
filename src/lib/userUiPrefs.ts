@@ -33,6 +33,8 @@ import {
   dropLegacyDemoHideState,
   ensureTeamShareHidesUser,
   getHideSnapshot,
+  mergeGens,
+  sanitizeGens,
   type HideState,
 } from "@/lib/teamShareHides";
 
@@ -372,6 +374,7 @@ export function mergeHides(local: HideState, remote: HideState): HideState {
     customers: mergeHideLists(local.customers, remote.customers),
     properties: mergeHideLists(local.properties, remote.properties),
     schedules: mergeHideLists(local.schedules, remote.schedules),
+    customerGens: mergeGens(local.customerGens, remote.customerGens),
   };
 }
 
@@ -495,6 +498,7 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
     customers: Array.isArray(o.hides?.customers) ? o.hides.customers : [],
     properties: Array.isArray(o.hides?.properties) ? o.hides.properties : [],
     schedules: Array.isArray(o.hides?.schedules) ? o.hides.schedules : [],
+    customerGens: sanitizeGens(o.hides?.customerGens),
   };
   const a = o.alerts;
   if (!a) {

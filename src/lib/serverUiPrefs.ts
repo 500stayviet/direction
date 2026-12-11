@@ -1,6 +1,6 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { AlertState } from "@/lib/teamAlerts";
-import type { HideState } from "@/lib/teamShareHides";
+import { sanitizeGens, type HideState } from "@/lib/teamShareHideGens";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -56,6 +56,7 @@ function parseHides(raw: unknown): HideState {
     customers: Array.isArray(h.customers) ? h.customers : [],
     properties: Array.isArray(h.properties) ? h.properties : [],
     schedules: Array.isArray(h.schedules) ? h.schedules : [],
+    customerGens: sanitizeGens(h.customerGens),
   };
 }
 

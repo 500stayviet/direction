@@ -77,6 +77,7 @@ async function __POST_handler(request: Request) {
     label: target.label,
     workspaceShared: target.workspaceShared,
     ownerUserIds: target.ownerUserIds,
+    generation: target.generation,
     origin,
   });
 

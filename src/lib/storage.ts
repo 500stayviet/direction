@@ -81,6 +81,8 @@ type RowMeta = {
   created_by_name: string;
   deleted_at: string | null;
   workspace_shared?: boolean;
+  /** 038 — 고객만. 서버가 공유가 켜질 때마다 올리는 세대 (bigint 는 문자열일 수 있음) */
+  workspace_share_generation?: number | string | null;
   /** 028 — 고객·매물만 (협업업체 공유 원본) */
   network_shared?: boolean;
   payload: unknown;
@@ -264,10 +266,41 @@ function hasWorkspaceSharedColumn(table: EntityTable) {
   );
 }
 
+/** 038 미적용 DB — 세대 컬럼 없이 조회 (한 번 감지하면 세션 동안 유지) */
+let genColumnMissing = false;
+
+async function withGenFallback<R extends { error: { message?: string } | null }>(
+  fn: () => PromiseLike<R>
+): Promise<R> {
+  const first = await fn();
+  if (
+    first.error &&
+    !genColumnMissing &&
+    (first.error.message || "").includes("workspace_share_generation")
+  ) {
+    genColumnMissing = true;
+    return await fn();
+  }
+  return first;
+}
+
+export function rowShareGeneration(row: {
+  workspace_share_generation?: number | string | null;
+}): number {
+  const n =
+    typeof row.workspace_share_generation === "string"
+      ? Number(row.workspace_share_generation)
+      : row.workspace_share_generation;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
 function baseSelectCols(withShared: boolean, table: EntityTable) {
   return (
     "id, user_id, workspace_id, created_by, created_by_name, deleted_at, payload" +
     (withShared ? ", workspace_shared" : "") +
+    (withShared && table === "customers" && !genColumnMissing
+      ? ", workspace_share_generation"
+      : "") +
     (withShared && table !== "schedules" ? ", network_shared" : "")
   );
 }
@@ -290,16 +323,16 @@ async function findRowOrThrow(
   id: string
 ): Promise<RowMeta | null> {
   const supabase = createClient();
-  const trySelect = async (withShared: boolean) => {
-    const { data, error } = await supabase
-      .from(table)
-      .select(
-        baseSelectCols(withShared && hasWorkspaceSharedColumn(table), table)
-      )
-      .eq("id", id)
-      .maybeSingle();
-    return { data, error };
-  };
+  const trySelect = (withShared: boolean) =>
+    withGenFallback(() =>
+      supabase
+        .from(table)
+        .select(
+          baseSelectCols(withShared && hasWorkspaceSharedColumn(table), table)
+        )
+        .eq("id", id)
+        .maybeSingle()
+    );
 
   let { data, error } = await trySelect(true);
   if (
@@ -339,7 +372,9 @@ async function writeEntityRow(
   label: string
 ): Promise<RowMeta> {
   const supabase = createClient();
-  const run = async (body: Record<string, unknown>, withShared: boolean) => {
+  const run = (body: Record<string, unknown>, withShared: boolean) =>
+    withGenFallback(() => runOnce(body, withShared));
+  const runOnce = async (body: Record<string, unknown>, withShared: boolean) => {
     const cols = baseSelectCols(withShared && hasWorkspaceSharedColumn(table), table);
     if (existing) {
       const {
@@ -437,7 +472,11 @@ async function hideForeignSharedRow(
   const row = await findRow(table, id);
   if (!row || row.user_id === actor.userId) return false;
   ensureTeamShareHidesUser(actor.userId);
-  hideSharedEntity(hideBucketForTable(table), id);
+  hideSharedEntity(
+    hideBucketForTable(table),
+    id,
+    table === "customers" ? rowShareGeneration(row) : 0
+  );
   if (table === "customers") removeCustomerFromCache(id);
   else if (table === "listed_properties") removePropertyFromCache(id);
   else removeScheduleFromCache(id);
@@ -464,15 +503,15 @@ async function listActivePayloads<T>(
     const supabase = createClient();
     const canSharedCol = hasWorkspaceSharedColumn(table);
 
-    const selectOwn = async (withSharedCol: boolean) => {
-      const selectCols = baseSelectCols(withSharedCol && canSharedCol, table);
-      return supabase
-        .from(table)
-        .select(selectCols)
-        .eq("user_id", userId)
-        .is("deleted_at", null)
-        .order("updated_at", { ascending: false });
-    };
+    const selectOwn = (withSharedCol: boolean) =>
+      withGenFallback(() =>
+        supabase
+          .from(table)
+          .select(baseSelectCols(withSharedCol && canSharedCol, table))
+          .eq("user_id", userId)
+          .is("deleted_at", null)
+          .order("updated_at", { ascending: false })
+      );
 
     let { data, error } = await selectOwn(canSharedCol);
     if (
@@ -489,14 +528,15 @@ async function listActivePayloads<T>(
 
     // 팀 공유 행 (다른 회원) — workspace_shared = true 만
     if (workspaceId && canSharedCol) {
-      const selectCols = baseSelectCols(true, table);
-      const shared = await supabase
-        .from(table)
-        .select(selectCols)
-        .eq("workspace_id", workspaceId)
-        .eq("workspace_shared", true)
-        .is("deleted_at", null)
-        .order("updated_at", { ascending: false });
+      const shared = await withGenFallback(() =>
+        supabase
+          .from(table)
+          .select(baseSelectCols(true, table))
+          .eq("workspace_id", workspaceId)
+          .eq("workspace_shared", true)
+          .is("deleted_at", null)
+          .order("updated_at", { ascending: false })
+      );
       // 팀 조회 실패를 성공으로 처리하지 않음 — 공유 항목이 빠진 부분 목록이 캐시되지 않게
       if (shared.error || !shared.data) return { ok: false };
       for (const row of shared.data as unknown as RowMeta[]) {
@@ -514,7 +554,12 @@ async function listActivePayloads<T>(
     pruneHiddenToLiveIds(bucket, liveForeignIds);
     const visible = rows.filter(
       (row) =>
-        row.user_id === userId || !isSharedEntityHidden(bucket, row.id)
+        row.user_id === userId ||
+        !isSharedEntityHidden(
+          bucket,
+          row.id,
+          table === "customers" ? rowShareGeneration(row) : 0
+        )
     );
 
     return { ok: true, items: visible.map(mapRow) };
@@ -539,15 +584,15 @@ async function listWorkspaceMatchPoolPayloads<T>(
     const supabase = createClient();
     const canSharedCol = hasWorkspaceSharedColumn(table);
 
-    const selectOwn = async (withSharedCol: boolean) => {
-      const selectCols = baseSelectCols(withSharedCol && canSharedCol, table);
-      return supabase
-        .from(table)
-        .select(selectCols)
-        .eq("user_id", userId)
-        .is("deleted_at", null)
-        .order("updated_at", { ascending: false });
-    };
+    const selectOwn = (withSharedCol: boolean) =>
+      withGenFallback(() =>
+        supabase
+          .from(table)
+          .select(baseSelectCols(withSharedCol && canSharedCol, table))
+          .eq("user_id", userId)
+          .is("deleted_at", null)
+          .order("updated_at", { ascending: false })
+      );
 
     let { data, error } = await selectOwn(canSharedCol);
     if (
@@ -562,14 +607,15 @@ async function listWorkspaceMatchPoolPayloads<T>(
     const byId = new Map((data as unknown as RowMeta[]).map((r) => [r.id, r]));
 
     if (workspaceId && canSharedCol) {
-      const selectCols = baseSelectCols(true, table);
-      const workspaceRows = await supabase
-        .from(table)
-        .select(selectCols)
-        .eq("workspace_id", workspaceId)
-        .eq("workspace_shared", true)
-        .is("deleted_at", null)
-        .order("updated_at", { ascending: false });
+      const workspaceRows = await withGenFallback(() =>
+        supabase
+          .from(table)
+          .select(baseSelectCols(true, table))
+          .eq("workspace_id", workspaceId)
+          .eq("workspace_shared", true)
+          .is("deleted_at", null)
+          .order("updated_at", { ascending: false })
+      );
       // 팀 공유 조회 실패를 부분 결과로 숨기지 않는다
       if (workspaceRows.error || !workspaceRows.data) return { ok: false };
       for (const row of workspaceRows.data as unknown as RowMeta[]) {
@@ -599,6 +645,7 @@ function enrichCustomer(row: RowMeta): Customer {
     workspaceShared:
       row.workspace_shared ?? payload.workspaceShared ?? false,
     networkShared: row.network_shared === true,
+    workspaceShareGeneration: rowShareGeneration(row),
   };
 }
 
@@ -1089,22 +1136,37 @@ export async function deleteCustomer(id: string): Promise<void> {
   }
 }
 
-function isHiddenFromMe(table: EntityTable, id: string, ownerUserId?: string | null) {
+function isHiddenFromMe(
+  table: EntityTable,
+  id: string,
+  ownerUserId?: string | null,
+  generation = 0
+) {
   const myId = peekCurrentUser()?.id;
   if (!myId || !ownerUserId || ownerUserId === myId) return false;
   ensureTeamShareHidesUser(myId);
-  return isSharedEntityHidden(hideBucketForTable(table), id);
+  return isSharedEntityHidden(hideBucketForTable(table), id, generation);
 }
 
 export async function getCustomerById(
   id: string
 ): Promise<Customer | undefined> {
-  const cached = findCustomerInCache(id);
-  if (cached && isHiddenFromMe("customers", id, cached.createdBy)) {
+  let cached = findCustomerInCache(id);
+  if (
+    cached &&
+    isHiddenFromMe(
+      "customers",
+      id,
+      cached.createdBy,
+      cached.workspaceShareGeneration ?? 0
+    )
+  ) {
+    // 캐시의 세대가 오래됐을 수 있다(재공유) — 서버 행의 세대로 다시 판단한다
     removeCustomerFromCache(id);
-    return undefined;
+    cached = undefined;
   }
   if (cached) {
+    const cachedBefore = cached;
     void (async () => {
       try {
         const row = await findRow("customers", id);
@@ -1114,7 +1176,7 @@ export async function getCustomerById(
         }
         const item = applyCustomerDueComplete(enrichCustomer(row));
         upsertCustomerInCache(item);
-        if (item.contractCompleted && !cached.contractCompleted) {
+        if (item.contractCompleted && !cachedBefore.contractCompleted) {
           void upsertCustomer(item, { autoComplete: true }).catch(() => undefined);
         }
       } catch {
@@ -1126,7 +1188,7 @@ export async function getCustomerById(
   try {
     const row = await findRow("customers", id);
     if (!row || row.deleted_at) return undefined;
-    if (isHiddenFromMe("customers", id, row.user_id)) return undefined;
+    if (isHiddenFromMe("customers", id, row.user_id, rowShareGeneration(row))) return undefined;
     const item = applyCustomerDueComplete(enrichCustomer(row));
     upsertCustomerInCache(item);
     if (item.contractCompleted && !(row.payload as Customer).contractCompleted) {
@@ -1657,6 +1719,9 @@ function asRealtimeRow(
     created_by_name: String(record.created_by_name ?? ""),
     deleted_at: (record.deleted_at as string | null) ?? null,
     workspace_shared: Boolean(record.workspace_shared),
+    workspace_share_generation:
+      (record.workspace_share_generation as number | string | null | undefined) ??
+      null,
     network_shared: record.network_shared === true,
     payload: record.payload,
   };
@@ -1741,7 +1806,11 @@ export async function applyRealtimeEntityChange(input: {
   if (
     viewerId &&
     row.user_id !== viewerId &&
-    isSharedEntityHidden(hideBucketForTable(table), id)
+    isSharedEntityHidden(
+      hideBucketForTable(table),
+      id,
+      table === "customers" ? rowShareGeneration(row) : 0
+    )
   ) {
     removeRealtimeId(table, id);
     return;

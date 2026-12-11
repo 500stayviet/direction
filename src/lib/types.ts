@@ -170,6 +170,8 @@ export interface Customer extends SharedMeta {
   contractCompletedAt?: string;
   /** 협업업체 공유 여부 — DB `network_shared` 컬럼이 원본(payload에 저장하지 않음) */
   networkShared?: boolean;
+  /** 팀 공유 세대 — DB `workspace_share_generation`(서버 증가, 읽기 전용). 숨김 해제 판단용 */
+  workspaceShareGeneration?: number;
   createdAt: string;
   updatedAt: string;
 }

@@ -259,6 +259,8 @@ for (const width of [320, 430]) {
       const edit = page.getByRole("button", { name: "수정" });
       const del = page.getByRole("button", { name: "삭제" });
       await expect(title).toBeVisible({ timeout: 30_000 });
+      // 내 고객은 소유자 확인 후 수정 버튼이 보인다 (남의 공유 건은 숨김 — team-member-edit-hide.spec)
+      await expect(edit).toBeVisible({ timeout: 15_000 });
       const boxes = await Promise.all([back, title, edit, del].map((l) => l.boundingBox()));
       const [bb, tb, eb, db] = boxes;
       const cy = (b: { y: number; height: number } | null) => (b ? b.y + b.height / 2 : NaN);
