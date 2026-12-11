@@ -107,8 +107,16 @@ test("빈 계정의 고객·매물 목록은 빈 상태이고 알림 배지·체
         await expect(page.getByText(emptyText)).toBeVisible({ timeout: 20_000 });
         await expect(page.getByText(/홍길동|옆나라 공인중개사사무소/)).toHaveCount(0);
         await expect(page.getByText("체험 ·")).toHaveCount(0);
-        for (const badge of ["매칭", "사이트내", "팀공유"]) {
-          await expectNoListBadge(page, badge, 2_000);
+        if (path === "/customers") {
+          // 팀공유는 필터 이름이기도 하므로 카드와 신규 알림만 검사한다.
+          await expect(page.locator("[id^=list-customer-]")).toHaveCount(0);
+          await expect(page.getByTestId("customer-card-new")).toHaveCount(0);
+          await expect(page.getByTestId("customer-card-match-count")).toHaveCount(0);
+          await expect(page.getByText("신규 팀공유", { exact: true })).toHaveCount(0);
+        } else {
+          for (const badge of ["매칭", "사이트내", "팀공유"]) {
+            await expectNoListBadge(page, badge, 2_000);
+          }
         }
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth > window.innerWidth + 1

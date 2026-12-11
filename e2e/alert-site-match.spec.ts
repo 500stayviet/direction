@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
-  expectListBadge,
+  customerListCard,
   expectNoListBadge,
   getAppAuth,
   insertSiteMatchPair,
@@ -20,17 +20,18 @@ test("팀원 비공유 매물 — 멤버 고객에만 사이트내 뱃지", asyn
     throw new Error("auth missing");
   }
 
-  await insertSiteMatchPair({
+  const { customerId } = await insertSiteMatchPair({
     memberUserId: memberAuth.user.id,
     ownerUserId: ownerAuth.user.id,
     workspaceId: pair.ws.workspaceId,
   });
 
   await pair.memberPage.goto("/customers");
-  await expect(pair.memberPage.getByText("사이트고객")).toBeVisible({
+  const card = customerListCard(pair.memberPage, customerId);
+  await expect(card).toBeVisible({
     timeout: 25_000,
   });
-  await expectListBadge(pair.memberPage, "사이트내");
+  await expect(card.getByTestId("customer-card-new")).toHaveText("새 매칭 1건", { timeout: 30_000 });
 
   await pair.ownerPage.goto("/properties");
   await expectNoListBadge(pair.ownerPage, "사이트내");

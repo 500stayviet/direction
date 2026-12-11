@@ -229,11 +229,12 @@ test("사이트내 공유 매칭 — 상호·동·전화만 (고객·당사자·
   });
   const cardAddr = listCardAddress(address);
 
-  // 멤버 고객 리스트 — 본인 고객이므로 전화만 보임(이름은 리스트 카드에 없음)
+  // 멤버 고객 리스트 — 본인 고객 전화는 아이콘 링크로 확인
   await pair.memberPage.goto("/customers");
-  await expect(
-    pair.memberPage.getByText(SECRET.customerPhone, { exact: false })
-  ).toBeVisible({ timeout: 25_000 });
+  const phoneLink = pair.memberPage.locator(`#list-customer-${customerId}`)
+    .getByRole("link", { name: `전화 걸기 ${SECRET.customerPhone}` });
+  await expect(phoneLink).toBeVisible({ timeout: 25_000 });
+  await expect(phoneLink).toHaveAttribute("href", `tel:${digits(SECRET.customerPhone)}`);
 
   await pair.memberPage.goto(`/customers/${customerId}`);
   assertPoolResponseClean(

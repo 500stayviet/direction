@@ -5,9 +5,14 @@ import {
   loginViaUi,
   prepareAppPage,
   purgeE2eUser,
+  requireE2eBackendEnv,
   signupViaUi,
   uniqueUser,
 } from "./helpers";
+
+test.beforeEach(({ page: _page }, testInfo) => {
+  requireE2eBackendEnv(testInfo);
+});
 
 test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매칭 수 표시", async ({ page }) => {
   const user = uniqueUser("cldesign");
@@ -56,6 +61,12 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
       "href",
       /^tel:\d+$/
     );
+
+    await expect(card.getByTestId("customer-card-meta")).toContainText("나");
+    await expect(card.getByText(`디자인${user.username}`, { exact: true })).toHaveCount(0);
+    await expect(card.getByTestId("customer-card-match-count")).toHaveText("매칭 0", { timeout: 30_000 });
+    await expect(card.getByTestId("customer-card-new")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "+ 고객 등록", exact: true })).toHaveCount(1);
 
     // 비공유 필터로 바꾸면 URL 이 갱신되고 같은 카드가 남는다
     await group.getByRole("button", { name: /^비공유/ }).click();

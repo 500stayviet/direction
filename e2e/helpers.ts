@@ -652,7 +652,12 @@ export async function insertSchedule(opts: {
   return { id, address, propertyId };
 }
 
-/** 리스트 알람 뱃지(팀공유·매칭 등) 대기 */
+/** 고객 목록 전용 — 이름·전화 텍스트 대신 fixture ID로 범위를 고정 */
+export function customerListCard(page: Page, customerId: string) {
+  return page.locator(`#list-customer-${customerId}`);
+}
+
+/** 기존 매물·일정 리스트 알람 뱃지(팀공유·매칭 등) 대기 */
 export async function expectListBadge(page: Page, label: string) {
   await expect(page.getByText(label, { exact: true }).first()).toBeVisible({
     timeout: 30_000,

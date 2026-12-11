@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
-  expectListBadge,
+  customerListCard,
   expectNoListBadge,
   getAppAuth,
   insertOwnMatchingPair,
@@ -29,8 +29,9 @@ test("own 매칭 — 나중 등록한 고객 쪽에만 매칭 뱃지", async ({ 
   });
 
   await page.goto("/customers");
-  await expect(page.getByText("매칭고객")).toBeVisible({ timeout: 25_000 });
-  await expectListBadge(page, "매칭");
+  const card = customerListCard(page, customerId);
+  await expect(card).toBeVisible({ timeout: 25_000 });
+  await expect(card.getByTestId("customer-card-new")).toHaveText("새 매칭 1건", { timeout: 30_000 });
 
   await page.goto("/properties");
   await expectNoListBadge(page, "매칭");
