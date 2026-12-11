@@ -75,13 +75,13 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
         expect(label && value && Math.abs(label.y + label.height - (value.y + value.height)) <= 8).toBeTruthy();
       }
 
-      // 선호지역·입주희망: 라벨은 왼쪽, 값은 오른쪽 정렬이고 박스 순서는 금액 → 선호지역 → 입주희망
+      // 선호지역·입주희망: 라벨 바로 옆에서 시작하는 왼쪽 정렬이고 박스 순서는 금액 → 선호지역 → 입주희망
       const preferred = page.getByTestId("customer-brief-preferred");
       const preferredBox = await preferred.boundingBox();
       const prefValues = await preferred.locator("div p").evaluateAll((els) =>
         els.map((e) => {
           const r = e.getBoundingClientRect();
-          return { right: r.right, textAlign: getComputedStyle(e).textAlign };
+          return { left: r.left, textAlign: getComputedStyle(e).textAlign };
         })
       );
       expect(prefValues.length).toBe(2); // 구별 행(강동구·송파구)
@@ -89,9 +89,11 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
         await expect(preferred).toContainText(t); // 긴 동 목록도 전부 노출
       }
       expect(await preferred.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
-      expect(prefValues.every((v) => v.textAlign === "right" || v.textAlign === "end")).toBeTruthy();
+      expect(prefValues.every((v) => v.textAlign === "left" || v.textAlign === "start")).toBeTruthy();
+      // 값은 라벨 바로 옆(오른쪽)에서 시작한다
+      const prefLabelBox = await preferred.locator("p").first().boundingBox();
       expect(
-        preferredBox && prefValues.every((v) => Math.abs(v.right - (preferredBox.x + preferredBox.width - 12)) <= 4)
+        prefLabelBox && prefValues.every((v) => Math.abs(v.left - (prefLabelBox.x + prefLabelBox.width) - 8) <= 6)
       ).toBeTruthy();
       const prefLabel = await preferred.locator("p").first().boundingBox();
       expect(preferredBox && prefLabel && Math.abs(prefLabel.x - preferredBox.x - 12) <= 4).toBeTruthy();
@@ -108,8 +110,7 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
       const moveInBoxY = (await page.getByTestId("customer-brief-movein").boundingBox())?.y ?? 0;
       expect(preferredBox && preferredBox.y > amountY && moveInBoxY > preferredBox.y).toBeTruthy();
 
-      // 입주희망 배치: 380px 미만은 라벨 위·값 아래, 이상은 좌우 배치(값 오른쪽 정렬)
-      const miBox = await page.getByTestId("customer-brief-movein").boundingBox();
+      // 입주희망 배치: 좁으면 라벨 아래 줄, 들어가면 라벨 바로 옆(왼쪽 정렬)
       const miLabel = await page.getByTestId("customer-brief-movein").locator("p").nth(0).boundingBox();
       const miValue = await page.getByTestId("customer-brief-movein").locator("p").nth(1).boundingBox();
       // 경계(≈380px)는 실제 글꼴 폭에 따라 달라지므로 360 이하/400 이상만 단정한다
@@ -119,7 +120,8 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
         expect(miLabel && miValue && miValue.x >= miLabel.x + miLabel.width).toBeTruthy();
         // 라벨과 값이 같은 행(세로 중심 오차 6px)
         expect(miLabel && miValue && Math.abs(miLabel.y + miLabel.height / 2 - (miValue.y + miValue.height / 2)) <= 6).toBeTruthy();
-        expect(miBox && miValue && Math.abs(miBox.x + miBox.width - 12 - (miValue.x + miValue.width)) <= 4).toBeTruthy();
+        // 값은 라벨 바로 옆(왼쪽 정렬)에서 시작한다
+        expect(miLabel && miValue && miValue.x - (miLabel.x + miLabel.width) <= 16).toBeTruthy();
       }
 
       // 입주희망 날짜는 한 줄로 전체 표시된다
@@ -193,7 +195,7 @@ for (const width of [320, 430]) {
 }
 
 for (const width of [320, 390, 430]) {
-  test(`고객 상세 ${width}px: 단일 날짜는 입주희망 라벨과 같은 줄 오른쪽에 있다`, async ({ page }) => {
+  test(`고객 상세 ${width}px: 단일 날짜는 입주희망 라벨과 같은 줄 바로 옆에 있다`, async ({ page }) => {
     const user = uniqueUser("cdsingle");
     let userId: string | undefined;
     try {
@@ -213,12 +215,11 @@ for (const width of [320, 390, 430]) {
       await page.goto(`/customers/${id}`);
       const box = page.getByTestId("customer-brief-movein");
       await expect(box).toBeVisible({ timeout: 30_000 });
-      const b = await box.boundingBox();
       const label = await box.locator("p").nth(0).boundingBox();
       const value = await box.locator("p").nth(1).boundingBox();
-      // 날짜가 들어갈 자리가 있으므로 라벨과 같은 줄(세로 중심 6px 이내), 값은 오른쪽 끝
+      // 날짜가 들어갈 자리가 있으므로 라벨과 같은 줄(세로 중심 6px 이내), 값은 라벨 바로 옆
       expect(label && value && Math.abs(label.y + label.height / 2 - (value.y + value.height / 2)) <= 6).toBeTruthy();
-      expect(b && value && Math.abs(b.x + b.width - 12 - (value.x + value.width)) <= 4).toBeTruthy();
+      expect(label && value && value.x - (label.x + label.width) <= 16).toBeTruthy();
     } finally {
       await purgeE2eUser(userId);
     }
