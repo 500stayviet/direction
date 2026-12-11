@@ -67,6 +67,13 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
     const metaBox = await card.getByTestId("customer-card-meta").boundingBox();
     const phoneBox = await card.getByRole("link", { name: /^전화 걸기/ }).boundingBox();
     expect(metaBox && phoneBox && metaBox.y >= phoneBox.y + phoneBox.height - 1).toBeTruthy();
+    // 전화 버튼 바로 아래·같은 오른쪽 열(우측 정렬)
+    expect(
+      metaBox && phoneBox && metaBox.y - (phoneBox.y + phoneBox.height) < 12
+    ).toBeTruthy();
+    expect(
+      metaBox && phoneBox && Math.abs(metaBox.x + metaBox.width - (phoneBox.x + phoneBox.width)) < 16
+    ).toBeTruthy();
     await expect(card.getByText(`디자인${user.username}`, { exact: true })).toHaveCount(0);
     await expect(card.getByTestId("customer-card-match-count")).toHaveText("매칭 0", { timeout: 30_000 });
     await expect(card.getByTestId("customer-card-new")).toHaveCount(0);
@@ -83,3 +90,38 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
     await purgeE2eUser(userId);
   }
 });
+
+for (const width of [320, 430]) {
+  test(`고객 목록 ${width}px: 전화 44px·메타 바로 아래·가로 overflow 없음`, async ({ page }) => {
+    const user = uniqueUser("clwidth");
+    let userId: string | undefined;
+    try {
+      await page.setViewportSize({ width, height: 800 });
+      await signupViaUi(page, user);
+      await loginViaUi(page, user);
+      const auth = await getAppAuth(page);
+      if (!auth?.user?.id) throw new Error("no user id");
+      userId = auth.user.id;
+      const { id } = await insertCustomer({
+        ownerUserId: auth.user.id,
+        name: `폭${user.username}`,
+        roomType: "원룸",
+      });
+      await prepareAppPage(page);
+      await page.goto("/customers");
+      const card = page.locator(`#list-customer-${id}`);
+      await expect(card).toBeVisible({ timeout: 30_000 });
+
+      const phone = await card.getByRole("link", { name: /^전화 걸기/ }).boundingBox();
+      const meta = await card.getByTestId("customer-card-meta").boundingBox();
+      expect(phone && phone.width >= 44 && phone.height >= 44).toBeTruthy();
+      expect(phone && meta && meta.y - (phone.y + phone.height) < 12).toBeTruthy();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+    } finally {
+      await purgeE2eUser(userId);
+    }
+  });
+}
