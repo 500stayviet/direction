@@ -202,15 +202,15 @@ export function CustomerBrief({
             </div>
           ) : null}
           <div className="mb-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <span className="rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-500">
+              고객
+            </span>
             <p
               data-testid="customer-detail-name"
               className="min-w-0 break-words text-[20px] font-extrabold leading-snug tracking-tight text-gray-900"
             >
               {customer.name.trim() || "이름 미입력"}
             </p>
-            <span className="rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-500">
-              고객
-            </span>
           </div>
           {hasPhone ? (
             <>
@@ -240,14 +240,14 @@ export function CustomerBrief({
             </span>
           </div>
           <div
-            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+            className="flex flex-wrap items-baseline justify-center gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
             data-testid="customer-brief-amount"
           >
             {detailBudgetGroups(customer).map((g, i) => (
               <span
                 key={`${g.label}-${i}`}
                 data-testid="customer-brief-amount-group"
-                className={["inline-flex min-w-0 max-w-full items-baseline gap-1", i > 0 ? "ml-auto" : ""].join(" ")}
+                className="inline-flex min-w-0 max-w-full items-baseline gap-1"
               >
                 {g.label ? <span className="shrink-0 text-[12px] font-bold text-gray-400">{g.label}</span> : null}
                 <span className="min-w-0 break-words text-[clamp(17px,5.6vw,24px)] font-extrabold leading-tight tracking-tight text-gray-900">

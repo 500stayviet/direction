@@ -48,7 +48,7 @@ for (const width of [320, 430]) {
       await expect(page.getByText("고객", { exact: true }).first()).toBeVisible();
       await expect(page.getByTestId("customer-detail-match-count")).toContainText("매칭", { timeout: 30_000 });
 
-      // 금액은 칩 아래 별도 박스: 보증금 그룹은 왼쪽, 월세 그룹은 오른쪽 끝, 각 그룹 라벨/값 하단 정렬
+      // 금액은 칩 아래 별도 박스: 보증금·월세 그룹은 박스 가운데 정렬, 각 그룹 라벨/값 하단 정렬
       const amount = page.getByTestId("customer-brief-amount");
       await expect(amount).toBeVisible();
       const groups = amount.getByTestId("customer-brief-amount-group");
@@ -58,7 +58,10 @@ for (const width of [320, 430]) {
       const box = await amount.boundingBox();
       const g0 = await groups.nth(0).boundingBox();
       const g1 = await groups.nth(1).boundingBox();
-      expect(box && g1 && Math.abs(box.x + box.width - 12 - (g1.x + g1.width)) <= 3).toBeTruthy();
+      // 두 그룹 전체의 좌우 여백이 같다(가운데 정렬, 같은 줄일 때)
+      if (box && g0 && g1 && g0.y === g1.y) {
+        expect(Math.abs(g0.x - box.x - (box.x + box.width - (g1.x + g1.width))) <= 3).toBeTruthy();
+      }
       expect(g0 && g1 && (g0.x + g0.width <= g1.x + 1 || g0.y + g0.height <= g1.y + 1)).toBeTruthy();
       for (const g of [groups.nth(0), groups.nth(1)]) {
         const label = await g.locator("span").nth(0).boundingBox();
