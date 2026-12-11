@@ -42,8 +42,14 @@ function CardShell({
         style={{ backgroundColor: dealBlockColor(dealType) }}
         data-testid="detail-match-type-block"
       >
-        <span className="break-keep text-[15px] font-extrabold leading-tight">{typeText}</span>
-        {dealType ? <span className="text-[12px] font-bold leading-none opacity-90">{dealType}</span> : null}
+        {dealType ? (
+          <span data-testid="detail-match-deal" className="max-w-full text-[20px] font-extrabold leading-none [overflow-wrap:anywhere]">
+            {dealType}
+          </span>
+        ) : null}
+        <span data-testid="detail-match-room" className="max-w-full text-center text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">
+          {typeText}
+        </span>
       </div>
       <div className="min-w-0 flex-1 px-3 py-2.5">
         {isNew ? (

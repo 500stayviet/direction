@@ -552,11 +552,14 @@ export default function CustomerDetailPage() {
     >
       <PageHeader
         title={editing ? "고객 정보 수정" : "고객 정보"}
-        titlePlacement="below"
+        titlePlacement="inline"
+        titleAlign="left"
+        variant="customerDetail"
         backHref="/customers"
         right={
           <>
             <DetailHeaderButton
+              variant="customerDetail"
               tone={editing ? "cancel" : "edit"}
               onClick={() => {
                 if (editing) stopEditing();
@@ -567,6 +570,7 @@ export default function CustomerDetailPage() {
             </DetailHeaderButton>
             {!editing ? (
               <DetailHeaderButton
+                variant="customerDetail"
                 tone="delete"
                 disabled={deleting}
                 onClick={handleDelete}

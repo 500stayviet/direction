@@ -181,10 +181,10 @@ export function CustomerBrief({
   if (variant === "detail" && !matchPartnerPreview) {
     const hasPhone = Boolean(customer.phone?.trim());
     const rowClass =
-      "flex items-baseline justify-start gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5";
+      "flex items-baseline justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5";
     const labelClass = "shrink-0 text-[12px] font-bold text-gray-400";
     const valueClass =
-      "min-w-0 text-left text-[14px] font-extrabold leading-snug tracking-tight text-gray-900";
+      "ml-auto min-w-0 text-right text-[14px] font-extrabold leading-snug tracking-tight text-gray-900";
     const dealTint =
       dealLabel === "월세"
         ? { bg: "#E3EEF7", fg: "#2F6F9F" }
@@ -240,7 +240,7 @@ export function CustomerBrief({
             </span>
           </div>
           <div
-            className="flex flex-wrap items-baseline justify-start gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+            className="flex flex-wrap items-baseline justify-start gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1"
             data-testid="customer-brief-amount"
           >
             {detailBudgetGroups(customer).map((g, i) => (
@@ -249,8 +249,8 @@ export function CustomerBrief({
                 data-testid="customer-brief-amount-group"
                 className="inline-flex min-w-0 max-w-full items-baseline gap-2"
               >
-                {g.label ? <span className="shrink-0 text-[12px] font-bold text-gray-400">{g.label}</span> : null}
-                <span className="min-w-0 break-words text-[clamp(17px,5.6vw,24px)] font-extrabold leading-tight tracking-tight text-gray-900">
+                {g.label ? <span className="shrink-0 text-[12px] font-bold leading-none text-gray-400">{g.label}</span> : null}
+                <span className="min-w-0 break-words text-[clamp(17px,5.6vw,24px)] font-extrabold leading-none tracking-tight text-gray-900">
                   {g.value}
                 </span>
               </span>
@@ -258,11 +258,11 @@ export function CustomerBrief({
           </div>
           {preferredRows.length > 0 ? (
             <div
-              className="flex items-baseline justify-start gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+              className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
               data-testid="customer-brief-preferred"
             >
               <p className={labelClass}>선호지역</p>
-              <div className="min-w-0 space-y-0.5 text-left">
+              <div className="min-w-0 flex-1 space-y-0.5 text-right">
                 {preferredRows.map((row) => (
                   <p
                     key={row.gu}
@@ -292,11 +292,11 @@ export function CustomerBrief({
           ) : null}
           {customer.roomType !== "토지" ? (
             <div
-              className="flex flex-wrap items-baseline justify-start gap-x-2 gap-y-0 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+              className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
               data-testid="customer-brief-movein"
             >
               <p className={labelClass}>입주희망</p>
-              <p className="max-w-full text-left text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px] min-[380px]:text-[13px] min-[414px]:text-[14px]">
+              <p className="ml-auto max-w-full text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px] min-[380px]:text-[13px] min-[414px]:text-[14px]">
                 {getCustomerMoveInLabel(customer) || "-"}
               </p>
             </div>

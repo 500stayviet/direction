@@ -23,6 +23,8 @@ interface PageHeaderProps {
   titlePlacement?: "inline" | "below";
   /** 상세 페이지 구분 — 제목 글자색만 */
   titleTone?: PageHeaderTitleTone;
+  /** customerDetail: 고객 상세 전용 청록·하늘색 톤(기본은 기존 스타일 그대로) */
+  variant?: "default" | "customerDetail";
 }
 
 const titleToneText: Record<PageHeaderTitleTone, string> = {
@@ -42,11 +44,31 @@ export function PageHeader({
   titleExtra,
   titlePlacement = "inline",
   titleTone,
+  variant = "default",
 }: PageHeaderProps) {
+  const customerDetail = variant === "customerDetail";
   const leftTitle = titleAlign === "left";
   const titleBelow = titlePlacement === "below";
-  const backClass =
-    "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-gray-700 shadow-sm active:scale-95 transition-all duration-150";
+  const backClass = customerDetail
+    ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-sky-200 bg-white text-[#0E7490] transition-colors hover:bg-[#E0F2FE] active:bg-[#E0F2FE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490] focus-visible:ring-offset-1"
+    : "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-gray-700 shadow-sm active:scale-95 transition-all duration-150";
+  const backIcon = customerDetail ? (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M15 5l-7 7 7 7" />
+    </svg>
+  ) : (
+    "←"
+  );
 
   const backControl = onBack ? (
     <button
@@ -55,11 +77,11 @@ export function PageHeader({
       className={backClass}
       aria-label="뒤로"
     >
-      ←
+      {backIcon}
     </button>
   ) : backHref ? (
     <Link href={backHref} className={backClass} aria-label="뒤로">
-      ←
+      {backIcon}
     </Link>
   ) : leftTitle ? null : (
     <div className="w-11 shrink-0" />
@@ -150,9 +172,20 @@ export function PageHeader({
   }
 
   return (
-    <header data-alert-anchor className="sticky top-0 z-20 -mx-4 mb-3 bg-[#F9FAFB]/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-[#F9FAFB]/85">
+    <header
+      data-alert-anchor
+      className={[
+        "sticky top-0 z-20 -mx-4 mb-3 px-4 backdrop-blur",
+        customerDetail
+          ? "bg-[#E0F2FE]/95 supports-[backdrop-filter]:bg-[#E0F2FE]/85"
+          : "bg-[#F9FAFB]/95 supports-[backdrop-filter]:bg-[#F9FAFB]/85",
+      ].join(" ")}
+    >
       <div
-        className="flex items-center gap-2 border-b border-gray-200 py-2"
+        className={[
+          "flex items-center gap-2 border-b py-2",
+          customerDetail ? "border-sky-100" : "border-gray-200",
+        ].join(" ")}
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
         {backControl}
