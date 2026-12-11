@@ -274,7 +274,7 @@ export function CustomerBrief({
                 {preferredRows.map((row) => (
                   <p
                     key={row.gu}
-                    className="break-words text-[14px] font-extrabold leading-snug tracking-tight text-gray-900"
+                    className="break-keep text-[14px] font-extrabold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere]"
                   >
                     <span>{row.gu}</span>
                     {row.dongsLabel ? <span>{`  ·  ${row.dongsLabel}`}</span> : null}
