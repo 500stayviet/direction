@@ -1,4 +1,4 @@
-import { formatMoney, getPropertyMoveInLabel } from "@/lib/format";
+import { formatMoney, getCustomerBudgetLinesCompact, getPropertyMoveInLabel } from "@/lib/format";
 import type { ListedProperty } from "@/lib/types";
 import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 
@@ -93,4 +93,16 @@ export function networkDetailFacts(p: PublicNetworkProperty): string[] {
   if (p.parking) out.push(`주차 ${p.parking}`);
   if (p.elevator != null) out.push(`엘리베이터 ${p.elevator ? "유" : "무"}`);
   return out.filter(Boolean);
+}
+
+/**
+ * 고객 상세 조건 카드의 큰 금액 — 시안 1처럼 라벨 없이 값만(예: `1억 / 25만`).
+ * 거래종류는 같은 카드의 칩이 알려 주며, 값·단위·범위·미입력은 getCustomerBudgetLinesCompact 결과 그대로 쓴다.
+ */
+export function detailBudgetText(customer: Parameters<typeof getCustomerBudgetLinesCompact>[0]): string {
+  const lines = getCustomerBudgetLinesCompact(customer);
+  if (lines.length === 0) return "-";
+  return lines
+    .map((l) => l.replace(/^(매매가|보증금|월세|월)\s+/, ""))
+    .join(" / ");
 }

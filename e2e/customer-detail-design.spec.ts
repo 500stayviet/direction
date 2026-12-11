@@ -15,7 +15,7 @@ test.beforeEach(({ page: _page }, testInfo) => {
 });
 
 for (const width of [320, 430]) {
-  test(`고객 상세 ${width}px: 번호 tel 링크·금액 우측 정렬·가로 overflow 없음`, async ({ page }) => {
+  test(`고객 상세 ${width}px: 시안1 이름+전체폭 번호 버튼·금액 우측 정렬·가로 overflow 없음`, async ({ page }) => {
     const user = uniqueUser("cddesign");
     let userId: string | undefined;
     try {
@@ -38,11 +38,18 @@ for (const width of [320, 430]) {
       await expect(tel).toHaveAttribute("href", /^tel:\d+$/);
       const telBox = await tel.boundingBox();
       expect(telBox && telBox.height >= 44).toBeTruthy();
+      // 시안 1: 번호는 전체 폭 버튼이고 이름 옆 [고객] 뱃지·바로 전화 안내가 있다
+      const nameBox = await page.getByTestId("customer-detail-name").boundingBox();
+      expect(telBox && nameBox && telBox.y > nameBox.y + nameBox.height - 1).toBeTruthy();
+      expect(telBox && telBox.width >= width - 80).toBeTruthy();
+      await expect(page.getByText("번호를 누르면 바로 전화")).toBeVisible();
+      await expect(page.getByText("고객", { exact: true }).first()).toBeVisible();
+      await expect(page.getByTestId("customer-detail-match-count")).toContainText("매칭", { timeout: 30_000 });
 
       const amount = page.getByTestId("customer-brief-amount");
       await expect(amount).toBeVisible();
       const row = await amount.boundingBox();
-      const value = await amount.locator("p").nth(1).boundingBox();
+      const value = await amount.locator("p").first().boundingBox();
       // 금액 값은 행의 오른쪽 끝에 맞춰져 있다
       expect(row && value && row.x + row.width - (value.x + value.width) < 16).toBeTruthy();
 

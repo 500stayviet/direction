@@ -499,6 +499,49 @@ export default function CustomerDetailPage() {
     hasTeammates &&
     customer.contractCompleted !== true;
 
+  // 화면에 실제로 보이는 매칭 수(내부 + 외부, 중복 ID 제외). 조회가 끝나기 전에는 임의 수를 보이지 않는다.
+  const shownMatchIds = new Set<string>([
+    ...split.fresh.map((x) => `p:${x.id}`),
+    ...split.own.map((x) => `p:${x.id}`),
+    ...(alertExtra ? [`p:${alertExtra.item.id}`] : []),
+    ...(externalVisible && external.status === "ready"
+      ? [...external.fresh, ...external.items].map((x) => `e:${x.publicId}`)
+      : []),
+  ]);
+  const matchCountKnown = poolReady && (!externalVisible || external.status === "ready");
+  const showShareLabels = showTeamShare || shareRights.canToggleShare;
+  const topLabels =
+    matchCountKnown || showShareLabels ? (
+      <>
+        {matchCountKnown ? (
+          <span
+            data-testid="customer-detail-match-count"
+            className="inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500"
+          >
+            {`매칭 ${shownMatchIds.size}`}
+          </span>
+        ) : null}
+        {showShareLabels ? (
+          <span className="ml-auto">
+            <ListShareChips
+              networkShared={customer.networkShared === true}
+              teamShared={customer.workspaceShared === true}
+              done={customer.contractCompleted === true}
+              disabled={shareBusy}
+              foreign={isForeign}
+              showTeam={showTeamShare}
+              canToggle={shareRights.canToggleShare}
+              onToggleNetwork={() => void toggleNetworkShare()}
+              onToggleTeam={() => void toggleTeamShare()}
+              variant="label"
+              teamNew={isShareUnseen("customers", customer.id)}
+              foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
+            />
+          </span>
+        ) : null}
+      </>
+    ) : null;
+
   return (
     <main
       className={
@@ -535,25 +578,6 @@ export default function CustomerDetailPage() {
         }
       />
 
-      {!editing && (showTeamShare || shareRights.canToggleShare) ? (
-        <div className="mb-2 flex justify-end px-1">
-          <ListShareChips
-            networkShared={customer.networkShared === true}
-            teamShared={customer.workspaceShared === true}
-            done={customer.contractCompleted === true}
-            disabled={shareBusy}
-            foreign={isForeign}
-            showTeam={showTeamShare}
-            canToggle={shareRights.canToggleShare}
-            onToggleNetwork={() => void toggleNetworkShare()}
-            onToggleTeam={() => void toggleTeamShare()}
-            variant="label"
-            teamNew={isShareUnseen("customers", customer.id)}
-            foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
-          />
-        </div>
-      ) : null}
-
       {editing ? (
         <CustomerForm
           initial={customer}
@@ -577,7 +601,12 @@ export default function CustomerDetailPage() {
       ) : (
         <>
           <div className="space-y-3 pb-4">
-            <CustomerBrief customer={customer} showPhoneHint variant="detail" />
+            <CustomerBrief
+              customer={customer}
+              showPhoneHint
+              variant="detail"
+              topLabels={editing ? null : topLabels}
+            />
 
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 px-1">

@@ -18,7 +18,8 @@ import {
   formatPhone,
 } from "@/lib/format";
 import { Card } from "@/components/ui/Card";
-import { PhoneLink } from "@/components/PhoneLink";
+import { detailBudgetText } from "@/lib/customerDetailFormat";
+import { PhoneHandsetIcon, PhoneLink } from "@/components/PhoneLink";
 import { dealTypeBarClass, dealTypeTextClass } from "@/components/ListEdgeChips";
 import { CustomerPreferredLocationBlock } from "@/components/CustomerPreferredLocationBlock";
 import { preferredLocationRows } from "@/lib/preferredLocation";
@@ -147,12 +148,15 @@ export function CustomerBrief({
   /** 사이트내 공유 매칭 — 고객명·번호 대신 등록 부동산 연락처 */
   matchPartnerPreview = false,
   variant = "default",
+  topLabels,
 }: {
   customer: Customer;
   showPhoneHint?: boolean;
   matchPartnerPreview?: boolean;
   /** detail=고객 상세 전용(이름·번호 최상단, 금액 우측 정렬). 기본·미리보기는 기존 그대로 */
   variant?: "default" | "detail";
+  /** detail 전용 — 첫 카드 윗선에 걸치는 이름표(매칭 수·공유). 없으면 표시하지 않음 */
+  topLabels?: ReactNode;
 }) {
   const roomNorm = normalizeRoomType(customer.roomType) ?? customer.roomType;
   const showRoomBath = needsRoomBathCounts(roomNorm);
@@ -181,55 +185,64 @@ export function CustomerBrief({
     const labelClass = "shrink-0 text-[12px] font-bold text-gray-400";
     const valueClass =
       "min-w-0 text-right text-[14px] font-extrabold leading-snug tracking-tight text-gray-900";
+    const dealTint =
+      dealLabel === "월세"
+        ? { bg: "#E3EEF7", fg: "#2F6F9F" }
+        : dealLabel === "전세"
+          ? { bg: "#DFF1EE", fg: "#2D7A6E" }
+          : dealLabel === "매매"
+            ? { bg: "#ECE9F7", fg: "#6458A8" }
+            : { bg: "#F1F5F9", fg: "#475569" };
     return (
-      <div className="space-y-3 rounded-[14px] bg-white p-4 shadow-sm ring-1 ring-sky-100">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <p
-            data-testid="customer-detail-name"
-            className="min-w-0 break-words text-[20px] font-extrabold leading-snug tracking-tight text-gray-900"
-          >
-            {customer.name.trim() || "이름 미입력"}
-          </p>
-          {hasPhone ? (
-            <PhoneLink
-              phone={customer.phone}
-              showIcon={false}
-              className="!inline-flex !min-h-[44px] !shrink-0 !items-center !rounded-xl !border-2 !border-[#0E7490] !px-4 !text-[17px] !font-extrabold !text-[#0E7490] tabular-nums"
+      <div className="space-y-3 pt-3">
+        <div className="relative rounded-[14px] bg-white p-4 pt-5 shadow-sm ring-1 ring-sky-100">
+          {topLabels ? (
+            <div className="absolute inset-x-3 top-[-11px] z-[2] flex items-center justify-between gap-2">
+              {topLabels}
+            </div>
+          ) : null}
+          <div className="mb-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <p
+              data-testid="customer-detail-name"
+              className="min-w-0 break-words text-[20px] font-extrabold leading-snug tracking-tight text-gray-900"
             >
-              {formatPhone(customer.phone)}
-            </PhoneLink>
-          ) : (
-            <span className="shrink-0 text-[13px] font-semibold text-gray-400">
-              전화번호 미입력
+              {customer.name.trim() || "이름 미입력"}
+            </p>
+            <span className="rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-500">
+              고객
             </span>
+          </div>
+          {hasPhone ? (
+            <>
+              <PhoneLink
+                phone={customer.phone}
+                showIcon={false}
+                className="!flex !min-h-[48px] !w-full !items-center !justify-center !gap-2 !rounded-xl !border-[1.5px] !border-[#0E7490] !bg-white !px-3.5 !text-[19px] !font-extrabold !text-[#0E7490] tabular-nums active:!bg-[#ECFEFF]"
+              >
+                <PhoneHandsetIcon className="h-5 w-5" />
+                <span>{formatPhone(customer.phone)}</span>
+              </PhoneLink>
+              <p className="mt-1 text-center text-[12px] text-slate-400">번호를 누르면 바로 전화</p>
+            </>
+          ) : (
+            <p className="text-center text-[13px] font-semibold text-gray-400">전화번호 미입력</p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {dealLabel ? (
-            <span
-              className="rounded-md px-2.5 py-1 text-[15px] font-extrabold leading-none text-white"
-              style={{
-                backgroundColor:
-                  dealLabel === "월세"
-                    ? "#2F6F9F"
-                    : dealLabel === "전세"
-                      ? "#2D7A6E"
-                      : dealLabel === "매매"
-                        ? "#6458A8"
-                        : "#64748B",
-              }}
-            >
-              {dealLabel}
-            </span>
-          ) : null}
-          <span className="break-words text-[16px] font-bold text-gray-700">{typeText}</span>
-        </div>
 
+        <div className="space-y-3 rounded-[14px] bg-white p-4 shadow-sm ring-1 ring-sky-100">
         <div className="space-y-2" data-testid="customer-brief-meta">
-          <div className={rowClass} data-testid="customer-brief-amount">
-            <p className={labelClass}>금액</p>
-            <p className="min-w-0 whitespace-nowrap text-right text-[clamp(15px,4.8vw,18px)] font-extrabold leading-snug tracking-tight text-gray-900">
-              {getCustomerBudgetLabel(customer)}
+          <div
+            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
+            data-testid="customer-brief-amount"
+          >
+            <span
+              className="rounded-lg px-2.5 py-1.5 text-[15px] font-extrabold leading-none"
+              style={{ backgroundColor: dealTint.bg, color: dealTint.fg }}
+            >
+              {[dealLabel, typeText].filter(Boolean).join(" · ")}
+            </span>
+            <p className="ml-auto max-w-full break-words text-right text-[clamp(17px,5.6vw,24px)] font-extrabold leading-tight tracking-tight text-gray-900">
+              {detailBudgetText(customer)}
             </p>
           </div>
           {preferredRows.length > 0 ? (
@@ -308,6 +321,7 @@ export function CustomerBrief({
           <p className="mt-1 whitespace-pre-wrap break-words text-[14px] font-medium leading-relaxed text-gray-800">
             {customer.notes?.trim() || "-"}
           </p>
+        </div>
         </div>
       </div>
     );
