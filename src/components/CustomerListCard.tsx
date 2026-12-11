@@ -326,17 +326,6 @@ export function CustomerListCard({
                     {`선호지역: ${preferredLabel}`}
                   </p>
                 ) : null}
-                {moveInLabel ? (
-                  <p
-                    className={[
-                      "truncate text-[13px] font-semibold leading-snug",
-                      preferredLabel ? "mt-0.5" : "",
-                      done ? "text-gray-400" : "text-gray-600",
-                    ].join(" ")}
-                  >
-                    {moveInLabel}
-                  </p>
-                ) : null}
               </div>
               <div className="flex shrink-0 flex-col items-end gap-0">
                 {phone ? (
@@ -358,18 +347,29 @@ export function CustomerListCard({
                 ) : (
                   <span className="text-[12px] font-medium text-gray-400">전화번호 미입력</span>
                 )}
-                {showMeta ? (
-                  <p
-                    data-testid="customer-card-meta"
-                    className="flex max-w-[9rem] items-center justify-end gap-1 text-[9px] leading-none text-[#B3BDCA]"
-                  >
-                    {saved ? <span className="shrink-0">{saved}</span> : null}
-                    {saved && listSharer ? <span className="shrink-0">·</span> : null}
-                    {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
-                  </p>
-                ) : null}
               </div>
             </div>
+            {moveInLabel ? (
+              <p
+                className={[
+                  "break-words text-[13px] font-semibold leading-snug",
+                  "mt-0.5",
+                  done ? "text-gray-400" : "text-gray-600",
+                ].join(" ")}
+              >
+                {moveInLabel}
+              </p>
+            ) : null}
+            {showMeta ? (
+              <p
+                data-testid="customer-card-meta"
+                className="mt-0.5 flex w-full items-center justify-end gap-1 text-[10px] leading-none text-[#B3BDCA]"
+              >
+                {saved ? <span className="shrink-0">{saved}</span> : null}
+                {saved && listSharer ? <span className="shrink-0">·</span> : null}
+                {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
+              </p>
+            ) : null}
           </article>
         )}
       </div>

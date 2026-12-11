@@ -9,9 +9,7 @@ import { CustomerForm } from "@/components/CustomerForm";
 import { CustomerBrief } from "@/components/CustomerBrief";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
-import {
-  TeamShareButton,
-} from "@/components/SiteShareUi";
+import { ListShareChips } from "@/components/ListShareChips";
 import {
   MatchExcludeUndoToast,
   MatchingPropertiesSection,
@@ -26,7 +24,6 @@ import {
   type ShareChoice,
 } from "@/components/NetworkShareConfirmModal";
 import { useHasTeam } from "@/hooks/useHasTeam";
-import { NetworkShareButton } from "@/components/NetworkShareButton";
 import { deleteBlockReason, listShareRights } from "@/lib/networkShare";
 import {
   confirmForeignTeamDelete,
@@ -68,6 +65,7 @@ import { NetworkMatchList, useNetworkCardController } from "@/components/Network
 import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import {
   getTeamAlertsSnapshot,
+  isShareUnseen,
   pickEarlierUnseenMatchPropertyId,
 } from "@/lib/teamAlerts";
 import { fetchWorkspaceStatus } from "@/lib/workspace";
@@ -502,21 +500,19 @@ export default function CustomerDetailPage() {
     customer.contractCompleted !== true;
 
   return (
-    <main>
+    <main
+      className={
+        editing
+          ? undefined
+          : "-mx-4 min-h-screen bg-gradient-to-b from-[#E0F2FE] to-[#F8FAFC] px-4 pb-2"
+      }
+    >
       <PageHeader
         title={editing ? "고객 정보 수정" : "고객 정보"}
         titlePlacement="below"
         backHref="/customers"
         right={
           <>
-            {showTeamShare ? (
-              <TeamShareButton
-                active={customer.workspaceShared === true}
-                disabled={shareBusy}
-                locked={isForeign}
-                onToggle={() => void toggleTeamShare()}
-              />
-            ) : null}
             <DetailHeaderButton
               tone={editing ? "cancel" : "edit"}
               onClick={() => {
@@ -539,12 +535,21 @@ export default function CustomerDetailPage() {
         }
       />
 
-      {!editing && shareRights.canToggleShare ? (
-        <div className="mb-2 flex justify-end gap-2 px-1">
-          <NetworkShareButton
-            active={customer.networkShared === true}
+      {!editing && (showTeamShare || shareRights.canToggleShare) ? (
+        <div className="mb-2 flex justify-end px-1">
+          <ListShareChips
+            networkShared={customer.networkShared === true}
+            teamShared={customer.workspaceShared === true}
+            done={customer.contractCompleted === true}
             disabled={shareBusy}
-            onToggle={() => void toggleNetworkShare()}
+            foreign={isForeign}
+            showTeam={showTeamShare}
+            canToggle={shareRights.canToggleShare}
+            onToggleNetwork={() => void toggleNetworkShare()}
+            onToggleTeam={() => void toggleTeamShare()}
+            variant="label"
+            teamNew={isShareUnseen("customers", customer.id)}
+            foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
           />
         </div>
       ) : null}
@@ -572,7 +577,7 @@ export default function CustomerDetailPage() {
       ) : (
         <>
           <div className="space-y-3 pb-4">
-            <CustomerBrief customer={customer} showPhoneHint />
+            <CustomerBrief customer={customer} showPhoneHint variant="detail" />
 
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 px-1">
@@ -597,6 +602,7 @@ export default function CustomerDetailPage() {
                   partnerIds={new Set(alertExtra.partner ? [alertExtra.item.id] : [])}
                   customerId={customer.id}
                   emptyText=""
+                  variant="customer-detail"
                   onOpenMatch={markSeen}
                   availableIds={availableIds}
                   onVerify={verifyCard}
@@ -610,6 +616,7 @@ export default function CustomerDetailPage() {
                   partnerIds={split.partnerIds}
                   customerId={customer.id}
                   emptyText=""
+                  variant="customer-detail"
                   onOpenMatch={markSeen}
                   availableIds={availableIds}
                   onVerify={verifyCard}
@@ -623,6 +630,8 @@ export default function CustomerDetailPage() {
                   items={external.fresh}
                   status="ready"
                   emptyText=""
+                  variant="customer-detail"
+                  freshGroup
                   onOpenCard={externalCards.openCard}
                   onRequestExclude={externalCards.requestExclude}
                 />
@@ -633,6 +642,7 @@ export default function CustomerDetailPage() {
                 items={split.own}
                 customerId={customer.id}
                 emptyText="조건에 맞는 내 매물이 없습니다."
+                variant="customer-detail"
                 onOpenMatch={markSeen}
                 availableIds={availableIds}
                 onVerify={verifyCard}
@@ -646,6 +656,7 @@ export default function CustomerDetailPage() {
                   items={external.items}
                   status={external.status}
                   emptyText="조건에 맞는 현장동선내 공유 매물이 없습니다."
+                  variant="customer-detail"
                   notice={externalCards.notice}
                   onOpenCard={externalCards.openCard}
                   onRequestExclude={externalCards.requestExclude}

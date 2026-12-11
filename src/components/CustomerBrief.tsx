@@ -146,10 +146,13 @@ export function CustomerBrief({
   showPhoneHint = false,
   /** 사이트내 공유 매칭 — 고객명·번호 대신 등록 부동산 연락처 */
   matchPartnerPreview = false,
+  variant = "default",
 }: {
   customer: Customer;
   showPhoneHint?: boolean;
   matchPartnerPreview?: boolean;
+  /** detail=고객 상세 전용(이름·번호 최상단, 금액 우측 정렬). 기본·미리보기는 기존 그대로 */
+  variant?: "default" | "detail";
 }) {
   const roomNorm = normalizeRoomType(customer.roomType) ?? customer.roomType;
   const showRoomBath = needsRoomBathCounts(roomNorm);
@@ -170,6 +173,145 @@ export function CustomerBrief({
   const dealLabel = customer.dealType?.trim() || "";
   const typeLabel = displayRoomType(customer.roomType, customer.buildingKind);
   const typeText = typeLabel && typeLabel !== "-" ? typeLabel : "유형";
+
+  if (variant === "detail" && !matchPartnerPreview) {
+    const hasPhone = Boolean(customer.phone?.trim());
+    const rowClass =
+      "flex min-h-[44px] items-center justify-between gap-3 rounded-xl bg-[#F8FAFC] px-3 py-2";
+    const labelClass = "shrink-0 text-[12px] font-bold text-gray-400";
+    const valueClass =
+      "min-w-0 text-right text-[14px] font-extrabold leading-snug tracking-tight text-gray-900";
+    return (
+      <div className="space-y-3 rounded-[14px] bg-white p-4 shadow-sm ring-1 ring-sky-100">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p
+            data-testid="customer-detail-name"
+            className="min-w-0 break-words text-[20px] font-extrabold leading-snug tracking-tight text-gray-900"
+          >
+            {customer.name.trim() || "이름 미입력"}
+          </p>
+          {hasPhone ? (
+            <PhoneLink
+              phone={customer.phone}
+              showIcon={false}
+              className="!inline-flex !min-h-[44px] !shrink-0 !items-center !rounded-xl !border-2 !border-[#0E7490] !px-4 !text-[17px] !font-extrabold !text-[#0E7490] tabular-nums"
+            >
+              {formatPhone(customer.phone)}
+            </PhoneLink>
+          ) : (
+            <span className="shrink-0 text-[13px] font-semibold text-gray-400">
+              전화번호 미입력
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {dealLabel ? (
+            <span
+              className="rounded-md px-2.5 py-1 text-[15px] font-extrabold leading-none text-white"
+              style={{
+                backgroundColor:
+                  dealLabel === "월세"
+                    ? "#2F6F9F"
+                    : dealLabel === "전세"
+                      ? "#2D7A6E"
+                      : dealLabel === "매매"
+                        ? "#6458A8"
+                        : "#64748B",
+              }}
+            >
+              {dealLabel}
+            </span>
+          ) : null}
+          <span className="break-words text-[16px] font-bold text-gray-700">{typeText}</span>
+        </div>
+
+        <div className="space-y-2" data-testid="customer-brief-meta">
+          <div className={rowClass} data-testid="customer-brief-amount">
+            <p className={labelClass}>금액</p>
+            <p className="min-w-0 whitespace-nowrap text-right text-[clamp(15px,4.8vw,18px)] font-extrabold leading-snug tracking-tight text-gray-900">
+              {getCustomerBudgetLabel(customer)}
+            </p>
+          </div>
+          {preferredRows.length > 0 ? (
+            <div
+              className="flex min-h-[44px] flex-col justify-center rounded-xl bg-[#F8FAFC] px-3 py-2"
+              data-testid="customer-brief-preferred"
+            >
+              <CustomerPreferredLocationBlock customer={customer} />
+            </div>
+          ) : null}
+          {customer.roomType === "토지" && customer.landCategory?.trim() ? (
+            <div className={rowClass} data-testid="customer-brief-land-category">
+              <p className={labelClass}>지목</p>
+              <p className={valueClass}>{customer.landCategory.trim()}</p>
+            </div>
+          ) : null}
+          {showRoomBath ? (
+            <div className={rowClass}>
+              <p className={labelClass}>방 · 화장실</p>
+              <p className={valueClass}>
+                방 {roomNorm === "투룸" ? 2 : customer.roomCount ?? "-"}개{" · "}
+                화장실 {customer.bathroomCount ?? 1}개
+              </p>
+            </div>
+          ) : null}
+          {customer.roomType !== "토지" ? (
+            <div className={rowClass} data-testid="customer-brief-movein">
+              <p className={labelClass}>입주희망</p>
+              <p className={valueClass}>{getCustomerMoveInLabel(customer) || "-"}</p>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {showLoanInsurancePet ? (
+            <StatusChip
+              label="대출"
+              value={customerNeedLabel(loanLabel)}
+              active={loanLabel !== "무" && loanLabel !== "-"}
+            />
+          ) : null}
+          {showLoanInsurancePet &&
+          needsJeonseInsurance(
+            customer.dealType,
+            customer.roomType,
+            insuranceDepositOf(customer.deposit, customer.depositTo)
+          ) ? (
+            <StatusChip
+              label="보증보험"
+              value={customerNeedLabel(insuranceLabel)}
+              active={insuranceLabel === "유"}
+            />
+          ) : null}
+          {showParking ? (
+            <StatusChip
+              label="주차"
+              value={customerNeedLabel(parkingLabel)}
+              active={
+                parkingLabel !== "무" &&
+                parkingLabel !== "-" &&
+                !parkingLabel.startsWith("무")
+              }
+            />
+          ) : null}
+          {showElevator ? (
+            <StatusChip
+              label="엘리베이터"
+              value={elevatorLabel}
+              active={elevatorLabel === "필요"}
+            />
+          ) : null}
+        </div>
+
+        <div className="rounded-xl bg-[#F8FAFC] px-3.5 py-3">
+          <p className="text-[12px] font-bold text-gray-400">메모</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-[14px] font-medium leading-relaxed text-gray-800">
+            {customer.notes?.trim() || "-"}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <Card className="space-y-0 !overflow-hidden !p-0">

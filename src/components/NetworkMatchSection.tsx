@@ -15,6 +15,8 @@ import {
 import type { NetworkMatchStatus } from "@/hooks/useNetworkMatches";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { createInquiry } from "@/lib/inquiryClient";
+import { DetailNetworkMatchCard } from "@/components/CustomerDetailMatchCard";
+import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 
 /**
  * 외부 협력업체 매칭 카드 — 공개 요약(공개 DTO)만 표시한다.
@@ -232,7 +234,13 @@ export function NetworkMatchList({
   extraNotice,
   onOpenCard,
   onRequestExclude,
+  variant = "default",
+  freshGroup = false,
 }: {
+  /** 고객 상세 전용 카드 표시(기본은 기존 요약 카드) */
+  variant?: "default" | "customer-detail";
+  /** 신규 매칭 그룹 여부(상세 카드의 새 매칭 표시) */
+  freshGroup?: boolean;
   kind: NetworkBaseKind;
   title: string;
   items: NetworkMatchItem[];
@@ -297,6 +305,28 @@ export function NetworkMatchList({
                 onSwipeLeft={() => onRequestExclude(item.publicId)}
                 onSwipeRight={() => onRequestExclude(item.publicId)}
               >
+                {variant === "customer-detail" && kind === "customer" ? (
+                  <div className="mb-1.5 text-left">
+                    <DetailNetworkMatchCard
+                      item={item as PublicNetworkProperty}
+                      isNew={freshGroup}
+                      right={
+                        <button
+                          type="button"
+                          aria-label="매칭에서 제외"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onRequestExclude(item.publicId);
+                          }}
+                          className="relative z-20 shrink-0 whitespace-nowrap rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500 shadow-sm transition-colors hover:bg-red-50 hover:text-red-500"
+                        >
+                          매칭에서 제외
+                        </button>
+                      }
+                    />
+                  </div>
+                ) : (
                 <Card className="!mb-1.5 !p-3 text-left">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -325,6 +355,7 @@ export function NetworkMatchList({
                     </button>
                   </div>
                 </Card>
+                )}
               </SwipeRevealRow>
             </div>
           );

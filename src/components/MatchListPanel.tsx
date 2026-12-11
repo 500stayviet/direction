@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PropertyBrief } from "@/components/PropertyBrief";
 import { CustomerBrief } from "@/components/CustomerBrief";
 import { PropertyListCard } from "@/components/PropertyListCard";
+import { DetailPropertyMatchCard } from "@/components/CustomerDetailMatchCard";
 import { CustomerListCard } from "@/components/CustomerListCard";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import type { CardCheck } from "@/lib/matchPoolFreshness";
@@ -137,12 +138,15 @@ export function MatchingPropertiesSection({
   onVerify,
   customerId,
   matchKind = "own",
+  variant = "default",
 }: {
   title: string;
   listHint?: string;
   titleRight?: React.ReactNode;
   items: ListedProperty[];
   emptyText: ReactNode;
+  /** 고객 상세 전용 카드 표시(기본은 기존 목록 카드) */
+  variant?: "default" | "customer-detail";
   /** 확인 후 이 고객·매물 쌍을 매칭에서 제외 */
   onExclude: (item: ListedProperty) => void;
   /** 카드를 열어 확인함(신규 매칭 → 일반 목록 이동) */
@@ -250,6 +254,16 @@ export function MatchingPropertiesSection({
                 showListAlerts={false}
                 inlineBadges={matchInlineBadge(kindOf(p.id), matchNew)}
                 right={<ExcludeButton onClick={() => setPendingExclude(p)} />}
+                customCard={
+                  variant === "customer-detail" ? (
+                    <DetailPropertyMatchCard
+                      property={p}
+                      partner={partner}
+                      isNew={matchNew}
+                      right={<ExcludeButton onClick={() => setPendingExclude(p)} />}
+                    />
+                  ) : undefined
+                }
                 renderCard={(card) => (
                   <SwipeRevealRow
                     onTap={() => void tryOpen(p)}

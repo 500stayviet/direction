@@ -72,6 +72,8 @@ interface PropertyListCardProps {
   inlineBadges?: ListCardBadge[];
   /** 현재 로그인 사용자 id. 넘기면 카드마다 세션을 다시 읽지 않음 */
   viewerId?: string;
+  /** 고객 상세 전용 카드 — 있으면 기본 카드 대신 렌더링(기본 사용처는 영향 없음) */
+  customCard?: ReactElement;
 }
 
 export function PropertyListCard({
@@ -87,6 +89,7 @@ export function PropertyListCard({
   showListAlerts = true,
   inlineBadges = [],
   viewerId,
+  customCard,
 }: PropertyListCardProps) {
   const saved = showSavedDate ? formatSavedDate(p.createdAt) : "";
   const moneyLabel = formatDepositRent(
@@ -295,8 +298,8 @@ export function PropertyListCard({
         className,
       ].join(" ")}
     >
-      <ListCardAlertBadges badges={badges} />
-      {renderCard(card)}
+      {customCard ? null : <ListCardAlertBadges badges={badges} />}
+      {renderCard(customCard ?? card)}
     </div>
   );
 }

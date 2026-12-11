@@ -63,6 +63,10 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
     );
 
     await expect(card.getByTestId("customer-card-meta")).toContainText("나");
+    // 등록일·등록자는 입주희망/선호지역 아래 별도 줄 — 전화 버튼 열과 겹치지 않는다
+    const metaBox = await card.getByTestId("customer-card-meta").boundingBox();
+    const phoneBox = await card.getByRole("link", { name: /^전화 걸기/ }).boundingBox();
+    expect(metaBox && phoneBox && metaBox.y >= phoneBox.y + phoneBox.height - 1).toBeTruthy();
     await expect(card.getByText(`디자인${user.username}`, { exact: true })).toHaveCount(0);
     await expect(card.getByTestId("customer-card-match-count")).toHaveText("매칭 0", { timeout: 30_000 });
     await expect(card.getByTestId("customer-card-new")).toHaveCount(0);
