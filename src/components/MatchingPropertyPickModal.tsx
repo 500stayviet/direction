@@ -39,13 +39,27 @@ export function MatchingPropertyPickModal({
     [customer, properties, viewerId]
   );
 
+  // 후보가 바뀌어(예: 다른 기기에서 숨김) 목록에서 사라진 매물은 선택에서도 뺀다
+  const candidateIds = useMemo(
+    () => new Set([...matches.own, ...matches.partner].map((p) => p.id)),
+    [matches]
+  );
+  const livePickedIds = useMemo(
+    () => pickedIds.filter((id) => candidateIds.has(id)),
+    [pickedIds, candidateIds]
+  );
+  useEffect(() => {
+    if (livePickedIds.length !== pickedIds.length) setPickedIds(livePickedIds);
+  }, [livePickedIds, pickedIds.length]);
+
   const orderOf = (id: string) => {
-    const i = pickedIds.indexOf(id);
+    const i = livePickedIds.indexOf(id);
     return i >= 0 ? i + 1 : 0;
   };
 
   const toggle = (id: string) => {
-    setPickedIds((prev) => {
+    setPickedIds((prevRaw) => {
+      const prev = prevRaw.filter((x) => candidateIds.has(x));
       if (prev.includes(id)) return prev.filter((x) => x !== id);
       if (prev.length >= MAX_SCHEDULE_PROPERTIES) return prev;
       return [...prev, id];
@@ -59,7 +73,7 @@ export function MatchingPropertyPickModal({
 
   const confirm = () => {
     const pool = [...matches.own, ...matches.partner];
-    const picked = pickedIds
+    const picked = livePickedIds
       .map((id) => pool.find((p) => p.id === id))
       .filter((p): p is ListedProperty => Boolean(p));
     setPickedIds([]);
@@ -170,10 +184,10 @@ export function MatchingPropertyPickModal({
         <Button
           type="button"
           fullWidth
-          disabled={pickedIds.length === 0}
+          disabled={livePickedIds.length === 0}
           onClick={confirm}
         >
-          선택완료{pickedIds.length > 0 ? ` ${pickedIds.length}건` : ""}
+          선택완료{livePickedIds.length > 0 ? ` ${livePickedIds.length}건` : ""}
         </Button>
       </div>
     </Modal>

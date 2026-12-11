@@ -279,6 +279,33 @@ export async function dispatchAllAlertsForUser(
   };
 }
 
+/** cron용 — 여러 수신자를 순서대로 처리. 매칭 풀 조회에 실패한 수신자는 건너뛰고 나머지는 계속한다 */
+export async function dispatchAllAlertsForUsers(
+  admin: ReturnType<typeof createAdminClient>,
+  userIds: string[],
+  origin: string
+): Promise<AlertDispatchStats & { skippedUsers: number }> {
+  const total = { sent: 0, skipped: 0, shareSent: 0, shareSkipped: 0, skippedUsers: 0 };
+  for (const userId of userIds) {
+    let result: AlertDispatchStats;
+    try {
+      result = await dispatchAllAlertsForUser(admin, userId, origin);
+    } catch (e) {
+      // 매칭 풀 조회 실패 — 이 사용자는 건너뛴다(발송 이력 정리도 하지 않는다)
+      if (e instanceof MatchPoolLoadError) {
+        total.skippedUsers += 1;
+        continue;
+      }
+      throw e;
+    }
+    total.sent += result.sent;
+    total.skipped += result.skipped;
+    total.shareSent += result.shareSent;
+    total.shareSkipped += result.shareSkipped;
+  }
+  return total;
+}
+
 /** 저장 직후 — 변경 entity와 관련된 매칭만 */
 export async function dispatchMatchAlertsForEntity(
   admin: ReturnType<typeof createAdminClient>,

@@ -1,9 +1,8 @@
-import { MatchPoolLoadError } from "@/lib/serverWorkspaceEntities";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import {
-  dispatchAllAlertsForUser,
+  dispatchAllAlertsForUsers,
   isWebPushConfigured,
 } from "@/lib/serverAlertDispatch";
 import { resolveOrigin } from "@/lib/webPushSend";
@@ -51,33 +50,16 @@ async function __GET_handler(request: Request) {
   }
 
   const userIds = [...new Set((subRows ?? []).map((r) => r.user_id as string))];
-  let totalSent = 0;
-  let totalSkipped = 0;
-  let totalShareSent = 0;
-  let totalShareSkipped = 0;
-
-  for (const userId of userIds) {
-    let result;
-    try {
-      result = await dispatchAllAlertsForUser(admin, userId, origin);
-    } catch (e) {
-      // 매칭 풀 조회 실패 — 이 사용자는 건너뛴다(발송 이력 정리도 하지 않는다)
-      if (e instanceof MatchPoolLoadError) continue;
-      throw e;
-    }
-    totalSent += result.sent;
-    totalSkipped += result.skipped;
-    totalShareSent += result.shareSent;
-    totalShareSkipped += result.shareSkipped;
-  }
+  const total = await dispatchAllAlertsForUsers(admin, userIds, origin);
 
   return NextResponse.json({
     ok: true,
     users: userIds.length,
-    sent: totalSent,
-    skipped: totalSkipped,
-    shareSent: totalShareSent,
-    shareSkipped: totalShareSkipped,
+    sent: total.sent,
+    skipped: total.skipped,
+    shareSent: total.shareSent,
+    shareSkipped: total.shareSkipped,
+    skippedUsers: total.skippedUsers,
   });
 }
 
