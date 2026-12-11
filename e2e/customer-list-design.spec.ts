@@ -115,7 +115,7 @@ for (const width of [320, 430]) {
       await expect(card).toBeVisible({ timeout: 30_000 });
 
       const moveIn = card.getByTestId("customer-card-move-in");
-      await expect(moveIn).toHaveText("2026년 12월 29일 ~ 2026년 12월 31일");
+      await expect(moveIn).toHaveText("입주 12월 29일 ~ 12월 31일");
       const moveInBox = await moveIn.boundingBox();
       // 선호지역은 전화와 폭 경쟁 없이 날짜·전화 줄 위에 전체 폭으로 있다
       const preferredBox = await card.getByTestId("customer-card-preferred").boundingBox();
@@ -133,18 +133,12 @@ for (const width of [320, 430]) {
       expect(phone && meta && meta.y >= phone.y + phone.height - 1).toBeTruthy();
       expect(phone && meta && meta.y - (phone.y + phone.height) < 12).toBeTruthy();
       // 메타는 하단 전체 폭 행(카드 콘텐츠 폭과 같다)
-      const padding = await card.locator("article").evaluate((el) => {
-        const cs = getComputedStyle(el);
-        return (
-          parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) +
-          parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)
-        );
-      });
-      expect(
-        meta && article && Math.abs(meta.width - (article.width - padding)) <= 2
-      ).toBeTruthy();
+      // 메타는 본문(68px 거래유형 블록 오른쪽) 전체 폭 행이고 카드 밖으로 나가지 않는다
+      expect(meta && article && meta.x >= article.x + 68 && meta.x + meta.width <= article.x + article.width).toBeTruthy();
       // 430px에서는 날짜가 한 줄(13px 글자 한 줄 높이)
       if (width === 430) expect(moveInBox && moveInBox.height < 24).toBeTruthy();
+      // 날짜에 연도가 없다
+      await expect(moveIn).not.toContainText("년");
       // 줄 수: 430px 한 줄, 320px는 한 줄 우선·불가하면 자연 줄바꿈(잘림 없이 전체 표시)
       const lines = await moveIn.evaluate((el) => {
         const r = document.createRange();

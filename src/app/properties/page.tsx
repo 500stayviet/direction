@@ -13,6 +13,7 @@ import { Modal } from "@/components/ui/Modal";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { PropertyListCard } from "@/components/PropertyListCard";
+import { usePropertyMatchCounts } from "@/hooks/usePropertyMatchCounts";
 import { ListSearchInput } from "@/components/CustomerSearchInput";
 import { consumeListSwipeNudge } from "@/lib/customerSwipeHint";
 import {
@@ -209,6 +210,7 @@ function PropertyListPageInner() {
   };
 
   const myId = peekCurrentUser()?.id;
+  const matchCounts = usePropertyMatchCounts(properties, myId);
 
   const confirmPending = async () => {
     if (!pending || !pendingProperty || pendingBusy) return;
@@ -268,6 +270,9 @@ function PropertyListPageInner() {
           <PropertyListCard
             property={p}
             viewerId={myId}
+            variant="list"
+            matchCount={matchCounts.get(p.id)}
+            onOpen={() => openProperty(p)}
             right={
               showTeamChip || rights.canToggleShare ? (
                 <ListShareChips
@@ -280,6 +285,8 @@ function PropertyListPageInner() {
                   canToggle={rights.canToggleShare}
                   onToggleNetwork={() => void actions.toggleNetwork(p)}
                   onToggleTeam={() => void actions.toggleTeam(p)}
+                  variant="label"
+                  teamNew={isShareUnseen("properties", p.id)}
                 />
               ) : null
             }

@@ -738,6 +738,66 @@ export async function loadCustomerExternalMatchIds(
   return out;
 }
 
+export const MAX_COUNT_PROPERTIES = 200;
+
+export type PropertyMatchCountRequest = { id: string; filter?: MatchAmountFilter | null };
+
+/**
+ * 매물별 외부 유효 공개 ID 목록 — 고객 쪽(`loadCustomerExternalMatchIds`)과 같은 기준으로 계산한다.
+ * 본인 소유·미삭제·미완료가 아닌 매물은 결과 맵에서 빠진다. 후보 고객은 한 번만 읽고 상대 원본 ID·연락처는 돌려주지 않는다.
+ */
+export async function loadPropertyExternalMatchIds(
+  admin: Admin,
+  viewerUserId: string,
+  requests: readonly PropertyMatchCountRequest[]
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const ids = [...new Set(requests.map((r) => r.id))];
+  if (ids.length === 0) return out;
+  if (ids.length > MAX_COUNT_PROPERTIES) throw new NetworkMatchLoadError();
+  const secret = networkMatchSecret();
+  const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
+
+  const bases: NetworkRow<ListedProperty>[] = [];
+  const { data, error } = await admin
+    .from("listed_properties")
+    .select(COLS)
+    .eq("user_id", viewerUserId)
+    .is("deleted_at", null)
+    .in("id", ids);
+  if (error || !data) throw new NetworkMatchLoadError();
+  for (const raw of data as unknown[]) {
+    const row = normalizeRow<ListedProperty>(raw);
+    if (isOwnedBase(row, viewerUserId)) bases.push(row);
+  }
+  if (bases.length === 0) return out;
+
+  const candidateCustomers = await loadCandidates<Customer>(
+    admin,
+    "customers",
+    viewerUserId,
+    MAX_ALERT_CANDIDATE_ROWS
+  );
+  if (bases.length * candidateCustomers.length > MAX_COUNT_COMPARISONS) {
+    throw new NetworkMatchLoadError();
+  }
+  const filterById = new Map(requests.map((r) => [r.id, r.filter ?? null] as const));
+  for (const row of bases) {
+    const result = buildNetworkMatches({
+      base: { kind: "property", row },
+      viewerUserId,
+      viewerWorkspaceId,
+      candidateCustomers,
+      candidateProperties: [],
+      manualFilter: filterById.get(row.id) ?? null,
+      agencies: new Map(),
+      secret,
+    });
+    out.set(row.id, result.matches.map((m) => m.publicId));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // 알림용 스냅샷 (8-8) — 본인 진행 기록 전체 × 외부 협업 후보를 종류별로 한 번씩 조회한다
 // ---------------------------------------------------------------------------

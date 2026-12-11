@@ -60,4 +60,43 @@ describe("preferredLocation", () => {
       []
     );
   });
+
+  it("옵션을 켜면 한 구의 동을 모두 골랐을 때만 '전체'로 줄인다", async () => {
+    const { SEOUL_DONG_BY_GU } = await import("./seoulRegions.ts");
+    const all = SEOUL_DONG_BY_GU["강동구"].map((d) => `강동구|${d}`);
+    const opt = { collapseFullGu: true };
+    assert.equal(
+      formatPreferredLocationLabel({ preferredGus: ["강동구"], preferredDongs: all }, opt),
+      "강동구  ·  전체"
+    );
+    // 옵션이 없으면 기존처럼 동을 나열한다
+    assert.notEqual(
+      formatPreferredLocationLabel({ preferredGus: ["강동구"], preferredDongs: all }),
+      "강동구  ·  전체"
+    );
+    // 일부 동만이면 나열
+    assert.equal(
+      formatPreferredLocationLabel(
+        { preferredGus: ["강동구"], preferredDongs: ["강동구|성내동", "강동구|천호동"] },
+        opt
+      ),
+      "강동구  ·  성내동, 천호동"
+    );
+    // 알 수 없는 구는 폴백
+    assert.equal(
+      formatPreferredLocationLabel({ preferredGus: ["가나구"], preferredDongs: ["가나구|다동"] }, opt),
+      "가나구  ·  다동"
+    );
+    // 한 구 전체 + 다른 구 일부
+    assert.equal(
+      formatPreferredLocationLabel(
+        {
+          preferredGus: ["강동구", "노원구"],
+          preferredDongs: [...all, "노원구|상계동"],
+        },
+        opt
+      ),
+      "강동구  ·  전체 · 노원구  ·  상계동"
+    );
+  });
 });

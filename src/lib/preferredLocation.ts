@@ -1,5 +1,7 @@
 /** 선호지역 구·동 인코딩/표시 (UI 비의존) */
 
+import { SEOUL_DONG_BY_GU } from "@/lib/seoulRegions";
+
 const SEP = "|";
 
 export function encodePreferredDong(gu: string, dong: string) {
@@ -61,10 +63,26 @@ export function completedPreferredGus(
   return ordered;
 }
 
-export function preferredLocationRows(customer: {
-  preferredGus?: string[];
-  preferredDongs?: string[] | string;
-}): { gu: string; dongsLabel: string }[] {
+export interface PreferredLocationOptions {
+  /** true면 한 구의 동을 모두 골랐을 때 동 나열 대신 '전체'로 표시(표시 전용) */
+  collapseFullGu?: boolean;
+}
+
+/** 서울 기준 동 목록과 저장된 동 집합이 정확히 같을 때만 true */
+function isWholeGu(gu: string, dongs: string[]): boolean {
+  const all = SEOUL_DONG_BY_GU[gu];
+  if (!all || all.length === 0) return false;
+  const set = new Set(dongs);
+  return set.size === all.length && all.every((d) => set.has(d));
+}
+
+export function preferredLocationRows(
+  customer: {
+    preferredGus?: string[];
+    preferredDongs?: string[] | string;
+  },
+  options?: PreferredLocationOptions
+): { gu: string; dongsLabel: string }[] {
   const raw = customer.preferredDongs;
   const dongs = Array.isArray(raw)
     ? raw.map((x) => String(x ?? "").trim()).filter(Boolean)
@@ -84,15 +102,21 @@ export function preferredLocationRows(customer: {
 
   return gus.map((gu) => ({
     gu,
-    dongsLabel: (byGu[gu] ?? []).join(", "),
+    dongsLabel:
+      options?.collapseFullGu && isWholeGu(gu, byGu[gu] ?? [])
+        ? "전체"
+        : (byGu[gu] ?? []).join(", "),
   }));
 }
 
-export function formatPreferredLocationLabel(customer: {
-  preferredGus?: string[];
-  preferredDongs?: string[] | string;
-}): string {
-  return preferredLocationRows(customer)
+export function formatPreferredLocationLabel(
+  customer: {
+    preferredGus?: string[];
+    preferredDongs?: string[] | string;
+  },
+  options?: PreferredLocationOptions
+): string {
+  return preferredLocationRows(customer, options)
     .map((row) =>
       row.dongsLabel ? `${row.gu}  ·  ${row.dongsLabel}` : row.gu
     )

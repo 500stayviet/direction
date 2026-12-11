@@ -321,6 +321,82 @@ export function getCustomerBudgetLinesCompact(customer: {
   return [`보증금 ${trim(amount)}`, `월 ${trim(rent)}`];
 }
 
+/** 목록 카드 금액 조각 — label 은 작은 글씨, value 는 숫자 */
+export interface ListBudgetPart {
+  label: string;
+  value: string;
+}
+
+/** 목록 전용: 숫자에 붙은 '원' 제거 (예: 5000만원~1억 → 5000만~1억) */
+function stripWonSuffix(text: string): string {
+  return text.replace(/(\d|만|억)원/g, "$1");
+}
+
+/** 목록 전용 한 항목 — 단일/범위 판정·역순 정렬·'원' 제거 */
+function listAmount(
+  from: number | undefined,
+  to: number | undefined,
+  single: boolean | undefined
+): string | null {
+  if (typeof from !== "number" || !Number.isFinite(from)) {
+    // 시작 없이 끝만 저장된 경우에도 있는 금액을 보여 준다
+    if (typeof to === "number" && Number.isFinite(to) && to > 0) {
+      return stripWonSuffix(formatManReadable(to).replace(/\s+/g, "")) || String(to);
+    }
+    return null;
+  }
+  const text = (n: number) =>
+    stripWonSuffix(formatManReadable(n).replace(/\s+/g, "")) || String(n);
+  const isRange =
+    single !== true &&
+    typeof to === "number" &&
+    Number.isFinite(to) &&
+    to > 0 &&
+    to !== from;
+  if (!isRange) return text(from);
+  const lo = Math.min(from, to as number);
+  const hi = Math.max(from, to as number);
+  return `${text(lo)}~${text(hi)}`;
+}
+
+/**
+ * 고객 목록 카드 전용 금액 조각. 월세=[보증금, 월], 전세=[보증금], 매매=[매매가].
+ * 한쪽 항목만 있으면 있는 것만, 구조화 금액이 없으면 예전 budget 문자열을 라벨 없는 한 조각으로 돌려준다.
+ */
+export function getCustomerBudgetListParts(customer: {
+  dealType: string;
+  deposit?: number;
+  depositTo?: number;
+  depositSingle?: boolean;
+  monthlyRent?: number;
+  monthlyRentTo?: number;
+  monthlyRentSingle?: boolean;
+  budget?: string;
+}): ListBudgetPart[] {
+  const hasStructured =
+    typeof customer.deposit === "number" ||
+    typeof customer.monthlyRent === "number" ||
+    typeof customer.depositTo === "number" ||
+    typeof customer.monthlyRentTo === "number";
+  if (!hasStructured) {
+    const b = customer.budget?.trim();
+    return b && b !== "-" ? [{ label: "", value: stripWonSuffix(b) }] : [];
+  }
+  const parts: ListBudgetPart[] = [];
+  const deposit = listAmount(customer.deposit, customer.depositTo, customer.depositSingle);
+  const first = customer.dealType === "매매" ? "매매가" : "보증금";
+  if (deposit) parts.push({ label: first, value: deposit });
+  if (customer.dealType === "월세") {
+    const rent = listAmount(
+      customer.monthlyRent,
+      customer.monthlyRentTo,
+      customer.monthlyRentSingle
+    );
+    if (rent) parts.push({ label: "월", value: rent });
+  }
+  return parts;
+}
+
 /** 예전 budget 문자열만 있는 고객 데이터 호환 */
 export function getCustomerBudgetLabel(customer: {
   dealType: string;
@@ -377,6 +453,34 @@ export function formatMoveInRange(
   if (from) return `${shortDate(from)} ~`;
   if (to) return `~ ${shortDate(to)}`;
   return fallback || "-";
+}
+
+/** 목록 카드 전용 날짜 — 연도 없이 `12월 20일` (해가 바뀌어도 생략) */
+function shortDateNoYear(iso?: string): string {
+  if (!iso) return "";
+  return stripYearText(iso);
+}
+
+/** ISO(YYYY-MM-DD) 또는 '2026년 12월 20일' 형태에서 연도만 걷어낸다. 그 밖의 문구는 그대로 둔다 */
+function stripYearText(text: string): string {
+  const iso = text.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) return `${Number(iso[2])}월 ${Number(iso[3])}일`;
+  return text.replace(/\d{4}\s*년\s*(?=\d{1,2}\s*월)/g, "");
+}
+
+/** 목록 카드 전용 입주 기간 (연도 생략). 기본 formatMoveInRange 는 그대로 둔다 */
+export function formatMoveInRangeNoYear(
+  from?: string,
+  to?: string,
+  fallback?: string
+): string {
+  if (from && to) {
+    if (from === to) return shortDateNoYear(from);
+    return `${shortDateNoYear(from)} ~ ${shortDateNoYear(to)}`;
+  }
+  if (from) return `${shortDateNoYear(from)} ~`;
+  if (to) return `~ ${shortDateNoYear(to)}`;
+  return fallback ? stripYearText(fallback) : "-";
 }
 
 export function getPropertyMoveInLabel(property: {
@@ -451,6 +555,24 @@ export function getCustomerMoveInLabel(customer: {
     return "비입주";
   }
   return formatMoveInRange(
+    customer.moveInFrom,
+    customer.moveInTo,
+    customer.moveInDate
+  );
+}
+
+/** 고객 목록 카드 전용 — 연도 없는 입주 기간 */
+export function getCustomerMoveInListLabel(customer: {
+  dealType?: string;
+  nonOccupancy?: boolean;
+  moveInFrom?: string;
+  moveInTo?: string;
+  moveInDate?: string;
+}): string {
+  if (customer.dealType === "매매" && customer.nonOccupancy) {
+    return "비입주";
+  }
+  return formatMoveInRangeNoYear(
     customer.moveInFrom,
     customer.moveInTo,
     customer.moveInDate

@@ -1340,3 +1340,64 @@
 **⑧ Claude 로컬 E2E 보강 결과 (2026-12-12, Codex 재확인 필요):** ⑦ 지적(확인 목록 없는 고객 삭제 RPC가 미확인 연결 일정을 삭제)을 수정: 039 는 `p_expected_linked_ids` 가 NULL 이면 DE004 로 거부, storage.deleteCustomer 는 목록이 없으면 현재 본인 연결 일정 id 로 채워 전달. 단위 정적 테스트 4/4, RPC 시나리오 11/11(확인 목록 없이 고객 삭제 거부 포함).
 - 신규 `e2e/permanent-delete-more.spec.ts`(+helpers insertSharedProperty workspaceId null 허용). 로컬 Docker Supabase, `.env*` 없는 격리 복사본, 포트 3100 프로덕션 빌드에서 permanent-delete 2건 + 신규 6건 + 회귀 5건 = 13/13 통과: 매물 상세 삭제(취소 유지/확인 삭제/로그 1건), 일정 상세(비공유 삭제·공유 중 차단·공유 일정 보존), 고객 목록 스와이프 경고→취소→확인, **다른 기기(두 번째 브라우저 컨텍스트) 목록 새로고침 없이 삭제 반영(Realtime DELETE)**, 관리자 GET 영구삭제 행(kind=permanent, restorable=false, payload·이름·전화 미노출)·POST kind permanent 400·복원 시도 후 원본 없음, 경고 모달 320/430px 기본 초점=취소·Enter/ESC=취소·화면 안 표시.
 - 남은 미검증: 타인 팀공유 항목의 목록 스와이프 숨김(기존 team-member-edit-hide 상세 흐름만 통과), 매물 목록 스와이프(고객과 동일 구현), 관리자 화면 UI 렌더(API만 검증), 로컬 전용 npm 실행·cleanup 스크립트 지원 미추가. 검증 후 로컬 DB 테스트 데이터 전부 정리, 격리 복사본·서버 종료. 운영 DB/배포/커밋/푸시 없음.
+
+## DESIGN-7-LIST-CARD — 고객·매물 목록 카드 개편 (디자인 검토 완료 · 구현 승인 대기)
+
+### ① 작업 개요
+
+- 고객 목록과 매물 목록을 고객 상세 매칭 카드의 68px 거래유형 블록과 오른쪽 본문 구조로 개편한다.
+- 고객 목록부터 적용하고, 고객 상세에는 선호지역의 ‘전체’ 표시만 추가한다. 이어서 매물 목록 전용 variant를 적용한다.
+
+### ② 범위와 정확한 파일
+
+- 7A 고객 카드와 표시 포맷 — `src/components/CustomerListCard.tsx`, `src/app/customers/page.tsx`, `src/lib/format.ts`, `src/lib/preferredLocation.ts`, `src/components/CustomerBrief.tsx`.
+- 7B 매물 카드 — `src/components/PropertyListCard.tsx`, `src/app/properties/page.tsx`. 7A의 목록 포맷을 재사용한다.
+- 총수 집계 — `src/hooks/useCustomerMatchCounts.ts`의 기존 경로를 기준으로 새 `src/hooks/usePropertyMatchCounts.ts`와 `src/lib/propertyMatchCounts.ts`를 추가한다. 외부 매칭 일괄 조회는 새 `src/app/api/property-match-counts/route.ts` 및 기존 `src/lib/publicNetworkMatch.ts`, `src/lib/networkMatchClient.ts`에 구현한다. 참조는 `src/app/api/customer-match-counts/route.ts`, `src/app/api/network-matches/route.ts`, `src/app/properties/[id]/page.tsx`, `src/lib/matchDisplay.ts`, `src/hooks/useMatchPool.ts`다. 집계 단위 검증은 새 `src/lib/propertyMatchCounts.test.ts`와 기존 `src/lib/publicNetworkMatch.test.ts`, `src/lib/networkMatchClient.test.ts`에 추가한다.
+- 검증 파일 — `src/lib/formatManReadable.test.ts`, `src/lib/preferredLocation.test.ts`, `e2e/customer-list-design.spec.ts`, `e2e/customer-preferred-location.spec.ts`, 새 `e2e/property-list-design.spec.ts`.
+- 참조 및 영향 점검 — `src/components/CustomerDetailMatchCard.tsx`, `src/lib/customerDetailFormat.ts`(색상·핵심정보), `src/lib/seoulRegions.ts`(서울 동 지도·주소), `src/components/SwipeRevealRow.tsx`, `src/components/ListShareChips.tsx`, `src/components/ListCardAlertBadges.tsx`, `src/components/CustomerPreferredLocationBlock.tsx`. 공유 컴포넌트와 서울 기준 데이터 수정은 범위 밖이다.
+
+### ③ 파일별 변경과 실행 순서
+
+**7A. 고객 목록과 고객 상세 선호지역**
+
+- `CustomerListCard.tsx`의 기존 `variant="list"`에만 왼쪽 68px 고정 블록(월세 #2F6F9F, 전세 #2D7A6E, 매매 #6458A8, 기본 #64748B)과 오른쪽 `min-w-0` 본문을 적용한다. 거래유형과 방종류는 실제 텍스트로 읽을 수 있게 한다. 긴 방종류는 블록 내부에서 줄바꿈한다. 본문은 금액 → 선호지역 → 입주 → 메타 순이며, 선호지역과 입주는 12.5px/600이다. 전화는 본문 오른쪽 아래에 40px 외형과 44×44px 이상 링크 면적을 확보한다. 날짜·전화는 아래쪽 그리드에 공간을 배정하고 메타는 본문 하단 오른쪽에 둔다. 전화 없음 안내도 본문을 덮지 않도록 배치한다. 금액은 전화 열과 폭을 공유하지 않는다.
+- 활성 카드에서 왼쪽 12px·위 -11px에 새 매칭과 독립적인 총수, 오른쪽 12px·위 -11px에 공유 칩을 배치한다. `customers/page.tsx`의 현재 `space-y-px`와 카드의 7px 상단 여유를 조정해 첫 카드, 연속 카드, 완료 구분선에 최소 11px의 돌출 공간과 별도 간격을 확보한다. 기존처럼 칩을 `renderCard` 바깥에 두어 스와이프의 `overflow-hidden`에 잘리지 않게 하고, 실제 공유 버튼만 포인터 이벤트를 받게 한다. 행 단위로 쌓임 순서를 제한하고 스와이프 중 고정된 칩과 이동하는 카드·노출 액션의 겹침을 확인한다. 공통 SwipeRevealRow의 클리핑, 탭·드래그 경계와 삭제/숨김/계약완료·복구 콜백을 유지한다.
+- 완료 카드는 회색 유형 블록과 일반 계약완료 텍스트를 사용한다. 확정된 매칭 총수는 유지하고, 새 매칭 알림·공유 슬롯·전화·`EndedBadge`는 숨긴다. 상세 열기·스와이프 복구/삭제/숨김은 유지한다.
+- `format.ts`에 목록 전용 구조화 금액 포맷을 추가한다. 보증금/매가 시작·끝은 `deposit`/`depositTo`, 월세는 `monthlyRent`/`monthlyRentTo`다. 명시적 단일 플래그 true는 시작을 우선하고, false 또는 플래그가 없는 기존 데이터는 양쪽이 유한한 유효 금액이며 끝이 양수이고 시작과 다를 때 범위로 본다. 역순 저장값은 표시할 때만 작은 값부터 정렬한다. 동일 끝값·0 끝값은 기존 단일 처리 관례를 유지한다. 한쪽만 있으면 있는 금액을 한 값으로 표시하고, 월세 또는 보증금 항목이 통째로 없으면 해당 라벨·슬래시를 생략한다. 명시적 0은 보존하며 빈 값에서 0을 생성하지 않는다. 구조화 값이 모두 없으면 기존 `budget` 요약을 표시 전용으로 사용하고 빈 값·대시는 숨긴다. 레거시 요약에서도 숫자 금액에 붙은 ‘원’만 제거한다.
+- 금액 라벨은 숫자 크기의 약 62%(예 17px 금액에 10.5px), 동일한 검정 계열, 굵기 600으로 표시한다. 단일·범위 공통으로 `text-align: right`를 사용한다. `보증금 …`과 `/ 월 …`을 각각 줄바꿈 금지 블록으로 두고 블록 사이에만 줄바꿈 기회를 둔다. 두 블록이 들어가면 한 줄, 넘치면 `/ 월 …` 전체를 둘째 줄에 둔다. 라벨·숫자·범위 양끝은 블록 내부에서 분리하지 않는다. 항목 하나만 있으면 슬래시 없이 오른쪽 한 줄이며 전세·매매도 같은 규칙이다. JS 폭 측정은 사용하지 않는다.
+- 320px에서 본문의 `min-width: 0`과 카드 내부 패딩을 확보하고, 금액은 별도 행, 전화는 오른쪽 아래의 독립 그리드 셀에 두어 겹침을 막는다. 금액 우측 끝과 공유 슬롯 우측 끝이 같은 카드 안쪽 기준선에 오도록 공통 인셋을 사용하되 공유 칩이 두 줄이면 그만큼 상단 공간을 확보한다. 한 블록 자체가 너무 긴 레거시 값은 카드 안에서만 가로 스크롤할 수 있도록 제한하고 전체 문자열과 숫자 연속성을 보존한다. 키보드·터치로 양끝에 접근 가능해야 하고 금액 스크롤과 카드 스와이프 충돌 및 페이지 가로 넘침을 검증한다.
+- `format.ts`에 고객·매물 목록만 호출하는 연도 생략 옵션/함수를 추가한다. 기존 `shortDate`, `formatMoveInRange`, `getCustomerMoveInLabel` 기본 호출, `getPropertyMoveInLabel` 기본 호출의 출력 계약을 보존한다. 목록은 `입주 12월 20일 ~ 1월 10일`, 같은 날 `입주 12월 24일`, 시작만 `입주 12월 20일 ~`, 끝만 `입주 ~ 12월 31일`로 표시한다. 레거시 ISO 단일 날짜에도 적용하고, `비입주`·`공실`·`협의가능` 같은 상태값을 보존한다. 빈 값/대시는 숨기고 고객 토지 입주 줄 미표시를 유지한다. 한국어 날짜 문자열 중 형식이 확인되는 경우만 연도를 걷어내며 기타 기존 텍스트는 원문을 보존한다.
+- `preferredLocation.ts`의 두 표시 함수에 옵트인 옵션을 추가한다. 구마다 인코딩된 유효 동을 중복 제거하고, `SEOUL_DONG_BY_GU`의 현재 비어 있지 않은 목록과 저장된 동 집합이 정확히 일치할 때만 `강동구 · 전체`를 출력한다. 구만 저장했거나 일부 동, 추가·삭제·개명으로 목록이 달라진 구, 서울 외 지역 및 알 수 없는 구는 현재의 개별 동 표시로 폴백한다. 구 이름만으로 서울임을 추론할 수 없는 데이터 구조이므로 알려진 구·동 집합과 정확히 일치하는 경우만 압축한다. 저장 배열, 매칭·필터와 기존 디코딩 순서는 유지한다. 고객 목록은 `선호지역: `를 표시하고, `CustomerBrief.tsx`는 정식 상세 `variant="detail"`에서만 같은 옵션과 기존 레이아웃을 사용한다. 일정·네비의 `CustomerPreferredLocationBlock`과 기본 고객 요약은 기존 출력 계약을 쓴다.
+
+**7B. 매물 목록**
+
+- `PropertyListCard.tsx`에 `variant="default" | "list"`를 추가하고 `properties/page.tsx`의 목록에서만 `list`를 넘긴다. 68px 블록과 상단 칩 배치를 맞추고 금액 → 주소·호실 → 핵심정보 → 메타 순으로 표시한다. 매물에는 전화 링크를 렌더링하지 않는다. 기본형의 `customCard`, `renderCard`, `inlineBadges`, 거래처·중개사 전화 및 `showSavedDate` 옵션 경로를 보존한다.
+- `formatCardAddress`, `formatPropertyPlaceLine`, `dealBlockColor`, `propertyDetailFacts`의 기존 표시 규칙을 참고한다. 핵심정보는 기존 상세 매칭 카드에서 쓰는 값(면적·방/화장실·입주·관리비·주차·엘리베이터·유형별 토지/상가 정보)에서 실제 데이터가 있는 것만 표시한다. 상가 호실 중복을 피하고 입주 항목과 관리비의 금액 표기에 목록 규칙을 적용한다. 매물 타입에는 고객의 `depositTo`/`monthlyRentTo`가 없으므로 기존 단일값만 쓴다.
+- 매물 상단 왼쪽에는 `useListCardAlertBadges`의 신규·팀공유·마감 표시를 유지하고 목록 상위 집계에서 전달한 총수를 별도 표시한다. 두 목록 모두 새 매칭 알림과 총수가 동시에 보이며 기존 고객 규칙대로 확정 0건은 `매칭 0`, 미확정·실패는 숫자를 숨긴다. 여러 표시가 동시에 있으면 왼쪽 슬롯에서 줄을 나누고 본문 공간을 확보한다. 오른쪽은 기존 권한과 콜백으로 가로형 공유 칩을 사용한다. 완료 카드에는 일반 완료 텍스트와 확정 총수를 남기고 알림 배지·공유 버튼은 제거한다. 기존 탭·키보드 열기를 확인한다.
+- 매물 목록 상위에서 `useMatchPoolEntities`를 한 번 호출해 인증된 `/api/match-pool`의 고객 풀을 공유한다. `groupedMatchesForProperty`의 전체 결과(`ownAll`/`partnerAll`)를 기준으로 저장 금액 조건·`useMatchExcludes`의 쌍 제외·목록 개인 숨김을 적용해 중복 없이 집계한다. 고객도 기존 `useCustomerMatchCounts`에 같은 개인 숨김 기준을 확인·반영한다. 상세 표시 상한과 읽음 상태는 총수를 바꾸지 않는다. 팀 내 비공유 후보도 기존 풀에서 허용한 범위만 사용하며 redaction과 기존 공유 권한을 그대로 적용한다.
+- 외부는 두 상세의 기존 적격 기준과 동일하게 본인 소유·활성 카드만 집계한다. 매물 일괄 API에서 기준 매물 소유권과 활성 상태, 외부 고객의 공개·공유 조건과 삭제 상태를 서버에서 재검증하고, 배치당 적격 후보를 한 번 읽어 목록별 저장 금액 조건을 적용한다. 결과는 기준 ID별 기존 공개 ID만 반환하고 클라이언트에서 외부 쌍 제외를 반영한다. 응답에 PII·원본 행을 추가하지 않는다. 요청 크기를 제한하고 상한 초과는 bounded batch로 처리해 정상 카드를 누락하지 않는다. 카드별 상세 GET/DB 조회·구독을 만들지 않고 목록 단위로 계산을 메모이즈한다.
+- 삭제·숨김·제외/되돌리기·공유 변경에 따라 재계산한다. 수신 가능한 삭제는 기존 cache/pool 무효화 경로에서 즉시 제외하고 진행 중 응답 세대를 폐기한다. RLS로 수신하지 못하는 상대 이벤트와 외부 변경은 기존 가시 상태 제한 폴링 및 재진입 갱신으로 수렴시킨다. 계정·대상·필터가 바뀌면 이전 세대 응답을 버린다. 039 영구삭제 성공 후 원본 고객/매물이 양방향 총수에서 빠져야 한다. 삭제 로그·일정 스냅샷·낡은 캐시의 ID를 후보로 삼지 않으며 로컬/상대 삭제, 실패·롤백, 지연 응답을 구분해 확인한다.
+
+### ④ 영향, 비범위와 결정 사항
+
+- 일정 신규·상세 편집은 고객 카드 기본형을 직접 사용하며, 일정 상세 읽기 화면의 고객 카드는 별도 마크업이다. `MatchListPanel`은 두 기본형과 고객 상세의 별도 매칭 카드 경로를 사용한다. `MatchingPropertyPickModal`은 매물 기본형을 저장일 숨김 등과 함께 사용하고 `PropertyLoadPicker`도 기본형을 사용한다. 이 호출부에는 새 variant를 넘기지 않는다. 고객 상세 금액의 `detailBudgetGroups`가 `getCustomerBudgetLinesCompact`를 직접 사용하므로 새 목록 포맷을 분리한다. 상세 날짜·편집·접수, 상세 매칭 카드, 저장 타입·DB·039 변경은 범위 밖이다. API 변경은 매물 외부 총수 일괄 조회에 한정한다.
+- 팀원 2명 이상과 `demo_*` 제외, 외부 소유 잠금, `listShareRights`, `SITE_SHARE_UI_ENABLED` 및 관련 비활성 게이트, 매칭 개인정보 마스킹을 유지한다. 원본 값이나 전화·작성자 정보를 새로운 슬롯이나 공개 카드로 전달하지 않는다. 공유 버튼의 접근 가능한 이름·pressed/disabled·포커스와 Enter 카드 열기를 보존한다. 금액 라벨은 10.5px 전후에서 대비와 200% 확대 가독성을 확인하고, 읽기 순서에서 보증금과 월세의 관계가 드러나게 한다.
+- 확정 1 — 단일·범위 공통 오른쪽 정렬과 한 줄 우선, 너비가 부족할 때만 `/ 월 …` 앞에서 CSS 줄바꿈.
+- 확정 2 — 고객·매물 모두 새 매칭 배지와 독립된 유효 총수 표시. 영구삭제 및 개인 숨김 항목은 제외하고 확정 0건은 기존 고객 규칙대로 표시.
+
+### ⑤ 테스트 변경 및 완료 기준
+
+- `formatManReadable.test.ts`에 단일·한쪽/양쪽 범위, 양끝 동일, 역순, 플래그 유무, 한쪽만 입력, 미입력/명시적 0, 레거시 요약, 전세·매매, 해 넘김·동일 날짜·열린 범위·레거시 ISO·상태값·상세의 연도 보존을 추가한다. `customerDetailFormat.test.ts`는 기존 회귀 검증으로 실행한다.
+- `preferredLocation.test.ts`에 전체·부분·중복·구만 선택·구 목록 변경·알 수 없는 구·서울 외 구·복수 구와 기본 옵션 회귀를 추가한다. `customer-preferred-location.spec.ts`의 기존 성내동 부분 선택 검증을 유지하고, 강동구 전체 선택은 고객 목록과 상세 모두 ‘전체’이며 동 나열이 없음을 검증한다.
+- `customer-list-design.spec.ts`의 연도 포함 텍스트, 날짜·전화 수직 중앙 정렬, 카드 전체 폭 메타 및 전화 아래 간격 고정 조건을 새 문구와 본문 기준 정렬·영역 비겹침으로 갱신한다. 기존 목록 앵커 `list-customer-${id}`, `list-property-${id}`와 `deal-filter-reset`, `customer-card-conditions`, `customer-card-room-type`, `customer-card-budget`, `customer-card-preferred`, `customer-card-move-in`, `customer-card-meta`, `customer-card-new`, `customer-card-match-count`, 상세 `customer-brief-{meta,amount,amount-group,preferred,movein}`, `detail-match-*`를 유지한다. 기존 전화 링크의 접근 가능한 이름과 `tel:` 검증도 유지한다.
+- 신규 매물 E2E에서 유형 블록·주소/호실·핵심정보·단위·완료 상태·전화 링크 부재를 확인한다. 고객·매물 320/430px에서 긴 값/작성자, 첫 카드·연속 카드, 왼쪽 배지와 오른쪽 두 칩, 키보드 포커스와 44px 전화 타깃, 빈 값, 완료 구간을 검증한다. 가로 `scrollWidth`, 실제 영역 겹침 및 잘림과 터치 스와이프 좌우 액션을 확인하며 전화·공유 클릭이 카드 열기나 스와이프에 전파되지 않아야 한다. 일정 신규·수정, 매물 불러오기·매칭 선택, 고객/매물 상세 매칭 화면에서 기본형 회귀를 확인한다.
+- 320/430px 및 200% 확대에서 단일·범위 각각 한 줄에 들어가는 경우와 월세 블록만 내려가는 경우, 전세·매매, 한 블록이 폭을 넘는 값을 확인한다. 금액 우측 끝이 공유 영역 기준선과 맞고 전화·공유 타깃과 겹치지 않으며 슬래시가 월세에 붙어 있어야 한다.
+- 양쪽 목록에서 확정 0, 새 매칭과 총수 동시 표시, 읽음 후 총수 유지, 숨김/매칭 제외 및 복구, 공유 변경, 무권한·계정 전환·조회 실패, 상세 표시 상한 초과, 일괄 요청 및 DB 조회 횟수를 확인한다. 039가 적용된 격리 환경에서 고객/매물을 각각 영구삭제해 상대 목록의 내부·외부 총수에서 빠지는지, 다른 탭·재진입·폴링 및 지연 응답에서도 되살아나지 않는지 확인한다. 039 통합 검증이 막히면 해당 결과는 미검증으로 기록한다.
+- Codex 완료 검증은 `npm run test:unit`, `npm run lint`, `npm run build`, 대상 3개 Playwright 스펙과 위 브라우저 회귀 확인이다. 격리 DB E2E 후 DESIGN-6의 로컬 전용 정리 절차를 사용한다. 실행 환경이 막히면 미검증 범위를 기록한다.
+
+### DESIGN-7-LIST-CARD 후속(이번 커밋에서 제외, 사용자 확인 완료)
+
+- 개인 숨김을 고객·매물 매칭 총수에 반영(두 집계 훅 공통, 숨긴 후보가 총수에 남는 과다 집계).
+- 외부 집계의 즉시 무효화(현재는 60초 폴링·포커스 재진입으로 수렴).
+- 카드 열기의 스크린리더 액션 의미, 200% 확대 시 긴 금액 잘림 확인.
+- `property-match-counts` API·`fetchPropertyExternalMatchIds` 배치 단위 테스트(권한·부분 실패·응답 역순).

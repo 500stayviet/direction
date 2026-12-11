@@ -9,11 +9,13 @@ import {
   EndedBadge,
 } from "@/components/ListEdgeChips";
 import { displayRoomType } from "@/lib/constants";
+import { dealBlockColor } from "@/lib/customerDetailFormat";
 import {
   formatPhone,
   getCustomerBudgetLabel,
-  getCustomerBudgetLinesCompact,
+  getCustomerBudgetListParts,
   getCustomerMoveInLabel,
+  getCustomerMoveInListLabel,
   toTelHref,
 } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
@@ -63,12 +65,6 @@ interface CustomerListCardProps {
   /** list 전용 — 키보드 Enter 로 카드 열기(탭과 같은 경로) */
   onOpen?: () => void;
 }
-
-const DEAL_COLOR: Record<string, string> = {
-  월세: "text-[#2F6F9F]",
-  전세: "text-[#2D7A6E]",
-  매매: "text-[#6458A8]",
-};
 
 function AgencyPhoneRow({
   moneyText,
@@ -194,9 +190,18 @@ export function CustomerListCard({
         c.createdBy,
         viewerId ?? peekCurrentUser()?.id
       );
-  const preferredLabel = formatPreferredLocationLabel(c);
-  const moveInLabel =
-    c.roomType === "토지" ? "" : getCustomerMoveInLabel(c);
+  const isList = variant === "list";
+  const preferredLabel = formatPreferredLocationLabel(
+    c,
+    isList ? { collapseFullGu: true } : undefined
+  );
+  const rawMoveIn =
+    c.roomType === "토지"
+      ? ""
+      : isList
+        ? getCustomerMoveInListLabel(c)
+        : getCustomerMoveInLabel(c);
+  const moveInLabel = isList && rawMoveIn === "-" ? "" : rawMoveIn;
   const typeLabel = displayRoomType(c.roomType, c.buildingKind);
   const dealLabel = c.dealType?.trim() || "";
   const moneyLabel = getCustomerBudgetLabel(c).trim();
@@ -215,24 +220,30 @@ export function CustomerListCard({
       return sum + (Number.isFinite(n) && n > 0 ? n : 1);
     }, 0);
     const hasNew = !done && newMatchTotal > 0;
-    const dealColor = done ? "text-gray-400" : (DEAL_COLOR[dealLabel] ?? "text-gray-800");
     const phone = c.phone?.trim() ?? "";
-    const showMatchCount = !hasNew && matchCount !== undefined;
-    const budgetParts = getCustomerBudgetLinesCompact(c);
+    const showMatchCount = matchCount !== undefined;
+    const budgetParts = getCustomerBudgetListParts(c);
     // 등록자: 내가 등록한 카드는 이름 대신 '나', 팀원 카드는 기존 '공유자 이름'
     const viewer = viewerId ?? peekCurrentUser()?.id;
     const listSharer = viewer && c.createdBy === viewer ? "나" : sharer;
     const showMeta = Boolean(saved || listSharer);
+    const dealBlockBg = done ? "#64748B" : dealBlockColor(dealLabel);
+    const moveInText = moveInLabel
+      ? moveInLabel === "비입주"
+        ? moveInLabel
+        : `입주 ${moveInLabel}`
+      : "";
+    const showChips = !done;
     return (
-      <div className={["relative pt-[7px]", className].join(" ")}>
-        {hasNew || showMatchCount || right ? (
-          <div className="absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
+      <div className={["relative pt-[11px]", className].join(" ")}>
+        {hasNew || showMatchCount || (showChips && right) ? (
+          <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">
               {hasNew ? (
                 <span
                   data-testid="customer-card-new"
                   className={[
-                    "inline-flex h-[22px] shrink-0 items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold leading-none text-white",
+                    "pointer-events-auto inline-flex h-[22px] shrink-0 items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold leading-none text-white shadow-[0_0_0_2px_#F1F5F9]",
                     unseenStyles.shine,
                   ].join(" ")}
                 >
@@ -242,13 +253,13 @@ export function CustomerListCard({
               {showMatchCount ? (
                 <span
                   data-testid="customer-card-match-count"
-                  className="inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-200 bg-white px-2 text-[11px] font-bold leading-none text-gray-500"
+                  className="pointer-events-auto inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F1F5F9]"
                 >
                   {`매칭 ${matchCount}`}
                 </span>
               ) : null}
             </div>
-            {right ? <div className="shrink-0">{right}</div> : null}
+            {showChips && right ? <div className="pointer-events-auto shrink-0">{right}</div> : null}
           </div>
         ) : null}
         {renderCard(
@@ -261,7 +272,7 @@ export function CustomerListCard({
               }
             }}
             className={[
-              "flex min-h-[96px] flex-col rounded-xl px-3 pb-1 pt-4 outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490]",
+              "flex min-h-[104px] overflow-hidden rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490]",
               done
                 ? "border border-gray-200 bg-gray-50"
                 : hasNew
@@ -271,115 +282,112 @@ export function CustomerListCard({
           >
             <div
               data-testid="customer-card-conditions"
-              className="flex items-start justify-between gap-2"
+              style={{ backgroundColor: dealBlockBg }}
+              className="flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 px-1 py-3 text-center text-white"
             >
-              <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                {done ? <EndedBadge /> : null}
-                {dealLabel ? (
-                  <span className={["shrink-0 text-[18px] font-extrabold leading-none", dealColor].join(" ")}>
-                    {dealLabel}
-                  </span>
-                ) : null}
-                {typeLabel && typeLabel !== "-" ? (
-                  <span
-                    data-testid="customer-card-room-type"
-                    title={typeLabel}
-                    className={[
-                      "min-w-0 truncate text-[12px] font-semibold leading-none",
-                      done ? "text-gray-400" : "text-gray-500",
-                    ].join(" ")}
-                  >
-                    {typeLabel}
-                  </span>
-                ) : null}
-              </div>
+              {dealLabel ? (
+                <span className="text-[20px] font-extrabold leading-none">{dealLabel}</span>
+              ) : null}
+              {typeLabel && typeLabel !== "-" ? (
+                <span
+                  data-testid="customer-card-room-type"
+                  title={typeLabel}
+                  className="max-w-full break-keep text-[12px] font-bold leading-tight [overflow-wrap:anywhere]"
+                >
+                  {typeLabel}
+                </span>
+              ) : null}
+              {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
+            </div>
+            <div className="relative flex min-w-0 flex-1 flex-col px-3 pb-1.5 pt-3.5">
               {budgetParts.length > 0 ? (
-                <div
+                <p
                   data-testid="customer-card-budget"
                   className={[
-                    "max-w-[62%] shrink-0 text-right text-[15px] font-extrabold leading-tight tracking-tight [overflow-wrap:anywhere]",
+                    "text-right text-[17px] font-extrabold leading-[1.3] tracking-tight max-[340px]:text-[15.5px]",
                     done ? "text-gray-500" : "text-gray-900",
                   ].join(" ")}
                 >
-                  {/* 되도록 한 줄 — 모자랄 때만 구분 기호 앞에서 줄바꿈 */}
-                  <p>
-                    {budgetParts.map((part, i) => (
-                      <Fragment key={part}>
-                        {i > 0 ? " " : null}
-                        <span className="inline-block max-w-full">
-                          {i > 0 ? `/ ${part}` : part}
-                        </span>
-                      </Fragment>
-                    ))}
-                  </p>
-                </div>
+                  {/* 한 줄에 들어가면 한 줄, 모자랄 때만 ' / ' 앞에서 줄바꿈 (항상 오른쪽 정렬) */}
+                  {budgetParts.map((part, i) => (
+                    <Fragment key={`${part.label}-${i}`}>
+                      {i > 0 ? " " : null}
+                      <span
+                        className={[
+                          "inline-block max-w-full",
+                          part.label ? "whitespace-nowrap" : "break-keep [overflow-wrap:anywhere]",
+                        ].join(" ")}
+                      >
+                        {part.label ? (
+                          <span className="mr-[3px] text-[0.62em] font-semibold">
+                            {i > 0 ? `/ ${part.label}` : part.label}
+                          </span>
+                        ) : null}
+                        {part.value}
+                      </span>
+                    </Fragment>
+                  ))}
+                </p>
               ) : null}
-            </div>
-
-            <div
-              className={[
-                "relative mt-1 w-full min-w-0 pr-12",
-                // 한 줄뿐인 카드(날짜 없음 등)는 전화 버튼이 위 칩과 겹치지 않도록 최소 높이 확보
-                preferredLabel && moveInLabel ? "" : "min-h-[44px]",
-              ].join(" ")}
-            >
+              {/* 전화 버튼(오른쪽 아래) 자리를 비워 두어 글자가 버튼 밑으로 들어가지 않는다 */}
+              <div className={phone && !done ? "pr-[52px]" : ""}>
               {preferredLabel ? (
                 <p
                   data-testid="customer-card-preferred"
                   title={`선호지역: ${preferredLabel}`}
                   className={[
-                    "truncate text-[15px] font-bold leading-snug",
+                    "truncate text-[12.5px] font-semibold leading-snug",
+                    budgetParts.length > 0 ? "mt-1.5" : "",
                     done ? "text-gray-500" : "text-gray-800",
                   ].join(" ")}
                 >
                   {`선호지역: ${preferredLabel}`}
                 </p>
               ) : null}
-              {moveInLabel ? (
+              {moveInText ? (
                 <p
                   data-testid="customer-card-move-in"
                   className={[
-                    "break-words text-[13px] font-semibold leading-snug",
-                    preferredLabel ? "mt-0.5" : "",
+                    "text-[12.5px] font-semibold leading-snug",
+                    preferredLabel ? "mt-0.5" : "mt-1.5",
                     done ? "text-gray-400" : "text-gray-600",
                   ].join(" ")}
                 >
-                  {moveInLabel}
+                  {moveInText}
                 </p>
               ) : null}
-              {/* 전화는 줄 높이를 늘리지 않도록 오른쪽 아래(날짜 줄 높이)에 겹쳐 둔다 */}
-              <div className="absolute bottom-[-2px] right-0 flex items-center">
-                {phone ? (
+              </div>
+              {phone && !done ? (
+                <div className="absolute bottom-[18px] right-2 flex items-center">
                   <a
                     href={toTelHref(phone)}
                     aria-label={`전화 걸기 ${formatPhone(phone)}`}
                     onClick={(e) => e.stopPropagation()}
                     className="flex h-11 w-11 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]"
                   >
-                    <span
-                      className={[
-                        "flex h-10 w-10 items-center justify-center rounded-xl border-[1.5px] bg-white",
-                        done ? "border-gray-300 text-gray-400" : "border-[#2A93A9] text-[#2A93A9]",
-                      ].join(" ")}
-                    >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]">
                       <PhoneHandsetIcon className="h-[22px] w-[22px]" />
                     </span>
                   </a>
-                ) : (
-                  <span className="text-[12px] font-medium text-gray-400">전화번호 미입력</span>
-                )}
-              </div>
+                </div>
+              ) : null}
+              {!phone && !done ? (
+                <p className="mt-1 text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p>
+              ) : null}
+              {showMeta ? (
+                <>
+                <div aria-hidden className="h-2 shrink-0" />
+                <p
+                  data-testid="customer-card-meta"
+                  className="mt-auto flex w-full min-w-0 items-center justify-end gap-1 text-[10px] leading-none text-[#6B7280]"
+                >
+                  {saved ? <span className="shrink-0">{saved}</span> : null}
+                  {saved && listSharer ? <span className="shrink-0">·</span> : null}
+                  {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
+                </p>
+                </>
+              ) : null}
             </div>
-            {showMeta ? (
-              <p
-                data-testid="customer-card-meta"
-                className="mt-0.5 flex w-full min-w-0 items-center justify-end gap-1 text-[10px] leading-none text-[#B3BDCA]"
-              >
-                {saved ? <span className="shrink-0">{saved}</span> : null}
-                {saved && listSharer ? <span className="shrink-0">·</span> : null}
-                {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
-              </p>
-            ) : null}
           </article>
         )}
       </div>

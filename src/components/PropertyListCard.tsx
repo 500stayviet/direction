@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactElement, ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode } from "react";
+import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { PhoneChip } from "@/components/PhoneLink";
 import {
   dealTypeBarClass,
@@ -8,7 +9,13 @@ import {
   EndedBadge,
 } from "@/components/ListEdgeChips";
 import { displayRoomType } from "@/lib/constants";
-import { formatDepositRent, getPropertyMoveInLabel } from "@/lib/format";
+import {
+  formatDepositRent,
+  formatMoveInRangeNoYear,
+  getCustomerBudgetListParts,
+  getPropertyMoveInLabel,
+} from "@/lib/format";
+import { dealBlockColor, propertyDetailFacts } from "@/lib/customerDetailFormat";
 import { formatSavedDate } from "@/lib/date";
 import { peekCurrentUser } from "@/lib/auth";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
@@ -74,6 +81,12 @@ interface PropertyListCardProps {
   viewerId?: string;
   /** 고객 상세 전용 카드 — 있으면 기본 카드 대신 렌더링(기본 사용처는 영향 없음) */
   customCard?: ReactElement;
+  /** list: 매물 목록 전용 디자인(DESIGN-7). 기본은 기존 UI */
+  variant?: "default" | "list";
+  /** list 전용 — 삭제·제외를 뺀 유효 매칭 총수. undefined(로딩·실패)면 숫자를 보이지 않는다 */
+  matchCount?: number;
+  /** list 전용 — 키보드 Enter 로 카드 열기(탭과 같은 경로) */
+  onOpen?: () => void;
 }
 
 export function PropertyListCard({
@@ -90,6 +103,9 @@ export function PropertyListCard({
   inlineBadges = [],
   viewerId,
   customCard,
+  variant = "default",
+  matchCount,
+  onOpen,
 }: PropertyListCardProps) {
   const saved = showSavedDate ? formatSavedDate(p.createdAt) : "";
   const moneyLabel = formatDepositRent(
@@ -131,6 +147,192 @@ export function PropertyListCard({
     showAgencyBadge && p.hasPartnerAgency
       ? p.partnerAgency?.name?.trim() || ""
       : "";
+
+  if (variant === "list" && !customCard) {
+    // 새 매칭 알림(주황)과 별개로, 확정된 유효 매칭 총수(회색)를 윗선 왼쪽에 둔다
+    const newMatchTotal = badges.reduce((sum, b) => {
+      if (b.kind !== "match" && b.kind !== "newMatch") return sum;
+      const n = Number(b.label.match(/\d+/)?.[0] ?? "1");
+      return sum + (Number.isFinite(n) && n > 0 ? n : 1);
+    }, 0);
+    const hasNew = !done && newMatchTotal > 0;
+    const showMatchCount = matchCount !== undefined;
+    const budgetParts = getCustomerBudgetListParts({
+      dealType: p.dealType ?? "",
+      deposit: p.deposit,
+      monthlyRent: p.monthlyRent,
+    });
+    const viewer = viewerId ?? peekCurrentUser()?.id;
+    const listSharer = viewer && p.createdBy === viewer ? "나" : sharer;
+    const showMeta = Boolean(saved || listSharer);
+    const roomText = typeLabel && typeLabel !== "-" ? typeLabel : "";
+    const rawMoveIn =
+      p.moveInVacant || p.moveInDate === "공실"
+        ? "공실"
+        : p.moveInNegotiable || p.moveInDate === "협의가능"
+          ? "협의가능"
+          : formatMoveInRangeNoYear(p.moveInFrom, p.moveInTo, p.moveInDate);
+    const moveInListText = rawMoveIn && rawMoveIn !== "-" ? `입주 ${rawMoveIn}` : "";
+    // 입주는 별도 줄로 보이므로 핵심정보에서는 뺀다
+    const fullMoveIn = getPropertyMoveInLabel(p);
+    const facts = propertyDetailFacts(p).filter((f) => f !== fullMoveIn);
+    const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
+    return (
+      <div className={["relative pt-[11px]", className].join(" ")}>
+        {hasNew || showMatchCount || (!done && right) ? (
+          <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              {hasNew ? (
+                <span
+                  data-testid="property-card-new"
+                  className={[
+                    "pointer-events-auto inline-flex h-[22px] shrink-0 items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold leading-none text-white shadow-[0_0_0_2px_#F9FAFB]",
+                    unseenStyles.shine,
+                  ].join(" ")}
+                >
+                  {`새 매칭 ${newMatchTotal}건`}
+                </span>
+              ) : null}
+              {showMatchCount ? (
+                <span
+                  data-testid="property-card-match-count"
+                  className="pointer-events-auto inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F9FAFB]"
+                >
+                  {`매칭 ${matchCount}`}
+                </span>
+              ) : null}
+            </div>
+            {!done && right ? <div className="pointer-events-auto shrink-0">{right}</div> : null}
+          </div>
+        ) : null}
+        {renderCard(
+          <article
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.target === e.currentTarget) {
+                e.preventDefault();
+                onOpen?.();
+              }
+            }}
+            className={[
+              "flex min-h-[104px] overflow-hidden rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490]",
+              done
+                ? "border border-gray-200 bg-gray-50"
+                : hasNew
+                  ? "border border-[#EA580C] bg-white"
+                  : "border border-gray-200 bg-white",
+              cardClassName,
+            ].join(" ")}
+          >
+            <div
+              data-testid="property-card-conditions"
+              style={{ backgroundColor: blockBg }}
+              className="flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 px-1 py-3 text-center text-white"
+            >
+              {dealLabel ? (
+                <span className="text-[20px] font-extrabold leading-none">{dealLabel}</span>
+              ) : null}
+              {roomText ? (
+                <span
+                  data-testid="property-card-room-type"
+                  title={roomText}
+                  className="max-w-full break-keep text-[12px] font-bold leading-tight [overflow-wrap:anywhere]"
+                >
+                  {roomText}
+                </span>
+              ) : null}
+              {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col px-3 pb-1.5 pt-3.5">
+              {budgetParts.length > 0 ? (
+                <p
+                  data-testid="property-card-budget"
+                  className={[
+                    "text-right text-[17px] font-extrabold leading-[1.3] tracking-tight max-[340px]:text-[15.5px]",
+                    done ? "text-gray-500" : "text-gray-900",
+                  ].join(" ")}
+                >
+                  {budgetParts.map((part, i) => (
+                    <Fragment key={`${part.label}-${i}`}>
+                      {i > 0 ? " " : null}
+                      <span
+                        className={[
+                          "inline-block max-w-full",
+                          part.label ? "whitespace-nowrap" : "break-keep [overflow-wrap:anywhere]",
+                        ].join(" ")}
+                      >
+                        {part.label ? (
+                          <span className="mr-[3px] text-[0.62em] font-semibold">
+                            {i > 0 ? `/ ${part.label}` : part.label}
+                          </span>
+                        ) : null}
+                        {part.value}
+                      </span>
+                    </Fragment>
+                  ))}
+                </p>
+              ) : null}
+              <p
+                data-testid="property-card-address"
+                title={[address, room].filter(Boolean).join(" ")}
+                className={[
+                  "mt-1.5 truncate text-[12.5px] font-bold leading-snug",
+                  done ? "text-gray-500" : "text-gray-800",
+                ].join(" ")}
+              >
+                {address}
+                {room ? (
+                  <span className="ml-1.5 font-semibold text-gray-500">{room}</span>
+                ) : null}
+              </p>
+              {facts.length > 0 ? (
+                <p
+                  data-testid="property-card-facts"
+                  className={[
+                    "mt-0.5 break-keep text-[12.5px] font-semibold leading-snug",
+                    done ? "text-gray-400" : "text-gray-600",
+                  ].join(" ")}
+                >
+                  {facts.join(" · ")}
+                </p>
+              ) : null}
+              {moveInListText ? (
+                <p
+                  data-testid="property-card-move-in"
+                  className={[
+                    "mt-0.5 text-[12.5px] font-semibold leading-snug",
+                    done ? "text-gray-400" : "text-gray-600",
+                  ].join(" ")}
+                >
+                  {moveInListText}
+                </p>
+              ) : null}
+              {!done && badges.some((b) => b.kind === "share" || b.kind === "deadline") ? (
+                <ListCardAlertBadges
+                  floating={false}
+                  className="mt-1.5"
+                  badges={badges.filter((b) => b.kind === "share" || b.kind === "deadline")}
+                />
+              ) : null}
+              {showMeta ? (
+                <>
+                <div aria-hidden className="h-2 shrink-0" />
+                <p
+                  data-testid="property-card-meta"
+                  className="mt-auto flex w-full min-w-0 items-center justify-end gap-1 text-[10px] leading-none text-[#6B7280]"
+                >
+                  {saved ? <span className="shrink-0">{saved}</span> : null}
+                  {saved && listSharer ? <span className="shrink-0">·</span> : null}
+                  {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
+                </p>
+                </>
+              ) : null}
+            </div>
+          </article>
+        )}
+      </div>
+    );
+  }
 
   const card = (
     <article

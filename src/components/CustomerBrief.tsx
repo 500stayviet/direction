@@ -160,7 +160,9 @@ export function CustomerBrief({
 }) {
   const roomNorm = normalizeRoomType(customer.roomType) ?? customer.roomType;
   const showRoomBath = needsRoomBathCounts(roomNorm);
-  const preferredRows = preferredLocationRows(customer);
+  const preferredRows = preferredLocationRows(customer, {
+    collapseFullGu: variant === "detail" && !matchPartnerPreview,
+  });
   const showLoanInsurancePet = !(
     customer.roomType === "상가" ||
     customer.roomType === "사무실" ||
