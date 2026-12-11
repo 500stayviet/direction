@@ -1,5 +1,6 @@
 "use client";
 
+import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import { PhoneChip, PhoneHandsetIcon } from "@/components/PhoneLink";
 import {
@@ -230,7 +231,10 @@ export function CustomerListCard({
               {hasNew ? (
                 <span
                   data-testid="customer-card-new"
-                  className="inline-flex h-[22px] shrink-0 items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold leading-none text-white"
+                  className={[
+                    "inline-flex h-[22px] shrink-0 items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold leading-none text-white",
+                    unseenStyles.shine,
+                  ].join(" ")}
                 >
                   {`새 매칭 ${newMatchTotal}건`}
                 </span>

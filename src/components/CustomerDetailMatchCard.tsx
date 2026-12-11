@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { displayRoomType } from "@/lib/constants";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import { formatPropertyPlaceLine } from "@/lib/propertyRoomNo";
@@ -46,7 +47,17 @@ function CardShell({
       </div>
       <div className="min-w-0 flex-1 px-3 py-2.5">
         {isNew ? (
-          <p className="mb-1 text-[11px] font-extrabold leading-none text-[#C2410C]">새 매칭</p>
+          <p className="mb-1 text-[11px] leading-none">
+            <span
+              data-testid="detail-match-new"
+              className={[
+                "inline-block rounded px-1.5 text-[11px] font-extrabold leading-none text-[#C2410C] ring-1 ring-[#EA580C]/40",
+                unseenStyles.shine,
+              ].join(" ")}
+            >
+              새 매칭
+            </span>
+          </p>
         ) : null}
         {children}
         {right ? <div className="relative z-[1] mt-1.5 flex justify-end">{right}</div> : null}

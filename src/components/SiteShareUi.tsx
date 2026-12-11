@@ -1,5 +1,6 @@
 "use client";
 
+import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { useState } from "react";
 import {
   SITE_SHARE_CARD_BADGE_ENABLED,
@@ -147,7 +148,7 @@ export function TeamShareChip({
           className={[
             "inline-flex h-[22px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-bold leading-none transition-opacity hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60",
             isNew
-              ? "border-2 border-[#2563EB] bg-white text-[#1D4ED8]"
+              ? ["border-2 border-[#2563EB] bg-white text-[#1D4ED8]", shared ? unseenStyles.shine : ""].join(" ")
               : shared
                 ? "border border-[#0E7490] bg-[#0E7490] text-white"
                 : "border border-gray-300 bg-white text-gray-500",
