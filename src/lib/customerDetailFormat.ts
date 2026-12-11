@@ -106,3 +106,26 @@ export function detailBudgetText(customer: Parameters<typeof getCustomerBudgetLi
     .map((l) => l.replace(/^(매매가|보증금|월세|월)\s+/, ""))
     .join(" / ");
 }
+
+export type DetailBudgetGroup = { label: string; value: string };
+
+/**
+ * 고객 상세 금액 박스용 라벨/값 그룹 — getCustomerBudgetLinesCompact의 각 행을 그대로 쓰고
+ * 접두 라벨만 분리한다(월세 → [보증금, 월세], 전세/매매 → 한 그룹). 값·단위·범위·명시적 0은 보존한다.
+ * 월세 금액이 실제로 입력되지 않았으면(기본 0 생성 방지) 월세 그룹은 만들지 않고, 보증금도 없으면 원문/“-” 한 값.
+ */
+export function detailBudgetGroups(
+  customer: Parameters<typeof getCustomerBudgetLinesCompact>[0]
+): DetailBudgetGroup[] {
+  const lines = getCustomerBudgetLinesCompact(customer);
+  if (lines.length === 0) return [{ label: "", value: "-" }];
+  const groups = lines.map((l) => {
+    const m = l.match(/^(매매가|보증금|월세|월)\s+(.*)$/);
+    if (!m) return { label: "", value: l };
+    return { label: m[1] === "월" ? "월세" : m[1], value: m[2] };
+  });
+  if (typeof customer.deposit === "number" && customer.dealType === "월세" && customer.monthlyRent == null) {
+    return groups.filter((g) => g.label !== "월세");
+  }
+  return groups;
+}

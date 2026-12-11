@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dealBlockColor, detailAmountText, detailBudgetText, networkDetailFacts } from "./customerDetailFormat";
+import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts } from "./customerDetailFormat";
 import type { PublicNetworkProperty } from "./publicNetworkMatch";
 
 test("dealBlockColor maps deal types", () => {
@@ -28,4 +28,19 @@ test("detailBudgetText: 라벨 없이 값만, 단위·범위·미입력 보존",
   assert.equal(detailBudgetText({ ...base, deposit: 10000, monthlyRent: 25 }), "1억 / 25만");
   assert.equal(detailBudgetText({ dealType: "매매", deposit: 50000 }), "5억");
   assert.equal(detailBudgetText({ dealType: "월세" }), "-");
+});
+
+test("detailBudgetGroups: 월세는 보증금·월세, 전세/매매는 한 그룹, 월세 미입력은 월세 생략", () => {
+  const base = { dealType: "월세", depositSingle: true, monthlyRentSingle: true };
+  assert.deepEqual(detailBudgetGroups({ ...base, deposit: 10000, monthlyRent: 25 }), [
+    { label: "보증금", value: "1억" },
+    { label: "월세", value: "25만" },
+  ]);
+  assert.deepEqual(detailBudgetGroups({ ...base, deposit: 10000, monthlyRent: 0 })[1], { label: "월세", value: "0만" });
+  assert.deepEqual(detailBudgetGroups({ ...base, deposit: 10000 }), [{ label: "보증금", value: "1억" }]);
+  assert.deepEqual(detailBudgetGroups({ dealType: "매매", deposit: 50000 }), [{ label: "매매가", value: "5억" }]);
+  assert.deepEqual(detailBudgetGroups({ dealType: "전세", deposit: 30000 }), [{ label: "보증금", value: "3억" }]);
+  assert.deepEqual(detailBudgetGroups({ dealType: "월세" }), [{ label: "", value: "-" }]);
+  // 보증금 없는 legacy budget 원문은 월세 라벨이 있어도 그룹이 사라지지 않는다
+  assert.deepEqual(detailBudgetGroups({ dealType: "월세", budget: "월세 50만" }), [{ label: "월세", value: "50만" }]);
 });

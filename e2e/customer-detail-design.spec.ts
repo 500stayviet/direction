@@ -29,6 +29,8 @@ for (const width of [320, 430]) {
         ownerUserId: auth.user.id,
         name: `상세${user.username}`,
         roomType: "원룸",
+        moveInFrom: "2026-12-29",
+        moveInTo: "2026-12-31",
       });
       await prepareAppPage(page);
       await page.goto(`/customers/${id}`);
@@ -46,12 +48,34 @@ for (const width of [320, 430]) {
       await expect(page.getByText("고객", { exact: true }).first()).toBeVisible();
       await expect(page.getByTestId("customer-detail-match-count")).toContainText("매칭", { timeout: 30_000 });
 
+      // 금액은 칩 아래 별도 박스: 보증금 그룹은 왼쪽, 월세 그룹은 오른쪽 끝, 각 그룹 라벨/값 하단 정렬
       const amount = page.getByTestId("customer-brief-amount");
       await expect(amount).toBeVisible();
-      const row = await amount.boundingBox();
-      const value = await amount.locator("p").first().boundingBox();
-      // 금액 값은 행의 오른쪽 끝에 맞춰져 있다
-      expect(row && value && row.x + row.width - (value.x + value.width) < 16).toBeTruthy();
+      const groups = amount.getByTestId("customer-brief-amount-group");
+      await expect(groups).toHaveCount(2);
+      await expect(groups.nth(0)).toContainText("보증금");
+      await expect(groups.nth(1)).toContainText("월세");
+      const box = await amount.boundingBox();
+      const g0 = await groups.nth(0).boundingBox();
+      const g1 = await groups.nth(1).boundingBox();
+      expect(box && g1 && Math.abs(box.x + box.width - 12 - (g1.x + g1.width)) <= 3).toBeTruthy();
+      expect(g0 && g1 && (g0.x + g0.width <= g1.x + 1 || g0.y + g0.height <= g1.y + 1)).toBeTruthy();
+      for (const g of [groups.nth(0), groups.nth(1)]) {
+        const label = await g.locator("span").nth(0).boundingBox();
+        const value = await g.locator("span").nth(1).boundingBox();
+        expect(label && value && Math.abs(label.y + label.height - (value.y + value.height)) <= 8).toBeTruthy();
+      }
+
+      // 입주희망 날짜는 한 줄로 전체 표시된다
+      const moveIn = page.getByTestId("customer-brief-movein").locator("p").nth(1);
+      await expect(moveIn).toHaveText("2026년 12월 29일 ~ 2026년 12월 31일");
+      const lines = await moveIn.evaluate((el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+      });
+      expect(lines).toBe(1);
+      expect(await moveIn.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth

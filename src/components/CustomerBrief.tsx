@@ -18,7 +18,7 @@ import {
   formatPhone,
 } from "@/lib/format";
 import { Card } from "@/components/ui/Card";
-import { detailBudgetText } from "@/lib/customerDetailFormat";
+import { detailBudgetGroups } from "@/lib/customerDetailFormat";
 import { PhoneHandsetIcon, PhoneLink } from "@/components/PhoneLink";
 import { dealTypeBarClass, dealTypeTextClass } from "@/components/ListEdgeChips";
 import { CustomerPreferredLocationBlock } from "@/components/CustomerPreferredLocationBlock";
@@ -181,7 +181,7 @@ export function CustomerBrief({
   if (variant === "detail" && !matchPartnerPreview) {
     const hasPhone = Boolean(customer.phone?.trim());
     const rowClass =
-      "flex min-h-[44px] items-center justify-between gap-3 rounded-xl bg-[#F8FAFC] px-3 py-2";
+      "flex items-center justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5";
     const labelClass = "shrink-0 text-[12px] font-bold text-gray-400";
     const valueClass =
       "min-w-0 text-right text-[14px] font-extrabold leading-snug tracking-tight text-gray-900";
@@ -229,25 +229,36 @@ export function CustomerBrief({
           )}
         </div>
 
-        <div className="space-y-3 rounded-[14px] bg-white p-4 shadow-sm ring-1 ring-sky-100">
-        <div className="space-y-2" data-testid="customer-brief-meta">
-          <div
-            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
-            data-testid="customer-brief-amount"
-          >
+        <div className="space-y-1.5 rounded-[14px] bg-white p-3 shadow-sm ring-1 ring-sky-100">
+        <div className="space-y-1.5" data-testid="customer-brief-meta">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span
               className="rounded-lg px-2.5 py-1.5 text-[15px] font-extrabold leading-none"
               style={{ backgroundColor: dealTint.bg, color: dealTint.fg }}
             >
               {[dealLabel, typeText].filter(Boolean).join(" · ")}
             </span>
-            <p className="ml-auto max-w-full break-words text-right text-[clamp(17px,5.6vw,24px)] font-extrabold leading-tight tracking-tight text-gray-900">
-              {detailBudgetText(customer)}
-            </p>
+          </div>
+          <div
+            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+            data-testid="customer-brief-amount"
+          >
+            {detailBudgetGroups(customer).map((g, i) => (
+              <span
+                key={`${g.label}-${i}`}
+                data-testid="customer-brief-amount-group"
+                className={["inline-flex min-w-0 max-w-full items-baseline gap-1", i > 0 ? "ml-auto" : ""].join(" ")}
+              >
+                {g.label ? <span className="shrink-0 text-[12px] font-bold text-gray-400">{g.label}</span> : null}
+                <span className="min-w-0 break-words text-[clamp(17px,5.6vw,24px)] font-extrabold leading-tight tracking-tight text-gray-900">
+                  {g.value}
+                </span>
+              </span>
+            ))}
           </div>
           {preferredRows.length > 0 ? (
             <div
-              className="flex min-h-[44px] flex-col justify-center rounded-xl bg-[#F8FAFC] px-3 py-2"
+              className="flex flex-col justify-center rounded-xl bg-[#F8FAFC] px-3 py-1.5"
               data-testid="customer-brief-preferred"
             >
               <CustomerPreferredLocationBlock customer={customer} />
@@ -269,14 +280,19 @@ export function CustomerBrief({
             </div>
           ) : null}
           {customer.roomType !== "토지" ? (
-            <div className={rowClass} data-testid="customer-brief-movein">
+            <div
+              className="flex flex-col gap-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5 min-[375px]:flex-row min-[375px]:items-center min-[375px]:justify-between min-[375px]:gap-2"
+              data-testid="customer-brief-movein"
+            >
               <p className={labelClass}>입주희망</p>
-              <p className={valueClass}>{getCustomerMoveInLabel(customer) || "-"}</p>
+              <p className="min-w-0 text-right text-[12px] font-extrabold leading-snug tracking-tight text-gray-900 min-[375px]:text-[13px]">
+                {getCustomerMoveInLabel(customer) || "-"}
+              </p>
             </div>
           ) : null}
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1">
           {showLoanInsurancePet ? (
             <StatusChip
               label="대출"
@@ -316,9 +332,9 @@ export function CustomerBrief({
           ) : null}
         </div>
 
-        <div className="rounded-xl bg-[#F8FAFC] px-3.5 py-3">
+        <div className="rounded-xl bg-[#F8FAFC] px-3 py-1.5">
           <p className="text-[12px] font-bold text-gray-400">메모</p>
-          <p className="mt-1 whitespace-pre-wrap break-words text-[14px] font-medium leading-relaxed text-gray-800">
+          <p className="mt-0.5 whitespace-pre-wrap break-words text-[14px] font-medium leading-relaxed text-gray-800">
             {customer.notes?.trim() || "-"}
           </p>
         </div>
