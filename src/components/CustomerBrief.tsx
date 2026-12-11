@@ -247,7 +247,7 @@ export function CustomerBrief({
               <span
                 key={`${g.label}-${i}`}
                 data-testid="customer-brief-amount-group"
-                className="inline-flex min-w-0 max-w-full items-baseline gap-1"
+                className="inline-flex min-w-0 max-w-full items-baseline gap-2"
               >
                 {g.label ? <span className="shrink-0 text-[12px] font-bold text-gray-400">{g.label}</span> : null}
                 <span className="min-w-0 break-words text-[clamp(17px,5.6vw,24px)] font-extrabold leading-tight tracking-tight text-gray-900">
@@ -292,11 +292,11 @@ export function CustomerBrief({
           ) : null}
           {customer.roomType !== "토지" ? (
             <div
-              className="flex flex-col gap-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2"
+              className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
               data-testid="customer-brief-movein"
             >
               <p className={labelClass}>입주희망</p>
-              <p className="min-w-0 text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px] min-[380px]:text-[13px] min-[414px]:text-[14px]">
+              <p className="ml-auto max-w-full text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px] min-[380px]:text-[13px] min-[414px]:text-[14px]">
                 {getCustomerMoveInLabel(customer) || "-"}
               </p>
             </div>

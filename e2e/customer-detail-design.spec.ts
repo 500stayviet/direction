@@ -112,9 +112,10 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
       const miBox = await page.getByTestId("customer-brief-movein").boundingBox();
       const miLabel = await page.getByTestId("customer-brief-movein").locator("p").nth(0).boundingBox();
       const miValue = await page.getByTestId("customer-brief-movein").locator("p").nth(1).boundingBox();
-      if (width < 380) {
+      // 경계(≈380px)는 실제 글꼴 폭에 따라 달라지므로 360 이하/400 이상만 단정한다
+      if (width <= 360) {
         expect(miLabel && miValue && miValue.y >= miLabel.y + miLabel.height - 1).toBeTruthy();
-      } else {
+      } else if (width >= 400) {
         expect(miLabel && miValue && miValue.x >= miLabel.x + miLabel.width).toBeTruthy();
         // 라벨과 값이 같은 행(세로 중심 오차 6px)
         expect(miLabel && miValue && Math.abs(miLabel.y + miLabel.height / 2 - (miValue.y + miValue.height / 2)) <= 6).toBeTruthy();
@@ -185,6 +186,39 @@ for (const width of [320, 430]) {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
       );
       expect(overflow).toBeLessThanOrEqual(0);
+    } finally {
+      await purgeE2eUser(userId);
+    }
+  });
+}
+
+for (const width of [320, 390, 430]) {
+  test(`고객 상세 ${width}px: 단일 날짜는 입주희망 라벨과 같은 줄 오른쪽에 있다`, async ({ page }) => {
+    const user = uniqueUser("cdsingle");
+    let userId: string | undefined;
+    try {
+      await page.setViewportSize({ width, height: 800 });
+      await signupViaUi(page, user);
+      await loginViaUi(page, user);
+      const auth = await getAppAuth(page);
+      if (!auth?.user?.id) throw new Error("no user id");
+      userId = auth.user.id;
+      const { id } = await insertCustomer({
+        ownerUserId: auth.user.id,
+        name: "김민수",
+        roomType: "원룸",
+        moveInFrom: "2026-12-29",
+      });
+      await prepareAppPage(page);
+      await page.goto(`/customers/${id}`);
+      const box = page.getByTestId("customer-brief-movein");
+      await expect(box).toBeVisible({ timeout: 30_000 });
+      const b = await box.boundingBox();
+      const label = await box.locator("p").nth(0).boundingBox();
+      const value = await box.locator("p").nth(1).boundingBox();
+      // 날짜가 들어갈 자리가 있으므로 라벨과 같은 줄(세로 중심 6px 이내), 값은 오른쪽 끝
+      expect(label && value && Math.abs(label.y + label.height / 2 - (value.y + value.height / 2)) <= 6).toBeTruthy();
+      expect(b && value && Math.abs(b.x + b.width - 12 - (value.x + value.width)) <= 4).toBeTruthy();
     } finally {
       await purgeE2eUser(userId);
     }
