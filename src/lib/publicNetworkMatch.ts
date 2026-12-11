@@ -672,6 +672,73 @@ export async function loadPublicNetworkMatches(
 }
 
 // ---------------------------------------------------------------------------
+// 고객 목록 매칭 수(DESIGN-1) — 본인 진행 고객 여러 건의 외부 유효 공개 ID 를 후보 한 번 조회로 계산한다
+// ---------------------------------------------------------------------------
+
+/** 한 번에 계산할 수 있는 고객 수 상한 */
+export const MAX_COUNT_CUSTOMERS = 200;
+export const MAX_COUNT_COMPARISONS = 2_000_000;
+
+export type CustomerMatchCountRequest = { id: string; filter?: MatchAmountFilter | null };
+
+/**
+ * 고객별 외부 유효 공개 ID 목록 — 상세(`loadPublicNetworkMatches`)와 같은 기준 기록 자격·후보 적격성·금액 판정을 쓴다.
+ * 본인 소유·미삭제·미완료가 아닌 고객은 결과 맵에서 빠진다(상세의 404 와 같이 외부 대상 아님).
+ * 후보 매물은 한 번만 읽고, 상대 원본 ID·연락처는 돌려주지 않는다. 오류·상한 초과는 던진다.
+ */
+export async function loadCustomerExternalMatchIds(
+  admin: Admin,
+  viewerUserId: string,
+  requests: readonly CustomerMatchCountRequest[]
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const ids = [...new Set(requests.map((r) => r.id))];
+  if (ids.length === 0) return out;
+  if (ids.length > MAX_COUNT_CUSTOMERS) throw new NetworkMatchLoadError();
+  const secret = networkMatchSecret();
+  const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
+
+  const bases: NetworkRow<Customer>[] = [];
+  const { data, error } = await admin
+    .from("customers")
+    .select(COLS)
+    .eq("user_id", viewerUserId)
+    .is("deleted_at", null)
+    .in("id", ids);
+  if (error || !data) throw new NetworkMatchLoadError();
+  for (const raw of data as unknown[]) {
+    const row = normalizeRow<Customer>(raw);
+    if (isOwnedBase(row, viewerUserId)) bases.push(row);
+  }
+  if (bases.length === 0) return out;
+
+  const candidateProperties = await loadCandidates<ListedProperty>(
+    admin,
+    "listed_properties",
+    viewerUserId,
+    MAX_ALERT_CANDIDATE_ROWS
+  );
+  if (bases.length * candidateProperties.length > MAX_COUNT_COMPARISONS) {
+    throw new NetworkMatchLoadError();
+  }
+  const filterById = new Map(requests.map((r) => [r.id, r.filter ?? null] as const));
+  for (const row of bases) {
+    const result = buildNetworkMatches({
+      base: { kind: "customer", row },
+      viewerUserId,
+      viewerWorkspaceId,
+      candidateCustomers: [],
+      candidateProperties,
+      manualFilter: filterById.get(row.id) ?? null,
+      agencies: new Map(),
+      secret,
+    });
+    out.set(row.id, result.matches.map((m) => m.publicId));
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // 알림용 스냅샷 (8-8) — 본인 진행 기록 전체 × 외부 협업 후보를 종류별로 한 번씩 조회한다
 // ---------------------------------------------------------------------------
 

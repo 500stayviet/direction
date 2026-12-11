@@ -1,0 +1,64 @@
+import { expect, test } from "@playwright/test";
+import {
+  getAppAuth,
+  insertCustomer,
+  loginViaUi,
+  prepareAppPage,
+  purgeE2eUser,
+  signupViaUi,
+  uniqueUser,
+} from "./helpers";
+
+test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매칭 수 표시", async ({ page }) => {
+  const user = uniqueUser("cldesign");
+  let userId: string | undefined;
+  try {
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+
+    const auth = await getAppAuth(page);
+    if (!auth?.user?.id) throw new Error("no user id");
+    userId = auth.user.id;
+
+    const { id } = await insertCustomer({
+      ownerUserId: auth.user.id,
+      name: `디자인${user.username}`,
+      roomType: "원룸",
+      preferredGus: ["강동구"],
+      preferredDongs: ["강동구|성내동"],
+    });
+
+    await prepareAppPage(page);
+    await page.goto("/customers");
+
+    // 기본은 전체, 기존 공유중/비공유 두 탭·드롭다운은 없다
+    const group = page.getByRole("group", { name: "고객 공유 필터" });
+    await expect(group.getByRole("button", { name: /^전체/ })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(group.getByRole("button", { name: /^협업공유/ })).toBeVisible();
+    await expect(group.getByRole("button", { name: /^팀공유/ })).toBeVisible();
+    await expect(group.getByRole("button", { name: /^비공유/ })).toBeVisible();
+
+    const card = page.locator(`#list-customer-${id}`);
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    // 거래종류 옆 작은 방 유형
+    await expect(card.getByTestId("customer-card-room-type")).toHaveText("원룸");
+    // 전화는 아이콘 링크(tel:)
+    await expect(card.getByRole("link", { name: /^전화 걸기/ })).toHaveAttribute(
+      "href",
+      /^tel:\d+$/
+    );
+
+    // 비공유 필터로 바꾸면 URL 이 갱신되고 같은 카드가 남는다
+    await group.getByRole("button", { name: /^비공유/ }).click();
+    await expect(page).toHaveURL(/shareTab=private/);
+    await expect(card).toBeVisible();
+    await group.getByRole("button", { name: /^협업공유/ }).click();
+    await expect(page).toHaveURL(/shareDetail=network/);
+    await expect(card).toHaveCount(0);
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});

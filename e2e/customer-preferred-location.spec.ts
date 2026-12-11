@@ -35,12 +35,11 @@ async function assertPreferredOnDetail(page: import("@playwright/test").Page) {
 
 async function assertPreferredOnCard(
   page: import("@playwright/test").Page,
-  cardHint: string
+  customerId: string
 ) {
   await page.goto("/customers");
   const preferred = page
-    .getByRole("article")
-    .filter({ hasText: cardHint })
+    .locator(`#list-customer-${customerId}`)
     .getByTestId("customer-card-preferred");
   await expect(preferred).toBeVisible({ timeout: 30_000 });
   await expect(preferred).toHaveText(/선호지역:\s*강동구\s*·\s*성내동/);
@@ -70,7 +69,7 @@ test("원룸 고객: 강동구·성내동이 상세·리스트 카드에 표시"
     await page.goto(`/customers/${id}`);
     await expect(page.getByText(name)).toBeVisible({ timeout: 30_000 });
     await assertPreferredOnDetail(page);
-    await assertPreferredOnCard(page, "010-9999-8877");
+    await assertPreferredOnCard(page, id);
   } finally {
     await purgeE2eUser(userId);
   }

@@ -14,6 +14,7 @@ export function ListShareChips({
   canToggle,
   onToggleNetwork,
   onToggleTeam,
+  variant = "default",
 }: {
   networkShared: boolean;
   teamShared: boolean;
@@ -24,8 +25,47 @@ export function ListShareChips({
   canToggle: boolean;
   onToggleNetwork: () => void;
   onToggleTeam: () => void;
+  /** label: 고객 목록 — 카드 윗선에 걸치는 가로 이름표(켜짐 #0E7490 + 체크). 기본은 기존 UI */
+  variant?: "default" | "label";
 }) {
   const showNetwork = !foreign && !done;
+  if (variant === "label") {
+    return (
+      <div className="flex items-center gap-1">
+        {showNetwork ? (
+          <button
+            type="button"
+            aria-pressed={networkShared}
+            disabled={disabled || !canToggle}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (disabled || !canToggle) return;
+              onToggleNetwork();
+            }}
+            className={[
+              "inline-flex h-[22px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-bold leading-none transition-opacity hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60",
+              networkShared
+                ? "border border-[#0E7490] bg-[#0E7490] text-white"
+                : "border border-gray-300 bg-white text-gray-500",
+            ].join(" ")}
+          >
+            {networkShared ? "✓ 협업공유" : "협업공유"}
+          </button>
+        ) : null}
+        {showTeam ? (
+          <TeamShareChip
+            shared={teamShared}
+            done={done}
+            disabled={disabled}
+            locked={foreign}
+            tone="label"
+            onToggle={onToggleTeam}
+          />
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col items-end gap-1">
       {showNetwork ? (

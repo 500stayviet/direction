@@ -94,6 +94,56 @@ export async function fetchNetworkMatches<T extends NetworkMatchItem>(
   }
 }
 
+export type CustomerCountFetchResult =
+  | { ok: true; matches: Record<string, string[]> }
+  | { ok: false; reason: "auth" | "error" };
+
+/**
+ * 고객 목록용 외부 매칭 일괄 조회 — 고객별 요청 없이 한 번에 받는다.
+ * 응답에 없는 고객은 외부 조회 비대상(본인 소유·진행 중 아님). 오류는 빈 성공이 아닌 실패로 돌려준다.
+ */
+export async function fetchCustomerExternalMatchIds(
+  customers: readonly {
+    id: string;
+    depositMin?: number;
+    depositMax?: number;
+    rentMin?: number;
+    rentMax?: number;
+  }[],
+  signal?: AbortSignal
+): Promise<CustomerCountFetchResult> {
+  try {
+    if (signal?.aborted) return { ok: false, reason: "error" };
+    const { getAccessToken } = await import("./auth");
+    const token = await getAccessToken();
+    if (!token) return { ok: false, reason: "auth" };
+    const res = await fetch("/api/customer-match-counts", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+      body: JSON.stringify({ customers }),
+      signal,
+    });
+    if (res.status === 401) return { ok: false, reason: "auth" };
+    if (!res.ok) return { ok: false, reason: "error" };
+    const body = (await res.json()) as { ok?: boolean; matches?: unknown };
+    if (!body.ok || !body.matches || typeof body.matches !== "object") {
+      return { ok: false, reason: "error" };
+    }
+    const out: Record<string, string[]> = {};
+    for (const [id, list] of Object.entries(body.matches as Record<string, unknown>)) {
+      if (!Array.isArray(list) || list.some((x) => typeof x !== "string")) {
+        return { ok: false, reason: "error" };
+      }
+      out[id] = list as string[];
+    }
+    return { ok: true, matches: out };
+  } catch {
+    return { ok: false, reason: "error" };
+  }
+}
+
 /** 제외한 공개 ID를 표시에서 뺀다. 신규 판정용으로 제외 전 전체 ID도 함께 돌려준다. */
 export function splitExcluded<T extends { publicId: string }>(
   items: readonly T[],

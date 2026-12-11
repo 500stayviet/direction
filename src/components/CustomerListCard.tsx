@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactElement, ReactNode } from "react";
-import { PhoneChip } from "@/components/PhoneLink";
+import { PhoneChip, PhoneHandsetIcon } from "@/components/PhoneLink";
 import {
   dealTypeBarClass,
   dealTypeTextClass,
@@ -9,8 +9,10 @@ import {
 } from "@/components/ListEdgeChips";
 import { displayRoomType } from "@/lib/constants";
 import {
+  formatPhone,
   getCustomerBudgetLabel,
   getCustomerMoveInLabel,
+  toTelHref,
 } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
 import { getContractDeadlineLabel, getCustomerMoveInTarget, getDeadlineBadgeSortAt } from "@/lib/deadline";
@@ -52,7 +54,19 @@ interface CustomerListCardProps {
   matchPartnerContact?: boolean;
   /** 현재 로그인 사용자 id. 넘기면 카드마다 세션을 다시 읽지 않음 */
   viewerId?: string;
+  /** list: 고객 목록 전용 디자인(DESIGN-1). 기본은 기존 UI */
+  variant?: "default" | "list";
+  /** list 전용 — 삭제·제외를 뺀 유효 매칭 총수. undefined(로딩·실패)면 숫자를 보이지 않는다 */
+  matchCount?: number;
+  /** list 전용 — 키보드 Enter 로 카드 열기(탭과 같은 경로) */
+  onOpen?: () => void;
 }
+
+const DEAL_COLOR: Record<string, string> = {
+  월세: "text-[#2F6F9F]",
+  전세: "text-[#2D7A6E]",
+  매매: "text-[#6458A8]",
+};
 
 function AgencyPhoneRow({
   moneyText,
@@ -152,6 +166,9 @@ export function CustomerListCard({
   inlineBadges = [],
   matchPartnerContact = false,
   viewerId,
+  variant = "default",
+  matchCount,
+  onOpen,
 }: CustomerListCardProps) {
   const saved = showSavedDate ? formatSavedDate(c.createdAt) : "";
   const done = Boolean(c.contractCompleted);
@@ -186,6 +203,152 @@ export function CustomerListCard({
   const agencyContact = matchPartnerContact
     ? resolveMatchAgencyContact(c)
     : null;
+
+  if (variant === "list") {
+    const unseenMatch = badges.some((b) => b.kind === "match" || b.kind === "newMatch");
+    const hasNew = !done && unseenMatch;
+    const dealColor = done ? "text-gray-400" : (DEAL_COLOR[dealLabel] ?? "text-gray-800");
+    const phone = c.phone?.trim() ?? "";
+    const showMatchCount = matchCount !== undefined;
+    const showMeta = Boolean(saved || sharer);
+    return (
+      <div className={["relative", className].join(" ")}>
+        {renderCard(
+          <article className="relative px-0.5 pb-1 pt-[11px]">
+            {right || hasNew || showMatchCount ? (
+              <div className="absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1">
+                  {hasNew ? (
+                    <span className="inline-flex h-[22px] shrink-0 items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold leading-none text-white">
+                      NEW
+                    </span>
+                  ) : null}
+                  {showMatchCount ? (
+                    <span
+                      data-testid="customer-card-match-count"
+                      className="inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-200 bg-white px-2 text-[11px] font-bold leading-none text-gray-500"
+                    >
+                      {`매칭 ${matchCount}`}
+                    </span>
+                  ) : null}
+                </div>
+                {right ? <div className="shrink-0">{right}</div> : null}
+              </div>
+            ) : null}
+            <div
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.target === e.currentTarget) {
+                  e.preventDefault();
+                  onOpen?.();
+                }
+              }}
+              className={[
+                "rounded-[14px] bg-white px-3 pb-2 pt-4 shadow-[0_1px_4px_rgba(15,23,42,0.08)] outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490]",
+                done ? "border border-gray-200 bg-gray-50" : hasNew ? "border border-[#EA580C]" : "border border-gray-200",
+              ].join(" ")}
+            >
+              <div
+                data-testid="customer-card-conditions"
+                className="flex items-baseline justify-between gap-2"
+              >
+                <div className="flex min-w-0 items-baseline gap-1.5">
+                  {done ? <EndedBadge /> : null}
+                  {dealLabel ? (
+                    <span className={["shrink-0 text-[18px] font-extrabold leading-none", dealColor].join(" ")}>
+                      {dealLabel}
+                    </span>
+                  ) : null}
+                  {typeLabel && typeLabel !== "-" ? (
+                    <span
+                      data-testid="customer-card-room-type"
+                      title={typeLabel}
+                      className={[
+                        "min-w-0 truncate text-[12px] font-semibold leading-none",
+                        done ? "text-gray-400" : "text-gray-500",
+                      ].join(" ")}
+                    >
+                      {typeLabel}
+                    </span>
+                  ) : null}
+                </div>
+                {moneyText ? (
+                  <span
+                    title={moneyText}
+                    className={[
+                      "max-w-[60%] shrink-0 truncate text-[21px] font-extrabold leading-none tracking-tight",
+                      done ? "text-gray-500" : "text-gray-900",
+                    ].join(" ")}
+                  >
+                    {moneyText}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  {preferredLabel ? (
+                    <p
+                      data-testid="customer-card-preferred"
+                      title={`선호지역: ${preferredLabel}`}
+                      className={[
+                        "truncate text-[15px] font-bold leading-snug",
+                        done ? "text-gray-500" : "text-gray-800",
+                      ].join(" ")}
+                    >
+                      {`선호지역: ${preferredLabel}`}
+                    </p>
+                  ) : null}
+                  {moveInLabel ? (
+                    <p
+                      className={[
+                        "truncate text-[13px] font-semibold leading-snug",
+                        preferredLabel ? "mt-0.5" : "",
+                        done ? "text-gray-400" : "text-gray-600",
+                      ].join(" ")}
+                    >
+                      {moveInLabel}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-0.5">
+                  {phone ? (
+                    <a
+                      href={toTelHref(phone)}
+                      aria-label={`전화 걸기 ${formatPhone(phone)}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="-my-1 flex h-11 w-11 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]"
+                    >
+                      <span
+                        className={[
+                          "flex h-10 w-10 items-center justify-center rounded-xl border-[1.5px] bg-white",
+                          done ? "border-gray-300 text-gray-400" : "border-[#2A93A9] text-[#2A93A9]",
+                        ].join(" ")}
+                      >
+                        <PhoneHandsetIcon className="h-[22px] w-[22px]" />
+                      </span>
+                    </a>
+                  ) : (
+                    <span className="text-[12px] font-medium text-gray-400">전화번호 미입력</span>
+                  )}
+                  {showMeta ? (
+                    <p className="flex max-w-[9rem] items-center justify-end gap-1 text-[9px] leading-none text-[#B3BDCA]">
+                      {saved ? <span className="shrink-0">{saved}</span> : null}
+                      {saved && sharer ? <span className="shrink-0">·</span> : null}
+                      {sharer ? <span className="min-w-0 truncate">{sharer}</span> : null}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              {badges.length > 0 ? (
+                <ListCardAlertBadges badges={badges} floating={false} className="mt-1.5" />
+              ) : null}
+            </div>
+          </article>
+        )}
+      </div>
+    );
+  }
 
   const card = (
     <article

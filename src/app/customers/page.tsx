@@ -38,20 +38,19 @@ import {
   useCustomersList,
 } from "@/hooks/useEntityList";
 import { ListShareChips } from "@/components/ListShareChips";
-import { ShareCategoryTabs } from "@/components/ShareCategoryTabs";
-import { ShareFilterControl } from "@/components/ShareFilterControl";
-import { useShareView } from "@/hooks/useShareTab";
+import { CustomerShareFilter } from "./CustomerShareFilter";
+import { useCustomerShareView } from "@/hooks/useShareTab";
+import { useCustomerMatchCounts } from "@/hooks/useCustomerMatchCounts";
 import { useListShareActions } from "@/hooks/useListShareActions";
 import {
   completeShareWarning,
-  countByShareView,
-  homeShareView,
+  countByCustomerShareView,
+  customerViewForItem,
   listShareRights,
-  matchesShareView,
+  matchesCustomerShareView,
   planScrollReveal,
   revokeActionLabel,
-  shareViewTab,
-  splitByShareView,
+  splitByCustomerShareView,
 } from "@/lib/networkShare";
 import type { Customer } from "@/lib/types";
 
@@ -93,7 +92,7 @@ function CustomerListPageInner() {
     retry,
     setItems: setCustomers,
   } = useCustomersList();
-  const [shareView, setShareView] = useShareView();
+  const [shareView, setShareView] = useCustomerShareView();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [nudgeFirstCard, setNudgeFirstCard] = useState(false);
   useSyncExternalStore(
@@ -125,11 +124,11 @@ function CustomerListPageInner() {
   }, [customers.length]);
 
   // 검색 전 건수 — 필터마다 항목을 한 번씩만 센다(이미 로드된 목록에서 계산, 서버 요청 없음)
-  const counts = useMemo(() => countByShareView(view), [view]);
+  const counts = useMemo(() => countByCustomerShareView(view), [view]);
 
   const { active, completed } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const split = splitByShareView(view, shareView);
+    const split = splitByCustomerShareView(view, shareView);
     return {
       active: split.active.filter((c) => matchesQuery(c, q)),
       completed: split.completed.filter((c) => matchesQuery(c, q)),
@@ -151,7 +150,7 @@ function CustomerListPageInner() {
     const plan = planScrollReveal({
       hasTarget: true,
       shownNow: [...active, ...completed].some((c) => c.id === scrollTarget.id),
-      viewMatches: matchesShareView(scrollTarget, shareView),
+      viewMatches: matchesCustomerShareView(scrollTarget, shareView),
       shownInHomeWithQuery: matchesQuery(scrollTarget, q),
     });
     if (plan.clearSearch) setQuery("");
@@ -180,6 +179,8 @@ function CustomerListPageInner() {
   };
 
   const myId = peekCurrentUser()?.id;
+  // 목록 상위에서 한 번만 집계 — 삭제·제외를 뺀 유효 매칭 총수(조회 중·실패면 undefined)
+  const matchCounts = useCustomerMatchCounts(view, myId);
 
   const confirmPending = async () => {
     if (!pending || !pendingCustomer || pendingBusy) return;
@@ -211,6 +212,9 @@ function CustomerListPageInner() {
           <CustomerListCard
             customer={c}
             viewerId={myId}
+            variant="list"
+            matchCount={matchCounts.get(c.id)}
+            onOpen={() => openCustomer(c)}
             right={
               showTeamChip || rights.canToggleShare ? (
                 <ListShareChips
@@ -223,6 +227,7 @@ function CustomerListPageInner() {
                   canToggle={rights.canToggleShare}
                   onToggleNetwork={() => void actions.toggleNetwork(c)}
                   onToggleTeam={() => void actions.toggleTeam(c)}
+                  variant="label"
                 />
               ) : null
             }
@@ -260,15 +265,11 @@ function CustomerListPageInner() {
   };
 
   return (
-    <main className="-mx-4 min-h-dvh bg-[#F9FAFB] px-4 pb-4">
+    <main className="-mx-4 min-h-dvh bg-gradient-to-b from-[#E0F2FE] from-0% to-[#F8FAFC] to-[360px] px-4 pb-4">
       <ListScrollShareTarget
         idPrefix="list-customer"
         targetTab={
-          scrollTarget
-            ? matchesShareView(scrollTarget, shareView)
-              ? shareView
-              : homeShareView(scrollTarget)
-            : null
+          scrollTarget ? customerViewForItem(scrollTarget, shareView) : null
         }
         currentTab={shareView}
         onSelectTab={setShareView}
@@ -281,25 +282,14 @@ function CustomerListPageInner() {
       />
 
       <div className="space-y-3 pb-4">
-        <ShareCategoryTabs
-          value={shareView}
-          counts={{ shared: counts.shared, private: counts.private }}
-          onChange={setShareView}
+        <ListSearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="이름 · 전화 · 보증금"
+          aria-label="고객 검색"
+          className="min-h-[44px] rounded-[10px] border-sky-300 bg-white px-4 shadow-none"
         />
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <ListSearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder="이름 · 전화 · 보증금"
-              aria-label="고객 검색"
-              className="min-h-[44px] rounded-full border-gray-300 bg-white px-4 shadow-none"
-            />
-          </div>
-          {shareViewTab(shareView) === "shared" && shareView !== "private" ? (
-            <ShareFilterControl value={shareView} counts={counts} onChange={setShareView} />
-          ) : null}
-        </div>
+        <CustomerShareFilter value={shareView} counts={counts} onChange={setShareView} />
 
         {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
         {loading ? (
@@ -322,7 +312,7 @@ function CustomerListPageInner() {
             ) : null}
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-3">
             {active.map((c, index) => renderCustomer(c, index))}
             {completed.length > 0 ? (
               <>
@@ -356,7 +346,7 @@ function CustomerListPageInner() {
         }
         description={
           pending?.type === "revoke"
-            ? "팀·협업업체 공유가 해제되고 비공유 탭으로 이동합니다. 등록된 고객은 삭제되지 않습니다."
+            ? "팀·협업업체 공유가 해제되고 비공유 목록으로 이동합니다. 등록된 고객은 삭제되지 않습니다."
             : [
                 `${pendingCustomer?.name || "이 고객"} 고객을 계약완료 처리합니다. 비공유 목록 하단으로 이동합니다.`,
                 pendingCustomer ? completeShareWarning(pendingCustomer) : null,

@@ -35,6 +35,8 @@ export function useMatchPoolEntities(
   const [rawProperties, setProperties] = useState<ListedProperty[] | null>(null);
   /** 현재 데이터를 불러온 계정 — 계정 전환 직후 이전 계정의 풀을 쓰지 않기 위함 */
   const [ownerId, setOwnerId] = useState<string | null>(null);
+  /** 가장 최근 조회가 서버 오류로 끝났는지 — 목록 매칭 수가 "실패"와 "0건"을 구별하는 데 쓴다 */
+  const [lastFailed, setLastFailed] = useState(false);
   const aliveRef = useRef(true);
   const userRef = useRef<string | null>(null);
   /** 효과(세션)가 정리될 때마다 올라간다 — 이전 세션의 카드 확인 재시도를 멈춘다 */
@@ -52,6 +54,7 @@ export function useMatchPoolEntities(
         (data) => {
           if (!aliveRef.current) return;
           setOwnerId(userRef.current);
+          setLastFailed(false);
           setCustomers(data.customers);
           setProperties(data.properties);
         }
@@ -61,11 +64,17 @@ export function useMatchPoolEntities(
 
   useEffect(() => {
     aliveRef.current = true;
+    /** 조회 후 최신 세대의 실패만 상태로 남긴다(성공은 apply 에서 해제) */
+    const run = async (o?: { force?: boolean }) => {
+      const r = await refresher.refresh(o);
+      if (aliveRef.current && r.status === "error") setLastFailed(true);
+    };
     if (userRef.current !== (userId ?? null)) {
       // 계정 세대가 바뀌면 진행 중 응답을 무효화하고 이전 계정의 풀을 비운다
       refresher.invalidate();
       userRef.current = userId ?? null;
       setOwnerId(null);
+      setLastFailed(false);
       setCustomers(null);
       setProperties(null);
     }
@@ -74,7 +83,7 @@ export function useMatchPoolEntities(
         aliveRef.current = false;
       };
     }
-    void refresher.refresh();
+    void run();
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = subscribeMatchPoolEvents((e) => {
@@ -87,13 +96,13 @@ export function useMatchPoolEntities(
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        void refresher.refresh();
+        void run();
       }, REFRESH_DEBOUNCE_MS);
     });
 
     const stopPolling = poll
       ? startPoolPolling({
-          refresh: () => void refresher.refresh({ force: true }),
+          refresh: () => void run({ force: true }),
           intervalMs: POLL_INTERVAL_MS,
           minGapMs: POLL_MIN_GAP_MS,
           now: () => Date.now(),
@@ -138,5 +147,5 @@ export function useMatchPoolEntities(
   const customers = poolForUser(ownerId, userId, rawCustomers);
   const properties = poolForUser(ownerId, userId, rawProperties);
 
-  return { customers, properties, verify };
+  return { customers, properties, verify, lastFailed };
 }

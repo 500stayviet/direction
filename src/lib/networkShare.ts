@@ -211,6 +211,129 @@ export function splitByShareView<T extends ShareFlags & CompletedSortFields>(
   return { active, completed };
 }
 
+// ---------------------------------------------------------------------------
+// 고객 목록 전용 단일 필터(전체/협업공유/팀공유/비공유) — 매물 목록의 ShareView 와 분리
+// ---------------------------------------------------------------------------
+
+export type CustomerShareView = "all" | "network" | "team" | "private";
+
+export const DEFAULT_CUSTOMER_SHARE_VIEW: CustomerShareView = "all";
+
+export const CUSTOMER_SHARE_VIEW_ORDER: readonly CustomerShareView[] = [
+  "all",
+  "network",
+  "team",
+  "private",
+];
+
+export const CUSTOMER_SHARE_VIEW_LABEL: Record<CustomerShareView, string> = {
+  all: "전체",
+  network: "협업공유",
+  team: "팀공유",
+  private: "비공유",
+};
+
+/**
+ * 고객 목록 URL 해석 — 없거나 알 수 없으면 전체.
+ * `shareTab=all|private|team|shared`(+`shareDetail=network|team`) 와 구 `shareFilter` 링크를 모두 읽는다.
+ * 구 공유중·모두(shared/both)는 전체, 구 완료 링크는 비공유.
+ */
+export function parseCustomerShareView(
+  tab: string | null | undefined,
+  detail?: string | null,
+  legacyFilter?: string | null
+): CustomerShareView {
+  const t = (tab ?? "").trim();
+  const d = (detail ?? "").trim();
+  if (t === "private") return "private";
+  if (t === "team") return "team";
+  if (t === "network") return "network";
+  if (t === "all") return "all";
+  if (t === "shared") return d === "network" || d === "team" ? d : "all";
+  const f = (legacyFilter ?? "").trim();
+  if (f === "private" || f === "completed") return "private";
+  if (f === "team") return "team";
+  return DEFAULT_CUSTOMER_SHARE_VIEW;
+}
+
+/** 고객 목록 위치를 URL 쿼리 값으로 — 전체는 값 없음(기본) */
+export function customerShareViewParams(view: CustomerShareView): {
+  shareTab: string | null;
+  shareDetail: string | null;
+} {
+  if (view === "all") return { shareTab: null, shareDetail: null };
+  if (view === "private") return { shareTab: "private", shareDetail: null };
+  return { shareTab: "shared", shareDetail: view };
+}
+
+/** 고객 목록 경로 + 위치 쿼리 */
+export function customerShareViewHref(basePath: string, view: CustomerShareView): string {
+  const q = customerShareViewParams(view);
+  return q.shareTab
+    ? `${basePath}?shareTab=${q.shareTab}${q.shareDetail ? `&shareDetail=${q.shareDetail}` : ""}`
+    : basePath;
+}
+
+/**
+ * 고객 한 건이 필터에 속하는지. 전체=모두 포함, 협업/팀=진행 중 해당 공유 ON(둘 다 ON이면 두 필터 모두 포함),
+ * 비공유=진행 중 두 공유 OFF + 계약완료. 값 누락은 OFF.
+ */
+export function matchesCustomerShareView(
+  item: ShareFlags,
+  view: CustomerShareView
+): boolean {
+  if (view === "all") return true;
+  return matchesShareView(item, view);
+}
+
+/** 항목이 실제로 속한 필터의 기본 위치 — 현재 위치가 포함하면 유지, 아니면 전체 */
+export function customerViewForItem(
+  item: ShareFlags,
+  current: CustomerShareView
+): CustomerShareView {
+  return matchesCustomerShareView(item, current) ? current : "all";
+}
+
+/** 필터별 개수(원본 id 단위, 검색 전) — 양쪽 공유 고객은 전체에 한 번, 협업·팀 각각에도 포함 */
+export function countByCustomerShareView(
+  items: readonly (ShareFlags & { id?: string })[]
+): Record<CustomerShareView, number> {
+  const counts: Record<CustomerShareView, number> = { all: 0, network: 0, team: 0, private: 0 };
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (item.id !== undefined) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+    }
+    for (const v of CUSTOMER_SHARE_VIEW_ORDER) {
+      if (matchesCustomerShareView(item, v)) counts[v] += 1;
+    }
+  }
+  return counts;
+}
+
+/**
+ * 고객 필터 적용 + 정렬 — 진행 항목은 등록 최신순, 완료 구역(완료일 최신순)은 전체·비공유에서만 나온다.
+ * 같은 원본은 한 번만 나온다.
+ */
+export function splitByCustomerShareView<T extends ShareFlags & CompletedSortFields>(
+  items: readonly T[],
+  view: CustomerShareView
+): { active: T[]; completed: T[] } {
+  const seen = new Set<string>();
+  const active: T[] = [];
+  const completed: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    if (!matchesCustomerShareView(item, view)) continue;
+    seen.add(item.id);
+    (item.contractCompleted === true ? completed : active).push(item);
+  }
+  active.sort((a, b) => desc(a.createdAt ?? "", b.createdAt ?? "") || desc(a.id, b.id));
+  completed.sort(compareCompletedDesc);
+  return { active, completed };
+}
+
 /**
  * 알림 대상(scrollShare) 카드를 보이게 하는 최소 조치.
  * - 대상이 없거나(미로드·접근 불가) 이미 보이면 아무것도 바꾸지 않는다(기존 권한·일반 검색/필터 유지).

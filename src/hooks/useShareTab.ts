@@ -2,7 +2,44 @@
 
 import { useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { parseShareView, shareViewParams, type ShareView } from "@/lib/networkShare";
+import {
+  customerShareViewParams,
+  parseCustomerShareView,
+  parseShareView,
+  shareViewParams,
+  type CustomerShareView,
+  type ShareView,
+} from "@/lib/networkShare";
+
+/**
+ * 고객 목록 전용 — URL 의 단일 필터(전체/협업공유/팀공유/비공유)를 읽고 쓴다(기본 전체).
+ * 구 링크(`shareTab=shared|team|private`, `shareDetail`, `shareFilter`)도 읽고, 바꿔도 다른 쿼리는 유지한다.
+ */
+export function useCustomerShareView(): [CustomerShareView, (view: CustomerShareView) => void] {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const view = parseCustomerShareView(
+    searchParams.get("shareTab"),
+    searchParams.get("shareDetail"),
+    searchParams.get("shareFilter")
+  );
+  const setView = useCallback(
+    (next: CustomerShareView) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("shareFilter");
+      const q = customerShareViewParams(next);
+      if (q.shareTab) params.set("shareTab", q.shareTab);
+      else params.delete("shareTab");
+      if (q.shareDetail) params.set("shareDetail", q.shareDetail);
+      else params.delete("shareDetail");
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+  return [view, setView];
+}
 
 /**
  * URL 의 목록 위치(공유중 세부 / 비공유)를 읽고 쓴다(기본 공유중·모두).

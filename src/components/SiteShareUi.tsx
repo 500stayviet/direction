@@ -102,11 +102,43 @@ export function TeamShareChip({
   disabled?: boolean;
   locked?: boolean;
   onToggle: () => void;
-  /** quiet: 고객리스트 — 흰 카드 위 알약 버튼 */
-  tone?: "default" | "quiet";
+  /** quiet: 고객리스트 — 흰 카드 위 알약 버튼 · label: 고객리스트 카드 윗선에 걸치는 가로 이름표 */
+  tone?: "default" | "quiet" | "label";
 }) {
   const [hintOpen, setHintOpen] = useState(false);
   const quiet = tone === "quiet";
+  if (tone === "label") {
+    return (
+      <>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-pressed={shared}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (disabled) return;
+            if (locked) {
+              setHintOpen(true);
+              return;
+            }
+            onToggle();
+          }}
+          className={[
+            "inline-flex h-[22px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-bold leading-none transition-opacity hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60",
+            done
+              ? "border border-gray-200 bg-gray-50 text-gray-400"
+              : shared
+                ? "border border-[#0E7490] bg-[#0E7490] text-white"
+                : "border border-gray-300 bg-white text-gray-500",
+          ].join(" ")}
+        >
+          {shared ? "✓ 팀공유" : "팀공유"}
+        </button>
+        <ForeignShareHintModal open={hintOpen} onClose={() => setHintOpen(false)} />
+      </>
+    );
+  }
   return (
     <>
       <button

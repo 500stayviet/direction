@@ -1,6 +1,6 @@
 "use client";
 
-import { homeShareView, shareViewHref } from "@/lib/networkShare";
+import { customerShareViewHref, homeShareView } from "@/lib/networkShare";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -82,7 +82,12 @@ export default function NewCustomerPage() {
     }
     setPending(null);
     setSaving(false);
-    setSavedHref(shareViewHref("/customers", homeShareView(saved)));
+    setSavedHref(
+      customerShareViewHref(
+        "/customers",
+        homeShareView(saved) === "private" ? "private" : "all"
+      )
+    );
     setSavedOpen(true);
   };
 

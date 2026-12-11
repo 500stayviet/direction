@@ -25,6 +25,12 @@ import {
   splitByShareView,
   viewForItem,
   planScrollReveal,
+  countByCustomerShareView,
+  customerShareViewHref,
+  customerShareViewParams,
+  customerViewForItem,
+  parseCustomerShareView,
+  splitByCustomerShareView,
   SHARE_DETAIL_ORDER,
   SHARE_DETAIL_LABEL,
 } from "@/lib/networkShare";
@@ -517,19 +523,93 @@ describe("알림 대상 이동 계획", () => {
   });
 });
 
+describe("고객 목록 단일 필터(DESIGN-1 A)", () => {
+  const net = { id: "n", networkShared: true };
+  const team = { id: "t", workspaceShared: true };
+  const both = { id: "b", networkShared: true, workspaceShared: true };
+  const priv = { id: "p" };
+  const done = { id: "d", contractCompleted: true, networkShared: true };
+
+  it("URL: 없음·알 수 없음·shareTab=all·구 공유중/모두는 전체", () => {
+    assert.equal(parseCustomerShareView(null), "all");
+    assert.equal(parseCustomerShareView("zzz"), "all");
+    assert.equal(parseCustomerShareView("all"), "all");
+    assert.equal(parseCustomerShareView("shared"), "all");
+    assert.equal(parseCustomerShareView("shared", "both"), "all");
+    assert.equal(parseCustomerShareView(null, null, "all"), "all");
+    assert.equal(parseCustomerShareView(null, null, "shared"), "all");
+  });
+  it("URL: 구 network/team/private 링크와 완료 링크 유지", () => {
+    assert.equal(parseCustomerShareView("shared", "network"), "network");
+    assert.equal(parseCustomerShareView("shared", "team"), "team");
+    assert.equal(parseCustomerShareView("team"), "team");
+    assert.equal(parseCustomerShareView("private"), "private");
+    assert.equal(parseCustomerShareView(null, null, "completed"), "private");
+    assert.equal(parseCustomerShareView(null, null, "team"), "team");
+  });
+  it("쿼리 값·href 왕복", () => {
+    assert.deepEqual(customerShareViewParams("all"), { shareTab: null, shareDetail: null });
+    assert.deepEqual(customerShareViewParams("network"), { shareTab: "shared", shareDetail: "network" });
+    assert.deepEqual(customerShareViewParams("private"), { shareTab: "private", shareDetail: null });
+    assert.equal(customerShareViewHref("/customers", "all"), "/customers");
+    assert.equal(customerShareViewHref("/customers", "team"), "/customers?shareTab=shared&shareDetail=team");
+    for (const v of ["all", "network", "team", "private"] as const) {
+      const q = customerShareViewParams(v);
+      assert.equal(parseCustomerShareView(q.shareTab, q.shareDetail), v);
+    }
+  });
+  it("건수: 양쪽 공유는 전체에 한 번, 협업·팀에 각각 포함, 중복 id 제거", () => {
+    const c = countByCustomerShareView([net, team, both, priv, done, { ...net }]);
+    assert.deepEqual(c, { all: 5, network: 2, team: 2, private: 2 });
+  });
+  it("분류: 전체·비공유에서만 완료 구역, 협업·팀은 진행 건만", () => {
+    const items = [
+      { ...net, createdAt: "2" },
+      { ...priv, createdAt: "3" },
+      { ...done, createdAt: "1", contractCompletedAt: "9" },
+    ];
+    assert.deepEqual(
+      splitByCustomerShareView(items, "all").completed.map((x) => x.id),
+      ["d"]
+    );
+    assert.deepEqual(
+      splitByCustomerShareView(items, "all").active.map((x) => x.id),
+      ["p", "n"]
+    );
+    assert.equal(splitByCustomerShareView(items, "network").completed.length, 0);
+    assert.deepEqual(splitByCustomerShareView(items, "private").completed.map((x) => x.id), ["d"]);
+  });
+  it("알림 대상 이동: 현재 필터가 포함하면 유지, 아니면 전체", () => {
+    assert.equal(customerViewForItem(net, "network"), "network");
+    assert.equal(customerViewForItem(net, "team"), "all");
+    assert.equal(customerViewForItem(priv, "all"), "all");
+  });
+});
+
 describe("목록 화면 연결 계약(8-17 재구성)", () => {
-  for (const page of ["customers", "properties"]) {
-    const src = readFileSync(`src/app/${page}/page.tsx`, "utf8");
-    it(`${page}: 두 탭, 공유중 탭에서만 세부 필터, 로드된 목록에서만 계산`, () => {
+  {
+    const src = readFileSync("src/app/properties/page.tsx", "utf8");
+    it("properties: 두 탭, 공유중 탭에서만 세부 필터, 로드된 목록에서만 계산", () => {
       assert.match(src, /<ShareCategoryTabs/);
       assert.match(src, /shareViewTab\(shareView\) === "shared" && shareView !== "private" \? \(\s*<ShareFilterControl/);
       assert.doesNotMatch(src, /useShareFilter|splitByShareFilter/);
     });
   }
+  it("customers: 고객 전용 단일 필터만 쓰고 공통 탭·드롭다운은 쓰지 않는다", () => {
+    const src = readFileSync("src/app/customers/page.tsx", "utf8");
+    assert.match(src, /<CustomerShareFilter/);
+    assert.doesNotMatch(src, /<ShareCategoryTabs|<ShareFilterControl/);
+    assert.match(src, /useCustomerShareView/);
+  });
   it("신규 등록은 저장된 공유 상태에 맞는 탭으로 이동한다", () => {
-    for (const page of ["customers", "properties"]) {
-      const src = readFileSync(`src/app/${page}/new/page.tsx`, "utf8");
+    {
+      const src = readFileSync("src/app/properties/new/page.tsx", "utf8");
       assert.match(src, /setSavedHref\(shareViewHref\(/);
+      assert.match(src, /router\.replace\(savedHref\)/);
+    }
+    {
+      const src = readFileSync("src/app/customers/new/page.tsx", "utf8");
+      assert.match(src, /setSavedHref\(\s*customerShareViewHref\(/);
       assert.match(src, /router\.replace\(savedHref\)/);
     }
   });

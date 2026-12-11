@@ -2,18 +2,17 @@
 
 import { Suspense, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import type { ShareView } from "@/lib/networkShare";
 
-function ListScrollShareTargetInner({
+function ListScrollShareTargetInner<T extends string>({
   idPrefix,
   targetTab,
   currentTab,
   onSelectTab,
 }: {
   idPrefix: "list-customer" | "list-property" | "list-navi";
-  targetTab?: ShareView | null;
-  currentTab?: ShareView;
-  onSelectTab?: (tab: ShareView) => void;
+  targetTab?: T | null;
+  currentTab?: T;
+  onSelectTab?: (tab: T) => void;
 }) {
   const searchParams = useSearchParams();
   const shareId = searchParams.get("scrollShare");
@@ -63,16 +62,16 @@ function ListScrollShareTargetInner({
  * 팀공유 알람 — scrollShare 쿼리로 리스트 카드 위치만 (해제는 카드 탭 시).
  * 공유 탭이 있는 목록은 targetTab·currentTab·onSelectTab 을 넘겨 대상이 속한 탭을 먼저 연다.
  */
-export function ListScrollShareTarget(props: {
+export function ListScrollShareTarget<T extends string = string>(props: {
   idPrefix: "list-customer" | "list-property" | "list-navi";
   /** 대상이 속한 탭 — 대상이 아직 로드되지 않았으면 null */
-  targetTab?: ShareView | null;
-  currentTab?: ShareView;
-  onSelectTab?: (tab: ShareView) => void;
+  targetTab?: T | null;
+  currentTab?: T;
+  onSelectTab?: (tab: T) => void;
 }) {
   return (
     <Suspense fallback={null}>
-      <ListScrollShareTargetInner {...props} />
+      <ListScrollShareTargetInner<T> {...props} />
     </Suspense>
   );
 }
