@@ -19,11 +19,18 @@ import { consumeListSwipeNudge } from "@/lib/customerSwipeHint";
 import {
   clearCustomerAllSharing,
   completeCustomerContract,
+  deleteCustomer,
+  getSchedulesByCustomer,
+  LINKED_SCHEDULES_CHANGED,
   setCustomerNetworkShared,
   upsertCustomer,
 } from "@/lib/storage";
 import { peekCurrentUser } from "@/lib/auth";
-import { isForeignTeamItem } from "@/lib/teamActionGuard";
+import {
+  confirmForeignTeamDelete,
+  isForeignTeamItem,
+} from "@/lib/teamActionGuard";
+import { PermanentDeleteConfirmModal } from "@/components/PermanentDeleteConfirmModal";
 import {
   getTeamAlertsSnapshot,
   hasUnseenMatchForCustomer,
@@ -97,6 +104,11 @@ function CustomerListPageInner() {
   const [dealFilter, setDealFilter] = useDealTypeFilter();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [nudgeFirstCard, setNudgeFirstCard] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    linked: string[];
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   useSyncExternalStore(
     subscribeTeamAlerts,
     getTeamAlertsSnapshot,
@@ -210,6 +222,51 @@ function CustomerListPageInner() {
     }
   };
 
+  const requestDelete = async (c: Customer) => {
+    // 타인 팀공유 항목은 영구 삭제가 아니라 내 목록 숨김(기존 안내 유지)
+    if (isForeignTeamItem(c.createdBy, myId)) {
+      if (!confirmForeignTeamDelete("고객")) return;
+      try {
+        await deleteCustomer(c.id);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
+      }
+      return;
+    }
+    const related = await getSchedulesByCustomer(c.id);
+    setDeleteTarget({
+      id: c.id,
+      linked: related
+        .filter((s) => !s.createdBy || s.createdBy === myId)
+        .map((s) => s.id),
+    });
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await deleteCustomer(deleteTarget.id, deleteTarget.linked);
+      setCustomers((prev) => prev.filter((x) => x.id !== deleteTarget.id));
+      setDeleteTarget(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "삭제에 실패했습니다.";
+      alert(msg);
+      if (msg === LINKED_SCHEDULES_CHANGED) {
+        // 대상이 바뀌었으므로 새 개수로 다시 확인받는다
+        const related = await getSchedulesByCustomer(deleteTarget.id);
+        setDeleteTarget({
+          id: deleteTarget.id,
+          linked: related
+            .filter((s) => !s.createdBy || s.createdBy === myId)
+            .map((s) => s.id),
+        });
+      }
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   const renderCustomer = (c: Customer, index: number) => {
     const done = Boolean(c.contractCompleted);
     const showTeamChip = Boolean(c.workspaceId);
@@ -255,8 +312,16 @@ function CustomerListPageInner() {
                 disabled={busy}
                 hintNudge={nudgeFirstCard && index === 0}
                 leftActionLabel={done ? "복구/수정" : "계약완료"}
-                rightActionLabel={revokeActionLabel(c)}
-                rightActionClassName="bg-gray-600"
+                rightActionLabel={
+                  rights.canRevokeAll
+                    ? revokeActionLabel(c)
+                    : foreign
+                      ? "내 목록 숨김"
+                      : "삭제"
+                }
+                rightActionClassName={
+                  rights.canRevokeAll || foreign ? "bg-gray-600" : "bg-red-500"
+                }
                 onTap={() => openCustomer(c)}
                 onSwipeLeft={
                   rights.canRestore
@@ -271,7 +336,9 @@ function CustomerListPageInner() {
                 onSwipeRight={
                   rights.canRevokeAll
                     ? () => setPending({ id: c.id, type: "revoke" })
-                    : undefined
+                    : foreign || (!c.workspaceShared && !c.networkShared)
+                      ? () => void requestDelete(c)
+                      : undefined
                 }
               >
                 {card}
@@ -425,6 +492,14 @@ function CustomerListPageInner() {
           </Button>
         </div>
       </Modal>
+      <PermanentDeleteConfirmModal
+        open={Boolean(deleteTarget)}
+        kind="고객"
+        linkedScheduleCount={deleteTarget?.linked.length ?? 0}
+        busy={deleteBusy}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </main>
   );
 }

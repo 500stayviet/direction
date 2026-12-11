@@ -3,6 +3,7 @@
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { PermanentDeleteConfirmModal } from "@/components/PermanentDeleteConfirmModal";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
@@ -131,6 +132,7 @@ function ScheduleDetailInner() {
   const [customerQuery, setCustomerQuery] = useState("");
   const { items: customers } = useCustomersList();
   const [deleting, setDeleting] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [visitDate, setVisitDate] = useState("");
   const [visitTime, setVisitTime] = useState("");
   const [properties, setProperties] = useState<Property[]>([]);
@@ -395,10 +397,20 @@ function ScheduleDetailInner() {
   const isForeign = isForeignTeamItem(schedule.createdBy, myId);
 
   const handleDelete = () => {
-    if (!window.confirm("이 방문 일정을 삭제할까요?")) return;
-    if (isForeign && !confirmForeignTeamDelete("네비")) {
+    // 타인 팀공유 항목은 영구 삭제가 아니라 내 목록 숨김(기존 안내 유지)
+    if (isForeign) {
+      if (!confirmForeignTeamDelete("네비")) return;
+      runDelete();
       return;
     }
+    if (schedule.workspaceShared) {
+      alert("일정 삭제 실패: 공유를 모두 끈 후 삭제할 수 있습니다.");
+      return;
+    }
+    setDeleteConfirmOpen(true);
+  };
+
+  const runDelete = () => {
     setDeleting(true);
     const back =
       fromNavi
@@ -411,6 +423,7 @@ function ScheduleDetailInner() {
       .catch((err: unknown) => {
         alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
         setDeleting(false);
+        setDeleteConfirmOpen(false);
       });
   };
 
@@ -1212,6 +1225,13 @@ function ScheduleDetailInner() {
       <SaveCompleteModal
         open={savedOpen}
         onClose={() => setSavedOpen(false)}
+      />
+      <PermanentDeleteConfirmModal
+        open={deleteConfirmOpen}
+        kind="방문 일정"
+        busy={deleting}
+        onCancel={() => setDeleteConfirmOpen(false)}
+        onConfirm={runDelete}
       />
     </main>
   );

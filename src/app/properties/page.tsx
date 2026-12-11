@@ -18,11 +18,16 @@ import { consumeListSwipeNudge } from "@/lib/customerSwipeHint";
 import {
   clearListedPropertyAllSharing,
   completeListedPropertyContract,
+  deleteListedProperty,
   setListedPropertyNetworkShared,
   upsertListedProperty,
 } from "@/lib/storage";
 import { peekCurrentUser } from "@/lib/auth";
-import { isForeignTeamItem } from "@/lib/teamActionGuard";
+import {
+  confirmForeignTeamDelete,
+  isForeignTeamItem,
+} from "@/lib/teamActionGuard";
+import { PermanentDeleteConfirmModal } from "@/components/PermanentDeleteConfirmModal";
 import {
   getTeamAlertsSnapshot,
   hasUnseenMatchForProperty,
@@ -100,6 +105,8 @@ function PropertyListPageInner() {
   const [shareView, setShareView] = useShareView();
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [nudgeFirstCard, setNudgeFirstCard] = useState(false);
   useSyncExternalStore(
     subscribeTeamAlerts,
@@ -215,6 +222,34 @@ function PropertyListPageInner() {
     }
   };
 
+  const requestDelete = async (p: ListedProperty) => {
+    // 타인 팀공유 항목은 영구 삭제가 아니라 내 목록 숨김(기존 안내 유지)
+    if (isForeignTeamItem(p.createdBy, myId)) {
+      if (!confirmForeignTeamDelete("매물")) return;
+      try {
+        await deleteListedProperty(p.id);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
+      }
+      return;
+    }
+    setDeleteTargetId(p.id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTargetId || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await deleteListedProperty(deleteTargetId);
+      setProperties((prev) => prev.filter((x) => x.id !== deleteTargetId));
+      setDeleteTargetId(null);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   const renderSingle = (p: ListedProperty, index: number) => {
     const done = Boolean(p.contractCompleted);
     const showTeamChip = Boolean(p.workspaceId);
@@ -253,8 +288,16 @@ function PropertyListPageInner() {
                 disabled={busy}
                 hintNudge={nudgeFirstCard && index === 0}
                 leftActionLabel={done ? "복구/수정" : "계약완료"}
-                rightActionLabel={revokeActionLabel(p)}
-                rightActionClassName="bg-gray-600"
+                rightActionLabel={
+                  rights.canRevokeAll
+                    ? revokeActionLabel(p)
+                    : foreign
+                      ? "내 목록 숨김"
+                      : "삭제"
+                }
+                rightActionClassName={
+                  rights.canRevokeAll || foreign ? "bg-gray-600" : "bg-red-500"
+                }
                 onTap={() => openProperty(p)}
                 onSwipeLeft={
                   rights.canRestore
@@ -269,7 +312,9 @@ function PropertyListPageInner() {
                 onSwipeRight={
                   rights.canRevokeAll
                     ? () => setPending({ id: p.id, type: "revoke" })
-                    : undefined
+                    : foreign || (!p.workspaceShared && !p.networkShared)
+                      ? () => void requestDelete(p)
+                      : undefined
                 }
               >
                 {card}
@@ -407,6 +452,13 @@ function PropertyListPageInner() {
           </Button>
         </div>
       </Modal>
+      <PermanentDeleteConfirmModal
+        open={Boolean(deleteTargetId)}
+        kind="매물"
+        busy={deleteBusy}
+        onCancel={() => setDeleteTargetId(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </main>
   );
 }

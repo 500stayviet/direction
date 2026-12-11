@@ -431,36 +431,48 @@ async function canAccessEntityRow(row: RowMeta): Promise<boolean> {
   }
 }
 
-async function softDeleteRow(
+/**
+ * 소유자 영구 삭제 — DB RPC(permanent_delete_entity)가 소유자 검증, 공유 중 차단,
+ * 연결 일정 원자적 삭제, 최소 메타 삭제 로그 기록을 한 트랜잭션으로 처리한다.
+ * 반환값은 실제 삭제된 행 수(고객이면 연결 일정 포함).
+ */
+/** 확인한 연결 일정 수와 실제가 달라 삭제하지 않았다 — 호출부가 재확인을 띄운다 */
+export const LINKED_SCHEDULES_CHANGED =
+  "연결된 방문 일정이 변경되었습니다. 다시 확인해 주세요.";
+
+async function permanentDeleteRow(
   table: EntityTable,
   id: string,
-  entityLabel: string
-): Promise<void> {
-  const actor = await resolveActor();
-  const row = await findRow(table, id);
-  if (!row) {
-    throw new Error(`${entityLabel}을(를) 찾을 수 없습니다.`);
-  }
-  if (row.deleted_at) return;
-  // 본인 또는 팀 공유된 항목만 삭제 가능 (findRow/canAccess 로 이미 검증)
-
+  entityLabel: string,
+  expectedLinkedIds?: string[]
+): Promise<number> {
   const supabase = createClient();
-  const now = new Date().toISOString();
-  const { data, error } = await supabase
-    .from(table)
-    .update({
-      deleted_at: now,
-      deleted_by: actor.userId,
-      updated_at: now,
-    })
-    .eq("user_id", row.user_id)
-    .eq("id", id)
-    .select("id")
-    .maybeSingle();
-  throwIfError(error, `${entityLabel} 삭제 실패`);
-  if (!data) {
-    throw new Error(`${entityLabel} 삭제 권한이 없거나 이미 삭제되었습니다.`);
+  const { data, error } = await supabase.rpc("permanent_delete_entity", {
+    p_table: table,
+    p_id: id,
+    p_expected_linked_ids: expectedLinkedIds ?? null,
+  });
+  if (error) {
+    const msg = error.message ?? "";
+    if (msg.includes("linked schedules changed")) {
+      throw new Error(LINKED_SCHEDULES_CHANGED);
+    }
+    if (msg.includes("linked schedule is shared")) {
+      throw new Error(
+        `${entityLabel} 삭제 실패: 연결된 방문 일정의 공유를 먼저 해제해 주세요.`
+      );
+    }
+    if (msg.includes("shared")) {
+      throw new Error(
+        `${entityLabel} 삭제 실패: 공유를 모두 끈 후 삭제할 수 있습니다.`
+      );
+    }
+    if (msg.includes("not found") || error.code === "P0002") {
+      throw new Error(`${entityLabel} 삭제 권한이 없거나 이미 삭제되었습니다.`);
+    }
+    throwIfError(error, `${entityLabel} 삭제 실패`);
   }
+  return typeof data === "number" ? data : 1;
 }
 
 /** 팀원 공유 건 삭제 = 원본은 두고 내 목록에서만 숨김 */
@@ -880,25 +892,7 @@ export async function getCustomers(): Promise<Customer[]> {
 }
 
 export async function saveCustomers(customers: Customer[]): Promise<void> {
-  const actor = await resolveActor();
-  const supabase = createClient();
-
-  const { data: existing, error: readError } = await supabase
-    .from("customers")
-    .select("id, user_id")
-    .eq("user_id", actor.userId)
-    .is("deleted_at", null);
-  throwIfError(readError, "고객 목록 조회 실패");
-
-  const nextIds = new Set(customers.map((c) => c.id));
-  const toSoftDelete = (existing ?? []).filter(
-    (r) => !nextIds.has(r.id as string)
-  );
-
-  for (const row of toSoftDelete) {
-    await softDeleteRow("customers", row.id as string, "고객");
-  }
-
+  // 목록 차집합으로 행을 삭제하지 않는다 — 삭제는 deleteCustomer(영구 삭제 확인) 로만.
   if (customers.length === 0) return;
 
   for (const c of customers) {
@@ -1087,7 +1081,7 @@ export async function completeCustomerContract(id: string): Promise<Customer> {
 
 /** 본인 소유 항목이 공유 중이면 삭제를 막는다 — 현재 저장 상태 기준 */
 async function assertNotSharedBeforeDelete(
-  table: ShareEntityTable,
+  table: EntityTable,
   id: string,
   label: string
 ): Promise<void> {
@@ -1102,16 +1096,24 @@ async function assertNotSharedBeforeDelete(
   }
 }
 
-export async function deleteCustomer(id: string): Promise<void> {
+export async function deleteCustomer(
+  id: string,
+  expectedLinkedIds?: string[]
+): Promise<void> {
   if (await hideForeignSharedRow("customers", id)) return;
   // 연결 일정 삭제 전에 먼저 확인한다
   await assertNotSharedBeforeDelete("customers", id, "고객 삭제 실패");
+  // 연결 일정은 DB 함수가 같은 트랜잭션에서 함께 삭제한다(공유 중 일정이 있으면 전체 차단).
   const related = await getSchedulesByCustomer(id);
-  for (const s of related) {
-    await softDeleteRow("schedules", s.id, "일정");
-    removeScheduleFromCache(s.id);
-  }
-  await softDeleteRow("customers", id, "고객");
+  const me = (await resolveActor()).userId;
+  // 확인 목록이 없으면 현재 본인 연결 일정 id 로 채운다(DB 는 목록 없이 삭제하지 않는다)
+  const confirmed =
+    expectedLinkedIds ??
+    related.filter((s) => !s.createdBy || s.createdBy === me).map((s) => s.id);
+  await permanentDeleteRow("customers", id, "고객", confirmed);
+  // DB 가 실제로 지운 본인 연결 일정만 캐시에서 제거(타인 일정은 그대로 유지)
+  const removed = new Set(confirmed);
+  for (const s of related) if (removed.has(s.id)) removeScheduleFromCache(s.id);
   removeCustomerFromCache(id);
   emitMatchPoolEvent({ type: "removed", table: "customers", id });
   invalidateMatchPoolCache();
@@ -1395,21 +1397,7 @@ export function invalidateMatchPoolCache(notify = true): void {
 export async function saveListedProperties(
   properties: ListedProperty[]
 ): Promise<void> {
-  const actor = await resolveActor();
-  const supabase = createClient();
-  const { data: existing, error: readError } = await supabase
-    .from("listed_properties")
-    .select("id, user_id")
-    .eq("user_id", actor.userId)
-    .is("deleted_at", null);
-  throwIfError(readError, "매물 목록 조회 실패");
-
-  const nextIds = new Set(properties.map((p) => p.id));
-  for (const row of existing ?? []) {
-    if (!nextIds.has(row.id as string)) {
-      await softDeleteRow("listed_properties", row.id as string, "매물");
-    }
-  }
+  // 목록 차집합으로 행을 삭제하지 않는다 — 삭제는 deleteListedProperty 로만.
   for (const p of properties) {
     await upsertListedProperty(p);
   }
@@ -1565,7 +1553,7 @@ export async function completeListedPropertyContract(
 export async function deleteListedProperty(id: string): Promise<void> {
   if (await hideForeignSharedRow("listed_properties", id)) return;
   await assertNotSharedBeforeDelete("listed_properties", id, "매물 삭제 실패");
-  await softDeleteRow("listed_properties", id, "매물");
+  await permanentDeleteRow("listed_properties", id, "매물");
   removePropertyFromCache(id);
   emitMatchPoolEvent({ type: "removed", table: "listed_properties", id });
   invalidateMatchPoolCache();
@@ -1828,21 +1816,7 @@ export async function applyRealtimeEntityChange(input: {
 }
 
 export async function saveSchedules(schedules: Schedule[]): Promise<void> {
-  const actor = await resolveActor();
-  const supabase = createClient();
-  const { data: existing, error: readError } = await supabase
-    .from("schedules")
-    .select("id")
-    .eq("user_id", actor.userId)
-    .is("deleted_at", null);
-  throwIfError(readError, "일정 목록 조회 실패");
-
-  const nextIds = new Set(schedules.map((s) => s.id));
-  for (const row of existing ?? []) {
-    if (!nextIds.has(row.id as string)) {
-      await softDeleteRow("schedules", row.id as string, "일정");
-    }
-  }
+  // 목록 차집합으로 행을 삭제하지 않는다 — 삭제는 deleteSchedule 로만.
   for (const s of schedules) {
     await upsertSchedule(s);
   }
@@ -1903,7 +1877,8 @@ export async function upsertSchedule(schedule: Schedule): Promise<Schedule[]> {
 
 export async function deleteSchedule(id: string): Promise<void> {
   if (await hideForeignSharedRow("schedules", id)) return;
-  await softDeleteRow("schedules", id, "일정");
+  await assertNotSharedBeforeDelete("schedules", id, "일정 삭제 실패");
+  await permanentDeleteRow("schedules", id, "일정");
   removeScheduleFromCache(id);
 }
 

@@ -201,6 +201,10 @@ type TeamItem = {
 };
 
 type DeletedRow = {
+  /** permanent = 영구삭제 로그(최소 메타, 복원 불가) */
+  kind?: "soft" | "permanent";
+  restorable?: boolean;
+  logId?: string;
   id: string;
   user_id: string;
   created_by_name: string;
@@ -1618,9 +1622,23 @@ export default function AdminPage() {
                   .slice(0, restoreVisibleCount)
                   .map((row) => (
                   <div
-                    key={`${row.user_id}:${row.id}`}
+                    key={`${row.kind ?? "soft"}:${row.logId ?? ""}:${row.user_id}:${row.id}`}
                     className="flex items-center gap-2 border-b border-gray-50 py-2"
                   >
+                    {row.kind === "permanent" ? (
+                      <div className="min-w-0 flex-1 text-left">
+                        <p className="truncate font-semibold text-gray-500">
+                          {row.title}
+                        </p>
+                        <p className="truncate text-[11px] text-gray-500">
+                          {row.owner
+                            ? `@${row.owner.username} · ${row.owner.shopName || "-"}`
+                            : "-"}
+                          {" · "}
+                          {row.ageDays ?? "-"}일 · 삭제 ID {row.id}
+                        </p>
+                      </div>
+                    ) : (
                     <button
                       type="button"
                       className="min-w-0 flex-1 text-left active:opacity-70"
@@ -1641,7 +1659,8 @@ export default function AdminPage() {
                         {" · 상세 보기"}
                       </p>
                     </button>
-                    {isSuper ? (
+                    )}
+                    {isSuper && row.kind !== "permanent" ? (
                       <button
                         type="button"
                         disabled={busy}

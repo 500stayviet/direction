@@ -25,6 +25,7 @@ import {
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { DuplicatePropertyModal } from "@/components/DuplicatePropertyModal";
 import { SaveCompleteModal } from "@/components/SaveCompleteModal";
+import { PermanentDeleteConfirmModal } from "@/components/PermanentDeleteConfirmModal";
 import {
   NetworkShareConfirmModal,
   type ShareChoice,
@@ -107,6 +108,7 @@ export default function PropertyDetailPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [agent, setAgent] = useState<User | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
   const [hasTeammates, setHasTeammates] = useState(false);
@@ -507,14 +509,23 @@ export default function PropertyDetailPage() {
       alert(blocked);
       return;
     }
-    if (!window.confirm("이 매물을 삭제할까요?")) return;
-    if (isForeign && !confirmForeignTeamDelete("매물")) return;
+    // 타인 팀공유 항목은 영구 삭제가 아니라 내 목록 숨김(기존 안내 유지)
+    if (isForeign) {
+      if (!confirmForeignTeamDelete("매물")) return;
+      runDelete();
+      return;
+    }
+    setDeleteConfirmOpen(true);
+  };
+
+  const runDelete = () => {
     setDeleting(true);
     void deleteListedProperty(property.id)
       .then(() => router.replace("/properties"))
       .catch((err: unknown) => {
         alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
         setDeleting(false);
+        setDeleteConfirmOpen(false);
       });
   };
 
@@ -837,6 +848,13 @@ export default function PropertyDetailPage() {
       <SaveCompleteModal
         open={savedOpen}
         onClose={() => setSavedOpen(false)}
+      />
+      <PermanentDeleteConfirmModal
+        open={deleteConfirmOpen}
+        kind="매물"
+        busy={deleting}
+        onCancel={() => setDeleteConfirmOpen(false)}
+        onConfirm={runDelete}
       />
     </main>
   );

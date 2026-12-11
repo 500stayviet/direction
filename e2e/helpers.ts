@@ -328,6 +328,11 @@ export async function purgeE2eUser(userId: string | null | undefined) {
   for (const table of ["schedules", "listed_properties", "customers"] as const) {
     await admin.from(table).delete().eq("user_id", userId);
   }
+  // 039 영구 삭제 로그는 계정 삭제로 지워지지 않으므로 테스트 계정분을 정리
+  await admin
+    .from("permanent_entity_delete_logs")
+    .delete()
+    .eq("owner_user_id", userId);
   await admin.from("workspace_members").delete().eq("user_id", userId);
   await admin.from("promo_redemptions").delete().eq("user_id", userId);
   await admin.from("referrals").delete().eq("referred_user_id", userId);
@@ -429,7 +434,7 @@ export async function fetchWorkspaceId(
 
 export async function insertSharedProperty(opts: {
   ownerUserId: string;
-  workspaceId: string;
+  workspaceId: string | null;
   marker: string;
   shared?: boolean;
   notes?: string;

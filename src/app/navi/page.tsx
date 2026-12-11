@@ -18,7 +18,6 @@ import { consumeListSwipeNudge } from "@/lib/customerSwipeHint";
 import { deleteSchedule, setScheduleWorkspaceShared, upsertSchedule } from "@/lib/storage";
 import { peekCurrentUser } from "@/lib/auth";
 import {
-  confirmForeignTeamDelete,
   confirmForeignTeamEdit,
   isForeignTeamItem,
 } from "@/lib/teamActionGuard";
@@ -121,6 +120,10 @@ export default function NaviEntryPage() {
   const pendingSchedule = pending
     ? schedules.find((s) => s.id === pending.id)
     : undefined;
+  const pendingForeign = Boolean(
+    pendingSchedule &&
+      isForeignTeamItem(pendingSchedule.createdBy, peekCurrentUser()?.id)
+  );
   const pendingName = pendingSchedule
     ? scheduleTitle(pendingSchedule, customers)
     : "";
@@ -170,12 +173,9 @@ export default function NaviEntryPage() {
     if (!pending || !pendingSchedule || busy) return;
     const myId = peekCurrentUser()?.id;
     const foreign = isForeignTeamItem(pendingSchedule.createdBy, myId);
-    if (foreign) {
-      const ok =
-        pending.type === "delete"
-          ? confirmForeignTeamDelete("네비")
-          : confirmForeignTeamEdit("네비");
-      if (!ok) return;
+    // 삭제(숨김)는 모달에서 이미 확인했으므로 같은 확인을 반복하지 않는다
+    if (foreign && pending.type !== "delete") {
+      if (!confirmForeignTeamEdit("네비")) return;
     }
     setBusy(true);
     try {
@@ -294,9 +294,19 @@ export default function NaviEntryPage() {
                         }
                         setPending({ id: s.id, type: "complete" });
                       }}
-                      onSwipeRight={() =>
-                        setPending({ id: s.id, type: "delete" })
-                      }
+                      onSwipeRight={() => {
+                        const mine = !isForeignTeamItem(
+                          s.createdBy,
+                          peekCurrentUser()?.id
+                        );
+                        if (mine && s.workspaceShared) {
+                          alert(
+                            "일정 삭제 실패: 공유를 모두 끈 후 삭제할 수 있습니다."
+                          );
+                          return;
+                        }
+                        setPending({ id: s.id, type: "delete" });
+                      }}
                     >
                       {card}
                     </SwipeRevealRow>
@@ -321,16 +331,20 @@ export default function NaviEntryPage() {
         onClose={closePending}
         title={
           pending?.type === "delete"
-            ? "일정을 삭제할까요?"
+            ? pendingForeign
+              ? "내 목록에서 숨길까요?"
+              : "방문 일정을 영구 삭제할까요?"
             : "일정을 종료할까요?"
         }
         description={
           pendingSchedule
             ? pending?.type === "delete"
-              ? `${pendingName} 방문 일정을 삭제합니다.`
+              ? pendingForeign
+                ? `${pendingName} 일정은 팀원의 일정이라 내 목록에서만 숨깁니다. 원본은 삭제되지 않습니다.`
+                : `${pendingName} 방문 일정을 삭제합니다. 삭제하면 복구할 수 없습니다.`
               : `${pendingName} 일정을 종료 처리합니다. 목록 하단으로 이동합니다.`
             : pending?.type === "delete"
-              ? "이 방문 일정을 삭제합니다."
+              ? "이 방문 일정을 삭제합니다. 삭제하면 복구할 수 없습니다."
               : "이 일정을 종료 처리합니다."
         }
       >
@@ -340,7 +354,7 @@ export default function NaviEntryPage() {
             disabled={busy}
             onClick={closePending}
           >
-            아니오
+            {pending?.type === "delete" ? "취소" : "아니오"}
           </Button>
           <Button
             disabled={busy}
@@ -351,7 +365,13 @@ export default function NaviEntryPage() {
             }
             onClick={() => void confirmPending()}
           >
-            {busy ? "처리 중…" : "예"}
+            {busy
+              ? "처리 중…"
+              : pending?.type === "delete"
+                ? pendingForeign
+                  ? "숨기기"
+                  : "영구 삭제"
+                : "예"}
           </Button>
         </div>
       </Modal>

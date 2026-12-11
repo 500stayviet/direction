@@ -149,6 +149,8 @@ async function __GET_handler(request: Request) {
       const landlordPhone = String(payload.landlordPhone ?? "");
 
       return {
+        kind: "soft" as const,
+        restorable: true,
         id: row.id,
         user_id: row.user_id,
         created_by_name: row.created_by_name,
@@ -198,21 +200,115 @@ async function __GET_handler(request: Request) {
       );
     }
 
+    // 039 영구 삭제 로그(최소 메타만) — 원본·PII 없음, 복원 불가
+    type PermanentRow = {
+      kind: "permanent";
+      restorable: false;
+      id: string;
+      user_id: string;
+      created_by_name: null;
+      deleted_at: string;
+      title: string;
+      ageDays: number | null;
+      within30Days: false;
+      payload: undefined;
+      owner: {
+        username: string;
+        shopName: string;
+        name: string;
+        phone: string;
+      } | null;
+      logId: string;
+      _searchHay: string;
+    };
+    let permanentRows: PermanentRow[] = [];
+    {
+      let logQuery = auth.admin
+        .from("permanent_entity_delete_logs")
+        .select("id, entity_table, entity_id, owner_user_id, deleted_at")
+        .eq("entity_table", table)
+        .order("deleted_at", { ascending: false })
+        .limit(fetchLimit);
+      if (userId) logQuery = logQuery.eq("owner_user_id", userId);
+      const { data: logs, error: logError } = await logQuery;
+      if (logError) {
+        return NextResponse.json(
+          { ok: false, message: "영구삭제 기록 조회 실패" },
+          { status: 500 }
+        );
+      }
+      const logOwnerIds = [
+        ...new Set((logs ?? []).map((l) => String(l.owner_user_id))),
+      ].filter((id) => !profileMap.has(id));
+      if (logOwnerIds.length > 0) {
+        const { data: more } = await auth.admin
+          .from("profiles")
+          .select("id, username, shop_name, display_name, phone")
+          .in("id", logOwnerIds);
+        for (const p of more ?? []) {
+          profileMap.set(String(p.id), {
+            username: String(p.username ?? ""),
+            shopName: String(p.shop_name ?? ""),
+            name: String(p.display_name ?? ""),
+            phone: String(p.phone ?? ""),
+          });
+        }
+      }
+      permanentRows = (logs ?? []).map((l) => {
+        const owner = profileMap.get(String(l.owner_user_id));
+        const at = Date.parse(String(l.deleted_at));
+        return {
+          kind: "permanent" as const,
+          restorable: false as const,
+          id: String(l.entity_id),
+          user_id: String(l.owner_user_id),
+          created_by_name: null,
+          deleted_at: String(l.deleted_at),
+          title: "영구삭제됨 (복원 불가)",
+          ageDays: Number.isFinite(at)
+            ? Math.floor((Date.now() - at) / 86400000)
+            : null,
+          within30Days: false as const,
+          payload: undefined,
+          // 최소 메타만: 소유자 아이디(계정 식별)만 노출, 상호·이름·전화 제외
+          owner: owner
+            ? { username: owner.username, shopName: "", name: "", phone: "-" }
+            : null,
+          logId: String(l.id),
+          _searchHay: [String(l.entity_id), owner?.username]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase(),
+        };
+      });
+    }
+    const permanentFiltered = q
+      ? permanentRows.filter(
+          (r) =>
+            r._searchHay.includes(q) ||
+            new Set(ownerIdsFromProfile).has(r.user_id)
+        )
+      : permanentRows;
+    const allRows: Array<(typeof rows)[number] | PermanentRow> = [
+      ...rows,
+      ...permanentFiltered,
+    ];
+
     // 최신순 정렬 후 페이지 한도
-    rows.sort((a, b) => {
+    allRows.sort((a, b) => {
       const ta = a.deleted_at ? Date.parse(String(a.deleted_at)) : 0;
       const tb = b.deleted_at ? Date.parse(String(b.deleted_at)) : 0;
       return tb - ta;
     });
-    const totalMatched = rows.length;
-    rows = rows.slice(0, pageLimit);
+    const totalMatched = allRows.length;
+    const pageRows = allRows.slice(0, pageLimit);
 
     return NextResponse.json({
       ok: true,
       q,
       limit: pageLimit,
       total: totalMatched,
-      rows: rows.map(({ _searchHay, ...rest }) => rest),
+      rows: pageRows.map(({ _searchHay, ...rest }) => rest),
     });
   } catch (e) {
     return NextResponse.json(
@@ -250,6 +346,13 @@ async function __POST_handler(request: Request) {
       toUsername?: string;
       toUserId?: string;
     };
+    const extra = body as { kind?: string; logId?: unknown };
+    if (extra.kind === "permanent" || extra.logId !== undefined) {
+      return NextResponse.json(
+        { ok: false, message: "영구삭제된 항목은 복원할 수 없습니다." },
+        { status: 400 }
+      );
+    }
     const type = body.type ?? "customers";
     const table = TABLES[type];
     const id = (body.id ?? "").trim();

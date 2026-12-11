@@ -32,6 +32,8 @@ import {
 import { peekCurrentUser } from "@/lib/auth";
 import {
   deleteCustomer,
+  getSchedulesByCustomer,
+  LINKED_SCHEDULES_CHANGED,
   getCustomerById,
   setCustomerNetworkShared,
   touchRecentCustomer,
@@ -69,6 +71,7 @@ import {
 } from "@/lib/teamAlerts";
 import { fetchWorkspaceStatus } from "@/lib/workspace";
 import type { Customer } from "@/lib/types";
+import { PermanentDeleteConfirmModal } from "@/components/PermanentDeleteConfirmModal";
 
 export default function CustomerDetailPage() {
   const params = useParams<{ id: string }>();
@@ -84,6 +87,8 @@ export default function CustomerDetailPage() {
   const hasTeam = useHasTeam();
   const restoreStarted = useRef(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [linkedScheduleIds, setLinkedScheduleIds] = useState<string[]>([]);
   const [shareBusy, setShareBusy] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
   const [hasTeammates, setHasTeammates] = useState(false);
@@ -433,20 +438,42 @@ export default function CustomerDetailPage() {
       alert(blocked);
       return;
     }
-    if (
-      !window.confirm(
-        "이 고객을 삭제할까요?\n관련된 방문 일정도 함께 삭제됩니다."
-      )
-    ) {
+    // 타인 팀공유 항목은 영구 삭제가 아니라 내 목록 숨김(기존 안내 유지)
+    if (isForeign) {
+      if (!confirmForeignTeamDelete("고객")) return;
+      runDelete();
       return;
     }
-    if (isForeign && !confirmForeignTeamDelete("고객")) return;
+    void getSchedulesByCustomer(customer.id).then((related) => {
+      setLinkedScheduleIds(
+        related
+          .filter((s) => !s.createdBy || s.createdBy === myId)
+          .map((s) => s.id)
+      );
+      setDeleteConfirmOpen(true);
+    });
+  };
+
+  const runDelete = () => {
     setDeleting(true);
-    void deleteCustomer(customer.id)
+    void deleteCustomer(customer.id, isForeign ? undefined : linkedScheduleIds)
       .then(() => router.replace("/customers"))
       .catch((err: unknown) => {
-        alert(err instanceof Error ? err.message : "삭제에 실패했습니다.");
+        const msg = err instanceof Error ? err.message : "삭제에 실패했습니다.";
+        alert(msg);
         setDeleting(false);
+        if (msg === LINKED_SCHEDULES_CHANGED) {
+          // 대상이 바뀌었으므로 새 개수로 다시 확인받는다
+          void getSchedulesByCustomer(customer.id).then((related) =>
+            setLinkedScheduleIds(
+              related
+                .filter((s) => !s.createdBy || s.createdBy === myId)
+                .map((s) => s.id)
+            )
+          );
+          return;
+        }
+        setDeleteConfirmOpen(false);
       });
   };
 
@@ -767,6 +794,14 @@ export default function CustomerDetailPage() {
       <SaveCompleteModal
         open={savedOpen}
         onClose={() => setSavedOpen(false)}
+      />
+      <PermanentDeleteConfirmModal
+        open={deleteConfirmOpen}
+        kind="고객"
+        linkedScheduleCount={linkedScheduleIds.length}
+        busy={deleting}
+        onCancel={() => setDeleteConfirmOpen(false)}
+        onConfirm={runDelete}
       />
     </main>
   );
