@@ -172,6 +172,8 @@ export interface Customer extends SharedMeta {
   networkShared?: boolean;
   /** 팀 공유 세대 — DB `workspace_share_generation`(서버 증가, 읽기 전용). 숨김 해제 판단용 */
   workspaceShareGeneration?: number;
+  /** 실제 소유자(user_id) — 서버 매핑값, 숨김 필터의 '내 항목' 판정용 */
+  ownerUserId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -319,6 +321,10 @@ export interface ListedProperty extends Property {
   contractCompletedAt?: string;
   /** 협업업체 공유 여부 — DB `network_shared` 컬럼이 원본(payload에 저장하지 않음) */
   networkShared?: boolean;
+  /** 팀 공유 세대 — DB `workspace_share_generation`(040, 서버 증가, 읽기 전용). 숨김 해제 판단용 */
+  workspaceShareGeneration?: number;
+  /** 실제 소유자(user_id) — 서버 매핑값, 숨김 필터의 '내 항목' 판정용 */
+  ownerUserId?: string;
 }
 
 export interface RouteSummary {

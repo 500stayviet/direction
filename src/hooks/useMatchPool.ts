@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { loadMatchPool } from "@/lib/storage";
 import { poolForUser } from "@/lib/alertSyncGate";
 import {
@@ -11,6 +11,12 @@ import {
   verifyCardFresh,
   type CardCheck,
 } from "@/lib/matchPoolFreshness";
+import {
+  ensureTeamShareHidesUser,
+  getHideSnapshot,
+  subscribeHideChanges,
+} from "@/lib/teamShareHides";
+import { filterHiddenFromPool } from "@/lib/teamShareHideGens";
 import type { Customer, ListedProperty } from "@/lib/types";
 
 type PoolData = { customers: Customer[]; properties: ListedProperty[] };
@@ -138,14 +144,42 @@ export function useMatchPoolEntities(
       const session = sessionRef.current;
       const closed = () => sessionRef.current !== session;
       return kind === "customers"
-        ? verifyCardFresh(refresher, (d) => d.customers, id, 3, closed)
-        : verifyCardFresh(refresher, (d) => d.properties, id, 3, closed);
+        ? verifyCardFresh(refresher, (d) => filterHiddenFromPool(d.customers, "customers", userRef.current, getHideSnapshot()) as Customer[], id, 3, closed)
+        : verifyCardFresh(refresher, (d) => filterHiddenFromPool(d.properties, "properties", userRef.current, getHideSnapshot()) as ListedProperty[], id, 3, closed);
     },
     [refresher]
   );
 
-  const customers = poolForUser(ownerId, userId, rawCustomers);
-  const properties = poolForUser(ownerId, userId, rawProperties);
+  // 내가 '내 목록에서 숨긴' 팀 공유 항목은 매칭 후보에서도 뺀다. 숨김 변경은 재요청 없이 즉시 반영하고,
+  // 해제하면 보관해 둔 원본 풀에서 바로 복원된다(원본은 그대로 둔다).
+  useEffect(() => {
+    ensureTeamShareHidesUser(userId ?? null);
+  }, [userId]);
+  const hides = useSyncExternalStore(subscribeHideChanges, getHideSnapshot, getHideSnapshot);
+  const scopedCustomers = poolForUser(ownerId, userId, rawCustomers);
+  const scopedProperties = poolForUser(ownerId, userId, rawProperties);
+  const customers = useMemo(
+    () =>
+      scopedCustomers
+        ? (filterHiddenFromPool(scopedCustomers, "customers", userId, hides) as Customer[])
+        : scopedCustomers,
+    [scopedCustomers, userId, hides]
+  );
+  const properties = useMemo(
+    () =>
+      scopedProperties
+        ? (filterHiddenFromPool(scopedProperties, "properties", userId, hides) as ListedProperty[])
+        : scopedProperties,
+    [scopedProperties, userId, hides]
+  );
 
-  return { customers, properties, verify, lastFailed };
+  // rawCustomers/rawProperties: 숨김을 적용하기 전 풀 — 알림 기록 보존 판단에만 쓴다
+  return {
+    customers,
+    properties,
+    rawCustomers: scopedCustomers,
+    rawProperties: scopedProperties,
+    verify,
+    lastFailed,
+  };
 }

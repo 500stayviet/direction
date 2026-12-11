@@ -266,7 +266,7 @@ function hasWorkspaceSharedColumn(table: EntityTable) {
   );
 }
 
-/** 038 미적용 DB — 세대 컬럼 없이 조회 (한 번 감지하면 세션 동안 유지) */
+/** 038·040 미적용 DB — 세대 컬럼 없이 조회 (한 번 감지하면 세션 동안 유지) */
 let genColumnMissing = false;
 
 async function withGenFallback<R extends { error: { message?: string } | null }>(
@@ -298,7 +298,7 @@ function baseSelectCols(withShared: boolean, table: EntityTable) {
   return (
     "id, user_id, workspace_id, created_by, created_by_name, deleted_at, payload" +
     (withShared ? ", workspace_shared" : "") +
-    (withShared && table === "customers" && !genColumnMissing
+    (withShared && table !== "schedules" && !genColumnMissing
       ? ", workspace_share_generation"
       : "") +
     (withShared && table !== "schedules" ? ", network_shared" : "")
@@ -509,7 +509,7 @@ async function hideForeignSharedRow(
   hideSharedEntity(
     hideBucketForTable(table),
     id,
-    table === "customers" ? rowShareGeneration(row) : 0
+    table !== "schedules" ? rowShareGeneration(row) : 0
   );
   if (table === "customers") removeCustomerFromCache(id);
   else if (table === "listed_properties") removePropertyFromCache(id);
@@ -592,7 +592,7 @@ async function listActivePayloads<T>(
         !isSharedEntityHidden(
           bucket,
           row.id,
-          table === "customers" ? rowShareGeneration(row) : 0
+          table !== "schedules" ? rowShareGeneration(row) : 0
         )
     );
 
@@ -680,6 +680,7 @@ function enrichCustomer(row: RowMeta): Customer {
       row.workspace_shared ?? payload.workspaceShared ?? false,
     networkShared: row.network_shared === true,
     workspaceShareGeneration: rowShareGeneration(row),
+    ownerUserId: row.user_id,
   };
 }
 
@@ -694,6 +695,8 @@ function enrichProperty(row: RowMeta): ListedProperty {
     workspaceShared:
       row.workspace_shared ?? payload.workspaceShared ?? false,
     networkShared: row.network_shared === true,
+    workspaceShareGeneration: rowShareGeneration(row),
+    ownerUserId: row.user_id,
   };
 }
 
@@ -1181,7 +1184,7 @@ export async function getCustomerById(
     isHiddenFromMe(
       "customers",
       id,
-      cached.createdBy,
+      cached.ownerUserId ?? cached.createdBy,
       cached.workspaceShareGeneration ?? 0
     )
   ) {
@@ -1585,7 +1588,15 @@ export async function getListedPropertyById(
   id: string
 ): Promise<ListedProperty | undefined> {
   const cached = findPropertyInCache(id);
-  if (cached && isHiddenFromMe("listed_properties", id, cached.createdBy)) {
+  if (
+    cached &&
+    isHiddenFromMe(
+      "listed_properties",
+      id,
+      cached.ownerUserId ?? cached.createdBy,
+      cached.workspaceShareGeneration ?? 0
+    )
+  ) {
     removePropertyFromCache(id);
     return undefined;
   }
@@ -1609,7 +1620,7 @@ export async function getListedPropertyById(
   try {
     const row = await findRow("listed_properties", id);
     if (!row || row.deleted_at) return undefined;
-    if (isHiddenFromMe("listed_properties", id, row.user_id)) return undefined;
+    if (isHiddenFromMe("listed_properties", id, row.user_id, rowShareGeneration(row))) return undefined;
     const item = applyPropertyDueComplete(enrichProperty(row));
     upsertPropertyInCache(item);
     if (
@@ -1819,7 +1830,7 @@ export async function applyRealtimeEntityChange(input: {
     isSharedEntityHidden(
       hideBucketForTable(table),
       id,
-      table === "customers" ? rowShareGeneration(row) : 0
+      table !== "schedules" ? rowShareGeneration(row) : 0
     )
   ) {
     removeRealtimeId(table, id);

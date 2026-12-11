@@ -1,5 +1,6 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import {
+  applyHidesToMatchPool,
   computeWorkspaceMatchPairs,
   pairKeysToCandidates,
   type PushCandidate,
@@ -11,6 +12,7 @@ import {
 import { loadRemoteUiPrefsForUser } from "@/lib/serverUiPrefs";
 import {
   loadForeignSharedEntitiesForUser,
+  MatchPoolLoadError,
   loadMatchPoolCustomersForUser,
   loadMatchPoolPropertiesForUser,
   loadWorkspaceMemberIds,
@@ -210,8 +212,8 @@ export async function dispatchAllAlertsForUser(
 ): Promise<AlertDispatchStats> {
   const [customers, properties, foreignShared, uiPrefs, subsRes, sentKeys] =
     await Promise.all([
-      loadMatchPoolCustomersForUser(admin, userId),
-      loadMatchPoolPropertiesForUser(admin, userId),
+      loadMatchPoolCustomersForUser(admin, userId, { strict: true }),
+      loadMatchPoolPropertiesForUser(admin, userId, { strict: true }),
       loadForeignSharedEntitiesForUser(admin, userId),
       loadRemoteUiPrefsForUser(admin, userId),
       admin
@@ -226,8 +228,17 @@ export async function dispatchAllAlertsForUser(
     return { sent: 0, skipped: 0, shareSent: 0, shareSkipped: 0 };
   }
 
-  const matchPairs = computeWorkspaceMatchPairs(customers, properties, userId);
+  // 숨김을 확인할 수 없으면(설정 읽기 오류) 매칭 발송과 로그 정리를 보류한다
+  if (uiPrefs.failed) {
+    return { sent: 0, skipped: 0, shareSent: 0, shareSkipped: 0 };
+  }
+  const visible = applyHidesToMatchPool(customers, properties, userId, uiPrefs.hides);
+  const matchPairs = computeWorkspaceMatchPairs(visible.customers, visible.properties, userId);
   const matchCandidates = pairKeysToCandidates(matchPairs);
+  // 숨김으로만 빠진 쌍의 발송 기록은 정리하지 않는다 — 숨김을 풀어도 같은 매칭을 다시 알리지 않는다
+  const allCandidates = pairKeysToCandidates(
+    computeWorkspaceMatchPairs(customers, properties, userId)
+  );
   const shareCandidates = computeSharePushCandidates({
     foreign: foreignShared,
     alerts: uiPrefs.alerts,
@@ -236,7 +247,7 @@ export async function dispatchAllAlertsForUser(
 
   if (opts?.pruneStale !== false) {
     const activeKeys = new Set([
-      ...matchCandidates.map((c) => `${c.kind}:${c.pairKey}`),
+      ...allCandidates.map((c) => `${c.kind}:${c.pairKey}`),
       ...shareCandidates.map((c) => `share:${c.pairKey}`),
     ]);
     await pruneStaleAlertPushLogs(admin, userId, activeKeys);
@@ -249,7 +260,7 @@ export async function dispatchAllAlertsForUser(
     subs,
     sentKeys,
     matchCandidates,
-    { customers, properties }
+    { customers: visible.customers, properties: visible.properties }
   );
   const shareStats = await dispatchShareCandidates(
     admin,
@@ -284,11 +295,22 @@ export async function dispatchMatchAlertsForEntity(
     return { sent: 0, skipped: 0, shareSent: 0, shareSkipped: 0 };
   }
 
-  const [customers, properties, sentKeys] = await Promise.all([
-    loadMatchPoolCustomersForUser(admin, userId),
-    loadMatchPoolPropertiesForUser(admin, userId),
+  const [rawCustomers, rawProperties, sentKeys, uiPrefs] = await Promise.all([
+    loadMatchPoolCustomersForUser(admin, userId, { strict: true }),
+    loadMatchPoolPropertiesForUser(admin, userId, { strict: true }),
     loadSentKeys(admin, userId),
+    loadRemoteUiPrefsForUser(admin, userId),
   ]);
+  // 숨김을 확인할 수 없으면 이 수신자의 매칭 발송을 보류한다
+  if (uiPrefs.failed) {
+    return { sent: 0, skipped: 0, shareSent: 0, shareSkipped: 0 };
+  }
+  const { customers, properties } = applyHidesToMatchPool(
+    rawCustomers,
+    rawProperties,
+    userId,
+    uiPrefs.hides
+  );
 
   const matchPairs = computeWorkspaceMatchPairs(customers, properties, userId);
   const matchCandidates = pairKeysToCandidates(matchPairs).filter((c) =>
@@ -406,12 +428,18 @@ export async function dispatchImmediateEntityAlerts(
   let shareSkipped = 0;
 
   for (const userId of userIds) {
-    const matchStats = await dispatchMatchAlertsForEntity(
-      admin,
-      userId,
-      input.entityId,
-      input.origin
-    );
+    let matchStats;
+    try {
+      matchStats = await dispatchMatchAlertsForEntity(
+        admin,
+        userId,
+        input.entityId,
+        input.origin
+      );
+    } catch (e) {
+      if (!(e instanceof MatchPoolLoadError)) throw e;
+      matchStats = { sent: 0, skipped: 0, shareSent: 0, shareSkipped: 0 };
+    }
     sent += matchStats.sent;
     skipped += matchStats.skipped;
 

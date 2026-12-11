@@ -432,16 +432,19 @@ export function syncMatchPairs(
   sideMaps?: {
     ownSides?: Map<string, MatchEntityKind>;
     siteSides?: Map<string, MatchEntityKind>;
-  }
+  },
+  /** 내가 숨긴 항목 때문에만 빠진 쌍 — 알림 기록(known)은 보존해 숨김을 풀어도 다시 알리지 않는다 */
+  preserved?: { own?: ReadonlySet<string>; partner?: ReadonlySet<string> }
 ) {
   if (!userId) return;
-  syncOwnMatchPairs(ownKeys, sideMaps?.ownSides);
-  syncPartnerMatchPairs(partnerKeys, sideMaps?.siteSides);
+  syncOwnMatchPairs(ownKeys, sideMaps?.ownSides, preserved?.own);
+  syncPartnerMatchPairs(partnerKeys, sideMaps?.siteSides, preserved?.partner);
 }
 
 function syncOwnMatchPairs(
   pairKeys: string[],
-  ownSides?: Map<string, MatchEntityKind>
+  ownSides?: Map<string, MatchEntityKind>,
+  preserved?: ReadonlySet<string>
 ) {
   if (!userId) return;
   const incoming = new Set(pairKeys.filter(Boolean));
@@ -486,7 +489,7 @@ function syncOwnMatchPairs(
   }
   for (const key of [...known]) {
     if (!incoming.has(key)) {
-      known.delete(key);
+      if (!preserved?.has(key)) known.delete(key);
       unseenC.delete(key);
       unseenP.delete(key);
       const parsed = parseMatchPairKey(key);
@@ -530,7 +533,8 @@ function syncOwnMatchPairs(
 
 function syncPartnerMatchPairs(
   pairKeys: string[],
-  siteSides?: Map<string, MatchEntityKind>
+  siteSides?: Map<string, MatchEntityKind>,
+  preserved?: ReadonlySet<string>
 ) {
   if (!userId) return;
   const incoming = new Set(pairKeys.filter(Boolean));
@@ -575,7 +579,7 @@ function syncPartnerMatchPairs(
   }
   for (const key of [...known]) {
     if (!incoming.has(key)) {
-      known.delete(key);
+      if (!preserved?.has(key)) known.delete(key);
       unseenC.delete(key);
       unseenP.delete(key);
       const parsed = parseMatchPairKey(key);

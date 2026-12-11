@@ -1401,3 +1401,37 @@
 - 외부 집계의 즉시 무효화(현재는 60초 폴링·포커스 재진입으로 수렴).
 - 카드 열기의 스크린리더 액션 의미, 200% 확대 시 긴 금액 잘림 확인.
 - `property-match-counts` API·`fetchPropertyExternalMatchIds` 배치 단위 테스트(권한·부분 실패·응답 역순).
+
+## DESIGN-8-HIDE-MATCH — 개인 숨김을 팀 매칭에 반영 (정책 확정 · 구현 승인 대기)
+
+### ① 작업 개요와 범위
+
+- 내가 숨긴 팀원의 공유 고객·매물을 양쪽 상세의 내부 매칭, 양쪽 목록 카드의 내부 매칭 총수, 인앱 알림과 즉시·cron 푸시 후보에서 제외한다. 숨김 해제나 재공유로 다시 보이면 현재 조건과 쌍 제외 상태를 적용해 후보 자격을 회복한다.
+- 내 소유 및 다른 사용자의 화면·알림은 기존 자격을 유지한다. 일정 자체의 숨김 정책, 외부 협업 매칭의 조회·외부 총수·알림, 매칭 조건·표시 상한, 권한·redaction은 기존 동작을 유지한다. 일정 신규의 매칭 선택 모달은 같은 매칭 후보 규칙을 적용한다.
+
+### ② 구현 순서와 파일별 변경
+
+1. **공통 판정과 데이터** — `src/lib/teamShareHideGens.ts`에 내부 풀 투영용 순수 필터를 둔다. 조회자 ID, 고객·매물 후보, 숨김 스냅샷을 받아 현재 조회자 기준 타인 소유이면서 팀 공유 중인 행만 기존 세대 규칙으로 제외한다. 실제 소유자는 행의 `user_id`를 기준으로 보장하고, 화면 작성자 표시는 소유권으로 재해석하지 않는다. 조회자 없는 경우, 소유권 불명 및 자체 항목, 레거시 숨김을 테스트한다. 판정은 기존 `isHiddenByState`와 공유하고 후보 버킷별 ID 조회를 한 번만 준비한다. 원본·순서를 보존하고 숨김 변화가 없는 배열은 재사용한다.
+   - `src/lib/serverWorkspaceEntities.ts`의 매칭 고객 SELECT와 매핑에 DB `workspace_share_generation`을 연결한다. 현재 공유 알림 조회에는 세대가 있지만 매칭 조회에는 빠져 있다. `parseShareGeneration`을 사용해 문자열 bigint도 처리한다. 고객 행 세대가 숨긴 세대 이하이면 숨기고, 더 높으면 노출한다. 누락된 레거시 세대는 0이다. 풀 권한 범위에서 자신의 행이 동일 ID의 팀원 행보다 우선하는 규칙을 유지한다. 실제 소유자를 전달할 별도 필드가 필요하면 `src/lib/types.ts`와 `src/lib/storage.ts` 매핑에 기존 공개 범위 이내로 반영한다.
+2. **계정별 숨김 상태와 무효화** — `src/lib/teamShareHides.ts`에 계정별 안정 스냅샷과 구독을 추가한다. hide/unhide/prune, 원격 반영, 계정 변경에서 실제 상태 변경만 발행한다. `src/lib/userUiPrefs.ts`의 현재 ID 합집합은 삭제를 전파하지 못하므로 고객·매물에 한해 기존 배열·세대 읽기 호환을 유지하면서 ID별 해제 기록을 도입한다. 숨김/해제 충돌은 고객의 공유 세대를 우선하고 같은 세대에서 최신 변경으로 수렴시키며 동률 우선순위를 고정한다. 이전 배열만 가진 클라이언트·늦은 echo가 최신 해제를 덮지 않는지 검증한다. 서버는 `src/lib/serverUiPrefs.ts`에서 같은 유효 숨김 상태로 해석한다. 일정의 병합 규칙은 유지한다.
+   - `src/lib/entityRealtime.ts`의 본인 profile UPDATE·재연결 pull을 그대로 연결하고, 원격 병합 완료 후 구독자가 최신 숨김과 알림을 함께 읽도록 발행 순서를 맞춘다. `src/lib/storage.ts`의 목록 캐시는 숨김 상태 변경에 맞춰 기존 엔티티 갱신 경로로 무효화하고, 해제 시 성공한 원본 조회로 복원한다. 오래된 계정/조회 응답 및 실패·부분 조회에서 prune하거나 캐시를 되살리지 않는다.
+   - DELETE는 기존 `removed` 이벤트의 원본 제거·요청 세대 무효화를 먼저 적용한 뒤 hide를 정리한다. 공유 철회·성공한 전체 목록의 prune도 원본 제거를 먼저 반영해 잠깐 다시 보이는 현상을 막는다. 매물은 현재 ID 기반이며 철회 이벤트 또는 철회 중 성공한 목록 조회로만 숨김이 풀린다. 오프라인 동안 매물 공유가 꺼졌다 바로 켜지면 최종 행만으로는 이를 판별할 수 없다. 이 경우까지 완료 조건에 포함한다면 매물에도 공유 세대가 필요하다. DB 범위에 대한 별도 승인 후 정확한 새 마이그레이션 경로와 적용·검증 기준을 PLAN에 추가한다.
+3. **클라이언트 풀·호출부** — `src/hooks/useMatchPool.ts`에서 계정 확인을 마친 원본 풀과 최신 숨김 스냅샷을 메모화해 투영한다. 숨김 변경 자체는 재요청 없이 즉시 반영하고 해제 시 원본에서 복원한다. 공유 철회·삭제·재공유는 기존 캐시 무효화·이벤트·폴링 경로를 사용한다. `verify`의 비동기 응답과 완료 시점에도 최신 계정·숨김으로 판정한다. `src/lib/storage.ts`의 `loadMatchPool` TTL 캐시는 원본을 유지한다. 총수 훅 `src/hooks/useCustomerMatchCounts.ts`, `src/hooks/usePropertyMatchCounts.ts`와 인앱 `src/components/TeamAlertsSync.tsx`는 투영된 풀을 소비한다. `src/lib/customerMatchCounts.ts`, `src/lib/propertyMatchCounts.ts`, `src/lib/matchDisplay.ts`에는 숨김 필터를 추가하지 않는다. 이렇게 하면 기준 항목별 반복, 화면별 규칙 분기, 해제 후 TTL만큼 기다리는 경우를 피할 수 있다.
+   - `src/app/customers/[id]/page.tsx`, `src/app/properties/[id]/page.tsx`의 풀 준비 전 목록 폴백에도 같은 투영을 적용한다. 직접 URL은 기존 단건 숨김 검사와 조회 불가 흐름을 사용한다. 열린 기준 상세는 원격 숨김에도 동일하게 처리하고, `storage.ts` 단건 캐시 재조회가 오래된 행을 다시 넣지 않도록 현재 숨김을 검사한다. `?match=`가 가리키는 숨김 후보는 매칭 대상 확인 불가 안내를 적용하고 고정 카드·자동 스크롤·열기에서 제외한다. 명시된 숨김 대상 대신 다른 카드를 자동으로 선택하거나 읽음 처리하지 않는다. 외부용 링크 흐름과 일시 조회 실패 처리는 유지한다.
+   - `src/components/MatchListPanel.tsx`는 필터된 입력을 받는지, 펼친 카드 상태가 숨김 뒤 남지 않는지 확인한다. `src/components/MatchingPropertyPickModal.tsx`는 `src/app/schedules/new/page.tsx`에서 받은 목록에 같은 투영을 적용하고 열린 모달의 선택·확정에서 숨긴 후보를 제외한다. 기존 방문 일정에 저장된 매물은 유지한다.
+4. **알림과 기록** — `src/lib/serverAlertScan.ts`에서 푸시 수신자마다 공통 필터를 내부 쌍 계산 전에 적용한다. `src/lib/serverAlertDispatch.ts`에서 cron이 이미 읽은 hides를 넘기고 즉시 dispatch도 수신자별 hides를 한 번 조회한다. `src/lib/serverUiPrefs.ts`에서 정상 빈 설정과 읽기 오류를 구별할 수 있게 하고, 숨김을 확인할 수 없는 수신자의 매칭 발송·로그 prune은 보류한다. `src/lib/serverShareAlertScan.ts`는 기존 공유 알림 판정과 세대 의미를 유지한다. 팀 공유는 현재 내부 own 쌍에 들어가므로 코드상 `match`도 대상으로 검증한다.
+   - 권장 정책은 숨김 즉시 인앱 미확인·관련 표시 시각을 정리하고 이미 확인했거나 이미 발송한 쌍은 복귀만으로 다시 알리지 않는 것이다. `src/lib/teamAlerts.ts`와 `src/components/TeamAlertsSync.tsx`에서 공통 투영으로 빠진 행과 실제 삭제·매칭 해제를 구별한다. 기존 쌍의 known 기록은 일시 숨김 중 보존하고, 양쪽 unseen·쌍 시각 및 남은 쌍 기준 카드 시각을 정리한다. 숨김 시작 전 예약된 계산을 취소하고 늦은 원격 unseen 병합도 다시 억제한다. 정상 조회에서 자격을 잃은 쌍은 기존 정리 경로를 탄다. `alert_push_log`는 발송 이력으로 보존한다. cron의 active-key prune에서 숨김으로만 제외된 발송 키를 보호하며, 이력의 양 끝 행과 현재 자격을 확인해 실제로 무효한 키에 기존 정리 규칙을 적용한다. 기기에 이미 표시된 OS 푸시는 회수 보장 범위에서 제외한다.
+   - `src/lib/matchNewMatch.ts` 및 상세의 seen 조정에서 숨김으로 사라진 기존 ID의 known/봄 기록을 보존하고 숨김 대상의 unseen을 정리한다. 쌍 제외 키(`customerId::propertyId`)와 저장 금액 조건을 유지한다. 숨김 중 처음 성립해 기록이 없는 쌍은 복귀 후 가시 후보로 처음 판정될 수 있다. 숨김 전에 미확인이던 쌍을 다시 미확인으로 올릴지는 아래 승인 사항을 따른다.
+
+### ③ 보안·비범위와 위험
+
+- `src/app/api/match-pool/route.ts`의 인증·`withApiErrorLog`·`applyMatchPoolRedaction`, 서버 팀 소속 확인, RLS, 공개 협업 매칭 데이터 흐름을 유지한다. 현 매칭 풀 자격은 본인 진행 건과 팀 공유 진행 건이며, redaction 함수는 타인 비공유 분기에 적용된다. 외부 상세·총수는 별도 협업 API와 공개 ID를 사용하고 외부 인앱 알림도 별도 상태이므로 내부 숨김 ID의 영향을 받지 않는다. 기존 비밀 파일, 적용 완료 SQL, 운영 DB와 환경 설정을 건드리지 않는다.
+- 계정·스냅샷별 선형 필터와 기존 공유 캐시로 요청 증가를 제한한다. 즉시 푸시는 수신자당 설정 조회 비용이 추가되고 cron은 기존 조회를 재사용한다. 숨김 변경 직후 서버는 설정 저장 전까지 이전 상태를 볼 수 있다. 다른 기기는 profile 반영 후 즉시 갱신하고 백그라운드 기기는 재진입 시 수렴하도록 검증한다. 로그 보존 판정은 기존 발송 키만 확인하며 별도의 전체 쌍 스캔은 피한다.
+- 사용자 결정 ① 숨김 전 미확인이던 쌍도 복귀 시 미확인 배지나 푸시를 다시 띄울지. 권장은 후보만 복귀시키고 기존 알림은 재발행하지 않는 것이다. 사용자 결정 ② 매물이 오프라인 사이 철회·재공유된 경우까지 보장하기 위해 매물 공유 세대 DB 변경을 승인할지. 직접 링크는 기존 조회 불가 안내, 명시적 매칭 링크는 대상 확인 불가 안내를 기본안으로 한다.
+
+### ④ 테스트 파일 및 완료 기준
+
+- `src/lib/teamShareHides.test.ts`, `src/lib/userUiPrefs.test.ts`에서 hide/unhide/prune, 다른 기기 병합, 레거시, 오래된 echo·계정 전환을 검증한다. 신규 `src/lib/teamHiddenMatchPool.test.ts`에서 고객·매물 양방향, 본인·타인·비공유·ID 충돌, 세대 없음/동일/낮음/높음, 원본 불변을 검증한다.
+- `src/lib/customerMatchCounts.test.ts`, `src/lib/propertyMatchCounts.test.ts`, `src/lib/matchPools.test.ts`, `src/lib/matchPoolFreshness.test.ts`, `src/lib/matchNewMatch.test.ts`에서 같은 투영의 상세·총수·쌍 계산, 금액·제외·상한·공개 ID 유지, 지연 응답 및 숨김 전후의 본·미확인 이력을 확인한다. `src/lib/serverShareAlertScan.test.ts`, `src/lib/matchPoolRedaction.test.ts`는 회귀 실행하고 신규 `src/lib/serverAlertDispatch.test.ts`로 cron/즉시 전송, 수신자 간 독립성, 설정 실패, 로그 보존·정리를 확인한다.
+- 신규 `e2e/team-hidden-match.spec.ts`에서 `e2e/team-share-visible.spec.ts`의 두 계정 팀 구성 방식을 재사용한다. 양쪽 유형에 매칭되는 팀원 공유 건과 본인 대조군을 만든 뒤 팀원 건 숨김 → 열린 상세·양쪽 목록 `매칭 N`·알림 감소 → 해제/재공유 → 복귀를 확인한다. 원본 소유자와 본인 소유는 영향을 받지 않아야 한다. 동일 사용자 두 번째 세션의 숨김/해제, 직접·알림 URL, DELETE prune·진행 중 응답, 이미 봄/제외한 쌍, 외부 매칭 총수·후보 유지도 확인한다. 격리 DB에서 수행하고 종료 후 해당 격리 환경의 테스트 사용자·데이터를 정리한다.
+- 완료 기준은 상세와 카운트가 동일한 내부 적격 후보를 사용하고(상세 표시 상한은 기존대로), 인앱·서버 푸시 모두 숨김 후보를 무시하는 것이다. 두 계정의 실제 브라우저 전환과 푸시 후보 테스트, `npm run test:unit`, `npm run lint`, `npm run build`, 대상 E2E가 통과해야 한다. 구현 전 관련 Next.js 로컬 가이드를 읽고, Codex가 완료 검증을 수행한다.

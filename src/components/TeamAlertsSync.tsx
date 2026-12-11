@@ -158,7 +158,28 @@ export function TeamAlertsSync() {
         customersById: indexCustomers(poolCustomers),
         propertiesById: indexProperties(poolProperties),
       });
-      syncMatchPairs(ownKeys, siteKeys, sideMaps);
+      // 내가 숨긴 항목 때문에만 빠진 쌍은 알림 기록을 보존한다(숨김을 풀어도 다시 알리지 않음)
+      let preserved: { own: Set<string>; partner: Set<string> } | undefined;
+      const rawCustomers = matchPool.rawCustomers;
+      const rawProperties = matchPool.rawProperties;
+      if (
+        rawCustomers &&
+        rawProperties &&
+        (rawCustomers !== poolCustomers || rawProperties !== poolProperties)
+      ) {
+        const raw = computeMatchPairKeys({
+          customers: rawCustomers,
+          properties: rawProperties,
+          userId,
+        });
+        const visibleOwn = new Set(ownKeys);
+        const visiblePartner = new Set(siteKeys);
+        preserved = {
+          own: new Set(raw.ownKeys.filter((k) => !visibleOwn.has(k))),
+          partner: new Set(raw.siteKeys.filter((k) => !visiblePartner.has(k))),
+        };
+      }
+      syncMatchPairs(ownKeys, siteKeys, sideMaps, preserved);
     };
 
     // N×M 매칭은 첫 페인트 이후. 뱃지는 idle 또는 0.8초 안에 맞춰진다.
@@ -168,7 +189,7 @@ export function TeamAlertsSync() {
     }
     const timer = window.setTimeout(runMatch, 0);
     return () => window.clearTimeout(timer);
-  }, [userId, matchPool.customers, matchPool.properties]);
+  }, [userId, matchPool.customers, matchPool.properties, matchPool.rawCustomers, matchPool.rawProperties]);
 
   return null;
 }

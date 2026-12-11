@@ -35,7 +35,8 @@ describe("고객 숨김 세대", () => {
   it("목록에 없는 id·매물·일정은 세대와 무관", () => {
     assert.equal(isHiddenByState(hid([]), "customers", "x", 0), false);
     const h: HideState = { customers: [], properties: ["p"], schedules: ["s"] };
-    assert.equal(isHiddenByState(h, "properties", "p", 99), true);
+    assert.equal(isHiddenByState(h, "properties", "p", 0), true);
+    assert.equal(isHiddenByState(h, "properties", "p", 99), false);
     assert.equal(isHiddenByState(h, "schedules", "s", 99), true);
   });
 

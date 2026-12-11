@@ -7,6 +7,8 @@ type Admin = ReturnType<typeof createAdminClient>;
 export type RemoteUiPrefs = {
   alerts: AlertState | null;
   hides: HideState | null;
+  /** 읽기 오류 — 정상적으로 설정이 비어 있는 것과 구별한다(숨김을 확인할 수 없으면 매칭 발송을 보류) */
+  failed?: boolean;
 };
 
 function emptyHides(): HideState {
@@ -57,6 +59,7 @@ function parseHides(raw: unknown): HideState {
     properties: Array.isArray(h.properties) ? h.properties : [],
     schedules: Array.isArray(h.schedules) ? h.schedules : [],
     customerGens: sanitizeGens(h.customerGens),
+    propertyGens: sanitizeGens(h.propertyGens),
   };
 }
 
@@ -70,7 +73,10 @@ export async function loadRemoteUiPrefsForUser(
     .eq("id", userId)
     .maybeSingle();
 
-  if (error || !data?.ui_prefs) {
+  if (error) {
+    return { alerts: null, hides: emptyHides(), failed: true };
+  }
+  if (!data?.ui_prefs) {
     return { alerts: null, hides: emptyHides() };
   }
 

@@ -375,6 +375,7 @@ export function mergeHides(local: HideState, remote: HideState): HideState {
     properties: mergeHideLists(local.properties, remote.properties),
     schedules: mergeHideLists(local.schedules, remote.schedules),
     customerGens: mergeGens(local.customerGens, remote.customerGens),
+    propertyGens: mergeGens(local.propertyGens, remote.propertyGens),
   };
 }
 
@@ -499,6 +500,7 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
     properties: Array.isArray(o.hides?.properties) ? o.hides.properties : [],
     schedules: Array.isArray(o.hides?.schedules) ? o.hides.schedules : [],
     customerGens: sanitizeGens(o.hides?.customerGens),
+    propertyGens: sanitizeGens(o.hides?.propertyGens),
   };
   const a = o.alerts;
   if (!a) {

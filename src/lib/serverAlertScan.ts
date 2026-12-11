@@ -5,7 +5,21 @@ import {
   indexProperties,
 } from "@/lib/matchPools";
 import type { MatchEntityKind } from "@/lib/matchPools";
+import { filterHiddenFromPool, type HideState } from "@/lib/teamShareHideGens";
 import type { Customer, ListedProperty } from "@/lib/types";
+
+/** 푸시 수신자가 '내 목록에서 숨긴' 팀 공유 항목을 매칭 풀에서 뺀다(클라이언트 투영과 같은 필터) */
+export function applyHidesToMatchPool(
+  customers: Customer[],
+  properties: ListedProperty[],
+  userId: string,
+  hides: HideState | null | undefined
+): { customers: Customer[]; properties: ListedProperty[] } {
+  return {
+    customers: filterHiddenFromPool(customers, "customers", userId, hides) as Customer[],
+    properties: filterHiddenFromPool(properties, "properties", userId, hides) as ListedProperty[],
+  };
+}
 
 export function computeWorkspaceMatchPairs(
   customers: Customer[],

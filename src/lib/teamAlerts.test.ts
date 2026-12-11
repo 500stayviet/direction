@@ -144,6 +144,7 @@ describe("teamAlerts match badges", () => {
       properties: [],
       schedules: ["s-real"],
       customerGens: {},
+      propertyGens: {},
     });
   });
 });

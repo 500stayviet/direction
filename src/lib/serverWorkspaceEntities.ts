@@ -13,7 +13,7 @@ type RowMeta = {
   created_by_name: string;
   deleted_at: string | null;
   workspace_shared?: boolean;
-  /** 038 — 고객만. 공유 세대 */
+  /** 038(고객)·040(매물) 공유 세대 */
   workspace_share_generation?: number | string | null;
   payload: unknown;
 };
@@ -32,6 +32,8 @@ function enrichCustomer(row: RowMeta): Customer {
     createdByName: row.created_by_name || payload.createdByName || "",
     workspaceId: row.workspace_id || payload.workspaceId,
     workspaceShared: row.workspace_shared ?? payload.workspaceShared ?? false,
+    workspaceShareGeneration: parseShareGeneration(row.workspace_share_generation),
+    ownerUserId: row.user_id,
   };
 }
 
@@ -43,6 +45,8 @@ function enrichProperty(row: RowMeta): ListedProperty {
     createdByName: row.created_by_name || payload.createdByName || "",
     workspaceId: row.workspace_id || payload.workspaceId,
     workspaceShared: row.workspace_shared ?? payload.workspaceShared ?? false,
+    workspaceShareGeneration: parseShareGeneration(row.workspace_share_generation),
+    ownerUserId: row.user_id,
   };
 }
 
@@ -74,7 +78,7 @@ async function listTable<T>(
 ): Promise<T[]> {
   const workspaceId = await getWorkspaceId(admin, userId);
   const selectCols =
-    "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, payload";
+    "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, workspace_share_generation, payload";
 
   const { data: own, error } = await admin
     .from(table)
@@ -140,7 +144,7 @@ async function listTableAllWorkspace<T>(
     ? await getWorkspaceIdStrict(admin, userId)
     : await getWorkspaceId(admin, userId);
   const selectCols =
-    "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, payload";
+    "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, workspace_share_generation, payload";
 
   const { data: own, error } = await admin
     .from(table)
@@ -232,7 +236,7 @@ async function listForeignSharedRows(
 ): Promise<RowMeta[]> {
   const selectCols =
     "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared" +
-    (table === "customers" ? ", workspace_share_generation" : "") +
+    (table !== "schedules" ? ", workspace_share_generation" : "") +
     ", payload";
   const { data } = await admin
     .from(table)
@@ -278,6 +282,7 @@ export async function loadForeignSharedEntitiesForUser(
       id: row.id,
       tab: "properties",
       label: payload.address?.trim() || payload.roomType?.trim() || "매물",
+      generation: parseShareGeneration(row.workspace_share_generation),
     });
   }
   for (const row of schedules) {
@@ -341,7 +346,7 @@ export async function resolveAlertDispatchTarget(
     .from(def.table)
     .select(
       "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared" +
-        (kind === "customer" ? ", workspace_share_generation" : "") +
+        (kind !== "schedule" ? ", workspace_share_generation" : "") +
         ", payload"
     )
     .eq("id", entityId)

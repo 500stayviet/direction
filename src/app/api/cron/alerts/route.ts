@@ -1,3 +1,4 @@
+import { MatchPoolLoadError } from "@/lib/serverWorkspaceEntities";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { withApiErrorLog } from "@/lib/appErrorLog";
@@ -56,7 +57,14 @@ async function __GET_handler(request: Request) {
   let totalShareSkipped = 0;
 
   for (const userId of userIds) {
-    const result = await dispatchAllAlertsForUser(admin, userId, origin);
+    let result;
+    try {
+      result = await dispatchAllAlertsForUser(admin, userId, origin);
+    } catch (e) {
+      // 매칭 풀 조회 실패 — 이 사용자는 건너뛴다(발송 이력 정리도 하지 않는다)
+      if (e instanceof MatchPoolLoadError) continue;
+      throw e;
+    }
     totalSent += result.sent;
     totalSkipped += result.skipped;
     totalShareSent += result.shareSent;
