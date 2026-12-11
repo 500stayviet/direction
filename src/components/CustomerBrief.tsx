@@ -236,7 +236,15 @@ export function CustomerBrief({
               className="rounded-lg px-2.5 py-1.5 text-[15px] font-extrabold leading-none"
               style={{ backgroundColor: dealTint.bg, color: dealTint.fg }}
             >
-              {[dealLabel, typeText].filter(Boolean).join(" · ")}
+              {[
+                dealLabel,
+                typeText,
+                typeof customer.usableArea === "number" && customer.usableArea > 0
+                  ? `${customer.usableArea}평`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           </div>
           <div

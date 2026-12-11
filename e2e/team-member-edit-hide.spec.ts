@@ -99,10 +99,10 @@ test("2자 공유 고객: 수정 불가·삭제는 내 목록만·재공유 시 
   pair.memberPage.on("dialog", (d) => void d.accept());
   await pair.memberPage.getByRole("button", { name: "삭제" }).click();
   await expect(pair.memberPage).toHaveURL(/\/customers\/?$/, { timeout: 20_000 });
-  await expect(pair.memberPage.getByText(name)).toHaveCount(0);
+  await expect(pair.memberPage.locator(`#list-customer-${cust.id}`)).toHaveCount(0);
 
   await pair.ownerPage.goto("/customers");
-  await expect(pair.ownerPage.getByText(name)).toBeVisible({ timeout: 20_000 });
+  await expect(pair.ownerPage.locator(`#list-customer-${cust.id}`)).toBeVisible({ timeout: 20_000 });
 
   // 소유자가 공유 OFF → ON (서버가 세대를 올린다)
   const admin = serviceSupabase();
@@ -115,7 +115,7 @@ test("2자 공유 고객: 수정 불가·삭제는 내 목록만·재공유 시 
   }
 
   await pair.memberPage.goto("/customers");
-  await expect(pair.memberPage.getByText(name)).toBeVisible({ timeout: 25_000 });
+  await expect(pair.memberPage.locator(`#list-customer-${cust.id}`)).toBeVisible({ timeout: 25_000 });
 
   await pair.ownerCtx.close();
   await pair.memberCtx.close();

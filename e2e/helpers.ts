@@ -50,6 +50,12 @@ export function requireE2eBackendEnv(test: { skip: () => void }) {
   }
 }
 
+/** 실행일 기준 미래 날짜(YYYY-MM-DD) — 입주일 경과 자동 계약완료를 피한다 */
+export function futureYmd(days: number): string {
+  const d = new Date(Date.now() + days * 86_400_000);
+  return d.toISOString().slice(0, 10);
+}
+
 export function uniqueUser(prefix = "e2e"): TestUser {
   const suffix = randomBytes(3).toString("hex");
   return {
@@ -461,10 +467,10 @@ export async function insertSharedProperty(opts: {
     loanAvailable: "무" as const,
     insuranceType: "무" as const,
     landUse: "",
-    moveInFrom: "2026-12-01",
-    moveInTo: "2026-12-01",
+    moveInFrom: futureYmd(90),
+    moveInTo: futureYmd(90),
     moveInSingle: true,
-    moveInDate: "2026.12.01",
+    moveInDate: futureYmd(90).replace(/-/g, "."),
     partnerAgencyShared: false,
     workspaceShared: shared,
     createdAt: now,
@@ -508,7 +514,7 @@ export async function insertCustomer(opts: {
   preferredGus?: string[];
   preferredDongs?: string[];
   landCategory?: string;
-  /** 입주희망 기간(YYYY-MM-DD). 생략하면 2026-12-01 단일 날짜 */
+  /** 입주희망 기간(YYYY-MM-DD). 생략하면 실행일 +90일 단일 날짜(과거면 계약완료로 자동 전환됨) */
   moveInFrom?: string;
   moveInTo?: string;
   /** 팀 공유(workspace_shared) — 기본 false */
@@ -520,7 +526,7 @@ export async function insertCustomer(opts: {
   const id = randomUUID();
   const now = new Date().toISOString();
   const roomType = opts.roomType ?? "원룸";
-  const moveInFrom = opts.moveInFrom ?? "2026-12-01";
+  const moveInFrom = opts.moveInFrom ?? futureYmd(90);
   const moveInTo = opts.moveInTo ?? moveInFrom;
   const moveInSingle = moveInFrom === moveInTo;
   const preferredGus = opts.preferredGus ?? ["강동구"];
