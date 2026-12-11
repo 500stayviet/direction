@@ -208,6 +208,8 @@ export function PropertyListCard({
         {renderCard(
           <article
             tabIndex={0}
+            role="group"
+            aria-label={`${[dealLabel, typeLabel && typeLabel !== "-" ? typeLabel : ""].filter(Boolean).join(" ")} 카드. Enter 키로 상세를 엽니다.`}
             onKeyDown={(e) => {
               if (e.key === "Enter" && e.target === e.currentTarget) {
                 e.preventDefault();
@@ -258,7 +260,7 @@ export function PropertyListCard({
                       <span
                         className={[
                           "inline-block max-w-full",
-                          part.label ? "whitespace-nowrap" : "break-keep [overflow-wrap:anywhere]",
+                          "break-keep [overflow-wrap:anywhere]",
                         ].join(" ")}
                       >
                         {part.label ? (

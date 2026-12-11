@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useMatchPoolEntities } from "@/hooks/useMatchPool";
 import { useMatchExcludes } from "@/hooks/useMatchPrefs";
-import { startPoolPolling } from "@/lib/matchPoolFreshness";
+import { startPoolPolling, subscribeMatchPoolEvents } from "@/lib/matchPoolFreshness";
 import { matchFilterKey, type MatchFilterPrefs } from "@/lib/matchAmountFilter";
 import { fetchPropertyExternalMatchIds } from "@/lib/networkMatchClient";
 import { readMatchFiltersFor, subscribeMatchFilters } from "@/lib/userUiPrefs";
@@ -93,6 +93,16 @@ export function usePropertyMatchCounts(
       setExternal({ key: requestKey, ids: anyOk ? ids : null, unconfirmed });
     };
     void load();
+    // 삭제·공유 변경 이벤트를 받으면 진행 중 조회를 무효화하고 곧바로 다시 확인한다
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeMatchPoolEvents(() => {
+      latest += 1;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        debounce = null;
+        void load();
+      }, 400);
+    });
     const stop = startPoolPolling({
       refresh: () => void load(),
       intervalMs: POLL_INTERVAL_MS,
@@ -114,6 +124,8 @@ export function usePropertyMatchCounts(
     });
     return () => {
       session.abort();
+      if (debounce) clearTimeout(debounce);
+      unsubscribe();
       stop();
     };
   }, [requestKey, requestJson]);

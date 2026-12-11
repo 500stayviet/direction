@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
+import { readBodyLimited } from "@/lib/readBodyLimited";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import {
   MAX_COUNT_PROPERTIES,
@@ -14,31 +15,6 @@ import {
  * 본인 소유·진행 중이 아닌 매물은 결과에서 빠진다.
  */
 const MAX_BODY_BYTES = 64 * 1024;
-
-/** 본문을 스트림으로 읽으며 바이트 상한을 넘으면 null (메모리에 상한 이상 쌓지 않는다) */
-async function readBodyLimited(request: Request, maxBytes: number): Promise<string | null> {
-  const reader = request.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    chunks.push(value);
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) {
-    merged.set(c, offset);
-    offset += c.byteLength;
-  }
-  return new TextDecoder().decode(merged);
-}
 
 async function __POST_handler(request: Request) {
   const auth = await getAuthUserFromToken(getBearerToken(request));
