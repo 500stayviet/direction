@@ -213,6 +213,7 @@ function CustomerListPageInner() {
             customer={c}
             viewerId={myId}
             variant="list"
+            showDeadline={false}
             matchCount={matchCounts.get(c.id)}
             onOpen={() => openCustomer(c)}
             right={

@@ -108,6 +108,25 @@ export function TeamShareChip({
   const [hintOpen, setHintOpen] = useState(false);
   const quiet = tone === "quiet";
   if (tone === "label") {
+    // 공유받은 사람(잠금)·계약완료는 켜고 끌 수 없는 표시 전용 이름표
+    if (locked || done) {
+      return (
+        <span
+          role="status"
+          aria-label={shared ? "팀공유 중" : "팀공유 꺼짐"}
+          className={[
+            "inline-flex h-[22px] shrink-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-bold leading-none",
+            done
+              ? "border border-gray-200 bg-gray-50 text-gray-400"
+              : shared
+                ? "border border-[#0E7490] bg-[#0E7490] text-white"
+                : "border border-gray-300 bg-white text-gray-500",
+          ].join(" ")}
+        >
+          {shared ? "✓ 팀공유" : "팀공유"}
+        </span>
+      );
+    }
     return (
       <>
         <button
