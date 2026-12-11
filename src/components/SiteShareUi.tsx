@@ -13,9 +13,11 @@ import { DetailHeaderButton } from "@/components/DetailHeaderButton";
 function ForeignShareHintModal({
   open,
   onClose,
+  description = "공유한 분만 끌 수 있습니다. 목록에서 빼려면 삭제해 주세요.",
 }: {
   open: boolean;
   onClose: () => void;
+  description?: string;
 }) {
   return (
     <Modal
@@ -24,7 +26,7 @@ function ForeignShareHintModal({
       position="center"
       dense
       title="공유 중단"
-      description="공유한 분만 끌 수 있습니다. 목록에서 빼려면 삭제해 주세요."
+      description={description}
     >
       <Button type="button" fullWidth onClick={onClose}>
         확인
@@ -96,32 +98,31 @@ export function TeamShareChip({
   locked,
   onToggle,
   tone = "default",
+  isNew = false,
+  hintText,
 }: {
   shared: boolean;
   done?: boolean;
   disabled?: boolean;
   locked?: boolean;
   onToggle: () => void;
+  /** label 톤 전용 — 새로 공유받아 아직 확인하지 않음('신규 팀공유' + 파란 테두리) */
+  isNew?: boolean;
+  /** 잠금 안내 모달 문구(기본은 기존 문구) */
+  hintText?: string;
   /** quiet: 고객리스트 — 흰 카드 위 알약 버튼 · label: 고객리스트 카드 윗선에 걸치는 가로 이름표 */
   tone?: "default" | "quiet" | "label";
 }) {
   const [hintOpen, setHintOpen] = useState(false);
   const quiet = tone === "quiet";
   if (tone === "label") {
-    // 공유받은 사람(잠금)·계약완료는 켜고 끌 수 없는 표시 전용 이름표
-    if (locked || done) {
+    // 계약완료는 켜고 끌 수 없는 표시 전용 이름표
+    if (done) {
       return (
         <span
           role="status"
           aria-label={shared ? "팀공유 중" : "팀공유 꺼짐"}
-          className={[
-            "inline-flex h-[22px] shrink-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-bold leading-none",
-            done
-              ? "border border-gray-200 bg-gray-50 text-gray-400"
-              : shared
-                ? "border border-[#0E7490] bg-[#0E7490] text-white"
-                : "border border-gray-300 bg-white text-gray-500",
-          ].join(" ")}
+          className="inline-flex h-[22px] shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-gray-200 bg-gray-50 px-2 text-[11px] font-bold leading-none text-gray-400"
         >
           {shared ? "✓ 팀공유" : "팀공유"}
         </span>
@@ -145,16 +146,20 @@ export function TeamShareChip({
           }}
           className={[
             "inline-flex h-[22px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-bold leading-none transition-opacity hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60",
-            done
-              ? "border border-gray-200 bg-gray-50 text-gray-400"
+            isNew
+              ? "border-2 border-[#2563EB] bg-white text-[#1D4ED8]"
               : shared
                 ? "border border-[#0E7490] bg-[#0E7490] text-white"
                 : "border border-gray-300 bg-white text-gray-500",
           ].join(" ")}
         >
-          {shared ? "✓ 팀공유" : "팀공유"}
+          {isNew ? "신규 팀공유" : shared ? "✓ 팀공유" : "팀공유"}
         </button>
-        <ForeignShareHintModal open={hintOpen} onClose={() => setHintOpen(false)} />
+        <ForeignShareHintModal
+          open={hintOpen}
+          onClose={() => setHintOpen(false)}
+          description={hintText}
+        />
       </>
     );
   }

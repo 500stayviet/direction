@@ -27,9 +27,11 @@ describe("needsStickySavePadding", () => {
   });
 
   it("목록·기타 고정 CTA 경로는 기존대로 여백을 쓴다", () => {
-    for (const p of ["/customers", "/properties", "/schedules/new", "/navi", "/account/edit"]) {
+    for (const p of ["/properties", "/schedules/new", "/navi", "/account/edit"]) {
       assert.equal(needsStickySavePadding(p, true), true, p);
     }
+    // 고객 목록은 등록 버튼이 헤더로 옮겨져 하단 고정 여백이 필요 없다
+    assert.equal(needsStickySavePadding("/customers", true), false);
     assert.equal(needsStickySavePadding("/", true), false);
     assert.equal(needsStickySavePadding("/navi/route", true), false);
   });

@@ -281,8 +281,8 @@ export function getCustomerBudgetLines(customer: {
 }
 
 /**
- * 고객 목록 카드 전용 — 잘리지 않도록 줄 단위로 나눈 짧은 표기(공백 없는 만원 단위).
- * 월세=보증금·월세 두 줄, 전세=보증금, 매매=매매가. 예전 budget 문자열만 있으면 그대로 한 줄.
+ * 고객 목록 카드 전용 — 한 줄로 이어 붙일 수 있는 짧은 조각(공백 없는 만원 단위, '원' 생략).
+ * 월세=[보증금, 월] (카드가 ' / '로 잇고 폭이 모자랄 때만 줄바꿈), 전세=[보증금], 매매=[매매가]. 예전 budget 문자열만 있으면 그대로 한 줄.
  */
 export function getCustomerBudgetLinesCompact(customer: {
   dealType: string;
@@ -312,12 +312,13 @@ export function getCustomerBudgetLinesCompact(customer: {
         : undefined;
   const compact = (s: string) => s.replace(/\s+/g, "");
   const amount = compact(formatManReadableRange(customer.deposit, to) || formatMoney(customer.deposit));
-  if (customer.dealType === "매매") return [`매매가 ${amount}`];
-  if (customer.dealType === "전세") return [`보증금 ${amount}`];
+  const trim = (s: string) => s.replace(/원$/, "");
+  if (customer.dealType === "매매") return [`매매가 ${trim(amount)}`];
+  if (customer.dealType === "전세") return [`보증금 ${trim(amount)}`];
   const rent = compact(
     formatManReadableRange(customer.monthlyRent ?? 0, rentTo) || formatMoney(customer.monthlyRent ?? 0)
   );
-  return [`보증금 ${amount}`, `월세 ${rent}`];
+  return [`보증금 ${trim(amount)}`, `월 ${trim(rent)}`];
 }
 
 /** 예전 budget 문자열만 있는 고객 데이터 호환 */

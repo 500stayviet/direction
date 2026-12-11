@@ -15,20 +15,20 @@ describe("formatManReadable", () => {
 });
 
 describe("getCustomerBudgetLinesCompact (고객 목록 카드)", () => {
-  it("월세는 보증금·월세 두 줄, 공백 없는 짧은 표기", () => {
+  it("월세는 [보증금, 월] 조각, 공백 없는 짧은 표기", () => {
     assert.deepEqual(
       getCustomerBudgetLinesCompact({ dealType: "월세", deposit: 11000, monthlyRent: 250 }),
-      ["보증금 1억1000만원", "월세 250만원"]
+      ["보증금 1억1000만", "월 250만"]
     );
   });
   it("전세·매매는 한 줄, 범위는 ~ 로 잇는다", () => {
     assert.deepEqual(
       getCustomerBudgetLinesCompact({ dealType: "매매", deposit: 111111 }),
-      ["매매가 11억1111만원"]
+      ["매매가 11억1111만"]
     );
     assert.deepEqual(
       getCustomerBudgetLinesCompact({ dealType: "전세", deposit: 10000, depositTo: 15000, depositSingle: false }),
-      ["보증금 1억~1억5000만원"]
+      ["보증금 1억~1억5000만"]
     );
   });
   it("금액이 없으면 빈 줄 목록, 예전 budget 문자열은 그대로", () => {

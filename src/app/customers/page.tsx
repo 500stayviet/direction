@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ListSearchInput } from "@/components/CustomerSearchInput";
 import { CustomerListCard } from "@/components/CustomerListCard";
-import { StickyActionBar } from "@/components/StickyActionBar";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import {
   matchesBudgetSearch,
@@ -229,6 +228,8 @@ function CustomerListPageInner() {
                   onToggleNetwork={() => void actions.toggleNetwork(c)}
                   onToggleTeam={() => void actions.toggleTeam(c)}
                   variant="label"
+                  teamNew={isShareUnseen("customers", c.id)}
+                  foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
                 />
               ) : null
             }
@@ -280,9 +281,17 @@ function CustomerListPageInner() {
         backHref="/"
         titleTone="customer"
         subtitle={loading ? "불러오는 중…" : `등록 ${customers.length}명`}
+        right={
+          <Link
+            href="/customers/new"
+            className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-[10px] bg-[#0E7490] px-3 text-[14px] font-bold text-white active:scale-[0.98]"
+          >
+            + 고객 등록
+          </Link>
+        }
       />
 
-      <div className="space-y-3 pb-4">
+      <div className="space-y-3 pb-2">
         <ListSearchInput
           value={query}
           onChange={setQuery}
@@ -308,12 +317,12 @@ function CustomerListPageInner() {
             </p>
             {isEntityListEmptyConfirmed(status, customers.length) ? (
               <p className="mt-1 text-[13px] text-gray-400">
-                아래 버튼으로 추가해 주세요.
+                오른쪽 위 버튼으로 추가해 주세요.
               </p>
             ) : null}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-px">
             {active.map((c, index) => renderCustomer(c, index))}
             {completed.length > 0 ? (
               <>
@@ -329,13 +338,6 @@ function CustomerListPageInner() {
         )}
       </div>
 
-      <StickyActionBar>
-        <Link href="/customers/new">
-          <Button fullWidth size="lg">
-            고객등록하기
-          </Button>
-        </Link>
-      </StickyActionBar>
 
       <Modal
         open={Boolean(pending)}

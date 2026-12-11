@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactElement, ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode } from "react";
 import { PhoneChip, PhoneHandsetIcon } from "@/components/PhoneLink";
 import {
   dealTypeBarClass,
@@ -206,21 +206,21 @@ export function CustomerListCard({
     : null;
 
   if (variant === "list") {
-    // 윗선 왼쪽 한 자리: 미확인(새 매칭·팀공유 새 알림)이 있으면 NEW, 모두 확인하면 회색 매칭 N
+    // 윗선 왼쪽 한 자리: 확인하지 않은 새 매칭이 있으면 '새 매칭 N건', 모두 확인하면 회색 매칭 N.
+    // 새 팀공유 알림은 여기서 다루지 않고 팀공유 이름표('신규 팀공유')가 맡는다
     const newMatchTotal = badges.reduce((sum, b) => {
       if (b.kind !== "match" && b.kind !== "newMatch") return sum;
       const n = Number(b.label.match(/\d+/)?.[0] ?? "1");
       return sum + (Number.isFinite(n) && n > 0 ? n : 1);
     }, 0);
-    const shareNew = badges.some((b) => b.kind === "share");
-    const hasNew = !done && (newMatchTotal > 0 || shareNew);
+    const hasNew = !done && newMatchTotal > 0;
     const dealColor = done ? "text-gray-400" : (DEAL_COLOR[dealLabel] ?? "text-gray-800");
     const phone = c.phone?.trim() ?? "";
     const showMatchCount = !hasNew && matchCount !== undefined;
-    const budgetLines = getCustomerBudgetLinesCompact(c);
+    const budgetParts = getCustomerBudgetLinesCompact(c);
     const showMeta = Boolean(saved || sharer);
     return (
-      <div className={["relative pb-0.5 pt-[11px]", className].join(" ")}>
+      <div className={["relative pt-[7px]", className].join(" ")}>
         {hasNew || showMatchCount || right ? (
           <div className="absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">
@@ -229,7 +229,7 @@ export function CustomerListCard({
                   data-testid="customer-card-new"
                   className="inline-flex h-[22px] shrink-0 items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold leading-none text-white"
                 >
-                  {newMatchTotal > 0 ? `NEW ${newMatchTotal}` : "NEW"}
+                  {`새 매칭 ${newMatchTotal}건`}
                 </span>
               ) : null}
               {showMatchCount ? (
@@ -254,7 +254,7 @@ export function CustomerListCard({
               }
             }}
             className={[
-              "flex min-h-[104px] flex-col rounded-xl px-3 pb-2 pt-4 outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490]",
+              "flex min-h-[96px] flex-col rounded-xl px-3 pb-1 pt-4 outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490]",
               done
                 ? "border border-gray-200 bg-gray-50"
                 : hasNew
@@ -286,7 +286,7 @@ export function CustomerListCard({
                   </span>
                 ) : null}
               </div>
-              {budgetLines.length > 0 ? (
+              {budgetParts.length > 0 ? (
                 <div
                   data-testid="customer-card-budget"
                   className={[
@@ -294,14 +294,22 @@ export function CustomerListCard({
                     done ? "text-gray-500" : "text-gray-900",
                   ].join(" ")}
                 >
-                  {budgetLines.map((line) => (
-                    <p key={line}>{line}</p>
-                  ))}
+                  {/* 되도록 한 줄 — 모자랄 때만 구분 기호 앞에서 줄바꿈 */}
+                  <p>
+                    {budgetParts.map((part, i) => (
+                      <Fragment key={part}>
+                        {i > 0 ? " " : null}
+                        <span className="inline-block max-w-full">
+                          {i > 0 ? `/ ${part}` : part}
+                        </span>
+                      </Fragment>
+                    ))}
+                  </p>
                 </div>
               ) : null}
             </div>
 
-            <div className="mt-2 flex flex-1 items-end justify-between gap-2">
+            <div className="mt-1 flex flex-1 items-end justify-between gap-2">
               <div className="min-w-0 flex-1">
                 {preferredLabel ? (
                   <p
@@ -327,7 +335,7 @@ export function CustomerListCard({
                   </p>
                 ) : null}
               </div>
-              <div className="flex shrink-0 flex-col items-end gap-0.5">
+              <div className="flex shrink-0 flex-col items-end gap-0">
                 {phone ? (
                   <a
                     href={toTelHref(phone)}

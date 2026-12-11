@@ -15,6 +15,8 @@ export function ListShareChips({
   onToggleNetwork,
   onToggleTeam,
   variant = "default",
+  teamNew = false,
+  foreignHintText,
 }: {
   networkShared: boolean;
   teamShared: boolean;
@@ -27,6 +29,10 @@ export function ListShareChips({
   onToggleTeam: () => void;
   /** label: 고객 목록 — 카드 윗선에 걸치는 가로 이름표(켜짐 #0E7490 + 체크). 기본은 기존 UI */
   variant?: "default" | "label";
+  /** label 전용 — 새로 공유받아 미확인인 팀공유('신규 팀공유' + 파란 테두리) */
+  teamNew?: boolean;
+  /** label 전용 — 공유받은 카드의 해제 시도 경고 문구 */
+  foreignHintText?: string;
 }) {
   const showNetwork = !foreign && !done;
   if (variant === "label") {
@@ -60,6 +66,8 @@ export function ListShareChips({
             disabled={disabled}
             locked={foreign}
             tone="label"
+            isNew={teamNew}
+            hintText={foreignHintText}
             onToggle={onToggleTeam}
           />
         ) : null}

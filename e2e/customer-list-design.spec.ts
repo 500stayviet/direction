@@ -31,6 +31,12 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
     await prepareAppPage(page);
     await page.goto("/customers");
 
+    // 고객 등록 버튼은 헤더 오른쪽 위에 있다
+    await expect(page.getByRole("link", { name: "+ 고객 등록" })).toHaveAttribute(
+      "href",
+      "/customers/new"
+    );
+
     // 기본은 전체, 기존 공유중/비공유 두 탭·드롭다운은 없다
     const group = page.getByRole("group", { name: "고객 공유 필터" });
     await expect(group.getByRole("button", { name: /^전체/ })).toHaveAttribute(
