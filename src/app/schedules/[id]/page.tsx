@@ -38,6 +38,8 @@ import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { buildRouteSummary, findSmarterRouteHint } from "@/lib/distance";
 import {
   deleteSchedule,
+  ENTITY_GONE_NOTICE,
+  wasJustDeletedByMe,
   getCustomerById,
   getScheduleById,
   setScheduleWorkspaceShared,
@@ -197,6 +199,7 @@ function ScheduleDetailInner() {
       ]);
       if (cancelled) return;
       if (!found) {
+        if (!wasJustDeletedByMe(params.id)) alert(ENTITY_GONE_NOTICE);
         router.replace("/");
         return;
       }

@@ -436,6 +436,27 @@ async function canAccessEntityRow(row: RowMeta): Promise<boolean> {
  * 연결 일정 원자적 삭제, 최소 메타 삭제 로그 기록을 한 트랜잭션으로 처리한다.
  * 반환값은 실제 삭제된 행 수(고객이면 연결 일정 포함).
  */
+/** 방금 내가 삭제한 항목 id — 삭제 직후 화면이 다시 조회해도 "삭제된 항목" 안내를 띄우지 않기 위함 */
+const justDeletedIds = new Map<string, number>();
+const JUST_DELETED_MS = 15_000;
+
+function markJustDeleted(id: string) {
+  justDeletedIds.set(id, Date.now());
+}
+
+export function wasJustDeletedByMe(id: string): boolean {
+  const at = justDeletedIds.get(id);
+  if (at == null) return false;
+  if (Date.now() - at > JUST_DELETED_MS) {
+    justDeletedIds.delete(id);
+    return false;
+  }
+  return true;
+}
+
+/** 삭제되었거나 볼 수 없는 항목으로 들어왔을 때 안내 문구 */
+export const ENTITY_GONE_NOTICE = "삭제되었거나 볼 수 없는 항목입니다.";
+
 /** 확인한 연결 일정 수와 실제가 달라 삭제하지 않았다 — 호출부가 재확인을 띄운다 */
 export const LINKED_SCHEDULES_CHANGED =
   "연결된 방문 일정이 변경되었습니다. 다시 확인해 주세요.";
@@ -472,6 +493,7 @@ async function permanentDeleteRow(
     }
     throwIfError(error, `${entityLabel} 삭제 실패`);
   }
+  markJustDeleted(id);
   return typeof data === "number" ? data : 1;
 }
 

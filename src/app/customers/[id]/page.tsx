@@ -34,6 +34,8 @@ import {
   deleteCustomer,
   getSchedulesByCustomer,
   LINKED_SCHEDULES_CHANGED,
+  ENTITY_GONE_NOTICE,
+  wasJustDeletedByMe,
   getCustomerById,
   setCustomerNetworkShared,
   touchRecentCustomer,
@@ -104,6 +106,7 @@ export default function CustomerDetailPage() {
       ]);
       if (cancelled) return;
       if (!found) {
+        if (!wasJustDeletedByMe(params.id)) alert(ENTITY_GONE_NOTICE);
         router.replace("/");
         return;
       }

@@ -61,6 +61,8 @@ import { NetworkMatchList, useNetworkCardController } from "@/components/Network
 import type { PublicNetworkCustomer } from "@/lib/publicNetworkMatch";
 import {
   deleteListedProperty,
+  ENTITY_GONE_NOTICE,
+  wasJustDeletedByMe,
   getListedPropertyById,
   setListedPropertyNetworkShared,
   upsertListedProperty,
@@ -125,6 +127,7 @@ export default function PropertyDetailPage() {
       ]);
       if (cancelled) return;
       if (!found) {
+        if (!wasJustDeletedByMe(params.id)) alert(ENTITY_GONE_NOTICE);
         router.replace("/properties");
         return;
       }
