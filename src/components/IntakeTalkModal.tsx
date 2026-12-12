@@ -47,6 +47,7 @@ import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
 import {
   customerTalkCardOfVoiceKey,
   customerTalkCardMissing,
+  customerTalkFirstBlockedCard,
   customerTalkMoveDecision,
   customerTalkCards,
   resolveTalkIndexAfterGuideChange,
@@ -465,6 +466,10 @@ export function IntakeTalkModal({
 
   const handleApplyRef = useRef<() => void>(() => {});
   const settlingRef = useRef(false);
+  /** 임대로 말한 거래를 토지·건물 전환 때 매매로 자동 확정했는지(일반 유형으로 돌아오면 다시 묻는다) */
+  const autoLandDealRef = useRef(false);
+  /** 토지·건물을 한 번 확정한 뒤 유형 칸을 지워도(재녹음·취소) 복귀 판정을 잃지 않게 기억한다 */
+  const landSeenRef = useRef(false);
 
   /** 9-c: 신규 고객 카드 자동 이동 — 즉시 또는 대기 후 다음 카드(마지막은 확인 화면)로 옮긴다. */
   const runCardAdvance = useCallback(
@@ -475,7 +480,7 @@ export function IntakeTalkModal({
       const cur = cards.findIndex((c) => c.voiceKeys.includes(activeKeyRef.current as IntakeStepKey));
       // 늦은 예약·중복 이동 방지: 현재 카드가 예약 당시 카드와 같고 필수 누락이 없을 때만 실행
       if (cur < 0 || cards[cur].id !== cardId) return;
-      if (customerTalkCardMissing(partials, cardId).length > 0) return;
+      if (customerTalkFirstBlockedCard(partials, cardId)) return;
       if (then === "confirm") {
         commitNotesRef.current();
         handleApplyRef.current();
@@ -792,36 +797,70 @@ export function IntakeTalkModal({
       }
       // 토지·건물로 바꾸면 이전에 말한 월세·전세 값은 단계 상태에서도 정리한다(유형을 되돌려도 복원되지 않음)
       const roomCommit = cardCommits.find((row) => row.key === "roomType");
+      // 토지·건물에서 일반 유형으로 돌아오면 자동 확정했던 매매와 그 금액을 지우고 거래종류를 다시 받는다
+      const backRoom = roomCommit?.partial.roomType;
+      const wasLand =
+        landSeenRef.current ||
+        stepsRef.current.roomType?.partial?.roomType === "토지" ||
+        stepsRef.current.roomType?.partial?.roomType === "건물";
+      if (
+        cardMode &&
+        backRoom &&
+        backRoom !== "토지" &&
+        backRoom !== "건물" &&
+        wasLand &&
+        autoLandDealRef.current
+      ) {
+        delete nextSteps.dealType;
+        delete nextSteps.money;
+        lastDealTypeRef.current = "";
+        autoLandDealRef.current = false;
+      }
+      if (cardMode && backRoom && backRoom !== "토지" && backRoom !== "건물") {
+        landSeenRef.current = false;
+      }
       const landRoom = roomCommit?.partial.roomType;
       if (cardMode && (landRoom === "토지" || landRoom === "건물")) {
+        landSeenRef.current = true;
         const m = nextSteps.money;
+        const priorDeal =
+          nextSteps.dealType?.partial?.dealType ?? m?.partial?.dealType;
         if (m?.partial) {
-          const {
-            monthlyRent: _mr,
-            monthlyRentTo: _mt,
-            depositNone: _dn,
-            ...rest
-          } = m.partial;
-          void _mr;
-          void _mt;
-          void _dn;
-          if (rest.deposit) {
-            const landMoney: Partial<IntakeParseResult> = { ...rest, dealType: "매매" };
-            nextSteps.money = {
-              ...m,
-              partial: landMoney,
-              display:
-                intakeGuideHits(
-                  { options: [], notes: "", ...landMoney },
-                  kind
-                ).money ?? "",
-            };
-          } else {
+          if (priorDeal === "월세" || priorDeal === "전세") {
+            // 임대 거래로 말한 금액은 매매가로 이어받지 않고 새로 받는다(직접 입력과 같은 정책)
             delete nextSteps.money;
+          } else {
+            const {
+              monthlyRent: _mr,
+              monthlyRentTo: _mt,
+              depositNone: _dn,
+              ...rest
+            } = m.partial;
+            void _mr;
+            void _mt;
+            void _dn;
+            if (rest.deposit) {
+              const landMoney: Partial<IntakeParseResult> = {
+                ...rest,
+                dealType: "매매",
+              };
+              nextSteps.money = {
+                ...m,
+                partial: landMoney,
+                display:
+                  intakeGuideHits(
+                    { options: [], notes: "", ...landMoney },
+                    kind
+                  ).money ?? "",
+              };
+            } else {
+              delete nextSteps.money;
+            }
           }
         }
         const d = nextSteps.dealType;
         if (d?.partial && d.partial.dealType && d.partial.dealType !== "매매") {
+          autoLandDealRef.current = true;
           nextSteps.dealType = {
             ...d,
             partial: { ...d.partial, dealType: "매매" },
@@ -1520,11 +1559,19 @@ export function IntakeTalkModal({
     settleTake();
     if (talkCards && activeCard) {
       // 직접 입력과 같은 필수 누락 판정(9-a)으로 막는다 — 고객명·엘리베이터·지목·메모 같은 선택 항목은 비워도 된다
-      const missing = customerTalkCardMissing(
-        stepPartialsFromRecords(stepsRef.current),
-        activeCard.id
-      );
-      if (missing.length > 0) {
+      const partials = stepPartialsFromRecords(stepsRef.current);
+      const blocked = customerTalkFirstBlockedCard(partials, activeCard.id);
+      if (blocked) {
+        if (blocked.id !== activeCard.id) {
+          // 일반 유형으로 돌아와 앞 카드(거래종류)가 비었으면 그 카드로 돌아간다
+          const bKey = blocked.voiceKeys[0];
+          const bIdx = bKey ? guide.findIndex((l) => l.key === bKey) : -1;
+          if (bIdx >= 0) {
+            activeIndexRef.current = bIdx;
+            activeKeyRef.current = bKey;
+            setActiveIndex(bIdx);
+          }
+        }
         setCardNotice("이 항목을 모두 입력해야 다음으로 넘어갈 수 있어요.");
         return;
       }

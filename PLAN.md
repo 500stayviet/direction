@@ -1,4 +1,4 @@
-# PLAN.md — 고객·매물 상세의 매칭 금액 조정
+# PLAN.md — 신규 고객 등록 거래종류 선행 및 금액 카드 분리
 
 ## Claude Code 작업 순서
 
@@ -15,6 +15,9 @@
 
 | 순서 | 작업 | 완료 기준과 세션 전환 |
 | --- | --- | --- |
+| 10-a | 신규 고객 직접 입력 순서·금액 정책 | 실행 승인 대기. 직접 입력과 관련 단위 테스트 확인 후 10-b로 진행 |
+| 10-b | 대화 카드·음성 질문 정렬 | 두 방식의 ID·생략·정리 결과 일치 확인 후 10-c로 진행 |
+| 10-c | 통합 회귀 테스트·검증 | 검증 결과와 미검증 항목을 구분해 보고 |
 | 9-a | 신규 고객 대화 입력 단계·필수 판정 통일 | 2026-12-12 Codex 재검증 완료. 9-b 시작 가능. |
 | 9-b | 고객 음성 카드 통합 | 2026-12-12 Codex 2차 재검증 완료. 9-c 시작 가능. |
 | 9-c | 자동 이동·입력 보존 | 추가 발화·이전 수정·확인 화면 전환 검증 후 9-d. |
@@ -1449,7 +1452,61 @@
 - 신규 `e2e/team-hidden-match.spec.ts`에서 `e2e/team-share-visible.spec.ts`의 두 계정 팀 구성 방식을 재사용한다. 양쪽 유형에 매칭되는 팀원 공유 건과 본인 대조군을 만든 뒤 팀원 건 숨김 → 열린 상세·양쪽 목록 `매칭 N`·알림 감소 → 해제/재공유 → 복귀를 확인한다. 원본 소유자와 본인 소유는 영향을 받지 않아야 한다. 동일 사용자 두 번째 세션의 숨김/해제, 직접·알림 URL, DELETE prune·진행 중 응답, 이미 봄/제외한 쌍, 외부 매칭 총수·후보 유지도 확인한다. 격리 DB에서 수행하고 종료 후 해당 격리 환경의 테스트 사용자·데이터를 정리한다.
 - 완료 기준은 상세와 카운트가 동일한 내부 적격 후보를 사용하고(상세 표시 상한은 기존대로), 인앱·서버 푸시 모두 숨김 후보를 무시하는 것이다. 두 계정의 실제 브라우저 전환과 푸시 후보 테스트, `npm run test:unit`, `npm run lint`, `npm run build`, 대상 E2E가 통과해야 한다. 구현 전 관련 Next.js 로컬 가이드를 읽고, Codex가 완료 검증을 수행한다.
 
-## 9 — 신규 고객 대화 입력을 직접 입력과 같은 최대 7장으로 통합 (9-a 완료)
+## 10 — 신규 고객 등록 순서 변경 (2026-12-12 최종 재검증 · 10 통과)
+
+상단 작업 순서표의 10-a~10-c 대기 문구보다 이 판정을 우선한다. 10-a 직접 입력과 10-b 대화 전환은 통과했고 10-c는 사용자 결정에 따라 로컬 검증으로 마쳤다. 전체 흐름 E2E와 실기기 음성은 이월한다.
+
+### ① 작업 개요
+
+신규 고객 직접 입력과 대화 입력을 연락처 → 거래종류 → 매물유형(방·화장실·평형 포함) → 금액 → 희망지역 → 입주일 → 조건 → 메모 순으로 맞춘다.
+9번의 최대 7장·거래와 금액 통합 기준을 아래 기준으로 대체한다. 기존 단계의 미검증 기록은 유지한다.
+
+### ② 공통 기준과 영향 범위
+
+| 상태 | 두 방식의 카드 ID 순서 | 수 |
+| --- | --- | --- |
+| 일반 | `contact → deal → type → money → location → moveIn → conditions → memo` | 최대 8장 |
+| 건물 | `contact → type → money → location → moveIn → conditions → memo` | 7장, 조건은 선택 엘리베이터만 |
+| 토지 | `contact → type → money → location → memo` | 5장 |
+
+유형을 아직 모르면 거래종류를 먼저 묻는다. 토지·건물이 확정되면 매매로 고정하고 이미 거친 거래 카드를 목록·뒤로가기·진행률에서 제외한다. 미리 유형이 정해진 경우 처음부터 생략한다. 금액은 항상 유형 뒤에서 입력한다.
+
+수정 파일은 아래 단계별 목록으로 한정한다. 호출부 확인용 파일은 `src/app/customers/new/page.tsx`, `src/components/RegistrationStepper.tsx`(ID 기반 이동·카운터·확인 행 이동), `src/components/CustomerForm.tsx`, `src/lib/registrationFlow.ts`, `src/lib/customerValidation.ts`, `src/lib/customerFromDraft.ts`, `src/lib/dealTypeMoney.ts`, `src/lib/intakeParse.ts`다. 공통 Stepper의 순서 하드코딩 없이 고객 단계 정의로 처리한다.
+
+### ③ 구현 순서와 파일별 변경
+
+#### 10-a — 직접 입력 순서·정책
+
+- `src/lib/registrationReview.ts`의 `customerSteps`에서 일반 거래 `deal`은 `dealType`만, `money`는 `deposit/depositTo/monthlyRent/monthlyRentTo`만 담당한다. 질문 제목도 분리한다. `customerReviewRows` 순서와 수정 대상 ID를 맞춘다. 고정 매매는 유형 행에 표시하고 사라진 거래 카드로 이동하는 행이나 재선택 표시가 남지 않게 한다. `CUSTOMER_DEPENDENCIES`와 필수 누락 이동을 확인한다.
+- `src/components/CustomerRegistrationFlow.tsx`와 `src/components/CustomerFormFields.tsx`에서 기존 `part="money"`를 별도로 렌더링하고 `deal`의 금액 동시 노출을 제거한다. 거래 선택 확정 시 기존 `requestAdvance`로 한 번 이동한다. 유형별 추가 입력과 확인 화면 복귀를 유지한다. 일반 유형으로 돌아와 거래가 비면 금액 전에 거래를 다시 선택하도록 안내·이동한다. 일반 유형 간 변경은 유효한 거래를 유지한다.
+- 2026-12-12 사용자 결정에 따라 신규 직접 입력은 `roomTypesForDeal` 필터를 유지한다. 월세·전세를 고르면 토지·건물은 목록에서 빠진다. 토지·건물은 거래 카드에서 매매를 먼저 고른 뒤 선택한다.
+- `src/lib/customerFormDraft.ts`의 `applyCustomerRoomType` 옵션 `clearRentOnLandOrBuilding`은 대화의 강제 전환과 같은 정책을 적용하는 방어용 처리로 단위 테스트에서 검증한다. 임대 상태에서 토지·건물이 들어오면 매매로 고정하고 보증금·월세 범위와 무보증 플래그를 초기화해 매매가를 새로 받는다. 기존 매매 금액과 옵션 없는 수정 폼 동작은 유지한다. 실제 대화 기록 정리는 10-b에서 처리한다.
+- 거래 카드에서 사용자가 직접 재선택할 때는 `applyCustomerDealType → applyDealTypeToMoney`를 그대로 쓴다. 월세·전세 → 매매는 보증금을 매매가로 유지하고 월세를 제거하며 매매 → 월세는 전액 초기화한다. 유형에 따른 강제 전환과 구분한다.
+- `src/lib/registrationFlow.test.ts`, `src/lib/customerFormDraft.test.ts`의 관련 기대값과 정책 테스트를 함께 갱신한다. 10-b 전까지 공유 단계 변경으로 대화 카드 매핑이 미완성임을 기록하고 두 단계 사이에 배포하지 않는다.
+
+#### 10-b — 대화 카드 정렬
+
+- `src/lib/customerTalkCards.ts`의 `CustomerTalkCardId`에 `money`를 추가하고 `VOICE_KEY_CARD`에서 `dealType → deal`, `money → money`로 분리한다. `customerSteps`를 순서·누락 판정 기준으로 유지한다. `HOLD_CARDS`의 거래 대기를 금액으로 옮겨 거래 확정은 즉시, 금액은 기존 2초 대기 후 이동한다.
+- `src/lib/intakeSteps.ts`의 `CUSTOMER_GUIDE_BASE`에서 거래 질문을 유형 앞으로 옮긴다. `talkGuideSteps`의 유형별 추가 질문·생략과 `priorStepsMerged`의 선행 문맥을 확인한다. `buildIntakeFromSteps`는 고객 토지·건물에서 거래 기록이 없어도 매매를 명시한다. 가이드에서 제외되는 원래 거래 기록과 금액 출처를 병합 전에 확인해 10-a와 같은 강제 전환 정리를 적용한다. 이후 새로 말한 매매가·범위는 유지한다.
+- `src/components/IntakeTalkModal.tsx`의 고객 카드 확정 시 기존 보증금을 매매가로 다시 표기하는 분기를 고친다. 거래 덮어쓰기 전 이전 상태로 판정하고 기록·표시·참조·최종 반영과 수동 전환을 일치시킨다. 일반 유형 복귀 시 과거 임대 금액이나 자동 확정 거래가 되살아나지 않게 한다. 명시적 거래 변경은 기존 금액 유틸을 재사용한다. 가이드가 줄어도 현재 질문 ID를 유지하고 이전·재녹음·수동 이동 시 중복 이동을 막는다.
+- `src/lib/customerTalkCards.test.ts`, `src/lib/intakeSteps.test.ts`의 순서·음성 키·필수 누락·대기·병합 기대값을 갱신한다. 기존 월세 제거 검사는 실제 초안 필드 `monthlyRent`와 `monthlyRentTo`를 검사한다.
+
+#### 10-c — 테스트·검증
+
+- 위 네 단위 테스트 파일에서 일반·토지·건물별 예상 ID 배열을 명시하고 양쪽 실제 결과와 비교한다. 유형 미선택 시 거래 필수, 거래만으로 통과, 금액 누락은 금액 카드에서 차단, 월세 무보증·상하한, 전세·월세 각각에서 토지·건물 각각으로 변경, 새 매매가 재입력, 일반 복귀, 명시적 거래 재선택, 확인 행 수정과 카운터를 검증한다.
+- 9-d와 동일하게 격리 환경이 없어 `e2e/customer-talk-cards.spec.ts`는 미실행 상태로 보존한다. 직접 입력·대화 전체 흐름의 E2E 보강과 실행은 이월한다. 유형 하위 질문부터 금액·확인 화면까지, 진행률·뒤로가기·고정 매매·금액 재입력·거래 재선택, 분할 발화·AI 요청 0건·자동 저장 없음을 확인한다.
+
+### ④ 위험과 금지 사항
+
+카드만 재배열하면 실제 음성 질문 순서와 병합 문맥이 어긋난다. 사라진 거래 카드로 확인 행이 연결되거나 자동 이동이 유형을 건너뛰는 경우를 차단한다. 신규 고객 외 수정 폼·메시지·사진·매물 등록 순서와 정책, 공통 금액 유틸 정책, 저장 형식·API·DB·환경 파일은 변경하지 않는다. 마이크는 규칙 기반만 유지한다. 커밋·푸시·배포 제외.
+
+### ⑤ 완료 기준과 실행
+
+2026-12-12 Codex 최종 확인. `IntakeTalkModal`에서 재녹음·음성 취소로 유형을 지워도 `landSeenRef`와 `autoLandDealRef`가 유지된다. 일반 유형 복귀 시 자동 매매·금액이 삭제되고 거래 재선택이 필요하다. 전환 분기 메모리 검증 8건 통과. `npm run test:unit`은 샌드박스의 `os.userInfo` ENOMEM으로 기본 실행이 중단돼 해당 프로세스에서만 임시 사용자명을 적용해 1,355건 통과했다. `npm run lint` 오류 0건·경고 16건, `npm run build` 성공. 상세 기록은 `docs/WORK_REPORTS/2026-12-12-customer-order-10.md`에 있다.
+
+이월 항목은 실기기 음성과 격리 환경에서의 `npm run test:e2e -- e2e/customer-talk-cards.spec.ts e2e/register-choice-ui.spec.ts e2e/intake-talk-wizard.spec.ts`다. 이번에는 E2E와 정리 명령 모두 미실행이다. 추후 E2E 종료 후 같은 격리 대상에서 `npm run cleanup:e2e-users`, `npm run cleanup:test-data`를 실행한다.
+
+## 9 — 신규 고객 대화 입력을 직접 입력과 같은 최대 7장으로 통합 (이전 기준, 순서·장수는 10번 우선)
 
 ### ① 작업 개요
 

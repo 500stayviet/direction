@@ -81,8 +81,8 @@ describe("intakeSteps", () => {
     assert.deepEqual(customerKeys.slice(0, 6), [
       "name",
       "phone",
-      "roomType",
       "dealType",
+      "roomType",
       "money",
       "location",
     ]);
@@ -2042,7 +2042,7 @@ describe("9-b 신규 고객 대화 카드 — 이름 없이 전화번호", () =>
   });
 
   it("유형·방·화장실·평형을 한 번에 말해도 한 카드 키로 나뉘어 받는다", () => {
-    const chain = parseIntakeStepChain("아파트 방3 화장실2 25평", 2, "customer", {});
+    const chain = parseIntakeStepChain("아파트 방3 화장실2 25평", 3, "customer", { dealType: { dealType: "월세" } });
     assert.deepEqual(chain.commits.map((c) => c.key), ["roomType", "roomBath", "usableArea"]);
   });
 });

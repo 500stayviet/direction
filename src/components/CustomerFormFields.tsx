@@ -272,13 +272,9 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
   };
 
   const showType = !part || part === "type";
-  // 신규 슬라이드의 `deal` 장: 거래 종류를 먼저 보여주고, 선택하면 같은 장 아래에 금액을 표시한다.
-  // 거래 종류가 고정된 유형(토지·건물)은 거래 종류 없이 금액부터 표시한다.
+  // 신규 슬라이드: `deal` 장은 거래종류만, `money` 장은 금액만 보여준다(거래종류 → 유형 → 금액).
   const showDeal = !part || (part === "deal" && !isLandOrBuilding);
-  const showMoney =
-    !part ||
-    part === "money" ||
-    (part === "deal" && (isLandOrBuilding || Boolean(effectiveDealType)));
+  const showMoney = !part || part === "money";
 
   if (part === "type") {
     return (

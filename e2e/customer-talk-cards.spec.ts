@@ -38,7 +38,7 @@ test("신규 고객: 입력 방식은 직접 → 대화 → 메시지 → 사진
   }
 });
 
-test("신규 고객 대화 카드: 연락처 입력 후 유형 카드로 자동 이동하고 AI 요청은 없다", async ({
+test("신규 고객 대화 카드: 연락처 → 거래종류 → 유형 카드로 자동 이동하고 AI 요청은 없다", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -67,10 +67,42 @@ test("신규 고객 대화 카드: 연락처 입력 후 유형 카드로 자동 
     await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
     await expect(page.getByTestId("intake-talk-progress")).toContainText("/");
     await emitTalkStep(page, "홍길동 010 1234 5678");
+    // 연락처 다음은 거래종류, 거래종류를 말하면 매물유형 카드로 넘어간다
+    await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible({
+      timeout: 5_000,
+    });
+    await emitTalkStep(page, "월세");
     await expect(page.getByTestId("intake-talk-card-type")).toBeVisible({
       timeout: 5_000,
     });
     expect(aiCalls).toBe(0);
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
+
+test("신규 고객 직접 입력: 거래종류 → 매물유형 → 금액 순서로 진행한다", async ({ page }) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("custdirect");
+  let userId: string | undefined;
+  try {
+    await prepareIntakeE2ePage(page);
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+
+    await page.goto("/customers/new");
+    await page.getByRole("button", { name: /^직접 입력/ }).click();
+    await page.getByPlaceholder("예) 010-1234-5678").fill("01012345678");
+    await page.getByRole("button", { name: "다음", exact: true }).click();
+
+    // 거래종류가 매물유형보다 먼저 나온다
+    await expect(page.getByRole("heading", { name: "어떤 거래를 찾으세요?" })).toBeVisible();
+    await page.getByRole("button", { name: "월세", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "어떤 매물을 찾으세요?" })).toBeVisible();
+
+    await page.getByRole("button", { name: "이전", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "어떤 거래를 찾으세요?" })).toBeVisible();
   } finally {
     await purgeE2eUser(userId);
   }

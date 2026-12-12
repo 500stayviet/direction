@@ -87,7 +87,7 @@ export function CustomerRegistrationFlow({
   const [phoneNonce, setPhoneNonce] = useState(0);
   const [roomTypeOpen, setRoomTypeOpen] = useState(false);
   const [marks, setMarks] = useState<string[]>([]);
-  const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number } | null>(null);
+  const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number; fromReview?: boolean } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [advance, setAdvance] = useState<{ stepId: string; nonce: number } | null>(null);
@@ -109,15 +109,18 @@ export function CustomerRegistrationFlow({
   const onPhoneChange = useCallback((phone: string) => patch({ phone }), [patch]);
   const handleDealTypeChange = useCallback(
     (next: DealType | "") => {
-      // 거래 종류를 고르면 장을 넘기지 않고 같은 장 아래에 금액이 나타난다.
       setDraft((prev) => applyCustomerDealType(prev, next));
+      // 거래종류가 확정되면 다음 장(매물유형)으로 한 번 이동한다.
+      if (next) requestAdvance("deal");
     },
-    []
+    [requestAdvance]
   );
   const applyRoomType = useCallback(
     (next: RoomType) => {
       setDraft((prev) => {
-        const applied = applyCustomerRoomType(prev, next);
+        const applied = applyCustomerRoomType(prev, next, {
+          clearRentOnLandOrBuilding: true,
+        });
         // 신규 입력은 화장실 수를 기본 선택하지 않고 사용자가 고르게 한다.
         return needsRoomBathCounts(next) ? { ...applied, bathroomCount: 0 } : applied;
       });
@@ -225,6 +228,20 @@ export function CustomerRegistrationFlow({
   };
 
   const validateStep = (stepId: string, silent = false): string | null => {
+    // 일반 유형으로 돌아와 거래종류가 비었으면 금액 전에 거래종류를 다시 고르게 한다.
+    if (
+      stepId === "type" &&
+      !isCustomerLandOrBuilding(draft.roomType) &&
+      !draft.dealType &&
+      draft.roomType
+    ) {
+      if (!silent) setJumpTo((j) => ({
+          stepId: "deal",
+          nonce: (j?.nonce ?? 0) + 1,
+          fromReview: false,
+        }));
+      return "거래종류를 먼저 선택해 주세요.";
+    }
     const first = firstMissingInStep(missing, stepFields, stepId);
     if (!first) return null;
     if (!silent) setValidationStep(stepId);
@@ -268,6 +285,7 @@ export function CustomerRegistrationFlow({
         );
       case "type":
       case "deal":
+      case "money":
         return (
           <CustomerFormTypeMoneyFields
             part={id}

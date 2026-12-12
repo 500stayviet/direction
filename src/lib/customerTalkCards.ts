@@ -27,8 +27,9 @@ import {
  */
 export type CustomerTalkCardId =
   | "contact"
-  | "type"
   | "deal"
+  | "type"
+  | "money"
   | "location"
   | "moveIn"
   | "conditions"
@@ -57,7 +58,7 @@ const VOICE_KEY_CARD: Partial<Record<IntakeStepKey, CustomerTalkCardId>> = {
   landCategory: "type",
   usableArea: "type",
   dealType: "deal",
-  money: "deal",
+  money: "money",
   location: "location",
   dates: "moveIn",
   flags: "conditions",
@@ -184,7 +185,7 @@ export type CustomerTalkMoveDecision =
 
 /** 마지막 발화 뒤 이어질 수 있어 잠시 기다리는 카드 */
 const HOLD_CARDS: ReadonlySet<CustomerTalkCardId> = new Set([
-  "deal",
+  "money",
   "location",
   "moveIn",
   "memo",
@@ -210,4 +211,18 @@ export function customerTalkMoveDecision(input: {
   const then = isLast ? "confirm" : "move";
   if (HOLD_CARDS.has(cardId)) return { action: "hold", then, ms: holdMs };
   return isLast ? { action: "confirm" } : { action: "move" };
+}
+
+/** 현재 카드까지(앞 카드 포함) 필수 누락이 있는 첫 카드. 없으면 null. */
+export function customerTalkFirstBlockedCard(
+  steps: TalkStepPartials,
+  uptoCardId: CustomerTalkCardId
+): CustomerTalkCard | null {
+  const cards = customerTalkCards(steps);
+  const end = cards.findIndex((c) => c.id === uptoCardId);
+  const limit = end < 0 ? cards.length : end + 1;
+  for (const card of cards.slice(0, limit)) {
+    if (customerTalkCardMissing(steps, card.id).length > 0) return card;
+  }
+  return null;
 }

@@ -4,6 +4,7 @@ import { parseIntakeStep } from "./intakeSteps.ts";
 import {
   customerTalkMoveDecision,
   customerTalkCardMissing,
+  customerTalkFirstBlockedCard,
   customerTalkCards,
   customerTalkDraft,
   customerTalkOverview,
@@ -38,13 +39,13 @@ const apartmentMonthly: TalkStepPartials = {
 };
 
 describe("customerTalkCards — 직접 입력 슬라이드와 같은 구성", () => {
-  it("일반 주거는 최대 7장이며 직접 입력과 같은 id·순서", () => {
+  it("일반 주거는 최대 8장이며 직접 입력과 같은 id·순서", () => {
     const cards = customerTalkCards(apartmentMonthly);
     assert.deepEqual(
       cards.map((c) => c.id),
-      ["contact", "type", "deal", "location", "moveIn", "conditions", "memo"]
+      ["contact", "deal", "type", "money", "location", "moveIn", "conditions", "memo"]
     );
-    assert.ok(cards.length <= 7);
+    assert.ok(cards.length <= 8);
     const direct = customerSteps(customerTalkDraft(apartmentMonthly)).map((s) => s.id);
     assert.deepEqual(ids(apartmentMonthly), direct);
   });
@@ -53,7 +54,8 @@ describe("customerTalkCards — 직접 입력 슬라이드와 같은 구성", ()
     const byId = Object.fromEntries(customerTalkCards(apartmentMonthly).map((c) => [c.id, c.voiceKeys]));
     assert.deepEqual(byId.contact, ["name", "phone"]);
     assert.deepEqual(byId.type, ["roomType", "roomBath", "usableArea"]);
-    assert.deepEqual(byId.deal, ["dealType", "money"]);
+    assert.deepEqual(byId.deal, ["dealType"]);
+    assert.deepEqual(byId.money, ["money"]);
     assert.deepEqual(byId.conditions, ["flags", "elevator"]);
     assert.deepEqual(byId.memo, ["notes"]);
   });
@@ -79,7 +81,8 @@ describe("customerTalkCards — 직접 입력 슬라이드와 같은 구성", ()
     );
     assert.ok(!ids(land).includes("moveIn"));
     assert.ok(!ids(land).includes("conditions"));
-    assert.deepEqual(cards.find((c) => c.id === "deal")?.voiceKeys, ["money"]);
+    assert.ok(!cards.some((c) => c.id === "deal"));
+    assert.deepEqual(cards.find((c) => c.id === "money")?.voiceKeys, ["money"]);
   });
 
   it("건물: 입주일 유지, 조건 카드는 엘리베이터만", () => {
@@ -141,12 +144,13 @@ describe("customerTalkOverview — 필수 누락 판정", () => {
 
   it("거래 미정이면 거래 카드가 막고, 월세는 월세액까지 필요", () => {
     const base: TalkStepPartials = { ...apartmentMonthly, dealType: undefined, money: undefined };
-    assert.ok(customerTalkCardMissing(base, "deal").length > 0);
+    assert.ok(customerTalkCardMissing(base, "deal").includes("dealType"));
+    assert.ok(customerTalkCardMissing(base, "money").length > 0);
     const rentMissing: TalkStepPartials = {
       ...apartmentMonthly,
       money: { deposit: 1000 },
     };
-    assert.ok(customerTalkCardMissing(rentMissing, "deal").includes("monthlyRent"));
+    assert.ok(customerTalkCardMissing(rentMissing, "money").includes("monthlyRent"));
   });
 
   it("월세에서 명시적 무보증은 보증금 누락이 아니다", () => {
@@ -154,7 +158,7 @@ describe("customerTalkOverview — 필수 누락 판정", () => {
       ...apartmentMonthly,
       money: { depositNone: true, monthlyRent: 50 },
     };
-    assert.deepEqual(customerTalkCardMissing(s, "deal"), []);
+    assert.deepEqual(customerTalkCardMissing(s, "money"), []);
   });
 
   it("전세보증보험은 보증금 조건이 확정되면 조건 카드에서 필수", () => {
@@ -314,6 +318,71 @@ describe("9-c 분할 발화·유형 변경", () => {
     };
     const d = customerTalkDraft(s);
     assert.equal(d.dealType, "매매");
-    assert.ok(!d.monthlyRentFrom && !d.monthlyRentTo);
+    assert.ok(!d.monthlyRent && !d.monthlyRentTo);
+  });
+});
+
+describe("10-b 거래종류 → 유형 → 금액 순서", () => {
+  it("유형을 모르면 거래종류가 먼저이고 금액은 유형 뒤다", () => {
+    const early: TalkStepPartials = { phone: { phone: "01012345678" } };
+    assert.deepEqual(ids(early).slice(0, 4), ["contact", "deal", "type", "money"]);
+  });
+  it("거래종류 카드는 확정 즉시 이동하고 금액 카드는 대기 후 이동한다", () => {
+    const withDeal: TalkStepPartials = { phone: { phone: "01012345678" }, dealType: { dealType: "월세" } };
+    assert.deepEqual(
+      customerTalkMoveDecision({ steps: withDeal, cardId: "deal", hasNewFinal: true, isLast: false, holdMs: 2000 }),
+      { action: "move" }
+    );
+    const withMoney: TalkStepPartials = {
+      ...apartmentMonthly,
+    };
+    assert.deepEqual(
+      customerTalkMoveDecision({ steps: withMoney, cardId: "money", hasNewFinal: true, isLast: false, holdMs: 2000 }),
+      { action: "hold", then: "move", ms: 2000 }
+    );
+  });
+  it("월세를 먼저 말한 뒤 토지로 바꾸면 거래종류 카드가 사라지고 매매로 확정된다", () => {
+    const s: TalkStepPartials = {
+      phone: { phone: "01012345678" },
+      dealType: { dealType: "월세" },
+      roomType: { roomType: "토지" },
+    };
+    assert.ok(!ids(s).includes("deal"));
+    assert.equal(customerTalkDraft(s).dealType, "매매");
+  });
+});
+
+describe("10 보완 — 임대 금액 정리·복귀·확인 행", () => {
+  for (const deal of ["월세", "전세"] as const) {
+    for (const room of ["토지", "건물"] as const) {
+      it(`${deal} 기록 뒤 ${room}로 바뀌면 보증금 범위·월세가 매매가로 이어지지 않는다`, () => {
+        const s: TalkStepPartials = {
+          phone: { phone: "01012345678" },
+          dealType: { dealType: deal },
+          roomType: { roomType: room },
+          money: { deposit: 1000, depositTo: 2000, monthlyRent: 50, monthlyRentTo: 80 },
+        };
+        const d = customerTalkDraft(s);
+        assert.equal(d.dealType, "매매");
+        assert.ok(!d.deposit && !d.depositTo && !d.monthlyRent && !d.monthlyRentTo);
+        assert.ok(customerTalkCardMissing(s, "money").length > 0);
+      });
+    }
+  }
+  it("매매로 말한 뒤 토지로 바뀌면 새로 말한 매매가는 유지된다", () => {
+    const s: TalkStepPartials = {
+      phone: { phone: "01012345678" },
+      dealType: { dealType: "매매" },
+      roomType: { roomType: "토지" },
+      money: { deposit: 50000, depositTo: 60000 },
+    };
+    const d = customerTalkDraft(s);
+    assert.equal(d.deposit, 50000);
+    assert.equal(d.depositTo, 60000);
+  });
+  it("앞 카드(거래종류)가 비면 막힌 첫 카드로 돌아간다", () => {
+    const s: TalkStepPartials = { phone: { phone: "01012345678" }, roomType: { roomType: "아파트" } };
+    assert.equal(customerTalkFirstBlockedCard(s, "type")?.id, "deal");
+    assert.equal(customerTalkFirstBlockedCard(apartmentMonthly, "money"), null);
   });
 });

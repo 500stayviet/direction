@@ -41,7 +41,8 @@ interface RegistrationStepperProps {
   onRegister: () => void;
   onCancelRequest: () => void;
   /** 부모가 특정 슬라이드로 되돌릴 때 nonce를 올린다 */
-  jumpTo?: { stepId: string; nonce: number } | null;
+  /** fromReview: false 면 확인 화면으로 돌아가지 않고 순서대로 이어간다(기본 true) */
+  jumpTo?: { stepId: string; nonce: number; fromReview?: boolean } | null;
   /**
    * 단일 선택이 확정됐을 때 부모가 nonce를 올리면 현재 슬라이드가 해당 stepId일 때
    * `다음`과 같은 검증을 거쳐 진행한다. 금액·주소처럼 입력을 마쳐야 하는 단계는 요청하지 않는다.
@@ -92,7 +93,11 @@ export function RegistrationStepper({
     if (!jumpTo || jumpTo.nonce === lastJump.current) return;
     lastJump.current = jumpTo.nonce;
     if (stepIds.includes(jumpTo.stepId)) {
-      setPhase({ kind: "step", id: jumpTo.stepId, fromReview: true });
+      setPhase({
+        kind: "step",
+        id: jumpTo.stepId,
+        fromReview: jumpTo.fromReview ?? true,
+      });
     }
     // stepIds는 steps 정의에서 파생되며 jumpTo.nonce 변경 때만 반응한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,7 +149,8 @@ export function RegistrationStepper({
 
   if (phase.kind === "method") {
     return (
-      <div className="space-y-3">
+      // 직접 입력·대화·메시지·사진·확인 버튼 사이 간격을 모두 8px로 통일한다
+      <div className="space-y-2">
         <button
           type="button"
           className={INTAKE_STACK_BUTTON_CLASS}
@@ -168,13 +174,13 @@ export function RegistrationStepper({
         </button>
         {intakeSource}
         {hasContent ? (
-          <Button
-            fullWidth
-            variant="outline"
+          <button
+            type="button"
+            className={INTAKE_STACK_BUTTON_CLASS}
             onClick={() => setPhase({ kind: "review" })}
           >
             입력 내용 확인
-          </Button>
+          </button>
         ) : null}
       </div>
     );

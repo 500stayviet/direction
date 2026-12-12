@@ -256,3 +256,35 @@ describe("customerFormDraft", () => {
     assert.equal(roomTypesForDeal("").includes("건물"), true);
   });
 });
+
+describe("10-a 신규 등록: 거래종류를 먼저 고른 뒤 토지·건물로 변경", () => {
+  const rent = {
+    ...createCustomerFormDraft(),
+    roomType: "원룸" as const,
+    dealType: "월세" as const,
+    deposit: 1000,
+    depositTo: 2000,
+    depositSingle: false,
+    monthlyRent: 50,
+    monthlyRentTo: 80,
+    monthlyRentSingle: false,
+  };
+  for (const land of ["토지", "건물"] as const) {
+    it(`월세에서 ${land}로 바꾸면 매매로 확정하고 임대 금액을 비운다`, () => {
+      const next = applyCustomerRoomType(rent, land, { clearRentOnLandOrBuilding: true });
+      assert.equal(next.dealType, "매매");
+      assert.equal(next.deposit, 0);
+      assert.equal(next.depositTo, 0);
+      assert.equal(next.monthlyRent, 0);
+      assert.equal(next.monthlyRentTo, 0);
+      assert.equal(next.depositSingle, true);
+      assert.equal(next.depositNone, false);
+    });
+  }
+  it("기존 매매 금액은 보존하고 옵션이 없으면 기존 동작을 유지한다", () => {
+    const sale = { ...rent, dealType: "매매" as const, monthlyRent: 0, monthlyRentTo: 0 };
+    assert.equal(applyCustomerRoomType(sale, "토지", { clearRentOnLandOrBuilding: true }).deposit, 1000);
+    // 옵션이 없으면(수정 폼 등) 보증금은 매매가로 유지된다
+    assert.equal(applyCustomerRoomType(rent, "토지").deposit, 1000);
+  });
+});

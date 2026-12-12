@@ -269,9 +269,32 @@ export function applyCustomerDepositNone(
 
 export function applyCustomerRoomType(
   draft: CustomerFormDraft,
-  next: RoomType
+  next: RoomType,
+  opts?: {
+    /** 신규 등록: 월세·전세를 먼저 고른 뒤 토지·건물로 바꾸면 임대 금액을 비우고 매매가를 새로 받는다 */
+    clearRentOnLandOrBuilding?: boolean;
+  }
 ): CustomerFormDraft {
+  const priorDeal = isCustomerLandOrBuilding(draft.roomType) ? "매매" : draft.dealType;
   let nextDraft: CustomerFormDraft = { ...draft, roomType: next };
+  if (
+    opts?.clearRentOnLandOrBuilding &&
+    (next === "토지" || next === "건물") &&
+    (priorDeal === "월세" || priorDeal === "전세")
+  ) {
+    nextDraft = {
+      ...nextDraft,
+      deposit: 0,
+      depositTo: 0,
+      monthlyRent: 0,
+      monthlyRentTo: 0,
+      depositSingle: true,
+      monthlyRentSingle: true,
+      depositNone: false,
+      depositToNone: false,
+      dealType: "매매",
+    };
+  }
   if (
     next === "상가" ||
     next === "사무실" ||

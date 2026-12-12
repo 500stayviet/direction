@@ -61,7 +61,7 @@ export function rowsForSteps(
 /* ───────── 고객 ───────── */
 
 export const CUSTOMER_DEPENDENCIES: DependencyMap = {
-  roomType: ["dealType", "money", "moveIn", "loan", "insurance", "parking", "elevator"],
+  roomType: ["money", "moveIn", "loan", "insurance", "parking", "elevator"],
   dealType: ["money", "insurance"],
 };
 
@@ -129,7 +129,7 @@ export function visibleCustomerConditions(draft: CustomerFormDraft): ConditionId
  * `CustomerFormFields`의 노출 조건을 따른다.
  * - 고객명은 선택, 전화번호는 필수이며 `고객 연락처` 한 장에 함께 표시
  * - 토지·건물: 거래종류(매매 고정) 생략. 토지는 입주일·엘리베이터도 생략
- * - 거래 종류·희망 금액은 한 장. 토지·건물은 거래 종류 없이 금액부터 표시
+ * - 거래종류 → 매물유형 → 희망 금액 순서. 토지·건물은 거래종류 장을 생략하고 매매가만 받는다
  * - 대출·보증보험·주차·엘리베이터는 `조건` 한 장에 순서대로 표시. 적용 항목이 없으면 생략
  * - 건물 매수 고객의 입주 희망일은 유지(비입주는 그 슬라이드에서 선택)
  */
@@ -140,25 +140,21 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
   const deal = effectiveCustomerDealType(draft);
   const steps: RegistrationStepSpec[] = [
     { id: "contact", title: "고객 연락처를 알려주세요", fields: ["phone"] },
+  ];
+  // 거래종류는 매물유형보다 먼저 묻는다. 토지·건물은 매매로 고정이라 생략한다.
+  if (!landOrBuilding) {
+    steps.push({ id: "deal", title: "어떤 거래를 찾으세요?", fields: ["dealType"] });
+  }
+  steps.push(
     {
       id: "type",
       title: "어떤 매물을 찾으세요?",
       fields: ["roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea"],
     },
-  ];
-  steps.push(
     {
-      id: "deal",
-      title: landOrBuilding
-        ? "희망 매매가는요?"
-        : "거래종류와 희망 금액은요?",
-      fields: [
-        ...(landOrBuilding ? [] : ["dealType"]),
-        "deposit",
-        "depositTo",
-        "monthlyRent",
-        "monthlyRentTo",
-      ],
+      id: "money",
+      title: landOrBuilding ? "희망 매매가는요?" : "희망 금액은요?",
+      fields: ["deposit", "depositTo", "monthlyRent", "monthlyRentTo"],
     },
     { id: "location", title: "희망 지역을 선택해 주세요", fields: ["preferredLocation"] }
   );
@@ -200,6 +196,8 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
     needsRoomBathCounts(draft.roomType) && draft.bathroomCount > 0
       ? `화장실 ${draft.bathroomCount}`
       : "",
+    // 토지·건물은 거래종류가 매매로 고정이라 거래 행 대신 유형 행에 표시한다.
+    draft.roomType === "토지" || draft.roomType === "건물" ? "매매" : "",
   ].filter(Boolean);
   const rent = deal === "월세" ? draft.monthlyRent || undefined : undefined;
   const noDeposit = deal === "월세" && draft.depositNone && draft.deposit === 0;
@@ -247,6 +245,7 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       value: onlyDigits(draft.phone) ? formatPhoneInput(draft.phone) : "",
       fieldKeys: ["phone"],
     },
+    { key: "dealType", label: "거래종류", stepId: "deal", value: deal, fieldKeys: ["dealType"] },
     {
       key: "roomType",
       label: "매물 유형",
@@ -265,11 +264,10 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
     });
   }
   rows.push(
-    { key: "dealType", label: "거래종류", stepId: "deal", value: deal, fieldKeys: ["dealType"] },
     {
       key: "money",
       label: "희망 금액",
-      stepId: "deal",
+      stepId: "money",
       value: money,
       fieldKeys: ["deposit", "depositTo", "monthlyRent", "monthlyRentTo"],
     },

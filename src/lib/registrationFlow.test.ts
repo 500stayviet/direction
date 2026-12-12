@@ -107,10 +107,11 @@ const draftOf = (roomType: RoomType, dealType: "매매" | "전세" | "월세" | 
 });
 
 describe("고객 단계 생략", () => {
-  it("원룸 전세는 거래·금액 한 장과 조건 한 장을 거친다", () => {
+  it("원룸 전세는 거래종류 → 유형 → 금액 순서와 조건 한 장을 거친다", () => {
     assert.deepEqual(ids(customerSteps(draftOf("원룸", "전세"))), [
-      "contact", "type", "deal", "location", "moveIn", "conditions", "memo",
+      "contact", "deal", "type", "money", "location", "moveIn", "conditions", "memo",
     ]);
+    assert.deepEqual(customerSteps(draftOf("원룸", "전세")).find((x) => x.id === "deal")?.fields, ["dealType"]);
     assert.deepEqual(
       customerConditions("원룸", "전세").map((c) => c.id),
       ["loan", "insurance", "parking", "elevator"]
@@ -119,8 +120,9 @@ describe("고객 단계 생략", () => {
 
   it("토지는 입주일·조건 장을 생략하고 금액부터 표시한다", () => {
     const steps = customerSteps(draftOf("토지", "매매"));
-    assert.deepEqual(ids(steps), ["contact", "type", "deal", "location", "memo"]);
-    assert.ok(!steps.find((s) => s.id === "deal")?.fields.includes("dealType"));
+    assert.deepEqual(ids(steps), ["contact", "type", "money", "location", "memo"]);
+    assert.ok(!steps.some((s) => s.id === "deal"));
+    assert.ok(!steps.find((s) => s.id === "money")?.fields.includes("dealType"));
   });
 
   it("건물 매수 고객은 입주 희망일을 유지하고 대출·주차는 생략한다", () => {
@@ -158,7 +160,23 @@ describe("고객 단계 생략", () => {
     const steps = customerSteps(d);
     const rows = rowsForSteps(customerReviewRows(d), steps);
     assert.ok(!rows.some((r) => r.key === "moveIn" || r.key === "parking"));
-    assert.equal(stepCounter(ids(steps), "deal")?.total, 5);
+    assert.equal(stepCounter(ids(steps), "money")?.total, 5);
+  });
+
+  it("토지·건물 확인 행의 유형 값에 고정 매매가 표시되고 거래 행은 없다", () => {
+    for (const t of ["토지", "건물"] as const) {
+      const rows = customerReviewRows(draftOf(t, "매매"));
+      assert.ok(rows.find((r) => r.key === "roomType")?.value.includes("매매"), t);
+      assert.equal(rows.find((r) => r.key === "roomType")?.stepId, "type");
+      assert.ok(!rows.some((r) => r.key === "dealType"));
+    }
+  });
+
+  it("유형을 모르면 거래종류부터, 건물은 거래종류만 생략한다", () => {
+    assert.deepEqual(ids(customerSteps(draftOf("", ""))).slice(0, 4), ["contact", "deal", "type", "money"]);
+    assert.deepEqual(ids(customerSteps(draftOf("건물", "매매"))), [
+      "contact", "type", "money", "location", "moveIn", "conditions", "memo",
+    ]);
   });
 });
 
@@ -307,6 +325,7 @@ describe("재선택 표시 해제 범위", () => {
     assert.deepEqual(confirmReselect(["dealType", "money"], defs, "memo"), ["dealType", "money"]);
     assert.deepEqual(confirmReselect(["dealType", "money"], defs, "type"), ["dealType", "money"]);
     assert.deepEqual(confirmReselect(["dealType", "money"], defs, "deal"), ["money"]);
+    assert.deepEqual(confirmReselect(["dealType", "money"], defs, "money"), ["dealType"]);
   });
 
   it("고객 유형 변경 시 값이 남은 의존 슬라이드만 표시한다", () => {
@@ -326,7 +345,8 @@ describe("재선택 표시 해제 범위", () => {
       reviewValuesOf(customerReviewRows(after)),
       CUSTOMER_DEPENDENCIES
     );
-    assert.ok(marks.includes("dealType") && marks.includes("money"));
+    // 거래종류는 유형보다 먼저 정해지므로 유형 변경으로 다시 선택하지 않고 금액만 확인한다.
+    assert.ok(!marks.includes("dealType") && marks.includes("money"));
     // 상가는 대출 질문이 적용되지 않아 행이 숨겨지고 표시도 만들지 않는다.
     assert.ok(!marks.includes("loan"));
     assert.ok(!marks.includes("notes"));
@@ -570,11 +590,12 @@ describe("고객 조건 한 장 순차 표시", () => {
     assert.ok(!ids(customerSteps(d("토지", "매매"))).includes("conditions"));
   });
 
-  it("거래종류·금액 확인 행은 같은 장으로 돌아오고 조건 행은 조건 장으로 연결된다", () => {
+  it("거래종류·금액 확인 행은 각자 장으로 돌아오고 조건 행은 조건 장으로 연결된다", () => {
     const draft = d("원룸", "전세", { loanNeeded: "유" });
     const rows = rowsForSteps(customerReviewRows(draft), customerSteps(draft));
     assert.equal(rows.find((r) => r.key === "dealType")?.stepId, "deal");
-    assert.equal(rows.find((r) => r.key === "money")?.stepId, "deal");
+    assert.equal(rows.find((r) => r.key === "money")?.stepId, "money");
+    assert.ok(rows.findIndex((r) => r.key === "dealType") < rows.findIndex((r) => r.key === "roomType"));
     for (const key of ["loan", "insurance", "parking", "elevator"]) {
       assert.equal(rows.find((r) => r.key === key)?.stepId, "conditions");
     }

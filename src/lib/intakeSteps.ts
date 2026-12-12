@@ -145,8 +145,8 @@ const ROOM_BATH_LINE: IntakeStepLine = {
 const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
   { key: "name", name: "고객명 또는 명칭", example: "홍길동" },
   { key: "phone", name: "전화번호", example: "010-1234-5678" },
-  { key: "roomType", name: "매물유형", example: ROOM_TYPE_EXAMPLE },
   { key: "dealType", name: "거래종류", example: "매매가, 전세가, 월세" },
+  { key: "roomType", name: "매물유형", example: ROOM_TYPE_EXAMPLE },
   { key: "money", name: "거래가액", example: "보증금 1억 · 월세 50 · 매매 3억 5천" },
   { key: "location", name: "선호지역", example: "강동구 oo동" },
   {
@@ -2185,7 +2185,14 @@ export function buildIntakeFromSteps(
   }
   // 고객 토지·건물은 매매만 가능하다. 유형을 바꾸기 전에 말한 월세·전세 값은 직접 입력과 같이 정리한다.
   if (kind === "customer" && (result.roomType === "토지" || result.roomType === "건물")) {
-    if (result.dealType && result.dealType !== "매매") result.dealType = "매매";
+    // 거래종류 칸이 생략되는 유형이므로 기록이 없어도 매매로 명시한다.
+    result.dealType = "매매";
+    // 임대(월세·전세)로 말한 뒤 토지·건물로 바뀌었다면 그때의 금액은 매매가로 이어받지 않는다.
+    const spokenDeal = steps.dealType?.dealType;
+    if (spokenDeal === "월세" || spokenDeal === "전세") {
+      delete result.deposit;
+      delete result.depositTo;
+    }
     delete result.monthlyRent;
     delete result.monthlyRentTo;
     delete result.depositNone;
