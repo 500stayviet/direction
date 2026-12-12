@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
+  type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
@@ -21,23 +22,25 @@ import {
   buildInAppCandidates,
   canRecordShown,
   classifyGesture,
-  dismissHead,
+  dismissAlert,
+  visibleAlerts,
   loadShownHistory,
   mergeQueue,
   pruneHistory,
   recordShown,
   saveShownHistory,
   type InAppAlert,
+  type InAppAlertTarget,
   type ShownHistory,
 } from "@/lib/inAppAlerts";
 import { consumeUnreadEvents } from "@/lib/inquiryUnread";
 import { getCounterpartNamesRaw, subscribeCounterpartNames } from "@/lib/counterpartNames";
 import { getTeamAlertsOwner, getTeamAlertsSnapshot, subscribeTeamAlerts } from "@/lib/teamAlerts";
 
-const EXIT_MS = 220;
+const EXIT_MS = 240;
 const ENTER_MS = 320;
 
-type Motion = "enter" | "idle" | "exit";
+type Motion = "enter" | "idle" | "exit-up" | "exit-right";
 type EndReason = "tap" | "close" | "swipe" | "timeout";
 
 function useDocumentVisible(): boolean {
@@ -51,96 +54,97 @@ function useDocumentVisible(): boolean {
   return visible;
 }
 
-/**
- * 앱 내부 알림 카드 한 장 — 알림 하나(= 한 개의 정확한 링크)만 담당한다.
- * 탭: 이 카드의 링크로만 이동 / 위로 쓸기·닫기·5초: 표시만 끝(읽음·미확인·배지는 그대로).
- */
+/** 아이콘은 이동 대상, 색은 알림 종류로 통일한다. */
+function AlertTargetIcon({ target }: { target: InAppAlertTarget }) {
+  return (
+    <svg data-alert-icon={target} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0" aria-hidden="true">
+      {target === "customer" ? (
+        <><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2"/></>
+      ) : target === "property" ? (
+        <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-7h6v7"/></>
+      ) : target === "schedule" ? (
+        <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2m-8 3h2"/></>
+      ) : (
+        <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.7-.8L3 21l1.8-5.3a8.5 8.5 0 1 1 16.2-4.2z"/>
+      )}
+    </svg>
+  );
+}
+
+const alertTone: Record<InAppAlert["kind"], string> = {
+  share: "text-[#0E7490]",
+  match: "text-[#C2410C]",
+  newMatch: "text-[#C2410C]",
+  external: "text-[#6458A8]",
+  chat: "text-[#2563EB]",
+};
+
+/** 하나의 정확한 링크. 맨 위 5초 종료는 위로, 우측 쓸기/닫기는 해당 카드만.
+ * 표시 이력과 미확인 상태는 별개다. 종료 예약은 부모가 가져 화면 전환에도 끊기지 않는다. */
 function AlertCard({
   alert,
-  position,
-  total,
   paused,
-  onEnd,
+  onDismiss,
 }: {
   alert: InAppAlert;
-  position: number;
-  total: number;
   paused: boolean;
-  onEnd: (id: string) => void;
+  onDismiss: (id: string, delayMs: number) => void;
 }) {
   const router = useRouter();
   const [motion, setMotion] = useState<Motion>("enter");
-  const [dragY, setDragY] = useState(0);
+  const [dragX, setDragX] = useState(0);
+  const [pointerActive, setPointerActive] = useState(false);
   const startRef = useRef<{ x: number; y: number; t: number } | null>(null);
-  const dyRef = useRef(0);
-  const dxRef = useRef(0);
   const gestureRef = useRef<"tap" | "swiped" | null>(null);
   const endingRef = useRef(false);
-  const exitTimerRef = useRef<number | null>(null);
   const { id, href } = alert;
 
-  const end = useCallback(
-    (reason: EndReason) => {
-      if (endingRef.current) return;
-      endingRef.current = true;
-      setMotion("exit");
-      setDragY(0);
-      if (reason === "tap") router.push(href); // 이 카드의 링크만
-      exitTimerRef.current = window.setTimeout(() => {
-        exitTimerRef.current = null;
-        onEnd(id);
-      }, EXIT_MS);
-    },
-    [href, id, onEnd, router]
-  );
-
-  // 타이머 정리 — 카드가 사라지면 남은 타이머를 모두 끊는다
-  useEffect(
-    () => () => {
-      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
-    },
-    []
-  );
+  const end = useCallback((reason: EndReason) => {
+    if (endingRef.current) return;
+    endingRef.current = true;
+    if (reason === "tap") {
+      onDismiss(id, 0); // 경로 전환으로 카드가 먼저 unmount 되어도 종료가 유실되지 않는다
+      router.push(href);
+      return;
+    }
+    setMotion(reason === "timeout" ? "exit-up" : "exit-right");
+    if (reason !== "swipe") setDragX(0);
+    onDismiss(id, EXIT_MS);
+  }, [href, id, onDismiss, router]);
 
   useEffect(() => {
     if (motion !== "enter") return;
-    const t = window.setTimeout(() => setMotion((m) => (m === "enter" ? "idle" : m)), ENTER_MS);
+    const t = window.setTimeout(() => setMotion((m) => m === "enter" ? "idle" : m), ENTER_MS);
     return () => window.clearTimeout(t);
   }, [motion]);
 
-  // 5초 자동 종료 — 화면이 가려져 있으면(탭 숨김) 세지 않고, 다시 보이면 처음부터
+  // 맨 위만 5초. 하단은 앞으로 올라와야 타이머가 시작된다.
   useEffect(() => {
-    if (paused || endingRef.current) return;
+    if (paused || pointerActive || endingRef.current) return;
     const t = window.setTimeout(() => end("timeout"), AUTO_HIDE_MS);
     return () => window.clearTimeout(t);
-  }, [paused, end]);
+  }, [paused, pointerActive, end]);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-    if (endingRef.current) return;
+    if (endingRef.current || !e.isPrimary || e.button !== 0) return;
     startRef.current = { x: e.clientX, y: e.clientY, t: Date.now() };
-    dyRef.current = 0;
-    dxRef.current = 0;
     gestureRef.current = null;
+    setPointerActive(true);
+    setMotion("idle");
+    // 링크 바깥으로 손가락/마우스가 나가도 pointerup/cancel을 받아 타이머를 다시 켠다.
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     const s = startRef.current;
     if (!s || endingRef.current) return;
-    const dy = Math.min(0, e.clientY - s.y);
-    const dx = e.clientX - s.x;
-    dyRef.current = dy;
-    dxRef.current = dx;
-    // 가로가 우세한 움직임은 쓸기로 보지 않는다(드래그 이동·캡처 없음)
-    if (Math.abs(dx) > Math.abs(e.clientY - s.y) && Math.abs(dx) > 10) {
-      gestureRef.current = "swiped";
-      setDragY(0);
-      return;
-    }
-    if (Math.abs(dy) > 10) {
-      gestureRef.current = "swiped";
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) gestureRef.current = "swiped";
+    if (dx > 10 && dx > Math.abs(dy)) {
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
-    }
-    setDragY(dy);
+      setDragX(dx);
+    } else setDragX(0);
   };
 
   const onPointerEnd = (e: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
@@ -148,69 +152,82 @@ function AlertCard({
     if (!s) return;
     startRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    const result = cancelled ? "none" : classifyGesture({ dy: dyRef.current, dx: dxRef.current, elapsedMs: Date.now() - s.t });
-    dyRef.current = 0;
-    dxRef.current = 0;
-    setDragY(0);
+    setPointerActive(false);
+    const result = cancelled ? "none" : classifyGesture({ dx: e.clientX - s.x, dy: e.clientY - s.y, elapsedMs: Date.now() - s.t });
     if (result === "dismiss") {
       gestureRef.current = "swiped";
+      setDragX(Math.max(0, e.clientX - s.x));
       end("swipe");
-    } else if (result === "tap") {
-      gestureRef.current = "tap";
     } else {
-      gestureRef.current = "swiped"; // 끌다 놓음 — 이동하지 않는다
+      if (result !== "tap" || gestureRef.current === "swiped") gestureRef.current = "swiped";
+      else gestureRef.current = "tap";
+      setDragX(0);
     }
   };
 
-  const motionClass = motion === "enter" ? "animate-alert-banner-in" : motion === "exit" ? "animate-alert-banner-out" : "";
-  const dragStyle = motion === "idle" && dragY !== 0 ? { transform: `translateY(${dragY}px)` } : undefined;
+  const exiting = motion === "exit-up" || motion === "exit-right";
+  const motionClass = motion === "enter" ? "animate-alert-banner-in" : motion === "exit-up" ? "animate-alert-banner-out" : motion === "exit-right" ? "animate-alert-banner-out-right" : "";
+  const dragStyle = motion === "exit-right"
+    ? { "--alert-swipe-from": `${dragX}px` } as CSSProperties
+    : motion === "idle" && dragX !== 0 ? { transform: `translateX(${dragX}px)` } : undefined;
 
   return (
-    <div
-      className={["pointer-events-auto flex w-full max-w-[430px] touch-none select-none items-stretch overflow-hidden rounded-2xl bg-[#3182F6] shadow-[0_12px_32px_rgba(15,23,42,0.28)] ring-1 ring-black/5", motionClass].join(" ")}
-      style={dragStyle}
-      data-alert-id={id}
-      data-alert-kind={alert.kind}
-    >
-      <Link
-        href={href}
-        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 py-2.5 pl-3.5 pr-1 text-[13px] font-bold leading-snug text-white"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={(e) => onPointerEnd(e, false)}
-        onPointerCancel={(e) => onPointerEnd(e, true)}
-        onClick={(e) => {
-          e.preventDefault();
-          // 쓸어 올리거나 끌다 놓은 뒤의 click 은 이동하지 않는다(키보드 click 은 제스처 없음 → 이동)
-          const g = gestureRef.current;
-          gestureRef.current = null;
-          if (g === "swiped") return;
-          end("tap");
-        }}
-      >
-        <span className="shrink-0 text-[15px]" aria-hidden>
-          🔔
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[12px] font-semibold text-white/85" data-alert-title>
-            {alert.title}
-          </span>
-          <span className="break-keep">{alert.text}</span>
-        </span>
-        {total > 1 ? (
-          <span className="shrink-0 rounded-full bg-white/20 px-1.5 text-[11px] font-semibold tabular-nums" aria-label={`${total}건 중 ${position}번째`}>
-            {position}/{total}
-          </span>
-        ) : null}
-      </Link>
-      <button
-        type="button"
-        aria-label="알림 닫기"
-        onClick={() => end("close")}
-        className="flex w-11 shrink-0 items-center justify-center text-[15px] text-white/90 active:bg-white/10"
-      >
-        <span aria-hidden>✕</span>
-      </button>
+    <div className="alert-stack-row" data-exiting={exiting ? "true" : "false"}>
+      <div className="min-h-0 overflow-hidden">
+        <div className="px-px pt-px pb-1">
+          <div
+            className={["pointer-events-auto flex w-full min-h-[48px] touch-pan-y select-none items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm", motionClass].join(" ")}
+            style={dragStyle}
+            data-alert-id={id}
+            data-alert-kind={alert.kind}
+            data-alert-target={alert.target}
+            data-alert-auto={paused ? "off" : "on"}
+          >
+            <Link
+              href={href}
+              className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-2.5 pr-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3182F6]"
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={(e) => onPointerEnd(e, false)}
+              onPointerCancel={(e) => onPointerEnd(e, true)}
+              onLostPointerCapture={(e) => onPointerEnd(e, true)}
+              onClick={(e) => {
+                e.preventDefault();
+                const g = gestureRef.current;
+                gestureRef.current = null;
+                if ((g === "swiped" && e.detail !== 0) || endingRef.current) return;
+                end("tap");
+              }}
+            >
+              <span className={["shrink-0", alertTone[alert.kind]].join(" ")}><AlertTargetIcon target={alert.target} /></span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className={["truncate text-[12px] font-bold leading-[1.15]", alertTone[alert.kind]].join(" ")} data-alert-title title={alert.title}>
+                  {alert.title}
+                </span>
+                <span className="break-keep text-[11.5px] font-medium leading-[1.2] text-slate-600 [overflow-wrap:anywhere]">{alert.text}</span>
+              </span>
+            </Link>
+            <button type="button" aria-label="알림 닫기" onClick={() => end("close")}
+              className="flex w-11 shrink-0 items-center justify-center text-slate-400 outline-none active:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3182F6]">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true"><path d="m6 6 8 8m0-8-8 8"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 렌더러는 표시 순서 앞 3개만 그리고, 맨 위에만 자동 타이머를 준다. */
+export function InAppAlertStack({ alerts, onDismiss }: {
+  alerts: readonly InAppAlert[];
+  onDismiss: (id: string, delayMs: number) => void;
+}) {
+  return (
+    <div data-alert-stack className="w-full max-w-[430px]" role="status" aria-live="polite">
+      {visibleAlerts(alerts).map((card, index) => (
+        <AlertCard key={card.id} alert={card} paused={index !== 0} onDismiss={onDismiss} />
+      ))}
     </div>
   );
 }
@@ -241,8 +258,8 @@ function useHeaderBottom(pathname: string, active: boolean): string | null {
       });
       // 못 찾으면 safe-area + 기본 헤더 높이(3.5rem) 모두 반영
       const next = found
-        ? `calc(max(env(safe-area-inset-top, 0px), ${Math.round(bottom)}px) + 8px)`
-        : "calc(env(safe-area-inset-top, 0px) + 3.5rem + 8px)";
+        ? `calc(max(env(safe-area-inset-top, 0px), ${Math.round(bottom)}px) + 4px)`
+        : "calc(env(safe-area-inset-top, 0px) + 3.5rem + 4px)";
       setMeasured((p) => (p && p.path === pathname && p.top === next ? p : { path: pathname, top: next }));
     };
     const schedule = () => {
@@ -299,9 +316,8 @@ function AlertQueueHost({ uid }: { uid: string }) {
   useEffect(() => {
     const history = getHistory();
     setQueue((q) => {
-      const shown = new Set(Object.keys(history));
-      if (q[0]) shown.delete(q[0].id); // 지금 표시 중인 카드는 유지
-      return mergeQueue(q, candidates, shown);
+      const shown = new Set(Object.keys(getHistory()));
+      return mergeQueue(q, candidates, shown, new Set(visibleAlerts(q).map((a) => a.id)));
     });
     const pruned = pruneHistory(history, new Set(candidates.map((c) => c.id)), Date.now());
     if (pruned !== history) {
@@ -313,67 +329,77 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const hidden = alertsHiddenOnPath(pathname);
-  const head = queue[0] ?? null;
-  // 마운트 전·가려진 화면·숨김 경로에서는 표시하지도, 표시 이력을 남기지도 않는다
+  const cards = useMemo(() => visibleAlerts(queue), [queue]);
   const eligible = mounted && !hidden && visible;
-  const top = useHeaderBottom(pathname, Boolean(head) && eligible);
+  const top = useHeaderBottom(pathname, cards.length > 0 && eligible);
 
-  // 한 묶음(큐가 비기 전까지)의 순번 — 1/2 → 2/2 로 일관되게
-  const [done, setDone] = useState(0);
+  // 실제 화면에 그려진 앞 3개만 표시 이력에 기록. 대기 카드는 아직 미표시다.
   useEffect(() => {
-    if (queue.length === 0) setDone(0);
-  }, [queue.length]);
-
-  // 실제로 카드가 화면에 표시되는 순간 이력에 기록한다(대기 중·가려진 알림은 소비하지 않는다)
-  const headId = head?.id ?? null;
-  useEffect(() => {
-    if (!canRecordShown({ hasHead: Boolean(headId), mounted, hiddenPath: hidden, docVisible: visible, headerMeasured: top !== null }) || !headId) return;
+    if (!canRecordShown({ hasHead: cards.length > 0, mounted, hiddenPath: hidden, docVisible: visible, headerMeasured: top !== null })) return;
     const history = getHistory();
-    const next = recordShown(history, headId, Date.now());
+    let next = history;
+    for (const card of cards) next = recordShown(next, card.id, Date.now());
     if (next !== history) {
       historyRef.current = next;
       saveShownHistory(uid, next);
     }
-  }, [headId, mounted, hidden, visible, top, getHistory, uid]);
+  }, [cards, mounted, hidden, visible, top, getHistory, uid]);
 
   const queueRef = useRef(queue);
   queueRef.current = queue;
-  const onEnd = useCallback(
-    (id: string) => {
-      const done = queueRef.current[0];
-      // 끝낸 채팅 카드의 사건만 소비한다(그 뒤 생긴 새 사건은 남아 다음 카드가 된다)
-      if (done && done.id === id && done.eventIds?.length) consumeUnreadEvents(uid, done.eventIds);
-      setQueue((q) => dismissHead(q, id));
-      setDone((n) => n + 1);
-      setRefill((n) => n + 1);
-    },
-    [uid]
-  );
+  const pendingTimers = useRef(new Map<string, number>());
 
-  // 이미 표시한 카드가 숨김 경로 진입으로 사라졌다면 끝난 것으로 정리한다(돌아와도 재표시 금지).
-  // 아직 표시하지 않은 대기 건은 그대로 둔다.
-  const headIdForHidden = head?.id ?? null;
+  const finish = useCallback((id: string) => {
+    const timer = pendingTimers.current.get(id);
+    if (timer !== undefined) window.clearTimeout(timer);
+    pendingTimers.current.delete(id);
+    const target = queueRef.current.find((a) => a.id === id);
+    if (!target) return;
+    queueRef.current = dismissAlert(queueRef.current, id);
+    // 표시한 그 카드에 포함된 채팅 증가 사건만 소비 — 읽음/미확인 상태 자체는 바꾸지 않는다.
+    if (target.eventIds?.length) consumeUnreadEvents(uid, target.eventIds);
+    setQueue((q) => dismissAlert(q, id));
+    setRefill((n) => n + 1);
+  }, [uid]);
+
+  const onDismiss = useCallback((id: string, delayMs: number) => {
+    if (pendingTimers.current.has(id) || !queueRef.current.some((a) => a.id === id)) return;
+    // 실제 보이는 카드의 탭/닫기와 표시 effect가 겹쳐도 중복 표시하지 않는다.
+    const history = getHistory();
+    const next = recordShown(history, id, Date.now());
+    if (next !== history) {
+      historyRef.current = next;
+      saveShownHistory(uid, next);
+    }
+    if (delayMs === 0) finish(id);
+    else pendingTimers.current.set(id, window.setTimeout(() => finish(id), delayMs));
+  }, [finish, getHistory, uid]);
+
   useEffect(() => {
-    if (!hidden || !headIdForHidden) return;
-    if (Object.prototype.hasOwnProperty.call(getHistory(), headIdForHidden)) onEnd(headIdForHidden);
-  }, [hidden, headIdForHidden, getHistory, onEnd]);
+    const timers = pendingTimers.current;
+    return () => { for (const timer of timers.values()) window.clearTimeout(timer); timers.clear(); };
+  }, []);
 
-  if (!mounted || hidden || !head || top === null) return null;
+  // 관리자/로그인 등의 숨김 경로에서 이미 표시한 알림만 정리한다. 대기 건은 유지.
+  useEffect(() => {
+    if (!hidden) return;
+    const history = getHistory();
+    for (const card of cards) {
+      if (Object.prototype.hasOwnProperty.call(history, card.id)) finish(card.id);
+    }
+  }, [hidden, cards, getHistory, finish]);
+
+  if (!eligible || cards.length === 0 || top === null) return null;
 
   return createPortal(
-    <div
-      className="pointer-events-none fixed inset-x-0 z-[80] flex justify-center px-4"
-      style={{ top }}
-      role="status"
-      aria-live="polite"
-    >
-      <AlertCard key={head.id} alert={head} position={done + 1} total={done + queue.length} paused={!eligible} onEnd={onEnd} />
+    <div className="pointer-events-none fixed inset-x-0 z-[80] flex justify-center px-3" style={{ top }}>
+      <InAppAlertStack alerts={cards} onDismiss={onDismiss} />
     </div>,
     document.body
   );
 }
 
-/** 앱 내부 알림 — 로그인한 계정의 알림만, 한 번에 한 장씩 위에서 내려왔다 5초·쓸기·닫기로 올라간다 */
+/** 앱 내부 알림 — 현재 로그인 계정의 도착 순서대로 최대 3장, 맨 위 자동 종료 및 우측 스와이프 */
 export function AlertBanner() {
   const uid = useAuthUserId();
   if (!uid) return null;

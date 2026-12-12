@@ -1,0 +1,72 @@
+import { expect, test } from "@playwright/test";
+import { getAppAuth, insertSharedProperty, requireE2eBackendEnv, purgeE2eUser } from "./helpers";
+import { createTeamPair } from "./teamHelpers";
+
+test.beforeEach(({ page: _page }, testInfo) => {
+  requireE2eBackendEnv(testInfo);
+});
+
+test("상단 3개 알림: 중간 건 우측 스와이프, 맨 위부터 자동 종료, 읽음과 분리", async ({ browser }) => {
+  const pair = await createTeamPair(browser);
+  let ownerId: string | undefined, memberId: string | undefined;
+  try {
+    ownerId = (await getAppAuth(pair.ownerPage))?.user?.id;
+    memberId = (await getAppAuth(pair.memberPage))?.user?.id;
+    if (!ownerId || !memberId) throw new Error("team auth missing");
+    const page = pair.memberPage;
+    await page.setViewportSize({ width: 390, height: 820 });
+    await page.goto("/properties");
+    await page.waitForFunction((uid) => {
+      try {
+        const s = JSON.parse(localStorage.getItem(`realty_team_alerts_v2:${uid}`) ?? "{}");
+        return s.shareSeeded?.properties === true;
+      } catch { return false; }
+    }, memberId, { timeout: 25_000 });
+    // 첫 동기화 완료 뒤 실제 새 공유 네 건을 추가한다.
+    const items = await Promise.all(Array.from({ length: 4 }, (_, i) => insertSharedProperty({
+      ownerUserId: ownerId!, workspaceId: pair.ws.workspaceId, shared: true, marker: `stack-${i}-${Date.now()}`,
+    })));
+    const stack = page.locator("[data-alert-stack]");
+    const cards = stack.locator("[data-alert-id]");
+    await expect(cards).toHaveCount(3, { timeout: 25_000 });
+    const first = await cards.nth(0).getAttribute("data-alert-id");
+    const second = await cards.nth(1).getAttribute("data-alert-id");
+    const third = await cards.nth(2).getAttribute("data-alert-id");
+    expect(first && second && third && new Set([first, second, third]).size === 3).toBeTruthy();
+    await expect(cards.nth(0)).toHaveAttribute("data-alert-auto","on");
+    await expect(cards.nth(1)).toHaveAttribute("data-alert-auto","off");
+    await expect(cards.nth(2)).toHaveAttribute("data-alert-auto","off");
+    await expect(cards.nth(0).locator('[data-alert-icon="property"]')).toBeVisible();
+    await expect(cards.nth(0)).toContainText("팀원이 매물 1건을 공유했어요.");
+    const middle = cards.nth(1).getByRole("link");
+    const box = await middle.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x+30, box!.y+box!.height/2);
+    await page.mouse.down();
+    await page.mouse.move(box!.x+140, box!.y+box!.height/2,{ steps: 8 });
+    await page.mouse.up();
+    await expect(stack.locator(`[data-alert-id="${second}"]`)).toHaveCount(0,{timeout:4000});
+    await expect(cards.nth(0)).toHaveAttribute("data-alert-id",first!);
+    await expect(cards.nth(1)).toHaveAttribute("data-alert-id",third!);
+    await expect(cards).toHaveCount(3);
+    // 시간 종료는 첫 카드부터: 다음 카드는 첫 자리에 온 뒤에만 5초가 시작된다.
+    await expect(stack.locator(`[data-alert-id="${first}"]`)).toHaveCount(0,{timeout:8000});
+    await expect(cards.nth(0)).toHaveAttribute("data-alert-id",third!);
+    await expect(cards.nth(0)).toHaveAttribute("data-alert-auto","on");
+    // 배너만 제거했으므로 신규 팀공유 읽음 및 공유 자체는 그대로.
+    const swipedId = items.find(p => second?.includes(`:${p.id}@`))?.id;
+    expect(swipedId).toBeTruthy();
+    await expect(page.locator(`#list-property-${swipedId}`).getByText("신규 팀공유",{exact:true})).toBeVisible();
+    // 개별 카드 탭은 그 링크로만 이동한다.
+    const nextLink = cards.nth(0).getByRole("link");
+    const href = await nextLink.getAttribute("href");
+    expect(href).toBeTruthy();
+    await nextLink.click();
+    await expect(page).toHaveURL(new RegExp(href!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")+"$"));
+  } finally {
+    await pair.ownerCtx.close();
+    await pair.memberCtx.close();
+    await purgeE2eUser(memberId);
+    await purgeE2eUser(ownerId);
+  }
+});

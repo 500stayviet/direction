@@ -208,11 +208,14 @@ describe("알림 공통 문구(8-21-6)", () => {
     assert.match(src, /tag: `\$\{input\.kind\}:\$\{input\.customerId\}::\$\{input\.propertyId\}`/);
   });
 
-  it("앱 내부 카드도 같은 formatter 를 쓴다(소스 계약)", () => {
+  it("앱 내부 카드의 대상별 설명과 안전한 공통 문구(소스 계약)", () => {
     const src = readFileSync("src/lib/inAppAlerts.ts", "utf8");
-    for (const fn of ["formatMatchAlertText", "formatShareAlertBody", "formatExternalMatchAlertText", "formatChatAlertText"]) {
+    for (const fn of ["matchDescription", "formatShareAlertBody", "formatChatAlertText", "cleanAlertShopName"]) {
       assert.ok(src.includes(`${fn}(`), fn);
     }
+    // 앱 내부만 대상(고객/매물) 설명을 추가. OS 제목/본문/링크 검증은 위에서 그대로 유지한다.
+    assert.match(src, /matchDescription\(g\.side\)/);
+    assert.match(src, /matchDescription\(u\.baseKind, true\)/);
     assert.ok(!/팀에서 공유한/.test(src));
   });
 });

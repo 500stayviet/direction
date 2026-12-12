@@ -11,7 +11,9 @@ import {
   canRecordShown,
   buildInAppCandidates,
   classifyGesture,
-  dismissHead,
+  dismissAlert,
+  visibleAlerts,
+  MAX_VISIBLE_ALERTS,
   loadShownHistory,
   mergeQueue,
   pruneHistory,
@@ -39,7 +41,7 @@ const team = (p: Partial<AlertState> = {}): AlertState => ({
 const ext = (unseen: ExternalAlertState["unseen"] = []): ExternalAlertState => ({ ...emptyExternalState(), baselineDone: true, unseen });
 const NOW = 1_000_000;
 const build = (t: AlertState, e: ExternalAlertState, c: ChatEvent[] = []) => buildInAppCandidates({ team: t, external: e, chatEvents: c, now: NOW });
-const al = (id: string, href = `/x/${id}`): InAppAlert => ({ id, kind: "share", title: "팀공유 고객", text: "t", href, since: 1 });
+const al = (id: string, href = `/x/${id}`): InAppAlert => ({ id, kind: "share", target: "customer", title: "신규 팀공유 · 고객", text: "t", href, since: 1 });
 
 describe("제목·본문·상대 업체명(8-23)", () => {
   const withNames = (t: AlertState, e: ExternalAlertState, c: ChatEvent[], names: Parameters<typeof buildInAppCandidates>[0]["names"]) =>
@@ -57,14 +59,21 @@ describe("제목·본문·상대 업체명(8-23)", () => {
       [{ id: "a1", threadId: "t1", added: 3, at: 7 }]
     );
     const by = (kind: string, href?: string) => list.find((a) => a.kind === kind && (!href || a.href.includes(href)))!;
-    assert.deepEqual([by("match").title, by("match").text], ["내매칭", "새로운 매칭 1건이 있어요."]);
-    assert.deepEqual([by("newMatch").title, by("newMatch").text], ["내매칭 · 사이트내", "새로운 매칭 1건이 있어요."]);
-    assert.deepEqual([by("share", "customers").title, by("share", "customers").text], ["팀공유 고객", "팀원이 고객 1건을 공유했어요."]);
-    assert.equal(by("share", "properties").title, "팀공유 매물");
-    assert.equal(by("share", "navi").title, "팀공유 일정");
-    assert.deepEqual([by("external").title, by("external").text], ["협업매칭", "새로운 매칭 1건이 있어요."]); // 이름 없음 → 종류만
-    assert.deepEqual([by("chat").title, by("chat").text], ["채팅", "새 메시지 3건이 도착했어요."]);
+    assert.deepEqual([by("match").title, by("match").text], ["새 매칭 · 고객", "내 고객 조건에 맞는 매물 1건이 있어요."]);
+    assert.deepEqual([by("newMatch").title, by("newMatch").text], ["새 매칭 · 매물 · 사이트내", "내 매물 조건에 맞는 고객 1명이 있어요."]);
+    assert.deepEqual([by("share", "customers").title, by("share", "customers").text], ["신규 팀공유 · 고객", "팀원이 고객 1건을 공유했어요."]);
+    assert.equal(by("share", "properties").title, "신규 팀공유 · 매물");
+    assert.equal(by("share", "navi").title, "신규 팀공유 · 일정");
+    assert.deepEqual([by("external").title, by("external").text], ["협업매칭 · 고객", "협업 조건에 맞는 매물 1건이 있어요."]); // 이름 없음 → 종류만
+    assert.deepEqual([by("chat").title, by("chat").text], ["채팅 · 새 메시지", "새 메시지 3건이 도착했어요."]);
     assert.ok(list.every((a) => !a.title.includes("현장동선") && !a.title.includes("체험")));
+    assert.equal(by("match").target, "customer");
+    assert.equal(by("newMatch").target, "property");
+    assert.equal(by("share","customers").target, "customer");
+    assert.equal(by("share","properties").target, "property");
+    assert.equal(by("share","navi").target, "schedule");
+    assert.equal(by("external").target, "customer");
+    assert.equal(by("chat").target, "chat");
   });
 
   it("실제 협업 쌍 키(externalPairKey)로 고객·매물 양방향 모두 업체명이 표시된다", () => {
@@ -84,9 +93,9 @@ describe("제목·본문·상대 업체명(8-23)", () => {
     assert.equal(names.size, 2);
     const list = withNames(team(), ext(unseen), [], { external: names });
     const title = (u: (typeof unseen)[number]) => list.find((a) => a.href === externalAlertHref(u))!.title;
-    assert.equal(title(unseen[0]), "협업매칭 · 행복부동산");
-    assert.equal(title(unseen[1]), "협업매칭 · 하나공인");
-    assert.equal(title(unseen[2]), "협업매칭");
+    assert.equal(title(unseen[0]), "협업매칭 · 고객 · 행복부동산");
+    assert.equal(title(unseen[1]), "협업매칭 · 매물 · 하나공인");
+    assert.equal(title(unseen[2]), "협업매칭 · 고객");
     // 이름만 바뀌어도 알림 ID·링크는 같고 새 알림이 생기지 않는다
     const renamed = withNames(team(), ext(unseen), [], { external: externalNameMap([{ ...pairs[0], counterpartShopName: "새이름" }]) });
     assert.deepEqual(
@@ -118,10 +127,10 @@ describe("제목·본문·상대 업체명(8-23)", () => {
       }
     );
     const title = (href: string) => list.find((a) => a.href === href)!.title;
-    assert.equal(title(externalAlertHref(extItem)), "협업매칭 · 행복부동산");
-    assert.equal(title(externalAlertHref(e2)), "협업매칭"); // 이름 없는 카드는 종류만
-    assert.equal(title("/chat/t1"), "채팅");
-    assert.equal(title("/chat/t2"), "채팅 · 하나공인중개사사무소");
+    assert.equal(title(externalAlertHref(extItem)), "협업매칭 · 고객 · 행복부동산");
+    assert.equal(title(externalAlertHref(e2)), "협업매칭 · 매물"); // 이름 없는 카드는 종류만
+    assert.equal(title("/chat/t1"), "채팅 · 새 메시지");
+    assert.equal(title("/chat/t2"), "채팅 · 새 메시지 · 하나공인중개사사무소");
   });
 
   it("상호만 바뀌어도 알림 ID·표시 이력·링크는 그대로다(새 알림이 생기지 않는다)", () => {
@@ -133,15 +142,15 @@ describe("제목·본문·상대 업체명(8-23)", () => {
     // 큐는 같은 알림이면 순서를 유지하되 제목이 바뀌면 새 배열로 반영한다
     const merged = mergeQueue(a, b, new Set());
     assert.equal(merged.length, 1);
-    assert.equal(merged[0].title, "협업매칭 · 가게B");
+    assert.equal(merged[0].title, "협업매칭 · 고객 · 가게B");
   });
 
   it("업체명에 숨은 제어문자·긴 문자열·HTML 이 있어도 제목은 안전한 일반 텍스트다", () => {
     const list = withNames(team(), ext([extItem]), [], {
       external: new Map([["k1", "가".repeat(100) + String.fromCharCode(7)]]),
     });
-    assert.ok(list[0].title.startsWith("협업매칭 · 가"));
-    assert.ok([...list[0].title].length <= "협업매칭 · ".length + 31);
+    assert.ok(list[0].title.startsWith("협업매칭 · 고객 · 가"));
+    assert.ok([...list[0].title].length <= "협업매칭 · 고객 · ".length + 31);
     assert.doesNotMatch(list[0].title, /\u0007/);
   });
 });
@@ -240,14 +249,28 @@ describe("큐", () => {
     assert.equal(mergeQueue(q, [al("a")], new Set()), q);
   });
 
-  it("맨 앞 카드만 끝내고 다음 카드가 이어진다(스와이프 뒤 오이동 없음)", () => {
-    const q = [al("a", "/a"), al("b", "/b")];
-    const next = dismissHead(q, "a");
-    assert.equal(next[0].href, "/b");
-    assert.equal(dismissHead(q, "b"), q, "맨 앞이 아니면 그대로");
-    // 자동 종료 후 새 알림 합류
-    const joined = mergeQueue(next, [al("b", "/b"), al("c", "/c")], new Set(["a"]));
-    assert.deepEqual(joined.map((x) => x.id), ["b", "c"]);
+  it("앞 3개만 쌓이고 중간 카드를 닫으면 해당 카드만 빠져 다음 카드가 아래에 합류한다", () => {
+    const q = [al("a"), al("b"), al("c"), al("d"), al("e")];
+    assert.equal(MAX_VISIBLE_ALERTS, 3);
+    assert.deepEqual(visibleAlerts(q).map(x=>x.id), ["a","b","c"]);
+    const after = dismissAlert(q, "b");
+    assert.deepEqual(visibleAlerts(after).map(x=>x.id), ["a","c","d"]);
+    assert.deepEqual(visibleAlerts(dismissAlert(after, "a")).map(x=>x.id), ["c","d","e"]);
+    assert.equal(dismissAlert(after, "b"), after);
+  });
+
+  it("표시 이력을 기록한 활성 3개는 재동기화에 남고 종료된 ID는 재표시하지 않는다", () => {
+    const all = [al("a"),al("b"),al("c"),al("d"),al("e")];
+    const shown = new Set(["a","b","c"]);
+    const active = new Set(visibleAlerts(all).map(x=>x.id));
+    const merged = mergeQueue(all,all,shown,active);
+    assert.equal(merged,all);
+    const after = dismissAlert(merged,"b");
+    const joined = mergeQueue(after,all,shown,new Set(visibleAlerts(after).map(x=>x.id)));
+    assert.deepEqual(joined.map(x=>x.id),["a","c","d","e"]);
+    // 중간 건의 종료가 맨 위 순서를 바꾸지 않고, 맨 위 종료 뒤 다음이 올라온다
+    assert.equal(visibleAlerts(joined)[0].id,"a");
+    assert.equal(visibleAlerts(dismissAlert(joined,"a"))[0].id,"c");
   });
 
   it("큐 길이를 제한하되 한도 밖 대기 후보는 앞 카드가 끝나면 다시 합류한다", () => {
@@ -259,7 +282,7 @@ describe("큐", () => {
     while (q.length > 0) {
       seen.add(q[0].id);
       shown.add(q[0].id);
-      q = mergeQueue(dismissHead(q, q[0].id), many, shown);
+      q = mergeQueue(dismissAlert(q, q[0].id), many, shown);
     }
     assert.equal(seen.size, 50, "표시하지 않은 알림이 누락되지 않는다");
   });
@@ -311,18 +334,18 @@ describe("표시 이력", () => {
 });
 
 describe("제스처", () => {
-  it("짧은 탭은 이동, 위로 쓸기는 닫기, 끌다 놓기는 아무것도 안 함", () => {
-    assert.equal(classifyGesture({ dy: 0, elapsedMs: 80 }), "tap");
-    assert.equal(classifyGesture({ dy: -8, elapsedMs: 80 }), "tap");
-    assert.equal(classifyGesture({ dy: -40, elapsedMs: 300 }), "dismiss");
-    assert.equal(classifyGesture({ dy: -20, elapsedMs: 20 }), "dismiss", "빠른 쓸기");
-    assert.equal(classifyGesture({ dy: -20, elapsedMs: 600 }), "none");
-    assert.equal(classifyGesture({ dy: 30, elapsedMs: 100 }), "none");
-    assert.equal(classifyGesture({ dy: Number.NaN, elapsedMs: 100 }), "tap");
-    assert.equal(classifyGesture({ dy: -50, dx: 80, elapsedMs: 100 }), "none", "가로 우세는 닫기 아님");
-    assert.equal(classifyGesture({ dy: -2, dx: 40, elapsedMs: 100 }), "none", "가로 끌기는 탭 아님");
-    assert.equal(classifyGesture({ dy: -50, dx: 6, elapsedMs: 100 }), "dismiss");
-    assert.equal(classifyGesture({ dy: 2, dx: 3, elapsedMs: 100 }), "tap");
+  it("짧은 탭은 이동, 오른쪽 쓸기는 닫기, 다른 방향과 짧은 드래그는 이동하지 않음", () => {
+    assert.equal(classifyGesture({ dy: 0, dx: 0, elapsedMs: 80 }), "tap");
+    assert.equal(classifyGesture({ dy: -8, dx: 4, elapsedMs: 80 }), "tap");
+    assert.equal(classifyGesture({ dy: 2, dx: 40, elapsedMs: 300 }), "dismiss");
+    assert.equal(classifyGesture({ dy: 2, dx: 20, elapsedMs: 20 }), "dismiss", "빠른 우측 쓸기");
+    assert.equal(classifyGesture({ dy: 2, dx: 36, elapsedMs: 600 }), "dismiss");
+    assert.equal(classifyGesture({ dy: 0, dx: 20, elapsedMs: 600 }), "none");
+    assert.equal(classifyGesture({ dy: -50, dx: 6, elapsedMs: 100 }), "none");
+    assert.equal(classifyGesture({ dy: 30, dx: 5, elapsedMs: 100 }), "none");
+    assert.equal(classifyGesture({ dy: 2, dx: -80, elapsedMs: 100 }), "none");
+    assert.equal(classifyGesture({ dy: 80, dx: 45, elapsedMs: 100 }), "none");
+    assert.equal(classifyGesture({ dy: Number.NaN, dx: 0, elapsedMs: 100 }), "tap");
   });
 });
 

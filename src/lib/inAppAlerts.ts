@@ -8,13 +8,8 @@ import {
   deepLinkForMatchPair,
   deepLinkForShareAlert,
   formatChatAlertText,
-  formatChatAlertTitle,
-  formatExternalMatchAlertText,
-  formatExternalMatchAlertTitle,
-  formatMatchAlertText,
-  formatMatchAlertTitle,
+  cleanAlertShopName,
   formatShareAlertBody,
-  formatShareAlertTitle,
   parseMatchPairKey,
 } from "@/lib/alertMessaging";
 import { externalAlertHref, type ExternalAlertState } from "@/lib/externalMatchAlerts";
@@ -22,10 +17,14 @@ import { pairAlertSinceKey, type AlertState } from "@/lib/teamAlerts";
 
 export type InAppAlertKind = "match" | "newMatch" | "share" | "external" | "chat";
 
+export type InAppAlertTarget = "customer" | "property" | "schedule" | "chat";
+
 export type InAppAlert = {
   /** 발생 건을 구분하는 식별자 — 같은 대상이 사라졌다 다시 생기면(발생 시각이 다르면) 다른 ID */
   id: string;
   kind: InAppAlertKind;
+  /** 이동 대상에 맞는 작은 아이콘 */
+  target: InAppAlertTarget;
   /** 알림 종류(와 협업·채팅의 상대 업체명) — 카드 첫 줄 */
   title: string;
   /** 본문 — 종류별 한 문장과 건수 */
@@ -41,12 +40,30 @@ export type InAppAlert = {
 export type ChatEvent = { id: string; threadId: string; added: number; at: number };
 
 export const MAX_QUEUE = 20;
+export const MAX_VISIBLE_ALERTS = 3;
 export const AUTO_HIDE_MS = 5_000;
 export const SWIPE_DISMISS_PX = 36;
 export const TAP_SLOP_PX = 10;
 export const SWIPE_VELOCITY = 0.45;
 
 /** 발생 시각 — 기록이 없는 기존 데이터는 0(ID 가 재계산마다 바뀌지 않게). 정렬에는 fallback 을 쓴다. */
+function subjectLabel(side: "customer" | "property"): string {
+  return side === "customer" ? "고객" : "매물";
+}
+
+function matchDescription(side: "customer" | "property", external = false): string {
+  if (external) return side === "customer" ? "협업 조건에 맞는 매물 1건이 있어요." : "협업 조건에 맞는 고객 1명이 있어요.";
+  return side === "customer" ? "내 고객 조건에 맞는 매물 1건이 있어요." : "내 매물 조건에 맞는 고객 1명이 있어요.";
+}
+
+function namedTitle(title: string, raw: unknown): string {
+  const name = cleanAlertShopName(raw);
+  return name ? `${title} · ${name}` : title;
+}
+
+const shareTargets = { customers: "customer", properties: "property", navi: "schedule" } as const;
+const shareLabels = { customers: "고객", properties: "매물", navi: "일정" } as const;
+
 function sinceOf(map: Record<string, number>, key: string): number {
   const v = map[key];
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
@@ -85,8 +102,9 @@ export function buildInAppCandidates(input: {
       out.push({
         id: `${g.kind}:${g.side}:${pairKey}@${since}`,
         kind: g.kind,
-        title: formatMatchAlertTitle(g.kind),
-        text: formatMatchAlertText(g.kind),
+        target: g.side,
+        title: `새 매칭 · ${subjectLabel(g.side)}${g.kind === "newMatch" ? " · 사이트내" : ""}`,
+        text: matchDescription(g.side),
         href: deepLinkForMatchPair(parsed.customerId, parsed.propertyId, g.side),
         since: since || now,
       });
@@ -100,7 +118,8 @@ export function buildInAppCandidates(input: {
       out.push({
         id: `share:${tab}:${id}@${since}`,
         kind: "share",
-        title: formatShareAlertTitle(tab),
+        target: shareTargets[tab],
+        title: `신규 팀공유 · ${shareLabels[tab]}`,
         text: formatShareAlertBody(tab),
         href: deepLinkForShareAlert(tab, id),
         since: since || now,
@@ -112,8 +131,9 @@ export function buildInAppCandidates(input: {
     out.push({
       id: `ext:${u.key}@${u.since}`,
       kind: "external",
-      title: formatExternalMatchAlertTitle(names?.external?.get(u.key)),
-      text: formatExternalMatchAlertText(),
+      target: u.baseKind,
+      title: namedTitle(`협업매칭 · ${subjectLabel(u.baseKind)}`, names?.external?.get(u.key)),
+      text: matchDescription(u.baseKind, true),
       href: externalAlertHref(u),
       since: u.since,
     });
@@ -134,7 +154,8 @@ export function buildInAppCandidates(input: {
     out.push({
       id: `chat:${g.first.threadId}@${g.first.id}`,
       kind: "chat",
-      title: formatChatAlertTitle(names?.chat?.get(g.first.threadId)),
+      target: "chat",
+      title: namedTitle("채팅 · 새 메시지", names?.chat?.get(g.first.threadId)),
       text: formatChatAlertText(g.added),
       href: `/chat/${encodeURIComponent(g.first.threadId)}`,
       since: g.at,
@@ -155,21 +176,21 @@ export function buildInAppCandidates(input: {
 }
 
 // ---------------------------------------------------------------------------
-// 큐 — 한 번에 한 카드(맨 앞), 나머지는 대기. 아직 표시하지 않은 대기 항목은 소비하지 않는다.
+// 큐 — 앞 3개 표시, 맨 앞만 시간 종료. 아직 표시하지 않은 대기 항목은 소비하지 않는다.
 // ---------------------------------------------------------------------------
 
 /**
  * 새 후보를 큐에 합친다.
- * - 이미 표시한 이력(shown)에 있는 알림은 넣지 않는다.
+ * - 이미 표시한 이력(shown)에 있는 알림은 새로 넣지 않는다. 현재 화면의 활성 ID만 큐에 유지한다.
  * - 후보에서 사라진 대기 항목(다른 곳에서 확인·해제됨)은 뺀다. 단 채팅 이벤트는 상태가 아니라 사건이라 유지한다.
  * - 이미 큐에 있는 항목의 순서는 유지하고 새 항목은 뒤에 붙는다(합류). 큐 길이는 MAX_QUEUE.
  */
-export function mergeQueue(queue: readonly InAppAlert[], candidates: readonly InAppAlert[], shown: ReadonlySet<string>): InAppAlert[] {
+export function mergeQueue(queue: readonly InAppAlert[], candidates: readonly InAppAlert[], shown: ReadonlySet<string>, activeIds: ReadonlySet<string> = new Set()): InAppAlert[] {
   const candIds = new Set(candidates.map((c) => c.id));
   const byId = new Map(candidates.map((c) => [c.id, c]));
   // 대기 중 카드의 제목만 최신으로 맞춘다(상대 업체명이 나중에 도착해도 반영) — ID·순서·링크·본문은 그대로
   const kept = queue
-    .filter((q) => candIds.has(q.id) && !shown.has(q.id))
+    .filter((q) => candIds.has(q.id) && (!shown.has(q.id) || activeIds.has(q.id)))
     .map((q) => {
       const title = byId.get(q.id)?.title;
       return title !== undefined && title !== q.title ? { ...q, title } : q;
@@ -182,9 +203,14 @@ export function mergeQueue(queue: readonly InAppAlert[], candidates: readonly In
   return next.length === queue.length && next.every((n, i) => n.id === queue[i].id && n.text === queue[i].text && n.title === queue[i].title) ? (queue as InAppAlert[]) : next;
 }
 
-/** 맨 앞 카드를 끝낸다(탭 이동·닫기·자동 종료·스와이프 모두 같다). 다른 대기 항목은 그대로. */
-export function dismissHead(queue: readonly InAppAlert[], id: string): InAppAlert[] {
-  return queue[0]?.id === id ? queue.slice(1) : (queue as InAppAlert[]);
+/** 표시 순서대로 최대 3개. 자동 종료는 호출부에서 첫 카드만 허용한다. */
+export function visibleAlerts(queue: readonly InAppAlert[]): InAppAlert[] {
+  return queue.slice(0, MAX_VISIBLE_ALERTS);
+}
+
+/** 사용자가 어느 표시 카드를 닫아도 그 ID만 제거한다. 다른 건의 순서는 유지한다. */
+export function dismissAlert(queue: readonly InAppAlert[], id: string): InAppAlert[] {
+  return queue.some((q) => q.id === id) ? queue.filter((q) => q.id !== id) : (queue as InAppAlert[]);
 }
 
 // ---------------------------------------------------------------------------
@@ -266,21 +292,19 @@ export function pruneHistory(history: ShownHistory, present: ReadonlySet<string>
 }
 
 // ---------------------------------------------------------------------------
-// 제스처 — 탭(이동)과 위로 쓸기(닫기)를 구분한다. 쓸어 올린 뒤에는 이동하지 않는다.
+// 제스처 — 탭(이동)과 우측 쓸기(닫기)를 구분한다. 드래그 뒤에는 이동하지 않는다.
 // ---------------------------------------------------------------------------
 
 export type GestureResult = "dismiss" | "tap" | "none";
 
 export function classifyGesture(input: { dy: number; dx?: number; elapsedMs: number }): GestureResult {
   const dy = Number.isFinite(input.dy) ? input.dy : 0;
-  const dx = Number.isFinite(input.dx ?? 0) ? Math.abs(input.dx ?? 0) : 0;
+  const dx = Number.isFinite(input.dx ?? 0) ? (input.dx ?? 0) : 0;
   const elapsed = Math.max(input.elapsedMs, 1);
-  const velocity = -dy / elapsed;
-  // 가로가 더 큰 움직임은 닫기도 이동도 아니다
-  if (dx > TAP_SLOP_PX * 2 || (dx > TAP_SLOP_PX && dx > Math.abs(dy))) return "none";
-  if (dy < -SWIPE_DISMISS_PX || (dy < -TAP_SLOP_PX && velocity > SWIPE_VELOCITY)) return "dismiss";
-  if (Math.abs(dy) <= TAP_SLOP_PX && dx <= TAP_SLOP_PX) return "tap";
-  return "none"; // 조금 끌었다 놓음/아래로 끎 — 이동도 닫기도 하지 않는다
+  const rightDominant = dx > Math.abs(dy);
+  if (rightDominant && (dx >= SWIPE_DISMISS_PX || (dx > TAP_SLOP_PX && dx / elapsed > SWIPE_VELOCITY))) return "dismiss";
+  if (Math.abs(dy) <= TAP_SLOP_PX && Math.abs(dx) <= TAP_SLOP_PX) return "tap";
+  return "none"; // 왼쪽/세로 드래그 및 짧게 끌다 놓기는 이동·닫기 아님
 }
 
 /** 알림을 표시하지 않는 화면 — 관리자·로그인·가입 */

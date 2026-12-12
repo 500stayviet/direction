@@ -195,14 +195,35 @@ main {
   animation: alert-banner-out 0.22s ease-in forwards;
 }
 
+@keyframes alert-banner-out-right {
+  from { opacity: 1; transform: translateX(var(--alert-swipe-from, 0px)); }
+  to { opacity: 0; transform: translateX(calc(100% + 16px)); }
+}
+
+.animate-alert-banner-out-right {
+  animation: alert-banner-out-right 0.22s ease-in forwards;
+}
+
+/* 각 행이 접히는 동안 다음 알림이 실제 레이아웃에서 위로 자연스럽게 이동 */
+.alert-stack-row {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.alert-stack-row[data-exiting="true"] {
+  grid-template-rows: 0fr;
+}
+
 /* 움직임 줄이기: 슬라이드 대신 짧은 페이드 */
 @media (prefers-reduced-motion: reduce) {
   .animate-alert-banner-in {
     animation: alert-banner-fade-in 0.12s linear forwards;
   }
-  .animate-alert-banner-out {
+  .animate-alert-banner-out,
+  .animate-alert-banner-out-right {
     animation: alert-banner-fade-out 0.12s linear forwards;
   }
+  .alert-stack-row { transition: none; }
 }
 
 /* 채팅 안내 — 상단에서 내려왔다가 위로 사라짐 */
