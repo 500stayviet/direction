@@ -2,12 +2,15 @@
 
 import { useState } from "react";
 import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { formatDepositRent } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
 import { PropertyListAddress } from "@/components/PropertyListAddress";
+import { PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
+import { propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
 import type { ListedProperty } from "@/lib/types";
 
@@ -21,17 +24,21 @@ export function TeamPropertyGroupCard({
   viewerId,
   onOpen,
   onNavigate,
+  onPhoneChoice,
 }: {
   /** 같은 호실 키의 최신 조회 결과 (2건 이상) */
   items: ListedProperty[];
   viewerId?: string;
   onOpen: (property: ListedProperty) => void;
   onNavigate: (address: string) => void;
+  onPhoneChoice: (propertyId: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"detail" | "phone" | null>(null);
   const first = items[0];
   if (!first) return null;
   const address = formatCardAddress(propertyListBaseAddress(first.address)) || "주소 미입력";
+  const callable = items.filter((p) => propertyListPhoneContacts(p).length > 0);
+  const visibleItems = mode === "phone" ? callable : items;
 
   return (
     <>
@@ -41,25 +48,33 @@ export function TeamPropertyGroupCard({
       ))}
       <Card className="space-y-1">
         <PropertyListAddress address={first.address} onNavigate={onNavigate} />
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="flex min-h-11 w-full items-center justify-end text-left"
-          aria-label={`${address} 등록 ${items.length}건`}
-        >
-          <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-0.5 text-[12px] font-bold text-[#3182F6]">
-            등록 {items.length}건
-          </span>
-        </button>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMode("detail")}
+            className="flex min-h-11 min-w-0 flex-1 items-center justify-end text-left"
+            aria-label={`${address} 등록 ${items.length}건`}
+          >
+            <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-0.5 text-[12px] font-bold text-[#3182F6]">
+              등록 {items.length}건
+            </span>
+          </button>
+          {callable.length === 1 ? (
+            <PropertyListPhoneButton contacts={propertyListPhoneContacts(callable[0])} onSelect={() => onPhoneChoice(callable[0].id)} />
+          ) : callable.length > 1 ? (
+            <PropertyListPhoneSelectButton label="전화할 등록건 선택" onSelect={() => setMode("phone")} />
+          ) : null}
+        </div>
       </Card>
       <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title={`등록 ${items.length}건`}
+        open={mode !== null}
+        onClose={() => setMode(null)}
+        title={mode === "phone" ? "전화할 등록건 선택" : `등록 ${items.length}건`}
         description={address}
       >
+        {mode === "phone" ? <p className="mb-2 text-[12px] text-gray-500">전화할 등록건의 전화 아이콘을 누르세요.</p> : null}
         <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
-          {items.map((p) => {
+          {visibleItems.map((p) => {
             const money = formatDepositRent(
               p.dealType ?? "",
               p.deposit,
@@ -67,14 +82,14 @@ export function TeamPropertyGroupCard({
             ).trim();
             const sharer = teamSharerLabel(p.createdByName, p.createdBy, viewerId);
             return (
-              <li key={p.id}>
+              <li key={p.id} className="flex min-w-0 items-center gap-1 rounded-xl border border-gray-200 bg-white pr-1">
                 <button
                   type="button"
                   onClick={() => {
-                    setOpen(false);
+                    setMode(null);
                     onOpen(p);
                   }}
-                  className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left active:scale-[0.99]"
+                  className="min-w-0 flex-1 rounded-xl px-3 py-2.5 text-left active:scale-[0.99]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="min-w-0 truncate text-[14px] font-bold text-gray-900">
@@ -90,10 +105,12 @@ export function TeamPropertyGroupCard({
                       .join(" · ")}
                   </p>
                 </button>
+                <PropertyListPhoneButton contacts={propertyListPhoneContacts(p)} onSelect={() => { setMode(null); onPhoneChoice(p.id); }} />
               </li>
             );
           })}
         </ul>
+        {mode === "phone" ? <Button variant="secondary" fullWidth className="mt-3 !min-h-9 !py-1.5" onClick={() => setMode(null)}>취소</Button> : null}
       </Modal>
     </>
   );

@@ -355,6 +355,7 @@ function PropertyListPageInner() {
           viewerId={myId}
           onOpen={openProperty}
           onNavigate={openAddressNavi}
+          onPhoneChoice={(propertyId) => { if (myId) setPhoneChoice({ propertyId, viewerId: myId }); }}
         />
       </div>
     ) : (

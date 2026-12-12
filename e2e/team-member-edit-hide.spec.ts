@@ -27,7 +27,9 @@ test("2자가 공유 매물 수정·목록 숨김", async ({ browser }) => {
     timeout: 25_000,
   });
 
-  await pair.memberPage.getByText(listCardAddress(prop.address)).click();
+  const received = pair.memberPage.locator(`#list-property-${prop.id}`);
+  await expect(received.getByTestId("property-card-phone")).toHaveAttribute("href", "tel:01012345678");
+  await received.getByTestId("property-card-budget").click();
   await expect(pair.memberPage.getByText("매물 정보")).toBeVisible({
     timeout: 15_000,
   });
@@ -119,4 +121,38 @@ test("2자 공유 고객: 수정 불가·삭제는 내 목록만·재공유 시 
 
   await pair.ownerCtx.close();
   await pair.memberCtx.close();
+});
+
+
+test("받은 팀공유 매물 묶음에서 원본별 전화 선택", async ({ browser }) => {
+  const pair = await createTeamPair(browser);
+  try {
+    const auth = await getAppAuth(pair.ownerPage);
+    if (!auth?.user?.id) throw new Error("owner auth missing");
+    const base = { ownerUserId: auth.user.id, workspaceId: pair.ws.workspaceId, shared: true };
+    const first = await insertSharedProperty({ ...base, marker: "묶음전화A", landlordPhone: "01098765432" });
+    const second = await insertSharedProperty({ ...base, marker: "묶음전화B" });
+    const admin = serviceSupabase();
+    for (const id of [first.id, second.id]) {
+      const { data, error } = await admin.from("listed_properties").select("payload").eq("id", id).single();
+      if (error || !data) throw new Error("fixture read failed");
+      const { error: updateError } = await admin.from("listed_properties").update({
+        payload: { ...data.payload, address: first.address, unitAddress: { dongMode: "single", floorKind: "above", ho: "101" } },
+      }).eq("id", id);
+      if (updateError) throw new Error("fixture update failed");
+    }
+    await pair.memberPage.goto("/properties");
+    await pair.memberPage.getByRole("button", { name: "전화할 등록건 선택", exact: true }).click();
+    await expect(pair.memberPage.getByRole("heading", { name: "전화할 등록건 선택" })).toBeVisible();
+    await expect(pair.memberPage.getByRole("link", { name: /^전화 걸기/ })).toHaveAttribute("href", "tel:01012345678");
+    await pair.memberPage.getByRole("button", { name: "전화할 대상 선택" }).click();
+    const choices = pair.memberPage.getByTestId("property-phone-choices");
+    await expect(choices).toBeVisible();
+    await expect(choices.getByRole("link", {name:"010-1234-5678"})).toHaveAttribute("href", "tel:01012345678");
+    await expect(choices.getByRole("link", {name:"010-9876-5432"})).toHaveAttribute("href", "tel:01098765432");
+    await expect(pair.memberPage.getByRole("heading", { name: "전화할 등록건 선택" })).toHaveCount(0);
+  } finally {
+    await pair.ownerCtx.close();
+    await pair.memberCtx.close();
+  }
 });

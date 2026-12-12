@@ -1,0 +1,45 @@
+"use client";
+
+import { PhoneHandsetIcon } from "@/components/PhoneLink";
+import { formatPhone, toTelHref } from "@/lib/format";
+import type { PropertyListPhoneContact } from "@/lib/propertyListContacts";
+
+const buttonClass = "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]";
+
+function Icon() {
+  return (
+    <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]">
+      <PhoneHandsetIcon className="h-[22px] w-[22px]" />
+    </span>
+  );
+}
+
+/** 대표 묶음 카드처럼 한 번호를 확정할 수 없을 때 선택창을 여는 동일 아이콘. */
+export function PropertyListPhoneSelectButton({ label, onSelect }: { label: string; onSelect: () => void }) {
+  return (
+    <button type="button" data-testid="property-card-phone" aria-label={label} className={buttonClass}
+      onClick={(event) => { event.stopPropagation(); onSelect(); }}>
+      <Icon />
+    </button>
+  );
+}
+
+export function PropertyListPhoneButton({
+  contacts,
+  onSelect,
+}: {
+  contacts: readonly PropertyListPhoneContact[];
+  onSelect?: () => void;
+}) {
+  if (contacts.length > 1 && onSelect) {
+    return <PropertyListPhoneSelectButton label="전화할 대상 선택" onSelect={onSelect} />;
+  }
+  const contact = contacts.length === 1 ? contacts[0] : undefined;
+  if (!contact) return null;
+  return (
+    <a href={toTelHref(contact.phone)} aria-label={`전화 걸기 ${formatPhone(contact.phone)} (${contact.label})`}
+      data-testid="property-card-phone" onClick={(event) => event.stopPropagation()} className={buttonClass}>
+      <Icon />
+    </a>
+  );
+}

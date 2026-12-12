@@ -7,6 +7,8 @@ import {
   redactCustomerForSiteMatch,
   redactPropertyForSiteMatch,
 } from "@/lib/matchPoolRedaction";
+import { propertyListPhoneContacts } from "@/lib/propertyListContacts";
+import { buildPropertyListEntries } from "@/lib/duplicateEntity";
 import type { Customer, ListedProperty } from "@/lib/types";
 
 describe("matchPoolRedaction", () => {
@@ -152,4 +154,24 @@ describe("matchPoolRedaction", () => {
     assert.ok(properties[1]?.unitAddress);
     assert.deepEqual(assertSitePoolPayloadClean(site, "property").includes("unitAddress"), true);
   });
+});
+
+
+it("팀 공유 받은 원본 연락처와 묶음 전화 대상은 유지하고 비공유 풀은 표시하지 않는다", () => {
+  const shared = {
+    id: "shared", createdBy: "u2", workspaceShared: true, networkShared: false,
+    address: "서울 강동구 성내동 123-45", dealType: "월세", roomType: "원룸",
+    unitAddress: { dongMode: "single", floorKind: "above", ho: "101" },
+    tenantPhone: "01012345678", landlordPhone: "01098765432", hasPartnerAgency: false,
+  } as ListedProperty;
+  const other = { ...shared, id: "other", createdBy: "u3", tenantPhone: "", landlordPhone: "01011112222" };
+  const privateProperty = { ...shared, id: "private", workspaceShared: false };
+  const { properties } = applyMatchPoolRedaction({ customers: [], properties: [shared, other, privateProperty], viewerUserId: "u1" });
+  assert.deepEqual(propertyListPhoneContacts(properties[0]), [
+    { label: "임차인", phone: "01012345678" }, { label: "임대인", phone: "01098765432" },
+  ]);
+  assert.equal(propertyListPhoneContacts(properties[2]).length, 0);
+  const group = buildPropertyListEntries(properties.slice(0, 2), () => true)[0];
+  assert.equal(group.kind, "group");
+  if (group.kind === "group") assert.deepEqual(group.items.map((p) => propertyListPhoneContacts(p).length), [2,1]);
 });

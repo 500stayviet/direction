@@ -2,9 +2,10 @@
 
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
-import { PhoneChip, PhoneHandsetIcon } from "@/components/PhoneLink";
+import { PhoneChip } from "@/components/PhoneLink";
 import { PropertyListAddress } from "@/components/PropertyListAddress";
 import { propertyListPhoneContacts } from "@/lib/propertyListContacts";
+import { PropertyListPhoneButton } from "@/components/PropertyListPhoneButton";
 import {
   dealTypeBarClass,
   dealTypeTextClass,
@@ -13,8 +14,6 @@ import {
 import { displayRoomType } from "@/lib/constants";
 import {
   formatDepositRent,
-  formatPhone,
-  toTelHref,
   formatMoveInRangeNoYear,
   getCustomerBudgetListParts,
   getPropertyMoveInLabel,
@@ -188,13 +187,6 @@ export function PropertyListCard({
     const fullMoveIn = getPropertyMoveInLabel(p);
     const facts = propertyDetailFacts(p, { includeUnit: false }).filter((f) => f !== fullMoveIn);
     const listContacts = matchPartnerContact ? [] : propertyListPhoneContacts(p);
-    const listContact = listContacts.length === 1 ? listContacts[0] : null;
-    const phoneButtonClass = "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]";
-    const phoneIcon = (
-      <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]">
-        <PhoneHandsetIcon className="h-[22px] w-[22px]" />
-      </span>
-    );
     const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
     return (
       <div className={["relative pt-[11px]", className].join(" ")}>
@@ -279,27 +271,7 @@ export function PropertyListCard({
                     </p>
                   ) : null}
                 </div>
-                {listContact ? (
-                  <a
-                    href={toTelHref(listContact.phone)}
-                    aria-label={`전화 걸기 ${formatPhone(listContact.phone)} (${listContact.label})`}
-                    data-testid="property-card-phone"
-                    onClick={(event) => event.stopPropagation()}
-                    className={phoneButtonClass}
-                  >
-                    {phoneIcon}
-                  </a>
-                ) : listContacts.length > 1 && onPhoneChoice ? (
-                  <button
-                    type="button"
-                    aria-label="전화할 대상 선택"
-                    data-testid="property-card-phone"
-                    onClick={(event) => { event.stopPropagation(); onPhoneChoice(p.id); }}
-                    className={phoneButtonClass}
-                  >
-                    {phoneIcon}
-                  </button>
-                ) : null}
+                <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} />
               </div>
               {!done && badges.some((b) => b.kind === "deadline") ? (
                 <ListCardAlertBadges floating={false} className="mt-1.5" badges={badges.filter((b) => b.kind === "deadline")} />
