@@ -339,7 +339,7 @@ export function CustomerListCard({
                   data-testid="customer-card-preferred"
                   title={`선호지역: ${preferredLabel}`}
                   className={[
-                    "truncate text-[12.5px] font-semibold leading-snug",
+                    "truncate text-[11.5px] font-semibold leading-snug",
                     budgetParts.length > 0 ? "mt-1.5" : "",
                     done ? "text-gray-500" : "text-gray-800",
                   ].join(" ")}
@@ -351,7 +351,7 @@ export function CustomerListCard({
                 <p
                   data-testid="customer-card-move-in"
                   className={[
-                    "text-[12.5px] font-semibold leading-snug",
+                    "text-[11.5px] font-semibold leading-snug",
                     preferredLabel ? "mt-0.5" : "mt-1.5",
                     done ? "text-gray-400" : "text-gray-600",
                   ].join(" ")}
