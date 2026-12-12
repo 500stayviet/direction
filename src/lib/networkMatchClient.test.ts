@@ -10,6 +10,7 @@ import {
   verifyNetworkCard,
   fetchNetworkMatches,
   splitFreshKeepOrder,
+  fetchPropertyExternalMatchIds,
 } from "@/lib/networkMatchClient";
 import { createPoolRefresher, type PoolLoadResult } from "@/lib/matchPoolFreshness";
 import {
@@ -365,5 +366,114 @@ describe("8-2 최종 보완: 서버 순서 보존", () => {
     const r = splitFreshKeepOrder(items, new Set());
     assert.deepEqual(r.fresh, []);
     assert.deepEqual(r.rest, items);
+  });
+});
+
+describe("매물 목록 외부 집계 클라이언트(fetchPropertyExternalMatchIds)", () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const jwt = (expSec: number) =>
+    `h.${Buffer.from(JSON.stringify({ exp: expSec })).toString("base64url")}.s`;
+
+  const withEnv = async (
+    token: string | null,
+    respond: (init: RequestInit) => Response | Promise<Response>,
+    run: (calls: { init: RequestInit }[]) => Promise<void>
+  ) => {
+    const prevWindow = g.window;
+    const prevFetch = g.fetch;
+    const calls: { init: RequestInit }[] = [];
+    const store = new Map<string, string>();
+    if (token) {
+      store.set(
+        "realty_app_auth_v1",
+        JSON.stringify({ access_token: token, refresh_token: "r", user: { id: "u1" }, savedAt: 0 })
+      );
+    }
+    g.window = {
+      localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem() {}, removeItem() {} },
+      sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    };
+    g.fetch = async (_url: string, init: RequestInit) => {
+      calls.push({ init });
+      return respond(init);
+    };
+    try {
+      await run(calls);
+    } finally {
+      g.window = prevWindow;
+      g.fetch = prevFetch;
+    }
+  };
+
+  const fresh = () => jwt(Math.floor(Date.now() / 1000) + 3600);
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+  it("토큰이 없으면 요청 없이 auth", async () => {
+    await withEnv(null, () => json({}), async (calls) => {
+      const r = await fetchPropertyExternalMatchIds([{ id: "a" }]);
+      assert.deepEqual(r, { ok: false, reason: "auth" });
+      assert.equal(calls.length, 0);
+    });
+  });
+
+  it("401은 auth, 그 밖의 실패 상태·형식 오류는 error(부분 성공으로 취급하지 않음)", async () => {
+    await withEnv(fresh(), () => json({ ok: false }, 401), async () => {
+      assert.deepEqual(await fetchPropertyExternalMatchIds([{ id: "a" }]), { ok: false, reason: "auth" });
+    });
+    await withEnv(fresh(), () => json({ ok: false }, 500), async () => {
+      assert.deepEqual(await fetchPropertyExternalMatchIds([{ id: "a" }]), { ok: false, reason: "error" });
+    });
+    await withEnv(fresh(), () => json({ ok: true, matches: { a: ["nm_c_1"], b: [1] } }), async () => {
+      assert.deepEqual(await fetchPropertyExternalMatchIds([{ id: "a" }, { id: "b" }]), {
+        ok: false,
+        reason: "error",
+      });
+    });
+    await withEnv(fresh(), () => json({ ok: true }), async () => {
+      assert.deepEqual(await fetchPropertyExternalMatchIds([{ id: "a" }]), { ok: false, reason: "error" });
+    });
+  });
+
+  it("응답 키 순서가 요청과 달라도 매물 ID로 매칭하고, 인증 헤더·본문을 보낸다", async () => {
+    await withEnv(
+      fresh(),
+      () => json({ ok: true, matches: { c: ["nm_c_3"], a: ["nm_c_1", "nm_c_2"], b: [] } }),
+      async (calls) => {
+        const r = await fetchPropertyExternalMatchIds([{ id: "a" }, { id: "b", depositMin: 100 }, { id: "c" }]);
+        assert.equal(r.ok, true);
+        if (r.ok) {
+          assert.deepEqual(r.matches, { c: ["nm_c_3"], a: ["nm_c_1", "nm_c_2"], b: [] });
+          assert.deepEqual(r.matches.a, ["nm_c_1", "nm_c_2"]);
+        }
+        const init = calls[0].init;
+        assert.match(String((init.headers as Record<string, string>).Authorization), /^Bearer /);
+        assert.equal(
+          (JSON.parse(String(init.body)) as { properties: { id: string }[] }).properties.length,
+          3
+        );
+      }
+    );
+  });
+
+  it("이미 중단된 신호나 네트워크 예외는 error", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    await withEnv(fresh(), () => json({ ok: true, matches: {} }), async (calls) => {
+      assert.deepEqual(await fetchPropertyExternalMatchIds([{ id: "a" }], ac.signal), {
+        ok: false,
+        reason: "error",
+      });
+      assert.equal(calls.length, 0);
+    });
+    await withEnv(
+      fresh(),
+      () => {
+        throw new Error("offline");
+      },
+      async () => {
+        assert.deepEqual(await fetchPropertyExternalMatchIds([{ id: "a" }]), { ok: false, reason: "error" });
+      }
+    );
   });
 });
