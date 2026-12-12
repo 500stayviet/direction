@@ -3,7 +3,7 @@
 import { type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { PhoneChip } from "@/components/PhoneLink";
-import { PropertyListAddress } from "@/components/PropertyListAddress";
+import { PropertyListAddress, PropertyListPlace } from "@/components/PropertyListAddress";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { PropertyListNaviButton, PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import {
@@ -24,7 +24,7 @@ import { formatSavedDate } from "@/lib/date";
 import { peekCurrentUser } from "@/lib/auth";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
 import { formatCardAddress } from "@/lib/seoulRegions";
-import { propertyListBaseAddress, formatPropertyPlaceLine } from "@/lib/propertyRoomNo";
+import { propertyListBaseAddress, propertyListPlaceLine, formatPropertyPlaceLine } from "@/lib/propertyRoomNo";
 import { getPropertyDeadlineLabel, getDeadlineBadgeSortAt } from "@/lib/deadline";
 import {
   listCardAlertEffectFromBadges,
@@ -257,27 +257,29 @@ export function PropertyListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
-              <div className="flex min-w-0 items-start gap-1">
-                <div className="min-w-0 flex-1 space-y-px">
-                  <PropertyListAddress address={p.address} onNavigate={onNavigate} done={done} />
-                  {facts.length > 0 ? (
-                    <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-[1.15]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
-                      {facts.join(" · ")}
-                    </p>
-                  ) : null}
-                  {moveInListText ? (
-                    <p data-testid="property-card-move-in" className={["text-[12px] font-semibold leading-[1.15]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
-                      {moveInListText}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex shrink-0 items-start">
+              <PropertyListAddress address={p.address} onNavigate={onNavigate} done={done} />
+              {/* 주소는 전폭, 액션은 다음 행 우측 상단. 액션 아래의 정보는 다시 전폭을 쓴다. */}
+              <div className="flow-root min-w-0">
+                <div className="float-right ml-1 flex shrink-0 items-start">
                   {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
                   {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
                   <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />
                 ) : (
                   <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} />
                   )}
+                </div>
+                <div className="min-w-0 space-y-px">
+                  {!matchPartnerContact ? <PropertyListPlace place={propertyListPlaceLine(p)} done={done} /> : null}
+                  {facts.length > 0 ? (
+                    <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
+                      {facts.join(" · ")}
+                    </p>
+                  ) : null}
+                  {moveInListText ? (
+                    <p data-testid="property-card-move-in" className={["break-keep text-[12px] font-semibold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
+                      {moveInListText}
+                    </p>
+                  ) : null}
                 </div>
               </div>
               <ListConditionBadges rows={propertyListConditions(p)} done={done} />

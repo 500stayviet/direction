@@ -7,8 +7,8 @@ import { Modal } from "@/components/ui/Modal";
 import { formatDepositRent } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
 import { formatCardAddress } from "@/lib/seoulRegions";
-import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
-import { PropertyListAddress } from "@/components/PropertyListAddress";
+import { propertyListBaseAddress, propertyListPlaceLine } from "@/lib/propertyRoomNo";
+import { PropertyListAddress, PropertyListPlace } from "@/components/PropertyListAddress";
 import { PropertyListNaviButton, PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
@@ -37,6 +37,8 @@ export function TeamPropertyGroupCard({
   const first = items[0];
   if (!first) return null;
   const address = formatCardAddress(propertyListBaseAddress(first.address)) || "주소 미입력";
+  const firstPlace = propertyListPlaceLine(first);
+  const place = items.every((p) => propertyListPlaceLine(p) === firstPlace) ? firstPlace : "";
   const callable = items.filter((p) => propertyListPhoneContacts(p).length > 0 || canRecheckSharedPhone(p, viewerId));
   const visibleItems = mode === "phone" ? callable : items;
   const phoneButton = (p: ListedProperty, onSelect: () => void) => {
@@ -53,9 +55,10 @@ export function TeamPropertyGroupCard({
         <span key={p.id} id={`list-property-${p.id}`} aria-hidden />
       ))}
       <Card className="!p-2.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <PropertyListAddress address={first.address} onNavigate={onNavigate} />
+        <div className="flex min-w-0 items-start gap-1.5">
           <div className="min-w-0 flex-1">
-            <PropertyListAddress address={first.address} onNavigate={onNavigate} />
+            <PropertyListPlace place={place} />
             <button
               type="button"
               onClick={() => setMode("detail")}

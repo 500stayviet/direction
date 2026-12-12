@@ -50,10 +50,11 @@ for (const width of [320, 430]) {
       await expect(budget).not.toContainText("원");
       expect(await budget.evaluate((el) => getComputedStyle(el).textAlign)).toBe("right");
 
-      // 주소는 지번까지, 호실은 목록에 노출하지 않는다.
+      // 주소 지번과 호실은 별도 줄에 표시하고 네비 목적지는 기존 주소를 쓴다.
       const address = card.getByTestId("property-card-address");
       await expect(address).toHaveText(`강동구 천호동 ${jibun}`);
       await expect(address).not.toContainText("101호");
+      await expect(card.getByTestId("property-card-place")).toHaveText("101호");
       const icon = card.getByTestId("property-card-navi");
       await expect(icon).toBeVisible();
       await expect(address.getByTestId("property-address-navi-icon")).toHaveCount(0);
@@ -78,10 +79,10 @@ for (const width of [320, 430]) {
       const iconBox = await icon.boundingBox();
       expect(addressBox && phoneBox && budgetBox && iconBox && Math.abs(iconBox.y - phoneBox.y) <= 1 && iconBox.x < phoneBox.x && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
       expect(phoneBox && phoneBox.height >= 44 && iconBox && iconBox.height >= 44).toBeTruthy();
-      expect(addressBox && iconBox && addressBox.x + addressBox.width <= iconBox.x).toBeTruthy();
+      expect(addressBox && iconBox && addressBox.x + addressBox.width >= iconBox.x + iconBox.width && addressBox.y + addressBox.height <= iconBox.y + 1).toBeTruthy();
       const article = await card.locator("article").boundingBox();
       expect(article).not.toBeNull();
-      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 140 : 165);
+      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 155 : 180);
       await expect(card.getByTestId("list-condition-badges")).not.toContainText("옵션");
       // 조건은 본문 전체 폭을 채우지 않고 글자와 기존 패딩에 맞춘다.
       const snug = await card.getByTestId("list-condition-badges").locator("span").evaluateAll((els) =>

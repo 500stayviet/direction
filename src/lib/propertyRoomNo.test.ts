@@ -12,6 +12,7 @@ import {
   composePropertyRoomNo,
   formatPropertyPlaceLine,
   propertyListBaseAddress,
+  propertyListPlaceLine,
   formatRoomNoHo,
   restAddressRoomNoHasDongOnly,
   restAddressRoomNoHasHo,
@@ -264,5 +265,21 @@ describe("목록 주소는 지번까지", () => {
     for (const input of ["", "서울 강동구 성내동 101동 202호", "서울 강동구 성내동 행복빌라 101동 202호", "행복빌라 101동 202호"]) {
       assert.equal(propertyListBaseAddress(input), "", input);
     }
+  });
+});
+
+describe("매물 목록 표시 상세 주소", () => {
+  it("지번은 네비 그대로 유지하고 명칭·동호수는 별도 표시", () => {
+    const p = { address: "서울 강동구 암사동 101-54", buildingName: "한빛아파트", roomNo: "103동 1204호" };
+    assert.equal(propertyListBaseAddress(p.address), "서울 강동구 암사동 101-54");
+    assert.equal(propertyListPlaceLine(p), "한빛아파트 · 103동 1204호");
+    assert.equal(propertyListPlaceLine({ ...p, buildingName: "", roomNo: "301" }), "301호");
+    assert.equal(propertyListPlaceLine({ ...p, roomNo: "한빛아파트 103동 1204호" }), "한빛아파트 · 103동 1204호");
+  });
+  it("구조 주소 우선, 미등록 필드는 생성하지 않고 레거시 상세 주소 보존", () => {
+    const unit = { ...defaultUnitAddress(), buildingName: "긴 이름 빌딩", dongMode: "dong" as const, dong: "A", ho: "301", floorKind: "basement" as const };
+    assert.equal(propertyListPlaceLine({ address: "서울 강동구 암사동 101-54", buildingName: "기존", roomNo: "999", unitAddress: unit }), "긴 이름 빌딩 · A동 지하 301호");
+    assert.equal(propertyListPlaceLine({ address: "서울 강동구 암사동 101-54 한빛빌딩 301호" }), "한빛빌딩 301호");
+    assert.equal(propertyListPlaceLine({ address: "서울 강동구 암사동 101-54" }), "");
   });
 });

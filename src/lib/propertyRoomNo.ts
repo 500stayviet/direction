@@ -1,14 +1,20 @@
 import type { PropertyUnitAddress, UnitFloorKind } from "./types";
 
-/** 목록/네비는 지번(또는 도로명 건물번호)까지. 레거시 주소에 붙은 건물명·호실도 제외한다. */
-export function propertyListBaseAddress(address?: string | null): string {
+/** 목록의 지번/도로명 건물번호와 뒤에 붙은 레거시 상세 주소를 분리한다. */
+function propertyListAddressParts(address?: string | null): { base: string; rest: string } {
   const normalized = (address ?? "").trim().replace(/\s+/g, " ");
   // 지역명 + 법정동·도로명 + 지번/건물번호. 숫자로 시작하는 건물동은 지역명으로 읽지 않는다.
   const match = normalized.match(/^((?:(?:서울|[가-힣]+(?:시|도|군|구))\s+)*[가-힣][가-힣0-9·]*(?:동|가|리|읍|면|로|길|구|군))\s*((?:산\s*)?\d+(?:\s*-\s*\d+)?)(?![\d-]|\s*(?:동|호))(?=$|[\s·,]|번지)/);
-  if (!match) return "";
+  if (!match) return { base: "", rest: "" };
   const prefix = match[1].trim();
   const number = match[2].replace(/\s*-\s*/g, "-");
-  return `${prefix} ${number}`;
+  const rest = normalized.slice(match[0].length).replace(/^번지(?=\s|$)/, "").replace(/^[\s·,]+/, "").trim();
+  return { base: `${prefix} ${number}`, rest };
+}
+
+/** 네비 목적지는 지번(또는 도로명 건물번호)까지만 유지한다. */
+export function propertyListBaseAddress(address?: string | null): string {
+  return propertyListAddressParts(address).base;
 }
 
 /** 매물 동·호실 문자열을 건물동 / 호수로 나눈다 */
@@ -160,6 +166,26 @@ export function formatPropertyPlaceLine(p: {
   roomNo?: string;
 }): string {
   return composeRestAddress(p.buildingName, p.roomNo);
+}
+
+/** 내/팀 매물의 별도 건물명·동호수 표시. 구조 주소 우선, 레거시는 저장된 값만 사용한다. */
+export function propertyListPlaceLine(p: {
+  address?: string | null;
+  buildingName?: string;
+  roomNo?: string;
+  unitAddress?: PropertyUnitAddress;
+}): string {
+  if (p.unitAddress) {
+    const unit = { ...defaultUnitAddress(), ...p.unitAddress, buildingName: p.unitAddress.buildingName ?? "" };
+    const parts = composeUnitAddress(unit);
+    return [parts.buildingName, parts.roomNo].filter(Boolean).join(" · ");
+  }
+  const name = (p.buildingName ?? "").trim();
+  const rawRoom = (p.roomNo ?? "").trim();
+  // 레거시 roomNo에 건물명이 함께 있으면 중복 표기하지 않는다.
+  const room = name && rawRoom.startsWith(name) ? rawRoom.slice(name.length).trim() : rawRoom;
+  const line = [name, formatRoomNoHo(room)].filter(Boolean).join(" · ");
+  return line || propertyListAddressParts(p.address).rest;
 }
 
 // ---------------------------------------------------------------------------
