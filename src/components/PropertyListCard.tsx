@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactElement, type ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { PhoneChip } from "@/components/PhoneLink";
 import { PropertyListAddress } from "@/components/PropertyListAddress";
@@ -15,10 +15,10 @@ import { displayRoomType } from "@/lib/constants";
 import {
   formatDepositRent,
   formatMoveInRangeNoYear,
+  getCustomerBudgetListParts,
   getPropertyMoveInLabel,
 } from "@/lib/format";
-import { dealBlockColor } from "@/lib/customerDetailFormat";
-import { propertyListAmount, propertyListFacts, propertyListRegisteredDate } from "@/lib/propertyListPresentation";
+import { dealBlockColor, propertyDetailFacts } from "@/lib/customerDetailFormat";
 import { formatSavedDate } from "@/lib/date";
 import { peekCurrentUser } from "@/lib/auth";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
@@ -167,11 +167,14 @@ export function PropertyListCard({
     const hasNew = !done && newMatchTotal > 0;
     // 윗선 왼쪽은 한 자리 — 새 매칭이 있으면 '새 매칭 N건'만, 없을 때만 회색 '매칭 N'
     const showMatchCount = matchCount !== undefined && !hasNew;
-    const amount = propertyListAmount(p);
+    const budgetParts = getCustomerBudgetListParts({
+      dealType: p.dealType ?? "",
+      deposit: p.deposit,
+      monthlyRent: p.monthlyRent,
+    });
     const viewer = viewerId ?? peekCurrentUser()?.id;
     const listSharer = viewer && p.createdBy === viewer ? "나" : sharer;
-    const listSaved = showSavedDate ? propertyListRegisteredDate(p.createdAt) : "";
-    const showMeta = Boolean(listSaved || listSharer);
+    const showMeta = Boolean(saved || listSharer);
     const roomText = typeLabel && typeLabel !== "-" ? typeLabel : "";
     const rawMoveIn =
       p.moveInVacant || p.moveInDate === "공실"
@@ -181,7 +184,8 @@ export function PropertyListCard({
           : formatMoveInRangeNoYear(p.moveInFrom, p.moveInTo, p.moveInDate);
     const moveInListText = rawMoveIn && rawMoveIn !== "-" ? `입주 ${rawMoveIn}` : "";
     // 입주는 별도 줄로 보이므로 핵심정보에서는 뺀다
-    const facts = propertyListFacts(p);
+    const fullMoveIn = getPropertyMoveInLabel(p);
+    const facts = propertyDetailFacts(p, { includeUnit: false }).filter((f) => f !== fullMoveIn);
     const listContacts = matchPartnerContact ? [] : propertyListPhoneContacts(p);
     const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
     return (
@@ -276,11 +280,28 @@ export function PropertyListCard({
               {!done && badges.some((b) => b.kind === "deadline") ? (
                 <ListCardAlertBadges floating={false} className="mt-1.5" badges={badges.filter((b) => b.kind === "deadline")} />
               ) : null}
-              {amount ? (
-                <p data-testid="property-card-budget" className={[
-                  "mt-auto pt-1 text-right text-[20px] font-extrabold leading-[1.3] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]",
-                  done ? "text-gray-500" : "text-gray-900",
-                ].join(" ")}>{amount}</p>
+              {budgetParts.length > 0 ? (
+                <p
+                  data-testid="property-card-budget"
+                  className={[
+                    "mt-auto pt-1 text-right text-[20px] font-extrabold leading-[1.3] tracking-tight max-[340px]:text-[17px]",
+                    done ? "text-gray-500" : "text-gray-900",
+                  ].join(" ")}
+                >
+                  {budgetParts.map((part, i) => (
+                    <Fragment key={`${part.label}-${i}`}>
+                      {i > 0 ? " " : null}
+                      <span className="inline-block max-w-full break-keep [overflow-wrap:anywhere]">
+                        {part.label ? (
+                          <span className="mr-[3px] text-[0.62em] font-semibold">
+                            {i > 0 ? `/ ${part.label}` : part.label}
+                          </span>
+                        ) : null}
+                        {part.value}
+                      </span>
+                    </Fragment>
+                  ))}
+                </p>
               ) : null}
               {showMeta ? (
                 <>
@@ -289,8 +310,8 @@ export function PropertyListCard({
                   data-testid="property-card-meta"
                   className="mt-auto flex w-full min-w-0 items-center justify-end gap-1 text-[9px] leading-none text-[#6B7280]"
                 >
-                  {listSaved ? <span className="shrink-0">{listSaved}</span> : null}
-                  {listSaved && listSharer ? <span className="shrink-0">·</span> : null}
+                  {saved ? <span className="shrink-0">{saved}</span> : null}
+                  {saved && listSharer ? <span className="shrink-0">·</span> : null}
                   {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
                 </p>
                 </>

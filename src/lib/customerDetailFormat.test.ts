@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts, propertyDetailFacts } from "./customerDetailFormat";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "./propertyListContacts";
-import { propertyListAmount, propertyListFacts, propertyListRegisteredDate } from "./propertyListPresentation";
 import type { ListedProperty } from "./types";
 import type { PublicNetworkProperty } from "./publicNetworkMatch";
 
@@ -72,15 +71,14 @@ test("리스트 원터치 전화: 임차인·임대인 순서, 단일·매매·�
 });
 
 
-test("확정 매물 목록 시안: 금액에 쉼표, 정상 월세 라벨 제거, 핵심 조건만", () => {
-  const p = { roomType: "오피스텔", dealType: "월세", deposit: 2000, monthlyRent: 85, usableArea: 12, roomCount: 1, bathroomCount: 1, maintenanceFee: 10, parkingType: "유", elevator: true } as ListedProperty;
-  assert.equal(propertyListAmount(p), "2,000만 / 85만");
-  assert.equal(propertyListAmount({ ...p, dealType: "전세", deposit: 25000 }), "2억 5,000만");
-  assert.equal(propertyListAmount({ ...p, deposit: 0, monthlyRent: 50 }), "0만 / 50만");
-  assert.equal(propertyListAmount({ ...p, deposit: undefined }), "보증금 미입력 / 85만");
-  assert.deepEqual(propertyListFacts(p), ["12평", "방 1", "화장실 1"]);
-  assert.ok(propertyDetailFacts(p).some((f) => f.startsWith("관리비")));
-  assert.equal(propertyListRegisteredDate("2026-12-12T12:00:00"), "12.12 등록");
+test("목록 정보 복원: 평형·방·화장실·관리비·주차·엘리베이터를 유지하되 호수는 제외", () => {
+  const p = { roomType: "오피스텔", usableArea: 12, roomCount: 1, bathroomCount: 1, maintenanceFee: 10, parkingType: "유", elevator: true } as ListedProperty;
+  const facts = propertyDetailFacts(p, { includeUnit: false });
+  assert.ok(facts.includes("12평"));
+  assert.ok(facts.includes("방 1 · 화장실 1"));
+  assert.ok(facts.includes("관리비 10만"));
+  assert.ok(facts.includes("주차 유"));
+  assert.ok(facts.includes("엘리베이터 유"));
 });
 
 test("번호 누락 재확인은 현재 받은 팀공유 진행건만 허용", () => {
