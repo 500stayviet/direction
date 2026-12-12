@@ -1,12 +1,18 @@
 import type { RoomType } from "@/lib/types";
 
 /** 고객·매물 등록 메모 힌트 */
-export function customerMemoPlaceholder(roomType?: RoomType | string): string {
+export function customerMemoPlaceholder(
+  roomType?: RoomType | string,
+  /** 11: 매매 고객은 주차를 묻지 않으므로 예시에서도 주차 대수를 뺀다 */
+  dealType?: string
+): string {
   switch (roomType) {
     case "상가":
       return "예) 희망업종, 권리금 한도, 시설 등";
     case "사무실":
-      return "예) 희망층, 시설, 희망 주차 대수 등";
+      return dealType === "매매"
+        ? "예) 희망층, 시설 등"
+        : "예) 희망층, 시설, 희망 주차 대수 등";
     case "토지":
       return "예) 매수목적, 경작, 현황, 희망조건";
     case "건물":

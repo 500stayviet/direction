@@ -1,4 +1,5 @@
 import { insuranceDepositOf, needsJeonseInsurance, onlyDigits } from "@/lib/format";
+import { customerAsksParking } from "@/lib/customerParking";
 import { isUnitRoomType, needsRoomBathCounts } from "@/lib/constants";
 import type { BuildingKind, DealType, RoomType } from "@/lib/types";
 
@@ -192,7 +193,8 @@ export function getMissingCustomerFields(
       missing.push("insurance");
     }
   }
-  if (!isLand && !isBuilding) {
+  // 11: 매매 고객은 주차를 묻지 않는다(토지·건물 기존 생략 포함)
+  if (customerAsksParking(input.roomType, input.dealType)) {
     if (input.parkingType !== "유" && input.parkingType !== "무") {
       missing.push("parking");
     }

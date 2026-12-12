@@ -209,9 +209,17 @@ export function applyCustomerDealType(
     monthlyRent: draft.monthlyRent,
     monthlyRentTo: draft.monthlyRentTo,
   });
+  // 11: 매매(주차 미적용) → 임대로 바뀌면 숨겨졌던 값·내부 기본값으로 필수를 통과하지 않게 미선택으로 돌린다
+  const parkingType =
+    prev === "매매" &&
+    next !== "매매" &&
+    !isCustomerLandOrBuilding(draft.roomType)
+      ? ""
+      : draft.parkingType;
   return {
     ...draft,
     dealType: next,
+    parkingType,
     nonOccupancy: next !== "매매" ? false : draft.nonOccupancy,
     insuranceNeeded: needsJeonseInsurance(
       next,

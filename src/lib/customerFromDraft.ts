@@ -12,6 +12,7 @@ import {
   type CustomerFormDraft,
 } from "@/lib/customerFormDraft";
 import { completedPreferredGus } from "@/lib/preferredLocation";
+import { customerAsksParking } from "@/lib/customerParking";
 
 /** 토지·건물은 거래종류가 매매로 고정된다. */
 export function effectiveCustomerDealType(
@@ -55,6 +56,23 @@ export function customerValidationInputFromDraft(
     preferredGus: snap.preferredGus,
     preferredDongs: snap.preferredDongs,
   };
+}
+
+/**
+ * 11: 저장할 주차값. 토지·건물은 기존 내부 기본값 `무`.
+ * 매매는 묻지 않으므로 기존 고객의 유효한 유/무를 보존하고, 신규·미응답은 내부 기본값 `무`.
+ */
+function savedCustomerParking(
+  snap: CustomerFormDraft,
+  savedDealType: DealType | "",
+  initial?: Customer
+): ParkingType {
+  if (snap.roomType === "토지" || snap.roomType === "건물") return "무";
+  if (!customerAsksParking(snap.roomType, savedDealType)) {
+    const prev = initial?.parkingType;
+    return prev === "유" || prev === "무" ? prev : "무";
+  }
+  return snap.parkingType as ParkingType;
 }
 
 /** 검증을 통과한 초안으로 저장용 고객을 만든다. 유형·거래종류가 없으면 null. */
@@ -155,10 +173,7 @@ export function buildCustomerFromDraft(
         : snap.elevatorNeeded === "유" || snap.elevatorNeeded === "무"
           ? snap.elevatorNeeded
           : undefined,
-    parkingType:
-      snap.roomType === "토지" || snap.roomType === "건물"
-        ? "무"
-        : (snap.parkingType as ParkingType),
+    parkingType: savedCustomerParking(snap, savedDealType, initial),
     carType: undefined,
     petAllowed: "무",
     notes: snap.notes.trim(),

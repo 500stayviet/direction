@@ -50,3 +50,50 @@ describe("customerFromDraft", () => {
     assert.equal(c.createdAt, NOW);
   });
 });
+
+describe("11-a 매매 고객 주차 저장", () => {
+  const sale = (roomType: "아파트" | "사무실" | "상가") => ({
+    ...createCustomerFormDraft(),
+    phone: "01012345678",
+    roomType,
+    dealType: "매매" as const,
+    deposit: 50000,
+    depositTo: 50000,
+    depositSingle: true,
+    loanNeeded: "무" as const,
+  });
+  it("신규 매매는 주차를 묻지 않고 내부 기본값 ‘무’로 저장한다", () => {
+    for (const room of ["아파트", "사무실", "상가"] as const) {
+      const d = sale(room);
+      assert.ok(!getMissingCustomerFields(customerValidationInputFromDraft(d)).includes("parking"));
+      const c = buildCustomerFromDraft(d, { now: NOW });
+      assert.equal(c?.parkingType, "무");
+    }
+  });
+  it("기존 매매 고객의 유효한 유/무는 수정·복원 저장에서 보존한다", () => {
+    for (const prev of ["유", "무"] as const) {
+      const initial = buildCustomerFromDraft(sale("아파트"), { now: NOW })!;
+      initial.parkingType = prev;
+      const edited = createCustomerFormDraft(initial);
+      assert.equal(buildCustomerFromDraft(edited, { initial, now: NOW })?.parkingType, prev);
+      const restored = createCustomerFormDraft(initial, { restore: true });
+      assert.equal(
+        buildCustomerFromDraft(restored, { initial, restoreMode: true, now: NOW })?.parkingType,
+        prev
+      );
+    }
+  });
+  it("월세·전세는 선택한 주차값을 그대로 저장한다", () => {
+    const d = {
+      ...createCustomerFormDraft(),
+      phone: "01012345678",
+      roomType: "원룸" as const,
+      dealType: "전세" as const,
+      deposit: 20000,
+      depositTo: 20000,
+      depositSingle: true,
+      parkingType: "유" as const,
+    };
+    assert.equal(buildCustomerFromDraft(d, { now: NOW })?.parkingType, "유");
+  });
+});

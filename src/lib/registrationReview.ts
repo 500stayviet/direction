@@ -1,4 +1,5 @@
 import type { Property, PropertyUnitAddress } from "@/lib/types";
+import { customerAsksParking } from "@/lib/customerParking";
 import type { CustomerFormDraft } from "@/lib/customerFormDraft";
 import {
   effectiveCustomerDealType,
@@ -81,7 +82,8 @@ export function customerConditions(
       specs.push({ id: "insurance", required: true });
     }
   }
-  if (!landOrBuilding) specs.push({ id: "parking", required: true });
+  // 11: 매매 고객은 주차를 묻지 않는다(토지·건물 기존 생략 포함)
+  if (customerAsksParking(roomType, dealType)) specs.push({ id: "parking", required: true });
   if (!land) specs.push({ id: "elevator", required: false });
   return specs;
 }

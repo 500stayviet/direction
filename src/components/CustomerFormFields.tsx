@@ -1,6 +1,7 @@
 "use client";
 
 import { memo } from "react";
+import { customerAsksParking } from "@/lib/customerParking";
 import type { DealType, RoomType } from "@/lib/types";
 import {
   BUILDING_KINDS,
@@ -818,7 +819,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           />
         </div>
       )}
-      {!(roomType === "토지" || roomType === "건물") &&
+      {customerAsksParking(roomType, dealType) &&
         inPart("parking") && (
         <div ref={setFieldRef("parking")}>
           <OptionToggle
@@ -851,7 +852,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
               filledVariant="plain"
               value={notes}
               onChange={(e) => onPatch({ notes: e.target.value })}
-              placeholder={customerMemoPlaceholder(roomType)}
+              placeholder={customerMemoPlaceholder(roomType, dealType)}
             />
           </div>
           <TeamShareFormField

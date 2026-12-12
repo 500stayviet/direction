@@ -1361,3 +1361,41 @@ describe("임대희망일 단일/기간 구분(8-21-3)", () => {
     assert.match(editor, /moveInNegotiable: true,\s+moveInVacant: false/);
   });
 });
+
+describe("11-a 매매 고객 주차 제외", () => {
+  const SALE_TYPES = ["원룸", "투룸", "3룸+", "오피스텔", "아파트", "상가", "사무실"] as const;
+  for (const room of SALE_TYPES) {
+    it(`${room} 매매: 조건 질문·확인 행·필수에서 주차가 빠진다`, () => {
+      const d = draftOf(room, "매매");
+      assert.ok(!customerConditions(room, "매매").some((c) => c.id === "parking"));
+      assert.ok(!visibleCustomerConditions(d).includes("parking"));
+      assert.ok(!customerMissingFields(d).includes("parking"));
+      assert.ok(!customerReviewRows(d).some((r) => r.key === "parking"));
+    });
+  }
+  it("주거 매매는 대출 → 엘리베이터, 상가·사무실 매매는 엘리베이터만", () => {
+    assert.deepEqual(customerConditions("아파트", "매매").map((c) => c.id), ["loan", "elevator"]);
+    assert.deepEqual(customerConditions("상가", "매매").map((c) => c.id), ["elevator"]);
+    assert.deepEqual(customerConditions("사무실", "매매").map((c) => c.id), ["elevator"]);
+  });
+  it("토지는 조건 카드를 거치지 않고 건물은 엘리베이터만(기존 유지)", () => {
+    assert.ok(!ids(customerSteps(draftOf("토지", "매매"))).includes("conditions"));
+    assert.deepEqual(customerConditions("건물", "매매").map((c) => c.id), ["elevator"]);
+  });
+  for (const deal of ["월세", "전세"] as const) {
+    it(`${deal}는 주차가 필수로 남는다`, () => {
+      const d = draftOf("원룸", deal);
+      assert.ok(customerConditions("원룸", deal).some((c) => c.id === "parking" && c.required));
+      assert.ok(customerMissingFields(d).includes("parking"));
+      assert.ok(customerReviewRows(d).some((r) => r.key === "parking"));
+    });
+  }
+  it("거래 미정은 기존처럼 주차를 묻는다", () => {
+    assert.ok(customerConditions("원룸", "").some((c) => c.id === "parking"));
+  });
+  it("매매는 주차 빈 값으로도 진행을 막지 않는다(조건 단계 누락 없음)", () => {
+    const d = { ...draftOf("아파트", "매매"), loanNeeded: "무" as const };
+    const stepFields = stepFieldsOf(customerSteps(d));
+    assert.equal(firstMissingInStep(customerMissingFields(d), stepFields, "conditions") ?? null, null);
+  });
+});

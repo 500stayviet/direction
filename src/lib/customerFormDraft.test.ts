@@ -288,3 +288,22 @@ describe("10-a 신규 등록: 거래종류를 먼저 고른 뒤 토지·건물�
     assert.equal(applyCustomerRoomType(rent, "토지").deposit, 1000);
   });
 });
+
+describe("11-a 거래 전환과 주차", () => {
+  it("매매 → 월세·전세로 바꾸면 주차를 다시 선택하게 미선택으로 돌린다", () => {
+    for (const next of ["월세", "전세"] as const) {
+      const sale = { ...applyCustomerRoomType(createCustomerFormDraft(), "아파트"), dealType: "매매" as const, parkingType: "무" as const };
+      assert.equal(applyCustomerDealType(sale, next).parkingType, "");
+    }
+  });
+  it("임대 → 매매 → 임대 왕복도 재선택이 필요하다", () => {
+    const rent = { ...applyCustomerRoomType(createCustomerFormDraft(), "원룸"), dealType: "월세" as const, parkingType: "유" as const };
+    const toSale = applyCustomerDealType(rent, "매매");
+    assert.equal(applyCustomerDealType(toSale, "전세").parkingType, "");
+  });
+  it("임대끼리 바꾸거나 임대를 유지하면 주차값을 보존한다", () => {
+    const rent = { ...applyCustomerRoomType(createCustomerFormDraft(), "원룸"), dealType: "월세" as const, parkingType: "유" as const };
+    assert.equal(applyCustomerDealType(rent, "전세").parkingType, "유");
+    assert.equal(applyCustomerDealType(rent, "월세").parkingType, "유");
+  });
+});
