@@ -59,6 +59,7 @@ interface CustomerRegistrationFlowProps {
   onExit: () => void;
   /** 페이지 헤더의 뒤로가기 등 외부 이탈 요청. 값이 바뀔 때마다 취소 절차를 연다 */
   cancelRequestNonce?: number;
+  onMethodVisibilityChange?: (visible: boolean) => void;
   submitLabel?: string;
   /** 신규 등록 페이지에서 팀 공유 필드를 숨긴다 (공유 범위는 저장 직전 모달에서 정한다) */
   hideTeamShare?: boolean;
@@ -74,6 +75,7 @@ export function CustomerRegistrationFlow({
   onSubmit,
   onExit,
   cancelRequestNonce = 0,
+  onMethodVisibilityChange,
   submitLabel = "고객등록하기",
   hideTeamShare = false,
 }: CustomerRegistrationFlowProps) {
@@ -361,6 +363,7 @@ export function CustomerRegistrationFlow({
         onRegister={() => void register()}
         onCancelRequest={requestCancel}
         cancelRequestNonce={cancelRequestNonce}
+        onMethodVisibilityChange={onMethodVisibilityChange}
         jumpTo={jumpTo}
         saving={saving}
         registerLabel={submitLabel}

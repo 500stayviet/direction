@@ -35,6 +35,10 @@ interface RegistrationStepperProps {
   validateStep: (stepId: string, silent?: boolean) => string | null;
   /** 현재 보이는 슬라이드가 바뀔 때(확인·시작 화면은 null) 호출한다. 오류 표시 정리용 */
   onStepChange?: (stepId: string | null) => void;
+  /** 입력 방법 선택에서만 기존 헤더 뒤로가기를 보인다. */
+  onMethodVisibilityChange?: (visible: boolean) => void;
+  /** 대화 입력 취소 버튼과 동일한 크기(고객/매물). */
+  cancelButtonClassName?: string;
   /** 첫 슬라이드에서 `이전`으로 입력 방법 화면에 돌아갈 때 초안·검증·재선택 상태를 초기화 */
   onBackToStart?: () => void;
   /** 뒤로가기로 모달을 닫아야 할 때 부모가 자기 모달(취소 확인 등)을 닫는다 */
@@ -73,6 +77,8 @@ export function RegistrationStepper({
   intakeSource,
   validateStep,
   onStepChange,
+  onMethodVisibilityChange,
+  cancelButtonClassName = "!min-h-[52px] !py-0 !text-[15px]",
   onBackToStart,
   onDismissModals,
   onStepConfirmed,
@@ -93,6 +99,10 @@ export function RegistrationStepper({
   const lastReview = useRef(0);
   const goNextRef = useRef<(() => void) | null>(null);
   const phaseStepId = phase.kind === "step" ? phase.id : null;
+  const methodVisible = phase.kind === "method";
+  useEffect(() => {
+    onMethodVisibilityChange?.(methodVisible);
+  }, [methodVisible, onMethodVisibilityChange]);
   const phaseStepMissing =
     phaseStepId !== null && !steps.some((s) => s.id === phaseStepId);
   const stepIds = steps.map((s) => s.id);
@@ -227,7 +237,7 @@ export function RegistrationStepper({
     if (lastCancelNonce.current === cancelRequestNonce) return;
     lastCancelNonce.current = cancelRequestNonce;
     requestCancel();
-    // nonce는 헤더 취소 클릭만 나타낸다(단계·초안 변경과 무관).
+    // nonce는 입력 방법 선택 화면의 헤더 뒤로가기 요청만 나타낸다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cancelRequestNonce]);
 
@@ -236,7 +246,7 @@ export function RegistrationStepper({
       <Button
         variant="secondary"
         fullWidth
-        size="lg"
+        className={cancelButtonClassName}
         onClick={requestCancel}
         disabled={saving}
         data-testid="registration-cancel"

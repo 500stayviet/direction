@@ -27,6 +27,7 @@ import { leaveRegistration } from "@/lib/registrationHistory";
 export default function NewCustomerPage() {
   const router = useRouter();
   const [cancelNonce, setCancelNonce] = useState(0);
+  const [methodVisible, setMethodVisible] = useState(true);
   const [savedOpen, setSavedOpen] = useState(false);
   /** 저장된 공유 상태에 맞는 목록 탭 주소 */
   const [savedHref, setSavedHref] = useState("/customers");
@@ -108,8 +109,7 @@ export default function NewCustomerPage() {
     <main>
       <PageHeader
         title="고객 등록"
-        onBack={goBack}
-        backLabel={USE_STEP_REGISTRATION ? "취소" : undefined}
+        onBack={!USE_STEP_REGISTRATION || methodVisible ? goBack : undefined}
         subtitle="방문 일정과 같은 고객 정보로 등록해요"
         right={
           <DetailHeaderButton tone="form" onClick={() => setFormOpen(true)}>
@@ -122,6 +122,7 @@ export default function NewCustomerPage() {
           onSubmit={handleSubmit}
           onExit={() => leaveRegistration(router, "/customers")}
           cancelRequestNonce={cancelNonce}
+          onMethodVisibilityChange={setMethodVisible}
           submitLabel="고객등록하기"
           hideTeamShare
         />

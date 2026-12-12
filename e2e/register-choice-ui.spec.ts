@@ -279,6 +279,8 @@ for (const path of ["/customers/new", "/properties/new"]) {
       const direct = page.getByRole("button", { name: "직접 입력", exact: true });
       await direct.click();
       await expect(page.getByRole("button", { name: "이전", exact: true })).toBeDisabled();
+      await expect(page.locator("header").getByRole("button", { name: "뒤로" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "취소", exact: true })).toHaveCount(1);
       await page.getByTestId("registration-cancel").click();
       await expect(direct).toBeVisible();
       await expect(page).toHaveURL(new RegExp(path + "$"));
@@ -296,8 +298,10 @@ for (const path of ["/customers/new", "/properties/new"]) {
       await page.goBack();
       await expect(direct).toBeVisible();
       await expect(page).toHaveURL(new RegExp(path + "$"));
+      await expect(page.getByRole("button", { name: "뒤로", exact: true })).toBeVisible();
       await direct.click();
-      await page.getByRole("button", { name: "상단 취소" }).click();
+      await expect(page.locator("header").getByRole("button", { name: "뒤로" })).toHaveCount(0);
+      await page.getByTestId("registration-cancel").click();
       await expect(direct).toBeVisible();
       await expect(page).toHaveURL(new RegExp(path + "$"));
     } finally {

@@ -47,6 +47,7 @@ interface PropertyRegistrationFlowProps {
   onRegister: () => void;
   onExit: () => void;
   cancelRequestNonce?: number;
+  onMethodVisibilityChange?: (visible: boolean) => void;
   saving?: boolean;
   registerLabel?: string;
   /** 구조화 주소(건물명·동·지상/지하·호) 입력 사용 — 신규 매물 페이지에서 활성화 */
@@ -63,6 +64,7 @@ export function PropertyRegistrationFlow({
   onRegister,
   onExit,
   cancelRequestNonce = 0,
+  onMethodVisibilityChange,
   saving = false,
   registerLabel = "매물등록하기",
   structuredAddress = false,
@@ -291,6 +293,8 @@ export function PropertyRegistrationFlow({
         onRegister={register}
         onCancelRequest={requestCancel}
         cancelRequestNonce={cancelRequestNonce}
+        onMethodVisibilityChange={onMethodVisibilityChange}
+        cancelButtonClassName="!min-h-11 !py-0 !text-[14px]"
         jumpTo={jumpTo}
         saving={saving}
         registerLabel={registerLabel}

@@ -37,6 +37,7 @@ import { leaveRegistration } from "@/lib/registrationHistory";
 export default function NewPropertyPage() {
   const router = useRouter();
   const [cancelNonce, setCancelNonce] = useState(0);
+  const [methodVisible, setMethodVisible] = useState(true);
   const [saving, setSaving] = useState(false);
   const { items: listed } = usePropertiesList();
   const [property, setProperty] = useState<PropertyWithUnit>(() => createEmptyProperty());
@@ -176,8 +177,7 @@ export default function NewPropertyPage() {
     <main>
       <PageHeader
         title="매물 등록"
-        onBack={goBack}
-        backLabel={USE_STEP_REGISTRATION ? "취소" : undefined}
+        onBack={!USE_STEP_REGISTRATION || methodVisible ? goBack : undefined}
         subtitle="방문 일정과 같은 매물 정보로 등록해요"
         right={
           <DetailHeaderButton tone="form" onClick={() => setFormOpen(true)}>
@@ -193,6 +193,7 @@ export default function NewPropertyPage() {
           onRegister={registerFromSteps}
           onExit={() => leaveRegistration(router, "/properties")}
           cancelRequestNonce={cancelNonce}
+          onMethodVisibilityChange={setMethodVisible}
           saving={saving}
           structuredAddress
         />
