@@ -9,8 +9,8 @@ import {
   parseTalkLandCategoryField,
   parseTalkBuildingKindField,
   parseTalkRoomBathField,
-  talkShortHwaBathEqualsRoom,
   talkRoomBathExplicitInput,
+  TALK_RB_COUNT_CORE,
   parseTalkRoomTypeField,
   lastTalkMobilePhone,
   consumeYesNoField,
@@ -1333,12 +1333,7 @@ export function roomBathStepNeedsHold(
     const parsed = parseTalkRoomBathField(normalized, partial);
     if (parsed.roomCount && !parsed.bathroomCount) return true;
   }
-  if (!partial.bathroomCount) return true;
-  return talkShortHwaBathEqualsRoom(
-    normalized,
-    partial.roomCount,
-    partial.bathroomCount
-  );
+  return !partial.bathroomCount;
 }
 
 export function roomBathStepReadyToAdvance(
@@ -1347,15 +1342,6 @@ export function roomBathStepReadyToAdvance(
 ): boolean {
   if (!partial.roomCount || !partial.bathroomCount) return false;
   const normalized = normalizeTalkStep(text, "roomBath");
-  if (
-    talkShortHwaBathEqualsRoom(
-      normalized,
-      partial.roomCount,
-      partial.bathroomCount
-    )
-  ) {
-    return false;
-  }
   const parsed = parseTalkRoomBathField(normalized, {
     roomCount: partial.roomCount,
     bathroomCount: partial.bathroomCount,
@@ -1480,10 +1466,10 @@ export function extractTalkStepRemainder(
   }
   if (step === "roomBath" && (partial.roomCount || partial.bathroomCount)) {
     const bathHit =
-      text.match(/화장실\s*[1-8]\s*개?/) ??
-      text.match(/화\s*[1-8]\s*개?/);
+      text.match(new RegExp(`화장실\\s*(?:${TALK_RB_COUNT_CORE})\\s*개?`)) ??
+      text.match(new RegExp(`화\\s*(?:${TALK_RB_COUNT_CORE})\\s*개?`));
     const roomHit =
-      text.match(/방\s*[1-8]\s*개?/) ??
+      text.match(new RegExp(`방\\s*(?:${TALK_RB_COUNT_CORE})\\s*개?`)) ??
       text.match(/(?<!\d)[1-8]\s*룸/);
     let end = 0;
     if (roomHit?.index != null) end = Math.max(end, roomHit.index + roomHit[0].length);
@@ -1936,7 +1922,7 @@ export function parseIntakeStep(
       return { ok: false, partial: {}, display: "" };
     }
     let bathroomCount = bath.bathroomCount;
-    if (bathroomCount == null && /화장실/.test(text)) {
+    if (bathroomCount == null && (/화장실/.test(text) || /화\s*$/.test(text))) {
       bathroomCount = undefined;
     } else if (bathroomCount == null) {
       bathroomCount = prior?.bathroomCount;

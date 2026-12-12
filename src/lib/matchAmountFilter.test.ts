@@ -15,6 +15,7 @@ import {
   findMatchingProperties,
   propertyFilterBasis,
   propertyMatchesCustomer,
+  scorePropertyForCustomer,
 } from "./matchCustomerProperty.ts";
 import { parseRemoteUiPrefs } from "./userUiPrefs.ts";
 import {
@@ -89,6 +90,37 @@ describe("autoAmountRange", () => {
     assert.ok(isAmountInRange(12000, r));
     assert.equal(isAmountInRange(7999, r), false);
     assert.equal(isAmountInRange(12001, r), false);
+  });
+});
+
+describe("원룸·방 1개 오피스텔 동급 매칭", () => {
+  it("양방향 상세·알림 후보에 포함되고 유형 차이로 감점하지 않는다", () => {
+    const studioC = cust("c");
+    const studioP = prop("p");
+    const officeC = cust("c", { roomType: "오피스텔", roomCount: 1 });
+    const officeP = prop("p", { roomType: "오피스텔", roomCount: 1 });
+    for (const [c, p] of [[studioC, officeP], [officeC, studioP]] as const) {
+      assert.equal(propertyMatchesCustomer(c, p), true);
+      assert.equal(findMatchingProperties(c, [p]).length, 1);
+      assert.equal(findMatchingCustomers(p, [c]).length, 1);
+      assert.equal(groupedMatchesForCustomer(c, [p], "u1").own.length, 1);
+      assert.equal(groupedMatchesForProperty(p, [c], "u1").own.length, 1);
+      assert.ok(computeMatchPairKeys({ customers: [c], properties: [p], userId: "u1" }).ownKeys.includes(`${c.id}::${p.id}`));
+      assert.equal(scorePropertyForCustomer(c, p), scorePropertyForCustomer(studioC, studioP));
+    }
+  });
+  it("방 2개 이상·미입력 오피스텔은 원룸으로 추정하지 않는다", () => {
+    for (const roomCount of [undefined, 0, 2, 3]) {
+      assert.equal(propertyMatchesCustomer(cust("c"), prop("p", { roomType: "오피스텔", roomCount })), false);
+      assert.equal(propertyMatchesCustomer(cust("c", { roomType: "오피스텔", roomCount }), prop("p")), false);
+    }
+    assert.equal(propertyMatchesCustomer(cust("c", { roomType: "투룸" }), prop("p", { roomType: "오피스텔", roomCount: 2 })), false);
+  });
+  it("금액·거래종류·필수 조건은 여전히 적용한다", () => {
+    const office = { roomType: "오피스텔" as const, roomCount: 1 };
+    assert.equal(propertyMatchesCustomer(cust("c"), prop("p", { ...office, deposit: 50000 })), false);
+    assert.equal(propertyMatchesCustomer(cust("c"), prop("p", { ...office, dealType: "매매" })), false);
+    assert.equal(propertyMatchesCustomer(cust("c", { elevatorNeeded: "유" }), prop("p", { ...office, elevator: false })), false);
   });
 });
 

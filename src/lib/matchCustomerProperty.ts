@@ -156,6 +156,14 @@ function isVillaLike(
   return type === "원룸" || type === "투룸" || type === "3룸+";
 }
 
+/** 매칭만 원룸과 방 1개 오피스텔을 동급 처리한다. 저장/표시 유형은 유지한다. */
+function isStudioOfficetelPair(customer: Customer, property: ListedProperty): boolean {
+  const cType = normalizeRoomType(customer.roomType) ?? customer.roomType;
+  const pType = normalizeRoomType(property.roomType) ?? property.roomType;
+  return (cType === "원룸" && pType === "오피스텔" && property.roomCount === 1) ||
+    (pType === "원룸" && cType === "오피스텔" && customer.roomCount === 1);
+}
+
 function roomTypesCompatible(
   customer: Customer,
   property: ListedProperty
@@ -163,6 +171,7 @@ function roomTypesCompatible(
   const cType = normalizeRoomType(customer.roomType) ?? customer.roomType;
   const pType = normalizeRoomType(property.roomType) ?? property.roomType;
   if (!cType || !pType) return true;
+  if (isStudioOfficetelPair(customer, property)) return true;
 
   if (cType === "건물" && customer.buildingKind && property.buildingKind) {
     const cKind = normalizeBuildingKind(customer.buildingKind);
@@ -615,11 +624,11 @@ function amountScore(customer: Customer, property: ListedProperty): number {
 function roomTypePreferenceScore(customer: Customer, property: ListedProperty): number {
   const cType = normalizeRoomType(customer.roomType) ?? customer.roomType;
   const pType = normalizeRoomType(property.roomType) ?? property.roomType;
-  if (!cType || !pType || cType === pType) return 1.0;
+  if (!cType || !pType || cType === pType || isStudioOfficetelPair(customer, property)) return 1.0;
 
   // 고객이 원룸·투룸·3룸+ 희망
   if (cType === "원룸" || cType === "투룸" || cType === "3룸+") {
-    if (pType === "오피스텔") return 0.6; // 감안 가능 확률 50~60%
+    if (pType === "오피스텔") return 0.6; // 동급 원룸 조합은 위에서 최고점 처리
     if (pType === "아파트") return 0.5;   // 가격이 월등히 높아 금액에서 이미 걸림
     return 0.7; // 동일 빌라류 간(원룸↔투룸 등): 방수 필터에서 이미 처리됐으므로 중립
   }

@@ -1419,6 +1419,46 @@ describe("intakeSteps", () => {
     assert.equal(hoAfterDong.commits[0]?.partial.roomNo, "302호");
   });
 
+  it("방·화장실이 같은 수여도 숫자·한글·붙여쓰기를 모두 정상 인식한다", () => {
+    for (const kind of ["customer", "property"] as const) {
+      for (const [text, count] of [
+        ["방1 화1", 1], ["방1화1", 1], ["방 하나 화 하나", 1],
+        ["방하나 화하나", 1], ["방1개화1개", 1], ["방일화일", 1],
+        ["방 두개 화 두개", 2], ["방3화3", 3], ["방 하나 화장실 하나", 1],
+      ] as const) {
+        const result = parseIntakeStep(text, "roomBath", kind, { roomType: "오피스텔", options: [] });
+        assert.equal(result.partial.roomCount, count, text);
+        assert.equal(result.partial.bathroomCount, count, text);
+        assert.equal(result.display, `방 ${count}개 · 화장실 ${count}개`, text);
+        assert.equal(roomBathStepReadyToAdvance(text, result.partial), true, text);
+        assert.equal(roomBathStepNeedsHold(result.partial, text), false, text);
+        assert.equal(formatTalkRoomBathLivePreview(text), result.display, text);
+      }
+      for (const text of ["화1", "화하나", "화 하나", "화장실 하나", "하나"]) {
+        const result = parseIntakeStep(text, "roomBath", kind, { roomType: "오피스텔", roomCount: 1, options: [] });
+        assert.equal(result.partial.bathroomCount, 1, text);
+        assert.equal(roomBathStepReadyToAdvance(text, result.partial), true, text);
+      }
+      for (const text of ["방1", "방1 화", "방하나 화", "방1 화장실"]) {
+        const result = parseIntakeStep(text, "roomBath", kind);
+        assert.equal(result.partial.roomCount, 1, text);
+        assert.equal(result.partial.bathroomCount, undefined, text);
+        assert.equal(roomBathStepReadyToAdvance(text, result.partial), false, text);
+      }
+    }
+    for (const text of ["오피스텔 방1 화1 12평", "오피스텔 방하나 화하나 12평", "오피스텔 방1 화하나 12평"]) {
+      const chain = parseIntakeStepChain(text, 0, "property", {});
+      assert.equal(chain.commits[0]?.partial.roomType, "오피스텔", text);
+      assert.equal(chain.commits[1]?.partial.roomCount, 1, text);
+      assert.equal(chain.commits[1]?.partial.bathroomCount, 1, text);
+      assert.equal(chain.commits[2]?.partial.usableArea, 12, text);
+    }
+    const interrupted = parseIntakeStep("방1 화", "roomBath", "property", { roomCount: 1, bathroomCount: 2, options: [] });
+    assert.equal(interrupted.partial.bathroomCount, undefined);
+    assert.equal(parseIntakeStep("방1화1", "roomBath", "property", {roomType: "3룸+", options: []}).ok, false);
+    assert.equal(parseIntakeStep("방1화1", "roomBath", "property", {roomType: "투룸", options: []}).partial.roomCount, 2);
+  });
+
   it("아파트는 유형 다음 칸에서 방·화를 받는다", () => {
     const room = parseIntakeStep("아파트", "roomType", "property");
     assert.equal(room.partial.roomType, "아파트");
@@ -1436,7 +1476,7 @@ describe("intakeSteps", () => {
     assert.equal(gluedFull.partial.bathroomCount, 1);
     assert.equal(
       formatTalkRoomBathLivePreview("방3개 화3개"),
-      "방 3개"
+      "방 3개 · 화장실 3개"
     );
     assert.equal(
       formatTalkRoomBathLivePreview("방3개 화장실1개"),
@@ -1458,10 +1498,10 @@ describe("intakeSteps", () => {
     assert.equal(short.partial.roomCount, 3);
     assert.equal(short.partial.bathroomCount, 1);
     assert.equal(short.display, "방 3개 · 화장실 1개");
-    const sttDup = parseIntakeStep("방3개 화3개", "roomBath", "property");
-    assert.equal(sttDup.partial.roomCount, 3);
-    assert.equal(sttDup.partial.bathroomCount, undefined);
-    assert.equal(sttDup.display, "방 3개");
+    const equalCounts = parseIntakeStep("방3개 화3개", "roomBath", "property");
+    assert.equal(equalCounts.partial.roomCount, 3);
+    assert.equal(equalCounts.partial.bathroomCount, 3);
+    assert.equal(equalCounts.display, "방 3개 · 화장실 3개");
     const explicitBath3 = parseIntakeStep(
       "방3개 화장실3개",
       "roomBath",
@@ -1476,9 +1516,9 @@ describe("intakeSteps", () => {
     assert.equal(
       roomBathStepReadyToAdvance("방3개 화3개", {
         roomCount: 3,
-        bathroomCount: undefined,
+        bathroomCount: 3,
       }),
-      false
+      true
     );
     assert.equal(
       roomBathStepReadyToAdvance("방3개 화장실1개", {

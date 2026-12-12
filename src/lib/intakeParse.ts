@@ -265,7 +265,7 @@ export function parseTalkRoomTypeField(text: string): {
 
 const TALK_RB_COUNT =
   "([1-8]|하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉|일|이|삼|사|오|육|륙|칠|팔)";
-const TALK_RB_COUNT_CORE =
+export const TALK_RB_COUNT_CORE =
   "[1-8]|하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉|일|이|삼|사|오|육|륙|칠|팔";
 
 function parseTalkCount1to8(token: string): number | undefined {
@@ -307,29 +307,6 @@ function countFromTalkMatch(m: RegExpMatchArray): number | undefined {
     if (n != null) return n;
   }
   return undefined;
-}
-
-/** STT가 「화장실1」 대신 「화3」처럼 방 개수를 복사한 짧은 화인지 (화장실 전체는 제외) */
-export function talkShortHwaBathEqualsRoom(
-  text: string,
-  roomCount?: number,
-  bathroomCount?: number
-): boolean {
-  if (
-    roomCount == null ||
-    bathroomCount == null ||
-    roomCount !== bathroomCount
-  ) {
-    return false;
-  }
-  if (/화장실/.test(text)) return false;
-  return (
-    new RegExp(
-      `방\\s*${TALK_RB_COUNT}\\s*개?\\s*화(?!장실)\\s*${TALK_RB_COUNT}`
-    ).test(text) ||
-    new RegExp(`화(?!장실)\\s*${TALK_RB_COUNT}\\s*개?`).test(text) ||
-    new RegExp(`${TALK_RB_COUNT}\\s*개?\\s*화(?!장실)`).test(text)
-  );
 }
 
 function isTalkRoomCountBeforeToilet(
@@ -382,11 +359,12 @@ function parseTalkBathroomCount(text: string): number | undefined {
     return parseTalkCount1to8(roomHwa[2] ?? "");
   }
 
-  const shortHwa =
-    text.match(new RegExp(`화(?!장실)\\s*${TALK_RB_COUNT}\\s*개?`)) ??
-    text.match(new RegExp(`${TALK_RB_COUNT}\\s*개?\\s*화(?!장실)`));
-  if (shortHwa) {
-    return countFromTalkMatch(shortHwa);
+  const shortHwa = text.match(new RegExp(`화(?!장실)\\s*${TALK_RB_COUNT}\\s*개?`));
+  if (shortHwa) return countFromTalkMatch(shortHwa);
+  const beforeHwa = text.match(new RegExp(`${TALK_RB_COUNT}\\s*개?\\s*화(?!장실)`));
+  // "방1 화"는 아직 화장실 숫자가 없는 중간 발화다.
+  if (beforeHwa?.index != null && !isTalkRoomCountBeforeToilet(text, beforeHwa.index)) {
+    return countFromTalkMatch(beforeHwa);
   }
 
   if (/화장실/.test(text)) {
@@ -439,9 +417,6 @@ export function parseTalkRoomBathField(
   if (compact) {
     const roomCount = parseTalkCount1to8(compact[1] ?? "");
     const bathroomCount = parseTalkCount1to8(compact[2] ?? "");
-    if (talkShortHwaBathEqualsRoom(normalized, roomCount, bathroomCount)) {
-      return { roomCount, bathroomCount: undefined };
-    }
     return { roomCount, bathroomCount };
   }
 
@@ -470,14 +445,10 @@ export function parseTalkRoomBathField(
   }
 
   roomCount = roomCount ?? prior?.roomCount;
-  if (bathroomCount == null && /화장실/.test(normalized)) {
+  if (bathroomCount == null && (/화장실/.test(normalized) || /화\s*$/.test(normalized))) {
     bathroomCount = undefined;
   } else if (bathroomCount == null) {
     bathroomCount = prior?.bathroomCount;
-  }
-
-  if (talkShortHwaBathEqualsRoom(normalized, roomCount, bathroomCount)) {
-    bathroomCount = undefined;
   }
 
   if (roomCount || bathroomCount) {
@@ -502,7 +473,7 @@ export function talkRoomBathExplicitInput(text: string): boolean {
   ) {
     return true;
   }
-  if (/화\s*[1-8일이삼사오육칠팔]|화[1-8]/.test(t)) return true;
+  if (new RegExp(`화(?!장실)\\s*${TALK_RB_COUNT}\\s*개?`).test(t)) return true;
   return new RegExp(`^(?:${TALK_RB_COUNT_CORE})\\s*개?$`).test(
     t.replace(/\s+/g, "")
   );
