@@ -79,6 +79,8 @@ test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러
     await primary.click();
     await expect(primary).toHaveText("정지");
     await emitTalkStep(page, "홍길동 010 1234 5678");
+    await expect(primary).toHaveText("다시 말하기");
+    await expect(page.getByTestId("intake-talk-complete-guide")).toContainText("수정할 내용이 없으면 ‘다음’을 누르세요.");
     // 최종 인식 뒤 2초를 넘겨 기다려도 같은 카드에 머문다
     await page.waitForTimeout(2_500);
     await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
@@ -153,6 +155,8 @@ test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러
     await next.click();
     await expect(page.getByTestId("intake-talk-card-conditions")).toBeVisible();
     await emitTalkStep(page, "대출필요 엘베필요");
+    await expect(page.getByTestId("intake-talk-complete-guide")).toHaveCount(0);
+    await expect(primary).toHaveText("정지");
     const flags = page.getByTestId("intake-talk-row-flags");
     await expect(flags).toContainText("대출필요");
     await expect(flags).not.toContainText("엘베필요");
@@ -165,6 +169,8 @@ test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러
     await emitTalkStep(page, "주차 필요 보증보험 불필요");
     await expect(flags).toContainText("주차필요");
     await expect(flags).toContainText("대출필요");
+    await expect(primary).toHaveText("다시 말하기");
+    await expect(page.getByTestId("intake-talk-complete-guide")).toBeVisible();
     await next.click();
     await expect(page.getByTestId("intake-talk-card-memo")).toBeVisible();
     await expect(page.getByTestId("intake-talk-row-notes")).toContainText("추가내용");

@@ -207,6 +207,8 @@ export function IntakeTalkModal({
   );
   const [stepLive, setStepLive] = useState("");
   const [listening, setListening] = useState(false);
+  const [openRangePending, setOpenRangePending] = useState(false);
+  const openRangePendingRef = useRef(false);
   const [talkStarted, setTalkStarted] = useState(false);
   const [showTalkEnded, setShowTalkEnded] = useState(false);
   const [showSilenceStop, setShowSilenceStop] = useState(false);
@@ -339,6 +341,8 @@ export function IntakeTalkModal({
   }, [activeIndex, clearStepSpeechBuffer, resetStepSpeech]);
 
   const resetWizard = useCallback(() => {
+    openRangePendingRef.current = false;
+    setOpenRangePending(false);
     setActiveIndex(0);
     setSteps({});
     setTalkStarted(false);
@@ -372,10 +376,39 @@ export function IntakeTalkModal({
 
   const scheduleFieldHoldAdvance = useCallback(() => {
     clearFieldHoldTimer();
-    if (waitForNext) return;
     if (!listeningRef.current) return;
     const idx = activeIndexRef.current;
     const key = guide[idx]?.key;
+    if (waitForNext) {
+      // 자유 응답·단일 날짜는 짧게 이어 말할 여유를 주고 확정값이 있으면 정지한다.
+      // 명시적인 '부터' 범위 또는 미입력 필수 질문은 계속 듣는다.
+      if (!key || openRangePendingRef.current ||
+          !["location", "dates", "restAddress", "roomBath", "notes"].includes(key)) return;
+      const row = stepsRef.current[key];
+      if (key === "notes") {
+        if (!notesDraftRef.current.trim()) return;
+      } else {
+        if (!row?.display || !guideStepComplete(key, row, stepsRef.current, kind)) return;
+        if (key === "location" && kind === "property" && locationStepNeedsHold(row.partial, kind)) return;
+        if (key === "roomBath" && roomBathStepNeedsHold(row.partial)) return;
+        if (cardMode) {
+          const cardId = customerTalkCardOfVoiceKey(key);
+          if (!cardId || customerTalkCardMissing(stepPartialsFromRecords(stepsRef.current), cardId).length > 0) return;
+        }
+      }
+      const holdMs = key === "restAddress" ? talkRestAddressHoldMs(row?.partial) : TALK_FIELD_HOLD_MS;
+      fieldHoldTimerRef.current = setTimeout(() => {
+        fieldHoldTimerRef.current = null;
+        if (!listeningRef.current || guide[activeIndexRef.current]?.key !== key || openRangePendingRef.current) return;
+        if (stepLiveRef.current.trim()) {
+          scheduleFieldHoldRef.current();
+          return;
+        }
+        if (key === "notes") commitNotesRef.current();
+        haltRef.current();
+      }, holdMs);
+      return;
+    }
     if (!talkStepUsesFieldHold(key)) return;
     if (key === "notes") {
       if (!notesDraftRef.current.trim()) return;
@@ -471,7 +504,7 @@ export function IntakeTalkModal({
       activeIndexRef.current = next;
       setActiveIndex(next);
     }, holdMs);
-  }, [clearFieldHoldTimer, guide, kind, waitForNext]);
+  }, [clearFieldHoldTimer, guide, kind, waitForNext, cardMode]);
 
   useEffect(() => {
     scheduleFieldHoldRef.current = scheduleFieldHoldAdvance;
@@ -485,8 +518,8 @@ export function IntakeTalkModal({
   const landSeenRef = useRef(false);
 
   /**
-   * 12-a: 신규 고객 카드는 인식 뒤 자동으로 넘기지 않는다. 마지막으로 확정된 칸에 머물러
-   * 이어지는 발화로 같은 카드를 보완하게 하고, 무음 정지·`다음`으로만 끝낸다.
+   * 신규 고객 카드는 인식 뒤 자동으로 넘기지 않는다.
+   * 마지막으로 확정된 칸에 머무르고, 완료된 카드는 마이크를 정지한다.
    * 확정된 칸이 있으면 true.
    */
   const stayOnCard = useCallback(
@@ -537,6 +570,12 @@ export function IntakeTalkModal({
       stepsRef.current = nextSteps;
       setSteps(nextSteps);
       const fromKey = guide[fromIndex]?.key;
+      if (lastText !== undefined) {
+        const pending = (fromKey === "dates" || fromKey === "money") &&
+          /(부터|에서|[~～-])\s*$/.test(lastText.trim());
+        openRangePendingRef.current = pending;
+        setOpenRangePending(pending);
+      }
       const resolvedRoom = nextSteps.roomType?.partial?.roomType;
       const resolvedDeal =
         resolvedRoom === "토지" || resolvedRoom === "건물"
@@ -566,6 +605,7 @@ export function IntakeTalkModal({
       if (
         waitForNext &&
         anchorKey &&
+        !openRangePendingRef.current &&
         talkCardRecognitionDone(kind, anchorKey, nextSteps)
       ) {
         if (cardMode) {
@@ -592,16 +632,16 @@ export function IntakeTalkModal({
             }
           }
         }
-        if (cardMode && stayOnCard(nextSteps, anchorKey, committedKeys, lastText)) {
-          return;
-        }
-        // 현재 카드의 값이 모두 확정됐다. 인식을 멈추고 값을 보여주며 `다음`을 기다린다.
+        if (cardMode) stayOnCard(nextSteps, anchorKey, committedKeys, lastText);
+        // 현재 카드의 값이 모두 확정됐다. 자동 이동 없이 마이크를 정지하고 다음 안내를 보여준다.
         clearFieldHoldTimer();
+        clearStepSpeechBuffer();
         haltRef.current();
         return;
       }
       // 지역·단일 날짜처럼 인식 완료 조건이 없는 카드도 같은 카드에 머문다.
       if (cardMode && stayOnCard(nextSteps, anchorKey, committedKeys, lastText)) {
+        scheduleFieldHoldAdvance();
         return;
       }
       if (nextIndex === fromIndex) {
@@ -681,12 +721,8 @@ export function IntakeTalkModal({
         if (next.draft === base && !next.draft) return false;
         heardCommittedRef.current = true;
         setNotesDraftBoth(next.draft);
-        if (cardMode) {
-          // 12-a: 메모도 자동으로 확인 화면을 열지 않는다(무음 정지·`입력 내용 확인`으로 확정)
-          clearFieldHoldTimer();
-        } else {
-          scheduleFieldHoldAdvance();
-        }
+        // 짧은 무음 뒤 음성만 정지한다. 확인 화면은 사용자가 누를 때만 연다.
+        scheduleFieldHoldAdvance();
         return true;
       }
 
@@ -894,7 +930,6 @@ export function IntakeTalkModal({
       clearStepSpeechBuffer,
       kind,
       guide,
-      clearFieldHoldTimer,
       scheduleFieldHoldAdvance,
       setNotesDraftBoth,
     ]
@@ -913,6 +948,7 @@ export function IntakeTalkModal({
         i < results.length;
         i += 1
       ) {
+        if (waitForNext && !listeningRef.current) break;
         const row = results[i];
         if (!row?.isFinal) continue;
         const piece = (row[0]?.transcript ?? "").replace(/\s+/g, " ").trim();
@@ -925,7 +961,7 @@ export function IntakeTalkModal({
         }
       }
     },
-    []
+    [waitForNext]
   );
 
   const processLivePartialStep = useCallback(
@@ -1057,6 +1093,7 @@ export function IntakeTalkModal({
     clearIdleTimer();
     clearFieldHoldTimer();
     processedResultIndexRef.current = 0;
+    stepLiveRef.current = "";
     resetStepSpeech();
   }, [
     clearIdleTimer,
@@ -1110,6 +1147,7 @@ export function IntakeTalkModal({
         scheduleFieldHoldAdvance();
       }
       processNewFinalResults(ev.results);
+      if (waitForNext && !listeningRef.current) return;
       const key = guide[activeIndexRef.current]?.key;
       if (key === "location" || key === "restAddress" || key === "roomBath") {
         const composed = composeTalkText(
@@ -1309,6 +1347,8 @@ export function IntakeTalkModal({
   }, [startFreshRecognition]);
 
   const startListening = (preserveCurrent = false) => {
+    openRangePendingRef.current = false;
+    setOpenRangePending(false);
     const key = guide[activeIndexRef.current]?.key;
     if (key && !preserveCurrent) clearStep(key);
     setError("");
@@ -1428,6 +1468,11 @@ export function IntakeTalkModal({
   const isLastCard = talkCards
     ? activeCardIndex >= talkCards.length - 1
     : activeIndex >= guide.length - 1;
+  const currentCardReady = waitForNext && !listening && !error && !openRangePending && currentRowFilled &&
+    (activeCard
+      ? customerTalkCardMissing(stepPartialsFromRecords(steps), activeCard.id).length === 0
+      : Boolean(currentKey && guideStepComplete(currentKey, steps[currentKey], steps, kind) &&
+        !(currentKey === "location" && kind === "property" && locationStepNeedsHold(steps.location?.partial, kind))));
   const primaryKind: TalkPrimaryKind = waitForNext
     ? listening
       ? "stop"
@@ -1506,6 +1551,8 @@ export function IntakeTalkModal({
   const goPrevious = () => {
     clearFieldHoldTimer();
     if (waitForNext) settleTake();
+    openRangePendingRef.current = false;
+    setOpenRangePending(false);
     if (talkCards) {
       const prev = talkCards[Math.max(0, activeCardIndex - 1)];
       const firstKey = prev?.voiceKeys[0];
@@ -1532,6 +1579,8 @@ export function IntakeTalkModal({
     const moveTo = (key: IntakeStepKey, autoListen: boolean) => {
       const idx = guide.findIndex((line) => line.key === key);
       if (idx < 0) return;
+      openRangePendingRef.current = false;
+      setOpenRangePending(false);
       activeIndexRef.current = idx;
       activeKeyRef.current = key;
       setActiveIndex(idx);
@@ -1705,7 +1754,15 @@ export function IntakeTalkModal({
     cardMode ? cardNavButtonClass(disabled) : navStepButtonClass(disabled);
   const controls = (
         <div className="space-y-1.5">
-          {listening ? (
+          {currentCardReady ? (
+            <p
+              className="min-h-[1.125rem] text-center text-[13px] font-semibold leading-snug text-gray-700"
+              role="status"
+              data-testid="intake-talk-complete-guide"
+            >
+              입력 완료! 수정할 내용이 없으면 ‘{isLastCard ? "입력 내용 확인" : "다음"}’을 누르세요.
+            </p>
+          ) : listening ? (
             <p
               className="flex min-h-[1.125rem] items-center justify-center gap-2 break-words text-[13px] font-medium text-gray-400"
               role="status"
