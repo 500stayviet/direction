@@ -38,8 +38,9 @@ test("내가 숨긴 팀 공유 매물은 내 고객의 매칭 총수·상세에�
     await pair.memberPage.goto("/customers");
     const card = pair.memberPage.locator(`#list-customer-${customerId}`);
     await expect(card).toBeVisible({ timeout: 30_000 });
+    // 윗선 왼쪽은 한 자리 — 새 매칭이면 '새 매칭 N건', 아니면 '매칭 N'
     await expect(
-      card.getByTestId("customer-card-match-count")
+      card.getByTestId("customer-card-match-count").or(card.getByTestId("customer-card-new"))
     ).toBeVisible({ timeout: 40_000 });
 
     // 멤버가 그 매물을 내 목록에서 숨긴다(상세의 삭제 = 내 목록 숨김)

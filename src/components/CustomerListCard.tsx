@@ -221,7 +221,8 @@ export function CustomerListCard({
     }, 0);
     const hasNew = !done && newMatchTotal > 0;
     const phone = c.phone?.trim() ?? "";
-    const showMatchCount = matchCount !== undefined;
+    // 윗선 왼쪽은 한 자리 — 새 매칭이 있으면 '새 매칭 N건'만, 없을 때만 회색 '매칭 N'
+    const showMatchCount = matchCount !== undefined && !hasNew;
     const budgetParts = getCustomerBudgetListParts(c);
     // 등록자: 내가 등록한 카드는 이름 대신 '나', 팀원 카드는 기존 '공유자 이름'
     const viewer = viewerId ?? peekCurrentUser()?.id;

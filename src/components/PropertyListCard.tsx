@@ -149,14 +149,15 @@ export function PropertyListCard({
       : "";
 
   if (variant === "list" && !customCard) {
-    // 새 매칭 알림(주황)과 별개로, 확정된 유효 매칭 총수(회색)를 윗선 왼쪽에 둔다
+    // 윗선 왼쪽 한 자리: 새 매칭 알림(주황)이 있으면 그것만, 없으면 확정된 유효 매칭 총수(회색)
     const newMatchTotal = badges.reduce((sum, b) => {
       if (b.kind !== "match" && b.kind !== "newMatch") return sum;
       const n = Number(b.label.match(/\d+/)?.[0] ?? "1");
       return sum + (Number.isFinite(n) && n > 0 ? n : 1);
     }, 0);
     const hasNew = !done && newMatchTotal > 0;
-    const showMatchCount = matchCount !== undefined;
+    // 윗선 왼쪽은 한 자리 — 새 매칭이 있으면 '새 매칭 N건'만, 없을 때만 회색 '매칭 N'
+    const showMatchCount = matchCount !== undefined && !hasNew;
     const budgetParts = getCustomerBudgetListParts({
       dealType: p.dealType ?? "",
       deposit: p.deposit,

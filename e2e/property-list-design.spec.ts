@@ -57,8 +57,10 @@ for (const width of [320, 430]) {
       const moveIn = card.getByTestId("property-card-move-in");
       if ((await moveIn.count()) > 0) await expect(moveIn).not.toContainText("년");
 
-      // 총수는 확정되면 '매칭 N'으로 보인다
-      await expect(card.getByTestId("property-card-match-count")).toHaveText(/^매칭 \d+$/, { timeout: 30_000 });
+      // 총수는 확정되면 '매칭 N'(새 매칭이 있으면 '새 매칭 N건' 하나만)으로 보인다
+      await expect(
+        card.getByTestId("property-card-match-count").or(card.getByTestId("property-card-new"))
+      ).toHaveText(/^(새 )?매칭 \d+건?$/, { timeout: 30_000 });
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
