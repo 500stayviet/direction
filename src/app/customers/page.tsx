@@ -407,8 +407,12 @@ function CustomerListPageInner() {
           aria-label="고객 검색"
           className="min-h-[44px] rounded-[10px] border-sky-300 bg-white px-4 shadow-none"
         />
-        <DealTypeFilter value={dealFilter} counts={dealCounts} onChange={setDealFilter} />
-        <CustomerShareFilter value={shareView} counts={counts} onChange={setShareView} />
+        <div className="flex items-start gap-1.5">
+          <DealTypeFilter value={dealFilter} counts={dealCounts} onChange={setDealFilter} />
+          <div className="min-w-0 flex-1">
+            <CustomerShareFilter value={shareView} counts={counts} onChange={setShareView} />
+          </div>
+        </div>
 
         {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
         {loading ? (
