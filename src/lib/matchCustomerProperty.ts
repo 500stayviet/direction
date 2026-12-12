@@ -1,4 +1,5 @@
 import { normalizeRoomType, normalizeBuildingKind } from "@/lib/constants";
+import { customerParkingMatters } from "@/lib/customerParking";
 import { insuranceDepositOf, isInsuranceJoined, needsJeonseInsurance, needsLoanFlag, resolveCustomerLoanNeeded } from "@/lib/format";
 import {
   autoAmountRange,
@@ -279,7 +280,8 @@ export function propertyMatchesCustomer(
   if (!moveInPeriodsOverlap(customer, property)) return false;
   if (needsLoanFlag(customer.roomType) && !wantsYesFits(resolveCustomerLoanNeeded(customer), property.loanAvailable)) return false;
   if (needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo)) && !wantsYesFits(customer.insuranceNeeded, isInsuranceJoined(property.insuranceType) ? "유" : property.insuranceType)) return false;
-  if (!wantsYesFits(customer.parkingType, property.parkingType)) return false;
+  // 11-c: 매매 고객은 주차를 묻지 않으므로 과거 주차값도 후보 판정에 쓰지 않는다
+  if (customerParkingMatters(customer) && !wantsYesFits(customer.parkingType, property.parkingType)) return false;
   if (!wantsYesFits(customer.elevatorNeeded, property.elevator)) return false;
   return true;
 }
@@ -470,6 +472,8 @@ function elevatorScore(customer: Customer, property: ListedProperty): number {
  * 고객이 무/미입력: 중립
  */
 function parkingScore(customer: Customer, property: ListedProperty): number {
+  // 11-c: 매매 고객은 기존 무요구와 같은 중립값
+  if (!customerParkingMatters(customer)) return 0.5;
   if (customer.parkingType !== "유") return 0.5;
   if (property.parkingType === "유") return 1.0;
   if (property.parkingType === "무") return 0.05;

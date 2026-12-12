@@ -1081,3 +1081,42 @@ describe("외부 매칭 알림 스냅샷(8-8)", () => {
     await assert.rejects(() => loadNetworkAlertPairs(admin, ME));
   });
 });
+
+describe("11-c 매매 고객 주차 — 공개값·양방향", () => {
+  const saleCustomer = (parkingType: "유" | "무") =>
+    customer({ id: `cs-${parkingType}`, dealType: "매매", roomType: "아파트", deposit: 30000, parkingType });
+  const saleProperty = (over: Partial<ListedProperty> = {}) =>
+    property({ id: "ps", dealType: "매매", roomType: "아파트", deposit: 30000, ...over });
+
+  it("매매 고객의 공개 wantsParking은 null이고 매물 parking은 유지한다", () => {
+    const r = runPropertyBase([row(saleCustomer("유"))], saleProperty({ parkingType: "유" } as Partial<ListedProperty>));
+    assert.equal(r.matches.length, 1);
+    const m = r.matches[0] as import("@/lib/publicNetworkMatch").PublicNetworkCustomer;
+    assert.equal(m.wantsParking, null);
+    const fromCustomer = runCustomerBase([row(saleProperty({ parkingType: "유" } as Partial<ListedProperty>))], saleCustomer("유"));
+    const pm = fromCustomer.matches[0] as import("@/lib/publicNetworkMatch").PublicNetworkProperty;
+    assert.equal(pm.parking, "유");
+  });
+  it("임대 고객의 공개 wantsParking은 그대로", () => {
+    const r = runPropertyBase([row(customer({ parkingType: "유" }))], property({ parkingType: "유" } as Partial<ListedProperty>));
+    const m = r.matches[0] as import("@/lib/publicNetworkMatch").PublicNetworkCustomer;
+    assert.equal(m.wantsParking, "유");
+  });
+  it("주차 유 매매 고객 × 주차 무 매물도 양방향 매칭·알림 쌍이 같다", () => {
+    const c = saleCustomer("유");
+    const p = saleProperty({ parkingType: "무" } as Partial<ListedProperty>);
+    assert.equal(runCustomerBase([row(p)], c).matches.length, 1);
+    assert.equal(runPropertyBase([row(c)], p).matches.length, 1);
+    const pairs = buildNetworkAlertPairs({
+      viewerUserId: ME,
+      viewerWorkspaceId: TEAM,
+      ownCustomers: [row(c, { user_id: ME, workspace_id: TEAM, network_shared: false })],
+      ownProperties: [row({ ...p, id: "p-mine" }, { user_id: ME, workspace_id: TEAM, network_shared: false })],
+      candidateCustomers: [row({ ...c, id: "c-ext" })],
+      candidateProperties: [row({ ...p, id: "p-ext" })],
+      secret: SECRET,
+    });
+    assert.ok(pairs.some((x) => x.baseKind === "customer" && x.publicId === publicIdFor("property", "p-ext", SECRET)));
+    assert.ok(pairs.some((x) => x.baseKind === "property" && x.publicId === publicIdFor("customer", "c-ext", SECRET)));
+  });
+});

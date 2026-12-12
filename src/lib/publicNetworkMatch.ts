@@ -6,6 +6,7 @@
  * - 판정은 기존 `propertyMatchesCustomer` 를 그대로 쓴다.
  * - 응답은 공개 허용 항목만으로 새로 구성한다(원본 객체를 펼치지 않는다).
  */
+import { customerParkingMatters } from "@/lib/customerParking";
 import { createHmac } from "node:crypto";
 import { loadPublicPhones } from "@/lib/publicContact";
 import type { createAdminClient } from "@/lib/supabase/admin";
@@ -326,7 +327,8 @@ export function toPublicCustomer(
     bathroomCount: num(c.bathroomCount),
     moveInLabel: customerMoveInLabel(c),
     preferredRegions,
-    wantsParking: yn(c.parkingType),
+    // 11-c: 매매 고객은 주차를 묻지 않으므로 공개값도 없음(null)
+    wantsParking: customerParkingMatters(c) ? yn(c.parkingType) : null,
     wantsElevator: yn(c.elevatorNeeded),
     hasPet: yn(c.petAllowed),
     agency: { name: agency.name, phone: agency.phone },

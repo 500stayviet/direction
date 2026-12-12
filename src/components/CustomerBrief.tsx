@@ -1,5 +1,6 @@
 "use client";
 
+import { customerParkingMatters } from "@/lib/customerParking";
 import type { ReactNode } from "react";
 import type { Customer } from "@/lib/types";
 import {
@@ -169,8 +170,8 @@ export function CustomerBrief({
     customer.roomType === "토지" ||
     customer.roomType === "건물"
   );
-  const showParking =
-    customer.roomType !== "토지" && customer.roomType !== "건물";
+  // 11-c: 토지·건물·매매 고객은 주차 행을 숨긴다
+  const showParking = customerParkingMatters(customer);
   const showElevator = customer.roomType !== "토지";
   const parkingLabel = getCustomerParkingLabel(customer);
   const loanLabel = getCustomerLoanLabel(customer);

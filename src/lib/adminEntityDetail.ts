@@ -1,4 +1,5 @@
 import { needsRoomBathCounts, formatUnitCountsLine, skipsResidentialExtras, needsMaintenanceFee } from "@/lib/constants";
+import { customerParkingMatters } from "@/lib/customerParking";
 import {
   formatDepositRent,
   formatMoney,
@@ -306,7 +307,8 @@ export function buildAdminCustomerDetail(args: {
     c.roomType === "토지" ||
     c.roomType === "건물"
   );
-  const showParking = c.roomType !== "토지" && c.roomType !== "건물";
+  // 11-c: 토지·건물·매매 고객은 주차 행을 숨긴다
+  const showParking = customerParkingMatters(c);
   const showElevator = c.roomType !== "토지";
 
   if (showLoanInsurancePet) {

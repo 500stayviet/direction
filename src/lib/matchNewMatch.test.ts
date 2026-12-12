@@ -203,3 +203,42 @@ describe("3-보완: 신규 기준과 알림 진입 분리", () => {
     assert.deepEqual(filter, { deposit: { min: 12500, max: 14000 } });
   });
 });
+
+describe("11-c 매매 고객 주차 무시", () => {
+  it("다른 조건이 같은 매매 고객은 주차 유/무 × 매물 유/무/미지정에서 후보·점수가 같다", async () => {
+    const { propertyMatchesCustomer, scorePropertyForCustomer } = await import("./matchCustomerProperty.ts");
+    const saleC = (parkingType: "유" | "무") =>
+      cust("cs", { dealType: "매매", deposit: 30000, roomType: "아파트", parkingType });
+    const props = [undefined, "유", "무"].map((p, i) =>
+      prop(`p${i}`, { dealType: "매매", deposit: 30000, roomType: "아파트", ...(p ? { parkingType: p as "유" | "무" } : {}) })
+    );
+    for (const p of props) {
+      const a = propertyMatchesCustomer(saleC("유"), p);
+      const b = propertyMatchesCustomer(saleC("무"), p);
+      assert.equal(a, b, `후보 판정 다름: ${p.parkingType}`);
+      assert.equal(a, true);
+      assert.equal(scorePropertyForCustomer(saleC("유"), p), scorePropertyForCustomer(saleC("무"), p));
+    }
+  });
+  it("임대 고객의 주차 유 요구와 무 매물은 여전히 불일치", async () => {
+    const { propertyMatchesCustomer } = await import("./matchCustomerProperty.ts");
+    assert.equal(
+      propertyMatchesCustomer(cust("cr", { parkingType: "유" }), prop("pr", { parkingType: "무" })),
+      false
+    );
+  });
+  it("매매 고객도 엘리베이터 등 다른 탈락 조건은 유지한다", async () => {
+    const { propertyMatchesCustomer } = await import("./matchCustomerProperty.ts");
+    const c = cust("ce", { dealType: "매매", deposit: 30000, roomType: "아파트", parkingType: "유", elevatorNeeded: "유" });
+    assert.equal(
+      propertyMatchesCustomer(c, prop("pe", { dealType: "매매", deposit: 30000, roomType: "아파트", parkingType: "무", elevator: "무" })),
+      false
+    );
+  });
+  it("양방향 표시 그룹·매칭 키에서도 매매 고객 주차를 쓰지 않는다", () => {
+    const c = cust("c1", { dealType: "매매", deposit: 30000, roomType: "아파트", parkingType: "유" });
+    const p = prop("p1", { dealType: "매매", deposit: 30000, roomType: "아파트", parkingType: "무" });
+    const keys = computeMatchPairKeys({ customers: [c], properties: [p], userId: "u1" });
+    assert.ok(keys.ownKeys.includes("c1::p1"));
+  });
+});

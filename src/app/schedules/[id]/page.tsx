@@ -1,5 +1,6 @@
 "use client";
 
+import { customerParkingMatters } from "@/lib/customerParking";
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -1028,8 +1029,7 @@ function ScheduleDetailInner() {
                             ) : null}
                           </>
                         ) : null}
-                        {customer.roomType !== "토지" &&
-                        customer.roomType !== "건물" ? (
+                        {customerParkingMatters(customer) ? (
                           <CustomerMeta
                             label="주차"
                             value={customerNeedLabel(getCustomerParkingLabel(customer))}
