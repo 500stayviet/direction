@@ -231,7 +231,7 @@ describe("11-c 매매 고객 주차 무시", () => {
     const { propertyMatchesCustomer } = await import("./matchCustomerProperty.ts");
     const c = cust("ce", { dealType: "매매", deposit: 30000, roomType: "아파트", parkingType: "유", elevatorNeeded: "유" });
     assert.equal(
-      propertyMatchesCustomer(c, prop("pe", { dealType: "매매", deposit: 30000, roomType: "아파트", parkingType: "무", elevator: "무" })),
+      propertyMatchesCustomer(c, prop("pe", { dealType: "매매", deposit: 30000, roomType: "아파트", parkingType: "무", elevator: false })),
       false
     );
   });

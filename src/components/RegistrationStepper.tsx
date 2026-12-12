@@ -175,14 +175,28 @@ export function RegistrationStepper({
 
   // 선택 결과로 현재 슬라이드가 적용 대상에서 빠지면 확인 화면으로 돌아간다.
   useEffect(() => {
-    if (phaseStepMissing) setPhase({ kind: "review" });
+    if (!phaseStepMissing) return;
+    // 12-c: 돌아갈 행이 함께 사라졌으면 확인 화면 제목으로 포커스한다(아래 효과)
+    setPhase((cur) => ({
+      kind: "review",
+      scrollKey: cur.kind === "step" ? cur.rowKey : undefined,
+    }));
   }, [phaseStepMissing]);
 
+  // 12-c: 수정 완료·취소로 확인 화면에 돌아오면 원래 행으로 스크롤·포커스한다.
+  // 조건 변경으로 그 행이 사라졌으면 확인 화면 제목으로 포커스를 옮긴다.
+  const reviewHeadingRef = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => {
     if (phase.kind !== "review" || !phase.scrollKey) return;
-    document
-      .querySelector(`[data-review-row="${phase.scrollKey}"]`)
-      ?.scrollIntoView({ block: "center" });
+    const rowEl = document.querySelector<HTMLElement>(
+      `[data-review-row="${phase.scrollKey}"]`
+    );
+    if (rowEl) {
+      rowEl.scrollIntoView({ block: "center" });
+      rowEl.focus({ preventScroll: true });
+    } else {
+      reviewHeadingRef.current?.focus();
+    }
   }, [phase]);
 
   const cancelButton = (
@@ -300,52 +314,108 @@ export function RegistrationStepper({
     );
   }
 
+  // 12-c: 한 페이지 행 목록 — 항목명 | 값·상태 | 꺾쇠. 필수 누락·재선택만 조치 건수에 합산한다.
+  const actionCount = rows.filter(
+    (row) => row.status === "required" || row.status === "reselect"
+  ).length;
   return (
     <div>
       {cancelButton}
-      <h2 className="mb-2 mt-1 text-[20px] font-extrabold text-gray-900">
-        입력 내용 확인
-      </h2>
-      <Card className="divide-y divide-gray-100 !p-0">
-        {rows.map((row) => (
-          <button
-            key={row.key}
-            type="button"
-            data-review-row={row.key}
-            onClick={() =>
-              setPhase({ kind: "step", id: row.stepId, fromReview: true, rowKey: row.key })
-            }
-            className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2 text-left active:bg-gray-50"
+      <div className="mb-2 mt-1 flex items-baseline justify-between gap-2">
+        <h2
+          ref={reviewHeadingRef}
+          tabIndex={-1}
+          className="text-[20px] font-extrabold text-gray-900 outline-none"
+        >
+          입력 내용 확인
+        </h2>
+        {actionCount > 0 ? (
+          <span
+            className="shrink-0 text-[13px] font-bold text-red-500"
+            role="status"
+            data-testid="review-action-count"
           >
-            <span className="shrink-0 text-[13px] font-semibold leading-tight text-gray-500">
-              {row.label}
-            </span>
-            <span
+            확인 필요 {actionCount}건
+          </span>
+        ) : null}
+      </div>
+      <Card className="divide-y divide-gray-100 overflow-hidden !p-0">
+        {rows.map((row) => {
+          const statusText =
+            row.status === "filled" ? "" : STATUS_TEXT[row.status];
+          const valueText =
+            row.status === "filled" || row.status === "reselect" ? row.value : "";
+          return (
+            <button
+              key={row.key}
+              type="button"
+              data-review-row={row.key}
+              data-review-status={row.status}
+              aria-label={[row.label, valueText, statusText, "수정"]
+                .filter(Boolean)
+                .join(", ")}
+              onClick={() =>
+                setPhase({ kind: "step", id: row.stepId, fromReview: true, rowKey: row.key })
+              }
               className={[
-                "min-w-0 break-words text-right text-[14px] font-semibold leading-snug",
-                row.status === "required" || row.status === "reselect"
-                  ? "text-red-500"
-                  : row.status === "optional"
-                    ? "text-gray-400"
-                    : "text-gray-900",
+                "flex min-h-[44px] w-full items-center gap-2 px-4 py-2 text-left",
+                "transition-colors duration-100 active:bg-gray-100",
+                "focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
               ].join(" ")}
             >
-              {row.status === "filled" || row.status === "reselect" ? (
-                <>
-                  {row.value}
-                  {row.status === "reselect" ? (
-                    <span className="block text-[11px] leading-tight">{STATUS_TEXT.reselect}</span>
-                  ) : null}
-                </>
-              ) : (
-                STATUS_TEXT[row.status]
-              )}
-            </span>
-          </button>
-        ))}
+              <span className="w-[84px] shrink-0 text-[13px] font-semibold leading-tight text-gray-500">
+                {row.label}
+              </span>
+              <span
+                className={[
+                  "min-w-0 flex-1 whitespace-pre-wrap break-words text-right text-[14px] font-semibold leading-snug",
+                  row.status === "required" || row.status === "reselect"
+                    ? "text-red-500"
+                    : row.status === "optional"
+                      ? "text-gray-400"
+                      : "text-gray-900",
+                ].join(" ")}
+              >
+                {row.status === "filled" || row.status === "reselect" ? (
+                  <>
+                    <span className={row.status === "reselect" ? "text-gray-900" : undefined}>
+                      {row.value}
+                    </span>
+                    {row.status === "reselect" ? (
+                      <span className="block text-[11px] leading-tight">{STATUS_TEXT.reselect}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  STATUS_TEXT[row.status]
+                )}
+              </span>
+              <svg
+                viewBox="0 0 16 16"
+                className="h-4 w-4 shrink-0 text-gray-300"
+                fill="none"
+                aria-hidden
+              >
+                <path
+                  d="M6 3.5 10.5 8 6 12.5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          );
+        })}
       </Card>
       <div className="mt-3">
-        <Button fullWidth size="lg" onClick={onRegister} disabled={saving}>
+        <Button
+          fullWidth
+          size="lg"
+          onClick={() => {
+            if (!saving) onRegister();
+          }}
+          disabled={saving}
+        >
           {registerLabel}
         </Button>
       </div>

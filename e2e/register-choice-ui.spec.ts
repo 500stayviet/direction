@@ -208,3 +208,56 @@ test("매물등록: 거래종류 다시 누르면 세 개가 다시 보인다", 
     await purgeE2eUser(userId);
   }
 });
+
+test("공통 확인 화면(12-c): 행 목록 상태 구분·눌러서 수정·복귀 시 원행 포커스", async ({ page }) => {
+  const user = uniqueUser("review");
+  let userId: string | undefined;
+  try {
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    await prepareAppPage(page);
+    await page.route("**/api/intake-ai**", (route) => route.abort());
+
+    await page.goto("/customers/new");
+    await page.getByRole("button", { name: /^메시지로 입력/ }).click();
+    await page
+      .getByLabel("메시지", { exact: true })
+      .fill("010-5555-6666 원룸 월세 1000/50 강동구 성내동");
+    await page.getByRole("button", { name: "반영하기" }).click();
+
+    await expect(page.getByRole("heading", { name: "입력 내용 확인" })).toBeVisible({ timeout: 20_000 });
+    // 필수 누락은 ‘입력 필요’, 선택 미입력은 ‘미입력’으로 글자로 구분하고 조치 건수에 필수만 센다
+    await expect(page.locator('[data-review-status="required"]').first()).toContainText("입력 필요");
+    await expect(page.locator('[data-review-row="notes"]')).toContainText("미입력");
+    await expect(page.getByTestId("review-action-count")).toContainText("건");
+
+    // 행 탭 → 해당 단계 → 취소 → 확인 화면의 같은 행에 포커스
+    const money = page.locator('[data-review-row="money"]');
+    await money.click();
+    await expect(page.getByRole("button", { name: "수정 완료" })).toBeVisible();
+    await page.getByRole("button", { name: "취소", exact: true }).click();
+    await expect(money).toBeFocused();
+
+    // 키보드 Enter·Space로도 연다 → 수정 완료 후 원행 포커스
+    const notes = page.locator('[data-review-row="notes"]');
+    await notes.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "수정 완료" })).toBeVisible();
+    await page.getByRole("button", { name: "수정 완료" }).click();
+    await expect(notes).toBeFocused();
+    await page.keyboard.press(" ");
+    await expect(page.getByRole("button", { name: "수정 완료" })).toBeVisible();
+    await page.getByRole("button", { name: "취소", exact: true }).click();
+    await expect(notes).toBeFocused();
+
+    // 390px 가로 넘침 없음
+    await page.setViewportSize({ width: 390, height: 844 });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(overflow).toBe(false);
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
