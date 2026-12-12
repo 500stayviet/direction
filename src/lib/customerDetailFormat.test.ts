@@ -99,7 +99,7 @@ test("목록 공통 시안: 실제 조건·색, 매매 제외 항목, 옵션 무
     [{label:"대출",value:"가능",tone:"yes"},{label:"보증보험",value:"불가",tone:"no"}],
     [{label:"주차",value:"불가",tone:"no"},{label:"엘베",value:"유",tone:"yes"}],
   ]);
-  assert.deepEqual(propertyListConditions({...p,dealType:"매매"}).map(r=>r.map(v=>v.label)), [["대출"],["엘베"]]);
+  assert.deepEqual(propertyListConditions({...p,dealType:"매매"}).map(r=>r.map(v=>v.label)), [["대출","엘베"],[]]);
   assert.equal(propertyListConditions({...p,options:["에어컨"]})[1].at(-1)?.value,"유");
   assert.ok(!propertyListConditions(p)[1].some((v) => v.label === "옵션"));
   assert.ok(!propertyListConditions({...p, options: undefined as unknown as string[]})[1].some((v) => v.label === "옵션"));
@@ -109,7 +109,7 @@ test("목록 공통 시안: 실제 조건·색, 매매 제외 항목, 옵션 무
   const c = { ...p, loanNeeded:"유", insuranceNeeded:"유", elevatorNeeded:"무", parkingType:"무" } as unknown as Customer;
   assert.deepEqual(customerListBasicFacts(c), ["희망 12평","방 1","화 1"]);
   assert.deepEqual(customerListConditions(c)[1], [{label:"주차",value:"무관",tone:"neutral"},{label:"엘베",value:"무관",tone:"neutral"}]);
-  assert.deepEqual(customerListConditions({...c,dealType:"매매"}).map(r=>r.map(v=>v.label)),[["대출"],["엘베"]]);
+  assert.deepEqual(customerListConditions({...c,dealType:"매매"}).map(r=>r.map(v=>v.label)),[["대출","엘베"],[]]);
 });
 
 test("월세 원룸 고객은 방·화장실 대신 실제 원룸 유형을 표시", () => {
@@ -119,4 +119,25 @@ test("월세 원룸 고객은 방·화장실 대신 실제 원룸 유형을 표�
   assert.deepEqual(customerListBasicFacts({...c, roomCount: 1, bathroomCount: 1}), ["희망 12평", "원룸"]);
   assert.deepEqual(customerListBasicFacts({...c, roomType: "투룸", bathroomCount: 1}), ["희망 12평", "방 2", "화 1"]);
   assert.deepEqual(customerListBasicFacts({...c, dealType: "전세", roomCount: 1, bathroomCount: 1}), ["희망 12평", "방 1", "화 1"]);
+});
+
+test("매매 뱃지 당김: 고객/매물만 한 줄, 옵션 유무에 따라 2개 또는 3개", () => {
+  const p = { roomType: "원룸", dealType: "매매", deposit: 20000, loanAvailable: "유", parkingType: "유", insuranceType: "유", elevator: false, options: ["에어컨"] } as ListedProperty;
+  const labels = (rows: ReturnType<typeof propertyListConditions>) => rows.map(r=>r.map(x=>x.label));
+  assert.deepEqual(labels(propertyListConditions(p)), [["대출","엘베","옵션"],[]]);
+  assert.deepEqual(propertyListConditions(p)[0].map(x=>x.tone), ["yes","no","yes"]);
+  assert.deepEqual(labels(propertyListConditions({...p,options:[]})), [["대출","엘베"],[]]);
+  assert.deepEqual(labels(propertyListConditions({...p,roomType:"토지"})), [[],[]]);
+  assert.deepEqual(labels(propertyListConditions({...p,roomType:"상가",loanAvailable:undefined})), [["엘베"],[]]);
+  assert.deepEqual(labels(propertyListConditions({...p,roomType:"건물"})), [["대출","엘베"],[]]);
+  for (const dealType of ["월세","전세"] as const) {
+    assert.deepEqual(labels(propertyListConditions({...p,dealType})), [["대출","보증보험"],["주차","엘베","옵션"]]);
+    assert.deepEqual(labels(propertyListConditions({...p,dealType,options:[]})), [["대출","보증보험"],["주차","엘베"]]);
+  }
+  const c = { roomType:"원룸",dealType:"매매",deposit:20000,loanNeeded:"유",elevatorNeeded:"무",parkingType:"유",insuranceNeeded:"유" } as Customer;
+  assert.deepEqual(labels(customerListConditions(c)), [["대출","엘베"],[]]);
+  assert.deepEqual(customerListConditions(c)[0].map(x=>x.tone), ["yes","neutral"]);
+  for (const dealType of ["월세","전세"] as const) {
+    assert.deepEqual(labels(customerListConditions({...c,dealType})), [["대출","보증보험"],["주차","엘베"]]);
+  }
 });

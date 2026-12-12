@@ -13,6 +13,12 @@ function condition(label: string, value: boolean | undefined, kind: "customer" |
 const yesNo = (v?: string | null): boolean | undefined => v === "유" ? true : v === "무" ? false : undefined;
 const commaMoney = (v: number) => formatMoney(v).replace(/\d+(?=만|억)/g, (n) => Number(n).toLocaleString("en-US"));
 
+/** 매매는 보증보험·주차가 빠져 있으므로 남은 조건을 한 줄로 당긴다.
+ * 전·월세는 비교하기 쉬운 기존 금융/시설 2줄 구조를 유지한다. */
+function conditionRows(dealType: string | undefined | null, top: ListCondition[], bottom: ListCondition[]): ListConditionRows {
+  return dealType === "매매" ? [[...top, ...bottom], []] : [top, bottom];
+}
+
 export function customerListConditions(c: Customer): ListConditionRows {
   const top: ListCondition[] = [], bottom: ListCondition[] = [];
   const loan = c.loanNeeded === "유" || c.loanNeeded === "무" ? yesNo(c.loanNeeded) : c.loanType?.trim() ? c.loanType.trim() !== "해당없음" : undefined;
@@ -20,7 +26,7 @@ export function customerListConditions(c: Customer): ListConditionRows {
   if (needsJeonseInsurance(c.dealType, c.roomType, insuranceDepositOf(c.deposit, c.depositTo))) top.push(condition("보증보험", yesNo(c.insuranceNeeded), "customer"));
   if (customerParkingMatters(c)) bottom.push(condition("주차", yesNo(c.parkingType), "customer"));
   if (c.roomType !== "토지") bottom.push(condition("엘베", yesNo(c.elevatorNeeded), "customer"));
-  return [top, bottom];
+  return conditionRows(c.dealType, top, bottom);
 }
 
 export function propertyListConditions(p: ListedProperty): ListConditionRows {
@@ -34,7 +40,7 @@ export function propertyListConditions(p: ListedProperty): ListConditionRows {
   if (!land && !building && p.dealType !== "매매") bottom.push(condition("주차", yesNo(p.parkingType), "property"));
   if (!land) bottom.push(condition("엘베", typeof p.elevator === "boolean" ? p.elevator : undefined, "property", ["유","무"]));
   if (!land && !building && !skipsResidentialExtras(p.roomType) && Array.isArray(p.options) && p.options.length > 0) bottom.push(condition("옵션", true, "property", ["유","무"]));
-  return [top, bottom];
+  return conditionRows(p.dealType, top, bottom);
 }
 
 export function customerListBasicFacts(c: Customer): string[] {
