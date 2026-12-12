@@ -35,6 +35,8 @@ export function useIntakeApply(opts: {
   sourceClassName?: string;
   /** 소스 버튼 배치. 단계형 등록 첫 화면은 stack */
   sourceLayout?: "grid" | "stack";
+  /** stack 버튼 순서. 지정한 화면에서만 바뀐다 */
+  sourceOrder?: IntakeMethod[];
   /** 신규 등록: 대화 입력을 카드 단위로 진행하고 `다음`을 기다린다 */
   waitForNext?: boolean;
   photoErrorClassName?: string;
@@ -183,7 +185,11 @@ export function useIntakeApply(opts: {
 
   const sourceSection = enabled ? (
     <div className={opts.sourceClassName}>
-      <IntakeSourceBar onSelect={requestIntake} layout={opts.sourceLayout} />
+      <IntakeSourceBar
+        onSelect={requestIntake}
+        layout={opts.sourceLayout}
+        order={opts.sourceOrder}
+      />
       {photoError ? (
         <p
           className={

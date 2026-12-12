@@ -103,11 +103,20 @@ const STACK_LABELS: Record<IntakeMethod, string> = {
 export function IntakeSourceBar({
   onSelect,
   layout = "grid",
+  order,
 }: {
   onSelect: (method: IntakeMethod) => void;
   /** stack: 위에서 아래로 같은 크기 버튼 (단계형 등록 첫 화면) */
   layout?: "grid" | "stack";
+  /** stack 버튼 표시 순서(미지정 시 기본 순서). 신규 고객 등록: 대화 → 메시지 → 사진 */
+  order?: IntakeMethod[];
 }) {
+  const items =
+    layout === "stack" && order
+      ? order
+          .map((id) => ITEMS.find((item) => item.id === id))
+          .filter((item): item is (typeof ITEMS)[number] => Boolean(item))
+      : ITEMS;
   const [consentKind, setConsentKind] = useState<
     ReturnType<typeof consentKindForIntake> | null
   >(null);
@@ -138,7 +147,7 @@ export function IntakeSourceBar({
       <div
         className={layout === "stack" ? "flex flex-col gap-2" : "grid grid-cols-3 gap-2"}
       >
-        {ITEMS.map((item) =>
+        {items.map((item) =>
           layout === "stack" ? (
             <button
               key={item.id}

@@ -147,6 +147,7 @@ export function CustomerRegistrationFlow({
   const hasContent = customerFormHasContent(draft);
   const intake = useIntakeApply({
     sourceLayout: "stack",
+    sourceOrder: ["talk", "message", "photo"],
     waitForNext: true,
     kind: "customer",
     hasDraftContent: hasContent,
