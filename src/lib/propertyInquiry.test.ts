@@ -25,6 +25,7 @@ import {
   READ_IDS_MAX,
   loadUnreadCounts,
   loadUnreadCounterpartNames,
+  unreadMatchLinkOf,
   normalizeReadResult,
   normalizeUnreadResult,
   parseReadBody,
@@ -1340,5 +1341,22 @@ describe("미읽음 방별 상대 업체명(8-23-3)", () => {
       const f = adminFor({ threads, profiles: [{ id: "u-a", shop_name: "행복부동산" }], fail });
       assert.equal((await loadUnreadCounterpartNames(f.admin, ME, [T(1)])).size, 0);
     }
+  });
+});
+
+describe("매칭 미읽음 방 연결의 참여자 보호", () => {
+  it("각 참여자의 기준 ID와 상대의 공개 ID만, 무관한 계정에는 null", () => {
+    const row = { customer_owner_id: "customer-owner", property_owner_id: "property-owner", customer_id: "raw-customer", property_id: "raw-property" };
+    const secret = "fixture-secret-not-production";
+    const customer = unreadMatchLinkOf(row, "customer-owner", secret);
+    const property = unreadMatchLinkOf(row, "property-owner", secret);
+    assert.ok(customer && property);
+    assert.equal(customer.baseId, "raw-customer");
+    assert.equal(property.baseId, "raw-property");
+    assert.match(customer.targetPublicId, /^nm_p_[A-Za-z0-9_-]{32}$/);
+    assert.match(property.targetPublicId, /^nm_c_[A-Za-z0-9_-]{32}$/);
+    assert.ok(!JSON.stringify(customer).includes("raw-property"));
+    assert.ok(!JSON.stringify(property).includes("raw-customer"));
+    assert.equal(unreadMatchLinkOf(row, "other", secret), null);
   });
 });

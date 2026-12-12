@@ -3,7 +3,7 @@
 import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
 import { formatCardAddress } from "@/lib/seoulRegions";
 
-/** 주소 앞 아이콘과 주소 전체가 하나의 네비 버튼으로 동작한다. */
+/** 주소 자체는 기존 네비 버튼으로 유지하되 아이콘은 독립 액션으로 이동한다. */
 export function PropertyListAddress({
   address,
   onNavigate,
@@ -31,9 +31,6 @@ export function PropertyListAddress({
       }}
       className={`flex w-full min-w-0 items-start gap-1 rounded-md text-left ${done ? "text-gray-500" : "text-gray-900"} outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9] active:opacity-70`}
     >
-      <svg data-testid="property-address-navi-icon" viewBox="0 0 20 20" className="mt-[2px] h-4 w-4 shrink-0 text-[#2A93A9]" fill="currentColor" aria-hidden="true">
-        <path d="M18 2 11 18l-2.4-6.6L2 9 18 2Z"/>
-      </svg>
       <span className={textClass}>{label}</span>
     </button>
   );

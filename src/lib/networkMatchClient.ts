@@ -233,6 +233,24 @@ function rentDepositRangeLabel(r: { from: number | null; to: number | null }): s
   return range(r);
 }
 
+/** 공개 지역을 구 단위로 묶어 같은 구 이름의 반복만 줄인다. */
+export function compactPublicRegions(regions: readonly string[]): string {
+  const groups = new Map<string, { whole: boolean; dongs: string[] }>();
+  for (const region of regions) {
+    const text = region.replace(/^서울(?:특별시|시)?\s+/, "");
+    const m = /^([^ ]+구) (.+)$/.exec(text);
+    const key = m ? m[1] : text;
+    const value = groups.get(key) ?? { whole: false, dongs: [] };
+    if (m && !value.dongs.includes(m[2])) value.dongs.push(m[2]);
+    if (!m) value.whole = true;
+    groups.set(key, value);
+  }
+  return [...groups].flatMap(([gu, { whole, dongs }]) => [
+    ...(whole ? [gu] : []),
+    ...(dongs.length ? [`${gu} · ${dongs.join(", ")}`] : []),
+  ]).join(" / ");
+}
+
 export type NetworkItemSummary = {
   /** 카드 첫 줄 — 거래 종류와 금액 */
   title: string;

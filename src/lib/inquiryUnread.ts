@@ -11,7 +11,16 @@ export const UNREAD_POLL_MS = 5_000;
 export const READ_BATCH_MAX = 100;
 
 export type UnreadRow = { threadId: string; unreadCount: number };
-export type UnreadSnapshot = { total: number; byThread: Readonly<Record<string, number>> };
+export type UnreadMatchLink = { baseKind: "customer" | "property"; baseId: string; targetPublicId: string };
+export type UnreadSnapshot = { total: number; byThread: Readonly<Record<string, number>>; matchByThread?: Readonly<Record<string, UnreadMatchLink>> };
+
+export function unreadForMatch(snap: UnreadSnapshot | null, baseKind: UnreadMatchLink["baseKind"], baseId: string, targetPublicId: string): number {
+  let count = 0;
+  for (const [threadId, link] of Object.entries(snap?.matchByThread ?? {})) {
+    if (link.baseKind === baseKind && link.baseId === baseId && link.targetPublicId === targetPublicId) count += snap?.byThread[threadId] ?? 0;
+  }
+  return count;
+}
 
 export const EMPTY_UNREAD: UnreadSnapshot = Object.freeze({ total: 0, byThread: Object.freeze({}) });
 
@@ -25,18 +34,26 @@ export function parseUnreadResponse(json: unknown): UnreadSnapshot | null {
   const o = json as { total?: unknown; threads?: unknown } | null;
   if (!o || typeof o !== "object" || !isCount(o.total) || !Array.isArray(o.threads)) return null;
   const by: Record<string, number> = {};
+  const matchByThread: Record<string, UnreadMatchLink> = {};
   let sum = 0;
-  for (const r of o.threads as { threadId?: unknown; unreadCount?: unknown }[]) {
+  for (const r of o.threads as { threadId?: unknown; unreadCount?: unknown; match?: unknown }[]) {
     if (!r || typeof r.threadId !== "string" || r.threadId === "" || !isCount(r.unreadCount) || r.unreadCount < 1) {
       return null;
     }
     if (Object.prototype.hasOwnProperty.call(by, r.threadId)) return null; // 중복 방
     by[r.threadId] = r.unreadCount;
+    if (r.match && typeof r.match === "object") {
+      const m = r.match as Partial<UnreadMatchLink>;
+      if ((m.baseKind === "customer" || m.baseKind === "property") && typeof m.baseId === "string" && m.baseId && typeof m.targetPublicId === "string" &&
+          (m.baseKind === "customer" ? /^nm_p_[A-Za-z0-9_-]{32}$/ : /^nm_c_[A-Za-z0-9_-]{32}$/).test(m.targetPublicId)) {
+        matchByThread[r.threadId] = { baseKind: m.baseKind, baseId: m.baseId, targetPublicId: m.targetPublicId };
+      }
+    }
     sum += r.unreadCount;
     if (!Number.isSafeInteger(sum)) return null;
   }
   if (sum !== o.total) return null;
-  return { total: o.total, byThread: by };
+  return { total: o.total, byThread: by, ...(Object.keys(matchByThread).length ? { matchByThread } : {}) };
 }
 
 /** 99 초과는 "99+" */
@@ -71,7 +88,7 @@ function sameSnapshot(a: UnreadSnapshot | null, b: UnreadSnapshot): boolean {
   if (!a || a.total !== b.total) return false;
   const ka = Object.keys(a.byThread);
   if (ka.length !== Object.keys(b.byThread).length) return false;
-  return ka.every((k) => a.byThread[k] === b.byThread[k]);
+  return ka.every((k) => a.byThread[k] === b.byThread[k] && JSON.stringify(a.matchByThread?.[k]) === JSON.stringify(b.matchByThread?.[k]));
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +148,14 @@ export function applyUnreadSnapshot(
   opts: { openThreadId?: string | null } = {}
 ): boolean {
   if (uid !== owner) return false;
+  // 링크는 방의 고정 쌍이다. 부가 조회 일시 실패 시 같은 미읽음 방의 확인된 링크를 유지한다.
+  if (snap?.matchByThread) {
+    const links = { ...next.matchByThread };
+    for (const id of Object.keys(next.byThread)) {
+      if (!links[id] && snap.matchByThread[id]) links[id] = snap.matchByThread[id];
+    }
+    if (Object.keys(links).length) next = { ...next, matchByThread: links };
+  }
   const found = diffUnreadByThread(snap, next, opts.openThreadId ?? null);
   const changed = !sameSnapshot(snap, next);
   if (changed) snap = next;
@@ -171,7 +196,7 @@ export function setThreadUnread(uid: string, threadId: string, count: number) {
     delete byThread[threadId];
     removeChatCounterpartName(uid, threadId);
   }
-  snap = { total: Math.max(0, snap.total - prev + count), byThread };
+  snap = { ...snap, total: Math.max(0, snap.total - prev + count), byThread };
   emit();
 }
 
@@ -201,7 +226,7 @@ export function settleGoneThread(uid: string, threadId: string) {
     const prev = snap.byThread[threadId];
     const byThread: Record<string, number> = { ...snap.byThread };
     delete byThread[threadId];
-    snap = { total: Math.max(0, snap.total - prev), byThread };
+    snap = { ...snap, total: Math.max(0, snap.total - prev), byThread };
     changed = true;
   }
   const rest = events.filter((e) => e.threadId !== threadId);

@@ -306,15 +306,14 @@ export function CustomerListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
+              <div className="flex min-w-0 items-start gap-1">
+                <div className="min-w-0 flex-1 space-y-px">
               {preferredLabel ? (
                 <p data-testid="customer-card-preferred" title={`선호지역: ${preferredLabel}`}
                   className={["min-w-0 break-keep text-[17px] font-extrabold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{preferredLabel}</p>
               ) : null}
-              <div className="mt-px flex min-w-0 items-center gap-1">
-                <div className="min-w-0 flex-1 space-y-px">
                   {facts.length ? <p data-testid="customer-card-facts" className="break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p> : null}
                   {moveInText ? <p data-testid="customer-card-move-in" className="text-[12px] font-semibold leading-[1.15] text-gray-600">{moveInText}</p> : null}
-                  <ListConditionBadges rows={customerListConditions(c)} done={done} />
                 </div>
                 {phone && !done ? (
                   <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
@@ -324,6 +323,7 @@ export function CustomerListCard({
                   </a>
                 ) : null}
               </div>
+              <ListConditionBadges rows={customerListConditions(c)} done={done} />
               {!phone && !done ? <p className="text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p> : null}
               {amount ? (
                 <p data-testid="customer-card-budget" className={["mt-auto pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>

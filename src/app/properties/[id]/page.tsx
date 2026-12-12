@@ -770,8 +770,11 @@ export default function PropertyDetailPage() {
                 kind="property"
                 title="신규 매칭 · 현장동선내 공유 고객"
                 items={external.fresh}
-                status="ready"
+                status={external.status}
+                freshGroup
                 emptyText=""
+                baseId={property.id}
+                onChat={externalCards.startInquiry}
                 onOpenCard={externalCards.openCard}
                 onRequestExclude={externalCards.requestExclude}
               />
@@ -796,6 +799,8 @@ export default function PropertyDetailPage() {
                 status={external.status}
                 emptyText="조건에 맞는 현장동선내 공유 고객이 없습니다."
                 notice={externalCards.notice}
+                baseId={property.id}
+                onChat={externalCards.startInquiry}
                 onOpenCard={externalCards.openCard}
                 onRequestExclude={externalCards.requestExclude}
               />

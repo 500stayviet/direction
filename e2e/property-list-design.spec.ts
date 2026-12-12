@@ -54,9 +54,9 @@ for (const width of [320, 430]) {
       const address = card.getByTestId("property-card-address");
       await expect(address).toHaveText(`강동구 천호동 ${jibun}`);
       await expect(address).not.toContainText("101호");
-      const icon = address.getByTestId("property-address-navi-icon");
+      const icon = card.getByTestId("property-card-navi");
       await expect(icon).toBeVisible();
-      await expect(card.getByTestId("property-card-navi")).toHaveCount(0);
+      await expect(address.getByTestId("property-address-navi-icon")).toHaveCount(0);
       const phone = card.getByTestId("property-card-phone");
       if (width === 320) {
         await expect(phone).toHaveAttribute("href", "tel:01012345678");
@@ -75,14 +75,10 @@ for (const width of [320, 430]) {
       const addressBox = await address.boundingBox();
       const phoneBox = await phone.boundingBox();
       const budgetBox = await budget.boundingBox();
-      expect(addressBox && phoneBox && budgetBox && addressBox.y < phoneBox.y && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
       const iconBox = await icon.boundingBox();
-      const addressTextBox = await address.locator("span").boundingBox();
-      expect(iconBox && addressTextBox && iconBox.x < addressTextBox.x).toBeTruthy();
-      expect(iconBox && iconBox.width <= 16 && iconBox.height <= 16).toBeTruthy();
-      expect(phoneBox && phoneBox.height >= 44).toBeTruthy();
-      // 주소는 전화 버튼에 가로 폭을 빼앗기지 않으며 독립 네비 영역을 없앴다.
-      expect(addressBox && phoneBox && addressBox.x + addressBox.width >= phoneBox.x + phoneBox.width - 1).toBeTruthy();
+      expect(addressBox && phoneBox && budgetBox && iconBox && Math.abs(iconBox.y - phoneBox.y) <= 1 && iconBox.x < phoneBox.x && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
+      expect(phoneBox && phoneBox.height >= 44 && iconBox && iconBox.height >= 44).toBeTruthy();
+      expect(addressBox && iconBox && addressBox.x + addressBox.width <= iconBox.x).toBeTruthy();
       const article = await card.locator("article").boundingBox();
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 140 : 165);

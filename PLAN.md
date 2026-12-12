@@ -1699,3 +1699,11 @@ Codex 연결이 끊겨 Claude가 사용자 확정 사항으로 11·12번을 하�
 - 구현 전 해당 Next.js 로컬 가이드를 확인한다. Codex가 9-a~c 각 단계의 관련 단위 테스트와 변경 경로를 검수하고 라이브러리 변경 시 및 최종 통합 시 `npm run test:unit`, `npm run lint`, `npm run build`를 확인한다.
 - 9-d에서 격리 환경으로 `npm run test:e2e -- e2e/customer-talk-cards.spec.ts e2e/intake-talk-wizard.spec.ts`를 실행한다. 종료 후 같은 격리 대상에서 `npm run cleanup:e2e-users`, `npm run cleanup:test-data`를 실행한다. 격리 미확인·skip·실기기 미검증은 통과로 기록하지 않는다.
 - 고객 화면 순서와 각 버튼 연결, 최대 7장 및 유형별 생략, 누락 차단, 연속·분할 발화, 대기 중 추가 입력, 이전 수정·정지·수동 다음과 타이머 경합, 권한 거부 시 값 보존, 메모 생략·확인 1회·자동 저장 없음, 마이크 AI 요청 0건, 매물 기존 순서·수동 이동 유지까지 확인한다. 실제 모바일 마이크 권한·청취 재시작은 모의 인식 결과와 별도 기록한다.
+
+## PLAN 23 — 고객·매물·협업 매칭 공통 우측 액션 및 미읽음
+
+승인 시안: 기존 68px 거래 색 블록, 상단 공유 라벨, 주소/희망지역·핵심정보·조건 뱃지·우측 금액 및 등록자 정렬 유지. 내/팀 매물은 우측 상단 네비→전화, 고객은 전화, 협업 매칭 고객/매물은 메시지→공개 동의 업무 전화. 버튼 아래 조건 뱃지는 전폭 사용.
+- `CustomerListCard.tsx`, `PropertyListCard.tsx`, `PropertyListAddress.tsx`, `TeamPropertyGroupCard.tsx`, `PropertyListPhoneButton.tsx`: 액션 상단 정렬, 주소 자체 네비 유지, 별도 네비와 전화 선택 유지.
+- `NetworkMatchSection.tsx`, 새 `NetworkMatchCompactCard.tsx`, 양 상세 페이지: 공개 DTO 전용 목록/미리보기, 기존 신선도 검증·스와이프·제외·문의 및 연락 동의 유지. 외부 주소는 동까지만, 네비 제거. 공개되지 않은 조건은 숨김.
+- `propertyInquiry.ts`, 기존 unread API, `inquiryUnread.ts`, `InquiryUnreadSync.tsx`: 기존 미읽음 방을 참여자 자신의 기준 ID와 상대 불투명 공개 ID로 연결, 읽음·계정 전환·갱신에 기존 집계 재사용. 상대 원본 ID/계정/연락처/메시지 본문 추가 노출 금지. 0 숨김/99+.
+- DB·운영 환경·비밀·공유/매칭 자격과 주소 공개 정책 변경 금지. 기존 E2E의 주소 내 아이콘 기준을 독립 버튼/44px 터치 기준으로 갱신, 신규 집계 단위 검증; lint/build/unit 및 가능한 격리 UI 320/430 검수. 실제 운영 DB E2E 미실행 시 명시. 검증 실패 시 커밋/푸시 보류.

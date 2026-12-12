@@ -4,7 +4,7 @@
  */
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
-import { parseNetworkMatchFilter } from "@/lib/publicNetworkMatch";
+import { networkMatchSecret, publicIdFor, parseNetworkMatchFilter } from "@/lib/publicNetworkMatch";
 import { loadPublicPhones } from "@/lib/publicContact";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -489,6 +489,41 @@ export async function loadUnreadCounterpartNames(
     return new Map();
   }
   return out;
+}
+
+type MatchLinkRow = { customer_owner_id: string; property_owner_id: string; customer_id: string; property_id: string };
+type UnreadMatchLink = { baseKind: "customer" | "property"; baseId: string; targetPublicId: string };
+
+/** DB 행에서 자신의 ID만 사용하고 상대 원본 ID는 서버에서 공개 ID로 바꾼다. */
+export function unreadMatchLinkOf(row: MatchLinkRow, userId: string, secret: string): UnreadMatchLink | null {
+  if (row.customer_owner_id === userId && row.property_owner_id !== userId) {
+    return { baseKind: "customer", baseId: row.customer_id, targetPublicId: publicIdFor("property", row.property_id, secret) };
+  }
+  if (row.property_owner_id === userId && row.customer_owner_id !== userId) {
+    return { baseKind: "property", baseId: row.property_id, targetPublicId: publicIdFor("customer", row.customer_id, secret) };
+  }
+  return null;
+}
+
+/** 참여자 자신의 기준 ID와 상대의 불투명 공개 ID만 반환한다. */
+export async function loadUnreadMatchLinks(admin: Admin, userId: string, threadIds: string[]) {
+  const links = new Map<string, UnreadMatchLink>();
+  if (!threadIds.length) return links;
+  try {
+    const secret = networkMatchSecret();
+    for (let i = 0; i < threadIds.length; i += 100) {
+      const { data, error } = await admin.from("property_inquiry_thread_links")
+        .select("thread_id, customer_owner_id, property_owner_id, customer_id, property_id")
+        .in("thread_id", threadIds.slice(i, i + 100))
+        .or(`customer_owner_id.eq.${userId},property_owner_id.eq.${userId}`);
+      if (error || !data) return new Map();
+      for (const row of data) {
+        const link = unreadMatchLinkOf(row, userId, secret);
+        if (link) links.set(row.thread_id.toLowerCase(), link);
+      }
+    }
+  } catch { return new Map(); }
+  return links;
 }
 
 /** 읽음 저장 RPC 결과 검증 — marked 는 요청 수 이하, 둘 다 0 이상 안전 정수 */

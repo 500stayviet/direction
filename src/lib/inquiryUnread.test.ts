@@ -22,6 +22,7 @@ import {
   getUnreadSnapshot,
   parseUnreadResponse,
   unreadBadgeText,
+  unreadForMatch,
   type UnreadSnapshot,
 } from "./inquiryUnread.ts";
 
@@ -494,5 +495,31 @@ describe("상대 업체명 표시 메타데이터의 수명(8-23-3)", () => {
     settleGoneThread("other", "t1");
     setThreadUnread("other", "t1", 0);
     assert.deepEqual(chat("u1"), ["t1", "t2"]);
+  });
+});
+
+describe("협업 매칭별 미읽음", () => {
+  it("반대 거래 방향, 기준 ID, 대상 공개 ID를 구분하고 읽음 즉시 반영", () => {
+    const target = "nm_p_" + "x".repeat(32);
+    const match = { baseKind: "customer", baseId: "mine", targetPublicId: target };
+    const parsed = parseUnreadResponse({ total: 8, threads: [
+      { threadId: "a", unreadCount: 3, match },
+      { threadId: "b", unreadCount: 5, match: { ...match, baseId: "other" } },
+    ] });
+    assert.ok(parsed);
+    assert.equal(unreadForMatch(parsed, "customer", "mine", target), 3);
+    assert.equal(unreadForMatch(parsed, "customer", "other", target), 5);
+    assert.equal(unreadForMatch(parsed, "property", "mine", target), 0);
+    ensureUnreadOwner("match-test"); applyUnreadSnapshot("match-test", parsed);
+    setThreadUnread("match-test", "a", 1);
+    assert.equal(unreadForMatch(getUnreadSnapshot("match-test"), "customer", "mine", target), 1);
+    setThreadUnread("match-test", "a", 0);
+    assert.equal(unreadForMatch(getUnreadSnapshot("match-test"), "customer", "mine", target), 0);
+    ensureUnreadOwner(null);
+  });
+  it("잘못된 공개 ID 필드는 무시하고 기존 채팅 미읽음 합계는 유지", () => {
+    const value = parseUnreadResponse({ total: 2, threads: [{ threadId: "a", unreadCount: 2, match: { baseKind: "customer", baseId: "mine", targetPublicId: "raw-id" } }] });
+    assert.equal(value?.total, 2);
+    assert.equal(unreadForMatch(value, "customer", "mine", "raw-id"), 0);
   });
 });

@@ -7,6 +7,7 @@ import {
   networkPairKey,
   splitExcluded,
   summarizeNetworkItem,
+  compactPublicRegions,
   verifyNetworkCard,
   fetchNetworkMatches,
   splitFreshKeepOrder,
@@ -475,5 +476,13 @@ describe("매물 목록 외부 집계 클라이언트(fetchPropertyExternalMatch
         assert.deepEqual(await fetchPropertyExternalMatchIds([{ id: "a" }]), { ok: false, reason: "error" });
       }
     );
+  });
+});
+
+describe("공개 희망지역 카드 압축", () => {
+  it("구를 반복하지 않고 모든 동 및 다른 구를 유지한다", () => {
+    assert.equal(compactPublicRegions(["서울 강동구 성내동", "서울 강동구 천호동", "서울 강동구 길동", "서울 송파구 잠실동"]), "강동구 · 성내동, 천호동, 길동 / 송파구 · 잠실동");
+    assert.equal(compactPublicRegions(["서울 강동구", "서울"]), "강동구 / 서울");
+    assert.equal(compactPublicRegions(["서울 강동구", "서울 강동구 성내동"]), "강동구 / 강동구 · 성내동");
   });
 });

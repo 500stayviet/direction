@@ -43,3 +43,15 @@ export function PropertyListPhoneButton({
     </a>
   );
 }
+
+/** 전화와 같은 시각 크기/44px 터치 영역, 실제 주소 경로만 실행. */
+export function PropertyListNaviButton({ onNavigate }: { onNavigate: () => void }) {
+  return (
+    <button type="button" data-testid="property-card-navi" aria-label="네비게이션" className={buttonClass}
+      onClick={(event) => { event.stopPropagation(); onNavigate(); }}>
+      <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]">
+        <svg viewBox="0 0 20 20" fill="currentColor" className="h-[22px] w-[22px]" aria-hidden="true"><path d="M18 2 11 18l-2.4-6.6L2 9 18 2Z"/></svg>
+      </span>
+    </button>
+  );
+}

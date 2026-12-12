@@ -722,10 +722,11 @@ export default function CustomerDetailPage() {
                   kind="customer"
                   title="신규 매칭 · 현장동선내 공유 매물"
                   items={external.fresh}
-                  status="ready"
+                  status={external.status}
                   emptyText=""
-                  variant="customer-detail"
                   freshGroup
+                  baseId={customer.id}
+                  onChat={externalCards.startInquiry}
                   onOpenCard={externalCards.openCard}
                   onRequestExclude={externalCards.requestExclude}
                 />
@@ -750,8 +751,9 @@ export default function CustomerDetailPage() {
                   items={external.items}
                   status={external.status}
                   emptyText="조건에 맞는 현장동선내 공유 매물이 없습니다."
-                  variant="customer-detail"
                   notice={externalCards.notice}
+                  baseId={customer.id}
+                  onChat={externalCards.startInquiry}
                   onOpenCard={externalCards.openCard}
                   onRequestExclude={externalCards.requestExclude}
                 />

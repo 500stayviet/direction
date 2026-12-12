@@ -15,8 +15,9 @@ import {
 import type { NetworkMatchStatus } from "@/hooks/useNetworkMatches";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { createInquiry } from "@/lib/inquiryClient";
-import { DetailNetworkMatchCard } from "@/components/CustomerDetailMatchCard";
-import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
+import { NetworkMatchCompactCard } from "@/components/NetworkMatchCompactCard";
+import { useUnreadMatchSnapshot } from "@/components/InquiryUnreadSync";
+import { unreadForMatch } from "@/lib/inquiryUnread";
 
 /**
  * 외부 협력업체 매칭 카드 — 공개 요약(공개 DTO)만 표시한다.
@@ -55,6 +56,7 @@ export function useNetworkCardController({
   onOpen?: (publicId: string) => void;
   onExclude: (publicId: string) => void;
 }) {
+  const unread = useUnreadMatchSnapshot();
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -137,6 +139,7 @@ export function useNetworkCardController({
     if (!mountedRef.current || keyRef.current !== startKey) return;
     setInquiring(false);
     if (res.ok && res.thread?.threadId) {
+      onOpen?.(publicId);
       setPreviewId(null);
       router.push(`/chat/${res.thread.threadId}`);
       return;
@@ -170,34 +173,15 @@ export function useNetworkCardController({
         overlayClassName="z-[70]"
         className="max-h-[85vh] overflow-hidden"
       >
-        {summary ? (
-          <div className="max-h-[55vh] space-y-1 overflow-y-auto text-sm text-gray-800">
-            <p className="font-bold">{summary.title}</p>
-            {summary.lines.map((line) => (
-              <p key={line} className="text-gray-600">
-                {line}
-              </p>
-            ))}
-            <p className="pt-1 text-xs text-gray-500">
-              {summary.agencyName}
-              {summary.registeredDate ? ` · ${summary.registeredDate} 등록` : ""}
-            </p>
-            {summary.phone && status === "ready" ? (
-              <a
-                href={`tel:${summary.phone}`}
-                className="mt-2 block rounded-xl bg-[#3182F6] py-2.5 text-center text-sm font-bold text-white"
-              >
-                전화하기
-              </a>
-            ) : null}
-            <button
-              type="button"
-              disabled={inquiring || status !== "ready"}
-              onClick={() => preview && void startInquiry(preview.publicId)}
-              className="mt-2 block w-full rounded-xl border border-[#3182F6] py-2.5 text-center text-sm font-bold text-[#3182F6] disabled:opacity-50"
-            >
-              {inquiring ? "문의 여는 중..." : "채팅 문의"}
-            </button>
+        {summary && preview ? (
+          <div className="max-h-[55vh] space-y-2 overflow-y-auto text-sm text-gray-800">
+            <NetworkMatchCompactCard kind={kind} item={preview} ready={status === "ready" && !inquiring}
+              unread={unreadForMatch(unread, kind, baseId, preview.publicId)}
+              onChat={() => void startInquiry(preview.publicId)} />
+            <div className="space-y-1 px-1 text-xs text-gray-600">
+              {summary.lines.map((line) => <p key={line}>{line}</p>)}
+            </div>
+            {inquiring && <p role="status" className="text-center text-xs text-gray-500">문의 여는 중...</p>}
           </div>
         ) : null}
       </Modal>
@@ -221,6 +205,7 @@ export function useNetworkCardController({
     modals,
     openCard: (id: string) => void openCard(id),
     requestExclude: (id: string) => setPendingId(id),
+    startInquiry: (id: string) => { if (status === "ready") void startInquiry(id); },
   };
 }
 
@@ -234,11 +219,12 @@ export function NetworkMatchList({
   extraNotice,
   onOpenCard,
   onRequestExclude,
-  variant = "default",
+  baseId,
+  onChat,
   freshGroup = false,
 }: {
-  /** 고객 상세 전용 카드 표시(기본은 기존 요약 카드) */
-  variant?: "default" | "customer-detail";
+  baseId: string;
+  onChat: (publicId: string) => void;
   /** 신규 매칭 그룹 여부(상세 카드의 새 매칭 표시) */
   freshGroup?: boolean;
   kind: NetworkBaseKind;
@@ -252,6 +238,7 @@ export function NetworkMatchList({
   onOpenCard: (publicId: string) => void;
   onRequestExclude: (publicId: string) => void;
 }) {
+  const unread = useUnreadMatchSnapshot();
   return (
     <div className="space-y-1.5" data-testid={`network-section-${kind}`}>
       <div className="flex items-center justify-between gap-2 px-1">
@@ -293,7 +280,6 @@ export function NetworkMatchList({
         ) : null
       ) : (
         items.map((item) => {
-          const s = summarizeNetworkItem(kind, item);
           return (
             <div key={item.publicId} id={`ext-match-${item.publicId}`} className="relative">
               <SwipeRevealRow
@@ -305,57 +291,15 @@ export function NetworkMatchList({
                 onSwipeLeft={() => onRequestExclude(item.publicId)}
                 onSwipeRight={() => onRequestExclude(item.publicId)}
               >
-                {variant === "customer-detail" && kind === "customer" ? (
-                  <div className="mb-1.5 text-left">
-                    <DetailNetworkMatchCard
-                      item={item as PublicNetworkProperty}
-                      isNew={freshGroup}
-                      right={
-                        <button
-                          type="button"
-                          aria-label="매칭에서 제외"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            onRequestExclude(item.publicId);
-                          }}
-                          className="relative z-20 shrink-0 whitespace-nowrap rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500 shadow-sm transition-colors hover:bg-red-50 hover:text-red-500"
-                        >
-                          매칭에서 제외
-                        </button>
-                      }
-                    />
-                  </div>
-                ) : (
-                <Card className="!mb-1.5 !p-3 text-left">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-gray-900">{s.title}</p>
-                      {s.lines.map((line) => (
-                        <p key={line} className="truncate text-xs text-gray-600">
-                          {line}
-                        </p>
-                      ))}
-                      <p className="mt-1 truncate text-xs text-gray-500">
-                        {s.agencyName}
-                        {s.registeredDate ? ` · ${s.registeredDate} 등록` : ""}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label="매칭에서 제외"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onRequestExclude(item.publicId);
-                      }}
-                      className="relative z-20 shrink-0 whitespace-nowrap rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500 shadow-sm transition-colors hover:bg-red-50 hover:text-red-500"
-                    >
-                      매칭에서 제외
-                    </button>
-                  </div>
-                </Card>
-                )}
+                <NetworkMatchCompactCard
+                  kind={kind}
+                  item={item}
+                  fresh={freshGroup}
+                  ready={status === "ready"}
+                  unread={unreadForMatch(unread, kind, baseId, item.publicId)}
+                  onChat={() => onChat(item.publicId)}
+                  onExclude={() => onRequestExclude(item.publicId)}
+                />
               </SwipeRevealRow>
             </div>
           );

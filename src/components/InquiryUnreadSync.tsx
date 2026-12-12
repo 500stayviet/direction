@@ -44,6 +44,12 @@ export function useUnreadByThread(): UnreadSnapshot["byThread"] {
   const snap = useSyncExternalStore(subscribeUnread, get, get);
   return snap?.byThread ?? EMPTY;
 }
+/** 카드별 매칭 미읽음 연결도 동일한 계정별 스냅샷을 구독한다. */
+export function useUnreadMatchSnapshot(): UnreadSnapshot | null {
+  const uid = useAuthUserId();
+  const get = useCallback(() => getUnreadSnapshot(uid), [uid]);
+  return useSyncExternalStore(subscribeUnread, get, get);
+}
 /** 아직 카드로 소비되지 않은 방별 증가 사건(앱 내부 알림 큐용) */
 export function useUnreadEvents(): readonly UnreadEvent[] {
   const uid = useAuthUserId();

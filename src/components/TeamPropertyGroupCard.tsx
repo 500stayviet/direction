@@ -9,7 +9,7 @@ import { formatSavedDate } from "@/lib/date";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
 import { PropertyListAddress } from "@/components/PropertyListAddress";
-import { PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
+import { PropertyListNaviButton, PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
 import type { ListedProperty } from "@/lib/types";
@@ -67,7 +67,8 @@ export function TeamPropertyGroupCard({
               </span>
             </button>
           </div>
-          <div className="flex shrink-0 flex-col">
+          <div className="flex shrink-0 items-start">
+          {propertyListBaseAddress(first.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(first.address))} /> : null}
           {callable.length === 1 ? (
             phoneButton(callable[0], () => onPhoneChoice(callable[0].id))
           ) : callable.length > 1 ? (

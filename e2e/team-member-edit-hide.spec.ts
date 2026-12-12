@@ -144,9 +144,9 @@ test("받은 팀공유 매물 묶음에서 원본별 전화 선택", async ({ br
     await pair.memberPage.goto("/properties");
     const groupPhone = pair.memberPage.getByRole("button", { name: "전화할 등록건 선택", exact: true });
     const group = pair.memberPage.locator(`#list-property-${first.id}, #list-property-${second.id}`).filter({ has: groupPhone });
-    const addressIcon = group.getByTestId("property-address-navi-icon");
+    const addressIcon = group.getByTestId("property-card-navi");
     await expect(addressIcon).toBeVisible();
-    await expect(group.getByTestId("property-card-navi")).toHaveCount(0);
+    await expect(group.getByTestId("property-address-navi-icon")).toHaveCount(0);
     await addressIcon.click();
     await expect(pair.memberPage.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
     await pair.memberPage.getByRole("button", {name:"취소",exact:true}).click();
