@@ -117,15 +117,18 @@ export function TeamShareChip({
   const [hintOpen, setHintOpen] = useState(false);
   const quiet = tone === "quiet";
   if (tone === "label") {
+    const received = Boolean(locked && shared);
+    const fresh = received && isNew;
+    const label = fresh ? "신규 팀공유" : received ? "팀원공유" : "팀공유";
     // 계약완료는 켜고 끌 수 없는 표시 전용 이름표
     if (done) {
       return (
         <span
           role="status"
-          aria-label={shared ? "팀공유 중" : "팀공유 꺼짐"}
+          aria-label={received ? "팀원공유" : shared ? "팀공유 중" : "팀공유 꺼짐"}
           className="inline-flex h-[22px] shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-gray-200 bg-gray-50 px-2 text-[11px] font-bold leading-none text-gray-400"
         >
-          {shared ? "✓ 팀공유" : "팀공유"}
+          {received ? "팀원공유" : "팀공유"}
         </span>
       );
     }
@@ -147,14 +150,16 @@ export function TeamShareChip({
           }}
           className={[
             "inline-flex h-[22px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-2 text-[11px] font-bold leading-none transition-opacity hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60",
-            isNew
-              ? ["border-2 border-[#2563EB] bg-white text-[#1D4ED8]", shared ? unseenStyles.shine : ""].join(" ")
-              : shared
-                ? "border border-[#0E7490] bg-[#0E7490] text-white"
-                : "border border-gray-300 bg-white text-gray-500",
+            fresh
+              ? ["border-2 border-[#2563EB] bg-white text-[#1D4ED8]", unseenStyles.shine].join(" ")
+              : received
+                ? "border border-[#2563EB] bg-[#2563EB] text-white"
+                : shared
+                  ? "border border-[#0E7490] bg-[#0E7490] text-white"
+                  : "border border-gray-300 bg-white text-gray-500",
           ].join(" ")}
         >
-          {isNew ? "신규 팀공유" : shared ? "✓ 팀공유" : "팀공유"}
+          {label}
         </button>
         <ForeignShareHintModal
           open={hintOpen}

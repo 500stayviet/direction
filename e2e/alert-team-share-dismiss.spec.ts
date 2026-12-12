@@ -50,9 +50,23 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
     timeout: 25_000,
   });
   await expect(card.getByText("신규 팀공유", {exact:true})).toHaveCount(0);
-  await expect(card.getByText("✓ 팀공유", {exact:true})).toBeVisible();
+  const confirmed = card.getByRole("button", {name:"팀원공유",exact:true});
+  await expect(confirmed).toBeVisible();
+  await expect(confirmed).toHaveAttribute("aria-pressed", "true");
+  await expect(confirmed).toHaveCSS("background-color", "rgb(37, 99, 235)");
+  await confirmed.click();
+  await expect(pair.memberPage.getByRole("heading", {name:"공유 중단"})).toBeVisible();
+  await pair.memberPage.getByRole("button",{name:"확인",exact:true}).click();
+  await expect(confirmed).toHaveAttribute("aria-pressed","true");
+  // 소유자 카드와 수신 카드의 이름 및 색 구분
+  await pair.ownerPage.goto("/properties");
+  const ownerCard = pair.ownerPage.locator(`#list-property-${prop.id}`);
+  const ownerShare = ownerCard.getByRole("button", {name:"팀공유",exact:true});
+  await expect(ownerShare).toHaveAttribute("aria-pressed","true");
+  await expect(ownerShare).toHaveCSS("background-color","rgb(14, 116, 144)");
+  await expect(ownerCard.getByText("팀원공유",{exact:true})).toHaveCount(0);
   await pair.memberPage.reload();
-  await expect(card.getByText("✓ 팀공유", {exact:true})).toBeVisible();
+  await expect(card.getByText("팀원공유", {exact:true})).toBeVisible();
 
   // 고객 상세 URL 직접 진입도 실제 정보가 열리면 확인 처리.
   await pair.memberPage.goto("/customers");
@@ -63,7 +77,7 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
   await pair.memberPage.goto(`/customers/${c.id}`);
   await expect(pair.memberPage.getByText("공유 확인 고객").first()).toBeVisible();
   await pair.memberPage.goto("/customers");
-  await expect(customerCard.getByText("✓ 팀공유", {exact:true})).toBeVisible();
+  await expect(customerCard.getByText("팀원공유", {exact:true})).toBeVisible();
   await expect(customerCard.getByText("신규 팀공유", {exact:true})).toHaveCount(0);
 
   await pair.ownerCtx.close();

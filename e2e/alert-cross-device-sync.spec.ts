@@ -58,7 +58,7 @@ test("같은 계정 다른 탭 — 팀공유 확인이 실시간 반영", async 
   );
 
   await expect(secondCard.getByText("신규 팀공유", {exact:true})).toHaveCount(0,{timeout:12_000});
-  await expect(secondCard.getByText("✓ 팀공유",{exact:true})).toBeVisible();
+  await expect(secondCard.getByText("팀원공유",{exact:true})).toBeVisible();
 
   await secondCtx.close();
   await pair.ownerCtx.close();

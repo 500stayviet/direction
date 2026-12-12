@@ -29,3 +29,8 @@
 - 승인 시안대로 `PropertyListAddress.tsx`에서 주소 버튼 내부의 앞쪽에 테두리 없는 청록 네비 화살표(16px) 표시. 주소·아이콘 어느 쪽도 기존 동일 목적지 네비 선택창 실행. 유효 주소/콜백이 없으면 아이콘 미표시.
 - `PropertyListCard.tsx`의 주소를 전체 폭 상단에 배치, 오른쪽은 전화만 유지. `TeamPropertyGroupCard.tsx`에서도 독립 버튼 제거 및 네비·등록건/전화 선택 기존 동작 유지. 독립 컴포넌트 제거. 고객·상세·스와이프·매칭·DB 변경 금지.
 - `e2e/property-list-design.spec.ts` 및 `e2e/team-member-edit-hide.spec.ts`에서 주소 내 아이콘/독립 버튼 부재/모달 경로 검증 추가. 단위/lint/build 및 격리 SSR 확인.
+
+## 후속 — 팀공유 주체 구분 이름표
+- 고객·매물 목록/고객 상세의 기존 label 톤만 변경: 내 공유 OFF 흰색 테두리 '팀공유', ON 청록 '팀공유', 팀원 공유 미확인 파란 테두리/반짝임 '신규 팀공유', 확인 완료 파란 배경 '팀원공유'. 팀공유 체크 삭제, 협업공유/일정/기타 화면 유지.
+- `src/components/SiteShareUi.tsx`: 기존 locked(타인 소유), shared, isNew로 표시만 결정. 기존 읽음, 토글 권한, 안내 모달 및 데이터·매칭 변경 금지.
+- `e2e/alert-team-share-dismiss.spec.ts`, `e2e/alert-cross-device-sync.spec.ts`에서 팀원공유 전환, 색, 공유 상태 유지와 본인팀공유 구분 검증. 단위/lint/build 및 격리 SSR 네 가지 상태 확인.
