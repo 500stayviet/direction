@@ -3,7 +3,7 @@
 import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
 import { formatCardAddress } from "@/lib/seoulRegions";
 
-/** 주소 자체가 네비 버튼이며 별도 아이콘은 표시하지 않는다. */
+/** 주소 자체도 네비 버튼으로 동작한다. */
 export function PropertyListAddress({
   address,
   onNavigate,
@@ -15,7 +15,7 @@ export function PropertyListAddress({
 }) {
   const base = propertyListBaseAddress(address);
   const label = formatCardAddress(base) || "주소 미입력";
-  const textClass = "min-w-0 break-keep text-[17px] font-extrabold leading-snug [overflow-wrap:anywhere]";
+  const textClass = "min-w-0 break-keep text-[17px] font-extrabold leading-[1.15] [overflow-wrap:anywhere]";
   if (!base || !onNavigate) {
     return <p data-testid="property-card-address" className={`${textClass} ${done ? "text-gray-500" : "text-gray-800"}`}>{label}</p>;
   }

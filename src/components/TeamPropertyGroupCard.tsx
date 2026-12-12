@@ -52,19 +52,21 @@ export function TeamPropertyGroupCard({
       {items.slice(1).map((p) => (
         <span key={p.id} id={`list-property-${p.id}`} aria-hidden />
       ))}
-      <Card className="space-y-1">
-        <PropertyListAddress address={first.address} onNavigate={onNavigate} />
+      <Card className="!p-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setMode("detail")}
-            className="flex min-h-11 min-w-0 flex-1 items-center justify-end text-left"
-            aria-label={`${address} 등록 ${items.length}건`}
-          >
-            <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-0.5 text-[12px] font-bold text-[#3182F6]">
-              등록 {items.length}건
-            </span>
-          </button>
+          <div className="min-w-0 flex-1">
+            <PropertyListAddress address={first.address} onNavigate={onNavigate} />
+            <button
+              type="button"
+              onClick={() => setMode("detail")}
+              className="flex min-h-11 w-full min-w-0 items-center justify-end text-left"
+              aria-label={`${address} 등록 ${items.length}건`}
+            >
+              <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-0.5 text-[12px] font-bold text-[#3182F6]">
+                등록 {items.length}건
+              </span>
+            </button>
+          </div>
           <div className="flex shrink-0 flex-col">
             <PropertyListNaviButton address={first.address} onNavigate={onNavigate} />
           {callable.length === 1 ? (

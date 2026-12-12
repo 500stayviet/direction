@@ -237,8 +237,9 @@ export function CustomerListCard({
         : `입주 ${moveInLabel}`
       : "";
     const showChips = !done;
+    const hasTopLabels = Boolean(hasNew || showMatchCount || (!done && right));
     return (
-      <div className={["relative pt-[11px]", className].join(" ")}>
+      <div className={["relative", hasTopLabels ? "pt-[11px]" : "", className].join(" ")}>
         {hasNew || showMatchCount || (showChips && right) ? (
           <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">
@@ -277,7 +278,7 @@ export function CustomerListCard({
               }
             }}
             className={[
-              "flex min-h-[104px] overflow-hidden rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490]",
+              "flex min-h-[96px] overflow-hidden rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490]",
               done
                 ? "border border-gray-200 bg-gray-50"
                 : hasNew
@@ -288,7 +289,7 @@ export function CustomerListCard({
             <div
               data-testid="customer-card-conditions"
               style={{ backgroundColor: dealBlockBg }}
-              className="flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 px-1 py-3 text-center text-white"
+              className="flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-white"
             >
               {dealLabel ? (
                 <span className="text-[20px] font-extrabold leading-none">{dealLabel}</span>
@@ -304,15 +305,15 @@ export function CustomerListCard({
               ) : null}
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
-            <div className="flex min-w-0 flex-1 flex-col px-3 pb-1 pt-3.5">
+            <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
               {preferredLabel ? (
                 <p data-testid="customer-card-preferred" title={`선호지역: ${preferredLabel}`}
-                  className={["min-w-0 break-keep text-[17px] font-extrabold leading-snug [overflow-wrap:anywhere]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{preferredLabel}</p>
+                  className={["min-w-0 break-keep text-[17px] font-extrabold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{preferredLabel}</p>
               ) : null}
-              <div className="mt-0.5 flex min-w-0 items-center gap-1">
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  {facts.length ? <p data-testid="customer-card-facts" className="break-keep text-[12.5px] font-semibold leading-snug text-gray-600">{facts.join(" · ")}</p> : null}
-                  {moveInText ? <p data-testid="customer-card-move-in" className="text-[12px] font-semibold leading-snug text-gray-600">{moveInText}</p> : null}
+              <div className="mt-px flex min-w-0 items-center gap-1">
+                <div className="min-w-0 flex-1 space-y-px">
+                  {facts.length ? <p data-testid="customer-card-facts" className="break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p> : null}
+                  {moveInText ? <p data-testid="customer-card-move-in" className="text-[12px] font-semibold leading-[1.15] text-gray-600">{moveInText}</p> : null}
                   <ListConditionBadges rows={customerListConditions(c)} done={done} />
                 </div>
                 {phone && !done ? (
@@ -325,20 +326,17 @@ export function CustomerListCard({
               </div>
               {!phone && !done ? <p className="text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p> : null}
               {amount ? (
-                <p data-testid="customer-card-budget" className={["mt-auto pt-0.5 text-right text-[20px] font-extrabold leading-[1.2] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
+                <p data-testid="customer-card-budget" className={["mt-auto pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
               ) : null}
               {showMeta ? (
-                <>
-                <div aria-hidden className="h-[3px] shrink-0" />
                 <p
                   data-testid="customer-card-meta"
-                  className="mt-auto flex w-full min-w-0 items-center justify-end gap-1 text-[9px] leading-none text-[#6B7280]"
+                  className="mt-px flex w-full min-w-0 items-center justify-end gap-1 text-[9px] leading-none text-[#6B7280]"
                 >
                   {saved ? <span className="shrink-0">{saved}</span> : null}
                   {saved && listSharer ? <span className="shrink-0">·</span> : null}
                   {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
                 </p>
-                </>
               ) : null}
             </div>
           </article>

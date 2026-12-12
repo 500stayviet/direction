@@ -77,6 +77,12 @@ for (const width of [320, 430]) {
       const navi = card.getByTestId("property-card-navi");
       const naviBox = await navi.boundingBox();
       expect(naviBox && phoneBox && naviBox.y + naviBox.height <= phoneBox.y + 1).toBeTruthy();
+      // 주소와 우측 액션이 같은 세로 영역을 사용: 별도 88px 행이 생기지 않는다.
+      expect(naviBox && addressBox && Math.abs(naviBox.y - addressBox.y) <= 24).toBeTruthy();
+      expect(naviBox && phoneBox && naviBox.height >= 44 && phoneBox.height >= 44).toBeTruthy();
+      const article = await card.locator("article").boundingBox();
+      expect(article).not.toBeNull();
+      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 145 : 165);
       await expect(card.getByTestId("list-condition-badges")).not.toContainText("옵션");
       await navi.click();
       await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();

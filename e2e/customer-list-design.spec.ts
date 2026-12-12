@@ -67,10 +67,9 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
     const metaBox = await card.getByTestId("customer-card-meta").boundingBox();
     const phoneBox = await card.getByRole("link", { name: /^전화 걸기/ }).boundingBox();
     expect(metaBox && phoneBox && metaBox.y >= phoneBox.y + phoneBox.height - 1).toBeTruthy();
-    // 전화 버튼 바로 아래 하단 전체 폭 행(우측 정렬)
-    expect(
-      metaBox && phoneBox && metaBox.y - (phoneBox.y + phoneBox.height) < 12
-    ).toBeTruthy();
+    // 금액 직후 등록일: 불필요한 빈 행을 두지 않는다.
+    const budgetBox = await card.getByTestId("customer-card-budget").boundingBox();
+    expect(metaBox && budgetBox && metaBox.y - (budgetBox.y + budgetBox.height) <= 2).toBeTruthy();
     expect(
       metaBox && phoneBox && Math.abs(metaBox.x + metaBox.width - (phoneBox.x + phoneBox.width)) < 16
     ).toBeTruthy();
@@ -123,6 +122,8 @@ for (const width of [320, 430]) {
       const meta = await card.getByTestId("customer-card-meta").boundingBox();
       const article = await card.locator("article").boundingBox();
       expect(phone && phone.width >= 44 && phone.height >= 44).toBeTruthy();
+      expect(article).not.toBeNull();
+      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 135 : 170);
       // 희망지역은 전체 폭 상단, 입주·조건 행은 전화와 겹치지 않고 금액은 하단.
       const budget = await card.getByTestId("customer-card-budget").boundingBox();
       const badges = await card.getByTestId("list-condition-badges").boundingBox();

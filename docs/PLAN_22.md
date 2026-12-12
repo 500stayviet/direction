@@ -5,3 +5,10 @@
 - 매물 우측 전화 위 동일 청록 테두리 네비 버튼. 주소 터치도 유지, 기존 페이지 상위 NaviAppModal 연결, 구분된 버튼과 스와이프 유지. 묶음에도 네비·전화 버튼 유지.
 - `src/lib/listCardPresentation.ts` 표시 전용 helper, `ListConditionBadges.tsx`, `PropertyListAddress.tsx`, `PropertyListCard.tsx`, `CustomerListCard.tsx`, `TeamPropertyGroupCard.tsx`. 상세·DB·매칭·접근권한 변경 없음.
 - 단위/lint/build, 격리 SSR 및 가능한 320/430px UI 검증. 기존 실제 모바일 환경 및 인증 DB 검증 제한은 명시.
+
+## 후속 — 목록 세로 밀도 개선
+- 원인: 매물 주소 아래에 44px 네비/전화 버튼 2개의 88px 높이가 별도 누적, 고객/매물 본문 line-height·상하 padding·하단 빈 spacer 누적, 매물 카드 간 8px 간격.
+- `src/components/PropertyListCard.tsx`: 주소부터 조건까지의 본문과 우측 액션을 한 줄 레이아웃으로 공유. 버튼 44px 터치 영역 보존. 주소·금액은 잘리지 않고 필요 시 줄바꿈.
+- `src/components/CustomerListCard.tsx`, `ListConditionBadges.tsx`, `PropertyListAddress.tsx`: 폰트 크기/색 유지, line-height와 내부 여백을 줄여 행을 밀착. 데이터 없는 조건은 공간을 차지하지 않음.
+- `src/app/properties/page.tsx`, `TeamPropertyGroupCard.tsx`: 목록 카드 사이 간격 및 묶음 카드 중복 높이 축소. 상세/입력/DB/매칭/전화·네비 동작 변경 금지.
+- `e2e/property-list-design.spec.ts`, `e2e/customer-list-design.spec.ts`: 320/430px 높이 상한 및 기존 버튼·가로 오버플로 검증 유지. 단위 테스트, lint, build, 가능한 격리 검증 수행.

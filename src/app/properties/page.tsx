@@ -455,7 +455,7 @@ function PropertyListPageInner() {
             </p>
           </Card>
         ) : (
-          <div className="space-y-2 overflow-visible pr-2">
+          <div className="space-y-px overflow-visible">
             {entries.map((entry, index) => renderEntry(entry, index))}
             {completed.length > 0 ? (
               <>
