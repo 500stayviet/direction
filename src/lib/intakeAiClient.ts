@@ -11,6 +11,7 @@ import {
 } from "@/lib/intakeAi";
 import {
   appendIntakeMemo,
+  detectIntakeReviewConflicts,
   parseIntakeText,
   scrubCorruptIntakeText,
   type IntakeKind,
@@ -21,6 +22,8 @@ import {
   preprocessPropertyBlankForm,
 } from "@/lib/blankIntakeForm";
 import { preprocessPropertyShareText } from "@/lib/shareIntakePreprocess";
+
+import { aiReviewKeys, hasRecognizedRegistrationIntake, type RegistrationIntakeResult } from "@/lib/registrationIntake";
 
 export { INTAKE_AI_MIN_WAIT_MS };
 
@@ -82,7 +85,10 @@ export async function resolveIntakeWithAi(opts: {
   source: IntakeAiSource;
   accessToken?: string | null;
   signal?: AbortSignal;
-}): Promise<IntakeParseResult> {
+  /** OCR 엔진이 실제 반환한 전체 문서 신뢰도. 미제공이면 추정하지 않는다. */
+  ocrConfidence?: number;
+  explicitCountsOnly?: boolean;
+}): Promise<RegistrationIntakeResult> {
   const preprocessed =
     opts.kind === "customer"
       ? preprocessCustomerBlankForm(opts.raw)
@@ -91,20 +97,32 @@ export async function resolveIntakeWithAi(opts: {
           preprocessPropertyShareText(opts.raw))
         : null;
   const rawForParse = preprocessed !== null ? preprocessed : opts.raw;
-  const parsed = parseIntakeText(rawForParse, opts.kind);
+  const parsed = parseIntakeText(rawForParse, opts.kind, new Date(), "text", { explicitCountsOnly: opts.explicitCountsOnly });
+  const conflicts = detectIntakeReviewConflicts(rawForParse, opts.kind);
+  const review = (result: IntakeParseResult, ai = false): RegistrationIntakeResult => ({
+    parsed: result,
+    recognized: hasRecognizedRegistrationIntake(result, rawForParse),
+    reviewKeys: [...new Set([
+      ...conflicts,
+      ...(ai ? aiReviewKeys(parsed, result, opts.kind) : []),
+      ...(opts.source === "photo" && Number.isFinite(opts.ocrConfidence) && opts.ocrConfidence! >= 0 && opts.ocrConfidence! < 70
+        ? aiReviewKeys({ options: [], notes: "" }, result, opts.kind)
+        : []),
+    ])],
+  });
   const leftover = scrubCorruptIntakeText(
     intakeAiLeftover(rawForParse, parsed, opts.source)
   );
-  if (!leftover) return parsed;
+  if (!leftover) return review(parsed);
   if (!shouldCallIntakeAi(leftover, parsed, opts.source)) {
     const memo = leftoverForMemoAppend(leftover, parsed, opts.source);
-    return {
+    return review({
       ...parsed,
       options: [...parsed.options],
       notes: memo ? appendIntakeMemo(parsed.notes, memo) : parsed.notes,
-    };
+    });
   }
-  if (opts.signal?.aborted) return parsed;
+  if (opts.signal?.aborted) return review(parsed);
   const patch = await requestIntakeAi({
     leftover,
     kind: opts.kind,
@@ -115,13 +133,13 @@ export async function resolveIntakeWithAi(opts: {
   });
   if (!patch) {
     const memo = leftoverForMemoAppend(leftover, parsed, opts.source);
-    return memo
+    return review(memo
       ? {
           ...parsed,
           options: [...parsed.options],
           notes: appendIntakeMemo(parsed.notes, memo),
         }
-      : parsed;
+      : parsed);
   }
-  return mergeIntakeAi(parsed, patch, leftover);
+  return review(mergeIntakeAi(parsed, patch, leftover), true);
 }

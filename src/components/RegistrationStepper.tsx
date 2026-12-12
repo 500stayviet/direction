@@ -68,6 +68,7 @@ const STATUS_TEXT: Record<ReviewRow["status"], string> = {
   required: "입력 필요",
   optional: "미입력",
   reselect: "다시 선택 필요",
+  check: "확인 필요",
 };
 
 export function RegistrationStepper({
@@ -375,7 +376,7 @@ export function RegistrationStepper({
 
   // 12-c: 한 페이지 행 목록 — 항목명 | 값·상태 | 꺾쇠. 필수 누락·재선택만 조치 건수에 합산한다.
   const actionCount = rows.filter(
-    (row) => row.status === "required" || row.status === "reselect"
+    (row) => row.status === "required" || row.status === "reselect" || row.status === "check"
   ).length;
   return (
     <div>
@@ -402,7 +403,7 @@ export function RegistrationStepper({
           const statusText =
             row.status === "filled" ? "" : STATUS_TEXT[row.status];
           const valueText =
-            row.status === "filled" || row.status === "reselect" ? row.value : "";
+            row.status === "filled" || row.status === "reselect" || row.status === "check" ? row.value : "";
           return (
             <button
               key={row.key}
@@ -429,18 +430,20 @@ export function RegistrationStepper({
                   "min-w-0 flex-1 whitespace-pre-wrap break-words text-right text-[14px] font-semibold leading-snug",
                   row.status === "required" || row.status === "reselect"
                     ? "text-red-500"
-                    : row.status === "optional"
+                    : row.status === "check"
+                      ? "text-orange-600"
+                      : row.status === "optional"
                       ? "text-gray-400"
                       : "text-gray-900",
                 ].join(" ")}
               >
-                {row.status === "filled" || row.status === "reselect" ? (
+                {row.status === "filled" || row.status === "reselect" || row.status === "check" ? (
                   <>
-                    <span className={row.status === "reselect" ? "text-gray-900" : undefined}>
+                    <span className={row.status === "reselect" || row.status === "check" ? "text-gray-900" : undefined}>
                       {row.value}
                     </span>
-                    {row.status === "reselect" ? (
-                      <span className="block text-[11px] leading-tight">{STATUS_TEXT.reselect}</span>
+                    {row.status === "reselect" || row.status === "check" ? (
+                      <span className="block text-[11px] leading-tight">{STATUS_TEXT[row.status]}</span>
                     ) : null}
                   </>
                 ) : (

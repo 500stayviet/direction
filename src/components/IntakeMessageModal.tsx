@@ -11,11 +11,13 @@ const AREA_MAX_PX = 280;
 export function IntakeMessageModal({
   open,
   busy = false,
+  error = "",
   onClose,
   onApply,
 }: {
   open: boolean;
   busy?: boolean;
+  error?: string;
   onClose: () => void;
   onApply: (text: string) => void;
 }) {
@@ -72,6 +74,7 @@ export function IntakeMessageModal({
         </div>
       }
     >
+      {error ? <p role="alert" className="mb-2 text-[13px] font-semibold text-red-500">{error}</p> : null}
       <div className="-mx-2 rounded-2xl bg-gray-50 px-1 py-1.5">
         <textarea
           ref={areaRef}

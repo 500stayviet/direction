@@ -10,7 +10,7 @@ export function IntakePhotoPicker({
   onBusyChange,
 }: {
   requestId: number;
-  onText: (text: string) => void | Promise<void>;
+  onText: (text: string, confidence?: number) => void | Promise<void>;
   onError: (message: string) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -35,7 +35,7 @@ export function IntakePhotoPicker({
         onError("사진에서 글을 읽지 못했습니다. 메시지로 입력해 주세요.");
         return;
       }
-      await onText(text);
+      await onText(text, data.confidence);
     } catch {
       onError("사진을 읽지 못했습니다. 메시지로 입력해 주세요.");
     } finally {

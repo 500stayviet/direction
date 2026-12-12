@@ -1399,3 +1399,57 @@ describe("11-a 매매 고객 주차 제외", () => {
     assert.equal(firstMissingInStep(customerMissingFields(d), stepFields, "conditions") ?? null, null);
   });
 });
+
+
+describe("PLAN 16 공통 등록 확인", () => {
+  it("인식 확인 표시와 필수 누락 우선, 수정 완료 후 해당 단계만 해제", () => {
+    const rows = buildReviewRows(defs, ["fb"], ["d"], ["a", "b"]);
+    assert.deepEqual(rows.map(r => r.status), ["check", "required", "optional", "reselect"]);
+    assert.equal(firstBlockedRow(rows)?.key, "b");
+    assert.equal(firstBlockedRow(buildReviewRows(defs, [], [], ["a"]))?.key, "a");
+    assert.deepEqual(confirmReselect(["a", "d"], defs, "s1"), ["d"]);
+  });
+
+  it("메시지/사진 거래종류 및 조건 충돌만 표시하고 명시한 추가내용은 별도 처리", async () => {
+    const { detectIntakeReviewConflicts } = await import("./intakeParse.ts");
+    const mixed = detectIntakeReviewConflicts("아파트 매매 3억 전세 2억 대출 필요 대출 불필요", "customer");
+    assert.ok(mixed.includes("dealType")); assert.ok(mixed.includes("money")); assert.ok(mixed.includes("loan"));
+    assert.deepEqual(detectIntakeReviewConflicts("아파트 월세 보증금 1000 월세 50 추가내용: 전세도 고려", "customer"), []);
+    assert.ok(detectIntakeReviewConflicts("매매가 3억 매매가 4억", "property").includes("money"));
+    assert.ok(detectIntakeReviewConflicts("옵션 없음 옵션 에어컨", "property").includes("options"));
+    assert.ok(detectIntakeReviewConflicts("고객 010-1234-5678 010-2345-6789", "customer").includes("phone"));
+  });
+
+  it("명시하지 않은 방·화장실 및 옵션은 기본값으로 확정하지 않는다", async () => {
+    const { parseIntakeText } = await import("./intakeParse.ts");
+    const { applyCustomerRegistrationIntake, applyPropertyRegistrationIntake } = await import("./registrationIntake.ts");
+    const customer = applyCustomerRegistrationIntake(createCustomerFormDraft(), parseIntakeText("아파트 매매 3억", "customer", new Date(), "text", { explicitCountsOnly: true }));
+    assert.equal(customer.roomCount, 0); assert.equal(customer.bathroomCount, 0);
+    assert.ok(customerMissingFields(customer).includes("roomCount"));
+    const property = applyPropertyRegistrationIntake(createEmptyProperty(), parseIntakeText("투룸 매매 3억", "property", new Date(), "text", { explicitCountsOnly: true }));
+    assert.equal(property.roomCount, 2); assert.equal(property.bathroomCount, undefined);
+    assert.ok(propertyMissingFields(property, { optionsNone: false }).includes("options"));
+    assert.equal(propertyReviewRows(property, { optionsNone: false }).find(r => r.key === "options")?.value, "");
+  });
+
+  it("미인식 원문은 실패 처리하고 명시된 추가내용은 인정한다", async () => {
+    const { hasRecognizedRegistrationIntake } = await import("./registrationIntake.ts");
+    assert.equal(hasRecognizedRegistrationIntake({ options: [], notes: "??" }, "??"), false);
+    assert.equal(hasRecognizedRegistrationIntake({ options: [], notes: "남향" }, "추가내용: 남향"), true);
+    assert.equal(hasRecognizedRegistrationIntake({ options: [], notes: "", optionsNone: true }, "옵션 없음"), true);
+  });
+
+  it("AI로 보완한 항목과 저신뢰 사진만 확인 대상으로 표시", async () => {
+    const { aiReviewKeys } = await import("./registrationIntake.ts");
+    const { resolveIntakeWithAi } = await import("./intakeAiClient.ts");
+    const before = { options: [], notes: "", dealType: "월세" as const };
+    assert.deepEqual(aiReviewKeys(before, { ...before, monthlyRent: 50 }, "property"), ["monthlyRent"]);
+    const raw = "원룸 월세 보증금 1000 월세 50";
+    const message = await resolveIntakeWithAi({ raw, source: "message", kind: "customer" });
+    const photo = await resolveIntakeWithAi({ raw, source: "photo", kind: "customer", ocrConfidence: 45 });
+    assert.equal(message.recognized, true); assert.equal(photo.recognized, true);
+    assert.deepEqual(message.parsed, photo.parsed);
+    assert.ok(photo.reviewKeys.includes("money")); assert.ok(photo.reviewKeys.includes("roomType"));
+    assert.ok(!message.reviewKeys.includes("money"));
+  });
+});

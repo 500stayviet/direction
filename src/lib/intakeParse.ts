@@ -154,7 +154,7 @@ function parseAdjacentBathroom(
   return best?.n;
 }
 
-function parseRoomSpec(text: string): {
+function parseRoomSpec(text: string, explicitCountsOnly = false): {
   roomType?: RoomType;
   roomCount?: number;
   bathroomCount?: number;
@@ -236,7 +236,7 @@ function parseRoomSpec(text: string): {
         bathroomCount,
       };
     }
-    return { roomType, roomCount: 1, bathroomCount };
+    return { roomType, roomCount: explicitCountsOnly ? undefined : 1, bathroomCount };
   }
   // 원룸은 방·화 1/1이 기본. 양식에 2·3이 있어도 유형이 원룸이면 무시
   if (roomType === "원룸") {
@@ -246,11 +246,11 @@ function parseRoomSpec(text: string): {
     return typeFromCount(lastCount.n);
   }
   if (roomType === "3룸+") {
-    const n = lastCount && lastCount.n >= 3 ? lastCount.n : 3;
+    const n = lastCount && lastCount.n >= 3 ? lastCount.n : explicitCountsOnly ? undefined : 3;
     return { roomType, roomCount: n, bathroomCount };
   }
   if (roomType === "투룸") return { roomType, roomCount: 2, bathroomCount };
-  if (roomType === "아파트") return { roomType, roomCount: 2, bathroomCount };
+  if (roomType === "아파트") return { roomType, roomCount: explicitCountsOnly ? undefined : 2, bathroomCount };
   return { roomType, bathroomCount };
 }
 
@@ -2288,6 +2288,9 @@ const NAME_STOP = new Set([
   "엘리베이터",
   "팀공유",
   "메모",
+  "추가내용",
+  "화장실",
+  "방수",
   "강아지",
   "고양이",
   "디딤돌",
@@ -3355,7 +3358,8 @@ export function parseIntakeText(
   raw: string,
   kind: IntakeKind,
   today: Date = new Date(),
-  mode: IntakeNormalizeMode = "text"
+  mode: IntakeNormalizeMode = "text",
+  opts?: { explicitCountsOnly?: boolean }
 ): IntakeParseResult {
   const text = normalizeIntakeInput(raw, mode);
   const result: IntakeParseResult = { options: [], notes: "" };
@@ -3369,7 +3373,7 @@ export function parseIntakeText(
 
   const { dealType: firstDeal, fieldText, moneyText, leftoverDeal } =
     firstDealFieldText(body);
-  const room = parseRoomSpec(fieldText);
+  const room = parseRoomSpec(fieldText, opts?.explicitCountsOnly);
   if (room.roomType) result.roomType = room.roomType;
   if (room.roomCount) result.roomCount = room.roomCount;
   if (room.bathroomCount) result.bathroomCount = room.bathroomCount;
@@ -3565,6 +3569,69 @@ export function parseIntakeText(
   result.notes = scrubCorruptIntakeText(result.notes);
   result.notes = stripIntakeAreaFromNotes(result.notes, result);
   return result;
+}
+
+/** 메시지/사진에서 명시적으로 충돌하는 후보만 표시용 행 키로 반환한다.
+ * 원문·전화번호·인식값 자체를 메타데이터에 저장하지 않는다.
+ */
+export function detectIntakeReviewConflicts(raw: string, kind: IntakeKind): string[] {
+  const { body } = splitLabeledMemo(normalizeIntakeInput(raw));
+  const marks = new Set<string>();
+  if (new Set(dealTypeHits(body).map(h => h.key)).size > 1) {
+    marks.add("dealType");
+    marks.add("money");
+    if (kind === "property") marks.add("monthlyRent");
+  }
+  const roomTypes = [...new Set(roomAliasHits(body).map(h => h.value))];
+  // 아파트/오피스텔 뒤 방 형태는 방 수 설명일 수 있으므로 그 자체로 충돌 판정하지 않는다.
+  const mainTypes = roomTypes.filter(t => !["원룸", "투룸", "3룸+"].includes(t));
+  if (mainTypes.length > 1 || (mainTypes.length === 0 && roomTypes.length > 1) ||
+      (mainTypes.length === 1 && !["아파트", "오피스텔"].includes(mainTypes[0]) && roomTypes.length > 1)) {
+    marks.add("roomType");
+  }
+  const phones = parsePhoneHits(body);
+  if (kind === "customer" && new Set(phones.map(h => h.formatted)).size > 1) marks.add("phone");
+  if (kind === "property") {
+    const roleValues = new Map<string, Set<string>>();
+    for (const m of body.matchAll(/세입자|임차인|매도인|임대인|주인/g)) {
+      const role = /세입자|임차인/.test(m[0]) ? "tenant" : "landlord";
+      const phone = nearestPhoneAfter(phones, (m.index ?? 0) + m[0].length, 40)?.formatted;
+      if (!phone) continue;
+      const values = roleValues.get(role) ?? new Set<string>();
+      values.add(phone);
+      roleValues.set(role, values);
+      if (values.size > 1) marks.add("contact");
+    }
+    if (new Set(phones.map(h => h.formatted)).size > 2) marks.add("contact");
+    if (/옵션\s*[:：]?\s*(?:은|는|이|가)?\s*(?:전혀\s*)?(?:없|무(?![가-힣])|불가)/.test(body) &&
+        parsePropertyOptionsText(body).options.length > 0) marks.add("options");
+  }
+  for (const field of Object.keys(INTAKE_YESNO_FIELDS) as IntakeYesNoField[]) {
+    let pending = body;
+    const values = new Set<YesNo>();
+    while (pending) {
+      const hit = consumeYesNoField(pending, field);
+      if (!hit || hit.remainder === pending) break;
+      values.add(hit.value);
+      pending = hit.remainder;
+    }
+    if (values.size > 1) marks.add(field);
+  }
+  // 같은 명시적 금액 라벨에 다른 숫자 표현이 반복되면 범위/대안을 사용자가 확인한다.
+  const moneyValues = new Map<string, Set<string>>();
+  for (const m of body.matchAll(/(매매가|전세가|전세금|보증금|월세)\s*[:：]?\s*(\d+(?:\.\d+)?(?:\s*(?:억(?:\s*\d+(?:\.\d+)?\s*(?:천|만))?|천|만))?)/g)) {
+    const key = m[1] === "월세" ? "monthlyRent" : "money";
+    const sameLabel = (moneyValues.get(m[1]) ?? new Set<string>());
+    sameLabel.add(m[2].replace(/\s+/g, ""));
+    moneyValues.set(m[1], sameLabel);
+    if (sameLabel.size > 1) marks.add(kind === "customer" ? "money" : key);
+  }
+  return [...marks];
+}
+
+/** 메모만 있는 경우 명시적으로 추가내용/메모라고 적은 응답만 업무 입력으로 인정한다. */
+export function hasExplicitIntakeMemo(raw: string): boolean {
+  return Boolean(splitLabeledMemo(normalizeIntakeInput(raw)).labeledMemo);
 }
 
 export function intakePreferredLocation(parsed: IntakeParseResult): {

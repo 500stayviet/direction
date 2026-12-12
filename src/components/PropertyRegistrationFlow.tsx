@@ -74,6 +74,7 @@ export function PropertyRegistrationFlow({
   const [validationStep, setValidationStep] = useState<string | null>(null);
   const [focusField, setFocusField] = useState<PropertyFieldKey | undefined>();
   const [marks, setMarks] = useState<string[]>([]);
+  const [reviewKeys, setReviewKeys] = useState<string[]>([]);
   const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [advance, setAdvance] = useState<{ stepId: string; nonce: number } | null>(null);
@@ -103,14 +104,16 @@ export function PropertyRegistrationFlow({
     setValidationStep(null);
     setFocusField(undefined);
     setMarks([]);
+    setReviewKeys([]);
     setNoDeposit(false);
     setOptionsAnswer("");
   }, [onChange]);
 
   const applyIntakeParsed = useCallback(
-    (parsed: IntakeParseResult) => {
-      void import("@/lib/intakeParse").then(({ applyIntakeToProperty }) => {
-        const applied = applyIntakeToProperty(propertyRef.current, parsed);
+    (parsed: IntakeParseResult, checkKeys?: readonly string[]) => {
+      void import("@/lib/registrationIntake").then(({ applyPropertyRegistrationIntake }) => {
+        const applied = applyPropertyRegistrationIntake(propertyRef.current, parsed);
+        setReviewKeys([...(checkKeys ?? [])]);
         if (!hasTeam) applied.workspaceShared = false;
         // 주소 슬라이드를 거치지 않고 확인 화면으로 가도 구조 주소를 만든다
         const next = structuredAddress ? syncUnitAddress(applied) : applied;
@@ -118,6 +121,7 @@ export function PropertyRegistrationFlow({
         // 음성·메시지에서 명시한 옵션만 응답으로 반영한다 — 말하지 않은 옵션은 미확인으로 남아 확인 화면에서 묻는다
         if ((next.options ?? []).length > 0) setOptionsAnswer("있음");
         else if (parsed.optionsNone === true) setOptionsAnswer("없음");
+        else setOptionsAnswer("");
         // 명시한 무보증만 확정하고, 양수 보증금이나 월세 외 거래로 바뀌면 해제한다.
         setNoDeposit(
           parsed.depositNone === true
@@ -188,7 +192,7 @@ export function PropertyRegistrationFlow({
     prevValuesRef.current = next;
   }, [valuesSig]);
 
-  const rows = useMemo(() => buildReviewRows(defs, missing, marks), [defs, missing, marks]);
+  const rows = useMemo(() => buildReviewRows(defs, missing, marks, reviewKeys), [defs, missing, marks, reviewKeys]);
 
   const requestCancel = useCallback(() => {
     if (saving) return;
@@ -287,9 +291,10 @@ export function PropertyRegistrationFlow({
         }}
         onBackToStart={backToStart}
         onDismissModals={() => setCancelOpen(false)}
-        onStepConfirmed={(stepId) =>
-          setMarks((prev) => confirmReselect(prev, defs, stepId))
-        }
+        onStepConfirmed={(stepId) => {
+          setMarks((prev) => confirmReselect(prev, defs, stepId));
+          setReviewKeys((prev) => confirmReselect(prev, defs, stepId));
+        }}
         onRegister={register}
         onCancelRequest={requestCancel}
         cancelRequestNonce={cancelRequestNonce}

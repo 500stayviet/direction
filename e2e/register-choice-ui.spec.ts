@@ -211,6 +211,7 @@ test("매물등록: 거래종류 다시 누르면 세 개가 다시 보인다", 
 });
 
 test("공통 확인 화면(12-c): 행 목록 상태 구분·눌러서 수정·복귀 시 원행 포커스", async ({ page }) => {
+  requireE2eBackendEnv(test);
   const user = uniqueUser("review");
   let userId: string | undefined;
   try {
@@ -309,3 +310,35 @@ for (const path of ["/customers/new", "/properties/new"]) {
     }
   });
 }
+
+
+test("메시지 실패는 원문을 유지하고 충돌은 같은 확인 화면에서 수정한다", async ({ page }) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("reviewcheck");
+  let userId: string | undefined;
+  try {
+    await prepareAppPage(page);
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    await page.route("**/api/intake-ai**", (route) => route.abort());
+    await page.goto("/customers/new");
+    await page.getByRole("button", { name: /^메시지로 입력/ }).click();
+    const message = page.getByLabel("메시지", { exact: true });
+    await message.fill("??? ###");
+    await page.getByRole("button", { name: "반영하기" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "인식하지 못했습니다" })).toBeVisible();
+    await expect(message).toHaveValue("??? ###");
+    await message.fill("010-5555-6666 아파트 매매 3억 전세 2억 강동구 성내동 대출 필요 대출 불필요");
+    await page.getByRole("button", { name: "반영하기" }).click();
+    await expect(page.getByRole("heading", { name: "입력 내용 확인" })).toBeVisible();
+    await expect(page.locator('[data-review-row="dealType"]')).toHaveAttribute("data-review-status", "check");
+    await expect(page.locator('[data-review-row="roomType"]')).toHaveAttribute("data-review-status", "required");
+    await page.locator('[data-review-row="dealType"]').click();
+    await page.getByRole("button", { name: "수정 완료" }).click();
+    await expect(page.locator('[data-review-row="dealType"]')).toHaveAttribute("data-review-status", "filled");
+    await expect(page.locator('[data-review-row="loan"]')).toHaveAttribute("data-review-status", "check");
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});

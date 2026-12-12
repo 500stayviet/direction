@@ -3,7 +3,7 @@
  * 확인 화면 행 상태, 단계 번호, 앞 항목 변경에 따른 `다시 선택 필요` 표시를 다룬다.
  */
 
-export type ReviewStatus = "filled" | "required" | "optional" | "reselect";
+export type ReviewStatus = "filled" | "required" | "optional" | "reselect" | "check";
 
 export interface ReviewRowDef {
   key: string;
@@ -26,12 +26,14 @@ export type DependencyMap = Record<string, readonly string[]>;
 export function buildReviewRows(
   defs: readonly ReviewRowDef[],
   missing: readonly string[],
-  reselect: readonly string[]
+  reselect: readonly string[],
+  reviewKeys: readonly string[] = []
 ): ReviewRow[] {
   return defs.map((def) => {
     const hasValue = def.value.trim() !== "";
     let status: ReviewStatus;
     if (def.fieldKeys.some((k) => missing.includes(k))) status = "required";
+    else if (reviewKeys.includes(def.key)) status = "check";
     else if (hasValue && reselect.includes(def.key)) status = "reselect";
     else status = hasValue ? "filled" : "optional";
     return { ...def, status };
@@ -42,6 +44,7 @@ export function buildReviewRows(
 export function firstBlockedRow(rows: readonly ReviewRow[]): ReviewRow | null {
   return (
     rows.find((r) => r.status === "required") ??
+    rows.find((r) => r.status === "check") ??
     rows.find((r) => r.status === "reselect") ??
     null
   );

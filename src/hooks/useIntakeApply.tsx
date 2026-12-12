@@ -31,7 +31,7 @@ export function useIntakeApply(opts: {
   enabled?: boolean;
   hasDraftContent: boolean;
   onResetDraft: () => void;
-  onApplyParsed: (parsed: IntakeParseResult) => void;
+  onApplyParsed: (parsed: IntakeParseResult, reviewKeys?: readonly string[]) => void;
   sourceClassName?: string;
   /** 소스 버튼 배치. 단계형 등록 첫 화면은 stack */
   sourceLayout?: "grid" | "stack";
@@ -54,6 +54,7 @@ export function useIntakeApply(opts: {
   const [resetOpen, setResetOpen] = useState(false);
   const [pendingMethod, setPendingMethod] = useState<IntakeMethod | null>(null);
   const [messageOpen, setMessageOpen] = useState(false);
+  const [messageError, setMessageError] = useState("");
   const [talkOpen, setTalkOpen] = useState(false);
   const [photoRequestId, setPhotoRequestId] = useState(0);
   const [photoError, setPhotoError] = useState("");
@@ -78,6 +79,7 @@ export function useIntakeApply(opts: {
 
   const startIntake = useCallback((method: IntakeMethod) => {
     setPhotoError("");
+    setMessageError("");
     if (method === "message") setMessageOpen(true);
     if (method === "talk") setTalkOpen(true);
     if (method === "photo") setPhotoRequestId((n) => n + 1);
@@ -92,22 +94,25 @@ export function useIntakeApply(opts: {
     startIntake(method);
   }, [filledFromIntake, startIntake]);
 
-  const applyParsed = useCallback((parsed: IntakeParseResult) => {
+  const applyParsed = useCallback((parsed: IntakeParseResult, reviewKeys?: readonly string[]) => {
     if (cancelledRef.current) return;
-    onApplyParsedRef.current(parsed);
+    onApplyParsedRef.current(parsed, reviewKeys);
     setFilledFromIntake(true);
     setMessageOpen(false);
     setTalkOpen(false);
   }, []);
 
   const applyIntakeText = useCallback(
-    async (raw: string, source: IntakeSampleSource) => {
+    async (raw: string, source: IntakeSampleSource, ocrConfidence?: number) => {
       if (applyingIntakeRef.current || cancelledRef.current) return;
       applyingIntakeRef.current = true;
       abortRef.current?.abort();
       const ac = new AbortController();
       abortRef.current = ac;
       setAiBusy(true);
+      setMessageError("");
+      setPhotoError("");
+      const reportError = (message: string) => source === "message" ? setMessageError(message) : setPhotoError(message);
       if (source !== "message") setMessageOpen(false);
       const started = Date.now();
       try {
@@ -116,12 +121,14 @@ export function useIntakeApply(opts: {
         const { INTAKE_AI_MIN_WAIT_MS, resolveIntakeWithAi } = await import(
           "@/lib/intakeAiClient"
         );
-        const parsed = await resolveIntakeWithAi({
+        const result = await resolveIntakeWithAi({
           raw,
           kind: opts.kind,
           source,
           accessToken,
           signal: ac.signal,
+          ocrConfidence,
+          explicitCountsOnly: opts.waitForNext,
         });
         if (ac.signal.aborted || cancelledRef.current) return;
         const wait = Math.max(0, INTAKE_AI_MIN_WAIT_MS - (Date.now() - started));
@@ -136,6 +143,11 @@ export function useIntakeApply(opts: {
           });
         }
         if (ac.signal.aborted || cancelledRef.current) return;
+        if (!result.recognized) {
+          reportError(source === "message" ? "입력 내용을 인식하지 못했습니다. 메시지를 확인하고 다시 시도해 주세요." : "사진에서 등록 정보를 인식하지 못했습니다. 다시 촬영하거나 메시지로 입력해 주세요.");
+          return;
+        }
+        const { parsed, reviewKeys } = result;
         void recordIntakeSample({
           raw,
           kind: opts.kind,
@@ -143,15 +155,15 @@ export function useIntakeApply(opts: {
           parsed,
           accessToken,
         });
-        applyParsed(parsed);
+        applyParsed(parsed, opts.waitForNext ? reviewKeys : undefined);
       } catch {
-        /* 규칙 결과는 유지. 화면은 그대로 */
+        if (!ac.signal.aborted && !cancelledRef.current) reportError("입력 내용을 분석하지 못했습니다. 다시 시도해 주세요.");
       } finally {
         applyingIntakeRef.current = false;
         if (!cancelledRef.current) setAiBusy(false);
       }
     },
-    [applyParsed, opts.kind]
+    [applyParsed, opts.kind, opts.waitForNext]
   );
 
   const applyFromTalk = useCallback(
@@ -204,7 +216,7 @@ export function useIntakeApply(opts: {
         <IntakePhotoPicker
           requestId={photoRequestId}
           onBusyChange={setAiBusy}
-          onText={(text) => applyIntakeText(text, "photo")}
+          onText={(text, confidence) => applyIntakeText(text, "photo", confidence)}
           onError={setPhotoError}
         />
       ) : null}
@@ -233,6 +245,7 @@ export function useIntakeApply(opts: {
         <IntakeMessageModal
           open={messageOpen}
           busy={aiBusy}
+          error={messageError}
           onClose={() => {
             if (aiBusy) return;
             setMessageOpen(false);

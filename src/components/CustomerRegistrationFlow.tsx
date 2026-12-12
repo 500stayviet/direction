@@ -89,6 +89,7 @@ export function CustomerRegistrationFlow({
   const [phoneNonce, setPhoneNonce] = useState(0);
   const [roomTypeOpen, setRoomTypeOpen] = useState(false);
   const [marks, setMarks] = useState<string[]>([]);
+  const [reviewKeys, setReviewKeys] = useState<string[]>([]);
   const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number; fromReview?: boolean } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -134,14 +135,16 @@ export function CustomerRegistrationFlow({
     setDraft(createCustomerFormDraft());
     setValidationStep(null);
     setMarks([]);
+    setReviewKeys([]);
   }, []);
 
   const applyIntakeParsed = useCallback(
-    (parsed: IntakeParseResult) => {
+    (parsed: IntakeParseResult, checkKeys?: readonly string[]) => {
       const nextPhone = parsed.phone || parsed.tenantPhone || parsed.landlordPhone || "";
       if (nextPhone) setPhoneNonce((n) => n + 1);
-      void import("@/lib/intakeParse").then(({ applyIntakeToCustomer }) => {
-        setDraft((prev) => applyIntakeToCustomer(prev, parsed, { hasTeam }));
+      void import("@/lib/registrationIntake").then(({ applyCustomerRegistrationIntake }) => {
+        setDraft((prev) => applyCustomerRegistrationIntake(prev, parsed, { hasTeam }));
+        setReviewKeys([...(checkKeys ?? [])]);
         setValidationStep("*");
         setReviewRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
       });
@@ -180,7 +183,7 @@ export function CustomerRegistrationFlow({
     prevValuesRef.current = next;
   }, [valuesSig]);
 
-  const rows = useMemo(() => buildReviewRows(defs, missing, marks), [defs, missing, marks]);
+  const rows = useMemo(() => buildReviewRows(defs, missing, marks, reviewKeys), [defs, missing, marks, reviewKeys]);
 
   const dealForMessage = effectiveCustomerDealType(draft);
   const isInvalid = useCallback(
@@ -357,9 +360,10 @@ export function CustomerRegistrationFlow({
         onStepChange={(id) => setValidationStep((v) => validationStepAfterChange(v, id))}
         onBackToStart={backToStart}
         onDismissModals={() => setCancelOpen(false)}
-        onStepConfirmed={(stepId) =>
-          setMarks((prev) => confirmReselect(prev, defs, stepId))
-        }
+        onStepConfirmed={(stepId) => {
+          setMarks((prev) => confirmReselect(prev, defs, stepId));
+          setReviewKeys((prev) => confirmReselect(prev, defs, stepId));
+        }}
         onRegister={() => void register()}
         onCancelRequest={requestCancel}
         cancelRequestNonce={cancelRequestNonce}
