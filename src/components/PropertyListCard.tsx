@@ -246,7 +246,7 @@ export function PropertyListCard({
               ) : null}
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
-            <div className="flex min-w-0 flex-1 flex-col px-3 pb-1.5 pt-3.5">
+            <div className="flex min-w-0 flex-1 flex-col px-3 pb-px pt-3.5">
               {budgetParts.length > 0 ? (
                 <p
                   data-testid="property-card-budget"
@@ -319,10 +319,10 @@ export function PropertyListCard({
               ) : null}
               {showMeta ? (
                 <>
-                <div aria-hidden className="h-2 shrink-0" />
+                <div aria-hidden className="h-[3px] shrink-0" />
                 <p
                   data-testid="property-card-meta"
-                  className="mt-auto flex w-full min-w-0 items-center justify-end gap-1 text-[10px] leading-none text-[#6B7280]"
+                  className="mt-auto flex w-full min-w-0 items-center justify-end gap-1 text-[9px] leading-none text-[#6B7280]"
                 >
                   {saved ? <span className="shrink-0">{saved}</span> : null}
                   {saved && listSharer ? <span className="shrink-0">·</span> : null}
