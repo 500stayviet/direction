@@ -72,3 +72,14 @@ describe("옵션 가이드 표시(8-21-1)", () => {
     assert.equal(intakeGuideHits({ ...base, options: ["에어컨"] }, "customer").options, undefined);
   });
 });
+
+describe("11-b 매매 고객 flags 요약", () => {
+  it("매매 고객 요약에는 주차를 넣지 않는다", () => {
+    const hits = intakeGuideHitsFromText("아파트 매매 3억 대출 필요 주차 필요", "customer");
+    assert.ok(!(hits.flags ?? "").includes("주차"));
+  });
+  it("월세 고객과 매물은 그대로 주차를 요약한다", () => {
+    assert.match(intakeGuideHitsFromText("원룸 월세 1000/50 주차 필요", "customer").flags ?? "", /주차/);
+    assert.match(intakeGuideHitsFromText("원룸 매매 3억 주차 가능", "property").flags ?? "", /주차/);
+  });
+});

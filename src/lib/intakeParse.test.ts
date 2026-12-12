@@ -1784,3 +1784,35 @@ describe("12-b 고객 월세 ‘에’ 구문·금액 범위", () => {
     assert.equal(p.depositTo, undefined);
   });
 });
+
+describe("11-b 매매 고객 메시지·사진 주차 반영", () => {
+  it("매매가 명시되면 메시지의 주차는 반영하지 않는다", async () => {
+    const { applyIntakeToCustomer } = await import("./intakeParse.ts");
+    const { createCustomerFormDraft } = await import("./customerFormDraft.ts");
+    const d = applyIntakeToCustomer(createCustomerFormDraft(), parseIntakeText("아파트 매매 3억 주차 필요 엘베 필요", "customer"));
+    assert.equal(d.dealType, "매매");
+    assert.notEqual(d.parkingType, "유");
+    assert.equal(d.elevatorNeeded, "유");
+  });
+  it("기존 매매 초안에 주차만 추가로 들어와도 무시한다", async () => {
+    const { applyIntakeToCustomer } = await import("./intakeParse.ts");
+    const { createCustomerFormDraft, applyCustomerRoomType } = await import("./customerFormDraft.ts");
+    const base = { ...applyCustomerRoomType(createCustomerFormDraft(), "아파트"), dealType: "매매" as const };
+    const d = applyIntakeToCustomer(base, parseIntakeText("주차 필요", "customer"));
+    assert.equal(d.parkingType, base.parkingType);
+  });
+  it("임대로 바꾸며 명시한 주차는 반영한다", async () => {
+    const { applyIntakeToCustomer } = await import("./intakeParse.ts");
+    const { createCustomerFormDraft, applyCustomerRoomType } = await import("./customerFormDraft.ts");
+    const base = { ...applyCustomerRoomType(createCustomerFormDraft(), "아파트"), dealType: "매매" as const };
+    const d = applyIntakeToCustomer(base, parseIntakeText("전세 3억 주차 필요", "customer"));
+    assert.equal(d.dealType, "전세");
+    assert.equal(d.parkingType, "유");
+  });
+  it("메모 원문은 그대로 보존한다", async () => {
+    const { applyIntakeToCustomer } = await import("./intakeParse.ts");
+    const { createCustomerFormDraft } = await import("./customerFormDraft.ts");
+    const d = applyIntakeToCustomer(createCustomerFormDraft(), parseIntakeText("아파트 매매 3억 주차 필요 메모: 주차 2대 원함", "customer"));
+    assert.match(d.notes, /주차 2대 원함/);
+  });
+});

@@ -25,6 +25,7 @@ import {
   CUSTOMER_E_PAIR_SPAN_RE,
   CUSTOMER_BUTEO_RANGE_SPAN_RE,
 } from "@/lib/intakeParse";
+import { customerAsksParking } from "@/lib/customerParking";
 import {
   availFromYesNo,
   formatCustomerTalkFlagValue,
@@ -241,10 +242,14 @@ const USABLE_AREA_LINE: IntakeStepLine = {
   example: "25평",
 };
 
-function talkNotesExample(kind: IntakeKind, roomType?: string | null): string {
+function talkNotesExample(
+  kind: IntakeKind,
+  roomType?: string | null,
+  dealType?: string
+): string {
   const raw =
     kind === "customer"
-      ? customerMemoPlaceholder(roomType ?? undefined)
+      ? customerMemoPlaceholder(roomType ?? undefined, dealType)
       : propertyNotesPlaceholder(roomType ?? undefined);
   return raw.replace(/^예\)\s*/, "");
 }
@@ -287,6 +292,16 @@ function skipTalkGuideLine(
   if (kind === "customer" && land && key === "dates") return true;
   if (land && key === "flags") return true;
   if (kind === "customer" && building && key === "flags") return true;
+  // 11-b: 매매 상가·사무실 고객은 물을 flags가 없어 줄 자체를 뺀다
+  // (flagFieldsForContext와 같은 결과: 상가·사무실은 주차만 묻는데 매매면 그것도 빠진다)
+  if (
+    kind === "customer" &&
+    key === "flags" &&
+    skipsResidentialExtras(roomType) &&
+    !customerAsksParking(roomType, dealType)
+  ) {
+    return true;
+  }
   if (land && key === "elevator") return true;
   if (
     kind === "property" &&
@@ -324,7 +339,7 @@ export function talkGuideSteps(
         name: forcedDeal === "매매" ? "매도인 전화번호" : line.name,
       });
     } else if (line.key === "notes") {
-      lines.push({ ...line, example: talkNotesExample(kind, roomType) });
+      lines.push({ ...line, example: talkNotesExample(kind, roomType, forcedDeal) });
     } else if (line.key === "dealType" && isLandOrBuilding(roomType)) {
       lines.push({ ...line, example: "매매" });
     } else {
@@ -550,6 +565,10 @@ function flagFieldsForContext(
   ) {
     fields = fields.filter((field) => field !== "parking");
   }
+  // 11-b: 매매 고객은 주차를 묻지 않는다(직접 입력 `customerConditions`와 같은 판정)
+  if (kind === "customer" && !customerAsksParking(roomType, dealType)) {
+    fields = fields.filter((field) => field !== "parking");
+  }
   return fields;
 }
 
@@ -561,7 +580,10 @@ export function flagsGuideCopy(
 ): { name: string; nameHint: string; example: string; valueInline: boolean } {
   const customer = kind === "customer";
   let copy: { name: string; nameHint: string; example: string };
-  if (roomType === "건물") {
+  if (customer && roomType !== "건물" && !customerAsksParking(roomType, dealType)) {
+    // 11-b: 매매 고객 — 주차를 빼고 대출만(상가·사무실은 flags 줄 자체가 없다)
+    copy = { name: "대출", nameHint: "(필요/불필요)", example: "대출필요" };
+  } else if (roomType === "건물") {
     copy = {
       name: "대출",
       nameHint: customer ? "(필요/불필요)" : "(가능/불가)",
@@ -913,6 +935,7 @@ function mergeFlagsFromText(
   const partial: Partial<IntakeParseResult> = { ...existing, options: [] };
   if (!keep.includes("insurance")) delete partial.insurance;
   if (!keep.includes("loan")) delete partial.loan;
+  if (!keep.includes("parking")) delete partial.parking;
   let foundAny = false;
   for (const field of keep) {
     if (partial[field] || !parsed[field]) continue;

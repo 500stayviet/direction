@@ -380,3 +380,46 @@ describe("10 보완 — 임대 금액 정리·복귀·확인 행", () => {
     assert.equal(customerTalkFirstBlockedCard(apartmentMonthly, "money"), null);
   });
 });
+
+describe("11-b 매매 고객 대화 — 주차 제외", () => {
+  const sale = (roomType: "아파트" | "상가" | "사무실"): TalkStepPartials => ({
+    phone: { phone: "01012345678" },
+    dealType: { dealType: "매매" },
+    roomType: { roomType },
+    ...(roomType === "아파트" ? { roomBath: { roomCount: 3, bathroomCount: 2 } } : {}),
+    usableArea: { usableArea: 30 },
+    money: { deposit: 50000, dealType: "매매" },
+    location: place,
+    dates: { moveInFrom: "2027-03-05", moveInTo: "2027-03-10" },
+  });
+  it("주거 매매: 조건 카드 음성 키는 flags(대출)·엘리베이터, 대출만 답해도 누락 없음", () => {
+    const s = { ...sale("아파트"), flags: { loan: "무" as const } };
+    const cond = customerTalkCards(s).find((c) => c.id === "conditions");
+    assert.deepEqual(cond?.voiceKeys, ["flags", "elevator"]);
+    assert.deepEqual(customerTalkCardMissing(s, "conditions"), []);
+    assert.ok(!customerTalkOverview(s).conditions.includes("parking"));
+  });
+  it("상가·사무실 매매: flags 줄 없이 엘리베이터만, 주차 없이 다음·확인까지 진행 가능", () => {
+    for (const room of ["상가", "사무실"] as const) {
+      const s = sale(room);
+      const cond = customerTalkCards(s).find((c) => c.id === "conditions");
+      assert.deepEqual(cond?.voiceKeys, ["elevator"]);
+      assert.equal(customerTalkFirstBlockedCard(s, "memo"), null);
+    }
+  });
+  it("대화와 직접 입력의 조건·누락이 같다", () => {
+    const s = { ...sale("아파트"), flags: { loan: "무" as const } };
+    const draft = customerTalkDraft(s);
+    assert.deepEqual(customerTalkOverview(s).missing, customerMissingFields(draft));
+    assert.deepEqual(customerTalkOverview(s).visibleConditions, visibleCustomerConditions(draft));
+  });
+  it("매매 고객 초안에는 말한 주차가 반영되지 않는다", () => {
+    const s = { ...sale("아파트"), flags: { loan: "무" as const, parking: "유" as const } };
+    assert.notEqual(customerTalkDraft(s).parkingType, "유");
+  });
+  it("월세는 기존처럼 주차를 묻는다", () => {
+    const cond = customerTalkCards(apartmentMonthly).find((c) => c.id === "conditions");
+    assert.deepEqual(cond?.voiceKeys, ["flags", "elevator"]);
+    assert.deepEqual(customerTalkCardMissing({ ...apartmentMonthly, flags: { loan: "무", insurance: "무" } }, "conditions"), ["parking"]);
+  });
+});

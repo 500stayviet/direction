@@ -1,3 +1,4 @@
+import { customerAsksParking } from "@/lib/customerParking";
 import {
   formatCustomerTalkFlagValue,
   formatDepositRent,
@@ -162,7 +163,10 @@ export function intakeGuideHits(
   const flagParts: string[] = [];
   if (parsed.loan) flagParts.push(`대출${flagWord(parsed.loan)}`);
   if (parsed.insurance) flagParts.push(`보증${flagWord(parsed.insurance)}`);
-  if (parsed.parking) flagParts.push(`주차${flagWord(parsed.parking)}`);
+  // 11-b: 매매 고객 요약에는 주차를 넣지 않는다
+  const parkingApplies =
+    kind !== "customer" || customerAsksParking(parsed.roomType, parsed.dealType);
+  if (parsed.parking && parkingApplies) flagParts.push(`주차${flagWord(parsed.parking)}`);
   if (flagParts.length > 0) hits.flags = flagParts.join(" · ");
   if (parsed.elevator) {
     hits.elevator =

@@ -834,3 +834,17 @@ describe("property blank form preprocess", () => {
     assert.equal(applied.notes, "남향 저층");
   });
 });
+
+describe("11-b 고객 빈 양식 주차 안내", () => {
+  it("주차 예시에 월세·전세 전용임을 적고 라벨 인식은 유지한다", () => {
+    const text = buildCustomerBlankFormText({ shopName: "성내", name: "김중개", phone: "01012345678" });
+    assert.match(text, /주차 \(예: 필요 \/ 불필요 · 월세·전세만\)/);
+    const filled = text.replace(/주차 \(예: 필요 \/ 불필요 · 월세·전세만\)\n:/, "주차 (예: 필요 / 불필요 · 월세·전세만)\n: 필요");
+    assert.match(preprocessCustomerBlankForm(filled) ?? "", /주차 유/);
+  });
+  it("구 양식(월세·전세 문구 없음)도 그대로 인식한다", () => {
+    const text = buildCustomerBlankFormText({ shopName: "성내", name: "김중개", phone: "01012345678" })
+      .replace(/주차 \(예: 필요 \/ 불필요 · 월세·전세만\)\n:/, "주차 (예: 필요 / 불필요)\n: 필요");
+    assert.match(preprocessCustomerBlankForm(text) ?? "", /주차 유/);
+  });
+});

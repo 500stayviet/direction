@@ -1,4 +1,5 @@
 import { parsePropertyOptionsText } from "@/lib/propertyOptions";
+import { customerAsksParking } from "@/lib/customerParking";
 import { DEAL_TYPES, PROPERTY_OPTIONS, applyPropertyListingDefaults, defaultRoomBathCounts, needsRoomBathCounts, needsMaintenanceFee, normalizeBuildingKind, BUILDING_KINDS } from "@/lib/constants";
 import {
   isoFollowingMonthDay,
@@ -3838,7 +3839,10 @@ export function applyIntakeToCustomer(
   ) {
     next.insuranceNeeded = parsed.insurance;
   }
-  if (parsed.parking) next.parkingType = parsed.parking;
+  // 11-b: 유형·거래 반영 후 최종 초안 기준 — 매매(토지·건물 포함) 고객은 주차를 반영하지 않는다
+  if (parsed.parking && customerAsksParking(next.roomType, next.dealType)) {
+    next.parkingType = parsed.parking;
+  }
   if (parsed.elevator) next.elevatorNeeded = parsed.elevator;
   if (parsed.workspaceShared && opts?.hasTeam) {
     next.workspaceShared = parsed.workspaceShared === "유";

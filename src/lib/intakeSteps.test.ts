@@ -206,7 +206,8 @@ describe("intakeSteps", () => {
     assert.equal(flags.ok, true);
     assert.equal(flags.partial.loan, "무");
     assert.equal(flags.partial.insurance, undefined);
-    assert.equal(flags.partial.parking, "유");
+    // 11-b: 매매 고객은 주차를 받지 않는다
+    assert.equal(flags.partial.parking, undefined);
     assert.equal(flags.partial.elevator, undefined);
 
     const elevator = parseIntakeStep(full, "elevator", "customer");
@@ -2127,5 +2128,35 @@ describe("12-b 고객 대화 금액·평형", () => {
   });
   it("평형 칸 밖(직접 호출)에서는 단위 없는 숫자를 받지 않는다", () => {
     assert.equal(parseIntakeStep("25", "usableArea", "customer", { roomType: "아파트" }, today).ok, false);
+  });
+});
+
+describe("11-b 매매 고객 대화 flags", () => {
+  it("주거 매매 flags는 대출만, 주차 포함 발화에서도 주차를 받지 않는다", () => {
+    const r = parseIntakeStep("대출 필요 주차 필요", "flags", "customer", { roomType: "아파트", dealType: "매매" });
+    assert.ok(r.ok);
+    assert.equal(r.partial.loan, "유");
+    assert.equal(r.partial.parking, undefined);
+    assert.ok(flagsStepComplete({ loan: "유" }, "매매", "아파트", "customer"));
+    assert.equal(flagsGuideCopy("customer", "매매", "아파트").name, "대출");
+  });
+  it("상가·사무실 매매는 flags 줄이 없고 엘리베이터는 남는다", () => {
+    for (const room of ["상가", "사무실"] as const) {
+      const keys = talkGuideSteps("customer", room, "매매").map((l) => l.key);
+      assert.ok(!keys.includes("flags"));
+      assert.ok(keys.includes("elevator"));
+    }
+  });
+  it("임대는 기존처럼 주차를 묻고 받는다", () => {
+    const keys = talkGuideSteps("customer", "상가", "월세").map((l) => l.key);
+    assert.ok(keys.includes("flags"));
+    const r = parseIntakeStep("주차 필요", "flags", "customer", { roomType: "상가", dealType: "월세" });
+    assert.equal(r.partial.parking, "유");
+  });
+  it("사무실 매매 메모 예시에서 주차 대수를 뺀다", () => {
+    const notes = talkGuideSteps("customer", "사무실", "매매").find((l) => l.key === "notes");
+    assert.ok(!(notes?.example ?? "").includes("주차"));
+    const rent = talkGuideSteps("customer", "사무실", "월세").find((l) => l.key === "notes");
+    assert.match(rent?.example ?? "", /주차/);
   });
 });

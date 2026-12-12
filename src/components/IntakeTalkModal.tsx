@@ -44,6 +44,7 @@ import {
   readSpeechResultsSince,
 } from "@/lib/speechTranscript";
 import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
+import { customerAsksParking } from "@/lib/customerParking";
 import {
   customerTalkCardOfVoiceKey,
   customerTalkCardMissing,
@@ -846,6 +847,32 @@ export function IntakeTalkModal({
               skipped: false,
             };
           }
+        }
+      }
+      // 11-b: 매매 고객은 주차를 묻지 않는다 — 이전에 말한 주차 응답은 지워 임대로 돌아오면 다시 묻는다(대출 등은 유지)
+      if (kind === "customer" && nextSteps.flags?.partial?.parking) {
+        const room = nextSteps.roomType?.partial?.roomType;
+        const deal =
+          room === "토지" || room === "건물"
+            ? "매매"
+            : resolveTalkDealType(
+                nextSteps.dealType?.partial,
+                nextSteps.money?.partial
+              );
+        if (!customerAsksParking(room, deal)) {
+          const { parking: _p, ...flagsRest } = nextSteps.flags.partial;
+          void _p;
+          nextSteps.flags = {
+            ...nextSteps.flags,
+            partial: flagsRest,
+            display: formatFlagsValueLine(
+              flagsRest,
+              kind,
+              deal,
+              room,
+              talkInsuranceDepositOf(nextSteps.money?.partial)
+            ),
+          };
         }
       }
       applySteps(
