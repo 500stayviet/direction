@@ -42,7 +42,7 @@ async function assertPreferredOnCard(
     .locator(`#list-customer-${customerId}`)
     .getByTestId("customer-card-preferred");
   await expect(preferred).toBeVisible({ timeout: 30_000 });
-  await expect(preferred).toHaveText(/선호지역:\s*강동구\s*·\s*성내동/);
+  await expect(preferred).toHaveText(/강동구\s*·\s*성내동/);
 }
 
 test("원룸 고객: 강동구·성내동이 상세·리스트 카드에 표시", async ({ page }) => {
@@ -101,7 +101,7 @@ test("강동구 동을 모두 고르면 리스트·상세 모두 '강동구 · �
       .locator(`#list-customer-${id}`)
       .getByTestId("customer-card-preferred");
     await expect(preferred).toBeVisible({ timeout: 30_000 });
-    await expect(preferred).toHaveText(/선호지역:\s*강동구\s*·\s*전체/);
+    await expect(preferred).toHaveText(/강동구\s*·\s*전체/);
     await expect(preferred).not.toContainText("성내동");
 
     await page.goto(`/customers/${id}`);

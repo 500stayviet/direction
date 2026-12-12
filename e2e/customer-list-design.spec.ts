@@ -92,7 +92,7 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
 });
 
 for (const width of [320, 430]) {
-  test(`고객 목록 ${width}px: 긴 입주기간 비잘림·전화는 날짜와 같은 줄·메타 하단 전체 폭`, async ({ page }) => {
+  test(`고객 목록 ${width}px: 긴 입주기간 비잘림·조건 뱃지와 전화·하단 금액`, async ({ page }) => {
     const user = uniqueUser("clwidth");
     let userId: string | undefined;
     try {
@@ -123,15 +123,14 @@ for (const width of [320, 430]) {
       const meta = await card.getByTestId("customer-card-meta").boundingBox();
       const article = await card.locator("article").boundingBox();
       expect(phone && phone.width >= 44 && phone.height >= 44).toBeTruthy();
-      // 날짜와 전화는 같은 줄(가로로 겹치지 않음), 메타는 그 아래 하단 줄
+      // 희망지역은 전체 폭 상단, 입주·조건 행은 전화와 겹치지 않고 금액은 하단.
+      const budget = await card.getByTestId("customer-card-budget").boundingBox();
+      const badges = await card.getByTestId("list-condition-badges").boundingBox();
+      expect(preferredBox && moveInBox && preferredBox.y < moveInBox.y).toBeTruthy();
       expect(moveInBox && phone && moveInBox.x + moveInBox.width <= phone.x + 1).toBeTruthy();
-      expect(
-        moveInBox && phone && Math.abs(moveInBox.y + moveInBox.height / 2 - (phone.y + phone.height / 2)) <= 16
-      ).toBeTruthy();
-      // 선호지역·날짜 모두 전화 버튼 왼쪽에 있고 서로 겹치지 않는다
-      expect(preferredBox && phone && preferredBox.x + preferredBox.width <= phone.x + 1).toBeTruthy();
-      expect(phone && meta && meta.y >= phone.y + phone.height - 1).toBeTruthy();
-      expect(phone && meta && meta.y - (phone.y + phone.height) < 12).toBeTruthy();
+      expect(badges && budget && badges.y + badges.height <= budget.y + 1).toBeTruthy();
+      expect(phone && budget && phone.y + phone.height <= budget.y + 1).toBeTruthy();
+      expect(budget && meta && meta.y >= budget.y + budget.height - 1).toBeTruthy();
       // 메타는 하단 전체 폭 행(카드 콘텐츠 폭과 같다)
       // 메타는 본문(68px 거래유형 블록 오른쪽) 전체 폭 행이고 카드 밖으로 나가지 않는다
       expect(meta && article && meta.x >= article.x + 68 && meta.x + meta.width <= article.x + article.width).toBeTruthy();

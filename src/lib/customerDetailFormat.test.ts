@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts, propertyDetailFacts } from "./customerDetailFormat";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "./propertyListContacts";
-import type { ListedProperty } from "./types";
+import { customerListConditions, propertyListConditions, customerListBasicFacts, propertyListBasicFacts, listCardBudgetText } from "./listCardPresentation";
+import type { Customer, ListedProperty } from "./types";
 import type { PublicNetworkProperty } from "./publicNetworkMatch";
 
 test("dealBlockColor maps deal types", () => {
@@ -88,4 +89,23 @@ test("번호 누락 재확인은 현재 받은 팀공유 진행건만 허용", (
   assert.equal(canRecheckSharedPhone({ ...p, workspaceShared: false }, "me"), false);
   assert.equal(canRecheckSharedPhone({ ...p, contractCompleted: true }, "me"), false);
   assert.equal(canRecheckSharedPhone(p, null), false);
+});
+
+
+test("목록 공통 시안: 실제 조건·색, 매매 제외 항목, 옵션 무 유지, 금액 범위", () => {
+  const p = { roomType: "오피스텔", dealType: "월세", deposit: 2000, monthlyRent: 85, usableArea: 12, roomCount: 1, bathroomCount: 1, maintenanceFee: 5, loanAvailable: "유", insuranceType: "무", parkingType: "무", elevator: true, options: [] } as ListedProperty;
+  assert.deepEqual(propertyListBasicFacts(p), ["12평", "방 1", "화 1", "관리비 5만"]);
+  assert.deepEqual(propertyListConditions(p), [
+    [{label:"대출",value:"가능",tone:"yes"},{label:"보증보험",value:"불가",tone:"no"}],
+    [{label:"주차",value:"불가",tone:"no"},{label:"엘베",value:"유",tone:"yes"},{label:"옵션",value:"무",tone:"no"}],
+  ]);
+  assert.deepEqual(propertyListConditions({...p,dealType:"매매"}).map(r=>r.map(v=>v.label)), [["대출"],["엘베","옵션"]]);
+  assert.equal(propertyListConditions({...p,options:["에어컨"]})[1].at(-1)?.value,"유");
+  assert.equal(propertyListConditions({...p,loanAvailable:undefined})[0][0].value,"미입력");
+  assert.equal(listCardBudgetText({...p,dealType:"월세"}),"2,000만 / 85만");
+  assert.equal(listCardBudgetText({dealType:"월세",deposit:2000,monthlyRent:70,monthlyRentTo:90}),"2,000만 / 70~90만");
+  const c = { ...p, loanNeeded:"유", insuranceNeeded:"유", elevatorNeeded:"무", parkingType:"무" } as unknown as Customer;
+  assert.deepEqual(customerListBasicFacts(c), ["희망 12평","방 1","화 1"]);
+  assert.deepEqual(customerListConditions(c)[1], [{label:"주차",value:"무관",tone:"neutral"},{label:"엘베",value:"무관",tone:"neutral"}]);
+  assert.deepEqual(customerListConditions({...c,dealType:"매매"}).map(r=>r.map(v=>v.label)),[["대출"],["엘베"]]);
 });

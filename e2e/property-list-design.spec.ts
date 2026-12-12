@@ -46,7 +46,7 @@ for (const width of [320, 430]) {
 
       // 금액은 오른쪽 정렬, 숫자에 '원'이 붙지 않는다
       const budget = card.getByTestId("property-card-budget");
-      await expect(budget).toContainText("보증금");
+      await expect(budget).toHaveText("1,000만 / 50만");
       await expect(budget).not.toContainText("원");
       expect(await budget.evaluate((el) => getComputedStyle(el).textAlign)).toBe("right");
 
@@ -74,6 +74,13 @@ for (const width of [320, 430]) {
       const phoneBox = await phone.boundingBox();
       const budgetBox = await budget.boundingBox();
       expect(addressBox && phoneBox && budgetBox && addressBox.y < phoneBox.y && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
+      const navi = card.getByTestId("property-card-navi");
+      const naviBox = await navi.boundingBox();
+      expect(naviBox && phoneBox && naviBox.y + naviBox.height <= phoneBox.y + 1).toBeTruthy();
+      await expect(card.getByTestId("list-condition-badges")).toContainText("옵션 무");
+      await navi.click();
+      await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
+      await page.getByRole("button", { name: "취소", exact: true }).click();
       await address.click();
       await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
       await page.getByRole("button", { name: "취소", exact: true }).click();

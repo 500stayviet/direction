@@ -1,9 +1,9 @@
 "use client";
 
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { PhoneChip } from "@/components/PhoneLink";
-import { PropertyListAddress } from "@/components/PropertyListAddress";
+import { PropertyListAddress, PropertyListNaviButton } from "@/components/PropertyListAddress";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import {
@@ -15,10 +15,11 @@ import { displayRoomType } from "@/lib/constants";
 import {
   formatDepositRent,
   formatMoveInRangeNoYear,
-  getCustomerBudgetListParts,
   getPropertyMoveInLabel,
 } from "@/lib/format";
-import { dealBlockColor, propertyDetailFacts } from "@/lib/customerDetailFormat";
+import { dealBlockColor } from "@/lib/customerDetailFormat";
+import { propertyListBasicFacts, propertyListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
+import { ListConditionBadges } from "@/components/ListConditionBadges";
 import { formatSavedDate } from "@/lib/date";
 import { peekCurrentUser } from "@/lib/auth";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
@@ -167,11 +168,7 @@ export function PropertyListCard({
     const hasNew = !done && newMatchTotal > 0;
     // 윗선 왼쪽은 한 자리 — 새 매칭이 있으면 '새 매칭 N건'만, 없을 때만 회색 '매칭 N'
     const showMatchCount = matchCount !== undefined && !hasNew;
-    const budgetParts = getCustomerBudgetListParts({
-      dealType: p.dealType ?? "",
-      deposit: p.deposit,
-      monthlyRent: p.monthlyRent,
-    });
+    const amount = listCardBudgetText({ ...p, dealType: p.dealType ?? "" });
     const viewer = viewerId ?? peekCurrentUser()?.id;
     const listSharer = viewer && p.createdBy === viewer ? "나" : sharer;
     const showMeta = Boolean(saved || listSharer);
@@ -184,8 +181,7 @@ export function PropertyListCard({
           : formatMoveInRangeNoYear(p.moveInFrom, p.moveInTo, p.moveInDate);
     const moveInListText = rawMoveIn && rawMoveIn !== "-" ? `입주 ${rawMoveIn}` : "";
     // 입주는 별도 줄로 보이므로 핵심정보에서는 뺀다
-    const fullMoveIn = getPropertyMoveInLabel(p);
-    const facts = propertyDetailFacts(p, { includeUnit: false }).filter((f) => f !== fullMoveIn);
+    const facts = propertyListBasicFacts(p);
     const listContacts = matchPartnerContact ? [] : propertyListPhoneContacts(p);
     const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
     return (
@@ -256,52 +252,36 @@ export function PropertyListCard({
               ) : null}
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
-            <div className="flex min-w-0 flex-1 flex-col px-3 pb-px pt-3.5">
+            <div className="flex min-w-0 flex-1 flex-col px-3 pb-1 pt-3.5">
               <PropertyListAddress address={p.address} onNavigate={onNavigate} done={done} />
-              <div className="mt-1 flex min-w-0 items-center gap-1.5">
-                <div className="min-w-0 flex-1">
+              <div className="mt-0.5 flex min-w-0 items-center gap-1">
+                <div className="min-w-0 flex-1 space-y-0.5">
                   {facts.length > 0 ? (
                     <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-snug", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
                       {facts.join(" · ")}
                     </p>
                   ) : null}
                   {moveInListText ? (
-                    <p data-testid="property-card-move-in" className={["mt-0.5 text-[12.5px] font-semibold leading-snug", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
+                    <p data-testid="property-card-move-in" className={["text-[12px] font-semibold leading-snug", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
                       {moveInListText}
                     </p>
                   ) : null}
+                  <ListConditionBadges rows={propertyListConditions(p)} done={done} />
                 </div>
-                {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
+                <div className="flex shrink-0 flex-col items-center">
+                  <PropertyListNaviButton address={p.address} onNavigate={onNavigate} />
+                  {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
                   <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />
                 ) : (
                   <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} />
-                )}
+                  )}
+                </div>
               </div>
               {!done && badges.some((b) => b.kind === "deadline") ? (
                 <ListCardAlertBadges floating={false} className="mt-1.5" badges={badges.filter((b) => b.kind === "deadline")} />
               ) : null}
-              {budgetParts.length > 0 ? (
-                <p
-                  data-testid="property-card-budget"
-                  className={[
-                    "mt-auto pt-1 text-right text-[20px] font-extrabold leading-[1.3] tracking-tight max-[340px]:text-[17px]",
-                    done ? "text-gray-500" : "text-gray-900",
-                  ].join(" ")}
-                >
-                  {budgetParts.map((part, i) => (
-                    <Fragment key={`${part.label}-${i}`}>
-                      {i > 0 ? " " : null}
-                      <span className="inline-block max-w-full break-keep [overflow-wrap:anywhere]">
-                        {part.label ? (
-                          <span className="mr-[3px] text-[0.62em] font-semibold">
-                            {i > 0 ? `/ ${part.label}` : part.label}
-                          </span>
-                        ) : null}
-                        {part.value}
-                      </span>
-                    </Fragment>
-                  ))}
-                </p>
+              {amount ? (
+                <p data-testid="property-card-budget" className={["mt-auto pt-0.5 text-right text-[20px] font-extrabold leading-[1.2] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
               ) : null}
               {showMeta ? (
                 <>

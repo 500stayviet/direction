@@ -8,7 +8,7 @@ import { formatDepositRent } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
-import { PropertyListAddress } from "@/components/PropertyListAddress";
+import { PropertyListAddress, PropertyListNaviButton } from "@/components/PropertyListAddress";
 import { PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
@@ -65,11 +65,14 @@ export function TeamPropertyGroupCard({
               등록 {items.length}건
             </span>
           </button>
+          <div className="flex shrink-0 flex-col">
+            <PropertyListNaviButton address={first.address} onNavigate={onNavigate} />
           {callable.length === 1 ? (
             phoneButton(callable[0], () => onPhoneChoice(callable[0].id))
           ) : callable.length > 1 ? (
             <PropertyListPhoneSelectButton label="전화할 등록건 선택" onSelect={() => setMode("phone")} />
           ) : null}
+          </div>
         </div>
       </Card>
       <Modal

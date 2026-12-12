@@ -1,7 +1,7 @@
 "use client";
 
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { type ReactElement, type ReactNode } from "react";
 import { PhoneChip, PhoneHandsetIcon } from "@/components/PhoneLink";
 import {
   dealTypeBarClass,
@@ -10,10 +10,11 @@ import {
 } from "@/components/ListEdgeChips";
 import { displayRoomType } from "@/lib/constants";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
+import { customerListBasicFacts, customerListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
+import { ListConditionBadges } from "@/components/ListConditionBadges";
 import {
   formatPhone,
   getCustomerBudgetLabel,
-  getCustomerBudgetListParts,
   getCustomerMoveInLabel,
   getCustomerMoveInListLabel,
   toTelHref,
@@ -223,7 +224,8 @@ export function CustomerListCard({
     const phone = c.phone?.trim() ?? "";
     // 윗선 왼쪽은 한 자리 — 새 매칭이 있으면 '새 매칭 N건'만, 없을 때만 회색 '매칭 N'
     const showMatchCount = matchCount !== undefined && !hasNew;
-    const budgetParts = getCustomerBudgetListParts(c);
+    const amount = listCardBudgetText(c);
+    const facts = customerListBasicFacts(c);
     // 등록자: 내가 등록한 카드는 이름 대신 '나', 팀원 카드는 기존 '공유자 이름'
     const viewer = viewerId ?? peekCurrentUser()?.id;
     const listSharer = viewer && c.createdBy === viewer ? "나" : sharer;
@@ -302,80 +304,28 @@ export function CustomerListCard({
               ) : null}
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
-            <div className="relative flex min-w-0 flex-1 flex-col px-3 pb-px pt-3.5">
-              {budgetParts.length > 0 ? (
-                <p
-                  data-testid="customer-card-budget"
-                  className={[
-                    "text-right text-[17px] font-extrabold leading-[1.3] tracking-tight max-[340px]:text-[15.5px]",
-                    done ? "text-gray-500" : "text-gray-900",
-                  ].join(" ")}
-                >
-                  {/* 한 줄에 들어가면 한 줄, 모자랄 때만 ' / ' 앞에서 줄바꿈 (항상 오른쪽 정렬) */}
-                  {budgetParts.map((part, i) => (
-                    <Fragment key={`${part.label}-${i}`}>
-                      {i > 0 ? " " : null}
-                      <span
-                        className={[
-                          "inline-block max-w-full",
-                          "break-keep [overflow-wrap:anywhere]",
-                        ].join(" ")}
-                      >
-                        {part.label ? (
-                          <span className="mr-[3px] text-[0.62em] font-semibold">
-                            {i > 0 ? `/ ${part.label}` : part.label}
-                          </span>
-                        ) : null}
-                        {part.value}
-                      </span>
-                    </Fragment>
-                  ))}
-                </p>
-              ) : null}
-              {/* 전화 버튼(오른쪽 아래) 자리를 비워 두어 글자가 버튼 밑으로 들어가지 않는다 */}
-              <div className={phone && !done ? "pr-[52px]" : ""}>
+            <div className="flex min-w-0 flex-1 flex-col px-3 pb-1 pt-3.5">
               {preferredLabel ? (
-                <p
-                  data-testid="customer-card-preferred"
-                  title={`선호지역: ${preferredLabel}`}
-                  className={[
-                    "truncate text-[11.5px] font-semibold leading-snug",
-                    budgetParts.length > 0 ? "mt-1.5" : "",
-                    done ? "text-gray-500" : "text-gray-800",
-                  ].join(" ")}
-                >
-                  {`선호지역: ${preferredLabel}`}
-                </p>
+                <p data-testid="customer-card-preferred" title={`선호지역: ${preferredLabel}`}
+                  className={["min-w-0 break-keep text-[17px] font-extrabold leading-snug [overflow-wrap:anywhere]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{preferredLabel}</p>
               ) : null}
-              {moveInText ? (
-                <p
-                  data-testid="customer-card-move-in"
-                  className={[
-                    "text-[11.5px] font-semibold leading-snug",
-                    preferredLabel ? "mt-0.5" : "mt-1.5",
-                    done ? "text-gray-400" : "text-gray-600",
-                  ].join(" ")}
-                >
-                  {moveInText}
-                </p>
-              ) : null}
-              </div>
-              {phone && !done ? (
-                <div className="absolute bottom-[18px] right-2 flex items-center">
-                  <a
-                    href={toTelHref(phone)}
-                    aria-label={`전화 걸기 ${formatPhone(phone)}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]"
-                  >
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]">
-                      <PhoneHandsetIcon className="h-[22px] w-[22px]" />
-                    </span>
-                  </a>
+              <div className="mt-0.5 flex min-w-0 items-center gap-1">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  {facts.length ? <p data-testid="customer-card-facts" className="break-keep text-[12.5px] font-semibold leading-snug text-gray-600">{facts.join(" · ")}</p> : null}
+                  {moveInText ? <p data-testid="customer-card-move-in" className="text-[12px] font-semibold leading-snug text-gray-600">{moveInText}</p> : null}
+                  <ListConditionBadges rows={customerListConditions(c)} done={done} />
                 </div>
-              ) : null}
-              {!phone && !done ? (
-                <p className="mt-1 text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p>
+                {phone && !done ? (
+                  <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]">
+                    <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]"><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
+                  </a>
+                ) : null}
+              </div>
+              {!phone && !done ? <p className="text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p> : null}
+              {amount ? (
+                <p data-testid="customer-card-budget" className={["mt-auto pt-0.5 text-right text-[20px] font-extrabold leading-[1.2] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
               ) : null}
               {showMeta ? (
                 <>
