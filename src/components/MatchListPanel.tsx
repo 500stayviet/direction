@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -11,7 +11,12 @@ import { DetailPropertyMatchCard } from "@/components/CustomerDetailMatchCard";
 import { CustomerListCard } from "@/components/CustomerListCard";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import type { CardCheck } from "@/lib/matchPoolFreshness";
-import { peekCurrentUser } from "@/lib/auth";
+import { getAuthEpoch, peekCurrentUser } from "@/lib/auth";
+import { loadListedPropertiesList } from "@/lib/storage";
+import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
+import { propertyListPhoneContacts, type PropertyListPhoneContact } from "@/lib/propertyListContacts";
+import { NaviAppModal } from "@/components/NaviAppModal";
+import { PropertyPhoneChoiceModal } from "@/components/PropertyPhoneChoiceModal";
 import {
   formatOwnMatchBadgeLabel,
   formatSiteMatchBadgeLabel,
@@ -32,7 +37,7 @@ function useAlertsTick() {
 }
 
 /** 매칭에서만 제외(원본 등록 건은 보존) — 누르면 확인 모달을 연다. */
-function ExcludeButton({ onClick }: { onClick: () => void }) {
+function ExcludeButton({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) {
   return (
     <button
       type="button"
@@ -42,7 +47,7 @@ function ExcludeButton({ onClick }: { onClick: () => void }) {
         e.stopPropagation();
         onClick();
       }}
-      className="relative z-20 whitespace-nowrap rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500 shadow-sm transition-colors hover:bg-red-50 hover:text-red-500"
+      className={compact ? "relative z-20 whitespace-nowrap text-[11px] font-semibold text-gray-500 hover:text-red-500" : "relative z-20 whitespace-nowrap rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500 shadow-sm transition-colors hover:bg-red-50 hover:text-red-500"}
     >
       매칭에서 제외
     </button>
@@ -168,6 +173,53 @@ export function MatchingPropertiesSection({
   const [pendingExclude, setPendingExclude] = useState<ListedProperty | null>(null);
   const [notice, setNotice] = useCardNotice();
   const [checking, setChecking] = useState(false);
+  const actionRequest = useRef(0);
+  const [action, setAction] = useState<{
+    id: string; viewerId: string; epoch: number; customerId?: string;
+    type: "navi" | "phone"; address?: string; contacts?: PropertyListPhoneContact[];
+  } | null>(null);
+  const actionOpen = Boolean(action && action.viewerId === viewerId && action.epoch === getAuthEpoch()
+    && action.customerId === customerId && items.some((item) => {
+      const owner = item.ownerUserId ?? item.createdBy;
+      return item.id === action.id && !item.contractCompleted && (!owner || owner === viewerId || item.workspaceShared)
+        && !(partnerIds ? partnerIds.has(item.id) : matchKind === "partner");
+    }) && (!availableIds || availableIds.has(action.id)));
+  const closeAction = () => { actionRequest.current++; setAction(null); };
+
+  // 버튼은 카드 미리보기와 분리한다. 현재 접근이 확인된 내/팀 원본만 일반 목록과 같은 경로로 재확인.
+  const openLinkedAction = async (p: ListedProperty, type: "navi" | "phone") => {
+    if (!viewerId) return;
+    const owner = p.ownerUserId ?? p.createdBy;
+    if (owner && owner !== viewerId && !p.workspaceShared) return;
+    const request = ++actionRequest.current, epoch = getAuthEpoch();
+    const valid = () => request === actionRequest.current && getAuthEpoch() === epoch && peekCurrentUser()?.id === viewerId;
+    try {
+      if (onVerify) {
+        const check = await onVerify(p.id);
+        if (!valid()) return;
+        if (check !== "ok") {
+          setNotice(check === "gone" ? "이 매물은 더 이상 조회할 수 없습니다." : CHECK_ERROR_TEXT);
+          return;
+        }
+      }
+      const loaded = await loadListedPropertiesList();
+      if (!valid()) return;
+      if (!loaded.ok) { setNotice(CHECK_ERROR_TEXT); return; }
+      const latest = loaded.items.find((item) => item.id === p.id);
+      const latestOwner = latest?.ownerUserId ?? latest?.createdBy;
+      if (!latest || latest.contractCompleted || (latestOwner && latestOwner !== viewerId && !latest.workspaceShared)) {
+        setNotice("이 매물은 더 이상 조회할 수 없습니다.");
+        return;
+      }
+      if (type === "navi") {
+        const address = propertyListBaseAddress(latest.address);
+        if (!address) { setNotice("주소가 입력되지 않았습니다."); return; }
+        setAction({ id: p.id, viewerId, epoch, customerId, type, address });
+      } else {
+        setAction({ id: p.id, viewerId, epoch, customerId, type, contacts: propertyListPhoneContacts(latest) });
+      }
+    } catch { if (valid()) setNotice(CHECK_ERROR_TEXT); }
+  };
 
   // 열려 있는 미리보기의 매물이 더 이상 조회할 수 없으면 닫는다.
   useEffect(() => {
@@ -235,6 +287,9 @@ export function MatchingPropertiesSection({
       ) : (
         items.map((p) => {
           const partner = kindOf(p.id) === "partner";
+          const compact = variant === "customer-detail" && !partner;
+          const owner = p.ownerUserId ?? p.createdBy;
+          const team = Boolean(viewerId && owner && owner !== viewerId && p.workspaceShared);
           const matchNew =
             Boolean(customerId) &&
             isMatchUnseen(customerId!, p.id, "customer", partner);
@@ -248,14 +303,23 @@ export function MatchingPropertiesSection({
                 property={p}
                 viewerId={viewerId}
                 className="!mb-1.5"
-                showSavedDate={false}
+                showSavedDate={compact}
+                variant={compact ? "list" : "default"}
+                onOpen={compact ? () => void tryOpen(p) : undefined}
+                onNavigate={compact ? () => void openLinkedAction(p, "navi") : undefined}
+                onPhoneChoice={compact ? () => void openLinkedAction(p, "phone") : undefined}
                 showAgencyBadge={!partner}
                 matchPartnerContact={partner}
                 showListAlerts={false}
                 inlineBadges={matchInlineBadge(kindOf(p.id), matchNew)}
-                right={<ExcludeButton onClick={() => setPendingExclude(p)} />}
+                right={compact ? (
+                  <span className={`inline-flex h-[22px] items-center rounded-md px-2 text-[11px] font-bold ${team ? "bg-[#2563EB] text-white" : "border border-gray-300 bg-white text-gray-500"}`}>
+                    {team ? "팀원공유" : "내 매물"}
+                  </span>
+                ) : <ExcludeButton onClick={() => setPendingExclude(p)} />}
+                matchFooter={compact ? <ExcludeButton compact onClick={() => setPendingExclude(p)} /> : undefined}
                 customCard={
-                  variant === "customer-detail" ? (
+                  variant === "customer-detail" && !compact ? (
                     <DetailPropertyMatchCard
                       property={p}
                       partner={partner}
@@ -275,11 +339,11 @@ export function MatchingPropertiesSection({
                     onSwipeRight={() => setPendingExclude(p)}
                   >
                     <div
-                      role="button"
-                      tabIndex={0}
+                      role={compact ? undefined : "button"}
+                      tabIndex={compact ? undefined : 0}
                       className="w-full cursor-pointer text-left"
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
+                        if (!compact && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
                           void tryOpen(p);
                         }
@@ -319,6 +383,9 @@ export function MatchingPropertiesSection({
         ) : null}
       </Modal>
 
+      <NaviAppModal open={actionOpen && action?.type === "navi"} address={action?.address ?? ""} onClose={closeAction} />
+      <PropertyPhoneChoiceModal open={actionOpen && action?.type === "phone"} contacts={action?.contacts ?? []}
+        message={action?.type === "phone" && !action.contacts?.length ? "등록된 전화번호가 없습니다." : undefined} onClose={closeAction} />
       <ExcludeConfirmModal
         open={Boolean(pendingExclude)}
         target="매물"

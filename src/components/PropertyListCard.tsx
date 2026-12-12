@@ -68,6 +68,8 @@ interface PropertyListCardProps {
   property: ListedProperty;
   /** 칩 오른쪽 (팀 공유 버튼 등) */
   right?: ReactNode;
+  /** 매칭 카드 전용: 하단 왼쪽 제외 버튼 등. 일반 목록은 그대로 유지한다. */
+  matchFooter?: ReactNode;
   /** 카드 본문 감싸기 (스와이프 행 등). 기본은 카드 그대로 */
   renderCard?: (card: ReactElement) => ReactNode;
   className?: string;
@@ -100,6 +102,7 @@ interface PropertyListCardProps {
 export function PropertyListCard({
   property: p,
   right,
+  matchFooter,
   renderCard = (card) => card,
   className = "",
   cardClassName = "",
@@ -284,7 +287,22 @@ export function PropertyListCard({
               {amount ? (
                 <p data-testid="property-card-budget" className={["mt-auto pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
               ) : null}
-              {showMeta ? (
+              {matchFooter ? (
+                <div className="mt-px flex w-full min-w-0 items-center gap-1">
+                  <div className="shrink-0">{matchFooter}</div>
+                  {showMeta ? (
+                    <p
+                      data-testid="property-card-meta"
+                      className="flex min-w-0 flex-1 items-center justify-end gap-1 text-[9px] leading-none text-[#6B7280]"
+                    >
+                      {saved ? <span className="shrink-0">{saved}</span> : null}
+                      {saved && listSharer ? <span className="shrink-0">·</span> : null}
+                      {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {!matchFooter && showMeta ? (
                 <p
                   data-testid="property-card-meta"
                   className="mt-px flex w-full min-w-0 items-center justify-end gap-1 text-[9px] leading-none text-[#6B7280]"
