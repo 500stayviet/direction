@@ -109,6 +109,7 @@ export default function NewCustomerPage() {
       <PageHeader
         title="고객 등록"
         onBack={goBack}
+        backLabel={USE_STEP_REGISTRATION ? "취소" : undefined}
         subtitle="방문 일정과 같은 고객 정보로 등록해요"
         right={
           <DetailHeaderButton tone="form" onClick={() => setFormOpen(true)}>

@@ -3,6 +3,7 @@ import {
   getAppAuth,
   loginViaUi,
   prepareAppPage,
+  requireE2eBackendEnv,
   purgeE2eUser,
   signupViaUi,
   uniqueUser,
@@ -261,3 +262,46 @@ test("공통 확인 화면(12-c): 행 목록 상태 구분·눌러서 수정·�
     await purgeE2eUser(userId);
   }
 });
+
+for (const path of ["/customers/new", "/properties/new"]) {
+  test(`${path}: 직접 입력 취소는 입력 방법 선택으로 돌아간다`, async ({ page }) => {
+    requireE2eBackendEnv(test);
+    const user = uniqueUser("regcancel");
+    let userId: string | undefined;
+    try {
+      await signupViaUi(page, user);
+      await loginViaUi(page, user);
+      userId = (await getAppAuth(page))?.user?.id;
+      await prepareAppPage(page);
+      await page.goto(path.replace("/new", ""));
+      // 실제 Next 라우터를 이용해 목록부터 신규 등록으로 들어간다.
+      await page.locator(`a[href="${path}"]`).first().click();
+      const direct = page.getByRole("button", { name: "직접 입력", exact: true });
+      await direct.click();
+      await expect(page.getByRole("button", { name: "이전", exact: true })).toBeDisabled();
+      await page.getByTestId("registration-cancel").click();
+      await expect(direct).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(path + "$"));
+      await direct.click();
+      const phone = page.getByPlaceholder("예) 010-1234-5678");
+      await phone.fill("01012345678");
+      await page.getByTestId("registration-cancel").click();
+      await page.getByRole("button", { name: "계속 입력", exact: true }).click();
+      await expect(phone).toHaveValue("010-1234-5678");
+      await page.getByTestId("registration-cancel").click();
+      await page.getByRole("button", { name: "등록 취소", exact: true }).click();
+      await expect(direct).toBeVisible();
+      await direct.click();
+      await expect(phone).toHaveValue("");
+      await page.goBack();
+      await expect(direct).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(path + "$"));
+      await direct.click();
+      await page.getByRole("button", { name: "상단 취소" }).click();
+      await expect(direct).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(path + "$"));
+    } finally {
+      await purgeE2eUser(userId);
+    }
+  });
+}

@@ -11,6 +11,8 @@ interface PageHeaderProps {
   backHref?: string;
   /** backHref 대신 클릭 시 동작 (수정 모드 취소 등) */
   onBack?: () => void;
+  /** 등록 화면 등에서 화살표 대신 명시적인 취소 문구를 표시한다. */
+  backLabel?: string;
   right?: ReactNode;
   /** 제목을 뒤로가기 오른쪽(좌측 정렬). 기본은 가운데 */
   titleAlign?: "center" | "left";
@@ -39,6 +41,7 @@ export function PageHeader({
   subtitle,
   backHref,
   onBack,
+  backLabel,
   right,
   titleAlign = "center",
   titleExtra,
@@ -75,9 +78,9 @@ export function PageHeader({
       type="button"
       onClick={onBack}
       className={backClass}
-      aria-label="뒤로"
+      aria-label={backLabel ? `상단 ${backLabel}` : "뒤로"}
     >
-      {backIcon}
+      {backLabel ? <span className="text-[13px] font-semibold">{backLabel}</span> : backIcon}
     </button>
   ) : backHref ? (
     <Link href={backHref} className={backClass} aria-label="뒤로">

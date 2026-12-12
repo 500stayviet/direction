@@ -177,6 +177,7 @@ export default function NewPropertyPage() {
       <PageHeader
         title="매물 등록"
         onBack={goBack}
+        backLabel={USE_STEP_REGISTRATION ? "취소" : undefined}
         subtitle="방문 일정과 같은 매물 정보로 등록해요"
         right={
           <DetailHeaderButton tone="form" onClick={() => setFormOpen(true)}>

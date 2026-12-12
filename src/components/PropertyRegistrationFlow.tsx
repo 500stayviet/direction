@@ -194,13 +194,6 @@ export function PropertyRegistrationFlow({
     else onExit();
   }, [saving, hasContent, intake.filledFromIntake, onExit]);
 
-  const lastCancelNonce = useRef(cancelRequestNonce);
-  useEffect(() => {
-    if (cancelRequestNonce === lastCancelNonce.current) return;
-    lastCancelNonce.current = cancelRequestNonce;
-    requestCancel();
-  }, [cancelRequestNonce, requestCancel]);
-
   const backToStart = () => {
     resetDraft();
     intake.setFilledFromIntake(false);
@@ -274,7 +267,13 @@ export function PropertyRegistrationFlow({
         advanceRequest={advance}
         reviewRequest={reviewRequest}
         rows={rows}
-        hasContent={hasContent || intake.filledFromIntake}
+        hasContent={
+          hasContent ||
+          Boolean(property.tenantPhone?.trim() || property.landlordPhone?.trim() ||
+            property.hasPartnerAgency || property.partnerAgency?.name?.trim() ||
+            property.partnerAgency?.phone?.trim() || property.partnerAgency?.dong?.trim()) ||
+          intake.filledFromIntake
+        }
         intakeSource={intake.sourceSection}
         validateStep={validateStep}
         onStepChange={(id) => {
@@ -291,6 +290,7 @@ export function PropertyRegistrationFlow({
         }
         onRegister={register}
         onCancelRequest={requestCancel}
+        cancelRequestNonce={cancelRequestNonce}
         jumpTo={jumpTo}
         saving={saving}
         registerLabel={registerLabel}

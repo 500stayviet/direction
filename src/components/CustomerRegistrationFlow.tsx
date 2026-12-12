@@ -215,13 +215,6 @@ export function CustomerRegistrationFlow({
     else onExit();
   }, [saving, hasContent, intake.filledFromIntake, onExit]);
 
-  const lastCancelNonce = useRef(cancelRequestNonce);
-  useEffect(() => {
-    if (cancelRequestNonce === lastCancelNonce.current) return;
-    lastCancelNonce.current = cancelRequestNonce;
-    requestCancel();
-  }, [cancelRequestNonce, requestCancel]);
-
   const backToStart = () => {
     resetDraft();
     intake.setFilledFromIntake(false);
@@ -356,7 +349,7 @@ export function CustomerRegistrationFlow({
         advanceRequest={advance}
         reviewRequest={reviewRequest}
         rows={rows}
-        hasContent={hasContent || intake.filledFromIntake}
+        hasContent={hasContent || Boolean(draft.phone.trim()) || intake.filledFromIntake}
         intakeSource={intake.sourceSection}
         validateStep={validateStep}
         onStepChange={(id) => setValidationStep((v) => validationStepAfterChange(v, id))}
@@ -367,6 +360,7 @@ export function CustomerRegistrationFlow({
         }
         onRegister={() => void register()}
         onCancelRequest={requestCancel}
+        cancelRequestNonce={cancelRequestNonce}
         jumpTo={jumpTo}
         saving={saving}
         registerLabel={submitLabel}

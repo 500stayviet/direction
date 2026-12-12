@@ -42,7 +42,9 @@ interface RegistrationStepperProps {
   /** 슬라이드를 확인하고 넘어갈 때 호출 */
   onStepConfirmed?: (stepId: string) => void;
   onRegister: () => void;
+  /** 입력 방법 선택 화면에서만 등록을 종료한다. */
   onCancelRequest: () => void;
+  cancelRequestNonce?: number;
   /** 부모가 특정 슬라이드로 되돌릴 때 nonce를 올린다 */
   /** fromReview: false 면 확인 화면으로 돌아가지 않고 순서대로 이어간다(기본 true) */
   jumpTo?: { stepId: string; nonce: number; fromReview?: boolean } | null;
@@ -76,6 +78,7 @@ export function RegistrationStepper({
   onStepConfirmed,
   onRegister,
   onCancelRequest,
+  cancelRequestNonce = 0,
   jumpTo,
   advanceRequest,
   reviewRequest,
@@ -84,6 +87,7 @@ export function RegistrationStepper({
 }: RegistrationStepperProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "method" });
   const [warn, setWarn] = useState<string | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const lastJump = useRef(0);
   const lastAdvance = useRef(0);
   const lastReview = useRef(0);
@@ -113,21 +117,27 @@ export function RegistrationStepper({
   const phaseKindRef = useRef(phase.kind);
   const onBackToStartRef = useRef(onBackToStart);
   const warnOpenRef = useRef(false);
+  const cancelOpenRef = useRef(false);
   const onDismissModalsRef = useRef(onDismissModals);
   useEffect(() => {
     phaseKindRef.current = phase.kind;
     onBackToStartRef.current = onBackToStart;
     warnOpenRef.current = warn !== null;
+    cancelOpenRef.current = cancelOpen;
     onDismissModalsRef.current = onDismissModals;
   });
+  const pushStepHistory = () => {
+    if (historyPushedRef.current) return;
+    window.history.pushState({ ...window.history.state, regStepper: true }, "");
+    historyPushedRef.current = true;
+  };
   useEffect(() => {
     if (phase.kind !== "method" && !historyPushedRef.current) {
-      window.history.pushState({ ...window.history.state, regStepper: true }, "");
-      historyPushedRef.current = true;
+      pushStepHistory();
     } else if (phase.kind === "method" && historyPushedRef.current) {
-      // 화면 안의 `이전`으로 선택 화면에 돌아온 경우: 쌓아 둔 기록도 되돌린다
+      // 명시적인 취소로 선택 화면에 돌아온 경우: 현재 기록 표식만 정리한다
       historyPushedRef.current = false;
-      window.history.back();
+      if (window.history.state?.regStepper) window.history.back();
     }
   }, [phase.kind]);
   useEffect(() => {
@@ -137,8 +147,9 @@ export function RegistrationStepper({
       // 저장·취소로 화면을 떠나는 중이면 선택 화면으로 되돌리지 않는다
       if (regNav.leaving) return;
       // 경고·확인 모달이 열려 있으면 모달만 닫고(경고) 입력 상태는 그대로 둔다
-      if (warnOpenRef.current || isAnyModalOpen()) {
+      if (warnOpenRef.current || cancelOpenRef.current || isAnyModalOpen()) {
         setWarn(null);
+        setCancelOpen(false);
         onDismissModalsRef.current?.();
         window.history.pushState({ ...window.history.state, regStepper: true }, "");
         historyPushedRef.current = true;
@@ -199,17 +210,46 @@ export function RegistrationStepper({
     }
   }, [phase]);
 
+  const returnToMethod = () => {
+    setCancelOpen(false);
+    setWarn(null);
+    onBackToStart?.();
+    setPhase({ kind: "method" });
+  };
+  const requestCancel = () => {
+    if (saving) return;
+    if (phase.kind === "method") onCancelRequest();
+    else if (hasContent) setCancelOpen(true);
+    else returnToMethod();
+  };
+  const lastCancelNonce = useRef(cancelRequestNonce);
+  useEffect(() => {
+    if (lastCancelNonce.current === cancelRequestNonce) return;
+    lastCancelNonce.current = cancelRequestNonce;
+    requestCancel();
+    // nonce는 헤더 취소 클릭만 나타낸다(단계·초안 변경과 무관).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cancelRequestNonce]);
+
   const cancelButton = (
-    <div className="flex justify-end">
-      <button
-        type="button"
-        onClick={onCancelRequest}
+    <>
+      <Button
+        variant="secondary"
+        fullWidth
+        size="lg"
+        onClick={requestCancel}
         disabled={saving}
-        className="min-h-[40px] rounded-xl px-3 text-[14px] font-semibold text-gray-500 disabled:opacity-50"
+        data-testid="registration-cancel"
       >
-        등록 취소
-      </button>
-    </div>
+        취소
+      </Button>
+      <RegistrationCancelModal
+        open={cancelOpen}
+        onKeep={() => setCancelOpen(false)}
+        onConfirm={returnToMethod}
+        returnToMethod
+      />
+    </>
   );
 
   if (phase.kind === "method") {
@@ -219,7 +259,12 @@ export function RegistrationStepper({
         <button
           type="button"
           className={INTAKE_STACK_BUTTON_CLASS}
-          onClick={() => setPhase({ kind: "step", id: steps[0].id, fromReview: false })}
+          onClick={() => {
+            if (!steps[0]) return;
+            // 직접 탭과 같은 이벤트 안에서 기록을 추가해 브라우저 뒤로가기와의 경합을 줄인다.
+            pushStepHistory();
+            setPhase({ kind: "step", id: steps[0].id, fromReview: false });
+          }}
         >
           <svg
             className="h-[24px] w-[24px] shrink-0 text-[#3182F6]"
@@ -274,15 +319,10 @@ export function RegistrationStepper({
     goNextRef.current = () => goNext(true);
     const goPrev = () => {
       if (phase.fromReview) setPhase({ kind: "review", scrollKey: phase.rowKey });
-      else if (idx === 0) {
-        onBackToStart?.();
-        setPhase({ kind: "method" });
-      }
-      else setPhase({ kind: "step", id: steps[idx - 1].id, fromReview: false });
+      else if (idx > 0) setPhase({ kind: "step", id: steps[idx - 1].id, fromReview: false });
     };
     return (
       <div>
-        {cancelButton}
         <Card className={`relative mt-1 space-y-4 !p-4 ${registrationSurfaceClass}`}>
           {counter ? (
             <span className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
@@ -297,14 +337,23 @@ export function RegistrationStepper({
         {/* 버튼은 현재 입력 바로 아래에 두어 순차 입력과 함께 아래로 내려간다 */}
         <div className="mt-3">
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" size="lg" onClick={goPrev}>
+            <Button variant="secondary" size="lg" onClick={goPrev} disabled={!phase.fromReview && idx === 0}>
               {phase.fromReview ? "취소" : "이전"}
             </Button>
             <Button size="lg" onClick={() => goNext()}>
               {phase.fromReview ? "수정 완료" : "다음"}
             </Button>
           </div>
+          {!phase.fromReview ? <div className="mt-2">{cancelButton}</div> : null}
         </div>
+        {phase.fromReview ? (
+          <RegistrationCancelModal
+            open={cancelOpen}
+            onKeep={() => setCancelOpen(false)}
+            onConfirm={returnToMethod}
+            returnToMethod
+          />
+        ) : null}
         <RequiredFieldWarnModal
           open={warn !== null}
           message={warn ?? ""}
@@ -320,7 +369,6 @@ export function RegistrationStepper({
   ).length;
   return (
     <div>
-      {cancelButton}
       <div className="mb-2 mt-1 flex items-baseline justify-between gap-2">
         <h2
           ref={reviewHeadingRef}
@@ -418,20 +466,23 @@ export function RegistrationStepper({
         >
           {registerLabel}
         </Button>
+        <div className="mt-2">{cancelButton}</div>
       </div>
     </div>
   );
 }
 
-/** 등록 취소 확인. 확인하면 저장 없이 목록으로 나간다. */
+/** 등록 취소 확인. 호출 목적에 따라 입력 방법 선택 또는 목록으로 나간다. */
 export function RegistrationCancelModal({
   open,
   onKeep,
   onConfirm,
+  returnToMethod = false,
 }: {
   open: boolean;
   onKeep: () => void;
   onConfirm: () => void;
+  returnToMethod?: boolean;
 }) {
   return (
     <Modal
@@ -439,7 +490,7 @@ export function RegistrationCancelModal({
       onClose={onKeep}
       position="center"
       dense
-      title="입력한 내용이 저장되지 않습니다. 등록을 취소할까요?"
+      title={returnToMethod ? "입력한 내용이 저장되지 않습니다. 입력 방법 선택으로 돌아갈까요?" : "입력한 내용이 저장되지 않습니다. 등록을 취소할까요?"}
     >
       <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" onClick={onKeep}>
