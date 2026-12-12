@@ -119,19 +119,21 @@ function activeRowClass(active: boolean, filled: boolean): string {
   return `${box} border-gray-200 bg-white`;
 }
 
-function navStepButtonClass(disabled = false): string {
+function navStepButtonClass(disabled = false, highlighted = false): string {
   return [
-    "inline-flex h-11 box-border items-center justify-center gap-0.5 rounded-xl border border-gray-200 bg-white px-1.5",
-    "text-[12px] font-semibold leading-none text-gray-700 active:scale-95 transition-transform",
+    "inline-flex h-11 box-border items-center justify-center gap-0.5 rounded-xl border px-1.5",
+    "text-[12px] font-semibold leading-none active:scale-95 transition-transform",
+    highlighted && !disabled ? "border-[#2563eb] bg-[#2563eb] text-white" : "border-gray-200 bg-white text-gray-700",
     disabled ? "opacity-30 active:scale-100" : "",
   ].join(" ");
 }
 
 /** 12-a 신규 고객 카드 조작부: 높이 52px 이상, 터치 폭 44px 이상 */
-function cardNavButtonClass(disabled = false): string {
+function cardNavButtonClass(disabled = false, highlighted = false): string {
   return [
-    "inline-flex min-h-[52px] min-w-11 box-border items-center justify-center gap-0.5 rounded-2xl border border-gray-200 bg-white px-2",
-    "text-[15px] font-semibold leading-none text-gray-800 active:scale-95 transition-transform",
+    "inline-flex min-h-[52px] min-w-11 box-border items-center justify-center gap-0.5 rounded-2xl border px-2",
+    "text-[15px] font-semibold leading-none active:scale-95 transition-transform",
+    highlighted && !disabled ? "border-[#2563eb] bg-[#2563eb] text-white" : "border-gray-200 bg-white text-gray-800",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1",
     disabled ? "opacity-30 active:scale-100" : "",
   ].join(" ");
@@ -1750,13 +1752,13 @@ export function IntakeTalkModal({
   );
 
   /** 조작부 — 신규 고객 카드(12-a)는 카드 바로 아래, 그 밖은 기존 하단 footer */
-  const navClass = (disabled = false) =>
-    cardMode ? cardNavButtonClass(disabled) : navStepButtonClass(disabled);
+  const navClass = (disabled = false, highlighted = false) =>
+    cardMode ? cardNavButtonClass(disabled, highlighted) : navStepButtonClass(disabled, highlighted);
   const controls = (
         <div className="space-y-1.5">
           {currentCardReady ? (
             <p
-              className="min-h-[1.125rem] text-center text-[13px] font-semibold leading-snug text-gray-700"
+              className="min-h-[1.125rem] text-center text-[13px] font-semibold leading-snug text-[#2563eb]"
               role="status"
               data-testid="intake-talk-complete-guide"
             >
@@ -1833,7 +1835,7 @@ export function IntakeTalkModal({
                   type="button"
                   disabled={!hasAnyStep}
                   onClick={handleApply}
-                  className={navClass(!hasAnyStep)}
+                  className={navClass(!hasAnyStep, currentCardReady)}
                   data-testid="intake-talk-apply"
                 >
                   입력 내용 확인
@@ -1843,7 +1845,7 @@ export function IntakeTalkModal({
                 type="button"
                 disabled={isLastCard}
                 onClick={goNextCard}
-                className={navClass(isLastCard)}
+                className={navClass(isLastCard, currentCardReady)}
                 data-testid="intake-talk-next"
               >
                 {currentRowFilled || !currentKey ||

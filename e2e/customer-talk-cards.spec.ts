@@ -70,6 +70,7 @@ test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러
     await page.waitForTimeout(800);
     await expect(primary).toHaveText(/말하기/);
     await expect(prev).toBeDisabled();
+    await expect(next).toHaveCSS("background-color", "rgb(255, 255, 255)");
 
     // 전화번호 없이 다음 → 차단·안내
     await next.click();
@@ -81,6 +82,9 @@ test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러
     await emitTalkStep(page, "홍길동 010 1234 5678");
     await expect(primary).toHaveText("다시 말하기");
     await expect(page.getByTestId("intake-talk-complete-guide")).toContainText("수정할 내용이 없으면 ‘다음’을 누르세요.");
+    await expect(page.getByTestId("intake-talk-complete-guide")).toHaveCSS("color", "rgb(37, 99, 235)");
+    await expect(next).toHaveCSS("background-color", "rgb(37, 99, 235)");
+    await expect(next).toHaveCSS("color", "rgb(255, 255, 255)");
     // 최종 인식 뒤 2초를 넘겨 기다려도 같은 카드에 머문다
     await page.waitForTimeout(2_500);
     await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
@@ -88,6 +92,7 @@ test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러
     // 한 번 탭 = 한 장
     await next.click();
     await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
+    await expect(next).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await expect(page.getByTestId("intake-talk-row-dealType")).toContainText("매매, 전세, 월세");
     // 명시적 다음을 누른 미입력 카드에서는 자동으로 듣는다.
     await expect(primary).toHaveText("정지");
