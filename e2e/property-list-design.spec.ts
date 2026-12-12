@@ -15,7 +15,7 @@ test.beforeEach(({ page: _page }, testInfo) => {
 });
 
 for (const width of [320, 430]) {
-  test(`매물 목록 ${width}px: 거래유형 블록·금액 오른쪽 정렬·전화 없음·가로 넘침 없음`, async ({ page }) => {
+  test(`매물 목록 ${width}px: 거래유형 블록·주소 네비·전화 버튼·하단 금액·가로 넘침 없음`, async ({ page }) => {
     const user = uniqueUser("pldesign");
     let userId: string | undefined;
     try {
@@ -25,7 +25,7 @@ for (const width of [320, 430]) {
       const auth = await getAppAuth(page);
       if (!auth?.user?.id) throw new Error("no user id");
       userId = auth.user.id;
-      const { id } = await insertSharedProperty({
+      const { id, jibun } = await insertSharedProperty({
         ownerUserId: auth.user.id,
         workspaceId: null,
         marker: `매물디자인${user.username}`,
@@ -49,9 +49,21 @@ for (const width of [320, 430]) {
       await expect(budget).not.toContainText("원");
       expect(await budget.evaluate((el) => getComputedStyle(el).textAlign)).toBe("right");
 
-      // 주소는 천호동, 매물 카드에는 전화 링크가 없다
-      await expect(card.getByTestId("property-card-address")).toContainText("천호동");
-      await expect(card.getByRole("link", { name: /^전화 걸기/ })).toHaveCount(0);
+      // 주소는 지번까지, 호실은 목록에 노출하지 않는다.
+      const address = card.getByTestId("property-card-address");
+      await expect(address).toHaveText(`강동구 천호동 ${jibun}`);
+      await expect(address).not.toContainText("101호");
+      const phone = card.getByRole("link", { name: /^전화 걸기/ });
+      await expect(phone).toHaveAttribute("href", "tel:01012345678");
+      const addressBox = await address.boundingBox();
+      const phoneBox = await phone.boundingBox();
+      const budgetBox = await budget.boundingBox();
+      expect(addressBox && phoneBox && budgetBox && addressBox.y < phoneBox.y && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
+      await address.click();
+      await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
+      await page.getByRole("button", { name: "취소", exact: true }).click();
+      await expect(page.getByText("어떤 앱으로 연결할까요?")).toHaveCount(0);
+      await expect(card).toBeVisible();
 
       // 입주 줄에 연도가 없다(있다면)
       const moveIn = card.getByTestId("property-card-move-in");

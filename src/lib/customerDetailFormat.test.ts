@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts } from "./customerDetailFormat";
+import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts, propertyDetailFacts } from "./customerDetailFormat";
+import type { ListedProperty } from "./types";
 import type { PublicNetworkProperty } from "./publicNetworkMatch";
 
 test("dealBlockColor maps deal types", () => {
@@ -43,4 +44,11 @@ test("detailBudgetGroups: 월세는 보증금·월세, 전세/매매는 한 그�
   assert.deepEqual(detailBudgetGroups({ dealType: "월세" }), [{ label: "", value: "-" }]);
   // 보증금 없는 legacy budget 원문은 월세 라벨이 있어도 그룹이 사라지지 않는다
   assert.deepEqual(detailBudgetGroups({ dealType: "월세", budget: "월세 50만" }), [{ label: "월세", value: "50만" }]);
+});
+
+test("매물 리스트만 상가 호수를 숨기고 상세 사실은 유지", () => {
+  const p = { roomType: "상가", unitAddress: { floorKind: "basement", ho: "102" }, usableArea: 12 } as ListedProperty;
+  assert.ok(propertyDetailFacts(p).includes("지하 102호"));
+  assert.ok(!propertyDetailFacts(p, { includeUnit: false }).some((f) => f.includes("102호")));
+  assert.ok(propertyDetailFacts(p, { includeUnit: false }).includes("12평"));
 });

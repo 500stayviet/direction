@@ -2,7 +2,8 @@
 
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
-import { PhoneChip } from "@/components/PhoneLink";
+import { PhoneChip, PhoneHandsetIcon } from "@/components/PhoneLink";
+import { PropertyListAddress } from "@/components/PropertyListAddress";
 import {
   dealTypeBarClass,
   dealTypeTextClass,
@@ -11,6 +12,8 @@ import {
 import { displayRoomType } from "@/lib/constants";
 import {
   formatDepositRent,
+  formatPhone,
+  toTelHref,
   formatMoveInRangeNoYear,
   getCustomerBudgetListParts,
   getPropertyMoveInLabel,
@@ -87,6 +90,8 @@ interface PropertyListCardProps {
   matchCount?: number;
   /** list 전용 — 키보드 Enter 로 카드 열기(탭과 같은 경로) */
   onOpen?: () => void;
+  /** 목록 지번 터치 — 페이지 상위의 기존 네비 선택창을 열어 스와이프 영역에 갇히지 않게 한다. */
+  onNavigate?: (address: string) => void;
 }
 
 export function PropertyListCard({
@@ -106,6 +111,7 @@ export function PropertyListCard({
   variant = "default",
   matchCount,
   onOpen,
+  onNavigate,
 }: PropertyListCardProps) {
   const saved = showSavedDate ? formatSavedDate(p.createdAt) : "";
   const moneyLabel = formatDepositRent(
@@ -176,7 +182,8 @@ export function PropertyListCard({
     const moveInListText = rawMoveIn && rawMoveIn !== "-" ? `입주 ${rawMoveIn}` : "";
     // 입주는 별도 줄로 보이므로 핵심정보에서는 뺀다
     const fullMoveIn = getPropertyMoveInLabel(p);
-    const facts = propertyDetailFacts(p).filter((f) => f !== fullMoveIn);
+    const facts = propertyDetailFacts(p, { includeUnit: false }).filter((f) => f !== fullMoveIn);
+    const listContact = !done ? contact : null;
     const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
     return (
       <div className={["relative pt-[11px]", className].join(" ")}>
@@ -247,23 +254,50 @@ export function PropertyListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className="flex min-w-0 flex-1 flex-col px-3 pb-px pt-3.5">
+              <PropertyListAddress address={p.address} onNavigate={onNavigate} done={done} />
+              <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                <div className="min-w-0 flex-1">
+                  {facts.length > 0 ? (
+                    <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-snug", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
+                      {facts.join(" · ")}
+                    </p>
+                  ) : null}
+                  {moveInListText ? (
+                    <p data-testid="property-card-move-in" className={["mt-0.5 text-[12.5px] font-semibold leading-snug", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
+                      {moveInListText}
+                    </p>
+                  ) : null}
+                </div>
+                {listContact ? (
+                  <a
+                    href={toTelHref(listContact.phone)}
+                    aria-label={`전화 걸기 ${formatPhone(listContact.phone)} (${listContact.label})`}
+                    data-testid="property-card-phone"
+                    onClick={(event) => event.stopPropagation()}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]"
+                  >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]">
+                      <PhoneHandsetIcon className="h-[22px] w-[22px]" />
+                    </span>
+                  </a>
+                ) : null}
+              </div>
+              {!contact && !done ? <p className="mt-0.5 text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p> : null}
+              {!done && badges.some((b) => b.kind === "deadline") ? (
+                <ListCardAlertBadges floating={false} className="mt-1.5" badges={badges.filter((b) => b.kind === "deadline")} />
+              ) : null}
               {budgetParts.length > 0 ? (
                 <p
                   data-testid="property-card-budget"
                   className={[
-                    "text-right text-[17px] font-extrabold leading-[1.3] tracking-tight max-[340px]:text-[15.5px]",
+                    "mt-auto pt-1 text-right text-[20px] font-extrabold leading-[1.3] tracking-tight max-[340px]:text-[17px]",
                     done ? "text-gray-500" : "text-gray-900",
                   ].join(" ")}
                 >
                   {budgetParts.map((part, i) => (
                     <Fragment key={`${part.label}-${i}`}>
                       {i > 0 ? " " : null}
-                      <span
-                        className={[
-                          "inline-block max-w-full",
-                          "break-keep [overflow-wrap:anywhere]",
-                        ].join(" ")}
-                      >
+                      <span className="inline-block max-w-full break-keep [overflow-wrap:anywhere]">
                         {part.label ? (
                           <span className="mr-[3px] text-[0.62em] font-semibold">
                             {i > 0 ? `/ ${part.label}` : part.label}
@@ -274,48 +308,6 @@ export function PropertyListCard({
                     </Fragment>
                   ))}
                 </p>
-              ) : null}
-              <p
-                data-testid="property-card-address"
-                title={[address, room].filter(Boolean).join(" ")}
-                className={[
-                  "mt-1.5 truncate text-[12.5px] font-bold leading-snug",
-                  done ? "text-gray-500" : "text-gray-800",
-                ].join(" ")}
-              >
-                {address}
-                {room ? (
-                  <span className="ml-1.5 font-semibold text-gray-500">{room}</span>
-                ) : null}
-              </p>
-              {facts.length > 0 ? (
-                <p
-                  data-testid="property-card-facts"
-                  className={[
-                    "mt-0.5 break-keep text-[12.5px] font-semibold leading-snug",
-                    done ? "text-gray-400" : "text-gray-600",
-                  ].join(" ")}
-                >
-                  {facts.join(" · ")}
-                </p>
-              ) : null}
-              {moveInListText ? (
-                <p
-                  data-testid="property-card-move-in"
-                  className={[
-                    "mt-0.5 text-[12.5px] font-semibold leading-snug",
-                    done ? "text-gray-400" : "text-gray-600",
-                  ].join(" ")}
-                >
-                  {moveInListText}
-                </p>
-              ) : null}
-              {!done && badges.some((b) => b.kind === "share" || b.kind === "deadline") ? (
-                <ListCardAlertBadges
-                  floating={false}
-                  className="mt-1.5"
-                  badges={badges.filter((b) => b.kind === "share" || b.kind === "deadline")}
-                />
               ) : null}
               {showMeta ? (
                 <>

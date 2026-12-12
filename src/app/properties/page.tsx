@@ -13,6 +13,9 @@ import { Modal } from "@/components/ui/Modal";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { PropertyListCard } from "@/components/PropertyListCard";
+import { NaviAppModal } from "@/components/NaviAppModal";
+import { toNaviAddress } from "@/lib/navi";
+import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
 import { usePropertyMatchCounts } from "@/hooks/usePropertyMatchCounts";
 import { ListSearchInput } from "@/components/CustomerSearchInput";
 import { consumeListSwipeNudge } from "@/lib/customerSwipeHint";
@@ -105,6 +108,8 @@ function PropertyListPageInner() {
   } = usePropertiesList();
   const [shareView, setShareView] = useShareView();
   const [query, setQuery] = useState("");
+  const [naviAddress, setNaviAddress] = useState("");
+  const openAddressNavi = (address: string) => setNaviAddress(toNaviAddress(address));
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -273,6 +278,7 @@ function PropertyListPageInner() {
             variant="list"
             matchCount={matchCounts.get(p.id)}
             onOpen={() => openProperty(p)}
+            onNavigate={openAddressNavi}
             right={
               showTeamChip || rights.canToggleShare ? (
                 <ListShareChips
@@ -340,6 +346,7 @@ function PropertyListPageInner() {
           items={entry.items}
           viewerId={myId}
           onOpen={openProperty}
+          onNavigate={openAddressNavi}
         />
       </div>
     ) : (
@@ -439,7 +446,7 @@ function PropertyListPageInner() {
           pending?.type === "revoke"
             ? "팀·협업업체 공유가 해제되고 비공유 탭으로 이동합니다. 등록된 매물은 삭제되지 않습니다."
             : [
-                `${pendingProperty?.address.trim() || "이 매물"}을(를) 계약완료 처리합니다. 비공유 목록 하단으로 이동합니다.`,
+                `${propertyListBaseAddress(pendingProperty?.address) || "이 매물"}을(를) 계약완료 처리합니다. 비공유 목록 하단으로 이동합니다.`,
                 pendingProperty ? completeShareWarning(pendingProperty) : null,
               ]
                 .filter(Boolean)
@@ -459,6 +466,7 @@ function PropertyListPageInner() {
           </Button>
         </div>
       </Modal>
+      <NaviAppModal open={Boolean(naviAddress)} address={naviAddress} onClose={() => setNaviAddress("")} />
       <PermanentDeleteConfirmModal
         open={Boolean(deleteTargetId)}
         kind="매물"

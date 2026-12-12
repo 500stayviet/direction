@@ -38,7 +38,7 @@ function maintenanceText(fee: number | null | undefined): string {
 }
 
 /** 내부 매물 핵심 확인정보(있는 값만) */
-export function propertyDetailFacts(p: ListedProperty): string[] {
+export function propertyDetailFacts(p: ListedProperty, opts?: { includeUnit?: boolean }): string[] {
   const out: string[] = [];
   const isLand = p.roomType === "토지";
   if (isLand) {
@@ -59,7 +59,7 @@ export function propertyDetailFacts(p: ListedProperty): string[] {
       );
     }
     const ua = p.unitAddress;
-    if (p.roomType === "상가" && ua?.ho?.trim()) {
+    if (opts?.includeUnit !== false && p.roomType === "상가" && ua?.ho?.trim()) {
       out.push(`${ua.floorKind === "basement" ? "지하 " : ""}${ua.ho.trim()}호`);
     }
   }

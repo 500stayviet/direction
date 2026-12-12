@@ -1,5 +1,16 @@
 import type { PropertyUnitAddress, UnitFloorKind } from "./types";
 
+/** 목록/네비는 지번(또는 도로명 건물번호)까지. 레거시 주소에 붙은 건물명·호실도 제외한다. */
+export function propertyListBaseAddress(address?: string | null): string {
+  const normalized = (address ?? "").trim().replace(/\s+/g, " ");
+  // 지역명 + 법정동·도로명 + 지번/건물번호. 숫자로 시작하는 건물동은 지역명으로 읽지 않는다.
+  const match = normalized.match(/^((?:(?:서울|[가-힣]+(?:시|도|군|구))\s+)*[가-힣][가-힣0-9·]*(?:동|가|리|읍|면|로|길|구|군))\s*((?:산\s*)?\d+(?:\s*-\s*\d+)?)(?![\d-]|\s*(?:동|호))(?=$|[\s·,]|번지)/);
+  if (!match) return "";
+  const prefix = match[1].trim();
+  const number = match[2].replace(/\s*-\s*/g, "-");
+  return `${prefix} ${number}`;
+}
+
 /** 매물 동·호실 문자열을 건물동 / 호수로 나눈다 */
 export function splitPropertyRoomNo(roomNo: string): { dong: string; ho: string } {
   const text = (roomNo ?? "").trim();

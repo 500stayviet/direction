@@ -11,6 +11,7 @@ import {
   validateUnitAddress,
   composePropertyRoomNo,
   formatPropertyPlaceLine,
+  propertyListBaseAddress,
   formatRoomNoHo,
   restAddressRoomNoHasDongOnly,
   restAddressRoomNoHasHo,
@@ -243,5 +244,25 @@ describe("신규 주소 기본값(8-16)", () => {
     assert.equal(normalizeHoInput("a-2", "above").ho, "A-2");
     assert.equal(typeof normalizeHoInput("0101", "above").ho, "string");
     assert.equal(normalizeHoInput("0101", "above").ho, "0101"); // 선행 0 유지
+  });
+});
+
+
+describe("목록 주소는 지번까지", () => {
+  it("본번·부번, 산 지번, 도로명과 붙은 레거시 건물/호실을 구분한다", () => {
+    for (const [input, expected] of [
+      ["서울 강동구 성내동 123-45", "서울 강동구 성내동 123-45"],
+      ["서울특별시 강동구 성내동 산 12-3", "서울특별시 강동구 성내동 산 12-3"],
+      ["강동구 성내동 123-45 행복빌라 101동 1203호", "강동구 성내동 123-45"],
+      ["서울 강동구 천호대로 1234 빌라 402호", "서울 강동구 천호대로 1234"],
+      ["강동구 길동 12 - 3 번지", "강동구 길동 12-3"],
+      ["서울 성동구 성수동1가 12-3", "서울 성동구 성수동1가 12-3"],
+      ["서울 강동구 42", "서울 강동구 42"],
+    ]) assert.equal(propertyListBaseAddress(input), expected, input);
+  });
+  it("지번 없는 건물·동호수는 주소라고 노출하지 않는다", () => {
+    for (const input of ["", "서울 강동구 성내동 101동 202호", "서울 강동구 성내동 행복빌라 101동 202호", "행복빌라 101동 202호"]) {
+      assert.equal(propertyListBaseAddress(input), "", input);
+    }
   });
 });

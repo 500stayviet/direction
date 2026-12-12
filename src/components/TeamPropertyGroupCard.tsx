@@ -6,7 +6,8 @@ import { Modal } from "@/components/ui/Modal";
 import { formatDepositRent } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
 import { formatCardAddress } from "@/lib/seoulRegions";
-import { formatPropertyPlaceLine } from "@/lib/propertyRoomNo";
+import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
+import { PropertyListAddress } from "@/components/PropertyListAddress";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
 import type { ListedProperty } from "@/lib/types";
 
@@ -19,17 +20,18 @@ export function TeamPropertyGroupCard({
   items,
   viewerId,
   onOpen,
+  onNavigate,
 }: {
   /** 같은 호실 키의 최신 조회 결과 (2건 이상) */
   items: ListedProperty[];
   viewerId?: string;
   onOpen: (property: ListedProperty) => void;
+  onNavigate: (address: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const first = items[0];
   if (!first) return null;
-  const address = formatCardAddress((first.address ?? "").trim()) || "주소 미입력";
-  const room = formatPropertyPlaceLine(first);
+  const address = formatCardAddress(propertyListBaseAddress(first.address)) || "주소 미입력";
 
   return (
     <>
@@ -37,31 +39,24 @@ export function TeamPropertyGroupCard({
       {items.slice(1).map((p) => (
         <span key={p.id} id={`list-property-${p.id}`} aria-hidden />
       ))}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="block w-full text-left"
-        aria-label={`${address} ${room} 등록 ${items.length}건`}
-      >
-        <Card className="space-y-1">
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 break-words text-[15px] font-bold text-gray-900">
-              {address}
-            </p>
-            <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-0.5 text-[12px] font-bold text-[#3182F6]">
-              등록 {items.length}건
-            </span>
-          </div>
-          {room ? (
-            <p className="break-words text-[13px] font-semibold text-gray-600">{room}</p>
-          ) : null}
-        </Card>
-      </button>
+      <Card className="space-y-1">
+        <PropertyListAddress address={first.address} onNavigate={onNavigate} />
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="flex min-h-11 w-full items-center justify-end text-left"
+          aria-label={`${address} 등록 ${items.length}건`}
+        >
+          <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-0.5 text-[12px] font-bold text-[#3182F6]">
+            등록 {items.length}건
+          </span>
+        </button>
+      </Card>
       <Modal
         open={open}
         onClose={() => setOpen(false)}
         title={`등록 ${items.length}건`}
-        description={[address, room].filter(Boolean).join(" ")}
+        description={address}
       >
         <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
           {items.map((p) => {
