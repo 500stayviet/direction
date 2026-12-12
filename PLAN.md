@@ -1707,3 +1707,6 @@ Codex 연결이 끊겨 Claude가 사용자 확정 사항으로 11·12번을 하�
 - `NetworkMatchSection.tsx`, 새 `NetworkMatchCompactCard.tsx`, 양 상세 페이지: 공개 DTO 전용 목록/미리보기, 기존 신선도 검증·스와이프·제외·문의 및 연락 동의 유지. 외부 주소는 동까지만, 네비 제거. 공개되지 않은 조건은 숨김.
 - `propertyInquiry.ts`, 기존 unread API, `inquiryUnread.ts`, `InquiryUnreadSync.tsx`: 기존 미읽음 방을 참여자 자신의 기준 ID와 상대 불투명 공개 ID로 연결, 읽음·계정 전환·갱신에 기존 집계 재사용. 상대 원본 ID/계정/연락처/메시지 본문 추가 노출 금지. 0 숨김/99+.
 - DB·운영 환경·비밀·공유/매칭 자격과 주소 공개 정책 변경 금지. 기존 E2E의 주소 내 아이콘 기준을 독립 버튼/44px 터치 기준으로 갱신, 신규 집계 단위 검증; lint/build/unit 및 가능한 격리 UI 320/430 검수. 실제 운영 DB E2E 미실행 시 명시. 검증 실패 시 커밋/푸시 보류.
+
+## PLAN 24 — 첫 메시지 전송·채팅 본인 기록 미니 카드
+- 상세 기획 및 완료 기준: [docs/PLAN_24.md](docs/PLAN_24.md).

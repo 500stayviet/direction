@@ -267,6 +267,8 @@ export async function loadParticipantThread(
   if (!data) return null;
   const row = data as unknown as ThreadRow;
   if (!isParticipant(row, userId)) return null;
+  // 예전 빈 방도 요청받는 쪽에는 첫 메시지 전까지 노출하지 않는다.
+  if (!row.last_message_id && row.initiator_id !== userId) return null;
   // 보관 기간이 지난 방은 정리 전이어도 없는 방과 같다(조회·전송·읽음 모두 404)
   return isExpiredAt(row.last_message_at, now) ? null : row;
 }
@@ -714,15 +716,27 @@ export async function listThreadsPage(
   limit: number,
   cursor: ListCursor | null
 ): Promise<{ threads: ListedThread[]; hasMore: boolean }> {
-  const { data, error } = await admin.rpc("list_property_inquiries", {
-    p_user: userId,
-    p_limit: limit,
-    p_after_closed: cursor ? cursor.closed : null,
-    p_after_at: cursor ? cursor.at : null,
-    p_after_id: cursor ? cursor.id : null,
-  });
-  if (error) throw new InquiryLoadError();
-  return normalizeListResult(data);
+  // 과거 빈 방을 걸러도 실제 방 페이지의 커서가 건너뛰지 않도록 필요한 만큼 더 읽는다.
+  const threads: ListedThread[] = [];
+  let next = cursor;
+  for (let page = 0; page < 100; page++) {
+    const { data, error } = await admin.rpc("list_property_inquiries", {
+      p_user: userId,
+      p_limit: limit - threads.length,
+      p_after_closed: next ? next.closed : null,
+      p_after_at: next ? next.at : null,
+      p_after_id: next ? next.id : null,
+    });
+    if (error) throw new InquiryLoadError();
+    const result = normalizeListResult(data);
+    threads.push(...result.threads.filter((t) => Boolean(t.last_message_id)));
+    if (!result.hasMore) return { threads, hasMore: false };
+    if (threads.length >= limit) return { threads, hasMore: true };
+    const last = result.threads.at(-1);
+    if (!last || last.id === next?.id) throw new InquiryLoadError();
+    next = { closed: last.closed, at: last.last_message_at, id: last.id };
+  }
+  throw new InquiryLoadError();
 }
 
 /** 자동 정리는 서버 설정이 명시적으로 "true" 일 때만 켠다(기본 OFF) */

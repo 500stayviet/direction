@@ -40,7 +40,7 @@ function errorResponse(err: RpcError | null | undefined) {
 
 /**
  * 문의 시작 — 서버가 로그인·기준 기록 소유권·후보 공유 상태·매칭 조건을 판정한 뒤,
- * DB 가 행 잠금과 현재 상태 확인을 거쳐 방(선택적 최초 메시지 포함)을 원자적으로 만든다.
+ * DB 가 행 잠금과 현재 상태 확인을 거쳐 방과 필수 최초 메시지를 원자적으로 만든다.
  * 같은 고객·매물 쌍은 문의 방향과 무관하게 한 방으로 연결된다.
  * DB 확인에서 상태가 바뀐 것으로 나오면 한 번 다시 판정하고, 여전히 가능할 때만 재시도한다.
  */
@@ -57,6 +57,7 @@ async function __POST_handler(request: Request) {
   const parsed = parseInquiryCreateBody(raw);
   if (!parsed.ok) return NextResponse.json({ ok: false, message: parsed.message }, { status: 400 });
   const input: InquiryCreateInput = parsed.input;
+  if (!input.message || !input.clientRequestId) return NextResponse.json({ ok: false, message: "첫 메시지를 입력해 주세요." }, { status: 400 });
 
   const resolve = () =>
     resolveInquiryTarget(auth.admin, auth.user.id, {

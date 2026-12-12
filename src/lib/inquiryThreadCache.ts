@@ -4,6 +4,7 @@
  * 캐시 본문은 "잠정" — 재진입 시 최신 조회로 서버가 다시 확인하기 전까지 전송·읽음 저장·번호 노출은 확정으로 보지 않는다.
  */
 // 순환 import 방지 — inquiryClient 는 값으로 가져오지 않는다(타입만). reconcileLatest 는 inquiryClient 에 둔다.
+import { clearChatReturn } from "@/lib/inquiryOwnCard";
 import type { InquiryMessage, InquiryThread } from "@/lib/inquiryClient";
 
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -128,7 +129,7 @@ export function setThreadCache(
     userId: input.userId,
     epoch: input.epoch,
     threadId: input.threadId,
-    thread: { ...input.thread, counterpartPhone: null, unreadCount: undefined },
+    thread: { ...input.thread, counterpartPhone: null, unreadCount: undefined, ownRecord: undefined },
     messages,
     olderCursor: trimmed ? null : input.olderCursor,
     olderKnown: !trimmed,
@@ -157,4 +158,5 @@ export function removeThreadCache(threadId: string) {
 
 export function clearThreadCache() {
   entries.clear();
+  clearChatReturn();
 }

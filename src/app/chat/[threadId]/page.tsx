@@ -1,6 +1,7 @@
 "use client";
 
-import { InquiryGuideNotice } from "@/components/InquiryGuideNotice";
+import { InquiryHeaderActions, InquiryOwnMiniCard } from "@/components/InquiryOwnMiniCard";
+import { ownInquiryDetailHref, rememberChatReturn, takeChatReturn, clearChatReturn } from "@/lib/inquiryOwnCard";
 import { getAuthEpoch } from "@/lib/auth";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -53,8 +54,6 @@ import {
   sendInquiryMessage,
   serverNowMs,
   shouldShowReplyReminder,
-  threadSummary,
-  threadTargetLabel,
   validateDraft,
   type InquiryMessage,
   type InquiryThread,
@@ -176,6 +175,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   const composingRef = useRef(false);
   const outboxRef = useRef<OutboxItem[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const returnScroll = useRef<number | null>(null);
   const stickBottom = useRef(true);
   const forceBottom = useRef(false);
   const prependSnapshot = useRef<{ top: number; height: number } | null>(null);
@@ -207,7 +207,10 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     setLatestOk(false);
     setOlderError(false);
     setOlderBusy(false);
-    setDraft("");
+    const returned = takeChatReturn(userId, getAuthEpoch(), `/chat/${threadId}`);
+    setDraft(returned?.draft ?? "");
+    returnScroll.current = returned?.scrollTop ?? null;
+    if (returned) { stickBottom.current = false; forceBottom.current = false; }
     setSending(false);
     setOutbox([]);
     setSendError(null);
@@ -265,6 +268,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   /** 인증 실패·대화 없음 — 대화·상호·번호·커서·보내던 상태를 모두 정리한다 */
   const clearAll = useCallback((next: "gone" | "auth") => {
     removeThreadCache(threadId);
+    clearChatReturn();
     loadedFor.current = null;
     stateEpoch.current = null;
     restoredRef.current = null;
@@ -682,7 +686,12 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     if (el && (forceBottom.current || stickBottom.current)) el.scrollTop = el.scrollHeight;
   }, [visibleOutbox]);
 
-  const summary = thread ? threadSummary(thread) : null;
+  useLayoutEffect(() => {
+    if (latestOk && returnScroll.current !== null && scrollRef.current) {
+      scrollRef.current.scrollTop = returnScroll.current;
+      returnScroll.current = null;
+    }
+  }, [latestOk, messages]);
   const latestEff = latestOk && !epochStale; // 세대가 달라진 확정 상태는 최신으로 보지 않는다(번호·안내)
   const contact = phoneStatus(thread, latestEff);
 
@@ -707,37 +716,16 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       className="flex h-[calc(100dvh-0.5rem-env(safe-area-inset-top))] flex-col"
       data-testid="chat-thread"
     >
-      <PageHeader title={thread?.counterpartName ?? "문의"} backHref="/chat" right={<InquiryGuideNotice userId={userId} />} />
-      {contact ? (
-        <div className="mb-1 px-1">
-          {contact.kind === "dial" ? (
-            <a
-              href={`tel:${contact.phone}`}
-              className="block rounded-lg bg-[#3182F6] py-2 text-center text-sm font-bold text-white"
-            >
-              원터치 전화걸기
-            </a>
-          ) : (
-            <p role="status" className="text-[11px] font-semibold text-gray-500">
-              {contact.kind === "undisclosed" ? PHONE_UNDISCLOSED_TEXT : PHONE_UNKNOWN_TEXT}
-            </p>
-          )}
-        </div>
-      ) : null}
-
-      {thread ? (
-        <div className="mb-2 rounded-xl border border-gray-100 bg-white p-3 text-xs text-gray-600">
-          <p className="min-w-0 break-words font-semibold text-gray-800">
-            {threadTargetLabel(thread)}
-            {summary ? ` · ${summary.title}` : ""}
-          </p>
-          {summary?.lines.map((line) => (
-            <p key={line} className="min-w-0 break-words">
-              {line}
-            </p>
-          ))}
-        </div>
-      ) : null}
+      <PageHeader title={thread?.counterpartName ?? "문의"} backHref="/chat" right={<InquiryHeaderActions userId={userId} phone={contact?.kind === "dial" ? contact.phone : null}/>} />
+      {contact && contact.kind !== "dial" ? <p role="status" className="mb-0.5 px-1 text-[11px] font-semibold text-gray-500">
+        {contact.kind === "undisclosed" ? PHONE_UNDISCLOSED_TEXT : PHONE_UNKNOWN_TEXT}
+      </p> : null}
+      {thread && latestEff ? <InquiryOwnMiniCard initiatorKind={thread.initiatorKind} record={thread.ownRecord ?? null}
+        onOpen={thread.ownRecord && userId && !sending && outbox.length === 0 ? () => {
+          const path = `/chat/${threadId}`;
+          rememberChatReturn(userId, getAuthEpoch(), path, draft, scrollRef.current?.scrollTop ?? 0);
+          router.push(ownInquiryDetailHref(thread.ownRecord!, path));
+        } : undefined}/> : null}
 
       {thread?.closed ? (
         <p role="status" className="mb-1 rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-600">

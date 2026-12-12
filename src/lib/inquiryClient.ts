@@ -2,6 +2,7 @@
  * 문의 채팅(8-4) 클라이언트 — API 호출과 순수 헬퍼.
  * 서버가 돌려준 공개 값만 다룬다(원본 ID·상대 계정 ID는 받지 않는다).
  */
+import { isOwnInquiryCard, type OwnInquiryCard } from "@/lib/inquiryOwnCard";
 import { isFilterActive, type MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { summarizeNetworkItem, type NetworkBaseKind, type NetworkItemSummary, type NetworkMatchItem } from "@/lib/networkMatchClient";
 
@@ -33,6 +34,7 @@ export type InquiryThread = {
   unreadCount?: number;
   /** 거래 종료(원본 고객·매물 중 하나가 계약완료·삭제) — 열람만 가능. 없으면 진행 중으로 본다 */
   closed?: boolean;
+  ownRecord?: OwnInquiryCard | null;
 };
 
 export type ApiFail = {
@@ -76,7 +78,7 @@ async function call<T>(path: string, init?: { method?: "GET" | "POST"; body?: un
         if (sameAuth()) endListSession();
       } else if (res.status === 404 && sameAuth()) {
         const m = /^\/api\/property-inquiries\/([^/?]+)/.exec(path);
-        if (m) removeThreadFromListCache(decodeURIComponent(m[1]));
+        if (m && m[1] !== "prepare") removeThreadFromListCache(decodeURIComponent(m[1]));
       }
       return {
         ok: false,
@@ -86,7 +88,7 @@ async function call<T>(path: string, init?: { method?: "GET" | "POST"; body?: un
       };
     }
     // 전송·신규 문의·숨기기 같은 변경 성공은 목록 캐시를 무효화한다(읽음 저장은 목록 내용을 바꾸지 않음)
-    if (init?.method === "POST" && sameAuth() && !/\/read(-status)?$/.test(path)) {
+    if (init?.method === "POST" && sameAuth() && !/\/(?:read(?:-status)?|prepare)$/.test(path)) {
       invalidateListCache();
       // 숨김은 확정 응답을 받은 화면이 직접 처리한다 — 그 외 전송·신규 문의 성공은 열린 목록 갱신으로 연결
       if (!/\/hide$/.test(path)) requestListRefresh();
@@ -143,7 +145,8 @@ function isThread(t: unknown): t is InquiryThread {
     o.threadId !== "" &&
     typeof o.counterpartName === "string" &&
     (o.unreadCount === undefined || isCount(o.unreadCount)) && // 있으면 0 이상 안전 정수
-    (o.closed === undefined || typeof o.closed === "boolean")
+    (o.closed === undefined || typeof o.closed === "boolean") &&
+    (o.ownRecord == null || isOwnInquiryCard(o.ownRecord))
   );
 }
 
@@ -515,24 +518,38 @@ export function inquiryFilterBody(filter: MatchAmountFilter | null | undefined) 
   return Object.keys(out).length ? out : undefined;
 }
 
-export function createInquiry(input: {
-  baseKind: NetworkBaseKind;
-  baseId: string;
-  targetPublicId: string;
+export type InquiryPairInput = {
+  baseKind: NetworkBaseKind; baseId: string; targetPublicId: string;
   filter?: MatchAmountFilter | null;
-}) {
+};
+function inquiryPairBody(input: InquiryPairInput) {
   const filter = inquiryFilterBody(input.filter);
-  return checked(
-    call<{ created: boolean; thread: InquiryThread }>("/api/property-inquiries", {
-      method: "POST",
-      body: {
-        ...(input.baseKind === "customer" ? { customerId: input.baseId } : { propertyId: input.baseId }),
-        targetPublicId: input.targetPublicId,
-        ...(filter ? { filter } : {}),
-      },
-    }),
-    (r) => isThread(r.thread) // 방 ID 가 없으면 이동하지 않는다
-  );
+  return {
+    ...(input.baseKind === "customer" ? { customerId: input.baseId } : { propertyId: input.baseId }),
+    targetPublicId: input.targetPublicId,
+    ...(filter ? { filter } : {}),
+  };
+}
+export type PreparedInquiry = {
+  threadId: string | null; ownRecord: OwnInquiryCard | null;
+  counterpartName: string; counterpartPhone: string | null; initiatorKind: NetworkBaseKind;
+};
+export function prepareInquiry(input: InquiryPairInput) {
+  return checked(call<PreparedInquiry>("/api/property-inquiries/prepare", { method: "POST", body: inquiryPairBody(input) }),
+    (r) => (r.threadId === null || typeof r.threadId === "string") && (r.ownRecord === null || isOwnInquiryCard(r.ownRecord)) &&
+      typeof r.counterpartName === "string" && (r.counterpartPhone === null || typeof r.counterpartPhone === "string") && r.initiatorKind === input.baseKind);
+}
+export function buildDraftInquiryPath(input: InquiryPairInput): string {
+  const q = new URLSearchParams({kind: input.baseKind, base: input.baseId, target: input.targetPublicId});
+  const f = inquiryFilterBody(input.filter);
+  if (f) for (const [key, value] of Object.entries(f)) q.set(key, String(value));
+  return `/chat/new?${q.toString()}`;
+}
+export function createInquiry(input: InquiryPairInput & { message: string; clientRequestId: string }) {
+  return checked(call<{ created: boolean; thread: InquiryThread; message: InquiryMessage }>("/api/property-inquiries", {
+    method: "POST",
+    body: { ...inquiryPairBody(input), message: input.message, clientRequestId: input.clientRequestId },
+  }), (r) => isThread(r.thread) && isMessage(r.message) && r.message.mine);
 }
 
 // ---------------------------------------------------------------------------

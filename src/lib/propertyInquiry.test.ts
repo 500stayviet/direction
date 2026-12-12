@@ -1360,3 +1360,48 @@ describe("매칭 미읽음 방 연결의 참여자 보호", () => {
     assert.equal(unreadMatchLinkOf(row, "other", secret), null);
   });
 });
+
+describe("PLAN 24: 본인 문의 카드 및 최초 메시지", () => {
+  it("본인 ID만 반환하며 비참여자와 양쪽 동일 소유자는 제외", async () => {
+    const { ownLinkForViewer } = await import("./serverInquiryOwnCard");
+    const link = { thread_id: THREAD, customer_owner_id: "u-cust", property_owner_id: "u-prop", customer_id: "c-secret", property_id: "p-secret" };
+    assert.deepEqual(ownLinkForViewer(link, "u-cust"), { kind: "customer", id: "c-secret" });
+    assert.deepEqual(ownLinkForViewer(link, "u-prop"), { kind: "property", id: "p-secret" });
+    assert.equal(ownLinkForViewer(link, "outsider"), null);
+    assert.equal(ownLinkForViewer({...link, property_owner_id: "u-cust"}, "u-cust"), null);
+  });
+  it("카드는 정해진 필드만 반환하고 전화번호·메모를 포함하지 않는다", async () => {
+    const { ownInquiryCardOf } = await import("./inquiryOwnCard");
+    const c = ownInquiryCardOf("customer", "c1", { name:"김고객", dealType:"월세", roomType:"아파트", phone:"01012345678", memo:"private memo" });
+    assert.ok(c);
+    assert.equal(c.primary, "김고객");
+    assert.deepEqual(Object.keys(c).sort(), ["amount","dealType","id","kind","primary","secondary","typeText"]);
+    assert.doesNotMatch(JSON.stringify(c), /01012345678|private memo/);
+  });
+  it("허용된 채팅 복귀만 사용하고 다른 계정·세대의 입력은 복구하지 않는다", async () => {
+    const { safeChatReturn, rememberChatReturn, takeChatReturn } = await import("./inquiryOwnCard");
+    const path = `/chat/new?kind=customer&base=c1&target=${PID_P}`;
+    assert.equal(safeChatReturn(path), path);
+    assert.equal(safeChatReturn(`/chat/${THREAD}`), `/chat/${THREAD}`);
+    assert.equal(safeChatReturn(path + "&kind=property"), null);
+    assert.equal(safeChatReturn(path.replace(PID_P, PID_C)), null);
+    assert.equal(safeChatReturn("//example.com"), null);
+    rememberChatReturn("u1", 1, path, "draft", 25);
+    assert.equal(takeChatReturn("u2", 1, path), null);
+    rememberChatReturn("u1", 1, path, "draft", 25);
+    assert.equal(takeChatReturn("u1", 2, path), null);
+    rememberChatReturn("u1", 1, path, "draft", 25);
+    assert.equal(takeChatReturn("u1", 1, path)?.draft, "draft");
+    assert.equal(takeChatReturn("u1", 1, path), null);
+  });
+  it("준비 API는 읽기 전용이며 생성 POST는 메시지·요청 ID를 요구한다", () => {
+    const prepare = readFileSync(new URL("../app/api/property-inquiries/prepare/route.ts", import.meta.url), "utf8");
+    const create = readFileSync(new URL("../app/api/property-inquiries/route.ts", import.meta.url), "utf8");
+    const matches = readFileSync(new URL("../components/NetworkMatchSection.tsx", import.meta.url), "utf8");
+    assert.match(prepare, /resolveInquiryTarget/);
+    assert.doesNotMatch(prepare, /\.rpc\(|\.insert\(|\.update\(|\.upsert\(|createInquiry/);
+    assert.match(create, /!input\.message\s*\|\|\s*!input\.clientRequestId/);
+    assert.match(matches, /prepareInquiry\(/);
+    assert.doesNotMatch(matches, /createInquiry\(/);
+  });
+});

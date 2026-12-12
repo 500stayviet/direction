@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
+import { loadThreadOwnCard } from "@/lib/serverInquiryOwnCard";
 import {
   counterpartId,
   formatCursor,
@@ -71,11 +72,12 @@ async function __GET_handler(request: Request, { params }: Params) {
       return data as MessageRow[];
     };
     // 참여 확인이 끝난 뒤의 상대 정보·거래 종료 여부·메시지 목록은 서로 독립 — 함께 조회한다(하나라도 실패하면 오류 응답)
-    const [names, closed, rows] = await loadIndependent(
+    const [names, closed, rows, ownRecord] = await loadIndependent(
       () => loadCounterparts(auth.admin, [counterpartId(thread, auth.user.id)]),
       // 거래 종료(열람만) 여부 — 원본 고객·매물의 현재 상태를 DB 가 판정한다
       () => loadThreadClosed(auth.admin, thread.id),
-      () => fetchMessageRows(thread.id)
+      () => fetchMessageRows(thread.id),
+      () => loadThreadOwnCard(auth.admin, thread, auth.user.id)
     );
     const head = {
       ok: true as const,
@@ -84,6 +86,7 @@ async function __GET_handler(request: Request, { params }: Params) {
         counterpartName: names.get(counterpartId(thread, auth.user.id))?.name ?? "등록 업체",
         // 상대의 최신 공개 동의 기준 — 동의가 없거나 철회됐으면 null
         counterpartPhone: names.get(counterpartId(thread, auth.user.id))?.phone ?? null,
+        ownRecord,
       },
     };
 
@@ -95,7 +98,7 @@ async function __GET_handler(request: Request, { params }: Params) {
         messages: page.map((m) => toMessageView(m, auth.user.id)),
         hasMore: rows.length > limit, // 더 새로운 메시지가 남음
         newestCursor: newest ? formatCursor(newest.created_at, newest.id) : rawAfter,
-      });
+      }, { headers: { "Cache-Control": "no-store" } });
     }
 
     const page = rows.slice(0, limit).reverse(); // 화면용 오름차순
@@ -107,7 +110,7 @@ async function __GET_handler(request: Request, { params }: Params) {
       hasMore: rows.length > limit, // 더 오래된 메시지가 남음
       olderCursor: rows.length > limit && oldest ? formatCursor(oldest.created_at, oldest.id) : null,
       newestCursor: newest ? formatCursor(newest.created_at, newest.id) : null,
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ ok: false, message: "메시지를 불러오지 못했습니다." }, { status: 500 });
   }

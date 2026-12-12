@@ -14,7 +14,7 @@ import {
 } from "@/lib/networkMatchClient";
 import type { NetworkMatchStatus } from "@/hooks/useNetworkMatches";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
-import { createInquiry } from "@/lib/inquiryClient";
+import { prepareInquiry, buildDraftInquiryPath } from "@/lib/inquiryClient";
 import { NetworkMatchCompactCard } from "@/components/NetworkMatchCompactCard";
 import { useUnreadMatchSnapshot } from "@/components/InquiryUnreadSync";
 import { unreadForMatch } from "@/lib/inquiryUnread";
@@ -134,14 +134,15 @@ export function useNetworkCardController({
     if (inquiring) return; // 처리 중 중복 클릭 방지
     const startKey = keyRef.current;
     setInquiring(true);
-    const res = await createInquiry({ baseKind: kind, baseId, targetPublicId: publicId, filter });
+    const input = { baseKind: kind, baseId, targetPublicId: publicId, filter };
+    const res = await prepareInquiry(input);
     // 지난 세션(계정·기준·금액이 바뀜)·이탈 뒤의 응답은 이동·안내하지 않는다
     if (!mountedRef.current || keyRef.current !== startKey) return;
     setInquiring(false);
-    if (res.ok && res.thread?.threadId) {
+    if (res.ok) {
       onOpen?.(publicId);
       setPreviewId(null);
-      router.push(`/chat/${res.thread.threadId}`);
+      router.push(res.threadId ? `/chat/${res.threadId}` : buildDraftInquiryPath(input));
       return;
     }
     setPreviewId(null);

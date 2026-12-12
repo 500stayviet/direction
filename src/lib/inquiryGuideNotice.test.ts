@@ -100,7 +100,9 @@ describe("안내 컴포넌트 계약(8-18)", () => {
     const list = readFileSync(new URL("../app/chat/page.tsx", import.meta.url), "utf8");
     const thread = readFileSync(new URL("../app/chat/[threadId]/page.tsx", import.meta.url), "utf8");
     assert.doesNotMatch(list, /InquiryGuideNotice/);
-    assert.match(thread, /right=\{<InquiryGuideNotice/);
+    assert.match(thread, /right=\{<InquiryHeaderActions/);
+    const header = readFileSync(new URL("../components/InquiryOwnMiniCard.tsx", import.meta.url), "utf8");
+    assert.match(header, /<InquiryGuideNotice userId=\{userId\} compact/);
     assert.match(compSrc, /absolute inset-x-4 top-full/);
   });
   it("가려진 화면에서는 표시 이력을 소비하지 않는다(visible 확인 뒤에만 기록)", () => {

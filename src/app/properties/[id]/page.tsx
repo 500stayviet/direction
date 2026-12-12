@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { safeChatReturn } from "@/lib/inquiryOwnCard";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { StickyActionBar } from "@/components/StickyActionBar";
@@ -614,7 +615,7 @@ export default function PropertyDetailPage() {
       <PageHeader
         title={editing ? "매물 정보 수정" : "매물 정보"}
         titlePlacement="below"
-        backHref={editing ? undefined : "/properties"}
+        backHref={editing ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/properties"}
         onBack={
           editing
             ? () => {

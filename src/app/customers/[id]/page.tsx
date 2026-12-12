@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { safeChatReturn } from "@/lib/inquiryOwnCard";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -613,7 +614,7 @@ export default function CustomerDetailPage() {
         titlePlacement="inline"
         titleAlign="left"
         variant="customerDetail"
-        backHref="/customers"
+        backHref={safeChatReturn(searchParams.get("chatReturn")) ?? "/customers"}
         right={
           <>
             {canEdit || editing ? (

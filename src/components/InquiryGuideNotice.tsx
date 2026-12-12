@@ -26,7 +26,7 @@ function localStore() {
  * - 수동으로 연 안내는 닫기·위 스와이프 전까지 유지하고 표시 이력은 바꾸지 않는다.
  * - 채팅방 PageHeader의 right 슬롯에서 헤더 아래 오버레이로 표시한다. 본문 레이아웃은 밀지 않는다.
  */
-export function InquiryGuideNotice({ userId }: { userId: string | null }) {
+export function InquiryGuideNotice({ userId, compact = false }: { userId: string | null; compact?: boolean }) {
   const [mode, setMode] = useState<Mode>("hidden");
   const decidedFor = useRef<string | null>(null);
   const touchY = useRef<number | null>(null);
@@ -78,7 +78,7 @@ export function InquiryGuideNotice({ userId }: { userId: string | null }) {
         aria-label="채팅 안내 보기"
         className="min-h-[36px] rounded-full px-2 text-[12px] font-semibold text-gray-500 active:scale-95"
       >
-        ⓘ 안내
+        {compact ? "ⓘ" : "ⓘ 안내"}
       </button>
       {mode !== "hidden" ? (
         <div
