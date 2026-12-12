@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { openModals } from "@/lib/registrationHistory";
 
 interface ModalProps {
   open: boolean;
@@ -44,6 +45,15 @@ export function Modal({
   cover,
   descriptionClassName,
 }: ModalProps) {
+  // 열려 있는 모달 수 — 등록 화면의 뒤로가기가 모달 위에서 입력 상태를 지우지 않게 한다
+  useEffect(() => {
+    if (!open) return;
+    openModals.count += 1;
+    return () => {
+      openModals.count -= 1;
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {

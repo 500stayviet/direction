@@ -8,6 +8,7 @@ import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { INTAKE_STACK_BUTTON_CLASS } from "@/components/IntakeSourceBar";
 import { stepCounter, type ReviewRow } from "@/lib/registrationFlow";
 import { registrationSurfaceClass } from "@/lib/uiInvalid";
+import { isAnyModalOpen, regNav } from "@/lib/registrationHistory";
 
 export interface RegistrationStepDef {
   id: string;
@@ -36,6 +37,8 @@ interface RegistrationStepperProps {
   onStepChange?: (stepId: string | null) => void;
   /** 첫 슬라이드에서 `이전`으로 입력 방법 화면에 돌아갈 때 초안·검증·재선택 상태를 초기화 */
   onBackToStart?: () => void;
+  /** 뒤로가기로 모달을 닫아야 할 때 부모가 자기 모달(취소 확인 등)을 닫는다 */
+  onDismissModals?: () => void;
   /** 슬라이드를 확인하고 넘어갈 때 호출 */
   onStepConfirmed?: (stepId: string) => void;
   onRegister: () => void;
@@ -69,6 +72,7 @@ export function RegistrationStepper({
   validateStep,
   onStepChange,
   onBackToStart,
+  onDismissModals,
   onStepConfirmed,
   onRegister,
   onCancelRequest,
@@ -102,6 +106,53 @@ export function RegistrationStepper({
     // stepIds는 steps 정의에서 파생되며 jumpTo.nonce 변경 때만 반응한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpTo]);
+
+  // 브라우저·기기 뒤로가기: 입력 방법 선택 화면 → 단계/확인 화면으로 넘어가면 기록을 한 칸 쌓고,
+  // 뒤로가기를 누르면 페이지를 떠나지 않고 입력 방법 선택 화면으로 돌아온다.
+  const historyPushedRef = useRef(false);
+  const phaseKindRef = useRef(phase.kind);
+  const onBackToStartRef = useRef(onBackToStart);
+  const warnOpenRef = useRef(false);
+  const onDismissModalsRef = useRef(onDismissModals);
+  useEffect(() => {
+    phaseKindRef.current = phase.kind;
+    onBackToStartRef.current = onBackToStart;
+    warnOpenRef.current = warn !== null;
+    onDismissModalsRef.current = onDismissModals;
+  });
+  useEffect(() => {
+    if (phase.kind !== "method" && !historyPushedRef.current) {
+      window.history.pushState({ ...window.history.state, regStepper: true }, "");
+      historyPushedRef.current = true;
+    } else if (phase.kind === "method" && historyPushedRef.current) {
+      // 화면 안의 `이전`으로 선택 화면에 돌아온 경우: 쌓아 둔 기록도 되돌린다
+      historyPushedRef.current = false;
+      window.history.back();
+    }
+  }, [phase.kind]);
+  useEffect(() => {
+    const onPop = () => {
+      if (!historyPushedRef.current) return;
+      historyPushedRef.current = false;
+      // 저장·취소로 화면을 떠나는 중이면 선택 화면으로 되돌리지 않는다
+      if (regNav.leaving) return;
+      // 경고·확인 모달이 열려 있으면 모달만 닫고(경고) 입력 상태는 그대로 둔다
+      if (warnOpenRef.current || isAnyModalOpen()) {
+        setWarn(null);
+        onDismissModalsRef.current?.();
+        window.history.pushState({ ...window.history.state, regStepper: true }, "");
+        historyPushedRef.current = true;
+        return;
+      }
+      if (phaseKindRef.current !== "method") {
+        setWarn(null);
+        onBackToStartRef.current?.();
+        setPhase({ kind: "method" });
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   useEffect(() => {
     onStepChange?.(phaseStepId);

@@ -32,6 +32,7 @@ import {
 import { upsertListedProperty } from "@/lib/storage";
 import { usePropertiesList } from "@/hooks/useEntityList";
 import type { ListedProperty, PropertyWithUnit, User } from "@/lib/types";
+import { leaveRegistration } from "@/lib/registrationHistory";
 
 export default function NewPropertyPage() {
   const router = useRouter();
@@ -189,7 +190,7 @@ export default function NewPropertyPage() {
           property={property}
           onChange={setProperty}
           onRegister={registerFromSteps}
-          onExit={() => router.replace("/properties")}
+          onExit={() => leaveRegistration(router, "/properties")}
           cancelRequestNonce={cancelNonce}
           saving={saving}
           structuredAddress
@@ -258,7 +259,7 @@ export default function NewPropertyPage() {
         message="등록이 완료되었습니다"
         onClose={() => {
           setSavedOpen(false);
-          router.replace(savedHref); // 저장된 공유 상태에 맞는 탭으로 이동
+          leaveRegistration(router, savedHref); // 저장된 공유 상태에 맞는 탭으로 이동
         }}
       />
     </main>

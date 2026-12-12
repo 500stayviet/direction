@@ -605,12 +605,12 @@ describe("목록 화면 연결 계약(8-17 재구성)", () => {
     {
       const src = readFileSync("src/app/properties/new/page.tsx", "utf8");
       assert.match(src, /setSavedHref\(shareViewHref\(/);
-      assert.match(src, /router\.replace\(savedHref\)/);
+      assert.match(src, /leaveRegistration\(router, savedHref\)/);
     }
     {
       const src = readFileSync("src/app/customers/new/page.tsx", "utf8");
       assert.match(src, /setSavedHref\(\s*customerShareViewHref\(/);
-      assert.match(src, /router\.replace\(savedHref\)/);
+      assert.match(src, /leaveRegistration\(router, savedHref\)/);
     }
   });
 });

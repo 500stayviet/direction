@@ -361,6 +361,7 @@ export function CustomerRegistrationFlow({
         validateStep={validateStep}
         onStepChange={(id) => setValidationStep((v) => validationStepAfterChange(v, id))}
         onBackToStart={backToStart}
+        onDismissModals={() => setCancelOpen(false)}
         onStepConfirmed={(stepId) =>
           setMarks((prev) => confirmReselect(prev, defs, stepId))
         }

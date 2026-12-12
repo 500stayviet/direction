@@ -285,6 +285,7 @@ export function PropertyRegistrationFlow({
           }
         }}
         onBackToStart={backToStart}
+        onDismissModals={() => setCancelOpen(false)}
         onStepConfirmed={(stepId) =>
           setMarks((prev) => confirmReselect(prev, defs, stepId))
         }

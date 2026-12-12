@@ -1,4 +1,77 @@
-# PLAN.md — 신규 고객 등록 거래종류 선행 및 금액 카드 분리
+# PLAN.md — 12 신규 고객 대화·금액 인식과 공용 최종 확인
+
+## 12 — 2026-12-12 모바일 중계 · 계획만 작성, 실행 승인 대기
+
+신규 고객이 카드별 인식값을 직접 확인하고 이동하도록 하고 월세 보증금·월액과 고객 금액 범위를 정확히 읽는다.
+고객·매물의 최종 확인은 기존 행과 수정 경로를 유지하면서 좁은 화면에서 값과 누락을 빠르게 구분하게 한다.
+
+12번 승인 시 12-a → 12-b → 12-c 순으로 Claude가 한 단계씩 구현·테스트 작성 후 Codex가 검증한다. 11번은 별도 승인 대기이며 12번에 포함하지 않는다. 10번 순서와 9-c 입력 보존은 유지하고 고객 자동 진행에 한해 아래 계획이 과거 기록보다 우선한다.
+
+### 12-a — 신규 고객만 수동 다음·하단 조작부
+
+- **권고** 한 번 더 눌러야 하지만 오인식과 추가 발화를 같은 카드에서 확인할 수 있다. 녹화도 고객이 명시적으로 시작한다. 매물은 주소·지번 등 질문 흐름과 권한 허용 후 자동 듣기 동작이 달라 함께 바꾸면 현장 입력 속도와 기존 테스트에 영향을 준다. 버튼 순서·녹화/정지 표현은 맞추고 매물 대화 변경은 제외한다.
+- 호출 확인용 `src/components/CustomerRegistrationFlow.tsx`·`src/components/PropertyRegistrationFlow.tsx` → `src/hooks/useIntakeApply.tsx` → `src/components/intakeLazy.tsx` → `src/components/IntakeTalkModal.tsx`. 두 신규 등록 모두 waitForNext가 true이므로 모달의 cardMode(신규 고객)로 한정한다. 연락처 → 거래종류 → 유형 → 금액 → 지역 → 입주일 → 조건 → 메모 및 유형별 생략 유지.
+- 수정 `src/components/IntakeTalkModal.tsx`에서 applySteps의 tryCardAdvance 두 경로, 즉시·예약 이동과 메모 자동 확인 예약을 제거한다. 권한 granted 초기 시작과 activeIndex 변경 시 자동 듣기도 고객에서 차단한다. 같은 카드 내 하위 질문, 연속·분할 발화, 무음 정지·메모 확정, 지우기·다시 말하기, 이전 값 보존, 유형 전환 정리, 매물·기존 모드의 타이머는 유지한다. 이동·닫기 때 settleTake 등 기존 정리 경로로 최신 값 반영 후 늦은 인식·재시도와 연타로 인한 이중 이동을 막는다.
+- goPrevious·handlePrimary·goNextCard 재사용. 첫 이전 비활성, 필수 누락은 customerTalkFirstBlockedCard로 차단·안내, 선택은 건너뛰기 허용. 마지막은 오른쪽 다음 자리에 ‘입력 내용 확인’을 두고 handleApply로 한 번만 확인 화면을 연다. 취소와 권한 거부·미지원 시 직접 입력 전환은 별도 유지한다. 자동 저장 금지.
+- 모달 제목 바로 아래에 ‘녹화버튼을 눌러 말한 뒤, 내용을 확인하고 다음을 누르세요.’와 현재 질문을 먼저 보인다. 정지 시 `src/lib/talkSession.ts`의 TALK_STOP_HINT 원문과 재개 동작 유지. 기존 `src/components/ui/Modal.tsx`의 본문 스크롤·footer·safe-area 패딩을 그대로 사용한다. 이미 있는 3열을 이전 | 마이크(녹화·정지·다시 말하기) | 다음 순으로 높이 52px 이상, 터치 폭 44px 이상으로 키운다. 긴 실시간 텍스트로 버튼이 밀리지 않게 한다. 중복 fixed·하단 여백 금지. 상태별 접근 가능한 이름, 포커스 표시, 누락·정지 상태 알림과 키보드 조작을 제공한다.
+- `src/lib/customerTalkCards.ts`에서 미사용 이동 결정 타입·HOLD_CARDS·customerTalkMoveDecision만 정리한다. `src/lib/customerTalkCards.test.ts`의 9-c·10-b 자동 진행 기대를 수동 이동 전제의 필수·선택·보존 검증으로 교체한다. `e2e/customer-talk-cards.spec.ts`의 자동 이동 시나리오를 변경해 권한 허용 후에도 직접 시작, 연락처·거래종류와 금액·지역·메모에서 최종 인식 후 2초 초과 대기해도 그대로, 한 번 탭 시 한 장, 이전·재녹화·미완료·마지막 빈 메모와 채운 메모·수동 전환·AI 요청 0건을 검증한다. `e2e/intake-talk-wizard.spec.ts` 매물 회귀 확인.
+
+### 12-b — 고객 월세 ‘에’ 구문과 금액 범위
+
+- **현재 확인** `src/lib/intakeSteps.ts`의 parseIntakeStepChain → parseIntakeStep → stepParseInput(기존 거래 문맥) → `src/lib/intakeParse.ts`의 parseIntakeText. `src/components/IntakeMessageModal.tsx` → useIntakeApply.applyIntakeText → `src/lib/intakeAiClient.ts`의 resolveIntakeWithAi도 전처리 후 같은 규칙을 먼저 쓰고 남은 내용에 조건부 AI 보완을 한다. 직접 입력 폼 숫자 칸과 메시지 입력은 별개다. 사진도 공용 파서를 사용한다.
+- 기존 함수에 예시를 넣어 보니 월세 문맥에서 대화 단일 단계와 메시지 규칙 모두 ‘3000에50’·‘3000에 50’은 월액만 3000, ‘3천에 50’은 둘 다 누락, ‘1억에 100’은 보증금만 10000이다. 한 번에 말한 ‘2억부터 3억까지’는 전세 체인에서도 하한 20000만 남는다. 기존 분할 테스트와 별개의 결함이라 이번 수정에 포함한다.
+- 수정 `src/lib/intakeParse.ts`에서 고객 금액 문맥을 parseMoneyManwon에 명시적으로 전달한다. 전화·날짜 마스킹 뒤 일반 월세 라벨 단일액 추출보다 먼저 완전한 두 금액을 읽고 천·억을 만원으로 변환한다. 월세 선택/명시 또는 고객 메시지 전체가 명백한 독립 금액 쌍인 경우만 허용한다. 전세·매매·토지·건물 우선, 매물 제외. ‘에’를 전역 치환하거나 twoPartSlash로 거래를 강제하지 않는다. ‘에서’, 지번, 날짜, 호수, 면적, 관리비, 불완전한 쌍을 제외하고 usedSpans로 양쪽 소비 범위를 기록해 중복 메모·다른 필드 오인을 막는다.
+- 고객의 금액 단위가 명확한 ‘부터 …까지’는 기존 parseTildeMoneyRange와 같은 하한·상한으로 처리한다. 날짜 범위와 분리한다. `src/lib/intakeSteps.ts`에서 moneyConsumedEnd와 체인의 잔여 발화 처리도 확인·보완한다. 뒤 지역을 삼키거나 월액을 다음 필드로 넘기지 않는다. 기존 분할 병합 유지. 대화 AI 연결 및 메시지 AI 정책 변경 금지.
+- 수정 `src/lib/intakeParse.test.ts`·`src/lib/intakeSteps.test.ts`에서 위 네 형식의 deposit/monthlyRent를 순서대로 3000/50, 3000/50, 3000/50, 10000/100으로 단언한다. 월세 선선택·명시, 단독 메시지, 전세·매매 동일 문자열에서 거래 유지와 월액 없음, 한 번/두 번 말한 전세 2억부터 3억까지와 2억~3억의 20000~30000, 매매 범위, 기존 3000/50·무보증·단일 금액·주소·전화·날짜·매물 및 금액 뒤 지역 체인 검증. `e2e/intake-message-parser.spec.ts`에 고객 메시지 반영, `e2e/customer-talk-cards.spec.ts`에 월세 카드 표시와 수동 다음을 추가한다. AI 응답 없이 두 값이 확인 행까지 유지되어야 한다.
+
+### 12-c — 공용 최종 확인 화면
+
+- **HTML 후보** 승인 후 신규 `docs/design-mockups/registration-review.html` 한 파일에 같은 가상 고객·매물 데이터로 A/B를 비교한다. A(권고)는 한 카드에 고정 폭 항목명 | 우측 값·상태 | 꺾쇠를 두고 얇은 구분선과 누락 건수를 쓴다. B는 같은 행을 기본 정보·거래 조건 등 짧은 구역으로 나눠 탐색은 쉽지만 세로 공간이 더 든다. 별도 선택이 없으면 A로 구현한다.
+- 수정 `src/components/RegistrationStepper.tsx`의 review 렌더와 복귀 포커스에 한정한다. 두 RegistrationFlow의 rows·reviewRequest가 공용이라 고객·매물 직접/대화와 메시지·사진에서 같은 review에 도달하면 함께 적용된다. 입력 단계·데이터·검증·등록 로직은 유지한다. 현재도 행 버튼과 active:bg-gray-50, row.stepId 전환이 있다. 중복 핸들러 없이 누름 배경을 뚜렷이 하고 focus-visible과 장식용 꺾쇠를 제공한다.
+- filled 값, required ‘입력 필요’, optional ‘미입력’, reselect 원값과 ‘다시 선택 필요’를 텍스트로 구별한다. 필수·재선택만 조치 건수에 합산한다. 행 전체 44px 이상, 일반 고객은 390×844 기본 글꼴·짧은 값에서 제목부터 등록까지 한눈에 보이게 한다. 긴 메모·주소·다항목 매물·확대는 값 생략 없이 줄바꿈과 한 페이지 세로 스크롤 허용. 등록·취소·saving 유지.
+- 수정 `e2e/register-choice-ui.spec.ts`에서 두 종류 × 직접/대화 진입, 상태별 행 탭·Enter·Space → 해당 stepId → 수정 완료/취소 후 원행 스크롤·포커스, 조건 변경으로 행이 사라질 때 안전한 복귀, 시스템 뒤로가기와 중복 등록 방지를 검증한다. `src/lib/registrationFlow.test.ts` 기존 회귀도 확인한다.
+
+### 공통 위험·완료 기준
+
+- 기존 미커밋 뒤로가기 작업(두 등록 페이지·Flow, RegistrationStepper, Modal, registrationHistory 등)과 11번 계획 보존. 동시 편집 금지. 구현 전 관련 Next.js 로컬 가이드 확인. 비밀 파일·DB·마이그레이션·보안·게이트·운영 설정 변경, 커밋·푸시·배포 금지.
+- 각 단계 관련 단위·브라우저 확인 후 Codex가 최종 `npm run test:unit`, `npm run lint`, `npm run build` 및 위 Playwright 시나리오를 격리 환경에서 검증한다. E2E 후 `npm run cleanup:e2e-users`, `npm run cleanup:test-data` 필수. 320/390/430px, 짧은 화면·200% 확대, 키보드 열림/닫힘 및 직접 입력 전환에서 조작부·포커스 가림과 가로 넘침이 없어야 한다. iOS/Android 실제 음성·키보드·하단 안전 영역·스크린리더 미실측은 별도 기록한다.
+
+## 11 — 2026-12-12 모바일 중계 · 계획 작성 완료, 실행 승인 대기
+
+매매 고객은 모든 유형에서 주차 질문·선택·필수 검증·확인 표시를 제외하고 기존 주차값도 후보 판정과 순위에 사용하지 않는다.
+월세·전세의 주차 필수 및 토지·건물의 기존 생략을 유지한다. 매물 정책과 저장 형식은 그대로 둔다.
+
+활성 범위는 11-a → 11-b → 11-c다. 아래 10번은 본문 최종 재검증 통과 기록을 따른다. 각 단계 구현·테스트 작성은 Claude, 단계별 검증은 모바일 중계로 Codex가 담당한다. 전체 승인 시 각 단계 통과 후 이어간다.
+
+### 11-a — 조건·검증·저장과 수정 폼
+
+- **승인 제안** 고객 수정·복원에도 동일하게 적용한다. `src/app/customers/new/page.tsx`의 기본 `src/components/CustomerRegistrationFlow.tsx`와 대체 `src/components/CustomerForm.tsx`, `src/app/customers/[id]/page.tsx`의 수정·복원이 같은 검증·저장을 쓴다. CustomerForm은 part 없이 전체 필드를 열어 조건 목록만 바꾸면 수정에서 무효인 주차를 계속 받는다. 통일하면 과거 값을 이 화면에서 편집할 수 없으므로 원값 보존을 검증한다.
+- 신설 `src/lib/customerParking.ts`에 의존성 없는 고객용 적용 판정을 둔다. 매매 또는 토지·건물이면 제외하고 거래 미정은 기존 동작 유지. 매물 전용 propertySkipsParkingSelection과 분리한다.
+- `src/lib/registrationReview.ts`의 customerConditions와 `src/lib/customerValidation.ts`의 getMissingCustomerFields가 같은 판정을 사용한다. customerSteps의 필수 키, visibleCustomerConditions, customerReviewRows의 적용 행, 누락·포커스가 같이 빠지는지 확인한다. 주거 매매는 대출 후 선택 엘리베이터, 상가·사무실·건물 매매는 선택 엘리베이터만 유지하고 토지는 조건 카드 생략. 빈 필수 키로 진행을 막지 않는다.
+- `src/components/CustomerFormFields.tsx`의 CustomerFormExtraFields 주차 렌더 조건을 전체 폼과 단계 폼 모두에 적용한다. `src/lib/memoPlaceholders.ts`의 customerMemoPlaceholder에 거래를 전달해 사무실 매매 메모 예시에서도 희망 주차 대수를 뺀다. 사용자 메모 원문은 유지한다.
+- `src/lib/customerFromDraft.ts`의 buildCustomerFromDraft에서 매매 저장 시 initial의 유효한 유/무를 우선 보존한다. 신규 미응답은 기존 토지·건물과 같은 내부 기본값 ‘무’로 저장한다. `src/lib/types.ts`의 필수 ParkingType에 빈 문자열을 캐스팅하지 않는다. `src/lib/customerFormDraft.ts`의 applyCustomerDealType에서 매매→임대로 전환 시 숨겨졌던 값이나 내부 기본값으로 필수를 통과하지 않도록 미선택으로 돌린다. 기존 임대 유지 수정은 값 보존. 전환 후 재선택 부담이 있으나 과거 ‘무’와 기본값은 구분할 수 없다.
+- `src/lib/registrationFlow.test.ts`, `src/lib/customerFromDraft.test.ts`, `src/lib/customerFormDraft.test.ts`에 위 유형별 질문·행·필수 일치, 신규 저장, 기존 유/무 수정·복원, 거래 왕복과 임대 재선택을 추가한다. 이 단계는 해당 단위 테스트 통과가 기준이다.
+
+### 11-b — 대화 카드·메시지·사진 반영
+
+- `src/lib/intakeSteps.ts`의 고객 flagFieldsForContext와 skipTalkGuideLine을 맞춘다. 매매 주거는 flags가 대출만 남고 상가·사무실은 빈 flags 줄 자체를 제거한다. flagsGuideCopy의 제목·힌트·예시, flagsStepComplete, 병합·값 표시·연속 발화·자동 이동에서 동일한 필드만 사용한다. talkNotesExample에도 거래를 전달한다. 임대 보증보험 기준과 엘리베이터 질문은 유지한다.
+- `src/lib/customerTalkCards.ts`의 customerTalkCards/Overview가 customerSteps와 talkGuideSteps로 만드는 voiceKeys·누락·가시 조건을 대조한다. `src/components/IntakeTalkModal.tsx`에서 이전 거래 변경 후 기존 flags 표시 문자열이나 부분 응답이 살아나지 않도록 적용 대상만 재계산한다. 임대 복귀 시 주차를 다시 묻고 대출 등 유효한 답은 유지한다. `src/lib/intakeGuideHits.ts`의 고객 flags 요약에도 매매 주차를 넣지 않는다. 파생 결과가 이미 일치하는 호출부는 수정하지 않는다.
+- `src/hooks/useIntakeApply.tsx` → 두 고객 폼 → `src/lib/intakeParse.ts`의 applyIntakeToCustomer에서 유형·거래 반영 후 최종 초안 기준으로 parsed.parking을 걸러낸다. 매매가 명시되거나 기존 매매에 주차만 추가된 경우 모두 무시한다. 임대로 바꾸며 명시한 주차는 반영한다. 공용 텍스트 인식·매물 적용·메모 보존은 유지한다.
+- `src/components/BlankFormModal.tsx`는 거래 정보 없이 범용 양식을 공유한다. `src/lib/blankIntakeForm.ts` 고객 양식의 주차 예시에 월세·전세 전용임을 명시하고 기존 라벨 인식과 구 양식 호환을 유지한다. 거래별 양식 분리나 매물 양식 변경은 제외한다.
+- `src/lib/customerTalkCards.test.ts`, `src/lib/intakeSteps.test.ts`, `src/lib/intakeGuideHits.test.ts`, `src/lib/intakeParse.test.ts`, `src/lib/blankIntakeForm.test.ts`에서 11-a 조합과 직접 입력 비교, 거래 변경, 주차 포함 발화와 후속 엘리베이터, 메시지·OCR 공통 결과 적용, 기존 값 미덮어쓰기, 임대·매물 회귀를 검증한다. 주차 없이 다음 카드·확인까지 진행 가능해야 한다.
+
+### 11-c — 매칭·표시·통합 검증
+
+- `src/lib/matchCustomerProperty.ts`의 propertyMatchesCustomer에서 매매 고객의 주차 wantsYesFits 호출만 건너뛴다. parkingScore는 매매면 기존 무요구 중립값 0.5로 고정한다. 공용 wantsYesFits, 다른 점수·가중치·수동 금액 필터는 유지한다.
+- `src/lib/publicNetworkMatch.ts`의 공개 고객 wantsParking은 매매 시 기존 nullable 형식의 null로 반환한다. 실제 매물 parking은 유지한다. buildNetworkMatches와 buildNetworkAlertPairs 양방향이 같은 판정을 쓰는지 검증한다.
+- `src/components/CustomerBrief.tsx`의 두 showParking 분기, `src/app/schedules/[id]/page.tsx` 고객 메타, `src/lib/adminEntityDetail.ts` 고객 showParking에서 행 자체를 숨긴다. `src/lib/format.ts`의 getCustomerParkingLabel은 빈 값도 ‘무’로 표시하므로 라벨 변경만으로 처리하지 않는다. `src/lib/customerDetailFormat.ts`의 매물 요약은 유지한다.
+- 검증 경로는 `src/lib/matchDisplay.ts`의 양방향 그룹, `src/lib/customerMatchCounts.ts`·`src/lib/propertyMatchCounts.ts`의 건수, `src/lib/matchPools.ts`의 computeMatchPairKeys → `src/components/TeamAlertsSync.tsx`·`src/lib/serverAlertScan.ts`다. 기존 매매 쌍이 새 후보가 되어 건수·신규 알림이 늘 수 있다. 숨김·중복 방지·읽음·공유 경계는 유지하고 알림 이력을 초기화하지 않는다.
+- `src/lib/matchNewMatch.test.ts`, `src/lib/publicNetworkMatch.test.ts`에서 다른 조건이 같은 매매 고객 유/무 × 매물 유/무/미지정의 후보·scorePropertyForCustomer 동일성, 양방향 결과·알림 키·공개값, 임대 유 요구와 무 매물 불일치, 대출·엘리베이터 등 다른 탈락 조건 유지를 확인한다. 기존 건수·숨김 테스트도 실행한다.
+
+### 금지 사항과 최종 완료 기준
+
+- 매물 등록·수정·매물 파싱, DB·마이그레이션·저장 스키마·기존 데이터 일괄 변경, 비밀 파일 접근, 마이크 AI 연결, 권한·개인정보 필터·게이트 변경 금지. 작업 트리의 등록 뒤로가기 관련 미커밋 변경을 보존한다. 커밋·푸시·배포·실제 알림 발송은 범위 밖이다.
+- 구현 전 해당 Next.js 로컬 가이드를 확인한다. 단계별 관련 테스트 후 Codex가 최종 `npm run test:unit`, `npm run lint`, `npm run build`를 검증한다. 브라우저에서 신규·수정·복원, 대화 뒤로가기, 메시지·사진, 상세·일정·관리자, 매물 폼 회귀를 점검한다. 격리 환경의 관련 E2E 실행 후 `npm run cleanup:e2e-users`, `npm run cleanup:test-data`로 정리한다. 실제 기기 음성·OCR, DB·푸시 등 확인하지 못한 범위는 별도 보고한다.
 
 ## Claude Code 작업 순서
 
@@ -15,7 +88,10 @@
 
 | 순서 | 작업 | 완료 기준과 세션 전환 |
 | --- | --- | --- |
-| 10-a | 신규 고객 직접 입력 순서·금액 정책 | 실행 승인 대기. 직접 입력과 관련 단위 테스트 확인 후 10-b로 진행 |
+| 11-a | 매매 고객 주차 조건·검증·저장 | 수정·복원 통일안 포함 승인 대기 |
+| 11-b | 고객 대화·파싱 | 11-a 통과 후 직접 입력과 일치 검증 |
+| 11-c | 매칭·표시·통합 테스트 | 11-b 통과 후 전체 검증 |
+| 10-a | 신규 고객 직접 입력 순서·금액 정책 | 10번 최종 재검증 통과 |
 | 10-b | 대화 카드·음성 질문 정렬 | 두 방식의 ID·생략·정리 결과 일치 확인 후 10-c로 진행 |
 | 10-c | 통합 회귀 테스트·검증 | 검증 결과와 미검증 항목을 구분해 보고 |
 | 9-a | 신규 고객 대화 입력 단계·필수 판정 통일 | 2026-12-12 Codex 재검증 완료. 9-b 시작 가능. |

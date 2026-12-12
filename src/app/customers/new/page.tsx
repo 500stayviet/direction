@@ -22,6 +22,7 @@ import { findCustomerBySamePhone } from "@/lib/duplicateEntity";
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { touchRecentCustomer, upsertCustomer } from "@/lib/storage";
 import type { Customer, User } from "@/lib/types";
+import { leaveRegistration } from "@/lib/registrationHistory";
 
 export default function NewCustomerPage() {
   const router = useRouter();
@@ -118,7 +119,7 @@ export default function NewCustomerPage() {
       {USE_STEP_REGISTRATION ? (
         <CustomerRegistrationFlow
           onSubmit={handleSubmit}
-          onExit={() => router.replace("/customers")}
+          onExit={() => leaveRegistration(router, "/customers")}
           cancelRequestNonce={cancelNonce}
           submitLabel="고객등록하기"
           hideTeamShare
@@ -153,7 +154,7 @@ export default function NewCustomerPage() {
         message="등록이 완료되었습니다"
         onClose={() => {
           setSavedOpen(false);
-          router.replace(savedHref); // 저장된 공유 상태에 맞는 탭으로 이동
+          leaveRegistration(router, savedHref); // 저장된 공유 상태에 맞는 탭으로 이동
         }}
       />
     </main>
