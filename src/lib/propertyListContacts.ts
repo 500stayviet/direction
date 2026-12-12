@@ -14,3 +14,10 @@ export function propertyListPhoneContacts(p: Pick<ListedProperty, "dealType" | "
   if (p.dealType === "매매") return contact("매도인", p.landlordPhone);
   return [...contact("임차인", p.tenantPhone), ...contact("임대인", p.landlordPhone)];
 }
+
+
+/** 받은 팀 공유 원본만, 목록에 전화가 없더라도 인증된 최신 원본을 다시 확인할 수 있다. */
+export function canRecheckSharedPhone(p: ListedProperty, viewerId?: string | null): boolean {
+  const owner = p.ownerUserId ?? p.createdBy;
+  return Boolean(viewerId && owner && owner !== viewerId && p.workspaceShared === true && !p.contractCompleted);
+}

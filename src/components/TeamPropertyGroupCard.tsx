@@ -10,7 +10,7 @@ import { formatCardAddress } from "@/lib/seoulRegions";
 import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
 import { PropertyListAddress } from "@/components/PropertyListAddress";
 import { PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
-import { propertyListPhoneContacts } from "@/lib/propertyListContacts";
+import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
 import type { ListedProperty } from "@/lib/types";
 
@@ -37,8 +37,14 @@ export function TeamPropertyGroupCard({
   const first = items[0];
   if (!first) return null;
   const address = formatCardAddress(propertyListBaseAddress(first.address)) || "주소 미입력";
-  const callable = items.filter((p) => propertyListPhoneContacts(p).length > 0);
+  const callable = items.filter((p) => propertyListPhoneContacts(p).length > 0 || canRecheckSharedPhone(p, viewerId));
   const visibleItems = mode === "phone" ? callable : items;
+  const phoneButton = (p: ListedProperty, onSelect: () => void) => {
+    const contacts = propertyListPhoneContacts(p);
+    return contacts.length === 0 && canRecheckSharedPhone(p, viewerId)
+      ? <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={onSelect} />
+      : <PropertyListPhoneButton contacts={contacts} onSelect={onSelect} />;
+  };
 
   return (
     <>
@@ -60,7 +66,7 @@ export function TeamPropertyGroupCard({
             </span>
           </button>
           {callable.length === 1 ? (
-            <PropertyListPhoneButton contacts={propertyListPhoneContacts(callable[0])} onSelect={() => onPhoneChoice(callable[0].id)} />
+            phoneButton(callable[0], () => onPhoneChoice(callable[0].id))
           ) : callable.length > 1 ? (
             <PropertyListPhoneSelectButton label="전화할 등록건 선택" onSelect={() => setMode("phone")} />
           ) : null}
@@ -105,7 +111,7 @@ export function TeamPropertyGroupCard({
                       .join(" · ")}
                   </p>
                 </button>
-                <PropertyListPhoneButton contacts={propertyListPhoneContacts(p)} onSelect={() => { setMode(null); onPhoneChoice(p.id); }} />
+                {phoneButton(p, () => { setMode(null); onPhoneChoice(p.id); })}
               </li>
             );
           })}

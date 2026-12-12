@@ -15,7 +15,7 @@ import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { PropertyListCard } from "@/components/PropertyListCard";
 import { NaviAppModal } from "@/components/NaviAppModal";
 import { PropertyPhoneChoiceModal } from "@/components/PropertyPhoneChoiceModal";
-import { propertyListPhoneContacts } from "@/lib/propertyListContacts";
+import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { toNaviAddress } from "@/lib/navi";
 import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
 import { usePropertyMatchCounts } from "@/hooks/usePropertyMatchCounts";
@@ -23,12 +23,13 @@ import { ListSearchInput } from "@/components/CustomerSearchInput";
 import { consumeListSwipeNudge } from "@/lib/customerSwipeHint";
 import {
   clearListedPropertyAllSharing,
+  loadListedPropertiesList,
   completeListedPropertyContract,
   deleteListedProperty,
   setListedPropertyNetworkShared,
   upsertListedProperty,
 } from "@/lib/storage";
-import { peekCurrentUser } from "@/lib/auth";
+import { getAuthEpoch, peekCurrentUser } from "@/lib/auth";
 import {
   confirmForeignTeamDelete,
   isForeignTeamItem,
@@ -111,7 +112,8 @@ function PropertyListPageInner() {
   const [shareView, setShareView] = useShareView();
   const [query, setQuery] = useState("");
   const [naviAddress, setNaviAddress] = useState("");
-  const [phoneChoice, setPhoneChoice] = useState<{ propertyId: string; viewerId: string } | null>(null);
+  const [phoneChoice, setPhoneChoice] = useState<{ propertyId: string; viewerId: string; epoch: number; recheck: boolean; state: "ready" | "checking" | "missing" | "error" | "unavailable" } | null>(null);
+  const phoneRequest = useRef(0);
   const openAddressNavi = (address: string) => setNaviAddress(toNaviAddress(address));
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
@@ -219,10 +221,44 @@ function PropertyListPageInner() {
 
   const myId = peekCurrentUser()?.id;
   const matchCounts = usePropertyMatchCounts(properties, myId);
-  const phoneProperty = phoneChoice && myId === phoneChoice.viewerId
+  const phoneScope = Boolean(phoneChoice && myId === phoneChoice.viewerId && getAuthEpoch() === phoneChoice.epoch);
+  const phoneProperty = phoneScope && phoneChoice
     ? view.find((p) => p.id === phoneChoice.propertyId)
     : undefined;
-  const phoneContacts = phoneProperty ? propertyListPhoneContacts(phoneProperty) : [];
+  const phoneContacts = phoneProperty && phoneChoice?.state === "ready" && (!phoneChoice.recheck || canRecheckSharedPhone(phoneProperty, myId))
+    ? propertyListPhoneContacts(phoneProperty) : [];
+  const closePhoneChoice = () => { phoneRequest.current += 1; setPhoneChoice(null); };
+  const openPhoneChoice = (propertyId: string) => {
+    if (!myId) return;
+    const p = view.find((item) => item.id === propertyId);
+    if (!p) return;
+    const contacts = propertyListPhoneContacts(p);
+    const epoch = getAuthEpoch(), request = ++phoneRequest.current;
+    const scope = { propertyId, viewerId: myId, epoch };
+    if (contacts.length > 1) {
+      setPhoneChoice({ ...scope, recheck: false, state: "ready" });
+      return;
+    }
+    if (contacts.length !== 0 || !canRecheckSharedPhone(p, myId)) return;
+    setPhoneChoice({ ...scope, recheck: true, state: "checking" });
+    // 기존 인증된 목록 조회만 사용한다. 외부 매칭 풀·비공유 원본을 우회 조회하지 않는다.
+    void loadListedPropertiesList().then((result) => {
+      if (request !== phoneRequest.current || getAuthEpoch() !== epoch || peekCurrentUser()?.id !== myId) return;
+      const latest = result.ok ? result.items.find((item) => item.id === propertyId) : undefined;
+      const state = !result.ok ? "error" : !latest || !canRecheckSharedPhone(latest, myId)
+        ? "unavailable" : propertyListPhoneContacts(latest).length ? "ready" : "missing";
+      setPhoneChoice({ ...scope, recheck: true, state });
+    }).catch(() => {
+      if (request === phoneRequest.current && getAuthEpoch() === epoch && peekCurrentUser()?.id === myId) {
+        setPhoneChoice({ ...scope, recheck: true, state: "error" });
+      }
+    });
+  };
+  const phoneMessage = phoneChoice?.state === "checking" ? "공유 연락처를 확인하는 중입니다."
+    : phoneChoice?.state === "error" ? "연락처를 확인하지 못했습니다. 다시 시도해 주세요."
+    : phoneChoice?.state === "unavailable" || !phoneProperty ? "현재 조회할 수 없는 매물입니다."
+    : phoneChoice?.state === "missing" ? "공유된 매물에 등록된 전화번호가 없습니다."
+    : phoneContacts.length === 0 ? "공유 연락처가 변경되었거나 등록된 번호가 없습니다." : undefined;
 
   const confirmPending = async () => {
     if (!pending || !pendingProperty || pendingBusy) return;
@@ -286,7 +322,7 @@ function PropertyListPageInner() {
             matchCount={matchCounts.get(p.id)}
             onOpen={() => openProperty(p)}
             onNavigate={openAddressNavi}
-            onPhoneChoice={(propertyId) => { if (myId) setPhoneChoice({ propertyId, viewerId: myId }); }}
+            onPhoneChoice={openPhoneChoice}
             right={
               showTeamChip || rights.canToggleShare ? (
                 <ListShareChips
@@ -355,7 +391,7 @@ function PropertyListPageInner() {
           viewerId={myId}
           onOpen={openProperty}
           onNavigate={openAddressNavi}
-          onPhoneChoice={(propertyId) => { if (myId) setPhoneChoice({ propertyId, viewerId: myId }); }}
+          onPhoneChoice={openPhoneChoice}
         />
       </div>
     ) : (
@@ -476,7 +512,7 @@ function PropertyListPageInner() {
         </div>
       </Modal>
       <NaviAppModal open={Boolean(naviAddress)} address={naviAddress} onClose={() => setNaviAddress("")} />
-      <PropertyPhoneChoiceModal contacts={phoneContacts} onClose={() => setPhoneChoice(null)} />
+      <PropertyPhoneChoiceModal open={phoneScope} contacts={phoneContacts} message={phoneMessage} onClose={closePhoneChoice} />
       <PermanentDeleteConfirmModal
         open={Boolean(deleteTargetId)}
         kind="매물"

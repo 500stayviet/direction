@@ -46,7 +46,7 @@ for (const width of [320, 430]) {
 
       // 금액은 오른쪽 정렬, 숫자에 '원'이 붙지 않는다
       const budget = card.getByTestId("property-card-budget");
-      await expect(budget).toContainText("보증금");
+      await expect(budget).toHaveText("1,000만 / 50만");
       await expect(budget).not.toContainText("원");
       expect(await budget.evaluate((el) => getComputedStyle(el).textAlign)).toBe("right");
 

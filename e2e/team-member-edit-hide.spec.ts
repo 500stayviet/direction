@@ -156,3 +156,29 @@ test("받은 팀공유 매물 묶음에서 원본별 전화 선택", async ({ br
     await pair.memberCtx.close();
   }
 });
+
+test("받은 팀공유 원본에 연락처가 없으면 전화 아이콘으로 재확인하고 안내한다", async ({ browser }) => {
+  const pair = await createTeamPair(browser);
+  try {
+    const auth = await getAppAuth(pair.ownerPage);
+    if (!auth?.user?.id) throw new Error("owner auth missing");
+    const item = await insertSharedProperty({ ownerUserId: auth.user.id, workspaceId: pair.ws.workspaceId, marker: "전화미등록", shared: true });
+    const admin = serviceSupabase();
+    const { data, error } = await admin.from("listed_properties").select("payload").eq("id", item.id).single();
+    if (error || !data) throw new Error("fixture read failed");
+    const { error: updateError } = await admin.from("listed_properties").update({
+      payload: { ...data.payload, tenantPhone: "", landlordPhone: "" },
+    }).eq("id", item.id);
+    if (updateError) throw new Error("fixture update failed");
+    await pair.memberPage.goto("/properties");
+    const row = pair.memberPage.locator(`#list-property-${item.id}`);
+    await expect(row.getByRole("button", { name: "공유 연락처 확인" })).toBeVisible();
+    await row.getByRole("button", { name: "공유 연락처 확인" }).click();
+    await expect(pair.memberPage.getByText("공유된 매물에 등록된 전화번호가 없습니다.")).toBeVisible();
+    await expect(pair.memberPage.getByTestId("property-phone-choices").getByRole("link")).toHaveCount(0);
+    await pair.memberPage.getByTestId("property-phone-choices").getByRole("button", {name:"취소"}).click();
+  } finally {
+    await pair.ownerCtx.close();
+    await pair.memberCtx.close();
+  }
+});

@@ -10,17 +10,21 @@ import type { PropertyListPhoneContact } from "@/lib/propertyListContacts";
 export function PropertyPhoneChoiceModal({
   contacts,
   onClose,
+  open,
+  message,
 }: {
   contacts: readonly PropertyListPhoneContact[];
   onClose: () => void;
+  open?: boolean;
+  message?: string;
 }) {
   return (
     <Modal
-      open={contacts.length > 1}
+      open={open ?? contacts.length > 1}
       onClose={onClose}
       dense
       title="원터치 전화"
-      description="전화할 대상의 번호를 누르면 바로 연결됩니다."
+      description={message || "전화할 대상의 번호를 누르면 바로 연결됩니다."}
       descriptionClassName="text-[11px] leading-snug text-gray-500"
       className="!max-w-[360px] !px-3 !pt-3"
     >
