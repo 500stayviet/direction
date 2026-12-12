@@ -3,7 +3,7 @@
 import { type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { PhoneChip } from "@/components/PhoneLink";
-import { PropertyListAddress, PropertyListNaviButton } from "@/components/PropertyListAddress";
+import { PropertyListAddress } from "@/components/PropertyListAddress";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import {
@@ -254,10 +254,10 @@ export function PropertyListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
-              {/* 주소부터 조건까지와 두 44px 액션을 같은 높이 영역에서 배치한다. */}
-              <div className="flex min-w-0 items-center gap-1">
+              {/* 주소 전체 폭의 단일 네비 버튼, 나머지 정보 옆에는 전화만 유지한다. */}
+              <PropertyListAddress address={p.address} onNavigate={onNavigate} done={done} />
+              <div className="mt-px flex min-w-0 items-center gap-1">
                 <div className="min-w-0 flex-1 space-y-px">
-                  <PropertyListAddress address={p.address} onNavigate={onNavigate} done={done} />
                   {facts.length > 0 ? (
                     <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-[1.15]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
                       {facts.join(" · ")}
@@ -271,7 +271,6 @@ export function PropertyListCard({
                   <ListConditionBadges rows={propertyListConditions(p)} done={done} />
                 </div>
                 <div className="flex shrink-0 flex-col items-center">
-                  <PropertyListNaviButton address={p.address} onNavigate={onNavigate} />
                   {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
                   <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />
                 ) : (

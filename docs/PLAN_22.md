@@ -24,3 +24,8 @@
 - 매매 고객/매물만 대출 → 엘베 → 옵션(있는 매물만)을 한 줄로 당긴다. 주차·보증보험 제외, 단독 뱃지는 기존 폭, 2개 균등 폭, 3개 작은 균등 폭. 좁은 화면은 글자가 잘리지 않게 자연 줄바꿈.
 - `src/lib/listCardPresentation.ts`의 두 목록 조건 함수 반환만 변경하고 기존 `ListConditionBadges.tsx` 렌더러·색·자동 폭·다른 거래 두 줄 유지. 상세·입력·매칭·공유 읽음·전화/네비 변경 금지.
 - `src/lib/customerDetailFormat.test.ts`에서 매매 옵션 유/무, 고객·토지·상가/건물 및 전월세 기존 행을 검증. 단위/lint/build 및 실제 컴포넌트 격리 SSR 확인.
+
+## 후속 — 주소 앞 네비 아이콘, 우측 별도 네비 삭제
+- 승인 시안대로 `PropertyListAddress.tsx`에서 주소 버튼 내부의 앞쪽에 테두리 없는 청록 네비 화살표(16px) 표시. 주소·아이콘 어느 쪽도 기존 동일 목적지 네비 선택창 실행. 유효 주소/콜백이 없으면 아이콘 미표시.
+- `PropertyListCard.tsx`의 주소를 전체 폭 상단에 배치, 오른쪽은 전화만 유지. `TeamPropertyGroupCard.tsx`에서도 독립 버튼 제거 및 네비·등록건/전화 선택 기존 동작 유지. 독립 컴포넌트 제거. 고객·상세·스와이프·매칭·DB 변경 금지.
+- `e2e/property-list-design.spec.ts` 및 `e2e/team-member-edit-hide.spec.ts`에서 주소 내 아이콘/독립 버튼 부재/모달 경로 검증 추가. 단위/lint/build 및 격리 SSR 확인.

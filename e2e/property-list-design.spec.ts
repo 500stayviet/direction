@@ -54,7 +54,9 @@ for (const width of [320, 430]) {
       const address = card.getByTestId("property-card-address");
       await expect(address).toHaveText(`강동구 천호동 ${jibun}`);
       await expect(address).not.toContainText("101호");
-      await expect(address.locator("svg")).toHaveCount(0);
+      const icon = address.getByTestId("property-address-navi-icon");
+      await expect(icon).toBeVisible();
+      await expect(card.getByTestId("property-card-navi")).toHaveCount(0);
       const phone = card.getByTestId("property-card-phone");
       if (width === 320) {
         await expect(phone).toHaveAttribute("href", "tel:01012345678");
@@ -74,17 +76,18 @@ for (const width of [320, 430]) {
       const phoneBox = await phone.boundingBox();
       const budgetBox = await budget.boundingBox();
       expect(addressBox && phoneBox && budgetBox && addressBox.y < phoneBox.y && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
-      const navi = card.getByTestId("property-card-navi");
-      const naviBox = await navi.boundingBox();
-      expect(naviBox && phoneBox && naviBox.y + naviBox.height <= phoneBox.y + 1).toBeTruthy();
-      // 주소와 우측 액션이 같은 세로 영역을 사용: 별도 88px 행이 생기지 않는다.
-      expect(naviBox && addressBox && Math.abs(naviBox.y - addressBox.y) <= 24).toBeTruthy();
-      expect(naviBox && phoneBox && naviBox.height >= 44 && phoneBox.height >= 44).toBeTruthy();
+      const iconBox = await icon.boundingBox();
+      const addressTextBox = await address.locator("span").boundingBox();
+      expect(iconBox && addressTextBox && iconBox.x < addressTextBox.x).toBeTruthy();
+      expect(iconBox && iconBox.width <= 16 && iconBox.height <= 16).toBeTruthy();
+      expect(phoneBox && phoneBox.height >= 44).toBeTruthy();
+      // 주소는 전화 버튼에 가로 폭을 빼앗기지 않으며 독립 네비 영역을 없앴다.
+      expect(addressBox && phoneBox && addressBox.x + addressBox.width >= phoneBox.x + phoneBox.width - 1).toBeTruthy();
       const article = await card.locator("article").boundingBox();
       expect(article).not.toBeNull();
-      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 145 : 165);
+      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 140 : 165);
       await expect(card.getByTestId("list-condition-badges")).not.toContainText("옵션");
-      await navi.click();
+      await icon.click();
       await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
       await page.getByRole("button", { name: "취소", exact: true }).click();
       await address.click();
