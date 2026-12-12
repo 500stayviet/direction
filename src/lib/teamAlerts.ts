@@ -637,6 +637,32 @@ export function markShareSeen(tab: AlertTab, id: string) {
   notify();
 }
 
+/** 실제로 열린 팀공유 상세를 확인 처리한다. 알림 초기/원격 동기화보다 상세가 먼저
+ * 로드돼도 알려진 읽음 ID를 기록해 뒤늦게 온 신규 알림이 되살아나지 않게 한다. */
+export function markShareDetailViewed(
+  tab: "customers" | "properties",
+  entity: { id: string; createdBy?: string; workspaceShared?: boolean },
+  viewerId: string | null
+) {
+  if (!viewerId || viewerId !== userId || !entity.id || !entity.createdBy ||
+      entity.createdBy === viewerId || entity.workspaceShared !== true) return;
+  const id = entity.id;
+  if (state.unseenShare[tab].includes(id)) {
+    if (!state.knownShare[tab].includes(id)) {
+      state = { ...state, knownShare: { ...state.knownShare, [tab]: sortedUnique([...state.knownShare[tab], id]) } };
+    }
+    markShareSeen(tab, id);
+    return;
+  }
+  if (state.knownShare[tab].includes(id)) return;
+  state = {
+    ...state,
+    knownShare: { ...state.knownShare, [tab]: sortedUnique([...state.knownShare[tab], id]) },
+  };
+  persist();
+  notify();
+}
+
 export function markMatchSeen(
   customerId: string,
   propertyId: string,

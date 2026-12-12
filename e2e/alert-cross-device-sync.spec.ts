@@ -1,7 +1,5 @@
 import { expect, test } from "@playwright/test";
 import {
-  expectListBadge,
-  expectNoListBadge,
   getAppAuth,
   insertSharedProperty,
   listCardAddress,
@@ -48,16 +46,19 @@ test("같은 계정 다른 탭 — 팀공유 확인이 실시간 반영", async 
   await expect(secondPage.getByText(cardAddr)).toBeVisible({
     timeout: 25_000,
   });
-  await expectListBadge(pair.memberPage, "팀공유");
-  await expectListBadge(secondPage, "팀공유");
+  const firstCard = pair.memberPage.locator(`#list-property-${prop.id}`);
+  const secondCard = secondPage.locator(`#list-property-${prop.id}`);
+  await expect(firstCard.getByText("신규 팀공유", {exact:true})).toBeVisible({timeout:30_000});
+  await expect(secondCard.getByText("신규 팀공유", {exact:true})).toBeVisible({timeout:30_000});
 
-  await pair.memberPage.getByText(cardAddr).click();
+  await firstCard.getByTestId("property-card-budget").click();
   await expect(pair.memberPage).toHaveURL(
     new RegExp(`/properties/${prop.id}`),
     { timeout: 15_000 }
   );
 
-  await expectNoListBadge(secondPage, "팀공유", 12_000);
+  await expect(secondCard.getByText("신규 팀공유", {exact:true})).toHaveCount(0,{timeout:12_000});
+  await expect(secondCard.getByText("✓ 팀공유",{exact:true})).toBeVisible();
 
   await secondCtx.close();
   await pair.ownerCtx.close();

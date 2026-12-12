@@ -12,3 +12,10 @@
 - `src/components/CustomerListCard.tsx`, `ListConditionBadges.tsx`, `PropertyListAddress.tsx`: 폰트 크기/색 유지, line-height와 내부 여백을 줄여 행을 밀착. 데이터 없는 조건은 공간을 차지하지 않음.
 - `src/app/properties/page.tsx`, `TeamPropertyGroupCard.tsx`: 목록 카드 사이 간격 및 묶음 카드 중복 높이 축소. 상세/입력/DB/매칭/전화·네비 동작 변경 금지.
 - `e2e/property-list-design.spec.ts`, `e2e/customer-list-design.spec.ts`: 320/430px 높이 상한 및 기존 버튼·가로 오버플로 검증 유지. 단위 테스트, lint, build, 가능한 격리 검증 수행.
+
+## 후속 — 신규 팀공유 확인 · 매매 상세 주차 · 원룸 고객 표시
+- 고객/매물의 실제 상세 내용을 성공적으로 열면 신규 팀공유만 읽음 처리(팀공유 자체는 유지). 직접 진입·늦게 도착한 알림 상태도 처리하고, 계정 일치 및 외부 팀 공유 항목만 대상으로 한다. 스크롤/전화/네비/공유 버튼만으로는 해제하지 않는다. 일반 매칭 알림은 별도 유지.
+- `src/lib/teamAlerts.ts`, `src/hooks/useTeamShareDetailSeen.ts`, 고객·매물 상세 페이지, 알림 규칙·E2E: 읽음 기록과 구독을 기존 계정별 UI prefs에 연결, 늦은 동기화 시 확인 상태 유지 검증.
+- `src/components/PropertyBrief.tsx`: 매매 상세에 과거 저장 주차 조건·비용이 있어도 숨김(건물 매매의 층수는 유지, 주차 수 표시 제외). 저장 데이터/등록 폼/매칭 변경 금지.
+- `src/lib/listCardPresentation.ts`: 월세 원룸 고객의 방·화장실 위치에 원룸 표시(희망 평형 유지), 기타 유형/거래는 기존 방·화장실 규칙 유지.
+- 단위/lint/build와 격리 렌더링 확인, 팀공유 E2E 읽음 전후/다른 계정 격리 테스트 보강.

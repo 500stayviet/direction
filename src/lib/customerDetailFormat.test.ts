@@ -111,3 +111,12 @@ test("목록 공통 시안: 실제 조건·색, 매매 제외 항목, 옵션 무
   assert.deepEqual(customerListConditions(c)[1], [{label:"주차",value:"무관",tone:"neutral"},{label:"엘베",value:"무관",tone:"neutral"}]);
   assert.deepEqual(customerListConditions({...c,dealType:"매매"}).map(r=>r.map(v=>v.label)),[["대출"],["엘베"]]);
 });
+
+test("월세 원룸 고객은 방·화장실 대신 실제 원룸 유형을 표시", () => {
+  const c = { roomType: "원룸", dealType: "월세", usableArea: 12 } as Customer;
+  assert.deepEqual(customerListBasicFacts(c), ["희망 12평", "원룸"]);
+  assert.deepEqual(customerListBasicFacts({...c, usableArea: undefined}), ["원룸"]);
+  assert.deepEqual(customerListBasicFacts({...c, roomCount: 1, bathroomCount: 1}), ["희망 12평", "원룸"]);
+  assert.deepEqual(customerListBasicFacts({...c, roomType: "투룸", bathroomCount: 1}), ["희망 12평", "방 2", "화 1"]);
+  assert.deepEqual(customerListBasicFacts({...c, dealType: "전세", roomCount: 1, bathroomCount: 1}), ["희망 12평", "방 1", "화 1"]);
+});

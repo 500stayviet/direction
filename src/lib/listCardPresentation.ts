@@ -41,6 +41,11 @@ export function customerListBasicFacts(c: Customer): string[] {
   const out: string[] = [];
   if (c.usableArea != null && c.usableArea > 0) out.push(`희망 ${c.usableArea}평`);
   if (c.roomType === "토지" && c.landCategory?.trim()) out.push(`지목 ${c.landCategory.trim()}`);
+  // 월세 원룸은 방·화장실 수가 없어도 실제 희망 유형을 한 줄로 표기한다.
+  if (c.dealType === "월세" && c.roomType === "원룸") {
+    out.push("원룸");
+    return out;
+  }
   const rooms = c.roomType === "투룸" ? 2 : c.roomCount;
   if (rooms != null && rooms > 0) out.push(`방 ${rooms}`);
   if (c.bathroomCount != null && c.bathroomCount > 0) out.push(`화 ${c.bathroomCount}`);

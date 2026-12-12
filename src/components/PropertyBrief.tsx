@@ -17,7 +17,6 @@ import {
   formatPhone,
   isInsuranceJoined,
   needsJeonseInsurance,
-  formatBuildingParking,
   propertyElevatorLabel,
 } from "@/lib/format";
 import { formatLandAreaLine } from "@/lib/landArea";
@@ -503,7 +502,7 @@ export function PropertyBrief({
           ) : property.roomType === "건물" ? (
             <div className="flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
               <p className="text-[11px] font-bold leading-none text-gray-400">
-                층수 · 주차
+                층수
               </p>
               <p className="mt-1 text-[15px] font-extrabold leading-snug tracking-tight text-gray-900">
                 {[
@@ -511,18 +510,6 @@ export function PropertyBrief({
                     ? `지하 -${property.floorsBasement}`
                     : null,
                   property.floorsAbove ? `지상 ${property.floorsAbove}` : null,
-                  property.parkingSpaces != null ||
-                  property.parkingSpacesAbove ||
-                  property.parkingSpacesBasement
-                    ? formatBuildingParking(
-                        property.parkingSpacesAbove,
-                        property.parkingSpacesBasement,
-                        property.parkingSpaces
-                      ) ||
-                      (property.parkingSpaces != null
-                        ? `지상 ${property.parkingSpaces}대`
-                        : null)
-                    : null,
                 ]
                   .filter(Boolean)
                   .join(" · ") || "-"}
@@ -645,7 +632,8 @@ export function PropertyBrief({
             active={insuranceOn}
           />
           ) : null}
-          {property.roomType !== "토지" &&
+          {dealLabel !== "매매" &&
+          property.roomType !== "토지" &&
           property.roomType !== "건물" &&
           (!omitEmpty ||
             property.parkingType === "유" ||

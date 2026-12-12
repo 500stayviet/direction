@@ -10,6 +10,9 @@ import {
   matchPairKey,
   syncMatchPairs,
   syncShareIds,
+  markShareDetailViewed,
+  isShareUnseen,
+  getSeenEvents,
 } from "./teamAlerts.ts";
 import type { MatchEntityKind } from "./matchPools.ts";
 import { dropLegacyDemoHideState } from "./teamShareHides.ts";
@@ -146,5 +149,44 @@ describe("teamAlerts match badges", () => {
       customerGens: {},
       propertyGens: {},
     });
+  });
+});
+
+describe("고객·매물 상세 팀공유 확인", () => {
+  beforeEach(() => {
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser("member-detail");
+    syncShareIds("customers", []);
+    syncShareIds("properties", []);
+  });
+  const shared = (id: string) => ({ id, createdBy: "team-owner", workspaceShared: true });
+  it("확인한 항목만 신규 상태를 해제하고 다른 공유는 유지한다", () => {
+    syncShareIds("customers", ["c1", "c2"]);
+    syncShareIds("properties", ["p1"]);
+    markShareDetailViewed("customers", shared("c1"), "member-detail");
+    assert.equal(isShareUnseen("customers", "c1"), false);
+    assert.equal(isShareUnseen("customers", "c2"), true);
+    assert.equal(isShareUnseen("properties", "p1"), true);
+    assert.deepEqual(getSeenEvents().map(e => e.tag), ["share:customers:c1"]);
+    markShareDetailViewed("customers", shared("c1"), "member-detail");
+    assert.equal(getSeenEvents().length, 1);
+    syncShareIds("customers", ["c1", "c2"]);
+    assert.equal(isShareUnseen("customers", "c1"), false);
+  });
+  it("상세가 먼저 열려도 뒤늦은 목록 동기화에 신규 알림이 돌아오지 않는다", () => {
+    markShareDetailViewed("properties", shared("p1"), "member-detail");
+    syncShareIds("properties", ["p1", "p2"]);
+    assert.equal(isShareUnseen("properties", "p1"), false);
+    assert.equal(isShareUnseen("properties", "p2"), true);
+    assert.ok(getTeamAlertsSnapshot().knownShare.properties.includes("p1"));
+    assert.deepEqual(getSeenEvents(), []);
+  });
+  it("계정 불일치·내 등록·팀공유 아닌 항목은 확인 처리하지 않는다", () => {
+    syncShareIds("properties", ["p1"]);
+    markShareDetailViewed("properties", shared("p1"), "other-viewer");
+    markShareDetailViewed("properties", {...shared("p1"), createdBy:"member-detail"}, "member-detail");
+    markShareDetailViewed("properties", {...shared("p1"), workspaceShared:false}, "member-detail");
+    assert.equal(isShareUnseen("properties", "p1"), true);
+    assert.deepEqual(getSeenEvents(), []);
   });
 });

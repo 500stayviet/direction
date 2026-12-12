@@ -55,6 +55,7 @@ import { useMatchAmountFilter } from "@/hooks/useMatchAmountFilter";
 import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
 import { useExternalMatches } from "@/hooks/useExternalMatches";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useTeamShareDetailSeen } from "@/hooks/useTeamShareDetailSeen";
 import { useExternalUnseenFor } from "@/hooks/useExternalMatchAlerts";
 import { markExternalPairSeenNow, parseExternalTarget } from "@/lib/externalMatchAlerts";
 import { NetworkMatchList, useNetworkCardController } from "@/components/NetworkMatchSection";
@@ -117,7 +118,12 @@ export default function PropertyDetailPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [undoPair, setUndoPair] = useState<{ customerId: string; propertyId: string } | null>(null);
 
+  const authUserId = useAuthUserId();
+  const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
+  useTeamShareDetailSeen("properties", property, params.id, authUserId, loadedForUserId);
+
   useEffect(() => {
+    if (!authUserId) return;
     let cancelled = false;
     void (async () => {
       const [found, me, ws] = await Promise.all([
@@ -135,12 +141,13 @@ export default function PropertyDetailPage() {
         Boolean(ws.ok && ws.workspace && (ws.workspace.memberCount ?? 0) > 1)
       );
       setProperty(found);
+      setLoadedForUserId(authUserId);
       setAgent(me);
     })();
     return () => {
       cancelled = true;
     };
-  }, [params.id, router]);
+  }, [params.id, router, authUserId]);
 
   useEffect(() => {
     if (!property || restoreStarted.current) return;
@@ -230,7 +237,6 @@ export default function PropertyDetailPage() {
   );
 
   // 외부 협력업체 고객 — 서버가 같은 수동 금액 범위로 판정하고, 신규·제외는 외부 공개 ID 기준
-  const authUserId = useAuthUserId();
   // 알림 진입(extAlert=1)이면 저장한 수동 범위와 분리해 기본(자동) 범위로 조회한다 — 저장 필터는 바꾸지 않는다
   const extAlertEntry = searchParams.get("extAlert") === "1";
   const [viewDefaultRange, setViewDefaultRange] = useState(extAlertEntry);

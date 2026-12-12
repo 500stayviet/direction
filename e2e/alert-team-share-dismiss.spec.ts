@@ -1,9 +1,8 @@
 import { expect, test } from "@playwright/test";
 import {
-  expectListBadge,
-  expectNoListBadge,
   getAppAuth,
   insertSharedProperty,
+  insertCustomer,
   listCardAddress,
   requireE2eBackendEnv,
 } from "./helpers";
@@ -37,18 +36,35 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
   await expect(pair.memberPage.getByText(cardAddr)).toBeVisible({
     timeout: 25_000,
   });
-  await expectListBadge(pair.memberPage, "팀공유");
+  const card = pair.memberPage.locator(`#list-property-${prop.id}`);
+  await expect(card.getByText("신규 팀공유", { exact:true })).toBeVisible({ timeout:30_000 });
 
-  await pair.memberPage.getByText(cardAddr).click();
+  await card.getByTestId("property-card-budget").click();
   await expect(pair.memberPage).toHaveURL(new RegExp(`/properties/${prop.id}`), {
     timeout: 15_000,
   });
 
+  await expect(pair.memberPage.getByText("조건에 맞는 고객")).toBeVisible();
   await pair.memberPage.goto("/properties");
   await expect(pair.memberPage.getByText(cardAddr)).toBeVisible({
     timeout: 25_000,
   });
-  await expectNoListBadge(pair.memberPage, "팀공유");
+  await expect(card.getByText("신규 팀공유", {exact:true})).toHaveCount(0);
+  await expect(card.getByText("✓ 팀공유", {exact:true})).toBeVisible();
+  await pair.memberPage.reload();
+  await expect(card.getByText("✓ 팀공유", {exact:true})).toBeVisible();
+
+  // 고객 상세 URL 직접 진입도 실제 정보가 열리면 확인 처리.
+  await pair.memberPage.goto("/customers");
+  const c = await insertCustomer({ownerUserId:auth.user.id,workspaceId:pair.ws.workspaceId,name:"공유 확인 고객",shared:true});
+  await pair.memberPage.reload();
+  const customerCard = pair.memberPage.locator(`#list-customer-${c.id}`);
+  await expect(customerCard.getByText("신규 팀공유", {exact:true})).toBeVisible({timeout:30_000});
+  await pair.memberPage.goto(`/customers/${c.id}`);
+  await expect(pair.memberPage.getByText("공유 확인 고객").first()).toBeVisible();
+  await pair.memberPage.goto("/customers");
+  await expect(customerCard.getByText("✓ 팀공유", {exact:true})).toBeVisible();
+  await expect(customerCard.getByText("신규 팀공유", {exact:true})).toHaveCount(0);
 
   await pair.ownerCtx.close();
   await pair.memberCtx.close();

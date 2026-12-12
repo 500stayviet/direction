@@ -62,13 +62,13 @@ import { useMatchAmountFilter } from "@/hooks/useMatchAmountFilter";
 import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
 import { useExternalMatches } from "@/hooks/useExternalMatches";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useTeamShareDetailSeen } from "@/hooks/useTeamShareDetailSeen";
 import { useExternalUnseenFor } from "@/hooks/useExternalMatchAlerts";
 import { markExternalPairSeenNow, parseExternalTarget } from "@/lib/externalMatchAlerts";
 import { NetworkMatchList, useNetworkCardController } from "@/components/NetworkMatchSection";
 import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import {
   getTeamAlertsSnapshot,
-  isShareUnseen,
   pickEarlierUnseenMatchPropertyId,
 } from "@/lib/teamAlerts";
 import { fetchWorkspaceStatus } from "@/lib/workspace";
@@ -97,7 +97,12 @@ export default function CustomerDetailPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [undoPair, setUndoPair] = useState<{ customerId: string; propertyId: string } | null>(null);
 
+  const authUserId = useAuthUserId();
+  const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
+  const teamNew = useTeamShareDetailSeen("customers", customer, params.id, authUserId, loadedForUserId);
+
   useEffect(() => {
+    if (!authUserId) return;
     let cancelled = false;
     void (async () => {
       const [found, ws] = await Promise.all([
@@ -114,14 +119,14 @@ export default function CustomerDetailPage() {
         Boolean(ws.ok && ws.workspace && (ws.workspace.memberCount ?? 0) > 1)
       );
       setCustomer(found);
+      setLoadedForUserId(authUserId);
       void touchRecentCustomer(found.id);
     })();
     return () => {
       cancelled = true;
     };
-  }, [params.id, router]);
+  }, [params.id, router, authUserId]);
 
-  const authUserId = useAuthUserId();
 
   useEffect(() => {
     if (!customer || restoreStarted.current) return;
@@ -587,7 +592,7 @@ export default function CustomerDetailPage() {
               onToggleNetwork={() => void toggleNetworkShare()}
               onToggleTeam={() => void toggleTeamShare()}
               variant="label"
-              teamNew={isShareUnseen("customers", customer.id)}
+              teamNew={teamNew}
               foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
             />
           </span>

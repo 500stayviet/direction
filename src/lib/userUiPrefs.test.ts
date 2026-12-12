@@ -22,7 +22,7 @@ import {
   ensureExternalAlertsUser,
   getExternalAlertsSnapshot,
 } from "./externalMatchAlerts.ts";
-import { ensureTeamAlertsUser, type AlertState } from "./teamAlerts.ts";
+import { ensureTeamAlertsUser, markShareDetailViewed, getTeamAlertsSnapshot, syncShareIds, type AlertState } from "./teamAlerts.ts";
 import {
   applyHideStateFromRemote,
   ensureTeamShareHidesUser,
@@ -57,6 +57,18 @@ describe("userUiPrefs merge", () => {
 
     const merged = mergeAlerts(local, remote);
     assert.deepEqual(merged.unseenShare.customers, []);
+  });
+
+  it("실제 상세 확인을 먼저 기록하면 나중에 수신된 원격 신규 공유도 읽음 유지", () => {
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser("detail-sync-test");
+    syncShareIds("properties", []);
+    markShareDetailViewed("properties", { id:"p1", createdBy:"owner", workspaceShared:true }, "detail-sync-test");
+    const remote = emptyAlerts();
+    remote.knownShare.properties = ["p1", "p2"];
+    remote.unseenShare.properties = ["p1", "p2"];
+    assert.deepEqual(mergeAlerts(getTeamAlertsSnapshot(), remote).unseenShare.properties, ["p2"]);
+    ensureTeamAlertsUser(null);
   });
 
   it("한쪽만 unseen이면 union 유지", () => {

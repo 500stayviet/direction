@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import {
-  expectListBadge,
   getAppAuth,
   insertSharedProperty,
   listCardAddress,
@@ -33,7 +32,7 @@ test("팀 공유 후 멤버 리스트에 팀공유 뱃지", async ({ browser }) 
   await expect(pair.memberPage.getByText(listCardAddress(prop.address))).toBeVisible({
     timeout: 25_000,
   });
-  await expectListBadge(pair.memberPage, "팀공유");
+  await expect(pair.memberPage.locator(`#list-property-${prop.id}`).getByText("신규 팀공유", {exact:true})).toBeVisible({timeout:30_000});
 
   await pair.ownerCtx.close();
   await pair.memberCtx.close();
