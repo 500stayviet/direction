@@ -15,6 +15,10 @@
 
 | 순서 | 작업 | 완료 기준과 세션 전환 |
 | --- | --- | --- |
+| 9-a | 신규 고객 대화 입력 단계·필수 판정 통일 | 2026-12-12 Codex 재검증 완료. 9-b 시작 가능. |
+| 9-b | 고객 음성 카드 통합 | 2026-12-12 Codex 2차 재검증 완료. 9-c 시작 가능. |
+| 9-c | 자동 이동·입력 보존 | 추가 발화·이전 수정·확인 화면 전환 검증 후 9-d. |
+| 9-d | 고객 입력방식 순서 변경·회귀 검증 | 고객 및 매물 대조 검증을 마치면 종료. |
 | 1 | 자동 매칭 판정과 정렬 | 두 상세와 알림이 공통 후보 판정을 사용한다. 입주일·엘리베이터 등 기존 필수 조건도 양방향에서 동일하게 검사한다. 화면 정렬·개수 제한은 후보 판정 뒤에 적용한다. 금액 경계와 양방향 일치 테스트가 통과하면 종료한다. 2번은 계산 함수를 바로 재사용하므로 세션이 짧으면 이어서 진행한다. |
 | 1-보완 | 입주 가능 시작일과 종료일 판정 수정 | `src/lib/matchCustomerProperty.ts`에서 매물의 시작일·종료일을 만료와 고객 희망 기간 비교에 일관되게 해석한다. 시작일만 지난 열린 기간과 종료일이 남은 기간은 유지하고, 명시한 종료일이 지난 기간은 제외한다. 명시적 단일일·공실·협의 가능은 기존 의미를 유지한다. `src/lib/matchAmountFilter.test.ts`에서 종료일 당일, 종료일 없는 매물의 미래 희망 입주일, 기간 종료, 명시적 단일일을 검증한 뒤 같은 세션에서 2번으로 진행한다. |
 | 2 | 금액 조정 모달과 계정별 저장 | 첫 열기·초기화·재로그인에서 해당 범위를 복원하고 수동 조회가 푸시에 영향을 주지 않는지 확인한다. 검증과 인수인계를 남긴 뒤 세션을 비워도 된다. |
@@ -1444,3 +1448,74 @@
 - `src/lib/customerMatchCounts.test.ts`, `src/lib/propertyMatchCounts.test.ts`, `src/lib/matchPools.test.ts`, `src/lib/matchPoolFreshness.test.ts`, `src/lib/matchNewMatch.test.ts`에서 같은 투영의 상세·총수·쌍 계산, 금액·제외·상한·공개 ID 유지, 지연 응답 및 숨김 전후의 본·미확인 이력을 확인한다. `src/lib/serverShareAlertScan.test.ts`, `src/lib/matchPoolRedaction.test.ts`는 회귀 실행하고 신규 `src/lib/serverAlertDispatch.test.ts`로 cron/즉시 전송, 수신자 간 독립성, 설정 실패, 로그 보존·정리를 확인한다.
 - 신규 `e2e/team-hidden-match.spec.ts`에서 `e2e/team-share-visible.spec.ts`의 두 계정 팀 구성 방식을 재사용한다. 양쪽 유형에 매칭되는 팀원 공유 건과 본인 대조군을 만든 뒤 팀원 건 숨김 → 열린 상세·양쪽 목록 `매칭 N`·알림 감소 → 해제/재공유 → 복귀를 확인한다. 원본 소유자와 본인 소유는 영향을 받지 않아야 한다. 동일 사용자 두 번째 세션의 숨김/해제, 직접·알림 URL, DELETE prune·진행 중 응답, 이미 봄/제외한 쌍, 외부 매칭 총수·후보 유지도 확인한다. 격리 DB에서 수행하고 종료 후 해당 격리 환경의 테스트 사용자·데이터를 정리한다.
 - 완료 기준은 상세와 카운트가 동일한 내부 적격 후보를 사용하고(상세 표시 상한은 기존대로), 인앱·서버 푸시 모두 숨김 후보를 무시하는 것이다. 두 계정의 실제 브라우저 전환과 푸시 후보 테스트, `npm run test:unit`, `npm run lint`, `npm run build`, 대상 E2E가 통과해야 한다. 구현 전 관련 Next.js 로컬 가이드를 읽고, Codex가 완료 검증을 수행한다.
+
+## 9 — 신규 고객 대화 입력을 직접 입력과 같은 최대 7장으로 통합 (9-a 완료)
+
+### ① 작업 개요
+
+신규 고객의 대화 입력을 일반 주거 유형 기준 12장에서 직접 입력과 같은 최대 7장으로 묶고 유형별 생략과 필수 판정을 맞춘다.
+필수값 확정 후 자동 이동하되 이어 말하기와 이전 수정 내용을 보존하고, 첫 화면에서 직접 입력 바로 뒤에 대화로 입력을 배치한다.
+
+### ② 정확한 파일 경로
+
+- 9-a 신규 `src/lib/customerTalkCards.ts`, `src/lib/customerTalkCards.test.ts`. 9-c에서도 이동 정책과 테스트를 이 두 파일에 추가한다.
+- 9-b 수정 `src/lib/intakeSteps.ts`, `src/lib/intakeSteps.test.ts`, `src/components/IntakeTalkModal.tsx`. 9-c에서 같은 모달에 이동·보존을 연결한다.
+- 9-d 수정 `src/hooks/useIntakeApply.tsx`, `src/components/IntakeSourceBar.tsx`. 신규 `e2e/customer-talk-cards.spec.ts`. 모의 인식 이벤트 확장이 필요할 때만 `e2e/helpers.ts`를 수정한다.
+- 읽기 전용 호출부와 기준은 `src/app/customers/new/page.tsx` → `src/components/CustomerRegistrationFlow.tsx` → `src/components/RegistrationStepper.tsx` 및 위 훅, `src/components/CustomerFormFields.tsx`, `src/lib/customerFormDraft.ts`, `src/lib/customerValidation.ts`, `src/lib/registrationReview.ts`, `src/lib/registrationFlow.ts`, `src/lib/intakeParse.ts`, `src/lib/talkSession.ts`. 매물 대조는 `src/app/properties/new/page.tsx`, `src/components/PropertyRegistrationFlow.tsx`, `e2e/intake-talk-wizard.spec.ts`.
+
+### ③ 파일별 변경 로직과 구현 순서
+
+승인 후 9-a → 9-b → 9-c → 9-d 순으로 한 번에 한 단계만 구현한다. Claude는 해당 구현과 테스트 작성을 맡고 Codex 검증 통과 후 다음 승인 범위로 이동한다.
+
+#### 9-a — 단계·필수 판정 통일
+
+**2026-12-12 Codex 재검증 완료.** 조건 목록·표시 항목 제공과 회귀 테스트 3건 보완 확인. 180조합 직접 대조 일치, 관련 17/17 및 전체 1327/1327 통과, lint 오류 0·경고 16, build 성공. 9-b 시작 가능. 실행 환경 조치는 `docs/WORK_REPORTS/2026-12-12-customer-talk-9a.md` 참조.
+
+- 신규 모듈에서 확정된 음성 레코드를 `buildIntakeFromSteps`로 합치고 `createCustomerFormDraft`와 `applyIntakeToCustomer`를 이용해 판정용 초안을 만든다. 유형 적용 때 자동으로 채운 방·화장실 기본값이 미인식 필수값을 대신하지 않도록 직접 입력의 초기화 및 명시 응답을 구분한다.
+- `customerSteps`로 순서·제목·분모를 구하고 `customerMissingFields`, `stepFieldsOf`, `firstMissingInStep`으로 수동 다음과 자동 이동에 쓸 누락값을 계산한다. 표시할 선택 항목까지 필수 필드 목록으로 제한하지 않는다. `customerConditions`와 `visibleCustomerConditions`를 재사용한다.
+
+| 직접 입력 ID | 한 장에 표시할 음성 키 | 판정과 생략 |
+| --- | --- | --- |
+| contact | name, phone | 고객명 선택, 연락처 필수. 전화번호만 말해도 진행 |
+| type | roomType, roomBath, usableArea, buildingKind, landCategory | 유형별 방·화장실·평형 및 건물 종류 적용. 토지 지목은 선택 |
+| deal | dealType, money | 토지·건물은 매매 고정으로 금액만 질문. 월세·무보증·단일·범위 검증 유지 |
+| location | location | 희망지역 복수 선택 유지 |
+| moveIn | dates | 토지 생략, 건물 유지. 단일일·기간 및 기존 선택지 유지 |
+| conditions | flags, elevator | 상가·사무실 대출 생략, 보증보험은 거래·보증금 조건 적용. 엘리베이터 선택, 건물은 이 항목만, 토지는 카드 생략 |
+| memo | notes | 메모 선택. 빈 값으로 확인 가능 |
+
+- 단위 테스트에서 같은 입력의 직접·음성 단계 ID, 누락값, 분모를 대조한다. 일반 주거·상가·사무실·건물·토지, 유형 미정→확정, 일부 방/화장실, 보증보험 경계와 무보증을 포함한다.
+
+#### 9-b — 음성 카드 통합
+
+**2026-12-12 Codex 2차 재검증 완료.** 단위 1336/1336, lint 오류 0·경고 16, build 성공. 9-c 시작 가능. 상세는 `docs/WORK_REPORTS/2026-12-12-customer-talk-9b.md` 참조.
+
+- 지목 생략, 번호 단독 정지, 이름만 입력 시 번호 청취, 신규 고객 전용 이름 생략 옵션 확인. 수동 이동과 다음/건너뛰기 표시 모두 9-a의 `customerTalkCardMissing` 사용.
+- 카드 안 이동·이전·다음에서 목표 키를 즉시 기록하고 가이드 변경 시 같은 키 → 같은 카드 첫 키 순으로 복원한다. 위치 함수 3건 통과. 모달 코드 별도 실행으로 “아파트 방3 화장실2” 후 usableArea 유지와 “25평” 확정, “아파트” 후 roomBath, “토지” 후 landCategory 확인.
+
+- 모달의 `kind === "customer" && waitForNext` 경로만 전환한다. 카드 ID와 카드 안에서 받을 음성 키를 분리한다. `talkGuideSteps`의 개별 키와 `parseIntakeStepChain`의 시작 인덱스는 파싱용으로 유지한다. 카드 번호를 파서 인덱스로 넘기지 않는다.
+- `intakeSteps.ts`에서 고객 카드 안의 한 번 발화와 나눠 말한 결과를 키별로 병합한다. 이름 없이 번호, 이름+번호, 유형+방+화장실+평형, 거래+금액, 조건+엘리베이터를 처리한다. 선택 항목이나 이미 채운 첫 키가 다음 답을 가로채지 않게 한다. 다른 카드로 남은 문장을 임의 배정하지 않는다.
+- 모달의 안내·예시·진행 표시·확정값·실시간 미리보기·이전/다음·마지막 확인을 카드 기준으로 바꾼다. `applySteps`가 개별 키 하나의 완료로 청취를 끝내지 않게 한다. 유형 변경 시 ID로 현재 위치를 유지한다. 이 단계는 수동 다음으로 검증하고 파서 단위 테스트를 추가한다.
+
+#### 9-c — 자동 이동과 입력 보존
+
+- 신규 모듈에서 정지·즉시 이동·대기 후 이동·확인 전환을 구분하고 모달에서 실행한다. 현재 카드에서 새 최종 인식이 들어오고 누락이 없을 때만 한 번 진행한다. 중간 인식, 단순 진입, 이전으로 돌아온 기존 값, 선택 항목만 있는 빈 카드로는 이동하지 않는다. 선택은 직접 다음/확인으로 생략 가능하다.
+- 금액·희망지역·입주희망일·메모는 마지막 발화 후 기존 `TALK_FIELD_HOLD_MS`(2초)를 기본안으로 쓴다. 발화가 이어지면 예약을 취소하고 최종 결과 병합 후 다시 센다. 금액 상한·추가 동·종료일·메모 뒷문장을 보존한다. 필수 누락이나 미완성 범위는 대기 만료로 통과시키지 않는다. 메모 확정 후 `handleApply`로 기존 입력 내용 확인 화면까지만 이동한다.
+- 기존 `waitForNext`의 대기 차단과 개별 항목 자동 정지를 고객 카드에서만 조정한다. 이전·수동 다음·정지·재녹음·오류·닫기·백그라운드 전환 시 예약을 취소하고 지난 인식 세션의 늦은 이벤트와 중복 이동을 막는다. 다음 카드 청취는 기존 권한·자동 시작 조건을 따른다.
+- `settleTake`, `stepsRef`, 메모 초안과 최종 반영 경로를 일치시킨다. 이전 카드에서 수정할 하위 항목을 선택할 수 있게 하고 명시적 수정·삭제는 해당 값에만 적용한다. 유형·거래 변경으로 무효인 값은 제거하거나 직접 입력과 같은 재선택으로 처리한다. 다른 카드의 유효값은 유지한다. 미지원·권한 거부 시 `continueManually`로 확정값을 넘긴다. 단위 테스트로 이동 조건·취소·재진입을 검증한다.
+
+#### 9-d — 선택 순서 변경과 회귀 검증
+
+- `RegistrationStepper`가 이미 직접 입력을 먼저 렌더링한다. 훅에서 신규 고객 stack에만 순서를 지정하고 `IntakeSourceBar`에서 talk → message → photo 순으로 렌더링한다. 기존 버튼 문구·아이콘·동의·초안 초기화 확인·클릭 연결을 유지한다. 공통 배열은 변경하지 않는다.
+- 신규 Playwright 테스트에서 `prepareIntakeE2ePage`, `emitTalkStep`을 재사용한다. 기존 매물 테스트는 구 버튼명과 시작 절차를 사용하므로 현재 화면을 대조하고 새 테스트에 매물 대조 사례를 포함한다. 기존 실패는 재현 근거와 함께 분리 기록한다.
+
+### ④ 금지·범위와 사용자 결정
+
+- 기본 승인 대상은 신규 고객만이다. 매물 등록에도 `waitForNext: true` 대화 카드가 있다. **매물도 매물 직접 입력 단계에 맞춰 통합·자동 이동·순서 변경할지는 사용자 별도 결정**으로 남긴다. 9번 전체 승인에도 매물 변경은 포함하지 않는다.
+- 마이크는 Web Speech API와 규칙 파서만 사용한다. DeepSeek·인테이크 AI 호출, 음성 원문 로그·영속 저장, 직접 입력 정책·기타 grid·메시지·사진 처리·공유·중복 검사·저장 방식 변경 금지. 자동 등록 금지. 환경 파일·운영 DB·마이그레이션·커밋·푸시 제외.
+
+### ⑤ 테스트와 완료 기준
+
+- 구현 전 해당 Next.js 로컬 가이드를 확인한다. Codex가 9-a~c 각 단계의 관련 단위 테스트와 변경 경로를 검수하고 라이브러리 변경 시 및 최종 통합 시 `npm run test:unit`, `npm run lint`, `npm run build`를 확인한다.
+- 9-d에서 격리 환경으로 `npm run test:e2e -- e2e/customer-talk-cards.spec.ts e2e/intake-talk-wizard.spec.ts`를 실행한다. 종료 후 같은 격리 대상에서 `npm run cleanup:e2e-users`, `npm run cleanup:test-data`를 실행한다. 격리 미확인·skip·실기기 미검증은 통과로 기록하지 않는다.
+- 고객 화면 순서와 각 버튼 연결, 최대 7장 및 유형별 생략, 누락 차단, 연속·분할 발화, 대기 중 추가 입력, 이전 수정·정지·수동 다음과 타이머 경합, 권한 거부 시 값 보존, 메모 생략·확인 1회·자동 저장 없음, 마이크 AI 요청 0건, 매물 기존 순서·수동 이동 유지까지 확인한다. 실제 모바일 마이크 권한·청취 재시작은 모의 인식 결과와 별도 기록한다.

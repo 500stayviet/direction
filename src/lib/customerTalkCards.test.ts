@@ -1,0 +1,319 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseIntakeStep } from "./intakeSteps.ts";
+import {
+  customerTalkMoveDecision,
+  customerTalkCardMissing,
+  customerTalkCards,
+  customerTalkDraft,
+  customerTalkOverview,
+  resolveTalkIndexAfterGuideChange,
+  type TalkStepPartials,
+} from "./customerTalkCards.ts";
+import {
+  customerMissingFields,
+  customerSteps,
+  stepFieldsOf,
+  visibleCustomerConditions,
+} from "./registrationReview.ts";
+import { firstMissingInStep } from "./registrationFlow.ts";
+
+const ids = (s: TalkStepPartials) => customerTalkCards(s).map((c) => c.id);
+const place = { places: [{ gu: "강동구", dong: "성내동" }] };
+
+const apartmentMonthly: TalkStepPartials = {
+  name: { name: "홍길동" },
+  phone: { phone: "01012345678" },
+  roomType: { roomType: "아파트" },
+  roomBath: { roomCount: 3, bathroomCount: 2 },
+  usableArea: { usableArea: 25 },
+  dealType: { dealType: "월세" },
+  money: { deposit: 1000, monthlyRent: 50 },
+  location: place,
+  dates: { moveInFrom: "2027-03-05", moveInTo: "2027-03-10" },
+  // 보증금이 있는 월세는 보증보험도 답해야 한다
+  flags: { loan: "무", insurance: "무", parking: "유" },
+  elevator: { elevator: "유" },
+  notes: { notes: "남향" },
+};
+
+describe("customerTalkCards — 직접 입력 슬라이드와 같은 구성", () => {
+  it("일반 주거는 최대 7장이며 직접 입력과 같은 id·순서", () => {
+    const cards = customerTalkCards(apartmentMonthly);
+    assert.deepEqual(
+      cards.map((c) => c.id),
+      ["contact", "type", "deal", "location", "moveIn", "conditions", "memo"]
+    );
+    assert.ok(cards.length <= 7);
+    const direct = customerSteps(customerTalkDraft(apartmentMonthly)).map((s) => s.id);
+    assert.deepEqual(ids(apartmentMonthly), direct);
+  });
+
+  it("카드 안에서 받는 음성 키는 유형·거래에 맞게 적용되는 것만", () => {
+    const byId = Object.fromEntries(customerTalkCards(apartmentMonthly).map((c) => [c.id, c.voiceKeys]));
+    assert.deepEqual(byId.contact, ["name", "phone"]);
+    assert.deepEqual(byId.type, ["roomType", "roomBath", "usableArea"]);
+    assert.deepEqual(byId.deal, ["dealType", "money"]);
+    assert.deepEqual(byId.conditions, ["flags", "elevator"]);
+    assert.deepEqual(byId.memo, ["notes"]);
+  });
+
+  it("유형 미정일 때도 카드 목록이 직접 입력과 같다", () => {
+    const early: TalkStepPartials = { phone: { phone: "01012345678" } };
+    assert.deepEqual(ids(early), customerSteps(customerTalkDraft(early)).map((s) => s.id));
+  });
+
+  it("토지: 거래종류 생략·입주일·조건 카드 생략", () => {
+    const land: TalkStepPartials = {
+      phone: { phone: "01012345678" },
+      roomType: { roomType: "토지" },
+      landCategory: { landCategory: "대" },
+      money: { deposit: 50000 },
+      location: place,
+      notes: { notes: "" },
+    };
+    const cards = customerTalkCards(land);
+    assert.deepEqual(
+      cards.map((c) => c.id),
+      customerSteps(customerTalkDraft(land)).map((s) => s.id)
+    );
+    assert.ok(!ids(land).includes("moveIn"));
+    assert.ok(!ids(land).includes("conditions"));
+    assert.deepEqual(cards.find((c) => c.id === "deal")?.voiceKeys, ["money"]);
+  });
+
+  it("건물: 입주일 유지, 조건 카드는 엘리베이터만", () => {
+    const building: TalkStepPartials = {
+      phone: { phone: "01012345678" },
+      roomType: { roomType: "건물" },
+      buildingKind: { buildingKind: "상가주택" },
+      money: { deposit: 100000 },
+      location: place,
+    };
+    const cards = customerTalkCards(building);
+    assert.deepEqual(cards.map((c) => c.id), customerSteps(customerTalkDraft(building)).map((s) => s.id));
+    assert.ok(ids(building).includes("moveIn"));
+    assert.deepEqual(cards.find((c) => c.id === "conditions")?.voiceKeys, ["elevator"]);
+  });
+
+  it("상가·사무실: 대출 생략, 단 카드 id는 직접 입력과 같다", () => {
+    for (const roomType of ["상가", "사무실"] as const) {
+      const s: TalkStepPartials = { ...apartmentMonthly, roomType: { roomType } };
+      assert.deepEqual(ids(s), customerSteps(customerTalkDraft(s)).map((x) => x.id), roomType);
+    }
+  });
+});
+
+describe("customerTalkOverview — 필수 누락 판정", () => {
+  it("모두 채우면 누락이 없다", () => {
+    const o = customerTalkOverview(apartmentMonthly);
+    assert.deepEqual(o.missing, []);
+    for (const id of Object.keys(o.missingByCard)) assert.deepEqual(o.missingByCard[id], []);
+  });
+
+  it("전화번호만 말해도 연락처 카드는 진행 가능(고객명은 선택)", () => {
+    const s: TalkStepPartials = { phone: { phone: "01012345678" } };
+    assert.deepEqual(customerTalkCardMissing(s, "contact"), []);
+    assert.ok(customerTalkCardMissing({ name: { name: "홍길동" } }, "contact").includes("phone"));
+  });
+
+  it("유형 적용 시 자동으로 채운 방·화장실 기본값이 미인식 값을 대신하지 않는다", () => {
+    const noBath: TalkStepPartials = { phone: { phone: "01012345678" }, roomType: { roomType: "아파트" } };
+    const m = customerTalkCardMissing(noBath, "type");
+    assert.ok(m.includes("bathroomCount"), `누락: ${m.join(",")}`);
+    assert.ok(m.includes("roomCount"));
+    // 일부 응답: 방만 말했으면 화장실이 남는다
+    const partial: TalkStepPartials = { ...noBath, roomBath: { roomCount: 2 } };
+    const pm = customerTalkCardMissing(partial, "type");
+    assert.ok(pm.includes("bathroomCount") && !pm.includes("roomCount"));
+  });
+
+  it("투룸은 방 수 2 고정 — 화장실만 말하면 방은 누락이 아니다", () => {
+    const s: TalkStepPartials = {
+      phone: { phone: "01012345678" },
+      roomType: { roomType: "투룸" },
+      roomBath: { bathroomCount: 1 },
+      usableArea: { usableArea: 12 },
+    };
+    const m = customerTalkCardMissing(s, "type");
+    assert.ok(!m.includes("roomCount") && !m.includes("bathroomCount"));
+  });
+
+  it("거래 미정이면 거래 카드가 막고, 월세는 월세액까지 필요", () => {
+    const base: TalkStepPartials = { ...apartmentMonthly, dealType: undefined, money: undefined };
+    assert.ok(customerTalkCardMissing(base, "deal").length > 0);
+    const rentMissing: TalkStepPartials = {
+      ...apartmentMonthly,
+      money: { deposit: 1000 },
+    };
+    assert.ok(customerTalkCardMissing(rentMissing, "deal").includes("monthlyRent"));
+  });
+
+  it("월세에서 명시적 무보증은 보증금 누락이 아니다", () => {
+    const s: TalkStepPartials = {
+      ...apartmentMonthly,
+      money: { depositNone: true, monthlyRent: 50 },
+    };
+    assert.deepEqual(customerTalkCardMissing(s, "deal"), []);
+  });
+
+  it("전세보증보험은 보증금 조건이 확정되면 조건 카드에서 필수", () => {
+    const s: TalkStepPartials = {
+      ...apartmentMonthly,
+      dealType: { dealType: "전세" },
+      money: { deposit: 20000 },
+      flags: { loan: "무", parking: "유" },
+    };
+    const m = customerTalkCardMissing(s, "conditions");
+    assert.ok(m.includes("insurance"), `누락: ${m.join(",")}`);
+    const done: TalkStepPartials = { ...s, flags: { loan: "무", insurance: "유", parking: "유" } };
+    assert.deepEqual(customerTalkCardMissing(done, "conditions"), []);
+  });
+
+  it("유형이 바뀌어 적용되지 않는 카드의 누락은 새 목록에서 사라진다(토지 전환)", () => {
+    const before = customerTalkOverview(apartmentMonthly);
+    assert.ok("conditions" in before.missingByCard);
+    const toLand = customerTalkOverview({ ...apartmentMonthly, roomType: { roomType: "토지" } });
+    assert.ok(!("conditions" in toLand.missingByCard));
+    assert.ok(!("moveIn" in toLand.missingByCard));
+  });
+});
+
+describe("customerTalkOverview — 직접 입력 함수와 대조", () => {
+  const types = ["원룸", "투룸", "3룸+", "오피스텔", "아파트", "상가", "사무실", "건물", "토지"] as const;
+  const deals: { dealType?: "월세" | "전세" | "매매"; money: Record<string, unknown> }[] = [
+    { dealType: "월세", money: { deposit: 1000, monthlyRent: 50 } },
+    { dealType: "월세", money: { depositNone: true, monthlyRent: 50 } },
+    { dealType: "전세", money: { deposit: 20000 } },
+    { dealType: "매매", money: { deposit: 50000 } },
+    { money: {} },
+  ];
+  const baths = [undefined, { roomCount: 1 }, { bathroomCount: 1 }, { roomCount: 3, bathroomCount: 2 }];
+
+  it("유형·거래·금액·방/화장실 응답 조합에서 전체 누락·카드별 첫 누락·조건 질문이 직접 입력과 같다", () => {
+    let checked = 0;
+    for (const roomType of types) {
+      for (const d of deals) {
+        for (const bath of baths) {
+          const steps: TalkStepPartials = {
+            phone: { phone: "01012345678" },
+            roomType: { roomType },
+            roomBath: bath,
+            dealType: d.dealType ? { dealType: d.dealType } : undefined,
+            money: d.money,
+            flags: { loan: "무" },
+          };
+          const o = customerTalkOverview(steps);
+          const label = `${roomType}/${d.dealType ?? "-"}/${JSON.stringify(d.money)}/${JSON.stringify(bath)}`;
+          assert.deepEqual(o.missing, customerMissingFields(o.draft), label);
+          assert.deepEqual(o.visibleConditions, visibleCustomerConditions(o.draft), label);
+          const fields = stepFieldsOf(o.cards);
+          for (const card of o.cards) {
+            assert.equal(
+              o.missingByCard[card.id][0] ?? null,
+              firstMissingInStep(o.missing, fields, card.id),
+              `${label}/${card.id}`
+            );
+          }
+          checked += 1;
+        }
+      }
+    }
+    assert.equal(checked, types.length * deals.length * baths.length);
+  });
+
+  it("월세는 보증금이 있을 때만 보증보험 질문이 적용되고 무보증이면 빠진다", () => {
+    const withDeposit = customerTalkOverview(apartmentMonthly);
+    assert.ok(withDeposit.conditions.includes("insurance"));
+    const none = customerTalkOverview({
+      ...apartmentMonthly,
+      money: { depositNone: true, monthlyRent: 50 },
+      flags: { loan: "무", parking: "유" },
+    });
+    assert.ok(!none.conditions.includes("insurance"));
+    assert.deepEqual(none.missingByCard.conditions, []);
+  });
+
+  it("상가·사무실은 대출 질문이 없고 건물은 엘리베이터만 표시한다", () => {
+    for (const roomType of ["상가", "사무실"] as const) {
+      const o = customerTalkOverview({ ...apartmentMonthly, roomType: { roomType }, flags: undefined, elevator: undefined });
+      assert.ok(!o.conditions.includes("loan"), roomType);
+    }
+    const b = customerTalkOverview({
+      phone: { phone: "01012345678" },
+      roomType: { roomType: "건물" },
+      buildingKind: { buildingKind: "상가주택" },
+      money: { deposit: 100000 },
+    });
+    assert.deepEqual(b.cards.find((c) => c.id === "conditions")?.voiceKeys, ["elevator"]);
+    assert.deepEqual(b.visibleConditions, visibleCustomerConditions(b.draft));
+  });
+});
+
+describe("resolveTalkIndexAfterGuideChange — 유형 변경 시 보던 질문 유지", () => {
+  const before = ["name", "phone", "roomType", "usableArea", "dealType", "money"] as const;
+  // 아파트로 확정되면 방·화장실 질문이 끼어든다
+  const after = ["name", "phone", "roomType", "roomBath", "usableArea", "dealType", "money"] as const;
+
+  it("보던 질문이 남아 있으면 그 질문의 새 위치(분할 발화로 다음 질문으로 옮긴 뒤에도 되돌아가지 않는다)", () => {
+    assert.equal(resolveTalkIndexAfterGuideChange(after, "usableArea"), 4);
+    assert.equal(resolveTalkIndexAfterGuideChange(after, "roomBath"), 3);
+    assert.equal(resolveTalkIndexAfterGuideChange(before, "usableArea"), 3);
+  });
+
+  it("질문이 없어졌으면 같은 카드의 첫 질문으로", () => {
+    // 토지로 바뀌면 평형 질문이 사라지고 지목이 생긴다
+    const land = ["name", "phone", "roomType", "landCategory", "money"] as const;
+    assert.equal(resolveTalkIndexAfterGuideChange(land, "usableArea"), 2);
+    assert.equal(resolveTalkIndexAfterGuideChange(land, "roomBath"), 2);
+  });
+
+  it("카드가 아예 사라졌거나 기준이 없으면 null(호출부 기본 처리)", () => {
+    assert.equal(resolveTalkIndexAfterGuideChange(["name", "phone"], "money"), null);
+    assert.equal(resolveTalkIndexAfterGuideChange(after, undefined), null);
+  });
+});
+
+describe("9-c customerTalkMoveDecision", () => {
+  const full: TalkStepPartials = { name: { name: "홍길동" }, phone: { phone: "01012345678" } };
+  it("새 최종 인식이 없으면 stay", () => {
+    assert.equal(
+      customerTalkMoveDecision({ steps: full, cardId: "contact", hasNewFinal: false, isLast: false, holdMs: 2000 }).action,
+      "stay"
+    );
+  });
+  it("필수 누락이면 stay, 완성이면 즉시 move", () => {
+    const miss = customerTalkMoveDecision({ steps: {} as TalkStepPartials, cardId: "contact", hasNewFinal: true, isLast: false, holdMs: 2000 });
+    assert.equal(miss.action, "stay");
+    const ok = customerTalkMoveDecision({ steps: full, cardId: "contact", hasNewFinal: true, isLast: false, holdMs: 2000 });
+    assert.equal(ok.action, "move");
+  });
+  it("위치·메모 카드는 hold, 마지막 카드는 confirm으로 이어진다", () => {
+    const loc = customerTalkMoveDecision({ steps: apartmentMonthly, cardId: "location", hasNewFinal: true, isLast: false, holdMs: 2000 });
+    assert.deepEqual(loc, { action: "hold", then: "move", ms: 2000 });
+    const memo = customerTalkMoveDecision({ steps: {} as TalkStepPartials, cardId: "memo", hasNewFinal: true, isLast: true, holdMs: 2000 });
+    assert.deepEqual(memo, { action: "hold", then: "confirm", ms: 2000 });
+  });
+});
+
+describe("9-c 분할 발화·유형 변경", () => {
+  it("2억부터 → 3억까지는 하한을 유지하고 상한으로 합친다", () => {
+    const a = parseIntakeStep("2억부터", "money", "customer", { dealType: "전세" }, new Date());
+    assert.ok(a.ok);
+    const b = parseIntakeStep("3억까지", "money", "customer", { dealType: "전세", ...a.partial }, new Date());
+    assert.ok(b.ok);
+    assert.equal(b.partial.deposit, 20000);
+    assert.equal(b.partial.depositTo, 30000);
+  });
+  it("월세 입력 뒤 토지로 바꾸면 매매로 정리되고 월세액이 남지 않는다", () => {
+    const s: TalkStepPartials = {
+      phone: { phone: "01012345678" },
+      roomType: { roomType: "토지" },
+      dealType: { dealType: "월세" },
+      money: { dealType: "월세", deposit: 1000, monthlyRent: 55 },
+    };
+    const d = customerTalkDraft(s);
+    assert.equal(d.dealType, "매매");
+    assert.ok(!d.monthlyRentFrom && !d.monthlyRentTo);
+  });
+});

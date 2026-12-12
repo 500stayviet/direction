@@ -146,7 +146,7 @@ const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
   { key: "name", name: "고객명 또는 명칭", example: "홍길동" },
   { key: "phone", name: "전화번호", example: "010-1234-5678" },
   { key: "roomType", name: "매물유형", example: ROOM_TYPE_EXAMPLE },
-  { key: "dealType", name: "거래종류", example: DEAL_TYPE_EXAMPLE },
+  { key: "dealType", name: "거래종류", example: "매매가, 전세가, 월세" },
   { key: "money", name: "거래가액", example: "보증금 1억 · 월세 50 · 매매 3억 5천" },
   { key: "location", name: "선호지역", example: "강동구 oo동" },
   {
@@ -788,7 +788,7 @@ export function talkCardLeaveCheck(
   const ok: TalkCardLeaveCheck = { ok: true, message: "" };
   if (guideStepComplete(key, steps[key], steps, kind)) return ok;
   if (key === "notes" || key === "restAddress") return ok;
-  if (kind === "customer" && (key === "name" || key === "elevator")) return ok;
+  if (kind === "customer" && (key === "name" || key === "elevator" || key === "landCategory")) return ok;
   if (kind === "property" && key === "tenantPhone") return ok;
   if (kind === "property" && key === "landlordPhone") {
     if (steps.tenantPhone?.display) return ok;
@@ -1509,7 +1509,8 @@ export function parseIntakeStepChain(
   startIndex: number,
   kind: IntakeKind,
   existingSteps: Partial<Record<IntakeStepKey, Partial<IntakeParseResult>>>,
-  today: Date = new Date()
+  today: Date = new Date(),
+  opts?: { skipNameForPhone?: boolean }
 ): IntakeStepChainResult {
   const steps = { ...existingSteps };
   const commits: IntakeStepChainResult["commits"] = [];
@@ -1561,6 +1562,14 @@ export function parseIntakeStepChain(
                     : prior;
     const parsed = parseIntakeStep(text, key, kind, mergedPrior, today);
     if (!parsed.ok) {
+      // 고객명은 선택 — 이름 없이 전화번호만 말하면 고객명 칸을 건너뛰고 전화번호로 받는다
+      if (opts?.skipNameForPhone && kind === "customer" && key === "name") {
+        const phoneProbe = parseIntakeStep(text, "phone", kind, mergedPrior, today);
+        if (phoneProbe.ok) {
+          index += 1;
+          continue;
+        }
+      }
       if (
         key === "restAddress" &&
         kind === "property" &&
@@ -1950,8 +1959,33 @@ export function parseIntakeStep(
   }
 
   if (step === "money") {
-    const deposit = parsed.deposit ?? prior?.deposit;
-    const monthlyRent = parsed.monthlyRent ?? prior?.monthlyRent;
+    let deposit = parsed.deposit ?? prior?.deposit;
+    let monthlyRent = parsed.monthlyRent ?? prior?.monthlyRent;
+    let depositTo = parsed.depositTo ?? prior?.depositTo;
+    let monthlyRentTo = parsed.monthlyRentTo ?? prior?.monthlyRentTo;
+    // 고객 분할 발화: "2억부터" 다음 "3억까지"는 기존 하한을 유지하고 상한으로 합친다.
+    if (kind === "customer" && /까지/.test(text)) {
+      if (
+        parsed.deposit &&
+        !parsed.depositTo &&
+        prior?.deposit &&
+        !prior.depositTo &&
+        parsed.deposit > prior.deposit
+      ) {
+        depositTo = parsed.deposit;
+        deposit = prior.deposit;
+      }
+      if (
+        parsed.monthlyRent &&
+        !parsed.monthlyRentTo &&
+        prior?.monthlyRent &&
+        !prior.monthlyRentTo &&
+        parsed.monthlyRent > prior.monthlyRent
+      ) {
+        monthlyRentTo = parsed.monthlyRent;
+        monthlyRent = prior.monthlyRent;
+      }
+    }
     // 양수 보증금이 있으면 무보증 표시는 버린다. 월세액만 말하면 보증금은 미확정으로 둔다.
     const depositNone =
       !deposit && (parsed.depositNone === true || prior?.depositNone === true);
@@ -1963,9 +1997,9 @@ export function parseIntakeStep(
     const partial: Partial<IntakeParseResult> = {
       ...(depositNone ? { depositNone: true } : {}),
       deposit: depositNone ? 0 : deposit,
-      depositTo: parsed.depositTo ?? prior?.depositTo,
+      depositTo,
       monthlyRent,
-      monthlyRentTo: parsed.monthlyRentTo ?? prior?.monthlyRentTo,
+      monthlyRentTo,
       maintenanceFee: parsed.maintenanceFee ?? prior?.maintenanceFee,
       dealType,
       options: [],
@@ -2148,6 +2182,13 @@ export function buildIntakeFromSteps(
     const partial = steps[line.key];
     if (!partial) continue;
     mergePartial(result, partial);
+  }
+  // 고객 토지·건물은 매매만 가능하다. 유형을 바꾸기 전에 말한 월세·전세 값은 직접 입력과 같이 정리한다.
+  if (kind === "customer" && (result.roomType === "토지" || result.roomType === "건물")) {
+    if (result.dealType && result.dealType !== "매매") result.dealType = "매매";
+    delete result.monthlyRent;
+    delete result.monthlyRentTo;
+    delete result.depositNone;
   }
   return result;
 }

@@ -2007,3 +2007,42 @@ describe("음성 옵션 질문(8-21-1)", () => {
     assert.deepEqual(noOpt.commits.map((c) => c.key), ["elevator"]);
   });
 });
+
+describe("9-b 신규 고객 대화 카드 — 이름 없이 전화번호", () => {
+  it("전화번호만 말하면 고객명 칸을 건너뛰고 전화번호로 받는다", () => {
+    const chain = parseIntakeStepChain("010 1234 5678", 0, "customer", {}, new Date(), {
+      skipNameForPhone: true,
+    });
+    assert.deepEqual(chain.commits.map((c) => c.key), ["phone"]);
+    assert.equal(chain.commits[0].partial.phone, "010-1234-5678");
+  });
+
+  it("옵션을 켜지 않으면(기존 고객 편집 등) 기존 동작 그대로 — 고객명 칸에서 멈춘다", () => {
+    const chain = parseIntakeStepChain("010 1234 5678", 0, "customer", {});
+    assert.deepEqual(chain.commits.map((c) => c.key), []);
+  });
+
+  it("토지 지목은 선택 — 비워도 카드를 넘어갈 수 있다", () => {
+    const steps = { roomType: { display: "토지", partial: { roomType: "토지" as const, options: [], notes: "" } } };
+    assert.equal(talkCardLeaveCheck("customer", "landCategory", steps as never).ok, true);
+  });
+
+  it("이름+번호는 두 칸 모두, 이름만은 고객명만 받는다", () => {
+    const both = parseIntakeStepChain("홍길동 010 1234 5678", 0, "customer", {}, new Date(), {
+      skipNameForPhone: true,
+    });
+    assert.deepEqual(both.commits.map((c) => c.key), ["name", "phone"]);
+    const nameOnly = parseIntakeStepChain("홍길동", 0, "customer", {});
+    assert.deepEqual(nameOnly.commits.map((c) => c.key), ["name"]);
+  });
+
+  it("매물 입력에는 영향이 없다", () => {
+    const chain = parseIntakeStepChain("010 1234 5678", 0, "property", {});
+    assert.deepEqual(chain.commits, []);
+  });
+
+  it("유형·방·화장실·평형을 한 번에 말해도 한 카드 키로 나뉘어 받는다", () => {
+    const chain = parseIntakeStepChain("아파트 방3 화장실2 25평", 2, "customer", {});
+    assert.deepEqual(chain.commits.map((c) => c.key), ["roomType", "roomBath", "usableArea"]);
+  });
+});

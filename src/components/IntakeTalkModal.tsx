@@ -45,6 +45,14 @@ import {
 } from "@/lib/speechTranscript";
 import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
 import {
+  customerTalkCardOfVoiceKey,
+  customerTalkCardMissing,
+  customerTalkMoveDecision,
+  customerTalkCards,
+  resolveTalkIndexAfterGuideChange,
+  type CustomerTalkCard,
+} from "@/lib/customerTalkCards";
+import {
   applyNotesUtterance,
   TALK_IDLE_MS,
   TALK_FIELD_HOLD_MS,
@@ -259,7 +267,11 @@ export function IntakeTalkModal({
     resolvedDealForGuide
   );
   const guideKeys = guide.map((line) => line.key).join(",");
+  /** 신규 고객 대화 입력: 직접 입력 슬라이드와 같은 카드(최대 7장) 단위로 진행한다 */
+  const cardMode = waitForNext && kind === "customer";
 
+  /** 직전에 보던 질문 키 — 유형·거래 변경으로 가이드가 달라져도 같은 질문(없으면 같은 카드)에 머무르기 위한 기준 */
+  const activeKeyRef = useRef<IntakeStepKey | undefined>(undefined);
   useEffect(() => {
     const room = stepsRef.current.roomType?.partial?.roomType;
     const g = talkGuideSteps(
@@ -272,6 +284,20 @@ export function IntakeTalkModal({
             stepsRef.current.money?.partial
           )
     );
+    if (cardMode && activeKeyRef.current) {
+      // 신규 고객 카드: 유형·거래가 바뀌어 질문 목록이 달라져도 보던 질문(없어졌으면 같은 카드의 첫 질문)에 머무른다
+      const keep = resolveTalkIndexAfterGuideChange(
+        g.map((line) => line.key),
+        activeKeyRef.current
+      );
+      if (keep !== null) {
+        if (keep !== activeIndexRef.current) {
+          activeIndexRef.current = keep;
+          setActiveIndex(keep);
+        }
+        return;
+      }
+    }
     const currentKey = g[activeIndexRef.current]?.key;
     const idx = currentKey
       ? g.findIndex((line) => line.key === currentKey)
@@ -286,7 +312,11 @@ export function IntakeTalkModal({
       activeIndexRef.current = fallback;
       setActiveIndex(fallback);
     }
-  }, [guideKeys, kind]);
+  }, [guideKeys, kind, cardMode]);
+
+  useEffect(() => {
+    activeKeyRef.current = guideKeys.split(",")[activeIndex] as IntakeStepKey | undefined;
+  }, [activeIndex, guideKeys]);
 
   useEffect(() => {
     activeIndexRef.current = activeIndex;
@@ -433,11 +463,132 @@ export function IntakeTalkModal({
     scheduleFieldHoldRef.current = scheduleFieldHoldAdvance;
   }, [scheduleFieldHoldAdvance]);
 
+  const handleApplyRef = useRef<() => void>(() => {});
+  const settlingRef = useRef(false);
+
+  /** 9-c: 신규 고객 카드 자동 이동 — 즉시 또는 대기 후 다음 카드(마지막은 확인 화면)로 옮긴다. */
+  const runCardAdvance = useCallback(
+    (cardId: CustomerTalkCard["id"], then: "move" | "confirm") => {
+      if (!listeningRef.current || settlingRef.current) return;
+      const partials = stepPartialsFromRecords(stepsRef.current);
+      const cards = customerTalkCards(partials);
+      const cur = cards.findIndex((c) => c.voiceKeys.includes(activeKeyRef.current as IntakeStepKey));
+      // 늦은 예약·중복 이동 방지: 현재 카드가 예약 당시 카드와 같고 필수 누락이 없을 때만 실행
+      if (cur < 0 || cards[cur].id !== cardId) return;
+      if (customerTalkCardMissing(partials, cardId).length > 0) return;
+      if (then === "confirm") {
+        commitNotesRef.current();
+        handleApplyRef.current();
+        return;
+      }
+      const nextKey = cards[cur + 1]?.voiceKeys[0];
+      if (!nextKey) return;
+      const room = stepsRef.current.roomType?.partial?.roomType;
+      const deal =
+        room === "토지" || room === "건물"
+          ? "매매"
+          : resolveTalkDealType(
+              stepsRef.current.dealType?.partial,
+              stepsRef.current.money?.partial
+            );
+      const idx = talkGuideSteps(kind, room, deal).findIndex((l) => l.key === nextKey);
+      if (idx < 0) return;
+      clearStepSpeechBuffer();
+      resetStepSpeech();
+      activeIndexRef.current = idx;
+      activeKeyRef.current = nextKey;
+      setActiveIndex(idx);
+    },
+    [clearStepSpeechBuffer, kind, resetStepSpeech]
+  );
+
+  const scheduleCardAdvance = useCallback(
+    (
+      decision: ReturnType<typeof customerTalkMoveDecision>,
+      cardId: CustomerTalkCard["id"]
+    ) => {
+      clearFieldHoldTimer();
+      if (decision.action === "stay") return;
+      if (decision.action === "move" || decision.action === "confirm") {
+        runCardAdvance(cardId, decision.action);
+        return;
+      }
+      fieldHoldTimerRef.current = setTimeout(() => {
+        fieldHoldTimerRef.current = null;
+        runCardAdvance(cardId, decision.then);
+      }, decision.ms);
+    },
+    [clearFieldHoldTimer, runCardAdvance]
+  );
+
+  /** 9-c: 새 최종 인식 뒤 카드 이동을 예약·실행한다. 예약했거나 듣기를 유지하면 true. */
+  const tryCardAdvance = useCallback(
+    (
+      nextSteps: Partial<Record<IntakeStepKey, StepRecord>>,
+      anchorKey: IntakeStepKey | undefined,
+      committedKeys: IntakeStepKey[] | undefined,
+      lastText: string | undefined
+    ): boolean => {
+      if (!anchorKey || !committedKeys || committedKeys.length === 0) return false;
+      const partials = stepPartialsFromRecords(nextSteps);
+      const cards = customerTalkCards(partials);
+      const ci = cards.findIndex((c) => c.voiceKeys.includes(anchorKey));
+      if (ci < 0) return false;
+      const card = cards[ci];
+      const decision = customerTalkMoveDecision({
+        steps: partials,
+        cardId: card.id,
+        hasNewFinal: true,
+        isLast: ci === cards.length - 1,
+        holdMs: TALK_FIELD_HOLD_MS,
+      });
+      // 이어지는 발화가 같은 칸을 보완할 수 있게 마지막 확정 칸에 머문다
+      const room = nextSteps.roomType?.partial?.roomType;
+      const deal =
+        room === "토지" || room === "건물"
+          ? "매매"
+          : resolveTalkDealType(
+              nextSteps.dealType?.partial,
+              nextSteps.money?.partial
+            );
+      const anchorIdx = talkGuideSteps(kind, room, deal).findIndex(
+        (l) => l.key === anchorKey
+      );
+      if (settlingRef.current) {
+        clearFieldHoldTimer();
+        return true;
+      }
+      if (anchorIdx >= 0 && activeKeyRef.current !== anchorKey) {
+        activeIndexRef.current = anchorIdx;
+        activeKeyRef.current = anchorKey;
+        setActiveIndex(anchorIdx);
+      }
+      // "2억부터"·"3월 5일부터"처럼 범위가 열려 있으면 이어질 말을 기다린다(대기 만료로 이동하지 않음).
+      const openRange = /(부터|에서|[~～-])\s*$/.test((lastText ?? "").trim());
+      if (decision.action === "stay" || (openRange && decision.action !== "confirm")) {
+        clearFieldHoldTimer();
+        if (decision.action === "stay") return false;
+        clearStepSpeechBuffer();
+        return true;
+      }
+      if (decision.action === "hold") resetStepSpeech();
+      else {
+        clearStepSpeechBuffer();
+        resetStepSpeech();
+      }
+      scheduleCardAdvance(decision, card.id);
+      return true;
+    },
+    [clearFieldHoldTimer, clearStepSpeechBuffer, kind, resetStepSpeech, scheduleCardAdvance]
+  );
+
   const applySteps = useCallback(
     (
       nextSteps: Partial<Record<IntakeStepKey, StepRecord>>,
       requestedIndex: number,
-      fromIndex: number
+      fromIndex: number,
+      committedKeys?: IntakeStepKey[],
+      lastText?: string
     ) => {
       // 신규 등록: 인식 후에도 현재 카드에 머문다. 이동은 `다음`으로만 한다.
       const nextIndex = waitForNext ? fromIndex : requestedIndex;
@@ -465,14 +616,49 @@ export function IntakeTalkModal({
         resetStepSpeech();
         return;
       }
+      // 신규 고객 카드: 이름 없이 번호만 말한 경우처럼 시작 칸이 아닌 칸이 확정됐다면 마지막으로 확정된 칸을 기준으로 본다
+      const anchorKey =
+        cardMode && committedKeys && committedKeys.length > 0
+          ? committedKeys[committedKeys.length - 1]
+          : fromKey;
       if (
         waitForNext &&
-        fromKey &&
-        talkCardRecognitionDone(kind, fromKey, nextSteps)
+        anchorKey &&
+        talkCardRecognitionDone(kind, anchorKey, nextSteps)
       ) {
+        if (cardMode) {
+          // 같은 카드 안에 아직 확정되지 않은 다음 질문이 있으면 듣기를 유지한 채 그 질문으로 옮긴다.
+          const cards = customerTalkCards(stepPartialsFromRecords(nextSteps));
+          const card = cards.find((c) => c.voiceKeys.includes(anchorKey));
+          const after = card
+            ? card.voiceKeys
+                .slice(card.voiceKeys.indexOf(anchorKey) + 1)
+                .find((k) => !talkCardRecognitionDone(kind, k, nextSteps))
+            : undefined;
+          if (after && !settlingRef.current) {
+            const nextGuide = talkGuideSteps(kind, resolvedRoom, resolvedDeal);
+            const idx = nextGuide.findIndex((l) => l.key === after);
+            if (idx >= 0) {
+              clearFieldHoldTimer();
+              clearStepSpeechBuffer();
+              resetStepSpeech();
+              activeIndexRef.current = idx;
+              activeKeyRef.current = after;
+              setActiveIndex(idx);
+              return;
+            }
+          }
+        }
+        if (cardMode && tryCardAdvance(nextSteps, anchorKey, committedKeys, lastText)) {
+          return;
+        }
         // 현재 카드의 값이 모두 확정됐다. 인식을 멈추고 값을 보여주며 `다음`을 기다린다.
         clearFieldHoldTimer();
         haltRef.current();
+        return;
+      }
+      // 지역·단일 날짜처럼 인식 완료 조건이 없는 카드도 새 최종 인식 뒤에는 대기 후 이동한다.
+      if (cardMode && tryCardAdvance(nextSteps, anchorKey, committedKeys, lastText)) {
         return;
       }
       if (nextIndex === fromIndex) {
@@ -504,7 +690,9 @@ export function IntakeTalkModal({
       kind,
       resetStepSpeech,
       scheduleFieldHoldAdvance,
+      tryCardAdvance,
       waitForNext,
+      cardMode,
     ]
   );
 
@@ -550,7 +738,15 @@ export function IntakeTalkModal({
         if (next.draft === base && !next.draft) return false;
         heardCommittedRef.current = true;
         setNotesDraftBoth(next.draft);
-        scheduleFieldHoldAdvance();
+        if (cardMode && next.draft.trim()) {
+          // 메모 확정 뒤 대기 후 확인 화면으로만 이동한다(자동 저장 없음)
+          scheduleCardAdvance(
+            { action: "hold", then: "confirm", ms: TALK_FIELD_HOLD_MS },
+            "memo"
+          );
+        } else {
+          scheduleFieldHoldAdvance();
+        }
         return true;
       }
 
@@ -573,25 +769,73 @@ export function IntakeTalkModal({
         text,
         startIndex,
         kind,
-        stepPartialsFromRecords(stepsRef.current)
+        stepPartialsFromRecords(stepsRef.current),
+        new Date(),
+        cardMode ? { skipNameForPhone: true } : undefined
       );
       if (chain.commits.length === 0) return false;
 
       heardCommittedRef.current = true;
       const nextSteps = { ...stepsRef.current };
-      for (const row of chain.commits) {
+      // 신규 고객 카드: 남은 문장을 다른 카드의 칸에 임의로 배정하지 않는다
+      const startCard = cardMode ? customerTalkCardOfVoiceKey(key) : null;
+      const cardCommits = startCard
+        ? chain.commits.filter((row) => customerTalkCardOfVoiceKey(row.key) === startCard)
+        : chain.commits;
+      if (cardCommits.length === 0) return false;
+      for (const row of cardCommits) {
         nextSteps[row.key] = {
           partial: row.partial,
           display: row.display,
           skipped: false,
         };
       }
-      const dealCommit = chain.commits.find((row) => row.key === "dealType");
+      // 토지·건물로 바꾸면 이전에 말한 월세·전세 값은 단계 상태에서도 정리한다(유형을 되돌려도 복원되지 않음)
+      const roomCommit = cardCommits.find((row) => row.key === "roomType");
+      const landRoom = roomCommit?.partial.roomType;
+      if (cardMode && (landRoom === "토지" || landRoom === "건물")) {
+        const m = nextSteps.money;
+        if (m?.partial) {
+          const {
+            monthlyRent: _mr,
+            monthlyRentTo: _mt,
+            depositNone: _dn,
+            ...rest
+          } = m.partial;
+          void _mr;
+          void _mt;
+          void _dn;
+          if (rest.deposit) {
+            const landMoney: Partial<IntakeParseResult> = { ...rest, dealType: "매매" };
+            nextSteps.money = {
+              ...m,
+              partial: landMoney,
+              display:
+                intakeGuideHits(
+                  { options: [], notes: "", ...landMoney },
+                  kind
+                ).money ?? "",
+            };
+          } else {
+            delete nextSteps.money;
+          }
+        }
+        const d = nextSteps.dealType;
+        if (d?.partial && d.partial.dealType && d.partial.dealType !== "매매") {
+          nextSteps.dealType = {
+            ...d,
+            partial: { ...d.partial, dealType: "매매" },
+            display: "매매",
+          };
+          lastDealTypeRef.current = "매매";
+        }
+      }
+      const dealCommit = cardCommits.find((row) => row.key === "dealType");
       if (dealCommit) {
         const prevDeal = lastDealTypeRef.current;
         const nextDeal = dealCommit.partial.dealType ?? "";
         lastDealTypeRef.current = nextDeal;
-        const moneyAlsoCommitted = chain.commits.some((row) => row.key === "money");
+        const moneyAlsoCommitted = cardCommits.some((row) => row.key === "money");
         const moneyPartial = nextSteps.money?.partial;
         if (
           !moneyAlsoCommitted &&
@@ -634,15 +878,23 @@ export function IntakeTalkModal({
           }
         }
       }
-      applySteps(nextSteps, chain.nextIndex, startIndex);
+      applySteps(
+        nextSteps,
+        chain.nextIndex,
+        startIndex,
+        cardCommits.map((row) => row.key),
+        text
+      );
       return true;
     },
     [
       applySteps,
+      cardMode,
       clearStep,
       clearStepSpeechBuffer,
       kind,
       guide,
+      scheduleCardAdvance,
       scheduleFieldHoldAdvance,
       setNotesDraftBoth,
     ]
@@ -1148,12 +1400,29 @@ export function IntakeTalkModal({
   }, [activeIndex, open, waitForNext]);
 
   const allComplete = allGuideStepsComplete(kind, steps);
+  const talkCards: CustomerTalkCard[] | null = cardMode
+    ? customerTalkCards(stepPartialsFromRecords(steps))
+    : null;
+  const activeKeyNow = guide[activeIndex]?.key;
+  const activeCardIndexRaw = talkCards
+    ? talkCards.findIndex((c) => Boolean(activeKeyNow) && c.voiceKeys.includes(activeKeyNow as IntakeStepKey))
+    : -1;
+  const activeCardIndex = activeCardIndexRaw >= 0 ? activeCardIndexRaw : 0;
+  const activeCard = talkCards?.[activeCardIndex] ?? null;
   const currentKey = guide[activeIndex]?.key;
   const currentRowFilled = Boolean(
-    currentKey &&
-      (steps[currentKey]?.display ||
-        (currentKey === "notes" && steps.notes?.complete))
+    activeCard
+      ? activeCard.voiceKeys.some(
+          (k) => steps[k]?.display || (k === "notes" && steps.notes?.complete)
+        )
+      : currentKey &&
+          (steps[currentKey]?.display ||
+            (currentKey === "notes" && steps.notes?.complete))
   );
+  const isFirstCard = talkCards ? activeCardIndex === 0 : activeIndex === 0;
+  const isLastCard = talkCards
+    ? activeCardIndex >= talkCards.length - 1
+    : activeIndex >= guide.length - 1;
   const primaryKind: TalkPrimaryKind = waitForNext
     ? listening
       ? "stop"
@@ -1210,7 +1479,15 @@ export function IntakeTalkModal({
   const settleTake = () => {
     clearFieldHoldTimer();
     const live = stepLiveRef.current.trim();
-    if (listeningRef.current && live) processUtteranceRef.current(live);
+    if (listeningRef.current && live) {
+      // 정지·수동 이동 때의 중간 인식은 값만 정리하고 자동 이동은 하지 않는다
+      settlingRef.current = true;
+      try {
+        processUtteranceRef.current(live);
+      } finally {
+        settlingRef.current = false;
+      }
+    }
     if (listeningRef.current) haltListening();
     stepLiveRef.current = "";
     commitNotesRef.current();
@@ -1219,6 +1496,16 @@ export function IntakeTalkModal({
   const goPrevious = () => {
     clearFieldHoldTimer();
     if (waitForNext) settleTake();
+    if (talkCards) {
+      const prev = talkCards[Math.max(0, activeCardIndex - 1)];
+      const firstKey = prev?.voiceKeys[0];
+      const found = firstKey ? guide.findIndex((l) => l.key === firstKey) : -1;
+      const idx = found >= 0 ? found : 0;
+      activeIndexRef.current = idx;
+      activeKeyRef.current = firstKey;
+      setActiveIndex(idx);
+      return;
+    }
     setActiveIndex((idx) => Math.max(0, idx - 1));
   };
 
@@ -1231,6 +1518,26 @@ export function IntakeTalkModal({
 
   const goNextCard = () => {
     settleTake();
+    if (talkCards && activeCard) {
+      // 직접 입력과 같은 필수 누락 판정(9-a)으로 막는다 — 고객명·엘리베이터·지목·메모 같은 선택 항목은 비워도 된다
+      const missing = customerTalkCardMissing(
+        stepPartialsFromRecords(stepsRef.current),
+        activeCard.id
+      );
+      if (missing.length > 0) {
+        setCardNotice("이 항목을 모두 입력해야 다음으로 넘어갈 수 있어요.");
+        return;
+      }
+      const next = talkCards[activeCardIndex + 1];
+      if (!next) return;
+      const firstKey = next?.voiceKeys[0];
+      const found = firstKey ? guide.findIndex((l) => l.key === firstKey) : -1;
+      const idx = found >= 0 ? found : 0;
+      activeIndexRef.current = idx;
+      activeKeyRef.current = firstKey;
+      setActiveIndex(idx);
+      return;
+    }
     const key = guide[activeIndexRef.current]?.key;
     if (key) {
       const check = talkCardLeaveCheck(
@@ -1254,6 +1561,8 @@ export function IntakeTalkModal({
     const latest = waitForNext ? stepsRef.current : steps;
     onApply(buildIntakeFromSteps(stepPartialsFromRecords(latest), kind));
   };
+
+  handleApplyRef.current = handleApply;
 
   /** 마이크 미지원·권한 거부·오류: 인식된 초안을 보존한 채 공통 확인 화면(직접 입력)으로 이어간다 */
   const continueManually = () => {
@@ -1409,9 +1718,9 @@ export function IntakeTalkModal({
             <div className="grid grid-cols-3 items-stretch gap-1.5">
               <button
                 type="button"
-                disabled={activeIndex === 0}
+                disabled={isFirstCard}
                 onClick={goPrevious}
-                className={navStepButtonClass(activeIndex === 0)}
+                className={navStepButtonClass(isFirstCard)}
                 data-testid="intake-talk-prev"
               >
                 <span className="text-[12px] font-bold leading-none">&lt;</span>
@@ -1420,17 +1729,22 @@ export function IntakeTalkModal({
               {primaryButton}
               <button
                 type="button"
-                disabled={activeIndex >= guide.length - 1}
+                disabled={isLastCard}
                 onClick={goNextCard}
-                className={navStepButtonClass(activeIndex >= guide.length - 1)}
+                className={navStepButtonClass(isLastCard)}
                 data-testid="intake-talk-next"
               >
                 {currentRowFilled || !currentKey ||
-                !talkCardLeaveCheck(
-                  kind,
-                  currentKey,
-                  steps as Parameters<typeof talkCardLeaveCheck>[2]
-                ).ok
+                (activeCard
+                  ? customerTalkCardMissing(
+                      stepPartialsFromRecords(steps),
+                      activeCard.id
+                    ).length > 0
+                  : !talkCardLeaveCheck(
+                      kind,
+                      currentKey,
+                      steps as Parameters<typeof talkCardLeaveCheck>[2]
+                    ).ok)
                   ? "다음"
                   : "건너뛰기"}
                 <span className="text-[12px] font-bold leading-none">&gt;</span>
@@ -1463,7 +1777,7 @@ export function IntakeTalkModal({
           <div
             className={[
               "grid gap-1.5",
-              waitForNext && activeIndex < guide.length - 1
+              waitForNext && !isLastCard
                 ? "grid-cols-1"
                 : "grid-cols-2",
             ].join(" ")}
@@ -1476,7 +1790,7 @@ export function IntakeTalkModal({
             >
               취소
             </Button>
-            {!waitForNext || activeIndex >= guide.length - 1 ? (
+            {!waitForNext || isLastCard ? (
               <Button
                 fullWidth
                 className="!min-h-11 !py-0 !text-[14px]"
@@ -1493,6 +1807,125 @@ export function IntakeTalkModal({
     >
       {waitForNext
         ? (() => {
+            if (activeCard && talkCards) {
+              const cardDeal = resolveTalkDealType(
+                steps.dealType?.partial,
+                steps.money?.partial
+              );
+              const cardRoom = steps.roomType?.partial?.roomType;
+              const cardInsDeposit = talkInsuranceDepositOf(steps.money?.partial);
+              return (
+                <div
+                  className="flex min-h-[200px] flex-col gap-2.5 rounded-2xl bg-gray-50 px-4 py-4"
+                  data-testid={`intake-talk-card-${activeCard.id}`}
+                >
+                  <p
+                    className="text-[12px] font-bold text-blue-700"
+                    data-testid="intake-talk-progress"
+                  >
+                    {activeCardIndex + 1}/{talkCards.length}
+                  </p>
+                  <p className="text-[19px] font-bold leading-snug text-gray-900">
+                    {activeCard.title}
+                  </p>
+                  <ul className="space-y-1.5">
+                    {activeCard.voiceKeys.map((k) => {
+                      const line = guide[guide.findIndex((l) => l.key === k)];
+                      if (!line) return null;
+                      const row = steps[k];
+                      const isFlags = k === "flags";
+                      const flagsCopy = flagsGuideCopy(
+                        kind,
+                        cardDeal,
+                        cardRoom,
+                        cardInsDeposit
+                      );
+                      const isActive = k === currentKey;
+                      const example =
+                        k === "money"
+                          ? moneyStepExample(cardDeal)
+                          : k === "dealType"
+                            ? cardDeal
+                              ? dealTypeStepExample(cardDeal)
+                              : line.example
+                            : isFlags
+                              ? flagsCopy.example
+                              : line.example;
+                      const saved = isFlags
+                        ? formatFlagsValueLine(
+                            row?.partial ?? {},
+                            kind,
+                            cardDeal,
+                            cardRoom,
+                            cardInsDeposit
+                          ) ||
+                          row?.display ||
+                          ""
+                        : row?.display || "";
+                      const live = isActive
+                        ? k === "notes"
+                          ? notesPreview.trim()
+                          : k === "roomBath" && roomBathLivePreview
+                            ? roomBathLivePreview
+                            : composedLive.trim()
+                        : "";
+                      const shown = live || saved;
+                      return (
+                        <li
+                          key={k}
+                          data-testid={`intake-talk-row-${k}`}
+                          aria-current={isActive ? "step" : undefined}
+                          role={!isActive && speechSupported ? "button" : undefined}
+                          tabIndex={!isActive && speechSupported ? 0 : undefined}
+                          onClick={() => {
+                            // 같은 카드의 다른 하위 항목을 골라 그 값만 다시 말한다
+                            if (isActive || !speechSupported) return;
+                            const gi = guide.findIndex((l) => l.key === k);
+                            if (gi < 0) return;
+                            if (listeningRef.current) settleTake();
+                            activeKeyRef.current = k;
+                            selectGuideRow(gi);
+                          }}
+                          className={[
+                            "rounded-xl px-3 py-2",
+                            isActive ? "bg-white ring-1 ring-blue-200" : "",
+                          ].join(" ")}
+                        >
+                          <p className="text-[13px] font-bold text-gray-700">
+                            {isFlags ? flagsCopy.name : line.name}
+                            {(isFlags ? flagsCopy.nameHint : line.nameHint) ? (
+                              <span className="ml-1 text-[11px] font-medium text-gray-400">
+                                {isFlags ? flagsCopy.nameHint : line.nameHint}
+                              </span>
+                            ) : null}
+                          </p>
+                          <p
+                            className={[
+                              "mt-0.5 whitespace-pre-wrap break-words text-[16px] font-semibold leading-snug",
+                              live
+                                ? "text-blue-700"
+                                : saved
+                                  ? "text-green-700"
+                                  : "text-gray-400",
+                            ].join(" ")}
+                            data-testid={isActive ? "intake-talk-card-value" : undefined}
+                          >
+                            {shown ||
+                              (isActive
+                                ? example
+                                  ? `예) ${example}`
+                                  : "마이크 버튼을 눌러 말해 주세요."
+                                : example
+                                  ? `예) ${example}`
+                                  : "")}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            }
             const line = guide[activeIndex];
             if (!line) return null;
             const row = steps[line.key];
