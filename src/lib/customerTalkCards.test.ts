@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseIntakeStep } from "./intakeSteps.ts";
 import {
-  customerTalkMoveDecision,
   customerTalkCardMissing,
   customerTalkFirstBlockedCard,
   customerTalkCards,
@@ -278,25 +277,27 @@ describe("resolveTalkIndexAfterGuideChange — 유형 변경 시 보던 질문 �
   });
 });
 
-describe("9-c customerTalkMoveDecision", () => {
+describe("12-a 수동 다음 — 필수·선택·보존", () => {
   const full: TalkStepPartials = { name: { name: "홍길동" }, phone: { phone: "01012345678" } };
-  it("새 최종 인식이 없으면 stay", () => {
-    assert.equal(
-      customerTalkMoveDecision({ steps: full, cardId: "contact", hasNewFinal: false, isLast: false, holdMs: 2000 }).action,
-      "stay"
+  it("연락처는 전화번호가 필수이고 고객명은 선택이다(다음 차단 판정)", () => {
+    assert.ok(customerTalkCardMissing({} as TalkStepPartials, "contact").length > 0);
+    assert.deepEqual(
+      customerTalkCardMissing({ phone: { phone: "01012345678" } }, "contact"),
+      []
     );
+    assert.deepEqual(customerTalkCardMissing(full, "contact"), []);
   });
-  it("필수 누락이면 stay, 완성이면 즉시 move", () => {
-    const miss = customerTalkMoveDecision({ steps: {} as TalkStepPartials, cardId: "contact", hasNewFinal: true, isLast: false, holdMs: 2000 });
-    assert.equal(miss.action, "stay");
-    const ok = customerTalkMoveDecision({ steps: full, cardId: "contact", hasNewFinal: true, isLast: false, holdMs: 2000 });
-    assert.equal(ok.action, "move");
+  it("앞 카드의 필수 누락이 있으면 그 카드에서 막는다(뒤 카드에서 다음을 눌러도)", () => {
+    const noDeal: TalkStepPartials = { phone: { phone: "01012345678" } };
+    assert.equal(customerTalkFirstBlockedCard(noDeal, "deal")?.id, "deal");
+    assert.equal(customerTalkFirstBlockedCard(full, "contact"), null);
   });
-  it("위치·메모 카드는 hold, 마지막 카드는 confirm으로 이어진다", () => {
-    const loc = customerTalkMoveDecision({ steps: apartmentMonthly, cardId: "location", hasNewFinal: true, isLast: false, holdMs: 2000 });
-    assert.deepEqual(loc, { action: "hold", then: "move", ms: 2000 });
-    const memo = customerTalkMoveDecision({ steps: {} as TalkStepPartials, cardId: "memo", hasNewFinal: true, isLast: true, holdMs: 2000 });
-    assert.deepEqual(memo, { action: "hold", then: "confirm", ms: 2000 });
+  it("메모는 선택이라 비어 있어도 마지막 카드를 막지 않는다", () => {
+    assert.deepEqual(customerTalkCardMissing(apartmentMonthly, "memo"), []);
+  });
+  it("자동 이동 결정 함수를 더 이상 내보내지 않는다", async () => {
+    const mod = await import("./customerTalkCards.ts");
+    assert.equal("customerTalkMoveDecision" in mod, false);
   });
 });
 
@@ -327,19 +328,12 @@ describe("10-b 거래종류 → 유형 → 금액 순서", () => {
     const early: TalkStepPartials = { phone: { phone: "01012345678" } };
     assert.deepEqual(ids(early).slice(0, 4), ["contact", "deal", "type", "money"]);
   });
-  it("거래종류 카드는 확정 즉시 이동하고 금액 카드는 대기 후 이동한다", () => {
+  it("거래종류·금액 카드는 확정돼도 자동 이동 없이 같은 카드 필수 판정만 통과한다", () => {
     const withDeal: TalkStepPartials = { phone: { phone: "01012345678" }, dealType: { dealType: "월세" } };
-    assert.deepEqual(
-      customerTalkMoveDecision({ steps: withDeal, cardId: "deal", hasNewFinal: true, isLast: false, holdMs: 2000 }),
-      { action: "move" }
-    );
-    const withMoney: TalkStepPartials = {
-      ...apartmentMonthly,
-    };
-    assert.deepEqual(
-      customerTalkMoveDecision({ steps: withMoney, cardId: "money", hasNewFinal: true, isLast: false, holdMs: 2000 }),
-      { action: "hold", then: "move", ms: 2000 }
-    );
+    assert.deepEqual(customerTalkCardMissing(withDeal, "deal"), []);
+    assert.deepEqual(customerTalkCardMissing(apartmentMonthly, "money"), []);
+    // 값이 바뀌지 않고 그대로 보존된다
+    assert.equal(customerTalkDraft(apartmentMonthly).deposit, apartmentMonthly.money?.deposit);
   });
   it("월세를 먼저 말한 뒤 토지로 바꾸면 거래종류 카드가 사라지고 매매로 확정된다", () => {
     const s: TalkStepPartials = {

@@ -38,7 +38,7 @@ test("신규 고객: 입력 방식은 직접 → 대화 → 메시지 → 사진
   }
 });
 
-test("신규 고객 대화 카드: 연락처 → 거래종류 → 유형 카드로 자동 이동하고 AI 요청은 없다", async ({
+test("신규 고객 대화 카드(12-a): 권한이 있어도 직접 시작하고, 인식 뒤 자동 이동 없이 다음을 눌러야 한 장씩 넘어간다", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -59,22 +59,47 @@ test("신규 고객 대화 카드: 연락처 → 거래종류 → 유형 카드�
     await page.goto("/customers/new");
     await page.getByRole("button", { name: /^대화로 입력/ }).click();
     await allowDeviceConsentIfShown(page);
-    // 마이크 권한이 허용된 환경에서는 자동 시작, 아니면 `말하기`로 시작한다
     const primary = page.getByTestId("intake-talk-primary");
-    if ((await primary.textContent())?.includes("말하기")) await primary.click();
-    await expect(primary).toHaveText("정지");
+    const next = page.getByTestId("intake-talk-next");
+    const prev = page.getByTestId("intake-talk-prev");
 
+    // 권한이 허용돼도 자동으로 듣지 않는다 — 조작부는 카드 바로 아래
     await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
-    await expect(page.getByTestId("intake-talk-progress")).toContainText("/");
+    await expect(page.getByTestId("intake-talk-controls")).toBeVisible();
+    await page.waitForTimeout(800);
+    await expect(primary).toHaveText(/말하기/);
+    await expect(prev).toBeDisabled();
+
+    // 전화번호 없이 다음 → 차단·안내
+    await next.click();
+    await expect(page.getByTestId("intake-talk-notice")).toBeVisible();
+    await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
+
+    await primary.click();
+    await expect(primary).toHaveText("정지");
     await emitTalkStep(page, "홍길동 010 1234 5678");
-    // 연락처 다음은 거래종류, 거래종류를 말하면 매물유형 카드로 넘어간다
-    await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible({
-      timeout: 5_000,
-    });
+    // 최종 인식 뒤 2초를 넘겨 기다려도 같은 카드에 머문다
+    await page.waitForTimeout(2_500);
+    await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
+
+    // 한 번 탭 = 한 장
+    await next.click();
+    await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
+    // 카드가 바뀌어도 자동으로 듣지 않는다
+    await expect(primary).toHaveText(/말하기/);
+    await primary.click();
     await emitTalkStep(page, "월세");
-    await expect(page.getByTestId("intake-talk-card-type")).toBeVisible({
-      timeout: 5_000,
-    });
+    await page.waitForTimeout(2_500);
+    await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
+
+    // 이전 → 연락처 값 보존, 다시 말하기 표시
+    await prev.click();
+    await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
+    await expect(page.getByTestId("intake-talk-row-phone")).toContainText("010-1234-5678");
+    await expect(primary).toHaveText(/다시 말하기/);
+    await next.click();
+    await next.click();
+    await expect(page.getByTestId("intake-talk-card-type")).toBeVisible();
     expect(aiCalls).toBe(0);
   } finally {
     await purgeE2eUser(userId);

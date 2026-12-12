@@ -176,43 +176,6 @@ export function resolveTalkIndexAfterGuideChange(
   return inCard >= 0 ? inCard : null;
 }
 
-/** 9-c: 카드 이동 정책 결과 */
-export type CustomerTalkMoveDecision =
-  | { action: "stay" }
-  | { action: "move" }
-  | { action: "hold"; then: "move" | "confirm"; ms: number }
-  | { action: "confirm" };
-
-/** 마지막 발화 뒤 이어질 수 있어 잠시 기다리는 카드 */
-const HOLD_CARDS: ReadonlySet<CustomerTalkCardId> = new Set([
-  "money",
-  "location",
-  "moveIn",
-  "memo",
-]);
-
-/**
- * 현재 카드에서 새 최종 인식이 들어온 뒤 어떻게 이동할지 정한다.
- * - 새 최종 인식이 없으면 이동하지 않는다(단순 진입·이전으로 돌아온 값 포함).
- * - 필수 누락이 있으면 대기가 끝나도 이동하지 않는다.
- * - 금액·희망지역·입주희망일·메모 카드는 holdMs 동안 기다린 뒤 이동한다.
- * - 마지막 카드(메모)는 이동 대신 확인 화면 전환(자동 저장 아님)이다.
- */
-export function customerTalkMoveDecision(input: {
-  steps: TalkStepPartials;
-  cardId: CustomerTalkCardId;
-  hasNewFinal: boolean;
-  isLast: boolean;
-  holdMs: number;
-}): CustomerTalkMoveDecision {
-  const { steps, cardId, hasNewFinal, isLast, holdMs } = input;
-  if (!hasNewFinal) return { action: "stay" };
-  if (customerTalkCardMissing(steps, cardId).length > 0) return { action: "stay" };
-  const then = isLast ? "confirm" : "move";
-  if (HOLD_CARDS.has(cardId)) return { action: "hold", then, ms: holdMs };
-  return isLast ? { action: "confirm" } : { action: "move" };
-}
-
 /** 현재 카드까지(앞 카드 포함) 필수 누락이 있는 첫 카드. 없으면 null. */
 export function customerTalkFirstBlockedCard(
   steps: TalkStepPartials,
