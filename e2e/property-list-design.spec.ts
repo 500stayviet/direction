@@ -79,7 +79,10 @@ for (const width of [320, 430]) {
       const iconBox = await icon.boundingBox();
       expect(addressBox && phoneBox && budgetBox && iconBox && Math.abs(iconBox.y - phoneBox.y) <= 1 && iconBox.x < phoneBox.x && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
       expect(phoneBox && phoneBox.height >= 44 && iconBox && iconBox.height >= 44).toBeTruthy();
-      expect(addressBox && iconBox && addressBox.x + addressBox.width >= iconBox.x + iconBox.width && addressBox.y + addressBox.height <= iconBox.y + 1).toBeTruthy();
+      const actionsTop = await card.getByTestId("property-card-address-layout").getAttribute("data-actions-top");
+      expect(addressBox && iconBox && (actionsTop === "true"
+        ? addressBox.x + addressBox.width <= iconBox.x + 1 && Math.abs(addressBox.y - iconBox.y) <= 3
+        : addressBox.x + addressBox.width >= iconBox.x + iconBox.width && addressBox.y + addressBox.height <= iconBox.y + 1)).toBeTruthy();
       const article = await card.locator("article").boundingBox();
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 155 : 180);
@@ -95,6 +98,17 @@ for (const width of [320, 430]) {
         })
       );
       expect(snug).toBeTruthy();
+      const priceFits = await card.locator("article").evaluate((el) => {
+        const value = el.querySelector("[data-testid=property-card-budget]");
+        if (!value) return false;
+        const boundary = el.getBoundingClientRect();
+        const price = document.createRange();
+        price.selectNodeContents(value);
+        const chips = [...el.querySelectorAll("[data-testid=list-condition-badges] span")].map((chip) => chip.getBoundingClientRect());
+        return [...price.getClientRects()].every((r) => r.left >= boundary.left - 1 && r.right <= boundary.right + 1 &&
+          !chips.some((b) => r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1));
+      });
+      expect(priceFits).toBeTruthy();
       await icon.click();
       await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
       await page.getByRole("button", { name: "취소", exact: true }).click();

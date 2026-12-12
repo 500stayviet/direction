@@ -3,7 +3,7 @@
 import { type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { PhoneChip } from "@/components/PhoneLink";
-import { PropertyListAddress, PropertyListPlace } from "@/components/PropertyListAddress";
+import { PropertyCardAddressActions, PropertyListPlace } from "@/components/PropertyListAddress";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { PropertyListNaviButton, PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import {
@@ -188,6 +188,10 @@ export function PropertyListCard({
     const listContacts = matchPartnerContact ? [] : propertyListPhoneContacts(p);
     const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
     const hasTopLabels = Boolean(hasNew || showMatchCount || (!done && right));
+    const hasDeadline = !done && badges.some((b) => b.kind === "deadline");
+    const budget = amount ? (
+      <p data-testid="property-card-budget" className={["min-w-0 max-w-full text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
+    ) : null;
     return (
       <div className={["relative", hasTopLabels ? "pt-[11px]" : "", className].join(" ")}>
         {hasNew || showMatchCount || (!done && right) ? (
@@ -257,21 +261,17 @@ export function PropertyListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
-              <PropertyListAddress address={p.address} onNavigate={onNavigate} done={done} />
-              {/* 주소는 전폭, 액션은 다음 행 우측 상단. 액션 아래의 정보는 다시 전폭을 쓴다. */}
-              <div className="flow-root min-w-0">
-                <div className="float-right ml-1 flex shrink-0 items-start">
+              <PropertyCardAddressActions address={p.address} onNavigate={onNavigate} done={done} actions={<>
                   {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
                   {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
                   <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />
                 ) : (
                   <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} />
                   )}
-                </div>
-                <div className="min-w-0 space-y-px">
+              </>}>
                   {!matchPartnerContact ? <PropertyListPlace place={propertyListPlaceLine(p)} done={done} /> : null}
                   {facts.length > 0 ? (
-                    <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
+                    <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-[1.15] [overflow-wrap:anywhere] max-[380px]:text-[12px]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
                       {facts.join(" · ")}
                     </p>
                   ) : null}
@@ -280,18 +280,17 @@ export function PropertyListCard({
                       {moveInListText}
                     </p>
                   ) : null}
-                </div>
-              </div>
-              <ListConditionBadges rows={propertyListConditions(p)} done={done} />
-              {!done && badges.some((b) => b.kind === "deadline") ? (
-                <ListCardAlertBadges floating={false} className="mt-px" badges={badges.filter((b) => b.kind === "deadline")} />
-              ) : null}
-              {amount ? (
-                <p data-testid="property-card-budget" className={["mt-auto pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
+              </PropertyCardAddressActions>
+              <ListConditionBadges rows={propertyListConditions(p)} done={done} trailing={hasDeadline ? undefined : budget} />
+              {hasDeadline ? (
+                <>
+                  <ListCardAlertBadges floating={false} className="mt-px" badges={badges.filter((b) => b.kind === "deadline")} />
+                  {budget}
+                </>
               ) : null}
               {matchFooter ? (
                 <div className="mt-px flex w-full min-w-0 items-center gap-1">
-                  <div className="shrink-0">{matchFooter}</div>
+                  <div className="shrink-0 leading-none">{matchFooter}</div>
                   {showMeta ? (
                     <p
                       data-testid="property-card-meta"

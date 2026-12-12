@@ -8,7 +8,7 @@ import { formatDepositRent } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import { propertyListBaseAddress, propertyListPlaceLine } from "@/lib/propertyRoomNo";
-import { PropertyListAddress, PropertyListPlace } from "@/components/PropertyListAddress";
+import { PropertyCardAddressActions, PropertyListPlace } from "@/components/PropertyListAddress";
 import { PropertyListNaviButton, PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
@@ -55,14 +55,20 @@ export function TeamPropertyGroupCard({
         <span key={p.id} id={`list-property-${p.id}`} aria-hidden />
       ))}
       <Card className="!p-2.5">
-        <PropertyListAddress address={first.address} onNavigate={onNavigate} />
-        <div className="flex min-w-0 items-start gap-1.5">
-          <div className="min-w-0 flex-1">
-            <PropertyListPlace place={place} />
+        <PropertyCardAddressActions address={first.address} onNavigate={onNavigate} actions={<>
+          {propertyListBaseAddress(first.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(first.address))} /> : null}
+          {callable.length === 1 ? (
+            phoneButton(callable[0], () => onPhoneChoice(callable[0].id))
+          ) : callable.length > 1 ? (
+            <PropertyListPhoneSelectButton label="전화할 등록건 선택" onSelect={() => setMode("phone")} />
+          ) : null}
+        </>}>
+          <PropertyListPlace place={place} />
+          <div className="text-right">
             <button
               type="button"
               onClick={() => setMode("detail")}
-              className="flex min-h-11 w-full min-w-0 items-center justify-end text-left"
+              className="inline-flex min-h-11 max-w-full items-center justify-end text-left"
               aria-label={`${address} 등록 ${items.length}건`}
             >
               <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-0.5 text-[12px] font-bold text-[#3182F6]">
@@ -70,15 +76,7 @@ export function TeamPropertyGroupCard({
               </span>
             </button>
           </div>
-          <div className="flex shrink-0 items-start">
-          {propertyListBaseAddress(first.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(first.address))} /> : null}
-          {callable.length === 1 ? (
-            phoneButton(callable[0], () => onPhoneChoice(callable[0].id))
-          ) : callable.length > 1 ? (
-            <PropertyListPhoneSelectButton label="전화할 등록건 선택" onSelect={() => setMode("phone")} />
-          ) : null}
-          </div>
-        </div>
+        </PropertyCardAddressActions>
       </Card>
       <Modal
         open={mode !== null}
