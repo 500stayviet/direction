@@ -14,6 +14,8 @@ import { StickyActionBar } from "@/components/StickyActionBar";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { PropertyListCard } from "@/components/PropertyListCard";
 import { NaviAppModal } from "@/components/NaviAppModal";
+import { PropertyPhoneChoiceModal } from "@/components/PropertyPhoneChoiceModal";
+import { propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { toNaviAddress } from "@/lib/navi";
 import { propertyListBaseAddress } from "@/lib/propertyRoomNo";
 import { usePropertyMatchCounts } from "@/hooks/usePropertyMatchCounts";
@@ -109,6 +111,7 @@ function PropertyListPageInner() {
   const [shareView, setShareView] = useShareView();
   const [query, setQuery] = useState("");
   const [naviAddress, setNaviAddress] = useState("");
+  const [phoneChoice, setPhoneChoice] = useState<{ propertyId: string; viewerId: string } | null>(null);
   const openAddressNavi = (address: string) => setNaviAddress(toNaviAddress(address));
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
@@ -216,6 +219,10 @@ function PropertyListPageInner() {
 
   const myId = peekCurrentUser()?.id;
   const matchCounts = usePropertyMatchCounts(properties, myId);
+  const phoneProperty = phoneChoice && myId === phoneChoice.viewerId
+    ? view.find((p) => p.id === phoneChoice.propertyId)
+    : undefined;
+  const phoneContacts = phoneProperty ? propertyListPhoneContacts(phoneProperty) : [];
 
   const confirmPending = async () => {
     if (!pending || !pendingProperty || pendingBusy) return;
@@ -279,6 +286,7 @@ function PropertyListPageInner() {
             matchCount={matchCounts.get(p.id)}
             onOpen={() => openProperty(p)}
             onNavigate={openAddressNavi}
+            onPhoneChoice={(propertyId) => { if (myId) setPhoneChoice({ propertyId, viewerId: myId }); }}
             right={
               showTeamChip || rights.canToggleShare ? (
                 <ListShareChips
@@ -467,6 +475,7 @@ function PropertyListPageInner() {
         </div>
       </Modal>
       <NaviAppModal open={Boolean(naviAddress)} address={naviAddress} onClose={() => setNaviAddress("")} />
+      <PropertyPhoneChoiceModal contacts={phoneContacts} onClose={() => setPhoneChoice(null)} />
       <PermanentDeleteConfirmModal
         open={Boolean(deleteTargetId)}
         kind="매물"

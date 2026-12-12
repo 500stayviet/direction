@@ -30,6 +30,7 @@ for (const width of [320, 430]) {
         workspaceId: null,
         marker: `매물디자인${user.username}`,
         shared: false,
+        landlordPhone: width === 430 ? "01098765432" : "",
       });
       await prepareAppPage(page);
       await page.goto("/properties?shareTab=private");
@@ -53,8 +54,22 @@ for (const width of [320, 430]) {
       const address = card.getByTestId("property-card-address");
       await expect(address).toHaveText(`강동구 천호동 ${jibun}`);
       await expect(address).not.toContainText("101호");
-      const phone = card.getByRole("link", { name: /^전화 걸기/ });
-      await expect(phone).toHaveAttribute("href", "tel:01012345678");
+      await expect(address.locator("svg")).toHaveCount(0);
+      const phone = card.getByTestId("property-card-phone");
+      if (width === 320) {
+        await expect(phone).toHaveAttribute("href", "tel:01012345678");
+      } else {
+        await phone.click();
+        const choices = page.getByTestId("property-phone-choices");
+        await expect(choices).toBeVisible();
+        await expect(page.getByText("전화할 대상의 번호를 누르면 바로 연결됩니다.")).toBeVisible();
+        await expect(choices.getByText("임차인", {exact:true})).toBeVisible();
+        await expect(choices.getByText("임대인", {exact:true})).toBeVisible();
+        await expect(choices.getByRole("link", {name:"010-1234-5678"})).toHaveAttribute("href","tel:01012345678");
+        await expect(choices.getByRole("link", {name:"010-9876-5432"})).toHaveAttribute("href","tel:01098765432");
+        await choices.getByRole("button", {name:"취소"}).click();
+        await expect(choices).toHaveCount(0);
+      }
       const addressBox = await address.boundingBox();
       const phoneBox = await phone.boundingBox();
       const budgetBox = await budget.boundingBox();

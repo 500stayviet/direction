@@ -438,6 +438,7 @@ export async function insertSharedProperty(opts: {
   marker: string;
   shared?: boolean;
   notes?: string;
+  landlordPhone?: string;
 }) {
   const admin = serviceSupabase();
   const id = randomUUID();
@@ -455,7 +456,7 @@ export async function insertSharedProperty(opts: {
     roomPassword: "",
     arriveTime: "",
     tenantPhone: "01012345678",
-    landlordPhone: "",
+    landlordPhone: opts.landlordPhone ?? "",
     hasPartnerAgency: false,
     partnerAgency: { name: "", dong: "", phone: "" },
     roomType: "원룸" as const,

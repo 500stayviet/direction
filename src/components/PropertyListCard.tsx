@@ -4,6 +4,7 @@ import { Fragment, type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { PhoneChip, PhoneHandsetIcon } from "@/components/PhoneLink";
 import { PropertyListAddress } from "@/components/PropertyListAddress";
+import { propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import {
   dealTypeBarClass,
   dealTypeTextClass,
@@ -92,6 +93,8 @@ interface PropertyListCardProps {
   onOpen?: () => void;
   /** 목록 지번 터치 — 페이지 상위의 기존 네비 선택창을 열어 스와이프 영역에 갇히지 않게 한다. */
   onNavigate?: (address: string) => void;
+  /** 복수 개인 전화번호의 선택창은 목록 상위에서 표시한다. */
+  onPhoneChoice?: (propertyId: string) => void;
 }
 
 export function PropertyListCard({
@@ -112,6 +115,7 @@ export function PropertyListCard({
   matchCount,
   onOpen,
   onNavigate,
+  onPhoneChoice,
 }: PropertyListCardProps) {
   const saved = showSavedDate ? formatSavedDate(p.createdAt) : "";
   const moneyLabel = formatDepositRent(
@@ -183,7 +187,14 @@ export function PropertyListCard({
     // 입주는 별도 줄로 보이므로 핵심정보에서는 뺀다
     const fullMoveIn = getPropertyMoveInLabel(p);
     const facts = propertyDetailFacts(p, { includeUnit: false }).filter((f) => f !== fullMoveIn);
-    const listContact = !done ? contact : null;
+    const listContacts = matchPartnerContact ? [] : propertyListPhoneContacts(p);
+    const listContact = listContacts.length === 1 ? listContacts[0] : null;
+    const phoneButtonClass = "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]";
+    const phoneIcon = (
+      <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]">
+        <PhoneHandsetIcon className="h-[22px] w-[22px]" />
+      </span>
+    );
     const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
     return (
       <div className={["relative pt-[11px]", className].join(" ")}>
@@ -274,15 +285,22 @@ export function PropertyListCard({
                     aria-label={`전화 걸기 ${formatPhone(listContact.phone)} (${listContact.label})`}
                     data-testid="property-card-phone"
                     onClick={(event) => event.stopPropagation()}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]"
+                    className={phoneButtonClass}
                   >
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]">
-                      <PhoneHandsetIcon className="h-[22px] w-[22px]" />
-                    </span>
+                    {phoneIcon}
                   </a>
+                ) : listContacts.length > 1 && onPhoneChoice ? (
+                  <button
+                    type="button"
+                    aria-label="전화할 대상 선택"
+                    data-testid="property-card-phone"
+                    onClick={(event) => { event.stopPropagation(); onPhoneChoice(p.id); }}
+                    className={phoneButtonClass}
+                  >
+                    {phoneIcon}
+                  </button>
                 ) : null}
               </div>
-              {!contact && !done ? <p className="mt-0.5 text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p> : null}
               {!done && badges.some((b) => b.kind === "deadline") ? (
                 <ListCardAlertBadges floating={false} className="mt-1.5" badges={badges.filter((b) => b.kind === "deadline")} />
               ) : null}

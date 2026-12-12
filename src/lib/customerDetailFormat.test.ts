@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts, propertyDetailFacts } from "./customerDetailFormat";
+import { propertyListPhoneContacts } from "./propertyListContacts";
 import type { ListedProperty } from "./types";
 import type { PublicNetworkProperty } from "./publicNetworkMatch";
 
@@ -51,4 +52,20 @@ test("매물 리스트만 상가 호수를 숨기고 상세 사실은 유지", (
   assert.ok(propertyDetailFacts(p).includes("지하 102호"));
   assert.ok(!propertyDetailFacts(p, { includeUnit: false }).some((f) => f.includes("102호")));
   assert.ok(propertyDetailFacts(p, { includeUnit: false }).includes("12평"));
+});
+
+
+test("리스트 원터치 전화: 임차인·임대인 순서, 단일·매매·협력·완료 처리", () => {
+  const p = { dealType: "월세", tenantPhone: " 01012345678 ", landlordPhone: "01098765432", hasPartnerAgency: false } as ListedProperty;
+  assert.deepEqual(propertyListPhoneContacts(p), [
+    { label: "임차인", phone: "01012345678" },
+    { label: "임대인", phone: "01098765432" },
+  ]);
+  assert.deepEqual(propertyListPhoneContacts({ ...p, tenantPhone: "" }), [{ label: "임대인", phone: "01098765432" }]);
+  assert.deepEqual(propertyListPhoneContacts({ ...p, landlordPhone: "" }), [{ label: "임차인", phone: "01012345678" }]);
+  assert.deepEqual(propertyListPhoneContacts({ ...p, dealType: "매매" }), [{ label: "매도인", phone: "01098765432" }]);
+  assert.deepEqual(propertyListPhoneContacts({ ...p, hasPartnerAgency: true, partnerAgency: { name: "테스트부동산", dong: "", phone: "021234567" } }), [{ label: "테스트부동산", phone: "021234567" }]);
+  assert.deepEqual(propertyListPhoneContacts({ ...p, hasPartnerAgency: true, partnerAgency: { name: "", dong: "", phone: "" } }), []);
+  assert.deepEqual(propertyListPhoneContacts({ ...p, contractCompleted: true }), []);
+  assert.deepEqual(propertyListPhoneContacts({ ...p, landlordPhone: "", tenantPhone: "-" }), []);
 });
