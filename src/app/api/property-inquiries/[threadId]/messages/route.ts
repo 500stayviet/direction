@@ -71,6 +71,17 @@ async function __GET_handler(request: Request, { params }: Params) {
       if (error || !data) throw new Error("message list failed");
       return data as MessageRow[];
     };
+    // 실시간 메시지 힌트: 참여/보관 권한은 동일하게 확인하되 카드·연락처는 다시 조회하지 않는다.
+    if (after && sp.get("delta") === "1") {
+      const rows = await fetchMessageRows(thread.id);
+      const page = rows.slice(0, limit);
+      const newest = page.at(-1);
+      return NextResponse.json({
+        ok: true, threadId: thread.id, messages: page.map(m => toMessageView(m, auth.user.id)),
+        hasMore: rows.length > limit,
+        newestCursor: newest ? formatCursor(newest.created_at, newest.id) : rawAfter,
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
     // 참여 확인이 끝난 뒤의 상대 정보·거래 종료 여부·메시지 목록은 서로 독립 — 함께 조회한다(하나라도 실패하면 오류 응답)
     const [names, closed, rows, ownRecord] = await loadIndependent(
       () => loadCounterparts(auth.admin, [counterpartId(thread, auth.user.id)]),

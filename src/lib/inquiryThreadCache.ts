@@ -114,6 +114,7 @@ export function setThreadCache(
     thread: InquiryThread;
     messages: InquiryMessage[];
     olderCursor: string | null;
+    olderKnown?: boolean; // 최초 전송 응답처럼 앞 페이지를 확인하지 않은 경우 false
     readIds: Iterable<string>;
     readCheckedAt: number;
   },
@@ -132,7 +133,7 @@ export function setThreadCache(
     thread: { ...input.thread, counterpartPhone: null, unreadCount: undefined, ownRecord: undefined },
     messages,
     olderCursor: trimmed ? null : input.olderCursor,
-    olderKnown: !trimmed,
+    olderKnown: !trimmed && input.olderKnown !== false,
     readIds: [...input.readIds].map((s) => s.toLowerCase()).filter((id) => ids.has(id)),
     readCheckedAt: input.readCheckedAt,
     lastAccess: now,

@@ -2,12 +2,14 @@
 import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useInquirySignals } from "@/hooks/useInquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { getAuthEpoch, subscribeAuthChange } from "@/lib/auth";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { InquiryHeaderActions, InquiryOwnMiniCard } from "@/components/InquiryOwnMiniCard";
-import { createInquiry, prepareInquiry, buildDraftInquiryPath, newRequestId, validateDraft, isChatSendEnter, cooldownSeconds, INQUIRY_MESSAGE_MAX, INQUIRY_PLACEHOLDER, type InquiryPairInput, type PreparedInquiry } from "@/lib/inquiryClient";
+import { createInquiry, prepareInquiry, buildDraftInquiryPath, newRequestId, validateDraft, isChatSendEnter, cooldownSeconds, INQUIRY_MESSAGE_MAX, INQUIRY_PLACEHOLDER, type InquiryPairInput, type PreparedInquiry, takePreparedInquiry } from "@/lib/inquiryClient";
 import { ownInquiryDetailHref, rememberChatReturn, takeChatReturn, safeChatReturn } from "@/lib/inquiryOwnCard";
+import { setThreadCache } from "@/lib/inquiryThreadCache";
 import { requestUnreadRefresh } from "@/lib/inquiryUnread";
 
 function DraftRoute() {
@@ -61,11 +63,16 @@ function DraftChat({ input, userId }: { input: InquiryPairInput; userId: string 
     alive.current = true;
     const saved = takeChatReturn(userId, getAuthEpoch(), path);
     if (saved) setDraft(saved.draft);
-    void refresh();
+    const prepared = takePreparedInquiry(userId, getAuthEpoch(), path);
+    if (prepared) { setPrepared(prepared); setPreparedEpoch(getAuthEpoch()); }
+    else void refresh();
     return () => { alive.current = false; };
     // input/user/path are keyed by the parent
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // 준비 상태에도 같은 계정의 메시지/메타 변경을 반영한다(상대가 먼저 보냈을 때 기존 방으로 이동).
+  useInquirySignals(userId, batch => { if (batch.all || batch.signals.some(s => s.kind !== "read")) void refresh(); });
+  // 최초 문의 전에는 상대의 연결 방이 없어 메타데이터 신호를 보낼 수 없다. 기존 확인 주기 유지.
   useVisiblePolling(refresh, 5000, true);
   useEffect(() => {
     if (!cooldown) return;
@@ -90,6 +97,9 @@ function DraftChat({ input, userId }: { input: InquiryPairInput; userId: string 
       if (res.status === 401 || res.status === 404 || res.status === 409) { setPreparedEpoch(null); void refresh(); }
       return;
     }
+    // 서버 확정 메시지만 기존 RAM 캐시로 인계. 이전 페이지 유무는 본방 최신 조회로 확정한다.
+    setThreadCache({ userId, epoch, threadId: res.thread.threadId, thread: res.thread, messages:[res.message],
+      olderCursor:null, olderKnown:false, readIds:[], readCheckedAt:0 });
     attempted.current = null;
     requestUnreadRefresh();
     router.replace(`/chat/${res.thread.threadId}`);
@@ -101,11 +111,15 @@ function DraftChat({ input, userId }: { input: InquiryPairInput; userId: string 
     {prepared && <InquiryOwnMiniCard record={record} initiatorKind={input.baseKind} onOpen={record && !sending && !attempted.current ? () => {
       rememberChatReturn(userId, getAuthEpoch(), path, draft, 0); router.push(ownInquiryDetailHref(record, path));
     } : undefined}/>}
-    <div className="min-h-0 flex-1 overflow-y-auto py-6 text-center text-sm text-gray-500">{prepared ? INQUIRY_PLACEHOLDER : error || "불러오는 중..."}</div>
+    <div className="min-h-0 flex-1 overflow-y-auto py-6">
+      {sending && attempted.current ? <div className="flex justify-end"><div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-[#3182F6]/70 px-3 py-2 text-sm text-white">
+        {attempted.current.body}<span className="mt-0.5 flex justify-end text-[10px] text-blue-100">전송 중</span>
+      </div></div> : <p className="text-center text-sm text-gray-500">{prepared ? INQUIRY_PLACEHOLDER : error || "불러오는 중..."}</p>}
+    </div>
     <form className="shrink-0 border-t border-gray-100 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {error && <p role="alert" className="mb-1 text-xs font-semibold text-red-600">{error} 입력한 내용은 그대로 남아 있어요.</p>}
       <div className="flex items-end gap-2">
-        <textarea rows={1} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="메시지 입력" placeholder={INQUIRY_PLACEHOLDER}
+        <textarea rows={1} disabled={sending} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="메시지 입력" placeholder={INQUIRY_PLACEHOLDER}
           onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={(e) => { if (!composing.current && isChatSendEnter({ key:e.key,shiftKey:e.shiftKey,ctrlKey:e.ctrlKey,altKey:e.altKey,metaKey:e.metaKey,isComposing:e.nativeEvent.isComposing,keyCode:e.nativeEvent.keyCode })) { e.preventDefault(); if (!e.repeat) void send(); } }}
           className="max-h-28 min-h-[40px] min-w-0 flex-1 resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#3182F6]"/>

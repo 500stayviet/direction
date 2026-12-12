@@ -5,8 +5,10 @@ import { subscribeMatchPoolEvents } from "@/lib/matchPoolFreshness";
 import { subscribeAuthChange } from "@/lib/auth";
 import { usePathname } from "next/navigation";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useInquiryRealtimeConnection, useInquiryRealtimeReady, useInquirySignals } from "@/hooks/useInquiryRealtime";
+import { inquiryPollInterval } from "@/lib/inquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
-import { loadUnread } from "@/lib/inquiryClient";
+import { loadUnread, clearPreparedInquiry } from "@/lib/inquiryClient";
 import { setCounterpartNames } from "@/lib/counterpartNames";
 import {
   endListSession,
@@ -72,6 +74,8 @@ function threadIdFromPath(pathname: string): string | null {
  */
 export function InquiryUnreadSync() {
   const userId = useAuthUserId();
+  useInquiryRealtimeConnection(userId);
+  const realtimeReady = useInquiryRealtimeReady(userId);
   const pathname = usePathname();
   const openRef = useRef<string | null>(null);
   openRef.current = threadIdFromPath(pathname);
@@ -147,7 +151,7 @@ export function InquiryUnreadSync() {
   }, [refresh]);
 
   // 인증 세대 변경(로그인/로그아웃): 예약된 통합 갱신은 정리되었으므로 열린 목록이 새 세대로 한 번 다시 조회하게 요청
-  useEffect(() => subscribeAuthChange(() => requestListRefresh()), []);
+  useEffect(() => subscribeAuthChange(() => { clearPreparedInquiry(); requestListRefresh(); }), []);
 
   // 계약완료·삭제·공유 변경 등(내부 변경 신호) — 방의 종료 상태가 바뀔 수 있으므로 목록 캐시 무효화, 열린 목록은 갱신
   useEffect(
@@ -159,7 +163,14 @@ export function InquiryUnreadSync() {
     []
   );
 
-  useVisiblePolling(refresh, UNREAD_POLL_MS, Boolean(userId));
+  useInquirySignals(userId, (batch) => {
+    if (batch.all || batch.signals.some(s => s.kind !== "read")) {
+      invalidateListCache();
+      requestListRefresh();
+    }
+    void refresh();
+  });
+  useVisiblePolling(refresh, inquiryPollInterval(realtimeReady, UNREAD_POLL_MS), Boolean(userId));
 
   return null;
 }

@@ -14,7 +14,9 @@ import {
 } from "@/lib/networkMatchClient";
 import type { NetworkMatchStatus } from "@/hooks/useNetworkMatches";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
-import { prepareInquiry, buildDraftInquiryPath } from "@/lib/inquiryClient";
+import { getAuthEpoch } from "@/lib/auth";
+import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { prepareInquiry, buildDraftInquiryPath, rememberPreparedInquiry } from "@/lib/inquiryClient";
 import { NetworkMatchCompactCard } from "@/components/NetworkMatchCompactCard";
 import { useUnreadMatchSnapshot } from "@/components/InquiryUnreadSync";
 import { unreadForMatch } from "@/lib/inquiryUnread";
@@ -56,6 +58,7 @@ export function useNetworkCardController({
   onOpen?: (publicId: string) => void;
   onExclude: (publicId: string) => void;
 }) {
+  const userId = useAuthUserId();
   const unread = useUnreadMatchSnapshot();
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -134,15 +137,18 @@ export function useNetworkCardController({
     if (inquiring) return; // 처리 중 중복 클릭 방지
     const startKey = keyRef.current;
     setInquiring(true);
+    const epoch = getAuthEpoch();
     const input = { baseKind: kind, baseId, targetPublicId: publicId, filter };
     const res = await prepareInquiry(input);
     // 지난 세션(계정·기준·금액이 바뀜)·이탈 뒤의 응답은 이동·안내하지 않는다
-    if (!mountedRef.current || keyRef.current !== startKey) return;
+    if (!mountedRef.current || keyRef.current !== startKey || epoch !== getAuthEpoch()) return;
     setInquiring(false);
     if (res.ok) {
       onOpen?.(publicId);
       setPreviewId(null);
-      router.push(res.threadId ? `/chat/${res.threadId}` : buildDraftInquiryPath(input));
+      const path = buildDraftInquiryPath(input);
+      if (!res.threadId && userId) rememberPreparedInquiry(userId, epoch, path, res);
+      router.push(res.threadId ? `/chat/${res.threadId}` : path);
       return;
     }
     setPreviewId(null);

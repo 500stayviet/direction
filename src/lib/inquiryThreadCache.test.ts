@@ -114,6 +114,13 @@ describe("inquiryThreadCache", () => {
     assert.equal(c?.olderCursor, null);
     assert.equal(c?.olderKnown, false);
   });
+  it("첫 전송 응답으로 인계한 1개 메시지는 앞 페이지를 모르는 상태로 저장한다", () => {
+    put("first", { messages: seq(5, 5), olderCursor: null, olderKnown: false });
+    const c = getThreadCache("u1", 1, "first", NOW);
+    assert.equal(c?.olderKnown, false);
+    assert.equal(c?.messages.length, 1);
+  });
+
 });
 
 describe("peekThreadCache — 첫 렌더 읽기 전용 스냅샷(8-20-1)", () => {
@@ -249,7 +256,8 @@ describe("채팅방 페이지 계약", () => {
   it("잠정 상태에서는 과거 조회·읽음 조회를 막고, 응답은 시작 세대 기준으로 검증한다", () => {
     assert.match(src, /olderBusy \|\| unconfirmedNow\(\)\) return/);
     assert.match(src, /disabled=\{olderBusy \|\| unconfirmedView\}/);
-    assert.match(src, /readCheckBusy\.current \|\| unconfirmedNow\(\)\) return/);
+    assert.match(src, /if \(!userId \|\| unconfirmedNow\(\)\) return/);
+    assert.match(src, /if \(readCheckBusy\.current\) \{ pendingReadCheck\.current = true; return; \}/);
     assert.equal((src.match(/epoch !== getAuthEpoch\(\)/g) ?? []).length >= 5, true); // 최신·이후·읽음·과거·전송
     assert.match(src, /stateEpoch\.current !== getAuthEpoch\(\)\) return/); // 저장은 확정 세대일 때만
   });
@@ -286,7 +294,7 @@ describe("채팅방 페이지 계약", () => {
     assert.match(eff, /outboxFail\(/);
     assert.doesNotMatch(eff, /setDraft/);
     // 요청 소유권: 이전 요청의 finally·읽음·전송 완료가 새 요청의 잠금을 풀지 못한다
-    assert.match(src, /token === reqSeq\.current\) inFlight\.current = false/);
+    assert.match(src, /token === reqSeq\.current\) \{\s*inFlight\.current = false/);
     assert.match(src, /tok !== readSeq\.current\) return/);
     assert.match(src, /token !== sendSeq\.current\) return/);
   });

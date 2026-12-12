@@ -7,6 +7,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useInquiryRealtimeReady, useInquirySignals } from "@/hooks/useInquiryRealtime";
+import { inquiryPollInterval, inquirySignalForThread } from "@/lib/inquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import {
   AFTER_PAGE_LIMIT,
@@ -39,6 +41,7 @@ import {
   isChatSendEnter,
   loadLatestMessages,
   loadNewerMessages,
+  loadMessageDelta,
   loadOlderMessages,
   loadReadStatuses,
   markReadCheckFailed,
@@ -170,6 +173,9 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   const messagesRef = useRef<InquiryMessage[]>([]);
   messagesRef.current = shownMessages;
   const inFlight = useRef(false);
+  const pendingRefresh = useRef(false);
+  const metadataFresh = useRef(false);
+  const pendingReadCheck = useRef(false);
   const newestRef = useRef<string | null>(null);
   const sendingRef = useRef(false);
   const composingRef = useRef(false);
@@ -196,6 +202,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   useEffect(() => {
     genRef.current += 1;
     inFlight.current = false;
+    pendingRefresh.current = false; metadataFresh.current = false; pendingReadCheck.current = false;
     newestRef.current = null;
     sendingRef.current = false;
     prependSnapshot.current = null;
@@ -281,6 +288,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     readQueueRef.current = null;
     intersecting.current = new Set();
     inFlight.current = false;
+    pendingRefresh.current = false; metadataFresh.current = false; pendingReadCheck.current = false;
     newestRef.current = null;
     sendingRef.current = false;
     prependSnapshot.current = null;
@@ -303,6 +311,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   /** 조회 실패 — 인증·404 는 전부 정리, 일시 오류는 내용을 유지하고 전화만 숨긴다 */
   const fail = useCallback(
     (statusCode: number) => {
+      metadataFresh.current = false;
       if (statusCode === 404) return clearAll("gone");
       if (statusCode === 401) return clearAll("auth");
       setLatestOk(false);
@@ -397,8 +406,10 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   }, [shownMessages, status, threadId, userId, epoch, commitRead]);
 
   /** 최신 페이지(첫 진입) 또는 이후 새 메시지를 끝까지 읽는다. */
-  const refresh = useCallback(async () => {
-    if (!userId || inFlight.current) return;
+  const refresh = useCallback(async (light = false): Promise<void> => {
+    if (!userId) return;
+    if (inFlight.current) { pendingRefresh.current = true; return; }
+    if (!metadataFresh.current) light = false;
     inFlight.current = true;
     const token = (reqSeq.current += 1); // 요청 소유권 — 이전 요청의 finally 가 새 요청의 잠금을 풀지 못하게 한다
     const gen = genRef.current;
@@ -418,6 +429,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         if (gen !== genRef.current || epoch !== getAuthEpoch()) return;
         if (!res.ok) return fail(res.status);
         setThread(res.thread);
+        metadataFresh.current = true;
         const restored = restoredRef.current;
         if (restored) {
           // 복원 후 첫 확인 — 겹칠 때만 병합, 아니면 서버 최신 페이지·실제 커서만 사용(빈틈·가짜 커서 방지)
@@ -444,10 +456,16 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       }
       let cursor: string = newestRef.current;
       for (let i = 0; i < AFTER_PAGE_LIMIT; i += 1) {
-        const res = await loadNewerMessages(threadId, cursor);
+        const res = light ? await loadMessageDelta(threadId, cursor) : await loadNewerMessages(threadId, cursor);
         if (gen !== genRef.current || epoch !== getAuthEpoch()) return;
         if (!res.ok) return fail(res.status);
-        setThread(res.thread);
+        if ("thread" in res) {
+          setThread(res.thread);
+          metadataFresh.current = true;
+        } else {
+          const last = res.messages.at(-1);
+          if (last) setThread(prev => prev ? { ...prev, lastMessage: last, lastMessageAt: last.createdAt } : prev);
+        }
         setMessages((prev) => mergeMessages(prev, res.messages));
         if (res.newestCursor) {
           newestRef.current = res.newestCursor;
@@ -458,7 +476,10 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         if (!res.hasMore) break; // hasMore 면 끝까지 이어서 읽는다
       }
     } finally {
-      if (gen === genRef.current && token === reqSeq.current) inFlight.current = false;
+      if (gen === genRef.current && token === reqSeq.current) {
+        inFlight.current = false;
+        if (pendingRefresh.current) { pendingRefresh.current = false; immediateRead.current = true; void refresh(); }
+      }
     }
   }, [threadId, userId, fail]);
 
@@ -478,6 +499,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     setOlderBusy(false); // 진행 중이던 과거 조회의 busy 를 정리(재시도 가능, 오류 표시는 유지하지 않는다)
     setOlderError(false);
     inFlight.current = false;
+    pendingRefresh.current = false; metadataFresh.current = false; pendingReadCheck.current = false;
     readCheckBusy.current = false;
     newestRef.current = null;
     loadedFor.current = null;
@@ -496,8 +518,9 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   }, [epoch, refresh]);
 
   /** 내 발신 메시지의 상대 읽음 상태 — 아직 확정되지 않은 것만 100개 이하로 묻는다(읽음 확인된 항목은 재조회하지 않음) */
-  const checkReadStatus = useCallback(async () => {
-    if (!userId || readCheckBusy.current || unconfirmedNow()) return; // 서버 최신 확인 전에는 읽음 조회도 하지 않는다
+  const checkReadStatus = useCallback(async (): Promise<void> => {
+    if (!userId || unconfirmedNow()) return;
+    if (readCheckBusy.current) { pendingReadCheck.current = true; return; } // 서버 최신 확인 전에는 읽음 조회도 하지 않는다
     const ids = readCheckIds(messagesRef.current, readViewRef.current);
     if (ids.length === 0) return;
     readCheckBusy.current = true;
@@ -512,10 +535,12 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     if (epoch !== getAuthEpoch()) return; // 인증 세대가 바뀐 뒤의 읽음 응답은 반영하지 않는다
     if (!res.ok) {
       if (res.status === 401 || res.status === 404) return fail(res.status);
+      pendingReadCheck.current = false;
       setReadView((v) => markReadCheckFailed(v)); // 확정된 읽음은 유지, 미확정은 "확인 불가"
       return;
     }
     setReadView((v) => applyReadCheck(v, res.statuses, ids)); // 물은 ID 전체를 시도로 기록 — 다음 배치는 다른 항목부터
+    if (pendingReadCheck.current) { pendingReadCheck.current = false; void checkReadStatus(); }
   }, [threadId, userId, fail, unconfirmedNow]);
 
   // 첫 최신 조회 직후 읽음 확인 1회 — 최근 5초 안에 확인했다면 건너뛴다(기존 5초 주기·100개 순환 유지)
@@ -551,7 +576,20 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     if (Date.now() - lastReadCheckAt.current < THREAD_POLL_MS / 2) return;
     await checkReadStatus();
   }, [refresh, commitRead, checkReadStatus]);
-  useVisiblePolling(pollThread, THREAD_POLL_MS, Boolean(userId) && status !== "gone" && status !== "auth");
+  const realtimeReady = useInquiryRealtimeReady(userId);
+  useInquirySignals(userId, batch => {
+    if (status === "gone" || status === "auth") return;
+    const action = inquirySignalForThread(batch, threadId);
+    if (action === "read") { void checkReadStatus(); return; }
+    if (!action) return;
+    void (async () => {
+      await refresh(action === "message");
+      commitRead();
+      // 읽음·메시지 힌트가 같은 배치에 병합되더라도 읽음 확인을 생략하지 않는다.
+      await checkReadStatus();
+    })();
+  });
+  useVisiblePolling(pollThread, inquiryPollInterval(realtimeReady, THREAD_POLL_MS), Boolean(userId) && status !== "gone" && status !== "auth");
 
   const loadOlder = async () => {
     if (!olderCursor || olderBusy || unconfirmedNow()) return; // 최신 확인 전에는 과거 조회 금지

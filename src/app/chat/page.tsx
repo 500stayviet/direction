@@ -8,6 +8,8 @@ import { Modal } from "@/components/ui/Modal";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useInquiryRealtimeReady } from "@/hooks/useInquiryRealtime";
+import { inquiryPollInterval } from "@/lib/inquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { useUnreadByThread } from "@/components/InquiryUnreadSync";
 import { getAuthEpoch } from "@/lib/auth";
@@ -285,7 +287,8 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
     return () => setListRefreshHandler(null);
   }, [runRefresh]);
 
-  useVisiblePolling(refresh, LIST_POLL_MS, Boolean(userId));
+  const realtimeReady = useInquiryRealtimeReady(userId);
+  useVisiblePolling(refresh, inquiryPollInterval(realtimeReady, LIST_POLL_MS), Boolean(userId));
 
   const loadMore = async () => {
     const cursor = nextCursor;

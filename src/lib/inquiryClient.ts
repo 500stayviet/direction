@@ -241,6 +241,14 @@ export const loadNewerMessages = (threadId: string, after: string) =>
     validMessagePage(r, threadId, "after")
   );
 
+export type MessageDelta = Omit<MessagePage, "thread"> & { threadId: string };
+export function validMessageDelta(r: MessageDelta, threadId: string) {
+  return r.threadId === threadId && Array.isArray(r.messages) && r.messages.every(isMessage) &&
+    typeof r.hasMore === "boolean" && typeof r.newestCursor === "string" && !!r.newestCursor;
+}
+export const loadMessageDelta = (threadId: string, after: string) =>
+  checked(call<MessageDelta>(`${messagesPath(threadId)}?after=${encodeURIComponent(after)}&delta=1`), r => validMessageDelta(r, threadId));
+
 export const sendInquiryMessage = (threadId: string, body: string, clientRequestId: string) =>
   checked(
     call<{ duplicate: boolean; message: InquiryMessage }>(messagesPath(threadId), {
@@ -545,11 +553,22 @@ export function buildDraftInquiryPath(input: InquiryPairInput): string {
   if (f) for (const [key, value] of Object.entries(f)) q.set(key, String(value));
   return `/chat/new?${q.toString()}`;
 }
+// 1회 인계만, 계정/인증 세대/경로 결합 및 10초 만료. 상세 복귀에는 준비 API를 다시 사용한다.
+let preparedHandoff: { userId: string; epoch: number; path: string; value: PreparedInquiry; at: number } | null = null;
+export function rememberPreparedInquiry(userId: string, epoch: number, path: string, value: PreparedInquiry) {
+  preparedHandoff = { userId, epoch, path, value, at: Date.now() };
+}
+export function takePreparedInquiry(userId: string, epoch: number, path: string): PreparedInquiry | null {
+  const saved = preparedHandoff;
+  preparedHandoff = null;
+  return saved && saved.userId === userId && saved.epoch === epoch && saved.path === path && Date.now() - saved.at <= 10_000 ? saved.value : null;
+}
+export function clearPreparedInquiry() { preparedHandoff = null; }
 export function createInquiry(input: InquiryPairInput & { message: string; clientRequestId: string }) {
   return checked(call<{ created: boolean; thread: InquiryThread; message: InquiryMessage }>("/api/property-inquiries", {
     method: "POST",
     body: { ...inquiryPairBody(input), message: input.message, clientRequestId: input.clientRequestId },
-  }), (r) => isThread(r.thread) && isMessage(r.message) && r.message.mine);
+  }), (r) => isThread(r.thread) && isMessage(r.message) && r.message.mine && r.message.body === input.message.trim());
 }
 
 // ---------------------------------------------------------------------------
