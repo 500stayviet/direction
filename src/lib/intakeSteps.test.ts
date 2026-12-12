@@ -9,6 +9,8 @@ import {
   parseIntakeStepChain,
   firstIncompleteGuideIndex,
   flagsStepComplete,
+  firstUnansweredTalkKey,
+  missingTalkFlagLabels,
   guideStepComplete,
   splitIntakeStepCancel,
   talkDasiIsHyphen,
@@ -86,6 +88,29 @@ describe("intakeSteps", () => {
       "money",
       "location",
     ]);
+  });
+
+  it("고객·매물 거래종류 예시는 실제 선택 항목인 매매, 전세, 월세와 같다", () => {
+    for (const kind of ["customer", "property"] as const) {
+      assert.equal(
+        talkGuideSteps(kind).find((line) => line.key === "dealType")?.example,
+        "매매, 전세, 월세"
+      );
+    }
+  });
+
+  it("고객·매물 날짜 예시는 단일일과 기간을 모두 안내하고 실제로 인식한다", () => {
+    const today = new Date(2026, 11, 12);
+    for (const kind of ["customer", "property"] as const) {
+      assert.equal(talkGuideSteps(kind).find((l) => l.key === "dates")?.example,
+        "1월 5일 또는 1월 5일부터 1월 10일까지");
+      const single = parseIntakeStep("1월 5일", "dates", kind, {}, today);
+      assert.equal(single.partial.moveInFrom, "2027-01-05");
+      assert.equal(single.partial.moveInTo, "2027-01-05");
+      const range = parseIntakeStep("1월 5일부터 1월 10일까지", "dates", kind, {}, today);
+      assert.equal(range.partial.moveInFrom, "2027-01-05");
+      assert.equal(range.partial.moveInTo, "2027-01-10");
+    }
   });
 
   it("마이크 칸별 정규화 모드를 고른다", () => {
@@ -347,6 +372,63 @@ describe("intakeSteps", () => {
     );
   });
 
+  it("고객 조건: 대출과 엘베를 한 발화에서 각각의 행에 넣고 미입력 주차를 유지한다", () => {
+    const steps = { roomType: { roomType: "아파트" as const }, dealType: { dealType: "월세" as const } };
+    const index = talkGuideSteps("customer", "아파트", "월세").findIndex(l => l.key === "flags");
+    for (const text of ["대출필요 엘베필요", "엘리베이터 필요 대출 필요"]) {
+      const chain = parseIntakeStepChain(text, index, "customer", steps);
+      const flags = chain.commits.find(c => c.key === "flags");
+      const elevator = chain.commits.find(c => c.key === "elevator");
+      assert.equal(flags?.partial.loan, "유");
+      assert.equal(flags?.partial.parking, undefined);
+      assert.equal(flags?.partial.elevator, undefined);
+      assert.equal(flags?.display, "대출필요");
+      assert.equal(elevator?.partial.elevator, "유");
+      assert.equal(elevator?.display, "엘리베이터 필요");
+      assert.equal(chain.nextIndex, index);
+    }
+    const previouslyEntered = { ...steps, flags: { loan: "유" as const } };
+    const elevatorOnly = parseIntakeStepChain("엘베 필요", index, "customer", previouslyEntered);
+    assert.equal(elevatorOnly.commits[0]?.key, "elevator");
+    assert.equal(elevatorOnly.commits[0]?.display, "엘리베이터 필요");
+    assert.equal(talkGuideSteps("customer").find(l=>l.key === "elevator")?.example, "엘리베이터 필요");
+  });
+
+  it("미답 우선: 이미 답한 엘리베이터 대신 주차를 먼저, 매매 주거 매물은 옵션을 먼저 묻는다", () => {
+    const customerRows = {
+      roomType: { partial: { roomType: "아파트" as const }, display: "아파트" },
+      dealType: { partial: { dealType: "월세" as const }, display: "월세" },
+      money: { partial: { deposit: 1000, monthlyRent: 50 }, display: "1000/50" },
+      flags: { partial: { loan: "유" as const, insurance: "유" as const }, display: "대출필요 - 보증보험필요" },
+      elevator: { partial: { elevator: "유" as const }, display: "엘리베이터 필요" },
+    };
+    assert.equal(firstUnansweredTalkKey("customer", ["flags", "elevator"], customerRows, true), "flags");
+    assert.deepEqual(missingTalkFlagLabels(customerRows.flags.partial, "월세", "아파트", "customer", 1000), ["주차"]);
+    assert.deepEqual(missingTalkFlagLabels(customerRows.flags.partial, "매매", "아파트", "customer"), []);
+    const propertyRows = { ...customerRows,
+      dealType: { partial: { dealType: "매매" as const }, display: "매매" },
+    };
+    assert.deepEqual(missingTalkFlagLabels(propertyRows.flags.partial, "매매", "아파트", "property"), []);
+    assert.equal(firstUnansweredTalkKey("property", ["flags", "options"], propertyRows, true), "options");
+    assert.equal(firstUnansweredTalkKey("property", ["flags", "options"], {
+      ...propertyRows, options: { partial: { options: [], optionsNone: true }, display: "옵션 없음" }
+    }, true), undefined);
+    const saleFlags = parseIntakeStep("대출 필요 주차 불필요", "flags", "customer", { roomType: "아파트", dealType: "매매" });
+    assert.equal(saleFlags.partial.parking, undefined);
+    assert.ok(talkGuideSteps("property", "아파트", "매매").some(l => l.key === "options"));
+  });
+
+  it("추가내용 명칭과 매매 고객 예시: 애완동물은 예시에서만 생략하고 구 메모 입력은 유지한다", () => {
+    const sale = talkGuideSteps("customer", "아파트", "매매").find(l=>l.key === "notes");
+    const rent = talkGuideSteps("customer", "아파트", "월세").find(l=>l.key === "notes");
+    assert.equal(sale?.name, "추가내용");
+    assert.ok(!sale?.example?.includes("애완동물"));
+    assert.ok(rent?.example?.includes("애완동물"));
+    for (const text of ["메모: 남향", "추가내용: 남향", "추가 내용: 남향"]) {
+      assert.equal(parseIntakeStep(text, "notes", "customer").partial.notes, "남향");
+    }
+  });
+
   it("flags는 순서 상관없이 한 발화에서 여러 항목을 채운다", () => {
     const step = parseIntakeStep("주차 유 대출 무 보증 유", "flags", "property");
     assert.equal(step.ok, true);
@@ -427,7 +509,7 @@ describe("intakeSteps", () => {
     assert.equal(chain.commits[0]?.partial.parking, undefined);
     assert.equal(chain.commits[1]?.key, "elevator");
     assert.equal(chain.commits[1]?.partial.elevator, "무");
-    assert.match(chain.commits[1]?.display ?? "", /엘베무/);
+    assert.match(chain.commits[1]?.display ?? "", /엘리베이터 무/);
   });
 
   it("flags remainder는 채운 항목만 순서와 상관없이 소비한다", () => {
@@ -453,7 +535,9 @@ describe("intakeSteps", () => {
   it("거래종류·거래가액 예시는 선택·금액에 맞춰 하나만 보여 준다", () => {
     assert.equal(moneyStepExample("월세"), "보증금 1억 · 월세 50");
     assert.equal(moneyStepExample("전세"), "보증금 1억");
-    assert.equal(moneyStepExample("매매"), "매매 3억 5천");
+    assert.equal(moneyStepExample("매매"), "매매가 3억 5천");
+    const sale = parseIntakeStep(moneyStepExample("매매"), "money", "customer", { dealType: "매매" });
+    assert.equal(sale.partial.deposit, 35000);
     assert.equal(dealTypeStepExample(undefined), "매매, 전세, 월세");
     assert.equal(dealTypeStepExample("전세"), "전세");
     assert.equal(inferDealTypeFromMoney({ monthlyRent: 50, options: [] }), "월세");
@@ -820,7 +904,7 @@ describe("intakeSteps", () => {
 
     assert.equal(
       INTAKE_GUIDE_STEPS.property.find((l) => l.key === "dates")?.example,
-      "oo월 oo일    에서    oo월 oo일 까지"
+      "1월 5일 또는 1월 5일부터 1월 10일까지"
     );
     assert.equal(
       datesStepNeedsHold(lone.commits[0]?.partial),
@@ -922,7 +1006,7 @@ describe("intakeSteps", () => {
 
     const elevLine = INTAKE_GUIDE_STEPS.property.find((l) => l.key === "elevator");
     assert.equal(elevLine?.nameHint, "(유/무)");
-    assert.equal(elevLine?.example, "엘베 유");
+    assert.equal(elevLine?.example, "엘리베이터 유");
 
     const locationIndex = INTAKE_GUIDE_STEPS.property.findIndex(
       (line) => line.key === "location"
@@ -2110,6 +2194,17 @@ describe("12-b 고객 대화 금액·평형", () => {
       assert.equal(chain.commits[0]?.key, "usableArea");
       assert.equal(chain.commits[0]?.partial.usableArea, want);
     });
+  }
+  for (const kind of ["customer", "property"] as const) {
+    for (const [text, want] of [["25", 25], ["25.", 25], ["25.5", 25.5], ["이십오", 25], ["이십 오", 25], ["스물다섯", 25], ["이십오평", 25], ["25요", 25], ["백이십", 120]] as const) {
+      it(`${kind} 평형 칸 단독 "${text}" → ${want}평`, () => {
+        const index = talkGuideSteps(kind, "아파트", "월세").findIndex((line) => line.key === "usableArea");
+        const result = parseIntakeStepChain(text, index, kind, typed, today);
+        assert.equal(result.commits[0]?.key, "usableArea");
+        assert.equal(result.commits[0]?.partial.usableArea, want);
+        assert.equal(result.commits.length, 1);
+      });
+    }
   }
   it("82㎡는 기존처럼 평으로 환산", () => {
     const chain = parseIntakeStepChain("82㎡", areaIdx(), "customer", typed, today);

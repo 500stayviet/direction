@@ -241,7 +241,7 @@ function buildPropertyFields(
 
   push(
     fields,
-    "메모",
+    "추가내용",
     options?.includeDoorPasswords
       ? str(p.notes) || undefined
       : notesWithDoorPasswords(p) || undefined
@@ -324,7 +324,7 @@ export function buildAdminCustomerDetail(args: {
     push(fields, "엘리베이터", customerNeedLabel(c.elevatorNeeded));
   }
 
-  push(fields, "메모", str(c.notes) || undefined);
+  push(fields, "추가내용", str(c.notes) || undefined);
   push(fields, "팀공유", c.workspaceShared ? "유" : "무");
   if (c.contractCompleted) push(fields, "계약완료", "유");
 

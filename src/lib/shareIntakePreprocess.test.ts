@@ -96,10 +96,12 @@ describe("property share intake preprocess", () => {
       username: "agent",
     });
     assert.equal(isPropertyShareText(share), true);
+    assert.match(share, /추가내용: 테스트 메모/);
     const pre = preprocessPropertyShareText(share);
     assert.ok(pre);
     const parsed = parseIntakeText(pre!, "property");
     assert.equal(parsed.roomType, "원룸");
     assert.equal(parsed.dealType, "전세");
+    assert.match(parsed.notes, /테스트 메모/);
   });
 });

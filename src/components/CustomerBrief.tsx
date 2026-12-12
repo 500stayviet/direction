@@ -355,7 +355,7 @@ export function CustomerBrief({
         </div>
 
         <div className="rounded-xl bg-[#F8FAFC] px-3 py-1.5">
-          <p className="text-[12px] font-bold text-gray-400">메모</p>
+          <p className="text-[12px] font-bold text-gray-400">추가내용</p>
           <p className="mt-0.5 whitespace-pre-wrap break-words text-[14px] font-medium leading-relaxed text-gray-800">
             {customer.notes?.trim() || "-"}
           </p>
@@ -518,7 +518,7 @@ export function CustomerBrief({
 
           {!matchPartnerPreview ? (
             <div className="rounded-2xl bg-[#F9FAFB] px-3.5 py-3">
-              <p className="text-[12px] font-bold text-gray-400">메모</p>
+              <p className="text-[12px] font-bold text-gray-400">추가내용</p>
               <p className="mt-1 whitespace-pre-wrap text-[14px] font-medium leading-relaxed text-gray-800">
                 {customer.notes?.trim() || "-"}
               </p>

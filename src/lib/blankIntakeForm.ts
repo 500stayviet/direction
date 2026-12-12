@@ -40,7 +40,7 @@ const CUSTOMER_BLANK_LABELS = [
   "전세보증보험 (예: 필요 / 불필요)",
   "주차 (예: 필요 / 불필요 · 월세·전세만)",
   "엘리베이터 (예: 필요 / 불필요)",
-  "추가 희망사항 (예: 희망층)",
+  "추가내용 (예: 희망층)",
 ] as const;
 
 const PROPERTY_BLANK_LABELS = [
@@ -61,7 +61,7 @@ const PROPERTY_BLANK_LABELS = [
   "전세보증보험 (예: 유 / 무)",
   "주차 (예: 유 / 무)",
   "엘리베이터 (예: 유 / 무)",
-  "메모 (예: 남향 저층)",
+  "추가내용 (예: 남향 저층)",
 ] as const;
 
 export function buildCustomerBlankFormText(agent: Agent): string {
@@ -82,7 +82,7 @@ export function isCustomerBlankFormText(raw: string): boolean {
     /거래가액/,
     /선호지역/,
     /입주희망일/,
-    /추가\s*희망사항/,
+    /추가\s*(?:희망사항|내용)/,
   ].filter((re) => re.test(raw)).length;
   return labelHits >= 5;
 }
@@ -155,7 +155,7 @@ function mapBlankLabel(label: string): BlankFieldKey | null {
   if (/^(전세보증보험|보증보험|보증)$/.test(key)) return "insurance";
   if (/^주차$/.test(key)) return "parking";
   if (/^(엘리베이터|엘)$/.test(key)) return "elevator";
-  if (/^(추가희망사항|희망사항|메모|내용|비고)$/.test(key)) return "notes";
+  if (/^(추가내용|추가희망사항|희망사항|메모|내용|비고)$/.test(key)) return "notes";
   return null;
 }
 

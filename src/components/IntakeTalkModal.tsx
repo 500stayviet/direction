@@ -13,6 +13,8 @@ import {
   allGuideStepsComplete,
   buildIntakeFromSteps,
   flagsStepComplete,
+  missingTalkFlagLabels,
+  firstUnansweredTalkKey,
   talkInsuranceDepositOf,
   flagsGuideCopy,
   formatFlagsValueLine,
@@ -571,9 +573,10 @@ export function IntakeTalkModal({
           const cards = customerTalkCards(stepPartialsFromRecords(nextSteps));
           const card = cards.find((c) => c.voiceKeys.includes(anchorKey));
           const after = card
-            ? card.voiceKeys
+            ? firstUnansweredTalkKey(kind, card.voiceKeys, nextSteps, true) ??
+              card.voiceKeys
                 .slice(card.voiceKeys.indexOf(anchorKey) + 1)
-                .find((k) => !talkCardRecognitionDone(kind, k, nextSteps))
+                .find((k) => !guideStepComplete(k, nextSteps[k], nextSteps, kind))
             : undefined;
           if (after && !settlingRef.current) {
             const nextGuide = talkGuideSteps(kind, resolvedRoom, resolvedDeal);
@@ -1305,9 +1308,9 @@ export function IntakeTalkModal({
     startFreshRef.current = startFreshRecognition;
   }, [startFreshRecognition]);
 
-  const startListening = () => {
+  const startListening = (preserveCurrent = false) => {
     const key = guide[activeIndexRef.current]?.key;
-    if (key) clearStep(key);
+    if (key && !preserveCurrent) clearStep(key);
     setError("");
     setShowTalkEnded(false);
     setShowSilenceStop(false);
@@ -1446,7 +1449,12 @@ export function IntakeTalkModal({
   const handlePrimary = () => {
     if (waitForNext) {
       if (listeningRef.current) settleTake();
-      else startListening();
+      else {
+        const key = guide[activeIndexRef.current]?.key;
+        // 미완료 조건은 이미 답한 대출 등을 지우지 않고 주차 등 남은 항목만 이어서 받는다.
+        const preserve = key === "flags" && !guideStepComplete(key, stepsRef.current[key], stepsRef.current, kind);
+        startListening(preserve);
+      }
       return;
     }
     if (primaryKind === "finish") {
@@ -1520,32 +1528,34 @@ export function IntakeTalkModal({
 
   const goNextCard = () => {
     settleTake();
+    // 사용자가 직접 다음을 눌렀을 때에만 아직 입력하지 않은 목적지에서 마이크를 이어 켠다.
+    const moveTo = (key: IntakeStepKey, autoListen: boolean) => {
+      const idx = guide.findIndex((line) => line.key === key);
+      if (idx < 0) return;
+      activeIndexRef.current = idx;
+      activeKeyRef.current = key;
+      setActiveIndex(idx);
+      if (autoListen && speechSupported && autoOkRef.current &&
+          !guideStepComplete(key, stepsRef.current[key], stepsRef.current, kind)) {
+        autoStartingRef.current = true;
+        startListening(true);
+      }
+    };
     if (talkCards && activeCard) {
       // 직접 입력과 같은 필수 누락 판정(9-a)으로 막는다 — 고객명·엘리베이터·지목·메모 같은 선택 항목은 비워도 된다
       const partials = stepPartialsFromRecords(stepsRef.current);
       const blocked = customerTalkFirstBlockedCard(partials, activeCard.id);
       if (blocked) {
-        if (blocked.id !== activeCard.id) {
-          // 일반 유형으로 돌아와 앞 카드(거래종류)가 비었으면 그 카드로 돌아간다
-          const bKey = blocked.voiceKeys[0];
-          const bIdx = bKey ? guide.findIndex((l) => l.key === bKey) : -1;
-          if (bIdx >= 0) {
-            activeIndexRef.current = bIdx;
-            activeKeyRef.current = bKey;
-            setActiveIndex(bIdx);
-          }
-        }
+        const bKey = firstUnansweredTalkKey(kind, blocked.voiceKeys, stepsRef.current, true) ?? blocked.voiceKeys[0];
+        if (bKey) moveTo(bKey, true);
         setCardNotice("이 항목을 모두 입력해야 다음으로 넘어갈 수 있어요.");
         return;
       }
       const next = talkCards[activeCardIndex + 1];
       if (!next) return;
-      const firstKey = next?.voiceKeys[0];
-      const found = firstKey ? guide.findIndex((l) => l.key === firstKey) : -1;
-      const idx = found >= 0 ? found : 0;
-      activeIndexRef.current = idx;
-      activeKeyRef.current = firstKey;
-      setActiveIndex(idx);
+      const nextKey = firstUnansweredTalkKey(kind, next.voiceKeys, stepsRef.current);
+      const firstKey = nextKey ?? next.voiceKeys[0];
+      if (firstKey) moveTo(firstKey, Boolean(nextKey));
       return;
     }
     const key = guide[activeIndexRef.current]?.key;
@@ -1560,10 +1570,21 @@ export function IntakeTalkModal({
         return;
       }
     }
+    if (kind === "property" && key && (key === "flags" || key === "elevator" || key === "options")) {
+      const conditionKeys = guide.filter((l) => l.key === "flags" || l.key === "elevator" || l.key === "options").map((l) => l.key);
+      const missing = firstUnansweredTalkKey(kind, conditionKeys, stepsRef.current, true);
+      if (missing) {
+        moveTo(missing, true);
+        return;
+      }
+      // 이미 입력된 조건(엘리베이터 등)은 다시 묻지 않고 다음 그룹으로 이동한다.
+      const afterGroup = guide[guide.findIndex(l => l.key === conditionKeys.at(-1)) + 1]?.key;
+      if (afterGroup) moveTo(afterGroup, true);
+      return;
+    }
     if (activeIndexRef.current >= guide.length - 1) return;
-    const next = activeIndexRef.current + 1;
-    activeIndexRef.current = next;
-    setActiveIndex(next);
+    const next = guide[activeIndexRef.current + 1]?.key;
+    if (next) moveTo(next, true);
   };
 
   const handleApply = () => {
@@ -1630,7 +1651,7 @@ export function IntakeTalkModal({
         cardMode
           ? "inline-flex min-h-[52px] box-border w-full items-center justify-center gap-1 rounded-2xl px-2"
           : "inline-flex h-11 box-border w-full items-center justify-center gap-1 rounded-2xl px-3",
-        cardMode ? "text-[15px] font-bold leading-none" : "text-[13px] font-semibold leading-none",
+        cardMode ? "text-[15px] font-bold leading-none whitespace-nowrap" : "text-[13px] font-semibold leading-none whitespace-nowrap",
         cardMode
           ? "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1"
           : "",
@@ -1735,7 +1756,7 @@ export function IntakeTalkModal({
           {waitForNext ? (
             <div
               className={[
-                "grid grid-cols-3 items-stretch",
+                "grid grid-cols-[minmax(44px,1fr)_minmax(120px,1.7fr)_minmax(44px,1fr)] items-stretch",
                 cardMode ? "gap-2" : "gap-1.5",
               ].join(" ")}
             >
@@ -1786,7 +1807,7 @@ export function IntakeTalkModal({
               )}
             </div>
           ) : talkStarted ? (
-            <div className="grid grid-cols-3 items-stretch gap-1.5">
+            <div className="grid grid-cols-[minmax(44px,1fr)_minmax(120px,1.7fr)_minmax(44px,1fr)] items-stretch gap-1.5">
               <button
                 type="button"
                 disabled={activeIndex === 0}
@@ -1853,11 +1874,25 @@ export function IntakeTalkModal({
         title="대화로 입력"
         description={
           <>
-            순서대로 대화로 입력 또는 항목을 선택하여 입력하세요.
-            <span className="mt-0.5 block text-[12px] font-medium leading-snug text-orange-400">
-              수정 팁: 항목을 선택하면 입력된 내용은 초기화되어 대화를
-              이어서 입력하시면 됩니다.
-            </span>
+            {waitForNext ? (
+              <>
+                순서대로 말한 뒤 입력된 내용을 확인하세요.
+                <span className="mt-0.5 block text-[12px] font-medium leading-snug text-orange-400">
+                  {cardMode
+                    ? "수정할 항목은 눌러 다시 말하고, 맞으면"
+                    : "수정할 내용은 ‘다시 말하기’, 맞으면"}{" "}
+                  {isLastCard ? "‘입력 내용 확인’" : "‘다음’"}을 누르세요.
+                </span>
+              </>
+            ) : (
+              <>
+                순서대로 대화로 입력 또는 항목을 선택하여 입력하세요.
+                <span className="mt-0.5 block text-[12px] font-medium leading-snug text-orange-400">
+                  수정 팁: 항목을 선택하면 입력된 내용은 초기화되어 대화를
+                  이어서 입력하시면 됩니다.
+                </span>
+              </>
+            )}
           </>
         }
         dense
@@ -1927,7 +1962,8 @@ export function IntakeTalkModal({
                           row?.display ||
                           ""
                         : row?.display || "";
-                      const live = isActive
+                      // 조건 행에는 여러 항목이 섞인 음성 원문 대신 정리된 확정값만 표시한다.
+                      const live = isActive && k !== "flags" && k !== "elevator"
                         ? k === "notes"
                           ? notesPreview.trim()
                           : k === "roomBath" && roomBathLivePreview
@@ -1935,21 +1971,31 @@ export function IntakeTalkModal({
                             : composedLive.trim()
                         : "";
                       const shown = live || saved;
+                      const missingFlags = isFlags && saved
+                        ? missingTalkFlagLabels(row?.partial, cardDeal, cardRoom, kind, cardInsDeposit)
+                        : [];
+                      const canSelect = speechSupported && (!isActive || Boolean(saved));
+                      const selectRow = () => {
+                        if (!canSelect) return;
+                        const gi = guide.findIndex((l) => l.key === k);
+                        if (gi < 0) return;
+                        if (listeningRef.current) settleTake();
+                        activeKeyRef.current = k;
+                        selectGuideRow(gi);
+                      };
                       return (
                         <li
                           key={k}
                           data-testid={`intake-talk-row-${k}`}
                           aria-current={isActive ? "step" : undefined}
-                          role={!isActive && speechSupported ? "button" : undefined}
-                          tabIndex={!isActive && speechSupported ? 0 : undefined}
-                          onClick={() => {
-                            // 같은 카드의 다른 하위 항목을 골라 그 값만 다시 말한다
-                            if (isActive || !speechSupported) return;
-                            const gi = guide.findIndex((l) => l.key === k);
-                            if (gi < 0) return;
-                            if (listeningRef.current) settleTake();
-                            activeKeyRef.current = k;
-                            selectGuideRow(gi);
+                          role={canSelect ? "button" : undefined}
+                          tabIndex={canSelect ? 0 : undefined}
+                          onClick={selectRow}
+                          onKeyDown={(event) => {
+                            if (canSelect && (event.key === "Enter" || event.key === " ")) {
+                              event.preventDefault();
+                              selectRow();
+                            }
                           }}
                           className={[
                             "rounded-xl px-3 py-2",
@@ -1984,6 +2030,11 @@ export function IntakeTalkModal({
                                   ? `예) ${example}`
                                   : "")}
                           </p>
+                          {missingFlags.length > 0 ? (
+                            <p className="mt-0.5 text-[12px] font-semibold text-orange-500">
+                              미입력: {missingFlags.join(", ")}
+                            </p>
+                          ) : null}
                         </li>
                       );
                     })}
@@ -2026,12 +2077,17 @@ export function IntakeTalkModal({
                 ""
               : row?.display || "";
             const live =
-              line.key === "notes"
+              line.key === "flags" || line.key === "elevator"
+                ? ""
+                : line.key === "notes"
                 ? notesPreview.trim()
                 : line.key === "roomBath" && roomBathLivePreview
                   ? roomBathLivePreview
                   : composedLive.trim();
             const shown = live || saved;
+            const missingFlags = isFlags && saved
+              ? missingTalkFlagLabels(row?.partial, deal, room, kind, talkInsuranceDepositOf(steps.money?.partial))
+              : [];
             return (
               <div
                 className="flex min-h-[200px] flex-col gap-3 rounded-2xl bg-gray-50 px-4 py-5"
@@ -2060,6 +2116,11 @@ export function IntakeTalkModal({
                 >
                   {shown || "마이크 버튼을 눌러 말해 주세요."}
                 </p>
+                {missingFlags.length > 0 ? (
+                  <p className="text-[12px] font-semibold text-orange-500">
+                    미입력: {missingFlags.join(", ")}
+                  </p>
+                ) : null}
               </div>
             );
           })()

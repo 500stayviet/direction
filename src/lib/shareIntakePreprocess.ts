@@ -149,7 +149,7 @@ function parseSharePropertyBlock(block: string): SharePropertyFields {
       fields.options = value;
       continue;
     }
-    if (key === "메모") {
+    if (key === "메모" || key === "추가내용") {
       memoParts.push(value);
       continue;
     }

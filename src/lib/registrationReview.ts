@@ -175,7 +175,7 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
       fields: conditions.filter((c) => c.required).map((c) => c.id),
     });
   }
-  steps.push({ id: "memo", title: "메모를 남기시겠어요?", fields: [] });
+  steps.push({ id: "memo", title: "추가내용을 남기시겠어요?", fields: [] });
   return steps;
 }
 
@@ -297,7 +297,7 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       value: yesNo("", draft.elevatorNeeded).trim(),
       fieldKeys: [],
     },
-    { key: "notes", label: "메모", stepId: "memo", value: draft.notes.trim(), fieldKeys: [] }
+    { key: "notes", label: "추가내용", stepId: "memo", value: draft.notes.trim(), fieldKeys: [] }
   );
   const landOrBuilding = draft.roomType === "토지" || draft.roomType === "건물";
   return withApplicableConditionRows(
@@ -463,7 +463,7 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
   if (building) {
     steps.push({ id: "buildingInfo", title: "건물 정보를 입력해 주세요", fields: [] });
   }
-  steps.push({ id: "memo", title: "메모를 남기시겠어요?", fields: [] });
+  steps.push({ id: "memo", title: "추가내용을 남기시겠어요?", fields: [] });
   return steps;
 }
 
@@ -621,7 +621,7 @@ export function propertyReviewRows(
       fieldKeys: ["options"],
     },
     { key: "buildingInfo", label: "건물 정보", stepId: "buildingInfo", value: buildingInfoSummary(property), fieldKeys: [] },
-    { key: "notes", label: "메모", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] }
+    { key: "notes", label: "추가내용", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] }
   );
   const fixedDeal = isLandType(property.roomType) || building;
   return withApplicableConditionRows(

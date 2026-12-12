@@ -148,14 +148,14 @@ const ROOM_BATH_LINE: IntakeStepLine = {
 const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
   { key: "name", name: "고객명 또는 명칭", example: "홍길동" },
   { key: "phone", name: "전화번호", example: "010-1234-5678" },
-  { key: "dealType", name: "거래종류", example: "매매가, 전세가, 월세" },
+  { key: "dealType", name: "거래종류", example: DEAL_TYPE_EXAMPLE },
   { key: "roomType", name: "매물유형", example: ROOM_TYPE_EXAMPLE },
-  { key: "money", name: "거래가액", example: "보증금 1억 · 월세 50 · 매매 3억 5천" },
+  { key: "money", name: "거래가액", example: "보증금 1억 · 월세 50 · 매매가 3억 5천" },
   { key: "location", name: "선호지역", example: "강동구 oo동" },
   {
     key: "dates",
     name: "입주희망일",
-    example: "oo월 oo일    에서    oo월 oo일 까지",
+    example: "1월 5일 또는 1월 5일부터 1월 10일까지",
   },
   {
     key: "flags",
@@ -167,15 +167,15 @@ const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
     key: "elevator",
     name: "엘리베이터",
     nameHint: "(필요/불필요)",
-    example: "엘베 필요",
+    example: "엘리베이터 필요",
   },
-  { key: "notes", name: "메모", example: "남향 저층" },
+  { key: "notes", name: "추가내용", example: "남향 저층" },
 ];
 
 const PROPERTY_GUIDE_BASE: IntakeStepLine[] = [
   { key: "roomType", name: "매물유형", example: ROOM_TYPE_EXAMPLE },
   { key: "dealType", name: "거래종류", example: DEAL_TYPE_EXAMPLE },
-  { key: "money", name: "거래가액", example: "보증금 1억 · 월세 50 · 매매 3억 5천" },
+  { key: "money", name: "거래가액", example: "보증금 1억 · 월세 50 · 매매가 3억 5천" },
   { key: "location", name: "주소지", example: "강동구 성내동 111-1" },
   {
     key: "restAddress",
@@ -185,7 +185,7 @@ const PROPERTY_GUIDE_BASE: IntakeStepLine[] = [
   {
     key: "dates",
     name: "임대희망일",
-    example: "oo월 oo일    에서    oo월 oo일 까지",
+    example: "1월 5일 또는 1월 5일부터 1월 10일까지",
   },
   {
     key: "flags",
@@ -197,7 +197,7 @@ const PROPERTY_GUIDE_BASE: IntakeStepLine[] = [
     key: "elevator",
     name: "엘리베이터",
     nameHint: "(유/무)",
-    example: "엘베 유",
+    example: "엘리베이터 유",
   },
   {
     key: "options",
@@ -215,7 +215,7 @@ const PROPERTY_GUIDE_BASE: IntakeStepLine[] = [
     name: "임대인 전화번호",
     example: "010-9876-5432",
   },
-  { key: "notes", name: "메모", example: "관리비. 남향. 저층 등" },
+  { key: "notes", name: "추가내용", example: "관리비. 남향. 저층 등" },
 ];
 
 const BUILDING_KIND_LINE: IntakeStepLine = {
@@ -239,7 +239,7 @@ const LAND_AREA_LINE: IntakeStepLine = {
 const USABLE_AREA_LINE: IntakeStepLine = {
   key: "usableArea",
   name: "평형",
-  example: "25평",
+  example: "25 또는 25평",
 };
 
 function talkNotesExample(
@@ -647,6 +647,22 @@ export function flagsStepComplete(
   return fields.every((field) => partial[field]);
 }
 
+/** 적용되는 조건 중 아직 답하지 않은 항목 이름만 표시한다. */
+export function missingTalkFlagLabels(
+  partial: Partial<IntakeParseResult> | undefined,
+  dealType: IntakeParseResult["dealType"] | undefined,
+  roomType: IntakeParseResult["roomType"] | undefined,
+  kind: IntakeKind,
+  deposit?: number
+): string[] {
+  const labels: Partial<Record<IntakeYesNoField, string>> = {
+    loan: "대출", insurance: "보증보험", parking: "주차",
+  };
+  return flagFieldsForContext(dealType, roomType, kind, deposit)
+    .filter((field) => !partial?.[field])
+    .map((field) => labels[field] ?? field);
+}
+
 export function elevatorStepComplete(
   partial: Partial<IntakeParseResult> | undefined
 ): boolean {
@@ -679,7 +695,7 @@ export type IntakeGuideStepRow = {
 };
 
 export function stripTalkNotesPrefix(text: string): string {
-  return text.replace(/^메모\s*[:：.]?\s*/, "").trim();
+  return text.replace(/^(?:메모|추가\s*내용)\s*[:：.]?\s*/, "").trim();
 }
 
 /** 월세는 보증금+월세, 그 외는 금액 하나면 됨 */
@@ -703,9 +719,9 @@ export function moneyStepExample(
   dealType?: IntakeParseResult["dealType"]
 ): string {
   if (dealType === "월세") return "보증금 1억 · 월세 50";
-  if (dealType === "매매") return "매매 3억 5천";
+  if (dealType === "매매") return "매매가 3억 5천";
   if (dealType === "전세") return "보증금 1억";
-  return "보증금 1억 · 월세 50 · 매매 3억 5천";
+  return "보증금 1억 · 월세 50 · 매매가 3억 5천";
 }
 
 /** 거래가액이 먼저 오면 금액으로 거래종류를 짐작한다 */
@@ -824,6 +840,18 @@ export function talkCardLeaveCheck(
   return { ok: false, message: "이 항목을 모두 입력해야 다음으로 넘어갈 수 있어요." };
 }
 
+/** 적용되는 질문만 대상으로 필수 미입력을 먼저, 그 뒤 선택 미입력을 찾는다. */
+export function firstUnansweredTalkKey(
+  kind: IntakeKind,
+  keys: readonly IntakeStepKey[],
+  steps: Partial<Record<IntakeStepKey, IntakeGuideStepRow>>,
+  requiredOnly = false
+): IntakeStepKey | undefined {
+  const required = keys.find((key) => !talkCardLeaveCheck(kind, key, steps).ok);
+  return required ?? (requiredOnly ? undefined :
+    keys.find((key) => !guideStepComplete(key, steps[key], steps, kind)));
+}
+
 /**
  * 현재 카드에 필요한 값이 모두 인식·확정돼 음성 인식을 멈춰도 되는지.
  * 일부 값만 들어온 금액·방/화장실·조건과, 말이 이어질 수 있는 자유 응답·여러 선호지역은 false.
@@ -919,7 +947,7 @@ function formatElevatorValueLine(
     kind === "customer"
       ? formatCustomerTalkFlagValue(partial.elevator)
       : partial.elevator;
-  return `엘베${label}`;
+  return `엘리베이터 ${label}`;
 }
 
 function mergeFlagsFromText(
@@ -1100,12 +1128,12 @@ const NEXT_AFTER_LOCATION =
   /^(?:매매(?:가)?|전세(?:가)?|보증금|월세|거래\s*가액|금\s*액|대출|주차|엘베|엘리베이터|바로\s*입주|즉시|공실|빈방|공가|비어|(?:\d+(?:\.\d+)?\s*(?:억|만))|(?:\d+\s*\/\s*\d+)|\d+\s*월)/;
 
 const NEXT_AFTER_MONEY =
-  /^(?:바로\s*입주|즉시\s*입주|공실|빈방|공가|비어|\d+\s*월|\d{1,2}\s*[./／.,．-]|\d{2}\s*[./／.,．]|대출|보증보험|보증\s*보험|주차|엘베|엘리베이터|팀공유|메모|임차인|임대인|매도인|주인|세입자|전화|(?:서울)?\s*(?:특별시|시)?\s*\S{1,4}구|\S{1,6}동)/;
+  /^(?:바로\s*입주|즉시\s*입주|공실|빈방|공가|비어|\d+\s*월|\d{1,2}\s*[./／.,．-]|\d{2}\s*[./／.,．]|대출|보증보험|보증\s*보험|주차|엘베|엘리베이터|팀공유|메모|추가\s*내용|임차인|임대인|매도인|주인|세입자|전화|(?:서울)?\s*(?:특별시|시)?\s*\S{1,4}구|\S{1,6}동)/;
 
 const NEXT_AFTER_DATES =
-  /^(?:대출|보증|주차|엘베|엘리베이터|팀공유|메모|임차인|임대인|매도인|주인|세입자|전화)/;
+  /^(?:대출|보증|주차|엘베|엘리베이터|팀공유|메모|추가\s*내용|임차인|임대인|매도인|주인|세입자|전화)/;
 
-const NEXT_AFTER_CONTACTS = /^(?:메모|내용)/;
+const NEXT_AFTER_CONTACTS = /^(?:메모|추가\s*내용|내용)/;
 
 function customerPlacesFromPartial(
   partial: Partial<IntakeParseResult> | undefined
@@ -1536,10 +1564,40 @@ export type IntakeStepChainResult = {
 /** 현재 줄부터 연속으로 맞는 칸을 채운다. 메모 줄은 자동으로 넘기지 않는다 */
 /** 12-b: 평형 칸 단독 답의 숫자만(`25`·`25.5`·`25 평`은 기존 경로). 0 이하·1000 초과는 버린다. */
 const BARE_AREA_MAX_PYEONG = 1000;
+/** 현재 평형 질문에 한해 음성 전사의 정수·소수·한글 수사를 평으로 읽는다. */
 function parseBareAreaNumber(text: string): number | undefined {
-  const m = text.trim().match(/^(\d+(?:\.\d+)?)$/);
-  if (!m) return undefined;
-  const n = Number(m[1]);
+  const cleaned = text.normalize("NFKC").trim()
+    .replace(/[.,!?。！？]+$/g, "")
+    .replace(/(?:평형|평)?\s*요$/, "")
+    .replace(/\s*(?:평형|평)$/, "")
+    .trim();
+  let n: number;
+  if (/^\d+(?:\.\d+)?$/.test(cleaned)) {
+    n = Number(cleaned);
+  } else {
+    const word = cleaned.replace(/\s+/g, "");
+    const digits: Record<string, number> = {
+      일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 륙: 6, 칠: 7, 팔: 8, 구: 9,
+    };
+    const sino = word.match(/^(?:([일이삼사오육륙칠팔구]?)천)?(?:([일이삼사오육륙칠팔구]?)백)?(?:([일이삼사오육륙칠팔구]?)십)?([일이삼사오육륙칠팔구])?$/);
+    if (sino && word) {
+      const part = (value: string | undefined, unit: number) =>
+        value === undefined ? 0 : (digits[value] ?? 1) * unit;
+      n = part(sino[1], 1000) + part(sino[2], 100) + part(sino[3], 10) + (digits[sino[4]] ?? 0);
+    } else {
+      const ones: Record<string, number> = {
+        하나: 1, 한: 1, 둘: 2, 두: 2, 셋: 3, 세: 3, 넷: 4, 네: 4,
+        다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9,
+      };
+      const tens: Record<string, number> = {
+        열: 10, 스물: 20, 스무: 20, 서른: 30, 마흔: 40,
+        쉰: 50, 예순: 60, 일흔: 70, 여든: 80, 아흔: 90,
+      };
+      const native = word.match(/^(열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔)?(하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉)?$/);
+      if (!native || !word) return undefined;
+      n = (tens[native[1]] ?? 0) + (ones[native[2]] ?? 0);
+    }
+  }
   if (!Number.isFinite(n) || n <= 0 || n > BARE_AREA_MAX_PYEONG) return undefined;
   return n;
 }
@@ -1601,13 +1659,37 @@ export function parseIntakeStepChain(
                     ? { ...prior, ...steps.landlordPhone }
                     : prior;
     const parsed = parseIntakeStep(text, key, kind, mergedPrior, today, {
-      // 12-b: 평형 칸에서 그 칸만 단독으로 답한 경우에만 단위 없는 숫자를 평으로 받는다
+      // 평형 칸에서 그 칸만 단독으로 답한 경우에만 단위 없는 숫자를 평으로 받는다
       bareAreaNumber:
-        kind === "customer" &&
         key === "usableArea" &&
         index === startIndex &&
         commits.length === 0,
     });
+    if (kind === "customer" && key === "flags" && guide[index + 1]?.key === "elevator") {
+      // 고객 조건 카드의 여러 항목을 한 번에 말하면 각각의 행에 보관한다.
+      // 대출/주차 등 필수 항목이 아직 미완료여도 명시한 엘리베이터 답을 잃지 않는다.
+      const flagsComplete = flagsStepComplete(
+        parsed.ok ? parsed.partial : steps.flags,
+        resolveTalkDealType(steps.dealType, steps.money),
+        steps.roomType?.roomType,
+        kind,
+        talkInsuranceDepositOf(steps.money)
+      );
+      // 원문에서 독립적으로 찾는다. 먼저 말한 엘리베이터가 대출 토큰 소비로 사라지지 않게 한다.
+      const elevator = parseIntakeStep(text, "elevator", kind, steps.elevator, today);
+      if (elevator.ok) {
+        if (parsed.ok) commits.push({ key, partial: parsed.partial, display: parsed.display });
+        commits.push({ key: "elevator", partial: elevator.partial, display: elevator.display });
+        const remaining = parsed.ok
+          ? extractTalkStepRemainder(text, key, parsed.partial, kind)
+          : text;
+        return {
+          commits,
+          nextIndex: flagsComplete ? index + 2 : index,
+          leftover: extractTalkStepRemainder(remaining, "elevator", elevator.partial, kind).trim(),
+        };
+      }
+    }
     if (!parsed.ok) {
       // 고객명은 선택 — 이름 없이 전화번호만 말하면 고객명 칸을 건너뛰고 전화번호로 받는다
       if (opts?.skipNameForPhone && kind === "customer" && key === "name") {
@@ -1721,7 +1803,7 @@ export function parseIntakeStep(
   prior?: Partial<IntakeParseResult>,
   today: Date = new Date(),
   opts?: {
-    /** 12-b: 고객 평형 칸 단독 답 — `25`·`25.5`처럼 단위 없는 숫자를 평으로 받는다 */
+    /** 12-b: 고객·매물 평형 칸 단독 답 — `25`·`25.5`처럼 단위 없는 숫자를 평으로 받는다 */
     bareAreaNumber?: boolean;
   }
 ): IntakeStepParseOutcome {

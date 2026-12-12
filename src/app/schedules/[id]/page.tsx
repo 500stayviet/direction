@@ -1044,7 +1044,7 @@ function ScheduleDetailInner() {
                         {customer.notes?.trim() ? (
                           <div className="col-span-2 min-w-0">
                             <p className="text-[11px] font-semibold leading-none text-gray-400">
-                              메모
+                              추가내용
                             </p>
                             <p className="mt-1 line-clamp-3 text-[13px] font-medium leading-snug text-gray-800">
                               {customer.notes}

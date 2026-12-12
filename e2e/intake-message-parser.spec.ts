@@ -96,7 +96,7 @@ test("매물 메시지 입력: 라벨·의도 키워드만 메모에 넣고 주�
       .fill("원룸 전세 2억 암사동 메모: 남향 저층");
     await page.getByRole("button", { name: "반영하기" }).click();
 
-    await expect(page.getByLabel("메모")).toHaveValue(/남향 저층/, {
+    await expect(page.getByLabel("추가내용")).toHaveValue(/남향 저층/, {
       timeout: 15_000,
     });
   } finally {
@@ -173,7 +173,7 @@ test("고객등록 양식 메시지: 채운 칸만 반영하고 예시·푸터 �
     await expect(page.getByRole("button", { name: "원룸", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "월세", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /강동구\s*·\s*성내동/ })).toBeVisible();
-    await expect(page.getByLabel("메모")).toHaveValue(/저층/);
+    await expect(page.getByLabel("추가내용")).toHaveValue(/저층/);
   } finally {
     await purgeE2eUser(userId);
   }

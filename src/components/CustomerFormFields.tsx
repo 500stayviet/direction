@@ -848,7 +848,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
         <>
           <div>
             <TextArea
-              label="메모"
+              label="추가내용"
               filledVariant="plain"
               value={notes}
               onChange={(e) => onPatch({ notes: e.target.value })}

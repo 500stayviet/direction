@@ -1551,7 +1551,7 @@ export function PropertyEditor({
             <>
             <div>
               <TextArea
-                label="메모"
+                label="추가내용"
                 filledVariant="plain"
                 value={property.notes ?? ""}
                 onChange={(e) => update({ notes: e.target.value })}
@@ -1569,7 +1569,7 @@ export function PropertyEditor({
         <div className={groupCls}>
           <div>
             <TextArea
-              label="메모"
+              label="추가내용"
               filledVariant="plain"
               value={property.notes ?? ""}
               onChange={(e) => update({ notes: e.target.value })}
@@ -1768,7 +1768,7 @@ export function PropertyEditor({
           <>
           <div>
             <TextArea
-              label="메모"
+              label="추가내용"
               filledVariant="plain"
               value={property.notes ?? ""}
               onChange={(e) => update({ notes: e.target.value })}

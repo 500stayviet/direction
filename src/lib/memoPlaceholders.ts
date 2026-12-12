@@ -23,7 +23,7 @@ export function customerMemoPlaceholder(
     case "오피스텔":
     case "아파트":
     default:
-      return "예) 희망층, 남향, 애완동물 등";
+      return dealType === "매매" ? "예) 희망층, 남향 등" : "예) 희망층, 남향, 애완동물 등";
   }
 }
 

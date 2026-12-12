@@ -33,7 +33,7 @@ describe("blankIntakeForm", () => {
     assert.doesNotMatch(text, /건물 종류/);
     assert.doesNotMatch(text, /오피스텔|건물, 토지/);
     assert.match(text, /선호지역 \(예: 강동구 성내동, 암사동 등\)\n:\n/);
-    assert.match(text, /\n추가 희망사항 \(예: 희망층\)\n:\n/);
+    assert.match(text, /\n추가내용 \(예: 희망층\)\n:\n/);
     assert.equal(MESSAGE_INTAKE_MAX_LENGTH, 600);
     assert.ok([...text].length < MESSAGE_INTAKE_MAX_LENGTH);
   });
@@ -150,6 +150,8 @@ describe("blankIntakeForm", () => {
     assert.match(pre!, /^월세$/m);
     assert.match(pre!, /10평/);
     assert.match(pre!, /메모:\s*저층/);
+    const newLabel = filled.replace("추가 희망사항", "추가내용");
+    assert.match(preprocessCustomerBlankForm(newLabel) ?? "", /메모:\s*저층/);
 
     const parsed = parseIntakeText(pre!, "customer");
     assert.equal(parsed.name, "김철수");

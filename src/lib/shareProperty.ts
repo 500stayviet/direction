@@ -180,7 +180,7 @@ export function buildPropertyShareText(
 
     const memo = notesWithDoorPasswords(property);
     if (!excludeNotes && memo) {
-      lines.push(`메모: ${memo}`);
+      lines.push(`추가내용: ${memo}`);
     }
 
     lines.push("");
