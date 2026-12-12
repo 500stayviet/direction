@@ -2046,3 +2046,86 @@ describe("9-b 신규 고객 대화 카드 — 이름 없이 전화번호", () =>
     assert.deepEqual(chain.commits.map((c) => c.key), ["roomType", "roomBath", "usableArea"]);
   });
 });
+
+describe("12-b 고객 대화 금액·평형", () => {
+  const today = new Date("2026-12-12");
+  const monthly: [string, number, number][] = [
+    ["3000에50", 3000, 50],
+    ["3000에 50", 3000, 50],
+    ["3천에 50", 3000, 50],
+    ["1억에 100", 10000, 100],
+  ];
+  for (const [text, deposit, rent] of monthly) {
+    it(`월세 선택 뒤 금액 카드 "${text}" → ${deposit}/${rent}`, () => {
+      const r = parseIntakeStep(text, "money", "customer", { dealType: "월세" }, today);
+      assert.ok(r.ok);
+      assert.equal(r.partial.deposit, deposit);
+      assert.equal(r.partial.monthlyRent, rent);
+    });
+  }
+  it("전세 선택 뒤 같은 문자열은 월액이 없다", () => {
+    const r = parseIntakeStep("3000에 50", "money", "customer", { dealType: "전세" }, today);
+    assert.ok(r.ok);
+    assert.equal(r.partial.dealType, "전세");
+    assert.equal(r.partial.monthlyRent, undefined);
+  });
+  for (const deal of ["전세", "매매"] as const) {
+    for (const text of ["2억부터 3억까지", "2억~3억"]) {
+      it(`${deal} 한 번에 말한 "${text}" → 20000~30000`, () => {
+        const r = parseIntakeStep(text, "money", "customer", { dealType: deal }, today);
+        assert.ok(r.ok);
+        assert.equal(r.partial.deposit, 20000);
+        assert.equal(r.partial.depositTo, 30000);
+      });
+    }
+  }
+  it("두 번 나눠 말한 전세 2억부터 → 3억까지도 그대로 합친다", () => {
+    const a = parseIntakeStep("2억부터", "money", "customer", { dealType: "전세" }, today);
+    const b = parseIntakeStep("3억까지", "money", "customer", { dealType: "전세", ...a.partial }, today);
+    assert.equal(b.partial.deposit, 20000);
+    assert.equal(b.partial.depositTo, 30000);
+  });
+  it("금액 뒤 지역은 지역 칸으로 이어지고 월액을 넘기지 않는다", () => {
+    const g = talkGuideSteps("customer", "아파트", "월세").map((l) => l.key);
+    const chain = parseIntakeStepChain(
+      "3000에 50 역삼동",
+      g.indexOf("money"),
+      "customer",
+      { roomType: { roomType: "아파트" }, dealType: { dealType: "월세" } },
+      today
+    );
+    const money = chain.commits.find((c) => c.key === "money");
+    assert.equal(money?.partial.deposit, 3000);
+    assert.equal(money?.partial.monthlyRent, 50);
+    const loc = chain.commits.find((c) => c.key === "location");
+    assert.equal(loc?.partial.places?.[0]?.dong, "역삼동");
+  });
+
+  const areaIdx = () => talkGuideSteps("customer", "아파트", "월세").findIndex((l) => l.key === "usableArea");
+  const typed = { roomType: { roomType: "아파트" as const }, roomBath: { roomCount: 3, bathroomCount: 2 } };
+  for (const [text, want] of [["25", 25], ["25.5", 25.5], ["25평", 25], ["25 평형", 25]] as const) {
+    it(`평형 칸 단독 "${text}" → ${want}평`, () => {
+      const chain = parseIntakeStepChain(text, areaIdx(), "customer", typed, today);
+      assert.equal(chain.commits[0]?.key, "usableArea");
+      assert.equal(chain.commits[0]?.partial.usableArea, want);
+    });
+  }
+  it("82㎡는 기존처럼 평으로 환산", () => {
+    const chain = parseIntakeStepChain("82㎡", areaIdx(), "customer", typed, today);
+    assert.ok(Math.abs((chain.commits[0]?.partial.usableArea ?? 0) - 24.8) < 0.1);
+  });
+  it("0·비정상 값·방화장실 발화는 평형으로 받지 않는다", () => {
+    for (const text of ["0", "1500", "방 3 화장실 2"]) {
+      const chain = parseIntakeStepChain(text, areaIdx(), "customer", typed, today);
+      assert.equal(chain.commits.some((c) => c.key === "usableArea"), false, text);
+    }
+  });
+  it("유형·방·화장실과 함께 말한 체인의 끝 숫자는 평형으로 받지 않는다", () => {
+    const g = talkGuideSteps("customer", "아파트", "월세").map((l) => l.key);
+    const chain = parseIntakeStepChain("아파트 방3 화2 25", g.indexOf("roomType"), "customer", {}, today);
+    assert.equal(chain.commits.some((c) => c.key === "usableArea"), false);
+  });
+  it("평형 칸 밖(직접 호출)에서는 단위 없는 숫자를 받지 않는다", () => {
+    assert.equal(parseIntakeStep("25", "usableArea", "customer", { roomType: "아파트" }, today).ok, false);
+  });
+});

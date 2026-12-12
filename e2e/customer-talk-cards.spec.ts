@@ -100,6 +100,26 @@ test("신규 고객 대화 카드(12-a): 권한이 있어도 직접 시작하고
     await next.click();
     await next.click();
     await expect(page.getByTestId("intake-talk-card-type")).toBeVisible();
+
+    // 12-b: 평형은 숫자만 말해도 평으로 받는다
+    await primary.click();
+    await emitTalkStep(page, "원룸");
+    await expect(page.getByTestId("intake-talk-row-roomType")).toContainText("원룸");
+    await emitTalkStep(page, "20");
+    await expect(page.getByTestId("intake-talk-row-usableArea")).toContainText("20평");
+
+    // 12-b: 월세 금액 ‘3000에 50’은 보증금·월세 둘 다 표시되고 수동 다음으로만 넘어간다
+    await next.click();
+    await expect(page.getByTestId("intake-talk-card-money")).toBeVisible();
+    await primary.click();
+    await emitTalkStep(page, "3000에 50");
+    const moneyRow = page.getByTestId("intake-talk-row-money");
+    await expect(moneyRow).toContainText(/3,?000|3천/);
+    await expect(moneyRow).toContainText("50");
+    await page.waitForTimeout(2_500);
+    await expect(page.getByTestId("intake-talk-card-money")).toBeVisible();
+    await next.click();
+    await expect(page.getByTestId("intake-talk-card-location")).toBeVisible();
     expect(aiCalls).toBe(0);
   } finally {
     await purgeE2eUser(userId);

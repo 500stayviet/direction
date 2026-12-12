@@ -1704,3 +1704,83 @@ describe("parseIntakeText", () => {
     assert.doesNotMatch(fromM2.notes, /82\s*(?:㎡|m2)|25\s*평|평형/);
   });
 });
+
+describe("12-b 고객 월세 ‘에’ 구문·금액 범위", () => {
+  const cases: [string, number, number][] = [
+    ["3000에50", 3000, 50],
+    ["3000에 50", 3000, 50],
+    ["3천에 50", 3000, 50],
+    ["1억에 100", 10000, 100],
+  ];
+  for (const [text, deposit, rent] of cases) {
+    it(`월세 명시 "${text}" → ${deposit}/${rent}`, () => {
+      const p = parseIntakeText(`월세 ${text}`, "customer");
+      assert.equal(p.dealType, "월세");
+      assert.equal(p.deposit, deposit);
+      assert.equal(p.monthlyRent, rent);
+    });
+    it(`단독 메시지 "${text}" → 월세 ${deposit}/${rent}`, () => {
+      const p = parseIntakeText(text, "customer");
+      assert.equal(p.dealType, "월세");
+      assert.equal(p.deposit, deposit);
+      assert.equal(p.monthlyRent, rent);
+    });
+  }
+  for (const deal of ["전세", "매매"] as const) {
+    it(`${deal} 같은 문자열은 거래를 유지하고 월액이 없다`, () => {
+      const p = parseIntakeText(`${deal} 3000에 50`, "customer");
+      assert.equal(p.dealType, deal);
+      assert.equal(p.monthlyRent, undefined);
+    });
+  }
+  it("매물은 적용하지 않는다", () => {
+    const p = parseIntakeText("3000에 50", "property");
+    assert.equal(p.monthlyRent, undefined);
+  });
+  it("‘에서’·지번·날짜·면적·관리비는 쌍으로 읽지 않는다", () => {
+    assert.notEqual(parseIntakeText("월세 3000에서 50", "customer").deposit, 3000);
+    assert.equal(parseIntakeText("월세 역삼동 123-4에 50", "customer").monthlyRent, undefined);
+    assert.equal(parseIntakeText("월세 3월 5일에 50", "customer").monthlyRent, undefined);
+    assert.notEqual(parseIntakeText("월세 30평에 50", "customer").monthlyRent, 50);
+    assert.equal(parseIntakeText("월세 관리비 5에 3", "customer").monthlyRent, undefined);
+  });
+  it("뒤 지역·이름·전화와 섞여도 금액과 다른 칸을 각각 읽는다", () => {
+    const p = parseIntakeText("홍길동 010-1234-5678 월세 3000에 50 역삼동", "customer");
+    assert.equal(p.deposit, 3000);
+    assert.equal(p.monthlyRent, 50);
+    assert.equal(p.phone, "010-1234-5678");
+    assert.equal(p.dong, "역삼동");
+  });
+  it("기존 3000/50·무보증·단일 금액은 그대로", () => {
+    const slash = parseIntakeText("월세 3000/50", "customer");
+    assert.equal(slash.deposit, 3000);
+    assert.equal(slash.monthlyRent, 50);
+    const none = parseIntakeText("무보증 월세 50", "customer");
+    assert.equal(none.deposit, 0);
+    assert.equal(none.monthlyRent, 50);
+    assert.equal(parseIntakeText("전세 2억", "customer").deposit, 20000);
+  });
+  for (const text of ["2억부터 3억까지", "2억~3억"]) {
+    it(`전세 "${text}" → 20000~30000`, () => {
+      const p = parseIntakeText(`전세 ${text}`, "customer");
+      assert.equal(p.deposit, 20000);
+      assert.equal(p.depositTo, 30000);
+    });
+  }
+  it("매매 범위도 하한·상한", () => {
+    const p = parseIntakeText("매매 5억부터 7억까지", "customer");
+    assert.equal(p.dealType, "매매");
+    assert.equal(p.deposit, 50000);
+    assert.equal(p.depositTo, 70000);
+  });
+  it("월세액 범위(월세 50만부터 70만까지)", () => {
+    const p = parseIntakeText("월세 50만부터 70만까지", "customer");
+    assert.equal(p.monthlyRent, 50);
+    assert.equal(p.monthlyRentTo, 70);
+  });
+  it("날짜 범위는 금액 범위로 읽지 않는다", () => {
+    const p = parseIntakeText("3월 5일부터 3월 10일까지", "customer");
+    assert.equal(p.deposit, undefined);
+    assert.equal(p.depositTo, undefined);
+  });
+});

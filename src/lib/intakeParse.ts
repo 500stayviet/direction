@@ -1527,12 +1527,115 @@ export function hasExplicitNoDeposit(text: string): boolean {
   );
 }
 
+/**
+ * 12-b: 단위가 붙은 한 금액 토큰을 만원으로 바꾼다. `2억`·`2억5천`·`2억 5000`·`1.5억`·`3천`·`3천만`·`3000`·`3000만`.
+ * 숫자만(단위 없음)은 그대로 만원으로 본다.
+ */
+function spokenAmountToManwon(token: string): number | undefined {
+  const t = token.replace(/\s+/g, "").replace(/원$/, "").replace(/만$/, "");
+  const eok = t.match(/^(\d+(?:\.\d+)?)억(?:(\d+(?:\.\d+)?)천|(\d{1,4}))?$/);
+  if (eok) {
+    const base = Number(eok[1]) * 10000;
+    const rest = eok[2] ? Number(eok[2]) * 1000 : eok[3] ? Number(eok[3]) : 0;
+    const n = Math.round(base + rest);
+    return n > 0 ? n : undefined;
+  }
+  const cheon = t.match(/^(\d+(?:\.\d+)?)천$/);
+  if (cheon) {
+    const n = Math.round(Number(cheon[1]) * 1000);
+    return n > 0 ? n : undefined;
+  }
+  const plain = t.match(/^(\d+(?:\.\d+)?)$/);
+  if (plain) {
+    const n = Math.round(Number(plain[1]));
+    return n > 0 ? n : undefined;
+  }
+  return undefined;
+}
+
+/** 보증금 쪽 금액: 억(+천/만 자리)·천(+만)·3~5자리 숫자(+만) */
+const E_PAIR_DEPOSIT = String.raw`\d+(?:\.\d+)?\s*억(?:\s*\d+(?:\.\d+)?\s*천|\s*\d{2,4}(?!\d))?(?:\s*만)?|\d+(?:\.\d+)?\s*천(?:\s*만)?|\d{3,5}(?:\s*만)?`;
+/** 월세 쪽 금액: 1~3자리(+만)(+원). 뒤에 다른 단위(평·층·호·날짜 등)가 붙으면 제외 */
+const E_PAIR_RENT = String.raw`\d{1,3}(?:\.\d+)?(?:\s*만)?(?:\s*원)?(?![\d.]|\s*(?:억|천|백|평|층|호|동|번|년|월|일|개|㎡|m))`;
+const E_PAIR_RE = new RegExp(
+  String.raw`(?<![\d.\-])(${E_PAIR_DEPOSIT})\s*(?:만\s*원|원)?\s*에(?!서)\s*(${E_PAIR_RENT})`
+);
+const E_PAIR_WHOLE_RE = new RegExp(
+  String.raw`^\s*(?:월세\s*)?(?:${E_PAIR_DEPOSIT})\s*(?:만\s*원|원)?\s*에(?!서)\s*(?:${E_PAIR_RENT})\s*$`
+);
+
+/** 대화 체인의 금액 소비 범위 계산용(intakeSteps) */
+export const CUSTOMER_E_PAIR_SPAN_RE = E_PAIR_RE;
+
+/** `3000에 50`·`3천에 50`·`1억에 100` 같은 월세 보증금·월액 쌍 */
+function parseEPairMoney(text: string): {
+  deposit: number;
+  monthlyRent: number;
+  start: number;
+  end: number;
+} | null {
+  const m = text.match(E_PAIR_RE);
+  if (!m || m.index == null) return null;
+  // 관리비·지번(123-4에)·면적 문맥은 제외
+  const before = text.slice(Math.max(0, m.index - 4), m.index);
+  if (/관리비\s*$|관\s*$/.test(before)) return null;
+  const deposit = spokenAmountToManwon(m[1]);
+  const rentRaw = m[2].replace(/\s+/g, "").replace(/원$/, "").replace(/만$/, "");
+  const monthlyRent = Math.round(Number(rentRaw));
+  if (!deposit || (!isRoundDeposit(deposit) && deposit < 10000)) return null;
+  if (!Number.isFinite(monthlyRent) || monthlyRent <= 0 || monthlyRent > 999) return null;
+  if (monthlyRent >= deposit) return null;
+  return { deposit, monthlyRent, start: m.index, end: m.index + m[0].length };
+}
+
+/** 고객 메시지 전체가 `(월세) 3000에 50` 같은 독립 금액 쌍인지 */
+export function isWholeEPairMoney(text: string): boolean {
+  return E_PAIR_WHOLE_RE.test(text);
+}
+
+/** 단위가 붙은 금액 토큰(범위 양 끝용) */
+const UNIT_AMOUNT = String.raw`\d+(?:\.\d+)?\s*억(?:\s*\d+(?:\.\d+)?\s*천|\s*\d{2,4}(?!\d))?(?:\s*만)?|\d+(?:\.\d+)?\s*천(?:\s*만)?|\d+(?:\.\d+)?\s*만`;
+const BUTEO_RANGE_RE = new RegExp(
+  String.raw`(월세\s*)?(${UNIT_AMOUNT})\s*(?:원\s*)?부터(?:는)?\s*(${UNIT_AMOUNT})\s*(?:원\s*)?(?:까지(?:는)?)?`
+);
+
+/** 대화 체인의 금액 소비 범위 계산용(intakeSteps) */
+export const CUSTOMER_BUTEO_RANGE_SPAN_RE = BUTEO_RANGE_RE;
+
+/** 12-b 고객: `2억부터 3억까지`처럼 양 끝 단위가 분명한 금액 범위(날짜 범위와 분리) */
+function parseButeoMoneyRange(text: string): {
+  from: number;
+  to: number;
+  monthly?: boolean;
+  start: number;
+  end: number;
+} | null {
+  const m = text.match(BUTEO_RANGE_RE);
+  if (!m || m.index == null) return null;
+  const a = spokenAmountToManwon(m[2]);
+  const b = spokenAmountToManwon(m[3]);
+  if (!a || !b || a === b) return null;
+  // 대화 단계는 거래 문맥(`월세`)을 앞에 붙이므로, 월세 라벨이 있어도 1000만 이상이면 보증금 범위로 본다
+  const monthly = Boolean(m[1]) && Math.max(a, b) < 1000;
+  return {
+    from: Math.min(a, b),
+    to: Math.max(a, b),
+    monthly,
+    start: m.index,
+    end: m.index + m[0].length,
+  };
+}
+
 function parseMoneyManwon(
   text: string,
   opts: {
     asSale?: boolean;
     allowTripleEok?: boolean;
     maxBareEok?: number | null;
+    /** 12-b: 고객 월세 문맥 — `3000에 50` 같은 보증금·월액 쌍을 먼저 읽는다 */
+    customerRentPair?: boolean;
+    /** 12-b: 고객 금액 문맥 — `2억부터 3억까지` 범위를 읽는다 */
+    customerRange?: boolean;
   } = {}
 ): {
   deposit?: number;
@@ -1560,7 +1663,17 @@ function parseMoneyManwon(
   let twoPartSlash = false;
   let fieldSlashHit = false;
 
-  if (!asSale) {
+  // 12-b: 고객 월세 `3000에 50` 쌍은 월세 라벨 단일액(`월세 3000`)보다 먼저 읽는다
+  const ePair =
+    opts.customerRentPair && !asSale ? parseEPairMoney(moneyText) : null;
+  if (ePair) {
+    fieldSlashHit = true;
+    deposit = ePair.deposit;
+    monthlyRent = ePair.monthlyRent;
+    pushSpan(ePair.start, ePair.end);
+  }
+
+  if (!asSale && !ePair) {
     const fieldSlash = parseFieldEokSlashMoney(moneyText);
     if (fieldSlash) {
       fieldSlashHit = true;
@@ -1581,14 +1694,12 @@ function parseMoneyManwon(
     pushSpan(monthly.index, monthly.index + monthly[0].length);
   }
 
-  const tildeMoney = parseTildeMoneyRange(
-    moneyText,
-    asSale,
-    allowTripleEok,
-    maxBareEok
-  );
-  const compoundEok = parseCompoundEokMoney(moneyText);
-  const eok = [...moneyText.matchAll(/(\d+(?:\.\d+)?)\s*억/g)];
+  const tildeMoney = ePair
+    ? null
+    : (opts.customerRange ? parseButeoMoneyRange(moneyText) : null) ??
+      parseTildeMoneyRange(moneyText, asSale, allowTripleEok, maxBareEok);
+  const compoundEok = ePair ? null : parseCompoundEokMoney(moneyText);
+  const eok = ePair ? [] : [...moneyText.matchAll(/(\d+(?:\.\d+)?)\s*억/g)];
   const saleLabeled = moneyText.match(
     /(?:매매(?:가)?|(?<![가-힣물])매(?:가)?)\s*(\d+(?:\.\d+)?)\s*억(?:\s*(\d+(?:\.\d+)?)\s*(천|만)|\s*(\d{2,4})(?!\d))?/
   );
@@ -1604,14 +1715,14 @@ function parseMoneyManwon(
     pushSpan(saleLabeled.index, saleLabeled.index + saleLabeled[0].length);
   }
 
-  const labeledCheon = moneyText.match(
+  const labeledCheon = ePair ? null : moneyText.match(
     /(?:보증금|전세가|매매(?:가)?|매가|(?<![가-힣물])매|(?<![가-힣])보|보증|전세)\s*(\d+(?:\.\d+)?)\s*천/
   );
   const cheonSlash = moneyText.match(
     /(\d+(?:\.\d+)?)\s*천\s*[\/／]\s*(\d+(?:\.\d+)?)/
   );
 
-  const man = moneyText.match(
+  const man = ePair ? null : moneyText.match(
     new RegExp(
       `(?:보증금|전세가|매매(?:가)?|매가|(?<![가-힣물])매|(?<![가-힣])보|매매|전세)\\s*(\\d+(?:\\.\\d+)?)\\s*만?(?!\\s*[${TILDE_CLS}억천백])|보증\\s*(\\d+(?:\\.\\d+)?)(?!\\s*[${TILDE_CLS}억천백])|(\\d+(?:\\.\\d+)?)\\s*만(?!\\s*원)`
     )
@@ -3291,10 +3402,19 @@ export function parseIntakeText(
     (result.dealType === undefined && /매가/.test(fieldText));
   const allowTripleEok =
     result.roomType === "토지" || result.roomType === "건물";
-  const money = parseMoneyManwon(maskUsedSpans(moneyText, phoneSpans), {
+  const maskedMoneyText = maskUsedSpans(moneyText, phoneSpans);
+  // 12-b: 고객 월세 쌍은 월세가 선택·명시됐거나 메시지 전체가 독립 금액 쌍일 때만(전세·매매·토지·건물·매물 제외)
+  const customerRentPair =
+    kind === "customer" &&
+    !asSale &&
+    (result.dealType === "월세" ||
+      (result.dealType === undefined && isWholeEPairMoney(maskedMoneyText)));
+  const money = parseMoneyManwon(maskedMoneyText, {
     asSale,
     allowTripleEok,
     maxBareEok: maxBareSaleEok(result.roomType),
+    customerRentPair,
+    customerRange: kind === "customer",
   });
   result.deposit = money.deposit;
   if (money.depositTo && money.depositTo !== money.deposit) {

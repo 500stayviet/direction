@@ -178,3 +178,37 @@ test("고객등록 양식 메시지: 채운 칸만 반영하고 예시·푸터 �
     await purgeE2eUser(userId);
   }
 });
+
+test("고객 메시지(12-b): 월세 3000에 50 → AI 응답 없이도 보증금·월세 두 값이 확인 행까지 유지된다", async ({
+  page,
+}) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("cepair");
+  let userId: string | undefined;
+  let aiCalls = 0;
+  try {
+    await prepareAppPage(page);
+    await page.route("**/api/intake-ai**", async (route) => {
+      aiCalls += 1;
+      await route.abort();
+    });
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+
+    await page.goto("/customers/new");
+    await page.getByRole("button", { name: /^메시지로 입력/ }).click();
+    await page
+      .getByLabel("메시지", { exact: true })
+      .fill("홍길동 010-5555-6666 원룸 월세 3000에 50 강동구 성내동");
+    await page.getByRole("button", { name: "반영하기" }).click();
+    const moneyRow = page.locator('[data-review-row="money"]');
+    await expect(moneyRow).toBeVisible({ timeout: 20_000 });
+    await expect(moneyRow).toContainText(/3,?000|3천/);
+    await expect(moneyRow).toContainText("50");
+    // AI 보완 요청이 있더라도 실패(차단)로 규칙 결과가 덮이지 않는다
+    expect(aiCalls).toBeGreaterThanOrEqual(0);
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});

@@ -22,6 +22,8 @@ import {
   type IntakeYesNoField,
   MOVE_IN_IMMEDIATE_RE,
   MOVE_IN_NEGOTIABLE_RE,
+  CUSTOMER_E_PAIR_SPAN_RE,
+  CUSTOMER_BUTEO_RANGE_SPAN_RE,
 } from "@/lib/intakeParse";
 import {
   availFromYesNo,
@@ -1050,6 +1052,11 @@ function moneyConsumedEnd(text: string): number {
   for (const m of text.matchAll(TALK_MONEY_SPAN)) {
     if (m.index != null) end = Math.max(end, m.index + m[0].length);
   }
+  // 12-b: `3000에 50`·`2억부터 3억까지`는 쌍·범위 전체를 소비해 월액·상한이 다음 칸으로 넘어가지 않게 한다
+  for (const re of [CUSTOMER_E_PAIR_SPAN_RE, CUSTOMER_BUTEO_RANGE_SPAN_RE]) {
+    const m = text.match(re);
+    if (m && m.index != null) end = Math.max(end, m.index + m[0].length);
+  }
   return end;
 }
 
@@ -1504,6 +1511,16 @@ export type IntakeStepChainResult = {
 };
 
 /** 현재 줄부터 연속으로 맞는 칸을 채운다. 메모 줄은 자동으로 넘기지 않는다 */
+/** 12-b: 평형 칸 단독 답의 숫자만(`25`·`25.5`·`25 평`은 기존 경로). 0 이하·1000 초과는 버린다. */
+const BARE_AREA_MAX_PYEONG = 1000;
+function parseBareAreaNumber(text: string): number | undefined {
+  const m = text.trim().match(/^(\d+(?:\.\d+)?)$/);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n <= 0 || n > BARE_AREA_MAX_PYEONG) return undefined;
+  return n;
+}
+
 export function parseIntakeStepChain(
   raw: string,
   startIndex: number,
@@ -1560,7 +1577,14 @@ export function parseIntakeStepChain(
                   : key === "landlordPhone" && steps.landlordPhone
                     ? { ...prior, ...steps.landlordPhone }
                     : prior;
-    const parsed = parseIntakeStep(text, key, kind, mergedPrior, today);
+    const parsed = parseIntakeStep(text, key, kind, mergedPrior, today, {
+      // 12-b: 평형 칸에서 그 칸만 단독으로 답한 경우에만 단위 없는 숫자를 평으로 받는다
+      bareAreaNumber:
+        kind === "customer" &&
+        key === "usableArea" &&
+        index === startIndex &&
+        commits.length === 0,
+    });
     if (!parsed.ok) {
       // 고객명은 선택 — 이름 없이 전화번호만 말하면 고객명 칸을 건너뛰고 전화번호로 받는다
       if (opts?.skipNameForPhone && kind === "customer" && key === "name") {
@@ -1672,7 +1696,11 @@ export function parseIntakeStep(
   step: IntakeStepKey,
   kind: IntakeKind,
   prior?: Partial<IntakeParseResult>,
-  today: Date = new Date()
+  today: Date = new Date(),
+  opts?: {
+    /** 12-b: 고객 평형 칸 단독 답 — `25`·`25.5`처럼 단위 없는 숫자를 평으로 받는다 */
+    bareAreaNumber?: boolean;
+  }
 ): IntakeStepParseOutcome {
   const mode = talkNormalizeModeForStep(step);
   const text = normalizeTalkStep(raw, step);
@@ -1847,7 +1875,9 @@ export function parseIntakeStep(
   }
 
   if (step === "usableArea") {
-    const usableArea = parseTalkLandAreaField(text);
+    const usableArea =
+      parseTalkLandAreaField(text) ??
+      (opts?.bareAreaNumber ? parseBareAreaNumber(text) : undefined);
     if (usableArea == null) return { ok: false, partial: {}, display: "" };
     const partial: Partial<IntakeParseResult> = { usableArea, options: [] };
     return { ok: true, partial, display: `${usableArea}평` };
