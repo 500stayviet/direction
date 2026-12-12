@@ -83,6 +83,17 @@ for (const width of [320, 430]) {
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 140 : 165);
       await expect(card.getByTestId("list-condition-badges")).not.toContainText("옵션");
+      // 조건은 본문 전체 폭을 채우지 않고 글자와 기존 패딩에 맞춘다.
+      const snug = await card.getByTestId("list-condition-badges").locator("span").evaluateAll((els) =>
+        els.length > 0 && els.every((el) => {
+          const css = getComputedStyle(el);
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          const expected = text.getBoundingClientRect().width + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
+          return css.flexGrow === "0" && Math.abs(el.getBoundingClientRect().width - expected) <= 2;
+        })
+      );
+      expect(snug).toBeTruthy();
       await icon.click();
       await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
       await page.getByRole("button", { name: "취소", exact: true }).click();

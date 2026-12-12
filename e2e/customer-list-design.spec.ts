@@ -127,6 +127,17 @@ for (const width of [320, 430]) {
       // 희망지역은 전체 폭 상단, 입주·조건 행은 전화와 겹치지 않고 금액은 하단.
       const budget = await card.getByTestId("customer-card-budget").boundingBox();
       const badges = await card.getByTestId("list-condition-badges").boundingBox();
+      // 조건은 본문 전체 폭을 채우지 않고 글자와 기존 패딩에 맞춘다.
+      const snug = await card.getByTestId("list-condition-badges").locator("span").evaluateAll((els) =>
+        els.length > 0 && els.every((el) => {
+          const css = getComputedStyle(el);
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          const expected = text.getBoundingClientRect().width + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
+          return css.flexGrow === "0" && Math.abs(el.getBoundingClientRect().width - expected) <= 2;
+        })
+      );
+      expect(snug).toBeTruthy();
       expect(preferredBox && moveInBox && preferredBox.y < moveInBox.y).toBeTruthy();
       expect(moveInBox && phone && moveInBox.x + moveInBox.width <= phone.x + 1).toBeTruthy();
       expect(badges && budget && badges.y + badges.height <= budget.y + 1).toBeTruthy();
