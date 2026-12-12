@@ -54,7 +54,7 @@ export function DealTypeFilter({
         data-testid="deal-filter-button"
         onClick={() => setOpen((v) => !v)}
         className={[
-          "inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3 text-[13px] font-bold transition-colors active:scale-[0.98]",
+          "inline-flex min-h-[34px] items-center gap-0.5 whitespace-nowrap rounded-full border px-[1.6cqw] text-[clamp(10px,4cqw,13px)] font-bold transition-colors active:scale-[0.98]",
           active
             ? "border-sky-600 bg-sky-600 text-white"
             : "border-gray-300 bg-white text-gray-600",

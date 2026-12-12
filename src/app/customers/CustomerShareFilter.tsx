@@ -20,7 +20,7 @@ export function CustomerShareFilter({
   onChange: (view: CustomerShareView) => void;
 }) {
   return (
-    <div role="group" aria-label="고객 공유 필터" className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label="고객 공유 필터" className="flex w-full flex-nowrap gap-[3px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {CUSTOMER_SHARE_VIEW_ORDER.map((v) => {
         const on = value === v;
         return (
@@ -30,7 +30,7 @@ export function CustomerShareFilter({
             aria-pressed={on}
             onClick={() => onChange(v)}
             className={[
-              "inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3 text-[13px] font-bold transition-colors active:scale-[0.98]",
+              "inline-flex min-h-[34px] min-w-0 flex-1 basis-auto shrink-0 items-center justify-center gap-0.5 whitespace-nowrap rounded-full border px-[1.3cqw] text-[clamp(10px,4cqw,13px)] font-bold transition-colors active:scale-[0.98]",
               on
                 ? "border-[#0E7490] bg-[#0E7490] text-white"
                 : "border-gray-300 bg-white text-gray-600",
