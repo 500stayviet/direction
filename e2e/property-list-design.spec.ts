@@ -77,7 +77,7 @@ for (const width of [320, 430]) {
       const navi = card.getByTestId("property-card-navi");
       const naviBox = await navi.boundingBox();
       expect(naviBox && phoneBox && naviBox.y + naviBox.height <= phoneBox.y + 1).toBeTruthy();
-      await expect(card.getByTestId("list-condition-badges")).toContainText("옵션 무");
+      await expect(card.getByTestId("list-condition-badges")).not.toContainText("옵션");
       await navi.click();
       await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
       await page.getByRole("button", { name: "취소", exact: true }).click();

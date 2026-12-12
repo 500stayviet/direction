@@ -33,7 +33,7 @@ export function propertyListConditions(p: ListedProperty): ListConditionRows {
   }
   if (!land && !building && p.dealType !== "매매") bottom.push(condition("주차", yesNo(p.parkingType), "property"));
   if (!land) bottom.push(condition("엘베", typeof p.elevator === "boolean" ? p.elevator : undefined, "property", ["유","무"]));
-  if (!land && !building && !skipsResidentialExtras(p.roomType)) bottom.push(condition("옵션", Array.isArray(p.options) ? p.options.length > 0 : undefined, "property", ["유","무"]));
+  if (!land && !building && !skipsResidentialExtras(p.roomType) && Array.isArray(p.options) && p.options.length > 0) bottom.push(condition("옵션", true, "property", ["유","무"]));
   return [top, bottom];
 }
 
