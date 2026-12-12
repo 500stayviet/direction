@@ -260,7 +260,7 @@ export function CustomerBrief({
                 className="inline-flex min-w-0 max-w-full items-baseline gap-2"
               >
                 {g.label ? <span className="shrink-0 text-[12px] font-bold leading-none text-gray-400">{g.label}</span> : null}
-                <span className="min-w-0 break-words text-[clamp(17px,5.6vw,24px)] font-extrabold leading-none tracking-tight text-gray-900">
+                <span className="min-w-0 break-words text-[clamp(16px,5vw,21px)] font-bold leading-none tracking-tight text-gray-900">
                   {g.value}
                 </span>
               </span>
