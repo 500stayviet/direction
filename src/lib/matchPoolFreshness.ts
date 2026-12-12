@@ -7,6 +7,11 @@ export type MatchPoolEvent =
   | { type: "removed"; table: "customers" | "listed_properties"; id: string };
 
 const listeners = new Set<(e: MatchPoolEvent) => void>();
+let poolRevision = 0;
+
+export function getMatchPoolRevision(): number {
+  return poolRevision;
+}
 
 export function subscribeMatchPoolEvents(fn: (e: MatchPoolEvent) => void): () => void {
   listeners.add(fn);
@@ -16,6 +21,7 @@ export function subscribeMatchPoolEvents(fn: (e: MatchPoolEvent) => void): () =>
 }
 
 export function emitMatchPoolEvent(e: MatchPoolEvent) {
+  poolRevision += 1;
   listeners.forEach((fn) => fn(e));
 }
 

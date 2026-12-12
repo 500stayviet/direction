@@ -21,6 +21,7 @@ import {
   getCurrentUser,
   getSessionUserId,
   peekCurrentUser,
+  subscribeAuthChange,
 } from "./auth";
 import { foldDoorPasswordsIntoNotes } from "./propertyPasswords";
 import { postImmediateAlertDispatch } from "./immediateAlertDispatch";
@@ -1292,6 +1293,7 @@ type MatchPoolData = { customers: Customer[]; properties: ListedProperty[] };
 
 /** 계정·세대(로그인/로그아웃)별로 격리된 캐시와 진행 중 조회 */
 const matchPoolStore = createMatchPoolStore<MatchPoolData>({ ttlMs: MATCH_POOL_CACHE_TTL_MS });
+if (typeof window !== "undefined") subscribeAuthChange(() => matchPoolStore.invalidate());
 
 /** 현재 계정·세대 키 — 로그아웃이면 null */
 async function currentMatchPoolKey(): Promise<string | null> {
@@ -1300,15 +1302,26 @@ async function currentMatchPoolKey(): Promise<string | null> {
   return id ? `${id}:${getAuthEpoch()}` : null;
 }
 
+/** 목록 재진입: 같은 현재 계정·인증 세대의 신선한 풀만 화면 진입에 재사용한다. */
+export function peekMatchPoolForCounts(userId: string | null | undefined): MatchPoolData | null {
+  if (!userId || peekCurrentUser()?.id !== userId) return null;
+  const data = matchPoolStore.cached(`${userId}:${getAuthEpoch()}`);
+  return data ? {
+    customers: data.customers.map(applyCustomerDueComplete),
+    properties: data.properties.map(applyPropertyDueComplete),
+  } : null;
+}
+
 async function fetchMatchPoolFromApi(force = false): Promise<MatchPoolData | null> {
   const key = await currentMatchPoolKey();
   if (!key) return null;
   const data = await matchPoolStore.fetch(
     key,
     async () => {
+      if ((await currentMatchPoolKey()) !== key) return null;
       const { getAccessToken } = await import("./auth");
       const token = await getAccessToken();
-      if (!token) return null;
+      if (!token || (await currentMatchPoolKey()) !== key) return null;
       try {
         const res = await fetch("/api/match-pool", {
           headers: { Authorization: `Bearer ${token}` },
@@ -1323,6 +1336,7 @@ async function fetchMatchPoolFromApi(force = false): Promise<MatchPoolData | nul
         if (!body.ok || !Array.isArray(body.customers) || !Array.isArray(body.properties)) {
           return null;
         }
+        if ((await currentMatchPoolKey()) !== key) return null;
         return { customers: body.customers, properties: body.properties };
       } catch {
         return null;

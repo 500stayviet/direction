@@ -100,6 +100,14 @@ describe("matchPoolCacheStore", () => {
     assert.equal(await store.fetch("a:1", async () => "OK"), "OK");
   });
 
+  it("강제 새 조회 실패 후 이전 성공 캐시는 재진입에 사용하지 않는다", async () => {
+    const store = createMatchPoolStore<string>({ ttlMs: 1000 });
+    await store.fetch("u1:1", async () => "OLD");
+    assert.equal(await store.fetch("u1:1", async () => null, true), null);
+    assert.equal(store.cached("u1:1"), null);
+    assert.equal(await store.fetch("u1:1", async () => "NEW"), "NEW");
+  });
+
   it("join 은 같은 이름·키의 진행 중 작업만 합친다", async () => {
     const store = createMatchPoolStore<string>({ ttlMs: 1000 });
     const d = deferred<number>();

@@ -39,6 +39,7 @@ export function createMatchPoolStore<T>(opts: { ttlMs: number; now?: () => numbe
           const data = await loader();
           if (startEpoch === epoch) {
             if (data !== null) cache = { key, data, at: now() };
+            else if (cache?.key === key) cache = null; // 확인 실패 이후 새 화면에 과거 성공값을 시딩하지 않는다
             return data;
           }
           // 무효화 이전 결과 — 최신 성공으로 전달하지 않고 다시 읽는다

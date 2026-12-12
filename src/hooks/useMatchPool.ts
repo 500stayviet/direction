@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { loadMatchPool } from "@/lib/storage";
+import { loadMatchPool, peekMatchPoolForCounts } from "@/lib/storage";
+import { getAuthEpoch, peekCurrentUser, subscribeAuthChange } from "@/lib/auth";
 import { poolForUser } from "@/lib/alertSyncGate";
 import {
   createPoolRefresher,
+  getMatchPoolRevision,
   dropIds,
   startPoolPolling,
   subscribeMatchPoolEvents,
@@ -34,9 +36,15 @@ const POLL_MIN_GAP_MS = 5_000;
  */
 export function useMatchPoolEntities(
   userId: string | null | undefined,
-  options?: { poll?: boolean }
+  options?: { poll?: boolean; cachedCounts?: boolean }
 ) {
   const poll = options?.poll === true;
+  const cachedCounts = options?.cachedCounts === true;
+  const revision = useSyncExternalStore(subscribeMatchPoolEvents, getMatchPoolRevision, () => 0);
+  const authEpoch = useSyncExternalStore(subscribeAuthChange, getAuthEpoch, () => 0);
+  const [confirmedRevision, setConfirmedRevision] = useState(-1);
+  const [ownerEpoch, setOwnerEpoch] = useState(-1);
+  const authEpochRef = useRef(-1);
   const [rawCustomers, setCustomers] = useState<Customer[] | null>(null);
   const [rawProperties, setProperties] = useState<ListedProperty[] | null>(null);
   /** 현재 데이터를 불러온 계정 — 계정 전환 직후 이전 계정의 풀을 쓰지 않기 위함 */
@@ -60,6 +68,8 @@ export function useMatchPoolEntities(
         (data) => {
           if (!aliveRef.current) return;
           setOwnerId(userRef.current);
+          setOwnerEpoch(authEpochRef.current);
+          setConfirmedRevision(getMatchPoolRevision());
           setLastFailed(false);
           setCustomers(data.customers);
           setProperties(data.properties);
@@ -75,10 +85,12 @@ export function useMatchPoolEntities(
       const r = await refresher.refresh(o);
       if (aliveRef.current && r.status === "error") setLastFailed(true);
     };
-    if (userRef.current !== (userId ?? null)) {
+    if (userRef.current !== (userId ?? null) || authEpochRef.current !== authEpoch) {
       // 계정 세대가 바뀌면 진행 중 응답을 무효화하고 이전 계정의 풀을 비운다
       refresher.invalidate();
       userRef.current = userId ?? null;
+      authEpochRef.current = authEpoch;
+      setConfirmedRevision(-1);
       setOwnerId(null);
       setLastFailed(false);
       setCustomers(null);
@@ -136,7 +148,7 @@ export function useMatchPoolEntities(
       stopPolling?.();
       if (timer) clearTimeout(timer);
     };
-  }, [userId, poll, refresher]);
+  }, [userId, authEpoch, poll, refresher]);
 
   /** 카드 탭 시 최신 상태 확인 — 세대가 무효화된 응답은 쓰지 않고, 서버 오류는 "error". */
   const verify = useCallback(
@@ -158,19 +170,30 @@ export function useMatchPoolEntities(
   const hides = useSyncExternalStore(subscribeHideChanges, getHideSnapshot, getHideSnapshot);
   const scopedCustomers = poolForUser(ownerId, userId, rawCustomers);
   const scopedProperties = poolForUser(ownerId, userId, rawProperties);
+  // 목록 수만 캐시로 시딩한다. 상세의 원본·카드 최신성 검증은 기존 그대로.
+  const countScopeValid = cachedCounts && Boolean(userId) && peekCurrentUser()?.id === userId;
+  const locallyConfirmed = countScopeValid && ownerEpoch === authEpoch && confirmedRevision === revision;
+  const cached = useMemo(
+    () => getMatchPoolRevision() === revision && countScopeValid && !locallyConfirmed && !lastFailed && (ownerEpoch !== authEpoch || confirmedRevision === -1)
+      ? peekMatchPoolForCounts(userId)
+      : null,
+    [countScopeValid, locallyConfirmed, lastFailed, userId, authEpoch, ownerEpoch, confirmedRevision, revision]
+  );
+  const visibleCustomers = cachedCounts ? (locallyConfirmed ? scopedCustomers : cached?.customers ?? null) : scopedCustomers;
+  const visibleProperties = cachedCounts ? (locallyConfirmed ? scopedProperties : cached?.properties ?? null) : scopedProperties;
   const customers = useMemo(
     () =>
-      scopedCustomers
-        ? (filterHiddenFromPool(scopedCustomers, "customers", userId, hides) as Customer[])
-        : scopedCustomers,
-    [scopedCustomers, userId, hides]
+      visibleCustomers
+        ? (filterHiddenFromPool(visibleCustomers, "customers", userId, hides) as Customer[])
+        : visibleCustomers,
+    [visibleCustomers, userId, hides]
   );
   const properties = useMemo(
     () =>
-      scopedProperties
-        ? (filterHiddenFromPool(scopedProperties, "properties", userId, hides) as ListedProperty[])
-        : scopedProperties,
-    [scopedProperties, userId, hides]
+      visibleProperties
+        ? (filterHiddenFromPool(visibleProperties, "properties", userId, hides) as ListedProperty[])
+        : visibleProperties,
+    [visibleProperties, userId, hides]
   );
 
   // rawCustomers/rawProperties: 숨김을 적용하기 전 풀 — 알림 기록 보존 판단에만 쓴다
