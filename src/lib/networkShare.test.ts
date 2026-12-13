@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ListPageHeader } from "@/components/ListPageHeader";
 import { ListShareFilter } from "@/components/ListShareFilter";
 import { CustomerShareFilter } from "@/app/customers/CustomerShareFilter";
 import { readFileSync } from "node:fs";
@@ -659,4 +660,28 @@ it("공통 공유 필터는 고객 기존 UI와 매물 UI에 같은 4버튼·건
   assert.equal((property.match(/<button/g) ?? []).length, 4);
   assert.equal((property.match(/aria-pressed="true"/g) ?? []).length, 1);
   for (const label of ["전체", "협업공유", "팀공유", "비공유"]) assert.ok(property.includes(label));
+});
+
+it("고객·매물 공용 목록 헤더는 뒤로가기 없이 안전영역+12px, 검색과 4px 간격, 등록 44px", () => {
+  for (const kind of ["customer", "property"] as const) {
+    const label = kind === "customer" ? "고객" : "매물";
+    const path = kind === "customer" ? "customers" : "properties";
+    const markup = renderToStaticMarkup(createElement(ListPageHeader, { kind, count:32, loading:false }));
+    assert.match(markup, /data-list-header="true"/);
+    assert.match(markup, /sticky top-0/);
+    assert.match(markup, /mb-1 /);
+    assert.ok(markup.includes("calc(env(safe-area-inset-top, 0px) + 12px)"));
+    assert.ok(markup.includes(`${label}리스트`));
+    assert.ok(markup.includes(`총 32${kind === "customer" ? "명" : "건"}`));
+    assert.ok(markup.includes(`href="/${path}/new"`));
+    assert.match(markup, /min-h-11/);
+    assert.doesNotMatch(markup, /뒤로|href="\/"/);
+    const page = readFileSync(`src/app/${path}/page.tsx`, "utf8");
+    assert.ok(page.includes(`<ListPageHeader kind="${kind}"`));
+    assert.doesNotMatch(page, /aria-label="뒤로"/);
+    assert.match(page, /<ListPageHeader[^>]*\/>\s*<div[^>]*>\s*<ListSearchInput/);
+  }
+  const shell = readFileSync("src/components/AppShell.tsx", "utf8");
+  assert.match(shell, /listHeaderPage = pathname === "\/customers" \|\| pathname === "\/properties"/);
+  assert.match(shell, /listHeaderPage \? "pt-0" : "pt-\[/);
 });

@@ -90,7 +90,7 @@ test("고객 목록: 단일 필터 기본 전체, 방 유형·전화 링크·매
   }
 });
 
-for (const width of [320, 430]) {
+for (const width of [320, 390, 430]) {
   test(`고객 목록 ${width}px: 긴 입주기간 비잘림·조건 뱃지와 전화·하단 금액`, async ({ page }) => {
     const user = uniqueUser("clwidth");
     let userId: string | undefined;
@@ -110,6 +110,19 @@ for (const width of [320, 430]) {
       });
       await prepareAppPage(page);
       await page.goto("/customers");
+      const header = page.locator("header[data-list-header]");
+      await expect(header.getByRole("heading", { name: "고객리스트" })).toBeVisible();
+      await expect(header.getByRole("link", { name: "+ 고객 등록" })).toHaveAttribute("href", "/customers/new");
+      await expect(header.getByRole("link", { name: "뒤로", exact: true })).toHaveCount(0);
+      const headerBox = await header.boundingBox();
+      const registerBox = await header.getByRole("link", { name: "+ 고객 등록" }).boundingBox();
+      const searchBox = await page.getByRole("textbox", { name: "고객 검색" }).boundingBox();
+      expect(headerBox && registerBox && searchBox).toBeTruthy();
+      expect(Math.abs(registerBox!.y - headerBox!.y - 12)).toBeLessThanOrEqual(1);
+      expect(Math.abs(searchBox!.y - headerBox!.y - headerBox!.height - 4)).toBeLessThanOrEqual(1);
+      expect(registerBox!.height).toBeGreaterThanOrEqual(44);
+
+
       const card = page.locator(`#list-customer-${id}`);
       await expect(card).toBeVisible({ timeout: 30_000 });
 

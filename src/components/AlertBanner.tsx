@@ -18,6 +18,11 @@ import { useExternalAlertState } from "@/hooks/useExternalMatchAlerts";
 import { useUnreadEvents } from "@/components/InquiryUnreadSync";
 import {
   AUTO_HIDE_MS,
+  ALERT_STACK_TOP,
+  EMPTY_ALERT_ADMISSION,
+  admittedAlerts,
+  admitNextAlert,
+  nextAlertAdmission,
   alertsHiddenOnPath,
   buildInAppCandidates,
   canRecordShown,
@@ -122,7 +127,9 @@ function AlertCard({
   // 맨 위만 5초. 하단은 앞으로 올라와야 타이머가 시작된다.
   useEffect(() => {
     if (paused || pointerActive || endingRef.current) return;
-    const t = window.setTimeout(() => end("timeout"), AUTO_HIDE_MS);
+    const t = window.setTimeout(() => {
+      if (document.visibilityState === "visible") end("timeout");
+    }, AUTO_HIDE_MS);
     return () => window.clearTimeout(t);
   }, [paused, pointerActive, end]);
 
@@ -219,68 +226,55 @@ function AlertCard({
 }
 
 /** 렌더러는 표시 순서 앞 3개만 그리고, 맨 위에만 자동 타이머를 준다. */
-export function InAppAlertStack({ alerts, onDismiss }: {
+export function InAppAlertStack({ alerts, onDismiss, paused = false }: {
   alerts: readonly InAppAlert[];
   onDismiss: (id: string, delayMs: number) => void;
+  /** 백그라운드 탭에서 새 입장 및 자동 종료를 중지한다. */
+  paused?: boolean;
 }) {
   return (
     <div data-alert-stack className="w-full max-w-[430px]" role="status" aria-live="polite">
       {visibleAlerts(alerts).map((card, index) => (
-        <AlertCard key={card.id} alert={card} paused={index !== 0} onDismiss={onDismiss} />
+        <AlertCard key={card.id} alert={card} paused={paused || index !== 0} onDismiss={onDismiss} />
       ))}
     </div>
   );
 }
 
-/**
- * 실제 헤더 아래 기준선 — [data-alert-anchor](PageHeader·홈 상단)의 화면상 하단.
- * 고정 높이를 가정하지 않고 스크롤·크기 변경·화면 전환 때 다시 잰다. 없으면 3.5rem.
+/** 실제 입장 예약은 화면 경로가 아닌 활성 상태와 큐에만 묶는다.
+ * 보통 페이지 전환에는 입장/자동 종료 중인 기존 카드를 그대로 유지한다.
  */
-function useHeaderBottom(pathname: string, active: boolean): string | null {
-  // null = 아직 측정 전 — 이때는 카드를 그리지 않아 버튼 위로 잠시 나타나는 일이 없다
-  const [measured, setMeasured] = useState<{ path: string; top: string } | null>(null);
-  const setTop = (v: string | null) => setMeasured(v === null ? null : { path: pathname, top: v });
+function useAlertAdmission(queue: readonly InAppAlert[], eligible: boolean): InAppAlert[] {
+  const [admission, setAdmission] = useState(EMPTY_ALERT_ADMISSION);
+  const latestRef = useRef({ queue, eligible, admission });
+  latestRef.current = { queue, eligible, admission };
+
   useEffect(() => {
-    if (!active) {
-      setTop(null);
+    if (queue.length === 0) {
+      setAdmission(EMPTY_ALERT_ADMISSION);
       return;
     }
-    let raf = 0;
-    const measure = () => {
-      raf = 0;
-      let bottom = 0;
-      let found = false;
-      document.querySelectorAll<HTMLElement>("[data-alert-anchor]").forEach((el) => {
-        const r = el.getBoundingClientRect();
-        if (r.height <= 0 || r.bottom <= 0 || r.top >= window.innerHeight) return;
-        found = true;
-        bottom = Math.max(bottom, r.bottom);
-      });
-      // 못 찾으면 safe-area + 기본 헤더 높이(3.5rem) 모두 반영
-      const next = found
-        ? `calc(max(env(safe-area-inset-top, 0px), ${Math.round(bottom)}px) + 4px)`
-        : "calc(env(safe-area-inset-top, 0px) + 3.5rem + 4px)";
-      setMeasured((p) => (p && p.path === pathname && p.top === next ? p : { path: pathname, top: next }));
+    const next = nextAlertAdmission(queue, admission, performance.now(), eligible);
+    if (!next) return;
+    let timer: number;
+    const showNext = () => {
+      // 타이머를 기다리는 사이 숨김/계정 변경/큐 변경이 일어나도 대기 건을 소비하지 않는다.
+      const latest = latestRef.current;
+      if (!latest.eligible || document.visibilityState !== "visible") return;
+      const now = performance.now();
+      const due = nextAlertAdmission(latest.queue, latest.admission, now, true);
+      if (!due) return;
+      if (due.delayMs > 0) {
+        timer = window.setTimeout(showNext, due.delayMs);
+        return;
+      }
+      setAdmission((prev) => admitNextAlert(latest.queue, prev, due.id, now));
     };
-    const schedule = () => {
-      if (!raf) raf = window.requestAnimationFrame(measure);
-    };
-    setTop(null);
-    schedule();
-    window.addEventListener("resize", schedule);
-    window.addEventListener("scroll", schedule, { passive: true, capture: true });
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
-    document.querySelectorAll("[data-alert-anchor]").forEach((el) => ro?.observe(el));
-    return () => {
-      if (raf) window.cancelAnimationFrame(raf);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule, { capture: true });
-      ro?.disconnect();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, active]);
-  // 다른 경로에서 잰 값은 쓰지 않는다 — 화면 전환 직후엔 다시 잴 때까지 null
-  return active && measured && measured.path === pathname ? measured.top : null;
+    timer = window.setTimeout(showNext, next.delayMs);
+    return () => window.clearTimeout(timer);
+  }, [queue, eligible, admission]);
+
+  return useMemo(() => admittedAlerts(queue, admission), [queue, admission]);
 }
 
 /** 계정 하나의 알림 큐 — 계정이 바뀌면(key) 통째로 새로 시작해 이전 계정 알림이 섞이지 않는다 */
@@ -329,13 +323,12 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const hidden = alertsHiddenOnPath(pathname);
-  const cards = useMemo(() => visibleAlerts(queue), [queue]);
   const eligible = mounted && !hidden && visible;
-  const top = useHeaderBottom(pathname, cards.length > 0 && eligible);
+  const cards = useAlertAdmission(queue, eligible);
 
-  // 실제 화면에 그려진 앞 3개만 표시 이력에 기록. 대기 카드는 아직 미표시다.
+  // 실제 입장한 카드만 표시 이력에 기록. 앞 3자리에 있더라도 입장 대기 중이면 미표시다.
   useEffect(() => {
-    if (!canRecordShown({ hasHead: cards.length > 0, mounted, hiddenPath: hidden, docVisible: visible, headerMeasured: top !== null })) return;
+    if (!canRecordShown({ hasHead: cards.length > 0, mounted, hiddenPath: hidden, docVisible: visible && document.visibilityState === "visible" })) return;
     const history = getHistory();
     let next = history;
     for (const card of cards) next = recordShown(next, card.id, Date.now());
@@ -343,7 +336,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
       historyRef.current = next;
       saveShownHistory(uid, next);
     }
-  }, [cards, mounted, hidden, visible, top, getHistory, uid]);
+  }, [cards, mounted, hidden, visible, getHistory, uid]);
 
   const queueRef = useRef(queue);
   queueRef.current = queue;
@@ -389,11 +382,11 @@ function AlertQueueHost({ uid }: { uid: string }) {
     }
   }, [hidden, cards, getHistory, finish]);
 
-  if (!eligible || cards.length === 0 || top === null) return null;
+  if (!mounted || hidden || cards.length === 0) return null;
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 z-[80] flex justify-center px-3" style={{ top }}>
-      <InAppAlertStack alerts={cards} onDismiss={onDismiss} />
+    <div data-alert-overlay className="pointer-events-none fixed inset-x-0 z-[80] flex justify-center px-3" style={{ top: ALERT_STACK_TOP }}>
+      <InAppAlertStack alerts={cards} onDismiss={onDismiss} paused={!visible} />
     </div>,
     document.body
   );

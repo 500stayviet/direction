@@ -34,9 +34,18 @@ for (const width of [320, 390, 430]) {
       });
       await prepareAppPage(page);
       await page.goto("/properties?shareTab=private");
-      const header = page.locator("header[data-alert-anchor]");
+      const header = page.locator("header[data-list-header]");
       await expect(header.getByRole("heading", { name: "매물리스트" })).toBeVisible();
       await expect(header.getByRole("link", { name: "+ 매물 등록" })).toHaveAttribute("href", "/properties/new");
+      await expect(header.getByRole("link", { name: "뒤로", exact: true })).toHaveCount(0);
+      const headerBox = await header.boundingBox();
+      const registerBox = await header.getByRole("link", { name: "+ 매물 등록" }).boundingBox();
+      const searchBox = await page.getByRole("textbox", { name: "매물 검색" }).boundingBox();
+      expect(headerBox && registerBox && searchBox).toBeTruthy();
+      expect(Math.abs(registerBox!.y - headerBox!.y - 12)).toBeLessThanOrEqual(1);
+      expect(Math.abs(searchBox!.y - headerBox!.y - headerBox!.height - 4)).toBeLessThanOrEqual(1);
+      expect(registerBox!.height).toBeGreaterThanOrEqual(44);
+
       await expect(page.locator('a[href="/properties/new"]')).toHaveCount(1);
       const share = page.getByRole("group", { name: "매물 공유 필터" });
       await expect(share.getByRole("button", { name: /^비공유/ })).toHaveAttribute("aria-pressed", "true");

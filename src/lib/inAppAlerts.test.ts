@@ -5,6 +5,13 @@ import { readFileSync } from "node:fs";
 import { emptyExternalState, externalAlertHref, externalNameMap, externalPairKey, type ExternalAlertState } from "./externalMatchAlerts.ts";
 import type { AlertState } from "./teamAlerts.ts";
 import {
+  ALERT_STACK_TOP,
+  ALERT_ENTER_INTERVAL_MS,
+  AUTO_HIDE_MS,
+  EMPTY_ALERT_ADMISSION,
+  admittedAlerts,
+  admitNextAlert,
+  nextAlertAdmission,
   HISTORY_GRACE_MS,
   HISTORY_MAX,
   alertsHiddenOnPath,
@@ -352,15 +359,82 @@ describe("제스처", () => {
 describe("표시 화면", () => {
   it("관리자·로그인·가입에서는 숨긴다", () => {
     for (const p of ["/admin", "/admin/users", "/login", "/signup"]) assert.equal(alertsHiddenOnPath(p), true, p);
-    for (const p of ["/", "/chat", "/chat/t1", "/customers/c1", "/adminx"]) assert.equal(alertsHiddenOnPath(p), false, p);
+    for (const p of ["/", "/customers", "/properties", "/customers/new", "/properties/new", "/properties/p1", "/chat", "/chat/t1", "/customers/c1", "/navi", "/schedules/new", "/account", "/adminx"]) assert.equal(alertsHiddenOnPath(p), false, p);
   });
 });
 
 describe("표시 기록 조건", () => {
-  const ok = { hasHead: true, mounted: true, hiddenPath: false, docVisible: true, headerMeasured: true };
+  const ok = { hasHead: true, mounted: true, hiddenPath: false, docVisible: true };
   it("카드가 실제로 그려진 상태에서만 기록한다", () => {
     assert.equal(canRecordShown(ok), true);
-    for (const k of ["hasHead", "mounted", "docVisible", "headerMeasured"] as const) assert.equal(canRecordShown({ ...ok, [k]: false }), false, k);
+    for (const k of ["hasHead", "mounted", "docVisible"] as const) assert.equal(canRecordShown({ ...ok, [k]: false }), false, k);
     assert.equal(canRecordShown({ ...ok, hiddenPath: true }), false);
+  });
+});
+
+describe("실제 순차 입장과 공통 최상단 위치", () => {
+  const q = [al("a"), al("b"), al("c"), al("d"), al("e")];
+  const ids = (cards: readonly InAppAlert[]) => cards.map((card) => card.id);
+  it("첫 카드는 즉시, 두 번째부터 320ms 간격을 두고 실제 한 장씩 최대 3장", () => {
+    const empty = EMPTY_ALERT_ADMISSION;
+    assert.deepEqual(admittedAlerts(q, empty), []);
+    assert.deepEqual(nextAlertAdmission(q, empty, 1000, true), {id:"a", delayMs:0});
+    const first = admitNextAlert(q, empty, "a", 1000);
+    assert.deepEqual(ids(admittedAlerts(q, first)), ["a"]);
+    assert.deepEqual(nextAlertAdmission(q, first, 1100, true), {id:"b", delayMs:220});
+    assert.equal(admitNextAlert(q, first, "b", 1319), first);
+    const second = admitNextAlert(q, first, "b", 1320);
+    assert.deepEqual(ids(admittedAlerts(q, second)), ["a","b"]);
+    assert.equal(ALERT_ENTER_INTERVAL_MS, 320);
+    const third = admitNextAlert(q, second, "c", 1640);
+    assert.deepEqual(ids(admittedAlerts(q, third)), ["a","b","c"]);
+    assert.equal(nextAlertAdmission(q, third, 3000, true), null);
+    assert.equal(AUTO_HIDE_MS, 5000);
+  });
+  it("중간 닫기는 기존 두 장을 유지하고 대기 카드를 맨 아래에 추가한다", () => {
+    let a = admitNextAlert(q, EMPTY_ALERT_ADMISSION, "a", 0);
+    a = admitNextAlert(q, a, "b", 320);
+    a = admitNextAlert(q, a, "c", 640);
+    const after = dismissAlert(q, "b");
+    assert.deepEqual(ids(admittedAlerts(after, a)), ["a","c"]);
+    assert.deepEqual(nextAlertAdmission(after, a, 800, true), {id:"d",delayMs:160});
+    a = admitNextAlert(after, a, "d", 960);
+    assert.deepEqual(ids(admittedAlerts(after, a)), ["a","c","d"]);
+    const afterHead = dismissAlert(after, "a");
+    assert.deepEqual(ids(admittedAlerts(afterHead, a)), ["c","d"]);
+    a = admitNextAlert(afterHead, a, "e", 5000);
+    assert.deepEqual(ids(admittedAlerts(afterHead, a)), ["c","d","e"]);
+  });
+  it("숨김 경로/백그라운드에서는 예약 중단, 미표시 알림 이력 기록 없음", () => {
+    let state = admitNextAlert(q, EMPTY_ALERT_ADMISSION, "a", 0);
+    assert.equal(nextAlertAdmission(q, state, 400, false), null);
+    const history = admittedAlerts(q,state).reduce((h, card) => recordShown(h,card.id,1000), {});
+    assert.deepEqual(Object.keys(history), ["a"]);
+    const kept = mergeQueue(q, q, new Set(Object.keys(history)), new Set(["a"]));
+    assert.equal(kept.length,5);
+    const afterHidden = dismissAlert(kept,"a");
+    assert.deepEqual(ids(admittedAlerts(afterHidden,state)),[]);
+    assert.deepEqual(nextAlertAdmission(afterHidden,state,500,true),{id:"b",delayMs:0});
+    state = admitNextAlert(afterHidden,state,"b",500);
+    assert.deepEqual(ids(admittedAlerts(afterHidden,state)),["b"]);
+  });
+  it("대기 대상이 취소되면 오래된 예약은 입장시키지 않는다", () => {
+    const state = admitNextAlert(q, EMPTY_ALERT_ADMISSION,"a",0);
+    const after = dismissAlert(q,"b");
+    assert.equal(admitNextAlert(after,state,"b",320),state);
+    assert.deepEqual(nextAlertAdmission(after,state,320,true),{id:"c",delayMs:0});
+    assert.deepEqual(ids(admittedAlerts(after,admitNextAlert(after,state,"c",320))),["a","c"]);
+  });
+  it("공통 알림 호스트는 헤더·스크롤 측정 없이 안전영역 +8px에 고정되고 실제 입장한 카드만 기록", () => {
+    const banner = readFileSync("src/components/AlertBanner.tsx","utf8");
+    assert.equal(ALERT_STACK_TOP, "calc(env(safe-area-inset-top, 0px) + 8px)");
+    assert.match(banner, /data-alert-overlay className="[^"]*fixed inset-x-0[^"]*" style=\{\{ top: ALERT_STACK_TOP \}\}/);
+    assert.doesNotMatch(banner, /useHeaderBottom|ResizeObserver|getBoundingClientRect|data-alert-anchor/);
+    assert.match(banner, /const cards = useAlertAdmission\(queue, eligible\)/);
+    assert.match(banner, /for \(const card of cards\) next = recordShown/);
+    assert.match(banner, /paused=\{paused \|\| index !== 0\}/);
+    assert.match(banner, /paused=\{!visible\}/);
+    const css = readFileSync("src/app/globals.css","utf8");
+    assert.match(css, /\.alert-stack-row\[data-exiting="true"\]\s*\{\s*grid-template-rows: 0fr/);
   });
 });

@@ -42,6 +42,10 @@ export type ChatEvent = { id: string; threadId: string; added: number; at: numbe
 export const MAX_QUEUE = 20;
 export const MAX_VISIBLE_ALERTS = 3;
 export const AUTO_HIDE_MS = 5_000;
+/** 화면 최상단에서 safe-area 다음 8px. 헤더나 스크롤 위치에 의존하지 않는다. */
+export const ALERT_STACK_TOP = "calc(env(safe-area-inset-top, 0px) + 8px)";
+/** 한 카드의 300ms 입장 애니메이션이 끝난 뒤 다음 카드를 실제 마운트한다. */
+export const ALERT_ENTER_INTERVAL_MS = 320;
 export const SWIPE_DISMISS_PX = 36;
 export const TAP_SLOP_PX = 10;
 export const SWIPE_VELOCITY = 0.45;
@@ -208,6 +212,43 @@ export function visibleAlerts(queue: readonly InAppAlert[]): InAppAlert[] {
   return queue.slice(0, MAX_VISIBLE_ALERTS);
 }
 
+/** 실제 입장한 ID만 카드로 렌더하고 표시 이력에 기록한다. */
+export type AlertAdmission = { ids: readonly string[]; lastAt: number | null };
+export const EMPTY_ALERT_ADMISSION: AlertAdmission = { ids: [], lastAt: null };
+
+export function admittedAlerts(queue: readonly InAppAlert[], admission: AlertAdmission): InAppAlert[] {
+  const ids = new Set(admission.ids);
+  return visibleAlerts(queue).filter((card) => ids.has(card.id));
+}
+
+/** 화면이 보일 때만 다음 한 장의 입장을 예약한다. 첫 장은 즉시, 이후 간격은 320ms. */
+export function nextAlertAdmission(
+  queue: readonly InAppAlert[],
+  admission: AlertAdmission,
+  now: number,
+  eligible: boolean
+): { id: string; delayMs: number } | null {
+  if (!eligible) return null;
+  const next = visibleAlerts(queue).find((card) => !admission.ids.includes(card.id));
+  if (!next) return null;
+  const delayMs = admission.lastAt === null
+    ? 0
+    : Math.max(0, ALERT_ENTER_INTERVAL_MS - Math.max(0, now - admission.lastAt));
+  return { id: next.id, delayMs };
+}
+
+/** 예약 시점의 대상이 여전히 다음 장일 때만 입장. 앞 카드를 다시 마운트하지 않는다. */
+export function admitNextAlert(
+  queue: readonly InAppAlert[],
+  admission: AlertAdmission,
+  id: string,
+  now: number
+): AlertAdmission {
+  const next = nextAlertAdmission(queue, admission, now, true);
+  if (!next || next.id !== id || next.delayMs > 0) return admission;
+  return { ids: [...admittedAlerts(queue, admission).map((card) => card.id), id], lastAt: now };
+}
+
 /** 사용자가 어느 표시 카드를 닫아도 그 ID만 제거한다. 다른 건의 순서는 유지한다. */
 export function dismissAlert(queue: readonly InAppAlert[], id: string): InAppAlert[] {
   return queue.some((q) => q.id === id) ? queue.filter((q) => q.id !== id) : (queue as InAppAlert[]);
@@ -321,8 +362,8 @@ export function alertsHiddenOnPath(pathname: string): boolean {
 
 /**
  * 표시 이력을 남겨도 되는가 — 카드가 실제로 그려진 상태(마운트·보이는 화면·숨김 경로 아님·
- * 현재 경로의 헤더 위치 측정 완료)일 때만. 그 전에는 미표시 알림을 소비하지 않는다.
+ * 실제 입장 완료)일 때만. 그 전에는 미표시 알림을 소비하지 않는다.
  */
-export function canRecordShown(s: { hasHead: boolean; mounted: boolean; hiddenPath: boolean; docVisible: boolean; headerMeasured: boolean }): boolean {
-  return s.hasHead && s.mounted && !s.hiddenPath && s.docVisible && s.headerMeasured;
+export function canRecordShown(s: { hasHead: boolean; mounted: boolean; hiddenPath: boolean; docVisible: boolean }): boolean {
+  return s.hasHead && s.mounted && !s.hiddenPath && s.docVisible;
 }
