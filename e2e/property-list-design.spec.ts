@@ -125,13 +125,23 @@ for (const width of [320, 390, 430]) {
           !chips.some((b) => r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1));
       });
       expect(priceFits).toBeTruthy();
+      // 마지막 연결 시도 앱을 기기·계정별 저장값으로 넣어도 자동 실행되지 않는다.
+      await page.evaluate((uid) => localStorage.setItem(`realty_u_${uid}_navi_last_app_v1`, "kakaomap"), userId);
       await icon.click();
-      await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
-      await page.getByRole("button", { name: "취소", exact: true }).click();
+      const picker = page.getByTestId("navi-app-picker");
+      await expect(picker.getByRole("heading", { name:"네비 앱 선택" })).toBeVisible();
+      await expect(picker.getByText("미설치 앱은 다운로드 후 이용해 주세요.")).toBeVisible();
+      await expect(picker.getByRole("button", {name:"카카오맵"})).toHaveAttribute("aria-pressed", "true");
+      await expect(picker.getByText("항상 이 앱으로 열기")).toHaveCount(0);
+      for (const app of ["tmap","navermap","kakaomap"]) await expect(picker.getByTestId(`navi-icon-${app}`)).toBeVisible();
+      await picker.getByRole("button", {name:"네이버 지도"}).click();
+      await expect(picker.getByRole("button", {name:"네이버 지도"})).toHaveAttribute("aria-pressed", "true");
+      // 선택만 하고 취소하면 마지막 시도 앱은 바뀌지 않는다.
+      await picker.getByRole("button", {name:"취소",exact:true}).click();
       await address.click();
-      await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
-      await page.getByRole("button", { name: "취소", exact: true }).click();
-      await expect(page.getByText("어떤 앱으로 연결할까요?")).toHaveCount(0);
+      await expect(picker.getByRole("button", {name:"카카오맵"})).toHaveAttribute("aria-pressed", "true");
+      await picker.getByRole("button", {name:"취소",exact:true}).click();
+      await expect(picker).toHaveCount(0);
       await expect(card).toBeVisible();
 
       // 입주 줄에 연도가 없다(있다면)

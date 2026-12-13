@@ -148,7 +148,7 @@ test("받은 팀공유 매물 묶음에서 원본별 전화 선택", async ({ br
     await expect(addressIcon).toBeVisible();
     await expect(group.getByTestId("property-address-navi-icon")).toHaveCount(0);
     await addressIcon.click();
-    await expect(pair.memberPage.getByText("어떤 앱으로 연결할까요?")).toBeVisible();
+    await expect(pair.memberPage.getByText("네비 앱 선택")).toBeVisible();
     await pair.memberPage.getByRole("button", {name:"취소",exact:true}).click();
     await groupPhone.click();
     await expect(pair.memberPage.getByRole("heading", { name: "전화할 등록건 선택" })).toBeVisible();

@@ -46,7 +46,7 @@ test("매칭 뱃지는 미리보기 열람 시에만 해제", async ({ page }) =
   await expect(match.getByTestId("property-card-navi")).toBeVisible();
   await expect(match.getByTestId("property-card-phone")).toHaveCount(0); // fixture에는 연락처가 없다.
   await match.getByTestId("property-card-navi").click();
-  await expect(page.getByText("어떤 앱으로 연결할까요?")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("네비 앱 선택")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "취소", exact: true }).click();
   await expect(match.getByTestId("property-card-new")).toBeVisible();
   await match.getByTestId("property-card-budget").click();

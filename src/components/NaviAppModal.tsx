@@ -1,120 +1,122 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { NAVI_APPS, NAVI_REMEMBER_ENABLED, openNavi } from "@/lib/navi";
-import { setNaviPreference } from "@/lib/storage";
+import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { SELECTABLE_NAVI_APPS, isSelectableNaviApp, openNavi } from "@/lib/navi";
+import { readLastNaviApp, rememberLastNaviApp } from "@/lib/naviLastApp";
 import type { NaviApp } from "@/lib/types";
 
 interface NaviAppModalProps {
   open: boolean;
   address: string;
   onClose: () => void;
-  onOpened?: (app: NaviApp) => void;
 }
 
-export function NaviAppModal({
-  open,
-  address,
-  onClose,
-  onOpened,
-}: NaviAppModalProps) {
-  const [selected, setSelected] = useState<NaviApp>("tmap");
-  /** 기본: 매번 선택. 체크 시 기억 (NAVI_REMEMBER_ENABLED일 때만) */
-  const [remember, setRemember] = useState(false);
+/** 사용자와 주소가 바뀌거나 닫히면 이전 요청을 폐기하고 새 선택창으로 시작한다. */
+export function NaviAppModal({ open, address, onClose }: NaviAppModalProps) {
+  if (!open) return null;
+  return <AccountNaviAppPicker address={address} onClose={onClose} />;
+}
 
-  useEffect(() => {
-    if (!open) return;
-    setSelected("tmap");
-    setRemember(false);
-  }, [open]);
+function AccountNaviAppPicker({ address, onClose }: Omit<NaviAppModalProps, "open">) {
+  const userId = useAuthUserId();
+  return <NaviAppPicker key={JSON.stringify([userId, address])} userId={userId} address={address} onClose={onClose} />;
+}
 
-  const handleOpen = () => {
-    const app = NAVI_APPS.find((item) => item.id === selected);
-    if (!app || app.disabled) return;
-    void (async () => {
-      const shouldRemember = NAVI_REMEMBER_ENABLED && remember;
-      await setNaviPreference(selected, shouldRemember);
-      await openNavi(selected, address);
-      onOpened?.(selected);
+function NaviAppPicker({ userId, address, onClose }: Omit<NaviAppModalProps, "open"> & { userId: string | null }) {
+  const [selected, setSelected] = useState<NaviApp>(() => readLastNaviApp(userId));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pending.current?.abort(), []);
+
+  const close = () => {
+    pending.current?.abort();
+    onClose();
+  };
+
+  const handleOpen = async () => {
+    if (pending.current || !address.trim() || !isSelectableNaviApp(selected)) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const attempted = await openNavi(selected, address, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!attempted) {
+        setError("앱을 열지 못했습니다. 다른 앱을 선택해 주세요.");
+        return;
+      }
+      rememberLastNaviApp(userId, selected);
       onClose();
-    })();
+    } catch {
+      if (!controller.signal.aborted) setError("앱을 열지 못했습니다. 설치 상태를 확인하거나 다른 앱을 선택해 주세요.");
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="어떤 앱으로 연결할까요?">
-      <p className="-mt-2 mb-4 rounded-xl bg-amber-50 px-3 py-2.5 text-[12px] font-semibold leading-relaxed text-amber-800">
-        (추천) 아래 앱이 없으시면 플레이스토어나 앱스토어에서 설치후 사용을 권장
-        합니다
-      </p>
+    <Modal open onClose={close} dense>
+      <div data-testid="navi-app-picker">
+        <h2 className="text-lg font-bold leading-tight text-gray-900">네비 앱 선택</h2>
+        <p className="mt-px text-[11px] font-medium leading-tight text-[#EA580C]">
+          미설치 앱은 다운로드 후 이용해 주세요.
+        </p>
 
-      <div className="space-y-2">
-        {NAVI_APPS.filter((app) => app.id !== "kakaonavi").map((app) => {
-          const disabled = Boolean(app.disabled);
-          const isSelected = !disabled && selected === app.id;
-          return (
-            <button
-              key={app.id}
-              type="button"
-              disabled={disabled}
-              aria-label={app.label}
-              aria-pressed={isSelected}
-              onClick={() => {
-                if (disabled) return;
-                setSelected(app.id);
-              }}
-              style={{ backgroundColor: app.buttonBg }}
-              className={[
-                "relative flex h-14 w-full items-center justify-center overflow-hidden rounded-2xl border transition-all duration-150",
-                disabled
-                  ? "cursor-not-allowed border-gray-300 opacity-90"
-                  : "active:scale-[0.99]",
-                isSelected
-                  ? "border-[#3182F6] ring-2 ring-[#3182F6]/35"
-                  : "border-gray-200",
-              ].join(" ")}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <span className="relative h-full w-full">
-                <img
-                  src={app.image}
-                  alt=""
-                  className="h-full w-full object-cover object-center"
-                  draggable={false}
+        <div className="mt-2 flex flex-col gap-[3px]" role="group" aria-label="네비 앱">
+          {SELECTABLE_NAVI_APPS.map((app) => {
+            const isSelected = selected === app.id;
+            // 기존 780×112 배너에서 아이콘만 36×36에 맞춰 표시. 앱명은 접근 가능한 실제 텍스트.
+            const center = app.iconCenterX ?? 390;
+            return (
+              <button
+                key={app.id}
+                type="button"
+                disabled={busy}
+                aria-pressed={isSelected}
+                onClick={() => { setSelected(app.id); setError(""); }}
+                className={[
+                  "flex min-h-[52px] w-full items-center gap-3 rounded-xl border px-3 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#3182F6]",
+                  isSelected ? "border-[#3182F6] bg-[#EFF6FF]" : "border-gray-200 bg-white",
+                  busy ? "opacity-70" : "active:scale-[0.99]",
+                ].join(" ")}
+              >
+                <span
+                  data-testid={`navi-icon-${app.id}`}
+                  aria-hidden
+                  className="h-9 w-9 shrink-0 rounded-lg bg-no-repeat"
+                  style={{
+                    backgroundImage: `url("${app.image}")`,
+                    backgroundSize: "250.714px 36px",
+                    backgroundPosition: `${18 - center * 36 / 112}px center`,
+                  }}
                 />
-                {app.id === "kakaonavi" ? (
-                  <span
-                    aria-hidden
-                    style={{ backgroundColor: app.buttonBg }}
-                    className="absolute top-[8%] right-[6%] h-[18%] w-[28%] rounded"
-                  />
-                ) : null}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                <span className="min-w-0 flex-1 text-[15px] font-bold text-gray-900">{app.label}</span>
+                <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+                  className={`h-5 w-5 shrink-0 ${isSelected ? "text-[#3182F6]" : "text-gray-300"}`}>
+                  <circle cx="12" cy="12" r="9"/>
+                  {isSelected ? <path strokeLinecap="round" strokeLinejoin="round" d="m8 12 2.5 2.5L16 9"/> : null}
+                </svg>
+              </button>
+            );
+          })}
+        </div>
 
-      {NAVI_REMEMBER_ENABLED ? (
-        <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-gray-700">
-          <input
-            type="checkbox"
-            checked={remember}
-            onChange={(e) => setRemember(e.target.checked)}
-            className="h-4 w-4 shrink-0 accent-[#3182F6]"
-          />
-          <span>항상 이 앱으로 열기</span>
-        </label>
-      ) : (
-        null
-      )}
-
-      <div className="mt-5 grid grid-cols-2 gap-2">
-        <Button variant="secondary" onClick={onClose}>
-          취소
-        </Button>
-        <Button onClick={handleOpen}>연결하기</Button>
+        {error ? <p role="alert" className="mt-2 text-[12px] font-semibold leading-tight text-red-600">{error}</p> : null}
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <Button variant="secondary" className="!min-h-11 !rounded-xl !py-2" onClick={close}>취소</Button>
+          <Button className="!min-h-11 !rounded-xl !py-2" disabled={busy || !address.trim()} onClick={() => void handleOpen()}>
+            {busy ? "연결 중…" : "연결하기"}
+          </Button>
+        </div>
       </div>
     </Modal>
   );

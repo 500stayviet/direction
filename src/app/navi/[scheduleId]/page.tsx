@@ -12,13 +12,10 @@ import { PhoneChip } from "@/components/PhoneLink";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { useNaviLaunch } from "@/hooks/useNaviLaunch";
 import {
-  clearNaviPreference,
   getCustomerById,
-  getNaviPreference,
   getScheduleById,
 } from "@/lib/storage";
 import type { Customer, Schedule } from "@/lib/types";
-import { NAVI_APPS } from "@/lib/navi";
 
 export default function FieldLeadPage() {
   const params = useParams<{ scheduleId: string }>();
@@ -26,7 +23,6 @@ export default function FieldLeadPage() {
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [step, setStep] = useState(0);
-  const [prefLabel, setPrefLabel] = useState<string | null>(null);
   const { launch, pendingAddress, modalOpen, closeModal } = useNaviLaunch();
 
   useEffect(() => {
@@ -43,13 +39,6 @@ export default function FieldLeadPage() {
         setCustomer((await getCustomerById(found.customerId)) ?? null);
       } else {
         setCustomer(null);
-      }
-      const pref = await getNaviPreference();
-      if (cancelled) return;
-      if (pref?.remember && pref.app) {
-        setPrefLabel(NAVI_APPS.find((a) => a.id === pref.app)?.label ?? null);
-      } else {
-        setPrefLabel(null);
       }
     })();
     return () => {
@@ -87,22 +76,6 @@ export default function FieldLeadPage() {
         title={`${step + 1}번 매물`}
         backHref="/navi"
         subtitle={`${customer?.name || schedule.guestName || "고객"} · ${step + 1}/${schedule.properties.length}`}
-        right={
-          prefLabel ? (
-            <button
-              type="button"
-              onClick={() => {
-                void clearNaviPreference().then(() => {
-                  setPrefLabel(null);
-                  alert("네비 앱 선택이 초기화되었습니다.");
-                });
-              }}
-              className="rounded-xl bg-white px-3 py-2 text-xs font-semibold text-gray-600 shadow-sm active:scale-95 transition-all duration-150"
-            >
-              {prefLabel}
-            </button>
-          ) : null
-        }
       />
 
       <div className="mb-3 flex gap-1.5">
@@ -181,9 +154,6 @@ export default function FieldLeadPage() {
         open={modalOpen}
         address={pendingAddress ?? ""}
         onClose={closeModal}
-        onOpened={(app) => {
-          setPrefLabel(NAVI_APPS.find((a) => a.id === app)?.label ?? null);
-        }}
       />
     </main>
   );

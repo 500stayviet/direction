@@ -1,7 +1,7 @@
 import type { NaviApp } from "./types";
 import { toSeoulNaviCityAddress } from "./seoulRegions";
 
-/** false면 「항상 이 앱으로 열기」는 보이되 비활성·자동실행 끔 (모달에서 매번 선택). true면 다시 사용 */
+/** 과거 자동실행 기능은 비활성 상태로 유지. 앱 선택창은 매번 표시한다. */
 export const NAVI_REMEMBER_ENABLED = false;
 
 export const NAVI_APPS: {
@@ -12,6 +12,8 @@ export const NAVI_APPS: {
   image: string;
   /** 이미지와 맞출 버튼 배경색 */
   buttonBg: string;
+  /** 기존 780×112 배너에서 아이콘 중심의 원본 x 좌표 */
+  iconCenterX?: number;
   /** true면 선택·실행 불가 */
   disabled?: boolean;
 }[] = [
@@ -20,6 +22,7 @@ export const NAVI_APPS: {
     label: "티맵",
     description: "",
     image: "/navi/tmap.png?v=4",
+    iconCenterX: 333,
     buttonBg: "#FFFFFF",
   },
   {
@@ -27,6 +30,7 @@ export const NAVI_APPS: {
     label: "네이버 지도",
     description: "",
     image: "/navi/navermap.png?v=4",
+    iconCenterX: 257,
     buttonBg: "#FFFFFF",
   },
   {
@@ -34,6 +38,7 @@ export const NAVI_APPS: {
     label: "카카오맵",
     description: "",
     image: "/navi/kakaomap.png?v=4",
+    iconCenterX: 168,
     buttonBg: "#FADB05",
   },
   {
@@ -46,9 +51,16 @@ export const NAVI_APPS: {
   },
 ];
 
-export function isNaviAppDisabled(app: NaviApp): boolean {
-  return Boolean(NAVI_APPS.find((item) => item.id === app)?.disabled);
+export function isSelectableNaviApp(app: unknown): app is NaviApp {
+  return NAVI_APPS.some((item) => item.id === app && !item.disabled);
 }
+
+export function isNaviAppDisabled(app: NaviApp): boolean {
+  return !isSelectableNaviApp(app);
+}
+
+export const SELECTABLE_NAVI_APPS = NAVI_APPS.filter((item) => !item.disabled);
+export const NAVI_GEOCODE_TIMEOUT_MS = 5_000;
 
 type NaviCoords = {
   lat: number;
@@ -75,11 +87,18 @@ export function toNaviAddress(address: string): string {
 
 /** 도착지 좌표만 조회. 출발(현재위치) 좌표는 절대 보내지 않음. */
 async function geocodeDestination(
-  address: string
+  address: string,
+  signal?: AbortSignal
 ): Promise<NaviCoords | null> {
+  if (signal?.aborted) return null;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, NAVI_GEOCODE_TIMEOUT_MS);
   try {
     const res = await fetch(
-      `/api/geocode?q=${encodeURIComponent(address)}`
+      `/api/geocode?q=${encodeURIComponent(address)}`,
+      { signal: controller.signal }
     );
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -97,6 +116,9 @@ async function geocodeDestination(
     return { lat: data.lat, lng: data.lng };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
   }
 }
 
@@ -145,22 +167,22 @@ export function buildNaviUrl(
   }
 }
 
-export async function openNavi(app: NaviApp, address: string): Promise<void> {
+/** true는 앱 스킴 실행을 요청했음을 뜻한다. 설치/기기 앱 실행 성공으로 판단하지 않는다. */
+export async function openNavi(app: NaviApp, address: string, signal?: AbortSignal): Promise<boolean> {
   const query = toNaviAddress(address) || address;
-  if (!query.trim()) return;
-
-  if (isNaviAppDisabled(app)) return;
+  if (!query.trim() || signal?.aborted || isNaviAppDisabled(app)) return false;
 
   // Tmap: 주소 검색만 (좌표 조회 없음)
   // 카카오맵·네이버지도: 좌표 있으면 길찾기
   let destCoords: NaviCoords | null = null;
   if (app === "navermap" || app === "kakaomap") {
-    destCoords = await geocodeDestination(query);
+    destCoords = await geocodeDestination(query, signal);
   }
 
   const deepLink = buildNaviUrl(app, query, destCoords);
-  if (!deepLink) return;
+  if (!deepLink || signal?.aborted) return false;
 
   // 웹/스토어로 폴백하지 않음 — 앱만 시도하고, 실패 시 현장동선에 그대로 둠
   window.location.href = deepLink;
+  return true;
 }
