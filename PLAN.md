@@ -1,3 +1,17 @@
+# PLAN — 2026-12-13 일정 뒤로가기·하단 선택창·7일 화면 채우기 (구현 및 코드 검증 완료)
+
+## SCHEDULE-NAV-SHEET-WEEK
+- 원인 확인: `src/components/ScheduleAgendaComposer.tsx`의 내부 mode는 로컬 상태만 바뀌므로 스마트폰/브라우저 뒤로가기가 일정 등록을 이탈할 수 있다. `src/components/ui/Modal.tsx`의 하단 손잡이는 장식, 드래그 처리 없음. `src/app/navi/page.tsx` 7일 카드 고정 최소 43px로 빈 화면 발생.
+- 1. 신규 `src/hooks/useScheduleRegistrationNavigation.ts`, `src/lib/scheduleNavigation.ts`, `src/components/ScheduleAgendaComposer.tsx`, `src/lib/registrationHistory.ts`: 일정 전용 history state로 method→kind→direct / method→chat / chat→direct 경로를 기록·복원. 상단과 기기 뒤로가기 동일, 신규 method에서 목록으로, 기존 수정에서 상세로, 하단/중복/달력/시간·마이크 권한 모달이 열린 경우 먼저 해당 모달 닫기(입력 보존). 기존 Next history 메타데이터·타 등록 history 유지. 저장 성공 시 쌓인 내부 기록 정리 후 기존 복귀. 모드 재선택 시 같은 유형 초안 유지, 다른 유형 선택은 신규 초안. 음성/AI 중단 cleanup 유지.
+- 2. `src/components/ScheduleAgendaComposer.tsx` 고객 찾기→고객리스트, 매물 찾기→매물리스트 버튼/시트 제목. 방문 매물 스케줄 만들기 버튼 이름 유지, 해당 시트 제목 매물리스트. 검색 및 선택 동작 유지.
+- 3. `src/components/ui/Modal.tsx` opt-in 일정용 하단 시트 드래그: 손잡이/제목에서 아래로 끌면 따라 움직이고 일정 거리 이상 드래그 종료 시 취소/닫기, 짧게 끌면 원래 위치 복귀. 내용 스크롤 및 시간 휠/중앙 모달과 충돌 금지. `src/components/DatePicker.tsx` 일정 전용 단일 달력, `src/components/TimePicker.tsx` 일정용 중앙 시간창은 드래그 제외/뒤로 닫기만, `src/components/DeviceConsentModal.tsx` 일정에서만 뒤로 닫기 옵션, 고객/매물 및 충돌 확인 모달은 일정 전용 뒤로 닫기 적용. 기존 일시/고객/매물 선택 값과 입력 초안 유지. 방문 매물 다중 선택은 닫으면 임시 선택 취소, 확인 후 반영.
+- 4. `src/app/navi/page.tsx`, `src/components/BottomTabBar.tsx`, `src/lib/scheduleAgenda.ts`: 화면 실제 남는 높이(뷰포트, 헤더·검색, 하단탭, 월 제목/간격)를 측정하여 기본 오늘~6일 카드 최소 높이를 균등 확대, 1주가 최대한 화면을 채움(최소 56px). 일정 다건은 자연스럽게 늘고 스크롤, 이후/지난/완료 카드 기존 크기 유지. 연월/공휴일/색 점·기존 일정 데이터 유지. 모바일 회전·창 크기 변경 대응.
+- 5. 검증: `src/lib/scheduleAgenda.test.ts` 및 신규 `src/lib/scheduleNavigation.test.ts`(순서, 되돌리기, 저장 시 단계 기록 정리, 드래그 기준·화면 높이), `e2e/schedule-agenda.spec.ts`(상단/브라우저 뒤로, 선택창 닫힘, 드래그, 7일 높이·기존 동작). npm run test:unit/lint/build/diff check. 실기기 및 실제 로그인 E2E 가능 범위 별도 기록.
+- 사용자가 코드·검수·main 커밋·푸시 승인. 운영 DB/환경변수/AI 한도·기존 고객/매물 폼 정책 변경 없음.
+- 검증: 단위 테스트 1552/1552 통과(최초 병렬 검수에서 기존 알림 배지 타이밍 1건 실패, 단독 60/60 및 전체 재실행 통과), lint 오류 0(기존 경고 13), production build 및 diff check 통과. Playwright 일정 테스트 5개 목록 확인. 격리 인증 DB 및 브라우저 실행 환경 부재로 실기기/E2E는 미실행.
+
+---
+
 # PLAN — 2026-12-13 일정 단일 날짜→시간 선택 통합 (구현·코드 검증 완료)
 
 ## SCHEDULE-DATE-TIME

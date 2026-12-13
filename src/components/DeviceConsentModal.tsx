@@ -11,16 +11,19 @@ export function DeviceConsentModal({
   kind,
   onAllow,
   onDeny,
+  scheduleBackDismiss=false,
 }: {
   kind: DeviceConsentKind | null;
   onAllow: () => void;
   onDeny: () => void;
+  scheduleBackDismiss?:boolean;
 }) {
   const copy = kind ? DEVICE_CONSENT_COPY[kind] : null;
 
   return (
     <Modal
       open={Boolean(kind)}
+      scheduleBackDismiss={scheduleBackDismiss}
       onClose={onDeny}
       position="center"
       dense

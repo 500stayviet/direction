@@ -203,6 +203,7 @@ export function BottomTabBar() {
     <>
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center">
         <nav
+          data-bottom-tab-bar
           className="pointer-events-auto w-full max-w-[430px] border-t border-gray-100 bg-white/95 backdrop-blur"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >

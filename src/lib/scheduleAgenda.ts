@@ -224,3 +224,10 @@ export function formatAgendaPickerTime(time:string):string {
 export function formatAgendaPickerDateTime(date:string,time:string):string {
  return [formatAgendaPickerDate(date),formatAgendaPickerTime(time)].filter(Boolean).join(" ");
 }
+
+/** 오늘부터 7일 카드가 실제 뷰포트의 남은 높이를 균등하게 사용. 긴 일정은 min-height를 초과해 자연스럽게 늘어난다. */
+export function agendaWeekCardHeight(viewport:number,top:number,bottomBar:number,monthCount:number):number {
+ if(![viewport,top,bottomBar,monthCount].every(Number.isFinite))return 56;
+ // 월 제목 17px, 일별 간격 4px × 7, 하단 최소 여백 4px.
+ return Math.max(56,Math.floor((viewport-top-bottomBar-Math.max(1,monthCount)*17-7*4-4)/7));
+}

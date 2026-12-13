@@ -1,12 +1,12 @@
 "use client";
 
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
 import { ScheduleDot,ScheduleIcon } from "@/components/ScheduleIcons";
 import { PhoneChip } from "@/components/PhoneLink";
 import { ListPageHeader } from "@/components/ListPageHeader";
-import { agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaSections, groupAgenda, scheduleDate, validDate } from "@/lib/scheduleAgenda";
+import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaSections, groupAgenda, scheduleDate, validDate } from "@/lib/scheduleAgenda";
 import { baseKoreanHolidays, type HolidayMap } from "@/lib/koreanHolidays";
 import { useRouter } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
@@ -75,6 +75,34 @@ export default function NaviEntryPage() {
     return [agendaLabel(s,name),s.title,s.location,s.notes,...s.properties.map(p=>p.address)].join(" ").toLowerCase().includes(query.trim().toLowerCase());
   });
   const sections = agendaSections(filtered,today);
+  const upcomingRef=useRef<HTMLElement|null>(null);
+  const [weekCardHeight,setWeekCardHeight]=useState(56);
+  const weekDates=agendaWeekDates(today);
+  const weekMonthCount=new Set(weekDates.map(d=>d.slice(0,7))).size;
+  useEffect(()=>{
+    const section=upcomingRef.current;
+    if(!section)return;
+    const nav=document.querySelector<HTMLElement>("[data-bottom-tab-bar]");
+    const header=document.querySelector<HTMLElement>("[data-list-header]");
+    const search=document.querySelector<HTMLElement>('[aria-label="일정 검색"]');
+    let frame=0;
+    const measure=()=>{
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        const top=section.getBoundingClientRect().top+window.scrollY;
+        const bottom=nav?.getBoundingClientRect().height??64;
+        setWeekCardHeight(agendaWeekCardHeight(window.innerHeight,top,bottom,weekMonthCount));
+      });
+    };
+    const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(measure):null;
+    if(nav)observer?.observe(nav);
+    if(header)observer?.observe(header);
+    if(search)observer?.observe(search);
+    window.addEventListener("resize",measure);
+    measure();
+    return()=>{observer?.disconnect();cancelAnimationFrame(frame);window.removeEventListener("resize",measure);};
+  },[weekMonthCount,loading,failed]);
+
   const [officialHolidays,setOfficialHolidays]=useState<HolidayMap>({});
   const yearKey=[...new Set([today.slice(0,4),...agendaWeekDates(today).map(d=>d.slice(0,4)),...schedules.flatMap(s=>s.visitDate&&validDate(s.visitDate)?[s.visitDate.slice(0,4)]:[])])].filter(year=>/^20\d{2}$/.test(year)).slice(0,8).join(",");
   useEffect(()=>{
@@ -174,20 +202,20 @@ export default function NaviEntryPage() {
   };
 
   return (
-    <main className="-mx-4 min-h-dvh bg-[#E0F2FE] px-4 pb-4">
+    <main className="-mx-4 bg-[#E0F2FE] px-4 pb-4" style={{minHeight:"calc(100dvh - 5rem - env(safe-area-inset-bottom))"}}>
       <ListScrollShareTarget idPrefix="list-navi" />
       <ListPageHeader kind="schedule" count={schedules.length} loading={loading} />
       <input aria-label="일정 검색" placeholder="일정명 · 고객 · 장소 검색" className="w-full min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-[14px] mb-0.5" value={query} onChange={e=>setQuery(e.target.value)} />
       {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
       {loading ? <Card><p role="status" className="text-sm text-gray-400">불러오는 중…</p></Card> : null}
-      {([{label:"",items:[...sections.week,...sections.later]},{label:"지난 미완료 일정",items:sections.past},{label:"완료 일정",items:sections.completed}]).map((section,si)=>section.items.length||si===0?<section key={section.label||"upcoming"} className="mb-2">
+      {([{label:"",items:[...sections.week,...sections.later]},{label:"지난 미완료 일정",items:sections.past},{label:"완료 일정",items:sections.completed}]).map((section,si)=>section.items.length||si===0?<section key={section.label||"upcoming"} ref={si===0?upcomingRef:undefined} className="mb-2">
         {section.label?<h2 className="mt-1 mb-0.5 text-[12px] font-bold text-slate-500">{section.label}</h2>:null}
         {agendaMonthGroups(agendaDayGroups(section.items,si===0?agendaWeekDates(today):[])).map(month=><div key={month.month||"undated"} className="space-y-1">
           <h2 className="text-[12px] font-bold leading-[15px] text-slate-500 pt-0.5">{agendaMonthLabel(month.month)}</h2>
           {month.days.map(day=>{
             const holiday=holidays[day.date];
             const date=agendaDateBlock(day.date,today,holiday);
-            return <div key={day.date||"unscheduled"} data-agenda-date={day.date} className="flex overflow-hidden rounded-[9px] bg-white min-h-[43px]">
+            return <div key={day.date||"unscheduled"} data-agenda-date={day.date} style={si===0&&weekDates.includes(day.date)?{minHeight:weekCardHeight}:undefined} className="flex overflow-hidden rounded-[9px] bg-white min-h-[43px]">
               <div className="w-[55px] shrink-0 flex flex-col items-center justify-center px-0.5 py-[3px] text-white text-center" style={{backgroundColor:date.color}}>
                 <span className="font-extrabold tabular-nums text-[23px] leading-[24px]">{date.number}</span>
                 <span className="text-[10px] leading-[11px]">{date.weekday}</span>

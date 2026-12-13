@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
-import { openModals } from "@/lib/registrationHistory";
+import { useEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
+import { shouldDismissScheduleSheet } from "@/lib/scheduleNavigation";
+import { registerScheduleBackDismiss,openModals } from "@/lib/registrationHistory";
 
 interface ModalProps {
   open: boolean;
@@ -27,6 +28,10 @@ interface ModalProps {
   cover?: ReactNode;
   /** 설명 글자 크기 등 */
   descriptionClassName?: string;
+  /** 일정 화면에서만 사용. 하단 손잡이/제목을 아래로 드래그해 닫는다. */
+  dismissOnDrag?: boolean;
+  /** 일정 등록 단계의 기기 뒤로가기가 이 모달을 먼저 닫도록 한다. */
+  scheduleBackDismiss?: boolean;
 }
 
 export function Modal({
@@ -44,7 +49,42 @@ export function Modal({
   overlayClassName = "z-50",
   cover,
   descriptionClassName,
+  dismissOnDrag=false,
+  scheduleBackDismiss=false,
 }: ModalProps) {
+  const start=useRef<{pointer:number;x:number;y:number}|null>(null);
+  const [dragY,setDragY]=useState(0);
+  const [dragging,setDragging]=useState(false);
+  const closeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const dragEnabled=dismissOnDrag&&position==="bottom"&&!cover;
+  useEffect(()=>{
+    if(!open||!scheduleBackDismiss)return;
+    return registerScheduleBackDismiss(onClose);
+  },[open,scheduleBackDismiss,onClose]);
+  useEffect(()=>{
+    if(!open){start.current=null;setDragY(0);setDragging(false);}
+    return()=>{if(closeTimer.current){clearTimeout(closeTimer.current);closeTimer.current=null;}};
+  },[open]);
+  const onDragStart=(e:PointerEvent<HTMLElement>)=>{
+    if(!dragEnabled||e.button!==0||!e.isPrimary||start.current||closeTimer.current)return;
+    if(e.target instanceof Element&&e.target.closest("button,input,select,textarea,a"))return;
+    start.current={pointer:e.pointerId,x:e.clientX,y:e.clientY};setDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onDragMove=(e:PointerEvent<HTMLElement>)=>{
+    const origin=start.current;if(!origin||origin.pointer!==e.pointerId)return;
+    setDragY(Math.max(0,e.clientY-origin.y));
+  };
+  const onDragEnd=(e:PointerEvent<HTMLElement>)=>{
+    const origin=start.current;if(!origin||origin.pointer!==e.pointerId)return;
+    start.current=null;setDragging(false);
+    if(shouldDismissScheduleSheet(e.clientY-origin.y,e.clientX-origin.x)){
+      setDragY(window.innerHeight);
+      closeTimer.current=setTimeout(()=>{closeTimer.current=null;setDragY(0);onClose();},150);
+    }else setDragY(0);
+  };
+  const onDragCancel=()=>{if(start.current){start.current=null;setDragging(false);setDragY(0);}};
+  const dragHandlers=dragEnabled?{onPointerDown:onDragStart,onPointerMove:onDragMove,onPointerUp:onDragEnd,onPointerCancel:onDragCancel,onLostPointerCapture:onDragCancel,style:{touchAction:"none"}}:{};
   // 열려 있는 모달 수 — 등록 화면의 뒤로가기가 모달 위에서 입력 상태를 지우지 않게 한다
   useEffect(() => {
     if (!open) return;
@@ -91,13 +131,14 @@ export function Modal({
           dense ? "px-4 pt-4" : "px-5 pt-5",
           footer ? (dense ? "pb-3" : "pb-4") : dense ? "pb-4" : "pb-5",
           centered ? "rounded-3xl" : "rounded-t-3xl",
-          footer || centered ? "max-h-[min(90vh,720px)]" : "",
+          footer || centered || dragEnabled ? "max-h-[min(90vh,720px)]" : "",
           className,
         ].join(" ")}
         style={
           centered
             ? undefined
             : {
+                ...(dragEnabled?{transform:`translateY(${dragY}px)`,transition:dragging?"none":"transform 150ms ease-out"}:{}),
                 paddingBottom: footer
                   ? "calc(0.75rem + env(safe-area-inset-bottom))"
                   : "calc(1.25rem + env(safe-area-inset-bottom))",
@@ -115,10 +156,11 @@ export function Modal({
           </button>
         ) : null}
         {!centered && (
-          <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-gray-200" />
+          dragEnabled?<div data-sheet-drag-handle role="button" tabIndex={0} aria-label="아래로 내려 닫기" className="mx-auto -mt-2 mb-1 flex h-6 w-full shrink-0 cursor-grab items-center justify-center active:cursor-grabbing" {...dragHandlers} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onClose();}}}><span className="h-1 w-10 rounded-full bg-gray-300"/></div>:<div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-gray-200" />
         )}
         {title || headerRight ? (
           <div
+            {...dragHandlers}
             className={[
               "flex shrink-0 items-start gap-2",
               showClose ? "pr-10" : "",
@@ -154,7 +196,7 @@ export function Modal({
         <div
           className={[
             title || description ? (dense ? "mt-3" : "mt-5") : "",
-            footer
+            footer || dragEnabled
               ? "app-scroll flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
               : "",
           ].join(" ")}

@@ -52,3 +52,16 @@ export function leaveRegistration(
   window.addEventListener("popstate", done);
   window.history.back();
 }
+
+/** 일정 등록용 모달만 참여한다. 기존 고객/매물 등록의 history 처리와 분리. */
+const scheduleBackDismissals: (()=>void)[]=[];
+export function registerScheduleBackDismiss(close:()=>void):()=>void {
+ scheduleBackDismissals.push(close);
+ return()=>{const index=scheduleBackDismissals.indexOf(close);if(index>=0)scheduleBackDismissals.splice(index,1);};
+}
+export function dismissScheduleModalForBack():boolean {
+ const close=scheduleBackDismissals.at(-1);
+ if(!close)return false;
+ close();
+ return true;
+}

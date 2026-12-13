@@ -138,3 +138,56 @@ test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅�
   await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
  }finally{await purgeE2eUser(userId);}
 });
+
+test("일정 단계별 뒤로가기와 선택창 드래그, 7일 화면 채우기",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agback");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);
+  await page.setViewportSize({width:390,height:820});
+  await page.goto("/navi");
+  const week=page.locator("[data-agenda-date]");
+  await expect(week).toHaveCount(7);
+  await expect.poll(async()=>week.first().evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(56);
+  await expect.poll(()=>page.evaluate(()=>{
+   const cards=[...document.querySelectorAll("[data-agenda-date]")];
+   const nav=document.querySelector("[data-bottom-tab-bar]");
+   if(!cards.length||!nav)return 999;
+   return nav.getBoundingClientRect().top-cards.at(-1)!.getBoundingClientRect().bottom;
+  })).toBeLessThan(32);
+  await page.getByRole("link",{name:"+ 일정 만들기"}).click();
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:"2. 계약서 작성"}).click();
+  await page.getByLabel("고객명",{exact:true}).fill("유지 고객");
+  await page.getByRole("button",{name:"고객리스트",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"고객리스트"})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading",{name:"고객리스트"})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"계약서 작성"})).toBeVisible();
+  await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("유지 고객");
+  await page.getByRole("button",{name:"매물리스트",exact:true}).click();
+  const handle=page.locator("[data-sheet-drag-handle]");
+  const rect=await handle.boundingBox();
+  expect(rect).not.toBeNull();
+  const x=rect!.x+rect!.width/2,y=rect!.y+rect!.height/2;
+  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+100,{steps:8});await page.mouse.up();
+  await expect(page.getByRole("heading",{name:"매물리스트"})).toHaveCount(0);
+  await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("유지 고객");
+  await page.getByRole("button",{name:"일시 선택"}).click();
+  await expect(page.getByRole("heading",{name:"날짜 선택"})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading",{name:"날짜 선택"})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"계약서 작성"})).toBeVisible();
+  await page.getByRole("button",{name:"뒤로"}).click();
+  await expect(page.getByRole("button",{name:"2. 계약서 작성"})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("button",{name:"직접 입력"})).toBeVisible();
+  await expect(page).toHaveURL(/\/schedules\/new$/);
+  await page.getByRole("button",{name:"대화로 입력"}).click();
+  await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("button",{name:"대화로 입력"})).toBeVisible();
+ }finally{await purgeE2eUser(userId);}
+});

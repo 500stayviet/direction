@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {CLOSED_AGENDA_DATE_TIME,reduceAgendaDateTime,commitAgendaDateTime,formatAgendaPickerDateTime,formatAgendaPickerDate,formatAgendaPickerTime,applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
+import {agendaWeekCardHeight,CLOSED_AGENDA_DATE_TIME,reduceAgendaDateTime,commitAgendaDateTime,formatAgendaPickerDateTime,formatAgendaPickerDate,formatAgendaPickerTime,applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
 import {estimatedScheduleAiMicros,redactScheduleAiText,reserveScheduleAiMicros} from "./scheduleAiPolicy";
 import {baseKoreanHolidays,parseKoreanHolidayItems} from "./koreanHolidays";
 import type {Schedule} from "./types";
@@ -161,4 +161,14 @@ test("연도 생략 표시와 정확한 자정·정오·분 보존",()=>{
  assert.equal(formatAgendaPickerDateTime("2027-01-01","12:00"),"1월 1일 (금) 오후 12:00");
  assert.equal(formatAgendaPickerDateTime("2026-12-24","14:37"),"12월 24일 (목) 오후 2:37");
  assert.equal(formatAgendaPickerTime("25:00"),"");
+});
+
+test("7일 카드는 화면의 남는 높이에 맞추되 최소 크기와 월 경계를 보존",()=>{
+ const single=agendaWeekCardHeight(800,105,65,1);
+ const crossing=agendaWeekCardHeight(800,105,65,2);
+ assert.ok(single>=80);
+ assert.ok(105+65+17+28+4+single*7<=800);
+ assert.ok(crossing<single);
+ assert.equal(agendaWeekCardHeight(320,140,70,1),56);
+ assert.equal(agendaWeekCardHeight(NaN,0,0,1),56);
 });

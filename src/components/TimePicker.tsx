@@ -399,6 +399,7 @@ export function TimePicker({
 
       <Modal
         open={open}
+        scheduleBackDismiss={hideTrigger&&controlledOpen!==undefined}
         onClose={() => setOpen(false)}
         position="center"
         dense

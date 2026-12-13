@@ -128,6 +128,8 @@ export function DatePicker({
       </>:null}
       <Modal
         open={open}
+        dismissOnDrag={selectImmediately}
+        scheduleBackDismiss={selectImmediately}
         onClose={() => setOpen(false)}
         title={label || "날짜 선택"}
         description={selectImmediately?undefined:`${currentYear()}년 기준으로 오늘부터 선택해요`}
