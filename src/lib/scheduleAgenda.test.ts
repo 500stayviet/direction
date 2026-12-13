@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
+import {agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
 import {estimatedScheduleAiMicros,redactScheduleAiText,reserveScheduleAiMicros} from "./scheduleAiPolicy";
+import {baseKoreanHolidays,parseKoreanHolidayItems} from "./koreanHolidays";
 import type {Schedule} from "./types";
 const now=new Date("2026-12-13T00:00:00Z");
 const s=(id:string,date="2026-12-13",time="09:00",patch:Partial<Schedule>={}):Schedule=>({id,visitDate:date,visitTime:time,scheduleKind:"visit",properties:[],routeSummary:[],createdAt:now.toISOString(),updatedAt:now.toISOString(),...patch});
@@ -39,4 +40,41 @@ test("날짜·시간 파싱 및 기타일정 제목 원문",()=>{
 test("비용 예약 및 전화번호 마스킹",()=>{
  assert.ok(reserveScheduleAiMicros("일정")>estimatedScheduleAiMicros(1,1));
  assert.equal(redactScheduleAiText("010-1234-5678"),"[연락처 제외]");
+});
+
+test("빈 일정도 KST 오늘부터 7일 날짜·요일을 표시하고 일정을 날짜별로 모은다",()=>{
+ const dates=agendaWeekDates("2026-12-29");
+ assert.deepEqual(dates,["2026-12-29","2026-12-30","2026-12-31","2027-01-01","2027-01-02","2027-01-03","2027-01-04"]);
+ const groups=agendaDayGroups([s("a","2026-12-29","09:00"),s("b","2026-12-29","10:00"),s("c","2027-01-01")],dates);
+ assert.deepEqual(groups.map(g=>g.items.map(x=>x.id)),[["a","b"],[],[],["c"],[],[],[]]);
+ assert.equal(agendaDayLabel("2026-12-29","2026-12-29"),"12월 29일 (화)");
+ assert.equal(agendaDayLabel("2027-01-01","2026-12-29"),"2027년 1월 1일 (금)");
+ assert.equal(agendaDayLabel("","2026-12-29"),"날짜 미정");
+ assert.equal(agendaDayGroups([],dates).length,7);
+});
+
+test("연월 묶기, 7일 이후에도 동일 월 단일 헤더와 날짜 블록",()=>{
+ const dates=agendaWeekDates("2026-12-29");
+ const days=agendaDayGroups([s("a","2027-01-05"),s("b","2026-12-30")],dates);
+ const months=agendaMonthGroups(days);
+ assert.deepEqual(months.map(m=>m.month),["2026-12","2027-01"]);
+ assert.equal(months[1].days.at(-1)?.date,"2027-01-05");
+ assert.equal(agendaMonthLabel(months[1].month),"2027년 1월");
+ assert.deepEqual(agendaDateBlock("2026-12-25","2026-12-24","성탄절"),{number:"25",weekday:"내일",color:"#DC2626"});
+ assert.equal(agendaDateBlock("2026-12-13","2026-12-13").color,"#EA580C");
+ assert.equal(agendaDateBlock("2026-12-26","2026-12-24").color,"#3182F6");
+});
+test("공식 기본 공휴일 및 API 임시공휴일 응답을 검증",()=>{
+ const year=baseKoreanHolidays("2027");
+ assert.equal(year["2027-12-25"],"성탄절");
+ assert.equal(year["2027-05-03"],"대체공휴일");
+ assert.equal(year["2027-07-17"],"제헌절");
+ assert.equal(baseKoreanHolidays("2026")["2026-12-28"],undefined);
+ assert.deepEqual(parseKoreanHolidayItems([
+  {locdate:20261228,dateName:"임시공휴일",isHoliday:"Y"},
+  {locdate:20261225,dateName:"기독탄신일",isHoliday:"Y"},
+  {locdate:20261229,dateName:"임시공휴일",isHoliday:"N"},
+  {locdate:20261232,dateName:"invalid",isHoliday:"Y"},
+  {locdate:20271228,dateName:"wrong year",isHoliday:"Y"},
+ ],"2026"),{"2026-12-28":"임시공휴일","2026-12-25":"성탄절"});
 });

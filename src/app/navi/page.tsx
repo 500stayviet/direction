@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
 import { PhoneChip } from "@/components/PhoneLink";
 import { ListPageHeader } from "@/components/ListPageHeader";
-import { agendaLabel, agendaSections, groupAgenda, scheduleDate, scheduleKindOf, SCHEDULE_COLOR } from "@/lib/scheduleAgenda";
+import { agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaSections, groupAgenda, scheduleDate, validDate } from "@/lib/scheduleAgenda";
+import { baseKoreanHolidays, type HolidayMap } from "@/lib/koreanHolidays";
 import { useRouter } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
 import { PrefetchHref } from "@/components/PrefetchHref";
@@ -29,7 +30,6 @@ import {
   subscribeTeamAlerts,
 } from "@/lib/teamAlerts";
 import {
-  isEntityListEmptyConfirmed,
   useCustomersList,
   useSchedulesList,
 } from "@/hooks/useEntityList";
@@ -42,7 +42,6 @@ export default function NaviEntryPage() {
   const router = useRouter();
   const {
     items: schedules,
-    status,
     loading,
     failed,
     retry,
@@ -75,6 +74,20 @@ export default function NaviEntryPage() {
     return [agendaLabel(s,name),s.title,s.location,s.notes,...s.properties.map(p=>p.address)].join(" ").toLowerCase().includes(query.trim().toLowerCase());
   });
   const sections = agendaSections(filtered,today);
+  const [officialHolidays,setOfficialHolidays]=useState<HolidayMap>({});
+  const yearKey=[...new Set([today.slice(0,4),...agendaWeekDates(today).map(d=>d.slice(0,4)),...schedules.flatMap(s=>s.visitDate&&validDate(s.visitDate)?[s.visitDate.slice(0,4)]:[])])].filter(year=>/^20\d{2}$/.test(year)).slice(0,8).join(",");
+  useEffect(()=>{
+    const controller=new AbortController();
+    for(const year of yearKey.split(",").filter(Boolean)){
+      void fetch(`/api/korean-holidays?year=${year}`,{signal:controller.signal})
+        .then(r=>r.ok?r.json():null)
+        .then(data=>{if(!controller.signal.aborted&&data?.ok&&data.holidays)setOfficialHolidays(prev=>({...prev,...data.holidays}));})
+        .catch(()=>undefined);
+    }
+    return()=>controller.abort();
+  },[yearKey]);
+  const holidays={...baseKoreanHolidays("2026"),...baseKoreanHolidays("2027"),...officialHolidays};
+
   const pendingSchedule = pending
     ? schedules.find((s) => s.id === pending.id)
     : undefined;
@@ -160,31 +173,50 @@ export default function NaviEntryPage() {
   };
 
   return (
-    <main className="-mx-4 min-h-dvh bg-[#F9FAFB] px-4 pb-4">
+    <main className="-mx-4 min-h-dvh bg-[#E0F2FE] px-4 pb-4">
       <ListScrollShareTarget idPrefix="list-navi" />
       <ListPageHeader kind="schedule" count={schedules.length} loading={loading} />
-      <input aria-label="일정 검색" placeholder="일정명 · 고객 · 장소 검색" className="w-full min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-[14px] mb-2" value={query} onChange={e=>setQuery(e.target.value)} />
+      <input aria-label="일정 검색" placeholder="일정명 · 고객 · 장소 검색" className="w-full min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-[14px] mb-0.5" value={query} onChange={e=>setQuery(e.target.value)} />
       {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
-      {loading ? <Card><p className="text-sm text-gray-400">불러오는 중…</p></Card> : !filtered.length && !failed ? <Card><p className="text-sm text-gray-500">{isEntityListEmptyConfirmed(status,schedules.length)?"저장된 일정이 없습니다.":"표시할 일정이 없습니다."}</p></Card> : null}
-      {([{label:"오늘부터 7일",items:sections.week},{label:"이후 일정",items:sections.later},{label:"지난 미완료 일정",items:sections.past},{label:"완료 일정",items:sections.completed}]).map((section,si)=>section.items.length||si===0?<section key={section.label} className="mb-3 space-y-1">
-        <h2 className="text-[13px] font-bold text-slate-500">{section.label}</h2>
-        {!section.items.length?<p className="rounded-xl bg-white border border-slate-100 p-3 text-[13px] text-slate-400">예정된 일정이 없습니다.</p>:null}
-        {groupAgenda(section.items).map(group=><div key={group[0].id} className="rounded-xl bg-white border border-slate-200 px-3 py-2">
-          <div className="flex items-baseline gap-2 text-[13px] font-bold text-slate-700"><span>{group[0].visitDate===today?"오늘":group[0].visitDate||"날짜 미정"}</span><span className="text-[#0E7490]">{group[0].visitTime}</span></div>
-          {group.map((s,index)=>{
-            const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=navi`,unseen=isShareUnseen("navi",s.id);
-            return <div key={s.id} id={`list-navi-${s.id}`}>
-              <PrefetchHref href={href}/>
-              <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);router.push(href);}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
-                <div className="flex items-center gap-1.5 min-h-10 py-0.5 bg-white">
-                  <span aria-hidden style={{color:SCHEDULE_COLOR[scheduleKindOf(s)]}}>●</span>
-                  <div className="min-w-0 flex-1"><p className="text-[13px] font-semibold leading-tight break-words">{agendaLabel(s,customers[s.customerId??""]?.name)} </p>
-                  {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
-                  <p className="text-[12px] leading-tight text-gray-500 break-words">{[s.endTime?"~"+s.endTime:"",s.location||s.properties[0]?.address,s.properties.length?s.properties.length+"개 매물":"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ")}</p></div>
-                  {s.customerId&&customers[s.customerId]?.phone?<PhoneChip phone={customers[s.customerId]?.phone} done={done}/>:null}
-                  {s.workspaceId?<TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/>:null}
-                </div>
-              </SwipeRevealRow>
+      {loading ? <Card><p role="status" className="text-sm text-gray-400">불러오는 중…</p></Card> : null}
+      {([{label:"",items:[...sections.week,...sections.later]},{label:"지난 미완료 일정",items:sections.past},{label:"완료 일정",items:sections.completed}]).map((section,si)=>section.items.length||si===0?<section key={section.label||"upcoming"} className="mb-2">
+        {section.label?<h2 className="mt-1 mb-0.5 text-[12px] font-bold text-slate-500">{section.label}</h2>:null}
+        {agendaMonthGroups(agendaDayGroups(section.items,si===0?agendaWeekDates(today):[])).map(month=><div key={month.month||"undated"} className="space-y-1">
+          <h2 className="text-[12px] font-bold leading-[15px] text-slate-500 pt-0.5">{agendaMonthLabel(month.month)}</h2>
+          {month.days.map(day=>{
+            const holiday=holidays[day.date];
+            const date=agendaDateBlock(day.date,today,holiday);
+            return <div key={day.date||"unscheduled"} data-agenda-date={day.date} className="flex overflow-hidden rounded-[9px] bg-white min-h-[43px]">
+              <div className="w-[55px] shrink-0 flex flex-col items-center justify-center px-0.5 py-[3px] text-white text-center" style={{backgroundColor:date.color}}>
+                <span className="font-extrabold tabular-nums text-[23px] leading-[24px]">{date.number}</span>
+                <span className="text-[10px] leading-[11px]">{date.weekday}</span>
+                {holiday?<span className="text-[8px] leading-[9px] break-keep tracking-[-0.3px]" title={holiday}>{holiday}</span>:null}
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col justify-center px-[7px] py-[5px]">
+                {!day.items.length&&!loading&&!failed?<span className="text-[10px] leading-[12px] text-slate-400">{query.trim()?"검색 결과 없음":"일정 없음"}</span>:null}
+                {groupAgenda(day.items).map((group,gi)=><div key={group[0].id} className={gi?"border-t border-slate-100 mt-[3px] pt-[3px]":""}>
+                  <div className="font-bold text-[12px] leading-[14px] tabular-nums" style={{color:date.color}}>{group[0].visitTime||"시간 미정"}</div>
+                  {group.map((s,index)=>{
+                    const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=navi`,unseen=isShareUnseen("navi",s.id);
+                    const addresses=[...new Set([s.location,...s.properties.map(p=>p.address)].map(v=>v?.trim()).filter(Boolean))];
+                    const details=[s.endTime?"~"+s.endTime:"",...addresses,teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
+                    return <div key={s.id} id={`list-navi-${s.id}`}>
+                      <PrefetchHref href={href}/>
+                      <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);router.push(href);}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
+                        <div className="flex items-center gap-1 bg-white">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[13px] font-bold leading-[15px] break-words"><span aria-hidden>• </span>{agendaLabel(s,customers[s.customerId??""]?.name)}</p>
+                            {details?<p className="pl-2 text-[11px] leading-[12px] text-slate-500 break-words">{details}</p>:null}
+                            {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
+                          </div>
+                          {s.customerId&&customers[s.customerId]?.phone?<PhoneChip phone={customers[s.customerId]?.phone} done={done}/>:null}
+                          {s.workspaceId?<TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/>:null}
+                        </div>
+                      </SwipeRevealRow>
+                    </div>;
+                  })}
+                </div>)}
+              </div>
             </div>;
           })}
         </div>)}

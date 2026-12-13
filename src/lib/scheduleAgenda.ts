@@ -37,6 +37,46 @@ export function agendaSections(items:readonly Schedule[],today:string, now=new D
   const active=items.filter(s=>!isScheduleEnded(s,now)).sort(sort);
   return {week:active.filter(s=>!!s.visitDate&&s.visitDate>=today&&s.visitDate<=end),later:active.filter(s=>!s.visitDate||s.visitDate>end),past:active.filter(s=>!!s.visitDate&&s.visitDate<today),completed:items.filter(s=>isScheduleEnded(s,now)).sort((a,b)=>sort(b,a))};
 }
+/** 날짜별 목록. 지정된 날짜는 일정이 없어도 유지하며, 이후 일정은 등록된 날짜만 표시한다. */
+export function agendaDayGroups(items:readonly Schedule[], dates:readonly string[] = []) {
+  const days = new Map<string, Schedule[]>(dates.map(date => [date, []]));
+  for (const item of items) {
+    const date = item.visitDate && validDate(item.visitDate) ? item.visitDate : "";
+    const day = days.get(date) ?? [];
+    day.push(item);
+    days.set(date, day);
+  }
+  return [...days].map(([date,items])=>({date,items}));
+}
+export function agendaWeekDates(today:string) {
+  return Array.from({length:7},(_,i)=>addAgendaDays(today,i));
+}
+export function agendaDayLabel(date:string,today:string) {
+  if (!validDate(date)) return "날짜 미정";
+  const [year,month,day]=date.split("-");
+  const weekday=["일","월","화","수","목","금","토"][new Date(date+"T00:00:00Z").getUTCDay()];
+  return `${year!==today.slice(0,4)?year+"년 ":""}${Number(month)}월 ${Number(day)}일 (${weekday})`;
+}
+/** 같은 연월은 한 제목 아래에 표시. 7일 이후 일정도 별도 구역 없이 이어 붙인다. */
+export function agendaMonthGroups(days:ReturnType<typeof agendaDayGroups>) {
+  const months=new Map<string,typeof days>();
+  for(const day of days){
+    const key=validDate(day.date)?day.date.slice(0,7):"";
+    const entries=months.get(key)??[];
+    entries.push(day);months.set(key,entries);
+  }
+  return [...months].map(([month,days])=>({month,days}));
+}
+export function agendaMonthLabel(month:string) {
+  return month?month.slice(0,4)+"년 "+Number(month.slice(5,7))+"월":"날짜 미정";
+}
+export function agendaDateBlock(date:string,today:string,holiday?:string) {
+  if(!validDate(date))return {number:"–",weekday:"날짜 미정",color:"#64748B"};
+  const weekday=["일요일","월요일","화요일","수요일","목요일","금요일","토요일"][new Date(date+"T00:00:00Z").getUTCDay()];
+  const label=date===today?"오늘":date===addAgendaDays(today,1)?"내일":weekday;
+  const color=holiday?"#DC2626":date===today?"#EA580C":weekday==="일요일"?"#DC2626":date===addAgendaDays(today,1)||weekday==="토요일"?"#3182F6":"#64748B";
+  return {number:String(Number(date.slice(8,10))),weekday:label,color};
+}
 export function groupAgenda(items:readonly Schedule[]):Schedule[][] {
   const groups=new Map<string,Schedule[]>();
   for(const s of items) {const key=s.visitDate&&s.visitTime?`${s.visitDate}T${s.visitTime}`:s.id;const group=groups.get(key)??[];group.push(s);groups.set(key,group);}

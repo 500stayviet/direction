@@ -8,6 +8,10 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
  try{
   await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
   await prepareAppPage(page);
+  await page.goto("/navi");
+  await expect(page.locator("[data-agenda-date]")).toHaveCount(7);
+  await expect(page.getByText("일정 없음",{exact:true})).toHaveCount(7);
+  await expect(page.getByText("저장된 일정이 없습니다.",{exact:true})).toHaveCount(0);
   const date=futureYmd(10);
   for(const [i,title] of ["사무실 회의","은행 방문"].entries()){
    await page.goto("/schedules/new");
@@ -29,7 +33,8 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
   const b=page.locator("[id^=list-navi-]").filter({hasText:"은행 방문"});
   await expect(a).toBeVisible();await expect(b).toBeVisible();
   expect(await a.evaluate((el)=>el.parentElement?.innerText)).toContain("은행 방문");
-  await expect(page.getByRole("heading",{name:"이후 일정"})).toBeVisible();
+  await expect(page.locator(`[data-agenda-date="${date}"]`)).toBeVisible();
+  await expect(page.getByRole("heading",{name:"이후 일정"})).toHaveCount(0);
  }finally{await purgeE2eUser(userId);}
 });
 
