@@ -15,10 +15,11 @@ export function ListConditionBadges({ rows, done = false, trailing }: { rows: Li
             {chip.label} {chip.value}
           </span>
         ));
+        // Keep the conditions snug even when the adjoining price is taller.
         return index === last && trailing ? (
-          <div key={index} className="flex min-w-0 flex-wrap items-end gap-x-1 gap-y-px">
+          <div key={index} className="flex min-w-0 flex-wrap items-start gap-x-1 gap-y-px">
             <div className="flex w-max max-w-full flex-none flex-wrap justify-start gap-x-0.5 gap-y-px">{chips}</div>
-            <div className="ml-auto w-max min-w-0 max-w-full flex-none">{trailing}</div>
+            <div className="ml-auto w-max min-w-0 max-w-full flex-none self-end">{trailing}</div>
           </div>
         ) : <div key={index} className="flex min-w-0 flex-wrap justify-start gap-x-0.5 gap-y-px">{chips}</div>;
       })}

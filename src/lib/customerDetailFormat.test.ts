@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ListConditionBadges } from "../components/ListConditionBadges";
 import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts, propertyDetailFacts } from "./customerDetailFormat";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "./propertyListContacts";
 import { customerListConditions, propertyListConditions, customerListBasicFacts, propertyListBasicFacts, listCardBudgetText } from "./listCardPresentation";
@@ -140,4 +143,18 @@ test("매매 뱃지 당김: 고객/매물만 한 줄, 옵션 유무에 따라 2�
   for (const dealType of ["월세","전세"] as const) {
     assert.deepEqual(labels(customerListConditions({...c,dealType})), [["대출","보증보험"],["주차","엘베"]]);
   }
+});
+
+test("목록 조건 행 간격은 고객과 매물이 동일하고 매물 가격만 하단 정렬", () => {
+  const p = { roomType: "원룸", dealType: "월세", deposit: 1000, loanAvailable: "유", insuranceType: "무", parkingType: "무", elevator: true } as ListedProperty;
+  const c = { ...p, loanNeeded: "유", insuranceNeeded: "유", elevatorNeeded: "무" } as unknown as Customer;
+  const customer = renderToStaticMarkup(createElement(ListConditionBadges, { rows: customerListConditions(c) }));
+  const property = renderToStaticMarkup(createElement(ListConditionBadges, { rows: propertyListConditions(p), trailing: createElement("strong", null, "1,000만 / 50만") }));
+  for (const markup of [customer, property]) {
+    assert.match(markup, /flex min-w-0 flex-col gap-px/);
+    assert.match(markup, /대출.*보증보험.*주차.*엘베/);
+  }
+  assert.match(property, /flex min-w-0 flex-wrap items-start gap-x-1 gap-y-px/);
+  assert.match(property, /ml-auto w-max min-w-0 max-w-full flex-none self-end/);
+  assert.doesNotMatch(customer, /self-end/);
 });

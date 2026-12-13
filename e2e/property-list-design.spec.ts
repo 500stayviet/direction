@@ -103,6 +103,16 @@ for (const width of [320, 390, 430]) {
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 155 : 180);
       await expect(card.getByTestId("list-condition-badges")).not.toContainText("옵션");
+      // 가격이 조건보다 높아도 대출/보증보험과 주차/엘베 사이 간격은 고객카드와 동일하다.
+      const conditionGap = await card.getByTestId("list-condition-badges").evaluate((el) => {
+        const chips = [...el.querySelectorAll("span")];
+        const upper = chips.filter((c) => /^(대출|보증보험)\s/.test(c.textContent ?? "")).map((c) => c.getBoundingClientRect());
+        const lower = chips.filter((c) => /^(주차|엘베)\s/.test(c.textContent ?? "")).map((c) => c.getBoundingClientRect());
+        return upper.length && lower.length ? Math.min(...lower.map((r) => r.top)) - Math.max(...upper.map((r) => r.bottom)) : null;
+      });
+      expect(conditionGap).not.toBeNull();
+      expect(conditionGap!).toBeGreaterThanOrEqual(0);
+      expect(conditionGap!).toBeLessThanOrEqual(2);
       // 조건은 본문 전체 폭을 채우지 않고 글자와 기존 패딩에 맞춘다.
       const snug = await card.getByTestId("list-condition-badges").locator("span").evaluateAll((els) =>
         els.length > 0 && els.every((el) => {

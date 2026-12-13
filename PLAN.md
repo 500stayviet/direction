@@ -1,3 +1,13 @@
+# PLAN — 2026-12-13 매물카드 조건 행 간격 정렬 (구현 및 코드 검증 완료)
+
+- 매물/고객 공통 ListConditionBadges의 기본 행 간격은 1px(gap-px). 매물만 가격과 마지막 조건 행을 하단 정렬하여 가격 높이 차이만큼 대출·보증보험과 주차 행 사이 공백이 커짐.
+- src/components/ListConditionBadges.tsx: 가격 동반 행의 조건은 상단 정렬, 가격만 우측 하단 정렬 유지. 고객카드와 매물카드의 조건 표시, 글자 크기, 카드 너비, 가격/전화/네비 동작 및 DB 불변.
+- src/lib/customerDetailFormat.test.ts: 공통 행 간격 및 가격 정렬 회귀 확인. e2e/property-list-design.spec.ts: 320/390/430px에서 실제 조건 행 사이 0~2px 및 기존 가격 겹침 방지 검증. 단위·lint·build·diff check 및 E2E 환경 확인 후 결과 기록.
+
+- 결과: 단위 1578/1578, lint 오류 0(기존 경고 13), Next production build 및 TypeScript, diff check 통과. E2E 4개 목록 확인, 브라우저 바이너리 및 격리 인증 DB 환경 미비로 실제 화면 미검수. DB 변경 없음.
+
+---
+
 # PLAN — 2026-12-13 계약서/잔금 공동중개 상호 추가 (구현 및 코드 검증 완료)
 
 - 현재 계약서·잔금은 jointBrokerage boolean만 저장, 신규 방문 매물의 별도 partnerAgency 상호/전화는 유지.
