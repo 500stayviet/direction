@@ -1,6 +1,6 @@
 "use client";
 
-import { homeShareView, shareViewHref } from "@/lib/networkShare";
+import { homeShareView, listShareViewHref } from "@/lib/networkShare";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -85,7 +85,7 @@ export default function NewPropertyPage() {
     try {
       await upsertListedProperty(saved); // 저장 뒤에는 저장된 공유 상태에 맞는 탭으로 이동한다
       setShareSnapshot(null);
-      setSavedHref(shareViewHref("/properties", homeShareView(saved)));
+      setSavedHref(listShareViewHref("/properties", homeShareView(saved) === "private" ? "private" : "all"));
       setSavedOpen(true);
     } catch (err) {
       // 모달과 선택을 유지해 같은 입력으로 재시도할 수 있게 한다

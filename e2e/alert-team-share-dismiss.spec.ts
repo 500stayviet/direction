@@ -20,7 +20,7 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
   if (!auth?.user?.id) throw new Error("owner auth missing");
 
   await pair.memberPage.goto("/properties");
-  await expect(pair.memberPage.getByText(/등록 \d+건/)).toBeVisible({
+  await expect(pair.memberPage.getByText(/총 \d+건/)).toBeVisible({
     timeout: 25_000,
   });
 

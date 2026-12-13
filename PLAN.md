@@ -1,3 +1,40 @@
+# PLAN.md — 2026-12-13 매물리스트 고객리스트 동일 UX 개편
+
+## DESIGN-PROPERTY-LIST-PARITY — 사용자 승인 · 구현 및 Codex 검증 완료 (실기기/E2E 대기)
+
+### ① 작업 개요
+- 최신 원격 main(c2cfff8) 기준 `src/app/customers/page.tsx`와 `src/app/properties/page.tsx` 및 직접 호출부를 비교했다. 고객은 하늘색 배경·상단 고정 헤더·우측 등록·거래종류 및 4개 공유 필터, 매물은 회색 배경·일반 헤더·하단 고정 등록·공유중/비공유 2탭 및 세부 드롭다운이다.
+- 매물 목록의 화면 구조와 필터 조작을 고객 목록과 동일하게 한다. 매물 고유 정보, 안전한 연락처 확인·네비, 동일 호실 묶음, 매칭·공유·알림·스와이프 권한은 유지한다.
+
+### ② 수정/생성 파일과 ③ 구체적 변경 순서
+
+**A. 상단 UI와 하단 여백**
+- `src/app/properties/page.tsx`: 고객과 같은 배경(#E0F2FE→#F8FAFC), 투명 sticky header, safe-area, data-alert-anchor, 좌측 홈 뒤로가기·제목 ‘매물리스트’·총 N건·우측 ‘+ 매물 등록’ 링크(/properties/new), 글꼴/간격/색상 동일 적용. 기존 PageHeader 및 목록 하단 StickyActionBar 제거(등록 화면 자체의 등록하기 버튼은 유지).
+- 검색을 헤더 아래 전폭, 44px 높이/10px radius/sky 테두리로 적용. 주소·호실·단지명·유형·거래·입주일 기존 검색 범위 보존. 검색 아래 한 줄 [필터 ▾][전체 N][협업공유 N][팀공유 N][비공유 N]. 로딩·빈 목록·검색 결과 없음·필터 결과 없음/거래종류 초기화 UI를 고객과 같은 형태로 적용. 카드 간격 유지.
+- `src/lib/stickySavePath.ts`에서 /properties 목록만 고정 CTA 추가 여백 대상에서 제외. `src/lib/stickySavePath.test.ts`에서 고객/매물 목록 false, 상세/일정 등의 기존 규칙 유지 확인.
+
+**B. 필터 로직 공통화**
+- `src/components/ListShareFilter.tsx` 신규: `src/app/customers/CustomerShareFilter.tsx`의 현재 디자인/순서/건수/aria-pressed를 그대로 공통화하고 그룹 aria-label을 prop으로 받는다. 기존 CustomerShareFilter는 래퍼로 유지해 고객 목록 UI/테스트를 변경하지 않는다. `src/components/DealTypeFilter.tsx` 및 `src/hooks/useDealTypeFilter.ts`는 그대로 매물에서도 재사용한다.
+- `src/lib/networkShare.ts` 및 `src/hooks/useShareTab.ts`: 기존 고객 단일 필터의 정책(기본 all, network/team/private, 구 URL 호환, 다른 쿼리 보존, clearDeal 옵션)을 공용 API로 제공하고 기존 고객 이름은 호환 래퍼/alias로 유지한다. 기존 ShareView(shared/private)·ShareCategoryTabs·ShareFilterControl 및 다른 호출부 계약은 건드리지 않는다.
+- `src/app/properties/page.tsx`: actions.view(권한·optimistic 변경 반영)에서 거래종류 필터를 먼저 적용. 공유별 건수는 거래종류 적용 후, 거래별 건수는 공유 필터 적용 후 검색 전 원본 ID 기준으로 계산. 전체=인가된 전체(진행+완료), 협업/팀=해당 공유 ON인 진행 건, 비공유=두 공유 OFF 진행+완료. 양쪽 공유 ON은 전체 한 번, 협업·팀 각각 한 번. 신규 고객 방식과 같은 URL dealType 및 shareTab/shareDetail, 기존 private/team/shared/both/completed 링크 호환. 공유와 거래 필터는 AND 조합.
+- 진행 최신순/완료 최신순 및 완료 섹션은 전체·비공유 하단에만 유지. 신규 `src/lib/propertyListView.ts`에서 선택·알림 조건을 테스트 가능한 순수 함수로 만들고 기존 `src/lib/duplicateEntity.ts`의 buildPropertyListEntries로 전체·팀 필터에서 팀만 공유된 동일 호실 묶음 유지. 거래 필터를 묶음 생성 전에 적용해 월세 필터에서 전세 구성원이 노출되지 않도록 한다. 협업 ON 원본은 개별, 비공유·협업 화면은 묶지 않는다. 기존 묶음 검색(구성원 하나라도 검색어에 맞으면 거래 필터를 통과한 같은 묶음 표시)은 유지. 숫자는 카드 수가 아니라 등록 원본 건수로 표시하되 묶음 자체에는 기존 등록 n건 배지를 보존.
+- `src/app/properties/new/page.tsx`: 고객 신규 등록과 동일한 복귀 정책(비공유 저장→비공유, 공유 저장→전체)을 명시적 공통 href API로 연결한다. 신규 등록 파싱·저장·취소 로직은 수정하지 않는다.
+- `src/app/properties/page.tsx`의 ListScrollShareTarget/알림 노출: 현재 공유 필터에 대상이 있으면 유지, 아니면 전체. 거래 필터가 대상 제외 시 해제, 검색에 가려지면 검색만 해제. 공유/거래를 동시에 바꿔야 하면 한 번의 URL 갱신. 묶음 내 모든 ID 앵커 유지. 접근 불가 대상 노출 금지, 열기 전 읽음 처리 금지. 계약완료·공유해제 안내 문구는 실제 전체/비공유 필터 동작에 맞춘다.
+
+**C. 매물 고유 카드 유지**
+- `src/components/PropertyListCard.tsx`, `src/components/PropertyListAddress.tsx`, `src/components/PropertyListPhoneButton.tsx`, `src/components/TeamPropertyGroupCard.tsx`는 보존 대상. 이미 고객과 같은 68px 거래유형 블록, 오른쪽 본문·금액, 상단 매칭/공유 배지 스타일을 쓰므로 재설계하지 않는다. 주소/건물명/동호수 완전 표기와 너비에 맞춘 네비·전화 배치, 다중 연락처 선택·공유 연락처 재확인, 동일 호실 등록건 선택을 유지한다. 배경 변화로 배지 주변 대비/가독성에 문제가 확인될 경우 목록 variant의 배경 연결만 최소 보정.
+- 거래종류/공유 필터/검색으로 인해 서버 요청·매칭 계산을 추가하지 않는다. 기존 usePropertyMatchCounts, 공유/삭제 권한, 스와이프·숨김·완료/복원, 실패 rollback 유지.
+
+### ④ 범위 금지
+- 고객 목록의 시각·동작 변경 금지. 매물 상세/매칭/협업 주소 공개 정책·채팅·등록 단계 변경 금지. DB·API·비밀 파일·운영 설정·기능 게이트 변경 금지. 외부 풀이나 비공유 타인의 원본을 추가 조회하지 않는다.
+- 사용자 후속 지시로 구현·검증·main 커밋/푸시 승인 완료. 기존 계획과 상충하는 매물 2탭 유지 제한은 매물 목록 범위에서만 대체한다.
+
+### ⑤ 검증 기준
+- `src/lib/networkShare.test.ts`: 기존 properties 2탭 소스 연결 계약을 양쪽 단일 필터로 갱신, 기존 고객 및 구 링크 정책 회귀 보존. `src/lib/listDealFilter.test.ts`, `src/lib/duplicateEntity.test.ts`: 거래별 공유 건수, 양쪽 공유 중복, 완료 위치, 같은 호실 내 서로 다른 거래/검색/알림 대상, 묶음 원본 정확성 테스트 추가. `src/lib/stickySavePath.test.ts`: 목록만 추가 여백 제거.
+- `e2e/property-list-design.spec.ts`: 기본 전체, 상단 등록 링크 1개, 구 링크·필터 전환/검색·건수·빈 화면·완료 구역; 320/390/430px 긴 주소/단지/동호수, 등록·필터 버튼 잘림 없음, 스크롤/안전영역/알림 오버레이. 기존 전화/네비/금액/매칭/스와이프 및 동일 호실 선택 유지. `e2e/customer-list-design.spec.ts`, `e2e/team-share-visible.spec.ts`, `e2e/team-share-toggle.spec.ts`, `e2e/alert-team-share-badge.spec.ts`, `e2e/property-save.spec.ts`, `e2e/empty-account.spec.ts` 관련 회귀.
+- npm run test:unit, npm run lint, npm run build, 격리 브라우저/E2E. 실제 인증 DB/실기기 사용 가능 범위 및 미검증 항목 구분, 운영 DB 사용 금지. 결과 보고서 docs/WORK_REPORTS에 기록.
+- 검증 결과: 전체 단위 1,520/1,520(신규 8건 포함), 고객/매물 공통 필터 SSR 마크업 동일 확인, lint 오류 0·기존 경고 15, build 성공, 실제 프로덕션 서버 /properties·/customers HTTP 200. E2E 9개 파일 16건 등록 확인, Chromium 실행 파일 및 격리 인증 DB 미확보로 실화면 실행 미검증. 상세: `docs/WORK_REPORTS/2026-12-13-property-list-parity.md`.
+
 # PLAN.md — 2026-12-13 고객 등록 메시지·사진 재입력 확인 화면 복구
 
 ## 신규 작업 — 메시지·사진 재입력 및 취소 후 상태 초기화

@@ -14,7 +14,7 @@ test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
 });
 
-for (const width of [320, 430]) {
+for (const width of [320, 390, 430]) {
   test(`매물 목록 ${width}px: 거래유형 블록·주소 네비·전화 버튼·하단 금액·가로 넘침 없음`, async ({ page }) => {
     const user = uniqueUser("pldesign");
     let userId: string | undefined;
@@ -30,10 +30,17 @@ for (const width of [320, 430]) {
         workspaceId: null,
         marker: `매물디자인${user.username}`,
         shared: false,
-        landlordPhone: width === 430 ? "01098765432" : "",
+        landlordPhone: width > 320 ? "01098765432" : "",
       });
       await prepareAppPage(page);
       await page.goto("/properties?shareTab=private");
+      const header = page.locator("header[data-alert-anchor]");
+      await expect(header.getByRole("heading", { name: "매물리스트" })).toBeVisible();
+      await expect(header.getByRole("link", { name: "+ 매물 등록" })).toHaveAttribute("href", "/properties/new");
+      await expect(page.locator('a[href="/properties/new"]')).toHaveCount(1);
+      const share = page.getByRole("group", { name: "매물 공유 필터" });
+      await expect(share.getByRole("button", { name: /^비공유/ })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("deal-filter-button")).toBeVisible();
       const card = page.locator(`#list-property-${id}`);
       await expect(card).toBeVisible({ timeout: 30_000 });
 
@@ -136,3 +143,57 @@ for (const width of [320, 430]) {
     }
   });
 }
+
+test("매물 목록: 기본 전체·거래/공유 조합·검색·계약완료·구 링크·가려진 알림 대상", async ({ page }) => {
+  const user = uniqueUser("plfilter");
+  let userId: string | undefined;
+  try {
+    await prepareAppPage(page);
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    if (!userId) throw new Error("no user id");
+    const common = { ownerUserId: userId, workspaceId: null, shared: false };
+    const month = await insertSharedProperty({ ...common, marker: "월세", dealType: "월세" });
+    const jeonse = await insertSharedProperty({ ...common, marker: "전세", dealType: "전세" });
+    const done = await insertSharedProperty({ ...common, marker: "완료", dealType: "매매", contractCompleted: true });
+    const monthCard = page.locator(`#list-property-${month.id}`);
+    const jeonseCard = page.locator(`#list-property-${jeonse.id}`);
+    const doneCard = page.locator(`#list-property-${done.id}`);
+    const group = page.getByRole("group", { name: "매물 공유 필터" });
+    await page.goto("/properties");
+    await expect(group.getByRole("button", { name: /^전체/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(monthCard).toBeVisible();
+    await expect(jeonseCard).toBeVisible();
+    await expect(doneCard).toBeVisible();
+    await expect(page.getByText(/^계약완료 \(/)).toBeVisible();
+    await group.getByRole("button", { name: /^비공유/ }).click();
+    await expect(page).toHaveURL(/shareTab=private/);
+    await page.getByTestId("deal-filter-button").click();
+    await page.getByTestId("deal-filter-monthly").click();
+    await expect(page).toHaveURL(/dealType=monthly/);
+    await expect(monthCard).toBeVisible();
+    await expect(jeonseCard).toHaveCount(0);
+    await expect(doneCard).toHaveCount(0);
+    await page.getByRole("textbox", { name: "매물 검색" }).fill("존재하지않는주소");
+    await expect(page.getByText("검색 결과가 없습니다.")).toBeVisible();
+    await page.getByRole("textbox", { name: "매물 검색" }).clear();
+    await group.getByRole("button", { name: /^협업공유/ }).click();
+    await expect(page).toHaveURL(/shareDetail=network/);
+    await expect(monthCard).toHaveCount(0);
+    await expect(page.getByTestId("deal-filter-reset")).toBeVisible();
+    // 기존 공유 링크 및 알림 URL이 서로 다른 공유·거래 조건을 한 번에 해제한다.
+    await page.goto(`/properties?shareTab=shared&shareDetail=network&dealType=monthly&scrollShare=${jeonse.id}`);
+    await expect(jeonseCard).toBeVisible();
+    await expect(group.getByRole("button", { name: /^전체/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("deal-filter-button")).toHaveAttribute("aria-label", "거래종류 필터: 전체 거래");
+    await expect(page).not.toHaveURL(/dealType=|shareDetail=/);
+    await page.goto("/properties?shareFilter=completed");
+    await expect(group.getByRole("button", { name: /^비공유/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(doneCard).toBeVisible();
+    await page.goto("/properties?shareTab=shared&shareDetail=both");
+    await expect(group.getByRole("button", { name: /^전체/ })).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});

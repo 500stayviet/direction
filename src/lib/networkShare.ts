@@ -212,7 +212,7 @@ export function splitByShareView<T extends ShareFlags & CompletedSortFields>(
 }
 
 // ---------------------------------------------------------------------------
-// 고객 목록 전용 단일 필터(전체/협업공유/팀공유/비공유) — 매물 목록의 ShareView 와 분리
+// 고객·매물 목록 단일 필터(전체/협업공유/팀공유/비공유) — 기존 ShareView 와 분리
 // ---------------------------------------------------------------------------
 
 export type CustomerShareView = "all" | "network" | "team" | "private";
@@ -333,6 +333,18 @@ export function splitByCustomerShareView<T extends ShareFlags & CompletedSortFie
   completed.sort(compareCompletedDesc);
   return { active, completed };
 }
+
+// 단일 공유 필터 공통 API. 기존 고객 이름 및 구 공유중/비공유 API의 계약을 유지한다.
+export type ListShareView = CustomerShareView;
+export const LIST_SHARE_VIEW_ORDER = CUSTOMER_SHARE_VIEW_ORDER;
+export const LIST_SHARE_VIEW_LABEL = CUSTOMER_SHARE_VIEW_LABEL;
+export const parseListShareView = parseCustomerShareView;
+export const listShareViewParams = customerShareViewParams;
+export const listShareViewHref = customerShareViewHref;
+export const matchesListShareView = matchesCustomerShareView;
+export const listViewForItem = customerViewForItem;
+export const countByListShareView = countByCustomerShareView;
+export const splitByListShareView = splitByCustomerShareView;
 
 /**
  * 알림 대상(scrollShare) 카드를 보이게 하는 최소 조치.

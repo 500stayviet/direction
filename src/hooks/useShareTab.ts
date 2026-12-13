@@ -3,37 +3,37 @@
 import { useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  customerShareViewParams,
-  parseCustomerShareView,
+  listShareViewParams,
+  parseListShareView,
   parseShareView,
   shareViewParams,
-  type CustomerShareView,
+  type ListShareView,
   type ShareView,
 } from "@/lib/networkShare";
 
 /**
- * 고객 목록 전용 — URL 의 단일 필터(전체/협업공유/팀공유/비공유)를 읽고 쓴다(기본 전체).
+ * 고객·매물 단일 공유 필터 — URL 의 단일 필터(전체/협업공유/팀공유/비공유)를 읽고 쓴다(기본 전체).
  * 구 링크(`shareTab=shared|team|private`, `shareDetail`, `shareFilter`)도 읽고, 바꿔도 다른 쿼리는 유지한다.
  */
-export function useCustomerShareView(): [
-  CustomerShareView,
-  (view: CustomerShareView, opts?: { clearDeal?: boolean }) => void,
+export function useListShareView(): [
+  ListShareView,
+  (view: ListShareView, opts?: { clearDeal?: boolean }) => void,
 ] {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const view = parseCustomerShareView(
+  const view = parseListShareView(
     searchParams.get("shareTab"),
     searchParams.get("shareDetail"),
     searchParams.get("shareFilter")
   );
   const setView = useCallback(
-    (next: CustomerShareView, opts?: { clearDeal?: boolean }) => {
+    (next: ListShareView, opts?: { clearDeal?: boolean }) => {
       const params = new URLSearchParams(searchParams.toString());
       params.delete("shareFilter");
       // 알림 대상이 거래종류 필터에 가려질 때 탭 전환과 같은 한 번의 갱신으로 해제한다
       if (opts?.clearDeal) params.delete("dealType");
-      const q = customerShareViewParams(next);
+      const q = listShareViewParams(next);
       if (q.shareTab) params.set("shareTab", q.shareTab);
       else params.delete("shareTab");
       if (q.shareDetail) params.set("shareDetail", q.shareDetail);
@@ -45,6 +45,9 @@ export function useCustomerShareView(): [
   );
   return [view, setView];
 }
+
+/** 기존 고객 목록 호출부 호환. */
+export const useCustomerShareView = useListShareView;
 
 /**
  * URL 의 목록 위치(공유중 세부 / 비공유)를 읽고 쓴다(기본 공유중·모두).

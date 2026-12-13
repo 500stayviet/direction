@@ -1,3 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ListShareFilter } from "@/components/ListShareFilter";
+import { CustomerShareFilter } from "@/app/customers/CustomerShareFilter";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -31,6 +35,10 @@ import {
   customerViewForItem,
   parseCustomerShareView,
   splitByCustomerShareView,
+  countByListShareView,
+  parseListShareView,
+  listShareViewHref,
+  splitByListShareView,
   SHARE_DETAIL_ORDER,
   SHARE_DETAIL_LABEL,
 } from "@/lib/networkShare";
@@ -589,10 +597,13 @@ describe("고객 목록 단일 필터(DESIGN-1 A)", () => {
 describe("목록 화면 연결 계약(8-17 재구성)", () => {
   {
     const src = readFileSync("src/app/properties/page.tsx", "utf8");
-    it("properties: 두 탭, 공유중 탭에서만 세부 필터, 로드된 목록에서만 계산", () => {
-      assert.match(src, /<ShareCategoryTabs/);
-      assert.match(src, /shareViewTab\(shareView\) === "shared" && shareView !== "private" \? \(\s*<ShareFilterControl/);
-      assert.doesNotMatch(src, /useShareFilter|splitByShareFilter/);
+    it("properties: 고객과 같은 단일 필터와 거래종류, 로드된 목록에서만 계산", () => {
+      assert.match(src, /<ListShareFilter/);
+      assert.match(src, /<DealTypeFilter/);
+      assert.match(src, /useListShareView/);
+      assert.match(src, /countByListShareView\(dealView\)/);
+      assert.match(src, /selectPropertyList\(view, shareView, dealFilter, query\)/);
+      assert.doesNotMatch(src, /<ShareCategoryTabs|<ShareFilterControl|<StickyActionBar/);
     });
   }
   it("customers: 고객 전용 단일 필터만 쓰고 공통 탭·드롭다운은 쓰지 않는다", () => {
@@ -604,7 +615,7 @@ describe("목록 화면 연결 계약(8-17 재구성)", () => {
   it("신규 등록은 저장된 공유 상태에 맞는 탭으로 이동한다", () => {
     {
       const src = readFileSync("src/app/properties/new/page.tsx", "utf8");
-      assert.match(src, /setSavedHref\(shareViewHref\(/);
+      assert.match(src, /setSavedHref\(listShareViewHref\(/);
       assert.match(src, /leaveRegistration\(router, savedHref\)/);
     }
     {
@@ -613,4 +624,39 @@ describe("목록 화면 연결 계약(8-17 재구성)", () => {
       assert.match(src, /leaveRegistration\(router, savedHref\)/);
     }
   });
+});
+
+describe("공통 고객·매물 공유 필터 API", () => {
+  it("새 매물 기본 전체 및 구 URL, 신규 저장 복귀 링크 호환", () => {
+    assert.equal(parseListShareView(null), "all");
+    assert.equal(parseListShareView("shared", "both"), "all");
+    assert.equal(parseListShareView("shared", "network"), "network");
+    assert.equal(parseListShareView("shared", "team"), "team");
+    assert.equal(parseListShareView("private"), "private");
+    assert.equal(parseListShareView(null, null, "completed"), "private");
+    assert.equal(listShareViewHref("/properties", "all"), "/properties");
+    assert.equal(listShareViewHref("/properties", "private"), "/properties?shareTab=private");
+  });
+  it("공통 API는 양쪽 공유·완료·원본 중복에 기존 고객과 동일한 정책", () => {
+    const items = [
+      { id: "both", networkShared: true, workspaceShared: true },
+      { id: "private" },
+      { id: "done", contractCompleted: true, networkShared: true },
+      { id: "both", networkShared: true, workspaceShared: true },
+    ];
+    assert.deepEqual(countByListShareView(items), { all: 3, network: 1, team: 1, private: 2 });
+    for (const share of ["all", "network", "team", "private"] as const) {
+      assert.deepEqual(splitByListShareView(items, share), splitByCustomerShareView(items, share));
+    }
+  });
+});
+
+it("공통 공유 필터는 고객 기존 UI와 매물 UI에 같은 4버튼·건수·선택 상태를 렌더한다", () => {
+  const props = { value: "team" as const, counts: { all: 32, network: 12, team: 8, private: 15 }, onChange: () => {} };
+  const customer = renderToStaticMarkup(createElement(CustomerShareFilter, props));
+  const property = renderToStaticMarkup(createElement(ListShareFilter, { ...props, label: "매물 공유 필터" }));
+  assert.equal(property.replace("매물 공유 필터", "고객 공유 필터"), customer);
+  assert.equal((property.match(/<button/g) ?? []).length, 4);
+  assert.equal((property.match(/aria-pressed="true"/g) ?? []).length, 1);
+  for (const label of ["전체", "협업공유", "팀공유", "비공유"]) assert.ok(property.includes(label));
 });

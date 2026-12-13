@@ -439,6 +439,8 @@ export async function insertSharedProperty(opts: {
   shared?: boolean;
   notes?: string;
   landlordPhone?: string;
+  dealType?: "매매" | "전세" | "월세";
+  contractCompleted?: boolean;
 }) {
   const admin = serviceSupabase();
   const id = randomUUID();
@@ -460,9 +462,10 @@ export async function insertSharedProperty(opts: {
     hasPartnerAgency: false,
     partnerAgency: { name: "", dong: "", phone: "" },
     roomType: "원룸" as const,
-    dealType: "월세" as const,
+    dealType: opts.dealType ?? "월세",
+    ...(opts.contractCompleted ? { contractCompleted: true, contractCompletedAt: now } : {}),
     deposit: 1000,
-    monthlyRent: 50,
+    monthlyRent: !opts.dealType || opts.dealType === "월세" ? 50 : 0,
     maintenanceFee: 0,
     maintenanceIncludes: [] as string[],
     options: [] as string[],

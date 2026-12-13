@@ -10,6 +10,9 @@ import {
   structuredUnitOf,
   unitAddressKey,
 } from "./duplicateEntity";
+import { selectPropertyList, planPropertyListReveal } from "./propertyListView";
+import { countByListShareView, matchesListShareView } from "./networkShare";
+import { countByDealFilter, filterByDeal } from "./listDealFilter";
 import { defaultUnitAddress } from "./propertyRoomNo";
 import type { ListedProperty, PropertyUnitAddress } from "./types";
 
@@ -228,5 +231,60 @@ describe("알림 대상 표시 여부(묶음 포함, 8-17 보완)", () => {
     const entries = buildPropertyListEntries(list, () => true);
     assert.equal(listEntriesContain(entries, "b"), true);
     assert.equal(buildPropertyListEntries(list, (p) => p.id === "b").length, 1);
+  });
+});
+
+describe("매물 단일 필터 실제 목록 선택·알림 복귀", () => {
+  const common = { workspaceShared: true, networkShared: false, unitAddress: unit() };
+  const a = listed("a", { ...common, dealType: "월세", buildingName: "한빛 빌라", createdAt: "2026-02-02" });
+  const b = listed("b", { ...common, dealType: "전세", buildingName: "해솔 빌라", createdAt: "2026-02-01" });
+  const c = listed("c", { ...common, dealType: "월세", buildingName: "솔빛 빌라", createdAt: "2026-02-03" });
+  const d = listed("d", { ...common, dealType: "월세", networkShared: true });
+  const e = listed("e", { dealType: "매매", unitAddress: unit() });
+  const f = listed("f", { ...common, dealType: "월세", contractCompleted: true });
+  const items = [a, b, c, d, e, f, a];
+  const ids = (entries: ReturnType<typeof selectPropertyList>["entries"]) => entries.flatMap((entry) =>
+    entry.kind === "group" ? entry.items.map((p) => p.id) : [entry.property.id]
+  ).sort();
+
+  it("전체·팀은 동일 호실을 묶되 거래 필터 전에 원본을 합치지 않는다", () => {
+    const all = selectPropertyList(items, "all", "all", "");
+    assert.deepEqual(ids(all.entries), ["a", "b", "c", "d", "e"]);
+    assert.deepEqual(ids(all.completed), ["f"]);
+    assert.equal(all.entries.filter((x) => x.kind === "group").length, 1);
+    const month = selectPropertyList(items, "team", "monthly", "");
+    assert.deepEqual(ids(month.entries), ["a", "c", "d"]);
+    assert.equal(month.completed.length, 0);
+    assert.equal(month.entries.filter((x) => x.kind === "group").length, 1);
+    assert.deepEqual(ids(selectPropertyList(items, "team", "jeonse", "").entries), ["b"]);
+    assert.deepEqual(ids(selectPropertyList(items, "network", "all", "").entries), ["d"]);
+    assert.deepEqual(ids(selectPropertyList(items, "private", "all", "").entries), ["e"]);
+    assert.deepEqual(ids(selectPropertyList(items, "private", "all", "").completed), ["f"]);
+  });
+  it("검색은 거래 조건을 통과한 묶음 구성원만 표시한다", () => {
+    assert.deepEqual(ids(selectPropertyList(items, "all", "monthly", "한빛").entries), ["a", "c"]);
+    assert.deepEqual(ids(selectPropertyList(items, "all", "monthly", "해솔").entries), []);
+    assert.deepEqual(ids(selectPropertyList(items, "all", "all", "해솔").entries), ["a", "b", "c"]);
+  });
+  it("건수는 카드 묶음이 아닌 원본·검색 전·상대 필터 기준이다", () => {
+    assert.deepEqual(countByListShareView(filterByDeal(items, "monthly")), { all: 4, network: 1, team: 3, private: 1 });
+    assert.deepEqual(countByDealFilter(items.filter((p) => matchesListShareView(p, "team"))), { all: 4, sale: 0, jeonse: 1, monthly: 3 });
+  });
+  it("알림 대상이 거래와 공유 양쪽에 가리면 전체로 전환하고 거래·검색을 해제", () => {
+    assert.deepEqual(planPropertyListReveal(items, "b", "private", "monthly", "없는 주소"), {
+      share: "all", clearDeal: true, clearSearch: true,
+    });
+    assert.deepEqual(planPropertyListReveal(items, "b", "team", "monthly", "한빛"), {
+      share: "team", clearDeal: true, clearSearch: false,
+    });
+  });
+  it("이미 보이는 묶음 대상은 필터를 보존하며 접근 불가 ID는 해제하지 않는다", () => {
+    assert.deepEqual(planPropertyListReveal(items, "a", "team", "monthly", "솔빛"), {
+      share: "team", clearDeal: false, clearSearch: false,
+    });
+    assert.deepEqual(planPropertyListReveal(items, "a", "team", "monthly", "해솔"), {
+      share: "team", clearDeal: false, clearSearch: true,
+    });
+    assert.equal(planPropertyListReveal(items, "unknown", "network", "sale", "x"), null);
   });
 });
