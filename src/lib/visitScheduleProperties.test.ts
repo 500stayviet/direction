@@ -29,7 +29,7 @@ test("방문 순서, 자동/명시 시간, 정오 및 자정 경계",()=>{
  assert.deepEqual(moveVisitSlot([a,b,c],2,0).map(p=>p.id),[c.id,a.id,b.id]);
 });
 test("신규 방문 매물은 일정 전용이고 비공개 정보나 원본 ID가 없다",()=>{
- const p=newVisitSlot();assert.equal(p.visitScheduleOnly,true);assert.equal(p.visitPriceKnown,false);
+ const p=newVisitSlot();assert.equal(p.visitScheduleOnly,true);assert.equal(p.visitPriceKnown,false);assert.equal(p.hasPartnerAgency,true);
  assert.equal(p.listedFromId,undefined);assert.equal(p.visitExternalId,undefined);
- assert.equal(visitContact({...p,visitContactPhone:"01012345678"}),"01012345678");
+ assert.equal(visitContact({...p,hasPartnerAgency:false,visitContactPhone:"01012345678"}),"01012345678");
 });

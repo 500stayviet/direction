@@ -18,7 +18,7 @@ export function visitOwnerLabel(p: Pick<Property,"createdBy"|"createdByName"> & 
   return owner && userId && owner===userId ? "나" : p.createdByName?.trim() || "등록자 미확인";
 }
 export function newVisitSlot(): Property {
-  return {...createEmptyProperty(),visitScheduleOnly:true,visitPriceKnown:false,visitManualTime:false};
+  return {...createEmptyProperty(),hasPartnerAgency:true,visitScheduleOnly:true,visitPriceKnown:false,visitManualTime:false};
 }
 /** 공개 DTO만 사용하고 지역명은 목적지 주소로 절대 복사하지 않는다. */
 export function externalVisitSlot(item: PublicNetworkProperty): Property {
