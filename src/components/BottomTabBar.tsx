@@ -53,7 +53,7 @@ const tabs = [
   {
     href: "/navi",
     label: "일정",
-    Icon: NaviIcon,
+    Icon: ScheduleIcon,
     match: (p: string) => p.startsWith("/navi"),
     public: false,
     badgeKey: "navi" as const,
@@ -134,14 +134,21 @@ function ChatIcon({ className }: { className?: string }) {
   );
 }
 
-function NaviIcon({ className }: { className?: string }) {
+function ScheduleIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
       <path
-        d="M5.2 11.2 19 5.2l-4.8 14.4-2.7-6.4-6.3-2Z"
+        d="M7.5 3.5v3.2M16.5 3.5v3.2M3.5 10h17"
         stroke="currentColor"
         strokeWidth="1.8"
-        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <path
+        d="M7.5 13.5h2M12 13.5h2M7.5 17h2M12 17h2"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
       />
     </svg>
   );
