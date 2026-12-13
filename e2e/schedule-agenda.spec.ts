@@ -167,6 +167,14 @@ test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅�
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("3번 선택");});
   await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("취소");});
+  await expect(page.getByText("작성 중인 일정을 취소할까요?",{exact:true})).toBeVisible();
+  await expect(page).toHaveURL(/\/schedules\/new$/);
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("아니오");});
+  await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
+  await expect(page.getByText("3번 선택",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"작업 취소",exact:true}).click();
+  await expect(page.getByText("작성 중인 일정을 취소할까요?",{exact:true})).toBeVisible();
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("네 취소해 주세요");});
   await expect(page).toHaveURL(/\/navi$/);
   await expect(page.locator("[id^=list-navi-]")).toHaveCount(0);
   await page.getByRole("link",{name:"+ 일정 만들기"}).click();
@@ -271,10 +279,11 @@ test("복합 답변을 모아 마지막에만 일정 AI를 한 번 호출",async
  const user=uniqueUser("agbatch");
  let userId:string|undefined;
  let calls=0;let payload="";
+ let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
  try{
   await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
   await prepareAppPage(page);await page.goto("/schedules/new");
-  await page.route("**/api/schedule-ai",async route=>{calls++;payload=route.request().postDataJSON().text;await route.fulfill({json:{ok:true,patch:{date:futureYmd(5),guestName:"김민수",location:"성내동 현대아파트"}}});});
+  await page.route("**/api/schedule-ai",async route=>{calls++;payload=route.request().postDataJSON().text;await gate;await route.fulfill({json:{ok:true,patch:{date:futureYmd(5),guestName:"김민수",location:"성내동 현대아파트"}}});});
   await page.getByRole("button",{name:"대화로 입력"}).click();
   await page.getByRole("button",{name:"음성 끄기"}).click();
   await page.getByRole("button",{name:"3. 잔금일정"}).click();
@@ -286,10 +295,15 @@ test("복합 답변을 모아 마지막에만 일정 AI를 한 번 호출",async
   await input.fill("성내동 현대아파트 김민수");await input.press("Enter");
   await expect(page.getByText("공동중개인가요? 예 또는 아니오로 말씀해 주세요.",{exact:true})).toBeVisible();expect(calls).toBe(0);
   await input.fill("네");await input.press("Enter");
+  await expect.poll(()=>calls).toBe(1);
+  await page.getByRole("button",{name:"작업 취소",exact:true}).click();
+  await expect(page.getByText("작성 중인 일정을 취소할까요?",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"계속 작성",exact:true}).click();
+  release();
   await expect(page.getByRole("button",{name:"저장",exact:true})).toBeVisible();expect(calls).toBe(1);
   expect(payload).toContain("다음주 화요일");expect(payload).toContain("성내동 현대아파트 김민수");
   await page.getByRole("button",{name:"직접 입력으로 변경"}).click();
   await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("김민수");
   await expect(page.getByLabel("공동중개 (선택)")).toBeChecked();
- }finally{await purgeE2eUser(userId);}
+ }finally{release();await purgeE2eUser(userId);}
 });

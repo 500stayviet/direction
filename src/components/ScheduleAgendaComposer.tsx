@@ -9,6 +9,7 @@ import { ScheduleDateTimePicker } from "@/components/ScheduleDateTimePicker";
 import { Modal } from "@/components/ui/Modal";
 import { DeviceConsentModal } from "@/components/DeviceConsentModal";
 import { useAgendaVoice } from "@/hooks/useAgendaVoice";
+import { AGENDA_CANCEL_QUESTION,agendaCancelDecision } from "@/lib/agendaCancelConfirm";
 import { createAgendaChatHistory,type AgendaChatStage,type AgendaChatMessage } from "@/lib/agendaChatHistory";
 import { agendaVoiceCommand,agendaVoiceMenu } from "@/lib/agendaVoiceSession";
 import { agendaBatchText,agendaPendingNotes,collectAgendaAnswer,conversationQuestion,emptyAgendaConversation,isAgendaAffirmative,mergeAgendaBatch } from "@/lib/agendaConversation";
@@ -43,7 +44,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  const [input,setInput]=useState(""); const [error,setError]=useState("");const [busy,setBusy]=useState(false);const busyRef=useRef(false);
  const [mergeConfirmed,setMergeConfirmed]=useState(false);
  const [conflicts,setConflicts]=useState<Schedule[]|null>(null);
- const voiceSession=useAgendaVoice(text=>void send(text),busy,(visible,wasActive)=>handleVoiceVisibility(visible,wasActive));
+ const [cancelConfirm,setCancelConfirm]=useState(false);
+ const cancelGate=useRef<{messages:Message[];resume:(()=>void)|null}|null>(null);
+ const voiceSession=useAgendaVoice(text=>void send(text),busy&&!cancelConfirm,(visible,wasActive)=>handleVoiceVisibility(visible,wasActive));
  const {output:voice,reading,listening,enabled:micEnabled,consent,error:voiceError}=voiceSession;
  const requestRef=useRef<AbortController|null>(null);const bottom=useRef<HTMLDivElement>(null); const aiCalls=useRef(0);
  const conversation=useRef(emptyAgendaConversation());
@@ -76,7 +79,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  // mode transitions alone reset the conversation; ordinary renders must not restart it.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[mode]);
- const say=(text:string,clashes?:Schedule[],spoken?:string)=>{setMessages(m=>[...m,{role:"assistant",text,clashes}]);voiceSession.speak(spoken??(clashes?.length?text+" "+clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)?.name),s.location].filter(Boolean).join(" ")).join(". "):text));};
+ const say=(text:string,clashes?:Schedule[],spoken?:string)=>{if(cancelGate.current){cancelGate.current.resume=()=>say(text,clashes,spoken);return;}setMessages(m=>[...m,{role:"assistant",text,clashes}]);voiceSession.speak(spoken??(clashes?.length?text+" "+clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)?.name),s.location].filter(Boolean).join(" ")).join(". "):text));};
  useEffect(()=>()=>requestRef.current?.abort(),[]);
  useEffect(()=>{
    if(mode!=="chat")return;
@@ -92,7 +95,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
   requestRef.current=null;controller.abort();busyRef.current=false;setBusy(false);
  }
  function resetChatState(resetBudget:boolean){
-  generation.current++;abortAi();history.current.clear();conversation.current=emptyAgendaConversation();
+  generation.current++;abortAi();history.current.clear();conversation.current=emptyAgendaConversation();cancelGate.current=null;setCancelConfirm(false);
   busyRef.current=false;setBusy(false);setVisitProperties([]);setDraft(emptyAgenda("visit"));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");setTyping("");setError("");setAdvanced(false);setDirectVisited(false);
   if(resetBudget)aiCalls.current=0;
  }
@@ -104,10 +107,39 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
   }
  }
  const beginChat=()=>{cancelling.current=false;hiddenReset.current=false;resetChatState(true);setMode("chat");voiceSession.enter(agendaVoiceMenu(initialMessage));};
- function cancelChat(){
+ function confirmCancelChat(){
   if(cancelling.current||writingGeneration.current===generation.current)return;
   cancelling.current=true;hiddenReset.current=false;voiceSession.leave();resetChatState(true);
   finish(()=>{if(existing&&onCancel)onCancel();else router.replace("/navi");});
+ }
+ function requestCancel(){
+  if(cancelling.current||writingGeneration.current===generation.current)return;
+  if(!cancelGate.current){cancelGate.current={messages,resume:null};setCancelConfirm(true);setInput("");setMessages(m=>[...m,{role:"assistant",text:AGENDA_CANCEL_QUESTION}]);}
+  voiceSession.speak(AGENDA_CANCEL_QUESTION);
+ }
+ function declineCancel(){
+  const gate=cancelGate.current;if(!gate)return;
+  cancelGate.current=null;setCancelConfirm(false);setInput("");setMessages(gate.messages);
+  voiceSession.pause();
+  if(gate.resume){gate.resume();return;}
+  if(busyRef.current){say("계속 작성할게요. 확인 중입니다.");return;}
+  const prompt=[...gate.messages].reverse().find(m=>m.role==="assistant");
+  const text=prompt?.text??initialMessage;
+  voiceSession.speak(stage==="kind"?agendaVoiceMenu(text):prompt?.clashes?.length?text+" "+prompt.clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)?.name),s.location].filter(Boolean).join(" ")).join(". "):text);
+ }
+ function resolveCancel(text:string){
+  const decision=agendaCancelDecision(text);
+  if(decision==="yes"){confirmCancelChat();return;}
+  if(decision==="no"){declineCancel();return;}
+  setInput("");voiceSession.speak(AGENDA_CANCEL_QUESTION);
+ }
+ function aiFallback(message:string){
+  const run=()=>{stopAndDirect(true);setError(message);};
+  if(cancelGate.current)cancelGate.current.resume=run;else run();
+ }
+ function waitForCancelDecision(d:AgendaDraft,confirmed:boolean,chat:boolean){
+  if(!cancelGate.current)return false;
+  cancelGate.current.resume=()=>void performSave(d,confirmed,chat);return true;
  }
  function undoVoice(command:"back"|"restart"){
   if(busyRef.current&&!requestRef.current)return; // 이미 저장 중인 요청은 취소할 수 없다.
@@ -129,7 +161,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
    if(existing&&isForeignTeamItem(existing.createdBy,peekCurrentUser()?.id)&&!confirmForeignTeamEdit("일정"))return;
    const saveGeneration=generation.current;busyRef.current=true;setBusy(true);setError("");
    try{
-     const result=await loadSchedulesList();if(generation.current!==saveGeneration)return;if(!result.ok)throw Error("일정을 확인하지 못했습니다. 다시 시도해 주세요.");
+     const result=await loadSchedulesList();if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;if(!result.ok)throw Error("일정을 확인하지 못했습니다. 다시 시도해 주세요.");
      const clashes=agendaConflicts(result.items,d,existing?.id);
      if(clashes.length&&!confirmed){setConflicts(clashes);if(chat){setStage("conflict");say(`${d.date} ${d.time}에 겹치는 일정이 있어요.\n1번 합치기, 2번 시간 변경 중 선택해 주세요.`,clashes);}return;}
      const now=new Date().toISOString();
@@ -146,7 +178,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
      const picked=d.kind==="visit"?assignVisitSlotTimes(chosen,d.time):sameProperties&&existing?.visitTime===d.time?chosen:applyVisitTimeToArriveTimes(chosen,d.time);
      const routeSummary=d.kind==="visit"?buildRouteSummary(picked).filter(r=>visitCanNavigate(picked[r.fromIndex])&&visitCanNavigate(picked[r.toIndex])):sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked);
      const s:Schedule={...existing,id:existing?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,visitDate:d.date,visitTime:d.time,endTime:d.endTime||undefined,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
-     if(generation.current!==saveGeneration)return;
+     if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;
      writingGeneration.current=saveGeneration;
      const saved=await upsertSchedule(s);if(generation.current!==saveGeneration)return;voiceSession.leave();history.current.clear();finish(()=>{if(onSaved)onSaved(saved.find(x=>x.id===s.id)??s);else router.replace("/navi");});
    }catch(e){if(generation.current!==saveGeneration)return;const text=e instanceof Error?e.message:"일정 저장 실패";setError(text);if(chat)say(text);}
@@ -155,7 +187,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  const changeConflict=(chat=false)=>{setConflicts(null);setMergeConfirmed(false);patch({time:"",endTime:""});if(chat){setStage("details");say("변경할 시간을 말씀해 주세요.");}};
  const send=async(value:string)=>{
    const text=value.trim();if(!text||mode!=="chat"||cancelling.current)return;
-   const command=agendaVoiceCommand(text);if(command==="cancel"){cancelChat();return;}if(command){undoVoice(command);return;}
+   if(cancelGate.current){resolveCancel(text);return;}
+   const command=agendaVoiceCommand(text);if(command==="cancel"){requestCancel();return;}if(command){undoVoice(command);return;}
    if(busyRef.current)return;
    history.current.push({draft,conversation:conversation.current,stage,messages,mergeConfirmed,conflicts});
    voiceSession.pause();setInput("");setMessages(m=>[...m,{role:"user",text}]);
@@ -193,16 +226,16 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
      try{
        const token=await getAccessToken();
        if(controller.signal.aborted)return;
-       if(!token){stopAndDirect(true);setError("AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");return;}
+       if(!token){aiFallback("AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");return;}
        const res=await fetch("/api/schedule-ai",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({text:batch,kind:base.kind}),signal:controller.signal});
        if(controller.signal.aborted)return;
-       if(!res.ok){stopAndDirect(true);setError(res.status===429?"AI 사용 한도에 도달했습니다. 직접 입력으로 계속해 주세요.":"AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");return;}
+       if(!res.ok){aiFallback(res.status===429?"AI 사용 한도에 도달했습니다. 직접 입력으로 계속해 주세요.":"AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");return;}
        const body=await res.json();
        if(controller.signal.aborted)return;
        if(!body?.ok||!body.patch||typeof body.patch!=="object")throw Error("AI 응답 오류");
        const merged=mergeAgendaBatch(next,pending,body.patch);
        next=merged.draft;conversation.current=merged.session;
-     }catch{if(!controller.signal.aborted){stopAndDirect(true);setError("AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");}return;}
+     }catch{if(!controller.signal.aborted){aiFallback("AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");}return;}
      finally{if(requestRef.current===controller){requestRef.current=null;busyRef.current=false;setBusy(false);}}
    }
    setDraft(next);
@@ -222,7 +255,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  const renderConflicts=(rows:Schedule[])=>rows.map(s=><div key={s.id} className="flex items-center gap-1 text-[12px] leading-[15px]"><ScheduleDot schedule={s}/><span className="min-w-0 break-words">{s.visitTime} {agendaLabel(s,customers.find(c=>c.id===s.customerId)?.name)}{s.location?" · "+s.location:""}</span></div>);
  const choices=(chat=false)=><div className="rounded-xl border border-slate-100 bg-white px-1">{SCHEDULE_KINDS.map((k,i)=><button key={k} type="button" className="flex w-full min-h-[43px] items-center gap-2 rounded-lg px-2 text-left text-[14px] font-semibold active:bg-sky-50" onClick={()=>chat?void send(`${i+1}번`):beginKind(k)}><span className="w-5 shrink-0 text-[12px] font-normal text-slate-500">{i+1}.</span><ScheduleIcon kind={k}/><span className="flex-1">{SCHEDULE_LABEL[k]}</span>{!chat?<ScheduleIcon kind="chevron" className="h-4 w-4 text-slate-400"/>:null}</button>)}</div>;
  return <main className="space-y-2">
-   <PageHeader title={mode==="direct"?SCHEDULE_LABEL[draft.kind]:mode==="chat"?"일정등록":"일정 만들기"} onBack={back} right={mode==="chat"?<button aria-label={voice?"음성 끄기":"음성 켜기"} title={voice?"음성 끄기":"음성 켜기"} className="flex min-h-11 min-w-11 items-center justify-center text-[#3182F6]" onClick={voiceSession.toggleOutput}><ScheduleIcon kind={voice?"speaker":"muted"} className="h-6 w-6"/></button>:undefined}/>
+   <PageHeader title={mode==="direct"?SCHEDULE_LABEL[draft.kind]:mode==="chat"?"일정등록":"일정 만들기"} onBack={cancelConfirm?declineCancel:back} right={mode==="chat"?<button aria-label={voice?"음성 끄기":"음성 켜기"} title={voice?"음성 끄기":"음성 켜기"} className="flex min-h-11 min-w-11 items-center justify-center text-[#3182F6]" onClick={voiceSession.toggleOutput}><ScheduleIcon kind={voice?"speaker":"muted"} className="h-6 w-6"/></button>:undefined}/>
    {mode==="method"?<div className="rounded-xl border border-slate-100 bg-white px-1">{([{kind:"pen",label:"직접 입력",action:()=>setMode("kind")},{kind:"mic",label:"대화로 입력",action:beginChat}] as const).map((x,i)=><button key={x.kind} type="button" className={`flex w-full min-h-12 items-center gap-2 px-3 text-left text-[14px] font-semibold ${i?"border-t border-slate-100":""}`} onClick={x.action}><ScheduleIcon kind={x.kind} className="h-5 w-5 text-[#3182F6]"/><span className="flex-1">{x.label}</span><ScheduleIcon kind="chevron" className="h-4 w-4 text-slate-400"/></button>)}</div>:null}
    {mode==="kind"?choices():null}
    {mode==="direct"?<form className="space-y-1.5" onSubmit={e=>{e.preventDefault();void performSave(draft);}}>
@@ -254,14 +287,14 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
      {messages.map((m,i)=><div key={i} className={m.role==="user"?"flex justify-end":"flex justify-start"}>{m.role==="assistant"?<svg className="h-5 w-5 text-[#3182F6] shrink-0 mr-1 mt-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M20 11a8 8 0 0 1-8 8 8 8 0 0 1-3.5-.8L4 20l1.8-4.5A8 8 0 1 1 20 11Z"/></svg>:null}
        <div className={`max-w-[88%] whitespace-pre-wrap rounded-xl px-3 py-2 text-[13px] leading-snug ${m.role==="user"?"bg-sky-100":"border border-gray-200 bg-white"}`}><p>{i===messages.length-1&&m.role==="assistant"?typing:m.text}</p>{m.clashes?.length?<div className="rounded-md bg-slate-50 px-1.5 py-1 mt-1">{renderConflicts(m.clashes)}</div>:null}{i===messages.length-1&&m.role==="assistant"&&reading?<div className="flex items-center justify-between gap-1 mt-1"><span className="inline-flex items-center gap-1 text-[11px] text-slate-500"><ScheduleIcon kind="speaker" className="h-3.5 w-3.5 text-[#3182F6]"/>읽어주는 중</span><button type="button" aria-label="음성 읽기 정지" className="flex min-h-10 items-center gap-1 rounded-lg bg-slate-100 px-2 text-[11px] font-semibold text-slate-600" onClick={voiceSession.stopReading}><ScheduleIcon kind="stop" className="h-3 w-3"/>읽기 중지</button></div>:null}</div>
      </div>)}
-     {stage==="kind"?choices(true):null}
-     {stage==="conflict"?<div className="rounded-lg bg-white border border-slate-100 p-2 space-y-1"><div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("2번")}>2. 시간 변경</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("1번")}>1. 합치기</button></div></div>:null}
-     {stage==="confirm"?<div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>stopAndDirect()}>수정</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("저장")}>저장</button></div>:null}
+     {cancelConfirm?<div className="flex gap-1"><button type="button" className="border rounded-lg px-3 py-2 text-[13px]" onClick={declineCancel}>계속 작성</button><button type="button" className="bg-rose-600 text-white rounded-lg px-3 py-2 text-[13px]" onClick={confirmCancelChat}>취소하기</button></div>:stage==="kind"?choices(true):null}
+     {!cancelConfirm&&stage==="conflict"?<div className="rounded-lg bg-white border border-slate-100 p-2 space-y-1"><div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("2번")}>2. 시간 변경</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("1번")}>1. 합치기</button></div></div>:null}
+     {!cancelConfirm&&stage==="confirm"?<div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>stopAndDirect()}>수정</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("저장")}>저장</button></div>:null}
      {busy?<p className="text-[12px] text-gray-400">확인 중…</p>:null}<div ref={bottom}/></div>
      {voiceError?<p role="status" className="text-[12px] text-orange-600">{voiceError}</p>:null}
      {micEnabled?<p role="status" className="flex items-center gap-1 text-[12px] font-medium text-[#0E7490]"><span className={`h-2 w-2 rounded-full ${listening?"bg-green-500 motion-safe:animate-pulse":"bg-slate-400"}`}/>{listening?(reading?"읽으면서 듣고 있어요":"듣고 있어요"):reading?"읽는 중 · 음성 입력 대기":"자동 음성 입력 대기 중"}</p>:null}
-     <form className="sticky bottom-16 flex gap-1 bg-white border rounded-2xl p-1 my-2" onSubmit={e=>{e.preventDefault();void send(input);}}><input className="flex-1 min-w-0 px-2 text-[13px] outline-none" placeholder="메시지 입력" value={input} onChange={e=>setInput(e.target.value)} disabled={busy}/><button type="button" aria-label={micEnabled?"음성 입력 중지":"마이크 입력"} aria-pressed={micEnabled} onClick={voiceSession.toggleMic} className={`flex items-center justify-center h-11 min-w-11 rounded-full ${micEnabled?"bg-sky-100 text-[#0E7490]":"bg-red-50 text-red-600"}`}><ScheduleIcon kind={micEnabled?"stop":"mic"}/></button><button aria-label="메시지 전송" disabled={busy||!input.trim()} className="flex items-center justify-center h-11 min-w-11 rounded-full bg-[#3182F6] text-white disabled:opacity-50"><ScheduleIcon kind="send"/></button></form>
-     <div className="flex items-center justify-between gap-2"><button type="button" disabled={busy&&!requestRef.current} className="text-[12px] text-[#0E7490] font-semibold min-h-9 disabled:opacity-40" onClick={()=>undoVoice("back")}>이전 질문</button><button type="button" className="text-[12px] text-rose-600 min-h-9" disabled={busy&&writingGeneration.current===generation.current} onClick={cancelChat}>작업 취소</button><button type="button" className="text-[12px] text-gray-500 disabled:opacity-40" disabled={busy&&!requestRef.current} onClick={()=>stopAndDirect()}>직접 입력으로 변경</button></div>
+     <form className="sticky bottom-16 flex gap-1 bg-white border rounded-2xl p-1 my-2" onSubmit={e=>{e.preventDefault();void send(input);}}><input className="flex-1 min-w-0 px-2 text-[13px] outline-none" placeholder="메시지 입력" value={input} onChange={e=>setInput(e.target.value)} disabled={busy&&!cancelConfirm}/><button type="button" aria-label={micEnabled?"음성 입력 중지":"마이크 입력"} aria-pressed={micEnabled} onClick={voiceSession.toggleMic} className={`flex items-center justify-center h-11 min-w-11 rounded-full ${micEnabled?"bg-sky-100 text-[#0E7490]":"bg-red-50 text-red-600"}`}><ScheduleIcon kind={micEnabled?"stop":"mic"}/></button><button aria-label="메시지 전송" disabled={(busy&&!cancelConfirm)||!input.trim()} className="flex items-center justify-center h-11 min-w-11 rounded-full bg-[#3182F6] text-white disabled:opacity-50"><ScheduleIcon kind="send"/></button></form>
+     {!cancelConfirm?<div className="flex items-center justify-between gap-2"><button type="button" disabled={busy&&!requestRef.current} className="text-[12px] text-[#0E7490] font-semibold min-h-9 disabled:opacity-40" onClick={()=>undoVoice("back")}>이전 질문</button><button type="button" className="text-[12px] text-rose-600 min-h-9" disabled={busy&&writingGeneration.current===generation.current} onClick={requestCancel}>작업 취소</button><button type="button" className="text-[12px] text-gray-500 disabled:opacity-40" disabled={busy&&!requestRef.current} onClick={()=>stopAndDirect()}>직접 입력으로 변경</button></div>:null}
      <DeviceConsentModal scheduleBackDismiss kind={consent?"microphone":null} onAllow={voiceSession.allow} onDeny={voiceSession.deny}/>
    </div>:null}
  </main>;
