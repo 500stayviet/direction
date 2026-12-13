@@ -1,5 +1,7 @@
 "use client";
 
+import { AppLoading } from "@/components/AppLoading";
+
 import { InquiryHeaderActions, InquiryOwnMiniCard } from "@/components/InquiryOwnMiniCard";
 import { ownInquiryDetailHref, rememberChatReturn, takeChatReturn, clearChatReturn } from "@/lib/inquiryOwnCard";
 import { getAuthEpoch } from "@/lib/auth";
@@ -816,7 +818,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
                 ) : null}
               </div>
             ) : null}
-            {status === "loading" ? <p className="text-center text-sm text-gray-500">불러오는 중...</p> : null}
+            {status === "loading" ? <AppLoading compact/> : null}
             {status === "ready" && shownMessages.length === 0 ? (
               <p className="py-6 text-center text-sm text-gray-500">
                 {canSend ? INQUIRY_PLACEHOLDER : "표시할 메시지가 없어요."}

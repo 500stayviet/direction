@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AppLoading } from "@/components/AppLoading";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 
@@ -54,6 +55,8 @@ export function NetworkShareConfirmModal({
   open,
   hasTeam,
   saving = false,
+  teamStatus = "ready",
+  onRetryTeam,
   onClose,
   onConfirm,
   description = "등록 후에도 목록과 상세에서 바꿀 수 있어요.",
@@ -64,6 +67,8 @@ export function NetworkShareConfirmModal({
   /** 팀 공유 자격 — 없으면 팀 스위치를 숨기고 false 로 제출 */
   hasTeam: boolean;
   saving?: boolean;
+  teamStatus?: "pending" | "ready" | "failed";
+  onRetryTeam?: () => void;
   onClose: () => void;
   onConfirm: (choice: ShareChoice) => void;
   /** 복구 저장 등 다른 흐름에서 문구만 바꿔 재사용한다 */
@@ -95,6 +100,7 @@ export function NetworkShareConfirmModal({
       title="공유 범위 선택"
       description={description}
     >
+      {teamStatus === "pending" ? <AppLoading compact/> : teamStatus === "failed" ? <div role="alert" className="text-center text-sm text-slate-600">팀 공유 상태를 확인하지 못했습니다. <button type="button" className="min-h-11 text-[#0E7490] font-semibold" onClick={onRetryTeam}>다시 시도</button></div> : null}
       <div className="mt-3 space-y-2">
         <SwitchRow
           label="협업업체에 공유"
@@ -117,7 +123,7 @@ export function NetworkShareConfirmModal({
         </Button>
         <Button
           type="button"
-          disabled={saving}
+          disabled={saving || teamStatus !== "ready"}
           onClick={() =>
             onConfirm({ networkShared: network, workspaceShared: hasTeam && team })
           }

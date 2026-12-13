@@ -1,5 +1,7 @@
 "use client";
 
+import { AppLoading } from "@/components/AppLoading";
+
 import {
   FormEvent,
   Suspense,
@@ -593,7 +595,7 @@ export default function NewSchedulePage() {
   return (
     <Suspense
       fallback={
-        <main className="py-20 text-center text-gray-500">불러오는 중...</main>
+        <AppLoading/>
       }
     >
       <ScheduleNewEntry />

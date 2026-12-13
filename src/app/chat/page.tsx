@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
+
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -61,6 +63,7 @@ export default function ChatListPage() {
 
 function ChatListView({ userId, epoch }: { userId: string | null; epoch: number }) {
   const router = useRouter();
+  const [routePending, startRoute] = useTransition();
   // 방별 숫자는 서버의 전체 집계 기준 — 더 보기 여부와 무관
   const unreadByThread = useUnreadByThread();
   // 첫 렌더 스냅샷 — 같은 계정·인증 세대의 메모리 캐시가 있으면 첫 화면부터 표시(읽기 전용, 공유 상태 변경 없음).
@@ -396,6 +399,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
   return (
     <div className="pb-4" data-testid="chat-list">
       <PageHeader title="채팅" />
+      {routePending ? <RoutePendingNotice/> : null}
       {status === "error" ? (
         <p role="status" className="mb-2 px-1 text-xs font-semibold text-amber-700">
           최신 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.
@@ -411,9 +415,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
           <p className="text-sm text-gray-500">로그인이 필요해요.</p>
         </Card>
       ) : status === "loading" && threads.length === 0 ? (
-        <Card className="!p-3">
-          <p className="text-sm text-gray-500">불러오는 중...</p>
-        </Card>
+        <AppLoading/>
       ) : shown.length === 0 && status === "ready" ? (
         <Card className="!p-3">
           <p className="text-sm leading-relaxed text-gray-500">
@@ -432,7 +434,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
                   <p className="mb-1 mt-3 px-1 text-[11px] font-bold text-gray-400">거래가 종료된 대화</p>
                 ) : null}
                 <SwipeRevealRow
-                  onTap={() => router.push(`/chat/${t.threadId}`)}
+                  onTap={() => { if (!routePending) startRoute(() => router.push(`/chat/${t.threadId}`)); }}
                   leftActionLabel="숨기기"
                   rightActionLabel="숨기기"
                   leftActionClassName="bg-gray-500"

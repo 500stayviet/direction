@@ -1,5 +1,7 @@
 "use client";
 
+import { AppLoading } from "@/components/AppLoading";
+
 import { customerParkingMatters } from "@/lib/customerParking";
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ScheduleAgendaDetail } from "@/components/ScheduleAgendaDetail";
@@ -396,7 +398,7 @@ function ScheduleDetailInner() {
 
   if (!schedule) {
     return (
-      <main className="py-20 text-center text-gray-500">불러오는 중...</main>
+      <AppLoading/>
     );
   }
 
@@ -1233,7 +1235,7 @@ export default function ScheduleDetailPage() {
   return (
     <Suspense
       fallback={
-        <main className="py-20 text-center text-gray-500">불러오는 중...</main>
+        <AppLoading/>
       }
     >
       <ScheduleDetailInner />

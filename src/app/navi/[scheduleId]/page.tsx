@@ -1,5 +1,7 @@
 "use client";
 
+import { AppLoading } from "@/components/AppLoading";
+
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -55,7 +57,7 @@ export default function FieldLeadPage() {
 
   if (!schedule || !property) {
     return (
-      <main className="py-20 text-center text-gray-500">불러오는 중...</main>
+      <AppLoading/>
     );
   }
 

@@ -1,7 +1,9 @@
 "use client";
 
+import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
+
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
 import { ScheduleDot,ScheduleIcon } from "@/components/ScheduleIcons";
 import { PhoneChip } from "@/components/PhoneLink";
@@ -12,7 +14,6 @@ import { useRouter } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
 import { PrefetchHref } from "@/components/PrefetchHref";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { isScheduleEnded } from "@/lib/date";
@@ -41,6 +42,7 @@ type PendingAction = { id: string; type: "complete" | "delete" };
 
 export default function NaviEntryPage() {
   const router = useRouter();
+  const [routePending, startRoute] = useTransition();
   const {
     items: schedules,
     loading,
@@ -203,11 +205,12 @@ export default function NaviEntryPage() {
 
   return (
     <main className="-mx-4 bg-[#E0F2FE] px-4 pb-4" style={{minHeight:"calc(100dvh - 5rem - env(safe-area-inset-bottom))"}}>
+      {routePending ? <RoutePendingNotice/> : null}
       <ListScrollShareTarget idPrefix="list-navi" />
       <ListPageHeader kind="schedule" count={schedules.length} loading={loading} />
       <input aria-label="일정 검색" placeholder="일정명 · 고객 · 장소 검색" className="w-full min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-[14px] mb-0.5" value={query} onChange={e=>setQuery(e.target.value)} />
       {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
-      {loading ? <Card><p role="status" className="text-sm text-gray-400">불러오는 중…</p></Card> : null}
+      {loading ? <AppLoading compact/> : null}
       {([{label:"",items:[...sections.week,...sections.later]},{label:"지난 미완료 일정",items:sections.past},{label:"완료 일정",items:sections.completed}]).map((section,si)=>section.items.length||si===0?<section key={section.label||"upcoming"} ref={si===0?upcomingRef:undefined} className="mb-2">
         {section.label?<h2 className="mt-1 mb-0.5 text-[12px] font-bold text-slate-500">{section.label}</h2>:null}
         {agendaMonthGroups(agendaDayGroups(section.items,si===0?agendaWeekDates(today):[])).map(month=><div key={month.month||"undated"} className="space-y-1">
@@ -233,7 +236,7 @@ export default function NaviEntryPage() {
                     const details=[s.endTime?"~"+s.endTime:"",...addresses,s.scheduleKind==="other"?s.notes:"",s.jointBrokerage?"공동중개":"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
                     return <div key={s.id} id={`list-navi-${s.id}`}>
                       <PrefetchHref href={href}/>
-                      <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);router.push(href);}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
+                      <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                         <div className="flex items-center gap-1 bg-white">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start gap-1"><span className="mt-1"><ScheduleDot schedule={s}/></span><p className="text-[13px] font-bold leading-[15px] break-words">{agendaLabel(s,customers[s.customerId??""]?.name)}</p></div>

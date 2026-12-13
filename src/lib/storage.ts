@@ -1,5 +1,6 @@
 "use client";
 
+import { canPreviewOwnDetail } from "./detailLoad";
 import { SCHEDULE_LABEL } from "@/lib/scheduleAgenda";
 
 import type {
@@ -159,7 +160,7 @@ export async function getMyWorkspaceId(): Promise<string | null> {
   return getWorkspaceId(userId);
 }
 
-async function getWorkspaceId(userId: string): Promise<string | null> {
+async function getWorkspaceId(userId: string, strict = false): Promise<string | null> {
   if (
     workspaceIdCache &&
     workspaceIdCache.userId === userId &&
@@ -169,15 +170,17 @@ async function getWorkspaceId(userId: string): Promise<string | null> {
   }
   try {
     const supabase = createClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("workspace_members")
       .select("workspace_id")
       .eq("user_id", userId)
       .maybeSingle();
+    if (error) throwIfError(error, "팀 확인 실패");
     const workspaceId = (data?.workspace_id as string | undefined) ?? null;
     workspaceIdCache = { userId, workspaceId, at: Date.now() };
     return workspaceId;
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return null;
   }
 }
@@ -323,7 +326,8 @@ function isMissingWorkspaceSharedColumn(error: { message?: string } | null) {
  */
 async function findRowOrThrow(
   table: EntityTable,
-  id: string
+  id: string,
+  strictAccess = false
 ): Promise<RowMeta | null> {
   const supabase = createClient();
   const trySelect = (withShared: boolean) =>
@@ -348,7 +352,7 @@ async function findRowOrThrow(
   if (error) throwIfError(error, "조회 실패");
   if (!data) return null;
   const row = data as unknown as RowMeta;
-  if (!(await canAccessEntityRow(row))) return null;
+  if (!(await canAccessEntityRow(row, strictAccess))) return null;
   return row;
 }
 
@@ -417,19 +421,20 @@ async function writeEntityRow(
 }
 
 /** 본인 행이거나, 같은 팀 + 팀 공유 켠 행만 접근 허용 */
-async function canAccessEntityRow(row: RowMeta): Promise<boolean> {
+async function canAccessEntityRow(row: RowMeta, strict = false): Promise<boolean> {
   try {
     const userId = await getSessionUserId();
-    if (!userId) return false;
+    if (!userId) { if (strict) throw new Error("세션 확인 실패"); return false; }
     if (row.user_id === userId) return true;
     const payloadShared = Boolean(
       (row.payload as { workspaceShared?: boolean } | null)?.workspaceShared
     );
     const shared = row.workspace_shared === true || payloadShared;
     if (!shared || !row.workspace_id) return false;
-    const myWorkspace = await getWorkspaceId(userId);
+    const myWorkspace = await getWorkspaceId(userId, strict);
     return Boolean(myWorkspace && myWorkspace === row.workspace_id);
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return false;
   }
 }
@@ -1176,6 +1181,56 @@ function isHiddenFromMe(
   if (!myId || !ownerUserId || ownerUserId === myId) return false;
   ensureTeamShareHidesUser(myId);
   return isSharedEntityHidden(hideBucketForTable(table), id, generation);
+}
+
+/** 상세 화면의 캐시는 최근 서버 목록 조회로 확인된 현재 계정의 원본만 미리 표시한다. */
+export function peekOwnCustomerDetail(id: string, userId: string | null): Customer | undefined {
+  const item = findCustomerInCache(id);
+  return canPreviewOwnDetail(item, userId, isEntityFresh("customers", userId)) ? item : undefined;
+}
+
+export function peekOwnPropertyDetail(id: string, userId: string | null): ListedProperty | undefined {
+  const item = findPropertyInCache(id);
+  return canPreviewOwnDetail(item, userId, isEntityFresh("properties", userId)) ? item : undefined;
+}
+
+/** 상세 조회는 기존 getById와 달리 네트워크 실패를 부재로 처리하지 않는다. */
+export async function loadCustomerDetail(id: string, userId: string): Promise<Customer | undefined> {
+  const epoch = getAuthEpoch();
+  const generation = getEntityGen("customers");
+  const row = await findRowOrThrow("customers", id, true);
+  if (getAuthEpoch() !== epoch || peekCurrentUser()?.id !== userId) throw new Error("계정 변경");
+  if (!row || row.deleted_at || isHiddenFromMe("customers", id, row.user_id, rowShareGeneration(row))) {
+    if (isEntityGenCurrent("customers", generation)) removeCustomerFromCache(id);
+    return undefined;
+  }
+  const item = applyCustomerDueComplete(enrichCustomer(row));
+  if (isEntityGenCurrent("customers", generation)) {
+    upsertCustomerInCache(item);
+    if (item.contractCompleted && !(row.payload as Customer).contractCompleted) {
+      void upsertCustomer(item, { autoComplete: true }).catch(() => undefined);
+    }
+  }
+  return item;
+}
+
+export async function loadPropertyDetail(id: string, userId: string): Promise<ListedProperty | undefined> {
+  const epoch = getAuthEpoch();
+  const generation = getEntityGen("properties");
+  const row = await findRowOrThrow("listed_properties", id, true);
+  if (getAuthEpoch() !== epoch || peekCurrentUser()?.id !== userId) throw new Error("계정 변경");
+  if (!row || row.deleted_at || isHiddenFromMe("listed_properties", id, row.user_id, rowShareGeneration(row))) {
+    if (isEntityGenCurrent("properties", generation)) removePropertyFromCache(id);
+    return undefined;
+  }
+  const item = applyPropertyDueComplete(enrichProperty(row));
+  if (isEntityGenCurrent("properties", generation)) {
+    upsertPropertyInCache(item);
+    if (item.contractCompleted && !(row.payload as ListedProperty).contractCompleted) {
+      void upsertListedProperty(item, { autoComplete: true }).catch(() => undefined);
+    }
+  }
+  return item;
 }
 
 export async function getCustomerById(

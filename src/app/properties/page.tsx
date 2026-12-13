@@ -1,7 +1,9 @@
 "use client";
 
+import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
+
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
-import { Fragment, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, useTransition, useSyncExternalStore } from "react";
 import { ListPageHeader } from "@/components/ListPageHeader";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
@@ -79,6 +81,7 @@ export default function PropertyListPage() {
 
 function PropertyListPageInner() {
   const router = useRouter();
+  const [routePending, startRoute] = useTransition();
   const searchParams = useSearchParams();
   const {
     items: properties,
@@ -177,7 +180,7 @@ function PropertyListPageInner() {
     if (isShareUnseen("properties", p.id)) {
       markShareSeen("properties", p.id);
     }
-    router.push(propertyHref(p));
+    if (!routePending) startRoute(() => router.push(propertyHref(p)));
   };
 
   const myId = peekCurrentUser()?.id;
@@ -361,6 +364,7 @@ function PropertyListPageInner() {
 
   return (
     <main className="-mx-4 min-h-dvh bg-gradient-to-b from-[#E0F2FE] from-0% to-[#F8FAFC] to-[360px] px-4 pb-4">
+      {routePending ? <RoutePendingNotice/> : null}
       <ListScrollShareTarget
         idPrefix="list-property"
         targetTab={
@@ -394,9 +398,7 @@ function PropertyListPageInner() {
 
         {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
         {loading ? (
-          <div className="rounded-2xl border border-gray-200 bg-white px-4 py-10 text-center">
-            <p className="text-[15px] font-semibold text-gray-400">불러오는 중…</p>
-          </div>
+          <AppLoading/>
         ) : visibleCount === 0 && failed ? null : visibleCount === 0 ? (
           <div className="rounded-2xl border border-gray-200 bg-white px-4 py-10 text-center">
             <p className="text-[15px] font-semibold text-gray-500">

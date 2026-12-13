@@ -31,7 +31,8 @@ import {
   NetworkShareConfirmModal,
   type ShareChoice,
 } from "@/components/NetworkShareConfirmModal";
-import { useHasTeam } from "@/hooks/useHasTeam";
+import { AppLoading, DetailLoading } from "@/components/AppLoading";
+import { withDetailDeadline } from "@/lib/detailLoad";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import {
   getMissingRequiredFields,
@@ -66,6 +67,8 @@ import {
   ENTITY_GONE_NOTICE,
   wasJustDeletedByMe,
   getListedPropertyById,
+  loadPropertyDetail,
+  peekOwnPropertyDetail,
   setListedPropertyNetworkShared,
   upsertListedProperty,
 } from "@/lib/storage";
@@ -88,6 +91,12 @@ import {
 import type { ListedProperty, User } from "@/lib/types";
 
 export default function PropertyDetailPage() {
+  const params = useParams<{id:string}>();
+  const userId = useAuthUserId();
+  return <PropertyDetailPageContent key={(userId ?? "") + ":" + params.id}/>;
+}
+
+function PropertyDetailPageContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -99,7 +108,11 @@ export default function PropertyDetailPage() {
   /** 복구 저장 직전의 공유 범위 선택 모달 */
   const [restoreShareOpen, setRestoreShareOpen] = useState(false);
   const [restoreSaving, setRestoreSaving] = useState(false);
-  const hasTeam = useHasTeam();
+  const [hasTeam, setHasTeam] = useState(false);
+  const [teamStatus, setTeamStatus] = useState<"pending" | "ready" | "failed">("pending");
+  const [teamRetry, setTeamRetry] = useState(0);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const restoreStarted = useRef(false);
   const [dupOpen, setDupOpen] = useState(false);
   const [validationActive, setValidationActive] = useState(false);
@@ -110,7 +123,7 @@ export default function PropertyDetailPage() {
   const [warnMessage, setWarnMessage] = useState("");
   const warnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
-  const [agent, setAgent] = useState<User | null>(null);
+  const [agent, setAgent] = useState<User | null>(() => peekCurrentUser());
   const [deleting, setDeleting] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
@@ -126,29 +139,33 @@ export default function PropertyDetailPage() {
   useEffect(() => {
     if (!authUserId) return;
     let cancelled = false;
-    void (async () => {
-      const [found, me, ws] = await Promise.all([
-        getListedPropertyById(params.id),
-        getCurrentUser(),
-        fetchWorkspaceStatus(),
-      ]);
+    void withDetailDeadline(loadPropertyDetail(params.id, authUserId)).then(found => {
       if (cancelled) return;
       if (!found) {
         if (!wasJustDeletedByMe(params.id)) alert(ENTITY_GONE_NOTICE);
         router.replace("/properties");
         return;
       }
-      setHasTeammates(
-        Boolean(ws.ok && ws.workspace && (ws.workspace.memberCount ?? 0) > 1)
-      );
       setProperty(found);
       setLoadedForUserId(authUserId);
-      setAgent(me);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [params.id, router, authUserId]);
+    }).catch(() => { if (!cancelled) setDetailFailed(true); });
+    return () => { cancelled = true; };
+  }, [params.id, router, authUserId, retryTick]);
+
+  // 공유 상태와 프로필은 상세 본문을 기다리게 하지 않는다. 팀 상태는 한 번만 조회.
+  useEffect(() => {
+    if (!authUserId) return;
+    let cancelled = false;
+    void withDetailDeadline(fetchWorkspaceStatus()).then(ws => {
+      if (cancelled) return;
+      if (!ws.ok) { setTeamStatus("failed"); return; }
+      setTeamStatus("ready");
+      setHasTeam(Boolean(ws.workspace));
+      setHasTeammates(Boolean(ws.workspace && (ws.workspace.memberCount ?? 0) > 1));
+    }).catch(() => { if (!cancelled) setTeamStatus("failed"); });
+    void getCurrentUser().then(me => { if (!cancelled && me?.id === authUserId) setAgent(me); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [authUserId, teamRetry]);
 
   useEffect(() => {
     if (!property || restoreStarted.current) return;
@@ -410,9 +427,15 @@ export default function PropertyDetailPage() {
   }, [property, editing, alertTargetId, wantScroll, matches.own, matches.partner, alertExtra]);
 
   if (!property) {
-    return (
-      <main className="py-20 text-center text-gray-500">불러오는 중...</main>
-    );
+    const backHref = safeChatReturn(searchParams.get("chatReturn")) ?? "/properties";
+    if (detailFailed) return <DetailLoading title="매물 정보" backHref={backHref} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
+    const cached = peekOwnPropertyDetail(params.id, authUserId);
+    if (cached) return <main className="space-y-2">
+      <PageHeader title="매물 정보" titlePlacement="below" backHref={backHref}/>
+      <div inert><PropertyBrief property={cached} index={0} showTitle={false} showArriveTime={false}/></div>
+      <AppLoading compact/>
+    </main>;
+    return <DetailLoading title="매물 정보" backHref={backHref}/>;
   }
 
   const isForeign = isForeignTeamItem(property.createdBy, myId);
@@ -735,6 +758,7 @@ export default function PropertyDetailPage() {
                 onShowDefault={() => applyFilterAndEndDefault(null)}
               />
             </div>
+            {!poolReady && !matchPool.lastFailed ? <AppLoading compact/> : !poolReady && matchPool.lastFailed ? <p role="status" className="text-xs text-slate-500">최신 매칭을 확인하지 못했습니다.</p> : null}
             {targetJudgement === "unavailable" && !editing ? (
               <p role="status" className="px-1 text-sm font-semibold text-amber-700">
                 이 고객은 더 이상 조회할 수 없습니다.
@@ -785,7 +809,7 @@ export default function PropertyDetailPage() {
               listHint="(내 고객리스트)"
               items={split.own}
               propertyId={property.id}
-              emptyText="조건에 맞는 내 고객이 없습니다."
+              emptyText={poolReady ? "조건에 맞는 내 고객이 없습니다." : ""}
               onOpenMatch={markSeen}
               availableIds={availableIds}
               onVerify={verifyCard}
@@ -849,6 +873,8 @@ export default function PropertyDetailPage() {
       <NetworkShareConfirmModal
         open={restoreShareOpen}
         hasTeam={hasTeam}
+        teamStatus={teamStatus}
+        onRetryTeam={() => { setTeamStatus("pending"); setTeamRetry(n => n+1); }}
         saving={restoreSaving}
         description="복구 후 공유할 범위를 다시 선택해 주세요."
         confirmLabel="복구하기"

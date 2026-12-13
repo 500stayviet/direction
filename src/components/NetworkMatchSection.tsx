@@ -1,5 +1,7 @@
 "use client";
 
+import { AppLoading } from "@/components/AppLoading";
+
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
@@ -277,9 +279,7 @@ export function NetworkMatchList({
       ) : null}
       {items.length === 0 ? (
         status === "loading" ? (
-          <Card className="!p-3">
-            <p className="text-sm text-gray-500">불러오는 중...</p>
-          </Card>
+          <AppLoading compact/>
         ) : status === "ready" ? (
           <Card className="!p-3">
             <p className="text-sm leading-relaxed text-gray-500">{emptyText}</p>

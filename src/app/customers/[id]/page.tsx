@@ -24,7 +24,8 @@ import {
   NetworkShareConfirmModal,
   type ShareChoice,
 } from "@/components/NetworkShareConfirmModal";
-import { useHasTeam } from "@/hooks/useHasTeam";
+import { AppLoading, DetailLoading } from "@/components/AppLoading";
+import { withDetailDeadline } from "@/lib/detailLoad";
 import { deleteBlockReason, listShareRights } from "@/lib/networkShare";
 import {
   confirmForeignTeamDelete,
@@ -38,6 +39,8 @@ import {
   ENTITY_GONE_NOTICE,
   wasJustDeletedByMe,
   getCustomerById,
+  loadCustomerDetail,
+  peekOwnCustomerDetail,
   setCustomerNetworkShared,
   touchRecentCustomer,
   upsertCustomer,
@@ -77,6 +80,12 @@ import type { Customer } from "@/lib/types";
 import { PermanentDeleteConfirmModal } from "@/components/PermanentDeleteConfirmModal";
 
 export default function CustomerDetailPage() {
+  const params = useParams<{id:string}>();
+  const userId = useAuthUserId();
+  return <CustomerDetailPageContent key={(userId ?? "") + ":" + params.id}/>;
+}
+
+function CustomerDetailPageContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -87,7 +96,11 @@ export default function CustomerDetailPage() {
   /** 복구 저장 직전의 공유 범위 선택 — 검증을 통과한 수정 초안을 보관한다 */
   const [restoreDraft, setRestoreDraft] = useState<Customer | null>(null);
   const [restoreSaving, setRestoreSaving] = useState(false);
-  const hasTeam = useHasTeam();
+  const [hasTeam, setHasTeam] = useState(false);
+  const [teamStatus, setTeamStatus] = useState<"pending" | "ready" | "failed">("pending");
+  const [teamRetry, setTeamRetry] = useState(0);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const restoreStarted = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -105,28 +118,33 @@ export default function CustomerDetailPage() {
   useEffect(() => {
     if (!authUserId) return;
     let cancelled = false;
-    void (async () => {
-      const [found, ws] = await Promise.all([
-        getCustomerById(params.id),
-        fetchWorkspaceStatus(),
-      ]);
+    void withDetailDeadline(loadCustomerDetail(params.id, authUserId)).then(found => {
       if (cancelled) return;
       if (!found) {
         if (!wasJustDeletedByMe(params.id)) alert(ENTITY_GONE_NOTICE);
         router.replace("/");
         return;
       }
-      setHasTeammates(
-        Boolean(ws.ok && ws.workspace && (ws.workspace.memberCount ?? 0) > 1)
-      );
       setCustomer(found);
       setLoadedForUserId(authUserId);
       void touchRecentCustomer(found.id);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [params.id, router, authUserId]);
+    }).catch(() => { if (!cancelled) setDetailFailed(true); });
+    return () => { cancelled = true; };
+  }, [params.id, router, authUserId, retryTick]);
+
+  // 공유 상태와 프로필은 상세 본문을 기다리게 하지 않는다. 팀 상태는 한 번만 조회.
+  useEffect(() => {
+    if (!authUserId) return;
+    let cancelled = false;
+    void withDetailDeadline(fetchWorkspaceStatus()).then(ws => {
+      if (cancelled) return;
+      if (!ws.ok) { setTeamStatus("failed"); return; }
+      setTeamStatus("ready");
+      setHasTeam(Boolean(ws.workspace));
+      setHasTeammates(Boolean(ws.workspace && (ws.workspace.memberCount ?? 0) > 1));
+    }).catch(() => { if (!cancelled) setTeamStatus("failed"); });
+    return () => { cancelled = true; };
+  }, [authUserId, teamRetry]);
 
 
   useEffect(() => {
@@ -398,9 +416,15 @@ export default function CustomerDetailPage() {
   }, [ownerConfirmed, customer, authUserId, searchParams, router]);
 
   if (!customer) {
-    return (
-      <main className="py-20 text-center text-gray-500">불러오는 중...</main>
-    );
+    const backHref = safeChatReturn(searchParams.get("chatReturn")) ?? "/customers";
+    if (detailFailed) return <DetailLoading title="고객 정보" backHref={backHref} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
+    const cached = peekOwnCustomerDetail(params.id, authUserId);
+    if (cached) return <main className="space-y-2">
+      <PageHeader title="고객 정보" titlePlacement="below" backHref={backHref}/>
+      <div inert><CustomerBrief customer={cached} variant="detail"/></div>
+      <AppLoading compact/>
+    </main>;
+    return <DetailLoading title="고객 정보" backHref={backHref}/>;
   }
 
   const isForeign = isForeignTeamItem(customer.createdBy, myId);
@@ -685,6 +709,7 @@ export default function CustomerDetailPage() {
                   onShowDefault={() => applyFilterAndEndDefault(null)}
                 />
               </div>
+              {!poolReady && !matchPool.lastFailed ? <AppLoading compact/> : !poolReady && matchPool.lastFailed ? <p role="status" className="text-xs text-slate-500">최신 매칭을 확인하지 못했습니다.</p> : null}
               {targetJudgement === "unavailable" && !editing ? (
                 <p role="status" className="px-1 text-sm font-semibold text-amber-700">
                   이 매물은 더 이상 조회할 수 없습니다.
@@ -737,7 +762,7 @@ export default function CustomerDetailPage() {
                 listHint="(내 매물리스트)"
                 items={split.own}
                 customerId={customer.id}
-                emptyText="조건에 맞는 내 매물이 없습니다."
+                emptyText={poolReady ? "조건에 맞는 내 매물이 없습니다." : ""}
                 variant="customer-detail"
                 onOpenMatch={markSeen}
                 availableIds={availableIds}
@@ -796,6 +821,8 @@ export default function CustomerDetailPage() {
       <NetworkShareConfirmModal
         open={restoreDraft !== null}
         hasTeam={hasTeam}
+        teamStatus={teamStatus}
+        onRetryTeam={() => { setTeamStatus("pending"); setTeamRetry(n => n+1); }}
         saving={restoreSaving}
         description="복구 후 공유할 범위를 다시 선택해 주세요."
         confirmLabel="복구하기"

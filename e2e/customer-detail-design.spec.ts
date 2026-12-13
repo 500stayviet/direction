@@ -313,3 +313,28 @@ test("고객 상세: 방·화장실(투룸)과 지목(토지) 값은 박스 오�
     await purgeE2eUser(userId);
   }
 });
+
+test("고객 상세 본문은 팀 상태 응답을 기다리지 않는다", async ({page}) => {
+  const user = uniqueUser("detailfast");
+  let userId: string | undefined;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await signupViaUi(page,user);
+    await loginViaUi(page,user);
+    userId = (await getAppAuth(page))?.user?.id;
+    if (!userId) throw new Error("no user id");
+    const {id} = await insertCustomer({ownerUserId:userId,name:"빠른 상세",roomType:"원룸"});
+    await prepareAppPage(page);
+    await page.route("**/api/workspace/status", async route => {
+      await gate;
+      await route.continue().catch(() => undefined);
+    });
+    await page.goto("/customers/" + id,{waitUntil:"domcontentloaded"});
+    await expect(page.getByRole("button",{name:"수정",exact:true})).toBeVisible({timeout:10_000});
+    await expect(page.getByTestId("customer-detail-name")).toContainText("빠른 상세");
+  } finally {
+    release();
+    await purgeE2eUser(userId);
+  }
+});
