@@ -8,7 +8,7 @@ import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
 import { ScheduleDot,ScheduleIcon } from "@/components/ScheduleIcons";
 import { PhoneChip } from "@/components/PhoneLink";
 import { ListPageHeader } from "@/components/ListPageHeader";
-import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaSections, groupAgenda, scheduleDate, validDate } from "@/lib/scheduleAgenda";
+import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaSections, groupAgenda, scheduleDate, validDate } from "@/lib/scheduleAgenda";
 import { baseKoreanHolidays, type HolidayMap } from "@/lib/koreanHolidays";
 import { useRouter } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
@@ -74,7 +74,7 @@ export default function NaviEntryPage() {
   const today = scheduleDate();
   const filtered = schedules.filter(s => {
     const name = customers[s.customerId ?? ""]?.name;
-    return [agendaLabel(s,name),s.title,s.location,s.notes,...s.properties.map(p=>p.address)].join(" ").toLowerCase().includes(query.trim().toLowerCase());
+    return [agendaLabel(s,name),s.title,s.location,s.notes,agendaJointBrokerageLabel(s),...s.properties.map(p=>p.address)].join(" ").toLowerCase().includes(query.trim().toLowerCase());
   });
   const sections = agendaSections(filtered,today);
   const upcomingRef=useRef<HTMLElement|null>(null);
@@ -233,7 +233,7 @@ export default function NaviEntryPage() {
                     const location=s.location?.trim()??"";
                     const propertyAddresses=s.properties.map(p=>[p.address,p.buildingName&&!(p.address??"").includes(p.buildingName)?p.buildingName:"",p.roomNo&&!(p.address??"").includes(p.roomNo)?p.roomNo:""].filter(Boolean).join(" "));
                     const addresses=[...new Set([location,...propertyAddresses.filter(address=>!location.includes(address))].filter(Boolean))];
-                    const details=[s.endTime?"~"+s.endTime:"",...addresses,s.scheduleKind==="other"?s.notes:"",s.jointBrokerage?"공동중개":"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
+                    const details=[s.endTime?"~"+s.endTime:"",...addresses,s.scheduleKind==="other"?s.notes:"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
                     return <div key={s.id} id={`list-navi-${s.id}`}>
                       <PrefetchHref href={href}/>
                       <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
@@ -241,6 +241,7 @@ export default function NaviEntryPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start gap-1"><span className="mt-1"><ScheduleDot schedule={s}/></span><p className="text-[13px] font-bold leading-[15px] break-words">{agendaLabel(s,customers[s.customerId??""]?.name)}</p></div>
                             {details?<p className="pl-[11px] text-[11px] leading-[12px] text-slate-500 whitespace-pre-wrap break-words">{details}</p>:null}
+                            {agendaJointBrokerageLabel(s)?<p className="pl-[11px] text-[10px] leading-[12px] text-[#0E7490] break-words">{agendaJointBrokerageLabel(s)}</p>:null}
                             {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
                           </div>
                           {s.customerId&&customers[s.customerId]?.phone?<PhoneChip phone={customers[s.customerId]?.phone} done={done}/>:null}

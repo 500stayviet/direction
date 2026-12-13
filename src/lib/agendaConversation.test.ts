@@ -9,7 +9,8 @@ test("단순 입력은 날짜·시간·고객·공동중개 순으로 자체 처
  assert.match(conversationQuestion(d,s),/날짜와 시간/);
  answer("2026-12-18 14:00");assert.match(conversationQuestion(d,s),/고객명 또는/);
  answer("김민수 고객");assert.equal(d.guestName,"김민수");assert.equal(nextConversationField(d,s),"joint");
- answer("네");assert.equal(d.jointBrokerage,true);assert.equal(nextConversationField(d,s),null);assert.equal(s.pending.length,0);
+ answer("네");assert.equal(d.jointBrokerage,true);assert.equal(nextConversationField(d,s),"jointName");
+ answer("천호공인중개사");assert.equal(d.jointBrokerageName,"천호공인중개사");assert.equal(nextConversationField(d,s),null);assert.equal(s.pending.length,0);
 });
 test("복합 날짜·고객주소는 질문 중 요청하지 않고 마지막에 1개 묶음",()=>{
  let d=emptyAgenda("balance"),s=emptyAgendaConversation();
@@ -43,4 +44,26 @@ test("500자를 넘으면 호출 대신 원문 보존, AI 빈 응답은 필수�
 test("자연스러운 음성 저장 확인은 자체 처리",()=>{
  for(const text of ["응, 저장해 줘.","네 저장해 주세요","맞아요","저장"])assert.equal(isAgendaAffirmative(text),true);
  for(const text of ["저장 안 해","아니오","수정"])assert.equal(isAgendaAffirmative(text),false);
+});
+
+test("공동중개 상호는 계약서·잔금에만 선택 질문이며 건너뛰기와 복합 답변은 로컬 처리",()=>{
+ for(const kind of ["contract","balance"] as const){
+  const base={...emptyAgenda(kind),date:"2026-12-18",time:"14:00",guestName:"김민수"};
+  const yes=collectAgendaAnswer(base,emptyAgendaConversation(),"네");
+  assert.equal(nextConversationField(yes.draft,yes.session),"jointName");
+  const skip=collectAgendaAnswer(yes.draft,yes.session,"건너뛰어");
+  assert.equal(skip.draft.jointBrokerageName,undefined);assert.equal(nextConversationField(skip.draft,skip.session),null);
+  assert.equal(skip.session.pending.length,0);
+  assert.equal(collectAgendaAnswer(yes.draft,yes.session,"상호는 몰라요").session.jointNameAnswered,true);
+  const together=collectAgendaAnswer(base,emptyAgendaConversation(),"네, 천호공인중개사");
+  assert.equal(together.draft.jointBrokerageName,"천호공인중개사");
+  assert.equal(nextConversationField(together.draft,together.session),null);assert.equal(together.session.pending.length,0);
+  const updated=collectAgendaAnswer(together.draft,together.session,"상호 성내부동산");
+  assert.equal(updated.draft.jointBrokerageName,"성내부동산");
+  const local=mergeAgendaBatch(updated.draft,updated.session,{jointBrokerage:false,location:"성내동"});
+  assert.equal(local.draft.jointBrokerageName,"성내부동산");
+  const no=collectAgendaAnswer(base,emptyAgendaConversation(),"아니오");assert.equal(nextConversationField(no.draft,no.session),null);assert.equal(no.draft.jointBrokerageName,undefined);
+ }
+ const visit={...emptyAgenda("visit"),date:"2026-12-18",time:"14:00",guestName:"김민수"};
+ assert.equal(nextConversationField(visit,emptyAgendaConversation()),null);
 });

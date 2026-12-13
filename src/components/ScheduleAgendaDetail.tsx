@@ -12,7 +12,7 @@ import {Button} from "@/components/ui/Button";
 import {Modal} from "@/components/ui/Modal";
 import {TeamShareChip} from "@/components/SiteShareUi";
 import {useCustomersList} from "@/hooks/useEntityList";
-import {agendaLabel} from "@/lib/scheduleAgenda";
+import {agendaLabel,agendaJointBrokerageLabel} from "@/lib/scheduleAgenda";
 import {isForeignTeamItem,confirmForeignTeamEdit} from "@/lib/teamActionGuard";
 import {peekCurrentUser} from "@/lib/auth";
 import {deleteSchedule,setScheduleWorkspaceShared,upsertSchedule} from "@/lib/storage";
@@ -33,7 +33,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
    <p className="font-semibold">{item.visitDate} {item.visitTime}{item.endTime?" ~ "+item.endTime:""}</p>
    {item.visitCompleted?<p className="text-slate-500">완료된 일정</p>:null}
    {customer?.phone?<PhoneLink phone={customer.phone}/>:null}
-   {item.jointBrokerage?<p className="text-slate-600">공동중개</p>:null}
+   {agendaJointBrokerageLabel(item)?<p className="text-[#0E7490] break-words">{agendaJointBrokerageLabel(item)}</p>:null}
    {item.location?<p>장소: {item.location}</p>:null}
    {item.notes?<p className="whitespace-pre-wrap break-words">{item.notes}</p>:null}
    {item.properties.map(p=><div key={p.id} className="border-t pt-1 flex gap-1 items-center"><div className="flex-1 min-w-0"><p><span className="font-bold text-[#3182F6]">{p.arriveTime||""}</span> · {visitAddressLabel(p)}</p>{visitPriceLabel(p)?<p className="text-[11px] text-slate-500">{visitPriceLabel(p)}</p>:null}{p.hasPartnerAgency?<p className="text-[11px] text-slate-500">공동중개 {p.partnerAgency.name}</p>:null}{p.visitExternalId&&!p.address?<p className="text-[11px] text-orange-600">정확한 주소 입력 필요</p>:null}{p.notes?<p className="text-[11px] text-slate-500 break-words">{p.notes}</p>:null}</div>{visitContact(p)?<PhoneLink phone={visitContact(p)}/>:null}<button type="button" disabled={!visitCanNavigate(p)} className="min-h-9 rounded-md px-2 text-[#3182F6] disabled:text-slate-300" onClick={()=>launch(p.address)}>네비</button></div>)}

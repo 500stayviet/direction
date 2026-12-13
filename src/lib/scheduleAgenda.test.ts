@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {agendaWeekCardHeight,CLOSED_AGENDA_DATE_TIME,reduceAgendaDateTime,commitAgendaDateTime,formatAgendaPickerDateTime,formatAgendaPickerDate,formatAgendaPickerTime,applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
+import {agendaJointBrokerageLabel,cleanJointBrokerageName,agendaWeekCardHeight,CLOSED_AGENDA_DATE_TIME,reduceAgendaDateTime,commitAgendaDateTime,formatAgendaPickerDateTime,formatAgendaPickerDate,formatAgendaPickerTime,applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
 import {estimatedScheduleAiMicros,redactScheduleAiText,reserveScheduleAiMicros} from "./scheduleAiPolicy";
 import {baseKoreanHolidays,parseKoreanHolidayItems} from "./koreanHolidays";
 import type {Schedule} from "./types";
@@ -171,4 +171,11 @@ test("7일 카드는 화면의 남는 높이에 맞추되 최소 크기와 월 �
  assert.ok(crossing<single);
  assert.equal(agendaWeekCardHeight(320,140,70,1),56);
  assert.equal(agendaWeekCardHeight(NaN,0,0,1),56);
+});
+
+test("공동중개 상호는 선택값이고 기존 일정 및 해제 상태 표시 안전",()=>{
+ assert.equal(agendaJointBrokerageLabel({jointBrokerage:true}),"공동중개");
+ assert.equal(agendaJointBrokerageLabel({jointBrokerage:true,jointBrokerageName:" 천호공인중개사 "}),"공동중개 · 천호공인중개사");
+ assert.equal(agendaJointBrokerageLabel({jointBrokerage:false,jointBrokerageName:"천호공인중개사"}),"");
+ assert.equal(cleanJointBrokerageName("가".repeat(110)).length,100);
 });

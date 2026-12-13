@@ -14,11 +14,17 @@ export const scheduleDate = (now = new Date()) => new Date(now.getTime()+9*36000
 export const addAgendaDays = (date:string,days:number) => new Date(new Date(date+"T00:00:00Z").getTime()+days*86400000).toISOString().slice(0,10);
 export const validDate = (v:string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v+"T00:00:00Z")) && new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 export const validTime = (v:string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
-export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; endTime:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean};
+export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; endTime:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string};
 export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",endTime:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined});
 export const agendaHasCustomer = (kind:ScheduleKind) => ["visit","contract","balance","moveIn"].includes(kind);
 export const agendaHasAddress = (kind:ScheduleKind) => ["contract","balance","moveIn","outing"].includes(kind);
 export const agendaHasJointBrokerage = (kind:ScheduleKind) => kind==="contract"||kind==="balance";
+export function cleanJointBrokerageName(value:unknown):string {
+ return typeof value==="string"?value.trim().slice(0,100):"";
+}
+export function agendaJointBrokerageLabel(item:{jointBrokerage?:boolean;jointBrokerageName?:string}):string{
+ return item.jointBrokerage?["공동중개",cleanJointBrokerageName(item.jointBrokerageName)].filter(Boolean).join(" · "):"";
+}
 export type AgendaMissingField="date"|"time"|"customer"|"subject"|"address"|"title"|"endTime";
 export function agendaMissingField(d:AgendaDraft, requireDetails=true):AgendaMissingField|null {
   if(d.kind==="other"&&!d.title.trim())return "title";
@@ -164,7 +170,7 @@ export function applyAgendaAnswer(d:AgendaDraft,text:string):{next:AgendaDraft;n
  const next={...d,...rules};
  const missing=agendaMissingField(d);
  const joint=agendaHasJointBrokerage(d.kind)?parseJointBrokerage(text):undefined;
- if(joint!==undefined)next.jointBrokerage=joint;
+ if(joint!==undefined){next.jointBrokerage=joint;if(!joint)next.jointBrokerageName=undefined;}
  const rest=text
   .replace(/\d{4}-\d{2}-\d{2}|(?:(?:\d{4})년\s*)?\d{1,2}월\s*\d{1,2}일|오늘|내일|모레/g," ")
   .replace(/(?:오전|오후)\s*\d{1,2}(?:시|:)(?:\s*\d{1,2}분?)?|\d{1,2}:\d{2}|\d{1,2}시(?:\s*\d{1,2}분)?/g," ")

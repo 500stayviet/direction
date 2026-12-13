@@ -348,6 +348,8 @@ export interface Schedule extends SharedMeta {
   scheduleKind?: ScheduleKind;
   /** 계약서 작성·잔금일정에 선택적으로 기록. */
   jointBrokerage?: boolean;
+  /** 계약서/잔금 공동중개 상대 부동산 상호 (선택). */
+  jointBrokerageName?: string;
   endTime?: string;
   location?: string;
   notes?: string;

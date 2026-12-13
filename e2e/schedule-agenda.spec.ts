@@ -88,15 +88,23 @@ test("직접입력 유형 분기와 선택 공동중개, 일정 내용 유지",a
   await expect(trigger).toHaveText(previous);
   await page.getByLabel("고객명",{exact:true}).fill("확인 고객");
   await page.getByLabel("매물 주소",{exact:true}).fill("천호동 현대아파트");
+  await expect(page.getByLabel("부동산 상호 (선택)")).toHaveCount(0);
   await page.getByLabel("공동중개 (선택)").check();
+  await page.getByLabel("부동산 상호 (선택)").fill("천호공인중개사");
+  await page.getByLabel("공동중개 (선택)").uncheck();
+  await expect(page.getByLabel("부동산 상호 (선택)")).toHaveCount(0);
+  await page.getByLabel("공동중개 (선택)").check();
+  await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("");
+  await page.getByLabel("부동산 상호 (선택)").fill("천호공인중개사");
   await page.getByRole("button",{name:"일정 저장"}).click();
   await expect(page).toHaveURL(/\/navi$/);
   const card=page.locator("[id^=list-navi-]").filter({hasText:"확인 고객"});
-  await expect(card).toContainText("공동중개");await expect(card).toContainText("천호동 현대아파트");
+  await expect(card).toContainText("공동중개 · 천호공인중개사");await expect(card).toContainText("천호동 현대아파트");
   await card.getByText("계약서 작성 · 확인 고객").click();
-  await expect(page.getByText("공동중개",{exact:true})).toBeVisible();
+  await expect(page.getByText("공동중개 · 천호공인중개사",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"수정"}).click();
   await expect(page.getByLabel("공동중개 (선택)")).toBeChecked();
+  await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("천호공인중개사");
   await expect(page.getByLabel("매물 주소",{exact:true})).toHaveValue("천호동 현대아파트");
  }finally{await purgeE2eUser(userId);}
 });
@@ -295,6 +303,8 @@ test("복합 답변을 모아 마지막에만 일정 AI를 한 번 호출",async
   await input.fill("성내동 현대아파트 김민수");await input.press("Enter");
   await expect(page.getByText("공동중개인가요? 예 또는 아니오로 말씀해 주세요.",{exact:true})).toBeVisible();expect(calls).toBe(0);
   await input.fill("네");await input.press("Enter");
+  await expect(page.getByText("부동산 상호를 말씀해 주세요. 없으면 건너뛰어도 됩니다.",{exact:true})).toBeVisible();expect(calls).toBe(0);
+  await input.fill("성내공인중개사");await input.press("Enter");
   await expect.poll(()=>calls).toBe(1);
   await page.getByRole("button",{name:"작업 취소",exact:true}).click();
   await expect(page.getByText("작성 중인 일정을 취소할까요?",{exact:true})).toBeVisible();
@@ -305,5 +315,6 @@ test("복합 답변을 모아 마지막에만 일정 AI를 한 번 호출",async
   await page.getByRole("button",{name:"직접 입력으로 변경"}).click();
   await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("김민수");
   await expect(page.getByLabel("공동중개 (선택)")).toBeChecked();
+  await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("성내공인중개사");
  }finally{release();await purgeE2eUser(userId);}
 });
