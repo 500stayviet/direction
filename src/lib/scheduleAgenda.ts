@@ -48,7 +48,7 @@ export function agendaQuestion(d:AgendaDraft):string {
  return missing?ISSUE[missing]:"";
 }
 export function resolveAgendaKind(text:string):{kind:ScheduleKind;remainder:string}|null {
- const v=text.trim();
+ const v=text.trim().replace(/^(?:([1-6]|[일이삼사오육])\s*번)\s*(?:으로|로)?\s*(?:선택(?:해\s*줘|할게|해주세요)?|할게|해\s*줘)?[.!]?$|^([1-6])\s*(?:선택|선택해\s*줘)[.!]?$/g,(_,a,b)=>(a??b)+"번");
  const n=v.match(/^([1-6])(?:\s*번)?(?:[.\s]+(.*)|$)/);
  if(n)return {kind:SCHEDULE_KINDS[Number(n[1])-1],remainder:n[2]?.trim()??""};
  const spoken=v.match(/^([일이삼사오육])\s*번(?:[.\s]+(.*)|$)/);

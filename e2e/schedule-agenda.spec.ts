@@ -132,20 +132,32 @@ test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅�
   if(await allow.isVisible())await allow.click();
   const stop=page.getByRole("button",{name:"음성 읽기 정지"});
   await expect(stop).toBeVisible();
-  const menu=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken[0]);
-  expect(menu).toContain("1번, 고객 방문일정");expect(menu).toContain("6번, 기타일정");
-  // 읽기 도중 번호 선택하면 해당 질문으로 즉시 이동, 자동 마이크 유지
-  await page.getByRole("button",{name:"3. 잔금일정"}).click();
-  await expect(page.getByText("3번",{exact:true})).toBeVisible();
+  await expect(page.getByText("읽으면서 듣고 있어요",{exact:true})).toBeVisible();
+  // 첫 안내를 마치면 1번 보기를 읽고 있는 상태. 앱 스피커에서 들린 동일 번호는 무시한다.
+  await page.evaluate(()=>{const w=window as unknown as {finishAgendaSpeech:()=>void};w.finishAgendaSpeech();w.finishAgendaSpeech();});
+  const first=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.at(-1));
+  expect(first).toContain("1번, 고객 방문일정");
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("1번");});
+  await expect(page.getByRole("button",{name:"3. 잔금일정"})).toBeVisible();
+  // 다른 번호는 아직 낭독 중이어도 즉시 인식.
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("3번 선택");});
+  await expect(page.getByText("3번 선택",{exact:true})).toBeVisible();
   await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
   await expect(stop).toBeVisible();
-  await page.evaluate(()=>{(window as unknown as {finishAgendaSpeech:()=>void}).finishAgendaSpeech();});
-  await expect(page.getByText("듣고 있어요",{exact:true})).toBeVisible();
-  // 별도 마이크 클릭 없이 다음 음성 답변을 전송한다.
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("내일 오후 2시");});
   await expect(page.getByText("내일 오후 2시",{exact:true})).toBeVisible();
-  await expect(stop).toBeVisible();
-  await stop.click();
+  await expect(page.getByText("고객명 또는 물건지 주소를 말씀해 주세요.",{exact:true})).toBeVisible();
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("뒤로");});
+  await expect(page.getByText("내일 오후 2시",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("button",{name:"대화로 입력"})).toBeVisible();
+  await page.getByRole("button",{name:"대화로 입력"}).click();
+  await expect(page.getByRole("button",{name:"6. 기타일정"})).toBeVisible();
+  await expect(page.getByText("3번 선택",{exact:true})).toHaveCount(0);
+  await page.evaluate(()=>{const w=window as unknown as {finishAgendaSpeech:()=>void};for(let i=0;i<10;i++)w.finishAgendaSpeech();});
+  const menu=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.join(" "));
+  expect(menu).toContain("6번, 기타일정");
   await expect(page.getByText("듣고 있어요",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"음성 입력 중지",exact:true}).click();
   await expect(page.getByRole("button",{name:"마이크 입력",exact:true})).toBeVisible();
