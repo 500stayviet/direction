@@ -176,7 +176,7 @@ export function applyAgendaAnswer(d:AgendaDraft,text:string):{next:AgendaDraft;n
  if(d.kind==="other"){
   // 업무명·내용은 날짜만 말한 경우에 덮어쓰지 않는다.
   if(rest&&!d.title)next.title=rules.date||rules.time?rest:text;
-  else if(rest&&d.title&&!rules.date&&!rules.time&&!/^(?:없음|없어|건너뛰기)$/.test(text.trim()))next.notes=d.notes?d.notes+"\n"+text:text;
+  else if(rest&&d.title&&!/^(?:없음|없어|건너뛰기)$/.test(text.trim())){const note=rules.date||rules.time?rest:text;next.notes=d.notes?d.notes+"\n"+note:note;}
   return {next,needsAi:false};
  }
  if(!rest||/^(?:없음|없어|미정|모름|건너뛰기)$/.test(rest))return {next,needsAi:false};

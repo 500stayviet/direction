@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { DeviceConsentModal } from "@/components/DeviceConsentModal";
 import { useAgendaVoice } from "@/hooks/useAgendaVoice";
 import { agendaVoiceMenu } from "@/lib/agendaVoiceSession";
+import { agendaBatchText,agendaPendingNotes,collectAgendaAnswer,conversationQuestion,emptyAgendaConversation,isAgendaAffirmative,mergeAgendaBatch } from "@/lib/agendaConversation";
 import { useCustomersList,usePropertiesList } from "@/hooks/useEntityList";
 import { useHiddenFiltered } from "@/hooks/useMatchPool";
 import { getAccessToken,peekCurrentUser } from "@/lib/auth";
@@ -18,7 +19,7 @@ import { createId } from "@/lib/id";
 import { listedToScheduleProperty,applyListedToProperty } from "@/components/PropertyLoadPicker";
 import { applyVisitTimeToArriveTimes } from "@/lib/arriveTime";
 import { buildRouteSummary } from "@/lib/distance";
-import { agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,applyAgendaAnswer,parseJointBrokerage,resolveAgendaKind,emptyAgenda,sanitizeAgendaPatch,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
+import { agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,resolveAgendaKind,emptyAgenda,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
 import type { Schedule,ScheduleKind,Property } from "@/lib/types";
 import { confirmForeignTeamEdit,isForeignTeamItem } from "@/lib/teamActionGuard";
 import { VisitPropertyPicker } from "@/components/VisitPropertyPicker";
@@ -28,7 +29,7 @@ type Message={role:"assistant"|"user";text:string;clashes?:Schedule[]};
 const field="w-full min-w-0 rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-[13px] min-h-[40px]";
 const labelClass="text-[12px] font-semibold text-gray-600";
 const initialMessage="어떤 일정을 등록할까요? 번호를 선택해 주세요.";
-const yes=(s:string)=>/^(?:네|예|응|맞아|맞아요|저장|저장해\s*줘|저장해줘|확정|등록|합치기|합쳐\s*줘|합쳐줘|1번)[.!\s]*$/.test(s.trim());
+const yes=isAgendaAffirmative;
 
 export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}: {existing?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void}) {
  const router=useRouter();
@@ -44,6 +45,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  const voiceSession=useAgendaVoice(text=>void send(text),busy);
  const {output:voice,reading,listening,enabled:micEnabled,consent,error:voiceError}=voiceSession;
  const requestRef=useRef<AbortController|null>(null);const bottom=useRef<HTMLDivElement>(null); const aiCalls=useRef(0);
+ const conversation=useRef(emptyAgendaConversation());
  const [typing,setTyping]=useState("");
  const [directPicker,setDirectPicker]=useState(false);
  const [visitProperties,setVisitProperties]=useState<Property[]>(()=>existing?.scheduleKind==="visit"?existing.properties.map(p=>({...p,visitManualTime:p.visitManualTime??Boolean(p.arriveTime)})):[]);
@@ -78,11 +80,11 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  },[messages,mode]);
  useEffect(()=>{bottom.current?.scrollIntoView({block:"nearest"});},[messages,typing,busy]);
  const patch=(v:Partial<AgendaDraft>)=>setDraft(d=>({...d,...v}));
- const beginChat=()=>{setVisitProperties([]);setDraft(emptyAgenda("visit"));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");aiCalls.current=0;setMode("chat");voiceSession.enter(agendaVoiceMenu(initialMessage));};
+ const beginChat=()=>{conversation.current=emptyAgendaConversation();setVisitProperties([]);setDraft(emptyAgenda("visit"));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");aiCalls.current=0;setMode("chat");voiceSession.enter(agendaVoiceMenu(initialMessage));};
  const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setDraft(emptyAgenda(kind));setVisitProperties([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
- const stopAndDirect=(revealNotes=false)=>{voiceSession.leave();requestRef.current?.abort();setAdvanced(revealNotes);setDirectVisited(true);setMode("direct");setConflicts(null);};
+ const stopAndDirect=(revealNotes=false)=>{voiceSession.leave();requestRef.current?.abort();const pending=conversation.current;conversation.current=emptyAgendaConversation();if(pending.pending.length)setDraft(d=>agendaPendingNotes(d,pending));setAdvanced(revealNotes||pending.pending.length>0);setDirectVisited(true);setMode("direct");setConflicts(null);};
  const subject=(d:AgendaDraft)=>d.kind==="other"?d.title:[SCHEDULE_LABEL[d.kind],d.guestName,customers.find(c=>c.id===d.customerId)?.name,d.location].filter(Boolean).join(" · ");
- const summarize=(d:AgendaDraft)=>`${d.date.slice(5).replace("-","월 ")}일 ${d.time}${d.endTime?"~"+d.endTime:""}, ${subject(d)}${d.notes?"\n"+d.notes.slice(0,150):""}${d.jointBrokerage?"\n공동중개":""}. 맞으면 저장이라고 말씀해 주세요.`;
+ const summarize=(d:AgendaDraft)=>`${d.date.slice(5).replace("-","월 ")}일 ${d.time}${d.endTime?"~"+d.endTime:""}, ${subject(d)}${d.notes?"\n"+d.notes.slice(0,150):""}${agendaHasJointBrokerage(d.kind)?d.jointBrokerage?"\n공동중개":"\n공동중개 아님":""}. 맞으면 저장이라고 말씀해 주세요.`;
  const performSave=async(d:AgendaDraft,confirmed=false,chat=false)=>{
    if(busyRef.current)return;
    const issue=agendaIssue(d,!existing||restore);if(issue){if(chat)say(issue);else setError(issue);return;}
@@ -114,13 +116,13 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  const send=async(value:string)=>{
    const text=value.trim();if(!text||busyRef.current)return;
    voiceSession.pause();setInput("");setMessages(m=>[...m,{role:"user",text}]);
-   if(/^(취소|그만|저장 안 해)$/.test(text)){stopAndDirect();return;}
+   if(/^(?:취소(?:해\s*줘)?|그만|저장\s*안\s*해|저장하지\s*마|저장\s*안\s*할게)[.!]?$/.test(text)){stopAndDirect();return;}
    let base=draft,answer=text;
    if(stage==="kind"){
      const choice=resolveAgendaKind(text);
      if(!choice){say("1번부터 6번 중 선택해 주세요.",undefined,agendaVoiceMenu("다시 안내할게요."));return;}
-     base=emptyAgenda(choice.kind);setDraft(base);setStage("details");setMergeConfirmed(false);
-     if(!choice.remainder){say(agendaQuestion(base));return;}
+     base=emptyAgenda(choice.kind);conversation.current=emptyAgendaConversation();setDraft(base);setStage("details");setMergeConfirmed(false);
+     if(!choice.remainder){say(conversationQuestion(base,conversation.current));return;}
      answer=choice.remainder;
    }
    if(stage==="conflict"){
@@ -129,30 +131,41 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
      say("1번 합치기 또는 2번 시간 변경을 선택해 주세요.");return;
    }
    if(stage==="confirm"&&yes(text)){await performSave(draft,mergeConfirmed,true);return;}
-   if(stage==="confirm"&&/^(아니|아니요|아니야|수정|틀렸어)[.!]?$/.test(text)){setStage("details");setMergeConfirmed(false);say("어떤 내용을 수정할까요?");return;}
+   if(stage==="confirm"&&/^(아니|아니요|아니오|아니에요|아니야|수정|틀렸어)[.!]?$/.test(text)){setStage("details");setMergeConfirmed(false);say("어떤 내용을 수정할까요?");return;}
    setMergeConfirmed(false);
-   const local=applyAgendaAnswer(base,answer);
-   let next=local.next;
+   const collected=collectAgendaAnswer(base,conversation.current,answer);
+   let next=collected.draft;
+   conversation.current=collected.session;
    setDraft(next);
-   if(local.needsAi&&aiCalls.current<2){
+   const question=conversationQuestion(next,conversation.current);
+   if(question){setStage("details");say(question);return;}
+   // 필수/선택 질문이 끝날 때까지 AI를 호출하지 않는다. 미확정 답변만 한 번에 정리한다.
+   if(conversation.current.pending.length){
+     const batch=agendaBatchText(conversation.current);
+     if(!batch||aiCalls.current>=2){
+       stopAndDirect(true);setError("내용을 직접 입력에서 확인해 주세요.");return;
+     }
+     const pending=conversation.current;
      busyRef.current=true;setBusy(true);aiCalls.current++;
      const controller=new AbortController();requestRef.current=controller;
      try{
        const token=await getAccessToken();
-       if(!token){setDraft(next);stopAndDirect(true);setError("AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");return;}
-       const res=await fetch("/api/schedule-ai",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({text:answer.slice(0,500),kind:base.kind}),signal:controller.signal});
        if(controller.signal.aborted)return;
-       if(!res.ok){setDraft(next);stopAndDirect(true);setError(res.status===429?"AI 사용 한도에 도달했습니다. 직접 입력으로 계속해 주세요.":"AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");return;}
-       const ai=sanitizeAgendaPatch((await res.json()).patch);
-       next={...next,date:next.date||ai.date||"",time:next.time||ai.time||"",endTime:next.endTime||ai.endTime||"",guestName:next.guestName||ai.guestName||"",location:next.location||ai.location||"",jointBrokerage:agendaHasJointBrokerage(next.kind)?parseJointBrokerage(answer)??ai.jointBrokerage??next.jointBrokerage:undefined,notes:ai.notes?[base.notes,ai.notes].filter(Boolean).join("\n"):next.notes};
-     }catch{if(!controller.signal.aborted){setDraft(next);stopAndDirect(true);setError("AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");}return;}
+       if(!token){stopAndDirect(true);setError("AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");return;}
+       const res=await fetch("/api/schedule-ai",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({text:batch,kind:base.kind}),signal:controller.signal});
+       if(controller.signal.aborted)return;
+       if(!res.ok){stopAndDirect(true);setError(res.status===429?"AI 사용 한도에 도달했습니다. 직접 입력으로 계속해 주세요.":"AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");return;}
+       const body=await res.json();
+       if(controller.signal.aborted)return;
+       if(!body?.ok||!body.patch||typeof body.patch!=="object")throw Error("AI 응답 오류");
+       const merged=mergeAgendaBatch(next,pending,body.patch);
+       next=merged.draft;conversation.current=merged.session;
+     }catch{if(!controller.signal.aborted){stopAndDirect(true);setError("AI 연결이 어렵습니다. 직접 입력으로 계속해 주세요.");}return;}
      finally{requestRef.current=null;busyRef.current=false;setBusy(false);}
-   }else if(local.needsAi){
-     setDraft(next);stopAndDirect(true);setError("내용을 직접 입력에서 확인해 주세요.");return;
    }
    setDraft(next);
    const issue=agendaIssue(next);
-   if(issue){setStage("details");say(agendaQuestion(next));return;}
+   if(issue){setStage("details");say(conversationQuestion(next,conversation.current)||agendaQuestion(next));return;}
    setStage("confirm");say(summarize(next));
  };
  const showCustomer=agendaHasCustomer(draft.kind);

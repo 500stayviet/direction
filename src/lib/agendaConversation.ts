@@ -1,0 +1,115 @@
+import {agendaHasAddress,agendaHasCustomer,agendaHasJointBrokerage,applyAgendaAnswer,looksLikeAgendaAddress,parseAgendaText,parseJointBrokerage,sanitizeAgendaPatch,validDate,validTime,type AgendaDraft,type AgendaMissingField} from "./scheduleAgenda";
+import {SCHEDULE_AI_INPUT_MAX} from "./scheduleAiPolicy";
+
+export type ConversationField=AgendaMissingField|"joint"|"notes"|"extra";
+export type AgendaPendingAnswer={field:ConversationField;text:string};
+export type AgendaConversation={pending:AgendaPendingAnswer[];jointAnswered:boolean;notesAnswered:boolean};
+export function emptyAgendaConversation():AgendaConversation{return {pending:[],jointAnswered:false,notesAnswered:false};}
+const skip=/^(?:없음|없어|없어요|없습니다|건너뛰기|건너뛰어|건너뛰어요|미정|모름|생략|아니요?|아니오|아니에요|아냐)[.!\s]*$/;
+/** 음성 인식의 쉼표 및 자연스러운 저장 확인을 외부 AI 호출 없이 처리한다. */
+export function isAgendaAffirmative(text:string):boolean {
+ return /^(?:(?:네|예|응|맞아|맞아요)[,\s]+)?(?:네|예|응|맞아|맞아요|저장|저장해\s*(?:줘|주세요)|저장해|확정|등록|등록해\s*(?:줘|주세요)|합치기|합쳐\s*(?:줘|주세요)|1번)[.!\s]*$/.test(text.trim());
+}
+const filler=/^(?:네|예|응|맞아|맞아요|저장|다음|잘 모르겠어|모르겠어)[.!\s]*$/;
+export function requiredConversationFields(d:AgendaDraft):AgendaMissingField[]{
+ const fields:AgendaMissingField[]=[];
+ if(d.kind==="other"&&!d.title.trim())fields.push("title");
+ if(!validDate(d.date))fields.push("date");
+ if(!validTime(d.time))fields.push("time");
+ if(d.endTime&&(!validTime(d.endTime)||d.endTime<=d.time))fields.push("endTime");
+ const customer=!!(d.customerId||d.guestName.trim()),address=!!(d.location.trim()||d.propertyIds.length);
+ if(d.kind==="visit"&&!customer)fields.push("customer");
+ if(d.kind==="outing"&&!address)fields.push("address");
+ if(agendaHasAddress(d.kind)&&d.kind!=="outing"&&!customer&&!address)fields.push("subject");
+ return fields;
+}
+export function nextConversationField(d:AgendaDraft,s:AgendaConversation):ConversationField|null{
+ const field=requiredConversationFields(d).find(f=>!s.pending.some(p=>p.field===f));
+ if(field)return field;
+ if(agendaHasJointBrokerage(d.kind)&&!s.jointAnswered)return "joint";
+ if(d.kind==="other"&&!s.notesAnswered)return "notes";
+ return null;
+}
+export function conversationQuestion(d:AgendaDraft,s:AgendaConversation):string{
+ const f=nextConversationField(d,s);
+ switch(f){
+  case "date":return !d.time&&!s.pending.some(p=>p.field==="time")?"날짜와 시간을 말씀해 주세요.":"날짜를 말씀해 주세요.";
+  case "time":return "시간을 오전 또는 오후로 말씀해 주세요.";
+  case "endTime":return "종료시간은 시작시간 이후로 말씀해 주세요.";
+  case "customer":return "방문할 고객명을 말씀해 주세요.";
+  case "subject":return "고객명 또는 물건지 주소를 말씀해 주세요.";
+  case "address":return "임장할 주소를 말씀해 주세요.";
+  case "title":return "업무명을 말씀해 주세요.";
+  case "joint":return "공동중개인가요? 예 또는 아니오로 말씀해 주세요.";
+  case "notes":return "일정 내용을 말씀해 주세요. 없으면 건너뛰어도 됩니다.";
+  default:return "";
+ }
+}
+export function collectAgendaAnswer(d:AgendaDraft,s:AgendaConversation,raw:string):{draft:AgendaDraft;session:AgendaConversation}{
+ const text=raw.trim(),field=nextConversationField(d,s);
+ if(!text)return {draft:d,session:s};
+ if(field==="joint"){
+  const parsed=parseJointBrokerage(text);
+  const yes=/^(?:네|예|응|맞아|맞아요|공동|공동중개|할게|해요)[.!\s]*$/.test(text);
+  const extra=parsed!==undefined&&(looksLikeAgendaAddress(text)||/고객|\d{1,2}월|\d{1,2}시|오늘|내일|모레/.test(text));
+  if(!extra){
+   if(parsed!==undefined||yes||skip.test(text)||/^(?:단독|일반|아니야|혼자)[.!\s]*$/.test(text))return {draft:{...d,jointBrokerage:parsed??yes},session:{...s,jointAnswered:true}};
+   return {draft:d,session:s};
+  }
+ }
+ if(field==="notes"){
+  const notes=skip.test(text)?d.notes:[d.notes,text].filter(Boolean).join("\n");
+  return {draft:{...d,notes},session:{...s,notesAnswered:true}};
+ }
+ if(field==="endTime"){const time=parseAgendaText(text).time;if(skip.test(text)||time&&time>d.time)return {draft:{...d,endTime:time??""},session:s};return {draft:d,session:s};}
+ if(skip.test(text)||filler.test(text))return {draft:d,session:s};
+ // 확인 후 명시적으로 수정하는 항목만 교체한다. 명확하지 않으면 원문을 정리하거나 다시 묻는다.
+ const nameCorrection=field===null&&agendaHasCustomer(d.kind)?text.match(/^(?:고객명|고객 이름)(?:을|은|는)?\s*([가-힣]{2,8}?)(?:으로|로)?(?:\s*변경|\s*수정|\s*해줘)?[.!]?$/)??text.match(/^([가-힣]{2,8})\s*고객(?:님)?[.!]?$/):null;
+ if(nameCorrection)return {draft:{...d,customerId:"",guestName:nameCorrection[1]},session:s};
+ const addrCorrection=field===null&&agendaHasAddress(d.kind)?text.match(/^(?:매물\s*)?주소(?:를|는|은)?\s+(.+)$/):null;
+ if(addrCorrection&&looksLikeAgendaAddress(addrCorrection[1]))return {draft:{...d,location:addrCorrection[1],propertyIds:[]},session:s};
+ const local=applyAgendaAnswer(d,text),rules=parseAgendaText(text);
+ const next={...local.next};
+ let ambiguous=local.needsAi;
+ const joint=agendaHasJointBrokerage(d.kind)?parseJointBrokerage(text):undefined;
+ // 질문과 무관한 날짜 표현을 고객 이름으로 잘못 저장하지 않는다.
+ if((field==="date"||field==="time")&&!rules.date&&!rules.time&&next.guestName!==d.guestName&&!/고객|님/.test(text)){
+  next.guestName=d.guestName;ambiguous=true;
+ }
+ // 주소와 이름이 연결된 문장은 단순 주소로 확정하지 않는다.
+ if(agendaHasCustomer(d.kind)&&looksLikeAgendaAddress(text)&&next.location!==d.location&&/\s[가-힣]{2,4}(?:\s*고객(?:님)?)?[.!]?$/.test(text)&&!/(?:동|리|로|길|구|시|군|역|빌라|아파트|오피스텔|주택|상가|사무실|건물|호)[.!]?$/.test(text)){
+  next.location=d.location;ambiguous=true;
+ }
+ // 정오/오전오후 모호 시간은 AI 추정 대신 다시 확인한다.
+ const ambiguousTime=!rules.time&&/\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?/.test(text)&&!/(오전|오후)/.test(text);
+ const nextSession={...s,jointAnswered:s.jointAnswered||joint!==undefined,notesAnswered:s.notesAnswered||(d.kind==="other"&&next.notes!==d.notes&&!ambiguous)};
+ if(ambiguous){
+  next.notes=d.notes; // 원문은 임시 큐에만 보관하고 최종 정리에서 처리
+  const stillMissing=requiredConversationFields(next);
+  const plausible=field==="date"?/(?:다음|이번)\s*(?:주|달|월)|주말|요일|\d{1,2}\s*일/.test(text):field==="time"?/(?:아침|저녁|점심|오전|오후|시|분)/.test(text)&&!ambiguousTime:true;
+  const pendingField:ConversationField=field&&field!=="joint"&&stillMissing.includes(field as AgendaMissingField)&&plausible?field:"extra";
+  if(field==="time"&&ambiguousTime)return {draft:next,session:nextSession};
+  return {draft:next,session:{...nextSession,pending:[...s.pending,{field:pendingField,text}]}};
+ }
+ return {draft:next,session:nextSession};
+}
+const LABEL:Record<ConversationField,string>={title:"업무명",date:"날짜",time:"시간",endTime:"종료시간",customer:"고객명",subject:"고객명 또는 주소",address:"주소",joint:"공동중개",notes:"내용",extra:"추가 내용"};
+/** 미확정 원문만 모아서 보낸다. 제한 초과 시 자르지 않고 직접입력한다. */
+export function agendaBatchText(s:AgendaConversation):string|null{
+ const text=s.pending.map(p=>LABEL[p.field]+": "+p.text).join("\n");
+ return text.length<=SCHEDULE_AI_INPUT_MAX?text:null;
+}
+export function agendaPendingNotes(d:AgendaDraft,s:AgendaConversation):AgendaDraft{
+ const source=s.pending.map(p=>p.text).join("\n");return {...d,notes:[d.notes,source].filter(Boolean).join("\n")};
+}
+/** 로컬 명시값 우선. AI가 아무 내용도 정리하지 못하면 원문을 메모에 보존. */
+export function mergeAgendaBatch(d:AgendaDraft,s:AgendaConversation,raw:unknown):{draft:AgendaDraft;session:AgendaConversation}{
+ const ai=sanitizeAgendaPatch(raw);
+ const next:AgendaDraft={...d,date:d.date||ai.date||"",time:d.time||ai.time||"",endTime:d.endTime||ai.endTime||"",guestName:d.customerId?"":d.guestName||(agendaHasCustomer(d.kind)?ai.guestName:"")||"",location:d.location||(d.kind!=="other"?ai.location:"")||"",jointBrokerage:agendaHasJointBrokerage(d.kind)?s.jointAnswered?d.jointBrokerage:ai.jointBrokerage??d.jointBrokerage:undefined,notes:[d.notes,ai.notes].filter(Boolean).join("\n")};
+ if(next.endTime&&next.time&&next.endTime<=next.time&&!d.endTime)next.endTime="";
+ const changed=next.date!==d.date||next.time!==d.time||next.endTime!==d.endTime||next.guestName!==d.guestName||next.location!==d.location||next.jointBrokerage!==d.jointBrokerage||next.notes!==d.notes;
+ const missing=requiredConversationFields(next);
+ const unresolved=s.pending.filter(p=>missing.includes(p.field as AgendaMissingField));
+ const draft=!changed?agendaPendingNotes(next,s):unresolved.length?agendaPendingNotes(next,{...s,pending:unresolved}):next;
+ return {draft,session:{...s,pending:[],jointAnswered:s.jointAnswered||ai.jointBrokerage!==undefined}};
+}

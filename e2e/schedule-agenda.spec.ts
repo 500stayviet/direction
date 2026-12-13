@@ -45,6 +45,7 @@ test("대화형 일정은 확인 전에 저장하지 않고 직접 입력으로�
  try{
   await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
   await prepareAppPage(page);await page.goto("/schedules/new");
+  let aiCalls=0;await page.route("**/api/schedule-ai",async route=>{aiCalls++;await route.fulfill({json:{ok:true,patch:{}}});});
   await page.getByRole("button",{name:"대화로 입력"}).click();
   await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
   await page.getByRole("button",{name:"음성 끄기"}).click();
@@ -52,7 +53,8 @@ test("대화형 일정은 확인 전에 저장하지 않고 직접 입력으로�
   const input=page.getByPlaceholder("메시지 입력");
   await input.fill("팀 회의");await input.press("Enter");
   await input.fill(futureYmd(10)+" 14:00");await input.press("Enter");
-  await expect(page.getByRole("button",{name:"저장",exact:true})).toBeVisible();
+  await input.fill("건너뛰어");await input.press("Enter");
+  await expect(page.getByRole("button",{name:"저장",exact:true})).toBeVisible();expect(aiCalls).toBe(0);
   await page.getByRole("button",{name:"직접 입력으로 변경"}).click();
   await expect(page.getByLabel("일정명")).toHaveValue("팀 회의");
   await expect(page.getByRole("button",{name:"일시 선택"})).toContainText("오후 2:00");
@@ -238,4 +240,32 @@ test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 
   await page.goto("/properties");
   await expect(page.getByText(/성내동 123-4/)).toHaveCount(0);
  } finally {await purgeE2eUser(userId);}
+});
+
+test("복합 답변을 모아 마지막에만 일정 AI를 한 번 호출",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agbatch");
+ let userId:string|undefined;
+ let calls=0;let payload="";
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);await page.goto("/schedules/new");
+  await page.route("**/api/schedule-ai",async route=>{calls++;payload=route.request().postDataJSON().text;await route.fulfill({json:{ok:true,patch:{date:futureYmd(5),guestName:"김민수",location:"성내동 현대아파트"}}});});
+  await page.getByRole("button",{name:"대화로 입력"}).click();
+  await page.getByRole("button",{name:"음성 끄기"}).click();
+  await page.getByRole("button",{name:"3. 잔금일정"}).click();
+  const input=page.getByPlaceholder("메시지 입력");
+  await input.fill("다음주 화요일");await input.press("Enter");
+  await expect(page.getByText("시간을 오전 또는 오후로 말씀해 주세요.",{exact:true})).toBeVisible();expect(calls).toBe(0);
+  await input.fill("오후 2시");await input.press("Enter");
+  await expect(page.getByText("고객명 또는 물건지 주소를 말씀해 주세요.",{exact:true})).toBeVisible();expect(calls).toBe(0);
+  await input.fill("성내동 현대아파트 김민수");await input.press("Enter");
+  await expect(page.getByText("공동중개인가요? 예 또는 아니오로 말씀해 주세요.",{exact:true})).toBeVisible();expect(calls).toBe(0);
+  await input.fill("네");await input.press("Enter");
+  await expect(page.getByRole("button",{name:"저장",exact:true})).toBeVisible();expect(calls).toBe(1);
+  expect(payload).toContain("다음주 화요일");expect(payload).toContain("성내동 현대아파트 김민수");
+  await page.getByRole("button",{name:"직접 입력으로 변경"}).click();
+  await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("김민수");
+  await expect(page.getByLabel("공동중개 (선택)")).toBeChecked();
+ }finally{await purgeE2eUser(userId);}
 });
