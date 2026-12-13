@@ -108,34 +108,46 @@ test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅�
   await prepareAppPage(page);
   await page.addInitScript(()=>{
    let active:SpeechSynthesisUtterance|null=null;
-   const fake={speak(u:SpeechSynthesisUtterance){active=u;u.onstart?.({} as SpeechSynthesisEvent);},cancel(){active=null;}};
+   let answer:((text:string)=>void)|null=null;
+   const spoken:string[]=[];
+   const fake={speak(u:SpeechSynthesisUtterance){active=u;spoken.push(u.text);u.onstart?.({} as SpeechSynthesisEvent);},cancel(){active=null;}};
    Object.defineProperty(window,"speechSynthesis",{configurable:true,value:fake});
-   const w=window as unknown as {finishAgendaSpeech:()=>void;SpeechRecognition:unknown};
+   const w=window as unknown as {finishAgendaSpeech:()=>void;agendaSpoken:string[];agendaVoiceAnswer:(text:string)=>void;SpeechRecognition:unknown};
+   w.agendaSpoken=spoken;
    w.finishAgendaSpeech=()=>{const u=active;active=null;u?.onend?.({} as SpeechSynthesisEvent);};
+   w.agendaVoiceAnswer=text=>answer?.(text);
    class MockRecognition{
-    onresult:((e:unknown)=>void)|null=null;onend:(()=>void)|null=null;
-    start(){setTimeout(()=>{this.onresult?.({results:[[{transcript:"3번"}]]});this.onend?.();},30);}
-    abort(){}
+    onresult:((e:unknown)=>void)|null=null;onend:(()=>void)|null=null;onstart:(()=>void)|null=null;
+    deliver=(text:string)=>this.onresult?.({results:[[{transcript:text}]]});
+    start(){answer=this.deliver;this.onstart?.();}
+    abort(){if(answer===this.deliver)answer=null;}
    }
    w.SpeechRecognition=MockRecognition;
   });
   await page.goto("/schedules/new");
   await page.getByRole("button",{name:"대화로 입력"}).click();
-  await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
-  const stop=page.getByRole("button",{name:"음성 읽기 정지"});
-  await expect(stop).toBeVisible();
-  await stop.click();
-  await expect(stop).toHaveCount(0);
-  await expect(page.getByPlaceholder("메시지 입력")).toBeEnabled();
-  await page.getByRole("button",{name:"마이크 입력",exact:true}).click();
   const allow=page.getByRole("button",{name:"허용",exact:true});
   if(await allow.isVisible())await allow.click();
+  const stop=page.getByRole("button",{name:"음성 읽기 정지"});
+  await expect(stop).toBeVisible();
+  const menu=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken[0]);
+  expect(menu).toContain("1번, 고객 방문일정");expect(menu).toContain("6번, 기타일정");
+  // 읽기 도중 번호 선택하면 해당 질문으로 즉시 이동, 자동 마이크 유지
+  await page.getByRole("button",{name:"3. 잔금일정"}).click();
   await expect(page.getByText("3번",{exact:true})).toBeVisible();
   await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
   await expect(stop).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {finishAgendaSpeech:()=>void}).finishAgendaSpeech();});
-  await expect(stop).toHaveCount(0);
-  await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
+  await expect(page.getByText("듣고 있어요",{exact:true})).toBeVisible();
+  // 별도 마이크 클릭 없이 다음 음성 답변을 전송한다.
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("내일 오후 2시");});
+  await expect(page.getByText("내일 오후 2시",{exact:true})).toBeVisible();
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await expect(page.getByText("듣고 있어요",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"음성 입력 중지",exact:true}).click();
+  await expect(page.getByRole("button",{name:"마이크 입력",exact:true})).toBeVisible();
+  await expect(page.getByPlaceholder("메시지 입력")).toBeEnabled();
  }finally{await purgeE2eUser(userId);}
 });
 

@@ -49,8 +49,10 @@ export function agendaQuestion(d:AgendaDraft):string {
 }
 export function resolveAgendaKind(text:string):{kind:ScheduleKind;remainder:string}|null {
  const v=text.trim();
- const n=v.match(/^([1-6])(?:번)?(?:[.\s]+(.*)|$)/);
+ const n=v.match(/^([1-6])(?:\s*번)?(?:[.\s]+(.*)|$)/);
  if(n)return {kind:SCHEDULE_KINDS[Number(n[1])-1],remainder:n[2]?.trim()??""};
+ const spoken=v.match(/^([일이삼사오육])\s*번(?:[.\s]+(.*)|$)/);
+ if(spoken)return {kind:SCHEDULE_KINDS["일이삼사오육".indexOf(spoken[1])],remainder:spoken[2]?.trim()??""};
  const patterns:[ScheduleKind,RegExp][]=[["visit",/고객\s*방문(?:\s*일정)?|방문\s*일정/],["contract",/계약서\s*작성|계약\s*일정/],["balance",/잔금(?:\s*일정)?/],["moveIn",/입주(?:\s*일정)?/],["outing",/임장(?:\s*일정)?/],["other",/기타\s*일정/]];
  for(const [kind,pattern] of patterns){
    const match=v.match(pattern);if(!match)continue;
