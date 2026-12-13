@@ -162,6 +162,10 @@ export function parseAgendaText(text:string, now=new Date()):Partial<AgendaDraft
  else if(hhmm){const [h,m]=hhmm[0].split(":");result.time=h.padStart(2,"0")+":"+m;}
  return result;
 }
+/** 기타 일정의 날짜·시간 구절을 제외한 업무 원문. 쉼표와 줄바꿈은 항목 경계로 보존한다. */
+export function agendaOtherTextParts(text:string):string[]{
+ return text.split(/[,，;；\n]+/).map(part=>part.replace(DATE_WORD," ").replace(TIME_WORD," ").replace(/(?:^|\s)(?:에|부터|까지|로|입니다|이에요|예요)(?=\s|$)/g," ").replace(/\s+/g," ").trim().replace(/^[.·\s]+|[.·\s]+$/g,"")).filter(Boolean);
+}
 export function agendaHasUnclearTime(text:string){return new RegExp(HOUR_WORD+"\\s*시").test(text)&&!parseAgendaText(text).time;}
 export function sanitizeAgendaPatch(raw:unknown):Partial<AgendaDraft> {
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return {};

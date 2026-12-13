@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {agendaSpeechChunks,createAgendaVoiceSession,EMPTY_AGENDA_VOICE,type AgendaRecognition} from "@/lib/agendaVoiceSession";
+import {createAgendaSpeechPlayback,createAgendaVoiceSession,EMPTY_AGENDA_VOICE,type AgendaRecognition} from "@/lib/agendaVoiceSession";
 import {grantDeviceConsent,hasValidDeviceConsent} from "@/lib/deviceConsent";
 function recognitionConstructor(){
  if(typeof window==="undefined")return undefined;
@@ -15,19 +15,8 @@ export function useAgendaVoice(onTranscript:(text:string)=>void,busy:boolean,onV
   supportsRecognition:()=>Boolean(recognitionConstructor()),
   recognition:()=>{const Rec=recognitionConstructor();if(!Rec)throw Error("unsupported");return new Rec();},
   speak:(text,done,onChunk)=>{
-   if(typeof window==="undefined"||!window.speechSynthesis||typeof SpeechSynthesisUtterance==="undefined"){done();return()=>{};}
-   const chunks=agendaSpeechChunks(text);let current:SpeechSynthesisUtterance|null=null,index=0,cancelled=false;
-   const next=()=>{
-    if(cancelled)return;
-    if(index>=chunks.length){done();return;}
-    const value=chunks[index++];onChunk(value);
-    const u=new SpeechSynthesisUtterance(value);current=u;u.lang="ko-KR";u.rate=1;
-    u.onend=()=>{if(current===u&&!cancelled)next();};
-    u.onerror=()=>{if(current===u&&!cancelled){cancelled=true;done();}};
-    window.speechSynthesis.speak(u);
-   };
-   next();
-   return()=>{cancelled=true;if(current){current.onend=null;current.onerror=null;}window.speechSynthesis.cancel();};
+   if(typeof window==="undefined"||!window.speechSynthesis||typeof SpeechSynthesisUtterance==="undefined"){done();return {cancel:()=>{},pause:()=>{},resume:()=>{}};}
+   return createAgendaSpeechPlayback(window.speechSynthesis,SpeechSynthesisUtterance,text,done,onChunk);
   },
   permitted:()=>hasValidDeviceConsent("microphone"),
   onState:setState,onTranscript:text=>callback.current(text),

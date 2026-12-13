@@ -108,7 +108,7 @@ test("직접입력 유형 분기와 선택 공동중개, 일정 내용 유지",a
  }finally{await purgeE2eUser(userId);}
 });
 
-test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅창에서 진행",async({page})=>{
+test("대화 일시정지·재생·완료와 마이크 자동 전송은 같은 채팅창에서 진행",async({page})=>{
  requireE2eBackendEnv(test);
  const user=uniqueUser("agvoice");
  let userId:string|undefined;
@@ -119,7 +119,7 @@ test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅�
    let active:SpeechSynthesisUtterance|null=null;
    let answer:((text:string)=>void)|null=null;
    const spoken:string[]=[];
-   const fake={speak(u:SpeechSynthesisUtterance){active=u;spoken.push(u.text);u.onstart?.({} as SpeechSynthesisEvent);},cancel(){active=null;}};
+   const fake={paused:false,speak(u:SpeechSynthesisUtterance){active=u;spoken.push(u.text);u.onstart?.({} as SpeechSynthesisEvent);},pause(){this.paused=true;},resume(){this.paused=false;},cancel(){active=null;}};
    Object.defineProperty(window,"speechSynthesis",{configurable:true,value:fake});
    const w=window as unknown as {finishAgendaSpeech:()=>void;agendaSpoken:string[];agendaVoiceAnswer:(text:string)=>void;SpeechRecognition:unknown};
    w.agendaSpoken=spoken;
@@ -137,9 +137,25 @@ test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅�
   await page.getByRole("button",{name:"대화로 입력"}).click();
   const allow=page.getByRole("button",{name:"허용",exact:true});
   if(await allow.isVisible())await allow.click();
-  const stop=page.getByRole("button",{name:"음성 읽기 정지"});
+  const stop=page.getByRole("button",{name:"일시정지",exact:true});
+  const play=page.getByRole("button",{name:"재생",exact:true});
   await expect(stop).toBeVisible();
-  await expect(page.getByText(/^듣고 있어요/)).toBeVisible();
+  await expect(page.getByText(/^듣고 있어요/)).toHaveCount(0);
+  await expect(page.locator(".agenda-speaker")).toHaveCount(0);
+  for(const width of [320,390,430]){
+   await page.setViewportSize({width,height:780});
+   const controls=page.locator("[data-agenda-controls]");
+   await expect(controls).toBeVisible();
+   const panel=await controls.boundingBox(),tab=await page.locator("[data-bottom-tab-bar]").boundingBox();
+   expect(panel&&tab&&panel.y+panel.height<=tab.y+2).toBeTruthy();
+   expect(panel&&panel.x>=0&&panel.x+panel.width<=width+1).toBeTruthy();
+  }
+  const beforePause=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.length);
+  await stop.click();await expect(play).toBeVisible();
+  await expect(play).toHaveCSS("background-color","rgb(21, 128, 61)");
+  await play.click();await expect(stop).toBeVisible();
+  await expect(stop).toHaveCSS("background-color","rgb(220, 38, 38)");
+  expect(await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.length)).toBe(beforePause);
   // 첫 안내를 마치면 1번 보기를 읽고 있는 상태. 앱 스피커에서 들린 동일 번호는 무시한다.
   await page.evaluate(()=>{const w=window as unknown as {finishAgendaSpeech:()=>void};w.finishAgendaSpeech();w.finishAgendaSpeech();});
   const first=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.at(-1));
@@ -165,12 +181,12 @@ test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅�
   await page.evaluate(()=>{const w=window as unknown as {finishAgendaSpeech:()=>void};for(let i=0;i<10;i++)w.finishAgendaSpeech();});
   const menu=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.join(" "));
   expect(menu).toContain("6번, 기타일정");
-  await expect(page.getByText(/^듣고 있어요/)).toBeVisible();
+  await expect(stop).toHaveCount(0);await expect(play).toHaveCount(0);
   await page.getByRole("button",{name:"직접입력",exact:true}).click();
   await expect(page.getByRole("button",{name:"마이크 입력",exact:true})).toBeVisible();
   await expect(page.getByPlaceholder("메시지 입력")).toBeEnabled();
   await page.getByRole("button",{name:"마이크 입력",exact:true}).click();
-  await expect(page.getByText(/^듣고 있어요/)).toBeVisible();
+  await expect(stop).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("3번 선택");});
   await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("취소");});
@@ -293,9 +309,8 @@ test("기타 일정만 마지막에 1회 AI 호출, 한도 초과 시 원문 저
   const sw=page.getByRole("button",{name:"직접입력",exact:true});if(await sw.isVisible())await sw.click();
   await page.getByRole("button",{name:"6. 기타일정"}).click();
   const input=page.getByPlaceholder("메시지 입력");
-  await input.fill("은행 업무");await input.press("Enter");expect(calls).toBe(0);
-  await input.fill("다음주 화요일 오후 두 시");await input.press("Enter");expect(calls).toBe(0);
-  await input.fill("서류 준비");await input.press("Enter");
+  await expect(page.getByText(/한 번에 말씀하시거나 순서대로/)).toBeVisible();
+  await input.fill("은행 업무, 서류 준비, 다음주 화요일 오후 두 시");await input.press("Enter");
   await expect(page.getByRole("button",{name:"저장",exact:true})).toBeVisible();
   expect(calls).toBe(1);expect(payload.kind).toBe("other");
   await expect(page.getByText(/AI 정리 없이 원문/)).toBeVisible();

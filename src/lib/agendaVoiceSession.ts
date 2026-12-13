@@ -3,8 +3,10 @@ import {SCHEDULE_KINDS,SCHEDULE_LABEL} from "./scheduleAgenda";
 export function agendaVoiceMenu(question:string):string {
  return question+" "+SCHEDULE_KINDS.map((kind,i)=>`${i+1}번, ${SCHEDULE_LABEL[kind]}.`).join(" ")+" 원하는 번호를 말씀해 주세요.";
 }
-export function agendaVoiceCommand(text:string):"back"|"restart"|"cancel"|"direct"|null {
+export function agendaVoiceCommand(text:string):"back"|"restart"|"cancel"|"direct"|"pauseSpeech"|"resumeSpeech"|null {
  const v=text.trim().replace(/[.,!?。！？]/g,"").replace(/\s+/g,"");
+ if(/^(?:일시정지|낭독일시정지|읽기일시정지)(?:해(?:줘|주세요))?$/.test(v))return "pauseSpeech";
+ if(/^(?:재생|다시읽기|이어읽기|계속읽기|계속읽어|이어서읽어)(?:해(?:줘|주세요))?$/.test(v))return "resumeSpeech";
  if(/^(?:직접입력|직접입력으로변경|키보드입력)$/.test(v))return "direct";
  if(/^(?:취소(?:해(?:줘|주세요))?|(?:작업|일정|등록|작성)취소(?:해(?:줘|주세요))?|그만(?:할게|해줘)?|저장(?:안해|안할게|하지마|하지마세요))$/.test(v))return "cancel";
  if(/^(?:처음부터|처음으로|처음부터다시|일정다시시작|다시시작)$/.test(v))return "restart";
@@ -40,12 +42,46 @@ export type AgendaRecognition={
  onstart?:(()=>void)|null;onend:(()=>void)|null;onerror:((e:{error?:string})=>void)|null;
  start:()=>void;abort:()=>void;
 };
-export type AgendaVoiceState={active:boolean;enabled:boolean;reading:boolean;listening:boolean;output:boolean;consent:boolean;error:string};
-export const EMPTY_AGENDA_VOICE:AgendaVoiceState={active:false,enabled:false,reading:false,listening:false,output:true,consent:false,error:""};
+export type AgendaVoiceState={active:boolean;enabled:boolean;reading:boolean;paused:boolean;listening:boolean;output:boolean;consent:boolean;error:string};
+export const EMPTY_AGENDA_VOICE:AgendaVoiceState={active:false,enabled:false,reading:false,paused:false,listening:false,output:true,consent:false,error:""};
+export type AgendaSpeechPlayback={cancel:()=>void;pause:()=>void;resume:()=>void};
+/** 브라우저 낭독 어댑터: native pause/resume 우선, 미지원 시 현재 문장만 다시 재생한다. */
+export function createAgendaSpeechPlayback(synth:SpeechSynthesis,Utterance:typeof SpeechSynthesisUtterance,text:string,done:()=>void,onChunk:(text:string)=>void):AgendaSpeechPlayback {
+ const chunks=agendaSpeechChunks(text);let current:SpeechSynthesisUtterance|null=null,index=0,cancelled=false,paused=false,nativePause=false;
+ const clearCurrent=()=>{if(current){current.onend=null;current.onerror=null;current=null;}};
+ const releaseNativePause=()=>{if(synth.paused&&typeof synth.resume==="function")synth.resume();};
+ const fallback=()=>{if(current){index=Math.max(0,index-1);clearCurrent();}nativePause=false;synth.cancel();releaseNativePause();};
+ const next=()=>{
+  if(cancelled||paused)return;
+  if(index>=chunks.length){done();return;}
+  const value=chunks[index++];onChunk(value);
+  const u=new Utterance(value);current=u;u.lang="ko-KR";u.rate=1;
+  u.onend=()=>{if(current===u&&!cancelled){clearCurrent();nativePause=false;next();}};
+  u.onerror=()=>{if(current===u&&!cancelled){if(paused){fallback();return;}clearCurrent();cancelled=true;done();}};
+  synth.speak(u);
+ };
+ next();
+ return {
+  cancel:()=>{cancelled=true;clearCurrent();synth.cancel();releaseNativePause();},
+  pause:()=>{
+   if(cancelled||paused)return;paused=true;
+   if(typeof synth.pause==="function"&&typeof synth.resume==="function"){
+    try{synth.pause();nativePause=synth.paused===true;}catch{nativePause=false;}
+   }
+   if(!nativePause)fallback();
+  },
+  resume:()=>{
+   if(cancelled||!paused)return;paused=false;
+   if(nativePause&&current){try{synth.resume();if(!synth.paused){nativePause=false;return;}}catch{/* 문장 단위 재생 */}fallback();}
+   else {nativePause=false;releaseNativePause();}
+   next();
+  },
+ };
+}
 type Env={
  supportsRecognition:()=>boolean;
  recognition:()=>AgendaRecognition;
- speak:(text:string,done:()=>void,chunk:(text:string)=>void)=>()=>void;
+ speak:(text:string,done:()=>void,chunk:(text:string)=>void)=>AgendaSpeechPlayback;
  permitted:()=>boolean;
  onState:(state:AgendaVoiceState)=>void;
  onTranscript:(text:string)=>void;
@@ -55,7 +91,7 @@ type Env={
 /** 실제 인식은 TTS/AI 중에도 유지. 사용자 응답만 대화 진행에 반영하고 오래된 이벤트는 폐기한다. */
 export function createAgendaVoiceSession(env:Env){
  let state={...EMPTY_AGENDA_VOICE},awaiting=false,visible=true,busy=false,opening:string|null=null;
- let rec:AgendaRecognition|null=null,stopTimer:(()=>void)|null=null,stopTts:(()=>void)|null=null,watchdog:(()=>void)|null=null,version=0,retries=0;
+ let rec:AgendaRecognition|null=null,stopTimer:(()=>void)|null=null,playback:AgendaSpeechPlayback|null=null,watchdog:(()=>void)|null=null,version=0,retries=0;
  let previousPrompts:string[]=[];let lastSpeechEnd=0;
  let currentChunk="",fullPrompt="",fullUntil=0,recent:{text:string;until:number}[]=[],spokenChunks:string[]=[];
  const now=env.now??Date.now;
@@ -64,12 +100,12 @@ export function createAgendaVoiceSession(env:Env){
  const remember=()=>{recent=recent.filter(p=>p.until>now());if(currentChunk)recent.push({text:currentChunk,until:now()+10000});currentChunk="";fullUntil=now()+10000;lastSpeechEnd=now();};
  const stopRecognition=()=>{clearTimer();const current=rec;rec=null;if(current){try{current.abort();}catch{/* 이미 종료 */}}if(state.listening)set({listening:false});};
  const cancelSpeech=()=>{
-  version++;watchdog?.();watchdog=null;const stop=stopTts;stopTts=null;remember();
-  try{stop?.();}catch{/* 이미 종료 */}if(state.reading)set({reading:false});
+  version++;watchdog?.();watchdog=null;const stop=playback;playback=null;remember();
+  try{stop?.cancel();}catch{/* 이미 종료 */}if(state.reading||state.paused)set({reading:false,paused:false});
  };
  const eligible=()=>state.active&&state.enabled&&visible&&!state.consent;
  const queue=(ms=0)=>{clearTimer();if(!eligible()||rec)return;stopTimer=env.schedule(()=>{stopTimer=null;if(eligible()&&!rec)startRecognition();},ms);};
- const fail=(message:string)=>{stopRecognition();set({enabled:false,error:message});};
+ const fail=(message:string)=>{stopRecognition();cancelSpeech();set({enabled:false,error:message});};
  function startRecognition(){
   if(!eligible()||rec)return;
   if(!env.supportsRecognition()){fail("이 기기는 음성 입력을 지원하지 않습니다. 키보드로 입력해 주세요.");return;}
@@ -95,6 +131,9 @@ export function createAgendaVoiceSession(env:Env){
      answers.push(text);
     }
     if(!answers.length)return;
+    const command=agendaVoiceCommand(answers.join(" "));
+    if(command==="pauseSpeech"){pauseReading();return;}
+    if(command==="resumeSpeech"){resumeReading();return;}
     retries=0;pause();env.onTranscript(answers.join(" "));
    };
    current.onend=()=>{if(rec!==current)return;rec=null;set({listening:false});queue(350);};
@@ -114,15 +153,31 @@ export function createAgendaVoiceSession(env:Env){
   if(!state.active)return;
   queue();
   if(!state.output||!visible)return;
-  const token=++version;previousPrompts=[...previousPrompts,fullPrompt,...spokenChunks].filter(Boolean).slice(-30);fullPrompt=text;spokenChunks=[];set({reading:true});
+  const token=++version;previousPrompts=[...previousPrompts,fullPrompt,...spokenChunks].filter(Boolean).slice(-30);fullPrompt=text;spokenChunks=[];set({reading:true,paused:false});
   const chunk=(value:string)=>{if(version!==token)return;remember();currentChunk=value;spokenChunks.push(value);};
-  const done=()=>{if(version!==token)return;version++;watchdog?.();watchdog=null;stopTts=null;remember();set({reading:false});queue();};
+  const done=()=>{if(version!==token)return;version++;watchdog?.();watchdog=null;playback=null;remember();set({reading:false,paused:false});queue();};
   try{
    // 구형/테스트 어댑터에서도 발화 전체를 초기 echo 대상으로 사용.
    currentChunk=text;
    const cancel=env.speak(text,done,value=>{if(currentChunk===text)currentChunk="";chunk(value);});
-   if(version===token){stopTts=cancel;watchdog=env.schedule(()=>{if(version!==token)return;cancelSpeech();queue();},Math.min(90000,Math.max(10000,text.length*260)));}
+   if(version===token){playback=cancel;armWatchdog(token);}
   }catch{done();}
+ }
+ function armWatchdog(token=version){
+  watchdog?.();watchdog=env.schedule(()=>{if(version!==token||state.paused)return;cancelSpeech();queue();},Math.min(90000,Math.max(10000,fullPrompt.length*260)));
+ }
+ function pauseReading(){
+  if(!state.reading||!playback)return;
+  watchdog?.();watchdog=null;lastSpeechEnd=now();fullUntil=now()+10000;
+  set({reading:false,paused:true});
+  try{playback.pause();}catch{cancelSpeech();}
+  queue();
+ }
+ function resumeReading(){
+  if(!state.paused||!playback||!state.active||!visible)return;
+  set({reading:true,paused:false});
+  try{playback.resume();if(state.reading)armWatchdog();}catch{cancelSpeech();}
+  queue();
  }
  function enter(prompt:string){
   leave();awaiting=true;opening=prompt;retries=0;
@@ -143,5 +198,5 @@ export function createAgendaVoiceSession(env:Env){
  function toggleOutput(){set({output:!state.output});if(!state.output)stopReading();}
  function setBusy(value:boolean){busy=value;queue();}
  function setVisible(value:boolean){visible=value;const wasActive=state.active;if(!visible)leave();else queue();return wasActive;}
- return {enter,leave,speak,pause,stopReading,toggleMic,toggleOutput,allow,deny,setBusy,setVisible};
+ return {enter,leave,speak,pause,pauseReading,resumeReading,stopReading,toggleMic,toggleOutput,allow,deny,setBusy,setVisible};
 }

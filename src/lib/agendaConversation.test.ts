@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {emptyAgenda} from "./scheduleAgenda";
-import {agendaBatchText,agendaPendingNotes,collectAgendaAnswer,conversationQuestion,emptyAgendaConversation,isAgendaAffirmative,mergeAgendaBatch,nextConversationField} from "./agendaConversation";
+import {agendaBatchText,agendaPendingNotes,agendaQuestionExample,collectAgendaAnswer,conversationQuestion,emptyAgendaConversation,isAgendaAffirmative,mergeAgendaBatch,nextConversationField} from "./agendaConversation";
 
 test("단순 입력은 날짜·시간·고객·공동중개 순으로 자체 처리하고 AI 0회",()=>{
  let d=emptyAgenda("balance"),s=emptyAgendaConversation();
@@ -63,4 +63,28 @@ test("공동중개 상호는 계약서·잔금에만 선택 질문이며 건너�
  }
  const visit={...emptyAgenda("visit"),date:"2026-12-18",time:"14:00",guestName:"김민수"};
  assert.equal(nextConversationField(visit,emptyAgendaConversation()),"notes");
+});
+
+test("기타일정 한 번 입력: 제목·내용·일시를 모두 채우고 재질문 없음",()=>{
+ const d=emptyAgenda("other"),s=emptyAgendaConversation();
+ assert.match(conversationQuestion(d,s),/한 번에 말씀하시거나 순서대로/);
+ assert.equal(agendaQuestionExample(conversationQuestion(d,s)),"은행 방문, 대출 서류 제출, 내일 오후 두 시");
+ for(const text of ["은행 방문, 대출 서류 제출, 내일 오후 두 시","내일 오후 두 시에 은행 방문해서 대출 서류 제출","은행 방문 대출 서류 제출 내일 오후 두 시","업무명: 은행 방문 업무내용: 대출 서류 제출 내일 오후 두 시"]){
+  const r=collectAgendaAnswer(d,s,text);
+  assert.equal(r.draft.title,"은행 방문",text);assert.equal(r.draft.notes,"대출 서류 제출",text);
+  assert.equal(r.draft.time,"14:00");assert.ok(r.draft.date);assert.equal(nextConversationField(r.draft,r.session),null);
+ }
+});
+test("기타일정 순차·역순·모호한 시간은 미확정 항목만 질문",()=>{
+ let d=emptyAgenda("other"),s=emptyAgendaConversation();
+ const answer=(text:string)=>{const r=collectAgendaAnswer(d,s,text);d=r.draft;s=r.session;};
+ answer("내일 두 시에 은행 방문");assert.equal(d.title,"은행 방문");assert.ok(d.date);assert.equal(d.time,"");assert.equal(nextConversationField(d,s),"notes");
+ answer("대출 서류 제출");assert.equal(nextConversationField(d,s),"time");answer("오후 두 시");assert.equal(nextConversationField(d,s),null);assert.equal(d.notes,"대출 서류 제출");
+ answer("내용을 대출 서류 수령");assert.equal(d.notes,"대출 서류 수령");assert.equal(d.title,"은행 방문");
+ const initial=collectAgendaAnswer(emptyAgenda("other"),emptyAgendaConversation(),"다음 달 32일");assert.equal(initial.draft.title,"");assert.equal(initial.draft.date,"");
+});
+test("기타일정 업무내용 생략 및 날짜 먼저 답변한 경우 유지",()=>{
+ let d=emptyAgenda("other"),s=emptyAgendaConversation();
+ for(const text of ["은행 방문","건너뛰기","모레","오전 열 시"]){const r=collectAgendaAnswer(d,s,text);d=r.draft;s=r.session;}
+ assert.equal(d.title,"은행 방문");assert.equal(d.notes,"");assert.equal(d.time,"10:00");assert.equal(nextConversationField(d,s),null);
 });

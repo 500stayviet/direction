@@ -1,17 +1,17 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {agendaVoiceCommand,agendaVoiceMenu,agendaSpeechChunks,isAgendaSpeechEcho,createAgendaVoiceSession,EMPTY_AGENDA_VOICE,type AgendaRecognition,type AgendaVoiceState} from "./agendaVoiceSession";
+import {agendaVoiceCommand,agendaVoiceMenu,agendaSpeechChunks,isAgendaSpeechEcho,createAgendaSpeechPlayback,createAgendaVoiceSession,EMPTY_AGENDA_VOICE,type AgendaRecognition,type AgendaVoiceState} from "./agendaVoiceSession";
 import {resolveAgendaKind} from "./scheduleAgenda";
 
 function fixture(permitted=true){
  let state:AgendaVoiceState=EMPTY_AGENDA_VOICE;
- const transcript:string[]=[],spoken:{text:string;done:()=>void;chunk:(text:string)=>void;cancelled:boolean}[]=[],recognitions:AgendaRecognition[]=[];
+ const transcript:string[]=[],spoken:{text:string;done:()=>void;chunk:(text:string)=>void;cancelled:boolean;paused:boolean;resumes:number}[]=[],recognitions:AgendaRecognition[]=[];
  const tasks:{fn:()=>void;ms:number;cancelled:boolean}[]=[];
  let aborts=0;let now=0;
  const session=createAgendaVoiceSession({
   now:()=>now,supportsRecognition:()=>true,permitted:()=>permitted,onState:s=>{state=s;},onTranscript:t=>transcript.push(t),
   recognition:()=>{const r:AgendaRecognition={lang:"",interimResults:true,onresult:null,onerror:null,onend:null,start(){recognitions.push(r);r.onstart?.();},abort(){aborts++;}};return r;},
-  speak:(text,done,chunk)=>{const s={text,done,chunk,cancelled:false};spoken.push(s);chunk(agendaSpeechChunks(text)[0]);return()=>{s.cancelled=true;};},
+  speak:(text,done,chunk)=>{const s={text,done,chunk,cancelled:false,paused:false,resumes:0};spoken.push(s);chunk(agendaSpeechChunks(text)[0]);return {cancel:()=>{s.cancelled=true;},pause:()=>{s.paused=true;},resume:()=>{s.paused=false;s.resumes++;}};},
   schedule:(fn,ms)=>{const t={fn,ms,cancelled:false};tasks.push(t);return()=>{t.cancelled=true;};}
  });
  function tick(){const t=tasks.filter(x=>!x.cancelled).sort((a,b)=>a.ms-b.ms)[0];if(t){t.cancelled=true;t.fn();}}
@@ -94,4 +94,42 @@ test("읽기 정지 후 동일 질문은 시간 경과에도 차단하고 실제
  f.result(r,"내일 오후 두 시");assert.deepEqual(f.transcript,["내일 오후 두 시"]);
  f.session.speak("고객명을 말씀해 주세요.");f.result(r,"직접입력");
  assert.equal(f.transcript.at(-1),"직접입력");assert.equal(f.state.enabled,true);
+});
+
+test("낭독 일시정지·재생은 기존 낭독과 마이크를 유지하고 응답 시 폐기",()=>{
+ const f=fixture();f.session.enter("날짜를 말씀해 주세요. 예를 들면, 내일.");f.tick();
+ const current=f.spoken[0],r=f.recognitions[0];
+ f.session.pauseReading();assert.equal(f.state.paused,true);assert.equal(f.state.reading,false);assert.equal(current.paused,true);assert.equal(f.state.listening,true);
+ f.advance(120000);f.session.resumeReading();assert.equal(f.state.reading,true);assert.equal(f.state.paused,false);assert.equal(current.resumes,1);assert.equal(f.spoken.length,1);
+ f.result(r,"일시정지");assert.equal(f.state.paused,true);assert.deepEqual(f.transcript,[]);
+ f.result(r,"재생");assert.equal(f.state.reading,true);assert.equal(current.resumes,2);
+ f.session.pauseReading();f.result(r,"모레 오후 세 시");assert.equal(current.cancelled,true);assert.equal(f.state.paused,false);assert.deepEqual(f.transcript,["모레 오후 세 시"]);
+ current.done();f.session.speak("업무내용을 말씀해 주세요.");f.spoken[1].done();assert.equal(f.state.reading,false);assert.equal(f.state.paused,false);
+});
+test("중단 이후 화면 이탈 또는 새 질문에서 과거 재생 금지",()=>{
+ const f=fixture();f.session.enter("첫 질문");f.tick();f.session.pauseReading();
+ f.session.speak("새 질문");assert.equal(f.spoken[0].cancelled,true);assert.equal(f.state.paused,false);f.spoken[0].done();assert.equal(f.state.reading,true);
+ f.session.pauseReading();f.session.leave();f.session.resumeReading();assert.equal(f.state.paused,false);assert.equal(f.spoken[1].cancelled,true);assert.equal(f.spoken[1].resumes,0);
+});
+
+function playbackFixture(native:boolean){
+ const played:string[]=[],chunks:string[]=[];let ended=0;
+ type U={text:string;onend:(()=>void)|null;onerror:(()=>void)|null;lang:string;rate:number};
+ let active:U|null=null;
+ class Utterance implements U{onend:(()=>void)|null=null;onerror:(()=>void)|null=null;lang="";rate=1;constructor(public text:string){}}
+ const synth={paused:false,speak(u:U){active=u;played.push(u.text);},cancel(){active=null;},...(native?{pause(){synth.paused=true;},resume(){synth.paused=false;}}:{})};
+ const player=createAgendaSpeechPlayback(synth as unknown as SpeechSynthesis,Utterance as unknown as typeof SpeechSynthesisUtterance,"첫 문장. 둘째 문장. 마지막 문장.",()=>{ended++;},s=>chunks.push(s));
+ return {player,played,chunks,finish:()=>{const u=active;active=null;u?.onend?.();},get ended(){return ended;},get active(){return active;}};
+}
+test("낭독 어댑터 native 일시정지/재생은 발화 객체 유지, 이전 문장 반복 없음",()=>{
+ const f=playbackFixture(true);f.finish();const utterance=f.active;
+ f.player.pause();f.player.resume();assert.equal(f.active,utterance);assert.deepEqual(f.played,["첫 문장.","둘째 문장."]);
+ f.finish();f.finish();assert.equal(f.ended,1);assert.deepEqual(f.played,["첫 문장.","둘째 문장.","마지막 문장."]);
+});
+test("native 미지원 어댑터는 중단된 문장만 재생하고 취소된 콜백은 무효화",()=>{
+ const f=playbackFixture(false);f.finish();const old=f.active;
+ f.player.pause();assert.equal(old?.onend,null);f.player.resume();
+ assert.deepEqual(f.played,["첫 문장.","둘째 문장.","둘째 문장."]);
+ f.finish();f.finish();assert.equal(f.ended,1);
+ const g=playbackFixture(false);g.player.pause();g.player.cancel();g.player.resume();assert.deepEqual(g.played,["첫 문장."]);
 });
