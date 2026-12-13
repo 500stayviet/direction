@@ -198,6 +198,13 @@ export interface Property extends SharedMeta {
   password?: string;
   /** 매물 방문 약속 시간 HH:mm */
   arriveTime?: string;
+  /** 방문 일정 전용 슬롯 — 원본 매물리스트에는 등록하지 않는다. */
+  visitScheduleOnly?: boolean;
+  visitExternalId?: string;
+  visitPublicRegion?: string;
+  visitManualTime?: boolean;
+  visitPriceKnown?: boolean;
+  visitContactPhone?: string;
   /** 임차인 연락처 */
   tenantPhone?: string;
   /** 임대인 연락처 */

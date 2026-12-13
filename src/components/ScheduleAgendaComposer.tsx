@@ -12,15 +12,16 @@ import { hasValidDeviceConsent,grantDeviceConsent } from "@/lib/deviceConsent";
 import { useCustomersList,usePropertiesList } from "@/hooks/useEntityList";
 import { useHiddenFiltered } from "@/hooks/useMatchPool";
 import { getAccessToken,peekCurrentUser } from "@/lib/auth";
-import { loadSchedulesList,upsertSchedule } from "@/lib/storage";
+import { loadSchedulesList,upsertSchedule,loadPropertyDetail } from "@/lib/storage";
 import { createId } from "@/lib/id";
-import { listedToScheduleProperty } from "@/components/PropertyLoadPicker";
+import { listedToScheduleProperty,applyListedToProperty } from "@/components/PropertyLoadPicker";
 import { applyVisitTimeToArriveTimes } from "@/lib/arriveTime";
 import { buildRouteSummary } from "@/lib/distance";
 import { agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,applyAgendaAnswer,parseJointBrokerage,resolveAgendaKind,emptyAgenda,sanitizeAgendaPatch,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
 import type { Schedule,ScheduleKind,Property } from "@/lib/types";
 import { confirmForeignTeamEdit,isForeignTeamItem } from "@/lib/teamActionGuard";
-import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
+import { VisitPropertyPicker } from "@/components/VisitPropertyPicker";
+import { assignVisitSlotTimes,visitAddressLabel,visitCanNavigate } from "@/lib/visitScheduleProperties";
 
 type SpeechRec={lang:string;interimResults:boolean;onresult:((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null;onend:(()=>void)|null;onerror:(()=>void)|null;start:()=>void;abort:()=>void};
 type Message={role:"assistant"|"user";text:string;clashes?:Schedule[]};
@@ -31,7 +32,7 @@ const yes=(s:string)=>/^(?:네|예|응|맞아|맞아요|저장|저장해\s*줘|�
 
 export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}: {existing?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void}) {
  const router=useRouter();
- const {items:rawCustomers}=useCustomersList(),{items:rawProperties}=usePropertiesList();
+ const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
  const customers=useHiddenFiltered(rawCustomers,"customers",peekCurrentUser()?.id);
  const properties=useHiddenFiltered(rawProperties,"properties",peekCurrentUser()?.id);
  const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",endTime:existing.endTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.location??"",notes:existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false}:emptyAgenda("visit"));
@@ -45,7 +46,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  const recRef=useRef<SpeechRec|null>(null); const requestRef=useRef<AbortController|null>(null);const speechVersion=useRef(0);const bottom=useRef<HTMLDivElement>(null); const aiCalls=useRef(0);
  const [typing,setTyping]=useState("");
  const [directPicker,setDirectPicker]=useState(false);
- const [pickerIds,setPickerIds]=useState<string[]>([]);
+ const [visitProperties,setVisitProperties]=useState<Property[]>(()=>existing?.scheduleKind==="visit"?existing.properties.map(p=>({...p,visitManualTime:p.visitManualTime??Boolean(p.arriveTime)})):[]);
  const [directVisited,setDirectVisited]=useState(false);
  const [propertyQuery,setPropertyQuery]=useState("");
  const [customerPicker,setCustomerPicker]=useState(false);
@@ -77,8 +78,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  },[messages,mode]);
  useEffect(()=>{bottom.current?.scrollIntoView({block:"nearest"});},[messages,typing,busy]);
  const patch=(v:Partial<AgendaDraft>)=>setDraft(d=>({...d,...v}));
- const beginChat=()=>{setDraft(emptyAgenda("visit"));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");aiCalls.current=0;setMode("chat");speak(initialMessage);};
- const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind)setDraft(emptyAgenda(kind));setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
+ const beginChat=()=>{setVisitProperties([]);setDraft(emptyAgenda("visit"));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");aiCalls.current=0;setMode("chat");speak(initialMessage);};
+ const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setDraft(emptyAgenda(kind));setVisitProperties([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
  const stopAndDirect=(revealNotes=false)=>{stopSpeech();requestRef.current?.abort();cancelRecording();setAdvanced(revealNotes);setDirectVisited(true);setMode("direct");setConflicts(null);};
  const subject=(d:AgendaDraft)=>d.kind==="other"?d.title:[SCHEDULE_LABEL[d.kind],d.guestName,customers.find(c=>c.id===d.customerId)?.name,d.location].filter(Boolean).join(" · ");
  const summarize=(d:AgendaDraft)=>`${d.date.slice(5).replace("-","월 ")}일 ${d.time}${d.endTime?"~"+d.endTime:""}, ${subject(d)}${d.notes?"\n"+d.notes.slice(0,150):""}${d.jointBrokerage?"\n공동중개":""}. 맞으면 저장이라고 말씀해 주세요.`;
@@ -92,11 +93,19 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
      const clashes=agendaConflicts(result.items,d,existing?.id);
      if(clashes.length&&!confirmed){setConflicts(clashes);if(chat){setStage("conflict");say(`${d.date} ${d.time}에 겹치는 일정이 있어요.\n시간을 변경할까요, 합칠까요?`,clashes);}return;}
      const now=new Date().toISOString();
-     const chosen:Property[]=d.propertyIds.flatMap(id=>{const old=existing?.properties.find(p=>p.id===id);if(old)return [old];const found=properties.find(p=>p.id===id);return found?[listedToScheduleProperty(found)]:[];});
+     const chosen:Property[]=d.kind==="visit"?await Promise.all(visitProperties.map(async p=>{
+       if(!p.listedFromId||existing?.properties.some(old=>old.id===p.id))return p;
+       const userId=peekCurrentUser()?.id;
+       if(!userId)throw Error("로그인이 필요합니다.");
+       const fresh=await loadPropertyDetail(p.listedFromId,userId);
+       if(!fresh||fresh.contractCompleted)throw Error("선택한 매물을 확인할 수 없습니다. 다시 선택해 주세요.");
+       return {...applyListedToProperty(p.id,fresh,p.arriveTime),visitManualTime:p.visitManualTime};
+     })):d.propertyIds.flatMap(id=>{const old=existing?.properties.find(p=>p.id===id);if(old)return [old];const found=properties.find(p=>p.id===id);return found?[listedToScheduleProperty(found)]:[];});
      if(chosen.length!==d.propertyIds.length)throw Error("선택한 매물을 확인할 수 없습니다. 다시 선택해 주세요.");
      const sameProperties=!!existing&&chosen.length===existing.properties.length&&chosen.every((p,i)=>p.id===existing.properties[i].id);
-     const picked=sameProperties&&existing?.visitTime===d.time?chosen:applyVisitTimeToArriveTimes(chosen,d.time);
-     const s:Schedule={...existing,id:existing?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,visitDate:d.date,visitTime:d.time,endTime:d.endTime||undefined,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary:sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked),workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
+     const picked=d.kind==="visit"?assignVisitSlotTimes(chosen,d.time):sameProperties&&existing?.visitTime===d.time?chosen:applyVisitTimeToArriveTimes(chosen,d.time);
+     const routeSummary=d.kind==="visit"?buildRouteSummary(picked).filter(r=>visitCanNavigate(picked[r.fromIndex])&&visitCanNavigate(picked[r.toIndex])):sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked);
+     const s:Schedule={...existing,id:existing?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,visitDate:d.date,visitTime:d.time,endTime:d.endTime||undefined,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
      const saved=await upsertSchedule(s);stopSpeech();finish(()=>{if(onSaved)onSaved(saved.find(x=>x.id===s.id)??s);else router.replace("/navi");});
    }catch(e){const text=e instanceof Error?e.message:"일정 저장 실패";setError(text);if(chat)say(text);}
    finally{busyRef.current=false;setBusy(false);}
@@ -172,9 +181,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
    {mode==="direct"?<form className="space-y-1.5" onSubmit={e=>{e.preventDefault();void performSave(draft);}}>
      <ScheduleDateTimePicker label={draft.kind==="visit"?"방문일시":draft.kind==="moveIn"?"입주일시":"일정일시"} date={draft.date} time={draft.time} onChange={patch}/>
      {showCustomer?<div><label className={labelClass} htmlFor="agenda-customer">고객명</label><div className="flex items-center rounded-lg border border-gray-200 bg-white px-2.5"><input id="agenda-customer" className="min-h-10 min-w-0 flex-1 bg-white text-[13px] outline-none" placeholder="고객명 직접 입력" value={customerValue} onChange={e=>patch({customerId:"",guestName:e.target.value})}/><button type="button" className={findClass} onClick={()=>{setCustomerQuery("");setCustomerPicker(true);}}>고객리스트</button></div></div>:null}
-     {showAddress?<div><label className={labelClass} htmlFor="agenda-location">{draft.kind==="outing"?"임장 주소":draft.kind==="moveIn"?"입주 주소":"매물 주소"}</label><div className="flex items-center rounded-lg border border-gray-200 bg-white px-2.5"><input id="agenda-location" className="min-h-10 min-w-0 flex-1 bg-white text-[13px] outline-none" placeholder="주소 직접 입력" value={addressValue} onChange={e=>patch({location:e.target.value,propertyIds:[]})}/><button type="button" className={findClass} onClick={()=>{setPropertyQuery("");setPickerIds(draft.propertyIds);setDirectPicker(true);}}>매물리스트</button></div></div>:null}
-     {draft.kind==="visit"?<button type="button" className="w-full min-h-10 rounded-lg border border-dashed border-blue-300 bg-sky-50 text-[#3182F6] text-[13px] font-semibold" onClick={()=>{setPropertyQuery("");setPickerIds(draft.propertyIds);setDirectPicker(true);}}>+ 방문 매물 스케줄 만들기{draft.propertyIds.length?` (${draft.propertyIds.length}건)`:""}</button>:null}
-     {draft.kind==="visit"&&selectedProperties.length?<div className="rounded-lg bg-white px-2 py-1 text-[12px] leading-tight text-slate-600">{selectedProperties.map(p=><p key={p.id}>• {propertyAddress(p)}</p>)}</div>:null}
+     {showAddress?<div><label className={labelClass} htmlFor="agenda-location">{draft.kind==="outing"?"임장 주소":draft.kind==="moveIn"?"입주 주소":"매물 주소"}</label><div className="flex items-center rounded-lg border border-gray-200 bg-white px-2.5"><input id="agenda-location" className="min-h-10 min-w-0 flex-1 bg-white text-[13px] outline-none" placeholder="주소 직접 입력" value={addressValue} onChange={e=>patch({location:e.target.value,propertyIds:[]})}/><button type="button" className={findClass} onClick={()=>{setPropertyQuery("");setDirectPicker(true);}}>매물리스트</button></div></div>:null}
+     {draft.kind==="visit"?<button type="button" className="w-full min-h-10 rounded-lg border border-dashed border-blue-300 bg-sky-50 text-[#3182F6] text-[13px] font-semibold" onClick={()=>{setPropertyQuery("");setDirectPicker(true);}}>+ 방문 매물 스케줄 만들기{visitProperties.length?` (${visitProperties.length}건)`:""}</button>:null}
+     {draft.kind==="visit"&&visitProperties.length?<div className="rounded-lg bg-white px-2 py-1 text-[12px] leading-tight text-slate-600">{assignVisitSlotTimes(visitProperties,draft.time).map(p=><p key={p.id}><span className="font-bold text-[#3182F6]">{p.arriveTime||"시간 미정"}</span> · {visitAddressLabel(p)}{p.visitExternalId&&!p.address?" (주소 미정)":""}</p>)}</div>:null}
      {agendaHasJointBrokerage(draft.kind)?<label className="flex min-h-9 items-center gap-2 text-[12px] text-slate-600"><input type="checkbox" checked={!!draft.jointBrokerage} onChange={e=>patch({jointBrokerage:e.target.checked})}/>공동중개 (선택)</label>:null}
      {draft.kind==="other"?<><label className="block"><span className={labelClass}>업무명</span><input aria-label="일정명" className={field} value={draft.title} placeholder="업무명 입력" onChange={e=>patch({title:e.target.value})}/></label><label className="block"><span className={labelClass}>내용</span><textarea className={field} rows={2} placeholder="내용 입력 (선택)" value={draft.notes} onChange={e=>patch({notes:e.target.value})}/></label></>:null}
      <button type="button" className="text-[11px] text-slate-500 min-h-7" onClick={()=>setAdvanced(x=>!x)}>{advanced?"추가 옵션 접기":"추가 옵션"}</button>
@@ -186,11 +195,11 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
        <div className="max-h-[45vh] overflow-auto mt-1 divide-y divide-slate-100">{customers.filter(c=>(c.name??"").includes(customerQuery.trim())).map(c=><button type="button" key={c.id} className="block w-full text-left min-h-10 px-2 text-[13px]" onClick={()=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}>{c.name||"이름 미입력"}</button>)}</div>
        {!customers.some(c=>(c.name??"").includes(customerQuery.trim()))?<p className="text-[12px] text-slate-500 py-2">검색된 고객이 없습니다.</p>:null}
      </Modal>
-     <Modal open={directPicker} onClose={()=>setDirectPicker(false)} dense dismissOnDrag scheduleBackDismiss title="매물리스트">
+     {directPicker&&draft.kind==="visit"?<VisitPropertyPicker customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onConfirm={items=>{setVisitProperties(items);patch({propertyIds:items.map(p=>p.id)});setDirectPicker(false);}}/>:null}
+     <Modal open={directPicker&&draft.kind!=="visit"} onClose={()=>setDirectPicker(false)} dense dismissOnDrag scheduleBackDismiss title="매물리스트">
        <input className={field} placeholder="주소 검색" value={propertyQuery} onChange={e=>setPropertyQuery(e.target.value)}/>
-       <div className="max-h-[45vh] overflow-auto mt-1 divide-y divide-slate-100">{propertyOptions.filter(p=>propertyAddress(p).includes(propertyQuery.trim())).map(p=>draft.kind==="visit"?<label key={p.id} className="flex gap-2 items-center min-h-10 p-1.5 text-[13px]"><input type="checkbox" checked={pickerIds.includes(p.id)} onChange={e=>setPickerIds(prev=>e.target.checked?[...prev,p.id].slice(0,MAX_SCHEDULE_PROPERTIES):prev.filter(x=>x!==p.id))}/>{propertyAddress(p)}</label>:<button type="button" key={p.id} className="block w-full text-left min-h-10 px-2 text-[13px]" onClick={()=>{patch({location:propertyAddress(p),propertyIds:[p.id]});setDirectPicker(false);}}>{propertyAddress(p)}</button>)}</div>
+       <div className="max-h-[45vh] overflow-auto mt-1 divide-y divide-slate-100">{propertyOptions.filter(p=>propertyAddress(p).includes(propertyQuery.trim())).map(p=><button type="button" key={p.id} className="block w-full text-left min-h-10 px-2 text-[13px]" onClick={()=>{patch({location:propertyAddress(p),propertyIds:[p.id]});setDirectPicker(false);}}>{propertyAddress(p)}</button>)}</div>
        {!propertyOptions.some(p=>propertyAddress(p).includes(propertyQuery.trim()))?<p className="text-[12px] text-slate-500 py-2">검색된 매물이 없습니다.</p>:null}
-       {draft.kind==="visit"?<Button fullWidth className="mt-2" onClick={()=>{patch({propertyIds:pickerIds});setDirectPicker(false);}}>확인</Button>:null}
      </Modal>
      <Modal open={Boolean(conflicts)} scheduleBackDismiss position="center" className="!max-w-[340px]" dense onClose={()=>setConflicts(null)}><h2 className="text-[14px] font-bold text-orange-600">중복 일정이 있습니다.</h2><div className="text-[12px] leading-[15px] mt-0.5"><p className="font-semibold text-[#3182F6]">{draft.date} {draft.time}</p>{conflicts?renderConflicts(conflicts):null}</div><p className="text-[13px] mt-1">기존 일정과 합쳐 저장할까요?</p><div className="grid grid-cols-2 gap-1 mt-2"><Button variant="secondary" onClick={()=>changeConflict()}>시간 변경</Button><Button disabled={busy} onClick={()=>void performSave(draft,true)}>합치기</Button></div></Modal>
    </form>:null}

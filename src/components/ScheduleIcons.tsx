@@ -1,7 +1,7 @@
 import { SCHEDULE_COLOR, scheduleKindOf } from "@/lib/scheduleAgenda";
 import type { ScheduleKind, Schedule } from "@/lib/types";
 
-type IconKind=ScheduleKind|"pen"|"mic"|"speaker"|"muted"|"stop"|"chevron"|"send"|"search";
+type IconKind=ScheduleKind|"pen"|"mic"|"speaker"|"muted"|"stop"|"chevron"|"send"|"search"|"list"|"grip";
 export function ScheduleIcon({kind,className}: {kind:IconKind;className?:string}){
  const paths:Record<IconKind,React.ReactNode>={
   visit:<><circle cx="9" cy="7" r="3"/><path d="M2.5 20v-2a6.5 6.5 0 0 1 13 0v2M16 4.2a2.9 2.9 0 0 1 0 5.6M18 13a5.5 5.5 0 0 1 3.5 5v2"/></>,
@@ -17,6 +17,8 @@ export function ScheduleIcon({kind,className}: {kind:IconKind;className?:string}
   stop:<rect x="5" y="5" width="14" height="14" rx="2"/>,
   chevron:<path d="m9 5 7 7-7 7"/>,
   send:<path d="M12 19V5m-6 6 6-6 6 6"/>,
+  list:<path d="M8 5h13M8 12h13M8 19h13M3 5h.01M3 12h.01M3 19h.01"/>,
+  grip:<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01"/>,
   search:<><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></>,
  };
  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className??"h-5 w-5"} style={kind in SCHEDULE_COLOR?{color:SCHEDULE_COLOR[kind as ScheduleKind]}:undefined} aria-hidden>{paths[kind]}</svg>;

@@ -1,6 +1,9 @@
 "use client";
 import {useState} from "react";
 import Link from "next/link";
+import {useNaviLaunch} from "@/hooks/useNaviLaunch";
+import {NaviAppModal} from "@/components/NaviAppModal";
+import {visitAddressLabel,visitCanNavigate,visitContact,visitPriceLabel} from "@/lib/visitScheduleProperties";
 import {useRouter} from "next/navigation";
 import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
 import {PhoneLink} from "@/components/PhoneLink";
@@ -17,6 +20,7 @@ import type {Schedule} from "@/lib/types";
 
 export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule;restore?:boolean}){
  const router=useRouter(),{items:customers}=useCustomersList();
+ const {launch,pendingAddress,modalOpen,closeModal}=useNaviLaunch();
  const [item,setItem]=useState(schedule),[editing,setEditing]=useState(restore),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const customer=customers.find(c=>c.id===item.customerId);
  const foreign=isForeignTeamItem(item.createdBy,peekCurrentUser()?.id);
@@ -32,9 +36,10 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
    {item.jointBrokerage?<p className="text-slate-600">공동중개</p>:null}
    {item.location?<p>장소: {item.location}</p>:null}
    {item.notes?<p className="whitespace-pre-wrap break-words">{item.notes}</p>:null}
-   {item.properties.map(p=><p key={p.id} className="border-t pt-1">• {p.address} {p.roomNo}</p>)}
+   {item.properties.map(p=><div key={p.id} className="border-t pt-1 flex gap-1 items-center"><div className="flex-1 min-w-0"><p><span className="font-bold text-[#3182F6]">{p.arriveTime||""}</span> · {visitAddressLabel(p)}</p>{visitPriceLabel(p)?<p className="text-[11px] text-slate-500">{visitPriceLabel(p)}</p>:null}{p.hasPartnerAgency?<p className="text-[11px] text-slate-500">공동중개 {p.partnerAgency.name}</p>:null}{p.visitExternalId&&!p.address?<p className="text-[11px] text-orange-600">정확한 주소 입력 필요</p>:null}{p.notes?<p className="text-[11px] text-slate-500 break-words">{p.notes}</p>:null}</div>{visitContact(p)?<PhoneLink phone={visitContact(p)}/>:null}<button type="button" disabled={!visitCanNavigate(p)} className="min-h-9 rounded-md px-2 text-[#3182F6] disabled:text-slate-300" onClick={()=>launch(p.address)}>네비</button></div>)}
    {item.properties.length?<Link className="block rounded-lg bg-sky-50 p-2 text-center text-[#0E7490] font-bold" href={`/navi/${item.id}`}>현장 네비 시작</Link>:null}
   </div>
+  <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}
   <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing(true);return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next);setItem(next);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>
   <Modal open={deleting} dense title={foreign?"내 목록에서 숨길까요?":"일정을 영구 삭제할까요?"} onClose={()=>{if(!busy)setDeleting(false);}}><div className="grid grid-cols-2 gap-2"><Button variant="secondary" onClick={()=>setDeleting(false)}>취소</Button><Button disabled={busy} onClick={()=>void run(async()=>{await deleteSchedule(item.id);router.replace("/navi");})}>{foreign?"숨기기":"영구 삭제"}</Button></div></Modal>

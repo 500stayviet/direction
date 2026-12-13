@@ -191,3 +191,35 @@ test("일정 단계별 뒤로가기와 선택창 드래그, 7일 화면 채우�
   await expect(page.getByRole("button",{name:"대화로 입력"})).toBeVisible();
  }finally{await purgeE2eUser(userId);}
 });
+
+test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 않는다",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("visitdraft");
+ let userId:string|undefined;
+ try {
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);await page.goto("/schedules/new");
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:/1\. 고객 방문일정/}).click();
+  await page.getByLabel("고객명",{exact:true}).fill("방문 고객");
+  await fillAgendaDateTime(page,futureYmd(2),"14:00");
+  await page.getByRole("button",{name:/방문 매물 스케줄 만들기/}).click();
+  await page.getByRole("button",{name:"신규 매물 입력"}).click();
+  await page.getByLabel("매물 주소 (필수)").fill("삭제할 주소");
+  await page.getByRole("button",{name:"닫기",exact:true}).last().click();
+  await page.getByRole("button",{name:"신규 매물 입력"}).click();
+  await expect(page.getByLabel("매물 주소 (필수)")).toHaveValue("");
+  await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 성내동 123-4");
+  await page.getByRole("button",{name:"공동중개",exact:true}).click();
+  await page.getByLabel("부동산 상호 (선택)").fill("협력부동산");
+  await page.getByRole("button",{name:"방문 매물 추가"}).click();
+  await page.getByRole("button",{name:"선택 완료"}).click();
+  await expect(page.getByText(/성내동 123-4/)).toBeVisible();
+  await page.getByRole("button",{name:"일정 저장"}).click();
+  await expect(page).toHaveURL(/\/navi$/);
+  await page.locator("[id^=list-navi-]").filter({hasText:"방문 고객"}).click();
+  await expect(page.getByText(/성내동 123-4/)).toBeVisible();
+  await page.goto("/properties");
+  await expect(page.getByText(/성내동 123-4/)).toHaveCount(0);
+ } finally {await purgeE2eUser(userId);}
+});

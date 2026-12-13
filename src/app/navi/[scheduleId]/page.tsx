@@ -1,5 +1,6 @@
 "use client";
 
+import { visitAddressLabel, visitCanNavigate, visitContact, visitPriceLabel } from "@/lib/visitScheduleProperties";
 import { AppLoading } from "@/components/AppLoading";
 
 import { useEffect, useMemo, useState } from "react";
@@ -63,13 +64,13 @@ export default function FieldLeadPage() {
 
   const goNextWithNavi = () => {
     if (!nextProperty) return;
-    launch(nextProperty.address);
+    if (visitCanNavigate(nextProperty)) launch(nextProperty.address);
     setStep((s) => s + 1);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const openCurrentNavi = () => {
-    launch(property.address);
+    if (visitCanNavigate(property)) launch(property.address);
   };
 
   return (
@@ -126,9 +127,9 @@ export default function FieldLeadPage() {
       )}
 
       <div className="space-y-3">
-        <PropertyBrief index={step} property={property} showArriveTime />
+        {property.visitScheduleOnly?<Card><p className="text-sm font-bold text-[#3182F6]">{property.arriveTime||"시간 미정"}</p><p className="font-semibold">{visitAddressLabel(property)}</p>{visitPriceLabel(property)?<p className="text-sm text-slate-600">{visitPriceLabel(property)}</p>:null}{!visitCanNavigate(property)?<p className="text-xs text-orange-600">정확한 주소 입력 후 네비를 사용할 수 있습니다.</p>:null}{property.hasPartnerAgency?<p className="text-sm">공동중개 · {property.partnerAgency.name}</p>:null}{visitContact(property)?<PhoneChip phone={visitContact(property)}/>:null}{property.notes?<p className="text-sm whitespace-pre-wrap">{property.notes}</p>:null}</Card>:<PropertyBrief index={step} property={property} showArriveTime />}
 
-        <Button variant="outline" fullWidth onClick={openCurrentNavi}>
+        <Button variant="outline" fullWidth disabled={!visitCanNavigate(property)} onClick={openCurrentNavi}>
           📍 현재 매물 네비 열기
         </Button>
 
@@ -138,7 +139,7 @@ export default function FieldLeadPage() {
       <StickyActionBar aboveTab={false}>
         {nextProperty ? (
           <Button fullWidth size="lg" onClick={goNextWithNavi}>
-            {step + 2}번 매물 네비 시작하기
+            {step + 2}번 매물 {visitCanNavigate(nextProperty)?"네비 시작하기":"보기"}
           </Button>
         ) : (
           <Button
