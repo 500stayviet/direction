@@ -155,7 +155,8 @@ test("대화 일시정지·재생·완료와 마이크 자동 전송은 같은 �
   await expect(play).toHaveCSS("background-color","rgb(21, 128, 61)");
   await play.click();await expect(stop).toBeVisible();
   await expect(stop).toHaveCSS("background-color","rgb(220, 38, 38)");
-  expect(await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.length)).toBe(beforePause);
+  expect(await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.length)).toBe(beforePause+1);
+  await expect(page.locator("[data-agenda-mic-meter]")).toBeVisible();
   // 첫 안내를 마치면 1번 보기를 읽고 있는 상태. 앱 스피커에서 들린 동일 번호는 무시한다.
   await page.evaluate(()=>{const w=window as unknown as {finishAgendaSpeech:()=>void};w.finishAgendaSpeech();w.finishAgendaSpeech();});
   const first=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.at(-1));
@@ -181,7 +182,7 @@ test("대화 일시정지·재생·완료와 마이크 자동 전송은 같은 �
   await page.evaluate(()=>{const w=window as unknown as {finishAgendaSpeech:()=>void};for(let i=0;i<10;i++)w.finishAgendaSpeech();});
   const menu=await page.evaluate(()=> (window as unknown as {agendaSpoken:string[]}).agendaSpoken.join(" "));
   expect(menu).toContain("6번, 기타일정");
-  await expect(stop).toHaveCount(0);await expect(play).toHaveCount(0);
+  await expect(stop).toBeVisible();await expect(play).toHaveCount(0);
   await page.getByRole("button",{name:"직접입력",exact:true}).click();
   await expect(page.getByRole("button",{name:"마이크 입력",exact:true})).toBeVisible();
   await expect(page.getByPlaceholder("메시지 입력")).toBeEnabled();
@@ -204,6 +205,13 @@ test("대화 일시정지·재생·완료와 마이크 자동 전송은 같은 �
   await page.getByRole("button",{name:"대화로 입력"}).click();
   await expect(page.getByRole("button",{name:"6. 기타일정"})).toBeVisible();
   await expect(page.getByText("3번 선택",{exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"6. 기타일정"}).click();
+  await expect(page.getByText(/한 번에 말씀하시거나 순서대로/)).toBeVisible();
+  await stop.click();await play.click();
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("어떤 일정 업무명");});
+  await expect(page.getByText("어떤 일정 업무명",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("업무내용을 말씀해 주세요. 없으면 건너뛰어도 됩니다.",{exact:true})).toHaveCount(0);
+  await expect(stop).toBeVisible();
 
  }finally{await purgeE2eUser(userId);}
 });

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {agendaVoiceCommand,agendaVoiceMenu,agendaSpeechChunks,isAgendaSpeechEcho,createAgendaSpeechPlayback,createAgendaVoiceSession,EMPTY_AGENDA_VOICE,type AgendaRecognition,type AgendaVoiceState} from "./agendaVoiceSession";
+import {agendaVoiceCommand,agendaVoiceMenu,agendaSpeechChunks,isAgendaSpeechEcho,isAgendaInstructionEcho,createAgendaSpeechPlayback,createAgendaVoiceSession,EMPTY_AGENDA_VOICE,type AgendaRecognition,type AgendaVoiceState} from "./agendaVoiceSession";
 import {resolveAgendaKind} from "./scheduleAgenda";
 
 function fixture(permitted=true){
@@ -14,8 +14,8 @@ function fixture(permitted=true){
   speak:(text,done,chunk)=>{const s={text,done,chunk,cancelled:false,paused:false,resumes:0};spoken.push(s);chunk(agendaSpeechChunks(text)[0]);return {cancel:()=>{s.cancelled=true;},pause:()=>{s.paused=true;},resume:()=>{s.paused=false;s.resumes++;}};},
   schedule:(fn,ms)=>{const t={fn,ms,cancelled:false};tasks.push(t);return()=>{t.cancelled=true;};}
  });
- function tick(){const t=tasks.filter(x=>!x.cancelled).sort((a,b)=>a.ms-b.ms)[0];if(t){t.cancelled=true;t.fn();}}
- function result(r:AgendaRecognition,text:string){r.onresult?.({results:[Object.assign([{transcript:text}],{isFinal:true})]});}
+ function tick(){const t=tasks.filter(x=>!x.cancelled&&x.ms<5000).sort((a,b)=>a.ms-b.ms)[0];if(t){t.cancelled=true;t.fn();}}
+ function result(r:AgendaRecognition,text:string,final=true){r.onresult?.({results:[Object.assign([{transcript:text}],{isFinal:final})]});}
  return {advance:(ms:number)=>{now+=ms;},session,transcript,spoken,recognitions,tick,result,get state(){return state;},get aborts(){return aborts;},permit:()=>{permitted=true;}};
 }
 
@@ -35,7 +35,7 @@ test("낭독 중 연속 인식, 자기 읽기 제외, 다른 번호는 즉시 �
  f.result(r,"1번");assert.deepEqual(f.transcript,[]);
  f.result(r,"3번");assert.deepEqual(f.transcript,["3번"]);assert.equal(f.spoken[0].cancelled,true);assert.equal(f.state.listening,true);
  f.result(r,"3번");assert.deepEqual(f.transcript,["3번"]);
- f.session.speak("날짜와 시간");f.result(r,"다음주 금요일 오후 3시");assert.equal(f.transcript.at(-1),"다음주 금요일 오후 3시");assert.equal(f.recognitions.length,1);
+ f.session.speak("날짜와 시간");f.tick();f.result(r,"늦은 이전 답변");assert.deepEqual(f.transcript,["3번"]);f.result(f.recognitions.at(-1)!,"다음주 금요일 오후 3시");assert.equal(f.transcript.at(-1),"다음주 금요일 오후 3시");assert.equal(f.recognitions.length,2);
 });
 test("다시·뒤로 명령과 저장 안내 자기음성 차단",()=>{
  assert.equal(agendaVoiceCommand("다시 말할게."),"back");assert.equal(agendaVoiceCommand("뒤로 가"),"back");assert.equal(agendaVoiceCommand("처음부터"),"restart");
@@ -46,7 +46,7 @@ test("다시·뒤로 명령과 저장 안내 자기음성 차단",()=>{
  const f=fixture();f.session.enter("보기");f.tick();const r=f.recognitions[0];
  f.session.setBusy(true);f.result(r,"잘못된 답변");assert.deepEqual(f.transcript,[]);
  f.result(r,"뒤로");assert.deepEqual(f.transcript,["뒤로"]);
- f.session.setBusy(false);f.session.speak("다음 질문");f.result(r,"다시");assert.equal(f.transcript.at(-1),"다시");
+ f.session.setBusy(false);f.session.speak("다음 질문");f.tick();f.result(f.recognitions.at(-1)!,"다시");assert.equal(f.transcript.at(-1),"다시");
 });
 test("마이크 끄기와 이탈에서 이전 작업 무효화",()=>{
  const f=fixture();f.session.enter("보기");f.tick();const old=f.spoken[0];const r=f.recognitions[0];
@@ -92,19 +92,24 @@ test("읽기 정지 후 동일 질문은 시간 경과에도 차단하고 실제
  const r=f.recognitions[0];f.session.stopReading();f.advance(30000);
  f.result(r,"날짜와 시간을 말씀해 주세요.");assert.deepEqual(f.transcript,[]);
  f.result(r,"내일 오후 두 시");assert.deepEqual(f.transcript,["내일 오후 두 시"]);
- f.session.speak("고객명을 말씀해 주세요.");f.result(r,"직접입력");
+ f.session.speak("고객명을 말씀해 주세요.");f.tick();f.result(f.recognitions.at(-1)!,"직접입력");
  assert.equal(f.transcript.at(-1),"직접입력");assert.equal(f.state.enabled,true);
 });
 
-test("낭독 일시정지·재생은 기존 낭독과 마이크를 유지하고 응답 시 폐기",()=>{
- const f=fixture();f.session.enter("날짜를 말씀해 주세요. 예를 들면, 내일.");f.tick();
- const current=f.spoken[0],r=f.recognitions[0];
- f.session.pauseReading();assert.equal(f.state.paused,true);assert.equal(f.state.reading,false);assert.equal(current.paused,true);assert.equal(f.state.listening,true);
- f.advance(120000);f.session.resumeReading();assert.equal(f.state.reading,true);assert.equal(f.state.paused,false);assert.equal(current.resumes,1);assert.equal(f.spoken.length,1);
- f.result(r,"일시정지");assert.equal(f.state.paused,true);assert.deepEqual(f.transcript,[]);
- f.result(r,"재생");assert.equal(f.state.reading,true);assert.equal(current.resumes,2);
- f.session.pauseReading();f.result(r,"모레 오후 세 시");assert.equal(current.cancelled,true);assert.equal(f.state.paused,false);assert.deepEqual(f.transcript,["모레 오후 세 시"]);
- current.done();f.session.speak("업무내용을 말씀해 주세요.");f.spoken[1].done();assert.equal(f.state.reading,false);assert.equal(f.state.paused,false);
+test("낭독 종료 뒤에도 일시정지/재생 가능, 재생은 현재 질문 처음부터 읽는다",()=>{
+ const f=fixture();const prompt="날짜를 말씀해 주세요. 예를 들면, 내일.";
+ f.session.enter(prompt);f.tick();
+ const original=f.spoken[0],oldRecognition=f.recognitions[0];
+ original.done();assert.equal(f.state.reading,false);assert.equal(f.state.paused,false);
+ f.session.pauseReading();assert.equal(f.state.paused,true);assert.equal(f.state.enabled,true);
+ f.tick();f.result(oldRecognition,"의도하지 않은 답변");assert.deepEqual(f.transcript,[]);
+ f.session.resumeReading();assert.equal(f.state.reading,true);assert.equal(f.state.paused,false);assert.equal(f.spoken.length,2);assert.equal(f.spoken[1].text,prompt);
+ f.tick();const replayRecognition=f.recognitions.at(-1)!;
+ f.result(replayRecognition,"일시정지");assert.equal(f.state.paused,true);assert.deepEqual(f.transcript,[]);
+ f.tick();f.result(f.recognitions.at(-1)!,"재생");assert.equal(f.state.reading,true);assert.equal(f.spoken.length,3);assert.equal(f.spoken[2].text,prompt);
+ f.tick();f.session.pauseReading();f.tick();f.result(f.recognitions.at(-1)!,"모레 오후 세 시");
+ assert.equal(f.spoken[2].cancelled,true);assert.equal(f.state.paused,false);assert.deepEqual(f.transcript,["모레 오후 세 시"]);
+ f.session.speak("업무내용을 말씀해 주세요.");f.spoken[3].done();assert.equal(f.state.reading,false);assert.equal(f.state.paused,false);
 });
 test("중단 이후 화면 이탈 또는 새 질문에서 과거 재생 금지",()=>{
  const f=fixture();f.session.enter("첫 질문");f.tick();f.session.pauseReading();
@@ -132,4 +137,36 @@ test("native 미지원 어댑터는 중단된 문장만 재생하고 취소된 �
  assert.deepEqual(f.played,["첫 문장.","둘째 문장.","둘째 문장."]);
  f.finish();f.finish();assert.equal(f.ended,1);
  const g=playbackFixture(false);g.player.pause();g.player.cancel();g.player.resume();assert.deepEqual(g.played,["첫 문장."]);
+});
+
+test("사용자 화면의 혼합 안내 '어떤 일정 업무명'은 재생 전/후에도 제출하지 않는다",()=>{
+ const menu=agendaVoiceMenu("어떤 일정을 등록할까요? 번호를 선택해 주세요.");
+ const prompt="업무명, 업무내용, 날짜와 시간을 한 번에 말씀하시거나 순서대로 입력해 주세요. 예를 들면, 은행 방문, 대출 서류 제출, 내일 오후 두 시.";
+ assert.equal(isAgendaInstructionEcho("어떤 일정 업무명",[menu,prompt]),true);
+ assert.equal(isAgendaInstructionEcho("내일 오후 두 시",[menu,prompt]),false);
+ const f=fixture();f.session.enter(menu);f.tick();f.session.speak(prompt);f.tick();
+ const old=f.recognitions.at(-1)!;f.session.pauseReading();f.tick();f.session.resumeReading();f.tick();
+ f.result(old,"어떤 일정 업무명");f.result(f.recognitions.at(-1)!,"어떤 일정 업무명");assert.deepEqual(f.transcript,[]);assert.equal(f.state.reading,true);
+ f.advance(20000);f.spoken.at(-1)!.done();f.advance(2000);f.result(f.recognitions.at(-1)!,"은행 방문");assert.deepEqual(f.transcript,["은행 방문"]);
+});
+test("자체 음성이 아닌 중간 후보는 안내 즉시 중단, 확정 답변만 1회 제출",()=>{
+ const f=fixture();f.session.enter("업무명을 말씀해 주세요. 예를 들면, 은행 방문.");f.tick();
+ const r=f.recognitions.at(-1)!;assert.equal(r.interimResults,true);
+ f.result(r,"업무명을",false);assert.equal(f.state.reading,true);
+ f.result(r,"서류 제출",false);assert.equal(f.state.reading,false);assert.equal(f.spoken[0].cancelled,true);assert.deepEqual(f.transcript,[]);assert.equal(f.state.listening,true);
+ f.result(r,"서류 제출",true);assert.deepEqual(f.transcript,["서류 제출"]);f.result(r,"서류 제출",true);assert.deepEqual(f.transcript,["서류 제출"]);
+});
+test("실제 낭독 예시의 지연 결과는 막고 잔향 이후 같은 예시 실제 답변은 허용",()=>{
+ const f=fixture();const prompt="시간을 말씀해 주세요. 예를 들면, 내일 오후 두 시.";
+ f.session.enter(prompt);f.tick();const r=f.recognitions.at(-1)!;
+ // 첫 질문만 실제로 낭독했으므로 아직 읽지 않은 예시는 실제 답변으로 사용할 수 있다.
+ f.spoken[0].chunk("예를 들면, 내일 오후 두 시.");
+ r.onspeechstart?.();f.spoken[0].done();f.advance(5000);
+ f.result(r,"내일 오후 두 시");assert.deepEqual(f.transcript,[]);
+ r.onspeechstart?.();f.result(r,"내일 오후 두 시");assert.deepEqual(f.transcript,["내일 오후 두 시"]);
+});
+test("음량 분석 스트림 경합 가능성이 있으면 측정만 끄고 인식 재시도",()=>{
+ const f=fixture();f.session.enter("업무명을 말씀해 주세요.");f.tick();assert.equal(f.state.meterAllowed,true);
+ f.recognitions[0].onerror?.({error:"audio-capture"});assert.equal(f.state.meterAllowed,false);assert.equal(f.state.enabled,true);
+ f.tick();assert.equal(f.recognitions.length,2);assert.equal(f.state.meterAllowed,false);assert.equal(f.state.listening,true);
 });
