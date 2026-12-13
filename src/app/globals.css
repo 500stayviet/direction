@@ -844,3 +844,10 @@ main {
   opacity: 0;
   visibility: hidden;
 }
+
+/* 일정 대화 전용 음성 피드백 */
+.agenda-listening-dots { display:inline-block; width:1.1em; text-align:left; overflow:hidden; vertical-align:bottom; animation:agenda-dots 1.5s steps(1,end) infinite; }
+@keyframes agenda-dots { 0% { clip-path:inset(0 70% 0 0); } 33% { clip-path:inset(0 35% 0 0); } 66% { clip-path:inset(0 0 0 0); } }
+.agenda-speaker::after { content:""; position:absolute; inset:3px; border:2px solid currentColor; border-radius:50%; pointer-events:none; animation:agenda-wave 1.4s ease-out infinite; }
+@keyframes agenda-wave { from { transform:scale(.8); opacity:.65; } to { transform:scale(1.45); opacity:0; } }
+@media (prefers-reduced-motion:reduce) { .agenda-listening-dots,.agenda-speaker::after { animation:none; } }

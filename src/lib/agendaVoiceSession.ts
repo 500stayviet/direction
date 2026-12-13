@@ -3,8 +3,9 @@ import {SCHEDULE_KINDS,SCHEDULE_LABEL} from "./scheduleAgenda";
 export function agendaVoiceMenu(question:string):string {
  return question+" "+SCHEDULE_KINDS.map((kind,i)=>`${i+1}번, ${SCHEDULE_LABEL[kind]}.`).join(" ")+" 원하는 번호를 말씀해 주세요.";
 }
-export function agendaVoiceCommand(text:string):"back"|"restart"|"cancel"|null {
+export function agendaVoiceCommand(text:string):"back"|"restart"|"cancel"|"direct"|null {
  const v=text.trim().replace(/[.,!?。！？]/g,"").replace(/\s+/g,"");
+ if(/^(?:직접입력|직접입력으로변경|키보드입력)$/.test(v))return "direct";
  if(/^(?:취소(?:해(?:줘|주세요))?|(?:작업|일정|등록|작성)취소(?:해(?:줘|주세요))?|그만(?:할게|해줘)?|저장(?:안해|안할게|하지마|하지마세요))$/.test(v))return "cancel";
  if(/^(?:처음부터|처음으로|처음부터다시|일정다시시작|다시시작)$/.test(v))return "restart";
  if(/^(?:다시|뒤로|뒤로가|뒤로가기|뒤로가줘|이전|이전질문|이전단계|이전으로|다시입력|다시말할게|다시말할래|다시할게|잘못말했어|잘못말했어요)$/.test(v))return "back";
@@ -55,11 +56,12 @@ type Env={
 export function createAgendaVoiceSession(env:Env){
  let state={...EMPTY_AGENDA_VOICE},awaiting=false,visible=true,busy=false,opening:string|null=null;
  let rec:AgendaRecognition|null=null,stopTimer:(()=>void)|null=null,stopTts:(()=>void)|null=null,watchdog:(()=>void)|null=null,version=0,retries=0;
+ let previousPrompts:string[]=[];let lastSpeechEnd=0;
  let currentChunk="",fullPrompt="",fullUntil=0,recent:{text:string;until:number}[]=[],spokenChunks:string[]=[];
  const now=env.now??Date.now;
  const set=(patch:Partial<AgendaVoiceState>)=>{state={...state,...patch};env.onState(state);};
  const clearTimer=()=>{stopTimer?.();stopTimer=null;};
- const remember=()=>{recent=recent.filter(p=>p.until>now());if(currentChunk)recent.push({text:currentChunk,until:now()+1800});currentChunk="";fullUntil=now()+1800;};
+ const remember=()=>{recent=recent.filter(p=>p.until>now());if(currentChunk)recent.push({text:currentChunk,until:now()+10000});currentChunk="";fullUntil=now()+10000;lastSpeechEnd=now();};
  const stopRecognition=()=>{clearTimer();const current=rec;rec=null;if(current){try{current.abort();}catch{/* 이미 종료 */}}if(state.listening)set({listening:false});};
  const cancelSpeech=()=>{
   version++;watchdog?.();watchdog=null;const stop=stopTts;stopTts=null;remember();
@@ -85,7 +87,9 @@ export function createAgendaVoiceSession(env:Env){
      if(e.resultIndex!==undefined)lastFinal=i;
      const text=result?.[0]?.transcript?.trim();if(!text)continue;
      const echoChunks=[currentChunk,...(state.reading||fullUntil>now()?spokenChunks:[]),...recent.filter(p=>p.until>now()).map(p=>p.text)];
-     if(isAgendaSpeechEcho(text,echoChunks,state.reading||fullUntil>now()?fullPrompt:""))continue;
+     const normalized=normalizeSpeech(text);
+     if(normalized===normalizeSpeech(fullPrompt)||previousPrompts.some(p=>normalizeSpeech(p)===normalized&&normalized.length>=5)||spokenChunks.some(p=>normalizeSpeech(p)===normalized&&normalized.length>=5))continue;
+     if((state.reading||normalized.length>=5||now()-lastSpeechEnd<1800)&&isAgendaSpeechEcho(text,echoChunks,state.reading||fullUntil>now()?fullPrompt:""))continue;
      if((!awaiting||busy)&&!agendaVoiceCommand(text))continue;
      if(agendaVoiceCommand(text)){answers.length=0;answers.push(text);break;}
      answers.push(text);
@@ -110,7 +114,7 @@ export function createAgendaVoiceSession(env:Env){
   if(!state.active)return;
   queue();
   if(!state.output||!visible)return;
-  const token=++version;fullPrompt=text;spokenChunks=[];set({reading:true});
+  const token=++version;previousPrompts=[...previousPrompts,fullPrompt,...spokenChunks].filter(Boolean).slice(-30);fullPrompt=text;spokenChunks=[];set({reading:true});
   const chunk=(value:string)=>{if(version!==token)return;remember();currentChunk=value;spokenChunks.push(value);};
   const done=()=>{if(version!==token)return;version++;watchdog?.();watchdog=null;stopTts=null;remember();set({reading:false});queue();};
   try{
@@ -126,7 +130,7 @@ export function createAgendaVoiceSession(env:Env){
   set({active:true,enabled:permitted,consent:supported&&!permitted,error:supported?"":"이 기기는 음성 입력을 지원하지 않습니다. 키보드로 입력해 주세요."});
   if(!state.consent){opening=null;speak(prompt);}
  }
- function leave(){awaiting=false;stopRecognition();cancelSpeech();opening=null;currentChunk="";recent=[];spokenChunks=[];fullPrompt="";fullUntil=0;set({active:false,enabled:false,consent:false,error:""});}
+ function leave(){awaiting=false;stopRecognition();cancelSpeech();opening=null;currentChunk="";recent=[];spokenChunks=[];previousPrompts=[];fullPrompt="";fullUntil=0;set({active:false,enabled:false,consent:false,error:""});}
  function stopReading(){cancelSpeech();queue();}
  function allow(){if(!state.active)return;retries=0;set({enabled:true,consent:false,error:""});const prompt=opening;opening=null;if(prompt)speak(prompt);else{awaiting=true;stopReading();}}
  function deny(){stopRecognition();set({enabled:false,consent:false});const prompt=opening;opening=null;if(prompt)speak(prompt);}

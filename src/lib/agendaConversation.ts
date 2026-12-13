@@ -1,4 +1,4 @@
-import {agendaHasAddress,agendaHasCustomer,agendaHasJointBrokerage,applyAgendaAnswer,cleanJointBrokerageName,looksLikeAgendaAddress,parseAgendaText,parseJointBrokerage,sanitizeAgendaPatch,validDate,validTime,type AgendaDraft,type AgendaMissingField} from "./scheduleAgenda";
+import {agendaHasUnclearTime,agendaHasAddress,agendaHasCustomer,agendaHasJointBrokerage,applyAgendaAnswer,cleanJointBrokerageName,looksLikeAgendaAddress,parseAgendaText,parseJointBrokerage,sanitizeAgendaPatch,validDate,validTime,type AgendaDraft,type AgendaMissingField} from "./scheduleAgenda";
 import {SCHEDULE_AI_INPUT_MAX} from "./scheduleAiPolicy";
 
 export type ConversationField=AgendaMissingField|"joint"|"jointName"|"notes"|"extra";
@@ -24,11 +24,11 @@ export function requiredConversationFields(d:AgendaDraft):AgendaMissingField[]{
  return fields;
 }
 export function nextConversationField(d:AgendaDraft,s:AgendaConversation):ConversationField|null{
- const field=requiredConversationFields(d).find(f=>!s.pending.some(p=>p.field===f));
+ const field=requiredConversationFields(d)[0];
  if(field)return field;
  if(agendaHasJointBrokerage(d.kind)&&!s.jointAnswered)return "joint";
  if(agendaHasJointBrokerage(d.kind)&&d.jointBrokerage&&!s.jointNameAnswered&&!cleanJointBrokerageName(d.jointBrokerageName))return "jointName";
- if(d.kind==="other"&&!s.notesAnswered)return "notes";
+ if(!s.notesAnswered)return "notes";
  return null;
 }
 export function conversationQuestion(d:AgendaDraft,s:AgendaConversation):string{
@@ -46,6 +46,19 @@ export function conversationQuestion(d:AgendaDraft,s:AgendaConversation):string{
   case "notes":return "일정 내용을 말씀해 주세요. 없으면 건너뛰어도 됩니다.";
   default:return "";
  }
+}
+export function agendaQuestionExample(question:string):string {
+ if(question.includes("등록하시겠습니까"))return "";
+ if(question.includes("날짜와 시간"))return "이번 주 토요일 오후 두 시";
+ if(question.includes("날짜"))return "돌아오는 토요일, 다음 달 3일";
+ if(question.includes("시간"))return "오전 열 시, 오후 세 시 반";
+ if(question.includes("고객명 또는"))return "김민수 고객, 성내동 현대아파트";
+ if(question.includes("고객명"))return "김민수 고객";
+ if(question.includes("주소"))return "성내동 123";
+ if(question.includes("업무명"))return "은행 업무";
+ if(question.includes("상호"))return "성내공인중개사";
+ if(question.includes("일정 내용"))return "서류 준비, 건너뛰기";
+ return "";
 }
 export function collectAgendaAnswer(d:AgendaDraft,s:AgendaConversation,raw:string):{draft:AgendaDraft;session:AgendaConversation}{
  const text=raw.trim(),field=nextConversationField(d,s);
@@ -76,6 +89,8 @@ export function collectAgendaAnswer(d:AgendaDraft,s:AgendaConversation,raw:strin
  if(field==="endTime"){const time=parseAgendaText(text).time;if(skip.test(text)||time&&time>d.time)return {draft:{...d,endTime:time??""},session:s};return {draft:d,session:s};}
  if(skip.test(text)||filler.test(text))return {draft:d,session:s};
  // 확인 후 명시적으로 수정하는 항목만 교체한다. 명확하지 않으면 원문을 정리하거나 다시 묻는다.
+ const noteCorrection=field===null?text.match(/^(?:메모|내용)(?:를|는|은)?\s+(.+)$/):null;
+ if(noteCorrection)return {draft:{...d,notes:noteCorrection[1]},session:s};
  const agencyCorrection=field===null&&agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?text.match(/^(?:부동산\s*)?상호(?:를|는|은)?\s+(.+)$/):null;
  if(agencyCorrection)return {draft:{...d,jointBrokerageName:cleanJointBrokerageName(agencyCorrection[1])},session:{...s,jointNameAnswered:true}};
  const nameCorrection=field===null&&agendaHasCustomer(d.kind)?text.match(/^(?:고객명|고객 이름)(?:을|은|는)?\s*([가-힣]{2,8}?)(?:으로|로)?(?:\s*변경|\s*수정|\s*해줘)?[.!]?$/)??text.match(/^([가-힣]{2,8})\s*고객(?:님)?[.!]?$/):null;
@@ -94,17 +109,23 @@ export function collectAgendaAnswer(d:AgendaDraft,s:AgendaConversation,raw:strin
  if(agendaHasCustomer(d.kind)&&looksLikeAgendaAddress(text)&&next.location!==d.location&&/\s[가-힣]{2,4}(?:\s*고객(?:님)?)?[.!]?$/.test(text)&&!/(?:동|리|로|길|구|시|군|역|빌라|아파트|오피스텔|주택|상가|사무실|건물|호)[.!]?$/.test(text)){
   next.location=d.location;ambiguous=true;
  }
- // 정오/오전오후 모호 시간은 AI 추정 대신 다시 확인한다.
- const ambiguousTime=!rules.time&&/\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?/.test(text)&&!/(오전|오후)/.test(text);
- const nextSession={...s,jointAnswered:s.jointAnswered||joint!==undefined,jointNameAnswered:joint===false?false:s.jointNameAnswered,notesAnswered:s.notesAnswered||(d.kind==="other"&&next.notes!==d.notes&&!ambiguous)};
- if(ambiguous){
-  next.notes=d.notes; // 원문은 임시 큐에만 보관하고 최종 정리에서 처리
-  const stillMissing=requiredConversationFields(next);
-  const plausible=field==="date"?/(?:다음|이번)\s*(?:주|달|월)|주말|요일|\d{1,2}\s*일/.test(text):field==="time"?/(?:아침|저녁|점심|오전|오후|시|분)/.test(text)&&!ambiguousTime:true;
-  const pendingField:ConversationField=field&&field!=="joint"&&stillMissing.includes(field as AgendaMissingField)&&plausible?field:"extra";
-  if(field==="time"&&ambiguousTime)return {draft:next,session:nextSession};
-  return {draft:next,session:{...nextSession,pending:[...s.pending,{field:pendingField,text}]}};
+ // 날짜/시간 질문은 불확실한 표현을 메모나 다른 필드로 넘기지 않는다.
+ const nextSession={...s,jointAnswered:s.jointAnswered||joint!==undefined,jointNameAnswered:joint===false?false:s.jointNameAnswered,notesAnswered:s.notesAnswered};
+ if(field==="date"||field==="time"){
+  if(!rules.date&&!rules.time||agendaHasUnclearTime(text)){
+   return {draft:{...d,...(rules.date?{date:rules.date}:{})},session:s};
+  }
+  if(ambiguous){if(rules.date||rules.time)return {draft:{...d,...rules,notes:[d.notes,text].filter(Boolean).join("\n")},session:s};}
  }
+ // 복합 주소/고객은 명확한 주소와 마지막 고객명만 분리한다.
+ if(ambiguous&&(field==="customer"||field==="subject"||field==="address")){
+  const combined=text.match(/^(.+(?:아파트|빌라|오피스텔|동|\d호))\s+([가-힣]{2,8})(?:\s*고객(?:님)?)?$/);
+  if(combined&&agendaHasCustomer(d.kind))return {draft:{...next,location:combined[1],guestName:combined[2],notes:d.notes},session:nextSession};
+  if(field==="subject"||field==="address")return {draft:{...next,location:text,notes:d.notes},session:nextSession};
+  if(field==="customer")return {draft:{...next,guestName:text,notes:d.notes},session:nextSession};
+ }
+ if(ambiguous){next.notes=[d.notes,text].filter(Boolean).join("\n");}
+
  return {draft:next,session:nextSession};
 }
 const LABEL:Record<ConversationField,string>={title:"업무명",date:"날짜",time:"시간",endTime:"종료시간",customer:"고객명",subject:"고객명 또는 주소",address:"주소",joint:"공동중개",jointName:"부동산 상호",notes:"내용",extra:"추가 내용"};

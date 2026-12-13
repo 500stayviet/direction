@@ -179,3 +179,21 @@ test("공동중개 상호는 선택값이고 기존 일정 및 해제 상태 표
  assert.equal(agendaJointBrokerageLabel({jointBrokerage:false,jointBrokerageName:"천호공인중개사"}),"");
  assert.equal(cleanJointBrokerageName("가".repeat(110)).length,100);
 });
+
+test("한국시간 연말, 상대 주/월 및 한글 시각",()=>{
+ const now=new Date("2026-12-30T16:00:00Z");
+ assert.deepEqual(parseAgendaText("이번 주 토요일 오후 두 시",now),{date:"2027-01-02",time:"14:00"});
+ assert.deepEqual(parseAgendaText("다다음 주 월요일 오전 열 시",now),{date:"2027-01-11",time:"10:00"});
+ assert.deepEqual(parseAgendaText("돌아오는 토요일 오후 세 시 반",now),{date:"2027-01-02",time:"15:30"});
+ assert.equal(parseAgendaText("다가오는 월요일",now).date,"2027-01-04");
+ assert.equal(parseAgendaText("다음 달 3일",now).date,"2027-01-03");
+ assert.equal(parseAgendaText("다음 달 32일",now).date,undefined);
+ assert.equal(parseAgendaText("오는 토요일 두 시",now).time,undefined);
+});
+
+import {scheduleAiInput} from "./scheduleAiPolicy";
+test("기타 일정의 제목/내용 합계 200자 및 종류 제한",()=>{
+ assert.ok(scheduleAiInput("other","가".repeat(100),"나".repeat(100)));
+ assert.equal(scheduleAiInput("other","가".repeat(100),"나".repeat(101)),null);
+ for(const kind of ["visit","contract","balance","moveIn","outing"])assert.equal(scheduleAiInput(kind,"제목","내용"),null);
+});

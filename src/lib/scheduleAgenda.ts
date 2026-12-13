@@ -140,19 +140,29 @@ export function shouldShowDailyAgenda(now:Date, dismissedDay:string|null, closed
   return hour>=9&&dismissedDay!==day&&closedDay!==day&&items.some(s=>s.visitDate===day&&!isScheduleEnded(s,now));
 }
 
-/** 명확한 날짜/시간만 규칙 해석. 애매한 2시 등은 추정하지 않는다. */
+const DATE_WORD=/(?:\d{4}-\d{2}-\d{2}|(?:(?:\d{4})년\s*)?\d{1,2}월\s*\d{1,2}일|다음\s*달\s*\d{1,2}일|(?:(?:다다음|다음|이번)\s*주|돌아\s*오는|다가\s*오는|오는)\s*[월화수목금토일]요일|[월화수목금토일]요일|오늘|내일|모레)/g;
+const HOUR_WORD="(?:[0-9]{1,2}|열\\s*[한두]|열|한|두|세|네|다섯|여섯|일곱|여덟|아홉)";
+const TIME_WORD=new RegExp("(?:오전|오후)\\s*"+HOUR_WORD+"(?:\\s*시|:)(?:\\s*(?:반|[0-9]{1,2}\\s*분?))?|\\b(?:[01]?\\d|2[0-3]):[0-5]\\d\\b|"+HOUR_WORD+"\\s*시(?:\\s*(?:반|\\d{1,2}분))?","g");
+const hourNumber=(v:string)=>/^\d+$/.test(v)?Number(v):["","한","두","세","네","다섯","여섯","일곱","여덟","아홉","열","열한","열두"].indexOf(v.replace(/\s/g,""));
+/** 한국시간 기준. 주는 월요일 시작, '오는' 요일은 오늘을 포함한 가장 가까운 요일. */
 export function parseAgendaText(text:string, now=new Date()):Partial<AgendaDraft> {
-  const today=scheduleDate(now), result:Partial<AgendaDraft>={};
-  const iso=text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
-  const korean=text.match(/(?:(\d{4})년\s*)?(\d{1,2})월\s*(\d{1,2})일/);
-  const date=iso?.[1]??(korean?`${korean[1]??today.slice(0,4)}-${korean[2].padStart(2,"0")}-${korean[3].padStart(2,"0")}`:text.includes("모레")?addAgendaDays(today,2):text.includes("내일")?addAgendaDays(today,1):text.includes("오늘")?today:"");
-  if(validDate(date))result.date=date;
-  const tm=text.match(/(오전|오후)\s*(\d{1,2})(?:시|:)(?:\s*(\d{1,2})분?)?/);
-  const hhmm=text.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/);
-  if(tm&&Number(tm[2])>=1&&Number(tm[2])<=12) {const h=Number(tm[2])%12+(tm[1]==="오후"?12:0);const v=`${String(h).padStart(2,"0")}:${(tm[3]??"0").padStart(2,"0")}`;if(validTime(v))result.time=v;}
-  else if(hhmm){const [h,m]=hhmm[0].split(":");result.time=h.padStart(2,"0")+":"+m;}
-  return result;
+ const today=scheduleDate(now),result:Partial<AgendaDraft>={};
+ const iso=text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+ const korean=text.match(/(?:(\d{4})년\s*)?(\d{1,2})월\s*(\d{1,2})일/);
+ const nextMonth=text.match(/다음\s*달\s*(\d{1,2})일/);
+ const weekday=text.match(/(?:(다다음|다음|이번)\s*주|(돌아\s*오는|다가\s*오는|오는))?\s*([월화수목금토일])요일/);
+ let date=iso?.[1]??(korean?`${korean[1]??today.slice(0,4)}-${korean[2].padStart(2,"0")}-${korean[3].padStart(2,"0")}`:"");
+ if(!date&&nextMonth){const month=new Date(today+"T00:00:00Z");month.setUTCDate(1);month.setUTCMonth(month.getUTCMonth()+1);date=month.toISOString().slice(0,7)+"-"+nextMonth[1].padStart(2,"0");}
+ if(!date&&weekday){const current=(new Date(today+"T00:00:00Z").getUTCDay()+6)%7,target="월화수목금토일".indexOf(weekday[3]);const week=weekday[1];date=addAgendaDays(today,week?target-current+({이번:0,다음:7,다다음:14}[week]??0):(target-current+7)%7);}
+ if(!date)date=text.includes("모레")?addAgendaDays(today,2):text.includes("내일")?addAgendaDays(today,1):text.includes("오늘")?today:"";
+ if(validDate(date))result.date=date;
+ const tm=text.match(new RegExp("(오전|오후)\\s*("+HOUR_WORD+")(?:\\s*시|:)(?:\\s*(반|[0-9]{1,2})\\s*분?)?"));
+ const hhmm=text.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/);
+ if(tm){const h=hourNumber(tm[2]);if(h>=1&&h<=12){const v=String(h%12+(tm[1]==="오후"?12:0)).padStart(2,"0")+":"+String(tm[3]==="반"?30:Number(tm[3]??0)).padStart(2,"0");if(validTime(v))result.time=v;}}
+ else if(hhmm){const [h,m]=hhmm[0].split(":");result.time=h.padStart(2,"0")+":"+m;}
+ return result;
 }
+export function agendaHasUnclearTime(text:string){return new RegExp(HOUR_WORD+"\\s*시").test(text)&&!parseAgendaText(text).time;}
 export function sanitizeAgendaPatch(raw:unknown):Partial<AgendaDraft> {
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return {};
   const p=raw as Record<string,unknown>, out:Partial<AgendaDraft>={};
@@ -172,8 +182,8 @@ export function applyAgendaAnswer(d:AgendaDraft,text:string):{next:AgendaDraft;n
  const joint=agendaHasJointBrokerage(d.kind)?parseJointBrokerage(text):undefined;
  if(joint!==undefined){next.jointBrokerage=joint;if(!joint)next.jointBrokerageName=undefined;}
  const rest=text
-  .replace(/\d{4}-\d{2}-\d{2}|(?:(?:\d{4})년\s*)?\d{1,2}월\s*\d{1,2}일|오늘|내일|모레/g," ")
-  .replace(/(?:오전|오후)\s*\d{1,2}(?:시|:)(?:\s*\d{1,2}분?)?|\d{1,2}:\d{2}|\d{1,2}시(?:\s*\d{1,2}분)?/g," ")
+  .replace(DATE_WORD," ")
+  .replace(TIME_WORD," ")
   .replace(/(?:^|\s)(?:에|로|입니다|요|부터|까지|아니|아니요)(?=\s|$)/g," ")
   .replace(/(?:^|\s)(?:잡아\s*줘|잡아주세요|등록해\s*줘|등록해 주세요|으로\s*해\s*줘|로\s*해\s*줘|해\s*줘|입니다|이에요|예요)[.!]?$/g," ")
   .replace(/\s+/g," ").replace(/^[\s,.;·]+|[\s,.;·]+$/g,"").trim();

@@ -7,16 +7,16 @@ function fixture(permitted=true){
  let state:AgendaVoiceState=EMPTY_AGENDA_VOICE;
  const transcript:string[]=[],spoken:{text:string;done:()=>void;chunk:(text:string)=>void;cancelled:boolean}[]=[],recognitions:AgendaRecognition[]=[];
  const tasks:{fn:()=>void;ms:number;cancelled:boolean}[]=[];
- let aborts=0;
+ let aborts=0;let now=0;
  const session=createAgendaVoiceSession({
-  supportsRecognition:()=>true,permitted:()=>permitted,onState:s=>{state=s;},onTranscript:t=>transcript.push(t),
+  now:()=>now,supportsRecognition:()=>true,permitted:()=>permitted,onState:s=>{state=s;},onTranscript:t=>transcript.push(t),
   recognition:()=>{const r:AgendaRecognition={lang:"",interimResults:true,onresult:null,onerror:null,onend:null,start(){recognitions.push(r);r.onstart?.();},abort(){aborts++;}};return r;},
   speak:(text,done,chunk)=>{const s={text,done,chunk,cancelled:false};spoken.push(s);chunk(agendaSpeechChunks(text)[0]);return()=>{s.cancelled=true;};},
   schedule:(fn,ms)=>{const t={fn,ms,cancelled:false};tasks.push(t);return()=>{t.cancelled=true;};}
  });
  function tick(){const t=tasks.filter(x=>!x.cancelled).sort((a,b)=>a.ms-b.ms)[0];if(t){t.cancelled=true;t.fn();}}
  function result(r:AgendaRecognition,text:string){r.onresult?.({results:[Object.assign([{transcript:text}],{isFinal:true})]});}
- return {session,transcript,spoken,recognitions,tick,result,get state(){return state;},get aborts(){return aborts;},permit:()=>{permitted=true;}};
+ return {advance:(ms:number)=>{now+=ms;},session,transcript,spoken,recognitions,tick,result,get state(){return state;},get aborts(){return aborts;},permit:()=>{permitted=true;}};
 }
 
 test("일정 유형 6개 보기 순서대로 읽고 한글 번호도 인식",()=>{
@@ -85,4 +85,13 @@ test("취소는 낭독 및 AI 처리 중에도 인식하는 명시 제어 명령
  f.session.setBusy(true);const r=f.recognitions[0];f.result(r,"취소");
  assert.deepEqual(f.transcript,["취소"]);assert.equal(f.spoken[0].cancelled,true);
  f.session.leave();f.result(r,"저장");f.tick();assert.deepEqual(f.transcript,["취소"]);assert.equal(f.state.active,false);
+});
+
+test("읽기 정지 후 동일 질문은 시간 경과에도 차단하고 실제 답변/직접입력 허용",()=>{
+ const f=fixture();f.session.enter("날짜와 시간을 말씀해 주세요.");f.tick();
+ const r=f.recognitions[0];f.session.stopReading();f.advance(30000);
+ f.result(r,"날짜와 시간을 말씀해 주세요.");assert.deepEqual(f.transcript,[]);
+ f.result(r,"내일 오후 두 시");assert.deepEqual(f.transcript,["내일 오후 두 시"]);
+ f.session.speak("고객명을 말씀해 주세요.");f.result(r,"직접입력");
+ assert.equal(f.transcript.at(-1),"직접입력");assert.equal(f.state.enabled,true);
 });
