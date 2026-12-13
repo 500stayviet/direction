@@ -102,7 +102,9 @@ describe("계정별 단일 저장소", () => {
     assert.equal(getUnreadEvents("u1"), ev, "참조 유지");
     applyUnreadSnapshot("u1", snap({ a: 1, b: 3, c: 1 })); // 같은 방 추가 증가는 새 사건
     assert.equal(getUnreadEvents("u1").length, 3);
+    const unreadBeforeDismiss = getUnreadSnapshot("u1");
     consumeUnreadEvents("u1", [ev[0].id]);
+    assert.equal(getUnreadSnapshot("u1"), unreadBeforeDismiss, "배너만 닫으면 미읽음 배지와 집계는 그대로");
     assert.deepEqual(getUnreadEvents("u1").map((e) => e.threadId), ["c", "b"]);
     applyUnreadSnapshot("u1", snap({ a: 1 })); // 감소 — 대기 사건은 유지(이미 일어난 일)
     assert.equal(getUnreadEvents("u1").length, 2);

@@ -6,7 +6,8 @@ test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
 });
 
-test("상단 3개 알림: 중간 건 우측 스와이프, 맨 위부터 자동 종료, 읽음과 분리", async ({ browser }) => {
+for (const direction of ["right", "left", "up"] as const) {
+test(`상단 3개 알림: 중간 건 ${direction} 스와이프, 맨 위부터 자동 종료, 읽음과 분리`, async ({ browser }) => {
   const pair = await createTeamPair(browser);
   let ownerId: string | undefined, memberId: string | undefined;
   try {
@@ -65,11 +66,13 @@ test("상단 3개 알림: 중간 건 우측 스와이프, 맨 위부터 자동 �
     const middle = cards.nth(1).getByRole("link");
     const box = await middle.boundingBox();
     expect(box).not.toBeNull();
-    await page.mouse.move(box!.x+30, box!.y+box!.height/2);
+    const x=box!.x+box!.width/2, y=box!.y+box!.height/2;
+    await page.mouse.move(x,y);
     await page.mouse.down();
-    await page.mouse.move(box!.x+140, box!.y+box!.height/2,{ steps: 8 });
+    await page.mouse.move(x+(direction==="right"?110:direction==="left"?-110:0),y+(direction==="up"?-50:0),{ steps: 8 });
     await page.mouse.up();
     await expect(stack.locator(`[data-alert-id="${second}"]`)).toHaveCount(0,{timeout:4000});
+    await expect(page).toHaveURL(/\/properties(?:\?.*)?$/);
     await expect(cards.nth(0)).toHaveAttribute("data-alert-id",first!);
     await expect(cards.nth(1)).toHaveAttribute("data-alert-id",third!);
     await expect(cards).toHaveCount(3);
@@ -94,6 +97,8 @@ test("상단 3개 알림: 중간 건 우측 스와이프, 맨 위부터 자동 �
     await purgeE2eUser(ownerId);
   }
 });
+
+}
 
 test("홈·고객·매물·채팅·네비 전환에서도 화면 최상단 8px에 고정하고 큐를 유지한다", async ({ browser }) => {
   const pair = await createTeamPair(browser);

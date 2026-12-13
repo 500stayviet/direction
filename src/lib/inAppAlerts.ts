@@ -333,19 +333,30 @@ export function pruneHistory(history: ShownHistory, present: ReadonlySet<string>
 }
 
 // ---------------------------------------------------------------------------
-// 제스처 — 탭(이동)과 우측 쓸기(닫기)를 구분한다. 드래그 뒤에는 이동하지 않는다.
+// 제스처 — 탭(이동)과 좌·우·위 쓸기(화면만 닫기)를 구분한다.
 // ---------------------------------------------------------------------------
 
 export type GestureResult = "dismiss" | "tap" | "none";
+export type AlertSwipeDirection = "left" | "right" | "up";
+
+/** 가장 크게 움직인 축으로 방향을 결정한다. 아래로 미는 동작은 닫지 않는다. */
+export function alertSwipeDirection(dx: number, dy: number): AlertSwipeDirection | null {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? "left" : "right";
+  return dy < 0 ? "up" : null;
+}
 
 export function classifyGesture(input: { dy: number; dx?: number; elapsedMs: number }): GestureResult {
   const dy = Number.isFinite(input.dy) ? input.dy : 0;
   const dx = Number.isFinite(input.dx ?? 0) ? (input.dx ?? 0) : 0;
   const elapsed = Math.max(input.elapsedMs, 1);
-  const rightDominant = dx > Math.abs(dy);
-  if (rightDominant && (dx >= SWIPE_DISMISS_PX || (dx > TAP_SLOP_PX && dx / elapsed > SWIPE_VELOCITY))) return "dismiss";
+  const direction = alertSwipeDirection(dx, dy);
+  const distance = direction === "up" ? -dy : Math.abs(dx);
+  // 최상단 카드에서도 느린 위쪽 드래그가 가능하도록 위는 24px로 둔다.
+  const threshold = direction === "up" ? 24 : SWIPE_DISMISS_PX;
+  if (direction && (distance >= threshold || (distance > TAP_SLOP_PX && distance / elapsed > SWIPE_VELOCITY))) return "dismiss";
   if (Math.abs(dy) <= TAP_SLOP_PX && Math.abs(dx) <= TAP_SLOP_PX) return "tap";
-  return "none"; // 왼쪽/세로 드래그 및 짧게 끌다 놓기는 이동·닫기 아님
+  return "none";
 }
 
 /** 알림을 표시하지 않는 화면 — 관리자·로그인·가입 */

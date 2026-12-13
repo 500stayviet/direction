@@ -27,6 +27,9 @@ import {
   buildInAppCandidates,
   canRecordShown,
   classifyGesture,
+  alertSwipeDirection,
+  TAP_SLOP_PX,
+  type AlertSwipeDirection,
   dismissAlert,
   visibleAlerts,
   loadShownHistory,
@@ -45,7 +48,7 @@ import { getTeamAlertsOwner, getTeamAlertsSnapshot, subscribeTeamAlerts } from "
 const EXIT_MS = 240;
 const ENTER_MS = 320;
 
-type Motion = "enter" | "idle" | "exit-up" | "exit-right";
+type Motion = "enter" | "idle" | "exit-up" | "exit-right" | "exit-left";
 type EndReason = "tap" | "close" | "swipe" | "timeout";
 
 function useDocumentVisible(): boolean {
@@ -85,7 +88,7 @@ const alertTone: Record<InAppAlert["kind"], string> = {
   chat: "text-[#2563EB]",
 };
 
-/** 하나의 정확한 링크. 맨 위 5초 종료는 위로, 우측 쓸기/닫기는 해당 카드만.
+/** 하나의 정확한 링크. 맨 위 5초 종료는 위로, 좌·우·위 쓸기/닫기는 해당 카드만.
  * 표시 이력과 미확인 상태는 별개다. 종료 예약은 부모가 가져 화면 전환에도 끊기지 않는다. */
 function AlertCard({
   alert,
@@ -98,14 +101,14 @@ function AlertCard({
 }) {
   const router = useRouter();
   const [motion, setMotion] = useState<Motion>("enter");
-  const [dragX, setDragX] = useState(0);
+  const [drag, setDrag] = useState({ x: 0, y: 0 });
   const [pointerActive, setPointerActive] = useState(false);
-  const startRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const startRef = useRef<{ x: number; y: number; t: number; pointerId: number } | null>(null);
   const gestureRef = useRef<"tap" | "swiped" | null>(null);
   const endingRef = useRef(false);
   const { id, href } = alert;
 
-  const end = useCallback((reason: EndReason) => {
+  const end = useCallback((reason: EndReason, direction?: AlertSwipeDirection) => {
     if (endingRef.current) return;
     endingRef.current = true;
     if (reason === "tap") {
@@ -113,8 +116,8 @@ function AlertCard({
       router.push(href);
       return;
     }
-    setMotion(reason === "timeout" ? "exit-up" : "exit-right");
-    if (reason !== "swipe") setDragX(0);
+    setMotion(reason === "timeout" || direction === "up" ? "exit-up" : direction === "left" ? "exit-left" : "exit-right");
+    if (reason !== "swipe") setDrag({ x: 0, y: 0 });
     onDismiss(id, EXIT_MS);
   }, [href, id, onDismiss, router]);
 
@@ -134,8 +137,8 @@ function AlertCard({
   }, [paused, pointerActive, end]);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-    if (endingRef.current || !e.isPrimary || e.button !== 0) return;
-    startRef.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+    if (endingRef.current || startRef.current || !e.isPrimary || e.button !== 0) return;
+    startRef.current = { x: e.clientX, y: e.clientY, t: Date.now(), pointerId: e.pointerId };
     gestureRef.current = null;
     setPointerActive(true);
     setMotion("idle");
@@ -145,45 +148,61 @@ function AlertCard({
 
   const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     const s = startRef.current;
-    if (!s || endingRef.current) return;
+    if (!s || s.pointerId !== e.pointerId || endingRef.current) return;
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
-    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) gestureRef.current = "swiped";
-    if (dx > 10 && dx > Math.abs(dy)) {
-      if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
-      setDragX(dx);
-    } else setDragX(0);
+    const moved = Math.abs(dx) > TAP_SLOP_PX || Math.abs(dy) > TAP_SLOP_PX;
+    if (moved) gestureRef.current = "swiped";
+    const direction = moved ? alertSwipeDirection(dx, dy) : null;
+    setDrag(direction === "up" ? { x: 0, y: dy } : direction ? { x: dx, y: 0 } : { x: 0, y: 0 });
   };
 
   const onPointerEnd = (e: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
     const s = startRef.current;
-    if (!s) return;
+    if (!s || s.pointerId !== e.pointerId) return;
     startRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     setPointerActive(false);
-    const result = cancelled ? "none" : classifyGesture({ dx: e.clientX - s.x, dy: e.clientY - s.y, elapsedMs: Date.now() - s.t });
-    if (result === "dismiss") {
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    const result = cancelled ? "none" : classifyGesture({ dx, dy, elapsedMs: Date.now() - s.t });
+    const direction = alertSwipeDirection(dx, dy);
+    if (result === "dismiss" && direction) {
       gestureRef.current = "swiped";
-      setDragX(Math.max(0, e.clientX - s.x));
-      end("swipe");
+      setDrag(direction === "up" ? { x: 0, y: dy } : { x: dx, y: 0 });
+      end("swipe", direction);
     } else {
       if (result !== "tap" || gestureRef.current === "swiped") gestureRef.current = "swiped";
       else gestureRef.current = "tap";
-      setDragX(0);
+      setDrag({ x: 0, y: 0 });
     }
   };
 
-  const exiting = motion === "exit-up" || motion === "exit-right";
-  const motionClass = motion === "enter" ? "animate-alert-banner-in" : motion === "exit-up" ? "animate-alert-banner-out" : motion === "exit-right" ? "animate-alert-banner-out-right" : "";
-  const dragStyle = motion === "exit-right"
-    ? { "--alert-swipe-from": `${dragX}px` } as CSSProperties
-    : motion === "idle" && dragX !== 0 ? { transform: `translateX(${dragX}px)` } : undefined;
+  const exiting = motion.startsWith("exit-");
+  const motionClass = motion === "enter" ? "animate-alert-banner-in" : motion === "exit-up" ? "animate-alert-banner-out" : motion === "exit-left" ? "animate-alert-banner-out-left" : motion === "exit-right" ? "animate-alert-banner-out-right" : "";
+  const dragStyle = exiting
+    ? { "--alert-swipe-from": `${drag.x}px`, "--alert-swipe-y": `${drag.y}px` } as CSSProperties
+    : motion === "idle" && (drag.x !== 0 || drag.y !== 0) ? { transform: `translate(${drag.x}px, ${drag.y}px)` } : undefined;
+  const pointerHandlers = {
+    onPointerDown,
+    onPointerMove,
+    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => onPointerEnd(e, false),
+    onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => onPointerEnd(e, true),
+    onLostPointerCapture: (e: ReactPointerEvent<HTMLElement>) => onPointerEnd(e, true),
+    onDragStart: (e: React.DragEvent<HTMLElement>) => e.preventDefault(),
+    // 키보드 조작은 이전 드래그 상태의 영향을 받지 않는다.
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => { if (e.key === "Enter" || e.key === " ") gestureRef.current = null; },
+  };
+  const clickAllowed = () => {
+    const g = gestureRef.current;
+    gestureRef.current = null;
+    return g !== "swiped" && !endingRef.current;
+  };
 
   return (
     <div className="alert-stack-row" data-exiting={exiting ? "true" : "false"}>
       <div className="min-h-0 overflow-hidden">
         <div className="px-px pt-px pb-1">
           <div
-            className={["pointer-events-auto flex w-full min-h-[48px] touch-pan-y select-none items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm", motionClass].join(" ")}
+            className={["pointer-events-auto flex w-full min-h-[48px] touch-none select-none items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm", motionClass].join(" ")}
             style={dragStyle}
             data-alert-id={id}
             data-alert-kind={alert.kind}
@@ -193,17 +212,10 @@ function AlertCard({
             <Link
               href={href}
               className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-2.5 pr-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3182F6]"
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={(e) => onPointerEnd(e, false)}
-              onPointerCancel={(e) => onPointerEnd(e, true)}
-              onLostPointerCapture={(e) => onPointerEnd(e, true)}
+              {...pointerHandlers}
               onClick={(e) => {
                 e.preventDefault();
-                const g = gestureRef.current;
-                gestureRef.current = null;
-                if ((g === "swiped" && e.detail !== 0) || endingRef.current) return;
-                end("tap");
+                if (clickAllowed()) end("tap");
               }}
             >
               <span className={["shrink-0", alertTone[alert.kind]].join(" ")}><AlertTargetIcon target={alert.target} /></span>
@@ -214,7 +226,7 @@ function AlertCard({
                 <span className="break-keep text-[11.5px] font-medium leading-[1.2] text-slate-600 [overflow-wrap:anywhere]">{alert.text}</span>
               </span>
             </Link>
-            <button type="button" aria-label="알림 닫기" onClick={() => end("close")}
+            <button type="button" aria-label="알림 닫기" {...pointerHandlers} onClick={() => { if (clickAllowed()) end("close"); }}
               className="flex w-11 shrink-0 items-center justify-center text-slate-400 outline-none active:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3182F6]">
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true"><path d="m6 6 8 8m0-8-8 8"/></svg>
             </button>
@@ -392,7 +404,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
   );
 }
 
-/** 앱 내부 알림 — 현재 로그인 계정의 도착 순서대로 최대 3장, 맨 위 자동 종료 및 우측 스와이프 */
+/** 앱 내부 알림 — 현재 로그인 계정의 도착 순서대로 최대 3장, 맨 위 자동 종료 및 좌·우·위 스와이프 */
 export function AlertBanner() {
   const uid = useAuthUserId();
   if (!uid) return null;

@@ -179,7 +179,7 @@ main {
 @keyframes alert-banner-out {
   from {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(var(--alert-swipe-y, 0px));
   }
   to {
     opacity: 0;
@@ -204,6 +204,14 @@ main {
   animation: alert-banner-out-right 0.22s ease-in forwards;
 }
 
+@keyframes alert-banner-out-left {
+  from { opacity: 1; transform: translateX(var(--alert-swipe-from, 0px)); }
+  to { opacity: 0; transform: translateX(calc(-100% - 16px)); }
+}
+.animate-alert-banner-out-left {
+  animation: alert-banner-out-left 0.22s ease-in forwards;
+}
+
 /* 각 행이 접히는 동안 다음 알림이 실제 레이아웃에서 위로 자연스럽게 이동 */
 .alert-stack-row {
   display: grid;
@@ -220,7 +228,8 @@ main {
     animation: alert-banner-fade-in 0.12s linear forwards;
   }
   .animate-alert-banner-out,
-  .animate-alert-banner-out-right {
+  .animate-alert-banner-out-right,
+  .animate-alert-banner-out-left {
     animation: alert-banner-fade-out 0.12s linear forwards;
   }
   .alert-stack-row { transition: none; }

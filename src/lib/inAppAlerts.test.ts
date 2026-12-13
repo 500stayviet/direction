@@ -18,6 +18,7 @@ import {
   canRecordShown,
   buildInAppCandidates,
   classifyGesture,
+  alertSwipeDirection,
   dismissAlert,
   visibleAlerts,
   MAX_VISIBLE_ALERTS,
@@ -341,18 +342,28 @@ describe("표시 이력", () => {
 });
 
 describe("제스처", () => {
-  it("짧은 탭은 이동, 오른쪽 쓸기는 닫기, 다른 방향과 짧은 드래그는 이동하지 않음", () => {
+  it("짧은 탭은 이동, 좌우 및 위쪽 쓸기는 닫기, 아래와 짧은 드래그는 이동하지 않음", () => {
     assert.equal(classifyGesture({ dy: 0, dx: 0, elapsedMs: 80 }), "tap");
     assert.equal(classifyGesture({ dy: -8, dx: 4, elapsedMs: 80 }), "tap");
     assert.equal(classifyGesture({ dy: 2, dx: 40, elapsedMs: 300 }), "dismiss");
     assert.equal(classifyGesture({ dy: 2, dx: 20, elapsedMs: 20 }), "dismiss", "빠른 우측 쓸기");
     assert.equal(classifyGesture({ dy: 2, dx: 36, elapsedMs: 600 }), "dismiss");
     assert.equal(classifyGesture({ dy: 0, dx: 20, elapsedMs: 600 }), "none");
-    assert.equal(classifyGesture({ dy: -50, dx: 6, elapsedMs: 100 }), "none");
+    assert.equal(classifyGesture({ dy: -50, dx: 6, elapsedMs: 100 }), "dismiss");
     assert.equal(classifyGesture({ dy: 30, dx: 5, elapsedMs: 100 }), "none");
-    assert.equal(classifyGesture({ dy: 2, dx: -80, elapsedMs: 100 }), "none");
+    assert.equal(classifyGesture({ dy: 2, dx: -80, elapsedMs: 100 }), "dismiss");
     assert.equal(classifyGesture({ dy: 80, dx: 45, elapsedMs: 100 }), "none");
     assert.equal(classifyGesture({ dy: Number.NaN, dx: 0, elapsedMs: 100 }), "tap");
+    assert.equal(classifyGesture({ dy: 2, dx: -20, elapsedMs: 20 }), "dismiss");
+    assert.equal(classifyGesture({ dy: -24, dx: 4, elapsedMs: 600 }), "dismiss");
+    assert.equal(classifyGesture({ dy: -16, dx: 0, elapsedMs: 20 }), "dismiss");
+    assert.equal(classifyGesture({ dy: -12, dx: 0, elapsedMs: 600 }), "none");
+    assert.equal(classifyGesture({ dy: 100, dx: 20, elapsedMs: 10 }), "none");
+    assert.equal(alertSwipeDirection(-80, -10), "left");
+    assert.equal(alertSwipeDirection(80, -10), "right");
+    assert.equal(alertSwipeDirection(10, -50), "up");
+    assert.equal(alertSwipeDirection(10, 50), null);
+
   });
 });
 
