@@ -1,3 +1,16 @@
+# PLAN — 2026-12-13 일정 단일 날짜→시간 선택 통합 (구현·코드 검증 완료)
+
+## SCHEDULE-DATE-TIME
+- 목표: 일정 6종 직접 등록·수정 및 기존 고객 상세/레거시 방문 동선 등록의 날짜/시간 두 입력칸을 방문일시 또는 일정일시 한 줄로 통합. 고객 등록에서 쓰는 달력 `DatePicker` 및 현 시간 휠 `TimePicker` 디자인/코드 재사용.
+- 대상: `src/components/DatePicker.tsx`(일정용 외부 제어/숨은 트리거/날짜 단일 즉시 선택/현재 월 표시만 신규 opt-in), `src/components/TimePicker.tsx`(일정용 외부 제어/숨은 트리거/날짜 헤더·뒤로/정오 허용 및 분 옵션), 신규 `src/components/ScheduleDateTimePicker.tsx`(날짜→시간 순차 상태), `src/lib/scheduleAgenda.ts`(일시 표기 및 선택 흐름), `src/components/ScheduleAgendaComposer.tsx`, `src/app/schedules/new/page.tsx`, `src/app/schedules/[id]/page.tsx`.
+- 동작: 입력칸 탭→단일 달력 하단 시트(월·일, 요일, 전월/다음달; 기간·단일 체크 없음). 날짜를 누르면 추가 확인 없이 달력 닫고 시간 휠 표시. 시간 선택하기 후에만 날짜와 시간을 함께 draft에 반영(취소/바깥 클릭/Escape는 이전 값 유지). 시간창 뒤로 버튼으로 달력 재선택. 연도는 현재 연도일 때 달력에서 생략, 연도 넘어가는 달력 제목에는 연도 표기해 혼동 방지. 입력칸은 월·일·요일·오전/오후 시:분만 표시, 내부는 ISO YYYY-MM-DD와 HH:mm 유지. 기존 날짜가 과거인 수정은 해당 날짜 선택 가능, 신규는 고객 달력과 동일하게 오늘 이후; 제한된 1년 선택을 강제하지 않는다.
+- 새 일정 시간은 기존 native time과 동일하게 00:00~23:59 및 정오·1분 정밀도 유지. 기존 레거시 방문 동선의 08~23시, 정오 제외, 10분 단위 정책은 기존 동선·도착시간 산정과의 호환을 위해 유지. 기존 종료시간/고객·매물·공유·중복·채팅·알림·DB·공휴일 기능은 변경 금지. 새 날짜/시간 확정 전 기존 값 또는 동선 시각 변경 금지; 레거시 확정 시 기존 applyVisitTimeToArriveTimes 연결 유지. 고객/매물의 DatePicker/DateRangePicker/TimePicker 기본 동작·기간 모드/기존 시간 정책 유지.
+- 테스트: `src/lib/scheduleAgenda.test.ts` (연말·연초/정오·자정/정확한 분·취소/확정 상태), `e2e/schedule-agenda.spec.ts`, `e2e/formHelpers.ts`, 기존 `e2e/schedule-create.spec.ts` 테스트를 통합 UI에 맞춘다. 달력에서 즉시 시간창, 뒤로/취소 시 기존 값 유지, 수정 시 기존 날짜/시간 보존, 기존 등록 회귀, npm run test:unit / lint / build / git diff --check. E2E·실기기 검수 가능 범위 별도 명시.
+- 사용자 구현·검수·main 커밋 푸시 승인 완료. 운영 DB·환경변수 변경 없음.
+- 검증 결과: 단위 테스트 1548/1548 통과, lint 오류 0(기존 경고 13), production build 및 diff check 통과. Playwright 6개 관련 테스트 목록 확인, 격리 인증 DB/브라우저 실행 환경 부재로 실제 E2E·모바일 휠 동작 검수 미실시.
+
+---
+
 # PLAN — 2026-12-13 일정 등록 UX 간소화 및 시안 보완 (사용자 승인, 구현 및 코드 검증)
 
 ## SCHEDULE-REGISTRATION-REFINE

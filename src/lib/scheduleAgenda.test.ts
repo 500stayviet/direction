@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
+import {CLOSED_AGENDA_DATE_TIME,reduceAgendaDateTime,commitAgendaDateTime,formatAgendaPickerDateTime,formatAgendaPickerDate,formatAgendaPickerTime,applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
 import {estimatedScheduleAiMicros,redactScheduleAiText,reserveScheduleAiMicros} from "./scheduleAiPolicy";
 import {baseKoreanHolidays,parseKoreanHolidayItems} from "./koreanHolidays";
 import type {Schedule} from "./types";
@@ -139,4 +139,26 @@ test("기타 제목 및 내용 원문 보존, 날짜만 바꿔도 제목 유지"
  assert.equal(when.next.notes,"대출 상담 및 서류 제출");
  assert.equal(agendaIssue(when.next),null);
  assert.equal(when.needsAi,false);
+});
+
+test("일시 선택은 날짜 선택 즉시 시간 단계로 가고, 취소 시 확정할 값이 없다",()=>{
+ const start=reduceAgendaDateTime(CLOSED_AGENDA_DATE_TIME,{type:"open",date:"2026-12-31"});
+ assert.deepEqual(start,{step:"date",pendingDate:"2026-12-31"});
+ assert.equal(commitAgendaDateTime(start,"14:35"),null);
+ const selected=reduceAgendaDateTime(start,{type:"pickDate",date:"2027-01-01"});
+ assert.deepEqual(selected,{step:"time",pendingDate:"2027-01-01"});
+ assert.deepEqual(commitAgendaDateTime(selected,"14:35"),{date:"2027-01-01",time:"14:35"});
+ const back=reduceAgendaDateTime(selected,{type:"back"});
+ assert.deepEqual(back,{step:"date",pendingDate:"2027-01-01"});
+ assert.equal(commitAgendaDateTime(back,"12:00"),null);
+ assert.equal(commitAgendaDateTime(reduceAgendaDateTime(selected,{type:"cancel"}),"14:35"),null);
+ assert.deepEqual(reduceAgendaDateTime(start,{type:"pickDate",date:"2026-02-30"}),start);
+ assert.equal(commitAgendaDateTime(selected,"24:00"),null);
+});
+test("연도 생략 표시와 정확한 자정·정오·분 보존",()=>{
+ assert.equal(formatAgendaPickerDate("2027-01-01"),"1월 1일 (금)");
+ assert.equal(formatAgendaPickerDateTime("2027-01-01","00:01"),"1월 1일 (금) 오전 12:01");
+ assert.equal(formatAgendaPickerDateTime("2027-01-01","12:00"),"1월 1일 (금) 오후 12:00");
+ assert.equal(formatAgendaPickerDateTime("2026-12-24","14:37"),"12월 24일 (목) 오후 2:37");
+ assert.equal(formatAgendaPickerTime("25:00"),"");
 });

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { ScheduleDot,ScheduleIcon } from "@/components/ScheduleIcons";
+import { ScheduleDateTimePicker } from "@/components/ScheduleDateTimePicker";
 import { Modal } from "@/components/ui/Modal";
 import { DeviceConsentModal } from "@/components/DeviceConsentModal";
 import { hasValidDeviceConsent,grantDeviceConsent } from "@/lib/deviceConsent";
@@ -163,10 +164,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
    {mode==="method"?<div className="rounded-xl border border-slate-100 bg-white px-1">{([{kind:"pen",label:"직접 입력",action:()=>setMode("kind")},{kind:"mic",label:"대화로 입력",action:beginChat}] as const).map((x,i)=><button key={x.kind} type="button" className={`flex w-full min-h-12 items-center gap-2 px-3 text-left text-[14px] font-semibold ${i?"border-t border-slate-100":""}`} onClick={x.action}><ScheduleIcon kind={x.kind} className="h-5 w-5 text-[#3182F6]"/><span className="flex-1">{x.label}</span><ScheduleIcon kind="chevron" className="h-4 w-4 text-slate-400"/></button>)}</div>:null}
    {mode==="kind"?choices():null}
    {mode==="direct"?<form className="space-y-1.5" onSubmit={e=>{e.preventDefault();void performSave(draft);}}>
-     <div className="grid grid-cols-2 gap-1.5">
-       <label className="min-w-0"><span className={labelClass}>{draft.kind==="visit"?"방문 날짜":draft.kind==="moveIn"?"입주 날짜":"날짜"}</span><input aria-label="날짜" className={field} type="date" value={draft.date} onChange={e=>patch({date:e.target.value})}/></label>
-       <label className="min-w-0"><span className={labelClass}>{draft.kind==="visit"?"방문시간":"시간"}</span><input aria-label="시작시간" className={field} type="time" value={draft.time} onChange={e=>patch({time:e.target.value})}/></label>
-     </div>
+     <ScheduleDateTimePicker label={draft.kind==="visit"?"방문일시":draft.kind==="moveIn"?"입주일시":"일정일시"} date={draft.date} time={draft.time} onChange={patch}/>
      {showCustomer?<div><label className={labelClass} htmlFor="agenda-customer">고객명</label><div className="flex items-center rounded-lg border border-gray-200 bg-white px-2.5"><input id="agenda-customer" className="min-h-10 min-w-0 flex-1 bg-white text-[13px] outline-none" placeholder="고객명 직접 입력" value={customerValue} onChange={e=>patch({customerId:"",guestName:e.target.value})}/><button type="button" className={findClass} onClick={()=>{setCustomerQuery("");setCustomerPicker(true);}}>고객 찾기</button></div></div>:null}
      {showAddress?<div><label className={labelClass} htmlFor="agenda-location">{draft.kind==="outing"?"임장 주소":draft.kind==="moveIn"?"입주 주소":"매물 주소"}</label><div className="flex items-center rounded-lg border border-gray-200 bg-white px-2.5"><input id="agenda-location" className="min-h-10 min-w-0 flex-1 bg-white text-[13px] outline-none" placeholder="주소 직접 입력" value={addressValue} onChange={e=>patch({location:e.target.value,propertyIds:[]})}/><button type="button" className={findClass} onClick={()=>{setPropertyQuery("");setDirectPicker(true);}}>매물 찾기</button></div></div>:null}
      {draft.kind==="visit"?<button type="button" className="w-full min-h-10 rounded-lg border border-dashed border-blue-300 bg-sky-50 text-[#3182F6] text-[13px] font-semibold" onClick={()=>{setPropertyQuery("");setDirectPicker(true);}}>+ 방문 매물 스케줄 만들기{draft.propertyIds.length?` (${draft.propertyIds.length}건)`:""}</button>:null}

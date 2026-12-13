@@ -27,6 +27,14 @@ interface TimePickerProps {
   /** 24시 기준 최대 시 (포함). 기본 23 (오후 11시) */
   maxHour?: number;
   invalid?: boolean;
+  /** 일정 일시 선택 단계 전용. 미지정 시 기존 시간 정책/화면을 유지한다. */
+  controlledOpen?: boolean;
+  onOpenChange?: (open:boolean)=>void;
+  hideTrigger?: boolean;
+  modalDateLabel?: string;
+  onBack?: ()=>void;
+  allowNoon?: boolean;
+  minuteStep?: 1 | 10;
 }
 
 const ITEM_H = 48;
@@ -64,6 +72,7 @@ function parseTime(value: string): { h: number; m: number } {
 }
 
 const MINUTES = [0, 10, 20, 30, 40, 50];
+const ALL_MINUTES = Array.from({length:60},(_,i)=>i);
 const HOUR12_OPTIONS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 /** 예: 13:00 → 오후 1시 / 13:30 → 오후 1시 30분 */
@@ -84,16 +93,16 @@ export function formatHHmm(value: string): string {
 }
 
 /** 선택 가능: 오전 8~11시, 오후 1~11시 (정오 12시 제외) */
-function isAllowedHour24(h: number, minHour: number, maxHour: number) {
+function isAllowedHour24(h: number, minHour: number, maxHour: number, allowNoon = false) {
   if (!Number.isFinite(h)) return false;
   if (h < minHour || h > maxHour) return false;
-  if (h === 12) return false;
+  if (h === 12 && !allowNoon) return false;
   return true;
 }
 
-function clampHour24(h: number, minHour: number, maxHour: number) {
+function clampHour24(h: number, minHour: number, maxHour: number, allowNoon = false) {
   if (!Number.isFinite(h) || h < minHour) return minHour;
-  if (h === 12) return 13;
+  if (h === 12 && !allowNoon) return 13;
   if (h > maxHour) return maxHour;
   return h;
 }
@@ -222,49 +231,59 @@ export function TimePicker({
   minHour = 8,
   maxHour = 23,
   invalid,
+  controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+  modalDateLabel,
+  onBack,
+  allowNoon = false,
+  minuteStep = 10,
 }: TimePickerProps) {
-  const [open, setOpen] = useState(false);
+  const [localOpen,setLocalOpen]=useState(false);
+  const open=controlledOpen??localOpen;
+  const setOpen=(next:boolean)=>{if(controlledOpen===undefined)setLocalOpen(next);onOpenChange?.(next);};
+  const minuteOptions=minuteStep===1?ALL_MINUTES:MINUTES;
 
-  const initial24 = clampHour24(parseTime(value).h, minHour, maxHour);
+  const initial24 = clampHour24(parseTime(value).h, minHour, maxHour, allowNoon);
   const initial = from24(initial24);
   const [period, setPeriod] = useState<Period>(initial.period);
   const [hour12, setHour12] = useState(initial.hour12);
   const [minute, setMinute] = useState(() => {
     const m = parseTime(value).m;
-    return MINUTES.includes(m) ? m : 0;
+    return minuteOptions.includes(m) ? m : 0;
   });
 
   const availableHours = useMemo(() => {
     return HOUR12_OPTIONS.filter((h12) => {
       const h24 = to24(period, h12);
-      return isAllowedHour24(h24, minHour, maxHour);
+      return isAllowedHour24(h24, minHour, maxHour, allowNoon);
     });
-  }, [period, minHour, maxHour]);
+  }, [period, minHour, maxHour, allowNoon]);
 
   const availablePeriods = useMemo(() => {
     const periods: Period[] = [];
     const hasAm = HOUR12_OPTIONS.some((h12) =>
-      isAllowedHour24(to24("오전", h12), minHour, maxHour)
+      isAllowedHour24(to24("오전", h12), minHour, maxHour, allowNoon)
     );
     const hasPm = HOUR12_OPTIONS.some((h12) =>
-      isAllowedHour24(to24("오후", h12), minHour, maxHour)
+      isAllowedHour24(to24("오후", h12), minHour, maxHour, allowNoon)
     );
     if (hasAm) periods.push("오전");
     if (hasPm) periods.push("오후");
     return periods;
-  }, [minHour, maxHour]);
+  }, [minHour, maxHour, allowNoon]);
 
   useEffect(() => {
     if (!open) return;
     const t = parseTime(value);
-    const h24 = clampHour24(t.h, minHour, maxHour);
+    const h24 = clampHour24(t.h, minHour, maxHour, allowNoon);
     const next = from24(h24);
     setPeriod(next.period);
     setHour12(next.hour12);
     setMinute(
-      MINUTES.includes(t.m) ? t.m : Math.min(50, Math.round(t.m / 10) * 10)
+      minuteOptions.includes(t.m) ? t.m : minuteStep===1?0:Math.min(50, Math.round(t.m / 10) * 10)
     );
-  }, [open, value, minHour, maxHour]);
+  }, [open, value, minHour, maxHour, allowNoon, minuteOptions, minuteStep]);
 
   useEffect(() => {
     if (!availableHours.includes(hour12) && availableHours.length > 0) {
@@ -285,12 +304,12 @@ export function TimePicker({
   const confirm = () => {
     const h24 = to24(period, hour12);
     onChange(`${pad(h24)}:${pad(minute)}`);
-    setOpen(false);
+    if(controlledOpen===undefined)setOpen(false);
   };
 
   return (
-    <div className="space-y-1">
-      {timeFormat === "hhmm" ? (
+    <div className={hideTrigger?"contents":"space-y-1"}>
+      {!hideTrigger?<>{timeFormat === "hhmm" ? (
         <div className="space-y-1">
           <div className="flex items-baseline justify-between gap-2">
           <p
@@ -376,7 +395,7 @@ export function TimePicker({
           </button>
         </>
       )}
-      {hint && <p className="text-xs text-gray-400">{hint}</p>}
+      {hint && <p className="text-xs text-gray-400">{hint}</p>}</>:null}
 
       <Modal
         open={open}
@@ -385,6 +404,10 @@ export function TimePicker({
         dense
         className="max-w-[280px] !p-2.5 !rounded-2xl"
       >
+        {modalDateLabel?<div className="mb-2 flex items-center justify-between gap-1">
+          {onBack?<button type="button" aria-label="날짜 다시 선택" onClick={onBack} className="min-h-10 min-w-10 text-xl text-gray-600">‹</button>:<span className="w-10"/>}
+          <h2 className="text-[15px] font-bold text-gray-900">{modalDateLabel}</h2><span className="w-10"/>
+        </div>:null}
         <div className="relative rounded-xl bg-gray-50">
           <div
             className="pointer-events-none absolute inset-x-1 top-1/2 z-10 h-[48px] -translate-y-1/2 rounded-lg border-y-2 border-[#3182F6]/40 bg-[#3182F6]/10"
@@ -392,7 +415,7 @@ export function TimePicker({
           />
           <div className="relative z-0 flex items-stretch gap-0 px-0.5">
             {availablePeriods.length > 1 && (
-              <div className="min-w-[4.5rem] flex-[1.15]">
+              <div role="group" aria-label="오전·오후" className="min-w-[4.5rem] flex-[1.15]">
                 <WheelColumn
                   options={availablePeriods}
                   value={period}
@@ -403,7 +426,7 @@ export function TimePicker({
                 />
               </div>
             )}
-            <div className="min-w-[3rem] flex-1">
+            <div role="group" aria-label="시" className="min-w-[3rem] flex-1">
               <WheelColumn
                 options={availableHours}
                 value={
@@ -422,9 +445,9 @@ export function TimePicker({
             >
               :
             </div>
-            <div className="min-w-[3.25rem] flex-1">
+            <div role="group" aria-label="분" className="min-w-[3.25rem] flex-1">
               <WheelColumn
-                options={MINUTES}
+                options={minuteOptions}
                 value={minute}
                 onChange={setMinute}
                 labelOf={(m) => pad(m)}
@@ -445,7 +468,7 @@ export function TimePicker({
           <Button
             className="!min-h-[44px] !py-2 !text-[14px]"
             onClick={confirm}
-            disabled={!isAllowedHour24(hour24, minHour, maxHour)}
+            disabled={!isAllowedHour24(hour24, minHour, maxHour, allowNoon)}
           >
             선택하기
           </Button>

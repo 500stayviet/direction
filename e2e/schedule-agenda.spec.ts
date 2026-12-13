@@ -1,4 +1,5 @@
 import {expect,test} from "@playwright/test";
+import {fillAgendaDateTime} from "./formHelpers";
 import {getAppAuth,loginViaUi,prepareAppPage,purgeE2eUser,requireE2eBackendEnv,signupViaUi,uniqueUser,futureYmd} from "./helpers";
 
 test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})=>{
@@ -18,8 +19,7 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
    await page.getByRole("button",{name:"직접 입력"}).click();
    await page.getByRole("button",{name:"6. 기타일정"}).click();
    await page.getByLabel("일정명").fill(title);
-   await page.getByLabel("날짜",{exact:true}).fill(date);
-   await page.getByLabel("시작시간").fill("14:00");
+   await fillAgendaDateTime(page,date,"14:00");
    await page.getByRole("button",{name:"일정 저장"}).click();
    if(i===1){
     await expect(page.getByText("중복 일정이 있습니다.")).toBeVisible();
@@ -55,7 +55,7 @@ test("대화형 일정은 확인 전에 저장하지 않고 직접 입력으로�
   await expect(page.getByRole("button",{name:"저장",exact:true})).toBeVisible();
   await page.getByRole("button",{name:"직접 입력으로 변경"}).click();
   await expect(page.getByLabel("일정명")).toHaveValue("팀 회의");
-  await expect(page.getByLabel("시작시간")).toHaveValue("14:00");
+  await expect(page.getByRole("button",{name:"일시 선택"})).toContainText("오후 2:00");
   await page.getByRole("button",{name:"일정 저장"}).click();
   await expect(page).toHaveURL(/\/navi$/);
   await expect(page.getByText("팀 회의")).toBeVisible();
@@ -73,8 +73,17 @@ test("직접입력 유형 분기와 선택 공동중개, 일정 내용 유지",a
   await expect(page.getByRole("button",{name:/계약서 작성/})).toHaveCount(0);
   await page.getByRole("button",{name:"직접 입력"}).click();
   await page.getByRole("button",{name:"2. 계약서 작성"}).click();
-  await page.getByLabel("날짜",{exact:true}).fill(futureYmd(12));
-  await page.getByLabel("시작시간").fill("14:00");
+  await fillAgendaDateTime(page,futureYmd(12),"14:00");
+  const trigger=page.getByRole("button",{name:"일시 선택",exact:true});
+  const previous=await trigger.innerText();
+  await trigger.click();
+  await page.getByRole("button",{name:futureYmd(12),exact:true}).click();
+  await page.getByRole("button",{name:"날짜 다시 선택"}).click();
+  await expect(page.getByRole("heading",{name:"날짜 선택"})).toBeVisible();
+  await page.getByRole("button",{name:futureYmd(12),exact:true}).click();
+  await page.getByRole("group",{name:"시",exact:true}).getByRole("button",{name:"3",exact:true}).click();
+  await page.getByRole("button",{name:"취소",exact:true}).click();
+  await expect(trigger).toHaveText(previous);
   await page.getByLabel("고객명",{exact:true}).fill("확인 고객");
   await page.getByLabel("매물 주소",{exact:true}).fill("천호동 현대아파트");
   await page.getByLabel("공동중개 (선택)").check();

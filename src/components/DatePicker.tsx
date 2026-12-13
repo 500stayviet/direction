@@ -25,6 +25,12 @@ interface DatePickerProps {
   minDate?: string;
   placeholder?: string;
   invalid?: boolean;
+  /** 일정 단계형 일시 선택에만 사용. 기본 등록 화면의 동작은 유지한다. */
+  controlledOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+  selectImmediately?: boolean;
+  compactMonth?: boolean;
 }
 
 export function DatePicker({
@@ -36,8 +42,15 @@ export function DatePicker({
   minDate = todayISO(),
   placeholder = "년월일 선택",
   invalid,
+  controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+  selectImmediately = false,
+  compactMonth = false,
 }: DatePickerProps) {
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = controlledOpen ?? localOpen;
+  const setOpen = (next:boolean) => { if(controlledOpen===undefined)setLocalOpen(next);onOpenChange?.(next); };
   const now = new Date();
   const [viewYear, setViewYear] = useState(currentYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
@@ -46,11 +59,11 @@ export function DatePicker({
   useEffect(() => {
     if (!open) return;
     // 선택된 날짜가 있으면 그 년월, 없으면 올해·이번 달 기준
-    const base = parseISODate(value);
+    const base = parseISODate(value) ?? (compactMonth ? parseISODate(todayISO()) : null);
     setViewYear(base?.getFullYear() ?? currentYear());
     setViewMonth(base?.getMonth() ?? new Date().getMonth());
     setDraft(value);
-  }, [open, value]);
+  }, [open, value, compactMonth]);
 
   const cells = useMemo(
     () => getCalendarCells(viewYear, viewMonth),
@@ -77,8 +90,8 @@ export function DatePicker({
   const wrapInvalid = Boolean(invalid && label);
 
   return (
-    <div className="space-y-1">
-      {label ? (
+    <div className={hideTrigger?"contents":"space-y-1"}>
+      {!hideTrigger?<>{label ? (
         <p
           className={[
             "text-[13px] font-semibold",
@@ -112,11 +125,12 @@ export function DatePicker({
         </span>
       </button>
 
+      </>:null}
       <Modal
         open={open}
         onClose={() => setOpen(false)}
         title={label || "날짜 선택"}
-        description={`${currentYear()}년 기준으로 오늘부터 선택해요`}
+        description={selectImmediately?undefined:`${currentYear()}년 기준으로 오늘부터 선택해요`}
       >
         <div className="rounded-2xl bg-gray-50 p-3">
           <div className="mb-3 flex items-center justify-between px-1">
@@ -134,7 +148,7 @@ export function DatePicker({
               ‹
             </button>
             <p className="text-[17px] font-bold text-gray-900">
-              {formatMonthTitle(viewYear, viewMonth)}
+              {compactMonth && viewYear===Number(todayISO().slice(0,4)) ? `${viewMonth+1}월` : formatMonthTitle(viewYear, viewMonth)}
             </p>
             <button
               type="button"
@@ -171,7 +185,7 @@ export function DatePicker({
           <div className="grid grid-cols-7 gap-y-1">
             {cells.map((cell, idx) => {
               if (!cell.iso || cell.day == null) {
-                return <div key={`empty-${idx}`} className="h-11" />;
+                return <div key={`empty-${idx}`} className={selectImmediately?"h-10":"h-11"} />;
               }
               const disabled = cell.iso < minDate;
               const selected = draft === cell.iso;
@@ -182,9 +196,17 @@ export function DatePicker({
                   key={cell.iso}
                   type="button"
                   disabled={disabled}
-                  onClick={() => setDraft(cell.iso!)}
+                  aria-label={selectImmediately?cell.iso:undefined}
+                  aria-pressed={selectImmediately?selected:undefined}
+                  onClick={() => {
+                    const iso=cell.iso!;
+                    if(selectImmediately){
+                      onChange(iso);
+                      if(controlledOpen===undefined)setOpen(false);
+                    }else setDraft(iso);
+                  }}
                   className={[
-                    "mx-auto flex h-11 w-11 items-center justify-center rounded-full text-[15px] font-semibold",
+                    selectImmediately?"mx-auto flex h-10 w-full max-w-11 items-center justify-center rounded-full text-[15px] font-semibold":"mx-auto flex h-11 w-11 items-center justify-center rounded-full text-[15px] font-semibold",
                     "active:scale-95 transition-all duration-150",
                     disabled
                       ? "text-gray-300"
@@ -206,13 +228,13 @@ export function DatePicker({
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2">
+        <div className={`mt-4 grid gap-2 ${selectImmediately?"grid-cols-1":"grid-cols-2"}`}>
           <Button variant="secondary" onClick={() => setOpen(false)}>
             취소
           </Button>
-          <Button onClick={confirm} disabled={!draft || draft < minDate}>
+          {!selectImmediately?<Button onClick={confirm} disabled={!draft || draft < minDate}>
             선택하기
-          </Button>
+          </Button>:null}
         </div>
       </Modal>
     </div>

@@ -15,8 +15,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
-import { DatePicker } from "@/components/DatePicker";
-import { TimePicker } from "@/components/TimePicker";
+import { ScheduleDateTimePicker } from "@/components/ScheduleDateTimePicker";
 import { CustomerSearchInput } from "@/components/CustomerSearchInput";
 import { CustomerListCard } from "@/components/CustomerListCard";
 import { CustomerBrief } from "@/components/CustomerBrief";
@@ -467,27 +466,13 @@ function ScheduleCreateInner() {
           <Card className="space-y-2.5">
             <div className="grid grid-cols-1 gap-2">
               <div ref={visitDateRef}>
-                <DatePicker
-                  label="고객방문일"
-                  required
-                  invalid={validationFocus?.target === "visitDate"}
-                  value={visitDate}
-                  onChange={setVisitDate}
-                />
-              </div>
-              <div ref={visitTimeRef}>
-                <TimePicker
-                  label="고객방문시간"
-                  required
-                  invalid={validationFocus?.target === "visitTime"}
-                  value={visitTime}
-                  onChange={(time) => {
+                <div ref={visitTimeRef}>
+                  <ScheduleDateTimePicker label="고객방문일시" date={visitDate} time={visitTime} legacyTimePolicy invalid={validationFocus?.target === "visitDate" || validationFocus?.target === "visitTime"} onChange={({date,time})=>{
+                    setVisitDate(date);
                     setVisitTime(time);
-                    setProperties((prev) =>
-                      applyVisitTimeToArriveTimes(prev, time)
-                    );
-                  }}
-                />
+                    setProperties(prev=>applyVisitTimeToArriveTimes(prev,time));
+                  }}/>
+                </div>
               </div>
             </div>
           </Card>

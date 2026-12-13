@@ -194,3 +194,33 @@ export function applyAgendaAnswer(d:AgendaDraft,text:string):{next:AgendaDraft;n
  next.notes=d.notes?d.notes+"\n"+text:text;
  return {next,needsAi:true};
 }
+
+/** 일정 전용 2단계 선택: 임시 날짜와 확정 일시를 분리한다. */
+export type AgendaDateTimeSelection={step:"closed"|"date"|"time";pendingDate:string};
+export type AgendaDateTimeAction={type:"open";date:string}|{type:"pickDate";date:string}|{type:"back"}|{type:"cancel"};
+export const CLOSED_AGENDA_DATE_TIME:AgendaDateTimeSelection={step:"closed",pendingDate:""};
+export function reduceAgendaDateTime(state:AgendaDateTimeSelection,action:AgendaDateTimeAction):AgendaDateTimeSelection {
+ switch(action.type){
+  case "open":return {step:"date",pendingDate:validDate(action.date)?action.date:""};
+  case "pickDate":return state.step==="date"&&validDate(action.date)?{step:"time",pendingDate:action.date}:state;
+  case "back":return state.step==="time"?{...state,step:"date"}:state;
+  case "cancel":return CLOSED_AGENDA_DATE_TIME;
+ }
+}
+export function commitAgendaDateTime(state:AgendaDateTimeSelection,time:string):{date:string;time:string}|null {
+ return state.step==="time"&&validDate(state.pendingDate)&&validTime(time)?{date:state.pendingDate,time}:null;
+}
+export function formatAgendaPickerDate(date:string):string {
+ if(!validDate(date))return "";
+ const day=new Date(date+"T00:00:00Z");
+ const weekday=["일","월","화","수","목","금","토"][day.getUTCDay()];
+ return `${day.getUTCMonth()+1}월 ${day.getUTCDate()}일 (${weekday})`;
+}
+export function formatAgendaPickerTime(time:string):string {
+ if(!validTime(time))return "";
+ const [hour,minute]=time.split(":").map(Number);
+ return `${hour<12?"오전":"오후"} ${hour%12||12}:${String(minute).padStart(2,"0")}`;
+}
+export function formatAgendaPickerDateTime(date:string,time:string):string {
+ return [formatAgendaPickerDate(date),formatAgendaPickerTime(time)].filter(Boolean).join(" ");
+}

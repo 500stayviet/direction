@@ -73,17 +73,33 @@ export async function fillMinimalResidentialProperty(
     .click();
 }
 
-export async function fillVisitScheduleMeta(page: Page) {
-  await page.getByRole("button", { name: "년월일 선택" }).click();
-  await expect(page.getByRole("heading", { name: "고객방문일" })).toBeVisible();
-  await page
-    .locator(".grid.grid-cols-7.gap-y-1 button:not([disabled])")
-    .first()
-    .click();
-  await page.getByRole("button", { name: "선택하기" }).click();
+export async function fillAgendaDateTime(page: Page, date?: string, time?: string) {
+  const trigger=page.getByRole("button", {name:"일시 선택",exact:true});
+  await trigger.click();
+  await expect(page.getByRole("heading",{name:"날짜 선택",exact:true})).toBeVisible();
+  if(date){
+    const target=page.getByRole("button",{name:date,exact:true});
+    for(let i=0;i<25&&!(await target.count());i++){
+      await page.getByRole("button",{name:"다음 달",exact:true}).click();
+    }
+    await target.click();
+  }else{
+    await page.locator(".grid.grid-cols-7.gap-y-1 button:not([disabled])").first().click();
+  }
+  // 날짜 한 번 선택한 즉시 시간창으로 이동한다.
+  await expect(page.getByRole("heading",{name:"날짜 선택",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"날짜 다시 선택"})).toBeVisible();
+  if(time){
+    const [h,m]=time.split(":").map(Number);
+    await page.getByRole("group",{name:"오전·오후"}).getByRole("button",{name:h<12?"오전":"오후",exact:true}).click();
+    await page.getByRole("group",{name:"시",exact:true}).getByRole("button",{name:String(h%12||12),exact:true}).click();
+    await page.getByRole("group",{name:"분",exact:true}).getByRole("button",{name:String(m).padStart(2,"0"),exact:true}).click();
+  }
+  await page.getByRole("button", { name: "선택하기",exact:true }).click();
+}
 
-  await page.getByRole("button", { name: "시간을 선택하세요" }).click();
-  await page.getByRole("button", { name: "선택하기" }).click();
+export async function fillVisitScheduleMeta(page: Page) {
+  await fillAgendaDateTime(page);
 }
 
 export async function enableScheduleGuestMode(page: Page, guestName: string) {
