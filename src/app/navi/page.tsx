@@ -3,6 +3,7 @@
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
+import { ScheduleDot,ScheduleIcon } from "@/components/ScheduleIcons";
 import { PhoneChip } from "@/components/PhoneLink";
 import { ListPageHeader } from "@/components/ListPageHeader";
 import { agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaSections, groupAgenda, scheduleDate, validDate } from "@/lib/scheduleAgenda";
@@ -198,19 +199,22 @@ export default function NaviEntryPage() {
                   <div className="font-bold text-[12px] leading-[14px] tabular-nums" style={{color:date.color}}>{group[0].visitTime||"시간 미정"}</div>
                   {group.map((s,index)=>{
                     const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=navi`,unseen=isShareUnseen("navi",s.id);
-                    const addresses=[...new Set([s.location,...s.properties.map(p=>p.address)].map(v=>v?.trim()).filter(Boolean))];
-                    const details=[s.endTime?"~"+s.endTime:"",...addresses,teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
+                    const location=s.location?.trim()??"";
+                    const propertyAddresses=s.properties.map(p=>[p.address,p.buildingName&&!(p.address??"").includes(p.buildingName)?p.buildingName:"",p.roomNo&&!(p.address??"").includes(p.roomNo)?p.roomNo:""].filter(Boolean).join(" "));
+                    const addresses=[...new Set([location,...propertyAddresses.filter(address=>!location.includes(address))].filter(Boolean))];
+                    const details=[s.endTime?"~"+s.endTime:"",...addresses,s.scheduleKind==="other"?s.notes:"",s.jointBrokerage?"공동중개":"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
                     return <div key={s.id} id={`list-navi-${s.id}`}>
                       <PrefetchHref href={href}/>
                       <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);router.push(href);}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                         <div className="flex items-center gap-1 bg-white">
                           <div className="min-w-0 flex-1">
-                            <p className="text-[13px] font-bold leading-[15px] break-words"><span aria-hidden>• </span>{agendaLabel(s,customers[s.customerId??""]?.name)}</p>
-                            {details?<p className="pl-2 text-[11px] leading-[12px] text-slate-500 break-words">{details}</p>:null}
+                            <div className="flex items-start gap-1"><span className="mt-1"><ScheduleDot schedule={s}/></span><p className="text-[13px] font-bold leading-[15px] break-words">{agendaLabel(s,customers[s.customerId??""]?.name)}</p></div>
+                            {details?<p className="pl-[11px] text-[11px] leading-[12px] text-slate-500 whitespace-pre-wrap break-words">{details}</p>:null}
                             {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
                           </div>
                           {s.customerId&&customers[s.customerId]?.phone?<PhoneChip phone={customers[s.customerId]?.phone} done={done}/>:null}
                           {s.workspaceId?<TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/>:null}
+                          <ScheduleIcon kind="chevron" className="h-3.5 w-3.5 shrink-0 text-slate-400"/>
                         </div>
                       </SwipeRevealRow>
                     </div>;

@@ -14,14 +14,59 @@ export const scheduleDate = (now = new Date()) => new Date(now.getTime()+9*36000
 export const addAgendaDays = (date:string,days:number) => new Date(new Date(date+"T00:00:00Z").getTime()+days*86400000).toISOString().slice(0,10);
 export const validDate = (v:string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v+"T00:00:00Z")) && new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 export const validTime = (v:string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
-export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; endTime:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[]};
-export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",endTime:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[]});
-export function agendaIssue(d:AgendaDraft):string|null {
-  if(d.kind==="other"&&!d.title.trim())return "일정명을 입력해 주세요.";
-  if(!validDate(d.date))return "날짜를 입력해 주세요.";
-  if(!validTime(d.time))return "시간을 입력해 주세요.";
-  if(d.endTime&&(!validTime(d.endTime)||d.endTime<=d.time))return "종료시간은 시작시간 이후로 선택해 주세요.";
+export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; endTime:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean};
+export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",endTime:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined});
+export const agendaHasCustomer = (kind:ScheduleKind) => ["visit","contract","balance","moveIn"].includes(kind);
+export const agendaHasAddress = (kind:ScheduleKind) => ["contract","balance","moveIn","outing"].includes(kind);
+export const agendaHasJointBrokerage = (kind:ScheduleKind) => kind==="contract"||kind==="balance";
+export type AgendaMissingField="date"|"time"|"customer"|"subject"|"address"|"title"|"endTime";
+export function agendaMissingField(d:AgendaDraft, requireDetails=true):AgendaMissingField|null {
+  if(d.kind==="other"&&!d.title.trim())return "title";
+  if(!validDate(d.date))return "date";
+  if(!validTime(d.time))return "time";
+  if(d.endTime&&(!validTime(d.endTime)||d.endTime<=d.time))return "endTime";
+  if(!requireDetails)return null;
+  const customer=Boolean(d.customerId||d.guestName.trim());
+  const address=Boolean(d.location.trim()||d.propertyIds.length);
+  if(d.kind==="visit"&&!customer)return "customer";
+  if(d.kind==="outing"&&!address)return "address";
+  if(agendaHasAddress(d.kind)&&d.kind!=="outing"&&!customer&&!address)return "subject";
   return null;
+}
+const ISSUE:Record<AgendaMissingField,string>={title:"일정명을 입력해 주세요.",date:"날짜를 입력해 주세요.",time:"시간을 입력해 주세요.",endTime:"종료시간은 시작시간 이후로 선택해 주세요.",customer:"고객명을 입력해 주세요.",address:"매물 주소를 입력해 주세요.",subject:"고객명 또는 매물 주소를 입력해 주세요."};
+export function agendaIssue(d:AgendaDraft,requireDetails=true):string|null {
+  const missing=agendaMissingField(d,requireDetails);
+  return missing?ISSUE[missing]:null;
+}
+export function agendaQuestion(d:AgendaDraft):string {
+ const missing=agendaMissingField(d);
+ if(missing==="date"&&!d.time)return "날짜와 시간을 말씀해 주세요.";
+ if(missing==="title")return "업무명을 말씀해 주세요.";
+ if(missing==="customer")return "방문할 고객명을 말씀해 주세요.";
+ if(missing==="subject")return "고객명 또는 물건지 주소를 말씀해 주세요.";
+ if(missing==="address")return "임장할 주소를 말씀해 주세요.";
+ return missing?ISSUE[missing]:"";
+}
+export function resolveAgendaKind(text:string):{kind:ScheduleKind;remainder:string}|null {
+ const v=text.trim();
+ const n=v.match(/^([1-6])(?:번)?(?:[.\s]+(.*)|$)/);
+ if(n)return {kind:SCHEDULE_KINDS[Number(n[1])-1],remainder:n[2]?.trim()??""};
+ const patterns:[ScheduleKind,RegExp][]=[["visit",/고객\s*방문(?:\s*일정)?|방문\s*일정/],["contract",/계약서\s*작성|계약\s*일정/],["balance",/잔금(?:\s*일정)?/],["moveIn",/입주(?:\s*일정)?/],["outing",/임장(?:\s*일정)?/],["other",/기타\s*일정/]];
+ for(const [kind,pattern] of patterns){
+   const match=v.match(pattern);if(!match)continue;
+   const remainder=v.replace(pattern," ").replace(/^(?:으로|로)\s*|(?:으로|로)?\s*(?:해\s*줘|잡아\s*줘|등록해\s*줘|만들어\s*줘|잡아주세요|등록해 주세요)[.!]?$/g,"").trim();
+   return {kind,remainder};
+ }
+ return null;
+}
+/** 공동중개 의사가 명확할 때만 기록. 단순 선택·부정 답변은 AI 호출 불필요. */
+export function parseJointBrokerage(text:string):boolean|undefined {
+ if(/(?:공동\s*중개\s*(?:아니|없|안\s*함|안\s*해|아님|하지\s*않)|단독\s*중개)/.test(text))return false;
+ if(/공동\s*중개\s*(?:여부)?\s*(?:예|네|맞아|할게|함|해|입니다|이야|있|선택)|공동\s*중개$/.test(text.trim()))return true;
+ return undefined;
+}
+export function looksLikeAgendaAddress(text:string) {
+ return /(?:[가-힣]{1,15}(?:동|읍|면|리|로|길|구|역)|아파트|빌라|오피스텔|\d+-\d+|\d+호)(?:\s|$|[\d,·])/.test(text.trim())||/아파트|빌라|오피스텔/.test(text);
 }
 export function agendaConflicts(items:readonly Schedule[],d:Pick<AgendaDraft,"date"|"time"|"endTime">, exclude?:string) {
   if(!validDate(d.date)||!validTime(d.time))return [];
@@ -107,5 +152,45 @@ export function sanitizeAgendaPatch(raw:unknown):Partial<AgendaDraft> {
   if(typeof p.time==="string"&&validTime(p.time))out.time=p.time;
   if(typeof p.endTime==="string"&&validTime(p.endTime))out.endTime=p.endTime;
   for(const k of ["guestName","location","notes"] as const) if(typeof p[k]==="string")out[k]=p[k].trim().slice(0,k==="notes"?300:100);
+  if(typeof p.jointBrokerage==="boolean")out.jointBrokerage=p.jointBrokerage;
   return out;
+}
+
+/** 규칙으로 확정 가능한 입력은 외부 AI에 보내지 않는다. 복합 문장만 정리 요청. */
+export function applyAgendaAnswer(d:AgendaDraft,text:string):{next:AgendaDraft;needsAi:boolean} {
+ const rules=parseAgendaText(text);
+ const next={...d,...rules};
+ const missing=agendaMissingField(d);
+ const joint=agendaHasJointBrokerage(d.kind)?parseJointBrokerage(text):undefined;
+ if(joint!==undefined)next.jointBrokerage=joint;
+ const rest=text
+  .replace(/\d{4}-\d{2}-\d{2}|(?:(?:\d{4})년\s*)?\d{1,2}월\s*\d{1,2}일|오늘|내일|모레/g," ")
+  .replace(/(?:오전|오후)\s*\d{1,2}(?:시|:)(?:\s*\d{1,2}분?)?|\d{1,2}:\d{2}|\d{1,2}시(?:\s*\d{1,2}분)?/g," ")
+  .replace(/(?:^|\s)(?:에|로|입니다|요|부터|까지|아니|아니요)(?=\s|$)/g," ")
+  .replace(/(?:^|\s)(?:잡아\s*줘|잡아주세요|등록해\s*줘|등록해 주세요|으로\s*해\s*줘|로\s*해\s*줘|해\s*줘|입니다|이에요|예요)[.!]?$/g," ")
+  .replace(/\s+/g," ").replace(/^[\s,.;·]+|[\s,.;·]+$/g,"").trim();
+ const jointOnly=joint!==undefined&&/^(?:공동\s*중개|단독\s*중개)[\s\S]{0,18}$/.test(text.trim())&&!rules.date&&!rules.time;
+ if(jointOnly)return {next,needsAi:false};
+ if(d.kind==="other"){
+  // 업무명·내용은 날짜만 말한 경우에 덮어쓰지 않는다.
+  if(rest&&!d.title)next.title=rules.date||rules.time?rest:text;
+  else if(rest&&d.title&&!rules.date&&!rules.time&&!/^(?:없음|없어|건너뛰기)$/.test(text.trim()))next.notes=d.notes?d.notes+"\n"+text:text;
+  return {next,needsAi:false};
+ }
+ if(!rest||/^(?:없음|없어|미정|모름|건너뛰기)$/.test(rest))return {next,needsAi:false};
+ const simpleName=rest.replace(/(?:입니다|이에요|예요)$/,"").trim().match(/^([가-힣]{2,8}?)(?:\s*고객(?:님)?)?$/);
+ const address=looksLikeAgendaAddress(rest);
+ if(!next.customerId&&!next.guestName&&agendaHasCustomer(d.kind)&&simpleName&&!address&&!/^(?:날짜|시간|미정|오전|오후|저장|다음|없음|없어|아니요|네|예)$/.test(rest)){
+  next.guestName=simpleName[1];return {next,needsAi:false};
+ }
+ if(agendaHasAddress(d.kind)&&!next.location&&address&&!/고객|공동중개|잔금|계약서|입주일정|임장일정/.test(rest)&&rest.length<=100){
+  next.location=rest;return {next,needsAi:false};
+ }
+ if(missing==="customer"&&!rules.date&&!rules.time&&rest.length<=30&&!address&&!/^(?:없음|없어|미정|모름|건너뛰기)$/.test(rest)){
+  next.guestName=rest;return {next,needsAi:false};
+ }
+ if(missing==="address"&&!rules.date&&!rules.time&&rest.length<=100){next.location=rest;return {next,needsAi:false};}
+ // AI 품절/오류 시에도 원문을 직접 입력으로 이전할 수 있도록 보존한다.
+ next.notes=d.notes?d.notes+"\n"+text:text;
+ return {next,needsAi:true};
 }

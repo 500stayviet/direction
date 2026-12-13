@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
+import {applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
 import {estimatedScheduleAiMicros,redactScheduleAiText,reserveScheduleAiMicros} from "./scheduleAiPolicy";
 import {baseKoreanHolidays,parseKoreanHolidayItems} from "./koreanHolidays";
 import type {Schedule} from "./types";
@@ -77,4 +77,66 @@ test("공식 기본 공휴일 및 API 임시공휴일 응답을 검증",()=>{
   {locdate:20261232,dateName:"invalid",isHoliday:"Y"},
   {locdate:20271228,dateName:"wrong year",isHoliday:"Y"},
  ],"2026"),{"2026-12-28":"임시공휴일","2026-12-25":"성탄절"});
+});
+
+test("일정 유형별 최소 항목과 공동중개 선택값",()=>{
+ const date="2026-12-18",time="14:00";
+ const draft=(kind:Schedule["scheduleKind"])=>({...emptyAgenda(kind!,date),time});
+ assert.equal(agendaMissingField(draft("visit")),"customer");
+ assert.equal(agendaIssue({...draft("visit"),guestName:"김민수"}),null);
+ for(const kind of ["contract","balance","moveIn"] as const){
+  assert.equal(agendaMissingField(draft(kind)),"subject");
+  assert.equal(agendaIssue({...draft(kind),guestName:"김민수"}),null);
+  assert.equal(agendaIssue({...draft(kind),location:"천호동 123-4"}),null);
+  assert.equal(agendaIssue({...draft(kind),propertyIds:["p1"]}),null);
+ }
+ assert.equal(agendaIssue({...draft("outing"),location:"천호동 45-12"}),null);
+ assert.equal(agendaMissingField(draft("outing")),"address");
+ assert.equal(agendaIssue({...draft("other"),title:"은행 방문"}),null);
+ assert.equal(agendaIssue(draft("visit"),false),null);
+ assert.equal(agendaHasJointBrokerage("contract"),true);
+ assert.equal(agendaHasJointBrokerage("balance"),true);
+ assert.equal(agendaHasJointBrokerage("moveIn"),false);
+ assert.equal(sanitizeAgendaPatch({jointBrokerage:false}).jointBrokerage,false);
+ assert.equal(sanitizeAgendaPatch({jointBrokerage:"true"}).jointBrokerage,undefined);
+});
+test("번호·유형 이름 직접 선택 및 짧은 필드 순차 입력에 AI 필요 없음",()=>{
+ assert.deepEqual(resolveAgendaKind("2번"),{kind:"contract",remainder:""});
+ assert.deepEqual(resolveAgendaKind("고객 방문일정"),{kind:"visit",remainder:""});
+ const choice=resolveAgendaKind("12월 18일 오후 2시에 성내동 아파트 잔금 일정 잡아줘.");
+ assert.equal(choice?.kind,"balance");
+ assert.ok(choice?.remainder.includes("성내동 아파트"));
+ const date=applyAgendaAnswer(emptyAgenda("balance"),"2026-12-18 14:00");
+ assert.equal(date.needsAi,false);
+ assert.equal(date.next.date,"2026-12-18");
+ assert.equal(date.next.time,"14:00");
+ assert.equal(agendaQuestion(date.next),"고객명 또는 물건지 주소를 말씀해 주세요.");
+ const name=applyAgendaAnswer(date.next,"김민수 고객");
+ assert.equal(name.next.guestName,"김민수");
+ assert.equal(name.needsAi,false);
+ assert.equal(agendaIssue(name.next),null);
+ const address=applyAgendaAnswer(date.next,"천호동 현대아파트 503호");
+ assert.equal(address.next.location,"천호동 현대아파트 503호");
+ assert.equal(address.needsAi,false);
+ assert.equal(agendaIssue(address.next),null);
+ const joint=applyAgendaAnswer(address.next,"공동중개 안 해");
+ assert.equal(joint.next.jointBrokerage,false);
+ assert.equal(joint.needsAi,false);
+ assert.equal(parseJointBrokerage("공동중개 해"),true);
+ assert.equal(parseJointBrokerage("공동중개 아님"),false);
+ const oneShot=applyAgendaAnswer(emptyAgenda("balance"),choice!.remainder);
+ assert.equal(oneShot.next.location,"성내동 아파트");
+ assert.equal(oneShot.needsAi,false);
+});
+test("기타 제목 및 내용 원문 보존, 날짜만 바꿔도 제목 유지",()=>{
+ const title=applyAgendaAnswer(emptyAgenda("other"),"은행 대출 상담");
+ assert.equal(title.next.title,"은행 대출 상담");
+ assert.equal(title.needsAi,false);
+ const details=applyAgendaAnswer(title.next,"대출 상담 및 서류 제출");
+ assert.equal(details.next.notes,"대출 상담 및 서류 제출");
+ const when=applyAgendaAnswer(details.next,"2026-12-18 14:00");
+ assert.equal(when.next.title,"은행 대출 상담");
+ assert.equal(when.next.notes,"대출 상담 및 서류 제출");
+ assert.equal(agendaIssue(when.next),null);
+ assert.equal(when.needsAi,false);
 });

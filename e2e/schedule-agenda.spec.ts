@@ -46,6 +46,7 @@ test("대화형 일정은 확인 전에 저장하지 않고 직접 입력으로�
   await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
   await prepareAppPage(page);await page.goto("/schedules/new");
   await page.getByRole("button",{name:"대화로 입력"}).click();
+  await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
   await page.getByRole("button",{name:"음성 끄기"}).click();
   await page.getByRole("button",{name:"6. 기타일정"}).click();
   const input=page.getByPlaceholder("메시지 입력");
@@ -58,5 +59,73 @@ test("대화형 일정은 확인 전에 저장하지 않고 직접 입력으로�
   await page.getByRole("button",{name:"일정 저장"}).click();
   await expect(page).toHaveURL(/\/navi$/);
   await expect(page.getByText("팀 회의")).toBeVisible();
+ }finally{await purgeE2eUser(userId);}
+});
+
+test("직접입력 유형 분기와 선택 공동중개, 일정 내용 유지",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agrefine");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);await page.goto("/schedules/new");
+  await expect(page.getByRole("button",{name:"직접 입력"})).toBeVisible();
+  await expect(page.getByRole("button",{name:/계약서 작성/})).toHaveCount(0);
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:"2. 계약서 작성"}).click();
+  await page.getByLabel("날짜",{exact:true}).fill(futureYmd(12));
+  await page.getByLabel("시작시간").fill("14:00");
+  await page.getByLabel("고객명",{exact:true}).fill("확인 고객");
+  await page.getByLabel("매물 주소",{exact:true}).fill("천호동 현대아파트");
+  await page.getByLabel("공동중개 (선택)").check();
+  await page.getByRole("button",{name:"일정 저장"}).click();
+  await expect(page).toHaveURL(/\/navi$/);
+  const card=page.locator("[id^=list-navi-]").filter({hasText:"확인 고객"});
+  await expect(card).toContainText("공동중개");await expect(card).toContainText("천호동 현대아파트");
+  await card.getByText("계약서 작성 · 확인 고객").click();
+  await expect(page.getByText("공동중개",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"수정"}).click();
+  await expect(page.getByLabel("공동중개 (선택)")).toBeChecked();
+  await expect(page.getByLabel("매물 주소",{exact:true})).toHaveValue("천호동 현대아파트");
+ }finally{await purgeE2eUser(userId);}
+});
+
+test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅창에서 진행",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agvoice");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);
+  await page.addInitScript(()=>{
+   let active:SpeechSynthesisUtterance|null=null;
+   const fake={speak(u:SpeechSynthesisUtterance){active=u;u.onstart?.({} as SpeechSynthesisEvent);},cancel(){active=null;}};
+   Object.defineProperty(window,"speechSynthesis",{configurable:true,value:fake});
+   const w=window as unknown as {finishAgendaSpeech:()=>void;SpeechRecognition:unknown};
+   w.finishAgendaSpeech=()=>{const u=active;active=null;u?.onend?.({} as SpeechSynthesisEvent);};
+   class MockRecognition{
+    onresult:((e:unknown)=>void)|null=null;onend:(()=>void)|null=null;
+    start(){setTimeout(()=>{this.onresult?.({results:[[{transcript:"3번"}]]});this.onend?.();},30);}
+    abort(){}
+   }
+   w.SpeechRecognition=MockRecognition;
+  });
+  await page.goto("/schedules/new");
+  await page.getByRole("button",{name:"대화로 입력"}).click();
+  await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
+  const stop=page.getByRole("button",{name:"음성 읽기 정지"});
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await expect(page.getByPlaceholder("메시지 입력")).toBeEnabled();
+  await page.getByRole("button",{name:"마이크 입력",exact:true}).click();
+  const allow=page.getByRole("button",{name:"허용",exact:true});
+  if(await allow.isVisible())await allow.click();
+  await expect(page.getByText("3번",{exact:true})).toBeVisible();
+  await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
+  await expect(stop).toBeVisible();
+  await page.evaluate(()=>{(window as unknown as {finishAgendaSpeech:()=>void}).finishAgendaSpeech();});
+  await expect(stop).toHaveCount(0);
+  await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
  }finally{await purgeE2eUser(userId);}
 });

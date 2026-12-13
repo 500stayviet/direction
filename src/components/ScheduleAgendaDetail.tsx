@@ -21,7 +21,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
  const customer=customers.find(c=>c.id===item.customerId);
  const foreign=isForeignTeamItem(item.createdBy,peekCurrentUser()?.id);
  const run=async(action:()=>Promise<void>)=>{if(busy)return;setBusy(true);setError("");try{await action();}catch(e){setError(e instanceof Error?e.message:"처리하지 못했습니다.");}finally{setBusy(false);}};
- if(editing)return <ScheduleAgendaComposer existing={item} restore={restore||!!item.visitCompleted} onSaved={s=>{setItem(s);setEditing(false);}}/>;
+ if(editing)return <ScheduleAgendaComposer existing={item} restore={restore||!!item.visitCompleted} onCancel={()=>setEditing(false)} onSaved={s=>{setItem(s);setEditing(false);}}/>;
  return <main className="space-y-2">
   <PageHeader title="일정 상세" titlePlacement="below" backHref="/navi" right={<button onClick={()=>setEditing(true)} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
   <div className="rounded-xl border bg-white p-3 space-y-2 text-[13px]">
@@ -29,6 +29,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
    <p className="font-semibold">{item.visitDate} {item.visitTime}{item.endTime?" ~ "+item.endTime:""}</p>
    {item.visitCompleted?<p className="text-slate-500">완료된 일정</p>:null}
    {customer?.phone?<PhoneLink phone={customer.phone}/>:null}
+   {item.jointBrokerage?<p className="text-slate-600">공동중개</p>:null}
    {item.location?<p>장소: {item.location}</p>:null}
    {item.notes?<p className="whitespace-pre-wrap break-words">{item.notes}</p>:null}
    {item.properties.map(p=><p key={p.id} className="border-t pt-1">• {p.address} {p.roomNo}</p>)}

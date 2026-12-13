@@ -339,6 +339,8 @@ export type ScheduleKind = "visit" | "contract" | "balance" | "moveIn" | "outing
 export interface Schedule extends SharedMeta {
   /** 미지정은 기존 방문 일정(레거시). */
   scheduleKind?: ScheduleKind;
+  /** 계약서 작성·잔금일정에 선택적으로 기록. */
+  jointBrokerage?: boolean;
   endTime?: string;
   location?: string;
   notes?: string;
