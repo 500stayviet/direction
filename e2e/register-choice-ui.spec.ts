@@ -342,3 +342,98 @@ test("메시지 실패는 원문을 유지하고 충돌은 같은 확인 화면�
     await purgeE2eUser(userId);
   }
 });
+
+test("고객 등록: 메시지·사진 반영 취소 후 반복 입력 시 새 확인 화면 표시", async ({ page }) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("intakereentry");
+  let userId: string | undefined;
+  try {
+    // OCR 엔진 외부 다운로드에 의존하지 않고 실제 파일 선택기와 OCR 후속 처리 경로를 검증한다.
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker;
+      let ocrCount = 0;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          if (!String(url).startsWith("blob:")) {
+            super(url, options);
+            return;
+          }
+          const script = URL.createObjectURL(new Blob([
+            "self.onmessage = ({data: d}) => self.postMessage({workerId:d.workerId,jobId:d.jobId,action:d.action,status:'resolve',data:d.action==='recognize'?{text:" +
+            JSON.stringify(`010-7777-000${++ocrCount} 원룸 월세 1000/50 강동구 성내동`) +
+            ",confidence:95}:null});",
+          ], { type: "application/javascript" }));
+          super(script, options);
+        }
+      };
+    });
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    await prepareAppPage(page);
+    await page.route("**/api/intake-ai**", (route) => route.abort());
+    await page.goto("/customers/new");
+    await page.evaluate(() => localStorage.setItem("direction.deviceConsent.photos", String(Date.now())));
+
+    const msg = page.getByRole("button", { name: /^메시지로 입력/ });
+    const photo = page.getByRole("button", { name: /^사진으로 입력/ });
+    const review = page.getByRole("heading", { name: "입력 내용 확인" });
+    const phone = page.locator('[data-review-row="phone"]');
+    const assertReview = async (number: string) => {
+      await expect(review).toBeVisible();
+      await expect(phone).toContainText(number);
+      await expect.poll(() => page.evaluate(() => Boolean(history.state?.regStepper && !history.state?.__modalBack))).toBe(true);
+    };
+    const enterMessage = async (number: string) => {
+      await msg.click();
+      const text = page.getByLabel("메시지", { exact: true });
+      await expect(text).toHaveValue("");
+      await text.fill(`${number} 원룸 월세 1000/50 강동구 성내동`);
+      await page.getByRole("button", { name: "반영하기" }).click();
+      await assertReview(number);
+    };
+    const cancelReview = async () => {
+      await page.getByTestId("registration-cancel").click();
+      await page.getByRole("button", { name: "등록 취소", exact: true }).click();
+      await expect(msg).toBeVisible();
+      await expect.poll(() => page.evaluate(() => Boolean(history.state?.regStepper || history.state?.__modalBack))).toBe(false);
+      await expect(page.getByRole("button", { name: "입력 내용 확인" })).toHaveCount(0);
+      await expect(page).toHaveURL(/\/customers\/new$/);
+    };
+    const enterPhoto = async (number: string) => {
+      const chooser = page.waitForEvent("filechooser");
+      await photo.click();
+      await (await chooser).setFiles({
+        name: "intake.png",
+        mimeType: "image/png",
+        buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2l8AAAAASUVORK5CYII=", "base64"),
+      });
+      await assertReview(number);
+    };
+
+    await msg.click();
+    await page.getByLabel("메시지", { exact: true }).fill("폐기할 메시지");
+    await page.getByRole("button", { name: "취소", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => Boolean(history.state?.__modalBack))).toBe(false);
+    await enterMessage("010-5555-0001");
+    await cancelReview();
+    await enterMessage("010-5555-0002");
+    await page.goBack();
+    await expect(msg).toBeVisible();
+    await expect(page.getByRole("button", { name: "입력 내용 확인" })).toHaveCount(0);
+    await enterPhoto("010-7777-0001");
+    // 취소로 선택 화면이 다시 나타나도 파일 선택기가 자동으로 열리면 안 된다.
+    let unexpectedChoosers = 0;
+    const countChooser = () => { unexpectedChoosers++; };
+    page.on("filechooser", countChooser);
+    await cancelReview();
+    await enterMessage("010-5555-0003");
+    expect(unexpectedChoosers).toBe(0);
+    page.off("filechooser", countChooser);
+    await cancelReview();
+    await enterPhoto("010-7777-0002");
+    await cancelReview();
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});

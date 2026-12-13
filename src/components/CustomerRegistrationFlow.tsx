@@ -36,6 +36,7 @@ import {
   nextReselectKeys,
   reviewValuesOf,
 } from "@/lib/registrationFlow";
+import { applyCustomerRegistrationIntake } from "@/lib/registrationIntake";
 import type { IntakeParseResult } from "@/lib/intakeParse";
 import { findCustomerBySamePhone } from "@/lib/duplicateEntity";
 import { useCustomersList } from "@/hooks/useEntityList";
@@ -134,6 +135,8 @@ export function CustomerRegistrationFlow({
   const resetDraft = useCallback(() => {
     setDraft(createCustomerFormDraft());
     setValidationStep(null);
+    setRoomTypeOpen(false);
+    setPhoneNonce((n) => n + 1);
     setMarks([]);
     setReviewKeys([]);
   }, []);
@@ -142,12 +145,10 @@ export function CustomerRegistrationFlow({
     (parsed: IntakeParseResult, checkKeys?: readonly string[]) => {
       const nextPhone = parsed.phone || parsed.tenantPhone || parsed.landlordPhone || "";
       if (nextPhone) setPhoneNonce((n) => n + 1);
-      void import("@/lib/registrationIntake").then(({ applyCustomerRegistrationIntake }) => {
-        setDraft((prev) => applyCustomerRegistrationIntake(prev, parsed, { hasTeam }));
-        setReviewKeys([...(checkKeys ?? [])]);
-        setValidationStep("*");
-        setReviewRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
-      });
+      setDraft((prev) => applyCustomerRegistrationIntake(prev, parsed, { hasTeam }));
+      setReviewKeys([...(checkKeys ?? [])]);
+      setValidationStep("*");
+      setReviewRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
     },
     [hasTeam]
   );
@@ -157,6 +158,7 @@ export function CustomerRegistrationFlow({
     sourceLayout: "stack",
     sourceOrder: ["talk", "message", "photo"],
     waitForNext: true,
+    reviewOnApply: true,
     kind: "customer",
     hasDraftContent: hasContent,
     onResetDraft: resetDraft,

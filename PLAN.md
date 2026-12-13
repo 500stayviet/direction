@@ -1,3 +1,13 @@
+# PLAN.md — 2026-12-13 고객 등록 메시지·사진 재입력 확인 화면 복구
+
+## 신규 작업 — 메시지·사진 재입력 및 취소 후 상태 초기화
+
+- **목표:** 고객 등록에서 첫 메시지 반영 → 확인 → 중도 취소/기기 뒤로가기 → 새 메시지 반영 시 매번 새 확인 화면을 표시한다. 사진 입력 및 메시지↔사진 전환, 공용 매물 등록도 같은 경로를 검증한다.
+- **원인 후보:** `useModalBackClose`의 성공 후 history.back()과 `RegistrationStepper`의 확인 화면 history.pushState()가 경합한다. 사진 선택기는 단계 전환 후 다시 마운트될 때 이전 requestId로 파일 선택을 재호출한다. 초안 초기화 시 요청 nonce를 재사용하지 않는다.
+- **변경:** `src/lib/registrationHistory.ts` 및 `src/hooks/useModalBackClose.ts` — 단계형 성공 시 모달 기록을 확인 화면 기록으로 인계(추가 pop 없음). `src/hooks/useIntakeApply.tsx` — 성공 반영과 모달 기록 인계를 한 흐름으로 처리, 사진 picker를 단계에 독립된 위치로 옮겨 재마운트 방지. `src/components/RegistrationStepper.tsx` — 인계 기록 재사용. `src/components/{Customer,Property}RegistrationFlow.tsx` — 단계형 인계 명시, 초안/일회성 상태 정리 및 요청 시퀀스 단조 증가 유지.
+- **검증:** `src/lib/registrationHistory.test.ts`에서 기록 인계·재입력 4건 및 실제 공용 파서·OCR 정규화 경로 검증, 전체 1,512/1,512 단위 통과. lint 오류 0·경고 15, build 성공. `e2e/register-choice-ui.spec.ts`에 OCR Worker 결과를 고정한 파일 선택/취소/뒤로가기/재입력 회귀 추가(Playwright 목록 확인). Chromium 실행 파일 부재 및 격리 인증 DB 미확보로 기존 앱 증상 재현·수정 후 실제 UI E2E·실기기/OCR 엔진 검증은 미실행. 전체 tsc 별도 실행은 기존 테스트 파일 타입 오류로 실패했으며 새 변경 파일 오류는 없었다. 상세: `docs/WORK_REPORTS/2026-12-13-intake-reentry.md`.
+- **금지:** DB·비밀 파일·파서 규칙·매칭·등록 디자인·기능 게이트 변경 금지. 사용자 승인으로 검증 후 main 커밋·푸시한다.
+
 # PLAN.md — 14 직접 입력 취소 및 입력 방법 복귀
 
 ## 14 — 2026-12-12 직접 입력 취소 및 입력 방법 복귀 (Codex 구현·로컬 검증 완료, 앱 E2E·실기기 대기)

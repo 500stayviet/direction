@@ -8,7 +8,7 @@ import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { INTAKE_STACK_BUTTON_CLASS } from "@/components/IntakeSourceBar";
 import { stepCounter, type ReviewRow } from "@/lib/registrationFlow";
 import { registrationSurfaceClass } from "@/lib/uiInvalid";
-import { isAnyModalOpen, regNav } from "@/lib/registrationHistory";
+import { ensureRegistrationStepHistory, isAnyModalOpen, regNav } from "@/lib/registrationHistory";
 
 export interface RegistrationStepDef {
   id: string;
@@ -125,6 +125,7 @@ export function RegistrationStepper({
   // 브라우저·기기 뒤로가기: 입력 방법 선택 화면 → 단계/확인 화면으로 넘어가면 기록을 한 칸 쌓고,
   // 뒤로가기를 누르면 페이지를 떠나지 않고 입력 방법 선택 화면으로 돌아온다.
   const historyPushedRef = useRef(false);
+  const returningToMethodRef = useRef(false);
   const phaseKindRef = useRef(phase.kind);
   const onBackToStartRef = useRef(onBackToStart);
   const warnOpenRef = useRef(false);
@@ -139,7 +140,8 @@ export function RegistrationStepper({
   });
   const pushStepHistory = () => {
     if (historyPushedRef.current) return;
-    window.history.pushState({ ...window.history.state, regStepper: true }, "");
+    // 메시지·대화 성공은 기존 모달 기록을 확인 기록으로 인계한다.
+    ensureRegistrationStepHistory(window.history);
     historyPushedRef.current = true;
   };
   useEffect(() => {
@@ -157,6 +159,14 @@ export function RegistrationStepper({
       historyPushedRef.current = false;
       // 저장·취소로 화면을 떠나는 중이면 선택 화면으로 되돌리지 않는다
       if (regNav.leaving) return;
+      // 명시적 취소는 기록 정리가 끝난 후에만 새 입력 방법을 표시한다.
+      // 취소 모달이 아직 렌더 상태여도 완료한 취소를 다시 되돌리지 않는다.
+      if (returningToMethodRef.current) {
+        returningToMethodRef.current = false;
+        onBackToStartRef.current?.();
+        setPhase({ kind: "method" });
+        return;
+      }
       // 경고·확인 모달이 열려 있으면 모달만 닫고(경고) 입력 상태는 그대로 둔다
       if (warnOpenRef.current || cancelOpenRef.current || isAnyModalOpen()) {
         setWarn(null);
@@ -191,6 +201,7 @@ export function RegistrationStepper({
   useEffect(() => {
     if (!reviewRequest || reviewRequest.nonce === lastReview.current) return;
     lastReview.current = reviewRequest.nonce;
+    pushStepHistory();
     setWarn(null);
     setPhase({ kind: "review" });
   }, [reviewRequest]);
@@ -224,6 +235,12 @@ export function RegistrationStepper({
   const returnToMethod = () => {
     setCancelOpen(false);
     setWarn(null);
+    if (returningToMethodRef.current) return;
+    if (historyPushedRef.current && window.history.state?.regStepper) {
+      returningToMethodRef.current = true;
+      window.history.back();
+      return;
+    }
     onBackToStart?.();
     setPhase({ kind: "method" });
   };

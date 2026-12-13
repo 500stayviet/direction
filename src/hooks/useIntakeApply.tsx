@@ -39,6 +39,8 @@ export function useIntakeApply(opts: {
   sourceOrder?: IntakeMethod[];
   /** 신규 등록: 대화 입력을 카드 단위로 진행하고 `다음`을 기다린다 */
   waitForNext?: boolean;
+  /** 단계형 신규 등록 성공 시 모달 기록을 확인 화면에 인계한다. */
+  reviewOnApply?: boolean;
   photoErrorClassName?: string;
 }): {
   filledFromIntake: boolean;
@@ -94,13 +96,33 @@ export function useIntakeApply(opts: {
     startIntake(method);
   }, [filledFromIntake, startIntake]);
 
+  const intakeModalOpen = enabled && (messageOpen || talkOpen);
+  const closeIntakeModalFromBack = useCallback(() => {
+    if (talkOpen) {
+      setTalkOpen(false);
+      return true;
+    }
+    if (messageOpen) {
+      if (aiBusy) return false;
+      setMessageOpen(false);
+      return true;
+    }
+    return false;
+  }, [talkOpen, messageOpen, aiBusy]);
+
+  const promoteModalHistory = useModalBackClose({
+    open: intakeModalOpen,
+    onRequestClose: closeIntakeModalFromBack,
+  });
+
   const applyParsed = useCallback((parsed: IntakeParseResult, reviewKeys?: readonly string[]) => {
     if (cancelledRef.current) return;
+    if (opts.reviewOnApply) promoteModalHistory();
     onApplyParsedRef.current(parsed, reviewKeys);
     setFilledFromIntake(true);
     setMessageOpen(false);
     setTalkOpen(false);
-  }, []);
+  }, [opts.reviewOnApply, promoteModalHistory]);
 
   const applyIntakeText = useCallback(
     async (raw: string, source: IntakeSampleSource, ocrConfidence?: number) => {
@@ -174,25 +196,6 @@ export function useIntakeApply(opts: {
     [applyParsed]
   );
 
-  const intakeModalOpen = enabled && (messageOpen || talkOpen);
-  const closeIntakeModalFromBack = useCallback(() => {
-    if (talkOpen) {
-      setTalkOpen(false);
-      return true;
-    }
-    if (messageOpen) {
-      if (aiBusy) return false;
-      setMessageOpen(false);
-      return true;
-    }
-    return false;
-  }, [talkOpen, messageOpen, aiBusy]);
-
-  useModalBackClose({
-    open: intakeModalOpen,
-    onRequestClose: closeIntakeModalFromBack,
-  });
-
   const overlay = <IntakeAiBusyOverlay open={aiBusy} />;
 
   const sourceSection = enabled ? (
@@ -212,6 +215,11 @@ export function useIntakeApply(opts: {
           {photoError}
         </p>
       ) : null}
+    </div>
+  ) : null;
+
+  const modals = enabled ? (
+    <>
       {photoRequestId > 0 ? (
         <IntakePhotoPicker
           requestId={photoRequestId}
@@ -220,11 +228,6 @@ export function useIntakeApply(opts: {
           onError={setPhotoError}
         />
       ) : null}
-    </div>
-  ) : null;
-
-  const modals = enabled ? (
-    <>
       <IntakeResetModal
         open={resetOpen}
         onClose={() => {

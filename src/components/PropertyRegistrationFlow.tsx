@@ -31,6 +31,7 @@ import {
   reviewValuesOf,
   type OptionsAnswer,
 } from "@/lib/registrationFlow";
+import { applyPropertyRegistrationIntake } from "@/lib/registrationIntake";
 import type { IntakeParseResult } from "@/lib/intakeParse";
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { useIntakeApply } from "@/hooks/useIntakeApply";
@@ -111,28 +112,26 @@ export function PropertyRegistrationFlow({
 
   const applyIntakeParsed = useCallback(
     (parsed: IntakeParseResult, checkKeys?: readonly string[]) => {
-      void import("@/lib/registrationIntake").then(({ applyPropertyRegistrationIntake }) => {
-        const applied = applyPropertyRegistrationIntake(propertyRef.current, parsed);
-        setReviewKeys([...(checkKeys ?? [])]);
-        if (!hasTeam) applied.workspaceShared = false;
-        // 주소 슬라이드를 거치지 않고 확인 화면으로 가도 구조 주소를 만든다
-        const next = structuredAddress ? syncUnitAddress(applied) : applied;
-        onChange(next);
-        // 음성·메시지에서 명시한 옵션만 응답으로 반영한다 — 말하지 않은 옵션은 미확인으로 남아 확인 화면에서 묻는다
-        if ((next.options ?? []).length > 0) setOptionsAnswer("있음");
-        else if (parsed.optionsNone === true) setOptionsAnswer("없음");
-        else setOptionsAnswer("");
-        // 명시한 무보증만 확정하고, 양수 보증금이나 월세 외 거래로 바뀌면 해제한다.
-        setNoDeposit(
-          parsed.depositNone === true
-            ? true
-            : (next.deposit ?? 0) > 0 || next.dealType !== "월세"
-              ? false
-              : noDepositRef.current
-        );
-        setValidationStep("*");
-        setReviewRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
-      });
+      const applied = applyPropertyRegistrationIntake(propertyRef.current, parsed);
+      setReviewKeys([...(checkKeys ?? [])]);
+      if (!hasTeam) applied.workspaceShared = false;
+      // 주소 슬라이드를 거치지 않고 확인 화면으로 가도 구조 주소를 만든다
+      const next = structuredAddress ? syncUnitAddress(applied) : applied;
+      onChange(next);
+      // 음성·메시지에서 명시한 옵션만 응답으로 반영한다 — 말하지 않은 옵션은 미확인으로 남아 확인 화면에서 묻는다
+      if ((next.options ?? []).length > 0) setOptionsAnswer("있음");
+      else if (parsed.optionsNone === true) setOptionsAnswer("없음");
+      else setOptionsAnswer("");
+      // 명시한 무보증만 확정하고, 양수 보증금이나 월세 외 거래로 바뀌면 해제한다.
+      setNoDeposit(
+        parsed.depositNone === true
+          ? true
+          : (next.deposit ?? 0) > 0 || next.dealType !== "월세"
+            ? false
+            : noDepositRef.current
+      );
+      setValidationStep("*");
+      setReviewRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
     },
     [hasTeam, onChange, structuredAddress]
   );
@@ -140,6 +139,7 @@ export function PropertyRegistrationFlow({
   const intake = useIntakeApply({
     sourceLayout: "stack",
     waitForNext: true,
+    reviewOnApply: true,
     kind: "property",
     hasDraftContent: hasContent,
     onResetDraft: resetDraft,

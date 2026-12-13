@@ -4,6 +4,29 @@
  */
 export const regNav = { leaving: false };
 
+type RegistrationHistory = Pick<History, "state" | "pushState" | "replaceState">;
+
+/** Next App Router의 기록 메타데이터를 유지한 채 모달 기록을 추가한다. */
+export function pushIntakeModalHistory(history: RegistrationHistory): void {
+  history.pushState({ ...history.state, __modalBack: true }, "");
+}
+
+/** 반영 성공은 뒤로가기 없이 현재 모달 기록의 소유권을 확인 화면으로 넘긴다. */
+export function promoteIntakeModalHistory(history: RegistrationHistory): boolean {
+  if (!history.state?.__modalBack) return false;
+  const state = { ...history.state, regStepper: true };
+  delete state.__modalBack;
+  history.replaceState(state, "");
+  return true;
+}
+
+/** 인계받은 기록이 있으면 다시 push하지 않는다. 사진·직접 입력은 한 칸 추가한다. */
+export function ensureRegistrationStepHistory(history: RegistrationHistory): void {
+  if (!history.state?.regStepper) {
+    history.pushState({ ...history.state, regStepper: true }, "");
+  }
+}
+
 /** 열려 있는 모달 수(ui/Modal 이 등록한다). 뒤로가기를 모달 닫기로 쓰기 위해 센다. */
 export const openModals = { count: 0 };
 
