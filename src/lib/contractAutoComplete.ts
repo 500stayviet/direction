@@ -69,7 +69,7 @@ export function applyPropertyDueComplete(p: ListedProperty): ListedProperty {
 }
 
 export function shouldAutoCompleteSchedule(s: Schedule): boolean {
-  if (s.visitCompleted) return false;
+  if (s.visitCompleted || s.scheduleKind) return false;
   return isVisitLapsed(s.visitDate, s.visitTime);
 }
 

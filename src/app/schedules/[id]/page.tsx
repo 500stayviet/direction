@@ -2,7 +2,9 @@
 
 import { customerParkingMatters } from "@/lib/customerParking";
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ScheduleAgendaDetail } from "@/components/ScheduleAgendaDetail";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useLegacyScheduleConflict } from "@/components/LegacyScheduleConflict";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PermanentDeleteConfirmModal } from "@/components/PermanentDeleteConfirmModal";
 import { Button } from "@/components/ui/Button";
@@ -138,6 +140,7 @@ function ScheduleDetailInner() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [visitDate, setVisitDate] = useState("");
   const [visitTime, setVisitTime] = useState("");
+  const legacyConflict=useLegacyScheduleConflict(customers,()=>setVisitTime(""));
   const [properties, setProperties] = useState<Property[]>([]);
   /**
    * 매물 ID별 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태).
@@ -264,6 +267,7 @@ function ScheduleDetailInner() {
     if (!schedule || restoreStarted.current) return;
     if (searchParams.get("restore") !== "1") return;
     restoreStarted.current = true;
+    if (schedule.scheduleKind) return;
     const myId = peekCurrentUser()?.id ?? agent?.id;
     if (
       isForeignTeamItem(schedule.createdBy, myId) &&
@@ -397,6 +401,8 @@ function ScheduleDetailInner() {
     );
   }
 
+  if (schedule.scheduleKind) return <ScheduleAgendaDetail key={schedule.id} schedule={schedule} restore={searchParams.get("restore")==="1"}/>;
+
   const myId = peekCurrentUser()?.id ?? agent?.id;
   const isForeign = isForeignTeamItem(schedule.createdBy, myId);
 
@@ -488,7 +494,10 @@ function ScheduleDetailInner() {
       routeSummary: buildRouteSummary(properties),
       updatedAt: new Date().toISOString(),
     };
-    await upsertSchedule(next);
+    try {
+      if (!await legacyConflict.confirm(next,schedule.id)) return;
+      await upsertSchedule(next);
+    } catch(err) { alert(err instanceof Error?err.message:"일정 저장에 실패했습니다."); return; }
     if (customerMode === "selected" && customer) {
       await touchRecentCustomer(customer.id);
     }
@@ -1236,6 +1245,7 @@ function ScheduleDetailInner() {
         onCancel={() => setDeleteConfirmOpen(false)}
         onConfirm={runDelete}
       />
+      {legacyConflict.modal}
     </main>
   );
 }

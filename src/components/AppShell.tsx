@@ -11,6 +11,7 @@ import { EntityListWarmup } from "@/components/EntityListWarmup";
 import { EntityRealtimeSync } from "@/components/EntityRealtimeSync";
 import { InquiryUnreadSync } from "@/components/InquiryUnreadSync";
 import { TeamAlertsSync } from "@/components/TeamAlertsSync";
+import { DailyAgendaPrompt } from "@/components/DailyAgendaPrompt";
 import { AlertUxSync } from "@/components/AlertUxHost";
 import { NativeNotificationBadgeSync } from "@/components/NativeNotificationBadgeSync";
 import { FeatureIntroHost } from "@/components/FeatureIntroHost";
@@ -30,7 +31,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // 하단 고정 CTA가 있는 화면 (스크롤 여유)
   const stickySave = needsStickySavePadding(pathname, USE_STEP_REGISTRATION);
   // 목록 공용 헤더가 safe-area 여백을 직접 책임진다(초기/스크롤 위치에서 중복 방지).
-  const listHeaderPage = pathname === "/customers" || pathname === "/properties";
+  const listHeaderPage = pathname === "/customers" || pathname === "/properties" || pathname === "/navi";
 
   return (
     <div className="min-h-dvh bg-[#F9FAFB] text-gray-900">
@@ -44,6 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <TeamAlertsSync />
           <InquiryUnreadSync />
           <AlertUxSync />
+          <DailyAgendaPrompt />
           <div
             className={[
               "min-h-dvh px-4",

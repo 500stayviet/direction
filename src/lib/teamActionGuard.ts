@@ -1,6 +1,6 @@
 /** 팀 공유 항목 — 타인 등록 건 수정·삭제 전 경고 */
 
-export type TeamOwnedKind = "고객" | "매물" | "네비";
+export type TeamOwnedKind = "고객" | "매물" | "네비" | "일정";
 
 export function isForeignTeamItem(
   ownerUserId: string | null | undefined,

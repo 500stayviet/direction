@@ -52,7 +52,7 @@ const tabs = [
   },
   {
     href: "/navi",
-    label: "네비",
+    label: "일정",
     Icon: NaviIcon,
     match: (p: string) => p.startsWith("/navi"),
     public: false,

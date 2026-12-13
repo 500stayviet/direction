@@ -8,12 +8,13 @@ export function ListPageHeader({
   count,
   loading,
 }: {
-  kind: "customer" | "property";
+  kind: "customer" | "property" | "schedule";
   count: number;
   loading: boolean;
 }) {
   const customer = kind === "customer";
-  const label = customer ? "고객" : "매물";
+  const schedule = kind === "schedule";
+  const label = customer ? "고객" : schedule ? "일정" : "매물";
   return (
     <header
       data-alert-anchor
@@ -31,10 +32,10 @@ export function ListPageHeader({
           </span>
         </div>
         <Link
-          href={customer ? "/customers/new" : "/properties/new"}
+          href={customer ? "/customers/new" : schedule ? "/schedules/new" : "/properties/new"}
           className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] bg-[#0E7490] px-3 text-[14px] font-bold text-white active:scale-[0.98]"
         >
-          + {label} 등록
+          + {schedule ? "일정 만들기" : label + " 등록"}
         </Link>
       </div>
     </header>

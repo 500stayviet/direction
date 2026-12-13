@@ -1,5 +1,7 @@
 "use client";
 
+import { SCHEDULE_LABEL } from "@/lib/scheduleAgenda";
+
 import type {
   Customer,
   ListedProperty,
@@ -1915,7 +1917,7 @@ export async function upsertSchedule(schedule: Schedule): Promise<Schedule[]> {
     label:
       saved.guestName?.trim() ||
       saved.title?.trim() ||
-      "방문 일정",
+      (saved.scheduleKind ? SCHEDULE_LABEL[saved.scheduleKind] : "방문 일정"),
     workspaceId: boundWorkspace,
     workspaceShared: shared,
   });

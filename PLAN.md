@@ -1,3 +1,23 @@
+# PLAN.md — 2026-12-13 부동산 업무 일정관리 확장 (사용자 승인, 작업 착수)
+
+## SCHEDULE-WORKFLOW — 통합 계획 (소스 구현·단위/lint/build 검증 완료, 운영 DB 및 실기기 대기)
+1. 기존 /navi·/schedules/new·/schedules/[id]·Schedule payload·RLS/공유·네비 연결 직접 확인. DB 일정 payload에 선택적 종류/endTime/location/notes를 추가, 기존 방문 일정은 레거시 호환. 새 잔금·입주 등은 임의 시간 경과로 완료하지 않음. 합치기는 같은 시간 카드에 점 목록으로 표시하되 원본 일정 ID/권한/개별 수정·완료 보존.
+2. 하단 ‘네비’ → ‘일정’, /navi URL 및 기존 알림 링크 보존. 일정리스트는 고객·매물처럼 safe-area+12/검색 간격 4, 상단 + 일정 만들기, 검색 및 7일(한국 오늘~+6), 그 이후 시간순 아래, 지난 미완료/완료 분리. 기존 팀공유/알림/삭제/종료/복구 유지.
+3. /schedules/new 기본은 직접 입력/대화 입력 → 6종 고객 방문일정·계약서 작성·잔금일정·입주일정·임장일정·기타일정. 직접 입력은 날짜·시간 필수, 종료 선택, 고객·매물·장소·메모 선택; 기타 제목 원문 유지. 기존 고객 상세의 preset/상세 동선 입력 보존, 새 일정은 매물 없이 저장 후 등록 매물 추가 및 현장 네비 가능. /schedules/[id] 신규 종류 상세·수정·삭제·팀공유·완료/복구.
+4. 일정 중복: 저장/수정 전 현재 인가된 목록 확인, 동일 일시·명시된 시간대 겹침 체크. compact 직접 확인: 날짜와 기존 일정 행 간격 0~2px, 시간 변경/합치기만. 동일 시작은 한 카드에 ● 줄 단위, 다른 시간대는 실제 시각 보존. 새로운 일정으로 저장(기존 원본 수정/삭제 없음). 팀원 원본 권한 유지.
+5. 대화 입력은 별도 채팅창, 13~14px, AI 자연스러운 짧은 문장/타이핑 효과, 번호/선택 터치·키보드·마이크. 날짜/시간/종류/저장/중복은 자체 처리; 복잡한 문장만 일정 전용 AI. 명시적 저장 확정 전 DB 변경 금지. 음성 읽기 중 화면 가운데 큰 반투명 정지 버튼 및 뒤 채팅 흐릿하게 유지, 읽기 중지/완료 시 오버레이 제거, 입력 진행 유지, 음성 미지원은 텍스트.
+6. AI: 개인 월 150, 분 5/시간 10, 일·주 제한 없음, KST 월초 초기화, 전체 일정 AI 월 60,000원 예산(추정 환율/토큰보수 예약 및 실제 사용 정산; 기타 서비스 비용 미포함), 실제 공급자 자격 확인. 원자적 영속 DB quota RPC 신규 042 이후, 운영 적용 별도 승인. 미적용/실패/한도 초과 시 fail-closed, 직접 입력으로 초안 인계. 기존 고객·매물 AI/음성 규칙 변경 금지, AI에 기존 목록/연락처/원문 로그 보내지 않음.
+7. 로그인 일반 경로 공용 오늘의 일정: KST 오전 9시 이후 실제 접속/사용 중 표시, 일정 없음 미표시, 닫기 세션 단위·오늘 하루 안 보기 계정/날짜 단위, 기존 앱 내부 알림 스택/푸시 보존.
+8. 검증: 신규 일정 분류/날짜/그룹·충돌·음성 상태·quota 동시성/실패·9시 안내 단위, 기존 E2E 경로 회귀; lint/build/unit 및 가능한 격리 검증. 운영 DB·환경변수·배포/커밋·푸시 별도 승인 필요. 이전 기능 게이트 유지.
+
+
+### 구현 파일 및 검증 결과
+- 목록/공통 UI: `src/app/navi/page.tsx`, `src/app/page.tsx`, `src/components/{ListPageHeader,BottomTabBar,AppShell,DailyAgendaPrompt}.tsx`.
+- 등록/상세: `src/app/schedules/{new,[id]}/page.tsx`, `src/components/{ScheduleAgendaComposer,ScheduleAgendaDetail,LegacyScheduleConflict}.tsx`.
+- 정책·저장: `src/lib/{scheduleAgenda,scheduleAiPolicy,types,date,contractAutoComplete,teamActionGuard,storage,stickySavePath}.ts`, `src/app/api/schedule-ai/route.ts`, `supabase/migrations/042_schedule_ai_quota.sql`.
+- 테스트: `src/lib/scheduleAgenda.test.ts`, `src/lib/stickySavePath.test.ts`, `e2e/{schedule-agenda,schedule-create}.spec.ts`. 최종 전체 unit 1540/1540, lint 오류 0(기존 경고 13), build 통과. 격리 E2E DB가 없어 4개 E2E 테스트 목록 확인만 수행. 실제 음성·네비·DB quota 동시성 검증 및 운영 마이그레이션 별도.
+- AI는 DeepSeek 기존 설정만 사용; GPT API 크레딧 활성화 확인 및 운영 설정 승인 전 공급자 변경 없음. 마이그레이션 미적용 시 외부 API 호출하지 않고 직접 입력으로 안전하게 전환.
+
 # PLAN.md — 2026-12-13 네비 앱 선택창 간결화 및 마지막 앱 기본 선택
 
 ## NAVI-CHOOSER — 사용자 승인, 구현 및 코드 검증 완료 (실기기 대기)

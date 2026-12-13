@@ -65,15 +65,15 @@ const menus = [
   },
   {
     href: "/schedules/new",
-    title: "방문 일정 만들기",
+    title: "일정 만들기",
     description: "매물 동선 구성",
     icon: "🗓️",
     accent: "bg-emerald-50 text-emerald-600",
   },
   {
     href: "/navi",
-    title: "네비 시작하기",
-    description: "원터치 네비 · 원터치 전화",
+    title: "일정 리스트",
+    description: "일정 관리 · 현장 네비",
     icon: "🧭",
     accent: "bg-blue-50 text-[#3182F6]",
   },

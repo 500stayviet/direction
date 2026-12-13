@@ -2,26 +2,27 @@
 
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
+import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
+import { PhoneChip } from "@/components/PhoneLink";
+import { ListPageHeader } from "@/components/ListPageHeader";
+import { agendaLabel, agendaSections, groupAgenda, scheduleDate, scheduleKindOf, SCHEDULE_COLOR } from "@/lib/scheduleAgenda";
 import { useRouter } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
 import { PrefetchHref } from "@/components/PrefetchHref";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
-import { StickyActionBar } from "@/components/StickyActionBar";
-import { NaviListCard, scheduleTitle } from "@/components/NaviListCard";
-import { isScheduleEnded, todayISO } from "@/lib/date";
+import { isScheduleEnded } from "@/lib/date";
 import { consumeListSwipeNudge } from "@/lib/customerSwipeHint";
 import { deleteSchedule, setScheduleWorkspaceShared, upsertSchedule } from "@/lib/storage";
 import { peekCurrentUser } from "@/lib/auth";
 import {
-  confirmForeignTeamEdit,
+  confirmForeignTeamEdit, teamSharerLabel,
   isForeignTeamItem,
 } from "@/lib/teamActionGuard";
 import {
+  getListCardAlertBadges,
   getTeamAlertsSnapshot,
   isShareUnseen,
   markShareSeen,
@@ -35,51 +36,7 @@ import {
 import { TeamShareChip } from "@/components/SiteShareUi";
 import type { Customer, Schedule } from "@/lib/types";
 
-type SortMode = "created" | "visit";
-
-type PendingAction = {
-  id: string;
-  type: "complete" | "delete";
-};
-
-function visitStamp(schedule: Schedule): string {
-  const date = schedule.visitDate || "9999-12-31";
-  const time = schedule.visitTime || "00:00";
-  return `${date}T${time}`;
-}
-
-function sortSchedules(list: Schedule[], mode: SortMode): Schedule[] {
-  const items = [...list];
-  const byDone = (a: Schedule, b: Schedule) => {
-    const aDone = isScheduleEnded(a);
-    const bDone = isScheduleEnded(b);
-    if (aDone !== bDone) return aDone ? 1 : -1;
-    return 0;
-  };
-
-  if (mode === "created") {
-    return items.sort((a, b) => {
-      const done = byDone(a, b);
-      if (done !== 0) return done;
-      return (b.createdAt || "").localeCompare(a.createdAt || "");
-    });
-  }
-
-  const today = todayISO();
-  return items.sort((a, b) => {
-    const done = byDone(a, b);
-    if (done !== 0) return done;
-
-    const aDate = a.visitDate || "";
-    const bDate = b.visitDate || "";
-    const aPast = Boolean(aDate && aDate < today);
-    const bPast = Boolean(bDate && bDate < today);
-    if (aPast !== bPast) return aPast ? 1 : -1;
-
-    const cmp = visitStamp(a).localeCompare(visitStamp(b));
-    return aPast ? -cmp : cmp;
-  });
-}
+type PendingAction = { id: string; type: "complete" | "delete" };
 
 export default function NaviEntryPage() {
   const router = useRouter();
@@ -97,7 +54,7 @@ export default function NaviEntryPage() {
     for (const c of customerList) map[c.id] = c;
     return map;
   }, [customerList]);
-  const [sortMode, setSortMode] = useState<SortMode>("visit");
+  const [query, setQuery] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [nudgeFirstCard, setNudgeFirstCard] = useState(false);
@@ -112,11 +69,12 @@ export default function NaviEntryPage() {
     if (consumeListSwipeNudge("navi")) setNudgeFirstCard(true);
   }, [schedules.length]);
 
-  const sorted = useMemo(
-    () => sortSchedules(schedules, sortMode),
-    [schedules, sortMode]
-  );
-
+  const today = scheduleDate();
+  const filtered = schedules.filter(s => {
+    const name = customers[s.customerId ?? ""]?.name;
+    return [agendaLabel(s,name),s.title,s.location,s.notes,...s.properties.map(p=>p.address)].join(" ").toLowerCase().includes(query.trim().toLowerCase());
+  });
+  const sections = agendaSections(filtered,today);
   const pendingSchedule = pending
     ? schedules.find((s) => s.id === pending.id)
     : undefined;
@@ -125,7 +83,7 @@ export default function NaviEntryPage() {
       isForeignTeamItem(pendingSchedule.createdBy, peekCurrentUser()?.id)
   );
   const pendingName = pendingSchedule
-    ? scheduleTitle(pendingSchedule, customers)
+    ? agendaLabel(pendingSchedule, customers[pendingSchedule.customerId ?? ""]?.name)
     : "";
 
   const closePending = () => {
@@ -175,7 +133,7 @@ export default function NaviEntryPage() {
     const foreign = isForeignTeamItem(pendingSchedule.createdBy, myId);
     // 삭제(숨김)는 모달에서 이미 확인했으므로 같은 확인을 반복하지 않는다
     if (foreign && pending.type !== "delete") {
-      if (!confirmForeignTeamEdit("네비")) return;
+      if (!confirmForeignTeamEdit("일정")) return;
     }
     setBusy(true);
     try {
@@ -204,128 +162,33 @@ export default function NaviEntryPage() {
   return (
     <main className="-mx-4 min-h-dvh bg-[#F9FAFB] px-4 pb-4">
       <ListScrollShareTarget idPrefix="list-navi" />
-      <PageHeader
-        title="네비 시작하기"
-        backHref="/"
-        titleTone="navi"
-        subtitle="만든 방문 일정을 고르고 현장으로 이동하세요"
-      />
-
-      <div className="mb-3 grid grid-cols-2 gap-1.5 rounded-xl bg-gray-100 p-1">
-        <button
-          type="button"
-          onClick={() => setSortMode("visit")}
-          className={[
-            "min-h-[40px] rounded-lg text-[13px] font-bold transition-all duration-150 active:scale-[0.98]",
-            sortMode === "visit"
-              ? "bg-white text-[#3182F6] shadow-sm"
-              : "text-gray-500",
-          ].join(" ")}
-        >
-          예약 날짜순
-        </button>
-        <button
-          type="button"
-          onClick={() => setSortMode("created")}
-          className={[
-            "min-h-[40px] rounded-lg text-[13px] font-bold transition-all duration-150 active:scale-[0.98]",
-            sortMode === "created"
-              ? "bg-white text-[#3182F6] shadow-sm"
-              : "text-gray-500",
-          ].join(" ")}
-        >
-          생성 날짜순
-        </button>
-      </div>
-
-      <div className="space-y-2 overflow-visible pr-2">
-        {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
-        {loading ? (
-          <Card>
-            <p className="text-sm text-gray-400">불러오는 중…</p>
-          </Card>
-        ) : sorted.length === 0 && failed ? null : sorted.length === 0 ? (
-          <Card>
-            <p className="text-sm text-gray-500">
-              {isEntityListEmptyConfirmed(status, schedules.length)
-                ? "저장된 방문 일정이 없습니다. 아래 버튼으로 만들어 주세요."
-                : "표시할 일정이 없습니다."}
-            </p>
-          </Card>
-        ) : (
-          sorted.map((s, index) => {
-            const done = isScheduleEnded(s);
-            const href = `/schedules/${s.id}?from=navi`;
-            const showTeamChip = Boolean(s.workspaceId);
-            return (
-              <div key={s.id} id={`list-navi-${s.id}`}>
-                <PrefetchHref href={href} />
-                <NaviListCard
-                  schedule={s}
-                  customers={customers}
-                  viewerId={myId}
-                  right={
-                    showTeamChip ? (
-                      <TeamShareChip
-                        shared={Boolean(s.workspaceShared)}
-                        done={done}
-                        disabled={busy}
-                        locked={isForeignTeamItem(s.createdBy, myId)}
-                        tone="quiet"
-                        onToggle={() => void toggleTeamShare(s)}
-                      />
-                    ) : null
-                  }
-                  renderCard={(card) => (
-                    <SwipeRevealRow
-                      hintNudge={nudgeFirstCard && index === 0}
-                      leftActionLabel={done ? "복구/수정" : "종료"}
-                      onTap={() => {
-                        if (isShareUnseen("navi", s.id)) {
-                          markShareSeen("navi", s.id);
-                        }
-                        router.push(href);
-                      }}
-                      onSwipeLeft={() => {
-                        if (done) {
-                          markShareSeen("navi", s.id);
-                          router.push(`${href}${href.includes("?") ? "&" : "?"}restore=1`);
-                          return;
-                        }
-                        setPending({ id: s.id, type: "complete" });
-                      }}
-                      onSwipeRight={() => {
-                        const mine = !isForeignTeamItem(
-                          s.createdBy,
-                          peekCurrentUser()?.id
-                        );
-                        if (mine && s.workspaceShared) {
-                          alert(
-                            "일정 삭제 실패: 공유를 모두 끈 후 삭제할 수 있습니다."
-                          );
-                          return;
-                        }
-                        setPending({ id: s.id, type: "delete" });
-                      }}
-                    >
-                      {card}
-                    </SwipeRevealRow>
-                  )}
-                />
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      <StickyActionBar>
-        <Link href="/schedules/new">
-          <Button fullWidth size="lg">
-            방문 일정 만들기
-          </Button>
-        </Link>
-      </StickyActionBar>
-
+      <ListPageHeader kind="schedule" count={schedules.length} loading={loading} />
+      <input aria-label="일정 검색" placeholder="일정명 · 고객 · 장소 검색" className="w-full min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-[14px] mb-2" value={query} onChange={e=>setQuery(e.target.value)} />
+      {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
+      {loading ? <Card><p className="text-sm text-gray-400">불러오는 중…</p></Card> : !filtered.length && !failed ? <Card><p className="text-sm text-gray-500">{isEntityListEmptyConfirmed(status,schedules.length)?"저장된 일정이 없습니다.":"표시할 일정이 없습니다."}</p></Card> : null}
+      {([{label:"오늘부터 7일",items:sections.week},{label:"이후 일정",items:sections.later},{label:"지난 미완료 일정",items:sections.past},{label:"완료 일정",items:sections.completed}]).map((section,si)=>section.items.length||si===0?<section key={section.label} className="mb-3 space-y-1">
+        <h2 className="text-[13px] font-bold text-slate-500">{section.label}</h2>
+        {!section.items.length?<p className="rounded-xl bg-white border border-slate-100 p-3 text-[13px] text-slate-400">예정된 일정이 없습니다.</p>:null}
+        {groupAgenda(section.items).map(group=><div key={group[0].id} className="rounded-xl bg-white border border-slate-200 px-3 py-2">
+          <div className="flex items-baseline gap-2 text-[13px] font-bold text-slate-700"><span>{group[0].visitDate===today?"오늘":group[0].visitDate||"날짜 미정"}</span><span className="text-[#0E7490]">{group[0].visitTime}</span></div>
+          {group.map((s,index)=>{
+            const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=navi`,unseen=isShareUnseen("navi",s.id);
+            return <div key={s.id} id={`list-navi-${s.id}`}>
+              <PrefetchHref href={href}/>
+              <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);router.push(href);}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
+                <div className="flex items-center gap-1.5 min-h-10 py-0.5 bg-white">
+                  <span aria-hidden style={{color:SCHEDULE_COLOR[scheduleKindOf(s)]}}>●</span>
+                  <div className="min-w-0 flex-1"><p className="text-[13px] font-semibold leading-tight break-words">{agendaLabel(s,customers[s.customerId??""]?.name)} </p>
+                  {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
+                  <p className="text-[12px] leading-tight text-gray-500 break-words">{[s.endTime?"~"+s.endTime:"",s.location||s.properties[0]?.address,s.properties.length?s.properties.length+"개 매물":"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ")}</p></div>
+                  {s.customerId&&customers[s.customerId]?.phone?<PhoneChip phone={customers[s.customerId]?.phone} done={done}/>:null}
+                  {s.workspaceId?<TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/>:null}
+                </div>
+              </SwipeRevealRow>
+            </div>;
+          })}
+        </div>)}
+      </section>:null)}
       <Modal
         open={Boolean(pending)}
         onClose={closePending}
@@ -333,7 +196,7 @@ export default function NaviEntryPage() {
           pending?.type === "delete"
             ? pendingForeign
               ? "내 목록에서 숨길까요?"
-              : "방문 일정을 영구 삭제할까요?"
+              : "일정을 영구 삭제할까요?"
             : "일정을 종료할까요?"
         }
         description={
@@ -341,10 +204,10 @@ export default function NaviEntryPage() {
             ? pending?.type === "delete"
               ? pendingForeign
                 ? `${pendingName} 일정은 팀원의 일정이라 내 목록에서만 숨깁니다. 원본은 삭제되지 않습니다.`
-                : `${pendingName} 방문 일정을 삭제합니다. 삭제하면 복구할 수 없습니다.`
+                : `${pendingName} 일정을 삭제합니다. 삭제하면 복구할 수 없습니다.`
               : `${pendingName} 일정을 종료 처리합니다. 목록 하단으로 이동합니다.`
             : pending?.type === "delete"
-              ? "이 방문 일정을 삭제합니다. 삭제하면 복구할 수 없습니다."
+              ? "이 일정을 삭제합니다. 삭제하면 복구할 수 없습니다."
               : "이 일정을 종료 처리합니다."
         }
       >

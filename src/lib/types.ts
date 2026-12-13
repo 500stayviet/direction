@@ -334,7 +334,14 @@ export interface RouteSummary {
   durationMin: number;
 }
 
+export type ScheduleKind = "visit" | "contract" | "balance" | "moveIn" | "outing" | "other";
+
 export interface Schedule extends SharedMeta {
+  /** 미지정은 기존 방문 일정(레거시). */
+  scheduleKind?: ScheduleKind;
+  endTime?: string;
+  location?: string;
+  notes?: string;
   id: string;
   /** 등록 고객 ID. 고객없음(게스트)일 때는 비움 */
   customerId?: string;

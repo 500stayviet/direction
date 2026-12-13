@@ -9,6 +9,8 @@ import {
   useState,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ScheduleAgendaComposer } from "@/components/ScheduleAgendaComposer";
+import { useLegacyScheduleConflict } from "@/components/LegacyScheduleConflict";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -81,6 +83,7 @@ function ScheduleCreateInner() {
   const [guestName, setGuestName] = useState("");
   const [visitDate, setVisitDate] = useState("");
   const [visitTime, setVisitTime] = useState("");
+  const legacyConflict=useLegacyScheduleConflict(customers,()=>setVisitTime(""));
   /** 매물 ID별 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태). 공란은 미입력 */
   const [noDepositById, setNoDepositById] = useState<Record<string, boolean>>({});
   const [properties, setProperties] = useState<Property[]>([
@@ -303,6 +306,7 @@ function ScheduleCreateInner() {
       updatedAt: now,
     };
     try {
+      if (!await legacyConflict.confirm(schedule)) return;
       await upsertSchedule(schedule);
       // 네비(현장동선) 입력 → 미팅 확정 파서 샘플 수집
       const token = await getAccessToken();
@@ -590,8 +594,14 @@ function ScheduleCreateInner() {
         message={validationFocus?.message}
         onClose={() => setWarnOpen(false)}
       />
+      {legacyConflict.modal}
     </main>
   );
+}
+
+function ScheduleNewEntry() {
+  const params = useSearchParams();
+  return params.get("customerId") || params.get("legacy") === "1" ? <ScheduleCreateInner /> : <ScheduleAgendaComposer />;
 }
 
 export default function NewSchedulePage() {
@@ -601,7 +611,7 @@ export default function NewSchedulePage() {
         <main className="py-20 text-center text-gray-500">불러오는 중...</main>
       }
     >
-      <ScheduleCreateInner />
+      <ScheduleNewEntry />
     </Suspense>
   );
 }

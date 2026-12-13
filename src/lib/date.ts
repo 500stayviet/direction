@@ -30,6 +30,7 @@ export function isVisitLapsed(
 export function isScheduleEnded(
   schedule: {
     visitCompleted?: boolean;
+    scheduleKind?: string;
     visitDate?: string;
     visitTime?: string;
   },
@@ -37,7 +38,7 @@ export function isScheduleEnded(
 ): boolean {
   return (
     Boolean(schedule.visitCompleted) ||
-    isVisitLapsed(schedule.visitDate, schedule.visitTime, now)
+    (!schedule.scheduleKind && isVisitLapsed(schedule.visitDate, schedule.visitTime, now))
   );
 }
 

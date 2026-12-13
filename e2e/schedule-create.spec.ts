@@ -29,7 +29,7 @@ test("방문 일정 만들기: 고객없음·매물 1개·팀공유 없음·생�
     userId = auth?.user?.id;
 
     await prepareAppPage(page);
-    await page.goto("/schedules/new");
+    await page.goto("/schedules/new?legacy=1");
     await expect(
       page.getByRole("heading", { name: "방문 일정 만들기" })
     ).toBeVisible({ timeout: 30_000 });
@@ -70,7 +70,7 @@ test("방문 일정 만들기: + 매물 추가로 두 번째 매물", async ({ p
     userId = auth?.user?.id;
 
     await prepareAppPage(page);
-    await page.goto("/schedules/new");
+    await page.goto("/schedules/new?legacy=1");
     await expect(
       page.getByRole("button", { name: "매물유형선택" })
     ).toHaveCount(1);
