@@ -162,6 +162,18 @@ test("대화 읽기 중지·완료와 마이크 자동 전송은 같은 채팅�
   await page.getByRole("button",{name:"음성 입력 중지",exact:true}).click();
   await expect(page.getByRole("button",{name:"마이크 입력",exact:true})).toBeVisible();
   await expect(page.getByPlaceholder("메시지 입력")).toBeEnabled();
+  await page.getByRole("button",{name:"마이크 입력",exact:true}).click();
+  await expect(page.getByText("듣고 있어요",{exact:true})).toBeVisible();
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("3번 선택");});
+  await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
+  await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("취소");});
+  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page.locator("[id^=list-navi-]")).toHaveCount(0);
+  await page.getByRole("link",{name:"+ 일정 만들기"}).click();
+  await page.getByRole("button",{name:"대화로 입력"}).click();
+  await expect(page.getByRole("button",{name:"6. 기타일정"})).toBeVisible();
+  await expect(page.getByText("3번 선택",{exact:true})).toHaveCount(0);
+
  }finally{await purgeE2eUser(userId);}
 });
 

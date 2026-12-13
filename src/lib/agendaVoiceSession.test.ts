@@ -78,3 +78,11 @@ test("네트워크 오류는 제한 재시도 후 음성 입력을 끈다",()=>{
  for(let i=0;i<3;i++){f.recognitions[i].onerror?.({error:"network"});f.tick();}
  assert.equal(f.recognitions.length,3);assert.equal(f.state.enabled,false);assert.match(f.state.error,/다시/);
 });
+test("취소는 낭독 및 AI 처리 중에도 인식하는 명시 제어 명령",()=>{
+ for(const text of ["취소","작업 취소","일정 취소해 주세요","저장 안 해","그만","저장하지 마"])assert.equal(agendaVoiceCommand(text),"cancel");
+ assert.equal(agendaVoiceCommand("계약 취소 관련 회의"),null);
+ const f=fixture();f.session.enter("날짜와 시간을 말씀해 주세요.");f.tick();
+ f.session.setBusy(true);const r=f.recognitions[0];f.result(r,"취소");
+ assert.deepEqual(f.transcript,["취소"]);assert.equal(f.spoken[0].cancelled,true);
+ f.session.leave();f.result(r,"저장");f.tick();assert.deepEqual(f.transcript,["취소"]);assert.equal(f.state.active,false);
+});

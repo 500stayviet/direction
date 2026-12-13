@@ -49,6 +49,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  const conversation=useRef(emptyAgendaConversation());
  const history=useRef(createAgendaChatHistory());
  const generation=useRef(0);
+ const writingGeneration=useRef<number|null>(null);
+ const cancelling=useRef(false);
  const hiddenReset=useRef(false);
  const [typing,setTyping]=useState("");
  const [directPicker,setDirectPicker]=useState(false);
@@ -69,7 +71,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
    if(previousMode.current===mode)return;
    previousMode.current=mode;
    if(mode==="chat"&&!voiceSession.active){
-     resetChatState(true);voiceSession.enter(agendaVoiceMenu(initialMessage));
+     cancelling.current=false;resetChatState(true);voiceSession.enter(agendaVoiceMenu(initialMessage));
    }else if(mode!=="chat"&&voiceSession.active)voiceSession.leave();
  // mode transitions alone reset the conversation; ordinary renders must not restart it.
  // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -101,7 +103,12 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
    hiddenReset.current=false;if(mode==="chat")voiceSession.enter(agendaVoiceMenu(initialMessage));
   }
  }
- const beginChat=()=>{hiddenReset.current=false;resetChatState(true);setMode("chat");voiceSession.enter(agendaVoiceMenu(initialMessage));};
+ const beginChat=()=>{cancelling.current=false;hiddenReset.current=false;resetChatState(true);setMode("chat");voiceSession.enter(agendaVoiceMenu(initialMessage));};
+ function cancelChat(){
+  if(cancelling.current||writingGeneration.current===generation.current)return;
+  cancelling.current=true;hiddenReset.current=false;voiceSession.leave();resetChatState(true);
+  finish(()=>{if(existing&&onCancel)onCancel();else router.replace("/navi");});
+ }
  function undoVoice(command:"back"|"restart"){
   if(busyRef.current&&!requestRef.current)return; // 이미 저장 중인 요청은 취소할 수 없다.
   abortAi();setInput("");setError("");voiceSession.pause();
@@ -140,18 +147,18 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
      const routeSummary=d.kind==="visit"?buildRouteSummary(picked).filter(r=>visitCanNavigate(picked[r.fromIndex])&&visitCanNavigate(picked[r.toIndex])):sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked);
      const s:Schedule={...existing,id:existing?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,visitDate:d.date,visitTime:d.time,endTime:d.endTime||undefined,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
      if(generation.current!==saveGeneration)return;
+     writingGeneration.current=saveGeneration;
      const saved=await upsertSchedule(s);if(generation.current!==saveGeneration)return;voiceSession.leave();history.current.clear();finish(()=>{if(onSaved)onSaved(saved.find(x=>x.id===s.id)??s);else router.replace("/navi");});
    }catch(e){if(generation.current!==saveGeneration)return;const text=e instanceof Error?e.message:"일정 저장 실패";setError(text);if(chat)say(text);}
-   finally{if(generation.current===saveGeneration){busyRef.current=false;setBusy(false);}}
+   finally{if(writingGeneration.current===saveGeneration)writingGeneration.current=null;if(generation.current===saveGeneration){busyRef.current=false;setBusy(false);}}
  };
  const changeConflict=(chat=false)=>{setConflicts(null);setMergeConfirmed(false);patch({time:"",endTime:""});if(chat){setStage("details");say("변경할 시간을 말씀해 주세요.");}};
  const send=async(value:string)=>{
-   const text=value.trim();if(!text||mode!=="chat")return;
-   const command=agendaVoiceCommand(text);if(command){undoVoice(command);return;}
+   const text=value.trim();if(!text||mode!=="chat"||cancelling.current)return;
+   const command=agendaVoiceCommand(text);if(command==="cancel"){cancelChat();return;}if(command){undoVoice(command);return;}
    if(busyRef.current)return;
    history.current.push({draft,conversation:conversation.current,stage,messages,mergeConfirmed,conflicts});
    voiceSession.pause();setInput("");setMessages(m=>[...m,{role:"user",text}]);
-   if(/^(?:취소(?:해\s*줘)?|그만|저장\s*안\s*해|저장하지\s*마|저장\s*안\s*할게)[.!]?$/.test(text)){stopAndDirect();return;}
    let base=draft,answer=text;
    if(stage==="kind"){
      const choice=resolveAgendaKind(text);
@@ -254,7 +261,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
      {voiceError?<p role="status" className="text-[12px] text-orange-600">{voiceError}</p>:null}
      {micEnabled?<p role="status" className="flex items-center gap-1 text-[12px] font-medium text-[#0E7490]"><span className={`h-2 w-2 rounded-full ${listening?"bg-green-500 motion-safe:animate-pulse":"bg-slate-400"}`}/>{listening?(reading?"읽으면서 듣고 있어요":"듣고 있어요"):reading?"읽는 중 · 음성 입력 대기":"자동 음성 입력 대기 중"}</p>:null}
      <form className="sticky bottom-16 flex gap-1 bg-white border rounded-2xl p-1 my-2" onSubmit={e=>{e.preventDefault();void send(input);}}><input className="flex-1 min-w-0 px-2 text-[13px] outline-none" placeholder="메시지 입력" value={input} onChange={e=>setInput(e.target.value)} disabled={busy}/><button type="button" aria-label={micEnabled?"음성 입력 중지":"마이크 입력"} aria-pressed={micEnabled} onClick={voiceSession.toggleMic} className={`flex items-center justify-center h-11 min-w-11 rounded-full ${micEnabled?"bg-sky-100 text-[#0E7490]":"bg-red-50 text-red-600"}`}><ScheduleIcon kind={micEnabled?"stop":"mic"}/></button><button aria-label="메시지 전송" disabled={busy||!input.trim()} className="flex items-center justify-center h-11 min-w-11 rounded-full bg-[#3182F6] text-white disabled:opacity-50"><ScheduleIcon kind="send"/></button></form>
-     <div className="flex items-center justify-between gap-2"><button type="button" disabled={busy&&!requestRef.current} className="text-[12px] text-[#0E7490] font-semibold min-h-9 disabled:opacity-40" onClick={()=>undoVoice("back")}>이전 질문</button><button type="button" className="text-[12px] text-gray-500 disabled:opacity-40" disabled={busy&&!requestRef.current} onClick={()=>stopAndDirect()}>직접 입력으로 변경</button></div>
+     <div className="flex items-center justify-between gap-2"><button type="button" disabled={busy&&!requestRef.current} className="text-[12px] text-[#0E7490] font-semibold min-h-9 disabled:opacity-40" onClick={()=>undoVoice("back")}>이전 질문</button><button type="button" className="text-[12px] text-rose-600 min-h-9" disabled={busy&&writingGeneration.current===generation.current} onClick={cancelChat}>작업 취소</button><button type="button" className="text-[12px] text-gray-500 disabled:opacity-40" disabled={busy&&!requestRef.current} onClick={()=>stopAndDirect()}>직접 입력으로 변경</button></div>
      <DeviceConsentModal scheduleBackDismiss kind={consent?"microphone":null} onAllow={voiceSession.allow} onDeny={voiceSession.deny}/>
    </div>:null}
  </main>;

@@ -3,8 +3,9 @@ import {SCHEDULE_KINDS,SCHEDULE_LABEL} from "./scheduleAgenda";
 export function agendaVoiceMenu(question:string):string {
  return question+" "+SCHEDULE_KINDS.map((kind,i)=>`${i+1}번, ${SCHEDULE_LABEL[kind]}.`).join(" ")+" 원하는 번호를 말씀해 주세요.";
 }
-export function agendaVoiceCommand(text:string):"back"|"restart"|null {
+export function agendaVoiceCommand(text:string):"back"|"restart"|"cancel"|null {
  const v=text.trim().replace(/[.,!?。！？]/g,"").replace(/\s+/g,"");
+ if(/^(?:취소(?:해(?:줘|주세요))?|(?:작업|일정|등록|작성)취소(?:해(?:줘|주세요))?|그만(?:할게|해줘)?|저장(?:안해|안할게|하지마|하지마세요))$/.test(v))return "cancel";
  if(/^(?:처음부터|처음으로|처음부터다시|일정다시시작|다시시작)$/.test(v))return "restart";
  if(/^(?:다시|뒤로|뒤로가|뒤로가기|뒤로가줘|이전|이전질문|이전단계|이전으로|다시입력|다시말할게|다시말할래|다시할게|잘못말했어|잘못말했어요)$/.test(v))return "back";
  return null;
