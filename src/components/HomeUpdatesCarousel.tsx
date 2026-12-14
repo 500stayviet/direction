@@ -162,25 +162,11 @@ function useReducedMotion(): boolean {
 type LinkClick = (event: MouseEvent<HTMLAnchorElement>) => void;
 
 /** 원문 발행일에 따른 뉴스 색상 */
-const NEWS_AGE = {
-  today: {
-    label: "오늘 뉴스",
-    line: "border-l-[#3182F6]",
-    badge: "bg-blue-50 text-[#1B64DA]",
-  },
-  yesterday: {
-    label: "어제 뉴스",
-    line: "border-l-[#EA580C]",
-    badge: "bg-orange-50 text-orange-800",
-  },
-  older: {
-    label: "이전 뉴스",
-    line: "border-l-[#9CA3AF]",
-    badge: "bg-gray-100 text-gray-600",
-  },
+const NEWS_AGE_LINE = {
+  today: "bg-[#3182F6]",
+  yesterday: "bg-[#EA580C]",
+  older: "bg-[#9CA3AF]",
 } as const;
-const UPDATE_ROW_CLASS =
-  "rounded-none border-b border-b-gray-200 border-l-2 px-2 py-2.5 hover:bg-gray-50 active:bg-gray-100";
 
 function UpdateRows({
   items,
@@ -203,7 +189,7 @@ function UpdateRows({
       {items.map((item) => {
         const age = newsAge(item, today);
         const recentLaw = item.category === "legal" && isRecentlyEffective(item, today);
-        const line = age ? NEWS_AGE[age].line : recentLaw ? "border-l-[#059669]" : "border-l-[#9CA3AF]";
+        const line = age ? NEWS_AGE_LINE[age] : recentLaw ? "bg-[#059669]" : "bg-[#9CA3AF]";
         return (
           <li key={item.slug}>
             <Link
@@ -212,16 +198,19 @@ function UpdateRows({
               draggable={false}
               onClick={onLinkClick}
               data-news-age={age ?? undefined}
-              className={`flex min-h-11 items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] ${UPDATE_ROW_CLASS} ${line}`}
+              className="relative flex min-h-14 items-center gap-3 border-b border-gray-200 py-3 pr-2 pl-5.5 hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6]"
             >
+              <span
+                aria-hidden="true"
+                data-update-line
+                className={`pointer-events-none absolute inset-y-3 left-1 w-1 rounded-full ${line}`}
+              />
               <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-bold leading-tight tracking-tight text-gray-950">
+                <p className="text-[15px] font-extrabold leading-snug tracking-tight text-gray-950">
                   {item.title}
-                  {age ? (
-                    <span
-                      className={`ml-1.5 inline-block whitespace-nowrap rounded px-1 py-0.5 align-middle text-[10px] font-bold ${NEWS_AGE[age].badge}`}
-                    >
-                      {NEWS_AGE[age].label}
+                  {age === "today" ? (
+                    <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-gray-100 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-gray-600">
+                      오늘 뉴스
                     </span>
                   ) : null}
                   {recentLaw ? (

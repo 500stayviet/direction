@@ -195,19 +195,20 @@ for (const width of [320, 390, 430]) {
     await expect(rows).toHaveCount(5);
     await expect(rows.filter({ hasText: /older-[a-d]/ })).toHaveCount(3);
 
-    for (const [slug, label, color] of [
-      ["today", "오늘 뉴스", "rgb(49, 130, 246)"],
-      ["yesterday", "어제 뉴스", "rgb(234, 88, 12)"],
+    for (const [slug, color] of [
+      ["today", "rgb(49, 130, 246)"],
+      ["yesterday", "rgb(234, 88, 12)"],
+      ["older-a", "rgb(156, 163, 175)"],
     ]) {
       const row = rows.filter({ hasText: `${slug} 모의 기사` });
-      await expect(row.getByText(label, { exact: true })).toBeVisible();
-      await expect(row).toHaveCSS("border-left-color", color);
-      await expect(row).toHaveCSS("border-left-width", "2px");
+      const line = row.locator("[data-update-line]");
+      await expect(line).toHaveCSS("background-color", color);
+      await expect(line).toHaveCSS("width", "4px");
+      await expect(line).toHaveCSS("top", "12px");
+      await expect(line).toHaveCSS("bottom", "12px");
+      await expect(row.locator("p").first()).toHaveCSS("font-weight", "800");
     }
-    const older = rows.filter({ hasText: "older-a" });
-    await expect(older.getByText("이전 뉴스")).toBeVisible();
-    await expect(older).toHaveCSS("border-bottom-width", "1px");
-    await expect(older).toHaveCSS("border-left-color", "rgb(156, 163, 175)");
+    await expect(rows.getByText("오늘 뉴스", { exact: true })).toHaveCount(1);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     ).toBeLessThanOrEqual(0);
@@ -383,8 +384,8 @@ for (const width of [320, 390]) {
     const recent = panel.locator('a[href$="/mock-recent"]');
     await expect(recent.getByText("시행 중", { exact: true })).toHaveClass(/text-\[#1B64DA\]/);
     await expect(recent.getByText("최근 시행", { exact: true })).toBeVisible();
-    await expect(recent).toHaveCSS("border-left-color", "rgb(5, 150, 105)");
-    await expect(panel.locator('a[href$="/mock-in-force"]')).toHaveCSS("border-left-color", "rgb(156, 163, 175)");
+    await expect(recent.locator("[data-update-line]")).toHaveCSS("background-color", "rgb(5, 150, 105)");
+    await expect(panel.locator('a[href$="/mock-in-force"] [data-update-line]')).toHaveCSS("background-color", "rgb(156, 163, 175)");
   });
 }
 
