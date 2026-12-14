@@ -1006,8 +1006,10 @@ export function getNewLegal(
   items: readonly HomeUpdate[] = HOME_UPDATES
 ): LegalUpdate[] {
   if (!today) return [];
+  // 시행 하루 전(D-1)과 당일, 그리고 오늘 새로 등록한 법령
+  const tomorrow = shiftDate(today, 1);
   return getLegal(today, "전체", items).filter(
-    (item) => item.addedAt === today || item.effectiveAt === today
+    (item) => item.addedAt === today || item.effectiveAt === today || item.effectiveAt === tomorrow
   );
 }
 
