@@ -1,7 +1,7 @@
 /**
  * 홈 소식 예약 수집 (서버 전용).
  * 국토교통부 보도자료 RSS는 제목·원문 링크·발행일만 저장하고,
- * 법제처 시행일 법령은 검토 전까지 비공개 후보로만 저장한다.
+ * 법제처 시행일 법령은 중개사 관련만 바로 공개하고 나머지는 검토 전까지 비공개로 저장한다.
  */
 import { createHash } from "node:crypto";
 import {
@@ -317,7 +317,7 @@ function earliestVersions(versions: readonly LawVersion[]): LawVersion[] {
 const splitEffectiveNote = (dates: readonly string[]) =>
   `시행일이 나뉩니다: ${dates.map(formatUpdateDate).join(", ")}. 조문별 시행일은 원문 부칙에서 확인하세요.`;
 
-/** 선별한 항목을 승인 전 후보(candidate)·확인 대기(review)로 만든다 */
+/** 중개사 관련(candidate)은 바로 공개하고, 계약에 영향을 주는 그 밖의 항목(review)은 승인 전으로 둔다 */
 export function lawRows(version: LawVersion, reason: string, today: string): FeedRow[] {
   const { mst, lawName, lawNumber, agency, publishedAt, effectiveAt, effectiveDates } = version;
   const topic = LAW_GROUPS.find((group) => group.names.includes(lawName))?.topic;
@@ -350,7 +350,7 @@ export function lawRows(version: LawVersion, reason: string, today: string): Fee
       quote: change.quote,
       tier: change.tier,
     };
-    return { slug, category: "legal", approved: false, published_on: publishedAt, payload };
+    return { slug, category: "legal", approved: change.tier === "candidate", published_on: publishedAt, payload };
   });
 }
 
