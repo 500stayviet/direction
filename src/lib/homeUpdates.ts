@@ -91,18 +91,6 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
   },
   {
     category: "news",
-    slug: "jeonse-fraud-suspicious-deals",
-    title: "정부, 전세사기 의심거래 88건 적발…관련 혐의자 22명 수사의뢰",
-    summary:
-      "전세사기 의심거래 적발과 수사의뢰를 다룬 보도입니다. 의심·수사의뢰 단계이며 위법이 확정된 것은 아닙니다.",
-    publishedAt: "2026-11-26",
-    source: "뉴시스",
-    reporter: "이인준",
-    sourceUrl: "https://www.newsis.com/view/NISX20261126_0003884343",
-    checkedAt: "2026-12-14",
-  },
-  {
-    category: "news",
     slug: "brokers-side-jobs-transaction-slump",
     title: "\"거래절벽에 월세도 못 낸다\"…법무사·경매 뛰어드는 공인중개사들",
     summary:
@@ -229,16 +217,31 @@ export function shiftDate(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** 오늘을 포함한 한국 시간 발행일 14개를 보관한다. */
+export function oldestNewsDate(today: string): string {
+  return shiftDate(today, -13);
+}
+
+export function retainCurrentUpdates(items: readonly HomeUpdate[], today: string): HomeUpdate[] {
+  const cutoff = oldestNewsDate(today);
+  return items.filter((item) => item.category === "legal" || item.publishedAt >= cutoff);
+}
+
 /** to 가 from 보다 며칠 뒤인지 */
 function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
 /** 발행일이 오늘·어제인지. 날짜를 아직 모르면 null */
-export function newsAge(item: HomeUpdate, today: string): "today" | "yesterday" | null {
+export function newsAge(item: HomeUpdate, today: string): "today" | "yesterday" | "older" | null {
   if (!today || item.category !== "news") return null;
   if (isTodayNews(item, today)) return "today";
-  return item.publishedAt === shiftDate(today, -1) ? "yesterday" : null;
+  return item.publishedAt === shiftDate(today, -1) ? "yesterday" : "older";
+}
+
+/** 시행일이 오늘부터 29일 전까지면 최근 시행으로 표시한다. */
+export function isRecentlyEffective(item: LegalUpdate, today: string): boolean {
+  return !!today && item.effectiveAt <= today && item.effectiveAt >= shiftDate(today, -29);
 }
 
 const CORE_KEYWORDS = ["공인중개", "중개사", "중개업", "전세사기", "허위매물", "임대차", "거래신고", "실거래", "토지거래"];
@@ -313,7 +316,7 @@ const POLICY_TITLE = /시행|대책|방안|개정|제도|입법예고|행정예�
  * 한 출처는 3건까지이며 모자라면 실제 건수만 돌려준다.
  */
 export function getHomeNews(items: readonly HomeUpdate[], today: string): NewsUpdate[] {
-  const ranked = groupNews(items).map(({ lead, sourceCount }) => {
+  const ranked = groupNews(today ? retainCurrentUpdates(items, today) : items).map(({ lead, sourceCount }) => {
     const age = today ? Math.max(0, daysBetween(lead.publishedAt, today)) : 0;
     return {
       lead,

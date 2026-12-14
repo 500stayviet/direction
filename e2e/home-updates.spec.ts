@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { HOME_UPDATES } from "../src/lib/homeUpdates";
+import { getNews, HOME_UPDATES, kstDate, retainCurrentUpdates } from "../src/lib/homeUpdates";
 import { dismissHomeModalsIfShown, prepareAppPage } from "./helpers";
 
 // 서비스 워커를 거친 요청은 route 가로채기를 벗어난다
@@ -96,6 +96,10 @@ async function drag(page: Page, dx: number, dy: number) {
 for (const width of [320, 390, 430]) {
   test(`홈 ${width}px: 탭 문구·바로가기 행·하단바`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
+    await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+    await page.context().route("**/api/home-updates", (route) =>
+      route.fulfill({ json: { ok: true, items: HOME_UPDATES } })
+    );
     await openGuestHome(page);
     for (const name of ["바로가기", "뉴스", "시행 법령"]) {
       await expect(tab(page, name)).toBeVisible();
@@ -141,16 +145,9 @@ for (const width of [320, 390, 430]) {
       const cards = panel.locator(`a[href^="/updates/${category}/"]`);
       await expect(cards.first()).toBeVisible();
       for (const card of await cards.all()) {
-        if (category === "news") {
-          // B형 행의 평면 구분선과 우측 이동 아이콘
-          await expect(card).toHaveCSS("box-shadow", "none");
-          await expect(card).toHaveCSS("border-top-width", "0px");
-          await expect(card).not.toHaveCSS("border-bottom-width", "0px");
-        } else {
-          await expect(card).not.toHaveCSS("box-shadow", "none");
-          await expect(card).toHaveCSS("border-top-width", "1px");
-          await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
-        }
+        await expect(card).toHaveCSS("box-shadow", "none");
+        await expect(card).toHaveCSS("border-top-width", "0px");
+        await expect(card).toHaveCSS("border-bottom-width", "1px");
         await expect(card.locator("svg")).toBeVisible();
       }
       expect(
@@ -200,7 +197,7 @@ for (const width of [320, 390, 430]) {
 
     for (const [slug, label, color] of [
       ["today", "오늘 뉴스", "rgb(49, 130, 246)"],
-      ["yesterday", "어제 뉴스", "rgb(183, 121, 31)"],
+      ["yesterday", "어제 뉴스", "rgb(234, 88, 12)"],
     ]) {
       const row = rows.filter({ hasText: `${slug} 모의 기사` });
       await expect(row.getByText(label, { exact: true })).toBeVisible();
@@ -208,9 +205,9 @@ for (const width of [320, 390, 430]) {
       await expect(row).toHaveCSS("border-left-width", "2px");
     }
     const older = rows.filter({ hasText: "older-a" });
-    await expect(older).not.toHaveAttribute("data-news-age");
+    await expect(older.getByText("이전 뉴스")).toBeVisible();
     await expect(older).toHaveCSS("border-bottom-width", "1px");
-    await expect(older).toHaveCSS("border-left-color", "rgba(0, 0, 0, 0)");
+    await expect(older).toHaveCSS("border-left-color", "rgb(156, 163, 175)");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     ).toBeLessThanOrEqual(0);
@@ -284,9 +281,10 @@ test("모션 감소에서는 자동 넘김이 없다", async ({ page }) => {
 
 test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page }) => {
   await openMockMemberHome(page);
+  const news = getNews(retainCurrentUpdates(HOME_UPDATES, kstDate(new Date())));
 
   for (const [name, category, count, sourceUrl] of [
-    ["뉴스", "news", 6, "https://www.yna.co.kr/view/AKR20261214021600003"],
+    ["뉴스", "news", news.length, news[0]?.sourceUrl],
     ["시행 법령", "legal", 3, "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455"],
   ] as const) {
     const listUrl = new RegExp(`/updates/${category}$`);
@@ -300,12 +298,16 @@ test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page
       await page.getByRole("link", { name: `${name} 더보기` }).click();
       await expect(page).toHaveURL(listUrl);
       await expect(items).toHaveCount(count);
-      await items.first().click();
-      const source = page.getByRole("link", { name: /원문 보기/ });
-      await expect(source).toHaveAttribute("href", sourceUrl);
-      await expect(source).toHaveAttribute("target", "_blank");
-      await back();
-      await expect(page).toHaveURL(listUrl);
+      if (sourceUrl) {
+        await items.first().click();
+        const source = page.getByRole("link", { name: /원문 보기/ });
+        await expect(source).toHaveAttribute("href", sourceUrl);
+        await expect(source).toHaveAttribute("target", "_blank");
+        await back();
+        await expect(page).toHaveURL(listUrl);
+      } else {
+        await expect(page.getByText("확인된 소식이 아직 없어요")).toBeVisible();
+      }
       await back();
       await expect(page).toHaveURL(/\/$/);
       await selected(page, "바로가기");
@@ -357,6 +359,7 @@ for (const width of [320, 390]) {
           items: [
             law("mock-upcoming", "모의 시행 예정 법령 안내 제목이 길어도 한 줄", "2027-01-01", "2026-12-14"),
             law("mock-in-force", "모의 시행 중 법령", "2026-01-01"),
+            law("mock-recent", "모의 최근 시행 법령", "2026-12-01"),
           ],
         },
       })
@@ -377,7 +380,11 @@ for (const width of [320, 390]) {
     await tab(page, "시행 법령").click();
     const panel = page.getByRole("tabpanel");
     await expect(panel.getByText("시행 예정", { exact: true })).toHaveClass(/text-orange-700/);
-    await expect(panel.getByText("시행 중", { exact: true })).toHaveClass(/text-\[#1B64DA\]/);
+    const recent = panel.locator('a[href$="/mock-recent"]');
+    await expect(recent.getByText("시행 중", { exact: true })).toHaveClass(/text-\[#1B64DA\]/);
+    await expect(recent.getByText("최근 시행", { exact: true })).toBeVisible();
+    await expect(recent).toHaveCSS("border-left-color", "rgb(5, 150, 105)");
+    await expect(panel.locator('a[href$="/mock-in-force"]')).toHaveCSS("border-left-color", "rgb(156, 163, 175)");
   });
 }
 

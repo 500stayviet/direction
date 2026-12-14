@@ -10,6 +10,7 @@ import {
   getNewLegal,
   getNews,
   HOME_UPDATES,
+  isRecentlyEffective,
   isSimilarTitle,
   isTodayNews,
   isUpdateCategory,
@@ -20,6 +21,7 @@ import {
   paginateNews,
   parseHomeUpdate,
   relatedOfficialNews,
+  retainCurrentUpdates,
   shiftDate,
   updatesFromRows,
   type LegalUpdate,
@@ -66,11 +68,10 @@ describe("홈 뉴스·시행 법령", () => {
   it("게시 항목은 검증된 원문 링크만 사용한다", () => {
     assert.deepEqual(HOME_UPDATES.map((item) => item.sourceUrl).sort(), [
       "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339",
-    "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092711&kw=000004&src=text",
-    "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092725&kw=000004&src=text",
+      "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092711&kw=000004&src=text",
+      "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092725&kw=000004&src=text",
       "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455",
       "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261209_0003902003",
-      "https://www.newsis.com/view/NISX20261126_0003884343",
       "https://www.youtube.com/watch?v=8QYAQ_rN1W4",
       "https://www.yna.co.kr/view/AKR20261214021600003",
       "https://www.law.go.kr/admRulInfoP.do?admRulSeq=2100000250356",
@@ -152,9 +153,27 @@ describe("홈 뉴스·시행 법령", () => {
     const item = article("a", "2026-12-14");
     assert.equal(newsAge(item, "2026-12-14"), "today");
     assert.equal(newsAge(item, "2026-12-15"), "yesterday");
-    assert.equal(newsAge(item, "2026-12-16"), null);
+    assert.equal(newsAge(item, "2026-12-16"), "older");
     assert.equal(newsAge(item, ""), null);
     assert.equal(newsAge(article("b", "2026-12-31"), "2027-01-01"), "yesterday");
+  });
+
+  it("한국 시간 발행일 14일을 보관하고 법령은 보관 기간을 적용하지 않는다", () => {
+    const recent = article("recent", "2026-12-01");
+    const expired = article("expired", "2026-11-30");
+    const oldLaw = legal("old-law", "2025-01-01");
+    assert.deepEqual(retainCurrentUpdates([recent, expired, oldLaw], "2026-12-14"), [recent, oldLaw]);
+    assert.deepEqual(getHomeNews([recent, expired], "2026-12-14"), [recent]);
+  });
+
+  it("시행일 기준 최근 30일에 오늘이 포함되고 예정 법령은 제외된다", () => {
+    const today = "2026-12-14";
+    for (const effectiveAt of ["2026-12-14", "2026-11-15"]) {
+      assert.equal(isRecentlyEffective(legal("recent", effectiveAt), today), true);
+    }
+    for (const effectiveAt of ["2026-11-14", "2026-12-15"]) {
+      assert.equal(isRecentlyEffective(legal("other", effectiveAt), today), false);
+    }
   });
 
   it("홈은 최대 5건, 같은 출처는 3건까지이며 모자라면 실제 건수다", () => {

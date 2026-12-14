@@ -39,6 +39,11 @@ function memoryStore(): FeedStore & { rows: Map<string, FeedRow>; success: Map<s
   return {
     rows,
     success,
+    async deleteExpiredNews(before) {
+      for (const row of rows.values()) {
+        if (row.category === "news" && row.published_on < before) rows.delete(row.slug);
+      }
+    },
     async recordSuccess(source, at) {
       success.set(source, at);
     },
@@ -170,6 +175,24 @@ describe("홈 소식 수집", () => {
     assert.equal(result.legal.status, "failed");
     assert.deepEqual([...store.success.values()], [NOW.toISOString(), NOW.toISOString()]);
     assert.deepEqual([...store.rows.keys()], before);
+  });
+
+  it("뉴스만 발행일 14일 경과 후 정리하며 RSS가 실패해도 정리한다", async () => {
+    const store = memoryStore();
+    const first = mockFetch(rss(rssItem("주택 임대차 안내", "1")), (name) =>
+      Response.json(lawBody(name))
+    );
+    await runHomeUpdatesIngest({ fetcher: first.fetcher, store, lawOc: "test-oc", now: NOW });
+    const retry = mockFetch("<html></html>", () => new Response());
+    const runAfter = (days: number) => runHomeUpdatesIngest({
+      fetcher: retry.fetcher,
+      store,
+      now: new Date(NOW.getTime() + days * 86_400_000),
+    });
+    await runAfter(13);
+    assert.equal([...store.rows.values()].some((row) => row.category === "news"), true);
+    await runAfter(14);
+    assert.deepEqual([...store.rows.values()].map((row) => row.category), ["legal"]);
   });
 
   it("법령은 정확한 법령명의 공포분만 비공개 후보가 된다", () => {

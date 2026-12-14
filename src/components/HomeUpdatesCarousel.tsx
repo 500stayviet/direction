@@ -21,11 +21,13 @@ import {
   getLegal,
   getNews,
   HOME_UPDATES_LIMIT,
+  isRecentlyEffective,
   kstDate,
   LEGAL_FILTERS,
   legalStatus,
   newsAge,
   parseHomeUpdate,
+  retainCurrentUpdates,
   type HomeUpdate,
   type LegalFilter,
   type LegalStatus,
@@ -159,7 +161,7 @@ function useReducedMotion(): boolean {
 
 type LinkClick = (event: MouseEvent<HTMLAnchorElement>) => void;
 
-/** 뉴스 B형 행 — 그림자 없이 아래 구분선 색으로 오늘·어제를 나타낸다 */
+/** 원문 발행일에 따른 뉴스 색상 */
 const NEWS_AGE = {
   today: {
     label: "오늘 뉴스",
@@ -168,14 +170,17 @@ const NEWS_AGE = {
   },
   yesterday: {
     label: "어제 뉴스",
-    line: "border-l-[#B7791F]",
-    badge: "bg-[#FBF1DE] text-[#855A14]",
+    line: "border-l-[#EA580C]",
+    badge: "bg-orange-50 text-orange-800",
+  },
+  older: {
+    label: "이전 뉴스",
+    line: "border-l-[#9CA3AF]",
+    badge: "bg-gray-100 text-gray-600",
   },
 } as const;
-const NEWS_ROW_CLASS =
+const UPDATE_ROW_CLASS =
   "rounded-none border-b border-b-gray-200 border-l-2 px-2 py-2.5 hover:bg-gray-50 active:bg-gray-100";
-const LEGAL_ROW_CLASS =
-  "rounded-xl border border-gray-200 bg-white px-3 py-2 shadow-sm transition-[background-color,box-shadow] hover:border-blue-200 hover:bg-blue-50/40 active:bg-sky-50 active:shadow-none";
 
 function UpdateRows({
   items,
@@ -194,13 +199,11 @@ function UpdateRows({
     );
   }
   return (
-    <ul className={items[0].category === "news" ? "px-1 pb-1" : "grid gap-2 px-1 py-2"}>
+    <ul className="px-1 pb-1">
       {items.map((item) => {
         const age = newsAge(item, today);
-        const rowClass =
-          item.category === "news"
-            ? `${NEWS_ROW_CLASS} ${age ? NEWS_AGE[age].line : "border-l-transparent"}`
-            : LEGAL_ROW_CLASS;
+        const recentLaw = item.category === "legal" && isRecentlyEffective(item, today);
+        const line = age ? NEWS_AGE[age].line : recentLaw ? "border-l-[#059669]" : "border-l-[#9CA3AF]";
         return (
           <li key={item.slug}>
             <Link
@@ -209,7 +212,7 @@ function UpdateRows({
               draggable={false}
               onClick={onLinkClick}
               data-news-age={age ?? undefined}
-              className={`flex min-h-11 items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] ${rowClass}`}
+              className={`flex min-h-11 items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] ${UPDATE_ROW_CLASS} ${line}`}
             >
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-bold leading-tight tracking-tight text-gray-950">
@@ -219,6 +222,11 @@ function UpdateRows({
                       className={`ml-1.5 inline-block whitespace-nowrap rounded px-1 py-0.5 align-middle text-[10px] font-bold ${NEWS_AGE[age].badge}`}
                     >
                       {NEWS_AGE[age].label}
+                    </span>
+                  ) : null}
+                  {recentLaw ? (
+                    <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-emerald-50 px-1 py-0.5 align-middle text-[10px] font-bold text-emerald-800">
+                      최근 시행
                     </span>
                   ) : null}
                 </p>
@@ -518,7 +526,7 @@ export function UpdatesList({
 
   let content: ReactNode;
   if (category === "news") {
-    content = <UpdateRows items={getNews(items)} today={today} />;
+    content = <UpdateRows items={getNews(today ? retainCurrentUpdates(items, today) : items)} today={today} />;
   } else if (!today) {
     content = null;
   } else if (filter !== "전체") {

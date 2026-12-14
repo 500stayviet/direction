@@ -13,6 +13,7 @@ import {
   NEWS_PER_DAY_LIMIT,
   newsRelevance,
   normalizeSourceUrl,
+  oldestNewsDate,
   shiftDate,
   type LegalUpdate,
   type NewsUpdate,
@@ -52,6 +53,7 @@ export interface FeedRow {
 }
 
 export interface FeedStore {
+  deleteExpiredNews(before: string): Promise<void>;
   /** since(YYYY-MM-DD) 이후 발행해 이미 저장한 뉴스 */
   listNews(since: string): Promise<FeedItem[]>;
   /** 이미 있는 slug 는 건드리지 않고, 새로 넣은 건수를 돌려준다 */
@@ -376,6 +378,7 @@ export async function runHomeUpdatesIngest({
   };
 
   try {
+    await store.deleteExpiredNews(oldestNewsDate(today));
     result.news.inserted = await ingestNews(fetcher, store, today);
     await succeed(NEWS_STATUS_KEY);
   } catch {
