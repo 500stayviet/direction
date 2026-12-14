@@ -28,7 +28,9 @@ import {
   type UpdateCategory,
 } from "@/lib/homeUpdates";
 
-const AUTO_ADVANCE_MS = 30_000;
+const AUTO_ADVANCE_MS = 15_000;
+/** 탭 선택·스와이프 직후 첫 자동 전환까지의 대기 */
+const SELECTED_ADVANCE_MS = 10_000;
 const SWIPE_MIN_PX = 48;
 const TABS = [
   { key: "shortcuts", label: "바로가기" },
@@ -131,7 +133,7 @@ function UpdateRows({
     );
   }
   return (
-    <ul className="divide-y divide-gray-200">
+    <ul className="grid gap-2 px-1 py-2">
       {items.map((item) => (
         <li key={item.slug}>
           <Link
@@ -139,32 +141,47 @@ function UpdateRows({
             prefetch={false}
             draggable={false}
             onClick={onLinkClick}
-            className="block min-h-11 px-1 py-3 active:bg-sky-50"
+            className="flex min-h-11 items-center gap-2.5 rounded-xl border border-gray-200 bg-white px-3 py-2 shadow-sm transition-[background-color,box-shadow] hover:border-blue-200 hover:bg-blue-50/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] active:bg-sky-50 active:shadow-none"
           >
-            <p className="text-[15px] font-semibold leading-snug text-gray-900">
-              {item.title}
-              {isTodayNews(item, today) ? (
-                <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-blue-50 px-1 py-0.5 align-middle text-[10px] font-bold text-[#1B64DA]">
-                  오늘 뉴스
-                </span>
-              ) : null}
-            </p>
-            {item.category === "legal" ? (
-              <>
-                <p className="mt-1 text-[12px] leading-snug text-gray-600">
-                  {item.article}
-                </p>
-                <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
-                  {today ? `${legalStatus(item, today)} · ` : ""}
-                  {item.source}
-                  {today ? ` · ${effectiveDateLabel(item, today)}` : ""}
-                </p>
-              </>
-            ) : (
-              <p className="mt-1 text-[12px] leading-snug text-gray-500">
-                {item.source} · {formatUpdateDate(item.publishedAt)}
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-bold leading-tight tracking-tight text-gray-950">
+                {item.title}
+                {isTodayNews(item, today) ? (
+                  <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-blue-50 px-1 py-0.5 align-middle text-[10px] font-bold text-[#1B64DA]">
+                    오늘 뉴스
+                  </span>
+                ) : null}
               </p>
-            )}
+              {item.category === "legal" ? (
+                <>
+                  <p className="mt-0.5 text-[12px] font-semibold leading-snug text-gray-700">
+                    {item.article}
+                  </p>
+                  <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
+                    {today ? (
+                      <>
+                        <span className="font-semibold text-[#1B64DA]">{legalStatus(item, today)}</span>
+                        {" · "}
+                      </>
+                    ) : null}
+                    {item.source}
+                    {today ? ` · ${effectiveDateLabel(item, today)}` : ""}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 text-[12px] leading-snug text-gray-500">
+                  {item.source} · {formatUpdateDate(item.publishedAt)}
+                </p>
+              )}
+            </div>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              className="h-4 w-4 shrink-0 text-gray-900"
+            >
+              <path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </Link>
         </li>
       ))}
@@ -181,8 +198,9 @@ export function HomeUpdatesCarousel({
   /** 로그인·정지 계정 확인. 막을 때는 preventDefault */
   onLinkClick: LinkClick;
 }) {
-  const [index, setIndex] = useState(0);
-  const [userPaused, setUserPaused] = useState(false);
+  // 같은 탭을 다시 선택해도 새 객체가 되어 타이머가 새로 시작된다
+  const [slide, setSlide] = useState({ index: 0, delay: AUTO_ADVANCE_MS });
+  const { index } = slide;
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const hidden = usePageHidden();
   const reducedMotion = useReducedMotion();
@@ -191,9 +209,9 @@ export function HomeUpdatesCarousel({
   const direction = useRef(0);
   const gesture = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
-  const autoBlocked = userPaused || keyboardFocus || hidden || reducedMotion;
+  const autoBlocked = keyboardFocus || hidden || reducedMotion;
 
-  // 마지막 입력부터 30초. 누르는 동안에는 예약하지 않는다.
+  // 마지막 입력부터 delay 만큼 기다린다. 누르는 동안에는 예약하지 않는다.
   useEffect(() => {
     if (autoBlocked) return;
     let timer: number | undefined;
@@ -202,8 +220,11 @@ export function HomeUpdatesCarousel({
       cancel();
       timer = window.setTimeout(() => {
         direction.current = 1;
-        setIndex((current) => (current + 1) % TABS.length);
-      }, AUTO_ADVANCE_MS);
+        setSlide((current) => ({
+          index: (current.index + 1) % TABS.length,
+          delay: AUTO_ADVANCE_MS,
+        }));
+      }, slide.delay);
     };
     const events = [
       ["pointerdown", cancel],
@@ -219,7 +240,7 @@ export function HomeUpdatesCarousel({
       cancel();
       for (const [name, handler] of events) window.removeEventListener(name, handler, true);
     };
-  }, [index, autoBlocked]);
+  }, [slide, autoBlocked]);
 
   useEffect(() => {
     if (!direction.current || reducedMotion) return;
@@ -233,9 +254,9 @@ export function HomeUpdatesCarousel({
   }, [index, reducedMotion]);
 
   const go = (next: number) => {
-    if (next < 0 || next >= TABS.length || next === index) return;
-    direction.current = next > index ? 1 : -1;
-    setIndex(next);
+    if (next < 0 || next >= TABS.length) return;
+    if (next !== index) direction.current = next > index ? 1 : -1;
+    setSlide({ index: next, delay: SELECTED_ADVANCE_MS });
   };
 
   const onPointerDown = (event: PointerEvent) => {
@@ -274,7 +295,7 @@ export function HomeUpdatesCarousel({
         if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false);
       }}
     >
-      <div className="flex items-center gap-1 border-b border-gray-200">
+      <div className="border-b border-gray-200">
         <div role="tablist" aria-label="홈 슬라이드" className="grid min-w-0 flex-1 grid-cols-3">
           {TABS.map((tab, i) => (
             <button
@@ -304,18 +325,6 @@ export function HomeUpdatesCarousel({
             </button>
           ))}
         </div>
-        {!reducedMotion ? (
-          <button
-            type="button"
-            aria-label={userPaused ? "자동 넘김 다시 시작" : "자동 넘김 일시정지"}
-            onClick={() => setUserPaused((value) => !value)}
-            className="flex h-11 w-9 shrink-0 items-center justify-center text-gray-400"
-          >
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
-              <path d={userPaused ? "M8 5l11 7-11 7z" : "M7 5h4v14H7zM13 5h4v14h-4z"} />
-            </svg>
-          </button>
-        ) : null}
       </div>
 
       <div
@@ -340,7 +349,7 @@ export function HomeUpdatesCarousel({
           aria-labelledby={`home-tab-${active}`}
         >
           {active === "shortcuts" ? (
-            <ul className="divide-y divide-gray-200">
+            <ul className="grid gap-2 px-1 py-2">
               {SHORTCUTS.map((menu) => (
                 <li key={menu.href}>
                   <Link
@@ -348,7 +357,7 @@ export function HomeUpdatesCarousel({
                     prefetch={prefetch}
                     draggable={false}
                     onClick={onLinkClick}
-                    className="flex h-[66px] w-full items-center gap-3.5 px-1 active:bg-sky-50"
+                    className="flex h-[66px] w-full items-center gap-3.5 rounded-xl border border-gray-200 bg-white px-3 shadow-sm transition-[background-color,box-shadow] hover:border-blue-200 hover:bg-blue-50/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] active:bg-sky-50 active:shadow-none"
                   >
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#3182F6]">
                       <svg
@@ -390,7 +399,7 @@ export function HomeUpdatesCarousel({
                   prefetch={false}
                   draggable={false}
                   onClick={onLinkClick}
-                  className="inline-flex min-h-11 items-center px-2 text-[12px] font-semibold text-[#1B64DA]"
+                  className="inline-flex min-h-11 items-center pr-0.5 pl-3 text-[13px] font-semibold text-[#1B64DA]"
                 >
                   {CATEGORY_LABEL[active]} 더보기 ›
                 </Link>

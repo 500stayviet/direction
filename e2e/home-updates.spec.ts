@@ -56,12 +56,27 @@ async function openGuestHome(page: Page) {
   await prepareAppPage(page);
   await page.addInitScript(() => sessionStorage.setItem("realty_home_free_notice_seen", "1"));
   await page.goto("/");
-  // hydration 전 클릭은 무시되므로 탭이 반응할 때까지 기다린다
-  await expect(async () => {
-    await tab(page, "뉴스").click();
-    await expect(tab(page, "뉴스")).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
-  }).toPass();
-  await tab(page, "바로가기").click();
+  // 탭을 누르면 10초 대기로 바뀌므로, 누르지 않고 hydration 만 기다린다
+  await tab(page, "바로가기").waitFor();
+  await page.waitForFunction(() => {
+    const node = document.querySelector("#home-tab-shortcuts");
+    return !!node && Object.keys(node).some((key) => key.startsWith("__reactProps"));
+  });
+}
+
+/** 시계를 멈춘 채 홈을 연다. 시간은 runFor 로만 흐른다 */
+async function openPausedGuestHome(page: Page) {
+  await page.clock.install({ time: new Date("2026-12-14T09:00:00+09:00") });
+  await page.clock.pauseAt(new Date("2026-12-14T09:00:01+09:00"));
+  await openGuestHome(page);
+}
+
+/** ms 직전까지는 from 에 머물고, ms 가 되면 to 로 넘어간다 */
+async function advancesAt(page: Page, ms: number, from: string, to: string) {
+  await page.clock.runFor(ms - 100);
+  await selected(page, from);
+  await page.clock.runFor(100);
+  await selected(page, to);
 }
 
 async function drag(page: Page, dx: number, dy: number) {
@@ -86,14 +101,26 @@ for (const width of [320, 390, 430]) {
     await expect(panel.getByText("일정 리스트")).toHaveCount(0);
     await expect(panel.getByRole("link", { name: /더보기/ })).toHaveCount(0);
     for (const link of await panel.getByRole("link").all()) {
+      await expect(link).not.toHaveCSS("box-shadow", "none");
       const box = (await link.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(64);
       expect(box.height).toBeLessThanOrEqual(68);
     }
     await expect(page.locator("[data-bottom-tab-bar] a")).toHaveCount(5);
-    for (const name of ["뉴스", "시행 법령"]) {
+    for (const [name, category] of [
+      ["뉴스", "news"],
+      ["시행 법령", "legal"],
+    ]) {
       await tab(page, name).click();
       await expect(page.getByRole("link", { name: `${name} 더보기` })).toBeVisible();
+      const cards = panel.locator(`a[href^="/updates/${category}/"]`);
+      await expect(cards.first()).toBeVisible();
+      for (const card of await cards.all()) {
+        await expect(card).not.toHaveCSS("box-shadow", "none");
+        await expect(card).toHaveCSS("border-top-width", "1px");
+        await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
+        await expect(card.locator("svg")).toBeVisible();
+      }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       ).toBeLessThanOrEqual(0);
@@ -119,24 +146,42 @@ test("스와이프·세로 움직임·비로그인 보호", async ({ page }) => 
   await expect(page.getByRole("link", { name: "회원가입하고 시작하기" })).toBeVisible();
 });
 
-test("30초 자동 전환·조작 후 재시작·일시정지", async ({ page }) => {
-  await page.clock.install();
-  await openGuestHome(page);
-  await page.clock.fastForward(25_000);
-  await selected(page, "바로가기");
-  await page.clock.fastForward(6_000);
+test("15초 자동 전환·직접 선택 후 10초 한 번·재생 제어 숨김", async ({ page }) => {
+  await openPausedGuestHome(page);
+  await expect(page.getByRole("button", { name: /자동 넘김|재생|일시정지/ })).toHaveCount(0);
+  await advancesAt(page, 15_000, "바로가기", "뉴스");
+  await advancesAt(page, 15_000, "뉴스", "시행 법령");
+
+  // 직접 선택 뒤 첫 전환만 10초, 그다음은 15초
+  await page.clock.runFor(5_000);
+  await tab(page, "뉴스").click();
+  await advancesAt(page, 10_000, "뉴스", "시행 법령");
+  await advancesAt(page, 15_000, "시행 법령", "바로가기");
+
+  // 같은 탭을 다시 눌러도 그때부터 10초
+  await page.clock.runFor(8_000);
+  await tab(page, "바로가기").click();
+  await advancesAt(page, 10_000, "바로가기", "뉴스");
+});
+
+test("스와이프 후 10초 한 번, 이후 15초", async ({ page }) => {
+  await openPausedGuestHome(page);
+  await page.clock.runFor(8_000);
+  await drag(page, -140, 0);
   await selected(page, "뉴스");
+  await advancesAt(page, 10_000, "뉴스", "시행 법령");
+  await advancesAt(page, 15_000, "시행 법령", "바로가기");
+});
 
-  await page.clock.fastForward(20_000);
-  await tab(page, "시행 법령").click();
-  await page.clock.fastForward(25_000);
-  await selected(page, "시행 법령");
-  await page.clock.fastForward(6_000);
-  await selected(page, "바로가기");
-
-  await page.getByRole("button", { name: "자동 넘김 일시정지" }).click();
-  await page.clock.fastForward(61_000);
-  await selected(page, "바로가기");
+test("키보드 포커스 중에는 멈추고 벗어나면 10초", async ({ page }) => {
+  await openPausedGuestHome(page);
+  await tab(page, "바로가기").focus();
+  await page.keyboard.press("ArrowRight");
+  await selected(page, "뉴스");
+  await page.clock.runFor(31_000);
+  await selected(page, "뉴스");
+  await page.locator(":focus").blur();
+  await advancesAt(page, 10_000, "뉴스", "시행 법령");
 });
 
 test("모션 감소에서는 자동 넘김이 없다", async ({ page }) => {
