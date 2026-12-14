@@ -23,6 +23,7 @@ import {
   getLegalAgencies,
   getNews,
   HOME_UPDATES_LIMIT,
+  isFileDownloadUrl,
   isRecentlyEffective,
   kstDate,
   LEGAL_STATUSES,
@@ -602,6 +603,9 @@ export function UpdatesList({
   );
 }
 
+const SOURCE_LINK_CLASS =
+  "mt-2 flex min-h-11 items-center justify-center rounded-xl border border-[#3182F6] bg-white text-[14px] font-bold text-[#1B64DA]";
+
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-t border-gray-200 py-3">
@@ -621,6 +625,9 @@ export function UpdateDetail({
 }) {
   const today = useKstToday();
   const back = useBack(`/updates/${item.category}`);
+  // 법령인데 원문 주소가 첨부 파일이면 본문 링크로 표시하지 않는다
+  const sourceIsFile = item.category === "legal" && isFileDownloadUrl(item.sourceUrl);
+  const formUrl = item.category === "legal" ? item.formUrl : undefined;
 
   return (
     <main className="pb-4">
@@ -645,7 +652,14 @@ export function UpdateDetail({
           {" · "}최종 확인 {formatUpdateDate(item.checkedAt)}
         </p>
         <div className="mt-4">
-          <DetailSection title="요약">{item.summary}</DetailSection>
+          <DetailSection title="요약">
+            {item.summary}
+            {item.category === "legal" && !sourceIsFile ? (
+              <span className="mt-1 block text-[12px] text-gray-500">
+                직접 정리한 요약입니다. 전문은 법령 원문에서 확인하세요.
+              </span>
+            ) : null}
+          </DetailSection>
           {item.category === "legal" ? (
             <>
               <DetailSection title="법령">
@@ -688,14 +702,20 @@ export function UpdateDetail({
             </section>
           ) : null}
         </div>
-        <a
-          href={item.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-2 flex min-h-11 items-center justify-center rounded-xl border border-[#3182F6] bg-white text-[14px] font-bold text-[#1B64DA]"
-        >
-          {item.source} 원문 보기
-        </a>
+        {sourceIsFile && item.sourceUrl === formUrl ? null : (
+          <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" className={SOURCE_LINK_CLASS}>
+            {item.category === "news"
+              ? `${item.source} 원문 보기`
+              : sourceIsFile
+                ? "첨부 파일 받기"
+                : "법령 원문 보기"}
+          </a>
+        )}
+        {formUrl ? (
+          <a href={formUrl} target="_blank" rel="noopener noreferrer" className={SOURCE_LINK_CLASS}>
+            개정 서식 받기 (PDF)
+          </a>
+        ) : null}
       </article>
     </main>
   );

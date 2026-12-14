@@ -312,7 +312,9 @@ test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page
       await expect(items).toHaveCount(count);
       if (sourceUrl) {
         await items.first().click();
-        const source = page.getByRole("link", { name: /원문 보기/ });
+        const source = page.getByRole("link", {
+          name: category === "legal" ? "법령 원문 보기" : /원문 보기/,
+        });
         await expect(source).toHaveAttribute("href", sourceUrl);
         await expect(source).toHaveAttribute("target", "_blank");
         await back();
@@ -337,6 +339,27 @@ test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page
     const response = await page.goto(path);
     expect(response?.status()).toBe(404);
   }
+});
+
+test("법령 상세: 본문 링크와 서식 PDF 링크를 구분한다", async ({ page }) => {
+  await openMockMemberHome(page);
+  const body = page.getByRole("link", { name: "법령 원문 보기" });
+  const form = page.getByRole("link", { name: "개정 서식 받기 (PDF)" });
+
+  await page.goto("/updates/legal/residential-brokerage-common-management-fee-form");
+  for (const [link, href] of [
+    [body, "https://www.law.go.kr/lsInfoP.do?lsiSeq=288753&efYd=20260828"],
+    [form, "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455"],
+  ] as const) {
+    await expect(link).toHaveAttribute("href", href);
+    await expect(link).toHaveAttribute("target", "_blank");
+  }
+  await expect(page.getByText("전문은 법령 원문에서 확인하세요.")).toBeVisible();
+
+  await page.goto("/updates/legal/foreigner-home-purchase-report-form");
+  await expect(body).toHaveAttribute("href", "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339");
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "토지거래허가구역 재지정 공고 보기" })).toBeVisible();
 });
 
 for (const width of [320, 390, 430]) {

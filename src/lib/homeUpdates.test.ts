@@ -12,6 +12,7 @@ import {
   getNewLegal,
   getNews,
   HOME_UPDATES,
+  isFileDownloadUrl,
   isRecentlyEffective,
   isSimilarTitle,
   isTodayNews,
@@ -79,7 +80,7 @@ describe("홈 뉴스·시행 법령", () => {
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286395&efYd=20260601",
       "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092711&kw=000004&src=text",
       "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092725&kw=000004&src=text",
-      "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455",
+      "https://www.law.go.kr/lsInfoP.do?lsiSeq=288753&efYd=20260828",
       "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261209_0003902003",
       "https://www.youtube.com/watch?v=8QYAQ_rN1W4",
       "https://www.yna.co.kr/view/AKR20261214021600003",
@@ -130,6 +131,59 @@ describe("홈 뉴스·시행 법령", () => {
     const filled = { ...base, topic: "거래신고", agency: "국토교통부", appliesFrom: "계약분부터" };
     assert.deepEqual(parseHomeUpdate(filled), filled);
     assert.deepEqual(parseHomeUpdate({ ...base, topic: "기타", agency: " ", appliesFrom: 1 }), base);
+  });
+
+  const FORM = "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455";
+  const BODY = "https://www.law.go.kr/lsInfoP.do?lsiSeq=288753&efYd=20260828";
+
+  it("법령 원문은 본문 페이지이고 서식 PDF 는 따로 둔다", () => {
+    for (const item of HOME_UPDATES) {
+      if (item.category === "legal") assert.equal(isFileDownloadUrl(item.sourceUrl), false);
+    }
+    const withForm = HOME_UPDATES.filter((item) => item.category === "legal" && item.formUrl);
+    assert.equal(withForm.length, 1);
+    const [item] = withForm as LegalUpdate[];
+    assert.equal(item.sourceUrl, BODY);
+    assert.equal(item.formUrl, FORM);
+  });
+
+  it("서식 주소가 없거나 잘못되면 값만 버리고 본문은 남긴다", () => {
+    const base = { ...legal("a", "2026-01-01"), sourceUrl: BODY };
+    assert.deepEqual(parseHomeUpdate(base), base);
+    assert.deepEqual(parseHomeUpdate({ ...base, formUrl: FORM }), { ...base, formUrl: FORM });
+    for (const formUrl of [
+      1,
+      "",
+      "없음",
+      "javascript:alert(1)",
+      FORM.replace("https:", "http:"),
+      FORM.replace("www.law.go.kr", "example.com"),
+      FORM.replace("www.law.go.kr", "law.go.kr.example.com"),
+      FORM.replace("www.law.go.kr", "user@www.law.go.kr"),
+      FORM.replace("www.law.go.kr", "www.law.go.kr:8443"),
+      `${FORM}&next=a`,
+      "https://www.law.go.kr/LSW/flDownload.do?flSeq=abc",
+      BODY,
+    ]) {
+      assert.deepEqual(parseHomeUpdate({ ...base, formUrl }), base, String(formUrl));
+    }
+  });
+
+  it("서식 PDF 를 원문으로 공개했던 자료는 본문과 서식으로 바로잡는다", () => {
+    const old = { ...legal("old", "2026-08-28"), lawId: "288753", sourceUrl: FORM };
+    const fixed = { ...old, sourceUrl: BODY, formUrl: FORM };
+    assert.deepEqual(parseHomeUpdate(old), fixed);
+    assert.deepEqual(parseHomeUpdate({ ...old, formUrl: "없음" }), fixed);
+    const row = { slug: "old", category: "legal", approved: true, payload: old };
+    assert.deepEqual(updatesFromRows([row]), [fixed]);
+    // 다른 법령의 파일 주소는 본문을 추정하지 않는다
+    const other = { ...old, lawId: "1" };
+    assert.deepEqual(parseHomeUpdate(other), other);
+    assert.equal(isFileDownloadUrl(other.sourceUrl), true);
+    assert.equal(isFileDownloadUrl(BODY), false);
+    // 뉴스는 그대로 둔다
+    const article = { ...news("n", "2026-12-14"), sourceUrl: FORM };
+    assert.deepEqual(parseHomeUpdate(article), article);
   });
 
   it("같은 시행일 법령이 11건 이상이어도 모두 남는다", () => {

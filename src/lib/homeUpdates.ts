@@ -47,6 +47,8 @@ export interface LegalUpdate extends UpdateBase {
   appliesFrom?: string;
   /** 같은 거래에서 확인할 별도 공식 공고 */
   officialNoticeUrl?: string;
+  /** 개정 서식 PDF(법제처 첨부 파일). sourceUrl 은 법령·행정규칙 본문 페이지다 */
+  formUrl?: string;
 }
 
 export const LEGAL_TOPICS = [
@@ -79,6 +81,13 @@ export const NEWS_PAGE_DAYS = 7;
 export const CATEGORY_LABEL: Record<UpdateCategory, string> = {
   news: "뉴스",
   legal: "시행 법령",
+};
+
+const LEGACY_FORM_SOURCE = {
+  lawId: "288753",
+  flSeq: "168170455",
+  sourceUrl: "https://www.law.go.kr/lsInfoP.do?lsiSeq=288753&efYd=20260828",
+  formUrl: "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455",
 };
 
 export const HOME_UPDATES: readonly HomeUpdate[] = [
@@ -145,11 +154,12 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
     publishedAt: "2026-08-11",
     effectiveAt: "2026-08-28",
     source: "국가법령정보센터",
-    sourceUrl: "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455",
+    sourceUrl: LEGACY_FORM_SOURCE.sourceUrl,
+    formUrl: LEGACY_FORM_SOURCE.formUrl,
     checkedAt: "2026-12-14",
     lawName: "공인중개사법 시행규칙",
     lawNumber: "국토교통부령 제1611호",
-    lawId: "288753",
+    lawId: LEGACY_FORM_SOURCE.lawId,
     topic: "공인중개사법",
     agency: "국토교통부",
     article: "별지 제20호서식(주거용 건축물) ⑥ 관리에 관한 사항",
@@ -654,6 +664,39 @@ function isHttpsUrl(value: string): boolean {
   }
 }
 
+/** 파일 확장자 또는 정부 사이트의 첨부 주소를 판별한다 */
+export function isFileDownloadUrl(value: string): boolean {
+  if (!isHttpsUrl(value)) return false;
+  const path = new URL(value).pathname;
+  return /\.(pdf|hwpx?|docx?|xlsx?|zip)$/i.test(path) ||
+    (isHost(value, "go.kr") && /(fl|file)down(load)?[^/]*$|\/download[^/]*$/i.test(path));
+}
+
+/** 서식 링크는 법제처 첨부 파일 주소(flSeq 하나)만 허용한다 */
+function isLawFormUrl(value: string): boolean {
+  if (!isHttpsUrl(value)) return false;
+  const url = new URL(value);
+  const params = [...url.searchParams];
+  return (
+    (url.hostname === "www.law.go.kr" || url.hostname === "law.go.kr") &&
+    !url.port &&
+    (url.pathname === "/LSW/flDownload.do" || url.pathname === "/flDownload.do") &&
+    params.length === 1 &&
+    params[0][0] === "flSeq" &&
+    /^\d{1,20}$/.test(params[0][1])
+  );
+}
+
+/** 서식 PDF 를 원문으로 저장해 공개했던 자료를 본문 + 서식으로 바로잡는다 */
+function repairLegacyFormSource(item: LegalUpdate): LegalUpdate {
+  const { lawId, flSeq, sourceUrl, formUrl } = LEGACY_FORM_SOURCE;
+  const isLegacy =
+    item.lawId === lawId &&
+    isLawFormUrl(item.sourceUrl) &&
+    new URL(item.sourceUrl).searchParams.get("flSeq") === flSeq;
+  return isLegacy ? { ...item, sourceUrl, formUrl } : item;
+}
+
 function optionalText<K extends string>(raw: Record<string, unknown>, key: K): { [P in K]?: string } {
   const field = raw[key];
   const value = typeof field === "string" && field.length <= 2000 ? field.trim() : "";
@@ -733,7 +776,11 @@ export function parseHomeUpdate(value: unknown): HomeUpdate | null {
       ...(typeof raw.officialNoticeUrl === "string" && isHttpsUrl(raw.officialNoticeUrl)
         ? { officialNoticeUrl: raw.officialNoticeUrl }
         : {}),
+      ...(typeof raw.formUrl === "string" && isLawFormUrl(raw.formUrl)
+        ? { formUrl: raw.formUrl }
+        : {}),
     };
+    item = repairLegacyFormSource(item);
   } else {
     return null;
   }
