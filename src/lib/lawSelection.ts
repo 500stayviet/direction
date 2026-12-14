@@ -25,7 +25,7 @@ const BROKER_LAW = /^공인중개사법/;
 const BROKER_LIABILITY = /(개업)?공인중개사.{0,40}(손해|배상|과실|책임)|중개의뢰인.{0,20}(손해|배상)/;
 /** 항목 머리말 기준 제외 */
 const EXCLUDED_TOPIC =
-  /가업|영농|영어상속|저축|금융투자|투자신탁|법인세|법인의|내국법인|산업단지|창업|벤처|중소기업|중견기업|농업|어업|조합|조직|위원회|협회|체류자격|외국인 직업|공공지원|비아파트|국외|사원|주택연금|담보노후|임대관리업|부기등기|60세|기부|연금계좌|복지시설|과태료|차량|분리과세|특정법인|전략투자|비과세 단체|공익법인|기업구조조정|법인 등|사후관리|기업활동|감사인|구분지상권|서식|단기민간임대|회계|지식산업|기업도시|위탁|모니터링|추징|이자율|재개발|정비사업/;
+  /가업|영농|영어상속|저축|금융투자|투자신탁|법인세|법인의|내국법인|산업단지|창업|벤처|중소기업|중견기업|농업|어업|조합|조직|위원회|협회|체류자격|외국인 직업|공공지원|비아파트|국외|사원|주택연금|담보노후|임대관리업|부기등기|60세|기부|연금계좌|복지시설|과태료|차량|분리과세|특정법인|전략투자|비과세 단체|공익법인|기업구조조정|법인 등|사후관리|기업활동|감사인|구분지상권|서식|단기민간임대|회계|지식산업|기업도시|위탁|모니터링|추징|이자율|재개발|정비사업|주식|상장|재산가치 증가|사회복지/;
 
 type Rule = { category: LawCategory; law: RegExp; words: RegExp };
 
@@ -131,8 +131,8 @@ export function selectLawChanges(lawName: string, reason: string): SelectedChang
   const rest = broker.length ? (liable.length ? parts.filter((part) => !liable.includes(part)) : []) : parts;
   const selected = rest.flatMap((item) => {
     const head = item.slice(0, 160);
-    // 번호가 없는 개정 이유는 머리말이 잘려 있어 전체에서 판정한다
-    if (unsoldOnly(numbered ? headingOf(item) : item)) return [];
+    // 번호가 없는 개정 이유는 머리말이 잘려 있어 첫 절("~하고," 앞)로 판정한다. 덧붙여 언급한 것만으로는 빼지 않는다
+    if (unsoldOnly(numbered ? headingOf(item) : item.split(/(?<=하고|하며),\s|(?<=[함음임])\.\s/)[0])) return [];
     // 번호가 없는 문장은 머리말만으로 주제를 가릴 수 없어 전체에서 제외어를 본다
     if (EXCLUDED_TOPIC.test(numbered ? headingOf(item) : item)) return [];
     // 본문의 "부담부증여" 같은 낱말에 끌리지 않게 머리말로도 판정한다
