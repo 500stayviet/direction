@@ -90,21 +90,17 @@ describe("홈 뉴스·시행 법령", () => {
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=279651&efYd=20260512",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285771&efYd=20260512",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=280211&efYd=20260210",
-      "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?seq=639892",
-      "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?mobile_yn=&seq=618957",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=266847&efYd=20250131",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=282551&efYd=20260101",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=290815&efYd=20261001",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286987&efYd=20261217",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285631&efYd=20260423",
-      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286395&efYd=20260601",
       "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092711&kw=000004&src=text",
       "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092725&kw=000004&src=text",
       "https://www.law.go.kr/lsInfoP.do?lsiSeq=288753&efYd=20260828",
       "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261209_0003902003",
       "https://www.youtube.com/watch?v=8QYAQ_rN1W4",
       "https://www.yna.co.kr/view/AKR20261214021600003",
-      "https://www.law.go.kr/admRulInfoP.do?admRulSeq=2100000250356",
     ].sort());
     assert.equal(new Set(HOME_UPDATES.map((item) => item.slug)).size, HOME_UPDATES.length);
   });
@@ -446,7 +442,9 @@ describe("법령 아침 안내와 이력", () => {
     assert.equal(parseHomeUpdate({...item, endsAt: "2025-12-31"}), null);
   });
   it("중개 계약과 무관한 보관 자료는 공개 목록에 없고, 다시 수집하지 않는다", () => {
-    for (const slug of ["foreigner-home-purchase-report-form", "jeonse-fraud-act-extension-2025", "farmland-temporary-use-2026"]) {
+    for (const slug of ["foreigner-home-purchase-report-form", "jeonse-fraud-act-extension-2025", "farmland-temporary-use-2026",
+      "listing-ad-standard-2025", "foreign-land-permit-extension-2026", "foreign-land-permit-original-2025",
+      "law-290841-s29", "law-283625-s42", "law-279951-s38"]) {
       assert.ok(!HOME_UPDATES.some((item) => item.slug === slug), slug);
     }
     assert.ok(REVIEWED_LAW_IDS.has("283339") && REVIEWED_LAW_IDS.has("286901"));

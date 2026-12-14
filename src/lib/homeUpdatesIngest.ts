@@ -1,7 +1,7 @@
 /**
  * 홈 소식 예약 수집 (서버 전용).
  * 국토교통부 보도자료 RSS는 제목·원문 링크·발행일만 저장하고,
- * 법제처 시행일 법령은 중개사 관련만 바로 공개하고 나머지는 검토 전까지 비공개로 저장한다.
+ * 법제처 시행일 법령은 계약에 필요한 개정만 골라 저장·공개한다.
  */
 import { createHash } from "node:crypto";
 import {
@@ -317,14 +317,14 @@ function earliestVersions(versions: readonly LawVersion[]): LawVersion[] {
 const splitEffectiveNote = (dates: readonly string[]) =>
   `시행일이 나뉩니다: ${dates.map(formatUpdateDate).join(", ")}. 조문별 시행일은 원문 부칙에서 확인하세요.`;
 
-/** 중개사 관련(candidate)은 바로 공개하고, 계약에 영향을 주는 그 밖의 항목(review)은 승인 전으로 둔다 */
+/** 선별한 항목은 바로 공개한다. 잘못 올라온 것은 approved=false 로 내리면 다시 살아나지 않는다 */
 export function lawRows(version: LawVersion, reason: string, today: string): FeedRow[] {
   const { mst, lawName, lawNumber, agency, publishedAt, effectiveAt, effectiveDates } = version;
   const topic = LAW_GROUPS.find((group) => group.names.includes(lawName))?.topic;
   return selectLawChanges(lawName, reason).map((change) => {
     const slug = `law-${mst}-t${hash(change.topicKey).slice(0, 8)}`;
     const title = `${lawName}: ${change.heading}`;
-    const payload: LegalUpdate & { tier: string } = {
+    const payload: LegalUpdate = {
       category: "legal",
       slug,
       title: title.length > 100 ? `${title.slice(0, 100)}…` : title,
@@ -348,9 +348,8 @@ export function lawRows(version: LawVersion, reason: string, today: string): Fee
       group: change.category,
       topicKey: change.topicKey,
       quote: change.quote,
-      tier: change.tier,
     };
-    return { slug, category: "legal", approved: change.tier === "candidate", published_on: publishedAt, payload };
+    return { slug, category: "legal", approved: true, published_on: publishedAt, payload };
   });
 }
 

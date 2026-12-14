@@ -224,17 +224,15 @@ describe("홈 소식 수집", () => {
     assert.match((row.payload as { appliesFrom?: string }).appliesFrom!, /2026\.12\.01, 2028\.01\.01/);
   });
 
-  it("중개사 관련은 바로 공개하고 나머지는 승인 전으로 만든다", () => {
+  it("선별 항목은 인용·근거와 함께 바로 공개 상태로 만든다", () => {
     const [version] = parseLawSearch(lawBody("공인중개사법"), "공인중개사법", TODAY);
     const [row] = lawRows(version, BROKER_REASON, TODAY);
     assert.equal(row.approved, true);
-    // 승인된 행은 저장 그대로 공개 검증을 통과해야 한다
+    // 저장한 행은 그대로 공개 검증을 통과해야 한다
     assert.equal(updatesFromRows([row]).length, 1);
-    const [review] = lawRows({ ...version, lawName: "소득세법" }, "가. 양도소득세 1세대 1주택 비과세 요건 강화", TODAY);
-    assert.equal(review.approved, false);
     assert.match(row.slug, /^law-999001-t[0-9a-f]{8}$/);
     const payload = row.payload as unknown as Record<string, unknown>;
-    assert.deepEqual([payload.tier, payload.group, payload.selection], ["candidate", "중개", "auto"]);
+    assert.deepEqual([payload.group, payload.selection], ["중개", "auto"]);
     assert.equal(payload.quote, "개업공인중개사의 확인·설명 의무를 정비하려는 것임.");
     assert.deepEqual(lawRows(version, "", TODAY), []);
     assert.deepEqual(lawRows({ ...version, lawName: "농지법" }, BROKER_REASON, TODAY), []);

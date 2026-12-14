@@ -130,7 +130,7 @@ const LEGACY_FORM_SOURCE = {
   formUrl: "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455",
 };
 
-/** 중개 계약과 무관해 공개하지 않는 보관 자료. 원본은 지우지 않는다 */
+/** 중개 계약과 무관하거나 법령이 아닌 고시·공고라서 공개하지 않는 보관 자료. 원본은 지우지 않는다 */
 const ARCHIVED_SLUGS = new Set([
   "foreigner-home-purchase-report-form",
   "jeonse-fraud-act-extension-2025",
@@ -139,6 +139,16 @@ const ARCHIVED_SLUGS = new Set([
   "registered-rental-inheritance-2027",
   "registered-rental-management-audit-2026",
   "short-term-rental-aggregate-tax-exclusion",
+  "listing-ad-standard-2025",
+  "foreign-land-permit-extension-2026",
+  "foreign-land-permit-original-2025",
+  // 재산세는 다루지 않는다
+  "property-tax-single-home-ratio-2026",
+  "law-282549-s22",
+  // 미분양만 다룬 특례
+  "law-290841-s29",
+  "law-279951-s38",
+  "law-283625-s42",
 ]);
 
 const REVIEWED_UPDATES: readonly HomeUpdate[] = [
@@ -723,7 +733,7 @@ const REVIEWED_UPDATES: readonly HomeUpdate[] = [
 
 export const HOME_UPDATES: readonly HomeUpdate[] = [
   ...REVIEWED_UPDATES.filter((item) => !ARCHIVED_SLUGS.has(item.slug)),
-  ...LEGAL_SEED,
+  ...LEGAL_SEED.filter((item) => !ARCHIVED_SLUGS.has(item.slug)),
 ];
 
 /** 사람이 이미 판단한 법령 버전(법령일련번호). 보관 자료를 포함해 자동 수집에서 뺀다 */
@@ -823,7 +833,9 @@ export function isRecentlyEffective(item: LegalUpdate, today: string): boolean {
 }
 
 const CORE_KEYWORDS = ["공인중개", "중개사", "중개업", "전세사기", "허위매물", "임대차", "거래신고", "실거래", "토지거래"];
-const KEYWORDS = ["주택", "부동산", "전세", "월세", "매매", "아파트", "오피스텔", "분양", "청약", "재건축", "재개발", "정비사업"];
+const KEYWORDS = ["주택", "부동산", "전세", "월세", "매매", "아파트", "오피스텔", "분양", "청약", "재건축", "재개발", "정비사업",
+  // 거래량에 영향을 주는 개발·교통 호재
+  "GTX", "광역급행", "신도시", "공공택지", "역세권", "광역교통", "도심복합", "모아주택", "모아타운"];
 
 /** 제목으로만 매기는 중개 관련성 */
 export function newsRelevance(title: string): number {

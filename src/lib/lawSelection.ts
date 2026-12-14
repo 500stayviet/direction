@@ -1,12 +1,10 @@
 /**
  * 계약에 필요한 법령 개정 선별. 개정 이유 원문만 사용하고 요약을 만들지 않는다.
- * 1) 무조건 포함 → 후보(candidate)  2) 계약에 영향 → 확인 대기(review)  3) 제외
+ * 고른 항목은 바로 공개한다. 재산세·재개발·정비사업 등 대상이 아닌 것은 고르지 않는다.
  */
-export type LawTier = "candidate" | "review";
 export type LawCategory = "중개" | "파는 사람" | "사는 사람" | "매수 지원" | "보증·보호" | "계약서·신고";
 
 export interface SelectedChange {
-  tier: LawTier;
   category: LawCategory;
   /** 같은 세부 주제를 묶는 키 */
   topicKey: string;
@@ -27,23 +25,32 @@ const BROKER_LAW = /^공인중개사법/;
 const BROKER_LIABILITY = /(개업)?공인중개사.{0,40}(손해|배상|과실|책임)|중개의뢰인.{0,20}(손해|배상)/;
 /** 항목 머리말 기준 제외 */
 const EXCLUDED_TOPIC =
-  /가업|영농|영어상속|저축|금융투자|투자신탁|법인세|법인의|내국법인|산업단지|창업|벤처|중소기업|중견기업|농업|어업|조합|조직|위원회|협회|체류자격|외국인 직업|공공지원|비아파트|국외|사원|주택연금|담보노후|임대관리업|부기등기|60세|기부|연금계좌|복지시설|과태료|차량|분리과세|특정법인|전략투자|비과세 단체|공익법인|기업구조조정|법인 등|사후관리|기업활동|감사인|구분지상권|서식|단기민간임대|회계|지식산업|기업도시/;
+  /가업|영농|영어상속|저축|금융투자|투자신탁|법인세|법인의|내국법인|산업단지|창업|벤처|중소기업|중견기업|농업|어업|조합|조직|위원회|협회|체류자격|외국인 직업|공공지원|비아파트|국외|사원|주택연금|담보노후|임대관리업|부기등기|60세|기부|연금계좌|복지시설|과태료|차량|분리과세|특정법인|전략투자|비과세 단체|공익법인|기업구조조정|법인 등|사후관리|기업활동|감사인|구분지상권|서식|단기민간임대|회계|지식산업|기업도시|위탁|모니터링|추징|이자율|재개발|정비사업/;
 
 type Rule = { category: LawCategory; law: RegExp; words: RegExp };
 
 const TAX_LAW = /^(지방세|소득세|종합부동산세|조세특례|상속세)/;
 const ESTATE = /주택|부동산|토지|건축물|분양권|입주권|임대사업|상가|증여|상속/;
+/** 다루는 세금은 양도·증여·상속·종합부동산·취득세뿐이다 */
+/** 세목 이름이 있어야 인정한다. "증여 의제"·"시가인정" 같은 개념어는 다른 세목에도 쓰인다 */
+const ALLOWED_TAX = /양도소득|양도세|증여세|상속세|종합부동산세|취득세/;
+/** 그 밖의 국세·지방세 전부와 임대·사업 소득 과세 */
+const OTHER_TAX =
+  /재산세|등록면허세|등록세|지방교육세|지방소득세|지방소비세|주민세|자동차세|레저세|담배소비세|지역자원시설세|법인세|부가가치세|개별소비세|인지세|증권거래세|농어촌특별세|교육세|관세|임대소득|사업소득|근로소득|금융소득|간주임대료|세액공제|소득공제/;
+/** 미분양만 다룬 특례는 중개 거래가 아니다. 인구감소지역 특례는 기존 주택도 해당해 남긴다 */
+const unsoldOnly = (heading: string) => /미분양/.test(heading) && !/인구감소/.test(heading);
+/** 다른 세목만 다룬 항목. "다주택"·"상속" 같은 낱말로 섞여 들어오지 않게 한다 */
+const otherTaxOnly = (text: string) => OTHER_TAX.test(text) && !ALLOWED_TAX.test(text);
 /** 위에서부터 처음 맞는 분류 하나 */
 const RULES: readonly Rule[] = [
   { category: "매수 지원", law: /^지방세특례제한법/, words: /생애\s?최초.{0,30}(주택|취득)/ },
   { category: "매수 지원", law: /^상속세 및 증여세법/, words: /(혼인|출산).{0,20}증여재산\s?공제/ },
-  { category: "파는 사람", law: TAX_LAW, words: /양도소득|양도세|1세대\s?1주택|일시적\s?2주택|다주택|주택\s?수/ },
-  { category: "사는 사람", law: TAX_LAW, words: /취득세|증여세|증여재산|증여\s?의제|상속세|시가인정액|종합부동산세|재산세|조정대상지역|월세.{0,6}세액공제/ },
-  {
-    category: "사는 사람",
-    law: /^(부동산 거래신고|국토의 계획)/,
-    words: /토지거래|허가구역|재개발|수용/,
-  },
+  { category: "파는 사람", law: /^(소득세|조세특례)/, words: /양도소득|양도세|1세대\s?1주택|일시적\s?2주택|다주택|주택\s?수/ },
+  { category: "파는 사람", law: /^종합부동산세/, words: /주택|토지|종합부동산세|합산배제|납부유예/ },
+  { category: "사는 사람", law: /^상속세/, words: /증여|상속/ },
+  { category: "사는 사람", law: /^지방세/, words: /취득세|취득|증여\s?의제|시가인정액/ },
+  { category: "사는 사람", law: /^(조세특례|소득세)/, words: /취득세|증여|상속|종합부동산세/ },
+  { category: "사는 사람", law: /^(부동산 거래신고|국토의 계획)/, words: /토지거래|허가구역/ },
   {
     category: "보증·보호",
     law: /^(주택도시기금법|주택임대차보호법|상가건물|민간임대주택)/,
@@ -102,12 +109,12 @@ export function isExcludedLaw(lawName: string): boolean {
 
 export function selectLawChanges(lawName: string, reason: string): SelectedChange[] {
   if (isExcludedLaw(lawName) || !reason.trim()) return [];
-  const pick = (tier: LawTier, category: LawCategory, item: string): SelectedChange => {
+  const pick = (category: LawCategory, item: string): SelectedChange => {
     const heading = headingOf(item);
-    return { tier, category, heading, quote: quoteOf(item), topicKey: topicKeyOf(lawName, heading) };
+    return { category, heading, quote: quoteOf(item), topicKey: topicKeyOf(lawName, heading) };
   };
   if (BROKER_LAW.test(lawName)) {
-    const whole = pick("candidate", "중개", reason.trim());
+    const whole = pick("중개", reason.trim());
     // 시행령·시행규칙은 법률과 이유가 같아도 따로 둔다
     return [{ ...whole, topicKey: `${compact(lawName)}:${compact(whole.heading).slice(0, 40)}` }];
   }
@@ -117,18 +124,21 @@ export function selectLawChanges(lawName: string, reason: string): SelectedChang
   const liable = parts.filter((part) => BROKER_LIABILITY.test(part));
   const broker: SelectedChange[] = BROKER_LIABILITY.test(reason)
     ? [{
-        ...pick("candidate", "중개", liable.join(" ") || reason.trim()),
+        ...pick("중개", liable.join(" ") || reason.trim()),
         topicKey: `${compact(lawName.replace(/ (시행령|시행규칙)$/, ""))}:중개사책임`,
       }]
     : [];
   const rest = broker.length ? (liable.length ? parts.filter((part) => !liable.includes(part)) : []) : parts;
   const selected = rest.flatMap((item) => {
     const head = item.slice(0, 160);
+    // 번호가 없는 개정 이유는 머리말이 잘려 있어 전체에서 판정한다
+    if (unsoldOnly(numbered ? headingOf(item) : item)) return [];
     // 번호가 없는 문장은 머리말만으로 주제를 가릴 수 없어 전체에서 제외어를 본다
     if (EXCLUDED_TOPIC.test(numbered ? headingOf(item) : item)) return [];
-    if (TAX_LAW.test(lawName) && !ESTATE.test(head)) return [];
+    // 본문의 "부담부증여" 같은 낱말에 끌리지 않게 머리말로도 판정한다
+    if (TAX_LAW.test(lawName) && (!ESTATE.test(head) || otherTaxOnly(head) || otherTaxOnly(headingOf(item)))) return [];
     const rule = RULES.find((entry) => entry.law.test(lawName) && entry.words.test(head));
-    return rule ? [pick("review", rule.category, item)] : [];
+    return rule ? [pick(rule.category, item)] : [];
   });
   return [...broker, ...new Map(selected.map((change) => [change.topicKey, change])).values()];
 }

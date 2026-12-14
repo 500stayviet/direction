@@ -563,14 +563,12 @@ for (const [name, path] of [
   });
 }
 
-test("종료된 토지거래허가 공고와 후속 공고를 구별한다", async ({page}) => {
-  await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
-  // 목록·상세는 회원 전용이라 모의 로그인 뒤에 연다
+test("보관한 고시·공고는 목록과 상세에서 열리지 않는다", async ({page}) => {
   await openMockMemberHome(page);
-  await page.goto("/updates/legal/foreign-land-permit-original-2025");
-  await expect(page.getByText("시행 이력", {exact: true})).toBeVisible();
-  await expect(page.getByRole("link", {name: "후속 공식 원문 보기"})).toHaveAttribute("href", "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?seq=639892");
-  await expect(page.getByRole("link", {name: "공고 원문 보기"})).toBeVisible();
+  for (const slug of ["listing-ad-standard-2025", "foreign-land-permit-extension-2026", "foreign-land-permit-original-2025"]) {
+    const response = await page.goto(`/updates/legal/${slug}`);
+    expect(response?.status()).toBe(404);
+  }
 });
 
 test("홈 뉴스 및 법령 상세에서 화면·브라우저 뒤로가기로 같은 탭 복귀", async ({ page }) => {
