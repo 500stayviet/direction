@@ -255,34 +255,34 @@ test("스와이프·세로 움직임·비로그인 보호", async ({ page }) => 
   await expect(page.getByRole("link", { name: "회원가입하고 시작하기" })).toBeVisible();
 });
 
-test("7초 자동 전환·직접 선택 후 20초 한 번·재생 제어 숨김", async ({ page }) => {
+test("7초 자동 전환·직접 선택 후 10초 한 번·재생 제어 숨김", async ({ page }) => {
   await openPausedGuestHome(page);
   await expect(page.getByRole("button", { name: /자동 넘김|재생|일시정지/ })).toHaveCount(0);
   await advancesAt(page, 7_000, "바로가기", "뉴스");
   await advancesAt(page, 7_000, "뉴스", "시행 법령");
 
-  // 직접 선택 뒤 첫 전환만 20초, 그다음은 7초
+  // 직접 선택 뒤 첫 전환만 10초, 그다음은 7초
   await page.clock.runFor(3_000);
   await tab(page, "뉴스").click();
-  await advancesAt(page, 20_000, "뉴스", "시행 법령");
+  await advancesAt(page, 10_000, "뉴스", "시행 법령");
   await advancesAt(page, 7_000, "시행 법령", "바로가기");
 
-  // 같은 탭을 다시 눌러도 그때부터 20초
+  // 같은 탭을 다시 눌러도 그때부터 10초
   await page.clock.runFor(5_000);
   await tab(page, "바로가기").click();
-  await advancesAt(page, 20_000, "바로가기", "뉴스");
+  await advancesAt(page, 10_000, "바로가기", "뉴스");
 });
 
-test("스와이프 후 20초 한 번, 이후 7초", async ({ page }) => {
+test("스와이프 후 10초 한 번, 이후 7초", async ({ page }) => {
   await openPausedGuestHome(page);
   await page.clock.runFor(5_000);
   await drag(page, -140, 0);
   await selected(page, "뉴스");
-  await advancesAt(page, 20_000, "뉴스", "시행 법령");
+  await advancesAt(page, 10_000, "뉴스", "시행 법령");
   await advancesAt(page, 7_000, "시행 법령", "바로가기");
 });
 
-test("키보드 포커스 중에는 멈추고 벗어나면 20초", async ({ page }) => {
+test("키보드 포커스 중에는 멈추고 벗어나면 10초", async ({ page }) => {
   await openPausedGuestHome(page);
   await tab(page, "바로가기").focus();
   await page.keyboard.press("ArrowRight");
@@ -290,7 +290,7 @@ test("키보드 포커스 중에는 멈추고 벗어나면 20초", async ({ page
   await page.clock.runFor(31_000);
   await selected(page, "뉴스");
   await page.locator(":focus").blur();
-  await advancesAt(page, 20_000, "뉴스", "시행 법령");
+  await advancesAt(page, 10_000, "뉴스", "시행 법령");
 });
 
 test("모션 감소에서는 자동 넘김이 없다", async ({ page }) => {

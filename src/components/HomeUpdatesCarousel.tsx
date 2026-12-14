@@ -46,7 +46,7 @@ import {
 
 const AUTO_ADVANCE_MS = 7_000;
 /** 탭 선택·스와이프 직후 첫 자동 전환까지의 대기 */
-const SELECTED_ADVANCE_MS = 20_000;
+const SELECTED_ADVANCE_MS = 10_000;
 const SWIPE_MIN_PX = 48;
 const TABS = [
   { key: "shortcuts", label: "바로가기" },
