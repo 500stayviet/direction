@@ -6,17 +6,25 @@
 import { createHash } from "node:crypto";
 import {
   HOME_UPDATES,
+  isBlockedSource,
   isSimilarTitle,
   isValidDate,
   kstDate,
   NEWS_PER_DAY_LIMIT,
+  newsRelevance,
   normalizeSourceUrl,
+  shiftDate,
   type LegalUpdate,
   type NewsUpdate,
   type UpdateCategory,
 } from "./homeUpdates";
 
+/** 자동 수집 허용 목록. 상업 이용 조건(명시 허용 또는 서면 허가)을 확인한 공식 피드만 추가한다 */
 export const MOLIT_RSS_URL = "https://www.molit.go.kr/dev/board/board_rss.jsp?rss_id=NEWS";
+const MOLIT_SOURCE = "국토교통부";
+/** 출처별 마지막 성공 시각의 키 */
+export const NEWS_STATUS_KEY = "molit-news";
+export const LEGAL_STATUS_KEY = "law-eflaw";
 export const LAW_SEARCH_URL = "https://www.law.go.kr/DRF/lawSearch.do";
 export const LAW_NAMES = [
   "공인중개사법",
@@ -45,19 +53,20 @@ export interface FeedRow {
 
 export interface FeedStore {
   /** since(YYYY-MM-DD) 이후 발행해 이미 저장한 뉴스 */
-  listNews(since: string): Promise<Pick<NewsUpdate, "title" | "sourceUrl" | "publishedAt">[]>;
+  listNews(since: string): Promise<FeedItem[]>;
   /** 이미 있는 slug 는 건드리지 않고, 새로 넣은 건수를 돌려준다 */
   insertNew(rows: FeedRow[]): Promise<number>;
+  /** 수집·저장에 성공한 출처의 시각. 실패한 출처는 호출하지 않아 직전 값이 남는다 */
+  recordSuccess(source: string, at: string): Promise<void>;
 }
 
 export interface FeedItem {
   title: string;
   sourceUrl: string;
   publishedAt: string;
+  /** 없으면 국토교통부 피드 항목 */
+  source?: string;
 }
-
-const addDays = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 20);
 
@@ -145,15 +154,9 @@ export function parseMolitRss(xml: string): FeedItem[] {
   return items;
 }
 
-const CORE_KEYWORDS = ["공인중개", "중개사", "중개업", "전세사기", "허위매물", "임대차", "거래신고", "실거래", "토지거래"];
-const KEYWORDS = ["주택", "부동산", "전세", "월세", "매매", "아파트", "오피스텔", "분양", "청약", "재건축", "재개발", "정비사업"];
-
-export function newsRelevance(title: string): number {
-  return (
-    CORE_KEYWORDS.filter((word) => title.includes(word)).length * 3 +
-    KEYWORDS.filter((word) => title.includes(word)).length
-  );
-}
+/** 홍보·의견·해설·정쟁 제목 */
+const LOW_QUALITY_TITLE =
+  /\[[^\]]*(광고|홍보|PR|AD|칼럼|사설|기고|오피니언|시론|해설|기자수첩|인터뷰)[^\]]*\]|모델하우스|견본주택|분양\s*홍보|특별\s*분양|선착순\s*분양|경품|정쟁|여야\s*(공방|충돌)|설전/;
 
 /** 관련성 있는 최근 소식을 중복 없이, 발행일별 (저장분 포함) 최대 10건 고른다 */
 export function selectNews(
@@ -161,10 +164,11 @@ export function selectNews(
   existing: readonly FeedItem[],
   today: string
 ): FeedItem[] {
-  const since = addDays(today, -NEWS_WINDOW_DAYS);
+  const since = shiftDate(today, -NEWS_WINDOW_DAYS);
   const ranked = items
     .filter((item) => item.publishedAt >= since && item.publishedAt <= today)
-    .filter((item) => newsRelevance(item.title) > 0)
+    .filter((item) => !isBlockedSource(item.source ?? MOLIT_SOURCE, item.sourceUrl))
+    .filter((item) => newsRelevance(item.title) > 0 && !LOW_QUALITY_TITLE.test(item.title))
     .sort(
       (a, b) =>
         b.publishedAt.localeCompare(a.publishedAt) || newsRelevance(b.title) - newsRelevance(a.title)
@@ -172,8 +176,14 @@ export function selectNews(
   const kept = [...existing];
   return ranked.filter((item) => {
     const url = normalizeSourceUrl(item.sourceUrl);
+    // 언론 보도와 제목이 비슷한 공식 자료는 버리지 않는다(상세에서 연결). 같은 출처만 3일 범위로 묶는다
     const duplicate = kept.some(
-      (other) => normalizeSourceUrl(other.sourceUrl) === url || isSimilarTitle(other.title, item.title)
+      (other) =>
+        normalizeSourceUrl(other.sourceUrl) === url ||
+        ((other.source ?? MOLIT_SOURCE) === MOLIT_SOURCE &&
+          other.publishedAt >= shiftDate(item.publishedAt, -2) &&
+          other.publishedAt <= shiftDate(item.publishedAt, 2) &&
+          isSimilarTitle(other.title, item.title))
     );
     if (duplicate) return false;
     const sameDay = kept.filter((other) => other.publishedAt === item.publishedAt).length;
@@ -196,7 +206,7 @@ function newsRow(item: FeedItem, today: string): FeedRow {
       title: item.title,
       summary: "국토교통부 보도자료입니다. 자세한 내용은 원문에서 확인하세요.",
       publishedAt: item.publishedAt,
-      source: "국토교통부",
+      source: MOLIT_SOURCE,
       sourceUrl: item.sourceUrl,
       checkedAt: today,
     },
@@ -307,12 +317,13 @@ function decodeFeed({ bytes, type }: { bytes: ArrayBuffer; type: string }): stri
 
 async function ingestNews(fetcher: Fetch, store: FeedStore, today: string): Promise<number> {
   const items = parseMolitRss(decodeFeed(await download(fetcher, MOLIT_RSS_URL)));
-  const stored = await store.listNews(addDays(today, -NEWS_WINDOW_DAYS));
+  const stored = await store.listNews(shiftDate(today, -NEWS_WINDOW_DAYS));
   const reviewed = HOME_UPDATES.filter((item) => item.category === "news");
   // 저장분을 먼저 두어 같은 원문이 저장분·초기 자료 양쪽에서 두 번 세지지 않게 한다
   const existing: FeedItem[] = [...stored];
   for (const item of reviewed) {
-    if (!existing.some((other) => isSimilarTitle(other.title, item.title))) existing.push(item);
+    const url = normalizeSourceUrl(item.sourceUrl);
+    if (!existing.some((other) => normalizeSourceUrl(other.sourceUrl) === url)) existing.push(item);
   }
   const rows = selectNews(items, existing, today).map((item) => newsRow(item, today));
   return rows.length ? store.insertNew(rows) : 0;
@@ -325,7 +336,7 @@ async function fetchLaw(fetcher: Fetch, oc: string, lawName: string, today: stri
     type: "JSON",
     OC: oc,
     query: lawName,
-    efYd: `${LAW_SINCE}~${addDays(today, LAW_AHEAD_DAYS).replaceAll("-", "")}`,
+    efYd: `${LAW_SINCE}~${shiftDate(today, LAW_AHEAD_DAYS).replaceAll("-", "")}`,
     display: "100",
   }).toString();
   const { bytes } = await download(fetcher, url.toString());
@@ -355,8 +366,18 @@ export async function runHomeUpdatesIngest({
     legal: { status: "skipped", inserted: 0, failed: 0 },
   };
 
+  // 성공 시각 기록 실패는 이미 저장한 수집 결과를 실패로 바꾸지 않는다
+  const succeed = async (source: string) => {
+    try {
+      await store.recordSuccess(source, now.toISOString());
+    } catch {
+      /* 직전 성공 시각 유지 */
+    }
+  };
+
   try {
     result.news.inserted = await ingestNews(fetcher, store, today);
+    await succeed(NEWS_STATUS_KEY);
   } catch {
     result.news.status = "failed";
   }
@@ -377,5 +398,6 @@ export async function runHomeUpdatesIngest({
   } catch {
     result.legal.status = "failed";
   }
+  if (result.legal.status === "ok") await succeed(LEGAL_STATUS_KEY);
   return result;
 }

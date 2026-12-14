@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { UpdateDetail } from "@/components/HomeUpdatesCarousel";
-import { findUpdate } from "@/lib/homeUpdates";
-import { getPublicHomeUpdates } from "@/lib/serverHomeUpdates";
+import { isUpdateCategory } from "@/lib/homeUpdates";
+import { getPublicUpdate } from "@/lib/serverHomeUpdates";
 
 export default async function UpdateDetailPage({
   params,
@@ -9,7 +9,8 @@ export default async function UpdateDetailPage({
   params: Promise<{ category: string; slug: string }>;
 }) {
   const { category, slug } = await params;
-  const item = findUpdate(category, slug, await getPublicHomeUpdates());
-  if (!item) notFound();
-  return <UpdateDetail item={item} />;
+  if (!isUpdateCategory(category)) notFound();
+  const found = await getPublicUpdate(category, slug);
+  if (!found) notFound();
+  return <UpdateDetail item={found.item} related={found.related} />;
 }

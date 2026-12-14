@@ -33,10 +33,15 @@ const lawBody = (name: string) => ({
   },
 });
 
-function memoryStore(): FeedStore & { rows: Map<string, FeedRow> } {
+function memoryStore(): FeedStore & { rows: Map<string, FeedRow>; success: Map<string, string> } {
   const rows = new Map<string, FeedRow>();
+  const success = new Map<string, string>();
   return {
     rows,
+    success,
+    async recordSuccess(source, at) {
+      success.set(source, at);
+    },
     async listNews(since) {
       return [...rows.values()]
         .filter((row) => row.category === "news" && row.published_on >= since)
@@ -113,6 +118,58 @@ describe("홈 소식 수집", () => {
     assert.equal(picked.length, 9);
     assert.equal(picked[0].title, "전세사기 피해 지원");
     assert.equal(picked.some((entry) => /지원!|항공|옛/.test(entry.title)), false);
+  });
+
+  it("홍보·의견·정쟁과 한미일보는 빼고, 언론 보도와 같은 제목의 공식 자료는 남긴다", () => {
+    const item = (title: string, sourceUrl: string, source?: string) => ({
+      title,
+      sourceUrl,
+      publishedAt: TODAY,
+      source,
+    });
+    const molit = (title: string, id: number) =>
+      item(title, `https://www.molit.go.kr/a?id=${id}`);
+    const picked = selectNews(
+      [
+        molit("[기고] 주택 정책의 길", 1),
+        molit("아파트 견본주택 개관", 2),
+        molit("부동산 대책 여야 공방", 3),
+        item("주택 소식", "https://hanmiilbo.kr/a"),
+        molit("전세사기 예방 대책", 4),
+      ],
+      [item("전세사기 예방 대책", "https://example.com/press", "언론사")],
+      TODAY
+    );
+    assert.deepEqual(picked.map((entry) => entry.title), ["전세사기 예방 대책"]);
+  });
+
+  it("403·부분 실패는 직전 성공 시각과 기존 저장분을 유지한다", async () => {
+    const store = memoryStore();
+    const good = mockFetch(rss(rssItem("주택 임대차 안내", "1")), (name) =>
+      Response.json(lawBody(name))
+    );
+    await runHomeUpdatesIngest({ fetcher: good.fetcher, store, lawOc: "test-oc", now: NOW });
+    assert.deepEqual([...store.success], [
+      ["molit-news", NOW.toISOString()],
+      ["law-eflaw", NOW.toISOString()],
+    ]);
+    const before = [...store.rows.keys()];
+
+    const forbidden = (async (input: string | URL | Request) =>
+      String(input) === MOLIT_RSS_URL || String(input).includes("target=eflaw")
+        ? new Response("forbidden", { status: 403 })
+        : new Response()) as typeof fetch;
+    const later = new Date(NOW.getTime() + 3_600_000);
+    const result = await runHomeUpdatesIngest({
+      fetcher: forbidden,
+      store,
+      lawOc: "test-oc",
+      now: later,
+    });
+    assert.equal(result.news.status, "failed");
+    assert.equal(result.legal.status, "failed");
+    assert.deepEqual([...store.success.values()], [NOW.toISOString(), NOW.toISOString()]);
+    assert.deepEqual([...store.rows.keys()], before);
   });
 
   it("법령은 정확한 법령명의 공포분만 비공개 후보가 된다", () => {

@@ -50,6 +50,16 @@ export type LegalFilter = "전체" | LegalStatus;
 export const LEGAL_FILTERS: readonly LegalFilter[] = ["전체", "시행 예정", "시행 중"];
 export const HOME_UPDATES_LIMIT = 5;
 export const NEWS_PER_DAY_LIMIT = 10;
+/** 홈 5건 안에서 한 출처의 최대 건수 */
+export const HOME_NEWS_PER_SOURCE_LIMIT = 3;
+/** 홈은 오늘 포함 최근 7일의 기사를 먼저 채운다 */
+const HOME_NEWS_RECENT_DAYS = 7;
+/** 시행·정책 발표 우선 노출: 발행일 포함 한국 시간 3일 */
+const POLICY_PRIORITY_DAYS = 3;
+/** 같은 이슈로 묶는 발행일 범위(3일) */
+const ISSUE_WINDOW_DAYS = 3;
+/** 더보기 한 화면의 발행일 수 */
+export const NEWS_PAGE_DAYS = 7;
 export const CATEGORY_LABEL: Record<UpdateCategory, string> = {
   news: "뉴스",
   legal: "시행 법령",
@@ -100,6 +110,26 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
     publishedAt: "2026-12-10",
     source: "뉴시스",
     sourceUrl: "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261209_0003902003",
+    checkedAt: "2026-12-14",
+  },
+  {
+    category: "news",
+    slug: "molit-broker-welfare-safety-net",
+    title: "주거복지사, 공인중개사도 이웃 지키는 복지 안전망 역할 수행한다",
+    summary: "국토교통부 보도자료입니다. 자세한 내용은 원문에서 확인하세요.",
+    publishedAt: "2026-12-11",
+    source: "국토교통부",
+    sourceUrl: "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092725&kw=000004&src=text",
+    checkedAt: "2026-12-14",
+  },
+  {
+    category: "news",
+    slug: "molit-integrated-cadastral-certificate",
+    title: "지적도와 토지대장을 합친 지적통합증명부 도입",
+    summary: "국토교통부 보도자료입니다. 자세한 내용은 원문에서 확인하세요.",
+    publishedAt: "2026-12-08",
+    source: "국토교통부",
+    sourceUrl: "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092711&kw=000004&src=text",
     checkedAt: "2026-12-14",
   },
   {
@@ -194,24 +224,183 @@ export function effectiveDateLabel(item: LegalUpdate, today: string): string {
   return `${formatUpdateDate(item.effectiveAt)} ${suffix}`;
 }
 
-/** 뉴스만 발행일별 상한을 적용한다. 앞에 있는 항목이 우선 */
-function capNewsPerDay<T extends HomeUpdate>(items: readonly T[]): T[] {
-  const counts = new Map<string, number>();
-  return items.filter((item) => {
-    if (item.category !== "news") return true;
-    const count = (counts.get(item.publishedAt) ?? 0) + 1;
-    counts.set(item.publishedAt, count);
-    return count <= NEWS_PER_DAY_LIMIT;
-  });
+/** YYYY-MM-DD 에서 days 만큼 옮긴 날짜 */
+export function shiftDate(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** 뉴스는 최근 발행순, 발행일별 최대 10건 */
-export function getNews(items: readonly HomeUpdate[] = HOME_UPDATES): NewsUpdate[] {
-  return capNewsPerDay(
-    items
-      .filter((item): item is NewsUpdate => item.category === "news")
-      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+/** to 가 from 보다 며칠 뒤인지 */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** 발행일이 오늘·어제인지. 날짜를 아직 모르면 null */
+export function newsAge(item: HomeUpdate, today: string): "today" | "yesterday" | null {
+  if (!today || item.category !== "news") return null;
+  if (isTodayNews(item, today)) return "today";
+  return item.publishedAt === shiftDate(today, -1) ? "yesterday" : null;
+}
+
+const CORE_KEYWORDS = ["공인중개", "중개사", "중개업", "전세사기", "허위매물", "임대차", "거래신고", "실거래", "토지거래"];
+const KEYWORDS = ["주택", "부동산", "전세", "월세", "매매", "아파트", "오피스텔", "분양", "청약", "재건축", "재개발", "정비사업"];
+
+/** 제목으로만 매기는 중개 관련성 */
+export function newsRelevance(title: string): number {
+  return (
+    CORE_KEYWORDS.filter((word) => title.includes(word)).length * 3 +
+    KEYWORDS.filter((word) => title.includes(word)).length
   );
+}
+
+function isHost(value: string, domain: string): boolean {
+  try {
+    const host = new URL(value).hostname.replace(/\.$/, "");
+    return host === domain || host.endsWith(`.${domain}`);
+  } catch {
+    return false;
+  }
+}
+
+/** 한미일보는 상업 이용 금지 안내에 따라 수집·공개 모두에서 뺀다 */
+export function isBlockedSource(source: string, sourceUrl: string): boolean {
+  return source.replace(/\s/g, "").includes("한미일보") || isHost(sourceUrl, "hanmiilbo.kr");
+}
+
+export function isOfficialSource(sourceUrl: string): boolean {
+  return isHost(sourceUrl, "molit.go.kr") || isHost(sourceUrl, "law.go.kr");
+}
+
+export interface NewsIssue {
+  lead: NewsUpdate;
+  /** 서로 다른 출처 수 */
+  sourceCount: number;
+}
+
+/** 최신순 정렬 후, 3일 범위에서 제목이 거의 같은 기사를 대표 1건으로 묶는다 */
+export function groupNews(items: readonly HomeUpdate[]): NewsIssue[] {
+  const issues: { lead: NewsUpdate; sources: Set<string> }[] = [];
+  const news = items
+    .filter((item): item is NewsUpdate => item.category === "news")
+    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  for (const item of news) {
+    const issue = issues.find(
+      ({ lead }) =>
+        daysBetween(item.publishedAt, lead.publishedAt) < ISSUE_WINDOW_DAYS &&
+        isSimilarTitle(lead.title, item.title)
+    );
+    if (issue) issue.sources.add(item.source);
+    else issues.push({ lead: item, sources: new Set([item.source]) });
+  }
+  return issues.map(({ lead, sources }) => ({ lead, sourceCount: sources.size }));
+}
+
+/** 뉴스는 같은 이슈를 묶고 최근 발행순, 발행일별 최대 10건 */
+export function getNews(items: readonly HomeUpdate[] = HOME_UPDATES): NewsUpdate[] {
+  const counts = new Map<string, number>();
+  return groupNews(items)
+    .map((issue) => issue.lead)
+    .filter((item) => {
+      const count = (counts.get(item.publishedAt) ?? 0) + 1;
+      counts.set(item.publishedAt, count);
+      return count <= NEWS_PER_DAY_LIMIT;
+    });
+}
+
+const POLICY_TITLE = /시행|대책|방안|개정|제도|입법예고|행정예고|발표/;
+
+/**
+ * 홈 최대 5건. 최근 7일 → 3일 이내의 시행·정책 발표 → (관련성 + 복수 출처 − 경과일) 순.
+ * 한 출처는 3건까지이며 모자라면 실제 건수만 돌려준다.
+ */
+export function getHomeNews(items: readonly HomeUpdate[], today: string): NewsUpdate[] {
+  const ranked = groupNews(items).map(({ lead, sourceCount }) => {
+    const age = today ? Math.max(0, daysBetween(lead.publishedAt, today)) : 0;
+    return {
+      lead,
+      recent: today !== "" && age < HOME_NEWS_RECENT_DAYS,
+      policy:
+        today !== "" &&
+        age < POLICY_PRIORITY_DAYS &&
+        isOfficialSource(lead.sourceUrl) &&
+        POLICY_TITLE.test(lead.title),
+      score: today ? Math.min(newsRelevance(lead.title), 6) + (sourceCount - 1) * 3 - age : 0,
+    };
+  });
+  // groupNews 가 이미 최신순이라 동점은 최근 발행이 앞선다
+  ranked.sort(
+    (a, b) =>
+      Number(b.recent) - Number(a.recent) ||
+      Number(b.policy) - Number(a.policy) ||
+      b.score - a.score
+  );
+  const counts = new Map<string, number>();
+  return ranked
+    .map((entry) => entry.lead)
+    .filter((item) => {
+      const count = (counts.get(item.source) ?? 0) + 1;
+      counts.set(item.source, count);
+      return count <= HOME_NEWS_PER_SOURCE_LIMIT;
+    })
+    .slice(0, HOME_UPDATES_LIMIT);
+}
+
+/** 상세에서 연결할 같은 이슈의 공식 자료 */
+export function relatedOfficialNews(
+  item: NewsUpdate,
+  items: readonly HomeUpdate[]
+): NewsUpdate[] {
+  return items.filter(
+    (other): other is NewsUpdate =>
+      other.category === "news" &&
+      other.slug !== item.slug &&
+      other.sourceUrl !== item.sourceUrl &&
+      isOfficialSource(other.sourceUrl) &&
+      Math.abs(daysBetween(item.publishedAt, other.publishedAt)) < ISSUE_WINDOW_DAYS &&
+      isSimilarTitle(item.title, other.title)
+  );
+}
+
+/** 같은 이슈를 먼저 묶고, before 이전의 발행일을 최대 7개 담는다. */
+export function paginateNews(
+  items: readonly HomeUpdate[],
+  before?: string
+): { items: NewsUpdate[]; nextBefore: string | null } {
+  const news = getNews(items).filter((item) => !before || item.publishedAt < before);
+  const dates = [...new Set(news.map((item) => item.publishedAt))];
+  const shown = dates.slice(0, NEWS_PAGE_DAYS);
+  return {
+    items: news.filter((item) => shown.includes(item.publishedAt)),
+    nextBefore: dates.length > shown.length ? (shown.at(-1) ?? null) : null,
+  };
+}
+
+/** 숨김 기록(slug 또는 원문 URL)에 걸린 항목을 뺀다. 재수집해 slug 가 달라져도 URL 로 막힌다 */
+export function excludeHidden<T extends HomeUpdate>(
+  items: readonly T[],
+  hiddenKeys: Iterable<string>
+): T[] {
+  const hidden = new Set(
+    [...hiddenKeys].map((key) => (key.startsWith("http") ? normalizeSourceUrl(key) : key))
+  );
+  // 저장소 기사를 slug 로 숨겨도 같은 원문의 수집분까지 막는다. 법령 URL 은 버전 공용이라 제외
+  for (const item of HOME_UPDATES) {
+    if (item.category === "news" && hidden.has(item.slug)) {
+      hidden.add(normalizeSourceUrl(item.sourceUrl));
+    }
+  }
+  return items.filter(
+    (item) =>
+      !hidden.has(item.slug) &&
+      !(item.category === "news" && hidden.has(normalizeSourceUrl(item.sourceUrl)))
+  );
+}
+
+/** ISO 시각 → 한국 시간 YYYY.MM.DD HH:mm */
+export function formatKstDateTime(value: string): string {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return "";
+  const text = new Date(time + 9 * 3_600_000).toISOString();
+  return `${formatUpdateDate(text.slice(0, 10))} ${text.slice(11, 16)}`;
 }
 
 /** 홈 인사 아래 안내 대상: 오늘 처음 공개했거나 오늘 시행하는 법령 */
@@ -259,13 +448,14 @@ function isSameUpdate(a: HomeUpdate, b: HomeUpdate): boolean {
     return b.category === "legal" && a.lawId === b.lawId && a.effectiveAt === b.effectiveAt;
   }
   if (b.category !== "news") return false;
+  // 다른 출처의 비슷한 제목은 남긴다. 복수 출처 계산과 공식 자료 연결에 필요하다
   return (
     normalizeSourceUrl(a.sourceUrl) === normalizeSourceUrl(b.sourceUrl) ||
-    (a.publishedAt === b.publishedAt && isSimilarTitle(a.title, b.title))
+    (a.source === b.source && a.publishedAt === b.publishedAt && isSimilarTitle(a.title, b.title))
   );
 }
 
-/** 검토해 둔 base 를 우선하고, 중복을 뺀 extra 를 뒤에 붙인다 */
+/** 검토해 둔 base 를 우선하고, 중복을 뺀 extra 를 뒤에 붙인다. 상한은 목록을 만들 때 적용한다 */
 export function mergeHomeUpdates(
   base: readonly HomeUpdate[],
   extra: readonly HomeUpdate[]
@@ -274,7 +464,7 @@ export function mergeHomeUpdates(
   for (const item of extra) {
     if (!merged.some((existing) => isSameUpdate(existing, item))) merged.push(item);
   }
-  return capNewsPerDay(merged);
+  return merged;
 }
 
 export function isValidDate(value: unknown): value is string {
@@ -321,6 +511,7 @@ export function parseHomeUpdate(value: unknown): HomeUpdate | null {
     ...(isValidDate(raw.addedAt) ? { addedAt: raw.addedAt } : {}),
   };
   if (!/^[a-z0-9-]{1,100}$/.test(base.slug) || !isHttpsUrl(base.sourceUrl)) return null;
+  if (isBlockedSource(base.source, base.sourceUrl)) return null;
 
   let item: HomeUpdate;
   if (raw.category === "news") {

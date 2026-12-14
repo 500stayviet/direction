@@ -9,7 +9,7 @@ async function __GET_handler() {
   const items = await getPublicHomeUpdates();
   return NextResponse.json(
     { ok: true, items },
-    { headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" } }
+    { headers: { "Cache-Control": "no-store" } }
   );
 }
 

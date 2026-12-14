@@ -1,15 +1,16 @@
-# 홈 뉴스·법령 수집 — 매일 07:00 KST(22:00 UTC) 목표.
+# 홈 뉴스·법령 수집 — 매일 05:30·06:30 KST(전날 20:30·21:30 UTC) 목표. 두 번째는 재시도를 겸한다.
 # 기본 OFF 두 단계: 저장소 변수 HOME_UPDATES_CRON_ENABLED=true 여야 호출하고,
 # 서버 환경변수 HOME_UPDATES_INGEST_ENABLED=true 여야 실제 수집한다.
 # 서버에는 LAW_API_OC(법제처 국가법령정보 공동활용 인증값)가 필요하다. 없으면 법령 수집만 건너뛴다.
-# 켜기 전에 supabase/migrations/044_home_updates_feed.sql 적용이 필요하다.
+# 켜기 전에 supabase/migrations/044_home_updates_feed.sql, 045_home_updates_controls.sql 적용이 필요하다.
 name: Cron home updates
 
 permissions: {}
 
 on:
   schedule:
-    - cron: "0 22 * * *"
+    - cron: "30 20 * * *"
+    - cron: "30 21 * * *"
   workflow_dispatch:
 
 jobs:

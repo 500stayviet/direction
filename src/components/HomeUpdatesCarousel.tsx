@@ -15,19 +15,21 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import {
   CATEGORY_LABEL,
   effectiveDateLabel,
+  formatKstDateTime,
   formatUpdateDate,
+  getHomeNews,
   getLegal,
   getNews,
-  HOME_UPDATES,
   HOME_UPDATES_LIMIT,
-  isTodayNews,
   kstDate,
   LEGAL_FILTERS,
   legalStatus,
+  newsAge,
   parseHomeUpdate,
   type HomeUpdate,
   type LegalFilter,
   type LegalStatus,
+  type NewsUpdate,
   type UpdateCategory,
 } from "@/lib/homeUpdates";
 
@@ -76,12 +78,9 @@ const SHORTCUTS = [
   },
 ] as const;
 
-/** 화면을 다시 열 때 초기 자료가 깜빡이지 않도록 마지막 응답을 기억한다 */
-let lastUpdates: readonly HomeUpdate[] = HOME_UPDATES;
-
-/** 서버의 공개 목록. 실패하면 초기 자료(또는 마지막 응답)를 유지한다 */
+/** 서버에서 숨김 상태를 확인한 목록만 표시한다 */
 export function useHomeUpdates(): readonly HomeUpdate[] {
-  const [items, setItems] = useState<readonly HomeUpdate[]>(() => lastUpdates);
+  const [items, setItems] = useState<readonly HomeUpdate[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,9 +90,8 @@ export function useHomeUpdates(): readonly HomeUpdate[] {
         if (!response.ok) return;
         const body = (await response.json()) as { items?: unknown };
         if (!Array.isArray(body.items)) return;
+        // 빈 목록도 반영한다 — 전부 숨긴 경우 초기 자료가 남으면 안 된다
         const next = body.items.flatMap((value) => parseHomeUpdate(value) ?? []);
-        if (!next.length) return;
-        lastUpdates = next;
         if (!cancelled) setItems(next);
       } catch {
         /* 기존 목록 유지 */
@@ -161,6 +159,24 @@ function useReducedMotion(): boolean {
 
 type LinkClick = (event: MouseEvent<HTMLAnchorElement>) => void;
 
+/** 뉴스 B형 행 — 그림자 없이 아래 구분선 색으로 오늘·어제를 나타낸다 */
+const NEWS_AGE = {
+  today: {
+    label: "오늘 뉴스",
+    line: "border-l-[#3182F6]",
+    badge: "bg-blue-50 text-[#1B64DA]",
+  },
+  yesterday: {
+    label: "어제 뉴스",
+    line: "border-l-[#B7791F]",
+    badge: "bg-[#FBF1DE] text-[#855A14]",
+  },
+} as const;
+const NEWS_ROW_CLASS =
+  "rounded-none border-b border-b-gray-200 border-l-2 px-2 py-2.5 hover:bg-gray-50 active:bg-gray-100";
+const LEGAL_ROW_CLASS =
+  "rounded-xl border border-gray-200 bg-white px-3 py-2 shadow-sm transition-[background-color,box-shadow] hover:border-blue-200 hover:bg-blue-50/40 active:bg-sky-50 active:shadow-none";
+
 function UpdateRows({
   items,
   today,
@@ -178,60 +194,70 @@ function UpdateRows({
     );
   }
   return (
-    <ul className="grid gap-2 px-1 py-2">
-      {items.map((item) => (
-        <li key={item.slug}>
-          <Link
-            href={`/updates/${item.category}/${item.slug}`}
-            prefetch={false}
-            draggable={false}
-            onClick={onLinkClick}
-            className="flex min-h-11 items-center gap-2.5 rounded-xl border border-gray-200 bg-white px-3 py-2 shadow-sm transition-[background-color,box-shadow] hover:border-blue-200 hover:bg-blue-50/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] active:bg-sky-50 active:shadow-none"
-          >
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-bold leading-tight tracking-tight text-gray-950">
-                {item.title}
-                {isTodayNews(item, today) ? (
-                  <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-blue-50 px-1 py-0.5 align-middle text-[10px] font-bold text-[#1B64DA]">
-                    오늘 뉴스
-                  </span>
-                ) : null}
-              </p>
-              {item.category === "legal" ? (
-                <>
-                  <p className="mt-0.5 text-[12px] font-semibold leading-snug text-gray-700">
-                    {item.article}
-                  </p>
-                  <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
-                    {today ? (
-                      <>
-                        <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalStatus(item, today)]}`}>
-                          {legalStatus(item, today)}
-                        </span>
-                        {" · "}
-                      </>
-                    ) : null}
-                    {item.source}
-                    {today ? ` · ${effectiveDateLabel(item, today)}` : ""}
-                  </p>
-                </>
-              ) : (
-                <p className="mt-1 text-[12px] leading-snug text-gray-500">
-                  {item.source} · {formatUpdateDate(item.publishedAt)}
-                </p>
-              )}
-            </div>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              className="h-4 w-4 shrink-0 text-gray-900"
+    <ul className={items[0].category === "news" ? "px-1 pb-1" : "grid gap-2 px-1 py-2"}>
+      {items.map((item) => {
+        const age = newsAge(item, today);
+        const rowClass =
+          item.category === "news"
+            ? `${NEWS_ROW_CLASS} ${age ? NEWS_AGE[age].line : "border-l-transparent"}`
+            : LEGAL_ROW_CLASS;
+        return (
+          <li key={item.slug}>
+            <Link
+              href={`/updates/${item.category}/${item.slug}`}
+              prefetch={false}
+              draggable={false}
+              onClick={onLinkClick}
+              data-news-age={age ?? undefined}
+              className={`flex min-h-11 items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] ${rowClass}`}
             >
-              <path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </Link>
-        </li>
-      ))}
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-bold leading-tight tracking-tight text-gray-950">
+                  {item.title}
+                  {age ? (
+                    <span
+                      className={`ml-1.5 inline-block whitespace-nowrap rounded px-1 py-0.5 align-middle text-[10px] font-bold ${NEWS_AGE[age].badge}`}
+                    >
+                      {NEWS_AGE[age].label}
+                    </span>
+                  ) : null}
+                </p>
+                {item.category === "legal" ? (
+                  <>
+                    <p className="mt-0.5 text-[12px] font-semibold leading-snug text-gray-700">
+                      {item.article}
+                    </p>
+                    <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
+                      {today ? (
+                        <>
+                          <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalStatus(item, today)]}`}>
+                            {legalStatus(item, today)}
+                          </span>
+                          {" · "}
+                        </>
+                      ) : null}
+                      {item.source}
+                      {today ? ` · ${effectiveDateLabel(item, today)}` : ""}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1 text-[12px] leading-snug text-gray-500">
+                    {item.source} · {formatUpdateDate(item.publishedAt)}
+                  </p>
+                )}
+              </div>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                className="h-4 w-4 shrink-0 text-gray-900"
+              >
+                <path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -435,10 +461,11 @@ export function HomeUpdatesCarousel({
           ) : (
             <>
               <UpdateRows
-                items={(active === "news"
-                  ? getNews(items)
-                  : getLegal(today, "전체", items)
-                ).slice(0, HOME_UPDATES_LIMIT)}
+                items={
+                  active === "news"
+                    ? getHomeNews(items, today)
+                    : getLegal(today, "전체", items).slice(0, HOME_UPDATES_LIMIT)
+                }
                 today={today}
                 onLinkClick={onLinkClick}
               />
@@ -470,12 +497,20 @@ function useBack(fallback: string) {
   };
 }
 
+const PAGE_LINK_CLASS =
+  "inline-flex min-h-11 items-center px-1 text-[13px] font-semibold text-[#1B64DA]";
+
 export function UpdatesList({
   category,
   items,
+  paging,
+  lastSuccessAt,
 }: {
   category: UpdateCategory;
   items: readonly HomeUpdate[];
+  /** 뉴스 더보기의 발행일 페이지 */
+  paging?: { before?: string; nextBefore: string | null };
+  lastSuccessAt?: string | null;
 }) {
   const today = useKstToday();
   const [filter, setFilter] = useState<LegalFilter>("전체");
@@ -528,7 +563,32 @@ export function UpdatesList({
           ))}
         </div>
       ) : null}
+      {lastSuccessAt ? (
+        <p className="px-1 text-[12px] text-gray-500">
+          {category === "news" ? "국토교통부" : "국가법령정보센터"} 자료 마지막 확인 {formatKstDateTime(lastSuccessAt)}
+        </p>
+      ) : null}
       {content}
+      {paging && (paging.before || paging.nextBefore) ? (
+        <nav aria-label="뉴스 페이지" className="flex justify-between">
+          {paging.before ? (
+            <Link href="/updates/news" prefetch={false} className={PAGE_LINK_CLASS}>
+              ‹ 최신 뉴스
+            </Link>
+          ) : (
+            <span />
+          )}
+          {paging.nextBefore ? (
+            <Link
+              href={`/updates/news?before=${paging.nextBefore}`}
+              prefetch={false}
+              className={PAGE_LINK_CLASS}
+            >
+              이전 뉴스 ›
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
     </main>
   );
 }
@@ -542,7 +602,14 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
   );
 }
 
-export function UpdateDetail({ item }: { item: HomeUpdate }) {
+export function UpdateDetail({
+  item,
+  related = [],
+}: {
+  item: HomeUpdate;
+  /** 같은 이슈의 공식 자료 */
+  related?: readonly NewsUpdate[];
+}) {
   const today = useKstToday();
   const back = useBack(`/updates/${item.category}`);
 
@@ -580,6 +647,22 @@ export function UpdateDetail({ item }: { item: HomeUpdate }) {
               <DetailSection title="준비 사항">{item.preparation}</DetailSection>
               <DetailSection title="참고 조문">{item.article}</DetailSection>
             </>
+          ) : null}
+          {related.length > 0 ? (
+            <section className="border-t border-gray-200 py-3">
+              <h3 className="text-[12px] font-bold text-gray-500">같은 이슈의 공식 자료</h3>
+              {related.map((other) => (
+                <a
+                  key={other.slug}
+                  href={other.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-11 items-center text-[14px] font-semibold leading-snug text-[#1B64DA]"
+                >
+                  {other.title} · {other.source}
+                </a>
+              ))}
+            </section>
           ) : null}
         </div>
         <a

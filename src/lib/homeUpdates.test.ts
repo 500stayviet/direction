@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   effectiveDateLabel,
+  excludeHidden,
   findUpdate,
+  formatKstDateTime,
+  getHomeNews,
   getLegal,
   getNewLegal,
   getNews,
@@ -13,7 +16,11 @@ import {
   kstDate,
   legalStatus,
   mergeHomeUpdates,
+  newsAge,
+  paginateNews,
   parseHomeUpdate,
+  relatedOfficialNews,
+  shiftDate,
   updatesFromRows,
   type LegalUpdate,
   type NewsUpdate,
@@ -59,6 +66,8 @@ describe("홈 뉴스·시행 법령", () => {
   it("게시 항목은 검증된 원문 링크만 사용한다", () => {
     assert.deepEqual(HOME_UPDATES.map((item) => item.sourceUrl).sort(), [
       "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339",
+    "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092711&kw=000004&src=text",
+    "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092725&kw=000004&src=text",
       "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455",
       "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261209_0003902003",
       "https://www.newsis.com/view/NISX20261126_0003884343",
@@ -117,7 +126,7 @@ describe("홈 뉴스·시행 법령", () => {
     }
   });
 
-  it("뉴스는 발행일별 10건까지만, 초기 자료를 우선해 병합한다", () => {
+  it("뉴스 목록은 발행일별 10건까지, 병합은 상세 링크를 위해 모두 남긴다", () => {
     const many = Array.from({ length: 14 }, (_, i) => ({
       ...news(`n${i}`, "2026-12-14"),
       title: `소식 ${i}`,
@@ -125,8 +134,116 @@ describe("홈 뉴스·시행 법령", () => {
     }));
     assert.equal(getNews(many).length, 10);
     const merged = mergeHomeUpdates(many.slice(0, 2), many);
-    assert.equal(merged.length, 10);
+    assert.equal(merged.length, 14);
+    assert.equal(getNews(merged).length, 10);
     assert.deepEqual(merged.slice(0, 2), many.slice(0, 2));
+  });
+
+  const article = (slug: string, publishedAt: string, extra: Partial<NewsUpdate> = {}) => ({
+    ...news(slug, publishedAt),
+    title: `${slug} 소식`,
+    source: slug,
+    sourceUrl: `https://example.com/${slug}`,
+    ...extra,
+  });
+  const slugs = (items: readonly { slug: string }[]) => items.map((item) => item.slug);
+
+  it("오늘·어제는 KST 날짜로 구분한다", () => {
+    const item = article("a", "2026-12-14");
+    assert.equal(newsAge(item, "2026-12-14"), "today");
+    assert.equal(newsAge(item, "2026-12-15"), "yesterday");
+    assert.equal(newsAge(item, "2026-12-16"), null);
+    assert.equal(newsAge(item, ""), null);
+    assert.equal(newsAge(article("b", "2026-12-31"), "2027-01-01"), "yesterday");
+  });
+
+  it("홈은 최대 5건, 같은 출처는 3건까지이며 모자라면 실제 건수다", () => {
+    const same = [1, 2, 3, 4].map((i) => article(`s${i}`, "2026-12-14", { source: "한곳" }));
+    assert.equal(getHomeNews(same, "2026-12-14").length, 3);
+    const others = [1, 2, 3].map((i) => article(`o${i}`, "2026-12-13"));
+    assert.equal(getHomeNews([...same, ...others], "2026-12-14").length, 5);
+    assert.deepEqual(getHomeNews([], "2026-12-14"), []);
+    const initial = getHomeNews(HOME_UPDATES, "2026-12-14");
+    assert.equal(initial.length, 5);
+    assert.ok(initial.every((item) => item.publishedAt >= "2026-12-08"));
+  });
+
+  it("홈은 최근 7일을 먼저 채우고 시행·정책 발표는 3일간 앞선다", () => {
+    const today = "2026-12-14";
+    const items = [
+      article("old", "2026-12-07", { title: "공인중개사 전세사기 임대차" }),
+      article("plain", "2026-12-14"),
+      article("policy", "2026-12-12", {
+        title: "주택 공급 대책",
+        sourceUrl: "https://www.molit.go.kr/policy",
+      }),
+      article("expired", "2026-12-11", { title: "주택 공급 방안" }),
+    ];
+    assert.deepEqual(slugs(getHomeNews(items, today)), ["policy", "plain", "expired", "old"]);
+  });
+
+  it("3일 안의 유사 제목은 대표 1건으로 묶고 복수 출처를 앞세운다", () => {
+    const issue = (slug: string, date: string) =>
+      article(slug, date, { title: "전세 보증 가입 기준 변경" });
+    const items = [
+      article("solo", "2026-12-14"),
+      issue("first", "2026-12-14"),
+      issue("second", "2026-12-12"),
+      issue("later", "2026-12-09"),
+    ];
+    assert.deepEqual(slugs(getNews(items)), ["solo", "first", "later"]);
+    assert.equal(getHomeNews(items, "2026-12-14")[0].slug, "first");
+  });
+
+  it("같은 이슈의 공식 자료만 상세에 연결한다", () => {
+    const title = "전세 보증 가입 기준 변경";
+    const press = article("press", "2026-12-14", { title });
+    const official = article("official", "2026-12-13", {
+      title,
+      sourceUrl: "https://www.molit.go.kr/a",
+    });
+    const items = [press, official, article("other-press", "2026-12-14", { title })];
+    assert.deepEqual(slugs(relatedOfficialNews(press, mergeHomeUpdates([], items))), ["official"]);
+  });
+
+  it("더보기는 발행일 7개씩이며 다음 화면에서 빠지는 날이 없다", () => {
+    const items = Array.from({ length: 10 }, (_, i) =>
+      article(`d${i}`, shiftDate("2026-12-14", -i))
+    );
+    const first = paginateNews(items);
+    assert.equal(first.items.length, 7);
+    assert.equal(first.nextBefore, "2026-12-08");
+    const second = paginateNews(items, first.nextBefore!);
+    assert.deepEqual(slugs(second.items), ["d7", "d8", "d9"]);
+    assert.equal(second.nextBefore, null);
+    const duplicate = article("duplicate", "2026-12-07", { title: items[6].title });
+    assert.deepEqual(slugs(paginateNews([...items, duplicate], "2026-12-08").items), ["d7", "d8", "d9"]);
+  });
+
+  it("숨긴 원문은 slug 가 달라져도 나오지 않는다", () => {
+    const manual = HOME_UPDATES[0];
+    const recollected = { ...manual, slug: "molit-again", sourceUrl: `${manual.sourceUrl}?utm_source=a` };
+    for (const key of [manual.slug, manual.sourceUrl]) {
+      assert.deepEqual(excludeHidden([manual, recollected], [key]), []);
+    }
+    const law = legal("law-a", "2026-01-01");
+    assert.deepEqual(excludeHidden([law, legal("law-b", "2026-02-01")], ["law-a"]).length, 1);
+  });
+
+  it("한미일보와 하위 도메인은 공개 형식 검사에서 거른다", () => {
+    for (const sourceUrl of ["https://hanmiilbo.kr/a", "https://m.hanmiilbo.kr/a"]) {
+      assert.equal(parseHomeUpdate(article("x", "2026-12-14", { sourceUrl })), null);
+    }
+    assert.equal(parseHomeUpdate(article("x", "2026-12-14", { source: "한미일보" })), null);
+    assert.notEqual(
+      parseHomeUpdate(article("x", "2026-12-14", { sourceUrl: "https://nothanmiilbo.kr/a" })),
+      null
+    );
+  });
+
+  it("마지막 성공 시각은 한국 시간으로 표시한다", () => {
+    assert.equal(formatKstDateTime("2026-12-13T20:30:00+00:00"), "2026.12.14 05:30");
+    assert.equal(formatKstDateTime("없음"), "");
   });
 
   it("같은 원문·유사 제목·같은 법령 버전은 한 번만 남긴다", () => {

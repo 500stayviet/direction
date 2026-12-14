@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { HOME_UPDATES } from "../src/lib/homeUpdates";
 import { dismissHomeModalsIfShown, prepareAppPage } from "./helpers";
 
 // 서비스 워커를 거친 요청은 route 가로채기를 벗어난다
@@ -15,6 +16,9 @@ async function openMockMemberHome(page: Page) {
   await page.context().route(
     (url) => isExternal(url) || url.pathname.startsWith("/api/"),
     (route) => route.abort()
+  );
+  await page.context().route("**/api/home-updates", (route) =>
+    route.fulfill({ json: { ok: true, items: HOME_UPDATES } })
   );
   // 연결하지 않으면 실제 서버로 나가지 않는다
   await page.context().routeWebSocket(isExternal, () => {});
@@ -137,15 +141,79 @@ for (const width of [320, 390, 430]) {
       const cards = panel.locator(`a[href^="/updates/${category}/"]`);
       await expect(cards.first()).toBeVisible();
       for (const card of await cards.all()) {
-        await expect(card).not.toHaveCSS("box-shadow", "none");
-        await expect(card).toHaveCSS("border-top-width", "1px");
-        await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
+        if (category === "news") {
+          // B형 행의 평면 구분선과 우측 이동 아이콘
+          await expect(card).toHaveCSS("box-shadow", "none");
+          await expect(card).toHaveCSS("border-top-width", "0px");
+          await expect(card).not.toHaveCSS("border-bottom-width", "0px");
+        } else {
+          await expect(card).not.toHaveCSS("box-shadow", "none");
+          await expect(card).toHaveCSS("border-top-width", "1px");
+          await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
+        }
         await expect(card.locator("svg")).toBeVisible();
       }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       ).toBeLessThanOrEqual(0);
     }
+  });
+}
+
+for (const width of [320, 390, 430]) {
+  test(`뉴스 ${width}px: 날짜별 색선·문구와 홈 5건·출처 3건`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // UTC 로는 아직 13일이지만 한국 날짜는 14일
+    await page.clock.setFixedTime(new Date("2026-12-14T00:30:00+09:00"));
+    const article = (slug: string, publishedAt: string, source: string) => ({
+      category: "news",
+      slug,
+      title: `${slug} 모의 기사`,
+      summary: "요약",
+      publishedAt,
+      source,
+      sourceUrl: `https://example.com/${slug}`,
+      checkedAt: "2026-12-14",
+    });
+    await page.context().route("**/api/home-updates", (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          items: [
+            article("today", "2026-12-14", "가"),
+            article("yesterday", "2026-12-13", "나"),
+            article("older-a", "2026-12-12", "다"),
+            article("older-b", "2026-12-11", "다"),
+            article("older-c", "2026-12-10", "다"),
+            article("older-d", "2026-12-09", "다"),
+            article("older-e", "2026-12-08", "라"),
+          ],
+        },
+      })
+    );
+    await openGuestHome(page);
+    await tab(page, "뉴스").click();
+    const rows = page.getByRole("tabpanel").locator('a[href^="/updates/news/"]');
+    await expect(rows).toHaveCount(5);
+    await expect(rows.filter({ hasText: /older-[a-d]/ })).toHaveCount(3);
+
+    for (const [slug, label, color] of [
+      ["today", "오늘 뉴스", "rgb(49, 130, 246)"],
+      ["yesterday", "어제 뉴스", "rgb(183, 121, 31)"],
+    ]) {
+      const row = rows.filter({ hasText: `${slug} 모의 기사` });
+      await expect(row.getByText(label, { exact: true })).toBeVisible();
+      await expect(row).toHaveCSS("border-left-color", color);
+      await expect(row).toHaveCSS("border-left-width", "2px");
+    }
+    const older = rows.filter({ hasText: "older-a" });
+    await expect(older).not.toHaveAttribute("data-news-age");
+    await expect(older).toHaveCSS("border-bottom-width", "1px");
+    await expect(older).toHaveCSS("border-left-color", "rgba(0, 0, 0, 0)");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    ).toBeLessThanOrEqual(0);
   });
 }
 
@@ -218,7 +286,7 @@ test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page
   await openMockMemberHome(page);
 
   for (const [name, category, count, sourceUrl] of [
-    ["뉴스", "news", 4, "https://www.yna.co.kr/view/AKR20261214021600003"],
+    ["뉴스", "news", 6, "https://www.yna.co.kr/view/AKR20261214021600003"],
     ["시행 법령", "legal", 3, "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455"],
   ] as const) {
     const listUrl = new RegExp(`/updates/${category}$`);
