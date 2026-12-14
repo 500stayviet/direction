@@ -288,7 +288,7 @@ export default function HomePage() {
                 <span className="font-semibold text-gray-800">{newLegal.title}</span>
               </span>
               <Link
-                href="/updates/legal"
+                href={`/updates/legal/${newLegal.slug}`}
                 prefetch={false}
                 onClick={onMenuClick}
                 className="-my-2 inline-block py-2 font-bold text-[#1B64DA]"

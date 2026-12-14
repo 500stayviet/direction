@@ -15,21 +15,22 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import {
   CATEGORY_LABEL,
   effectiveDateLabel,
+  filterByAgency,
   formatKstDateTime,
   formatUpdateDate,
   getHomeNews,
   getLegal,
+  getLegalAgencies,
   getNews,
   HOME_UPDATES_LIMIT,
   isRecentlyEffective,
   kstDate,
-  LEGAL_FILTERS,
+  LEGAL_STATUSES,
   legalStatus,
   newsAge,
   parseHomeUpdate,
   retainCurrentUpdates,
   type HomeUpdate,
-  type LegalFilter,
   type LegalStatus,
   type NewsUpdate,
   type UpdateCategory,
@@ -233,8 +234,9 @@ function UpdateRows({
                           {" · "}
                         </>
                       ) : null}
-                      {item.source}
-                      {today ? ` · ${effectiveDateLabel(item, today)}` : ""}
+                      {[item.topic, item.agency, today ? effectiveDateLabel(item, today) : ""]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                   </>
                 ) : (
@@ -510,7 +512,8 @@ export function UpdatesList({
   lastSuccessAt?: string | null;
 }) {
   const today = useKstToday();
-  const [filter, setFilter] = useState<LegalFilter>("전체");
+  const [status, setStatus] = useState<LegalStatus>("시행 중");
+  const [agency, setAgency] = useState("");
   const back = useBack("/");
 
   let content: ReactNode;
@@ -518,23 +521,9 @@ export function UpdatesList({
     content = <UpdateRows items={getNews(today ? retainCurrentUpdates(items, today) : items)} today={today} />;
   } else if (!today) {
     content = null;
-  } else if (filter !== "전체") {
-    content = <UpdateRows items={getLegal(today, filter, items)} today={today} />;
   } else {
-    const groups = (["시행 예정", "시행 중"] as const).filter(
-      (status) => getLegal(today, status, items).length > 0
-    );
-    content = groups.length ? (
-      groups.map((status) => (
-        <section key={status} className="mb-3">
-          <h2 className="px-1 pt-2 text-[12px] font-bold text-gray-500">
-            {status === "시행 예정" ? "가까운 시행 예정" : "최근 시행"}
-          </h2>
-          <UpdateRows items={getLegal(today, status, items)} today={today} />
-        </section>
-      ))
-    ) : (
-      <UpdateRows items={[]} today={today} />
+    content = (
+      <UpdateRows items={filterByAgency(getLegal(today, status, items), agency)} today={today} />
     );
   }
 
@@ -542,22 +531,45 @@ export function UpdatesList({
     <main>
       <PageHeader title={CATEGORY_LABEL[category]} onBack={back} />
       {category === "legal" ? (
-        <div role="group" aria-label="시행 상태" className="mb-2 flex gap-1.5">
-          {LEGAL_FILTERS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={filter === value}
-              onClick={() => setFilter(value)}
-              className={`min-h-11 rounded-full border px-4 text-[13px] font-semibold ${
-                filter === value
-                  ? "border-[#3182F6] bg-blue-50 text-[#1B64DA]"
-                  : "border-gray-200 bg-white text-gray-600"
-              }`}
+        <div className="mb-2 flex items-center gap-2">
+          <div role="group" aria-label="시행 상태" className="flex shrink-0 gap-1.5">
+            {LEGAL_STATUSES.map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={status === value}
+                onClick={() => setStatus(value)}
+                className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold ${
+                  status === value
+                    ? "border-[#3182F6] bg-blue-50 text-[#1B64DA]"
+                    : "border-gray-200 bg-white text-gray-600"
+                }`}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+          <div className="relative ml-auto min-w-0">
+            <select
+              aria-label="관련 기관"
+              value={agency}
+              onChange={(event) => setAgency(event.target.value)}
+              className="min-h-11 w-full max-w-full appearance-none truncate rounded-full border border-gray-200 bg-white pr-7 pl-3 text-[13px] font-semibold text-gray-600"
             >
-              {value}
-            </button>
-          ))}
+              <option value="">관련 기관 전체</option>
+              {getLegalAgencies(items).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-gray-500"
+            >
+              ▾
+            </span>
+          </div>
         </div>
       ) : null}
       {lastSuccessAt ? (
@@ -639,10 +651,24 @@ export function UpdateDetail({
               <DetailSection title="법령">
                 {item.lawName} ({item.lawNumber}, 법령 식별자 {item.lawId})
               </DetailSection>
-              <DetailSection title="적용 대상">{item.appliesTo}</DetailSection>
+              {item.topic ? <DetailSection title="주제">{item.topic}</DetailSection> : null}
+              {item.agency ? <DetailSection title="관련 기관">{item.agency}</DetailSection> : null}
               <DetailSection title="변경 내용">{item.changes}</DetailSection>
-              <DetailSection title="준비 사항">{item.preparation}</DetailSection>
+              <DetailSection title="적용 대상">{item.appliesTo}</DetailSection>
+              <DetailSection title="실제 적용 기준일">
+                {item.appliesFrom ??
+                  `시행일 ${formatUpdateDate(item.effectiveAt)} · 실제 적용 기준은 공식 원문 부칙에서 확인하세요.`}
+              </DetailSection>
+              <DetailSection title="확인할 사항">{item.preparation}</DetailSection>
               <DetailSection title="참고 조문">{item.article}</DetailSection>
+              {item.officialNoticeUrl ? (
+                <DetailSection title="관련 공식 공고">
+                  <a href={item.officialNoticeUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#1B64DA]">
+                    토지거래허가구역 재지정 공고 보기
+                  </a>
+                  <span className="mt-1 block">공고 원문에서 적용 주소와 기간을 확인하세요.</span>
+                </DetailSection>
+              ) : null}
             </>
           ) : null}
           {related.length > 0 ? (

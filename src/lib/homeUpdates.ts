@@ -40,14 +40,32 @@ export interface LegalUpdate extends UpdateBase {
   effectiveAt: string;
   /** 고시처럼 공포가 아닌 발령인 경우 */
   issueLabel?: "발령";
+  topic?: LegalTopic;
+  /** 소관부처·공고 발행기관. 여러 곳이면 쉼표로 구분. 모르면 비운다(source 로 추정하지 않는다) */
+  agency?: string;
+  /** 부칙 등으로 확인한 실제 적용 기준 */
+  appliesFrom?: string;
+  /** 같은 거래에서 확인할 별도 공식 공고 */
+  officialNoticeUrl?: string;
 }
+
+export const LEGAL_TOPICS = [
+  "부동산 세금",
+  "거래신고",
+  "토지거래허가",
+  "주택 임대차",
+  "등기·권리관계",
+  "공인중개사법",
+] as const;
+export type LegalTopic = (typeof LEGAL_TOPICS)[number];
 
 export type HomeUpdate = NewsUpdate | LegalUpdate;
 
 export type LegalStatus = "시행 예정" | "시행 중";
 export type LegalFilter = "전체" | LegalStatus;
 
-export const LEGAL_FILTERS: readonly LegalFilter[] = ["전체", "시행 예정", "시행 중"];
+/** 법령 더보기의 상태 선택 */
+export const LEGAL_STATUSES: readonly LegalStatus[] = ["시행 중", "시행 예정"];
 export const HOME_UPDATES_LIMIT = 5;
 export const NEWS_PER_DAY_LIMIT = 10;
 /** 홈 5건 안에서 한 출처의 최대 건수 */
@@ -132,6 +150,8 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
     lawName: "공인중개사법 시행규칙",
     lawNumber: "국토교통부령 제1611호",
     lawId: "288753",
+    topic: "공인중개사법",
+    agency: "국토교통부",
     article: "별지 제20호서식(주거용 건축물) ⑥ 관리에 관한 사항",
     appliesTo: "주거용 건축물의 중개대상물 확인·설명서를 작성하는 경우",
     changes:
@@ -149,10 +169,13 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
     effectiveAt: "2026-02-10",
     source: "국가법령정보센터",
     sourceUrl: "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339",
+    officialNoticeUrl: "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?seq=639892",
     checkedAt: "2026-12-14",
     lawName: "부동산 거래신고 등에 관한 법률 시행규칙",
     lawNumber: "국토교통부령 제1557호",
     lawId: "283339",
+    topic: "거래신고",
+    agency: "국토교통부",
     article: "제2조·별지 제1호서식",
     appliesTo: "2026.2.10 이후 체결한 거래계약 중 외국인이 주택을 매수하는 경우",
     changes: "공식 개정 이유에 따르면 외국인이 주택을 매수하면 체류자격 등을 신고합니다.",
@@ -174,12 +197,162 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
     lawName: "중개대상물의 표시·광고 명시사항 세부기준",
     lawNumber: "국토교통부고시 제2024-748호",
     lawId: "2100000250356",
+    topic: "공인중개사법",
+    agency: "국토교통부",
     article: "층수 표기·중개사무소 연락처 관련 기준",
     appliesTo: "개업공인중개사가 중개대상물을 표시·광고하는 경우",
     changes:
       "오피스텔 등 준주택은 중개의뢰인이 해당 층수 공개를 원하지 않는 경우 저·중·고로 표시할 수 있습니다. 개업공인중개사의 책임 아래 광고 업무를 보조하는 소속공인중개사의 연락처는 중개사무소 연락처에 함께 표시할 수 있습니다.",
     preparation:
       "게시 중이거나 게시할 광고의 층수 표기와 중개사무소 연락처를 공식 원문과 대조하세요.",
+  },
+
+  {
+    category: "legal",
+    slug: "first-home-acquisition-tax-extension",
+    title: "생애최초 주택 취득세 감면 기한 연장",
+    publishedAt: "2025-12-31",
+    effectiveAt: "2026-01-01",
+    lawId: "282551",
+    lawName: "지방세특례제한법",
+    lawNumber: "법률 제21309호",
+    article: "제36조의3 제1항",
+    topic: "부동산 세금",
+    agency: "행정안전부",
+    summary: "실거주 목적으로 처음 주택을 유상 취득하는 사람의 취득세 감면 기한이 2028년 12월 31일까지 연장됐습니다.",
+    changes: "2025년 말 종료 예정이던 감면을 3년 연장했습니다.",
+    appliesTo: "생애최초 주택 구입으로 취득세 감면을 검토하는 매수인",
+    appliesFrom: "취득일을 기준으로 본인과 배우자의 주택 소유 이력 등 법정 요건을 확인합니다.",
+    preparation: "취득 예정일, 본인과 배우자의 주택 소유 이력, 취득가액과 실거주 계획을 확인하고 관할 지자체에 신청 요건을 문의하세요.",
+    source: "국가법령정보센터",
+    sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=282551&efYd=20260101",
+    checkedAt: "2026-12-14",
+  },
+  {
+    category: "legal",
+    slug: "regulated-area-replacement-home-acquisition-tax",
+    title: "조정대상지역 일시적 2주택의 종전 주택 처분 기간 변경",
+    publishedAt: "2026-09-30",
+    effectiveAt: "2026-10-01",
+    lawId: "290815",
+    lawName: "지방세법 시행령",
+    lawNumber: "대통령령 제36736호",
+    article: "제28조의5 제1항 및 부칙",
+    topic: "부동산 세금",
+    agency: "행정안전부",
+    summary: "두 주택 모두 조정대상지역에 해당하는 경우 일시적 2주택 취득세 중과 제외를 위한 종전 주택 등 처분 기간이 3년에서 2년으로 달라집니다.",
+    changes: "두 주소가 모두 조정대상지역이면 일시적 2주택 처분 기간은 신규 주택 취득 후 2년입니다.",
+    appliesTo: "조정대상지역에 주택 등을 보유하고 조정대상지역의 주택을 추가 취득하는 세대",
+    appliesFrom: "2026년 10월 1일 이후 납세의무가 성립하는 경우부터 적용합니다. 2026년 8월 26일 이전 계약과 계약금 지급이 증빙되는 등 부칙의 경과조치에 해당하면 종전 규정을 따릅니다.",
+    preparation: "두 주소의 조정대상지역 여부와 기존 주택 등의 종류, 새 주택 취득일, 계약일 및 계약금 증빙을 확인하세요.",
+    source: "국가법령정보센터",
+    sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=290815&efYd=20261001",
+    checkedAt: "2026-12-14",
+  },
+  {
+    category: "legal",
+    slug: "jeonse-fraud-act-extension-2025",
+    title: "전세사기피해자 특별법 유효기간 연장",
+    publishedAt: "2025-05-20",
+    effectiveAt: "2025-05-20",
+    lawId: "271123",
+    lawName: "전세사기피해자 지원 및 주거안정에 관한 특별법",
+    lawNumber: "법률 제20956호",
+    article: "개정법 부칙 제2조 및 제정법 부칙 제2조",
+    topic: "주택 임대차",
+    agency: "국토교통부",
+    summary: "전세사기피해자 특별법의 유효기간을 기존 2년에서 4년으로 연장했습니다.",
+    changes: "법률의 유효기간을 늘리고 최초 임대차계약 시점에 따른 적용범위 특례를 두었습니다.",
+    appliesTo: "전세사기 피해 지원 대상에 해당하는지 확인하려는 임차인",
+    appliesFrom: "이 개정의 적용범위 특례는 2025년 5월 31일 이전에 최초 임대차계약을 체결한 임차인을 대상으로 합니다.",
+    preparation: "최초 임대차계약서와 피해자 결정 여부를 확인하고 관할 지원센터에 안내하세요.",
+    source: "국가법령정보센터",
+    sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=271123&efYd=20250520",
+    checkedAt: "2026-12-14",
+  },
+  {
+    category: "legal",
+    slug: "jeonse-fraud-minimum-deposit-support",
+    title: "전세사기 피해 임차보증금 최소지원 제도 시행",
+    publishedAt: "2026-05-12",
+    effectiveAt: "2026-11-13",
+    lawId: "285963",
+    lawName: "전세사기피해자 지원 및 주거안정에 관한 특별법",
+    lawNumber: "법률 제21634호",
+    article: "제25조의9 및 개정법 부칙 제1조",
+    topic: "주택 임대차",
+    agency: "국토교통부",
+    summary: "법이 정한 최소보장피해자가 회수한 금액 등이 임차보증금의 3분의 1에 미치지 못하면 요건에 따라 부족분을 신청할 수 있습니다.",
+    changes: "지원 대상과 부족분 산정 기준을 두고 지급 신청 절차를 신설했습니다.",
+    appliesTo: "특별법상 최소보장피해자 요건을 확인하려는 임차인",
+    appliesFrom: "최소지원 조항은 2026년 11월 13일부터 시행합니다. 법정 회수금액과 적용례는 개별 확인이 필요합니다.",
+    preparation: "피해자 결정 자료, 계약서, 경매·공매와 보증금 회수 내역을 준비하도록 안내하세요.",
+    source: "국가법령정보센터",
+    sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285963&efYd=20261113",
+    checkedAt: "2026-12-14",
+  },
+  {
+    category: "legal",
+    slug: "direct-trade-advertising-and-false-information",
+    title: "부동산 직거래 광고와 허위정보 유포 기준 신설",
+    publishedAt: "2026-06-16",
+    effectiveAt: "2026-12-17",
+    lawId: "286987",
+    lawName: "부동산 거래신고 등에 관한 법률",
+    lawNumber: "법률 제21815호",
+    article: "제23조의2·제23조의3 및 개정법 부칙",
+    topic: "거래신고",
+    agency: "국토교통부",
+    summary: "거래를 유인하는 허위정보 유포를 금지하고 인터넷 직거래의 부당한 표시·광고에 관한 기준을 신설합니다.",
+    changes: "거래 유인 목적의 허위정보 유포와 인터넷 직거래의 부당한 표시·광고 금지 조항을 추가했습니다.",
+    appliesTo: "부동산 거래를 유인하는 정보를 제공하거나 온라인 직거래 광고를 게시하는 경우",
+    appliesFrom: "제23조의2·제23조의3은 2026년 12월 17일부터 시행합니다. 플랫폼 운영사업자 의무 등은 부칙의 별도 시행일을 확인하세요.",
+    preparation: "직거래 안내 시 광고 사실관계와 개발계획의 공식 확정 여부를 확인하세요. 중개의뢰 매물은 공인중개사법의 광고 기준도 확인하세요.",
+    source: "국가법령정보센터",
+    sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286987&efYd=20261217",
+    checkedAt: "2026-12-14",
+  },
+  {
+    category: "legal",
+    slug: "capital-gains-heavy-tax-transition-2026",
+    title: "다주택 양도세 중과 유예 종료와 토지거래허가 경과조치",
+    publishedAt: "2026-04-23",
+    effectiveAt: "2026-04-23",
+    lawId: "285631",
+    lawName: "소득세법 시행령",
+    lawNumber: "대통령령 제36276호",
+    article: "제167조의3 등",
+    topic: "부동산 세금",
+    agency: "재정경제부",
+    summary: "다주택 양도세 중과 유예를 2026년 5월 9일 종료하면서 토지거래허가 대상 거래의 경과조치를 보완했습니다.",
+    changes: "5월 9일까지 계약한 경우에 더해, 같은 날까지 토지거래허가를 신청한 경우의 적용 요건을 두었습니다.",
+    appliesTo: "종료 시점 전후 조정대상지역 주택을 양도한 다주택자 중 경과조치 확인이 필요한 경우",
+    appliesFrom: "허가신청일·계약일·양도일 등 해당 조항의 요건을 함께 확인합니다.",
+    preparation: "허가신청 접수증, 계약금 증빙과 잔금·등기 자료를 확인하고 실제 적용 여부는 국세청 또는 세무 전문가에게 확인하세요.",
+    source: "국가법령정보센터",
+    sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285631&efYd=20260423",
+    checkedAt: "2026-12-14",
+  },
+  {
+    category: "legal",
+    slug: "property-tax-single-home-ratio-2026",
+    title: "2026년 1세대 1주택 재산세 과세표준 산정 기준",
+    publishedAt: "2026-05-29",
+    effectiveAt: "2026-06-01",
+    lawId: "286395",
+    lawName: "지방세법 시행령",
+    lawNumber: "대통령령 제36364호",
+    article: "제109조 제1항 제2호 단서",
+    topic: "부동산 세금",
+    agency: "행정안전부",
+    summary: "2026년에도 1세대 1주택의 재산세 과세표준 산정에 공시가격 구간별 공정시장가액비율을 적용하도록 규정했습니다.",
+    changes: "1세대 1주택에 2025년도와 같은 공정시장가액비율을 적용합니다.",
+    appliesTo: "2026년 재산세 납세의무가 성립하는 1세대 1주택인 경우",
+    appliesFrom: "2026년도 재산세 산정분에 해당합니다.",
+    preparation: "과세기준일 현재 1세대 1주택 해당 여부와 공시가격을 확인한 뒤 관할 지자체의 재산세 안내를 참고하세요.",
+    source: "국가법령정보센터",
+    sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286395&efYd=20260601",
+    checkedAt: "2026-12-14",
   },
 ];
 
@@ -481,6 +654,27 @@ function isHttpsUrl(value: string): boolean {
   }
 }
 
+function optionalText<K extends string>(raw: Record<string, unknown>, key: K): { [P in K]?: string } {
+  const field = raw[key];
+  const value = typeof field === "string" && field.length <= 2000 ? field.trim() : "";
+  return (value ? { [key]: value } : {}) as { [P in K]?: string };
+}
+
+function agencyNames(item: LegalUpdate): string[] {
+  return (item.agency ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+}
+
+/** 기관 필터 선택지 */
+export function getLegalAgencies(items: readonly HomeUpdate[]): string[] {
+  const names = items.flatMap((item) => (item.category === "legal" ? agencyNames(item) : []));
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b, "ko"));
+}
+
+/** 빈 문자열은 전체 — 기관 정보가 없는 자료도 포함한다 */
+export function filterByAgency(items: readonly LegalUpdate[], agency: string): LegalUpdate[] {
+  return items.filter((item) => !agency || agencyNames(item).includes(agency));
+}
+
 /** 허용한 필드만 옮긴다. 필수 값이 비었거나 형식이 다르면 공개하지 않는다 */
 export function parseHomeUpdate(value: unknown): HomeUpdate | null {
   if (!value || typeof value !== "object") return null;
@@ -532,6 +726,13 @@ export function parseHomeUpdate(value: unknown): HomeUpdate | null {
       preparation: text("preparation"),
       effectiveAt: date("effectiveAt"),
       ...(raw.issueLabel === "발령" ? { issueLabel: "발령" as const } : {}),
+      // 선택 필드: 없거나 형식이 다르면 항목은 두고 값만 버린다
+      ...(LEGAL_TOPICS.includes(raw.topic as LegalTopic) ? { topic: raw.topic as LegalTopic } : {}),
+      ...optionalText(raw, "agency"),
+      ...optionalText(raw, "appliesFrom"),
+      ...(typeof raw.officialNoticeUrl === "string" && isHttpsUrl(raw.officialNoticeUrl)
+        ? { officialNoticeUrl: raw.officialNoticeUrl }
+        : {}),
     };
   } else {
     return null;

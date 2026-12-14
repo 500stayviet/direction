@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { getNews, HOME_UPDATES, kstDate, retainCurrentUpdates } from "../src/lib/homeUpdates";
+import {
+  filterByAgency,
+  getLegal,
+  getNews,
+  HOME_UPDATES,
+  kstDate,
+  retainCurrentUpdates,
+} from "../src/lib/homeUpdates";
 import { dismissHomeModalsIfShown, prepareAppPage } from "./helpers";
 
 // 서비스 워커를 거친 요청은 route 가로채기를 벗어난다
@@ -285,10 +292,12 @@ test("모션 감소에서는 자동 넘김이 없다", async ({ page }) => {
 test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page }) => {
   await openMockMemberHome(page);
   const news = getNews(retainCurrentUpdates(HOME_UPDATES, kstDate(new Date())));
+  const inForce = getLegal(kstDate(new Date()), "시행 중");
+  const upcoming = getLegal(kstDate(new Date()), "시행 예정");
 
   for (const [name, category, count, sourceUrl] of [
     ["뉴스", "news", news.length, news[0]?.sourceUrl],
-    ["시행 법령", "legal", 3, "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455"],
+    ["시행 법령", "legal", inForce.length, inForce[0]?.sourceUrl],
   ] as const) {
     const listUrl = new RegExp(`/updates/${category}$`);
     const items = page.locator(`main a[href^="/updates/${category}/"]`);
@@ -319,12 +328,53 @@ test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page
 
   await page.goto("/updates/legal");
   await page.getByRole("button", { name: "시행 예정", exact: true }).click();
-  await expect(page.getByText("확인된 소식이 아직 없어요")).toBeVisible();
+  if (upcoming.length) {
+    await expect(page.locator('main a[href^="/updates/legal/"]')).toHaveCount(upcoming.length);
+  } else {
+    await expect(page.getByText("확인된 소식이 아직 없어요")).toBeVisible();
+  }
   for (const path of ["/updates/other", "/updates/news/none"]) {
     const response = await page.goto(path);
     expect(response?.status()).toBe(404);
   }
 });
+
+for (const width of [320, 390, 430]) {
+  test(`법령 더보기 ${width}px: 두 상태와 오른쪽 기관 필터`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openMockMemberHome(page);
+    await page.goto("/updates/legal");
+    const today = kstDate(new Date());
+    const rows = page.locator('main a[href^="/updates/legal/"]');
+    const inForceButton = page.getByRole("button", { name: "시행 중", exact: true });
+    const upcomingButton = page.getByRole("button", { name: "시행 예정", exact: true });
+    const agency = page.getByRole("combobox", { name: "관련 기관" });
+
+    await expect(inForceButton).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "전체", exact: true })).toHaveCount(0);
+    await expect(agency.locator("option:checked")).toHaveText("관련 기관 전체");
+    const left = (await upcomingButton.boundingBox())!;
+    const right = (await agency.boundingBox())!;
+    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
+    expect(Math.abs(right.y - left.y)).toBeLessThan(2);
+
+    await agency.selectOption("국토교통부");
+    for (const [button, status] of [
+      [inForceButton, "시행 중"],
+      [upcomingButton, "시행 예정"],
+    ] as const) {
+      await button.click();
+      const expected = filterByAgency(getLegal(today, status), "국토교통부");
+      await expect(rows).toHaveCount(expected.length);
+      if (expected[0]) {
+        await expect(rows.first()).toContainText(`${expected[0].topic} · 국토교통부`);
+      }
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    ).toBeLessThanOrEqual(0);
+  });
+}
 
 for (const width of [320, 390]) {
   test(`신규 시행 안내와 상태 색 ${width}px`, async ({ page }) => {
@@ -374,7 +424,7 @@ for (const width of [320, 390]) {
     await expect(notice).toContainText("모의 시행 예정 법령");
     await expect(notice.getByRole("link", { name: /시행 법령 보기/ })).toHaveAttribute(
       "href",
-      "/updates/legal"
+      "/updates/legal/mock-upcoming"
     );
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)

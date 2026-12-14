@@ -3,10 +3,12 @@ import { describe, it } from "node:test";
 import {
   effectiveDateLabel,
   excludeHidden,
+  filterByAgency,
   findUpdate,
   formatKstDateTime,
   getHomeNews,
   getLegal,
+  getLegalAgencies,
   getNewLegal,
   getNews,
   HOME_UPDATES,
@@ -68,6 +70,13 @@ describe("홈 뉴스·시행 법령", () => {
   it("게시 항목은 검증된 원문 링크만 사용한다", () => {
     assert.deepEqual(HOME_UPDATES.map((item) => item.sourceUrl).sort(), [
       "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=282551&efYd=20260101",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=290815&efYd=20261001",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=271123&efYd=20250520",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285963&efYd=20261113",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286987&efYd=20261217",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285631&efYd=20260423",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286395&efYd=20260601",
       "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092711&kw=000004&src=text",
       "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092725&kw=000004&src=text",
       "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455",
@@ -98,6 +107,37 @@ describe("홈 뉴스·시행 법령", () => {
     assert.deepEqual(slugs(), ["future-near", "future-far", "past-new", "past-old"]);
     assert.deepEqual(slugs("시행 예정"), ["future-near", "future-far"]);
     assert.deepEqual(slugs("시행 중"), ["past-new", "past-old"]);
+  });
+
+  it("기관 필터는 상태와 함께 적용하고 기관 없는 자료는 전체에만 나온다", () => {
+    const items = [
+      { ...legal("molit", "2026-01-01"), agency: "국토교통부" },
+      { ...legal("both", "2026-02-01"), agency: "행정안전부, 국토교통부" },
+      { ...legal("future", "2026-07-01"), agency: "법무부" },
+      legal("unknown", "2026-03-01"),
+    ];
+    const slugs = (status: "시행 중" | "시행 예정", agency: string) =>
+      filterByAgency(getLegal("2026-06-01", status, items), agency).map((i) => i.slug);
+    assert.deepEqual(getLegalAgencies(items), ["국토교통부", "법무부", "행정안전부"]);
+    assert.deepEqual(slugs("시행 중", ""), ["unknown", "both", "molit"]);
+    assert.deepEqual(slugs("시행 중", "국토교통부"), ["both", "molit"]);
+    assert.deepEqual(slugs("시행 예정", "국토교통부"), []);
+    assert.deepEqual(slugs("시행 예정", "법무부"), ["future"]);
+  });
+
+  it("주제·기관·적용 기준은 선택 필드이며 형식이 다르면 값만 버린다", () => {
+    const base = legal("a", "2026-01-01");
+    const filled = { ...base, topic: "거래신고", agency: "국토교통부", appliesFrom: "계약분부터" };
+    assert.deepEqual(parseHomeUpdate(filled), filled);
+    assert.deepEqual(parseHomeUpdate({ ...base, topic: "기타", agency: " ", appliesFrom: 1 }), base);
+  });
+
+  it("같은 시행일 법령이 11건 이상이어도 모두 남는다", () => {
+    const items = Array.from({ length: 23 }, (_, i) => ({
+      ...legal(`law-${i}`, "2026-01-01"),
+      lawId: String(i),
+    }));
+    assert.equal(getLegal("2026-06-01", "시행 중", mergeHomeUpdates([], items)).length, 23);
   });
 
   it("시행일은 KST 자정에 바뀐다", () => {

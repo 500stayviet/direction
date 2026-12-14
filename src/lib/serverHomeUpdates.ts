@@ -232,7 +232,8 @@ export function createFeedStore(admin: SupabaseClient): FeedStore {
         .from(TABLE)
         .delete()
         .eq("category", "news")
-        .lt("published_on", before);
+        .lt("published_on", before)
+        .abortSignal(timeout());
       if (error) throw new Error("news-delete");
     },
     async listNews(since) {
@@ -241,7 +242,8 @@ export function createFeedStore(admin: SupabaseClient): FeedStore {
         .select("payload")
         .eq("category", "news")
         .gte("published_on", since)
-        .limit(500);
+        .limit(500)
+        .abortSignal(timeout());
       if (error) throw new Error("feed-read");
       return (data ?? []).map((row) => row.payload as FeedItem);
     },
@@ -250,7 +252,8 @@ export function createFeedStore(admin: SupabaseClient): FeedStore {
       const { data, error } = await admin
         .from(TABLE)
         .upsert(rows, { onConflict: "slug", ignoreDuplicates: true })
-        .select("slug");
+        .select("slug")
+        .abortSignal(timeout());
       if (error) throw new Error("feed-write");
       return data?.length ?? 0;
     },
@@ -258,7 +261,7 @@ export function createFeedStore(admin: SupabaseClient): FeedStore {
       const { error } = await admin.rpc("record_home_update_success", {
         source_key: source,
         succeeded_at: at,
-      });
+      }).abortSignal(timeout());
       if (error) throw new Error("status-write");
     },
   };
