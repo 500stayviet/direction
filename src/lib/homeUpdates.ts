@@ -95,6 +95,8 @@ export type LegalFilter = "전체" | LegalStatus;
 /** 법령 더보기의 상태 선택 */
 export const LEGAL_STATUSES: readonly LegalStatus[] = ["시행 중", "시행 예정"];
 export const HOME_UPDATES_LIMIT = 5;
+/** 홈 법령 칸 중 시행 예정에 먼저 주는 자리 */
+const HOME_UPCOMING_LEGAL = 2;
 export const LEGAL_PAGE_SIZE = 20;
 export const NEWS_PER_DAY_LIMIT = 10;
 /** 홈 5건 안에서 한 출처의 최대 건수 */
@@ -1206,8 +1208,16 @@ export function findUpdate(
 }
 
 /** 미리보기 5+5 및 오늘 안내 1건만 반환한다. 기존 법령을 삭제하지 않는다. */
+/** 홈 법령 칸: 곧 시행 2건(가까운 순) + 최근 시행 3건(최신순). 모자라면 반대편으로 채운다 */
+export function selectHomeLegal(today: string, items: readonly HomeUpdate[] = HOME_UPDATES): LegalUpdate[] {
+  const upcoming = getLegal(today, "시행 예정", items);
+  const inForce = getLegal(today, "시행 중", items);
+  const recent = Math.min(inForce.length, HOME_UPDATES_LIMIT - Math.min(upcoming.length, HOME_UPCOMING_LEGAL));
+  return [...upcoming.slice(0, HOME_UPDATES_LIMIT - recent), ...inForce.slice(0, recent)];
+}
+
 export function selectHomePreview(items: readonly HomeUpdate[], today: string): HomeUpdate[] {
-  const legal = getLegal(today, "전체", items).slice(0, HOME_UPDATES_LIMIT);
+  const legal = selectHomeLegal(today, items);
   const notice = getNewLegal(today, items)[0];
   return mergeHomeUpdates([...getHomeNews(items, today), ...legal], notice ? [notice] : []);
 }

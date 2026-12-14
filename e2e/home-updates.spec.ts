@@ -1,10 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   filterByAgency,
   getLegal,
+  getLegalAgencies,
   getNews,
   HOME_UPDATES,
   kstDate,
+  LEGAL_PAGE_SIZE,
   retainCurrentUpdates,
 } from "../src/lib/homeUpdates";
 import { dismissHomeModalsIfShown, prepareAppPage } from "./helpers";
@@ -57,6 +59,12 @@ async function openMockMemberHome(page: Page) {
     timeout: 45_000,
   });
   await dismissHomeModalsIfShown(page);
+}
+
+/** 첫 화면은 한 페이지까지다. 더 있으면 자동 이어보기가 붙을 수 있다 */
+async function expectLegalRows(rows: Locator, total: number) {
+  if (total <= LEGAL_PAGE_SIZE) await expect(rows).toHaveCount(total);
+  else await expect(rows.nth(LEGAL_PAGE_SIZE - 1)).toBeAttached();
 }
 
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
@@ -331,7 +339,7 @@ test("더보기·원문·뒤로가기와 홈 원래 탭 복귀", async ({ page }
   await page.goto("/updates/legal");
   await page.getByRole("button", { name: "시행 예정", exact: true }).click();
   if (upcoming.length) {
-    await expect(page.locator('main a[href^="/updates/legal/"]')).toHaveCount(upcoming.length);
+    await expectLegalRows(page.locator('main a[href^="/updates/legal/"]'), upcoming.length);
   } else {
     await expect(page.getByText("확인된 소식이 아직 없어요")).toBeVisible();
   }
@@ -391,7 +399,8 @@ for (const width of [320, 390, 430]) {
       await button.click();
       await expect(button).toHaveAttribute("aria-pressed", "true");
       const expected = filterByAgency(getLegal(today, status), "국토교통부");
-      await expect(rows).toHaveCount(expected.length);
+      await expectLegalRows(rows, expected.length);
+      await expect(page.locator("[data-legal-total]")).toHaveText(`${expected.length}건`);
       if (expected[0]) {
         await expect(rows.first()).toContainText(`${expected[0].topic} · 국토교통부`);
       }
@@ -588,4 +597,133 @@ test("법령 기관과 시행 상태 선택 후 상세 뒤로가기에도 필터
   await page.getByRole("button", {name: "뒤로"}).click();
   await expect(page.getByRole("button", {name: "시행 예정", exact: true})).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("combobox", {name: "관련 기관"})).toHaveValue("국토교통부");
+});
+
+const mockLaw = (slug: string, effectiveAt: string, addedAt?: string) => ({
+  category: "legal", slug, title: `모의 ${slug}`, summary: "요약", publishedAt: "2025-12-01",
+  source: "국가법령정보센터", sourceUrl: "https://www.law.go.kr/", checkedAt: "2026-12-14",
+  lawName: "모의 법령", lawNumber: "모의 번호", lawId: slug, article: "제1조", appliesTo: "대상",
+  changes: "변경", preparation: "준비", effectiveAt, addedAt,
+});
+
+for (const width of [320, 390, 430]) {
+  test(`홈 법령은 곧 시행 2건과 최근 시행 3건 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+    await openMockMemberHome(page);
+    const items = [
+      ...["2027-01-01", "2027-02-01", "2027-03-01", "2027-04-01", "2027-05-01"].map((d, i) => mockLaw(`u${i}`, d)),
+      ...["2026-12-01", "2026-11-01", "2026-10-01", "2026-09-01"].map((d, i) => mockLaw(`p${i}`, d)),
+    ];
+    await page.context().route("**/api/home-updates*", (route) => route.fulfill({ json: { ok: true, items } }));
+    await page.reload();
+    await dismissHomeModalsIfShown(page);
+    await tab(page, "시행 법령").click();
+    const rows = page.getByRole("tabpanel").locator('li a[href^="/updates/legal/"]');
+    await expect(rows).toHaveCount(5);
+    expect(await rows.evaluateAll((links) => links.map((a) => a.getAttribute("href")!.split("/").pop())))
+      .toEqual(["u0", "u1", "p0", "p1", "p2"]);
+  });
+}
+
+test("홈 복귀: 직전 목록을 바로 보여주고 다시 확인하며, 실패하면 버린다", async ({ page }) => {
+  await openMockMemberHome(page);
+  const news = HOME_UPDATES.filter((item) => item.category === "news");
+  const all = [...news];
+  let mode: "full" | "not-modified" | "hidden" | "fail" = "full";
+  let open = () => {};
+  let gate = new Promise<void>((resolve) => { open = resolve; });
+  const hold = () => { gate = new Promise<void>((resolve) => { open = resolve; }); };
+  await page.context().route("**/api/home-updates?view=preview", async (route) => {
+    await gate;
+    if (mode === "fail") return route.fulfill({ status: 500, json: { ok: false } });
+    if (mode === "not-modified") return route.fulfill({ status: 304, headers: { ETag: '"v1"' } });
+    const items = mode === "hidden" ? all.slice(1) : all;
+    return route.fulfill({ json: { ok: true, items }, headers: { ETag: mode === "hidden" ? '"v2"' : '"v1"' } });
+  });
+  await page.reload();
+  await dismissHomeModalsIfShown(page);
+  const panel = page.getByRole("tabpanel");
+  const loading = panel.locator("[data-home-updates-loading]");
+  const empty = panel.getByText("확인된 소식이 아직 없어요");
+  const rows = panel.locator('li a[href^="/updates/news/"]');
+  await tab(page, "뉴스").click();
+  // 첫 응답 전에는 빈 문구 대신 자리표시
+  await expect(loading).toBeVisible();
+  await expect(empty).toHaveCount(0);
+  open();
+  await expect(rows).toHaveCount(5);
+  const firstHref = await rows.first().getAttribute("href");
+
+  const roundTrip = async () => {
+    await panel.getByRole("link", { name: "뉴스 더보기" }).click();
+    await expect(page).toHaveURL(/\/updates\/news$/);
+    hold();
+    await page.getByRole("button", { name: "뒤로" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await selected(page, "뉴스");
+  };
+
+  for (const next of ["not-modified", "hidden"] as const) {
+    mode = next;
+    await roundTrip();
+    // 응답 대기 중에도 직전 목록이 그대로 보인다
+    await expect(rows).toHaveCount(5);
+    await expect(loading).toHaveCount(0);
+    await expect(empty).toHaveCount(0);
+    open();
+    if (next === "hidden") await expect(panel.locator(`a[href="${firstHref}"]`)).toHaveCount(0);
+    else await expect(panel.locator(`a[href="${firstHref}"]`)).toHaveCount(1);
+  }
+
+  mode = "fail";
+  await roundTrip();
+  open();
+  await expect(empty).toBeVisible();
+  mode = "full";
+  await roundTrip();
+  await expect(loading).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  open();
+  await expect(rows).toHaveCount(5);
+});
+
+test("법령 더보기: 화면이 바뀌기 전의 연속 선택도 모두 남고 건수가 맞는다", async ({ page }) => {
+  await openMockMemberHome(page);
+  await page.goto("/updates/legal");
+  const today = kstDate(new Date());
+  const count = (status: "시행 중" | "시행 예정", agency: string) =>
+    filterByAgency(getLegal(today, status), agency).length;
+  const total = page.locator("[data-legal-total]");
+  const rows = page.locator('main a[href^="/updates/legal/"]');
+  const agency = page.getByRole("combobox", { name: "관련 기관" });
+  const upcoming = page.getByRole("button", { name: "시행 예정", exact: true });
+  const inForce = page.getByRole("button", { name: "시행 중", exact: true });
+  await expect(total).toHaveText(`${count("시행 중", "")}건`);
+  // 목록 갱신 요청을 늦춰 화면이 바뀌기 전에 다음 선택을 하게 한다
+  await page.route((url) => url.pathname === "/updates/legal", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  });
+  const settled = async (status: "시행 중" | "시행 예정", name: string) => {
+    await expect(page).toHaveURL((url) =>
+      url.searchParams.get("status") === status && (url.searchParams.get("agency") ?? "") === name);
+    await expect(total).toHaveText(`${count(status, name)}건`);
+    await expectLegalRows(rows, count(status, name));
+    await expect(agency).toHaveValue(name);
+    await expect(status === "시행 중" ? inForce : upcoming).toHaveAttribute("aria-pressed", "true");
+  };
+  await agency.selectOption("국토교통부");
+  await upcoming.click();
+  await settled("시행 예정", "국토교통부");
+  await inForce.click();
+  await agency.selectOption("");
+  await settled("시행 중", "");
+
+  // 결과가 없으면 0건
+  const none = getLegalAgencies(HOME_UPDATES).find((name) => count("시행 예정", name) === 0)!;
+  await agency.selectOption(none);
+  await upcoming.click();
+  await settled("시행 예정", none);
+  await expect(total).toHaveText("0건");
 });

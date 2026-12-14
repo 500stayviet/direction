@@ -2,6 +2,8 @@
 
 import {
   useEffect,
+  useOptimistic,
+  useTransition,
   useCallback,
   useRef,
   useState,
@@ -19,10 +21,8 @@ import {
   formatKstDateTime,
   formatUpdateDate,
   getHomeNews,
-  getLegal,
   mergeHomeUpdates,
   getNews,
-  HOME_UPDATES_LIMIT,
   isFileDownloadUrl,
   isRecentlyEffective,
   kstDate,
@@ -34,6 +34,7 @@ import {
   readHomeUpdateTab,
   rememberHomeUpdateTab,
   retainCurrentUpdates,
+  selectHomeLegal,
   type HomeUpdate,
   type HomeUpdateTab,
   type LegalStatus,
@@ -88,7 +89,8 @@ const SHORTCUTS = [
   },
 ] as const;
 
-let confirmedPreview: { etag: string; items: readonly HomeUpdate[] } | null = null;
+/** 화면을 오가는 동안만 쓰는 메모리 캐시. 저장소에는 남기지 않는다 */
+let confirmedPreview: { etag: string | null; items: readonly HomeUpdate[] } | null = null;
 let previewRequest: Promise<readonly HomeUpdate[]> | null = null;
 
 async function fetchHomePreview(): Promise<readonly HomeUpdate[]> {
@@ -96,24 +98,30 @@ async function fetchHomePreview(): Promise<readonly HomeUpdate[]> {
   previewRequest = (async () => {
     const cached = confirmedPreview;
     const response = await fetch("/api/home-updates?view=preview", {
-      cache: "no-store", headers: cached ? { "If-None-Match": cached.etag } : undefined,
+      cache: "no-store", headers: cached?.etag ? { "If-None-Match": cached.etag } : undefined,
     });
     if (response.status === 304 && cached) return cached.items;
     if (!response.ok) throw new Error("home-preview");
     const body = (await response.json()) as { items?: unknown };
     if (!Array.isArray(body.items)) throw new Error("home-preview");
     const items = body.items.flatMap(value => parseHomeUpdate(value) ?? []);
-    const etag = response.headers.get("etag");
-    confirmedPreview = etag ? { etag, items } : null;
+    confirmedPreview = { etag: response.headers.get("etag"), items };
     return items;
   })();
   try { return await previewRequest; }
+  catch (error) {
+    // 화면을 떠난 뒤 실패해도 다음 복귀 때 다시 보여주지 않는다
+    confirmedPreview = null;
+    throw error;
+  }
   finally { previewRequest = null; }
 }
 
-/** 새 승인/숨김 확인 없이 캐시를 재노출하지 않는다. */
-export function useHomeUpdates(): readonly HomeUpdate[] {
-  const [items, setItems] = useState<readonly HomeUpdate[]>([]);
+const NO_UPDATES: readonly HomeUpdate[] = [];
+
+/** 직전 확인분을 먼저 보여주고 곧바로 승인·숨김 상태를 다시 확인한다. */
+export function useHomeUpdates(): { items: readonly HomeUpdate[]; loading: boolean } {
+  const [items, setItems] = useState<readonly HomeUpdate[] | null>(() => confirmedPreview?.items ?? null);
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -130,7 +138,7 @@ export function useHomeUpdates(): readonly HomeUpdate[] {
     document.addEventListener("visibilitychange", onVisible);
     return () => { cancelled = true; document.removeEventListener("visibilitychange", onVisible); };
   }, []);
-  return items;
+  return { items: items ?? NO_UPDATES, loading: items === null };
 }
 
 export const LEGAL_STATUS_CLASS: Record<LegalDisplayStatus, string> = {
@@ -299,10 +307,13 @@ function subscribeHomeHistory(notify: () => void) {
 /** 홈의 바로가기 · 뉴스 · 시행 법령 공용 슬라이드 */
 export function HomeUpdatesCarousel({
   items,
+  loading = false,
   prefetch,
   onLinkClick,
 }: {
   items: readonly HomeUpdate[];
+  /** 첫 응답을 기다리는 중 */
+  loading?: boolean;
   prefetch: boolean;
   /** 로그인·정지 계정 확인. 막을 때는 preventDefault */
   onLinkClick: LinkClick;
@@ -510,16 +521,20 @@ export function HomeUpdatesCarousel({
             </ul>
           ) : (
             <>
-              <UpdateRows
-                items={
-                  active === "news"
-                    ? getHomeNews(items, today)
-                    : getLegal(today, "전체", items).slice(0, HOME_UPDATES_LIMIT)
-                }
-                today={today}
-                onLinkClick={onLinkClick}
-                onNavigate={() => rememberHomeUpdateTab(window.history, active)}
-              />
+              {loading ? (
+                <div role="status" aria-label="소식을 불러오는 중" data-home-updates-loading className="px-1 pb-1">
+                  {[0, 1, 2].map((row) => (
+                    <div key={row} className="my-3 h-11 animate-pulse rounded-lg bg-gray-100 motion-reduce:animate-none" />
+                  ))}
+                </div>
+              ) : (
+                <UpdateRows
+                  items={active === "news" ? getHomeNews(items, today) : selectHomeLegal(today, items)}
+                  today={today}
+                  onLinkClick={onLinkClick}
+                  onNavigate={() => rememberHomeUpdateTab(window.history, active)}
+                />
+              )}
               <div className="flex justify-end">
                 <Link
                   href={`/updates/${active}`}
@@ -577,7 +592,10 @@ export function UpdatesList({
   );
 }
 
-type LegalListPage = { items: LegalUpdate[]; nextCursor: string | null; agencies: string[]; unavailable?: boolean };
+type LegalListPage = {
+  items: LegalUpdate[]; nextCursor: string | null; agencies: string[];
+  total?: number | null; unavailable?: boolean;
+};
 const LEGAL_LIST_HISTORY_KEY = "directionLegalList";
 function legalListUrl(status: LegalStatus, agency: string) {
   return `/updates/legal?${new URLSearchParams({ status, ...(agency ? { agency } : {}) })}`;
@@ -595,7 +613,6 @@ async function loadLegalPage(status: LegalStatus, agency: string, cursor: string
   }) as LegalUpdate[], nextCursor: result.nextCursor as string | null };
 }
 
-/** 법령은 20건씩 조회, 스크롤 끝에서 자동 이어보기 및 버튼 재시도. */
 export function LegalUpdatesList({ status, agency, initial, lastSuccessAt }: {
   status: LegalStatus;
   agency: string;
@@ -604,6 +621,58 @@ export function LegalUpdatesList({ status, agency, initial, lastSuccessAt }: {
 }) {
   const router = useRouter();
   const back = useBack("/");
+  // 주소가 바뀌기 전의 연속 선택도 직전 선택을 이어받는다
+  const [choice, setChoice] = useOptimistic({ status, agency });
+  const [, startTransition] = useTransition();
+  const select = (patch: Partial<typeof choice>) => {
+    const next = { ...choice, ...patch };
+    startTransition(() => {
+      setChoice(next);
+      router.replace(legalListUrl(next.status, next.agency), { scroll: false });
+    });
+  };
+  return (
+    <main>
+      <PageHeader
+        title="시행 법령"
+        onBack={back}
+        titleExtra={typeof initial.total === "number"
+          ? <span data-legal-total className="shrink-0 text-[13px] font-semibold text-gray-500">{initial.total}건</span>
+          : undefined}
+      />
+      <div className="mb-2 flex items-center gap-2">
+        <div role="group" aria-label="시행 상태" className="flex shrink-0 gap-1.5">
+          {LEGAL_STATUSES.map(value => (
+            <button key={value} type="button" aria-pressed={choice.status === value}
+              onClick={() => select({ status: value })}
+              className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold ${choice.status === value ? "border-[#3182F6] bg-blue-50 text-[#1B64DA]" : "border-gray-200 bg-white text-gray-600"}`}>
+              {value}
+            </button>
+          ))}
+        </div>
+        <div className="relative ml-auto min-w-0">
+          <select aria-label="관련 기관" value={choice.agency}
+            onChange={event => select({ agency: event.target.value })}
+            className="min-h-11 w-full max-w-full appearance-none truncate rounded-full border border-gray-200 bg-white pr-7 pl-3 text-[13px] font-semibold text-gray-600">
+            <option value="">관련 기관 전체</option>
+            {initial.agencies.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-gray-500">▾</span>
+        </div>
+      </div>
+      <LegalListBody key={JSON.stringify([status, agency])} status={status} agency={agency} initial={initial} lastSuccessAt={lastSuccessAt} />
+    </main>
+  );
+}
+
+/** 법령은 20건씩 조회, 스크롤 끝에서 자동 이어보기 및 버튼 재시도. 필터가 바뀌면 새로 만든다. */
+function LegalListBody({ status, agency, initial, lastSuccessAt }: {
+  status: LegalStatus;
+  agency: string;
+  initial: LegalListPage;
+  lastSuccessAt?: string | null;
+}) {
+  const router = useRouter();
   const today = useKstToday();
   const [items, setItems] = useState(initial.items);
   const [next, setNext] = useState(initial.nextCursor);
@@ -684,28 +753,7 @@ export function LegalUpdatesList({ status, agency, initial, lastSuccessAt }: {
     } catch { /* 상세 이동은 유지 */ }
   };
   return (
-    <main>
-      <PageHeader title="시행 법령" onBack={back} />
-      <div className="mb-2 flex items-center gap-2">
-        <div role="group" aria-label="시행 상태" className="flex shrink-0 gap-1.5">
-          {LEGAL_STATUSES.map(value => (
-            <button key={value} type="button" aria-pressed={status === value}
-              onClick={() => router.replace(legalListUrl(value, agency), { scroll: false })}
-              className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold ${status === value ? "border-[#3182F6] bg-blue-50 text-[#1B64DA]" : "border-gray-200 bg-white text-gray-600"}`}>
-              {value}
-            </button>
-          ))}
-        </div>
-        <div className="relative ml-auto min-w-0">
-          <select aria-label="관련 기관" value={agency}
-            onChange={event => router.replace(legalListUrl(status, event.target.value), { scroll: false })}
-            className="min-h-11 w-full max-w-full appearance-none truncate rounded-full border border-gray-200 bg-white pr-7 pl-3 text-[13px] font-semibold text-gray-600">
-            <option value="">관련 기관 전체</option>
-            {initial.agencies.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
-          <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-gray-500">▾</span>
-        </div>
-      </div>
+    <>
       {lastSuccessAt ? <p className="px-1 text-[12px] text-gray-500">국가법령정보센터 자료 마지막 확인 {formatKstDateTime(lastSuccessAt)}</p> : null}
       {status === "시행 중" ? <p className="px-1 text-[12px] text-gray-500">종료·후속 개정된 법령은 이력으로 표시합니다.</p> : null}
       <UpdateRows items={items} today={today} onNavigate={rememberList} />
@@ -714,7 +762,7 @@ export function LegalUpdatesList({ status, agency, initial, lastSuccessAt }: {
         className="my-2 min-h-11 w-full rounded-lg border border-gray-200 text-[13px] font-semibold text-[#1B64DA]">
         {loading ? "불러오는 중…" : error ? "다시 불러오기" : "다음 법령 20건 더보기"}
       </button> : error ? <button type="button" onClick={() => router.refresh()} className="min-h-11 w-full text-[#1B64DA]">다시 확인</button> : null}
-    </main>
+    </>
   );
 }
 

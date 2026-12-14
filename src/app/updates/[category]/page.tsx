@@ -17,7 +17,7 @@ export default async function UpdatesPage({
     const status = parseLegalStatus(params.status);
     const agency = parseLegalAgency(params.agency);
     const [page, lastSuccessAt] = await Promise.all([getLegalPage(status, agency), getLegalSourceStatus()]);
-    return <LegalUpdatesList key={JSON.stringify([status, agency])} status={status} agency={agency} initial={page} lastSuccessAt={lastSuccessAt} />;
+    return <LegalUpdatesList status={status} agency={agency} initial={page} lastSuccessAt={lastSuccessAt} />;
   }
   const { before } = await searchParams;
   const cursor = isValidDate(before) ? before : undefined;

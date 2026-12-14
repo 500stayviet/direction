@@ -28,6 +28,8 @@ import {
   readHomeUpdateTab,
   rememberHomeUpdateTab,
   selectHomePreview,
+  selectHomeLegal,
+  LEGAL_PAGE_SIZE,
   afterLegalCursor,
   legalCursor,
   parseLegalCursor,
@@ -496,7 +498,7 @@ describe("누적 법령 최적화", () => {
     const result: LegalUpdate[] = [];
     let cursor: ReturnType<typeof parseLegalCursor>;
     while (true) {
-      const page = sorted.filter(item => afterLegalCursor(item, "시행 중", cursor)).slice(0, 20);
+      const page = sorted.filter(item => afterLegalCursor(item, "시행 중", cursor)).slice(0, LEGAL_PAGE_SIZE);
       if (!page.length) break;
       result.push(...page);
       cursor = parseLegalCursor(legalCursor(page[page.length-1]));
@@ -504,5 +506,41 @@ describe("누적 법령 최적화", () => {
     assert.deepEqual(result, sorted);
     assert.equal(parseLegalCursor("2026-01-01|bad,slug"), undefined);
     assert.equal(mergeHomeUpdates(items, items).length, 53);
+  });
+});
+
+describe("홈 법령 칸: 곧 시행 2 + 최근 시행 3", () => {
+  const template = HOME_UPDATES.find((item): item is LegalUpdate => item.category === "legal")!;
+  const law = (slug: string, effectiveAt: string, addedAt?: string): LegalUpdate =>
+    ({ ...template, slug, lawId: slug, effectiveAt, addedAt });
+  const picked = (items: LegalUpdate[]) => selectHomeLegal("2026-12-14", items).map((item) => item.slug);
+  const upcoming = ["2026-12-20", "2027-01-01", "2027-02-01", "2027-03-01", "2027-04-01", "2027-05-01"]
+    .map((date, i) => law(`u${i}`, date));
+  const past = ["2026-12-14", "2026-12-01", "2026-11-01", "2026-10-01", "2026-09-01", "2026-08-01"]
+    .map((date, i) => law(`p${i}`, date));
+
+  it("가까운 예정 2건 다음에 오늘을 포함한 최근 시행 3건", () => {
+    assert.deepEqual(picked([...past, ...upcoming].reverse()), ["u0", "u1", "p0", "p1", "p2"]);
+  });
+
+  it("한쪽이 모자라면 반대편으로 채우고, 모두 모자라면 있는 만큼", () => {
+    assert.deepEqual(picked([upcoming[0], ...past]), ["u0", "p0", "p1", "p2", "p3"]);
+    assert.deepEqual(picked([...upcoming, past[0]]), ["u0", "u1", "u2", "u3", "p0"]);
+    assert.deepEqual(picked(upcoming), ["u0", "u1", "u2", "u3", "u4"]);
+    assert.deepEqual(picked(past), ["p0", "p1", "p2", "p3", "p4"]);
+    assert.deepEqual(picked([upcoming[0], past[0]]), ["u0", "p0"]);
+  });
+
+  it("같은 날짜는 slug 순", () => {
+    assert.deepEqual(picked([law("b", "2027-01-01"), law("a", "2027-01-01")]), ["a", "b"]);
+  });
+
+  it("오늘 안내는 칸 밖에서 한 건만 따로 싣는다", () => {
+    const fresh = law("z-new", "2027-09-01", "2026-12-14");
+    const items = [...upcoming, ...past.slice(1), fresh];
+    const preview = selectHomePreview(items, "2026-12-14").filter((item) => item.category === "legal");
+    assert.equal(preview.length, 6);
+    assert.ok(preview.some((item) => item.slug === "z-new"));
+    assert.ok(!picked(preview as LegalUpdate[]).includes("z-new"));
   });
 });

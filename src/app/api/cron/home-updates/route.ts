@@ -42,7 +42,7 @@ async function __GET_handler(request: Request) {
     result.legal.status === "ok" ||
     result.legal.status === "partial";
   console.info(
-    `[home-updates] news=${result.news.status}:${result.news.inserted} legal=${result.legal.status}:${result.legal.inserted}`
+    `[home-updates] news=${result.news.status}:${result.news.inserted} legal=${result.legal.status}:${result.legal.inserted} failed=${result.legal.failed} reasons=${JSON.stringify(result.legal.reasons ?? {})}`
   );
   return NextResponse.json({ ok, ...result }, { status: ok ? 200 : 502 });
 }

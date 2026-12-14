@@ -96,8 +96,7 @@ async function readLegalWindow(
   for (let from = 0; ; from += chunk) {
     let query = admin.from(TABLE).select(COLUMNS).eq("category", "legal").eq("approved", true);
     query = ascending ? query.gt("payload->>effectiveAt", today) : query.lte("payload->>effectiveAt", today);
-    // 안전한 문자만 있는 기관명은 DB에서도 좁히고, 최종 포함 여부는 쉼표 구분 정확 일치로 재검증.
-    if (agency && /^[가-힣a-zA-Z0-9 ]+$/.test(agency)) query = query.ilike("payload->>agency", `%${agency}%`);
+    // 기관은 DB에서 좁히지 않는다. 중복 제거 뒤에 걸러야 전체 건수(readLegalSummary)와 같아진다.
     if (cursor) query = ascending ? query.gte("payload->>effectiveAt", cursor.effectiveAt) : query.lte("payload->>effectiveAt", cursor.effectiveAt);
     const { data, error } = await query.order("payload->>effectiveAt", { ascending }).order("slug")
       .range(from, from + chunk - 1).abortSignal(timeout());
@@ -111,28 +110,33 @@ async function readLegalWindow(
   }
 }
 
-async function readLegalAgencyOptions(admin: SupabaseClient, hidden: string[]): Promise<string[]> {
-  // 기관명만 투영하여 전체 상세 본문을 반복 전송하지 않는다.
-  const names = new Set(getLegalAgencies(excludeHidden(HOME_UPDATES, hidden)));
-  const blocked = new Set(hidden);
+/** 첫 화면에서 한 번만: 기관 목록과 조건 전체 건수. 목록과 같은 파싱·병합·숨김 규칙을 쓴다 */
+async function readLegalSummary(
+  admin: SupabaseClient, today: string, status: LegalStatus, agency: string, hidden: string[],
+): Promise<{ agencies: string[]; total: number }> {
+  const stored: HomeUpdate[] = [];
   for (let from = 0; ; from += BATCH) {
     const { data, error } = await admin.from(TABLE)
-      .select("slug,agency:payload->>agency").eq("category", "legal").eq("approved", true)
+      .select(COLUMNS).eq("category", "legal").eq("approved", true)
       .order("slug").range(from, from + BATCH - 1).abortSignal(timeout());
-    if (error) throw new Error("legal-agencies-read");
-    for (const row of data) {
-      if (!blocked.has(row.slug) && typeof row.agency === "string") {
-        for (const name of row.agency.split(",").map((value: string) => value.trim()).filter(Boolean)) names.add(name);
-      }
-    }
-    if (data.length < BATCH) return [...names].sort((a, b) => a.localeCompare(b, "ko"));
+    if (error) throw new Error("legal-summary-read");
+    stored.push(...updatesFromRows(data));
+    if (data.length < BATCH) break;
   }
+  const base = HOME_UPDATES.filter((item) => item.category === "legal");
+  const visible = excludeHidden(mergeHomeUpdates(base, stored), hidden);
+  return {
+    agencies: getLegalAgencies(visible),
+    total: filterByAgency(getLegal(today, status, visible), agency).length,
+  };
 }
 
 export interface LegalPage {
   items: LegalUpdate[];
   nextCursor: string | null;
   agencies: string[];
+  /** 커서와 무관한 조건 전체 건수. 첫 화면이 아니거나 확인하지 못하면 null */
+  total: number | null;
   unavailable?: boolean;
 }
 
@@ -141,19 +145,28 @@ export async function getLegalPage(status: LegalStatus, agency: string, cursor?:
   const today = kstDate(new Date());
   const admin = adminOrNull();
   const hidden = admin ? await readHidden(admin) : { keys: [], reliable: true };
-  if (!hidden.reliable) return { items: [], nextCursor: null, agencies: [], unavailable: true };
+  if (!hidden.reliable) return { items: [], nextCursor: null, agencies: [], total: null, unavailable: true };
   const base = excludeHidden(HOME_UPDATES, hidden.keys);
   const end = LEGAL_PAGE_SIZE;
   const paginate = (items: LegalUpdate[]) => ({ items: items.slice(0, end), nextCursor: items.length > end ? legalCursor(items[end - 1]) : null });
+  const initial = () => filterByAgency(getLegal(today, status, base), agency);
+  const afterCursor = (items: LegalUpdate[]) => items.filter(item => afterLegalCursor(item, status, cursor));
   try {
-    const [items, agencies] = admin ? await Promise.all([
+    if (!admin) {
+      const all = initial();
+      return {
+        ...paginate(afterCursor(all)),
+        agencies: includeAgencies ? getLegalAgencies(base) : [],
+        total: includeAgencies ? all.length : null,
+      };
+    }
+    const [items, summary] = await Promise.all([
       readLegalWindow(admin, today, status, agency, hidden.keys, end + 1, cursor),
-      includeAgencies ? readLegalAgencyOptions(admin, hidden.keys) : Promise.resolve([]),
-    ]) : [filterByAgency(getLegal(today, status, base), agency).filter(item => afterLegalCursor(item, status, cursor)), includeAgencies ? getLegalAgencies(base) : []];
-    return { ...paginate(items), agencies };
+      includeAgencies ? readLegalSummary(admin, today, status, agency, hidden.keys) : Promise.resolve(null),
+    ]);
+    return { ...paginate(items), agencies: summary?.agencies ?? [], total: summary?.total ?? null };
   } catch {
-    const items = filterByAgency(getLegal(today, status, base), agency).filter(item => afterLegalCursor(item, status, cursor));
-    return { ...paginate(items), agencies: getLegalAgencies(base), unavailable: true };
+    return { ...paginate(afterCursor(initial())), agencies: getLegalAgencies(base), total: null, unavailable: true };
   }
 }
 

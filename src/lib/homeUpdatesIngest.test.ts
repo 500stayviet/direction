@@ -218,7 +218,7 @@ describe("홈 소식 수집", () => {
     );
     const first = await runHomeUpdatesIngest({ fetcher, store, lawOc: "test-oc", now: NOW });
     assert.deepEqual(first.news, { status: "ok", inserted: 1 });
-    assert.deepEqual(first.legal, { status: "partial", inserted: 1, failed: LAW_NAMES.length - 1 });
+    assert.deepEqual(first.legal, { status: "partial", inserted: 1, failed: LAW_NAMES.length - 1, reasons: { server: LAW_NAMES.length - 1 } });
     assert.equal(JSON.stringify(first).includes("test-oc"), false);
     assert.equal(JSON.stringify([...store.rows.values()]).includes("test-oc"), false);
     // 실패한 법령명은 한 번씩 재시도한다
@@ -291,7 +291,7 @@ describe("홈 소식 수집", () => {
       page === 1 ? lawPage("공인중개사법", 1000, 100, 111) : new Response("x", { status: 500 })
     );
     const first = await runHomeUpdatesIngest({ fetcher: broken, store, lawOc: "test-oc", now: NOW });
-    assert.deepEqual(first.legal, { status: "partial", inserted: 100, failed: 1 });
+    assert.deepEqual(first.legal, { status: "partial", inserted: 100, failed: 1, reasons: { server: 1 } });
     assert.equal(store.success.has("law-eflaw"), false);
 
     const good = pagedFetch((page) =>
@@ -315,7 +315,7 @@ describe("홈 소식 수집", () => {
       now: NOW,
       lawBudgetMs: 0,
     });
-    assert.deepEqual(late.legal, { status: "failed", inserted: 0, failed: LAW_NAMES.length });
+    assert.deepEqual(late.legal, { status: "failed", inserted: 0, failed: LAW_NAMES.length, reasons: { deadline: LAW_NAMES.length } });
     assert.equal(store.success.has("law-eflaw"), false);
   });
 
@@ -337,6 +337,7 @@ describe("홈 소식 수집", () => {
     const result = await runHomeUpdatesIngest({ fetcher, store: memoryStore(), now: NOW });
     assert.equal(result.news.status, "failed");
     assert.equal(result.legal.status, "skipped");
+    assert.deepEqual(result.legal.reasons, { "not-configured": 1 });
     assert.deepEqual(urls, [MOLIT_RSS_URL]);
   });
 
@@ -402,5 +403,56 @@ describe("법령 증분 수집 및 개별 체크포인트", () => {
     const week = mockFetch(rss(), () => Response.json({LawSearch: {totalCnt: "0"}}));
     await runHomeUpdatesIngest({fetcher: week.fetcher, store, lawOc: "test", now: new Date(NOW.getTime()+7*86_400_000)});
     assert.ok(week.urls.filter(url=>url.includes("target=eflaw")).every(url=>!new URL(url).searchParams.has("ancYd")));
+  });
+});
+
+describe("법령 수집 실패 원인 코드", () => {
+  const SECRET = "secret-oc-value";
+  const run = async (law: () => Response | Promise<Response>, store = memoryStore()) => {
+    const fetcher = (async (input) =>
+      String(input) === MOLIT_RSS_URL ? new Response(rss()) : law()) as typeof fetch;
+    return (await runHomeUpdatesIngest({ fetcher, store, lawOc: SECRET, now: NOW })).legal;
+  };
+
+  it("HTTP·통신·시간초과·형식·크기를 구분하고 비밀값·주소를 남기지 않는다", async () => {
+    const thrown = (error: Error) => () => Promise.reject(error);
+    const cases: Array<[string, () => Response | Promise<Response>]> = [
+      ["auth", () => new Response("", { status: 401 })],
+      ["auth", () => new Response("", { status: 403 })],
+      ["rate-limit", () => new Response("", { status: 429 })],
+      ["server", () => new Response("", { status: 503 })],
+      ["http", () => new Response("", { status: 404 })],
+      ["network", thrown(new TypeError(`fetch failed ${SECRET}`))],
+      ["timeout", thrown(new DOMException("timeout", "TimeoutError"))],
+      ["format", () => new Response("<html>")],
+      ["format", () => Response.json({ result: SECRET })],
+      ["size", () => new Response("x".repeat(2_000_001))],
+      ["unknown", thrown(new Error(SECRET))],
+    ];
+    for (const [code, law] of cases) {
+      const legal = await run(law);
+      assert.deepEqual(legal.reasons, { [code]: LAW_NAMES.length }, code);
+      assert.equal(legal.status, "failed", code);
+      assert.ok(!/secret-oc-value|law\.go\.kr|DRF/.test(JSON.stringify(legal)), code);
+    }
+  });
+
+  it("후보 저장·진척 기록 실패를 따로 세고, 저장에 실패하면 진척을 남기지 않는다", async () => {
+    const ok = () => Response.json({ LawSearch: { totalCnt: "0" } });
+    const one = () => Response.json(lawBody("공인중개사법"));
+    const broken = memoryStore();
+    broken.insertNew = async () => { throw new Error("feed-write"); };
+    broken.readSuccess = async () => ({});
+    const failed = await run(one, broken);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.reasons?.store, 1);
+    assert.equal([...broken.success.keys()].some((key) => key.startsWith("law-")), false);
+
+    const noCheckpoint = memoryStore();
+    noCheckpoint.readSuccess = async () => ({});
+    noCheckpoint.recordLawCheckpoints = async () => { throw new Error("checkpoint-write"); };
+    const legal = await run(ok, noCheckpoint);
+    assert.equal(legal.status, "ok");
+    assert.deepEqual(legal.reasons, { checkpoint: 1 });
   });
 });

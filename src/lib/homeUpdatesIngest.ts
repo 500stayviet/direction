@@ -331,6 +331,35 @@ export function parseLawSearch(body: unknown, lawName: string, today: string): F
 
 type Fetch = typeof fetch;
 
+/** 로그·응답에 남기는 실패 원인 코드. 원문 오류·주소·인증값은 담지 않는다 */
+export type LawFailure =
+  | "not-configured" | "auth" | "rate-limit" | "server" | "http"
+  | "network" | "timeout" | "deadline" | "size" | "format" | "page"
+  | "store" | "checkpoint" | "unknown";
+
+class ProviderFailure extends Error {
+  constructor(message: string, readonly code: LawFailure) {
+    super(message);
+  }
+}
+
+function httpFailure(status: number): LawFailure {
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429) return "rate-limit";
+  return status >= 500 ? "server" : "http";
+}
+
+function lawFailure(error: unknown, deadline: number): LawFailure {
+  if (error instanceof ProviderFailure) return error.code;
+  if (Date.now() >= deadline) return "deadline";
+  const name = (error as { name?: string } | null)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return "timeout";
+  // JSON 해석 실패와 LawSearch 형식 불일치
+  if (error instanceof SyntaxError || (error as Error | null)?.message === "law-format") return "format";
+  // fetch 의 연결·DNS·TLS·리다이렉트 실패
+  return error instanceof TypeError ? "network" : "unknown";
+}
+
 async function download(
   fetcher: Fetch,
   url: string,
@@ -357,10 +386,10 @@ async function download(
     await response.body?.cancel();
     response = await fetcher(url, { ...options, headers: { Cookie: session } });
   }
-  if (!response.ok) throw new Error("provider-http");
-  if (Number(response.headers.get("content-length")) > MAX_BYTES) throw new Error("provider-size");
+  if (!response.ok) throw new ProviderFailure("provider-http", httpFailure(response.status));
+  if (Number(response.headers.get("content-length")) > MAX_BYTES) throw new ProviderFailure("provider-size", "size");
   const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > MAX_BYTES) throw new Error("provider-size");
+  if (bytes.byteLength > MAX_BYTES) throw new ProviderFailure("provider-size", "size");
   return { bytes, type: response.headers.get("content-type") ?? "" };
 }
 
@@ -393,7 +422,7 @@ async function fetchLawPage(
 ) {
   for (let attempt = 1; ; attempt++) {
     const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new Error("law-deadline");
+    if (remaining <= 0) throw new ProviderFailure("law-deadline", "deadline");
     try {
       const { bytes } = await download(fetcher, url, Math.min(TIMEOUT_MS, remaining));
       const body = JSON.parse(new TextDecoder().decode(bytes));
@@ -416,7 +445,7 @@ async function fetchLaw(
   today: string,
   deadline: number,
   announcedSince?: string
-): Promise<{ rows: FeedRow[]; complete: boolean; received: number }> {
+): Promise<{ rows: FeedRow[]; complete: boolean; received: number; reason?: LawFailure }> {
   const url = new URL(LAW_SEARCH_URL);
   url.search = new URLSearchParams({
     target: "eflaw",
@@ -431,6 +460,7 @@ async function fetchLaw(
 
   const rows: FeedRow[] = [];
   const seen = new Set<string>();
+  let reason: LawFailure = "page";
   try {
     for (let page = 1; ; page++) {
       url.searchParams.set("page", String(page));
@@ -442,10 +472,11 @@ async function fetchLaw(
       if (result.total > 0 && seen.size === before) break;
       if (seen.size >= result.total) return { rows, complete: true, received: seen.size };
     }
-  } catch {
+  } catch (error) {
     /* 오류 본문·요청 주소는 남기지 않는다 */
+    reason = lawFailure(error, deadline);
   }
-  return { rows, complete: false, received: seen.size };
+  return { rows, complete: false, received: seen.size, reason };
 }
 
 /** 주제별 완료 일자를 별도로 관리해 늦은 그룹이 계속 밀리지 않도록 한다. */
@@ -455,7 +486,10 @@ const FULL_RECHECK_DAYS = 7;
 const ANNOUNCEMENT_OVERLAP_DAYS = 7;
 
 type LawTask = { name: string; prior?: string; full: boolean; skip: boolean };
-type LawResult = { rows: FeedRow[]; complete: boolean; received: number; skipped?: boolean; queried?: boolean };
+type LawResult = {
+  rows: FeedRow[]; complete: boolean; received: number;
+  skipped?: boolean; queried?: boolean; reason?: LawFailure;
+};
 
 function validCheckpoint(value: string | undefined, now: Date): string | undefined {
   if (!value) return;
@@ -489,7 +523,7 @@ async function fetchLaws(fetcher: Fetch, oc: string, today: string, deadline: nu
       if (task.skip) {
         results[index] = { rows: [], complete: true, received: 0, skipped: true };
       } else if (Date.now() >= deadline) {
-        results[index] = { rows: [], complete: false, received: 0 };
+        results[index] = { rows: [], complete: false, received: 0, reason: "deadline" };
       } else {
         results[index] = {
           ...await fetchLaw(fetcher, oc, task.name, today, deadline,
@@ -517,7 +551,13 @@ export interface LegalCoverage {
 }
 export interface IngestResult {
   news: { status: "ok" | "failed"; inserted: number };
-  legal: { status: "ok" | "partial" | "failed" | "skipped"; inserted: number; failed: number };
+  legal: {
+    status: "ok" | "partial" | "failed" | "skipped";
+    inserted: number;
+    failed: number;
+    /** 원인별 건수. 조회 실패는 법령 수, 저장·진척 기록 실패는 1 */
+    reasons?: Partial<Record<LawFailure, number>>;
+  };
   /** 출처별 전체 완료 여부를 판별할 수 있는 주제별 조회 결과. 인증 미설정 시 없음 */
   legalCoverage?: LegalCoverage[];
 }
@@ -547,8 +587,10 @@ export async function runHomeUpdatesIngest({
   const succeed = async (source: string) => {
     try {
       await store.recordSuccess(source, now.toISOString());
+      return true;
     } catch {
       /* 직전 성공 시각 유지 */
+      return false;
     }
   };
 
@@ -560,7 +602,10 @@ export async function runHomeUpdatesIngest({
     result.news.status = "failed";
   }
 
-  if (!lawOc) return result;
+  if (!lawOc) {
+    result.legal.reasons = { "not-configured": 1 };
+    return result;
+  }
   const tasks = await lawTasks(store, now, today);
   const fetched = await fetchLaws(fetcher, lawOc, today, lawDeadline, tasks);
   result.legalCoverage = LAW_GROUPS.map(({topic, names}) => {
@@ -583,10 +628,14 @@ export async function runHomeUpdatesIngest({
     inserted: 0,
     failed,
   };
+  const reasons: Partial<Record<LawFailure, number>> = {};
+  const note = (code: LawFailure) => { reasons[code] = (reasons[code] ?? 0) + 1; };
+  for (const entry of fetched) if (!entry.complete) note(entry.reason ?? "unknown");
   try {
     if (rows.length) result.legal.inserted = await store.insertNew(rows);
   } catch {
     result.legal.status = "failed";
+    note("store");
   }
   // 후보 저장 완료 후에만 개별 진척을 기록한다. 중간 실패는 다음 실행에서 재시도.
   if (result.legal.status !== "failed" && store.readSuccess) {
@@ -599,15 +648,20 @@ export async function runHomeUpdatesIngest({
       const keys = completed.flatMap(task => task.full
         ? [lawFullKey(task.name), lawProgressKey(task.name)] : [lawProgressKey(task.name)]);
       if (keys.length) {
-        try { await store.recordLawCheckpoints(keys, now.toISOString()); } catch { /* 다음 실행에서 재조회 */ }
+        try { await store.recordLawCheckpoints(keys, now.toISOString()); } catch { note("checkpoint"); /* 다음 실행에서 재조회 */ }
       }
-    } else for (let i = 0; i < completed.length; i += 8) {
-      await Promise.all(completed.slice(i, i + 8).map(async task => {
-        if (task.full) await succeed(lawFullKey(task.name));
-        await succeed(lawProgressKey(task.name));
-      }));
+    } else {
+      let recorded = true;
+      for (let i = 0; i < completed.length; i += 8) {
+        await Promise.all(completed.slice(i, i + 8).map(async task => {
+          if (task.full && !await succeed(lawFullKey(task.name))) recorded = false;
+          if (!await succeed(lawProgressKey(task.name))) recorded = false;
+        }));
+      }
+      if (!recorded) note("checkpoint");
     }
   }
-  if (result.legal.status === "ok") await succeed(LEGAL_STATUS_KEY);
+  if (result.legal.status === "ok" && !await succeed(LEGAL_STATUS_KEY)) note("checkpoint");
+  if (Object.keys(reasons).length) result.legal.reasons = reasons;
   return result;
 }

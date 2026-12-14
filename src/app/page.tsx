@@ -147,7 +147,7 @@ export default function HomePage() {
 
   const closeDeadlineModal = () => setDeadlineModalOpen(false);
 
-  const updates = useHomeUpdates();
+  const { items: updates, loading: updatesLoading } = useHomeUpdates();
   const today = useKstToday();
   const newLegal = user ? getNewLegal(today, updates)[0] : undefined;
 
@@ -315,6 +315,7 @@ export default function HomePage() {
 
       <HomeUpdatesCarousel
         items={updates}
+        loading={updatesLoading}
         prefetch={Boolean(user) && !suspended}
         onLinkClick={onMenuClick}
       />
