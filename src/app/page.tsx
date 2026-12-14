@@ -9,7 +9,7 @@ import {
   useHomeUpdates,
   useKstToday,
 } from "@/components/HomeUpdatesCarousel";
-import { getNewLegal, legalStatus } from "@/lib/homeUpdates";
+import { getNewLegal, legalDisplayStatus, legalBadges, rememberHomeUpdateTab } from "@/lib/homeUpdates";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { RequireAuthModal } from "@/components/RequireAuthModal";
@@ -280,9 +280,9 @@ export default function HomePage() {
           {newLegal ? (
             <span data-new-legal>
               <span className="block truncate">
-                <span className="mr-1 font-bold text-gray-800">새 법령</span>
-                <span className={`font-bold ${LEGAL_STATUS_CLASS[legalStatus(newLegal, today)]}`}>
-                  {legalStatus(newLegal, today)}
+                <span className="mr-1 font-bold text-gray-800">{legalBadges(newLegal, today).filter((label) => label !== "최근 시행").join(" · ")}</span>
+                <span className={`font-bold ${LEGAL_STATUS_CLASS[legalDisplayStatus(newLegal, today)]}`}>
+                  {legalDisplayStatus(newLegal, today)}
                 </span>
                 {" · "}
                 <span className="font-semibold text-gray-800">{newLegal.title}</span>
@@ -291,6 +291,7 @@ export default function HomePage() {
                 href={`/updates/legal/${newLegal.slug}`}
                 prefetch={false}
                 onClick={onMenuClick}
+                onNavigate={() => rememberHomeUpdateTab(window.history, "legal")}
                 className="-my-2 inline-block py-2 font-bold text-[#1B64DA]"
               >
                 시행 법령 보기 ›

@@ -29,7 +29,7 @@ export const NEWS_STATUS_KEY = "molit-news";
 export const LEGAL_STATUS_KEY = "law-eflaw";
 export const LAW_SEARCH_URL = "https://www.law.go.kr/DRF/lawSearch.do";
 const withSubordinates = (name: string) => [name, `${name} 시행령`, `${name} 시행규칙`];
-const LAW_GROUPS: ReadonlyArray<{ topic: LegalTopic; names: readonly string[] }> = [
+export const LAW_GROUPS: ReadonlyArray<{ topic: LegalTopic; names: readonly string[] }> = [
   { topic: "공인중개사법", names: withSubordinates("공인중개사법") },
   { topic: "거래신고", names: withSubordinates("부동산 거래신고 등에 관한 법률") },
   // 세법은 후보로만 모은다. 부동산 거래에 미치는 영향은 검토자가 조항·부칙으로 확인한다
@@ -43,9 +43,15 @@ const LAW_GROUPS: ReadonlyArray<{ topic: LegalTopic; names: readonly string[] }>
       "주택임대차보호법", "주택임대차보호법 시행령",
       "상가건물 임대차보호법", "상가건물 임대차보호법 시행령",
       ...withSubordinates("전세사기피해자 지원 및 주거안정에 관한 특별법"),
+      "주택도시기금법", "주택도시기금법 시행령",
     ],
   },
-  { topic: "등기·권리관계", names: ["부동산등기법", "부동산등기규칙"] },
+  { topic: "등록임대주택", names: withSubordinates("민간임대주택에 관한 특별법") },
+  {
+    topic: "토지거래허가",
+    names: ["국토의 계획 및 이용에 관한 법률", "농지법"].flatMap(withSubordinates),
+  },
+  { topic: "등기·권리관계", names: ["부동산등기법", "부동산등기규칙", "신탁법", "민법"] },
 ];
 export const LAW_NAMES: readonly string[] = LAW_GROUPS.flatMap((group) => group.names);
 
@@ -78,6 +84,9 @@ export interface FeedStore {
   insertNew(rows: FeedRow[]): Promise<number>;
   /** 수집·저장에 성공한 출처의 시각. 실패한 출처는 호출하지 않아 직전 값이 남는다 */
   recordSuccess(source: string, at: string): Promise<void>;
+  /** 기존 출처 상태 테이블 재사용. 미설정·실패 시 안전하게 전수 조회한다. */
+  readSuccess?(sources: readonly string[]): Promise<Record<string, string>>;
+  recordLawCheckpoints?(sources: readonly string[], at: string): Promise<void>;
 }
 
 export interface FeedItem {
@@ -275,7 +284,10 @@ export function parseLawSearch(body: unknown, lawName: string, today: string): F
     const effectiveAt = lawDate(law["시행일자"]);
     const publishedAt = lawDate(law["공포일자"]);
     if (!/^\d+$/.test(id) || !/^\d+$/.test(number) || !kind || !effectiveAt || !publishedAt) return [];
-    if (publishedAt > today || effectiveAt < since) return [];
+    // eflaw의 조회 범위와 공포·시행 순서를 응답에서도 검증한다.
+    if (!/^(법률|대통령령|총리령|부령|[가-힣]+부령|대법원규칙)$/.test(kind)) return [];
+    if (publishedAt > today || publishedAt > effectiveAt || effectiveAt < since ||
+      effectiveAt > shiftDate(today, LAW_AHEAD_DAYS)) return [];
     const agency = String(law["소관부처명"] ?? "").trim();
     const efYd = effectiveAt.replaceAll("-", "");
     const slug = `law-${id}-${efYd}`;
@@ -312,7 +324,7 @@ export function parseLawSearch(body: unknown, lawName: string, today: string): F
     return known ? [] : [row];
   });
 
-  return rows.sort((a, b) =>
+  return [...new Map(rows.map((row) => [row.slug, row])).values()].sort((a, b) =>
     (b.payload as LegalUpdate).effectiveAt.localeCompare((a.payload as LegalUpdate).effectiveAt)
   );
 }
@@ -402,8 +414,9 @@ async function fetchLaw(
   oc: string,
   lawName: string,
   today: string,
-  deadline: number
-): Promise<{ rows: FeedRow[]; complete: boolean }> {
+  deadline: number,
+  announcedSince?: string
+): Promise<{ rows: FeedRow[]; complete: boolean; received: number }> {
   const url = new URL(LAW_SEARCH_URL);
   url.search = new URLSearchParams({
     target: "eflaw",
@@ -413,6 +426,7 @@ async function fetchLaw(
     sort: "efdes",
     efYd: `${lawSince(today).replaceAll("-", "")}~${shiftDate(today, LAW_AHEAD_DAYS).replaceAll("-", "")}`,
     display: String(LAW_PAGE_SIZE),
+    ...(announcedSince ? { ancYd: `${announcedSince.replaceAll("-", "")}~${today.replaceAll("-", "")}` } : {}),
   }).toString();
 
   const rows: FeedRow[] = [];
@@ -426,31 +440,86 @@ async function fetchLaw(
       for (const key of result.keys) seen.add(key);
       // 빈 페이지·같은 페이지 반복은 누락이므로 완료로 보지 않는다
       if (result.total > 0 && seen.size === before) break;
-      if (seen.size >= result.total) return { rows, complete: true };
+      if (seen.size >= result.total) return { rows, complete: true, received: seen.size };
     }
   } catch {
     /* 오류 본문·요청 주소는 남기지 않는다 */
   }
-  return { rows, complete: false };
+  return { rows, complete: false, received: seen.size };
 }
 
-/** 동시 요청 수를 제한해 법령명 전체를 조회한다 */
-async function fetchLaws(fetcher: Fetch, oc: string, today: string, deadline: number) {
-  const results: { rows: FeedRow[]; complete: boolean }[] = [];
+/** 주제별 완료 일자를 별도로 관리해 늦은 그룹이 계속 밀리지 않도록 한다. */
+const lawProgressKey = (name: string) => `law-eflaw-${hash(name)}`;
+const lawFullKey = (name: string) => `law-full-${hash(name)}`;
+const FULL_RECHECK_DAYS = 7;
+const ANNOUNCEMENT_OVERLAP_DAYS = 7;
+
+type LawTask = { name: string; prior?: string; full: boolean; skip: boolean };
+type LawResult = { rows: FeedRow[]; complete: boolean; received: number; skipped?: boolean; queried?: boolean };
+
+function validCheckpoint(value: string | undefined, now: Date): string | undefined {
+  if (!value) return;
+  const stamp = new Date(value);
+  if (!Number.isFinite(stamp.getTime()) || stamp > now) return;
+  return kstDate(stamp);
+}
+
+async function lawTasks(store: FeedStore, now: Date, today: string): Promise<LawTask[]> {
+  let states: Record<string, string> = {};
+  try {
+    if (store.readSuccess) states = await store.readSuccess(LAW_NAMES.flatMap(name => [lawProgressKey(name), lawFullKey(name)]));
+  } catch { /* 상태 조회 실패 시 축소하지 않는다 */ }
+  return LAW_NAMES.map(name => {
+    const prior = validCheckpoint(states[lawProgressKey(name)], now);
+    const fullAt = validCheckpoint(states[lawFullKey(name)], now);
+    const full = !prior || !fullAt || fullAt <= shiftDate(today, -FULL_RECHECK_DAYS);
+    return { name, prior, full, skip: !full && prior === today };
+  });
+}
+
+/** 최초/주간 전체 조회, 그 외 공포일 증분 조회. 실패하거나 오래된 이름부터 재시도한다. */
+async function fetchLaws(fetcher: Fetch, oc: string, today: string, deadline: number, tasks: LawTask[]) {
+  const results: LawResult[] = [];
+  const order = tasks.map((task, index) => ({ task, index }))
+    .sort((a, b) => (a.task.prior ?? "").localeCompare(b.task.prior ?? "") || a.index - b.index);
   let next = 0;
   const worker = async () => {
-    while (next < LAW_NAMES.length) {
-      const index = next++;
-      results[index] = await fetchLaw(fetcher, oc, LAW_NAMES[index], today, deadline);
+    while (next < order.length) {
+      const { task, index } = order[next++];
+      if (task.skip) {
+        results[index] = { rows: [], complete: true, received: 0, skipped: true };
+      } else if (Date.now() >= deadline) {
+        results[index] = { rows: [], complete: false, received: 0 };
+      } else {
+        results[index] = {
+          ...await fetchLaw(fetcher, oc, task.name, today, deadline,
+            task.full ? undefined : shiftDate(task.prior!, -ANNOUNCEMENT_OVERLAP_DAYS)),
+          queried: true,
+        };
+      }
     }
   };
   await Promise.all(Array.from({ length: LAW_CONCURRENCY }, worker));
   return results;
 }
 
+export interface LegalCoverage {
+  topic: LegalTopic;
+  queried: number;
+  skipped: number;
+  unqueried: number;
+  complete: number;
+  failed: number;
+  /** 실제 받은 고유 버전(비관련·기등록 버전도 포함) */
+  received: number;
+  /** 새 검토 대기 후보(저장소 삽입 성공 수와 다름) */
+  candidates: number;
+}
 export interface IngestResult {
   news: { status: "ok" | "failed"; inserted: number };
   legal: { status: "ok" | "partial" | "failed" | "skipped"; inserted: number; failed: number };
+  /** 출처별 전체 완료 여부를 판별할 수 있는 주제별 조회 결과. 인증 미설정 시 없음 */
+  legalCoverage?: LegalCoverage[];
 }
 
 /** 공급자별로 저장해 한쪽 실패가 다른 쪽 결과를 버리지 않는다. 오류 본문·인증값은 돌려주지 않는다 */
@@ -492,7 +561,18 @@ export async function runHomeUpdatesIngest({
   }
 
   if (!lawOc) return result;
-  const fetched = await fetchLaws(fetcher, lawOc, today, lawDeadline);
+  const tasks = await lawTasks(store, now, today);
+  const fetched = await fetchLaws(fetcher, lawOc, today, lawDeadline, tasks);
+  result.legalCoverage = LAW_GROUPS.map(({topic, names}) => {
+    const group = names.map((name) => fetched[LAW_NAMES.indexOf(name)]);
+    const complete = group.filter((entry) => entry.complete).length;
+    return {
+      topic, queried: group.filter(entry => entry.queried).length, skipped: group.filter(entry => entry.skipped).length,
+      unqueried: group.filter(entry => !entry.queried && !entry.skipped).length, complete, failed: names.length - complete,
+      received: group.reduce((sum, entry) => sum + entry.received, 0),
+      candidates: new Set(group.flatMap((entry) => entry.rows.map((row) => row.slug))).size,
+    };
+  });
   const rows = [
     ...new Map(fetched.flatMap((entry) => entry.rows).map((row) => [row.slug, row])).values(),
   ];
@@ -507,6 +587,26 @@ export async function runHomeUpdatesIngest({
     if (rows.length) result.legal.inserted = await store.insertNew(rows);
   } catch {
     result.legal.status = "failed";
+  }
+  // 후보 저장 완료 후에만 개별 진척을 기록한다. 중간 실패는 다음 실행에서 재시도.
+  if (result.legal.status !== "failed" && store.readSuccess) {
+    // 단일 RPC의 단조 증가 보장을 유지하되 병렬도 제한.
+    const completed = tasks.flatMap((task, index) => fetched[index].complete && !fetched[index].skipped
+      ? [task] : []);
+    if (store.recordLawCheckpoints) {
+      // 개별 체크포인트는 이전 시각으로 되돌아가도 재조회만 늘어나므로 안전하다.
+      // 전체 성공 시각은 기존 단조 증가 RPC를 유지한다.
+      const keys = completed.flatMap(task => task.full
+        ? [lawFullKey(task.name), lawProgressKey(task.name)] : [lawProgressKey(task.name)]);
+      if (keys.length) {
+        try { await store.recordLawCheckpoints(keys, now.toISOString()); } catch { /* 다음 실행에서 재조회 */ }
+      }
+    } else for (let i = 0; i < completed.length; i += 8) {
+      await Promise.all(completed.slice(i, i + 8).map(async task => {
+        if (task.full) await succeed(lawFullKey(task.name));
+        await succeed(lawProgressKey(task.name));
+      }));
+    }
   }
   if (result.legal.status === "ok") await succeed(LEGAL_STATUS_KEY);
   return result;

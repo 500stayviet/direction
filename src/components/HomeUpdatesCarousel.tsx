@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useCallback,
   useRef,
   useState,
   useSyncExternalStore,
@@ -15,24 +16,29 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import {
   CATEGORY_LABEL,
   effectiveDateLabel,
-  filterByAgency,
   formatKstDateTime,
   formatUpdateDate,
   getHomeNews,
   getLegal,
-  getLegalAgencies,
+  mergeHomeUpdates,
   getNews,
   HOME_UPDATES_LIMIT,
   isFileDownloadUrl,
   isRecentlyEffective,
   kstDate,
   LEGAL_STATUSES,
-  legalStatus,
+  legalDisplayStatus,
+  legalBadges,
   newsAge,
   parseHomeUpdate,
+  readHomeUpdateTab,
+  rememberHomeUpdateTab,
   retainCurrentUpdates,
   type HomeUpdate,
+  type HomeUpdateTab,
   type LegalStatus,
+  type LegalUpdate,
+  type LegalDisplayStatus,
   type NewsUpdate,
   type UpdateCategory,
 } from "@/lib/homeUpdates";
@@ -82,42 +88,56 @@ const SHORTCUTS = [
   },
 ] as const;
 
-/** 서버에서 숨김 상태를 확인한 목록만 표시한다 */
+let confirmedPreview: { etag: string; items: readonly HomeUpdate[] } | null = null;
+let previewRequest: Promise<readonly HomeUpdate[]> | null = null;
+
+async function fetchHomePreview(): Promise<readonly HomeUpdate[]> {
+  if (previewRequest) return previewRequest;
+  previewRequest = (async () => {
+    const cached = confirmedPreview;
+    const response = await fetch("/api/home-updates?view=preview", {
+      cache: "no-store", headers: cached ? { "If-None-Match": cached.etag } : undefined,
+    });
+    if (response.status === 304 && cached) return cached.items;
+    if (!response.ok) throw new Error("home-preview");
+    const body = (await response.json()) as { items?: unknown };
+    if (!Array.isArray(body.items)) throw new Error("home-preview");
+    const items = body.items.flatMap(value => parseHomeUpdate(value) ?? []);
+    const etag = response.headers.get("etag");
+    confirmedPreview = etag ? { etag, items } : null;
+    return items;
+  })();
+  try { return await previewRequest; }
+  finally { previewRequest = null; }
+}
+
+/** 새 승인/숨김 확인 없이 캐시를 재노출하지 않는다. */
 export function useHomeUpdates(): readonly HomeUpdate[] {
   const [items, setItems] = useState<readonly HomeUpdate[]>([]);
-
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const response = await fetch("/api/home-updates");
-        if (!response.ok) return;
-        const body = (await response.json()) as { items?: unknown };
-        if (!Array.isArray(body.items)) return;
-        // 빈 목록도 반영한다 — 전부 숨긴 경우 초기 자료가 남으면 안 된다
-        const next = body.items.flatMap((value) => parseHomeUpdate(value) ?? []);
+        const next = await fetchHomePreview();
         if (!cancelled) setItems(next);
       } catch {
-        /* 기존 목록 유지 */
+        /* 숨김 재확인 실패 시 과거 응답을 다시 표시하지 않는다. */
+        if (!cancelled) setItems([]);
       }
     };
-    const onVisible = () => {
-      if (!document.hidden) void load();
-    };
+    const onVisible = () => { if (!document.hidden) void load(); };
     void load();
     document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange", onVisible);
-    };
+    return () => { cancelled = true; document.removeEventListener("visibilitychange", onVisible); };
   }, []);
-
   return items;
 }
 
-export const LEGAL_STATUS_CLASS: Record<LegalStatus, string> = {
+export const LEGAL_STATUS_CLASS: Record<LegalDisplayStatus, string> = {
   "시행 중": "text-[#1B64DA]",
   "시행 예정": "text-orange-700",
+  "시행 이력": "text-gray-600",
+  "기간 종료": "text-gray-600",
 };
 
 /** 한국 시간 날짜. SSR·hydration 시점에는 빈 문자열 */
@@ -174,10 +194,12 @@ function UpdateRows({
   items,
   today,
   onLinkClick,
+  onNavigate,
 }: {
   items: readonly HomeUpdate[];
   today: string;
   onLinkClick?: LinkClick;
+  onNavigate?: () => void;
 }) {
   if (items.length === 0) {
     return (
@@ -199,6 +221,7 @@ function UpdateRows({
               prefetch={false}
               draggable={false}
               onClick={onLinkClick}
+              onNavigate={onNavigate}
               data-news-age={age ?? undefined}
               className="relative flex min-h-14 items-center gap-3 border-b border-gray-200 py-3 pr-2 pl-5.5 hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6]"
             >
@@ -215,11 +238,11 @@ function UpdateRows({
                       오늘 뉴스
                     </span>
                   ) : null}
-                  {recentLaw ? (
-                    <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-emerald-50 px-1 py-0.5 align-middle text-[10px] font-bold text-emerald-800">
-                      최근 시행
+                  {item.category === "legal" && legalBadges(item, today).map((badge) => (
+                    <span key={badge} className={`ml-1.5 inline-block whitespace-nowrap rounded px-1 py-0.5 align-middle text-[10px] font-bold ${badge === "새로 추가" ? "bg-blue-50 text-blue-800" : "bg-emerald-50 text-emerald-800"}`}>
+                      {badge}
                     </span>
-                  ) : null}
+                  ))}
                 </p>
                 {item.category === "legal" ? (
                   <>
@@ -229,8 +252,8 @@ function UpdateRows({
                     <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
                       {today ? (
                         <>
-                          <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalStatus(item, today)]}`}>
-                            {legalStatus(item, today)}
+                          <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalDisplayStatus(item, today)]}`}>
+                            {legalDisplayStatus(item, today)}
                           </span>
                           {" · "}
                         </>
@@ -262,6 +285,17 @@ function UpdateRows({
   );
 }
 
+const initialHomeSlides: Record<HomeUpdateTab, { index: number; delay: number }> = {
+  shortcuts: { index: 0, delay: AUTO_ADVANCE_MS },
+  news: { index: 1, delay: SELECTED_ADVANCE_MS },
+  legal: { index: 2, delay: SELECTED_ADVANCE_MS },
+};
+
+function subscribeHomeHistory(notify: () => void) {
+  window.addEventListener("popstate", notify);
+  return () => window.removeEventListener("popstate", notify);
+}
+
 /** 홈의 바로가기 · 뉴스 · 시행 법령 공용 슬라이드 */
 export function HomeUpdatesCarousel({
   items,
@@ -274,8 +308,23 @@ export function HomeUpdatesCarousel({
   onLinkClick: LinkClick;
 }) {
   // 같은 탭을 다시 선택해도 새 객체가 되어 타이머가 새로 시작된다
-  const [slide, setSlide] = useState({ index: 0, delay: AUTO_ADVANCE_MS });
+  const restoredTab = useSyncExternalStore(
+    subscribeHomeHistory,
+    () => readHomeUpdateTab(window.history.state),
+    () => "shortcuts" as HomeUpdateTab,
+  );
+  const [selectedSlide, setSlide] = useState<{ index: number; delay: number } | null>(null);
+  const slide = selectedSlide ?? initialHomeSlides[restoredTab];
   const { index } = slide;
+
+  // 브라우저가 홈 컴포넌트를 재사용해도 복귀 시 기록에 저장된 탭으로 맞춘다.
+  useEffect(() => {
+    const restore = () => {
+      if (window.location.pathname === "/") setSlide(null);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const hidden = usePageHidden();
   const reducedMotion = useReducedMotion();
@@ -296,7 +345,7 @@ export function HomeUpdatesCarousel({
       timer = window.setTimeout(() => {
         direction.current = 1;
         setSlide((current) => ({
-          index: (current.index + 1) % TABS.length,
+          index: ((current ?? slide).index + 1) % TABS.length,
           delay: AUTO_ADVANCE_MS,
         }));
       }, slide.delay);
@@ -432,6 +481,7 @@ export function HomeUpdatesCarousel({
                     prefetch={prefetch}
                     draggable={false}
                     onClick={onLinkClick}
+                    onNavigate={() => rememberHomeUpdateTab(window.history, "shortcuts")}
                     className="flex h-[60px] w-full items-center gap-3.5 rounded-xl bg-[#3069B1] px-3 text-white transition-colors hover:bg-[#2B5E9F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] active:bg-[#255189]"
                   >
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center">
@@ -468,6 +518,7 @@ export function HomeUpdatesCarousel({
                 }
                 today={today}
                 onLinkClick={onLinkClick}
+                onNavigate={() => rememberHomeUpdateTab(window.history, active)}
               />
               <div className="flex justify-end">
                 <Link
@@ -475,6 +526,7 @@ export function HomeUpdatesCarousel({
                   prefetch={false}
                   draggable={false}
                   onClick={onLinkClick}
+                  onNavigate={() => rememberHomeUpdateTab(window.history, active)}
                   className="inline-flex min-h-11 items-center pr-0.5 pl-3 text-[13px] font-semibold text-[#1B64DA]"
                 >
                   {CATEGORY_LABEL[active]} 더보기 ›
@@ -501,104 +553,167 @@ const PAGE_LINK_CLASS =
   "inline-flex min-h-11 items-center px-1 text-[13px] font-semibold text-[#1B64DA]";
 
 export function UpdatesList({
-  category,
-  items,
-  paging,
-  lastSuccessAt,
+  category, items, paging, lastSuccessAt,
 }: {
   category: UpdateCategory;
   items: readonly HomeUpdate[];
-  /** 뉴스 더보기의 발행일 페이지 */
   paging?: { before?: string; nextBefore: string | null };
   lastSuccessAt?: string | null;
 }) {
   const today = useKstToday();
-  const [status, setStatus] = useState<LegalStatus>("시행 중");
-  const [agency, setAgency] = useState("");
   const back = useBack("/");
-
-  let content: ReactNode;
-  if (category === "news") {
-    content = <UpdateRows items={getNews(today ? retainCurrentUpdates(items, today) : items)} today={today} />;
-  } else if (!today) {
-    content = null;
-  } else {
-    content = (
-      <UpdateRows items={filterByAgency(getLegal(today, status, items), agency)} today={today} />
-    );
-  }
-
   return (
     <main>
       <PageHeader title={CATEGORY_LABEL[category]} onBack={back} />
-      {category === "legal" ? (
-        <div className="mb-2 flex items-center gap-2">
-          <div role="group" aria-label="시행 상태" className="flex shrink-0 gap-1.5">
-            {LEGAL_STATUSES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={status === value}
-                onClick={() => setStatus(value)}
-                className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold ${
-                  status === value
-                    ? "border-[#3182F6] bg-blue-50 text-[#1B64DA]"
-                    : "border-gray-200 bg-white text-gray-600"
-                }`}
-              >
-                {value}
-              </button>
-            ))}
-          </div>
-          <div className="relative ml-auto min-w-0">
-            <select
-              aria-label="관련 기관"
-              value={agency}
-              onChange={(event) => setAgency(event.target.value)}
-              className="min-h-11 w-full max-w-full appearance-none truncate rounded-full border border-gray-200 bg-white pr-7 pl-3 text-[13px] font-semibold text-gray-600"
-            >
-              <option value="">관련 기관 전체</option>
-              {getLegalAgencies(items).map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-gray-500"
-            >
-              ▾
-            </span>
-          </div>
-        </div>
-      ) : null}
-      {lastSuccessAt ? (
-        <p className="px-1 text-[12px] text-gray-500">
-          {category === "news" ? "국토교통부" : "국가법령정보센터"} 자료 마지막 확인 {formatKstDateTime(lastSuccessAt)}
-        </p>
-      ) : null}
-      {content}
+      {lastSuccessAt ? <p className="px-1 text-[12px] text-gray-500">국토교통부 자료 마지막 확인 {formatKstDateTime(lastSuccessAt)}</p> : null}
+      <UpdateRows items={getNews(today ? retainCurrentUpdates(items, today) : items)} today={today} />
       {paging && (paging.before || paging.nextBefore) ? (
         <nav aria-label="뉴스 페이지" className="flex justify-between">
-          {paging.before ? (
-            <Link href="/updates/news" prefetch={false} className={PAGE_LINK_CLASS}>
-              ‹ 최신 뉴스
-            </Link>
-          ) : (
-            <span />
-          )}
-          {paging.nextBefore ? (
-            <Link
-              href={`/updates/news?before=${paging.nextBefore}`}
-              prefetch={false}
-              className={PAGE_LINK_CLASS}
-            >
-              이전 뉴스 ›
-            </Link>
-          ) : null}
+          {paging.before ? <Link href="/updates/news" prefetch={false} className={PAGE_LINK_CLASS}>‹ 최신 뉴스</Link> : <span />}
+          {paging.nextBefore ? <Link href={`/updates/news?before=${paging.nextBefore}`} prefetch={false} className={PAGE_LINK_CLASS}>이전 뉴스 ›</Link> : null}
         </nav>
       ) : null}
+    </main>
+  );
+}
+
+type LegalListPage = { items: LegalUpdate[]; nextCursor: string | null; agencies: string[]; unavailable?: boolean };
+const LEGAL_LIST_HISTORY_KEY = "directionLegalList";
+function legalListUrl(status: LegalStatus, agency: string) {
+  return `/updates/legal?${new URLSearchParams({ status, ...(agency ? { agency } : {}) })}`;
+}
+async function loadLegalPage(status: LegalStatus, agency: string, cursor: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ view: "legal", status, agency, cursor });
+  const response = await fetch(`/api/home-updates?${query}`, { signal, cache: "no-store" });
+  if (!response.ok) throw new Error("legal-page");
+  const result = await response.json();
+  if (result.ok !== true || !Array.isArray(result.items) ||
+      !(result.nextCursor === null || (typeof result.nextCursor === "string" && result.nextCursor !== cursor))) throw new Error("legal-page");
+  return { items: result.items.flatMap((value: unknown) => {
+    const item = parseHomeUpdate(value);
+    return item?.category === "legal" ? [item] : [];
+  }) as LegalUpdate[], nextCursor: result.nextCursor as string | null };
+}
+
+/** 법령은 20건씩 조회, 스크롤 끝에서 자동 이어보기 및 버튼 재시도. */
+export function LegalUpdatesList({ status, agency, initial, lastSuccessAt }: {
+  status: LegalStatus;
+  agency: string;
+  initial: LegalListPage;
+  lastSuccessAt?: string | null;
+}) {
+  const router = useRouter();
+  const back = useBack("/");
+  const today = useKstToday();
+  const [items, setItems] = useState(initial.items);
+  const [next, setNext] = useState(initial.nextCursor);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(!!initial.unavailable);
+  const busy = useRef(false);
+  const sentinel = useRef<HTMLButtonElement>(null);
+  const controller = useRef<AbortController | null>(null);
+  const nextRef = useRef(initial.nextCursor);
+  // 뒤로 복귀할 때 이전에 로드한 페이지 수와 스크롤 위치를 복원한다.
+  useEffect(() => {
+    const saved = window.history.state?.[LEGAL_LIST_HISTORY_KEY];
+    if (!saved || saved.status !== status || saved.agency !== agency || !Number.isSafeInteger(saved.count)) return;
+    if (saved.count <= initial.items.length) {
+      if (!Number.isFinite(saved.scrollY)) return;
+      const frame = requestAnimationFrame(() => window.scrollTo(0, saved.scrollY));
+      return () => cancelAnimationFrame(frame);
+    }
+    const aborter = new AbortController();
+    controller.current = aborter;
+    busy.current = true;
+    void (async () => {
+      // 상태 변경을 다음 마이크로태스크에서 수행한다.
+      await Promise.resolve();
+      if (aborter.signal.aborted) return;
+      setLoading(true);
+      let accumulated = initial.items;
+      let offset = initial.nextCursor;
+      try {
+        while (offset !== null && accumulated.length < saved.count && !aborter.signal.aborted) {
+          const page = await loadLegalPage(status, agency, offset, aborter.signal);
+          accumulated = mergeHomeUpdates(accumulated, page.items) as LegalUpdate[];
+          offset = page.nextCursor;
+        }
+        if (aborter.signal.aborted) return;
+        setItems(accumulated);
+        setNext(offset);
+        nextRef.current = offset;
+        if (Number.isFinite(saved.scrollY)) requestAnimationFrame(() => {
+          if (!aborter.signal.aborted) window.scrollTo(0, saved.scrollY);
+        });
+      } catch { if (!aborter.signal.aborted) setError(true); }
+      finally { busy.current = false; if (!aborter.signal.aborted) setLoading(false); }
+    })();
+    return () => aborter.abort();
+  }, [status, agency, initial]);
+  useEffect(() => () => controller.current?.abort(), []);
+  const more = useCallback(async () => {
+    const offset = nextRef.current;
+    if (busy.current || offset === null) return;
+    busy.current = true;
+    const aborter = new AbortController();
+    controller.current = aborter;
+    setLoading(true);
+    setError(false);
+    try {
+      const page = await loadLegalPage(status, agency, offset, aborter.signal);
+      if (aborter.signal.aborted) return;
+      setItems(current => mergeHomeUpdates(current, page.items) as LegalUpdate[]);
+      nextRef.current = page.nextCursor;
+      setNext(page.nextCursor);
+    } catch { if (!aborter.signal.aborted) setError(true); }
+    finally { busy.current = false; if (!aborter.signal.aborted) setLoading(false); }
+  }, [status, agency]);
+  useEffect(() => {
+    if (next === null || error || loading || !sentinel.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void more();
+    }, { rootMargin: "120px" });
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [next, error, loading, more]);
+  const rememberList = () => {
+    try {
+      window.history.replaceState({ ...window.history.state, [LEGAL_LIST_HISTORY_KEY]: {
+        status, agency, count: items.length, scrollY: window.scrollY,
+      } }, "");
+    } catch { /* 상세 이동은 유지 */ }
+  };
+  return (
+    <main>
+      <PageHeader title="시행 법령" onBack={back} />
+      <div className="mb-2 flex items-center gap-2">
+        <div role="group" aria-label="시행 상태" className="flex shrink-0 gap-1.5">
+          {LEGAL_STATUSES.map(value => (
+            <button key={value} type="button" aria-pressed={status === value}
+              onClick={() => router.replace(legalListUrl(value, agency), { scroll: false })}
+              className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold ${status === value ? "border-[#3182F6] bg-blue-50 text-[#1B64DA]" : "border-gray-200 bg-white text-gray-600"}`}>
+              {value}
+            </button>
+          ))}
+        </div>
+        <div className="relative ml-auto min-w-0">
+          <select aria-label="관련 기관" value={agency}
+            onChange={event => router.replace(legalListUrl(status, event.target.value), { scroll: false })}
+            className="min-h-11 w-full max-w-full appearance-none truncate rounded-full border border-gray-200 bg-white pr-7 pl-3 text-[13px] font-semibold text-gray-600">
+            <option value="">관련 기관 전체</option>
+            {initial.agencies.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12px] text-gray-500">▾</span>
+        </div>
+      </div>
+      {lastSuccessAt ? <p className="px-1 text-[12px] text-gray-500">국가법령정보센터 자료 마지막 확인 {formatKstDateTime(lastSuccessAt)}</p> : null}
+      {status === "시행 중" ? <p className="px-1 text-[12px] text-gray-500">종료·후속 개정된 법령은 이력으로 표시합니다.</p> : null}
+      <UpdateRows items={items} today={today} onNavigate={rememberList} />
+      {error ? <p role="status" className="py-2 text-center text-[12px] text-gray-600">일부 목록을 불러오지 못했습니다. 다시 확인해 주세요.</p> : null}
+      {initial.unavailable ? <button type="button" onClick={() => router.refresh()} className="min-h-11 w-full text-[#1B64DA]">다시 확인</button> : next !== null ? <button ref={sentinel} type="button" disabled={loading} onClick={() => void more()}
+        className="my-2 min-h-11 w-full rounded-lg border border-gray-200 text-[13px] font-semibold text-[#1B64DA]">
+        {loading ? "불러오는 중…" : error ? "다시 불러오기" : "다음 법령 20건 더보기"}
+      </button> : error ? <button type="button" onClick={() => router.refresh()} className="min-h-11 w-full text-[#1B64DA]">다시 확인</button> : null}
     </main>
   );
 }
@@ -643,12 +758,13 @@ export function UpdateDetail({
           {item.category === "legal" && today ? (
             <>
               {" · "}
-              <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalStatus(item, today)]}`}>
-                {legalStatus(item, today)}
+              <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalDisplayStatus(item, today)]}`}>
+                {legalDisplayStatus(item, today)}
               </span>
               {` · ${effectiveDateLabel(item, today)}`}
             </>
           ) : null}
+          {item.category === "legal" && item.addedAt ? ` · 최초 공개 ${formatUpdateDate(item.addedAt)}` : null}
           {" · "}최종 확인 {formatUpdateDate(item.checkedAt)}
         </p>
         <div className="mt-4">
@@ -667,6 +783,14 @@ export function UpdateDetail({
               </DetailSection>
               {item.topic ? <DetailSection title="주제">{item.topic}</DetailSection> : null}
               {item.agency ? <DetailSection title="관련 기관">{item.agency}</DetailSection> : null}
+              {item.endsAt || item.supersededAt || item.historyNote || item.successorUrl ? (
+                <DetailSection title="적용 기간·후속 개정">
+                  {item.endsAt ? <p>적용 종료일 {formatUpdateDate(item.endsAt)}</p> : null}
+                  {item.supersededAt ? <p>후속 개정 시행일 {formatUpdateDate(item.supersededAt)}</p> : null}
+                  {item.historyNote ? <p>{item.historyNote}</p> : null}
+                  {item.successorUrl ? <a href={item.successorUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#1B64DA]">후속 공식 원문 보기</a> : null}
+                </DetailSection>
+              ) : null}
               <DetailSection title="변경 내용">{item.changes}</DetailSection>
               <DetailSection title="적용 대상">{item.appliesTo}</DetailSection>
               <DetailSection title="실제 적용 기준일">
@@ -708,7 +832,7 @@ export function UpdateDetail({
               ? `${item.source} 원문 보기`
               : sourceIsFile
                 ? "첨부 파일 받기"
-                : "법령 원문 보기"}
+                : item.issueLabel === "공고" ? "공고 원문 보기" : "법령 원문 보기"}
           </a>
         )}
         {formUrl ? (

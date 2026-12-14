@@ -19,10 +19,18 @@ import {
   isUpdateCategory,
   kstDate,
   legalStatus,
+  legalDisplayStatus,
+  legalBadges,
   mergeHomeUpdates,
   newsAge,
   paginateNews,
   parseHomeUpdate,
+  readHomeUpdateTab,
+  rememberHomeUpdateTab,
+  selectHomePreview,
+  afterLegalCursor,
+  legalCursor,
+  parseLegalCursor,
   relatedOfficialNews,
   retainCurrentUpdates,
   shiftDate,
@@ -43,7 +51,7 @@ const news = (slug: string, publishedAt: string): NewsUpdate => ({
 });
 
 const legal = (slug: string, effectiveAt: string): LegalUpdate => ({
-  ...news(slug, "2026-01-01"),
+  ...news(slug, "2024-01-01"),
   category: "legal",
   lawName: "법령",
   lawNumber: "번호",
@@ -70,6 +78,20 @@ describe("홈 뉴스·시행 법령", () => {
 
   it("게시 항목은 검증된 원문 링크만 사용한다", () => {
     assert.deepEqual(HOME_UPDATES.map((item) => item.sourceUrl).sort(), [
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=289169&efYd=20270309",
+      "https://www.law.go.kr/LSW/lsInfoP.do?ancNo=21798&ancYd=20260616&efYd=20261217&lsiSeq=286901",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=271477&efYd=20250604",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=291499&efYd=20270428",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=291515&efYd=20261027",
+      "https://www.law.go.kr/lsInfoP.do?lsiSeq=291515&efYd=20270428",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=268183&efYd=20250604",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=279651&efYd=20260512",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285771&efYd=20260512",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=280211&efYd=20260210",
+      "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?seq=639892",
+      "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?mobile_yn=&seq=618957",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=269477&efYd=20250604",
+      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=266847&efYd=20250131",
       "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=282551&efYd=20260101",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=290815&efYd=20261001",
@@ -404,5 +426,83 @@ describe("홈 뉴스·시행 법령", () => {
     assert.deepEqual(getNewLegal("", items), []);
     assert.deepEqual(getNewLegal("2026-12-15", items), []);
     assert.deepEqual(getNewLegal("2026-12-14"), []);
+  });
+});
+
+describe("법령 아침 안내와 이력", () => {
+  it("시행일, 최초 공개일, 확인일을 혼동하지 않는다", () => {
+    const today = "2026-12-14";
+    const current = legal("today", today);
+    assert.deepEqual(legalBadges(current, today), ["오늘 시행"]);
+    assert.deepEqual(legalBadges({...current, addedAt: today}, today), ["오늘 시행", "새로 추가"]);
+    assert.deepEqual(legalBadges({...current, effectiveAt: "2027-01-01", addedAt: today}, today), ["새로 추가"]);
+    assert.deepEqual(legalBadges({...current, effectiveAt: "2026-01-01", checkedAt: today}, today), []);
+  });
+  it("기간 종료 및 후속 갱신을 이력으로 보존하고 현재 적용으로 표시하지 않는다", () => {
+    const item = {...legal("history", "2026-01-01"), endsAt: "2026-12-14", historyNote: "종료", successorUrl: "https://www.law.go.kr/"};
+    assert.equal(legalDisplayStatus(item, "2026-12-14"), "시행 중");
+    assert.equal(legalDisplayStatus(item, "2026-12-15"), "기간 종료");
+    assert.equal(getLegal("2027-01-01", "시행 중", [item]).length, 1);
+    assert.equal(legalDisplayStatus({...item, supersededAt: "2026-11-01"}, "2026-11-01"), "시행 이력");
+    assert.deepEqual(parseHomeUpdate(item), item);
+    assert.equal(parseHomeUpdate({...item, endsAt: "2025-12-31"}), null);
+  });
+  it("등록임대 시행일과 부칙을 각각 보관한다", () => {
+    const future = HOME_UPDATES.find((i) => i.slug === "registered-rental-inheritance-2027") as LegalUpdate;
+    assert.equal(legalStatus(future, "2026-12-14"), "시행 예정");
+    assert.equal(legalStatus(future, "2027-03-09"), "시행 중");
+    assert.match(future.appliesFrom!, /상속 개시분/);
+    assert.match(future.appliesFrom!, /신고·변경신고분/);
+  });
+});
+
+describe("홈 소식 상세 복귀 기록", () => {
+  it("뉴스·법령 탭은 현재 기록에 저장하고 Next와 다른 기능 기록을 보존한다", () => {
+    const original = { __NA: true, regStepper: true, other: "keep" };
+    const history = {
+      state: original as unknown,
+      replaceState(state: unknown) { this.state = state; },
+    };
+    assert.equal(readHomeUpdateTab(history.state), "shortcuts");
+    rememberHomeUpdateTab(history, "news");
+    assert.equal(readHomeUpdateTab(history.state), "news");
+    assert.deepEqual(history.state, {...original, directionHomeUpdateTab: "news"});
+    rememberHomeUpdateTab(history, "legal");
+    assert.equal(readHomeUpdateTab(history.state), "legal");
+    rememberHomeUpdateTab(history, "shortcuts");
+    assert.equal(readHomeUpdateTab(history.state), "shortcuts");
+    assert.equal(readHomeUpdateTab(null), "shortcuts");
+    assert.equal(readHomeUpdateTab({directionHomeUpdateTab: "invalid"}), "shortcuts");
+  });
+  it("기록 저장 제한시에도 상세 이동을 차단하지 않는다", () => {
+    assert.doesNotThrow(() => rememberHomeUpdateTab({state: null, replaceState() { throw new Error("blocked"); }}, "news"));
+  });
+});
+
+describe("누적 법령 최적화", () => {
+  it("미리보기는 전체 과거 법령을 전송하지 않고 새로 공개한 오래된 항목도 안내한다", () => {
+    const today = "2026-12-14";
+    const items = Array.from({length: 500}, (_, i) => ({...legal(`law-${i}`, "2026-01-01"), lawId: String(i)}));
+    const notice = {...legal("old-notice", "2025-01-01"), lawId: "notice", addedAt: today};
+    const preview = selectHomePreview([...items, notice], today);
+    assert.equal(preview.length, 6);
+    assert.equal(getNewLegal(today, preview)[0].slug, notice.slug);
+    assert.equal(retainCurrentUpdates([...items, notice], "2030-01-01").length, 501);
+  });
+  it("날짜 경계가 같은 법령 53건도 커서로 전체 탐색, 중복 및 누락 없음", () => {
+    const today = "2026-12-14";
+    const items = Array.from({length: 53}, (_, i) => ({...legal(`law-${i}`, "2026-01-01"), lawId: String(i)}));
+    const sorted = getLegal(today, "시행 중", items);
+    const result: LegalUpdate[] = [];
+    let cursor: ReturnType<typeof parseLegalCursor>;
+    while (true) {
+      const page = sorted.filter(item => afterLegalCursor(item, "시행 중", cursor)).slice(0, 20);
+      if (!page.length) break;
+      result.push(...page);
+      cursor = parseLegalCursor(legalCursor(page[page.length-1]));
+    }
+    assert.deepEqual(result, sorted);
+    assert.equal(parseLegalCursor("2026-01-01|bad,slug"), undefined);
+    assert.equal(mergeHomeUpdates(items, items).length, 53);
   });
 });

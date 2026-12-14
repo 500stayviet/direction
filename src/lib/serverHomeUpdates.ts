@@ -3,6 +3,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   excludeHidden,
+  filterByAgency,
+  getLegal,
+  getLegalAgencies,
+  getNewLegal,
+  selectHomePreview,
+  LEGAL_PAGE_SIZE,
+  HOME_UPDATES_LIMIT,
+  type LegalStatus,
+  type LegalCursor,
+  afterLegalCursor,
+  legalCursor,
+  type LegalUpdate,
   HOME_UPDATES,
   kstDate,
   mergeHomeUpdates,
@@ -72,41 +84,104 @@ async function readHidden(admin: SupabaseClient): Promise<{ keys: string[]; reli
   }
 }
 
-/** 법령은 건수 제한으로 빠지지 않게 끝까지 읽는다 */
-async function readLegal(admin: SupabaseClient): Promise<HomeUpdate[]> {
-  const rows: unknown[] = [];
-  for (let from = 0; ; from += BATCH) {
-    const { data } = await approvedRows(admin, "legal")
-      .order("slug")
-      .range(from, from + BATCH - 1)
-      .abortSignal(timeout());
-    rows.push(...(data ?? []));
-    if ((data?.length ?? 0) < BATCH) return updatesFromRows(rows);
+/** 법령의 효력일 순서로 필요한 범위까지만 읽는다. 같은 효력일 경계는 모두 읽어 순서를 고정한다. */
+async function readLegalWindow(
+  admin: SupabaseClient, today: string, status: LegalStatus, agency: string,
+  hidden: string[], needed: number, cursor?: LegalCursor,
+): Promise<LegalUpdate[]> {
+  const base = HOME_UPDATES.filter((item): item is LegalUpdate => item.category === "legal");
+  const stored: HomeUpdate[] = [];
+  const ascending = status === "시행 예정";
+  const chunk = Math.max(10, Math.min(100, needed + 5));
+  for (let from = 0; ; from += chunk) {
+    let query = admin.from(TABLE).select(COLUMNS).eq("category", "legal").eq("approved", true);
+    query = ascending ? query.gt("payload->>effectiveAt", today) : query.lte("payload->>effectiveAt", today);
+    // 안전한 문자만 있는 기관명은 DB에서도 좁히고, 최종 포함 여부는 쉼표 구분 정확 일치로 재검증.
+    if (agency && /^[가-힣a-zA-Z0-9 ]+$/.test(agency)) query = query.ilike("payload->>agency", `%${agency}%`);
+    if (cursor) query = ascending ? query.gte("payload->>effectiveAt", cursor.effectiveAt) : query.lte("payload->>effectiveAt", cursor.effectiveAt);
+    const { data, error } = await query.order("payload->>effectiveAt", { ascending }).order("slug")
+      .range(from, from + chunk - 1).abortSignal(timeout());
+    if (error) throw new Error("legal-window-read");
+    stored.push(...updatesFromRows(data));
+    const visible = filterByAgency(getLegal(today, status, excludeHidden(mergeHomeUpdates(base, stored), hidden)), agency).filter(item => afterLegalCursor(item, status, cursor));
+    if (data.length < chunk) return visible.slice(0, needed);
+    const last = data.at(-1)?.payload?.effectiveAt;
+    const bound = visible[needed - 1]?.effectiveAt;
+    if (bound && typeof last === "string" && (ascending ? last > bound : last < bound)) return visible.slice(0, needed);
   }
 }
 
-/** 승인된 저장분(뉴스는 최근분)을 초기 자료와 병합한다. 설정·테이블이 없거나 실패하면 초기 자료만 */
-export async function getPublicHomeUpdates(): Promise<HomeUpdate[]> {
+async function readLegalAgencyOptions(admin: SupabaseClient, hidden: string[]): Promise<string[]> {
+  // 기관명만 투영하여 전체 상세 본문을 반복 전송하지 않는다.
+  const names = new Set(getLegalAgencies(excludeHidden(HOME_UPDATES, hidden)));
+  const blocked = new Set(hidden);
+  for (let from = 0; ; from += BATCH) {
+    const { data, error } = await admin.from(TABLE)
+      .select("slug,agency:payload->>agency").eq("category", "legal").eq("approved", true)
+      .order("slug").range(from, from + BATCH - 1).abortSignal(timeout());
+    if (error) throw new Error("legal-agencies-read");
+    for (const row of data) {
+      if (!blocked.has(row.slug) && typeof row.agency === "string") {
+        for (const name of row.agency.split(",").map((value: string) => value.trim()).filter(Boolean)) names.add(name);
+      }
+    }
+    if (data.length < BATCH) return [...names].sort((a, b) => a.localeCompare(b, "ko"));
+  }
+}
+
+export interface LegalPage {
+  items: LegalUpdate[];
+  nextCursor: string | null;
+  agencies: string[];
+  unavailable?: boolean;
+}
+
+/** 제한은 한 페이지에만 적용한다. 이전 자료까지 모두 볼 수 있다. */
+export async function getLegalPage(status: LegalStatus, agency: string, cursor?: LegalCursor, includeAgencies = true): Promise<LegalPage> {
+  const today = kstDate(new Date());
+  const admin = adminOrNull();
+  const hidden = admin ? await readHidden(admin) : { keys: [], reliable: true };
+  if (!hidden.reliable) return { items: [], nextCursor: null, agencies: [], unavailable: true };
+  const base = excludeHidden(HOME_UPDATES, hidden.keys);
+  const end = LEGAL_PAGE_SIZE;
+  const paginate = (items: LegalUpdate[]) => ({ items: items.slice(0, end), nextCursor: items.length > end ? legalCursor(items[end - 1]) : null });
+  try {
+    const [items, agencies] = admin ? await Promise.all([
+      readLegalWindow(admin, today, status, agency, hidden.keys, end + 1, cursor),
+      includeAgencies ? readLegalAgencyOptions(admin, hidden.keys) : Promise.resolve([]),
+    ]) : [filterByAgency(getLegal(today, status, base), agency).filter(item => afterLegalCursor(item, status, cursor)), includeAgencies ? getLegalAgencies(base) : []];
+    return { ...paginate(items), agencies };
+  } catch {
+    const items = filterByAgency(getLegal(today, status, base), agency).filter(item => afterLegalCursor(item, status, cursor));
+    return { ...paginate(items), agencies: getLegalAgencies(base), unavailable: true };
+  }
+}
+
+/** 홈에서 필요한 미리보기와 오늘 안내만 조회한다. 숨김·승인 상태는 매번 확인한다. */
+export async function getPublicHomePreview(): Promise<HomeUpdate[]> {
   const today = kstDate(new Date());
   const initial = retainCurrentUpdates(HOME_UPDATES, today);
   const admin = adminOrNull();
-  if (!admin) return initial;
+  if (!admin) return selectHomePreview(initial, today);
   const hidden = await readHidden(admin);
   if (!hidden.reliable) return [];
-  let stored: HomeUpdate[] = [];
+  const base = excludeHidden(initial, hidden.keys);
   try {
-    const [news, legal] = await Promise.all([
-      approvedRows(admin, "news")
-        .gte("published_on", oldestNewsDate(today))
-        .limit(RECENT_NEWS_LIMIT)
-        .abortSignal(timeout()),
-      readLegal(admin),
+    const [news, upcoming, current, newRows, effectiveRows] = await Promise.all([
+      approvedRows(admin, "news").gte("published_on", oldestNewsDate(today)).limit(RECENT_NEWS_LIMIT).abortSignal(timeout()),
+      readLegalWindow(admin, today, "시행 예정", "", hidden.keys, HOME_UPDATES_LIMIT),
+      readLegalWindow(admin, today, "시행 중", "", hidden.keys, HOME_UPDATES_LIMIT),
+      // 오늘 공개분 및 오늘 시행분: 과거 이력 전체를 읽지 않는다.
+      approvedRows(admin, "legal").eq("added_on", today).order("slug").abortSignal(timeout()),
+      approvedRows(admin, "legal").eq("payload->>effectiveAt", today).order("slug").abortSignal(timeout()),
     ]);
-    stored = [...updatesFromRows(news.data ?? []), ...legal];
+    if (news.error || newRows.error || effectiveRows.error) throw new Error("preview-read");
+    const allNews = mergeHomeUpdates(base.filter(item => item.category === "news"), updatesFromRows(news.data ?? []));
+    const notices = getNewLegal(today, excludeHidden(mergeHomeUpdates(base, updatesFromRows([...(newRows.data ?? []), ...(effectiveRows.data ?? [])])), hidden.keys));
+    return selectHomePreview(excludeHidden(mergeHomeUpdates([...allNews, ...upcoming, ...current], notices.slice(0, 1)), hidden.keys), today);
   } catch {
-    /* 초기 자료만 */
+    return selectHomePreview(base, today);
   }
-  return excludeHidden(retainCurrentUpdates(mergeHomeUpdates(initial, stored), today), hidden.keys);
 }
 
 export interface NewsPage {
@@ -227,6 +302,18 @@ export async function getPublicUpdate(
 
 export function createFeedStore(admin: SupabaseClient): FeedStore {
   return {
+    async readSuccess(sources) {
+      const { data, error } = await admin.from(STATUS_TABLE).select("source,last_success_at")
+        .in("source", [...sources]).abortSignal(timeout());
+      if (error) throw new Error("status-read");
+      return Object.fromEntries((data ?? []).map(row => [row.source, row.last_success_at]));
+    },
+    async recordLawCheckpoints(sources, at) {
+      const { error } = await admin.from(STATUS_TABLE)
+        .upsert(sources.map(source => ({ source, last_success_at: at })), { onConflict: "source" })
+        .abortSignal(timeout());
+      if (error) throw new Error("checkpoint-write");
+    },
     async deleteExpiredNews(before) {
       const { error } = await admin
         .from(TABLE)
@@ -249,13 +336,17 @@ export function createFeedStore(admin: SupabaseClient): FeedStore {
     },
     async insertNew(rows) {
       // 기존 행의 승인 상태·정정 내용·첫 등록일은 덮어쓰지 않는다
-      const { data, error } = await admin
-        .from(TABLE)
-        .upsert(rows, { onConflict: "slug", ignoreDuplicates: true })
-        .select("slug")
-        .abortSignal(timeout());
-      if (error) throw new Error("feed-write");
-      return data?.length ?? 0;
+      let inserted = 0;
+      for (let from = 0; from < rows.length; from += 250) {
+        const { data, error } = await admin
+          .from(TABLE)
+          .upsert(rows.slice(from, from + 250), { onConflict: "slug", ignoreDuplicates: true })
+          .select("slug")
+          .abortSignal(timeout());
+        if (error) throw new Error("feed-write");
+        inserted += data?.length ?? 0;
+      }
+      return inserted;
     },
     async recordSuccess(source, at) {
       const { error } = await admin.rpc("record_home_update_success", {

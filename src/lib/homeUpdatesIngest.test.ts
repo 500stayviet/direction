@@ -224,6 +224,8 @@ describe("홈 소식 수집", () => {
     // 실패한 법령명은 한 번씩 재시도한다
     assert.equal(urls.filter((url) => url.includes("target=eflaw")).length, LAW_NAMES.length * 2 - 1);
     assert.equal(store.success.has("law-eflaw"), false);
+    assert.equal(first.legalCoverage?.reduce((n, entry) => n + entry.failed, 0), LAW_NAMES.length - 1);
+    assert.equal(first.legalCoverage?.reduce((n, entry) => n + entry.candidates, 0), 1);
 
     const again = await runHomeUpdatesIngest({ fetcher, store, lawOc: "test-oc", now: NOW });
     assert.equal(again.news.inserted + again.legal.inserted, 0);
@@ -359,5 +361,46 @@ describe("홈 소식 수집", () => {
       { url: MOLIT_RSS_URL, cookie: null },
       { url: MOLIT_RSS_URL, cookie: "TMOSHCooKie=mock" },
     ]);
+  });
+});
+
+describe("등록임대 및 확정 공포 후보", () => {
+  it("등록임대법 및 하위법령을 조회한다", () => {
+    for (const suffix of ["", " 시행령", " 시행규칙"]) {
+      assert.ok(LAW_NAMES.includes("민간임대주택에 관한 특별법" + suffix));
+    }
+    assert.ok(LAW_NAMES.includes("농지법 시행규칙"));
+    const name = "민간임대주택에 관한 특별법";
+    const body = lawBody(name);
+    const law = {...body.LawSearch.law, 시행일자: "20270309"};
+    const rows = parseLawSearch({LawSearch: {totalCnt: "2", law: [law, law]}}, name, TODAY);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].approved, false);
+    assert.equal((rows[0].payload as {topic?: string}).topic, "등록임대주택");
+    for (const invalid of [{공포일자: ""}, {공포일자: "20261215"}, {법령구분명: "입법예고"}, {시행일자: "20280101"}]) {
+      assert.deepEqual(parseLawSearch({LawSearch: {totalCnt: "1", law: {...law, ...invalid}}}, name, TODAY), []);
+    }
+  });
+});
+
+describe("법령 증분 수집 및 개별 체크포인트", () => {
+  it("첫 회 전수, 당일 실패분 우선, 다음 날 공포일 증분, 주간 전체 대조", async () => {
+    const store = memoryStore();
+    store.readSuccess = async () => Object.fromEntries(store.success);
+    const name = LAW_NAMES[0];
+    const failed = mockFetch(rss(), law => law === name ? new Response("error", {status: 503}) : Response.json({LawSearch: {totalCnt: "0"}}));
+    const first = await runHomeUpdatesIngest({fetcher: failed.fetcher, store, lawOc: "test", now: NOW});
+    assert.equal(first.legal.status, "partial");
+    const good = mockFetch(rss(), law => Response.json(lawBody(law)));
+    await runHomeUpdatesIngest({fetcher: good.fetcher, store, lawOc: "test", now: NOW});
+    assert.equal(good.urls.filter(url => url.includes("target=eflaw")).length, 1);
+    assert.equal(store.success.has("law-eflaw"), true);
+    const tomorrow = mockFetch(rss(), () => Response.json({LawSearch: {totalCnt: "0"}}));
+    await runHomeUpdatesIngest({fetcher: tomorrow.fetcher, store, lawOc: "test", now: new Date(NOW.getTime()+86_400_000)});
+    assert.equal(tomorrow.urls.filter(url=>url.includes("target=eflaw")).length, LAW_NAMES.length);
+    assert.ok(tomorrow.urls.filter(url=>url.includes("target=eflaw")).every(url=>new URL(url).searchParams.has("ancYd")));
+    const week = mockFetch(rss(), () => Response.json({LawSearch: {totalCnt: "0"}}));
+    await runHomeUpdatesIngest({fetcher: week.fetcher, store, lawOc: "test", now: new Date(NOW.getTime()+7*86_400_000)});
+    assert.ok(week.urls.filter(url=>url.includes("target=eflaw")).every(url=>!new URL(url).searchParams.has("ancYd")));
   });
 });

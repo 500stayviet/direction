@@ -24,7 +24,7 @@ async function openMockMemberHome(page: Page) {
     (url) => isExternal(url) || url.pathname.startsWith("/api/"),
     (route) => route.abort()
   );
-  await page.context().route("**/api/home-updates", (route) =>
+  await page.context().route("**/api/home-updates*", (route) =>
     route.fulfill({ json: { ok: true, items: HOME_UPDATES } })
   );
   // 연결하지 않으면 실제 서버로 나가지 않는다
@@ -104,7 +104,7 @@ for (const width of [320, 390, 430]) {
   test(`홈 ${width}px: 탭 문구·바로가기 행·하단바`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
-    await page.context().route("**/api/home-updates", (route) =>
+    await page.context().route("**/api/home-updates*", (route) =>
       route.fulfill({ json: { ok: true, items: HOME_UPDATES } })
     );
     await openGuestHome(page);
@@ -180,7 +180,7 @@ for (const width of [320, 390, 430]) {
       sourceUrl: `https://example.com/${slug}`,
       checkedAt: "2026-12-14",
     });
-    await page.context().route("**/api/home-updates", (route) =>
+    await page.context().route("**/api/home-updates*", (route) =>
       route.fulfill({
         json: {
           ok: true,
@@ -289,7 +289,7 @@ test("모션 감소에서는 자동 넘김이 없다", async ({ page }) => {
   await selected(page, "바로가기");
 });
 
-test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page }) => {
+test("더보기·원문·뒤로가기와 홈 원래 탭 복귀", async ({ page }) => {
   await openMockMemberHome(page);
   const news = getNews(retainCurrentUpdates(HOME_UPDATES, kstDate(new Date())));
   const inForce = getLegal(kstDate(new Date()), "시행 중");
@@ -324,7 +324,7 @@ test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page
       }
       await back();
       await expect(page).toHaveURL(/\/$/);
-      await selected(page, "바로가기");
+      await selected(page, name);
     }
   }
 
@@ -399,7 +399,7 @@ for (const width of [320, 390, 430]) {
   });
 }
 
-for (const width of [320, 390]) {
+for (const width of [320, 390, 430]) {
   test(`신규 시행 안내와 상태 색 ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
@@ -413,7 +413,7 @@ for (const width of [320, 390]) {
       slug,
       title,
       summary: "요약",
-      publishedAt: "2026-12-01",
+      publishedAt: "2025-12-01",
       source: "국가법령정보센터",
       sourceUrl: "https://www.law.go.kr/",
       checkedAt: "2026-12-14",
@@ -428,7 +428,7 @@ for (const width of [320, 390]) {
       addedAt,
     });
     // 나중에 등록한 route 가 /api/ 차단보다 우선한다
-    await page.context().route("**/api/home-updates", (route) =>
+    await page.context().route("**/api/home-updates*", (route) =>
       route.fulfill({
         json: {
           ok: true,
@@ -436,6 +436,7 @@ for (const width of [320, 390]) {
             law("mock-upcoming", "모의 시행 예정 법령 안내 제목이 길어도 한 줄", "2027-01-01", "2026-12-14"),
             law("mock-in-force", "모의 시행 중 법령", "2026-01-01"),
             law("mock-recent", "모의 최근 시행 법령", "2026-12-01"),
+            law("mock-today", "모의 오늘 시행 법령", "2026-12-14"),
           ],
         },
       })
@@ -445,6 +446,7 @@ for (const width of [320, 390]) {
 
     const notice = page.locator("[data-new-legal]");
     await expect(notice).toContainText("모의 시행 예정 법령");
+    await expect(notice).toContainText("새로 추가");
     await expect(notice.getByRole("link", { name: /시행 법령 보기/ })).toHaveAttribute(
       "href",
       "/updates/legal/mock-upcoming"
@@ -456,6 +458,8 @@ for (const width of [320, 390]) {
     await tab(page, "시행 법령").click();
     const panel = page.getByRole("tabpanel");
     await expect(panel.getByText("시행 예정", { exact: true })).toHaveClass(/text-orange-700/);
+    await expect(panel.locator('a[href$="/mock-today"]').getByText("오늘 시행", { exact: true })).toBeVisible();
+    await expect(panel.locator('a[href$="/mock-upcoming"]').getByText("새로 추가", { exact: true })).toBeVisible();
     const recent = panel.locator('a[href$="/mock-recent"]');
     await expect(recent.getByText("시행 중", { exact: true })).toHaveClass(/text-\[#1B64DA\]/);
     await expect(recent.getByText("최근 시행", { exact: true })).toBeVisible();
@@ -532,3 +536,46 @@ for (const [name, path] of [
     await selected(page, "바로가기");
   });
 }
+
+test("종료된 토지거래허가 공고와 후속 공고를 구별한다", async ({page}) => {
+  await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+  await page.goto("/updates/legal");
+  const row = page.locator('a[href$="/foreign-land-permit-original-2025"]');
+  await expect(row.getByText("시행 이력", {exact: true})).toBeVisible();
+  await row.click();
+  await expect(page.getByRole("link", {name: "후속 공식 원문 보기"})).toHaveAttribute("href", "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?seq=639892");
+  await expect(page.getByRole("link", {name: "공고 원문 보기"})).toBeVisible();
+});
+
+test("홈 뉴스 및 법령 상세에서 화면·브라우저 뒤로가기로 같은 탭 복귀", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+  await openMockMemberHome(page);
+  for (const [name, category] of [["뉴스", "news"], ["시행 법령", "legal"]] as const) {
+    for (const browserBack of [true, false]) {
+      await tab(page, name).click();
+      await page.getByRole("tabpanel").locator(`a[href^="/updates/${category}/"]`).first().click();
+      await expect(page).toHaveURL(new RegExp(`/updates/${category}/[^/]+$`));
+      if (browserBack) await page.goBack();
+      else await page.getByRole("button", {name: "뒤로"}).click();
+      await expect(page).toHaveURL(/\/$/);
+      await selected(page, name);
+    }
+  }
+  // 별도의 새 홈 기록은 이전 상세 복귀 탭을 전역 저장하지 않는다.
+  await page.goto("/about");
+  await page.goto("/");
+  await selected(page, "바로가기");
+});
+
+test("법령 기관과 시행 상태 선택 후 상세 뒤로가기에도 필터를 보존한다", async ({page}) => {
+  await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+  await page.goto("/updates/legal");
+  await page.getByRole("button", {name: "시행 예정", exact: true}).click();
+  await page.getByRole("combobox", {name: "관련 기관"}).selectOption("국토교통부");
+  await expect(page.getByRole("combobox", {name: "관련 기관"})).toHaveValue("국토교통부");
+  const row = page.locator('main a[href^="/updates/legal/"]').first();
+  await row.click();
+  await page.getByRole("button", {name: "뒤로"}).click();
+  await expect(page.getByRole("button", {name: "시행 예정", exact: true})).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("combobox", {name: "관련 기관"})).toHaveValue("국토교통부");
+});
