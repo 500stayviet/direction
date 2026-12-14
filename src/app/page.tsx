@@ -5,11 +5,10 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   HomeUpdatesCarousel,
-  LEGAL_STATUS_CLASS,
   useHomeUpdates,
   useKstToday,
 } from "@/components/HomeUpdatesCarousel";
-import { getNewLegal, legalDisplayStatus, legalBadges, rememberHomeUpdateTab } from "@/lib/homeUpdates";
+import { getNewLegal, newLegalLabel, rememberHomeUpdateTab } from "@/lib/homeUpdates";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { RequireAuthModal } from "@/components/RequireAuthModal";
@@ -278,25 +277,20 @@ export default function HomePage() {
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-gray-500">
           {newLegal ? (
-            <span data-new-legal>
-              <span className="block truncate">
-                <span className="mr-1 font-bold text-gray-800">{legalBadges(newLegal, today).filter((label) => label !== "최근 시행").join(" · ")}</span>
-                <span className={`font-bold ${LEGAL_STATUS_CLASS[legalDisplayStatus(newLegal, today)]}`}>
-                  {legalDisplayStatus(newLegal, today)}
-                </span>
-                {" · "}
-                <span className="font-semibold text-gray-800">{newLegal.title}</span>
+            <Link
+              data-new-legal
+              href={`/updates/legal/${newLegal.slug}`}
+              prefetch={false}
+              onClick={onMenuClick}
+              onNavigate={() => rememberHomeUpdateTab(window.history, "legal")}
+              className="block"
+            >
+              <span className={`block font-bold ${newLegal.effectiveAt > today ? "text-orange-700" : "text-emerald-700"}`}>
+                {newLegalLabel(newLegal, today)}
               </span>
-              <Link
-                href={`/updates/legal/${newLegal.slug}`}
-                prefetch={false}
-                onClick={onMenuClick}
-                onNavigate={() => rememberHomeUpdateTab(window.history, "legal")}
-                className="-my-2 inline-block py-2 font-bold text-[#1B64DA]"
-              >
-                시행 법령 보기 ›
-              </Link>
-            </span>
+              <span className="block truncate font-semibold text-gray-800">{newLegal.title}</span>
+              <span className="block">아래 신규 법령을 참고하세요.</span>
+            </Link>
           ) : user ? (
             <>
               전화·네비는 원클릭으로.

@@ -230,6 +230,7 @@ for (const width of [320, 390, 430]) {
       await expect(row.locator("p").first()).toHaveCSS("font-weight", "800");
     }
     await expect(rows.getByText("오늘 뉴스", { exact: true })).toHaveCount(1);
+    await expect(rows.getByText("오늘 뉴스", { exact: true })).toHaveClass(/text-blue-800/);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     ).toBeLessThanOrEqual(0);
@@ -254,34 +255,34 @@ test("스와이프·세로 움직임·비로그인 보호", async ({ page }) => 
   await expect(page.getByRole("link", { name: "회원가입하고 시작하기" })).toBeVisible();
 });
 
-test("15초 자동 전환·직접 선택 후 10초 한 번·재생 제어 숨김", async ({ page }) => {
+test("7초 자동 전환·직접 선택 후 20초 한 번·재생 제어 숨김", async ({ page }) => {
   await openPausedGuestHome(page);
   await expect(page.getByRole("button", { name: /자동 넘김|재생|일시정지/ })).toHaveCount(0);
-  await advancesAt(page, 15_000, "바로가기", "뉴스");
-  await advancesAt(page, 15_000, "뉴스", "시행 법령");
+  await advancesAt(page, 7_000, "바로가기", "뉴스");
+  await advancesAt(page, 7_000, "뉴스", "시행 법령");
 
-  // 직접 선택 뒤 첫 전환만 10초, 그다음은 15초
-  await page.clock.runFor(5_000);
+  // 직접 선택 뒤 첫 전환만 20초, 그다음은 7초
+  await page.clock.runFor(3_000);
   await tab(page, "뉴스").click();
-  await advancesAt(page, 10_000, "뉴스", "시행 법령");
-  await advancesAt(page, 15_000, "시행 법령", "바로가기");
+  await advancesAt(page, 20_000, "뉴스", "시행 법령");
+  await advancesAt(page, 7_000, "시행 법령", "바로가기");
 
-  // 같은 탭을 다시 눌러도 그때부터 10초
-  await page.clock.runFor(8_000);
+  // 같은 탭을 다시 눌러도 그때부터 20초
+  await page.clock.runFor(5_000);
   await tab(page, "바로가기").click();
-  await advancesAt(page, 10_000, "바로가기", "뉴스");
+  await advancesAt(page, 20_000, "바로가기", "뉴스");
 });
 
-test("스와이프 후 10초 한 번, 이후 15초", async ({ page }) => {
+test("스와이프 후 20초 한 번, 이후 7초", async ({ page }) => {
   await openPausedGuestHome(page);
-  await page.clock.runFor(8_000);
+  await page.clock.runFor(5_000);
   await drag(page, -140, 0);
   await selected(page, "뉴스");
-  await advancesAt(page, 10_000, "뉴스", "시행 법령");
-  await advancesAt(page, 15_000, "시행 법령", "바로가기");
+  await advancesAt(page, 20_000, "뉴스", "시행 법령");
+  await advancesAt(page, 7_000, "시행 법령", "바로가기");
 });
 
-test("키보드 포커스 중에는 멈추고 벗어나면 10초", async ({ page }) => {
+test("키보드 포커스 중에는 멈추고 벗어나면 20초", async ({ page }) => {
   await openPausedGuestHome(page);
   await tab(page, "바로가기").focus();
   await page.keyboard.press("ArrowRight");
@@ -289,7 +290,7 @@ test("키보드 포커스 중에는 멈추고 벗어나면 10초", async ({ page
   await page.clock.runFor(31_000);
   await selected(page, "뉴스");
   await page.locator(":focus").blur();
-  await advancesAt(page, 10_000, "뉴스", "시행 법령");
+  await advancesAt(page, 20_000, "뉴스", "시행 법령");
 });
 
 test("모션 감소에서는 자동 넘김이 없다", async ({ page }) => {
@@ -459,7 +460,7 @@ for (const width of [320, 390, 430]) {
         json: {
           ok: true,
           items: [
-            law("mock-upcoming", "모의 시행 예정 법령 안내 제목이 길어도 한 줄", "2027-01-01", "2026-12-14"),
+            law("mock-upcoming", "모의 시행 예정 법령 안내 제목이 길어도 한 줄", "2026-12-20", "2026-12-14"),
             law("mock-in-force", "모의 시행 중 법령", "2026-01-01"),
             law("mock-recent", "모의 최근 시행 법령", "2026-12-01"),
             law("mock-today", "모의 오늘 시행 법령", "2026-12-14"),
@@ -472,11 +473,9 @@ for (const width of [320, 390, 430]) {
 
     const notice = page.locator("[data-new-legal]");
     await expect(notice).toContainText("모의 시행 예정 법령");
-    await expect(notice).toContainText("새로 추가");
-    await expect(notice.getByRole("link", { name: /시행 법령 보기/ })).toHaveAttribute(
-      "href",
-      "/updates/legal/mock-upcoming"
-    );
+    await expect(notice).toContainText("시행 예정 D-6");
+    await expect(notice).toContainText("아래 신규 법령을 참고하세요.");
+    await expect(notice).toHaveAttribute("href", "/updates/legal/mock-upcoming");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     ).toBeLessThanOrEqual(0);
@@ -486,6 +485,7 @@ for (const width of [320, 390, 430]) {
     await expect(panel.getByText("시행 예정", { exact: true })).toHaveClass(/text-orange-700/);
     await expect(panel.locator('a[href$="/mock-today"]').getByText("오늘 시행", { exact: true })).toBeVisible();
     await expect(panel.locator('a[href$="/mock-upcoming"]').getByText("새로 추가", { exact: true })).toBeVisible();
+    await expect(panel.locator('a[href$="/mock-upcoming"] [data-update-line]')).toHaveCSS("background-color", "rgb(234, 88, 12)");
     const recent = panel.locator('a[href$="/mock-recent"]');
     await expect(recent.getByText("시행 중", { exact: true })).toHaveClass(/text-\[#1B64DA\]/);
     await expect(recent.getByText("최근 시행", { exact: true })).toBeVisible();
@@ -617,12 +617,12 @@ const mockLaw = (slug: string, effectiveAt: string, addedAt?: string) => ({
 });
 
 for (const width of [320, 390, 430]) {
-  test(`홈 법령은 곧 시행 2건과 최근 시행 3건 ${width}px`, async ({ page }) => {
+  test(`홈 법령은 14일 안의 예정 2건과 최근 시행 3건 ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
     await openMockMemberHome(page);
     const items = [
-      ...["2027-01-01", "2027-02-01", "2027-03-01", "2027-04-01", "2027-05-01"].map((d, i) => mockLaw(`u${i}`, d)),
+      ...["2026-12-15", "2026-12-20", "2026-12-28", "2026-12-29", "2027-01-01"].map((d, i) => mockLaw(`u${i}`, d)),
       ...["2026-12-01", "2026-11-01", "2026-10-01", "2026-09-01"].map((d, i) => mockLaw(`p${i}`, d)),
     ];
     await page.context().route("**/api/home-updates*", (route) => route.fulfill({ json: { ok: true, items } }));
@@ -632,7 +632,7 @@ for (const width of [320, 390, 430]) {
     const rows = page.getByRole("tabpanel").locator('li a[href^="/updates/legal/"]');
     await expect(rows).toHaveCount(5);
     expect(await rows.evaluateAll((links) => links.map((a) => a.getAttribute("href")!.split("/").pop())))
-      .toEqual(["u0", "u1", "p0", "p1", "p2"]);
+      .toEqual(["u1", "u0", "p0", "p1", "p2"]);
   });
 }
 

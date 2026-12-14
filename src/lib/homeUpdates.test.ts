@@ -31,6 +31,7 @@ import {
   rememberHomeUpdateTab,
   selectHomePreview,
   selectHomeLegal,
+  newLegalLabel,
   LEGAL_PAGE_SIZE,
   afterLegalCursor,
   legalCursor,
@@ -276,14 +277,17 @@ describe("홈 뉴스·시행 법령", () => {
     assert.deepEqual(getHomeNews([recent, expired], "2026-12-14"), [recent]);
   });
 
-  it("시행일 기준 최근 30일에 오늘이 포함되고 예정 법령은 제외된다", () => {
+  it("시행일 기준 최근 3개월에 오늘이 포함되고 예정 법령은 제외된다", () => {
     const today = "2026-12-14";
-    for (const effectiveAt of ["2026-12-14", "2026-11-15"]) {
+    for (const effectiveAt of ["2026-12-14", "2026-09-14"]) {
       assert.equal(isRecentlyEffective(legal("recent", effectiveAt), today), true);
     }
-    for (const effectiveAt of ["2026-11-14", "2026-12-15"]) {
+    for (const effectiveAt of ["2026-09-13", "2026-12-15"]) {
       assert.equal(isRecentlyEffective(legal("other", effectiveAt), today), false);
     }
+    // 2월에는 31일이 없으므로 말일부터 센다
+    assert.equal(isRecentlyEffective(legal("end", "2026-02-28"), "2026-05-31"), true);
+    assert.equal(isRecentlyEffective(legal("end", "2026-02-27"), "2026-05-31"), false);
   });
 
   it("홈은 최대 5건, 같은 출처는 3건까지이며 모자라면 실제 건수다", () => {
@@ -540,30 +544,39 @@ describe("누적 법령 최적화", () => {
   });
 });
 
-describe("홈 법령 칸: 곧 시행 2 + 최근 시행 3", () => {
+describe("홈 법령 칸: 14일 안의 예정 2 + 최근 시행 3", () => {
   const template = HOME_UPDATES.find((item): item is LegalUpdate => item.category === "legal")!;
   const law = (slug: string, effectiveAt: string, addedAt?: string): LegalUpdate =>
     ({ ...template, slug, lawId: slug, effectiveAt, addedAt });
   const picked = (items: LegalUpdate[]) => selectHomeLegal("2026-12-14", items).map((item) => item.slug);
-  const upcoming = ["2026-12-20", "2027-01-01", "2027-02-01", "2027-03-01", "2027-04-01", "2027-05-01"]
+  const upcoming = ["2026-12-15", "2026-12-18", "2026-12-21", "2026-12-24", "2026-12-27", "2026-12-28"]
     .map((date, i) => law(`u${i}`, date));
   const past = ["2026-12-14", "2026-12-01", "2026-11-01", "2026-10-01", "2026-09-01", "2026-08-01"]
     .map((date, i) => law(`p${i}`, date));
 
-  it("가까운 예정 2건 다음에 오늘을 포함한 최근 시행 3건", () => {
-    assert.deepEqual(picked([...past, ...upcoming].reverse()), ["u0", "u1", "p0", "p1", "p2"]);
+  it("가까운 예정 2건과 오늘을 포함한 최근 시행 3건을 시행일 최신순으로", () => {
+    assert.deepEqual(picked([...past, ...upcoming].reverse()), ["u1", "u0", "p0", "p1", "p2"]);
+  });
+
+  it("시행 예정은 14일 뒤까지만 올린다", () => {
+    assert.deepEqual(picked([law("in", "2026-12-28"), law("out", "2026-12-29"), past[0]]), ["in", "p0"]);
   });
 
   it("한쪽이 모자라면 반대편으로 채우고, 모두 모자라면 있는 만큼", () => {
     assert.deepEqual(picked([upcoming[0], ...past]), ["u0", "p0", "p1", "p2", "p3"]);
-    assert.deepEqual(picked([...upcoming, past[0]]), ["u0", "u1", "u2", "u3", "p0"]);
-    assert.deepEqual(picked(upcoming), ["u0", "u1", "u2", "u3", "u4"]);
+    assert.deepEqual(picked([...upcoming, past[0]]), ["u3", "u2", "u1", "u0", "p0"]);
+    assert.deepEqual(picked(upcoming), ["u4", "u3", "u2", "u1", "u0"]);
     assert.deepEqual(picked(past), ["p0", "p1", "p2", "p3", "p4"]);
     assert.deepEqual(picked([upcoming[0], past[0]]), ["u0", "p0"]);
   });
 
+  it("홈 안내 윗줄은 남은 날수·오늘 시행·오늘 등록", () => {
+    const label = (date: string) => newLegalLabel(law("x", date), "2026-12-14");
+    assert.deepEqual(["2026-12-15", "2026-12-14", "2025-02-28"].map(label), ["시행 예정 D-1", "오늘부터 시행하는 법령", "오늘 새로 등록한 시행 법령"]);
+  });
+
   it("같은 날짜는 slug 순", () => {
-    assert.deepEqual(picked([law("b", "2027-01-01"), law("a", "2027-01-01")]), ["a", "b"]);
+    assert.deepEqual(picked([law("b", "2026-12-20"), law("a", "2026-12-20")]), ["a", "b"]);
   });
 
   it("오늘 안내는 칸 밖에서 한 건만 따로 싣는다", () => {

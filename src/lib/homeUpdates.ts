@@ -108,6 +108,8 @@ export const LEGAL_STATUSES: readonly LegalStatus[] = ["시행 중", "시행 예
 export const HOME_UPDATES_LIMIT = 5;
 /** 홈 법령 칸 중 시행 예정에 먼저 주는 자리 */
 const HOME_UPCOMING_LEGAL = 2;
+/** 시행 예정은 시행일이 이 일수 안으로 들어온 것만 홈에 올린다 */
+const HOME_UPCOMING_DAYS = 14;
 export const LEGAL_PAGE_SIZE = 20;
 export const NEWS_PER_DAY_LIMIT = 10;
 /** 홈 5건 안에서 한 출처의 최대 건수 */
@@ -827,9 +829,13 @@ export function newsAge(item: HomeUpdate, today: string): "today" | "yesterday" 
   return item.publishedAt === shiftDate(today, -1) ? "yesterday" : "older";
 }
 
-/** 시행일이 오늘부터 29일 전까지면 최근 시행으로 표시한다. */
+/** 시행한 지 3개월 이내면 신규: 「최근 시행」 문구와 목록 왼쪽 초록 막대에 함께 쓴다. 말일은 그 달의 말일로 맞춘다 */
 export function isRecentlyEffective(item: LegalUpdate, today: string): boolean {
-  return !!today && legalDisplayStatus(item, today) === "시행 중" && item.effectiveAt <= today && item.effectiveAt >= shiftDate(today, -29);
+  if (!today || legalDisplayStatus(item, today) !== "시행 중") return false;
+  const [year, month, day] = today.split("-").map(Number);
+  const from = new Date(Date.UTC(year, month - 4, day));
+  if (from.getUTCDate() !== day) from.setUTCDate(0);
+  return item.effectiveAt <= today && item.effectiveAt >= from.toISOString().slice(0, 10);
 }
 
 const CORE_KEYWORDS = ["공인중개", "중개사", "중개업", "전세사기", "허위매물", "임대차", "거래신고", "실거래", "토지거래"];
@@ -1003,6 +1009,12 @@ export function getNewLegal(
   return getLegal(today, "전체", items).filter(
     (item) => item.addedAt === today || item.effectiveAt === today
   );
+}
+
+/** 홈 인사말 아래 안내의 윗줄. 제목은 아랫줄에 따로 쓴다 */
+export function newLegalLabel(item: LegalUpdate, today: string): string {
+  if (item.effectiveAt > today) return `시행 예정 D-${daysBetween(today, item.effectiveAt)}`;
+  return item.effectiveAt === today ? "오늘부터 시행하는 법령" : "오늘 새로 등록한 시행 법령";
 }
 
 export function normalizeSourceUrl(value: string): string {
@@ -1309,12 +1321,15 @@ export function findUpdate(
 }
 
 /** 미리보기 5+5 및 오늘 안내 1건만 반환한다. 기존 법령을 삭제하지 않는다. */
-/** 홈 법령 칸: 곧 시행 2건(가까운 순) + 최근 시행 3건(최신순). 모자라면 반대편으로 채운다 */
+/** 홈 법령 칸: 14일 안의 시행 예정(가까운 것 2건) + 최근 시행 3건, 모자라면 반대편으로 채운다. 표시는 시행일 최신순 */
 export function selectHomeLegal(today: string, items: readonly HomeUpdate[] = HOME_UPDATES): LegalUpdate[] {
-  const upcoming = getLegal(today, "시행 예정", items);
+  const until = today ? shiftDate(today, HOME_UPCOMING_DAYS) : "";
+  const upcoming = getLegal(today, "시행 예정", items).filter((item) => !until || item.effectiveAt <= until);
   const inForce = getLegal(today, "시행 중", items);
   const recent = Math.min(inForce.length, HOME_UPDATES_LIMIT - Math.min(upcoming.length, HOME_UPCOMING_LEGAL));
-  return [...upcoming.slice(0, HOME_UPDATES_LIMIT - recent), ...inForce.slice(0, recent)];
+  // 같은 날짜는 앞에서 정한 slug 순서를 유지한다(안정 정렬)
+  return [...upcoming.slice(0, HOME_UPDATES_LIMIT - recent), ...inForce.slice(0, recent)]
+    .sort((a, b) => b.effectiveAt.localeCompare(a.effectiveAt));
 }
 
 export function selectHomePreview(items: readonly HomeUpdate[], today: string): HomeUpdate[] {

@@ -44,9 +44,9 @@ import {
   type UpdateCategory,
 } from "@/lib/homeUpdates";
 
-const AUTO_ADVANCE_MS = 15_000;
+const AUTO_ADVANCE_MS = 7_000;
 /** 탭 선택·스와이프 직후 첫 자동 전환까지의 대기 */
-const SELECTED_ADVANCE_MS = 10_000;
+const SELECTED_ADVANCE_MS = 20_000;
 const SWIPE_MIN_PX = 48;
 const TABS = [
   { key: "shortcuts", label: "바로가기" },
@@ -221,7 +221,8 @@ function UpdateRows({
       {items.map((item) => {
         const age = newsAge(item, today);
         const recentLaw = item.category === "legal" && isRecentlyEffective(item, today);
-        const line = age ? NEWS_AGE_LINE[age] : recentLaw ? "bg-[#059669]" : "bg-[#9CA3AF]";
+        const upcomingLaw = item.category === "legal" && !!today && legalDisplayStatus(item, today) === "시행 예정";
+        const line = age ? NEWS_AGE_LINE[age] : upcomingLaw ? "bg-[#EA580C]" : recentLaw ? "bg-[#059669]" : "bg-[#9CA3AF]";
         return (
           <li key={item.slug}>
             <Link
@@ -242,7 +243,7 @@ function UpdateRows({
                 <p className="text-[15px] font-extrabold leading-snug tracking-tight text-gray-950">
                   {item.title}
                   {age === "today" ? (
-                    <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-gray-100 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-gray-600">
+                    <span className="ml-1.5 inline-block whitespace-nowrap rounded bg-blue-50 px-1 py-0.5 align-middle text-[10px] font-bold text-blue-800">
                       오늘 뉴스
                     </span>
                   ) : null}
@@ -500,7 +501,7 @@ export function HomeUpdatesCarousel({
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center">
                       <svg
                         viewBox="0 0 24 24"
-                        className="h-6 w-6"
+                        className="h-8 w-8"
                         fill="none"
                         stroke="currentColor"
                         strokeWidth="1.7"
