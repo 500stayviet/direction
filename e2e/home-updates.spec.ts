@@ -382,11 +382,14 @@ for (const width of [320, 390, 430]) {
     expect(Math.abs(right.y - left.y)).toBeLessThan(2);
 
     await agency.selectOption("국토교통부");
+    // 주소가 바뀌기 전에 상태 버튼을 누르면 이전 기관 값으로 이동한다
+    await expect(page).toHaveURL(/agency=/);
     for (const [button, status] of [
       [inForceButton, "시행 중"],
       [upcomingButton, "시행 예정"],
     ] as const) {
       await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
       const expected = filterByAgency(getLegal(today, status), "국토교통부");
       await expect(rows).toHaveCount(expected.length);
       if (expected[0]) {
@@ -539,6 +542,8 @@ for (const [name, path] of [
 
 test("종료된 토지거래허가 공고와 후속 공고를 구별한다", async ({page}) => {
   await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+  // 목록·상세는 회원 전용이라 모의 로그인 뒤에 연다
+  await openMockMemberHome(page);
   await page.goto("/updates/legal");
   const row = page.locator('a[href$="/foreign-land-permit-original-2025"]');
   await expect(row.getByText("시행 이력", {exact: true})).toBeVisible();
@@ -569,12 +574,17 @@ test("홈 뉴스 및 법령 상세에서 화면·브라우저 뒤로가기로 �
 
 test("법령 기관과 시행 상태 선택 후 상세 뒤로가기에도 필터를 보존한다", async ({page}) => {
   await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+  await openMockMemberHome(page);
   await page.goto("/updates/legal");
   await page.getByRole("button", {name: "시행 예정", exact: true}).click();
+  await expect(page).toHaveURL(/status=/);
   await page.getByRole("combobox", {name: "관련 기관"}).selectOption("국토교통부");
+  await expect(page).toHaveURL(/agency=/);
   await expect(page.getByRole("combobox", {name: "관련 기관"})).toHaveValue("국토교통부");
   const row = page.locator('main a[href^="/updates/legal/"]').first();
   await row.click();
+  // 상세 도착 전의 "뒤로"는 목록 화면의 버튼이라 홈으로 나간다
+  await expect(page).toHaveURL(/\/updates\/legal\/[^/?]+$/);
   await page.getByRole("button", {name: "뒤로"}).click();
   await expect(page.getByRole("button", {name: "시행 예정", exact: true})).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("combobox", {name: "관련 기관"})).toHaveValue("국토교통부");
