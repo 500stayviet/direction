@@ -101,7 +101,8 @@ for (const width of [320, 390, 430]) {
     await expect(panel.getByText("일정 리스트")).toHaveCount(0);
     await expect(panel.getByRole("link", { name: /더보기/ })).toHaveCount(0);
     for (const link of await panel.getByRole("link").all()) {
-      await expect(link).not.toHaveCSS("box-shadow", "none");
+      await expect(link).toHaveCSS("box-shadow", "none");
+      await expect(link).toHaveClass(/bg-blue-50/);
       const box = (await link.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(64);
       expect(box.height).toBeLessThanOrEqual(68);

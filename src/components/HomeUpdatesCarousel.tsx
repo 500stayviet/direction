@@ -406,9 +406,9 @@ export function HomeUpdatesCarousel({
                     prefetch={prefetch}
                     draggable={false}
                     onClick={onLinkClick}
-                    className="flex h-[66px] w-full items-center gap-3.5 rounded-xl border border-gray-200 bg-white px-3 shadow-sm transition-[background-color,box-shadow] hover:border-blue-200 hover:bg-blue-50/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] active:bg-sky-50 active:shadow-none"
+                    className="flex h-[66px] w-full items-center gap-3.5 rounded-xl border border-blue-200 bg-blue-50 px-3 transition-colors hover:border-blue-300 hover:bg-blue-100/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3182F6] active:bg-blue-100"
                   >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#3182F6]">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#1B64DA]">
                       <svg
                         viewBox="0 0 24 24"
                         className="h-6 w-6"
@@ -425,7 +425,7 @@ export function HomeUpdatesCarousel({
                     <span className="min-w-0 flex-1 text-[17px] font-bold tracking-tight text-gray-900">
                       {menu.title}
                     </span>
-                    <span className="text-2xl text-gray-300" aria-hidden>
+                    <span className="text-2xl text-[#1B64DA]" aria-hidden>
                       ›
                     </span>
                   </Link>
