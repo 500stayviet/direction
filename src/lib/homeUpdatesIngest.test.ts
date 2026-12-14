@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import {
   LAW_NAMES,
   LAW_SEARCH_URL,
+  LAW_SERVICE_URL,
+  lawRows,
   lawSince,
   MOLIT_RSS_URL,
   parseFeedDate,
@@ -35,6 +37,10 @@ const lawBody = (name: string) => ({
     },
   },
 });
+
+const BROKER_REASON = "◇ 개정이유 개업공인중개사의 확인·설명 의무를 정비하려는 것임.";
+const reasonResponse = (reason = BROKER_REASON) =>
+  Response.json({ 법령: { 제개정이유: { 제개정이유내용: [[reason]] } } });
 
 function memoryStore(): FeedStore & { rows: Map<string, FeedRow>; success: Map<string, string> } {
   const rows = new Map<string, FeedRow>();
@@ -70,6 +76,7 @@ function mockFetch(rssBody: string, lawResponse: (name: string) => Response) {
     const url = String(input);
     urls.push(url);
     if (url === MOLIT_RSS_URL) return new Response(rssBody);
+    if (url.startsWith(`${LAW_SERVICE_URL}?`)) return reasonResponse();
     return lawResponse(new URL(url).searchParams.get("query") ?? "");
   }) as typeof fetch;
   return { fetcher, urls };
@@ -195,18 +202,69 @@ describe("홈 소식 수집", () => {
     await runAfter(13);
     assert.equal([...store.rows.values()].some((row) => row.category === "news"), true);
     await runAfter(14);
-    assert.deepEqual([...store.rows.values()].map((row) => row.category), ["legal"]);
+    assert.ok(store.rows.size > 0 && [...store.rows.values()].every((row) => row.category === "legal"));
   });
 
-  it("법령은 정확한 법령명의 공포분만 비공개 후보가 된다", () => {
-    const rows = parseLawSearch(lawBody("공인중개사법"), "공인중개사법", TODAY);
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].approved, false);
-    assert.equal(rows[0].slug, "law-999001-20261201");
+  it("법령은 정확한 법령명의 공포분만 읽고 타법개정은 뺀다", () => {
+    const versions = parseLawSearch(lawBody("공인중개사법"), "공인중개사법", TODAY);
+    assert.deepEqual(versions.map((v) => [v.mst, v.effectiveAt]), [["999001", "2026-12-01"]]);
     assert.deepEqual(parseLawSearch(lawBody("다른 법"), "공인중개사법", TODAY), []);
     assert.deepEqual(parseLawSearch(lawBody("공인중개사법"), "공인중개사법", "2026-10-31"), []);
     assert.deepEqual(parseLawSearch({ LawSearch: { totalCnt: "0" } }, "공인중개사법", TODAY), []);
     assert.throws(() => parseLawSearch({ result: "인증 실패" }, "공인중개사법", TODAY));
+    const law = lawBody("공인중개사법").LawSearch.law;
+    const search = (laws: object[]) => ({ LawSearch: { totalCnt: String(laws.length), law: laws } });
+    assert.deepEqual(parseLawSearch(search([{ ...law, 제개정구분명: "타법개정" }]), "공인중개사법", TODAY), []);
+    // 같은 공포분의 여러 시행일은 가장 이른 날 하나
+    const two = parseLawSearch(search([{ ...law, 시행일자: "20280101" }, law]), "공인중개사법", TODAY);
+    assert.deepEqual(two.map((v) => v.effectiveAt), ["2026-12-01"]);
+    assert.deepEqual(two[0].effectiveDates, ["2026-12-01", "2028-01-01"]);
+    const [row] = lawRows(two[0], BROKER_REASON, TODAY);
+    assert.match((row.payload as { appliesFrom?: string }).appliesFrom!, /2026\.12\.01, 2028\.01\.01/);
+  });
+
+  it("선별 항목은 승인 전 상태로 인용·근거와 함께 만든다", () => {
+    const [version] = parseLawSearch(lawBody("공인중개사법"), "공인중개사법", TODAY);
+    const [row] = lawRows(version, BROKER_REASON, TODAY);
+    assert.equal(row.approved, false);
+    assert.match(row.slug, /^law-999001-t[0-9a-f]{8}$/);
+    const payload = row.payload as unknown as Record<string, unknown>;
+    assert.deepEqual([payload.tier, payload.group, payload.selection], ["candidate", "중개", "auto"]);
+    assert.equal(payload.quote, "개업공인중개사의 확인·설명 의무를 정비하려는 것임.");
+    assert.deepEqual(lawRows(version, "", TODAY), []);
+    assert.deepEqual(lawRows({ ...version, lawName: "농지법" }, BROKER_REASON, TODAY), []);
+  });
+
+  it("읽은 버전은 저장한 뒤 표시해 다시 내려받지 않는다", async () => {
+    const store = memoryStore();
+    store.readSuccess = async (keys) =>
+      Object.fromEntries(keys.flatMap((key) => (store.success.has(key) ? [[key, store.success.get(key)!]] : [])));
+    store.recordLawCheckpoints = async (keys, at) => { for (const key of keys) store.success.set(key, at); };
+    const run = (now: Date) => {
+      const mock = mockFetch(rss(), (name) =>
+        name === "공인중개사법" ? Response.json(lawBody(name)) : Response.json({ LawSearch: { totalCnt: "0" } }));
+      return runHomeUpdatesIngest({ fetcher: mock.fetcher, store, lawOc: "test-oc", now })
+        .then(() => mock.urls.filter((url) => url.startsWith(LAW_SERVICE_URL)).length);
+    };
+    assert.equal(await run(NOW), 1);
+    assert.ok(store.success.has("law-mst-999001"));
+    assert.equal(await run(new Date(NOW.getTime() + 8 * 86_400_000)), 0);
+  });
+
+  it("개정 이유 조회에 실패하면 읽음·완료로 기록하지 않는다", async () => {
+    const store = memoryStore();
+    const fetcher = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === MOLIT_RSS_URL) return new Response(rss());
+      if (url.startsWith(LAW_SERVICE_URL)) return new Response("x", { status: 500 });
+      return new URL(url).searchParams.get("query") === "공인중개사법"
+        ? Response.json(lawBody("공인중개사법"))
+        : Response.json({ LawSearch: { totalCnt: "0" } });
+    }) as typeof fetch;
+    const result = await runHomeUpdatesIngest({ fetcher, store, lawOc: "test-oc", now: NOW });
+    assert.deepEqual(result.legal, { status: "partial", inserted: 0, failed: 1, reasons: { server: 1 } });
+    assert.equal(store.success.has("law-mst-999001"), false);
+    assert.equal(store.success.has("law-eflaw"), false);
   });
 
   it("재시도는 기존 행을 덮어쓰지 않고, 한 공급자의 실패는 다른 결과를 버리지 않는다", async () => {
@@ -222,7 +280,7 @@ describe("홈 소식 수집", () => {
     assert.equal(JSON.stringify(first).includes("test-oc"), false);
     assert.equal(JSON.stringify([...store.rows.values()]).includes("test-oc"), false);
     // 실패한 법령명은 한 번씩 재시도한다
-    assert.equal(urls.filter((url) => url.includes("target=eflaw")).length, LAW_NAMES.length * 2 - 1);
+    assert.equal(urls.filter((url) => url.startsWith(LAW_SEARCH_URL)).length, LAW_NAMES.length * 2 - 1);
     assert.equal(store.success.has("law-eflaw"), false);
     assert.equal(first.legalCoverage?.reduce((n, entry) => n + entry.failed, 0), LAW_NAMES.length - 1);
     assert.equal(first.legalCoverage?.reduce((n, entry) => n + entry.candidates, 0), 1);
@@ -267,6 +325,7 @@ describe("홈 소식 수집", () => {
     (async (input: string | URL | Request) => {
       const url = String(input);
       if (url === MOLIT_RSS_URL) return new Response(rss(rssItem("주택 임대차 안내", "1")));
+      if (url.startsWith(LAW_SERVICE_URL)) return reasonResponse();
       const params = new URL(url).searchParams;
       return params.get("query") === "공인중개사법"
         ? respond(Number(params.get("page")))
@@ -285,21 +344,35 @@ describe("홈 소식 수집", () => {
     assert.equal(payload.category === "legal" && payload.topic, "공인중개사법");
   });
 
-  it("중간 페이지 실패는 읽은 후보를 남기고, 다음 실행에서 복구한다", async () => {
+  it("중간 페이지가 실패하면 저장하지 않고, 다음 실행에서 시행일까지 모두 읽는다", async () => {
     const store = memoryStore();
     const broken = pagedFetch((page) =>
       page === 1 ? lawPage("공인중개사법", 1000, 100, 111) : new Response("x", { status: 500 })
     );
     const first = await runHomeUpdatesIngest({ fetcher: broken, store, lawOc: "test-oc", now: NOW });
-    assert.deepEqual(first.legal, { status: "partial", inserted: 100, failed: 1, reasons: { server: 1 } });
+    assert.deepEqual(first.legal, { status: "partial", inserted: 0, failed: 1, reasons: { server: 1 } });
     assert.equal(store.success.has("law-eflaw"), false);
 
     const good = pagedFetch((page) =>
       lawPage("공인중개사법", page * 1000, page === 1 ? 100 : 11, 111)
     );
     const second = await runHomeUpdatesIngest({ fetcher: good, store, lawOc: "test-oc", now: NOW });
-    assert.deepEqual(second.legal, { status: "ok", inserted: 11, failed: 0 });
+    assert.deepEqual(second.legal, { status: "ok", inserted: 111, failed: 0 });
     assert.equal(store.success.has("law-eflaw"), true);
+  });
+
+  it("두 페이지에 나뉜 시행일은 검색이 끝난 뒤 함께 저장한다", async () => {
+    const store = memoryStore();
+    const row = (date: string) => ({ ...lawBody("공인중개사법").LawSearch.law, 시행일자: date });
+    const page = (date: string) => Response.json({ LawSearch: { totalCnt: "2", law: [row(date)] } });
+    const broken = pagedFetch((n) => (n === 1 ? page("20261201") : new Response("x", { status: 500 })));
+    await runHomeUpdatesIngest({ fetcher: broken, store, lawOc: "test-oc", now: NOW });
+    assert.ok(![...store.rows.values()].some((entry) => entry.category === "legal"));
+    const good = pagedFetch((n) => page(n === 1 ? "20261201" : "20270601"));
+    await runHomeUpdatesIngest({ fetcher: good, store, lawOc: "test-oc", now: NOW });
+    const saved = [...store.rows.values()].filter((entry) => entry.category === "legal");
+    assert.equal(saved.length, 1);
+    assert.match((saved[0].payload as { appliesFrom?: string }).appliesFrom!, /2026\.12\.01, 2027\.06\.01/);
   });
 
   it("같은 페이지가 반복되거나 시간이 다 되면 성공으로 기록하지 않는다", async () => {
@@ -319,13 +392,13 @@ describe("홈 소식 수집", () => {
     assert.equal(store.success.has("law-eflaw"), false);
   });
 
-  it("후보는 달력 기준 2년 전 시행분부터이며 윤일은 말일로 맞춘다", () => {
+  it("후보는 달력 기준 2년 안의 공포분이며 윤일은 말일로 맞춘다", () => {
     assert.equal(lawSince(TODAY), "2024-12-14");
     assert.equal(lawSince("2028-02-29"), "2026-02-28");
     const at = (date: string) => ({
       LawSearch: {
         totalCnt: "1",
-        law: { ...lawBody("지방세법").LawSearch.law, 시행일자: date, 공포일자: "20240101" },
+        law: { ...lawBody("지방세법").LawSearch.law, 시행일자: "20260101", 공포일자: date },
       },
     });
     assert.equal(parseLawSearch(at("20241214"), "지방세법", TODAY).length, 1);
@@ -371,14 +444,16 @@ describe("등록임대 및 확정 공포 후보", () => {
       assert.ok(LAW_NAMES.includes("민간임대주택에 관한 특별법" + suffix));
     }
     assert.ok(LAW_NAMES.includes("농지법 시행규칙"));
+    assert.ok(LAW_NAMES.includes("상속세 및 증여세법 시행령"));
+    assert.equal(LAW_NAMES.length, 46);
     const name = "민간임대주택에 관한 특별법";
     const body = lawBody(name);
     const law = {...body.LawSearch.law, 시행일자: "20270309"};
-    const rows = parseLawSearch({LawSearch: {totalCnt: "2", law: [law, law]}}, name, TODAY);
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].approved, false);
-    assert.equal((rows[0].payload as {topic?: string}).topic, "등록임대주택");
-    for (const invalid of [{공포일자: ""}, {공포일자: "20261215"}, {법령구분명: "입법예고"}, {시행일자: "20280101"}]) {
+    const versions = parseLawSearch({LawSearch: {totalCnt: "2", law: [law, law]}}, name, TODAY);
+    assert.equal(versions.length, 1);
+    const [row] = lawRows(versions[0], "가. 임대보증금 보증 가입 요건 개선", TODAY);
+    assert.equal((row.payload as {topic?: string}).topic, "등록임대주택");
+    for (const invalid of [{공포일자: ""}, {공포일자: "20261215"}, {법령구분명: "입법예고"}, {시행일자: "20370101"}]) {
       assert.deepEqual(parseLawSearch({LawSearch: {totalCnt: "1", law: {...law, ...invalid}}}, name, TODAY), []);
     }
   });
@@ -394,7 +469,7 @@ describe("법령 증분 수집 및 개별 체크포인트", () => {
     assert.equal(first.legal.status, "partial");
     const good = mockFetch(rss(), law => Response.json(lawBody(law)));
     await runHomeUpdatesIngest({fetcher: good.fetcher, store, lawOc: "test", now: NOW});
-    assert.equal(good.urls.filter(url => url.includes("target=eflaw")).length, 1);
+    assert.equal(good.urls.filter(url => url.startsWith(LAW_SEARCH_URL)).length, 1);
     assert.equal(store.success.has("law-eflaw"), true);
     const tomorrow = mockFetch(rss(), () => Response.json({LawSearch: {totalCnt: "0"}}));
     await runHomeUpdatesIngest({fetcher: tomorrow.fetcher, store, lawOc: "test", now: new Date(NOW.getTime()+86_400_000)});
@@ -408,9 +483,9 @@ describe("법령 증분 수집 및 개별 체크포인트", () => {
 
 describe("법령 수집 실패 원인 코드", () => {
   const SECRET = "secret-oc-value";
-  const run = async (law: () => Response | Promise<Response>, store = memoryStore()) => {
+  const run = async (law: (url: string) => Response | Promise<Response>, store = memoryStore()) => {
     const fetcher = (async (input) =>
-      String(input) === MOLIT_RSS_URL ? new Response(rss()) : law()) as typeof fetch;
+      String(input) === MOLIT_RSS_URL ? new Response(rss()) : law(String(input))) as typeof fetch;
     return (await runHomeUpdatesIngest({ fetcher, store, lawOc: SECRET, now: NOW })).legal;
   };
 
@@ -439,7 +514,8 @@ describe("법령 수집 실패 원인 코드", () => {
 
   it("후보 저장·진척 기록 실패를 따로 세고, 저장에 실패하면 진척을 남기지 않는다", async () => {
     const ok = () => Response.json({ LawSearch: { totalCnt: "0" } });
-    const one = () => Response.json(lawBody("공인중개사법"));
+    const one = (url: string) =>
+      url.startsWith(LAW_SERVICE_URL) ? reasonResponse() : Response.json(lawBody("공인중개사법"));
     const broken = memoryStore();
     broken.insertNew = async () => { throw new Error("feed-write"); };
     broken.readSuccess = async () => ({});

@@ -255,7 +255,9 @@ function UpdateRows({
                 {item.category === "legal" ? (
                   <>
                     <p className="mt-0.5 text-[12px] font-semibold leading-snug text-gray-700">
-                      {item.article}
+                      {item.selection === "auto"
+                        ? ["자동 선별", item.group, "개정 이유 원문"].filter(Boolean).join(" · ")
+                        : item.article}
                     </p>
                     <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
                       {today ? (
@@ -818,7 +820,7 @@ export function UpdateDetail({
         <div className="mt-4">
           <DetailSection title="요약">
             {item.summary}
-            {item.category === "legal" && !sourceIsFile ? (
+            {item.category === "legal" && item.selection !== "auto" && !sourceIsFile ? (
               <span className="mt-1 block text-[12px] text-gray-500">
                 직접 정리한 요약입니다. 전문은 법령 원문에서 확인하세요.
               </span>
@@ -839,14 +841,24 @@ export function UpdateDetail({
                   {item.successorUrl ? <a href={item.successorUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#1B64DA]">후속 공식 원문 보기</a> : null}
                 </DetailSection>
               ) : null}
-              <DetailSection title="변경 내용">{item.changes}</DetailSection>
-              <DetailSection title="적용 대상">{item.appliesTo}</DetailSection>
+              {item.selection === "auto" ? (
+                <DetailSection title="개정 이유 (원문 인용 · 자동 선별)">{item.quote}</DetailSection>
+              ) : (
+                <>
+                  <DetailSection title="변경 내용">{item.changes}</DetailSection>
+                  <DetailSection title="적용 대상">{item.appliesTo}</DetailSection>
+                </>
+              )}
               <DetailSection title="실제 적용 기준일">
                 {item.appliesFrom ??
                   `시행일 ${formatUpdateDate(item.effectiveAt)} · 실제 적용 기준은 공식 원문 부칙에서 확인하세요.`}
               </DetailSection>
-              <DetailSection title="확인할 사항">{item.preparation}</DetailSection>
-              <DetailSection title="참고 조문">{item.article}</DetailSection>
+              {item.selection === "auto" ? null : (
+                <>
+                  <DetailSection title="확인할 사항">{item.preparation}</DetailSection>
+                  <DetailSection title="참고 조문">{item.article}</DetailSection>
+                </>
+              )}
               {item.officialNoticeUrl ? (
                 <DetailSection title="관련 공식 공고">
                   <a href={item.officialNoticeUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#1B64DA]">

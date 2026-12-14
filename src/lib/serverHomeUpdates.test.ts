@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { getLegalPage, getPublicHomePreview, createFeedStore } from "./serverHomeUpdates";
 import { createAdminClient } from "./supabase/admin";
-import { HOME_UPDATES, getLegal, kstDate, filterByAgency, LEGAL_PAGE_SIZE, parseLegalCursor, shiftDate, type LegalUpdate } from "./homeUpdates";
+import { HOME_UPDATES, getLegal, kstDate, filterByAgency, publicLegal, LEGAL_PAGE_SIZE, parseLegalCursor, shiftDate, type LegalUpdate } from "./homeUpdates";
 
 test("격리 PostgREST 모의: 홈 미리보기, 법령 20건 커서, 숨김·미승인·영구보존", async (t) => {
   // 테스트 프로세스에서만 사용하는 가짜 설정. 실제 DB/환경 파일에 접근하지 않는다.
@@ -10,14 +10,15 @@ test("격리 PostgREST 모의: 홈 미리보기, 법령 20건 커서, 숨김·�
   process.env.SUPABASE_SERVICE_ROLE_KEY = "mock-local-unit-test";
   const today = kstDate(new Date());
   const template = HOME_UPDATES.find((item): item is LegalUpdate => item.category === "legal")!;
-  const old = "2020-01-01";
+  const old = shiftDate(today, -400);
+  const published = shiftDate(today, -401);
   const recent = shiftDate(today, -2);
   const rows = Array.from({length: 53}, (_, i) => {
     const slug = `mock-law-${String(i).padStart(3, "0")}`;
     const effectiveAt = i === 52 ? old : recent;
     return {
-      slug, category:"legal", approved: i !== 51, published_on: old, added_on: i === 52 ? today : old,
-      payload: {...template, slug, lawId: slug, title: slug, publishedAt: old, effectiveAt, agency: "테스트기관"},
+      slug, category:"legal", approved: i !== 51, published_on: published, added_on: i === 52 ? today : old,
+      payload: {...template, slug, lawId: slug, title: slug, publishedAt: published, effectiveAt, agency: "테스트기관"},
     };
   });
   const calls: {url: URL; method: string}[] = [];
@@ -101,13 +102,16 @@ function mockLegalDb(
   });
 }
 
-const initialInForce = () => getLegal(kstDate(new Date()), "시행 중");
+const initialInForce = () => {
+  const today = kstDate(new Date());
+  return getLegal(today, "시행 중", publicLegal(today, HOME_UPDATES));
+};
 
 test("같은 법령·시행일의 중복은 기관을 골라도 건수와 목록이 같다", async (t) => {
   const template = HOME_UPDATES.find((item): item is LegalUpdate => item.category === "legal")!;
   const row = (slug: string, agency: string) => ({
-    slug, category: "legal", approved: true, published_on: "2020-01-01", added_on: "2020-01-01",
-    payload: { ...template, slug, lawId: "same-law", title: slug, publishedAt: "2020-01-01", effectiveAt: "2020-02-01", agency },
+    slug, category: "legal", approved: true, published_on: shiftDate(kstDate(new Date()), -40), added_on: shiftDate(kstDate(new Date()), -40),
+    payload: { ...template, slug, lawId: "same-law", title: slug, publishedAt: shiftDate(kstDate(new Date()), -40), effectiveAt: shiftDate(kstDate(new Date()), -30), agency },
   });
   mockLegalDb(t, [row("mock-dup-a", "첫기관"), row("mock-dup-b", "둘기관")]);
   for (const [agency, expected] of [["첫기관", 1], ["둘기관", 0]] as const) {

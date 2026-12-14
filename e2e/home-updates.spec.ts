@@ -7,6 +7,7 @@ import {
   HOME_UPDATES,
   kstDate,
   LEGAL_PAGE_SIZE,
+  publicLegal,
   retainCurrentUpdates,
 } from "../src/lib/homeUpdates";
 import { dismissHomeModalsIfShown, prepareAppPage } from "./helpers";
@@ -66,6 +67,9 @@ async function expectLegalRows(rows: Locator, total: number) {
   if (total <= LEGAL_PAGE_SIZE) await expect(rows).toHaveCount(total);
   else await expect(rows.nth(LEGAL_PAGE_SIZE - 1)).toBeAttached();
 }
+
+/** 서버가 DB 없이 공개하는 법령 */
+const published = () => publicLegal(kstDate(new Date()), HOME_UPDATES);
 
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 const selected = (page: Page, name: string) =>
@@ -300,8 +304,8 @@ test("모션 감소에서는 자동 넘김이 없다", async ({ page }) => {
 test("더보기·원문·뒤로가기와 홈 원래 탭 복귀", async ({ page }) => {
   await openMockMemberHome(page);
   const news = getNews(retainCurrentUpdates(HOME_UPDATES, kstDate(new Date())));
-  const inForce = getLegal(kstDate(new Date()), "시행 중");
-  const upcoming = getLegal(kstDate(new Date()), "시행 예정");
+  const inForce = getLegal(kstDate(new Date()), "시행 중", published());
+  const upcoming = getLegal(kstDate(new Date()), "시행 예정", published());
 
   for (const [name, category, count, sourceUrl] of [
     ["뉴스", "news", news.length, news[0]?.sourceUrl],
@@ -317,7 +321,8 @@ test("더보기·원문·뒤로가기와 홈 원래 탭 복귀", async ({ page }
       await tab(page, name).click();
       await page.getByRole("link", { name: `${name} 더보기` }).click();
       await expect(page).toHaveURL(listUrl);
-      await expect(items).toHaveCount(count);
+      if (category === "legal") await expectLegalRows(items, count);
+      else await expect(items).toHaveCount(count);
       if (sourceUrl) {
         await items.first().click();
         const source = page.getByRole("link", {
@@ -364,10 +369,19 @@ test("법령 상세: 본문 링크와 서식 PDF 링크를 구분한다", async 
   }
   await expect(page.getByText("전문은 법령 원문에서 확인하세요.")).toBeVisible();
 
-  await page.goto("/updates/legal/foreigner-home-purchase-report-form");
-  await expect(body).toHaveAttribute("href", "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339");
+  // 자동 선별형: 개정 이유 인용과 공식 버전 링크만 보여준다
+  const auto = published().find((item) => item.selection === "auto")!;
+  await page.goto(`/updates/legal/${auto.slug}`);
+  await expect(page.getByText("개정 이유 (원문 인용 · 자동 선별)")).toBeVisible();
+  await expect(page.getByText(auto.quote!.slice(0, 30))).toBeVisible();
+  await expect(page.getByText("직접 정리한 요약입니다.")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "확인할 사항" })).toHaveCount(0);
+  await expect(body).toHaveAttribute("href", auto.sourceUrl);
   await expect(form).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "토지거래허가구역 재지정 공고 보기" })).toBeVisible();
+
+  // 중개 계약과 무관한 보관 자료는 열리지 않는다
+  const archived = await page.goto("/updates/legal/foreigner-home-purchase-report-form");
+  expect(archived?.status()).toBe(404);
 });
 
 for (const width of [320, 390, 430]) {
@@ -398,7 +412,7 @@ for (const width of [320, 390, 430]) {
     ] as const) {
       await button.click();
       await expect(button).toHaveAttribute("aria-pressed", "true");
-      const expected = filterByAgency(getLegal(today, status), "국토교통부");
+      const expected = filterByAgency(getLegal(today, status, published()), "국토교통부");
       await expectLegalRows(rows, expected.length);
       await expect(page.locator("[data-legal-total]")).toHaveText(`${expected.length}건`);
       if (expected[0]) {
@@ -553,10 +567,8 @@ test("종료된 토지거래허가 공고와 후속 공고를 구별한다", asy
   await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
   // 목록·상세는 회원 전용이라 모의 로그인 뒤에 연다
   await openMockMemberHome(page);
-  await page.goto("/updates/legal");
-  const row = page.locator('a[href$="/foreign-land-permit-original-2025"]');
-  await expect(row.getByText("시행 이력", {exact: true})).toBeVisible();
-  await row.click();
+  await page.goto("/updates/legal/foreign-land-permit-original-2025");
+  await expect(page.getByText("시행 이력", {exact: true})).toBeVisible();
   await expect(page.getByRole("link", {name: "후속 공식 원문 보기"})).toHaveAttribute("href", "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?seq=639892");
   await expect(page.getByRole("link", {name: "공고 원문 보기"})).toBeVisible();
 });
@@ -693,7 +705,7 @@ test("법령 더보기: 화면이 바뀌기 전의 연속 선택도 모두 남�
   await page.goto("/updates/legal");
   const today = kstDate(new Date());
   const count = (status: "시행 중" | "시행 예정", agency: string) =>
-    filterByAgency(getLegal(today, status), agency).length;
+    filterByAgency(getLegal(today, status, published()), agency).length;
   const total = page.locator("[data-legal-total]");
   const rows = page.locator('main a[href^="/updates/legal/"]');
   const agency = page.getByRole("combobox", { name: "관련 기관" });
@@ -721,7 +733,7 @@ test("법령 더보기: 화면이 바뀌기 전의 연속 선택도 모두 남�
   await settled("시행 중", "");
 
   // 결과가 없으면 0건
-  const none = getLegalAgencies(HOME_UPDATES).find((name) => count("시행 예정", name) === 0)!;
+  const none = getLegalAgencies(published()).find((name) => count("시행 예정", name) === 0)!;
   await agency.selectOption(none);
   await upcoming.click();
   await settled("시행 예정", none);

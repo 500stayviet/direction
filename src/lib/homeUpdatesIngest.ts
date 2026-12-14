@@ -6,6 +6,9 @@
 import { createHash } from "node:crypto";
 import {
   HOME_UPDATES,
+  REVIEWED_LAW_IDS,
+  formatUpdateDate,
+  lawSince,
   isBlockedSource,
   isSimilarTitle,
   isValidDate,
@@ -20,6 +23,9 @@ import {
   type NewsUpdate,
   type UpdateCategory,
 } from "./homeUpdates";
+import { isExcludedLaw, isOwnAmendment, selectLawChanges } from "./lawSelection";
+
+export { lawSince };
 
 /** 자동 수집 허용 목록. 상업 이용 조건(명시 허용 또는 서면 허가)을 확인한 공식 피드만 추가한다 */
 export const MOLIT_RSS_URL = "https://www.molit.go.kr/dev/board/board_rss.jsp?rss_id=NEWS";
@@ -28,6 +34,7 @@ const MOLIT_SOURCE = "국토교통부";
 export const NEWS_STATUS_KEY = "molit-news";
 export const LEGAL_STATUS_KEY = "law-eflaw";
 export const LAW_SEARCH_URL = "https://www.law.go.kr/DRF/lawSearch.do";
+export const LAW_SERVICE_URL = "https://www.law.go.kr/DRF/lawService.do";
 const withSubordinates = (name: string) => [name, `${name} 시행령`, `${name} 시행규칙`];
 export const LAW_GROUPS: ReadonlyArray<{ topic: LegalTopic; names: readonly string[] }> = [
   { topic: "공인중개사법", names: withSubordinates("공인중개사법") },
@@ -52,15 +59,18 @@ export const LAW_GROUPS: ReadonlyArray<{ topic: LegalTopic; names: readonly stri
     names: ["국토의 계획 및 이용에 관한 법률", "농지법"].flatMap(withSubordinates),
   },
   { topic: "등기·권리관계", names: ["부동산등기법", "부동산등기규칙", "신탁법", "민법"] },
+  { topic: "부동산 세금", names: withSubordinates("상속세 및 증여세법") },
 ];
 export const LAW_NAMES: readonly string[] = LAW_GROUPS.flatMap((group) => group.names);
 
 const TIMEOUT_MS = 8_000;
 const MAX_BYTES = 2_000_000;
+/** 법령 본문 응답은 개정 이유와 전문을 함께 담아 크다(2026-12 확인 최대 약 5MB) */
+const MAX_LAW_BYTES = 12_000_000;
 const MAX_FEED_ITEMS = 200;
 const NEWS_WINDOW_DAYS = 7;
-const LAW_SINCE_YEARS = 2;
-const LAW_AHEAD_DAYS = 365;
+/** 시행이 여러 해 뒤로 미뤄진 최근 공포분까지 받는다 */
+const LAW_AHEAD_DAYS = 3650;
 const LAW_PAGE_SIZE = 100;
 const LAW_CONCURRENCY = 4;
 const LAW_ATTEMPTS = 2;
@@ -250,15 +260,6 @@ function lawDate(value: unknown): string | null {
   return isValidDate(date) ? date : null;
 }
 
-/** 달력 기준 2년 전 날짜. 윤일은 그 달의 말일로 맞춘다 */
-export function lawSince(today: string): string {
-  const [year, month, day] = today.split("-").map(Number);
-  const lastDay = new Date(Date.UTC(year - LAW_SINCE_YEARS, month, 0)).getUTCDate();
-  return [year - LAW_SINCE_YEARS, month, Math.min(day, lastDay)]
-    .map((part) => String(part).padStart(2, "0"))
-    .join("-");
-}
-
 function lawEntries(search: { law?: unknown }): Record<string, unknown>[] {
   return (Array.isArray(search.law) ? search.law : search.law ? [search.law] : []) as Record<
     string,
@@ -266,68 +267,95 @@ function lawEntries(search: { law?: unknown }): Record<string, unknown>[] {
   >[];
 }
 
-/**
- * 정확한 법령명의 공포된 버전만 비공개 후보로 만든다.
- * 조문·적용 대상 등은 비워 둔다 — 검토자가 채우기 전에는 approved 여도 공개되지 않는다.
- */
-export function parseLawSearch(body: unknown, lawName: string, today: string): FeedRow[] {
+/** 개정 이유를 읽어 볼 법령 버전. 같은 공포분의 여러 시행일은 가장 이른 날 하나로 본다 */
+export interface LawVersion {
+  mst: string;
+  lawName: string;
+  lawNumber: string;
+  agency: string;
+  publishedAt: string;
+  effectiveAt: string;
+  /** 같은 공포분의 시행일 전부(이른 순) */
+  effectiveDates: string[];
+}
+
+/** 정확한 법령명의 최근 2년 공포분. 타법개정과 사람이 이미 판단한 버전은 뺀다 */
+export function parseLawSearch(body: unknown, lawName: string, today: string): LawVersion[] {
   const search = (body as { LawSearch?: { law?: unknown; totalCnt?: unknown } } | null)?.LawSearch;
   if (!search || (!search.law && Number(search.totalCnt) !== 0)) throw new Error("law-format");
   const since = lawSince(today);
-  const topic = LAW_GROUPS.find((group) => group.names.includes(lawName))?.topic;
 
-  const rows = lawEntries(search).flatMap((law) => {
+  const versions = lawEntries(search).flatMap((law) => {
     if (compact(String(law["법령명한글"] ?? "")) !== compact(lawName)) return [];
-    const id = String(law["법령일련번호"] ?? "");
+    const mst = String(law["법령일련번호"] ?? "");
     const number = String(law["공포번호"] ?? "");
     const kind = String(law["법령구분명"] ?? "");
     const effectiveAt = lawDate(law["시행일자"]);
     const publishedAt = lawDate(law["공포일자"]);
-    if (!/^\d+$/.test(id) || !/^\d+$/.test(number) || !kind || !effectiveAt || !publishedAt) return [];
+    if (!/^\d+$/.test(mst) || !/^\d+$/.test(number) || !kind || !effectiveAt || !publishedAt) return [];
     // eflaw의 조회 범위와 공포·시행 순서를 응답에서도 검증한다.
     if (!/^(법률|대통령령|총리령|부령|[가-힣]+부령|대법원규칙)$/.test(kind)) return [];
-    if (publishedAt > today || publishedAt > effectiveAt || effectiveAt < since ||
+    if (publishedAt > today || publishedAt < since || publishedAt > effectiveAt ||
       effectiveAt > shiftDate(today, LAW_AHEAD_DAYS)) return [];
+    if (!isOwnAmendment(String(law["제개정구분명"] ?? "")) || REVIEWED_LAW_IDS.has(mst)) return [];
     const agency = String(law["소관부처명"] ?? "").trim();
-    const efYd = effectiveAt.replaceAll("-", "");
-    const slug = `law-${id}-${efYd}`;
-    const row: FeedRow = {
-      slug,
-      category: "legal",
-      approved: false,
-      published_on: publishedAt,
-      payload: {
-        category: "legal",
-        slug,
-        title: `${lawName} 개정 (검토 대기)`,
-        summary: "",
-        publishedAt,
-        source: "국가법령정보센터",
-        sourceUrl: `https://www.law.go.kr/lsInfoP.do?lsiSeq=${id}&efYd=${efYd}`,
-        checkedAt: today,
-        lawName,
-        lawNumber: `${kind} 제${number}호`,
-        lawId: id,
-        ...(topic ? { topic } : {}),
-        ...(agency ? { agency } : {}),
-        article: "",
-        appliesTo: "",
-        changes: "",
-        preparation: "",
-        effectiveAt,
-      },
-    };
-    // 저장소에 이미 검토해 둔 버전은 후보로 만들지 않는다
-    const known = HOME_UPDATES.some(
-      (item) => item.category === "legal" && item.lawId === id && item.effectiveAt === effectiveAt
-    );
-    return known ? [] : [row];
+    return [{ mst, lawName, lawNumber: `${kind} 제${number}호`, agency, publishedAt, effectiveAt, effectiveDates: [effectiveAt] }];
   });
-
-  return [...new Map(rows.map((row) => [row.slug, row])).values()].sort((a, b) =>
-    (b.payload as LegalUpdate).effectiveAt.localeCompare((a.payload as LegalUpdate).effectiveAt)
-  );
+  return earliestVersions(versions);
 }
+
+function earliestVersions(versions: readonly LawVersion[]): LawVersion[] {
+  const byMst = new Map<string, LawVersion>();
+  for (const version of versions) {
+    const kept = byMst.get(version.mst);
+    const effectiveDates = [...new Set([...(kept?.effectiveDates ?? []), ...version.effectiveDates])].sort();
+    byMst.set(version.mst, { ...version, effectiveAt: effectiveDates[0], effectiveDates });
+  }
+  return [...byMst.values()];
+}
+
+const splitEffectiveNote = (dates: readonly string[]) =>
+  `시행일이 나뉩니다: ${dates.map(formatUpdateDate).join(", ")}. 조문별 시행일은 원문 부칙에서 확인하세요.`;
+
+/** 선별한 항목을 승인 전 후보(candidate)·확인 대기(review)로 만든다 */
+export function lawRows(version: LawVersion, reason: string, today: string): FeedRow[] {
+  const { mst, lawName, lawNumber, agency, publishedAt, effectiveAt, effectiveDates } = version;
+  const topic = LAW_GROUPS.find((group) => group.names.includes(lawName))?.topic;
+  return selectLawChanges(lawName, reason).map((change) => {
+    const slug = `law-${mst}-t${hash(change.topicKey).slice(0, 8)}`;
+    const title = `${lawName}: ${change.heading}`;
+    const payload: LegalUpdate & { tier: string } = {
+      category: "legal",
+      slug,
+      title: title.length > 100 ? `${title.slice(0, 100)}…` : title,
+      summary: "개정 이유 원문에서 자동 선별했습니다.",
+      publishedAt,
+      source: "국가법령정보센터",
+      sourceUrl: `https://www.law.go.kr/lsInfoP.do?lsiSeq=${mst}&efYd=${effectiveAt.replaceAll("-", "")}`,
+      checkedAt: today,
+      lawName,
+      lawNumber,
+      lawId: mst,
+      ...(topic ? { topic } : {}),
+      ...(agency ? { agency } : {}),
+      article: "",
+      appliesTo: "",
+      changes: "",
+      preparation: "",
+      effectiveAt,
+      ...(effectiveDates.length > 1 ? { appliesFrom: splitEffectiveNote(effectiveDates) } : {}),
+      selection: "auto",
+      group: change.category,
+      topicKey: change.topicKey,
+      quote: change.quote,
+      tier: change.tier,
+    };
+    return { slug, category: "legal", approved: false, published_on: publishedAt, payload };
+  });
+}
+
+/** 개정 이유까지 읽은 버전의 기록 키. 다시 내려받지 않아 여러 실행에 나눠 끝낼 수 있다 */
+const lawVersionKey = (mst: string) => `law-mst-${mst}`;
 
 type Fetch = typeof fetch;
 
@@ -363,7 +391,8 @@ function lawFailure(error: unknown, deadline: number): LawFailure {
 async function download(
   fetcher: Fetch,
   url: string,
-  timeoutMs = TIMEOUT_MS
+  timeoutMs = TIMEOUT_MS,
+  maxBytes = MAX_BYTES
 ): Promise<{ bytes: ArrayBuffer; type: string }> {
   const isMolit = url === MOLIT_RSS_URL;
   const options: RequestInit = {
@@ -371,7 +400,7 @@ async function download(
     redirect: isMolit ? "manual" : "error",
     signal: AbortSignal.timeout(timeoutMs),
     // 법제처 고정 주소에만 전달한다
-    ...(url.split("?", 1)[0] === LAW_SEARCH_URL ? { headers: { Referer: LAW_REFERER } } : {}),
+    ...([LAW_SEARCH_URL, LAW_SERVICE_URL].includes(url.split("?", 1)[0]) ? { headers: { Referer: LAW_REFERER } } : {}),
   };
   let response = await fetcher(url, options);
   if (isMolit && response.status === 307) {
@@ -387,9 +416,9 @@ async function download(
     response = await fetcher(url, { ...options, headers: { Cookie: session } });
   }
   if (!response.ok) throw new ProviderFailure("provider-http", httpFailure(response.status));
-  if (Number(response.headers.get("content-length")) > MAX_BYTES) throw new ProviderFailure("provider-size", "size");
+  if (Number(response.headers.get("content-length")) > maxBytes) throw new ProviderFailure("provider-size", "size");
   const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > MAX_BYTES) throw new ProviderFailure("provider-size", "size");
+  if (bytes.byteLength > maxBytes) throw new ProviderFailure("provider-size", "size");
   return { bytes, type: response.headers.get("content-type") ?? "" };
 }
 
@@ -420,32 +449,61 @@ async function fetchLawPage(
   today: string,
   deadline: number
 ) {
+  return attempts(deadline, async (remaining) => {
+      const { bytes } = await download(fetcher, url, Math.min(TIMEOUT_MS, remaining));
+      const body = JSON.parse(new TextDecoder().decode(bytes));
+      const versions = parseLawSearch(body, lawName, today);
+      const total = Number(body.LawSearch.totalCnt);
+      if (!Number.isInteger(total) || total < 0) throw new Error("law-format");
+      const keys = lawEntries(body.LawSearch).map((law) => `${law["법령일련번호"]}-${law["시행일자"]}`);
+      return { versions, total, keys };
+  });
+}
+
+async function attempts<T>(deadline: number, run: (remaining: number) => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new ProviderFailure("law-deadline", "deadline");
     try {
-      const { bytes } = await download(fetcher, url, Math.min(TIMEOUT_MS, remaining));
-      const body = JSON.parse(new TextDecoder().decode(bytes));
-      const rows = parseLawSearch(body, lawName, today);
-      const total = Number(body.LawSearch.totalCnt);
-      if (!Number.isInteger(total) || total < 0) throw new Error("law-format");
-      const keys = lawEntries(body.LawSearch).map((law) => `${law["법령일련번호"]}-${law["시행일자"]}`);
-      return { rows, total, keys };
+      return await run(remaining);
     } catch (error) {
       if (attempt >= LAW_ATTEMPTS) throw error;
     }
   }
 }
 
-/** 마지막 페이지까지 읽는다. 중간에 실패하면 읽은 후보는 남기고 complete=false */
-async function fetchLaw(
+/** 버전 한 건의 제개정이유 원문. 없으면 빈 문자열 */
+async function fetchReason(fetcher: Fetch, oc: string, version: LawVersion, deadline: number): Promise<string> {
+  const url = new URL(LAW_SERVICE_URL);
+  url.search = new URLSearchParams({
+    target: "eflaw",
+    type: "JSON",
+    OC: oc,
+    MST: version.mst,
+    efYd: version.effectiveAt.replaceAll("-", ""),
+  }).toString();
+  return attempts(deadline, async (remaining) => {
+    const { bytes } = await download(fetcher, url.toString(), Math.min(TIMEOUT_MS, remaining), MAX_LAW_BYTES);
+    const law = (JSON.parse(new TextDecoder().decode(bytes)) as { 법령?: { 제개정이유?: { 제개정이유내용?: unknown } } })?.["법령"];
+    if (!law) throw new Error("law-format");
+    return [law["제개정이유"]?.["제개정이유내용"] ?? []]
+      .flat(Infinity)
+      .filter((line): line is string => typeof line === "string")
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  });
+}
+
+/** 마지막 페이지까지 읽는다. 중간에 실패하면 읽은 버전은 남기고 complete=false */
+async function searchLaw(
   fetcher: Fetch,
   oc: string,
   lawName: string,
   today: string,
   deadline: number,
   announcedSince?: string
-): Promise<{ rows: FeedRow[]; complete: boolean; received: number; reason?: LawFailure }> {
+): Promise<{ versions: LawVersion[]; complete: boolean; received: number; reason?: LawFailure }> {
   const url = new URL(LAW_SEARCH_URL);
   url.search = new URLSearchParams({
     target: "eflaw",
@@ -458,25 +516,58 @@ async function fetchLaw(
     ...(announcedSince ? { ancYd: `${announcedSince.replaceAll("-", "")}~${today.replaceAll("-", "")}` } : {}),
   }).toString();
 
-  const rows: FeedRow[] = [];
+  const versions: LawVersion[] = [];
   const seen = new Set<string>();
   let reason: LawFailure = "page";
   try {
     for (let page = 1; ; page++) {
       url.searchParams.set("page", String(page));
       const result = await fetchLawPage(fetcher, url.toString(), lawName, today, deadline);
-      rows.push(...result.rows);
+      versions.push(...result.versions);
       const before = seen.size;
       for (const key of result.keys) seen.add(key);
       // 빈 페이지·같은 페이지 반복은 누락이므로 완료로 보지 않는다
       if (result.total > 0 && seen.size === before) break;
-      if (seen.size >= result.total) return { rows, complete: true, received: seen.size };
+      if (seen.size >= result.total) return { versions: earliestVersions(versions), complete: true, received: seen.size };
     }
   } catch (error) {
     /* 오류 본문·요청 주소는 남기지 않는다 */
     reason = lawFailure(error, deadline);
   }
-  return { rows, complete: false, received: seen.size, reason };
+  return { versions: earliestVersions(versions), complete: false, received: seen.size, reason };
+}
+
+/** 검색한 버전 중 아직 읽지 않은 것의 개정 이유를 읽어 항목을 고른다 */
+async function fetchLaw(
+  fetcher: Fetch,
+  oc: string,
+  lawName: string,
+  today: string,
+  deadline: number,
+  store: FeedStore,
+  announcedSince?: string
+): Promise<LawResult> {
+  const found = await searchLaw(fetcher, oc, lawName, today, deadline, announcedSince);
+  const result: LawResult = {
+    rows: [], done: [], complete: found.complete, received: found.received, reason: found.reason,
+  };
+  // 검색이 끊기면 버전의 시행일이 빠졌을 수 있다. 저장한 행은 덮어쓰지 않으므로 다음 실행에서 다시 읽는다
+  if (!found.complete || isExcludedLaw(lawName) || !found.versions.length) return result;
+  let read: Record<string, string> = {};
+  try {
+    if (store.readSuccess) read = await store.readSuccess(found.versions.map((v) => lawVersionKey(v.mst)));
+  } catch { /* 기록을 못 읽으면 다시 읽는다. 저장은 slug 로 중복을 막는다 */ }
+  for (const version of found.versions) {
+    if (read[lawVersionKey(version.mst)]) continue;
+    try {
+      result.rows.push(...lawRows(version, await fetchReason(fetcher, oc, version, deadline), today));
+      result.done.push(lawVersionKey(version.mst));
+    } catch (error) {
+      result.complete = false;
+      result.reason = lawFailure(error, deadline);
+    }
+  }
+  return result;
 }
 
 /** 주제별 완료 일자를 별도로 관리해 늦은 그룹이 계속 밀리지 않도록 한다. */
@@ -487,7 +578,7 @@ const ANNOUNCEMENT_OVERLAP_DAYS = 7;
 
 type LawTask = { name: string; prior?: string; full: boolean; skip: boolean };
 type LawResult = {
-  rows: FeedRow[]; complete: boolean; received: number;
+  rows: FeedRow[]; done: string[]; complete: boolean; received: number;
   skipped?: boolean; queried?: boolean; reason?: LawFailure;
 };
 
@@ -512,7 +603,9 @@ async function lawTasks(store: FeedStore, now: Date, today: string): Promise<Law
 }
 
 /** 최초/주간 전체 조회, 그 외 공포일 증분 조회. 실패하거나 오래된 이름부터 재시도한다. */
-async function fetchLaws(fetcher: Fetch, oc: string, today: string, deadline: number, tasks: LawTask[]) {
+async function fetchLaws(
+  fetcher: Fetch, oc: string, today: string, deadline: number, tasks: LawTask[], store: FeedStore
+) {
   const results: LawResult[] = [];
   const order = tasks.map((task, index) => ({ task, index }))
     .sort((a, b) => (a.task.prior ?? "").localeCompare(b.task.prior ?? "") || a.index - b.index);
@@ -521,12 +614,12 @@ async function fetchLaws(fetcher: Fetch, oc: string, today: string, deadline: nu
     while (next < order.length) {
       const { task, index } = order[next++];
       if (task.skip) {
-        results[index] = { rows: [], complete: true, received: 0, skipped: true };
+        results[index] = { rows: [], done: [], complete: true, received: 0, skipped: true };
       } else if (Date.now() >= deadline) {
-        results[index] = { rows: [], complete: false, received: 0, reason: "deadline" };
+        results[index] = { rows: [], done: [], complete: false, received: 0, reason: "deadline" };
       } else {
         results[index] = {
-          ...await fetchLaw(fetcher, oc, task.name, today, deadline,
+          ...await fetchLaw(fetcher, oc, task.name, today, deadline, store,
             task.full ? undefined : shiftDate(task.prior!, -ANNOUNCEMENT_OVERLAP_DAYS)),
           queried: true,
         };
@@ -607,7 +700,7 @@ export async function runHomeUpdatesIngest({
     return result;
   }
   const tasks = await lawTasks(store, now, today);
-  const fetched = await fetchLaws(fetcher, lawOc, today, lawDeadline, tasks);
+  const fetched = await fetchLaws(fetcher, lawOc, today, lawDeadline, tasks, store);
   result.legalCoverage = LAW_GROUPS.map(({topic, names}) => {
     const group = names.map((name) => fetched[LAW_NAMES.indexOf(name)]);
     const complete = group.filter((entry) => entry.complete).length;
@@ -636,6 +729,11 @@ export async function runHomeUpdatesIngest({
   } catch {
     result.legal.status = "failed";
     note("store");
+  }
+  // 저장한 버전만 읽음으로 표시한다. 실패하면 다음 실행에서 다시 읽는다
+  const done = fetched.flatMap((entry) => entry.done);
+  if (result.legal.status !== "failed" && done.length && store.recordLawCheckpoints) {
+    try { await store.recordLawCheckpoints([...new Set(done)], now.toISOString()); } catch { note("checkpoint"); }
   }
   // 후보 저장 완료 후에만 개별 진척을 기록한다. 중간 실패는 다음 실행에서 재시도.
   if (result.legal.status !== "failed" && store.readSuccess) {

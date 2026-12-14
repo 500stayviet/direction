@@ -12,6 +12,8 @@ import {
   getNewLegal,
   getNews,
   HOME_UPDATES,
+  REVIEWED_LAW_IDS,
+  publicLegal,
   isFileDownloadUrl,
   isRecentlyEffective,
   isSimilarTitle,
@@ -79,12 +81,10 @@ describe("홈 뉴스·시행 법령", () => {
   });
 
   it("게시 항목은 검증된 원문 링크만 사용한다", () => {
-    assert.deepEqual(HOME_UPDATES.map((item) => item.sourceUrl).sort(), [
-      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=289169&efYd=20270309",
-      "https://www.law.go.kr/LSW/lsInfoP.do?ancNo=21798&ancYd=20260616&efYd=20261217&lsiSeq=286901",
+    // 자동 선별 초기분은 아래 별도 테스트에서 확인한다
+    assert.deepEqual(HOME_UPDATES.filter((item) => !("selection" in item)).map((item) => item.sourceUrl).sort(), [
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=271477&efYd=20250604",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=291499&efYd=20270428",
-      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=291515&efYd=20261027",
       "https://www.law.go.kr/lsInfoP.do?lsiSeq=291515&efYd=20270428",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=268183&efYd=20250604",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=279651&efYd=20260512",
@@ -92,13 +92,9 @@ describe("홈 뉴스·시행 법령", () => {
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=280211&efYd=20260210",
       "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?seq=639892",
       "https://www.eum.go.kr/web/gs/gv/gvGosiDet.jsp?mobile_yn=&seq=618957",
-      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=269477&efYd=20250604",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=266847&efYd=20250131",
-      "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=282551&efYd=20260101",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=290815&efYd=20261001",
-      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=271123&efYd=20250520",
-      "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285963&efYd=20261113",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286987&efYd=20261217",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285631&efYd=20260423",
       "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286395&efYd=20260601",
@@ -449,12 +445,49 @@ describe("법령 아침 안내와 이력", () => {
     assert.deepEqual(parseHomeUpdate(item), item);
     assert.equal(parseHomeUpdate({...item, endsAt: "2025-12-31"}), null);
   });
-  it("등록임대 시행일과 부칙을 각각 보관한다", () => {
-    const future = HOME_UPDATES.find((i) => i.slug === "registered-rental-inheritance-2027") as LegalUpdate;
-    assert.equal(legalStatus(future, "2026-12-14"), "시행 예정");
-    assert.equal(legalStatus(future, "2027-03-09"), "시행 중");
-    assert.match(future.appliesFrom!, /상속 개시분/);
-    assert.match(future.appliesFrom!, /신고·변경신고분/);
+  it("중개 계약과 무관한 보관 자료는 공개 목록에 없고, 다시 수집하지 않는다", () => {
+    for (const slug of ["foreigner-home-purchase-report-form", "jeonse-fraud-act-extension-2025", "farmland-temporary-use-2026"]) {
+      assert.ok(!HOME_UPDATES.some((item) => item.slug === slug), slug);
+    }
+    assert.ok(REVIEWED_LAW_IDS.has("283339") && REVIEWED_LAW_IDS.has("286901"));
+  });
+});
+
+describe("자동 선별 공개 기준", () => {
+  const seed = HOME_UPDATES.filter((item): item is LegalUpdate => item.category === "legal" && item.selection === "auto");
+  const auto = seed[0];
+
+  it("초기분은 인용·공식 링크가 있고 저장소 행과 같은 검증을 통과한다", () => {
+    assert.ok(seed.length >= 20);
+    for (const item of seed) {
+      assert.deepEqual(parseHomeUpdate(item), item, item.slug);
+      assert.match(item.sourceUrl, /^https:\/\/www\.law\.go\.kr\//);
+    }
+    assert.equal(parseHomeUpdate({ ...auto, quote: "" }), null);
+    for (const sourceUrl of ["https://example.com/", "https://www.law.go.kr/", `https://www.law.go.kr/lsInfoP.do?lsiSeq=1&efYd=20260101`]) {
+      assert.equal(parseHomeUpdate({ ...auto, sourceUrl }), null, sourceUrl);
+    }
+    // 수기형은 네 항목을 비워 둘 수 없다
+    assert.equal(parseHomeUpdate({ ...auto, selection: undefined }), null);
+  });
+
+  it("최근 2년 공포분만, 같은 주제는 최신 공포 1건", () => {
+    const make = (slug: string, publishedAt: string, effectiveAt: string): LegalUpdate =>
+      ({ ...auto, slug, publishedAt, effectiveAt, topicKey: "t" });
+    const items = [
+      make("old", "2024-12-13", "2025-01-01"),
+      make("first", "2025-01-01", "2025-02-01"),
+      make("latest", "2026-01-01", "2026-02-01"),
+      make("next", "2026-12-01", "2027-02-01"),
+    ];
+    assert.deepEqual(publicLegal("2026-12-14", items).map((item) => item.slug), ["next"]);
+    // 고시·공고는 공포일 제한을 받지 않는다
+    assert.equal(publicLegal("2026-12-14", [{ ...items[0], issueLabel: "공고" }]).length, 1);
+  });
+
+  it("같은 법령·시행일이라도 주제가 다르면 합치지 않는다", () => {
+    const other = { ...auto, slug: "other-topic", topicKey: "다른 주제" };
+    assert.equal(mergeHomeUpdates([auto], [other]).length, 2);
   });
 });
 

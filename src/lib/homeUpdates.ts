@@ -3,6 +3,9 @@
  * 기사 본문은 복제하지 않는다. 요약은 확인된 제목 범위를 넘기지 않는다.
  */
 
+import { LEGAL_SEED } from "./legalSeed";
+import type { LawCategory } from "./lawSelection";
+
 export type UpdateCategory = "news" | "legal";
 
 export type HomeUpdateTab = "shortcuts" | UpdateCategory;
@@ -57,6 +60,14 @@ export interface LegalUpdate extends UpdateBase {
   changes: string;
   preparation: string;
   effectiveAt: string;
+  /** 개정 이유 원문에서 규칙으로 고른 항목. article 등 수기 필드는 빈 값이다 */
+  selection?: "auto";
+  /** 개정 이유 원문 인용 */
+  quote?: string;
+  /** 같은 세부 주제를 묶는 키. 최신 공포분만 보인다 */
+  topicKey?: string;
+  /** 계약에서 영향을 받는 쪽 */
+  group?: LawCategory;
   /** 고시처럼 공포가 아닌 발령인 경우 */
   issueLabel?: "발령" | "공고";
   topic?: LegalTopic;
@@ -119,7 +130,18 @@ const LEGACY_FORM_SOURCE = {
   formUrl: "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455",
 };
 
-export const HOME_UPDATES: readonly HomeUpdate[] = [
+/** 중개 계약과 무관해 공개하지 않는 보관 자료. 원본은 지우지 않는다 */
+const ARCHIVED_SLUGS = new Set([
+  "foreigner-home-purchase-report-form",
+  "jeonse-fraud-act-extension-2025",
+  "jeonse-fraud-minimum-deposit-support",
+  "farmland-temporary-use-2026",
+  "registered-rental-inheritance-2027",
+  "registered-rental-management-audit-2026",
+  "short-term-rental-aggregate-tax-exclusion",
+]);
+
+const REVIEWED_UPDATES: readonly HomeUpdate[] = [
   {
     category: "news",
     slug: "land-transaction-permit-zone-review",
@@ -419,7 +441,7 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
   {
     category: "legal",
     slug: "registered-rental-guarantee-2025",
-    title: "등록임대 6년 유형 도입과 보증 취소 보호",
+    title: "임대사업자 사기 시 임대보증금 보증 취소 보호",
     publishedAt: "2025-01-14",
     effectiveAt: "2025-06-04",
     lawId: "268183",
@@ -427,12 +449,12 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
     lawNumber: "법률 제20550호·제20661호",
     topic: "등록임대주택",
     agency: "국토교통부",
-    article: "제2조·제6조·제43조·제49조 및 두 개정법 부칙",
-    summary: "비아파트 중심의 6년 의무임대 유형을 도입하고 보증채무 대위변제에 따른 말소 기준을 마련했습니다. 임대사업자의 사기 등의 행위로 보증 취소 피해를 입는 임차인을 보호합니다.",
-    changes: "종전 단기 등록임대 중 법정 요건을 충족한 주택에는 변경 등록 특례가 있습니다. 임차인에게 잘못이 없다면 임대사업자 사기 등의 이유로 임대보증금 보증을 취소할 수 없도록 규정합니다.",
+    article: "제49조 및 개정법 부칙",
+    summary: "임대사업자의 사기 등의 행위가 있어도 임차인에게 잘못이 없으면 보증 취소 피해를 입지 않도록 보호합니다.",
+    changes: "임차인에게 잘못이 없다면 임대사업자 사기 등의 이유로 임대보증금 보증을 취소할 수 없도록 규정합니다.",
     appliesTo: "등록임대사업자 및 임대보증금 보증에 가입한 임차인",
-    appliesFrom: "2025.6.4 시행. 기존 등록의 변경 특례는 부칙 제4조의 주택 유형과 기존 임대의무기간 개시일 기준을 확인해야 합니다. 법률 공포일은 2025.1.14이나 제49조제8항~제11항은 2025.6.4 시행입니다. 제8항은 시행 당시 가입분 및 부칙에 해당하는 해지·취소 보증에도 적용됩니다.",
-    preparation: "아파트 여부와 도시형생활주택 예외, 등록증, 기존 의무기간 개시일 및 보증 상태를 관할 지자체에 확인하세요. 임대보증금 보증서, 해지·취소 통지, 임차인의 귀책 여부와 부칙을 확인하고 보증회사에 문의하세요.",
+    appliesFrom: "2025.6.4 시행. 법률 공포일은 2025.1.14이나 제49조제8항~제11항은 2025.6.4 시행입니다. 제8항은 시행 당시 가입분 및 부칙에 해당하는 해지·취소 보증에도 적용됩니다.",
+    preparation: "임대보증금 보증서, 해지·취소 통지, 임차인의 귀책 여부와 부칙을 확인하고 보증회사에 문의하세요.",
     source: "국가법령정보센터",
     sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=268183&efYd=20250604",
     checkedAt: "2026-12-14",
@@ -637,7 +659,7 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
   {
     category: "legal",
     slug: "registered-rental-decree-deposit-and-deletion-2025",
-    title: "등록임대 부기등기 말소·보증가격·임대의무기간 기준",
+    title: "등록임대 보증 가입 주택가격과 임대의무기간 기준",
     publishedAt: "2025-06-02",
     effectiveAt: "2025-06-04",
     lawId: "271477",
@@ -645,12 +667,12 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
     lawNumber: "대통령령 제35581호",
     topic: "등록임대주택",
     agency: "국토교통부",
-    article: "제4조의2제3항·제34조제1항제4호·제39조제2항 및 부칙",
-    summary: "말소된 등록임대주택의 부기등기 정리와 단기에서 장기로 전환할 때 의무기간, 보증 가입 시 가격 평가 기준을 정비했습니다.",
-    changes: "등록이 이미 말소됐으나 부기등기가 남으면 시장·군수·구청장이 직권 또는 이해관계인의 신청으로 말소를 촉탁할 수 있습니다. 단기에서 장기로 변경하는 의무기간 개시 기준을 정하고 보증 대상 주택가격은 공시가격 또는 보증회사 기준을 우선합니다.",
-    appliesTo: "등록임대 말소, 단기에서 장기 변경, 담보권이 설정된 주택의 보증 가입 업무",
-    appliesFrom: "2025.6.4 시행. 등록 말소 여부 및 변경신고 수리일, 보증 신청 시점과 해당 조항의 요건을 확인합니다.",
-    preparation: "등록증·말소 이력·등기사항증명서·변경신고 수리일·담보권과 공시가격 및 보증회사 인정 기준을 함께 확인하세요. 감정평가는 법정 예외 요건을 확인해야 합니다.",
+    article: "제34조제1항제4호·제39조제2항 및 부칙",
+    summary: "임대보증금 보증에 가입할 때의 주택가격 평가 기준과 임대의무기간 개시 기준을 정비했습니다.",
+    changes: "단기에서 장기로 변경하는 의무기간 개시 기준을 정하고 보증 대상 주택가격은 공시가격 또는 보증회사 기준을 우선합니다.",
+    appliesTo: "단기에서 장기 변경, 담보권이 설정된 주택의 보증 가입 업무",
+    appliesFrom: "2025.6.4 시행. 변경신고 수리일, 보증 신청 시점과 해당 조항의 요건을 확인합니다.",
+    preparation: "등록증·등기사항증명서·변경신고 수리일·담보권과 공시가격 및 보증회사 인정 기준을 함께 확인하세요. 감정평가는 법정 예외 요건을 확인해야 합니다.",
     source: "국가법령정보센터",
     sourceUrl: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=271477&efYd=20250604",
     checkedAt: "2026-12-14",
@@ -698,6 +720,32 @@ export const HOME_UPDATES: readonly HomeUpdate[] = [
     checkedAt: "2026-12-14",
   },
 ];
+
+export const HOME_UPDATES: readonly HomeUpdate[] = [
+  ...REVIEWED_UPDATES.filter((item) => !ARCHIVED_SLUGS.has(item.slug)),
+  ...LEGAL_SEED,
+];
+
+/** 사람이 이미 판단한 법령 버전(법령일련번호). 보관 자료를 포함해 자동 수집에서 뺀다 */
+export const REVIEWED_LAW_IDS: ReadonlySet<string> = new Set(
+  [...REVIEWED_UPDATES, ...LEGAL_SEED].flatMap((item) => (item.category === "legal" ? [item.lawId] : []))
+);
+
+const LAW_SINCE_YEARS = 2;
+
+/** 달력 기준 2년 전 날짜. 윤일은 그 달의 말일로 맞춘다 */
+export function lawSince(today: string): string {
+  const [year, month, day] = today.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year - LAW_SINCE_YEARS, month, 0)).getUTCDate();
+  return [year - LAW_SINCE_YEARS, month, Math.min(day, lastDay)]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+}
+
+/** 최근 2년 안에 공포한 개정만 보인다. 고시·공고는 공포가 아니라 제외하지 않는다 */
+export function isCurrentLegal(item: LegalUpdate, today: string): boolean {
+  return Boolean(item.issueLabel) || item.publishedAt >= lawSince(today);
+}
 
 export function isUpdateCategory(value: string): value is UpdateCategory {
   return value === "news" || value === "legal";
@@ -976,7 +1024,7 @@ export function isSimilarTitle(a: string, b: string): boolean {
 function isSameUpdate(a: HomeUpdate, b: HomeUpdate): boolean {
   if (a.slug === b.slug) return true;
   if (a.category === "legal") {
-    return b.category === "legal" && a.lawId === b.lawId && a.effectiveAt === b.effectiveAt;
+    return b.category === "legal" && a.lawId === b.lawId && a.effectiveAt === b.effectiveAt && a.topicKey === b.topicKey;
   }
   if (b.category !== "news") return false;
   // 다른 출처의 비슷한 제목은 남긴다. 복수 출처 계산과 공식 자료 연결에 필요하다
@@ -993,7 +1041,7 @@ export function mergeHomeUpdates(
 ): HomeUpdate[] {
   const merged = [...base];
   const slugs = new Set(base.map((item) => item.slug));
-  const lawKey = (item: LegalUpdate) => JSON.stringify([item.lawId, item.effectiveAt]);
+  const lawKey = (item: LegalUpdate) => JSON.stringify([item.lawId, item.effectiveAt, item.topicKey ?? ""]);
   const laws = new Set(base.filter((item): item is LegalUpdate => item.category === "legal").map(lawKey));
   const news = base.filter((item): item is NewsUpdate => item.category === "news");
   for (const item of extra) {
@@ -1033,6 +1081,17 @@ export function isFileDownloadUrl(value: string): boolean {
   const path = new URL(value).pathname;
   return /\.(pdf|hwpx?|docx?|xlsx?|zip)$/i.test(path) ||
     (isHost(value, "go.kr") && /(fl|file)down(load)?[^/]*$|\/download[^/]*$/i.test(path));
+}
+
+/** 자동 선별 항목의 원문은 그 법령 버전의 본문 페이지여야 한다 */
+function isVersionUrl(value: string, lawId: string): boolean {
+  const url = new URL(value);
+  return (
+    (url.hostname === "www.law.go.kr" || url.hostname === "law.go.kr") &&
+    /^(\/LSW)?\/lsInfoP\.do$/.test(url.pathname) &&
+    url.searchParams.get("lsiSeq") === lawId &&
+    /^\d{8}$/.test(url.searchParams.get("efYd") ?? "")
+  );
 }
 
 /** 서식 링크는 법제처 첨부 파일 주소(flSeq 하나)만 허용한다 */
@@ -1126,10 +1185,21 @@ export function parseHomeUpdate(value: unknown): HomeUpdate | null {
       lawName: text("lawName"),
       lawNumber: text("lawNumber"),
       lawId: text("lawId"),
-      article: text("article"),
-      appliesTo: text("appliesTo"),
-      changes: text("changes"),
-      preparation: text("preparation"),
+      // 자동 선별형은 개정 이유 인용으로 대신한다. 수기형은 네 항목이 모두 있어야 한다
+      ...(raw.selection === "auto"
+        ? {
+            article: "", appliesTo: "", changes: "", preparation: "",
+            selection: "auto" as const,
+            quote: text("quote"),
+            topicKey: text("topicKey"),
+            ...(optionalText(raw, "group") as { group?: LawCategory }),
+          }
+        : {
+            article: text("article"),
+            appliesTo: text("appliesTo"),
+            changes: text("changes"),
+            preparation: text("preparation"),
+          }),
       effectiveAt: date("effectiveAt"),
       ...(raw.issueLabel === "발령" || raw.issueLabel === "공고" ? { issueLabel: raw.issueLabel } : {}),
       // 선택 필드: 없거나 형식이 다르면 항목은 두고 값만 버린다
@@ -1151,6 +1221,7 @@ export function parseHomeUpdate(value: unknown): HomeUpdate | null {
     if (item.publishedAt > item.effectiveAt ||
         (raw.endsAt !== undefined && (!item.endsAt || item.endsAt < item.effectiveAt)) ||
         (raw.supersededAt !== undefined && (!item.supersededAt || item.supersededAt <= item.effectiveAt))) return null;
+    if (item.selection === "auto" && !isVersionUrl(item.sourceUrl, item.lawId)) return null;
     item = repairLegacyFormSource(item);
   } else {
     return null;
@@ -1179,6 +1250,24 @@ export function updatesFromRows(rows: readonly unknown[]): HomeUpdate[] {
     });
     return item ? [item] : [];
   });
+}
+
+/** 공개 대상: 최근 2년 공포분 중, 같은 주제는 가장 최근 공포분 하나 */
+export function publicLegal(today: string, items: readonly HomeUpdate[]): LegalUpdate[] {
+  const current = items.filter(
+    (item): item is LegalUpdate => item.category === "legal" && isCurrentLegal(item, today)
+  );
+  return latestTopics(current);
+}
+
+function latestTopics(items: readonly LegalUpdate[]): LegalUpdate[] {
+  const latest = new Map<string, LegalUpdate>();
+  for (const item of items) {
+    const key = item.topicKey ?? item.slug;
+    const kept = latest.get(key);
+    if (!kept || item.publishedAt > kept.publishedAt) latest.set(key, item);
+  }
+  return [...latest.values()];
 }
 
 /** 법령은 가까운 시행 예정 먼저, 이어서 최근 시행순 */

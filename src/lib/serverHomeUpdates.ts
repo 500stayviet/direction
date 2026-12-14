@@ -6,10 +6,9 @@ import {
   filterByAgency,
   getLegal,
   getLegalAgencies,
-  getNewLegal,
+  publicLegal,
   selectHomePreview,
   LEGAL_PAGE_SIZE,
-  HOME_UPDATES_LIMIT,
   type LegalStatus,
   type LegalCursor,
   afterLegalCursor,
@@ -84,51 +83,20 @@ async function readHidden(admin: SupabaseClient): Promise<{ keys: string[]; reli
   }
 }
 
-/** 법령의 효력일 순서로 필요한 범위까지만 읽는다. 같은 효력일 경계는 모두 읽어 순서를 고정한다. */
-async function readLegalWindow(
-  admin: SupabaseClient, today: string, status: LegalStatus, agency: string,
-  hidden: string[], needed: number, cursor?: LegalCursor,
-): Promise<LegalUpdate[]> {
-  const base = HOME_UPDATES.filter((item): item is LegalUpdate => item.category === "legal");
-  const stored: HomeUpdate[] = [];
-  const ascending = status === "시행 예정";
-  const chunk = Math.max(10, Math.min(100, needed + 5));
-  for (let from = 0; ; from += chunk) {
-    let query = admin.from(TABLE).select(COLUMNS).eq("category", "legal").eq("approved", true);
-    query = ascending ? query.gt("payload->>effectiveAt", today) : query.lte("payload->>effectiveAt", today);
-    // 기관은 DB에서 좁히지 않는다. 중복 제거 뒤에 걸러야 전체 건수(readLegalSummary)와 같아진다.
-    if (cursor) query = ascending ? query.gte("payload->>effectiveAt", cursor.effectiveAt) : query.lte("payload->>effectiveAt", cursor.effectiveAt);
-    const { data, error } = await query.order("payload->>effectiveAt", { ascending }).order("slug")
-      .range(from, from + chunk - 1).abortSignal(timeout());
-    if (error) throw new Error("legal-window-read");
-    stored.push(...updatesFromRows(data));
-    const visible = filterByAgency(getLegal(today, status, excludeHidden(mergeHomeUpdates(base, stored), hidden)), agency).filter(item => afterLegalCursor(item, status, cursor));
-    if (data.length < chunk) return visible.slice(0, needed);
-    const last = data.at(-1)?.payload?.effectiveAt;
-    const bound = visible[needed - 1]?.effectiveAt;
-    if (bound && typeof last === "string" && (ascending ? last > bound : last < bound)) return visible.slice(0, needed);
-  }
-}
-
-/** 첫 화면에서 한 번만: 기관 목록과 조건 전체 건수. 목록과 같은 파싱·병합·숨김 규칙을 쓴다 */
-async function readLegalSummary(
-  admin: SupabaseClient, today: string, status: LegalStatus, agency: string, hidden: string[],
-): Promise<{ agencies: string[]; total: number }> {
+/** 공개 대상 법령. 주제별 최신·전체 건수·커서가 어긋나지 않게 승인분을 한 번에 읽는다 */
+async function readLegal(admin: SupabaseClient, today: string, hidden: string[]): Promise<HomeUpdate[]> {
   const stored: HomeUpdate[] = [];
   for (let from = 0; ; from += BATCH) {
+    // 고시·공고 승인분은 발령일이 오래돼도 남아야 해서 공포일로 좁히지 않는다
     const { data, error } = await admin.from(TABLE)
       .select(COLUMNS).eq("category", "legal").eq("approved", true)
       .order("slug").range(from, from + BATCH - 1).abortSignal(timeout());
-    if (error) throw new Error("legal-summary-read");
+    if (error) throw new Error("legal-read");
     stored.push(...updatesFromRows(data));
     if (data.length < BATCH) break;
   }
   const base = HOME_UPDATES.filter((item) => item.category === "legal");
-  const visible = excludeHidden(mergeHomeUpdates(base, stored), hidden);
-  return {
-    agencies: getLegalAgencies(visible),
-    total: filterByAgency(getLegal(today, status, visible), agency).length,
-  };
+  return publicLegal(today, excludeHidden(mergeHomeUpdates(base, stored), hidden));
 }
 
 export interface LegalPage {
@@ -146,7 +114,7 @@ export async function getLegalPage(status: LegalStatus, agency: string, cursor?:
   const admin = adminOrNull();
   const hidden = admin ? await readHidden(admin) : { keys: [], reliable: true };
   if (!hidden.reliable) return { items: [], nextCursor: null, agencies: [], total: null, unavailable: true };
-  const base = excludeHidden(HOME_UPDATES, hidden.keys);
+  const base = publicLegal(today, excludeHidden(HOME_UPDATES, hidden.keys));
   const end = LEGAL_PAGE_SIZE;
   const paginate = (items: LegalUpdate[]) => ({ items: items.slice(0, end), nextCursor: items.length > end ? legalCursor(items[end - 1]) : null });
   const initial = () => filterByAgency(getLegal(today, status, base), agency);
@@ -160,11 +128,13 @@ export async function getLegalPage(status: LegalStatus, agency: string, cursor?:
         total: includeAgencies ? all.length : null,
       };
     }
-    const [items, summary] = await Promise.all([
-      readLegalWindow(admin, today, status, agency, hidden.keys, end + 1, cursor),
-      includeAgencies ? readLegalSummary(admin, today, status, agency, hidden.keys) : Promise.resolve(null),
-    ]);
-    return { ...paginate(items), agencies: summary?.agencies ?? [], total: summary?.total ?? null };
+    const legal = await readLegal(admin, today, hidden.keys);
+    const all = filterByAgency(getLegal(today, status, legal), agency);
+    return {
+      ...paginate(afterCursor(all)),
+      agencies: includeAgencies ? getLegalAgencies(legal) : [],
+      total: includeAgencies ? all.length : null,
+    };
   } catch {
     return { ...paginate(afterCursor(initial())), agencies: getLegalAgencies(base), total: null, unavailable: true };
   }
@@ -173,25 +143,21 @@ export async function getLegalPage(status: LegalStatus, agency: string, cursor?:
 /** 홈에서 필요한 미리보기와 오늘 안내만 조회한다. 숨김·승인 상태는 매번 확인한다. */
 export async function getPublicHomePreview(): Promise<HomeUpdate[]> {
   const today = kstDate(new Date());
-  const initial = retainCurrentUpdates(HOME_UPDATES, today);
+  const current = retainCurrentUpdates(HOME_UPDATES, today);
+  const initial = [...current.filter((item) => item.category === "news"), ...publicLegal(today, current)];
   const admin = adminOrNull();
   if (!admin) return selectHomePreview(initial, today);
   const hidden = await readHidden(admin);
   if (!hidden.reliable) return [];
   const base = excludeHidden(initial, hidden.keys);
   try {
-    const [news, upcoming, current, newRows, effectiveRows] = await Promise.all([
+    const [news, legal] = await Promise.all([
       approvedRows(admin, "news").gte("published_on", oldestNewsDate(today)).limit(RECENT_NEWS_LIMIT).abortSignal(timeout()),
-      readLegalWindow(admin, today, "시행 예정", "", hidden.keys, HOME_UPDATES_LIMIT),
-      readLegalWindow(admin, today, "시행 중", "", hidden.keys, HOME_UPDATES_LIMIT),
-      // 오늘 공개분 및 오늘 시행분: 과거 이력 전체를 읽지 않는다.
-      approvedRows(admin, "legal").eq("added_on", today).order("slug").abortSignal(timeout()),
-      approvedRows(admin, "legal").eq("payload->>effectiveAt", today).order("slug").abortSignal(timeout()),
+      readLegal(admin, today, hidden.keys),
     ]);
-    if (news.error || newRows.error || effectiveRows.error) throw new Error("preview-read");
+    if (news.error) throw new Error("preview-read");
     const allNews = mergeHomeUpdates(base.filter(item => item.category === "news"), updatesFromRows(news.data ?? []));
-    const notices = getNewLegal(today, excludeHidden(mergeHomeUpdates(base, updatesFromRows([...(newRows.data ?? []), ...(effectiveRows.data ?? [])])), hidden.keys));
-    return selectHomePreview(excludeHidden(mergeHomeUpdates([...allNews, ...upcoming, ...current], notices.slice(0, 1)), hidden.keys), today);
+    return selectHomePreview([...allNews, ...legal], today);
   } catch {
     return selectHomePreview(base, today);
   }
@@ -279,6 +245,20 @@ export async function getPublicUpdate(
   const hidden = admin ? await readHidden(admin) : { keys: [], reliable: true };
   if (!hidden.reliable) return null;
   const database = admin;
+
+  if (category === "legal") {
+    // 목록과 같은 기준(2년·주제별 최신·숨김)을 통과한 것만 연다
+    let legal: HomeUpdate[] = publicLegal(today, excludeHidden(HOME_UPDATES, hidden.keys));
+    if (database) {
+      try {
+        legal = await readLegal(database, today, hidden.keys);
+      } catch {
+        /* 저장소 조회 실패 시 초기 자료만 */
+      }
+    }
+    const found = legal.find((entry) => entry.slug === slug);
+    return found ? { item: found, related: [] } : null;
+  }
 
   let item = HOME_UPDATES.find((entry) => entry.category === category && entry.slug === slug);
   if (!item && database) {
