@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from "react";
+import Image from "next/image";
 import Link from "next/link";
+import { HomeUpdatesCarousel } from "@/components/HomeUpdatesCarousel";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { RequireAuthModal } from "@/components/RequireAuthModal";
@@ -47,37 +49,6 @@ function useAuthUser(): User | null {
   void epoch;
   return user;
 }
-
-const menus = [
-  {
-    href: "/customers/new",
-    title: "고객 등록",
-    description: "문의 고객 바로 등록",
-    icon: "👤",
-    accent: "bg-blue-50 text-[#3182F6]",
-  },
-  {
-    href: "/properties/new",
-    title: "매물 등록",
-    description: "매물 정보 바로 등록",
-    icon: "🏢",
-    accent: "bg-violet-50 text-violet-600",
-  },
-  {
-    href: "/schedules/new",
-    title: "일정 만들기",
-    description: "매물 동선 구성",
-    icon: "🗓️",
-    accent: "bg-emerald-50 text-emerald-600",
-  },
-  {
-    href: "/navi",
-    title: "일정 리스트",
-    description: "일정 관리 · 현장 네비",
-    icon: "🧭",
-    accent: "bg-blue-50 text-[#3182F6]",
-  },
-] as const;
 
 function deadlineModalKey(userId: string) {
   return `realty_deadline_modal_${userId}_${todayISO()}`;
@@ -169,7 +140,25 @@ export default function HomePage() {
 
   return (
     <main className="flex min-h-[calc(100dvh-6.5rem)] flex-col pt-6">
-      <div className="mb-3 px-1" data-alert-anchor>
+      <div className="relative isolate mb-3 px-1" data-alert-anchor>
+        <div
+          className="pointer-events-none absolute -right-4 bottom-0 top-8 -z-10 w-[72%]"
+          style={{
+            maskImage:
+              "linear-gradient(to left, #000 40%, transparent), linear-gradient(to bottom, transparent, #000 20%, #000 55%, transparent)",
+            maskComposite: "intersect",
+          }}
+          aria-hidden
+        >
+          <Image
+            src="/home-greeting.webp"
+            alt=""
+            fill
+            priority
+            sizes="310px"
+            className="object-cover object-right"
+          />
+        </div>
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -279,34 +268,10 @@ export default function HomePage() {
         </p>
       </div>
 
-      <div className="flex flex-col gap-2.5 pb-2">
-        {menus.map((menu) => (
-          <Link
-            key={menu.href}
-            href={menu.href}
-            prefetch={Boolean(user) && !suspended}
-            onClick={onMenuClick}
-            className="flex min-h-[84px] items-center rounded-2xl border border-gray-100 bg-white px-4 py-3.5 text-left shadow-sm active:scale-[0.98] transition-all duration-150"
-          >
-            <div className="flex w-full items-center gap-3.5">
-              <div
-                className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-[24px] ${menu.accent}`}
-              >
-                {menu.icon}
-              </div>
-              <div className="min-w-0 flex-1">
-                <h2 className="text-[19px] font-bold tracking-tight text-gray-900">
-                  {menu.title}
-                </h2>
-                <p className="mt-0.5 text-[14px] text-gray-500">
-                  {menu.description}
-                </p>
-              </div>
-              <span className="text-2xl text-gray-300">›</span>
-            </div>
-          </Link>
-        ))}
-      </div>
+      <HomeUpdatesCarousel
+        prefetch={Boolean(user) && !suspended}
+        onLinkClick={onMenuClick}
+      />
 
       <AdBanner slot="home" className="mt-3" />
 

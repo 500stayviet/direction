@@ -588,7 +588,7 @@ function ScheduleCreateInner() {
 
 function ScheduleNewEntry() {
   const params = useSearchParams();
-  return params.get("customerId") || params.get("legacy") === "1" ? <ScheduleCreateInner /> : <ScheduleAgendaComposer />;
+  return params.get("customerId") || params.get("legacy") === "1" ? <ScheduleCreateInner /> : <ScheduleAgendaComposer fromHome={params.get("from") === "home"} />;
 }
 
 export default function NewSchedulePage() {

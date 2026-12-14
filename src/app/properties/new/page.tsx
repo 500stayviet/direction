@@ -191,7 +191,10 @@ export default function NewPropertyPage() {
           property={property}
           onChange={setProperty}
           onRegister={registerFromSteps}
-          onExit={() => leaveRegistration(router, "/properties")}
+          onExit={() => {
+            const fromHome = new URLSearchParams(window.location.search).get("from") === "home";
+            leaveRegistration(router, fromHome ? "/" : "/properties");
+          }}
           cancelRequestNonce={cancelNonce}
           onMethodVisibilityChange={setMethodVisible}
           saving={saving}

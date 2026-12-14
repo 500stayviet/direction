@@ -120,7 +120,10 @@ export default function NewCustomerPage() {
       {USE_STEP_REGISTRATION ? (
         <CustomerRegistrationFlow
           onSubmit={handleSubmit}
-          onExit={() => leaveRegistration(router, "/customers")}
+          onExit={() => {
+            const fromHome = new URLSearchParams(window.location.search).get("from") === "home";
+            leaveRegistration(router, fromHome ? "/" : "/customers");
+          }}
           cancelRequestNonce={cancelNonce}
           onMethodVisibilityChange={setMethodVisible}
           submitLabel="고객등록하기"

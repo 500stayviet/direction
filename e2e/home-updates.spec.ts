@@ -1,0 +1,257 @@
+import { expect, test, type Page } from "@playwright/test";
+import { dismissHomeModalsIfShown, prepareAppPage } from "./helpers";
+
+// 서비스 워커를 거친 요청은 route 가로채기를 벗어난다
+test.use({ serviceWorkers: "block" });
+
+/**
+ * 실제 계정·DB 없이 로그인 상태를 만든다.
+ * 외부(Supabase 포함) 요청과 서버 API는 모두 차단한다.
+ */
+async function openMockMemberHome(page: Page) {
+  const appPort = process.env.E2E_PORT || "3000";
+  const isExternal = (url: URL) =>
+    !["localhost", "127.0.0.1"].includes(url.hostname) || url.port !== appPort;
+  await page.context().route(
+    (url) => isExternal(url) || url.pathname.startsWith("/api/"),
+    (route) => route.abort()
+  );
+  // 연결하지 않으면 실제 서버로 나가지 않는다
+  await page.context().routeWebSocket(isExternal, () => {});
+  await prepareAppPage(page);
+  await page.addInitScript(() => {
+    const encode = (value: object) => btoa(JSON.stringify(value));
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const id = "00000000-0000-4000-8000-000000000001";
+    localStorage.setItem(
+      "realty_app_auth_v1",
+      JSON.stringify({
+        access_token: `${encode({ alg: "none" })}.${encode({ sub: id, exp })}.mock`,
+        refresh_token: "mock-refresh",
+        user: {
+          id,
+          username: "mockmember",
+          shopName: "현장동선",
+          name: "모의회원",
+          phone: "",
+          passwordHint: "",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+        savedAt: Date.now(),
+      })
+    );
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible({
+    timeout: 45_000,
+  });
+  await dismissHomeModalsIfShown(page);
+}
+
+const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
+const selected = (page: Page, name: string) =>
+  expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
+
+async function openGuestHome(page: Page) {
+  await prepareAppPage(page);
+  await page.addInitScript(() => sessionStorage.setItem("realty_home_free_notice_seen", "1"));
+  await page.goto("/");
+  // hydration 전 클릭은 무시되므로 탭이 반응할 때까지 기다린다
+  await expect(async () => {
+    await tab(page, "뉴스").click();
+    await expect(tab(page, "뉴스")).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+  }).toPass();
+  await tab(page, "바로가기").click();
+}
+
+async function drag(page: Page, dx: number, dy: number) {
+  const box = (await page.locator("[data-home-swipe]").boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + 90;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 5 });
+  await page.mouse.up();
+}
+
+for (const width of [320, 390, 430]) {
+  test(`홈 ${width}px: 탭 문구·바로가기 행·하단바`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openGuestHome(page);
+    for (const name of ["바로가기", "뉴스", "시행 법령"]) {
+      await expect(tab(page, name)).toBeVisible();
+    }
+    const panel = page.getByRole("tabpanel");
+    await expect(panel.getByRole("link")).toHaveCount(3);
+    await expect(panel.getByText("일정 리스트")).toHaveCount(0);
+    await expect(panel.getByRole("link", { name: /더보기/ })).toHaveCount(0);
+    for (const link of await panel.getByRole("link").all()) {
+      const box = (await link.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(64);
+      expect(box.height).toBeLessThanOrEqual(68);
+    }
+    await expect(page.locator("[data-bottom-tab-bar] a")).toHaveCount(5);
+    for (const name of ["뉴스", "시행 법령"]) {
+      await tab(page, name).click();
+      await expect(page.getByRole("link", { name: `${name} 더보기` })).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+test("스와이프·세로 움직임·비로그인 보호", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await openGuestHome(page);
+  await drag(page, -140, 0);
+  await selected(page, "뉴스");
+  await expect(page).toHaveURL(/\/$/);
+  await drag(page, 0, -120);
+  await selected(page, "뉴스");
+  await drag(page, 140, 0);
+  await selected(page, "바로가기");
+  await expect(page.locator("[data-home-swipe]")).toHaveCSS("touch-action", "pan-y");
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.getByRole("tabpanel").getByRole("link", { name: /고객 등록/ }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("link", { name: "회원가입하고 시작하기" })).toBeVisible();
+});
+
+test("30초 자동 전환·조작 후 재시작·일시정지", async ({ page }) => {
+  await page.clock.install();
+  await openGuestHome(page);
+  await page.clock.fastForward(25_000);
+  await selected(page, "바로가기");
+  await page.clock.fastForward(6_000);
+  await selected(page, "뉴스");
+
+  await page.clock.fastForward(20_000);
+  await tab(page, "시행 법령").click();
+  await page.clock.fastForward(25_000);
+  await selected(page, "시행 법령");
+  await page.clock.fastForward(6_000);
+  await selected(page, "바로가기");
+
+  await page.getByRole("button", { name: "자동 넘김 일시정지" }).click();
+  await page.clock.fastForward(61_000);
+  await selected(page, "바로가기");
+});
+
+test("모션 감소에서는 자동 넘김이 없다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
+  await openGuestHome(page);
+  await expect(page.getByRole("button", { name: /자동 넘김/ })).toHaveCount(0);
+  await page.clock.fastForward(61_000);
+  await selected(page, "바로가기");
+});
+
+test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page }) => {
+  await openMockMemberHome(page);
+
+  for (const [name, category, count, sourceUrl] of [
+    ["뉴스", "news", 4, "https://www.yna.co.kr/view/AKR20261214021600003"],
+    ["시행 법령", "legal", 1, "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339"],
+  ] as const) {
+    const listUrl = new RegExp(`/updates/${category}$`);
+    const items = page.locator(`main a[href^="/updates/${category}/"]`);
+    for (const useBrowser of [true, false]) {
+      const back = async () => {
+        if (useBrowser) await page.goBack();
+        else await page.getByRole("button", { name: "뒤로" }).click();
+      };
+      await tab(page, name).click();
+      await page.getByRole("link", { name: `${name} 더보기` }).click();
+      await expect(page).toHaveURL(listUrl);
+      await expect(items).toHaveCount(count);
+      await items.first().click();
+      const source = page.getByRole("link", { name: /원문 보기/ });
+      await expect(source).toHaveAttribute("href", sourceUrl);
+      await expect(source).toHaveAttribute("target", "_blank");
+      await back();
+      await expect(page).toHaveURL(listUrl);
+      await back();
+      await expect(page).toHaveURL(/\/$/);
+      await selected(page, "바로가기");
+    }
+  }
+
+  await page.goto("/updates/legal");
+  await page.getByRole("button", { name: "시행 예정", exact: true }).click();
+  await expect(page.getByText("확인된 소식이 아직 없어요")).toBeVisible();
+  for (const path of ["/updates/other", "/updates/news/none"]) {
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(404);
+  }
+});
+
+test("홈 바로가기: 내부 단계와 브라우저 뒤로가기", async ({ page }) => {
+  await openMockMemberHome(page);
+  const panel = page.getByRole("tabpanel");
+  const direct = page.getByRole("button", { name: "직접 입력", exact: true });
+  const expectHome = async () => {
+    await expect(page).toHaveURL(/\/$/);
+    await selected(page, "바로가기");
+  };
+
+  for (const [name, url] of [
+    [/고객 등록/, /\/customers\/new\?from=home$/],
+    [/매물 등록/, /\/properties\/new\?from=home$/],
+  ] as const) {
+    await panel.getByRole("link", { name }).click();
+    await expect(page).toHaveURL(url);
+    // 화면의 취소와 브라우저 뒤로가기 모두 입력 방법 선택으로 먼저 돌아온다
+    await direct.click();
+    await page.getByTestId("registration-cancel").click();
+    await expect(direct).toBeVisible();
+    await direct.click();
+    await expect(direct).toHaveCount(0);
+    await page.goBack();
+    await expect(direct).toBeVisible();
+    await expect(page).toHaveURL(url);
+    await page.goBack();
+    await expectHome();
+  }
+
+  const schedule = panel.getByRole("link", { name: /일정 만들기/ });
+  const other = page.getByRole("button", { name: "6. 기타일정" });
+  const back = page.getByRole("button", { name: "뒤로" });
+  for (const useBrowser of [true, false]) {
+    const goBack = async () => {
+      if (useBrowser) await page.goBack();
+      else await back.click();
+    };
+    await schedule.click();
+    await expect(page).toHaveURL(/\/schedules\/new\?from=home$/);
+    await direct.click();
+    await other.click();
+    await expect(page.getByLabel("일정명")).toBeVisible();
+    await goBack();
+    await expect(other).toBeVisible();
+    await goBack();
+    await expect(direct).toBeVisible();
+    await goBack();
+    await expectHome();
+  }
+
+  // 홈 외 진입의 뒤로가기는 기존대로 일정 목록
+  await page.goto("/schedules/new");
+  await back.click();
+  await expect(page).toHaveURL(/\/navi$/);
+});
+
+for (const [name, path] of [
+  ["고객 등록", "/customers/new"],
+  ["매물 등록", "/properties/new"],
+] as const) {
+  test(`홈 바로가기: ${name} 첫 화면의 화면 뒤로가기는 홈`, async ({ page }) => {
+    await openMockMemberHome(page);
+    await page.getByRole("tabpanel").getByRole("link", { name }).click();
+    await expect(page).toHaveURL(new RegExp(`${path}\\?from=home$`));
+    await page.getByRole("button", { name: "뒤로" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await selected(page, "바로가기");
+  });
+}

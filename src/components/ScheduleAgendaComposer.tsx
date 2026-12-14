@@ -42,7 +42,7 @@ function AgendaMicMeter({enabled}:{enabled:boolean}){
  </div>;
 }
 
-export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}: {existing?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void}) {
+export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,fromHome=false}: {existing?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void;fromHome?:boolean}) {
  const router=useRouter();
  const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
  const customers=useHiddenFiltered(rawCustomers,"customers",peekCurrentUser()?.id);
@@ -76,7 +76,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false}
  const [advanced,setAdvanced]=useState(false);
  const {mode,navigate:setMode,back,finish}=useScheduleRegistrationNavigation({
   editing:Boolean(existing),
-  onReturn:()=>{if(existing&&onCancel)onCancel();else if(existing)router.back();else router.replace("/navi");},
+  onReturn:()=>{if(existing&&onCancel)onCancel();else if(existing)router.back();else if(!fromHome)router.replace("/navi");else if(window.history.length>1)router.back();else router.replace("/");},
   onStepBack:()=>{voiceSession.leave();if(mode==="chat"){resetChatState(true);}else{abortAi();}setError("");setConflicts(null);setDirectPicker(false);setCustomerPicker(false);},
  });
  // 브라우저 앞으로가기로 대화 단계가 복원되는 경우에도 세션을 다시 연결한다.
