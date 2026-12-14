@@ -1,3 +1,29 @@
+# PLAN — 2026-12-14 홈 로고 초안과 바로가기 버튼 (구현·로컬 검수 완료)
+
+## ① 작업 개요
+- 승인한 파란 건물 도형 초안을 홈 헤더에만 적용한다.
+- 바로가기 3개를 채도를 낮춘 파랑 단색과 흰색 제목·아이콘·화살표로 바꾼다.
+
+## ② 대상 파일
+- 수정: `src/app/page.tsx`, `src/components/HomeUpdatesCarousel.tsx`, `e2e/home-updates.spec.ts`.
+- 신규: `public/home-logo-draft.webp`(Codex 자산 준비).
+- 직접 호출부: `src/app/page.tsx`의 홈 헤더와 비로그인 모달은 각각 `BrandIcon`을 사용한다. 홈의 바로가기 내비게이션은 `HomeUpdatesCarousel`이 렌더링한다. 구현 전 Next 로컬 가이드의 Image·Link를 확인한다.
+
+## ③ 변경 내용
+1. `src/app/page.tsx`: 투명 자산 `/home-logo-draft.webp`를 기존 상단 마크 자리에 32×32로 적용한다. 옆 현장동선 텍스트가 있어 이미지는 빈 alt를 사용한다. 이 헤더에 한정된 단일 상수를 끄면 기존 `BrandIcon`을 렌더링하도록 하고, 원래 자산과 공용 컴포넌트를 보존한다. 초안의 선행 상표 검토는 아직 하지 않았으므로 사용 범위를 홈으로 한정한다.
+2. `src/components/HomeUpdatesCarousel.tsx`: 3개 바로가기만 채도를 낮춘 단색 `#3069B1`로 바꾸고 텍스트, 기존 아이콘과 우측 화살표는 흰색으로 표시한다. 전체 행 터치 영역 높이는 60px, 그림자 없이 구현한다. 포커스 표시와 눌림 피드백 및 세 버튼 간격은 유지한다.
+3. `e2e/home-updates.spec.ts`: 좁은 화면에서 60px 전체 행, 버튼 색·흰색 글자와 아이콘, 초안 이미지 로딩을 확인하도록 기존 테스트를 갱신한다.
+
+## ④ 변경 금지
+- 파비콘, PWA 아이콘, 설치 화면, 로그인·비로그인 모달, 뉴스와 시행 법령 카드, 자동 넘김, 데이터·API·환경·DB와 별도로 작성 중인 계획은 그대로 둔다.
+
+## ⑤ 검증과 반영
+- 변경 파일 lint, 프로덕션 build·TypeScript, 320/390/430px 홈 Chromium 테스트 및 git diff 검사. 검수 후 이 작업만 커밋·푸시하고 기존 미추적 파일과 PLAN의 별도 사용자 편집은 포함하지 않는다.
+
+검수 결과: 변경 파일 lint, 프로덕션 빌드·TypeScript, 홈 Chromium E2E 14건 및 diff check 통과. 기존 로고 복구는 HOME_LOGO_DRAFT_ENABLED=false 설정 후 재배포. 근거: `docs/WORK_REPORTS/2026-12-14-home-logo-draft.md`.
+
+---
+
 # PLAN — 2026-12-14 홈 뉴스·법령 수집과 신규 시행 안내 (구현·로컬 검수 완료 / 운영 수집 설정 대기)
 
 ## ① 작업 개요

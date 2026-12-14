@@ -63,6 +63,9 @@ function deadlineModalKey(userId: string) {
 /** 이 브라우저 탭 세션에서 비로그인 안내를 확인했는지 (영구 숨김 키는 더 이상 쓰지 않는다) */
 const FREE_NOTICE_SEEN_KEY = "realty_home_free_notice_seen";
 
+/** 홈 헤더 전용 로고 초안. false 면 기존 BrandIcon 으로 복구 (선행 상표 검토 전) */
+const HOME_LOGO_DRAFT_ENABLED = true;
+
 export default function HomePage() {
   const user = useAuthUser();
   const { suspended, blockOrExplain } = useAccountSuspended();
@@ -172,9 +175,21 @@ export default function HomePage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl shadow-sm">
-                <BrandIcon size={32} />
-              </span>
+              {HOME_LOGO_DRAFT_ENABLED ? (
+                <Image
+                  src="/home-logo-draft.webp"
+                  alt=""
+                  width={32}
+                  height={32}
+                  loading="eager"
+                  className="h-8 w-8 object-contain"
+                  data-home-logo
+                />
+              ) : (
+                <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl shadow-sm">
+                  <BrandIcon size={32} />
+                </span>
+              )}
               <p className="text-[13px] font-bold tracking-tight text-[#3182F6]">
                 현장동선
               </p>

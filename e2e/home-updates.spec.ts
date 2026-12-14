@@ -100,12 +100,32 @@ for (const width of [320, 390, 430]) {
     await expect(panel.getByRole("link")).toHaveCount(3);
     await expect(panel.getByText("일정 리스트")).toHaveCount(0);
     await expect(panel.getByRole("link", { name: /더보기/ })).toHaveCount(0);
+    // 홈 헤더의 로고 초안이 깨지지 않고 32px 로 실제 로딩된다
+    const logo = page.locator("img[data-home-logo]");
+    await expect(logo).toHaveAttribute("src", /home-logo-draft\.webp/);
+    await expect(logo).toHaveAttribute("alt", "");
+    await expect(logo).toHaveCSS("width", "32px");
+    await expect(logo).toHaveCSS("height", "32px");
+    await expect
+      .poll(() =>
+        logo.evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0))
+      )
+      .toBeGreaterThan(0);
+    const white = "rgb(255, 255, 255)";
+    const panelWidth = (await panel.boundingBox())!.width;
     for (const link of await panel.getByRole("link").all()) {
       await expect(link).toHaveCSS("box-shadow", "none");
-      await expect(link).toHaveClass(/bg-blue-50/);
+      await expect(link).toHaveCSS("background-color", "rgb(48, 105, 177)");
+      // 제목·화살표·아이콘
+      for (const part of await link.locator(":scope > span, svg").all()) {
+        await expect(part).toHaveCSS("color", white);
+      }
+      await expect(link.locator("svg")).toBeVisible();
+      await expect(link.locator("svg")).toHaveCSS("stroke", white);
       const box = (await link.boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(64);
-      expect(box.height).toBeLessThanOrEqual(68);
+      expect(box.height).toBe(60);
+      // 좌우 여백(px-1)을 뺀 전체 행이 터치 영역
+      expect(box.width).toBeGreaterThanOrEqual(panelWidth - 9);
     }
     await expect(page.locator("[data-bottom-tab-bar] a")).toHaveCount(5);
     for (const [name, category] of [
