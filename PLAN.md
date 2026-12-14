@@ -50,6 +50,31 @@
 
 세부 구현·검증·제약은 `docs/WORK_REPORTS/2026-12-14-home-updates-optimization.md` 참조. main 반영 자체를 실 API/화면/운영 검증 완료로 해석하지 않는다.
 
+
+### [D-1] PC 환경에서 실제 API·브라우저 검증 재개 및 오류 진단 (다음 실행 작업)
+
+**목표:** 6cca353에 반영된 기능은 보존하고, Codex/Claude의 원격 실행환경 제한 때문에 미검증된 부분을 실제 사용자 PC에서 검증한다. PC에 기존 법제처 인증이 이미 설정되어 있으므로 새 API 신청이나 키 재발급부터 하지 않는다.
+
+#### 1. PC 연결 및 안전한 실행 전제
+- Claude Desktop/Code의 실제 사용자 PC 프로젝트 폴더를 연결하고, 프로젝트 루트에서 `git status --short --branch`, `git fetch origin main`, `git log -1 --oneline origin/main` 및 현재 HEAD를 확인. 6cca353 및 본 계획 갱신 커밋을 포함하는지 확인한다. 기존 로컬 미커밋 변경이 있으면 강제 reset/checkout/덮어쓰기 없이 별도 깨끗한 검증 사본을 사용한다.
+- 원격 작업공간에서는 Codex 관련 54건/전체 1,649건 통과, Claude 별도 사본 관련 53건 통과 보고. Claude의 53건은 전체 및 추가 PostgREST 모의 1건의 재검증으로 간주하지 않는다. 양쪽 모두 실제 API/브라우저 미검증. Claude 쪽은 법제처 도메인 403과 npm/Playwright 다운로드 차단을 보고했고, Codex 쪽은 인증 미설정·Chromium 실행파일 부재 및 다운로드 ECONNRESET이었다. Chrome for Testing이 있다는 사실만으로 해당 Playwright 버전과 호환되거나 E2E 성공한 것으로 보지 않는다. 403만으로 인증 실패/방화벽 차단 중 어느 것인지 단정하지 않는다.
+- 기존 PC에서 승인된 런타임/환경 주입 방법으로 `LAW_API_OC` 사용 가능 여부만 확인(값 출력 금지). 비밀 파일(.env*) 직접 열람·수정·복사 금지, 운영 DB 크론 직접 호출 금지. E2E는 인증/DB가 격리된 사본에서 실행(운영 .env.local 자동 로드 금지); 실제 API 조회는 읽기 전용, 후보는 메모리/격리 저장으로 확인. 이미 설정된 인증이 런타임에서 제공되지 않으면 원인을 보고하고 사용자에게 적절한 안전한 연결 방법 요청.
+
+#### 2. 막힌 원인 확인 및 실제 검증 (읽기 전용)
+- PC에서 Node/npm 및 lockfile 호환성, 의존성 설치 상태 확인. 필요할 때 lockfile 기반 `npm ci` 실행(기존 미커밋 및 운영 환경 보존). `npm run test:unit`, `npm run lint`, `npm run build`, `git diff --check`. Chromium은 프로젝트 Playwright 버전에 맞게 `npx playwright install chromium`, 격리 환경에서 `npx playwright test e2e/home-updates.spec.ts` 실행. 설치가 막히면 공식 다운로드 서버에 대한 DNS/TLS/프록시/방화벽/회사 보안 정책 및 기존 실행파일 호환성 확인; 검증된 설치 경로만 사용하고 보안 설정을 임의로 해제하지 않는다. `uv_interface_addresses` 발생 시 PC에서 재현하는지 확인하고 필요한 경우 격리 서버의 명시적 localhost 바인딩을 시험.
+- 법제처 실제 읽기 전용 조회는 기존 `src/lib/homeUpdatesIngest.ts`의 `LAW_SEARCH_URL`, `LAW_NAMES`, `lawSince`, `eflaw`, 페이지·기간·Referer(`https://dongseon.com/`) 조건과 공식 가이드로 동일하게 검증한다. 43개 법령 / 전수·공포일 증분·주간 대조 / 응답HTTP 상태·totalCnt·페이지·시간·실패 이름 및 원인 집계; 실인증 응답 결과와 모의 체크포인트/저장 실패 테스트를 구분. 정상 데이터라도 자동 승인하지 않음. 이미 승인된 기존 법령 영구 보존.
+- 홈 응답 실제 측정(미리보기 자료 수·바이트·지연, 20건 페이지 탐색, 상세/원문 링크, 기존 탭·기관·스크롤 복귀, 320/390/430px 화면, 뉴스만 정리). 실제 PC에서도 재현되지 않으면 원격 환경 문제로 구분하며 화면·실API 통과는 직접 확인한 경우에만 기록한다.
+
+#### 3. 추가 개선 — 진단 정보와 설정 안내 (PC 2단계 확인 후 구현, 별도 코드 승인 범위)
+- `src/lib/homeUpdatesIngest.ts`: `download`/ `fetchLawPage`/ `fetchLaw`/ `fetchLaws`/ `runHomeUpdatesIngest`의 실패 원인을 구조화된 안전 코드로 구분. 인증 미설정, HTTP 401·403(서버/프록시의 거부 가능성 구분 불가 시 단정 금지), 429 제한, 5xx, 네트워크/TLS, 시간초과·40초 전체 deadline, 비정상 JSON 또는 응답 형식, 반복/누락 페이지, 후보 저장 및 체크포인트 기록 실패. 기존 수집 정책·성공 판정·재시도·중복·저장 순서·승인 보호 변경 금지. 성공·부분 성공·미조회/실패 건수는 종전과 호환되는 형태로 유지.
+- `src/app/api/cron/home-updates/route.ts`: 기존 인증·기능 OFF 게이트·응답 구조 유지하고 위 진단 분류와 건수만 제한적으로 기록/응답. OC/API 키, 크론 인증, 전체 요청 URL, 원본 오류 본문/스택/개인정보는 절대 출력하지 않는다. 운영 설정 확인 및 변경은 별도 요청. 운영 DB 수집 경로 실호출 금지.
+- `src/lib/homeUpdatesIngest.test.ts` 및 필요 시 기존 `src/lib/serverHomeUpdates.test.ts`: 각 오류 분류와 부분 실패/재시도/저장 전 체크포인트 금지·법령 영구보존·뉴스 전용 삭제·비밀값 비노출 회귀 확인. 인증 실패/네트워크/시간초과가 구분되는 모의 테스트를 추가하고 전수 단위/lint/build/diff check.
+- Claude 보고로 `LAW_API_OC`의 `.env.example` 안내 누락이 제기됐다. Codex는 비밀파일 접근 금지 규칙으로 직접 내용 열람하지 않았으므로 확정 아님. 실제 인증 설정은 변경하거나 추가 발급하지 말고, 우선 일반 문서(`README.md` 또는 기존 `docs/WORK_REPORTS/2026-12-14-home-updates-optimization.md`)에 변수명·용도·기존 인증 재사용·설정 확인 방법만 기재한다. 예시 전용 `.env.example`의 placeholder 추가는 사용자가 예외를 명시 승인한 때에만(실제 값 금지).
+- 위 진단 코드/문서 수정은 원인 확인 이후 사용자 승인된 단계만 진행. 브라우저 미설치 자체를 고치기 위해 뉴스/법령 화면 코드나 운영 DB·키·예약 설정을 임의 수정하지 않는다.
+
+#### 4. 완료 보고 및 다음 승인
+- PC에서 확인한 환경, 실제 인증·43개 법령 조회 수와 시간, 증분/전수/재시도, Chromium 25건 결과, 홈 응답 실측, 남은 미검증 및 원인/해결책을 `docs/WORK_REPORTS/`에 기록한다. 사용자 PC의 미커밋 상태·[A]·[B]·[C]·뉴스 기존 14일 정책·법령 자동삭제 제외를 보존. 실제 제출, 운영 적용, 코드 커밋/푸시는 별도 승인을 기다린다. **완료 검증은 Codex가 맡는다.**
+
 ---
 
 # PLAN — 2026-12-14 시행 법령 확대와 기관 필터 (구현·로컬 검증 완료)
