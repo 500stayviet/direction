@@ -193,6 +193,8 @@ for (const width of [320, 390, 430]) {
     await tab(page, "뉴스").click();
     const rows = page.getByRole("tabpanel").locator('a[href^="/updates/news/"]');
     await expect(rows).toHaveCount(5);
+    await expect(rows.nth(0)).toHaveAttribute("href", "/updates/news/today");
+    await expect(rows.nth(1)).toHaveAttribute("href", "/updates/news/yesterday");
     await expect(rows.filter({ hasText: /older-[a-d]/ })).toHaveCount(3);
 
     for (const [slug, color] of [

@@ -187,18 +187,19 @@ describe("홈 뉴스·시행 법령", () => {
     assert.ok(initial.every((item) => item.publishedAt >= "2026-12-08"));
   });
 
-  it("홈은 최근 7일을 먼저 채우고 시행·정책 발표는 3일간 앞선다", () => {
+  it("홈은 최신 발행일을 우선하고 같은 날 공식 정책 발표를 앞세운다", () => {
     const today = "2026-12-14";
     const items = [
       article("old", "2026-12-07", { title: "공인중개사 전세사기 임대차" }),
       article("plain", "2026-12-14"),
+      article("same-day", "2026-12-12"),
       article("policy", "2026-12-12", {
         title: "주택 공급 대책",
         sourceUrl: "https://www.molit.go.kr/policy",
       }),
       article("expired", "2026-12-11", { title: "주택 공급 방안" }),
     ];
-    assert.deepEqual(slugs(getHomeNews(items, today)), ["policy", "plain", "expired", "old"]);
+    assert.deepEqual(slugs(getHomeNews(items, today)), ["plain", "policy", "same-day", "expired", "old"]);
   });
 
   it("3일 안의 유사 제목은 대표 1건으로 묶고 복수 출처를 앞세운다", () => {

@@ -52,8 +52,6 @@ export const HOME_UPDATES_LIMIT = 5;
 export const NEWS_PER_DAY_LIMIT = 10;
 /** 홈 5건 안에서 한 출처의 최대 건수 */
 export const HOME_NEWS_PER_SOURCE_LIMIT = 3;
-/** 홈은 오늘 포함 최근 7일의 기사를 먼저 채운다 */
-const HOME_NEWS_RECENT_DAYS = 7;
 /** 시행·정책 발표 우선 노출: 발행일 포함 한국 시간 3일 */
 const POLICY_PRIORITY_DAYS = 3;
 /** 같은 이슈로 묶는 발행일 범위(3일) */
@@ -312,7 +310,7 @@ export function getNews(items: readonly HomeUpdate[] = HOME_UPDATES): NewsUpdate
 const POLICY_TITLE = /시행|대책|방안|개정|제도|입법예고|행정예고|발표/;
 
 /**
- * 홈 최대 5건. 최근 7일 → 3일 이내의 시행·정책 발표 → (관련성 + 복수 출처 − 경과일) 순.
+ * 홈 최대 5건. 발행일 내림차순으로 표시하고 같은 날은 정책 발표·관련성·복수 출처를 우선한다.
  * 한 출처는 3건까지이며 모자라면 실제 건수만 돌려준다.
  */
 export function getHomeNews(items: readonly HomeUpdate[], today: string): NewsUpdate[] {
@@ -320,19 +318,17 @@ export function getHomeNews(items: readonly HomeUpdate[], today: string): NewsUp
     const age = today ? Math.max(0, daysBetween(lead.publishedAt, today)) : 0;
     return {
       lead,
-      recent: today !== "" && age < HOME_NEWS_RECENT_DAYS,
       policy:
         today !== "" &&
         age < POLICY_PRIORITY_DAYS &&
         isOfficialSource(lead.sourceUrl) &&
         POLICY_TITLE.test(lead.title),
-      score: today ? Math.min(newsRelevance(lead.title), 6) + (sourceCount - 1) * 3 - age : 0,
+      score: today ? Math.min(newsRelevance(lead.title), 6) + (sourceCount - 1) * 3 : 0,
     };
   });
-  // groupNews 가 이미 최신순이라 동점은 최근 발행이 앞선다
   ranked.sort(
     (a, b) =>
-      Number(b.recent) - Number(a.recent) ||
+      b.lead.publishedAt.localeCompare(a.lead.publishedAt) ||
       Number(b.policy) - Number(a.policy) ||
       b.score - a.score
   );
