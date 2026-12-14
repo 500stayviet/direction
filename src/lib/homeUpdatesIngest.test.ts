@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  MOLIT_RSS_URL,
+  parseFeedDate,
+  parseLawSearch,
+  parseMolitRss,
+  runHomeUpdatesIngest,
+  selectNews,
+  type FeedRow,
+  type FeedStore,
+} from "./homeUpdatesIngest";
+
+const TODAY = "2026-12-14";
+const NOW = new Date("2026-12-14T07:00:00+09:00");
+
+const rssItem = (title: string, id: string, pubDate = "Mon, 14 Dec 2026 06:00:00 +0900") =>
+  `<item><title><![CDATA[${title}]]></title><link>https://www.molit.go.kr/USR/NEWS/dtl.jsp?id=${id}&amp;utm_source=rss</link><pubDate>${pubDate}</pubDate></item>`;
+const rss = (...items: string[]) =>
+  `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>${items.join("")}</channel></rss>`;
+
+const lawBody = (name: string) => ({
+  LawSearch: {
+    totalCnt: "1",
+    law: {
+      법령명한글: name,
+      법령일련번호: "999001",
+      시행일자: "20261201",
+      공포일자: "20261101",
+      공포번호: "12345",
+      법령구분명: "법률",
+    },
+  },
+});
+
+function memoryStore(): FeedStore & { rows: Map<string, FeedRow> } {
+  const rows = new Map<string, FeedRow>();
+  return {
+    rows,
+    async listNews(since) {
+      return [...rows.values()]
+        .filter((row) => row.category === "news" && row.published_on >= since)
+        .map((row) => row.payload);
+    },
+    async insertNew(next) {
+      const fresh = next.filter((row) => !rows.has(row.slug));
+      for (const row of fresh) rows.set(row.slug, row);
+      return fresh.length;
+    },
+  };
+}
+
+/** 뉴스는 rssBody, 법령은 lawResponse(법령명)로 답하는 모의 fetch */
+function mockFetch(rssBody: string, lawResponse: (name: string) => Response) {
+  const urls: string[] = [];
+  const fetcher = (async (input: string | URL | Request) => {
+    const url = String(input);
+    urls.push(url);
+    if (url === MOLIT_RSS_URL) return new Response(rssBody);
+    return lawResponse(new URL(url).searchParams.get("query") ?? "");
+  }) as typeof fetch;
+  return { fetcher, urls };
+}
+
+describe("홈 소식 수집", () => {
+  it("RSS 의 제목·원문·발행일만 읽고 외부 링크·HTML·잘못된 날짜는 버린다", () => {
+    const items = parseMolitRss(
+      rss(
+        rssItem("주택 거래 &amp; 임대차", "1"),
+        rssItem("<b>주택</b>", "2"),
+        rssItem("주택 공급", "3", "어제"),
+        "<item><title>주택</title><link>https://evil.example/a</link><pubDate>2026-12-14</pubDate></item>"
+      )
+    );
+    assert.equal(items.length, 1);
+    assert.equal(items[0].sourceUrl, "https://www.molit.go.kr/USR/NEWS/dtl.jsp?id=1");
+    assert.equal(items[0].publishedAt, TODAY);
+  });
+
+  it("DTD·entity 선언과 RSS 가 아닌 응답은 거부한다", () => {
+    const xxe = `<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss></rss>`;
+    assert.throws(() => parseMolitRss(xxe), /rss-dtd/);
+    assert.throws(() => parseMolitRss("<html>점검 중</html>"), /rss-format/);
+    assert.throws(() => parseMolitRss(rss(rssItem("주택", "1", "?"))), /rss-format/);
+  });
+
+  it("발행일은 KST 날짜로 바꾼다", () => {
+    assert.equal(parseFeedDate("Sun, 13 Dec 2026 15:00:00 GMT"), TODAY);
+    assert.equal(parseFeedDate("Sun, 13 Dec 2026 14:59:59 +0000"), "2026-12-13");
+    assert.equal(parseFeedDate("2026-12-14 09:00:00.0"), TODAY);
+    assert.equal(parseFeedDate("2026-02-30"), null);
+    assert.equal(parseFeedDate("12/14/2026"), null);
+  });
+
+  it("무관·오래된·중복 소식을 빼고 발행일별 10건까지 고른다", () => {
+    const item = (title: string, id: number, publishedAt = TODAY) => ({
+      title,
+      publishedAt,
+      sourceUrl: `https://www.molit.go.kr/a?id=${id}`,
+    });
+    const many = Array.from({ length: 12 }, (_, i) => item(`주택 정책 ${i}`, i));
+    const picked = selectNews(
+      [
+        ...many,
+        item("전세사기 피해 지원", 100),
+        item("전세사기 피해지원!", 101),
+        item("항공 안전 점검", 102),
+        item("주택 옛 소식", 103, "2026-11-01"),
+      ],
+      [item("주택 기존 저장", 200)],
+      TODAY
+    );
+    assert.equal(picked.length, 9);
+    assert.equal(picked[0].title, "전세사기 피해 지원");
+    assert.equal(picked.some((entry) => /지원!|항공|옛/.test(entry.title)), false);
+  });
+
+  it("법령은 정확한 법령명의 공포분만 비공개 후보가 된다", () => {
+    const rows = parseLawSearch(lawBody("공인중개사법"), "공인중개사법", TODAY);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].approved, false);
+    assert.equal(rows[0].slug, "law-999001-20261201");
+    assert.deepEqual(parseLawSearch(lawBody("다른 법"), "공인중개사법", TODAY), []);
+    assert.deepEqual(parseLawSearch(lawBody("공인중개사법"), "공인중개사법", "2026-10-31"), []);
+    assert.deepEqual(parseLawSearch({ LawSearch: { totalCnt: "0" } }, "공인중개사법", TODAY), []);
+    assert.throws(() => parseLawSearch({ result: "인증 실패" }, "공인중개사법", TODAY));
+  });
+
+  it("재시도는 기존 행을 덮어쓰지 않고, 한 공급자의 실패는 다른 결과를 버리지 않는다", async () => {
+    const store = memoryStore();
+    const { fetcher, urls } = mockFetch(rss(rssItem("주택 임대차 안내", "1")), (name) =>
+      name === "공인중개사법"
+        ? Response.json(lawBody(name))
+        : new Response("error", { status: 500 })
+    );
+    const first = await runHomeUpdatesIngest({ fetcher, store, lawOc: "test-oc", now: NOW });
+    assert.deepEqual(first.news, { status: "ok", inserted: 1 });
+    assert.deepEqual(first.legal, { status: "partial", inserted: 1, failed: 5 });
+    assert.equal(JSON.stringify(first).includes("test-oc"), false);
+    assert.equal(JSON.stringify([...store.rows.values()]).includes("test-oc"), false);
+    assert.equal(urls.filter((url) => url.includes("target=eflaw")).length, 6);
+
+    const again = await runHomeUpdatesIngest({ fetcher, store, lawOc: "test-oc", now: NOW });
+    assert.equal(again.news.inserted + again.legal.inserted, 0);
+  });
+
+  it("법제처 인증값이 없으면 뉴스만 수집하고, 피드 실패는 상태로만 알린다", async () => {
+    const { fetcher, urls } = mockFetch("<html></html>", () => new Response());
+    const result = await runHomeUpdatesIngest({ fetcher, store: memoryStore(), now: NOW });
+    assert.equal(result.news.status, "failed");
+    assert.equal(result.legal.status, "skipped");
+    assert.deepEqual(urls, [MOLIT_RSS_URL]);
+  });
+
+  it("RSS가 같은 주소로 재요청하면 해당 세션 쿠키로 한 번만 다시 호출한다", async () => {
+    const calls: Array<{ url: string; cookie: string | null }> = [];
+    const fetcher = (async (input, options) => {
+      const cookie = new Headers(options?.headers).get("Cookie");
+      calls.push({ url: String(input), cookie });
+      return cookie
+        ? new Response(rss(rssItem("주택 임대차 안내", "1")))
+        : new Response(null, {
+            status: 307,
+            headers: {
+              Location: MOLIT_RSS_URL,
+              "Set-Cookie": "TMOSHCooKie=mock; Secure; Path=/",
+            },
+          });
+    }) as typeof fetch;
+    const result = await runHomeUpdatesIngest({ fetcher, store: memoryStore(), now: NOW });
+    assert.deepEqual(result.news, { status: "ok", inserted: 1 });
+    assert.deepEqual(calls, [
+      { url: MOLIT_RSS_URL, cookie: null },
+      { url: MOLIT_RSS_URL, cookie: "TMOSHCooKie=mock" },
+    ]);
+  });
+});

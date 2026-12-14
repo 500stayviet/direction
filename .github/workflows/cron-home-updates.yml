@@ -1,0 +1,31 @@
+# 홈 뉴스·법령 수집 — 매일 07:00 KST(22:00 UTC) 목표.
+# 기본 OFF 두 단계: 저장소 변수 HOME_UPDATES_CRON_ENABLED=true 여야 호출하고,
+# 서버 환경변수 HOME_UPDATES_INGEST_ENABLED=true 여야 실제 수집한다.
+# 서버에는 LAW_API_OC(법제처 국가법령정보 공동활용 인증값)가 필요하다. 없으면 법령 수집만 건너뛴다.
+# 켜기 전에 supabase/migrations/044_home_updates_feed.sql 적용이 필요하다.
+name: Cron home updates
+
+permissions: {}
+
+on:
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+jobs:
+  ingest:
+    if: ${{ vars.HOME_UPDATES_CRON_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger /api/cron/home-updates
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Skip: APP_URL or CRON_SECRET not configured in repo secrets."
+            exit 0
+          fi
+          curl -fsS --retry 2 --retry-delay 10 -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/cron/home-updates"

@@ -3,7 +3,13 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { HomeUpdatesCarousel } from "@/components/HomeUpdatesCarousel";
+import {
+  HomeUpdatesCarousel,
+  LEGAL_STATUS_CLASS,
+  useHomeUpdates,
+  useKstToday,
+} from "@/components/HomeUpdatesCarousel";
+import { getNewLegal, legalStatus } from "@/lib/homeUpdates";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { RequireAuthModal } from "@/components/RequireAuthModal";
@@ -138,6 +144,10 @@ export default function HomePage() {
 
   const closeDeadlineModal = () => setDeadlineModalOpen(false);
 
+  const updates = useHomeUpdates();
+  const today = useKstToday();
+  const newLegal = user ? getNewLegal(today, updates)[0] : undefined;
+
   return (
     <main className="flex min-h-[calc(100dvh-6.5rem)] flex-col pt-6">
       <div className="relative isolate mb-3 px-1" data-alert-anchor>
@@ -252,7 +262,26 @@ export default function HomePage() {
           )}
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-gray-500">
-          {user ? (
+          {newLegal ? (
+            <span data-new-legal>
+              <span className="block truncate">
+                <span className="mr-1 font-bold text-gray-800">새 법령</span>
+                <span className={`font-bold ${LEGAL_STATUS_CLASS[legalStatus(newLegal, today)]}`}>
+                  {legalStatus(newLegal, today)}
+                </span>
+                {" · "}
+                <span className="font-semibold text-gray-800">{newLegal.title}</span>
+              </span>
+              <Link
+                href="/updates/legal"
+                prefetch={false}
+                onClick={onMenuClick}
+                className="-my-2 inline-block py-2 font-bold text-[#1B64DA]"
+              >
+                시행 법령 보기 ›
+              </Link>
+            </span>
+          ) : user ? (
             <>
               전화·네비는 원클릭으로.
               <br />
@@ -269,6 +298,7 @@ export default function HomePage() {
       </div>
 
       <HomeUpdatesCarousel
+        items={updates}
         prefetch={Boolean(user) && !suspended}
         onLinkClick={onMenuClick}
       />

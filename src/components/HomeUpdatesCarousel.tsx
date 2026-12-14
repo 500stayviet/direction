@@ -18,13 +18,16 @@ import {
   formatUpdateDate,
   getLegal,
   getNews,
+  HOME_UPDATES,
   HOME_UPDATES_LIMIT,
   isTodayNews,
   kstDate,
   LEGAL_FILTERS,
   legalStatus,
+  parseHomeUpdate,
   type HomeUpdate,
   type LegalFilter,
+  type LegalStatus,
   type UpdateCategory,
 } from "@/lib/homeUpdates";
 
@@ -73,8 +76,50 @@ const SHORTCUTS = [
   },
 ] as const;
 
+/** 화면을 다시 열 때 초기 자료가 깜빡이지 않도록 마지막 응답을 기억한다 */
+let lastUpdates: readonly HomeUpdate[] = HOME_UPDATES;
+
+/** 서버의 공개 목록. 실패하면 초기 자료(또는 마지막 응답)를 유지한다 */
+export function useHomeUpdates(): readonly HomeUpdate[] {
+  const [items, setItems] = useState<readonly HomeUpdate[]>(() => lastUpdates);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const response = await fetch("/api/home-updates");
+        if (!response.ok) return;
+        const body = (await response.json()) as { items?: unknown };
+        if (!Array.isArray(body.items)) return;
+        const next = body.items.flatMap((value) => parseHomeUpdate(value) ?? []);
+        if (!next.length) return;
+        lastUpdates = next;
+        if (!cancelled) setItems(next);
+      } catch {
+        /* 기존 목록 유지 */
+      }
+    };
+    const onVisible = () => {
+      if (!document.hidden) void load();
+    };
+    void load();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  return items;
+}
+
+export const LEGAL_STATUS_CLASS: Record<LegalStatus, string> = {
+  "시행 중": "text-[#1B64DA]",
+  "시행 예정": "text-orange-700",
+};
+
 /** 한국 시간 날짜. SSR·hydration 시점에는 빈 문자열 */
-function useKstToday(): string {
+export function useKstToday(): string {
   return useSyncExternalStore(
     (notify) => {
       const timer = window.setInterval(notify, 10_000);
@@ -160,7 +205,9 @@ function UpdateRows({
                   <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
                     {today ? (
                       <>
-                        <span className="font-semibold text-[#1B64DA]">{legalStatus(item, today)}</span>
+                        <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalStatus(item, today)]}`}>
+                          {legalStatus(item, today)}
+                        </span>
                         {" · "}
                       </>
                     ) : null}
@@ -191,9 +238,11 @@ function UpdateRows({
 
 /** 홈의 바로가기 · 뉴스 · 시행 법령 공용 슬라이드 */
 export function HomeUpdatesCarousel({
+  items,
   prefetch,
   onLinkClick,
 }: {
+  items: readonly HomeUpdate[];
   prefetch: boolean;
   /** 로그인·정지 계정 확인. 막을 때는 preventDefault */
   onLinkClick: LinkClick;
@@ -386,10 +435,10 @@ export function HomeUpdatesCarousel({
           ) : (
             <>
               <UpdateRows
-                items={(active === "news" ? getNews() : getLegal(today)).slice(
-                  0,
-                  HOME_UPDATES_LIMIT
-                )}
+                items={(active === "news"
+                  ? getNews(items)
+                  : getLegal(today, "전체", items)
+                ).slice(0, HOME_UPDATES_LIMIT)}
                 today={today}
                 onLinkClick={onLinkClick}
               />
@@ -421,21 +470,27 @@ function useBack(fallback: string) {
   };
 }
 
-export function UpdatesList({ category }: { category: UpdateCategory }) {
+export function UpdatesList({
+  category,
+  items,
+}: {
+  category: UpdateCategory;
+  items: readonly HomeUpdate[];
+}) {
   const today = useKstToday();
   const [filter, setFilter] = useState<LegalFilter>("전체");
   const back = useBack("/");
 
   let content: ReactNode;
   if (category === "news") {
-    content = <UpdateRows items={getNews()} today={today} />;
+    content = <UpdateRows items={getNews(items)} today={today} />;
   } else if (!today) {
     content = null;
   } else if (filter !== "전체") {
-    content = <UpdateRows items={getLegal(today, filter)} today={today} />;
+    content = <UpdateRows items={getLegal(today, filter, items)} today={today} />;
   } else {
     const groups = (["시행 예정", "시행 중"] as const).filter(
-      (status) => getLegal(today, status).length > 0
+      (status) => getLegal(today, status, items).length > 0
     );
     content = groups.length ? (
       groups.map((status) => (
@@ -443,7 +498,7 @@ export function UpdatesList({ category }: { category: UpdateCategory }) {
           <h2 className="px-1 pt-2 text-[12px] font-bold text-gray-500">
             {status === "시행 예정" ? "가까운 시행 예정" : "최근 시행"}
           </h2>
-          <UpdateRows items={getLegal(today, status)} today={today} />
+          <UpdateRows items={getLegal(today, status, items)} today={today} />
         </section>
       ))
     ) : (
@@ -500,10 +555,17 @@ export function UpdateDetail({ item }: { item: HomeUpdate }) {
           {item.source}
           {item.category === "news" && item.reporter ? ` · ${item.reporter} 기자` : ""}
           {" · "}
-          {item.category === "news" ? "발행" : "공포"} {formatUpdateDate(item.publishedAt)}
-          {item.category === "legal" && today
-            ? ` · ${legalStatus(item, today)} · ${effectiveDateLabel(item, today)}`
-            : ""}
+          {item.category === "news" ? "발행" : (item.issueLabel ?? "공포")}{" "}
+          {formatUpdateDate(item.publishedAt)}
+          {item.category === "legal" && today ? (
+            <>
+              {" · "}
+              <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalStatus(item, today)]}`}>
+                {legalStatus(item, today)}
+              </span>
+              {` · ${effectiveDateLabel(item, today)}`}
+            </>
+          ) : null}
           {" · "}최종 확인 {formatUpdateDate(item.checkedAt)}
         </p>
         <div className="mt-4">

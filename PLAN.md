@@ -1,3 +1,38 @@
+# PLAN — 2026-12-14 홈 뉴스·법령 수집과 신규 시행 안내 (구현·로컬 검수 완료 / 운영 수집 설정 대기)
+
+## ① 작업 개요
+
+- 시행 중은 파랑, 시행 예정은 주황으로 표시하고, 2025년부터 시행된 실무 항목을 보강한다. 한국 날짜 기준 오늘 처음 게시한 법령이 있으면 회원 홈 인사 아래의 기존 두 줄 안내 자리에 신규 시행 소식과 링크를 보여준다.
+- 국토교통부 공식 보도자료 RSS와 법제처 공식 API를 서버에서 예약 수집한다. 뉴스는 하루 최대 10개 이슈를 선별하고, 법령은 적용 범위 검토가 가능한 후보로 저장한다.
+
+## ② 수정·생성 대상
+
+- 수정: `src/app/page.tsx`, `src/components/HomeUpdatesCarousel.tsx`, `src/app/updates/[category]/page.tsx`, `src/app/updates/[category]/[slug]/page.tsx`, `src/lib/homeUpdates.ts`, `src/lib/homeUpdates.test.ts`, `package.json`, `e2e/home-updates.spec.ts`.
+- 신규: `src/app/api/home-updates/route.ts`, `src/app/api/cron/home-updates/route.ts`, `src/lib/homeUpdatesIngest.ts`, `src/lib/homeUpdatesIngest.test.ts`, `src/lib/serverHomeUpdates.ts`, `supabase/migrations/044_home_updates_feed.sql`, `.github/workflows/cron-home-updates.yml`. Codex가 `docs/WORK_REPORTS/2026-12-14-home-updates-ingest.md` 작성.
+- 확인한 호출부: 홈의 HomeUpdatesCarousel, 카테고리의 UpdatesList, 상세의 findUpdate, 기존 cron/inquiry-cleanup 및 withApiErrorLog, createAdminClient. 구현 전 Next 로컬 Route Handlers 및 Server/Client 가이드를 확인한다.
+
+## ③ 구현 순서 및 파일별 변경
+
+1. 홈과 콘텐츠: HomeUpdatesCarousel 목록·상세에서 상태 텍스트를 유지하고 시행 중 파랑, 시행 예정 진한 주황으로 표시한다. 홈은 기존 최대 5건씩을 유지하고 더보기 뉴스는 한국 발행일별 최대 10건을 제공한다. `homeUpdates.ts`에 선택적인 등록일(created/added day)과 상태 변경 안내 계산을 추가한다. 신규 안내는 검토 후 실제 공개된 첫 등록일 또는 확인된 시행일이 오늘인 경우만 표시한다. 최초로 보강하는 지난 법령을 신규 시행으로 오인하지 않도록 정적 초기 항목은 오늘 등록 배지의 대상에서 뺀다. 회원 홈에서 제목/상태와 짧은 `시행 법령 보기` 링크를 기존 광고 문구 두 줄 자리에 표시한다. 해당 사항이 없으면 원래 문구 유지. 기존 인사가 짧은 화면에서 넘치지 않도록 한다.
+2. 수동 검증 콘텐츠: 로컬의 공동관리비 확인·설명서 항목을 보존한다. 2025-01-01 시행, 2024-12-11 발령 국토교통부고시 제2024-748호 `중개대상물의 표시·광고 명시사항 세부기준`의 오피스텔 등 준주택 층수 표기와 중개사무소 연락처 조건을 공식 개정문·현행 원문에 근거해 보강한다. 출처 https://www.law.go.kr/admRulInfoP.do?admRulSeq=2100000250356 및 https://www.law.go.kr/admRulInfoP.do?admRulSeq=2100000250356&chrClsCd=010202&urlMode=admRulRvsInfoR . 직접 적용되며 확인된 사항만 추가한다.
+3. 수집 모듈: [국토교통부 RSS 안내](https://www.molit.go.kr/USR/p_etc_rsssvc/m_123/ers.jsp)의 보도자료 HTTPS https://www.molit.go.kr/dev/board/board_rss.jsp?rss_id=NEWS 피드를 고정 주소로 사용한다. XML item의 제목, 원문 링크, 원본 발행일만 사용하고 주택·거래·임대차 등 중개 관련성과 최신성으로 선별한다. 정규화된 원문 URL·유사 제목으로 중복을 줄인다. 조회수 순으로 표시하지 않는다. 발행일별 10건 제한은 초기 자료와 병합한 공개 목록에도 적용한다. 네이버 검색 API는 검색결과 저장·재편집 특약 때문에 이번 공급자에서 제외한다. 기존 검토 언론사 기사는 함께 표시한다. 무관한 기사, 미확인 링크, HTML, 사용자 입력 URL fetch를 배제한다.
+4. 법령 수집: 국가법령정보 공동활용 공식 https://open.law.go.kr/LSO/openApi/guideResult.do 의 시행일 조회(target=eflaw, JSON, OC), 고정 정확 법령명(공인중개사법, 시행령, 시행규칙; 부동산 거래신고 등에 관한 법률 및 하위법령), 등록일 이전 발령·명확한 시행일, 버전 및 시행일을 기준으로 후보를 제한해 서버에 저장한다. 조항별 시행일 및 실무 적용은 관리 확인 뒤 공개한다. 신규 후보는 승인 전 노출하지 않는다. 국회 계류/입법예고를 수집하지 않는다. 검토된 이전 법령을 초기 목록과 함께 제공한다.
+5. 서버·보관: 044 신규 마이그레이션에 공급자별 수집 결과를 저장할 제한된 구조(예: home_update_feed slug PK, category, payload, approved, created_at, collected_at 및 날짜별 제한 인덱스)를 둔다. RLS 및 서비스 역할 권한만 허용한다. 재시도에서 원문 중복·기존 승인이나 첫 등록일 덮어쓰기를 방지한다. 법령 후보의 approved 전환 시 검토자가 정정한 내용과 공개 날짜를 저장할 수 있게 문서화한다. 실패하거나 키가 없는 공급자 때문에 다른 공급자·기존 게시물을 잃지 않는다. 서버 전용 읽기 함수로 승인된 데이터만 초기 로컬 데이터와 병합한다. GET /api/home-updates는 공개용 허용 필드만 응답하며 캐시 가능한 게시물이라 브라우저가 공급자 API에 직접 요청하지 않는다. 홈과 카테고리·상세에 동일 데이터 사용, DB/설정이 없으면 정적 데이터로 복구한다.
+6. 예약: /api/cron/home-updates는 기존 CRON_SECRET·withApiErrorLog 패턴을 따르고 HOME_UPDATES_INGEST_ENABLED=true 일 때만 실제 수집한다. 고정 URL·요청 타임아웃, 배치 한도, 공급자별 오류 및 정상 일부 결과를 사용한다. GitHub 예약 설정은 매일 07 KST(22 UTC) 목표, APP_URL/CRON_SECRET과 명시적 활성 조건을 사용한다. 국토교통부 RSS는 별도 뉴스 키를 쓰지 않는다. 법제처 인증값은 LAW_API_OC로 문서화한다. 키 미확인 상태에서 운영 환경 파일 접근·운영 마이그레이션 적용·예약 활성화는 진행하지 않는다.
+7. 검증: parse/ranking/dedup/10건 cap/시간대/승인 전 법령 비노출/신규 상태·알림 테스트를 추가해 package.json 단위 목록에 포함한다. Playwright는 모의 응답으로 신규 법령과 색, 기존 동작 확인. 실제 공급자 키나 DB 없이도 모의 입력과 로컬 UI에서 검증할 수 있어야 한다.
+
+## ④ 주의사항
+
+- 15초 자동·직접 선택 후 10초 한 번, 기존 인증·정지 계정 보호·하단바·카드 UI를 유지한다. 비밀·환경 파일 열람이나 수정, 운영 DB 적용, 키 발급·운영 예약 활성화를 하지 않는다. 외부 API 오류 본문, 인증 값, 미검토 법령을 사용자에게 노출하지 않는다.
+
+## ⑤ 완료 검증
+
+- 단위·lint·build 및 모의 데이터 기반 홈 E2E, Git diff 검사. 권한·재시도 동작을 격리 환경에서 가능한 범위로 확인한다. 이번 변경만 검수 후 커밋 및 GitHub origin/main에 푸시하고 실제 키·운영 반영 여부를 보고한다.
+
+검수 결과: 단위 1,614건, Chromium 홈 E2E 14건, lint 오류 0, 프로덕션 빌드, 국토부 실응답 메모리 수집 및 격리 PostgreSQL 검증 통과. 운영 연결 절차와 차단 사항은 `docs/WORK_REPORTS/2026-12-14-home-updates-ingest.md`에 기록.
+
+---
+
 # PLAN — 2026-12-14 홈 카드 보완 및 슬라이드 시간 조정 (구현·로컬 검수 완료)
 
 ## ① 작업 개요

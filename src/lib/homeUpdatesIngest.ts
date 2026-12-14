@@ -1,0 +1,381 @@
+/**
+ * 홈 소식 예약 수집 (서버 전용).
+ * 국토교통부 보도자료 RSS는 제목·원문 링크·발행일만 저장하고,
+ * 법제처 시행일 법령은 검토 전까지 비공개 후보로만 저장한다.
+ */
+import { createHash } from "node:crypto";
+import {
+  HOME_UPDATES,
+  isSimilarTitle,
+  isValidDate,
+  kstDate,
+  NEWS_PER_DAY_LIMIT,
+  normalizeSourceUrl,
+  type LegalUpdate,
+  type NewsUpdate,
+  type UpdateCategory,
+} from "./homeUpdates";
+
+export const MOLIT_RSS_URL = "https://www.molit.go.kr/dev/board/board_rss.jsp?rss_id=NEWS";
+export const LAW_SEARCH_URL = "https://www.law.go.kr/DRF/lawSearch.do";
+export const LAW_NAMES = [
+  "공인중개사법",
+  "공인중개사법 시행령",
+  "공인중개사법 시행규칙",
+  "부동산 거래신고 등에 관한 법률",
+  "부동산 거래신고 등에 관한 법률 시행령",
+  "부동산 거래신고 등에 관한 법률 시행규칙",
+] as const;
+
+const TIMEOUT_MS = 8_000;
+const MAX_BYTES = 2_000_000;
+const MAX_FEED_ITEMS = 200;
+const NEWS_WINDOW_DAYS = 7;
+const LAW_SINCE = "20250101";
+const LAW_AHEAD_DAYS = 365;
+const LAW_PER_NAME = 10;
+
+export interface FeedRow {
+  slug: string;
+  category: UpdateCategory;
+  payload: NewsUpdate | LegalUpdate;
+  approved: boolean;
+  published_on: string;
+}
+
+export interface FeedStore {
+  /** since(YYYY-MM-DD) 이후 발행해 이미 저장한 뉴스 */
+  listNews(since: string): Promise<Pick<NewsUpdate, "title" | "sourceUrl" | "publishedAt">[]>;
+  /** 이미 있는 slug 는 건드리지 않고, 새로 넣은 건수를 돌려준다 */
+  insertNew(rows: FeedRow[]): Promise<number>;
+}
+
+export interface FeedItem {
+  title: string;
+  sourceUrl: string;
+  publishedAt: string;
+}
+
+const addDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+const hash = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 20);
+
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+function xmlText(block: string, tag: string): string {
+  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`));
+  const raw = match?.[1].trim() ?? "";
+  const cdata = raw.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/);
+  if (cdata) return cdata[1].trim();
+  return raw
+    .replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (whole, hex, dec, name) => {
+      if (name) return ENTITIES[name.toLowerCase()];
+      const code = hex ? parseInt(hex, 16) : Number(dec);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    })
+    .trim();
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** RFC 822 또는 YYYY-MM-DD[ HH:mm[:ss]] (시간대 없으면 KST) → KST 날짜. 그 외는 null */
+export function parseFeedDate(value: string): string | null {
+  const text = value.trim();
+  const rfc = text.match(
+    /^(?:[a-z]{3},\s*)?(\d{1,2}) ([a-z]{3}) (\d{4}) (\d{2}):(\d{2})(?::(\d{2}))? (GMT|UT|KST|[+-]\d{4})$/i
+  );
+  const iso = text.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/
+  );
+  if (!rfc && !iso) return null;
+  const [year, month, day] = rfc
+    ? [rfc[3], String(MONTHS.indexOf(rfc[2].toLowerCase()) + 1).padStart(2, "0"), rfc[1].padStart(2, "0")]
+    : [iso![1], iso![2], iso![3]];
+  const [hour = "00", minute = "00", second = "00"] = rfc
+    ? [rfc[4], rfc[5], rfc[6]]
+    : [iso![4], iso![5], iso![6]];
+  const date = `${year}-${month}-${day}`;
+  if (!isValidDate(date) || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59) {
+    return null;
+  }
+  const zone = (rfc ? rfc[7] : iso![7])?.toUpperCase();
+  let offset = "+09:00";
+  if (zone === "GMT" || zone === "UT" || zone === "Z") offset = "+00:00";
+  else if (zone && zone !== "KST") offset = `${zone.slice(0, 3)}:${zone.slice(-2)}`;
+  const time = Date.parse(`${date}T${hour}:${minute}:${second}${offset}`);
+  return Number.isNaN(time) ? null : kstDate(new Date(time));
+}
+
+/** 국토교통부 도메인의 원문 링크만 https 로 정규화해 허용한다 */
+function molitLink(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.hostname !== "molit.go.kr" && url.hostname !== "www.molit.go.kr") return null;
+    if (url.username || url.password || url.port) return null;
+    url.protocol = "https:";
+    return normalizeSourceUrl(url.toString());
+  } catch {
+    return null;
+  }
+}
+
+export function parseMolitRss(xml: string): FeedItem[] {
+  const markup = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g, "");
+  if (/<!DOCTYPE|<!ENTITY/i.test(markup)) throw new Error("rss-dtd");
+  if (!/<rss[\s>]/i.test(markup)) throw new Error("rss-format");
+
+  const blocks = [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/g)].slice(0, MAX_FEED_ITEMS);
+  const items = blocks.flatMap(([, block]) => {
+    const title = xmlText(block, "title").replace(/\s+/g, " ");
+    const sourceUrl = molitLink(xmlText(block, "link"));
+    const publishedAt = parseFeedDate(xmlText(block, "pubDate"));
+    if (!title || title.length > 200 || /<\/?[a-z!][^>]*>/i.test(title)) return [];
+    return sourceUrl && publishedAt ? [{ title, sourceUrl, publishedAt }] : [];
+  });
+  // 항목은 있는데 하나도 못 읽으면 피드 형식이 바뀐 것이다
+  if (blocks.length > 0 && items.length === 0) throw new Error("rss-format");
+  return items;
+}
+
+const CORE_KEYWORDS = ["공인중개", "중개사", "중개업", "전세사기", "허위매물", "임대차", "거래신고", "실거래", "토지거래"];
+const KEYWORDS = ["주택", "부동산", "전세", "월세", "매매", "아파트", "오피스텔", "분양", "청약", "재건축", "재개발", "정비사업"];
+
+export function newsRelevance(title: string): number {
+  return (
+    CORE_KEYWORDS.filter((word) => title.includes(word)).length * 3 +
+    KEYWORDS.filter((word) => title.includes(word)).length
+  );
+}
+
+/** 관련성 있는 최근 소식을 중복 없이, 발행일별 (저장분 포함) 최대 10건 고른다 */
+export function selectNews(
+  items: readonly FeedItem[],
+  existing: readonly FeedItem[],
+  today: string
+): FeedItem[] {
+  const since = addDays(today, -NEWS_WINDOW_DAYS);
+  const ranked = items
+    .filter((item) => item.publishedAt >= since && item.publishedAt <= today)
+    .filter((item) => newsRelevance(item.title) > 0)
+    .sort(
+      (a, b) =>
+        b.publishedAt.localeCompare(a.publishedAt) || newsRelevance(b.title) - newsRelevance(a.title)
+    );
+  const kept = [...existing];
+  return ranked.filter((item) => {
+    const url = normalizeSourceUrl(item.sourceUrl);
+    const duplicate = kept.some(
+      (other) => normalizeSourceUrl(other.sourceUrl) === url || isSimilarTitle(other.title, item.title)
+    );
+    if (duplicate) return false;
+    const sameDay = kept.filter((other) => other.publishedAt === item.publishedAt).length;
+    if (sameDay >= NEWS_PER_DAY_LIMIT) return false;
+    kept.push(item);
+    return true;
+  });
+}
+
+function newsRow(item: FeedItem, today: string): FeedRow {
+  const slug = `molit-${hash(item.sourceUrl)}`;
+  return {
+    slug,
+    category: "news",
+    approved: true,
+    published_on: item.publishedAt,
+    payload: {
+      category: "news",
+      slug,
+      title: item.title,
+      summary: "국토교통부 보도자료입니다. 자세한 내용은 원문에서 확인하세요.",
+      publishedAt: item.publishedAt,
+      source: "국토교통부",
+      sourceUrl: item.sourceUrl,
+      checkedAt: today,
+    },
+  };
+}
+
+const compact = (value: string) => value.replace(/\s/g, "");
+
+function lawDate(value: unknown): string | null {
+  const match = String(value ?? "").match(/^(\d{4})(\d{2})(\d{2})$/);
+  const date = match ? `${match[1]}-${match[2]}-${match[3]}` : "";
+  return isValidDate(date) ? date : null;
+}
+
+/**
+ * 정확한 법령명의 공포된 버전만 비공개 후보로 만든다.
+ * 조문·적용 대상 등은 비워 둔다 — 검토자가 채우기 전에는 approved 여도 공개되지 않는다.
+ */
+export function parseLawSearch(body: unknown, lawName: string, today: string): FeedRow[] {
+  const search = (body as { LawSearch?: { law?: unknown; totalCnt?: unknown } } | null)?.LawSearch;
+  if (!search || (!search.law && Number(search.totalCnt) !== 0)) throw new Error("law-format");
+  const laws = (Array.isArray(search.law) ? search.law : search.law ? [search.law] : []) as Record<
+    string,
+    unknown
+  >[];
+
+  const rows = laws.flatMap((law) => {
+    if (compact(String(law["법령명한글"] ?? "")) !== compact(lawName)) return [];
+    const id = String(law["법령일련번호"] ?? "");
+    const number = String(law["공포번호"] ?? "");
+    const kind = String(law["법령구분명"] ?? "");
+    const effectiveAt = lawDate(law["시행일자"]);
+    const publishedAt = lawDate(law["공포일자"]);
+    if (!/^\d+$/.test(id) || !/^\d+$/.test(number) || !kind || !effectiveAt || !publishedAt) return [];
+    if (publishedAt > today || effectiveAt < (lawDate(LAW_SINCE) as string)) return [];
+    const efYd = effectiveAt.replaceAll("-", "");
+    const slug = `law-${id}-${efYd}`;
+    const row: FeedRow = {
+      slug,
+      category: "legal",
+      approved: false,
+      published_on: publishedAt,
+      payload: {
+        category: "legal",
+        slug,
+        title: `${lawName} 개정 (검토 대기)`,
+        summary: "",
+        publishedAt,
+        source: "국가법령정보센터",
+        sourceUrl: `https://www.law.go.kr/lsInfoP.do?lsiSeq=${id}&efYd=${efYd}`,
+        checkedAt: today,
+        lawName,
+        lawNumber: `${kind} 제${number}호`,
+        lawId: id,
+        article: "",
+        appliesTo: "",
+        changes: "",
+        preparation: "",
+        effectiveAt,
+      },
+    };
+    // 저장소에 이미 검토해 둔 버전은 후보로 만들지 않는다
+    const known = HOME_UPDATES.some(
+      (item) => item.category === "legal" && item.lawId === id && item.effectiveAt === effectiveAt
+    );
+    return known ? [] : [row];
+  });
+
+  return rows
+    .sort((a, b) => (b.payload as LegalUpdate).effectiveAt.localeCompare((a.payload as LegalUpdate).effectiveAt))
+    .slice(0, LAW_PER_NAME);
+}
+
+type Fetch = typeof fetch;
+
+async function download(fetcher: Fetch, url: string): Promise<{ bytes: ArrayBuffer; type: string }> {
+  const isMolit = url === MOLIT_RSS_URL;
+  const options: RequestInit = {
+    cache: "no-store",
+    redirect: isMolit ? "manual" : "error",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  };
+  let response = await fetcher(url, options);
+  if (isMolit && response.status === 307) {
+    const location = response.headers.get("location");
+    const session = response.headers.getSetCookie()
+      .map((cookie) => cookie.split(";", 1)[0])
+      .find((cookie) => cookie.startsWith("TMOSHCooKie="));
+    if (!location || new URL(location, url).href !== url || !session) {
+      throw new Error("rss-redirect");
+    }
+    // 공개 RSS의 동일 주소 재요청에만 세션 쿠키를 전달한다.
+    await response.body?.cancel();
+    response = await fetcher(url, { ...options, headers: { Cookie: session } });
+  }
+  if (!response.ok) throw new Error("provider-http");
+  if (Number(response.headers.get("content-length")) > MAX_BYTES) throw new Error("provider-size");
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > MAX_BYTES) throw new Error("provider-size");
+  return { bytes, type: response.headers.get("content-type") ?? "" };
+}
+
+function decodeFeed({ bytes, type }: { bytes: ArrayBuffer; type: string }): string {
+  const head = new TextDecoder("latin1").decode(bytes.slice(0, 200));
+  const charset = `${head.match(/encoding=["']([\w-]+)/i)?.[1] ?? ""} ${type}`;
+  return new TextDecoder(/euc-kr|ks_c_5601|cp949/i.test(charset) ? "euc-kr" : "utf-8").decode(bytes);
+}
+
+async function ingestNews(fetcher: Fetch, store: FeedStore, today: string): Promise<number> {
+  const items = parseMolitRss(decodeFeed(await download(fetcher, MOLIT_RSS_URL)));
+  const stored = await store.listNews(addDays(today, -NEWS_WINDOW_DAYS));
+  const reviewed = HOME_UPDATES.filter((item) => item.category === "news");
+  // 저장분을 먼저 두어 같은 원문이 저장분·초기 자료 양쪽에서 두 번 세지지 않게 한다
+  const existing: FeedItem[] = [...stored];
+  for (const item of reviewed) {
+    if (!existing.some((other) => isSimilarTitle(other.title, item.title))) existing.push(item);
+  }
+  const rows = selectNews(items, existing, today).map((item) => newsRow(item, today));
+  return rows.length ? store.insertNew(rows) : 0;
+}
+
+async function fetchLaw(fetcher: Fetch, oc: string, lawName: string, today: string) {
+  const url = new URL(LAW_SEARCH_URL);
+  url.search = new URLSearchParams({
+    target: "eflaw",
+    type: "JSON",
+    OC: oc,
+    query: lawName,
+    efYd: `${LAW_SINCE}~${addDays(today, LAW_AHEAD_DAYS).replaceAll("-", "")}`,
+    display: "100",
+  }).toString();
+  const { bytes } = await download(fetcher, url.toString());
+  return parseLawSearch(JSON.parse(new TextDecoder().decode(bytes)), lawName, today);
+}
+
+export interface IngestResult {
+  news: { status: "ok" | "failed"; inserted: number };
+  legal: { status: "ok" | "partial" | "failed" | "skipped"; inserted: number; failed: number };
+}
+
+/** 공급자별로 저장해 한쪽 실패가 다른 쪽 결과를 버리지 않는다. 오류 본문·인증값은 돌려주지 않는다 */
+export async function runHomeUpdatesIngest({
+  fetcher = fetch,
+  store,
+  lawOc,
+  now = new Date(),
+}: {
+  fetcher?: Fetch;
+  store: FeedStore;
+  lawOc?: string;
+  now?: Date;
+}): Promise<IngestResult> {
+  const today = kstDate(now);
+  const result: IngestResult = {
+    news: { status: "ok", inserted: 0 },
+    legal: { status: "skipped", inserted: 0, failed: 0 },
+  };
+
+  try {
+    result.news.inserted = await ingestNews(fetcher, store, today);
+  } catch {
+    result.news.status = "failed";
+  }
+
+  if (!lawOc) return result;
+  const settled = await Promise.allSettled(
+    LAW_NAMES.map((name) => fetchLaw(fetcher, lawOc, name, today))
+  );
+  const rows = settled.flatMap((entry) => (entry.status === "fulfilled" ? entry.value : []));
+  const failed = settled.filter((entry) => entry.status === "rejected").length;
+  result.legal = {
+    status: failed === 0 ? "ok" : failed === LAW_NAMES.length ? "failed" : "partial",
+    inserted: 0,
+    failed,
+  };
+  try {
+    if (rows.length) result.legal.inserted = await store.insertNew(rows);
+  } catch {
+    result.legal.status = "failed";
+  }
+  return result;
+}

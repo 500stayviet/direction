@@ -198,7 +198,7 @@ test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page
 
   for (const [name, category, count, sourceUrl] of [
     ["뉴스", "news", 4, "https://www.yna.co.kr/view/AKR20261214021600003"],
-    ["시행 법령", "legal", 1, "https://www.law.go.kr/lsInfoP.do?lsiSeq=283339"],
+    ["시행 법령", "legal", 3, "https://www.law.go.kr/LSW/flDownload.do?flSeq=168170455"],
   ] as const) {
     const listUrl = new RegExp(`/updates/${category}$`);
     const items = page.locator(`main a[href^="/updates/${category}/"]`);
@@ -231,6 +231,66 @@ test("더보기·원문·뒤로가기와 홈 바로가기 복귀", async ({ page
     expect(response?.status()).toBe(404);
   }
 });
+
+for (const width of [320, 390]) {
+  test(`신규 시행 안내와 상태 색 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+09:00"));
+    await openMockMemberHome(page);
+    // 신규 법령이 없으면 원래 문구
+    await expect(page.getByText("전화·네비는 원클릭으로.")).toBeVisible();
+    await expect(page.locator("[data-new-legal]")).toHaveCount(0);
+
+    const law = (slug: string, title: string, effectiveAt: string, addedAt?: string) => ({
+      category: "legal",
+      slug,
+      title,
+      summary: "요약",
+      publishedAt: "2026-12-01",
+      source: "국가법령정보센터",
+      sourceUrl: "https://www.law.go.kr/",
+      checkedAt: "2026-12-14",
+      lawName: "모의 법령",
+      lawNumber: "모의 번호",
+      lawId: slug,
+      article: "제1조",
+      appliesTo: "대상",
+      changes: "변경",
+      preparation: "준비",
+      effectiveAt,
+      addedAt,
+    });
+    // 나중에 등록한 route 가 /api/ 차단보다 우선한다
+    await page.context().route("**/api/home-updates", (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          items: [
+            law("mock-upcoming", "모의 시행 예정 법령 안내 제목이 길어도 한 줄", "2027-01-01", "2026-12-14"),
+            law("mock-in-force", "모의 시행 중 법령", "2026-01-01"),
+          ],
+        },
+      })
+    );
+    await page.reload();
+    await dismissHomeModalsIfShown(page);
+
+    const notice = page.locator("[data-new-legal]");
+    await expect(notice).toContainText("모의 시행 예정 법령");
+    await expect(notice.getByRole("link", { name: /시행 법령 보기/ })).toHaveAttribute(
+      "href",
+      "/updates/legal"
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    ).toBeLessThanOrEqual(0);
+
+    await tab(page, "시행 법령").click();
+    const panel = page.getByRole("tabpanel");
+    await expect(panel.getByText("시행 예정", { exact: true })).toHaveClass(/text-orange-700/);
+    await expect(panel.getByText("시행 중", { exact: true })).toHaveClass(/text-\[#1B64DA\]/);
+  });
+}
 
 test("홈 바로가기: 내부 단계와 브라우저 뒤로가기", async ({ page }) => {
   await openMockMemberHome(page);
