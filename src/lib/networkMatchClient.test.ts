@@ -12,6 +12,10 @@ import {
   fetchNetworkMatches,
   splitFreshKeepOrder,
   fetchPropertyExternalMatchIds,
+  checkNetworkMatches,
+  startNetworkCheckScheduler,
+  createNetworkRequestGate,
+  type NetworkCheckOutcome,
 } from "@/lib/networkMatchClient";
 import { createPoolRefresher, type PoolLoadResult } from "@/lib/matchPoolFreshness";
 import {
@@ -27,6 +31,7 @@ import {
   NETWORK_SNAPSHOT_MAX_AGE_MS,
   networkMatchSnapshotKey,
   readNetworkMatchSnapshot,
+  readNetworkMatchSnapshotVersion,
   reconcileNetworkMatchSnapshot,
   removeNetworkMatchSnapshot,
   saveNetworkMatchSnapshot,
@@ -69,7 +74,7 @@ describe("매칭 카드 스냅샷", () => {
     const item = { ...prop({ agency: { name: "부동산", phone: "01012345678" } }), privateMemo: "비공개" };
     saveNetworkMatchSnapshot(storage, key, [item], 100);
     assert.deepEqual(readNetworkMatchSnapshot(storage, key, 200), [
-      prop({ agency: { name: "부동산", phone: null } }),
+      { ...prop({ agency: { name: "부동산", phone: null } }), cachedPhoneAvailable: true },
     ]);
     for (const other of [
       networkMatchSnapshotKey("owner2", "customer", "c1", "auto"),
@@ -83,6 +88,23 @@ describe("매칭 카드 스냅샷", () => {
     assert.deepEqual(readNetworkMatchSnapshot(storage, key, 210), []);
     clearNetworkMatchSnapshots(storage);
     assert.equal(readNetworkMatchSnapshot(storage, key, 210), null);
+  });
+
+  it("목록과 같은 조회 버전을 보관하고, 확정 버전이 없으면 이전 버전을 남기지 않는다", () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => { saved.set(key, value); },
+      removeItem: (key: string) => { saved.delete(key); },
+    };
+    const key = networkMatchSnapshotKey("owner", "customer", "c1", "auto");
+    saveNetworkMatchSnapshot(storage, key, [prop()], 100);
+    assert.equal(readNetworkMatchSnapshotVersion(storage, key, 110), null);
+    saveNetworkMatchSnapshot(storage, key, [prop()], 120, "v1"); // 목록이 같아도 버전은 갱신
+    assert.equal(readNetworkMatchSnapshotVersion(storage, key, 130), "v1");
+    saveNetworkMatchSnapshot(storage, key, [prop()], 140, null);
+    assert.equal(readNetworkMatchSnapshotVersion(storage, key, 150), null);
+    assert.equal(readNetworkMatchSnapshotVersion(storage, key, 140 + NETWORK_SNAPSHOT_MAX_AGE_MS), null);
   });
 
   it("같은 결과와 바뀌지 않은 카드는 참조를 유지한다", () => {
@@ -525,6 +547,200 @@ describe("매물 목록 외부 집계 클라이언트(fetchPropertyExternalMatch
         assert.deepEqual(await fetchPropertyExternalMatchIds([{ id: "a" }]), { ok: false, reason: "error" });
       }
     );
+  });
+
+  it("상세 변경 확인: 같은 버전의 변경 없음만 인정하고 404·401을 구별한다", async () => {
+    const check = (known: string) => checkNetworkMatches("customer", "c1", null, known);
+    await withEnv(fresh(), () => json({ ok: true, unchanged: true, version: "v1" }), async () => {
+      assert.deepEqual(await check("v1"), { ok: true, matches: null, version: "v1" });
+      assert.deepEqual(await check("v0"), { ok: false, reason: "error" });
+      assert.deepEqual(await check(""), { ok: false, reason: "error" });
+    });
+    await withEnv(fresh(), () => json({ ok: true, matches: [], version: "v2" }), async () => {
+      assert.deepEqual(await check("v1"), { ok: true, matches: [], version: "v2" });
+    });
+    // 버전을 모르는 서버·확정하지 못한 응답은 null
+    await withEnv(fresh(), () => json({ ok: true, matches: [] }), async () => {
+      assert.deepEqual(await check("v1"), { ok: true, matches: [], version: null });
+    });
+    await withEnv(fresh(), () => json({ ok: false }, 404), async () => {
+      assert.deepEqual(await check("v1"), { ok: false, reason: "gone" });
+    });
+    await withEnv(fresh(), () => json({ ok: false }, 401), async () => {
+      assert.deepEqual(await check("v1"), { ok: false, reason: "auth" });
+    });
+  });
+});
+
+describe("상세 변경 확인 주기", () => {
+  function harness(random = 0) {
+    const env = { active: true, now: 0, calls: 0, delay: undefined as number | undefined };
+    const results: NetworkCheckOutcome[] = [];
+    let release: (() => void) | undefined;
+    let fire: (() => void) | undefined;
+    let hold = false;
+    const scheduler = startNetworkCheckScheduler({
+      check: async () => {
+        env.calls += 1;
+        if (hold) await new Promise<void>((r) => { release = r; });
+        return results.shift() ?? "unchanged";
+      },
+      isActive: () => env.active,
+      now: () => env.now,
+      random: () => random,
+      setTimer: (fn, ms) => {
+        env.delay = ms;
+        fire = fn;
+        return () => { env.delay = undefined; fire = undefined; };
+      },
+    });
+    const flush = () => new Promise<void>((r) => setImmediate(r));
+    return {
+      env,
+      results,
+      scheduler,
+      flush,
+      hold: (v: boolean) => { hold = v; },
+      release: async () => { release?.(); await flush(); },
+      tick: async () => { fire?.(); await flush(); },
+    };
+  }
+
+  it("30초에서 시작해 변경이 없으면 60초까지, 변경 시 30초로 돌아온다", async () => {
+    const h = harness();
+    h.results.push("changed");
+    h.scheduler.start();
+    await h.flush();
+    assert.equal(h.env.delay, 30_000);
+    await h.tick();
+    assert.equal(h.env.delay, 45_000);
+    await h.tick();
+    assert.equal(h.env.delay, 60_000);
+    await h.tick();
+    assert.equal(h.env.delay, 60_000);
+    h.results.push("changed");
+    await h.tick();
+    assert.equal(h.env.delay, 30_000);
+  });
+
+  it("오류는 120초까지 늘리고, 분산은 간격을 앞당기기만 한다", async () => {
+    const h = harness();
+    h.results.push("error", "error", "error");
+    h.scheduler.start();
+    await h.flush();
+    assert.equal(h.env.delay, 60_000);
+    await h.tick();
+    assert.equal(h.env.delay, 120_000);
+    await h.tick();
+    assert.equal(h.env.delay, 120_000);
+
+    const jittered = harness(1);
+    jittered.results.push("changed");
+    jittered.scheduler.start();
+    await jittered.flush();
+    assert.equal(jittered.env.delay, 27_000);
+  });
+
+  it("진행 중 신호는 겹치지 않고 후속 확인 한 번으로 묶는다", async () => {
+    const h = harness();
+    h.hold(true);
+    h.scheduler.start();
+    h.scheduler.checkNow();
+    h.scheduler.checkNow();
+    h.scheduler.resume();
+    assert.equal(h.env.calls, 1);
+    h.hold(false);
+    await h.release();
+    assert.equal(h.env.calls, 2);
+  });
+
+  it("숨김·오프라인에서 시작하면 조회하지 않고 복귀하면 확인한다", async () => {
+    const h = harness();
+    h.env.active = false;
+    h.env.now = 10_000;
+    h.scheduler.start();
+    await h.flush();
+    assert.equal(h.env.calls, 0);
+    assert.equal(h.env.delay, undefined);
+    h.env.active = true;
+    h.scheduler.resume();
+    await h.flush();
+    assert.equal(h.env.calls, 1);
+  });
+
+  it("숨김·오프라인에서는 쉬고 복귀하면 확인하며, 정리 뒤에는 호출하지 않는다", async () => {
+    const h = harness();
+    h.scheduler.start();
+    await h.flush();
+    h.env.active = false;
+    h.scheduler.pause();
+    h.scheduler.checkNow();
+    assert.equal(h.env.delay, undefined);
+    assert.equal(h.env.calls, 1);
+
+    h.env.active = true;
+    h.env.now = 1_000;
+    h.scheduler.resume(); // 직전 확인 직후 — 남은 간격 뒤
+    assert.equal(h.env.delay, 4_000);
+    h.env.now = 10_000;
+    h.scheduler.resume();
+    await h.flush();
+    assert.equal(h.env.calls, 2);
+
+    h.scheduler.stop();
+    h.scheduler.checkNow();
+    assert.equal(h.env.calls, 2);
+    assert.equal(h.env.delay, undefined);
+  });
+});
+
+describe("자동 확인과 카드 강제 확인의 요청 공유", () => {
+  type D = { matches: string[] | null };
+  function harness() {
+    const forces: boolean[] = [];
+    const releases: ((matches: string[] | null) => void)[] = [];
+    const gate = createNetworkRequestGate<string, D>((force) => {
+      forces.push(force);
+      return new Promise((resolve) => {
+        releases.push((matches) => resolve({ status: "applied", data: { matches } }));
+      });
+    });
+    return { gate, forces, releases };
+  }
+  const flush = () => new Promise<void>((r) => setImmediate(r));
+
+  it("진행 중 자동 조회가 전체 목록이면 추가 요청 없이 그 결과를 쓴다", async () => {
+    const h = harness();
+    const auto = h.gate.auto();
+    const card = h.gate.forCard();
+    h.releases[0](["a"]);
+    await auto;
+    assert.deepEqual(await card, { status: "applied", data: ["a"] });
+    assert.deepEqual(h.forces, [false]);
+  });
+
+  it("변경 없음이면 끝난 뒤 전체 최신 조회를 한 번 한다", async () => {
+    const h = harness();
+    const auto = h.gate.auto();
+    const card = h.gate.forCard();
+    assert.deepEqual(h.forces, [false]); // 겹쳐 보내지 않는다
+    h.releases[0](null);
+    await auto;
+    await flush();
+    assert.deepEqual(h.forces, [false, true]);
+    h.releases[1](["b"]);
+    assert.deepEqual(await card, { status: "applied", data: ["b"] });
+  });
+
+  it("끝난 자동 조회의 결과는 카드 확인에 다시 쓰지 않는다", async () => {
+    const h = harness();
+    const auto = h.gate.auto();
+    h.releases[0](["a"]);
+    await auto;
+    const card = h.gate.forCard();
+    assert.deepEqual(h.forces, [false, true]);
+    h.releases[1]([]);
+    assert.deepEqual(await card, { status: "applied", data: [] });
   });
 });
 

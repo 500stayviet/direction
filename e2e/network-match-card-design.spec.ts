@@ -37,6 +37,47 @@ const MATCH = {
   registeredDate: null,
 };
 
+test("협업 매칭 변경 확인: 변경 없음은 카드를 유지하고 버전이 바뀌면 반영한다", async ({ page }) => {
+  const user = uniqueUser("nmversion");
+  let userId: string | undefined;
+  try {
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    if (!userId) throw new Error("no user id");
+    const { id } = await insertCustomer({ ownerUserId: userId, name: "김민수" });
+
+    const server = { version: "v1", matches: [MATCH] as (typeof MATCH)[] };
+    const seen: (string | null)[] = [];
+    await page.route("**/api/network-matches?**", async (route) => {
+      const known = new URL(route.request().url()).searchParams.get("version");
+      seen.push(known);
+      await route.fulfill({
+        json: known === server.version
+          ? { ok: true, unchanged: true, version: server.version }
+          : { ok: true, matches: server.matches, version: server.version },
+      });
+    });
+    await prepareAppPage(page);
+    await page.goto(`/customers/${id}`);
+
+    const card = page.locator(`#ext-match-${MATCH.publicId}`).getByTestId("network-compact-card");
+    await expect(card).toBeVisible({ timeout: 30_000 });
+
+    // 연결 복구 신호는 주기를 기다리지 않고 한 번 확인한다
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => seen.includes("v1")).toBe(true);
+    await expect(card).toBeVisible();
+
+    server.version = "v2";
+    server.matches = [];
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(card).toHaveCount(0);
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
+
 for (const width of [320, 430]) {
   test(`협업 매칭 카드 ${width}px: 제외 배경은 가로로 밀 때만 카드 본문 높이 안에서 보인다`, async ({ page }) => {
     const user = uniqueUser("nmdesign");

@@ -15,7 +15,10 @@ import type {
 /** 기준 기록 종류: customer=내 고객 기준(외부 매물), property=내 매물 기준(외부 고객) */
 export type NetworkBaseKind = "customer" | "property";
 
-export type NetworkMatchItem = PublicNetworkProperty | PublicNetworkCustomer;
+export type NetworkMatchItem = (PublicNetworkProperty | PublicNetworkCustomer) & {
+  /** 탭에서 복원한 카드의 마지막 공개 연락처 유무. 번호는 저장하지 않는다. */
+  cachedPhoneAvailable?: boolean;
+};
 
 /** 외부 전용 신규 기록 키 — 내부 상세 키(customer:ID)와 분리한다. */
 export function networkDetailKey(kind: NetworkBaseKind, baseId: string): string {
@@ -66,19 +69,18 @@ export type NetworkFetchResult<T> =
   | { ok: true; matches: T[] }
   | { ok: false; reason: "auth" | "gone" | "error" };
 
-/** 인증된 외부 매칭 조회. 오류·404 는 빈 성공이 아닌 실패로 돌려준다. */
-export async function fetchNetworkMatches<T extends NetworkMatchItem>(
-  kind: NetworkBaseKind,
-  baseId: string,
-  filter: MatchAmountFilter | null | undefined,
+type NetworkBody = { ok?: boolean; matches?: unknown; unchanged?: unknown; version?: unknown };
+
+async function requestNetworkMatches(
+  url: string,
   signal?: AbortSignal
-): Promise<NetworkFetchResult<T>> {
+): Promise<{ ok: true; body: NetworkBody } | { ok: false; reason: "auth" | "gone" | "error" }> {
   try {
     if (signal?.aborted) return { ok: false, reason: "error" };
     const { getAccessToken } = await import("./auth");
     const token = await getAccessToken();
     if (!token) return { ok: false, reason: "auth" };
-    const res = await fetch(buildNetworkMatchUrl(kind, baseId, filter), {
+    const res = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
       credentials: "same-origin",
       cache: "no-store",
@@ -87,12 +89,175 @@ export async function fetchNetworkMatches<T extends NetworkMatchItem>(
     if (res.status === 401) return { ok: false, reason: "auth" };
     if (res.status === 404) return { ok: false, reason: "gone" };
     if (!res.ok) return { ok: false, reason: "error" };
-    const body = (await res.json()) as { ok?: boolean; matches?: unknown };
-    if (!body.ok || !Array.isArray(body.matches)) return { ok: false, reason: "error" };
-    return { ok: true, matches: body.matches as T[] };
+    const body = (await res.json()) as NetworkBody;
+    if (!body.ok) return { ok: false, reason: "error" };
+    return { ok: true, body };
   } catch {
     return { ok: false, reason: "error" };
   }
+}
+
+/** 인증된 외부 매칭 조회. 오류·404 는 빈 성공이 아닌 실패로 돌려준다. */
+export async function fetchNetworkMatches<T extends NetworkMatchItem>(
+  kind: NetworkBaseKind,
+  baseId: string,
+  filter: MatchAmountFilter | null | undefined,
+  signal?: AbortSignal
+): Promise<NetworkFetchResult<T>> {
+  const r = await requestNetworkMatches(buildNetworkMatchUrl(kind, baseId, filter), signal);
+  if (!r.ok) return r;
+  if (!Array.isArray(r.body.matches)) return { ok: false, reason: "error" };
+  return { ok: true, matches: r.body.matches as T[] };
+}
+
+/** matches 가 null 이면 변경 없음. version 이 null 이면 서버가 버전을 확정하지 않았다. */
+export type NetworkCheckResult<T> =
+  | { ok: true; matches: T[] | null; version: string | null }
+  | { ok: false; reason: "auth" | "gone" | "error" };
+
+/**
+ * 상세 화면용 변경 확인. `known` 이 빈 문자열이면 전체 목록과 새 버전을 요청한다.
+ * 버전을 보내지 않았는데 온 "변경 없음"은 믿지 않는다.
+ */
+export async function checkNetworkMatches<T extends NetworkMatchItem>(
+  kind: NetworkBaseKind,
+  baseId: string,
+  filter: MatchAmountFilter | null | undefined,
+  known: string,
+  signal?: AbortSignal
+): Promise<NetworkCheckResult<T>> {
+  const url = `${buildNetworkMatchUrl(kind, baseId, filter)}&version=${encodeURIComponent(known)}`;
+  const r = await requestNetworkMatches(url, signal);
+  if (!r.ok) return r;
+  const version = typeof r.body.version === "string" && r.body.version ? r.body.version : null;
+  if (r.body.unchanged === true) {
+    return known && version === known
+      ? { ok: true, matches: null, version }
+      : { ok: false, reason: "error" };
+  }
+  if (!Array.isArray(r.body.matches)) return { ok: false, reason: "error" };
+  return { ok: true, matches: r.body.matches as T[], version };
+}
+
+export const NETWORK_CHECK_BASE_MS = 30_000;
+export const NETWORK_CHECK_MAX_MS = 60_000;
+export const NETWORK_CHECK_ERROR_MAX_MS = 120_000;
+const NETWORK_CHECK_MIN_GAP_MS = 5_000;
+/** 동시 호출을 흩뜨리는 분산 폭 — 간격을 최대 10% 앞당긴다(상한은 넘지 않는다) */
+const NETWORK_CHECK_JITTER = 0.1;
+
+/** unversioned: 버전 없이 전체 조회됨 · skipped: 결과를 쓰지 않았거나 다른 확인에 양보 */
+export type NetworkCheckOutcome = "changed" | "unchanged" | "unversioned" | "error" | "skipped";
+
+/**
+ * 열린 상세의 확인 주기. 30초에서 시작해 변경이 없으면 60초까지, 오류면 120초까지 늘린다.
+ * 확인은 겹치지 않으며 진행 중에 온 신호는 후속 확인 한 번으로 묶는다.
+ */
+export function startNetworkCheckScheduler(deps: {
+  check: () => Promise<NetworkCheckOutcome>;
+  isActive: () => boolean;
+  now: () => number;
+  random: () => number;
+  setTimer: (fn: () => void, ms: number) => () => void;
+}) {
+  let delay = NETWORK_CHECK_BASE_MS;
+  let running = false;
+  let pending = false;
+  let stopped = false;
+  let lastAt = 0;
+  let cancel: (() => void) | undefined;
+
+  const clear = () => {
+    cancel?.();
+    cancel = undefined;
+  };
+  const schedule = (ms = delay * (1 - deps.random() * NETWORK_CHECK_JITTER)) => {
+    clear();
+    if (stopped || !deps.isActive()) return;
+    cancel = deps.setTimer(() => void run(), ms);
+  };
+  const run = async (): Promise<void> => {
+    if (stopped || !deps.isActive()) return;
+    if (running) {
+      pending = true;
+      return;
+    }
+    running = true;
+    clear();
+    lastAt = deps.now();
+    let outcome: NetworkCheckOutcome;
+    try {
+      outcome = await deps.check();
+    } catch {
+      outcome = "error";
+    }
+    running = false;
+    if (outcome === "changed" || outcome === "unversioned") delay = NETWORK_CHECK_BASE_MS;
+    else if (outcome === "unchanged") delay = Math.min(NETWORK_CHECK_MAX_MS, delay * 1.5);
+    else if (outcome === "error") delay = Math.min(NETWORK_CHECK_ERROR_MAX_MS, delay * 2);
+    if (pending) {
+      pending = false;
+      await run();
+      return;
+    }
+    schedule();
+  };
+
+  return {
+    /** 첫 조회 — 숨김·오프라인이면 건너뛰고 복귀·연결 복구 때 읽는다 */
+    start: () => void run(),
+    /** 저장 신호·연결 복구 */
+    checkNow: () => void run(),
+    /** 복귀·포커스 — 직전 확인 직후면 남은 최소 간격 뒤로 미룬다 */
+    resume() {
+      if (stopped || running || !deps.isActive()) return;
+      const wait = NETWORK_CHECK_MIN_GAP_MS - (deps.now() - lastAt);
+      if (wait > 0) schedule(wait);
+      else void run();
+    },
+    /** 숨김·오프라인 */
+    pause: clear,
+    stop() {
+      stopped = true;
+      clear();
+    },
+  };
+}
+
+/**
+ * 자동 확인과 카드 강제 확인의 요청 중복 방지. `request(force)` 의 matches 가 null 이면 변경 없음이다.
+ * - 카드 확인 때 자동 확인이 진행 중이면 그 결과를 기다리고, 전체 목록이면 그대로 쓴다.
+ * - 변경 없음·지난 응답은 카드 확인 근거가 아니므로 전체 최신 조회를 한 번 더 한다.
+ */
+export function createNetworkRequestGate<T, D extends { matches: T[] | null }>(
+  request: (force: boolean) => Promise<PoolRefreshResult<D>>
+) {
+  let pending: Promise<PoolRefreshResult<D>> | null = null;
+  return {
+    async auto(): Promise<PoolRefreshResult<D>> {
+      const current = request(false);
+      pending = current;
+      try {
+        return await current;
+      } finally {
+        if (pending === current) pending = null;
+      }
+    },
+    async forCard(): Promise<PoolRefreshResult<T[]>> {
+      if (pending) {
+        const r = await pending;
+        if (r.status === "error") return r;
+        if (r.status === "applied" && r.data.matches !== null) {
+          return { status: "applied", data: r.data.matches };
+        }
+      }
+      const r = await request(true);
+      if (r.status !== "applied") return r;
+      return r.data.matches === null
+        ? { status: "stale" }
+        : { status: "applied", data: r.data.matches };
+    },
+  };
 }
 
 export type CustomerCountFetchResult =

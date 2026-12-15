@@ -17,9 +17,9 @@ const icon = "flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px
 
 export const NETWORK_MATCH_CARD_BADGE_SPACE = 11;
 
-export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unread = 0, onChat, onExclude }: {
+export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unread = 0, onChat, onExclude, onCheckPhone }: {
   kind: NetworkBaseKind; item: NetworkMatchItem; fresh?: boolean; ready: boolean; unread?: number;
-  onChat: () => void; onExclude?: () => void;
+  onChat: () => void; onExclude?: () => void; onCheckPhone?: () => void;
 }) {
   const property = kind === "customer" ? item as PublicNetworkProperty : null;
   const customer = kind === "property" ? item as PublicNetworkCustomer : null;
@@ -69,7 +69,18 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unre
                 <span className={icon}><svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/><circle cx="8" cy="11" r=".8"/><circle cx="12" cy="11" r=".8"/><circle cx="16" cy="11" r=".8"/></svg></span>
                 {unread > 0 && <span data-testid="network-card-unread" className="absolute right-0 top-0 min-w-[17px] rounded-full border border-white bg-[#DC2626] px-1 text-center text-[10px] font-extrabold leading-[15px] text-white">{unreadBadgeText(unread)}</span>}
               </button>
-              {phone && <a href={`tel:${phone}`} aria-label="협업업체 전화" className={action} onClick={(e) => e.stopPropagation()}><span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span></a>}
+              {phone ? (
+                <a href={`tel:${phone}`} aria-label="협업업체 전화" className={action} onClick={(e) => e.stopPropagation()}>
+                  <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
+                </a>
+              ) : ready && item.cachedPhoneAvailable && onCheckPhone ? (
+                <button type="button" aria-label="협업업체 전화 확인" className={action} onClick={(e) => {
+                  e.stopPropagation();
+                  onCheckPhone();
+                }}>
+                  <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
+                </button>
+              ) : null}
             </div>
           </div>
           <ListConditionBadges rows={rows} />

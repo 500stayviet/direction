@@ -6,7 +6,8 @@ const MAX_ENTRIES = 20;
 const MAX_STORAGE_CHARS = 250_000;
 const SNAPSHOT_REWRITE_INTERVAL_MS = 60_000;
 
-type Snapshot = { key: string; savedAt: number; matches: NetworkMatchItem[] };
+/** version: 이 목록을 받은 조회 버전. 없으면 다음 확인은 전체 조회다. */
+type Snapshot = { key: string; savedAt: number; matches: NetworkMatchItem[]; version?: string };
 type StorageAccess = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export function networkMatchSnapshotKey(
@@ -38,6 +39,11 @@ export function readNetworkMatchSnapshot(storage: StorageAccess, key: string, no
   return load(storage, now).find((entry) => entry.key === key)?.matches ?? null;
 }
 
+export function readNetworkMatchSnapshotVersion(storage: StorageAccess, key: string, now = Date.now()): string | null {
+  const version = load(storage, now).find((entry) => entry.key === key)?.version;
+  return typeof version === "string" && version ? version : null;
+}
+
 function persist(storage: StorageAccess, entries: Snapshot[]) {
   try {
     if (!entries.length) {
@@ -52,7 +58,8 @@ function persist(storage: StorageAccess, entries: Snapshot[]) {
 }
 
 export function saveNetworkMatchSnapshot(
-  storage: StorageAccess, key: string, matches: NetworkMatchItem[], now = Date.now()
+  storage: StorageAccess, key: string, matches: NetworkMatchItem[], now = Date.now(),
+  version: string | null = null
 ) {
   const sanitized = matches.map((item): NetworkMatchItem => {
     const common = {
@@ -60,6 +67,9 @@ export function saveNetworkMatchSnapshot(
       dealType: item.dealType, areaBand: item.areaBand, roomCount: item.roomCount,
       bathroomCount: item.bathroomCount, moveInLabel: item.moveInLabel,
       agency: { name: item.agency.name, phone: null }, registeredDate: item.registeredDate,
+      ...(item.cachedPhoneAvailable || (item.agency.phone && /^[0-9]{8,11}$/.test(item.agency.phone))
+        ? { cachedPhoneAvailable: true }
+        : {}),
     };
     return "preferredRegions" in item ? {
       ...common,
@@ -78,9 +88,10 @@ export function saveNetworkMatchSnapshot(
   const entries = load(storage, now);
   const prior = entries.find((entry) => entry.key === key);
   if (prior && now - prior.savedAt < SNAPSHOT_REWRITE_INTERVAL_MS &&
+    (prior.version ?? null) === version &&
     JSON.stringify(prior.matches) === JSON.stringify(sanitized)) return;
   const previous = entries.filter((entry) => entry.key !== key);
-  const snapshot = { key, savedAt: now, matches: sanitized };
+  const snapshot: Snapshot = { key, savedAt: now, matches: sanitized, ...(version ? { version } : {}) };
   if (JSON.stringify(snapshot).length + 2 > MAX_STORAGE_CHARS) {
     persist(storage, previous);
     return;

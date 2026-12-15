@@ -12,6 +12,7 @@ import {
   parseNetworkMatchFilter,
   resolveInquiryTarget,
   loadPublicNetworkMatches,
+  loadNetworkMatchesIfChanged,
   loadNetworkAlertPairs,
   buildNetworkAlertPairs,
   isExternalCandidate,
@@ -374,6 +375,8 @@ function fakeAdmin(opts: {
   failProfiles?: boolean;
   contacts?: FakeRow[];
   failContacts?: boolean;
+  /** 046 network_match_revision — null 을 돌려주면 미적용(오류) */
+  revisions?: () => { candidates: number; agencies: number } | null;
 }) {
   const calls = { candidatePages: [] as [number, number][], profileIn: [] as string[][] };
   const admin = {
@@ -427,6 +430,10 @@ function fakeAdmin(opts: {
   };
   // public_agency_phones(): DB 한 문장 스냅샷(동의 ON + 동의 번호 = 현재 프로필 번호)을 흉내 낸다
   (admin as unknown as { rpc: unknown }).rpc = async (name: string, args: { p_user_ids: string[] }) => {
+    if (name === "network_match_revision") {
+      const revision = opts.revisions?.();
+      return revision ? { data: [revision], error: null } : { data: null, error: new Error("missing") };
+    }
     if (name !== "public_agency_phones") return { data: null, error: new Error("unknown rpc") };
     if (opts.failContacts) return { data: null, error: new Error("x") };
     const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
@@ -625,6 +632,86 @@ describe("서버 조회", () => {
   });
 
   void prev;
+});
+
+describe("조건부 조회(046 버전)", () => {
+  process.env.NETWORK_MATCH_ID_SECRET = "0123456789abcdef0123";
+  const target = { kind: "customer" as const, id: "c1" };
+
+  function setup(revisions?: () => { candidates: number; agencies: number } | null) {
+    const state = { candidates: 1, agencies: 1 };
+    const base = dbRow("customers", customer(), { user_id: ME, workspace_id: TEAM, network_shared: false });
+    const fake = fakeAdmin({
+      baseTable: "customers",
+      base,
+      candidates: [dbRow("listed_properties", property({ id: "p1" }), { user_id: "owner-a" })],
+      profiles: [{ id: "owner-a", shop_name: "A부동산" }],
+      revisions: revisions ?? (() => ({ ...state })),
+    });
+    const load = (known: string, filter?: { deposit: { min: number } }) =>
+      loadNetworkMatchesIfChanged(fake.admin, ME, { ...target, filter }, known);
+    return { ...fake, state, base, load };
+  }
+
+  it("변경이 없으면 후보·업체를 읽지 않는다", async () => {
+    const { calls, load } = setup();
+    const first = await load("");
+    assert.ok(first && !first.unchanged && first.version);
+    assert.equal(first.matches.length, 1);
+    const pages = calls.candidatePages.length;
+    const agencies = calls.profileIn.length;
+
+    assert.deepEqual(await load(first.version), { unchanged: true, version: first.version });
+    assert.equal(calls.candidatePages.length, pages);
+    assert.equal(calls.profileIn.length, agencies);
+  });
+
+  it("후보·업체 버전, 기준 내용, 금액 조건이 바뀌면 다시 조회한다(updatedAt 만은 제외)", async () => {
+    const { state, base, load } = setup();
+    const first = await load("");
+    assert.ok(first?.version);
+    let known = first.version;
+    const expectChanged = async () => {
+      const r = await load(known);
+      assert.ok(r && !r.unchanged && r.version && r.version !== known);
+      known = r.version;
+    };
+    state.candidates += 1;
+    await expectChanged();
+    state.agencies += 1;
+    await expectChanged();
+    base.payload = customer({ deposit: 9000 });
+    await expectChanged();
+    base.payload = customer({ deposit: 9000, updatedAt: "2026-05-05T00:00:00.000Z" });
+    assert.equal((await load(known))?.unchanged, true);
+    assert.equal((await load(known, { deposit: { min: 1 } }))?.unchanged, false);
+  });
+
+  it("조회 도중 버전이 바뀌면 새 버전을 확정하지 않는다", async () => {
+    let n = 0;
+    const { load } = setup(() => ({ candidates: ++n, agencies: 0 }));
+    const r = await load("");
+    assert.ok(r && !r.unchanged);
+    assert.equal(r.version, null);
+  });
+
+  it("046 미적용이면 변경 없음으로 단정하지 않고 전체 조회한다", async () => {
+    const { load } = setup(() => null);
+    for (const known of ["", "nv_old"]) {
+      const r = await load(known);
+      assert.ok(r && !r.unchanged);
+      assert.equal(r.version, null);
+      assert.equal(r.matches.length, 1);
+    }
+  });
+
+  it("기준 기록이 삭제·완료되면 이전 버전을 보내도 null 이다", async () => {
+    const { base, load } = setup();
+    const first = await load("");
+    assert.ok(first?.version);
+    base.payload = customer({ contractCompleted: true });
+    assert.equal(await load(first.version), null);
+  });
 });
 
 describe("수동 금액 조회(서버 판정)", () => {

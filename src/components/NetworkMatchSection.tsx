@@ -307,6 +307,7 @@ export function NetworkMatchList({
                   ready={status === "ready"}
                   unread={unreadForMatch(unread, kind, baseId, item.publicId)}
                   onChat={() => onChat(item.publicId)}
+                  onCheckPhone={() => onOpenCard(item.publicId)}
                   onExclude={() => onRequestExclude(item.publicId)}
                 />
               </SwipeRevealRow>

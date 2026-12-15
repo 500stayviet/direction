@@ -675,6 +675,110 @@ export async function loadPublicNetworkMatches(
 }
 
 // ---------------------------------------------------------------------------
+// 변경 확인(PLAN [I]) — 상세 화면이 보낸 조회 버전이 그대로면 후보·업체를 읽지 않는다
+// ---------------------------------------------------------------------------
+
+type NetworkTarget = { kind: "customer" | "property"; id: string; filter?: MatchAmountFilter | null };
+
+export type NetworkMatchCheck =
+  | { unchanged: true; version: string }
+  | ({ unchanged: false; version: string | null } & NetworkMatchResult);
+
+/** 046 버전. 미적용·오류는 null — "변경 없음"으로 단정하지 않는다. */
+async function loadRevisions(
+  admin: Admin,
+  viewerUserId: string,
+  scope: "customer" | "property"
+): Promise<[string, string] | null> {
+  try {
+    const { data, error } = await admin.rpc("network_match_revision", {
+      p_viewer: viewerUserId,
+      p_scope: scope,
+    });
+    const row = !error && Array.isArray(data)
+      ? (data[0] as { candidates?: unknown; agencies?: unknown } | undefined)
+      : undefined;
+    if (row?.candidates == null || row.agencies == null) return null;
+    return [String(row.candidates), String(row.agencies)];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 불투명 조회 버전 — 요청자·기준 기록 내용·정규화한 금액 조건·팀 소속·후보/업체 버전에
+ * 오늘 날짜(입주 기간 만료 판정이 날짜에 따라 달라진다)를 더해 서명한다.
+ * 기준 기록이 없으면 null, 버전 기록을 읽지 못하면 { version: null }.
+ */
+async function readQueryVersion(
+  admin: Admin,
+  viewerUserId: string,
+  target: NetworkTarget,
+  secret: string
+): Promise<{ version: string | null } | null> {
+  const table: Table = target.kind === "customer" ? "customers" : "listed_properties";
+  const row = await loadOwnedBase<{ contractCompleted?: boolean; updatedAt?: unknown }>(
+    admin,
+    table,
+    target.id,
+    viewerUserId
+  );
+  if (!row || !isOwnedBase(row, viewerUserId)) return null;
+  const [workspaceId, revisions] = await Promise.all([
+    loadViewerWorkspaceId(admin, viewerUserId),
+    // 고객 기준이면 매물 후보, 매물 기준이면 고객 후보
+    loadRevisions(admin, viewerUserId, target.kind === "customer" ? "property" : "customer"),
+  ]);
+  if (!revisions) return { version: null };
+  const payload = { ...row.payload };
+  delete payload.updatedAt;
+  const now = new Date();
+  const digest = createHmac("sha256", secret)
+    .update(
+      JSON.stringify([
+        "v1",
+        viewerUserId,
+        target.kind,
+        target.id,
+        target.filter ?? null,
+        workspaceId,
+        payload,
+        revisions,
+        `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`,
+      ])
+    )
+    .digest("base64url");
+  return { version: `nv_${digest}` };
+}
+
+/**
+ * 조건부 조회. `knownVersion` 이 현재 버전과 같으면 변경 없음, 아니면 전체 조회한다.
+ * 조회 앞뒤 버전이 다르면 버전을 확정하지 않아(null) 다음 확인에서 다시 전체 조회한다.
+ */
+export async function loadNetworkMatchesIfChanged(
+  admin: Admin,
+  viewerUserId: string,
+  target: NetworkTarget,
+  knownVersion: string
+): Promise<NetworkMatchCheck | null> {
+  const secret = networkMatchSecret();
+  const before = await readQueryVersion(admin, viewerUserId, target, secret);
+  if (!before) return null;
+  if (before.version && before.version === knownVersion) {
+    return { unchanged: true, version: before.version };
+  }
+  const result = await loadPublicNetworkMatches(admin, viewerUserId, target);
+  if (!result) return null;
+  let version: string | null = null;
+  if (before.version) {
+    const after = await readQueryVersion(admin, viewerUserId, target, secret);
+    if (!after) return null;
+    if (after.version === before.version) version = before.version;
+  }
+  return { unchanged: false, version, ...result };
+}
+
+// ---------------------------------------------------------------------------
 // 고객 목록 매칭 수(DESIGN-1) — 본인 진행 고객 여러 건의 외부 유효 공개 ID 를 후보 한 번 조회로 계산한다
 // ---------------------------------------------------------------------------
 

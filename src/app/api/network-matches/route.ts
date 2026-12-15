@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
-import { loadPublicNetworkMatches, parseNetworkMatchFilter } from "@/lib/publicNetworkMatch";
+import {
+  loadNetworkMatchesIfChanged,
+  loadPublicNetworkMatches,
+  parseNetworkMatchFilter,
+} from "@/lib/publicNetworkMatch";
 
 /**
  * 외부 협력업체 매칭 — 내 고객(customerId) 또는 내 매물(propertyId) 하나를 기준으로 조회한다.
@@ -31,14 +35,17 @@ async function __GET_handler(request: Request) {
     return NextResponse.json({ ok: false, message: parsed.message }, { status: 400 });
   }
 
+  // version 이 있으면(빈 값 포함) 상세 화면의 변경 확인 요청이다. 없으면 기존 전체 조회.
+  const version = params.get("version");
+  const target = customerId
+    ? { kind: "customer" as const, id: customerId, filter: parsed.filter }
+    : { kind: "property" as const, id: propertyId, filter: parsed.filter };
+
   try {
-    const result = await loadPublicNetworkMatches(
-      auth.admin,
-      auth.user.id,
-      customerId
-        ? { kind: "customer", id: customerId, filter: parsed.filter }
-        : { kind: "property", id: propertyId, filter: parsed.filter }
-    );
+    const result =
+      version === null
+        ? await loadPublicNetworkMatches(auth.admin, auth.user.id, target)
+        : await loadNetworkMatchesIfChanged(auth.admin, auth.user.id, target, version);
     if (!result) {
       // 없는 ID·타인 ID·삭제·완료 건을 구별하지 않는다.
       return NextResponse.json(
@@ -46,7 +53,10 @@ async function __GET_handler(request: Request) {
         { status: 404 }
       );
     }
-    return NextResponse.json({ ok: true, ...result });
+    return NextResponse.json(
+      { ok: true, ...result },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch {
     return NextResponse.json(
       { ok: false, message: "외부 매칭을 불러오지 못했습니다." },
