@@ -214,7 +214,7 @@ for (const kind of ["customer", "property"] as const) {
   }
 }
 
-test("방금 본 매물은 내 매물·협업을 통틀어 한 장이고 나머지 새 매칭 강조와 전화·채팅은 독립이다", async ({ page }) => {
+test("방금 본 매물과 연락 확인은 분리하고 연결 가능한 전화만 새 매칭을 해제한다", async ({ page }) => {
   const user = uniqueUser("nmlast");
   let userId: string | undefined;
   try {
@@ -225,8 +225,8 @@ test("방금 본 매물은 내 매물·협업을 통틀어 한 장이고 나머�
     const { id } = await insertCustomer({ ownerUserId: userId, name: "김민수" });
     const own = await insertSharedProperty({ ownerUserId: userId, workspaceId: null, marker: "nmlast", shared: false });
 
-    const other = { ...MATCH, publicId: "nm_e2e_design_new" };
-    const server = { matches: [MATCH] };
+    const other = { ...MATCH, publicId: "nm_e2e_design_new", agency: { ...MATCH.agency, phone: "0212345678" } };
+    const server: { matches: (typeof MATCH | typeof other)[] } = { matches: [MATCH] };
     await page.route("**/api/network-matches?**", (route) =>
       route.fulfill({ json: { ok: true, matches: server.matches } })
     );
@@ -282,6 +282,15 @@ test("방금 본 매물은 내 매물·협업을 통틀어 한 장이고 나머�
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect((await glow()).animation).toBe("none");
     expect((await glow()).shadow).toContain("inset");
+
+    await page.evaluate(() => {
+      document.addEventListener("click", (event) => {
+        if (event.target instanceof Element && event.target.closest('a[href^="tel:"]')) event.preventDefault();
+      }, { capture: true, once: true });
+    });
+    await otherRow.getByRole("link", { name: "협업업체 전화" }).click();
+    await expect(otherRow.getByText("새 매칭", { exact: true })).toHaveCount(0);
+    await expect(firstRow.getByTestId("match-last-viewed")).toBeVisible();
   } finally {
     await purgeE2eUser(userId);
   }

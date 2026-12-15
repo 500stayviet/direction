@@ -739,6 +739,7 @@ function CustomerDetailPageContent() {
                   emptyText=""
                   variant="customer-detail"
                   onOpenMatch={openMatch}
+                  onContactMatch={markSeen}
                   lastViewedId={lastPropertyId}
                   availableIds={availableIds}
                   onVerify={verifyCard}
@@ -755,6 +756,7 @@ function CustomerDetailPageContent() {
                   emptyText=""
                   variant="customer-detail"
                   onOpenMatch={openMatch}
+                  onContactMatch={markSeen}
                   lastViewedId={lastPropertyId}
                   availableIds={availableIds}
                   onVerify={verifyCard}
@@ -770,6 +772,7 @@ function CustomerDetailPageContent() {
                 emptyText={poolReady ? "조건에 맞는 내 매물이 없습니다." : ""}
                 variant="customer-detail"
                 onOpenMatch={openMatch}
+                onContactMatch={markSeen}
                 lastViewedId={lastPropertyId}
                 availableIds={availableIds}
                 onVerify={verifyCard}
@@ -788,6 +791,7 @@ function CustomerDetailPageContent() {
                   notice={externalCards.notice}
                   baseId={customer.id}
                   onChat={externalCards.startInquiry}
+                  onCall={externalCards.confirmCall}
                   onCheckPhone={externalCards.checkPhone}
                   checkingPhoneId={externalCards.checkingPhoneId}
                   onOpenCard={externalCards.openCard}

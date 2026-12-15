@@ -65,6 +65,7 @@ interface CustomerListCardProps {
   matchCount?: number;
   /** list 전용 — 키보드 Enter 로 카드 열기(탭과 같은 경로) */
   onOpen?: () => void;
+  onCall?: () => void;
   matchFooter?: ReactNode;
 }
 
@@ -169,6 +170,7 @@ export function CustomerListCard({
   variant = "default",
   matchCount,
   onOpen,
+  onCall,
   matchFooter,
 }: CustomerListCardProps) {
   const saved = showSavedDate ? formatSavedDate(c.createdAt) : "";
@@ -319,7 +321,7 @@ export function CustomerListCard({
                 </div>
                 {phone && !done ? (
                   <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
-                    onClick={(e) => e.stopPropagation()}
+                    onClick={(e) => { e.stopPropagation(); onCall?.(); }}
                     className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]">
                     <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]"><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
                   </a>

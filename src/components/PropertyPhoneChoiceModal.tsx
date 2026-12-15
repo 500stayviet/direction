@@ -12,11 +12,13 @@ export function PropertyPhoneChoiceModal({
   onClose,
   open,
   message,
+  onCall,
 }: {
   contacts: readonly PropertyListPhoneContact[];
   onClose: () => void;
   open?: boolean;
   message?: string;
+  onCall?: () => void;
 }) {
   return (
     <Modal
@@ -36,6 +38,7 @@ export function PropertyPhoneChoiceModal({
             </span>
             <PhoneLink
               phone={contact.phone}
+              onCall={onCall}
               showIcon={false}
               className="!flex min-h-9 min-w-0 flex-1 !items-center !justify-center !gap-1.5 !rounded-lg !border-[1.5px] !border-[#0E7490] !bg-white !px-1.5 !py-1 !text-[16px] !font-extrabold !text-[#0E7490] tabular-nums active:!bg-[#ECFEFF]"
             >

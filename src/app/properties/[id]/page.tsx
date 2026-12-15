@@ -802,6 +802,7 @@ function PropertyDetailPageContent() {
                 propertyId={property.id}
                 emptyText=""
                 onOpenMatch={markSeen}
+                onContactMatch={markSeen}
                 availableIds={availableIds}
                 onVerify={verifyCard}
                 onExclude={handleExclude}
@@ -817,6 +818,7 @@ function PropertyDetailPageContent() {
               propertyId={property.id}
               emptyText={poolReady ? "조건에 맞는 내 고객이 없습니다." : ""}
               onOpenMatch={markSeen}
+              onContactMatch={markSeen}
               availableIds={availableIds}
               onVerify={verifyCard}
               onExclude={handleExclude}
@@ -833,6 +835,7 @@ function PropertyDetailPageContent() {
                 notice={externalCards.notice}
                 baseId={property.id}
                 onChat={externalCards.startInquiry}
+                onCall={externalCards.confirmCall}
                 onCheckPhone={externalCards.checkPhone}
                 checkingPhoneId={externalCards.checkingPhoneId}
                 onOpenCard={externalCards.openCard}

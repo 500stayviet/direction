@@ -138,6 +138,7 @@ export function MatchingPropertiesSection({
   emptyText,
   onExclude,
   onOpenMatch,
+  onContactMatch,
   partnerIds,
   availableIds,
   onVerify,
@@ -161,6 +162,7 @@ export function MatchingPropertiesSection({
   onExclude: (item: ListedProperty) => void;
   /** 카드를 열어 확인함(신규 매칭 → 일반 목록 이동) */
   onOpenMatch?: (id: string) => void;
+  onContactMatch?: (id: string) => void;
   /** 한 목록에 own/partner가 섞인 경우(신규 매칭 그룹) partner인 ID */
   partnerIds?: ReadonlySet<string>;
   /** 지금도 조회 가능한 매물 ID — 열린 미리보기가 여기서 빠지면 닫는다(미지정이면 확인 안 함) */
@@ -258,11 +260,19 @@ export function MatchingPropertiesSection({
   const kindOf = (id: string): "own" | "partner" =>
     partnerIds ? (partnerIds.has(id) ? "partner" : "own") : matchKind;
 
-  const openPreview = (p: ListedProperty) => {
+  const confirmMatch = (id: string) => {
     if (customerId) {
-      // 매칭 알람 해제 — 반짝이는 카드 미리보기 진입 시에만 (상세·푸시 진입만으로는 해제 안 함)
-      markMatchSeen(customerId, p.id, "customer", kindOf(p.id) === "partner");
+      markMatchSeen(customerId, id, "customer", kindOf(id) === "partner");
     }
+  };
+
+  const confirmCall = (id: string) => {
+    confirmMatch(id);
+    onContactMatch?.(id);
+  };
+
+  const openPreview = (p: ListedProperty) => {
+    confirmMatch(p.id);
     onOpenMatch?.(p.id);
     setPreview(p);
   };
@@ -314,6 +324,7 @@ export function MatchingPropertiesSection({
                 onOpen={compact ? () => void tryOpen(p) : undefined}
                 onNavigate={compact ? () => void openLinkedAction(p, "navi") : undefined}
                 onPhoneChoice={compact ? () => void openLinkedAction(p, "phone") : undefined}
+                onCall={compact ? () => confirmCall(p.id) : undefined}
                 showAgencyBadge={!partner}
                 matchPartnerContact={partner}
                 showListAlerts={false}
@@ -404,6 +415,7 @@ export function MatchingPropertiesSection({
 
       <NaviAppModal open={actionOpen && action?.type === "navi"} address={action?.address ?? ""} onClose={closeAction} />
       <PropertyPhoneChoiceModal open={actionOpen && action?.type === "phone"} contacts={action?.contacts ?? []}
+        onCall={actionOpen && action?.type === "phone" ? () => confirmCall(action.id) : undefined}
         message={action?.type === "phone" && !action.contacts?.length ? "등록된 전화번호가 없습니다." : undefined} onClose={closeAction} />
       <ExcludeConfirmModal
         open={Boolean(pendingExclude)}
@@ -430,6 +442,7 @@ export function MatchingCustomersSection({
   emptyText,
   onExclude,
   onOpenMatch,
+  onContactMatch,
   partnerIds,
   availableIds,
   onVerify,
@@ -447,6 +460,7 @@ export function MatchingCustomersSection({
   emptyText: ReactNode;
   onExclude: (item: Customer) => void;
   onOpenMatch?: (id: string) => void;
+  onContactMatch?: (id: string) => void;
   partnerIds?: ReadonlySet<string>;
   /** 지금도 조회 가능한 고객 ID — 열린 미리보기가 여기서 빠지면 닫는다 */
   availableIds?: ReadonlySet<string>;
@@ -496,11 +510,14 @@ export function MatchingCustomersSection({
   const kindOf = (id: string): "own" | "partner" =>
     partnerIds ? (partnerIds.has(id) ? "partner" : "own") : matchKind;
 
-  const openPreview = (c: Customer) => {
+  const confirmMatch = (id: string) => {
     if (propertyId) {
-      // 매칭 알람 해제 — 반짝이는 카드 미리보기 진입 시에만
-      markMatchSeen(c.id, propertyId, "property", kindOf(c.id) === "partner");
+      markMatchSeen(id, propertyId, "property", kindOf(id) === "partner");
     }
+  };
+
+  const openPreview = (c: Customer) => {
+    confirmMatch(c.id);
     onOpenMatch?.(c.id);
     setPreview(c);
   };
@@ -549,6 +566,7 @@ export function MatchingCustomersSection({
                 showSavedDate={compact}
                 variant={compact ? "list" : "default"}
                 onOpen={compact ? () => void tryOpen(c) : undefined}
+                onCall={compact ? () => { confirmMatch(c.id); onContactMatch?.(c.id); } : undefined}
                 matchPartnerContact={partner}
                 showListAlerts={false}
                 inlineBadges={matchInlineBadge(kindOf(c.id), matchNew)}

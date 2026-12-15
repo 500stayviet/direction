@@ -27,9 +27,11 @@ export function PropertyListPhoneSelectButton({ label, onSelect }: { label: stri
 export function PropertyListPhoneButton({
   contacts,
   onSelect,
+  onCall,
 }: {
   contacts: readonly PropertyListPhoneContact[];
   onSelect?: () => void;
+  onCall?: () => void;
 }) {
   if (contacts.length > 1 && onSelect) {
     return <PropertyListPhoneSelectButton label="전화할 대상 선택" onSelect={onSelect} />;
@@ -38,7 +40,7 @@ export function PropertyListPhoneButton({
   if (!contact) return null;
   return (
     <a href={toTelHref(contact.phone)} aria-label={`전화 걸기 ${formatPhone(contact.phone)} (${contact.label})`}
-      data-testid="property-card-phone" onClick={(event) => event.stopPropagation()} className={buttonClass}>
+      data-testid="property-card-phone" onClick={(event) => { event.stopPropagation(); onCall?.(); }} className={buttonClass}>
       <Icon />
     </a>
   );

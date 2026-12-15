@@ -18,9 +18,9 @@ const icon = "flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px
 
 export const NETWORK_MATCH_CARD_BADGE_SPACE = 11;
 
-export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed = false, ready, unread = 0, onChat, onExclude, onCheckPhone, checkingPhone = false }: {
+export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed = false, ready, unread = 0, onChat, onCall, onExclude, onCheckPhone, checkingPhone = false }: {
   kind: NetworkBaseKind; item: NetworkMatchItem; fresh?: boolean; lastViewed?: boolean; ready: boolean; unread?: number;
-  onChat: () => void; onExclude?: () => void;
+  onChat: () => void; onCall: () => void; onExclude?: () => void;
   /** 확인된 번호가 없을 때 — 최신 조회로 확인한 뒤 결과를 안내한다 */
   onCheckPhone: () => void;
   checkingPhone?: boolean;
@@ -76,7 +76,7 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
                 {unread > 0 && <span data-testid="network-card-unread" className="absolute right-0 top-0 min-w-[17px] rounded-full border border-white bg-[#DC2626] px-1 text-center text-[10px] font-extrabold leading-[15px] text-white">{unreadBadgeText(unread)}</span>}
               </button>
               {phone ? (
-                <a href={`tel:${phone}`} aria-label="협업업체 전화" className={action} onClick={(e) => e.stopPropagation()}>
+                <a href={`tel:${phone}`} aria-label="협업업체 전화" className={action} onClick={(e) => { e.stopPropagation(); onCall(); }}>
                   <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
                 </a>
               ) : (

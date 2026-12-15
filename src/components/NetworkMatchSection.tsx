@@ -206,7 +206,7 @@ export function useNetworkCardController({
     if (!mountedRef.current || keyRef.current !== startKey || epoch !== getAuthEpoch()) return;
     setInquiring(false);
     if (res.ok) {
-      // 채팅 이동은 읽음 처리하지 않는다 — 카드 상세를 실제로 연 경우(openCard)만 확인 처리
+      onOpen?.(publicId);
       setPreviewId(null);
       const path = buildDraftInquiryPath(input);
       if (!res.threadId && userId) rememberPreparedInquiry(userId, epoch, path, res);
@@ -250,6 +250,7 @@ export function useNetworkCardController({
             <NetworkMatchDetail kind={kind} item={preview} ready={status === "ready" && !inquiring}
               unread={unreadForMatch(unread, kind, baseId, preview.publicId)}
               onChat={() => void startInquiry(preview.publicId)}
+              onCall={() => onOpen?.(preview.publicId)}
               onCheckPhone={() => void checkPhone(preview.publicId)}
               checkingPhone={checkingPhoneId === preview.publicId} />
             {notice && <p role="status" className="text-center text-xs font-semibold text-amber-700">{notice}</p>}
@@ -271,7 +272,7 @@ export function useNetworkCardController({
             닫기
           </button>
           {foundPhone ? (
-            <PhoneLink phone={foundPhone} showIcon={false} className="!flex min-h-[44px] !items-center !justify-center !rounded-xl !bg-[#0E7490] text-sm !font-bold !text-white">
+            <PhoneLink phone={foundPhone} showIcon={false} onCall={() => { if (phoneItem) onOpen?.(phoneItem.publicId); }} className="!flex min-h-[44px] !items-center !justify-center !rounded-xl !bg-[#0E7490] text-sm !font-bold !text-white">
               전화 걸기
             </PhoneLink>
           ) : (
@@ -307,6 +308,7 @@ export function useNetworkCardController({
     checkPhone: (id: string) => void checkPhone(id),
     checkingPhoneId,
     startInquiry: (id: string) => { if (status === "ready") void startInquiry(id); },
+    confirmCall: (id: string) => { if (status === "ready" && byId.has(id)) onOpen?.(id); },
   };
 }
 
@@ -322,6 +324,7 @@ export function NetworkMatchList({
   onRequestExclude,
   baseId,
   onChat,
+  onCall,
   onCheckPhone,
   checkingPhoneId,
   freshIds,
@@ -331,6 +334,7 @@ export function NetworkMatchList({
   /** 가장 최근에 미리보기를 연 협업 항목의 공개 ID */
   lastViewedId?: string | null;
   onChat: (publicId: string) => void;
+  onCall: (publicId: string) => void;
   onCheckPhone: (publicId: string) => void;
   checkingPhoneId: string | null;
   /** 같은 섹션 안에서 새 매칭 배지를 표시할 공개 ID */
@@ -407,6 +411,7 @@ export function NetworkMatchList({
                   ready={status === "ready"}
                   unread={unreadForMatch(unread, kind, baseId, item.publicId)}
                   onChat={() => onChat(item.publicId)}
+                  onCall={() => onCall(item.publicId)}
                   onCheckPhone={() => onCheckPhone(item.publicId)}
                   checkingPhone={checkingPhoneId === item.publicId}
                   onExclude={() => onRequestExclude(item.publicId)}

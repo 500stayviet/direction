@@ -33,13 +33,14 @@ function Info({ label, value, testId }: { label: string; value: string; testId?:
  * 협업 매칭 미리보기 — 상세 화면과 같은 구조를 공개 DTO 만으로 그린다.
  * 개인 데이터형(Property·Customer)으로 바꾸지 않으며, 주소·길안내는 연결하지 않는다.
  */
-export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCheckPhone, checkingPhone = false }: {
+export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCall, onCheckPhone, checkingPhone = false }: {
   kind: NetworkBaseKind;
   item: NetworkMatchItem;
   /** 최신 조회가 확인된 상태 — 아니면 번호를 보이지 않고 문의도 막는다 */
   ready: boolean;
   unread?: number;
   onChat: () => void;
+  onCall: () => void;
   /** 확인된 번호가 없을 때 — 카드와 같은 확인·안내를 사용한다 */
   onCheckPhone: () => void;
   checkingPhone?: boolean;
@@ -96,7 +97,7 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCh
         </div>
         <div className="grid grid-cols-2 gap-2" data-testid="network-detail-contact">
           {phone ? (
-            <PhoneLink phone={phone} showIcon={false} className={`${detailContactBox} !flex-col`}>
+            <PhoneLink phone={phone} showIcon={false} onCall={onCall} className={`${detailContactBox} !flex-col`}>
               <span className={detailContactLabel}>업체 전화</span>
               <span className="text-[16px] font-extrabold">전화 걸기</span>
               <span className="whitespace-nowrap text-[11px] font-bold tabular-nums">{formatPhone(phone)}</span>

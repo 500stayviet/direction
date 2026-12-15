@@ -7,6 +7,7 @@ interface PhoneLinkProps {
   className?: string;
   showIcon?: boolean;
   children?: React.ReactNode;
+  onCall?: () => void;
 }
 
 export function PhoneLink({
@@ -14,6 +15,7 @@ export function PhoneLink({
   className = "",
   showIcon = true,
   children,
+  onCall,
 }: PhoneLinkProps) {
   if (!phone) return <span className="text-gray-400">전화번호 미입력</span>;
 
@@ -25,7 +27,7 @@ export function PhoneLink({
         "active:scale-95 transition-all duration-150",
         className,
       ].join(" ")}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); onCall?.(); }}
     >
       {children ?? (
         <>

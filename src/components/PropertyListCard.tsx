@@ -98,6 +98,7 @@ interface PropertyListCardProps {
   onNavigate?: (address: string) => void;
   /** 복수 개인 전화번호의 선택창은 목록 상위에서 표시한다. */
   onPhoneChoice?: (propertyId: string) => void;
+  onCall?: () => void;
   /** list 전용 — 고객 상세에서 가장 최근에 연 카드. 새 매칭 자리에 표시하고 미확인 강조는 끈다 */
   lastViewed?: boolean;
 }
@@ -122,6 +123,7 @@ export function PropertyListCard({
   onOpen,
   onNavigate,
   onPhoneChoice,
+  onCall,
   lastViewed = false,
 }: PropertyListCardProps) {
   const saved = showSavedDate ? formatSavedDate(p.createdAt) : "";
@@ -271,7 +273,7 @@ export function PropertyListCard({
                   {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
                   <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />
                 ) : (
-                  <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} />
+                  <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} onCall={onCall} />
                   )}
               </>}>
                   {!matchPartnerContact ? <PropertyListPlace place={propertyListPlaceLine(p)} done={done} /> : null}
