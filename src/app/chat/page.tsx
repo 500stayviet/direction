@@ -509,7 +509,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
           )}
         </Card>
       ) : (
-        <ul className="space-y-1.5">
+        <ul className="space-y-1">
           {shown.map((t) => {
             const last = t.lastMessage;
             const lines = threadMatchLines(t);
@@ -520,6 +520,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
                   <p className="mb-1 mt-3 px-1 text-[11px] font-bold text-gray-400">거래가 종료된 대화</p>
                 ) : null}
                 <SwipeRevealRow
+                  revealActionsOnDrag
                   onTap={() => { if (!routePending) startRoute(() => router.push(`/chat/${t.threadId}`)); }}
                   leftActionLabel="숨기기"
                   rightActionLabel="숨기기"
@@ -545,12 +546,12 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
                       }
                     }}
                   >
-                  <Card className={`!p-3 text-left ${t.closed ? "opacity-70" : ""}`}>
+                  <Card className={`!px-3 !py-1.5 text-left ${t.closed ? "opacity-70" : ""}`}>
                     <div className="flex items-baseline justify-between gap-2">
-                      <p className="min-w-0 break-words text-sm font-bold text-gray-900">
-                        {t.counterpartName}
+                      <p className="flex min-w-0 items-center text-[15px] font-bold leading-5 text-gray-900">
+                        <span className="truncate">{t.counterpartName}</span>
                         {t.closed ? (
-                          <span className="ml-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">
+                          <span className="ml-1.5 shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-gray-500">
                             거래 종료
                           </span>
                         ) : null}
@@ -558,8 +559,8 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
                       <span className="shrink-0 text-[11px] text-gray-400">{formatChatTime(t.lastMessageAt)}</span>
                     </div>
                     {lines.map((l) => (
-                      <div key={l.owner} data-testid={`chat-line-${l.owner}`} className="mt-1 flex min-w-0 items-center gap-2 text-[13px] font-bold tabular-nums">
-                        <span className={`w-16 shrink-0 rounded-md py-[3px] text-center text-[11.5px] font-bold ${l.owner === "mine" ? "bg-[#425873] text-white" : "bg-[#EEF2F6] text-[#47586B]"}`}>{l.label}</span>
+                      <div key={l.owner} data-testid={`chat-line-${l.owner}`} className="mt-0.5 flex min-w-0 items-center gap-2 text-[13px] font-bold leading-[18px] tabular-nums">
+                        <span className={`w-16 shrink-0 rounded-md py-0.5 text-center text-[11.5px] font-bold leading-4 ${l.owner === "mine" ? "bg-[#425873] text-white" : "bg-[#EEF2F6] text-[#47586B]"}`}>{l.label}</span>
                         {l.state === "ok" ? (
                           <span className="min-w-0 truncate text-gray-800">
                             <b className="mr-1.5 text-xs font-bold" style={{ color: dealBlockColor(l.dealType) }}>{l.dealType}</b>
@@ -572,7 +573,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
                         )}
                       </div>
                     ))}
-                    <div className="mt-1.5 flex items-center gap-2">
+                    <div className="mt-0.5 flex items-center gap-2 leading-[18px]">
                       <p className={`min-w-0 flex-1 truncate text-[13px] ${unread > 0 ? "font-semibold text-gray-900" : "text-gray-500"}`}>
                         {last ? `${last.mine ? "나: " : ""}${last.body}` : "대화를 시작해 보세요."}
                       </p>

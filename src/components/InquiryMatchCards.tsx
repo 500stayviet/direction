@@ -5,21 +5,29 @@ import { DetailDealBadge, detailLabelBadgeClass } from "@/components/DetailDealB
 import { conditionToneClass } from "@/components/ListConditionBadges";
 import { Modal } from "@/components/ui/Modal";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
-import { formatMoney } from "@/lib/format";
 import {
-  matchAmountText, matchFacts, matchLabel, matchRegionText, matchTags, matchTypeText,
-  type InquiryMatchCards, type InquiryMatchSide, type MatchKind, type MatchOwner,
+  matchAmountText, matchDetailRows, matchFacts, matchLabel, matchRegionText, matchTags, matchTypeText,
+  matchSummary, readMatchFold, usableOwnRecord, writeMatchFold,
+  type InquiryMatchCards, type InquiryMatchSide, type MatchKind, type MatchOwner, type MatchSummaryLine,
 } from "@/lib/inquiryMatchCards";
-import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
+import type { OwnInquiryCard } from "@/lib/inquiryOwnCard";
+import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
+
+import { isListCacheFresh, peekListSnapshot, updateListCacheItems } from "@/lib/inquiryListCache";
+
+function foldStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
 
 const box = "rounded-xl bg-[#F8FAFC] px-3 py-1";
 
-function Info({ label, value }: { label: string; value: string }) {
+/** 라벨 위, 값 아래 — 금액만 한 단계 크게 */
+function Info({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   if (!value) return null;
   return (
     <div className={box}>
-      <p className="text-[11px] font-bold text-gray-400">{label}</p>
-      <p className="text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere]">{value}</p>
+      <p className="text-[11px] font-bold leading-[13px] text-gray-400">{label}</p>
+      <p className={`${strong ? "text-[16px]" : "text-[13px]"} font-extrabold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere]`}>{value}</p>
     </div>
   );
 }
@@ -77,45 +85,69 @@ function EmptyCard({ owner, kind }: { owner: MatchOwner; kind: MatchKind }) {
   );
 }
 
-/** 선택한 한 장의 공개 상세 — 허용된 공개 항목만 */
-function DetailBody({ side }: { side: InquiryMatchSide }) {
-  const p = side.kind === "property" ? (side.item as PublicNetworkProperty) : null;
-  const c = side.kind === "customer" ? (side.item as PublicNetworkCustomer) : null;
-  const it = side.item;
-  const type = matchTypeText(side);
-  const rooms = [it.roomCount ? `방 ${it.roomCount}개` : "", it.bathroomCount ? `화장실 ${it.bathroomCount}개` : ""].filter(Boolean).join(" · ");
-  const maintenance = p && p.maintenanceFee !== null
-    ? [p.maintenanceFee ? formatMoney(p.maintenanceFee) : "없음", p.maintenanceIncludes.length ? `(${p.maintenanceIncludes.join(", ")})` : ""].filter(Boolean).join(" ")
-    : "";
-  const tags = matchTags(side);
+/** 이름표가 붙은 테두리 블록 — 내 매물 주소, 상대 매물 공개 위치 */
+function LabeledBlock({ label, value, sub, testId }: { label: string; value: string; sub?: string; testId: string }) {
   return (
-    <div className="space-y-1.5" data-testid="inquiry-match-detail">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <DetailDealBadge dealType={it.dealType ?? ""} details={[type, it.areaBand ? (c ? `희망 ${it.areaBand}` : it.areaBand) : ""]} />
-        {side.owner === "other" && <span className="rounded-md bg-[#0E7490] px-2 py-1 text-[11px] font-bold leading-none text-white">협업공유</span>}
+    <div className="relative mt-3 rounded-xl border border-gray-200 bg-white px-3 pb-1 pt-2 text-center" data-testid={testId}>
+      <span className={`${detailLabelBadgeClass} absolute -top-2 left-2`}>{label}</span>
+      <p className="text-[14px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{value}</p>
+      {sub ? <p className="text-[12px] font-medium leading-snug text-[#586677] [overflow-wrap:anywhere]">{sub}</p> : null}
+    </div>
+  );
+}
+
+/** 선택한 한 장의 상세 — 내 정보는 소유 확인된 값, 상대는 허용된 공개 항목만 */
+function DetailBody({ side, own }: { side: InquiryMatchSide; own: OwnInquiryCard | null }) {
+  const it = side.item;
+  const mine = side.owner === "mine";
+  const type = matchTypeText(side);
+  const tags = matchTags(side);
+  const rows = matchDetailRows(side);
+  const ownUsable = mine ? own : null;
+  return (
+    <div className="space-y-1" data-testid="inquiry-match-detail">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <DetailDealBadge dealType={it.dealType ?? ""} details={[type, it.areaBand ? (side.kind === "customer" ? `희망 ${it.areaBand}` : it.areaBand) : ""]} />
+        {!mine && <span className="min-w-0 text-[13px] font-bold text-gray-800 [overflow-wrap:anywhere]" data-testid="inquiry-match-agency">{it.agency.name}</span>}
       </div>
-      <div className="relative rounded-xl border border-gray-200 bg-white px-3 pb-1.5 pt-3 text-center">
-        <span className={`${detailLabelBadgeClass} absolute -top-2 left-2`}>등록 업체</span>
-        <p className="text-[14px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{it.agency.name}</p>
-      </div>
-      <div className="rounded-xl bg-[#F1F5F9] px-3 py-2" data-testid="inquiry-match-amount">
-        <p className="text-[11px] font-bold text-gray-500">금액</p>
-        <p className="text-[20px] font-extrabold leading-tight tracking-[-0.03em] text-gray-900 [overflow-wrap:anywhere]">{matchAmountText(side)}</p>
-      </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        <Info label={p ? "매물 위치" : "희망 지역"} value={matchRegionText(side)} />
-        <Info label="방 · 화장실" value={rooms} />
-        <Info label="관리비" value={maintenance} />
-        <Info label={c ? "입주희망" : "입주 가능"} value={it.moveInLabel ?? ""} />
+      {side.kind === "customer" && ownUsable && (
+        <p className="flex items-center gap-1.5 [overflow-wrap:anywhere] text-[16px] font-extrabold text-gray-900" data-testid="inquiry-match-name">
+          <span className={detailLabelBadgeClass + " shrink-0"}>고객명</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{ownUsable.primary}</span>
+        </p>
+      )}
+      {side.kind === "property" && ownUsable && <LabeledBlock testId="inquiry-match-address" label="주소" value={ownUsable.primary} sub={ownUsable.secondary} />}
+      {side.kind === "property" && !mine && matchRegionText(side) && <LabeledBlock testId="inquiry-match-address" label="매물 위치" value={matchRegionText(side)} />}
+      <div className="space-y-1" data-testid="inquiry-match-amount">
+        {rows.map((r) => <Info key={r.label} label={r.label} value={r.value} strong={r.strong} />)}
       </div>
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {tags.map((t) => (
-            <span key={t.text} className={`inline-flex items-center rounded-full px-2 py-1 text-[11px] font-bold leading-none ${conditionToneClass[t.tone]}`}>{t.text}</span>
+            <span key={t.text} className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${conditionToneClass[t.tone]}`}>{t.text}</span>
           ))}
         </div>
       )}
       {it.registeredDate && <p className={`${detailLabelBadgeClass} w-fit`}>등록 {it.registeredDate.slice(5).replace("-", ".")}</p>}
+    </div>
+  );
+}
+
+/** 최신 응답 전 재진입 — 같은 사용자·세대·방의 짧은 RAM 요약만 비활성으로 보여 준다. 없으면 로딩 자리. */
+function PendingCards({ lines }: { lines: MatchSummaryLine[] | null }) {
+  return (
+    <div className="shrink-0" data-testid="inquiry-match-cards-pending" aria-busy="true">
+      <div className="max-h-[43dvh] space-y-[5px] overflow-hidden pb-1 pt-1">
+        {lines ? lines.map((l) => (
+          <div key={l.owner} aria-disabled="true" className="flex min-h-[72px] flex-wrap items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 opacity-60" data-testid={`inquiry-match-${l.owner}-pending`}>
+            <span className={chipClass(l.owner)}>{l.label}</span>
+            <span className="text-xs font-bold" style={{ color: dealBlockColor(l.dealType) }}>{l.dealType}</span>
+            <strong className="min-w-0 truncate text-[13px] font-bold text-gray-900">{l.region || "지역 미입력"}</strong>
+            <b className="ml-auto shrink-0 text-[14px] font-extrabold text-gray-900">{l.amount}</b>
+          </div>
+        )) : [0, 1].map((i) => <div key={i} className="h-[72px] animate-pulse rounded-xl border border-gray-100 bg-gray-50" data-testid="inquiry-match-skeleton" />)}
+      </div>
+      <div className="h-[38px] border-b border-gray-200" />
     </div>
   );
 }
@@ -125,13 +157,46 @@ function DetailBody({ side }: { side: InquiryMatchSide }) {
  * cards 가 없으면(보강 실패·확인 전) 아무것도 그리지 않는다. 상대 항목이 null 이면 빈 상태로 보여 준다.
  * 모달은 현재 cards 에서 파생하므로 권한이 철회되면 즉시 닫힌다. 입력 초안·스크롤은 이 컴포넌트가 건드리지 않는다.
  */
-export const InquiryMatchCardsView = memo(function InquiryMatchCardsView({ cards, onModalChange }: {
+export const InquiryMatchCardsView = memo(function InquiryMatchCardsView({ cards, onModalChange, ownRecord, userId, epoch, threadId, phase = "latest" }: {
   cards: InquiryMatchCards | null | undefined;
   onModalChange?: (open: boolean) => void;
+  /** 내 기록 상세 — 최신 카드의 mine 과 같은 종류일 때만 쓴다 */
+  ownRecord?: OwnInquiryCard | null;
+  userId?: string | null;
+  epoch?: number;
+  /** 방 식별자 — 접힘 저장과 재진입 요약의 키. 없으면(새 문의 전) 저장하지 않는다 */
+  threadId?: string;
+  /** latest=최신 응답 확인됨 · loading=첫 응답 전(요약/자리만) · failed=최신 실패(이전 정보 미표시) */
+  phase?: "latest" | "loading" | "failed";
 }) {
-  const [open, setOpen] = useState(true);
+  const storageKey = threadId ?? "";
+  // 접힘 여부만 사용자·방별로 복원한다. 저장된 설정이 없으면 펼친다.
+  const [open, setOpen] = useState(() => !readMatchFold(foldStorage(), userId ?? null, storageKey));
   const [selected, setSelected] = useState<MatchOwner | null>(null);
-  const detail = cards && selected ? cards[selected] : null;
+  const [preview] = useState(() => {
+    if (!open || !userId || !storageKey || epoch === undefined || phase !== "loading" ||
+        !isListCacheFresh(userId, Date.now(), undefined, epoch)) return null;
+    return matchSummary(peekListSnapshot(userId, epoch)?.threads.find(t => t.threadId === storageKey)?.matchCards);
+  });
+  // 최신 조회에서 사라진 쪽은 목록으로 돌아가거나 즉시 재입장해도 복원하지 않는다.
+  useEffect(() => {
+    if (!userId || !threadId || epoch === undefined || phase !== "latest" || (cards?.mine && cards.other)) return;
+    const cache = peekListSnapshot(userId, epoch);
+    const row = cache?.threads.find(t => t.threadId === threadId);
+    if (!cache || !row?.matchCards) return;
+    const mine = cards?.mine ? row.matchCards.mine : null;
+    const other = cards?.other ? row.matchCards.other : null;
+    if (mine === row.matchCards.mine && other === row.matchCards.other && (mine || !row.ownRecord)) return;
+    updateListCacheItems(userId, cache.threads.map(t => t === row
+      ? { ...t, matchCards: cards ? { mine, other } : undefined, ownRecord: mine ? t.ownRecord : null }
+      : t), cache.nextCursor, epoch);
+  }, [userId, threadId, epoch, phase, cards]);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    writeMatchFold(foldStorage(), userId ?? null, storageKey, !next);
+  };
+  const detail = phase === "latest" && cards && selected ? cards[selected] : null;
   const modalOpen = detail !== null;
   // 레이아웃 단계에서 알려, 모달이 그려진 직후 들어온 관찰 콜백이 가려진 메시지를 읽음 처리하지 않게 한다
   useLayoutEffect(() => {
@@ -140,8 +205,14 @@ export const InquiryMatchCardsView = memo(function InquiryMatchCardsView({ cards
   useEffect(() => () => onModalChange?.(false), [onModalChange]);
   // 철회로 상세가 닫히면 선택도 지운다 — 나중에 복구되어도 자동으로 다시 열지 않는다
   useEffect(() => {
-    if (selected && !cards?.[selected]) setSelected(null);
-  }, [cards, selected]);
+    if (selected && (phase !== "latest" || !cards?.[selected])) setSelected(null);
+  }, [phase, cards, selected]);
+  if (phase === "failed") return null; // 최신 확인 실패·철회 중에는 이전 정보를 보여 주지 않는다
+  if (phase === "loading") {
+    return open ? <PendingCards lines={preview} /> : (
+      <button disabled aria-expanded={false} className="h-[38px] w-full shrink-0 border-b border-gray-200 text-xs font-bold text-[#53657B]">매칭 정보 보기</button>
+    );
+  }
   if (!cards || (!cards.mine && !cards.other)) return null; // 두 기록 모두 없으면 빈 접기 버튼도 두지 않는다
   // 빈 상태 표시용 종류 — 한쪽이 있으면 반대쪽은 반대 종류(고객↔매물), 둘 다 없으면 생략
   const known = cards.mine ?? cards.other;
@@ -162,14 +233,14 @@ export const InquiryMatchCardsView = memo(function InquiryMatchCardsView({ cards
           })}
         </div>
       )}
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+      <button type="button" aria-expanded={open} onClick={toggle}
         className="flex min-h-[38px] w-full items-center justify-center gap-1 border-b border-gray-200 text-xs font-bold text-[#53657B]">
         {open ? "매칭 정보 접기" : "매칭 정보 보기"}
         <svg viewBox="0 0 24 24" className="h-[15px] w-[15px]" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d={open ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"} /></svg>
       </button>
       <Modal open={modalOpen} onClose={close} position="center" dense showClose title={detail ? `${matchLabel(detail)} 상세` : undefined}
         className="!w-[84%] !max-w-[326px] !max-h-[80dvh] !overflow-y-auto">
-        {detail ? <DetailBody side={detail} /> : null}
+        {detail ? <DetailBody side={detail} own={usableOwnRecord(cards, ownRecord)} /> : null}
       </Modal>
     </div>
   );

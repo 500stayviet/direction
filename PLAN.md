@@ -1,3 +1,27 @@
+# [J] 채팅 매칭 상세와 재진입
+
+## ① 개요
+- 승인한 chat-detail-aligned 시안에 맞춰 리스트 상세와 같은 순서와 표현을 쓰고 채팅 밀도를 유지한다.
+- 내 정보와 상대 공개 정보를 분리하고 재진입 시 접힘 상태 및 안전한 목록 요약을 복원한다.
+
+## ② 경로와 ③ 작업 순서
+1. src/components/InquiryMatchCards.tsx 및 src/app/chat/new/page.tsx, src/app/chat/[threadId]/page.tsx. docs/design-mockups/chat-detail-aligned.html 참고. 기존 거래 배지, 내 매물 중앙 주소와 건물·호수, 내 고객 이름표, 상대는 상호만 우측과 공개 지역만. ownRecord.primary/secondary는 최신 동일 종류 mine만 사용. 협업공유·내 상호·연락처·지도 제거. 매물 금액→관리비→방→입주, 고객 전세 보증금→선호지역→방→입주. 월세 등 기존 값 유지. 라벨 위 값 아래, 작은 여백, 조건 배지와 등록일.
+2. 같은 파일에서 기존 방은 사용자·방별 접힘 여부만 로컬 저장, 기본 펼침. 첫 진입 최신 응답 전 같은 사용자·인증세대·방의 짧은 유효기간 내 목록 RAM 요약만 비활성 표시. 없으면 안전한 로딩 자리. 최신 실패·철회·계정 변경 시 이전 정보 금지. 추가 요청 금지. src/app/chat/page.tsx 기존 작업한 압축 목록도 Codex 검수 포함.
+3. 필요 시 src/lib/inquiryMatchCards.ts 및 src/lib/propertyInquiry.test.ts에 헬퍼와 회귀 테스트. Codex가 검수 후 보고서 docs/WORK_REPORTS/2026-12-15-chat-detail.md 작성 및 main 커밋·푸시.
+
+## ④ 주의
+서버·DB·비밀 파일·기존 공개 차단·메시지 읽음·전화 권한·공용 상세는 유지. 방 캐시에 개인정보나 카드 추가 금지. 다른 변경 보존.
+
+## ⑤ 검증
+Codex가 npm run test:unit, lint, build 및 격리 브라우저에서 양쪽 4종, 좁은 화면, 접기 복원, 개인정보 노출과 최신 전 동작 확인.
+
+### J-2 검수 보완 완료
+- 위 J 경로만. 현재 메시지 캐시 적중은 status=ready라 loading이 건너뛰어지고 접힘에도 2개 skeleton이 뜬다. 별도 2분 summaries Map 및 테스트 제거. 기존 src/lib/inquiryListCache.ts의 isListCacheFresh + peekListSnapshot으로 요약을 읽고 최신 조회로 철회 확인 시 updateListCacheItems로 해당 정보를 지운다. 첫 응답 대기 중에만 동일 user/epoch/thread 목록의 공개 거래종류·금액·지역만 표시. 추가 요청 금지. 실패/철회 이후 재표시 금지. 기존 메시지 상태와 별개로 최초 조회 실패를 구분. 접힌 상태는 대기 중에도 38px 접힌 바만. window.localStorage getter 예외도 보호. 변경된 동작 테스트 갱신.
+
+- 최초 단위 검증에서 src/lib/inquiryClient.test.ts의 기존 상세 선택 코드 정규식 1건 실패. 최신 응답 확인 조건까지 명시하고 철회 동작을 브라우저로 검증한다.
+
+- 검증 완료. 단위 1,749개 통과, lint 오류 0 경고 13, build 성공. 격리 Chromium 320/390/430px 상세 4종과 재진입·철회·접기 확인. 운영 두 계정 및 실기기 미검증.
+
 # [I] 무료 테스트 단계의 협업 매칭 조회 최적화
 
 ## ① 작업 개요

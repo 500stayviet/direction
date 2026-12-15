@@ -923,7 +923,7 @@ describe("채팅 목록 검색·양쪽 협업 카드(PLAN R)", () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("src/components/InquiryMatchCards.tsx", "utf8");
     assert.doesNotMatch(src, /tel:|PhoneLink|PhoneHandsetIcon|채팅 문의|매칭에서 제외|navi|길안내/i);
-    assert.match(src, /const detail = cards && selected \? cards\[selected\] : null/); // 철회 시 즉시 닫힘
+    assert.match(src, /const detail = phase === "latest" && cards && selected \? cards\[selected\] : null/); // 철회 시 즉시 닫힘
     assert.match(src, /!w-\[84%\] !max-w-\[326px\]/);
     assert.match(src, /showClose/);
     const header = readFileSync("src/components/InquiryOwnMiniCard.tsx", "utf8");

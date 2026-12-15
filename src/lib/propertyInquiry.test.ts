@@ -1669,3 +1669,97 @@ describe("PLAN 24: 본인 문의 카드 및 최초 메시지", () => {
     assert.doesNotMatch(matches, /createInquiry\(/);
   });
 });
+
+describe("[J] 채팅 매칭 상세·재진입", () => {
+  const agency = { name: "한결공인중개사", phone: null };
+  type Side = import("./inquiryMatchCards").InquiryMatchSide;
+  type Property = import("./publicNetworkMatch").PublicNetworkProperty;
+  type Customer = import("./publicNetworkMatch").PublicNetworkCustomer;
+  const prop = (over: Partial<Property> = {}): Property => ({
+    publicId: "", roomType: "투룸", buildingKind: null, dealType: "전세", deposit: 32000, monthlyRent: null, region: "서울 강남구 역삼동",
+    areaBand: null, roomCount: 2, bathroomCount: 1, maintenanceFee: 7, maintenanceIncludes: ["수도"], options: [], parking: "유", elevator: true, petAllowed: null,
+    moveInLabel: "협의 가능", agency, registeredDate: "2026-12-10", ...over,
+  });
+  const cust = (over: Partial<Customer> = {}): Customer => ({
+    publicId: "", roomType: "투룸", buildingKind: null, dealType: "전세", deposit: { from: 30000, to: 35000 }, monthlyRent: { from: null, to: null },
+    areaBand: null, roomCount: 2, bathroomCount: 1, moveInLabel: "1월", preferredRegions: ["서울 강남구 역삼동"],
+    wantsParking: null, wantsElevator: null, hasPet: null, agency, registeredDate: "2026-12-10", ...over,
+  });
+  const side = (owner: "mine" | "other", kind: "customer" | "property", item: Side["item"]): Side => ({ owner, kind, item });
+  const own = (kind: "customer" | "property") => ({ kind, id: "x1", dealType: "전세", typeText: "투룸", primary: "김하늘", secondary: "예시빌라 302호", amount: "3억" });
+  const memStore = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m };
+  };
+
+  it("상세 값 순서: 매물 금액→관리비→방→입주, 고객 보증금→선호지역→방→입주(월세는 금액 라벨 유지)", async () => {
+    const { matchDetailRows } = await import("./inquiryMatchCards");
+    assert.deepEqual(matchDetailRows(side("other", "property", prop())).map((r) => r.label), ["금액", "관리비", "방 · 화장실", "입주 가능"]);
+    assert.deepEqual(matchDetailRows(side("mine", "customer", cust())).map((r) => r.label), ["보증금", "선호지역", "방 · 화장실", "입주희망"]);
+    assert.equal(matchDetailRows(side("mine", "customer", cust({ dealType: "월세" })))[0].label, "금액");
+    // 값이 없는 행(관리비 미입력·입주 미입력)은 만들지 않는다
+    const sparse = matchDetailRows(side("other", "property", prop({ maintenanceFee: null, moveInLabel: null })));
+    assert.deepEqual(sparse.map((r) => r.label), ["금액", "방 · 화장실"]);
+  });
+
+  it("상세 값에는 협업공유·내 상호·연락처·지도 항목이 없다", async () => {
+    const { matchDetailRows } = await import("./inquiryMatchCards");
+    const text = JSON.stringify(matchDetailRows(side("other", "property", prop())));
+    assert.doesNotMatch(text, /협업공유|공동|지도|0\d{1,2}-?\d{3,4}-?\d{4}/);
+    const src = readFileSync("src/components/InquiryMatchCards.tsx", "utf8");
+    assert.doesNotMatch(src, /협업공유|등록 업체|tel:|네비|지도/);
+  });
+
+  it("내 기록 상세는 최신 카드의 mine 과 같은 종류일 때만 쓴다", async () => {
+    const { usableOwnRecord } = await import("./inquiryMatchCards");
+    const cards = { mine: side("mine", "property", prop()), other: side("other", "customer", cust()) };
+    assert.equal(usableOwnRecord(cards, own("property"))?.kind, "property");
+    assert.equal(usableOwnRecord(cards, own("customer")), null); // 종류 불일치
+    assert.equal(usableOwnRecord({ mine: null, other: side("other", "customer", cust()) }, own("property")), null); // mine 없음
+    assert.equal(usableOwnRecord(undefined, own("property")), null);
+    assert.equal(usableOwnRecord(cards, null), null);
+  });
+
+  it("접힘은 사용자·방별 불리언만 저장하고 기본은 펼침, 저장소 오류는 기본값", async () => {
+    const { readMatchFold, writeMatchFold } = await import("./inquiryMatchCards");
+    const s = memStore();
+    assert.equal(readMatchFold(s, "u1", "t1"), false);
+    writeMatchFold(s, "u1", "t1", true);
+    assert.equal(readMatchFold(s, "u1", "t1"), true);
+    assert.equal(readMatchFold(s, "u2", "t1"), false); // 다른 사용자
+    assert.equal(readMatchFold(s, "u1", "t2"), false); // 다른 방
+    assert.deepEqual([...s.m.values()], ["1"]); // 값은 접힘 표시뿐 — 카드·개인정보 없음
+    writeMatchFold(s, "u1", "t1", false);
+    assert.equal(s.m.size, 0);
+    assert.equal(readMatchFold(s, null, "t1"), false);
+    const broken = { getItem: () => { throw new Error("x"); }, setItem: () => { throw new Error("x"); }, removeItem: () => { throw new Error("x"); } };
+    assert.equal(readMatchFold(broken, "u1", "t1"), false);
+    assert.doesNotThrow(() => writeMatchFold(broken, "u1", "t1", true));
+  });
+
+  it("목록 요약은 공개 조건만 사용하고 철회된 쪽을 제외한다", async () => {
+    const { matchSummary } = await import("./inquiryMatchCards");
+    const mine = side("mine", "property", prop());
+    const other = side("other", "customer", cust());
+    const lines = matchSummary({ mine, other });
+    assert.deepEqual(lines?.map(l => l.owner), ["mine", "other"]);
+    assert.doesNotMatch(JSON.stringify(lines), /김하늘|302호|한결|phone/);
+    assert.equal(matchSummary({ mine, other: null })?.length, 1);
+    assert.equal(matchSummary({ mine: null, other: null }), null);
+    assert.equal(matchSummary(undefined), null);
+  });
+
+  it("화면 계약: 방·새 문의 화면이 내 기록·재진입 값을 전달하고 최신 전에는 요약만 쓴다", () => {
+    const view = readFileSync("src/components/InquiryMatchCards.tsx", "utf8");
+    assert.match(view, /phase === "failed"\) return null/); // 최신 실패 시 이전 정보 금지
+    assert.match(view, /isListCacheFresh\(/);
+    assert.match(view, /aria-disabled="true"/); // 요약은 비활성
+    assert.match(view, /writeMatchFold\(/);
+    const room = readFileSync("src/app/chat/[threadId]/page.tsx", "utf8");
+    assert.match(room, /<InquiryMatchCardsView key=\{epoch\}/);
+    assert.match(room, /ownRecord=\{thread\?\.ownRecord\}/);
+    assert.match(room, /cards=\{thread && latestEff \? thread\.matchCards : undefined\}/);
+    const fresh = readFileSync("src/app/chat/new/page.tsx", "utf8");
+    assert.match(fresh, /ownRecord=\{prepared\.ownRecord\}/);
+  });
+});

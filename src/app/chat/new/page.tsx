@@ -108,7 +108,7 @@ function DraftChat({ input, userId }: { input: InquiryPairInput; userId: string 
   return <div className="flex h-[calc(100dvh-0.5rem-env(safe-area-inset-top))] flex-col" data-testid="chat-draft">
     <PageHeader title={latest ? prepared?.counterpartName ?? "문의" : "문의"} backHref={`/${input.baseKind === "customer" ? "customers" : "properties"}/${encodeURIComponent(input.baseId)}`}
       right={<InquiryHeaderActions userId={userId} phone={latest ? prepared?.counterpartPhone ?? null : null}/>}/>
-    {prepared && latest ? <InquiryMatchCardsView cards={prepared.matchCards} /> : null}
+    {prepared && latest ? <InquiryMatchCardsView cards={prepared.matchCards} ownRecord={prepared.ownRecord} /> : null}
     <div className="min-h-0 flex-1 overflow-y-auto py-6">
       {sending && attempted.current ? <div className="flex justify-end"><div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-[#3182F6]/70 px-3 py-2 text-sm text-white">
         {attempted.current.body}<span className="mt-0.5 flex justify-end text-[10px] text-blue-100">전송 중</span>

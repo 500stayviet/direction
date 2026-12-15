@@ -162,6 +162,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   const [olderCursor, setOlderCursor] = useState<string | null>(initial?.olderCursor ?? null);
   const [status, setStatus] = useState<Status>(initial ? "ready" : "loading");
   /** 가장 최근 조회가 성공했는가 — 실패하면 이전 번호를 최신처럼 보이지 않도록 전화 버튼을 숨긴다 */
+  const [awaitingFirstPage, setAwaitingFirstPage] = useState(true);
   const [latestOk, setLatestOk] = useState(false);
   const [olderBusy, setOlderBusy] = useState(false);
   const [olderError, setOlderError] = useState(false);
@@ -366,6 +367,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   /** 조회 실패 — 인증·404 는 전부 정리, 일시 오류는 내용을 유지하고 전화만 숨긴다 */
   const fail = useCallback(
     (statusCode: number) => {
+      setAwaitingFirstPage(false);
       metadataFresh.current = false;
       if (statusCode === 404) return clearAll("gone");
       if (statusCode === 401) return clearAll("auth");
@@ -517,6 +519,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         const res = await loadLatestMessages(threadId, userId, epoch);
         if (gen !== genRef.current || epoch !== getAuthEpoch()) return;
         if (!res.ok) return fail(res.status);
+        setAwaitingFirstPage(false);
         setThread(res.thread); // 최신 전체 응답의 카드 보강 실패는 이전 상대 카드로 채우지 않는다(표시·모달에서 제외)
         metadataFresh.current = true;
         if (entering.current) {
@@ -907,7 +910,8 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       {contact && contact.kind !== "dial" ? <p role="status" className="mb-0.5 px-1 text-[11px] font-semibold text-gray-500">
         {contact.kind === "undisclosed" ? PHONE_UNDISCLOSED_TEXT : PHONE_UNKNOWN_TEXT}
       </p> : null}
-      {thread && latestEff ? <InquiryMatchCardsView cards={thread.matchCards} onModalChange={onMatchModal} /> : null}
+      <InquiryMatchCardsView key={epoch} cards={thread && latestEff ? thread.matchCards : undefined} ownRecord={thread?.ownRecord} onModalChange={onMatchModal}
+        userId={userId} epoch={epoch} threadId={threadId} phase={thread && latestEff ? "latest" : awaitingFirstPage && !epochStale ? "loading" : "failed"} />
 
       {thread?.closed ? (
         <p role="status" className="mb-1 rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-600">

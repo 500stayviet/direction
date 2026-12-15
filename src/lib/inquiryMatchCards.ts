@@ -105,6 +105,62 @@ export function matchTags(side: InquiryMatchSide): MatchTag[] {
 }
 
 // ---------------------------------------------------------------------------
+// 채팅 상세 — 리스트 상세와 같은 순서의 값 행, 내 기록 사용 조건, 접힘/요약 복원
+// ---------------------------------------------------------------------------
+
+export type MatchRow = { label: string; value: string; strong?: boolean };
+
+/** 매물: 금액→관리비→방→입주 / 고객: 보증금(전세)→선호지역→방→입주. 위치·주소·이름은 상단 블록이 맡는다. */
+export function matchDetailRows(side: InquiryMatchSide): MatchRow[] {
+  const p = asProperty(side);
+  const c = asCustomer(side);
+  const it = side.item;
+  const rooms = [it.roomCount ? `방 ${it.roomCount}개` : "", it.bathroomCount ? `화장실 ${it.bathroomCount}개` : ""].filter(Boolean).join(" · ");
+  const rows: MatchRow[] = [{ label: c && it.dealType === "전세" ? "보증금" : "금액", value: matchAmountText(side), strong: true }];
+  if (p && p.maintenanceFee !== null) {
+    rows.push({
+      label: "관리비",
+      value: [p.maintenanceFee ? formatMoney(p.maintenanceFee) : "없음", p.maintenanceIncludes.length ? `(${p.maintenanceIncludes.join(", ")} 포함)` : ""].filter(Boolean).join(" "),
+    });
+  }
+  if (c) rows.push({ label: "선호지역", value: matchRegionText(side) });
+  rows.push({ label: "방 · 화장실", value: rooms });
+  rows.push({ label: c ? "입주희망" : "입주 가능", value: it.moveInLabel ?? "" });
+  return rows.filter((r) => r.value);
+}
+
+/** 내 기록 상세(고객명·주소)는 최신 카드의 mine 과 같은 종류일 때만 쓴다 — 다른 종류·mine 없음이면 쓰지 않는다. */
+export function usableOwnRecord(cards: InquiryMatchCards | null | undefined, own: OwnInquiryCard | null | undefined): OwnInquiryCard | null {
+  return own && cards?.mine?.owner === "mine" && cards.mine.kind === own.kind ? own : null;
+}
+
+type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const FOLD_PREFIX = "direction.chatMatchFold.v1";
+const foldKey = (userId: string, threadId: string) => `${FOLD_PREFIX}:${userId}:${threadId}`;
+
+/** 접힘 여부만 저장한다(기본 펼침). 저장소 오류는 기본값으로 처리. */
+export function readMatchFold(storage: StorageLike | null | undefined, userId: string | null, threadId: string): boolean {
+  if (!storage || !userId || !threadId) return false;
+  try { return storage.getItem(foldKey(userId, threadId)) === "1"; } catch { return false; }
+}
+export function writeMatchFold(storage: StorageLike | null | undefined, userId: string | null, threadId: string, collapsed: boolean): void {
+  if (!storage || !userId || !threadId) return;
+  try {
+    if (collapsed) storage.setItem(foldKey(userId, threadId), "1");
+    else storage.removeItem(foldKey(userId, threadId));
+  } catch { /* 저장 불가 환경은 무시 */ }
+}
+
+/** 첫 응답 대기 중에만 비활성으로 보여 주는 요약 한 줄 — 공개 거래종류·금액·지역만. 이름·주소·상세 없음. */
+export type MatchSummaryLine = { owner: MatchOwner; label: string; dealType: string; amount: string; region: string };
+
+export function matchSummary(cards: InquiryMatchCards | undefined): MatchSummaryLine[] | null {
+  if (!cards) return null;
+  const lines = orderedMatchSides(cards).map((s) => ({ owner: s.owner, label: matchLabel(s), dealType: s.item.dealType ?? "", amount: matchAmountText(s), region: matchRegionText(s) }));
+  return lines.length ? lines : null;
+}
+
+// ---------------------------------------------------------------------------
 // 목록용 — 내→상대 두 줄, 검색 대상 문자열
 // ---------------------------------------------------------------------------
 
