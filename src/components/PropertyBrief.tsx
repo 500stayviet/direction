@@ -23,6 +23,7 @@ import { formatLandAreaLine } from "@/lib/landArea";
 import { formatDisplayTime } from "@/components/TimePicker";
 import { Card } from "@/components/ui/Card";
 import { DetailDealBadge } from "@/components/DetailDealBadge";
+import { conditionToneClass } from "@/components/ListConditionBadges";
 import { PhoneLink, PhoneHandsetIcon } from "@/components/PhoneLink";
 import { DetailPhoneRow, detailContactBox, detailContactLabel } from "@/components/DetailPhoneRow";
 import { AddressLink } from "@/components/AddressLink";
@@ -82,26 +83,28 @@ const chipBase =
 const chipOn = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
 const chipOff = `${chipBase} bg-[#F2F4F6] text-gray-500`;
 const chipOption = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
-/** 상세 전용 활성 조건 — 월세 색인(#2F6F9F) 계열의 옅은 배경 */
-const chipDetailOn = `${chipBase} bg-[#E3EEF7] text-[#24587F]`;
 
 /** 원터치 네비·전화 안내 — 짧은 한 줄 */
 const touchActionHintClass =
   "ml-auto min-w-0 max-w-full rounded px-0.5 py-px text-right text-[12px] font-semibold leading-snug text-amber-600";
 
+function detailConditionTone(value: boolean | undefined): keyof typeof conditionToneClass {
+  return value === undefined ? "neutral" : value ? "yes" : "no";
+}
+
 function StatusChip({
   label,
   value,
   active,
-  detail = false,
+  detail,
 }: {
   label: string;
   value: string;
   active: boolean;
-  detail?: boolean;
+  detail?: keyof typeof conditionToneClass;
 }) {
   return (
-    <span className={active ? (detail ? chipDetailOn : chipOn) : chipOff}>
+    <span className={detail ? `${chipBase} ${conditionToneClass[detail]}` : active ? chipOn : chipOff}>
       {label} {value}
     </span>
   );
@@ -181,6 +184,18 @@ export function PropertyBrief({
       : notesWithDoorPasswords(property);
   const hasNotes = Boolean(memoText);
   const showMemo = !matchPartnerPreview && (!omitEmpty || hasNotes);
+  const detailSummaryRow = "col-span-2 flex min-h-[40px] flex-wrap items-baseline justify-between gap-x-2 gap-y-1 rounded-xl bg-[#F9FAFB] px-2.5 py-2";
+  const summaryValueClass = `text-[15px] font-extrabold leading-snug tracking-tight text-gray-900 ${detail ? "ml-auto min-w-0 text-right" : "mt-1"}`;
+  const insuranceType = property.insuranceType?.trim();
+  const roomBathDetails = needsRoomBathCounts(property.roomType) ? (
+    <div className="col-span-2 flex min-h-[40px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
+      <p className="text-[11px] font-bold leading-none text-gray-400">방 · 화장실</p>
+      <p className="mt-1 text-[14px] font-extrabold leading-snug tracking-tight text-gray-900">
+        방 {property.roomType === "투룸" ? 2 : property.roomCount ?? "-"}개{" · "}
+        화장실 {property.bathroomCount ?? 1}개
+      </p>
+    </div>
+  ) : null;
 
   const inner = (
     <>
@@ -541,7 +556,7 @@ export function PropertyBrief({
         {/* 금액 · 관리비 · 입주 */}
         <div className="grid grid-cols-2 gap-1.5">
           <div
-            className={[
+            className={detail ? detailSummaryRow : [
               "flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5",
               property.roomType === "토지" ||
               property.roomType === "건물" ||
@@ -553,7 +568,7 @@ export function PropertyBrief({
             <p className="text-[11px] font-bold leading-none text-gray-400">
               금액
             </p>
-            <p className="mt-1 text-[15px] font-extrabold leading-snug tracking-tight text-gray-900">
+            <p className={summaryValueClass}>
               {formatDepositRent(
                 property.roomType === "건물" || property.roomType === "토지"
                   ? "매매"
@@ -597,11 +612,11 @@ export function PropertyBrief({
               </p>
             </div>
           ) : showMaintenance ? (
-            <div className="flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
+            <div className={detail ? detailSummaryRow : "flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5"}>
               <p className="text-[11px] font-bold leading-none text-gray-400">
                 관리비
               </p>
-              <p className="mt-1 text-[15px] font-extrabold leading-snug tracking-tight text-gray-900">
+              <p className={summaryValueClass}>
                 {formatMoney(property.maintenanceFee)}
                 {!skipsResidentialExtras(property.roomType) &&
                 (property.maintenanceIncludes?.length ?? 0) > 0 ? (
@@ -625,18 +640,7 @@ export function PropertyBrief({
               </p>
             </div>
           ) : null}
-          {needsRoomBathCounts(property.roomType) ? (
-            <div className="col-span-2 flex min-h-[40px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
-              <p className="text-[11px] font-bold leading-none text-gray-400">
-                방 · 화장실
-              </p>
-              <p className="mt-1 text-[14px] font-extrabold leading-snug tracking-tight text-gray-900">
-                방 {property.roomType === "투룸" ? 2 : property.roomCount ?? "-"}개
-                {" · "}
-                화장실 {property.bathroomCount ?? 1}개
-              </p>
-            </div>
-          ) : null}
+          {!detail ? roomBathDetails : null}
           {isUnitRoomType(property.roomType) &&
           property.usableArea != null ? (
             <div className="col-span-2 flex min-h-[40px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
@@ -648,6 +652,7 @@ export function PropertyBrief({
               </p>
             </div>
           ) : null}
+          {detail ? roomBathDetails : null}
           {showMoveIn ? (
             <div className="col-span-2 flex min-h-[40px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
               <p className="text-[11px] font-bold leading-none text-gray-400">
@@ -690,7 +695,7 @@ export function PropertyBrief({
             property.loanAvailable === "유" ||
             property.loanAvailable === "무") ? (
           <StatusChip
-            detail={detail}
+            detail={detail ? detailConditionTone(property.loanAvailable === "유" || property.loanAvailable === "무" ? loanOn : undefined) : undefined}
             label="대출"
             value={loanOn ? "가능" : "불가"}
             active={loanOn}
@@ -702,7 +707,7 @@ export function PropertyBrief({
             property.insuranceType === "유" ||
             property.insuranceType === "무") ? (
           <StatusChip
-            detail={detail}
+            detail={detail ? detailConditionTone(insuranceType && insuranceType !== "미입력" ? insuranceOn : undefined) : undefined}
             label="보증보험"
             value={
               insuranceOn
@@ -722,7 +727,7 @@ export function PropertyBrief({
             property.parkingType === "유" ||
             property.parkingType === "무") ? (
           <StatusChip
-            detail={detail}
+            detail={detail ? detailConditionTone(property.parkingType === "유" || property.parkingType === "무" ? property.parkingType === "유" : undefined) : undefined}
             label="주차"
             value={
               property.parkingType === "유"
@@ -745,7 +750,7 @@ export function PropertyBrief({
             property.elevator === true ||
             property.elevator === false) ? (
           <StatusChip
-            detail={detail}
+            detail={detail ? detailConditionTone(typeof property.elevator === "boolean" ? property.elevator : undefined) : undefined}
             label="엘리베이터"
             value={propertyElevatorLabel(property.elevator)}
             active={property.elevator === true}
@@ -753,7 +758,7 @@ export function PropertyBrief({
           ) : null}
           {showResidentialExtras &&
             (property.options ?? []).map((opt) => (
-            <span key={opt} className={detail ? chipDetailOn : chipOption}>
+            <span key={opt} className={detail ? `${chipBase} ${conditionToneClass.yes}` : chipOption}>
               {opt}
             </span>
           ))}

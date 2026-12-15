@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import type { ListConditionRows } from "@/lib/listCardPresentation";
 
+export const conditionToneClass = {
+  neutral: "bg-gray-100 text-gray-600",
+  yes: "bg-[#E8F8F1] text-[#087443]",
+  no: "bg-[#FEF0F0] text-[#B91C1C]",
+};
+
 export function ListConditionBadges({ rows, done = false, trailing }: { rows: ListConditionRows; done?: boolean; trailing?: ReactNode }) {
   const last = rows[1].length ? 1 : rows[0].length ? 0 : -1;
   if (last === -1) return trailing ? <div className="min-w-0">{trailing}</div> : null;
@@ -11,7 +17,7 @@ export function ListConditionBadges({ rows, done = false, trailing }: { rows: Li
         const chips = row.map((chip) => (
           <span key={chip.label} className={["min-w-max shrink-0 rounded py-px text-center font-bold leading-[1.15] whitespace-nowrap",
             row.length > 2 ? "px-1 text-[10px]" : "px-1.5 text-[11px]",
-            done || chip.tone === "neutral" ? "bg-gray-100 text-gray-600" : chip.tone === "yes" ? "bg-[#E8F8F1] text-[#087443]" : "bg-[#FEF0F0] text-[#B91C1C]"].join(" ")}>
+            conditionToneClass[done ? "neutral" : chip.tone]].join(" ")}>
             {chip.label} {chip.value}
           </span>
         ));

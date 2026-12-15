@@ -36,7 +36,10 @@ for (const width of [320, 430]) {
       if (error || !data) throw new Error("fixture read failed");
       const { error: updateError } = await admin
         .from("listed_properties")
-        .update({ payload: { ...data.payload, loanAvailable: "유", options: ["에어컨"], landlordPhone: "01087654321" } })
+        .update({ payload: {
+          ...data.payload, roomType: "투룸", usableArea: 16, loanAvailable: "유",
+          elevator: null, options: ["에어컨"], landlordPhone: "01087654321",
+        } })
         .eq("id", prop.id);
       if (updateError) throw new Error("fixture update failed");
 
@@ -68,10 +71,20 @@ for (const width of [320, 430]) {
       // 팀이 없으면 협업공유 배지만 독립적으로 보인다
       await expect(page.getByRole("button", { name: "협업공유", exact: true })).toHaveAttribute("aria-pressed", "false");
       await expect(page.getByRole("button", { name: "팀공유", exact: true })).toHaveCount(0);
-      await expect(page.getByText("대출 가능", { exact: true })).toHaveClass(/bg-\[#E3EEF7\]/);
-      await expect(page.getByText("주차 불가", { exact: true })).toHaveClass(/bg-\[#F2F4F6\]/);
-      await expect(page.getByText("에어컨", { exact: true })).toHaveClass(/bg-\[#E3EEF7\]/);
-      await expect(page.getByText("에어컨", { exact: true })).toHaveClass(/text-\[#24587F\]/);
+      await expect(page.getByText("대출 가능", { exact: true })).toHaveCSS("background-color", "rgb(232, 248, 241)");
+      await expect(page.getByText("주차 불가", { exact: true })).toHaveCSS("color", "rgb(185, 28, 28)");
+      await expect(page.getByText("엘리베이터 -", { exact: true })).toHaveClass(/bg-gray-100/);
+      await expect(page.getByText("에어컨", { exact: true })).toHaveCSS("background-color", "rgb(232, 248, 241)");
+      await expect(page.getByText("에어컨", { exact: true })).toHaveClass(/rounded-full/);
+      const rows = await Promise.all(
+        ["금액", "관리비", "평형 (약)", "방 · 화장실"].map(
+          (name) => page.getByText(name, { exact: true }).locator("..").boundingBox()
+        )
+      );
+      const [amountRow, maintenanceRow, areaRow, roomsRow] = rows;
+      expect(amountRow && maintenanceRow && areaRow && roomsRow &&
+        amountRow.y < maintenanceRow.y && maintenanceRow.y < areaRow.y && areaRow.y < roomsRow.y &&
+        amountRow.width === maintenanceRow.width).toBeTruthy();
 
       // 압축 주소·전화: 큰 안내 제목 없이 번호마다 한 행, 44px 이상
       await expect(page.getByText("원터치 네비게이션")).toHaveCount(0);
