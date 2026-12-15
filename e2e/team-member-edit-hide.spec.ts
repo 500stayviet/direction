@@ -54,7 +54,7 @@ test("2자가 공유 매물 수정·목록 숨김", async ({ browser }) => {
 
   await pair.memberPage.goto(`/properties/${prop.id}`);
   pair.memberPage.on("dialog", (d) => void d.accept());
-  await pair.memberPage.getByRole("button", { name: "삭제" }).click();
+  await pair.memberPage.getByRole("button", { name: "내 목록에서 숨기기" }).click();
   await expect(pair.memberPage).toHaveURL(/\/properties\/?$/, {
     timeout: 20_000,
   });
@@ -88,7 +88,7 @@ test("2자 공유 고객: 수정 불가·삭제는 내 목록만·재공유 시 
     timeout: 25_000,
   });
   await expect(pair.memberPage.getByRole("button", { name: "수정" })).toHaveCount(0);
-  await expect(pair.memberPage.getByRole("button", { name: "삭제" })).toBeVisible();
+  await expect(pair.memberPage.getByRole("button", { name: "내 목록에서 숨기기" })).toBeVisible();
 
   // 복구 경로로도 편집에 들어갈 수 없다
   await pair.memberPage.goto(`/customers/${cust.id}?restore=1`);
@@ -97,9 +97,9 @@ test("2자 공유 고객: 수정 불가·삭제는 내 목록만·재공유 시 
   });
   await expect(pair.memberPage.getByText("고객 정보 수정")).toHaveCount(0);
 
-  // 삭제 = 내 목록에서만 숨김
+  // 숨기기 = 내 목록에서만 숨김
   pair.memberPage.on("dialog", (d) => void d.accept());
-  await pair.memberPage.getByRole("button", { name: "삭제" }).click();
+  await pair.memberPage.getByRole("button", { name: "내 목록에서 숨기기" }).click();
   await expect(pair.memberPage).toHaveURL(/\/customers\/?$/, { timeout: 20_000 });
   await expect(pair.memberPage.locator(`#list-customer-${cust.id}`)).toHaveCount(0);
 

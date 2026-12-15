@@ -10,11 +10,8 @@ import { PropertyBrief } from "@/components/PropertyBrief";
 import { PropertyEditor } from "@/components/PropertyEditor";
 import { SharePropertyModal } from "@/components/SharePropertyModal";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
-import { NetworkShareButton } from "@/components/NetworkShareButton";
+import { ListShareChips } from "@/components/ListShareChips";
 import { deleteBlockReason, listShareRights } from "@/lib/networkShare";
-import {
-  TeamShareButton,
-} from "@/components/SiteShareUi";
 import {
   MatchExcludeUndoToast,
   MatchingCustomersSection,
@@ -134,7 +131,7 @@ function PropertyDetailPageContent() {
 
   const authUserId = useAuthUserId();
   const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
-  useTeamShareDetailSeen("properties", property, params.id, authUserId, loadedForUserId);
+  const teamNew = useTeamShareDetailSeen("properties", property, params.id, authUserId, loadedForUserId);
 
   useEffect(() => {
     if (!authUserId) return;
@@ -431,8 +428,8 @@ function PropertyDetailPageContent() {
     if (detailFailed) return <DetailLoading title="매물 정보" backHref={backHref} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
     const cached = peekOwnPropertyDetail(params.id, authUserId);
     if (cached) return <main className="space-y-2">
-      <PageHeader title="매물 정보" titlePlacement="below" backHref={backHref}/>
-      <div inert><PropertyBrief property={cached} index={0} showTitle={false} showArriveTime={false}/></div>
+      <PageHeader title="매물 정보" titlePlacement="inline" titleAlign="left" variant="customerDetail" backHref={backHref}/>
+      <div inert><PropertyBrief property={cached} index={0} showTitle={false} showArriveTime={false} variant="detail"/></div>
       <AppLoading compact/>
     </main>;
     return <DetailLoading title="매물 정보" backHref={backHref}/>;
@@ -627,17 +624,19 @@ function PropertyDetailPageContent() {
     item: property,
   });
 
-  const teamOn = property.workspaceShared === true;
   const showTeamShare =
     !editing &&
     hasTeammates &&
     property.contractCompleted !== true;
+  const showShareLabels = showTeamShare || shareRights.canToggleShare;
 
   return (
     <main>
       <PageHeader
         title={editing ? "매물 정보 수정" : "매물 정보"}
-        titlePlacement="below"
+        titlePlacement="inline"
+        titleAlign="left"
+        variant="customerDetail"
         backHref={editing ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/properties"}
         onBack={
           editing
@@ -648,16 +647,9 @@ function PropertyDetailPageContent() {
         }
         right={
           <>
-            {showTeamShare ? (
-              <TeamShareButton
-                active={teamOn}
-                disabled={shareBusy}
-                locked={isForeign}
-                onToggle={() => void toggleTeamShare()}
-              />
-            ) : null}
             {!editing ? (
               <DetailHeaderButton
+                variant="customerDetail"
                 tone="share"
                 onClick={() => setShareOpen(true)}
               >
@@ -665,6 +657,7 @@ function PropertyDetailPageContent() {
               </DetailHeaderButton>
             ) : null}
             <DetailHeaderButton
+              variant="customerDetail"
               tone={editing ? "cancel" : "edit"}
               onClick={() => {
                 if (editing) {
@@ -678,26 +671,20 @@ function PropertyDetailPageContent() {
             </DetailHeaderButton>
             {!editing ? (
               <DetailHeaderButton
-                tone="delete"
+                variant="customerDetail"
+                tone={isForeign ? "cancel" : "delete"}
+                aria-label={isForeign ? "내 목록에서 숨기기" : undefined}
                 disabled={deleting}
                 onClick={handleDelete}
               >
-                {deleting ? "삭제 중…" : "삭제"}
+                {isForeign
+                  ? deleting ? "숨기는 중…" : "숨기기"
+                  : deleting ? "삭제 중…" : "삭제"}
               </DetailHeaderButton>
             ) : null}
           </>
         }
       />
-
-      {!editing && shareRights.canToggleShare ? (
-        <div className="mb-2 flex justify-end gap-2 px-1">
-          <NetworkShareButton
-            active={property.networkShared === true}
-            disabled={shareBusy}
-            onToggle={() => void toggleNetworkShare()}
-          />
-        </div>
-      ) : null}
 
       {editing ? (
         <>
@@ -745,6 +732,25 @@ function PropertyDetailPageContent() {
             property={property}
             showTitle={false}
             showArriveTime={false}
+            variant="detail"
+            topLabels={
+              showShareLabels ? (
+                <ListShareChips
+                  networkShared={property.networkShared === true}
+                  teamShared={property.workspaceShared === true}
+                  done={property.contractCompleted === true}
+                  disabled={shareBusy}
+                  foreign={isForeign}
+                  showTeam={showTeamShare}
+                  canToggle={shareRights.canToggleShare}
+                  onToggleNetwork={() => void toggleNetworkShare()}
+                  onToggleTeam={() => void toggleTeamShare()}
+                  variant="label"
+                  teamNew={teamNew}
+                  foreignHintText="팀원으로부터 공유받은 매물입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
+                />
+              ) : undefined
+            }
           />
 
           <div className="space-y-3">

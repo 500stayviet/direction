@@ -420,7 +420,7 @@ function CustomerDetailPageContent() {
     if (detailFailed) return <DetailLoading title="고객 정보" backHref={backHref} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
     const cached = peekOwnCustomerDetail(params.id, authUserId);
     if (cached) return <main className="space-y-2">
-      <PageHeader title="고객 정보" titlePlacement="below" backHref={backHref}/>
+      <PageHeader title="고객 정보" titlePlacement="inline" titleAlign="left" variant="customerDetail" backHref={backHref}/>
       <div inert><CustomerBrief customer={cached} variant="detail"/></div>
       <AppLoading compact/>
     </main>;
@@ -656,11 +656,14 @@ function CustomerDetailPageContent() {
             {!editing ? (
               <DetailHeaderButton
                 variant="customerDetail"
-                tone="delete"
+                tone={isForeign ? "cancel" : "delete"}
+                aria-label={isForeign ? "내 목록에서 숨기기" : undefined}
                 disabled={deleting}
                 onClick={handleDelete}
               >
-                {deleting ? "삭제 중…" : "삭제"}
+                {isForeign
+                  ? deleting ? "숨기는 중…" : "숨기기"
+                  : deleting ? "삭제 중…" : "삭제"}
               </DetailHeaderButton>
             ) : null}
           </>

@@ -31,7 +31,7 @@ import { MatchAgencyContactBlock } from "@/components/MatchAgencyContactBlock";
 import { resolveMatchAgencyContact } from "@/lib/matchAgencyContact";
 import { dealTypeBarClass, dealTypeTextClass } from "@/components/ListEdgeChips";
 import { notesWithDoorPasswords } from "@/lib/propertyPasswords";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 function NaviGlyph({ className = "h-5 w-5" }: { className?: string }) {
   return (
@@ -68,6 +68,10 @@ interface PropertyBriefProps {
   matchPreview?: boolean;
   /** 사이트내 공유 매칭 — 임차인·임대인 대신 등록 부동산 연락처 */
   matchPartnerPreview?: boolean;
+  /** detail=매물 상세 전용 조건 배지 색. 일정·매칭 미리보기는 기본 유지 */
+  variant?: "default" | "detail";
+  /** 매물 상세 전용 — 카드 윗선에 걸치는 공유 이름표 */
+  topLabels?: ReactNode;
 }
 
 const chipBase =
@@ -76,6 +80,8 @@ const chipBase =
 const chipOn = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
 const chipOff = `${chipBase} bg-[#F2F4F6] text-gray-500`;
 const chipOption = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
+/** 상세 전용 활성 조건 — 월세 색인(#2F6F9F) 계열의 옅은 배경 */
+const chipDetailOn = `${chipBase} bg-[#E3EEF7] text-[#24587F]`;
 
 /** 원터치 네비·전화 안내 — 짧은 한 줄 */
 const touchActionHintClass =
@@ -85,13 +91,15 @@ function StatusChip({
   label,
   value,
   active,
+  detail = false,
 }: {
   label: string;
   value: string;
   active: boolean;
+  detail?: boolean;
 }) {
   return (
-    <span className={active ? chipOn : chipOff}>
+    <span className={active ? (detail ? chipDetailOn : chipOn) : chipOff}>
       {label} {value}
     </span>
   );
@@ -108,7 +116,10 @@ export function PropertyBrief({
   omitEmpty = false,
   matchPreview = false,
   matchPartnerPreview = false,
+  variant = "default",
+  topLabels,
 }: PropertyBriefProps) {
+  const detail = variant === "detail";
   const [moveOpen, setMoveOpen] = useState(false);
   const canReorder = Boolean(onSwapWith);
   const insuranceOn = isInsuranceJoined(property.insuranceType);
@@ -204,7 +215,7 @@ export function PropertyBrief({
         <div
           className={[
             "space-y-2 px-3 pb-3",
-            showTitle ? "pt-1.5" : "pt-3",
+            showTitle ? "pt-1.5" : topLabels ? "pt-4" : "pt-3",
           ].join(" ")}
         >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -609,6 +620,7 @@ export function PropertyBrief({
             property.loanAvailable === "유" ||
             property.loanAvailable === "무") ? (
           <StatusChip
+            detail={detail}
             label="대출"
             value={loanOn ? "가능" : "불가"}
             active={loanOn}
@@ -620,6 +632,7 @@ export function PropertyBrief({
             property.insuranceType === "유" ||
             property.insuranceType === "무") ? (
           <StatusChip
+            detail={detail}
             label="보증보험"
             value={
               insuranceOn
@@ -639,6 +652,7 @@ export function PropertyBrief({
             property.parkingType === "유" ||
             property.parkingType === "무") ? (
           <StatusChip
+            detail={detail}
             label="주차"
             value={
               property.parkingType === "유"
@@ -661,6 +675,7 @@ export function PropertyBrief({
             property.elevator === true ||
             property.elevator === false) ? (
           <StatusChip
+            detail={detail}
             label="엘리베이터"
             value={propertyElevatorLabel(property.elevator)}
             active={property.elevator === true}
@@ -691,7 +706,12 @@ export function PropertyBrief({
   }
 
   return (
-    <div className="space-y-2">
+    <div className={topLabels ? "relative space-y-2 pt-3" : "space-y-2"}>
+      {topLabels ? (
+        <div className="absolute inset-x-3 top-[1px] z-[2] flex justify-end">
+          {topLabels}
+        </div>
+      ) : null}
       {showArriveChip ? (
         <div className="inline-flex items-center gap-2 rounded-xl bg-[#3182F6] px-3 py-2 text-white">
           <span className="shrink-0 text-[12px] font-bold text-white/75">

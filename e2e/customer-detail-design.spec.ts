@@ -42,11 +42,11 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
       await expect(tel).toHaveAttribute("href", /^tel:\d+$/);
       const telBox = await tel.boundingBox();
       expect(telBox && telBox.height >= 44).toBeTruthy();
-      // 시안 1: 번호는 전체 폭 버튼이고 이름 앞 [고객명] 뱃지·바로 전화 안내가 있다
+      // 시안 1: 번호는 전체 폭 버튼이고 이름 앞 [고객명] 뱃지·전화 안내가 있다
       const nameBox = await page.getByTestId("customer-detail-name").boundingBox();
       expect(telBox && nameBox && telBox.y > nameBox.y + nameBox.height - 1).toBeTruthy();
       expect(telBox && telBox.width >= width - 80).toBeTruthy();
-      await expect(page.getByText("번호를 누르면 바로 전화")).toBeVisible();
+      await expect(page.getByText("번호를 눌러 전화하기")).toBeVisible();
       // [고객명] 뱃지는 이름 앞에 있다(같은 줄이면 x가 이름보다 작다)
       const badge = await page.getByText("고객명", { exact: true }).first().boundingBox();
       expect(badge && nameBox && (badge.y + badge.height <= nameBox.y + 1 || badge.x + badge.width <= nameBox.x + 1)).toBeTruthy();
@@ -241,7 +241,7 @@ for (const width of [320, 390, 430]) {
 }
 
 for (const width of [320, 430]) {
-  test(`고객 상세 ${width}px: 뒤로가기·제목·수정·삭제가 한 줄이고 청록 톤`, async ({ page }) => {
+  test(`고객 상세 ${width}px: 뒤로가기·제목·수정·삭제가 한 줄이고 수정은 흰색·회색, 삭제만 붉은색`, async ({ page }) => {
     const user = uniqueUser("cdhead");
     let userId: string | undefined;
     try {
@@ -267,9 +267,11 @@ for (const width of [320, 430]) {
       expect(Math.max(cy(bb), cy(tb), cy(eb), cy(db)) - Math.min(cy(bb), cy(tb), cy(eb), cy(db))).toBeLessThanOrEqual(3);
       expect(bb && bb.width >= 44 && bb.height >= 44).toBeTruthy();
       expect(bb && tb && eb && db && bb.x + bb.width <= tb.x + 1 && tb.x + tb.width <= eb.x + 1 && eb.x + eb.width <= db.x + 1).toBeTruthy();
-      // 청록 수정·붉은 삭제 톤
-      await expect(edit).toHaveClass(/border-\[#0E7490\]/);
-      await expect(edit).toHaveClass(/text-\[#0E7490\]/);
+      // 흰색·회색 수정, 옅은 붉은 바탕의 삭제
+      await expect(edit).toHaveClass(/bg-white/);
+      await expect(edit).toHaveClass(/border-gray-300/);
+      await expect(edit).toHaveClass(/text-gray-800/);
+      await expect(del).toHaveClass(/bg-red-50/);
       await expect(del).toHaveClass(/text-red-600/);
       await expect(del).toHaveClass(/border-red-300/);
       const overflow = await page.evaluate(

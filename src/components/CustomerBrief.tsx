@@ -31,6 +31,8 @@ const chipBase =
   "inline-flex items-center rounded-full px-3.5 py-2 text-[14px] font-bold leading-none tracking-tight";
 const chipOn = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
 const chipOff = `${chipBase} bg-[#F2F4F6] text-gray-500`;
+/** 상세 전용 활성 조건 — 월세 색인(#2F6F9F) 계열의 옅은 배경 */
+const chipDetailOn = `${chipBase} bg-[#E3EEF7] text-[#24587F]`;
 
 /** 원터치 전화 안내 — PropertyBrief와 동일 */
 const touchActionHintClass =
@@ -129,13 +131,15 @@ function StatusChip({
   label,
   value,
   active,
+  detail = false,
 }: {
   label: string;
   value: string;
   active: boolean;
+  detail?: boolean;
 }) {
   return (
-    <span className={active ? chipOn : chipOff}>
+    <span className={active ? (detail ? chipDetailOn : chipOn) : chipOff}>
       {label} {value}
     </span>
   );
@@ -225,7 +229,7 @@ export function CustomerBrief({
                 <PhoneHandsetIcon className="h-5 w-5" />
                 <span>{formatPhone(customer.phone)}</span>
               </PhoneLink>
-              <p className="mt-1 text-center text-[12px] text-slate-400">번호를 누르면 바로 전화</p>
+              <p className="mt-1 text-center text-[12px] text-slate-400">번호를 눌러 전화하기</p>
             </>
           ) : (
             <p className="text-center text-[13px] font-semibold text-gray-400">전화번호 미입력</p>
@@ -317,6 +321,7 @@ export function CustomerBrief({
         <div className="flex flex-wrap gap-1">
           {showLoanInsurancePet ? (
             <StatusChip
+              detail
               label="대출"
               value={customerNeedLabel(loanLabel)}
               active={loanLabel !== "무" && loanLabel !== "-"}
@@ -329,6 +334,7 @@ export function CustomerBrief({
             insuranceDepositOf(customer.deposit, customer.depositTo)
           ) ? (
             <StatusChip
+              detail
               label="보증보험"
               value={customerNeedLabel(insuranceLabel)}
               active={insuranceLabel === "유"}
@@ -336,6 +342,7 @@ export function CustomerBrief({
           ) : null}
           {showParking ? (
             <StatusChip
+              detail
               label="주차"
               value={customerNeedLabel(parkingLabel)}
               active={
@@ -347,6 +354,7 @@ export function CustomerBrief({
           ) : null}
           {showElevator ? (
             <StatusChip
+              detail
               label="엘리베이터"
               value={elevatorLabel}
               active={elevatorLabel === "필요"}

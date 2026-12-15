@@ -43,10 +43,10 @@ test("내가 숨긴 팀 공유 매물은 내 고객의 매칭 총수·상세에�
       card.getByTestId("customer-card-match-count").or(card.getByTestId("customer-card-new"))
     ).toBeVisible({ timeout: 40_000 });
 
-    // 멤버가 그 매물을 내 목록에서 숨긴다(상세의 삭제 = 내 목록 숨김)
+    // 멤버가 그 매물을 내 목록에서 숨긴다(상세의 숨기기)
     await pair.memberPage.goto(`/properties/${prop.id}`);
     pair.memberPage.on("dialog", (d) => void d.accept());
-    await pair.memberPage.getByRole("button", { name: "삭제" }).click();
+    await pair.memberPage.getByRole("button", { name: "내 목록에서 숨기기" }).click();
     await expect(pair.memberPage).toHaveURL(/\/properties\/?$/, { timeout: 20_000 });
     await expect(pair.memberPage.getByText(listCardAddress(prop.address))).toHaveCount(0);
 

@@ -24,13 +24,16 @@ const toneClass: Record<DetailHeaderTone, string> = {
 const baseClass =
   "inline-flex shrink-0 items-center justify-center min-h-[36px] rounded-xl border-2 bg-white px-2.5 text-[13px] font-bold transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60";
 
-/** 고객 상세 전용 톤 — 청록/하늘색 앱 디자인에 맞춘 가벼운 아웃라인 */
+/** 고객·매물 상세 전용 톤 — 기본 액션은 흰색·회색, 삭제만 붉은색 */
 const customerDetailBase =
-  "inline-flex shrink-0 items-center justify-center min-h-[36px] rounded-[12px] border bg-white px-2.5 text-[13px] font-semibold leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490] focus-visible:ring-offset-1";
+  "inline-flex shrink-0 items-center justify-center min-h-[36px] rounded-[12px] border px-2.5 max-[359px]:px-1.5 text-[13px] max-[359px]:text-[12px] font-semibold leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490] focus-visible:ring-offset-1";
+const customerDetailNeutral =
+  "border-gray-300 bg-white text-gray-800 hover:bg-gray-50 active:bg-gray-50";
 const customerDetailTone: Partial<Record<DetailHeaderTone, string>> = {
-  edit: "border-[#0E7490] text-[#0E7490] hover:bg-[#ECFEFF] active:bg-[#ECFEFF]",
-  delete: "border-red-300 text-red-600 hover:bg-red-50 active:bg-red-50",
-  cancel: "border-slate-300 text-slate-600 hover:bg-slate-50 active:bg-slate-50",
+  share: customerDetailNeutral,
+  edit: customerDetailNeutral,
+  cancel: customerDetailNeutral,
+  delete: "border-red-300 bg-red-50 text-red-600 hover:bg-red-100 active:bg-red-100",
 };
 
 /** 상세 헤더 액션 — 동일 아웃라인, 색만 구분 */
@@ -43,7 +46,7 @@ export function DetailHeaderButton({
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   tone: DetailHeaderTone;
   children: ReactNode;
-  /** customerDetail: 고객 상세 전용 스타일(edit/delete/cancel). 기본은 기존 스타일 그대로 */
+  /** customerDetail: 고객·매물 상세 전용 스타일(share/edit/delete/cancel). 기본은 기존 스타일 그대로 */
   variant?: "default" | "customerDetail";
 }) {
   const custom = variant === "customerDetail" ? customerDetailTone[tone] : undefined;
