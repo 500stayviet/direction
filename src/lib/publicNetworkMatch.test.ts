@@ -18,6 +18,7 @@ import {
   isExternalCandidate,
   MAX_ALERT_PAIRS,
   MAX_ALERT_OWN_ROWS,
+  toPublicCustomer,
   toPublicProperty,
 } from "@/lib/publicNetworkMatch";
 import { propertyMatchesCustomer } from "@/lib/matchCustomerProperty";
@@ -242,12 +243,32 @@ describe("공개 DTO", () => {
     const m = r.matches[0] as import("@/lib/publicNetworkMatch").PublicNetworkProperty;
     assert.equal(m.region, "서울 강동구 성내동");
     assert.equal(m.areaBand, "20평대");
-    assert.equal(m.moveInLabel, "3월 입주 가능");
+    assert.equal(m.moveInLabel, "3월 5일");
     assert.equal(m.registeredDate, "2026-02-02"); // KST 기준 날짜
     assert.deepEqual(m.options, ["에어컨"]);
     assert.deepEqual(m.maintenanceIncludes, ["인터넷"]);
     assert.equal(m.agency.name, "옆동네부동산");
     assert.equal(m.deposit, 10000);
+  });
+
+  it("고객·매물의 단일 입주일과 같은 달·연말을 넘기는 기간을 월·일로 표시한다", () => {
+    const agency = { name: "등록 업체", phone: null };
+    const dates = { moveInFrom: "2026-12-15", moveInTo: "2026-12-25" };
+    const wanted = (over: Partial<Customer>) =>
+      toPublicCustomer(row(customer({ ...dates, ...over })), agency, SECRET).moveInLabel;
+    const available = (over: Partial<ListedProperty>) =>
+      toPublicProperty(row(property({ ...dates, ...over })), agency, SECRET).moveInLabel;
+    for (const label of [wanted, available]) {
+      assert.equal(label({}), "12월 15일 ~ 12월 25일");
+      assert.equal(label({ moveInSingle: true }), "12월 15일");
+      assert.equal(label({ moveInTo: dates.moveInFrom }), "12월 15일");
+      assert.equal(label({ moveInTo: "2027-01-10" }), "12월 15일 ~ 1월 10일");
+      assert.equal(label({ moveInFrom: "2026-02-30" }), null);
+      assert.equal(label({ moveInFrom: "", moveInDate: "비공개 메모" }), null);
+      assert.equal(label({ moveInFrom: "", moveInTo: "", moveInDate: "2028-02-29" }), "2월 29일");
+    }
+    assert.equal(available({ moveInVacant: true }), "공실");
+    assert.equal(available({ moveInNegotiable: true }), "협의 가능");
   });
 
   it("금지 항목이 직렬화된 응답에 들어가지 않는다", () => {

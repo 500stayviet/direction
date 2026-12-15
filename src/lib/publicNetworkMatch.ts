@@ -200,30 +200,25 @@ export function areaBandOf(area: unknown): string | null {
   return `${Math.floor(a / 10) * 10}평대`;
 }
 
-function monthOf(date: unknown): number | null {
-  if (typeof date !== "string") return null;
-  const m = /^\d{4}-(\d{2})-\d{2}$/.exec(date);
-  if (!m) return null;
-  const month = Number(m[1]);
-  return month >= 1 && month <= 12 ? month : null;
+/** 공개 카드에는 검증한 월·일만 표시한다. 자유 입력 요약이나 원문은 전달하지 않는다. */
+function publicMoveInDay(value: unknown): string | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(value + "T00:00:00Z");
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return null;
+  return (date.getUTCMonth() + 1) + "월 " + date.getUTCDate() + "일";
 }
 
-function monthRangeLabel(from: unknown, to: unknown, suffix: string): string | null {
-  const a = monthOf(from);
-  if (a === null) return null;
-  const b = monthOf(to);
-  if (b === null || b === a) return `${a}월 ${suffix}`;
-  return `${a}월~${b}월 ${suffix}`;
+function publicMoveInRange(item: Customer | ListedProperty): string | null {
+  const start = publicMoveInDay(item.moveInFrom || item.moveInDate);
+  if (!start || item.moveInSingle) return start;
+  const end = publicMoveInDay(item.moveInTo);
+  return end && end !== start ? start + " ~ " + end : start;
 }
 
 function propertyMoveInLabel(p: ListedProperty): string | null {
   if (p.moveInVacant === true) return "공실";
   if (p.moveInNegotiable === true) return "협의 가능";
-  return monthRangeLabel(p.moveInFrom, p.moveInSingle ? undefined : p.moveInTo, "입주 가능");
-}
-
-function customerMoveInLabel(c: Customer): string | null {
-  return monthRangeLabel(c.moveInFrom, c.moveInSingle ? undefined : c.moveInTo, "입주 희망");
+  return publicMoveInRange(p);
 }
 
 function propertyArea(p: ListedProperty): number | null {
@@ -325,7 +320,7 @@ export function toPublicCustomer(
     areaBand: areaBandOf(c.usableArea),
     roomCount: num(c.roomCount),
     bathroomCount: num(c.bathroomCount),
-    moveInLabel: customerMoveInLabel(c),
+    moveInLabel: publicMoveInRange(c),
     preferredRegions,
     // 11-c: 매매 고객은 주차를 묻지 않으므로 공개값도 없음(null)
     wantsParking: customerParkingMatters(c) ? yn(c.parkingType) : null,
