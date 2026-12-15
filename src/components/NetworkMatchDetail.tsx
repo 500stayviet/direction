@@ -2,10 +2,11 @@
 
 import { Card } from "@/components/ui/Card";
 import { DetailDealBadge, detailLabelBadgeClass } from "@/components/DetailDealBadge";
-import { DetailPhoneRow, detailContactBox, detailContactLabel } from "@/components/DetailPhoneRow";
+import { detailContactBox, detailContactLabel } from "@/components/DetailPhoneRow";
+import { PhoneLink } from "@/components/PhoneLink";
 import { conditionToneClass } from "@/components/ListConditionBadges";
 import { displayRoomType } from "@/lib/constants";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatPhone } from "@/lib/format";
 import { unreadBadgeText } from "@/lib/inquiryUnread";
 import { compactPublicRegions, summarizeNetworkItem, type NetworkBaseKind, type NetworkMatchItem } from "@/lib/networkMatchClient";
 import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
@@ -32,13 +33,16 @@ function Info({ label, value }: { label: string; value: string }) {
  * 협업 매칭 미리보기 — 상세 화면과 같은 구조를 공개 DTO 만으로 그린다.
  * 개인 데이터형(Property·Customer)으로 바꾸지 않으며, 주소·길안내는 연결하지 않는다.
  */
-export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat }: {
+export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCheckPhone, checkingPhone = false }: {
   kind: NetworkBaseKind;
   item: NetworkMatchItem;
   /** 최신 조회가 확인된 상태 — 아니면 번호를 보이지 않고 문의도 막는다 */
   ready: boolean;
   unread?: number;
   onChat: () => void;
+  /** 확인된 번호가 없을 때 — 카드와 같은 확인·안내를 사용한다 */
+  onCheckPhone: () => void;
+  checkingPhone?: boolean;
 }) {
   const property = kind === "customer" ? (item as PublicNetworkProperty) : null;
   const customer = kind === "property" ? (item as PublicNetworkCustomer) : null;
@@ -90,8 +94,19 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat }: {
           <span className={detailContactLabel}>등록 업체</span>
           <p className="text-[16px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{summary.agencyName}</p>
         </div>
-        <div className="space-y-3.5" data-testid="network-detail-contact">
-          {phone ? <DetailPhoneRow role="업체 전화" phone={phone} /> : null}
+        <div className="grid grid-cols-2 gap-2" data-testid="network-detail-contact">
+          {phone ? (
+            <PhoneLink phone={phone} showIcon={false} className={`${detailContactBox} !flex-col`}>
+              <span className={detailContactLabel}>업체 전화</span>
+              <span className="text-[16px] font-extrabold">전화 걸기</span>
+              <span className="whitespace-nowrap text-[11px] font-bold tabular-nums">{formatPhone(phone)}</span>
+            </PhoneLink>
+          ) : (
+            <button type="button" aria-busy={checkingPhone} onClick={onCheckPhone} className={detailContactBox}>
+              <span className={detailContactLabel}>업체 전화</span>
+              <span className="text-[16px] font-extrabold">{checkingPhone ? "확인 중..." : "전화 걸기"}</span>
+            </button>
+          )}
           <button type="button" disabled={!ready} onClick={onChat} className={`${detailContactBox} disabled:opacity-50`}>
             <span className={detailContactLabel}>업체 문의</span>
             <span className="text-[16px] font-extrabold">

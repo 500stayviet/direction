@@ -17,9 +17,12 @@ const icon = "flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px
 
 export const NETWORK_MATCH_CARD_BADGE_SPACE = 11;
 
-export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unread = 0, onChat, onExclude, onCheckPhone }: {
+export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unread = 0, onChat, onExclude, onCheckPhone, checkingPhone = false }: {
   kind: NetworkBaseKind; item: NetworkMatchItem; fresh?: boolean; ready: boolean; unread?: number;
-  onChat: () => void; onExclude?: () => void; onCheckPhone?: () => void;
+  onChat: () => void; onExclude?: () => void;
+  /** 확인된 번호가 없을 때 — 최신 조회로 확인한 뒤 결과를 안내한다 */
+  onCheckPhone: () => void;
+  checkingPhone?: boolean;
 }) {
   const property = kind === "customer" ? item as PublicNetworkProperty : null;
   const customer = kind === "property" ? item as PublicNetworkCustomer : null;
@@ -73,14 +76,14 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unre
                 <a href={`tel:${phone}`} aria-label="협업업체 전화" className={action} onClick={(e) => e.stopPropagation()}>
                   <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
                 </a>
-              ) : ready && item.cachedPhoneAvailable && onCheckPhone ? (
-                <button type="button" aria-label="협업업체 전화 확인" className={action} onClick={(e) => {
+              ) : (
+                <button type="button" aria-label="협업업체 전화 확인" aria-busy={checkingPhone} className={`${action} ${checkingPhone ? "animate-pulse" : ""}`} onClick={(e) => {
                   e.stopPropagation();
                   onCheckPhone();
                 }}>
                   <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
                 </button>
-              ) : null}
+              )}
             </div>
           </div>
           <ListConditionBadges rows={rows} />

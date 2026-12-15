@@ -759,6 +759,8 @@ function CustomerDetailPageContent() {
                   notice={externalCards.notice}
                   baseId={customer.id}
                   onChat={externalCards.startInquiry}
+                  onCheckPhone={externalCards.checkPhone}
+                  checkingPhoneId={externalCards.checkingPhoneId}
                   onOpenCard={externalCards.openCard}
                   onRequestExclude={externalCards.requestExclude}
                 />

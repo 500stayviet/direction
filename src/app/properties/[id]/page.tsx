@@ -817,6 +817,8 @@ function PropertyDetailPageContent() {
                 emptyText=""
                 baseId={property.id}
                 onChat={externalCards.startInquiry}
+                onCheckPhone={externalCards.checkPhone}
+                checkingPhoneId={externalCards.checkingPhoneId}
                 onOpenCard={externalCards.openCard}
                 onRequestExclude={externalCards.requestExclude}
               />
@@ -844,6 +846,8 @@ function PropertyDetailPageContent() {
                 notice={externalCards.notice}
                 baseId={property.id}
                 onChat={externalCards.startInquiry}
+                onCheckPhone={externalCards.checkPhone}
+                checkingPhoneId={externalCards.checkingPhoneId}
                 onOpenCard={externalCards.openCard}
                 onRequestExclude={externalCards.requestExclude}
               />

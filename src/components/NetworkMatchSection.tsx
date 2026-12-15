@@ -10,6 +10,7 @@ import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { CHECK_ERROR_TEXT, ExcludeConfirmModal } from "@/components/MatchListPanel";
 import type { CardCheck } from "@/lib/matchPoolFreshness";
 import {
+  summarizeNetworkItem,
   type NetworkBaseKind,
   type NetworkMatchItem,
 } from "@/lib/networkMatchClient";
@@ -22,12 +23,13 @@ import { NETWORK_MATCH_CARD_BADGE_SPACE, NetworkMatchCompactCard } from "@/compo
 import { NetworkMatchDetail } from "@/components/NetworkMatchDetail";
 import { useUnreadMatchSnapshot } from "@/components/InquiryUnreadSync";
 import { unreadForMatch } from "@/lib/inquiryUnread";
+import { PhoneLink } from "@/components/PhoneLink";
 
 /**
  * 외부 협력업체 매칭 카드 — 공개 요약(공개 DTO)만 표시한다.
  * 신규 그룹과 일반 그룹이 같은 미리보기·제외 확인을 공유하도록 상태를 컨트롤러 한 곳에서 관리한다
  * (신규 → 일반으로 옮겨져도 열린 미리보기는 유지된다).
- * 전화 버튼은 번호가 확인된 경우에만, `채팅 문의`는 조회가 최신(ready)일 때 대상 공개 ID와 현재 금액 범위로 문의를 만든 뒤 대화로 이동한다.
+ * 전화 버튼은 늘 표시하되 번호 미공개는 최신 조회로 확인한 뒤에만 안내하고, `채팅 문의`는 조회가 최신(ready)일 때 대상 공개 ID와 현재 금액 범위로 문의를 만든 뒤 대화로 이동한다.
  */
 
 const GONE_TEXT = { customer: "이 매물은 더 이상 조회할 수 없습니다.", property: "이 고객은 더 이상 조회할 수 없습니다." } as const;
@@ -67,6 +69,9 @@ export function useNetworkCardController({
   const [notice, setNotice] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [inquiring, setInquiring] = useState(false);
+  // 전화번호 확인 — checked 는 강제 확인이 성공한 뒤에만 true (그 전에는 미공개라고 단정하지 않는다)
+  const [phoneAsk, setPhoneAsk] = useState<{ id: string; checked: boolean } | null>(null);
+  const phoneSeqRef = useRef(0);
   const router = useRouter();
   const target = kind === "customer" ? "매물" : "고객";
   const keyRef = useRef(sessionKey);
@@ -85,6 +90,8 @@ export function useNetworkCardController({
     setNotice(null);
     setChecking(false);
     setInquiring(false);
+    phoneSeqRef.current += 1;
+    setPhoneAsk(null);
   }, [sessionKey]);
 
   const byId = useMemo(() => {
@@ -94,6 +101,29 @@ export function useNetworkCardController({
   }, [fresh, items]);
   const preview = previewId ? (byId.get(previewId) ?? null) : null;
   const pending = pendingId ? (byId.get(pendingId) ?? null) : null;
+  const phoneItem = phoneAsk?.checked && status === "ready" ? (byId.get(phoneAsk.id) ?? null) : null;
+  const phoneNumber = phoneItem ? summarizeNetworkItem(kind, phoneItem).phone : null;
+  const foundPhone = phoneNumber && /^[0-9]{8,11}$/.test(phoneNumber) ? phoneNumber : null;
+  const phoneDialogOpen = Boolean(phoneItem && (foundPhone || !phoneItem.cachedPhoneAvailable));
+  const checkingPhoneId = phoneAsk && !phoneAsk.checked ? phoneAsk.id : null;
+
+  /** 다른 동작·닫기로 넘어가면 진행 중인 확인의 늦은 응답을 버린다 */
+  const cancelPhoneAsk = () => {
+    phoneSeqRef.current += 1;
+    setPhoneAsk(null);
+  };
+
+  // 확인 뒤에 대상이 사라지거나(철회) 최신 상태가 아니게 되면 안내를 거둔다.
+  useEffect(() => {
+    if (!phoneAsk?.checked) return;
+    if (!byId.has(phoneAsk.id)) {
+      setPhoneAsk(null);
+      setNotice(GONE_TEXT[kind]);
+    } else if (status !== "ready") {
+      setPhoneAsk(null);
+      setNotice(CHECK_ERROR_TEXT);
+    }
+  }, [phoneAsk, byId, status, kind]);
 
   useEffect(() => {
     if (!notice) return;
@@ -110,8 +140,33 @@ export function useNetworkCardController({
     if (pendingId && !byId.has(pendingId)) setPendingId(null);
   }, [previewId, pendingId, byId, kind]);
 
+  /** 번호 확인만 한다 — 읽음 처리·상세 열기는 하지 않는다 */
+  const checkPhone = async (publicId: string) => {
+    if (checkingPhoneId === publicId) return;
+    const seq = ++phoneSeqRef.current;
+    const startKey = keyRef.current;
+    const epoch = getAuthEpoch();
+    setNotice(null);
+    setPhoneAsk({ id: publicId, checked: false });
+    let result: CardCheck;
+    try {
+      result = await onVerify(publicId);
+    } catch {
+      result = "error";
+    }
+    // 계정·대상 변경, 이탈, 다른 동작 뒤의 늦은 응답은 무시한다
+    if (!mountedRef.current || phoneSeqRef.current !== seq || keyRef.current !== startKey || epoch !== getAuthEpoch()) return;
+    if (result === "ok") {
+      setPhoneAsk({ id: publicId, checked: true });
+      return;
+    }
+    setPhoneAsk(null);
+    setNotice(result === "gone" ? GONE_TEXT[kind] : CHECK_ERROR_TEXT);
+  };
+
   const openCard = async (publicId: string) => {
     if (checking) return;
+    cancelPhoneAsk();
     const startKey = keyRef.current;
     setChecking(true);
     let result: CardCheck;
@@ -137,6 +192,7 @@ export function useNetworkCardController({
 
   const startInquiry = async (publicId: string) => {
     if (inquiring) return; // 처리 중 중복 클릭 방지
+    cancelPhoneAsk();
     const startKey = keyRef.current;
     setInquiring(true);
     const epoch = getAuthEpoch();
@@ -172,9 +228,13 @@ export function useNetworkCardController({
   const modals: ReactNode = (
     <>
       <Modal
-        open={Boolean(preview)}
+        // 번호 안내가 열린 동안에는 미리보기를 잠시 감춘다 — Escape 한 번에 두 모달이 함께 닫히지 않는다
+        open={Boolean(preview) && !phoneDialogOpen}
         title={kind === "customer" ? "협력업체 매물" : "협력업체 고객"}
-        onClose={() => setPreviewId(null)}
+        onClose={() => {
+          cancelPhoneAsk();
+          setPreviewId(null);
+        }}
         position="center"
         dense
         showClose
@@ -185,10 +245,37 @@ export function useNetworkCardController({
           <div className="max-h-[55vh] space-y-2 overflow-y-auto text-sm text-gray-800">
             <NetworkMatchDetail kind={kind} item={preview} ready={status === "ready" && !inquiring}
               unread={unreadForMatch(unread, kind, baseId, preview.publicId)}
-              onChat={() => void startInquiry(preview.publicId)} />
+              onChat={() => void startInquiry(preview.publicId)}
+              onCheckPhone={() => void checkPhone(preview.publicId)}
+              checkingPhone={checkingPhoneId === preview.publicId} />
+            {notice && <p role="status" className="text-center text-xs font-semibold text-amber-700">{notice}</p>}
             {inquiring && <p role="status" className="text-center text-xs text-gray-500">문의 여는 중...</p>}
           </div>
         ) : null}
+      </Modal>
+      <Modal
+        open={phoneDialogOpen}
+        title={foundPhone ? "업체 전화번호를 확인했어요" : "공개된 업체 전화번호가 없어요"}
+        description={foundPhone ? "전화를 걸어 주세요." : "채팅으로 문의해 주세요."}
+        onClose={cancelPhoneAsk}
+        position="center"
+        dense
+        overlayClassName="z-[80]"
+      >
+        <div className="grid grid-cols-2 gap-2" data-testid="network-phone-dialog">
+          <button type="button" onClick={cancelPhoneAsk} className="min-h-[44px] rounded-xl bg-gray-100 text-sm font-bold text-gray-700">
+            닫기
+          </button>
+          {foundPhone ? (
+            <PhoneLink phone={foundPhone} showIcon={false} className="!flex min-h-[44px] !items-center !justify-center !rounded-xl !bg-[#0E7490] text-sm !font-bold !text-white">
+              전화 걸기
+            </PhoneLink>
+          ) : (
+            <button type="button" onClick={() => { if (phoneAsk) void startInquiry(phoneAsk.id); }} className="min-h-[44px] rounded-xl bg-[#0E7490] text-sm font-bold text-white">
+              채팅 문의
+            </button>
+          )}
+        </div>
       </Modal>
       <ExcludeConfirmModal
         open={Boolean(pending)}
@@ -209,7 +296,12 @@ export function useNetworkCardController({
     notice,
     modals,
     openCard: (id: string) => void openCard(id),
-    requestExclude: (id: string) => setPendingId(id),
+    requestExclude: (id: string) => {
+      cancelPhoneAsk();
+      setPendingId(id);
+    },
+    checkPhone: (id: string) => void checkPhone(id),
+    checkingPhoneId,
     startInquiry: (id: string) => { if (status === "ready") void startInquiry(id); },
   };
 }
@@ -226,11 +318,15 @@ export function NetworkMatchList({
   onRequestExclude,
   baseId,
   onChat,
+  onCheckPhone,
+  checkingPhoneId,
   freshGroup = false,
   freshIds,
 }: {
   baseId: string;
   onChat: (publicId: string) => void;
+  onCheckPhone: (publicId: string) => void;
+  checkingPhoneId: string | null;
   /** 신규 매칭 그룹 여부(상세 카드의 새 매칭 표시) */
   freshGroup?: boolean;
   freshIds?: ReadonlySet<string>;
@@ -305,7 +401,8 @@ export function NetworkMatchList({
                   ready={status === "ready"}
                   unread={unreadForMatch(unread, kind, baseId, item.publicId)}
                   onChat={() => onChat(item.publicId)}
-                  onCheckPhone={() => onOpenCard(item.publicId)}
+                  onCheckPhone={() => onCheckPhone(item.publicId)}
+                  checkingPhone={checkingPhoneId === item.publicId}
                   onExclude={() => onRequestExclude(item.publicId)}
                 />
               </SwipeRevealRow>

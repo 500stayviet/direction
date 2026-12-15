@@ -79,7 +79,7 @@ test("협업 매칭 변경 확인: 변경 없음은 카드를 유지하고 버�
   }
 });
 
-// 협업 상세: 양방향 모두 등록 업체 → 업체 전화/채팅 순서, 매물 위치는 협업 매물에만. 길안내·비공개 정보 없음
+// 협업 카드·상세: 양방향 모두 등록 업체 → 업체 전화·채팅 한 행, 매물 위치는 협업 매물에만. 길안내·비공개 정보 없음
 const CUSTOMER_MATCH = {
   publicId: "nm_e2e_detail_customer",
   roomType: "원룸",
@@ -122,6 +122,23 @@ for (const kind of ["customer", "property"] as const) {
 
         const card = page.locator(`#ext-match-${match.publicId}`).getByTestId("network-compact-card");
         await expect(card).toBeVisible({ timeout: 30_000 });
+
+        // 전화·채팅 아이콘은 번호 유무와 관계없이 늘 있다
+        await expect(card.getByTestId("network-card-chat")).toBeVisible();
+        const dialog = page.getByTestId("network-phone-dialog");
+        const noPhoneTitle = page.getByRole("heading", { name: "공개된 업체 전화번호가 없어요" });
+        if (phone) {
+          await expect(card.getByRole("link", { name: "협업업체 전화" })).toHaveAttribute("href", `tel:${phone}`);
+        } else {
+          await card.getByRole("button", { name: "협업업체 전화 확인" }).click();
+          await expect(noPhoneTitle).toBeVisible();
+          await expect(page.getByText("채팅으로 문의해 주세요.")).toBeVisible();
+          await expect(dialog.getByRole("button", { name: "채팅 문의" })).toBeVisible();
+          await expect(page.getByTestId("network-match-detail")).toHaveCount(0);
+          await page.keyboard.press("Escape");
+          await expect(dialog).toHaveCount(0);
+        }
+
         await card.getByText("모의부동산").click();
 
         const detail = page.getByTestId("network-match-detail");
@@ -134,18 +151,27 @@ for (const kind of ["customer", "property"] as const) {
         const contactBox = await contact.boundingBox();
         expect(agencyBox && contactBox && contactBox.y >= agencyBox.y + agencyBox.height).toBeTruthy();
 
-        // 채팅은 번호 유무와 관계없이 유지하고, 번호가 있으면 전화 행이 채팅 위에 온다
+        // 전화 걸기와 채팅 문의는 번호 유무와 관계없이 같은 행에 있다
         const chat = contact.getByRole("button", { name: /채팅 문의/ });
         await expect(chat).toBeEnabled();
+        const call = phone ? contact.getByRole("link") : contact.getByRole("button", { name: /전화 걸기/ });
+        await expect(call).toContainText("전화 걸기");
+        const callBox = await call.boundingBox();
+        const chatBox = await chat.boundingBox();
+        expect(callBox && chatBox && Math.abs(callBox.y - chatBox.y) <= 1 && chatBox.x >= callBox.x + callBox.width).toBeTruthy();
         if (phone) {
-          const tel = contact.getByRole("link");
-          await expect(tel).toHaveAttribute("href", `tel:${phone}`);
-          await expect(tel.getByText("전화", { exact: true })).toBeVisible();
-          const telBox = await tel.boundingBox();
-          const chatBox = await chat.boundingBox();
-          expect(telBox && chatBox && chatBox.y >= telBox.y + telBox.height).toBeTruthy();
+          await expect(call).toHaveAttribute("href", `tel:${phone}`);
         } else {
           await expect(detail.locator('a[href^="tel:"]')).toHaveCount(0);
+          // Escape 한 번은 안내만 닫고 상세로 돌아온다
+          await call.click();
+          await expect(noPhoneTitle).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(dialog).toHaveCount(0);
+          await expect(detail).toBeVisible();
+          await call.click();
+          await dialog.getByRole("button", { name: "닫기" }).click();
+          await expect(detail).toBeVisible();
         }
 
         if (kind === "customer") {
@@ -163,6 +189,17 @@ for (const kind of ["customer", "property"] as const) {
         await expect(page.getByTestId("navi-app-picker")).toHaveCount(0);
         for (const label of ["고객명", "고객 전화", "임차인", "임대인", "추가내용"]) {
           await expect(detail.getByText(label, { exact: true })).toHaveCount(0);
+        }
+
+        // 안내의 채팅 문의는 열린 대상의 기존 문의 경로로 이어진다
+        if (!phone) {
+          await page.route("**/api/property-inquiries/prepare", (route) =>
+            route.fulfill({ status: 409, json: { ok: false, message: "모의 응답" } })
+          );
+          await call.click();
+          const prepared = page.waitForRequest("**/api/property-inquiries/prepare");
+          await dialog.getByRole("button", { name: "채팅 문의" }).click();
+          expect((await prepared).postData()).toContain(match.publicId);
         }
       } finally {
         await purgeE2eUser(userId);
