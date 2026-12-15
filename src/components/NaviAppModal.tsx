@@ -12,20 +12,22 @@ interface NaviAppModalProps {
   open: boolean;
   address: string;
   onClose: () => void;
+  /** true면 선택창에 전체 목적지 주소를 보여 준다 */
+  showAddress?: boolean;
 }
 
 /** 사용자와 주소가 바뀌거나 닫히면 이전 요청을 폐기하고 새 선택창으로 시작한다. */
-export function NaviAppModal({ open, address, onClose }: NaviAppModalProps) {
+export function NaviAppModal({ open, address, onClose, showAddress }: NaviAppModalProps) {
   if (!open) return null;
-  return <AccountNaviAppPicker address={address} onClose={onClose} />;
+  return <AccountNaviAppPicker address={address} onClose={onClose} showAddress={showAddress} />;
 }
 
-function AccountNaviAppPicker({ address, onClose }: Omit<NaviAppModalProps, "open">) {
+function AccountNaviAppPicker({ address, onClose, showAddress }: Omit<NaviAppModalProps, "open">) {
   const userId = useAuthUserId();
-  return <NaviAppPicker key={JSON.stringify([userId, address])} userId={userId} address={address} onClose={onClose} />;
+  return <NaviAppPicker key={JSON.stringify([userId, address])} userId={userId} address={address} onClose={onClose} showAddress={showAddress} />;
 }
 
-function NaviAppPicker({ userId, address, onClose }: Omit<NaviAppModalProps, "open"> & { userId: string | null }) {
+function NaviAppPicker({ userId, address, onClose, showAddress }: Omit<NaviAppModalProps, "open"> & { userId: string | null }) {
   const [selected, setSelected] = useState<NaviApp>(() => readLastNaviApp(userId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,6 +69,14 @@ function NaviAppPicker({ userId, address, onClose }: Omit<NaviAppModalProps, "op
     <Modal open onClose={close} dense>
       <div data-testid="navi-app-picker">
         <h2 className="text-lg font-bold leading-tight text-gray-900">네비 앱 선택</h2>
+        {showAddress ? (
+          <p
+            data-testid="navi-app-address"
+            className="mt-1 text-[14px] font-bold leading-snug text-gray-900 [overflow-wrap:anywhere]"
+          >
+            {address}
+          </p>
+        ) : null}
         <p className="mt-px text-[11px] font-medium leading-tight text-[#EA580C]">
           미설치 앱은 다운로드 후 이용해 주세요.
         </p>

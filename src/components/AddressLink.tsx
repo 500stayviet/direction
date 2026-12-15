@@ -11,6 +11,8 @@ interface AddressLinkProps {
   showIcon?: boolean;
   /** 화면에만 보이는 텍스트 (호실 등 포함 가능) */
   children?: React.ReactNode;
+  /** 네비 선택창에 전체 목적지 주소 표시 (화면에서 말줄임하는 호출용) */
+  showAddressInPicker?: boolean;
 }
 
 export function AddressLink({
@@ -18,6 +20,7 @@ export function AddressLink({
   className = "",
   showIcon = true,
   children,
+  showAddressInPicker = false,
 }: AddressLinkProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const naviAddress = toNaviAddress(address);
@@ -58,6 +61,7 @@ export function AddressLink({
       <NaviAppModal
         open={modalOpen}
         address={naviAddress}
+        showAddress={showAddressInPicker}
         onClose={() => setModalOpen(false)}
       />
     </>

@@ -22,6 +22,10 @@ import {
 import { formatLandAreaLine } from "@/lib/landArea";
 import { formatDisplayTime } from "@/components/TimePicker";
 import { Card } from "@/components/ui/Card";
+import {
+  DetailDealBadge,
+  detailLabelBadgeClass,
+} from "@/components/DetailDealBadge";
 import { PhoneLink, PhoneHandsetIcon } from "@/components/PhoneLink";
 import { AddressLink } from "@/components/AddressLink";
 import { toNaviAddress } from "@/lib/navi";
@@ -52,11 +56,11 @@ const phoneRoleBadgeClass =
 
 /** 상세 전용 주소·전화 버튼 — 고객 상세 번호 버튼과 같은 흰 배경·청록 테두리 */
 const detailContactBox =
-  "!flex !min-h-[48px] !w-full !items-center !justify-center !gap-2 !rounded-xl !border-[1.5px] !border-[#0E7490] !bg-white !px-3 !text-[#0E7490] active:!bg-[#ECFEFF]";
+  "!flex !min-h-[48px] !w-full !items-center !gap-2 !rounded-xl !border-[1.5px] !border-[#0E7490] !bg-white !text-[#0E7490] active:!bg-[#ECFEFF]";
 const detailRoleBadge =
   "shrink-0 rounded-md border border-gray-200 bg-white px-1 py-0.5 text-[10px] font-bold text-gray-500";
 
-/** 매물 상세 전용 — 번호마다 작은 수화기와 번호가 있는 한 행 */
+/** 매물 상세 전용 — 번호마다 왼쪽 역할 이름표, 오른쪽 작은 수화기와 번호 */
 function DetailPhoneRow({
   role,
   dong,
@@ -68,14 +72,20 @@ function DetailPhoneRow({
 }) {
   const content = (
     <>
-      <PhoneHandsetIcon className="h-4 w-4" />
-      <span className="min-w-0 break-words text-[12px] font-bold text-gray-600 [overflow-wrap:anywhere]">
-        {role}
+      <span className="flex min-w-0 flex-wrap items-center gap-1">
+        <span
+          className={`${detailLabelBadgeClass} min-w-0 max-w-full break-words !leading-tight [overflow-wrap:anywhere]`}
+        >
+          {role}
+        </span>
+        {dong ? <span className={detailRoleBadge}>{dong}</span> : null}
       </span>
-      {dong ? <span className={detailRoleBadge}>{dong}</span> : null}
       {phone ? (
-        <span className="shrink-0 whitespace-nowrap text-[18px] font-extrabold tabular-nums tracking-tight">
-          {formatPhone(phone)}
+        <span className="flex shrink-0 items-center gap-1.5">
+          <PhoneHandsetIcon className="h-4 w-4" />
+          <span className="whitespace-nowrap text-[18px] font-extrabold tabular-nums tracking-tight">
+            {formatPhone(phone)}
+          </span>
         </span>
       ) : (
         <span className="shrink-0 text-[13px] font-semibold text-gray-400">
@@ -88,12 +98,12 @@ function DetailPhoneRow({
     <PhoneLink
       phone={phone}
       showIcon={false}
-      className={`${detailContactBox} !py-2`}
+      className={`${detailContactBox} !justify-between !px-2 !py-2`}
     >
       {content}
     </PhoneLink>
   ) : (
-    <div className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2">
+    <div className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-2 py-2">
       {content}
     </div>
   );
@@ -271,19 +281,25 @@ export function PropertyBrief({
           ].join(" ")}
         >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {dealLabel ? (
-            <span
-              className={[
-                "text-[22px] font-extrabold leading-none tracking-tight",
-                dealTypeTextClass(dealLabel),
-              ].join(" ")}
-            >
-              {dealLabel}
-            </span>
-          ) : null}
-          <span className="inline-flex max-w-[8.5rem] shrink-0 truncate rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[16px] font-bold leading-none text-gray-600">
-            {typeText}
-          </span>
+          {detail ? (
+            <DetailDealBadge dealType={dealLabel ?? ""} details={[typeText]} />
+          ) : (
+            <>
+              {dealLabel ? (
+                <span
+                  className={[
+                    "text-[22px] font-extrabold leading-none tracking-tight",
+                    dealTypeTextClass(dealLabel),
+                  ].join(" ")}
+                >
+                  {dealLabel}
+                </span>
+              ) : null}
+              <span className="inline-flex max-w-[8.5rem] shrink-0 truncate rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[16px] font-bold leading-none text-gray-600">
+                {typeText}
+              </span>
+            </>
+          )}
         </div>
         {compactContacts ? (
           <div className="space-y-1.5">
@@ -291,18 +307,25 @@ export function PropertyBrief({
               <AddressLink
                 address={property.address}
                 showIcon={false}
-                className={`${detailContactBox} !flex-row !py-1`}
+                showAddressInPicker
+                className={`${detailContactBox} !flex-row !gap-1.5 !px-2 !py-1`}
               >
-                <span className="flex shrink-0 items-center gap-0.5 text-[12px] font-extrabold">
-                  <NaviGlyph className="h-4 w-4" />
-                  네비
+                <span className="flex shrink-0 items-center gap-0.5">
+                  <NaviGlyph className="h-3.5 w-3.5" />
+                  <span className={detailLabelBadgeClass}>주소</span>
                 </span>
-                <span className="min-w-0 text-center">
-                  <span className="block break-keep text-[16px] font-extrabold leading-tight tracking-tight [overflow-wrap:anywhere]">
+                <span className="min-w-0 flex-1 text-center">
+                  <span
+                    data-testid="property-detail-address"
+                    className="block truncate text-[clamp(13px,4.1vw,16px)] font-extrabold leading-tight tracking-tight"
+                  >
                     {naviAddress}
                   </span>
                   {placeLine ? (
-                    <span className="block text-[12px] font-bold leading-tight text-gray-600 [overflow-wrap:anywhere]">
+                    <span
+                      data-testid="property-detail-place"
+                      className="block text-[12px] font-bold leading-tight text-gray-600 [overflow-wrap:anywhere]"
+                    >
                       {placeLine}
                     </span>
                   ) : null}
@@ -830,10 +853,13 @@ export function PropertyBrief({
       ) : null}
       <Card className="space-y-0 !overflow-hidden !p-0">
         <div className="flex">
-          <div
-            className={["w-1.5 shrink-0", dealTypeBarClass(dealLabel)].join(" ")}
-            aria-hidden
-          />
+          {/* 상세는 고객 상세처럼 거래색을 배지에만 쓴다 */}
+          {detail ? null : (
+            <div
+              className={["w-1.5 shrink-0", dealTypeBarClass(dealLabel)].join(" ")}
+              aria-hidden
+            />
+          )}
           <div className="min-w-0 flex-1">{inner}</div>
         </div>
       </Card>

@@ -19,6 +19,10 @@ import {
   formatPhone,
 } from "@/lib/format";
 import { Card } from "@/components/ui/Card";
+import {
+  DetailDealBadge,
+  detailLabelBadgeClass,
+} from "@/components/DetailDealBadge";
 import { detailBudgetGroups } from "@/lib/customerDetailFormat";
 import { PhoneHandsetIcon, PhoneLink } from "@/components/PhoneLink";
 import { dealTypeBarClass, dealTypeTextClass } from "@/components/ListEdgeChips";
@@ -192,14 +196,6 @@ export function CustomerBrief({
     const labelClass = "shrink-0 text-[12px] font-bold text-gray-400";
     const valueClass =
       "ml-auto min-w-0 text-right text-[14px] font-extrabold leading-snug tracking-tight text-gray-900";
-    const dealTint =
-      dealLabel === "월세"
-        ? { bg: "#E3EEF7", fg: "#2F6F9F" }
-        : dealLabel === "전세"
-          ? { bg: "#DFF1EE", fg: "#2D7A6E" }
-          : dealLabel === "매매"
-            ? { bg: "#ECE9F7", fg: "#6458A8" }
-            : { bg: "#F1F5F9", fg: "#475569" };
     return (
       <div className="space-y-3 pt-3">
         <div className="relative rounded-[14px] bg-white p-4 pt-5 shadow-sm ring-1 ring-sky-100">
@@ -209,9 +205,7 @@ export function CustomerBrief({
             </div>
           ) : null}
           <div className="mb-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <span className="rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-500">
-              고객명
-            </span>
+            <span className={detailLabelBadgeClass}>고객명</span>
             <p
               data-testid="customer-detail-name"
               className="min-w-0 break-words text-[20px] font-extrabold leading-snug tracking-tight text-gray-900"
@@ -239,20 +233,15 @@ export function CustomerBrief({
         <div className="space-y-1.5 rounded-[14px] bg-white p-3 shadow-sm ring-1 ring-sky-100">
         <div className="space-y-1.5" data-testid="customer-brief-meta">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span
-              className="rounded-lg px-2.5 py-1.5 text-[15px] font-extrabold leading-none"
-              style={{ backgroundColor: dealTint.bg, color: dealTint.fg }}
-            >
-              {[
-                dealLabel,
+            <DetailDealBadge
+              dealType={dealLabel}
+              details={[
                 typeText,
                 typeof customer.usableArea === "number" && customer.usableArea > 0
                   ? `${customer.usableArea}평`
                   : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
+              ]}
+            />
           </div>
           <div
             className="flex flex-wrap items-baseline justify-start gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1"

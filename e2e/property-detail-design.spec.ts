@@ -73,7 +73,28 @@ for (const width of [320, 430]) {
       // 압축 주소·전화: 큰 안내 제목 없이 번호마다 한 행, 44px 이상
       await expect(page.getByText("원터치 네비게이션")).toHaveCount(0);
       await expect(page.getByText("원터치 전화")).toHaveCount(0);
-      const address = page.getByRole("button", { name: new RegExp(`네비.*${prop.jibun}`) });
+      const address = page.getByRole("button", { name: new RegExp(`주소.*${prop.jibun}`) });
+      await expect(address.getByText("주소", { exact: true })).toBeVisible();
+      await expect(address.getByText("네비", { exact: true })).toHaveCount(0);
+      const addressValue = page.getByTestId("property-detail-address");
+      const place = page.getByTestId("property-detail-place");
+      // 정상 길이 지번은 잘림 없이 한 줄
+      const expectOneLine = async () => {
+        await expect(addressValue).toContainText(prop.jibun);
+        expect(
+          await addressValue.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              el.getBoundingClientRect().height < parseFloat(getComputedStyle(el).lineHeight) * 1.5
+          )
+        ).toBeTruthy();
+      };
+      await expectOneLine();
+      // 호실은 주소 아래 별도 줄
+      await expect(place).toHaveText(/101/);
+      const addressBox = await addressValue.boundingBox();
+      const placeBox = await place.boundingBox();
+      expect(addressBox && placeBox && placeBox.y >= addressBox.y + addressBox.height - 1).toBeTruthy();
       const tenant = page.getByRole("link", { name: /임차인/ });
       const landlord = page.getByRole("link", { name: /임대인/ });
       await expect(tenant).toHaveAttribute("href", "tel:01012345678");
@@ -82,8 +103,14 @@ for (const width of [320, 430]) {
         const box = await target.boundingBox();
         expect(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width).toBeTruthy();
       }
+      // 상세 카드에는 왼쪽 거래색 띠가 없다
+      await expect(page.locator('div[aria-hidden][class*="w-1.5 shrink-0"]')).toHaveCount(0);
+      const fullAddress = (await addressValue.textContent())?.trim() ?? "";
+      expect(fullAddress).toContain(prop.jibun);
       await address.click();
       await expect(page.getByTestId("navi-app-picker")).toBeVisible();
+      // 선택창에서 전체 목적지 주소를 확인할 수 있다
+      await expect(page.getByTestId("navi-app-address")).toHaveText(fullAddress);
       await page.getByTestId("navi-app-picker").getByRole("button", { name: "취소", exact: true }).click();
       await expect(page.getByTestId("navi-app-picker")).toBeHidden();
 
@@ -91,6 +118,32 @@ for (const width of [320, 430]) {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
       );
       expect(overflow).toBeLessThanOrEqual(0);
+
+      // 거래 3종 배지 색·표기, 건물명+호실 / 건물명만 있는 주소 둘째 줄
+      const deals = [
+        { dealType: "전세", roomType: "원룸", buildingName: "이투이빌", roomNo: "101호", bg: "rgb(223, 241, 238)", fg: "rgb(45, 122, 110)" },
+        { dealType: "월세", roomType: "투룸", buildingName: "이투이빌", roomNo: "", bg: "rgb(227, 238, 247)", fg: "rgb(47, 111, 159)" },
+        { dealType: "매매", roomType: "아파트", buildingName: "", roomNo: "", bg: "rgb(236, 233, 247)", fg: "rgb(100, 88, 168)" },
+      ];
+      for (const { bg, fg, ...patch } of deals) {
+        const { error: dealError } = await admin
+          .from("listed_properties")
+          .update({ payload: { ...data.payload, ...patch } })
+          .eq("id", prop.id);
+        if (dealError) throw new Error("deal fixture update failed");
+        await page.reload();
+        const badge = page.getByTestId("detail-deal-badge");
+        await expect(badge).toHaveText(`${patch.dealType} · ${patch.roomType}`);
+        await expect(badge).toHaveCSS("background-color", bg);
+        await expect(badge).toHaveCSS("color", fg);
+        await expectOneLine();
+        if (patch.buildingName) {
+          await expect(place).toContainText(patch.buildingName);
+          if (patch.roomNo) await expect(place).toContainText(patch.roomNo);
+        } else {
+          await expect(place).toHaveCount(0);
+        }
+      }
 
       await share.click();
       await expect(page.getByText("매물 공유 미리보기")).toBeVisible();
