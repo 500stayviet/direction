@@ -20,6 +20,8 @@ import {
   propertySkipsParkingSelection,
   propertySkipsElevatorSelection,
   applyPropertyListingDefaults,
+  canIncludeParkingInMaintenance,
+  propertyHasParkingInMaintenance,
   needsMaintenanceFee,
   isUnitRoomType,
   listingFieldsForRoomTypeChange,
@@ -347,6 +349,11 @@ export function PropertyEditor({
       return;
     }
     const next: Property = { ...property, ...patch };
+    const parkingWasIncluded = propertyHasParkingInMaintenance(property);
+    if (parkingWasIncluded &&
+      (("parkingType" in patch && patch.parkingType !== "유") || patch.parkingFeeType === "별도")) {
+      next.maintenanceIncludes = next.maintenanceIncludes.filter((item) => item !== "주차");
+    }
     if (isBuildingType(next.roomType) || isLandType(next.roomType)) {
       next.dealType = "매매";
     }
@@ -383,6 +390,9 @@ export function PropertyEditor({
     if (next.hasPartnerAgency) {
       next.tenantPhone = "";
       next.landlordPhone = "";
+    }
+    if (parkingWasIncluded && !propertyHasParkingInMaintenance(next) && !("parkingFeeType" in patch)) {
+      next.parkingFeeType = "별도";
     }
     onChange(applyPropertyListingDefaults(next));
   };
@@ -471,6 +481,8 @@ export function PropertyEditor({
     isBuilding || isLand ? "매매" : property.dealType,
     property.roomType
   );
+  const parkingIncludedInMaintenance = propertyHasParkingInMaintenance(property);
+  const canIncludeParking = canIncludeParkingInMaintenance(property);
   const landUseZones = landUseZonesForCategory(property.landCategory);
   const landUseValue = property.landUse ?? "";
   const landUseOptions =
@@ -1700,36 +1712,27 @@ export function PropertyEditor({
                 <p className="text-[13px] font-semibold text-gray-600">
                   주차비
                 </p>
-                <label className="flex items-center gap-2 active:scale-95 transition-all duration-150">
-                  <CircleCheck
-                    checked={property.parkingFeeType === "포함"}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        update({
-                          parkingFeeType: "포함",
-                          parkingFee: undefined,
-                        });
-                        return;
-                      }
-                      update({
-                        parkingFeeType: "별도",
-                        parkingFee: undefined,
-                      });
-                    }}
-                  />
-                  <span className="text-[14px] font-semibold text-gray-700">
-                    없음
-                  </span>
-                </label>
+                {showMaintenance && !hideResidentialExtras ? (
+                  <label className="flex items-center gap-2 active:scale-95 transition-all duration-150">
+                    <CircleCheck
+                      checked={parkingIncludedInMaintenance}
+                      disabled={!canIncludeParking}
+                      onChange={() => toggleList("maintenanceIncludes", "주차")}
+                    />
+                    <span className="text-[14px] font-semibold text-gray-700">
+                      {canIncludeParking ? "관리비 포함" : "관리비 입력 후 포함 선택"}
+                    </span>
+                  </label>
+                ) : null}
               </div>
-              {property.parkingFeeType === "포함" ? (
+              {parkingIncludedInMaintenance ? (
                 <div
                   className={[
                     "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px] font-medium",
                     controlStatusClass({ filled: true }),
                   ].join(" ")}
                 >
-                  없음
+                  관리비 포함
                 </div>
               ) : (
                 <ManWonInput
@@ -1742,7 +1745,7 @@ export function PropertyEditor({
                       parkingFee,
                     })
                   }
-                  placeholder="예) 10"
+                  placeholder={property.parkingFeeType === "포함" ? "별도 주차비 없음" : "예) 10"}
                 />
               )}
             </div>

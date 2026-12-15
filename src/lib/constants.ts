@@ -282,17 +282,46 @@ export function propertySkipsElevatorSelection(
   return roomType === "아파트" || roomType === "오피스텔";
 }
 
+export function canIncludeParkingInMaintenance(property: {
+  roomType?: string | null;
+  dealType?: string | null;
+  maintenanceFee?: number | null;
+}): boolean {
+  return needsMaintenanceFee(property.dealType, property.roomType) &&
+    !skipsResidentialExtras(property.roomType) &&
+    (property.maintenanceFee ?? 0) > 0;
+}
+
+export function propertyHasParkingInMaintenance(property: {
+  roomType?: string | null;
+  dealType?: string | null;
+  maintenanceFee?: number | null;
+  maintenanceIncludes?: readonly string[] | null;
+}): boolean {
+  return canIncludeParkingInMaintenance(property) &&
+    (property.maintenanceIncludes?.includes("주차") ?? false);
+}
+
 export function applyPropertyListingDefaults<
   T extends {
     roomType?: string | null;
     dealType?: string | null;
     parkingType?: string;
     elevator?: boolean;
+    maintenanceFee?: number | null;
+    maintenanceIncludes?: readonly string[] | null;
+    parkingFeeType?: "포함" | "별도";
+    parkingFee?: number;
   },
 >(property: T): T {
   const next = { ...property };
   if (propertySkipsParkingSelection(next.roomType, next.dealType)) {
     next.parkingType = "유";
+  }
+  if (propertyHasParkingInMaintenance(next)) {
+    next.parkingType = "유";
+    next.parkingFeeType = "포함";
+    next.parkingFee = undefined;
   }
   if (propertySkipsElevatorSelection(next.roomType)) {
     next.elevator = true;

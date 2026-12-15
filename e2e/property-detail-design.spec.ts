@@ -85,6 +85,13 @@ for (const width of [320, 430]) {
       expect(amountRow && maintenanceRow && areaRow && roomsRow &&
         amountRow.y < maintenanceRow.y && maintenanceRow.y < areaRow.y && areaRow.y < roomsRow.y &&
         amountRow.width === maintenanceRow.width).toBeTruthy();
+      for (const name of ["금액", "관리비"]) {
+        const label = page.getByText(name, { exact: true });
+        const labelBox = await label.boundingBox();
+        const valueBox = await label.locator("..").locator("p").nth(1).boundingBox();
+        expect(labelBox && valueBox && valueBox.y >= labelBox.y + labelBox.height &&
+          Math.abs(valueBox.x - labelBox.x) <= 1).toBeTruthy();
+      }
 
       // 압축 주소·전화: 큰 안내 제목 없이 번호마다 한 행, 44px 이상
       await expect(page.getByText("원터치 네비게이션")).toHaveCount(0);
@@ -145,7 +152,7 @@ for (const width of [320, 430]) {
 
       // 거래 3종 배지 색·표기, 건물명+호실 / 건물명만 있는 주소 둘째 줄
       const deals = [
-        { dealType: "전세", roomType: "원룸", buildingName: "이투이빌", roomNo: "101호", bg: "rgb(223, 241, 238)", fg: "rgb(45, 122, 110)" },
+        { dealType: "전세", roomType: "원룸", buildingName: "이투이빌", roomNo: "101호", maintenanceFee: 10, maintenanceIncludes: ["주차"], parkingType: "유", parkingFeeType: "포함", bg: "rgb(223, 241, 238)", fg: "rgb(45, 122, 110)" },
         { dealType: "월세", roomType: "투룸", buildingName: "이투이빌", roomNo: "", bg: "rgb(227, 238, 247)", fg: "rgb(47, 111, 159)" },
         { dealType: "매매", roomType: "아파트", buildingName: "", roomNo: "", bg: "rgb(236, 233, 247)", fg: "rgb(100, 88, 168)" },
       ];
@@ -161,6 +168,9 @@ for (const width of [320, 430]) {
         await expect(badge).toHaveCSS("background-color", bg);
         await expect(badge).toHaveCSS("color", fg);
         await expectOneLine();
+        if (patch.maintenanceIncludes?.includes("주차")) {
+          await expect(page.getByText("주차 가능 · 관리비 포함", { exact: true })).toBeVisible();
+        }
         if (patch.buildingName) {
           await expect(place).toContainText(patch.buildingName);
           if (patch.roomNo) await expect(place).toContainText(patch.roomNo);

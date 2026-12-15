@@ -15,7 +15,7 @@ test.beforeEach(({ page: _page }, testInfo) => {
 });
 
 for (const width of [320, 340, 379, 380, 413, 414, 430]) {
-  test(`고객 상세 ${width}px: 시안1 [고객명] 뱃지·전체폭 번호 버튼·금액 좌측 정렬·선호지역/입주희망 우측 값·가로 overflow 없음`, async ({ page }) => {
+  test(`고객 상세 ${width}px: 전화 버튼과 금액·선호지역·입주희망 세로 정렬`, async ({ page }) => {
     const user = uniqueUser("cddesign");
     let userId: string | undefined;
     try {
@@ -61,7 +61,7 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
       await expect(matching.getByRole("heading", { name: "조건에 맞는 매물" })).toBeVisible();
       await expect(matching.getByTestId("customer-detail-match-count")).toHaveText(/^총 매칭 \d+건$/, { timeout: 30_000 });
 
-      // 금액은 칩 아래 별도 박스: 보증금·월세 그룹은 박스 왼쪽 정렬, 각 그룹 라벨/값 하단 정렬
+      // 보증금과 월세는 각각 라벨 아래에 값을 표시한다
       const amount = page.getByTestId("customer-brief-amount");
       await expect(amount).toBeVisible();
       const groups = amount.getByTestId("customer-brief-amount-group");
@@ -71,15 +71,6 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
       const box = await amount.boundingBox();
       const g0 = await groups.nth(0).boundingBox();
       const g1 = await groups.nth(1).boundingBox();
-      // 금액 박스 위·아래 패딩 4px, 글자 크기는 그대로(clamp), 줄 높이는 글자 크기와 같다
-      const amountStyle = await amount.evaluate((el) => {
-        const cs = getComputedStyle(el);
-        const v = el.querySelectorAll("span")[2] as HTMLElement | undefined;
-        return { pt: cs.paddingTop, pb: cs.paddingBottom, lh: v ? getComputedStyle(v).lineHeight : "", fs: v ? getComputedStyle(v).fontSize : "" };
-      });
-      expect(amountStyle.lh).toBe(amountStyle.fs); // 줄 높이 = 글자 크기(leading-none)
-      expect(amountStyle.pt).toBe("4px");
-      expect(amountStyle.pb).toBe("4px");
       // 보증금 그룹은 박스 왼쪽 끝에 붙고, 같은 줄이면 월세 그룹이 그 오른쪽에 온다
       expect(box && g0 && Math.abs(g0.x - box.x - 12) <= 3).toBeTruthy();
       if (g0 && g1 && g0.y === g1.y) expect(g1.x >= g0.x + g0.width).toBeTruthy();
@@ -88,10 +79,10 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
       for (const g of [groups.nth(0), groups.nth(1)]) {
         const label = await g.locator("span").nth(0).boundingBox();
         const value = await g.locator("span").nth(1).boundingBox();
-        expect(label && value && Math.abs(label.y + label.height - (value.y + value.height)) <= 8).toBeTruthy();
+        expect(label && value && value.y >= label.y + label.height && Math.abs(value.x - label.x) <= 1).toBeTruthy();
       }
 
-      // 선호지역·입주희망: 값은 오른쪽 정렬이고 박스 순서는 금액 → 선호지역 → 입주희망
+      // 금액 → 선호지역 → 입주희망 순서를 유지하며 라벨 아래에 값을 표시한다
       const preferred = page.getByTestId("customer-brief-preferred");
       const preferredBox = await preferred.boundingBox();
       const prefValues = await preferred.locator("div p").evaluateAll((els) =>
@@ -105,11 +96,7 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
         await expect(preferred).toContainText(t); // 긴 동 목록도 전부 노출
       }
       expect(await preferred.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
-      expect(prefValues.every((v) => v.textAlign === "right" || v.textAlign === "end")).toBeTruthy();
-      // 값은 박스 오른쪽(안쪽 패딩 12px)에 맞춘다
-      expect(
-        preferredBox && prefValues.every((v) => Math.abs(v.right - (preferredBox.x + preferredBox.width - 12)) <= 4)
-      ).toBeTruthy();
+      expect(prefValues.every((v) => v.textAlign === "left" || v.textAlign === "start")).toBeTruthy();
       const prefLabel = await preferred.locator("p").first().boundingBox();
       expect(preferredBox && prefLabel && Math.abs(prefLabel.x - preferredBox.x - 12) <= 4).toBeTruthy();
       const prefRects = await preferred.locator("div p").evaluateAll((els) =>
@@ -119,24 +106,16 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
         })
       );
       // 라벨과 값, 값 행끼리 겹치지 않는다
-      expect(prefLabel && prefRects.every((r) => r.x >= prefLabel.x + prefLabel.width - 1)).toBeTruthy();
+      expect(prefLabel && prefRects.every((r) => r.y >= prefLabel.y + prefLabel.height && Math.abs(r.x - prefLabel.x) <= 1)).toBeTruthy();
       expect(prefRects[1].y >= prefRects[0].y + prefRects[0].h - 1).toBeTruthy();
       const amountY = (await amount.boundingBox())?.y ?? 0;
       const moveInBoxY = (await page.getByTestId("customer-brief-movein").boundingBox())?.y ?? 0;
       expect(preferredBox && preferredBox.y > amountY && moveInBoxY > preferredBox.y).toBeTruthy();
 
-      // 입주희망 배치: 좁으면 라벨 아래 줄(오른쪽 정렬), 들어가면 라벨과 같은 줄 오른쪽
+      // 입주희망은 화면 너비와 관계없이 라벨 아래에 왼쪽 정렬한다
       const miLabel = await page.getByTestId("customer-brief-movein").locator("p").nth(0).boundingBox();
       const miValue = await page.getByTestId("customer-brief-movein").locator("p").nth(1).boundingBox();
-      // 경계(≈380px)는 실제 글꼴 폭에 따라 달라지므로 360 이하/400 이상만 단정한다
-      if (width <= 360) {
-        expect(miLabel && miValue && miValue.y >= miLabel.y + miLabel.height - 1).toBeTruthy();
-      } else if (width >= 400) {
-        expect(miLabel && miValue && miValue.x >= miLabel.x + miLabel.width).toBeTruthy();
-        // 라벨과 값이 같은 행(세로 중심 오차 6px)
-        expect(miLabel && miValue && Math.abs(miLabel.y + miLabel.height / 2 - (miValue.y + miValue.height / 2)) <= 6).toBeTruthy();
-
-      }
+      expect(miLabel && miValue && miValue.y >= miLabel.y + miLabel.height && Math.abs(miValue.x - miLabel.x) <= 1).toBeTruthy();
 
       // 입주희망 날짜는 한 줄로 전체 표시된다
       const moveIn = page.getByTestId("customer-brief-movein").locator("p").nth(1);
@@ -147,16 +126,8 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
         return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
       });
       expect(lines).toBe(1);
-      // 날짜 글자 크기: 340 미만 13 / 340~379 14(라벨 위) / 380~413 13(좌우) / 414 이상 14 (최대 날짜 길이 기준 계산)
-      const fontSize = await moveIn.evaluate((el) => getComputedStyle(el).fontSize);
-      expect(fontSize).toBe(width < 340 ? "13px" : width < 380 ? "14px" : width < 414 ? "13px" : "14px");
       expect(await moveIn.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
-      // 날짜 값은 항상 박스 오른쪽 끝(안쪽 패딩 12px)에 맞는다
-      const miBoxAll = await page.getByTestId("customer-brief-movein").boundingBox();
-      expect(
-        miBoxAll && miValue && Math.abs(miBoxAll.x + miBoxAll.width - 12 - (miValue.x + miValue.width)) <= 4
-      ).toBeTruthy();
-      expect(await moveIn.evaluate((el) => getComputedStyle(el).textAlign)).toMatch(/right|end/);
+      expect(await moveIn.evaluate((el) => getComputedStyle(el).textAlign)).toMatch(/left|start/);
       // 날짜 텍스트의 모든 rect가 입주희망 박스 안쪽에 있다
       const inside = await page.getByTestId("customer-brief-movein").evaluate((box) => {
         const b = box.getBoundingClientRect();
@@ -215,7 +186,7 @@ for (const width of [320, 430]) {
 }
 
 for (const width of [320, 390, 430]) {
-  test(`고객 상세 ${width}px: 단일 날짜는 입주희망 라벨과 같은 줄 오른쪽에 있다`, async ({ page }) => {
+  test(`고객 상세 ${width}px: 단일 날짜는 입주희망 라벨 아래에 있다`, async ({ page }) => {
     const user = uniqueUser("cdsingle");
     let userId: string | undefined;
     try {
@@ -238,9 +209,8 @@ for (const width of [320, 390, 430]) {
       const b = await box.boundingBox();
       const label = await box.locator("p").nth(0).boundingBox();
       const value = await box.locator("p").nth(1).boundingBox();
-      // 날짜가 들어갈 자리가 있으므로 라벨과 같은 줄(세로 중심 6px 이내), 값은 오른쪽 끝
-      expect(label && value && Math.abs(label.y + label.height / 2 - (value.y + value.height / 2)) <= 6).toBeTruthy();
-      expect(b && value && Math.abs(b.x + b.width - 12 - (value.x + value.width)) <= 4).toBeTruthy();
+      expect(label && value && value.y >= label.y + label.height).toBeTruthy();
+      expect(b && value && Math.abs(value.x - b.x - 12) <= 4).toBeTruthy();
     } finally {
       await purgeE2eUser(userId);
     }

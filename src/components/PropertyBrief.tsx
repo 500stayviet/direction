@@ -6,6 +6,7 @@ import {
   displayRoomType,
   skipsResidentialExtras,
   needsMaintenanceFee,
+  propertyHasParkingInMaintenance,
   formatUnitCountsLine,
   needsRoomBathCounts,
   isUnitRoomType,
@@ -184,9 +185,12 @@ export function PropertyBrief({
       : notesWithDoorPasswords(property);
   const hasNotes = Boolean(memoText);
   const showMemo = !matchPartnerPreview && (!omitEmpty || hasNotes);
-  const detailSummaryRow = "col-span-2 flex min-h-[40px] flex-wrap items-baseline justify-between gap-x-2 gap-y-1 rounded-xl bg-[#F9FAFB] px-2.5 py-2";
-  const summaryValueClass = `text-[15px] font-extrabold leading-snug tracking-tight text-gray-900 ${detail ? "ml-auto min-w-0 text-right" : "mt-1"}`;
+  const detailSummaryRow = "col-span-2 flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5";
+  const summaryValueClass = "mt-1 text-[15px] font-extrabold leading-snug tracking-tight text-gray-900";
   const insuranceType = property.insuranceType?.trim();
+  const parkingFeeLabel = propertyHasParkingInMaintenance(property)
+    ? "관리비 포함"
+    : property.parkingFeeType === "포함" ? "별도 주차비 없음" : "별도";
   const roomBathDetails = needsRoomBathCounts(property.roomType) ? (
     <div className="col-span-2 flex min-h-[40px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
       <p className="text-[11px] font-bold leading-none text-gray-400">방 · 화장실</p>
@@ -733,7 +737,7 @@ export function PropertyBrief({
               property.parkingType === "유"
                 ? [
                     "가능",
-                    property.parkingFeeType === "포함" ? "포함" : "별도",
+                    detail ? parkingFeeLabel : property.parkingFeeType === "포함" ? "포함" : "별도",
                     property.parkingFee != null && property.parkingFee > 0
                       ? formatMoney(property.parkingFee)
                       : null,

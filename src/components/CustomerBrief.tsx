@@ -31,13 +31,15 @@ import { CustomerPreferredLocationBlock } from "@/components/CustomerPreferredLo
 import { preferredLocationRows } from "@/lib/preferredLocation";
 import { MatchAgencyContactBlock } from "@/components/MatchAgencyContactBlock";
 import { resolveMatchAgencyContact } from "@/lib/matchAgencyContact";
+import { conditionToneClass } from "@/components/ListConditionBadges";
 
 const chipBase =
   "inline-flex items-center rounded-full px-3.5 py-2 text-[14px] font-bold leading-none tracking-tight";
 const chipOn = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
 const chipOff = `${chipBase} bg-[#F2F4F6] text-gray-500`;
-/** 상세 전용 활성 조건 — 월세 색인(#2F6F9F) 계열의 옅은 배경 */
-const chipDetailOn = `${chipBase} bg-[#E3EEF7] text-[#24587F]`;
+function customerDetailTone(value: string | null | undefined): keyof typeof conditionToneClass {
+  return value === "유" ? "yes" : value === "무" ? "no" : "neutral";
+}
 
 /** 원터치 전화 안내 — PropertyBrief와 동일 */
 const touchActionHintClass =
@@ -136,16 +138,18 @@ function StatusChip({
   label,
   value,
   active,
-  detail = false,
+  detailTone,
 }: {
   label: string;
   value: string;
   active: boolean;
-  detail?: boolean;
+  detailTone?: keyof typeof conditionToneClass;
 }) {
   return (
-    <span className={active ? (detail ? chipDetailOn : chipOn) : chipOff}>
-      {label} {value}
+    <span className={detailTone ? `${chipBase} ${conditionToneClass[detailTone]}` : active ? chipOn : chipOff}>
+      {label} {detailTone ? (
+        <span className="sr-only">{detailTone === "neutral" ? "미입력" : value}</span>
+      ) : value}
     </span>
   );
 }
@@ -233,16 +237,16 @@ export function CustomerBrief({
 
           <div className="space-y-1.5" data-testid="customer-brief-meta">
             <div
-              className="flex flex-wrap items-baseline justify-start gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1"
+              className="flex flex-wrap items-start gap-x-6 gap-y-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
               data-testid="customer-brief-amount"
             >
               {detailBudgetGroups(customer).map((g, i) => (
                 <span
                   key={`${g.label}-${i}`}
                   data-testid="customer-brief-amount-group"
-                  className="inline-flex min-w-0 max-w-full items-baseline gap-2"
+                  className="inline-flex min-w-0 max-w-full flex-col items-start gap-1"
                 >
-                  {g.label ? <span className="shrink-0 text-[12px] font-bold leading-none text-gray-400">{g.label}</span> : null}
+                  <span className={labelClass}>{g.label || "금액"}</span>
                   <span className="min-w-0 break-words text-[clamp(16px,5vw,21px)] font-bold leading-none tracking-tight text-gray-900">
                     {g.value}
                   </span>
@@ -251,11 +255,11 @@ export function CustomerBrief({
             </div>
             {preferredRows.length > 0 ? (
               <div
-                className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+                className="space-y-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
                 data-testid="customer-brief-preferred"
               >
                 <p className={labelClass}>선호지역</p>
-                <div className="min-w-0 flex-1 space-y-0.5 text-right">
+                <div className="min-w-0 space-y-0.5">
                   {preferredRows.map((row) => (
                     <p
                       key={row.gu}
@@ -285,11 +289,11 @@ export function CustomerBrief({
             ) : null}
             {customer.roomType !== "토지" ? (
               <div
-                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+                className="space-y-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
                 data-testid="customer-brief-movein"
               >
                 <p className={labelClass}>입주희망</p>
-                <p className="ml-auto max-w-full text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px] min-[380px]:text-[13px] min-[414px]:text-[14px]">
+                <p className="max-w-full break-words text-[14px] font-extrabold leading-snug tracking-tight text-gray-900">
                   {getCustomerMoveInLabel(customer) || "-"}
                 </p>
               </div>
@@ -299,7 +303,7 @@ export function CustomerBrief({
           <div className="flex flex-wrap gap-1">
             {showLoanInsurancePet ? (
               <StatusChip
-                detail
+                detailTone={customerDetailTone(customer.loanNeeded ?? (customer.loanType?.trim() ? loanLabel : undefined))}
                 label="대출"
                 value={customerNeedLabel(loanLabel)}
                 active={loanLabel !== "무" && loanLabel !== "-"}
@@ -312,7 +316,7 @@ export function CustomerBrief({
               insuranceDepositOf(customer.deposit, customer.depositTo)
             ) ? (
               <StatusChip
-                detail
+                detailTone={customerDetailTone(customer.insuranceNeeded)}
                 label="보증보험"
                 value={customerNeedLabel(insuranceLabel)}
                 active={insuranceLabel === "유"}
@@ -320,7 +324,7 @@ export function CustomerBrief({
             ) : null}
             {showParking ? (
               <StatusChip
-                detail
+                detailTone={customerDetailTone(customer.parkingType)}
                 label="주차"
                 value={customerNeedLabel(parkingLabel)}
                 active={
@@ -332,7 +336,7 @@ export function CustomerBrief({
             ) : null}
             {showElevator ? (
               <StatusChip
-                detail
+                detailTone={customerDetailTone(customer.elevatorNeeded)}
                 label="엘리베이터"
                 value={elevatorLabel}
                 active={elevatorLabel === "필요"}

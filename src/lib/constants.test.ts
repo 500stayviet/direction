@@ -7,7 +7,37 @@ import {
   normalizeBuildingKind,
   needsMaintenanceFee,
   listingFieldsForRoomTypeChange,
+  applyPropertyListingDefaults,
 } from "./constants.ts";
+
+describe("매물 관리비에 포함된 주차", () => {
+  it("임대 매물에서 주차 가능·포함을 지정하고 별도 주차비를 제거한다", () => {
+    const property = {
+      roomType: "원룸", dealType: "월세", maintenanceFee: 12,
+      maintenanceIncludes: ["수도", "주차"], parkingType: "무",
+      parkingFeeType: "별도" as const, parkingFee: 3,
+    };
+    assert.deepEqual(applyPropertyListingDefaults(property), {
+      ...property, parkingType: "유", parkingFeeType: "포함", parkingFee: undefined,
+    });
+    assert.equal(property.parkingType, "무");
+  });
+
+  it("주차 항목이 없거나 관리비가 없는 매물에는 적용하지 않는다", () => {
+    const property = {
+      roomType: "원룸", dealType: "전세", maintenanceFee: 10,
+      maintenanceIncludes: ["주차"], parkingType: "유",
+      parkingFeeType: "별도" as const, parkingFee: 2,
+    };
+    for (const other of [
+      { ...property, maintenanceIncludes: ["전기"] },
+      { ...property, maintenanceFee: 0 },
+      { ...property, dealType: "매매" },
+    ]) {
+      assert.deepEqual(applyPropertyListingDefaults(other), other);
+    }
+  });
+});
 
 describe("건물 종류 방·상가수", () => {
   it("예전 상가주택·다가구 저장값을 새 이름으로 맞춘다", () => {
