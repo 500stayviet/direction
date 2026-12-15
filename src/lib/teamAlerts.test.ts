@@ -13,6 +13,9 @@ import {
   markShareDetailViewed,
   isShareUnseen,
   getSeenEvents,
+  markMatchSeen,
+  selectInternalUnseenIds,
+  setInternalDetailObserved,
 } from "./teamAlerts.ts";
 import type { MatchEntityKind } from "./matchPools.ts";
 import { dropLegacyDemoHideState } from "./teamShareHides.ts";
@@ -188,5 +191,77 @@ describe("고객·매물 상세 팀공유 확인", () => {
     markShareDetailViewed("properties", {...shared("p1"), workspaceShared:false}, "member-detail");
     assert.equal(isShareUnseen("properties", "p1"), true);
     assert.deepEqual(getSeenEvents(), []);
+  });
+});
+
+describe("teamAlerts 내부 새 매칭 공통 선택기", () => {
+  beforeEach(() => {
+    mockLocalStorage();
+    ensureTeamAlertsUser("user-select");
+  });
+
+  const seed = () => {
+    const ownSides = new Map<string, MatchEntityKind>([
+      [matchPairKey("c1", "p1"), "customer"],
+      [matchPairKey("c1", "p2"), "customer"],
+      [matchPairKey("c2", "p1"), "property"],
+    ]);
+    const siteSides = new Map<string, MatchEntityKind>([[matchPairKey("c1", "p3"), "customer"]]);
+    syncMatchPairs(
+      [matchPairKey("c1", "p1"), matchPairKey("c1", "p2"), matchPairKey("c2", "p1")],
+      [matchPairKey("c1", "p3")],
+      { ownSides, siteSides }
+    );
+  };
+
+  it("내 매칭과 공유 매칭 미확인을 방향별 상대 ID로 합친다", () => {
+    seed();
+    assert.deepEqual(selectInternalUnseenIds("customers", "c1", "s"), ["p1", "p2", "p3"]);
+    assert.deepEqual(selectInternalUnseenIds("properties", "p1", "s"), ["c2"]);
+    assert.deepEqual(selectInternalUnseenIds("customers", "c9", "s"), []);
+  });
+
+  it("상세 관측은 같은 조건에서만 더하고 같은 쌍은 한 번만 센다", () => {
+    seed();
+    setInternalDetailObserved("customers", "c1", "s", ["p1", "p9"]);
+    assert.deepEqual(selectInternalUnseenIds("customers", "c1", "s"), ["p1", "p2", "p3", "p9"]);
+    assert.deepEqual(selectInternalUnseenIds("customers", "c1", "other"), ["p1", "p2", "p3"]);
+    setInternalDetailObserved("customers", "c1", "s", []);
+    assert.deepEqual(selectInternalUnseenIds("customers", "c1", "s"), ["p1", "p2", "p3"]);
+  });
+
+  it("카드를 열면 해당 쌍만 줄고 다른 건·다른 방향 기록은 그대로다", () => {
+    seed();
+    setInternalDetailObserved("customers", "c1", "s", ["p9"]);
+    markMatchSeen("c1", "p9", "customer", false);
+    assert.deepEqual(selectInternalUnseenIds("customers", "c1", "s"), ["p1", "p2", "p3"]);
+    markMatchSeen("c1", "p1", "customer", false);
+    assert.deepEqual(selectInternalUnseenIds("customers", "c1", "s"), ["p2", "p3"]);
+    assert.deepEqual(selectInternalUnseenIds("properties", "p1", "s"), ["c2"]);
+  });
+
+  it("상세가 먼저 확인한 쌍은 다음 전역 스캔에서 신규로 되살아나지 않는다", () => {
+    markMatchSeen("c5", "p5", "customer", false); // 기록 전에 상세에서 먼저 확인
+    const sides = new Map<string, MatchEntityKind>([[matchPairKey("c5", "p5"), "customer"]]);
+    syncMatchPairs([], [], { ownSides: new Map(), siteSides: new Map() });
+    syncMatchPairs([matchPairKey("c5", "p5")], [], { ownSides: sides, siteSides: new Map() });
+    assert.deepEqual(selectInternalUnseenIds("customers", "c5", "s"), []);
+  });
+
+  it("전역 스캔 전에 고객 방향을 확인해도 매물 방향의 미확인은 보존한다", () => {
+    setInternalDetailObserved("properties", "p5", "s", ["c5"]);
+    markMatchSeen("c5", "p5", "customer");
+    assert.deepEqual(selectInternalUnseenIds("properties", "p5", "s"), ["c5"]);
+    const sides = new Map<string, MatchEntityKind>([[matchPairKey("c5", "p5"), "property"]]);
+    syncMatchPairs([matchPairKey("c5", "p5")], [], { ownSides: sides, siteSides: new Map() });
+    assert.deepEqual(selectInternalUnseenIds("properties", "p5", "s"), ["c5"]);
+    assert.deepEqual(selectInternalUnseenIds("customers", "c5", "s"), []);
+  });
+
+  it("계정이 바뀌면 관측을 버린다", () => {
+    seed();
+    setInternalDetailObserved("customers", "c1", "s", ["p9"]);
+    ensureTeamAlertsUser("user-other");
+    assert.deepEqual(selectInternalUnseenIds("customers", "c1", "s"), []);
   });
 });

@@ -206,7 +206,7 @@ export function useNetworkCardController({
     if (!mountedRef.current || keyRef.current !== startKey || epoch !== getAuthEpoch()) return;
     setInquiring(false);
     if (res.ok) {
-      onOpen?.(publicId);
+      // 채팅 이동은 읽음 처리하지 않는다 — 카드 상세를 실제로 연 경우(openCard)만 확인 처리
       setPreviewId(null);
       const path = buildDraftInquiryPath(input);
       if (!res.threadId && userId) rememberPreparedInquiry(userId, epoch, path, res);
@@ -324,7 +324,6 @@ export function NetworkMatchList({
   onChat,
   onCheckPhone,
   checkingPhoneId,
-  freshGroup = false,
   freshIds,
   lastViewedId,
 }: {
@@ -334,8 +333,7 @@ export function NetworkMatchList({
   onChat: (publicId: string) => void;
   onCheckPhone: (publicId: string) => void;
   checkingPhoneId: string | null;
-  /** 신규 매칭 그룹 여부(상세 카드의 새 매칭 표시) */
-  freshGroup?: boolean;
+  /** 같은 섹션 안에서 새 매칭 배지를 표시할 공개 ID */
   freshIds?: ReadonlySet<string>;
   kind: NetworkBaseKind;
   title: string;
@@ -404,7 +402,7 @@ export function NetworkMatchList({
                 <NetworkMatchCompactCard
                   kind={kind}
                   item={item}
-                  fresh={freshGroup || freshIds?.has(item.publicId)}
+                  fresh={freshIds?.has(item.publicId)}
                   lastViewed={lastViewedId === item.publicId}
                   ready={status === "ready"}
                   unread={unreadForMatch(unread, kind, baseId, item.publicId)}

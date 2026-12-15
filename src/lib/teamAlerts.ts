@@ -100,6 +100,15 @@ export function getSeenEvents(): readonly SeenEvent[] {
   return seenEvents;
 }
 
+/**
+ * 상세에서 먼저 확인한 쌍 — 전역 스캔이 같은 쌍을 신규로 되살리지 않게 한다(메모리 전용, 계정 전환 시 비움).
+ * 키: `${match|newMatch}:${pairKey}`
+ */
+const seenPairs = new Set<string>();
+/** 상세가 정상 조회로 확인한 신규 쌍의 상대 ID — 메모리 전용. 키: `${tab}:${baseId}` */
+const detailObserved = new Map<string, { sig: string; ids: string[] }>();
+let observedVersion = 0;
+
 function notify() {
   listeners.forEach((fn) => {
     try {
@@ -272,25 +281,29 @@ function applyOneSidedUnseen(
   fallbackBoth: boolean,
   pairKind: "match" | "newMatch"
 ) {
+  const customerSeen = seenPairs.has(`${pairKind}:customer:${key}`);
+  const propertySeen = seenPairs.has(`${pairKind}:property:${key}`);
   const parsed = parseMatchPairKey(key);
   if (side === "customer") {
+    if (customerSeen) return;
     unseenC.add(key);
     if (parsed) noteAlertSince(sinceKey("customer", parsed.customerId));
     notePairAlertSince(pairKind, key);
     return;
   }
   if (side === "property") {
+    if (propertySeen) return;
     unseenP.add(key);
     if (parsed) noteAlertSince(sinceKey("property", parsed.propertyId));
     notePairAlertSince(pairKind, key);
     return;
   }
-  if (!fallbackBoth) return;
-  unseenC.add(key);
-  unseenP.add(key);
+  if (!fallbackBoth || (customerSeen && propertySeen)) return;
+  if (!customerSeen) unseenC.add(key);
+  if (!propertySeen) unseenP.add(key);
   if (parsed) {
-    noteAlertSince(sinceKey("customer", parsed.customerId));
-    noteAlertSince(sinceKey("property", parsed.propertyId));
+    if (!customerSeen) noteAlertSince(sinceKey("customer", parsed.customerId));
+    if (!propertySeen) noteAlertSince(sinceKey("property", parsed.propertyId));
   }
   notePairAlertSince(pairKind, key);
 }
@@ -354,6 +367,9 @@ export function ensureTeamAlertsUser(uid: string | null | undefined) {
   userId = next;
   state = next ? loadFromStorage(next) : emptyState();
   seenEvents = EMPTY_SEEN; // 이전 계정의 확인 사건은 버린다
+  seenPairs.clear();
+  detailObserved.clear();
+  observedVersion += 1;
   notify();
 }
 
@@ -489,7 +505,11 @@ function syncOwnMatchPairs(
   }
   for (const key of [...known]) {
     if (!incoming.has(key)) {
-      if (!preserved?.has(key)) known.delete(key);
+      if (!preserved?.has(key)) {
+        known.delete(key);
+        seenPairs.delete(`match:customer:${key}`);
+        seenPairs.delete(`match:property:${key}`);
+      }
       unseenC.delete(key);
       unseenP.delete(key);
       const parsed = parseMatchPairKey(key);
@@ -579,7 +599,11 @@ function syncPartnerMatchPairs(
   }
   for (const key of [...known]) {
     if (!incoming.has(key)) {
-      if (!preserved?.has(key)) known.delete(key);
+      if (!preserved?.has(key)) {
+        known.delete(key);
+        seenPairs.delete(`newMatch:customer:${key}`);
+        seenPairs.delete(`newMatch:property:${key}`);
+      }
       unseenC.delete(key);
       unseenP.delete(key);
       const parsed = parseMatchPairKey(key);
@@ -663,6 +687,95 @@ export function markShareDetailViewed(
   notify();
 }
 
+function rememberSeenPair(
+  kind: "match" | "newMatch", key: string, side: MatchAlertSide, customerId: string, propertyId: string
+) {
+  seenPairs.add(`${kind}:${side}:${key}`);
+  if (seenPairs.size > 300) {
+    const oldest = seenPairs.values().next().value;
+    if (oldest !== undefined) seenPairs.delete(oldest);
+  }
+  const [mapKey, other] = side === "customer"
+    ? [`customers:${customerId}`, propertyId]
+    : [`properties:${propertyId}`, customerId];
+  const prev = detailObserved.get(mapKey);
+  if (!prev || !prev.ids.includes(other)) return;
+  const rest = prev.ids.filter((id) => id !== other);
+  if (rest.length) detailObserved.set(mapKey, { ...prev, ids: rest });
+  else detailObserved.delete(mapKey);
+  observedVersion += 1;
+  notify();
+}
+
+/** 상세 관측 변경 버전 — 리스트가 상세 확인 기록 변경을 구독하는 데 쓴다 */
+export function getInternalObservedVersion(): number {
+  return observedVersion;
+}
+
+/**
+ * 상세가 정상 조회로 확인한 신규 상대 ID를 기록한다(조건 서명 단위). ids 가 비면 해당 기준의 관측을 지운다.
+ * 숨긴 정보는 저장하지 않으며 ID 만 메모리에 둔다.
+ */
+export function setInternalDetailObserved(
+  tab: "customers" | "properties",
+  baseId: string,
+  sig: string,
+  ids: readonly string[]
+) {
+  if (!userId) return;
+  const key = `${tab}:${baseId}`;
+  const prev = detailObserved.get(key);
+  const next = sortedUnique(ids);
+  if (next.length === 0) {
+    if (!prev) return;
+    detailObserved.delete(key);
+  } else {
+    if (prev && prev.sig === sig && sameList(prev.ids, next)) return;
+    detailObserved.delete(key);
+    detailObserved.set(key, { sig, ids: next });
+    if (detailObserved.size > 100) {
+      const oldest = detailObserved.keys().next().value;
+      if (oldest !== undefined) detailObserved.delete(oldest);
+    }
+  }
+  observedVersion += 1;
+  notify();
+}
+
+/**
+ * 리스트·상세 공통 내부 미확인 상대 ID — 전역 미확인 쌍(내 매칭·공유 매칭 모두)에 상세 관측을 더하고
+ * 같은 ID 는 한 번만 센다. 이미 확인한 쌍은 제외한다.
+ */
+export function selectInternalUnseenIds(
+  tab: "customers" | "properties",
+  baseId: string,
+  sig: string
+): string[] {
+  const out = new Set<string>();
+  const lists =
+    tab === "customers"
+      ? [state.unseenMatchCustomer, state.unseenNewMatchCustomer]
+      : [state.unseenMatchProperty, state.unseenNewMatchProperty];
+  for (const list of lists) {
+    for (const key of list) {
+      const parsed = parseMatchPairKey(key);
+      if (!parsed) continue;
+      if (tab === "customers" && parsed.customerId === baseId) out.add(parsed.propertyId);
+      if (tab === "properties" && parsed.propertyId === baseId) out.add(parsed.customerId);
+    }
+  }
+  const observed = detailObserved.get(`${tab}:${baseId}`);
+  if (observed && observed.sig === sig) {
+    for (const other of observed.ids) {
+      const key = tab === "customers" ? matchPairKey(baseId, other) : matchPairKey(other, baseId);
+      const side = tab === "customers" ? "customer" : "property";
+      if (seenPairs.has(`match:${side}:${key}`) || seenPairs.has(`newMatch:${side}:${key}`)) continue;
+      out.add(other);
+    }
+  }
+  return [...out].sort();
+}
+
 export function markMatchSeen(
   customerId: string,
   propertyId: string,
@@ -671,6 +784,7 @@ export function markMatchSeen(
 ) {
   if (!userId) return;
   const key = matchPairKey(customerId, propertyId);
+  rememberSeenPair(partner ? "newMatch" : "match", key, side, customerId, propertyId);
   if (partner) {
     if (side === "customer") {
       if (!state.unseenNewMatchCustomer.includes(key)) return;

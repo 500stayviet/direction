@@ -1,9 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { getAuthEpoch, subscribeAuthChange } from "@/lib/auth";
 import { useNetworkMatches } from "@/hooks/useNetworkMatches";
 import { useExternalUnseenFor } from "@/hooks/useExternalMatchAlerts";
-import { markExternalPairSeenNow } from "@/lib/externalMatchAlerts";
+import {
+  clearExternalDetailObserved,
+  markExternalPairSeenNow,
+  setExternalDetailObserved,
+} from "@/lib/externalMatchAlerts";
 import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import {
@@ -28,13 +33,14 @@ export function useExternalMatches<T extends NetworkMatchItem>(
   baseId: string,
   filter: MatchAmountFilter | null,
   enabled: boolean,
-  userId: string | null | undefined
+  userId: string | null | undefined,
+  temporaryRange = false
 ) {
   const net = useNetworkMatches<T>(kind, baseId, filter, enabled, userId, true);
   const { excluded, exclude } = useMatchExcludes();
   const { entry, reconcile, markSeen } = useMatchSeen(networkDetailKey(kind, baseId));
-  // 앱 알림(전역 스냅샷)으로 새로 생긴 쌍도 신규 그룹에 함께 표시한다
-  const alertUnseen = useExternalUnseenFor(kind, baseId);
+  const epoch = useSyncExternalStore(subscribeAuthChange, getAuthEpoch, () => 0);
+  const unseen = useExternalUnseenFor(kind, baseId, net.sig);
 
   const parts = useMemo(
     () =>
@@ -45,19 +51,33 @@ export function useExternalMatches<T extends NetworkMatchItem>(
   const excludedKey = [...parts.excludedIds].sort().join(",");
 
   useEffect(() => {
-    if (!enabled || net.status !== "ready" || !net.matches) return;
+    if (!enabled || temporaryRange || net.status !== "ready" || !net.matches) return;
     reconcile(
       net.sig,
       eligibleKey ? eligibleKey.split(",") : [],
       excludedKey ? excludedKey.split(",") : []
     );
-  }, [enabled, net.status, net.matches, net.sig, eligibleKey, excludedKey, reconcile]);
+  }, [enabled, temporaryRange, net.status, net.matches, net.sig, eligibleKey, excludedKey, reconcile]);
+
+  // 상세에서 정상 조회로 확인된 신규 ID — 리스트가 전역 알림 도착 전에도 같은 기준으로 세도록 공유한다
+  const detailFreshKey = useMemo(() => {
+    if (!entry || entry.sig !== net.sig) return "";
+    const visible = new Set(parts.visible.map((i) => i.publicId));
+    return entry.unseen.filter((id) => visible.has(id)).sort().join(",");
+  }, [entry, net.sig, parts.visible]);
+
+  useEffect(() => {
+    if (!enabled || net.status === "gone" || net.status === "auth" || net.status === "idle") {
+      clearExternalDetailObserved(userId, kind, baseId);
+    } else if (!temporaryRange && net.status === "ready") {
+      setExternalDetailObserved(userId, kind, baseId, net.sig, detailFreshKey ? detailFreshKey.split(",") : [], epoch);
+    } // 로딩·갱신·오류는 기존 관측을 유지한다(0으로 만들지 않음)
+  }, [enabled, temporaryRange, net.status, net.sig, detailFreshKey, userId, kind, baseId, epoch]);
 
   const view = useMemo(() => {
-    const unseen = new Set([...(entry && entry.sig === net.sig ? entry.unseen : []), ...alertUnseen]);
-    const split = splitFreshKeepOrder(parts.visible, unseen);
+    const split = splitFreshKeepOrder(parts.visible, new Set(unseen));
     return { fresh: split.fresh, items: split.rest };
-  }, [parts.visible, entry, net.sig, alertUnseen]);
+  }, [parts.visible, unseen]);
 
   /** 카드를 열면 신규 기록과 앱 내부 외부 알림을 함께 확인 처리한다. */
   const markSeenAndAlert = useCallback(

@@ -53,14 +53,12 @@ import {
 } from "@/lib/matchPoolFreshness";
 import { groupedMatchesForCustomer } from "@/lib/matchDisplay";
 import {
-  amountFitnessForPair,
   customerFilterBasis,
 } from "@/lib/matchCustomerProperty";
 import { isFilterActive, matchFilterKey } from "@/lib/matchAmountFilter";
 import {
   filterSignature,
   pickAlertEntryItem,
-  splitNewMatches,
 } from "@/lib/matchNewMatch";
 import { useMatchAmountFilter } from "@/hooks/useMatchAmountFilter";
 import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
@@ -68,13 +66,15 @@ import { useExternalMatches } from "@/hooks/useExternalMatches";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useTeamShareDetailSeen } from "@/hooks/useTeamShareDetailSeen";
 import { useExternalUnseenFor } from "@/hooks/useExternalMatchAlerts";
-import { markExternalPairSeenNow, parseExternalTarget } from "@/lib/externalMatchAlerts";
+import { parseExternalTarget } from "@/lib/externalMatchAlerts";
 import { NetworkMatchList, useNetworkCardController } from "@/components/NetworkMatchSection";
 import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import {
   getTeamAlertsSnapshot,
   pickEarlierUnseenMatchPropertyId,
+  setInternalDetailObserved,
 } from "@/lib/teamAlerts";
+import { useInternalUnseenIds } from "@/hooks/useListCardAlertBadges";
 import { fetchWorkspaceStatus } from "@/lib/workspace";
 import type { Customer } from "@/lib/types";
 import { PermanentDeleteConfirmModal } from "@/components/PermanentDeleteConfirmModal";
@@ -178,7 +178,7 @@ function CustomerDetailPageContent() {
   const filterActive = isFilterActive(savedFilter);
   // 제외한 쌍은 기본·금액 조정 결과 모두에서 뺀다(계정별 저장)
   const { excluded, exclude, undo } = useMatchExcludes();
-  const matches = useMemo(
+  const savedMatches = useMemo(
     () =>
       customer
         ? groupedMatchesForCustomer(
@@ -198,6 +198,20 @@ function CustomerDetailPageContent() {
           },
     [customer, propertiesForMatch, myId, filterActive, savedFilter, excluded]
   );
+  // 저장한 금액 범위 밖의 새 매칭을 보기 위한 임시 기본 범위 보기 — 저장 필터·미확인 기록은 바꾸지 않는다
+  const extAlertEntry = searchParams.get("extAlert") === "1";
+  const [viewDefaultRange, setViewDefaultRange] = useState(extAlertEntry);
+  useEffect(() => {
+    setViewDefaultRange(extAlertEntry);
+  }, [params.id, extAlertEntry]);
+  const defaultMatches = useMemo(
+    () =>
+      !customer || !filterActive
+        ? savedMatches
+        : groupedMatchesForCustomer(customer, propertiesForMatch, myId, null, excluded),
+    [customer, savedMatches, filterActive, propertiesForMatch, myId, excluded]
+  );
+  const matches = viewDefaultRange ? defaultMatches : savedMatches;
 
   // 같은 조건에서 새로 들어온 항목은 해당 매칭 구역의 카드에 표시한다.
   const { entry: seenEntry, reconcile, markSeen } = useMatchSeen(
@@ -206,8 +220,8 @@ function CustomerDetailPageContent() {
   const filterSig = filterSignature(filterActive ? savedFilter : null);
   const poolReady = matchPool.properties !== null;
   // 신규 판정은 제외·10개 제한 전의 전체 적격 결과 기준 — 순위 변화나 실행 취소로는 신규가 되지 않는다
-  const eligibleKey = [...matches.eligibleIds].sort().join(",");
-  const excludedKey = [...matches.excludedIds].sort().join(",");
+  const eligibleKey = [...savedMatches.eligibleIds].sort().join(",");
+  const excludedKey = [...savedMatches.excludedIds].sort().join(",");
   useEffect(() => {
     if (!customer || editing || !poolReady) return;
     reconcile(
@@ -216,24 +230,24 @@ function CustomerDetailPageContent() {
       excludedKey ? excludedKey.split(",") : []
     );
   }, [customer, editing, poolReady, filterSig, eligibleKey, excludedKey, reconcile]);
-  const split = useMemo(
-    () =>
-      customer
-        ? splitNewMatches(matches.own, matches.partner, seenEntry, filterSig, (p) =>
-            amountFitnessForPair(customer, p)
-          )
-        : { fresh: [], own: [], partner: [], partnerIds: new Set<string>() },
-    [customer, matches, seenEntry, filterSig]
-  );
-  const freshOwnIds = new Set(split.fresh.filter((p) => !split.partnerIds.has(p.id)).map((p) => p.id));
+  // 상세가 확인한 신규 매칭을 리스트와 같은 선택기로 공유한다(조회 성공·편집 아님일 때만)
+  const eligibleUnseen = new Set(seenEntry?.sig === filterSig ? seenEntry.unseen : []);
+  const detailFreshKey = [...savedMatches.ownAll, ...savedMatches.partnerAll]
+    .filter((item) => eligibleUnseen.has(item.id)).map((item) => item.id).sort().join(",");
+  useEffect(() => {
+    if (!customer || editing || !poolReady) return;
+    setInternalDetailObserved("customers", params.id, filterSig, detailFreshKey ? detailFreshKey.split(",") : []);
+  }, [customer, editing, poolReady, params.id, filterSig, detailFreshKey]);
+  const internalUnseen = useInternalUnseenIds("customers", params.id, filterSig);
+  const freshIds = useMemo(() => new Set(internalUnseen), [internalUnseen]);
+  // 기존 10건에 들지 못한 미확인 카드도 현재 범위에 속한다면 상세에서 확인할 수 있다.
+  const visibleMatches = useMemo(() => ({
+    own: matches.ownAll.filter((p, index) => index < matches.own.length || freshIds.has(p.id)),
+    partner: matches.partnerAll.filter((p, index) => index < matches.partner.length || freshIds.has(p.id)),
+  }), [matches, freshIds]);
 
   // 외부 협력업체 매물 — 서버가 같은 수동 금액 범위로 판정하고, 신규·제외는 외부 공개 ID 기준
   // 알림 진입(extAlert=1)이면 저장한 수동 범위와 분리해 기본(자동) 범위로 조회한다 — 저장 필터는 바꾸지 않는다
-  const extAlertEntry = searchParams.get("extAlert") === "1";
-  const [viewDefaultRange, setViewDefaultRange] = useState(extAlertEntry);
-  useEffect(() => {
-    setViewDefaultRange(extAlertEntry);
-  }, [params.id, extAlertEntry]);
   const externalFilter = viewDefaultRange ? null : filterActive ? savedFilter : null;
   const externalUnseen = useExternalUnseenFor("customer", params.id);
   // 금액 조정을 적용(또는 초기화)하면 임시 기본 범위 보기를 끝내고 입력한 조건으로 다시 조회한다
@@ -253,7 +267,8 @@ function CustomerDetailPageContent() {
       !editing &&
       !customer?.contractCompleted &&
       !isForeignTeamItem(customer?.createdBy, authUserId),
-    authUserId
+    authUserId,
+    viewDefaultRange && filterActive
   );
   const externalVisible = external.status !== "idle";
   const externalCards = useNetworkCardController({
@@ -292,47 +307,45 @@ function CustomerDetailPageContent() {
         document.getElementById(`ext-match-${extTarget}`)?.scrollIntoView({ block: "center", behavior: "smooth" })
       );
     } else {
-      setExtTargetGone(true);
-      markExternalPairSeenNow(authUserId, "customer", params.id, extTarget);
+      setExtTargetGone(true); // 보이지 않는 대상은 자동으로 읽음 처리하지 않는다
     }
-  }, [extTarget, external.status, externalVisibleIds, params.id, authUserId]);
+  }, [extTarget, external.status, externalVisibleIds, params.id]);
   const externalNotice =
     extTargetGone ? (
       <p role="status" className="px-1 text-xs font-semibold text-amber-700">
         알림을 받은 협업 매칭이 더 이상 조회되지 않아요.
       </p>
-    ) : external.status !== "ready" ? null : viewDefaultRange && filterActive ? (
+    ) : null;
+  // 저장한 금액 범위로 가려진 내 매칭·협업 새 매칭 — 확인 가능한 기본 범위 보기(읽음 기록은 바꾸지 않는다)
+  const shownInternalIds = new Set([...savedMatches.ownAll, ...savedMatches.partnerAll].map((p) => p.id));
+  const hiddenInternalAlerts = poolReady ? internalUnseen.filter((id) => !shownInternalIds.has(id)).length : 0;
+  const hiddenAlerts = hiddenInternalAlerts + (external.status === "ready" ? hiddenExternalAlerts : 0);
+  const rangeNotice =
+    viewDefaultRange && filterActive ? (
       <button
         type="button"
+        data-testid="match-range-back"
         onClick={() => setViewDefaultRange(false)}
         className="px-1 text-left text-xs font-semibold text-[#3182F6]"
       >
         기본 범위 결과를 보는 중 · 저장한 금액 범위로 돌아가기
       </button>
-    ) : filterActive && hiddenExternalAlerts > 0 ? (
+    ) : filterActive && hiddenAlerts > 0 ? (
       <button
         type="button"
+        data-testid="match-range-hidden"
         onClick={() => setViewDefaultRange(true)}
         className="px-1 text-left text-xs font-semibold text-[#3182F6]"
       >
-        저장한 금액 범위 밖의 새 협업 매칭 {hiddenExternalAlerts}건 · 기본 범위로 보기
+        저장한 금액 범위 밖의 새 매칭 {hiddenAlerts}건 · 기본 범위로 보기
       </button>
     ) : null;
 
-  // 알림 진입은 저장한 수동 필터와 분리 — 자동(기본) 결과 기준으로 대상을 찾는다.
-  const defaultMatches = useMemo(
-    () =>
-      !customer
-        ? matches
-        : !filterActive
-          ? matches
-          : groupedMatchesForCustomer(customer, propertiesForMatch, myId, null, excluded),
-    [customer, matches, filterActive, propertiesForMatch, myId, excluded]
-  );
+  // 알림 진입은 저장한 수동 필터와 분리 — 자동(기본) 결과 기준으로 대상을 찾는다(defaultMatches).
   const wantScroll = searchParams.get("scrollMatch") === "1";
   const displayedIds = useMemo(
-    () => new Set([...matches.own, ...matches.partner].map((x) => x.id)),
-    [matches]
+    () => new Set([...visibleMatches.own, ...visibleMatches.partner].map((x) => x.id)),
+    [visibleMatches]
   );
   // 새 알림 링크의 대상 ID(match) — 현재 자동 결과에서 확인한다. 옛 링크(scrollMatch만)는 ID가 없다.
   const matchParam = searchParams.get("match");
@@ -595,7 +608,7 @@ function CustomerDetailPageContent() {
 
   // 화면에 실제로 보이는 매칭 수(내부 + 외부, 중복 ID 제외). 조회가 끝나기 전에는 임의 수를 보이지 않는다.
   const shownMatchIds = new Set<string>([
-    ...[...matches.own, ...matches.partner].map((x) => `p:${x.id}`),
+    ...[...visibleMatches.own, ...visibleMatches.partner].map((x) => `p:${x.id}`),
     ...(alertExtra ? [`p:${alertExtra.item.id}`] : []),
     ...(externalVisible && external.status === "ready"
       ? [...external.fresh, ...external.items].map((x) => `e:${x.publicId}`)
@@ -715,11 +728,13 @@ function CustomerDetailPageContent() {
                   이 매물은 더 이상 조회할 수 없습니다.
                 </p>
               ) : null}
+              {rangeNotice}
               {alertExtra ? (
                 <MatchingPropertiesSection
                   title="알림 매칭"
                   items={[alertExtra.item]}
                   partnerIds={new Set(alertExtra.partner ? [alertExtra.item.id] : [])}
+                  freshIds={freshIds}
                   customerId={customer.id}
                   emptyText=""
                   variant="customer-detail"
@@ -730,12 +745,12 @@ function CustomerDetailPageContent() {
                   onExclude={handleExclude}
                 />
               ) : null}
-              {matches.partner.length > 0 ? (
+              {visibleMatches.partner.length > 0 ? (
                 <MatchingPropertiesSection
                   title="공유 매물"
-                  items={matches.partner}
+                  items={visibleMatches.partner}
                   matchKind="partner"
-                  freshIds={split.partnerIds}
+                  freshIds={freshIds}
                   customerId={customer.id}
                   emptyText=""
                   variant="customer-detail"
@@ -749,8 +764,8 @@ function CustomerDetailPageContent() {
               <MatchingPropertiesSection
                 title="내 매물"
                 listHint="(내 매물리스트)"
-                items={matches.own}
-                freshIds={freshOwnIds}
+                items={visibleMatches.own}
+                freshIds={freshIds}
                 customerId={customer.id}
                 emptyText={poolReady ? "조건에 맞는 내 매물이 없습니다." : ""}
                 variant="customer-detail"

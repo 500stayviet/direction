@@ -2,22 +2,29 @@
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { getAuthEpoch, subscribeAuthChange } from "@/lib/auth";
 import { useMatchExcludes } from "@/hooks/useMatchPrefs";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { fetchNetworkAlertPairs, networkPairKey } from "@/lib/networkMatchClient";
 import {
   applyExternalSnapshot,
+  clearExternalDetailObservations,
   ensureExternalAlertsUser,
   externalBadgeCounts,
   externalNameMap,
-  externalUnseenFor,
   getExternalAlertsSnapshot,
+  getExternalDetailObserved,
+  getExternalDetailVersion,
+  selectExternalUnseenIds,
   subscribeExternalAlerts,
   type ExternalAlertPair,
   type ExternalBaseKind,
 } from "@/lib/externalMatchAlerts";
-import { subscribeMatchPoolEvents } from "@/lib/matchPoolFreshness";
+import { subscribeMatchCountsDiscard, subscribeMatchPoolEvents } from "@/lib/matchPoolFreshness";
 import { clearCounterpartNames, setCounterpartNames } from "@/lib/counterpartNames";
+import { matchFilterKey } from "@/lib/matchAmountFilter";
+import { filterSignature } from "@/lib/matchNewMatch";
+import { readMatchFiltersFor, subscribeMatchFilters } from "@/lib/userUiPrefs";
 
 export const EXTERNAL_ALERT_POLL_MS = 15_000;
 
@@ -35,9 +42,24 @@ export function useExternalBadgeCounts(userId: string | null) {
 }
 
 /** 한 기준 기록의 미확인 외부 공개 ID */
-export function useExternalUnseenFor(kind: ExternalBaseKind, baseId: string): string[] {
+export function useExternalUnseenFor(kind: ExternalBaseKind, baseId: string, activeSignature?: string): string[] {
   const snap = useExternalAlertState();
-  return useMemo(() => externalUnseenFor(snap, kind, baseId), [snap, kind, baseId]);
+  const uid = useAuthUserId();
+  const epoch = useSyncExternalStore(subscribeAuthChange, getAuthEpoch, () => 0);
+  const savedFilter = useSyncExternalStore(
+    subscribeMatchFilters,
+    () => readMatchFiltersFor(uid)[matchFilterKey(kind, baseId)]?.filter ?? null,
+    () => null
+  );
+  const signature = activeSignature ?? filterSignature(savedFilter);
+  const { excluded } = useMatchExcludes();
+  const version = useSyncExternalStore(subscribeExternalAlerts, getExternalDetailVersion, getExternalDetailVersion);
+  return useMemo(() => {
+    void version;
+    const observed = getExternalDetailObserved(uid, kind, baseId, signature, epoch);
+    return selectExternalUnseenIds(snap, observed, kind, baseId)
+      .filter((id) => !excluded.has(networkPairKey(kind, baseId, id)));
+  }, [snap, version, uid, kind, baseId, signature, epoch, excluded]);
 }
 
 /** 외부 알림 수(기록 단위 합계) */
@@ -127,9 +149,12 @@ export function useExternalMatchAlerts(userId: string | null) {
   // 내 매칭 풀·저장소 변경(로컬 이벤트) 시 서버 스냅샷을 다시 읽는다
   useEffect(() => {
     if (!userId) return;
-    return subscribeMatchPoolEvents(() => {
+    const stopPool = subscribeMatchPoolEvents((event) => {
+      if (event.type === "removed") clearExternalDetailObservations(userId);
       void refresh();
     });
+    const stopDiscard = subscribeMatchCountsDiscard(() => clearExternalDetailObservations(userId));
+    return () => { stopPool(); stopDiscard(); };
   }, [userId, refresh]);
 
   // 제외 저장이 바뀌면 마지막 성공 스냅샷으로 다시 판정한다

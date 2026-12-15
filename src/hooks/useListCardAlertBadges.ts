@@ -2,14 +2,49 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
-import { useExternalUnseenCount } from "@/hooks/useExternalMatchAlerts";
+import { useMatchExcludes } from "@/hooks/useMatchPrefs";
+import { useExternalUnseenFor } from "@/hooks/useExternalMatchAlerts";
+import { matchFilterKey } from "@/lib/matchAmountFilter";
+import { filterSignature } from "@/lib/matchNewMatch";
 import {
+  getInternalObservedVersion,
   getListCardAlertBadges,
+  getTeamAlertsOwner,
   getTeamAlertsSnapshot,
+  matchPairKey,
+  selectInternalUnseenIds,
   subscribeTeamAlerts,
   type AlertTab,
   type ListCardBadge,
 } from "@/lib/teamAlerts";
+import { readMatchFiltersFor, subscribeMatchFilters } from "@/lib/userUiPrefs";
+
+/** 한 기준 기록의 내부(내 매칭·공유 매칭) 미확인 상대 ID — 리스트와 상세가 같은 선택기를 쓴다 */
+export function useInternalUnseenIds(
+  tab: "customers" | "properties",
+  baseId: string,
+  activeSignature?: string
+): string[] {
+  const snap = useSyncExternalStore(subscribeTeamAlerts, getTeamAlertsSnapshot, getTeamAlertsSnapshot);
+  const version = useSyncExternalStore(subscribeTeamAlerts, getInternalObservedVersion, getInternalObservedVersion);
+  const uid = useAuthUserId();
+  const { excluded } = useMatchExcludes();
+  const kind = tab === "customers" ? "customer" : "property";
+  const savedFilter = useSyncExternalStore(
+    subscribeMatchFilters,
+    () => readMatchFiltersFor(uid)[matchFilterKey(kind, baseId)]?.filter ?? null,
+    () => null
+  );
+  const signature = activeSignature ?? filterSignature(savedFilter);
+  return useMemo(() => {
+    void snap;
+    void version;
+    if (!uid || getTeamAlertsOwner() !== uid) return [];
+    return selectInternalUnseenIds(tab, baseId, signature).filter((other) =>
+      !excluded.has(kind === "customer" ? matchPairKey(baseId, other) : matchPairKey(other, baseId))
+    );
+  }, [snap, version, uid, tab, baseId, signature, excluded, kind]);
+}
 
 export function useListCardAlertBadges(input: {
   tab: AlertTab;
@@ -24,17 +59,21 @@ export function useListCardAlertBadges(input: {
   );
   const { tab, id, deadlineLabel, deadlineAt } = input;
   const userId = useAuthUserId();
-  // 외부 협업 신규 매칭 — 내부 알림과 별도 상태이며 고객·매물 카드에만 붙는다
-  const externalCount = useExternalUnseenCount(tab === "properties" ? "property" : "customer", id);
+  const matchTab = tab === "customers" || tab === "properties" ? tab : "customers";
+  // 내 매칭·공유 매칭(내부)과 협업(외부) 미확인을 같은 기준으로 합산한다 — 상세와 같은 선택기
+  const internalIds = useInternalUnseenIds(matchTab, id);
+  const externalIds = useExternalUnseenFor(tab === "properties" ? "property" : "customer", id);
+  const combined = tab === "navi" || !userId ? 0 : internalIds.length + externalIds.length;
   return useMemo(() => {
     void snap;
-    const badges = getListCardAlertBadges({ tab, id, deadlineLabel, deadlineAt });
-    if (!userId || tab === "navi" || externalCount <= 0) return badges;
-    const external: ListCardBadge = {
-      kind: "newMatch",
-      label: `협업 신규 ${externalCount}`,
-      at: Number.MAX_SAFE_INTEGER - 1, // 내부 알림 뒤에 표시 — 기존 순서 유지
-    };
-    return [...badges, external];
-  }, [snap, tab, id, deadlineLabel, deadlineAt, userId, externalCount]);
+    const all = getListCardAlertBadges({ tab, id, deadlineLabel, deadlineAt });
+    if (tab === "navi" || !userId) return all;
+    const rest = all.filter((b) => b.kind !== "match" && b.kind !== "newMatch");
+    if (combined <= 0) return rest;
+    const earliest = all
+      .filter((b) => b.kind === "match" || b.kind === "newMatch")
+      .reduce((min, b) => Math.min(min, b.at), Number.MAX_SAFE_INTEGER - 1);
+    const merged: ListCardBadge = { kind: "newMatch", label: `새 매칭 ${combined}건`, at: earliest };
+    return [...rest, merged].sort((a, b) => a.at - b.at || a.kind.localeCompare(b.kind));
+  }, [snap, tab, id, deadlineLabel, deadlineAt, userId, combined]);
 }

@@ -238,6 +238,28 @@ export function externalUnseenFor(
   return state.unseen.filter((u) => u.baseKind === baseKind && u.baseId === baseId).map((u) => u.publicId);
 }
 
+/**
+ * 리스트·상세 공통 미확인 공개 ID — 전역 알림의 미확인에 상세 조회로 확인된 신규 ID(observed)를 더한다.
+ * 같은 공개 ID는 한 번만 세고, 이미 확인(read)한 쌍은 거른다.
+ */
+export function selectExternalUnseenIds(
+  state: ExternalAlertState,
+  observed: readonly string[],
+  baseKind: ExternalBaseKind,
+  baseId: string
+): string[] {
+  const out = externalUnseenFor(state, baseKind, baseId);
+  if (observed.length === 0) return out;
+  const seen = new Set(out);
+  const readSet = new Set(state.read);
+  for (const id of observed) {
+    if (seen.has(id) || readSet.has(externalPairKey(baseKind, baseId, id))) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 /** 가장 먼저 생긴 미확인 알림 */
 export function firstExternalUnseen(state: ExternalAlertState): ExternalUnseen | null {
   if (state.unseen.length === 0) return null;
@@ -288,6 +310,12 @@ let pending: {
   pairs: readonly ExternalAlertPair[];
   isExcluded: (p: ExternalAlertPair) => boolean;
 } | null = null;
+/**
+ * 상세에서 정상 조회로 확인한 신규 공개 ID — 메모리 전용(저장·전송 안 함, 공개 ID만 보관).
+ * 키는 기준 종류+기준 ID, 값은 그 조회의 금액 조건 서명과 신규 ID. 계정이 바뀌면 비운다.
+ */
+let detailObserved = new Map<string, { sig: string; authEpoch: number; ids: string[] }>();
+let detailVersion = 0;
 let onLocalChange: (() => void) | null = null;
 let onServerNeeded: ((uid: string) => void) | null = null;
 
@@ -426,9 +454,82 @@ export function ensureExternalAlertsUser(uid: string | null | undefined) {
   lastSnapshot = null;
   validatedFor = null;
   serverReadyFor = null;
+  detailObserved = new Map();
+  detailVersion += 1;
   state = next ? load(next) : emptyExternalState();
   refreshView();
   listeners.forEach((fn) => fn());
+}
+
+/** 금액 조건(sig)마다 따로 보관한다 — 기본 범위 보기·조건 전환이 다른 조건의 관측을 지우지 않게 */
+function detailKey(baseKind: ExternalBaseKind, baseId: string, sig: string) {
+  return `${baseKind}:${baseId}:${sig}`;
+}
+
+function detailKeysFor(baseKind: ExternalBaseKind, baseId: string): string[] {
+  const prefix = `${baseKind}:${baseId}:`;
+  return [...detailObserved.keys()].filter((k) => k.startsWith(prefix));
+}
+
+/** 상세 조회 결과 관측 — ids 가 비면 해당 기준의 관측을 지운다(정상 조회에서 신규가 없음). */
+export function setExternalDetailObserved(
+  uid: string | null | undefined,
+  baseKind: ExternalBaseKind,
+  baseId: string,
+  sig: string,
+  ids: readonly string[],
+  authEpoch: number
+) {
+  if (!uid || uid !== currentUser) return;
+  const key = detailKey(baseKind, baseId, sig);
+  const prev = detailObserved.get(key);
+  if (ids.length === 0) {
+    if (!prev) return;
+    detailObserved.delete(key);
+  } else {
+    if (prev && prev.sig === sig && prev.authEpoch === authEpoch && sameStrings(prev.ids, ids)) return;
+    detailObserved.delete(key);
+    detailObserved.set(key, { sig, authEpoch, ids: [...ids] });
+    if (detailObserved.size > 100) {
+      const oldest = detailObserved.keys().next().value;
+      if (oldest !== undefined) detailObserved.delete(oldest);
+    }
+  }
+  detailVersion += 1;
+  listeners.forEach((fn) => fn());
+}
+
+/** 권한 철회·대상 없음 등 확인된 상태에서 지난 관측을 버린다. */
+export function clearExternalDetailObserved(
+  uid: string | null | undefined,
+  baseKind: ExternalBaseKind,
+  baseId: string
+) {
+  if (!uid || uid !== currentUser) return;
+  const keys = detailKeysFor(baseKind, baseId);
+  if (keys.length === 0) return;
+  keys.forEach((k) => detailObserved.delete(k));
+  detailVersion += 1;
+  listeners.forEach((fn) => fn());
+}
+
+export function getExternalDetailVersion(): number {
+  return detailVersion;
+}
+
+export function clearExternalDetailObservations(uid: string | null) {
+  if (!uid || uid !== currentUser || detailObserved.size === 0) return;
+  detailObserved.clear();
+  detailVersion += 1;
+  listeners.forEach((fn) => fn());
+}
+
+export function getExternalDetailObserved(
+  uid: string | null, baseKind: ExternalBaseKind, baseId: string, sig: string, authEpoch: number
+): readonly string[] {
+  if (!uid || uid !== currentUser) return [];
+  const observed = detailObserved.get(detailKey(baseKind, baseId, sig));
+  return observed && observed.authEpoch === authEpoch ? observed.ids : [];
 }
 
 /** 원격 병합 결과 반영 — 서버로 되보내지 않는다. 성공한 스냅샷이 있으면 곧바로 유효성을 다시 확인한다. */
@@ -503,10 +604,28 @@ export function markExternalPairSeenNow(
   publicId: string
 ) {
   if (!uid || uid !== currentUser) return;
+  dropObserved(baseKind, baseId, [publicId]);
   set(markExternalPairSeen(state, baseKind, baseId, publicId), { syncRemote: true });
+}
+
+function dropObserved(baseKind: ExternalBaseKind, baseId: string, ids: readonly string[]) {
+  let changed = false;
+  for (const key of detailKeysFor(baseKind, baseId)) {
+    const prev = detailObserved.get(key);
+    if (!prev) continue;
+    const rest = ids.length ? prev.ids.filter((x) => !ids.includes(x)) : [];
+    if (rest.length === prev.ids.length) continue;
+    if (rest.length) detailObserved.set(key, { ...prev, ids: rest });
+    else detailObserved.delete(key);
+    changed = true;
+  }
+  if (!changed) return;
+  detailVersion += 1;
+  listeners.forEach((fn) => fn());
 }
 
 export function markExternalBaseSeenNow(uid: string | null | undefined, baseKind: ExternalBaseKind, baseId: string) {
   if (!uid || uid !== currentUser) return;
+  dropObserved(baseKind, baseId, []);
   set(markExternalBaseSeen(state, baseKind, baseId), { syncRemote: true });
 }

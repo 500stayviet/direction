@@ -298,8 +298,7 @@ export function MatchingPropertiesSection({
           const lastViewed = lastViewedId === p.id;
           const matchNew =
             !lastViewed &&
-            (Boolean(freshIds?.has(p.id)) ||
-              (Boolean(customerId) && isMatchUnseen(customerId!, p.id, "customer", partner)));
+            (freshIds ? freshIds.has(p.id) : Boolean(customerId && isMatchUnseen(customerId, p.id, "customer", partner)));
           return (
             <div
               key={p.id}
@@ -415,6 +414,7 @@ export function MatchingPropertiesSection({
           const target = pendingExclude;
           setPendingExclude(null);
           if (preview?.id === target.id) setPreview(null);
+          if (customerId) markMatchSeen(customerId, target.id, "customer", kindOf(target.id) === "partner");
           onExclude(target);
         }}
       />
@@ -436,11 +436,14 @@ export function MatchingCustomersSection({
   propertyId,
   matchKind = "own",
   variant,
+  freshIds,
 }: {
   title: string;
   listHint?: string;
   titleRight?: React.ReactNode;
   items: Customer[];
+  /** 상세가 정상 조회로 확인한 새 매칭 고객 ID — 카드 좌상단 새 매칭 표시 */
+  freshIds?: ReadonlySet<string>;
   emptyText: ReactNode;
   onExclude: (item: Customer) => void;
   onOpenMatch?: (id: string) => void;
@@ -531,8 +534,7 @@ export function MatchingCustomersSection({
           const owner = c.ownerUserId ?? c.createdBy;
           const team = Boolean(viewerId && owner && owner !== viewerId && c.workspaceShared);
           const matchNew =
-            Boolean(propertyId) &&
-            isMatchUnseen(c.id, propertyId!, "property", partner);
+            freshIds ? freshIds.has(c.id) : Boolean(propertyId && isMatchUnseen(c.id, propertyId, "property", partner));
           return (
             <div
               key={c.id}
@@ -617,6 +619,7 @@ export function MatchingCustomersSection({
           const target = pendingExclude;
           setPendingExclude(null);
           if (preview?.id === target.id) setPreview(null);
+          if (propertyId) markMatchSeen(target.id, propertyId, "property", kindOf(target.id) === "partner");
           onExclude(target);
         }}
       />

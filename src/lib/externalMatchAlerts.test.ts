@@ -23,6 +23,10 @@ import {
   externalUnseenTotal,
   markExternalPairSeen,
   reconcileExternalAlerts,
+  selectExternalUnseenIds,
+  setExternalDetailObserved,
+  clearExternalDetailObserved,
+  getExternalDetailObserved,
   type ExternalAlertPair,
 } from "@/lib/externalMatchAlerts";
 
@@ -318,5 +322,58 @@ describe("externalMatchAlerts", () => {
       ],
     });
     assert.deepEqual(s.unseen, [{ baseKind: "customer", baseId: "c1", publicId: "nm_p_a", key: "customer:c1:nm_p_a", since: 4 }]);
+  });
+});
+
+describe("상세 관측 + 전역 미확인 공통 선택기", () => {
+  const st = (unseenIds: string[], read: string[] = []) => ({
+    ...emptyExternalState(),
+    baselineDone: true,
+    read,
+    unseen: unseenIds.map((id) => ({ ...P("customer", "c1", id), key: externalPairKey("customer", "c1", id), since: 1 })),
+  });
+
+  it("상세가 전역보다 먼저 도착해도 관측 ID를 센다", () => {
+    assert.deepEqual(selectExternalUnseenIds(st([]), ["nm_p_a"], "customer", "c1"), ["nm_p_a"]);
+  });
+
+  it("양쪽에서 같은 공개 ID가 오면 한 번만 센다", () => {
+    assert.deepEqual(selectExternalUnseenIds(st(["nm_p_a"]), ["nm_p_a", "nm_p_b"], "customer", "c1"), ["nm_p_a", "nm_p_b"]);
+  });
+
+  it("이미 확인한 쌍은 관측에서도 거른다", () => {
+    const read = [externalPairKey("customer", "c1", "nm_p_a")];
+    assert.deepEqual(selectExternalUnseenIds(st([], read), ["nm_p_a"], "customer", "c1"), []);
+  });
+
+  it("다른 기준 기록의 알림은 섞이지 않는다", () => {
+    assert.deepEqual(selectExternalUnseenIds(st(["nm_p_a"]), [], "customer", "c2"), []);
+  });
+
+  it("관측은 계정 불일치 무시·확인·철회·계정 전환 시 사라진다", () => {
+    const observed = (uid = "u1", sig = "s", epoch = 4) =>
+      getExternalDetailObserved(uid, "customer", "c1", sig, epoch);
+    ensureExternalAlertsUser("u1");
+    setExternalDetailObserved("u1", "customer", "c1", "s", ["nm_p_a", "nm_p_b"], 4);
+    assert.deepEqual(observed(), ["nm_p_a", "nm_p_b"]);
+    assert.deepEqual(observed("u2"), []);
+    assert.deepEqual(observed("u1", "other"), []);
+    assert.deepEqual(observed("u1", "s", 5), []);
+    setExternalDetailObserved("u2", "customer", "c1", "s", ["nm_p_z"], 4);
+    assert.deepEqual(observed(), ["nm_p_a", "nm_p_b"]);
+    // 다른 금액 조건의 관측은 서로 지우지 않는다(기본 범위 보기 전환이 숫자를 줄이지 않음)
+    setExternalDetailObserved("u1", "customer", "c1", "other", [], 4);
+    assert.deepEqual(observed(), ["nm_p_a", "nm_p_b"]);
+    setExternalDetailObserved("u1", "customer", "c1", "other", ["nm_p_x"], 4);
+    assert.deepEqual(observed(), ["nm_p_a", "nm_p_b"]);
+    assert.deepEqual(observed("u1", "other"), ["nm_p_x"]);
+    markExternalPairSeenNow("u1", "customer", "c1", "nm_p_a");
+    assert.deepEqual(observed(), ["nm_p_b"]);
+    clearExternalDetailObserved("u1", "customer", "c1");
+    assert.deepEqual(observed(), []);
+    setExternalDetailObserved("u1", "customer", "c1", "s", ["nm_p_b"], 4);
+    ensureExternalAlertsUser("u2");
+    assert.deepEqual(observed("u2"), []);
+    ensureExternalAlertsUser(null);
   });
 });
