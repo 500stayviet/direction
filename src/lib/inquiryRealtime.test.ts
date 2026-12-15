@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
-import { inquiryPollInterval, parseInquirySignal, mergeInquirySignal, inquirySignalForThread, hasInquiryRealtime, setInquiryRealtimeStatus, subscribeInquirySignals, publishInquirySignals, type InquirySignalBatch } from "./inquiryRealtime";
+import { inquirySyncFailure, inquiryPollInterval, parseInquirySignal, mergeInquirySignal, inquirySignalForThread, hasInquiryRealtime, setInquiryRealtimeStatus, subscribeInquirySignals, publishInquirySignals, type InquirySignalBatch } from "./inquiryRealtime";
 import { rememberPreparedInquiry, takePreparedInquiry, clearPreparedInquiry, validMessageDelta, type PreparedInquiry } from "./inquiryClient";
 const A="123e4567-e89b-12d3-a456-426614174000", B="123e4567-e89b-12d3-a456-426614174001";
 const blank: InquirySignalBatch={all:false,signals:[]};
@@ -11,6 +11,18 @@ describe("PLAN 25: 실시간 채팅 신호", () => {
     assert.equal(inquiryPollInterval(true,5000),60000);
     assert.equal(inquiryPollInterval(false,5000),5000);
     assert.equal(inquiryPollInterval(false,15000),15000);
+  });
+  it("첫 실패만 빠르게 재시도하고 반복 실패나 요청 제한에는 기존 갱신 주기를 쓴다", () => {
+    const first = inquirySyncFailure("ok", 503);
+    assert.equal(first, "retry");
+    assert.equal(inquiryPollInterval(true, 5000, first), 3000);
+    const second = inquirySyncFailure(first, 0);
+    assert.equal(second, "failed");
+    assert.equal(inquirySyncFailure(second, 500), "failed");
+    assert.equal(inquiryPollInterval(true, 5000, second), 60000);
+    const limited = inquirySyncFailure("ok", 429);
+    assert.equal(inquiryPollInterval(false, 15000, limited), 15000);
+    assert.equal(inquirySyncFailure(limited, 429), "failed");
   });
   it("자기 계정의 유효한 방/종류만 받아 원본 필드는 버린다", () => {
     assert.deepEqual(parseInquirySignal({user_id:"u1",thread_id:A,kind:"message",body:"secret"},"u1"),{threadId:A,kind:"message"});

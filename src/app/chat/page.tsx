@@ -11,7 +11,7 @@ import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useInquiryRealtimeReady } from "@/hooks/useInquiryRealtime";
-import { inquiryPollInterval } from "@/lib/inquiryRealtime";
+import { type InquirySync, inquirySyncFailure, inquiryPollInterval } from "@/lib/inquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { useUnreadByThread } from "@/components/InquiryUnreadSync";
 import { getAuthEpoch } from "@/lib/auth";
@@ -79,6 +79,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
   });
   const [threads, setThreads] = useState<InquiryThread[]>(initial?.threads ?? []);
   const [nextCursor, setNextCursor] = useState<string | null>(initial?.nextCursor ?? null);
+  const [sync, setSync] = useState<InquirySync>("ok");
   const [status, setStatus] = useState<Status>(initial ? "ready" : "loading");
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState(false);
@@ -265,7 +266,8 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
       if (res.status === 401) {
         clearAuth();
       } else {
-        setStatus("error"); // 기존 목록은 유지하고 안내만 띄운다
+        setSync(prev => inquirySyncFailure(prev, res.status));
+        setStatus("error");
         if (rerun) void runRefresh();
       }
       return;
@@ -282,6 +284,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
     const nextThreads = sortThreadsForList(dropExpiredThreads(merged.threads));
     setThreads(nextThreads);
     setNextCursor(merged.nextCursor);
+    setSync("ok");
     setStatus("ready");
     // 조회 중 무효화(전송·숨기기 등)된 세대의 응답은 캐시에 쓰지 않는다
     setListCache(userId, cacheGen, nextThreads, merged.nextCursor, Date.now(), getAuthEpoch());
@@ -322,7 +325,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
   }, [runRefresh]);
 
   const realtimeReady = useInquiryRealtimeReady(userId);
-  useVisiblePolling(refresh, inquiryPollInterval(realtimeReady, LIST_POLL_MS), Boolean(userId));
+  useVisiblePolling(refresh, inquiryPollInterval(realtimeReady, LIST_POLL_MS, sync), Boolean(userId));
 
   const loadMore = async () => {
     const cursor = nextCursor;
@@ -478,9 +481,9 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
       </div>
       </div>
       {routePending ? <RoutePendingNotice/> : null}
-      {status === "error" ? (
+      {status === "error" && sync === "failed" ? (
         <p role="status" className="mb-2 px-1 text-xs font-semibold text-amber-700">
-          최신 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.
+          채팅을 새로 불러오지 못했어요. 연결 상태를 확인해 주세요.
         </p>
       ) : null}
       {hideNotice ? (
@@ -492,7 +495,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
         <Card className="!p-3">
           <p className="text-sm text-gray-500">로그인이 필요해요.</p>
         </Card>
-      ) : status === "loading" && threads.length === 0 ? (
+      ) : (status === "loading" || (status === "error" && sync !== "failed")) && threads.length === 0 ? (
         <AppLoading/>
       ) : shown.length === 0 && status === "ready" ? (
         <Card className="!p-3">

@@ -5,7 +5,16 @@ export type InquirySignalBatch = { all: boolean; signals: readonly InquirySignal
 export const INQUIRY_SAFETY_POLL_MS = 60_000;
 export const INQUIRY_SIGNAL_DELAY_MS = 120;
 export const INQUIRY_SIGNAL_TABLE = "property_inquiry_signals";
-export function inquiryPollInterval(ready: boolean, fallbackMs: number) {
+export type InquirySync = "ok" | "retry" | "limited" | "failed";
+
+/** 정상 진입·캐시 복원은 실패가 아니다. 첫 오류만 조용히 재시도한다. */
+export function inquirySyncFailure(previous: InquirySync, status: number): InquirySync {
+  if (previous !== "ok") return "failed";
+  return status === 429 ? "limited" : "retry";
+}
+
+export function inquiryPollInterval(ready: boolean, fallbackMs: number, sync: InquirySync = "ok") {
+  if (sync === "retry") return 3000;
   return ready ? INQUIRY_SAFETY_POLL_MS : fallbackMs;
 }
 export function parseInquirySignal(raw: unknown, userId: string): InquirySignal | null {

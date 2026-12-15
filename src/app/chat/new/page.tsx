@@ -105,7 +105,7 @@ function DraftChat({ input, userId }: { input: InquiryPairInput; userId: string 
     requestUnreadRefresh();
     router.replace(`/chat/${res.thread.threadId}`);
   };
-  return <div className="flex h-[calc(100dvh-0.5rem-env(safe-area-inset-top))] flex-col" data-testid="chat-draft">
+  return <div className="flex h-full flex-col" data-testid="chat-draft">
     <PageHeader title={latest ? prepared?.counterpartName ?? "문의" : "문의"} backHref={`/${input.baseKind === "customer" ? "customers" : "properties"}/${encodeURIComponent(input.baseId)}`}
       right={<InquiryHeaderActions userId={userId} phone={latest ? prepared?.counterpartPhone ?? null : null}/>}/>
     {prepared && latest ? <InquiryMatchCardsView cards={prepared.matchCards} ownRecord={prepared.ownRecord} /> : null}
@@ -114,7 +114,7 @@ function DraftChat({ input, userId }: { input: InquiryPairInput; userId: string 
         {attempted.current.body}<span className="mt-0.5 flex justify-end text-[10px] text-blue-100">전송 중</span>
       </div></div> : <p className="text-center text-sm text-gray-500">{prepared ? INQUIRY_PLACEHOLDER : error || "불러오는 중..."}</p>}
     </div>
-    <form className="shrink-0 border-t border-gray-100 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <form className="shrink-0 border-t border-gray-100 bg-white px-1 py-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {error && <p role="alert" className="mb-1 text-xs font-semibold text-red-600">{error} 입력한 내용은 그대로 남아 있어요.</p>}
       <div className="flex items-end gap-2">
         <textarea rows={1} readOnly={sending} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="메시지 입력" placeholder={INQUIRY_PLACEHOLDER}

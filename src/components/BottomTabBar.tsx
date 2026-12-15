@@ -14,7 +14,7 @@ import {
   subscribeAuthChange,
 } from "@/lib/auth";
 
-/** `/chat/[threadId]` — 메시지 입력이 하단을 차지해 탭바를 숨긴다 */
+/** 기존 방과 새 문의는 입력창 아래에서 탭 높이를 직접 확보한다. */
 export function isChatThreadPath(pathname: string): boolean {
   return /^\/chat\/[^/]+$/.test(pathname);
 }
@@ -178,8 +178,7 @@ export function BottomTabBar() {
   if (pathname.startsWith("/navi/") && pathname !== "/navi") {
     return null;
   }
-  // 대화 화면은 입력창이 하단을 쓴다
-  if (isChatThreadPath(pathname)) return null;
+  const inChat = isChatThreadPath(pathname);
 
   const onTabClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -201,7 +200,7 @@ export function BottomTabBar() {
 
   return (
     <>
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center">
+      <div className={inChat ? "shrink-0" : "pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center"}>
         <nav
           data-bottom-tab-bar
           className="pointer-events-auto w-full max-w-[430px] border-t border-gray-100 bg-white/95 backdrop-blur"

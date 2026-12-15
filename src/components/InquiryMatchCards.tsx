@@ -19,7 +19,7 @@ function foldStorage() {
   try { return window.localStorage; } catch { return null; }
 }
 
-const box = "rounded-xl bg-[#F8FAFC] px-3 py-1";
+const box = "rounded-xl bg-[#F8FAFC] px-3 py-0.5";
 
 /** 라벨 위, 값 아래 — 금액만 한 단계 크게 */
 function Info({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
@@ -27,7 +27,7 @@ function Info({ label, value, strong }: { label: string; value: string; strong?:
   return (
     <div className={box}>
       <p className="text-[11px] font-bold leading-[13px] text-gray-400">{label}</p>
-      <p className={`${strong ? "text-[16px]" : "text-[13px]"} font-extrabold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere]`}>{value}</p>
+      <p className={`${strong ? "text-[16px]" : "text-[13px]"} font-extrabold leading-[18px] tracking-tight text-gray-900 [overflow-wrap:anywhere]`}>{value}</p>
     </div>
   );
 }
@@ -88,7 +88,7 @@ function EmptyCard({ owner, kind }: { owner: MatchOwner; kind: MatchKind }) {
 /** 이름표가 붙은 테두리 블록 — 내 매물 주소, 상대 매물 공개 위치 */
 function LabeledBlock({ label, value, sub, testId }: { label: string; value: string; sub?: string; testId: string }) {
   return (
-    <div className="relative mt-3 rounded-xl border border-gray-200 bg-white px-3 pb-1 pt-2 text-center" data-testid={testId}>
+    <div className="relative mt-2.5 rounded-xl border border-gray-200 bg-white px-3 pb-0.5 pt-2 text-center" data-testid={testId}>
       <span className={`${detailLabelBadgeClass} absolute -top-2 left-2`}>{label}</span>
       <p className="text-[14px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{value}</p>
       {sub ? <p className="text-[12px] font-medium leading-snug text-[#586677] [overflow-wrap:anywhere]">{sub}</p> : null}
@@ -105,26 +105,26 @@ function DetailBody({ side, own }: { side: InquiryMatchSide; own: OwnInquiryCard
   const rows = matchDetailRows(side);
   const ownUsable = mine ? own : null;
   return (
-    <div className="space-y-1" data-testid="inquiry-match-detail">
+    <div className="space-y-[3px]" data-testid="inquiry-match-detail">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <DetailDealBadge dealType={it.dealType ?? ""} details={[type, it.areaBand ? (side.kind === "customer" ? `희망 ${it.areaBand}` : it.areaBand) : ""]} />
         {!mine && <span className="min-w-0 text-[13px] font-bold text-gray-800 [overflow-wrap:anywhere]" data-testid="inquiry-match-agency">{it.agency.name}</span>}
       </div>
       {side.kind === "customer" && ownUsable && (
-        <p className="flex items-center gap-1.5 [overflow-wrap:anywhere] text-[16px] font-extrabold text-gray-900" data-testid="inquiry-match-name">
+        <p className="flex items-center gap-1.5 [overflow-wrap:anywhere] text-[15px] font-extrabold leading-5 text-gray-900" data-testid="inquiry-match-name">
           <span className={detailLabelBadgeClass + " shrink-0"}>고객명</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{ownUsable.primary}</span>
         </p>
       )}
       {side.kind === "property" && ownUsable && <LabeledBlock testId="inquiry-match-address" label="주소" value={ownUsable.primary} sub={ownUsable.secondary} />}
       {side.kind === "property" && !mine && matchRegionText(side) && <LabeledBlock testId="inquiry-match-address" label="매물 위치" value={matchRegionText(side)} />}
-      <div className="space-y-1" data-testid="inquiry-match-amount">
+      <div className="space-y-[3px]" data-testid="inquiry-match-amount">
         {rows.map((r) => <Info key={r.label} label={r.label} value={r.value} strong={r.strong} />)}
       </div>
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {tags.map((t) => (
-            <span key={t.text} className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${conditionToneClass[t.tone]}`}>{t.text}</span>
+            <span key={t.text} className={`inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-bold leading-[14px] ${conditionToneClass[t.tone]}`}>{t.text}</span>
           ))}
         </div>
       )}
@@ -137,7 +137,7 @@ function DetailBody({ side, own }: { side: InquiryMatchSide; own: OwnInquiryCard
 function PendingCards({ lines }: { lines: MatchSummaryLine[] | null }) {
   return (
     <div className="shrink-0" data-testid="inquiry-match-cards-pending" aria-busy="true">
-      <div className="max-h-[43dvh] space-y-[5px] overflow-hidden pb-1 pt-1">
+      <div className="max-h-[min(43dvh,max(36px,calc(var(--chat-height,100dvh)-21rem)))] space-y-[5px] overflow-hidden pb-1 pt-1">
         {lines ? lines.map((l) => (
           <div key={l.owner} aria-disabled="true" className="flex min-h-[72px] flex-wrap items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 opacity-60" data-testid={`inquiry-match-${l.owner}-pending`}>
             <span className={chipClass(l.owner)}>{l.label}</span>
@@ -225,7 +225,7 @@ export const InquiryMatchCardsView = memo(function InquiryMatchCardsView({ cards
   return (
     <div className="shrink-0" data-testid="inquiry-match-cards">
       {open && (
-        <div className="max-h-[43dvh] space-y-[5px] overflow-y-auto pb-1 pt-1">
+        <div className="max-h-[min(43dvh,max(36px,calc(var(--chat-height,100dvh)-21rem)))] space-y-[5px] overflow-y-auto pb-1 pt-1">
           {(["mine", "other"] as const).map((owner) => {
             const side = cards[owner];
             const kind = kindOf(owner);

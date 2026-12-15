@@ -12,7 +12,7 @@ import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useInquiryRealtimeReady, useInquirySignals } from "@/hooks/useInquiryRealtime";
-import { inquiryPollInterval, inquirySignalForThread } from "@/lib/inquiryRealtime";
+import { type InquirySync, inquirySyncFailure, inquiryPollInterval, inquirySignalForThread } from "@/lib/inquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import {
   AFTER_PAGE_LIMIT,
@@ -22,7 +22,6 @@ import {
   INQUIRY_MESSAGE_MAX,
   INQUIRY_PLACEHOLDER,
   PHONE_UNDISCLOSED_TEXT,
-  PHONE_UNKNOWN_TEXT,
   READ_DOT_LABEL,
   readDotClassName,
   replyReminderText,
@@ -160,6 +159,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   const [thread, setThread] = useState<InquiryThread | null>(initial?.thread ?? null);
   const [messages, setMessages] = useState<InquiryMessage[]>(initial?.messages ?? []);
   const [olderCursor, setOlderCursor] = useState<string | null>(initial?.olderCursor ?? null);
+  const [sync, setSync] = useState<InquirySync>("ok");
   const [status, setStatus] = useState<Status>(initial ? "ready" : "loading");
   /** 가장 최근 조회가 성공했는가 — 실패하면 이전 번호를 최신처럼 보이지 않도록 전화 버튼을 숨긴다 */
   const [awaitingFirstPage, setAwaitingFirstPage] = useState(true);
@@ -372,6 +372,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       if (statusCode === 404) return clearAll("gone");
       if (statusCode === 401) return clearAll("auth");
       setLatestOk(false);
+      setSync(prev => inquirySyncFailure(prev, statusCode));
       setStatus((s) => (s === "loading" ? "error" : s));
     },
     [clearAll]
@@ -552,6 +553,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         immediateRead.current = true; // 첫 최신 조회 직후 내 메시지 읽음 상태를 바로 확인
         unconfirmedRef.current = false;
         setUnconfirmed(false);
+        setSync("ok");
         setLatestOk(true);
         setStatus("ready");
         if (!res.hasNewer || !newestRef.current) return;
@@ -576,6 +578,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
           newestRef.current = res.newestCursor;
           cursor = res.newestCursor;
         }
+        setSync("ok");
         setLatestOk(true);
         setStatus("ready");
         if (!res.hasMore) break; // hasMore 면 끝까지 이어서 읽는다
@@ -597,6 +600,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   useEffect(() => {
     if (seenEpoch.current === epoch) return; // 같은 세대에서는 추가 조회 없음
     seenEpoch.current = epoch;
+    setSync("ok");
     reqSeq.current += 1; // 이전 세대의 조회·읽음 확인·전송 응답은 새 상태를 덮거나 잠금을 풀지 못한다
     readSeq.current += 1;
     sendSeq.current += 1;
@@ -695,7 +699,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       await checkReadStatus();
     })();
   });
-  useVisiblePolling(pollThread, inquiryPollInterval(realtimeReady, THREAD_POLL_MS), Boolean(userId) && status !== "gone" && status !== "auth");
+  useVisiblePolling(pollThread, inquiryPollInterval(realtimeReady, THREAD_POLL_MS, sync), Boolean(userId) && status !== "gone" && status !== "auth");
   useEffect(() => {
     const online = () => {
       if (document.visibilityState === "visible" && userId && status !== "gone" && status !== "auth") void pollThread();
@@ -903,12 +907,12 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
 
   return (
     <div
-      className="flex h-[calc(100dvh-0.5rem-env(safe-area-inset-top))] flex-col"
+      className="flex h-full flex-col"
       data-testid="chat-thread"
     >
       <PageHeader title={thread?.counterpartName ?? "문의"} backHref="/chat" right={<InquiryHeaderActions userId={userId} phone={contact?.kind === "dial" ? contact.phone : null}/>} />
-      {contact && contact.kind !== "dial" ? <p role="status" className="mb-0.5 px-1 text-[11px] font-semibold text-gray-500">
-        {contact.kind === "undisclosed" ? PHONE_UNDISCLOSED_TEXT : PHONE_UNKNOWN_TEXT}
+      {contact?.kind === "undisclosed" ? <p role="status" className="mb-0.5 px-1 text-[11px] font-semibold text-gray-500">
+        {PHONE_UNDISCLOSED_TEXT}
       </p> : null}
       <InquiryMatchCardsView key={epoch} cards={thread && latestEff ? thread.matchCards : undefined} ownRecord={thread?.ownRecord} onModalChange={onMatchModal}
         userId={userId} epoch={epoch} threadId={threadId} phase={thread && latestEff ? "latest" : awaitingFirstPage && !epochStale ? "loading" : "failed"} />
@@ -919,9 +923,9 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         </p>
       ) : null}
 
-      {status === "error" || (status === "ready" && !latestOk) ? (
+      {sync === "failed" && (status === "error" || status === "ready") ? (
         <p role="status" className="mb-1 px-1 text-xs font-semibold text-amber-700">
-          최신 상태를 확인하지 못했어요. 잠시 후 다시 확인해요.
+          채팅을 새로 불러오지 못했어요. 연결 상태를 확인해 주세요.
         </p>
       ) : null}
 
@@ -965,7 +969,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
                 ) : null}
               </div>
             ) : null}
-            {status === "loading" ? <AppLoading compact/> : null}
+            {status === "loading" || (status === "error" && sync !== "failed") ? <AppLoading compact/> : null}
             {status === "ready" && shownMessages.length === 0 ? (
               <p className="py-6 text-center text-sm text-gray-500">
                 {canSend ? INQUIRY_PLACEHOLDER : "표시할 메시지가 없어요."}
@@ -1044,7 +1048,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
 
           {canSend ? (
           <form
-            className="shrink-0 border-t border-gray-100 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
+            className="shrink-0 border-t border-gray-100 bg-white px-1 py-2"
             onSubmit={(e) => {
               e.preventDefault();
               if (canSubmit) void send();
@@ -1055,7 +1059,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
                 {sendError} 입력한 내용은 그대로 남아 있어요.
               </p>
             ) : null}
-            {unconfirmedView ? (
+            {unconfirmedView && draft.trim() ? (
               <p role="status" className="mb-1 text-xs font-semibold text-gray-500">
                 최신 내용을 확인하는 중이에요. 확인되면 보낼 수 있어요. 쓰던 내용은 그대로 보관돼요.
               </p>
