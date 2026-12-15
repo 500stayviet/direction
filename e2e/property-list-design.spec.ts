@@ -148,7 +148,7 @@ for (const width of [320, 390, 430]) {
       await expect(picker.getByRole("button", {name:"네이버 지도"})).toHaveAttribute("aria-pressed", "true");
       // 선택만 하고 취소하면 마지막 시도 앱은 바뀌지 않는다.
       await picker.getByRole("button", {name:"취소",exact:true}).click();
-      await address.click();
+      await icon.click();
       await expect(picker.getByRole("button", {name:"카카오맵"})).toHaveAttribute("aria-pressed", "true");
       await picker.getByRole("button", {name:"취소",exact:true}).click();
       await expect(picker).toHaveCount(0);
@@ -167,6 +167,11 @@ for (const width of [320, 390, 430]) {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
       );
       expect(overflow).toBeLessThanOrEqual(0);
+
+      await expect(card.locator("p[data-testid='property-card-address']")).toBeVisible();
+      await address.click();
+      await expect(page).toHaveURL(new RegExp(`/properties/${id}(?:[?#]|$)`));
+      await expect(picker).toHaveCount(0);
     } finally {
       await purgeE2eUser(userId);
     }

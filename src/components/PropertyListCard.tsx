@@ -261,7 +261,7 @@ export function PropertyListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
-              <PropertyCardAddressActions address={p.address} onNavigate={onNavigate} done={done} actions={<>
+              <PropertyCardAddressActions address={p.address} done={done} actions={<>
                   {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
                   {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
                   <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />

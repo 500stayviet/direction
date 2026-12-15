@@ -55,7 +55,7 @@ export function TeamPropertyGroupCard({
         <span key={p.id} id={`list-property-${p.id}`} aria-hidden />
       ))}
       <Card className="!p-2.5">
-        <PropertyCardAddressActions address={first.address} onNavigate={onNavigate} actions={<>
+        <PropertyCardAddressActions address={first.address} actions={<>
           {propertyListBaseAddress(first.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(first.address))} /> : null}
           {callable.length === 1 ? (
             phoneButton(callable[0], () => onPhoneChoice(callable[0].id))
