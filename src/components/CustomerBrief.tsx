@@ -231,7 +231,8 @@ export function CustomerBrief({
               {customer.name.trim() || "이름 미입력"}
             </p>
           </div>
-          <div className="pt-2.5">
+          {/* 번호가 있으면 안내 줄이 이름표 높이를 확보하므로 이름에 붙인다 */}
+          <div className={customer.phone?.trim() ? "!mt-1" : "pt-1"}>
             <DetailPhoneRow role="고객 전화" phone={customer.phone?.trim()} outerHint />
           </div>
 
@@ -279,9 +280,9 @@ export function CustomerBrief({
               </div>
             ) : null}
             {showRoomBath ? (
-              <div className={rowClass}>
+              <div className="space-y-1 rounded-xl bg-[#F8FAFC] px-3 py-1.5">
                 <p className={labelClass}>방 · 화장실</p>
-                <p className={valueClass}>
+                <p className="text-[14px] font-extrabold leading-snug tracking-tight text-gray-900">
                   방 {roomNorm === "투룸" ? 2 : customer.roomCount ?? "-"}개{" · "}
                   화장실 {customer.bathroomCount ?? 1}개
                 </p>

@@ -79,7 +79,7 @@ test("협업 매칭 변경 확인: 변경 없음은 카드를 유지하고 버�
   }
 });
 
-// 협업 카드·상세: 양방향 모두 등록 업체 → 업체 전화·채팅 한 행, 매물 위치는 협업 매물에만. 길안내·비공개 정보 없음
+// 협업 카드·상세: 양방향 모두 등록 업체 → 업체 전화·채팅 한 행, 매물 위치는 협업 매물의 금액 아래 정보 박스에만. 길안내·비공개 정보 없음
 const CUSTOMER_MATCH = {
   publicId: "nm_e2e_detail_customer",
   roomType: "원룸",
@@ -177,7 +177,13 @@ for (const kind of ["customer", "property"] as const) {
         if (kind === "customer") {
           await expect(location).toContainText("천호동");
           const locationBox = await location.boundingBox();
-          expect(contactBox && locationBox && locationBox.y >= contactBox.y + contactBox.height).toBeTruthy();
+          const amountBox = await detail.getByTestId("network-detail-amount").boundingBox();
+          expect(contactBox && amountBox && locationBox && amountBox.y >= contactBox.y + contactBox.height &&
+            locationBox.y >= amountBox.y + amountBox.height && Math.abs(locationBox.x - amountBox.x) <= 1).toBeTruthy();
+          const locationLabel = await location.locator("p").nth(0).boundingBox();
+          const locationValue = await location.locator("p").nth(1).boundingBox();
+          expect(locationLabel && locationValue && locationValue.y >= locationLabel.y + locationLabel.height &&
+            Math.abs(locationValue.x - locationLabel.x) <= 1).toBeTruthy();
           await expect(location.locator("a, button")).toHaveCount(0);
         } else {
           await expect(location).toHaveCount(0);

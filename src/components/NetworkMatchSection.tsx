@@ -239,10 +239,10 @@ export function useNetworkCardController({
         dense
         showClose
         overlayClassName="z-[70]"
-        className="max-h-[85vh] overflow-hidden"
+        className="max-h-[85vh] overflow-hidden !px-3 !pb-3 !pt-3"
       >
         {preview ? (
-          <div className="max-h-[55vh] space-y-2 overflow-y-auto text-sm text-gray-800">
+          <div className="max-h-[55vh] space-y-1.5 overflow-y-auto text-sm text-gray-800">
             <NetworkMatchDetail kind={kind} item={preview} ready={status === "ready" && !inquiring}
               unread={unreadForMatch(unread, kind, baseId, preview.publicId)}
               onChat={() => void startInquiry(preview.publicId)}

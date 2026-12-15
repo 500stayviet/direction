@@ -12,17 +12,17 @@ import { compactPublicRegions, summarizeNetworkItem, type NetworkBaseKind, type 
 import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import { formatCardAddress } from "@/lib/seoulRegions";
 
-const box = "rounded-xl bg-[#F8FAFC] px-3 py-1.5";
-const boxLabel = "text-[12px] font-bold text-gray-400";
-const boxValue = "text-[14px] font-extrabold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere]";
-const staticRow = "relative flex min-h-[48px] w-full items-center justify-center rounded-xl border border-gray-200 bg-white px-3 pb-1.5 pt-2.5 text-center";
+const box = "rounded-xl bg-[#F8FAFC] px-3 py-1";
+const boxLabel = "text-[11px] font-bold text-gray-400";
+const boxValue = "text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere]";
+const staticRow = "relative flex min-h-[44px] w-full items-center justify-center rounded-xl border border-gray-200 bg-white px-3 pb-1 pt-2 text-center";
 
 type Tone = keyof typeof conditionToneClass;
 
-function Info({ label, value }: { label: string; value: string }) {
+function Info({ label, value, testId }: { label: string; value: string; testId?: string }) {
   if (!value) return null;
   return (
-    <div className={box}>
+    <div className={box} data-testid={testId}>
       <p className={boxLabel}>{label}</p>
       <p className={boxValue}>{value}</p>
     </div>
@@ -83,16 +83,16 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCh
   }
 
   return (
-    <Card data-testid="network-match-detail" className="space-y-2 !px-3 !pb-3 !pt-3">
+    <Card data-testid="network-match-detail" className="space-y-1.5 !px-3 !pb-2.5 !pt-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <DetailDealBadge dealType={item.dealType ?? ""} details={[roomType === "-" ? "" : roomType, item.areaBand ? (customer ? `희망 ${item.areaBand}` : item.areaBand) : ""]} />
         <span className="rounded-md bg-[#0E7490] px-2 py-1 text-[11px] font-bold leading-none text-white">협업공유</span>
       </div>
 
-      <div className="space-y-3.5 pt-2.5">
+      <div className="space-y-2.5 pt-1.5">
         <div className={staticRow} data-testid="network-detail-agency">
           <span className={detailContactLabel}>등록 업체</span>
-          <p className="text-[16px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{summary.agencyName}</p>
+          <p className="text-[15px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{summary.agencyName}</p>
         </div>
         <div className="grid grid-cols-2 gap-2" data-testid="network-detail-contact">
           {phone ? (
@@ -115,24 +115,19 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCh
             </span>
           </button>
         </div>
-        {location ? (
-          <div className={staticRow} data-testid="network-detail-location">
-            <span className={detailContactLabel}>매물 위치</span>
-            <p className="text-[15px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{location}</p>
-          </div>
-        ) : null}
       </div>
 
-      <Info label="금액" value={amount} />
+      <Info label="금액" value={amount} testId="network-detail-amount" />
+      <Info label="매물 위치" value={location} testId="network-detail-location" />
       <Info label="희망 지역" value={customer ? compactPublicRegions(customer.preferredRegions) : ""} />
       <Info label="방 · 화장실" value={rooms} />
       <Info label="관리비" value={maintenance} />
       <Info label={customer ? "입주희망" : "입주 가능"} value={item.moveInLabel ?? ""} />
 
       {chips.length ? (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1">
           {chips.map((chip) => (
-            <span key={chip.text} className={`inline-flex items-center rounded-full px-3 py-1.5 text-[14px] font-bold leading-none ${conditionToneClass[chip.tone]}`}>
+            <span key={chip.text} className={`inline-flex items-center rounded-full px-2.5 py-1.5 text-[13px] font-bold leading-none ${conditionToneClass[chip.tone]}`}>
               {chip.text}
             </span>
           ))}

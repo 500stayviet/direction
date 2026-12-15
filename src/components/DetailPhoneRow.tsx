@@ -10,9 +10,9 @@ export const detailContactLabel =
 /** 누르면 일어나는 동작 문구 — 본문은 좌우 px-7 로 비워 가운데 정렬을 유지한다 */
 export const detailContactAction =
   "absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold leading-none";
-/** 버튼 바깥 오른쪽 위 안내 — 아래 여백은 윗선에 걸친 이름표와 겹치지 않는 높이 */
+/** 버튼 바깥 오른쪽 위 안내 — 버튼에 붙인다. 윗선 이름표와는 좌우로 나뉜다 */
 export const detailContactHint =
-  "mb-3 block text-right text-[11px] font-semibold leading-tight text-orange-600";
+  "mb-0.5 block text-right text-[10px] font-medium leading-tight text-orange-600";
 
 /** 고객·매물 상세 전용 — 왼쪽 윗선에 역할 이름표, 가운데에 전화번호 */
 export function DetailPhoneRow({
@@ -29,7 +29,8 @@ export function DetailPhoneRow({
 }) {
   const content = (
     <>
-      <span className={detailContactLabel} title={role}>
+      {/* 안내가 붙는 행은 긴 상호가 안내 쪽으로 넘어가지 않게 줄인다 */}
+      <span className={`${detailContactLabel}${outerHint && phone ? " !max-w-[calc(100%-10rem)]" : ""}`} title={role}>
         {role}
       </span>
       <span className="flex w-full min-w-0 flex-col items-center px-7 text-center">
@@ -57,7 +58,7 @@ export function DetailPhoneRow({
   if (link && outerHint) {
     return (
       <div>
-        <span className={detailContactHint}>번호를 누르면 전화앱으로 이동</span>
+        <span className={detailContactHint}>아래 번호를 누르면 전화앱으로 이동</span>
         {link}
       </div>
     );

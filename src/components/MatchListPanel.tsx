@@ -369,7 +369,7 @@ export function MatchingPropertiesSection({
         dense
         showClose
         overlayClassName="z-[70]"
-        className="max-h-[85vh] overflow-hidden"
+        className="max-h-[85vh] overflow-hidden !px-3 !pb-3 !pt-3"
       >
         {preview ? (
           <div className="max-h-[55vh] overflow-y-auto">
@@ -588,7 +588,7 @@ export function MatchingCustomersSection({
         dense
         showClose
         overlayClassName="z-[70]"
-        className="max-h-[85vh] overflow-hidden"
+        className="max-h-[85vh] overflow-hidden !px-3 !pb-3 !pt-3"
       >
         {preview ? (
           <div className="max-h-[55vh] overflow-y-auto">

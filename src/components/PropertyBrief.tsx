@@ -264,10 +264,10 @@ export function PropertyBrief({
           )}
         </div>
         {compactContacts ? (
-          <div className="space-y-3.5 pt-2.5">
+          <div className="space-y-2.5 pt-0.5">
             {naviAddress ? (
               <div>
-                <span className={detailContactHint}>주소를 누르면 네비(지도) 앱으로 이동</span>
+                <span className={detailContactHint}>아래 주소를 누르면 네비(지도) 앱으로 이동</span>
                 <AddressLink
                   address={property.address}
                   showIcon={false}

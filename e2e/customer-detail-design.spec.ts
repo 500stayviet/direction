@@ -261,7 +261,7 @@ for (const width of [320, 430]) {
   });
 }
 
-test("고객 상세: 방·화장실(투룸)과 지목(토지) 값은 박스 오른쪽에 맞는다", async ({ page }) => {
+test("고객 상세: 방·화장실 값은 라벨 아래, 지목 값은 박스 오른쪽에 있다", async ({ page }) => {
   const user = uniqueUser("cdrows");
   let userId: string | undefined;
   try {
@@ -278,9 +278,9 @@ test("고객 상세: 방·화장실(투룸)과 지목(토지) 값은 박스 오�
     await page.goto(`/customers/${two.id}`);
     const roomRow = page.getByText("방 · 화장실", { exact: true }).locator("xpath=..");
     await expect(roomRow).toBeVisible({ timeout: 30_000 });
-    const rb = await roomRow.boundingBox();
+    const rl = await roomRow.locator("p").first().boundingBox();
     const rv = await roomRow.locator("p").nth(1).boundingBox();
-    expect(rb && rv && Math.abs(rb.x + rb.width - 12 - (rv.x + rv.width)) <= 4).toBeTruthy();
+    expect(rl && rv && rv.y >= rl.y + rl.height && Math.abs(rv.x - rl.x) <= 1).toBeTruthy();
 
     await page.goto(`/customers/${land.id}`);
     const landRow = page.getByTestId("customer-brief-land-category");
