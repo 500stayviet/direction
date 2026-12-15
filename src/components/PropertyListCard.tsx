@@ -205,7 +205,7 @@ export function PropertyListCard({
                     unseenStyles.shine,
                   ].join(" ")}
                 >
-                  {`새 매칭 ${newMatchTotal}건`}
+                  {matchFooter ? "새 매칭" : `새 매칭 ${newMatchTotal}건`}
                 </span>
               ) : null}
               {showMatchCount ? (

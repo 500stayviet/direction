@@ -196,7 +196,7 @@ function CustomerDetailPageContent() {
     [customer, propertiesForMatch, myId, filterActive, savedFilter, excluded]
   );
 
-  // 신규 매칭: 같은 조건에서 새로 들어온 항목만 상단 그룹으로(조건 저장 시 현재 결과가 기준)
+  // 같은 조건에서 새로 들어온 항목은 해당 매칭 구역의 카드에 표시한다.
   const { entry: seenEntry, reconcile, markSeen } = useMatchSeen(
     matchFilterKey("customer", params.id)
   );
@@ -222,6 +222,7 @@ function CustomerDetailPageContent() {
         : { fresh: [], own: [], partner: [], partnerIds: new Set<string>() },
     [customer, matches, seenEntry, filterSig]
   );
+  const freshOwnIds = new Set(split.fresh.filter((p) => !split.partnerIds.has(p.id)).map((p) => p.id));
 
   // 외부 협력업체 매물 — 서버가 같은 수동 금액 범위로 판정하고, 신규·제외는 외부 공개 ID 기준
   // 알림 진입(extAlert=1)이면 저장한 수동 범위와 분리해 기본(자동) 범위로 조회한다 — 저장 필터는 바꾸지 않는다
@@ -584,8 +585,7 @@ function CustomerDetailPageContent() {
 
   // 화면에 실제로 보이는 매칭 수(내부 + 외부, 중복 ID 제외). 조회가 끝나기 전에는 임의 수를 보이지 않는다.
   const shownMatchIds = new Set<string>([
-    ...split.fresh.map((x) => `p:${x.id}`),
-    ...split.own.map((x) => `p:${x.id}`),
+    ...[...matches.own, ...matches.partner].map((x) => `p:${x.id}`),
     ...(alertExtra ? [`p:${alertExtra.item.id}`] : []),
     ...(externalVisible && external.status === "ready"
       ? [...external.fresh, ...external.items].map((x) => `e:${x.publicId}`)
@@ -719,11 +719,12 @@ function CustomerDetailPageContent() {
                   onExclude={handleExclude}
                 />
               ) : null}
-              {split.fresh.length > 0 ? (
+              {matches.partner.length > 0 ? (
                 <MatchingPropertiesSection
-                  title="신규 매칭"
-                  items={split.fresh}
-                  partnerIds={split.partnerIds}
+                  title="공유 매물"
+                  items={matches.partner}
+                  matchKind="partner"
+                  freshIds={split.partnerIds}
                   customerId={customer.id}
                   emptyText=""
                   variant="customer-detail"
@@ -733,24 +734,11 @@ function CustomerDetailPageContent() {
                   onExclude={handleExclude}
                 />
               ) : null}
-              {externalVisible && external.fresh.length > 0 ? (
-                <NetworkMatchList
-                  kind="customer"
-                  title="신규 매칭 · 현장동선내 공유 매물"
-                  items={external.fresh}
-                  status={external.status}
-                  emptyText=""
-                  freshGroup
-                  baseId={customer.id}
-                  onChat={externalCards.startInquiry}
-                  onOpenCard={externalCards.openCard}
-                  onRequestExclude={externalCards.requestExclude}
-                />
-              ) : null}
               <MatchingPropertiesSection
                 title="내 매물"
                 listHint="(내 매물리스트)"
-                items={split.own}
+                items={matches.own}
+                freshIds={freshOwnIds}
                 customerId={customer.id}
                 emptyText={poolReady ? "조건에 맞는 내 매물이 없습니다." : ""}
                 variant="customer-detail"
@@ -764,7 +752,8 @@ function CustomerDetailPageContent() {
                   kind="customer"
                   extraNotice={externalNotice}
                   title="현장동선내 공유 매물"
-                  items={external.items}
+                  items={[...external.fresh, ...external.items]}
+                  freshIds={new Set(external.fresh.map((item) => item.publicId))}
                   status={external.status}
                   emptyText="조건에 맞는 현장동선내 공유 매물이 없습니다."
                   notice={externalCards.notice}

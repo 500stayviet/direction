@@ -144,6 +144,7 @@ export function MatchingPropertiesSection({
   customerId,
   matchKind = "own",
   variant = "default",
+  freshIds,
 }: {
   title: string;
   listHint?: string;
@@ -152,6 +153,7 @@ export function MatchingPropertiesSection({
   emptyText: ReactNode;
   /** 고객 상세 전용 카드 표시(기본은 기존 목록 카드) */
   variant?: "default" | "customer-detail";
+  freshIds?: ReadonlySet<string>;
   /** 확인 후 이 고객·매물 쌍을 매칭에서 제외 */
   onExclude: (item: ListedProperty) => void;
   /** 카드를 열어 확인함(신규 매칭 → 일반 목록 이동) */
@@ -291,8 +293,8 @@ export function MatchingPropertiesSection({
           const owner = p.ownerUserId ?? p.createdBy;
           const team = Boolean(viewerId && owner && owner !== viewerId && p.workspaceShared);
           const matchNew =
-            Boolean(customerId) &&
-            isMatchUnseen(customerId!, p.id, "customer", partner);
+            Boolean(freshIds?.has(p.id)) ||
+            (Boolean(customerId) && isMatchUnseen(customerId!, p.id, "customer", partner));
           return (
             <div
               key={p.id}

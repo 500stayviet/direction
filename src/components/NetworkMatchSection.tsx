@@ -231,11 +231,13 @@ export function NetworkMatchList({
   baseId,
   onChat,
   freshGroup = false,
+  freshIds,
 }: {
   baseId: string;
   onChat: (publicId: string) => void;
   /** 신규 매칭 그룹 여부(상세 카드의 새 매칭 표시) */
   freshGroup?: boolean;
+  freshIds?: ReadonlySet<string>;
   kind: NetworkBaseKind;
   title: string;
   items: NetworkMatchItem[];
@@ -303,7 +305,7 @@ export function NetworkMatchList({
                 <NetworkMatchCompactCard
                   kind={kind}
                   item={item}
-                  fresh={freshGroup}
+                  fresh={freshGroup || freshIds?.has(item.publicId)}
                   ready={status === "ready"}
                   unread={unreadForMatch(unread, kind, baseId, item.publicId)}
                   onChat={() => onChat(item.publicId)}
