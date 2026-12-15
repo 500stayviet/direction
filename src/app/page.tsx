@@ -316,7 +316,7 @@ export default function HomePage() {
 
       <AdBanner slot="home" className="mt-3" />
 
-      <SiteFooter />
+      <SiteFooter compact />
 
       <RequireAuthModal
         open={authModalOpen}

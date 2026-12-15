@@ -254,26 +254,19 @@ function UpdateRows({
                   ))}
                 </p>
                 {item.category === "legal" ? (
-                  <>
-                    <p className="mt-0.5 text-[12px] font-semibold leading-snug text-gray-700">
-                      {item.selection === "auto"
-                        ? ["자동 선별", item.group, "개정 이유 원문"].filter(Boolean).join(" · ")
-                        : item.article}
-                    </p>
-                    <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
-                      {today ? (
-                        <>
-                          <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalDisplayStatus(item, today)]}`}>
-                            {legalDisplayStatus(item, today)}
-                          </span>
-                          {" · "}
-                        </>
-                      ) : null}
-                      {[item.topic, item.agency, today ? effectiveDateLabel(item, today) : ""]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </>
+                  <p className="mt-0.5 text-[12px] leading-snug text-gray-500">
+                    {today ? (
+                      <>
+                        <span className={`font-semibold ${LEGAL_STATUS_CLASS[legalDisplayStatus(item, today)]}`}>
+                          {legalDisplayStatus(item, today)}
+                        </span>
+                        {" · "}
+                      </>
+                    ) : null}
+                    {[item.topic, item.agency, formatUpdateDate(item.effectiveAt)]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
                 ) : (
                   <p className="mt-1 text-[12px] leading-snug text-gray-500">
                     {item.source} · {formatUpdateDate(item.publishedAt)}

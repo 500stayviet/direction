@@ -5,6 +5,7 @@ import { SITE, siteMailtoHref } from "@/lib/constants/site";
 type SiteFooterProps = {
   /** 홈 하단처럼 소개·약관 링크 표시 (기본 true) */
   showNavLinks?: boolean;
+  compact?: boolean;
   className?: string;
 };
 
@@ -32,6 +33,7 @@ function FooterMetaRow({
 
 export function SiteFooter({
   showNavLinks = true,
+  compact = false,
   className = "",
 }: SiteFooterProps) {
   const year = new Date().getFullYear();
@@ -66,36 +68,53 @@ export function SiteFooter({
         </nav>
       ) : null}
 
-      <div
-        className={[showNavLinks ? "mt-2.5" : "", "space-y-1.5"]
-          .filter(Boolean)
-          .join(" ")}
-      >
-        <p className="text-[13px] font-semibold tracking-tight text-gray-800">
-          {SITE.serviceName}
-        </p>
-
-        <dl className="space-y-0.5 text-[11px] leading-snug">
-          <FooterMetaRow label="상호">{SITE.companyName}</FooterMetaRow>
-          <FooterMetaRow label="대표">{SITE.representative}</FooterMetaRow>
-          <FooterMetaRow label="사업자등록번호">
-            {SITE.businessNumber}
-          </FooterMetaRow>
-          <FooterMetaRow label="주소">{SITE.address}</FooterMetaRow>
-          <FooterMetaRow label="고객문의">
-            <a
-              href={siteMailtoHref()}
-              className="underline-offset-2 transition-colors hover:text-gray-800 hover:underline"
-            >
+      {compact ? (
+        <div className="mt-2.5 space-y-0.5 text-[11px] leading-snug text-gray-600">
+          <p className="flex flex-wrap gap-x-1.5">
+            <span className="font-semibold text-gray-800">{SITE.companyName}</span>
+            <span>· 대표 {SITE.representative}</span>
+            <span>· 사업자등록번호 {SITE.businessNumber}</span>
+          </p>
+          <p>{SITE.address}</p>
+          <p>
+            고객문의{" "}
+            <a href={siteMailtoHref()} className="underline underline-offset-2 hover:text-gray-900">
               {SITE.contactEmail}
             </a>
-          </FooterMetaRow>
-        </dl>
+          </p>
+        </div>
+      ) : (
+        <div
+          className={[showNavLinks ? "mt-2.5" : "", "space-y-1.5"]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          <p className="text-[13px] font-semibold tracking-tight text-gray-800">
+            {SITE.serviceName}
+          </p>
 
-        <p className="pt-0.5 text-[10px] leading-snug text-gray-400">
-          © {year} {SITE.companyName}. All rights reserved.
-        </p>
-      </div>
+          <dl className="space-y-0.5 text-[11px] leading-snug">
+            <FooterMetaRow label="상호">{SITE.companyName}</FooterMetaRow>
+            <FooterMetaRow label="대표">{SITE.representative}</FooterMetaRow>
+            <FooterMetaRow label="사업자등록번호">
+              {SITE.businessNumber}
+            </FooterMetaRow>
+            <FooterMetaRow label="주소">{SITE.address}</FooterMetaRow>
+            <FooterMetaRow label="고객문의">
+              <a
+                href={siteMailtoHref()}
+                className="underline-offset-2 transition-colors hover:text-gray-800 hover:underline"
+              >
+                {SITE.contactEmail}
+              </a>
+            </FooterMetaRow>
+          </dl>
+
+          <p className="pt-0.5 text-[10px] leading-snug text-gray-400">
+            © {year} {SITE.companyName}. All rights reserved.
+          </p>
+        </div>
+      )}
     </footer>
   );
 }
