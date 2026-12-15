@@ -84,6 +84,7 @@ export async function fetchNetworkMatches<T extends NetworkMatchItem>(
       cache: "no-store",
       signal,
     });
+    if (res.status === 401) return { ok: false, reason: "auth" };
     if (res.status === 404) return { ok: false, reason: "gone" };
     if (!res.ok) return { ok: false, reason: "error" };
     const body = (await res.json()) as { ok?: boolean; matches?: unknown };

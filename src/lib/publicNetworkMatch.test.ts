@@ -503,6 +503,27 @@ describe("서버 조회", () => {
     assert.deepEqual(calls.profileIn, [["owner-a"]]);
   });
 
+  it("같은 고객을 다시 조회하면 협업 매물의 수정과 공유 철회를 반영한다", async () => {
+    const candidate = dbRow("listed_properties", property({ id: "p1", deposit: 10000 }));
+    const { admin } = fakeAdmin({
+      baseTable: "customers",
+      base: dbRow("customers", customer(), { user_id: ME, workspace_id: TEAM, network_shared: false }),
+      candidates: [candidate],
+      profiles: [],
+    });
+    const load = () => loadPublicNetworkMatches(admin, ME, { kind: "customer", id: "c1" });
+    const before = await load();
+    assert.equal(before?.matches[0]?.deposit, 10000);
+
+    candidate.payload = property({ id: "p1", deposit: 10500 });
+    const updated = await load();
+    assert.equal(updated?.matches[0]?.publicId, before?.matches[0]?.publicId);
+    assert.equal(updated?.matches[0]?.deposit, 10500);
+
+    candidate.network_shared = false;
+    assert.deepEqual((await load())?.matches, []);
+  });
+
   it("후보 조회 오류는 빈 성공 응답이 아니라 오류로 전달한다", async () => {
     const candidates = Array.from({ length: 600 }, (_, i) =>
       dbRow("listed_properties", property({ id: `p${String(i).padStart(4, "0")}` }))

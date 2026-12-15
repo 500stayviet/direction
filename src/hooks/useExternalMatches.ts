@@ -30,7 +30,7 @@ export function useExternalMatches<T extends NetworkMatchItem>(
   enabled: boolean,
   userId: string | null | undefined
 ) {
-  const net = useNetworkMatches<T>(kind, baseId, filter, enabled, userId);
+  const net = useNetworkMatches<T>(kind, baseId, filter, enabled, userId, true);
   const { excluded, exclude } = useMatchExcludes();
   const { entry, reconcile, markSeen } = useMatchSeen(networkDetailKey(kind, baseId));
   // 앱 알림(전역 스냅샷)으로 새로 생긴 쌍도 신규 그룹에 함께 표시한다

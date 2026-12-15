@@ -601,16 +601,14 @@ export async function loadPublicNetworkMatches(
   target: { kind: "customer" | "property"; id: string; filter?: MatchAmountFilter | null }
 ): Promise<NetworkMatchResult | null> {
   const secret = networkMatchSecret();
-  const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
 
   if (target.kind === "customer") {
     const row = await loadOwnedBase<Customer>(admin, "customers", target.id, viewerUserId);
     if (!row || !isOwnedBase(row, viewerUserId)) return null;
-    const candidateProperties = await loadCandidates<ListedProperty>(
-      admin,
-      "listed_properties",
-      viewerUserId
-    );
+    const [viewerWorkspaceId, candidateProperties] = await Promise.all([
+      loadViewerWorkspaceId(admin, viewerUserId),
+      loadCandidates<ListedProperty>(admin, "listed_properties", viewerUserId),
+    ]);
     const first = buildNetworkMatches({
       base: { kind: "customer", row },
       viewerUserId,
@@ -645,7 +643,10 @@ export async function loadPublicNetworkMatches(
     viewerUserId
   );
   if (!row || !isOwnedBase(row, viewerUserId)) return null;
-  const candidateCustomers = await loadCandidates<Customer>(admin, "customers", viewerUserId);
+  const [viewerWorkspaceId, candidateCustomers] = await Promise.all([
+    loadViewerWorkspaceId(admin, viewerUserId),
+    loadCandidates<Customer>(admin, "customers", viewerUserId),
+  ]);
   const first = buildNetworkMatches({
     base: { kind: "property", row },
     viewerUserId,

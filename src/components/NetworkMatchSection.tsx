@@ -280,7 +280,7 @@ export function NetworkMatchList({
       {items.length === 0 ? (
         status === "loading" ? (
           <AppLoading compact/>
-        ) : status === "ready" ? (
+        ) : status === "ready" || status === "refreshing" ? (
           <Card className="!p-3">
             <p className="text-sm leading-relaxed text-gray-500">{emptyText}</p>
           </Card>

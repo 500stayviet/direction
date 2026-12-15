@@ -49,9 +49,12 @@ for (const width of [320, 430]) {
       if (!userId) throw new Error("no user id");
       const { id } = await insertCustomer({ ownerUserId: userId, name: "김민수" });
 
-      await page.route("**/api/network-matches?**", (route) =>
-        route.fulfill({ json: { ok: true, matches: [MATCH] } })
-      );
+      const refresh = { gate: undefined as Promise<void> | undefined };
+      await page.route("**/api/network-matches?**", async (route) => {
+        const gate = refresh.gate;
+        if (gate) await gate;
+        await route.fulfill({ json: { ok: true, matches: gate ? [] : [MATCH] } });
+      });
       await prepareAppPage(page);
       await page.goto(`/customers/${id}`);
 
@@ -102,6 +105,20 @@ for (const width of [320, 430]) {
         await expect(shown).toBeHidden();
         await expect(card).toBeVisible();
       }
+
+      await page.getByRole("link", { name: "뒤로", exact: true }).click();
+      await expect(page).toHaveURL(/\/customers$/);
+      const gate = Promise.withResolvers<void>();
+      refresh.gate = gate.promise;
+      const refreshRequest = page.waitForRequest((request) => request.url().includes("/api/network-matches?"));
+      try {
+        await page.goBack({ waitUntil: "commit" });
+        await refreshRequest;
+        await expect(card).toBeVisible();
+      } finally {
+        gate.resolve();
+      }
+      await expect(card).toHaveCount(0);
     } finally {
       await purgeE2eUser(userId);
     }
