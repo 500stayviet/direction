@@ -7,7 +7,7 @@ import { InquiryMatchCardsView } from "@/components/InquiryMatchCards";
 import { keepEnrichment } from "@/lib/inquiryMatchCards";
 import { takeChatReturn, clearChatReturn } from "@/lib/inquiryOwnCard";
 import { getAuthEpoch } from "@/lib/auth";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
@@ -42,6 +42,7 @@ import {
   type OutboxItem,
   formatChatTime,
   isNearBottom,
+  incomingAfter,
   isChatSendEnter,
   loadLatestMessages,
   loadNewerMessages,
@@ -94,12 +95,21 @@ function ReadDot({ state }: { state: ReturnType<typeof readDotState> }) {
  * 확정 메시지 목록 — 입력(초안) 변경으로 부모가 다시 그려져도 messages·readView 가 같으면 다시 그리지 않는다.
  * data-incoming-id 는 읽음 관찰기가 증분으로 찾는다.
  */
-const ThreadMessages = memo(function ThreadMessages({ messages, readView }: { messages: InquiryMessage[]; readView: ReadView }) {
+const ThreadMessages = memo(function ThreadMessages({ messages, readView, boundary }: {
+  messages: InquiryMessage[]; readView: ReadView; boundary: string | null;
+}) {
   return (
     <>
       {messages.map((m) => (
+        <Fragment key={m.id}>
+        {m.id === boundary && (
+          <div data-testid="chat-read-boundary" className="flex items-center gap-2 py-2 text-[11px] font-semibold text-slate-500">
+            <span className="h-px flex-1 bg-slate-300" />
+            여기까지 읽으셨습니다
+            <span className="h-px flex-1 bg-slate-300" />
+          </div>
+        )}
         <div
-          key={m.id}
           data-incoming-id={m.mine ? undefined : m.id}
           className={`flex ${m.mine ? "justify-end" : "justify-start"}`}
         >
@@ -117,6 +127,7 @@ const ThreadMessages = memo(function ThreadMessages({ messages, readView }: { me
             </span>
           </div>
         </div>
+        </Fragment>
       ))}
     </>
   );
@@ -223,7 +234,10 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   const prependSnapshot = useRef<{ top: number; height: number } | null>(null);
   const lastIdRef = useRef<string | null>(null);
   /** 하단에서 떨어져 읽는 중 새 메시지가 도착했는지 */
-  const [newBelow, setNewBelow] = useState(false);
+  const [newBelow, setNewBelow] = useState(0);
+  const [boundary, setBoundary] = useState<string | null>(null);
+  const entering = useRef(true);
+  const positionBoundary = useRef(false);
   // 실제로 보인 수신 메시지만 읽음 저장 — 큐·관찰 세대는 방·계정 변경과 종료 때 끊는다
   const readQueueRef = useRef<ReturnType<typeof createReadQueue> | null>(null);
   const intersecting = useRef<Set<string>>(new Set());
@@ -425,7 +439,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   const observedRef = useRef(new Map<string, Element>());
   useEffect(() => {
     const root = scrollRef.current;
-    if (!root || typeof IntersectionObserver === "undefined") return;
+    if (!root || unconfirmedView || typeof IntersectionObserver === "undefined") return;
     const gen = readGen.current;
     const obs = new IntersectionObserver(
       (entries) => {
@@ -455,7 +469,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       intersecting.current = new Set();
     };
     // epoch: 큐와 함께 관찰기도 현재 세대의 readGen 으로 다시 연결한다
-  }, [status, threadId, userId, epoch, commitRead]);
+  }, [status, threadId, userId, epoch, commitRead, unconfirmedView]);
 
   useEffect(() => {
     const obs = observerRef.current;
@@ -478,7 +492,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       observedRef.current.delete(id);
       intersecting.current.delete(id);
     }
-  }, [shownMessages, status, threadId, userId, epoch, commitRead]);
+  }, [shownMessages, status, threadId, userId, epoch, commitRead, unconfirmedView]);
 
   /** 최신 페이지(첫 진입) 또는 이후 새 메시지를 끝까지 읽는다. */
   const refresh = useCallback(async (light = false): Promise<void> => {
@@ -500,13 +514,23 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         setLatestOk(false);
       }
       if (newestRef.current === null) {
-        const res = await loadLatestMessages(threadId);
+        const res = await loadLatestMessages(threadId, userId, epoch);
         if (gen !== genRef.current || epoch !== getAuthEpoch()) return;
         if (!res.ok) return fail(res.status);
         setThread(res.thread); // 최신 전체 응답의 카드 보강 실패는 이전 상대 카드로 채우지 않는다(표시·모달에서 제외)
         metadataFresh.current = true;
+        if (entering.current) {
+          entering.current = false;
+          setBoundary(res.firstUnreadId ?? null);
+          positionBoundary.current = !!res.firstUnreadId;
+        }
         const restored = restoredRef.current;
-        if (restored) {
+        if (res.hasNewer) {
+          // 첫 미읽음이 최신 페이지 밖인 방. 캐시와 사이가 비지 않도록 여기서부터 증분 조회한다.
+          restoredRef.current = null;
+          setMessages(res.messages);
+          setOlderCursor(res.olderCursor ?? null);
+        } else if (restored) {
           // 복원 후 첫 확인 — 겹칠 때만 병합, 아니면 서버 최신 페이지·실제 커서만 사용(빈틈·가짜 커서 방지)
           restoredRef.current = null;
           const rec = reconcileLatest(
@@ -527,7 +551,8 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         setUnconfirmed(false);
         setLatestOk(true);
         setStatus("ready");
-        return;
+        if (!res.hasNewer || !newestRef.current) return;
+        light = true;
       }
       let cursor: string = newestRef.current;
       for (let i = 0; i < AFTER_PAGE_LIMIT; i += 1) {
@@ -544,6 +569,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         }
         setMessages((prev) => mergeMessages(prev, res.messages));
         if (res.newestCursor) {
+          if (res.hasMore && res.newestCursor === cursor) break;
           newestRef.current = res.newestCursor;
           cursor = res.newestCursor;
         }
@@ -639,6 +665,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       thread,
       messages: shownMessages,
       olderCursor,
+      newestCursor: newestRef.current,
       readIds: readView.read,
       readCheckedAt: lastReadCheckAt.current,
     });
@@ -666,6 +693,13 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     })();
   });
   useVisiblePolling(pollThread, inquiryPollInterval(realtimeReady, THREAD_POLL_MS), Boolean(userId) && status !== "gone" && status !== "auth");
+  useEffect(() => {
+    const online = () => {
+      if (document.visibilityState === "visible" && userId && status !== "gone" && status !== "auth") void pollThread();
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, [pollThread, status, userId]);
 
   const loadOlder = async () => {
     if (!olderCursor || olderBusy || unconfirmedNow()) return; // 최신 확인 전에는 과거 조회 금지
@@ -697,8 +731,19 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     if (!el) return;
     // 끝에 새로 붙은 메시지인지(과거 페이지 붙임·첫 로딩 제외)
     const lastId = messages.at(-1)?.id ?? null;
-    const appended = lastIdRef.current !== null && lastId !== null && lastId !== lastIdRef.current;
+    const appended = incomingAfter(messages, lastIdRef.current);
     lastIdRef.current = lastId;
+    if (positionBoundary.current && boundary) {
+      positionBoundary.current = false;
+      const marker = el.querySelector<HTMLElement>('[data-testid="chat-read-boundary"]');
+      if (marker) {
+        forceBottom.current = false;
+        el.scrollTop += marker.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+        stickBottom.current = isNearBottom(el);
+        setNewBelow(0);
+        return;
+      }
+    }
     const snap = prependSnapshot.current;
     if (snap) {
       prependSnapshot.current = null;
@@ -708,25 +753,25 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     if (forceBottom.current || stickBottom.current) {
       el.scrollTop = el.scrollHeight;
       if (messages.length > 0) forceBottom.current = false;
-      setNewBelow(false);
+      setNewBelow(0);
     } else if (appended) {
       // 과거를 읽는 중에는 위치를 지키고 새 메시지 이동 버튼만 보여 준다
-      setNewBelow(true);
+      setNewBelow(n => n + appended);
     }
-  }, [messages]);
+  }, [messages, boundary]);
 
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
     stickBottom.current = isNearBottom(el);
-    if (stickBottom.current) setNewBelow(false);
+    if (stickBottom.current) setNewBelow(0);
   };
   const jumpToBottom = () => {
     const el = scrollRef.current;
     if (!el) return;
     stickBottom.current = true;
     el.scrollTop = el.scrollHeight;
-    setNewBelow(false);
+    setNewBelow(0);
   };
 
   // 포커스 뒤 고정 지연 대신 실제 크기 변경(키보드·입력창 높이·카드 접기)에 맞춘다 — 하단에 있을 때만 하단 유지
@@ -922,7 +967,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
                 {canSend ? INQUIRY_PLACEHOLDER : "표시할 메시지가 없어요."}
               </p>
             ) : null}
-            <ThreadMessages messages={shownMessages} readView={readView} />
+            <ThreadMessages messages={shownMessages} readView={readView} boundary={boundary} />
             {visibleOutbox.map((o) => (
               <div key={`outbox-${o.id}`} data-outbox-id={o.id} className="flex justify-end">
                 <div className="max-w-[80%]">
@@ -974,7 +1019,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
               data-testid="chat-new-message"
               className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-gray-900/85 px-3 py-1.5 text-xs font-bold text-white shadow-md"
             >
-              새 메시지 ↓
+              새 메시지 {newBelow}개 ↓
             </button>
           ) : null}
           </div>

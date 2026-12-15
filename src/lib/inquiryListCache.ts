@@ -90,6 +90,7 @@ export function updateListCacheItems(
 }
 
 export function removeFromListCache(userId: string, threadId: string) {
+  removeThreadCache(threadId);
   if (!entry || entry.userId !== userId) return;
   entry = { ...entry, threads: entry.threads.filter((t) => t.threadId !== threadId) };
   gen += 1;

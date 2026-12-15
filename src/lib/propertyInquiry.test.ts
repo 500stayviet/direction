@@ -1,11 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createClient } from "@supabase/supabase-js";
 import {
   INQUIRY_MESSAGE_MAX,
   loadIndependent,
   counterpartId,
   firstMessageConfirmed,
+  firstUnreadMessage,
   formatCursor,
   isParticipant,
   isThreadId,
@@ -863,7 +865,8 @@ describe("033 SQL·라우트·워크플로 정적 검증", () => {
   it("목록·메시지 라우트는 종료 여부를 담고 만료 메시지를 거른다", () => {
     assert.match(list, /toThreadView\(r, me, r\.closed\)/);
     assert.match(messages, /loadThreadClosed\(auth\.admin, thread\.id\)/);
-    assert.match(messages, /\.gte\("created_at", retentionCutoffIso\(\)\)/);
+    assert.match(messages, /const cutoff = retentionCutoffIso\(\)/);
+    assert.equal((messages.match(/\.gte\("created_at", cutoff\)/g) ?? []).length, 2);
   });
 });
 
@@ -1259,6 +1262,28 @@ describe("독립 조회 병렬화(8-20-3)", () => {
     );
   });
 
+  it("첫 미읽음은 방·보관기한·내 읽음·상대 발신을 제한한 한 건만 요청한다", async () => {
+    let query = new URLSearchParams();
+    const cutoff = "2026-12-01T00:00:00.000Z";
+    const admin = createClient("https://example.invalid", "mock", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: async (input) => {
+        query = new URL(String(input)).searchParams;
+        return Response.json([{ id: "first", created_at: cutoff }]);
+      } },
+    });
+    assert.deepEqual(await firstUnreadMessage(admin, "room", "viewer", cutoff), { id: "first", at: cutoff });
+    assert.equal(query.get("thread_id"), "eq.room");
+    assert.equal(query.get("sender_id"), "neq.viewer");
+    assert.equal(query.get("seen.user_id"), "eq.viewer");
+    assert.equal(query.get("seen"), "is.null");
+    assert.equal(query.get("created_at"), "gte." + cutoff);
+    assert.equal(query.get("order"), "created_at.asc,id.asc");
+    assert.equal(query.get("limit"), "1");
+    await firstUnreadMessage(admin, "room", "viewer", cutoff, { boundary_at: cutoff, boundary_message_id: "previous" });
+    assert.equal(query.get("or"), `(created_at.gt.${cutoff},and(created_at.eq.${cutoff},id.gt.previous))`);
+  });
+
   it("라우트: 선행 확인 뒤에만 병렬 조회하고, 계약(DTO·오류 응답·withApiErrorLog·cutoff)은 유지한다", () => {
     const list = readFileSync("src/app/api/property-inquiries/route.ts", "utf8");
     const msgs = readFileSync("src/app/api/property-inquiries/[threadId]/messages/route.ts", "utf8");
@@ -1273,7 +1298,9 @@ describe("독립 조회 병렬화(8-20-3)", () => {
     assert.ok(msgs.indexOf("getAuthUserFromToken") < guard);
     assert.ok(guard < msgs.indexOf("await loadIndependent("));
     assert.match(msgs, /loadIndependent\(\s*\(\) => loadCounterparts[\s\S]*?\(\) => loadThreadClosed\(auth\.admin, thread\.id\),\s*\(\) => fetchMessageRows\(thread\.id\)/);
-    assert.match(msgs, /\.gte\("created_at", retentionCutoffIso\(\)\)/);
+    assert.match(msgs, /const cutoff = retentionCutoffIso\(\)/);
+    assert.match(msgs, /\.gte\("created_at", cutoff\)/);
+    assert.match(msgs, /before \|\| after \? Promise.resolve\(null\) : firstUnreadMessage\(auth.admin, thread.id, auth.user.id, cutoff, thread.hides/);
     assert.match(msgs, /\.limit\(limit \+ 1\)/);
     assert.match(msgs, /keysetFilter\("created_at", "id", after, "gt"\)/);
     assert.match(msgs, /keysetFilter\("created_at", "id", before, "lt"\)/);
@@ -1584,7 +1611,9 @@ describe("PLAN R1: 채팅 양쪽 협업 카드 서버 보강", () => {
     assert.match(list, /\[names, unreadCounts, match\] = await loadIndependent/);
     assert.match(msgs, /loadThreadMatchData\(auth\.admin, \[thread\], auth\.user\.id\)[\s\S]*?\.catch\(\(\) => null\)/);
     // delta 분기와 POST 전송은 보강을 호출하지 않는다
-    const delta = msgs.slice(msgs.indexOf('sp.get("delta") === "1"'), msgs.indexOf("const [names, closed, rows, match]"));
+    const delta = msgs.slice(msgs.indexOf('sp.get("delta") === "1"'), msgs.indexOf("const [names, closed, rows, match, first]"));
+    assert.ok(delta.includes("fetchMessageRows(thread.id)"));
+    assert.doesNotMatch(delta, /firstUnreadMessage/);
     assert.doesNotMatch(delta, /loadThreadMatchData/);
     assert.doesNotMatch(msgs.slice(msgs.indexOf("async function __POST_handler")), /loadThreadMatchData/);
     assert.match(prepare, /matchCardsFromTarget\(/);

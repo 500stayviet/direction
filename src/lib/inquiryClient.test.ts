@@ -71,6 +71,7 @@ import {
   scrollTopAfterPrepend,
   threadSummary,
   threadTargetLabel,
+  incomingAfter,
   validateDraft,
   type InquiryMessage,
   type InquiryThread,
@@ -90,6 +91,17 @@ const thr = (id: string): InquiryThread => ({
 });
 
 describe("inquiryClient", () => {
+  it("진입 구분선은 실제 받은 메시지만 가능하고 새 건수는 과거 추가·내 발신을 제외", () => {
+    const messages = [msg("a"), msg("b", true), msg("c"), msg("d")];
+    const page = { thread: thr("t"), messages, hasMore: false, newestCursor: "d", hasNewer: true };
+    assert.equal(validMessagePage({ ...page, firstUnreadId: "a" }, "t", "latest"), true);
+    for (const bad of ["b", "other", null]) {
+      assert.equal(validMessagePage({ ...page, firstUnreadId: bad }, "t", "latest"), false);
+    }
+    assert.equal(incomingAfter(messages, "a"), 2);
+    assert.equal(incomingAfter(messages, "d"), 0);
+    assert.equal(incomingAfter(messages, null), 0);
+  });
   it("Enter 전송, Shift+Enter 줄바꿈, 한글 IME 조합 및 보조키는 전송하지 않는다", () => {
     assert.equal(isChatSendEnter({ key: "Enter" }), true);
     for (const event of [
@@ -922,7 +934,7 @@ describe("채팅 목록 검색·양쪽 협업 카드(PLAN R)", () => {
     const { readFileSync } = await import("node:fs");
     const room = readFileSync("src/app/chat/[threadId]/page.tsx", "utf8");
     assert.match(room, /const ThreadMessages = memo\(/);
-    assert.match(room, /<ThreadMessages messages=\{shownMessages\} readView=\{readView\} \/>/);
+    assert.match(room, /<ThreadMessages messages=\{shownMessages\} readView=\{readView\} boundary=\{boundary\} \/>/);
     assert.match(room, /!matchModalOpen\.current && canMarkRead/); // 모달 뒤 새 메시지는 읽음 처리하지 않는다
     assert.match(room, /observedRef/); // 관찰 대상 증분 갱신
     assert.equal((room.match(/new IntersectionObserver\(/g) ?? []).length, 1);

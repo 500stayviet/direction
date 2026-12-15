@@ -7,6 +7,8 @@ import {
   THREAD_CACHE_MAX_ROOMS,
   clearThreadCache,
   getThreadCache,
+  joinLatest,
+  warmThread,
   peekThreadCache,
   removeThreadCache,
   setThreadCache,
@@ -85,7 +87,8 @@ describe("inquiryThreadCache", () => {
     assert.ok(getThreadCache("u1", 1, "t2", NOW));
   });
 
-  it("5분 이상 접근 없으면 제거, 접근하면 갱신", () => {
+  it("30분 이상 접근 없으면 제거, 접근하면 갱신", () => {
+    assert.equal(THREAD_CACHE_IDLE_MS, 1_800_000);
     put();
     assert.ok(getThreadCache("u1", 1, "t1", NOW + THREAD_CACHE_IDLE_MS - 1));
     assert.ok(getThreadCache("u1", 1, "t1", NOW + 2 * THREAD_CACHE_IDLE_MS - 2));
@@ -102,11 +105,12 @@ describe("inquiryThreadCache", () => {
     assert.equal(getThreadCache("u1", 1, "t1", NOW)?.messages.length, 2);
   });
 
-  it("방은 최대 5개(LRU), 메시지는 최신 100개 — 자르면 커서를 만들지 않는다", () => {
+  it("방은 최대 10개(LRU), 메시지는 최신 100개 — 자르면 커서를 만들지 않는다", () => {
+    assert.equal(THREAD_CACHE_MAX_ROOMS, 10);
     for (let i = 0; i < THREAD_CACHE_MAX_ROOMS + 2; i += 1) put(`r${i}`, {}, NOW + i);
     assert.equal(getThreadCache("u1", 1, "r0", NOW + 10), null);
     assert.equal(getThreadCache("u1", 1, "r1", NOW + 10), null);
-    assert.ok(getThreadCache("u1", 1, "r6", NOW + 10));
+    assert.ok(getThreadCache("u1", 1, "r11", NOW + 12));
     put("big", { messages: seq(1, 150), olderCursor: "real" }, NOW + 20);
     const c = getThreadCache("u1", 1, "big", NOW + 21);
     assert.equal(c?.messages.length, THREAD_CACHE_MAX_MESSAGES);
@@ -119,6 +123,41 @@ describe("inquiryThreadCache", () => {
     const c = getThreadCache("u1", 1, "first", NOW);
     assert.equal(c?.olderKnown, false);
     assert.equal(c?.messages.length, 1);
+  });
+
+  it("같은 방의 사전 조회와 진입만 합류하고 다른 인증 세대와 완료 응답은 분리", async () => {
+    const owner = { userId: "u", epoch: 1 };
+    let calls = 0;
+    const load = async () => {
+      calls++;
+      return { ok: false as const, status: 500, message: "retry" };
+    };
+    const a = joinLatest("t", owner, load);
+    assert.equal(a, joinLatest("t", owner, load));
+    assert.notEqual(a, joinLatest("t", { ...owner, epoch: 2 }, load));
+    await a;
+    await joinLatest("t", owner, load);
+    assert.equal(calls, 3);
+  });
+
+  it("동시 두 방 제한 및 숨김·로그아웃 이후 늦은 사전 조회 폐기", async () => {
+    const owner = { userId: "u", epoch: 1 };
+    let calls = 0;
+    const run = (id: string) => warmThread(id, owner, () => true, async () => {
+      calls++;
+      return { ...owner, threadId: id, thread: { ...thread(id), lastMessageAt: new Date().toISOString() },
+        messages: [], olderCursor: null, newestCursor: "cursor", readIds: [], readCheckedAt: 0 };
+    });
+    const tasks = [run("a"), run("a"), run("b"), run("c")];
+    removeThreadCache("a");
+    await Promise.all(tasks);
+    assert.equal(calls, 2);
+    assert.equal(peekThreadCache("u", 1, "a"), null);
+    assert.equal(peekThreadCache("u", 1, "b")?.newestCursor, "cursor");
+    const late = run("c");
+    clearThreadCache();
+    await late;
+    assert.equal(peekThreadCache("u", 1, "c"), null);
   });
 
 });
@@ -152,7 +191,7 @@ describe("peekThreadCache — 첫 렌더 읽기 전용 스냅샷(8-20-1)", () =>
     assert.equal(c?.messages.length, 0);
   });
 
-  it("유휴 5분 이상·30일 지난 메시지는 적중하지 않거나 걸러낸다", () => {
+  it("유휴 30분 이상·30일 지난 메시지는 적중하지 않거나 걸러낸다", () => {
     put();
     assert.equal(peekThreadCache("u1", 1, "t1", NOW + THREAD_CACHE_IDLE_MS), null);
     put("t2", { messages: [msg(1, false, NOW - 31 * 24 * 3600_000), msg(2)] });
@@ -300,7 +339,7 @@ describe("채팅방 페이지 계약", () => {
   });
   it("인증 세대 변경 — 읽음 저장 큐·관찰기 재연결, 과거 조회 소유권, 재전송은 실제 조작 시 세대 확인", () => {
     assert.match(src, /\[threadId, userId, epoch, commitRead, fail\]/); // 큐 effect: 세대 변경 시 dispose 후 재생성
-    assert.match(src, /\[shownMessages, status, threadId, userId, epoch, commitRead\]/); // 관찰기도 재연결
+    assert.match(src, /\[shownMessages, status, threadId, userId, epoch, commitRead, unconfirmedView\]/); // 잠정 캐시 확인 뒤 관찰기도 재연결
     assert.match(src, /olderTok !== olderSeq\.current\) return/);
     const eff = src.slice(src.indexOf("seenEpoch.current === epoch"), src.indexOf("}, [epoch, refresh]"));
     assert.match(eff, /olderSeq\.current \+= 1/);

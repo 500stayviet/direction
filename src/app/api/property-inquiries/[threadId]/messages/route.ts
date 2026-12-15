@@ -4,6 +4,7 @@ import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { loadThreadMatchData } from "@/lib/serverInquiryOwnCard";
 import {
   counterpartId,
+  firstUnreadMessage,
   formatCursor,
   keysetFilter,
   loadIndependent,
@@ -48,8 +49,9 @@ async function __GET_handler(request: Request, { params }: Params) {
   }
 
   try {
-    const thread = await loadParticipantThread(auth.admin, threadId, auth.user.id);
+    const thread = await loadParticipantThread(auth.admin, threadId, auth.user.id, new Date(), !before && !after);
     if (!thread) return NextResponse.json(NOT_FOUND, { status: 404 });
+    const cutoff = retentionCutoffIso();
     /** after: 이후 새 메시지(오름차순) / 그 외: 최신 또는 before 이전(내림차순) — 모두 limit+1 로 더 있음을 판정 */
     const fetchMessageRows = async (threadRowId: string): Promise<MessageRow[]> => {
       const q = auth.admin
@@ -57,7 +59,7 @@ async function __GET_handler(request: Request, { params }: Params) {
         .select("id, sender_id, body, created_at, client_request_id")
         .eq("thread_id", threadRowId)
         // 작성 후 30일이 지난 메시지는 정리 전에도 보여주지 않는다
-        .gte("created_at", retentionCutoffIso());
+        .gte("created_at", cutoff);
       const { data, error } = after
         ? await q
             .or(keysetFilter("created_at", "id", after, "gt"))
@@ -83,13 +85,14 @@ async function __GET_handler(request: Request, { params }: Params) {
       }, { headers: { "Cache-Control": "no-store" } });
     }
     // 참여 확인이 끝난 뒤의 상대 정보·거래 종료 여부·메시지 목록은 서로 독립 — 함께 조회한다(하나라도 실패하면 오류 응답)
-    const [names, closed, rows, match] = await loadIndependent(
+    const [names, closed, rows, match, first] = await loadIndependent(
       () => loadCounterparts(auth.admin, [counterpartId(thread, auth.user.id)]),
       // 거래 종료(열람만) 여부 — 원본 고객·매물의 현재 상태를 DB 가 판정한다
       () => loadThreadClosed(auth.admin, thread.id),
       () => fetchMessageRows(thread.id),
       // 양쪽 협업 카드 보강 — 실패해도 메시지 조회를 막지 않는다(null → 필드 생략, 화면은 이전 값 유지)
-      () => loadThreadMatchData(auth.admin, [thread], auth.user.id).then((m) => m.get(thread.id) ?? null).catch(() => null)
+      () => loadThreadMatchData(auth.admin, [thread], auth.user.id).then((m) => m.get(thread.id) ?? null).catch(() => null),
+      () => before || after ? Promise.resolve(null) : firstUnreadMessage(auth.admin, thread.id, auth.user.id, cutoff, thread.hides?.[0])
     );
     const head = {
       ok: true as const,
@@ -113,11 +116,27 @@ async function __GET_handler(request: Request, { params }: Params) {
       }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const page = rows.slice(0, limit).reverse(); // 화면용 오름차순
+    let page = rows.slice(0, limit).reverse(); // 화면용 오름차순
+    let hasNewer = false;
+    // 최신 페이지보다 앞선 미읽음은 과거 전체를 훑지 않고 그 지점부터 한 페이지를 연다.
+    if (first && rows.length > limit && !page.some(m => m.id === first.id)) {
+      const { data, error } = await auth.admin.from("property_inquiry_messages")
+        .select("id, sender_id, body, created_at, client_request_id")
+        .eq("thread_id", thread.id).gte("created_at", cutoff)
+        .or(`created_at.gt.${first.at},and(created_at.eq.${first.at},id.gte.${first.id})`)
+        .order("created_at").order("id").limit(limit + 1);
+      if (error || !data) throw new Error("unread page failed");
+      if (data[0]?.id === first.id) {
+        page = data.slice(0, limit);
+        hasNewer = data.length > limit;
+      }
+    }
     const oldest = page[0];
     const newest = page[page.length - 1];
     return NextResponse.json({
       ...head,
+      firstUnreadId: first && page.some(m => m.id === first.id) ? first.id : null,
+      hasNewer,
       messages: page.map((m) => toMessageView(m, auth.user.id)),
       hasMore: rows.length > limit, // 더 오래된 메시지가 남음
       olderCursor: rows.length > limit && oldest ? formatCursor(oldest.created_at, oldest.id) : null,

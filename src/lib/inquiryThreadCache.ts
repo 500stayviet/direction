@@ -5,7 +5,7 @@
  */
 // 순환 import 방지 — inquiryClient 는 값으로 가져오지 않는다(타입만). reconcileLatest 는 inquiryClient 에 둔다.
 import { clearChatReturn } from "@/lib/inquiryOwnCard";
-import type { InquiryMessage, InquiryThread } from "@/lib/inquiryClient";
+import type { ApiResult, InquiryMessage, InquiryThread, MessagePage } from "@/lib/inquiryClient";
 
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -24,9 +24,9 @@ function roomExpired(thread: InquiryThread, now: number): boolean {
   return !Number.isFinite(t) || t < now - RETENTION_MS;
 }
 
-export const THREAD_CACHE_MAX_ROOMS = 5;
+export const THREAD_CACHE_MAX_ROOMS = 10;
 export const THREAD_CACHE_MAX_MESSAGES = 100;
-export const THREAD_CACHE_IDLE_MS = 5 * 60 * 1000;
+export const THREAD_CACHE_IDLE_MS = 30 * 60 * 1000;
 
 export type ThreadCacheEntry = {
   userId: string;
@@ -38,6 +38,7 @@ export type ThreadCacheEntry = {
   messages: InquiryMessage[];
   /** 서버가 확정해 준 이전 페이지 커서 — 자르기로 알 수 없게 된 경우 null + olderKnown=false */
   olderCursor: string | null;
+  newestCursor?: string | null;
   /** false 면 캐시 앞쪽이 잘려 이전 경계를 알 수 없다 — 커서를 만들어 내지 않고 최신 조회 결과를 쓴다 */
   olderKnown: boolean;
   /** 확정된 읽음(초록) 메시지 ID(소문자) */
@@ -114,6 +115,7 @@ export function setThreadCache(
     thread: InquiryThread;
     messages: InquiryMessage[];
     olderCursor: string | null;
+    newestCursor?: string | null;
     olderKnown?: boolean; // 최초 전송 응답처럼 앞 페이지를 확인하지 않은 경우 false
     readIds: Iterable<string>;
     readCheckedAt: number;
@@ -133,12 +135,13 @@ export function setThreadCache(
     thread: { ...input.thread, counterpartPhone: null, unreadCount: undefined, ownRecord: undefined, matchCards: undefined },
     messages,
     olderCursor: trimmed ? null : input.olderCursor,
+    newestCursor: input.newestCursor ?? null,
     olderKnown: !trimmed && input.olderKnown !== false,
     readIds: [...input.readIds].map((s) => s.toLowerCase()).filter((id) => ids.has(id)),
     readCheckedAt: input.readCheckedAt,
     lastAccess: now,
   });
-  // LRU — 가장 오래 접근한 방부터 제거해 최대 5개
+  // LRU — 가장 오래 접근한 방부터 제거
   while (entries.size > THREAD_CACHE_MAX_ROOMS) {
     let oldestKey: string | null = null;
     let oldest = Infinity;
@@ -155,9 +158,56 @@ export function setThreadCache(
 
 export function removeThreadCache(threadId: string) {
   entries.delete(threadId);
+  latest.delete(threadId);
+  warming.delete(threadId);
 }
 
 export function clearThreadCache() {
   entries.clear();
+  latest.clear();
+  warming.clear();
   clearChatReturn();
+}
+
+type Owner = { userId: string; epoch: number };
+const latest = new Map<string, Owner & { task: Promise<ApiResult<MessagePage>> }>();
+const warming = new Map<string, Owner & { dirty: boolean }>();
+
+/** 알림을 누른 순간 진행 중인 최초 조회만 합류한다. 완료 응답은 재사용하지 않는다. */
+export function joinLatest(
+  threadId: string, owner: Owner, start: () => Promise<ApiResult<MessagePage>>
+) {
+  const prev = latest.get(threadId);
+  if (prev && prev.userId === owner.userId && prev.epoch === owner.epoch) return prev.task;
+  const task = start().finally(() => {
+    if (latest.get(threadId)?.task === task) latest.delete(threadId);
+  });
+  latest.set(threadId, { ...owner, task });
+  return task;
+}
+
+/** 수신 폭주 시 최대 두 방만 준비. 여분은 미리 받지 않고 진입 시 정상 조회한다. */
+export async function warmThread(
+  threadId: string, owner: Owner, active: () => boolean,
+  load: (cached: ThreadCacheEntry | null) => Promise<Parameters<typeof setThreadCache>[0] | null>
+) {
+  const prev = warming.get(threadId);
+  if (prev && prev.userId === owner.userId && prev.epoch === owner.epoch) {
+    prev.dirty = true;
+    return;
+  }
+  if (warming.size >= 2 || !active()) return;
+  const job = { ...owner, dirty: false };
+  warming.set(threadId, job);
+  try {
+    do {
+      job.dirty = false;
+      const snapshot = entries.get(threadId);
+      const result = await load(peekThreadCache(owner.userId, owner.epoch, threadId));
+      if (!result || warming.get(threadId) !== job || !active() || snapshot !== entries.get(threadId)) return;
+      setThreadCache(result);
+    } while (job.dirty);
+  } finally {
+    if (warming.get(threadId) === job) warming.delete(threadId);
+  }
 }

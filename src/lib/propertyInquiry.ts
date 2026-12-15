@@ -30,6 +30,21 @@ export function retentionCutoffIso(now: Date = new Date()): string {
   return retentionCutoff(now).toISOString();
 }
 
+/** 참여 확인 후 최초 진입에서만 사용. 읽음이 중간에 비어 있어도 첫 미확인 수신 건을 찾는다. */
+export async function firstUnreadMessage(admin: Admin, threadId: string, viewer: string, cutoff: string, hidden?: HideBoundary) {
+  const query = admin.from("property_inquiry_messages")
+    .select("id,created_at,seen:property_inquiry_message_reads()")
+    .eq("thread_id", threadId).neq("sender_id", viewer).gte("created_at", cutoff)
+    .eq("seen.user_id", viewer).is("seen", null);
+  // 034 미읽음 집계와 같은 경계. 재등장한 방에서도 숨기기 이전 대화는 제외한다.
+  if (hidden && hidden.boundary_at !== "-infinity") {
+    query.or(keysetFilter("created_at", "id", { at: hidden.boundary_at, id: hidden.boundary_message_id }, "gt"));
+  }
+  const { data, error } = await query.order("created_at").order("id").limit(1).maybeSingle();
+  if (error) throw new InquiryLoadError();
+  return data ? { at: data.created_at as string, id: data.id as string } : null;
+}
+
 /**
  * 서로 독립인 조회를 같은 틱에 모두 시작해 결과를 순서대로 결합한다.
  * 하나라도 실패하면 그대로 거부 — 호출부의 기존 오류 응답으로 이어지며 빈 값 성공으로 대체하지 않는다.
@@ -233,7 +248,9 @@ export function firstMessageConfirmed(
   return !!sent && typeof sent.id === "string" && sent.id !== "" && sent.body === requested;
 }
 
+type HideBoundary = { boundary_at: string; boundary_message_id: string };
 export type ThreadRow = {
+  hides?: HideBoundary[];
   id: string;
   customer_owner_id: string;
   property_owner_id: string;
@@ -255,14 +272,16 @@ export async function loadParticipantThread(
   admin: Admin,
   threadId: string,
   userId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  includeBoundary = false
 ): Promise<ThreadRow | null> {
   if (!isThreadId(threadId)) return null;
-  const { data, error } = await admin
+  const query = admin
     .from("property_inquiry_threads")
-    .select(THREAD_COLS)
-    .eq("id", threadId)
-    .maybeSingle();
+    .select(includeBoundary ? `${THREAD_COLS},hides:property_inquiry_thread_hides(boundary_at,boundary_message_id)` : THREAD_COLS)
+    .eq("id", threadId);
+  if (includeBoundary) query.eq("hides.user_id", userId);
+  const { data, error } = await query.maybeSingle();
   if (error) throw new InquiryLoadError();
   if (!data) return null;
   const row = data as unknown as ThreadRow;

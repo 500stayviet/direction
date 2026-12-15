@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { subscribeMatchPoolEvents } from "@/lib/matchPoolFreshness";
-import { subscribeAuthChange } from "@/lib/auth";
+import { getAuthEpoch, subscribeAuthChange } from "@/lib/auth";
 import { usePathname } from "next/navigation";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useInquiryRealtimeConnection, useInquiryRealtimeReady, useInquirySignals } from "@/hooks/useInquiryRealtime";
 import { inquiryPollInterval } from "@/lib/inquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
-import { loadUnread, clearPreparedInquiry } from "@/lib/inquiryClient";
+import { loadUnread, clearPreparedInquiry, prepareIncomingThread } from "@/lib/inquiryClient";
 import { setCounterpartNames } from "@/lib/counterpartNames";
 import {
   endListSession,
@@ -105,10 +105,11 @@ export function InquiryUnreadSync() {
     inFlight.current = true;
     const gen = genRef.current;
     const epoch = getUnreadEpoch();
+    const authEpoch = getAuthEpoch();
     const res = await loadUnread();
     if (gen !== genRef.current) return; // 계정 변경·정리 — 새 세대가 관리한다
     inFlight.current = false;
-    if (epoch !== getUnreadEpoch()) {
+    if (epoch !== getUnreadEpoch() || authEpoch !== getAuthEpoch()) {
       // 조회 도중 숨기기 등 로컬 확정이 있었다 — 이 응답은 방 건수·알림 사건을 되살릴 수 있으므로 버리고 바로 다시 조회한다
       dirty.current = false;
       void refresh();
@@ -133,9 +134,17 @@ export function InquiryUnreadSync() {
         setCounterpartNames(userId, "chat", live);
       }
       // 새 수신(방별 미읽음 증가) — 목록 캐시를 무효화하고 열려 있는 채팅 목록은 바로 다시 조회
-      if (hasUnreadIncrease(before?.byThread, res.unread.byThread)) {
+      if (applied && before && hasUnreadIncrease(before.byThread, res.unread.byThread)) {
         invalidateListCache();
         requestListRefresh();
+        for (const [id, count] of Object.entries(res.unread.byThread)) {
+          if (count <= (before.byThread[id] ?? 0) || id === openRef.current) continue;
+          void prepareIncomingThread(id, userId, authEpoch, () =>
+            gen === genRef.current && authEpoch === getAuthEpoch() &&
+            document.visibilityState === "visible" && id !== openRef.current &&
+            (getUnreadSnapshot(userId)?.byThread[id] ?? 0) > 0
+          );
+        }
       }
     }
     if (dirty.current) {
@@ -171,6 +180,15 @@ export function InquiryUnreadSync() {
     void refresh();
   });
   useVisiblePolling(refresh, inquiryPollInterval(realtimeReady, UNREAD_POLL_MS), Boolean(userId));
+  useEffect(() => {
+    const online = () => {
+      if (document.visibilityState !== "visible") return;
+      requestListRefresh();
+      void refresh();
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, [refresh]);
 
   return null;
 }

@@ -3,6 +3,7 @@
  * 서버가 돌려준 공개 값만 다룬다(원본 ID·상대 계정 ID는 받지 않는다).
  */
 import { isOwnInquiryCard, type OwnInquiryCard } from "@/lib/inquiryOwnCard";
+import { joinLatest, warmThread } from "@/lib/inquiryThreadCache";
 import { isInquiryMatchCards, type InquiryMatchCards } from "@/lib/inquiryMatchCards";
 import { isFilterActive, type MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { summarizeNetworkItem, type NetworkBaseKind, type NetworkItemSummary, type NetworkMatchItem } from "@/lib/networkMatchClient";
@@ -200,6 +201,8 @@ export const listThreads = (cursor?: string | null) =>
   );
 
 export type MessagePage = {
+  firstUnreadId?: string | null;
+  hasNewer?: boolean;
   thread: InquiryThread;
   messages: InquiryMessage[];
   hasMore: boolean;
@@ -217,6 +220,8 @@ const messagesPath = (threadId: string) => `/api/property-inquiries/${encodeURIC
 export function validMessagePage(r: MessagePage, threadId: string, mode: "latest" | "before" | "after"): boolean {
   if (!isThread(r.thread) || r.thread.threadId !== threadId) return false;
   if (!Array.isArray(r.messages) || !r.messages.every(isMessage)) return false;
+  if (r.firstUnreadId != null && !r.messages.some(m => !m.mine && m.id === r.firstUnreadId)) return false;
+  if (r.hasNewer && (!r.firstUnreadId || mode !== "latest")) return false;
   if (typeof r.hasMore !== "boolean") return false;
   const hasNewest = typeof r.newestCursor === "string" && r.newestCursor !== "";
   if (r.messages.length > 0 && !hasNewest) return false;
@@ -234,8 +239,9 @@ export function validSendResult(r: { duplicate?: unknown; message?: unknown }, s
   return isMessage(m) && m.mine === true && m.body === sentBody;
 }
 
-export const loadLatestMessages = (threadId: string) =>
-  checked(call<MessagePage>(messagesPath(threadId)), (r) => validMessagePage(r, threadId, "latest"));
+export const loadLatestMessages = (threadId: string, userId: string, epoch: number) =>
+  joinLatest(threadId, { userId, epoch }, () =>
+    checked(call<MessagePage>(messagesPath(threadId)), (r) => validMessagePage(r, threadId, "latest")));
 export const loadOlderMessages = (threadId: string, before: string) =>
   checked(call<MessagePage>(`${messagesPath(threadId)}?before=${encodeURIComponent(before)}`), (r) =>
     validMessagePage(r, threadId, "before")
@@ -252,6 +258,30 @@ export function validMessageDelta(r: MessageDelta, threadId: string) {
 }
 export const loadMessageDelta = (threadId: string, after: string) =>
   checked(call<MessageDelta>(`${messagesPath(threadId)}?after=${encodeURIComponent(after)}&delta=1`), r => validMessageDelta(r, threadId));
+
+/** 읽음·카드·전화 상태를 변경하지 않는 RAM 사전 조회. 서버 커서가 있을 때는 추가분만 가져온다. */
+export function prepareIncomingThread(threadId: string, userId: string, epoch: number, active: () => boolean) {
+  return warmThread(threadId, { userId, epoch }, active, async cached => {
+    if (cached?.newestCursor) {
+      const delta = await loadMessageDelta(threadId, cached.newestCursor);
+      if (!delta.ok || !delta.messages.length) return null;
+      const messages = mergeMessages(cached.messages, delta.messages);
+      const last = messages[messages.length - 1];
+      return { ...cached, messages, newestCursor: delta.newestCursor,
+        thread: { ...cached.thread, lastMessage: last, lastMessageAt: last.createdAt } };
+    }
+    const page = await loadLatestMessages(threadId, userId, epoch);
+    if (!page.ok) return null;
+    return { threadId, userId, epoch, thread: page.thread, messages: page.messages,
+      newestCursor: page.newestCursor, olderCursor: page.olderCursor ?? null, readIds: [], readCheckedAt: 0 };
+  });
+}
+
+export function incomingAfter(messages: InquiryMessage[], previous: string | null) {
+  if (!previous || messages.at(-1)?.id === previous) return 0;
+  const i = messages.findIndex(m => m.id === previous);
+  return i < 0 ? 0 : messages.slice(i + 1).filter(m => !m.mine).length;
+}
 
 export const sendInquiryMessage = (threadId: string, body: string, clientRequestId: string) =>
   checked(

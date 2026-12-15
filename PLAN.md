@@ -2667,3 +2667,17 @@ DB·환경·권한·배치 주기는 변경하지 않는다. 기존 미커밋 [P
 ## R 검수 완료 · 2026-12-15
 - Claude Code R1~R5 구현·테스트 작성, Codex 검수. 동일 ID의 소유자 구분, 검색창 겹침, 모달 재개방 및 테스트 import 누락 수정. 최종 단위 1,739/1,739 통과, lint 오류 0·경고 13, build 통과.
 - 운영 계정 없는 격리 Chromium 320/390/430px에서 검색·모달·전송·스크롤·읽음·공개 철회 검증. 운영 배포·실기기·두 실제 계정 실시간 지연은 미검증. 세부 결과는 docs/WORK_REPORTS/2026-12-15-chat-match.md 참조.
+
+# [S] 간단 문의용 채팅 경량화 · 2026-12-15 사용자 승인, Codex 직접 진행
+
+앱 사용 중 미읽음부터 이어 보고 새 수신 방을 미리 준비한다. 상시 조회·별도 채널·영구 저장을 추가하지 않는다.
+S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
+
+1. S1 확인. 현재 032의 사용자별 메시지 읽음, 041 신호, 공개 권한, 60초 안전 조회와 기존 장애 대체 주기를 재사용. src/hooks/useInquiryRealtime.ts와 src/hooks/useVisiblePolling.ts는 유지.
+2. S2 src/app/api/property-inquiries/[threadId]/messages/route.ts, src/lib/inquiryClient.ts, src/app/chat/[threadId]/page.tsx. 참여자·30일 보관 검증 후 첫 조회에만 DB 읽음 기준 최초 미읽음 수신 ID 제공. 최신 50건 밖이면 해당 지점부터 연속 구간을 열고 기존 증분 조회로 이어 받기. 입장 시 구분선 고정·위치 이동, 모두 확인한 방은 맨 아래. 이전 대화 보는 중 새 수신 건수 표시. 실제 보인 메시지만 읽고 가려진 상태와 잠정 캐시 제외.
+3. S3 src/lib/inquiryThreadCache.ts, src/lib/inquiryListCache.ts, src/lib/inquiryClient.ts, src/components/InquiryUnreadSync.tsx, src/app/chat/[threadId]/page.tsx. 10방·100건·유휴 30분 RAM, 첫 미읽음 증가분부터 현재 방 외 활성 화면만 선별. 동시 요청 제한, 같은 요청 합류, 기존 방은 서버 커서로 경량 증분 우선. 열린 방과 목록 갱신 경로 유지, 실시간 재연결·네트워크 복귀 시 재확인. 구독 수나 정상 폴링 빈도 증가 금지. 숨김·로그아웃·계정/인증세대 변경 후 늦은 응답 폐기. 전화·카드·초안 영구 저장 금지.
+4. S4 src/lib/inquiryThreadCache.test.ts, src/lib/inquiryClient.test.ts, src/lib/propertyInquiry.test.ts 관련 회귀 검사. 단위·lint·build 및 격리 브라우저에서 미읽음 경계·긴 대화·건수·사전 조회·읽음·중복·기존 R 기능 확인. 운영 DB·환경·다른 로컬 변경·보관 기간·기존 withApiErrorLog 변경 금지. 운영 알림과 백그라운드 지연 실측은 별도.
+
+## S 검수 완료 · 2026-12-15
+- S1~S4 Codex 직접 구현·검증. 034 숨김 이후 경계 적용. 단위 1,743건 통과, lint 오류 0·경고 13, 프로덕션 빌드 성공. 격리 Chromium 320/390/430px에서 첫 미읽음, 사전 조회·요청 합류, 기존 전송·모달 검증. 390px에서 모두 읽은 방과 재연결 시 10건+중복 1건 확인.
+- 운영 실시간 신호·실계정·실기기 지연과 호스팅 DB 응답은 미검증. docs/WORK_REPORTS/2026-12-15-chat-unread-cache.md 참조.
