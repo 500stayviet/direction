@@ -72,7 +72,7 @@ import { parsePreferredDong } from "./preferredLocation";
 import { applyMatchPoolRedaction } from "./matchPoolRedaction";
 import { canEnterMatchPool } from "./matchPoolEligibility";
 import { MATCH_POOL_CACHE_TTL_MS } from "./accountStatusPolicy";
-import { emitMatchPoolEvent, isRemovalChange } from "./matchPoolFreshness";
+import { emitMatchCountsDiscard, emitMatchPoolEvent, getMatchPoolAuthLossGen, isRemovalChange } from "./matchPoolFreshness";
 import { createMatchPoolStore } from "./matchPoolCacheStore";
 
 type EntityTable = "customers" | "listed_properties" | "schedules";
@@ -1052,6 +1052,7 @@ export async function upsertCustomer(
   const saved = enrichCustomer(row);
   // 방금 쓴 값만 캐시에 반영 — 저장 직후 전체 재조회 생략
   upsertCustomerInCache(saved);
+  if (existing?.workspace_shared === true && saved.workspaceShared !== true) emitMatchCountsDiscard("access");
   if (saved.contractCompleted) {
     emitMatchPoolEvent({ type: "removed", table: "customers", id: saved.id });
   }
@@ -1079,6 +1080,7 @@ export async function setCustomerNetworkShared(
   );
   const item = enrichCustomer(row);
   upsertCustomerInCache(item);
+  if (!next) emitMatchCountsDiscard("access");
   invalidateMatchPoolCache();
   return item;
 }
@@ -1093,6 +1095,7 @@ export async function clearCustomerAllSharing(id: string): Promise<Customer> {
   );
   const item = enrichCustomer(row);
   upsertCustomerInCache(item);
+  emitMatchCountsDiscard("access");
   invalidateMatchPoolCache();
   return item;
 }
@@ -1352,17 +1355,17 @@ type MatchPoolData = { customers: Customer[]; properties: ListedProperty[] };
 const matchPoolStore = createMatchPoolStore<MatchPoolData>({ ttlMs: MATCH_POOL_CACHE_TTL_MS });
 if (typeof window !== "undefined") subscribeAuthChange(() => matchPoolStore.invalidate());
 
-/** 현재 계정·세대 키 — 로그아웃이면 null */
+/** 현재 계정·인증 세대 키 — 확인된 401 이전 풀은 재사용하지 않는다. */
 async function currentMatchPoolKey(): Promise<string | null> {
   const { peekCurrentUser, getAuthEpoch } = await import("./auth");
   const id = peekCurrentUser()?.id;
-  return id ? `${id}:${getAuthEpoch()}` : null;
+  return id ? `${id}:${getAuthEpoch()}:${getMatchPoolAuthLossGen()}` : null;
 }
 
 /** 목록 재진입: 같은 현재 계정·인증 세대의 신선한 풀만 화면 진입에 재사용한다. */
 export function peekMatchPoolForCounts(userId: string | null | undefined): MatchPoolData | null {
   if (!userId || peekCurrentUser()?.id !== userId) return null;
-  const data = matchPoolStore.cached(`${userId}:${getAuthEpoch()}`);
+  const data = matchPoolStore.cached(`${userId}:${getAuthEpoch()}:${getMatchPoolAuthLossGen()}`);
   return data ? {
     customers: data.customers.map(applyCustomerDueComplete),
     properties: data.properties.map(applyPropertyDueComplete),
@@ -1384,6 +1387,11 @@ async function fetchMatchPoolFromApi(force = false): Promise<MatchPoolData | nul
           headers: { Authorization: `Bearer ${token}` },
           credentials: "same-origin",
         });
+        if (res.status === 401) {
+          // 확인된 인증 실패 — 표시 숫자를 버린다(풀 이벤트가 아니므로 재조회 루프를 만들지 않는다)
+          if ((await currentMatchPoolKey()) === key) emitMatchCountsDiscard("auth");
+          return null;
+        }
         if (!res.ok) return null;
         const body = (await res.json()) as {
           ok?: boolean;
@@ -1582,6 +1590,7 @@ export async function upsertListedProperty(
   // DB 가 돌려준 행(트리거 반영 후)을 기준으로 캐시를 갱신한다
   const saved = enrichProperty(row);
   upsertPropertyInCache(saved);
+  if (existing?.workspace_shared === true && saved.workspaceShared !== true) emitMatchCountsDiscard("access");
   if (saved.contractCompleted) {
     emitMatchPoolEvent({ type: "removed", table: "listed_properties", id: saved.id });
   }
@@ -1609,6 +1618,7 @@ export async function setListedPropertyNetworkShared(
   );
   const item = enrichProperty(row);
   upsertPropertyInCache(item);
+  if (!next) emitMatchCountsDiscard("access");
   invalidateMatchPoolCache();
   return item;
 }
@@ -1625,6 +1635,7 @@ export async function clearListedPropertyAllSharing(
   );
   const item = enrichProperty(row);
   upsertPropertyInCache(item);
+  emitMatchCountsDiscard("access");
   invalidateMatchPoolCache();
   return item;
 }
@@ -1889,6 +1900,8 @@ export async function applyRealtimeEntityChange(input: {
   }
 
   if (!(await canAccessEntityRow(row))) {
+    // 상대가 공유를 해제해 더 볼 수 없게 된 항목 — 그 항목이 만든 매칭 숫자를 버린다
+    if (table !== "schedules") emitMatchCountsDiscard("access");
     unhideSharedEntity(hideBucketForTable(table), id);
     removeRealtimeId(table, id);
     return;

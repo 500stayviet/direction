@@ -6,7 +6,9 @@ import { getAuthEpoch, peekCurrentUser, subscribeAuthChange } from "@/lib/auth";
 import { poolForUser } from "@/lib/alertSyncGate";
 import {
   createPoolRefresher,
+  getMatchPoolAuthLossGen,
   getMatchPoolRevision,
+  subscribeMatchCountsDiscard,
   dropIds,
   startPoolPolling,
   subscribeMatchPoolEvents,
@@ -21,7 +23,7 @@ import {
 import { filterHiddenFromPool, type HideFilterItem } from "@/lib/teamShareHideGens";
 import type { Customer, ListedProperty } from "@/lib/types";
 
-type PoolData = { customers: Customer[]; properties: ListedProperty[] };
+type PoolData = { customers: Customer[]; properties: ListedProperty[]; authLossGen: number };
 
 const REFRESH_DEBOUNCE_MS = 250;
 /** 상대 원본 이벤트를 RLS로 못 받아도 열린 상세가 인증된 풀을 확인하는 주기 */
@@ -51,6 +53,9 @@ export function useMatchPoolEntities(
   const [ownerId, setOwnerId] = useState<string | null>(null);
   /** 가장 최근 조회가 서버 오류로 끝났는지 — 목록 매칭 수가 "실패"와 "0건"을 구별하는 데 쓴다 */
   const [lastFailed, setLastFailed] = useState(false);
+  // 목록 숫자용: 마지막 성공 이후 확인된 401이 있었으면 이전 풀을 확정값으로 쓰지 않는다(재조회는 하지 않는다).
+  const authLossGen = useSyncExternalStore(subscribeMatchCountsDiscard, getMatchPoolAuthLossGen, () => 0);
+  const [appliedAuthLossGen, setAppliedAuthLossGen] = useState(getMatchPoolAuthLossGen);
   const aliveRef = useRef(true);
   const userRef = useRef<string | null>(null);
   /** 효과(세션)가 정리될 때마다 올라간다 — 이전 세션의 카드 확인 재시도를 멈춘다 */
@@ -60,9 +65,10 @@ export function useMatchPoolEntities(
     () =>
       createPoolRefresher<PoolData>(
         async (o) => {
+          const authLossGen = getMatchPoolAuthLossGen();
           const r = await loadMatchPool(o);
           return r.ok
-            ? { ok: true, data: { customers: r.customers, properties: r.properties } }
+            ? { ok: true, data: { customers: r.customers, properties: r.properties, authLossGen } }
             : { ok: false };
         },
         (data) => {
@@ -71,6 +77,7 @@ export function useMatchPoolEntities(
           setOwnerEpoch(authEpochRef.current);
           setConfirmedRevision(getMatchPoolRevision());
           setLastFailed(false);
+          setAppliedAuthLossGen(data.authLossGen);
           setCustomers(data.customers);
           setProperties(data.properties);
         }
@@ -203,7 +210,7 @@ export function useMatchPoolEntities(
     rawCustomers: scopedCustomers,
     rawProperties: scopedProperties,
     verify,
-    lastFailed,
+    lastFailed: lastFailed || (cachedCounts && appliedAuthLossGen !== authLossGen),
   };
 }
 

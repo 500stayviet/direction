@@ -25,6 +25,31 @@ export function emitMatchPoolEvent(e: MatchPoolEvent) {
   listeners.forEach((fn) => fn(e));
 }
 
+/**
+ * 목록 매칭 숫자 폐기 신호 — 풀 갱신 이벤트와 달리 세대·재조회를 만들지 않는다(재요청 루프 방지).
+ * - "auth": 내부 매칭 풀·외부 조회의 확인된 401. 이후 풀 조회가 성공하기 전에는 이전 풀을 확정값으로 쓰지 않는다.
+ * - "access": 공유 해제·권한 범위 변경.
+ */
+export type MatchCountsDiscardReason = "auth" | "access";
+const discardListeners = new Set<(reason: MatchCountsDiscardReason) => void>();
+let authLossGen = 0;
+
+export function getMatchPoolAuthLossGen(): number {
+  return authLossGen;
+}
+
+export function subscribeMatchCountsDiscard(fn: (reason: MatchCountsDiscardReason) => void): () => void {
+  discardListeners.add(fn);
+  return () => {
+    discardListeners.delete(fn);
+  };
+}
+
+export function emitMatchCountsDiscard(reason: MatchCountsDiscardReason) {
+  if (reason === "auth") authLossGen += 1;
+  discardListeners.forEach((fn) => fn(reason));
+}
+
 /** 가장 마지막에 시작한 요청의 응답만 반영하도록 하는 토큰 — 오래된 응답이 제거된 카드를 되살리지 못하게 한다. */
 export function createLatestGuard() {
   let latest = 0;

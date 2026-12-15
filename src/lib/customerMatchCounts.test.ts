@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
-import { createListMatchCountCache, listMatchCountKey } from "@/lib/listMatchCountCache";
+import {
+  createListMatchCountCache,
+  createListMatchDisplayCache,
+  listMatchCountKey,
+  listMatchDisplaySignature,
+  type ListMatchDisplayRow,
+} from "@/lib/listMatchCountCache";
+import {
+  emitMatchCountsDiscard,
+  getMatchPoolAuthLossGen,
+  getMatchPoolRevision,
+  subscribeMatchCountsDiscard,
+} from "@/lib/matchPoolFreshness";
 import { describe, it } from "node:test";
 import {
   combineMatchCount,
@@ -258,5 +270,162 @@ describe("목록 외부 매칭 세션 캐시", () => {
     await cache.refresh("customer", scope, key, items, async () => ({ ok: false, reason: "auth" }));
     assert.equal(read(cache, "a"), undefined);
     assert.equal(read(cache, "a", "property"), undefined);
+  });
+});
+
+describe("목록 매칭 숫자 안정화", () => {
+  const scope = "u1:1";
+  const base = {
+    version: "v1", owned: true, completed: false, teamShared: false, networkShared: false,
+    amount: {}, excluded: [] as string[], hidden: "",
+  };
+  const sig = listMatchDisplaySignature(base);
+  const row = (id: string, count: number | undefined, extra: Partial<ListMatchDisplayRow> = {}): ListMatchDisplayRow =>
+    ({ id, signature: sig, count, confirmed: count !== undefined, ...extra });
+  const setup = (options?: Parameters<typeof createListMatchDisplayCache>[0]) => {
+    const cache = createListMatchDisplayCache(options);
+    cache.setScope(scope);
+    return cache;
+  };
+  const save = (cache: ReturnType<typeof setup>, rows: ListMatchDisplayRow[], kind: "customer" | "property" = "customer") =>
+    cache.commit(cache.getRevision(), kind, scope, rows);
+
+  for (const kind of ["customer", "property"] as const) {
+    it(`${kind}: 재진입·일시 실패에는 확정값, 새 확인값(0 포함)은 그 카드만 갱신`, () => {
+      const cache = setup();
+      save(cache, [row("a", 3), row("b", 5)], kind);
+      const reentry = cache.resolve(kind, scope, [row("b", undefined), row("a", undefined), row("new", undefined)]);
+      assert.deepEqual([reentry.get("a"), reentry.get("b"), reentry.get("new")], [3, 5, undefined]);
+      save(cache, [row("a", 0), row("b", undefined)], kind);
+      const next = cache.resolve(kind, scope, [row("a", undefined), row("b", undefined)]);
+      assert.deepEqual([next.get("a"), next.get("b")], [0, 5]);
+    });
+  }
+
+  it("미확인 계산값보다 확정값을 우선하고, 확정값이 없으면 비우며, 저장하지 않는다", () => {
+    const cache = setup();
+    save(cache, [row("a", 3)]);
+    const provisional = row("a", 9, { confirmed: false });
+    const other = row("b", 7, { confirmed: false });
+    const shown = cache.resolve("customer", scope, [provisional, other]);
+    assert.deepEqual([shown.get("a"), shown.get("b")], [3, undefined]);
+    save(cache, [provisional, other]);
+    assert.equal(cache.get("customer", scope, "a", sig), 3);
+    assert.equal(cache.get("customer", scope, "b", sig), undefined);
+    // 새로 확인한 값(0 포함)은 이전 확정값보다 우선한다
+    assert.equal(cache.resolve("customer", scope, [row("a", 0)]).get("a"), 0);
+  });
+
+  it("공유 해제·확인된 401 신호는 세대·재조회 없이 숫자 폐기만 알린다", () => {
+    const got: string[] = [];
+    const off = subscribeMatchCountsDiscard((reason) => got.push(reason));
+    const poolRevision = getMatchPoolRevision();
+    const lossGen = getMatchPoolAuthLossGen();
+    emitMatchCountsDiscard("access");
+    assert.equal(getMatchPoolAuthLossGen(), lossGen);
+    emitMatchCountsDiscard("auth");
+    off();
+    emitMatchCountsDiscard("auth");
+    assert.deepEqual(got, ["access", "auth"]);
+    assert.equal(getMatchPoolRevision(), poolRevision);
+    assert.equal(getMatchPoolAuthLossGen(), lossGen + 2);
+  });
+
+  it("외부 조회의 인증 실패는 폐기 신호를 보내고, 폐기 뒤 늦은 응답은 되살아나지 않는다", async () => {
+    let discarded = 0;
+    const external = createListMatchCountCache({ onAuthFailure: () => { discarded += 1; } });
+    external.setScope(scope);
+    const items = [{ id: "a" }];
+    const key = listMatchCountKey(items, new Map());
+    let release: (() => void) | undefined;
+    const pending = external.refresh("customer", scope, key, items, () =>
+      new Promise((resolve) => { release = () => resolve({ ok: true, matches: { a: ["x"] } }); }));
+    await Promise.resolve();
+    await Promise.resolve();
+    const revision = external.getSnapshot().revision;
+    external.discard();
+    assert.equal(external.getSnapshot().revision, revision); // 재요청을 만드는 세대 증가 없음
+    release?.();
+    await pending;
+    assert.equal(external.ids(external.getSnapshot(), "customer", scope, key, "a"), undefined);
+    await external.refresh("customer", scope, key, items, async () => ({ ok: false, reason: "auth" }));
+    assert.equal(discarded, 1);
+  });
+
+  it("금액 네 경계·제외·권한·버전·숨김이 바뀌면 이전 숫자를 쓰지 않는다", () => {
+    const changes = [
+      { amount: { depositMin: 0 } }, { amount: { depositMax: 0 } },
+      { amount: { rentMin: 0 } }, { amount: { rentMax: 0 } },
+      { excluded: ["a::p1"] }, { owned: false }, { completed: true },
+      { teamShared: true }, { networkShared: true }, { version: "v2" }, { hidden: "p1" },
+    ];
+    for (const change of changes) {
+      const signature = listMatchDisplaySignature({ ...base, ...change });
+      const cache = setup();
+      save(cache, [row("a", 3)]);
+      assert.equal(cache.get("customer", scope, "a", signature), undefined, JSON.stringify(change));
+      save(cache, [row("a", undefined, { signature })]);
+      assert.equal(cache.get("customer", scope, "a", sig), undefined);
+    }
+    const versions = new Map([["a", "v1"]]);
+    const keys = [{}, { depositMin: 1 }, { depositMax: 1 }, { rentMin: 1 }, { rentMax: 1 }]
+      .map((amount) => listMatchCountKey([{ id: "a", ...amount }], versions));
+    assert.equal(new Set(keys).size, keys.length);
+  });
+
+  it("갱신 성공 시각 기준 5분 만료, 용량 초과는 오래된 항목부터 버린다", () => {
+    let now = 1_000_000;
+    const cache = setup({ now: () => now, capacity: 2 });
+    save(cache, [row("a", 1, { confirmedAt: now - 100_000 }), row("b", 2)]);
+    now += 200_000;
+    assert.equal(cache.get("customer", scope, "a", sig), undefined);
+    assert.equal(cache.get("customer", scope, "b", sig), 2);
+    const before = cache.getRevision();
+    cache.prune();
+    assert.notEqual(cache.getRevision(), before);
+    save(cache, [row("c", 3), row("d", 4), row("e", 5)]);
+    assert.equal(cache.get("customer", scope, "c", sig), undefined);
+    assert.equal(cache.get("customer", scope, "e", sig), 5);
+  });
+
+  it("폐기·계정 전환 뒤에는 이전 값과 늦은 저장이 되살아나지 않는다", () => {
+    const cache = setup();
+    save(cache, [row("a", 1)]);
+    const stale = cache.getRevision();
+    cache.clear();
+    cache.commit(stale, "customer", scope, [row("a", 1)]);
+    assert.equal(cache.get("customer", scope, "a", sig), undefined);
+    save(cache, [row("a", 2)]);
+    cache.setScope("u1:2");
+    assert.equal(cache.get("customer", scope, "a", sig), undefined);
+    assert.equal(cache.get("customer", "u1:2", "a", sig), undefined);
+    save(cache, [row("a", 2)]);
+    assert.equal(cache.get("customer", "u1:2", "a", sig), undefined);
+  });
+
+  it("배치 일부 실패는 해당 카드만 이전 숫자를 유지하고, 인증 실패는 모두 버린다", async () => {
+    let now = 0;
+    const cache = setup({ now: () => now });
+    const external = createListMatchCountCache({ now: () => now, batchSize: 1, onAuthFailure: cache.clear });
+    external.setScope(scope);
+    const items = [{ id: "a" }, { id: "b" }];
+    const key = listMatchCountKey(items, new Map());
+    const rows = () => items.map(({ id }) => {
+      const ids = external.ids(external.getSnapshot(), "customer", scope, key, id);
+      return row(id, ids?.length, { confirmedAt: external.confirmedAt(external.getSnapshot(), "customer", id) });
+    });
+    await external.refresh("customer", scope, key, items, async (batch) =>
+      ({ ok: true, matches: { [batch[0].id]: ["x"] } }));
+    save(cache, rows());
+    now = 11_000;
+    await external.refresh("customer", scope, key, items, async (batch) =>
+      batch[0].id === "a" ? { ok: false, reason: "error" } : { ok: true, matches: { b: [] } });
+    save(cache, rows());
+    const shown = cache.resolve("customer", scope, rows());
+    assert.deepEqual([shown.get("a"), shown.get("b")], [1, 0]);
+    now = 22_000;
+    await external.refresh("customer", scope, key, items, async () => ({ ok: false, reason: "auth" }));
+    const after = cache.resolve("customer", scope, rows());
+    assert.deepEqual([after.get("a"), after.get("b")], [undefined, undefined]);
   });
 });
