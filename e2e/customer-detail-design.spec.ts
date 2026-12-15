@@ -42,17 +42,24 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
       await expect(tel).toHaveAttribute("href", /^tel:\d+$/);
       const telBox = await tel.boundingBox();
       expect(telBox && telBox.height >= 44).toBeTruthy();
-      // 시안 1: 번호는 전체 폭 버튼이고 이름 앞 [고객명] 뱃지·전화 안내가 있다
+      // 같은 정보 카드에 거래 배지·고객명과 전체 폭 전화 버튼을 배치한다
       const nameBox = await page.getByTestId("customer-detail-name").boundingBox();
       expect(telBox && nameBox && telBox.y > nameBox.y + nameBox.height - 1).toBeTruthy();
       expect(telBox && telBox.width >= width - 80).toBeTruthy();
-      await expect(page.getByText("번호를 눌러 전화하기")).toBeVisible();
+      const info = page.getByTestId("customer-detail-information");
+      await expect(info.getByTestId("detail-deal-badge")).toContainText("월세 · 원룸");
+      const phoneBadge = await tel.getByText("고객 전화", { exact: true }).boundingBox();
+      expect(phoneBadge && telBox && Math.abs(phoneBadge.y + phoneBadge.height / 2 - telBox.y) <= 2).toBeTruthy();
+      await expect(info.getByTestId("customer-brief-amount")).toBeVisible();
+      await expect(info.getByTestId("customer-detail-match-count")).toHaveCount(0);
       // [고객명] 뱃지는 이름 앞에 있다(같은 줄이면 x가 이름보다 작다)
       const badge = await page.getByText("고객명", { exact: true }).first().boundingBox();
       expect(badge && nameBox && (badge.y + badge.height <= nameBox.y + 1 || badge.x + badge.width <= nameBox.x + 1)).toBeTruthy();
       // 짧은 이름은 320px에서도 뱃지와 같은 줄
       expect(badge && nameBox && Math.abs(badge.y + badge.height / 2 - (nameBox.y + nameBox.height / 2)) <= 12).toBeTruthy();
-      await expect(page.getByTestId("customer-detail-match-count")).toContainText("매칭", { timeout: 30_000 });
+      const matching = page.getByTestId("detail-match-heading");
+      await expect(matching.getByRole("heading", { name: "조건에 맞는 매물" })).toBeVisible();
+      await expect(matching.getByTestId("customer-detail-match-count")).toHaveText(/^총 매칭 \d+건$/, { timeout: 30_000 });
 
       // 금액은 칩 아래 별도 박스: 보증금·월세 그룹은 박스 왼쪽 정렬, 각 그룹 라벨/값 하단 정렬
       const amount = page.getByTestId("customer-brief-amount");

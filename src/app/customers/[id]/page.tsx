@@ -16,7 +16,7 @@ import {
   MatchingPropertiesSection,
 } from "@/components/MatchListPanel";
 import {
-  MatchAmountFilterButtons,
+  DetailMatchHeading,
   MatchAmountFilterModal,
 } from "@/components/MatchAmountFilterModal";
 import { SaveCompleteModal } from "@/components/SaveCompleteModal";
@@ -593,37 +593,24 @@ function CustomerDetailPageContent() {
   ]);
   const matchCountKnown = poolReady && (!externalVisible || external.status === "ready");
   const showShareLabels = showTeamShare || shareRights.canToggleShare;
-  const topLabels =
-    matchCountKnown || showShareLabels ? (
-      <>
-        {matchCountKnown ? (
-          <span
-            data-testid="customer-detail-match-count"
-            className="inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500"
-          >
-            {`매칭 ${shownMatchIds.size}`}
-          </span>
-        ) : null}
-        {showShareLabels ? (
-          <span className="ml-auto">
-            <ListShareChips
-              networkShared={customer.networkShared === true}
-              teamShared={customer.workspaceShared === true}
-              done={customer.contractCompleted === true}
-              disabled={shareBusy}
-              foreign={isForeign}
-              showTeam={showTeamShare}
-              canToggle={shareRights.canToggleShare}
-              onToggleNetwork={() => void toggleNetworkShare()}
-              onToggleTeam={() => void toggleTeamShare()}
-              variant="label"
-              teamNew={teamNew}
-              foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
-            />
-          </span>
-        ) : null}
-      </>
-    ) : null;
+  const topLabels = showShareLabels ? (
+    <span className="ml-auto">
+      <ListShareChips
+        networkShared={customer.networkShared === true}
+        teamShared={customer.workspaceShared === true}
+        done={customer.contractCompleted === true}
+        disabled={shareBusy}
+        foreign={isForeign}
+        showTeam={showTeamShare}
+        canToggle={shareRights.canToggleShare}
+        onToggleNetwork={() => void toggleNetworkShare()}
+        onToggleTeam={() => void toggleTeamShare()}
+        variant="label"
+        teamNew={teamNew}
+        foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
+      />
+    </span>
+  ) : null;
 
   return (
     <main
@@ -702,16 +689,14 @@ function CustomerDetailPageContent() {
             />
 
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <p className="text-sm font-bold text-gray-800">
-                  조건에 맞는 매물
-                </p>
-                <MatchAmountFilterButtons
-                  active={filterActive}
-                  onOpen={() => setFilterOpen(true)}
-                  onShowDefault={() => applyFilterAndEndDefault(null)}
-                />
-              </div>
+              <DetailMatchHeading
+                title="조건에 맞는 매물"
+                count={matchCountKnown ? shownMatchIds.size : null}
+                countTestId="customer-detail-match-count"
+                active={filterActive}
+                onOpen={() => setFilterOpen(true)}
+                onShowDefault={() => applyFilterAndEndDefault(null)}
+              />
               {!poolReady && matchPool.lastFailed ? (
                 <p role="status" className="text-xs text-slate-500">최신 매칭을 확인하지 못했습니다.</p>
               ) : !poolReady && matches.own.length === 0 ? <AppLoading compact/> : null}

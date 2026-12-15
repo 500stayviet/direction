@@ -291,3 +291,38 @@ export function MatchAmountFilterButtons({
     </div>
   );
 }
+
+export function DetailMatchHeading({
+  title,
+  count,
+  countTestId,
+  active,
+  onOpen,
+  onShowDefault,
+}: {
+  title: string;
+  count: number | null;
+  countTestId: string;
+  active: boolean;
+  onOpen: () => void;
+  onShowDefault: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-1" data-testid="detail-match-heading">
+      <div className="flex min-w-[165px] flex-1 items-center justify-between gap-2">
+        <h2 className="text-sm font-bold text-gray-800">{title}</h2>
+        {count !== null ? (
+          <span
+            data-testid={countTestId}
+            className="inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500"
+          >
+            {`총 매칭 ${count}건`}
+          </span>
+        ) : null}
+      </div>
+      <div className="ml-auto">
+        <MatchAmountFilterButtons active={active} onOpen={onOpen} onShowDefault={onShowDefault} />
+      </div>
+    </div>
+  );
+}

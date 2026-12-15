@@ -17,7 +17,7 @@ import {
   MatchingCustomersSection,
 } from "@/components/MatchListPanel";
 import {
-  MatchAmountFilterButtons,
+  DetailMatchHeading,
   MatchAmountFilterModal,
 } from "@/components/MatchAmountFilterModal";
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
@@ -629,6 +629,15 @@ function PropertyDetailPageContent() {
     hasTeammates &&
     property.contractCompleted !== true;
   const showShareLabels = showTeamShare || shareRights.canToggleShare;
+  const shownMatchIds = new Set([
+    ...split.own.map((item) => `c:${item.id}`),
+    ...split.fresh.map((item) => `c:${item.id}`),
+    ...(alertExtra ? [`c:${alertExtra.item.id}`] : []),
+    ...(externalVisible && external.status === "ready"
+      ? [...external.fresh, ...external.items].map((item) => `e:${item.publicId}`)
+      : []),
+  ]);
+  const matchCountKnown = poolReady && (!externalVisible || external.status === "ready");
 
   return (
     <main>
@@ -754,16 +763,14 @@ function PropertyDetailPageContent() {
           />
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <p className="text-sm font-bold text-gray-800">
-                조건에 맞는 고객
-              </p>
-              <MatchAmountFilterButtons
-                active={filterActive}
-                onOpen={() => setFilterOpen(true)}
-                onShowDefault={() => applyFilterAndEndDefault(null)}
-              />
-            </div>
+            <DetailMatchHeading
+              title="조건에 맞는 고객"
+              count={matchCountKnown ? shownMatchIds.size : null}
+              countTestId="property-detail-match-count"
+              active={filterActive}
+              onOpen={() => setFilterOpen(true)}
+              onShowDefault={() => applyFilterAndEndDefault(null)}
+            />
             {!poolReady && matchPool.lastFailed ? (
               <p role="status" className="text-xs text-slate-500">최신 매칭을 확인하지 못했습니다.</p>
             ) : !poolReady && matches.own.length === 0 ? <AppLoading compact/> : null}

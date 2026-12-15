@@ -61,6 +61,9 @@ for (const width of [320, 430]) {
       }
       await expect(del).toHaveClass(/bg-red-50/);
       await expect(del).toHaveClass(/text-red-600/);
+      const matching = page.getByTestId("detail-match-heading");
+      await expect(matching.getByRole("heading", { name: "조건에 맞는 고객" })).toBeVisible();
+      await expect(matching.getByTestId("property-detail-match-count")).toHaveText(/^총 매칭 \d+건$/, { timeout: 30_000 });
 
       // 팀이 없으면 협업공유 배지만 독립적으로 보인다
       await expect(page.getByRole("button", { name: "협업공유", exact: true })).toHaveAttribute("aria-pressed", "false");

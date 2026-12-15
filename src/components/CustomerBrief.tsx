@@ -24,7 +24,8 @@ import {
   detailLabelBadgeClass,
 } from "@/components/DetailDealBadge";
 import { detailBudgetGroups } from "@/lib/customerDetailFormat";
-import { PhoneHandsetIcon, PhoneLink } from "@/components/PhoneLink";
+import { PhoneLink } from "@/components/PhoneLink";
+import { DetailPhoneRow } from "@/components/DetailPhoneRow";
 import { dealTypeBarClass, dealTypeTextClass } from "@/components/ListEdgeChips";
 import { CustomerPreferredLocationBlock } from "@/components/CustomerPreferredLocationBlock";
 import { preferredLocationRows } from "@/lib/preferredLocation";
@@ -190,48 +191,22 @@ export function CustomerBrief({
   const typeText = typeLabel && typeLabel !== "-" ? typeLabel : "유형";
 
   if (variant === "detail" && !matchPartnerPreview) {
-    const hasPhone = Boolean(customer.phone?.trim());
     const rowClass =
       "flex items-baseline justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5";
     const labelClass = "shrink-0 text-[12px] font-bold text-gray-400";
     const valueClass =
       "ml-auto min-w-0 text-right text-[14px] font-extrabold leading-snug tracking-tight text-gray-900";
     return (
-      <div className="space-y-3 pt-3">
-        <div className="relative rounded-[14px] bg-white p-4 pt-5 shadow-sm ring-1 ring-sky-100">
+      <div className={topLabels ? "pt-3" : undefined}>
+        <Card
+          data-testid="customer-detail-information"
+          className="relative space-y-2 !px-3 !pb-3 !pt-4"
+        >
           {topLabels ? (
             <div className="absolute inset-x-3 top-[-11px] z-[2] flex items-center justify-between gap-2">
               {topLabels}
             </div>
           ) : null}
-          <div className="mb-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <span className={detailLabelBadgeClass}>고객명</span>
-            <p
-              data-testid="customer-detail-name"
-              className="min-w-0 break-words text-[20px] font-extrabold leading-snug tracking-tight text-gray-900"
-            >
-              {customer.name.trim() || "이름 미입력"}
-            </p>
-          </div>
-          {hasPhone ? (
-            <>
-              <PhoneLink
-                phone={customer.phone}
-                showIcon={false}
-                className="!flex !min-h-[48px] !w-full !items-center !justify-center !gap-2 !rounded-xl !border-[1.5px] !border-[#0E7490] !bg-white !px-3.5 !text-[19px] !font-extrabold !text-[#0E7490] tabular-nums active:!bg-[#ECFEFF]"
-              >
-                <PhoneHandsetIcon className="h-5 w-5" />
-                <span>{formatPhone(customer.phone)}</span>
-              </PhoneLink>
-              <p className="mt-1 text-center text-[12px] text-slate-400">번호를 눌러 전화하기</p>
-            </>
-          ) : (
-            <p className="text-center text-[13px] font-semibold text-gray-400">전화번호 미입력</p>
-          )}
-        </div>
-
-        <div className="space-y-1.5 rounded-[14px] bg-white p-3 shadow-sm ring-1 ring-sky-100">
-        <div className="space-y-1.5" data-testid="customer-brief-meta">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <DetailDealBadge
               dealType={dealLabel}
@@ -243,121 +218,135 @@ export function CustomerBrief({
               ]}
             />
           </div>
-          <div
-            className="flex flex-wrap items-baseline justify-start gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1"
-            data-testid="customer-brief-amount"
-          >
-            {detailBudgetGroups(customer).map((g, i) => (
-              <span
-                key={`${g.label}-${i}`}
-                data-testid="customer-brief-amount-group"
-                className="inline-flex min-w-0 max-w-full items-baseline gap-2"
-              >
-                {g.label ? <span className="shrink-0 text-[12px] font-bold leading-none text-gray-400">{g.label}</span> : null}
-                <span className="min-w-0 break-words text-[clamp(16px,5vw,21px)] font-bold leading-none tracking-tight text-gray-900">
-                  {g.value}
-                </span>
-              </span>
-            ))}
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <span className={detailLabelBadgeClass}>고객명</span>
+            <p
+              data-testid="customer-detail-name"
+              className="min-w-0 break-words text-[20px] font-extrabold leading-snug tracking-tight text-gray-900"
+            >
+              {customer.name.trim() || "이름 미입력"}
+            </p>
           </div>
-          {preferredRows.length > 0 ? (
+          <div className="pt-2.5">
+            <DetailPhoneRow role="고객 전화" phone={customer.phone?.trim()} />
+          </div>
+
+          <div className="space-y-1.5" data-testid="customer-brief-meta">
             <div
-              className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
-              data-testid="customer-brief-preferred"
+              className="flex flex-wrap items-baseline justify-start gap-x-6 gap-y-0.5 rounded-xl bg-[#F8FAFC] px-3 py-1"
+              data-testid="customer-brief-amount"
             >
-              <p className={labelClass}>선호지역</p>
-              <div className="min-w-0 flex-1 space-y-0.5 text-right">
-                {preferredRows.map((row) => (
-                  <p
-                    key={row.gu}
-                    className="break-keep text-[14px] font-extrabold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere]"
-                  >
-                    <span>{row.gu}</span>
-                    {row.dongsLabel ? <span>{`  ·  ${row.dongsLabel}`}</span> : null}
-                  </p>
-                ))}
+              {detailBudgetGroups(customer).map((g, i) => (
+                <span
+                  key={`${g.label}-${i}`}
+                  data-testid="customer-brief-amount-group"
+                  className="inline-flex min-w-0 max-w-full items-baseline gap-2"
+                >
+                  {g.label ? <span className="shrink-0 text-[12px] font-bold leading-none text-gray-400">{g.label}</span> : null}
+                  <span className="min-w-0 break-words text-[clamp(16px,5vw,21px)] font-bold leading-none tracking-tight text-gray-900">
+                    {g.value}
+                  </span>
+                </span>
+              ))}
+            </div>
+            {preferredRows.length > 0 ? (
+              <div
+                className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+                data-testid="customer-brief-preferred"
+              >
+                <p className={labelClass}>선호지역</p>
+                <div className="min-w-0 flex-1 space-y-0.5 text-right">
+                  {preferredRows.map((row) => (
+                    <p
+                      key={row.gu}
+                      className="break-keep text-[14px] font-extrabold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere]"
+                    >
+                      <span>{row.gu}</span>
+                      {row.dongsLabel ? <span>{`  ·  ${row.dongsLabel}`}</span> : null}
+                    </p>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : null}
-          {customer.roomType === "토지" && customer.landCategory?.trim() ? (
-            <div className={rowClass} data-testid="customer-brief-land-category">
-              <p className={labelClass}>지목</p>
-              <p className={valueClass}>{customer.landCategory.trim()}</p>
-            </div>
-          ) : null}
-          {showRoomBath ? (
-            <div className={rowClass}>
-              <p className={labelClass}>방 · 화장실</p>
-              <p className={valueClass}>
-                방 {roomNorm === "투룸" ? 2 : customer.roomCount ?? "-"}개{" · "}
-                화장실 {customer.bathroomCount ?? 1}개
-              </p>
-            </div>
-          ) : null}
-          {customer.roomType !== "토지" ? (
-            <div
-              className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
-              data-testid="customer-brief-movein"
-            >
-              <p className={labelClass}>입주희망</p>
-              <p className="ml-auto max-w-full text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px] min-[380px]:text-[13px] min-[414px]:text-[14px]">
-                {getCustomerMoveInLabel(customer) || "-"}
-              </p>
-            </div>
-          ) : null}
-        </div>
+            ) : null}
+            {customer.roomType === "토지" && customer.landCategory?.trim() ? (
+              <div className={rowClass} data-testid="customer-brief-land-category">
+                <p className={labelClass}>지목</p>
+                <p className={valueClass}>{customer.landCategory.trim()}</p>
+              </div>
+            ) : null}
+            {showRoomBath ? (
+              <div className={rowClass}>
+                <p className={labelClass}>방 · 화장실</p>
+                <p className={valueClass}>
+                  방 {roomNorm === "투룸" ? 2 : customer.roomCount ?? "-"}개{" · "}
+                  화장실 {customer.bathroomCount ?? 1}개
+                </p>
+              </div>
+            ) : null}
+            {customer.roomType !== "토지" ? (
+              <div
+                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
+                data-testid="customer-brief-movein"
+              >
+                <p className={labelClass}>입주희망</p>
+                <p className="ml-auto max-w-full text-right text-[13px] font-extrabold leading-snug tracking-tight text-gray-900 min-[340px]:text-[14px] min-[380px]:text-[13px] min-[414px]:text-[14px]">
+                  {getCustomerMoveInLabel(customer) || "-"}
+                </p>
+              </div>
+            ) : null}
+          </div>
 
-        <div className="flex flex-wrap gap-1">
-          {showLoanInsurancePet ? (
-            <StatusChip
-              detail
-              label="대출"
-              value={customerNeedLabel(loanLabel)}
-              active={loanLabel !== "무" && loanLabel !== "-"}
-            />
-          ) : null}
-          {showLoanInsurancePet &&
-          needsJeonseInsurance(
-            customer.dealType,
-            customer.roomType,
-            insuranceDepositOf(customer.deposit, customer.depositTo)
-          ) ? (
-            <StatusChip
-              detail
-              label="보증보험"
-              value={customerNeedLabel(insuranceLabel)}
-              active={insuranceLabel === "유"}
-            />
-          ) : null}
-          {showParking ? (
-            <StatusChip
-              detail
-              label="주차"
-              value={customerNeedLabel(parkingLabel)}
-              active={
-                parkingLabel !== "무" &&
-                parkingLabel !== "-" &&
-                !parkingLabel.startsWith("무")
-              }
-            />
-          ) : null}
-          {showElevator ? (
-            <StatusChip
-              detail
-              label="엘리베이터"
-              value={elevatorLabel}
-              active={elevatorLabel === "필요"}
-            />
-          ) : null}
-        </div>
+          <div className="flex flex-wrap gap-1">
+            {showLoanInsurancePet ? (
+              <StatusChip
+                detail
+                label="대출"
+                value={customerNeedLabel(loanLabel)}
+                active={loanLabel !== "무" && loanLabel !== "-"}
+              />
+            ) : null}
+            {showLoanInsurancePet &&
+            needsJeonseInsurance(
+              customer.dealType,
+              customer.roomType,
+              insuranceDepositOf(customer.deposit, customer.depositTo)
+            ) ? (
+              <StatusChip
+                detail
+                label="보증보험"
+                value={customerNeedLabel(insuranceLabel)}
+                active={insuranceLabel === "유"}
+              />
+            ) : null}
+            {showParking ? (
+              <StatusChip
+                detail
+                label="주차"
+                value={customerNeedLabel(parkingLabel)}
+                active={
+                  parkingLabel !== "무" &&
+                  parkingLabel !== "-" &&
+                  !parkingLabel.startsWith("무")
+                }
+              />
+            ) : null}
+            {showElevator ? (
+              <StatusChip
+                detail
+                label="엘리베이터"
+                value={elevatorLabel}
+                active={elevatorLabel === "필요"}
+              />
+            ) : null}
+          </div>
 
-        <div className="rounded-xl bg-[#F8FAFC] px-3 py-1.5">
-          <p className="text-[12px] font-bold text-gray-400">추가내용</p>
-          <p className="mt-0.5 whitespace-pre-wrap break-words text-[14px] font-medium leading-relaxed text-gray-800">
-            {customer.notes?.trim() || "-"}
-          </p>
-        </div>
-        </div>
+          <div className="rounded-xl bg-[#F8FAFC] px-3 py-1.5">
+            <p className="text-[12px] font-bold text-gray-400">추가내용</p>
+            <p className="mt-0.5 whitespace-pre-wrap break-words text-[14px] font-medium leading-relaxed text-gray-800">
+              {customer.notes?.trim() || "-"}
+            </p>
+          </div>
+        </Card>
       </div>
     );
   }
