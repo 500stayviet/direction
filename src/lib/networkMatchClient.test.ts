@@ -22,6 +22,15 @@ import {
   splitNewMatches,
 } from "@/lib/matchNewMatch";
 import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
+import {
+  clearNetworkMatchSnapshots,
+  NETWORK_SNAPSHOT_MAX_AGE_MS,
+  networkMatchSnapshotKey,
+  readNetworkMatchSnapshot,
+  reconcileNetworkMatchSnapshot,
+  removeNetworkMatchSnapshot,
+  saveNetworkMatchSnapshot,
+} from "@/lib/networkMatchSnapshot";
 
 function prop(over: Partial<PublicNetworkProperty> = {}): PublicNetworkProperty {
   return {
@@ -47,6 +56,46 @@ function prop(over: Partial<PublicNetworkProperty> = {}): PublicNetworkProperty 
     ...over,
   };
 }
+
+describe("매칭 카드 스냅샷", () => {
+  it("같은 계정·상세·조건에서만 복원하고 연락처와 추가 필드는 저장하지 않는다", () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => { saved.set(key, value); },
+      removeItem: (key: string) => { saved.delete(key); },
+    };
+    const key = networkMatchSnapshotKey("owner", "customer", "c1", "auto");
+    const item = { ...prop({ agency: { name: "부동산", phone: "01012345678" } }), privateMemo: "비공개" };
+    saveNetworkMatchSnapshot(storage, key, [item], 100);
+    assert.deepEqual(readNetworkMatchSnapshot(storage, key, 200), [
+      prop({ agency: { name: "부동산", phone: null } }),
+    ]);
+    for (const other of [
+      networkMatchSnapshotKey("owner2", "customer", "c1", "auto"),
+      networkMatchSnapshotKey("owner", "property", "c1", "auto"),
+      networkMatchSnapshotKey("owner", "customer", "c1", "manual"),
+    ]) assert.equal(readNetworkMatchSnapshot(storage, other, 200), null);
+    assert.equal(readNetworkMatchSnapshot(storage, key, 100 + NETWORK_SNAPSHOT_MAX_AGE_MS), null);
+    removeNetworkMatchSnapshot(storage, key, 200);
+    assert.equal(readNetworkMatchSnapshot(storage, key, 200), null);
+    saveNetworkMatchSnapshot(storage, key, [], 200);
+    assert.deepEqual(readNetworkMatchSnapshot(storage, key, 210), []);
+    clearNetworkMatchSnapshots(storage);
+    assert.equal(readNetworkMatchSnapshot(storage, key, 210), null);
+  });
+
+  it("같은 결과와 바뀌지 않은 카드는 참조를 유지한다", () => {
+    const old = [prop(), prop({ publicId: "nm_p_b" })];
+    assert.equal(reconcileNetworkMatchSnapshot(old, old.map((item) => ({ ...item }))), old);
+    const updated = reconcileNetworkMatchSnapshot(old, [
+      prop({ monthlyRent: 65 }), prop({ publicId: "nm_p_b" }),
+    ]);
+    assert.notEqual(updated[0], old[0]);
+    assert.equal(updated[1], old[1]);
+    assert.deepEqual(reconcileNetworkMatchSnapshot(updated, [prop({ publicId: "nm_p_b" })]), [old[1]]);
+  });
+});
 
 describe("조회 URL", () => {
   it("공란은 보내지 않고 0은 보낸다", () => {

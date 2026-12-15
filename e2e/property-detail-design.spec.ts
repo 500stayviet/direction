@@ -103,6 +103,14 @@ for (const width of [320, 430]) {
         const box = await target.boundingBox();
         expect(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width).toBeTruthy();
       }
+      for (const [target, label] of [[address, "주소"], [tenant, "임차인"], [landlord, "임대인"]] as const) {
+        const button = await target.boundingBox();
+        const badge = await target.getByText(label, { exact: true }).boundingBox();
+        expect(button && badge && badge.x > button.x && badge.x - button.x <= 12 &&
+          Math.abs(badge.y + badge.height / 2 - button.y) <= 2).toBeTruthy();
+      }
+      await expect(address.locator("svg")).toHaveCount(0);
+      await expect(addressValue).toHaveCSS("text-align", "center");
       // 상세 카드에는 왼쪽 거래색 띠가 없다
       await expect(page.locator('div[aria-hidden][class*="w-1.5 shrink-0"]')).toHaveCount(0);
       const fullAddress = (await addressValue.textContent())?.trim() ?? "";

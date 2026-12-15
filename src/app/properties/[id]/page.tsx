@@ -764,7 +764,9 @@ function PropertyDetailPageContent() {
                 onShowDefault={() => applyFilterAndEndDefault(null)}
               />
             </div>
-            {!poolReady && !matchPool.lastFailed ? <AppLoading compact/> : !poolReady && matchPool.lastFailed ? <p role="status" className="text-xs text-slate-500">최신 매칭을 확인하지 못했습니다.</p> : null}
+            {!poolReady && matchPool.lastFailed ? (
+              <p role="status" className="text-xs text-slate-500">최신 매칭을 확인하지 못했습니다.</p>
+            ) : !poolReady && matches.own.length === 0 ? <AppLoading compact/> : null}
             {targetJudgement === "unavailable" && !editing ? (
               <p role="status" className="px-1 text-sm font-semibold text-amber-700">
                 이 고객은 더 이상 조회할 수 없습니다.

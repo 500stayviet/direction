@@ -56,11 +56,11 @@ const phoneRoleBadgeClass =
 
 /** 상세 전용 주소·전화 버튼 — 고객 상세 번호 버튼과 같은 흰 배경·청록 테두리 */
 const detailContactBox =
-  "!flex !min-h-[48px] !w-full !items-center !gap-2 !rounded-xl !border-[1.5px] !border-[#0E7490] !bg-white !text-[#0E7490] active:!bg-[#ECFEFF]";
-const detailRoleBadge =
-  "shrink-0 rounded-md border border-gray-200 bg-white px-1 py-0.5 text-[10px] font-bold text-gray-500";
+  "relative !flex !min-h-[48px] !w-full !items-center !justify-center !rounded-xl !border-[1.5px] !border-[#0E7490] !bg-white !px-2 !pb-1.5 !pt-2.5 !text-[#0E7490] active:!bg-[#ECFEFF]";
+const detailContactLabel =
+  `${detailLabelBadgeClass} absolute left-2 top-0 max-w-[90%] -translate-y-1/2 truncate`;
 
-/** 매물 상세 전용 — 번호마다 왼쪽 역할 이름표, 오른쪽 작은 수화기와 번호 */
+/** 매물 상세 전용 — 왼쪽 윗선에 역할 이름표, 가운데에 전화번호 */
 function DetailPhoneRow({
   role,
   dong,
@@ -72,38 +72,34 @@ function DetailPhoneRow({
 }) {
   const content = (
     <>
-      <span className="flex min-w-0 flex-wrap items-center gap-1">
-        <span
-          className={`${detailLabelBadgeClass} min-w-0 max-w-full break-words !leading-tight [overflow-wrap:anywhere]`}
-        >
-          {role}
-        </span>
-        {dong ? <span className={detailRoleBadge}>{dong}</span> : null}
+      <span className={detailContactLabel} title={role}>
+        {role}
       </span>
-      {phone ? (
-        <span className="flex shrink-0 items-center gap-1.5">
-          <PhoneHandsetIcon className="h-4 w-4" />
-          <span className="whitespace-nowrap text-[18px] font-extrabold tabular-nums tracking-tight">
-            {formatPhone(phone)}
+      <span className="flex min-w-0 flex-col items-center text-center">
+        {phone ? (
+          <span className="flex items-center gap-1.5">
+            <PhoneHandsetIcon className="h-4 w-4" />
+            <span className="whitespace-nowrap text-[18px] font-extrabold tabular-nums tracking-tight">
+              {formatPhone(phone)}
+            </span>
           </span>
-        </span>
-      ) : (
-        <span className="shrink-0 text-[13px] font-semibold text-gray-400">
-          전화번호 미입력
-        </span>
-      )}
+        ) : (
+          <span className="text-[13px] font-semibold text-gray-400">전화번호 미입력</span>
+        )}
+        {dong ? <span className="text-[11px] font-bold text-gray-500">{dong}</span> : null}
+      </span>
     </>
   );
   return phone ? (
     <PhoneLink
       phone={phone}
       showIcon={false}
-      className={`${detailContactBox} !justify-between !px-2 !py-2`}
+      className={detailContactBox}
     >
       {content}
     </PhoneLink>
   ) : (
-    <div className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-2 py-2">
+    <div className="relative flex min-h-[48px] w-full items-center justify-center rounded-xl border border-gray-200 bg-white px-2 pb-1.5 pt-2.5">
       {content}
     </div>
   );
@@ -302,19 +298,16 @@ export function PropertyBrief({
           )}
         </div>
         {compactContacts ? (
-          <div className="space-y-1.5">
+          <div className="space-y-3.5 pt-2.5">
             {naviAddress ? (
               <AddressLink
                 address={property.address}
                 showIcon={false}
                 showAddressInPicker
-                className={`${detailContactBox} !flex-row !gap-1.5 !px-2 !py-1`}
+                className={detailContactBox}
               >
-                <span className="flex shrink-0 items-center gap-0.5">
-                  <NaviGlyph className="h-3.5 w-3.5" />
-                  <span className={detailLabelBadgeClass}>주소</span>
-                </span>
-                <span className="min-w-0 flex-1 text-center">
+                <span className={detailContactLabel}>주소</span>
+                <span className="min-w-0 w-full text-center">
                   <span
                     data-testid="property-detail-address"
                     className="block truncate text-[clamp(13px,4.1vw,16px)] font-extrabold leading-tight tracking-tight"
@@ -332,7 +325,8 @@ export function PropertyBrief({
                 </span>
               </AddressLink>
             ) : (
-              <div className="flex min-h-[48px] flex-col items-center justify-center rounded-xl border border-gray-200 bg-white px-3 py-2 text-center">
+              <div className="relative flex min-h-[48px] flex-col items-center justify-center rounded-xl border border-gray-200 bg-white px-3 pb-1.5 pt-2.5 text-center">
+                <span className={detailContactLabel}>주소</span>
                 <p className="text-[13px] font-semibold text-gray-400">주소 없음</p>
                 {placeLine ? (
                   <p className="text-[12px] font-bold text-gray-600 [overflow-wrap:anywhere]">

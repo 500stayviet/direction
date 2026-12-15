@@ -106,13 +106,11 @@ for (const width of [320, 430]) {
         await expect(card).toBeVisible();
       }
 
-      await page.getByRole("link", { name: "뒤로", exact: true }).click();
-      await expect(page).toHaveURL(/\/customers$/);
       const gate = Promise.withResolvers<void>();
       refresh.gate = gate.promise;
       const refreshRequest = page.waitForRequest((request) => request.url().includes("/api/network-matches?"));
       try {
-        await page.goBack({ waitUntil: "commit" });
+        await page.reload({ waitUntil: "domcontentloaded" });
         await refreshRequest;
         await expect(card).toBeVisible();
       } finally {
