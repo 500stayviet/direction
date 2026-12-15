@@ -1,7 +1,26 @@
-import {SCHEDULE_KINDS,SCHEDULE_LABEL} from "./scheduleAgenda";
+import {resolveAgendaKind,SCHEDULE_KINDS,SCHEDULE_LABEL} from "./scheduleAgenda";
 
+const ORDINALS=["첫","두","세","네","다섯","여섯"];
+/** 낭독은 서수 문장으로, 사용자의 'N번' 답변과 구분한다. */
 export function agendaVoiceMenu(question:string):string {
- return question+" "+SCHEDULE_KINDS.map((kind,i)=>`${i+1}번, ${SCHEDULE_LABEL[kind]}.`).join(" ")+" 원하는 번호를 말씀해 주세요.";
+ return question+" "+SCHEDULE_KINDS.map((kind,i)=>`${ORDINALS[i]} 번째는 ${SCHEDULE_LABEL[kind]}입니다.`).join(" ")+" 원하는 번호나 일정 이름을 말씀해 주세요.";
+}
+const isAgendaMenuPrompt=(prompt:string)=>prompt.includes(`첫 번째는 ${SCHEDULE_LABEL.visit}`);
+/** 낭독 보기 문장이나 여러 보기가 이어진 인식 결과. 시간과 무관하게 선택으로 쓰지 않는다. */
+export function isAgendaMenuEcho(text:string):boolean {
+ const v=normalizeSpeech(text);
+ if(/[1-6]번째는/.test(v))return true;
+ if(resolveAgendaKind(text))return false;
+ const labels=SCHEDULE_KINDS.filter(kind=>v.includes(normalizeSpeech(SCHEDULE_LABEL[kind]))).length;
+ return labels>=2||(v.match(/[1-6]번째/g)?.length??0)>=2;
+}
+/** 낭독 문장에 없는 형태의 번호·이름 답변. 낭독과 겹쳐도 사용자 선택으로 받는다. */
+function isAgendaDirectAnswer(text:string):boolean {
+ const normalized=normalizeSpeech(text);
+ const selected=resolveAgendaKind(text);
+ if(!selected||normalized.includes("번째"))return false;
+ // 낭독에서 잘린 '잔금일정입니다'는 기존 필터로 보내되, '3번입니다'와 추가 내용은 허용한다.
+ return !normalized.endsWith("입니다")||/^[1-6](?:번)?입니다$/.test(normalized)||!!selected.remainder;
 }
 export function agendaVoiceCommand(text:string):"back"|"restart"|"cancel"|"direct"|"pauseSpeech"|"resumeSpeech"|null {
  const v=text.trim().replace(/[.,!?。！？]/g,"").replace(/\s+/g,"");
@@ -18,7 +37,7 @@ export function agendaSpeechChunks(text:string):string[]{
  return text.match(/[^.!?\n。！？]+[.!?。！？]*/g)?.map(v=>v.trim()).filter(Boolean)??[text];
 }
 function normalizeSpeech(text:string):string {
- return text.toLowerCase().replace(/([일이삼사오육])\s*번/g,(_,n)=>String("일이삼사오육".indexOf(n)+1)+"번").replace(/[^가-힣a-z0-9]/g,"");
+ return text.toLowerCase().replace(/(첫|두|세|네|다섯|여섯)\s*번/g,(_,n)=>String(ORDINALS.indexOf(n)+1)+"번").replace(/([일이삼사오육])\s*번/g,(_,n)=>String("일이삼사오육".indexOf(n)+1)+"번").replace(/[^가-힣a-z0-9]/g,"");
 }
 /** 음성 API는 발화자의 신원을 제공하지 않는다. 현재/직전 TTS와 같거나 유사한 결과는 보수적으로 버린다. */
 export function isAgendaSpeechEcho(text:string,spoken:readonly string[],fullPrompt=""):boolean {
@@ -40,7 +59,7 @@ export const AGENDA_ECHO_TAIL_MS=1800;
 /** 질문 원문만 남기고 나중에 실제 답으로 말할 수 있는 보기·예시를 제외한다. */
 export function agendaInstructionParts(prompt:string):string[]{
  if(prompt.includes("등록하시겠습니까"))return [normalizeSpeech("등록하시겠습니까")];
- const question=prompt.split(/\s*예를 들면[,，:]?\s*/)[0].split(/\s*1번,\s*/)[0];
+ const question=prompt.split(/\s*예를 들면[,，:]?\s*/)[0].split(/\s*첫 번째는\s*/)[0];
  return [...new Set([question,...agendaSpeechChunks(question)].map(normalizeSpeech).filter(p=>p.length>=3))];
 }
 /** 두 질문의 일부가 이어진 음성 인식 결과도 자체 안내로 판정한다.
@@ -158,7 +177,10 @@ export function createAgendaVoiceSession(env:Env){
      // 아직 읽지 않은 예시/선택지는 차단하지 않는다. 실제 낭독한 문장만 잔향 구간에서 비교한다.
      const echoChunks=[currentChunk,...(state.reading?spokenChunks:[]),...recent.filter(p=>p.until>now()).map(p=>p.text)];
      const echoWindow=state.reading||now()-lastSpeechEnd<AGENDA_ECHO_TAIL_MS||beganDuringEcho;
-     if(echoWindow&&isAgendaSpeechEcho(text,echoChunks))continue;
+     // 보기 선택 단계만 번호·이름을 특별 처리한다. 동일하게 전사된 스피커 소리는 구별할 수 없다.
+     const menu=isAgendaMenuPrompt(lastPrompt);
+     if(menu&&isAgendaMenuEcho(text))continue;
+     if(!(menu&&isAgendaDirectAnswer(text))&&echoWindow&&isAgendaSpeechEcho(text,echoChunks))continue;
      if(!final){
       // 중간 결과는 TTS의 빠른 끼어들기 판단에만 사용한다. 업무값으로 절대 제출하지 않는다.
       if(state.reading&&(normalized.length>=3||/^[1-6]번?$/.test(normalized)||control))cancelSpeech();

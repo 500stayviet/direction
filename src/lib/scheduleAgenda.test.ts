@@ -128,6 +128,24 @@ test("번호·유형 이름 직접 선택 및 짧은 필드 순차 입력에 AI 
  assert.equal(oneShot.next.location,"성내동 아파트");
  assert.equal(oneShot.needsAi,false);
 });
+test("보기 선택: 1~6 표기별·이름·내용 전달 순서",()=>{
+ const names=["고객 방문일정","계약서 작성","잔금일정","입주일정","임장일정","기타일정"];
+ const kinds=["visit","contract","balance","moveIn","outing","other"];
+ for(const [i,name] of names.entries()){
+  const n=i+1,ordinal=["첫","두","세","네","다섯","여섯"][i];
+  for(const text of [`${n}`,`${n}번`,`${n} 번.`,`${"일이삼사오육"[i]}번`,`${n}번 선택해 줘`,`${n}번이요`,`${n}번으로 할게`,`${ordinal} 번째`,name,`${name}이요`,`${name}으로 해줘`,`${n}번 ${name}`])
+   assert.deepEqual(resolveAgendaKind(text),{kind:kinds[i],remainder:""},text);
+  for(const text of [`${n}번 내일 오후 2시 상담`,`${name} 내일 오후 2시 상담`,`${n}번 ${name} 내일 오후 2시 상담`])
+   assert.deepEqual(resolveAgendaKind(text),{kind:kinds[i],remainder:"내일 오후 2시 상담"},text);
+ }
+ assert.deepEqual(resolveAgendaKind("3번 이번 주 금요일"),{kind:"balance",remainder:"이번 주 금요일"});
+ assert.deepEqual(resolveAgendaKind("3번?"),{kind:"balance",remainder:""});
+ assert.equal(resolveAgendaKind("9번 잔금일정"),null);
+});
+test("보기 선택: 범위 밖·날짜/시각 단독·애매한 선택·낭독 문장은 선택하지 않음",()=>{
+ for(const text of ["0","7번","12","3시","3 시","오후 2시","6월 3일","6 월 3일","내일","이번 주 금요일","3번지","1번 2번","1번, 3번","2번 말고 3번","첫 번째 두 번째","1번 잔금일정","고객 방문일정 계약서 작성","잔금일정 또는 입주일정","첫 번째는 고객 방문일정입니다."])
+  assert.equal(resolveAgendaKind(text),null,text);
+});
 test("기타 제목 및 내용 원문 보존, 날짜만 바꿔도 제목 유지",()=>{
  const title=applyAgendaAnswer(emptyAgenda("other"),"은행 대출 상담");
  assert.equal(title.next.title,"은행 대출 상담");

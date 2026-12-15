@@ -53,19 +53,48 @@ export function agendaQuestion(d:AgendaDraft):string {
  if(missing==="address")return "임장할 주소를 말씀해 주세요.";
  return missing?ISSUE[missing]:"";
 }
+const KIND_PATTERNS:readonly [ScheduleKind,RegExp][]=[["visit",/고객\s*방문(?:\s*일정)?|방문\s*일정/],["contract",/계약서\s*작성|계약\s*일정/],["balance",/잔금(?:\s*일정)?/],["moveIn",/입주(?:\s*일정)?/],["outing",/임장(?:\s*일정)?/],["other",/기타\s*일정/]];
+const ORDINAL_WORDS=["첫","두","세","네","다섯","여섯"];
+/** 발화 첫머리의 보기 번호: 서수(1·2) / 번(3·4) / 숫자 단독(5). */
+const NUMBER_HEAD=/^(?:(?:([1-6])|(첫|두|세|네|다섯|여섯))\s*번\s*째|([1-6])\s*번|([일이삼사오육])\s*번|([1-6]))(?:\s*(?:거|것|꺼))?(?=$|[\s.,!?]|으로|로|선택|이요|요|입니다)/;
+const SELECT_FILLER=/^(?:(?:으로|로)(?=$|[\s.,!?]|선택|할게|할래|해)|(?:선택(?:해\s*줘|해\s*주세요|할게요?|할래요?)?|할게요?|할래요?|해\s*줘|해\s*주세요|이요|요|입니다)(?=$|[\s.,!?]))[\s.,!?]*/;
+const stripSelectFiller=(text:string)=>{
+ let v=text.replace(/^[\s.,!?]+/,"");
+ while(SELECT_FILLER.test(v))v=v.replace(SELECT_FILLER,"");
+ return v.trim();
+};
+const leadingKind=(text:string)=>KIND_PATTERNS.find(([,pattern])=>text.search(pattern)===0);
+/** 보기 번호·일정 이름 선택. 서로 다른 보기가 함께 선택된 애매한 발화와 낭독 문장 형태("첫 번째는 …")는 null. */
 export function resolveAgendaKind(text:string):{kind:ScheduleKind;remainder:string}|null {
- const v=text.trim().replace(/^(?:([1-6]|[일이삼사오육])\s*번)\s*(?:으로|로)?\s*(?:선택(?:해\s*줘|할게|해주세요)?|할게|해\s*줘)?[.!]?$|^([1-6])\s*(?:선택|선택해\s*줘)[.!]?$/g,(_,a,b)=>(a??b)+"번");
- const n=v.match(/^([1-6])(?:\s*번)?(?:[.\s]+(.*)|$)/);
- if(n)return {kind:SCHEDULE_KINDS[Number(n[1])-1],remainder:n[2]?.trim()??""};
- const spoken=v.match(/^([일이삼사오육])\s*번(?:[.\s]+(.*)|$)/);
- if(spoken)return {kind:SCHEDULE_KINDS["일이삼사오육".indexOf(spoken[1])],remainder:spoken[2]?.trim()??""};
- const patterns:[ScheduleKind,RegExp][]=[["visit",/고객\s*방문(?:\s*일정)?|방문\s*일정/],["contract",/계약서\s*작성|계약\s*일정/],["balance",/잔금(?:\s*일정)?/],["moveIn",/입주(?:\s*일정)?/],["outing",/임장(?:\s*일정)?/],["other",/기타\s*일정/]];
- for(const [kind,pattern] of patterns){
-   const match=v.match(pattern);if(!match)continue;
-   const remainder=v.replace(pattern," ").replace(/^(?:으로|로)\s*|(?:으로|로)?\s*(?:해\s*줘|잡아\s*줘|등록해\s*줘|만들어\s*줘|잡아주세요|등록해 주세요)[.!]?$/g,"").trim();
-   return {kind,remainder};
+ const v=text.trim();
+ if(/번\s*째\s*는/.test(v))return null;
+ const head=v.match(NUMBER_HEAD);
+ if(!head&&/^\d+\s*번(?=$|[\s.,!?]|으로|로|선택|이요|요|입니다)/.test(v))return null;
+ const after=head?v.slice(head[0].length):"";
+ // "이번 주 금요일"의 '이번'은 2번 선택이 아니다.
+ if(head&&!(head[4]==="이"&&/^\s*(?:주|달|[월화수목금토일]요일)/.test(after))){
+  const [,ordinalDigit,ordinalWord,digit,korean,bare]=head;
+  const index=ordinalWord?ORDINAL_WORDS.indexOf(ordinalWord):korean?"일이삼사오육".indexOf(korean):Number(ordinalDigit??digit??bare)-1;
+  const kind=SCHEDULE_KINDS[index];
+  let remainder=stripSelectFiller(after);
+  // '3 시', '6 월'처럼 번 없는 숫자 뒤의 시각·날짜 단위는 보기 선택이 아니다.
+  if(bare&&/^(?:시|월|일(?!정)|분)/.test(remainder))return null;
+  if(/^(?:말고|아니면|아니|또는)(?=$|[\s.,])/.test(remainder)||/^(?:첫|두|세|네|다섯|여섯|[1-6])\s*번\s*째/.test(remainder)||/(?:^|\s)(?:[1-6]|[일삼사오육])\s*번(?=$|[\s.,!]|으로|이요)(?!\s*출구)/.test(remainder))return null;
+  const named=leadingKind(remainder);
+  if(named){
+   if(named[0]!==kind)return null;
+   remainder=stripSelectFiller(remainder.replace(named[1],""));
+  }
+  return {kind,remainder};
  }
- return null;
+ const found=KIND_PATTERNS.flatMap(([kind,pattern])=>{const match=pattern.exec(v);return match?[{kind,start:match.index,end:match.index+match[0].length}]:[];}).sort((a,b)=>a.start-b.start)[0];
+ if(!found)return null;
+ const rest=v.slice(found.end);
+ const next=rest.replace(/^[\s.,!]*(?:(?:으로|로|말고|아니면|아니|또는|이랑|랑|하고)(?=$|[\s.,])[\s.,]*)?/,"");
+ const other=leadingKind(next);
+ if((other&&other[0]!==found.kind)||/^(?:[1-6]|[일삼사오육])\s*번(?=$|[\s.,!])/.test(next))return null;
+ const remainder=(v.slice(0,found.start)+" "+stripSelectFiller(rest)).trim().replace(/(?:으로|로)?\s*(?:해\s*줘|잡아\s*줘|등록해\s*줘|만들어\s*줘|잡아주세요|등록해 주세요)[.!]?$/,"").replace(/^[\s.,!]+|[\s.,!]+$/g,"");
+ return {kind:found.kind,remainder};
 }
 /** 공동중개 의사가 명확할 때만 기록. 단순 선택·부정 답변은 AI 호출 불필요. */
 export function parseJointBrokerage(text:string):boolean|undefined {

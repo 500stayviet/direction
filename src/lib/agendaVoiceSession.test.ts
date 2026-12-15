@@ -21,7 +21,7 @@ function fixture(permitted=true){
 
 test("일정 유형 6개 보기 순서대로 읽고 한글 번호도 인식",()=>{
  const text=agendaVoiceMenu("어떤 일정인가요?");
- for(const [i,label] of ["고객 방문일정","계약서 작성","잔금일정","입주일정","임장일정","기타일정"].entries())assert.ok(text.includes(`${i+1}번, ${label}`));
+ for(const [i,label] of ["고객 방문일정","계약서 작성","잔금일정","입주일정","임장일정","기타일정"].entries())assert.ok(text.includes(`${["첫","두","세","네","다섯","여섯"][i]} 번째는 ${label}입니다.`));
  assert.deepEqual(resolveAgendaKind("삼 번"),{kind:"balance",remainder:""});
  assert.deepEqual(resolveAgendaKind("6 번"),{kind:"other",remainder:""});
  assert.deepEqual(resolveAgendaKind("3번 선택"),{kind:"balance",remainder:""});
@@ -31,11 +31,49 @@ test("낭독 중 연속 인식, 자기 읽기 제외, 다른 번호는 즉시 �
  const f=fixture();f.session.enter(agendaVoiceMenu("어떤 일정인가요?"));f.tick();
  assert.equal(f.state.enabled,true);assert.equal(f.state.reading,true);assert.equal(f.state.listening,true);
  const r=f.recognitions[0];assert.equal(r.continuous,true);
- f.spoken[0].chunk("1번, 고객 방문일정.");
- f.result(r,"1번");assert.deepEqual(f.transcript,[]);
+ f.spoken[0].chunk("첫 번째는 고객 방문일정입니다.");
+ f.result(r,"첫 번째는 고객 방문일정입니다.");assert.deepEqual(f.transcript,[]);
  f.result(r,"3번");assert.deepEqual(f.transcript,["3번"]);assert.equal(f.spoken[0].cancelled,true);assert.equal(f.state.listening,true);
  f.result(r,"3번");assert.deepEqual(f.transcript,["3번"]);
  f.session.speak("날짜와 시간");f.tick();f.result(r,"늦은 이전 답변");assert.deepEqual(f.transcript,["3번"]);f.result(f.recognitions.at(-1)!,"다음주 금요일 오후 3시");assert.equal(f.transcript.at(-1),"다음주 금요일 오후 3시");assert.equal(f.recognitions.length,2);
+});
+const MENU=agendaVoiceMenu("어떤 일정을 등록할까요? 번호를 선택해 주세요.");
+/** 보기 index(0~5)를 낭독 중인 상태. */
+function reading(index:number){
+ const f=fixture();f.session.enter(MENU);f.tick();
+ const chunks=agendaSpeechChunks(MENU).filter(c=>c.includes("번째는"));
+ for(const chunk of chunks.slice(0,index+1))f.spoken[0].chunk(chunk);
+ return {f,r:f.recognitions[0],chunk:chunks[index]};
+}
+test("1~6번은 현재·이전·다음 보기 낭독 중에도 표기별로 1회 선택",()=>{
+ for(let n=0;n<6;n++)for(const index of [n-1,n,n+1].filter(i=>i>=0&&i<6))for(const answer of [`${n+1}`,`${n+1}번`,`${"일이삼사오육"[n]} 번`,`${n+1}번 선택`,`${n+1}번입니다`,`${n+1}번으로할게요`]){
+  const {f,r}=reading(index);f.result(r,answer);f.result(r,answer);
+  assert.deepEqual(f.transcript,[answer],`${answer} @${index}`);assert.equal(f.spoken[0].cancelled,true);
+ }
+});
+test("이름 단독과 번호·이름+내용은 낭독 중에도 선택",()=>{
+ for(const [index,answer] of [[0,"고객 방문일정"],[1,"계약서 작성"],[2,"잔금일정"],[3,"입주일정"],[4,"임장일정"],[5,"기타일정"],[2,"3번 내일 오후 두 시"],[2,"잔금일정 내일 오후 두 시"],[0,"1번 고객 방문일정"]] as const){
+  const {f,r}=reading(index);f.result(r,answer);assert.deepEqual(f.transcript,[answer]);
+ }
+});
+test("메뉴 낭독 문장·조각·연결된 보기는 선택하지 않고, 이후 실제 답변은 허용",()=>{
+ for(let index=0;index<6;index++){
+  const {f,r,chunk}=reading(index);
+  const all=agendaSpeechChunks(MENU);
+  for(const echo of [chunk,chunk.slice(0,4),chunk.replace(/^\S+ 번째는 /,""),`${index+1}번째는`,all.slice(2,4).join(" "),"고객 방문일정 계약서 작성","첫 번째 두 번째",all[0],MENU]){
+   f.result(r,echo,false);f.result(r,echo);
+  }
+  assert.deepEqual(f.transcript,[]);assert.equal(f.state.reading,true);
+ }
+ const {f,r}=reading(5);f.spoken[0].done();f.advance(3000);
+ f.result(r,"첫 번째는 고객 방문일정입니다.");assert.deepEqual(f.transcript,[]);
+ f.result(r,"세 번째");assert.deepEqual(f.transcript,["세 번째"]);
+});
+test("중간 결과는 제출하지 않고, 보기 외 단계의 번호는 기존 자기음성 보호 유지",()=>{
+ const {f,r}=reading(2);f.result(r,"3번",false);assert.equal(f.spoken[0].cancelled,true);assert.deepEqual(f.transcript,[]);
+ f.result(r,"3번");assert.deepEqual(f.transcript,["3번"]);
+ f.session.speak("1번 합치기, 2번 시간 변경 중 선택해 주세요.");f.tick();
+ f.result(f.recognitions.at(-1)!,"2번");assert.deepEqual(f.transcript,["3번"]);
 });
 test("다시·뒤로 명령과 저장 안내 자기음성 차단",()=>{
  assert.equal(agendaVoiceCommand("다시 말할게."),"back");assert.equal(agendaVoiceCommand("뒤로 가"),"back");assert.equal(agendaVoiceCommand("처음부터"),"restart");
