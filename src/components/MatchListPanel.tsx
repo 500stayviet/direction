@@ -415,6 +415,7 @@ export function MatchingCustomersSection({
   onVerify,
   propertyId,
   matchKind = "own",
+  variant,
 }: {
   title: string;
   listHint?: string;
@@ -431,6 +432,7 @@ export function MatchingCustomersSection({
   /** 매칭 알람 앵커(매물 id) */
   propertyId?: string;
   matchKind?: "own" | "partner";
+  variant?: "property-detail";
 }) {
   useAlertsTick();
   const viewerId = peekCurrentUser()?.id;
@@ -505,6 +507,9 @@ export function MatchingCustomersSection({
       ) : (
         items.map((c) => {
           const partner = kindOf(c.id) === "partner";
+          const compact = variant === "property-detail" && !partner;
+          const owner = c.ownerUserId ?? c.createdBy;
+          const team = Boolean(viewerId && owner && owner !== viewerId && c.workspaceShared);
           const matchNew =
             Boolean(propertyId) &&
             isMatchUnseen(c.id, propertyId!, "property", partner);
@@ -519,11 +524,18 @@ export function MatchingCustomersSection({
                 viewerId={viewerId}
                 className="!mb-1.5"
                 showDeadline={false}
-                showSavedDate={false}
+                showSavedDate={compact}
+                variant={compact ? "list" : "default"}
+                onOpen={compact ? () => void tryOpen(c) : undefined}
                 matchPartnerContact={partner}
                 showListAlerts={false}
                 inlineBadges={matchInlineBadge(kindOf(c.id), matchNew)}
-                right={<ExcludeButton onClick={() => setPendingExclude(c)} />}
+                right={compact ? (
+                  <span className={`inline-flex h-[22px] items-center rounded-md px-2 text-[11px] font-bold ${team ? "bg-[#2563EB] text-white" : "border border-gray-300 bg-white text-gray-500"}`}>
+                    {team ? "팀원공유" : "내 고객"}
+                  </span>
+                ) : <ExcludeButton onClick={() => setPendingExclude(c)} />}
+                matchFooter={compact ? <ExcludeButton compact onClick={() => setPendingExclude(c)} /> : undefined}
                 renderCard={(card) => (
                   <SwipeRevealRow
                     onTap={() => void tryOpen(c)}
@@ -535,11 +547,11 @@ export function MatchingCustomersSection({
                     onSwipeRight={() => setPendingExclude(c)}
                   >
                     <div
-                      role="button"
-                      tabIndex={0}
+                      role={compact ? undefined : "button"}
+                      tabIndex={compact ? undefined : 0}
                       className="w-full cursor-pointer text-left"
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
+                        if (!compact && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
                           void tryOpen(c);
                         }

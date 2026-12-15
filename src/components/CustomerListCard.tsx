@@ -65,6 +65,7 @@ interface CustomerListCardProps {
   matchCount?: number;
   /** list 전용 — 키보드 Enter 로 카드 열기(탭과 같은 경로) */
   onOpen?: () => void;
+  matchFooter?: ReactNode;
 }
 
 function AgencyPhoneRow({
@@ -168,6 +169,7 @@ export function CustomerListCard({
   variant = "default",
   matchCount,
   onOpen,
+  matchFooter,
 }: CustomerListCardProps) {
   const saved = showSavedDate ? formatSavedDate(c.createdAt) : "";
   const done = Boolean(c.contractCompleted);
@@ -251,7 +253,7 @@ export function CustomerListCard({
                     unseenStyles.shine,
                   ].join(" ")}
                 >
-                  {`새 매칭 ${newMatchTotal}건`}
+                  {matchFooter ? "새 매칭" : `새 매칭 ${newMatchTotal}건`}
                 </span>
               ) : null}
               {showMatchCount ? (
@@ -328,15 +330,16 @@ export function CustomerListCard({
               {amount ? (
                 <p data-testid="customer-card-budget" className={["mt-auto pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
               ) : null}
-              {showMeta ? (
-                <p
+              {showMeta || matchFooter ? (
+                <div
                   data-testid="customer-card-meta"
                   className="mt-px flex w-full min-w-0 items-center justify-end gap-1 text-[9px] leading-none text-[#6B7280]"
                 >
+                  {matchFooter ? <div className="mr-auto shrink-0">{matchFooter}</div> : null}
                   {saved ? <span className="shrink-0">{saved}</span> : null}
                   {saved && listSharer ? <span className="shrink-0">·</span> : null}
                   {listSharer ? <span className="min-w-0 truncate">{listSharer}</span> : null}
-                </p>
+                </div>
               ) : null}
             </div>
           </article>

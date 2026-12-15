@@ -781,6 +781,7 @@ function PropertyDetailPageContent() {
             ) : null}
             {alertExtra ? (
               <MatchingCustomersSection
+                variant="property-detail"
                 title="알림 매칭"
                 items={[alertExtra.item]}
                 partnerIds={new Set(alertExtra.partner ? [alertExtra.item.id] : [])}
@@ -794,6 +795,7 @@ function PropertyDetailPageContent() {
             ) : null}
             {split.fresh.length > 0 ? (
               <MatchingCustomersSection
+                variant="property-detail"
                 title="신규 매칭"
                 items={split.fresh}
                 partnerIds={split.partnerIds}
@@ -820,6 +822,7 @@ function PropertyDetailPageContent() {
               />
             ) : null}
             <MatchingCustomersSection
+              variant="property-detail"
               title="내 고객"
               listHint="(내 고객리스트)"
               items={split.own}
