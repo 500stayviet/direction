@@ -31,9 +31,43 @@
   }
 }
 
+/* 미확인 매칭 카드 외곽 — 진한 주황 테두리와 가장자리만 밝은 주황. 중앙은 흰색, 터치는 통과한다. */
+.unseenCard {
+  position: relative;
+  border-color: #c2410c;
+}
+
+.unseenCard::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px #c2410c,
+    inset 0 0 10px 2px rgba(251, 146, 60, 0.45);
+  opacity: 0.75;
+  animation: unseen-card-glow 1.4s ease-in-out 2;
+}
+
+@keyframes unseen-card-glow {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shine::after {
     animation: none;
     display: none;
+  }
+
+  .unseenCard::after {
+    animation: none;
   }
 }

@@ -110,6 +110,9 @@ function CustomerDetailPageContent() {
   const [hasTeammates, setHasTeammates] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [undoPair, setUndoPair] = useState<{ customerId: string; propertyId: string } | null>(null);
+  // 방금 본 매물 — 내·팀 매물과 협업 매물을 통틀어 마지막 한 건. 화면 메모리에만 두며 고객·계정이 바뀌면 key 로 초기화
+  const [lastViewed, setLastViewed] = useState<{ source: "property" | "network"; id: string } | null>(null);
+  const lastPropertyId = lastViewed?.source === "property" ? lastViewed.id : null;
 
   const authUserId = useAuthUserId();
   const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
@@ -263,6 +266,7 @@ function CustomerDetailPageContent() {
     items: external.items,
     onVerify: external.verify,
     onOpen: external.markSeen,
+    onPreview: (publicId) => setLastViewed({ source: "network", id: publicId }),
     onExclude: (publicId) => setUndoPair(external.excludeItem(publicId)),
   });
 
@@ -512,6 +516,12 @@ function CustomerDetailPageContent() {
       });
   };
 
+  /** 검증을 통과해 매물 미리보기를 연 때 */
+  const openMatch = (id: string) => {
+    markSeen(id);
+    setLastViewed({ source: "property", id });
+  };
+
   const handleExclude = (p: { id: string }) => {
     markSeen(p.id);
     exclude(customer.id, p.id);
@@ -713,7 +723,8 @@ function CustomerDetailPageContent() {
                   customerId={customer.id}
                   emptyText=""
                   variant="customer-detail"
-                  onOpenMatch={markSeen}
+                  onOpenMatch={openMatch}
+                  lastViewedId={lastPropertyId}
                   availableIds={availableIds}
                   onVerify={verifyCard}
                   onExclude={handleExclude}
@@ -728,7 +739,8 @@ function CustomerDetailPageContent() {
                   customerId={customer.id}
                   emptyText=""
                   variant="customer-detail"
-                  onOpenMatch={markSeen}
+                  onOpenMatch={openMatch}
+                  lastViewedId={lastPropertyId}
                   availableIds={availableIds}
                   onVerify={verifyCard}
                   onExclude={handleExclude}
@@ -742,7 +754,8 @@ function CustomerDetailPageContent() {
                 customerId={customer.id}
                 emptyText={poolReady ? "조건에 맞는 내 매물이 없습니다." : ""}
                 variant="customer-detail"
-                onOpenMatch={markSeen}
+                onOpenMatch={openMatch}
+                lastViewedId={lastPropertyId}
                 availableIds={availableIds}
                 onVerify={verifyCard}
                 onExclude={handleExclude}
@@ -754,6 +767,7 @@ function CustomerDetailPageContent() {
                   title="현장동선내 공유 매물"
                   items={[...external.fresh, ...external.items]}
                   freshIds={new Set(external.fresh.map((item) => item.publicId))}
+                  lastViewedId={lastViewed?.source === "network" ? lastViewed.id : null}
                   status={external.status}
                   emptyText="조건에 맞는 현장동선내 공유 매물이 없습니다."
                   notice={externalCards.notice}

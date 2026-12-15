@@ -145,6 +145,7 @@ export function MatchingPropertiesSection({
   matchKind = "own",
   variant = "default",
   freshIds,
+  lastViewedId,
 }: {
   title: string;
   listHint?: string;
@@ -154,6 +155,8 @@ export function MatchingPropertiesSection({
   /** 고객 상세 전용 카드 표시(기본은 기존 목록 카드) */
   variant?: "default" | "customer-detail";
   freshIds?: ReadonlySet<string>;
+  /** 가장 최근에 미리보기를 연 매물 ID */
+  lastViewedId?: string | null;
   /** 확인 후 이 고객·매물 쌍을 매칭에서 제외 */
   onExclude: (item: ListedProperty) => void;
   /** 카드를 열어 확인함(신규 매칭 → 일반 목록 이동) */
@@ -292,9 +295,11 @@ export function MatchingPropertiesSection({
           const compact = variant === "customer-detail" && !partner;
           const owner = p.ownerUserId ?? p.createdBy;
           const team = Boolean(viewerId && owner && owner !== viewerId && p.workspaceShared);
+          const lastViewed = lastViewedId === p.id;
           const matchNew =
-            Boolean(freshIds?.has(p.id)) ||
-            (Boolean(customerId) && isMatchUnseen(customerId!, p.id, "customer", partner));
+            !lastViewed &&
+            (Boolean(freshIds?.has(p.id)) ||
+              (Boolean(customerId) && isMatchUnseen(customerId!, p.id, "customer", partner)));
           return (
             <div
               key={p.id}
@@ -313,6 +318,7 @@ export function MatchingPropertiesSection({
                 showAgencyBadge={!partner}
                 matchPartnerContact={partner}
                 showListAlerts={false}
+                lastViewed={lastViewed}
                 inlineBadges={matchInlineBadge(kindOf(p.id), matchNew)}
                 right={compact ? (
                   <span className={`inline-flex h-[22px] items-center rounded-md px-2 text-[11px] font-bold ${team ? "bg-[#2563EB] text-white" : "border border-gray-300 bg-white text-gray-500"}`}>
@@ -326,6 +332,7 @@ export function MatchingPropertiesSection({
                       property={p}
                       partner={partner}
                       isNew={matchNew}
+                      lastViewed={lastViewed}
                       right={<ExcludeButton onClick={() => setPendingExclude(p)} />}
                     />
                   ) : undefined

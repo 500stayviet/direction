@@ -44,6 +44,7 @@ export function useNetworkCardController({
   items,
   onVerify,
   onOpen,
+  onPreview,
   onExclude,
 }: {
   /** 계정·기준·금액·활성 상태가 바뀌면 달라지는 키 — 바뀌면 모달·확인·안내를 초기화한다 */
@@ -60,6 +61,8 @@ export function useNetworkCardController({
   /** 최신 서버 조회에서 공개 ID를 확인 */
   onVerify: (publicId: string) => Promise<CardCheck>;
   onOpen?: (publicId: string) => void;
+  /** 검증에 성공해 미리보기를 연 때만 — 읽음·채팅 이동(onOpen)과 분리 */
+  onPreview?: (publicId: string) => void;
   onExclude: (publicId: string) => void;
 }) {
   const userId = useAuthUserId();
@@ -187,6 +190,7 @@ export function useNetworkCardController({
     }
     // 확인된 뒤에만 열고, 신규 → 일반 이동(확인 처리)도 이때 한다
     onOpen?.(publicId);
+    onPreview?.(publicId);
     setPreviewId(publicId);
   };
 
@@ -322,8 +326,11 @@ export function NetworkMatchList({
   checkingPhoneId,
   freshGroup = false,
   freshIds,
+  lastViewedId,
 }: {
   baseId: string;
+  /** 가장 최근에 미리보기를 연 협업 항목의 공개 ID */
+  lastViewedId?: string | null;
   onChat: (publicId: string) => void;
   onCheckPhone: (publicId: string) => void;
   checkingPhoneId: string | null;
@@ -398,6 +405,7 @@ export function NetworkMatchList({
                   kind={kind}
                   item={item}
                   fresh={freshGroup || freshIds?.has(item.publicId)}
+                  lastViewed={lastViewedId === item.publicId}
                   ready={status === "ready"}
                   unread={unreadForMatch(unread, kind, baseId, item.publicId)}
                   onChat={() => onChat(item.publicId)}

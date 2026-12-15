@@ -284,7 +284,7 @@ export function CustomerListCard({
               done
                 ? "border border-gray-200 bg-gray-50"
                 : hasNew
-                  ? "border border-[#EA580C] bg-white"
+                  ? `border bg-white ${unseenStyles.unseenCard}`
                   : "border border-gray-200 bg-white",
             ].join(" ")}
           >
@@ -348,11 +348,15 @@ export function CustomerListCard({
     );
   }
 
+  // 매칭 카드(showListAlerts=false)의 미확인 강조 — 목록 알람 테두리와는 분리한다
+  const unseenMatch =
+    !showListAlerts && !done && badges.some((b) => b.kind === "match" || b.kind === "newMatch");
+
   const card = (
     <article
       className={[
         "flex overflow-hidden rounded-xl",
-        listCardFrameClass(done, alertEffect),
+        unseenMatch ? `border bg-white ${unseenStyles.unseenCard}` : listCardFrameClass(done, alertEffect),
       ].join(" ")}
     >
       <div

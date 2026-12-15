@@ -11,14 +11,15 @@ import { formatCardAddress } from "@/lib/seoulRegions";
 import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import { formatMoney } from "@/lib/format";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
+import { LastViewedBadge } from "@/components/CustomerDetailMatchCard";
 
 const action = "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]";
 const icon = "flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]";
 
 export const NETWORK_MATCH_CARD_BADGE_SPACE = 11;
 
-export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unread = 0, onChat, onExclude, onCheckPhone, checkingPhone = false }: {
-  kind: NetworkBaseKind; item: NetworkMatchItem; fresh?: boolean; ready: boolean; unread?: number;
+export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed = false, ready, unread = 0, onChat, onExclude, onCheckPhone, checkingPhone = false }: {
+  kind: NetworkBaseKind; item: NetworkMatchItem; fresh?: boolean; lastViewed?: boolean; ready: boolean; unread?: number;
   onChat: () => void; onExclude?: () => void;
   /** 확인된 번호가 없을 때 — 최신 조회로 확인한 뒤 결과를 안내한다 */
   onCheckPhone: () => void;
@@ -49,13 +50,15 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unre
     if (customer.wantsElevator) add("엘베", customer.wantsElevator === "유" ? "필요" : "무관", customer.wantsElevator === "유" ? "yes" : "neutral");
   }
   const phone = ready && summary.phone && /^[0-9]{8,11}$/.test(summary.phone) ? summary.phone : null;
+  // 방금 본 카드에는 이전 미확인 표시를 겹치지 않는다
+  const unseen = fresh && !lastViewed;
   return (
     <div className="relative" style={{ paddingTop: NETWORK_MATCH_CARD_BADGE_SPACE }}>
       <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex justify-between gap-1">
-        {fresh ? <span className={`inline-flex h-[22px] items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold text-white ${unseenStyles.shine}`}>새 매칭</span> : <span />}
+        {lastViewed ? <LastViewedBadge /> : unseen ? <span className={`inline-flex h-[22px] items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold text-white ${unseenStyles.shine}`}>새 매칭</span> : <span />}
         <span className="inline-flex h-[22px] items-center rounded-md border border-[#0E7490] bg-[#0E7490] px-2 text-[11px] font-bold text-white">협업공유</span>
       </div>
-      <article data-testid="network-compact-card" className={`flex min-h-[96px] overflow-hidden rounded-xl border bg-white ${fresh ? "border-[#EA580C]" : "border-gray-200"}`}>
+      <article data-testid="network-compact-card" className={`flex min-h-[96px] overflow-hidden rounded-xl border bg-white ${unseen ? unseenStyles.unseenCard : "border-gray-200"}`}>
         <div style={{ backgroundColor: dealBlockColor(item.dealType) }} className="flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-white">
           <span className="text-[20px] font-extrabold leading-none">{item.dealType}</span>
           <span className="max-w-full break-keep text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">{displayRoomType(item.roomType ?? undefined, item.buildingKind ?? undefined)}</span>

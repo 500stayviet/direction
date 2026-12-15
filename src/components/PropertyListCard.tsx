@@ -2,6 +2,7 @@
 
 import { type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
+import { LastViewedBadge } from "@/components/CustomerDetailMatchCard";
 import { PhoneChip } from "@/components/PhoneLink";
 import { PropertyCardAddressActions, PropertyListPlace } from "@/components/PropertyListAddress";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
@@ -97,6 +98,8 @@ interface PropertyListCardProps {
   onNavigate?: (address: string) => void;
   /** 복수 개인 전화번호의 선택창은 목록 상위에서 표시한다. */
   onPhoneChoice?: (propertyId: string) => void;
+  /** list 전용 — 고객 상세에서 가장 최근에 연 카드. 새 매칭 자리에 표시하고 미확인 강조는 끈다 */
+  lastViewed?: boolean;
 }
 
 export function PropertyListCard({
@@ -119,6 +122,7 @@ export function PropertyListCard({
   onOpen,
   onNavigate,
   onPhoneChoice,
+  lastViewed = false,
 }: PropertyListCardProps) {
   const saved = showSavedDate ? formatSavedDate(p.createdAt) : "";
   const moneyLabel = formatDepositRent(
@@ -168,9 +172,9 @@ export function PropertyListCard({
       const n = Number(b.label.match(/\d+/)?.[0] ?? "1");
       return sum + (Number.isFinite(n) && n > 0 ? n : 1);
     }, 0);
-    const hasNew = !done && newMatchTotal > 0;
+    const hasNew = !lastViewed && !done && newMatchTotal > 0;
     // 윗선 왼쪽은 한 자리 — 새 매칭이 있으면 '새 매칭 N건'만, 없을 때만 회색 '매칭 N'
-    const showMatchCount = matchCount !== undefined && !hasNew;
+    const showMatchCount = matchCount !== undefined && !hasNew && !lastViewed;
     const amount = listCardBudgetText({ ...p, dealType: p.dealType ?? "" });
     const viewer = viewerId ?? peekCurrentUser()?.id;
     const listSharer = viewer && p.createdBy === viewer ? "나" : sharer;
@@ -187,16 +191,17 @@ export function PropertyListCard({
     const facts = propertyListBasicFacts(p);
     const listContacts = matchPartnerContact ? [] : propertyListPhoneContacts(p);
     const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
-    const hasTopLabels = Boolean(hasNew || showMatchCount || (!done && right));
+    const hasTopLabels = Boolean(lastViewed || hasNew || showMatchCount || (!done && right));
     const hasDeadline = !done && badges.some((b) => b.kind === "deadline");
     const budget = amount ? (
       <p data-testid="property-card-budget" className={["min-w-0 max-w-full text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
     ) : null;
     return (
       <div className={["relative", hasTopLabels ? "pt-[11px]" : "", className].join(" ")}>
-        {hasNew || showMatchCount || (!done && right) ? (
+        {hasTopLabels ? (
           <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">
+              {lastViewed ? <LastViewedBadge className="pointer-events-auto" /> : null}
               {hasNew ? (
                 <span
                   data-testid="property-card-new"
@@ -236,7 +241,7 @@ export function PropertyListCard({
               done
                 ? "border border-gray-200 bg-gray-50"
                 : hasNew
-                  ? "border border-[#EA580C] bg-white"
+                  ? `border bg-white ${unseenStyles.unseenCard}`
                   : "border border-gray-200 bg-white",
               cardClassName,
             ].join(" ")}

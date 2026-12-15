@@ -2584,3 +2584,15 @@ Codex가 변경 검토, 단위 테스트, 변경 파일 lint, 빌드, 가능한 
 5. `e2e/network-match-card-design.spec.ts`: 협업 매물의 위치가 연락처·금액 아래 정보 박스에 있고 협업 고객에는 위치 행이 없는지 기존 테스트를 보강한다. `e2e/customer-detail-design.spec.ts`의 기존 방·화장실 우측 정렬 검사만 라벨 아래 왼쪽 정렬 검사로 바꾼다. 지목 검사와 기존 미커밋 테스트 추가분은 보존한다.
 
 공개 DTO·상세 주소 정책과 DB·환경은 변경하지 않는다. Codex가 변경 파일 lint, 단위 테스트, 빌드 및 320px·430px 격리 Chromium 레이아웃과 전화 링크·주소 버튼을 검증한다.
+
+# [N] 방금 본 매물과 미확인 매칭 강조
+
+고객 상세에서 내 매물과 협업 매물을 통틀어 가장 최근 정상적으로 열린 매물 카드에만 «방금 본 매물»을 붙인다.
+고객·매물 리스트와 양쪽 상세의 미확인 매칭 카드는 기존 배지와 함께 진한 주황 테두리, 연한 안쪽 가장자리 효과를 표시한다.
+
+1. `src/app/customers/[id]/page.tsx`, `src/components/MatchListPanel.tsx`, `src/components/NetworkMatchSection.tsx`: 고객 상세 컴포넌트의 메모리에 출처와 ID를 함께 기록한다. 내 매물·팀 매물은 기존 확인 성공 후 상세 미리보기 열기에서 기록한다. 협업은 기존 onOpen의 읽음·채팅 동작과 분리한 미리보기 성공 콜백에서 기록한다. 최신 한 건만 남기며 상세를 닫아도 현재 고객 상세를 벗어나기 전까지 유지한다. 전화·네비·채팅, 실패한 검증은 선택으로 기록하지 않는다. 고객·계정 변경 시 기존 키에 따라 초기화한다.
+2. `src/components/PropertyListCard.tsx`, `src/components/NetworkMatchCompactCard.tsx`, `src/components/CustomerDetailMatchCard.tsx`: 해당 카드 왼쪽 위 기존 새 매칭 자리에서 연한 청록 배지로 표시한다. 마지막으로 본 카드에는 이전 미확인 표시가 일시적으로 남아도 배지·테두리가 중첩되지 않는다. 다른 미확인 카드, 업체/소유 배지, 개인 연락처 공개 정책은 유지한다. ID 출처 충돌과 동일 카드가 두 구역에 렌더될 때의 중복 배지를 방지한다.
+3. `src/components/CustomerUnseenBadge.module.css`, `src/components/CustomerListCard.tsx`, `src/components/PropertyListCard.tsx`, `src/components/NetworkMatchCompactCard.tsx`, `src/components/CustomerDetailMatchCard.tsx`: 카드 외곽은 기존보다 진한 주황, 안쪽은 가장자리만 밝은 주황, 중앙은 흰색을 유지한다. 비상호작용 레이어로 한두 번 은은하게 밝아졌다 정지한다. prefers-reduced-motion에서 테두리와 정적 효과를 유지하고 카드 애니메이션을 끈다. 기존 배지 글자·색·개수, 일반 카드, 카드 레이아웃과 클릭 대상은 유지한다.
+4. `e2e/network-match-card-design.spec.ts`의 회귀를 보완해 두 출처 간 마지막 카드 변경과 닫은 뒤 유지, 나머지 새 매칭 카드의 강조, 안내·전화·채팅 동작의 독립성을 확인한다. 기존 미커밋 변경은 보존한다.
+
+DB·환경·공개 DTO를 변경하지 않는다. Codex가 단위 테스트·변경 파일 lint·빌드 및 격리 브라우저에서 강조, 단일 마지막 배지, 동작 줄이기 설정을 검증한다.

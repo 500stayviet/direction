@@ -214,6 +214,79 @@ for (const kind of ["customer", "property"] as const) {
   }
 }
 
+test("방금 본 매물은 내 매물·협업을 통틀어 한 장이고 나머지 새 매칭 강조와 전화·채팅은 독립이다", async ({ page }) => {
+  const user = uniqueUser("nmlast");
+  let userId: string | undefined;
+  try {
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    if (!userId) throw new Error("no user id");
+    const { id } = await insertCustomer({ ownerUserId: userId, name: "김민수" });
+    const own = await insertSharedProperty({ ownerUserId: userId, workspaceId: null, marker: "nmlast", shared: false });
+
+    const other = { ...MATCH, publicId: "nm_e2e_design_new" };
+    const server = { matches: [MATCH] };
+    await page.route("**/api/network-matches?**", (route) =>
+      route.fulfill({ json: { ok: true, matches: server.matches } })
+    );
+    await page.route("**/api/property-inquiries/prepare", (route) =>
+      route.fulfill({ status: 409, json: { ok: false, message: "모의 응답" } })
+    );
+    await prepareAppPage(page);
+    await page.goto(`/customers/${id}`);
+
+    const ownRow = page.locator(`#match-property-${own.id}`);
+    const firstRow = page.locator(`#ext-match-${MATCH.publicId}`);
+    const otherRow = page.locator(`#ext-match-${other.publicId}`);
+    const lastViewed = page.getByTestId("match-last-viewed");
+    await expect(ownRow).toBeVisible({ timeout: 30_000 });
+    await expect(firstRow).toBeVisible({ timeout: 30_000 });
+
+    // 처음 결과 뒤에 들어온 협업 매물은 새 매칭으로 강조한다
+    server.matches = [MATCH, other];
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(otherRow.getByText("새 매칭", { exact: true })).toBeVisible();
+
+    // 전화 확인·채팅 문의는 선택으로 기록하지 않는다
+    await firstRow.getByRole("button", { name: "협업업체 전화 확인" }).click();
+    await page.getByTestId("network-phone-dialog").getByRole("button", { name: "닫기" }).click();
+    await firstRow.getByTestId("network-card-chat").click();
+    await expect(page.getByText("목록을 새로 확인해요.", { exact: false })).toBeVisible();
+    await expect(lastViewed).toHaveCount(0);
+
+    // 내 매물을 열고 닫아도 표시가 남는다
+    await ownRow.getByTestId("property-card-facts").click();
+    await expect(page.getByRole("heading", { name: "조건 매칭 · 매물" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ownRow.getByTestId("match-last-viewed")).toBeVisible();
+    await expect(lastViewed).toHaveCount(1);
+
+    // 협업 매물을 열면 마지막 한 장이 옮겨간다
+    await firstRow.getByText("모의부동산").click();
+    await expect(page.getByTestId("network-match-detail")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(firstRow.getByTestId("match-last-viewed")).toBeVisible();
+    await expect(lastViewed).toHaveCount(1);
+
+    // 다른 새 매칭 카드의 강조는 유지하고, 동작 줄이기에서는 움직임만 끈다
+    const otherCard = otherRow.getByTestId("network-compact-card");
+    const glow = () =>
+      otherCard.evaluate((el) => {
+        const style = getComputedStyle(el, "::after");
+        return { shadow: style.boxShadow, animation: style.animationName, pointer: style.pointerEvents };
+      });
+    await expect(otherRow.getByText("새 매칭", { exact: true })).toBeVisible();
+    expect(await glow()).toMatchObject({ pointer: "none" });
+    expect((await glow()).animation).not.toBe("none");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect((await glow()).animation).toBe("none");
+    expect((await glow()).shadow).toContain("inset");
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
+
 for (const width of [320, 430]) {
   test(`협업 매칭 카드 ${width}px: 제외 배경은 가로로 밀 때만 카드 본문 높이 안에서 보인다`, async ({ page }) => {
     const user = uniqueUser("nmdesign");

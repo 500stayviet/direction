@@ -21,20 +21,24 @@ function CardShell({
   dealType,
   typeText,
   isNew,
+  lastViewed,
   right,
   children,
 }: {
   dealType?: string | null;
   typeText: string;
   isNew?: boolean;
+  lastViewed?: boolean;
   right?: ReactNode;
   children: ReactNode;
 }) {
+  // 방금 본 카드에는 이전 미확인 표시를 겹치지 않는다
+  const unseen = Boolean(isNew) && !lastViewed;
   return (
     <article
       className={[
         "flex overflow-hidden rounded-[14px] bg-white shadow-sm",
-        isNew ? "ring-2 ring-[#EA580C]" : "ring-1 ring-sky-100",
+        unseen ? `ring-1 ring-[#C2410C] ${unseenStyles.unseenCard}` : "ring-1 ring-sky-100",
       ].join(" ")}
     >
       <div
@@ -52,7 +56,11 @@ function CardShell({
         </span>
       </div>
       <div className="min-w-0 flex-1 px-3 py-2.5">
-        {isNew ? (
+        {lastViewed ? (
+          <p className="mb-1 leading-none">
+            <LastViewedBadge />
+          </p>
+        ) : unseen ? (
           <p className="mb-1 text-[11px] leading-none">
             <span
               data-testid="detail-match-new"
@@ -69,6 +77,18 @@ function CardShell({
         {right ? <div className="relative z-[1] mt-1.5 flex justify-end">{right}</div> : null}
       </div>
     </article>
+  );
+}
+
+/** 고객 상세에서 가장 최근에 연 매물 카드 표시 — 새 매칭 배지 자리를 쓴다 */
+export function LastViewedBadge({ className = "" }: { className?: string }) {
+  return (
+    <span
+      data-testid="match-last-viewed"
+      className={`inline-flex h-[22px] shrink-0 items-center rounded-md border border-[#5EEAD4] bg-[#CCFBF1] px-2 text-[11px] font-extrabold leading-none text-[#0F766E] ${className}`}
+    >
+      방금 본 매물
+    </span>
   );
 }
 
@@ -98,11 +118,13 @@ export function DetailPropertyMatchCard({
   property: p,
   partner,
   isNew,
+  lastViewed,
   right,
 }: {
   property: ListedProperty;
   partner: boolean;
   isNew: boolean;
+  lastViewed?: boolean;
   right?: ReactNode;
 }) {
   const typeLabel = displayRoomType(p.roomType, p.buildingKind);
@@ -111,7 +133,7 @@ export function DetailPropertyMatchCard({
   const room = formatPropertyPlaceLine(p) || "";
   const source = partner ? resolveMatchAgencyContact(p).shopName : p.hasPartnerAgency ? p.partnerAgency?.name?.trim() : "";
   return (
-    <CardShell dealType={p.dealType} typeText={typeText} isNew={isNew} right={right}>
+    <CardShell dealType={p.dealType} typeText={typeText} isNew={isNew} lastViewed={lastViewed} right={right}>
       <Amount text={detailAmountText(p.dealType, p.deposit, p.monthlyRent)} />
       <p className="mt-1 break-words text-[14px] font-bold leading-snug text-gray-800">
         {address}
