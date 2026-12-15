@@ -26,7 +26,7 @@ import { Card } from "@/components/ui/Card";
 import { DetailDealBadge } from "@/components/DetailDealBadge";
 import { conditionToneClass } from "@/components/ListConditionBadges";
 import { PhoneLink, PhoneHandsetIcon } from "@/components/PhoneLink";
-import { DetailPhoneRow, detailContactBox, detailContactLabel } from "@/components/DetailPhoneRow";
+import { DetailPhoneRow, detailContactAction, detailContactBox, detailContactLabel } from "@/components/DetailPhoneRow";
 import { AddressLink } from "@/components/AddressLink";
 import { toNaviAddress } from "@/lib/navi";
 import { PasswordReveal } from "@/components/PasswordReveal";
@@ -273,7 +273,7 @@ export function PropertyBrief({
                 className={detailContactBox}
               >
                 <span className={detailContactLabel}>주소</span>
-                <span className="min-w-0 w-full text-center">
+                <span className="min-w-0 w-full px-7 text-center">
                   <span
                     data-testid="property-detail-address"
                     className="block truncate text-[clamp(13px,4.1vw,16px)] font-extrabold leading-tight tracking-tight"
@@ -289,6 +289,7 @@ export function PropertyBrief({
                     </span>
                   ) : null}
                 </span>
+                <span className={detailContactAction}>길안내</span>
               </AddressLink>
             ) : (
               <div className="relative flex min-h-[48px] flex-col items-center justify-center rounded-xl border border-gray-200 bg-white px-3 pb-1.5 pt-2.5 text-center">

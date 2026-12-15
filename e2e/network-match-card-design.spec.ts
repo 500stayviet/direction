@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   getAppAuth,
   insertCustomer,
+  insertSharedProperty,
   loginViaUi,
   prepareAppPage,
   purgeE2eUser,
@@ -77,6 +78,98 @@ test("협업 매칭 변경 확인: 변경 없음은 카드를 유지하고 버�
     await purgeE2eUser(userId);
   }
 });
+
+// 협업 상세: 양방향 모두 등록 업체 → 업체 전화/채팅 순서, 매물 위치는 협업 매물에만. 길안내·비공개 정보 없음
+const CUSTOMER_MATCH = {
+  publicId: "nm_e2e_detail_customer",
+  roomType: "원룸",
+  buildingKind: null,
+  dealType: "월세",
+  deposit: { from: 500, to: 1000 },
+  monthlyRent: { from: 40, to: 60 },
+  areaBand: null,
+  roomCount: null,
+  bathroomCount: null,
+  moveInLabel: null,
+  preferredRegions: ["서울 강동구 성내동"],
+  wantsParking: null,
+  wantsElevator: null,
+  agency: { name: "모의부동산", phone: null as string | null },
+  registeredDate: null,
+};
+
+for (const kind of ["customer", "property"] as const) {
+  for (const phone of ["0212345678", null]) {
+    test(`협업 상세 ${kind} 기준 · 공개 번호 ${phone ? "있음" : "없음"}`, async ({ page }) => {
+      const user = uniqueUser("nmdetail");
+      let userId: string | undefined;
+      try {
+        await signupViaUi(page, user);
+        await loginViaUi(page, user);
+        userId = (await getAppAuth(page))?.user?.id;
+        if (!userId) throw new Error("no user id");
+        const { id } = kind === "customer"
+          ? await insertCustomer({ ownerUserId: userId, name: "김민수" })
+          : await insertSharedProperty({ ownerUserId: userId, workspaceId: null, marker: "nmdetail", shared: false });
+        const base = kind === "customer" ? MATCH : CUSTOMER_MATCH;
+        const match = { ...base, agency: { ...base.agency, phone } };
+
+        await page.route("**/api/network-matches?**", (route) =>
+          route.fulfill({ json: { ok: true, matches: [match] } })
+        );
+        await prepareAppPage(page);
+        await page.goto(kind === "customer" ? `/customers/${id}` : `/properties/${id}`);
+
+        const card = page.locator(`#ext-match-${match.publicId}`).getByTestId("network-compact-card");
+        await expect(card).toBeVisible({ timeout: 30_000 });
+        await card.getByText("모의부동산").click();
+
+        const detail = page.getByTestId("network-match-detail");
+        await expect(detail).toBeVisible({ timeout: 15_000 });
+        const agency = detail.getByTestId("network-detail-agency");
+        const contact = detail.getByTestId("network-detail-contact");
+        const location = detail.getByTestId("network-detail-location");
+        await expect(agency).toContainText("모의부동산");
+        const agencyBox = await agency.boundingBox();
+        const contactBox = await contact.boundingBox();
+        expect(agencyBox && contactBox && contactBox.y >= agencyBox.y + agencyBox.height).toBeTruthy();
+
+        // 채팅은 번호 유무와 관계없이 유지하고, 번호가 있으면 전화 행이 채팅 위에 온다
+        const chat = contact.getByRole("button", { name: /채팅 문의/ });
+        await expect(chat).toBeEnabled();
+        if (phone) {
+          const tel = contact.getByRole("link");
+          await expect(tel).toHaveAttribute("href", `tel:${phone}`);
+          await expect(tel.getByText("전화", { exact: true })).toBeVisible();
+          const telBox = await tel.boundingBox();
+          const chatBox = await chat.boundingBox();
+          expect(telBox && chatBox && chatBox.y >= telBox.y + telBox.height).toBeTruthy();
+        } else {
+          await expect(detail.locator('a[href^="tel:"]')).toHaveCount(0);
+        }
+
+        if (kind === "customer") {
+          await expect(location).toContainText("천호동");
+          const locationBox = await location.boundingBox();
+          expect(contactBox && locationBox && locationBox.y >= contactBox.y + contactBox.height).toBeTruthy();
+          await expect(location.locator("a, button")).toHaveCount(0);
+        } else {
+          await expect(location).toHaveCount(0);
+          await expect(detail).toContainText("성내동");
+        }
+
+        // 길안내·개인 정보 행은 없다
+        await expect(detail.getByRole("button", { name: /주소|네비|길안내/ })).toHaveCount(0);
+        await expect(page.getByTestId("navi-app-picker")).toHaveCount(0);
+        for (const label of ["고객명", "고객 전화", "임차인", "임대인", "추가내용"]) {
+          await expect(detail.getByText(label, { exact: true })).toHaveCount(0);
+        }
+      } finally {
+        await purgeE2eUser(userId);
+      }
+    });
+  }
+}
 
 for (const width of [320, 430]) {
   test(`협업 매칭 카드 ${width}px: 제외 배경은 가로로 밀 때만 카드 본문 높이 안에서 보인다`, async ({ page }) => {

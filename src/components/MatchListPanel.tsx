@@ -373,14 +373,25 @@ export function MatchingPropertiesSection({
       >
         {preview ? (
           <div className="max-h-[55vh] overflow-y-auto">
-            <PropertyBrief
-              index={0}
-              property={preview}
-              showTitle={false}
-              showArriveTime={false}
-              matchPreview
-              matchPartnerPreview={kindOf(preview.id) === "partner"}
-            />
+            {/* 내 매칭은 일반 상세 본문 재사용. partner 분기는 개인 정보 행 없는 기존 미리보기 유지 */}
+            {kindOf(preview.id) === "partner" ? (
+              <PropertyBrief
+                index={0}
+                property={preview}
+                showTitle={false}
+                showArriveTime={false}
+                matchPreview
+                matchPartnerPreview
+              />
+            ) : (
+              <PropertyBrief
+                index={0}
+                property={preview}
+                showTitle={false}
+                showArriveTime={false}
+                variant="detail"
+              />
+            )}
           </div>
         ) : null}
       </Modal>
@@ -581,11 +592,11 @@ export function MatchingCustomersSection({
       >
         {preview ? (
           <div className="max-h-[55vh] overflow-y-auto">
-            <CustomerBrief
-              customer={preview}
-              showPhoneHint
-              matchPartnerPreview={kindOf(preview.id) === "partner"}
-            />
+            {kindOf(preview.id) === "partner" ? (
+              <CustomerBrief customer={preview} showPhoneHint matchPartnerPreview />
+            ) : (
+              <CustomerBrief customer={preview} variant="detail" />
+            )}
           </div>
         ) : null}
       </Modal>

@@ -10,7 +10,6 @@ import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { CHECK_ERROR_TEXT, ExcludeConfirmModal } from "@/components/MatchListPanel";
 import type { CardCheck } from "@/lib/matchPoolFreshness";
 import {
-  summarizeNetworkItem,
   type NetworkBaseKind,
   type NetworkMatchItem,
 } from "@/lib/networkMatchClient";
@@ -20,6 +19,7 @@ import { getAuthEpoch } from "@/lib/auth";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { prepareInquiry, buildDraftInquiryPath, rememberPreparedInquiry } from "@/lib/inquiryClient";
 import { NETWORK_MATCH_CARD_BADGE_SPACE, NetworkMatchCompactCard } from "@/components/NetworkMatchCompactCard";
+import { NetworkMatchDetail } from "@/components/NetworkMatchDetail";
 import { useUnreadMatchSnapshot } from "@/components/InquiryUnreadSync";
 import { unreadForMatch } from "@/lib/inquiryUnread";
 
@@ -169,7 +169,6 @@ export function useNetworkCardController({
     );
   };
 
-  const summary = preview ? summarizeNetworkItem(kind, preview) : null;
   const modals: ReactNode = (
     <>
       <Modal
@@ -182,14 +181,11 @@ export function useNetworkCardController({
         overlayClassName="z-[70]"
         className="max-h-[85vh] overflow-hidden"
       >
-        {summary && preview ? (
+        {preview ? (
           <div className="max-h-[55vh] space-y-2 overflow-y-auto text-sm text-gray-800">
-            <NetworkMatchCompactCard kind={kind} item={preview} ready={status === "ready" && !inquiring}
+            <NetworkMatchDetail kind={kind} item={preview} ready={status === "ready" && !inquiring}
               unread={unreadForMatch(unread, kind, baseId, preview.publicId)}
               onChat={() => void startInquiry(preview.publicId)} />
-            <div className="space-y-1 px-1 text-xs text-gray-600">
-              {summary.lines.map((line) => <p key={line}>{line}</p>)}
-            </div>
             {inquiring && <p role="status" className="text-center text-xs text-gray-500">문의 여는 중...</p>}
           </div>
         ) : null}

@@ -2536,3 +2536,17 @@ Codex 연결이 끊겨 Claude가 사용자 확정 사항으로 11·12번을 하�
 3. `src/lib/homeUpdates.test.ts`(기존 주소 기대값 갱신)·`e2e/home-updates.spec.ts`.
 
 **완료 기준.** 모든 법령 항목의 원문 링크가 `flDownload`가 아닌 본문 페이지이고, 서식이 있는 항목만 PDF 링크가 보인다. 단위 테스트·lint·build와 실제 브라우저에서 두 링크 동작을 확인한다.
+
+# [J] 매칭 상세와 원터치 연락·길안내
+
+내 매칭 미리보기는 고객·매물 상세 본문의 레이아웃을 재사용한다.
+협업 미리보기는 같은 시각 구조에 공개 조건과 등록 업체 연락 수단만 표시한다.
+
+1. `src/components/DetailPhoneRow.tsx`, `src/components/PropertyBrief.tsx`, `src/components/CustomerBrief.tsx`, `src/components/MatchListPanel.tsx`: 일반 상세와 내 매칭의 권한 확인을 유지하고 내 매칭 모달에서 detail 본문을 재사용한다. 주소와 번호는 가운데 정렬하고 누를 수 있는 행 오른쪽에 작은 길안내·전화 표시를 붙인다. 전화는 tel, 주소는 기존 내비 선택 경로를 사용한다. 기존 조회 검증, 읽음, 제외, 닫기와 뒤로 동작을 유지한다. 내부의 이전 partner 분기에 개인 정보 행을 활성화하지 않는다.
+2. `src/components/NetworkMatchSection.tsx`, 필요하면 신규 `src/components/NetworkMatchDetail.tsx`: 협업 DTO만으로 상세형 본문을 그린다. 두 방향 모두 등록 업체 상호 행, 업체 전화 행 순서. 서버에서 방금 확인된 공개 번호는 tel, 공개 번호가 없으면 기존 문의 채팅으로 연결한다. 협업 매물만 그 아래에 매물 위치를 표시한다. 검증된 공개 지역(최대 읍·면·동)이 있을 때만 표시하며 정밀 주소·길안내로 연결하지 않는다. 협업 고객은 희망 지역을 조건 영역에 표시한다. 거래·방 유형, 금액과 공개 조건도 기존 공개 응답에서 유지한다.
+3. `e2e/network-match-card-design.spec.ts`: 격리된 브라우저 회귀 검증에 양방향 상세의 행 순서, 업체 전화 href, 공개 번호 부재 시 채팅과 비공개 정보·길안내 부재를 추가한다. 기존 상세 E2E 파일에는 미커밋 변경이 있으므로 덮어쓰지 않는다.
+
+공개 DTO·서버 권한·동의 검증·캐시 계약, DB, 환경 파일, 다른 작업은 변경하지 않는다. 공개 항목을 개인 데이터형으로 변환하거나 캐시 번호를 전화 링크에 사용하지 않는다.
+Codex가 변경 검토, 단위 테스트, 변경 파일 lint, 빌드, 가능한 격리 E2E를 실행하고 결과와 미확인 항목을 기록한다.
+
+4. **검수 보완** — `NetworkMatchDetail.tsx`에서 공개 업체 번호가 있어도 기존 채팅 접근을 유지하되 연락 행과 위치 행의 순서를 유지한다. `DetailPhoneRow.tsx`와 `PropertyBrief.tsx`는 우측에 작은 전화·길안내 문구로 동작을 알려 준다. 기존 주소 SVG 부재 검사와 충돌하지 않으며 주소와 번호는 가운데 정렬한다. `e2e/network-match-card-design.spec.ts`에 전화와 채팅이 함께 제공되는 경우를 확인한다.
