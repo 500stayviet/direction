@@ -15,6 +15,8 @@ import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 const action = "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]";
 const icon = "flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]";
 
+export const NETWORK_MATCH_CARD_BADGE_SPACE = 11;
+
 export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unread = 0, onChat, onExclude }: {
   kind: NetworkBaseKind; item: NetworkMatchItem; fresh?: boolean; ready: boolean; unread?: number;
   onChat: () => void; onExclude?: () => void;
@@ -45,7 +47,7 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, ready, unre
   }
   const phone = ready && summary.phone && /^[0-9]{8,11}$/.test(summary.phone) ? summary.phone : null;
   return (
-    <div className="relative pt-[11px]">
+    <div className="relative" style={{ paddingTop: NETWORK_MATCH_CARD_BADGE_SPACE }}>
       <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex justify-between gap-1">
         {fresh ? <span className={`inline-flex h-[22px] items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold text-white ${unseenStyles.shine}`}>새 매칭</span> : <span />}
         <span className="inline-flex h-[22px] items-center rounded-md border border-[#0E7490] bg-[#0E7490] px-2 text-[11px] font-bold text-white">협업공유</span>

@@ -13,6 +13,9 @@ type Props = {
   disabled?: boolean;
   /** true면 좌·우로 살짝 밀어 스와이프 가능을 알려줌 */
   hintNudge?: boolean;
+  actionTopInset?: number;
+  /** true면 가로로 민 방향의 배경만 보인다 — 정지·세로 스크롤 중에는 모서리에도 비치지 않는다 */
+  revealActionsOnDrag?: boolean;
   /** 짧은 탭(드래그 없음) — 상세 이동 등 */
   onTap?: () => void;
   /** 우→좌 스와이프 (카드가 왼쪽으로 밀림) → 종료/계약완료 또는 복구/수정. 생략하면 그 방향 드래그·배경·호출이 모두 막힌다 */
@@ -37,6 +40,8 @@ export function SwipeRevealRow({
   children,
   disabled,
   hintNudge = false,
+  actionTopInset = 0,
+  revealActionsOnDrag = false,
   onTap,
   onSwipeLeft,
   onSwipeRight,
@@ -237,6 +242,17 @@ export function SwipeRevealRow({
     };
   }, [disabled, reset]);
 
+  // 숨길 때는 카드가 제자리로 돌아오는 200ms 뒤에 감춘다
+  const actionStyle = (revealed: boolean) => ({
+    top: actionTopInset,
+    ...(revealActionsOnDrag
+      ? {
+          visibility: revealed ? ("visible" as const) : ("hidden" as const),
+          transition: `visibility 0s linear ${revealed ? "0s" : "200ms"}`,
+        }
+      : {}),
+  });
+
   return (
     <div
       className="relative overflow-hidden rounded-xl"
@@ -244,7 +260,9 @@ export function SwipeRevealRow({
     >
       {onSwipeRight ? (
         <div
-          className={`pointer-events-none absolute inset-y-0 left-0 flex w-24 items-center justify-center px-1 text-center text-[13px] font-extrabold leading-tight text-white ${rightActionClassName}`}
+          data-testid="swipe-action-right"
+          className={`pointer-events-none absolute bottom-0 left-0 flex w-24 items-center justify-center rounded-l-xl px-1 text-center text-[13px] font-extrabold leading-tight text-white ${rightActionClassName}`}
+          style={actionStyle(offset > 0)}
           aria-hidden
         >
           {rightActionLabel}
@@ -252,7 +270,9 @@ export function SwipeRevealRow({
       ) : null}
       {onSwipeLeft ? (
         <div
-          className={`pointer-events-none absolute inset-y-0 right-0 flex w-24 items-center justify-center px-1 text-center text-[13px] font-extrabold leading-tight text-white ${leftActionClassName}`}
+          data-testid="swipe-action-left"
+          className={`pointer-events-none absolute right-0 bottom-0 flex w-24 items-center justify-center rounded-r-xl px-1 text-center text-[13px] font-extrabold leading-tight text-white ${leftActionClassName}`}
+          style={actionStyle(offset < 0)}
           aria-hidden
         >
           {leftActionLabel}

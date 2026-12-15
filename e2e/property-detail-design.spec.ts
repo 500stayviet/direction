@@ -36,7 +36,7 @@ for (const width of [320, 430]) {
       if (error || !data) throw new Error("fixture read failed");
       const { error: updateError } = await admin
         .from("listed_properties")
-        .update({ payload: { ...data.payload, loanAvailable: "유" } })
+        .update({ payload: { ...data.payload, loanAvailable: "유", options: ["에어컨"], landlordPhone: "01087654321" } })
         .eq("id", prop.id);
       if (updateError) throw new Error("fixture update failed");
 
@@ -67,6 +67,26 @@ for (const width of [320, 430]) {
       await expect(page.getByRole("button", { name: "팀공유", exact: true })).toHaveCount(0);
       await expect(page.getByText("대출 가능", { exact: true })).toHaveClass(/bg-\[#E3EEF7\]/);
       await expect(page.getByText("주차 불가", { exact: true })).toHaveClass(/bg-\[#F2F4F6\]/);
+      await expect(page.getByText("에어컨", { exact: true })).toHaveClass(/bg-\[#E3EEF7\]/);
+      await expect(page.getByText("에어컨", { exact: true })).toHaveClass(/text-\[#24587F\]/);
+
+      // 압축 주소·전화: 큰 안내 제목 없이 번호마다 한 행, 44px 이상
+      await expect(page.getByText("원터치 네비게이션")).toHaveCount(0);
+      await expect(page.getByText("원터치 전화")).toHaveCount(0);
+      const address = page.getByRole("button", { name: new RegExp(`네비.*${prop.jibun}`) });
+      const tenant = page.getByRole("link", { name: /임차인/ });
+      const landlord = page.getByRole("link", { name: /임대인/ });
+      await expect(tenant).toHaveAttribute("href", "tel:01012345678");
+      await expect(landlord).toHaveAttribute("href", "tel:01087654321");
+      for (const target of [address, tenant, landlord]) {
+        const box = await target.boundingBox();
+        expect(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width).toBeTruthy();
+      }
+      await address.click();
+      await expect(page.getByTestId("navi-app-picker")).toBeVisible();
+      await page.getByTestId("navi-app-picker").getByRole("button", { name: "취소", exact: true }).click();
+      await expect(page.getByTestId("navi-app-picker")).toBeHidden();
+
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
       );

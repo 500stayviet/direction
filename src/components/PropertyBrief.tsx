@@ -50,6 +50,55 @@ function NaviGlyph({ className = "h-5 w-5" }: { className?: string }) {
 const phoneRoleBadgeClass =
   "shrink-0 rounded-md border border-[#03B26C]/25 bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#03B26C]";
 
+/** 상세 전용 주소·전화 버튼 — 고객 상세 번호 버튼과 같은 흰 배경·청록 테두리 */
+const detailContactBox =
+  "!flex !min-h-[48px] !w-full !items-center !justify-center !gap-2 !rounded-xl !border-[1.5px] !border-[#0E7490] !bg-white !px-3 !text-[#0E7490] active:!bg-[#ECFEFF]";
+const detailRoleBadge =
+  "shrink-0 rounded-md border border-gray-200 bg-white px-1 py-0.5 text-[10px] font-bold text-gray-500";
+
+/** 매물 상세 전용 — 번호마다 작은 수화기와 번호가 있는 한 행 */
+function DetailPhoneRow({
+  role,
+  dong,
+  phone,
+}: {
+  role: string;
+  dong?: string;
+  phone?: string;
+}) {
+  const content = (
+    <>
+      <PhoneHandsetIcon className="h-4 w-4" />
+      <span className="min-w-0 break-words text-[12px] font-bold text-gray-600 [overflow-wrap:anywhere]">
+        {role}
+      </span>
+      {dong ? <span className={detailRoleBadge}>{dong}</span> : null}
+      {phone ? (
+        <span className="shrink-0 whitespace-nowrap text-[18px] font-extrabold tabular-nums tracking-tight">
+          {formatPhone(phone)}
+        </span>
+      ) : (
+        <span className="shrink-0 text-[13px] font-semibold text-gray-400">
+          전화번호 미입력
+        </span>
+      )}
+    </>
+  );
+  return phone ? (
+    <PhoneLink
+      phone={phone}
+      showIcon={false}
+      className={`${detailContactBox} !py-2`}
+    >
+      {content}
+    </PhoneLink>
+  ) : (
+    <div className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2">
+      {content}
+    </div>
+  );
+}
+
 interface PropertyBriefProps {
   index: number;
   property: Property;
@@ -148,6 +197,9 @@ export function PropertyBrief({
     (Boolean(property.tenantPhone || property.landlordPhone) ||
       showPartnerContact);
   const showPhoneSection = showAgencyContact || showPrivatePhoneSection;
+  const compactContacts = detail && !matchPreview && !matchPartnerPreview;
+  const naviAddress = toNaviAddress(property.address);
+  const placeLine = formatPropertyPlaceLine(property);
   const hasFloorPw = Boolean(property.floorPassword?.trim());
   const hasRoomPw = Boolean(
     (property.roomPassword || property.password)?.trim()
@@ -233,6 +285,58 @@ export function PropertyBrief({
             {typeText}
           </span>
         </div>
+        {compactContacts ? (
+          <div className="space-y-1.5">
+            {naviAddress ? (
+              <AddressLink
+                address={property.address}
+                showIcon={false}
+                className={`${detailContactBox} !flex-row !py-1`}
+              >
+                <span className="flex shrink-0 items-center gap-0.5 text-[12px] font-extrabold">
+                  <NaviGlyph className="h-4 w-4" />
+                  네비
+                </span>
+                <span className="min-w-0 text-center">
+                  <span className="block break-keep text-[16px] font-extrabold leading-tight tracking-tight [overflow-wrap:anywhere]">
+                    {naviAddress}
+                  </span>
+                  {placeLine ? (
+                    <span className="block text-[12px] font-bold leading-tight text-gray-600 [overflow-wrap:anywhere]">
+                      {placeLine}
+                    </span>
+                  ) : null}
+                </span>
+              </AddressLink>
+            ) : (
+              <div className="flex min-h-[48px] flex-col items-center justify-center rounded-xl border border-gray-200 bg-white px-3 py-2 text-center">
+                <p className="text-[13px] font-semibold text-gray-400">주소 없음</p>
+                {placeLine ? (
+                  <p className="text-[12px] font-bold text-gray-600 [overflow-wrap:anywhere]">
+                    {placeLine}
+                  </p>
+                ) : null}
+              </div>
+            )}
+            {showPartnerContact ? (
+              <DetailPhoneRow
+                role={partnerLabel}
+                dong={property.partnerAgency?.dong?.trim()}
+                phone={property.partnerAgency?.phone}
+              />
+            ) : showPrivatePhoneSection ? (
+              <>
+                {property.tenantPhone ? (
+                  <DetailPhoneRow role="임차인" phone={property.tenantPhone} />
+                ) : null}
+                {property.landlordPhone ? (
+                  <DetailPhoneRow role="임대인" phone={property.landlordPhone} />
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : (
+          <>
         {/* 원터치 네비 — 제목·안내 상단, 아이콘은 주소 옆 하단 */}
         <AddressLink
           address={property.address}
@@ -467,6 +571,8 @@ export function PropertyBrief({
             </div>
           </div>
         ) : null}
+          </>
+        )}
 
         {/* 금액 · 관리비 · 입주 */}
         <div className="grid grid-cols-2 gap-1.5">
@@ -683,7 +789,7 @@ export function PropertyBrief({
           ) : null}
           {showResidentialExtras &&
             (property.options ?? []).map((opt) => (
-            <span key={opt} className={chipOption}>
+            <span key={opt} className={detail ? chipDetailOn : chipOption}>
               {opt}
             </span>
           ))}

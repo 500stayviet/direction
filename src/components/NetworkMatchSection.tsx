@@ -19,7 +19,7 @@ import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { getAuthEpoch } from "@/lib/auth";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { prepareInquiry, buildDraftInquiryPath, rememberPreparedInquiry } from "@/lib/inquiryClient";
-import { NetworkMatchCompactCard } from "@/components/NetworkMatchCompactCard";
+import { NETWORK_MATCH_CARD_BADGE_SPACE, NetworkMatchCompactCard } from "@/components/NetworkMatchCompactCard";
 import { useUnreadMatchSnapshot } from "@/components/InquiryUnreadSync";
 import { unreadForMatch } from "@/lib/inquiryUnread";
 
@@ -290,6 +290,8 @@ export function NetworkMatchList({
           return (
             <div key={item.publicId} id={`ext-match-${item.publicId}`} className="relative">
               <SwipeRevealRow
+                actionTopInset={NETWORK_MATCH_CARD_BADGE_SPACE}
+                revealActionsOnDrag
                 onTap={() => onOpenCard(item.publicId)}
                 leftActionLabel="제외"
                 rightActionLabel="제외"
