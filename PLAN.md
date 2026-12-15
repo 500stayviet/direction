@@ -2636,3 +2636,34 @@ DB·환경·공개 DTO를 변경하지 않는다. Codex가 단위 테스트·변
 검수 보완으로 내부 사전 확인도 고객·매물 방향별로 분리한다. 고객 상세에서는 기존 상위 10건 밖이라도 현재 조건에 맞는 미확인 매물을 확인할 수 있게 한다. `src/hooks/useExternalMatches.ts`의 임시 기본 범위 보기는 저장된 범위의 신규 기준을 덮어쓰지 않는다.
 
 DB·환경·권한·배치 주기는 변경하지 않는다. 기존 미커밋 [P], 주황 CSS와 관련 없는 변경은 보존한다. Codex가 단위 테스트·변경 파일 lint·빌드·격리 브라우저를 확인한다.
+
+# [R] 채팅 목록 검색과 양쪽 협업 카드 · 2026-12-15 사용자 구현·검수·main 푸시 승인
+
+목록은 docs/design-mockups/chat-match.html, 신규·기존 방은 docs/design-mockups/chat-match-v2.html 시안을 기준으로 한다.
+아래 R1→R2→R3을 순서대로 구현한다. 공개 범위와 기존 전송·읽음 정합성을 유지하며 채팅 중 입력과 스크롤을 개선한다.
+
+## R1 서버 및 자료 구조
+- src/lib/serverInquiryOwnCard.ts, src/lib/inquiryOwnCard.ts, src/lib/inquiryClient.ts, 필요시 src/lib/propertyInquiry.ts 및 신규 src/lib/inquiryMatchCards.ts. property_inquiry_thread_links의 양쪽 소유자와 참여자·ID를 대조하고 사용자별 내 정보 우선 정렬. src/lib/publicNetworkMatch.ts의 isExternalCandidate(팀 중복 포함), toPublicProperty/toPublicCustomer 등 기존 공개 규칙 재사용. 공개 해제·삭제·완료·권한 미확인 상대는 카드와 검색에서 제외하고 빈 상태 표시. 내 비공유 기록은 본인에게만 공개 형식으로 표시. 스냅샷으로 철회 정보 복원 금지. 비공개 고객명·상세 주소·원본 ID·메모·번호를 상대에게 보내지 않는다. 카드의 업체 전화는 제거.
+- src/app/api/property-inquiries/route.ts, prepare/route.ts, [threadId]/messages/route.ts. 목록은 페이지 단위 일괄 보강(방별 쿼리 금지), 검색에 필요한 본인 정보와 공개 요약만. 신규 준비·기존 방은 검증된 양쪽 공개 상세 제공. delta와 전송 경로를 무겁게 하지 말 것. 보강 실패가 메시지 조회를 막지 않아야 한다.
+## R2 시안 구현
+- src/app/chat/page.tsx 상단 고정 검색 하나. 상호·내 고객명/내 주소·공개 지역·유형·거래·금액·내 매물/내 고객 등. 한글 조합과 디바운스, 기존 더 보기 커서로 미조회 페이지까지 검색, 중복·무한 요청 차단, 취소·오류·계정 전환 격리. 필터·발신 수신 구분 없음. 상호/시간, 내→상대 두 줄 거래·금액, 한 줄 말줄임 나: 및 미읽음. 숨기기 상시 버튼만 제거하고 양방향 스와이프·키보드·확인·재등장 유지. 종료·보관 유지.
+- src/components/InquiryOwnMiniCard.tsx 및 신규 src/components/InquiryMatchCards.tsx, src/app/chat/new/page.tsx, src/app/chat/[threadId]/page.tsx. 기존 NetworkMatchCompactCard.tsx / NetworkMatchDetail.tsx 표현 참고해 공용 축소 카드 두 장, 동시 접기, 선택한 한 장의 공개 상세만 중앙 Modal(84%, 최대 326px, 내부 스크롤, 닫기). 내 매물↔상대 고객/내 고객↔상대 매물. 헤더 상호·동의된 전화와 기존 안내 기능 유지. 카드·모달 전화/네비/채팅/제외 없음. 모달 열고 닫을 때 초안·위치 보존, 권한 철회 즉시 반영.
+## R3 응답성 및 테스트
+- Claude 검토 후 Codex 채택. 두 채팅방에서 입력 시 카드·메시지 목록 불필요한 렌더 억제, 신규 전송 중 readOnly 및 중복 차단, 기존 방은 읽음 관찰 대상 증분 갱신, 모달 뒤 새 메시지를 읽음 처리하지 않기. 포커스 250ms 강제 이동 대신 실제 크기 변경 대응. 하단은 유지, 과거 읽는 중 위치 보존 및 새 메시지 이동 버튼. 이전 메시지는 기존 버튼 유지. 기존 readCheckIds 빈 요청 차단과 dropExpiredMessages 참조 재사용 확인됨. 5초 준비 재검증·실시간/폴백·캐시 세대·재시도·한글 Enter 보존. 신규 폴링 금지.
+- src/lib/inquiryClient.test.ts, src/lib/propertyInquiry.test.ts 및 필요시 src/lib/inquiryThreadCache.test.ts, src/lib/inquiryListCache.test.ts, src/lib/inquiryGuideNotice.test.ts, src/lib/inquiryRealtime.test.ts 관련 테스트 보완. 실행 중 불가피한 직접 연관 파일은 보고. 코드/테스트만 Claude가 구현하고 검증은 Codex가 단위·lint·build·격리 브라우저(320/390/430, 검색·양방향·접기·모달·스크롤·전송)를 수행.
+- 환경·DB·마이그레이션·기존 다른 수정·타 화면 건드리지 않기. withApiErrorLog, 인증·비공개·보관·숨김, 기존 안내 유지. Codex가 검증 후 이 작업만 커밋·푸시하고 보고서를 남긴다.
+
+## R4 Codex 중간 검수 필수 보완
+- src/lib/serverInquiryOwnCard.ts, src/lib/propertyInquiry.test.ts. 001의 PK는 (user_id,id). 합성 두 업체의 동일 property_id, 각 deposit 100·101을 목록에서 조회하니 [undefined,101] 재현. 고객·매물 모두 소유자와 ID 복합 키로 저장·조회, DB도 요청 대상 소유자 필터, 양쪽 누락/혼선 방지 회귀 테스트. loadThreadMatchData 의 일괄 조회 유지.
+- src/app/api/property-inquiries/route.ts의 카드 보강은 독립적인 상호·미읽음과 병렬화. 목록에서는 상세 전용 옵션 등 불필요한 데이터 최소화. src/lib/inquiryMatchCards.ts, src/lib/inquiryClient.test.ts 및 관련 화면에서 최신 전체 응답이 카드 보강에 실패한 경우 이전 상대 카드로 채우지 말고 표시·검색·열린 모달에서 제외한다. 확인된 철회도 동일. 경량 delta에서는 재조회하지 않는다. src/lib/propertyInquiry.ts toThreadView가 이전 target_summary를 계속 전송하지 않도록 실제 사용처 확인하고 철회·권한 미확인 데이터 미노출 보장. 기존 안내·전송·읽음 기능 유지.
+
+- src/app/chat/page.tsx: Chromium 320/390/430px 스크롤 500px에서 검색 input 상단 4px, PageHeader 하단 34.5px 겹침 재현. 두 요소를 하나의 sticky 블록으로 고정해 safe-area 포함 겹치지 않게 한다. 검색 중 40페이지 상한/실패/커서 반복이면 '검색 결과가 없어요' 확정 대신 이어서 조회/재시도 가능하게 하고 반복 커서는 중단. 한글 조합 시작시 이전 타이머 제거.
+- src/components/InquiryMatchCards.tsx: v2 시안처럼 상세 금액을 강조하고 위치·방/화장실, 관리비·입주는 2열로 압축, 카드의 고객 입주 희망 조건과 매물 옵션 유 요약 표시. 상세 모달이 철회로 닫힌 뒤 복구되어도 자동 재개방하지 않기. 두 기록 모두 없으면 빈 접기 버튼 제거. src/app/chat/[threadId]/page.tsx의 자동 읽음은 새 메시지 수신 중 모달로 가려지면 닫은 뒤에만 처리. 신규/기존 채팅방 입력·스크롤 유지.
+
+## R5 최종 검수 보완
+- src/lib/inquiryClient.test.ts 약 867행 경량 delta 테스트에서 filterThreadsBySearch import 누락으로 1738건 중 1건 ReferenceError. 해당 동적 import 수정 후 전체 통과 필요.
+- src/app/api/property-inquiries/route.ts 목록 응답에 아직 방 전용 전체 matchCards가 전달된다. R4의 목록 최소화 마무리. src/lib/serverInquiryOwnCard.ts에 목록 전용 투영을 두고 표시·검색에 필요한 조건과 공개 지역, 금액·유형만 유지. 공개 상세 전용 옵션·관리비·시설·입주·업체 등은 기존 타입의 빈 배열/null/빈 표시값 등 안전한 기본값으로 축소하고 기존 /messages 및 prepare의 전체 상세는 유지. src/lib/propertyInquiry.test.ts 확인. src/app/chat/page.tsx 검색 중 실패·상한·반복 시 일부 결과가 있더라도 동일한 이어서 찾기/재시도 버튼 하나만 표시하고 기존 일반 더 보기와 중복하지 않게 한다.
+
+## R 검수 완료 · 2026-12-15
+- Claude Code R1~R5 구현·테스트 작성, Codex 검수. 동일 ID의 소유자 구분, 검색창 겹침, 모달 재개방 및 테스트 import 누락 수정. 최종 단위 1,739/1,739 통과, lint 오류 0·경고 13, build 통과.
+- 운영 계정 없는 격리 Chromium 320/390/430px에서 검색·모달·전송·스크롤·읽음·공개 철회 검증. 운영 배포·실기기·두 실제 계정 실시간 지연은 미검증. 세부 결과는 docs/WORK_REPORTS/2026-12-15-chat-match.md 참조.

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { resolveInquiryTarget } from "@/lib/publicNetworkMatch";
+import { listMatchData, loadThreadMatchData } from "@/lib/serverInquiryOwnCard";
 import {
   counterpartId,
   firstMessageConfirmed,
@@ -153,13 +154,15 @@ async function __GET_handler(request: Request) {
     const rows = page.threads;
     // 페이지 방·상대 계정이 확정된 뒤 상대 정보와 미읽음 집계는 서로 독립 — 함께 조회한다(어느 쪽 실패도 오류로 처리)
     // 미읽음 — 집계는 DB 가 한다(실패는 오류로, 0 으로 숨기지 않는다)
-    const [names, unreadCounts] = await loadIndependent(
+    // 양쪽 협업 카드·내 정보(검색용)도 서로 독립 — 함께 조회한다. 실패해도 목록 자체는 막지 않는다(필드 생략).
+    const [names, unreadCounts, match] = await loadIndependent(
       () =>
         loadCounterparts(
           auth.admin,
           rows.map((r) => counterpartId(r, me))
         ),
-      () => loadUnreadCounts(auth.admin, me, rows.map((r) => r.id))
+      () => loadUnreadCounts(auth.admin, me, rows.map((r) => r.id)),
+      () => loadThreadMatchData(auth.admin, rows, me).catch(() => null)
     );
     const unread = new Map(unreadCounts.threads.map((u) => [u.threadId, u.unreadCount]));
     const last = rows[rows.length - 1];
@@ -170,6 +173,7 @@ async function __GET_handler(request: Request) {
         unreadCount: unread.get(r.id.toLowerCase()) ?? 0,
         counterpartName: names.get(counterpartId(r, me))?.name ?? "등록 업체",
         counterpartPhone: names.get(counterpartId(r, me))?.phone ?? null,
+        ...(match?.has(r.id) ? listMatchData(match.get(r.id)!) : {}),
       })),
       nextCursor: page.hasMore && last ? formatListCursor(last.closed, last.last_message_at, last.id) : null,
     });

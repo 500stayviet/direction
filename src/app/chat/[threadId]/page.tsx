@@ -2,10 +2,12 @@
 
 import { AppLoading } from "@/components/AppLoading";
 
-import { InquiryHeaderActions, InquiryOwnMiniCard } from "@/components/InquiryOwnMiniCard";
-import { ownInquiryDetailHref, rememberChatReturn, takeChatReturn, clearChatReturn } from "@/lib/inquiryOwnCard";
+import { InquiryHeaderActions } from "@/components/InquiryOwnMiniCard";
+import { InquiryMatchCardsView } from "@/components/InquiryMatchCards";
+import { keepEnrichment } from "@/lib/inquiryMatchCards";
+import { takeChatReturn, clearChatReturn } from "@/lib/inquiryOwnCard";
 import { getAuthEpoch } from "@/lib/auth";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
@@ -87,6 +89,38 @@ function ReadDot({ state }: { state: ReturnType<typeof readDotState> }) {
     />
   );
 }
+
+/**
+ * 확정 메시지 목록 — 입력(초안) 변경으로 부모가 다시 그려져도 messages·readView 가 같으면 다시 그리지 않는다.
+ * data-incoming-id 는 읽음 관찰기가 증분으로 찾는다.
+ */
+const ThreadMessages = memo(function ThreadMessages({ messages, readView }: { messages: InquiryMessage[]; readView: ReadView }) {
+  return (
+    <>
+      {messages.map((m) => (
+        <div
+          key={m.id}
+          data-incoming-id={m.mine ? undefined : m.id}
+          className={`flex ${m.mine ? "justify-end" : "justify-start"}`}
+        >
+          <div
+            className={`max-w-[80%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${
+              m.mine ? "bg-[#3182F6] text-white" : "bg-white text-gray-800 shadow-sm"
+            }`}
+          >
+            {m.body}
+            <span
+              className={`mt-0.5 flex items-center gap-1.5 text-[10px] ${m.mine ? "justify-end text-blue-100" : "text-gray-400"}`}
+            >
+              {m.mine ? <ReadDot state={readDotState(readView, m.id)} /> : null}
+              {formatChatTime(m.createdAt)}
+            </span>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+});
 
 /**
  * 소유 경계(계정·방)를 key 로 지정 — 경계가 바뀌면 본문 상태·refs 를 통째로 새로 마운트해
@@ -187,12 +221,17 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   const stickBottom = useRef(true);
   const forceBottom = useRef(false);
   const prependSnapshot = useRef<{ top: number; height: number } | null>(null);
+  const lastIdRef = useRef<string | null>(null);
+  /** 하단에서 떨어져 읽는 중 새 메시지가 도착했는지 */
+  const [newBelow, setNewBelow] = useState(false);
   // 실제로 보인 수신 메시지만 읽음 저장 — 큐·관찰 세대는 방·계정 변경과 종료 때 끊는다
   const readQueueRef = useRef<ReturnType<typeof createReadQueue> | null>(null);
   const intersecting = useRef<Set<string>>(new Set());
   /** 지금 화면 캐시에 남은 상대 메시지 ID — 만료로 빠진 메시지는 읽음 대상에서도 뺀다 */
   const shownIncoming = useRef<Set<string>>(new Set());
   const readGen = useRef(0);
+  /** 협업 카드 상세 모달이 열려 있는 동안 뒤의 새 메시지를 읽음 처리하지 않는다 */
+  const matchModalOpen = useRef(false);
   // 만료로 화면 캐시에서 빠진 메시지는 읽음 대상·관찰 대상에서도 실제로 뺀다
   useEffect(() => {
     const ids = new Set(shownMessages.filter((m) => !m.mine).map((m) => m.id));
@@ -325,12 +364,18 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   const commitRead = useCallback(() => {
     const q = readQueueRef.current;
     if (!q || q.isClosed() || unconfirmedNow()) return; // 서버 확인 전 캐시 본문으로는 읽음 저장하지 않는다
-    // 화면 숨김·포커스 상실 중에는 보인 것으로 치지 않는다
-    if (canMarkRead(typeof document === "undefined" ? null : document)) {
+    // 화면 숨김·포커스 상실, 협업 카드 모달이 덮고 있는 동안에는 보인 것으로 치지 않는다
+    if (!matchModalOpen.current && canMarkRead(typeof document === "undefined" ? null : document)) {
       q.see([...intersecting.current].filter((id) => shownIncoming.current.has(id)));
     }
     void q.flush(); // 일시 실패한 ID 는 큐에 남아 있어 다음 호출(폴링·재노출·포커스)에서 다시 보낸다
   }, [unconfirmedNow]);
+
+  /** 협업 카드 모달 열림 — 닫히면 그때 실제로 보이는 메시지부터 읽음 후보로 다시 평가한다 */
+  const onMatchModal = useCallback((open: boolean) => {
+    matchModalOpen.current = open;
+    if (!open) commitRead();
+  }, [commitRead]);
 
   useEffect(() => {
     if (!userId) return;
@@ -375,6 +420,9 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
 
   // 스크롤 영역에서 읽을 수 있게 보이는 상대 말풍선만 대상(이전 페이지·본인 메시지 제외).
   // 영역보다 큰 긴 말풍선은 영역의 절반 이상이 보이면 된다. 방·계정이 바뀐 뒤의 옛 콜백은 무시한다.
+  // 관찰기는 방·계정·세대 단위로 한 번 만들고, 메시지가 바뀔 때는 새로 생기거나 사라진 말풍선만 증분으로 관찰한다.
+  const observerRef = useRef<IntersectionObserver | null>(null);
+  const observedRef = useRef(new Map<string, Element>());
   useEffect(() => {
     const root = scrollRef.current;
     if (!root || typeof IntersectionObserver === "undefined") return;
@@ -399,12 +447,37 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       },
       { root, threshold: Array.from({ length: 21 }, (_, i) => i / 20) }
     );
-    root.querySelectorAll<HTMLElement>("[data-incoming-id]").forEach((el) => obs.observe(el));
+    observerRef.current = obs;
     return () => {
       obs.disconnect();
+      if (observerRef.current === obs) observerRef.current = null;
+      observedRef.current = new Map();
       intersecting.current = new Set();
     };
     // epoch: 큐와 함께 관찰기도 현재 세대의 readGen 으로 다시 연결한다
+  }, [status, threadId, userId, epoch, commitRead]);
+
+  useEffect(() => {
+    const obs = observerRef.current;
+    const root = scrollRef.current;
+    if (!obs || !root) return;
+    const present = new Map<string, Element>();
+    root.querySelectorAll<HTMLElement>("[data-incoming-id]").forEach((el) => {
+      const id = el.dataset.incomingId;
+      if (!id) return;
+      present.set(id, el);
+      const prev = observedRef.current.get(id);
+      if (prev === el) return;
+      if (prev) obs.unobserve(prev);
+      obs.observe(el);
+      observedRef.current.set(id, el);
+    });
+    for (const [id, el] of [...observedRef.current]) {
+      if (present.get(id) === el) continue;
+      obs.unobserve(el);
+      observedRef.current.delete(id);
+      intersecting.current.delete(id);
+    }
   }, [shownMessages, status, threadId, userId, epoch, commitRead]);
 
   /** 최신 페이지(첫 진입) 또는 이후 새 메시지를 끝까지 읽는다. */
@@ -430,7 +503,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         const res = await loadLatestMessages(threadId);
         if (gen !== genRef.current || epoch !== getAuthEpoch()) return;
         if (!res.ok) return fail(res.status);
-        setThread(res.thread);
+        setThread(res.thread); // 최신 전체 응답의 카드 보강 실패는 이전 상대 카드로 채우지 않는다(표시·모달에서 제외)
         metadataFresh.current = true;
         const restored = restoredRef.current;
         if (restored) {
@@ -462,7 +535,8 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         if (gen !== genRef.current || epoch !== getAuthEpoch()) return;
         if (!res.ok) return fail(res.status);
         if ("thread" in res) {
-          setThread(res.thread);
+          // 경량 delta 는 카드를 다시 조회하지 않으므로 이전 값을 잇고, 전체 응답은 그대로 반영한다
+          setThread((prev) => (light ? keepEnrichment(prev, res.thread) : res.thread));
           metadataFresh.current = true;
         } else {
           const last = res.messages.at(-1);
@@ -621,6 +695,10 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    // 끝에 새로 붙은 메시지인지(과거 페이지 붙임·첫 로딩 제외)
+    const lastId = messages.at(-1)?.id ?? null;
+    const appended = lastIdRef.current !== null && lastId !== null && lastId !== lastIdRef.current;
+    lastIdRef.current = lastId;
     const snap = prependSnapshot.current;
     if (snap) {
       prependSnapshot.current = null;
@@ -630,13 +708,37 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     if (forceBottom.current || stickBottom.current) {
       el.scrollTop = el.scrollHeight;
       if (messages.length > 0) forceBottom.current = false;
+      setNewBelow(false);
+    } else if (appended) {
+      // 과거를 읽는 중에는 위치를 지키고 새 메시지 이동 버튼만 보여 준다
+      setNewBelow(true);
     }
   }, [messages]);
 
   const onScroll = () => {
     const el = scrollRef.current;
-    if (el) stickBottom.current = isNearBottom(el);
+    if (!el) return;
+    stickBottom.current = isNearBottom(el);
+    if (stickBottom.current) setNewBelow(false);
   };
+  const jumpToBottom = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickBottom.current = true;
+    el.scrollTop = el.scrollHeight;
+    setNewBelow(false);
+  };
+
+  // 포커스 뒤 고정 지연 대신 실제 크기 변경(키보드·입력창 높이·카드 접기)에 맞춘다 — 하단에 있을 때만 하단 유지
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stickBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [status]);
 
   /** 임시 항목 하나를 서버로 보낸다 — 같은 본문·같은 요청 ID 로 재시도해도 중복 전송이 되지 않는다 */
   const dispatchOutbox = async (id: string, body: string) => {
@@ -760,12 +862,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       {contact && contact.kind !== "dial" ? <p role="status" className="mb-0.5 px-1 text-[11px] font-semibold text-gray-500">
         {contact.kind === "undisclosed" ? PHONE_UNDISCLOSED_TEXT : PHONE_UNKNOWN_TEXT}
       </p> : null}
-      {thread && latestEff ? <InquiryOwnMiniCard initiatorKind={thread.initiatorKind} record={thread.ownRecord ?? null}
-        onOpen={thread.ownRecord && userId && !sending && outbox.length === 0 ? () => {
-          const path = `/chat/${threadId}`;
-          rememberChatReturn(userId, getAuthEpoch(), path, draft, scrollRef.current?.scrollTop ?? 0);
-          router.push(ownInquiryDetailHref(thread.ownRecord!, path));
-        } : undefined}/> : null}
+      {thread && latestEff ? <InquiryMatchCardsView cards={thread.matchCards} onModalChange={onMatchModal} /> : null}
 
       {thread?.closed ? (
         <p role="status" className="mb-1 rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-600">
@@ -796,6 +893,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
         </p>
       ) : (
         <>
+          <div className="relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollRef}
             onScroll={onScroll}
@@ -824,27 +922,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
                 {canSend ? INQUIRY_PLACEHOLDER : "표시할 메시지가 없어요."}
               </p>
             ) : null}
-            {shownMessages.map((m) => (
-              <div
-                key={m.id}
-                data-incoming-id={m.mine ? undefined : m.id}
-                className={`flex ${m.mine ? "justify-end" : "justify-start"}`}
-              >
-                <div
-                  className={`max-w-[80%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${
-                    m.mine ? "bg-[#3182F6] text-white" : "bg-white text-gray-800 shadow-sm"
-                  }`}
-                >
-                  {m.body}
-                  <span
-                    className={`mt-0.5 flex items-center gap-1.5 text-[10px] ${m.mine ? "justify-end text-blue-100" : "text-gray-400"}`}
-                  >
-                    {m.mine ? <ReadDot state={readDotState(readView, m.id)} /> : null}
-                    {formatChatTime(m.createdAt)}
-                  </span>
-                </div>
-              </div>
-            ))}
+            <ThreadMessages messages={shownMessages} readView={readView} />
             {visibleOutbox.map((o) => (
               <div key={`outbox-${o.id}`} data-outbox-id={o.id} className="flex justify-end">
                 <div className="max-w-[80%]">
@@ -888,6 +966,17 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
                 </div>
               </div>
             ))}
+          </div>
+          {newBelow ? (
+            <button
+              type="button"
+              onClick={jumpToBottom}
+              data-testid="chat-new-message"
+              className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-gray-900/85 px-3 py-1.5 text-xs font-bold text-white shadow-md"
+            >
+              새 메시지 ↓
+            </button>
+          ) : null}
           </div>
 
           {showReminder ? (
@@ -941,13 +1030,6 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
                   })) return;
                   e.preventDefault();
                   if (!e.repeat && canSubmit) void send();
-                }}
-                onFocus={() => {
-                  stickBottom.current = true;
-                  window.setTimeout(() => {
-                    const el = scrollRef.current;
-                    if (el) el.scrollTop = el.scrollHeight;
-                  }, 250);
                 }}
                 rows={1}
                 disabled={!canSend}

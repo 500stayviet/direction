@@ -359,7 +359,8 @@ export function toThreadView(row: ThreadRow, userId: string, closed = false) {
     threadId: row.id,
     role: row.initiator_id === userId ? ("initiator" as const) : ("recipient" as const),
     initiatorKind: row.initiator_kind,
-    summary: summaryWithoutPhone(row.target_summary),
+    // 생성 시점 스냅샷은 철회·권한 변경 뒤에도 남아 있으므로 전송하지 않는다(화면은 matchCards 만 사용)
+    summary: null,
     createdAt: row.created_at,
     lastMessageAt: row.last_message_at,
     lastMessage: row.last_message_id

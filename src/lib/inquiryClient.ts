@@ -3,6 +3,7 @@
  * 서버가 돌려준 공개 값만 다룬다(원본 ID·상대 계정 ID는 받지 않는다).
  */
 import { isOwnInquiryCard, type OwnInquiryCard } from "@/lib/inquiryOwnCard";
+import { isInquiryMatchCards, type InquiryMatchCards } from "@/lib/inquiryMatchCards";
 import { isFilterActive, type MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { summarizeNetworkItem, type NetworkBaseKind, type NetworkItemSummary, type NetworkMatchItem } from "@/lib/networkMatchClient";
 
@@ -35,6 +36,8 @@ export type InquiryThread = {
   /** 거래 종료(원본 고객·매물 중 하나가 계약완료·삭제) — 열람만 가능. 없으면 진행 중으로 본다 */
   closed?: boolean;
   ownRecord?: OwnInquiryCard | null;
+  /** 서버가 매번 다시 검증한 양쪽 공개 카드 — 없으면(undefined) 보강 실패, 항목이 null 이면 공개 해제·권한 없음 */
+  matchCards?: InquiryMatchCards;
 };
 
 export type ApiFail = {
@@ -146,7 +149,8 @@ function isThread(t: unknown): t is InquiryThread {
     typeof o.counterpartName === "string" &&
     (o.unreadCount === undefined || isCount(o.unreadCount)) && // 있으면 0 이상 안전 정수
     (o.closed === undefined || typeof o.closed === "boolean") &&
-    (o.ownRecord == null || isOwnInquiryCard(o.ownRecord))
+    (o.ownRecord == null || isOwnInquiryCard(o.ownRecord)) &&
+    (o.matchCards === undefined || isInquiryMatchCards(o.matchCards))
   );
 }
 
@@ -539,12 +543,13 @@ function inquiryPairBody(input: InquiryPairInput) {
   };
 }
 export type PreparedInquiry = {
-  threadId: string | null; ownRecord: OwnInquiryCard | null;
+  threadId: string | null; ownRecord: OwnInquiryCard | null; matchCards?: InquiryMatchCards;
   counterpartName: string; counterpartPhone: string | null; initiatorKind: NetworkBaseKind;
 };
 export function prepareInquiry(input: InquiryPairInput) {
   return checked(call<PreparedInquiry>("/api/property-inquiries/prepare", { method: "POST", body: inquiryPairBody(input) }),
     (r) => (r.threadId === null || typeof r.threadId === "string") && (r.ownRecord === null || isOwnInquiryCard(r.ownRecord)) &&
+      (r.matchCards === undefined || isInquiryMatchCards(r.matchCards)) &&
       typeof r.counterpartName === "string" && (r.counterpartPhone === null || typeof r.counterpartPhone === "string") && r.initiatorKind === input.baseKind);
 }
 export function buildDraftInquiryPath(input: InquiryPairInput): string {

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>현장동선 · 채팅 시안</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e7ecf2;color:#151e2c;font:14px/1.45 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;letter-spacing:-.025em}button,input{font:inherit;letter-spacing:inherit;color:inherit;border:0;background:none}button{cursor:pointer;padding:0}svg{width:24px;height:24px}main{display:flex;gap:22px;justify-content:center;padding:24px 16px}section{width:min(390px,32%);min-width:0}h2{font-size:15px;margin:0 0 12px 5px}h2 b{color:#3576c7;margin-right:8px;font-size:13px}
+.app{height:818px;background:#f9fafb;display:flex;flex-direction:column;padding:8px 16px 0;overflow:hidden;border-radius:23px;box-shadow:0 7px 23px #263b5112,0 0 0 1px #142b4010}
+header,.row,.preview,.line,form div,.mini{display:flex;align-items:center;gap:8px}header{justify-content:space-between;border-bottom:1px solid #e5e7eb;min-height:48px;padding-bottom:8px;font-size:17px;font-weight:700;flex:none}header button{width:44px;height:44px;display:grid;place-items:center}header button:first-child{font-weight:400;background:white;border-radius:12px;box-shadow:0 1px 4px #15253c14;font-size:19px}header svg{color:#2a93a9;width:40px;height:36px;border:1.5px solid;border-radius:12px;background:white;padding:6px}
+.search{position:relative;margin:11px 0}.search svg{position:absolute;left:12px;top:11px;color:#8995a5;width:18px;height:18px}
+input{background:white;border:1px solid #dfe4ea;border-radius:12px;height:40px;min-width:0;width:100%;padding:0 12px;outline-color:#3182f6}.search input{padding-left:38px;font-size:15px}input::placeholder{color:#8993a2}
+.scroll{overflow:auto;scrollbar-width:none;flex:1;min-height:0}.card{width:100%;display:block;text-align:left;background:white;border-radius:16px;border:1px solid #f0f2f5;box-shadow:0 1px 3px #172e4910;margin-bottom:6px;padding:9px 13px}.card:hover{border-color:#bdd7f7}.row{justify-content:space-between;margin-bottom:5px}.row strong{font-size:15px}time{font-size:11px;color:#798595}.line{margin-top:4px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.chip{width:64px;flex:none;background:#eef2f6;color:#47586b;border-radius:6px;text-align:center;font-size:11.5px;padding:3px 0;font-weight:700}.mine .chip{color:white;background:#425873}.line b{color:var(--tone);font-size:12px}.preview{margin-top:5px;font-size:13px;color:#677282}.preview span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}.preview:has(i){color:#202d41;font-weight:600}i{background:#ef4444;color:white;font:700 11px/18px Arial;border-radius:15px;min-width:18px;text-align:center}
+nav{margin:0 -16px;display:flex;flex:none;background:#fff;border-top:1px solid #eef1f4;height:65px}nav span{width:20%;display:grid;justify-items:center;align-content:center;gap:3px;position:relative;color:#98a2b1;font-size:10.5px;font-weight:600}nav span:nth-child(4){color:#3182f6}nav i{position:absolute;top:4px;left:55%}
+.pair{padding-top:10px}.mini{background:white;border:1px solid #e1e6ec;border-radius:12px;overflow:hidden;margin-bottom:6px}.block{align-self:stretch;display:grid;place-content:center;text-align:center;background:var(--tone);color:white;width:54px;flex:none;font-size:16px;font-weight:800}.block small{font-size:11px}.detail{flex:1;min-width:0;padding:8px 9px 8px 0}.detail .row{margin:0 0 4px;justify-content:flex-start;font-size:13px}.detail .row strong{font-size:13px}.detail .row:last-child{margin:0;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:#596679;gap:2px}.detail .row:last-child b{margin-left:auto;color:#111827;font-size:16px}
+.toggle{min-height:38px;width:100%;color:#53657b;font-weight:700;font-size:12px;border-bottom:1px solid #e3e8ee}.toggle svg{height:15px;width:15px;vertical-align:middle;margin-left:4px}.messages{padding:14px 4px}.bubble{width:fit-content;max-width:80%;border-radius:16px;background:white;box-shadow:0 1px 3px #0001;padding:8px 12px;margin:0 0 7px;overflow-wrap:anywhere;white-space:pre-wrap;word-break:keep-all}.bubble time{display:block;font-size:10px;margin-top:3px}.out{background:#3182f6;color:white;margin-left:auto}.out time{text-align:right;color:#dbeafe}.out time:before{content:'●';margin-right:5px;font-size:8px}
+form{border-top:1px solid #edf0f3;background:white;padding:8px 4px;flex:none}form button{background:#3182f6;color:white;border-radius:12px;height:40px;padding:0 16px;white-space:nowrap;font-weight:bold}form button:disabled{opacity:.5}form small{display:block;text-align:right;color:#8995a5;font-size:10px;margin-top:3px}.empty{text-align:center;color:#667385;padding:40px 0}dialog{border:0;border-radius:14px;color:#243143}dialog button{display:block;color:#1472df;margin:14px auto 0}
+@media(max-width:1040px){main{padding:0}section{width:100%;max-width:430px}section+section,h2{display:none}.app{height:100dvh;border-radius:0;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:env(safe-area-inset-bottom)}}
+@media(max-width:360px){.detail .row strong{font-size:12px}.detail .row:last-child b{font-size:14px}.line{gap:5px;font-size:12px}.chip{width:56px}.card{padding:11px 10px}}
+</style>
+<main><section><h2><b>01</b>채팅 목록</h2><div class="app"></div></section><section><h2><b>02</b>채팅방 · 매칭 정보 펼침</h2><div class="app"></div></section><section><h2><b>03</b>채팅방 · 매칭 정보 접힘</h2><div class="app"></div></section></main>
+<dialog><b>시안에서는 전화를 연결하지 않습니다.</b><button onclick="this.parentNode.close()">닫기</button></dialog>
+<script>
+const rooms=[
+['한결공인중개사','오후 2:30',2,'전세',true,'3억 2,000만','3억~3억 5,000만','역삼동 123-4','역삼동 희망','투룸','오늘 오후 4시에 고객님과 함께 방문하고 싶은데 그 시간에 집을 볼 수 있을까요?'],
+['늘봄공인중개사','오후 1:18',1,'월세',false,'3,000만 / 70~85만','3,000만 / 80만','김민수 · 논현동','논현동','원룸','주차는 한 대 가능하고 관리비는 7만 원인데 수도 요금도 포함돼요.'],
+['온유부동산','오전 11:42',0,'매매',true,'8억 5,000만','8억~9억','대치동 132-1','대치동 희망','아파트','나: 네, 일정 확인하고 다시 연락드릴게요.'],
+['다온공인중개사','오전 9:05',0,'전세',false,'4억~4억 5,000만','4억 2,000만','이서윤 · 잠실동','잠실동','아파트','입주일은 다음 달 초로 조율 가능해요.'],
+['푸른공인중개사','12. 14.',0,'월세',true,'1,000만 / 65만','1,000만 / 60~70만','삼성동 24-5','삼성동 희망','원룸','나: 사진 확인하셨을까요?'],
+['강남중앙공인중개사','12. 13.',0,'매매',false,'6억~7억','6억 3,000만','정지우 · 도곡동','도곡동','빌라','내일 오전에 다시 연락드리겠습니다.']
+]
+const apps=document.querySelectorAll('.app')
+const tone=r=>({'전세':'#2D7A6E','매매':'#6458A8','월세':'#2F6F9F'})[r[3]]
+const label=(r,j)=>(j?'상대 ':'내 ')+(r[4]!==!!j?'매물':'고객')
+const compact=s=>s.replace(/[\s,]/g,'').toLowerCase()
+let query='',pos=0
+function list(a){
+ a.innerHTML='<header><span></span>채팅<span></span></header><div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input type="search" aria-label="채팅 검색" placeholder="상호 · 고객명 · 주소 검색"></div><div class="scroll"></div><nav><span><svg viewBox="0 0 24 24" fill="none" aria-hidden> <rect x="3.8" y="3.8" width="7.2" height="7.2" rx="1.8" stroke="currentColor" stroke-width="1.8" /> <rect x="13" y="3.8" width="7.2" height="7.2" rx="1.8" stroke="currentColor" stroke-width="1.8" /> <rect x="3.8" y="13" width="7.2" height="7.2" rx="1.8" stroke="currentColor" stroke-width="1.8" /> <rect x="13" y="13" width="7.2" height="7.2" rx="1.8" stroke="currentColor" stroke-width="1.8" /> </svg>홈</span><span><svg viewBox="0 0 24 24" fill="none" aria-hidden> <circle cx="9" cy="8" r="2.6" stroke="currentColor" stroke-width="1.8" /> <path d="M4.2 18c.8-2.8 2.6-4.2 4.8-4.2s4 1.4 4.8 4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /> <circle cx="16.4" cy="8.4" r="2.1" stroke="currentColor" stroke-width="1.8" /> <path d="M15.2 13.9c1.7 0 3.3 1 4.2 3.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /> </svg>고객리스트</span><span><svg viewBox="0 0 24 24" fill="none" aria-hidden> <rect x="5.2" y="3.2" width="13.6" height="17.6" rx="1.6" stroke="currentColor" stroke-width="1.8" /> <path d="M8.2 7h2.2M13.6 7h2.2M8.2 10.6h2.2M13.6 10.6h2.2M8.2 14.2h2.2M13.6 14.2h2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /> <path d="M10.4 20.8v-3.4h3.2v3.4" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /> </svg>매물리스트</span><span><svg viewBox="0 0 24 24" fill="none" aria-hidden> <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.2a1.5 1.5 0 0 1-1.5 1.5h-7.3L8 20v-3.3H5A1.5 1.5 0 0 1 3.5 15.2V7A1.5 1.5 0 0 1 5 5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /> <path d="M8 10h8M8 13h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /> </svg>채팅<i>3</i></span><span><svg viewBox="0 0 24 24" fill="none" aria-hidden> <rect x="3.5" y="5" width="17" height="15.5" rx="2" stroke="currentColor" stroke-width="1.8" /> <path d="M7.5 3.5v3.2M16.5 3.5v3.2M3.5 10h17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /> <path d="M7.5 13.5h2M12 13.5h2M7.5 17h2M12 17h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /> </svg>일정</span></nav>'
+ const field=a.querySelector('input'),box=a.querySelector('.scroll')
+ function draw(){
+ box.innerHTML=rooms.map((r,k)=>compact([...r.slice(3,10),r[0],label(r,0),label(r,1)].join(' ')).includes(compact(query))?
+ `<button class="card" data-id="${k}" style="--tone:${tone(r)}"><div class="row"><strong>${r[0]}</strong><time>${r[1]}</time></div>${[0,1].map(j=>`<div class="line ${j?'':'mine'}"><span class="chip">${label(r,j)}</span><b>${r[3]}</b>${r[5+j]}</div>`).join('')}<div class="preview"><span>${r[10]}</span>${r[2]?'<i>'+r[2]+'</i>':''}</div></button>`:'').join('')||'<div class="empty">검색 결과가 없어요.</div>'
+ }
+ field.value=query;draw();box.scrollTop=pos
+ field.oninput=()=>{query=field.value;draw();box.scrollTop=0}
+ box.onclick=e=>{const card=e.target.closest('button');if(!card)return;pos=box.scrollTop;const id=+card.dataset.id
+ if(matchMedia('(max-width:1040px)').matches)room(a,id,true)
+ else{room(apps[1],id,true);room(apps[2],id,false)}}
+}
+function room(a,k,open){
+ const r=rooms[k]
+ a.innerHTML=`<header><button aria-label="뒤로">←</button>${r[0]}<button aria-label="전화"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden > <path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd" /> </svg></button></header>
+ <div class="pair" style="--tone:${tone(r)}">${[0,1].map(j=>`<div class="mini ${j?'':'mine'}"><div class="block">${r[3]}<small>${r[9]}</small></div><div class="detail"><div class="row"><span class="chip">${label(r,j)}</span><strong>${r[7+j]}</strong></div><div class="row">${k===0?(j?'15평 이상':'한결빌라 · 18평'):''}<b>${r[5+j]}</b></div></div></div>`).join('')}</div>
+ <button class="toggle"></button><div class="scroll messages"></div>
+ <form><div><input maxlength="1000" aria-label="메시지 입력" placeholder="문의 내용을 입력하세요."><button disabled>보내기</button></div><small>0/1000</small></form>`
+ const [back,call,toggle]=a.querySelectorAll('button'),messages=a.querySelector('.messages'),form=a.querySelector('form'),field=form.querySelector('input')
+ back.onclick=()=>{if(a===apps[0])list(a);else{list(apps[0]);room(a,0,a===apps[1]);apps[0].querySelector('input').focus()}}
+ call.onclick=()=>document.querySelector('dialog').showModal()
+ function fold(){
+ const atEnd=messages.scrollHeight-messages.scrollTop-messages.clientHeight<10
+ a.querySelector('.pair').hidden=!open;toggle.setAttribute('aria-expanded',open)
+ toggle.innerHTML=(open?'매칭 정보 접기':'매칭 정보 보기')+'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="'+(open?'M5 15l7-7 7 7':'M5 9l7 7 7-7')+'"/></svg>'
+ if(atEnd)messages.scrollTop=messages.scrollHeight
+ }
+ toggle.onclick=()=>{open=!open;fold()};fold()
+ function add(m,t,out){
+ const b=document.createElement('div'),tm=document.createElement('time')
+ b.className='bubble'+(out?' out':'');b.textContent=m;tm.textContent=t;b.append(tm);messages.append(b);messages.scrollTop=messages.scrollHeight
+ }
+ if(!k)[['안녕하세요. 역삼동 투룸 전세 아직 볼 수 있을까요?', '오후 2:12'],['네, 지금 보실 수 있어요. 입주는 언제쯤 생각하세요?', '오후 2:15',true],['다음 달 중순이에요. 주차도 한 대 필요합니다.', '오후 2:19'],['입주 날짜 맞출 수 있고 주차도 한 대 가능해요.', '오후 2:23',true],['좋네요. 고객님께 말씀드렸어요.', '오후 2:28']].forEach(x=>add(...x))
+ add(r[10].replace(/^나: /,''),r[1],r[10].startsWith('나:'))
+ field.oninput=()=>{form.querySelector('small').textContent=field.value.length+'/1000';form.querySelector('button').disabled=!field.value.trim()}
+ form.onsubmit=e=>{e.preventDefault();if(field.value.trim())add(field.value.trim(),new Date().toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'}),true);field.value='';field.oninput()}
+}
+list(apps[0]);room(apps[1],0,true);room(apps[2],0,false)
+</script></html>

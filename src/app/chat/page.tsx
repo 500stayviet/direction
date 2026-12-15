@@ -46,11 +46,16 @@ import {
   mergeThreadPages,
   removeAfterHide,
   moreResponseIsCurrent,
-  threadSummary,
-  threadTargetLabel,
   type HideAttempt,
   type InquiryThread,
 } from "@/lib/inquiryClient";
+import { compactSearch, filterThreadsBySearch, threadMatchLines } from "@/lib/inquiryMatchCards";
+import { dealBlockColor } from "@/lib/customerDetailFormat";
+
+/** 검색어 적용 지연(ms) — 입력마다 목록을 다시 거르지 않는다 */
+const SEARCH_DEBOUNCE_MS = 250;
+/** 한 검색어에서 자동으로 더 불러올 최대 페이지 수(무한 요청 방지) */
+const SEARCH_MAX_PAGES = 40;
 
 type Status = "loading" | "ready" | "error" | "auth";
 
@@ -102,7 +107,32 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
     }, 60_000);
     return () => window.clearInterval(t);
   }, [userId]);
-  const shown = useMemo(() => dropExpiredThreads(threads, new Date(clock)), [threads, clock]);
+  const alive = useMemo(() => dropExpiredThreads(threads, new Date(clock)), [threads, clock]);
+
+  // 검색 — 입력 값(query)은 바로 보이고, 적용 값(applied)은 한글 조합이 끝난 뒤 디바운스로 반영한다
+  const [query, setQuery] = useState("");
+  const [applied, setApplied] = useState("");
+  const composing = useRef(false);
+  const searchPages = useRef(0);
+  const applyTimer = useRef<number | null>(null);
+  const lastSearchCursor = useRef<string | null>(null);
+  const [searchHalt, setSearchHalt] = useState(false);
+  const clearApplyTimer = () => {
+    if (applyTimer.current !== null) { window.clearTimeout(applyTimer.current); applyTimer.current = null; }
+  };
+  const scheduleApply = (value: string) => {
+    clearApplyTimer();
+    applyTimer.current = window.setTimeout(() => {
+      applyTimer.current = null;
+      searchPages.current = 0; // 새 검색어 — 자동 더 보기 횟수 초기화
+      lastSearchCursor.current = null;
+      setSearchHalt(false);
+      setApplied(value);
+    }, SEARCH_DEBOUNCE_MS);
+  };
+  useEffect(() => () => { if (applyTimer.current !== null) window.clearTimeout(applyTimer.current); }, []);
+  const searching = compactSearch(applied).length > 0;
+  const shown = useMemo(() => filterThreadsBySearch(alive, applied), [alive, applied]);
   const closedStart = firstClosedThreadId(shown);
 
   // 방 페이지 경로 사전 로딩 — 정상 목록의 상위 3개만, 여유 시간·화면 가시 상태에서 한 번씩(페이지 경로만, API 호출 없음).
@@ -248,6 +278,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
       stateRef.current.nextCursor
     );
     // 서버 정렬(진행 중 → 종료)을 유지하고 만료된 방은 뺀다
+    // 카드 보강이 빠진 최신 전체 응답은 이전 상대 카드로 채우지 않는다(표시·검색에서 제외)
     const nextThreads = sortThreadsForList(dropExpiredThreads(merged.threads));
     setThreads(nextThreads);
     setNextCursor(merged.nextCursor);
@@ -333,6 +364,27 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
     if (userId) updateListCacheItems(userId, grown, res.nextCursor, moreEpoch);
   };
 
+  // 검색 중에는 기존 더 보기 커서로 아직 읽지 않은 페이지까지 한 페이지씩 이어서 찾는다.
+  // 진행 중·오류·페이지 상한에서 멈추고, 검색어를 지우면(searching=false) 더 이상 요청하지 않는다.
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
+  useEffect(() => {
+    if (!searching || !nextCursor || moreBusy || moreError || status !== "ready") return;
+    if (searchPages.current >= SEARCH_MAX_PAGES) { setSearchHalt(true); return; } // 상한 — 결과 없음으로 확정하지 않고 이어서 찾기 제공
+    if (lastSearchCursor.current === nextCursor) { setSearchHalt(true); return; } // 같은 커서 반복 — 중단
+    lastSearchCursor.current = nextCursor;
+    searchPages.current += 1;
+    void loadMoreRef.current();
+  }, [searching, applied, nextCursor, moreBusy, moreError, status, searchHalt]);
+
+  /** 검색 중단(상한·반복 커서·오류) 뒤 사용자가 직접 이어서 찾기/재시도 */
+  const continueSearch = () => {
+    searchPages.current = 0;
+    lastSearchCursor.current = null;
+    setSearchHalt(false);
+    if (moreError) void loadMoreRef.current();
+  };
+
   /**
    * 숨기기 확인 — 모달을 연 시점의 스냅샷(마지막 메시지 ID, 빈 방이면 null)을 경계로 보낸다.
    * 실패 후 같은 스냅샷으로 다시 누르면 같은 요청 ID 를 재사용한다.
@@ -398,7 +450,33 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
 
   return (
     <div className="pb-4" data-testid="chat-list">
+      {/* 헤더와 검색을 하나의 sticky 블록으로 — 서로 겹치지 않고 safe-area 는 헤더가 포함한다 */}
+      <div className="sticky top-0 z-20" data-testid="chat-sticky">
       <PageHeader title="채팅" />
+      <div className="-mx-4 bg-[#F9FAFB] px-4 pb-2" data-testid="chat-search">
+        <label className="relative block">
+          <span className="sr-only">채팅 검색</span>
+          <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M15 15l6 6" /></svg>
+          <input
+            type="search"
+            value={query}
+            maxLength={60}
+            autoComplete="off"
+            enterKeyHint="search"
+            aria-label="채팅 검색"
+            placeholder="상호 · 고객명 · 주소 검색"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              // 한글 조합 중에는 적용을 미룬다 — 조합이 끝나면 compositionEnd 에서 반영
+              if (!composing.current) scheduleApply(e.target.value);
+            }}
+            onCompositionStart={() => { composing.current = true; clearApplyTimer(); }}
+            onCompositionEnd={(e) => { composing.current = false; scheduleApply(e.currentTarget.value); }}
+            className="h-10 w-full min-w-0 rounded-xl border border-gray-200 bg-white pl-9 pr-3 text-[15px] outline-none focus:border-[#3182F6]"
+          />
+        </label>
+      </div>
+      </div>
       {routePending ? <RoutePendingNotice/> : null}
       {status === "error" ? (
         <p role="status" className="mb-2 px-1 text-xs font-semibold text-amber-700">
@@ -418,15 +496,23 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
         <AppLoading/>
       ) : shown.length === 0 && status === "ready" ? (
         <Card className="!p-3">
-          <p className="text-sm leading-relaxed text-gray-500">
-            아직 문의가 없어요. 고객·매물 상세의 협력업체 매칭에서 `채팅 문의`로 시작할 수 있어요.
-          </p>
+          {searching ? (
+            <>
+            <p role="status" className="py-6 text-center text-sm text-gray-500" data-testid="chat-search-empty">
+              {!nextCursor ? "검색 결과가 없어요." : moreError || searchHalt ? "아직 다 찾지 못했어요." : "더 찾는 중이에요..."}
+            </p>
+            </>
+          ) : (
+            <p className="text-sm leading-relaxed text-gray-500">
+              아직 문의가 없어요. 고객·매물 상세의 협력업체 매칭에서 `채팅 문의`로 시작할 수 있어요.
+            </p>
+          )}
         </Card>
       ) : (
         <ul className="space-y-1.5">
           {shown.map((t) => {
-            const s = threadSummary(t);
             const last = t.lastMessage;
+            const lines = threadMatchLines(t);
             const unread = unreadByThread[t.threadId] ?? 0;
             return (
               <li key={t.threadId}>
@@ -471,12 +557,23 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
                       </p>
                       <span className="shrink-0 text-[11px] text-gray-400">{formatChatTime(t.lastMessageAt)}</span>
                     </div>
-                    <p className="mt-0.5 break-words text-xs text-gray-500">
-                      {threadTargetLabel(t)}
-                      {s ? ` · ${s.title}` : ""}
-                    </p>
-                    <div className="mt-1 flex items-center gap-2">
-                      <p className="line-clamp-2 min-w-0 flex-1 break-words text-xs text-gray-700">
+                    {lines.map((l) => (
+                      <div key={l.owner} data-testid={`chat-line-${l.owner}`} className="mt-1 flex min-w-0 items-center gap-2 text-[13px] font-bold tabular-nums">
+                        <span className={`w-16 shrink-0 rounded-md py-[3px] text-center text-[11.5px] font-bold ${l.owner === "mine" ? "bg-[#425873] text-white" : "bg-[#EEF2F6] text-[#47586B]"}`}>{l.label}</span>
+                        {l.state === "ok" ? (
+                          <span className="min-w-0 truncate text-gray-800">
+                            <b className="mr-1.5 text-xs font-bold" style={{ color: dealBlockColor(l.dealType) }}>{l.dealType}</b>
+                            {l.amount}
+                          </span>
+                        ) : (
+                          <span className="min-w-0 truncate text-xs font-semibold text-gray-400">
+                            {l.state === "gone" ? "공개되지 않거나 확인할 수 없어요" : "확인 중이에요"}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <p className={`min-w-0 flex-1 truncate text-[13px] ${unread > 0 ? "font-semibold text-gray-900" : "text-gray-500"}`}>
                         {last ? `${last.mine ? "나: " : ""}${last.body}` : "대화를 시작해 보세요."}
                       </p>
                       {unread > 0 ? (
@@ -487,14 +584,6 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
                           {unreadBadgeText(unread)}
                         </span>
                       ) : null}
-                      <button
-                        type="button"
-                        onClick={() => setPendingHide(t)}
-                        aria-label={`${t.counterpartName} 대화를 내 목록에서 숨기기`}
-                        className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-gray-400 hover:bg-gray-100"
-                      >
-                        숨기기
-                      </button>
                     </div>
                   </Card>
                   </div>
@@ -523,7 +612,17 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
           </Button>
         </div>
       </Modal>
-      {nextCursor ? (
+      {nextCursor && searching && (moreError || searchHalt) ? (
+        // 검색이 멈춘 경우(실패·상한·반복 커서) — 결과가 일부 있어도 없어도 이어서 찾기/재시도 버튼 하나만 둔다
+        <div className="mt-2 text-center">
+          <button type="button" onClick={continueSearch} className="rounded-full bg-gray-100 px-4 py-2 text-xs font-semibold text-[#3182F6]" data-testid="chat-search-continue">
+            {moreError ? "다시 시도" : "이어서 찾기"}
+          </button>
+          <p role="status" className="mt-1 text-xs font-semibold text-amber-700">
+            아직 다 찾지 못했어요.
+          </p>
+        </div>
+      ) : nextCursor ? (
         <div className="mt-2 text-center">
           <button
             type="button"

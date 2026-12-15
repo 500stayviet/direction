@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
-import { loadThreadOwnCard } from "@/lib/serverInquiryOwnCard";
+import { loadThreadMatchData } from "@/lib/serverInquiryOwnCard";
 import {
   counterpartId,
   formatCursor,
@@ -83,12 +83,13 @@ async function __GET_handler(request: Request, { params }: Params) {
       }, { headers: { "Cache-Control": "no-store" } });
     }
     // 참여 확인이 끝난 뒤의 상대 정보·거래 종료 여부·메시지 목록은 서로 독립 — 함께 조회한다(하나라도 실패하면 오류 응답)
-    const [names, closed, rows, ownRecord] = await loadIndependent(
+    const [names, closed, rows, match] = await loadIndependent(
       () => loadCounterparts(auth.admin, [counterpartId(thread, auth.user.id)]),
       // 거래 종료(열람만) 여부 — 원본 고객·매물의 현재 상태를 DB 가 판정한다
       () => loadThreadClosed(auth.admin, thread.id),
       () => fetchMessageRows(thread.id),
-      () => loadThreadOwnCard(auth.admin, thread, auth.user.id)
+      // 양쪽 협업 카드 보강 — 실패해도 메시지 조회를 막지 않는다(null → 필드 생략, 화면은 이전 값 유지)
+      () => loadThreadMatchData(auth.admin, [thread], auth.user.id).then((m) => m.get(thread.id) ?? null).catch(() => null)
     );
     const head = {
       ok: true as const,
@@ -97,7 +98,7 @@ async function __GET_handler(request: Request, { params }: Params) {
         counterpartName: names.get(counterpartId(thread, auth.user.id))?.name ?? "등록 업체",
         // 상대의 최신 공개 동의 기준 — 동의가 없거나 철회됐으면 null
         counterpartPhone: names.get(counterpartId(thread, auth.user.id))?.phone ?? null,
-        ownRecord,
+        ...(match ?? {}),
       },
     };
 

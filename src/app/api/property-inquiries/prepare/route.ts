@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { resolveInquiryTarget } from "@/lib/publicNetworkMatch";
-import { parseInquiryCreateBody, loadCounterparts } from "@/lib/propertyInquiry";
-import { existingInquiryForTarget } from "@/lib/serverInquiryOwnCard";
+import { parseInquiryCreateBody, loadCounterparts, loadShopNames } from "@/lib/propertyInquiry";
+import { existingInquiryForTarget, matchCardsFromTarget } from "@/lib/serverInquiryOwnCard";
 import { ownInquiryCardOf } from "@/lib/inquiryOwnCard";
 
 /** 준비만 한다: 방 생성·메시지·알림·숨김 변경이 없다. */
@@ -16,12 +16,15 @@ async function handler(request: Request) {
     const result = await resolveInquiryTarget(auth.admin, auth.user.id, parsed.input);
     if (!result.ok) return NextResponse.json({ ok: false, message: "더 이상 문의할 수 없는 건입니다." }, { status: result.reason === "base_not_found" ? 404 : 409 });
     const target = result.target;
-    const [threadId, names] = await Promise.all([
+    const [threadId, names, viewerNames] = await Promise.all([
       existingInquiryForTarget(auth.admin, auth.user.id, target),
       loadCounterparts(auth.admin, [target.ownerId]),
+      loadShopNames(auth.admin, [auth.user.id]),
     ]);
     const ownRecord = ownInquiryCardOf(target.baseKind, target.baseId, target.baseState.payload);
-    return NextResponse.json({ ok: true, threadId, ownRecord,
+    // 방금 resolveInquiryTarget 이 공유·삭제·완료·매칭을 다시 확인한 양쪽의 공개 형식만(스냅샷·번호 없음)
+    const matchCards = matchCardsFromTarget(target, viewerNames.get(auth.user.id) ?? "", names.get(target.ownerId)?.name ?? "");
+    return NextResponse.json({ ok: true, threadId, ownRecord, matchCards,
       counterpartName: names.get(target.ownerId)?.name ?? "등록 업체",
       counterpartPhone: names.get(target.ownerId)?.phone ?? null,
       initiatorKind: target.baseKind,

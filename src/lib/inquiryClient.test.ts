@@ -784,3 +784,157 @@ describe("읽음 점 표시(8-18 보완)", () => {
     assert.ok(READ_DOT_LABEL.checking.includes("확인 중"));
   });
 });
+
+describe("채팅 목록 검색·양쪽 협업 카드(PLAN R)", () => {
+  const propItem = (over: Record<string, unknown> = {}) => ({
+    publicId: "", roomType: "원룸", buildingKind: null, dealType: "월세", deposit: 1000, monthlyRent: 60, maintenanceFee: 7,
+    areaBand: "10평 미만", roomCount: 1, bathroomCount: 1, moveInLabel: "협의 가능", region: "서울 강남구 역삼동", options: [],
+    maintenanceIncludes: [], parking: "유", elevator: true, petAllowed: null, agency: { name: "한결공인중개사", phone: null },
+    registeredDate: "2026-12-12", ...over,
+  });
+  const custItem = (over: Record<string, unknown> = {}) => ({
+    publicId: "", roomType: "원룸", buildingKind: null, dealType: "월세", deposit: { from: 1000, to: 1000 }, monthlyRent: { from: 60, to: 70 },
+    areaBand: "10평 미만", roomCount: 1, bathroomCount: 1, moveInLabel: "협의 가능", preferredRegions: ["서울 강남구 논현동"],
+    wantsParking: null, wantsElevator: null, hasPet: null, agency: { name: "늘봄공인중개사", phone: null }, registeredDate: "2026-12-10", ...over,
+  });
+  const own = { kind: "customer" as const, id: "c1", dealType: "월세", typeText: "원룸", primary: "김민수", secondary: "논현동", amount: "보 1,000 / 월 60" };
+  type Cards = import("./inquiryMatchCards").InquiryMatchCards;
+  type Th = {
+    threadId: string; role: "initiator" | "recipient"; initiatorKind: "customer" | "property"; counterpartName: string;
+    ownRecord?: typeof own | null; matchCards?: Cards;
+  };
+  const cards = (): Cards => ({
+    mine: { owner: "mine", kind: "customer", item: custItem() },
+    other: { owner: "other", kind: "property", item: propItem() },
+  } as unknown as Cards);
+  const thread = (over: Partial<Th> = {}): Th => ({
+    threadId: "t1", role: "initiator", initiatorKind: "customer", counterpartName: "한결공인중개사",
+    ownRecord: own, matchCards: cards(), ...over,
+  });
+
+  it("카드 응답 검증: 소유 표시·종류·한 쌍 규칙을 지키고 null(공개 해제)은 허용한다", async () => {
+    const { isInquiryMatchCards } = await import("./inquiryMatchCards");
+    assert.equal(isInquiryMatchCards(cards()), true);
+    assert.equal(isInquiryMatchCards({ mine: cards().mine, other: null }), true);
+    assert.equal(isInquiryMatchCards({ mine: null, other: null }), true);
+    assert.equal(isInquiryMatchCards({ mine: cards().other, other: cards().mine }), false); // 소유 표시 불일치
+    assert.equal(isInquiryMatchCards({ mine: cards().mine, other: { ...cards().mine, owner: "other" } }), false); // 같은 종류 두 장
+    assert.equal(isInquiryMatchCards({ mine: { owner: "mine", kind: "x", item: {} }, other: null }), false);
+    assert.equal(isInquiryMatchCards({ mine: cards().mine }), false);
+  });
+
+  it("목록 두 줄은 내→상대 순서이며 공개 해제는 복원하지 않고, 보강 실패(pending)와 구분한다", async () => {
+    const { threadMatchLines } = await import("./inquiryMatchCards");
+    const [m, o] = threadMatchLines(thread());
+    assert.deepEqual([m.owner, m.label, m.state, o.owner, o.label, o.state], ["mine", "내 고객", "ok", "other", "상대 매물", "ok"]);
+    const gone = threadMatchLines(thread({ matchCards: { mine: cards().mine, other: null } }));
+    assert.equal(gone[1].state, "gone");
+    assert.equal(gone[1].amount, ""); // 스냅샷 금액으로 되살리지 않는다
+    const pending = threadMatchLines(thread({ matchCards: undefined }));
+    assert.equal(pending[0].dealType, "월세"); // 내 정보는 ownRecord 로 계속 표시
+    assert.equal(pending[1].state, "pending");
+  });
+
+  it("검색: 상호·내 고객명/주소·공개 지역·유형·거래·라벨, 공백·쉼표 무시, 상대 비공개 값은 대상이 아니다", async () => {
+    const { filterThreadsBySearch } = await import("./inquiryMatchCards");
+    const a = thread();
+    const b = thread({
+      threadId: "t2", counterpartName: "온유부동산", ownRecord: { ...own, primary: "이서윤", secondary: "잠실동" },
+      matchCards: {
+        mine: cards().mine,
+        other: { owner: "other", kind: "property", item: propItem({ region: "서울 송파구 잠실동", dealType: "전세", roomType: "아파트" }) } as unknown as Cards["other"],
+      },
+    });
+    const all = [a, b];
+    const ids = (q: string) => filterThreadsBySearch(all, q).map((t) => t.threadId);
+    assert.equal(filterThreadsBySearch(all, "  "), all); // 빈 검색은 같은 배열
+    assert.deepEqual(ids("한결"), ["t1"]);
+    assert.deepEqual(ids("김민수"), ["t1"]); // 내 고객명
+    assert.deepEqual(ids("이 서 윤"), ["t2"]);
+    assert.deepEqual(ids("잠실"), ["t2"]); // 공개 지역·내 주소
+    assert.deepEqual(ids("역삼"), ["t1"]);
+    assert.deepEqual(ids("전세"), ["t2"]);
+    assert.deepEqual(ids("아파트"), ["t2"]);
+    assert.deepEqual(ids("내고객").sort(), ["t1", "t2"]);
+    assert.deepEqual(ids("상대 매물").sort(), ["t1", "t2"]);
+    assert.deepEqual(ids("01012345678"), []); // 번호 같은 값은 데이터에 없다
+    // 공개 해제된 상대의 지역은 검색 대상에서 빠진다
+    const revoked = thread({ matchCards: { mine: cards().mine, other: null } });
+    assert.deepEqual(filterThreadsBySearch([revoked], "역삼").length, 0);
+    assert.deepEqual(filterThreadsBySearch([revoked], "한결").length, 1); // 상호는 유지
+  });
+
+  it("경량 delta 만 이전 카드를 잇고, 성공 응답(해제 null 포함)은 그대로 반영한다", async () => {
+    const { keepEnrichment, threadMatchLines, filterThreadsBySearch } = await import("./inquiryMatchCards");
+    const prev = thread();
+    const failed: Th = { ...prev, matchCards: undefined, ownRecord: undefined };
+    const kept = keepEnrichment(prev, failed);
+    assert.equal(kept.matchCards, prev.matchCards);
+    assert.equal(kept.ownRecord, prev.ownRecord);
+    const revoked: Th = { ...prev, matchCards: { mine: prev.matchCards?.mine ?? null, other: null } };
+    assert.equal(keepEnrichment(prev, revoked), revoked); // 철회는 즉시 반영
+    assert.equal(keepEnrichment({ ...prev, threadId: "other" }, failed), failed); // 다른 방 값은 쓰지 않는다
+    // 최신 전체 응답의 보강 실패는 이전 상대 카드로 채우지 않는다 — 표시는 pending, 검색에서 제외
+    assert.deepEqual(threadMatchLines({ ...failed }).map((l) => l.state), ["pending", "pending"]);
+    assert.equal(filterThreadsBySearch([failed], "역삼").length, 0);
+    // 확인된 철회는 gone
+    assert.equal(threadMatchLines(revoked)[1].state, "gone");
+  });
+
+  it("준비·목록 응답 검증이 카드 형식 오류를 성공으로 받지 않는다", async () => {
+    const { validMessagePage } = await import("./inquiryClient");
+    const page = (matchCards: unknown) => ({
+      thread: { threadId: "t1", counterpartName: "x", matchCards }, messages: [], hasMore: false, newestCursor: null,
+    });
+    assert.equal(validMessagePage(page(cards()) as never, "t1", "latest"), true);
+    assert.equal(validMessagePage(page(undefined) as never, "t1", "latest"), true); // 보강 실패는 방 조회를 막지 않는다
+    assert.equal(validMessagePage(page({ mine: 1, other: null }) as never, "t1", "latest"), false);
+  });
+
+  it("화면 계약: 목록은 숨기기 상시 버튼 없이 스와이프·키보드 유지, 검색은 조합·디바운스·기존 커서 사용", async () => {
+    const { readFileSync } = await import("node:fs");
+    const list = readFileSync("src/app/chat/page.tsx", "utf8");
+    assert.doesNotMatch(list, /대화를 내 목록에서 숨기기/); // 상시 숨기기 버튼 제거
+    assert.match(list, /onSwipeLeft=\{\(\) => setPendingHide\(t\)\}/);
+    assert.match(list, /onSwipeRight=\{\(\) => setPendingHide\(t\)\}/);
+    assert.match(list, /e\.key === "Delete"/);
+    assert.match(list, /onCompositionEnd/);
+    assert.match(list, /SEARCH_DEBOUNCE_MS/);
+    assert.match(list, /searchPages\.current >= SEARCH_MAX_PAGES/); // 무한 요청 차단
+    assert.match(list, /void loadMoreRef\.current\(\)/); // 기존 더 보기 경로만 사용
+    assert.equal((list.match(/listThreads\(/g) ?? []).length, 2); // 신규 조회 경로를 만들지 않는다
+    assert.match(list, /truncate/); // 마지막 메시지 한 줄 말줄임
+    assert.doesNotMatch(list, /line-clamp-2/);
+  });
+
+  it("화면 계약: 카드 컴포넌트는 전화·길안내·채팅·제외 동작이 없고 모달은 현재 카드에서 파생된다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/InquiryMatchCards.tsx", "utf8");
+    assert.doesNotMatch(src, /tel:|PhoneLink|PhoneHandsetIcon|채팅 문의|매칭에서 제외|navi|길안내/i);
+    assert.match(src, /const detail = cards && selected \? cards\[selected\] : null/); // 철회 시 즉시 닫힘
+    assert.match(src, /!w-\[84%\] !max-w-\[326px\]/);
+    assert.match(src, /showClose/);
+    const header = readFileSync("src/components/InquiryOwnMiniCard.tsx", "utf8");
+    assert.match(header, /InquiryHeaderActions/); // 헤더 전화·안내는 유지
+  });
+
+  it("화면 계약: 방 화면은 입력 렌더 억제·증분 관찰·모달 중 읽음 보류·실제 크기 변경 대응을 쓴다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const room = readFileSync("src/app/chat/[threadId]/page.tsx", "utf8");
+    assert.match(room, /const ThreadMessages = memo\(/);
+    assert.match(room, /<ThreadMessages messages=\{shownMessages\} readView=\{readView\} \/>/);
+    assert.match(room, /!matchModalOpen\.current && canMarkRead/); // 모달 뒤 새 메시지는 읽음 처리하지 않는다
+    assert.match(room, /observedRef/); // 관찰 대상 증분 갱신
+    assert.equal((room.match(/new IntersectionObserver\(/g) ?? []).length, 1);
+    assert.match(room, /new ResizeObserver\(/);
+    assert.doesNotMatch(room, /setTimeout\(\(\) => \{\s*const el = scrollRef\.current;[\s\S]{0,80}250/); // 250ms 강제 이동 제거
+    assert.doesNotMatch(room, /onFocus=/);
+    assert.match(room, /data-testid="chat-new-message"/);
+    assert.match(room, /loadOlder\(\)/); // 이전 메시지 기존 버튼 유지
+    assert.doesNotMatch(room, /setInterval\([^)]*refresh/); // 신규 폴링 없음
+    const fresh = readFileSync("src/app/chat/new/page.tsx", "utf8");
+    assert.match(fresh, /readOnly=\{sending\}/);
+    assert.doesNotMatch(fresh, /disabled=\{sending\} value=/);
+    assert.match(fresh, /useVisiblePolling\(refresh, 5000, true\)/); // 5초 준비 재검증 유지
+  });
+});

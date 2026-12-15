@@ -130,7 +130,7 @@ export function setThreadCache(
     userId: input.userId,
     epoch: input.epoch,
     threadId: input.threadId,
-    thread: { ...input.thread, counterpartPhone: null, unreadCount: undefined, ownRecord: undefined },
+    thread: { ...input.thread, counterpartPhone: null, unreadCount: undefined, ownRecord: undefined, matchCards: undefined },
     messages,
     olderCursor: trimmed ? null : input.olderCursor,
     olderKnown: !trimmed && input.olderKnown !== false,

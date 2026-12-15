@@ -1361,6 +1361,241 @@ describe("매칭 미읽음 방 연결의 참여자 보호", () => {
   });
 });
 
+describe("PLAN R1: 채팅 양쪽 협업 카드 서버 보강", () => {
+  const ME = "u-me";
+  const OTHER = "u-other";
+  const TH = (n: number) => `b23e4567-e89b-12d3-a456-42661417400${n}`;
+  type Row = Record<string, unknown>;
+  const thread = (n: number, customerOwner: string, propertyOwner: string) => ({
+    id: TH(n), customer_owner_id: customerOwner, property_owner_id: propertyOwner, initiator_kind: "customer" as const, initiator_id: ME,
+    target_summary: { agency: { name: "스냅샷상호", phone: "01000000000" }, deposit: 99999 }, last_message_id: "m1", last_message_sender_id: ME,
+    last_message_body: "hi", last_message_at: new Date().toISOString(), created_at: new Date().toISOString(),
+  });
+  const baseData = (): Record<string, Row[]> => ({
+    property_inquiry_thread_links: [
+      { thread_id: TH(1), customer_owner_id: ME, property_owner_id: OTHER, customer_id: "c-mine", property_id: "p-other" },
+      { thread_id: TH(2), customer_owner_id: OTHER, property_owner_id: ME, customer_id: "c-other", property_id: "p-mine" },
+    ],
+    customers: [
+      { id: "c-mine", user_id: ME, workspace_id: null, workspace_shared: false, network_shared: false, deleted_at: null,
+        payload: { name: "김비공개", phone: "01012345678", memo: "내부메모", dealType: "월세", roomType: "원룸", deposit: 1000, monthlyRent: 60 } },
+      { id: "c-other", user_id: OTHER, workspace_id: null, workspace_shared: false, network_shared: true, deleted_at: null,
+        payload: { name: "상대고객실명", phone: "01099990000", memo: "상대메모", dealType: "전세", roomType: "투룸", deposit: 30000, preferredDongs: ["강남구|역삼동"] } },
+    ],
+    listed_properties: [
+      { id: "p-other", user_id: OTHER, workspace_id: null, workspace_shared: false, network_shared: true, deleted_at: null,
+        payload: { address: "서울특별시 강남구 역삼동 123-4", ownerName: "임대인실명", ownerPhone: "01088887777", memo: "상대메모", dealType: "월세", roomType: "원룸", deposit: 1000, monthlyRent: 60 } },
+      { id: "p-mine", user_id: ME, workspace_id: null, workspace_shared: false, network_shared: false, deleted_at: null,
+        payload: { address: "서울특별시 송파구 잠실동 55-1", dealType: "전세", roomType: "투룸", deposit: 30000 } },
+    ],
+    profiles: [{ id: ME, shop_name: "나의상호" }, { id: OTHER, shop_name: "상대상호" }],
+    workspace_members: [],
+  });
+  function fakeAdmin(data: Record<string, Row[]>, failTable?: string) {
+    const calls: Record<string, number> = {};
+    const admin = {
+      from(table: string) {
+        calls[table] = (calls[table] ?? 0) + 1;
+        let pred: (r: Row) => boolean = () => true;
+        const rows = () => (data[table] ?? []).filter(pred);
+        const b: Record<string, unknown> = {
+          select: () => b,
+          in: (c: string, v: string[]) => { const p = pred; pred = (r) => p(r) && v.includes(r[c] as string); return b; },
+          eq: (c: string, v: unknown) => { const p = pred; pred = (r) => p(r) && r[c] === v; return b; },
+          maybeSingle: async () => (failTable === table ? { data: null, error: { message: "x" } } : { data: rows()[0] ?? null, error: null }),
+          then: (res: (v: unknown) => unknown) => res(failTable === table ? { data: null, error: { message: "x" } } : { data: rows(), error: null }),
+        };
+        return b;
+      },
+    };
+    return { admin: admin as never, calls };
+  }
+
+  it("양쪽 카드를 일괄 조회로 만들고 내 비공유 기록도 본인에게 공개 형식으로, 비공개 값·번호·원본 ID는 없다", async () => {
+    const { loadThreadMatchData } = await import("./serverInquiryOwnCard");
+    const { admin, calls } = fakeAdmin(baseData());
+    const out = await loadThreadMatchData(admin, [thread(1, ME, OTHER), thread(2, OTHER, ME)], ME);
+    // 두 방이어도 링크·고객·매물·상호 조회는 각각 1회(방별 쿼리 금지)
+    assert.deepEqual([calls.property_inquiry_thread_links, calls.customers, calls.listed_properties, calls.profiles], [1, 1, 1, 1]);
+    const a = out.get(TH(1))!;
+    assert.equal(a.matchCards.mine?.kind, "customer");
+    assert.equal(a.matchCards.other?.kind, "property");
+    assert.equal(a.matchCards.mine?.item.agency.name, "나의상호");
+    assert.equal(a.matchCards.other?.item.agency.name, "상대상호");
+    assert.equal(a.ownRecord?.primary, "김비공개"); // 내 고객명은 본인에게만
+    const b = out.get(TH(2))!;
+    assert.equal(b.matchCards.mine?.kind, "property"); // 방향이 반대여도 내 것이 mine
+    assert.equal(b.matchCards.other?.kind, "customer");
+    const json = JSON.stringify([...out.values()].map((v) => v.matchCards));
+    for (const secret of ["01012345678", "01099990000", "01088887777", "01000000000", "상대고객실명", "임대인실명", "상대메모", "내부메모", "123-4", "스냅샷상호", "p-other", "c-other", "c-mine", "p-mine"]) {
+      assert.ok(!json.includes(secret), `응답에 ${secret} 이(가) 있으면 안 된다`);
+    }
+    for (const v of out.values()) for (const s of [v.matchCards.mine, v.matchCards.other]) {
+      assert.equal(s?.item.publicId, "");
+      assert.equal(s?.item.agency.phone, null); // 카드의 업체 전화는 제거
+    }
+  });
+
+  it("목록 투영은 표시·검색 조건만 남기고 상세 전용 값은 기본값으로 줄이며 철회(null)는 그대로 둔다", async () => {
+    const { loadThreadMatchData, listMatchData } = await import("./serverInquiryOwnCard");
+    const { admin } = fakeAdmin(baseData());
+    const full = (await loadThreadMatchData(admin, [thread(1, ME, OTHER), thread(2, OTHER, ME)], ME));
+    for (const v of full.values()) {
+      const list = listMatchData(v);
+      assert.deepEqual(list.ownRecord, v.ownRecord);
+      for (const k of ["mine", "other"] as const) {
+        const f = v.matchCards[k];
+        const s = list.matchCards[k];
+        assert.equal(s?.kind, f?.kind);
+        assert.equal(s?.item.dealType, f?.item.dealType);
+        assert.equal(s?.item.areaBand, f?.item.areaBand);
+        assert.equal(s?.item.roomType, f?.item.roomType);
+        assert.equal(s?.item.agency.name, "");
+        assert.equal(s?.item.agency.phone, null);
+        assert.equal(s?.item.publicId, "");
+        assert.equal(s?.item.moveInLabel, null);
+        assert.equal(s?.item.registeredDate, null);
+        assert.equal(s?.item.roomCount, null);
+        if (s?.kind === "property" && f?.kind === "property") {
+          const sp = s.item as { options: string[]; maintenanceIncludes: string[]; maintenanceFee: number | null; parking: unknown; region: unknown; deposit: unknown };
+          const fp = f.item as typeof sp;
+          assert.deepEqual([sp.options, sp.maintenanceIncludes, sp.maintenanceFee, sp.parking], [[], [], null, null]);
+          assert.equal(sp.region, fp.region);
+          assert.equal(sp.deposit, fp.deposit);
+        }
+        if (s?.kind === "customer" && f?.kind === "customer") {
+          const sc = s.item as { preferredRegions: string[]; wantsParking: unknown; hasPet: unknown; deposit: unknown };
+          const fc = f.item as typeof sc;
+          assert.deepEqual(sc.preferredRegions, fc.preferredRegions);
+          assert.deepEqual(sc.deposit, fc.deposit);
+          assert.deepEqual([sc.wantsParking, sc.hasPet], [null, null]);
+        }
+      }
+    }
+    const gone = listMatchData({ ownRecord: null, matchCards: { mine: null, other: null } });
+    assert.deepEqual(gone.matchCards, { mine: null, other: null });
+  });
+
+  it("상대의 공개 해제·삭제·완료·소유자 불일치는 카드에서 빠지고 스냅샷으로 복원하지 않는다", async () => {
+    const { loadThreadMatchData } = await import("./serverInquiryOwnCard");
+    const cases: [string, (d: Record<string, Row[]>) => void][] = [
+      ["공개 해제", (d) => { (d.listed_properties[0] as Row).network_shared = false; }],
+      ["삭제", (d) => { (d.listed_properties[0] as Row).deleted_at = "2026-12-01T00:00:00Z"; }],
+      ["완료", (d) => { ((d.listed_properties[0] as Row).payload as Row).contractCompleted = true; }],
+      ["소유자 변경", (d) => { (d.listed_properties[0] as Row).user_id = "u-stranger"; }],
+      ["행 없음", (d) => { d.listed_properties.splice(0, 1); }],
+    ];
+    for (const [name, mutate] of cases) {
+      const data = baseData();
+      mutate(data);
+      const { admin } = fakeAdmin(data);
+      const got = (await loadThreadMatchData(admin, [thread(1, ME, OTHER)], ME)).get(TH(1))!;
+      assert.equal(got.matchCards.other, null, name);
+      assert.equal(got.matchCards.mine?.kind, "customer", name); // 내 정보는 유지
+      assert.ok(!JSON.stringify(got).includes("스냅샷"), name);
+    }
+  });
+
+  it("같은 팀 공유 중복은 외부 카드가 아니고, 내 기록 삭제는 내 카드를 비운다", async () => {
+    const { loadThreadMatchData } = await import("./serverInquiryOwnCard");
+    const team = baseData();
+    team.workspace_members = [{ user_id: ME, workspace_id: "ws1" }];
+    Object.assign(team.listed_properties[0], { workspace_id: "ws1", workspace_shared: true });
+    const t = (await loadThreadMatchData(fakeAdmin(team).admin, [thread(1, ME, OTHER)], ME)).get(TH(1))!;
+    assert.equal(t.matchCards.other, null);
+    const gone = baseData();
+    (gone.customers[0] as Row).deleted_at = "2026-12-01T00:00:00Z";
+    const g = (await loadThreadMatchData(fakeAdmin(gone).admin, [thread(1, ME, OTHER)], ME)).get(TH(1))!;
+    assert.equal(g.matchCards.mine, null);
+    assert.equal(g.ownRecord, null);
+    assert.equal(g.matchCards.other?.kind, "property");
+  });
+
+  it("링크 소유자가 방과 다르거나 링크가 없거나 참여자가 아니면 어느 쪽도 내보내지 않는다", async () => {
+    const { loadThreadMatchData } = await import("./serverInquiryOwnCard");
+    const bad = baseData();
+    (bad.property_inquiry_thread_links[0] as Row).property_owner_id = "u-x";
+    const { admin } = fakeAdmin(bad);
+    const out = await loadThreadMatchData(admin, [thread(1, ME, OTHER), thread(3, "u-a", "u-b")], ME);
+    assert.deepEqual(out.get(TH(1)), { ownRecord: null, matchCards: { mine: null, other: null } });
+    assert.equal(out.has(TH(3)), false); // 참여하지 않은 방은 다루지 않는다
+    const none = baseData();
+    none.property_inquiry_thread_links = [];
+    const o2 = await loadThreadMatchData(fakeAdmin(none).admin, [thread(1, ME, OTHER)], ME);
+    assert.deepEqual(o2.get(TH(1))?.matchCards, { mine: null, other: null });
+  });
+
+  it("두 업체가 같은 id 를 써도 소유자+ID 복합 키로 저장·조회해 서로 섞이지 않는다", async () => {
+    const { loadThreadMatchData } = await import("./serverInquiryOwnCard");
+    const data = baseData();
+    // 내 고객 c-mine 과 같은 id 를 다른 업체(제3자)도 가진 경우, 상대 매물 p-other 와 같은 id 를 제3자도 가진 경우
+    data.customers.unshift({ id: "c-mine", user_id: "u-third", workspace_id: null, workspace_shared: false, network_shared: true, deleted_at: null,
+      payload: { name: "제3자고객", dealType: "월세", roomType: "원룸", deposit: 101, monthlyRent: 1 } });
+    data.listed_properties.unshift({ id: "p-other", user_id: "u-third", workspace_id: null, workspace_shared: false, network_shared: true, deleted_at: null,
+      payload: { address: "서울특별시 서초구 서초동 1-1", dealType: "월세", roomType: "원룸", deposit: 101, monthlyRent: 1 } });
+    // 상대 업체와 제3자가 같은 property_id 에 deposit 100 / 101 을 가진 합성 재현
+    (data.listed_properties[1] as Row).payload = { ...((data.listed_properties[1] as Row).payload as Row), deposit: 100 };
+    const got = (await loadThreadMatchData(fakeAdmin(data).admin, [thread(1, ME, OTHER)], ME)).get(TH(1))!;
+    assert.equal((got.matchCards.other?.item as { deposit?: number }).deposit, 100);
+    assert.equal(got.ownRecord?.primary, "김비공개"); // 제3자 고객 행이 내 고객을 덮지 않는다
+    // 양쪽 모두 누락이어도 다른 소유자의 같은 id 로 대체하지 않는다
+    const missing = baseData();
+    missing.customers = [{ id: "c-mine", user_id: "u-third", workspace_id: null, workspace_shared: false, network_shared: true, deleted_at: null, payload: { name: "제3자고객" } }];
+    missing.listed_properties = [{ id: "p-other", user_id: "u-third", workspace_id: null, workspace_shared: false, network_shared: true, deleted_at: null, payload: {} }];
+    const none = (await loadThreadMatchData(fakeAdmin(missing).admin, [thread(1, ME, OTHER)], ME)).get(TH(1))!;
+    assert.deepEqual(none.matchCards, { mine: null, other: null });
+    assert.equal(none.ownRecord, null);
+  });
+
+  it("목록·상세 응답은 생성 시점 스냅샷(target_summary)을 내보내지 않는다", async () => {
+    const { toThreadView } = await import("./propertyInquiry");
+    const view = toThreadView(thread(1, ME, OTHER) as never, ME);
+    assert.equal(view.summary, null);
+    assert.ok(!JSON.stringify(view).includes("스냅샷상호"));
+  });
+
+  it("조회 오류는 예외로 올려 호출부가 보강만 생략하게 한다(빈 성공으로 숨기지 않는다)", async () => {
+    const { loadThreadMatchData } = await import("./serverInquiryOwnCard");
+    for (const table of ["property_inquiry_thread_links", "customers", "listed_properties", "profiles", "workspace_members"]) {
+      await assert.rejects(loadThreadMatchData(fakeAdmin(baseData(), table).admin, [thread(1, ME, OTHER)], ME), undefined, table);
+    }
+  });
+
+  it("준비용 카드는 검증된 기준·대상 상태에서 만들며 번호·공개 ID가 없다", async () => {
+    const { matchCardsFromTarget } = await import("./serverInquiryOwnCard");
+    const state = (payload: Row) => ({ payload, network_shared: true, workspace_shared: false, workspace_id: null, deleted_at: null });
+    const cards = matchCardsFromTarget({
+      ownerId: OTHER, baseKind: "customer", baseId: "c-mine", targetId: "p-other", summary: {} as never,
+      baseState: state({ name: "김비공개", dealType: "월세", roomType: "원룸", deposit: 1000, monthlyRent: 60 }),
+      targetState: state({ address: "서울특별시 강남구 역삼동 123-4", ownerPhone: "01088887777", dealType: "월세", roomType: "원룸", deposit: 1000, monthlyRent: 60 }),
+    }, "나의상호", "상대상호");
+    assert.equal(cards.mine?.kind, "customer");
+    assert.equal(cards.other?.kind, "property");
+    assert.equal(cards.other?.item.agency.name, "상대상호");
+    assert.ok(!JSON.stringify(cards).match(/01088887777|123-4|p-other|c-mine|김비공개/));
+  });
+
+  it("라우트 계약: 보강은 일괄·실패 허용, 전송·delta·준비 읽기 전용 경로는 무겁게 만들지 않는다", () => {
+    const list = readFileSync("src/app/api/property-inquiries/route.ts", "utf8");
+    const msgs = readFileSync("src/app/api/property-inquiries/[threadId]/messages/route.ts", "utf8");
+    const prepare = readFileSync("src/app/api/property-inquiries/prepare/route.ts", "utf8");
+    assert.match(list, /loadThreadMatchData\(auth\.admin, rows, me\)\.catch\(\(\) => null\)/);
+    // 상호·미읽음·카드 보강은 서로 독립 — 하나의 loadIndependent 로 병렬 조회
+    assert.match(list, /\[names, unreadCounts, match\] = await loadIndependent/);
+    assert.match(msgs, /loadThreadMatchData\(auth\.admin, \[thread\], auth\.user\.id\)[\s\S]*?\.catch\(\(\) => null\)/);
+    // delta 분기와 POST 전송은 보강을 호출하지 않는다
+    const delta = msgs.slice(msgs.indexOf('sp.get("delta") === "1"'), msgs.indexOf("const [names, closed, rows, match]"));
+    assert.doesNotMatch(delta, /loadThreadMatchData/);
+    assert.doesNotMatch(msgs.slice(msgs.indexOf("async function __POST_handler")), /loadThreadMatchData/);
+    assert.match(prepare, /matchCardsFromTarget\(/);
+    assert.doesNotMatch(prepare, /\.rpc\(|\.insert\(|\.upsert\(/);
+    assert.match(list, /withApiErrorLog\(__GET_handler\)/);
+    // 스냅샷(target_summary·summary)을 카드 판정에 쓰지 않는다
+    const lib = readFileSync("src/lib/serverInquiryOwnCard.ts", "utf8");
+    assert.doesNotMatch(lib.slice(lib.indexOf("export async function loadThreadMatchData")), /target_summary|\.summary/);
+  });
+});
+
 describe("PLAN 24: 본인 문의 카드 및 최초 메시지", () => {
   it("본인 ID만 반환하며 비참여자와 양쪽 동일 소유자는 제외", async () => {
     const { ownLinkForViewer } = await import("./serverInquiryOwnCard");

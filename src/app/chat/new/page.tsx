@@ -6,9 +6,10 @@ import { useInquirySignals } from "@/hooks/useInquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { getAuthEpoch, subscribeAuthChange } from "@/lib/auth";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { InquiryHeaderActions, InquiryOwnMiniCard } from "@/components/InquiryOwnMiniCard";
+import { InquiryHeaderActions } from "@/components/InquiryOwnMiniCard";
+import { InquiryMatchCardsView } from "@/components/InquiryMatchCards";
 import { createInquiry, prepareInquiry, buildDraftInquiryPath, newRequestId, validateDraft, isChatSendEnter, cooldownSeconds, INQUIRY_MESSAGE_MAX, INQUIRY_PLACEHOLDER, type InquiryPairInput, type PreparedInquiry, takePreparedInquiry } from "@/lib/inquiryClient";
-import { ownInquiryDetailHref, rememberChatReturn, takeChatReturn, safeChatReturn } from "@/lib/inquiryOwnCard";
+import { rememberChatReturn, takeChatReturn, safeChatReturn } from "@/lib/inquiryOwnCard";
 import { setThreadCache } from "@/lib/inquiryThreadCache";
 import { requestUnreadRefresh } from "@/lib/inquiryUnread";
 
@@ -104,13 +105,10 @@ function DraftChat({ input, userId }: { input: InquiryPairInput; userId: string 
     requestUnreadRefresh();
     router.replace(`/chat/${res.thread.threadId}`);
   };
-  const record = latest ? prepared?.ownRecord ?? null : null;
   return <div className="flex h-[calc(100dvh-0.5rem-env(safe-area-inset-top))] flex-col" data-testid="chat-draft">
     <PageHeader title={latest ? prepared?.counterpartName ?? "문의" : "문의"} backHref={`/${input.baseKind === "customer" ? "customers" : "properties"}/${encodeURIComponent(input.baseId)}`}
       right={<InquiryHeaderActions userId={userId} phone={latest ? prepared?.counterpartPhone ?? null : null}/>}/>
-    {prepared && <InquiryOwnMiniCard record={record} initiatorKind={input.baseKind} onOpen={record && !sending && !attempted.current ? () => {
-      rememberChatReturn(userId, getAuthEpoch(), path, draft, 0); router.push(ownInquiryDetailHref(record, path));
-    } : undefined}/>}
+    {prepared && latest ? <InquiryMatchCardsView cards={prepared.matchCards} /> : null}
     <div className="min-h-0 flex-1 overflow-y-auto py-6">
       {sending && attempted.current ? <div className="flex justify-end"><div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-[#3182F6]/70 px-3 py-2 text-sm text-white">
         {attempted.current.body}<span className="mt-0.5 flex justify-end text-[10px] text-blue-100">전송 중</span>
@@ -119,7 +117,7 @@ function DraftChat({ input, userId }: { input: InquiryPairInput; userId: string 
     <form className="shrink-0 border-t border-gray-100 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {error && <p role="alert" className="mb-1 text-xs font-semibold text-red-600">{error} 입력한 내용은 그대로 남아 있어요.</p>}
       <div className="flex items-end gap-2">
-        <textarea rows={1} disabled={sending} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="메시지 입력" placeholder={INQUIRY_PLACEHOLDER}
+        <textarea rows={1} readOnly={sending} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="메시지 입력" placeholder={INQUIRY_PLACEHOLDER}
           onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={(e) => { if (!composing.current && isChatSendEnter({ key:e.key,shiftKey:e.shiftKey,ctrlKey:e.ctrlKey,altKey:e.altKey,metaKey:e.metaKey,isComposing:e.nativeEvent.isComposing,keyCode:e.nativeEvent.keyCode })) { e.preventDefault(); if (!e.repeat) void send(); } }}
           className="max-h-28 min-h-[40px] min-w-0 flex-1 resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#3182F6]"/>
