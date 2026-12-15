@@ -40,8 +40,6 @@ function MiniCard({ side, onOpen }: { side: InquiryMatchSide; onOpen: () => void
   const label = matchLabel(side);
   const tags = matchTags(side);
   const facts = matchFacts(side);
-  // 고객은 입주 희망 조건, 매물은 옵션 유 요약을 한 줄에 더한다
-  if (side.kind === "customer" && side.item.moveInLabel) facts.push(`입주 ${side.item.moveInLabel}`);
   if (side.kind === "property") {
     const n = (side.item as PublicNetworkProperty).options.length;
     if (n > 0) facts.push(`옵션 유 ${n}`);
@@ -62,6 +60,12 @@ function MiniCard({ side, onOpen }: { side: InquiryMatchSide; onOpen: () => void
           <strong className="min-w-0 break-keep text-[14px] font-bold leading-tight text-gray-900 [overflow-wrap:anywhere] max-[325px]:text-[12px]">{matchRegionText(side) || "지역 미입력"}</strong>
           <b className="ml-auto text-[15px] font-extrabold tracking-[-0.045em] text-gray-900 max-[325px]:text-[13px]">{matchAmountText(side)}</b>
         </span>
+        {side.item.moveInLabel && (
+          <span className="flex items-baseline gap-1.5 text-xs leading-tight">
+            <span className="shrink-0 font-semibold text-[#515E70]">{side.kind === "customer" ? "입주 희망" : "입주 가능"}</span>
+            <strong className="break-keep text-gray-900">{side.item.moveInLabel}</strong>
+          </span>
+        )}
         {facts.length > 0 && <span className="break-keep text-[11.5px] font-semibold leading-tight text-[#515E70] max-[325px]:text-[11px]">{facts.join(" · ")}</span>}
         <span className="flex flex-wrap items-center gap-1">
           {tags.slice(0, 3).map((t) => (
