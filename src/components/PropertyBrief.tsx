@@ -26,7 +26,7 @@ import { Card } from "@/components/ui/Card";
 import { DetailDealBadge } from "@/components/DetailDealBadge";
 import { conditionToneClass } from "@/components/ListConditionBadges";
 import { PhoneLink, PhoneHandsetIcon } from "@/components/PhoneLink";
-import { DetailPhoneRow, detailContactAction, detailContactBox, detailContactLabel } from "@/components/DetailPhoneRow";
+import { DetailPhoneRow, detailContactBox, detailContactHint, detailContactLabel } from "@/components/DetailPhoneRow";
 import { AddressLink } from "@/components/AddressLink";
 import { toNaviAddress } from "@/lib/navi";
 import { PasswordReveal } from "@/components/PasswordReveal";
@@ -266,31 +266,33 @@ export function PropertyBrief({
         {compactContacts ? (
           <div className="space-y-3.5 pt-2.5">
             {naviAddress ? (
-              <AddressLink
-                address={property.address}
-                showIcon={false}
-                showAddressInPicker
-                className={detailContactBox}
-              >
-                <span className={detailContactLabel}>주소</span>
-                <span className="min-w-0 w-full px-7 text-center">
-                  <span
-                    data-testid="property-detail-address"
-                    className="block truncate text-[clamp(13px,4.1vw,16px)] font-extrabold leading-tight tracking-tight"
-                  >
-                    {naviAddress}
-                  </span>
-                  {placeLine ? (
+              <div>
+                <span className={detailContactHint}>주소를 누르면 네비(지도) 앱으로 이동</span>
+                <AddressLink
+                  address={property.address}
+                  showIcon={false}
+                  showAddressInPicker
+                  className={detailContactBox}
+                >
+                  <span className={detailContactLabel}>주소</span>
+                  <span className="min-w-0 w-full px-7 text-center">
                     <span
-                      data-testid="property-detail-place"
-                      className="block text-[12px] font-bold leading-tight text-gray-600 [overflow-wrap:anywhere]"
+                      data-testid="property-detail-address"
+                      className="block truncate text-[clamp(13px,4.1vw,16px)] font-extrabold leading-tight tracking-tight"
                     >
-                      {placeLine}
+                      {naviAddress}
                     </span>
-                  ) : null}
-                </span>
-                <span className={detailContactAction}>길안내</span>
-              </AddressLink>
+                    {placeLine ? (
+                      <span
+                        data-testid="property-detail-place"
+                        className="block text-[12px] font-bold leading-tight text-gray-600 [overflow-wrap:anywhere]"
+                      >
+                        {placeLine}
+                      </span>
+                    ) : null}
+                  </span>
+                </AddressLink>
+              </div>
             ) : (
               <div className="relative flex min-h-[48px] flex-col items-center justify-center rounded-xl border border-gray-200 bg-white px-3 pb-1.5 pt-2.5 text-center">
                 <span className={detailContactLabel}>주소</span>
@@ -307,14 +309,15 @@ export function PropertyBrief({
                 role={partnerLabel}
                 dong={property.partnerAgency?.dong?.trim()}
                 phone={property.partnerAgency?.phone}
+                outerHint
               />
             ) : showPrivatePhoneSection ? (
               <>
                 {property.tenantPhone ? (
-                  <DetailPhoneRow role="임차인" phone={property.tenantPhone} />
+                  <DetailPhoneRow role="임차인" phone={property.tenantPhone} outerHint />
                 ) : null}
                 {property.landlordPhone ? (
-                  <DetailPhoneRow role="임대인" phone={property.landlordPhone} />
+                  <DetailPhoneRow role="임대인" phone={property.landlordPhone} outerHint />
                 ) : null}
               </>
             ) : null}

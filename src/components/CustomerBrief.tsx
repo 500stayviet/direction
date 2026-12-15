@@ -232,7 +232,7 @@ export function CustomerBrief({
             </p>
           </div>
           <div className="pt-2.5">
-            <DetailPhoneRow role="고객 전화" phone={customer.phone?.trim()} />
+            <DetailPhoneRow role="고객 전화" phone={customer.phone?.trim()} outerHint />
           </div>
 
           <div className="space-y-1.5" data-testid="customer-brief-meta">

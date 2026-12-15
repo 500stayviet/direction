@@ -10,16 +10,22 @@ export const detailContactLabel =
 /** 누르면 일어나는 동작 문구 — 본문은 좌우 px-7 로 비워 가운데 정렬을 유지한다 */
 export const detailContactAction =
   "absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold leading-none";
+/** 버튼 바깥 오른쪽 위 안내 — 아래 여백은 윗선에 걸친 이름표와 겹치지 않는 높이 */
+export const detailContactHint =
+  "mb-3 block text-right text-[11px] font-semibold leading-tight text-orange-600";
 
 /** 고객·매물 상세 전용 — 왼쪽 윗선에 역할 이름표, 가운데에 전화번호 */
 export function DetailPhoneRow({
   role,
   dong,
   phone,
+  outerHint = false,
 }: {
   role: string;
   dong?: string;
   phone?: string;
+  /** 버튼 안 «전화» 대신 바깥 오른쪽 위에 안내 문구 표시 */
+  outerHint?: boolean;
 }) {
   const content = (
     <>
@@ -36,10 +42,10 @@ export function DetailPhoneRow({
         )}
         {dong ? <span className="text-[11px] font-bold text-gray-500">{dong}</span> : null}
       </span>
-      {phone ? <span className={detailContactAction}>전화</span> : null}
+      {phone && !outerHint ? <span className={detailContactAction}>전화</span> : null}
     </>
   );
-  return phone ? (
+  const link = phone ? (
     <PhoneLink
       phone={phone}
       showIcon={false}
@@ -47,6 +53,17 @@ export function DetailPhoneRow({
     >
       {content}
     </PhoneLink>
+  ) : null;
+  if (link && outerHint) {
+    return (
+      <div>
+        <span className={detailContactHint}>번호를 누르면 전화앱으로 이동</span>
+        {link}
+      </div>
+    );
+  }
+  return link ? (
+    link
   ) : (
     <div className="relative flex min-h-[48px] w-full items-center justify-center rounded-xl border border-gray-200 bg-white px-2 pb-1.5 pt-2.5">
       {content}
