@@ -25,6 +25,9 @@ test("날짜별 대화 입력은 시간이 확정되기 전에 후속 입력을 
  // 시간만 확정되고 제목이 비었으면 업무명만 묻고 예시는 은행 업무.
  const otherTimed=collectFixedDateAnswer(other,emptyAgendaConversation(),"오후 세 시",fixed);
  assert.equal(otherTimed.draft.time,"15:00");assert.equal(otherTimed.draft.title,"");
+ // 종료시간은 질문·초안 어디에도 없다.
+ assert.equal("endTime" in otherTimed.draft,false);
+ assert.doesNotMatch(conversationQuestion({...visit,date:fixed,time:"15:00",guestName:"김민수"},emptyAgendaConversation()),/종료/);
  const otherQuestion=fixedDateConversationQuestion(otherTimed.draft,otherTimed.session,fixed);
  assert.equal(otherQuestion,"업무명을 말씀해 주세요.");assert.equal(agendaQuestionExample(otherQuestion),"은행 업무");
 });

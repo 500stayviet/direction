@@ -16,7 +16,6 @@ export function requiredConversationFields(d:AgendaDraft):AgendaMissingField[]{
  if(d.kind==="other"&&!d.title.trim())fields.push("title");
  if(!validDate(d.date))fields.push("date");
  if(!validTime(d.time))fields.push("time");
- if(d.endTime&&(!validTime(d.endTime)||d.endTime<=d.time))fields.push("endTime");
  const customer=!!(d.customerId||d.guestName.trim()),address=!!(d.location.trim()||d.propertyIds.length);
  if(d.kind==="visit"&&!customer)fields.push("customer");
  if(d.kind==="outing"&&!address)fields.push("address");
@@ -37,7 +36,6 @@ export function conversationQuestion(d:AgendaDraft,s:AgendaConversation):string{
  switch(f){
   case "date":return !d.time&&!s.pending.some(p=>p.field==="time")?"날짜와 시간을 말씀해 주세요.":"날짜를 말씀해 주세요.";
   case "time":return "시간을 오전 또는 오후로 말씀해 주세요.";
-  case "endTime":return "종료시간은 시작시간 이후로 말씀해 주세요.";
   case "customer":return "방문할 고객명을 말씀해 주세요.";
   case "subject":return "고객명 또는 물건지 주소를 말씀해 주세요.";
   case "address":return "임장할 주소를 말씀해 주세요.";
@@ -121,7 +119,6 @@ export function collectAgendaAnswer(d:AgendaDraft,s:AgendaConversation,raw:strin
   const notes=skip.test(text)?d.notes:[d.notes,text].filter(Boolean).join("\n");
   return {draft:{...d,notes},session:{...s,notesAnswered:true}};
  }
- if(field==="endTime"){const time=parseAgendaText(text).time;if(skip.test(text)||time&&time>d.time)return {draft:{...d,endTime:time??""},session:s};return {draft:d,session:s};}
  if(skip.test(text)||filler.test(text))return {draft:d,session:s};
  // 확인 후 명시적으로 수정하는 항목만 교체한다. 명확하지 않으면 원문을 정리하거나 다시 묻는다.
  const noteCorrection=field===null?text.match(/^(?:메모|내용)(?:를|는|은)?\s+(.+)$/):null;
@@ -175,7 +172,7 @@ export function fixedDateConversationQuestion(d:AgendaDraft,s:AgendaConversation
  if(d.kind==="other"&&!d.title.trim())return "업무명을 말씀해 주세요.";
  return conversationQuestion({...d,date:fixedDate},s);
 }
-const LABEL:Record<ConversationField,string>={title:"업무명",date:"날짜",time:"시간",endTime:"종료시간",customer:"고객명",subject:"고객명 또는 주소",address:"주소",joint:"공동중개",jointName:"부동산 상호",notes:"내용",extra:"추가 내용"};
+const LABEL:Record<ConversationField,string>={title:"업무명",date:"날짜",time:"시간",customer:"고객명",subject:"고객명 또는 주소",address:"주소",joint:"공동중개",jointName:"부동산 상호",notes:"내용",extra:"추가 내용"};
 /** 미확정 원문만 모아서 보낸다. 제한 초과 시 자르지 않고 직접입력한다. */
 export function agendaBatchText(s:AgendaConversation):string|null{
  const text=s.pending.map(p=>LABEL[p.field]+": "+p.text).join("\n");
@@ -187,10 +184,9 @@ export function agendaPendingNotes(d:AgendaDraft,s:AgendaConversation):AgendaDra
 /** 로컬 명시값 우선. AI가 아무 내용도 정리하지 못하면 원문을 메모에 보존. */
 export function mergeAgendaBatch(d:AgendaDraft,s:AgendaConversation,raw:unknown):{draft:AgendaDraft;session:AgendaConversation}{
  const ai=sanitizeAgendaPatch(raw);
- const next:AgendaDraft={...d,date:d.date||ai.date||"",time:d.time||ai.time||"",endTime:d.endTime||ai.endTime||"",guestName:d.customerId?"":d.guestName||(agendaHasCustomer(d.kind)?ai.guestName:"")||"",location:d.location||(d.kind!=="other"?ai.location:"")||"",jointBrokerage:agendaHasJointBrokerage(d.kind)?s.jointAnswered?d.jointBrokerage:ai.jointBrokerage??d.jointBrokerage:undefined,notes:[d.notes,ai.notes].filter(Boolean).join("\n")};
- if(next.endTime&&next.time&&next.endTime<=next.time&&!d.endTime)next.endTime="";
+ const next:AgendaDraft={...d,date:d.date||ai.date||"",time:d.time||ai.time||"",guestName:d.customerId?"":d.guestName||(agendaHasCustomer(d.kind)?ai.guestName:"")||"",location:d.location||(d.kind!=="other"?ai.location:"")||"",jointBrokerage:agendaHasJointBrokerage(d.kind)?s.jointAnswered?d.jointBrokerage:ai.jointBrokerage??d.jointBrokerage:undefined,notes:[d.notes,ai.notes].filter(Boolean).join("\n")};
  if(!next.jointBrokerage)next.jointBrokerageName=undefined;
- const changed=next.date!==d.date||next.time!==d.time||next.endTime!==d.endTime||next.guestName!==d.guestName||next.location!==d.location||next.jointBrokerage!==d.jointBrokerage||next.notes!==d.notes;
+ const changed=next.date!==d.date||next.time!==d.time||next.guestName!==d.guestName||next.location!==d.location||next.jointBrokerage!==d.jointBrokerage||next.notes!==d.notes;
  const missing=requiredConversationFields(next);
  const unresolved=s.pending.filter(p=>missing.includes(p.field as AgendaMissingField));
  const draft=!changed?agendaPendingNotes(next,s):unresolved.length?agendaPendingNotes(next,{...s,pending:unresolved}):next;

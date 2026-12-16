@@ -16,8 +16,8 @@ export const scheduleDate = (now = new Date()) => new Date(now.getTime()+9*36000
 export const addAgendaDays = (date:string,days:number) => new Date(new Date(date+"T00:00:00Z").getTime()+days*86400000).toISOString().slice(0,10);
 export const validDate = (v:string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v+"T00:00:00Z")) && new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 export const validTime = (v:string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
-export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; endTime:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string};
-export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",endTime:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined});
+export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string};
+export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined});
 export const agendaHasCustomer = (kind:ScheduleKind) => ["visit","contract","balance","moveIn"].includes(kind);
 export const agendaHasAddress = (kind:ScheduleKind) => ["contract","balance","moveIn","outing"].includes(kind);
 export const agendaHasJointBrokerage = (kind:ScheduleKind) => kind==="contract"||kind==="balance";
@@ -27,12 +27,11 @@ export function cleanJointBrokerageName(value:unknown):string {
 export function agendaJointBrokerageLabel(item:{jointBrokerage?:boolean;jointBrokerageName?:string}):string{
  return item.jointBrokerage?["공동중개",cleanJointBrokerageName(item.jointBrokerageName)].filter(Boolean).join(" · "):"";
 }
-export type AgendaMissingField="date"|"time"|"customer"|"subject"|"address"|"title"|"endTime";
+export type AgendaMissingField="date"|"time"|"customer"|"subject"|"address"|"title";
 export function agendaMissingField(d:AgendaDraft, requireDetails=true):AgendaMissingField|null {
   if(d.kind==="other"&&!d.title.trim())return "title";
   if(!validDate(d.date))return "date";
   if(!validTime(d.time))return "time";
-  if(d.endTime&&(!validTime(d.endTime)||d.endTime<=d.time))return "endTime";
   if(!requireDetails)return null;
   const customer=Boolean(d.customerId||d.guestName.trim());
   const address=Boolean(d.location.trim()||d.propertyIds.length);
@@ -41,7 +40,7 @@ export function agendaMissingField(d:AgendaDraft, requireDetails=true):AgendaMis
   if(agendaHasAddress(d.kind)&&d.kind!=="outing"&&!customer&&!address)return "subject";
   return null;
 }
-const ISSUE:Record<AgendaMissingField,string>={title:"일정명을 입력해 주세요.",date:"날짜를 입력해 주세요.",time:"시간을 입력해 주세요.",endTime:"종료시간은 시작시간 이후로 선택해 주세요.",customer:"고객명을 입력해 주세요.",address:"매물 주소를 입력해 주세요.",subject:"고객명 또는 매물 주소를 입력해 주세요."};
+const ISSUE:Record<AgendaMissingField,string>={title:"일정명을 입력해 주세요.",date:"날짜를 입력해 주세요.",time:"시간을 입력해 주세요.",customer:"고객명을 입력해 주세요.",address:"매물 주소를 입력해 주세요.",subject:"고객명 또는 매물 주소를 입력해 주세요."};
 export function agendaIssue(d:AgendaDraft,requireDetails=true):string|null {
   const missing=agendaMissingField(d,requireDetails);
   return missing?ISSUE[missing]:null;
@@ -107,13 +106,9 @@ export function parseJointBrokerage(text:string):boolean|undefined {
 export function looksLikeAgendaAddress(text:string) {
  return /(?:[가-힣]{1,15}(?:동|읍|면|리|로|길|구|역)|아파트|빌라|오피스텔|\d+-\d+|\d+호)(?:\s|$|[\d,·])/.test(text.trim())||/아파트|빌라|오피스텔/.test(text);
 }
-export function agendaConflicts(items:readonly Schedule[],d:Pick<AgendaDraft,"date"|"time"|"endTime">, exclude?:string) {
+export function agendaConflicts(items:readonly Schedule[],d:Pick<AgendaDraft,"date"|"time">, exclude?:string) {
   if(!validDate(d.date)||!validTime(d.time))return [];
-  return items.filter(s=>s.id!==exclude&&!isScheduleEnded(s)&&s.visitDate===d.date&&validTime(s.visitTime??"")&&(
-    s.visitTime===d.time || (Boolean(s.endTime&&s.endTime>d.time)&&Boolean(d.endTime&&d.endTime>(s.visitTime??""))) ||
-    (Boolean(s.endTime&&s.visitTime!<d.time&&d.time<s.endTime)) ||
-    (Boolean(d.endTime&&d.time<s.visitTime!&&s.visitTime!<d.endTime))
-  ));
+  return items.filter(s=>s.id!==exclude&&!isScheduleEnded(s)&&s.visitDate===d.date&&validTime(s.visitTime??"")&&s.visitTime===d.time);
 }
 export function agendaSections(items:readonly Schedule[],today:string, now=new Date()) {
   const end=addAgendaDays(today,6);
@@ -228,7 +223,6 @@ export function sanitizeAgendaPatch(raw:unknown):Partial<AgendaDraft> {
   const p=raw as Record<string,unknown>, out:Partial<AgendaDraft>={};
   if(typeof p.date==="string"&&validDate(p.date))out.date=p.date;
   if(typeof p.time==="string"&&validTime(p.time))out.time=p.time;
-  if(typeof p.endTime==="string"&&validTime(p.endTime))out.endTime=p.endTime;
   for(const k of ["guestName","location","notes"] as const) if(typeof p[k]==="string")out[k]=p[k].trim().slice(0,k==="notes"?300:100);
   if(typeof p.jointBrokerage==="boolean")out.jointBrokerage=p.jointBrokerage;
   return out;

@@ -20,12 +20,12 @@ export function useLegacyScheduleConflict(customers:readonly Customer[],onChange
    const result=await loadSchedulesList();
    if(!mounted.current)return false;
    if(!result.ok)throw Error("중복 일정을 확인하지 못했습니다. 다시 시도해 주세요.");
-   const items=agendaConflicts(result.items,{date:schedule.visitDate??"",time:schedule.visitTime??"",endTime:schedule.endTime??""},exclude);
+   const items=agendaConflicts(result.items,{date:schedule.visitDate??"",time:schedule.visitTime??""},exclude);
    if(!items.length)return true;
    return await new Promise<boolean>(done=>{resolve.current=done;setWarning({schedule,items});});
   }finally{pending.current=false;}
  };
  const decide=(allow:boolean)=>{resolve.current?.(allow);resolve.current=null;setWarning(null);if(!allow)onChangeTime();};
- const modal=<Modal open={!!warning} onClose={()=>decide(false)} dense position="center" className="!max-w-[340px]"><h2 className="text-[14px] font-bold text-orange-600">중복 일정이 있습니다.</h2><div className="text-[12px] leading-tight mt-0.5"><p>{warning?.schedule.visitDate} {warning?.schedule.visitTime}</p>{warning?.items.map(s=><p key={s.id}>• {agendaLabel(s,customers.find(c=>c.id===s.customerId)?.name)} {s.visitTime}{s.endTime?"~"+s.endTime:""}</p>)}</div><p className="text-[13px] mt-1">기존 일정과 합칠까요?</p><div className="grid grid-cols-2 gap-1 mt-2"><Button variant="secondary" onClick={()=>decide(false)}>시간 변경</Button><Button onClick={()=>decide(true)}>합치기</Button></div></Modal>;
+ const modal=<Modal open={!!warning} onClose={()=>decide(false)} dense position="center" className="!max-w-[340px]"><h2 className="text-[14px] font-bold text-orange-600">중복 일정이 있습니다.</h2><div className="text-[12px] leading-tight mt-0.5"><p>{warning?.schedule.visitDate} {warning?.schedule.visitTime}</p>{warning?.items.map(s=><p key={s.id}>• {agendaLabel(s,customers.find(c=>c.id===s.customerId)?.name)} {s.visitTime}</p>)}</div><p className="text-[13px] mt-1">기존 일정과 합칠까요?</p><div className="grid grid-cols-2 gap-1 mt-2"><Button variant="secondary" onClick={()=>decide(false)}>시간 변경</Button><Button onClick={()=>decide(true)}>합치기</Button></div></Modal>;
  return {confirm,modal};
 }

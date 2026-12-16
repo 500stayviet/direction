@@ -45,12 +45,17 @@ test("KST 7일 및 완료·지난 일정 분리",()=>{
  assert.deepEqual(result.past.map(x=>x.id),["past"]);
  assert.deepEqual(result.completed.map(x=>x.id),["done"]);
 });
-test("동시간 합치기 및 시간대 겹침, 완료 제외",()=>{
+test("동시간 합치기는 시작시간만 비교하고 기존 종료시간·완료 일정은 무시",()=>{
  const rows=[s("a"),s("b","2026-12-13","09:00"),s("c","2026-12-13","09:30",{endTime:"10:30"}),s("d","2026-12-13","09:00",{visitCompleted:true})];
  assert.deepEqual(groupAgenda(rows.slice(0,3)).map(g=>g.map(x=>x.id)),[["a","b"],["c"]]);
- assert.deepEqual(agendaConflicts(rows,{date:"2026-12-13",time:"09:00",endTime:"10:00"}).map(x=>x.id),["a","b","c"]);
- assert.equal(agendaConflicts(rows,{date:"2026-12-13",time:"10:30",endTime:"11:00"}).length,0);
- assert.equal(agendaConflicts(rows,{date:"2026-12-13",time:"09:00",endTime:""},"a").length,1);
+ assert.deepEqual(agendaConflicts(rows,{date:"2026-12-13",time:"09:00"}).map(x=>x.id),["a","b"]);
+ assert.equal(agendaConflicts(rows,{date:"2026-12-13",time:"10:00"}).length,0);
+ assert.deepEqual(agendaConflicts(rows,{date:"2026-12-13",time:"09:30"}).map(x=>x.id),["c"]);
+ assert.equal(agendaConflicts(rows,{date:"2026-12-13",time:"09:00"},"a").length,1);
+});
+test("초안과 패치에 종료시간이 없다",()=>{
+ assert.equal("endTime" in emptyAgenda("visit","2026-12-13"),false);
+ assert.equal("endTime" in sanitizeAgendaPatch({time:"09:00",endTime:"10:00"}),false);
 });
 test("오전 9시, 계정별 닫기 및 하루 안 보기",()=>{
  assert.equal(shouldShowDailyAgenda(new Date("2026-12-12T23:59:00Z"),null,null,[s("a")]),false);

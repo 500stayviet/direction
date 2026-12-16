@@ -30,7 +30,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
   <PageHeader title="일정 상세" titlePlacement="below" backHref="/navi" right={<button onClick={()=>setEditing(true)} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
   <div className="rounded-xl border bg-white p-3 space-y-2 text-[13px]">
    <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-[16px]">{agendaLabel(item,customers.find(c=>c.id===item.customerId)?.name)}</h2>{item.workspaceId?<TeamShareChip shared={!!item.workspaceShared} locked={foreign} done={!!item.visitCompleted} disabled={busy} tone="quiet" onToggle={()=>void run(async()=>{const updated=await setScheduleWorkspaceShared(item.id,!item.workspaceShared);if(updated)setItem(updated);})}/>:null}</div>
-   <p className="font-semibold">{item.visitDate} {item.visitTime}{item.endTime?" ~ "+item.endTime:""}</p>
+   <p className="font-semibold">{item.visitDate} {item.visitTime}</p>
    {item.visitCompleted?<p className="text-slate-500">완료된 일정</p>:null}
    {customer?.phone?<PhoneLink phone={customer.phone}/>:null}
    {agendaJointBrokerageLabel(item)?<p className="text-[#0E7490] break-words">{agendaJointBrokerageLabel(item)}</p>:null}

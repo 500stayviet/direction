@@ -120,6 +120,9 @@ test("일반 신규 방문 일정은 시간 선택 전 매물 스케줄 만들�
   await expect(page.getByText("시간을 먼저 선택해 주세요.")).toBeVisible();
   await expect(page.getByRole("heading",{name:"매물리스트"})).toHaveCount(0);
   await page.getByLabel("고객명",{exact:true}).fill("순서 고객");
+  await expect(page.getByText("종료시간")).toHaveCount(0);
+  await page.getByRole("button",{name:"추가 옵션"}).click();
+  await expect(page.getByText("종료시간")).toHaveCount(0);
  }finally{await purgeE2eUser(userId);}
 });
 

@@ -2886,3 +2886,20 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - 격리 Chromium 390×844, 날짜 고정 기타일정의 대화 문자입력 확인 단계에서 저장 하단 571px이 컨트롤 상단 553px 아래로 일부 가려짐. src/components/ScheduleAgendaComposer.tsx의 bottom 자동 스크롤 여백(264px)을 하단 도구 높이와 안전 여백에 맞춰 최소 320px로 보완하고 키보드가 열릴 때도 반영. 다른 UI·동작 유지. Codex가 저장 버튼 위치와 저장 결과 재검증.
 - 검증 기록. 빌드 동시 실행 중 기존 notificationBadgeSync.test.ts의 20ms 대기 검사 한 번 실패. 단독 43개 및 전체 1,883개 통과. 무관한 알림 파일 변경 없음.
 - U9 및 보완 1~4 완료. Codex가 320~430px 격리 브라우저, 대화·직접 입력, 시간 취소와 변경, 고정일 저장, 3일 표시, 단위·lint·빌드를 확인했다. docs/WORK_REPORTS/2026-12-16-agenda-day-plus.md 참조.
+
+## U10 일정 시작시간만 사용
+### ① 개요
+- 등록·수정·안내에서 종료시간을 제거하고 시작시간만 필수로 둔다.
+- 같은 날짜·시작시각의 미종료 일정만 중복으로 판단한다.
+### ② 대상 및 ③ 변경 순서
+1. src/lib/scheduleAgenda.ts 및 src/lib/agendaConversation.ts에서 초안·검증·대화·패치 처리의 endTime 제거. agendaConflicts는 자기 자신·완료 제외 및 날짜와 유효한 시작시간 일치만 검사.
+2. src/components/ScheduleAgendaComposer.tsx에서 종료시간 입력·요약·초안·저장 제거. 기존 일정 수정은 기존 객체의 endTime 보존. 남은 옵션이 없는 경우 빈 추가 옵션 버튼 숨김. src/components/LegacyScheduleConflict.tsx에서도 중복 호출 및 표시 정리.
+3. src/app/navi/page.tsx, src/components/DailyAgendaPrompt.tsx, src/components/ScheduleAgendaDetail.tsx에서 종료시간 표시 제거, 시간 아래 빈 공간 최소화. src/lib/scheduleAgenda.test.ts, src/lib/agendaConversation.test.ts 및 e2e/schedule-agenda.spec.ts에 기존 종료시간 무시·동일 시작시간·입력란 제거 회귀 검사.
+### ④ 주의
+- src/lib/types.ts의 Schedule.endTime과 DB 기존 값 보존. 매물별 도착시간·동선·수동 종료·기존 완료 판정·U9 시간 필수 정책 보존. 운영 DB, 환경, 무관 파일 수정 금지.
+### ⑤ 검수
+- 구현과 테스트 작성만 Claude가 수행. Codex가 단위·lint·빌드·격리 브라우저 검수 후 보고서와 U10만 main 커밋·푸시한다.
+
+### U10-1 검수 보완
+- src/lib/scheduleAgenda.test.ts에서 기존 3행이 이미 가져오는 emptyAgenda와 sanitizeAgendaPatch가 4행에 중복 선언됐다. 중복 import 한 줄만 제거하고 Codex가 타입·단위 검사를 한다.
+- U10 검수 완료. 단위 1,884개 및 빌드 통과, lint 오류 0개. 격리 Chromium에서 기존 데이터 보존, 시작시간 중복·입력 및 표시 확인. docs/WORK_REPORTS/2026-12-16-agenda-start-only.md 참조.
