@@ -6,15 +6,23 @@ import {
   THREAD_CACHE_MAX_MESSAGES,
   THREAD_CACHE_MAX_ROOMS,
   clearThreadCache,
+  MATCH_SUMMARY_TTL_MS,
+  clearMatchSummaries,
+  forgetMatchSummary,
   getThreadCache,
   joinLatest,
   warmThread,
+  peekMatchSummary,
+  peekScrollAnchor,
   peekThreadCache,
+  rememberMatchSummary,
+  rememberScrollAnchor,
   removeThreadCache,
   setThreadCache,
+  takeScrollAnchor,
 } from "./inquiryThreadCache";
 import { removeThreadFromListCache } from "./inquiryListCache";
-import { mergeMessages, reconcileLatest, type InquiryMessage, type InquiryThread } from "./inquiryClient";
+import { mergeMessages, reconcileLatest, scrollTopToKeepAnchor, type InquiryMessage, type InquiryThread } from "./inquiryClient";
 
 const NOW = Date.parse("2026-06-01T00:00:00.000Z");
 const thread = (id = "t1"): InquiryThread => ({
@@ -353,5 +361,101 @@ describe("채팅방 페이지 계약", () => {
   it("메모리 전용 — 브라우저 저장소를 쓰지 않는다", () => {
     const mod = readFileSync("src/lib/inquiryThreadCache.ts", "utf8");
     assert.doesNotMatch(mod, /localStorage|sessionStorage|document\.cookie|serviceWorker/);
+  });
+  it("재입장·사전 준비 계약 — 문구와 요약·위치 연결(소스 계약)", () => {
+    assert.match(src, /label="대화 내용을 불러오는 중입니다\."/);
+    assert.match(src, /rememberMatchSummary\(/);
+    assert.match(src, /forgetMatchSummary\(threadId\)/);
+    assert.match(src, /takeScrollAnchor\(/);
+    assert.match(src, /rememberScrollAnchor\(/);
+    assert.match(src, /data-msg-id=\{m\.id\}/);
+    const cards = readFileSync("src/components/InquiryMatchCards.tsx", "utf8");
+    assert.match(cards, /매칭 정보를 불러오는 중입니다\./);
+    assert.match(cards, /isListCacheFresh\(userId, now, MATCH_SUMMARY_TTL_MS, epoch\)/); // 목록은 최대 5분(무효화·세대 불일치 제외)
+    assert.match(cards, /data-testid="inquiry-match-pending-label"/);
+    assert.doesNotMatch(cards, /sr-only" role="status" data-testid="inquiry-match-pending-label"/); // 화면에 보이는 안내
+    // 요약 저장은 matchCards 변화에만 반응 — 읽음·메시지 변화로 5분 시각이 연장되지 않는다
+    assert.match(src, /\[userId, unconfirmedView, status, latestOk, hasThread, threadId, summaryCards\]/);
+    assert.match(src, /const hasThread = !!thread;/);
+    assert.doesNotMatch(src, /eslint-disable-next-line react-hooks\/exhaustive-deps -- thread 전체/);
+    assert.equal((src.match(/rememberMatchSummary\(\{/g) ?? []).length, 1);
+    assert.doesNotMatch(readFileSync("src/lib/inquiryClient.ts", "utf8"), /rememberMatchSummary\(/); // 사전 준비 저장은 warmThread 검사 뒤
+    assert.equal(readFileSync("src/app/chat/loading.tsx", "utf8").includes("채팅을 불러오는 중입니다."), true);
+    assert.equal(readFileSync("src/app/chat/page.tsx", "utf8").includes('label="채팅 목록을 불러오는 중입니다."'), true);
+  });
+});
+
+describe("매칭 요약·읽던 위치 메모리(8-재입장)", () => {
+  beforeEach(() => clearThreadCache());
+  const lines = [{ owner: "mine" as const, label: "내 고객", dealType: "월세", amount: "1000/50", region: "강남구" }];
+
+  it("같은 계정·세대의 짧은 요약만 돌려주고 다른 계정·세대·만료는 null", () => {
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t1", lines, NOW);
+    assert.deepEqual(peekMatchSummary("u1", 1, "t1", NOW + 1000), lines);
+    assert.equal(peekMatchSummary("u2", 1, "t1", NOW + 1000), null);
+    assert.equal(peekMatchSummary("u1", 2, "t1", NOW + 1000), null);
+    assert.equal(peekMatchSummary(null, 1, "t1", NOW + 1000), null);
+    assert.equal(peekMatchSummary("u1", 1, "t1", NOW + MATCH_SUMMARY_TTL_MS), null);
+    assert.equal(peekMatchSummary("u1", 1, "t1", NOW - 1), null);
+  });
+
+  it("철회(null)·방 제거·전체 정리·계정 정리에서 요약을 지운다", () => {
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t1", lines, NOW);
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t1", null, NOW);
+    assert.equal(peekMatchSummary("u1", 1, "t1", NOW), null);
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t1", lines, NOW);
+    forgetMatchSummary("t1");
+    assert.equal(peekMatchSummary("u1", 1, "t1", NOW), null);
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t1", lines, NOW);
+    removeThreadCache("t1");
+    assert.equal(peekMatchSummary("u1", 1, "t1", NOW), null);
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t1", lines, NOW);
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t2", lines, NOW);
+    clearMatchSummaries();
+    assert.equal(peekMatchSummary("u1", 1, "t2", NOW), null);
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t1", lines, NOW);
+    clearThreadCache();
+    assert.equal(peekMatchSummary("u1", 1, "t1", NOW), null);
+  });
+
+  it("요약 복사본을 돌려줘 호출자가 바꿔도 저장분이 변하지 않는다", () => {
+    rememberMatchSummary({ userId: "u1", epoch: 1 }, "t1", lines, NOW);
+    peekMatchSummary("u1", 1, "t1", NOW)![0].amount = "변조";
+    assert.equal(peekMatchSummary("u1", 1, "t1", NOW)![0].amount, "1000/50");
+  });
+
+  it("읽던 위치는 같은 계정·세대에서 한 번만 꺼내고 하단(null)이면 지운다", () => {
+    const owner = { userId: "u1", epoch: 1 };
+    rememberScrollAnchor(owner, "t1", { messageId: "m1", offset: 24 }, NOW);
+    assert.deepEqual(peekScrollAnchor("u1", 1, "t1", NOW + 1), { messageId: "m1", offset: 24 });
+    assert.equal(peekScrollAnchor("u1", 1, "t1", NOW + 1) !== null, true); // peek 은 소비하지 않는다
+    assert.deepEqual(takeScrollAnchor("u1", 1, "t1", NOW + 1), { messageId: "m1", offset: 24 });
+    assert.equal(takeScrollAnchor("u1", 1, "t1", NOW + 1), null);
+    rememberScrollAnchor(owner, "t1", { messageId: "m1", offset: 24 }, NOW);
+    rememberScrollAnchor(owner, "t1", null, NOW);
+    assert.equal(peekScrollAnchor("u1", 1, "t1", NOW), null);
+  });
+
+  it("다른 계정·세대·유휴 만료·방 제거·잘못된 값은 위치를 복원하지 않는다", () => {
+    const owner = { userId: "u1", epoch: 1 };
+    rememberScrollAnchor(owner, "t1", { messageId: "m1", offset: 5 }, NOW);
+    assert.equal(peekScrollAnchor("u2", 1, "t1", NOW), null);
+    assert.equal(peekScrollAnchor("u1", 2, "t1", NOW), null);
+    assert.equal(peekScrollAnchor("u1", 1, "t1", NOW + THREAD_CACHE_IDLE_MS), null);
+    removeThreadCache("t1");
+    assert.equal(peekScrollAnchor("u1", 1, "t1", NOW), null);
+    rememberScrollAnchor(owner, "t1", { messageId: "", offset: 5 }, NOW);
+    rememberScrollAnchor(owner, "t2", { messageId: "m", offset: Number.NaN }, NOW);
+    assert.equal(peekScrollAnchor("u1", 1, "t1", NOW), null);
+    assert.equal(peekScrollAnchor("u1", 1, "t2", NOW), null);
+    rememberScrollAnchor(owner, "t3", { messageId: "m", offset: 1 }, NOW);
+    clearThreadCache();
+    assert.equal(peekScrollAnchor("u1", 1, "t3", NOW), null);
+  });
+
+  it("위쪽이 갱신돼도 기준 메시지가 같은 자리에 남는 scrollTop", () => {
+    // 기준 메시지가 영역 위에서 24px 에 있어야 하는데 위쪽에 120px 가 붙어 144px 가 된 경우 → 120px 내린다
+    assert.equal(scrollTopToKeepAnchor(300, 144 + 10, 10, 24), 420);
+    assert.equal(scrollTopToKeepAnchor(300, 34, 10, 24), 300); // 변화 없음
   });
 });

@@ -6,6 +6,7 @@
 // 순환 import 방지 — inquiryClient 는 값으로 가져오지 않는다(타입만). reconcileLatest 는 inquiryClient 에 둔다.
 import { clearChatReturn } from "@/lib/inquiryOwnCard";
 import type { ApiResult, InquiryMessage, InquiryThread, MessagePage } from "@/lib/inquiryClient";
+import type { MatchSummaryLine } from "@/lib/inquiryMatchCards";
 
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -156,13 +157,125 @@ export function setThreadCache(
   }
 }
 
+/** 재입장 첫 대기 중 비활성으로만 보여 주는 매칭 요약 보관 시간 */
+export const MATCH_SUMMARY_TTL_MS = 5 * 60 * 1000;
+const MATCH_SUMMARY_MAX = 20;
+/** lines 가 null 이면 "그 시각에 철회·보강 실패를 확인함" — 더 오래된 목록 요약이 되살아나지 않게 막는 표식 */
+type SummaryEntry = { userId: string; epoch: number; lines: MatchSummaryLine[] | null; at: number };
+const summaries = new Map<string, SummaryEntry>();
+/** clearMatchSummaries 마다 증가 — 그 전에 시작한 사전 준비의 늦은 요약 저장을 막는다 */
+let summaryGeneration = 0;
+
+/**
+ * 최신 확인이 끝난 방의 공개 매칭 요약(거래종류·금액·지역)만 짧게 기억한다 — 이름·주소·전화·메시지는 넣지 않는다.
+ * lines 가 null/빈 배열이면(철회·보강 실패) 기존 요약을 지우고 철회 확인 시각만 같은 TTL로 남긴다.
+ * 브라우저 저장소에는 쓰지 않는다.
+ */
+export function rememberMatchSummary(
+  owner: { userId: string; epoch: number }, threadId: string, lines: MatchSummaryLine[] | null, now: number = Date.now()
+) {
+  summaries.delete(threadId);
+  const kept = lines && lines.length > 0 ? lines.map((l) => ({ ...l })) : null;
+  summaries.set(threadId, { userId: owner.userId, epoch: owner.epoch, lines: kept, at: now });
+  while (summaries.size > MATCH_SUMMARY_MAX) {
+    const oldest = summaries.keys().next().value;
+    if (oldest === undefined) break;
+    summaries.delete(oldest);
+  }
+}
+
+/** 같은 계정·인증 세대의 짧은 요약만 읽기 전용으로 돌려준다(다르거나 오래되면 null) */
+export function peekMatchSummary(
+  userId: string | null | undefined, epoch: number, threadId: string, now: number = Date.now()
+): MatchSummaryLine[] | null {
+  return peekMatchSummaryAt(userId, epoch, threadId, now)?.lines ?? null;
+}
+
+/** 요약과 확인 시각 — 목록 쪽 요약과 최신 여부를 비교할 때 쓴다 */
+export function peekMatchSummaryAt(
+  userId: string | null | undefined, epoch: number, threadId: string, now: number = Date.now()
+): { lines: MatchSummaryLine[] | null; at: number } | null {
+  const e = summaries.get(threadId);
+  if (!userId || !e || e.userId !== userId || e.epoch !== epoch) return null;
+  if (now - e.at < 0 || now - e.at >= MATCH_SUMMARY_TTL_MS) return null;
+  return { lines: e.lines ? e.lines.map((l) => ({ ...l })) : null, at: e.at };
+}
+
+/**
+ * 목록과 방 중 더 나중에 확인된 요약만 쓴다(최대 5분은 각 조회 함수가 이미 제한).
+ * lines 가 null 이면 최신 확인에서 철회·보강 누락·실패라는 뜻이라 더 오래된 쪽 요약보다 우선한다(목록·방 양방향).
+ * 시각이 같으면 어느 쪽이든 null 이 있으면 null(철회 우선).
+ */
+export function newestMatchSummary(
+  list: { at: number; lines: MatchSummaryLine[] | null } | null,
+  room: { at: number; lines: MatchSummaryLine[] | null } | null
+): MatchSummaryLine[] | null {
+  if (!list) return room ? room.lines : null;
+  if (!room) return list.lines;
+  if (list.at > room.at) return list.lines;
+  if (room.at > list.at) return room.lines;
+  return list.lines && room.lines ? list.lines : null;
+}
+
+export function forgetMatchSummary(threadId: string) {
+  summaries.delete(threadId);
+}
+
+/** 매칭 변경(계약완료·삭제·공유 변경) 신호 — 모든 방의 낡은 요약 제거 */
+export function clearMatchSummaries() {
+  summaryGeneration++;
+  summaries.clear();
+}
+
+/** 이전 대화를 읽다 나간 위치 — 보이던 첫 메시지 ID 와 스크롤 영역 위쪽으로부터의 거리(px). 본문은 저장하지 않는다. */
+export type ScrollAnchor = { messageId: string; offset: number };
+const SCROLL_ANCHOR_MAX = 20;
+const anchors = new Map<string, Owner0 & { anchor: ScrollAnchor; at: number }>();
+type Owner0 = { userId: string; epoch: number };
+
+/** anchor 가 null 이면(하단에 있었음) 기존 기록을 지운다 */
+export function rememberScrollAnchor(owner: Owner0, threadId: string, anchor: ScrollAnchor | null, now: number = Date.now()) {
+  anchors.delete(threadId);
+  if (!anchor || !anchor.messageId || !Number.isFinite(anchor.offset)) return;
+  anchors.set(threadId, { ...owner, anchor: { ...anchor }, at: now });
+  while (anchors.size > SCROLL_ANCHOR_MAX) {
+    const oldest = anchors.keys().next().value;
+    if (oldest === undefined) break;
+    anchors.delete(oldest);
+  }
+}
+
+/** 첫 렌더용 읽기 전용 조회 — 공유 상태를 바꾸지 않는다 */
+export function peekScrollAnchor(
+  userId: string | null | undefined, epoch: number, threadId: string, now: number = Date.now()
+): ScrollAnchor | null {
+  const e = anchors.get(threadId);
+  if (!userId || !e || e.userId !== userId || e.epoch !== epoch) return null;
+  if (now - e.at < 0 || now - e.at >= THREAD_CACHE_IDLE_MS) return null;
+  return e.anchor;
+}
+
+/** 같은 계정·인증 세대의 위치만 한 번 꺼낸다(재입장 복원 뒤에는 남기지 않는다) */
+export function takeScrollAnchor(
+  userId: string | null | undefined, epoch: number, threadId: string, now: number = Date.now()
+): ScrollAnchor | null {
+  const found = peekScrollAnchor(userId, epoch, threadId, now);
+  anchors.delete(threadId);
+  return found;
+}
+
 export function removeThreadCache(threadId: string) {
   entries.delete(threadId);
   latest.delete(threadId);
   warming.delete(threadId);
+  summaries.delete(threadId);
+  anchors.delete(threadId);
 }
 
 export function clearThreadCache() {
+  summaryGeneration++;
+  anchors.clear();
+  summaries.clear();
   entries.clear();
   latest.clear();
   warming.clear();
@@ -189,7 +302,10 @@ export function joinLatest(
 /** 수신 폭주 시 최대 두 방만 준비. 여분은 미리 받지 않고 진입 시 정상 조회한다. */
 export async function warmThread(
   threadId: string, owner: Owner, active: () => boolean,
-  load: (cached: ThreadCacheEntry | null) => Promise<Parameters<typeof setThreadCache>[0] | null>
+  load: (cached: ThreadCacheEntry | null) => Promise<(Parameters<typeof setThreadCache>[0] & {
+    /** 유효성이 확인된 전체 응답에서만 채운다(delta 는 undefined — 요약을 건드리지 않음). null 이면 철회·보강 실패 */
+    matchSummary?: MatchSummaryLine[] | null;
+}) | null>
 ) {
   const prev = warming.get(threadId);
   if (prev && prev.userId === owner.userId && prev.epoch === owner.epoch) {
@@ -203,8 +319,13 @@ export async function warmThread(
     do {
       job.dirty = false;
       const snapshot = entries.get(threadId);
+      const generation = summaryGeneration;
       const result = await load(peekThreadCache(owner.userId, owner.epoch, threadId));
       if (!result || warming.get(threadId) !== job || !active() || snapshot !== entries.get(threadId)) return;
+      // 조회 도중 매칭 풀이 바뀌었으면(clearMatchSummaries) 늦은 요약은 저장하지 않는다 — 메시지 준비는 그대로
+      if (result.matchSummary !== undefined && generation === summaryGeneration) {
+        rememberMatchSummary(owner, threadId, result.matchSummary);
+      }
       setThreadCache(result);
     } while (job.dirty);
   } finally {

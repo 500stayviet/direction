@@ -3075,3 +3075,23 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - 320·360·390·430px과 PC 1280px 이상, 325·340·380px 전후 및 실제 줄바꿈 경계에서 같은 가상 데이터로 전후를 비교한다. PC는 기존 가운데 430px을 유지한다. 화면 폭보다 좁은 모달·상세 내부와 큰 글자 설정, 긴 지역명·동호수·기간·예산 범위·평수 유무·공실·토지·무보증·비입주·계약 완료·전화 없음·버튼 0/1/2개를 포함한다.
 - 대표 390px 시안에서 희망 8평 원룸·15평 투룸·25평 상가는 본체 약 137→124px, 건물명·호수 매물은 약 144→140px이다. 참고치이며 실제 높이는 내용에 따른다. 짧은 카드는 공백이 줄고 긴 카드는 필요한 줄 수를 확보해야 한다. 기본 글자와 확대 상태에서 가로 넘침, 버튼 가림, 겹침과 터치 잘림이 없어야 한다.
 - npm run test:unit, npm run lint, npm run build 및 관련 Playwright 검사를 격리 환경에서 수행하고 해당 격리 테스트 데이터만 정리한다. 실기기와 모의 확인을 구분한다. 시안은 실제 렌더링 PNG로 직접 열어 검수하고 대화 미리보기 및 열 수 있는 원본을 제공한다.
+
+# [CHAT] 채팅 첫 진입과 재입장 · 2026-12-16
+로그인 후 홈 표시 뒤 목록과 최근 3개 방을 미리 준비하고 재입장 때 기존 내용을 즉시 표시한다.
+사전 조회와 실제 열람을 분리하고 최신 권한 확인 전에는 안전한 매칭 요약만 노출한다.
+
+## CHAT1 실행 순서 및 파일
+1. src/components/InquiryUnreadSync.tsx, src/lib/inquiryListCache.ts, src/lib/inquiryClient.ts, src/lib/inquiryThreadCache.ts, 필요시 새 src/lib/inquiryPrefetch.ts. 로그인된 홈(/) 표시 후 유휴 시간에 목록 첫 페이지를 미리 조회한다. 사용자·인증세대별 중복 억제, 신선한 목록 재사용. joinListFetch·getListGen·setListCache로 직접 진입과 요청 공유. 화면 이동·숨김·데이터 절약·인증 변경·무효화·늦은 응답 방어. 다페이지 목록 축소 및 홈 복귀마다 재조회 금지. 최근 유효 방 최대 3개 순차 준비. prepareIncomingThread·warmThread·joinLatest 재사용, 동일 최신 메시지면 생략. 기존 새 메시지 처리 유지. 401/404 캐시 정리.
+2. src/app/chat/loading.tsx 및 src/app/chat/page.tsx 첫 대기 시 AppLoading label="채팅 목록을 불러오는 중입니다." (공유 라우트는 중립적 문구 가능). 캐시 우선 표시, 조용한 갱신, 기존 경로 prefetch 유지. src/app/chat/[threadId]/page.tsx 및 src/components/InquiryMatchCards.tsx 최초 대화 대기는 "대화 내용을 불러오는 중입니다.", 매칭 요약도 없으면 "매칭 정보를 불러오는 중입니다."와 자리 표시. 목록 RAM 또는 동일 인증세대의 방 요약(matchSummary만)을 짧게 재사용해 15초가 지나도 재입장 시 비활성 요약·메시지 즉시 표시. 철회·무효화·실패·로그아웃 시 낡은 정보 제거. 접힘, 상세 복귀, 첫 미읽음 우선, 하단 고정 유지. 이전 대화 스크롤 중 재입장하면 가능할 때 동일 메시지 위치 복원, 갱신 때 화면 점프 방지.
+3. src/lib/inquiryListCache.test.ts, src/lib/inquiryThreadCache.test.ts, 필요시 새 src/lib/inquiryPrefetch.test.ts, e2e/chat-prefetch.spec.ts. 동작 단위 테스트와 지연 응답 모의 브라우저 검증 작성. 로그인은 기존 e2e/helpers.ts 사용 가능. 요청 수·권한·읽음 미발생·재입장·문구·갱신 확인.
+
+## 주의 및 검증
+- 사전 조회는 GET 전용. 전송·읽음·알림소비·숨김 변경 금지. 최신 확인 전 전화·상세·읽음·전송 금지. 전화·상세·메시지 영구저장 금지. 서버·DB·환경파일·로그인·타 기능 수정 및 보안 단언 완화 금지.
+- Codex가 단위·lint·build, 격리 브라우저에서 지연 표시·320/430px·읽음·계정 격리 검수 후 이번 변경만 main 커밋·푸시. 운영 속도와 격리 측정 구분.
+
+## CHAT2~4 검수 피드백 반영
+- CHAT2. 요약 부재 시 첫 카드 자리의 문구를 화면에 표시한다. src/lib/inquiryThreadCache.ts에서 유효성 확인이 끝난 전체 응답만 처리하고 목록·방 중 더 최근의 요약을 사용한다. 15초는 목록 재조회 기준, 5분은 확인 전 비활성 매칭 요약의 최대 유효시간이다. src/lib/propertyInquiry.test.ts의 기존 신선도 검사를 유지하고 package.json test:unit에 신규 파일을 연결한다.
+- CHAT3. e2e/helpers.ts의 가입 동의와 로그인 자동 입력을 React 이벤트가 연결된 뒤 수행한다. 81462b3의 Claude 로그인 테스트 대기를 재사용하고 앱 인증 코드는 유지한다. e2e/chat-prefetch.spec.ts는 로그인 실패 시에도 해당 테스트 계정만 정리한다.
+- CHAT4. 목록보다 더 최근인 방의 철회나 동시각 철회가 이전 요약을 가린다. 공유 상태 변경 전의 느린 사전 응답은 요약을 복원할 수 없다. 읽음 갱신으로 매칭 요약 유효시간을 연장하지 않는다.
+
+검수 완료. 단위 1,919건과 채팅 E2E 6건 통과. lint 오류 0, 기존 경고 13, build 성공. docs/WORK_REPORTS/2026-12-16-chat-prefetch.md 참조.

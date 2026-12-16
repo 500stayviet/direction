@@ -541,7 +541,7 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
           <p className="text-sm text-gray-500">로그인이 필요해요.</p>
         </Card>
       ) : (status === "loading" || (status === "error" && sync !== "failed")) && threads.length === 0 ? (
-        <AppLoading/>
+        <AppLoading label="채팅 목록을 불러오는 중입니다."/>
       ) : shown.length === 0 && status === "ready" ? (
         searching ? (
           <Card className="!p-3">

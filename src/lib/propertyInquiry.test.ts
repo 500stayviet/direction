@@ -1854,7 +1854,11 @@ describe("[J] 채팅 매칭 상세·재진입", () => {
   it("화면 계약: 방·새 문의 화면이 내 기록·재진입 값을 전달하고 최신 전에는 요약만 쓴다", () => {
     const view = readFileSync("src/components/InquiryMatchCards.tsx", "utf8");
     assert.match(view, /phase === "failed"\) return null/); // 최신 실패 시 이전 정보 금지
-    assert.match(view, /isListCacheFresh\(/);
+    assert.match(view, /isListCacheFresh\(/); // 무효화(fetchedAt 0)·시간 초과 목록의 낡은 요약은 쓰지 않는다
+    assert.match(view, /MATCH_SUMMARY_TTL_MS/); // 목록·방 요약 모두 최대 5분
+    assert.match(view, /newestMatchSummary\(/); // 목록과 방 중 최신 요약만
+    assert.match(view, /peekMatchSummaryAt\(/);
+    assert.match(view, /phase === "failed" \? undefined/); // 실패 시 목록·방 요약 모두 제거
     assert.match(view, /aria-disabled="true"/); // 요약은 비활성
     assert.match(view, /writeMatchFold\(/);
     const room = readFileSync("src/app/chat/[threadId]/page.tsx", "utf8");

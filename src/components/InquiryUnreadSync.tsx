@@ -10,6 +10,8 @@ import { inquiryPollInterval } from "@/lib/inquiryRealtime";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { loadUnread, clearPreparedInquiry, prepareIncomingThread } from "@/lib/inquiryClient";
 import { setCounterpartNames } from "@/lib/counterpartNames";
+import { isDataSaverOn, prefetchChatInbox, resetChatPrefetch } from "@/lib/inquiryPrefetch";
+import { clearMatchSummaries } from "@/lib/inquiryThreadCache";
 import {
   endListSession,
   ensureListCacheOwner,
@@ -88,6 +90,7 @@ export function InquiryUnreadSync() {
     genRef.current += 1;
     inFlight.current = false;
     dirty.current = false;
+    resetChatPrefetch();
     ensureUnreadOwner(userId);
     ensureListCacheOwner(userId); // 앱 전역: 채팅 화면 밖에서도 계정 변경·로그아웃 시 이전 목록 제거
     return () => {
@@ -160,17 +163,58 @@ export function InquiryUnreadSync() {
   }, [refresh]);
 
   // 인증 세대 변경(로그인/로그아웃): 예약된 통합 갱신은 정리되었으므로 열린 목록이 새 세대로 한 번 다시 조회하게 요청
-  useEffect(() => subscribeAuthChange(() => { clearPreparedInquiry(); requestListRefresh(); }), []);
+  useEffect(() => subscribeAuthChange(() => { clearPreparedInquiry(); resetChatPrefetch(); requestListRefresh(); }), []);
 
   // 계약완료·삭제·공유 변경 등(내부 변경 신호) — 방의 종료 상태가 바뀔 수 있으므로 목록 캐시 무효화, 열린 목록은 갱신
   useEffect(
     () =>
       subscribeMatchPoolEvents(() => {
+        clearMatchSummaries(); // 철회·종료된 매칭의 낡은 요약이 재입장 때 보이지 않게 한다
         invalidateListCache();
         requestListRefresh();
       }),
     []
   );
+
+  // 로그인된 홈(/) 표시 뒤 유휴 시간에 목록 첫 페이지와 최근 방 최대 3개를 GET 으로만 미리 준비한다.
+  // 홈을 벗어나거나 화면이 숨겨지거나 데이터 절약·인증 변경이 있으면 응답을 버리고, 같은 사용자·세대는 한 번만 시도한다.
+  const pathRef = useRef(pathname);
+  pathRef.current = pathname;
+  const onHome = pathname === "/";
+  useEffect(() => {
+    if (!userId || !onHome) return;
+    const epoch = getAuthEpoch();
+    const active = () =>
+      pathRef.current === "/" && document.visibilityState === "visible" && !isDataSaverOn();
+    let cancelled = false;
+    let handle: number | null = null;
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
+      .requestIdleCallback;
+    const run = () => {
+      handle = null;
+      if (cancelled) return;
+      if (!active()) {
+        document.addEventListener("visibilitychange", onVisible); // 숨김이면 다시 보일 때 시도
+        return;
+      }
+      document.removeEventListener("visibilitychange", onVisible);
+      void prefetchChatInbox({ userId, epoch, getEpoch: getAuthEpoch, active: () => !cancelled && active() });
+    };
+    const onVisible = () => {
+      if (cancelled || handle !== null || document.visibilityState !== "visible") return;
+      handle = idle ? idle(run, { timeout: 4000 }) : window.setTimeout(run, 1500);
+    };
+    handle = idle ? idle(run, { timeout: 4000 }) : window.setTimeout(run, 1500);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      if (handle !== null) {
+        const cancelIdle = (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback;
+        if (idle && cancelIdle) cancelIdle(handle);
+        else window.clearTimeout(handle);
+      }
+    };
+  }, [userId, onHome]);
 
   useInquirySignals(userId, (batch) => {
     if (batch.all || batch.signals.some(s => s.kind !== "read")) {

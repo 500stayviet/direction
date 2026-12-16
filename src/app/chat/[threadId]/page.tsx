@@ -58,6 +58,7 @@ import {
   reconcileLatest,
   replyReminderDueAt,
   scrollTopAfterPrepend,
+  scrollTopToKeepAnchor,
   sendInquiryMessage,
   serverNowMs,
   shouldShowReplyReminder,
@@ -73,9 +74,36 @@ import {
   isBubbleReadable,
   requestUnreadRefresh,
 } from "@/lib/inquiryUnread";
-import { getThreadCache, peekThreadCache, removeThreadCache, setThreadCache } from "@/lib/inquiryThreadCache";
+import {
+  forgetMatchSummary,
+  getThreadCache,
+  peekScrollAnchor,
+  peekThreadCache,
+  rememberMatchSummary,
+  rememberScrollAnchor,
+  removeThreadCache,
+  setThreadCache,
+  takeScrollAnchor,
+  type ScrollAnchor,
+} from "@/lib/inquiryThreadCache";
+import { matchSummary } from "@/lib/inquiryMatchCards";
 
 type Status = "loading" | "ready" | "gone" | "auth" | "error";
+
+function findMessageNode(root: HTMLElement, id: string): HTMLElement | null {
+  for (const n of root.querySelectorAll<HTMLElement>("[data-msg-id]")) if (n.dataset.msgId === id) return n;
+  return null;
+}
+
+/** 스크롤 영역에서 보이는 첫 메시지와 영역 위쪽으로부터의 거리 */
+function readScrollAnchor(root: HTMLElement): ScrollAnchor | null {
+  const top = root.getBoundingClientRect().top;
+  for (const n of root.querySelectorAll<HTMLElement>("[data-msg-id]")) {
+    const r = n.getBoundingClientRect();
+    if (r.bottom > top + 1) return n.dataset.msgId ? { messageId: n.dataset.msgId, offset: r.top - top } : null;
+  }
+  return null;
+}
 
 /** 내 발신 말풍선의 읽음 점 — 회색(미확인)·초록(상대가 실제 확인)·빈 원(확인 중/불가), 의미는 aria-label 로도 구분 */
 function ReadDot({ state }: { state: ReturnType<typeof readDotState> }) {
@@ -109,6 +137,7 @@ const ThreadMessages = memo(function ThreadMessages({ messages, readView, bounda
           </div>
         )}
         <div
+          data-msg-id={m.id}
           data-incoming-id={m.mine ? undefined : m.id}
           className={`flex ${m.mine ? "justify-end" : "justify-start"}`}
         >
@@ -156,6 +185,14 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
   // 첫 렌더 스냅샷 — 같은 계정·인증 세대·방의 메모리 캐시를 한 번에 복원(읽기 전용, 공유 Map 변경 없음).
   // 메모리 전용 캐시라 새로고침 직후(hydration)에는 항상 비어 서버 HTML 과 어긋나지 않는다.
   const [initial] = useState(() => peekThreadCache(userId, epoch, threadId));
+  // 이전 대화를 읽다 나간 위치 — 캐시된 메시지가 있을 때만 같은 메시지 위치로 복원한다(읽기 전용 조회)
+  const [initialAnchor] = useState(() => (initial ? peekScrollAnchor(userId, epoch, threadId) : null));
+  /** 복원 대기 중인 위치 — 적용되면 비운다 */
+  const restoreAnchor = useRef<ScrollAnchor | null>(initialAnchor);
+  /** 지금 화면의 읽던 위치(보이는 첫 메시지) — 위쪽이 갱신돼도 같은 메시지가 같은 자리에 남게 하고, 나갈 때 기억한다 */
+  const anchorRef = useRef<ScrollAnchor | null>(null);
+  const anchorFrame = useRef<number | null>(null);
+  const anchorApplied = useRef(false);
   const [thread, setThread] = useState<InquiryThread | null>(initial?.thread ?? null);
   const [messages, setMessages] = useState<InquiryMessage[]>(initial?.messages ?? []);
   const [olderCursor, setOlderCursor] = useState<string | null>(initial?.olderCursor ?? null);
@@ -274,6 +311,15 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     setDraft(returned?.draft ?? "");
     returnScroll.current = returned?.scrollTop ?? null;
     if (returned) { stickBottom.current = false; forceBottom.current = false; }
+    // 재입장 위치는 한 번만 쓴다 — 이미 복원했다면 하단 이동으로 되돌리지 않고, 복원 못 했으면 버린다
+    takeScrollAnchor(userId, getAuthEpoch(), threadId);
+    if (!returned && anchorApplied.current) {
+      const box = scrollRef.current;
+      stickBottom.current = box ? isNearBottom(box) : false;
+      forceBottom.current = false;
+    } else {
+      restoreAnchor.current = null;
+    }
     setSending(false);
     setOutbox([]);
     setSendError(null);
@@ -371,11 +417,12 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       metadataFresh.current = false;
       if (statusCode === 404) return clearAll("gone");
       if (statusCode === 401) return clearAll("auth");
+      forgetMatchSummary(threadId); // 최신 확인 실패 — 낡은 매칭 요약은 다음 재입장에 쓰지 않는다
       setLatestOk(false);
       setSync(prev => inquirySyncFailure(prev, statusCode));
       setStatus((s) => (s === "loading" ? "error" : s));
     },
-    [clearAll]
+    [clearAll, threadId]
   );
 
   const commitRead = useCallback(() => {
@@ -678,6 +725,17 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     });
   }, [userId, unconfirmedView, status, latestOk, thread, threadId, shownMessages, olderCursor, readView]);
 
+  // 최신 응답이 확인한 공개 요약만 기억 — 철회·보강 실패(없음)면 기존 요약을 지운다.
+  // 메시지·읽음 상태 변화로는 다시 쓰지 않아(deps 에 없음) 요약의 5분 보관 시각이 연장되지 않는다.
+  const summaryCards = thread?.matchCards;
+  const hasThread = !!thread;
+  useEffect(() => {
+    if (!userId || unconfirmedView || status !== "ready" || !latestOk || !hasThread) return;
+    if (loadedFor.current !== threadId) return;
+    if (stateEpoch.current === null || stateEpoch.current !== getAuthEpoch()) return;
+    rememberMatchSummary({ userId, epoch: stateEpoch.current }, threadId, matchSummary(summaryCards));
+  }, [userId, unconfirmedView, status, latestOk, hasThread, threadId, summaryCards]);
+
   // 기존 5초 갱신 유지 — 같은 주기에 읽음 저장 실패분과 상대 읽음 상태도 다시 확인한다
   const pollThread = useCallback(async () => {
     await refresh();
@@ -757,13 +815,34 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
       el.scrollTop = scrollTopAfterPrepend(snap.top, snap.height, el.scrollHeight);
       return;
     }
+    // 재입장 — 이전 대화를 읽다 나갔다면 같은 메시지가 같은 자리에 오도록 복원한다(없으면 기본 동작)
+    const restore = restoreAnchor.current;
+    if (restore && messages.length > 0) {
+      restoreAnchor.current = null;
+      const node = findMessageNode(el, restore.messageId);
+      if (node) {
+        forceBottom.current = false;
+        el.scrollTop = scrollTopToKeepAnchor(el.scrollTop, node.getBoundingClientRect().top, el.getBoundingClientRect().top, restore.offset);
+        stickBottom.current = isNearBottom(el);
+        anchorApplied.current = true;
+        anchorRef.current = stickBottom.current ? null : restore;
+        return;
+      }
+    }
     if (forceBottom.current || stickBottom.current) {
       el.scrollTop = el.scrollHeight;
       if (messages.length > 0) forceBottom.current = false;
       setNewBelow(0);
-    } else if (appended) {
-      // 과거를 읽는 중에는 위치를 지키고 새 메시지 이동 버튼만 보여 준다
-      setNewBelow(n => n + appended);
+    } else {
+      // 과거를 읽는 중 위쪽 내용이 갱신돼도 읽던 메시지가 같은 자리에 남게 한다(화면 점프 방지)
+      const a = anchorRef.current;
+      const node = a ? findMessageNode(el, a.messageId) : null;
+      if (a && node) {
+        const next = scrollTopToKeepAnchor(el.scrollTop, node.getBoundingClientRect().top, el.getBoundingClientRect().top, a.offset);
+        if (Math.abs(next - el.scrollTop) >= 1) el.scrollTop = next;
+      }
+      // 새 메시지 이동 버튼만 보여 준다
+      if (appended) setNewBelow(n => n + appended);
     }
   }, [messages, boundary]);
 
@@ -771,8 +850,34 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
     const el = scrollRef.current;
     if (!el) return;
     stickBottom.current = isNearBottom(el);
-    if (stickBottom.current) setNewBelow(0);
+    if (stickBottom.current) {
+      anchorRef.current = null;
+      setNewBelow(0);
+      return;
+    }
+    // 읽던 위치(보이는 첫 메시지)는 프레임당 한 번만 기록한다
+    if (anchorFrame.current !== null) return;
+    anchorFrame.current = window.requestAnimationFrame(() => {
+      anchorFrame.current = null;
+      const box = scrollRef.current;
+      if (box && !stickBottom.current) anchorRef.current = readScrollAnchor(box);
+    });
   };
+
+  // 나갈 때 이전 대화를 읽던 위치를 기억한다(하단이면 지움) — 캐시된 방일 때만, 메모리 전용
+  useEffect(
+    () => () => {
+      if (anchorFrame.current !== null) {
+        window.cancelAnimationFrame(anchorFrame.current);
+        anchorFrame.current = null;
+      }
+      if (!userId) return;
+      const owner = { userId, epoch: getAuthEpoch() };
+      const keep = !stickBottom.current && peekThreadCache(userId, owner.epoch, threadId) !== null;
+      rememberScrollAnchor(owner, threadId, keep ? anchorRef.current : null);
+    },
+    [userId, threadId]
+  );
   const jumpToBottom = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -969,7 +1074,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
                 ) : null}
               </div>
             ) : null}
-            {status === "loading" || (status === "error" && sync !== "failed") ? <AppLoading compact/> : null}
+            {status === "loading" || (status === "error" && sync !== "failed") ? <AppLoading compact label="대화 내용을 불러오는 중입니다."/> : null}
             {status === "ready" && shownMessages.length === 0 ? (
               <p className="py-6 text-center text-sm text-gray-500">
                 {canSend ? INQUIRY_PLACEHOLDER : "표시할 메시지가 없어요."}

@@ -13,6 +13,9 @@ import {
 import type { OwnInquiryCard } from "@/lib/inquiryOwnCard";
 
 import { isListCacheFresh, peekListSnapshot, updateListCacheItems } from "@/lib/inquiryListCache";
+import { MATCH_SUMMARY_TTL_MS, forgetMatchSummary, newestMatchSummary, peekMatchSummaryAt } from "@/lib/inquiryThreadCache";
+
+export const MATCH_PENDING_LABEL = "매칭 정보를 불러오는 중입니다.";
 
 function foldStorage() {
   try { return window.localStorage; } catch { return null; }
@@ -145,7 +148,11 @@ function PendingCards({ lines }: { lines: MatchSummaryLine[] | null }) {
             <strong className="min-w-0 truncate text-[13px] font-bold text-gray-900">{l.region || "지역 미입력"}</strong>
             <b className="ml-auto shrink-0 text-[14px] font-extrabold text-gray-900">{l.amount}</b>
           </div>
-        )) : [0, 1].map((i) => <div key={i} className="h-[72px] animate-pulse rounded-xl border border-gray-100 bg-gray-50" data-testid="inquiry-match-skeleton" />)}
+        )) : [0, 1].map((i) => (
+          <div key={i} className={`h-[72px] rounded-xl border border-gray-100 bg-gray-50 ${i === 0 ? "flex items-center justify-center px-3" : "animate-pulse motion-reduce:animate-none"}`} data-testid="inquiry-match-skeleton">
+            {i === 0 && <span role="status" data-testid="inquiry-match-pending-label" className="text-xs font-semibold text-[#586677]">{MATCH_PENDING_LABEL}</span>}
+          </div>
+        ))}
       </div>
       <div className="h-[38px] border-b border-gray-200" />
     </div>
@@ -174,21 +181,33 @@ export const InquiryMatchCardsView = memo(function InquiryMatchCardsView({ cards
   const [open, setOpen] = useState(() => !readMatchFold(foldStorage(), userId ?? null, storageKey));
   const [selected, setSelected] = useState<MatchOwner | null>(null);
   const [preview] = useState(() => {
-    if (!open || !userId || !storageKey || epoch === undefined || phase !== "loading" ||
-        !isListCacheFresh(userId, Date.now(), undefined, epoch)) return null;
-    return matchSummary(peekListSnapshot(userId, epoch)?.threads.find(t => t.threadId === storageKey)?.matchCards);
+    if (!open || !userId || !storageKey || epoch === undefined || phase !== "loading") return null;
+    // 같은 계정·인증 세대에서 목록(무효화되지 않은 것)과 방 중 더 최근에 확인된 요약 하나만, 최대 5분 — 비활성 표시 전용.
+    // 최신 목록의 철회·보강 누락·실패(lines=null)는 더 오래된 방 요약보다 우선한다.
+    const now = Date.now();
+    const snap = peekListSnapshot(userId, epoch);
+    const row = snap && isListCacheFresh(userId, now, MATCH_SUMMARY_TTL_MS, epoch)
+      ? snap.threads.find(t => t.threadId === storageKey)
+      : undefined;
+    return newestMatchSummary(
+      snap && row ? { at: snap.fetchedAt, lines: matchSummary(row.matchCards) } : null,
+      peekMatchSummaryAt(userId, epoch, storageKey, now),
+    );
   });
-  // 최신 조회에서 사라진 쪽은 목록으로 돌아가거나 즉시 재입장해도 복원하지 않는다.
+  // 최신 조회에서 사라지거나 실패한 쪽은 목록·방 어느 경로로도 다음 입장에 복원하지 않는다.
   useEffect(() => {
-    if (!userId || !threadId || epoch === undefined || phase !== "latest" || (cards?.mine && cards.other)) return;
+    if (!userId || !threadId || epoch === undefined) return;
+    const effective = phase === "latest" ? cards : phase === "failed" ? undefined : null;
+    if (effective === null || (effective?.mine && effective.other)) return;
+    if (!effective?.mine && !effective?.other) forgetMatchSummary(threadId);
     const cache = peekListSnapshot(userId, epoch);
     const row = cache?.threads.find(t => t.threadId === threadId);
     if (!cache || !row?.matchCards) return;
-    const mine = cards?.mine ? row.matchCards.mine : null;
-    const other = cards?.other ? row.matchCards.other : null;
+    const mine = effective?.mine ? row.matchCards.mine : null;
+    const other = effective?.other ? row.matchCards.other : null;
     if (mine === row.matchCards.mine && other === row.matchCards.other && (mine || !row.ownRecord)) return;
     updateListCacheItems(userId, cache.threads.map(t => t === row
-      ? { ...t, matchCards: cards ? { mine, other } : undefined, ownRecord: mine ? t.ownRecord : null }
+      ? { ...t, matchCards: effective ? { mine, other } : undefined, ownRecord: mine ? t.ownRecord : null }
       : t), cache.nextCursor, epoch);
   }, [userId, threadId, epoch, phase, cards]);
   const toggle = () => {

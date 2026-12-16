@@ -4,7 +4,7 @@
  */
 import { isOwnInquiryCard, type OwnInquiryCard } from "@/lib/inquiryOwnCard";
 import { joinLatest, warmThread } from "@/lib/inquiryThreadCache";
-import { isInquiryMatchCards, type InquiryMatchCards } from "@/lib/inquiryMatchCards";
+import { isInquiryMatchCards, matchSummary, type InquiryMatchCards } from "@/lib/inquiryMatchCards";
 import { isFilterActive, type MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { summarizeNetworkItem, type NetworkBaseKind, type NetworkItemSummary, type NetworkMatchItem } from "@/lib/networkMatchClient";
 
@@ -272,7 +272,9 @@ export function prepareIncomingThread(threadId: string, userId: string, epoch: n
     }
     const page = await loadLatestMessages(threadId, userId, epoch);
     if (!page.ok) return null;
-    return { threadId, userId, epoch, thread: page.thread, messages: page.messages,
+    // 요약은 warmThread 가 활성·삭제·동일 스냅샷 검사를 통과한 뒤에만 저장한다(철회·보강 실패면 null 로 지움)
+    return { matchSummary: matchSummary(page.thread.matchCards),
+      threadId, userId, epoch, thread: page.thread, messages: page.messages,
       newestCursor: page.newestCursor, olderCursor: page.olderCursor ?? null, readIds: [], readCheckedAt: 0 };
   });
 }
@@ -796,6 +798,11 @@ export function isNearBottom(el: { scrollHeight: number; scrollTop: number; clie
 /** 과거 메시지를 붙인 뒤 보던 위치가 유지되도록 하는 scrollTop */
 export function scrollTopAfterPrepend(prevScrollTop: number, prevScrollHeight: number, nextScrollHeight: number): number {
   return prevScrollTop + (nextScrollHeight - prevScrollHeight);
+}
+
+/** 기준 메시지가 영역 위쪽에서 offset 만큼 떨어져 보이도록 하는 scrollTop — 위쪽 갱신·복원에도 화면이 튀지 않게 한다 */
+export function scrollTopToKeepAnchor(scrollTop: number, nodeTop: number, rootTop: number, offset: number): number {
+  return scrollTop + (nodeTop - rootTop) - offset;
 }
 
 /** 공개 요약 한 줄 — 스냅샷 형태가 예상과 다르면 null(화면은 상호만 표시) */

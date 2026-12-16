@@ -414,3 +414,49 @@ describe("인증 세대 기준 통합 검증", () => {
     assert.equal(n, 0);
   });
 });
+
+describe("사전 조회와 직접 진입의 요청 공유", () => {
+  beforeEach(() => {
+    clearListCache();
+    setListRefreshHandler(null);
+  });
+
+  it("사전 조회가 진행 중일 때 직접 진입은 같은 요청에 합류하고, 무효화 뒤에는 합류하지 않는다", async () => {
+    let calls = 0;
+    const resolvers: Array<(v: string) => void> = [];
+    const release = (v: string) => resolvers.splice(0).forEach((r) => r(v));
+    const start = () => {
+      calls += 1;
+      return new Promise<string>((r) => { resolvers.push(r); });
+    };
+    const prefetch = joinListFetch("u1", start, 2);
+    const direct = joinListFetch("u1", start, 2); // 같은 계정·세대·목록 세대 — 합류
+    assert.equal(calls, 1);
+    release("first");
+    assert.deepEqual(await Promise.all([prefetch, direct]), ["first", "first"]);
+
+    const old = joinListFetch("u1", start, 2);
+    invalidateListCache(); // 새 수신 등으로 무효화 — 낡은 요청에는 합류하지 않는다
+    const fresh = joinListFetch("u1", start, 2);
+    assert.equal(calls, 3);
+    release("second");
+    await Promise.all([old, fresh]);
+    // 다른 인증 세대·계정도 합류하지 않는다
+    const e3 = joinListFetch("u1", start, 3);
+    const other = joinListFetch("u2", start, 2);
+    assert.equal(calls, 5);
+    release("x");
+    await Promise.all([e3, other]);
+  });
+
+  it("사전 조회 시작 이후 무효화되면 응답을 저장하지 못하고, 다페이지 부분 갱신은 조회 시각을 바꾸지 않는다", () => {
+    const startGen = getListGen();
+    invalidateListCache();
+    assert.equal(setListCache("u1", startGen, [t("a")], null, 1000, 2), false);
+    assert.equal(getListCache("u1", 2), null);
+    assert.equal(setListCache("u1", getListGen(), [t("a")], "c1", 1000, 2), true);
+    updateListCacheItems("u1", [t("a"), t("b")], null, 2);
+    assert.equal(getListCache("u1", 2)?.fetchedAt, 1000);
+    assert.equal(getListCache("u1", 2)?.threads.length, 2);
+  });
+});

@@ -83,13 +83,45 @@ export async function fillSignupForm(page: Page, user: TestUser) {
     .fill(user.passwordHint);
 }
 
+/** 지정한 요소들에 React 이벤트 핸들러(props)가 연결될 때까지 대기한다(지연·재시도 없이 연결 여부만 확인) */
+async function waitForReactHandlers(
+  page: Page,
+  checks: Array<{ selector: string; prop: string; closest?: string; text?: string }>
+) {
+  await page.waitForFunction((items) => {
+    return items.every(({ selector, prop, closest, text }) => {
+      const candidates = Array.from(document.querySelectorAll(selector)).filter(
+        (el) => !text || (el.textContent ?? "").trim() === text
+      );
+      return candidates.length > 0 && candidates.every((el) => {
+        const node = closest ? el.closest(closest) : el;
+        if (!node) return false;
+        const key = Object.keys(node).find((k) => k.startsWith("__reactProps"));
+        if (!key) return false;
+        const props = (node as unknown as Record<string, Record<string, unknown>>)[key];
+        return typeof props?.[prop] === "function";
+      });
+    });
+  }, checks);
+}
+
 /** 가입 1단계(/signup): 필수 동의 두 개를 실제로 체크하고 다음 → 입력 화면(/signup/input) 확인 */
 export async function proceedSignupConsent(page: Page) {
   await expect(page.getByRole("checkbox", { name: "전체 동의" })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("checkbox", { name: /필수.*이용약관/ }).check();
-  await page.getByRole("checkbox", { name: /필수.*개인정보 수집/ }).check();
+  // 체크박스 onChange 와 다음 버튼 onClick 의 React 연결을 기다린 뒤 선택한다
+  await waitForReactHandlers(page, [
+    { selector: 'input[type="checkbox"]', prop: "onChange" },
+    { selector: "button", prop: "onClick", text: "다음" },
+  ]);
+  const terms = page.getByRole("checkbox", { name: /필수.*이용약관/ });
+  const privacy = page.getByRole("checkbox", { name: /필수.*개인정보 수집/ });
+  await terms.check();
+  await privacy.check();
+  // 선택이 유지됐는지 확인(값 유실 시 즉시 실패)
+  await expect(terms).toBeChecked();
+  await expect(privacy).toBeChecked();
   await page.getByRole("button", { name: "다음", exact: true }).click();
   await expect(page).toHaveURL(/\/signup\/input/);
   await expect(page.getByPlaceholder("영문·숫자 4자 이상")).toBeVisible({
@@ -131,7 +163,28 @@ export async function loginViaUi(
   await expect(page.getByPlaceholder("아이디를 입력하세요")).toBeVisible({
     timeout: 30_000,
   });
+  // 입력 전에 두 입력의 onChange 와 폼 onSubmit 의 React 이벤트 연결을 기다린다
+  await page.waitForFunction(() => {
+    const hasProp = (node: Element | null, prop: string) => {
+      if (!node) return false;
+      const key = Object.keys(node).find((k) => k.startsWith("__reactProps"));
+      if (!key) return false;
+      const props = (node as unknown as Record<string, Record<string, unknown>>)[key];
+      return typeof props?.[prop] === "function";
+    };
+    const id = document.querySelector('input[placeholder="아이디를 입력하세요"]');
+    const pw = document.querySelector('input[placeholder="비밀번호를 입력하세요"]');
+    const form = id?.closest("form") ?? null;
+    return hasProp(id, "onChange") && hasProp(pw, "onChange") && hasProp(form, "onSubmit");
+  });
   await fillLoginForm(page, user);
+  // 값은 출력하지 않고 불리언으로만 확인한다
+  const idInput = page.getByPlaceholder("아이디를 입력하세요");
+  const pwInput = page.getByPlaceholder("비밀번호를 입력하세요");
+  const valuesKept =
+    (await idInput.inputValue()) === user.username &&
+    (await pwInput.inputValue()) === user.password;
+  expect(valuesKept, "로그인 입력값 유지 여부").toBe(true);
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(/\/(\?|$)/);
   await expect(
