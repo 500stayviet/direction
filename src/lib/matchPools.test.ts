@@ -160,6 +160,66 @@ describe("matchPools", () => {
     assert.equal(sideMaps.siteSides.size, 0);
   });
 
+  it("U2: 본인 소유 양쪽 쌍만 ownMutual로 분류하고 팀원 포함 쌍은 제외한다", () => {
+    const userId = "u1";
+    const customers = [
+      customer("c-mine", userId, "2026-01-01T00:00:00.000Z"),
+      customer("c-same", userId, "2026-01-03T00:00:00.000Z"),
+    ];
+    const properties = [
+      property("p-mine", userId, "2026-01-02T00:00:00.000Z"),
+      property("p-team", "u2", "2026-01-02T00:00:00.000Z", { workspaceShared: true }),
+    ];
+    const { ownKeys, siteKeys } = computeMatchPairKeys({ customers, properties, userId });
+    const maps = buildMatchAlertSideMaps({
+      userId,
+      ownKeys,
+      siteKeys,
+      customersById: new Map(customers.map((c) => [c.id, c])),
+      propertiesById: new Map(properties.map((p) => [p.id, p])),
+    });
+    assert.ok(maps.ownMutual.has("c-mine::p-mine"));
+    assert.ok(maps.ownMutual.has("c-same::p-mine"));
+    assert.equal(maps.ownMutual.has("c-mine::p-team"), false);
+    assert.ok(ownKeys.includes("c-mine::p-team"));
+    // 알림 발송용 단방향 원본은 유지
+    assert.equal(maps.ownSides.get("c-mine::p-mine"), "property");
+    assert.equal(maps.ownSides.get("c-same::p-mine"), "customer");
+    // 동시각은 고객 쪽 원본 유지
+    const sameAt = [customer("c-t", userId, "2026-01-01T00:00:00.000Z")];
+    const sameProps = [property("p-t", userId, "2026-01-01T00:00:00.000Z")];
+    const k = computeMatchPairKeys({ customers: sameAt, properties: sameProps, userId });
+    const m2 = buildMatchAlertSideMaps({
+      userId,
+      ownKeys: k.ownKeys,
+      siteKeys: k.siteKeys,
+      customersById: new Map(sameAt.map((c) => [c.id, c])),
+      propertiesById: new Map(sameProps.map((p) => [p.id, p])),
+    });
+    assert.ok(m2.ownMutual.has("c-t::p-t"));
+    assert.equal(m2.ownSides.get("c-t::p-t"), "customer");
+  });
+
+  it("U2: 소유자 누락·타인 ownerUserId는 ownMutual에서 제외하고 ownerUserId 우선으로 판정한다", () => {
+    const userId = "u1";
+    const base = { customer: customer("c", userId, "2026-01-01T00:00:00.000Z"), property: property("p", userId, "2026-01-02T00:00:00.000Z") };
+    const classify = (c: Customer, p: ListedProperty) => {
+      const key = `${c.id}::${p.id}`;
+      return buildMatchAlertSideMaps({
+        userId,
+        ownKeys: [key],
+        siteKeys: [],
+        customersById: new Map([[c.id, c]]),
+        propertiesById: new Map([[p.id, p]]),
+      }).ownMutual.has(key);
+    };
+    assert.equal(classify(base.customer, base.property), true);
+    assert.equal(classify({ ...base.customer, createdBy: undefined }, base.property), false, "고객 소유자 누락");
+    assert.equal(classify(base.customer, { ...base.property, createdBy: undefined }), false, "매물 소유자 누락");
+    assert.equal(classify({ ...base.customer, ownerUserId: "u2" }, base.property), false, "타인 ownerUserId");
+    assert.equal(classify(base.customer, { ...base.property, createdBy: "u2", ownerUserId: userId }), true, "ownerUserId 우선");
+  });
+
   it("7-4 보완: 공유 철회·계약완료 항목은 알림 후보 쌍에서 빠진다", () => {
     const me = customer("c1", "u1", "2026-01-01T00:00:00.000Z");
     const shared = property("p1", "u2", "2026-01-02T00:00:00.000Z", { workspaceShared: true });

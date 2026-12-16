@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   markMatchNewSeen,
   readMatchExcludesFor,
@@ -22,7 +22,7 @@ import {
   ensureExternalAlertsUser,
   getExternalAlertsSnapshot,
 } from "./externalMatchAlerts.ts";
-import { ensureTeamAlertsUser, markShareDetailViewed, getTeamAlertsSnapshot, syncShareIds, type AlertState } from "./teamAlerts.ts";
+import { ensureTeamAlertsUser, markShareDetailViewed, getTeamAlertsSnapshot, syncMatchPairs, syncShareIds, type AlertState } from "./teamAlerts.ts";
 import {
   applyHideStateFromRemote,
   ensureTeamShareHidesUser,
@@ -355,6 +355,89 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
     assert.equal(last.matchExcludes?.["cx::px"].excluded, true, "원격 제외 병합");
     assert.equal(last.matchExcludes?.["c9::p9"].excluded, false, "취소 기록 유지");
     assert.ok(last.matchSeen?.["customer:cx"], "원격 신규 기록 병합");
+  });
+});
+
+describe("본인 쌍 반대 상세 읽음(U2)", () => {
+  const mockStorage = () => {
+    const store = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      clear: () => store.clear(),
+      key: () => null,
+      length: 0,
+    };
+  };
+  const K = "c1::p1";
+
+  // 앞선 테스트의 deps·저장소 상태에 기대지 않고 단독 실행되도록 직접 준비·정리한다
+  beforeEach(() => {
+    mockStorage();
+    setUiPrefsDepsForTest({ client: () => ({}) as never, userId: () => null, debounceMs: 0 });
+    ensureTeamAlertsUser(null);
+  });
+  afterEach(() => {
+    setUiPrefsDepsForTest(null);
+    ensureTeamAlertsUser(null);
+  });
+
+  it("본인 쌍은 고객 상세에서 읽으면 매물 상세 기록도 읽음 처리하고 재방문 시 되살아나지 않는다", () => {
+    mockStorage();
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser("u-u2");
+    readMatchSeenFor("u-u2");
+    syncMatchPairs([], [], { ownSides: new Map(), siteSides: new Map(), ownMutual: new Set() });
+    syncMatchPairs([K], [], {
+      ownSides: new Map([[K, "customer" as const]]),
+      siteSides: new Map(),
+      ownMutual: new Set([K]),
+    });
+    reconcileMatchSeen("customer:c1", "auto", []);
+    reconcileMatchSeen("property:p1", "auto", []);
+    reconcileMatchSeen("customer:c1", "auto", ["p1"]); // 신규
+    reconcileMatchSeen("property:p1", "auto", ["c1"]); // 신규
+    markMatchNewSeen("customer:c1", "p1");
+    const seen = readMatchSeenFor("u-u2");
+    assert.deepEqual(seen["customer:c1"].unseen, []);
+    assert.deepEqual(seen["property:p1"].unseen, []);
+    reconcileMatchSeen("property:p1", "auto", ["c1"]);
+    assert.deepEqual(readMatchSeenFor("u-u2")["property:p1"].unseen, []);
+  });
+
+  it("반대 상세 기록에 아직 없는 ID는 known에 넣어 재방문해도 신규가 아니다", () => {
+    mockStorage();
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser("u-u2b");
+    readMatchSeenFor("u-u2b");
+    syncMatchPairs([], [], { ownSides: new Map(), siteSides: new Map(), ownMutual: new Set() });
+    syncMatchPairs([K], [], {
+      ownSides: new Map([[K, "customer" as const]]),
+      siteSides: new Map(),
+      ownMutual: new Set([K]),
+    });
+    reconcileMatchSeen("customer:c1", "auto", ["x"]);
+    reconcileMatchSeen("customer:c1", "auto", ["x", "p1"]);
+    reconcileMatchSeen("property:p1", "auto", ["other"]); // c1 아직 없음
+    markMatchNewSeen("customer:c1", "p1");
+    reconcileMatchSeen("property:p1", "auto", ["other", "c1"]);
+    assert.deepEqual(readMatchSeenFor("u-u2b")["property:p1"].unseen, []);
+  });
+
+  it("본인 쌍이 아니면 반대 상세 기록은 건드리지 않는다", () => {
+    mockStorage();
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser("u-u2c");
+    readMatchSeenFor("u-u2c");
+    syncMatchPairs([], [], { ownSides: new Map(), siteSides: new Map(), ownMutual: new Set() });
+    syncMatchPairs([K], [], { ownSides: new Map([[K, "customer" as const]]), siteSides: new Map(), ownMutual: new Set() });
+    reconcileMatchSeen("customer:c1", "auto", []);
+    reconcileMatchSeen("customer:c1", "auto", ["p1"]);
+    reconcileMatchSeen("property:p1", "auto", []);
+    reconcileMatchSeen("property:p1", "auto", ["c1"]);
+    markMatchNewSeen("customer:c1", "p1");
+    assert.deepEqual(readMatchSeenFor("u-u2c")["property:p1"].unseen, ["c1"]);
   });
 });
 

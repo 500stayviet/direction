@@ -4,6 +4,7 @@ import {
   excludedPairSet,
   filterSignature,
   markSeenEntry,
+  markSeenMirrorEntry,
   mergeExcludePrefs,
   mergeSeenPrefs,
   pickAlertEntryItem,
@@ -21,6 +22,24 @@ const cust = (id: string, extra: Partial<Customer> = {}) =>
   ({ id, name: id, phone: "010", dealType: "전세", deposit: 10000, roomType: "원룸", preferredGus: ["강동구"], preferredDongs: ["강동구|성내동"], loanNeeded: "무", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: "무", createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
 const prop = (id: string, extra: Partial<ListedProperty> = {}) =>
   ({ id, address: "서울 강동구 성내동 123-4", dealType: "전세", deposit: 10000, roomType: "원룸", loanAvailable: "유", insuranceType: "유", parkingType: "유", elevator: true, createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
+
+describe("반대 상세 읽음 반영(U2)", () => {
+  const base = { sig: "auto", known: ["a", "b"], unseen: ["a"], updatedAt: 1 };
+  it("기록이 없으면 첫 방문 기준선에 맡기고 그대로 둔다", () => {
+    assert.deepEqual(markSeenMirrorEntry(undefined, "a", 5), { entry: undefined, changed: false });
+  });
+  it("미확인 ID는 해제하고 이미 읽은 ID는 변하지 않는다", () => {
+    assert.deepEqual(markSeenMirrorEntry(base, "a", 5).entry?.unseen, []);
+    assert.equal(markSeenMirrorEntry(base, "b", 5).changed, false);
+  });
+  it("기록에 아직 없는 ID는 known에만 넣어 재방문해도 신규로 올라오지 않는다", () => {
+    const r = markSeenMirrorEntry(base, "z", 5);
+    assert.deepEqual(r.entry?.known, ["a", "b", "z"]);
+    assert.deepEqual(r.entry?.unseen, ["a"]);
+    const again = reconcileSeen(r.entry, "auto", ["a", "b", "z"], 6);
+    assert.deepEqual(again.entry.unseen, ["a"]);
+  });
+});
 
 describe("신규 매칭 기록", () => {
   it("처음 또는 조건이 바뀐 때는 현재 결과를 기준으로 삼아 신규가 없다", () => {

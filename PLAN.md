@@ -2783,3 +2783,15 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 2. src/lib/homeUpdates.test.ts의 기존 law 도우미로 selectHomePreview와 getNewLegal을 함께 검사한다. 시행 하루 전·당일·오늘 추가된 과거 시행 법령이 겹치면 실제 홈이 고르는 첫 안내와 중복·추가 안내 제외를 검증한다. 우선 후보를 빼면 당일 및 신규 안내가 선택되는지도 확인한다.
 3. src/lib/serverHomeUpdates.ts, src/lib/homeUpdates.ts, src/app/api/home-updates/route.ts, src/app/page.tsx의 동작과 기본 데이터는 변경 금지. DB·환경 파일·다른 작업에 접근하거나 테스트를 건너뛰지 않는다.
 4. Codex 검수 완료. 현재 시각 및 12월 15~18일 외부 시각별 서버 검사 각 6건, 홈 관련 52건, 전체 1815건 통과. build 성공, lint 오류 0·기존 경고 13. docs/WORK_REPORTS/2026-12-16-home-legal-preview-test.md 참조.
+
+## U2 내 고객과 내 매물의 새 매칭 배지 양방향 표시
+- U1에서 확인한 등록 순서에 따른 한쪽 표시를 개선한다. 본인 소유끼리 매칭되면 양쪽 목록 및 상세 상대 카드에 같은 신규 쌍을 표시한다.
+- 한쪽의 상대 카드 열람 등 기존 읽음 동작으로 그 쌍만 양쪽에서 해제한다. 기존 미확인은 양쪽에 표시하고 이미 읽은 쌍은 되살리지 않는다.
+- src/lib/matchPools.ts 의 buildMatchAlertSideMaps에서 현재 사용자 본인 소유 양쪽이 확인된 키만 별도로 분류한다. 팀원 포함 ownPool 전체에 적용 금지. src/components/TeamAlertsSync.tsx 에서 필요시 전달을 보완한다.
+- src/lib/teamAlerts.ts 에서 기존 저장·푸시 단방향 원본을 유지하고 동기화된 본인 키만 반대쪽에도 표시한다. selectInternalUnseenIds와 관련 조회·카운트 일관성, 중복 제거, 동기화 변경 알림, 사용자 전환·삭제 시 초기화, markMatchSeen 양쪽 읽음 및 관찰 상태·시각 정리를 보장한다. 한 쌍의 알림은 한 번만 발생한다.
+- src/lib/userUiPrefs.ts 에서 markMatchNewSeen 시 본인 쌍의 반대 상세 matchSeen도 처리해 재방문 시 재점등을 막는다. 기존 반대 상세 기록에 아직 없는 ID의 처리도 검토한다. 필요시 src/lib/matchNewMatch.ts 에 순수 함수를 분리한다. 순환 참조 금지.
+- 팀원·외부 협업·필터·제외·최초 기준·매칭 조건·알림 발송 및 저장 형식 유지. DB, 환경파일, 다른 작업 변경 금지.
+- src/lib/matchPools.test.ts, src/lib/teamAlerts.test.ts, src/lib/userUiPrefs.test.ts 및 필요시 src/lib/matchNewMatch.test.ts 에 등록 순서 양방향, 동시각, 한쪽 열람, 복수 쌍 분리, 기존 읽음·동기화·재방문, 팀·외부 회귀를 검증한다. Codex가 호출부 검수와 npm run test:unit, lint, build, git diff --check 후 관련 변경만 main에 커밋·푸시한다.
+- 검수 보완 기준. isForeignTeamItem은 작성자 누락에도 false이므로 양쪽 모두 (ownerUserId ?? createdBy)가 비어 있지 않은 현재 userId와 같은 경우만 허용한다. 소유자 누락·타인 ownerUserId 회귀 검증을 포함한다.
+- alertCounts.ts와 notificationBadgeSync.ts가 양쪽 배열 길이를 합산하므로 unseenMatchCustomer/Property 저장 배열을 복제하지 않는다. applyOneSidedUnseen과 syncOwnMatchPairs에서 기존 원본을 유지하고 별도 메모리 집합으로만 반대편을 표시한다. 구독 버전 변경, 최초 단방향 원본·읽음 후 양쪽 해제·총합 1건을 검증한다.
+- 검수 완료. Claude Code 1차 구현에서 2쌍이 총 4건으로 집계되어 저장 원본 유지 방식으로 보완했다. Codex 독립 6개 조합, U2 단독 17개, 전체 단위 1,832개 및 앱 타입 검사·빌드 통과. lint 오류 0건, 기존 경고 13건. 운영 화면·실기기 미검증.

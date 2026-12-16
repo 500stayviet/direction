@@ -105,6 +105,8 @@ export function getSeenEvents(): readonly SeenEvent[] {
  * 키: `${match|newMatch}:${pairKey}`
  */
 const seenPairs = new Set<string>();
+/** 본인 소유끼리 확인된 내 매칭 키 — 최근 동기화 기준(메모리 전용, 계정 전환 시 비움) */
+let ownMutualKeys: ReadonlySet<string> = new Set();
 /** 상세가 정상 조회로 확인한 신규 쌍의 상대 ID — 메모리 전용. 키: `${tab}:${baseId}` */
 const detailObserved = new Map<string, { sig: string; ids: string[] }>();
 let observedVersion = 0;
@@ -368,6 +370,7 @@ export function ensureTeamAlertsUser(uid: string | null | undefined) {
   state = next ? loadFromStorage(next) : emptyState();
   seenEvents = EMPTY_SEEN; // 이전 계정의 확인 사건은 버린다
   seenPairs.clear();
+  ownMutualKeys = new Set();
   detailObserved.clear();
   observedVersion += 1;
   notify();
@@ -448,13 +451,26 @@ export function syncMatchPairs(
   sideMaps?: {
     ownSides?: Map<string, MatchEntityKind>;
     siteSides?: Map<string, MatchEntityKind>;
+    /** 본인 소유끼리 확인된 내 매칭 키 */
+    ownMutual?: ReadonlySet<string>;
   },
   /** 내가 숨긴 항목 때문에만 빠진 쌍 — 알림 기록(known)은 보존해 숨김을 풀어도 다시 알리지 않는다 */
   preserved?: { own?: ReadonlySet<string>; partner?: ReadonlySet<string> }
 ) {
   if (!userId) return;
+  // 표시 전용 투영 키 — 현재 성립 중인 본인 소유 쌍만 유지(저장 배열은 단방향 원본 그대로)
+  const incomingOwn = new Set(ownKeys);
+  const nextMutual = new Set(
+    [...(sideMaps?.ownMutual ?? [])].filter((k) => incomingOwn.has(k))
+  );
+  const mutualChanged = !sameList(sortedUnique(nextMutual), sortedUnique(ownMutualKeys));
+  ownMutualKeys = nextMutual;
   syncOwnMatchPairs(ownKeys, sideMaps?.ownSides, preserved?.own);
   syncPartnerMatchPairs(partnerKeys, sideMaps?.siteSides, preserved?.partner);
+  if (mutualChanged) {
+    observedVersion += 1;
+    notify();
+  }
 }
 
 function syncOwnMatchPairs(
@@ -756,7 +772,12 @@ export function selectInternalUnseenIds(
     tab === "customers"
       ? [state.unseenMatchCustomer, state.unseenNewMatchCustomer]
       : [state.unseenMatchProperty, state.unseenNewMatchProperty];
-  for (const list of lists) {
+  // 본인 소유끼리 확인된 쌍은 저장된 반대쪽 원본도 이 쪽에 표시한다(저장 배열은 그대로)
+  const side = tab === "customers" ? "customer" : "property";
+  const mirrored = (tab === "customers" ? state.unseenMatchProperty : state.unseenMatchCustomer).filter(
+    (k) => ownMutualKeys.has(k) && !seenPairs.has(`match:${side}:${k}`)
+  );
+  for (const list of [...lists, mirrored]) {
     for (const key of list) {
       const parsed = parseMatchPairKey(key);
       if (!parsed) continue;
@@ -768,7 +789,6 @@ export function selectInternalUnseenIds(
   if (observed && observed.sig === sig) {
     for (const other of observed.ids) {
       const key = tab === "customers" ? matchPairKey(baseId, other) : matchPairKey(other, baseId);
-      const side = tab === "customers" ? "customer" : "property";
       if (seenPairs.has(`match:${side}:${key}`) || seenPairs.has(`newMatch:${side}:${key}`)) continue;
       out.add(other);
     }
@@ -776,11 +796,46 @@ export function selectInternalUnseenIds(
   return [...out].sort();
 }
 
+/** 본인 소유끼리 확인된 내 매칭 쌍인지 — 한쪽 읽음을 반대쪽에도 적용하는 근거 */
+export function isOwnMutualMatchKey(key: string): boolean {
+  return ownMutualKeys.has(key);
+}
+
 export function markMatchSeen(
   customerId: string,
   propertyId: string,
   side: MatchAlertSide,
   partner = false
+) {
+  if (!userId) return;
+  if (!partner && ownMutualKeys.has(matchPairKey(customerId, propertyId))) {
+    markMatchSeenOne(customerId, propertyId, side, false);
+    markMatchSeenOne(
+      customerId,
+      propertyId,
+      side === "customer" ? "property" : "customer",
+      false
+    );
+    // 양쪽 저장 배열 중 한쪽만 바뀌므로 표시 쪽 알림 시각도 함께 정리한다
+    const hadSince =
+      matchAlertKey("customer", customerId) in state.alertSince ||
+      matchAlertKey("property", propertyId) in state.alertSince;
+    if (!hasUnseenOwnMatchForCustomer(customerId)) clearAlertSince(matchAlertKey("customer", customerId));
+    if (!hasUnseenOwnMatchForProperty(propertyId)) clearAlertSince(matchAlertKey("property", propertyId));
+    if (hadSince) {
+      persist();
+      notify();
+    }
+    return;
+  }
+  markMatchSeenOne(customerId, propertyId, side, partner);
+}
+
+function markMatchSeenOne(
+  customerId: string,
+  propertyId: string,
+  side: MatchAlertSide,
+  partner: boolean
 ) {
   if (!userId) return;
   const key = matchPairKey(customerId, propertyId);
@@ -854,9 +909,11 @@ export function isMatchUnseen(
       ? state.unseenNewMatchCustomer.includes(key)
       : state.unseenNewMatchProperty.includes(key);
   }
-  return side === "customer"
-    ? state.unseenMatchCustomer.includes(key)
-    : state.unseenMatchProperty.includes(key);
+  const own = side === "customer" ? state.unseenMatchCustomer : state.unseenMatchProperty;
+  if (own.includes(key)) return true;
+  // 본인 소유끼리 확인된 쌍은 반대쪽 저장 원본도 이 쪽에 표시한다
+  if (!ownMutualKeys.has(key) || seenPairs.has(`match:${side}:${key}`)) return false;
+  return (side === "customer" ? state.unseenMatchProperty : state.unseenMatchCustomer).includes(key);
 }
 
 export function hasUnseenOwnMatchForCustomer(customerId: string): boolean {
@@ -877,12 +934,20 @@ export function hasUnseenNewMatchForProperty(propertyId: string): boolean {
 
 export function countUnseenOwnMatchForCustomer(customerId: string): number {
   const prefix = `${customerId}::`;
-  return state.unseenMatchCustomer.filter((k) => k.startsWith(prefix)).length;
+  const keys = new Set(state.unseenMatchCustomer.filter((k) => k.startsWith(prefix)));
+  for (const k of state.unseenMatchProperty) {
+    if (k.startsWith(prefix) && ownMutualKeys.has(k) && !seenPairs.has(`match:customer:${k}`)) keys.add(k);
+  }
+  return keys.size;
 }
 
 export function countUnseenOwnMatchForProperty(propertyId: string): number {
   const suffix = `::${propertyId}`;
-  return state.unseenMatchProperty.filter((k) => k.endsWith(suffix)).length;
+  const keys = new Set(state.unseenMatchProperty.filter((k) => k.endsWith(suffix)));
+  for (const k of state.unseenMatchCustomer) {
+    if (k.endsWith(suffix) && ownMutualKeys.has(k) && !seenPairs.has(`match:property:${k}`)) keys.add(k);
+  }
+  return keys.size;
 }
 
 export function countUnseenNewMatchForCustomer(customerId: string): number {

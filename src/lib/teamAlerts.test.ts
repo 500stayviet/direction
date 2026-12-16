@@ -16,7 +16,12 @@ import {
   markMatchSeen,
   selectInternalUnseenIds,
   setInternalDetailObserved,
+  isMatchUnseen,
+  countUnseenOwnMatchForCustomer,
+  countUnseenOwnMatchForProperty,
+  subscribeTeamAlerts,
 } from "./teamAlerts.ts";
+import { totalUnseenFromState, unseenMatchSummaryFromState } from "./alertCounts.ts";
 import type { MatchEntityKind } from "./matchPools.ts";
 import { dropLegacyDemoHideState } from "./teamShareHides.ts";
 
@@ -263,5 +268,146 @@ describe("teamAlerts 내부 새 매칭 공통 선택기", () => {
     setInternalDetailObserved("customers", "c1", "s", ["p9"]);
     ensureTeamAlertsUser("user-other");
     assert.deepEqual(selectInternalUnseenIds("customers", "c1", "s"), []);
+  });
+});
+
+describe("teamAlerts 본인 소유 쌍 양방향 표시(U2)", () => {
+  const K = matchPairKey("c1", "p1");
+  const maps = (side: MatchEntityKind, mutual: string[]) => ({
+    ownSides: new Map<string, MatchEntityKind>([[K, side]]),
+    siteSides: new Map<string, MatchEntityKind>(),
+    ownMutual: new Set(mutual),
+  });
+  const cOf = (id: string) => selectInternalUnseenIds("customers", id, "s");
+  const pOf = (id: string) => selectInternalUnseenIds("properties", id, "s");
+
+  beforeEach(() => {
+    mockLocalStorage();
+    ensureTeamAlertsUser("user-u2");
+    syncMatchPairs([], [], maps("customer", []));
+  });
+
+  it("등록 순서와 무관하게 새 쌍이 양쪽 목록·상세에 같이 표시된다", () => {
+    for (const side of ["customer", "property"] as const) {
+      ensureTeamAlertsUser(null);
+      ensureTeamAlertsUser(`user-u2-${side}`);
+      syncMatchPairs([], [], maps(side, []));
+      syncMatchPairs([K], [], maps(side, [K]));
+      // 저장 원본은 등록 순서에 따른 한쪽만
+      const snap = getTeamAlertsSnapshot();
+      assert.deepEqual(snap.unseenMatchCustomer, side === "customer" ? [K] : [], side);
+      assert.deepEqual(snap.unseenMatchProperty, side === "property" ? [K] : [], side);
+      // 표시·조회는 양방향
+      assert.deepEqual(cOf("c1"), ["p1"], side);
+      assert.deepEqual(pOf("p1"), ["c1"], side);
+      assert.ok(isMatchUnseen("c1", "p1", "customer"), side);
+      assert.ok(isMatchUnseen("c1", "p1", "property"), side);
+      assert.equal(countUnseenOwnMatchForCustomer("c1"), 1, side);
+      assert.equal(countUnseenOwnMatchForProperty("p1"), 1, side);
+      assert.equal(getListCardAlertBadges({ tab: "customers", id: "c1" }).length, 1);
+      assert.equal(getListCardAlertBadges({ tab: "properties", id: "p1" }).length, 1);
+      // 전체 합계는 한 쌍당 1건
+      assert.equal(totalUnseenFromState(snap), 1, side);
+    }
+  });
+
+  it("본인 쌍 2개도 전체 합계는 쌍 수와 같다", () => {
+    const K2 = matchPairKey("c2", "p2");
+    syncMatchPairs([K, K2], [], {
+      ownSides: new Map<string, MatchEntityKind>([[K, "customer"], [K2, "property"]]),
+      siteSides: new Map(),
+      ownMutual: new Set([K, K2]),
+    });
+    assert.equal(totalUnseenFromState(getTeamAlertsSnapshot()), 2);
+    assert.equal(unseenMatchSummaryFromState(getTeamAlertsSnapshot()).matchOwn, 2);
+  });
+
+  it("본인 쌍이 아니면(팀원 포함) 기존처럼 나중 등록 쪽에만 표시된다", () => {
+    syncMatchPairs([K], [], maps("customer", []));
+    assert.deepEqual(cOf("c1"), ["p1"]);
+    assert.deepEqual(pOf("p1"), []);
+  });
+
+  it("한쪽에서 읽으면 그 쌍만 양쪽에서 해제되고 다른 쌍은 남는다", () => {
+    const K2 = matchPairKey("c1", "p2");
+    syncMatchPairs([K, K2], [], {
+      ownSides: new Map<string, MatchEntityKind>([[K, "customer"], [K2, "property"]]),
+      siteSides: new Map(),
+      ownMutual: new Set([K, K2]),
+    });
+    markMatchSeen("c1", "p1", "property");
+    assert.deepEqual(cOf("c1"), ["p2"]);
+    assert.deepEqual(pOf("p1"), []);
+    assert.deepEqual(pOf("p2"), ["c1"]);
+    const since = getTeamAlertsSnapshot().alertSince;
+    assert.equal(since["match:p:p1"], undefined);
+    assert.ok(since["match:c:c1"], "남은 쌍의 고객 시각은 유지");
+    assert.equal(getSeenEvents().filter((e) => e.tag === `match:${K}`).length, 1);
+  });
+
+  it("이미 읽은 쌍은 재동기화·반복 스캔으로 되살아나지 않는다", () => {
+    syncMatchPairs([K], [], maps("customer", [K]));
+    markMatchSeen("c1", "p1", "customer");
+    syncMatchPairs([K], [], maps("customer", [K]));
+    syncMatchPairs([K], [], maps("property", [K]));
+    assert.deepEqual(cOf("c1"), []);
+    assert.deepEqual(pOf("p1"), []);
+  });
+
+  it("기존 한쪽 미확인은 저장 배열을 바꾸지 않고 구독 알림 후 반대쪽에도 표시한다", () => {
+    syncMatchPairs([K], [], maps("customer", [])); // 예전 단방향 상태
+    assert.deepEqual(pOf("p1"), []);
+    let notified = 0;
+    const off = subscribeTeamAlerts(() => {
+      notified += 1;
+    });
+    const before = getTeamAlertsSnapshot();
+    syncMatchPairs([K], [], maps("customer", [K]));
+    off();
+    assert.ok(notified >= 1, "표시 키가 바뀌면 구독자에게 알린다");
+    assert.deepEqual(getTeamAlertsSnapshot().unseenMatchCustomer, [K]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenMatchProperty, []);
+    assert.equal(totalUnseenFromState(before), 1);
+    assert.deepEqual(pOf("p1"), ["c1"]);
+    assert.deepEqual(cOf("c1"), ["p1"]);
+    markMatchSeen("c1", "p1", "customer");
+    syncMatchPairs([K], [], maps("customer", [K]));
+    assert.deepEqual(pOf("p1"), []);
+    assert.deepEqual(cOf("c1"), []);
+    assert.equal(totalUnseenFromState(getTeamAlertsSnapshot()), 0);
+  });
+
+  it("한쪽 저장 원본이 반대편 상세에서 읽히면 양쪽 저장 배열·알림 시각이 비워진다", () => {
+    syncMatchPairs([K], [], maps("property", [K]));
+    markMatchSeen("c1", "p1", "customer"); // 저장은 property 쪽, 읽기는 customer 쪽
+    const snap = getTeamAlertsSnapshot();
+    assert.deepEqual(snap.unseenMatchCustomer, []);
+    assert.deepEqual(snap.unseenMatchProperty, []);
+    assert.equal(snap.alertSince["match:c:c1"], undefined);
+    assert.equal(snap.alertSince["match:p:p1"], undefined);
+    assert.equal(isMatchUnseen("c1", "p1", "property"), false);
+    assert.equal(countUnseenOwnMatchForProperty("p1"), 0);
+  });
+
+  it("사용자 전환 시 본인 쌍 정보가 초기화된다", () => {
+    syncMatchPairs([K], [], maps("customer", [K]));
+    ensureTeamAlertsUser("user-u2-other");
+    syncMatchPairs([], [], maps("customer", []));
+    syncMatchPairs([K], [], maps("customer", []));
+    assert.deepEqual(pOf("p1"), [], "이전 계정의 본인 쌍 정보를 쓰지 않는다");
+    syncMatchPairs([], [], maps("customer", [K]));
+    assert.deepEqual(cOf("c1"), []);
+    assert.deepEqual(pOf("p1"), []);
+  });
+
+  it("사이트내(newMatch) 쌍은 영향 받지 않는다", () => {
+    syncMatchPairs([], [], { ownSides: new Map(), siteSides: new Map(), ownMutual: new Set([K]) });
+    syncMatchPairs([], [K], {
+      ownSides: new Map(),
+      siteSides: new Map<string, MatchEntityKind>([[K, "customer"]]),
+      ownMutual: new Set([K]),
+    });
+    assert.deepEqual(cOf("c1"), ["p1"]);
+    assert.deepEqual(pOf("p1"), []);
   });
 });

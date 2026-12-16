@@ -85,6 +85,8 @@ export function pickSiteMatchAlertSide(input: {
 export type MatchAlertSideMaps = {
   ownSides: Map<string, MatchEntityKind>;
   siteSides: Map<string, MatchEntityKind>;
+  /** 현재 사용자 본인 소유 고객·매물 양쪽이 확인된 내 매칭 키 — 양쪽 목록에 같은 신규 쌍을 표시한다(팀원 포함 쌍 제외) */
+  ownMutual: Set<string>;
 };
 
 export function buildMatchAlertSideMaps(input: {
@@ -96,6 +98,7 @@ export function buildMatchAlertSideMaps(input: {
 }): MatchAlertSideMaps {
   const ownSides = new Map<string, MatchEntityKind>();
   const siteSides = new Map<string, MatchEntityKind>();
+  const ownMutual = new Set<string>();
 
   for (const key of input.ownKeys) {
     const parsed = parseMatchPairKey(key);
@@ -104,6 +107,16 @@ export function buildMatchAlertSideMaps(input: {
     const property = input.propertiesById.get(parsed.propertyId);
     if (!customer || !property) continue;
     ownSides.set(key, pickOwnMatchAlertSide({ customer, property }));
+    // 소유자 누락은 isForeignTeamItem이 false이므로, 양쪽 모두 소유자가 명확히 현재 사용자일 때만 허용
+    const customerOwner = customer.ownerUserId ?? customer.createdBy;
+    const propertyOwner = property.ownerUserId ?? property.createdBy;
+    if (
+      input.userId &&
+      customerOwner === input.userId &&
+      propertyOwner === input.userId
+    ) {
+      ownMutual.add(key);
+    }
   }
 
   for (const key of input.siteKeys) {
@@ -120,7 +133,7 @@ export function buildMatchAlertSideMaps(input: {
     if (side) siteSides.set(key, side);
   }
 
-  return { ownSides, siteSides };
+  return { ownSides, siteSides, ownMutual };
 }
 
 export function indexCustomers(customers: Customer[]): Map<string, Customer> {

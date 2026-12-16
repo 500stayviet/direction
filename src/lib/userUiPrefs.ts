@@ -7,6 +7,7 @@ import {
   ensureTeamAlertsUser,
   dropLegacyDemoAlertState,
   getTeamAlertsSnapshot,
+  isOwnMutualMatchKey,
   type AlertState,
 } from "@/lib/teamAlerts";
 import {
@@ -21,6 +22,7 @@ import {
   mergeExcludePrefs,
   mergeSeenPrefs,
   markSeenEntry,
+  markSeenMirrorEntry,
   reconcileSeen,
   sanitizeExcludePrefs,
   sanitizeSeenPrefs,
@@ -266,6 +268,15 @@ export function reconcileMatchSeen(
 export function markMatchNewSeen(detailKey: string, id: string) {
   const { entry, changed } = markSeenEntry(seenStore.get(detailKey), id, Date.now());
   if (changed && entry) seenStore.set(detailKey, entry);
+  // 본인 소유끼리의 쌍은 반대 상세에서도 읽은 것으로 기록해 재방문 시 다시 신규로 켜지지 않게 한다
+  const m = /^(customer|property):(.+)$/.exec(detailKey);
+  if (!m) return;
+  const [, kind, baseId] = m;
+  const pair = kind === "customer" ? matchPairKey(baseId, id) : matchPairKey(id, baseId);
+  if (!isOwnMutualMatchKey(pair)) return;
+  const oppositeKey = `${kind === "customer" ? "property" : "customer"}:${id}`;
+  const mirrored = markSeenMirrorEntry(seenStore.get(oppositeKey), baseId, Date.now());
+  if (mirrored.changed && mirrored.entry) seenStore.set(oppositeKey, mirrored.entry);
 }
 
 /** 고객·매물 쌍 제외(true) 또는 실행 취소(false). 원본 등록 건은 건드리지 않는다. */

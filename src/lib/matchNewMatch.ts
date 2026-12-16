@@ -101,6 +101,23 @@ export function markSeenEntry(
   };
 }
 
+/**
+ * 본인 소유 쌍의 반대쪽 상세 기록에도 확인을 반영한다. 기록이 없으면 첫 방문 기준선에 포함되므로 그대로 두고,
+ * 기록에 아직 없는 ID 는 known 에만 넣어 나중에 재방문해도 신규로 다시 올라오지 않게 한다.
+ */
+export function markSeenMirrorEntry(
+  entry: MatchSeenEntry | undefined,
+  id: string,
+  now: number
+): { entry: MatchSeenEntry | undefined; changed: boolean } {
+  if (!entry) return { entry, changed: false };
+  if (entry.known.includes(id)) return markSeenEntry(entry, id, now);
+  return {
+    entry: { ...entry, known: uniqSorted([...entry.known, id]), updatedAt: now },
+    changed: true,
+  };
+}
+
 export type SplitNewMatches<T> = {
   fresh: T[];
   own: T[];
