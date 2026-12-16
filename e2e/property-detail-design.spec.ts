@@ -48,19 +48,49 @@ for (const width of [320, 430]) {
 
       const back = page.getByRole("link", { name: "뒤로" });
       const title = page.getByRole("heading", { name: "매물 정보" });
-      const share = page.getByRole("button", { name: "공유하기", exact: true });
+      const copy = page.getByTestId("property-detail-copy");
       const edit = page.getByRole("button", { name: "수정", exact: true });
       const del = page.getByRole("button", { name: "삭제", exact: true });
       await expect(edit).toBeVisible({ timeout: 30_000 });
-      const boxes = await Promise.all([back, title, share, edit, del].map((l) => l.boundingBox()));
+      // 헤더에는 더 이상 공유하기가 없고 뒤로·제목·수정·삭제가 한 줄에 있다
+      await expect(page.getByRole("button", { name: "공유하기", exact: true })).toHaveCount(0);
+      const boxes = await Promise.all([back, title, edit, del].map((l) => l.boundingBox()));
       const centers = boxes.map((b) => (b ? b.y + b.height / 2 : NaN));
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(3);
       // 320px에서도 제목이 잘리지 않는다
       expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
-      for (const button of [share, edit]) {
-        await expect(button).toHaveClass(/bg-white/);
-        await expect(button).toHaveClass(/border-gray-300/);
-        await expect(button).toHaveClass(/text-gray-800/);
+      await expect(edit).toHaveClass(/bg-white/);
+      await expect(edit).toHaveClass(/border-gray-300/);
+      await expect(edit).toHaveClass(/text-gray-800/);
+
+      // 복사하기: 협업공유 배지 아래 우측, 약 26~30px 외형, 44px 이상 클릭 영역
+      const network = page.getByRole("button", { name: "협업공유", exact: true });
+      await expect(copy).toHaveText("복사하기");
+      const [copyBox, netBox] = await Promise.all([copy.boundingBox(), network.boundingBox()]);
+      if (!copyBox || !netBox) throw new Error("no copy/network box");
+      // 바깥 실제 버튼은 44px, 안쪽 표시는 약 26~30px
+      const faceBox = await copy.getByTestId("property-detail-copy-face").boundingBox();
+      if (!faceBox) throw new Error("no copy face box");
+      expect(copyBox.height).toBeGreaterThanOrEqual(44);
+      expect(faceBox.height).toBeGreaterThanOrEqual(26);
+      expect(faceBox.height).toBeLessThanOrEqual(30);
+      expect(faceBox.y).toBeGreaterThanOrEqual(netBox.y + netBox.height - 1);
+      expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(width);
+      expect(Math.abs(faceBox.x + faceBox.width - (netBox.x + netBox.width))).toBeLessThanOrEqual(16);
+      // 실제 좌표 hit: 버튼 위·아래 끝과 좌·우 끝
+      const midY = copyBox.y + copyBox.height / 2;
+      const points: Array<[number, number]> = [
+        [copyBox.x + copyBox.width / 2, copyBox.y + 2],
+        [copyBox.x + copyBox.width / 2, copyBox.y + copyBox.height - 2],
+        [copyBox.x + 2, midY],
+        [copyBox.x + copyBox.width - 2, midY],
+      ];
+      for (const [x, y] of points) {
+        const hit = await page.evaluate(
+          ([px, py]) => document.elementFromPoint(px!, py!)?.closest("[data-testid='property-detail-copy']") !== null,
+          [x, y]
+        );
+        expect(hit).toBeTruthy();
       }
       await expect(del).toHaveClass(/bg-red-50/);
       await expect(del).toHaveClass(/text-red-600/);
@@ -185,8 +215,68 @@ for (const width of [320, 430]) {
         }
       }
 
-      await share.click();
+      // 복사 미리보기: 기본값, 상태 토글, 복사 텍스트, 다시 열 때 초기화, 안내 문구 색
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await copy.click();
       await expect(page.getByText("매물 공유 미리보기")).toBeVisible();
+      const optionLabel = (name: string) => page.locator("label", { hasText: name });
+      const checkbox = (name: string) => optionLabel(name).locator("input[type='checkbox']");
+      await expect(optionLabel("지번 가리기")).toBeVisible();
+      const order = await page.locator("label").evaluateAll((els) => els.map((el) => el.textContent?.trim()));
+      expect(order.filter((t) => ["지번 가리기", "호실 제외", "추가내용 제외"].includes(t ?? ""))).toEqual([
+        "지번 가리기",
+        "호실 제외",
+        "추가내용 제외",
+      ]);
+      await expect(checkbox("지번 가리기")).not.toBeChecked();
+      await expect(checkbox("호실 제외")).toBeChecked();
+      await expect(checkbox("추가내용 제외")).toBeChecked();
+      const notice = page.getByTestId("share-modal-notice");
+      await expect(notice).toHaveCSS("background-color", "rgb(255, 247, 237)");
+      await expect(notice).toHaveCSS("color", "rgb(194, 65, 12)");
+      const previewText = page.locator("pre");
+      await expect(previewText).not.toContainText("번 매물");
+      await expect(previewText).not.toContainText("추가내용:");
+      await expect(previewText).not.toContainText("호실:");
+      const addressLine = async () =>
+        ((await previewText.innerText()).split("\n").find((l) => l.startsWith("주소:")) ?? "").trim();
+      const fullShareAddress = await addressLine();
+      await optionLabel("지번 가리기").click();
+      await expect(checkbox("지번 가리기")).toBeChecked();
+      const maskedAddress = await addressLine();
+      expect(maskedAddress.length).toBeLessThanOrEqual(fullShareAddress.length);
+      expect(maskedAddress).not.toMatch(/\d/);
+      // 토글로 표시가 실제로 바뀐다 (지번이 있던 주소는 달라져야 함)
+      if (/\d/.test(fullShareAddress)) expect(maskedAddress).not.toBe(fullShareAddress);
+      const textBeforeExtra = await previewText.innerText();
+      await optionLabel("추가내용 제외").click();
+      await expect(checkbox("추가내용 제외")).not.toBeChecked();
+      await expect(previewText).not.toHaveText(textBeforeExtra);
+      // 짧은 높이 500px에서도 안내·옵션·하단 복사 버튼이 화면 안에 들어온다
+      const originalSize = page.viewportSize();
+      await page.setViewportSize({ width, height: 500 });
+      for (const target of [
+        notice,
+        optionLabel("지번 가리기"),
+        optionLabel("추가내용 제외"),
+        page.getByRole("button", { name: "복사하기", exact: true }).last(),
+      ]) {
+        await target.scrollIntoViewIfNeeded();
+        const box = await target.boundingBox();
+        expect(box && box.y >= 0 && box.y + box.height <= 500).toBeTruthy();
+      }
+      if (originalSize) await page.setViewportSize(originalSize);
+      await page.getByRole("button", { name: "복사하기", exact: true }).last().click();
+      await expect(page.getByText("매물 내용이 복사되었습니다.")).toBeVisible();
+      const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+      expect(clipboard.replace(/\r\n/g, "\n")).toBe(await previewText.innerText());
+      expect(clipboard).toContain(maskedAddress);
+      await page.getByRole("button", { name: "닫기", exact: true }).last().click();
+      await expect(page.getByText("매물 공유 미리보기")).toBeHidden();
+      await copy.click();
+      await expect(checkbox("지번 가리기")).not.toBeChecked();
+      await expect(checkbox("추가내용 제외")).toBeChecked();
+      expect(await addressLine()).toBe(fullShareAddress);
       await page.getByRole("button", { name: "닫기", exact: true }).last().click();
       await expect(page.getByText("매물 공유 미리보기")).toBeHidden();
 

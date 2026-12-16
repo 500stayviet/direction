@@ -79,6 +79,8 @@ interface PropertyBriefProps {
   variant?: "default" | "detail";
   /** 매물 상세 전용 — 카드 윗선에 걸치는 공유 이름표 */
   topLabels?: ReactNode;
+  /** 매물 상세 전용 — 거래 유형 줄 우측의 '복사하기'. 누르면 공유 미리보기를 연다 */
+  onCopy?: () => void;
 }
 
 const chipBase =
@@ -134,6 +136,7 @@ export function PropertyBrief({
   matchPartnerPreview = false,
   variant = "default",
   topLabels,
+  onCopy,
 }: PropertyBriefProps) {
   const detail = variant === "detail";
   const [moveOpen, setMoveOpen] = useState(false);
@@ -276,6 +279,21 @@ export function PropertyBrief({
               </span>
             </>
           )}
+          {detail && onCopy ? (
+            <button
+              type="button"
+              data-testid="property-detail-copy"
+              onClick={onCopy}
+              className="group -my-2 ml-auto inline-flex h-[44px] shrink-0 items-center justify-center whitespace-nowrap px-1.5 text-[12px] font-bold leading-none text-gray-800 transition-opacity hover:opacity-90 active:scale-[0.98]"
+            >
+              <span
+                data-testid="property-detail-copy-face"
+                className="inline-flex h-[28px] items-center justify-center rounded-lg border border-gray-300 bg-white px-3 group-focus-visible:ring-2 group-focus-visible:ring-gray-400"
+              >
+                복사하기
+              </span>
+            </button>
+          ) : null}
         </div>
         {compactContacts ? (
           <div className="space-y-2.5 pt-0.5">

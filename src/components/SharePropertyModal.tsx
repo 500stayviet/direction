@@ -23,13 +23,15 @@ export function SharePropertyModal({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const [maskLotNumber, setMaskLotNumber] = useState(false);
   const [excludeRoomNo, setExcludeRoomNo] = useState(true);
-  const [excludeNotes, setExcludeNotes] = useState(false);
+  const [excludeNotes, setExcludeNotes] = useState(true);
 
   useEffect(() => {
     if (!open) return;
+    setMaskLotNumber(false);
     setExcludeRoomNo(true);
-    setExcludeNotes(false);
+    setExcludeNotes(true);
     setCopied(false);
     setError("");
   }, [open]);
@@ -37,10 +39,11 @@ export function SharePropertyModal({
   const text = useMemo(() => {
     if (!agent) return "";
     return buildPropertyShareText(properties, agent, {
+      maskLotNumber,
       excludeRoomNo,
       excludeNotes,
     });
-  }, [agent, properties, excludeRoomNo, excludeNotes]);
+  }, [agent, properties, maskLotNumber, excludeRoomNo, excludeNotes]);
 
   const handleCopy = async () => {
     if (!text.trim()) return;
@@ -71,11 +74,21 @@ export function SharePropertyModal({
     >
       <div className="space-y-3">
         <div>
-          <p className="text-[13px] leading-snug text-gray-500">
+          <p
+            data-testid="share-modal-notice"
+            className="rounded-xl bg-[#FFF7ED] px-3 py-2 text-[13px] font-semibold leading-snug text-[#C2410C]"
+          >
             고객에게 보낼 내용입니다. 고객과 협력 부동산 정보는 포함되지
             않습니다.
           </p>
           <div className="mt-1 flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            <label className="flex cursor-pointer items-center gap-1.5 text-[13px] font-semibold text-gray-600">
+              <CircleCheck
+                checked={maskLotNumber}
+                onChange={(e) => setMaskLotNumber(e.target.checked)}
+              />
+              지번 가리기
+            </label>
             <label className="flex cursor-pointer items-center gap-1.5 text-[13px] font-semibold text-gray-600">
               <CircleCheck
                 checked={excludeRoomNo}

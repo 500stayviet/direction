@@ -232,7 +232,13 @@ function splitSharePropertyBlocks(body: string): string[] {
 /** 앱 「공유하기」 매물 안내 문구인지 (등록 양식과 구분) */
 export function isPropertyShareText(raw: string): boolean {
   if (isPropertyBlankFormText(raw)) return false;
-  if (/^\s*매물\s*안내\b/im.test(raw)) return true;
+  // 한글 뒤에는 \b가 동작하지 않으므로 제목은 한 줄 전체로, 주소는 행 시작 라벨로 판정한다
+  if (
+    /^[ \t]*매물[ \t]*안내[ \t]*\r?$/m.test(raw) &&
+    /^[ \t]*주소[ \t]*[:：]/m.test(raw)
+  ) {
+    return true;
+  }
   return /■\s*\d+번\s*매물/.test(raw) && /주소\s*[:：]/.test(raw);
 }
 
