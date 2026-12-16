@@ -11,7 +11,7 @@ import {
 import { displayRoomType } from "@/lib/constants";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { customerListBasicFacts, customerListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
-import { ListMoveIn } from "@/components/ListMoveIn";
+import { ListCardInfo, ListMoveIn } from "@/components/ListMoveIn";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import {
   formatPhone,
@@ -226,8 +226,8 @@ export function CustomerListCard({
     }, 0);
     const hasNew = !done && newMatchTotal > 0;
     const phone = c.phone?.trim() ?? "";
-    // 시안처럼 확정 총수를 함께 표시하되 공간이 좁으면 새 매칭을 우선한다.
-    const showMatchCount = matchCount !== undefined;
+    // 미확인 매칭을 모두 확인한 뒤에만 확정 총수를 표시한다.
+    const showMatchCount = !hasNew && matchCount !== undefined;
     const amount = listCardBudgetText(c);
     const facts = customerListBasicFacts(c);
     // 등록자: 내가 등록한 카드는 이름 대신 '나', 팀원 카드는 기존 '공유자 이름'
@@ -246,7 +246,7 @@ export function CustomerListCard({
       <div className={["relative", hasTopLabels ? "pt-[11px]" : "", className].join(" ")}>
         {hasNew || showMatchCount || (showChips && right) ? (
           <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
-            <div className="@container flex min-w-0 flex-1 items-center gap-1">
+            <div className="flex min-w-0 items-center gap-1">
               {hasNew ? (
                 <span
                   data-testid="customer-card-new"
@@ -261,16 +261,13 @@ export function CustomerListCard({
               {showMatchCount ? (
                 <span
                   data-testid="customer-card-match-count"
-                  className={[
-                    "pointer-events-auto h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F1F5F9]",
-                    hasNew ? "hidden @min-[160px]:inline-flex" : "inline-flex",
-                  ].join(" ")}
+                  className="pointer-events-auto inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F1F5F9]"
                 >
                   {`매칭 ${matchCount}`}
                 </span>
               ) : null}
             </div>
-            {showChips && right ? <div className="pointer-events-auto shrink-0">{right}</div> : null}
+            {showChips && right ? <div className="pointer-events-auto flex shrink-0">{right}</div> : null}
           </div>
         ) : null}
         {renderCard(
@@ -313,22 +310,19 @@ export function CustomerListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
-              <div className="flex min-w-0 items-start gap-1">
-                <div className="min-w-0 flex-1 space-y-px">
-              {preferredLabel ? (
-                <p data-testid="customer-card-preferred" title={`선호지역: ${preferredLabel}`}
-                  className={["min-w-0 break-keep text-[17px] font-extrabold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{preferredLabel}</p>
-              ) : null}
-                  {facts.length ? <p data-testid="customer-card-facts" className="break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p> : null}
-                </div>
-                {phone && !done ? (
-                  <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
-                    onClick={(e) => { e.stopPropagation(); onCall?.(); }}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]">
-                    <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]"><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
-                  </a>
+              <ListCardInfo actions={phone && !done ? (
+                <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
+                  onClick={(e) => { e.stopPropagation(); onCall?.(); }}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]">
+                  <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]"><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
+                </a>
+              ) : null}>
+                {preferredLabel ? (
+                  <p data-testid="customer-card-preferred" title={`선호지역: ${preferredLabel}`}
+                    className={["min-w-0 break-keep text-[17px] font-extrabold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{preferredLabel}</p>
                 ) : null}
-              </div>
+                {facts.length ? <p data-testid="customer-card-facts" className="mt-auto break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p> : null}
+              </ListCardInfo>
               <ListMoveIn
                 label={moveInText}
                 days={cardMoveInDays(getCustomerMoveInTarget(c))}

@@ -129,7 +129,7 @@ for (const width of [320, 360, 390, 430]) {
       const moveIn = card.getByTestId("customer-card-move-in");
       await expect(moveIn).toHaveText("입주 12월 29일 ~ 12월 31일");
       const moveInBox = await moveIn.boundingBox();
-      // 입주 기간과 D-day는 전화 버튼 밑에 전폭으로 배치한다
+      // 전화는 선호지역 옆 상단에 둔다
       const preferredBox = await card.getByTestId("customer-card-preferred").boundingBox();
       const phone = await card.getByRole("link", { name: /^전화 걸기/ }).boundingBox();
       const meta = await card.getByTestId("customer-card-meta").boundingBox();
@@ -137,7 +137,7 @@ for (const width of [320, 360, 390, 430]) {
       expect(phone && phone.width >= 44 && phone.height >= 44).toBeTruthy();
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 140 : 170);
-      // 희망지역은 전체 폭 상단, 입주·조건 행은 전화와 겹치지 않고 금액은 하단.
+      // 희망지역은 상단, 입주·조건 행은 전화와 겹치지 않고 금액은 하단.
       const budget = await card.getByTestId("customer-card-budget").boundingBox();
       const badges = await card.getByTestId("list-condition-badges").boundingBox();
       // 조건은 본문 전체 폭을 채우지 않고 글자와 기존 패딩에 맞춘다.
@@ -153,7 +153,12 @@ for (const width of [320, 360, 390, 430]) {
       );
       expect(snug).toBeTruthy();
       expect(preferredBox && moveInBox && preferredBox.y < moveInBox.y).toBeTruthy();
-      expect(moveInBox && phone && moveInBox.y >= phone.y + phone.height - 1).toBeTruthy();
+      const dateRow = await moveIn.locator("..").boundingBox();
+      expect(preferredBox && phone && preferredBox.x + preferredBox.width <= phone.x &&
+        Math.abs(preferredBox.y - phone.y) <= 1).toBeTruthy();
+      expect(dateRow && phone && dateRow.y >= phone.y + phone.height).toBeTruthy();
+      const facts = await card.getByTestId("customer-card-facts").boundingBox();
+      if (facts && dateRow) expect(dateRow.y - facts.y - facts.height).toBeCloseTo(1, 1);
       expect(badges && budget && badges.y + badges.height <= budget.y + 1).toBeTruthy();
       expect(phone && budget && phone.y + phone.height <= budget.y + 1).toBeTruthy();
       expect(budget && meta && meta.y >= budget.y + budget.height - 1).toBeTruthy();

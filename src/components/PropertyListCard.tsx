@@ -4,7 +4,7 @@ import { type ReactElement, type ReactNode } from "react";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { LastViewedBadge } from "@/components/CustomerDetailMatchCard";
 import { PhoneChip } from "@/components/PhoneLink";
-import { PropertyCardAddressActions, PropertyListPlace } from "@/components/PropertyListAddress";
+import { PropertyListAddress, PropertyListPlace } from "@/components/PropertyListAddress";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { PropertyListNaviButton, PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import {
@@ -20,7 +20,7 @@ import {
 } from "@/lib/format";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { propertyListBasicFacts, propertyListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
-import { ListMoveIn } from "@/components/ListMoveIn";
+import { ListCardInfo, ListMoveIn } from "@/components/ListMoveIn";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import { formatSavedDate } from "@/lib/date";
 import { peekCurrentUser } from "@/lib/auth";
@@ -175,8 +175,8 @@ export function PropertyListCard({
       return sum + (Number.isFinite(n) && n > 0 ? n : 1);
     }, 0);
     const hasNew = !lastViewed && !done && newMatchTotal > 0;
-    // 시안처럼 확정 총수를 함께 표시하되 공간이 좁으면 새 매칭을 우선한다.
-    const showMatchCount = matchCount !== undefined && !lastViewed;
+    // 미확인 매칭을 모두 확인한 뒤에만 확정 총수를 표시한다.
+    const showMatchCount = !hasNew && matchCount !== undefined && !lastViewed;
     const amount = listCardBudgetText({ ...p, dealType: p.dealType ?? "" });
     const viewer = viewerId ?? peekCurrentUser()?.id;
     const listSharer = viewer && p.createdBy === viewer ? "나" : sharer;
@@ -203,7 +203,7 @@ export function PropertyListCard({
       <div className={["relative", hasTopLabels ? "pt-[11px]" : "", className].join(" ")}>
         {hasTopLabels ? (
           <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
-            <div className="@container flex min-w-0 flex-1 items-center gap-1">
+            <div className="flex min-w-0 items-center gap-1">
               {lastViewed ? <LastViewedBadge className="pointer-events-auto" /> : null}
               {hasNew ? (
                 <span
@@ -219,16 +219,13 @@ export function PropertyListCard({
               {showMatchCount ? (
                 <span
                   data-testid="property-card-match-count"
-                  className={[
-                    "pointer-events-auto h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F9FAFB]",
-                    hasNew ? "hidden @min-[160px]:inline-flex" : "inline-flex",
-                  ].join(" ")}
+                  className="pointer-events-auto inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F9FAFB]"
                 >
                   {`매칭 ${matchCount}`}
                 </span>
               ) : null}
             </div>
-            {!done && right ? <div className="pointer-events-auto shrink-0">{right}</div> : null}
+            {!done && right ? <div className="pointer-events-auto flex shrink-0">{right}</div> : null}
           </div>
         ) : null}
         {renderCard(
@@ -272,21 +269,22 @@ export function PropertyListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
-              <PropertyCardAddressActions address={p.address} done={done} actions={<>
-                  {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
-                  {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
+              <ListCardInfo actions={<>
+                {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
+                {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
                   <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />
                 ) : (
                   <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} onCall={onCall} />
-                  )}
+                )}
               </>}>
-                  {!matchPartnerContact ? <PropertyListPlace place={propertyListPlaceLine(p)} done={done} /> : null}
-                  {facts.length > 0 ? (
-                    <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-[1.15] [overflow-wrap:anywhere] max-[380px]:text-[12px]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
-                      {facts.join(" · ")}
-                    </p>
-                  ) : null}
-              </PropertyCardAddressActions>
+                <PropertyListAddress listCard address={p.address} done={done} />
+                {!matchPartnerContact ? <PropertyListPlace place={propertyListPlaceLine(p)} done={done} /> : null}
+                {facts.length > 0 ? (
+                  <p data-testid="property-card-facts" className={["mt-auto break-keep text-[12.5px] font-semibold leading-[1.15] [overflow-wrap:anywhere] max-[380px]:text-[12px]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
+                    {facts.join(" · ")}
+                  </p>
+                ) : null}
+              </ListCardInfo>
               <ListMoveIn label={moveInListText} days={days} done={done} testId="property-card-move-in" />
               <ListConditionBadges rows={propertyListConditions(p)} done={done} />
               {budget}

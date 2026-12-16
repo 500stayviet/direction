@@ -1,4 +1,15 @@
-/** 연락 버튼과 폭을 공유하지 않는 목록·매칭 카드의 입주일 행. */
+import type { ReactNode } from "react";
+
+/** 버튼은 주소 옆 상단에 고정하고, 마지막 정보 행만 입주일 바로 위에 붙인다. */
+export function ListCardInfo({ children, actions }: { children: ReactNode; actions: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-start gap-1">
+      <div className="flex min-h-11 min-w-0 flex-1 flex-col gap-px">{children}</div>
+      <div className="flex shrink-0 items-start empty:hidden">{actions}</div>
+    </div>
+  );
+}
+
 export function ListMoveIn({ label, days, done = false, testId }: {
   label: string;
   days?: number | null;
@@ -7,7 +18,7 @@ export function ListMoveIn({ label, days, done = false, testId }: {
 }) {
   if (!label) return null;
   return (
-    <p className={`mt-0.5 flex min-h-[17px] flex-wrap items-center gap-x-[5px] gap-y-px text-[12px] font-semibold leading-[1.15] ${done ? "text-gray-400" : "text-gray-600"}`}>
+    <p className={`mt-px flex min-h-[17px] flex-wrap items-center gap-x-[5px] gap-y-px text-[12px] font-semibold leading-[1.15] ${done ? "text-gray-400" : "text-gray-600"}`}>
       <span data-testid={testId} className="min-w-0 break-keep [overflow-wrap:anywhere]">{label}</span>
       {!done && days != null && (
         <span

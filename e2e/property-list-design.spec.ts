@@ -95,10 +95,12 @@ for (const width of [320, 360, 390, 430]) {
       const iconBox = await icon.boundingBox();
       expect(addressBox && phoneBox && budgetBox && iconBox && Math.abs(iconBox.y - phoneBox.y) <= 1 && iconBox.x < phoneBox.x && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
       expect(phoneBox && phoneBox.height >= 44 && iconBox && iconBox.height >= 44).toBeTruthy();
-      const actionsTop = await card.getByTestId("property-card-address-layout").getAttribute("data-actions-top");
-      expect(addressBox && iconBox && (actionsTop === "true"
-        ? addressBox.x + addressBox.width <= iconBox.x + 1 && Math.abs(addressBox.y - iconBox.y) <= 3
-        : addressBox.x + addressBox.width >= iconBox.x + iconBox.width && addressBox.y + addressBox.height <= iconBox.y + 1)).toBeTruthy();
+      const dateRow = await card.getByTestId("property-card-move-in").locator("..").boundingBox();
+      const facts = await card.getByTestId("property-card-facts").boundingBox();
+      expect(addressBox && iconBox && addressBox.x + addressBox.width <= iconBox.x &&
+        Math.abs(addressBox.y - iconBox.y) <= 1).toBeTruthy();
+      expect(dateRow && iconBox && dateRow.y >= iconBox.y + iconBox.height).toBeTruthy();
+      expect(facts && dateRow && Math.abs(dateRow.y - facts.y - facts.height - 1) < 0.1).toBeTruthy();
       const article = await card.locator("article").boundingBox();
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 155 : 180);
@@ -155,9 +157,9 @@ for (const width of [320, 360, 390, 430]) {
       const moveIn = card.getByTestId("property-card-move-in");
       if ((await moveIn.count()) > 0) await expect(moveIn).not.toContainText("년");
 
-      // 확정 총수와 새 매칭이 함께 보일 수 있다
+      // 새 매칭과 확정 총수는 동시에 보이지 않는다
       await expect(
-        card.getByTestId("property-card-match-count").or(card.getByTestId("property-card-new")).first()
+        card.getByTestId("property-card-match-count").or(card.getByTestId("property-card-new"))
       ).toHaveText(/^(새 )?매칭 \d+건?$/, { timeout: 30_000 });
 
       const overflow = await page.evaluate(

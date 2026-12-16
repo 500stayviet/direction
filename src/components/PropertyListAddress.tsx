@@ -28,21 +28,23 @@ function addressLabel(address?: string | null) {
 }
 
 /** 카드 본문 주소는 표시하고 네비는 별도 액션에서 연다. */
-function PropertyListAddress({
+export function PropertyListAddress({
   address,
   done = false,
   inline = false,
+  listCard = false,
 }: {
   address?: string | null;
   done?: boolean;
   inline?: boolean;
+  listCard?: boolean;
 }) {
   const label = addressLabel(address);
   return (
     <p
       data-testid="property-card-address"
       title={label}
-      className={`${ADDRESS_TEXT_CLASS} ${inline ? "inline-block max-w-full align-top" : "block w-full"} ${done ? "text-gray-500" : "text-gray-900"}`}
+      className={`${listCard ? "min-w-0 break-keep text-[17px] font-extrabold leading-[1.15] [overflow-wrap:anywhere]" : ADDRESS_TEXT_CLASS} ${inline ? "inline-block max-w-full align-top" : "block w-full"} ${done ? "text-gray-500" : "text-gray-900"}`}
     >
       <PropertyAddressText text={label} />
     </p>

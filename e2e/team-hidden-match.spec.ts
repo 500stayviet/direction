@@ -38,9 +38,9 @@ test("내가 숨긴 팀 공유 매물은 내 고객의 매칭 총수·상세에�
     await pair.memberPage.goto("/customers");
     const card = pair.memberPage.locator(`#list-customer-${customerId}`);
     await expect(card).toBeVisible({ timeout: 30_000 });
-    // 새 매칭과 총수가 함께 표시되면 첫 번째 표시를 확인한다
+    // 새 매칭과 총수 중 하나만 표시한다
     await expect(
-      card.getByTestId("customer-card-match-count").or(card.getByTestId("customer-card-new")).first()
+      card.getByTestId("customer-card-match-count").or(card.getByTestId("customer-card-new"))
     ).toBeVisible({ timeout: 40_000 });
 
     // 멤버가 그 매물을 내 목록에서 숨긴다(상세의 숨기기)
@@ -75,7 +75,7 @@ test("내가 숨긴 팀 공유 매물은 내 고객의 매칭 총수·상세에�
     await pair.memberPage.goto("/customers");
     const backCard = pair.memberPage.locator(`#list-customer-${customerId}`);
     await expect(
-      backCard.getByTestId("customer-card-match-count").or(backCard.getByTestId("customer-card-new")).first()
+      backCard.getByTestId("customer-card-match-count").or(backCard.getByTestId("customer-card-new"))
     ).toContainText(/매칭 [1-9]|새 매칭/, { timeout: 60_000 });
   } finally {
     await pair.ownerCtx.close();

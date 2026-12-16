@@ -2850,3 +2850,9 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - src/lib/deadline.test.ts, src/lib/customerDetailFormat.test.ts, src/lib/publicNetworkMatch.test.ts 및 e2e/customer-list-design.spec.ts, e2e/property-list-design.spec.ts를 갱신한다. 단위 검사, 타입, lint, build, 격리 Chromium 실컴포넌트 320·360·390·430px 및 시안 대조 후 이 범위만 main 커밋·푸시한다.
 - U7 시안 대조 보완. CustomerListCard.tsx와 PropertyListCard.tsx 상단에서 새 매칭과 확정 총수를 함께 표시하되 공유 버튼과 폭이 부족하면 새 매칭을 우선한다. e2e/team-hidden-match.spec.ts와 목록 검사에서 동시 표시를 반영하고, src/lib/deadline.test.ts의 기존 고객 픽스처 필수값 누락도 보완한다.
 - U7 완료. 단위 검사 1,878개, 변경 테스트 포함 타입 검사, 빌드, lint(기존 경고 13개) 및 격리 Chromium에서 너비별 카드 배치 확인. docs/WORK_REPORTS/2026-12-16-card-badges-dday.md 참조.
+
+## U8 매칭 배지 복원과 날짜 행 정렬
+- U7 상단 동시 표시를 취소한다. src/components/CustomerListCard.tsx, PropertyListCard.tsx에서 새 매칭이 있으면 새 매칭만, 없으면 확정 매칭 총수만 표시한다. 0과 미확정은 구분한다.
+- src/components/ListMoveIn.tsx에 정보·버튼 공통 배치를 두고 고객·매물과 NetworkMatchCompactCard.tsx에 적용한다. 승인된 card-info-top-actions 시안 오른쪽처럼 PropertyListAddress.tsx의 주소·선호지역 옆 상단에 네비·전화·채팅을 두고 정보 행만 내려 입주일과 1px 간격으로 붙인다. 목록 우측 상단 공유 버튼과 상세 하단 내/팀/협업 매칭 출처 배지를 유지한다. 조건, D-day, 44px 터치 영역과 팀 묶음은 유지한다.
+- e2e/customer-list-design.spec.ts, e2e/property-list-design.spec.ts, e2e/team-hidden-match.spec.ts에서 단일 배지와 정렬을 확인한다. 빌드·타입·lint·단위 및 격리 Chromium 320~430px를 검수한다.
+- U8 구현·검수 완료. 우측 공유·출처 배지와 상단 연락 버튼을 분리하고 정보 행과 입주일 간격 1px 확인. docs/WORK_REPORTS/2026-12-16-card-top-actions.md 참조.
