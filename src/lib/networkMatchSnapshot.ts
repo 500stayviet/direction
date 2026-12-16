@@ -1,6 +1,11 @@
 import type { NetworkMatchItem } from "./networkMatchClient";
 
-const STORAGE_KEY = "direction.network-match-snapshots.v2";
+// v3: 대출·보증보험 공개 필드 추가 — 이전 버전 캐시는 읽지 않는다
+const STORAGE_KEY = "direction.network-match-snapshots.v3";
+
+/** 허용값("유"/"무")만 통과 — 그 밖의 값은 캐시에 남기지 않는다 */
+const yesNoOrNull = (v: unknown): "유" | "무" | null | undefined =>
+  v === undefined ? undefined : v === "유" || v === "무" ? v : null;
 export const NETWORK_SNAPSHOT_MAX_AGE_MS = 5 * 60_000;
 const MAX_ENTRIES = 20;
 const MAX_STORAGE_CHARS = 250_000;
@@ -77,12 +82,14 @@ export function saveNetworkMatchSnapshot(
       monthlyRent: { from: item.monthlyRent.from, to: item.monthlyRent.to },
       preferredRegions: item.preferredRegions, wantsParking: item.wantsParking,
       wantsElevator: item.wantsElevator, hasPet: item.hasPet,
+      wantsLoan: yesNoOrNull(item.wantsLoan), wantsInsurance: yesNoOrNull(item.wantsInsurance),
     } : {
       ...common,
       deposit: item.deposit, monthlyRent: item.monthlyRent, region: item.region,
       maintenanceFee: item.maintenanceFee, options: item.options,
       maintenanceIncludes: item.maintenanceIncludes, parking: item.parking,
       elevator: item.elevator, petAllowed: item.petAllowed,
+      loan: yesNoOrNull(item.loan), insurance: yesNoOrNull(item.insurance),
     };
   });
   const entries = load(storage, now);
@@ -107,6 +114,7 @@ export function removeNetworkMatchSnapshot(storage: StorageAccess, key: string, 
 
 export function clearNetworkMatchSnapshots(storage: StorageAccess) {
   persist(storage, []);
+  try { storage.removeItem("direction.network-match-snapshots.v2"); } catch { /* 저장소 제한은 무시 */ }
 }
 
 /** 순서와 값이 같은 카드에는 기존 참조를 유지한다. */

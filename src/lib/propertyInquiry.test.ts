@@ -1584,7 +1584,7 @@ describe("PLAN R1: 채팅 양쪽 협업 카드 서버 보강", () => {
   it("조회 오류는 예외로 올려 호출부가 보강만 생략하게 한다(빈 성공으로 숨기지 않는다)", async () => {
     const { loadThreadMatchData } = await import("./serverInquiryOwnCard");
     for (const table of ["property_inquiry_thread_links", "customers", "listed_properties", "profiles", "workspace_members"]) {
-      await assert.rejects(loadThreadMatchData(fakeAdmin(baseData(), table).admin, [thread(1, ME, OTHER)], ME), undefined, table);
+      await assert.rejects(loadThreadMatchData(fakeAdmin(baseData(), table).admin, [thread(1, ME, OTHER)], ME), table);
     }
   });
 
@@ -1760,6 +1760,48 @@ describe("[J] 채팅 매칭 상세·재진입", () => {
       assert.equal("parkingFeeText" in (listMatchSide(s) ?? {}), false);
     }
     assert.equal(matchDetailRows({ ...side("mine", "customer", cust()), parkingFeeText: "월 5만원" }).some((r) => r.label === "주차비"), false);
+  });
+
+  it("내·상대 카드 모두 대출·보증보험·주차·엘베를 같은 기준으로 보여 주고 3개로 자르지 않는다", async () => {
+    const { matchTags } = await import("./inquiryMatchCards");
+    const p = prop({ loan: "유", insurance: "무", parking: "무", elevator: false, options: ["에어컨"] });
+    for (const owner of ["mine", "other"] as const) {
+      const tags = matchTags(side(owner, "property", p));
+      assert.deepEqual(tags.map((t) => [t.label, t.text, t.tone]), [
+        ["대출", "대출 가능", "yes"], ["보증보험", "보증보험 불가", "no"], ["주차", "주차 불가", "no"], ["엘베", "엘베 없음", "no"], ["옵션", "에어컨", "yes"],
+      ]);
+      const c = cust({ wantsLoan: "유", wantsInsurance: "무", wantsParking: "무", wantsElevator: null });
+      assert.deepEqual(matchTags(side(owner, "customer", c)).map((t) => [t.label, t.tone]), [
+        ["대출", "yes"], ["보증보험", "any"], ["주차", "any"], ["엘베", "neutral"],
+      ]);
+    }
+    // 상세: 긍정은 항목명만 보이고 상태는 sr-only, 불가·없음은 보인다
+    assert.deepEqual(matchTags(side("other", "property", p)).map((t) => [t.visible, t.hidden]), [
+      ["대출", "가능"], ["보증보험 불가", ""], ["주차 불가", ""], ["엘베 없음", ""], ["에어컨", ""],
+    ]);
+    // 매매는 보증보험·주차 비대상, 토지는 엘베도 없음, 필드가 없는 예전 값은 대출·보증보험을 숨긴다
+    assert.deepEqual(matchTags(side("other", "property", prop({ dealType: "매매", loan: "무", insurance: "유" }))).map((t) => t.label), ["대출", "엘베"]);
+    assert.deepEqual(matchTags(side("other", "property", prop({ roomType: "토지" }))).map((t) => t.label), []);
+    assert.deepEqual(matchTags(side("other", "property", prop())).map((t) => t.label), ["주차", "엘베"]);
+    const src = readFileSync("src/components/InquiryMatchCards.tsx", "utf8");
+    assert.doesNotMatch(src, /tags\.slice\(0, 3\)|옵션 유/);
+  });
+
+  it("목록 투영은 대출·보증보험도 비운다", async () => {
+    const { matchSideOf, listMatchSide } = await import("./serverInquiryOwnCard");
+    const row = (payload: Record<string, unknown>) => ({
+      id: "p9", user_id: "u1", workspace_id: null, workspace_shared: true, network_shared: true, deleted_at: null, payload,
+    }) as unknown as Parameters<typeof matchSideOf>[2];
+    const full = matchSideOf("other", "property", row({ roomType: "투룸", dealType: "전세", deposit: 3000, loanAvailable: "유", insuranceType: "HUG" }), "업체");
+    assert.deepEqual([(full.item as Property).loan, (full.item as Property).insurance], ["유", "유"]);
+    const slim = listMatchSide(full)?.item as Property;
+    assert.deepEqual([slim.loan, slim.insurance], [null, null]);
+    assert.doesNotMatch(JSON.stringify(full), /HUG/);
+    const customerFull = matchSideOf("mine", "customer", row({ roomType: "투룸", dealType: "전세", deposit: 3000, loanNeeded: "유", loanType: "디딤돌", insuranceNeeded: "무" }), "업체");
+    assert.deepEqual([(customerFull.item as Customer).wantsLoan, (customerFull.item as Customer).wantsInsurance], ["유", "무"]);
+    assert.doesNotMatch(JSON.stringify(customerFull), /디딤돌/);
+    const slimCustomer = listMatchSide(customerFull)?.item as Customer;
+    assert.deepEqual([slimCustomer.wantsLoan, slimCustomer.wantsInsurance], [null, null]);
   });
 
   it("상세 값에는 협업공유·내 상호·연락처·지도 항목이 없다", async () => {

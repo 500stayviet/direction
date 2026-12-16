@@ -7,6 +7,15 @@
  * - 응답은 공개 허용 항목만으로 새로 구성한다(원본 객체를 펼치지 않는다).
  */
 import { customerParkingMatters } from "@/lib/customerParking";
+import {
+  customerLoanValue,
+  customerNeedValue,
+  insuranceDepositOf,
+  needsJeonseInsurance,
+  needsLoanFlag,
+  propertyAvailValue,
+  propertyInsuranceValue,
+} from "@/lib/format";
 import { createHmac } from "node:crypto";
 import { loadPublicPhones } from "@/lib/publicContact";
 import type { createAdminClient } from "@/lib/supabase/admin";
@@ -85,6 +94,10 @@ export type PublicNetworkProperty = {
   parking: "유" | "무" | null;
   elevator: boolean | null;
   petAllowed: "유" | "무" | null;
+  /** 대출 가능 여부 — 적용 대상 유형만 값이 있고 그 외·미입력은 null. 예전 캐시에는 필드가 없다. 금융 종류는 담지 않는다. */
+  loan?: "유" | "무" | null;
+  /** 보증보험 가능 여부 — 적용 대상(전세·보증금 있는 주거 월세)만. 보험 종류는 담지 않는다. */
+  insurance?: "유" | "무" | null;
   agency: PublicAgency;
   /** 한국 시간 기준 YYYY-MM-DD */
   registeredDate: string | null;
@@ -105,6 +118,10 @@ export type PublicNetworkCustomer = {
   wantsParking: "유" | "무" | null;
   wantsElevator: "유" | "무" | null;
   hasPet: "유" | "무" | null;
+  /** 대출 필요 여부 — 적용 대상 유형만(필요=유, 무관=무). 대출 종류는 담지 않는다. */
+  wantsLoan?: "유" | "무" | null;
+  /** 보증보험 필요 여부 — 적용 대상만 */
+  wantsInsurance?: "유" | "무" | null;
   agency: PublicAgency;
   registeredDate: string | null;
 };
@@ -275,9 +292,12 @@ export function toPublicProperty(
     region: publicRegionOf(p.address),
     options: allowedOnly(p.options, PROPERTY_OPTIONS),
     maintenanceIncludes: allowedOnly(p.maintenanceIncludes, MAINTENANCE_OPTIONS),
-    parking: yn(p.parkingType),
-    elevator: typeof p.elevator === "boolean" ? p.elevator : null,
+    parking: propertyAvailValue(p.parkingType),
+    elevator: ((v) => (v === null ? null : v === "유"))(propertyAvailValue(p.elevator)),
     petAllowed: yn(p.petAllowed),
+    loan: needsLoanFlag(p.roomType) || (p.roomType === "상가" && propertyAvailValue(p.loanAvailable) !== null)
+      ? propertyAvailValue(p.loanAvailable) : null,
+    insurance: needsJeonseInsurance(p.dealType, p.roomType, p.deposit) ? propertyInsuranceValue(p.insuranceType) : null,
     agency: { name: agency.name, phone: agency.phone },
     registeredDate: toKstDate(p.createdAt),
   };
@@ -324,9 +344,12 @@ export function toPublicCustomer(
     moveInLabel: publicMoveInRange(c),
     preferredRegions,
     // 11-c: 매매 고객은 주차를 묻지 않으므로 공개값도 없음(null)
-    wantsParking: customerParkingMatters(c) ? yn(c.parkingType) : null,
-    wantsElevator: yn(c.elevatorNeeded),
+    wantsParking: customerParkingMatters(c) ? customerNeedValue(c.parkingType) : null,
+    wantsElevator: customerNeedValue(c.elevatorNeeded),
     hasPet: yn(c.petAllowed),
+    wantsLoan: needsLoanFlag(c.roomType) ? customerLoanValue(c) : null,
+    wantsInsurance: needsJeonseInsurance(c.dealType, c.roomType, insuranceDepositOf(c.deposit, c.depositTo))
+      ? customerNeedValue(c.insuranceNeeded) : null,
     agency: { name: agency.name, phone: agency.phone },
     registeredDate: toKstDate(c.createdAt),
   };

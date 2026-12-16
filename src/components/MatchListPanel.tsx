@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PropertyBrief } from "@/components/PropertyBrief";
 import { CustomerBrief } from "@/components/CustomerBrief";
 import { PropertyListCard } from "@/components/PropertyListCard";
-import { DetailPropertyMatchCard } from "@/components/CustomerDetailMatchCard";
+import { DetailPropertyMatchCard, ExcludeIconButton } from "@/components/CustomerDetailMatchCard";
 import { CustomerListCard } from "@/components/CustomerListCard";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import type { CardCheck } from "@/lib/matchPoolFreshness";
@@ -33,24 +33,6 @@ function useAlertsTick() {
     subscribeTeamAlerts,
     getTeamAlertsSnapshot,
     getTeamAlertsSnapshot
-  );
-}
-
-/** 매칭에서만 제외(원본 등록 건은 보존) — 누르면 확인 모달을 연다. */
-function ExcludeButton({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) {
-  return (
-    <button
-      type="button"
-      aria-label="매칭에서 제외"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onClick();
-      }}
-      className={compact ? "relative z-20 whitespace-nowrap text-[11px] font-semibold text-gray-500 hover:text-red-500" : "relative z-20 whitespace-nowrap rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500 shadow-sm transition-colors hover:bg-red-50 hover:text-red-500"}
-    >
-      매칭에서 제외
-    </button>
   );
 }
 
@@ -334,8 +316,8 @@ export function MatchingPropertiesSection({
                   <span className={`inline-flex h-[22px] items-center rounded-md px-2 text-[11px] font-bold ${team ? "bg-[#2563EB] text-white" : "border border-gray-300 bg-white text-gray-500"}`}>
                     {team ? "팀원공유" : "내 매물"}
                   </span>
-                ) : <ExcludeButton onClick={() => setPendingExclude(p)} />}
-                matchFooter={compact ? <ExcludeButton compact onClick={() => setPendingExclude(p)} /> : undefined}
+                ) : <ExcludeIconButton onClick={() => setPendingExclude(p)} />}
+                matchFooter={compact ? <ExcludeIconButton onClick={() => setPendingExclude(p)} /> : undefined}
                 customCard={
                   variant === "customer-detail" && !compact ? (
                     <DetailPropertyMatchCard
@@ -343,7 +325,7 @@ export function MatchingPropertiesSection({
                       partner={partner}
                       isNew={matchNew}
                       lastViewed={lastViewed}
-                      right={<ExcludeButton onClick={() => setPendingExclude(p)} />}
+                      right={<ExcludeIconButton onClick={() => setPendingExclude(p)} />}
                     />
                   ) : undefined
                 }
@@ -574,8 +556,8 @@ export function MatchingCustomersSection({
                   <span className={`inline-flex h-[22px] items-center rounded-md px-2 text-[11px] font-bold ${team ? "bg-[#2563EB] text-white" : "border border-gray-300 bg-white text-gray-500"}`}>
                     {team ? "팀원공유" : "내 고객"}
                   </span>
-                ) : <ExcludeButton onClick={() => setPendingExclude(c)} />}
-                matchFooter={compact ? <ExcludeButton compact onClick={() => setPendingExclude(c)} /> : undefined}
+                ) : <ExcludeIconButton onClick={() => setPendingExclude(c)} />}
+                matchFooter={compact ? <ExcludeIconButton onClick={() => setPendingExclude(c)} /> : undefined}
                 renderCard={(card) => (
                   <SwipeRevealRow
                     onTap={() => void tryOpen(c)}

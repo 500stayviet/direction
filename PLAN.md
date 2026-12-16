@@ -2804,3 +2804,20 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - src/lib/externalMatchAlerts.test.ts 에 최초 조회, 기존 known만 있는 행복과 새 한결이 함께 노출되는 사례, 상대 한 건 열람·원격 읽음 병합·재조회, 쌍 제거·재등장, 계정 전환·제외·중복, 양방향 종류, 과거 알림 미발송을 검증한다.
 - 저장 형식, reconcileExternalAlerts의 알림 판정, 앱 알림·탭 합계·푸시, 내 매칭, DB 및 환경파일 변경 금지. Codex가 단독 및 전체 단위 테스트, lint, build, 화면 호출부와 git diff를 검수한다.
 - U3 검수 완료. 최초 등록 쌍 누락을 재현하고 수정 후 2건 표시·알림 1건·재로그인 모의·개별 읽음을 확인했다. 외부 단독 29개 통과. 빌드 동시 실행 중 기존 채팅 시간 테스트 1건 실패 후 단독 65.6ms, 전체 재실행 1,837개 통과. lint 오류 0건, 기존 경고 13건, 앱 타입 검사·빌드 통과. 운영 반영 전.
+
+## U4 고객·매물 조건 배지 통일과 매칭 카드 하단 정리
+- 고객·매물 목록과 상세의 내 매칭·팀·협업 카드, 미리보기, 채팅의 내/상대 카드 및 상세에서 적용되는 대출·보증보험·주차·엘베 상태를 빠짐없이 표시한다.
+- 카드에는 항목명만, 상세는 고객 무관·매물 불가(엘베 없음)를 덧붙인다. 상세 하단 매칭 카드의 ‘매칭에서 제외’ 글자를 없애고 동작은 유지한다.
+- src/lib/listCardPresentation.ts, src/components/ListConditionBadges.tsx 에서 공통 상태와 표기를 정의한다. 초록 #E8F8F1/#087443 필요·가능, 아주 연한 파랑 #F0F7FF/#2563EB 무관, 연빨강 #FEF0F0/#B91C1C 불가. 카드에는 대출/보증보험/주차/엘베/옵션만 보이고 상태는 접근성 텍스트로 유지한다. 옵션은 있을 때만, 기존 미입력은 무관과 구별하고 완료·비대상 규칙 유지. src/components/CustomerListCard.tsx, src/components/PropertyListCard.tsx, src/components/CustomerDetailMatchCard.tsx 에서 필요한 경우 공통 배지 연결.
+- src/components/CustomerBrief.tsx, src/components/PropertyBrief.tsx 의 상세·매칭 미리보기에서도 위 색과 문구 적용. 긍정은 항목명만 보인다. 상세 주차비·실제 옵션 유지, 카드에 비용 표시 금지.
+- src/lib/publicNetworkMatch.ts 의 PublicNetworkProperty/Customer 및 toPublicProperty/Customer에 적용 대상인 대출·보증보험 가능/필요 여부만 안전하게 정규화해 추가한다. 기존 format.ts 적용 기준과 호환 변환 재사용. 원본 금융 종류·개인정보 노출 금지. src/lib/networkMatchSnapshot.ts 캐시 허용목록·버전 보완. src/lib/serverInquiryOwnCard.ts 의 matchSideOf 연동 및 listMatchSide 축소 유지. 필요시 src/lib/networkMatchClient.ts 타입 보완.
+- src/components/NetworkMatchCompactCard.tsx, src/components/NetworkMatchDetail.tsx, src/lib/inquiryMatchCards.ts, src/components/InquiryMatchCards.tsx 에 공통 조건 적용. 채팅 3개 잘림 해소. 주차·엘베·기타 정보와 거래 유형별 비대상 보존. 모바일 줄바꿈.
+- src/components/MatchListPanel.tsx 및 src/components/NetworkMatchCompactCard.tsx 의 매칭 제외 버튼은 글자 대신 작은 빼기 원형 아이콘으로 통일하고 aria-label·title·클릭 영역·이벤트 차단 유지. src/components/NetworkMatchSection.tsx의 좌우 스와이프, 확인창, 취소·되돌리기 및 기존 날짜·상호 유지.
+- src/lib/customerDetailFormat.test.ts, src/lib/publicNetworkMatch.test.ts, src/lib/networkMatchClient.test.ts, src/lib/propertyInquiry.test.ts 관련 테스트 보완. 상태·비대상·캐시·보안·채팅 양쪽 검증. 매칭 필터·알림·등록·DB·환경파일·기존 미커밋 E2E 등 다른 작업은 수정 금지.
+- Codex가 diff, 단위 테스트, lint, build, 타입 및 격리된 모바일 렌더링을 검수한 뒤 U4 관련 변경만 main에 커밋·푸시한다.
+- U4 검수 보완 1. 렌더링에서 협업·채팅 상세와 고객 상세의 초록 배지에 대출 가능·대출 필요가 노출됐다. 모든 긍정 상태는 항목명만 보이고 필요·가능·유 등은 sr-only로 남긴다. 상세 무관·불가·엘베 없음만 보이게 하고 주차비·실제 옵션명은 유지한다. e2e/property-detail-design.spec.ts 기존 대출 가능·주차비 접근성, 엘리베이터 미입력 계약은 보존한다. 채팅·협업 상세에도 공통 표기 함수를 사용한다.
+- U4 검수 보완 2. src/components/CustomerListCard.tsx의 기본형 중 matchPartnerContact인 매칭 카드도 누락 없이 배지 적용. CustomerDetailMatchCard에서 상가 대출 설명 중복 방지. src/lib/publicNetworkMatch.ts와 src/lib/listCardPresentation.ts에서 상가 대출 명시적 불가도 표시하고(매칭 기준 불변) 주차·엘베 구형 호환값도 format.ts로 정규화한다. 상세 대출 대상은 기존 needsLoanFlag 기준과 일치시킨다. 매매 주차 등 비대상은 그대로 숨긴다.
+- U4 검수 보완 3. CustomerBrief.tsx는 showLoanInsurancePet이 건물 대출을 숨기고 PropertyBrief.tsx는 showResidentialExtras가 건물·상가 대출을 숨긴다. 두 컴포넌트의 대출 칩에만 needsLoanFlag를 쓰고 매물 상가의 명시적인 유·무도 목록처럼 표시한다. PropertyBrief 대출·주차·엘베는 목록과 같은 propertyAvailValue 기준으로 정규화하고 기존 주차비 보존. 테스트 포함 타입 검증에서 발견한 src/lib/customerDetailFormat.test.ts 오피스텔 fixture options 빈 배열 타입을 string[]로, src/lib/propertyInquiry.test.ts loadThreadMatchData 실패 assert.rejects의 undefined 인자를 제거하여 (promise, table) 형식으로 바로잡는다. 실행 중 확인한 매칭 제외 버튼과 채팅 태그 테스트는 최종 단독 및 전체 재확인한다.
+- U4 검수 보완 4. 상가 매매 loanAvailable 무로 상세를 렌더링하면 대출 불가가 빠진다. needsLoanFlag("상가")가 false이므로 src/components/PropertyBrief.tsx 711행에서 (needsLoanFlag(property.roomType) || (property.roomType === "상가" && loanValue !== null)) 조건으로 바꿔 명시값만 표시한다.
+- U4 빌드 보완. git에서 제외된 out/manual-match-1216의 구버전 사본이 새 ConditionTone과 충돌해 빌드 실패. tsconfig.json의 exclude에 생성물 디렉터리 out만 추가해 소스 검사를 유지하고 빌드를 다시 확인한다.
+- U4 검수 완료. 관련 337개·전체 1,845개 단위 테스트, 앱 및 변경 테스트 타입, 빌드, 모바일 36건과 추가 8건, 아이콘 클릭·Enter 확인. lint 오류 0건·기존 경고 13건. 운영 로그인 E2E와 배포는 미검증.

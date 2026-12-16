@@ -101,14 +101,14 @@ export function listMatchSide(side: InquiryMatchSide | null): InquiryMatchSide |
     const p = side.item as PublicNetworkProperty;
     const item: PublicNetworkProperty = {
       ...base, deposit: p.deposit, monthlyRent: p.monthlyRent, maintenanceFee: null, region: p.region,
-      options: [], maintenanceIncludes: [], parking: null, elevator: null, petAllowed: null,
+      options: [], maintenanceIncludes: [], parking: null, elevator: null, petAllowed: null, loan: null, insurance: null,
     };
     return { owner: side.owner, kind: side.kind, item };
   }
   const c = side.item as PublicNetworkCustomer;
   const item: PublicNetworkCustomer = {
     ...base, deposit: { ...c.deposit }, monthlyRent: { ...c.monthlyRent }, preferredRegions: [...c.preferredRegions],
-    wantsParking: null, wantsElevator: null, hasPet: null,
+    wantsParking: null, wantsElevator: null, hasPet: null, wantsLoan: null, wantsInsurance: null,
   };
   return { owner: side.owner, kind: side.kind, item };
 }

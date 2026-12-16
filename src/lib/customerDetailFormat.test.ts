@@ -5,9 +5,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ListConditionBadges } from "../components/ListConditionBadges";
 import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts, propertyDetailFacts } from "./customerDetailFormat";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "./propertyListContacts";
-import { customerListConditions, propertyListConditions, customerListBasicFacts, propertyListBasicFacts, listCardBudgetText } from "./listCardPresentation";
+import { customerListConditions, propertyListConditions, customerListBasicFacts, propertyListBasicFacts, listCardBudgetText, publicCustomerConditions, publicPropertyConditions, conditionDetailText, conditionDetailParts } from "./listCardPresentation";
+import { readFileSync } from "node:fs";
 import type { Customer, ListedProperty } from "./types";
-import type { PublicNetworkProperty } from "./publicNetworkMatch";
+import type { PublicNetworkCustomer, PublicNetworkProperty } from "./publicNetworkMatch";
 
 test("dealBlockColor maps deal types", () => {
   assert.equal(dealBlockColor("월세"), "#2F6F9F");
@@ -96,7 +97,7 @@ test("번호 누락 재확인은 현재 받은 팀공유 진행건만 허용", (
 
 
 test("목록 공통 시안: 실제 조건·색, 매매 제외 항목, 옵션 무 숨김, 금액 범위", () => {
-  const p = { roomType: "오피스텔", dealType: "월세", deposit: 2000, monthlyRent: 85, usableArea: 12, roomCount: 1, bathroomCount: 1, maintenanceFee: 5, loanAvailable: "유", insuranceType: "무", parkingType: "무", elevator: true, options: [] } as ListedProperty;
+  const p = { roomType: "오피스텔", dealType: "월세", deposit: 2000, monthlyRent: 85, usableArea: 12, roomCount: 1, bathroomCount: 1, maintenanceFee: 5, loanAvailable: "유", insuranceType: "무", parkingType: "무", elevator: true, options: [] as string[] } as ListedProperty;
   assert.deepEqual(propertyListBasicFacts(p), ["12평", "방 1", "화 1", "관리비 5만"]);
   assert.deepEqual(propertyListConditions(p), [
     [{label:"대출",value:"가능",tone:"yes"},{label:"보증보험",value:"불가",tone:"no"}],
@@ -111,7 +112,7 @@ test("목록 공통 시안: 실제 조건·색, 매매 제외 항목, 옵션 무
   assert.equal(listCardBudgetText({dealType:"월세",deposit:2000,monthlyRent:70,monthlyRentTo:90}),"2,000만 / 70~90만");
   const c = { ...p, loanNeeded:"유", insuranceNeeded:"유", elevatorNeeded:"무", parkingType:"무" } as unknown as Customer;
   assert.deepEqual(customerListBasicFacts(c), ["희망 12평","방 1","화 1"]);
-  assert.deepEqual(customerListConditions(c)[1], [{label:"주차",value:"무관",tone:"neutral"},{label:"엘베",value:"무관",tone:"neutral"}]);
+  assert.deepEqual(customerListConditions(c)[1], [{label:"주차",value:"무관",tone:"any"},{label:"엘베",value:"무관",tone:"any"}]);
   assert.deepEqual(customerListConditions({...c,dealType:"매매"}).map(r=>r.map(v=>v.label)),[["대출","엘베"],[]]);
 });
 
@@ -139,7 +140,7 @@ test("매매 뱃지 당김: 고객/매물만 한 줄, 옵션 유무에 따라 2�
   }
   const c = { roomType:"원룸",dealType:"매매",deposit:20000,loanNeeded:"유",elevatorNeeded:"무",parkingType:"유",insuranceNeeded:"유" } as Customer;
   assert.deepEqual(labels(customerListConditions(c)), [["대출","엘베"],[]]);
-  assert.deepEqual(customerListConditions(c)[0].map(x=>x.tone), ["yes","neutral"]);
+  assert.deepEqual(customerListConditions(c)[0].map(x=>x.tone), ["yes","any"]);
   for (const dealType of ["월세","전세"] as const) {
     assert.deepEqual(labels(customerListConditions({...c,dealType})), [["대출","보증보험"],["주차","엘베"]]);
   }
@@ -157,4 +158,77 @@ test("목록 조건 행 간격은 고객과 매물이 동일하고 매물 가격
   assert.match(property, /flex min-w-0 flex-wrap items-start gap-x-1 gap-y-px/);
   assert.match(property, /ml-auto w-max min-w-0 max-w-full flex-none self-end/);
   assert.doesNotMatch(customer, /self-end/);
+});
+
+test("U4 배지 색·문구: 카드는 항목명만, 상태는 접근성 텍스트, 무관은 연파랑·불가는 연빨강·미입력은 회색", () => {
+  const p = { roomType: "원룸", dealType: "월세", deposit: 1000, loanAvailable: "유", insuranceType: "무", parkingType: "무", elevator: false } as ListedProperty;
+  const c = { ...p, loanNeeded: "유", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: undefined } as unknown as Customer;
+  const property = renderToStaticMarkup(createElement(ListConditionBadges, { rows: propertyListConditions(p) }));
+  const customer = renderToStaticMarkup(createElement(ListConditionBadges, { rows: customerListConditions(c) }));
+  assert.match(property, /bg-\[#E8F8F1\] text-\[#087443\][^>]*>대출<span class="sr-only"> 가능<\/span>/);
+  assert.match(property, /bg-\[#FEF0F0\] text-\[#B91C1C\][^>]*>보증보험<span class="sr-only"> 불가/);
+  assert.match(customer, /bg-\[#F0F7FF\] text-\[#2563EB\][^>]*>보증보험<span class="sr-only"> 무관/);
+  assert.match(customer, /bg-gray-100 text-gray-600[^>]*>엘베<span class="sr-only"> 미입력/);
+  // 완료 건은 모두 회색
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ListConditionBadges, { rows: propertyListConditions(p), done: true })), /E8F8F1|FEF0F0/);
+  assert.deepEqual(conditionDetailText({ label: "엘베", value: "무", tone: "no" }), "엘베 없음");
+  assert.equal(conditionDetailText({ label: "주차", value: "불가", tone: "no" }), "주차 불가");
+  assert.equal(conditionDetailText({ label: "보증보험", value: "무관", tone: "any" }), "보증보험 무관");
+  // 상세: 긍정은 항목명만 보이고 상태는 sr-only, 무관·불가·엘베 없음은 그대로 보인다
+  assert.deepEqual(conditionDetailParts({ label: "대출", value: "가능", tone: "yes" }), { visible: "대출", hidden: "가능" });
+  assert.deepEqual(conditionDetailParts({ label: "엘베", value: "유", tone: "yes" }), { visible: "엘베", hidden: "있음" });
+  assert.deepEqual(conditionDetailParts({ label: "대출", value: "필요", tone: "yes" }), { visible: "대출", hidden: "필요" });
+  assert.deepEqual(conditionDetailParts({ label: "엘베", value: "무", tone: "no" }), { visible: "엘베 없음", hidden: "" });
+  assert.deepEqual(conditionDetailParts({ label: "보증보험", value: "무관", tone: "any" }), { visible: "보증보험 무관", hidden: "" });
+  // 구형 호환값(가능·불가·true)도 목록 조건으로 정규화된다
+  const old = { roomType: "원룸", dealType: "월세", deposit: 1000, parkingType: "가능", elevator: "불가" } as unknown as ListedProperty;
+  assert.deepEqual(propertyListConditions(old)[1].map((x) => `${x.label}:${x.tone}`), ["주차:yes", "엘베:no"]);
+});
+
+const publicProp = (over: Partial<PublicNetworkProperty> = {}): PublicNetworkProperty => ({
+  publicId: "x", roomType: "원룸", buildingKind: null, dealType: "월세", deposit: 1000, monthlyRent: 50, maintenanceFee: null, areaBand: null,
+  roomCount: null, bathroomCount: null, moveInLabel: null, region: null, options: [], maintenanceIncludes: [], parking: "유", elevator: true,
+  petAllowed: null, loan: "유", insurance: "무", agency: { name: "a", phone: null }, registeredDate: null, ...over,
+});
+const publicCust = (over: Partial<PublicNetworkCustomer> = {}): PublicNetworkCustomer => ({
+  publicId: "x", roomType: "원룸", buildingKind: null, dealType: "월세", deposit: { from: 1000, to: 1000 }, monthlyRent: { from: 50, to: 50 }, areaBand: null,
+  roomCount: null, bathroomCount: null, moveInLabel: null, preferredRegions: [], wantsParking: "무", wantsElevator: "유", hasPet: null,
+  wantsLoan: "유", wantsInsurance: "무", agency: { name: "a", phone: null }, registeredDate: null, ...over,
+});
+const lbl = (rows: ReturnType<typeof publicPropertyConditions>) => rows.map((r) => r.map((x) => `${x.label}:${x.tone}`));
+
+test("U4 공개 매물·고객 조건: 목록과 같은 적용 기준·색, 비대상 보존, 미입력 구별", () => {
+  assert.deepEqual(lbl(publicPropertyConditions(publicProp({ options: ["에어컨"] }))), [["대출:yes", "보증보험:no"], ["주차:yes", "엘베:yes", "옵션:yes"]]);
+  assert.deepEqual(lbl(publicCustomerConditions(publicCust())), [["대출:yes", "보증보험:any"], ["주차:any", "엘베:yes"]]);
+  // 매매: 보증보험·주차 제외하고 한 줄, 토지: 전부 제외, 건물: 주차·옵션 제외, 상가: 대출은 가능일 때만
+  assert.deepEqual(lbl(publicPropertyConditions(publicProp({ dealType: "매매" }))), [["대출:yes", "엘베:yes"], []]);
+  assert.deepEqual(lbl(publicPropertyConditions(publicProp({ roomType: "토지", dealType: "매매" }))), [[], []]);
+  // 상가 대출은 명시적 불가도 보이고, 미입력은 숨긴다(매칭 기준 불변)
+  assert.deepEqual(lbl(publicPropertyConditions(publicProp({ roomType: "상가", loan: "무" }))), [["대출:no"], ["주차:yes", "엘베:yes"]]);
+  assert.deepEqual(lbl(publicPropertyConditions(publicProp({ roomType: "상가", loan: null }))), [[], ["주차:yes", "엘베:yes"]]);
+  assert.deepEqual(lbl(publicPropertyConditions(publicProp({ roomType: "건물", dealType: "매매", options: ["에어컨"] }))), [["대출:yes", "엘베:yes"], []]);
+  assert.deepEqual(lbl(publicCustomerConditions(publicCust({ dealType: "매매" }))), [["대출:yes", "엘베:yes"], []]);
+  assert.deepEqual(lbl(publicCustomerConditions(publicCust({ roomType: "토지", dealType: "매매" }))), [[], []]);
+  // 미입력(null)은 회색, 필드가 없는 예전 캐시의 대출·보증보험은 숨김
+  assert.deepEqual(lbl(publicPropertyConditions(publicProp({ loan: null, insurance: null, parking: null, elevator: null }))), [["대출:neutral", "보증보험:neutral"], ["주차:neutral", "엘베:neutral"]]);
+  assert.deepEqual(lbl(publicCustomerConditions(publicCust({ wantsLoan: null, wantsParking: null }))).flat().filter((v) => v.endsWith("neutral")), ["대출:neutral", "주차:neutral"]);
+  const legacy = { ...publicProp() } as Partial<PublicNetworkProperty>;
+  delete legacy.loan; delete legacy.insurance;
+  assert.deepEqual(lbl(publicPropertyConditions(legacy as PublicNetworkProperty)), [[], ["주차:yes", "엘베:yes"]]);
+});
+
+test("U4 매칭 제외는 글자 없는 빼기 아이콘이고 접근성 이름·툴팁·이벤트 차단을 유지한다", () => {
+  const card = readFileSync("src/components/CustomerDetailMatchCard.tsx", "utf8");
+  const compact = readFileSync("src/components/NetworkMatchCompactCard.tsx", "utf8");
+  const panel = readFileSync("src/components/MatchListPanel.tsx", "utf8");
+  assert.match(card, /aria-label="매칭에서 제외"\s+title="매칭에서 제외"/);
+  assert.match(card, /e\.preventDefault\(\);\s+e\.stopPropagation\(\);\s+onClick\(\);/);
+  assert.match(card, /h-8 w-8/);
+  assert.doesNotMatch(compact, />\s*매칭에서 제외\s*</);
+  assert.match(compact, /<ExcludeIconButton onClick=\{onExclude\}/);
+  assert.doesNotMatch(panel, /whitespace-nowrap text-\[11px\] font-semibold text-gray-500/);
+  assert.doesNotMatch(panel, /function ExcludeButton|<ExcludeButton/);
+  assert.match(panel, /<ExcludeIconButton onClick=\{\(\) => setPendingExclude\(/);
+  // 확인 모달의 확정 버튼 문구와 취소는 그대로
+  assert.match(panel, /<Button fullWidth onClick=\{onConfirm\}>\s+매칭에서 제외/);
 });

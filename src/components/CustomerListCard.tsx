@@ -430,6 +430,7 @@ export function CustomerListCard({
             {`선호지역: ${preferredLabel}`}
           </p>
         ) : null}
+        {matchPartnerContact ? <div className="mt-1"><ListConditionBadges rows={customerListConditions(c)} done={done} /></div> : null}
         {moveInLabel || sharer || saved ? (
           <div
             className={[

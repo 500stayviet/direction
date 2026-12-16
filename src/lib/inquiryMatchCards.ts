@@ -6,7 +6,10 @@
 import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import type { OwnInquiryCard } from "@/lib/inquiryOwnCard";
 import { displayRoomType } from "@/lib/constants";
-import { listCardBudgetText } from "@/lib/listCardPresentation";
+import {
+  conditionDetailParts, conditionDetailText, listCardBudgetText, publicCustomerConditions, publicPropertyConditions,
+  type ConditionTone,
+} from "@/lib/listCardPresentation";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import { formatMoney } from "@/lib/format";
 import { compactPublicRegions } from "@/lib/networkMatchClient";
@@ -89,20 +92,16 @@ export function matchFacts(side: InquiryMatchSide): string[] {
   ].filter(Boolean);
 }
 
-export type MatchTag = { text: string; tone: "yes" | "no" | "neutral" };
+/** label=카드에 보이는 항목명, text=상세 문구(상태 포함), visible/hidden=상세에서 보이는 글자와 sr-only 상태, detail=true 면 실제 옵션명처럼 상세에서만 보인다 */
+export type MatchTag = { label: string; text: string; tone: ConditionTone; visible: string; hidden: string; detail?: boolean };
+
+/** 내/상대 카드 공통 — 대출·보증보험·주차·엘베(+옵션)를 목록 카드와 같은 기준·색으로 만든다. 옵션은 상세에서 실제 옵션명까지 이어진다. */
 export function matchTags(side: InquiryMatchSide): MatchTag[] {
-  const out: MatchTag[] = [];
   const p = asProperty(side);
   const c = asCustomer(side);
-  if (p) {
-    if (p.dealType !== "매매" && p.parking) out.push({ text: `주차 ${p.parking === "유" ? "가능" : "불가"}`, tone: p.parking === "유" ? "yes" : "no" });
-    if (p.elevator !== null) out.push({ text: `엘리베이터 ${p.elevator ? "유" : "무"}`, tone: p.elevator ? "yes" : "no" });
-    for (const o of p.options) out.push({ text: o, tone: "yes" });
-  }
-  if (c) {
-    if (c.dealType !== "매매" && c.wantsParking) out.push({ text: `주차 ${c.wantsParking === "유" ? "필요" : "무관"}`, tone: c.wantsParking === "유" ? "yes" : "neutral" });
-    if (c.wantsElevator) out.push({ text: `엘리베이터 ${c.wantsElevator === "유" ? "필요" : "무관"}`, tone: c.wantsElevator === "유" ? "yes" : "neutral" });
-  }
+  const rows = p ? publicPropertyConditions(p) : c ? publicCustomerConditions(c) : [[], []];
+  const out: MatchTag[] = rows.flat().filter((chip) => chip.label !== "옵션").map((chip) => ({ label: chip.label, text: conditionDetailText(chip), tone: chip.tone, ...conditionDetailParts(chip) }));
+  if (p) for (const o of p.options) out.push({ label: "옵션", text: o, tone: "yes", visible: o, hidden: "", detail: true });
   return out;
 }
 

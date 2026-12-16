@@ -11,7 +11,6 @@ import {
   type InquiryMatchCards, type InquiryMatchSide, type MatchKind, type MatchOwner, type MatchSummaryLine,
 } from "@/lib/inquiryMatchCards";
 import type { OwnInquiryCard } from "@/lib/inquiryOwnCard";
-import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 
 import { isListCacheFresh, peekListSnapshot, updateListCacheItems } from "@/lib/inquiryListCache";
 
@@ -38,12 +37,9 @@ const chipClass = (owner: MatchOwner) =>
 /** 축소 카드 한 장 — 선택하면 이 한 장의 공개 상세만 모달로 연다. 연락·이동·제외 동작은 없다. */
 function MiniCard({ side, onOpen }: { side: InquiryMatchSide; onOpen: () => void }) {
   const label = matchLabel(side);
-  const tags = matchTags(side);
+  // 카드에는 항목명만, 옵션은 하나로 합친다. 개수 제한 없이 줄바꿈해 모두 보인다.
+  const tags = matchTags(side).filter((t, i, all) => all.findIndex((o) => o.label === t.label) === i);
   const facts = matchFacts(side);
-  if (side.kind === "property") {
-    const n = (side.item as PublicNetworkProperty).options.length;
-    if (n > 0) facts.push(`옵션 유 ${n}`);
-  }
   const type = matchTypeText(side);
   return (
     <button
@@ -68,12 +64,12 @@ function MiniCard({ side, onOpen }: { side: InquiryMatchSide; onOpen: () => void
         )}
         {facts.length > 0 && <span className="break-keep text-[11.5px] font-semibold leading-tight text-[#515E70] max-[325px]:text-[11px]">{facts.join(" · ")}</span>}
         <span className="flex flex-wrap items-center gap-1">
-          {tags.slice(0, 3).map((t) => (
-            <span key={t.text} className={`rounded-[5px] px-[5px] py-px text-[10.5px] font-bold ${t.tone === "neutral" ? "bg-gray-100 text-gray-600" : t.tone === "no" ? "bg-red-50 text-red-700" : "bg-[#E8F8F1] text-[#087443]"}`}>
-              {t.text.replace("엘리베이터", "엘베")}
+          {tags.map((t) => (
+            <span key={t.label} className={`min-w-max rounded-[5px] px-[5px] py-px text-[10.5px] font-bold leading-[1.15] ${conditionToneClass[t.tone]}`}>
+              {t.label}{!t.detail && <span className="sr-only"> {t.text.replace(`${t.label} `, "")}</span>}
             </span>
           ))}
-          <svg viewBox="0 0 24 24" className="ml-auto h-[15px] w-[15px] text-[#8292A5]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+          <svg viewBox="0 0 24 24" className="ml-auto h-[15px] w-[15px] shrink-0 text-[#8292A5]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
         </span>
       </span>
     </button>
@@ -128,7 +124,7 @@ function DetailBody({ side, own }: { side: InquiryMatchSide; own: OwnInquiryCard
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {tags.map((t) => (
-            <span key={t.text} className={`inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-bold leading-[14px] ${conditionToneClass[t.tone]}`}>{t.text}</span>
+            <span key={t.text} className={`inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-bold leading-[14px] ${conditionToneClass[t.tone]}`}>{t.visible}{t.hidden && <span className="sr-only"> {t.hidden}</span>}</span>
           ))}
         </div>
       )}

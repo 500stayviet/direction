@@ -7,6 +7,7 @@ import { PhoneLink } from "@/components/PhoneLink";
 import { conditionToneClass } from "@/components/ListConditionBadges";
 import { displayRoomType } from "@/lib/constants";
 import { formatMoney, formatPhone } from "@/lib/format";
+import { conditionDetailParts, publicCustomerConditions, publicPropertyConditions } from "@/lib/listCardPresentation";
 import { unreadBadgeText } from "@/lib/inquiryUnread";
 import { compactPublicRegions, summarizeNetworkItem, type NetworkBaseKind, type NetworkMatchItem } from "@/lib/networkMatchClient";
 import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
@@ -64,24 +65,15 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCa
       ].filter(Boolean).join(" ")
     : "";
 
-  const chips: { text: string; tone: Tone }[] = [];
-  if (property) {
-    if (property.dealType !== "매매" && property.parking) {
-      chips.push({ text: `주차 ${property.parking === "유" ? "가능" : "불가"}`, tone: property.parking === "유" ? "yes" : "no" });
-    }
-    if (property.elevator !== null) {
-      chips.push({ text: `엘리베이터 ${property.elevator ? "유" : "무"}`, tone: property.elevator ? "yes" : "no" });
-    }
-    for (const option of property.options) chips.push({ text: option, tone: "yes" });
-  }
-  if (customer) {
-    if (customer.dealType !== "매매" && customer.wantsParking) {
-      chips.push({ text: `주차 ${customer.wantsParking === "유" ? "필요" : "무관"}`, tone: customer.wantsParking === "유" ? "yes" : "neutral" });
-    }
-    if (customer.wantsElevator) {
-      chips.push({ text: `엘리베이터 ${customer.wantsElevator === "유" ? "필요" : "무관"}`, tone: customer.wantsElevator === "유" ? "yes" : "neutral" });
-    }
-  }
+  // 대출·보증보험·주차·엘베는 목록 카드와 같은 기준·색, 상세는 상태 문구까지(무관·불가·엘베 없음)
+  const conditionRows = property ? publicPropertyConditions(property) : customer ? publicCustomerConditions(customer) : [[], []];
+  const chips: { text: string; hidden: string; tone: Tone }[] = conditionRows.flat()
+    .filter((chip) => chip.label !== "옵션")
+    .map((chip) => {
+      const parts = conditionDetailParts(chip);
+      return { text: parts.visible, hidden: parts.hidden, tone: chip.tone };
+    });
+  if (property) for (const option of property.options) chips.push({ text: option, hidden: "", tone: "yes" });
 
   return (
     <Card data-testid="network-match-detail" className="space-y-1.5 !px-3 !pb-2.5 !pt-2.5">
@@ -129,7 +121,7 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCa
         <div className="flex flex-wrap gap-1">
           {chips.map((chip) => (
             <span key={chip.text} className={`inline-flex items-center rounded-full px-2.5 py-1.5 text-[13px] font-bold leading-none ${conditionToneClass[chip.tone]}`}>
-              {chip.text}
+              {chip.text}{chip.hidden && <span className="sr-only"> {chip.hidden}</span>}
             </span>
           ))}
         </div>

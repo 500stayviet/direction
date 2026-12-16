@@ -90,6 +90,33 @@ describe("매칭 카드 스냅샷", () => {
     assert.equal(readNetworkMatchSnapshot(storage, key, 210), null);
   });
 
+  it("대출·보증보험 공개값은 유/무/null 만 저장하고 이전 버전 저장소는 읽지 않는다", () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => { saved.set(key, value); },
+      removeItem: (key: string) => { saved.delete(key); },
+    };
+    saved.set("direction.network-match-snapshots.v2", JSON.stringify([{ key: "k", savedAt: 100, matches: [prop()] }]));
+    assert.equal(readNetworkMatchSnapshot(storage, "k", 110), null);
+    const key = networkMatchSnapshotKey("owner", "customer", "c1", "auto");
+    const bad = { ...prop({ loan: "HUG대출" as never, insurance: "무" }) };
+    saveNetworkMatchSnapshot(storage, key, [bad], 200);
+    const [p] = readNetworkMatchSnapshot(storage, key, 210) as PublicNetworkProperty[];
+    assert.equal(p.loan, null);
+    assert.equal(p.insurance, "무");
+    const customerKey = networkMatchSnapshotKey("owner", "property", "p1", "auto");
+    const cust = { publicId: "nm_c_a", roomType: "원룸", buildingKind: null, dealType: "전세", areaBand: null, roomCount: null, bathroomCount: null,
+      moveInLabel: null, agency: { name: "고객업체", phone: null }, registeredDate: null, deposit: { from: 1, to: 2 }, monthlyRent: { from: null, to: null },
+      preferredRegions: [], wantsParking: null, wantsElevator: "무", hasPet: null, wantsLoan: "유", wantsInsurance: "무" } as PublicNetworkCustomer;
+    saveNetworkMatchSnapshot(storage, customerKey, [cust], 300);
+    const [c] = readNetworkMatchSnapshot(storage, customerKey, 310) as PublicNetworkCustomer[];
+    assert.equal(c.wantsLoan, "유");
+    assert.equal(c.wantsInsurance, "무");
+    clearNetworkMatchSnapshots(storage);
+    assert.equal(saved.has("direction.network-match-snapshots.v2"), false);
+  });
+
   it("목록과 같은 조회 버전을 보관하고, 확정 버전이 없으면 이전 버전을 남기지 않는다", () => {
     const saved = new Map<string, string>();
     const storage = {

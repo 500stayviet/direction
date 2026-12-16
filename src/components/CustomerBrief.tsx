@@ -17,6 +17,7 @@ import {
   customerNeedLabel,
   customerNeedValue,
   needsJeonseInsurance,
+  needsLoanFlag,
   insuranceDepositOf,
   formatPhone,
 } from "@/lib/format";
@@ -37,11 +38,9 @@ import { conditionToneClass } from "@/components/ListConditionBadges";
 
 const chipBase =
   "inline-flex items-center rounded-full px-3.5 py-2 text-[14px] font-bold leading-none tracking-tight";
-const chipOn = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
-const chipOff = `${chipBase} bg-[#F2F4F6] text-gray-500`;
 function customerDetailTone(value: string | null | undefined): keyof typeof conditionToneClass {
-  // 고객 조건: 필요만 초록, 무관·누락은 회색(빨강은 매물 불가 전용)
-  return value === "유" ? "yes" : "neutral";
+  // 고객 조건: 필요=초록, 무관=연파랑, 누락=회색(빨강은 매물 불가 전용)
+  return value === "유" ? "yes" : value === "무" ? "any" : "neutral";
 }
 
 /** 원터치 전화 안내 — PropertyBrief와 동일 */
@@ -137,28 +136,27 @@ export function CustomerTouchPhoneBlock({
   );
 }
 
+/** 상세·미리보기 공통 — 필요(초록, 항목명만)·무관(연파랑, 문구 덧붙임)·미입력(회색+입력 필요). */
 function StatusChip({
   label,
   value,
-  active,
   detailTone,
 }: {
   label: string;
   value: string;
-  active: boolean;
-  detailTone?: keyof typeof conditionToneClass;
+  detailTone: keyof typeof conditionToneClass;
 }) {
   return (
-    <span className={detailTone ? `${chipBase} ${conditionToneClass[detailTone]}` : active ? chipOn : chipOff}>
+    <span className={`${chipBase} ${conditionToneClass[detailTone]}`}>
       {label}{" "}
-      {detailTone ? (
-        detailTone === "neutral" && value !== "무관" ? (
-          // 기존 누락 자료: 무관(회색)과 혼동되지 않게 입력 필요를 명시
-          <span className="text-[12px] font-semibold text-amber-600">입력 필요</span>
-        ) : (
-          <span className="sr-only">{value}</span>
-        )
-      ) : value}
+      {detailTone === "neutral" ? (
+        // 기존 누락 자료: 무관과 혼동되지 않게 입력 필요를 명시
+        <span className="text-[12px] font-semibold text-amber-600">입력 필요</span>
+      ) : detailTone === "any" ? (
+        <span>{value}</span>
+      ) : (
+        <span className="sr-only">{value}</span>
+      )}
     </span>
   );
 }
@@ -308,12 +306,11 @@ export function CustomerBrief({
           </div>
 
           <div className="flex flex-wrap gap-1">
-            {showLoanInsurancePet ? (
+            {needsLoanFlag(customer.roomType) ? (
               <StatusChip
                 detailTone={customerDetailTone(loanLabel)}
                 label="대출"
                 value={customerNeedLabel(loanLabel)}
-                active={loanLabel !== "무" && loanLabel !== "-"}
               />
             ) : null}
             {showLoanInsurancePet &&
@@ -326,7 +323,6 @@ export function CustomerBrief({
                 detailTone={customerDetailTone(insurance)}
                 label="보증보험"
                 value={insuranceLabel}
-                active={insuranceLabel === "필요"}
               />
             ) : null}
             {showParking ? (
@@ -334,11 +330,6 @@ export function CustomerBrief({
                 detailTone={customerDetailTone(parkingLabel)}
                 label="주차"
                 value={customerNeedLabel(parkingLabel)}
-                active={
-                  parkingLabel !== "무" &&
-                  parkingLabel !== "-" &&
-                  !parkingLabel.startsWith("무")
-                }
               />
             ) : null}
             {showElevator ? (
@@ -346,7 +337,6 @@ export function CustomerBrief({
                 detailTone={customerDetailTone(elevator)}
                 label="엘리베이터"
                 value={elevatorLabel}
-                active={elevatorLabel === "필요"}
               />
             ) : null}
           </div>
@@ -478,37 +468,33 @@ export function CustomerBrief({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {showLoanInsurancePet ? (
+            {needsLoanFlag(customer.roomType) ? (
               <StatusChip
+                detailTone={customerDetailTone(loanLabel)}
                 label="대출"
                 value={customerNeedLabel(loanLabel)}
-                active={loanLabel !== "무" && loanLabel !== "-"}
               />
             ) : null}
             {showLoanInsurancePet &&
             needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo)) ? (
               <StatusChip
+                detailTone={customerDetailTone(insurance)}
                 label="보증보험"
                 value={insuranceLabel}
-                active={insuranceLabel === "필요"}
               />
             ) : null}
             {showParking ? (
               <StatusChip
+                detailTone={customerDetailTone(parkingLabel)}
                 label="주차"
                 value={customerNeedLabel(parkingLabel)}
-                active={
-                  parkingLabel !== "무" &&
-                  parkingLabel !== "-" &&
-                  !parkingLabel.startsWith("무")
-                }
               />
             ) : null}
             {showElevator ? (
               <StatusChip
+                detailTone={customerDetailTone(elevator)}
                 label="엘리베이터"
                 value={elevatorLabel}
-                active={elevatorLabel === "필요"}
               />
             ) : null}
           </div>

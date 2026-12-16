@@ -433,6 +433,35 @@ describe("공개 DTO", () => {
     assert.equal(bad.roomType, null);
     assert.equal(bad.dealType, null);
   });
+
+  it("대출·보증보험은 적용 대상만 유/무로 정규화하고 종류·원문은 내보내지 않는다", () => {
+    const agency = { name: "x", phone: null };
+    const p = toPublicProperty(row(property({ insuranceType: "HUG" as never })), agency, SECRET);
+    assert.equal(p.loan, "유");
+    assert.equal(p.insurance, "유");
+    assert.ok(!JSON.stringify(p).includes("HUG"));
+    // 매매·상가는 보증보험 비대상, 상가 대출은 가능일 때만
+    assert.equal(toPublicProperty(row(property({ dealType: "매매" })), agency, SECRET).insurance, null);
+    assert.equal(toPublicProperty(row(property({ roomType: "상가", loanAvailable: undefined })), agency, SECRET).loan, null);
+    assert.equal(toPublicProperty(row(property({ roomType: "상가", loanAvailable: "유" })), agency, SECRET).loan, "유");
+    assert.equal(toPublicProperty(row(property({ roomType: "상가", loanAvailable: "무" })), agency, SECRET).loan, "무");
+    assert.equal(toPublicProperty(row(property({ loanAvailable: "무", insuranceType: "미가입" as never })), agency, SECRET).insurance, "무");
+    // 미입력은 null (비대상과 같은 null — 적용 여부는 화면이 유형으로 판단)
+    assert.equal(toPublicProperty(row(property({ loanAvailable: undefined })), agency, SECRET).loan, null);
+  });
+
+  it("고객 대출·보증보험 공개값은 필요=유, 무관=무이며 대출 종류는 없다", () => {
+    const agency = { name: "x", phone: null };
+    const c = toPublicCustomer(row(customer({ loanNeeded: "유", loanType: "디딤돌", insuranceNeeded: "유" })), agency, SECRET);
+    assert.equal(c.wantsLoan, "유");
+    assert.equal(c.wantsInsurance, "유");
+    assert.ok(!JSON.stringify(c).includes("디딤돌"));
+    const any = toPublicCustomer(row(customer({ loanNeeded: "무", insuranceNeeded: "무" })), agency, SECRET);
+    assert.equal(any.wantsLoan, "무");
+    assert.equal(any.wantsInsurance, "무");
+    assert.equal(toPublicCustomer(row(customer({ dealType: "매매" })), agency, SECRET).wantsInsurance, null);
+    assert.equal(toPublicCustomer(row(customer({ roomType: "상가" })), agency, SECRET).wantsLoan, null);
+  });
 });
 
 describe("유틸", () => {

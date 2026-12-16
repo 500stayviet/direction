@@ -17,6 +17,8 @@ import {
   getPropertyMoveInLabel,
   formatPhone,
   propertyInsuranceValue,
+  propertyAvailValue,
+  needsLoanFlag,
   needsJeonseInsurance,
   propertyElevatorLabel,
 } from "@/lib/format";
@@ -84,10 +86,6 @@ const chipBase =
 /** 상세 조건 칩 — 고객상세 CustomerBrief와 같은 여백 */
 const detailChipBase =
   "inline-flex items-center rounded-full px-3.5 py-2 text-[14px] font-bold leading-none tracking-tight";
-/** 유·입주·옵션: 브랜드 블루 톤 / 무: 중립 회색 */
-const chipOn = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
-const chipOff = `${chipBase} bg-[#F2F4F6] text-gray-500`;
-const chipOption = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
 
 /** 원터치 네비·전화 안내 — 짧은 한 줄 */
 const touchActionHintClass =
@@ -111,19 +109,14 @@ function StatusChip({
   /** detail 전용 — 화면에 보이는 보조 설명(주차 비용 등) */
   detailExtra?: string;
 }) {
-  if (detail) {
-    // 고객상세와 같은 여백·색. 상태는 색 + 읽기 보조(sr-only)로 보존, neutral은 미입력
-    return (
-      <span className={`${detailChipBase} ${conditionToneClass[detail]}`}>
-        {label}
-        <span className="sr-only"> {detail === "neutral" ? "미입력" : value}</span>
-        {detailExtra ? ` · ${detailExtra}` : ""}
-      </span>
-    );
-  }
+  // 상세·미리보기 공통 색: 가능=초록(항목명만) · 불가=연빨강(불가/없음 덧붙임) · 미입력=회색
+  const tone = detail ?? (active ? "yes" : "no");
+  const negative = tone === "no" ? (label === "엘리베이터" ? "없음" : "불가") : tone === "neutral" ? "미입력" : "";
   return (
-    <span className={active ? chipOn : chipOff}>
-      {label} {value}
+    <span className={`${detailChipBase} ${conditionToneClass[tone]}`}>
+      {label}
+      {negative ? <span> {negative}</span> : <span className="sr-only"> {value}</span>}
+      {detailExtra ? ` · ${detailExtra}` : ""}
     </span>
   );
 }
@@ -151,7 +144,10 @@ export function PropertyBrief({
     property.roomType !== "토지" &&
     property.roomType !== "건물" &&
     !skipsResidentialExtras(property.roomType);
-  const loanOn = property.loanAvailable === "유";
+  const loanValue = propertyAvailValue(property.loanAvailable);
+  const loanOn = loanValue === "유";
+  const parkingValue = propertyAvailValue(property.parkingType);
+  const elevatorValue = propertyAvailValue(property.elevator);
   const moveInLabel = getPropertyMoveInLabel(property);
   const partnerLabel =
     property.partnerAgency?.name?.trim() || "협력부동산";
@@ -712,12 +708,11 @@ export function PropertyBrief({
 
         {/* 조건 칩: 대출 → 보증보험 → 주차 → 엘리베이터 */}
         <div className={detail ? "flex flex-wrap gap-1" : "flex flex-wrap gap-1.5"}>
-          {showResidentialExtras &&
-          (!omitEmpty ||
-            property.loanAvailable === "유" ||
-            property.loanAvailable === "무") ? (
+          {(needsLoanFlag(property.roomType) ||
+            (property.roomType === "상가" && loanValue !== null)) &&
+          (!omitEmpty || loanValue !== null) ? (
           <StatusChip
-            detail={detail ? detailConditionTone(property.loanAvailable === "유" || property.loanAvailable === "무" ? loanOn : undefined) : undefined}
+            detail={detailConditionTone(loanValue ? loanOn : undefined)}
             label="대출"
             value={loanOn ? "가능" : "불가"}
             active={loanOn}
@@ -729,7 +724,7 @@ export function PropertyBrief({
             property.insuranceType === "유" ||
             property.insuranceType === "무") ? (
           <StatusChip
-            detail={detail ? detailConditionTone(insuranceType ? insuranceOn : undefined) : undefined}
+            detail={detailConditionTone(insuranceType ? insuranceOn : undefined)}
             label="보증보험"
             value={
               insuranceOn
@@ -745,45 +740,27 @@ export function PropertyBrief({
           {dealLabel !== "매매" &&
           property.roomType !== "토지" &&
           property.roomType !== "건물" &&
-          (!omitEmpty ||
-            property.parkingType === "유" ||
-            property.parkingType === "무") ? (
+          (!omitEmpty || parkingValue !== null) ? (
           <StatusChip
-            detail={detail ? detailConditionTone(property.parkingType === "유" || property.parkingType === "무" ? property.parkingType === "유" : undefined) : undefined}
+            detail={detailConditionTone(parkingValue ? parkingValue === "유" : undefined)}
             label="주차"
-            detailExtra={
-              detail ? formatParkingFeeText(property) ?? undefined : undefined
-            }
-            value={
-              property.parkingType === "유"
-                ? [
-                    "가능",
-                    detail ? null : property.parkingFeeType === "포함" ? "포함" : "별도",
-                    !detail && property.parkingFee != null && property.parkingFee > 0
-                      ? formatMoney(property.parkingFee)
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : "불가"
-            }
-            active={property.parkingType === "유"}
+            detailExtra={formatParkingFeeText(property) ?? undefined}
+            value={parkingValue === "유" ? "가능" : "불가"}
+            active={parkingValue === "유"}
           />
           ) : null}
           {property.roomType !== "토지" &&
-          (!omitEmpty ||
-            property.elevator === true ||
-            property.elevator === false) ? (
+          (!omitEmpty || elevatorValue !== null) ? (
           <StatusChip
-            detail={detail ? detailConditionTone(typeof property.elevator === "boolean" ? property.elevator : undefined) : undefined}
+            detail={detailConditionTone(elevatorValue ? elevatorValue === "유" : undefined)}
             label="엘리베이터"
-            value={propertyElevatorLabel(property.elevator)}
-            active={property.elevator === true}
+            value={propertyElevatorLabel(elevatorValue ? elevatorValue === "유" : undefined)}
+            active={elevatorValue === "유"}
           />
           ) : null}
           {showResidentialExtras &&
             (property.options ?? []).map((opt) => (
-            <span key={opt} className={detail ? `${chipBase} ${conditionToneClass.yes}` : chipOption}>
+            <span key={opt} className={`${chipBase} ${conditionToneClass.yes}`}>
               {opt}
             </span>
           ))}

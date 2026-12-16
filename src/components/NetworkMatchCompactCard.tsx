@@ -6,12 +6,12 @@ import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { displayRoomType } from "@/lib/constants";
 import { compactPublicRegions, summarizeNetworkItem, type NetworkBaseKind, type NetworkMatchItem } from "@/lib/networkMatchClient";
 import { unreadBadgeText } from "@/lib/inquiryUnread";
-import { listCardBudgetText, type ListConditionRows } from "@/lib/listCardPresentation";
+import { listCardBudgetText, publicCustomerConditions, publicPropertyConditions, type ListConditionRows } from "@/lib/listCardPresentation";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import { formatMoney } from "@/lib/format";
 import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
-import { LastViewedBadge } from "@/components/CustomerDetailMatchCard";
+import { ExcludeIconButton, LastViewedBadge } from "@/components/CustomerDetailMatchCard";
 
 const action = "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]";
 const icon = "flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]";
@@ -38,17 +38,7 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
   const region = property?.region ? formatCardAddress(property.region) : customer ? compactPublicRegions(customer.preferredRegions) : "";
   const facts = [item.areaBand ? (customer ? `희망 ${item.areaBand}` : item.areaBand) : "", item.roomCount ? `방 ${item.roomCount}` : "", item.bathroomCount ? `화 ${item.bathroomCount}` : "",
     property?.maintenanceFee != null ? `관리비 ${formatMoney(property.maintenanceFee)}` : ""].filter(Boolean);
-  const rows: ListConditionRows = [[], []];
-  const add = (label: string, value: string | null, tone: "yes" | "no" | "neutral") => { if (value) rows[1].push({ label, value, tone }); };
-  if (property) {
-    if (property.dealType !== "매매" && property.parking) add("주차", property.parking === "유" ? "가능" : "불가", property.parking === "유" ? "yes" : "no");
-    if (property.elevator !== null) add("엘베", property.elevator ? "유" : "무", property.elevator ? "yes" : "no");
-    if (property.options.length) add("옵션", "유", "yes");
-  }
-  if (customer) {
-    if (customer.dealType !== "매매" && customer.wantsParking) add("주차", customer.wantsParking === "유" ? "필요" : "무관", customer.wantsParking === "유" ? "yes" : "neutral");
-    if (customer.wantsElevator) add("엘베", customer.wantsElevator === "유" ? "필요" : "무관", customer.wantsElevator === "유" ? "yes" : "neutral");
-  }
+  const rows: ListConditionRows = property ? publicPropertyConditions(property) : customer ? publicCustomerConditions(customer) : [[], []];
   const phone = ready && summary.phone && /^[0-9]{8,11}$/.test(summary.phone) ? summary.phone : null;
   // 방금 본 카드에는 이전 미확인 표시를 겹치지 않는다
   const unseen = fresh && !lastViewed;
@@ -92,7 +82,7 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
           <ListConditionBadges rows={rows} />
           <p className="mt-auto break-keep pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight text-gray-900 [overflow-wrap:anywhere] max-[340px]:text-[17px]">{amount}</p>
           <div className="mt-px flex min-w-0 items-center justify-end gap-1">
-            {onExclude && <button type="button" aria-label="매칭에서 제외" className="mr-auto shrink-0 text-[11px] font-semibold text-gray-500" onClick={(e) => { e.stopPropagation(); onExclude(); }}>매칭에서 제외</button>}
+            {onExclude && <div className="mr-auto shrink-0"><ExcludeIconButton onClick={onExclude} /></div>}
             <p className="min-w-0 truncate text-right text-[9px] leading-none text-[#6B7280]">{item.registeredDate ? `${item.registeredDate.slice(5).replace("-", ".")} · ` : ""}{item.agency.name}</p>
           </div>
         </div>

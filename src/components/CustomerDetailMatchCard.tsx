@@ -12,6 +12,8 @@ import {
   networkDetailFacts,
   propertyDetailFacts,
 } from "@/lib/customerDetailFormat";
+import { ListConditionBadges } from "@/components/ListConditionBadges";
+import { propertyListConditions, publicPropertyConditions, type ListConditionRows } from "@/lib/listCardPresentation";
 import type { ListedProperty } from "@/lib/types";
 import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 
@@ -80,6 +82,28 @@ function CardShell({
   );
 }
 
+/** 매칭 제외 — 글자 대신 작은 빼기 원형 아이콘. 접근성 이름·툴팁·32px 클릭 영역을 갖고 카드 이벤트로 번지지 않는다. */
+export function ExcludeIconButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="매칭에서 제외"
+      title="매칭에서 제외"
+      data-testid="match-exclude-button"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick();
+      }}
+      className="group relative z-20 -my-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]"
+    >
+      <span aria-hidden="true" className="flex h-[22px] w-[22px] items-center justify-center rounded-full border border-gray-300 bg-white text-gray-500 transition-colors group-hover:border-red-300 group-hover:text-red-500">
+        <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M6 12h12" /></svg>
+      </span>
+    </button>
+  );
+}
+
 /** 고객 상세에서 가장 최근에 연 매물 카드 표시 — 새 매칭 배지 자리를 쓴다 */
 export function LastViewedBadge({ className = "" }: { className?: string }) {
   return (
@@ -103,6 +127,14 @@ function Amount({ text }: { text: string }) {
       {text}
     </p>
   );
+}
+
+/** 대출·주차·엘리베이터는 아래 조건 배지가 대신 보여 주므로 사실 줄에서 중복을 뺀다(상가 대출 포함) */
+const withoutConditionFacts = (items: string[]) => items.filter((f) => !/^(대출|주차|엘리베이터) /.test(f));
+
+function Conditions({ rows }: { rows: ListConditionRows }) {
+  if (!rows[0].length && !rows[1].length) return null;
+  return <div className="mt-1"><ListConditionBadges rows={rows} /></div>;
 }
 
 function Facts({ items }: { items: string[] }) {
@@ -139,7 +171,8 @@ export function DetailPropertyMatchCard({
         {address}
         {room ? <span className="ml-1.5 text-[12px] font-semibold text-gray-500">{room}</span> : null}
       </p>
-      <Facts items={propertyDetailFacts(p)} />
+      <Facts items={withoutConditionFacts(propertyDetailFacts(p))} />
+      <Conditions rows={propertyListConditions(p)} />
       {source ? <p className="mt-1 truncate text-[11px] font-semibold text-gray-400">{source}</p> : null}
     </CardShell>
   );
@@ -162,7 +195,8 @@ export function DetailNetworkMatchCard({
       {item.region ? (
         <p className="mt-1 break-words text-[14px] font-bold leading-snug text-gray-800">{item.region}</p>
       ) : null}
-      <Facts items={networkDetailFacts(item)} />
+      <Facts items={withoutConditionFacts(networkDetailFacts(item))} />
+      <Conditions rows={publicPropertyConditions(item)} />
       <p className="mt-1 truncate text-[11px] font-semibold text-gray-400">
         {item.agency.name}
         {item.registeredDate ? ` · ${item.registeredDate} 등록` : ""}
