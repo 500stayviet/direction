@@ -27,9 +27,9 @@ import type { Customer, ListedProperty } from "./types.ts";
 
 const T = "2026-01-01T00:00:00.000Z";
 const cust = (id: string, extra: Partial<Customer> = {}) =>
-  ({ id, name: id, phone: "010", dealType: "전세", deposit: 10000, roomType: "원룸", loanNeeded: "무", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: "무", createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
+  ({ id, name: id, phone: "010", dealType: "전세", deposit: 10000, roomType: "원룸", preferredGus: ["강동구"], preferredDongs: ["강동구|성내동"], loanNeeded: "무", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: "무", createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
 const prop = (id: string, extra: Partial<ListedProperty> = {}) =>
-  ({ id, address: id, dealType: "전세", deposit: 10000, roomType: "원룸", loanAvailable: "유", insuranceType: "유", parkingType: "유", elevator: true, createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
+  ({ id, address: "서울 강동구 성내동 123-4", dealType: "전세", deposit: 10000, roomType: "원룸", loanAvailable: "유", insuranceType: "유", parkingType: "유", elevator: true, createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
 
 describe("4번: 상태 변경 감지", () => {
   it("삭제·deleted_at·계약완료만 즉시 제거 대상", () => {

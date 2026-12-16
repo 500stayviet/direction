@@ -16,6 +16,7 @@ import {
   type MatchAmountFilter,
   type MatchFilterKind,
 } from "@/lib/matchAmountFilter";
+import { addressMatchesPreferredDongs } from "@/lib/preferredLocation";
 import type { Customer, ListedProperty, RoomType } from "@/lib/types";
 
 /**
@@ -272,6 +273,7 @@ export function propertyMatchesCustomer(
 ): boolean {
   if (customer.contractCompleted || property.contractCompleted) return false;
   if (property.dealType !== customer.dealType) return false;
+  if (!addressMatchesPreferredDongs(property.address, customer.preferredDongs)) return false;
   if (!roomTypesCompatible(customer, property)) return false;
   const depositBound = manual?.filter.deposit;
   if (manual && isBoundActive(depositBound)) {

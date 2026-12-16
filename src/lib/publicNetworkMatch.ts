@@ -24,11 +24,13 @@ import {
   resolveGuFromDong,
 } from "@/lib/seoulRegions";
 import {
+  compareMatchOrder,
   isFilterActive,
   parseAmountBound,
   type MatchAmountFilter,
 } from "@/lib/matchAmountFilter";
 import {
+  amountFitnessForPair,
   propertyMatchesCustomer,
   type ManualAmountFilter,
 } from "@/lib/matchCustomerProperty";
@@ -192,12 +194,11 @@ export function publicRegionOf(address: unknown): string | null {
   return confirmedRegion(hasCity, gu, tokens[i]);
 }
 
-/** 실제 평수 대신 구간으로만 표현한다. */
+/** 등록한 정확한 평수를 "13평"처럼 표시한다(소수점 유지). 호환을 위해 필드명은 areaBand. */
 export function areaBandOf(area: unknown): string | null {
   const a = num(area);
   if (a === null || a <= 0) return null;
-  if (a < 10) return "10평 미만";
-  return `${Math.floor(a / 10) * 10}평대`;
+  return `${a}평`;
 }
 
 /** 공개 카드에는 검증한 월·일만 표시한다. 자유 입력 요약이나 원문은 전달하지 않는다. */
@@ -370,16 +371,20 @@ export function isOwnedBase(
   );
 }
 
-function compareNewest(
-  a: { createdAt: string; id: string },
-  b: { createdAt: string; id: string }
-): number {
-  const ta = Date.parse(a.createdAt);
-  const tb = Date.parse(b.createdAt);
-  const va = Number.isNaN(ta) ? -Infinity : ta;
-  const vb = Number.isNaN(tb) ? -Infinity : tb;
-  if (va !== vb) return vb > va ? 1 : -1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+/** 내부 정렬과 같은 규칙 — 금액 적합도 → 최초 등록일 최신 → ID. 공개 변환 전 원본으로 계산한다. */
+function sortByMatchOrder<T extends { id: string; payload: { createdAt?: string } }>(
+  rows: T[],
+  fitnessOf: (row: T) => number
+): T[] {
+  return rows
+    .map((row) => ({ row, fitness: fitnessOf(row) }))
+    .sort((a, b) =>
+      compareMatchOrder(
+        { fitness: a.fitness, createdAt: a.row.payload.createdAt, id: a.row.id },
+        { fitness: b.fitness, createdAt: b.row.payload.createdAt, id: b.row.id }
+      )
+    )
+    .map(({ row }) => row);
 }
 
 /**
@@ -428,7 +433,7 @@ export type BuildNetworkMatchesInput = {
 
 const UNKNOWN_AGENCY: PublicAgency = { name: "등록 업체", phone: null };
 
-/** 기준 기록과 맞는 외부 후보를 최초 등록 최신순으로 공개 DTO에 담아 반환한다. */
+/** 외부 후보도 내부와 같은 금액 적합도·최초 등록일·ID 순으로 정렬한 뒤 공개 정보로 변환한다. */
 export function buildNetworkMatches(input: BuildNetworkMatchesInput): NetworkMatchResult {
   const { base, viewerUserId, viewerWorkspaceId, agencies, secret } = input;
   if (!isOwnedBase(base.row, viewerUserId)) {
@@ -439,15 +444,12 @@ export function buildNetworkMatches(input: BuildNetworkMatchesInput): NetworkMat
 
   if (base.kind === "customer") {
     const customer = base.row.payload;
-    const hits = input.candidateProperties
-      .filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
-      .filter((r) => propertyMatchesCustomer(customer, r.payload, manualFor("customer", input.manualFilter)))
-      .sort((a, b) =>
-        compareNewest(
-          { createdAt: a.payload.createdAt, id: a.id },
-          { createdAt: b.payload.createdAt, id: b.id }
-        )
-      );
+    const hits = sortByMatchOrder(
+      input.candidateProperties
+        .filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+        .filter((r) => propertyMatchesCustomer(customer, r.payload, manualFor("customer", input.manualFilter))),
+      (r) => amountFitnessForPair(customer, r.payload)
+    );
     return {
       kind: "customer",
       matches: hits.map((r) =>
@@ -457,15 +459,12 @@ export function buildNetworkMatches(input: BuildNetworkMatchesInput): NetworkMat
   }
 
   const property = base.row.payload;
-  const hits = input.candidateCustomers
-    .filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
-    .filter((r) => propertyMatchesCustomer(r.payload, property, manualFor("property", input.manualFilter)))
-    .sort((a, b) =>
-      compareNewest(
-        { createdAt: a.payload.createdAt, id: a.id },
-        { createdAt: b.payload.createdAt, id: b.id }
-      )
-    );
+  const hits = sortByMatchOrder(
+    input.candidateCustomers
+      .filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+      .filter((r) => propertyMatchesCustomer(r.payload, property, manualFor("property", input.manualFilter))),
+    (r) => amountFitnessForPair(r.payload, property)
+  );
   return {
     kind: "property",
     matches: hits.map((r) =>
@@ -731,7 +730,7 @@ async function readQueryVersion(
   const digest = createHmac("sha256", secret)
     .update(
       JSON.stringify([
-        "v1",
+        "v2",
         viewerUserId,
         target.kind,
         target.id,

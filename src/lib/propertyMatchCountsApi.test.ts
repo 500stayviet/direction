@@ -16,6 +16,8 @@ const customerPayload = {
   phone: "010-1111-2222",
   dealType: "전세",
   roomType: "원룸",
+  preferredGus: ["강동구"],
+  preferredDongs: ["강동구|성내동"],
   deposit: 10000,
   depositSingle: true,
   budget: "",

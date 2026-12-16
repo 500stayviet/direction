@@ -87,7 +87,7 @@ export function matchSideOf(owner: MatchOwner, kind: MatchKind, row: NetworkRow<
 }
 
 /**
- * 목록 전용 투영 — 표시·검색에 필요한 조건(유형·지역·면적대·금액)만 남기고
+ * 목록 전용 투영 — 표시·검색에 필요한 조건(유형·지역·평수·금액)만 남기고
  * 상세 전용 값(옵션·관리비·시설·입주·업체·등록일)은 같은 타입의 안전한 기본값으로 축소한다.
  */
 export function listMatchSide(side: InquiryMatchSide | null): InquiryMatchSide | null {

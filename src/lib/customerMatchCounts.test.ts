@@ -37,6 +37,9 @@ function customer(id: string, extra: Partial<Customer> = {}): Customer {
     depositTo: 10000,
     depositSingle: true,
     roomType: "원룸",
+    // T6: 희망 지역(구|동)과 매물 소재지가 일치해야 매칭된다
+    preferredGus: ["강동구"],
+    preferredDongs: ["강동구|성내동"],
     // T5: 적용 조건은 고객·매물 양쪽이 명시해야 매칭된다
     loanNeeded: "무",
     insuranceNeeded: "무",
@@ -53,7 +56,7 @@ function customer(id: string, extra: Partial<Customer> = {}): Customer {
 function property(id: string, extra: Partial<ListedProperty> = {}): ListedProperty {
   return {
     id,
-    address: `서울시 테스트로 ${id}`,
+    address: `서울 강동구 성내동 ${id}`,
     dealType: "전세",
     deposit: 10000,
     roomType: "원룸",

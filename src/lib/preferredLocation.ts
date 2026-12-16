@@ -1,6 +1,6 @@
 /** 선호지역 구·동 인코딩/표시 (UI 비의존) */
 
-import { SEOUL_DONG_BY_GU } from "@/lib/seoulRegions";
+import { SEOUL_DONG_BY_GU, canonicalizeDongName } from "@/lib/seoulRegions";
 
 const SEP = "|";
 
@@ -61,6 +61,54 @@ export function completedPreferredGus(
     if (!ordered.includes(gu)) ordered.push(gu);
   }
   return ordered;
+}
+
+const preferredKeySetCache = new WeakMap<readonly string[], Set<string>>();
+
+/** 선두 서울(서울시·서울특별시 포함) 생략 가능, 구 필수, 동 토큰은 공백/끝으로 끝나야 함 */
+const MATCH_ADDRESS_RE =
+  /^(?:서울(?:특별시|시)?\s+)?([가-힣]+구)\s+([가-힣0-9]+)(?:\s|$)/;
+
+function preferredKeySet(preferredDongs: readonly string[]): Set<string> {
+  let set = preferredKeySetCache.get(preferredDongs);
+  if (set) return set;
+  set = new Set<string>();
+  for (const raw of preferredDongs) {
+    if (typeof raw !== "string") continue;
+    const parsed = parsePreferredDong(raw);
+    if (parsed) set.add(encodePreferredDong(parsed.gu, parsed.dong));
+  }
+  preferredKeySetCache.set(preferredDongs, set);
+  return set;
+}
+
+/** 매물 주소의 서울 "구|동" 키. 서울 외·구/동 확인 불가·누락은 null. */
+function addressRegionKey(address: string | undefined): string | null {
+  if (typeof address !== "string") return null;
+  const m = MATCH_ADDRESS_RE.exec(address.trim());
+  if (!m) return null;
+  const gu = m[1];
+  const dongsOfGu = SEOUL_DONG_BY_GU[gu];
+  if (!dongsOfGu) return null;
+  const token = m[2];
+  // 목록에 독립적으로 등록된 상도1동 등은 그대로 비교한다.
+  if (dongsOfGu.includes(token)) return encodePreferredDong(gu, token);
+  const { dong } = canonicalizeDongName(token, gu);
+  return dongsOfGu.includes(dong) ? encodePreferredDong(gu, dong) : null;
+}
+
+/**
+ * 고객 희망 지역(구|동 배열) 중 하나와 매물 주소의 구·동이 일치하는지.
+ * 희망 지역 또는 주소가 비었거나 해석 불가면 false(우회 없음).
+ */
+export function addressMatchesPreferredDongs(
+  address: string | undefined,
+  preferredDongs: readonly string[] | string | undefined
+): boolean {
+  if (!Array.isArray(preferredDongs) || preferredDongs.length === 0) return false;
+  const key = addressRegionKey(address);
+  if (!key) return false;
+  return preferredKeySet(preferredDongs).has(key);
 }
 
 export interface PreferredLocationOptions {

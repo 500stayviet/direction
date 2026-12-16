@@ -12,9 +12,9 @@ import type { Customer, ListedProperty } from "./types.ts";
 
 const T = "2026-01-01T00:00:00.000Z";
 const cust = (extra: Partial<Customer> = {}) =>
-  ({ id: "c", name: "c", phone: "010", dealType: "월세", deposit: 1000, depositTo: 1000, monthlyRent: 50, roomType: "원룸", loanNeeded: "무", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: "무", createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
+  ({ id: "c", name: "c", phone: "010", dealType: "월세", deposit: 1000, depositTo: 1000, monthlyRent: 50, roomType: "원룸", preferredGus: ["강동구"], preferredDongs: ["강동구|성내동"], loanNeeded: "무", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: "무", createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
 const prop = (extra: Partial<ListedProperty> = {}) =>
-  ({ id: "p", address: "p", dealType: "월세", deposit: 1000, monthlyRent: 50, roomType: "원룸", loanAvailable: "유", parkingType: "유", elevator: true, createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
+  ({ id: "p", address: "서울 강동구 성내동 123-4", dealType: "월세", deposit: 1000, monthlyRent: 50, roomType: "원룸", loanAvailable: "유", parkingType: "유", elevator: true, createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
 
 describe("needsJeonseInsurance 범위", () => {
   it("전세와 보증금 있는 주거 월세·반전세에 적용된다", () => {

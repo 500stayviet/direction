@@ -25,6 +25,8 @@ function customer(
     depositTo: 10000,
     depositSingle: true,
     roomType: "원룸",
+    preferredGus: ["강동구"],
+    preferredDongs: ["강동구|성내동"],
     loanNeeded: "무",
     insuranceNeeded: "무",
     parkingType: "무",
@@ -46,7 +48,7 @@ function property(
 ): ListedProperty {
   return {
     id,
-    address: `서울시 테스트로 ${id}`,
+    address: "서울 강동구 성내동 123-4",
     dealType: "전세",
     deposit: 10000,
     roomType: "원룸",

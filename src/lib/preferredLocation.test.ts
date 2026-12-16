@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  addressMatchesPreferredDongs,
   completedPreferredGus,
   defaultPreferredLocation,
   encodePreferredDong,
@@ -8,6 +9,64 @@ import {
   parsePreferredDong,
   preferredLocationRows,
 } from "./preferredLocation.ts";
+
+describe("addressMatchesPreferredDongs — 서울 전체 목록", () => {
+  it("모든 구·동의 표준 주소(서울 생략·서울시·서울특별시)가 자기 구|동에만 일치한다", async () => {
+    const { SEOUL_DONG_BY_GU } = await import("./seoulRegions.ts");
+    const failures: string[] = [];
+    let total = 0;
+    for (const [gu, dongs] of Object.entries(SEOUL_DONG_BY_GU)) {
+      for (const dong of dongs) {
+        total++;
+        const wanted = [`${gu}|${dong}`];
+        for (const prefix of ["", "서울 ", "서울시 ", "서울특별시 "]) {
+          const addr = `${prefix}${gu} ${dong} 123-4 햇살빌라`;
+          if (!addressMatchesPreferredDongs(addr, wanted)) failures.push(addr);
+        }
+        // 같은 구 다른 동만 희망하면 불일치
+        const other = dongs.find((d) => d !== dong);
+        if (other && addressMatchesPreferredDongs(`서울 ${gu} ${dong} 1`, [`${gu}|${other}`])) {
+          failures.push(`다른 동 통과: ${gu} ${dong}`);
+        }
+      }
+    }
+    assert.ok(total > 300);
+    assert.deepEqual(failures, []);
+  });
+
+  it("행정동 번호(상도1동)와 가 단위(성수동1가)는 정확히 인식한다", () => {
+    assert.equal(addressMatchesPreferredDongs("서울 동작구 상도1동 1", ["동작구|상도1동"]), true);
+    assert.equal(addressMatchesPreferredDongs("서울 동작구 상도1동 1", ["동작구|상도동"]), false);
+    assert.equal(addressMatchesPreferredDongs("서울 성동구 성수동1가 1", ["성동구|성수동1가"]), true);
+    assert.equal(addressMatchesPreferredDongs("서울 성동구 금호동1가 1", ["성동구|금호동1가"]), true);
+  });
+
+  it("잘못된 구·도로명·임의 접두어·구 누락·서울 외는 거부한다", () => {
+    const want = ["강동구|성내동"];
+    // 기존 잘못된 구를 강동구로 교정하지 않는다
+    assert.equal(addressMatchesPreferredDongs("서울 송파구 성내동 1", want), false);
+    assert.equal(addressMatchesPreferredDongs("서울 강남구 성내동 1", want), false);
+    // 도로명을 동으로 인식하지 않는다
+    assert.equal(addressMatchesPreferredDongs("서울 강동구 성내동로 1", want), false);
+    assert.equal(addressMatchesPreferredDongs("서울 강동구 성내동로12 1", want), false);
+    // 구 누락
+    assert.equal(addressMatchesPreferredDongs("서울 성내동 1", want), false);
+    assert.equal(addressMatchesPreferredDongs("성내동 1", want), false);
+    // 임의 접두어·서울 외
+    assert.equal(addressMatchesPreferredDongs("경기 강동구 성내동 1", want), false);
+    assert.equal(addressMatchesPreferredDongs("부산 강동구 성내동 1", want), false);
+    assert.equal(addressMatchesPreferredDongs("대구 서울 강동구 성내동 1", want), false);
+    assert.equal(addressMatchesPreferredDongs("서울특별시강동구 성내동 1", want), false);
+    // 빈 값·희망 지역 없음
+    assert.equal(addressMatchesPreferredDongs("", want), false);
+    assert.equal(addressMatchesPreferredDongs(undefined, want), false);
+    assert.equal(addressMatchesPreferredDongs("서울 강동구 성내동 1", []), false);
+    assert.equal(addressMatchesPreferredDongs("서울 강동구 성내동 1", undefined), false);
+    // 동 토큰 접두·접미 불일치
+    assert.equal(addressMatchesPreferredDongs("서울 강동구 성내동동 1", want), false);
+    assert.equal(addressMatchesPreferredDongs("서울 강동구 새성내동 1", want), false);
+  });
+});
 
 describe("preferredLocation", () => {
   it("encode/parse 구|동", () => {

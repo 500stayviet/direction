@@ -1,6 +1,6 @@
 import type { NetworkMatchItem } from "./networkMatchClient";
 
-const STORAGE_KEY = "direction.network-match-snapshots.v1";
+const STORAGE_KEY = "direction.network-match-snapshots.v2";
 export const NETWORK_SNAPSHOT_MAX_AGE_MS = 5 * 60_000;
 const MAX_ENTRIES = 20;
 const MAX_STORAGE_CHARS = 250_000;

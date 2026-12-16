@@ -11,11 +11,12 @@ const T = "2026-01-01T00:00:00.000Z";
 const cust = (extra: Record<string, unknown> = {}) =>
   ({
     id: "c", name: "c", phone: "010", dealType: "전세", deposit: 10000, depositTo: 10000, depositSingle: true,
-    roomType: "원룸", createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra,
+    roomType: "원룸", preferredGus: ["강동구"], preferredDongs: ["강동구|성내동"],
+    createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra,
   }) as unknown as Customer;
 const prop = (extra: Record<string, unknown> = {}) =>
   ({
-    id: "p", address: "p", dealType: "전세", deposit: 10000, roomType: "원룸",
+    id: "p", address: "서울 강동구 성내동 123-4", dealType: "전세", deposit: 10000, roomType: "원룸",
     createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra,
   }) as unknown as ListedProperty;
 

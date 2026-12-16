@@ -36,6 +36,8 @@ function cust(id: string, extra: Partial<Customer> = {}): Customer {
     dealType: "전세",
     deposit: 10000,
     roomType: "원룸",
+    preferredGus: ["강동구"],
+    preferredDongs: ["강동구|성내동"],
     loanNeeded: "무",
     insuranceNeeded: "무",
     parkingType: "무",
@@ -51,7 +53,7 @@ function cust(id: string, extra: Partial<Customer> = {}): Customer {
 function prop(id: string, extra: Partial<ListedProperty> = {}): ListedProperty {
   return {
     id,
-    address: `주소 ${id}`,
+    address: "서울 강동구 성내동 123-4",
     dealType: "전세",
     deposit: 10000,
     roomType: "원룸",

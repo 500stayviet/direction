@@ -1706,6 +1706,25 @@ describe("[J] 채팅 매칭 상세·재진입", () => {
     assert.deepEqual(sparse.map((r) => r.label), ["금액", "방 · 화장실"]);
   });
 
+  it("채팅에서 고객 희망 평수와 매물 등록 평수를 소수점까지 표시하고 원본 정보는 숨긴다", async () => {
+    const { matchSideOf, listMatchSide } = await import("./serverInquiryOwnCard");
+    const { matchFacts } = await import("./inquiryMatchCards");
+    for (const owner of ["mine", "other"] as const) {
+      for (const kind of ["customer", "property"] as const) {
+        const card = matchSideOf(owner, kind, {
+          id: "area-test", user_id: "owner", workspace_id: null, workspace_shared: false,
+          network_shared: true, deleted_at: null,
+          payload: { roomType: "투룸", dealType: "전세", usableArea: 13.5, address: "서울 강동구 성내동 123-4" },
+        }, "중개사무소");
+        for (const projection of [card, listMatchSide(card)]) {
+          assert.ok(projection);
+          assert.equal(matchFacts(projection)[0], kind === "customer" ? "희망 13.5평" : "13.5평");
+          assert.doesNotMatch(JSON.stringify(projection), /usableArea|123-4/);
+        }
+      }
+    }
+  });
+
   it("주차비: 내·상대 주차 유 전월세 상세에만 관리비 다음 행, 값 누락은 무료로 추정하지 않는다", async () => {
     const { matchDetailRows } = await import("./inquiryMatchCards");
     const { formatParkingFeeText } = await import("./format");

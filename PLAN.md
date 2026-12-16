@@ -2758,3 +2758,19 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 9. src/lib/registrationReview.ts 고객 확인 행에서 유·무 대신 필요·무관을 표시한다. src/components/CustomerBrief.tsx 등 기존 누락은 무관 회색과 혼동되지 않게 입력 필요를 명시한다. src/lib/customerFormDraft.ts의 토지에서 주거로 변경 시 엘리베이터 기본 무가 남지 않게 한다. src/lib/{alertLabels,customerTalkCards,propertyMatchCountsApi,serverAlertDispatch}.test.ts 및 관련 테스트에서 누락 전제 실패를 확인하고 대상 조건을 명시해 검증한다. 기존 serverHomeUpdates.test.ts 실패는 별도 범위다.
 
 10. Codex 검수 완료. package.json 기본 단위 검사에 신규 테스트를 포함했다. 대출·보험의 구형 값과 미확인 표시를 대조하고 네 조건 양방향 100건, 격리 화면 60건, 앱 소스 타입 검사, build 통과. lint 오류 0·경고 13. 단위 1795/1796 통과, 기존 홈 법령 미리보기 실패 유지. docs/WORK_REPORTS/2026-12-16-required-match-conditions.md 참조.
+
+## T6 희망 지역 필수 매칭·정확한 평수·협업 정렬 통일 (구현·검수 완료)
+고객이 선택한 서울 구·동 중 하나와 매물 소재지가 일치해야 내부·팀·외부 양방향 매칭 및 알림 후보가 된다.
+평형은 정확한 등록값을 표시만 하고 협업 결과도 희망 금액 적합도, 등록일 최신, ID 순으로 정렬한다.
+
+1. src/lib/preferredLocation.ts, src/lib/matchCustomerProperty.ts의 propertyMatchesCustomer에 공통 지역 판정을 연결한다. src/components/PreferredLocationPicker.tsx에서 구 전체는 해당 구의 모든 동을 선택하며 src/lib/customerFromDraft.ts 저장 형식은 preferredDongs의 구|동 배열이다. preferredGus는 선택 구 목록이라 단독으로 전체 선택을 추정하지 않는다. src/lib/seoulRegions.ts의 서울 목록과 파서를 활용하여 매물 address를 확인한다. 같은 구 다른 동, 다른 구 동명, 누락·잘못된 주소·희망 지역, 서울 외 주소는 통과시키지 않는다. 전체·복수 선택은 OR, 수동 금액 필터도 지역은 필수다. 대량 알림 반복 비교에서 주소 파싱과 목록 탐색 비용을 줄인다.
+2. src/lib/publicNetworkMatch.ts의 buildNetworkMatches에서 두 방향 모두 공개 변환 전 amountFitnessForPair와 compareMatchOrder를 재사용한다. 내부 정렬과 동점 처리 일치, 신규 그룹·숨김·제외·권한·알림 순서는 유지한다. areaBandOf는 호환 필드 areaBand에 양의 유한한 등록 평수와 평을 표시하며 소수점 유지, 누락은 null이다. 기존 propertyArea와 고객 usableArea 사용. src/lib/networkMatchSnapshot.ts의 구버전 캐시와 publicNetworkMatch.ts 조회 버전만 갱신해 예전 결과 재사용을 막는다. publicId는 변경하지 않는다.
+3. src/components/NetworkMatchCompactCard.tsx, src/components/NetworkMatchDetail.tsx, src/lib/serverInquiryOwnCard.ts, src/lib/inquiryMatchCards.ts, src/components/InquiryMatchCards.tsx에서 매물 13평, 고객 희망 13평 표시를 확인한다. 기존 전달 경로를 재사용하고 필요한 경우만 수정한다.
+4. 금지 사항. 평형·옵션·관리비·주차비를 매칭 또는 정렬에 쓰지 않는다. 신규 점수제·필터·DB 변경 금지. T5 필수 조건과 금액·입주·유형 규칙, 개인정보 차단과 원본 주소 비공개, 테스트 원래 목적을 유지한다.
+5. src/lib/matchCustomerProperty.test.ts, src/lib/publicNetworkMatch.test.ts, src/lib/propertyInquiry.test.ts 및 직접 관련된 기존 테스트에서 구 전체·단일·복수·다른 구·동명·누락·금액 수동 조정·양방향 알림·평수·금액 우선 및 최신순 동점 처리 검증. 지역이 비어 있던 기존 성공 사례에만 유효한 대응 지역을 명시한다. Codex가 전체 단위·lint·build 및 격리 화면 검수 후 이번 범위만 main 커밋·푸시한다.
+
+6. T6 검수 보완. 서울 목록 324개 구·동의 표준 주소·서울 생략·서울특별시 972건 중 13건이 실패했다. parseSeoulAddress가 성수동1가·금호동1가를 잘라내거나 상도1동을 바꾸고, 송파구 성내동을 강동구로 재해석하거나 성내동로를 성내동으로 잘못 인식한다. src/lib/preferredLocation.ts 매칭 전용으로 선두 서울(서울시·서울특별시 포함) 생략 가능, 명시한 구와 동 토큰을 정확히 검증한다. canonicalizeDongName 및 SEOUL_DONG_BY_GU를 사용하고 구 불일치·도로명·임의 접두어·구 누락은 불허한다. 주소 원문을 모듈 전역 Map에 쌓지 않는다. src/lib/preferredLocation.test.ts에 전체 목록 및 잘못된 주소 회귀 검사를 둔다. 등록·주소 파서 자체는 변경하지 않는다.
+
+7. 1차 전체 검사에서 src/lib/customerMatchCounts.test.ts 2건, src/lib/propertyMatchCountsApi.test.ts 1건, src/lib/serverAlertDispatch.test.ts 3건이 희망 지역 누락·가상 주소로 실패했다. 기존 목적·기대값을 유지하여 테스트 입력만 올바른 서울 구·동으로 보완한다. src/lib/publicNetworkMatch.test.ts에 지역 일치/불일치의 buildNetworkAlertPairs 양방향 테스트를 추가한다. 공개 DTO 테스트에서 정확한 평수 문자열을 허용하되 usableArea 원본 필드 공개 금지를 명시한다. 기존 serverHomeUpdates.test.ts는 범위 밖이다.
+
+8. Codex 검수 완료. package.json에 src/lib/matchCustomerProperty.region.test.ts를 추가하고 채팅 양쪽 카드 평수 검사를 보완했다. 상도1동·상도동을 구분한다. 서울 표기 1296건, 내부·협업 순서 12건, 기존 조건 100건, 격리 화면 36건, 앱 타입·build 통과. lint 오류 0·경고 13. 단위 1813/1814 통과, 기존 홈 법령 미리보기 1건 실패 유지. docs/WORK_REPORTS/2026-12-16-region-area-order.md 참조.

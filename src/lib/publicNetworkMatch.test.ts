@@ -42,6 +42,8 @@ function customer(over: Partial<Customer> = {}): Customer {
     moveInTo: "",
     moveInDate: "",
     parkingType: "무",
+    preferredGus: ["강동구"],
+    preferredDongs: ["강동구|성내동"],
     // T5: 적용 조건은 고객·매물 양쪽이 명시해야 매칭된다(고객 무관 = 무)
     loanNeeded: "무",
     insuranceNeeded: "무",
@@ -242,6 +244,74 @@ describe("양방향 일치", () => {
       ["a", "b", "old"].map((id) => publicIdFor("property", id, SECRET))
     );
   });
+
+  it("고객 기준: 금액 적합도가 등록일보다 우선하고 동점은 최신·ID 순이다", () => {
+    const r = runCustomerBase([
+      row(property({ id: "far", deposit: 11000, createdAt: "2026-05-01T00:00:00Z" })),
+      row(property({ id: "near", deposit: 10500, createdAt: "2026-01-01T00:00:00Z" })),
+      row(property({ id: "exact-old", deposit: 10000, createdAt: "2026-01-01T00:00:00Z" })),
+      row(property({ id: "exact-new", deposit: 10000, createdAt: "2026-02-01T00:00:00Z" })),
+    ]);
+    assert.deepEqual(
+      r.matches.map((m) => m.publicId),
+      ["exact-new", "exact-old", "near", "far"].map((id) => publicIdFor("property", id, SECRET))
+    );
+  });
+
+  it("매물 기준: 금액 적합도가 등록일보다 우선하고 동점은 최신·ID 순이다", () => {
+    const r = runPropertyBase([
+      row(customer({ id: "far", deposit: 11000, depositTo: 11000, createdAt: "2026-05-01T00:00:00Z" })),
+      row(customer({ id: "near", deposit: 10500, depositTo: 10500, createdAt: "2026-01-01T00:00:00Z" })),
+      row(customer({ id: "exact-b", createdAt: "2026-02-01T00:00:00Z" })),
+      row(customer({ id: "exact-a", createdAt: "2026-02-01T00:00:00Z" })),
+    ]);
+    assert.deepEqual(
+      r.matches.map((m) => m.publicId),
+      ["exact-a", "exact-b", "near", "far"].map((id) => publicIdFor("customer", id, SECRET))
+    );
+  });
+});
+
+describe("T6 희망 지역 필수", () => {
+  const ids = (preferredDongs: string[] | undefined, address?: string) => {
+    const base = customer({ preferredDongs } as Partial<Customer>);
+    const over = address === undefined ? {} : { address };
+    return runCustomerBase([row(property(over))], base).matches.length;
+  };
+  it("같은 구·동만 통과하고 복수·전체 선택은 OR이다", () => {
+    assert.equal(ids(["강동구|성내동"]), 1);
+    assert.equal(ids(["강남구|역삼동", "강동구|성내동"]), 1);
+    assert.equal(ids(["강동구|성내동", "강동구|둔촌동", "강동구|천호동"]), 1);
+  });
+  it("같은 구 다른 동·다른 구·동명 다른 구·누락·서울 외는 제외한다", () => {
+    assert.equal(ids(["강동구|둔촌동"]), 0);
+    assert.equal(ids(["강남구|역삼동"]), 0);
+    assert.equal(ids(["강남구|성내동"]), 0);
+    assert.equal(ids(undefined), 0);
+    assert.equal(ids([]), 0);
+    assert.equal(ids(["잘못된값"]), 0);
+    assert.equal(ids(["강동구|성내동"], ""), 0);
+    assert.equal(ids(["강동구|성내동"], "123번지"), 0);
+    assert.equal(ids(["강동구|성내동"], "경기 강동구 성내동 1"), 0);
+    assert.equal(ids(["강동구|성내동"], "부산 강동구 성내동 1"), 0);
+  });
+  it("수동 금액 조정에서도 지역은 필수다", () => {
+    const filter = { deposit: { min: 9000, max: 12000 } };
+    const pass = buildNetworkMatches({
+      manualFilter: filter,
+      base: { kind: "customer", row: row(customer(), { user_id: ME, workspace_id: TEAM, network_shared: false }) },
+      viewerUserId: ME, viewerWorkspaceId: TEAM, candidateCustomers: [],
+      candidateProperties: [row(property())], agencies, secret: SECRET,
+    });
+    const fail = buildNetworkMatches({
+      manualFilter: filter,
+      base: { kind: "customer", row: row(customer({ preferredDongs: ["강남구|역삼동"] }), { user_id: ME, workspace_id: TEAM, network_shared: false }) },
+      viewerUserId: ME, viewerWorkspaceId: TEAM, candidateCustomers: [],
+      candidateProperties: [row(property())], agencies, secret: SECRET,
+    });
+    assert.equal(pass.matches.length, 1);
+    assert.equal(fail.matches.length, 0);
+  });
 });
 
 describe("공개 DTO", () => {
@@ -250,7 +320,7 @@ describe("공개 DTO", () => {
     assert.equal(r.kind, "customer");
     const m = r.matches[0] as import("@/lib/publicNetworkMatch").PublicNetworkProperty;
     assert.equal(m.region, "서울 강동구 성내동");
-    assert.equal(m.areaBand, "20평대");
+    assert.equal(m.areaBand, "23.5평");
     assert.equal(m.moveInLabel, "3월 5일");
     assert.equal(m.registeredDate, "2026-02-02"); // KST 기준 날짜
     assert.deepEqual(m.options, ["에어컨"]);
@@ -302,10 +372,19 @@ describe("공개 DTO", () => {
       "owner-other",
       '"p1"',
       "unitAddress",
-      "23.5",
     ]) {
       assert.ok(!json.includes(forbidden), `노출됨: ${forbidden}`);
     }
+  });
+
+  it("정확한 평수는 areaBand 문자열로만 공개하고 usableArea 원본 필드는 공개하지 않는다", () => {
+    const r = runCustomerBase([row(property({ usableArea: 13 } as Partial<ListedProperty>))]);
+    const m = r.matches[0] as import("@/lib/publicNetworkMatch").PublicNetworkProperty;
+    assert.equal(m.areaBand, "13평");
+    const json = JSON.stringify(r);
+    assert.ok(!json.includes("usableArea"), "usableArea 필드 노출");
+    assert.ok(!("usableArea" in (m as unknown as Record<string, unknown>)));
+    assert.ok(!("propertyArea" in (m as unknown as Record<string, unknown>)));
   });
 
   it("고객 요약에 이름·연락처·메모·원본 ID가 없다", () => {
@@ -369,9 +448,13 @@ describe("유틸", () => {
     assert.equal(publicRegionOf(undefined), null);
   });
 
-  it("면적은 구간으로만 표현한다", () => {
-    assert.equal(areaBandOf(23.5), "20평대");
-    assert.equal(areaBandOf(8), "10평 미만");
+  it("면적은 등록한 정확한 평수로 표시한다", () => {
+    assert.equal(areaBandOf(23.5), "23.5평");
+    assert.equal(areaBandOf(13), "13평");
+    assert.equal(areaBandOf(8), "8평");
+    assert.equal(areaBandOf(0), null);
+    assert.equal(areaBandOf(-3), null);
+    assert.equal(areaBandOf(Infinity), null);
     assert.equal(areaBandOf(undefined), null);
   });
 
@@ -939,6 +1022,26 @@ describe("외부 매칭 알림 스냅샷(8-8)", () => {
     }
     // 상세 API 와 같은 기본 판정
     assert.equal(propertyMatchesCustomer(customer(), property()), true);
+  });
+
+  it("T6 지역이 일치할 때만 양방향 알림 쌍을 만든다", () => {
+    const run = (customerDongs: string[], propertyAddress: string) =>
+      buildNetworkAlertPairs(
+        base({
+          ownCustomers: [mine(customer({ id: "c-mine", preferredDongs: customerDongs }))],
+          ownProperties: [mine(property({ id: "p-mine", address: propertyAddress }))],
+          candidateProperties: [row(property({ id: "p-ext", address: propertyAddress }))],
+          candidateCustomers: [row(customer({ id: "c-ext", preferredDongs: customerDongs }))],
+        })
+      );
+    const ok = run(["강동구|성내동"], "서울 강동구 성내동 123-4");
+    assert.deepEqual(ok.map((p) => p.baseKind).sort(), ["customer", "property"]);
+    // 같은 구 다른 동, 다른 구, 도로명(성내동로)은 두 방향 모두 제외
+    assert.deepEqual(run(["강동구|둔촌동"], "서울 강동구 성내동 123-4"), []);
+    assert.deepEqual(run(["강남구|성내동"], "서울 강동구 성내동 123-4"), []);
+    assert.deepEqual(run(["강동구|성내동"], "서울 송파구 성내동 1"), []);
+    assert.deepEqual(run(["강동구|성내동"], "서울 강동구 성내동로 1"), []);
+    assert.deepEqual(run([], "서울 강동구 성내동 123-4"), []);
   });
 
   it("조건이 맞지 않으면 제외한다", () => {
