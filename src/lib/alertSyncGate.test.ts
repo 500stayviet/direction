@@ -1,6 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { canSyncMatchAlerts, canSyncShareAlerts, poolForUser } from "@/lib/alertSyncGate";
+import { canSyncMatchAlerts, canSyncShareAlerts, isShareHistoryAbsent, poolForUser } from "@/lib/alertSyncGate";
+
+describe("isShareHistoryAbsent", () => {
+  it("검증된 서버 전체 목록에 없을 때만 부재", () => {
+    assert.equal(isShareHistoryAbsent(true, [{ id: "a" }], "b"), true);
+    assert.equal(isShareHistoryAbsent(true, [], "b"), true);
+    assert.equal(isShareHistoryAbsent(true, [{ id: "b" }], "b"), false);
+    assert.equal(isShareHistoryAbsent(false, [], "b"), false, "미검증(세션 복원·부분·수정본·실패)");
+    assert.equal(isShareHistoryAbsent(true, null, "b"), false);
+  });
+});
 
 describe("alertSyncGate", () => {
   it("매칭 알림은 풀이 로드되면 일정·리스트 캐시가 비어 있어도 동기화한다", () => {

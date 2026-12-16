@@ -23,6 +23,7 @@ import {
   UNREAD_POLL_MS,
   applyUnreadSnapshotAtEpoch,
   clearUnread,
+  diffUnreadByThread,
   ensureUnreadOwner,
   getUnreadEpoch,
   getUnreadEvents,
@@ -137,11 +138,13 @@ export function InquiryUnreadSync() {
         setCounterpartNames(userId, "chat", live);
       }
       // 새 수신(방별 미읽음 증가) — 목록 캐시를 무효화하고 열려 있는 채팅 목록은 바로 다시 조회
-      if (applied && before && hasUnreadIncrease(before.byThread, res.unread.byThread)) {
+      // 개수 증가뿐 아니라 같은 개수에서 마지막 수신 메시지 위치가 전진한 경우(다른 기기 읽음 1건 + 새 수신 1건)도 새 수신이다
+      const advanced = applied && before ? new Set(diffUnreadByThread(before, res.unread, null).map((g) => g.threadId)) : null;
+      if (applied && before && (hasUnreadIncrease(before.byThread, res.unread.byThread) || (advanced && advanced.size > 0))) {
         invalidateListCache();
         requestListRefresh();
-        for (const [id, count] of Object.entries(res.unread.byThread)) {
-          if (count <= (before.byThread[id] ?? 0) || id === openRef.current) continue;
+        for (const id of Object.keys(res.unread.byThread)) {
+          if (!advanced?.has(id) || id === openRef.current) continue;
           void prepareIncomingThread(id, userId, authEpoch, () =>
             gen === genRef.current && authEpoch === getAuthEpoch() &&
             document.visibilityState === "visible" && id !== openRef.current &&

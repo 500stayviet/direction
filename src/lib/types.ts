@@ -366,6 +366,10 @@ export interface Schedule extends SharedMeta {
   routeSummary: RouteSummary[];
   /** true면 업장 멤버에게 네비(일정) 공유 */
   workspaceShared?: boolean;
+  /** 팀 공유 세대 — DB `workspace_share_generation`(047, 서버 증가, 읽기 전용). 배너 중복 방지용이며 저장 payload 에 넣지 않는다 */
+  workspaceShareGeneration?: number;
+  /** 실제 소유자(user_id) — 서버 매핑값(읽기 전용, payload 에 저장하지 않음) */
+  ownerUserId?: string;
   /** 방문 종료(완료) — 리스트에서 회색·하단 정렬 */
   visitCompleted?: boolean;
   createdAt: string;

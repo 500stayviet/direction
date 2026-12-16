@@ -567,6 +567,100 @@ describe("미읽음 집계 정리(8-9 서버 보완)", () => {
   });
 });
 
+describe("048 미읽음 마지막 위치 — API 호환(ALERT-MULTI 2단계)", () => {
+  const AT = "2026-12-17T01:02:03.123456Z";
+  const MSG = "33333333-3333-4333-8333-333333333333";
+
+  it("구 서버 응답(위치 필드 없음)은 그대로 받고 위치만 생략한다", () => {
+    assert.deepEqual(normalizeUnreadResult({ total: 2, threads: [{ thread_id: THREAD, unread_count: 2 }] }), {
+      total: 2,
+      threads: [{ threadId: THREAD, unreadCount: 2 }],
+    });
+  });
+
+  it("위치가 있으면 시각은 마이크로초 문자열 그대로, 메시지 ID 는 소문자로 돌려준다", () => {
+    const r = normalizeUnreadResult({
+      total: 1,
+      threads: [{ thread_id: THREAD, unread_count: 1, last_unread_at: AT, last_unread_message_id: MSG.toUpperCase() }],
+    });
+    assert.deepEqual(r.threads[0].lastUnread, { at: AT, messageId: MSG });
+  });
+
+  it("형식이 다른 위치(밀리초 시각·Date·UUID 아님)는 집계는 유지하고 위치만 버린다 — 누락·실패한 위치로 배너를 선점하지 않는다", () => {
+    for (const [at, id] of [
+      ["2026-12-17T01:02:03.123Z", MSG],
+      ["2026-12-17T01:02:03Z", MSG],
+      [new Date().toISOString(), MSG],
+      [AT, "not-uuid"],
+      [AT, null],
+      [null, MSG],
+      [1766000000000, MSG],
+    ] as const) {
+      const r = normalizeUnreadResult({ total: 3, threads: [{ thread_id: THREAD, unread_count: 3, last_unread_at: at, last_unread_message_id: id }] });
+      assert.equal(r.total, 3);
+      assert.equal(r.threads[0].unreadCount, 3);
+      assert.equal(r.threads[0].lastUnread, undefined);
+    }
+  });
+
+  it("개수가 같아도 위치가 다른 두 응답은 서로 다른 위치로 구분된다(읽음 1건 + 새 수신 1건)", () => {
+    const before = normalizeUnreadResult({ total: 1, threads: [{ thread_id: THREAD, unread_count: 1, last_unread_at: AT, last_unread_message_id: MSG }] });
+    const after = normalizeUnreadResult({
+      total: 1,
+      threads: [{ thread_id: THREAD, unread_count: 1, last_unread_at: "2026-12-17T01:02:03.123457Z", last_unread_message_id: "44444444-4444-4444-8444-444444444444" }],
+    });
+    assert.equal(before.threads[0].unreadCount, after.threads[0].unreadCount);
+    assert.notDeepEqual(before.threads[0].lastUnread, after.threads[0].lastUnread);
+  });
+
+  it("048 은 기존 집계 계약(참여자·읽음·숨김·수명, service_role 전용)을 유지하고 위치를 선택 필드로만 추가한다", () => {
+    const sql = readFileSync("supabase/migrations/048_inquiry_unread_banner_cursor.sql", "utf8");
+    const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+    assert.match(code, /'last_unread_at'/);
+    assert.match(code, /'last_unread_message_id'/);
+    assert.match(code, /'total'/);
+    assert.match(code, /grant execute on function public\.property_inquiry_unread_counts\(uuid, uuid\[\]\) to service_role/);
+    assert.ok(!/grant[^;]*to (anon|authenticated)/.test(code.replace(/grant execute[^;]*service_role;/g, "")));
+  });
+});
+
+describe("049 배너 선점 — 저장 분리·권한 정적 검증(ALERT-MULTI 2단계)", () => {
+  const sql = readFileSync("supabase/migrations/049_in_app_banner_claims.sql", "utf8");
+  const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+
+  it("공유 세대 0(038·040 이전 공유 행)도 저장·선점할 수 있고 음수만 거절한다", () => {
+    assert.match(code, /generation bigint not null check \(generation >= 0\)/);
+    assert.match(code, /p_generation is null or p_generation < 0/);
+    assert.ok(!/generation >= 1|p_generation < 1/.test(code));
+  });
+
+  it("공유는 (사용자, 종류, 소유자, 항목)당 한 행, 채팅은 (사용자, 방)당 한 행이고 더 최신일 때만 갱신한다", () => {
+    assert.match(code, /primary key \(user_id, kind, owner_id, item_id\)/);
+    assert.match(code, /primary key \(user_id, thread_id\)/);
+    assert.match(code, /where c\.generation < excluded\.generation/);
+    assert.match(code, /where \(excluded\.last_at, excluded\.last_message_id\) > \(c\.last_at, c\.last_message_id\)/);
+  });
+
+  it("일반 ui_prefs 저장·읽음 테이블과 분리되어 구 설정 저장이 새 기록을 덮어쓸 수 없고, 일반 역할 접근이 없다", () => {
+    assert.ok(!/ui_prefs|property_inquiry_message_reads\s*\(/.test(code));
+    const prefs = readFileSync("src/lib/userUiPrefs.ts", "utf8");
+    assert.ok(!/in_app_(share|chat)_banner_claims|banner-claim|claim_(share|chat)_banner/.test(prefs), "ui_prefs 저장 경로는 선점 기록을 읽거나 쓰지 않는다");
+    assert.match(code, /revoke all on table public\.in_app_share_banner_claims from anon, authenticated/);
+    assert.match(code, /revoke all on table public\.in_app_chat_banner_claims from anon, authenticated/);
+    assert.match(code, /alter table public\.in_app_share_banner_claims enable row level security/);
+    assert.ok(!/grant[^;]*to (anon|authenticated)/.test(code));
+  });
+
+  it("라우트는 withApiErrorLog·요청 크기 제한·서버 인증을 쓰고 본문·이름·전화를 받거나 돌려주지 않는다", () => {
+    const route = readFileSync("src/app/api/alerts/banner-claim/route.ts", "utf8");
+    assert.match(route, /withApiErrorLog\(/);
+    assert.match(route, /readBodyLimited\(/);
+    assert.match(route, /getAuthUserFromToken\(getBearerToken\(request\)\)/);
+    assert.match(route, /p_user: auth\.user\.id/);
+    assert.ok(!/phone|\.body\b|name:/i.test(route.replace(/request\.body/g, "")));
+  });
+});
+
 describe("032 읽음 상태 SQL·라우트 정적 검증", () => {
   const sql = readFileSync("supabase/migrations/032_property_inquiry_read_state.sql", "utf8");
   const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");

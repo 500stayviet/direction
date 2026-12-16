@@ -525,3 +525,69 @@ describe("협업 매칭별 미읽음", () => {
     assert.equal(unreadForMatch(value, "customer", "mine", "raw-id"), 0);
   });
 });
+
+describe("미읽음 마지막 위치 — 같은 미읽음 수의 새 메시지·늦은 위치·구 응답 호환(ALERT-MULTI 2단계)", () => {
+  const P1 = { at: "2026-12-17T01:02:03.123456Z", messageId: "33333333-3333-4333-8333-333333333333" };
+  const P2 = { at: "2026-12-17T01:02:03.123457Z", messageId: "44444444-4444-4444-8444-444444444444" }; // 마이크로초 한 칸 뒤
+  const P1b = { at: P1.at, messageId: "55555555-5555-4555-8555-555555555555" }; // 같은 시각, ID 가 더 큼
+  const withPos = (by: Record<string, number>, pos: Record<string, { at: string; messageId: string }>): UnreadSnapshot => ({ ...snap(by), positionByThread: pos });
+
+  it("구 서버 응답(위치 없음)은 기존대로 받는다 — 위치 필드는 선택이다", () => {
+    const parsed = parseUnreadResponse({ total: 2, threads: [{ threadId: "a", unreadCount: 2 }] });
+    assert.deepEqual(parsed, { total: 2, byThread: { a: 2 } });
+    assert.equal(parsed?.positionByThread, undefined);
+  });
+
+  it("위치가 있으면 파싱하고, 형식이 다르면 위치만 버리며 집계는 유지한다", () => {
+    const ok = parseUnreadResponse({ total: 1, threads: [{ threadId: "a", unreadCount: 1, lastUnread: { at: P1.at, messageId: P1.messageId.toUpperCase() } }] });
+    assert.deepEqual(ok?.positionByThread, { a: P1 });
+    for (const lastUnread of [{ at: "2026-12-17T01:02:03.123Z", messageId: P1.messageId }, { at: P1.at, messageId: "x" }, { at: 5, messageId: P1.messageId }, null, "x"]) {
+      const bad = parseUnreadResponse({ total: 1, threads: [{ threadId: "a", unreadCount: 1, lastUnread }] });
+      assert.equal(bad?.total, 1);
+      assert.equal(bad?.positionByThread, undefined);
+    }
+  });
+
+  it("미읽음 수가 그대로여도(읽음 1건 + 새 수신 1건) 위치가 전진하면 새 수신 사건이다 — 마이크로초·같은 시각 ID 순서 포함", () => {
+    assert.deepEqual(diffUnreadByThread(withPos({ a: 1 }, { a: P1 }), withPos({ a: 1 }, { a: P2 }), null), [{ threadId: "a", added: 1, position: P2 }]);
+    assert.equal(diffUnreadByThread(withPos({ a: 1 }, { a: P1 }), withPos({ a: 1 }, { a: P1b }), null).length, 1, "같은 시각이면 ID 순서");
+    assert.deepEqual(diffUnreadByThread(withPos({ a: 1 }, { a: P1 }), withPos({ a: 1 }, { a: P1 }), null), [], "같은 위치는 사건 없음");
+  });
+
+  it("늦게 도착한 이전 위치의 응답은 새 사건을 만들지 않고, 열린 방·첫 응답·한쪽에만 위치가 있으면 위치로 판단하지 않는다", () => {
+    assert.deepEqual(diffUnreadByThread(withPos({ a: 1 }, { a: P2 }), withPos({ a: 1 }, { a: P1 }), null), [], "되돌아간 위치");
+    assert.deepEqual(diffUnreadByThread(withPos({ a: 1 }, { a: P1 }), withPos({ a: 1 }, { a: P2 }), "a"), [], "열린 방");
+    assert.deepEqual(diffUnreadByThread(null, withPos({ a: 1 }, { a: P2 }), null), [], "첫 성공 조회는 기준만");
+    assert.deepEqual(diffUnreadByThread(snap({ a: 1 }), withPos({ a: 1 }, { a: P2 }), null), [], "이전 응답에 위치 없음");
+    assert.deepEqual(diffUnreadByThread(withPos({ a: 1 }, { a: P1 }), snap({ a: 1 }), null), [], "새 응답에 위치 없음");
+    // 개수가 늘었으면 위치와 무관하게 새 수신
+    assert.deepEqual(diffUnreadByThread(snap({ a: 1 }), withPos({ a: 3 }, { a: P2 }), null), [{ threadId: "a", added: 2, position: P2 }]);
+  });
+
+  it("저장소: 사건에 위치가 실리고, 위치가 일시 누락된 응답은 직전 확인값을 기준으로 유지하며 그 응답으로 사건을 만들지 않는다", () => {
+    ensureUnreadOwner(null);
+    ensureUnreadOwner("pos-user");
+    applyUnreadSnapshot("pos-user", withPos({ a: 1 }, { a: P1 }));
+    applyUnreadSnapshot("pos-user", withPos({ a: 1 }, { a: P2 }));
+    assert.deepEqual(getUnreadEvents("pos-user").map((e) => [e.threadId, e.position]), [["a", P2]]);
+    applyUnreadSnapshot("pos-user", snap({ a: 1 })); // 위치 필드가 일시 누락된 응답
+    assert.equal(getUnreadEvents("pos-user").length, 1, "누락된 위치로 새 사건을 만들지 않는다");
+    assert.deepEqual(getUnreadSnapshot("pos-user")?.positionByThread, { a: P2 }, "직전 확인값 유지");
+    applyUnreadSnapshot("pos-user", withPos({ a: 1 }, { a: P1 })); // 늦은(이전 위치) 응답
+    assert.equal(getUnreadEvents("pos-user").length, 1, "이전 위치의 늦은 응답은 사건을 만들지 않는다");
+    applyUnreadSnapshot("pos-user", withPos({ a: 1 }, { a: P1b }));
+    assert.equal(getUnreadEvents("pos-user").length, 2);
+    ensureUnreadOwner(null);
+  });
+
+  it("배너 사건을 소비해도 미읽음 집계·배지는 그대로다(닫기와 읽음 분리)", () => {
+    ensureUnreadOwner("pos-user2");
+    applyUnreadSnapshot("pos-user2", withPos({ a: 1 }, { a: P1 }));
+    applyUnreadSnapshot("pos-user2", withPos({ a: 1 }, { a: P2 }));
+    const before = getUnreadSnapshot("pos-user2");
+    consumeUnreadEvents("pos-user2", getUnreadEvents("pos-user2").map((e) => e.id));
+    assert.equal(getUnreadEvents("pos-user2").length, 0);
+    assert.equal(getUnreadSnapshot("pos-user2"), before);
+    ensureUnreadOwner(null);
+  });
+});

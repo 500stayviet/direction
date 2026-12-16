@@ -17,6 +17,7 @@ import {
   indexProperties,
 } from "@/lib/matchPools";
 import {
+  isEntityServerVerified,
   peekCustomers,
   peekProperties,
   peekSchedules,
@@ -119,23 +120,31 @@ export function TeamAlertsSync() {
     // 캐시 미로드(null)일 때 []로 동기화하면 known/unseen이 비었다가
     // 다시 채워지며 꺼둔 알람이 신규처럼 부활함
     if (!canSyncShareAlerts(userId, { customers, properties, schedules })) return;
+    // 부재 항목 정리는 현재 계정의 서버 전체 조회 성공본(TTL 안, 로컬 수정·부분 목록 아님)일 때만 — 아니면 신규 감지만
+    const done = (b: "customers" | "properties" | "schedules") => ({
+      complete: isEntityServerVerified(b, userId),
+    });
+    // 소유자·서버 공유 세대를 함께 넘긴다 — 새 배너 식별과 서버 선점 요청에 쓰인다(승인은 서버가 한다)
     syncShareIds(
       "customers",
       customers!
         .filter((c) => isForeignTeamItem(c.createdBy, userId))
-        .map((c) => c.id)
+        .map((c) => ({ id: c.id, ownerId: c.ownerUserId, generation: c.workspaceShareGeneration })),
+      done("customers")
     );
     syncShareIds(
       "properties",
       properties!
         .filter((p) => isForeignTeamItem(p.createdBy, userId))
-        .map((p) => p.id)
+        .map((p) => ({ id: p.id, ownerId: p.ownerUserId, generation: p.workspaceShareGeneration })),
+      done("properties")
     );
     syncShareIds(
       "navi",
       schedules!
         .filter((s) => isForeignTeamItem(s.createdBy, userId))
-        .map((s) => s.id)
+        .map((s) => ({ id: s.id, ownerId: s.ownerUserId, generation: s.workspaceShareGeneration })),
+      done("schedules")
     );
   }, [userId, customers, properties, schedules]);
 

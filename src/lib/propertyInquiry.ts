@@ -418,7 +418,9 @@ export function parseReadBody(
   return { ok: true, messageIds: unique };
 }
 
-export type UnreadRow = { threadId: string; unreadCount: number };
+/** 방의 마지막 유효 수신 미읽음 메시지 위치 — at 은 UTC 고정 폭 마이크로초 문자열(048), id 는 메시지 UUID */
+export type UnreadPosition = { at: string; messageId: string };
+export type UnreadRow = { threadId: string; unreadCount: number; lastUnread?: UnreadPosition };
 export type UnreadResult = { total: number; threads: UnreadRow[] };
 
 /** 0 이상의 안전한 정수인가(문자열·null·NaN·음수·소수·범위 초과는 모두 거부) */
@@ -438,7 +440,12 @@ export function normalizeUnreadResult(data: unknown): UnreadResult {
   const seen = new Set<string>();
   const threads: UnreadRow[] = [];
   let sum = 0;
-  for (const r of o.threads as { thread_id?: unknown; unread_count?: unknown }[]) {
+  for (const r of o.threads as {
+    thread_id?: unknown;
+    unread_count?: unknown;
+    last_unread_at?: unknown;
+    last_unread_message_id?: unknown;
+  }[]) {
     if (!r || typeof r !== "object" || !isThreadId(r.thread_id) || !isCount(r.unread_count) || r.unread_count < 1) {
       throw new InquiryLoadError();
     }
@@ -447,10 +454,21 @@ export function normalizeUnreadResult(data: unknown): UnreadResult {
     seen.add(key);
     sum += r.unread_count;
     if (!Number.isSafeInteger(sum)) throw new InquiryLoadError();
-    threads.push({ threadId: key, unreadCount: r.unread_count });
+    // 위치(048)는 선택 필드 — 없거나 형식이 다르면 위치만 생략한다(집계·배지는 그대로, 위치로 배너를 선점하지 않음)
+    const lastUnread = parseUnreadPosition(r.last_unread_at, r.last_unread_message_id);
+    threads.push({ threadId: key, unreadCount: r.unread_count, ...(lastUnread ? { lastUnread } : {}) });
   }
   if (sum !== o.total) throw new InquiryLoadError();
   return { total: o.total, threads };
+}
+
+const POSITION_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+
+/** 위치 필드 검증 — 시각은 마이크로초 문자열 그대로 보존한다(Date 로 바꾸면 밀리초 이하가 사라진다) */
+export function parseUnreadPosition(at: unknown, messageId: unknown): UnreadPosition | null {
+  if (typeof at !== "string" || !POSITION_AT_RE.test(at)) return null;
+  if (typeof messageId !== "string" || !UUID_RE.test(messageId)) return null;
+  return { at, messageId: messageId.toLowerCase() };
 }
 
 /**

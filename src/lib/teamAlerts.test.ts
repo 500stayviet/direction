@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, it } from "node:test";
 import {
   ensureTeamAlertsUser,
@@ -464,5 +465,173 @@ describe("teamAlerts 본인 소유 쌍 양방향 표시(U2)", () => {
     });
     assert.deepEqual(cOf("c1"), ["p1"]);
     assert.deepEqual(pOf("p1"), []);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ALERT-MULTI 2단계 — 공유 세대 단조성·첫 기준·재공유 감지
+// ---------------------------------------------------------------------------
+import { getShareClaimMeta, getShareGenRecord } from "./teamAlerts.ts";
+
+describe("공유 세대 기반 새 배너 식별(ALERT-MULTI 2단계)", () => {
+  const OWNER = "11111111-1111-4111-8111-111111111111";
+  const item = (id: string, generation: number | null, ownerId: string | null = OWNER) => ({ id, ownerId, generation });
+  let seq = 0;
+
+  beforeEach(() => {
+    mockLocalStorage();
+    seq += 1;
+    ensureTeamAlertsUser(`user-gen-${seq}`);
+  });
+
+  it("최초 목록 로드는 과거 공유를 한꺼번에 알림으로 만들지 않고 기준과 세대만 기록한다", () => {
+    syncShareIds("customers", [item("c1", 1), item("c2", 3)]);
+    const snap = getTeamAlertsSnapshot();
+    assert.deepEqual(snap.knownShare.customers, ["c1", "c2"]);
+    assert.deepEqual(snap.unseenShare.customers, []);
+    assert.equal(getShareGenRecord().customers.c2.g, 3);
+    assert.deepEqual(getShareClaimMeta().get("customers:c2"), { ownerId: OWNER, generation: 3 });
+  });
+
+  it("같은 세대의 반복 동기화·정상 편집은 새 알림이 아니다", () => {
+    syncShareIds("properties", [item("p1", 1)]);
+    for (let i = 0; i < 3; i += 1) syncShareIds("properties", [item("p1", 1)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.properties, []);
+  });
+
+  it("새로 나타난 항목은 미확인이 되고 소유자·세대 메타가 붙는다", () => {
+    syncShareIds("navi", [item("s1", 1)]);
+    syncShareIds("navi", [item("s1", 1), item("s2", 2)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.navi, ["s2"]);
+    assert.deepEqual(getShareClaimMeta().get("navi:s2"), { ownerId: OWNER, generation: 2 });
+    assert.ok(getTeamAlertsSnapshot().alertSince["share:navi:s2"]);
+  });
+
+  it("사라졌다 보지 못한 사이 재공유(세대 증가)돼도 새 발생 건이 된다 — 확인한 알림은 다시 미확인, 발생 시각 갱신", async () => {
+    syncShareIds("customers", [item("c1", 1)]);
+    syncShareIds("customers", [item("c1", 1), item("c9", 1)]);
+    markShareDetailViewed("customers", { id: "c9", createdBy: "other", workspaceShared: true }, `user-gen-${seq}`);
+    const beforeSince = getTeamAlertsSnapshot().alertSince["share:customers:c9"];
+    await new Promise((r) => setTimeout(r, 3));
+    syncShareIds("customers", [item("c1", 1), item("c9", 2)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.customers, ["c9"]);
+    assert.ok(getTeamAlertsSnapshot().alertSince["share:customers:c9"] > (beforeSince ?? 0));
+    assert.equal(getShareGenRecord().customers.c9.g, 2);
+  });
+
+  it("세대는 내려가거나 필드가 없는(null) 값으로는 새 알림이 되지 않는다(단조 증가)", () => {
+    syncShareIds("customers", [item("c1", 5)]);
+    syncShareIds("customers", [item("c1", 4)]);
+    syncShareIds("customers", [item("c1", 0)]);
+    syncShareIds("customers", [item("c1", null)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.customers, []);
+    assert.equal(getShareGenRecord().customers.c1.g, 5);
+  });
+
+  it("기존 문자열 ID 호출과 호환되고, 세대 필드가 없으면 메타 세대는 미확정(null) — 0 과 구분되어 배너 후보가 되지 않는다", () => {
+    syncShareIds("customers", ["c1"]);
+    syncShareIds("customers", ["c1", "c2"]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.customers, ["c2"], "미확인 배지 동작은 그대로");
+    assert.deepEqual(getShareClaimMeta().get("customers:c2"), { ownerId: null, generation: null });
+    syncShareIds("customers", ["c1", { id: "c2", ownerId: OWNER }]);
+    assert.deepEqual(getShareClaimMeta().get("customers:c2"), { ownerId: OWNER, generation: null }, "세대 필드 없음은 미확정");
+  });
+
+  it("서버 행의 기존 공유 세대 0 은 유효한 값이고 0→1 재공유가 새 발생 건이 된다", () => {
+    syncShareIds("properties", [item("p1", 0)]);
+    assert.deepEqual(getShareClaimMeta().get("properties:p1"), { ownerId: OWNER, generation: 0 });
+    assert.equal(getShareGenRecord().properties.p1.g, 0);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.properties, []);
+    syncShareIds("properties", [item("p1", 0)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.properties, [], "같은 세대 0 의 반복은 새 알림이 아니다");
+    syncShareIds("properties", [item("p1", 1)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.properties, ["p1"], "0→1 재공유");
+    assert.equal(getShareGenRecord().properties.p1.g, 1);
+  });
+
+  it("공유가 해제돼 사라지면 세대 기록과 메타도 지워진다(재공유 시 새 건)", () => {
+    syncShareIds("properties", [item("p1", 1)]);
+    syncShareIds("properties", []);
+    assert.equal(getShareGenRecord().properties.p1, undefined);
+    assert.equal(getShareClaimMeta().has("properties:p1"), false);
+    syncShareIds("properties", [item("p1", 2)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.properties, ["p1"]);
+  });
+
+  it("완전하지 않은 목록(complete=false)은 기존 미확인·known·알림 시각·세대·메타를 지우지 않고 신규 항목은 계속 감지한다", () => {
+    syncShareIds("customers", [item("c1", 1)]);
+    syncShareIds("customers", [item("c1", 1), item("c2", 1)]);
+    const since = getTeamAlertsSnapshot().alertSince["share:customers:c2"];
+    assert.ok(since);
+    syncShareIds("customers", [], { complete: false });
+    let snap = getTeamAlertsSnapshot();
+    assert.deepEqual(snap.knownShare.customers, ["c1", "c2"]);
+    assert.deepEqual(snap.unseenShare.customers, ["c2"]);
+    assert.equal(snap.alertSince["share:customers:c2"], since);
+    assert.equal(getShareGenRecord().customers.c1.g, 1);
+    assert.equal(getShareClaimMeta().has("customers:c1"), true);
+    syncShareIds("customers", [item("c3", 1)], { complete: false });
+    snap = getTeamAlertsSnapshot();
+    assert.deepEqual(snap.unseenShare.customers, ["c2", "c3"], "부분 목록에서도 신규 항목은 감지");
+    assert.deepEqual(snap.knownShare.customers, ["c1", "c2", "c3"]);
+    syncShareIds("customers", [item("c3", 1)]);
+    assert.deepEqual(getTeamAlertsSnapshot().knownShare.customers, ["c3"], "완전한 목록에서만 부재 정리");
+  });
+
+  it("기준(seed) 전에 받은 불완전 목록은 기준을 잡지 않아 빠진 항목이 나중에 신규로 오인되지 않는다", () => {
+    syncShareIds("properties", [item("p2", 1)], { complete: false });
+    assert.equal(getTeamAlertsSnapshot().shareSeeded.properties, false);
+    syncShareIds("properties", [item("p1", 1), item("p2", 1)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.properties, []);
+  });
+
+  it("메타만 바뀌면 상태 참조를 바꿔 구독자가 후보를 다시 계산하게 하고, 저장된 알림 상태는 그대로다", () => {
+    syncShareIds("navi", [item("s1", 1)]);
+    syncShareIds("navi", [item("s1", 1)]);
+    const before = getTeamAlertsSnapshot();
+    let notified = 0;
+    const off = subscribeTeamAlerts(() => { notified += 1; });
+    syncShareIds("navi", [item("s1", 1, "22222222-2222-4222-8222-222222222222")]);
+    off();
+    assert.ok(notified >= 1);
+    assert.notEqual(getTeamAlertsSnapshot(), before);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.navi, before.unseenShare.navi);
+  });
+
+  it("계정이 바뀌면 이전 계정의 선점 메타·세대 기록을 쓰지 않는다", () => {
+    syncShareIds("customers", [item("c1", 2)]);
+    ensureTeamAlertsUser(`user-gen-other-${seq}`);
+    assert.equal(getShareClaimMeta().size, 0);
+    assert.deepEqual(getShareGenRecord().customers, {});
+  });
+
+  it("세대 기록은 계정별 로컬에 저장되어 새로고침 뒤에도 증가를 감지하고, 일반 알림 상태(ui_prefs 동기화 대상)에는 섞이지 않는다", () => {
+    // mockLocalStorage 는 window 없이 localStorage 만 둔다 — 세대 기록 저장은 localStorage 존재만으로 동작해야 한다
+    assert.equal(typeof window, "undefined");
+    const uid = `user-gen-${seq}`;
+    syncShareIds("customers", [item("c1", 1)]);
+    const raw = localStorage.getItem(`realty_share_gen_v1:${uid}`);
+    assert.ok(raw && JSON.parse(raw).customers.c1.g === 1);
+    assert.equal("shareGen" in getTeamAlertsSnapshot(), false);
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser(uid); // 앱 재시작과 같은 복원 — 세대 기록은 계정별 localStorage 에서 돌아온다
+    assert.equal(getShareGenRecord().customers.c1.g, 1);
+    syncShareIds("customers", [item("c1", 1)]); // 알림 상태는 window 가 없어 복원되지 않으므로 기준만 다시 잡는다
+    syncShareIds("customers", [item("c1", 2)]);
+    assert.deepEqual(getTeamAlertsSnapshot().unseenShare.customers, ["c1"], "복원된 기록 위에서 세대 증가 감지");
+    // 세대 0 도 저장·복원된다
+    syncShareIds("properties", [item("p0", 0)]);
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser(uid);
+    assert.equal(getShareGenRecord().properties.p0.g, 0);
+  });
+
+  it("구 기록에 타임스탬프만 있어도(로컬 시각 이력) 세대 기록·메타로 서버 선점을 대신하지 않는다 — 이관 API 가 없다", () => {
+    const src = readFileSync("src/lib/teamAlerts.ts", "utf8");
+    assert.doesNotMatch(src, /migrat/i);
+    syncShareIds("navi", [item("s1", 1)]);
+    const before = JSON.stringify(getTeamAlertsSnapshot().alertSince);
+    syncShareIds("navi", [item("s1", 1)]);
+    assert.equal(JSON.stringify(getTeamAlertsSnapshot().alertSince), before, "로컬 timestamp 이력은 그대로 보존");
   });
 });

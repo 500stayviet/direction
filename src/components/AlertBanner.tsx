@@ -42,6 +42,8 @@ import {
   type ShownHistory,
 } from "@/lib/inAppAlerts";
 import { consumeUnreadEvents } from "@/lib/inquiryUnread";
+import { isShareHistoryAbsent } from "@/lib/alertSyncGate";
+import { isEntityServerVerified, peekCustomers, peekProperties, peekSchedules, subscribeEntityCache } from "@/lib/entityCache";
 import { legacyShownBannerKeys } from "@/lib/matchBannerHistory";
 import {
   claimMatchBanner,
@@ -51,7 +53,13 @@ import {
   type MatchBannerClaim,
 } from "@/lib/userUiPrefs";
 import { getCounterpartNamesRaw, subscribeCounterpartNames } from "@/lib/counterpartNames";
-import { getTeamAlertsOwner, getTeamAlertsSnapshot, subscribeTeamAlerts } from "@/lib/teamAlerts";
+import {
+  getShareClaimMeta,
+  getTeamAlertsOwner,
+  getTeamAlertsSnapshot,
+  subscribeTeamAlerts,
+} from "@/lib/teamAlerts";
+import { claimServerBanner } from "@/lib/inAppBannerClaim";
 
 const CLAIM_RETRY_MS = 5_000;
 const EXIT_MS = 240;
@@ -308,8 +316,8 @@ function useAlertAdmission(
         return;
       }
       const card = latest.queue.find((a) => a.id === due.id);
-      if (card?.bannerKey && !wonRef.current.has(card.id)) {
-        // 매칭은 실제 입장 직전에 계정 단위로 선점한 승자만 표시한다(대기 건은 선점하지 않는다).
+      if ((card?.bannerKey || card?.serverClaim) && !wonRef.current.has(card.id)) {
+        // 매칭·공유·채팅(세대/위치가 있는 건)은 실제 입장 직전에 계정 단위로 선점한 승자만 표시한다(대기 건은 선점하지 않는다).
         const wait = (cooldownRef.current.get(card.id) ?? 0) - Date.now();
         if (wait > 0) {
           timer = window.setTimeout(showNext, wait);
@@ -322,7 +330,8 @@ function useAlertAdmission(
           claimingRef.current.delete(id);
           if (!aliveRef.current) return;
           if (result === "won") {
-            wonRef.current.add(id);
+            // 응답을 기다리는 사이 후보가 사라졌다면(읽음·해제·새 세대로 교체) 이 승리는 쓰지 않는다 — 새 후보가 자기 선점을 한다
+            if (latestRef.current.queue.some((a) => a.id === id)) wonRef.current.add(id);
           } else if (result === "lost") {
             callbacksRef.current.onLost(id);
           } else {
@@ -355,6 +364,10 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const visible = useDocumentVisible();
   const [queue, setQueue] = useState<InAppAlert[]>([]);
   const historyRef = useRef<ShownHistory | null>(null);
+  // 서버 전체 목록 갱신 때 공유 이력 정리를 다시 판단한다(요청을 늘리지 않고 기존 캐시 구독만 사용)
+  const cachedCustomers = useSyncExternalStore(subscribeEntityCache, peekCustomers, () => null);
+  const cachedProperties = useSyncExternalStore(subscribeEntityCache, peekProperties, () => null);
+  const cachedSchedules = useSyncExternalStore(subscribeEntityCache, peekSchedules, () => null);
   // 앞 카드가 끝날 때마다 올려 한도(MAX_QUEUE) 밖에 있던 대기 후보를 다시 합류시킨다
   const [refill, setRefill] = useState(0);
 
@@ -371,7 +384,9 @@ function AlertQueueHost({ uid }: { uid: string }) {
         : { ...team, matchSeeded: false, newMatchSeeded: false, shareSeeded: { customers: false, properties: false, navi: false } };
     // 현재 계정의 표시용 상대 업체명만(다른 계정 값은 빈 값)
     const names = uid && namesSnap.uid === uid ? namesSnap : undefined;
-    return buildInAppCandidates({ team: teamForUser, external, chatEvents, now: Date.now(), names });
+    // 공유 선점 메타(소유자·서버 세대)는 이번 세션 전체 목록 동기화 뒤에만 채워진다 — 현재 계정일 때만 쓴다
+    const shareMeta = getTeamAlertsOwner() === uid ? getShareClaimMeta() : undefined;
+    return buildInAppCandidates({ team: teamForUser, external, chatEvents, now: Date.now(), names, shareMeta });
   }, [team, external, chatEvents, uid, namesSnap]);
 
   // 계정별 매칭 표시 기록(서버 동기화) — 같은 쌍은 최초 1회만 상단에 표시한다
@@ -391,34 +406,66 @@ function AlertQueueHost({ uid }: { uid: string }) {
   useEffect(() => {
     const history = getHistory();
     setQueue((q) => {
-      const shown = new Set(Object.keys(getHistory()));
+      const hist = getHistory();
+      const shown = new Set(Object.keys(hist));
       for (const c of candidates) {
         if (c.bannerKey && bannerShown[c.bannerKey] !== undefined) shown.add(c.id);
+        // 소유자·세대가 없던 구 이력은 로컬에만 보존 — 같은 건의 새 카드를 첫 화면에서 다시 재생하지 않는다
+        if (c.legacyId && hist[c.legacyId] !== undefined) shown.add(c.id);
       }
       return mergeQueue(q, candidates, shown, new Set(visibleAlerts(q).map((a) => a.id)));
     });
-    const pruned = pruneHistory(history, new Set(candidates.map((c) => c.id)), Date.now());
+    // 현재 후보뿐 아니라 대기·표시 중 카드도 보호한다. 공유는 서버 전체 조회 성공본에서 없다고 확인된 것만 정리.
+    const present = new Set(candidates.map((c) => c.id));
+    for (const c of candidates) if (c.legacyId) present.add(c.legacyId);
+    for (const q of queueRef.current) present.add(q.id);
+    const pruned = pruneHistory(history, present, Date.now(), {
+      shareAbsent: (tab, itemId) => {
+        const bucket = tab === "navi" ? "schedules" : tab;
+        const list = bucket === "customers" ? peekCustomers() : bucket === "properties" ? peekProperties() : peekSchedules();
+        return isShareHistoryAbsent(isEntityServerVerified(bucket, uid), list, itemId);
+      },
+    });
     if (pruned !== history) {
       historyRef.current = pruned;
       saveShownHistory(uid, pruned);
     }
-  }, [candidates, getHistory, uid, refill, bannerShown]);
+  }, [candidates, getHistory, uid, refill, bannerShown, cachedCustomers, cachedProperties, cachedSchedules]);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const hidden = alertsHiddenOnPath(pathname);
   const eligible = mounted && !hidden && visible;
   const claimBanner = useCallback(
-    (alert: InAppAlert): Promise<MatchBannerClaim> =>
-      alert.bannerKey ? claimMatchBanner(uid, alert.bannerKey) : Promise.resolve("won"),
+    async (alert: InAppAlert): Promise<MatchBannerClaim> => {
+      if (alert.serverClaim) {
+        // 공유·채팅 — 서버가 권한·세대/위치를 확인해 승인한다. 오프라인·응답 손실·미적용은 로컬 승인으로 대신하지 않는다.
+        const r = await claimServerBanner(uid, alert.serverClaim);
+        return r === "won" ? "won" : r === "error" ? "error" : "lost"; // rejected(지난 세대·무효 위치)는 표시하지 않고 정리
+      }
+      return alert.bannerKey ? claimMatchBanner(uid, alert.bannerKey) : "won";
+    },
     [uid]
   );
-  // 다른 기기에서 이미 표시된 건: 큐에서 제거(표시 기록은 이미 반영돼 다시 합류하지 않는다)
+  // 다른 기기에서 이미 표시된 건: 큐에서 제거(매칭은 표시 기록이 이미 반영돼 다시 합류하지 않는다)
   const dropLost = useCallback((id: string) => {
+    const target = queueRef.current.find((a) => a.id === id);
+    if (target?.serverClaim) {
+      // 공유·채팅은 같은 후보가 다시 합류하지 않게 이 카드만 로컬 표시 이력에 남기고, 이 카드가 묶은 채팅 사건만 소비한다.
+      // 그 뒤 생긴 새 위치·새 세대는 별도 카드(새 ID)가 되어 유실되지 않는다. 읽음·배지 상태는 건드리지 않는다.
+      const history = getHistory();
+      const next = recordShown(history, id, Date.now());
+      if (next !== history) {
+        historyRef.current = next;
+        saveShownHistory(uid, next);
+      }
+      if (target.eventIds?.length) consumeUnreadEvents(uid, target.eventIds);
+    }
     queueRef.current = dismissAlert(queueRef.current, id);
     setQueue((q) => dismissAlert(q, id));
     setRefill((n) => n + 1);
-  }, []);
+  }, [getHistory, uid]);
+
   // 선점을 확정하지 못한 건: 표시하지 않고 큐 뒤로 보내 채팅·공유 알림을 막지 않는다
   const deferAlert = useCallback((id: string) => {
     const move = (q: InAppAlert[]) => {

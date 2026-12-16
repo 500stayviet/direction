@@ -45,20 +45,19 @@ import {
   isEntityGenCurrent,
   isEntityListComplete,
   type EntityBucket,
-  markEntityFetched,
+  commitEntityServerList,
+  markEntityFetchFailed,
   peekCustomers,
   peekProperties,
   peekSchedules,
   removeCustomerFromCache,
   removePropertyFromCache,
   removeScheduleFromCache,
-  setCustomersCache,
-  setPropertiesCache,
-  setSchedulesCache,
   upsertCustomerInCache,
   upsertPropertyInCache,
   upsertScheduleInCache,
 } from "./entityCache";
+import { isFullResponse, rowShareGenerationOrUndefined } from "./listCompleteness";
 import {
   ensureTeamShareHidesUser,
   hideBucketForTable,
@@ -274,17 +273,22 @@ function hasWorkspaceSharedColumn(table: EntityTable) {
 
 /** 038·040 미적용 DB — 세대 컬럼 없이 조회 (한 번 감지하면 세션 동안 유지) */
 let genColumnMissing = false;
+/** 047 미적용 DB — 일정의 세대 컬럼만 빼고 조회한다(고객·매물의 038·040 세대는 그대로 유지) */
+let scheduleGenColumnMissing = false;
 
 async function withGenFallback<R extends { error: { message?: string } | null }>(
-  fn: () => PromiseLike<R>
+  fn: () => PromiseLike<R>,
+  table?: EntityTable
 ): Promise<R> {
+  const isSchedule = table === "schedules";
   const first = await fn();
   if (
     first.error &&
-    !genColumnMissing &&
+    !(isSchedule ? scheduleGenColumnMissing : genColumnMissing) &&
     (first.error.message || "").includes("workspace_share_generation")
   ) {
-    genColumnMissing = true;
+    if (isSchedule) scheduleGenColumnMissing = true;
+    else genColumnMissing = true;
     return await fn();
   }
   return first;
@@ -304,7 +308,7 @@ function baseSelectCols(withShared: boolean, table: EntityTable) {
   return (
     "id, user_id, workspace_id, created_by, created_by_name, deleted_at, payload" +
     (withShared ? ", workspace_shared" : "") +
-    (withShared && table !== "schedules" && !genColumnMissing
+    (withShared && !(table === "schedules" ? scheduleGenColumnMissing : genColumnMissing)
       ? ", workspace_share_generation"
       : "") +
     (withShared && table !== "schedules" ? ", network_shared" : "")
@@ -338,7 +342,8 @@ async function findRowOrThrow(
           baseSelectCols(withShared && hasWorkspaceSharedColumn(table), table)
         )
         .eq("id", id)
-        .maybeSingle()
+        .maybeSingle(),
+      table
     );
 
   let { data, error } = await trySelect(true);
@@ -380,7 +385,7 @@ async function writeEntityRow(
 ): Promise<RowMeta> {
   const supabase = createClient();
   const run = (body: Record<string, unknown>, withShared: boolean) =>
-    withGenFallback(() => runOnce(body, withShared));
+    withGenFallback(() => runOnce(body, withShared), table);
   const runOnce = async (body: Record<string, unknown>, withShared: boolean) => {
     const cols = baseSelectCols(withShared && hasWorkspaceSharedColumn(table), table);
     if (existing) {
@@ -526,8 +531,17 @@ async function hideForeignSharedRow(
 }
 
 type ListFetchResult<T> =
-  | { ok: true; items: T[] }
+  | {
+      ok: true;
+      items: T[];
+      /**
+       * false: 팀 확인 실패(workspace 조회 오류)·공유 결과가 정확한 전체 건수보다 적음(PostgREST 최대 행 절단 등).
+       * 목록과 캐시는 기존대로 쓰되, 이 결과로 '공유 대상 없음'(알림 이력 정리)을 판단하지 않는다.
+       */
+      complete: boolean;
+    }
   | { ok: false };
+
 
 async function listActivePayloads<T>(
   table: EntityTable,
@@ -541,7 +555,14 @@ async function listActivePayloads<T>(
     if (!token) return { ok: false };
 
     const userId = await requireUserId();
-    const workspaceId = await getWorkspaceId(userId);
+    // 팀 확인 오류(null 로 바뀜)는 '팀 없음'과 다르다 — 목록은 기존대로 쓰되 완전한 목록으로 보지 않는다
+    let complete = true;
+    let workspaceId: string | null = null;
+    try {
+      workspaceId = await getWorkspaceId(userId, true);
+    } catch {
+      complete = false;
+    }
     const supabase = createClient();
     const canSharedCol = hasWorkspaceSharedColumn(table);
 
@@ -549,21 +570,23 @@ async function listActivePayloads<T>(
       withGenFallback(() =>
         supabase
           .from(table)
-          .select(baseSelectCols(withSharedCol && canSharedCol, table))
+          .select(baseSelectCols(withSharedCol && canSharedCol, table), { count: "exact" })
           .eq("user_id", userId)
           .is("deleted_at", null)
-          .order("updated_at", { ascending: false })
+          .order("updated_at", { ascending: false }),
+        table
       );
 
-    let { data, error } = await selectOwn(canSharedCol);
+    let { data, error, count: ownCount } = await selectOwn(canSharedCol);
     if (
       error &&
       (table === "listed_properties" || table === "customers") &&
       isMissingWorkspaceSharedColumn(error)
     ) {
-      ({ data, error } = await selectOwn(false));
+      ({ data, error, count: ownCount } = await selectOwn(false));
     }
     if (error || !data) return { ok: false };
+    if (!isFullResponse(ownCount, data.length)) complete = false;
 
     const ownRows = data as unknown as RowMeta[];
     const byId = new Map(ownRows.map((r) => [r.id, r]));
@@ -573,14 +596,17 @@ async function listActivePayloads<T>(
       const shared = await withGenFallback(() =>
         supabase
           .from(table)
-          .select(baseSelectCols(true, table))
+          .select(baseSelectCols(true, table), { count: "exact" })
           .eq("workspace_id", workspaceId)
           .eq("workspace_shared", true)
           .is("deleted_at", null)
-          .order("updated_at", { ascending: false })
+          .order("updated_at", { ascending: false }),
+        table
       );
       // 팀 조회 실패를 성공으로 처리하지 않음 — 공유 항목이 빠진 부분 목록이 캐시되지 않게
       if (shared.error || !shared.data) return { ok: false };
+      // 최대 행 수에서 잘린 공유 결과는 목록은 쓰되 부재 판단 근거로는 쓰지 않는다
+      if (!isFullResponse(shared.count, shared.data.length)) complete = false;
       for (const row of shared.data as unknown as RowMeta[]) {
         if (!byId.has(row.id)) byId.set(row.id, row);
       }
@@ -593,7 +619,8 @@ async function listActivePayloads<T>(
     const liveForeignIds = rows
       .filter((row) => row.user_id !== userId)
       .map((row) => row.id);
-    pruneHiddenToLiveIds(bucket, liveForeignIds);
+    // 완전한 목록일 때만 정리 — 팀 조회 실패·부분 목록이면 누락된 숨김 기록을 지우지 않는다
+    if (complete) pruneHiddenToLiveIds(bucket, liveForeignIds);
     const visible = rows.filter(
       (row) =>
         row.user_id === userId ||
@@ -604,7 +631,7 @@ async function listActivePayloads<T>(
         )
     );
 
-    return { ok: true, items: visible.map(mapRow) };
+    return { ok: true, items: visible.map(mapRow), complete };
   } catch {
     return { ok: false };
   }
@@ -615,7 +642,7 @@ async function listWorkspaceMatchPoolPayloads<T>(
   table: EntityTable,
   mapRow: (row: RowMeta) => T
 ): Promise<ListFetchResult<T>> {
-  if (table === "schedules") return { ok: true, items: [] };
+  if (table === "schedules") return { ok: true, items: [], complete: true };
   try {
     const { getAccessToken } = await import("./auth");
     const token = await getAccessToken();
@@ -669,7 +696,7 @@ async function listWorkspaceMatchPoolPayloads<T>(
       canEnterMatchPool(row, userId)
     );
 
-    return { ok: true, items: rows.map(mapRow) };
+    return { ok: true, items: rows.map(mapRow), complete: true };
   } catch {
     return { ok: false };
   }
@@ -687,7 +714,7 @@ function enrichCustomer(row: RowMeta): Customer {
     workspaceShared:
       row.workspace_shared ?? payload.workspaceShared ?? false,
     networkShared: row.network_shared === true,
-    workspaceShareGeneration: rowShareGeneration(row),
+    workspaceShareGeneration: rowShareGenerationOrUndefined(row),
     ownerUserId: row.user_id,
   };
 }
@@ -703,7 +730,7 @@ function enrichProperty(row: RowMeta): ListedProperty {
     workspaceShared:
       row.workspace_shared ?? payload.workspaceShared ?? false,
     networkShared: row.network_shared === true,
-    workspaceShareGeneration: rowShareGeneration(row),
+    workspaceShareGeneration: rowShareGenerationOrUndefined(row),
     ownerUserId: row.user_id,
   };
 }
@@ -766,6 +793,13 @@ async function updateOwnNetworkShared(
   return data as unknown as RowMeta;
 }
 
+function omitServerScheduleFields<T extends Schedule>(s: T): T {
+  const { workspaceShareGeneration: _g, ownerUserId: _o, ...rest } = s;
+  void _g;
+  void _o;
+  return rest as T;
+}
+
 function enrichSchedule(row: RowMeta): Schedule {
   const payload = row.payload as Schedule;
   return {
@@ -776,6 +810,9 @@ function enrichSchedule(row: RowMeta): Schedule {
     workspaceId: row.workspace_id || payload.workspaceId,
     workspaceShared:
       row.workspace_shared ?? payload.workspaceShared ?? false,
+    // 047 — 서버가 관리하는 세대·소유자. payload 값이 아니라 항상 DB 행에서 읽는다(미적용 DB 는 세대 미확정/소유자만)
+    workspaceShareGeneration: rowShareGenerationOrUndefined(row),
+    ownerUserId: row.user_id,
   };
 }
 
@@ -886,6 +923,7 @@ async function fetchCustomersList(): Promise<EntityListLoadResult<Customer>> {
     return { ok: false, stale: sameAccount, items: sameAccount ? (peekCustomers() ?? []) : [] };
   }
   if (!result.ok) {
+    markEntityFetchFailed("customers");
     const cached = peekCustomers();
     if (cached === null) return { ok: false, items: [] };
     return {
@@ -895,8 +933,7 @@ async function fetchCustomersList(): Promise<EntityListLoadResult<Customer>> {
   }
   const next = result.items.map(applyCustomerDueComplete);
   persistDueCustomers(result.items, next);
-  markEntityFetched("customers");
-  setCustomersCache(next);
+  commitEntityServerList("customers", next, undefined, result.complete);
   return { ok: true, items: next };
 }
 
@@ -1311,6 +1348,7 @@ async function fetchListedPropertiesList(): Promise<
     return { ok: false, stale: sameAccount, items: sameAccount ? (peekProperties() ?? []) : [] };
   }
   if (!result.ok) {
+    markEntityFetchFailed("properties");
     const cached = peekProperties();
     if (cached === null) return { ok: false, items: [] };
     return {
@@ -1320,8 +1358,7 @@ async function fetchListedPropertiesList(): Promise<
   }
   const next = result.items.map(applyPropertyDueComplete);
   persistDueProperties(result.items, next);
-  markEntityFetched("properties");
-  setPropertiesCache(next);
+  commitEntityServerList("properties", next, undefined, result.complete);
   return { ok: true, items: next };
 }
 
@@ -1745,6 +1782,7 @@ async function fetchSchedulesList(): Promise<EntityListLoadResult<Schedule>> {
     return { ok: false, stale: sameAccount, items: sameAccount ? (peekSchedules() ?? []) : [] };
   }
   if (!result.ok) {
+    markEntityFetchFailed("schedules");
     const cached = peekSchedules();
     if (cached === null) return { ok: false, items: [] };
     return {
@@ -1754,8 +1792,7 @@ async function fetchSchedulesList(): Promise<EntityListLoadResult<Schedule>> {
   }
   const next = result.items.map(applyScheduleDueComplete);
   persistDueSchedules(result.items, next);
-  markEntityFetched("schedules");
-  setSchedulesCache(next);
+  commitEntityServerList("schedules", next, undefined, result.complete);
   return { ok: true, items: next };
 }
 
@@ -1967,15 +2004,18 @@ export async function upsertSchedule(schedule: Schedule): Promise<Schedule[]> {
     created_by: payload.createdBy,
     created_by_name: payload.createdByName,
     workspace_shared: Boolean(payload.workspaceShared),
-    payload,
+    // 서버 관리 값(세대·소유자)은 payload 에 저장하지 않는다 — 클라이언트 값은 세대의 근거가 아니다
+    payload: omitServerScheduleFields(payload),
     created_at: payload.createdAt,
     updated_at: payload.updatedAt,
     deleted_at: null,
   };
-  await writeEntityRow("schedules", existing, rowBody, "일정 저장 실패");
+  const writtenRow = await writeEntityRow("schedules", existing, rowBody, "일정 저장 실패");
   const saved: Schedule = {
     ...payload,
     workspaceId: boundWorkspace || undefined,
+    workspaceShareGeneration: rowShareGenerationOrUndefined(writtenRow),
+    ownerUserId: writtenRow.user_id,
   };
   upsertScheduleInCache(saved);
   const shared = Boolean(payload.workspaceShared);

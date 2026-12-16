@@ -184,6 +184,47 @@ export function markEntityFetched(bucket: EntityBucket, now = Date.now()) {
   partial[bucket] = false;
 }
 
+/**
+ * 서버 전체 조회가 성공해 캐시에 쓴 목록의 참조(신선도 fetchedAt 과 같은 시점에 한 번에 기록).
+ * 세션 복원본·부분 목록·로컬 수정(새 배열)·계정 전환 뒤에는 현재 목록과 달라져 검증본이 아니다.
+ */
+const verifiedList: Record<EntityBucket, unknown[] | null> = { customers: null, properties: null, schedules: null };
+
+/** 서버 전체 조회 성공 목록을 신선도 기록과 검증본 참조까지 한 번에 반영 (mark→set 사이 상태 없음) */
+export function commitEntityServerList(
+  ...[bucket, list, now, verified]:
+    | ["customers", Customer[], number?, boolean?]
+    | ["properties", ListedProperty[], number?, boolean?]
+    | ["schedules", Schedule[], number?, boolean?]
+) {
+  markEntityFetched(bucket, now);
+  // verified=false: 팀 확인 실패·공유 결과 일부만 받은 목록 — 화면 목록·캐시·신선도는 그대로 쓰되 '공유 대상 없음' 근거로는 쓰지 않는다
+  verifiedList[bucket] = state.userId && verified !== false ? list : null;
+  if (bucket === "customers") setCustomersCache(list);
+  else if (bucket === "properties") setPropertiesCache(list);
+  else setSchedulesCache(list);
+}
+
+/** 서버 전체 조회가 실패했을 때 — 이전 성공본을 더는 검증본·신선본으로 보지 않는다(캐시 데이터는 유지) */
+export function markEntityFetchFailed(bucket: EntityBucket) {
+  fetchedAt[bucket] = 0;
+  verifiedList[bucket] = null;
+}
+
+/**
+ * 이 계정의 서버 전체 조회 성공본이 TTL 안이고 그대로 현재 목록일 때만 true — 알림 이력의 '부재' 판단 근거.
+ * 무효화·시간 경과·후속 조회 실패·로컬 수정·계정 전환이면 false(이력 보존).
+ */
+export function isEntityServerVerified(
+  bucket: EntityBucket,
+  userId: string | null | undefined,
+  now = Date.now()
+): boolean {
+  if (!isEntityFresh(bucket, userId, now)) return false;
+  const cur = bucket === "customers" ? state.customers : bucket === "properties" ? state.properties : state.schedules;
+  return cur !== null && verifiedList[bucket] === cur;
+}
+
 /** 같은 계정의 캐시가 있고 최근 서버 조회 성공이 TTL 안일 때만 true */
 export function isEntityFresh(
   bucket: EntityBucket,
@@ -407,6 +448,9 @@ export function clearEntityCache() {
   partial.schedules = false;
   invalidateEntityFresh();
   fetchedUser = null;
+  for (const b of ["customers", "properties", "schedules"] as const) {
+    verifiedList[b] = null;
+  }
   if (state.userId && typeof window !== "undefined") {
     try {
       sessionStorage.removeItem(`${STORAGE_KEY}:${state.userId}`);

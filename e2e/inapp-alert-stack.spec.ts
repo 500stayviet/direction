@@ -100,6 +100,74 @@ test(`상단 3개 알림: 중간 건 ${direction} 스와이프, 맨 위부터 �
 
 }
 
+test("이미 보여 준 알림은 새로고침 뒤 서버 전체 조회 전에도 다시 뜨지 않고 새 공유는 계속 표시한다", async ({ browser }) => {
+  const pair = await createTeamPair(browser);
+  let ownerId: string | undefined, memberId: string | undefined;
+  try {
+    ownerId = (await getAppAuth(pair.ownerPage))?.user?.id;
+    memberId = (await getAppAuth(pair.memberPage))?.user?.id;
+    if (!ownerId || !memberId) throw new Error("team auth missing");
+    const page = pair.memberPage;
+    await page.setViewportSize({ width: 390, height: 820 });
+    const seeded = () => page.waitForFunction((uid) => {
+      try {
+        const s = JSON.parse(localStorage.getItem(`realty_team_alerts_v2:${uid}`) ?? "{}");
+        return s.shareSeeded?.properties === true;
+      } catch { return false; }
+    }, memberId, { timeout: 25_000 });
+    await page.goto("/properties");
+    await seeded();
+    await insertSharedProperty({
+      ownerUserId: ownerId, workspaceId: pair.ws.workspaceId, shared: true, marker: `reload-a-${Date.now()}`,
+    });
+    const cards = page.locator("[data-alert-stack] [data-alert-id]");
+    await expect(cards).toHaveCount(1, { timeout: 25_000 });
+    const shownId = await cards.first().getAttribute("data-alert-id");
+    if (!shownId) throw new Error("banner id missing");
+    // 시간 종료로 사라진 뒤(이력 기록) 새로고침한다.
+    await expect(page.locator(`[data-alert-id="${shownId}"]`)).toHaveCount(0, { timeout: 12_000 });
+    const historyKey = `realty_inapp_alert_shown_v1:${memberId}`;
+    const aged = await page.evaluate(({ historyKey, shownId }) => {
+      const shown = JSON.parse(localStorage.getItem(historyKey) ?? "{}");
+      if (typeof shown[shownId] !== "number") return false;
+      shown[shownId] = Date.now() - 2 * 60 * 60 * 1000;
+      localStorage.setItem(historyKey, JSON.stringify(shown));
+      return true;
+    }, { historyKey, shownId });
+    expect(aged).toBe(true);
+
+    const propertyList = /\/rest\/v1\/listed_properties(?:\?|$)/;
+    let allowFetch!: () => void;
+    const fetchGate = new Promise<void>((resolve) => { allowFetch = resolve; });
+    await page.route(propertyList, async (route) => {
+      if (route.request().method() === "GET") await fetchGate;
+      await route.continue();
+    });
+    try {
+      await Promise.all([page.waitForRequest(propertyList), page.reload()]);
+      await expect(page.locator(`[data-alert-id="${shownId}"]`)).toHaveCount(0);
+      expect(await page.evaluate(({ historyKey, shownId }) => {
+        const shown = JSON.parse(localStorage.getItem(historyKey) ?? "{}");
+        return typeof shown[shownId] === "number";
+      }, { historyKey, shownId })).toBe(true);
+    } finally {
+      allowFetch();
+    }
+    await page.unrouteAll({ behavior: "wait" });
+    // 큐·알림 동작은 유지: 새 공유는 새 카드로 표시된다.
+    await insertSharedProperty({
+      ownerUserId: ownerId, workspaceId: pair.ws.workspaceId, shared: true, marker: `reload-b-${Date.now()}`,
+    });
+    await expect(cards).toHaveCount(1, { timeout: 25_000 });
+    expect(await cards.first().getAttribute("data-alert-id")).not.toBe(shownId);
+  } finally {
+    await pair.ownerCtx.close();
+    await pair.memberCtx.close();
+    await purgeE2eUser(memberId);
+    await purgeE2eUser(ownerId);
+  }
+});
+
 test("홈·고객·매물·채팅·네비 전환에서도 화면 최상단 8px에 고정하고 큐를 유지한다", async ({ browser }) => {
   const pair = await createTeamPair(browser);
   let ownerId: string | undefined, memberId: string | undefined;

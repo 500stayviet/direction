@@ -25,6 +25,18 @@ export function canSyncShareAlerts(
   );
 }
 
+/**
+ * 공유 표시 이력의 '부재' 판단 — 현재 계정의 서버 전체 조회 성공본에서 항목이 없을 때만 true.
+ * 미조회·실패·부분 목록·세션 복원본·로컬 수정본(verified=false)이거나 항목이 있으면 false(이력 보존).
+ */
+export function isShareHistoryAbsent(
+  verified: boolean,
+  list: ReadonlyArray<{ id: string }> | null,
+  itemId: string
+): boolean {
+  return verified && list !== null && !list.some((x) => x.id === itemId);
+}
+
 /** 풀을 불러온 계정이 현재 계정과 같을 때만 데이터를 돌려준다. */
 export function poolForUser<T>(
   ownerId: string | null,

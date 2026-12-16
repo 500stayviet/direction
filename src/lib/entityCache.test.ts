@@ -6,16 +6,21 @@ import {
   getEntityGen,
   isEntityGenCurrent,
   isEntityListComplete,
+  isEntityServerVerified,
   clearEntityCache,
   ensureEntityCacheUser,
   invalidateEntityFresh,
   isEntityFresh,
+  commitEntityServerList,
+  markEntityFetchFailed,
   markEntityFetched,
   removeCustomerFromCache,
   setCustomersCache,
   upsertCustomerInCache,
 } from "./entityCache.ts";
 import type { Customer } from "./types.ts";
+import { isFullResponse, rowShareGenerationOrUndefined } from "./listCompleteness.ts";
+import { readFileSync } from "node:fs";
 
 const store = new Map<string, string>();
 Object.assign(globalThis, {
@@ -268,6 +273,107 @@ describe("부분 캐시", () => {
   });
 });
 
+describe("서버 전체 조회 검증본(알림 이력 부재 판단)", () => {
+  beforeEach(() => {
+    store.clear();
+    clearEntityCache();
+  });
+
+  it("서버 조회 성공 커밋 직후만 검증본이고 첫 응답 전·세션 복원/로컬 목록은 아니다", () => {
+    ensureEntityCacheUser("u1");
+    assert.equal(isEntityServerVerified("customers", "u1"), false);
+    setCustomersCache([c("a")]); // 조회 성공 표시 없이 채워진 목록(복원·로컬)
+    assert.equal(isEntityServerVerified("customers", "u1"), false);
+    commitEntityServerList("customers", [c("a")], 1000);
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), true);
+    assert.equal(isEntityServerVerified("properties", "u1", 1001), false, "일부 종류만 성공");
+  });
+
+  it("mark만 하고 이어서 쓰는 set 은 검증본으로 연결되지 않는다(대기 플래그 없음)", () => {
+    ensureEntityCacheUser("u1");
+    markEntityFetched("customers", 1000);
+    setCustomersCache([c("a")]);
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), false);
+  });
+
+  it("로컬 수정·다른 계정·사용자 없음은 검증본이 아니다", () => {
+    ensureEntityCacheUser("u1");
+    commitEntityServerList("customers", [c("a")], 1000);
+    upsertCustomerInCache(c("b"));
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), false);
+    commitEntityServerList("customers", [c("a")], 1000);
+    assert.equal(isEntityServerVerified("customers", "u2", 1001), false);
+    assert.equal(isEntityServerVerified("customers", null, 1001), false);
+  });
+
+  it("invalidateEntityFresh 뒤에는 보존(검증본 아님)", () => {
+    ensureEntityCacheUser("u1");
+    commitEntityServerList("customers", [c("a")], 1000);
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), true);
+    invalidateEntityFresh();
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), false);
+  });
+
+  it("시간이 TTL을 넘기면 이전 성공본도 검증본이 아니다", () => {
+    ensureEntityCacheUser("u1");
+    commitEntityServerList("customers", [c("a")], 1000);
+    assert.equal(isEntityServerVerified("customers", "u1", 1000 + ENTITY_ENTRY_TTL_MS - 1), true);
+    assert.equal(isEntityServerVerified("customers", "u1", 1000 + ENTITY_ENTRY_TTL_MS), false);
+  });
+
+  it("후속 전체 조회 실패 뒤에는 이전 성공본을 검증본으로 보지 않고 목록은 유지", () => {
+    ensureEntityCacheUser("u1");
+    const list = [c("a")];
+    commitEntityServerList("customers", list, 1000);
+    markEntityFetchFailed("customers");
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), false);
+    assert.equal(isEntityFresh("customers", "u1", 1001), false);
+    assert.equal(isEntityListComplete("customers"), true);
+    commitEntityServerList("customers", list, 2000); // 다음 성공은 다시 검증본
+    assert.equal(isEntityServerVerified("customers", "u1", 2001), true);
+  });
+
+  it("팀 확인 실패·공유 일부만 받은 목록(verified=false)은 목록·캐시·신선도는 쓰되 부재 판단 근거는 아니다", () => {
+    ensureEntityCacheUser("u1");
+    const list = [c("a")];
+    commitEntityServerList("customers", list, 1000, false);
+    assert.equal(isEntityFresh("customers", "u1", 1001), true, "기존 목록 동작·신선도 보존");
+    assert.equal(isEntityListComplete("customers"), true, "캐시 목록은 그대로 사용");
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), false, "'공유 대상 없음' 근거 아님");
+    // 이전 검증본 위에 부분 응답이 덮어써도 이전 검증이 남지 않는다
+    commitEntityServerList("customers", [c("a")], 2000);
+    assert.equal(isEntityServerVerified("customers", "u1", 2001), true);
+    commitEntityServerList("customers", [c("a")], 3000, false);
+    assert.equal(isEntityServerVerified("customers", "u1", 3001), false);
+    // 다음 완전한 응답은 다시 검증본
+    commitEntityServerList("customers", [c("a")], 4000, true);
+    assert.equal(isEntityServerVerified("customers", "u1", 4001), true);
+  });
+
+  it("정상 빈 목록은 검증본이고, 같은 빈 목록이라도 부분 응답이면 검증본이 아니다(공유 항목이 없다는 근거는 완전한 응답만)", () => {
+    ensureEntityCacheUser("u1");
+    commitEntityServerList("customers", [], 1000);
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), true, "정상 빈 목록");
+    assert.equal(isEntityListComplete("customers"), true);
+    commitEntityServerList("customers", [], 2000, false);
+    assert.equal(isEntityServerVerified("customers", "u1", 2001), false, "팀 확인 실패로 비어 보이는 목록");
+    assert.equal(isEntityListComplete("customers"), true, "빈 목록 캐시 동작은 기존과 같다");
+  });
+
+  it("계정 순환(정리·전환) 뒤에는 이전 계정 검증본이 남지 않는다", () => {
+    ensureEntityCacheUser("u1");
+    commitEntityServerList("customers", [c("a")], 1000);
+    clearEntityCache();
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), false);
+    ensureEntityCacheUser("u2");
+    commitEntityServerList("customers", [c("x")], 1000);
+    clearEntityCache();
+    ensureEntityCacheUser("u1");
+    assert.equal(isEntityServerVerified("customers", "u1", 1001), false);
+    assert.equal(isEntityServerVerified("customers", "u2", 1001), false);
+  });
+});
+
 describe("최초 목록과 부분 갱신 경합", () => {
   beforeEach(() => {
     clearEntityCache();
@@ -289,5 +395,44 @@ describe("최초 목록과 부분 갱신 경합", () => {
     setCustomersCache([c("a")]);
     clearEntityCache();
     assert.equal(isEntityListComplete("customers"), false);
+  });
+});
+
+describe("전체 목록 완전성·공유 세대 해석(storage.ts 가 사용)", () => {
+  it("정확한 전체 건수(count=exact)보다 적게 받았거나 건수를 모르면 완전한 응답이 아니다", () => {
+    assert.equal(isFullResponse(3, 3), true);
+    assert.equal(isFullResponse(0, 0), true, "정상 빈 목록");
+    assert.equal(isFullResponse(1000, 1000), true);
+    assert.equal(isFullResponse(1200, 1000), false, "최대 행 수에서 잘림");
+    assert.equal(isFullResponse(null, 5), false, "건수를 모르면 완전하다고 보지 않는다");
+    assert.equal(isFullResponse(undefined, 0), false);
+    assert.equal(isFullResponse(-1, 0), false);
+    assert.equal(isFullResponse(Number.NaN, 0), false);
+  });
+
+  it("공유 세대 0 은 유효한 값, 필드 없음·형식 오류는 미확정(undefined)", () => {
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: 0 }), 0);
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: "0" }), 0);
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: 3 }), 3);
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: "7" }), 7);
+    assert.equal(rowShareGenerationOrUndefined({}), undefined);
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: null }), undefined);
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: "" }), undefined);
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: "x" }), undefined);
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: -1 }), undefined);
+    assert.equal(rowShareGenerationOrUndefined({ workspace_share_generation: 1.5 }), undefined);
+  });
+
+  it("storage.ts 전체 목록은 팀 확인 오류·공유 결과 절단을 complete=false 로 표시하되 목록은 기존대로 반환하고 캐시 커밋에 넘긴다", () => {
+    const src = readFileSync("src/lib/storage.ts", "utf8");
+    assert.match(src, /getWorkspaceId\(userId, true\)/);
+    assert.match(src, /\{ count: "exact" \}/);
+    assert.match(src, /isFullResponse\(shared\.count, shared\.data\.length\)/);
+    assert.match(src, /return \{ ok: true, items: visible\.map\(mapRow\), complete \}/);
+    for (const bucket of ["customers", "properties", "schedules"]) {
+      assert.match(src, new RegExp(`commitEntityServerList\\("${bucket}", next, undefined, result\\.complete\\)`));
+    }
+    // 목록 동작은 그대로 — 팀 조회 오류가 목록 실패로 바뀌지 않는다(complete 만 낮춘다)
+    assert.match(src, /\} catch \{\s*complete = false;\s*\}/);
   });
 });

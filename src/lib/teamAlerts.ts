@@ -10,6 +10,7 @@ import {
 } from "@/lib/alertMessaging";
 import { isLegacyDemoId, isLegacyDemoPairKey, isLegacyDemoSinceKey } from "@/lib/legacyDemoIds";
 import type { MatchEntityKind } from "@/lib/matchPools";
+import { isShareGeneration } from "@/lib/inAppBannerClaim";
 
 export type AlertTab = "customers" | "properties" | "navi";
 /** 고객 상세에서 본 매칭 vs 매물 상세에서 본 매칭 — 서로 독립 */
@@ -384,6 +385,8 @@ export function ensureTeamAlertsUser(uid: string | null | undefined) {
   state = next ? loadFromStorage(next) : emptyState();
   seenEvents = EMPTY_SEEN; // 이전 계정의 확인 사건은 버린다
   seenPairs.clear();
+  shareMeta = EMPTY_SHARE_META; // 선점 메타는 이번 계정의 전체 목록 동기화 뒤에만 채운다
+  genRecord = next ? loadGenRecord(next) : emptyGenRecord();
   ownMutualKeys = new Set();
   matchSyncedOwner = null;
   detailObserved.clear();
@@ -401,10 +404,153 @@ export function parseMatchPairKey(
   return parseMatchPairKeyFromMessaging(key);
 }
 
-/** 팀원 공유·생성으로 내 리스트에 보이는 id 동기화 */
-export function syncShareIds(tab: AlertTab, foreignIds: string[]) {
+// ---------------------------------------------------------------------------
+// 공유 배너 서버 선점용 메타 — 소유자·서버 공유 세대. 표시 판단 입력일 뿐 승인 근거가 아니다(승인은 서버 049).
+// ---------------------------------------------------------------------------
+
+/** 공유 항목 한 건의 서버 매핑값 — 필드가 없으면 생략(구 DB). 세대 0 은 038·040 이전 공유 행의 유효한 값이다 */
+export type ShareItemInput = string | { id: string; ownerId?: string | null; generation?: number | null };
+/** generation null = 서버가 세대를 주지 않음(미확정) — 0 과 다르다. 미확정 항목은 배너 후보가 되지 못한다(로컬 승인 없음) */
+export type ShareMeta = { ownerId: string | null; generation: number | null };
+
+const EMPTY_SHARE_META: ReadonlyMap<string, ShareMeta> = new Map();
+/** 이번 세션의 전체 목록 동기화에서 얻은 값 — 키 `${tab}:${id}`. 바뀔 때만 새 Map 으로 교체한다 */
+let shareMeta: ReadonlyMap<string, ShareMeta> = EMPTY_SHARE_META;
+
+/**
+ * 계정별 로컬 기록: 각 공유 항목에서 마지막으로 관측한 서버 세대 — 세대 증가(재공유) 감지용(동기화하지 않음).
+ * 서버 선점(049)의 근거가 아니다. 구 표시 이력을 이 기록의 시각과 비교해 서버 기록으로 이관하지 않는다.
+ */
+export type ShareGenRecord = Record<AlertTab, Record<string, { g: number; at: number }>>;
+const GEN_PREFIX = "realty_share_gen_v1";
+const emptyGenRecord = (): ShareGenRecord => ({ customers: {}, properties: {}, navi: {} });
+let genRecord: ShareGenRecord = emptyGenRecord();
+
+function loadGenRecord(uid: string): ShareGenRecord {
+  const out = emptyGenRecord();
+  if (typeof localStorage === "undefined") return out; // 서버(SSR)에는 localStorage 가 없다 — window 존재 여부에 묶지 않는다
+  try {
+    const raw = localStorage.getItem(`${GEN_PREFIX}:${uid}`);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw) as Partial<Record<AlertTab, Record<string, { g?: unknown; at?: unknown }>>>;
+    for (const tab of ["customers", "properties", "navi"] as const) {
+      for (const [id, v] of Object.entries(parsed?.[tab] ?? {})) {
+        if (v && typeof v.g === "number" && Number.isSafeInteger(v.g) && v.g >= 0 && typeof v.at === "number" && Number.isFinite(v.at)) {
+          out[tab][id] = { g: v.g, at: v.at };
+        }
+      }
+    }
+  } catch {
+    /* 손상된 기록은 무시 — 세대 증가를 감지하지 못할 뿐 표시 이력은 영향 없음 */
+  }
+  return out;
+}
+
+function saveGenRecord() {
+  if (typeof localStorage === "undefined" || !userId) return;
+  try {
+    localStorage.setItem(`${GEN_PREFIX}:${userId}`, JSON.stringify(genRecord));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getShareClaimMeta(): ReadonlyMap<string, ShareMeta> {
+  return shareMeta;
+}
+
+export function getShareGenRecord(): ShareGenRecord {
+  return genRecord;
+}
+
+function normalizeShareInputs(items: readonly ShareItemInput[]): Map<string, ShareMeta> {
+  const out = new Map<string, ShareMeta>();
+  for (const it of items) {
+    const id = typeof it === "string" ? it : it?.id;
+    if (!id) continue;
+    const g = typeof it === "string" ? null : it.generation;
+    out.set(id, {
+      ownerId: typeof it === "string" ? null : it.ownerId ?? null,
+      generation: isShareGeneration(g) ? g : null,
+    });
+  }
+  return out;
+}
+
+/** 이 탭의 메타를 교체한다. 바뀐 경우에만 true(구독자가 후보를 다시 계산하도록 상태 참조를 바꿀 때 쓴다) */
+function replaceShareMeta(tab: AlertTab, incoming: ReadonlyMap<string, ShareMeta>): boolean {
+  const prefix = `${tab}:`;
+  let changed = false;
+  const next = new Map<string, ShareMeta>();
+  for (const [k, v] of shareMeta) {
+    if (!k.startsWith(prefix)) next.set(k, v);
+    else if (!incoming.has(k.slice(prefix.length))) changed = true;
+  }
+  for (const [id, m] of incoming) {
+    const prev = shareMeta.get(prefix + id);
+    if (!prev || prev.ownerId !== m.ownerId || prev.generation !== m.generation) changed = true;
+    next.set(prefix + id, m);
+  }
+  if (changed) shareMeta = next;
+  return changed;
+}
+
+/**
+ * 팀원 공유·생성으로 내 리스트에 보이는 항목 동기화.
+ * - 첫 동기화는 기준만 잡는다(과거 공유를 새 알림으로 만들지 않음).
+ * - 이후 새로 나타난 항목, 또는 이미 알던 항목의 서버 공유 세대가 실제로 증가한 경우(재공유)를 새 알림으로 본다.
+ *   세대를 모르는(필드 없음) 항목은 세대 증가를 판단하지 않는다. 세대 0 은 유효한 값이다.
+ */
+export function syncShareIds(
+  tab: AlertTab,
+  foreign: readonly ShareItemInput[],
+  /** complete=false(재연결·느린/부분 목록·계정 미확인) — 새 항목 감지만 하고 부재 항목의 기록은 지우지 않는다. 기본 true */
+  opts?: { complete?: boolean }
+) {
   if (!userId) return;
-  const incoming = new Set(foreignIds.filter(Boolean));
+  const complete = opts?.complete !== false;
+  // 완전하지 않은 목록으로는 기준(seed)을 잡지 않는다 — 빠진 항목이 나중에 신규 알림으로 오인된다
+  if (!complete && !state.shareSeeded[tab]) return;
+  const entries = normalizeShareInputs(foreign);
+  const incoming = new Set(entries.keys());
+  if (!complete) {
+    // 목록에 없는 기존 항목의 메타는 유지(교체하지 않고 병합)
+    const prefix = `${tab}:`;
+    for (const [k, v] of shareMeta) {
+      const id = k.slice(prefix.length);
+      if (k.startsWith(prefix) && !entries.has(id)) entries.set(id, v);
+    }
+  }
+  const metaChanged = replaceShareMeta(tab, entries);
+
+  // 세대 기록 갱신 — 처음 보는 세대만 현재 시각으로, 사라진 항목은 지운다
+  const now = Date.now();
+  const rec = { ...genRecord[tab] };
+  const raised = new Set<string>();
+  let recChanged = false;
+  for (const [id, m] of entries) {
+    const prev = rec[id];
+    if (m.generation === null) continue; // 세대 미확정 — 증가 여부를 판단하지 않는다(0 은 유효한 값: 0→1 재공유 감지)
+    if (!prev) {
+      rec[id] = { g: m.generation, at: now };
+      recChanged = true;
+    } else if (m.generation > prev.g) {
+      rec[id] = { g: m.generation, at: now };
+      raised.add(id);
+      recChanged = true;
+    }
+  }
+  for (const id of Object.keys(rec)) {
+    if (complete && !incoming.has(id)) {
+      delete rec[id];
+      recChanged = true;
+    }
+  }
+  if (recChanged) {
+    genRecord = { ...genRecord, [tab]: rec };
+    saveGenRecord();
+  }
+
   if (!state.shareSeeded[tab]) {
     state = {
       ...state,
@@ -428,25 +574,38 @@ export function syncShareIds(tab: AlertTab, foreignIds: string[]) {
       known.add(id);
       unseen.add(id);
       noteAlertSince(shareAlertKey(tab, id));
-    }
-  }
-  for (const id of [...known]) {
-    if (!incoming.has(id)) {
-      known.delete(id);
-      unseen.delete(id);
+    } else if (raised.has(id)) {
+      // 사라졌다 돌아온 것을 보지 못했어도(오프라인·사이 동기화 누락) 서버 세대가 올랐으면 재공유 — 새 발생 건으로 만든다
+      unseen.add(id);
       clearAlertSince(shareAlertKey(tab, id));
+      noteAlertSince(shareAlertKey(tab, id));
     }
   }
-  for (const id of [...unseen]) {
-    if (!incoming.has(id)) unseen.delete(id);
+  if (complete) {
+    for (const id of [...known]) {
+      if (!incoming.has(id)) {
+        known.delete(id);
+        unseen.delete(id);
+        clearAlertSince(shareAlertKey(tab, id));
+      }
+    }
+    for (const id of [...unseen]) {
+      if (!incoming.has(id)) unseen.delete(id);
+    }
   }
 
   const nextKnown = sortedUnique(known);
   const nextUnseen = sortedUnique(unseen);
   if (
     sameList(nextKnown, state.knownShare[tab]) &&
-    sameList(nextUnseen, state.unseenShare[tab])
+    sameList(nextUnseen, state.unseenShare[tab]) &&
+    raised.size === 0
   ) {
+    if (metaChanged) {
+      // 저장 상태는 같지만 선점 메타가 바뀌었다 — 후보를 다시 계산하도록 참조만 바꾼다(저장·원격 동기화 없음)
+      state = { ...state };
+      notify();
+    }
     return;
   }
 

@@ -12,7 +12,32 @@ export const READ_BATCH_MAX = 100;
 
 export type UnreadRow = { threadId: string; unreadCount: number };
 export type UnreadMatchLink = { baseKind: "customer" | "property"; baseId: string; targetPublicId: string };
-export type UnreadSnapshot = { total: number; byThread: Readonly<Record<string, number>>; matchByThread?: Readonly<Record<string, UnreadMatchLink>> };
+/** 방의 마지막 유효 수신 미읽음 메시지 위치 — at 은 UTC 고정 폭 마이크로초 문자열(Date 로 바꾸면 정밀도를 잃는다) */
+export type UnreadPosition = { at: string; messageId: string };
+export type UnreadSnapshot = {
+  total: number;
+  byThread: Readonly<Record<string, number>>;
+  matchByThread?: Readonly<Record<string, UnreadMatchLink>>;
+  /** 선택(048) — 없으면 개수 증가만으로 감지한다(구 서버 호환) */
+  positionByThread?: Readonly<Record<string, UnreadPosition>>;
+};
+
+const POSITION_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const POSITION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 형식이 올바른 위치만(시각·ID 모두 엄격) — 아니면 null */
+export function parseUnreadPosition(v: unknown): UnreadPosition | null {
+  const p = v as { at?: unknown; messageId?: unknown } | null;
+  if (!p || typeof p !== "object" || typeof p.at !== "string" || typeof p.messageId !== "string") return null;
+  if (!POSITION_AT_RE.test(p.at) || !POSITION_ID_RE.test(p.messageId)) return null;
+  return { at: p.at, messageId: p.messageId.toLowerCase() };
+}
+
+/** (시각, ID) 순서 비교 — 고정 폭 문자열이라 사전순이 곧 시간순(마이크로초까지), 같은 시각이면 ID 순 */
+export function compareUnreadPosition(a: UnreadPosition, b: UnreadPosition): number {
+  if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+  return a.messageId === b.messageId ? 0 : a.messageId < b.messageId ? -1 : 1;
+}
 
 export function unreadForMatch(snap: UnreadSnapshot | null, baseKind: UnreadMatchLink["baseKind"], baseId: string, targetPublicId: string): number {
   let count = 0;
@@ -35,8 +60,9 @@ export function parseUnreadResponse(json: unknown): UnreadSnapshot | null {
   if (!o || typeof o !== "object" || !isCount(o.total) || !Array.isArray(o.threads)) return null;
   const by: Record<string, number> = {};
   const matchByThread: Record<string, UnreadMatchLink> = {};
+  const positionByThread: Record<string, UnreadPosition> = {};
   let sum = 0;
-  for (const r of o.threads as { threadId?: unknown; unreadCount?: unknown; match?: unknown }[]) {
+  for (const r of o.threads as { threadId?: unknown; unreadCount?: unknown; match?: unknown; lastUnread?: unknown }[]) {
     if (!r || typeof r.threadId !== "string" || r.threadId === "" || !isCount(r.unreadCount) || r.unreadCount < 1) {
       return null;
     }
@@ -49,11 +75,19 @@ export function parseUnreadResponse(json: unknown): UnreadSnapshot | null {
         matchByThread[r.threadId] = { baseKind: m.baseKind, baseId: m.baseId, targetPublicId: m.targetPublicId };
       }
     }
+    // 위치는 선택 — 누락·형식 오류는 위치만 생략하고 집계는 그대로 받는다
+    const pos = parseUnreadPosition(r.lastUnread);
+    if (pos) positionByThread[r.threadId] = pos;
     sum += r.unreadCount;
     if (!Number.isSafeInteger(sum)) return null;
   }
   if (sum !== o.total) return null;
-  return { total: o.total, byThread: by, ...(Object.keys(matchByThread).length ? { matchByThread } : {}) };
+  return {
+    total: o.total,
+    byThread: by,
+    ...(Object.keys(matchByThread).length ? { matchByThread } : {}),
+    ...(Object.keys(positionByThread).length ? { positionByThread } : {}),
+  };
 }
 
 /** 99 초과는 "99+" */
@@ -62,24 +96,30 @@ export function unreadBadgeText(n: number): string {
 }
 
 /** 방별 새 미읽음 증가 사건 — 알림 카드 큐가 소비한다 */
-export type UnreadEvent = { id: string; threadId: string; added: number; at: number };
+export type UnreadEvent = { id: string; threadId: string; added: number; at: number; position?: UnreadPosition };
 
 /**
- * 이전·새 스냅샷 비교 — 알림은 "다른 방"의 미읽음이 늘었을 때만, 방마다 한 건씩.
+ * 이전·새 스냅샷 비교 — 알림은 "다른 방"의 미읽음이 늘었거나 마지막 수신 메시지 위치가 전진했을 때만, 방마다 한 건씩.
  * - 첫 스냅샷(prev=null)은 배지만, 동일·감소는 알림 없음.
  * - 지금 열린 방(openThreadId)의 증가는 알리지 않는다(그 방 화면이 직접 보여준다).
+ * - 개수가 같아도(다른 기기 읽음 1건 + 새 수신 1건) 이전·새 위치가 모두 있고 위치가 전진하면 새 수신이다.
+ *   위치가 한쪽에 없으면(구 서버·조회 실패) 위치로는 판단하지 않는다.
  */
 export function diffUnreadByThread(
   prev: UnreadSnapshot | null,
   next: UnreadSnapshot,
   openThreadId: string | null
-): { threadId: string; added: number }[] {
+): { threadId: string; added: number; position?: UnreadPosition }[] {
   if (!prev) return [];
-  const grown: { threadId: string; added: number }[] = [];
+  const grown: { threadId: string; added: number; position?: UnreadPosition }[] = [];
   for (const [id, n] of Object.entries(next.byThread)) {
     if (id === openThreadId) continue;
     const before = prev.byThread[id] ?? 0;
-    if (n > before) grown.push({ threadId: id, added: n - before });
+    const np = next.positionByThread?.[id];
+    const pp = prev.positionByThread?.[id];
+    const countUp = n > before;
+    const posUp = Boolean(np && pp && compareUnreadPosition(np, pp) > 0);
+    if (countUp || posUp) grown.push({ threadId: id, added: countUp ? n - before : 1, ...(np ? { position: np } : {}) });
   }
   return grown;
 }
@@ -88,7 +128,12 @@ function sameSnapshot(a: UnreadSnapshot | null, b: UnreadSnapshot): boolean {
   if (!a || a.total !== b.total) return false;
   const ka = Object.keys(a.byThread);
   if (ka.length !== Object.keys(b.byThread).length) return false;
-  return ka.every((k) => a.byThread[k] === b.byThread[k] && JSON.stringify(a.matchByThread?.[k]) === JSON.stringify(b.matchByThread?.[k]));
+  return ka.every(
+    (k) =>
+      a.byThread[k] === b.byThread[k] &&
+      JSON.stringify(a.matchByThread?.[k]) === JSON.stringify(b.matchByThread?.[k]) &&
+      JSON.stringify(a.positionByThread?.[k]) === JSON.stringify(b.positionByThread?.[k])
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -156,14 +201,32 @@ export function applyUnreadSnapshot(
     }
     if (Object.keys(links).length) next = { ...next, matchByThread: links };
   }
+  // 사건은 이번 응답이 직접 준 위치로만 판단·기록한다(유지된 옛 위치로 선점하면 새 메시지 배너가 막힐 수 있다)
   const found = diffUnreadByThread(snap, next, opts.openThreadId ?? null);
+  // 위치 필드가 일시 누락된 방은 직전 확인값을 저장 상태에 유지한다(다음 응답과 비교하는 기준)
+  if (snap?.positionByThread) {
+    const positions = { ...next.positionByThread };
+    for (const id of Object.keys(next.byThread)) {
+      if (!positions[id] && snap.positionByThread[id]) positions[id] = snap.positionByThread[id];
+    }
+    if (Object.keys(positions).length) next = { ...next, positionByThread: positions };
+  }
   const changed = !sameSnapshot(snap, next);
   if (changed) snap = next;
   // 지금 열린 방의 대기 사건은 의미가 없다(그 방 화면이 직접 보여준다)
   let nextEvents = opts.openThreadId ? events.filter((e) => e.threadId !== opts.openThreadId) : events;
   if (found.length > 0) {
     const at = Date.now();
-    nextEvents = [...nextEvents, ...found.map((f) => ({ id: nextEventId(at), threadId: f.threadId, added: f.added, at }))].slice(-EVENTS_MAX);
+    nextEvents = [
+      ...nextEvents,
+      ...found.map((f) => ({
+        id: nextEventId(at),
+        threadId: f.threadId,
+        added: f.added,
+        at,
+        ...(f.position ? { position: f.position } : {}),
+      })),
+    ].slice(-EVENTS_MAX);
   }
   const eventsChanged = nextEvents !== events && (nextEvents.length !== events.length || found.length > 0);
   if (eventsChanged) events = nextEvents;

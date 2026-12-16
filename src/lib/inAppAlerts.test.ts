@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { deepLinkForMatchPair, deepLinkForShareAlert } from "./alertMessaging.ts";
 import { readFileSync } from "node:fs";
 import { emptyExternalState, externalAlertHref, externalNameMap, externalPairKey, type ExternalAlertState } from "./externalMatchAlerts.ts";
-import type { AlertState } from "./teamAlerts.ts";
+import type { AlertState, ShareMeta } from "./teamAlerts.ts";
 import { legacyShownBannerKeys } from "./matchBannerHistory.ts";
 import {
   ALERT_STACK_TOP,
@@ -26,6 +26,7 @@ import {
   loadShownHistory,
   mergeQueue,
   pruneHistory,
+  parseShareAlertId,
   recordShown,
   saveShownHistory,
   type ChatEvent,
@@ -49,12 +50,27 @@ const team = (p: Partial<AlertState> = {}): AlertState => ({
 });
 const ext = (unseen: ExternalAlertState["unseen"] = []): ExternalAlertState => ({ ...emptyExternalState(), baselineDone: true, unseen });
 const NOW = 1_000_000;
-const build = (t: AlertState, e: ExternalAlertState, c: ChatEvent[] = []) => buildInAppCandidates({ team: t, external: e, chatEvents: c, now: NOW });
+const OWNER = "11111111-1111-4111-8111-111111111111";
+const THREAD = "22222222-2222-4222-8222-222222222222";
+const MSG_A = "33333333-3333-4333-8333-333333333333";
+const MSG_B = "44444444-4444-4444-8444-444444444444";
+const AT1 = "2026-12-17T01:02:03.123456Z";
+const AT2 = "2026-12-17T01:02:03.123457Z"; // 마이크로초 한 칸 차이 — 밀리초까지만 보면 같은 시각
+/** 일반 후보 테스트용 — 서버가 세대·위치를 준 상태(소유자·세대 1, 사건 시각 기준의 고유 위치). 이 값이 없으면 공유·채팅은 후보가 되지 않는다 */
+const metaOf = (t: AlertState): ReadonlyMap<string, ShareMeta> => {
+  const m = new Map<string, ShareMeta>();
+  for (const tab of ["customers", "properties", "navi"] as const) for (const id of t.unseenShare[tab]) m.set(`${tab}:${id}`, { ownerId: OWNER, generation: 1 });
+  return m;
+};
+const posOf = (n: number) => ({ at: `2026-12-17T01:02:03.${String(n).padStart(6, "0")}Z`, messageId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` });
+const withPos = (c: ChatEvent[]): ChatEvent[] => c.map((e) => (e.position ? e : { ...e, position: posOf(e.at) }));
+const build = (t: AlertState, e: ExternalAlertState, c: ChatEvent[] = []) =>
+  buildInAppCandidates({ team: t, external: e, chatEvents: withPos(c), now: NOW, shareMeta: metaOf(t) });
 const al = (id: string, href = `/x/${id}`): InAppAlert => ({ id, kind: "share", target: "customer", title: "신규 팀공유 · 고객", text: "t", href, since: 1 });
 
 describe("제목·본문·상대 업체명(8-23)", () => {
   const withNames = (t: AlertState, e: ExternalAlertState, c: ChatEvent[], names: Parameters<typeof buildInAppCandidates>[0]["names"]) =>
-    buildInAppCandidates({ team: t, external: e, chatEvents: c, now: NOW, names });
+    buildInAppCandidates({ team: t, external: e, chatEvents: withPos(c), now: NOW, names, shareMeta: metaOf(t) });
   const extItem = { baseKind: "customer" as const, baseId: "c2", publicId: "pub", key: "k1", since: 5 };
 
   it("종류별 제목과 건수 본문이 나온다", () => {
@@ -211,8 +227,8 @@ describe("후보 생성", () => {
 describe("안정 ID·초기화 게이트", () => {
   it("발생 시각이 없는 기존 알림도 재계산해도 ID 가 같다", () => {
     const t = team({ unseenShare: { customers: ["c"], properties: [], navi: [] }, unseenMatchCustomer: ["c::p"] });
-    const a = buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: 1 });
-    const b = buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: 999 });
+    const a = buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: 1, shareMeta: metaOf(t) });
+    const b = buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: 999, shareMeta: metaOf(t) });
     assert.deepEqual(a.map((x) => x.id).sort(), b.map((x) => x.id).sort());
   });
 
@@ -386,16 +402,42 @@ describe("매칭 배너 계정별 쌍 키(U5)", () => {
   it("매칭 표시 이력은 후보가 비어도 1시간이 지나도 지우지 않는다", () => {
     const hist = { "match:customer:c1::p1@10": NOW, [`ext:${extItem.key}@5`]: NOW, "chat:t1@x": NOW };
     const out = pruneHistory(hist, new Set(), NOW + HISTORY_GRACE_MS * 5);
-    assert.deepEqual(Object.keys(out).sort(), ["match:customer:c1::p1@10", `ext:${extItem.key}@5`].sort());
+    assert.deepEqual(Object.keys(out).sort(), ["chat:t1@x", "match:customer:c1::p1@10", `ext:${extItem.key}@5`].sort());
   });
 
-  it("상한을 넘으면 채팅·공유 이력부터 줄이고 매칭 이력은 마지막에 줄인다", () => {
+  it("상한은 제거 가능한 기록 안에서만 적용하고 매칭·채팅·미확인 공유는 보존한다", () => {
     const hist: Record<string, number> = {};
     for (let i = 0; i < HISTORY_MAX; i++) hist[`match:customer:c${i}::p${i}@1`] = NOW + i;
     for (let i = 0; i < 5; i++) hist[`chat:t${i}@x`] = NOW + 1_000 + i;
+    for (let i = 0; i < 3; i++) hist[`share:customers:s${i}@1`] = NOW + 2_000 + i;
+    for (let i = 0; i < 4; i++) hist[`old${i}`] = NOW + i;
     const out = pruneHistory(hist, new Set(), NOW + 1);
-    assert.equal(Object.keys(out).length, HISTORY_MAX);
-    assert.ok(!Object.keys(out).some((k) => k.startsWith("chat:")), "채팅 이력이 먼저 정리");
+    assert.equal(Object.keys(out).length, HISTORY_MAX + 8, "보호 대상은 상한을 넘어도 유지");
+    assert.ok(!Object.keys(out).some((k) => k.startsWith("old")), "제거 가능한 기록만 정리");
+  });
+
+  it("공유 이력은 서버 전체 목록에서 부재가 확인될 때만 유예 뒤 정리한다", () => {
+    const hist = { "share:customers:c1@5": NOW, "share:properties:p1@5": NOW, "share:navi:n1@5": NOW };
+    const later = NOW + HISTORY_GRACE_MS + 1;
+    assert.deepEqual(Object.keys(pruneHistory(hist, new Set(), later)).sort(), Object.keys(hist).sort(), "근거 없음(첫 응답 전·실패·부분·계정 전환)");
+    assert.deepEqual(Object.keys(pruneHistory(hist, new Set(), later, { shareAbsent: () => false })).sort(), Object.keys(hist).sort());
+    const onlyCustomers = pruneHistory(hist, new Set(), later, { shareAbsent: (tab) => tab === "customers" });
+    assert.deepEqual(Object.keys(onlyCustomers).sort(), ["share:navi:n1@5", "share:properties:p1@5"], "일부 종류만 전체 조회 성공");
+    assert.ok(pruneHistory(hist, new Set(), NOW + 1000, { shareAbsent: () => true }) === hist, "1시간 유예 안에서는 유지");
+    assert.deepEqual(Object.keys(pruneHistory(hist, new Set(["share:customers:c1@5"]), later, { shareAbsent: () => true })), ["share:customers:c1@5"], "대기·표시 중 카드 보호");
+  });
+
+  it("채팅 이력은 큐가 비어도 1시간이 지나도 지우지 않는다", () => {
+    const hist = { "chat:t1@a": NOW, "chat:t2@b": NOW };
+    assert.ok(pruneHistory(hist, new Set(), NOW + HISTORY_GRACE_MS * 10, { shareAbsent: () => true }) === hist);
+  });
+
+  it("공유 이력 ID 를 종류와 항목 ID 로 해석한다", () => {
+    assert.deepEqual(parseShareAlertId("share:navi:abc-1@10"), { tab: "navi", id: "abc-1" });
+    assert.deepEqual(parseShareAlertId(`share:navi:${OWNER}:g0:abc-1@10`), { tab: "navi", id: "abc-1" }, "소유자·세대가 들어간 현재 형식");
+    assert.deepEqual(parseShareAlertId(`share:customers:${OWNER}:g12:id:with:colon@10`), { tab: "customers", id: "id:with:colon" });
+    assert.equal(parseShareAlertId("share:bad:x@1"), null);
+    assert.equal(parseShareAlertId("chat:t@1"), null);
   });
 });
 
@@ -505,5 +547,234 @@ describe("실제 순차 입장과 공통 최상단 위치", () => {
     assert.match(banner, /paused=\{!visible\}/);
     const css = readFileSync("src/app/globals.css","utf8");
     assert.match(css, /\.alert-stack-row\[data-exiting="true"\]\s*\{\s*grid-template-rows: 0fr/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ALERT-MULTI 2단계 — 여러 기기 중복 방지(서버 선점 요청·후보·큐·이관)
+// ---------------------------------------------------------------------------
+import {
+  bannerClaimKey,
+  buildShareClaim,
+  interpretClaimResponse,
+  parseBannerClaim,
+} from "./inAppBannerClaim.ts";
+import { chatClaimOf, legacyShareAlertId } from "./inAppAlerts.ts";
+
+describe("서버 선점 요청 형식(ALERT-MULTI 2단계)", () => {
+  it("공유 요청: 소유자 UUID·항목 ID·세대 0 이상만, 알 수 없는 필드(본문·이름·전화)는 버린다", () => {
+    const c = parseBannerClaim({ type: "share", kind: "customers", ownerId: OWNER.toUpperCase(), itemId: "c-1", generation: 2, name: "홍길동", phone: "010", body: "x" });
+    assert.deepEqual(c, { type: "share", kind: "customers", ownerId: OWNER, itemId: "c-1", generation: 2 });
+    for (const bad of [
+      { type: "share", kind: "other", ownerId: OWNER, itemId: "c", generation: 1 },
+      { type: "share", kind: "navi", ownerId: "not-uuid", itemId: "c", generation: 1 },
+      { type: "share", kind: "navi", ownerId: OWNER, itemId: "", generation: 1 },
+      { type: "share", kind: "navi", ownerId: OWNER, itemId: "x".repeat(201), generation: 1 },
+      { type: "share", kind: "navi", ownerId: OWNER, itemId: "c", generation: -1 },
+      { type: "share", kind: "navi", ownerId: OWNER, itemId: "c" }, // 세대 필드 없음 = 미확정
+      { type: "share", kind: "navi", ownerId: OWNER, itemId: "c", generation: null },
+      { type: "share", kind: "navi", ownerId: OWNER, itemId: "c", generation: 1.5 },
+      { type: "share", kind: "navi", ownerId: OWNER, itemId: "c", generation: "2" },
+      null, [], "x", { type: "unknown" },
+    ]) assert.equal(parseBannerClaim(bad), null);
+    // 038·040 이전부터 공유된 행의 서버 세대 0 은 유효하다
+    assert.deepEqual(parseBannerClaim({ type: "share", kind: "customers", ownerId: OWNER, itemId: "c-0", generation: 0 }), { type: "share", kind: "customers", ownerId: OWNER, itemId: "c-0", generation: 0 });
+  });
+
+  it("채팅 요청: 방·메시지 UUID 와 마이크로초 UTC 시각 문자열만 — 밀리초 형식·Date 변환값은 거절", () => {
+    assert.deepEqual(parseBannerClaim({ type: "chat", threadId: THREAD, at: AT1, messageId: MSG_A }), { type: "chat", threadId: THREAD, at: AT1, messageId: MSG_A });
+    for (const at of ["2026-12-17T01:02:03.123Z", "2026-12-17T01:02:03Z", "2026-12-17 01:02:03.123456+00", "2026-12-17T01:02:03.123456+09:00", 1766000000000]) {
+      assert.equal(parseBannerClaim({ type: "chat", threadId: THREAD, at, messageId: MSG_A }), null);
+    }
+    assert.equal(parseBannerClaim({ type: "chat", threadId: "x", at: AT1, messageId: MSG_A }), null);
+    assert.equal(parseBannerClaim({ type: "chat", threadId: THREAD, at: AT1, messageId: "x" }), null);
+  });
+
+  it("세대 필드·소유자를 모르는 공유(구 DB)는 선점 요청을 만들지 않고, 세대 0 은 유효한 값으로 요청한다", () => {
+    assert.equal(buildShareClaim("customers", "c", undefined), null);
+    assert.equal(buildShareClaim("customers", "c", { ownerId: OWNER }), null, "세대 필드 없음 = 미확정");
+    assert.equal(buildShareClaim("customers", "c", { ownerId: OWNER, generation: null }), null);
+    assert.deepEqual(buildShareClaim("customers", "c", { ownerId: OWNER, generation: 0 }), { type: "share", kind: "customers", ownerId: OWNER, itemId: "c", generation: 0 });
+    assert.equal(buildShareClaim("customers", "c", { ownerId: null, generation: 3 }), null);
+    assert.deepEqual(buildShareClaim("navi", "s", { ownerId: OWNER, generation: 3 }), { type: "share", kind: "navi", ownerId: OWNER, itemId: "s", generation: 3 });
+  });
+
+  it("응답 해석: 200 won/lost 와 409 rejected 만 결과 — 그 밖(네트워크·500·503·형식 오류)은 error 이며 승인으로 취급하지 않는다", () => {
+    assert.equal(interpretClaimResponse(200, { ok: true, result: "won" }), "won");
+    assert.equal(interpretClaimResponse(200, { ok: true, result: "lost" }), "lost");
+    assert.equal(interpretClaimResponse(409, { ok: false, result: "rejected" }), "rejected");
+    for (const [s, j] of [[200, { ok: true }], [200, { ok: false, result: "won" }], [200, null], [401, { ok: false }], [500, { ok: false }], [503, { ok: false }], [409, { ok: false }]] as const) {
+      assert.equal(interpretClaimResponse(s, j), "error");
+    }
+  });
+
+  it("요청 키는 세대·위치가 다르면 다르다(동시 호출 병합이 새 건을 삼키지 않는다)", () => {
+    const a = parseBannerClaim({ type: "chat", threadId: THREAD, at: AT1, messageId: MSG_A })!;
+    const b = parseBannerClaim({ type: "chat", threadId: THREAD, at: AT2, messageId: MSG_A })!;
+    assert.notEqual(bannerClaimKey(a), bannerClaimKey(b));
+    const s1 = buildShareClaim("customers", "c", { ownerId: OWNER, generation: 1 })!;
+    const s2 = buildShareClaim("customers", "c", { ownerId: OWNER, generation: 2 })!;
+    assert.notEqual(bannerClaimKey(s1), bannerClaimKey(s2));
+  });
+});
+
+describe("공유·채팅 후보의 선점 요청(ALERT-MULTI 2단계)", () => {
+  const sharedTeam = team({ unseenShare: { customers: ["c1"], properties: [], navi: ["s1"] }, alertSince: { "share:customers:c1": 10, "share:navi:s1": 20 } });
+  const meta = new Map<string, ShareMeta>([
+    ["customers:c1", { ownerId: OWNER, generation: 2 }],
+    ["navi:s1", { ownerId: OWNER, generation: 1 }],
+  ]);
+
+  it("메타가 있으면 소유자·세대가 후보 ID 와 선점 요청에 붙고 링크·문구는 기존과 같다", () => {
+    const out = buildInAppCandidates({ team: sharedTeam, external: ext(), chatEvents: [], now: NOW, shareMeta: meta });
+    const c1 = out.find((a) => a.href === deepLinkForShareAlert("customers", "c1"))!;
+    assert.equal(c1.id, `share:customers:${OWNER}:g2:c1@10`);
+    assert.equal(c1.legacyId, "share:customers:c1@10");
+    assert.deepEqual(c1.serverClaim, { type: "share", kind: "customers", ownerId: OWNER, itemId: "c1", generation: 2 });
+    assert.deepEqual([c1.title, c1.text], ["신규 팀공유 · 고객", "팀원이 고객 1건을 공유했어요."]);
+    assert.equal(out.every((a) => a.serverClaim !== undefined), true);
+  });
+
+  it("이번 세션 목록으로 확인되지 않은 공유(메타 없음)는 복원 상태만으로 먼저 표시하지 않는다", () => {
+    const partial = new Map([["navi:s1", { ownerId: OWNER, generation: 1 }]]) as ReadonlyMap<string, ShareMeta>;
+    const out = buildInAppCandidates({ team: sharedTeam, external: ext(), chatEvents: [], now: NOW, shareMeta: partial });
+    assert.deepEqual(out.map((a) => a.id), [`share:navi:${OWNER}:g1:s1@20`]);
+  });
+
+  it("서버 세대·소유자가 없는 새 클라이언트는 로컬 승인으로 표시하지 않는다 — 메타 생략·세대 필드 없음·소유자 없음", () => {
+    const t = team({ unseenShare: { customers: ["c1"], properties: [], navi: [] } });
+    const none = (shareMeta?: ReadonlyMap<string, ShareMeta>) => buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: NOW, shareMeta });
+    assert.equal(none().length, 0, "shareMeta 생략");
+    assert.equal(none(new Map([["customers:c1", { ownerId: OWNER, generation: null }]])).length, 0, "세대 필드 없음(미확정)");
+    assert.equal(none(new Map([["customers:c1", { ownerId: null, generation: 2 }]])).length, 0, "소유자 없음");
+  });
+
+  it("서버 행의 기존 공유 세대 0 은 유효한 값이라 선점 후보가 된다(필드 없음과 구분)", () => {
+    const t = team({ unseenShare: { customers: ["c1"], properties: [], navi: [] } });
+    const out = buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: NOW, shareMeta: new Map([["customers:c1", { ownerId: OWNER, generation: 0 }]]) });
+    assert.equal(out.length, 1);
+    assert.deepEqual(out[0].serverClaim, { type: "share", kind: "customers", ownerId: OWNER, itemId: "c1", generation: 0 });
+    // 0→1 재공유는 다른 세대 = 다른 카드 ID
+    const again = buildInAppCandidates({ team: t, external: ext(), chatEvents: [], now: NOW, shareMeta: new Map([["customers:c1", { ownerId: OWNER, generation: 1 }]]) });
+    assert.notEqual(again[0].id, out[0].id);
+  });
+
+  it("구 표시 이력(소유자·세대 없는 ID)은 로컬에 보존되고 후보의 legacyId 로만 대응한다 — 서버 선점으로 이관하는 함수는 없다", () => {
+    const src = readFileSync("src/lib/inAppAlerts.ts", "utf8");
+    assert.doesNotMatch(src, /migratableShareClaims/);
+    assert.equal(legacyShareAlertId("navi", "s1", 20), "share:navi:s1@20");
+    const out = buildInAppCandidates({ team: sharedTeam, external: ext(), chatEvents: [], now: NOW, shareMeta: meta });
+    const history = { "share:customers:c1@10": 1000 }; // 예전 로컬 이력
+    const shown = new Set(Object.keys(history));
+    for (const c of out) if (c.legacyId && history[c.legacyId as keyof typeof history] !== undefined) shown.add(c.id);
+    const queue = mergeQueue([], out, shown);
+    assert.deepEqual(queue.map((q) => q.href), [deepLinkForShareAlert("navi", "s1")], "예전에 표시한 건만 첫 화면에서 재생되지 않는다");
+    // 이력 정리는 구·신 형식 모두 같은 항목으로 해석하되 부재 확인 전에는 보존한다
+    assert.deepEqual(Object.keys(pruneHistory(history, new Set(), NOW + HISTORY_GRACE_MS + 1)), ["share:customers:c1@10"]);
+  });
+
+  it("재공유(세대 증가)는 새 발생 시각으로 새 ID 가 된다 — 같은 링크라도 이전 표시 이력과 겹치지 않는다", () => {
+    const first = buildInAppCandidates({ team: sharedTeam, external: ext(), chatEvents: [], now: NOW, shareMeta: meta });
+    const again = buildInAppCandidates({
+      team: { ...sharedTeam, alertSince: { ...sharedTeam.alertSince, "share:customers:c1": 99 } },
+      external: ext(), chatEvents: [], now: NOW,
+      shareMeta: new Map([...meta, ["customers:c1", { ownerId: OWNER, generation: 3 }]]),
+    });
+    const a = first.find((c) => c.id.startsWith("share:customers:"))!;
+    const b = again.find((c) => c.id.startsWith("share:customers:"))!;
+    assert.notEqual(a.id, b.id);
+    assert.equal(a.href, b.href);
+    const shown = new Set([a.id]);
+    assert.equal(mergeQueue([], again, shown).some((q) => q.id === b.id), true, "이전 세대의 표시 이력이 재공유 카드를 막지 않는다");
+  });
+
+  it("채팅: 같은 방 사건 묶음은 가장 최신 위치로 선점하고, 위치가 없는 사건뿐이면 카드를 만들지 않는다(로컬 승인 없음)", () => {
+    const e = (id: string, position?: { at: string; messageId: string }): ChatEvent => ({ id, threadId: "t1", added: 1, at: 5, ...(position ? { position } : {}) });
+    assert.equal(chatClaimOf("t1", [e("e1")]), null);
+    const claim = chatClaimOf(THREAD, [
+      { id: "e1", threadId: THREAD, added: 1, at: 5, position: { at: AT2, messageId: MSG_A } },
+      { id: "e2", threadId: THREAD, added: 1, at: 6, position: { at: AT1, messageId: MSG_B } },
+      { id: "x", threadId: "other", added: 1, at: 7, position: { at: "2099-01-01T00:00:00.000000Z", messageId: MSG_B } },
+    ]);
+    assert.deepEqual(claim, { type: "chat", threadId: THREAD, at: AT2, messageId: MSG_A }, "마이크로초 한 칸 차이도 더 최신으로 본다");
+    const cards = build(team(), ext(), [{ id: "e1", threadId: THREAD, added: 1, at: 5, position: { at: AT1, messageId: MSG_A } }]);
+    assert.deepEqual(cards[0].serverClaim, { type: "chat", threadId: THREAD, at: AT1, messageId: MSG_A });
+    assert.equal(cards[0].href, `/chat/${THREAD}`);
+    assert.equal(cards[0].id, `chat:${THREAD}@e1#${AT1}|${MSG_A}`, "카드 ID 에 최신 메시지 위치가 들어 있다");
+    const noPos = buildInAppCandidates({ team: team(), external: ext(), chatEvents: [{ id: "e1", threadId: "t1", added: 1, at: 5 }], now: NOW });
+    assert.equal(noPos.length, 0, "위치 없는 사건은 후보 없음(배지·읽음은 별개)");
+  });
+
+  const E1: ChatEvent = { id: "e1", threadId: THREAD, added: 1, at: 5, position: { at: AT1, messageId: MSG_A } };
+  const E2: ChatEvent = { id: "e2", threadId: THREAD, added: 1, at: 6, position: { at: AT2, messageId: MSG_B } };
+  const ID1 = `chat:${THREAD}@e1#${AT1}|${MSG_A}`;
+  const ID2 = `chat:${THREAD}@e1#${AT2}|${MSG_B}`; // 묶음의 첫 사건 e1 + 최신 위치(e2)
+
+  it("같은 링크의 대기 카드에 새 위치가 생기면 새 위치의 새 카드가 되고, 이전 위치의 늦은 승패는 새 카드를 건드리지 못한다", () => {
+    let queue = mergeQueue([], build(team(), ext(), [E1]), new Set());
+    assert.equal(queue[0].id, ID1);
+    // 아직 입장 전(활성 아님)인 대기 카드에 새 수신 → 새 위치의 카드로 교체(이전 위치로 새 수신을 대신 선점하지 않는다)
+    queue = mergeQueue(queue, build(team(), ext(), [E1, E2]), new Set());
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].id, ID2);
+    assert.deepEqual(queue[0].eventIds, ["e1", "e2"]);
+    assert.deepEqual(queue[0].serverClaim, { type: "chat", threadId: THREAD, at: AT2, messageId: MSG_B });
+    // 이전 위치(ID1)의 늦은 선점 결과가 lost 로 와서 ID1 을 제거하려 해도 새 카드는 그대로다
+    assert.equal(dismissAlert(queue, ID1).length, 1);
+    assert.equal(dismissAlert(queue, ID1)[0].id, ID2);
+  });
+
+  it("이미 입장한 카드는 새 위치를 흡수하지 않는다 — 자기 사건만 소비하고 끝난 뒤 남은 새 수신이 새 카드가 된다", () => {
+    let queue = mergeQueue([], build(team(), ext(), [E1]), new Set());
+    const active = new Set([queue[0].id]);
+    queue = mergeQueue(queue, build(team(), ext(), [E1, E2]), new Set([ID1]), active);
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].id, ID1, "표시 중인 카드는 그대로");
+    assert.deepEqual(queue[0].eventIds, ["e1"], "이 카드가 끝나면 e1 만 소비");
+    queue = dismissAlert(queue, ID1);
+    queue = mergeQueue(queue, build(team(), ext(), [E2]), new Set([ID1]));
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].id, `chat:${THREAD}@e2#${AT2}|${MSG_B}`);
+    assert.deepEqual(queue[0].serverClaim, { type: "chat", threadId: THREAD, at: AT2, messageId: MSG_B });
+  });
+
+  it("개수가 그대로여도 위치가 전진하면 새 카드 ID — 같은 방의 다른 메시지는 다른 카드", () => {
+    const a = build(team(), ext(), [{ ...E1, id: "x1" }]);
+    const b = build(team(), ext(), [{ ...E2, id: "x1" }]);
+    assert.notEqual(a[0].id, b[0].id);
+    assert.equal(a[0].href, b[0].href);
+  });
+});
+
+describe("AlertBanner 선점 연결(ALERT-MULTI 2단계 소스 계약)", () => {
+  const banner = readFileSync("src/components/AlertBanner.tsx", "utf8");
+  it("구 표시 이력을 로컬 시각 비교로 서버 선점에 이관하지 않고 legacyId 로 재생만 막는다", () => {
+    assert.doesNotMatch(banner, /migratableShareClaims|getShareGenRecord/);
+    assert.match(banner, /c\.legacyId && hist\[c\.legacyId\] !== undefined/);
+  });
+
+  it("선점 요청은 계정·epoch 를 fetch 직전과 응답 직후에 비교하고 유한 시간 제한을 둔다", () => {
+    const claim = readFileSync("src/lib/inAppBannerClaim.ts", "utf8");
+    assert.match(claim, /CLAIM_TIMEOUT_MS/);
+    assert.match(claim, /signal: controller\.signal/);
+    const beforeFetch = claim.slice(claim.indexOf("getAccessToken"), claim.indexOf("await fetch("));
+    assert.match(beforeFetch, /getAuthEpoch\(\) !== epoch \|\| auth\.peekCurrentUser\(\)\?\.id !== uid/, "fetch 직전 재확인");
+    const afterFetch = claim.slice(claim.indexOf("await fetch("));
+    assert.match(afterFetch, /getAuthEpoch\(\) !== epoch \|\| auth\.peekCurrentUser\(\)\?\.id !== uid/, "응답 직후 재확인");
+    const route = readFileSync("src/app/api/alerts/banner-claim/route.ts", "utf8");
+    assert.match(route, /readBodyLimited\(request, BODY_MAX_BYTES\)/);
+    assert.doesNotMatch(route, /request\.json\(\)/);
+  });
+
+  it("공유·채팅은 서버 선점, 매칭은 기존 claimMatchBanner 를 유지하고 승패 콜백이 새 카드를 유실하지 않는다", () => {
+    assert.match(banner, /claimServerBanner\(uid, alert\.serverClaim\)/);
+    assert.match(banner, /claimMatchBanner\(uid, alert\.bannerKey\)/);
+    assert.match(banner, /\(card\?\.bannerKey \|\| card\?\.serverClaim\) && !wonRef\.current\.has\(card\.id\)/);
+    // 오프라인·응답 손실(error)은 승인으로 바꾸지 않는다
+    assert.match(banner, /r === "won" \? "won" : r === "error" \? "error" : "lost"/);
+    // 진 카드는 이 카드의 사건만 소비하고 로컬 이력에 남긴다
+    assert.match(banner, /if \(target\.eventIds\?\.length\) consumeUnreadEvents\(uid, target\.eventIds\)/);
+    // 응답 대기 중 사라진 후보의 승리는 쓰지 않는다
+    assert.match(banner, /latestRef\.current\.queue\.some\(\(a\) => a\.id === id\)\) wonRef\.current\.add\(id\)/);
   });
 });

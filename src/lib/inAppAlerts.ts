@@ -13,8 +13,10 @@ import {
   parseMatchPairKey,
 } from "@/lib/alertMessaging";
 import { externalAlertHref, type ExternalAlertState } from "@/lib/externalMatchAlerts";
-import { pairAlertSinceKey, type AlertState } from "@/lib/teamAlerts";
+import { pairAlertSinceKey, type AlertState, type ShareMeta } from "@/lib/teamAlerts";
 import { bannerKeyOfAlertId, externalBannerKey, internalBannerKey } from "@/lib/matchBannerHistory";
+import { buildShareClaim, type ChatBannerClaim, type ServerBannerClaim } from "@/lib/inAppBannerClaim";
+import { compareUnreadPosition, type UnreadPosition } from "@/lib/inquiryUnread";
 
 export type InAppAlertKind = "match" | "newMatch" | "share" | "external" | "chat";
 
@@ -37,10 +39,17 @@ export type InAppAlert = {
   eventIds?: string[];
   /** 매칭(match/newMatch/external) — 계정별 쌍 키. 발생 시각·종류·방향이 달라도 같은 쌍은 같은 키(최초 1회만 표시) */
   bannerKey?: string;
+  /**
+   * 공유·채팅 — 입장 직전 서버에 요청할 선점 내용(세대/위치). 공유·채팅 카드는 항상 가진다(없으면 후보가 되지 않는다 — 로컬 승인 없음).
+   * 카드 ID 에 같은 세대/위치가 들어 있어, 새 세대·새 위치는 별도 카드(새 ID)가 된다 — 늦은 승패가 새 카드에 적용되지 않는다.
+   */
+  serverClaim?: ServerBannerClaim;
+  /** 공유 — 소유자·세대가 없던 구 표시 이력 ID. 이 이력이 남아 있으면 같은 건을 다시 보여 주지 않는다(서버로 이관하지 않음) */
+  legacyId?: string;
 };
 
 /** id 는 발생 시각 기반 문자열이라 새로고침 뒤 번호가 다시 시작해도 이전 표시 이력과 겹치지 않는다 */
-export type ChatEvent = { id: string; threadId: string; added: number; at: number };
+export type ChatEvent = { id: string; threadId: string; added: number; at: number; position?: UnreadPosition };
 
 export const MAX_QUEUE = 20;
 export const MAX_VISIBLE_ALERTS = 3;
@@ -76,6 +85,24 @@ function sinceOf(map: Record<string, number>, key: string): number {
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
 }
 
+/** 같은 방 사건 중 가장 최신 위치로 만든 채팅 선점 요청 — 위치가 없으면 null(구 서버: 선점 없이 표시) */
+export function chatClaimOf(threadId: string, events: readonly ChatEvent[]): ChatBannerClaim | null {
+  let best: UnreadPosition | null = null;
+  for (const e of events) {
+    if (e.threadId !== threadId || !e.position) continue;
+    if (!best || compareUnreadPosition(e.position, best) > 0) best = e.position;
+  }
+  return best ? { type: "chat", threadId, at: best.at, messageId: best.messageId } : null;
+}
+
+/**
+ * 구 공유 표시 이력 ID(`share:{tab}:{id}@{since}`) — 소유자·서버 세대가 없던 시절의 로컬 기록.
+ * 서버 선점으로 이관하지 않고 로컬에만 보존하며, 같은 항목·같은 발생 시각의 새 카드를 다시 보여 주지 않는 근거로만 쓴다.
+ */
+export function legacyShareAlertId(tab: "customers" | "properties" | "navi", id: string, since: number): string {
+  return `share:${tab}:${id}@${since}`;
+}
+
 /** 현재 상태에서 알림 후보를 만든다 — 같은 ID·같은 링크는 한 번만(먼저 생긴 것 유지). */
 /** 앱 안 카드에만 쓰는 상대 업체명(표시 전용·메모리) — 협업은 externalAlert key, 채팅은 방 ID 기준 */
 export type CounterpartNames = {
@@ -89,8 +116,13 @@ export function buildInAppCandidates(input: {
   chatEvents: readonly ChatEvent[];
   now: number;
   names?: CounterpartNames;
+  /**
+   * 이번 세션 전체 목록 동기화에서 얻은 공유 항목의 소유자·서버 세대. 소유자와 세대(0 이상)가 모두 확정된 공유 항목만 후보가 된다
+   * (동기화 전 복원본·세대 필드 없는 구 응답·생략은 후보 없음 — 로컬로 표시를 승인하지 않는다. 미확인 배지는 별개로 유지).
+   */
+  shareMeta?: ReadonlyMap<string, ShareMeta>;
 }): InAppAlert[] {
-  const { team, external, chatEvents, now, names } = input;
+  const { team, external, chatEvents, now, names, shareMeta } = input;
   const out: InAppAlert[] = [];
 
   const matchGroups: { keys: string[]; kind: "match" | "newMatch"; side: "customer" | "property" }[] = [
@@ -122,15 +154,21 @@ export function buildInAppCandidates(input: {
   for (const tab of ["customers", "properties", "navi"] as const) {
     if (!team.shareSeeded[tab]) continue;
     for (const id of team.unseenShare[tab]) {
+      // 아직 이번 세션 목록으로 확인되지 않았거나 소유자·세대가 미확정인 건 — 표시하지 않는다(로컬 승인 없음)
+      const serverClaim = buildShareClaim(tab, id, shareMeta?.get(`${tab}:${id}`));
+      if (!serverClaim) continue;
       const since = sinceOf(team.alertSince, `share:${tab}:${id}`);
       out.push({
-        id: `share:${tab}:${id}@${since}`,
+        // 소유자·세대가 ID 에 들어 있어 재공유(새 세대)는 새 카드가 된다
+        id: `share:${tab}:${serverClaim.ownerId}:g${serverClaim.generation}:${id}@${since}`,
+        legacyId: legacyShareAlertId(tab, id, since),
         kind: "share",
         target: shareTargets[tab],
         title: `신규 팀공유 · ${shareLabels[tab]}`,
         text: formatShareAlertBody(tab),
         href: deepLinkForShareAlert(tab, id),
         since: since || now,
+        serverClaim,
       });
     }
   }
@@ -160,8 +198,12 @@ export function buildInAppCandidates(input: {
           }
   }
   for (const g of byThread.values()) {
+    // 서버 메시지 위치가 없는 방(구 서버·위치 필드 누락)은 카드를 만들지 않는다 — 로컬 판단으로 승인하지 않는다(배지·읽음은 별개)
+    const serverClaim = chatClaimOf(g.first.threadId, chatEvents);
+    if (!serverClaim) continue;
     out.push({
-      id: `chat:${g.first.threadId}@${g.first.id}`,
+      // 최신 메시지 위치가 ID 에 들어 있어 같은 방의 새 수신은 새 카드가 된다(이미 기다리던 카드에 흡수되지 않는다)
+      id: `chat:${g.first.threadId}@${g.first.id}#${serverClaim.at}|${serverClaim.messageId}`,
       kind: "chat",
       target: "chat",
       title: namedTitle("채팅 · 새 메시지", names?.chat?.get(g.first.threadId)),
@@ -169,6 +211,7 @@ export function buildInAppCandidates(input: {
       href: `/chat/${encodeURIComponent(g.first.threadId)}`,
       since: g.at,
       eventIds: g.ids,
+      serverClaim,
     });
   }
 
@@ -198,8 +241,15 @@ export function mergeQueue(queue: readonly InAppAlert[], candidates: readonly In
   const candIds = new Set(candidates.map((c) => c.id));
   const byId = new Map(candidates.map((c) => [c.id, c]));
   // 대기 중 카드의 제목만 최신으로 맞춘다(상대 업체명이 나중에 도착해도 반영) — ID·순서·링크·본문은 그대로
+  // 채팅 카드 ID 에는 최신 메시지 위치가 들어 있어 같은 방의 새 수신은 새 ID 가 된다. 이미 입장한 카드는 후속 카드가 있어도 유지해
+  // 자기 위치·사건만 소비하게 하고(새 위치를 흡수하지 않는다), 아직 입장 전 대기 카드는 새 ID 의 카드로 교체된다.
+  const chatSuccessorHref = new Set(candidates.filter((c) => c.kind === "chat").map((c) => c.href));
   const kept = queue
-    .filter((q) => candIds.has(q.id) && (!shown.has(q.id) || activeIds.has(q.id)))
+    .filter(
+      (q) =>
+        (candIds.has(q.id) || (q.kind === "chat" && activeIds.has(q.id) && chatSuccessorHref.has(q.href))) &&
+        (!shown.has(q.id) || activeIds.has(q.id))
+    )
     .map((q) => {
       const title = byId.get(q.id)?.title;
       return title !== undefined && title !== q.title ? { ...q, title } : q;
@@ -314,23 +364,55 @@ export function recordShown(history: ShownHistory, id: string, now: number): Sho
  * 현재 존재하는 알림(present)에 없고 유예가 지난 이력을 지운다. 지금 존재하는 알림의 이력은 항상 유지한다.
  * 이력이 너무 많으면 오래된 것부터 줄인다(존재하는 알림 제외).
  */
-export function pruneHistory(history: ShownHistory, present: ReadonlySet<string>, now: number): ShownHistory {
+export type PruneGuard = {
+  /**
+   * 공유 이력의 대상이 해당 종류의 '서버 전체 조회 성공본'에 없다고 확인됐을 때만 true.
+   * 없으면(미조회·실패·부분 목록·로컬 수정본·계정 불일치) 항상 false — 공유 이력은 보존된다.
+   */
+  shareAbsent?: (tab: "customers" | "properties" | "navi", id: string) => boolean;
+};
+
+/**
+ * `share:{tab}:{owner}:g{generation}:{id}@{since}`(현재) 또는 구 `share:{tab}:{id}@{since}` → 종류와 항목 ID (형식이 다르면 null)
+ */
+export function parseShareAlertId(alertId: string): { tab: "customers" | "properties" | "navi"; id: string } | null {
+  const cur = /^share:(customers|properties|navi):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:g\d+:(.+)@[^@]*$/i.exec(alertId);
+  if (cur) return { tab: cur[1] as "customers" | "properties" | "navi", id: cur[2] };
+  const m = /^share:(customers|properties|navi):(.+)@[^@]*$/.exec(alertId);
+  return m ? { tab: m[1] as "customers" | "properties" | "navi", id: m[2] } : null;
+}
+
+/**
+ * 정리해도 안전한 이력인가 — 현재 후보·대기·표시 중 카드(present), 매칭 기록, 채팅 사건 이력,
+ * 서버로 부재를 확인하지 못한 공유 이력은 절대 지우지 않는다.
+ * 채팅은 큐가 비거나 미읽음 합계가 0이라는 사실만으로 특정 사건의 서버 상태를 알 수 없어 보존한다.
+ */
+function isRemovableHistoryId(id: string, present: ReadonlySet<string>, guard: PruneGuard | undefined): boolean {
+  if (present.has(id) || bannerKeyOfAlertId(id)) return false;
+  if (id.startsWith("chat:")) return false;
+  if (id.startsWith("share:")) {
+    const parsed = parseShareAlertId(id);
+    return Boolean(parsed && guard?.shareAbsent?.(parsed.tab, parsed.id));
+  }
+  return true;
+}
+
+export function pruneHistory(history: ShownHistory, present: ReadonlySet<string>, now: number, guard?: PruneGuard): ShownHistory {
   let next: ShownHistory | null = null;
   for (const [id, at] of Object.entries(history)) {
-    // 매칭 표시 기록은 일시적으로 후보가 비거나 1시간이 지나도 지우지 않는다(상한에서만 오래된 것부터 정리)
-    if (bannerKeyOfAlertId(id)) continue;
-    if (!present.has(id) && now - at > HISTORY_GRACE_MS) {
+    if (!isRemovableHistoryId(id, present, guard)) continue;
+    if (now - at > HISTORY_GRACE_MS) {
       next ??= { ...history };
       delete next[id];
     }
   }
   const cur = next ?? history;
   const keys = Object.keys(cur);
-  if (keys.length > HISTORY_MAX) {
-    const drop = keys
-      .filter((k) => !present.has(k))
-      .sort((a, b) => Number(Boolean(bannerKeyOfAlertId(a))) - Number(Boolean(bannerKeyOfAlertId(b))) || cur[a] - cur[b])
-      .slice(0, keys.length - HISTORY_MAX);
+  // 상한은 제거 가능한 기록 안에서만 적용한다(보호 대상 때문에 상한을 넘을 수 있다)
+  const removable = keys.filter((k) => isRemovableHistoryId(k, present, guard));
+  const over = keys.length - HISTORY_MAX;
+  if (over > 0 && removable.length > 0) {
+    const drop = removable.sort((a, b) => cur[a] - cur[b]).slice(0, over);
     if (drop.length > 0) {
       next = { ...cur };
       for (const k of drop) delete next[k];
