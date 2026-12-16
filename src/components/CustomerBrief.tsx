@@ -2,6 +2,7 @@
 
 import { customerParkingMatters } from "@/lib/customerParking";
 import type { ReactNode } from "react";
+import { DetailAmount } from "@/components/DetailAmount";
 import type { Customer } from "@/lib/types";
 import {
   displayRoomType,
@@ -237,22 +238,17 @@ export function CustomerBrief({
           </div>
 
           <div className="space-y-1.5" data-testid="customer-brief-meta">
-            <div
-              className="flex flex-wrap items-start gap-x-6 gap-y-2 rounded-xl bg-[#F8FAFC] px-3 py-1.5"
-              data-testid="customer-brief-amount"
-            >
-              {detailBudgetGroups(customer).map((g, i) => (
-                <span
-                  key={`${g.label}-${i}`}
-                  data-testid="customer-brief-amount-group"
-                  className="inline-flex min-w-0 max-w-full flex-col items-start gap-1"
-                >
-                  <span className={labelClass}>{g.label || "금액"}</span>
-                  <span className="min-w-0 break-words text-[clamp(16px,5vw,21px)] font-bold leading-none tracking-tight text-gray-900">
-                    {g.value}
-                  </span>
-                </span>
-              ))}
+            <div className="grid grid-cols-2 gap-1.5">
+              <DetailAmount
+                testId="customer-brief-amount"
+                valueTestId="customer-brief-amount-value"
+                value={detailBudgetGroups(customer)
+                  .map((g) => {
+                    const label = typeof customer.deposit === "number" && g.label === "월세" ? "월" : g.label;
+                    return label ? `${label} ${g.value}` : g.value;
+                  })
+                  .join(" · ")}
+              />
             </div>
             {preferredRows.length > 0 ? (
               <div

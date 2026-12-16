@@ -2705,3 +2705,13 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 ## S 검수 완료 · 2026-12-15
 - S1~S4 Codex 직접 구현·검증. 034 숨김 이후 경계 적용. 단위 1,743건 통과, lint 오류 0·경고 13, 프로덕션 빌드 성공. 격리 Chromium 320/390/430px에서 첫 미읽음, 사전 조회·요청 합류, 기존 전송·모달 검증. 390px에서 모두 읽은 방과 재연결 시 10건+중복 1건 확인.
 - 운영 실시간 신호·실계정·실기기 지연과 호스팅 DB 응답은 미검증. docs/WORK_REPORTS/2026-12-15-chat-unread-cache.md 참조.
+
+# [T] 상세 금액 통일 · 2026-12-16
+고객상세 월세·전세·매매의 금액을 매물상세와 같은 크기와 구성으로 표시한다.
+채팅방 내 매물 및 상대 매물 상세 금액은 관리비 행과 동일하게 표시한다.
+
+1. T1 src/components/DetailAmount.tsx 신설, src/components/PropertyBrief.tsx 및 src/components/CustomerBrief.tsx detail 분기에서 공유. 매물의 배경·패딩·최소 46px·금액 라벨 11px·값 15px 그대로 적용. 매물 formatDepositRent 유지, 고객 detailBudgetGroups로 보증금 … · 월 … / 매매가 … / 보증금 … 표시. 범위·명시적 0·미입력·자유 예산 보존, 긴 값 줄바꿈. src/components/InquiryMatchCards.tsx의 상세 Info에서 매물만 strong 제외(관리비와 같은 박스와 13px). e2e/customer-detail-design.spec.ts의 이전 두 그룹 검사만 새 구조와 글자 크기 검사로 교체.
+2. 주의. 일반 미리보기·채팅 고객·축소 카드·데이터·공개 범위·DB·환경 파일 변경 금지. 기존 로컬 변경 보존.
+3. Codex 검수. npm run test:unit, lint, build와 격리 브라우저 320/390/430px 세 거래 유형 및 양측 채팅 매물 확인 후 docs/WORK_REPORTS/2026-12-16-detail-amount.md 기록, 해당 변경만 main 커밋·푸시.
+4. T1 검수 보완. 고객 숫자 월세의 '월세' 접두사를 매물과 같은 '월'로 맞추고 자유 예산은 유지. E2E도 ' · 월 ' 검사. PropertyBrief의 중복 formatDepositRent를 기존 dealLabel로 한 번만 계산, 중복 박스 상수 재사용 및 들여쓰기 정리. 채팅 Info 주석은 고객 금액만 강조로 정정.
+5. T1 보완 및 검수 완료. 320/390/430px Chromium 18조합 일치, 0·미입력·자유 예산·범위 확인. build 성공, lint 오류 0 경고 13, 단위 1750/1751. 기존 HEAD에서도 src/lib/serverHomeUpdates.test.ts:56 실패. 12월 16일에는 다음 날 시행 법령이 모의 신규 법령보다 먼저 선택됨. 별도 후속 검토 시 날짜를 고정하고 미리보기 단일 안내 우선순위를 검증할 것.

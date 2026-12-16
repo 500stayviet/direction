@@ -61,26 +61,23 @@ for (const width of [320, 340, 379, 380, 413, 414, 430]) {
       await expect(matching.getByRole("heading", { name: "조건에 맞는 매물" })).toBeVisible();
       await expect(matching.getByTestId("customer-detail-match-count")).toHaveText(/^총 매칭 \d+건$/, { timeout: 30_000 });
 
-      // 보증금과 월세는 각각 라벨 아래에 값을 표시한다
+      // 금액은 매물 상세와 같은 박스: 라벨 11px 아래에 값 15px, 보증금·월세를 한 값으로 표시
       const amount = page.getByTestId("customer-brief-amount");
       await expect(amount).toBeVisible();
-      const groups = amount.getByTestId("customer-brief-amount-group");
-      await expect(groups).toHaveCount(2);
-      await expect(groups.nth(0)).toContainText("보증금");
-      await expect(groups.nth(1)).toContainText("월세");
-      const box = await amount.boundingBox();
-      const g0 = await groups.nth(0).boundingBox();
-      const g1 = await groups.nth(1).boundingBox();
-      // 보증금 그룹은 박스 왼쪽 끝에 붙고, 같은 줄이면 월세 그룹이 그 오른쪽에 온다
-      expect(box && g0 && Math.abs(g0.x - box.x - 12) <= 3).toBeTruthy();
-      if (g0 && g1 && g0.y === g1.y) expect(g1.x >= g0.x + g0.width).toBeTruthy();
-      // 줄바꿈되면 월세 그룹도 박스 왼쪽 끝에서 시작한다
-      if (box && g0 && g1 && g1.y > g0.y + 1) expect(Math.abs(g1.x - box.x - 12) <= 3).toBeTruthy();
-      for (const g of [groups.nth(0), groups.nth(1)]) {
-        const label = await g.locator("span").nth(0).boundingBox();
-        const value = await g.locator("span").nth(1).boundingBox();
-        expect(label && value && value.y >= label.y + label.height && Math.abs(value.x - label.x) <= 1).toBeTruthy();
-      }
+      const amountValue = amount.getByTestId("customer-brief-amount-value");
+      await expect(amountValue).toContainText("보증금");
+      await expect(amountValue).toContainText(" · 월 ");
+      const sizes = await amount.evaluate((el) => ({
+        label: getComputedStyle(el.querySelector("p:not([data-testid])")!).fontSize,
+        value: getComputedStyle(el.querySelector("[data-testid='customer-brief-amount-value']")!).fontSize,
+        minHeight: el.getBoundingClientRect().height,
+      }));
+      expect(sizes.label).toBe("11px");
+      expect(sizes.value).toBe("15px");
+      expect(sizes.minHeight).toBeGreaterThanOrEqual(46);
+      const labelBox = await amount.locator("p").nth(0).boundingBox();
+      const valueBox = await amountValue.boundingBox();
+      expect(labelBox && valueBox && valueBox.y >= labelBox.y + labelBox.height && Math.abs(valueBox.x - labelBox.x) <= 1).toBeTruthy();
 
       // 금액 → 선호지역 → 입주희망 순서를 유지하며 라벨 아래에 값을 표시한다
       const preferred = page.getByTestId("customer-brief-preferred");

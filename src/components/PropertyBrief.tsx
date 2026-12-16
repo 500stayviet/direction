@@ -26,6 +26,7 @@ import { Card } from "@/components/ui/Card";
 import { DetailDealBadge } from "@/components/DetailDealBadge";
 import { conditionToneClass } from "@/components/ListConditionBadges";
 import { PhoneLink, PhoneHandsetIcon } from "@/components/PhoneLink";
+import { DetailAmount, detailAmountBoxClass } from "@/components/DetailAmount";
 import { DetailPhoneRow, detailContactBox, detailContactHint, detailContactLabel } from "@/components/DetailPhoneRow";
 import { AddressLink } from "@/components/AddressLink";
 import { toNaviAddress } from "@/lib/navi";
@@ -142,6 +143,11 @@ export function PropertyBrief({
     property.roomType === "건물" || property.roomType === "토지"
       ? "매매"
       : property.dealType;
+  const amountText = formatDepositRent(
+    dealLabel ?? "",
+    property.deposit,
+    property.monthlyRent
+  );
 
   const showArriveChip = showArriveTime && Boolean(property.arriveTime);
   const visitTouchUi = showArriveTime && !matchPreview;
@@ -185,7 +191,6 @@ export function PropertyBrief({
       : notesWithDoorPasswords(property);
   const hasNotes = Boolean(memoText);
   const showMemo = !matchPartnerPreview && (!omitEmpty || hasNotes);
-  const detailSummaryRow = "col-span-2 flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5";
   const summaryValueClass = "mt-1 text-[15px] font-extrabold leading-snug tracking-tight text-gray-900";
   const insuranceType = property.insuranceType?.trim();
   const parkingFeeLabel = propertyHasParkingInMaintenance(property)
@@ -563,29 +568,25 @@ export function PropertyBrief({
 
         {/* 금액 · 관리비 · 입주 */}
         <div className="grid grid-cols-2 gap-1.5">
-          <div
-            className={detail ? detailSummaryRow : [
-              "flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5",
-              property.roomType === "토지" ||
-              property.roomType === "건물" ||
-              showMaintenance
-                ? ""
-                : "col-span-2",
-            ].join(" ")}
-          >
-            <p className="text-[11px] font-bold leading-none text-gray-400">
-              금액
-            </p>
-            <p className={summaryValueClass}>
-              {formatDepositRent(
-                property.roomType === "건물" || property.roomType === "토지"
-                  ? "매매"
-                  : property.dealType ?? "",
-                property.deposit,
-                property.monthlyRent
-              )}
-            </p>
-          </div>
+          {detail ? (
+            <DetailAmount value={amountText} />
+          ) : (
+            <div
+              className={[
+                "flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5",
+                property.roomType === "토지" ||
+                property.roomType === "건물" ||
+                showMaintenance
+                  ? ""
+                  : "col-span-2",
+              ].join(" ")}
+            >
+              <p className="text-[11px] font-bold leading-none text-gray-400">
+                금액
+              </p>
+              <p className={summaryValueClass}>{amountText}</p>
+            </div>
+          )}
           {property.roomType === "토지" ? (
             <div className="flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
               <p className="text-[11px] font-bold leading-none text-gray-400">
@@ -620,7 +621,7 @@ export function PropertyBrief({
               </p>
             </div>
           ) : showMaintenance ? (
-            <div className={detail ? detailSummaryRow : "flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5"}>
+            <div className={detail ? detailAmountBoxClass : "flex min-h-[46px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5"}>
               <p className="text-[11px] font-bold leading-none text-gray-400">
                 관리비
               </p>
