@@ -11,6 +11,7 @@ import {
   unitAddressKey,
 } from "./duplicateEntity";
 import { selectPropertyList, planPropertyListReveal } from "./propertyListView";
+import { bestUnseenRank, sortByUnseenRank, type UnseenRank } from "./matchListOrder";
 import { countByListShareView, matchesListShareView } from "./networkShare";
 import { countByDealFilter, filterByDeal } from "./listDealFilter";
 import { defaultUnitAddress } from "./propertyRoomNo";
@@ -38,6 +39,41 @@ function listed(
     ...over,
   } as unknown as ListedProperty;
 }
+
+describe("U6 미확인 우선 정렬", () => {
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id);
+  const rank = (m: Record<string, UnseenRank>) => (x: { id: string }) => m[x.id];
+  const items = ["a", "b", "c", "d", "e"].map((id) => ({ id })); // 등록 최신순
+
+  it("최근 시각 → 시각 없는 미확인 → 일반, 동률은 등록순, 등록일 역전 허용", () => {
+    const out = sortByUnseenRank(items, rank({ e: 300, c: 100, d: 300, b: null }));
+    assert.deepEqual(ids(out), ["d", "e", "c", "b", "a"]);
+  });
+
+  it("모두 읽으면 일반 순서로 복귀하고 입력은 바뀌지 않는다", () => {
+    assert.deepEqual(ids(sortByUnseenRank(items, rank({}))), ["a", "b", "c", "d", "e"]);
+    assert.deepEqual(ids(items), ["a", "b", "c", "d", "e"]);
+  });
+
+  it("묶음은 가장 최근 미확인 구성원 기준이고 완료 건은 정렬에 섞이지 않는다", () => {
+    assert.equal(bestUnseenRank([undefined, 50, 20]), 50);
+    assert.equal(bestUnseenRank([undefined, null]), null);
+    assert.equal(bestUnseenRank([undefined]), undefined);
+    const entries = [
+      { key: "k0", ids: ["x1"] },
+      { key: "k1", ids: ["g1", "g2"] },
+    ];
+    const m: Record<string, UnseenRank> = { g2: 70, x1: 10 };
+    const out = sortByUnseenRank(entries, (e) => bestUnseenRank(e.ids.map((i) => m[i])));
+    assert.deepEqual(out.map((e) => e.key), ["k1", "k0"]);
+  });
+
+  it("기존 목록 항목(묶음 포함)을 그대로 두고 순서만 바꾼다", () => {
+    const { entries } = selectPropertyList([listed("a"), listed("b")], "all", "all", "");
+    const out = sortByUnseenRank(entries, (e) => (e.kind === "single" && e.property.id === "b" ? 1 : undefined));
+    assert.deepEqual(out.map((e) => (e.kind === "single" ? e.property.id : e.key)), ["b", "a"]);
+  });
+});
 
 describe("unitAddressKey", () => {
   it("건물명이 달라도 같은 단일 건물 호는 같은 키다", () => {

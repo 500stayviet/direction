@@ -48,6 +48,7 @@ import { ListShareChips } from "@/components/ListShareChips";
 import { CustomerShareFilter } from "./CustomerShareFilter";
 import { DealTypeFilter } from "@/components/DealTypeFilter";
 import { useDealTypeFilter } from "@/hooks/useDealTypeFilter";
+import { useMatchListOrder } from "@/hooks/useMatchListOrder";
 import { countByDealFilter, filterByDeal, matchesDealFilter } from "@/lib/listDealFilter";
 import { useCustomerShareView } from "@/hooks/useShareTab";
 import { useCustomerMatchCounts } from "@/hooks/useCustomerMatchCounts";
@@ -149,7 +150,7 @@ function CustomerListPageInner() {
     [view, shareView]
   );
 
-  const { active, completed } = useMemo(() => {
+  const { active: baseActive, completed } = useMemo(() => {
     const q = query.trim().toLowerCase();
     const split = splitByCustomerShareView(dealView, shareView);
     return {
@@ -157,6 +158,8 @@ function CustomerListPageInner() {
       completed: split.completed.filter((c) => matchesQuery(c, q)),
     };
   }, [dealView, shareView, query]);
+  // 미확인 새 매칭이 있는 활성 카드 우선 — 보는 중 순서 고정, 완료 건은 그대로 하단
+  const active = useMatchListOrder("customers", baseActive, (c) => [c.id], `${shareView}|${dealFilter}`);
 
   const visibleCount = active.length + completed.length;
   const scrollShareId = searchParams.get("scrollShare");

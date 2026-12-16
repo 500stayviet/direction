@@ -42,9 +42,18 @@ import {
   type ShownHistory,
 } from "@/lib/inAppAlerts";
 import { consumeUnreadEvents } from "@/lib/inquiryUnread";
+import { legacyShownBannerKeys } from "@/lib/matchBannerHistory";
+import {
+  claimMatchBanner,
+  readMatchBannerShown,
+  seedMatchBannerShown,
+  subscribeMatchBanner,
+  type MatchBannerClaim,
+} from "@/lib/userUiPrefs";
 import { getCounterpartNamesRaw, subscribeCounterpartNames } from "@/lib/counterpartNames";
 import { getTeamAlertsOwner, getTeamAlertsSnapshot, subscribeTeamAlerts } from "@/lib/teamAlerts";
 
+const CLAIM_RETRY_MS = 5_000;
 const EXIT_MS = 240;
 const ENTER_MS = 320;
 
@@ -256,10 +265,28 @@ export function InAppAlertStack({ alerts, onDismiss, paused = false }: {
 /** 실제 입장 예약은 화면 경로가 아닌 활성 상태와 큐에만 묶는다.
  * 보통 페이지 전환에는 입장/자동 종료 중인 기존 카드를 그대로 유지한다.
  */
-function useAlertAdmission(queue: readonly InAppAlert[], eligible: boolean): InAppAlert[] {
+function useAlertAdmission(
+  queue: readonly InAppAlert[],
+  eligible: boolean,
+  claim: (alert: InAppAlert) => Promise<MatchBannerClaim>,
+  onLost: (id: string) => void,
+  onDefer: (id: string) => void
+): InAppAlert[] {
   const [admission, setAdmission] = useState(EMPTY_ALERT_ADMISSION);
+  const [tick, setTick] = useState(0);
   const latestRef = useRef({ queue, eligible, admission });
   latestRef.current = { queue, eligible, admission };
+  const callbacksRef = useRef({ claim, onLost, onDefer });
+  callbacksRef.current = { claim, onLost, onDefer };
+  const aliveRef = useRef(true);
+  /** 선점 요청 중인 ID(중복 요청 방지) / 선점에 성공했지만 아직 입장하지 못한 ID / 오류 후 재시도 가능 시각 */
+  const claimingRef = useRef(new Set<string>());
+  const wonRef = useRef(new Set<string>());
+  const cooldownRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (queue.length === 0) {
@@ -280,11 +307,40 @@ function useAlertAdmission(queue: readonly InAppAlert[], eligible: boolean): InA
         timer = window.setTimeout(showNext, due.delayMs);
         return;
       }
+      const card = latest.queue.find((a) => a.id === due.id);
+      if (card?.bannerKey && !wonRef.current.has(card.id)) {
+        // 매칭은 실제 입장 직전에 계정 단위로 선점한 승자만 표시한다(대기 건은 선점하지 않는다).
+        const wait = (cooldownRef.current.get(card.id) ?? 0) - Date.now();
+        if (wait > 0) {
+          timer = window.setTimeout(showNext, wait);
+          return;
+        }
+        if (claimingRef.current.has(card.id)) return;
+        claimingRef.current.add(card.id);
+        const id = card.id;
+        void callbacksRef.current.claim(card).then((result) => {
+          claimingRef.current.delete(id);
+          if (!aliveRef.current) return;
+          if (result === "won") {
+            wonRef.current.add(id);
+          } else if (result === "lost") {
+            callbacksRef.current.onLost(id);
+          } else {
+            // 확정하지 못함 — 표시하지 않고 뒤로 미뤄 채팅·공유를 막지 않으며, 잠시 뒤 다시 시도
+            cooldownRef.current.set(id, Date.now() + CLAIM_RETRY_MS);
+            callbacksRef.current.onDefer(id);
+            window.setTimeout(() => { if (aliveRef.current) setTick((n) => n + 1); }, CLAIM_RETRY_MS);
+          }
+          setTick((n) => n + 1);
+        });
+        return;
+      }
+      wonRef.current.delete(due.id);
       setAdmission((prev) => admitNextAlert(latest.queue, prev, due.id, now));
     };
     timer = window.setTimeout(showNext, next.delayMs);
     return () => window.clearTimeout(timer);
-  }, [queue, eligible, admission]);
+  }, [queue, eligible, admission, tick]);
 
   return useMemo(() => admittedAlerts(queue, admission), [queue, admission]);
 }
@@ -318,11 +374,27 @@ function AlertQueueHost({ uid }: { uid: string }) {
     return buildInAppCandidates({ team: teamForUser, external, chatEvents, now: Date.now(), names });
   }, [team, external, chatEvents, uid, namesSnap]);
 
+  // 계정별 매칭 표시 기록(서버 동기화) — 같은 쌍은 최초 1회만 상단에 표시한다
+  const bannerShown = useSyncExternalStore(
+    subscribeMatchBanner,
+    () => readMatchBannerShown(uid),
+    () => readMatchBannerShown(uid)
+  );
+
+  // 기존 로컬 표시 이력(발생 시각 포함 ID)을 쌍 키로 변환해 재표시를 막는다
+  useEffect(() => {
+    const legacy = legacyShownBannerKeys(getHistory());
+    if (Object.keys(legacy).length > 0) seedMatchBannerShown(uid, legacy);
+  }, [getHistory, uid]);
+
   // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거) + 이력 정리
   useEffect(() => {
     const history = getHistory();
     setQueue((q) => {
       const shown = new Set(Object.keys(getHistory()));
+      for (const c of candidates) {
+        if (c.bannerKey && bannerShown[c.bannerKey] !== undefined) shown.add(c.id);
+      }
       return mergeQueue(q, candidates, shown, new Set(visibleAlerts(q).map((a) => a.id)));
     });
     const pruned = pruneHistory(history, new Set(candidates.map((c) => c.id)), Date.now());
@@ -330,13 +402,35 @@ function AlertQueueHost({ uid }: { uid: string }) {
       historyRef.current = pruned;
       saveShownHistory(uid, pruned);
     }
-  }, [candidates, getHistory, uid, refill]);
+  }, [candidates, getHistory, uid, refill, bannerShown]);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const hidden = alertsHiddenOnPath(pathname);
   const eligible = mounted && !hidden && visible;
-  const cards = useAlertAdmission(queue, eligible);
+  const claimBanner = useCallback(
+    (alert: InAppAlert): Promise<MatchBannerClaim> =>
+      alert.bannerKey ? claimMatchBanner(uid, alert.bannerKey) : Promise.resolve("won"),
+    [uid]
+  );
+  // 다른 기기에서 이미 표시된 건: 큐에서 제거(표시 기록은 이미 반영돼 다시 합류하지 않는다)
+  const dropLost = useCallback((id: string) => {
+    queueRef.current = dismissAlert(queueRef.current, id);
+    setQueue((q) => dismissAlert(q, id));
+    setRefill((n) => n + 1);
+  }, []);
+  // 선점을 확정하지 못한 건: 표시하지 않고 큐 뒤로 보내 채팅·공유 알림을 막지 않는다
+  const deferAlert = useCallback((id: string) => {
+    const move = (q: InAppAlert[]) => {
+      const target = q.find((a) => a.id === id);
+      return target && q[q.length - 1] !== target ? [...q.filter((a) => a.id !== id), target] : q;
+    };
+    queueRef.current = move(queueRef.current);
+    setQueue(move);
+  }, []);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
+  const cards = useAlertAdmission(queue, eligible, claimBanner, dropLost, deferAlert);
 
   // 실제 입장한 카드만 표시 이력에 기록. 앞 3자리에 있더라도 입장 대기 중이면 미표시다.
   useEffect(() => {
@@ -350,8 +444,6 @@ function AlertQueueHost({ uid }: { uid: string }) {
     }
   }, [cards, mounted, hidden, visible, getHistory, uid]);
 
-  const queueRef = useRef(queue);
-  queueRef.current = queue;
   const pendingTimers = useRef(new Map<string, number>());
 
   const finish = useCallback((id: string) => {
@@ -393,6 +485,14 @@ function AlertQueueHost({ uid }: { uid: string }) {
       if (Object.prototype.hasOwnProperty.call(history, card.id)) finish(card.id);
     }
   }, [hidden, cards, getHistory, finish]);
+
+  // 이미 표시한 매칭 카드는 백그라운드로 가면 종료한다(복귀 때 다시 나타나지 않는다)
+  useEffect(() => {
+    if (visible) return;
+    for (const card of cards) {
+      if (card.bannerKey) finish(card.id);
+    }
+  }, [visible, cards, finish]);
 
   if (!mounted || hidden || cards.length === 0) return null;
 

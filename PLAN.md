@@ -2821,3 +2821,23 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - U4 검수 보완 4. 상가 매매 loanAvailable 무로 상세를 렌더링하면 대출 불가가 빠진다. needsLoanFlag("상가")가 false이므로 src/components/PropertyBrief.tsx 711행에서 (needsLoanFlag(property.roomType) || (property.roomType === "상가" && loanValue !== null)) 조건으로 바꿔 명시값만 표시한다.
 - U4 빌드 보완. git에서 제외된 out/manual-match-1216의 구버전 사본이 새 ConditionTone과 충돌해 빌드 실패. tsconfig.json의 exclude에 생성물 디렉터리 out만 추가해 소스 검사를 유지하고 빌드를 다시 확인한다.
 - U4 검수 완료. 관련 337개·전체 1,845개 단위 테스트, 앱 및 변경 테스트 타입, 빌드, 모바일 36건과 추가 8건, 아이콘 클릭·Enter 확인. lint 오류 0건·기존 경고 13건. 운영 로그인 E2E와 배포는 미검증.
+
+## U5 상단 매칭 배너 계정별 1회
+- 같은 고객·매물 쌍은 계정별 최초 1회만 상단에 표시한다. 퇴장·백그라운드 복귀·재로그인·다른 기기에도 반복하지 않는다. 배지와 읽음은 독립이며 신규 상대 ID만 새 배너 대상이다.
+- 사용자 확정대로 기존 profiles.ui_prefs만 사용한다. 새 테이블·마이그레이션·운영 DB 수동 변경 금지. 채팅·팀공유 자체의 알림 및 OS 푸시·U3 최초 기준 억제 정책 유지.
+- src/lib/inAppAlerts.ts 에 match/newMatch/external만 시각 변경·내부 양방향에 흔들리지 않는 계정별 쌍 키를 만든다. 기존 로컬 표시 이력도 변환해 재표시를 막는다. 기존 발생 ID·href, 채팅·공유 이력은 보존. 매칭 이력은 일시 빈 후보와 1시간 경과로 지우지 않는다.
+- src/lib/userUiPrefs.ts 와 필요시 신규 src/lib/matchBannerHistory.ts 에 계정별 표시 기록 저장. UI 설정 전체 덮어쓰기 경합 방지. 별도 메타데이터로 관리해도 된다. 기존 Supabase 클라이언트의 본인 profiles 행에서 ui_prefs를 읽고 매칭 표시 키만 합친다. 일반 pushUiPrefs와 배너 선점 모두 ui_prefs 안에 같은 revision을 매번 갱신하고 이전 revision 조건(eq 또는 is null)으로 UPDATE 후 select("id") 결과로 성공을 확인한다. 충돌하면 최신값 재조회·병합·제한 재시도. 일반 저장이 표시 기록을 지우거나 선점이 다른 설정을 덮지 않게 한다. 이력은 ID·시각만, 안정적인 순서·적정 상한·안전한 파싱, 계정 전환 차단, 재동기화 루프 금지. 테스트 우회 금지.
+- src/components/AlertBanner.tsx 에서 실제 입장 직전 화면이 활성인 매칭 한 건만 서버에 선점한 뒤 승자만 표시한다. 먼저 표시된 건은 큐에서 제거하고 대기 건은 선점하지 않는다. 일시적 실패 시 재시도하고 채팅·공유는 막지 않는다. 대기 중 숨김·계정변경·중복 요청 방지, 이미 표시한 매칭은 백그라운드 전환 시 종료, 실제 표시 전 로컬 shown 기록 금지. 3장·간격·닫기·딥링크 보존. 이력 조회는 배치/메모리 활용해 이미 표시된 다량 알림을 건별 서버 요청하지 않게 한다.
+- src/lib/inAppAlerts.test.ts, src/lib/userUiPrefs.test.ts 에 최초 1회·후보 일시 소실·시각 변경·재로그인·타 계정·다른 기기 동시 경합·일반 설정 저장과 충돌·오류 재시도·미확인 유지 테스트. mock은 실제 조건부 저장 반영. Codex가 단독 검사 후 U6 진행.
+- U5 검수 보완. 501번째 표시에서 아직 미확인인 첫 쌍이 서버 이력에서 사라지는 문제 재현. src/lib/matchBannerHistory.ts와 src/lib/userUiPrefs.ts 에서 단순 최근 500건 절단 대신 미확인·일시 누락 표시 기록을 보호한다. 이미 명시적으로 읽은 건만 오래된 것부터 정리하거나 최초 500개 외에는 더 압축된 보존 방식을 사용한다. JSON 파싱·병합이 기존 유효 ID를 임의로 제거하지 않도록 한다. src/lib/inAppAlerts.test.ts 또는 userUiPrefs.test.ts에 501건 회귀 추가. 일반 설정과 선점 충돌·세션 전환·이력만 변한 실시간 응답 누락도 확인한다.
+- U5 중간 단독 검증. AlertBanner 호출 인자 변경에 맞게 inAppAlerts.test.ts 계약을 갱신한다. userUiPrefs.test.ts는 선행 조건부 저장에서 이미 병합되므로 첫 pull 이후 별도 원격 변경을 실제로 주입하여 후속 병합 전송을 검증한다. 계정 전환 mock은 조회 ID별 원격 응답을 분리해 u2 조회에 u1 데이터를 반환하지 않는다. 회귀 단언 삭제나 약화 금지.
+- U5 추가 재현. 비어 있는 로컬에서 미확인 쌍 501개와 표시 기록 501개가 있는 원격 설정을 pullAndMergeUiPrefs로 읽으면 absorbBannerShown이 원격 매칭을 반영하기 전에 현재 미확인만 보호해 500개로 줄어든다. 누락을 읽음으로 간주하지 말고 파싱·수신·병합 단계에서 자르지 않는다. 저장 시 실제 읽음이 확인된 건만 정리한다. 보호가 필요한 쌍은 5,000건 고정 절단도 하지 않는다. 이때 미표시·다른 계정 데이터의 잘못된 보호와 재저장 루프를 검증한다.
+## U6 고객·매물 목록 미확인 매칭 우선
+- 기존 필터와 계약 완료 분리를 유지하고 미확인 새 매칭이 있는 활성 카드부터 표시한다. 각 카드에서 남아 있는 미확인 중 가장 최근 발생 시각 내림차순, 동률과 미확인 없는 건은 기존 등록 최신순 유지.
+- src/lib/teamAlerts.ts, src/lib/externalMatchAlerts.ts 에 필요한 읽기 전용 조회를 제공한다. 내부 match/newMatch의 pairAlertSinceKey 및 본인 양방향, 외부 unseen.since, U3 기존 서버 검증 카드와 상세 관측까지 실제 카드 배지와 같은 기준으로 반영한다. 발생 시각 없는 미확인은 시각 있는 미확인 다음·일반 카드 앞에 기존 순서로 둔다. 현재 계정, sig, 제외·읽음 적용. 미확인마다 Date.now 생성 금지.
+- 신규 src/lib/matchListOrder.ts 및 src/hooks/useMatchListOrder.ts 에 공통 정렬·순위 스냅샷을 만든다. src/hooks/useListCardAlertBadges.ts, src/hooks/useExternalMatchAlerts.ts의 조건과 일치시킨다. 정렬 비교 중 전체 매칭 재조회 금지. 목록 진입·첫 동기화 완료·탭 복귀·새로고침·필터 전환에 갱신하며 보는 중 실시간 수신만으로 순서가 튀지 않게 한다. 한 건 읽으면 남은 최근 시각 기준, 모두 읽으면 일반 순서 복귀.
+- src/app/customers/page.tsx 의 active와 src/app/properties/page.tsx 의 entries에 연결한다. src/lib/propertyListView.ts와 src/lib/duplicateEntity.ts의 기존 필터·묶음 유지, 묶음은 가장 최근 미확인 구성원 기준, 완료 건은 그대로 하단. 기존 스크롤·검색·공유·거래 필터 보존.
+- src/lib/duplicateEntity.test.ts, src/lib/teamAlerts.test.ts, src/lib/externalMatchAlerts.test.ts 에 등록일 역전·부분/전체 확인·재매칭·팀/협업·제외·최초 시각 없음·묶음·완료·필터 및 순서 고정 검증. 매칭 조건·채팅·푸시·DB 변경 금지. Codex가 전체 단위·타입·lint·build·diff를 검수하고 U5/U6만 main 커밋·푸시한다.
+- U6 검수 보완. teamAlerts.test.ts 파일 전체 실행에서 앞 테스트의 user-select 시각이 남아 5000 대신 이전 시각으로 실패, 단독 통과. U6 독립 계정으로 격리한다. useMatchListOrder.ts에서 내부·외부 준비를 AND로 막으면 외부 지연/오류 때 내부도 등록순만 남는다. 각각 준비 시 독립 반영하고 teamAlerts.ts에 계정별 첫 실제 syncMatchPairs 완료 표식을 두어 캐시 matchSeeded가 먼저 참이어도 본인 양방향 첫 투영 때 재계산한다. 이후 실시간 수신은 계속 고정. 테스트 추가.
+- U6 테스트 환경 보완. Node에는 window가 없어 teamAlerts.ts persist/loadFromStorage가 건너뛰어 teamAlerts.test.ts:248 실패. 해당 테스트에서 재진입 전 getTeamAlertsSnapshot() 저장 후 재진입 시 applyAlertStateFromRemote로 같은 캐시 상태를 주입하고 기존 시드·준비·알림 단언을 유지한다. 실제 구현 변경 금지.
+- U5·U6 완료. Codex 단위 1,875개, 앱 및 변경 테스트 타입 검사, 빌드, lint(기존 경고 13개), 격리 Chromium 검증 통과. 운영 DB 변경 없음. docs/WORK_REPORTS/2026-12-16-match-banner-list-order.md 참조.

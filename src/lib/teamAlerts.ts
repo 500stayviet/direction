@@ -350,6 +350,20 @@ export function getTeamAlertsSnapshot(): AlertState {
   return state;
 }
 
+/** 현재 계정에서 실제 syncMatchPairs 가 한 번 완료됐는지 — 캐시 matchSeeded 와 무관(메모리 전용) */
+let matchSyncedOwner: string | null = null;
+
+export function hasMatchPairsSynced(uid: string | null | undefined): boolean {
+  return !!uid && userId === uid && matchSyncedOwner === uid;
+}
+
+/** 목록 정렬용 내부 준비 — 소유 계정 일치 + 시드 완료 + 본인 첫 실제 동기화 완료 */
+export function isInternalMatchOrderReady(uid: string | null | undefined): boolean {
+  return (
+    !!uid && userId === uid && state.matchSeeded && state.newMatchSeeded && matchSyncedOwner === uid
+  );
+}
+
 /** 현재 상태가 속한 계정 — 다른 계정 상태를 후보로 쓰지 않기 위한 확인용 */
 export function getTeamAlertsOwner(): string | null {
   return userId;
@@ -371,6 +385,7 @@ export function ensureTeamAlertsUser(uid: string | null | undefined) {
   seenEvents = EMPTY_SEEN; // 이전 계정의 확인 사건은 버린다
   seenPairs.clear();
   ownMutualKeys = new Set();
+  matchSyncedOwner = null;
   detailObserved.clear();
   observedVersion += 1;
   notify();
@@ -467,10 +482,12 @@ export function syncMatchPairs(
   ownMutualKeys = nextMutual;
   syncOwnMatchPairs(ownKeys, sideMaps?.ownSides, preserved?.own);
   syncPartnerMatchPairs(partnerKeys, sideMaps?.siteSides, preserved?.partner);
+  const firstSync = matchSyncedOwner !== userId;
+  matchSyncedOwner = userId;
   if (mutualChanged) {
     observedVersion += 1;
-    notify();
   }
+  if (mutualChanged || firstSync) notify();
 }
 
 function syncOwnMatchPairs(
@@ -794,6 +811,22 @@ export function selectInternalUnseenIds(
     }
   }
   return [...out].sort();
+}
+
+/** 미확인 상대 ID 들의 가장 최근 발생 시각(읽기 전용) — 시각 기록이 없으면 0 */
+export function internalUnseenSince(
+  tab: "customers" | "properties",
+  baseId: string,
+  others: readonly string[]
+): number {
+  let max = 0;
+  for (const other of others) {
+    const key = tab === "customers" ? matchPairKey(baseId, other) : matchPairKey(other, baseId);
+    for (const kind of ["match", "newMatch"] as const) {
+      max = Math.max(max, state.alertSince[pairAlertSinceKey(kind, key)] ?? 0);
+    }
+  }
+  return max;
 }
 
 /** 본인 소유끼리 확인된 내 매칭 쌍인지 — 한쪽 읽음을 반대쪽에도 적용하는 근거 */

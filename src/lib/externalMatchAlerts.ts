@@ -260,6 +260,21 @@ export function selectExternalUnseenIds(
   return out;
 }
 
+/** 지정한 미확인 공개 ID 들의 가장 최근 발생 시각(읽기 전용) — 시각 기록이 없으면 0 */
+export function externalUnseenSince(
+  state: ExternalAlertState,
+  baseKind: ExternalBaseKind,
+  baseId: string,
+  ids: readonly string[]
+): number {
+  const want = new Set(ids);
+  let max = 0;
+  for (const u of state.unseen) {
+    if (u.baseKind === baseKind && u.baseId === baseId && want.has(u.publicId)) max = Math.max(max, u.since);
+  }
+  return max;
+}
+
 /** 가장 먼저 생긴 미확인 알림 */
 export function firstExternalUnseen(state: ExternalAlertState): ExternalUnseen | null {
   if (state.unseen.length === 0) return null;

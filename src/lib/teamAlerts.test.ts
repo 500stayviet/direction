@@ -15,6 +15,8 @@ import {
   getSeenEvents,
   markMatchSeen,
   selectInternalUnseenIds,
+  internalUnseenSince,
+  isInternalMatchOrderReady,
   setInternalDetailObserved,
   isMatchUnseen,
   countUnseenOwnMatchForCustomer,
@@ -233,6 +235,59 @@ describe("teamAlerts 내부 새 매칭 공통 선택기", () => {
     assert.deepEqual(selectInternalUnseenIds("customers", "c1", "other"), ["p1", "p2", "p3"]);
     setInternalDetailObserved("customers", "c1", "s", []);
     assert.deepEqual(selectInternalUnseenIds("customers", "c1", "s"), ["p1", "p2", "p3"]);
+  });
+
+  it("U6 준비 표식 — 캐시 시드가 참이어도 계정별 첫 실제 동기화 전에는 준비 아님, 이후 유지·계정 전환 시 초기화", () => {
+    // 캐시에 시드 완료 상태가 남은 계정 — 새 세션에서 첫 syncMatchPairs 전
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser("user-u6-ready");
+    syncMatchPairs([], [], { ownSides: new Map(), siteSides: new Map() });
+    assert.equal(isInternalMatchOrderReady("user-u6-ready"), true);
+    // Node 에는 window 가 없어 persist/loadFromStorage 가 건너뛰므로 재진입 전 상태를 저장해 둔다
+    const cachedState = getTeamAlertsSnapshot();
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser("user-u6-ready");
+    applyAlertStateFromRemote(cachedState); // 저장소에 matchSeeded=true 가 남아 있는 상황을 재현
+    assert.equal(getTeamAlertsSnapshot().matchSeeded, true);
+    assert.equal(isInternalMatchOrderReady("user-u6-ready"), false);
+    let notified = 0;
+    const off = subscribeTeamAlerts(() => { notified += 1; });
+    syncMatchPairs([], [], { ownSides: new Map(), siteSides: new Map() });
+    off();
+    assert.ok(notified > 0); // 첫 투영 때 구독자에게 알린다
+    assert.equal(isInternalMatchOrderReady("user-u6-ready"), true);
+    assert.equal(isInternalMatchOrderReady("other"), false);
+    assert.equal(isInternalMatchOrderReady(null), false);
+    ensureTeamAlertsUser("user-u6-ready-b");
+    assert.equal(isInternalMatchOrderReady("user-u6-ready"), false);
+    assert.equal(isInternalMatchOrderReady("user-u6-ready-b"), false);
+  });
+
+  it("U6 발생 시각 — 남은 미확인 중 최근 시각, 읽으면 남은 기준, 시각 없음은 0", () => {
+    // 앞선 테스트의 user-select 상태·시각을 물려받지 않도록 독립 계정으로 격리
+    ensureTeamAlertsUser(null);
+    ensureTeamAlertsUser("user-u6-since");
+    const realNow = Date.now;
+    try {
+      const sides = (k: string, s: MatchEntityKind) => new Map<string, MatchEntityKind>([[matchPairKey("c1", k), s]]);
+      Date.now = () => 1000;
+      syncMatchPairs([matchPairKey("c1", "p1")], [], { ownSides: sides("p1", "customer"), siteSides: new Map() });
+      Date.now = () => 5000;
+      syncMatchPairs(
+        [matchPairKey("c1", "p1"), matchPairKey("c1", "p2")],
+        [],
+        { ownSides: new Map([...sides("p1", "customer"), ...sides("p2", "customer")]), siteSides: new Map() }
+      );
+    } finally {
+      Date.now = realNow;
+    }
+    const ids = selectInternalUnseenIds("customers", "c1", "s");
+    assert.equal(internalUnseenSince("customers", "c1", ids), 5000);
+    assert.equal(internalUnseenSince("customers", "c1", ["p1"]), 1000);
+    markMatchSeen("c1", "p2", "customer", false);
+    assert.equal(internalUnseenSince("customers", "c1", selectInternalUnseenIds("customers", "c1", "s")), 1000);
+    assert.equal(internalUnseenSince("customers", "c1", ["p9"]), 0); // 관측만 된 쌍은 시각 없음
+    assert.equal(internalUnseenSince("properties", "p1", ["c9"]), 0);
   });
 
   it("카드를 열면 해당 쌍만 줄고 다른 건·다른 방향 기록은 그대로다", () => {

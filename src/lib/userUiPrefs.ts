@@ -31,6 +31,19 @@ import {
 } from "@/lib/matchNewMatch";
 import { matchPairKey } from "@/lib/alertMessaging";
 import {
+  MATCH_BANNER_FIELD,
+  UI_PREFS_REV_FIELD,
+  bannerShownHasExtra,
+  externalBannerKey,
+  internalBannerKey,
+  mergeBannerShown,
+  pruneBannerShown,
+  newPrefsRev,
+  readUiPrefsMeta,
+  sanitizeBannerShown,
+  type MatchBannerShown,
+} from "@/lib/matchBannerHistory";
+import {
   applyHideStateFromRemote,
   dropLegacyDemoHideState,
   ensureTeamShareHidesUser,
@@ -235,7 +248,196 @@ const excludeStore = createKeyedPrefsStore<MatchExcludePrefs[string]>(
   sanitizeExcludePrefs
 );
 
+// ─────────────────────────────────────────────
+// 상단 매칭 배너 계정별 표시 기록(U5) — UiPrefs 비교와 분리된 메타데이터.
+// profiles.ui_prefs 안의 matchBanner.shown + revision(metaRev) 으로 저장하고,
+// 모든 쓰기(일반 저장·선점)는 revision 을 새로 갱신하며 이전 revision 을 조건으로 건다.
+// ─────────────────────────────────────────────
+
+const MATCH_BANNER_STORAGE_PREFIX = "realty_match_banner_shown_v1";
+const CLAIM_ATTEMPTS = 4;
+const MAX_CONFLICT_RETRIES = 5;
+let bannerUserId: string | null = null;
+let bannerShown: MatchBannerShown = {};
+const bannerListeners = new Set<() => void>();
+/** 마지막으로 서버와 병합한 revision 을 알고 있는 계정 — 모르면 쓰기 전에 읽어 병합한다 */
+let revKnownFor: string | null = null;
+let knownRev: string | null = null;
+let conflictRetries = 0;
+
+function persistBanner() {
+  if (typeof window === "undefined" || !bannerUserId) return;
+  try {
+    localStorage.setItem(`${MATCH_BANNER_STORAGE_PREFIX}:${bannerUserId}`, JSON.stringify(bannerShown));
+  } catch {
+    /* ignore */
+  }
+}
+
+function ensureBannerUser(uid: string | null) {
+  if (bannerUserId === uid) return;
+  bannerUserId = uid;
+  bannerShown = {};
+  if (!uid || typeof localStorage === "undefined") return;
+  try {
+    const raw = localStorage.getItem(`${MATCH_BANNER_STORAGE_PREFIX}:${uid}`);
+    bannerShown = raw ? sanitizeBannerShown(JSON.parse(raw)) : {};
+  } catch {
+    bannerShown = {};
+  }
+}
+
+/**
+ * 표시 기록 정리에서 보호할 키 — 실제 읽음이 확인된 쌍(알려졌고 미확인이 아니거나 명시적 read)만 정리 대상이다.
+ * 미확인·일시 누락·아직 모르는 쌍은 그대로 보호한다(누락을 읽음으로 간주하지 않는다).
+ */
+function protectedBannerKeys(shown: Readonly<MatchBannerShown>, extra?: string): Set<string> {
+  const unseen = new Set<string>();
+  const read = new Set<string>();
+  const strip = (id: string) => {
+    const at = id.lastIndexOf("@");
+    return internalBannerKey(at > 0 ? id.slice(0, at) : id);
+  };
+  const a = getTeamAlertsSnapshot();
+  for (const id of [
+    ...a.unseenMatchCustomer,
+    ...a.unseenMatchProperty,
+    ...a.unseenNewMatchCustomer,
+    ...a.unseenNewMatchProperty,
+  ]) {
+    const k = strip(id);
+    if (k) unseen.add(k);
+  }
+  for (const id of [...a.knownMatch, ...a.knownNewMatch]) {
+    const k = strip(id);
+    if (k) read.add(k);
+  }
+  const ext = getExternalPrefsSnapshot();
+  for (const u of ext.unseen) {
+    const k = externalBannerKey(u.key);
+    if (k) unseen.add(k);
+  }
+  for (const key of ext.read) {
+    const k = externalBannerKey(key);
+    if (k) read.add(k);
+  }
+  const keys = new Set<string>();
+  for (const k of Object.keys(shown)) {
+    if (unseen.has(k) || !read.has(k)) keys.add(k);
+  }
+  if (extra) keys.add(extra);
+  return keys;
+}
+
+/** 서버/로컬 기록을 합집합으로 반영 — 서버로 되보내지 않고 자르지도 않는다. 바뀌었으면 구독자에게 알린다. */
+function absorbBannerShown(uid: string, incoming: MatchBannerShown): boolean {
+  ensureBannerUser(uid);
+  const merged = mergeBannerShown(bannerShown, incoming);
+  if (Object.keys(merged).length === Object.keys(bannerShown).length && !bannerShownHasExtra(merged, bannerShown)) {
+    return false;
+  }
+  bannerShown = merged;
+  persistBanner();
+  bannerListeners.forEach((fn) => fn());
+  return true;
+}
+
+export function subscribeMatchBanner(fn: () => void): () => void {
+  bannerListeners.add(fn);
+  return () => {
+    bannerListeners.delete(fn);
+  };
+}
+
+export function readMatchBannerShown(uid: string | null): MatchBannerShown {
+  ensureBannerUser(uid);
+  return bannerShown;
+}
+
+export function isMatchBannerShown(uid: string | null, key: string): boolean {
+  return readMatchBannerShown(uid)[key] !== undefined;
+}
+
+/** 기존 로컬 표시 이력을 변환해 반영(재표시 방지). 새로 늘어난 것만 서버 저장을 예약한다. */
+export function seedMatchBannerShown(uid: string, keys: MatchBannerShown) {
+  if (!absorbBannerShown(uid, keys)) return;
+  if (currentUserId() === uid) scheduleUiPrefsPush();
+}
+
+export type MatchBannerClaim = "won" | "lost" | "error";
+const bannerClaims = new Map<string, Promise<MatchBannerClaim>>();
+
+type ConditionalUpdate = {
+  eq(column: string, value: string): ConditionalUpdate;
+  is(column: string, value: null): ConditionalUpdate;
+  select(columns: string): PromiseLike<{ data: unknown[] | null; error: { message?: string } | null }>;
+};
+
+function withRevCondition(q: ConditionalUpdate, rev: string | null): ConditionalUpdate {
+  const col = `ui_prefs->>${UI_PREFS_REV_FIELD}`;
+  return rev === null ? q.is(col, null) : q.eq(col, rev);
+}
+
+/**
+ * 이 계정에서 이 쌍의 배너를 처음 표시할 권리를 서버에 원자적으로 선점한다.
+ * - won: 선점 성공(이 기기가 표시) / lost: 이미 다른 곳에서 표시됨 / error: 확정 못 함(나중에 재시도, 표시하지 않음)
+ * - 같은 계정·키의 동시 호출은 하나의 요청을 공유한다.
+ * - 다른 설정은 서버의 최신 원본 위에 표시 기록만 얹어 쓰므로 덮어쓰지 않는다. 충돌하면 재조회·병합 후 제한 재시도.
+ */
+export function claimMatchBanner(uid: string, key: string): Promise<MatchBannerClaim> {
+  if (!uid || !key || currentUserId() !== uid) return Promise.resolve("error");
+  ensureBannerUser(uid);
+  if (bannerShown[key] !== undefined) return Promise.resolve("lost");
+  const id = `${uid}|${key}`;
+  const hit = bannerClaims.get(id);
+  if (hit) return hit;
+  const p = runBannerClaim(uid, key).finally(() => bannerClaims.delete(id));
+  bannerClaims.set(id, p);
+  return p;
+}
+
+async function runBannerClaim(uid: string, key: string): Promise<MatchBannerClaim> {
+  for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt += 1) {
+    if (currentUserId() !== uid) return "error";
+    try {
+      const supabase = deps.client();
+      const read = await supabase.from("profiles").select("ui_prefs").eq("id", uid).maybeSingle();
+      if (read.error || currentUserId() !== uid) return "error";
+      const raw = read.data?.ui_prefs as unknown;
+      const meta = readUiPrefsMeta(raw);
+      if (meta.shown[key] !== undefined) {
+        absorbBannerShown(uid, meta.shown);
+        return "lost";
+      }
+      ensureBannerUser(uid);
+      const combined = mergeBannerShown(mergeBannerShown(bannerShown, meta.shown), { [key]: Date.now() });
+      const nextShown = pruneBannerShown(combined, protectedBannerKeys(combined, key));
+      const base = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+      const next = {
+        ...base,
+        [UI_PREFS_REV_FIELD]: newPrefsRev(),
+        [MATCH_BANNER_FIELD]: { shown: nextShown },
+      };
+      const base0 = supabase.from("profiles").update({ ui_prefs: next }).eq("id", uid) as unknown as ConditionalUpdate;
+      const res = await withRevCondition(base0, meta.rev).select("id");
+      if (res.error) return "error";
+      if (currentUserId() !== uid) return "error";
+      if (res.data && res.data.length > 0) {
+        absorbBannerShown(uid, nextShown);
+        // 서버에는 우리가 읽은 다른 기기의 설정이 아직 로컬에 병합되지 않았을 수 있다 — 다음 일반 저장 전에 다시 읽어 병합한다
+        revKnownFor = null;
+        return "won";
+      }
+      // 조건 불일치(다른 쓰기가 먼저 반영됨): 최신값 재조회·병합 후 재시도
+    } catch {
+      return "error";
+    }
+  }
+  return "error";
+}
+
 function ensureMatchPrefsUsers(uid: string | null) {
+  ensureBannerUser(uid);
   ensureExternalAlertsUser(uid);
   ensureMatchFiltersUser(uid);
   seenStore.ensureUser(uid);
@@ -633,6 +835,15 @@ export function applyRemoteUiPrefs(raw: unknown): boolean {
   if (pulling || applyingRemote) return false;
   const remote = parseRemoteUiPrefs(raw);
   if (!remote) return false;
+  // 다른 기기의 표시 기록·revision 은 UiPrefs 비교와 무관하게 먼저 반영한다
+  // (메타데이터만 바뀐 응답이 본인 에코로 오인되어 버려지지 않게 한다)
+  const uid = currentUserId();
+  if (uid) {
+    const meta = readUiPrefsMeta(raw);
+    absorbBannerShown(uid, meta.shown);
+    knownRev = meta.rev;
+    revKnownFor = uid;
+  }
   if (isOwnPushEcho(remote)) return false;
 
   const local = currentPrefs();
@@ -707,10 +918,17 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
     canFlush = true;
     lastPullFailedFor = null;
     const remote = parseRemoteUiPrefs(data?.ui_prefs);
+    // 서버의 revision·표시 기록을 반영(합집합). 로컬에만 있는 표시 기록이 있으면 저장 대상이다.
+    const meta = readUiPrefsMeta(data?.ui_prefs);
+    absorbBannerShown(userId, meta.shown);
+    knownRev = meta.rev;
+    revKnownFor = userId;
+    const bannerExtra = bannerShownHasExtra(bannerShown, meta.shown);
     // 이 시점의 로컬 — 읽는 동안 생긴 저장·초기화를 포함한다.
     const local = currentPrefs();
     if (!remote) {
       needPush =
+        bannerExtra ||
         local.hides.customers.length +
           local.hides.properties.length +
           local.hides.schedules.length >
@@ -729,7 +947,7 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
     if (!sameUiPrefs(merged, local)) {
       applyMergedPrefs(merged);
     }
-    needPush = !sameUiPrefs(merged, remote);
+    needPush = !sameUiPrefs(merged, remote) || bannerExtra;
   } catch {
     lastPullFailedFor = userId;
     if (pushDirty || hasPendingExternalBaseline(userId)) scheduleRetry(userId);
@@ -752,6 +970,12 @@ async function pushUiPrefs(): Promise<void> {
     pushDirty = true; // 진행 중인 작업이 끝나면 이어서 저장
     return;
   }
+  // 서버 revision 을 모르면 먼저 읽어 병합한다(조건부 저장의 기준). 읽기 뒤 pull 이 저장을 이어간다.
+  if (revKnownFor !== userId) {
+    pushDirty = true;
+    await pullAndMergeUiPrefs();
+    return;
+  }
   pushing = true;
   pushDirty = false;
   // 메모리 상태가 이 계정 것인지 보장 — 다른 계정 값이 섞여 전송되지 않게 한다.
@@ -760,15 +984,25 @@ async function pushUiPrefs(): Promise<void> {
   ensureMatchPrefsUsers(userId);
   const prefs = currentPrefs();
   lastPushedSnapshot = prefs;
+  const sentRev = newPrefsRev();
+  const sentFromRev = knownRev;
   let ok = false;
+  let conflict = false;
   try {
     const supabase = deps.client();
-    const { error } = await supabase
-      .from("profiles")
-      .update({ ui_prefs: prefs })
-      .eq("id", userId);
+    // 표시 기록·revision 은 UiPrefs 비교와 분리된 메타데이터 — 매번 revision 을 갱신하고 이전 revision 을 조건으로 건다
+    const payload = {
+      ...prefs,
+      [UI_PREFS_REV_FIELD]: sentRev,
+      [MATCH_BANNER_FIELD]: { shown: bannerShown },
+    };
+    const q = supabase.from("profiles").update({ ui_prefs: payload }).eq("id", userId) as unknown as ConditionalUpdate;
+    const { data, error } = await withRevCondition(q, sentFromRev).select("id");
     if (error) {
       if (isMissingUiPrefsColumn(error)) return; // 재시도해도 소용없는 구성 오류
+      lastPushedSnapshot = null;
+    } else if (!data || data.length === 0) {
+      conflict = true; // 다른 쓰기가 먼저 반영됨 — 덮어쓰지 않는다
       lastPushedSnapshot = null;
     } else {
       ok = true;
@@ -779,8 +1013,24 @@ async function pushUiPrefs(): Promise<void> {
     pushing = false;
   }
   if (ok) {
+    knownRev = sentRev;
+    revKnownFor = userId;
+    conflictRetries = 0;
     if (retryUserId === userId) clearRetry();
     flushDirty();
+    return;
+  }
+  if (conflict) {
+    // 최신값을 다시 읽어 병합한 뒤 제한된 횟수만 재시도, 계속 충돌하면 백오프
+    revKnownFor = null;
+    pushDirty = true;
+    conflictRetries += 1;
+    if (conflictRetries > MAX_CONFLICT_RETRIES) {
+      conflictRetries = 0;
+      scheduleRetry(userId);
+      return;
+    }
+    await pullAndMergeUiPrefs();
     return;
   }
   // 일시 오류: 미전송 변경을 유지하고 즉시 반복하지 않고 백오프 후 병합 재시도
@@ -805,6 +1055,12 @@ export function setUiPrefsDepsForTest(
   applyingRemote = false;
   pushDirty = false;
   lastPushedSnapshot = null;
+  revKnownFor = null;
+  knownRev = null;
+  conflictRetries = 0;
+  bannerUserId = null;
+  bannerShown = {};
+  bannerClaims.clear();
   clearRetry();
   deps = next
     ? {

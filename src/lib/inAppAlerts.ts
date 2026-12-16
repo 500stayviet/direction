@@ -14,6 +14,7 @@ import {
 } from "@/lib/alertMessaging";
 import { externalAlertHref, type ExternalAlertState } from "@/lib/externalMatchAlerts";
 import { pairAlertSinceKey, type AlertState } from "@/lib/teamAlerts";
+import { bannerKeyOfAlertId, externalBannerKey, internalBannerKey } from "@/lib/matchBannerHistory";
 
 export type InAppAlertKind = "match" | "newMatch" | "share" | "external" | "chat";
 
@@ -34,6 +35,8 @@ export type InAppAlert = {
   since: number;
   /** 채팅 — 이 카드가 묶은 증가 이벤트 ID(카드를 끝낼 때 이것만 소비한다) */
   eventIds?: string[];
+  /** 매칭(match/newMatch/external) — 계정별 쌍 키. 발생 시각·종류·방향이 달라도 같은 쌍은 같은 키(최초 1회만 표시) */
+  bannerKey?: string;
 };
 
 /** id 는 발생 시각 기반 문자열이라 새로고침 뒤 번호가 다시 시작해도 이전 표시 이력과 겹치지 않는다 */
@@ -111,6 +114,7 @@ export function buildInAppCandidates(input: {
         text: matchDescription(g.side),
         href: deepLinkForMatchPair(parsed.customerId, parsed.propertyId, g.side),
         since: since || now,
+        bannerKey: internalBannerKey(pairKey) ?? undefined,
       });
     }
   }
@@ -140,6 +144,7 @@ export function buildInAppCandidates(input: {
       text: matchDescription(u.baseKind, true),
       href: externalAlertHref(u),
       since: u.since,
+      bannerKey: externalBannerKey(u.key) ?? undefined,
     });
   }
 
@@ -312,6 +317,8 @@ export function recordShown(history: ShownHistory, id: string, now: number): Sho
 export function pruneHistory(history: ShownHistory, present: ReadonlySet<string>, now: number): ShownHistory {
   let next: ShownHistory | null = null;
   for (const [id, at] of Object.entries(history)) {
+    // 매칭 표시 기록은 일시적으로 후보가 비거나 1시간이 지나도 지우지 않는다(상한에서만 오래된 것부터 정리)
+    if (bannerKeyOfAlertId(id)) continue;
     if (!present.has(id) && now - at > HISTORY_GRACE_MS) {
       next ??= { ...history };
       delete next[id];
@@ -322,7 +329,7 @@ export function pruneHistory(history: ShownHistory, present: ReadonlySet<string>
   if (keys.length > HISTORY_MAX) {
     const drop = keys
       .filter((k) => !present.has(k))
-      .sort((a, b) => cur[a] - cur[b])
+      .sort((a, b) => Number(Boolean(bannerKeyOfAlertId(a))) - Number(Boolean(bannerKeyOfAlertId(b))) || cur[a] - cur[b])
       .slice(0, keys.length - HISTORY_MAX);
     if (drop.length > 0) {
       next = { ...cur };

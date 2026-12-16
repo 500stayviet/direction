@@ -50,6 +50,7 @@ import { TeamPropertyGroupCard } from "@/components/TeamPropertyGroupCard";
 import { ListShareFilter } from "@/components/ListShareFilter";
 import { DealTypeFilter } from "@/components/DealTypeFilter";
 import { useDealTypeFilter } from "@/hooks/useDealTypeFilter";
+import { useMatchListOrder } from "@/hooks/useMatchListOrder";
 import { useListShareView } from "@/hooks/useShareTab";
 import { countByDealFilter, filterByDeal, matchesDealFilter } from "@/lib/listDealFilter";
 import { selectPropertyList, planPropertyListReveal } from "@/lib/propertyListView";
@@ -137,9 +138,16 @@ function PropertyListPageInner() {
     () => countByDealFilter(view.filter((p) => matchesListShareView(p, shareView))),
     [view, shareView]
   );
-  const { entries, completed } = useMemo(
+  const { entries: baseEntries, completed } = useMemo(
     () => selectPropertyList(view, shareView, dealFilter, query),
     [view, shareView, dealFilter, query]
+  );
+  // 미확인 새 매칭이 있는 활성 항목 우선(묶음은 가장 최근 미확인 구성원 기준) — 보는 중 순서 고정
+  const entries = useMatchListOrder(
+    "properties",
+    baseEntries,
+    (e) => (e.kind === "group" ? e.items.map((p) => p.id) : [e.property.id]),
+    `${shareView}|${dealFilter}`
   );
   const visibleCount = entries.length + completed.length;
   const scrollShareId = searchParams.get("scrollShare");

@@ -4,6 +4,7 @@ import { deepLinkForMatchPair, deepLinkForShareAlert } from "./alertMessaging.ts
 import { readFileSync } from "node:fs";
 import { emptyExternalState, externalAlertHref, externalNameMap, externalPairKey, type ExternalAlertState } from "./externalMatchAlerts.ts";
 import type { AlertState } from "./teamAlerts.ts";
+import { legacyShownBannerKeys } from "./matchBannerHistory.ts";
 import {
   ALERT_STACK_TOP,
   ALERT_ENTER_INTERVAL_MS,
@@ -341,6 +342,62 @@ describe("표시 이력", () => {
   });
 });
 
+describe("매칭 배너 계정별 쌍 키(U5)", () => {
+  const extItem = { baseKind: "customer" as const, baseId: "c2", publicId: "pub", key: externalPairKey("customer", "c2", "pub"), since: 5 };
+
+  it("종류·방향·발생 시각이 달라도 같은 고객·매물 쌍은 같은 키다", () => {
+    const a = build(team({ unseenMatchCustomer: ["c1::p1"], alertSince: { "match:c1::p1": 10 } }), ext());
+    const b = build(
+      team({ unseenNewMatchProperty: ["c1::p1"], unseenMatchCustomer: ["c1::p1"], alertSince: { "match:c1::p1": 99, "newMatch:c1::p1": 50 } }),
+      ext()
+    );
+    const keys = new Set([...a, ...b].map((x) => x.bannerKey));
+    assert.deepEqual([...keys], ["pair:c1::p1"]);
+    assert.ok(new Set(b.map((x) => x.id)).size === b.length);
+  });
+
+  it("협업은 쌍 키 기준이고 발생 시각이 바뀌어도 같으며 채팅·공유에는 키가 없다", () => {
+    const first = build(team(), ext([extItem]));
+    const again = build(team(), ext([{ ...extItem, since: 777 }]));
+    assert.notEqual(first[0].id, again[0].id);
+    assert.equal(first[0].bannerKey, again[0].bannerKey);
+    assert.equal(first[0].bannerKey, `ext:${extItem.key}`);
+    const others = build(
+      team({ unseenShare: { customers: ["c9"], properties: [], navi: [] } }),
+      ext(),
+      [{ id: "a1", threadId: "t1", added: 1, at: 7 }]
+    );
+    assert.ok(others.length === 2 && others.every((x) => x.bannerKey === undefined));
+  });
+
+  it("기존 로컬 표시 이력(발생 시각 포함 ID)을 쌍 키로 변환하고 채팅·공유는 변환하지 않는다", () => {
+    const keys = legacyShownBannerKeys({
+      "match:customer:c1::p1@10": 100,
+      "newMatch:property:c1::p1@20": 50,
+      [`ext:${extItem.key}@5`]: 70,
+      "chat:t1@x": 1,
+      "share:customers:c9@3": 2,
+      "match:customer:broken@1": 3,
+    });
+    assert.deepEqual(keys, { "pair:c1::p1": 50, [`ext:${extItem.key}`]: 70 });
+  });
+
+  it("매칭 표시 이력은 후보가 비어도 1시간이 지나도 지우지 않는다", () => {
+    const hist = { "match:customer:c1::p1@10": NOW, [`ext:${extItem.key}@5`]: NOW, "chat:t1@x": NOW };
+    const out = pruneHistory(hist, new Set(), NOW + HISTORY_GRACE_MS * 5);
+    assert.deepEqual(Object.keys(out).sort(), ["match:customer:c1::p1@10", `ext:${extItem.key}@5`].sort());
+  });
+
+  it("상한을 넘으면 채팅·공유 이력부터 줄이고 매칭 이력은 마지막에 줄인다", () => {
+    const hist: Record<string, number> = {};
+    for (let i = 0; i < HISTORY_MAX; i++) hist[`match:customer:c${i}::p${i}@1`] = NOW + i;
+    for (let i = 0; i < 5; i++) hist[`chat:t${i}@x`] = NOW + 1_000 + i;
+    const out = pruneHistory(hist, new Set(), NOW + 1);
+    assert.equal(Object.keys(out).length, HISTORY_MAX);
+    assert.ok(!Object.keys(out).some((k) => k.startsWith("chat:")), "채팅 이력이 먼저 정리");
+  });
+});
+
 describe("제스처", () => {
   it("짧은 탭은 이동, 좌우 및 위쪽 쓸기는 닫기, 아래와 짧은 드래그는 이동하지 않음", () => {
     assert.equal(classifyGesture({ dy: 0, dx: 0, elapsedMs: 80 }), "tap");
@@ -441,7 +498,7 @@ describe("실제 순차 입장과 공통 최상단 위치", () => {
     assert.equal(ALERT_STACK_TOP, "calc(env(safe-area-inset-top, 0px) + 8px)");
     assert.match(banner, /data-alert-overlay className="[^"]*fixed inset-x-0[^"]*" style=\{\{ top: ALERT_STACK_TOP \}\}/);
     assert.doesNotMatch(banner, /useHeaderBottom|ResizeObserver|getBoundingClientRect|data-alert-anchor/);
-    assert.match(banner, /const cards = useAlertAdmission\(queue, eligible\)/);
+    assert.match(banner, /const cards = useAlertAdmission\(queue, eligible, claimBanner, dropLost, deferAlert\)/);
     assert.match(banner, /for \(const card of cards\) next = recordShown/);
     assert.match(banner, /paused=\{paused \|\| index !== 0\}/);
     assert.match(banner, /paused=\{!visible\}/);

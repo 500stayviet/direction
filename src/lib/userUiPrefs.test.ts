@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
+  claimMatchBanner,
+  isMatchBannerShown,
+  seedMatchBannerShown,
+  applyRemoteUiPrefs,
   markMatchNewSeen,
   readMatchExcludesFor,
   readMatchSeenFor,
@@ -9,6 +13,7 @@ import {
   ensureMatchFiltersUser,
   getMatchFilter,
   pullAndMergeUiPrefs,
+  readMatchBannerShown,
   saveMatchFilter,
   setUiPrefsDepsForTest,
   mergeAlerts,
@@ -23,6 +28,7 @@ import {
   getExternalAlertsSnapshot,
 } from "./externalMatchAlerts.ts";
 import { ensureTeamAlertsUser, markShareDetailViewed, getTeamAlertsSnapshot, syncMatchPairs, syncShareIds, type AlertState } from "./teamAlerts.ts";
+import { internalBannerKey, mergeBannerShown, pruneBannerShown, sanitizeBannerShown } from "./matchBannerHistory.ts";
 import {
   applyHideStateFromRemote,
   ensureTeamShareHidesUser,
@@ -116,7 +122,8 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
   const tick = (ms = 25) => new Promise((r) => setTimeout(r, ms));
 
   let uid = "u1";
-  let remote: unknown = null;
+  /** 조회 ID(계정)별 원격 ui_prefs — u2 조회에 u1 데이터를 돌려주지 않는다 */
+  const remotes = new Map<string, unknown>();
   let readGate: Deferred | null = null;
   let writeGate: Deferred | null = null;
   let updates: { id: string; prefs: UiPrefs }[] = [];
@@ -126,7 +133,8 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
 
   function setup(user = "u1", remoteValue: unknown = null) {
     uid = user;
-    remote = remoteValue;
+    remotes.clear();
+    remotes.set(user, remoteValue);
     readGate = null;
     writeGate = null;
     updates = [];
@@ -136,24 +144,37 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
     const client = {
       from: () => ({
         select: () => ({
-          eq: () => ({
+          eq: (_col: string, id: string) => ({
             maybeSingle: async () => {
               if (readGate) await readGate.promise;
               reads += 1;
               if (failReads) return { data: null, error: { message: "network down" } };
-              return { data: { ui_prefs: remote }, error: null };
+              return { data: { ui_prefs: remotes.get(id) ?? null }, error: null };
             },
           }),
         }),
-        update: (payload: { ui_prefs: UiPrefs }) => ({
-          eq: async (_col: string, id: string) => {
-            updates.push({ id, prefs: payload.ui_prefs });
-            const gate = writeGate;
-            writeGate = null; // 첫 쓰기만 지연
-            if (gate) await gate.promise;
-            return failWrites ? { error: { message: "network down" } } : { error: null };
-          },
-        }),
+        // 실제 조건부 저장 반영: revision 조건이 맞을 때만 저장하고 갱신된 행 목록을 돌려준다
+        update: (payload: { ui_prefs: UiPrefs }) => {
+          const conds: { col: string; val: string | null }[] = [];
+          const chain = {
+            eq: (col: string, val: string) => (conds.push({ col, val }), chain),
+            is: (col: string, val: null) => (conds.push({ col, val }), chain),
+            select: async () => {
+              const id = conds.find((c) => c.col === "id")!.val as string;
+              updates.push({ id, prefs: payload.ui_prefs });
+              const gate = writeGate;
+              writeGate = null; // 첫 쓰기만 지연
+              if (gate) await gate.promise;
+              if (failWrites) return { data: null, error: { message: "network down" } };
+              const cond = conds.find((c) => c.col === "ui_prefs->>metaRev");
+              const cur = (remotes.get(id) as { metaRev?: string } | null | undefined)?.metaRev ?? null;
+              if (cond && cond.val !== cur) return { data: [], error: null };
+              remotes.set(id, payload.ui_prefs);
+              return { data: [{ id }], error: null };
+            },
+          };
+          return chain;
+        },
       }),
     };
     setUiPrefsDepsForTest({
@@ -213,12 +234,25 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
     updates = []; // 위 저장의 즉시 전송은 제외하고 pull 이후 전송만 본다
     await tick();
     updates = [];
+    // 선행 조건부 저장은 이미 병합했으므로, 첫 pull 이후 다른 기기가 c1 없이 새 필터를 저장한 상황을 실제로 주입한다
+    const cur = remotes.get("u1") as { matchFilters: Record<string, unknown> };
+    remotes.set("u1", {
+      ...cur,
+      metaRev: "other-device",
+      matchFilters: {
+        "property:r1": cur.matchFilters["property:r1"],
+        "property:r2": { filter: { deposit: { min: 9 } }, updatedAt: 20 },
+      },
+    });
     await pullAndMergeUiPrefs();
     await tick();
     assert.ok(updates.length >= 1, "병합본이 서버로 전송된다");
     const sent = updates[updates.length - 1].prefs.matchFilters!;
-    assert.ok(sent["property:r1"] && sent["customer:c1"]);
+    assert.ok(sent["property:r1"] && sent["customer:c1"] && sent["property:r2"], "로컬·기존·새 원격 필터 모두 포함");
     assert.deepEqual(getMatchFilter("property", "r1"), { deposit: { min: 7 } });
+    assert.deepEqual(getMatchFilter("property", "r2"), { deposit: { min: 9 } }, "새 원격 값이 로컬에 반영");
+    const server = (remotes.get("u1") as { matchFilters: Record<string, unknown> }).matchFilters;
+    assert.ok(server["property:r2"] && server["customer:c1"] && server["property:r1"], "서버 병합본 검증");
   });
 
   it("읽는 중 계정이 바뀌면 이전 계정 값을 새 계정에 섞거나 보내지 않는다", async () => {
@@ -228,6 +262,7 @@ describe("userUiPrefs 저장 누락 방지(2-보완)", () => {
     readGate = deferred();
     const pull = pullAndMergeUiPrefs();
     uid = "u2"; // 로그아웃→다른 계정
+    remotes.set("u2", null); // u2 조회에는 u1 데이터가 아닌 u2 자신의 원격 응답
     ensureMatchFiltersUser("u2");
     readGate.resolve();
     await pull;
@@ -463,3 +498,332 @@ describe("외부 협업 알림 설정(ui_prefs)", () => {
     assert.deepEqual(parsed?.externalAlerts, { baselineDone: false, known: [], read: [], unseen: [] });
   });
 });
+
+// ─────────────────────────────────────────────
+// 상단 매칭 배너 계정별 선점(U5) — 전체 단위 테스트에 포함되도록 이 파일에 둔다
+// ─────────────────────────────────────────────
+{
+type Server = Record<string, unknown> | null;
+
+const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+const KEY = internalBannerKey("c1::p1")!;
+
+describe("상단 매칭 배너 계정별 선점(U5)", () => {
+  let uid = "b1";
+  let server: Server = null;
+  let reads = 0;
+  let writes: { id: string; payload: Record<string, unknown> }[] = [];
+  let failReads = false;
+  let failWrites = false;
+  /** 다음 쓰기 직전에 다른 기기가 먼저 저장한 상황을 만든다(한 번만) */
+  let beforeWrite: (() => void) | null = null;
+
+  const rev = () => (server?.metaRev as string | undefined) ?? null;
+  const shownOnServer = () => ((server?.matchBanner as { shown?: Record<string, number> } | undefined)?.shown ?? {});
+
+  function setup(user: string, initial: Server = null) {
+    uid = user;
+    server = initial;
+    reads = 0;
+    writes = [];
+    failReads = false;
+    failWrites = false;
+    beforeWrite = null;
+    const client = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              reads += 1;
+              if (failReads) return { data: null, error: { message: "network down" } };
+              return { data: { ui_prefs: server }, error: null };
+            },
+          }),
+        }),
+        update: (payload: { ui_prefs: Record<string, unknown> }) => {
+          const conds: { col: string; val: string | null }[] = [];
+          const chain = {
+            eq: (col: string, val: string) => (conds.push({ col, val }), chain),
+            is: (col: string, val: null) => (conds.push({ col, val }), chain),
+            select: async () => {
+              await Promise.resolve();
+              const hook = beforeWrite;
+              beforeWrite = null;
+              hook?.();
+              writes.push({ id: conds.find((c) => c.col === "id")!.val as string, payload: payload.ui_prefs });
+              if (failWrites) return { data: null, error: { message: "network down" } };
+              const cond = conds.find((c) => c.col === "ui_prefs->>metaRev");
+              if (cond && cond.val !== rev()) return { data: [], error: null };
+              server = payload.ui_prefs;
+              return { data: [{ id: "x" }], error: null };
+            },
+          };
+          return chain;
+        },
+      }),
+    };
+    setUiPrefsDepsForTest({ client: () => client as never, userId: () => uid, debounceMs: 0, retryBaseMs: 30, retryMaxMs: 120 });
+    for (const fn of [ensureTeamAlertsUser, ensureTeamShareHidesUser, ensureMatchFiltersUser]) {
+      fn(null);
+      fn(user);
+    }
+  }
+
+  afterEach(() => setUiPrefsDepsForTest(null));
+
+  it("최초 1회만 선점하고, 같은 기기 재호출·다른 기기는 이미 표시된 것으로 본다", async () => {
+    setup("b-first", { hides: { customers: ["h1"], properties: [], schedules: [] } });
+    assert.equal(await claimMatchBanner("b-first", KEY), "won");
+    assert.equal(isMatchBannerShown("b-first", KEY), true);
+    assert.ok(shownOnServer()[KEY] !== undefined, "서버에 표시 기록 저장");
+    assert.deepEqual((server?.hides as { customers: string[] }).customers, ["h1"], "다른 설정은 보존");
+    assert.ok(rev(), "revision 갱신");
+    assert.equal(await claimMatchBanner("b-first", KEY), "lost", "같은 기기 재호출");
+    // 다른 기기(로컬 기록 없음): 서버 기록을 읽어 lost
+    setUiPrefsDepsForTest({ client: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { ui_prefs: server }, error: null }) }) }) }) }) as never, userId: () => "b-first" });
+    assert.equal(await claimMatchBanner("b-first", KEY), "lost");
+  });
+
+  it("같은 쌍의 동시 중복 호출은 한 번만 서버에 쓴다", async () => {
+    setup("b-dup");
+    const [a, b] = await Promise.all([claimMatchBanner("b-dup", KEY), claimMatchBanner("b-dup", KEY)]);
+    assert.deepEqual([a, b], ["won", "won"]);
+    assert.equal(writes.length, 1);
+    assert.equal(reads, 1);
+  });
+
+  it("다른 기기가 먼저 같은 쌍을 선점하면 충돌 뒤 재조회해 lost, 표시하지 않는다", async () => {
+    setup("b-race");
+    beforeWrite = () => {
+      server = { metaRev: "other-1", matchBanner: { shown: { [KEY]: 5 } } };
+    };
+    assert.equal(await claimMatchBanner("b-race", KEY), "lost");
+    assert.equal(shownOnServer()[KEY], 5, "다른 기기의 최초 시각 유지");
+    assert.equal(isMatchBannerShown("b-race", KEY), true);
+  });
+
+  it("다른 기기가 다른 설정만 먼저 저장해도 병합해 재시도하고 그 설정을 지우지 않는다", async () => {
+    setup("b-merge", { hides: { customers: ["h1"], properties: [], schedules: [] } });
+    beforeWrite = () => {
+      server = { ...server, hides: { customers: ["h1", "h9"], properties: [], schedules: [] }, metaRev: "other-2" };
+    };
+    assert.equal(await claimMatchBanner("b-merge", KEY), "won");
+    assert.deepEqual((server?.hides as { customers: string[] }).customers, ["h1", "h9"]);
+    assert.ok(shownOnServer()[KEY] !== undefined);
+    assert.equal(writes.length, 2, "충돌 1회 후 성공");
+  });
+
+  it("읽기·쓰기 오류는 error — 표시 기록을 남기지 않고 나중에 다시 선점할 수 있다", async () => {
+    setup("b-err");
+    failReads = true;
+    assert.equal(await claimMatchBanner("b-err", KEY), "error");
+    assert.equal(isMatchBannerShown("b-err", KEY), false);
+    failReads = false;
+    failWrites = true;
+    assert.equal(await claimMatchBanner("b-err", KEY), "error");
+    assert.equal(isMatchBannerShown("b-err", KEY), false);
+    assert.equal(server, null, "서버 기록 없음");
+    failWrites = false;
+    assert.equal(await claimMatchBanner("b-err", KEY), "won");
+  });
+
+  it("계속 충돌하면 제한된 횟수만 시도하고 error", async () => {
+    setup("b-limit");
+    const origRev = () => `other-${writes.length}`;
+    // 매 쓰기 직전마다 다른 기기가 먼저 저장하는 상황
+    let guard = 0;
+    const storm = () => {
+      guard += 1;
+      server = { metaRev: origRev() };
+      beforeWrite = storm;
+    };
+    beforeWrite = storm;
+    assert.equal(await claimMatchBanner("b-limit", KEY), "error");
+    assert.ok(guard <= 4 && writes.length <= 4, `writes=${writes.length}`);
+    assert.equal(isMatchBannerShown("b-limit", KEY), false);
+  });
+
+  it("계정이 바뀌면 다른 계정 기록을 만들지 않고 error", async () => {
+    setup("b-u1");
+    assert.equal(await claimMatchBanner("b-other", KEY), "error", "현재 계정과 다른 호출");
+    const p = claimMatchBanner("b-u1", KEY);
+    uid = "b-u2";
+    assert.equal(await p, "error");
+    assert.equal(writes.length, 0);
+    assert.equal(isMatchBannerShown("b-u2", KEY), false);
+  });
+
+  it("일반 설정 저장은 서버의 표시 기록을 지우지 않고 revision 을 갱신한다", async () => {
+    setup("b-gen", { metaRev: "r0", matchBanner: { shown: { [KEY]: 7 } } });
+    saveMatchFilter("customer", "g1", { deposit: { min: 1 } });
+    await tick();
+    const last = writes[writes.length - 1].payload;
+    assert.deepEqual((last.matchBanner as { shown: Record<string, number> }).shown[KEY], 7);
+    assert.ok(last.metaRev && last.metaRev !== "r0");
+    assert.ok((last.matchFilters as Record<string, unknown>)["customer:g1"]);
+    assert.equal(isMatchBannerShown("b-gen", KEY), true);
+  });
+
+  it("일반 저장이 다른 기기의 선점과 충돌하면 읽어 병합해 재시도하고 둘 다 보존한다", async () => {
+    setup("b-conf", { hides: { customers: ["h2"], properties: [], schedules: [] } });
+    beforeWrite = () => {
+      server = {
+        ...server,
+        hides: { customers: ["h2", "h3"], properties: [], schedules: [] },
+        metaRev: "other-3",
+        matchBanner: { shown: { [KEY]: 9 } },
+      };
+    };
+    saveMatchFilter("customer", "c9", { deposit: { max: 4 } });
+    await tick(120);
+    assert.ok(writes.length >= 2, "충돌 뒤 재전송");
+    assert.deepEqual((server?.hides as { customers: string[] }).customers, ["h2", "h3"]);
+    assert.equal(shownOnServer()[KEY], 9, "다른 기기의 표시 기록 보존");
+    assert.ok((server?.matchFilters as Record<string, unknown>)["customer:c9"], "일반 저장 반영");
+    assert.equal(isMatchBannerShown("b-conf", KEY), true);
+  });
+
+  it("선점 직후 일반 저장은 서버를 다시 읽어 병합한 뒤 보낸다(다른 기기 설정 덮어쓰기 방지)", async () => {
+    setup("b-after", { hides: { customers: ["a"], properties: [], schedules: [] } });
+    assert.equal(await claimMatchBanner("b-after", KEY), "won");
+    server = { ...server, hides: { customers: ["a", "z"], properties: [], schedules: [] }, metaRev: "other-4" };
+    saveMatchFilter("customer", "after1", { deposit: { min: 2 } });
+    await tick(120);
+    assert.deepEqual((server?.hides as { customers: string[] }).customers, ["a", "z"]);
+    assert.ok(shownOnServer()[KEY] !== undefined);
+  });
+
+  it("기존 로컬 표시 이력 변환분은 즉시 표시됨으로 보고 서버에 저장한다", async () => {
+    setup("b-seed");
+    seedMatchBannerShown("b-seed", { [KEY]: 3 });
+    assert.equal(isMatchBannerShown("b-seed", KEY), true);
+    assert.equal(await claimMatchBanner("b-seed", KEY), "lost");
+    await tick(100);
+    assert.equal(shownOnServer()[KEY], 3);
+    // 이미 있는 값을 다시 시드해도 저장 루프가 생기지 않는다
+    const n = writes.length;
+    seedMatchBannerShown("b-seed", { [KEY]: 3 });
+    await tick(80);
+    assert.equal(writes.length, n);
+  });
+
+  it("pull 은 서버 표시 기록을 합쳐 반영하고 로컬에만 있는 기록은 저장 대상으로 남긴다", async () => {
+    setup("b-pull", { metaRev: "r1", matchBanner: { shown: { [internalBannerKey("c2::p2")!]: 4 } } });
+    seedMatchBannerShown("b-pull", { [KEY]: 6 });
+    await tick(80);
+    await pullAndMergeUiPrefs();
+    await tick(40);
+    assert.equal(isMatchBannerShown("b-pull", internalBannerKey("c2::p2")!), true);
+    assert.equal(shownOnServer()[KEY], 6);
+    assert.equal(shownOnServer()[internalBannerKey("c2::p2")!], 4);
+  });
+
+  it("501번째 표시: 확인 완료 기록만 오래된 것부터 정리하고 미확인·일시 누락 쌍은 보호한다", () => {
+    const shown: Record<string, number> = {};
+    for (let i = 1; i <= 501; i += 1) shown[internalBannerKey(`c${i}::p${i}`)!] = i;
+    const first = internalBannerKey("c1::p1")!;
+    const second = internalBannerKey("c2::p2")!;
+    const plain = pruneBannerShown(shown);
+    assert.equal(Object.keys(plain).length, 500);
+    assert.equal(plain[first], undefined, "보호 대상이 없으면 가장 오래된 확인 완료 기록을 정리");
+    const guarded = pruneBannerShown(shown, new Set([first]));
+    assert.equal(guarded[first], 1, "미확인 첫 쌍은 유지");
+    assert.equal(guarded[second], undefined, "다음으로 오래된 확인 완료 기록을 정리");
+    assert.equal(Object.keys(guarded).length, 500);
+    // 파싱·병합은 유효 ID 를 임의로 지우지 않는다
+    assert.equal(Object.keys(sanitizeBannerShown(shown)).length, 501);
+    assert.equal(Object.keys(mergeBannerShown(shown, {})).length, 501);
+    // 보호 대상이 상한을 넘어도 지우지 않는다
+    const all = new Set(Object.keys(shown));
+    assert.equal(Object.keys(pruneBannerShown(shown, all)).length, 501);
+  });
+
+  it("501건 서버 기록에 새 쌍을 선점: 실제 읽은 쌍만 정리하고, 읽음 확인 없는 쌍은 상한을 넘어도 보존", async () => {
+    const initial: Record<string, number> = {};
+    const pairs: string[] = [];
+    for (let i = 1; i <= 500; i += 1) {
+      initial[internalBannerKey(`c${i}::p${i}`)!] = i;
+      pairs.push(`c${i}::p${i}`);
+    }
+    setup("b-501", { metaRev: "r0", matchBanner: { shown: initial } });
+    // 읽은 fixture: 500쌍 모두 known 이고 미확인이 아니다(최초 기준 확인)
+    syncMatchPairs(pairs, [], { ownSides: new Map(), siteSides: new Map(), ownMutual: new Set() });
+    const snap = getTeamAlertsSnapshot();
+    assert.equal(snap.knownMatch.length, 500);
+    assert.equal(snap.unseenMatchCustomer.length + snap.unseenMatchProperty.length, 0);
+    assert.equal(await claimMatchBanner("b-501", KEY), "lost", "이미 기록된 쌍");
+    const fresh = internalBannerKey("c999::p999")!;
+    assert.equal(await claimMatchBanner("b-501", fresh), "won");
+    const onServer = shownOnServer();
+    assert.equal(Object.keys(onServer).length, 500);
+    assert.ok(onServer[fresh] !== undefined);
+    assert.equal(onServer[KEY], undefined, "가장 오래된 읽음 확인 기록만 정리");
+  });
+
+  it("읽음 확인이 없는(아직 모르는) 쌍은 501건이어도 선점 저장에서 지우지 않는다", async () => {
+    const initial: Record<string, number> = {};
+    for (let i = 1; i <= 500; i += 1) initial[internalBannerKey(`c${i}::p${i}`)!] = i;
+    setup("b-501-unknown", { metaRev: "r0", matchBanner: { shown: initial } });
+    const fresh = internalBannerKey("c999::p999")!;
+    assert.equal(await claimMatchBanner("b-501-unknown", fresh), "won");
+    const onServer = shownOnServer();
+    assert.equal(Object.keys(onServer).length, 501, "known 정보가 없으므로 어느 것도 읽음으로 간주하지 않는다");
+    assert.ok(onServer[KEY] !== undefined);
+  });
+
+  it("비어 있는 로컬에서 미확인 501쌍·표시 기록 501건 원격을 읽어도 자르지 않고 재저장 루프도 없다", async () => {
+    const shown: Record<string, number> = {};
+    const pairs: string[] = [];
+    for (let i = 1; i <= 501; i += 1) {
+      shown[internalBannerKey(`c${i}::p${i}`)!] = i;
+      pairs.push(`c${i}::p${i}`);
+    }
+    const alerts = {
+      ...getTeamAlertsSnapshot(),
+      matchSeeded: true,
+      knownMatch: [...pairs].sort(),
+      unseenMatchCustomer: [...pairs].sort(),
+    };
+    setup("b-pull501", { metaRev: "r0", alerts, matchBanner: { shown } });
+    await pullAndMergeUiPrefs();
+    await tick(80);
+    assert.equal(Object.keys(readMatchBannerShown("b-pull501")).length, 501, "수신·병합 단계에서 절단하지 않는다");
+    assert.ok(isMatchBannerShown("b-pull501", KEY), "미확인 첫 쌍 유지");
+    assert.equal(Object.keys(shownOnServer()).length, 501);
+    const n = writes.length;
+    await tick(120);
+    assert.equal(writes.length, n, "재저장 루프 없음");
+    // 새 쌍 선점 후에도 미확인 501쌍은 서버에서 사라지지 않는다
+    const fresh = internalBannerKey("c999::p999")!;
+    assert.equal(await claimMatchBanner("b-pull501", fresh), "won");
+    const onServer = shownOnServer();
+    assert.equal(Object.keys(onServer).length, 502);
+    assert.ok(onServer[KEY] !== undefined);
+  });
+
+  it("다른 계정의 표시 기록·알림은 현재 계정의 보호 대상이 되지 않는다", async () => {
+    const other: Record<string, number> = {};
+    for (let i = 1; i <= 500; i += 1) other[internalBannerKey(`o${i}::q${i}`)!] = i;
+    setup("b-own-a", { metaRev: "r0", matchBanner: { shown: other } });
+    const pairs = Array.from({ length: 500 }, (_, i) => `o${i + 1}::q${i + 1}`);
+    syncMatchPairs(pairs, [], { ownSides: new Map(), siteSides: new Map(), ownMutual: new Set() });
+    // 계정 전환: 새 계정은 자기 서버 기록(비어 있음)만 본다
+    setup("b-own-b", { metaRev: "r1" });
+    const k = internalBannerKey("c1::p1")!;
+    assert.equal(await claimMatchBanner("b-own-b", k), "won");
+    assert.deepEqual(Object.keys(shownOnServer()), [k], "다른 계정 기록이 섞이지 않는다");
+  });
+
+  it("표시 기록 메타데이터만 바뀐 다른 기기 응답은 본인 push 에코로 버리지 않는다", async () => {
+    setup("b-echo");
+    saveMatchFilter("customer", "e1", { deposit: { min: 1 } });
+    await tick(80);
+    const last = writes[writes.length - 1].payload;
+    const other = internalBannerKey("c77::p77")!;
+    // 본인이 보낸 값과 설정은 같고 표시 기록·revision 만 다른 기기에서 바뀐 응답
+    const applied = applyRemoteUiPrefs({ ...last, metaRev: "other-echo", matchBanner: { shown: { [other]: 8 } } });
+    assert.equal(applied, false, "일반 설정은 변하지 않음");
+    assert.equal(isMatchBannerShown("b-echo", other), true, "다른 기기의 표시 기록 반영");
+  });
+});
+}

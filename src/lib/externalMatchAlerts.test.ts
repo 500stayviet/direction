@@ -9,6 +9,7 @@ import {
   externalBannerHref,
   externalPairKey,
   externalUnseenFor,
+  externalUnseenSince,
   getExternalAlertsSnapshot,
   markExternalBaseSeen,
   markExternalServerReady,
@@ -377,6 +378,30 @@ describe("상세 관측 + 전역 미확인 공통 선택기", () => {
     setExternalDetailObserved("u1", "customer", "c1", "s", ["nm_p_b"], 4);
     ensureExternalAlertsUser("u2");
     assert.deepEqual(observed("u2"), []);
+    ensureExternalAlertsUser(null);
+  });
+});
+
+describe("U6 외부 미확인 발생 시각", () => {
+  it("남은 미확인 중 최근 since, 읽으면 남은 기준, 후보·관측만 있으면 0", () => {
+    ensureExternalAlertsUser(null);
+    ensureExternalAlertsUser("u6");
+    markExternalServerReady("u6");
+    applyExternalSnapshot("u6", [P("customer", "c1", "nm_p_a")], none, 100);
+    applyExternalSnapshot("u6", [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_b")], none, 200);
+    applyExternalSnapshot(
+      "u6",
+      [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_b"), P("customer", "c1", "nm_p_c")],
+      none,
+      300
+    );
+    const view = () => getExternalAlertsSnapshot("u6");
+    const ids = () => selectExternalCardUnseenIds("u6", "customer", "c1", []);
+    assert.equal(externalUnseenSince(view(), "customer", "c1", ids()), 300);
+    markExternalPairSeenNow("u6", "customer", "c1", "nm_p_c");
+    assert.equal(externalUnseenSince(view(), "customer", "c1", ids()), 200);
+    assert.equal(externalUnseenSince(view(), "customer", "c1", ["nm_p_x"]), 0); // 관측만 — 시각 없음
+    assert.equal(externalUnseenSince(view(), "property", "c1", ["nm_p_b"]), 0); // 다른 방향
     ensureExternalAlertsUser(null);
   });
 });
