@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>다가오는 일정 · 다가오는 일정 · 날짜 위치 비교</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e5ebf3;font:14px "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#15253c;letter-spacing:-.4px}
+button,input{font:inherit;letter-spacing:inherit;background:none;border:0;color:inherit;padding:0}button{cursor:pointer;text-align:left}button:hover{filter:brightness(.95)}h1,h2,p{margin:0}svg{width:18px;height:18px;flex:none}
+main{width:fit-content;margin:auto;display:flex;gap:20px;padding:20px;align-items:flex-start}section{width:390px;min-width:0}h2{font-size:15px;margin:0 0 12px 3px;color:#435975}h1{font-size:20px;letter-spacing:-.9px}
+.screen{background:#f2f6fb;border-radius:20px;overflow:hidden;box-shadow:0 4px 15px #263c5910}
+.flex,header,.line,.day,.date,.week,.bar,.row,.tag,.icon,.search,.foot,.links,.route,.more{display:flex;align-items:center}
+.pop{background:white;max-height:min(790px,92dvh);display:flex;flex-direction:column}
+header{padding:18px 16px 13px;gap:9px;background:white}header b{color:#126ddd;font-size:13px}.icon{width:32px;height:32px;justify-content:center;border-radius:50%;background:#f1f4f8;color:#53647b;flex:none;margin-left:auto}
+.popbody{overflow:auto;scrollbar-width:thin;padding:0 14px 7px}.pop .day{border-radius:9px;background:#f1f4f8;height:35px;margin:7px 0 3px;padding:0 11px;gap:8px}
+.day strong{font-size:14px}.day small{font-size:12px;font-weight:600;color:#607189}.day b,.date b{margin-left:auto;font-size:12px;font-weight:700;color:#62748a}
+.pop .d0 .day{background:#e8f2ff;color:#185fbf}.d0 .day b,.d0 .day small{color:#2366bd}
+.line{width:100%;min-height:39px;gap:9px;padding:8px 6px}.line+.line{border-top:1px solid #f0f3f8}
+time{font:700 14px/20px Arial;letter-spacing:0;color:#243b56;flex:none;font-variant-numeric:tabular-nums;min-width:39px}
+.tag{background:var(--bg);color:var(--fg);justify-content:center;font-size:12px;font-weight:700;border-radius:5px;min-width:40px;height:22px;flex:none;padding:0 7px}
+.방문{--fg:#175cc5;--bg:#eaf3ff}.계약{--fg:#7241c5;--bg:#f3edff}.잔금{--fg:#b34b08;--bg:#fff0de}.입주{--fg:#06775f;--bg:#dcf8ef}.임장{--fg:#126987;--bg:#def4fc}.업무{--fg:#556880;--bg:#eef2f6}
+.name{font-size:14px;font-weight:700;line-height:20px;word-break:keep-all;overflow-wrap:anywhere}.line svg{margin-left:auto;color:#9aabbd;width:15px}
+.more{margin:auto;min-height:36px;gap:5px;color:#2666b9;font-weight:700;font-size:12px;justify-content:center;width:100%}.more svg{width:14px}
+.foot{padding:12px 14px 14px;gap:8px;border-top:1px solid #edf1f6}
+.foot button{flex:1;height:45px;font-weight:700;background:#f0f3f7;text-align:center;border-radius:12px}.foot .primary{background:#3182f6;color:white}
+#week header{padding-bottom:11px}.add{margin-left:auto;background:#2680f5;color:#fff;border-radius:10px;font-size:13px;font-weight:700;padding:9px 12px}
+.search{background:#f3f6fa;height:38px;border-radius:10px;gap:7px;padding:0 10px;color:#7a8aa0}.search input{min-width:0;flex:1;color:#263e56;font-size:13px}
+nav{background:white;padding:0 14px 12px;border-bottom:1px solid #e3eaf3}.bar{justify-content:space-between;padding:14px 2px 9px;font-weight:700;font-size:14px}.bar span{font-weight:600;color:#667990;font-size:12px}
+.week{justify-content:space-between;gap:3px}.week button{min-width:0;flex:1;display:grid;justify-items:center;padding:6px 0 5px;border-radius:12px;gap:3px;color:#516278;font-weight:700;font-size:11px}
+.week strong{font-size:16px}.week small{font-size:10px;font-weight:600;line-height:14px;color:#74859c}.week .sat{color:#276cd1}.week .sun{color:#c34340}.week .on,.week .on small{color:#fff;background:#2378ee}
+#days{padding:0 12px 12px}.date{padding:15px 3px 8px;gap:7px;font-size:15px;font-weight:800}.date em{font-style:normal;color:#1e66cf;background:#e3efff;border-radius:6px;padding:3px 7px;font-size:11px}
+.panel{border-radius:13px;background:white;padding:0 12px;box-shadow:0 1px 2px #1936580a}.row{gap:8px;align-items:flex-start;padding:11px 0}.row+.row,.panel>.more{border-top:1px solid #edf1f6}
+.row time{width:45px;padding-top:1px}.row time small{display:block;font-size:11px;font-weight:500;color:#657890}
+.desc{flex:1;min-width:0}.desc .flex{gap:6px;width:100%}.sub{margin-top:4px;font-size:12px;color:#53687f;line-height:17px;word-break:keep-all;overflow-wrap:anywhere}.co{color:#077361;font-size:12px;font-weight:600;margin-top:4px}
+.call{width:36px;height:36px;align-self:center;color:#088362;border:1px solid #c7e8dd;background:#f0fbf7;border-radius:11px}
+.route{color:#226acf;font-size:12px;font-weight:700;gap:3px;margin-top:4px}.route svg{width:14px;height:14px}ol{font-size:12px;padding-left:17px;color:#526780;line-height:21px;margin:5px 0 0}
+.empty{display:flex;align-items:center;justify-content:space-between;font-size:13px;padding:13px 4px 7px;gap:5px;color:#53657b}.empty span{color:#798ba1;font-size:12px}.links{flex-direction:column;align-items:stretch;background:white;border-radius:12px;margin-top:12px}.links button{display:flex;align-items:center;justify-content:space-between;padding:12px;color:#53657b;font-size:13px;font-weight:700}.links button+button{border-top:1px solid #edf1f6}
+dialog{border:0;border-radius:18px;width:min(330px,94vw);color:#173752;padding:17px}dialog::backdrop{background:#23375066}dialog .icon{float:right}dialog p{margin:10px 0}dialog .sub{font-size:14px}
+[hidden]{display:none!important}@media(max-width:839px){main{flex-direction:column;padding:10px 0;width:min(100%,390px)}section{width:100%}h2{margin-left:12px}.screen{border-radius:16px}}
+@media(max-width:355px){.popbody{padding-inline:9px}.line{gap:6px}.name{font-size:13px}#days{padding-inline:7px}.panel{padding:0 9px}.row{gap:5px}.row time{width:39px}.week{gap:1px}.foot{padding-inline:9px}}
+
+.d0{--daybg:#ffead9;--dayink:#b3440a}.d1{--daybg:#edf6ff;--dayink:#2466ad}.d2,.d5,.d6{--daybg:#edf0f4;--dayink:#506078}.d3{--daybg:#edf6ff;--dayink:#2466ad}.d4{--daybg:#fff0f1;--dayink:#bc414c}
+.pop .day,.pop .d0 .day,.rail{background:var(--daybg);color:var(--dayink)}
+.pop .day small,.pop .day b{color:var(--dayink)}
+.pop .day strong{font-size:15px}.pop .day{height:37px}
+#week{background:#e6f3fd}#week header{padding:14px 14px 10px}nav{padding:0 12px 0;background:transparent;border:0}
+.search{margin-top:9px;background:white;height:39px}.bar{padding:10px 2px 8px;font-size:13px}
+#days{padding:0 11px 12px;display:grid;gap:6px}.block{display:flex;background:white;border-radius:11px;overflow:hidden;min-width:0}
+.rail{width:49px;flex:none;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;padding:7px 0;font-size:11px;font-weight:700}
+.rail strong{font:800 21px/22px Arial}.panel{min-width:0;flex:1;padding:0 8px;border-radius:0;box-shadow:none}
+.row{gap:6px;padding:8px 0;align-items:center;min-height:48px}.row time{width:39px;min-width:39px;align-self:flex-start;font-size:13px}.row time small{font-size:11px;line-height:15px}
+.desc .flex{gap:5px}.desc .tag{height:19px;min-width:32px;padding:0 5px;font-size:11px}.desc .name{font-size:13px}
+.desc .sub,.co,.route{font-size:11.5px;line-height:16px;margin-top:2px}.call{width:32px;height:32px;border-radius:10px}.call svg{width:16px}
+.empty{padding:0 4px;min-height:51px}.panel>.more{min-height:32px}.links{margin-top:2px}.links button{padding:10px 13px}
+@media(max-width:360px){#days{padding-inline:7px}.rail{width:43px}.row{gap:4px}.panel{padding:0 6px}.desc .name{font-size:12.5px}.desc .tag{min-width:29px;padding-inline:4px}}
+main{flex-wrap:wrap;max-width:840px;width:100%}#long{margin:auto}#verticalDays{padding:3px 13px 14px;display:flex;flex-direction:column;gap:8px}
+#verticalDays .block{flex:none;border:1px solid #e4ebf2;min-height:58px;border-radius:11px}
+#verticalDays .panel{padding:0 9px;display:flex;flex-direction:column;justify-content:center}
+#verticalDays .line{padding:9px 0;min-height:45px;gap:7px}
+#verticalDays .line svg{width:14px;flex:none}
+#verticalDays .line .name{font-size:13.5px}
+#verticalDays .tag{min-width:36px;padding:0 6px}
+#verticalDays .rail{width:51px}
+#verticalDays .rail strong{font-size:22px}
+#verticalDays .more{min-height:35px}
+#vertical h2{color:#1259af}
+@media(max-width:839px){main{flex-wrap:nowrap;max-width:390px}#vertical{order:-1}}
+@media(max-width:360px){#verticalDays{padding-inline:9px}#verticalDays .rail{width:43px}#verticalDays .line{gap:5px}#verticalDays .panel{padding-inline:6px}#verticalDays .line .name{font-size:12.5px}#verticalDays .tag{min-width:31px;padding-inline:4px}}
+</style>
+<main>
+<section id="short"><h2>A　기존 시안 · 날짜 가로 배치</h2><div class="screen pop">
+<header><h1>다가오는 일정</h1><b>3일간 12건</b><button class="icon" data-go aria-label="닫기"></button></header>
+<div class="popbody"></div><div class="foot"><button data-go>오늘 하루 안 보기</button><button class="primary" data-go>전체 일정 보기</button></div>
+</div></section>
+<section id="vertical"><h2>B　변경 시안 · 왼쪽 날짜 칸</h2><div class="screen pop">
+<header><h1>다가오는 일정</h1><b>3일간 12건</b><button class="icon" data-go aria-label="닫기"></button></header>
+<div class="popbody" id="verticalDays"></div><div class="foot"><button data-go>오늘 하루 안 보기</button><button class="primary" data-go>전체 일정 보기</button></div>
+</div></section>
+<section id="long"><h2>02　일정 페이지 · 날짜별 목록</h2><div class="screen" id="week">
+<header><h1>일정</h1><button class="add" data-note="일정 등록">＋ 일정 등록</button></header>
+<nav><label class="search"><input placeholder="일정명 · 고객 · 장소 검색"></label><div class="bar">2026년 12월<span>7일간 15건</span></div></nav>
+<div id="days"></div></div></section></main>
+<dialog><button class="icon" aria-label="닫기"></button><div></div></dialog>
+<script>
+const $=s=>document.querySelector(s),svg=p=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+p+'</svg>';
+const right=svg('<path d="m9 6 6 6-6 6"/>'),down=svg('<path d="m6 9 6 6 6-6"/>'),cross=svg('<path d="m6 6 12 12M6 18 18 6"/>'),phone=svg('<path fill="currentColor" stroke="none" d="M5 2h3l2 6-3 2c1 3 4 6 7 7l2-3 6 2v3c0 2-2 3-4 3C10 21 3 14 2 6 2 2 2 2 5 2Z"/>');
+$('.search').insertAdjacentHTML('afterbegin',svg('<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>'));document.querySelectorAll('.icon').forEach(b=>b.innerHTML=cross)
+const days=['수','목','금','토','일','월','화'],labels=['오늘','내일','모레'];
+const stops=['천호동 902-1 미래테스트빌 101호','성내동 952-4 401호','성내동 902-5 501호','천호동 902-6 미래테스트빌 106호'];
+const a='천호동 902-2 미래테스트빌 102호',n='미래02 전세 1억',m='미래01 월세 기본';
+const data=[
+[['09:00','방문',m,'12:30',stops[0],'','2101',stops],['13:00','계약',n,'13:45',a,'한결부동산','2102'],['14:00','잔금',n,'14:45',a,'행복부동산','2102'],['15:00','입주',n,'15:30',a,'','2102'],['16:00','방문',m,'',stops[0],'','2101'],['17:00','임장','천호동 902-5','17:45','미래테스트빌 105호'],['18:00','업무','매물 사진 정리'],['18:00','업무','광고 문구 검토'],['18:30','업무','내일 일정 확인']],
+[['10:00','방문','행복03 전세 2억','11:00','성내동 952-4 401호','','2203'],['15:30','입주','미래04 월세','16:00','암사동 315 해든빌 302호','','2104']],
+[['11:00','계약','한결05 매매 6억','12:00','길동 247 한빛아파트 101동 702호','미래부동산','2305']],
+[],[],[['10:30','임장','둔촌동 98-2','11:30','한울빌 203호'],['16:00','업무','계약 서류 확인']],[['14:00','잔금','행복06 전세 3억','14:30','명일동 231 은하아파트 201동 803호','','2206']]];
+let expanded=[false,false,false],chosen=0;
+const tag=x=>'<span class="tag '+x[1]+'">'+x[1]+'</span>',name=x=>'<span class="name">'+x[2]+'</span>';
+const line=(x,id)=>'<button class="line" data-id="'+id+'"><time>'+x[0]+'</time>'+tag(x)+name(x)+right+'</button>';
+const sub=t=>t?'<div class="sub">'+t+'</div>':'';
+const route=x=>'<ol>'+x[7].map(t=>'<li>'+t+'</li>').join('')+'</ol>';
+function row(x,id){return '<div class="row"><time>'+x[0]+(x[3]?'<small>~ '+x[3]+'</small>':'')+'</time><div class="desc"><button class="flex" data-id="'+id+'">'+tag(x)+name(x)+'</button>'+(x[7]?'':sub(x[4]))+(x[7]?'<button class="route" aria-expanded="false">천호동 902-1 외 3곳 '+down+'</button><div hidden>'+route(x)+'</div>':'')+(x[5]?'<div class="co">공동중개 · '+x[5]+'</div>':'')+'</div>'+(x[6]?'<button class="icon call" aria-label="전화번호 확인" data-id="'+id+'">'+phone+'</button>':'')+'</div>'}
+function render(mode){
+const q=mode===1?$('input').value.trim():'',pop=mode!==1;
+const el=mode===2?$('#verticalDays'):pop?$('.popbody'):$('#days');
+el.innerHTML=data.slice(0,pop?3:7).map((arr,i)=>{
+const matches=arr.map((x,j)=>[x,i+'-'+j]).filter(([x])=>x.join(' ').includes(q));
+const dt='12월 '+(16+i)+'일 ('+days[i]+')',count=matches.length;
+const head=mode===0?'<div class="day"><strong>'+labels[i]+'</strong><small>'+dt+'</small><b>'+count+'건</b></div>':'<div class="rail"><strong>'+(16+i)+'</strong>'+(labels[i]||days[i]+'요일')+'</div>';
+const limit=q||expanded[mode]?count:3;
+const more=count>3&&!q?'<button class="more" data-mode="'+mode+'">'+(expanded[mode]?'접기':labels[i]+' 일정 '+(count-3)+'건 더 보기')+down+'</button>':'';
+const lines=count?matches.slice(0,limit).map(([x,id])=>(pop?line:row)(x,id)).join('')+more:'<div class="empty"><span>'+(q?'검색 결과 없음':'일정 없음')+'</span></div>';
+return '<div class="d'+i+(mode===0?'':' block')+'" id="'+(mode===2?'side':pop?'pop':'day')+i+'">'+head+'<div class="'+(mode===0?'':'panel')+'">'+lines+'</div></div>';
+}).join('')+(pop?'':'<div class="links">'+['7일 이후 일정','지난 미완료 일정','완료 일정'].map(t=>'<button data-note="'+t+'">'+t+right+'</button>').join('')+'</div>')
+}
+function note(content){$('dialog div').innerHTML=content;$('dialog').showModal()}
+document.addEventListener('click',e=>{
+const b=e.target.closest('button');if(!b)return;
+if(b.closest('dialog'))return $('dialog').close();
+if(b.hasAttribute('data-go'))return $('#long').scrollIntoView({behavior:'smooth'});
+if(b.dataset.note)return note('<b>'+b.dataset.note+'</b>'+sub('시안에서는 화면 구성만 확인할 수 있습니다.'));
+if(b.dataset.mode){const i=+b.dataset.mode;expanded[i]=!expanded[i];render(i)}
+if(b.classList.contains('route')){b.nextElementSibling.hidden=!b.nextElementSibling.hidden;b.setAttribute('aria-expanded',!b.nextElementSibling.hidden)}
+if(b.dataset.id){const [i,j]=b.dataset.id.split('-').map(Number),x=data[i][j];note('<b>12월 '+(16+i)+'일 · '+x[0]+(x[3]?' ~ '+x[3]:'')+'</b><p>'+x[1]+' · '+x[2]+'</p>'+(x[7]?route(x):sub(x[4]))+sub(x[5]?'공동중개 · '+x[5]:'')+sub(x[6]?'010-0000-'+x[6]:''))}
+});$('input').oninput=()=>render(1);render(0);render(1);render(2)
+</script></html>

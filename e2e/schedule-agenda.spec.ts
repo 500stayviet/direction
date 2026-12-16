@@ -11,7 +11,9 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
   await prepareAppPage(page);
   await page.goto("/navi");
   await expect(page.locator("[data-agenda-date]")).toHaveCount(7);
-  await expect(page.getByText("일정 없음",{exact:true})).toHaveCount(7);
+  // 빈 날은 '일정 없음' 대신 전폭 일정 추가 버튼을 보여 준다.
+  await expect(page.locator("[data-agenda-add]")).toHaveCount(7);
+  await expect(page.getByText("일정 없음",{exact:true})).toHaveCount(0);
   await expect(page.getByText("저장된 일정이 없습니다.",{exact:true})).toHaveCount(0);
   const date=futureYmd(10);
   for(const [i,title] of ["사무실 회의","은행 방문"].entries()){
@@ -38,6 +40,48 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
  }finally{await purgeE2eUser(userId);}
 });
 
+test("날짜별 일정 추가는 날짜를 고정하고 시간 선택 전까지 후속 입력을 막는다",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agday");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);
+  await page.goto("/navi");
+  const date=await page.locator("[data-agenda-add]").nth(2).getAttribute("data-agenda-add");
+  expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await page.locator(`[data-agenda-add="${date}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`/schedules/new\\?date=${date}`));
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:"6. 기타일정"}).click();
+  await expect(page.getByText("시간을 먼저 선택해 주세요.")).toBeVisible();
+  await expect(page.getByLabel("일정명")).toBeDisabled();
+  await expect(page.getByRole("button",{name:"일정 저장"})).toBeDisabled();
+  // 취소하면 시간은 비어 있고 계속 잠겨 있다. 달력 없이 시간 휠이 바로 열린다.
+  await page.getByRole("button",{name:"일시 선택",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"날짜 선택",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"날짜 다시 선택"})).toHaveCount(0);
+  await page.getByRole("button",{name:"취소",exact:true}).click();
+  await expect(page.getByLabel("일정명")).toBeDisabled();
+  await page.getByRole("button",{name:"일시 선택",exact:true}).click();
+  await page.getByRole("group",{name:"오전·오후"}).getByRole("button",{name:"오후",exact:true}).click();
+  await page.getByRole("group",{name:"시",exact:true}).getByRole("button",{name:"2",exact:true}).click();
+  await page.getByRole("button",{name:"선택하기",exact:true}).click();
+  await expect(page.getByLabel("일정명")).toBeEnabled();
+  await page.getByLabel("일정명").fill("날짜별 추가 확인");
+  await page.getByRole("button",{name:"일정 저장"}).click();
+  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page.locator(`[data-agenda-date="${date}"]`).getByText("날짜별 추가 확인")).toBeVisible();
+  // 일정이 있는 날은 우측 + 하나만 남는다.
+  await expect(page.locator(`[data-agenda-add="${date}"]`)).toHaveCount(1);
+  // 잘못된 날짜 또는 지난 날짜는 일반 등록으로 처리한다.
+  await page.goto("/schedules/new?date=2000-01-01");
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:"6. 기타일정"}).click();
+  await expect(page.getByText("시간을 먼저 선택해 주세요.")).toHaveCount(0);
+ }finally{await purgeE2eUser(userId);}
+});
+
 test("대화형 일정은 확인 전에 저장하지 않고 직접 입력으로도 전환",async({page})=>{
  requireE2eBackendEnv(test);
  const user=uniqueUser("agchat");
@@ -60,6 +104,22 @@ test("대화형 일정은 확인 전에 저장하지 않고 직접 입력으로�
   await page.getByRole("button",{name:"저장",exact:true}).click();
   await expect(page).toHaveURL(/\/navi$/);
   await expect(page.getByText("팀 회의")).toBeVisible();
+ }finally{await purgeE2eUser(userId);}
+});
+
+test("일반 신규 방문 일정은 시간 선택 전 매물 스케줄 만들기를 막는다",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agvisit");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);await page.goto("/schedules/new");
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:"1. 고객 방문일정"}).click();
+  await page.getByRole("button",{name:/방문 매물 스케줄 만들기/}).click();
+  await expect(page.getByText("시간을 먼저 선택해 주세요.")).toBeVisible();
+  await expect(page.getByRole("heading",{name:"매물리스트"})).toHaveCount(0);
+  await page.getByLabel("고객명",{exact:true}).fill("순서 고객");
  }finally{await purgeE2eUser(userId);}
 });
 

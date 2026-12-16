@@ -5,10 +5,10 @@ import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { useEffect, useMemo, useRef, useState, useTransition, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
-import { ScheduleDot,ScheduleIcon } from "@/components/ScheduleIcons";
-import { PhoneChip } from "@/components/PhoneLink";
+import { PhoneHandsetIcon, PhoneLink } from "@/components/PhoneLink";
+import { formatPhone } from "@/lib/format";
 import { ListPageHeader } from "@/components/ListPageHeader";
-import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaSections, groupAgenda, scheduleDate, validDate } from "@/lib/scheduleAgenda";
+import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaSubject, agendaDateTone, agendaNewHref, agendaJointBrokerageLabel, agendaSections, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
 import { baseKoreanHolidays, type HolidayMap } from "@/lib/koreanHolidays";
 import { useRouter } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
@@ -218,41 +218,49 @@ export default function NaviEntryPage() {
           {month.days.map(day=>{
             const holiday=holidays[day.date];
             const date=agendaDateBlock(day.date,today,holiday);
-            return <div key={day.date||"unscheduled"} data-agenda-date={day.date} style={si===0&&weekDates.includes(day.date)?{minHeight:weekCardHeight}:undefined} className="flex overflow-hidden rounded-[9px] bg-white min-h-[43px]">
-              <div className="w-[55px] shrink-0 flex flex-col items-center justify-center px-0.5 py-[3px] text-white text-center" style={{backgroundColor:date.color}}>
-                <span className="font-extrabold tabular-nums text-[23px] leading-[24px]">{date.number}</span>
-                <span className="text-[10px] leading-[11px]">{date.weekday}</span>
+            const tone=agendaDateTone(day.date,today,holiday);
+            // 오늘 이후 예정 구역의 날짜에만 추가 버튼을 둔다. 로딩·실패·지난·완료·날짜 미정에는 표시하지 않는다.
+            const canAdd=si===0&&validDate(day.date)&&day.date>=today&&!loading&&!failed;
+            const addLabel=`${Number(day.date.slice(8,10))}일 일정 추가`;
+            const addIcon=<svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M5 12h14M12 5v14"/></svg>;
+            const goAdd=()=>{if(!routePending)startRoute(()=>router.push(agendaNewHref(day.date)));};
+            return <div key={day.date||"unscheduled"} data-agenda-date={day.date} style={si===0&&weekDates.includes(day.date)?{minHeight:weekCardHeight}:undefined} className="flex overflow-hidden rounded-[11px] bg-white min-h-[43px]">
+              <div className="w-[46px] shrink-0 flex flex-col items-center justify-center px-0.5 py-[3px] text-center" style={{backgroundColor:tone.bg,color:tone.ink}}>
+                <span className="font-extrabold tabular-nums text-[21px] leading-[22px]">{date.number}</span>
+                <span className="text-[10px] font-bold leading-[11px]">{date.weekday}</span>
                 {holiday?<span className="text-[8px] leading-[9px] break-keep tracking-[-0.3px]" title={holiday}>{holiday}</span>:null}
               </div>
-              <div className="flex min-w-0 flex-1 flex-col justify-center px-[7px] py-[5px]">
-                {!day.items.length&&!loading&&!failed?<span className="text-[10px] leading-[12px] text-slate-400">{query.trim()?"검색 결과 없음":"일정 없음"}</span>:null}
-                {groupAgenda(day.items).map((group,gi)=><div key={group[0].id} className={gi?"border-t border-slate-100 mt-[3px] pt-[3px]":""}>
-                  <div className="font-bold text-[12px] leading-[14px] tabular-nums" style={{color:date.color}}>{group[0].visitTime||"시간 미정"}</div>
-                  {group.map((s,index)=>{
+              <div className="flex min-w-0 flex-1 flex-col justify-center px-[8px]">
+                {!day.items.length&&!loading&&!failed&&(query.trim()||!canAdd)?<span className="py-[5px] text-[11px] leading-[12px] text-slate-400">{query.trim()?"검색 결과 없음":"일정 없음"}</span>:null}
+                {!day.items.length&&canAdd&&!query.trim()?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 text-[13px] font-bold text-[#1B65CA] active:bg-sky-50">{addIcon}일정 추가</button>:null}
+                {day.items.map((s,index)=>{
+                    const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind],phone=s.customerId?customers[s.customerId]?.phone?.trim():"";
                     const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=navi`,unseen=isShareUnseen("navi",s.id);
                     const location=s.location?.trim()??"";
                     const propertyAddresses=s.properties.map(p=>[p.address,p.buildingName&&!(p.address??"").includes(p.buildingName)?p.buildingName:"",p.roomNo&&!(p.address??"").includes(p.roomNo)?p.roomNo:""].filter(Boolean).join(" "));
                     const addresses=[...new Set([location,...propertyAddresses.filter(address=>!location.includes(address))].filter(Boolean))];
-                    const details=[s.endTime?"~"+s.endTime:"",...addresses,s.scheduleKind==="other"?s.notes:"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
-                    return <div key={s.id} id={`list-navi-${s.id}`}>
+                    const details=[...addresses,s.scheduleKind==="other"?s.notes:"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
+                    return <div key={s.id} id={`list-navi-${s.id}`} className={index?"border-t border-[#EDF1F6]":""}>
                       <PrefetchHref href={href}/>
                       <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
-                        <div className="flex items-center gap-1 bg-white">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-start gap-1"><span className="mt-1"><ScheduleDot schedule={s}/></span><p className="text-[13px] font-bold leading-[15px] break-words">{agendaLabel(s,customers[s.customerId??""]?.name)}</p></div>
-                            {details?<p className="pl-[11px] text-[11px] leading-[12px] text-slate-500 whitespace-pre-wrap break-words">{details}</p>:null}
-                            {agendaJointBrokerageLabel(s)?<p className="pl-[11px] text-[10px] leading-[12px] text-[#0E7490] break-words">{agendaJointBrokerageLabel(s)}</p>:null}
-                            {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
+                        <div className="min-h-[52px] bg-white py-[8px]" data-agenda-row={s.id}>
+                          <div className="flex items-start gap-[5px]">
+                            <time className="w-[39px] shrink-0 pt-[1px] text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}{s.endTime?<small className="block text-[11px] font-medium leading-[15px] text-[#657890]">~ {s.endTime}</small>:null}</time>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start gap-[5px]"><span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><p className="min-w-0 flex-1 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere]">{agendaSubject(s,customers[s.customerId??""]?.name)}</p></div>
+                              {agendaJointBrokerageLabel(s)?<p className="mt-[2px] text-[11.5px] font-semibold leading-[16px] text-[#077361] break-words">{agendaJointBrokerageLabel(s)}</p>:null}
+                              {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
+                            </div>
+                            {phone?<PhoneLink phone={phone} showIcon={false} className={`relative z-[1] h-[32px] w-[32px] shrink-0 justify-center rounded-[10px] border ${done?"border-gray-200 bg-gray-50 text-gray-400":"border-[#C7E8DD] bg-[#F0FBF7] text-[#088362]"}`}><PhoneHandsetIcon className="h-4 w-4"/><span className="sr-only">전화 {formatPhone(phone)}</span></PhoneLink>:null}
                           </div>
-                          {s.customerId&&customers[s.customerId]?.phone?<PhoneChip phone={customers[s.customerId]?.phone} done={done}/>:null}
-                          {s.workspaceId?<TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/>:null}
-                          <ScheduleIcon kind="chevron" className="h-3.5 w-3.5 shrink-0 text-slate-400"/>
+                          {details?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86] whitespace-pre-wrap break-words">{details}</p>:null}
+                          {s.workspaceId?<div className="mt-[4px] flex justify-end"><TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/></div>:null}
                         </div>
                       </SwipeRevealRow>
                     </div>;
                   })}
-                </div>)}
               </div>
+              {day.items.length&&canAdd?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="grid w-[41px] shrink-0 self-stretch place-items-center border-l border-[#EEF3F8] text-[#226EDF] active:bg-sky-50">{addIcon}</button>:null}
             </div>;
           })}
         </div>)}

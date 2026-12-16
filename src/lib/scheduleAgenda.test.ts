@@ -1,11 +1,42 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {agendaJointBrokerageLabel,cleanJointBrokerageName,agendaWeekCardHeight,CLOSED_AGENDA_DATE_TIME,reduceAgendaDateTime,commitAgendaDateTime,formatAgendaPickerDateTime,formatAgendaPickerDate,formatAgendaPickerTime,applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
+import {agendaDateTone,agendaFixedDate,agendaNewHref,agendaSubject,agendaUpcomingItems} from "./scheduleAgenda";
 import {estimatedScheduleAiMicros,redactScheduleAiText,reserveScheduleAiMicros} from "./scheduleAiPolicy";
 import {baseKoreanHolidays,parseKoreanHolidayItems} from "./koreanHolidays";
 import type {Schedule} from "./types";
 const now=new Date("2026-12-13T00:00:00Z");
 const s=(id:string,date="2026-12-13",time="09:00",patch:Partial<Schedule>={}):Schedule=>({id,visitDate:date,visitTime:time,scheduleKind:"visit",properties:[],routeSummary:[],createdAt:now.toISOString(),updatedAt:now.toISOString(),...patch});
+test("날짜별 추가 진입 날짜는 오늘 포함 이후의 유효한 날짜만 허용",()=>{
+ assert.equal(agendaFixedDate("2026-12-13","2026-12-13"),"2026-12-13");
+ assert.equal(agendaFixedDate("2026-12-20","2026-12-13"),"2026-12-20");
+ assert.equal(agendaFixedDate("2026-12-12","2026-12-13"),"");
+ assert.equal(agendaFixedDate("2026-02-30","2026-12-13"),"");
+ assert.equal(agendaFixedDate("abc","2026-12-13"),"");
+ assert.equal(agendaFixedDate(null,"2026-12-13"),"");
+ assert.equal(agendaNewHref("2026-12-20"),"/schedules/new?date=2026-12-20");
+ assert.equal(agendaNewHref("bad"),"/schedules/new");
+});
+test("날짜 칸 색상: 오늘 주황, 내일 연파랑, 모레 회색, 이후 주말·공휴일",()=>{
+ const today="2026-12-16";
+ assert.equal(agendaDateTone("2026-12-16",today).ink,"#B3440A");
+ assert.equal(agendaDateTone("2026-12-17",today).bg,"#EDF6FF");
+ assert.equal(agendaDateTone("2026-12-18",today).bg,"#EDF0F4");
+ assert.equal(agendaDateTone("2026-12-19",today).ink,"#2466AD");
+ assert.equal(agendaDateTone("2026-12-20",today).ink,"#BC414C");
+ assert.equal(agendaDateTone("2026-12-22",today).bg,"#EDF0F4");
+ assert.equal(agendaDateTone("2026-12-22",today,"공휴일").ink,"#BC414C");
+ assert.equal(agendaDateTone("",today).bg,"#EDF0F4");
+});
+test("다가오는 일정은 오늘부터 모레까지 종료되지 않은 일정만 표시",()=>{
+ const rows=[s("a","2026-12-13"),s("b","2026-12-14"),s("c","2026-12-15"),s("d","2026-12-16"),s("e","2026-12-13","10:00",{visitCompleted:true}),s("f","2026-12-12")];
+ assert.deepEqual(agendaUpcomingItems(rows,"2026-12-13",now).map(x=>x.id),["a","b","c"]);
+ const unsorted=[s("m","2026-12-15","09:00"),s("n","2026-12-13","15:00"),s("o","2026-12-13","08:00"),s("far","2026-12-16"),s("done","2026-12-13","07:00",{visitCompleted:true}),s("past","2026-12-12")];
+ assert.deepEqual(agendaUpcomingItems(unsorted,"2026-12-13",now).map(x=>x.id),["o","n","m"]);
+ assert.equal(agendaSubject(s("x","2026-12-13","09:00",{scheduleKind:"other",title:"은행 업무"})),"은행 업무");
+ assert.equal(agendaSubject(s("y"),"김민수"),"김민수");
+ assert.equal(agendaSubject(s("z","2026-12-13","09:00",{guestName:"박고객"})),"박고객");
+});
 test("KST 7일 및 완료·지난 일정 분리",()=>{
  assert.equal(scheduleDate(new Date("2026-12-12T15:01:00Z")),"2026-12-13");
  const result=agendaSections([s("later","2026-12-20"),s("today"),s("last","2026-12-19"),s("past","2026-12-12"),s("done","2026-12-13","10:00",{visitCompleted:true})],"2026-12-13",now);
@@ -27,6 +58,17 @@ test("오전 9시, 계정별 닫기 및 하루 안 보기",()=>{
  assert.equal(shouldShowDailyAgenda(now,"2026-12-13",null,[s("a")]),false);
  assert.equal(shouldShowDailyAgenda(now,null,"2026-12-13",[s("a")]),false);
  assert.equal(shouldShowDailyAgenda(now,null,null,[]),false);
+});
+test("오늘이 비어도 내일·모레 일정이 있으면 표시, 3일 밖·종료 일정만이면 숨김",()=>{
+ assert.equal(shouldShowDailyAgenda(now,null,null,[s("a","2026-12-14")]),true);
+ assert.equal(shouldShowDailyAgenda(now,null,null,[s("a","2026-12-15")]),true);
+ assert.equal(shouldShowDailyAgenda(now,null,null,[s("a","2026-12-16")]),false);
+ assert.equal(shouldShowDailyAgenda(now,null,null,[s("a","2026-12-14","10:00",{visitCompleted:true})]),false);
+ assert.equal(shouldShowDailyAgenda(now,"2026-12-13",null,[s("a","2026-12-14")]),false);
+ assert.equal(shouldShowDailyAgenda(now,null,"2026-12-13",[s("a","2026-12-14")]),false);
+ const yearEnd=new Date("2026-12-30T00:00:00Z");
+ assert.equal(shouldShowDailyAgenda(yearEnd,null,null,[s("a","2027-01-01")]),true);
+ assert.equal(agendaDateBlock("2027-01-01","2026-12-30").weekday,"모레");
 });
 test("날짜·시간 파싱 및 기타일정 제목 원문",()=>{
  assert.deepEqual(parseAgendaText("내일 오후 2시 30분",now),{date:"2026-12-14",time:"14:30"});

@@ -13,7 +13,7 @@ import { useAgendaMicLevel } from "@/hooks/useAgendaMicLevel";
 import { AGENDA_CANCEL_QUESTION,agendaCancelDecision } from "@/lib/agendaCancelConfirm";
 import { createAgendaChatHistory,type AgendaChatStage,type AgendaChatMessage } from "@/lib/agendaChatHistory";
 import { agendaVoiceCommand,agendaVoiceMenu } from "@/lib/agendaVoiceSession";
-import { agendaQuestionExample,agendaPendingNotes,collectAgendaAnswer,conversationQuestion,emptyAgendaConversation,isAgendaAffirmative } from "@/lib/agendaConversation";
+import { agendaQuestionExample,agendaPendingNotes,collectAgendaAnswer,collectFixedDateAnswer,conversationQuestion,emptyAgendaConversation,fixedDateConversationQuestion,isAgendaAffirmative } from "@/lib/agendaConversation";
 import { useCustomersList,usePropertiesList } from "@/hooks/useEntityList";
 import { useHiddenFiltered } from "@/hooks/useMatchPool";
 import { getAccessToken,peekCurrentUser } from "@/lib/auth";
@@ -23,7 +23,7 @@ import { listedToScheduleProperty,applyListedToProperty } from "@/components/Pro
 import { applyVisitTimeToArriveTimes } from "@/lib/arriveTime";
 import { buildRouteSummary } from "@/lib/distance";
 import { SCHEDULE_AI_INPUT_MAX,redactScheduleAiText,scheduleAiInput } from "@/lib/scheduleAiPolicy";
-import { scheduleDate,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
+import { scheduleDate,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
 import type { Schedule,ScheduleKind,Property } from "@/lib/types";
 import { confirmForeignTeamEdit,isForeignTeamItem } from "@/lib/teamActionGuard";
 import { VisitPropertyPicker } from "@/components/VisitPropertyPicker";
@@ -32,7 +32,7 @@ import { assignVisitSlotTimes,visitAddressLabel,visitCanNavigate } from "@/lib/v
 type Message=AgendaChatMessage;
 const field="w-full min-w-0 rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-[13px] min-h-[40px]";
 const labelClass="text-[12px] font-semibold text-gray-600";
-const initialMessage="어떤 일정을 등록할까요? 번호를 선택해 주세요.";
+const baseInitialMessage="어떤 일정을 등록할까요? 번호를 선택해 주세요.";
 const yes=isAgendaAffirmative;
 
 function AgendaMicMeter({enabled}:{enabled:boolean}){
@@ -42,12 +42,14 @@ function AgendaMicMeter({enabled}:{enabled:boolean}){
  </div>;
 }
 
-export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,fromHome=false}: {existing?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void;fromHome?:boolean}) {
+export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,fromHome=false,fixedDate:fixedDateProp=""}: {existing?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void;fromHome?:boolean;/** 날짜별 추가: 오늘 이후 유효한 날짜만 전달. 신규 등록에서만 적용. */fixedDate?:string}) {
  const router=useRouter();
+ const fixedDate=!existing&&validDate(fixedDateProp)?fixedDateProp:"";
+ const initialMessage=fixedDate?`${formatAgendaPickerDate(fixedDate)} 일정을 등록할게요. ${baseInitialMessage}`:baseInitialMessage;
  const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
  const customers=useHiddenFiltered(rawCustomers,"customers",peekCurrentUser()?.id);
  const properties=useHiddenFiltered(rawProperties,"properties",peekCurrentUser()?.id);
- const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",endTime:existing.endTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.location??"",notes:existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined}:emptyAgenda("visit"));
+ const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",endTime:existing.endTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.location??"",notes:existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined}:emptyAgenda("visit",fixedDate));
  const [messages,setMessages]=useState<Message[]>([{role:"assistant",text:initialMessage}]);
  const [stage,setStage]=useState<AgendaChatStage>("kind");
  const [textMode,setTextMode]=useState(false);const textModeRef=useRef(false);
@@ -115,7 +117,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  }
  function resetChatState(resetBudget:boolean){
   generation.current++;abortAi();history.current.clear();conversation.current=emptyAgendaConversation();cancelGate.current=null;setCancelConfirm(false);
-  busyRef.current=false;setBusy(false);setVisitProperties([]);setDraft(emptyAgenda("visit"));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");setTyping("");setError("");setAdvanced(false);setDirectVisited(false);textModeRef.current=false;setTextMode(false);
+  busyRef.current=false;setBusy(false);setVisitProperties([]);setDraft(emptyAgenda("visit",fixedDate));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");setTyping("");setError("");setAdvanced(false);setDirectVisited(false);textModeRef.current=false;setTextMode(false);
   if(resetBudget)aiCalls.current=0;
  }
  function handleVoiceVisibility(visible:boolean,wasActive:boolean){
@@ -177,7 +179,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   const text=prompt?.text??initialMessage;
   if(!textModeRef.current)voiceSession.speak(snapshot.stage==="kind"?agendaVoiceMenu(text):prompt?.clashes?.length?text+" "+prompt.clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)?.name),s.location].filter(Boolean).join(" ")).join(". "):readPrompt(text));
  }
- const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setDraft(emptyAgenda(kind));setVisitProperties([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
+ const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setDraft(emptyAgenda(kind,fixedDate));setVisitProperties([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(fixedDate?fixedDateConversationQuestion(emptyAgenda(kind,fixedDate),emptyAgendaConversation(),fixedDate):agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
  const stopAndDirect=(revealNotes=false)=>{voiceSession.leave();abortAi();history.current.clear();hiddenReset.current=false;const pending=conversation.current;conversation.current=emptyAgendaConversation();if(pending.pending.length)setDraft(d=>agendaPendingNotes(d,pending));setAdvanced(revealNotes||pending.pending.length>0);setDirectVisited(true);setMode("direct");setConflicts(null);};
  const summarize=(d:AgendaDraft)=>{
   const past=d.date<scheduleDate()||(d.date===scheduleDate()&&d.time<new Date(Date.now()+9*3600000).toISOString().slice(11,16));
@@ -185,6 +187,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  };
  const performSave=async(d:AgendaDraft,confirmed=false,chat=false)=>{
    if(busyRef.current)return;
+   if(fixedDate&&d.date!==fixedDate)d={...d,date:fixedDate};
    const issue=agendaIssue(d,!existing||restore);if(issue){if(chat)say(issue);else setError(issue);return;}
    if(existing&&isForeignTeamItem(existing.createdBy,peekCurrentUser()?.id)&&!confirmForeignTeamEdit("일정"))return;
    const saveGeneration=generation.current;busyRef.current=true;setBusy(true);setError("");
@@ -213,6 +216,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    finally{if(writingGeneration.current===saveGeneration)writingGeneration.current=null;if(generation.current===saveGeneration){busyRef.current=false;setBusy(false);}}
  };
  const changeConflict=(chat=false)=>{setConflicts(null);setMergeConfirmed(false);patch({time:"",endTime:""});if(chat){setStage("details");say("변경할 시간을 말씀해 주세요.");}};
+ const ask=(d:AgendaDraft)=>fixedDate?fixedDateConversationQuestion(d,conversation.current,fixedDate):conversationQuestion(d,conversation.current);
  const send=async(value:string)=>{
    const text=value.trim();if(!text||mode!=="chat"||cancelling.current)return;
    const command=agendaVoiceCommand(text);if(command==="pauseSpeech"){voiceSession.pauseReading();return;}if(command==="resumeSpeech"){voiceSession.resumeReading();return;}
@@ -225,8 +229,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    if(stage==="kind"){
      const choice=resolveAgendaKind(text);
      if(!choice){say("1번부터 6번 중 선택해 주세요.",undefined,agendaVoiceMenu("다시 안내할게요."));return;}
-     base=emptyAgenda(choice.kind);conversation.current=emptyAgendaConversation();setDraft(base);setStage("details");setMergeConfirmed(false);
-     if(!choice.remainder){say(conversationQuestion(base,conversation.current));return;}
+     base=emptyAgenda(choice.kind,fixedDate);conversation.current=emptyAgendaConversation();setDraft(base);setStage("details");setMergeConfirmed(false);
+     if(!choice.remainder){say(ask(base));return;}
      answer=choice.remainder;
    }
    if(stage==="conflict"){
@@ -237,11 +241,11 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    if(stage==="confirm"&&yes(text)){await performSave(draft,mergeConfirmed,true);return;}
    if(stage==="confirm"&&/^(아니|아니요|아니오|아니에요|아니야|수정|틀렸어)[.!]?$/.test(text)){setStage("details");setMergeConfirmed(false);say("어떤 내용을 수정할까요?");return;}
    setMergeConfirmed(false);
-   const collected=collectAgendaAnswer(base,conversation.current,answer);
+   const collected=fixedDate?collectFixedDateAnswer(base,conversation.current,answer,fixedDate):collectAgendaAnswer(base,conversation.current,answer);
    let next=collected.draft;
    conversation.current=collected.session;
    setDraft(next);
-   const question=conversationQuestion(next,conversation.current);
+   const question=ask(next);
    if(question){setStage("details");say(question);return;}
    // 기타 일정의 제목/내용만 선택적으로 한 번 정리. 실패하더라도 원문으로 확인/등록.
    const rawText=[next.title,next.notes].filter(Boolean).join("\n");
@@ -264,10 +268,12 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      finally{if(requestRef.current===controller){requestRef.current=null;busyRef.current=false;setBusy(false);}}
    }
    setDraft(next);
-   const issue=agendaIssue(next),remainingQuestion=conversationQuestion(next,conversation.current);
+   const issue=agendaIssue(next),remainingQuestion=ask(next);
    if(issue||remainingQuestion){setStage("details");say(remainingQuestion||agendaQuestion(next));return;}
    setStage("confirm");say(summarize(next));
  };
+ /** 날짜별 추가는 시간이 확정되기 전까지 후속 입력·저장을 잠근다. */
+ const timeLocked=Boolean(fixedDate)&&!validTime(draft.time);
  const showCustomer=agendaHasCustomer(draft.kind);
  const showAddress=agendaHasAddress(draft.kind);
  const selectedCustomer=customers.find(c=>c.id===draft.customerId);
@@ -283,18 +289,20 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    <PageHeader title={mode==="direct"?SCHEDULE_LABEL[draft.kind]:mode==="chat"?"일정등록":"일정 만들기"} onBack={cancelConfirm?declineCancel:back}/>
    {mode==="method"?<div className="flex min-h-[calc(100dvh-180px)] items-center justify-center"><div className="grid w-full max-w-[340px] grid-cols-2 gap-3 px-2">{([{kind:"pen",label:"직접 입력",action:()=>setMode("kind")},{kind:"mic",label:"대화로 입력",action:beginChat}] as const).map(x=><button key={x.kind} type="button" className="flex aspect-square flex-col items-center justify-center gap-3 rounded-2xl border border-sky-100 bg-white text-[17px] font-semibold shadow-sm" onClick={x.action}><ScheduleIcon kind={x.kind} className="h-10 w-10 text-[#3182F6]"/>{x.label}</button>)}</div></div>:null}
    {mode==="kind"?choices():null}
-   {mode==="direct"?<form className="space-y-1.5" onSubmit={e=>{e.preventDefault();void performSave(draft);}}>
-     <ScheduleDateTimePicker label={draft.kind==="visit"?"방문일시":draft.kind==="moveIn"?"입주일시":"일정일시"} date={draft.date} time={draft.time} onChange={patch}/>
+   {mode==="direct"?<form className="space-y-1.5" onSubmit={e=>{e.preventDefault();if(timeLocked)return;void performSave(draft);}}>
+     <ScheduleDateTimePicker label={draft.kind==="visit"?"방문일시":draft.kind==="moveIn"?"입주일시":"일정일시"} date={draft.date} time={draft.time} fixedDate={fixedDate} onChange={patch}/>
+     <fieldset disabled={timeLocked} data-time-locked={timeLocked?"true":undefined} className="m-0 min-w-0 space-y-1.5 border-0 p-0">
      {showCustomer?<div><label className={labelClass} htmlFor="agenda-customer">고객명</label><div className="flex items-center rounded-lg border border-gray-200 bg-white px-2.5"><input id="agenda-customer" className="min-h-10 min-w-0 flex-1 bg-white text-[13px] outline-none" placeholder="고객명 직접 입력" value={customerValue} onChange={e=>patch({customerId:"",guestName:e.target.value})}/><button type="button" className={findClass} onClick={()=>{setCustomerQuery("");setCustomerPicker(true);}}>고객리스트</button></div></div>:null}
      {showAddress?<div><label className={labelClass} htmlFor="agenda-location">{draft.kind==="outing"?"임장 주소":draft.kind==="moveIn"?"입주 주소":"매물 주소"}</label><div className="flex items-center rounded-lg border border-gray-200 bg-white px-2.5"><input id="agenda-location" className="min-h-10 min-w-0 flex-1 bg-white text-[13px] outline-none" placeholder="주소 직접 입력" value={addressValue} onChange={e=>patch({location:e.target.value,propertyIds:[]})}/><button type="button" className={findClass} onClick={()=>{setPropertyQuery("");setDirectPicker(true);}}>매물리스트</button></div></div>:null}
-     {draft.kind==="visit"?<button type="button" className="w-full min-h-10 rounded-lg border border-dashed border-blue-300 bg-sky-50 text-[#3182F6] text-[13px] font-semibold" onClick={()=>{setPropertyQuery("");setDirectPicker(true);}}>+ 방문 매물 스케줄 만들기{visitProperties.length?` (${visitProperties.length}건)`:""}</button>:null}
+     {draft.kind==="visit"?<button type="button" className="w-full min-h-10 rounded-lg border border-dashed border-blue-300 bg-sky-50 text-[#3182F6] text-[13px] font-semibold" onClick={()=>{if(!existing&&!validTime(draft.time)){setError("시간을 먼저 선택해 주세요.");return;}setError("");setPropertyQuery("");setDirectPicker(true);}}>+ 방문 매물 스케줄 만들기{visitProperties.length?` (${visitProperties.length}건)`:""}</button>:null}
      {draft.kind==="visit"&&visitProperties.length?<div className="rounded-lg bg-white px-2 py-1 text-[12px] leading-tight text-slate-600">{assignVisitSlotTimes(visitProperties,draft.time).map(p=><p key={p.id}><span className="font-bold text-[#3182F6]">{p.arriveTime||"시간 미정"}</span> · {visitAddressLabel(p)}{p.visitExternalId&&!p.address?" (주소 미정)":""}</p>)}</div>:null}
      {agendaHasJointBrokerage(draft.kind)?<><label className="flex min-h-9 items-center gap-2 text-[12px] text-slate-600"><input type="checkbox" checked={!!draft.jointBrokerage} onChange={e=>patch({jointBrokerage:e.target.checked,...(!e.target.checked?{jointBrokerageName:undefined}:{})})}/>공동중개 (선택)</label>{draft.jointBrokerage?<label className="block"><span className={labelClass}>부동산 상호 (선택)</span><input className={field} maxLength={100} placeholder="상호 입력" value={draft.jointBrokerageName??""} onChange={e=>patch({jointBrokerageName:e.target.value})}/></label>:null}</>:null}
      {draft.kind==="other"?<><label className="block"><span className={labelClass}>업무명</span><input aria-label="일정명" className={field} value={draft.title} placeholder="업무명 입력" onChange={e=>patch({title:e.target.value})}/></label><label className="block"><span className={labelClass}>내용</span><textarea className={field} rows={2} placeholder="내용 입력 (선택)" value={draft.notes} onChange={e=>patch({notes:e.target.value})}/></label></>:null}
      <button type="button" className="text-[11px] text-slate-500 min-h-7" onClick={()=>setAdvanced(x=>!x)}>{advanced?"추가 옵션 접기":"추가 옵션"}</button>
      {advanced?<div className="space-y-1.5"><label className="block"><span className={labelClass}>종료시간 (선택)</span><input className={field} type="time" value={draft.endTime} onChange={e=>patch({endTime:e.target.value})}/></label>{!showAddress&&draft.kind!=="other"?<label className="block"><span className={labelClass}>장소 (선택)</span><input className={field} value={draft.location} onChange={e=>patch({location:e.target.value})}/></label>:null}{draft.kind!=="other"?<label className="block"><span className={labelClass}>메모 (선택)</span><textarea className={field} rows={2} value={draft.notes} onChange={e=>patch({notes:e.target.value})}/></label>:null}{draft.kind==="other"&&existing?.location?<label className="block"><span className={labelClass}>기존 장소</span><input className={field} value={draft.location} onChange={e=>patch({location:e.target.value})}/></label>:null}</div>:null}
+     </fieldset>
      {error?<p role="alert" className="text-[12px] text-orange-600">{error}</p>:null}
-     <Button disabled={busy} fullWidth type="submit" className="!rounded-lg !min-h-10 !py-2 !text-[14px]">{busy?"확인 중…":"일정 저장"}</Button>
+     <Button disabled={busy||timeLocked} fullWidth type="submit" className="!rounded-lg !min-h-10 !py-2 !text-[14px]">{busy?"확인 중…":"일정 저장"}</Button>
      <Modal open={customerPicker} onClose={()=>setCustomerPicker(false)} dense dismissOnDrag scheduleBackDismiss title="고객리스트">
        <input className={field} placeholder="고객명 검색" value={customerQuery} onChange={e=>setCustomerQuery(e.target.value)}/>
        <div className="max-h-[45vh] overflow-auto mt-1 divide-y divide-slate-100">{customers.filter(c=>(c.name??"").includes(customerQuery.trim())).map(c=><button type="button" key={c.id} className="block w-full text-left min-h-10 px-2 text-[13px]" onClick={()=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}>{c.name||"이름 미입력"}</button>)}</div>
@@ -315,7 +323,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      {cancelConfirm?<div className="flex gap-1"><button type="button" className="border rounded-lg px-3 py-2 text-[13px]" onClick={declineCancel}>계속 작성</button><button type="button" className="bg-rose-600 text-white rounded-lg px-3 py-2 text-[13px]" onClick={confirmCancelChat}>취소하기</button></div>:stage==="kind"?choices(true):null}
      {!cancelConfirm&&stage==="conflict"?<div className="rounded-lg bg-white border border-slate-100 p-2 space-y-1"><div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("2번")}>2. 시간 변경</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("1번")}>1. 합치기</button></div></div>:null}
      {!cancelConfirm&&stage==="confirm"?<div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>stopAndDirect()}>수정</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("저장")}>저장</button></div>:null}
-     {busy?<p className="text-[12px] text-gray-400">확인 중…</p>:null}<div ref={bottom} className="scroll-mb-[264px]"/></div>
+     {busy?<p className="text-[12px] text-gray-400">확인 중…</p>:null}<div ref={bottom} style={{scrollMarginBottom:`${320+keyboardInset}px`}}/></div>
      {voiceError?<p role="status" className="text-[12px] text-orange-600">{voiceError}</p>:null}
      {error?<p role="status" className="text-[12px] text-orange-600">{error}</p>:null}
      <div data-agenda-controls className="fixed inset-x-0 z-30 mx-auto w-full max-w-[430px] bg-[#F9FAFB] px-4 pb-2 pt-2" style={{bottom:`max(calc(65px + env(safe-area-inset-bottom)), ${keyboardInset}px)`}}>

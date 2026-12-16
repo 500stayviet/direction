@@ -163,6 +163,18 @@ export function collectAgendaAnswer(d:AgendaDraft,s:AgendaConversation,raw:strin
 
  return {draft:next,session:nextSession};
 }
+/** 날짜별 등록: 날짜는 고정이며 시간이 확정되기 전에는 다른 항목을 받지 않는다. */
+export function collectFixedDateAnswer(d:AgendaDraft,s:AgendaConversation,raw:string,fixedDate:string):{draft:AgendaDraft;session:AgendaConversation}{
+ const base={...d,date:fixedDate};
+ if(!validTime(base.time)&&!parseAgendaText(raw).time)return {draft:base,session:s};
+ const result=collectAgendaAnswer(base,s,raw);
+ return {draft:{...result.draft,date:fixedDate},session:result.session};
+}
+export function fixedDateConversationQuestion(d:AgendaDraft,s:AgendaConversation,fixedDate:string):string{
+ if(!validTime(d.time))return "시간을 오전 또는 오후로 말씀해 주세요.";
+ if(d.kind==="other"&&!d.title.trim())return "업무명을 말씀해 주세요.";
+ return conversationQuestion({...d,date:fixedDate},s);
+}
 const LABEL:Record<ConversationField,string>={title:"업무명",date:"날짜",time:"시간",endTime:"종료시간",customer:"고객명",subject:"고객명 또는 주소",address:"주소",joint:"공동중개",jointName:"부동산 상호",notes:"내용",extra:"추가 내용"};
 /** 미확정 원문만 모아서 보낸다. 제한 초과 시 자르지 않고 직접입력한다. */
 export function agendaBatchText(s:AgendaConversation):string|null{

@@ -3,7 +3,9 @@ import { isScheduleEnded } from "./date";
 export const SCHEDULE_KINDS: readonly ScheduleKind[] = ["visit","contract","balance","moveIn","outing","other"];
 export const SCHEDULE_LABEL: Record<ScheduleKind,string> = {visit:"고객 방문일정",contract:"계약서 작성",balance:"잔금일정",moveIn:"입주일정",outing:"임장일정",other:"기타일정"};
 export const SCHEDULE_COLOR: Record<ScheduleKind,string> = {visit:"#3182F6",contract:"#8B5CF6",balance:"#EA580C",moveIn:"#0D9488",outing:"#2563EB",other:"#64748B"};
-export const scheduleKindOf = (s: Schedule): ScheduleKind => s.scheduleKind ?? "visit";
+export const SCHEDULE_SHORT_LABEL: Record<ScheduleKind,string> = {visit:"방문",contract:"계약",balance:"잔금",moveIn:"입주",outing:"임장",other:"업무"};
+export const SCHEDULE_CHIP: Record<ScheduleKind,{bg:string;fg:string}> = {visit:{bg:"#EAF3FF",fg:"#175CC5"},contract:{bg:"#F3EDFF",fg:"#7241C5"},balance:{bg:"#FFF0DE",fg:"#B34B08"},moveIn:{bg:"#DCF8EF",fg:"#06775F"},outing:{bg:"#DEF4FC",fg:"#126987"},other:{bg:"#EEF2F6",fg:"#556880"}};
+export const scheduleKindOf =(s: Schedule): ScheduleKind => s.scheduleKind ?? "visit";
 export function agendaLabel(s: Schedule, customerName?: string): string {
   const kind = scheduleKindOf(s);
   if (kind === "other") return s.title?.trim() || "기타일정";
@@ -155,9 +157,34 @@ export function agendaMonthLabel(month:string) {
 export function agendaDateBlock(date:string,today:string,holiday?:string) {
   if(!validDate(date))return {number:"–",weekday:"날짜 미정",color:"#64748B"};
   const weekday=["일요일","월요일","화요일","수요일","목요일","금요일","토요일"][new Date(date+"T00:00:00Z").getUTCDay()];
-  const label=date===today?"오늘":date===addAgendaDays(today,1)?"내일":weekday;
+  const label=date===today?"오늘":date===addAgendaDays(today,1)?"내일":date===addAgendaDays(today,2)?"모레":weekday;
   const color=holiday?"#DC2626":date===today?"#EA580C":weekday==="일요일"?"#DC2626":date===addAgendaDays(today,1)||weekday==="토요일"?"#3182F6":"#64748B";
   return {number:String(Number(date.slice(8,10))),weekday:label,color};
+}
+/** 좌측 날짜 칸 색상(시안 agenda-left-date). 공휴일·일요일 빨강, 오늘 주황, 내일·토요일 연파랑, 그 외 회색. */
+export function agendaDateTone(date:string,today:string,holiday?:string):{bg:string;ink:string} {
+  const red={bg:"#FFF0F1",ink:"#BC414C"},blue={bg:"#EDF6FF",ink:"#2466AD"},gray={bg:"#EDF0F4",ink:"#506078"};
+  if(!validDate(date))return gray;
+  if(holiday)return red;
+  if(date===today)return {bg:"#FFEAD9",ink:"#B3440A"};
+  if(date===addAgendaDays(today,1))return blue;
+  if(date===addAgendaDays(today,2))return gray;
+  const weekday=new Date(date+"T00:00:00Z").getUTCDay();
+  return weekday===0?red:weekday===6?blue:gray;
+}
+/** 일정 목록에 표시할 대상(고객명 또는 업무명). */
+export function agendaSubject(s:Schedule,customerName?:string):string {
+  if(scheduleKindOf(s)==="other")return s.title?.trim()||"기타일정";
+  return customerName||s.guestName?.trim()||SCHEDULE_LABEL[scheduleKindOf(s)];
+}
+/** 날짜별 + 추가는 오늘 포함 이후 날짜에만 허용. 지난·잘못된 날짜는 빈 문자열. */
+export const agendaFixedDate=(value:string|null|undefined,today:string)=>typeof value==="string"&&validDate(value)&&value>=today?value:"";
+export const agendaNewHref=(date:string)=>validDate(date)?`/schedules/new?date=${date}`:"/schedules/new";
+/** 오늘부터 모레까지(3일) 종료되지 않은 일정. */
+const isUpcomingThreeDays=(s:Schedule,today:string,end:string,now:Date)=>!isScheduleEnded(s,now)&&!!s.visitDate&&s.visitDate>=today&&s.visitDate<=end;
+export function agendaUpcomingItems(items:readonly Schedule[],today:string,now=new Date()):Schedule[] {
+  const end=addAgendaDays(today,2);
+  return items.filter(s=>isUpcomingThreeDays(s,today,end,now)).sort((a,b)=>(a.visitDate||"").localeCompare(b.visitDate||"")||(a.visitTime||"99").localeCompare(b.visitTime||"99")||a.id.localeCompare(b.id));
 }
 export function groupAgenda(items:readonly Schedule[]):Schedule[][] {
   const groups=new Map<string,Schedule[]>();
@@ -166,7 +193,7 @@ export function groupAgenda(items:readonly Schedule[]):Schedule[][] {
 }
 export function shouldShowDailyAgenda(now:Date, dismissedDay:string|null, closedDay:string|null, items:readonly Schedule[]) {
   const day=scheduleDate(now), hour=new Date(now.getTime()+9*3600000).getUTCHours();
-  return hour>=9&&dismissedDay!==day&&closedDay!==day&&items.some(s=>s.visitDate===day&&!isScheduleEnded(s,now));
+  return hour>=9&&dismissedDay!==day&&closedDay!==day&&(()=>{const end=addAgendaDays(day,2);return items.some(s=>isUpcomingThreeDays(s,day,end,now));})();
 }
 
 const DATE_WORD=/(?:\d{4}-\d{2}-\d{2}|(?:(?:\d{4})년\s*)?\d{1,2}월\s*\d{1,2}일|다음\s*달\s*\d{1,2}일|(?:(?:다다음|다음|이번)\s*주|돌아\s*오는|다가\s*오는|오는)\s*[월화수목금토일]요일|[월화수목금토일]요일|오늘|내일|모레)/g;
@@ -261,11 +288,11 @@ export function reduceAgendaDateTime(state:AgendaDateTimeSelection,action:Agenda
 export function commitAgendaDateTime(state:AgendaDateTimeSelection,time:string):{date:string;time:string}|null {
  return state.step==="time"&&validDate(state.pendingDate)&&validTime(time)?{date:state.pendingDate,time}:null;
 }
-export function formatAgendaPickerDate(date:string):string {
+export function formatAgendaPickerDate(date:string,withYear=false):string {
  if(!validDate(date))return "";
  const day=new Date(date+"T00:00:00Z");
  const weekday=["일","월","화","수","목","금","토"][day.getUTCDay()];
- return `${day.getUTCMonth()+1}월 ${day.getUTCDate()}일 (${weekday})`;
+ return `${withYear?day.getUTCFullYear()+"년 ":""}${day.getUTCMonth()+1}월 ${day.getUTCDate()}일 (${weekday})`;
 }
 export function formatAgendaPickerTime(time:string):string {
  if(!validTime(time))return "";

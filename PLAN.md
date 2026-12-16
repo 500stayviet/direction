@@ -2856,3 +2856,33 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - src/components/ListMoveIn.tsx에 정보·버튼 공통 배치를 두고 고객·매물과 NetworkMatchCompactCard.tsx에 적용한다. 승인된 card-info-top-actions 시안 오른쪽처럼 PropertyListAddress.tsx의 주소·선호지역 옆 상단에 네비·전화·채팅을 두고 정보 행만 내려 입주일과 1px 간격으로 붙인다. 목록 우측 상단 공유 버튼과 상세 하단 내/팀/협업 매칭 출처 배지를 유지한다. 조건, D-day, 44px 터치 영역과 팀 묶음은 유지한다.
 - e2e/customer-list-design.spec.ts, e2e/property-list-design.spec.ts, e2e/team-hidden-match.spec.ts에서 단일 배지와 정렬을 확인한다. 빌드·타입·lint·단위 및 격리 Chromium 320~430px를 검수한다.
 - U8 구현·검수 완료. 우측 공유·출처 배지와 상단 연락 버튼을 분리하고 정보 행과 입주일 간격 1px 확인. docs/WORK_REPORTS/2026-12-16-card-top-actions.md 참조.
+
+## U9 날짜별 일정 추가 및 필수 시간 선택
+### ① 개요
+- docs/design-mockups/agenda-day-plus.html 및 agenda-day-plus{,-time,-ready}.png 기준으로 7일 일정 목록을 정돈하고 날짜별로 추가한다.
+- 기존 직접 입력·대화 입력 및 6개 양식을 보존하고 날짜별 진입 시 날짜 고정, 시간 확정 후 후속 입력을 허용한다.
+### ② 대상 및 ③ 구현 순서
+1. src/app/navi/page.tsx에서 기존 주간 높이·월 그룹·이후 일정 유지. 좌측 날짜, 시작·종료시각 열, 종류 칩·고객/업무명·주소·공동중개, 우측 녹색 전화 아이콘(기존 PhoneLink 활용)으로 시안 일치. 오늘 주황, 내일 연파랑, 모레 회색 바탕, 이후 주말·공휴일 구분. 다건은 구분선. 예정된 날짜 전체 우측 중앙 별도 열에 + 하나, 빈 날 전폭 + 일정 추가. 검색 결과 없음·로딩·실패·지난 날짜·완료·날짜 미정에는 오표시 금지. 상단 일반 등록 유지. /schedules/new?date=YYYY-MM-DD 연결.
+2. src/app/schedules/new/page.tsx의 ScheduleNewEntry와 src/components/ScheduleAgendaComposer.tsx에 유효한 오늘 이후(오늘 포함) 날짜만 전달. src/components/ScheduleDateTimePicker.tsx에서 고정일일 때만 달력 생략, 고정일 제목의 시간 휠(분 단위)로 직접 연결. 초기 빈 시간, 취소는 이전값 유지. 시안처럼 파란 테두리 및 시간을 먼저 선택해 주세요. 안내, 확정 전 후속 입력·고객/매물 선택·방문 매물 만들기·저장 비활성화 및 제출 방어. 중복 시간 변경 시 다시 잠금. 날짜별 대화 입력도 시간 없이는 후속 단계·확인·저장 금지, 다른 날짜 발화나 직접 전환·뒤로·종류 변경으로 날짜가 바뀌지 않게 한다. 필요시 src/lib/agendaConversation.ts 및 src/lib/agendaConversation.test.ts. 일반 등록은 달력 유지하며 시간 미확정 상태로 다음 단계나 저장으로 진행 금지. 기존 수정·복구·legacy 경로 유지.
+3. src/components/DailyAgendaPrompt.tsx 및 src/lib/scheduleAgenda.ts에 docs/design-mockups/agenda-left-date.html 좌측 날짜형 다가오는 일정 적용. 오늘부터 모레까지 미종료 일정 표시, 동일 좌측 색상과 간결한 시간·종류·대상·주소, 상세 연결, 9시 기준 및 닫기·오늘 하루 안 보기 유지. 모달에는 추가 버튼 없음.
+4. src/lib/scheduleAgenda.test.ts 및 e2e/schedule-agenda.spec.ts 관련 단위·회귀 시나리오 갱신.
+### ④ 주의
+- 공유, 스와이프, 검색, 알림, 전화, 중복 처리와 기존 데이터 보전. DB·환경·기존 무관 작업 변경 금지. Claude는 U9 구현·테스트 작성까지만, git 및 E2E 실행 금지.
+### ⑤ 검증
+- Codex가 단위·lint·빌드와 격리 브라우저 320~430px에서 빈 날/다건/시간 미선택·취소·확정/일반 진입/3일 표시를 확인하고 보고 후 main 커밋·푸시한다.
+
+### U9-1 검수 보완
+- src/lib/scheduleAgenda.ts와 src/lib/scheduleAgenda.test.ts에서 오늘이 비어 있고 내일·모레만 있을 때에도 9시 이후 다가오는 일정 표시. 3일 범위 미종료만, 닫기·숨김·연말 경계 보존. agendaDateBlock에 모레 표시 추가. src/components/DailyAgendaPrompt.tsx 연도 넘어갈 때 공휴일 및 JSX 간격 정리.
+- src/app/navi/page.tsx에서 320px 전화 있는 고객명이 3줄로 갈라짐. 시안에 없는 오른쪽 꺾쇠 제거, 팀공유 버튼이 텍스트 폭을 빼앗지 않게 아래로 배치. 좁은 폭에서는 시간과 종류·제목 아래 주소가 가용 폭을 쓰게 하고 긴 제목도 읽을 수 있게 개선. 전화 및 +는 별도 영역 유지.
+- src/components/ScheduleDateTimePicker.tsx 고정일 칸은 시안처럼 연도 포함 왼쪽 날짜, 오른쪽 파란 시간 선택/HH:mm으로 표시. 휠 제목도 연도 포함. 일반 경로 기존 표시 유지. src/components/ScheduleAgendaComposer.tsx에서 일반 신규 등록도 시간 없이 방문 매물 스케줄 만들기 단계 진입·저장 차단(시간 먼저 선택 안내), 일반 경로의 단순 고객명/업무명 입력은 기존처럼 허용. 관련 e2e/schedule-agenda.spec.ts에서 순서 확인 및 필요시 갱신. U9 나머지 유지. Codex 재검증.
+
+### U9-2 최종 검수
+- src/app/navi/page.tsx에서 꺾쇠 제거로 남은 ScheduleIcon 미사용 import 삭제. src/lib/scheduleAgenda.ts의 shouldShowDailyAgenda가 모든 일정을 다시 정렬하지 않도록 3일 미종료 조건을 공통 판정 함수로 추출해 some으로 검사하고 agendaUpcomingItems도 동일 기준으로 필터 후 시간순 정렬한다. src/lib/scheduleAgenda.test.ts의 3일·정렬 회귀 확인. 그 외 변경 금지. Codex가 lint·단위·빌드·브라우저 재검사.
+
+### U9-3 대화 문구 회귀
+- 격리 Chromium에서 날짜별 기타일정 대화로 시간만 확정하면 다시 날짜와 시간을 묻는 일반 안내와 예시가 나옴. src/lib/agendaConversation.ts의 fixedDateConversationQuestion에서 시간 확정 후 기타일정 제목이 비었으면 업무명을 말씀해 주세요. 문구만 반환한다. src/lib/agendaConversation.test.ts에서 이 질문과 예시(은행 업무) 검증. 일반 경로 보존. Codex가 재검사.
+
+### U9-4 저장 버튼 가림 보완
+- 격리 Chromium 390×844, 날짜 고정 기타일정의 대화 문자입력 확인 단계에서 저장 하단 571px이 컨트롤 상단 553px 아래로 일부 가려짐. src/components/ScheduleAgendaComposer.tsx의 bottom 자동 스크롤 여백(264px)을 하단 도구 높이와 안전 여백에 맞춰 최소 320px로 보완하고 키보드가 열릴 때도 반영. 다른 UI·동작 유지. Codex가 저장 버튼 위치와 저장 결과 재검증.
+- 검증 기록. 빌드 동시 실행 중 기존 notificationBadgeSync.test.ts의 20ms 대기 검사 한 번 실패. 단독 43개 및 전체 1,883개 통과. 무관한 알림 파일 변경 없음.
+- U9 및 보완 1~4 완료. Codex가 320~430px 격리 브라우저, 대화·직접 입력, 시간 취소와 변경, 고정일 저장, 3일 표시, 단위·lint·빌드를 확인했다. docs/WORK_REPORTS/2026-12-16-agenda-day-plus.md 참조.

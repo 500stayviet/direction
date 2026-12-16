@@ -1,7 +1,33 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {emptyAgenda} from "./scheduleAgenda";
+import {collectFixedDateAnswer,fixedDateConversationQuestion} from "./agendaConversation";
 import {agendaBatchText,agendaPendingNotes,agendaQuestionExample,collectAgendaAnswer,conversationQuestion,emptyAgendaConversation,isAgendaAffirmative,mergeAgendaBatch,nextConversationField} from "./agendaConversation";
+
+test("날짜별 대화 입력은 시간이 확정되기 전에 후속 입력을 받지 않고 날짜를 바꾸지 않는다",()=>{
+ const fixed="2026-12-20";
+ const visit=emptyAgenda("visit",fixed);
+ assert.equal(fixedDateConversationQuestion(visit,emptyAgendaConversation(),fixed),"시간을 오전 또는 오후로 말씀해 주세요.");
+ // 시간 없는 후속 답변(고객명)은 저장하지 않는다.
+ const noTime=collectFixedDateAnswer(visit,emptyAgendaConversation(),"김민수 고객",fixed);
+ assert.equal(noTime.draft.guestName,"");assert.equal(noTime.draft.time,"");assert.equal(noTime.draft.date,fixed);
+ // 다른 날짜 발화는 시간만 반영하고 날짜는 고정일을 유지한다.
+ const timed=collectFixedDateAnswer(visit,emptyAgendaConversation(),"내일 오후 두 시",fixed);
+ assert.equal(timed.draft.date,fixed);assert.equal(timed.draft.time,"14:00");
+ assert.equal(fixedDateConversationQuestion(timed.draft,timed.session,fixed),"방문할 고객명을 말씀해 주세요.");
+ // 시간 확정 뒤 날짜 발화로도 날짜가 바뀌지 않는다.
+ const later=collectFixedDateAnswer(timed.draft,timed.session,"12월 25일",fixed);
+ assert.equal(later.draft.date,fixed);
+ // 기타 일정도 시간 없이는 업무명을 받지 않는다.
+ const other=emptyAgenda("other",fixed);
+ assert.equal(collectFixedDateAnswer(other,emptyAgendaConversation(),"은행 업무",fixed).draft.title,"");
+ assert.equal(collectFixedDateAnswer(other,emptyAgendaConversation(),"은행 업무 오후 3시",fixed).draft.time,"15:00");
+ // 시간만 확정되고 제목이 비었으면 업무명만 묻고 예시는 은행 업무.
+ const otherTimed=collectFixedDateAnswer(other,emptyAgendaConversation(),"오후 세 시",fixed);
+ assert.equal(otherTimed.draft.time,"15:00");assert.equal(otherTimed.draft.title,"");
+ const otherQuestion=fixedDateConversationQuestion(otherTimed.draft,otherTimed.session,fixed);
+ assert.equal(otherQuestion,"업무명을 말씀해 주세요.");assert.equal(agendaQuestionExample(otherQuestion),"은행 업무");
+});
 
 test("단순 입력은 날짜·시간·고객·공동중개 순으로 자체 처리하고 AI 0회",()=>{
  let d=emptyAgenda("balance"),s=emptyAgendaConversation();

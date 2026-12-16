@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ScheduleAgendaComposer } from "@/components/ScheduleAgendaComposer";
+import { agendaFixedDate, scheduleDate } from "@/lib/scheduleAgenda";
 import { useLegacyScheduleConflict } from "@/components/LegacyScheduleConflict";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -588,7 +589,7 @@ function ScheduleCreateInner() {
 
 function ScheduleNewEntry() {
   const params = useSearchParams();
-  return params.get("customerId") || params.get("legacy") === "1" ? <ScheduleCreateInner /> : <ScheduleAgendaComposer fromHome={params.get("from") === "home"} />;
+  return params.get("customerId") || params.get("legacy") === "1" ? <ScheduleCreateInner /> : <ScheduleAgendaComposer fromHome={params.get("from") === "home"} fixedDate={agendaFixedDate(params.get("date"), scheduleDate())} />;
 }
 
 export default function NewSchedulePage() {
