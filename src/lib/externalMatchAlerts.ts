@@ -316,6 +316,11 @@ let pending: {
  */
 let detailObserved = new Map<string, { sig: string; authEpoch: number; ids: string[] }>();
 let detailVersion = 0;
+/**
+ * 현재 검증된 서버 스냅샷의 유효 쌍(제외·중복 제거) — 기준 종류·ID별 공개 ID. 메모리 전용이며 읽음 상태는 담지 않는다
+ * (읽음은 조회 시점의 현재 state.read 로 거른다). 계정이 바뀌면 비운다.
+ */
+let candidateIndex = new Map<string, string[]>();
 let onLocalChange: (() => void) | null = null;
 let onServerNeeded: ((uid: string) => void) | null = null;
 
@@ -455,6 +460,7 @@ export function ensureExternalAlertsUser(uid: string | null | undefined) {
   validatedFor = null;
   serverReadyFor = null;
   detailObserved = new Map();
+  candidateIndex = new Map();
   detailVersion += 1;
   state = next ? load(next) : emptyExternalState();
   refreshView();
@@ -567,6 +573,52 @@ export function markExternalServerReady(uid: string) {
   if (p && p.uid === uid) applyExternalSnapshot(p.uid, p.pairs, p.isExcluded);
 }
 
+/** 현재 스냅샷으로 후보 인덱스를 교체한다. 내용이 바뀌었으면 true. */
+function replaceCandidateIndex(
+  pairs: readonly ExternalAlertPair[],
+  isExcluded: (p: ExternalAlertPair) => boolean
+): boolean {
+  const next = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const p of pairs) {
+    const key = externalPairKey(p.baseKind, p.baseId, p.publicId);
+    if (seen.has(key) || isExcluded(p)) continue;
+    seen.add(key);
+    const bk = `${p.baseKind}:${p.baseId}`;
+    const list = next.get(bk);
+    if (list) list.push(p.publicId);
+    else next.set(bk, [p.publicId]);
+  }
+  let same = next.size === candidateIndex.size;
+  if (same) {
+    for (const [k, ids] of next) {
+      const old = candidateIndex.get(k);
+      if (!old || !sameStrings(old, ids)) {
+        same = false;
+        break;
+      }
+    }
+  }
+  if (same) return false;
+  candidateIndex = next;
+  return true;
+}
+
+/**
+ * 카드·상세 공통 미확인 조회 — 현재 계정이 서버 스냅샷으로 검증된 경우에만 후보(최초 동기화 때 known 에만 남은 쌍 포함)를
+ * 알림 미확인·상세 관측과 합친다. 읽음 우선·중복 제거는 selectExternalUnseenIds 가 맡는다.
+ */
+export function selectExternalCardUnseenIds(
+  uid: string | null | undefined,
+  baseKind: ExternalBaseKind,
+  baseId: string,
+  observed: readonly string[]
+): string[] {
+  if (!uid || uid !== currentUser || validatedFor !== uid) return [];
+  const candidates = candidateIndex.get(`${baseKind}:${baseId}`) ?? [];
+  return selectExternalUnseenIds(view, candidates.length ? [...candidates, ...observed] : observed, baseKind, baseId);
+}
+
 /** 성공한 스냅샷 적용 — 현재 계정과 같은 계정의 응답만 받고, 서버 설정이 준비되기 전에는 보류한다. */
 export function applyExternalSnapshot(
   uid: string,
@@ -583,7 +635,10 @@ export function applyExternalSnapshot(
   lastSnapshot = { uid, pairs, isExcluded };
   const wasValidated = validatedFor === uid;
   validatedFor = uid;
+  const indexChanged = replaceCandidateIndex(pairs, isExcluded);
+  if (indexChanged) detailVersion += 1;
   const next = reconcileExternalAlerts(state, pairs, { isExcluded, now });
+  if (next === state && indexChanged) listeners.forEach((fn) => fn());
   if (next !== state) {
     set(next, { syncRemote: true }); // 저장·화면 갱신·알림을 한 번에
   } else {

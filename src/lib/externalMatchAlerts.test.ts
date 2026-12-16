@@ -24,6 +24,9 @@ import {
   markExternalPairSeen,
   reconcileExternalAlerts,
   selectExternalUnseenIds,
+  selectExternalCardUnseenIds,
+  subscribeExternalAlerts,
+  getExternalDetailVersion,
   setExternalDetailObserved,
   clearExternalDetailObserved,
   getExternalDetailObserved,
@@ -374,6 +377,93 @@ describe("상세 관측 + 전역 미확인 공통 선택기", () => {
     setExternalDetailObserved("u1", "customer", "c1", "s", ["nm_p_b"], 4);
     ensureExternalAlertsUser("u2");
     assert.deepEqual(observed("u2"), []);
+    ensureExternalAlertsUser(null);
+  });
+});
+
+describe("U3 카드 전용 조회 — 최초 동기화 때 known 에만 남은 쌍 복원", () => {
+  const card = (uid: string, kind: "customer" | "property", baseId: string, observed: string[] = []) =>
+    selectExternalCardUnseenIds(uid, kind, baseId, observed);
+  const start = (uid: string) => {
+    ensureExternalAlertsUser(null);
+    ensureExternalAlertsUser(uid);
+    markExternalServerReady(uid);
+  };
+  let notified = 0;
+  const unsub = () => subscribeExternalAlerts(() => { notified += 1; });
+
+  it("검증 전에는 비고, 최초 조회에서 푸시(unseen) 없이 카드 후보가 노출된다", () => {
+    start("u1");
+    assert.deepEqual(card("u1", "customer", "c1"), []);
+    assert.equal(applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_a")], none), true);
+    assert.equal(getExternalAlertsSnapshot("u1").unseen.length, 0); // 알림 억제 유지
+    assert.deepEqual(card("u1", "customer", "c1"), ["nm_p_a"]);
+    ensureExternalAlertsUser(null);
+  });
+
+  it("기존 known 쌍(행복)과 새 쌍(한결)이 함께 노출되고 양방향 종류가 분리된다", () => {
+    start("u1");
+    applyExternalSnapshot("u1", [P("customer", "c1", "nm_p_hb"), P("property", "p1", "nm_c_x")], none);
+    applyExternalSnapshot(
+      "u1",
+      [P("customer", "c1", "nm_p_hb"), P("customer", "c1", "nm_p_hg"), P("property", "p1", "nm_c_x")],
+      none
+    );
+    assert.deepEqual(card("u1", "customer", "c1").sort(), ["nm_p_hb", "nm_p_hg"]);
+    assert.deepEqual(card("u1", "property", "p1"), ["nm_c_x"]);
+    assert.deepEqual(card("u1", "property", "c1"), []);
+    ensureExternalAlertsUser(null);
+  });
+
+  it("한 건 열람은 그 건만 빠지고, 원격 읽음 병합 뒤에도 현재 read 가 반영되며 재조회로 되살아나지 않는다", () => {
+    start("u1");
+    const pairs = [P("customer", "c1", "nm_p_a"), P("customer", "c1", "nm_p_b")];
+    applyExternalSnapshot("u1", pairs, none);
+    markExternalPairSeenNow("u1", "customer", "c1", "nm_p_a");
+    assert.deepEqual(card("u1", "customer", "c1"), ["nm_p_b"]);
+    applyExternalPrefsFromRemote({
+      baselineDone: true,
+      known: [],
+      read: [externalPairKey("customer", "c1", "nm_p_b")],
+      unseen: [],
+    });
+    assert.deepEqual(card("u1", "customer", "c1"), []);
+    applyExternalSnapshot("u1", pairs, none);
+    assert.deepEqual(card("u1", "customer", "c1"), []);
+    ensureExternalAlertsUser(null);
+  });
+
+  it("쌍 제거·재등장은 구독 알림과 detailVersion 을 올린다", () => {
+    start("u1");
+    const a = P("customer", "c1", "nm_p_a");
+    const b = P("customer", "c1", "nm_p_b");
+    applyExternalSnapshot("u1", [a, b], none);
+    const stop = unsub();
+    const v0 = getExternalDetailVersion();
+    const n0 = notified;
+    applyExternalSnapshot("u1", [a], none);
+    assert.deepEqual(card("u1", "customer", "c1"), ["nm_p_a"]);
+    assert.ok(getExternalDetailVersion() > v0);
+    assert.ok(notified > n0);
+    const v1 = getExternalDetailVersion();
+    applyExternalSnapshot("u1", [a], none); // 변화 없음
+    assert.equal(getExternalDetailVersion(), v1);
+    applyExternalSnapshot("u1", [a, b], none);
+    assert.deepEqual(card("u1", "customer", "c1"), ["nm_p_a", "nm_p_b"]);
+    stop();
+    ensureExternalAlertsUser(null);
+  });
+
+  it("제외·중복 제거, 상세 관측과 한 번만 합치기, 계정 전환 시 초기화", () => {
+    start("u1");
+    const a = P("customer", "c1", "nm_p_a");
+    const ex = P("customer", "c1", "nm_p_ex");
+    applyExternalSnapshot("u1", [a, a, ex], (p) => p.publicId === "nm_p_ex");
+    assert.deepEqual(card("u1", "customer", "c1", ["nm_p_a", "nm_p_obs"]), ["nm_p_a", "nm_p_obs"]);
+    assert.deepEqual(card("u2", "customer", "c1"), []); // 다른 계정 요청 차단
+    start("u2");
+    assert.deepEqual(card("u2", "customer", "c1"), []);
+    assert.deepEqual(card("u1", "customer", "c1"), []);
     ensureExternalAlertsUser(null);
   });
 });

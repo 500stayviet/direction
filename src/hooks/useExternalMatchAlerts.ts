@@ -15,7 +15,7 @@ import {
   getExternalAlertsSnapshot,
   getExternalDetailObserved,
   getExternalDetailVersion,
-  selectExternalUnseenIds,
+  selectExternalCardUnseenIds,
   subscribeExternalAlerts,
   type ExternalAlertPair,
   type ExternalBaseKind,
@@ -57,7 +57,8 @@ export function useExternalUnseenFor(kind: ExternalBaseKind, baseId: string, act
   return useMemo(() => {
     void version;
     const observed = getExternalDetailObserved(uid, kind, baseId, signature, epoch);
-    return selectExternalUnseenIds(snap, observed, kind, baseId)
+    void snap;
+    return selectExternalCardUnseenIds(uid, kind, baseId, observed)
       .filter((id) => !excluded.has(networkPairKey(kind, baseId, id)));
   }, [snap, version, uid, kind, baseId, signature, epoch, excluded]);
 }

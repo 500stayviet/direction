@@ -2795,3 +2795,12 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - 검수 보완 기준. isForeignTeamItem은 작성자 누락에도 false이므로 양쪽 모두 (ownerUserId ?? createdBy)가 비어 있지 않은 현재 userId와 같은 경우만 허용한다. 소유자 누락·타인 ownerUserId 회귀 검증을 포함한다.
 - alertCounts.ts와 notificationBadgeSync.ts가 양쪽 배열 길이를 합산하므로 unseenMatchCustomer/Property 저장 배열을 복제하지 않는다. applyOneSidedUnseen과 syncOwnMatchPairs에서 기존 원본을 유지하고 별도 메모리 집합으로만 반대편을 표시한다. 구독 버전 변경, 최초 단방향 원본·읽음 후 양쪽 해제·총합 1건을 검증한다.
 - 검수 완료. Claude Code 1차 구현에서 2쌍이 총 4건으로 집계되어 저장 원본 유지 방식으로 보완했다. Codex 독립 6개 조합, U2 단독 17개, 전체 단위 1,832개 및 앱 타입 검사·빌드 통과. lint 오류 0건, 기존 경고 13건. 운영 화면·실기기 미검증.
+
+## U3 협업 공유 매칭의 미확인 카드 복원
+- 최초 동기화 때 known에만 저장된 협업 쌍은 계속 새 매칭 표시에서 누락된다. 현재 서버에서 확인된 유효 쌍 중 읽지 않은 건을 기존 계정과 신규 계정 모두 고객·매물 목록과 상세 카드에 표시한다.
+- 최초 동기화 푸시 억제 정책은 유지한다. 이미 열린 쌍, 제외·삭제·공유 해제된 쌍은 되살리지 않는다.
+- src/lib/externalMatchAlerts.ts 에서 계정 설정 병합 완료 뒤 applyExternalSnapshot 성공 시 현재 쌍을 기준 종류·ID별로 메모리에 인덱싱한다. 중복·제외 제거, 계정 변경 초기화, 기존 known만 남은 쌍의 추가·제거 시에도 detailVersion 및 구독 알림을 보장한다. 현재 계정 검증을 거쳐 카드용 조회 함수에서 이 후보를 상세 관측과 합쳐 selectExternalUnseenIds로 읽음 우선 및 중복 제거를 적용한다. 매 카드마다 전체 스냅샷을 순회하지 않는다.
+- src/hooks/useExternalMatchAlerts.ts 의 useExternalUnseenFor에서 위 카드 전용 조회를 사용한다. 기존 조건 서명·계정 세대·제외 처리 유지. useExternalMatches 및 useListCardAlertBadges가 같은 결과를 사용한다.
+- src/lib/externalMatchAlerts.test.ts 에 최초 조회, 기존 known만 있는 행복과 새 한결이 함께 노출되는 사례, 상대 한 건 열람·원격 읽음 병합·재조회, 쌍 제거·재등장, 계정 전환·제외·중복, 양방향 종류, 과거 알림 미발송을 검증한다.
+- 저장 형식, reconcileExternalAlerts의 알림 판정, 앱 알림·탭 합계·푸시, 내 매칭, DB 및 환경파일 변경 금지. Codex가 단독 및 전체 단위 테스트, lint, build, 화면 호출부와 git diff를 검수한다.
+- U3 검수 완료. 최초 등록 쌍 누락을 재현하고 수정 후 2건 표시·알림 1건·재로그인 모의·개별 읽음을 확인했다. 외부 단독 29개 통과. 빌드 동시 실행 중 기존 채팅 시간 테스트 1건 실패 후 단독 65.6ms, 전체 재실행 1,837개 통과. lint 오류 0건, 기존 경고 13건, 앱 타입 검사·빌드 통과. 운영 반영 전.
