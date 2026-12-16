@@ -80,7 +80,7 @@ function AgencyPhoneRow({
   done: boolean;
 }) {
   return (
-    <div className="mt-1.5 flex w-full items-center gap-2">
+    <div className="mt-1 flex w-full items-center gap-2">
       {moneyText ? (
         <p
           title={moneyText}
@@ -127,7 +127,7 @@ function MoneyPhoneRow({
   done: boolean;
 }) {
   return (
-    <div className="mt-1.5 flex w-full items-center gap-2">
+    <div className="mt-1 flex w-full items-center gap-2">
       {moneyText ? (
         <p
           title={moneyText}
@@ -309,30 +309,31 @@ export function CustomerListCard({
               ) : null}
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
-            <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
+            <div className={["flex min-w-0 flex-1 flex-col px-2.5", matchFooter ? "pb-1.5" : "pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
               <ListCardInfo actions={phone && !done ? (
                 <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
                   onClick={(e) => { e.stopPropagation(); onCall?.(); }}
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]">
                   <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]"><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
                 </a>
-              ) : null}>
+              ) : null} moveIn={(
+                <ListMoveIn
+                  label={moveInText}
+                  days={cardMoveInDays(getCustomerMoveInTarget(c))}
+                  done={done}
+                  testId="customer-card-move-in"
+                />
+              )}>
                 {preferredLabel ? (
                   <p data-testid="customer-card-preferred" title={`선호지역: ${preferredLabel}`}
                     className={["min-w-0 break-keep text-[17px] font-extrabold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{preferredLabel}</p>
                 ) : null}
-                {facts.length ? <p data-testid="customer-card-facts" className="mt-auto break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p> : null}
+                {facts.length ? <p data-testid="customer-card-facts" className="break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p> : null}
               </ListCardInfo>
-              <ListMoveIn
-                label={moveInText}
-                days={cardMoveInDays(getCustomerMoveInTarget(c))}
-                done={done}
-                testId="customer-card-move-in"
-              />
-              <ListConditionBadges rows={customerListConditions(c)} done={done} />
+              <ListConditionBadges rows={customerListConditions(c)} done={done} tight />
               {!phone && !done ? <p className="text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p> : null}
               {amount ? (
-                <p data-testid="customer-card-budget" className={["mt-auto pt-[3px] text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
+                <p data-testid="customer-card-budget" className={["mt-auto pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
               ) : null}
               {showMeta || matchFooter ? (
                 <div
@@ -425,19 +426,19 @@ export function CustomerListCard({
             data-testid="customer-card-preferred"
             title={`선호지역: ${preferredLabel}`}
             className={[
-              "mt-1.5 min-w-0 w-full overflow-hidden text-ellipsis whitespace-nowrap text-[14px] font-semibold leading-snug",
+              "mt-1 min-w-0 w-full overflow-hidden text-ellipsis whitespace-nowrap text-[14px] font-semibold leading-snug",
               done ? "text-gray-500" : "text-gray-700",
             ].join(" ")}
           >
             {`선호지역: ${preferredLabel}`}
           </p>
         ) : null}
-        {matchPartnerContact ? <div className="mt-1"><ListConditionBadges rows={customerListConditions(c)} done={done} /></div> : null}
+        {matchPartnerContact ? <ListConditionBadges rows={customerListConditions(c)} done={done} /> : null}
         {moveInLabel || sharer || saved ? (
           <div
             className={[
               "flex items-center gap-2",
-              preferredLabel ? "mt-0.5" : "mt-1.5",
+              preferredLabel ? "mt-0.5" : "mt-1",
             ].join(" ")}
           >
             {moveInLabel ? (

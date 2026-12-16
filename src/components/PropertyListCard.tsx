@@ -197,7 +197,7 @@ export function PropertyListCard({
     const days = done || p.roomType === "토지" || rawMoveIn === "공실" || rawMoveIn === "협의가능" || rawMoveIn === "협의 가능"
       ? null : cardMoveInDays(moveInStart);
     const budget = amount ? (
-      <p data-testid="property-card-budget" className={["mt-auto pt-[3px] min-w-0 max-w-full text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
+      <p data-testid="property-card-budget" className={["mt-auto pt-px min-w-0 max-w-full text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
     ) : null;
     return (
       <div className={["relative", hasTopLabels ? "pt-[11px]" : "", className].join(" ")}>
@@ -268,7 +268,7 @@ export function PropertyListCard({
               ) : null}
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
-            <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
+            <div className={["flex min-w-0 flex-1 flex-col px-2.5", matchFooter ? "pb-1.5" : "pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
               <ListCardInfo actions={<>
                 {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
                 {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
@@ -276,17 +276,16 @@ export function PropertyListCard({
                 ) : (
                   <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} onCall={onCall} />
                 )}
-              </>}>
+              </>} moveIn={<ListMoveIn label={moveInListText} days={days} done={done} testId="property-card-move-in" />}>
                 <PropertyListAddress listCard address={p.address} done={done} />
                 {!matchPartnerContact ? <PropertyListPlace place={propertyListPlaceLine(p)} done={done} /> : null}
                 {facts.length > 0 ? (
-                  <p data-testid="property-card-facts" className={["mt-auto break-keep text-[12.5px] font-semibold leading-[1.15] [overflow-wrap:anywhere] max-[380px]:text-[12px]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
+                  <p data-testid="property-card-facts" className={["break-keep text-[12.5px] font-semibold leading-[1.15] [overflow-wrap:anywhere] max-[380px]:text-[12px]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
                     {facts.join(" · ")}
                   </p>
                 ) : null}
               </ListCardInfo>
-              <ListMoveIn label={moveInListText} days={days} done={done} testId="property-card-move-in" />
-              <ListConditionBadges rows={propertyListConditions(p)} done={done} />
+              <ListConditionBadges rows={propertyListConditions(p)} done={done} tight />
               {budget}
               {matchFooter ? (
                 <div className="mt-px flex w-full min-w-0 items-center gap-1">
@@ -371,7 +370,7 @@ export function PropertyListCard({
           ) : null}
         </div>
 
-        <div className="mt-1.5 flex w-full items-center gap-2">
+        <div className="mt-1 flex w-full items-center gap-2">
           {moneyText ? (
             <p
               title={moneyText}
@@ -429,7 +428,7 @@ export function PropertyListCard({
         <p
           title={[address, room].filter(Boolean).join(" ")}
           className={[
-            "mt-1.5 min-w-0 w-full overflow-hidden text-ellipsis whitespace-nowrap text-[16px] font-bold leading-snug",
+            "mt-1 min-w-0 w-full overflow-hidden text-ellipsis whitespace-nowrap text-[16px] font-bold leading-snug",
             done ? "text-gray-500" : "text-gray-800",
           ].join(" ")}
         >

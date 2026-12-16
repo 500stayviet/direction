@@ -50,7 +50,7 @@ function MiniCard({ side, onOpen }: { side: InquiryMatchSide; onOpen: () => void
         <span className="text-[15px] font-extrabold leading-none max-[325px]:text-[14px]">{side.item.dealType ?? ""}</span>
         {type && <span className="mt-1 max-w-full break-words text-[11px] font-bold leading-tight">{type}</span>}
       </span>
-      <span className="grid min-w-0 flex-1 gap-[3px] px-[9px] py-[7px] max-[325px]:px-1.5">
+      <span data-testid="inquiry-match-body" className="grid min-w-0 flex-1 gap-0.5 px-[9px] py-1.5 max-[325px]:px-1.5">
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <span className={chipClass(side.owner)}>{label}</span>
           <strong className="min-w-0 break-keep text-[14px] font-bold leading-tight text-gray-900 [overflow-wrap:anywhere] max-[325px]:text-[12px]">{matchRegionText(side) || "지역 미입력"}</strong>

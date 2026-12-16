@@ -9,6 +9,7 @@ import {
   signupViaUi,
   uniqueUser,
 } from "./helpers";
+import { expectCardInfoLayout } from "./cardSpacingAsserts";
 
 test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
@@ -95,12 +96,18 @@ for (const width of [320, 360, 390, 430]) {
       const iconBox = await icon.boundingBox();
       expect(addressBox && phoneBox && budgetBox && iconBox && Math.abs(iconBox.y - phoneBox.y) <= 1 && iconBox.x < phoneBox.x && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
       expect(phoneBox && phoneBox.height >= 44 && iconBox && iconBox.height >= 44).toBeTruthy();
-      const dateRow = await card.getByTestId("property-card-move-in").locator("..").boundingBox();
-      const facts = await card.getByTestId("property-card-facts").boundingBox();
       expect(addressBox && iconBox && addressBox.x + addressBox.width <= iconBox.x &&
         Math.abs(addressBox.y - iconBox.y) <= 1).toBeTruthy();
-      expect(dateRow && iconBox && dateRow.y >= iconBox.y + iconBox.height).toBeTruthy();
-      expect(facts && dateRow && Math.abs(dateRow.y - facts.y - facts.height - 1) < 0.1).toBeTruthy();
+      // 주소·호실·평형 묶음이 두 버튼(44px)보다 길면 입주일은 그 바로 아래 1px, 버튼 아래에 붙는다(V2).
+      const placement = await expectCardInfoLayout(card);
+      const textBox = await card.getByTestId("list-card-text").boundingBox();
+      if (textBox && iconBox && textBox.y + textBox.height + 1 >= iconBox.y + iconBox.height) expect(placement).toBe("after-text");
+      else expect(placement).not.toBeNull();
+      const dateRow = await card.getByTestId("card-move-in-row").boundingBox();
+      const facts = await card.getByTestId("property-card-facts").boundingBox();
+      if (placement !== "beside") expect(dateRow && iconBox && dateRow.y >= iconBox.y + iconBox.height - 0.6).toBeTruthy();
+      if (placement !== "below") expect(facts && dateRow && Math.abs(dateRow.y - facts.y - facts.height - 1) < 0.1).toBeTruthy();
+      expect(await address.evaluate((n) => getComputedStyle(n).fontSize)).toBe("17px");
       const article = await card.locator("article").boundingBox();
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 155 : 180);

@@ -54,7 +54,7 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
           <span className="text-[20px] font-extrabold leading-none">{item.dealType}</span>
           <span className="max-w-full break-keep text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">{displayRoomType(item.roomType ?? undefined, item.buildingKind ?? undefined)}</span>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col px-2.5 pb-1 pt-3">
+        <div className={`flex min-w-0 flex-1 flex-col px-2.5 pt-3 ${onExclude ? "pb-1.5" : "pb-1"}`}>
           <ListCardInfo actions={<>
             <button type="button" data-testid="network-card-chat" aria-label={unread ? `채팅 문의, 미읽음 ${unread}건` : "채팅 문의"} disabled={!ready} className={`${action} disabled:opacity-50`} onClick={(e) => { e.stopPropagation(); onChat(); }}>
               <span className={icon}><svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/><circle cx="8" cy="11" r=".8"/><circle cx="12" cy="11" r=".8"/><circle cx="16" cy="11" r=".8"/></svg></span>
@@ -72,13 +72,12 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
                 <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
               </button>
             )}
-          </>}>
+          </>} moveIn={<ListMoveIn label={item.moveInLabel ? "입주 " + item.moveInLabel : ""} days={item.moveInDays} />}>
             {region && <p className="break-keep text-[17px] font-extrabold leading-[1.15] text-gray-900 [overflow-wrap:anywhere]">{region}</p>}
-            {facts.length > 0 && <p className="mt-auto break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p>}
+            {facts.length > 0 && <p className="break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p>}
           </ListCardInfo>
-          <ListMoveIn label={item.moveInLabel ? "입주 " + item.moveInLabel : ""} days={item.moveInDays} />
-          <ListConditionBadges rows={rows} />
-          <p className="mt-auto break-keep pt-[3px] text-right text-[20px] font-extrabold leading-[1.1] tracking-tight text-gray-900 [overflow-wrap:anywhere] max-[340px]:text-[17px]">{amount}</p>
+          <ListConditionBadges rows={rows} tight />
+          <p data-testid="network-card-amount" className="mt-auto break-keep pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight text-gray-900 [overflow-wrap:anywhere] max-[340px]:text-[17px]">{amount}</p>
           <div className="mt-px flex min-w-0 items-center justify-end gap-1">
             {onExclude && <div className="mr-auto shrink-0"><ExcludeIconButton onClick={onExclude} /></div>}
             <p className="min-w-0 truncate text-right text-[9px] leading-none text-[#6B7280]">{item.registeredDate ? `${item.registeredDate.slice(5).replace("-", ".")} · ` : ""}{item.agency.name}</p>

@@ -9,6 +9,7 @@ import {
   signupViaUi,
   uniqueUser,
 } from "./helpers";
+import { expectCardInfoLayout } from "./cardSpacingAsserts";
 
 test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
@@ -153,12 +154,20 @@ for (const width of [320, 360, 390, 430]) {
       );
       expect(snug).toBeTruthy();
       expect(preferredBox && moveInBox && preferredBox.y < moveInBox.y).toBeTruthy();
-      const dateRow = await moveIn.locator("..").boundingBox();
       expect(preferredBox && phone && preferredBox.x + preferredBox.width <= phone.x &&
         Math.abs(preferredBox.y - phone.y) <= 1).toBeTruthy();
-      expect(dateRow && phone && dateRow.y >= phone.y + phone.height).toBeTruthy();
-      const facts = await card.getByTestId("customer-card-facts").boundingBox();
-      if (facts && dateRow) expect(dateRow.y - facts.y - facts.height).toBeCloseTo(1, 1);
+      // 입주일은 한 번만 렌더링되고 버튼과 겹치지 않는다. 버튼 옆에 통째로 들어가면 직전 정보 1px 아래,
+      // 아니면 버튼 아래 전체 폭(V2). 글자 크기·버튼 크기와 기준점은 그대로다.
+      const placement = await expectCardInfoLayout(card);
+      expect(placement).not.toBeNull();
+      // 넓은 화면: 날짜와 D-day가 전화 버튼 왼쪽 남는 폭에 붙는다
+      if (width === 430) expect(placement).toBe("beside");
+      // 좁은 화면: 긴 기간과 D-day가 버튼 옆에 다 들어가지 않으면 버튼 아래 전체 폭으로 내려간다
+      if (width === 320 && (await card.getByTestId("card-move-in-countdown").count()) > 0) expect(placement).toBe("below");
+      for (const [id, size] of [["customer-card-preferred", "17px"], ["customer-card-facts", "12.5px"]] as const) {
+        const el = card.getByTestId(id);
+        if ((await el.count()) > 0) expect(await el.evaluate((n) => getComputedStyle(n).fontSize)).toBe(size);
+      }
       expect(badges && budget && badges.y + badges.height <= budget.y + 1).toBeTruthy();
       expect(phone && budget && phone.y + phone.height <= budget.y + 1).toBeTruthy();
       expect(budget && meta && meta.y >= budget.y + budget.height - 1).toBeTruthy();

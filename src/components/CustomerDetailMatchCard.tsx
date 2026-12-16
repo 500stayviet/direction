@@ -134,7 +134,8 @@ const withoutConditionFacts = (items: string[]) => items.filter((f) => !/^(대�
 
 function Conditions({ rows }: { rows: ListConditionRows }) {
   if (!rows[0].length && !rows[1].length) return null;
-  return <div className="mt-1"><ListConditionBadges rows={rows} /></div>;
+  // 배지 자체의 위 간격(4px)만 사용한다 — 감싸는 여백과 중복되지 않게
+  return <ListConditionBadges rows={rows} />;
 }
 
 function Facts({ items }: { items: string[] }) {

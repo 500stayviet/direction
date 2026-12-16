@@ -10,6 +10,7 @@ import {
   signupViaUi,
   uniqueUser,
 } from "./helpers";
+import { expectCardInfoLayout, expectExcludeButtonInside } from "./cardSpacingAsserts";
 
 test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
@@ -323,6 +324,13 @@ for (const width of [320, 430]) {
       const right = row.getByTestId("swipe-action-right");
       await expect(card).toBeVisible({ timeout: 30_000 });
       await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      // V2: 짧은 지역·공실 입주는 채팅·전화 버튼 왼쪽에 붙고, 하단 제외 버튼 터치 영역은 잘리지 않는다
+      expect(await expectCardInfoLayout(card)).toBe("beside");
+      await expectExcludeButtonInside(card);
+      const amount = await card.getByTestId("network-card-amount").boundingBox();
+      const callArea = await card.getByTestId("list-card-actions").boundingBox();
+      expect(amount && callArea && amount.y >= callArea.y + callArea.height - 0.6).toBeTruthy();
+      expect(await card.getByTestId("network-card-amount").evaluate((n) => getComputedStyle(n).fontSize)).toBe(width <= 340 ? "17px" : "20px");
       await expect(left).toBeHidden();
       await expect(right).toBeHidden();
 

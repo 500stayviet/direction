@@ -8,11 +8,15 @@ export const conditionToneClass = {
   no: "bg-[#FEF0F0] text-[#B91C1C]",
 };
 
-export function ListConditionBadges({ rows, done = false }: { rows: ListConditionRows; done?: boolean }) {
+/**
+ * tight: 목록형·협업 카드 문맥에서만 배지 위 간격을 2px로 줄인다.
+ * 배지 크기·가로 간격·줄바꿈은 문맥과 관계없이 같다.
+ */
+export function ListConditionBadges({ rows, done = false, tight = false }: { rows: ListConditionRows; done?: boolean; tight?: boolean }) {
   const chips = rows.flat();
   if (!chips.length) return null;
   return (
-    <div className="@container mt-1 min-w-0" data-testid="list-condition-badges">
+    <div className={`@container min-w-0 ${tight ? "mt-0.5" : "mt-1"}`} data-testid="list-condition-badges">
       <div className="flex flex-wrap gap-0.5 @min-[234px]:gap-[3px]">
         {chips.map((chip) => (
           <span
