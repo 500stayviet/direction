@@ -3075,3 +3075,30 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - 320·360·390·430px과 PC 1280px 이상, 325·340·380px 전후 및 실제 줄바꿈 경계에서 같은 가상 데이터로 전후를 비교한다. PC는 기존 가운데 430px을 유지한다. 화면 폭보다 좁은 모달·상세 내부와 큰 글자 설정, 긴 지역명·동호수·기간·예산 범위·평수 유무·공실·토지·무보증·비입주·계약 완료·전화 없음·버튼 0/1/2개를 포함한다.
 - 대표 390px 시안에서 희망 8평 원룸·15평 투룸·25평 상가는 본체 약 137→124px, 건물명·호수 매물은 약 144→140px이다. 참고치이며 실제 높이는 내용에 따른다. 짧은 카드는 공백이 줄고 긴 카드는 필요한 줄 수를 확보해야 한다. 기본 글자와 확대 상태에서 가로 넘침, 버튼 가림, 겹침과 터치 잘림이 없어야 한다.
 - npm run test:unit, npm run lint, npm run build 및 관련 Playwright 검사를 격리 환경에서 수행하고 해당 격리 테스트 데이터만 정리한다. 실기기와 모의 확인을 구분한다. 시안은 실제 렌더링 PNG로 직접 열어 검수하고 대화 미리보기 및 열 수 있는 원본을 제공한다.
+
+### V2-1 카드 E2E 데이터 수정 · 완료 판정 전 우선 실행
+- 기준 f4c400f. e2e/card-vertical-spacing.spec.ts의 상세 양방향 매칭(320·390px) 및 e2e/network-match-card-design.spec.ts의 nmlast는 고객 기본 선호동 성내동과 insertSharedProperty의 천호동이 달라 내 매물 행이 없다. 해당 두 고객 생성 호출만 preferredDongs를 ["강동구|천호동"]으로 지정한다.
+- e2e/card-vertical-spacing.spec.ts의 팀 등록 2건은 기존 roomNo만으로 묶이지 않는다. e2e/team-member-edit-hide.spec.ts의 정상 픽스처처럼 두 건 모두 각 payload를 유지한 채 같은 address와 같은 unitAddress(dongMode single, floorKind above, ho 101)를 명시해 검증한다. 조회·저장 실패를 검사하고 기존 배치·선택·터치 검사는 유지한다.
+- 두 spec의 위 데이터 수정만 진행한다. 공통 헬퍼·앱·DB·설정·기존 단언 변경 금지. 협업 상세 연락 버튼 실패는 Codex가 별도 재현한다. Codex는 독립된 로컬 DB로 영향받은 케이스와 네 spec 전체, 단위·lint·빌드·잔여 계정을 확인한다.
+
+### V2-2 팀 선택 모달 및 협업 상세 애니메이션 검사
+- V2-1 반영 후 상세 두 폭 통과. 팀 등록 2건 버튼까지 통과하나 src/components/ui/Modal.tsx는 dialog 역할이 없어 getByRole("dialog")가 행 0개를 찾는다. e2e/card-vertical-spacing.spec.ts에서 등록 2건 제목을 확인하고 TeamPropertyGroupCard가 렌더하는 해당 묶음 내부의 ul과 li에 한정한다. 행 2개와 각각의 전화 링크(tel:01012345678)·터치 높이·선택 후 해당 매물 상세 이동을 실제로 단언한다. 모달 slide-up 전환 완료 후 측정한다.
+- e2e/network-match-card-design.spec.ts의 전화·채팅 좌표는 모달 220ms slide-up 중 서로 다른 프레임을 재서 흔들린다. Codex가 같은 프레임의 두 Y값이 서로 같고 387.7→371.7로 이동함을 실측했다. 상세 표시 후 측정 전 가장 가까운 .animate-in의 getAnimations() 중 slide-up의 finished만 대기한다. 닫기·재오픈 뒤 좌표 재사용 주의. 두 버튼의 실제 사각형은 동일 프레임에 측정하며 같은 행·순서·비겹침 검사는 유지한다. 임의 sleep·타임아웃 증가 금지. 두 spec만 수정하고 앱·헬퍼·DB·설정 변경 금지.
+
+### V2-3 전환 직후 레이아웃과 로그인 입력 안정화
+- V2-2 팀·상세·nmlast 통과. e2e/network-match-card-design.spec.ts에서 customer 공개 번호 있음의 contactBox를 이동 중에 읽어 193행 금액 위 위치 단언이 실패했다. slide-up 완료 대기를 상세 표시 직후 첫 boundingBox 이전으로 옮긴다. 애니메이션 종료 후 전화/채팅 동시 측정 유지. 모달 닫힘 뒤 위치 비교도 같은 시점에 읽는다. 임의 대기와 단언 완화 금지.
+- e2e/customer-list-design.spec.ts의 로그인 실패 캡처에서 아이디만 비고 비밀번호는 입력된 상태를 확인했다. src/components/AuthGate.tsx는 로그인 경로가 부팅 완료 전에도 보인다. e2e/helpers.ts의 loginViaUi에서만 로그인 폼 두 값을 채운 후 제출 직전 실제 값이 모두 유지되는지 확인하고 입력이 유실됐을 때만 제한된 시간 안에 폼을 다시 채운다. 비밀번호 값은 로그·오류에 출력하지 않고 불리언으로만 확인한다. 로그인 제출은 반드시 1회, 기존 실패 테스트용 fillLoginForm은 유지한다. 서버 인증, 공통 타임아웃, 앱과 다른 파일은 변경하지 않는다. Codex가 격리 DB로 전체 네 spec 및 로그인 회귀를 검사한다.
+
+### V2-4 동일 테스트가 만든 팀만 정리
+- 일회용 DB에서 팀 검사를 두 번 수행한 후 소유자 Auth 2건과 팀 2건이 남았다. 005_workspaces.sql의 workspaces.created_by ON DELETE RESTRICT 때문으로 공용 purgeE2eUser는 오류를 검사하지 않는다. e2e/card-vertical-spacing.spec.ts 팀 테스트의 finally에서 자신이 만든 매물 2건의 ID를 보관해 해당 워크스페이스·소유자·ID 조건으로 먼저 제거한다. 이후 이 테스트가 실제 생성한 pair.ws.workspaceId와 소유자 created_by 양쪽을 모두 조건으로 단일 workspaces 행을 정리하고 기존 두 계정 정리를 반드시 실행한다. 회원·감사로그는 기존 FK를 따른다. 정리 오류를 검사하고 두 계정이 실제 삭제됐는지도 확인한다. 다른 팀·접두사 일괄 정리, 공용 purge 변경, 앱·DB 설정 수정·실행 금지.
+- e2e/helpers.ts loginViaUi의 V2-3 빠른 반복은 로그인 전 1회 재입력 및 불리언 확인으로 단순화하거나 Playwright의 제한된 폴링을 사용해 바쁜 루프를 없앤다. 비밀번호 출력과 로그인 제출 재시도 금지. Codex가 로컬에서 재검증한다.
+
+### V2-5 로그인 화면 초기화 대기
+- 3차 25/26. 팀 생성 전 로그인에서 DOM 값 검사는 통과했는데 제출 후 입력이 사라지고 로그인 실패. 로그인은 AuthGate 부팅 전에도 노출된다.
+- e2e/helpers.ts loginViaUi에서 입력 전에 e2e/home-updates.spec.ts의 기존 React 이벤트 연결 대기 관례에 따라 두 입력의 onChange 및 폼 onSubmit 연결을 확인. 재제출·시간 지연·비밀값 로그 금지. e2e/card-vertical-spacing.spec.ts 팀 정리 getUserById는 실제 미존재 오류 외 다른 오류도 실패 처리.
+- 전체 26건과 팀 반복 재검증. 앱 코드 및 DB 변경 금지.
+
+### V2-1~5 검증 완료 (2026-12-16)
+- V2-5가 V2-3·4의 입력 재시도를 대체한다. 로그인 폼 이벤트 연결을 확인한 뒤 1회 입력·제출한다.
+- Codex 격리 검증 결과 카드 4개 spec 26/26, 팀·협업 상세·로그인 실패 추가 6/6 통과. 단위 1891/1891, lint 오류 0·경고 13, build 성공. 실기기 및 운영 UI는 미확인.
+- 상세 기록은 docs/WORK_REPORTS/2026-12-16-card-spacing-v2-verification.md 참조. 승인 범위는 claude/v2-card-vertical-spacing에 한정한다.

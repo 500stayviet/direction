@@ -109,7 +109,7 @@ for (const width of [320, 390]) {
       await loginViaUi(page, user);
       userId = (await getAppAuth(page))?.user?.id;
       if (!userId) throw new Error("no user id");
-      const customer = await insertCustomer({ ownerUserId: userId, name: "매칭간격" });
+      const customer = await insertCustomer({ ownerUserId: userId, name: "매칭간격", preferredDongs: ["강동구|천호동"] });
       const own = await insertSharedProperty({ ownerUserId: userId, workspaceId: null, marker: "cvmatch", shared: false });
       await prepareAppPage(page);
 
@@ -143,17 +143,28 @@ test("팀 묶음 카드: 주소·등록 건수 배치 유지, 펼친 등록자 �
   const pair = await createTeamPair(browser);
   const ownerId = (await getAppAuth(pair.ownerPage))?.user?.id;
   const memberId = (await getAppAuth(pair.memberPage))?.user?.id;
+  // 이 테스트가 만든 매물 ID만 보관해 finally 에서 해당 건만 제거한다
+  const createdPropertyIds: string[] = [];
   try {
     if (!ownerId) throw new Error("owner auth missing");
     const first = await insertSharedProperty({ ownerUserId: ownerId, workspaceId: pair.ws.workspaceId, marker: "cvteam1", shared: true });
+    createdPropertyIds.push(first.id);
     const second = await insertSharedProperty({ ownerUserId: ownerId, workspaceId: pair.ws.workspaceId, marker: "cvteam2", shared: true });
-    // 같은 호실로 묶이도록 두 번째 등록 건의 주소만 첫 건과 같게 맞춘다(가상 데이터)
+    createdPropertyIds.push(second.id);
+    // 같은 호실로 묶이도록 두 건 모두 같은 address·unitAddress를 지정한다(가상 데이터)
     const admin = serviceSupabase();
-    const { data, error } = await admin.from("listed_properties").select("payload").eq("id", second.id).single();
-    if (error || !data) throw new Error(`load property: ${error?.message}`);
-    const { error: updateError } = await admin.from("listed_properties")
-      .update({ payload: { ...(data.payload as Record<string, unknown>), address: first.address } }).eq("id", second.id);
-    if (updateError) throw new Error(`update property: ${updateError.message}`);
+    for (const id of [first.id, second.id]) {
+      const { data, error } = await admin.from("listed_properties").select("payload").eq("id", id).single();
+      if (error || !data) throw new Error(`load property: ${error?.message}`);
+      const { error: updateError } = await admin.from("listed_properties").update({
+        payload: {
+          ...(data.payload as Record<string, unknown>),
+          address: first.address,
+          unitAddress: { dongMode: "single", floorKind: "above", ho: "101" },
+        },
+      }).eq("id", id);
+      if (updateError) throw new Error(`update property: ${updateError.message}`);
+    }
 
     const page = pair.memberPage;
     await page.setViewportSize({ width: 360, height: 900 });
@@ -173,10 +184,20 @@ test("팀 묶음 카드: 주소·등록 건수 배치 유지, 펼친 등록자 �
 
     // 펼친 등록자 목록: 이름·저장일 → 거래·금액이 붙어서 이어지고 행 전체를 누를 수 있다
     await count.click();
-    const dialog = page.getByRole("dialog");
-    const rows = dialog.locator("li");
+    // Modal 은 dialog 역할이 없으므로 "등록 2건" 제목이 속한 시트 내부의 ul·li 로 한정한다
+    const title = page.getByRole("heading", { name: "등록 2건", exact: true });
+    await expect(title).toBeVisible();
+    const sheet = title.locator("xpath=ancestor::div[contains(@class,'animate-in')][1]");
+    // slide-up 전환이 끝난 뒤 측정한다
+    await sheet.evaluate((el) =>
+      Promise.all(el.getAnimations().filter((a) => (a as CSSAnimation).animationName?.includes("slide-up")).map((a) => a.finished))
+    );
+    const list = sheet.locator("ul");
+    await expect(list).toHaveCount(1);
+    const rows = list.locator("li");
     await expect(rows).toHaveCount(2);
     for (const row of await rows.all()) {
+      await expect(row.locator('a[href="tel:01012345678"]')).toHaveCount(1);
       const open = row.locator("button").first();
       const box = await open.boundingBox();
       expect(box && box.height >= 44).toBeTruthy();
@@ -185,19 +206,63 @@ test("팀 묶음 카드: 주소·등록 건수 배치 유지, 펼친 등록자 �
       const nameBox = await name.boundingBox();
       const lineBox = await line.boundingBox();
       expect(nameBox && lineBox && lineBox.y >= nameBox.y + nameBox.height - 0.6 && lineBox.y - nameBox.y - nameBox.height <= 4).toBeTruthy();
-      const phone = row.getByTestId("property-card-phone").or(row.getByRole("button", { name: "공유 연락처 확인" }));
-      if ((await phone.count()) > 0) {
-        const phoneBox = await phone.first().boundingBox();
-        expect(phoneBox && phoneBox.height >= 44).toBeTruthy();
-      }
+      const phoneBox = await row.locator('a[href="tel:01012345678"]').boundingBox();
+      expect(phoneBox && phoneBox.height >= 44).toBeTruthy();
     }
     await rows.first().locator("button").first().click();
-    await expect(page).toHaveURL(/\/properties\/[^/?#]+/);
+    await expect(page).toHaveURL(new RegExp(`/properties/(${first.id}|${second.id})(?:[/?#]|$)`));
   } finally {
-    await pair.ownerCtx.close();
-    await pair.memberCtx.close();
-    await purgeE2eUser(memberId);
-    await purgeE2eUser(ownerId);
+    const cleanupErrors: string[] = [];
+    try {
+      await pair.ownerCtx.close();
+      await pair.memberCtx.close();
+    } catch (err) {
+      cleanupErrors.push(`close contexts: ${String(err)}`);
+    }
+    const admin = serviceSupabase();
+    try {
+      // 1) 이 테스트가 만든 매물 2건: 워크스페이스·소유자·ID 조건으로 먼저 제거
+      if (ownerId && createdPropertyIds.length > 0) {
+        const { error } = await admin
+          .from("listed_properties")
+          .delete()
+          .in("id", createdPropertyIds)
+          .eq("workspace_id", pair.ws.workspaceId)
+          .eq("user_id", ownerId);
+        if (error) cleanupErrors.push(`delete properties: ${error.message}`);
+      }
+      // 2) 이 테스트가 만든 단일 워크스페이스 행만 id + created_by 조건으로 제거(created_by RESTRICT 해소)
+      if (ownerId) {
+        const { error } = await admin
+          .from("workspaces")
+          .delete()
+          .eq("id", pair.ws.workspaceId)
+          .eq("created_by", ownerId);
+        if (error) cleanupErrors.push(`delete workspace: ${error.message}`);
+      }
+    } finally {
+      // 3) 워크스페이스 정리 성공 여부와 무관하게 기존 두 계정 정리를 반드시 실행
+      await purgeE2eUser(memberId);
+      await purgeE2eUser(ownerId);
+    }
+    for (const [label, id] of [["member", memberId], ["owner", ownerId]] as const) {
+      if (!id) continue;
+      const { data, error } = await admin.auth.admin.getUserById(id);
+      if (error) {
+        const notFound =
+          (error as { status?: number }).status === 404 ||
+          (error as { code?: string }).code === "user_not_found";
+        if (!notFound) cleanupErrors.push(`verify ${label} auth user: ${error.message}`);
+      } else if (data?.user) {
+        cleanupErrors.push(`${label} auth user still exists`);
+      }
+    }
+    if (ownerId) {
+      const { data, error } = await admin.from("workspaces").select("id").eq("id", pair.ws.workspaceId);
+      if (error) cleanupErrors.push(`verify workspace: ${error.message}`);
+      else if (data && data.length > 0) cleanupErrors.push("workspace still exists");
+    }
+    if (cleanupErrors.length > 0) throw new Error(`team cleanup failed: ${cleanupErrors.join("; ")}`);
   }
 });
 

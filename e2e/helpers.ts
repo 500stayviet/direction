@@ -131,7 +131,28 @@ export async function loginViaUi(
   await expect(page.getByPlaceholder("아이디를 입력하세요")).toBeVisible({
     timeout: 30_000,
   });
+  // 입력 전에 두 입력의 onChange 와 폼 onSubmit 의 React 이벤트 연결을 기다린다
+  await page.waitForFunction(() => {
+    const hasProp = (node: Element | null, prop: string) => {
+      if (!node) return false;
+      const key = Object.keys(node).find((k) => k.startsWith("__reactProps"));
+      if (!key) return false;
+      const props = (node as unknown as Record<string, Record<string, unknown>>)[key];
+      return typeof props?.[prop] === "function";
+    };
+    const id = document.querySelector('input[placeholder="아이디를 입력하세요"]');
+    const pw = document.querySelector('input[placeholder="비밀번호를 입력하세요"]');
+    const form = id?.closest("form") ?? null;
+    return hasProp(id, "onChange") && hasProp(pw, "onChange") && hasProp(form, "onSubmit");
+  });
   await fillLoginForm(page, user);
+  // 값은 출력하지 않고 불리언으로만 확인한다
+  const idInput = page.getByPlaceholder("아이디를 입력하세요");
+  const pwInput = page.getByPlaceholder("비밀번호를 입력하세요");
+  const valuesKept =
+    (await idInput.inputValue()) === user.username &&
+    (await pwInput.inputValue()) === user.password;
+  expect(valuesKept, "로그인 입력값 유지 여부").toBe(true);
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(/\/(\?|$)/);
   await expect(

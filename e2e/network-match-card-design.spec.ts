@@ -148,6 +148,14 @@ for (const kind of ["customer", "property"] as const) {
         const contact = detail.getByTestId("network-detail-contact");
         const location = detail.getByTestId("network-detail-location");
         await expect(agency).toContainText("모의부동산");
+        // 모달 slide-up 전환이 끝난 뒤에만 위치를 읽는다
+        await detail.evaluate((el) =>
+          Promise.all(
+            (el.closest(".animate-in")?.getAnimations() ?? [])
+              .filter((a) => (a as CSSAnimation).animationName?.includes("slide-up"))
+              .map((a) => a.finished)
+          )
+        );
         const agencyBox = await agency.boundingBox();
         const contactBox = await contact.boundingBox();
         expect(agencyBox && contactBox && contactBox.y >= agencyBox.y + agencyBox.height).toBeTruthy();
@@ -157,8 +165,11 @@ for (const kind of ["customer", "property"] as const) {
         await expect(chat).toBeEnabled();
         const call = phone ? contact.getByRole("link") : contact.getByRole("button", { name: /전화 걸기/ });
         await expect(call).toContainText("전화 걸기");
-        const callBox = await call.boundingBox();
-        const chatBox = await chat.boundingBox();
+        // 전환 종료 후 두 버튼을 같은 프레임에 측정한다
+        const [callBox, chatBox] = await page.evaluate(
+          ([a, b]) => [a, b].map((el) => { const r = (el as Element).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }),
+          [await call.elementHandle(), await chat.elementHandle()] as const
+        );
         expect(callBox && chatBox && Math.abs(callBox.y - chatBox.y) <= 1 && chatBox.x >= callBox.x + callBox.width).toBeTruthy();
         if (phone) {
           await expect(call).toHaveAttribute("href", `tel:${phone}`);
@@ -177,9 +188,10 @@ for (const kind of ["customer", "property"] as const) {
 
         if (kind === "customer") {
           await expect(location).toContainText("천호동");
+          const contactBoxNow = await contact.boundingBox();
           const locationBox = await location.boundingBox();
           const amountBox = await detail.getByTestId("network-detail-amount").boundingBox();
-          expect(contactBox && amountBox && locationBox && amountBox.y >= contactBox.y + contactBox.height &&
+          expect(contactBoxNow && amountBox && locationBox && amountBox.y >= contactBoxNow.y + contactBoxNow.height &&
             locationBox.y >= amountBox.y + amountBox.height && Math.abs(locationBox.x - amountBox.x) <= 1).toBeTruthy();
           const locationLabel = await location.locator("p").nth(0).boundingBox();
           const locationValue = await location.locator("p").nth(1).boundingBox();
@@ -223,7 +235,7 @@ test("방금 본 매물과 연락 확인은 분리하고 연결 가능한 전화
     await loginViaUi(page, user);
     userId = (await getAppAuth(page))?.user?.id;
     if (!userId) throw new Error("no user id");
-    const { id } = await insertCustomer({ ownerUserId: userId, name: "김민수" });
+    const { id } = await insertCustomer({ ownerUserId: userId, name: "김민수", preferredDongs: ["강동구|천호동"] });
     const own = await insertSharedProperty({ ownerUserId: userId, workspaceId: null, marker: "nmlast", shared: false });
 
     const other = { ...MATCH, publicId: "nm_e2e_design_new", agency: { ...MATCH.agency, phone: "0212345678" } };
