@@ -6,7 +6,6 @@ import {
   displayRoomType,
   skipsResidentialExtras,
   needsMaintenanceFee,
-  propertyHasParkingInMaintenance,
   formatUnitCountsLine,
   needsRoomBathCounts,
   isUnitRoomType,
@@ -14,9 +13,10 @@ import {
 import {
   formatDepositRent,
   formatMoney,
+  formatParkingFeeText,
   getPropertyMoveInLabel,
   formatPhone,
-  isInsuranceJoined,
+  propertyInsuranceValue,
   needsJeonseInsurance,
   propertyElevatorLabel,
 } from "@/lib/format";
@@ -81,6 +81,9 @@ interface PropertyBriefProps {
 
 const chipBase =
   "inline-flex items-center rounded-full px-3 py-1.5 text-[14px] font-bold leading-none tracking-tight";
+/** 상세 조건 칩 — 고객상세 CustomerBrief와 같은 여백 */
+const detailChipBase =
+  "inline-flex items-center rounded-full px-3.5 py-2 text-[14px] font-bold leading-none tracking-tight";
 /** 유·입주·옵션: 브랜드 블루 톤 / 무: 중립 회색 */
 const chipOn = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
 const chipOff = `${chipBase} bg-[#F2F4F6] text-gray-500`;
@@ -99,14 +102,27 @@ function StatusChip({
   value,
   active,
   detail,
+  detailExtra,
 }: {
   label: string;
   value: string;
   active: boolean;
   detail?: keyof typeof conditionToneClass;
+  /** detail 전용 — 화면에 보이는 보조 설명(주차 비용 등) */
+  detailExtra?: string;
 }) {
+  if (detail) {
+    // 고객상세와 같은 여백·색. 상태는 색 + 읽기 보조(sr-only)로 보존, neutral은 미입력
+    return (
+      <span className={`${detailChipBase} ${conditionToneClass[detail]}`}>
+        {label}
+        <span className="sr-only"> {detail === "neutral" ? "미입력" : value}</span>
+        {detailExtra ? ` · ${detailExtra}` : ""}
+      </span>
+    );
+  }
   return (
-    <span className={detail ? `${chipBase} ${conditionToneClass[detail]}` : active ? chipOn : chipOff}>
+    <span className={active ? chipOn : chipOff}>
       {label} {value}
     </span>
   );
@@ -129,7 +145,8 @@ export function PropertyBrief({
   const detail = variant === "detail";
   const [moveOpen, setMoveOpen] = useState(false);
   const canReorder = Boolean(onSwapWith);
-  const insuranceOn = isInsuranceJoined(property.insuranceType);
+  const insuranceType = propertyInsuranceValue(property.insuranceType);
+  const insuranceOn = insuranceType === "유";
   const showResidentialExtras =
     property.roomType !== "토지" &&
     property.roomType !== "건물" &&
@@ -192,10 +209,6 @@ export function PropertyBrief({
   const hasNotes = Boolean(memoText);
   const showMemo = !matchPartnerPreview && (!omitEmpty || hasNotes);
   const summaryValueClass = "mt-1 text-[15px] font-extrabold leading-snug tracking-tight text-gray-900";
-  const insuranceType = property.insuranceType?.trim();
-  const parkingFeeLabel = propertyHasParkingInMaintenance(property)
-    ? "관리비 포함"
-    : property.parkingFeeType === "포함" ? "별도 주차비 없음" : "별도";
   const roomBathDetails = needsRoomBathCounts(property.roomType) ? (
     <div className="col-span-2 flex min-h-[40px] flex-col justify-center rounded-xl bg-[#F9FAFB] px-2.5 py-1.5">
       <p className="text-[11px] font-bold leading-none text-gray-400">방 · 화장실</p>
@@ -698,7 +711,7 @@ export function PropertyBrief({
         ) : null}
 
         {/* 조건 칩: 대출 → 보증보험 → 주차 → 엘리베이터 */}
-        <div className="flex flex-wrap gap-1.5">
+        <div className={detail ? "flex flex-wrap gap-1" : "flex flex-wrap gap-1.5"}>
           {showResidentialExtras &&
           (!omitEmpty ||
             property.loanAvailable === "유" ||
@@ -716,7 +729,7 @@ export function PropertyBrief({
             property.insuranceType === "유" ||
             property.insuranceType === "무") ? (
           <StatusChip
-            detail={detail ? detailConditionTone(insuranceType && insuranceType !== "미입력" ? insuranceOn : undefined) : undefined}
+            detail={detail ? detailConditionTone(insuranceType ? insuranceOn : undefined) : undefined}
             label="보증보험"
             value={
               insuranceOn
@@ -738,12 +751,15 @@ export function PropertyBrief({
           <StatusChip
             detail={detail ? detailConditionTone(property.parkingType === "유" || property.parkingType === "무" ? property.parkingType === "유" : undefined) : undefined}
             label="주차"
+            detailExtra={
+              detail ? formatParkingFeeText(property) ?? undefined : undefined
+            }
             value={
               property.parkingType === "유"
                 ? [
                     "가능",
-                    detail ? parkingFeeLabel : property.parkingFeeType === "포함" ? "포함" : "별도",
-                    property.parkingFee != null && property.parkingFee > 0
+                    detail ? null : property.parkingFeeType === "포함" ? "포함" : "별도",
+                    !detail && property.parkingFee != null && property.parkingFee > 0
                       ? formatMoney(property.parkingFee)
                       : null,
                   ]

@@ -15,6 +15,7 @@ import {
   getCustomerMoveInLabel,
   getCustomerParkingLabel,
   customerNeedLabel,
+  customerNeedValue,
   needsJeonseInsurance,
   insuranceDepositOf,
   formatPhone,
@@ -39,7 +40,8 @@ const chipBase =
 const chipOn = `${chipBase} bg-[#3182F6]/12 text-gray-900`;
 const chipOff = `${chipBase} bg-[#F2F4F6] text-gray-500`;
 function customerDetailTone(value: string | null | undefined): keyof typeof conditionToneClass {
-  return value === "유" ? "yes" : value === "무" ? "no" : "neutral";
+  // 고객 조건: 필요만 초록, 무관·누락은 회색(빨강은 매물 불가 전용)
+  return value === "유" ? "yes" : "neutral";
 }
 
 /** 원터치 전화 안내 — PropertyBrief와 동일 */
@@ -148,8 +150,14 @@ function StatusChip({
 }) {
   return (
     <span className={detailTone ? `${chipBase} ${conditionToneClass[detailTone]}` : active ? chipOn : chipOff}>
-      {label} {detailTone ? (
-        <span className="sr-only">{detailTone === "neutral" ? "미입력" : value}</span>
+      {label}{" "}
+      {detailTone ? (
+        detailTone === "neutral" && value !== "무관" ? (
+          // 기존 누락 자료: 무관(회색)과 혼동되지 않게 입력 필요를 명시
+          <span className="text-[12px] font-semibold text-amber-600">입력 필요</span>
+        ) : (
+          <span className="sr-only">{value}</span>
+        )
       ) : value}
     </span>
   );
@@ -189,8 +197,10 @@ export function CustomerBrief({
   const showElevator = customer.roomType !== "토지";
   const parkingLabel = getCustomerParkingLabel(customer);
   const loanLabel = getCustomerLoanLabel(customer);
-  const insuranceLabel = customerNeedLabel(customer.insuranceNeeded);
-  const elevatorLabel = customerNeedLabel(customer.elevatorNeeded);
+  const insurance = customerNeedValue(customer.insuranceNeeded);
+  const elevator = customerNeedValue(customer.elevatorNeeded);
+  const insuranceLabel = customerNeedLabel(insurance);
+  const elevatorLabel = customerNeedLabel(elevator);
   const dealLabel = customer.dealType?.trim() || "";
   const typeLabel = displayRoomType(customer.roomType, customer.buildingKind);
   const typeText = typeLabel && typeLabel !== "-" ? typeLabel : "유형";
@@ -300,7 +310,7 @@ export function CustomerBrief({
           <div className="flex flex-wrap gap-1">
             {showLoanInsurancePet ? (
               <StatusChip
-                detailTone={customerDetailTone(customer.loanNeeded ?? (customer.loanType?.trim() ? loanLabel : undefined))}
+                detailTone={customerDetailTone(loanLabel)}
                 label="대출"
                 value={customerNeedLabel(loanLabel)}
                 active={loanLabel !== "무" && loanLabel !== "-"}
@@ -313,15 +323,15 @@ export function CustomerBrief({
               insuranceDepositOf(customer.deposit, customer.depositTo)
             ) ? (
               <StatusChip
-                detailTone={customerDetailTone(customer.insuranceNeeded)}
+                detailTone={customerDetailTone(insurance)}
                 label="보증보험"
-                value={customerNeedLabel(insuranceLabel)}
-                active={insuranceLabel === "유"}
+                value={insuranceLabel}
+                active={insuranceLabel === "필요"}
               />
             ) : null}
             {showParking ? (
               <StatusChip
-                detailTone={customerDetailTone(customer.parkingType)}
+                detailTone={customerDetailTone(parkingLabel)}
                 label="주차"
                 value={customerNeedLabel(parkingLabel)}
                 active={
@@ -333,7 +343,7 @@ export function CustomerBrief({
             ) : null}
             {showElevator ? (
               <StatusChip
-                detailTone={customerDetailTone(customer.elevatorNeeded)}
+                detailTone={customerDetailTone(elevator)}
                 label="엘리베이터"
                 value={elevatorLabel}
                 active={elevatorLabel === "필요"}
@@ -479,8 +489,8 @@ export function CustomerBrief({
             needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo)) ? (
               <StatusChip
                 label="보증보험"
-                value={customerNeedLabel(insuranceLabel)}
-                active={insuranceLabel === "유"}
+                value={insuranceLabel}
+                active={insuranceLabel === "필요"}
               />
             ) : null}
             {showParking ? (

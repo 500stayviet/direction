@@ -18,9 +18,9 @@ import type { Customer, ListedProperty } from "./types.ts";
 
 const T = "2026-01-01T00:00:00.000Z";
 const cust = (id: string, extra: Partial<Customer> = {}) =>
-  ({ id, name: id, phone: "010", dealType: "전세", deposit: 10000, roomType: "원룸", createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
+  ({ id, name: id, phone: "010", dealType: "전세", deposit: 10000, roomType: "원룸", loanNeeded: "무", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: "무", createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
 const prop = (id: string, extra: Partial<ListedProperty> = {}) =>
-  ({ id, address: id, dealType: "전세", deposit: 10000, roomType: "원룸", createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
+  ({ id, address: id, dealType: "전세", deposit: 10000, roomType: "원룸", loanAvailable: "유", insuranceType: "유", parkingType: "유", elevator: true, createdBy: "u1", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
 
 describe("신규 매칭 기록", () => {
   it("처음 또는 조건이 바뀐 때는 현재 결과를 기준으로 삼아 신규가 없다", () => {

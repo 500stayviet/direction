@@ -1,4 +1,4 @@
-import { skipsResidentialExtras } from "./constants";
+import { skipsResidentialExtras, propertyHasParkingInMaintenance, LOAN_TYPES } from "./constants";
 
 /** 전각 숫자 → ASCII */
 function toAsciiDigits(phone: string): string {
@@ -197,6 +197,41 @@ export function formatMoneyWon(amount: number): string {
     return `${eok}억 ${man}만원`;
   }
   return `${n}만원`;
+}
+
+/**
+ * 매물·채팅 공용 주차비 문구. 주차 유 전월세(토지·건물 제외)에만 값이 있고 나머지는 null.
+ * 값 누락을 무료로 추정하지 않는다. 임의 문자열·잘못된 타입·비정상 숫자는 공개하지 않는다.
+ */
+export function formatParkingFeeText(p: {
+  parkingType?: unknown;
+  dealType?: unknown;
+  roomType?: unknown;
+  maintenanceFee?: unknown;
+  maintenanceIncludes?: unknown;
+  parkingFeeType?: unknown;
+  parkingFee?: unknown;
+} | null | undefined): string | null {
+  if (!p || p.parkingType !== "유") return null;
+  const dealType = p.dealType === "월세" || p.dealType === "전세" ? p.dealType : null;
+  const roomType = typeof p.roomType === "string" ? p.roomType : null;
+  if (!dealType || roomType === "토지" || roomType === "건물") return null;
+  const includes = Array.isArray(p.maintenanceIncludes)
+    ? p.maintenanceIncludes.filter((v): v is string => typeof v === "string")
+    : [];
+  const fee = typeof p.maintenanceFee === "number" && Number.isFinite(p.maintenanceFee) ? p.maintenanceFee : null;
+  if (propertyHasParkingInMaintenance({ roomType, dealType, maintenanceFee: fee, maintenanceIncludes: includes })) {
+    return "관리비 포함";
+  }
+  const pf = p.parkingFee;
+  if (typeof pf === "number" && Number.isSafeInteger(pf) && pf > 0) {
+    return `월 ${formatMoneyWon(pf)}`;
+  }
+  if (p.parkingFeeType === "포함" && (pf === undefined || pf === null || pf === 0)) {
+    return "별도 주차비 없음";
+  }
+  if (pf === 0) return "별도 주차비 없음";
+  return "주차비 미입력";
 }
 
 /**
@@ -591,19 +626,19 @@ export function resolveCustomerLoanNeeded(customer: {
   return t && t !== "해당없음" ? "유" : "무";
 }
 
-/** 표시용: 유 / 무 */
+/** 표시용: 유 / 무 / 누락은 "-" (무로 채우지 않는다) */
 export function getCustomerLoanLabel(customer: {
   loanNeeded?: "유" | "무";
   loanType?: string;
 }): string {
-  return resolveCustomerLoanNeeded(customer);
+  return customerLoanValue(customer) ?? "-";
 }
 
-/** 표시용: 유 / 무 */
+/** 표시용: 유 / 무 / 누락은 "-" */
 export function getCustomerParkingLabel(customer: {
   parkingType?: string;
 }): string {
-  return customer.parkingType === "유" ? "유" : "무";
+  return customerNeedValue(customer.parkingType) ?? "-";
 }
 
 export function isInsuranceJoined(insuranceType?: string): boolean {
@@ -690,7 +725,53 @@ export function insuranceDepositOf(
 export const AVAIL_TOGGLE = ["가능", "불가"] as const;
 
 /** 고객 등록 — 대출·보증보험·주차·엘리베이터 (매칭은 유/무로 동일) */
-export const CUSTOMER_NEED_TOGGLE = ["필요", "불필요"] as const;
+export const CUSTOMER_NEED_TOGGLE = ["필요", "무관"] as const;
+
+/** 고객 조건 값 정규화. 필요·유 → 유, 무관·불필요·무 → 무, 그 외·빈값은 null(미확정) */
+export function customerNeedValue(value?: unknown): "유" | "무" | null {
+  if (value === "유" || value === "필요") return "유";
+  if (value === "무" || value === "무관" || value === "불필요") return "무";
+  return null;
+}
+
+/** 매물 가능 여부 정규화. 유·가능·true → 유, 무·불가·false → 무, 그 외·빈값은 null(미확정) */
+export function propertyAvailValue(value?: unknown): "유" | "무" | null {
+  if (value === true || value === "유" || value === "가능") return "유";
+  if (value === false || value === "무" || value === "불가") return "무";
+  return null;
+}
+
+/** 매물 보증보험 값. 유·무·미가입과 가입 종류 문자열만 확정하고 빈값·미입력은 null */
+export function propertyInsuranceValue(value?: unknown): "유" | "무" | null {
+  if (typeof value !== "string") return null;
+  const t = value.trim();
+  if (!t) return null;
+  if (t === "무" || t === "미가입" || t === "불가") return "무";
+  if (t === "유" || t === "가입" || t === "가능") return "유";
+  return KNOWN_INSURANCE_KINDS.has(t.toUpperCase()) ? "유" : null;
+}
+
+/** 확인 가능한 보증보험 종류(대문자 비교). 미확인·불명 등은 포함하지 않는다 */
+const KNOWN_INSURANCE_KINDS = new Set([
+  "HUG",
+  "SGI",
+  "HF",
+  "주택도시보증공사",
+  "서울보증보험",
+  "한국주택금융공사",
+]);
+
+/** 고객 대출 값. loanNeeded가 없으면 구형 loanType에서 의미가 확정될 때만 호환 */
+export function customerLoanValue(customer: {
+  loanNeeded?: unknown;
+  loanType?: string;
+}): "유" | "무" | null {
+  const direct = customerNeedValue(customer.loanNeeded);
+  if (customer.loanNeeded != null) return direct;
+  const t = typeof customer.loanType === "string" ? customer.loanType.trim() : "";
+  if (!LOAN_TYPES.includes(t)) return null;
+  return t === "해당없음" ? "무" : "유";
+}
 
 /** 매물 등록 — 엘리베이터 유무 */
 export const ELEVATOR_TOGGLE = ["유", "무"] as const;
@@ -724,9 +805,9 @@ export function availFromYesNo(
 
 export function needFromYesNo(
   value?: string | null
-): "필요" | "불필요" | undefined {
+): "필요" | "무관" | undefined {
   if (value === "유") return "필요";
-  if (value === "무") return "불필요";
+  if (value === "무") return "무관";
   return undefined;
 }
 
@@ -738,20 +819,20 @@ export function yesNoFromAvail(value: string): "유" | "무" | "" {
 
 export function yesNoFromNeed(value: string): "유" | "무" | "" {
   if (value === "필요" || value === "유") return "유";
-  if (value === "불필요" || value === "무") return "무";
+  if (value === "무관" || value === "불필요" || value === "무") return "무";
   return "";
 }
 
 /** 고객 카드·상세 표시 */
 export function customerNeedLabel(value?: string | null): string {
   if (value === "유") return "필요";
-  if (value === "무") return "불필요";
+  if (value === "무") return "무관";
   return value?.trim() || "-";
 }
 
 /** 대화 입력 고객 flags 줄 표시 */
 export function formatCustomerTalkFlagValue(value: "유" | "무"): string {
-  return value === "유" ? "필요" : "불필요";
+  return value === "유" ? "필요" : "무관";
 }
 
 /** 건물 주차 — 예) 지상 5대, 지하 10대 */

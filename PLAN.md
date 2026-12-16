@@ -2729,3 +2729,32 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - src/app/chat/page.tsx 한 파일에서 ChatListPage의 ready·shown.length 0·비검색 분기에만 적용. 같은 파일에 ChatEmptyState 컴포넌트를 두고 시안의 SVG 두 개, 문구, 색상, 여백, 크기를 그대로 옮긴다. h2 사용, 작은 아이콘 inline 처리, 비대화형 안내로 유지. AppShell 상하 여백과 헤더·검색·하단 탭을 고려해 작은 화면에서도 잘림 없게 배치한다.
 - 검색 결과 없음 Card·로딩·오류·기존 대화·네트워크·다른 작업 보존. Codex가 lint, build와 320/390/430px 브라우저에서 위치·검색 전환을 검증한다.
 - T3 완료. 3개 폭에서 시안 위치와 안내 높이 일치, 검색 전환 통과. 미리보기 도구를 docs/design-mockups/preview.mjs로 변경해 lint 오류 해소. build 성공, lint 오류 0·경고 13. docs/WORK_REPORTS/2026-12-16-chat-empty.md 참조.
+
+## T4 매물 상세 조건과 채팅 주차비
+검수 완료 2026-12-16. 유료 표기는 항목명 중복 없이 월 5만원 형식. 격리 Chromium 48건 및 빌드 통과, lint 오류 0개·경고 13개. 전체 단위 1752건 중 1751건 통과, 기존 홈 법령 미리보기 1건 실패. docs/WORK_REPORTS/2026-12-16-property-conditions.md 참고.
+고객상세와 같이 매물상세 조건은 이름과 색으로 표시하고 읽기 보조용 상태를 유지한다.
+주차비는 매물상세 및 새 문의·기존 채팅 내/상대 매물 상세에만 추가 정보로 보인다.
+1. src/components/PropertyBrief.tsx의 detail StatusChip은 고객상세와 같은 여백·14px·색, 대출/보증보험/주차/엘리베이터 라벨만 표시. 가능·불가·유·무·미입력은 sr-only로 정확히 보존하고 neutral인 경우 미입력으로 읽는다. 주차 가능이면 같은 칩에 비용 설명은 보이게 유지. 일반 미리보기, 옵션·기존 노출 조건 유지.
+2. src/lib/format.ts에 매물·채팅 공용 주차비 문구 함수 추가. 주차 유인 전월세(토지·건물 제외)에만 propertyHasParkingInMaintenance로 관리비 포함 우선, 양의 정상 숫자는 월 N만원, 명시적 0 또는 포함은 별도 주차비 없음, 나머지는 주차비 미입력. 값 누락을 무료로 추정 금지. 임의 문자열·잘못된 타입·비정상 숫자를 공개하지 않는다.
+3. src/lib/serverInquiryOwnCard.ts의 matchSideOf에서 승인된 매물에만 위 함수로 만든 문구 하나를 src/lib/inquiryMatchCards.ts InquiryMatchSide의 선택 필드로 전달. listMatchSide 및 공개 매칭 DTO는 확장 금지. matchDetailRows에서 주차 유 매물 상세에만 관리비 다음 주차비 행으로 표시. 축소 카드, 검색, 채팅 목록, 고객 및 매물 목록, 고객 상세 변경 금지. 채팅 배지는 기존 유지.
+4. src/lib/propertyInquiry.test.ts에서 내·상대, 비용별·미입력·주차불가·매매·잘못된 값, 목록 투영 제거·비공개 회귀 검증. e2e/property-detail-design.spec.ts의 기존 상태 문구 검사만 업데이트, 미커밋 헤더 변경 보존.
+5. 등록·매칭·DB·권한·공개 해제·기존 필터·비밀 파일·기타 변경 유지. Codex가 단위·lint·build·격리 Chromium에서 상세와 목록을 검증한다.
+6. T4 검수 보완. PropertyBrief.tsx에 기존 parkingFeeLabel과 detailExtra 계산이 그대로 남아 0·미입력·유료 표시가 채팅과 다르다. 기존 중복 제거 후 detailExtra에 formatParkingFeeText를 실제 연결하고 기존 일반 모드는 유지. detail 조건 칩 gap-1로 맞추고 주석 위치 정리. format.ts에서 관리비 포함 다음 양의 안전한 정수 금액 우선, formatMoneyWon 사용, 임의 10000 상한 제거. 0 또는 값 없이 포함인 경우 무료. 잘못된 값은 미입력. propertyInquiry.test.ts의 하드코딩된 side 대신 matchSideOf가 만든 실제 내·상대 매물로 행과 목록 제거 검증. e2e/property-detail-design.spec.ts의 주차 관리비 포함 확인도 sr-only와 보이는 비용 부분을 구분.
+
+## T5 고객 조건 필수 선택 및 매칭 검증 강화 (구현·검수 완료)
+대출·보증보험·주차·엘리베이터 중 거래에 적용되는 항목은 고객이 필요 또는 무관을 명시한다.
+매물은 가능 또는 불가가 확인되어야 하며 무관도 빈값을 허용하지 않는다.
+
+1. 등록. src/components/CustomerFormFields.tsx, src/components/CustomerForm.tsx, src/lib/customerValidation.ts, src/lib/customerFromDraft.ts, src/lib/registrationReview.ts에서 고객 엘리베이터도 대상이면 필수 검증하고 src/components/CustomerRegistrationFlow.tsx 신규 흐름과 수정 흐름을 확인한다. src/lib/customerFormDraft.ts에서 수정 진입 시 누락을 무로 채우지 않는다. src/lib/propertyValidation.ts의 대상별 필수 검증과 자동 확정 규칙을 유지한다.
+2. 표시. src/lib/format.ts, src/lib/intakeSteps.ts에서 고객 네 조건을 필요·무관으로 통일하고 과거 불필요 입력 호환을 유지한다. src/components/CustomerBrief.tsx, src/lib/listCardPresentation.ts, src/lib/inquiryMatchCards.ts에서 필요는 초록, 무관은 회색으로 정렬한다. 기존 누락 자료는 소유자가 보완할 수 있게 구별한다.
+3. 매칭. src/lib/matchCustomerProperty.ts의 propertyMatchesCustomer와 wantsYesFits에서 적용 대상 양쪽 값이 유효해야 통과한다. 필요는 가능만, 무관은 가능과 불가 모두 허용한다. 빈값·미입력 문자열·알 수 없는 값은 제외한다. 대출 구형 값과 보험 가입 값은 의미가 확정되는 경우만 호환한다. src/lib/publicNetworkMatch.ts의 양방향 조회·알림도 같은 판정을 확인한다.
+4. 주의. 매매 주차 제외 등 기존 비대상 규칙 유지. 주차비는 별도 조건으로 이번 범위에서 제외한다. 누락값 일괄 대입, DB 변경, 기존 자료 삭제 및 개인정보 공개 범위 확대 금지.
+5. 검증. src/lib/customerFormDraft.test.ts, src/lib/customerFromDraft.test.ts, src/lib/publicNetworkMatch.test.ts 및 신규 src/lib/matchCustomerProperty.test.ts에서 네 항목별 필요·무관·누락 × 가능·불가·누락, 비대상, 내·팀·협업 양방향과 알림을 확인한다. 등록·수정 화면에서 빈값 저장 차단과 재선택 후 저장을 검증하고 test:unit, lint, build 실행.
+
+6. 고객 무관만 회색, 필요는 초록, 매물 가능은 초록·불가는 빨강. 기존 상세의 조건명 전용 디자인과 T4 주차비 유지. src/lib/blankIntakeForm.ts, src/lib/intakeParse.ts 등 직접 연결된 고객 입력 경로도 무관과 기존 불필요를 수용하되 매물 무관 입력을 임의로 불가로 만들지 않는다. 직접 관련된 기존 테스트·픽스처는 적용 조건을 명시하도록 갱신하고 기존 검증 목적을 유지한다. Codex 검수 후 T4 및 T5 관련 변경만 main 커밋·푸시한다.
+
+7. T5 검수 보완. 격리 입력 재현 결과 src/lib/blankIntakeForm.ts 양식에서 불필요와 불가능이 필요·가능으로 뒤집혔다. 부정 토큰을 먼저 판정하고 src/lib/intakeParse.ts, src/lib/intakeSteps.ts에서 고객의 무관은 무, 매물의 무관은 미선택으로 남긴다. 매물 양식·메시지·대화에서 무관의 무만 매칭하지 않는다. 기존 불필요 호환 및 회귀 테스트를 추가한다.
+8. src/lib/format.ts의 customerLoanValue는 누락 시에만 src/lib/constants.ts의 확인 가능한 구형 LOAN_TYPES를 사용하고 임의 문자열·미입력은 제외한다. propertyInsuranceValue는 유·가입·가능 및 확인 가능한 보험 종류, 무·미가입·불가만 인정한다. 미확인·불명 등이 참으로 매칭되는 문제를 막고 목록·상세에서 같은 기준을 적용한다. src/lib/types.ts 및 matchCustomerProperty.ts의 미입력 통과 주석을 바로잡는다.
+9. src/lib/registrationReview.ts 고객 확인 행에서 유·무 대신 필요·무관을 표시한다. src/components/CustomerBrief.tsx 등 기존 누락은 무관 회색과 혼동되지 않게 입력 필요를 명시한다. src/lib/customerFormDraft.ts의 토지에서 주거로 변경 시 엘리베이터 기본 무가 남지 않게 한다. src/lib/{alertLabels,customerTalkCards,propertyMatchCountsApi,serverAlertDispatch}.test.ts 및 관련 테스트에서 누락 전제 실패를 확인하고 대상 조건을 명시해 검증한다. 기존 serverHomeUpdates.test.ts 실패는 별도 범위다.
+
+10. Codex 검수 완료. package.json 기본 단위 검사에 신규 테스트를 포함했다. 대출·보험의 구형 값과 미확인 표시를 대조하고 네 조건 양방향 100건, 격리 화면 60건, 앱 소스 타입 검사, build 통과. lint 오류 0·경고 13. 단위 1795/1796 통과, 기존 홈 법령 미리보기 실패 유지. docs/WORK_REPORTS/2026-12-16-required-match-conditions.md 참조.

@@ -835,14 +835,18 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
         </div>
       )}
       {roomType !== "토지" && inPart("elevator") && (
-        <OptionToggle
-          label="엘리베이터"
-          columns={2}
-          keepLayout
-          value={needFromYesNo(elevatorNeeded)}
-          options={CUSTOMER_NEED_TOGGLE}
-          onChange={(next) => onPatch({ elevatorNeeded: yesNoFromNeed(next) })}
-        />
+        <div ref={setFieldRef("elevator")}>
+          <OptionToggle
+            label="엘리베이터"
+            required
+            invalid={isInvalid("elevator")}
+            columns={2}
+            keepLayout
+            value={needFromYesNo(elevatorNeeded)}
+            options={CUSTOMER_NEED_TOGGLE}
+            onChange={(next) => onPatch({ elevatorNeeded: yesNoFromNeed(next) })}
+          />
+        </div>
       )}
       {!part || part === "memo" ? (
         <>

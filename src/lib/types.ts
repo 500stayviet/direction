@@ -227,7 +227,7 @@ export interface Property extends SharedMeta {
   parkingType?: ParkingType;
   parkingFeeType: ParkingFeeType;
   parkingFee?: number;
-  /** 대출 가능 여부. 미입력이면 매칭 통과 */
+  /** 대출 가능 여부. 미입력이면 적용 대상 매칭에서 제외 */
   loanAvailable?: ParkingType;
   /** 애완동물 유무(가능 여부) */
   petAllowed: PetAllowed;

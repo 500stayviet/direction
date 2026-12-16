@@ -13,6 +13,7 @@ import { counterpartId, loadParticipantThread, loadShopNames, InquiryLoadError, 
 import { ownInquiryCardOf, type OwnInquiryCard } from "@/lib/inquiryOwnCard";
 import type { InquiryMatchCards, InquiryMatchSide, MatchKind, MatchOwner } from "@/lib/inquiryMatchCards";
 import type { Customer, ListedProperty } from "@/lib/types";
+import { formatParkingFeeText } from "@/lib/format";
 
 type Admin = ReturnType<typeof createAdminClient>;
 type Link = { thread_id: string; customer_owner_id: string; property_owner_id: string; customer_id: string; property_id: string };
@@ -77,7 +78,12 @@ export function matchSideOf(owner: MatchOwner, kind: MatchKind, row: NetworkRow<
   const item: PublicNetworkProperty | PublicNetworkCustomer = kind === "property"
     ? toPublicProperty(row as NetworkRow<ListedProperty>, agency, UNUSED_SECRET)
     : toPublicCustomer(row as NetworkRow<Customer>, agency, UNUSED_SECRET);
-  return { owner, kind, item: { ...item, publicId: "", agency } as typeof item };
+  const side: InquiryMatchSide = { owner, kind, item: { ...item, publicId: "", agency } as typeof item };
+  if (kind === "property") {
+    const parkingFeeText = formatParkingFeeText(row.payload as ListedProperty);
+    if (parkingFeeText) side.parkingFeeText = parkingFeeText;
+  }
+  return side;
 }
 
 /**

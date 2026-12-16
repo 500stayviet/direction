@@ -51,6 +51,7 @@ export function customerValidationInputFromDraft(
     parkingType: snap.parkingType,
     loanNeeded: snap.loanNeeded,
     insuranceNeeded: snap.insuranceNeeded,
+    elevatorNeeded: snap.elevatorNeeded,
     workspaceShared: snap.workspaceShared,
     requireTeamShare: false,
     preferredGus: snap.preferredGus,

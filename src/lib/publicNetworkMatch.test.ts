@@ -42,6 +42,10 @@ function customer(over: Partial<Customer> = {}): Customer {
     moveInTo: "",
     moveInDate: "",
     parkingType: "무",
+    // T5: 적용 조건은 고객·매물 양쪽이 명시해야 매칭된다(고객 무관 = 무)
+    loanNeeded: "무",
+    insuranceNeeded: "무",
+    elevatorNeeded: "무",
     petAllowed: "무",
     notes: "고객 개인 메모",
     createdAt: "2026-01-10T00:00:00.000Z",
@@ -68,6 +72,10 @@ function property(over: Partial<ListedProperty> = {}): ListedProperty {
     maintenanceFee: 5,
     maintenanceIncludes: ["인터넷", "임의메모"],
     parkingFeeType: "포함",
+    loanAvailable: "유",
+    insuranceType: "유",
+    parkingType: "유",
+    elevator: true,
     petAllowed: "무",
     options: ["에어컨", "벽에 곰팡이 있음"],
     moveInFrom: "2026-03-05",
@@ -1247,5 +1255,41 @@ describe("11-c 매매 고객 주차 — 공개값·양방향", () => {
     });
     assert.ok(pairs.some((x) => x.baseKind === "customer" && x.publicId === publicIdFor("property", "p-ext", SECRET)));
     assert.ok(pairs.some((x) => x.baseKind === "property" && x.publicId === publicIdFor("customer", "c-ext", SECRET)));
+  });
+  it("T5 엘리베이터: 고객 필요 × 매물 불가·미입력은 양방향·알림 모두 제외하고 무관은 통과한다", () => {
+    const need = customer({ id: "c-need", elevatorNeeded: "유" });
+    const anyElev = customer({ id: "c-any", elevatorNeeded: "무" });
+    const unset = customer({ id: "c-unset", elevatorNeeded: undefined } as Partial<Customer>);
+    const none = property({ id: "p-none", elevator: false } as Partial<ListedProperty>);
+    const blank = property({ id: "p-blank", elevator: undefined } as Partial<ListedProperty>);
+    const has = property({ id: "p-has", elevator: true } as Partial<ListedProperty>);
+    const cases: [Customer, ListedProperty, boolean][] = [
+      [need, has, true], [need, none, false], [need, blank, false],
+      [anyElev, has, true], [anyElev, none, true], [anyElev, blank, false],
+      [unset, has, false], [unset, none, false],
+    ];
+    for (const [c, p, expected] of cases) {
+      assert.equal(runCustomerBase([row(p)], c).matches.length === 1, expected, `고객기준 ${c.id}×${p.id}`);
+      assert.equal(runPropertyBase([row(c)], p).matches.length === 1, expected, `매물기준 ${c.id}×${p.id}`);
+      const pairs = buildNetworkAlertPairs({
+        viewerUserId: ME,
+        viewerWorkspaceId: TEAM,
+        ownCustomers: [row({ ...c, id: "c-mine" }, { user_id: ME, workspace_id: TEAM, network_shared: false })],
+        ownProperties: [row({ ...p, id: "p-mine" }, { user_id: ME, workspace_id: TEAM, network_shared: false })],
+        candidateCustomers: [row({ ...c, id: "c-ext" })],
+        candidateProperties: [row({ ...p, id: "p-ext" })],
+        secret: SECRET,
+      });
+      assert.equal(
+        pairs.some((x) => x.baseKind === "customer" && x.publicId === publicIdFor("property", "p-ext", SECRET)),
+        expected,
+        `알림(고객기준) ${c.id}×${p.id}`
+      );
+      assert.equal(
+        pairs.some((x) => x.baseKind === "property" && x.publicId === publicIdFor("customer", "c-ext", SECRET)),
+        expected,
+        `알림(매물기준) ${c.id}×${p.id}`
+      );
+    }
   });
 });

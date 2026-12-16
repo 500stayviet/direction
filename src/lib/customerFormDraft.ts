@@ -14,7 +14,7 @@ import {
   needsJeonseInsurance,
   insuranceDepositOf,
   onlyDigits,
-  resolveCustomerLoanNeeded,
+  customerLoanValue,
 } from "@/lib/format";
 import {
   completedPreferredGus,
@@ -61,12 +61,9 @@ export type CustomerFormDraft = {
   workspaceShared: boolean;
 };
 
-function initialYesNo(
-  value: "유" | "무" | undefined,
-  hasInitial: boolean
-): YesNoBlank {
-  if (value === "유" || value === "무") return value;
-  return hasInitial ? "무" : "";
+/** 저장된 유/무만 이어받는다. 누락값은 무로 채우지 않고 미선택으로 둔다. */
+function initialYesNo(value: "유" | "무" | undefined): YesNoBlank {
+  return value === "유" || value === "무" ? value : "";
 }
 
 function initialMoneySingle(
@@ -167,14 +164,11 @@ export function createCustomerFormDraft(
       : initial?.moveInFrom ?? initial?.moveInDate ?? "",
     moveInTo: clearMoveIn ? "" : initial?.moveInTo ?? "",
     moveInSingle: clearMoveIn ? false : initialMoveInSingle(initial),
-    loanNeeded: initial ? resolveCustomerLoanNeeded(initial) : "",
-    parkingType: initialYesNo(initial?.parkingType, Boolean(initial)),
-    // 기존 월세 고객의 보험 미입력은 `무`로 자동 확정하지 않고 미확인으로 둔다.
-    insuranceNeeded: initialYesNo(
-      initial?.insuranceNeeded,
-      Boolean(initial) && initial?.dealType !== "월세"
-    ),
-    elevatorNeeded: initialYesNo(initial?.elevatorNeeded, Boolean(initial)),
+    loanNeeded: initial ? (customerLoanValue(initial) ?? "") : "",
+    // 기존 고객의 누락 조건은 `무`로 채우지 않고 미선택으로 두어 소유자가 보완하게 한다.
+    parkingType: initialYesNo(initial?.parkingType),
+    insuranceNeeded: initialYesNo(initial?.insuranceNeeded),
+    elevatorNeeded: initialYesNo(initial?.elevatorNeeded),
     notes: initial?.notes ?? "",
     landCategory: initial?.landCategory ?? "",
     usableArea: initial?.usableArea,
@@ -325,6 +319,10 @@ export function applyCustomerRoomType(
     next !== "건물"
   ) {
     nextDraft.parkingType = "";
+  }
+  // 토지는 엘리베이터 비대상이므로 남은 기본 `무`를 다른 유형으로 가져가지 않고 재선택하게 한다.
+  if (draft.roomType === "토지" && next !== "토지") {
+    nextDraft.elevatorNeeded = "";
   }
   if (next === "토지" || next === "건물") {
     nextDraft = applyCustomerDealType(nextDraft, "매매");

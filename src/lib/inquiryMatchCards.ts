@@ -18,6 +18,8 @@ export type InquiryMatchSide = {
   kind: MatchKind;
   /** 공개 DTO — publicId 는 비어 있고 agency.phone 은 항상 null */
   item: PublicNetworkProperty | PublicNetworkCustomer;
+  /** 상세 전용 — 주차 유 전월세 매물의 주차비 문구 하나(서버 생성). 목록 투영에는 없다. */
+  parkingFeeText?: string;
 };
 /** null = 공개 해제·삭제·완료·권한 미확인(빈 상태로 표시). 필드 자체가 없으면(undefined) 보강 실패 */
 export type InquiryMatchCards = { mine: InquiryMatchSide | null; other: InquiryMatchSide | null };
@@ -122,6 +124,9 @@ export function matchDetailRows(side: InquiryMatchSide): MatchRow[] {
       label: "관리비",
       value: [p.maintenanceFee ? formatMoney(p.maintenanceFee) : "없음", p.maintenanceIncludes.length ? `(${p.maintenanceIncludes.join(", ")} 포함)` : ""].filter(Boolean).join(" "),
     });
+  }
+  if (p && p.parking === "유" && p.dealType !== "매매" && typeof side.parkingFeeText === "string" && side.parkingFeeText) {
+    rows.push({ label: "주차비", value: side.parkingFeeText });
   }
   if (c) rows.push({ label: "선호지역", value: matchRegionText(side) });
   rows.push({ label: "방 · 화장실", value: rooms });

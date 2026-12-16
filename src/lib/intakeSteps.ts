@@ -160,13 +160,13 @@ const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
   {
     key: "flags",
     name: "대출 · 보증보험 · 주차",
-    nameHint: "(필요/불필요)",
+    nameHint: "(필요/무관)",
     example: "대출필요 - 보증보험필요 - 주차필요",
   },
   {
     key: "elevator",
     name: "엘리베이터",
-    nameHint: "(필요/불필요)",
+    nameHint: "(필요/무관)",
     example: "엘리베이터 필요",
   },
   { key: "notes", name: "추가내용", example: "남향 저층" },
@@ -582,23 +582,23 @@ export function flagsGuideCopy(
   let copy: { name: string; nameHint: string; example: string };
   if (customer && roomType !== "건물" && !customerAsksParking(roomType, dealType)) {
     // 11-b: 매매 고객 — 주차를 빼고 대출만(상가·사무실은 flags 줄 자체가 없다)
-    copy = { name: "대출", nameHint: "(필요/불필요)", example: "대출필요" };
+    copy = { name: "대출", nameHint: "(필요/무관)", example: "대출필요" };
   } else if (roomType === "건물") {
     copy = {
       name: "대출",
-      nameHint: customer ? "(필요/불필요)" : "(가능/불가)",
+      nameHint: customer ? "(필요/무관)" : "(가능/불가)",
       example: customer ? "대출필요" : "대출가능",
     };
   } else if (skipsResidentialExtras(roomType)) {
     copy = {
       name: "주차",
-      nameHint: customer ? "(필요/불필요)" : "(가능/불가)",
+      nameHint: customer ? "(필요/무관)" : "(가능/불가)",
       example: customer ? "주차필요" : "주차가능",
     };
   } else if (needsJeonseInsurance(dealType, roomType, deposit) || !dealType) {
     copy = {
       name: "대출 · 보증보험 · 주차",
-      nameHint: customer ? "(필요/불필요)" : "(가능/불가)",
+      nameHint: customer ? "(필요/무관)" : "(가능/불가)",
       example: customer
         ? "대출필요 - 보증보험필요 - 주차필요"
         : "대출가능 - 보증보험가능 - 주차불가",
@@ -606,13 +606,13 @@ export function flagsGuideCopy(
   } else if (propertySkipsParkingSelection(roomType, dealType, kind)) {
     copy = {
       name: "대출",
-      nameHint: customer ? "(필요/불필요)" : "(가능/불가)",
+      nameHint: customer ? "(필요/무관)" : "(가능/불가)",
       example: customer ? "대출필요" : "대출가능",
     };
   } else {
     copy = {
       name: "대출 · 주차",
-      nameHint: customer ? "(필요/불필요)" : "(가능/불가)",
+      nameHint: customer ? "(필요/무관)" : "(가능/불가)",
       example: customer ? "대출필요 - 주차필요" : "대출가능 - 주차불가",
     };
   }
@@ -958,7 +958,7 @@ function mergeFlagsFromText(
   kind: IntakeKind = "property",
   deposit?: number
 ): Partial<IntakeParseResult> | null {
-  const parsed = parseAllYesNoFields(text);
+  const parsed = parseAllYesNoFields(text, kind);
   const keep = flagFieldsForContext(dealType, roomType, kind, deposit);
   const partial: Partial<IntakeParseResult> = { ...existing, options: [] };
   if (!keep.includes("insurance")) delete partial.insurance;
@@ -975,10 +975,11 @@ function mergeFlagsFromText(
 
 function mergeElevatorFromText(
   existing: Partial<IntakeParseResult>,
-  text: string
+  text: string,
+  kind: IntakeKind = "property"
 ): Partial<IntakeParseResult> | null {
   if (existing.elevator) return null;
-  const parsed = parseAllYesNoFields(text);
+  const parsed = parseAllYesNoFields(text, kind);
   if (!parsed.elevator) return null;
   return { elevator: parsed.elevator, options: [] };
 }
@@ -1513,16 +1514,16 @@ export function extractTalkStepRemainder(
   }
   if (step === "flags") {
     let remainder = text;
-    const parsed = parseAllYesNoFields(text);
+    const parsed = parseAllYesNoFields(text, kind);
     for (const field of FLAG_FIELDS) {
       if (!partial[field] && !parsed[field]) continue;
-      const hit = consumeYesNoField(remainder, field);
+      const hit = consumeYesNoField(remainder, field, kind);
       if (hit) remainder = hit.remainder;
     }
     return remainder;
   }
   if (step === "elevator" && partial.elevator) {
-    const hit = consumeYesNoField(text, ELEVATOR_FIELD);
+    const hit = consumeYesNoField(text, ELEVATOR_FIELD, kind);
     return hit ? hit.remainder : "";
   }
   if (step === "tenantPhone" && partial.tenantPhone) {
@@ -1852,7 +1853,7 @@ export function parseIntakeStep(
     if (elevatorStepComplete(existing)) {
       return { ok: false, partial: {}, display: "" };
     }
-    const merged = mergeElevatorFromText(existing, text);
+    const merged = mergeElevatorFromText(existing, text, kind);
     if (!merged) return { ok: false, partial: {}, display: "" };
     return {
       ok: true,

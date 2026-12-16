@@ -1,6 +1,6 @@
 import { normalizeRoomType, normalizeBuildingKind } from "@/lib/constants";
 import { customerParkingMatters } from "@/lib/customerParking";
-import { insuranceDepositOf, isInsuranceJoined, needsJeonseInsurance, needsLoanFlag, resolveCustomerLoanNeeded } from "@/lib/format";
+import { customerLoanValue, customerNeedValue, insuranceDepositOf, isInsuranceJoined, needsJeonseInsurance, needsLoanFlag, propertyAvailValue, propertyInsuranceValue, resolveCustomerLoanNeeded } from "@/lib/format";
 import {
   autoAmountRange,
   compareMatchOrder,
@@ -199,14 +199,16 @@ function roomTypesCompatible(
   return cr === pr;
 }
 
+/**
+ * 적용 대상 조건 판정. 양쪽 값이 확정(유/무)이어야 하며 빈값·알 수 없는 값은 제외한다.
+ * 고객 필요(유)는 매물 가능(유)만, 고객 무관(무)은 가능·불가 모두 허용한다.
+ */
 function wantsYesFits(
-  customerWant?: string | null,
-  propertyHas?: boolean | string | null
+  customerWant: "유" | "무" | null,
+  propertyHas: "유" | "무" | null
 ): boolean {
-  if (customerWant !== "유") return true;
-  if (propertyHas == null || propertyHas === "") return true;
-  if (propertyHas === true || propertyHas === "유") return true;
-  return false;
+  if (!customerWant || !propertyHas) return false;
+  return customerWant === "무" || propertyHas === "유";
 }
 
 /** 로컬 기준 오늘(YYYY-MM-DD) */
@@ -261,7 +263,7 @@ function manualAmountFits(
 
 /**
  * 고객·매물 쌍의 유일한 후보 판정 — 고객 상세, 매물 상세, 알림이 모두 이 함수를 쓴다.
- * 정렬·표시 개수와 무관하다. 미입력 값은 기존처럼 조건을 막지 않는다.
+ * 정렬·표시 개수와 무관하다. 적용 대상 조건은 양쪽 값이 확정되어야 통과한다.
  */
 export function propertyMatchesCustomer(
   customer: Customer,
@@ -287,11 +289,11 @@ export function propertyMatchesCustomer(
   }
   if (isMoveInExpired(property)) return false;
   if (!moveInPeriodsOverlap(customer, property)) return false;
-  if (needsLoanFlag(customer.roomType) && !wantsYesFits(resolveCustomerLoanNeeded(customer), property.loanAvailable)) return false;
-  if (needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo)) && !wantsYesFits(customer.insuranceNeeded, isInsuranceJoined(property.insuranceType) ? "유" : property.insuranceType)) return false;
+  if (needsLoanFlag(customer.roomType) && !wantsYesFits(customerLoanValue(customer), propertyAvailValue(property.loanAvailable))) return false;
+  if (needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo)) && !wantsYesFits(customerNeedValue(customer.insuranceNeeded), propertyInsuranceValue(property.insuranceType))) return false;
   // 11-c: 매매 고객은 주차를 묻지 않으므로 과거 주차값도 후보 판정에 쓰지 않는다
-  if (customerParkingMatters(customer) && !wantsYesFits(customer.parkingType, property.parkingType)) return false;
-  if (!wantsYesFits(customer.elevatorNeeded, property.elevator)) return false;
+  if (customerParkingMatters(customer) && !wantsYesFits(customerNeedValue(customer.parkingType), propertyAvailValue(property.parkingType))) return false;
+  if (customer.roomType !== "토지" && !wantsYesFits(customerNeedValue(customer.elevatorNeeded), propertyAvailValue(property.elevator))) return false;
   return true;
 }
 

@@ -934,7 +934,7 @@ const YESNO_VALUE =
   "필요(?:합니다|해요|함)?|필|" +
   "안\\s*(?:됩니다|되요|돼요|됨|돼(?:요)?|되)|" +
   "안돼(?:요)?|안됩니다|안되요|" +
-  "없(?:음|어요|어|습니다)?|무)";
+  "없(?:음|어요|어|습니다)?|무관|무)";
 
 function yesNoFromToken(token: string): YesNo {
   const compact = token.replace(/\s+/g, "");
@@ -968,7 +968,7 @@ function isYesNoPreferenceMatch(
 ): boolean {
   const matched = text.slice(index, end).replace(/\s+/g, " ").trim();
   if (
-    /^(?:엘리베이터|엘레베이터|엘베|승강기|주차(?:장)?|대출|(?:전세)?보증보험|보증)\s*(?:유|무|있음|없음|있어요|없어요|가능|불가(?:능)?|필요|불필요|필|불|안됨|안돼|안돼요|안되요)$/.test(
+    /^(?:엘리베이터|엘레베이터|엘베|승강기|주차(?:장)?|대출|(?:전세)?보증보험|보증)\s*(?:유|무관|무|있음|없음|있어요|없어요|가능|불가(?:능)?|필요|불필요|필|불|안됨|안돼|안돼요|안되요)$/.test(
       matched
     )
   ) {
@@ -986,7 +986,16 @@ function isYesNoPreferenceMatch(
   return false;
 }
 
-function matchYesNo(text: string, labels: string[]): { value: YesNo; end: number } | null {
+/** 매물의 `무관`은 가능/불가 어느 쪽도 아니므로 무로 처리하지 않고 미선택으로 둔다. 고객만 무관을 무로 본다. */
+function isPropertyIrrelevantToken(token: string, kind?: IntakeKind): boolean {
+  return kind === "property" && /^무관$/.test(token.replace(/\s+/g, ""));
+}
+
+function matchYesNo(
+  text: string,
+  labels: string[],
+  kind?: IntakeKind
+): { value: YesNo; end: number } | null {
   let found: { index: number; value: YesNo; end: number } | null = null;
   for (const label of labels) {
     const re = new RegExp(
@@ -996,6 +1005,7 @@ function matchYesNo(text: string, labels: string[]): { value: YesNo; end: number
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
       const token = m[1] ?? "";
+      if (isPropertyIrrelevantToken(token, kind)) continue;
       const value = yesNoFromToken(token);
       const index = m.index;
       const end = index + m[0].length;
@@ -1008,16 +1018,18 @@ function matchYesNo(text: string, labels: string[]): { value: YesNo; end: number
 
 export function parseYesNoField(
   text: string,
-  field: IntakeYesNoField
+  field: IntakeYesNoField,
+  kind?: IntakeKind
 ): YesNo | undefined {
-  return matchYesNo(text, [...INTAKE_YESNO_FIELDS[field]])?.value;
+  return matchYesNo(text, [...INTAKE_YESNO_FIELDS[field]], kind)?.value;
 }
 
 export function consumeYesNoField(
   text: string,
-  field: IntakeYesNoField
+  field: IntakeYesNoField,
+  kind?: IntakeKind
 ): { value: YesNo; remainder: string } | null {
-  const hit = matchYesNo(text, [...INTAKE_YESNO_FIELDS[field]]);
+  const hit = matchYesNo(text, [...INTAKE_YESNO_FIELDS[field]], kind);
   if (!hit) return null;
   return {
     value: hit.value,
@@ -1025,17 +1037,26 @@ export function consumeYesNoField(
   };
 }
 
-function parseYesNo(text: string, labels: string[]): YesNo | undefined {
-  return matchYesNo(text, labels)?.value;
+function parseYesNo(
+  text: string,
+  labels: string[],
+  kind?: IntakeKind
+): YesNo | undefined {
+  return matchYesNo(text, labels, kind)?.value;
 }
 
 export function parseAllYesNoFields(
-  text: string
+  text: string,
+  kind?: IntakeKind
 ): Pick<IntakeParseResult, "loan" | "insurance" | "parking" | "elevator"> {
   const juPhone = /(?<![가-힣])주(?:인)?\s*(?:0?1[016789]|\+?82)/.test(text);
-  let parking = parseYesNo(text, [...INTAKE_YESNO_FIELDS.parking]);
+  let parking = parseYesNo(text, [...INTAKE_YESNO_FIELDS.parking], kind);
   if (parking == null && !juPhone) {
-    if (/(?<![가-힣])주무|(?<![가-힣])주\s*(?:무|불가)/.test(text)) {
+    const juNone =
+      kind === "property"
+        ? /(?<![가-힣])주무(?!관)|(?<![가-힣])주\s*(?:무(?!관)|불가)/
+        : /(?<![가-힣])주무|(?<![가-힣])주\s*(?:무|불가)/;
+    if (juNone.test(text)) {
       parking = "무";
     } else if (
       /(?<![가-힣])주유(?![수소])|(?<![가-힣])주\s*(?:\d+\s*대|세단|SUV|suv|가능|유|엘)|(?<![가-힣])주\s*\/\s*엘/.test(
@@ -1051,13 +1072,13 @@ export function parseAllYesNoFields(
       parking = "유";
     }
   }
-  let elevator = parseYesNo(text, [...INTAKE_YESNO_FIELDS.elevator]);
+  let elevator = parseYesNo(text, [...INTAKE_YESNO_FIELDS.elevator], kind);
   if (elevator == null && /(?:주\s*\/\s*엘|엘\s*\/\s*주)/.test(text)) {
     elevator = "유";
   }
   return {
-    loan: parseYesNo(text, [...INTAKE_YESNO_FIELDS.loan]),
-    insurance: parseYesNo(text, [...INTAKE_YESNO_FIELDS.insurance]),
+    loan: parseYesNo(text, [...INTAKE_YESNO_FIELDS.loan], kind),
+    insurance: parseYesNo(text, [...INTAKE_YESNO_FIELDS.insurance], kind),
     parking,
     elevator,
   };
@@ -3471,7 +3492,7 @@ export function parseIntakeText(
     result.moveInImmediate = true;
   }
 
-  const allFlags = parseAllYesNoFields(fieldText);
+  const allFlags = parseAllYesNoFields(fieldText, kind);
   result.loan = allFlags.loan;
   result.insurance = allFlags.insurance;
   result.parking = allFlags.parking;
@@ -3581,7 +3602,7 @@ export function detectIntakeReviewConflicts(raw: string, kind: IntakeKind): stri
     let pending = body;
     const values = new Set<YesNo>();
     while (pending) {
-      const hit = consumeYesNoField(pending, field);
+      const hit = consumeYesNoField(pending, field, kind);
       if (!hit || hit.remainder === pending) break;
       values.add(hit.value);
       pending = hit.remainder;

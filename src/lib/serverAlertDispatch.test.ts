@@ -170,6 +170,8 @@ function matchingPoolTables(extra: Record<string, Source> = {}): Record<string, 
     payload: {
       id: "c1", name: "고객", phone: "01012345678", dealType: "전세",
       depositFrom: 10000, depositTo: 10000, depositSingle: true, roomType: "원룸",
+      // T5: 적용 조건(대출·보증보험·주차·엘리베이터)은 고객이 무관을 명시해야 매칭된다
+      loanNeeded: "무", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: "무",
       createdBy: "u1", createdAt: "2026-01-01T00:00:00.000Z",
     },
   });
@@ -179,6 +181,8 @@ function matchingPoolTables(extra: Record<string, Source> = {}): Record<string, 
     created_by: "u2",
     payload: {
       id: "p1", address: "서울시 테스트로 1", dealType: "전세", deposit: 10000, roomType: "원룸",
+      // T5: 매물도 적용 조건의 가능·불가가 확인되어야 한다
+      loanAvailable: "유", insuranceType: "유", parkingType: "유", elevator: "유",
       createdBy: "u2", createdAt: "2026-01-02T00:00:00.000Z",
     },
   });

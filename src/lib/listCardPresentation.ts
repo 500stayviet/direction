@@ -1,6 +1,6 @@
 import { needsMaintenanceFee, skipsResidentialExtras } from "@/lib/constants";
 import { customerParkingMatters } from "@/lib/customerParking";
-import { formatMoney, getCustomerBudgetListParts, insuranceDepositOf, isInsuranceJoined, needsJeonseInsurance, needsLoanFlag } from "@/lib/format";
+import { customerLoanValue, customerNeedValue, formatMoney, getCustomerBudgetListParts, insuranceDepositOf, propertyInsuranceValue, needsJeonseInsurance, needsLoanFlag } from "@/lib/format";
 import type { Customer, ListedProperty } from "@/lib/types";
 
 export type ListCondition = { label: string; value: string; tone: "yes" | "no" | "neutral" };
@@ -21,11 +21,11 @@ function conditionRows(dealType: string | undefined | null, top: ListCondition[]
 
 export function customerListConditions(c: Customer): ListConditionRows {
   const top: ListCondition[] = [], bottom: ListCondition[] = [];
-  const loan = c.loanNeeded === "유" || c.loanNeeded === "무" ? yesNo(c.loanNeeded) : c.loanType?.trim() ? c.loanType.trim() !== "해당없음" : undefined;
+  const loan = yesNo(customerLoanValue(c));
   if (needsLoanFlag(c.roomType)) top.push(condition("대출", loan, "customer"));
-  if (needsJeonseInsurance(c.dealType, c.roomType, insuranceDepositOf(c.deposit, c.depositTo))) top.push(condition("보증보험", yesNo(c.insuranceNeeded), "customer"));
-  if (customerParkingMatters(c)) bottom.push(condition("주차", yesNo(c.parkingType), "customer"));
-  if (c.roomType !== "토지") bottom.push(condition("엘베", yesNo(c.elevatorNeeded), "customer"));
+  if (needsJeonseInsurance(c.dealType, c.roomType, insuranceDepositOf(c.deposit, c.depositTo))) top.push(condition("보증보험", yesNo(customerNeedValue(c.insuranceNeeded)), "customer"));
+  if (customerParkingMatters(c)) bottom.push(condition("주차", yesNo(customerNeedValue(c.parkingType)), "customer"));
+  if (c.roomType !== "토지") bottom.push(condition("엘베", yesNo(customerNeedValue(c.elevatorNeeded)), "customer"));
   return conditionRows(c.dealType, top, bottom);
 }
 
@@ -34,8 +34,7 @@ export function propertyListConditions(p: ListedProperty): ListConditionRows {
   const land = p.roomType === "토지", building = p.roomType === "건물";
   if (needsLoanFlag(p.roomType) || (p.roomType === "상가" && p.loanAvailable)) top.push(condition("대출", yesNo(p.loanAvailable), "property"));
   if (needsJeonseInsurance(p.dealType, p.roomType, p.deposit)) {
-    const v = p.insuranceType?.trim();
-    top.push(condition("보증보험", v && v !== "미입력" ? isInsuranceJoined(v) : undefined, "property"));
+    top.push(condition("보증보험", yesNo(propertyInsuranceValue(p.insuranceType)), "property"));
   }
   if (!land && !building && p.dealType !== "매매") bottom.push(condition("주차", yesNo(p.parkingType), "property"));
   if (!land) bottom.push(condition("엘베", typeof p.elevator === "boolean" ? p.elevator : undefined, "property", ["유","무"]));

@@ -36,10 +36,10 @@ const CUSTOMER_BLANK_LABELS = [
   "거래가액 (예: 보증금 1000 / 월세 50, 또는 매매 5억)",
   "선호지역 (예: 강동구 성내동, 암사동 등)",
   "입주희망일 (예: 3월 1일 ~ 4월 15일)",
-  "대출 (예: 필요 / 불필요)",
-  "전세보증보험 (예: 필요 / 불필요)",
-  "주차 (예: 필요 / 불필요 · 월세·전세만)",
-  "엘리베이터 (예: 필요 / 불필요)",
+  "대출 (예: 필요 / 무관)",
+  "전세보증보험 (예: 필요 / 무관)",
+  "주차 (예: 필요 / 무관 · 월세·전세만)",
+  "엘리베이터 (예: 필요 / 무관)",
   "추가내용 (예: 희망층)",
 ] as const;
 
@@ -225,10 +225,15 @@ function extractBlankFields(body: string): Partial<Record<BlankFieldKey, string>
   return fields;
 }
 
-function yesNoToken(value: string): string {
+/**
+ * 부정 표현(불필요·불가능·없음)을 먼저 판정한다. 긍정 정규식이 `필요`·`가능`을 먼저 보면 뒤집힌다.
+ * `무관`은 고객만 무로 보고, 매물은 가능/불가 어느 쪽도 아니므로 빈 문자열(미선택)을 돌려준다.
+ */
+function yesNoToken(value: string, kind: "customer" | "property" = "customer"): string {
   const t = value.replace(/\s+/g, "");
-  if (/^유|있음|가능|필요|^필$/.test(t)) return "유";
-  if (/^무|없음|불가|불필요|^불$/.test(t)) return "무";
+  if (/^무관/.test(t)) return kind === "property" ? "" : "무";
+  if (/^무|없|불가|불필요|^불$/.test(t)) return "무";
+  if (/^유|있음|있|가능|필요|^필$/.test(t)) return "유";
   return value.trim();
 }
 
@@ -284,13 +289,13 @@ function rebuildCustomerIntakeMessage(
   }
   if (fields.location) parts.push(fields.location);
   if (fields.dates) parts.push(fields.dates);
-  if (fields.loan) parts.push(`대출 ${yesNoToken(fields.loan)}`);
+  if (fields.loan) parts.push(`대출 ${yesNoToken(fields.loan, "customer")}`);
   if (fields.insurance) {
-    parts.push(`전세보증보험 ${yesNoToken(fields.insurance)}`);
+    parts.push(`전세보증보험 ${yesNoToken(fields.insurance, "customer")}`);
   }
-  if (fields.parking) parts.push(`주차 ${yesNoToken(fields.parking)}`);
+  if (fields.parking) parts.push(`주차 ${yesNoToken(fields.parking, "customer")}`);
   if (fields.elevator) {
-    parts.push(`엘리베이터 ${yesNoToken(fields.elevator)}`);
+    parts.push(`엘리베이터 ${yesNoToken(fields.elevator, "customer")}`);
   }
   if (fields.notes) parts.push(`메모: ${fields.notes}`);
   return parts.join("\n").trim();
@@ -351,14 +356,16 @@ function rebuildPropertyIntakeMessage(
         : fields.options
     );
   }
-  if (fields.loan) parts.push(`대출 ${yesNoToken(fields.loan)}`);
-  if (fields.insurance) {
-    parts.push(`전세보증보험 ${yesNoToken(fields.insurance)}`);
-  }
-  if (fields.parking) parts.push(`주차 ${yesNoToken(fields.parking)}`);
-  if (fields.elevator) {
-    parts.push(`엘리베이터 ${yesNoToken(fields.elevator)}`);
-  }
+  // 매물의 무관은 빈 토큰이 되어 줄 자체를 넣지 않는다(미선택)
+  const pushFlag = (label: string, value: string | undefined) => {
+    if (!value) return;
+    const token = yesNoToken(value, "property");
+    if (token) parts.push(`${label} ${token}`);
+  };
+  pushFlag("대출", fields.loan);
+  pushFlag("전세보증보험", fields.insurance);
+  pushFlag("주차", fields.parking);
+  pushFlag("엘리베이터", fields.elevator);
   if (fields.notes) parts.push(`메모: ${fields.notes}`);
   return parts.join("\n").trim();
 }

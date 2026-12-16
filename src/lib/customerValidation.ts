@@ -20,6 +20,7 @@ export type CustomerFieldKey =
   | "loan"
   | "insurance"
   | "parking"
+  | "elevator"
   | "teamShare"
   | "preferredLocation";
 
@@ -52,6 +53,7 @@ export type CustomerValidationInput = {
   parkingType?: "유" | "무" | "";
   loanNeeded?: "유" | "무" | "";
   insuranceNeeded?: "유" | "무" | "";
+  elevatorNeeded?: "유" | "무" | "";
   workspaceShared?: boolean;
   /** true면 팀공유를 필수 칸으로 봄. 등록 페이지는 버튼이라 기본은 필수 아님 */
   requireTeamShare?: boolean;
@@ -82,6 +84,7 @@ const MESSAGES: Record<CustomerFieldKey, (dealType: DealType) => string> = {
   loan: () => requiredInputMessage("대출"),
   insurance: () => requiredInputMessage("전세보증보험"),
   parking: () => requiredInputMessage("주차"),
+  elevator: () => requiredInputMessage("엘리베이터"),
   teamShare: () => requiredInputMessage("팀공유 유무"),
   preferredLocation: () => requiredInputMessage("선호지역"),
 };
@@ -105,6 +108,7 @@ export const CUSTOMER_FIELD_ORDER: CustomerFieldKey[] = [
   "loan",
   "insurance",
   "parking",
+  "elevator",
   "teamShare",
 ];
 
@@ -197,6 +201,12 @@ export function getMissingCustomerFields(
   if (customerAsksParking(input.roomType, input.dealType)) {
     if (input.parkingType !== "유" && input.parkingType !== "무") {
       missing.push("parking");
+    }
+  }
+  // 토지는 엘리베이터를 묻지 않는다. 그 외 유형은 필요·무관을 명시해야 한다.
+  if (input.roomType && !isLand) {
+    if (input.elevatorNeeded !== "유" && input.elevatorNeeded !== "무") {
+      missing.push("elevator");
     }
   }
   if (

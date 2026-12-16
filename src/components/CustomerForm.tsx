@@ -150,6 +150,7 @@ export function CustomerForm({
     parkingType: draft.parkingType,
     loanNeeded: draft.loanNeeded,
     insuranceNeeded: draft.insuranceNeeded,
+    elevatorNeeded: draft.elevatorNeeded,
     workspaceShared: draft.workspaceShared,
     requireTeamShare: false,
     preferredGus: draft.preferredGus,

@@ -568,18 +568,22 @@ describe("고객 조건 한 장 순차 표시", () => {
     );
   });
 
-  it("고객에게 옵션은 표시하지 않고 엘리베이터는 선택 항목이다", () => {
+  it("고객에게 옵션은 표시하지 않고 엘리베이터는 필수 항목이다", () => {
     const list = customerConditions("원룸", "월세");
     assert.ok(!list.some((c) => c.id === "options"));
-    assert.equal(list.find((c) => c.id === "elevator")?.required, false);
+    assert.equal(list.find((c) => c.id === "elevator")?.required, true);
     const steps = customerSteps(d("원룸", "월세"));
-    assert.ok(!steps.find((s) => s.id === "conditions")?.fields.includes("elevator"));
+    assert.ok(steps.find((s) => s.id === "conditions")?.fields.includes("elevator"));
   });
 
-  it("엘리베이터를 비워도 필수 조건만 채우면 진행할 수 있다", () => {
+  it("엘리베이터를 비우면 조건 장이 막히고 필요·무관을 고르면 진행할 수 있다", () => {
     const draft = d("원룸", "월세", { loanNeeded: "유", parkingType: "무", usableArea: 8 });
     const fields = stepFieldsOf(customerSteps(draft));
-    assert.equal(firstMissingInStep(customerMissingFields(draft), fields, "conditions"), null);
+    assert.equal(firstMissingInStep(customerMissingFields(draft), fields, "conditions"), "elevator");
+    for (const picked of ["유", "무"] as const) {
+      const ok = { ...draft, elevatorNeeded: picked };
+      assert.equal(firstMissingInStep(customerMissingFields(ok), fields, "conditions"), null);
+    }
     const empty = d("원룸", "월세", { usableArea: 8 });
     assert.equal(firstMissingInStep(customerMissingFields(empty), fields, "conditions"), "loan");
   });
@@ -846,7 +850,7 @@ describe("확인 화면의 적용 항목만 표시", () => {
     const d = draft("원룸", "전세", { loanNeeded: "유", parkingType: "무", usableArea: 8 });
     const fields = stepFieldsOf(customerSteps(d));
     assert.equal(firstMissingInStep(customerMissingFields(d), fields, "conditions"), "insurance");
-    const ok = { ...d, insuranceNeeded: "무" as const };
+    const ok = { ...d, insuranceNeeded: "무" as const, elevatorNeeded: "무" as const };
     assert.equal(firstMissingInStep(customerMissingFields(ok), fields, "conditions"), null);
   });
 
@@ -867,7 +871,7 @@ describe("확인 화면의 적용 항목만 표시", () => {
     const d = draft("원룸", "월세");
     const rows = buildReviewRows(visible(d), customerMissingFields(d), []);
     assert.equal(rows.find((r) => r.key === "parking")?.status, "required");
-    assert.equal(rows.find((r) => r.key === "elevator")?.status, "optional");
+    assert.equal(rows.find((r) => r.key === "elevator")?.status, "required");
     assert.equal(rows.find((r) => r.key === "notes")?.status, "optional");
   });
 
@@ -1394,7 +1398,7 @@ describe("11-a 매매 고객 주차 제외", () => {
     assert.ok(customerConditions("원룸", "").some((c) => c.id === "parking"));
   });
   it("매매는 주차 빈 값으로도 진행을 막지 않는다(조건 단계 누락 없음)", () => {
-    const d = { ...draftOf("아파트", "매매"), loanNeeded: "무" as const };
+    const d = { ...draftOf("아파트", "매매"), loanNeeded: "무" as const, elevatorNeeded: "무" as const };
     const stepFields = stepFieldsOf(customerSteps(d));
     assert.equal(firstMissingInStep(customerMissingFields(d), stepFields, "conditions") ?? null, null);
   });

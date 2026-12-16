@@ -73,7 +73,9 @@ for (const width of [320, 430]) {
       await expect(page.getByRole("button", { name: "팀공유", exact: true })).toHaveCount(0);
       await expect(page.getByText("대출 가능", { exact: true })).toHaveCSS("background-color", "rgb(232, 248, 241)");
       await expect(page.getByText("주차 불가", { exact: true })).toHaveCSS("color", "rgb(185, 28, 28)");
-      await expect(page.getByText("엘리베이터 -", { exact: true })).toHaveClass(/bg-gray-100/);
+      await expect(page.getByText("엘리베이터 미입력", { exact: true })).toHaveClass(/bg-gray-100/);
+      // 상태 문구는 읽기 보조용(sr-only)으로만 유지하고 화면에는 라벨만 보인다
+      await expect(page.getByText("대출 가능", { exact: true }).locator(".sr-only")).toHaveText("가능");
       await expect(page.getByText("에어컨", { exact: true })).toHaveCSS("background-color", "rgb(232, 248, 241)");
       await expect(page.getByText("에어컨", { exact: true })).toHaveClass(/rounded-full/);
       const rows = await Promise.all(
@@ -169,7 +171,11 @@ for (const width of [320, 430]) {
         await expect(badge).toHaveCSS("color", fg);
         await expectOneLine();
         if (patch.maintenanceIncludes?.includes("주차")) {
-          await expect(page.getByText("주차 가능 · 관리비 포함", { exact: true })).toBeVisible();
+          const parkingChip = page.locator("span.rounded-full", { hasText: "관리비 포함" });
+          await expect(parkingChip).toBeVisible();
+          // 읽기 보조(sr-only)와 보이는 비용 부분을 구분한다
+          await expect(parkingChip.locator(".sr-only")).toHaveText("가능");
+          await expect(parkingChip).toHaveText(/^주차\s*가능\s*·\s*관리비 포함$/);
         }
         if (patch.buildingName) {
           await expect(place).toContainText(patch.buildingName);

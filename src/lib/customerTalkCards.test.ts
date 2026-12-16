@@ -391,11 +391,14 @@ describe("11-b 매매 고객 대화 — 주차 제외", () => {
     money: { deposit: 50000, dealType: "매매" },
     location: place,
     dates: { moveInFrom: "2027-03-05", moveInTo: "2027-03-10" },
+    // T5: 엘리베이터는 매매 고객도 필요·무관을 명시해야 한다 (주차만 비대상)
+    elevator: { elevator: "무" },
   });
-  it("주거 매매: 조건 카드 음성 키는 flags(대출)·엘리베이터, 대출만 답해도 누락 없음", () => {
+  it("주거 매매: 대출과 엘리베이터를 모두 답해야 하며 주차는 묻지 않는다", () => {
     const s = { ...sale("아파트"), flags: { loan: "무" as const } };
     const cond = customerTalkCards(s).find((c) => c.id === "conditions");
     assert.deepEqual(cond?.voiceKeys, ["flags", "elevator"]);
+    assert.deepEqual(customerTalkCardMissing({ ...s, elevator: undefined }, "conditions"), ["elevator"]);
     assert.deepEqual(customerTalkCardMissing(s, "conditions"), []);
     assert.ok(!customerTalkOverview(s).conditions.includes("parking"));
   });

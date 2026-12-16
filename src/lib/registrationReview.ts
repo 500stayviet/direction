@@ -84,7 +84,7 @@ export function customerConditions(
   }
   // 11: 매매 고객은 주차를 묻지 않는다(토지·건물 기존 생략 포함)
   if (customerAsksParking(roomType, dealType)) specs.push({ id: "parking", required: true });
-  if (!land) specs.push({ id: "elevator", required: false });
+  if (!land) specs.push({ id: "elevator", required: true });
   return specs;
 }
 
@@ -181,6 +181,11 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
 
 function yesNo(label: string, v: string | undefined): string {
   return v === "유" || v === "무" ? `${label} ${v}` : "";
+}
+
+/** 고객 조건 확인 행 표시: 유 → 필요, 무 → 무관, 미선택은 빈값 */
+function customerNeed(v: string | undefined): string {
+  return v === "유" ? "필요" : v === "무" ? "무관" : "";
 }
 
 function areaLabel(area: number | undefined): string {
@@ -281,21 +286,21 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       fieldKeys: ["preferredLocation"],
     },
     { key: "moveIn", label: "입주 희망일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },
-    { key: "loan", label: "대출", stepId: "conditions", value: yesNo("", draft.loanNeeded).trim(), fieldKeys: ["loan"] },
+    { key: "loan", label: "대출", stepId: "conditions", value: customerNeed(draft.loanNeeded), fieldKeys: ["loan"] },
     {
       key: "insurance",
       label: "전세보증보험",
       stepId: "conditions",
-      value: yesNo("", draft.insuranceNeeded).trim(),
+      value: customerNeed(draft.insuranceNeeded),
       fieldKeys: ["insurance"],
     },
-    { key: "parking", label: "주차", stepId: "conditions", value: yesNo("", draft.parkingType).trim(), fieldKeys: ["parking"] },
+    { key: "parking", label: "주차", stepId: "conditions", value: customerNeed(draft.parkingType), fieldKeys: ["parking"] },
     {
       key: "elevator",
       label: "엘리베이터",
       stepId: "conditions",
-      value: yesNo("", draft.elevatorNeeded).trim(),
-      fieldKeys: [],
+      value: customerNeed(draft.elevatorNeeded),
+      fieldKeys: ["elevator"],
     },
     { key: "notes", label: "추가내용", stepId: "memo", value: draft.notes.trim(), fieldKeys: [] }
   );

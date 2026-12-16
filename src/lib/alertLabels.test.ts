@@ -305,6 +305,11 @@ describe("serverAlertScan", () => {
       depositSingle: true,
       monthlyRentFrom: 50,
       monthlyRentTo: 50,
+      // T5: 적용 조건은 고객이 무관을 명시해야 매칭된다
+      loanNeeded: "무",
+      insuranceNeeded: "무",
+      parkingType: "무",
+      elevatorNeeded: "무",
       preferredGus: ["강동구"],
       preferredDongs: ["강동구|천호동"],
     } as Customer;
@@ -317,6 +322,11 @@ describe("serverAlertScan", () => {
       roomType: "투룸",
       deposit: 1000,
       monthlyRent: 50,
+      // T5: 매물도 적용 조건의 가능 여부가 확인되어야 한다
+      loanAvailable: "유",
+      insuranceType: "유",
+      parkingType: "유",
+      elevator: true,
       address: "강동구 천호동",
     } as ListedProperty;
     const pairs = computeWorkspaceMatchPairs([customer], [property], userId);

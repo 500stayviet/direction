@@ -1706,6 +1706,43 @@ describe("[J] 채팅 매칭 상세·재진입", () => {
     assert.deepEqual(sparse.map((r) => r.label), ["금액", "방 · 화장실"]);
   });
 
+  it("주차비: 내·상대 주차 유 전월세 상세에만 관리비 다음 행, 값 누락은 무료로 추정하지 않는다", async () => {
+    const { matchDetailRows } = await import("./inquiryMatchCards");
+    const { formatParkingFeeText } = await import("./format");
+    const base = { parkingType: "유", dealType: "월세", roomType: "투룸", maintenanceFee: 7, maintenanceIncludes: ["수도"] };
+    assert.equal(formatParkingFeeText({ ...base, parkingFeeType: "별도", parkingFee: 5 }), "월 5만원");
+    assert.equal(formatParkingFeeText({ ...base, parkingFeeType: "별도", parkingFee: 0 }), "별도 주차비 없음");
+    assert.equal(formatParkingFeeText({ ...base, parkingFeeType: "포함" }), "별도 주차비 없음");
+    assert.equal(formatParkingFeeText({ ...base, maintenanceIncludes: ["주차"], parkingFee: 5 }), "관리비 포함");
+    assert.equal(formatParkingFeeText({ ...base, parkingFeeType: "별도" }), "주차비 미입력");
+    assert.equal(formatParkingFeeText({ ...base, parkingFee: "5만" }), "주차비 미입력");
+    assert.equal(formatParkingFeeText({ ...base, parkingFee: Number.NaN }), "주차비 미입력");
+    assert.equal(formatParkingFeeText({ ...base, parkingFee: -3 }), "주차비 미입력");
+    assert.equal(formatParkingFeeText({ ...base, parkingType: "무", parkingFee: 5 }), null);
+    assert.equal(formatParkingFeeText({ ...base, dealType: "매매", parkingFee: 5 }), null);
+    assert.equal(formatParkingFeeText({ ...base, roomType: "토지", parkingFee: 5 }), null);
+    assert.equal(formatParkingFeeText({ ...base, parkingFeeType: "별도", parkingFee: 10000 }), "월 1억원");
+    assert.equal(formatParkingFeeText({ ...base, parkingFeeType: "별도", parkingFee: 2.5 }), "주차비 미입력");
+    const { matchSideOf, listMatchSide } = await import("./serverInquiryOwnCard");
+    const row = (payload: Record<string, unknown>) => ({
+      id: "p1", user_id: "u1", workspace_id: null, workspace_shared: true, network_shared: true, deleted_at: null,
+      payload: { roomType: "투룸", dealType: "월세", deposit: 1000, monthlyRent: 50, address: "서울 강남구 역삼동 1", maintenanceFee: 7, maintenanceIncludes: ["수도"], parkingType: "유", parkingFeeType: "별도", parkingFee: 5, ...payload },
+    }) as unknown as Parameters<typeof matchSideOf>[2];
+    for (const owner of ["mine", "other"] as const) {
+      const s = matchSideOf(owner, "property", row({}), "예시부동산");
+      assert.equal(s.parkingFeeText, "월 5만원");
+      assert.deepEqual(matchDetailRows(s).map((r) => r.label).slice(0, 3), ["금액", "관리비", "주차비"]);
+      assert.equal(matchDetailRows(s).find((r) => r.label === "주차비")?.value, "월 5만원");
+      // 주차 불가 매물에는 문구도 행도 없다
+      const none = matchSideOf(owner, "property", row({ parkingType: "무" }), "예시부동산");
+      assert.equal(none.parkingFeeText, undefined);
+      assert.equal(matchDetailRows(none).some((r) => r.label === "주차비"), false);
+      // 목록 투영은 주차비를 싣지 않는다
+      assert.equal("parkingFeeText" in (listMatchSide(s) ?? {}), false);
+    }
+    assert.equal(matchDetailRows({ ...side("mine", "customer", cust()), parkingFeeText: "월 5만원" }).some((r) => r.label === "주차비"), false);
+  });
+
   it("상세 값에는 협업공유·내 상호·연락처·지도 항목이 없다", async () => {
     const { matchDetailRows } = await import("./inquiryMatchCards");
     const text = JSON.stringify(matchDetailRows(side("other", "property", prop())));

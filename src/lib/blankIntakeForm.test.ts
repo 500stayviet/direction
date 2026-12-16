@@ -837,16 +837,56 @@ describe("property blank form preprocess", () => {
   });
 });
 
+describe("T5 유/무 토큰 회귀", () => {
+  const fillProperty = (loan: string, parking: string, elevator: string) =>
+    buildPropertyBlankFormText(null)
+      .replace(/(대출 \(예: 유 \/ 무\))\n:/, `$1\n: ${loan}`)
+      .replace(/(주차 \(예: 유 \/ 무\))\n:/, `$1\n: ${parking}`)
+      .replace(/(엘리베이터 \(예: 유 \/ 무\))\n:/, `$1\n: ${elevator}`);
+  const fillCustomer = (loan: string, parking: string) =>
+    buildCustomerBlankFormText({ shopName: "성내", name: "김중개", phone: "01012345678" })
+      .replace(/(대출 \(예: 필요 \/ 무관\))\n:/, `$1\n: ${loan}`)
+      .replace(/(주차 \(예: 필요 \/ 무관 · 월세·전세만\))\n:/, `$1\n: ${parking}`);
+
+  it("고객 불필요·불가능은 무로 유지되고 필요는 유다", () => {
+    const pre = preprocessCustomerBlankForm(fillCustomer("불필요", "불가능")) ?? "";
+    assert.match(pre, /대출 무/);
+    assert.match(pre, /주차 무/);
+    const need = preprocessCustomerBlankForm(fillCustomer("필요", "필요")) ?? "";
+    assert.match(need, /대출 유/);
+    assert.match(need, /주차 유/);
+  });
+  it("고객 무관은 무로 처리한다", () => {
+    const pre = preprocessCustomerBlankForm(fillCustomer("무관", "무관")) ?? "";
+    assert.match(pre, /대출 무/);
+    assert.match(pre, /주차 무/);
+  });
+  it("매물 불필요·불가능은 무, 가능은 유로 뒤집히지 않는다", () => {
+    const pre = preprocessPropertyBlankForm(fillProperty("불필요", "불가능", "가능")) ?? "";
+    assert.match(pre, /대출 무/);
+    assert.match(pre, /주차 무/);
+    assert.match(pre, /엘리베이터 유/);
+  });
+  it("매물 무관은 무로 만들지 않고 미선택으로 둔다", () => {
+    const pre = preprocessPropertyBlankForm(fillProperty("무관", "무관", "무관")) ?? "";
+    assert.doesNotMatch(pre, /대출|주차|엘리베이터/);
+    const parsed = parseIntakeText(`${pre}\n주차 무관\n엘베 무관\n대출 무관`, "property");
+    assert.equal(parsed.parking, undefined);
+    assert.equal(parsed.elevator, undefined);
+    assert.equal(parsed.loan, undefined);
+  });
+});
+
 describe("11-b 고객 빈 양식 주차 안내", () => {
   it("주차 예시에 월세·전세 전용임을 적고 라벨 인식은 유지한다", () => {
     const text = buildCustomerBlankFormText({ shopName: "성내", name: "김중개", phone: "01012345678" });
-    assert.match(text, /주차 \(예: 필요 \/ 불필요 · 월세·전세만\)/);
-    const filled = text.replace(/주차 \(예: 필요 \/ 불필요 · 월세·전세만\)\n:/, "주차 (예: 필요 / 불필요 · 월세·전세만)\n: 필요");
+    assert.match(text, /주차 \(예: 필요 \/ 무관 · 월세·전세만\)/);
+    const filled = text.replace(/주차 \(예: 필요 \/ 무관 · 월세·전세만\)\n:/, "주차 (예: 필요 / 무관 · 월세·전세만)\n: 필요");
     assert.match(preprocessCustomerBlankForm(filled) ?? "", /주차 유/);
   });
   it("구 양식(월세·전세 문구 없음)도 그대로 인식한다", () => {
     const text = buildCustomerBlankFormText({ shopName: "성내", name: "김중개", phone: "01012345678" })
-      .replace(/주차 \(예: 필요 \/ 불필요 · 월세·전세만\)\n:/, "주차 (예: 필요 / 불필요)\n: 필요");
+      .replace(/주차 \(예: 필요 \/ 무관 · 월세·전세만\)\n:/, "주차 (예: 필요 / 불필요)\n: 필요");
     assert.match(preprocessCustomerBlankForm(text) ?? "", /주차 유/);
   });
 });

@@ -12,9 +12,9 @@ import type { Customer, ListedProperty } from "./types.ts";
 
 const T = "2026-01-01T00:00:00.000Z";
 const cust = (extra: Partial<Customer> = {}) =>
-  ({ id: "c", name: "c", phone: "010", dealType: "월세", deposit: 1000, depositTo: 1000, monthlyRent: 50, roomType: "원룸", createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
+  ({ id: "c", name: "c", phone: "010", dealType: "월세", deposit: 1000, depositTo: 1000, monthlyRent: 50, roomType: "원룸", loanNeeded: "무", insuranceNeeded: "무", parkingType: "무", elevatorNeeded: "무", createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as Customer;
 const prop = (extra: Partial<ListedProperty> = {}) =>
-  ({ id: "p", address: "p", dealType: "월세", deposit: 1000, monthlyRent: 50, roomType: "원룸", createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
+  ({ id: "p", address: "p", dealType: "월세", deposit: 1000, monthlyRent: 50, roomType: "원룸", loanAvailable: "유", parkingType: "유", elevator: true, createdBy: "u", createdByName: "t", createdAt: T, updatedAt: T, ...extra }) as ListedProperty;
 
 describe("needsJeonseInsurance 범위", () => {
   it("전세와 보증금 있는 주거 월세·반전세에 적용된다", () => {
@@ -61,11 +61,18 @@ describe("보증보험 필수 검증", () => {
 });
 
 describe("보증보험 매칭", () => {
-  it("보험 필요 고객은 월세에서도 불가 매물을 제외하고, 미확인·가능은 유지한다", () => {
+  it("보험 필요 고객은 월세에서도 불가·미확인 매물을 제외하고, 가능만 유지한다", () => {
     const c = cust({ insuranceNeeded: "유" });
     assert.equal(propertyMatchesCustomer(c, prop({ insuranceType: "무" })), false);
     assert.equal(propertyMatchesCustomer(c, prop({ insuranceType: "유" })), true);
-    assert.equal(propertyMatchesCustomer(c, prop()), true);
+    assert.equal(propertyMatchesCustomer(c, prop()), false);
+  });
+  it("보험 무관 고객은 가능·불가를 모두 허용하되 미확인 매물은 제외한다", () => {
+    const c = cust({ insuranceNeeded: "무" });
+    assert.equal(propertyMatchesCustomer(c, prop({ insuranceType: "무" })), true);
+    assert.equal(propertyMatchesCustomer(c, prop({ insuranceType: "유" })), true);
+    assert.equal(propertyMatchesCustomer(c, prop()), false);
+    assert.equal(propertyMatchesCustomer(cust({ insuranceNeeded: undefined }), prop({ insuranceType: "유" })), false);
   });
   it("무보증 월세 고객은 보험 조건을 보지 않는다", () => {
     const c = cust({ deposit: 0, depositTo: 0, insuranceNeeded: "유" });
@@ -142,13 +149,12 @@ describe("보증보험 인테이크 순서·기존 미확인값", () => {
     const d = applyIntakeToCustomer(a, { ...empty, dealType: "매매", deposit: 10000 } as never);
     assert.equal(d.insuranceNeeded, "");
   });
-  it("기존 월세 고객 편집은 보험 미입력을 무로 확정하지 않는다", () => {
+  it("기존 고객 편집은 월세·전세 모두 보험 미입력을 무로 확정하지 않는다", () => {
     const legacy = cust({ insuranceNeeded: undefined });
     const draft = createCustomerFormDraft(legacy);
     assert.equal(draft.insuranceNeeded, "");
     assert.equal(createCustomerFormDraft(cust({ insuranceNeeded: "유" })).insuranceNeeded, "유");
-    // 전세 등 다른 기존 기록의 기본 처리는 유지한다
-    assert.equal(createCustomerFormDraft(cust({ dealType: "전세", insuranceNeeded: undefined })).insuranceNeeded, "무");
+    assert.equal(createCustomerFormDraft(cust({ dealType: "전세", insuranceNeeded: undefined })).insuranceNeeded, "");
   });
 });
 
