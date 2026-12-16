@@ -12,7 +12,7 @@ import {Button} from "@/components/ui/Button";
 import {Modal} from "@/components/ui/Modal";
 import {TeamShareChip} from "@/components/SiteShareUi";
 import {useCustomersList} from "@/hooks/useEntityList";
-import {agendaLabel,agendaJointBrokerageLabel} from "@/lib/scheduleAgenda";
+import {agendaLabel,agendaJointBrokerageLabel,agendaCustomerCondition} from "@/lib/scheduleAgenda";
 import {isForeignTeamItem,confirmForeignTeamEdit} from "@/lib/teamActionGuard";
 import {peekCurrentUser} from "@/lib/auth";
 import {deleteSchedule,setScheduleWorkspaceShared,upsertSchedule} from "@/lib/storage";
@@ -33,6 +33,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
    <p className="font-semibold">{item.visitDate} {item.visitTime}</p>
    {item.visitCompleted?<p className="text-slate-500">완료된 일정</p>:null}
    {customer?.phone?<PhoneLink phone={customer.phone}/>:null}
+   {item.scheduleKind==="visit"||!item.scheduleKind?<>{agendaCustomerCondition(customer)?<p>희망 조건: {agendaCustomerCondition(customer)}</p>:null}<p>방문 매물 {item.properties.length?`${item.properties.length}곳`:"미등록"}</p></>:null}
    {agendaJointBrokerageLabel(item)?<p className="text-[#0E7490] break-words">{agendaJointBrokerageLabel(item)}</p>:null}
    {item.location?<p>장소: {item.location}</p>:null}
    {item.notes?<p className="whitespace-pre-wrap break-words">{item.notes}</p>:null}

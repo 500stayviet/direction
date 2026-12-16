@@ -1,4 +1,6 @@
-import type { Schedule, ScheduleKind } from "./types";
+import type { Customer, Schedule, ScheduleKind } from "./types";
+import { listCardBudgetText } from "./listCardPresentation";
+import { visitPriceLabel } from "./visitScheduleProperties";
 import { isScheduleEnded } from "./date";
 export const SCHEDULE_KINDS: readonly ScheduleKind[] = ["visit","contract","balance","moveIn","outing","other"];
 export const SCHEDULE_LABEL: Record<ScheduleKind,string> = {visit:"고객 방문일정",contract:"계약서 작성",balance:"잔금일정",moveIn:"입주일정",outing:"임장일정",other:"기타일정"};
@@ -171,6 +173,34 @@ export function agendaDateTone(date:string,today:string,holiday?:string):{bg:str
 export function agendaSubject(s:Schedule,customerName?:string):string {
   if(scheduleKindOf(s)==="other")return s.title?.trim()||"기타일정";
   return customerName||s.guestName?.trim()||SCHEDULE_LABEL[scheduleKindOf(s)];
+}
+const joinAddress=(p:Schedule["properties"][number])=>{const a=p.address?.trim()??"";const b=p.buildingName?.trim()??"";const r=p.roomNo?.trim()??"";return [a,b&&!a.includes(b)?b:"",r&&!a.includes(r)?r:""].filter(Boolean).join(" ");};
+type AgendaCustomerWish=Pick<Customer,"dealType"|"deposit"|"depositTo"|"depositSingle"|"monthlyRent"|"monthlyRentTo"|"monthlyRentSingle"|"budget">;
+/** 고객의 희망 거래조건(거래유형 + 금액). 없는 금액은 만들지 않는다. */
+export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):string {
+  if(!c)return "";
+  const dealType=c.dealType?.trim()??"";
+  const amount=dealType?listCardBudgetText({...c,dealType}):"";
+  if(amount.startsWith(dealType))return amount;
+  return [dealType,amount].filter(Boolean).join(" ");
+}
+/** 일정 목록 요약. 방문은 고객 희망 조건과 첫 매물 주소·외 N건, 계약·잔금·입주는 연결 매물 조건 우선(없으면 고객 희망). */
+export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWish>|null):{condition:string;propertyCount:string;address:string;joint:string} {
+  const kind=scheduleKindOf(s),location=s.location?.trim()??"",props=s.properties??[];
+  const wish=agendaCustomerCondition(customer);
+  if(kind==="visit"){
+    if(!props.length)return {condition:wish,propertyCount:"방문 매물 미등록",address:"",joint:""};
+    const first=props[0];
+    return {condition:wish,propertyCount:props.length>1?`외 ${props.length-1}건`:"",address:joinAddress(first)||first.visitPublicRegion?.trim()||"주소 미정",joint:""};
+  }
+  const address=[...new Set([location,...props.map(joinAddress)].filter(Boolean))][0]??"";
+  const joint=agendaJointBrokerageLabel(s);
+  if(kind==="contract"||kind==="balance"||kind==="moveIn"){
+    const linked=props.find(p=>p.dealType);
+    const condition=linked?visitPriceLabel(linked):wish?`희망 ${wish}`:"";
+    return {condition,propertyCount:"",address,joint};
+  }
+  return {condition:"",propertyCount:"",address,joint};
 }
 /** 날짜별 + 추가는 오늘 포함 이후 날짜에만 허용. 지난·잘못된 날짜는 빈 문자열. */
 export const agendaFixedDate=(value:string|null|undefined,today:string)=>typeof value==="string"&&validDate(value)&&value>=today?value:"";

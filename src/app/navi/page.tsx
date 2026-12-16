@@ -8,7 +8,7 @@ import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
 import { PhoneHandsetIcon, PhoneLink } from "@/components/PhoneLink";
 import { formatPhone } from "@/lib/format";
 import { ListPageHeader } from "@/components/ListPageHeader";
-import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaSubject, agendaDateTone, agendaNewHref, agendaJointBrokerageLabel, agendaSections, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
+import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaSubject,agendaDateTone, agendaNewHref, agendaListSummary, agendaSections, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
 import { baseKoreanHolidays, type HolidayMap } from "@/lib/koreanHolidays";
 import { useRouter } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
@@ -236,23 +236,24 @@ export default function NaviEntryPage() {
                 {day.items.map((s,index)=>{
                     const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind],phone=s.customerId?customers[s.customerId]?.phone?.trim():"";
                     const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=navi`,unseen=isShareUnseen("navi",s.id);
-                    const location=s.location?.trim()??"";
-                    const propertyAddresses=s.properties.map(p=>[p.address,p.buildingName&&!(p.address??"").includes(p.buildingName)?p.buildingName:"",p.roomNo&&!(p.address??"").includes(p.roomNo)?p.roomNo:""].filter(Boolean).join(" "));
-                    const addresses=[...new Set([location,...propertyAddresses.filter(address=>!location.includes(address))].filter(Boolean))];
-                    const details=[...addresses,s.scheduleKind==="other"?s.notes:"",teamSharerLabel(s.createdByName,s.createdBy,myId)].filter(Boolean).join(" · ");
+                    const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=teamSharerLabel(s.createdByName,s.createdBy,myId);
+                    const jointLine=summary.joint;
                     return <div key={s.id} id={`list-navi-${s.id}`} className={index?"border-t border-[#EDF1F6]":""}>
                       <PrefetchHref href={href}/>
                       <SwipeRevealRow hintNudge={nudgeFirstCard&&si===0&&index===0&&s.id===sections.week[0]?.id} leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                         <div className="min-h-[52px] bg-white py-[8px]" data-agenda-row={s.id}>
                           <div className="flex items-start gap-[5px]">
-                            <time className="w-[39px] shrink-0 pt-[1px] text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}</time>
+                            <div className="w-[39px] shrink-0 pt-[1px]"><time className="block text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}</time></div>
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-start gap-[5px]"><span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><p className="min-w-0 flex-1 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere]">{agendaSubject(s,customers[s.customerId??""]?.name)}</p></div>
-                              {details?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{details}</p>:null}
-                              {agendaJointBrokerageLabel(s)?<p className="mt-[2px] text-[11.5px] font-semibold leading-[16px] text-[#077361] break-words">{agendaJointBrokerageLabel(s)}</p>:null}
+                              <div className="flex items-start gap-[5px]"><span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><p className="min-w-0 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere]">{agendaSubject(s,customers[s.customerId??""]?.name)}</p>{phone?<PhoneLink phone={phone} showIcon={false} className="relative z-[1] -my-[2px] -ml-[3px] h-[24px] w-[40px] shrink-0 justify-center"><span aria-hidden="true" className={`inline-flex h-[24px] w-[24px] items-center justify-center rounded-[8px] border ${done?"border-gray-200 bg-gray-50 text-gray-400":"border-[#C7E8DD] bg-[#F0FBF7] text-[#088362]"}`}><PhoneHandsetIcon className="h-3.5 w-3.5"/></span><span className="sr-only">{agendaSubject(s,customers[s.customerId??""]?.name)} 고객 전화 {formatPhone(phone)}</span></PhoneLink>:null}</div>
+                              {summary.condition?<p className="mt-[2px] break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
+                              {kind==="visit"&&summary.address?<div className="mt-[2px] flex min-w-0 items-baseline gap-[4px] text-[11.5px] leading-[16px]"><span className="min-w-0 truncate text-[#586E86]" title={summary.address}>{summary.address}</span>{summary.propertyCount?<span className="shrink-0 whitespace-nowrap font-bold text-[#226EDF]">{summary.propertyCount}</span>:null}</div>:summary.propertyCount?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86]">{summary.propertyCount}</p>:null}
+                              {kind!=="visit"&&summary.address&&!summary.condition?<p className="mt-[2px] line-clamp-2 text-[11.5px] leading-[16px] text-[#586E86] break-keep [overflow-wrap:anywhere]">{summary.address}</p>:null}
+                              {jointLine?<p className="mt-[2px] line-clamp-2 break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
+                              {notes?<p className="mt-[2px] truncate text-[11.5px] leading-[16px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
+                              {sharer?<p className="mt-[2px] text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
                               {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
                             </div>
-                            {phone?<PhoneLink phone={phone} showIcon={false} className={`relative z-[1] h-[32px] w-[32px] shrink-0 self-center justify-center rounded-[10px] border ${done?"border-gray-200 bg-gray-50 text-gray-400":"border-[#C7E8DD] bg-[#F0FBF7] text-[#088362]"}`}><PhoneHandsetIcon className="h-4 w-4"/><span className="sr-only">전화 {formatPhone(phone)}</span></PhoneLink>:null}
                           </div>
                           {s.workspaceId?<div className="mt-[4px] flex justify-end"><TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/></div>:null}
                         </div>
