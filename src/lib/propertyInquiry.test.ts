@@ -1697,6 +1697,10 @@ describe("[J] 채팅 매칭 상세·재진입", () => {
     assert.deepEqual(matchDetailRows(side("other", "property", prop())).map((r) => r.label), ["금액", "관리비", "방 · 화장실", "입주 가능"]);
     assert.deepEqual(matchDetailRows(side("mine", "customer", cust())).map((r) => r.label), ["보증금", "선호지역", "방 · 화장실", "입주희망"]);
     assert.equal(matchDetailRows(side("mine", "customer", cust({ dealType: "월세" })))[0].label, "금액");
+    // 금액 행도 다른 행처럼 label/value만 가진다(강조 속성 없음)
+    for (const r of [...matchDetailRows(side("other", "property", prop())), ...matchDetailRows(side("mine", "customer", cust()))]) {
+      assert.deepEqual(Object.keys(r).sort(), ["label", "value"]);
+    }
     // 값이 없는 행(관리비 미입력·입주 미입력)은 만들지 않는다
     const sparse = matchDetailRows(side("other", "property", prop({ maintenanceFee: null, moveInLabel: null })));
     assert.deepEqual(sparse.map((r) => r.label), ["금액", "방 · 화장실"]);

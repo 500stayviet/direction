@@ -66,6 +66,51 @@ export default function ChatListPage() {
   return <ChatListView key={`${userId ?? "anon"}:${epoch}`} userId={userId} epoch={epoch} />;
 }
 
+function ChatEmptyState() {
+  return (
+    <section
+      className="flex min-h-[calc(100svh-12.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col items-center justify-center px-2 pb-[clamp(40px,14svh,135px)] pt-[min(70px,12svh)] text-center tracking-[-0.035em]"
+      data-testid="chat-empty"
+    >
+      <svg className="h-[82px] w-[106px]" viewBox="0 0 106 82" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="chat-empty-sky" x1="0" y1="0" x2=".5" y2="1">
+            <stop stopColor="#67adff" />
+            <stop offset="1" stopColor="#3182f6" />
+          </linearGradient>
+        </defs>
+        <path d="M40 36Q40 24 53 24H83Q96 24 96 37V54Q96 66 84 66H82L83 74Q83 77 80 75L67 66H53Q40 66 40 53Z" fill="#c9e1ff" />
+        <path d="M12 26Q12 12 27 12H58Q73 12 73 27V43Q73 57 58 57H42L27 68Q24 70 24 66L25 57Q12 56 12 43Z" fill="url(#chat-empty-sky)" stroke="#f9fafb" strokeWidth="3" />
+        <g fill="white"><circle cx="30" cy="35" r="3.1" /><circle cx="42.5" cy="35" r="3.1" /><circle cx="55" cy="35" r="3.1" /></g>
+        <path d="M85 3Q86 10 93 11Q86 12 85 19Q84 12 77 11Q84 10 85 3" fill="#86bcff" />
+        <circle cx="6" cy="17" r="2.2" fill="#bad8ff" />
+      </svg>
+      <h2 className="mb-2 mt-[19px] text-[20px] font-bold leading-[1.4] tracking-[-0.055em] text-[#191f28]">아직 대화가 없어요</h2>
+      <p className="m-0 break-keep text-[clamp(14px,3.85vw,15px)] leading-[1.7] text-[#667385]">
+        고객·매물 상세에서 매칭된 업체의
+        <br />
+        <b className="whitespace-nowrap font-bold text-[#246fda]">
+          <svg
+            viewBox="0 0 24 24"
+            className="mr-[3px] inline h-[17px] w-[17px] align-[-3px]"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" />
+            <circle cx="8" cy="11" r=".8" />
+            <circle cx="12" cy="11" r=".8" />
+            <circle cx="16" cy="11" r=".8" />
+          </svg>
+          채팅 문의
+        </b>
+        를 눌러 대화를 시작해 보세요.
+      </p>
+    </section>
+  );
+}
+
 function ChatListView({ userId, epoch }: { userId: string | null; epoch: number }) {
   const router = useRouter();
   const [routePending, startRoute] = useTransition();
@@ -498,19 +543,15 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
       ) : (status === "loading" || (status === "error" && sync !== "failed")) && threads.length === 0 ? (
         <AppLoading/>
       ) : shown.length === 0 && status === "ready" ? (
-        <Card className="!p-3">
-          {searching ? (
-            <>
+        searching ? (
+          <Card className="!p-3">
             <p role="status" className="py-6 text-center text-sm text-gray-500" data-testid="chat-search-empty">
               {!nextCursor ? "검색 결과가 없어요." : moreError || searchHalt ? "아직 다 찾지 못했어요." : "더 찾는 중이에요..."}
             </p>
-            </>
-          ) : (
-            <p className="text-sm leading-relaxed text-gray-500">
-              아직 문의가 없어요. 고객·매물 상세의 협력업체 매칭에서 `채팅 문의`로 시작할 수 있어요.
-            </p>
-          )}
-        </Card>
+          </Card>
+        ) : (
+          <ChatEmptyState />
+        )
       ) : (
         <ul className="space-y-1">
           {shown.map((t) => {

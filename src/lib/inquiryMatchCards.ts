@@ -108,7 +108,7 @@ export function matchTags(side: InquiryMatchSide): MatchTag[] {
 // 채팅 상세 — 리스트 상세와 같은 순서의 값 행, 내 기록 사용 조건, 접힘/요약 복원
 // ---------------------------------------------------------------------------
 
-export type MatchRow = { label: string; value: string; strong?: boolean };
+export type MatchRow = { label: string; value: string };
 
 /** 매물: 금액→관리비→방→입주 / 고객: 보증금(전세)→선호지역→방→입주. 위치·주소·이름은 상단 블록이 맡는다. */
 export function matchDetailRows(side: InquiryMatchSide): MatchRow[] {
@@ -116,7 +116,7 @@ export function matchDetailRows(side: InquiryMatchSide): MatchRow[] {
   const c = asCustomer(side);
   const it = side.item;
   const rooms = [it.roomCount ? `방 ${it.roomCount}개` : "", it.bathroomCount ? `화장실 ${it.bathroomCount}개` : ""].filter(Boolean).join(" · ");
-  const rows: MatchRow[] = [{ label: c && it.dealType === "전세" ? "보증금" : "금액", value: matchAmountText(side), strong: true }];
+  const rows: MatchRow[] = [{ label: c && it.dealType === "전세" ? "보증금" : "금액", value: matchAmountText(side) }];
   if (p && p.maintenanceFee !== null) {
     rows.push({
       label: "관리비",

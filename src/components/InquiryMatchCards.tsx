@@ -21,13 +21,13 @@ function foldStorage() {
 
 const box = "rounded-xl bg-[#F8FAFC] px-3 py-0.5";
 
-/** 라벨 위, 값 아래 — 고객 금액만 한 단계 크게 */
-function Info({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+/** 라벨 위, 값 아래 */
+function Info({ label, value }: { label: string; value: string }) {
   if (!value) return null;
   return (
     <div className={box}>
       <p className="text-[11px] font-bold leading-[13px] text-gray-400">{label}</p>
-      <p className={`${strong ? "text-[16px]" : "text-[13px]"} font-extrabold leading-[18px] tracking-tight text-gray-900 [overflow-wrap:anywhere]`}>{value}</p>
+      <p className="text-[13px] font-extrabold leading-[18px] tracking-tight text-gray-900 [overflow-wrap:anywhere]">{value}</p>
     </div>
   );
 }
@@ -123,7 +123,7 @@ function DetailBody({ side, own }: { side: InquiryMatchSide; own: OwnInquiryCard
       {side.kind === "property" && ownUsable && <LabeledBlock testId="inquiry-match-address" label="주소" value={ownUsable.primary} sub={ownUsable.secondary} />}
       {side.kind === "property" && !mine && matchRegionText(side) && <LabeledBlock testId="inquiry-match-address" label="매물 위치" value={matchRegionText(side)} />}
       <div className="space-y-[3px]" data-testid="inquiry-match-amount">
-        {rows.map((r) => <Info key={r.label} label={r.label} value={r.value} strong={side.kind === "customer" && r.strong} />)}
+        {rows.map((r) => <Info key={r.label} label={r.label} value={r.value} />)}
       </div>
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1">

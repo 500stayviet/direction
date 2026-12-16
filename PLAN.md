@@ -2715,3 +2715,17 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 3. Codex 검수. npm run test:unit, lint, build와 격리 브라우저 320/390/430px 세 거래 유형 및 양측 채팅 매물 확인 후 docs/WORK_REPORTS/2026-12-16-detail-amount.md 기록, 해당 변경만 main 커밋·푸시.
 4. T1 검수 보완. 고객 숫자 월세의 '월세' 접두사를 매물과 같은 '월'로 맞추고 자유 예산은 유지. E2E도 ' · 월 ' 검사. PropertyBrief의 중복 formatDepositRent를 기존 dealLabel로 한 번만 계산, 중복 박스 상수 재사용 및 들여쓰기 정리. 채팅 Info 주석은 고객 금액만 강조로 정정.
 5. T1 보완 및 검수 완료. 320/390/430px Chromium 18조합 일치, 0·미입력·자유 예산·범위 확인. build 성공, lint 오류 0 경고 13, 단위 1750/1751. 기존 HEAD에서도 src/lib/serverHomeUpdates.test.ts:56 실패. 12월 16일에는 다음 날 시행 법령이 모의 신규 법령보다 먼저 선택됨. 별도 후속 검토 시 날짜를 고정하고 미리보기 단일 안내 우선순위를 검증할 것.
+
+## T2 채팅 상세 금액 강조 제거
+고객을 포함해 내·상대 상세의 모든 정보 행 값에 같은 13px 스타일을 사용한다.
+월세·전세·매매 보증금과 금액도 선호지역·관리비와 똑같이 표시한다.
+- src/components/InquiryMatchCards.tsx Info의 strong 속성·분기·호출과 강조 주석 제거. src/lib/inquiryMatchCards.ts MatchRow와 matchDetailRows에서 strong 삭제. src/lib/propertyInquiry.test.ts 기존 상세 행 검사에 금액 행도 label/value만 반환하는지 확인 추가.
+- 축소 카드·일반 상세·라벨·값·공개 범위·기존 변경 보존. Codex가 단위·lint·build 및 Chromium에서 양쪽 고객·매물 상세의 글자 크기 비교.
+- T2 완료. Chromium 36조합 통과, build 성공, lint 오류 0·경고 13. 단위 1,750/1,751 통과, T1과 같은 홈 법령 테스트 1건 실패. docs/WORK_REPORTS/2026-12-16-chat-amount.md 참조.
+
+## T3 채팅 빈 화면 시안 적용
+승인된 docs/design-mockups/chat-empty-clean.html의 section만 실제 채팅 목록에 옮긴다.
+대화가 없을 때 안내 카드 없이 말풍선 그림과 제목, 두 줄 안내를 표시한다.
+- src/app/chat/page.tsx 한 파일에서 ChatListPage의 ready·shown.length 0·비검색 분기에만 적용. 같은 파일에 ChatEmptyState 컴포넌트를 두고 시안의 SVG 두 개, 문구, 색상, 여백, 크기를 그대로 옮긴다. h2 사용, 작은 아이콘 inline 처리, 비대화형 안내로 유지. AppShell 상하 여백과 헤더·검색·하단 탭을 고려해 작은 화면에서도 잘림 없게 배치한다.
+- 검색 결과 없음 Card·로딩·오류·기존 대화·네트워크·다른 작업 보존. Codex가 lint, build와 320/390/430px 브라우저에서 위치·검색 전환을 검증한다.
+- T3 완료. 3개 폭에서 시안 위치와 안내 높이 일치, 검색 전환 통과. 미리보기 도구를 docs/design-mockups/preview.mjs로 변경해 lint 오류 해소. build 성공, lint 오류 0·경고 13. docs/WORK_REPORTS/2026-12-16-chat-empty.md 참조.

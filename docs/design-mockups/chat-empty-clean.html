@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>현장동선 · 채팅 첫 화면 시안</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf0f5;font:14px/1.5 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;letter-spacing:-.035em;color:#191f28}
+main{margin:auto;width:min(100%,430px);min-height:100svh;display:flex;flex-direction:column;background:#f9fafb}
+header{margin:0 16px;padding-top:max(8px,env(safe-area-inset-top));height:61px;text-align:center;font-size:17px;line-height:44px;font-weight:700;border-bottom:1px solid #e5e7eb}
+label{display:flex;align-items:center;margin:12px 16px 8px;height:40px;border:1px solid #e5e7eb;background:white;border-radius:12px;padding:0 12px;gap:7px;color:#929caa;font-size:15px}
+section{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:25px 8px clamp(40px,14svh,135px)}
+.art{width:106px;height:82px}
+h1{margin:19px 0 8px;font-size:20px;letter-spacing:-.055em;line-height:1.4}
+p{color:#667385;line-height:1.7;font-size:clamp(14px,3.85vw,15px);margin:0;word-break:keep-all}
+b{color:#246fda;font-weight:700;white-space:nowrap}
+b svg{width:17px;height:17px;vertical-align:-3px;margin-right:3px}
+nav{display:grid;grid-template-columns:repeat(5,1fr);background:white;border-top:1px solid #e5e7eb;padding:4px 8px max(6px,env(safe-area-inset-bottom));color:#98a2b3}
+nav div{height:60px;display:grid;place-items:center;align-content:center;gap:2px;font-size:10.5px;letter-spacing:-.02em;font-weight:600}
+nav svg{width:28px;height:28px}nav div:nth-child(4){color:#3182f6}
+</style>
+<main>
+<header>채팅</header>
+<label><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>상호 · 고객명 · 주소 검색</label>
+<section>
+<svg class="art" viewBox="0 0 106 82" fill="none" aria-hidden="true">
+<defs><linearGradient id="sky" x1="0" y1="0" x2=".5" y2="1"><stop stop-color="#67adff"/><stop offset="1" stop-color="#3182f6"/></linearGradient></defs>
+<path d="M40 36Q40 24 53 24H83Q96 24 96 37V54Q96 66 84 66H82L83 74Q83 77 80 75L67 66H53Q40 66 40 53Z" fill="#c9e1ff"/>
+<path d="M12 26Q12 12 27 12H58Q73 12 73 27V43Q73 57 58 57H42L27 68Q24 70 24 66L25 57Q12 56 12 43Z" fill="url(#sky)" stroke="#f9fafb" stroke-width="3"/>
+<g fill="white"><circle cx="30" cy="35" r="3.1"/><circle cx="42.5" cy="35" r="3.1"/><circle cx="55" cy="35" r="3.1"/></g>
+<path d="M85 3Q86 10 93 11Q86 12 85 19Q84 12 77 11Q84 10 85 3" fill="#86bcff"/><circle cx="6" cy="17" r="2.2" fill="#bad8ff"/>
+</svg>
+<h1>아직 대화가 없어요</h1>
+<p>고객·매물 상세에서 매칭된 업체의<br><b><svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/><circle cx="8" cy="11" r=".8"/><circle cx="12" cy="11" r=".8"/><circle cx="16" cy="11" r=".8"/></svg>채팅 문의</b>를 눌러 대화를 시작해 보세요.</p>
+</section>
+<nav><div><svg  viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="3.8" y="3.8" width="7.2" height="7.2" rx="1.8" stroke="currentColor" stroke-width="1.8" />
+      <rect x="13" y="3.8" width="7.2" height="7.2" rx="1.8" stroke="currentColor" stroke-width="1.8" />
+      <rect x="3.8" y="13" width="7.2" height="7.2" rx="1.8" stroke="currentColor" stroke-width="1.8" />
+      <rect x="13" y="13" width="7.2" height="7.2" rx="1.8" stroke="currentColor" stroke-width="1.8" />
+    </svg>홈</div><div><svg  viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="9" cy="8" r="2.6" stroke="currentColor" stroke-width="1.8" />
+      <path
+        d="M4.2 18c.8-2.8 2.6-4.2 4.8-4.2s4 1.4 4.8 4.2"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      />
+      <circle cx="16.4" cy="8.4" r="2.1" stroke="currentColor" stroke-width="1.8" />
+      <path
+        d="M15.2 13.9c1.7 0 3.3 1 4.2 3.1"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      />
+    </svg>고객리스트</div><div><svg  viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect
+        x="5.2"
+        y="3.2"
+        width="13.6"
+        height="17.6"
+        rx="1.6"
+        stroke="currentColor"
+        stroke-width="1.8"
+      />
+      <path
+        d="M8.2 7h2.2M13.6 7h2.2M8.2 10.6h2.2M13.6 10.6h2.2M8.2 14.2h2.2M13.6 14.2h2.2"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      />
+      <path
+        d="M10.4 20.8v-3.4h3.2v3.4"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linejoin="round"
+      />
+    </svg>매물리스트</div><div><svg  viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.2a1.5 1.5 0 0 1-1.5 1.5h-7.3L8 20v-3.3H5A1.5 1.5 0 0 1 3.5 15.2V7A1.5 1.5 0 0 1 5 5.5Z"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linejoin="round"
+      />
+      <path d="M8 10h8M8 13h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+    </svg>채팅</div><div><svg  viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2" stroke="currentColor" stroke-width="1.8" />
+      <path
+        d="M7.5 3.5v3.2M16.5 3.5v3.2M3.5 10h17"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      />
+      <path
+        d="M7.5 13.5h2M12 13.5h2M7.5 17h2M12 17h2"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      />
+    </svg>일정</div></nav>
+</main></html>
