@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ListMoveIn } from "../components/ListMoveIn";
 import { ListConditionBadges } from "../components/ListConditionBadges";
 import { dealBlockColor, detailAmountText, detailBudgetGroups, detailBudgetText, networkDetailFacts, propertyDetailFacts } from "./customerDetailFormat";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "./propertyListContacts";
@@ -146,18 +147,30 @@ test("매매 뱃지 당김: 고객/매물만 한 줄, 옵션 유무에 따라 2�
   }
 });
 
-test("목록 조건 행 간격은 고객과 매물이 동일하고 매물 가격만 하단 정렬", () => {
-  const p = { roomType: "원룸", dealType: "월세", deposit: 1000, loanAvailable: "유", insuranceType: "무", parkingType: "무", elevator: true } as ListedProperty;
+test("목록 조건은 한 행에 12px로 표시하고 매물 옵션은 선택한 경우 한 번만 요약한다", () => {
+  const p = { roomType: "원룸", dealType: "월세", deposit: 1000, loanAvailable: "유", insuranceType: "무", parkingType: "무", elevator: true, options: ["에어컨", "냉장고"] } as ListedProperty;
   const c = { ...p, loanNeeded: "유", insuranceNeeded: "유", elevatorNeeded: "무" } as unknown as Customer;
   const customer = renderToStaticMarkup(createElement(ListConditionBadges, { rows: customerListConditions(c) }));
-  const property = renderToStaticMarkup(createElement(ListConditionBadges, { rows: propertyListConditions(p), trailing: createElement("strong", null, "1,000만 / 50만") }));
+  const property = renderToStaticMarkup(createElement(ListConditionBadges, { rows: propertyListConditions(p) }));
   for (const markup of [customer, property]) {
-    assert.match(markup, /flex min-w-0 flex-col gap-px/);
     assert.match(markup, /대출.*보증보험.*주차.*엘베/);
+    assert.match(markup, /text-\[12px\].*leading-\[18px\]/);
+    assert.equal(markup.match(/class="flex flex-wrap/g)?.length, 1);
+    assert.doesNotMatch(markup, /에어컨|냉장고|flex-col/);
   }
-  assert.match(property, /flex min-w-0 flex-wrap items-start gap-x-1 gap-y-px/);
-  assert.match(property, /ml-auto w-max min-w-0 max-w-full flex-none self-end/);
-  assert.doesNotMatch(customer, /self-end/);
+  assert.equal(property.match(/옵션/g)?.length, 1);
+  assert.doesNotMatch(customer, /옵션/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ListConditionBadges, { rows: propertyListConditions({...p, options: []}) })), /옵션/);
+});
+
+test("입주일 뒤에 D-day를 표시하며 7일 이내 강조와 계약 완료 숨김을 적용한다", () => {
+  const render = (days: number | null, done = false) =>
+    renderToStaticMarkup(createElement(ListMoveIn, { label: "입주 1월 26일", days, done }));
+  assert.match(render(41), /입주 1월 26일.*FFEDD5.*D-41/);
+  assert.match(render(8), /FFEDD5.*D-8/);
+  assert.match(render(7), /FEF0F0.*D-7/);
+  assert.match(render(0), /FEF0F0.*D-Day/);
+  assert.doesNotMatch(render(41, true) + render(null), /countdown/);
 });
 
 test("U4 배지 색·문구: 카드는 항목명만, 상태는 접근성 텍스트, 무관은 연파랑·불가는 연빨강·미입력은 회색", () => {

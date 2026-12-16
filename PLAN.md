@@ -2841,3 +2841,12 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - U6 검수 보완. teamAlerts.test.ts 파일 전체 실행에서 앞 테스트의 user-select 시각이 남아 5000 대신 이전 시각으로 실패, 단독 통과. U6 독립 계정으로 격리한다. useMatchListOrder.ts에서 내부·외부 준비를 AND로 막으면 외부 지연/오류 때 내부도 등록순만 남는다. 각각 준비 시 독립 반영하고 teamAlerts.ts에 계정별 첫 실제 syncMatchPairs 완료 표식을 두어 캐시 matchSeeded가 먼저 참이어도 본인 양방향 첫 투영 때 재계산한다. 이후 실시간 수신은 계속 고정. 테스트 추가.
 - U6 테스트 환경 보완. Node에는 window가 없어 teamAlerts.ts persist/loadFromStorage가 건너뛰어 teamAlerts.test.ts:248 실패. 해당 테스트에서 재진입 전 getTeamAlertsSnapshot() 저장 후 재진입 시 applyAlertStateFromRemote로 같은 캐시 상태를 주입하고 기존 시드·준비·알림 단언을 유지한다. 실제 구현 변경 금지.
 - U5·U6 완료. Codex 단위 1,875개, 앱 및 변경 테스트 타입 검사, 빌드, lint(기존 경고 13개), 격리 Chromium 검증 통과. 운영 DB 변경 없음. docs/WORK_REPORTS/2026-12-16-match-banner-list-order.md 참조.
+
+## U7 목록과 매칭 카드 조건 배지 및 입주일
+- 사용자 승인으로 Codex가 직접 구현·검수한다. docs/design-mockups/card-badges-dday.html 및 .png 오른쪽 시안 기준으로 고객·매물 목록과 상세 하단 내/팀/협업 매칭 카드를 맞춘다.
+- src/components/ListConditionBadges.tsx에서 기존 분류를 합쳐 한 줄로 렌더한다. 12px, 높이 18px, 간격 3px, 좌우 5px. 좁은 본문은 간격 2px, 좌우 3px. 상태색·접근성 유지, 선택 시 옵션 하나만 표시하고 개별 항목은 상세에 유지한다.
+- src/components/ListMoveIn.tsx 신규, CustomerListCard.tsx, PropertyListCard.tsx, NetworkMatchCompactCard.tsx에서 날짜를 연락 버튼 아래 전폭으로 옮긴다. 시작일 기준 D-45~D-8 연주황, D-7~D-Day 연빨강. 공실·협의·완료·비입주·기간 밖은 숨기고 금액은 조건 아래 우측에 독립 배치한다.
+- src/lib/deadline.ts에 카드용 일수 계산을 분리하고 src/lib/publicNetworkMatch.ts는 연도 없는 월일에서 추정하지 않도록 공개 가능한 입주일의 표시용 남은 일수만 전달한다. 홈 알림 기간, 매칭 판정, 기존 상단 상태·연락·공유·상세 공개 범위, DB는 유지한다.
+- src/lib/deadline.test.ts, src/lib/customerDetailFormat.test.ts, src/lib/publicNetworkMatch.test.ts 및 e2e/customer-list-design.spec.ts, e2e/property-list-design.spec.ts를 갱신한다. 단위 검사, 타입, lint, build, 격리 Chromium 실컴포넌트 320·360·390·430px 및 시안 대조 후 이 범위만 main 커밋·푸시한다.
+- U7 시안 대조 보완. CustomerListCard.tsx와 PropertyListCard.tsx 상단에서 새 매칭과 확정 총수를 함께 표시하되 공유 버튼과 폭이 부족하면 새 매칭을 우선한다. e2e/team-hidden-match.spec.ts와 목록 검사에서 동시 표시를 반영하고, src/lib/deadline.test.ts의 기존 고객 픽스처 필수값 누락도 보완한다.
+- U7 완료. 단위 검사 1,878개, 변경 테스트 포함 타입 검사, 빌드, lint(기존 경고 13개) 및 격리 Chromium에서 너비별 카드 배치 확인. docs/WORK_REPORTS/2026-12-16-card-badges-dday.md 참조.

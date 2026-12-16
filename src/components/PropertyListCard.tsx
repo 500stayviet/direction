@@ -20,13 +20,14 @@ import {
 } from "@/lib/format";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { propertyListBasicFacts, propertyListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
+import { ListMoveIn } from "@/components/ListMoveIn";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import { formatSavedDate } from "@/lib/date";
 import { peekCurrentUser } from "@/lib/auth";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import { propertyListBaseAddress, propertyListPlaceLine, formatPropertyPlaceLine } from "@/lib/propertyRoomNo";
-import { getPropertyDeadlineLabel, getDeadlineBadgeSortAt } from "@/lib/deadline";
+import { cardMoveInDays, getPropertyDeadlineLabel, getDeadlineBadgeSortAt } from "@/lib/deadline";
 import {
   listCardAlertEffectFromBadges,
   listCardFrameClass,
@@ -168,15 +169,14 @@ export function PropertyListCard({
       : "";
 
   if (variant === "list" && !customCard) {
-    // 윗선 왼쪽 한 자리: 새 매칭 알림(주황)이 있으면 그것만, 없으면 확정된 유효 매칭 총수(회색)
     const newMatchTotal = badges.reduce((sum, b) => {
       if (b.kind !== "match" && b.kind !== "newMatch") return sum;
       const n = Number(b.label.match(/\d+/)?.[0] ?? "1");
       return sum + (Number.isFinite(n) && n > 0 ? n : 1);
     }, 0);
     const hasNew = !lastViewed && !done && newMatchTotal > 0;
-    // 윗선 왼쪽은 한 자리 — 새 매칭이 있으면 '새 매칭 N건'만, 없을 때만 회색 '매칭 N'
-    const showMatchCount = matchCount !== undefined && !hasNew && !lastViewed;
+    // 시안처럼 확정 총수를 함께 표시하되 공간이 좁으면 새 매칭을 우선한다.
+    const showMatchCount = matchCount !== undefined && !lastViewed;
     const amount = listCardBudgetText({ ...p, dealType: p.dealType ?? "" });
     const viewer = viewerId ?? peekCurrentUser()?.id;
     const listSharer = viewer && p.createdBy === viewer ? "나" : sharer;
@@ -194,15 +194,16 @@ export function PropertyListCard({
     const listContacts = matchPartnerContact ? [] : propertyListPhoneContacts(p);
     const blockBg = done ? "#64748B" : dealBlockColor(dealLabel);
     const hasTopLabels = Boolean(lastViewed || hasNew || showMatchCount || (!done && right));
-    const hasDeadline = !done && badges.some((b) => b.kind === "deadline");
+    const days = done || p.roomType === "토지" || rawMoveIn === "공실" || rawMoveIn === "협의가능" || rawMoveIn === "협의 가능"
+      ? null : cardMoveInDays(moveInStart);
     const budget = amount ? (
-      <p data-testid="property-card-budget" className={["min-w-0 max-w-full text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
+      <p data-testid="property-card-budget" className={["mt-auto pt-[3px] min-w-0 max-w-full text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
     ) : null;
     return (
       <div className={["relative", hasTopLabels ? "pt-[11px]" : "", className].join(" ")}>
         {hasTopLabels ? (
           <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1">
+            <div className="@container flex min-w-0 flex-1 items-center gap-1">
               {lastViewed ? <LastViewedBadge className="pointer-events-auto" /> : null}
               {hasNew ? (
                 <span
@@ -218,7 +219,10 @@ export function PropertyListCard({
               {showMatchCount ? (
                 <span
                   data-testid="property-card-match-count"
-                  className="pointer-events-auto inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F9FAFB]"
+                  className={[
+                    "pointer-events-auto h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F9FAFB]",
+                    hasNew ? "hidden @min-[160px]:inline-flex" : "inline-flex",
+                  ].join(" ")}
                 >
                   {`매칭 ${matchCount}`}
                 </span>
@@ -282,19 +286,10 @@ export function PropertyListCard({
                       {facts.join(" · ")}
                     </p>
                   ) : null}
-                  {moveInListText ? (
-                    <p data-testid="property-card-move-in" className={["break-keep text-[12px] font-semibold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
-                      {moveInListText}
-                    </p>
-                  ) : null}
               </PropertyCardAddressActions>
-              <ListConditionBadges rows={propertyListConditions(p)} done={done} trailing={hasDeadline ? undefined : budget} />
-              {hasDeadline ? (
-                <>
-                  <ListCardAlertBadges floating={false} className="mt-px" badges={badges.filter((b) => b.kind === "deadline")} />
-                  {budget}
-                </>
-              ) : null}
+              <ListMoveIn label={moveInListText} days={days} done={done} testId="property-card-move-in" />
+              <ListConditionBadges rows={propertyListConditions(p)} done={done} />
+              {budget}
               {matchFooter ? (
                 <div className="mt-px flex w-full min-w-0 items-center gap-1">
                   <div className="shrink-0 leading-none">{matchFooter}</div>

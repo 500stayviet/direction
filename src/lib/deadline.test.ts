@@ -4,6 +4,7 @@ import {
   CONTRACT_DEADLINE_DAYS,
   CONTRACT_DEADLINE_UNTIL_DAYS,
   addDaysISO,
+  cardMoveInDays,
   getContractDeadlineLabel,
   getPropertyDeadlineLabel,
   isMoveInDeadlineActive,
@@ -12,6 +13,16 @@ import type { Customer } from "./types.ts";
 
 const TODAY = "2026-08-20";
 
+it("카드 D-day는 서울 기준 입주 45일 전부터 당일까지이며 잘못된 일자는 숨긴다", () => {
+  const today = "2026-12-16";
+  for (const offset of [-1, 0, 1, 7, 8, 29, 30, 41, 45, 46]) {
+    assert.equal(cardMoveInDays(addDaysISO(today, offset), today), offset >= 0 && offset <= 45 ? offset : null);
+  }
+  for (const invalid of [null, "", "공실", "협의가능", "2026-12-32"]) {
+    assert.equal(cardMoveInDays(invalid, today), null);
+  }
+});
+
 function customer(moveInFrom: string): Customer {
   return {
     id: "c1",
@@ -19,7 +30,13 @@ function customer(moveInFrom: string): Customer {
     phone: "01012345678",
     dealType: "전세",
     roomType: "원룸",
+    deposit: 10000,
+    budget: "",
     moveInFrom,
+    moveInTo: moveInFrom,
+    moveInDate: moveInFrom,
+    parkingType: "무",
+    petAllowed: "무",
     createdAt: TODAY,
     updatedAt: TODAY,
   };

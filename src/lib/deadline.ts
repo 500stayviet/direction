@@ -39,6 +39,15 @@ export function getCustomerMoveInTarget(customer: Customer): string | null {
   return null;
 }
 
+/** 카드에만 표시하는 입주 카운트다운. 계약 마감 알림의 종료일과는 독립적이다. */
+export function cardMoveInDays(start: string | null | undefined, today?: string): number | null {
+  if (!start || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return null;
+  const parsed = parseISODate(start);
+  if (!parsed || toISODate(parsed) !== start) return null;
+  const days = daysUntilMoveIn(start, today);
+  return days !== null && days <= CONTRACT_DEADLINE_DAYS ? days : null;
+}
+
 /**
  * 오늘이 '희망 입주 시작일까지 45~30일' 구간일 때 true
  * — 기준: 희망 입주 시작일(moveInFrom). 종료일(moveInTo)은 보지 않음

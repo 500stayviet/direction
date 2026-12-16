@@ -11,6 +11,7 @@ import {
 import { displayRoomType } from "@/lib/constants";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { customerListBasicFacts, customerListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
+import { ListMoveIn } from "@/components/ListMoveIn";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import {
   formatPhone,
@@ -20,7 +21,7 @@ import {
   toTelHref,
 } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
-import { getContractDeadlineLabel, getCustomerMoveInTarget, getDeadlineBadgeSortAt } from "@/lib/deadline";
+import { cardMoveInDays, getContractDeadlineLabel, getCustomerMoveInTarget, getDeadlineBadgeSortAt } from "@/lib/deadline";
 import { peekCurrentUser } from "@/lib/auth";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
 import { formatPreferredLocationLabel } from "@/lib/preferredLocation";
@@ -45,7 +46,7 @@ interface CustomerListCardProps {
   /** 카드 본문 감싸기 (스와이프 행 등). 기본은 카드 그대로 */
   renderCard?: (card: ReactElement) => ReactNode;
   className?: string;
-  /** false면 계약마감(입주 45일 전) 표시 숨김 */
+  /** 기존 계약마감 알림만 제어한다. 목록의 입주일 카운트다운과는 별개다. */
   showDeadline?: boolean;
   /** false면 등록일 숨김 */
   showSavedDate?: boolean;
@@ -217,7 +218,6 @@ export function CustomerListCard({
     : null;
 
   if (variant === "list") {
-    // 윗선 왼쪽 한 자리: 확인하지 않은 새 매칭이 있으면 '새 매칭 N건', 모두 확인하면 회색 매칭 N.
     // 새 팀공유 알림은 여기서 다루지 않고 팀공유 이름표('신규 팀공유')가 맡는다
     const newMatchTotal = badges.reduce((sum, b) => {
       if (b.kind !== "match" && b.kind !== "newMatch") return sum;
@@ -226,8 +226,8 @@ export function CustomerListCard({
     }, 0);
     const hasNew = !done && newMatchTotal > 0;
     const phone = c.phone?.trim() ?? "";
-    // 윗선 왼쪽은 한 자리 — 새 매칭이 있으면 '새 매칭 N건'만, 없을 때만 회색 '매칭 N'
-    const showMatchCount = matchCount !== undefined && !hasNew;
+    // 시안처럼 확정 총수를 함께 표시하되 공간이 좁으면 새 매칭을 우선한다.
+    const showMatchCount = matchCount !== undefined;
     const amount = listCardBudgetText(c);
     const facts = customerListBasicFacts(c);
     // 등록자: 내가 등록한 카드는 이름 대신 '나', 팀원 카드는 기존 '공유자 이름'
@@ -246,7 +246,7 @@ export function CustomerListCard({
       <div className={["relative", hasTopLabels ? "pt-[11px]" : "", className].join(" ")}>
         {hasNew || showMatchCount || (showChips && right) ? (
           <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1">
+            <div className="@container flex min-w-0 flex-1 items-center gap-1">
               {hasNew ? (
                 <span
                   data-testid="customer-card-new"
@@ -261,7 +261,10 @@ export function CustomerListCard({
               {showMatchCount ? (
                 <span
                   data-testid="customer-card-match-count"
-                  className="pointer-events-auto inline-flex h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F1F5F9]"
+                  className={[
+                    "pointer-events-auto h-[22px] shrink-0 items-center rounded-md border border-gray-300 bg-white px-2 text-[11px] font-bold leading-none text-gray-500 shadow-[0_0_0_2px_#F1F5F9]",
+                    hasNew ? "hidden @min-[160px]:inline-flex" : "inline-flex",
+                  ].join(" ")}
                 >
                   {`매칭 ${matchCount}`}
                 </span>
@@ -317,7 +320,6 @@ export function CustomerListCard({
                   className={["min-w-0 break-keep text-[17px] font-extrabold leading-[1.15] [overflow-wrap:anywhere]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{preferredLabel}</p>
               ) : null}
                   {facts.length ? <p data-testid="customer-card-facts" className="break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p> : null}
-                  {moveInText ? <p data-testid="customer-card-move-in" className="text-[12px] font-semibold leading-[1.15] text-gray-600">{moveInText}</p> : null}
                 </div>
                 {phone && !done ? (
                   <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
@@ -327,10 +329,16 @@ export function CustomerListCard({
                   </a>
                 ) : null}
               </div>
+              <ListMoveIn
+                label={moveInText}
+                days={cardMoveInDays(getCustomerMoveInTarget(c))}
+                done={done}
+                testId="customer-card-move-in"
+              />
               <ListConditionBadges rows={customerListConditions(c)} done={done} />
               {!phone && !done ? <p className="text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p> : null}
               {amount ? (
-                <p data-testid="customer-card-budget" className={["mt-auto pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
+                <p data-testid="customer-card-budget" className={["mt-auto pt-[3px] text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
               ) : null}
               {showMeta || matchFooter ? (
                 <div

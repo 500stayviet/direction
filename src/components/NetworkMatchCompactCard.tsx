@@ -1,5 +1,6 @@
 "use client";
 
+import { ListMoveIn } from "@/components/ListMoveIn";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import { PhoneHandsetIcon } from "@/components/PhoneLink";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
@@ -58,7 +59,6 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
             <div className="min-w-0 flex-1 space-y-px">
               {region && <p className="break-keep text-[17px] font-extrabold leading-[1.15] text-gray-900 [overflow-wrap:anywhere]">{region}</p>}
               {facts.length > 0 && <p className="break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p>}
-              {item.moveInLabel && <p className="text-[12px] font-semibold leading-[1.15] text-gray-600">{item.moveInLabel === "공실" || item.moveInLabel === "협의 가능" ? `입주 ${item.moveInLabel}` : item.moveInLabel}</p>}
             </div>
             <div className="flex shrink-0 items-start">
               <button type="button" data-testid="network-card-chat" aria-label={unread ? `채팅 문의, 미읽음 ${unread}건` : "채팅 문의"} disabled={!ready} className={`${action} disabled:opacity-50`} onClick={(e) => { e.stopPropagation(); onChat(); }}>
@@ -79,8 +79,9 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
               )}
             </div>
           </div>
+          <ListMoveIn label={item.moveInLabel ? "입주 " + item.moveInLabel : ""} days={item.moveInDays} />
           <ListConditionBadges rows={rows} />
-          <p className="mt-auto break-keep pt-px text-right text-[20px] font-extrabold leading-[1.1] tracking-tight text-gray-900 [overflow-wrap:anywhere] max-[340px]:text-[17px]">{amount}</p>
+          <p className="mt-auto break-keep pt-[3px] text-right text-[20px] font-extrabold leading-[1.1] tracking-tight text-gray-900 [overflow-wrap:anywhere] max-[340px]:text-[17px]">{amount}</p>
           <div className="mt-px flex min-w-0 items-center justify-end gap-1">
             {onExclude && <div className="mr-auto shrink-0"><ExcludeIconButton onClick={onExclude} /></div>}
             <p className="min-w-0 truncate text-right text-[9px] leading-none text-[#6B7280]">{item.registeredDate ? `${item.registeredDate.slice(5).replace("-", ".")} · ` : ""}{item.agency.name}</p>

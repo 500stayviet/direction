@@ -6,6 +6,8 @@
  * - 판정은 기존 `propertyMatchesCustomer` 를 그대로 쓴다.
  * - 응답은 공개 허용 항목만으로 새로 구성한다(원본 객체를 펼치지 않는다).
  */
+import { todayISO } from "@/lib/date";
+import { cardMoveInDays, getCustomerMoveInTarget } from "@/lib/deadline";
 import { customerParkingMatters } from "@/lib/customerParking";
 import {
   customerLoanValue,
@@ -88,6 +90,7 @@ export type PublicNetworkProperty = {
   roomCount: number | null;
   bathroomCount: number | null;
   moveInLabel: string | null;
+  moveInDays?: number | null;
   region: string | null;
   options: string[];
   maintenanceIncludes: string[];
@@ -114,6 +117,7 @@ export type PublicNetworkCustomer = {
   roomCount: number | null;
   bathroomCount: number | null;
   moveInLabel: string | null;
+  moveInDays?: number | null;
   preferredRegions: string[];
   wantsParking: "유" | "무" | null;
   wantsElevator: "유" | "무" | null;
@@ -289,6 +293,8 @@ export function toPublicProperty(
     roomCount: num(p.roomCount),
     bathroomCount: num(p.bathroomCount),
     moveInLabel: propertyMoveInLabel(p),
+    moveInDays: p.moveInVacant || p.moveInNegotiable || p.contractCompleted || p.roomType === "토지"
+      ? null : cardMoveInDays(p.moveInFrom || p.moveInDate),
     region: publicRegionOf(p.address),
     options: allowedOnly(p.options, PROPERTY_OPTIONS),
     maintenanceIncludes: allowedOnly(p.maintenanceIncludes, MAINTENANCE_OPTIONS),
@@ -342,6 +348,7 @@ export function toPublicCustomer(
     roomCount: num(c.roomCount),
     bathroomCount: num(c.bathroomCount),
     moveInLabel: publicMoveInRange(c),
+    moveInDays: cardMoveInDays(getCustomerMoveInTarget(c)),
     preferredRegions,
     // 11-c: 매매 고객은 주차를 묻지 않으므로 공개값도 없음(null)
     wantsParking: customerParkingMatters(c) ? customerNeedValue(c.parkingType) : null,
@@ -753,7 +760,8 @@ async function readQueryVersion(
   const digest = createHmac("sha256", secret)
     .update(
       JSON.stringify([
-        "v2",
+        "v3",
+        todayISO(), // 서버 현지 날짜와 별도로 서울 자정에 카드 D-day를 갱신한다.
         viewerUserId,
         target.kind,
         target.id,

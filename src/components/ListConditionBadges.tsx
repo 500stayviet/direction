@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { ListConditionRows } from "@/lib/listCardPresentation";
 
 /** 초록=필요·가능 · 연파랑=고객 무관 · 연빨강=매물 불가 · 회색=미입력/완료 */
@@ -9,28 +8,24 @@ export const conditionToneClass = {
   no: "bg-[#FEF0F0] text-[#B91C1C]",
 };
 
-export function ListConditionBadges({ rows, done = false, trailing }: { rows: ListConditionRows; done?: boolean; trailing?: ReactNode }) {
-  const last = rows[1].length ? 1 : rows[0].length ? 0 : -1;
-  if (last === -1) return trailing ? <div className="min-w-0">{trailing}</div> : null;
+export function ListConditionBadges({ rows, done = false }: { rows: ListConditionRows; done?: boolean }) {
+  const chips = rows.flat();
+  if (!chips.length) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-px" data-testid="list-condition-badges">
-      {rows.map((row, index) => {
-        if (!row.length) return null;
-        const chips = row.map((chip) => (
-          <span key={chip.label} className={["min-w-max shrink-0 rounded py-px text-center font-bold leading-[1.15] whitespace-nowrap",
-            row.length > 2 ? "px-1 text-[10px]" : "px-1.5 text-[11px]",
-            conditionToneClass[done ? "neutral" : chip.tone]].join(" ")}>
+    <div className="@container mt-1 min-w-0" data-testid="list-condition-badges">
+      <div className="flex flex-wrap gap-0.5 @min-[234px]:gap-[3px]">
+        {chips.map((chip) => (
+          <span
+            key={chip.label}
+            className={[
+              "shrink-0 whitespace-nowrap rounded px-[3px] text-[12px] font-bold leading-[18px] @min-[234px]:px-[5px]",
+              conditionToneClass[done ? "neutral" : chip.tone],
+            ].join(" ")}
+          >
             {chip.label}<span className="sr-only"> {chip.value}</span>
           </span>
-        ));
-        // Keep the conditions snug even when the adjoining price is taller.
-        return index === last && trailing ? (
-          <div key={index} className="flex min-w-0 flex-wrap items-start gap-x-1 gap-y-px">
-            <div className="flex w-max max-w-full flex-none flex-wrap justify-start gap-x-0.5 gap-y-px">{chips}</div>
-            <div className="ml-auto w-max min-w-0 max-w-full flex-none self-end">{trailing}</div>
-          </div>
-        ) : <div key={index} className="flex min-w-0 flex-wrap justify-start gap-x-0.5 gap-y-px">{chips}</div>;
-      })}
+        ))}
+      </div>
     </div>
   );
 }

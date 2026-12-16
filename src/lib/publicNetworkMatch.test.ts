@@ -1,3 +1,5 @@
+import { todayISO } from "./date";
+import { addDaysISO } from "./deadline";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -327,6 +329,20 @@ describe("공개 DTO", () => {
     assert.deepEqual(m.maintenanceIncludes, ["인터넷"]);
     assert.equal(m.agency.name, "옆동네부동산");
     assert.equal(m.deposit, 10000);
+  });
+
+  it("협업 카드에는 시작일 기준 일수만 전달하고 공실·협의·비입주는 제외한다", () => {
+    const agency = {name: "등록 업체", phone: null};
+    const today = todayISO();
+    const dates = {moveInFrom: addDaysISO(today, 41)!, moveInTo: addDaysISO(today, 55)!};
+    const available = (over: Partial<ListedProperty>) => toPublicProperty(row(property({...dates, ...over})), agency, SECRET);
+    const wanted = (over: Partial<Customer>) => toPublicCustomer(row(customer({...dates, ...over})), agency, SECRET);
+    assert.equal(available({}).moveInDays, 41);
+    assert.equal(wanted({}).moveInDays, 41);
+    assert.equal(available({moveInVacant: true}).moveInDays, null);
+    assert.equal(available({moveInNegotiable: true}).moveInDays, null);
+    assert.equal(wanted({dealType: "매매", nonOccupancy: true}).moveInDays, null);
+    assert.ok(!("moveInFrom" in available({})));
   });
 
   it("고객·매물의 단일 입주일과 같은 달·연말을 넘기는 기간을 월·일로 표시한다", () => {

@@ -14,7 +14,7 @@ test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
 });
 
-for (const width of [320, 390, 430]) {
+for (const width of [320, 360, 390, 430]) {
   test(`매물 목록 ${width}px: 거래유형 블록·주소 네비·전화 버튼·하단 금액·가로 넘침 없음`, async ({ page }) => {
     const user = uniqueUser("pldesign");
     let userId: string | undefined;
@@ -103,24 +103,21 @@ for (const width of [320, 390, 430]) {
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 155 : 180);
       await expect(card.getByTestId("list-condition-badges")).not.toContainText("옵션");
-      // 가격이 조건보다 높아도 대출/보증보험과 주차/엘베 사이 간격은 고객카드와 동일하다.
-      const conditionGap = await card.getByTestId("list-condition-badges").evaluate((el) => {
-        const chips = [...el.querySelectorAll("span")];
-        const upper = chips.filter((c) => /^(대출|보증보험)\s/.test(c.textContent ?? "")).map((c) => c.getBoundingClientRect());
-        const lower = chips.filter((c) => /^(주차|엘베)\s/.test(c.textContent ?? "")).map((c) => c.getBoundingClientRect());
-        return upper.length && lower.length ? Math.min(...lower.map((r) => r.top)) - Math.max(...upper.map((r) => r.bottom)) : null;
-      });
-      expect(conditionGap).not.toBeNull();
-      expect(conditionGap!).toBeGreaterThanOrEqual(0);
-      expect(conditionGap!).toBeLessThanOrEqual(2);
+      // 금융과 시설 조건은 같은 줄, 가격은 그 아래에 둔다.
+      const chips = card.getByTestId("list-condition-badges").locator("span:not(.sr-only)");
+      const rects = await chips.evaluateAll((els) => els.map(el => el.getBoundingClientRect().toJSON()));
+      expect(rects.length).toBeGreaterThanOrEqual(4);
+      expect(new Set(rects.map(r => r.y)).size).toBe(1);
+      expect((await budget.boundingBox())!.y).toBeGreaterThanOrEqual(rects[0].bottom - 1);
       // 조건은 본문 전체 폭을 채우지 않고 글자와 기존 패딩에 맞춘다.
-      const snug = await card.getByTestId("list-condition-badges").locator("span").evaluateAll((els) =>
+      const snug = await card.getByTestId("list-condition-badges").locator("span:not(.sr-only)").evaluateAll((els) =>
         els.length > 0 && els.every((el) => {
           const css = getComputedStyle(el);
           const text = document.createRange();
-          text.selectNodeContents(el);
+          // 뒤의 sr-only 상태 문구는 실제 배지 폭을 차지하지 않는다.
+          text.selectNodeContents(el.firstChild!);
           const expected = text.getBoundingClientRect().width + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
-          return css.flexGrow === "0" && Math.abs(el.getBoundingClientRect().width - expected) <= 2;
+          return css.fontSize === "12px" && el.getBoundingClientRect().height === 18 && css.flexGrow === "0" && Math.abs(el.getBoundingClientRect().width - expected) <= 2;
         })
       );
       expect(snug).toBeTruthy();
@@ -158,9 +155,9 @@ for (const width of [320, 390, 430]) {
       const moveIn = card.getByTestId("property-card-move-in");
       if ((await moveIn.count()) > 0) await expect(moveIn).not.toContainText("년");
 
-      // 총수는 확정되면 '매칭 N'(새 매칭이 있으면 '새 매칭 N건' 하나만)으로 보인다
+      // 확정 총수와 새 매칭이 함께 보일 수 있다
       await expect(
-        card.getByTestId("property-card-match-count").or(card.getByTestId("property-card-new"))
+        card.getByTestId("property-card-match-count").or(card.getByTestId("property-card-new")).first()
       ).toHaveText(/^(새 )?매칭 \d+건?$/, { timeout: 30_000 });
 
       const overflow = await page.evaluate(
