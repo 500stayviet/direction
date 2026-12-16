@@ -63,7 +63,7 @@ for (const width of [320, 430]) {
       await expect(edit).toHaveClass(/border-gray-300/);
       await expect(edit).toHaveClass(/text-gray-800/);
 
-      // 공유하기: 협업공유 배지와 한 줄, 약 26~30px 외형, 44px 이상 클릭 영역
+      // 공유하기: 협업공유 배지 아래에서 왼쪽 끝 정렬, 약 26~30px 외형, 44px 이상 클릭 영역
       const network = page.getByRole("button", { name: "협업공유", exact: true });
       await expect(share).toHaveText("공유하기");
       const [copyBox, netBox] = await Promise.all([share.boundingBox(), network.boundingBox()]);
@@ -74,9 +74,9 @@ for (const width of [320, 430]) {
       expect(copyBox.height).toBeGreaterThanOrEqual(44);
       expect(faceBox.height).toBeGreaterThanOrEqual(26);
       expect(faceBox.height).toBeLessThanOrEqual(30);
-      expect(Math.abs(faceBox.y + faceBox.height / 2 - (netBox.y + netBox.height / 2))).toBeLessThanOrEqual(1);
+      expect(copyBox.y).toBeGreaterThanOrEqual(netBox.y + netBox.height);
       expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(width);
-      expect(copyBox.x).toBeGreaterThanOrEqual(netBox.x + netBox.width);
+      expect(Math.abs(faceBox.x - netBox.x)).toBeLessThanOrEqual(1);
       // 실제 좌표 hit: 버튼 위·아래 끝과 좌·우 끝
       const midY = copyBox.y + copyBox.height / 2;
       const points: Array<[number, number]> = [

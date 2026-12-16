@@ -77,9 +77,9 @@ interface PropertyBriefProps {
   matchPartnerPreview?: boolean;
   /** detail=매물 상세 전용 조건 배지 색. 일정·매칭 미리보기는 기본 유지 */
   variant?: "default" | "detail";
-  /** 매물 상세 전용 — 카드 윗선에 걸치는 공유 이름표 */
+  /** 매물 상세 전용 — 카드 위에 표시하는 공유 이름표 */
   topLabels?: ReactNode;
-  /** 매물 상세 전용 — 공유 상태와 같은 줄의 '공유하기'. 누르면 공유 미리보기를 연다 */
+  /** 매물 상세 전용 — 공유 상태 바로 아래에 왼쪽 선을 맞춘 '공유하기'. 누르면 공유 미리보기를 연다 */
   onShare?: () => void;
 }
 
@@ -788,14 +788,14 @@ export function PropertyBrief({
   return (
     <div className="space-y-2">
       {topLabels || (detail && onShare) ? (
-        <div className="flex flex-wrap items-center justify-end gap-1 px-3">
+        <div className="ml-auto flex w-fit max-w-full flex-col items-start px-3">
           {topLabels}
           {detail && onShare ? (
             <button
               type="button"
               data-testid="property-detail-share"
               onClick={onShare}
-              className="group inline-flex h-[44px] shrink-0 items-center justify-center whitespace-nowrap px-1.5 text-[12px] font-bold leading-none text-gray-800 transition-opacity hover:opacity-90 active:scale-[0.98]"
+              className="group inline-flex h-[44px] shrink-0 items-center justify-center whitespace-nowrap text-[12px] font-bold leading-none text-gray-800 transition-opacity hover:opacity-90 active:scale-[0.98]"
             >
               <span
                 data-testid="property-detail-share-face"
