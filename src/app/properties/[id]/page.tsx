@@ -745,7 +745,7 @@ function PropertyDetailPageContent() {
             showTitle={false}
             showArriveTime={false}
             variant="detail"
-            onCopy={() => setShareOpen(true)}
+            onShare={() => setShareOpen(true)}
             topLabels={
               showShareLabels ? (
                 <ListShareChips

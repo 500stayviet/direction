@@ -48,12 +48,12 @@ for (const width of [320, 430]) {
 
       const back = page.getByRole("link", { name: "뒤로" });
       const title = page.getByRole("heading", { name: "매물 정보" });
-      const copy = page.getByTestId("property-detail-copy");
+      const share = page.getByTestId("property-detail-share");
       const edit = page.getByRole("button", { name: "수정", exact: true });
       const del = page.getByRole("button", { name: "삭제", exact: true });
       await expect(edit).toBeVisible({ timeout: 30_000 });
       // 헤더에는 더 이상 공유하기가 없고 뒤로·제목·수정·삭제가 한 줄에 있다
-      await expect(page.getByRole("button", { name: "공유하기", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "공유하기", exact: true })).toHaveCount(1);
       const boxes = await Promise.all([back, title, edit, del].map((l) => l.boundingBox()));
       const centers = boxes.map((b) => (b ? b.y + b.height / 2 : NaN));
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(3);
@@ -63,20 +63,20 @@ for (const width of [320, 430]) {
       await expect(edit).toHaveClass(/border-gray-300/);
       await expect(edit).toHaveClass(/text-gray-800/);
 
-      // 복사하기: 협업공유 배지 아래 우측, 약 26~30px 외형, 44px 이상 클릭 영역
+      // 공유하기: 협업공유 배지와 한 줄, 약 26~30px 외형, 44px 이상 클릭 영역
       const network = page.getByRole("button", { name: "협업공유", exact: true });
-      await expect(copy).toHaveText("복사하기");
-      const [copyBox, netBox] = await Promise.all([copy.boundingBox(), network.boundingBox()]);
+      await expect(share).toHaveText("공유하기");
+      const [copyBox, netBox] = await Promise.all([share.boundingBox(), network.boundingBox()]);
       if (!copyBox || !netBox) throw new Error("no copy/network box");
       // 바깥 실제 버튼은 44px, 안쪽 표시는 약 26~30px
-      const faceBox = await copy.getByTestId("property-detail-copy-face").boundingBox();
+      const faceBox = await share.getByTestId("property-detail-share-face").boundingBox();
       if (!faceBox) throw new Error("no copy face box");
       expect(copyBox.height).toBeGreaterThanOrEqual(44);
       expect(faceBox.height).toBeGreaterThanOrEqual(26);
       expect(faceBox.height).toBeLessThanOrEqual(30);
-      expect(faceBox.y).toBeGreaterThanOrEqual(netBox.y + netBox.height - 1);
+      expect(Math.abs(faceBox.y + faceBox.height / 2 - (netBox.y + netBox.height / 2))).toBeLessThanOrEqual(1);
       expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(width);
-      expect(Math.abs(faceBox.x + faceBox.width - (netBox.x + netBox.width))).toBeLessThanOrEqual(16);
+      expect(copyBox.x).toBeGreaterThanOrEqual(netBox.x + netBox.width);
       // 실제 좌표 hit: 버튼 위·아래 끝과 좌·우 끝
       const midY = copyBox.y + copyBox.height / 2;
       const points: Array<[number, number]> = [
@@ -87,7 +87,7 @@ for (const width of [320, 430]) {
       ];
       for (const [x, y] of points) {
         const hit = await page.evaluate(
-          ([px, py]) => document.elementFromPoint(px!, py!)?.closest("[data-testid='property-detail-copy']") !== null,
+          ([px, py]) => document.elementFromPoint(px!, py!)?.closest("[data-testid='property-detail-share']") !== null,
           [x, y]
         );
         expect(hit).toBeTruthy();
@@ -217,7 +217,7 @@ for (const width of [320, 430]) {
 
       // 복사 미리보기: 기본값, 상태 토글, 복사 텍스트, 다시 열 때 초기화, 안내 문구 색
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-      await copy.click();
+      await share.click();
       await expect(page.getByText("매물 공유 미리보기")).toBeVisible();
       const optionLabel = (name: string) => page.locator("label", { hasText: name });
       const checkbox = (name: string) => optionLabel(name).locator("input[type='checkbox']");
@@ -273,7 +273,7 @@ for (const width of [320, 430]) {
       expect(clipboard).toContain(maskedAddress);
       await page.getByRole("button", { name: "닫기", exact: true }).last().click();
       await expect(page.getByText("매물 공유 미리보기")).toBeHidden();
-      await copy.click();
+      await share.click();
       await expect(checkbox("지번 가리기")).not.toBeChecked();
       await expect(checkbox("추가내용 제외")).toBeChecked();
       expect(await addressLine()).toBe(fullShareAddress);
