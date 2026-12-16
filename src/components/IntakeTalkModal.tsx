@@ -54,7 +54,18 @@ import {
   customerTalkCards,
   resolveTalkIndexAfterGuideChange,
   type CustomerTalkCard,
+  type CustomerTalkCardId,
 } from "@/lib/customerTalkCards";
+import {
+  propertyTalkCardOfVoiceKey,
+  propertyTalkCardMissing,
+  propertyTalkFirstBlockedCard,
+  propertyTalkCards,
+  propertyTalkExample,
+  resolvePropertyTalkIndexAfterGuideChange,
+  type PropertyTalkCard,
+  type PropertyTalkCardId,
+} from "@/lib/propertyTalkCards";
 import {
   applyNotesUtterance,
   TALK_IDLE_MS,
@@ -101,6 +112,42 @@ type SpeechRec = {
   start: () => void;
   stop: () => void;
 };
+
+/** 신규 등록 대화 카드(고객·매물 공통 형태). 종류별 카드 규칙은 각 `*TalkCards`가 맡는다. */
+type TalkCardView = CustomerTalkCard | PropertyTalkCard;
+type TalkPartials = Parameters<typeof customerTalkCards>[0];
+
+function talkCardOfKey(kind: IntakeKind, key: IntakeStepKey): string | null {
+  return kind === "property"
+    ? propertyTalkCardOfVoiceKey(key)
+    : customerTalkCardOfVoiceKey(key);
+}
+
+function talkCardsOf(kind: IntakeKind, partials: TalkPartials): TalkCardView[] {
+  return kind === "property"
+    ? propertyTalkCards(partials)
+    : customerTalkCards(partials);
+}
+
+function talkCardMissingOf(
+  kind: IntakeKind,
+  partials: TalkPartials,
+  cardId: string
+): string[] {
+  return kind === "property"
+    ? propertyTalkCardMissing(partials, cardId as PropertyTalkCardId)
+    : customerTalkCardMissing(partials, cardId as CustomerTalkCardId);
+}
+
+function talkFirstBlockedCardOf(
+  kind: IntakeKind,
+  partials: TalkPartials,
+  cardId: string
+): TalkCardView | null {
+  return kind === "property"
+    ? propertyTalkFirstBlockedCard(partials, cardId as PropertyTalkCardId)
+    : customerTalkFirstBlockedCard(partials, cardId as CustomerTalkCardId);
+}
 
 function getSpeechRecognition(): SpeechRec | null {
   if (typeof window === "undefined") return null;
@@ -286,7 +333,9 @@ export function IntakeTalkModal({
   );
   const guideKeys = guide.map((line) => line.key).join(",");
   /** 신규 고객 대화 입력: 직접 입력 슬라이드와 같은 카드(최대 7장) 단위로 진행한다 */
-  const cardMode = waitForNext && kind === "customer";
+  const cardMode = waitForNext;
+  /** 연락처 카드에서 사용자가 직접 고른(눌러 선택한) 칸 — 이 칸에만 역할 없는 번호를 받는다 */
+  const rolelessForRef = useRef<IntakeStepKey | undefined>(undefined);
 
   /** 직전에 보던 질문 키 — 유형·거래 변경으로 가이드가 달라져도 같은 질문(없으면 같은 카드)에 머무르기 위한 기준 */
   const activeKeyRef = useRef<IntakeStepKey | undefined>(undefined);
@@ -304,10 +353,11 @@ export function IntakeTalkModal({
     );
     if (cardMode && activeKeyRef.current) {
       // 신규 고객 카드: 유형·거래가 바뀌어 질문 목록이 달라져도 보던 질문(없어졌으면 같은 카드의 첫 질문)에 머무른다
-      const keep = resolveTalkIndexAfterGuideChange(
-        g.map((line) => line.key),
-        activeKeyRef.current
-      );
+      const guideKeyList = g.map((line) => line.key);
+      const keep =
+        kind === "property"
+          ? resolvePropertyTalkIndexAfterGuideChange(guideKeyList, activeKeyRef.current)
+          : resolveTalkIndexAfterGuideChange(guideKeyList, activeKeyRef.current);
       if (keep !== null) {
         if (keep !== activeIndexRef.current) {
           activeIndexRef.current = keep;
@@ -345,7 +395,15 @@ export function IntakeTalkModal({
   const resetWizard = useCallback(() => {
     openRangePendingRef.current = false;
     setOpenRangePending(false);
-    setActiveIndex(0);
+    // 신규 매물 카드는 연락처부터 시작한다(기존 질문 목록의 첫 칸은 유형이다)
+    const startIdx =
+      waitForNext && kind === "property"
+        ? Math.max(0, talkGuideSteps(kind).findIndex((l) => l.key === "tenantPhone"))
+        : 0;
+    activeIndexRef.current = startIdx;
+    activeKeyRef.current = talkGuideSteps(kind)[startIdx]?.key;
+    rolelessForRef.current = undefined;
+    setActiveIndex(startIdx);
     setSteps({});
     setTalkStarted(false);
     setShowTalkEnded(false);
@@ -355,7 +413,7 @@ export function IntakeTalkModal({
     heardCommittedRef.current = false;
     lastDealTypeRef.current = "";
     resetStepSpeech();
-  }, [resetStepSpeech, setNotesDraftBoth]);
+  }, [kind, resetStepSpeech, setNotesDraftBoth, waitForNext]);
 
   const showTalkEndedDone = useCallback(() => {
     setShowTalkEnded(true);
@@ -394,8 +452,8 @@ export function IntakeTalkModal({
         if (key === "location" && kind === "property" && locationStepNeedsHold(row.partial, kind)) return;
         if (key === "roomBath" && roomBathStepNeedsHold(row.partial)) return;
         if (cardMode) {
-          const cardId = customerTalkCardOfVoiceKey(key);
-          if (!cardId || customerTalkCardMissing(stepPartialsFromRecords(stepsRef.current), cardId).length > 0) return;
+          const cardId = talkCardOfKey(kind, key);
+          if (!cardId || talkCardMissingOf(kind, stepPartialsFromRecords(stepsRef.current), cardId).length > 0) return;
         }
       }
       const holdMs = key === "restAddress" ? talkRestAddressHoldMs(row?.partial) : TALK_FIELD_HOLD_MS;
@@ -612,13 +670,19 @@ export function IntakeTalkModal({
       ) {
         if (cardMode) {
           // 같은 카드 안에 아직 확정되지 않은 다음 질문이 있으면 듣기를 유지한 채 그 질문으로 옮긴다.
-          const cards = customerTalkCards(stepPartialsFromRecords(nextSteps));
+          const cards = talkCardsOf(kind, stepPartialsFromRecords(nextSteps));
           const card = cards.find((c) => c.voiceKeys.includes(anchorKey));
           const after = card
             ? firstUnansweredTalkKey(kind, card.voiceKeys, nextSteps, true) ??
               card.voiceKeys
                 .slice(card.voiceKeys.indexOf(anchorKey) + 1)
-                .find((k) => !guideStepComplete(k, nextSteps[k], nextSteps, kind))
+                .find((k) => !guideStepComplete(k, nextSteps[k], nextSteps, kind)) ??
+              // 매물 주소 카드: 지번을 받은 뒤 같은 카드에서 상세주소(선택)를 이어서 받는다
+              (kind === "property"
+                ? card.voiceKeys
+                    .slice(card.voiceKeys.indexOf(anchorKey) + 1)
+                    .find((k) => k === "restAddress" && !nextSteps[k]?.display)
+                : undefined)
             : undefined;
           if (after && !settlingRef.current) {
             const nextGuide = talkGuideSteps(kind, resolvedRoom, resolvedDeal);
@@ -749,18 +813,42 @@ export function IntakeTalkModal({
         kind,
         stepPartialsFromRecords(stepsRef.current),
         new Date(),
-        cardMode ? { skipNameForPhone: true } : undefined
+        cardMode
+          ? {
+              skipNameForPhone: true,
+              ...(kind === "property"
+                ? { requireContactRole: true, rolelessFor: rolelessForRef.current }
+                : {}),
+            }
+          : undefined
       );
+      if (
+        chain.commits.length === 0 &&
+        cardMode &&
+        kind === "property" &&
+        (key === "tenantPhone" || key === "landlordPhone") &&
+        /\d{3,}/.test(trimmed.replace(/\s+/g, ""))
+      ) {
+        // 역할 없이 번호만 말했다면 임의로 배정하지 않고 역할을 직접 고르게 안내한다
+        setCardNotice(
+          "임차인·임대인 중 누구의 번호인지 함께 말하거나, 해당 항목을 눌러 선택한 뒤 말해 주세요."
+        );
+      }
       if (chain.commits.length === 0) return false;
 
       heardCommittedRef.current = true;
       const nextSteps = { ...stepsRef.current };
-      // 신규 고객 카드: 남은 문장을 다른 카드의 칸에 임의로 배정하지 않는다
-      const startCard = cardMode ? customerTalkCardOfVoiceKey(key) : null;
+      // 신규 카드: 남은 문장을 다른 카드의 칸에 임의로 배정하지 않는다
+      const startCard = cardMode ? talkCardOfKey(kind, key) : null;
       const cardCommits = startCard
-        ? chain.commits.filter((row) => customerTalkCardOfVoiceKey(row.key) === startCard)
+        ? chain.commits.filter((row) => talkCardOfKey(kind, row.key) === startCard)
         : chain.commits;
       if (cardCommits.length === 0) return false;
+      // 직접 고른 역할 칸의 번호가 반영되면 선택은 소진한다
+      if (cardCommits.some((row) => row.key === "tenantPhone" || row.key === "landlordPhone")) {
+        rolelessForRef.current = undefined;
+        setCardNotice("");
+      }
       for (const row of cardCommits) {
         nextSteps[row.key] = {
           partial: row.partial,
@@ -1447,8 +1535,8 @@ export function IntakeTalkModal({
   }, [activeIndex, open, waitForNext]);
 
   const allComplete = allGuideStepsComplete(kind, steps);
-  const talkCards: CustomerTalkCard[] | null = cardMode
-    ? customerTalkCards(stepPartialsFromRecords(steps))
+  const talkCards: TalkCardView[] | null = cardMode
+    ? talkCardsOf(kind, stepPartialsFromRecords(steps))
     : null;
   const activeKeyNow = guide[activeIndex]?.key;
   const activeCardIndexRaw = talkCards
@@ -1472,7 +1560,7 @@ export function IntakeTalkModal({
     : activeIndex >= guide.length - 1;
   const currentCardReady = waitForNext && !listening && !error && !openRangePending && currentRowFilled &&
     (activeCard
-      ? customerTalkCardMissing(stepPartialsFromRecords(steps), activeCard.id).length === 0
+      ? talkCardMissingOf(kind, stepPartialsFromRecords(steps), activeCard.id).length === 0
       : Boolean(currentKey && guideStepComplete(currentKey, steps[currentKey], steps, kind) &&
         !(currentKey === "location" && kind === "property" && locationStepNeedsHold(steps.location?.partial, kind))));
   const primaryKind: TalkPrimaryKind = waitForNext
@@ -1555,6 +1643,7 @@ export function IntakeTalkModal({
     if (waitForNext) settleTake();
     openRangePendingRef.current = false;
     setOpenRangePending(false);
+    rolelessForRef.current = undefined;
     if (talkCards) {
       const prev = talkCards[Math.max(0, activeCardIndex - 1)];
       const firstKey = prev?.voiceKeys[0];
@@ -1581,12 +1670,15 @@ export function IntakeTalkModal({
     const moveTo = (key: IntakeStepKey, autoListen: boolean) => {
       const idx = guide.findIndex((line) => line.key === key);
       if (idx < 0) return;
+      rolelessForRef.current = undefined;
       openRangePendingRef.current = false;
       setOpenRangePending(false);
       activeIndexRef.current = idx;
       activeKeyRef.current = key;
       setActiveIndex(idx);
-      if (autoListen && speechSupported && autoOkRef.current &&
+      // 신규 매물 카드는 수동 이동 뒤에도 `말하기`를 눌러야 마이크가 켜진다.
+      const manualOnly = kind === "property" && Boolean(talkCards);
+      if (autoListen && !manualOnly && speechSupported && autoOkRef.current &&
           !guideStepComplete(key, stepsRef.current[key], stepsRef.current, kind)) {
         autoStartingRef.current = true;
         startListening(true);
@@ -1595,7 +1687,7 @@ export function IntakeTalkModal({
     if (talkCards && activeCard) {
       // 직접 입력과 같은 필수 누락 판정(9-a)으로 막는다 — 고객명·엘리베이터·지목·메모 같은 선택 항목은 비워도 된다
       const partials = stepPartialsFromRecords(stepsRef.current);
-      const blocked = customerTalkFirstBlockedCard(partials, activeCard.id);
+      const blocked = talkFirstBlockedCardOf(kind, partials, activeCard.id);
       if (blocked) {
         const bKey = firstUnansweredTalkKey(kind, blocked.voiceKeys, stepsRef.current, true) ?? blocked.voiceKeys[0];
         if (bKey) moveTo(bKey, true);
@@ -1650,7 +1742,11 @@ export function IntakeTalkModal({
     }
     if (waitForNext) settleTake();
     const latest = waitForNext ? stepsRef.current : steps;
-    onApply(buildIntakeFromSteps(stepPartialsFromRecords(latest), kind));
+    onApply(
+      buildIntakeFromSteps(stepPartialsFromRecords(latest), kind, {
+        keepTenantPhoneOnSale: cardMode,
+      })
+    );
   };
 
   handleApplyRef.current = handleApply;
@@ -1663,7 +1759,9 @@ export function IntakeTalkModal({
     );
     if (hasAny) {
       onApply(
-        buildIntakeFromSteps(stepPartialsFromRecords(stepsRef.current), kind)
+        buildIntakeFromSteps(stepPartialsFromRecords(stepsRef.current), kind, {
+          keepTenantPhoneOnSale: cardMode,
+        })
       );
       return;
     }
@@ -1850,7 +1948,8 @@ export function IntakeTalkModal({
               >
                 {currentRowFilled || !currentKey ||
                 (activeCard
-                  ? customerTalkCardMissing(
+                  ? talkCardMissingOf(
+                      kind,
                       stepPartialsFromRecords(steps),
                       activeCard.id
                     ).length > 0
@@ -2000,8 +2099,13 @@ export function IntakeTalkModal({
                         cardInsDeposit
                       );
                       const isActive = k === currentKey;
+                      const propertyExample =
+                        kind === "property"
+                          ? propertyTalkExample(k, cardDeal, cardRoom)
+                          : undefined;
                       const example =
-                        k === "money"
+                        propertyExample ??
+                        (k === "money"
                           ? moneyStepExample(cardDeal)
                           : k === "dealType"
                             ? cardDeal
@@ -2009,7 +2113,7 @@ export function IntakeTalkModal({
                               : line.example
                             : isFlags
                               ? flagsCopy.example
-                              : line.example;
+                              : line.example);
                       const saved = isFlags
                         ? formatFlagsValueLine(
                             row?.partial ?? {},
@@ -2033,13 +2137,21 @@ export function IntakeTalkModal({
                       const missingFlags = isFlags && saved
                         ? missingTalkFlagLabels(row?.partial, cardDeal, cardRoom, kind, cardInsDeposit)
                         : [];
-                      const canSelect = speechSupported && (!isActive || Boolean(saved));
+                      const isPhoneRow =
+                        kind === "property" && (k === "tenantPhone" || k === "landlordPhone");
+                      const canSelect =
+                        speechSupported && (!isActive || Boolean(saved) || isPhoneRow);
                       const selectRow = () => {
                         if (!canSelect) return;
                         const gi = guide.findIndex((l) => l.key === k);
                         if (gi < 0) return;
                         if (listeningRef.current) settleTake();
                         activeKeyRef.current = k;
+                        // 연락처 카드: 눌러 고른 칸에는 역할 없이 말한 번호도 그 역할로 받는다
+                        rolelessForRef.current =
+                          kind === "property" && (k === "tenantPhone" || k === "landlordPhone")
+                            ? k
+                            : undefined;
                         selectGuideRow(gi);
                       };
                       return (

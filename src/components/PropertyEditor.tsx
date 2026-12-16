@@ -132,6 +132,7 @@ export type PropertySlide =
   | "contact"
   | "type"
   | "deal"
+  | "money"
   | "address"
   | "moveIn"
   | "conditions"
@@ -144,6 +145,7 @@ const SLIDE_GROUP: Record<PropertySlide, PropertyGroup> = {
   contact: "contact",
   type: "type",
   deal: "deal",
+  money: "deal",
   address: "place",
   moveIn: "place",
   conditions: "extra",
@@ -529,6 +531,7 @@ export function PropertyEditor({
       patch.moveInNegotiable = false;
       patch.moveInDate = "";
     } else if (
+      !slide &&
       roomType !== "건물" &&
       (isBuildingType(property.roomType) || isLandType(property.roomType))
     ) {
@@ -1157,7 +1160,7 @@ export function PropertyEditor({
       <div className={groupCls}>
         {!slide && <p className="text-sm font-bold text-gray-800">금액 & 조건</p>}
         {only("deal") && !(slide && (isBuilding || isLand)) && (
-        <div className="border-b border-gray-200 pb-3">
+        <div className={slide ? undefined : "border-b border-gray-200 pb-3"}>
         <div ref={setFieldRef("dealType")}>
           <DealTypeToggle
             label="거래종류"
@@ -1176,7 +1179,7 @@ export function PropertyEditor({
         </div>
         </div>
         )}
-        {only("deal") && (!slide || isBuilding || isLand || Boolean(property.dealType)) && (
+        {only("money") && (
         <>
         <div
           className={
@@ -1192,7 +1195,9 @@ export function PropertyEditor({
               label={
                 property.dealType === "매매" || isBuilding || isLand
                   ? "매매가"
-                  : "보증금"
+                  : slide === "money" && !property.dealType
+                    ? "금액"
+                    : "보증금"
               }
               invalid={isInvalid("deposit")}
               value={property.deposit || 0}
@@ -1355,7 +1360,7 @@ export function PropertyEditor({
                   isInvalid("moveIn") ? invalidLabelClass : "text-gray-600",
                 ].join(" ")}
               >
-                임대희망일
+                {slide ? "입주 가능일" : "임대희망일"}
                 <span className={requiredStarClass}>*</span>
               </p>
               <div className="flex flex-nowrap items-center justify-end gap-x-2.5 whitespace-nowrap">

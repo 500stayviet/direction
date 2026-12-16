@@ -11,7 +11,9 @@ import {
   uniqueUser,
 } from "./helpers";
 
-test("매물 대화 입력: 아니/삭제로 현재 항목을 지운다", async ({ page }) => {
+test("매물 대화 입력: 연락처로 시작해 다음·이전에서도 마이크는 말하기를 눌러야 켜진다", async ({
+  page,
+}) => {
   requireE2eBackendEnv(test);
   const user = uniqueUser("talkdel");
   let userId: string | undefined;
@@ -24,42 +26,36 @@ test("매물 대화 입력: 아니/삭제로 현재 항목을 지운다", async 
     userId = auth?.user?.id;
 
     await page.goto("/properties/new");
-    await page.getByRole("button", { name: "마이크로 입력하기" }).click();
+    await page.getByRole("button", { name: "대화로 입력" }).click();
     await allowDeviceConsentIfShown(page);
-    await page.getByRole("button", { name: "대화 시작" }).click();
-    await expect(page.getByTestId("intake-talk-primary")).toHaveText("정지");
 
-    await page.getByTestId("intake-talk-primary").click();
-    await expect(page.getByTestId("intake-talk-primary")).toHaveAttribute(
-      "aria-label",
-      "녹화"
-    );
-    await expect(page.getByRole("button", { name: "계속" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "대화 시작" })).toHaveCount(0);
-    await page.getByTestId("intake-talk-primary").click();
+    // 카드가 열려도 자동으로 듣지 않고, 말하기를 눌러야 시작한다
+    const primary = page.getByTestId("intake-talk-primary");
+    await expect(primary).toHaveText("말하기");
+    await primary.click();
+    await expect(primary).toHaveText("정지");
 
-    await emitTalkStep(page, "원룸");
-    await expect(page.getByTestId("intake-guide-row-roomType")).toContainText(
-      "원룸"
+    await emitTalkStep(page, "임대인 010-3333-4444");
+    await expect(page.getByTestId("intake-talk-row-landlordPhone")).toContainText(
+      "010-3333-4444"
     );
 
+    // 다음으로 거래종류 카드를 열어도 마이크는 꺼져 있다(말하기)
+    await page.getByRole("button", { name: "다음" }).click();
+    await expect(primary).toHaveText("말하기");
+
+    // 이전으로 돌아오면 입력된 값이 남고 다시 말하기로 수정한다
     await page.getByRole("button", { name: "이전" }).click();
-    await expect(page.getByTestId("intake-talk-primary")).toHaveText("정지");
-    await emitTalkStep(page, "삭제");
-    await expect(
-      page.getByTestId("intake-guide-row-roomType").locator(".border-green-400")
-    ).toHaveCount(0);
-
-    await emitTalkStep(page, "아니 투룸");
-    await expect(page.getByTestId("intake-guide-row-roomType")).toContainText(
-      /투룸|2룸/
+    await expect(page.getByTestId("intake-talk-row-landlordPhone")).toContainText(
+      "010-3333-4444"
     );
+    await expect(primary).toHaveText("다시 말하기");
   } finally {
     await purgeE2eUser(userId);
   }
 });
 
-test("매물 대화 입력: 정지하면 안내가 뜨고 이전 후 녹화하면 그 칸을 다시 받는다", async ({
+test("매물 대화 입력: 정지하면 값이 남고 다시 말하기로 같은 칸을 다시 받는다", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -74,45 +70,31 @@ test("매물 대화 입력: 정지하면 안내가 뜨고 이전 후 녹화하�
     userId = auth?.user?.id;
 
     await page.goto("/properties/new");
-    await page.getByRole("button", { name: "마이크로 입력하기" }).click();
+    await page.getByRole("button", { name: "대화로 입력" }).click();
     await allowDeviceConsentIfShown(page);
-    await page.getByRole("button", { name: "대화 시작" }).click();
 
-    await emitTalkStep(page, "원룸");
-    await expect(
-      page.getByTestId("intake-guide-row-roomType").locator(".border-green-400")
-    ).toHaveCount(1);
+    const primary = page.getByTestId("intake-talk-primary");
+    const phoneRow = page.getByTestId("intake-talk-row-landlordPhone");
 
-    await page.getByTestId("intake-talk-primary").click();
-    await expect(
-      page.getByText("녹화버튼을 눌러 대화를 이어가세요.")
-    ).toBeVisible();
-    await expect(page.getByTestId("intake-talk-primary")).toHaveAttribute(
-      "aria-label",
-      "녹화"
-    );
-    await expect(
-      page.getByTestId("intake-guide-row-roomType").locator(".border-green-400")
-    ).toHaveCount(1);
+    // 첫 듣기에서 발화 없이 정지하면 '말하기'로 돌아간다
+    await primary.click();
+    await expect(primary).toHaveText("정지");
+    await primary.click();
+    await expect(primary).toHaveText("말하기");
 
-    await page.getByRole("button", { name: "이전" }).click();
-    await expect(
-      page.getByTestId("intake-guide-row-roomType").locator(".border-green-400")
-    ).toHaveCount(1);
+    // 말하기 → 임대인 첫 번호: 인식되면 카드가 자동 정지되어 '다시 말하기'
+    await primary.click();
+    await expect(primary).toHaveText("정지");
+    await emitTalkStep(page, "임대인 010-3333-4444");
+    await expect(phoneRow).toContainText("010-3333-4444");
+    await expect(primary).toHaveText("다시 말하기");
 
-    await page.getByTestId("intake-talk-primary").click();
-    await expect(page.getByTestId("intake-talk-primary")).toHaveText("정지");
-    await expect(
-      page.getByTestId("intake-guide-row-roomType").locator(".border-green-400")
-    ).toHaveCount(0);
-
-    await emitTalkStep(page, "투룸");
-    await expect(
-      page.getByTestId("intake-guide-row-roomType").locator(".border-green-400")
-    ).toHaveCount(1);
-    await expect(page.getByTestId("intake-guide-row-roomType")).toContainText(
-      /투룸|2룸/
-    );
+    // 다시 말하기: 같은 칸을 새로 받는다
+    await primary.click();
+    await expect(primary).toHaveText("정지");
+    await emitTalkStep(page, "임대인 010-5555-6666");
+    await expect(phoneRow).toContainText("010-5555-6666");
+    await expect(phoneRow).not.toContainText("010-3333-4444");
   } finally {
     await purgeE2eUser(userId);
   }

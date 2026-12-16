@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   buildCustomerBlankFormText,
   buildPropertyBlankFormText,
+  isPropertyBlankFormText,
   MESSAGE_INTAKE_MAX_LENGTH,
   preprocessCustomerBlankForm,
   preprocessPropertyBlankForm,
@@ -55,10 +56,11 @@ describe("blankIntakeForm", () => {
     assert.match(text, /^매물등록 양식/);
     assert.match(
       text,
-      /임대인 전화번호[\s\S]*거래종류 \(예: 매매, 전세, 월세\)\n:\n[\s\S]*거래가액 \(예: 보증금 10000 \/ 월세 50, 또는 매매 1억\)\n:\n[\s\S]*매물 유형 \(예: 원룸, 오피스텔\)\n:\n[\s\S]*방 수[\s\S]*화장실 수[\s\S]*평형 \(예: 10평\)\n:\n/
+      /임차인 전화번호[\s\S]*임대인 전화번호[\s\S]*거래종류 \(예: 매매, 전세, 월세\)\n:\n[\s\S]*매물 유형 \(예: 원룸, 오피스텔\)\n:\n[\s\S]*방 수[\s\S]*화장실 수[\s\S]*평형 \(예: 10평\)\n:\n[\s\S]*거래가액 \(예: 보증금 10000 \/ 월세 50, 또는 매매 1억\)\n:\n[\s\S]*매물 주소[\s\S]*입주 가능일[\s\S]*대출[\s\S]*옵션[\s\S]*추가내용/
     );
     assert.match(text, /매물 유형 \(예: 원룸, 오피스텔\)\n:\n/);
-    assert.match(text, /임대희망일 \(예: 8월 21일 ~ 10월 22일\)\n:\n/);
+    assert.match(text, /입주 가능일 \(예: 8월 21일 ~ 10월 22일\)\n:\n/);
+    assert.doesNotMatch(text, /임대희망일/);
     assert.match(text, /매물 주소 \(예: 강동구 성내동\)\n:\n/);
     assert.match(text, /지번 \(예: 111-1\)\n:\n/);
     assert.match(text, /나머지 주소 \(예: 힐스테이트 101동 102호\)\n:\n/);
@@ -69,7 +71,7 @@ describe("blankIntakeForm", () => {
     assert.doesNotMatch(text, /매물 주소 지번|지번 본번|지번 부번/);
     assert.doesNotMatch(text, /상호명|협력부동산|건물 종류|관리비|비밀번호/);
     assert.match(text, /옵션 \(예: 에어컨\)\n:\n/);
-    assert.match(text, /옵션 \(예: 에어컨\)[\s\S]*대출 \(예: 유 \/ 무\)/);
+    assert.match(text, /대출 \(예: 유 \/ 무\)[\s\S]*엘리베이터[\s\S]*옵션 \(예: 에어컨\)[\s\S]*추가내용/);
     assert.match(text, /\n부동산\n담당\n전화번호\n-제공-\n앱 현장동선$/);
   });
 
@@ -888,5 +890,128 @@ describe("11-b 고객 빈 양식 주차 안내", () => {
     const text = buildCustomerBlankFormText({ shopName: "성내", name: "김중개", phone: "01012345678" })
       .replace(/주차 \(예: 필요 \/ 무관 · 월세·전세만\)\n:/, "주차 (예: 필요 / 불필요)\n: 필요");
     assert.match(preprocessCustomerBlankForm(text) ?? "", /주차 유/);
+  });
+});
+
+const PRG1_AGENT = { shopName: "봄날", name: "하지영", phone: "01011111111" };
+
+describe("PRG1 신규 매물 양식 순서", () => {
+  it("연락처 → 거래종류 → 유형·방·화장실·평형 → 금액 → 주소 → 날짜 → 조건·옵션 → 추가내용 순이다", () => {
+    const text = buildPropertyBlankFormText(PRG1_AGENT);
+    const order = [
+      "임차인 전화번호",
+      "임대인 전화번호",
+      "거래종류",
+      "매물 유형",
+      "방 수",
+      "화장실 수",
+      "평형",
+      "거래가액",
+      "매물 주소",
+      "지번",
+      "나머지 주소",
+      "입주 가능일",
+      "대출",
+      "전세보증보험",
+      "주차",
+      "엘리베이터",
+      "옵션",
+      "추가내용",
+    ];
+    let last = -1;
+    for (const label of order) {
+      const at = text.indexOf(`\n${label}`) >= 0 ? text.indexOf(`\n${label}`) : text.indexOf(label);
+      assert.ok(at > last, `${label} 위치`);
+      last = at;
+    }
+    assert.equal(isPropertyBlankFormText(text), true);
+  });
+
+  it("빈 신규 양식은 예시·푸터 전화번호를 실제 값으로 쓰지 않는다", () => {
+    const pre = preprocessPropertyBlankForm(buildPropertyBlankFormText(PRG1_AGENT));
+    assert.equal(pre, "");
+    const parsed = parseIntakeText(pre ?? "", "property");
+    assert.equal(parsed.tenantPhone, undefined);
+    assert.equal(parsed.landlordPhone, undefined);
+    assert.equal(parsed.phone, undefined);
+  });
+
+  it("채운 신규 양식은 기존 파서가 읽는 메시지로 바뀌고 입주 가능일을 날짜로 받는다", () => {
+    const filled = `매물등록 양식
+
+임차인 전화번호 (예: 010-1234-5678)
+: 010-1111-2222
+
+임대인 전화번호 (예: 010-9876-5432)
+: 010-3333-4444
+
+거래종류 (예: 매매, 전세, 월세)
+: 월세
+
+매물 유형 (예: 원룸, 오피스텔)
+: 원룸
+
+평형 (예: 10평)
+: 8평
+
+거래가액 (예: 보증금 10000 / 월세 50, 또는 매매 1억)
+: 보증금 1000 / 월세 50
+
+매물 주소 (예: 강동구 성내동)
+: 강동구 성내동
+
+지번 (예: 111-1)
+: 111-1
+
+나머지 주소 (예: 힐스테이트 101동 102호)
+: 힐스테이트 101동 102호
+
+입주 가능일 (예: 8월 21일 ~ 10월 22일)
+: 8월 21일 ~ 10월 22일
+
+추가내용 (예: 남향 저층)
+: 남향 저층
+
+부동산
+담당
+전화번호
+-제공-
+앱 현장동선`;
+    const pre = preprocessPropertyBlankForm(filled) ?? "";
+    assert.match(pre, /월세/);
+    assert.match(pre, /세 010-1111-2222/);
+    assert.match(pre, /임 010-3333-4444/);
+    assert.match(pre, /8월 21일 ~ 10월 22일/);
+    assert.doesNotMatch(pre, /010-1234-5678|010-9876-5432/);
+    const parsed = parseIntakeText(pre, "property");
+    assert.equal(parsed.tenantPhone, "010-1111-2222");
+    assert.equal(parsed.landlordPhone, "010-3333-4444");
+    assert.equal(parsed.dealType, "월세");
+    assert.equal(parsed.roomType, "원룸");
+    assert.ok(parsed.moveInFrom);
+  });
+
+  it("이전 순서·임대희망일 라벨의 양식도 계속 인식한다", () => {
+    const old = `매물등록 양식
+
+임차인 번호 (예: 010-1234-5678)
+: 010-1111-2222
+
+임대인 번호 (예: 010-9876-5432)
+: 010-3333-4444
+
+거래종류 (예: 매매, 전세, 월세)
+: 전세
+
+거래가액 (예: 보증금 10000 / 월세 50, 또는 매매 1억)
+: 보증금 1억
+
+임대희망일 (예: 8월 21일 ~ 10월 22일)
+: 9월 1일`;
+    assert.equal(isPropertyBlankFormText(old), true);
+    const pre = preprocessPropertyBlankForm(old) ?? "";
+    assert.match(pre, /세 010-1111-2222/);
+    assert.match(pre, /9월 1일/);
+    assert.doesNotMatch(pre, /010-1234-5678|010-9876-5432/);
   });
 });

@@ -43,24 +43,28 @@ const CUSTOMER_BLANK_LABELS = [
   "추가내용 (예: 희망층)",
 ] as const;
 
+/**
+ * 신규 매물등록 양식 순서: 연락처 → 거래종류 → 유형·방·화장실·평형 → 금액 → 주소 → 날짜 → 조건·옵션 → 추가내용.
+ * 이전 순서·`임대희망일` 라벨의 양식도 라벨 이름으로 읽으므로 계속 인식한다.
+ */
 const PROPERTY_BLANK_LABELS = [
   "임차인 전화번호 (예: 010-1234-5678)",
   "임대인 전화번호 (예: 010-9876-5432)",
   "거래종류 (예: 매매, 전세, 월세)",
-  "거래가액 (예: 보증금 10000 / 월세 50, 또는 매매 1억)",
   "매물 유형 (예: 원룸, 오피스텔)",
   "방 수 (예: 2개)",
   "화장실 수 (예: 1개)",
   "평형 (예: 10평)",
-  "임대희망일 (예: 8월 21일 ~ 10월 22일)",
+  "거래가액 (예: 보증금 10000 / 월세 50, 또는 매매 1억)",
   "매물 주소 (예: 강동구 성내동)",
   "지번 (예: 111-1)",
   "나머지 주소 (예: 힐스테이트 101동 102호)",
-  "옵션 (예: 에어컨)",
+  "입주 가능일 (예: 8월 21일 ~ 10월 22일)",
   "대출 (예: 유 / 무)",
   "전세보증보험 (예: 유 / 무)",
   "주차 (예: 유 / 무)",
   "엘리베이터 (예: 유 / 무)",
+  "옵션 (예: 에어컨)",
   "추가내용 (예: 남향 저층)",
 ] as const;
 
@@ -90,12 +94,12 @@ export function isCustomerBlankFormText(raw: string): boolean {
 export function isPropertyBlankFormText(raw: string): boolean {
   if (/^\s*매물등록\s*양식/m.test(raw)) return true;
   const labelHits = [
-    /임차인\s*번호/,
-    /임대인\s*번호/,
+    /임차인\s*(?:전화\s*)?번호/,
+    /임대인\s*(?:전화\s*)?번호/,
     /매물\s*주소/,
     /나머지\s*주소/,
     /지번/,
-    /임대희망일/,
+    /임대희망일|입주\s*가능일/,
     /옵션/,
   ].filter((re) => re.test(raw)).length;
   return labelHits >= 4;
@@ -149,7 +153,7 @@ function mapBlankLabel(label: string): BlankFieldKey | null {
   if (/^(매물주소|선호지역|선호위치|지역)$/.test(key)) return "location";
   if (/^지번$/.test(key)) return "jibun";
   if (/^나머지주소$/.test(key)) return "restAddress";
-  if (/^(임대희망일|입주희망일|입주|희망일)$/.test(key)) return "dates";
+  if (/^(임대희망일|입주희망일|입주가능일|입주|희망일)$/.test(key)) return "dates";
   if (/^옵션$/.test(key)) return "options";
   if (/^대출$/.test(key)) return "loan";
   if (/^(전세보증보험|보증보험|보증)$/.test(key)) return "insurance";

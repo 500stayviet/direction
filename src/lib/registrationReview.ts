@@ -327,7 +327,6 @@ export function customerMissingFields(draft: CustomerFormDraft): string[] {
 
 export const PROPERTY_DEPENDENCIES: DependencyMap = {
   roomType: [
-    "dealType",
     "money",
     "monthlyRent",
     "maintenance",
@@ -442,20 +441,27 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
       title: "연락처를 알려주세요",
       fields: ["partnerName", "partnerDong", "partnerPhone", "contacts"],
     },
+  ];
+  if (!land && !building) {
+    steps.push({ id: "deal", title: "어떤 거래인가요?", fields: ["dealType"] });
+  }
+  steps.push(
     {
       id: "type",
       title: "어떤 매물인가요?",
       fields: ["roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea"],
     },
     {
-      id: "deal",
-      title: land || building ? "매매가는요?" : "거래종류와 금액은요?",
-      fields: land || building ? ["deposit"] : ["dealType", "deposit", "monthlyRent"],
+      id: "money",
+      title: land || building ? "매매가는요?" : "거래 금액은요?",
+      fields: property.dealType === "월세" && !land && !building
+        ? ["deposit", "monthlyRent"]
+        : ["deposit"],
     },
-    { id: "address", title: "매물 주소를 입력해 주세요", fields: ["address"] },
-  ];
+    { id: "address", title: "매물 주소를 입력해 주세요", fields: ["address"] }
+  );
   if (!land && !building) {
-    steps.push({ id: "moveIn", title: "임대 희망일은요?", fields: ["moveIn"] });
+    steps.push({ id: "moveIn", title: "입주 가능일은요?", fields: ["moveIn"] });
   }
   const conditions = propertyConditions(property);
   if (conditions.length > 0) {
@@ -573,6 +579,7 @@ export function propertyReviewRows(
       value: contact,
       fieldKeys: ["partnerName", "partnerDong", "partnerPhone", "contacts"],
     },
+    { key: "dealType", label: "거래종류", stepId: "deal", value: property.dealType ?? "", fieldKeys: ["dealType"] },
     {
       key: "roomType",
       label: "매물 유형",
@@ -590,19 +597,16 @@ export function propertyReviewRows(
       fieldKeys: ["usableArea"],
     });
   }
-  rows.push(
-    { key: "dealType", label: "거래종류", stepId: "deal", value: property.dealType ?? "", fieldKeys: ["dealType"] },
-    { key: "money", label: "금액", stepId: "deal", value: money, fieldKeys: ["deposit"] }
-  );
+  rows.push({ key: "money", label: "금액", stepId: "money", value: money, fieldKeys: ["deposit"] });
   if (isRent && !isBuildingType(property.roomType) && !isLandType(property.roomType)) {
-    rows.push({ key: "monthlyRent", label: "월세", stepId: "deal", value: rentValue, fieldKeys: ["monthlyRent"] });
+    rows.push({ key: "monthlyRent", label: "월세", stepId: "money", value: rentValue, fieldKeys: ["monthlyRent"] });
   }
   if (needsMaintenanceFee(property.dealType, property.roomType)) {
-    rows.push({ key: "maintenance", label: "관리비", stepId: "deal", value: maintenance, fieldKeys: [] });
+    rows.push({ key: "maintenance", label: "관리비", stepId: "money", value: maintenance, fieldKeys: [] });
   }
   rows.push(
     { key: "address", label: "주소", stepId: "address", value: address, fieldKeys: ["address", UNIT_ADDRESS_FIELD] },
-    { key: "moveIn", label: "임대 희망일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },
+    { key: "moveIn", label: "입주 가능일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },
     { key: "loan", label: "대출", stepId: "conditions", value: yesNo("", property.loanAvailable).trim(), fieldKeys: ["loan"] },
     {
       key: "insurance",

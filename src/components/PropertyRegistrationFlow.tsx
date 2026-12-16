@@ -96,6 +96,7 @@ export function PropertyRegistrationFlow({
       (property.deposit ?? 0) > 0 ||
       (property.roomNo ?? "").trim() ||
       (property.buildingName ?? "").trim() ||
+      property.dealType ||
       property.roomType ||
       !isPlaceholderAddress(property.address ?? "")
   );
@@ -138,6 +139,7 @@ export function PropertyRegistrationFlow({
 
   const intake = useIntakeApply({
     sourceLayout: "stack",
+    sourceOrder: ["talk", "message", "photo"],
     waitForNext: true,
     reviewOnApply: true,
     kind: "property",
@@ -145,6 +147,7 @@ export function PropertyRegistrationFlow({
     onResetDraft: resetDraft,
     onApplyParsed: applyIntakeParsed,
     sourceClassName: "space-y-1",
+    photoErrorClassName: "-mt-1 text-[12px] font-semibold text-red-400",
   });
 
   const steps = useMemo(() => propertySteps(property), [property]);
@@ -299,7 +302,6 @@ export function PropertyRegistrationFlow({
         onCancelRequest={requestCancel}
         cancelRequestNonce={cancelRequestNonce}
         onMethodVisibilityChange={onMethodVisibilityChange}
-        cancelButtonClassName="!min-h-11 !py-0 !text-[14px]"
         jumpTo={jumpTo}
         saving={saving}
         registerLabel={registerLabel}

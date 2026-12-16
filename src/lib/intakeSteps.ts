@@ -1595,7 +1595,13 @@ export function parseIntakeStepChain(
   kind: IntakeKind,
   existingSteps: Partial<Record<IntakeStepKey, Partial<IntakeParseResult>>>,
   today: Date = new Date(),
-  opts?: { skipNameForPhone?: boolean }
+  opts?: {
+    skipNameForPhone?: boolean;
+    /** 신규 매물 연락처 카드: 역할이 명시된 번호만 임차인·임대인 칸에 반영한다 */
+    requireContactRole?: boolean;
+    /** 사용자가 직접 고른 칸에는 역할 없는 번호도 받는다 */
+    rolelessFor?: IntakeStepKey;
+  }
 ): IntakeStepChainResult {
   const steps = { ...existingSteps };
   const commits: IntakeStepChainResult["commits"] = [];
@@ -1651,6 +1657,8 @@ export function parseIntakeStepChain(
         key === "usableArea" &&
         index === startIndex &&
         commits.length === 0,
+      requireContactRole: opts?.requireContactRole,
+      rolelessFor: opts?.rolelessFor,
     });
     if (kind === "customer" && key === "flags" && guide[index + 1]?.key === "elevator") {
       // 고객 조건 카드의 여러 항목을 한 번에 말하면 각각의 행에 보관한다.
@@ -1684,6 +1692,18 @@ export function parseIntakeStepChain(
         if (phoneProbe.ok) {
           index += 1;
           continue;
+        }
+      }
+      // 임대인(매도인) 번호만 말했다면 임차인 칸을 건너뛰고 임대인 칸으로 받는다
+      if (opts?.requireContactRole && kind === "property" && key === "tenantPhone") {
+        const landlordProbe = parseIntakeStep(text, "landlordPhone", kind, mergedPrior, today, {
+          requireContactRole: true,
+          rolelessFor: opts.rolelessFor,
+        });
+        if (landlordProbe.ok) {
+          index = guide.findIndex((line) => line.key === "landlordPhone");
+          if (index >= 0) continue;
+          break;
         }
       }
       if (
@@ -1792,6 +1812,12 @@ export function parseIntakeStep(
   opts?: {
     /** 12-b: 고객·매물 평형 칸 단독 답 — `25`·`25.5`처럼 단위 없는 숫자를 평으로 받는다 */
     bareAreaNumber?: boolean;
+    /**
+     * 신규 매물 연락처 카드: 임차인·임대인 역할을 말하지 않은 번호는 자동으로 배정하지 않는다.
+     * `rolelessFor`로 사용자가 직접 고른 칸에만 역할 없는 번호를 받는다.
+     */
+    requireContactRole?: boolean;
+    rolelessFor?: IntakeStepKey;
   }
 ): IntakeStepParseOutcome {
   const mode = talkNormalizeModeForStep(step);
@@ -2160,6 +2186,14 @@ export function parseIntakeStep(
     if (prior?.tenantPhone) {
       return { ok: false, partial: {}, display: "" };
     }
+    if (
+      opts?.requireContactRole &&
+      opts.rolelessFor !== "tenantPhone" &&
+      (!parsed.tenantPhone ||
+        !/세입자|임차인|(?<![가-힣])세(?![가-힣])/.test(scoped))
+    ) {
+      return { ok: false, partial: {}, display: "" };
+    }
     const tenant = resolveTalkPhoneCandidate(scoped, "tenantPhone", parsed);
     if (!tenant) {
       return { ok: false, partial: {}, display: "" };
@@ -2180,6 +2214,14 @@ export function parseIntakeStep(
       return { ok: false, partial: {}, display: "" };
     }
     let landlord = parsed.landlordPhone;
+    if (
+      opts?.requireContactRole &&
+      opts.rolelessFor !== "landlordPhone" &&
+      (!landlord ||
+        !/매도인|임대인|(?<![가-힣])임(?![가-힣])|주인/.test(scoped))
+    ) {
+      return { ok: false, partial: {}, display: "" };
+    }
     if (!landlord) {
       const hasTenantLabel =
         /세입자|(?<![현전])임차인|(?<![가-힣])세(?![가-힣])/.test(text);
@@ -2297,13 +2339,23 @@ function mergePartial(
 
 export function buildIntakeFromSteps(
   steps: Partial<Record<IntakeStepKey, Partial<IntakeParseResult>>>,
-  kind: IntakeKind
+  kind: IntakeKind,
+  opts?: { keepTenantPhoneOnSale?: boolean }
 ): IntakeParseResult {
   const result: IntakeParseResult = { options: [], notes: "" };
   for (const line of guideForTalkState(kind, steps)) {
     const partial = steps[line.key];
     if (!partial) continue;
     mergePartial(result, partial);
+  }
+  // 신규 매물 대화: 거래종류보다 먼저 받은 임차인 번호는 매매로 바뀌어 칸이 생략돼도 확인 화면에 넘긴다.
+  if (
+    opts?.keepTenantPhoneOnSale &&
+    kind === "property" &&
+    !result.tenantPhone &&
+    steps.tenantPhone?.tenantPhone
+  ) {
+    result.tenantPhone = steps.tenantPhone.tenantPhone;
   }
   // 고객 토지·건물은 매매만 가능하다. 유형을 바꾸기 전에 말한 월세·전세 값은 직접 입력과 같이 정리한다.
   if (kind === "customer" && (result.roomType === "토지" || result.roomType === "건물")) {

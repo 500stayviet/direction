@@ -91,10 +91,11 @@ describe("단계 계산", () => {
 
   it("검증 키로 슬라이드를 찾는다", () => {
     const fields = stepFieldsOf(propertySteps({ ...createEmptyProperty(), roomType: "원룸" }));
-    assert.equal(stepOfField("deposit", fields), "deal");
+    assert.equal(stepOfField("dealType", fields), "deal");
+    assert.equal(stepOfField("deposit", fields), "money");
     assert.equal(stepOfField("moveIn", fields), "moveIn");
     assert.equal(stepOfField("none", fields), null);
-    assert.equal(firstMissingInStep(["address", "deposit"], fields, "deal"), "deposit");
+    assert.equal(firstMissingInStep(["address", "deposit"], fields, "money"), "deposit");
     assert.equal(firstMissingInStep(["deposit"], fields, "address"), null);
   });
 });
@@ -187,16 +188,48 @@ describe("매물 단계 생략", () => {
     dealType,
   });
 
+  it("연락처 뒤에 거래종류만 먼저 묻고 유형을 고른 뒤 금액을 받는다", () => {
+    const p = createEmptyProperty();
+    const steps = propertySteps(p);
+    assert.deepEqual(ids(steps).slice(0, 4), ["contact", "deal", "type", "money"]);
+    const fields = stepFieldsOf(steps);
+    assert.deepEqual(fields.deal, ["dealType"]);
+    assert.equal(firstMissingInStep(propertyMissingFields(p), fields, "deal"), "dealType");
+    const rent = { ...p, dealType: "월세" as const };
+    assert.equal(firstMissingInStep(propertyMissingFields(rent), fields, "deal"), null);
+    assert.deepEqual(stepFieldsOf(propertySteps(rent)).money, ["deposit", "monthlyRent"]);
+  });
+
+  it("신규 매물 제목은 거래·유형·금액·주소·입주 가능일 질문을 공통으로 쓴다", () => {
+    const p = pOf("원룸", "월세");
+    const titles = Object.fromEntries(propertySteps(p).map((s) => [s.id, s.title]));
+    assert.equal(titles.deal, "어떤 거래인가요?");
+    assert.equal(titles.type, "어떤 매물인가요?");
+    assert.equal(titles.money, "거래 금액은요?");
+    assert.equal(titles.address, "매물 주소를 입력해 주세요");
+    assert.equal(titles.moveIn, "입주 가능일은요?");
+    assert.deepEqual(ids(propertySteps(p)), [
+      "contact", "deal", "type", "money", "address", "moveIn", "conditions", "memo",
+    ]);
+    assert.equal(
+      propertyReviewRows(p).find((r) => r.key === "moveIn")?.label,
+      "입주 가능일"
+    );
+    // 공실·협의 처리와 필수 여부는 그대로다
+    assert.deepEqual(stepFieldsOf(propertySteps(p)).moveIn, ["moveIn"]);
+  });
+
   it("토지는 입주일·조건 장을 생략한다", () => {
     assert.deepEqual(ids(propertySteps(pOf("토지", "매매"))), [
-      "contact", "type", "deal", "address", "memo",
+      "contact", "type", "money", "address", "memo",
     ]);
   });
 
   it("건물은 입주일을 생략하되 필수 대출·엘리베이터를 유지한다", () => {
     const list = ids(propertySteps(pOf("건물", "매매")));
     assert.ok(!list.includes("moveIn"));
-    assert.ok(list.includes("conditions") && list.includes("deal"));
+    assert.ok(list.includes("conditions") && list.includes("money"));
+    assert.ok(!list.includes("deal"));
     assert.deepEqual(propertyConditions(pOf("건물", "매매")).map((c) => c.id), ["loan", "elevator"]);
   });
 
@@ -493,8 +526,8 @@ describe("매물 조건 한 장 순차 표시", () => {
   });
 });
 
-describe("매물 거래 종류·금액·관리비 한 장", () => {
-  it("거래 종류·금액·관리비 확인 행이 같은 슬라이드로 연결된다", () => {
+describe("매물 거래종류와 금액을 각각 확인", () => {
+  it("거래종류는 유형 앞에 표시하고 금액·월세·관리비는 금액 장으로 연결한다", () => {
     const p = {
       ...createEmptyProperty(),
       roomType: "원룸" as const,
@@ -505,8 +538,10 @@ describe("매물 거래 종류·금액·관리비 한 장", () => {
       maintenanceIncludes: ["수도"],
     };
     const rows = rowsForSteps(propertyReviewRows(p), propertySteps(p));
-    for (const key of ["dealType", "money", "maintenance"]) {
-      assert.equal(rows.find((r) => r.key === key)?.stepId, "deal");
+    assert.deepEqual(rows.slice(0, 3).map((r) => r.key), ["contact", "dealType", "roomType"]);
+    assert.equal(rows.find((r) => r.key === "dealType")?.stepId, "deal");
+    for (const key of ["money", "monthlyRent", "maintenance"]) {
+      assert.equal(rows.find((r) => r.key === key)?.stepId, "money");
     }
     assert.equal(rows.find((r) => r.key === "maintenance")?.value, "10만원 · 포함 수도");
   });
@@ -517,7 +552,7 @@ describe("매물 거래 종류·금액·관리비 한 장", () => {
       assert.ok(!propertyReviewRows(p).some((r) => r.key === "maintenance"), t);
     }
     const land = propertySteps({ ...createEmptyProperty(), roomType: "토지", dealType: "매매" });
-    assert.deepEqual(land.find((s) => s.id === "deal")?.fields, ["deposit"]);
+    assert.deepEqual(land.find((s) => s.id === "money")?.fields, ["deposit"]);
   });
 });
 
@@ -692,11 +727,11 @@ describe("월세 매물 필수 월세액 (requireArea)", () => {
     for (const monthlyRent of [undefined, 0]) {
       const m = propertyMissingFields(rent({ monthlyRent }));
       assert.ok(m.includes("monthlyRent"));
-      assert.equal(firstMissingInStep(m, fields, "deal"), "monthlyRent");
+      assert.equal(firstMissingInStep(m, fields, "money"), "monthlyRent");
     }
     const ok = propertyMissingFields(rent({ monthlyRent: 50 }));
     assert.ok(!ok.includes("monthlyRent"));
-    assert.equal(firstMissingInStep(ok, fields, "deal"), null);
+    assert.equal(firstMissingInStep(ok, fields, "money"), null);
   });
 
   it("확인 화면은 보증금을 유지하고 월세만 입력 필요로 표시한다", () => {
@@ -711,7 +746,7 @@ describe("월세 매물 필수 월세액 (requireArea)", () => {
     assert.equal(money?.status, "filled");
     assert.ok(money?.value.includes("보증금"));
     assert.equal(monthly?.status, "required");
-    assert.equal(monthly?.stepId, "deal");
+    assert.equal(monthly?.stepId, "money");
     assert.equal(canRegister(rows), false);
   });
 

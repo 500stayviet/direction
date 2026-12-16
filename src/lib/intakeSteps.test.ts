@@ -37,7 +37,16 @@ import {
   stepPartialsFromRecords,
   parseTalkOptionsStep,
   optionsStepComplete,
+  type IntakeStepKey,
 } from "./intakeSteps.ts";
+import {
+  propertyTalkCardMissing,
+  propertyTalkCardOfVoiceKey,
+  propertyTalkCards,
+  propertyTalkExample,
+  propertyTalkFirstBlockedCard,
+  resolvePropertyTalkIndexAfterGuideChange,
+} from "./propertyTalkCards.ts";
 import { applyIntakeToProperty, parseIntakeText } from "./intakeParse.ts";
 import { createEmptyProperty } from "./constants.ts";
 
@@ -2109,6 +2118,20 @@ describe("음성 옵션 질문(8-21-1)", () => {
     assert.equal(none.optionsNone, true);
   });
 
+  it("PRG1: 임차인 번호 뒤 매매를 골라도 신규 매물 대화에서만 번호를 유지한다", () => {
+    const steps = {
+      tenantPhone: { tenantPhone: "010-1111-2222" },
+      dealType: { dealType: "매매" as const },
+    };
+    const legacy = buildIntakeFromSteps(steps, "property");
+    assert.equal(legacy.tenantPhone, undefined);
+    const card = buildIntakeFromSteps(steps, "property", { keepTenantPhoneOnSale: true });
+    assert.equal(card.tenantPhone, "010-1111-2222");
+    assert.equal(card.dealType, "매매");
+    const customer = buildIntakeFromSteps(steps, "customer", { keepTenantPhoneOnSale: true });
+    assert.equal(customer.tenantPhone, undefined);
+  });
+
   it("적용: 없음은 기존 선택을 정리하고, 말하지 않은 경우는 기존 값을 보존한다", () => {
     const base = { ...createEmptyProperty(), roomType: "원룸" as const, options: ["침대"] };
     const none = applyIntakeToProperty(base, { options: [], optionsNone: true, notes: "" });
@@ -2293,5 +2316,153 @@ describe("11-b 매매 고객 대화 flags", () => {
     assert.ok(!(notes?.example ?? "").includes("주차"));
     const rent = talkGuideSteps("customer", "사무실", "월세").find((l) => l.key === "notes");
     assert.match(rent?.example ?? "", /주차/);
+  });
+});
+
+const prgCardIds = (steps: Parameters<typeof propertyTalkCards>[0]) =>
+  propertyTalkCards(steps).map((c) => c.id);
+
+describe("PRG1 신규 매물 대화 카드", () => {
+  it("연락처 → 거래종류 → 유형 → 금액 → 주소 → 날짜 → 조건 → 추가내용 순서로 거친다", () => {
+    const list = prgCardIds({
+      roomType: { roomType: "원룸", options: [] },
+      dealType: { dealType: "월세", options: [] },
+    });
+    assert.deepEqual(list, [
+      "contact",
+      "deal",
+      "type",
+      "money",
+      "address",
+      "moveIn",
+      "conditions",
+      "memo",
+    ]);
+  });
+
+  it("토지·건물은 거래종류 카드를 생략하고 토지는 날짜·조건도 생략한다", () => {
+    const land = prgCardIds({ roomType: { roomType: "토지", dealType: "매매", options: [] } });
+    assert.ok(!land.includes("deal"));
+    assert.ok(!land.includes("moveIn"));
+    assert.ok(!land.includes("conditions"));
+    assert.equal(land[0], "contact");
+    const building = prgCardIds({ roomType: { roomType: "건물", dealType: "매매", options: [] } });
+    assert.ok(!building.includes("deal"));
+    assert.ok(!building.includes("moveIn"));
+    assert.ok(building.includes("conditions"));
+  });
+
+  it("각 카드가 받는 음성 키는 기존 파서 키이고 연락처는 임차인 → 임대인 순이다", () => {
+    const cards = propertyTalkCards({
+      roomType: { roomType: "원룸", options: [] },
+      dealType: { dealType: "전세", options: [] },
+    });
+    const byId = Object.fromEntries(cards.map((c) => [c.id, c.voiceKeys]));
+    assert.deepEqual(byId.contact, ["tenantPhone", "landlordPhone"]);
+    assert.deepEqual(byId.deal, ["dealType"]);
+    assert.deepEqual(byId.address, ["location", "restAddress"]);
+    assert.deepEqual(byId.moveIn, ["dates"]);
+    assert.deepEqual(byId.conditions, ["flags", "elevator", "options"]);
+    assert.deepEqual(byId.memo, ["notes"]);
+    assert.equal(propertyTalkCardOfVoiceKey("money"), "money");
+    assert.equal(propertyTalkCardOfVoiceKey("share" as IntakeStepKey), null);
+  });
+
+  it("매매는 연락처 카드에서 매도인만 묻는다", () => {
+    const cards = propertyTalkCards({
+      roomType: { roomType: "원룸", options: [] },
+      dealType: { dealType: "매매", options: [] },
+    });
+    assert.deepEqual(cards.find((c) => c.id === "contact")?.voiceKeys, ["landlordPhone"]);
+  });
+
+  it("연락처 카드는 비워도 막지 않고(확인 화면에서 표시) 금액 카드는 금액이 없으면 막는다", () => {
+    const base = {
+      roomType: { roomType: "원룸" as const, options: [] },
+      dealType: { dealType: "전세" as const, options: [] },
+    };
+    assert.deepEqual(propertyTalkCardMissing(base, "contact"), []);
+    assert.ok(propertyTalkCardMissing(base, "money").includes("deposit"));
+    const withMoney = {
+      ...base,
+      money: { deposit: 10000, dealType: "전세" as const, options: [] },
+    };
+    assert.ok(!propertyTalkCardMissing(withMoney, "money").includes("deposit"));
+    assert.equal(propertyTalkFirstBlockedCard(withMoney, "money")?.id === "money", false);
+  });
+
+  it("구조 주소 누락은 대화 카드에서 막지 않는다(확인 화면의 기존 검증이 표시)", () => {
+    const steps = {
+      roomType: { roomType: "원룸" as const, options: [] },
+      dealType: { dealType: "전세" as const, options: [] },
+      location: { gu: "강동구", dong: "성내동", jibun: "111-1", options: [] },
+    };
+    assert.ok(!propertyTalkCardMissing(steps, "address").includes("unitAddress"));
+  });
+
+  it("짧은 질문별 예시를 쓴다", () => {
+    assert.equal(propertyTalkExample("dealType"), "전세");
+    assert.equal(propertyTalkExample("roomType"), "투룸 · 화장실 한 개 · 18평");
+    assert.equal(propertyTalkExample("money", "월세"), "보증금 3000 · 월세 50");
+    assert.equal(propertyTalkExample("location"), "강동구 성내동 111-1");
+    assert.equal(propertyTalkExample("restAddress"), "101동 1203호");
+    assert.equal(propertyTalkExample("landlordPhone", "매매"), "매도인 010-9876-5432");
+    assert.equal(propertyTalkExample("notes"), undefined);
+  });
+
+  it("유형·거래가 바뀌어 질문이 사라져도 같은 카드의 첫 질문에 머문다", () => {
+    const keys = talkGuideSteps("property", "토지", "매매").map((l) => l.key);
+    assert.equal(resolvePropertyTalkIndexAfterGuideChange(keys, "roomType"), keys.indexOf("roomType"));
+    assert.equal(resolvePropertyTalkIndexAfterGuideChange(keys, "dealType"), null);
+  });
+});
+
+describe("PRG1 연락처 역할 선택", () => {
+  const tenantIndex = talkGuideSteps("property").findIndex((l) => l.key === "tenantPhone");
+  const landlordIndex = talkGuideSteps("property").findIndex((l) => l.key === "landlordPhone");
+  const run = (
+    text: string,
+    index: number,
+    opts?: { requireContactRole?: boolean; rolelessFor?: IntakeStepKey }
+  ) => parseIntakeStepChain(text, index, "property", {}, new Date(), opts);
+
+  it("역할을 말하지 않은 번호는 임의로 배정하지 않는다", () => {
+    assert.equal(run("010-1234-5678", tenantIndex, { requireContactRole: true }).commits.length, 0);
+    assert.equal(run("010-1234-5678", landlordIndex, { requireContactRole: true }).commits.length, 0);
+    assert.equal(run("번호는 010-1234-5678", tenantIndex, { requireContactRole: true }).commits.length, 0);
+  });
+
+  it("사용자가 직접 고른 칸에는 역할 없는 번호를 받는다", () => {
+    const tenant = run("010-1234-5678", tenantIndex, {
+      requireContactRole: true,
+      rolelessFor: "tenantPhone",
+    });
+    assert.equal(tenant.commits[0]?.key, "tenantPhone");
+    assert.equal(tenant.commits[0]?.partial.tenantPhone, "010-1234-5678");
+    const landlord = run("010-9876-5432", landlordIndex, {
+      requireContactRole: true,
+      rolelessFor: "landlordPhone",
+    });
+    assert.equal(landlord.commits[0]?.key, "landlordPhone");
+    assert.equal(landlord.commits[0]?.partial.landlordPhone, "010-9876-5432");
+  });
+
+  it("역할이 명시된 번호는 임차인·임대인 칸에 각각 반영한다", () => {
+    const both = run("임차인 010-1234-5678 임대인 010-9876-5432", tenantIndex, {
+      requireContactRole: true,
+    });
+    assert.equal(both.commits[0]?.partial.tenantPhone, "010-1234-5678");
+    assert.equal(both.commits[1]?.partial.landlordPhone, "010-9876-5432");
+  });
+
+  it("임대인만 말하면 임차인 칸을 건너뛰고 임대인 칸으로 받는다", () => {
+    const chain = run("임대인 010-9876-5432", tenantIndex, { requireContactRole: true });
+    assert.equal(chain.commits.length, 1);
+    assert.equal(chain.commits[0]?.key, "landlordPhone");
+    assert.equal(chain.commits[0]?.partial.landlordPhone, "010-9876-5432");
+  });
+
+  it("옵션을 주지 않은 기존 호출(고객·구형 매물)은 그대로 동작한다", () => {
+    assert.equal(run("010-1234-5678", tenantIndex).commits[0]?.key, "tenantPhone");
   });
 });
