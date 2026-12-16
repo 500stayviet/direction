@@ -580,6 +580,24 @@ describe("홈 법령 칸: 14일 안의 예정 2 + 최근 시행 3", () => {
     assert.deepEqual(getNewLegal("2026-12-14", items).map((item) => item.slug), ["d1", "d0", "new"]);
   });
 
+  it("홈 법령 5칸이 차면 내일 시행, 오늘 시행, 오늘 등록한 과거 법령 순으로 한 건만 안내한다", () => {
+    const today = "2026-12-14";
+    const d1 = law("d1", "2026-12-15");
+    const d0 = law("d0", "2026-12-14");
+    const added = law("added", "2026-01-01", today);
+    // 오늘 등록한 과거 법령은 기본 5칸 밖에 있어 별도 안내로만 들어갈 수 있다.
+    const previewFor = (priority: LegalUpdate[]) => {
+      const preview = selectHomePreview([added, ...past.slice(1), ...priority], today);
+      const slugs = preview.map(item => item.slug);
+      assert.equal(new Set(slugs).size, preview.length);
+      const first = getNewLegal(today, preview)[0]?.slug;
+      return { first, includesAdded: slugs.includes(added.slug), count: preview.length };
+    };
+    assert.deepEqual(previewFor([d0, d1]), { first: "d1", includesAdded: false, count: 5 });
+    assert.deepEqual(previewFor([d0]), { first: "d0", includesAdded: false, count: 5 });
+    assert.deepEqual(previewFor([]), { first: "added", includesAdded: true, count: 6 });
+  });
+
   it("같은 날짜는 slug 순", () => {
     assert.deepEqual(picked([law("b", "2026-12-20"), law("a", "2026-12-20")]), ["a", "b"]);
   });

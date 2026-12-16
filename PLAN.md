@@ -2774,3 +2774,12 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 7. 1차 전체 검사에서 src/lib/customerMatchCounts.test.ts 2건, src/lib/propertyMatchCountsApi.test.ts 1건, src/lib/serverAlertDispatch.test.ts 3건이 희망 지역 누락·가상 주소로 실패했다. 기존 목적·기대값을 유지하여 테스트 입력만 올바른 서울 구·동으로 보완한다. src/lib/publicNetworkMatch.test.ts에 지역 일치/불일치의 buildNetworkAlertPairs 양방향 테스트를 추가한다. 공개 DTO 테스트에서 정확한 평수 문자열을 허용하되 usableArea 원본 필드 공개 금지를 명시한다. 기존 serverHomeUpdates.test.ts는 범위 밖이다.
 
 8. Codex 검수 완료. package.json에 src/lib/matchCustomerProperty.region.test.ts를 추가하고 채팅 양쪽 카드 평수 검사를 보완했다. 상도1동·상도동을 구분한다. 서울 표기 1296건, 내부·협업 순서 12건, 기존 조건 100건, 격리 화면 36건, 앱 타입·build 통과. lint 오류 0·경고 13. 단위 1813/1814 통과, 기존 홈 법령 미리보기 1건 실패 유지. docs/WORK_REPORTS/2026-12-16-region-area-order.md 참조.
+
+## T7 홈 법령 안내 날짜 의존 테스트 수정 (구현·검수 완료)
+12월 16일과 17일에 기본 법령이 모의 신규 법령보다 앞서 첫 안내로 선택되어 serverHomeUpdates.test.ts의 검사가 실패했다.
+실제 안내 정책을 유지하고 테스트 데이터와 시간을 격리해 매일 같은 우선순위를 검증한다.
+
+1. src/lib/serverHomeUpdates.test.ts 첫 격리 테스트에서 t.mock.timers로 Date만 2026-12-16 한국 시간 낮에 고정한다. getPublicHomePreview와 getLegalPage가 모의 데이터에 합치는 기본 법령은 모의 home_update_hidden 응답에서 기본 법령 slug를 숨겨 격리한다. mock-law-000 숨김, 052 노출, 미승인, 커서·전체 건수·보존 검사는 그대로 유지한다.
+2. src/lib/homeUpdates.test.ts의 기존 law 도우미로 selectHomePreview와 getNewLegal을 함께 검사한다. 시행 하루 전·당일·오늘 추가된 과거 시행 법령이 겹치면 실제 홈이 고르는 첫 안내와 중복·추가 안내 제외를 검증한다. 우선 후보를 빼면 당일 및 신규 안내가 선택되는지도 확인한다.
+3. src/lib/serverHomeUpdates.ts, src/lib/homeUpdates.ts, src/app/api/home-updates/route.ts, src/app/page.tsx의 동작과 기본 데이터는 변경 금지. DB·환경 파일·다른 작업에 접근하거나 테스트를 건너뛰지 않는다.
+4. Codex 검수 완료. 현재 시각 및 12월 15~18일 외부 시각별 서버 검사 각 6건, 홈 관련 52건, 전체 1815건 통과. build 성공, lint 오류 0·기존 경고 13. docs/WORK_REPORTS/2026-12-16-home-legal-preview-test.md 참조.

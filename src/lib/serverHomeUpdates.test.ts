@@ -8,8 +8,13 @@ test("격리 PostgREST 모의: 홈 미리보기, 법령 20건 커서, 숨김·�
   // 테스트 프로세스에서만 사용하는 가짜 설정. 실제 DB/환경 파일에 접근하지 않는다.
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://mock-home-updates.invalid";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "mock-local-unit-test";
+  // 실행 날짜와 무관하게 같은 우선순위를 검증하도록 Date만 2026-12-16 한국 시간 낮(03:00Z)으로 고정
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-16T03:00:00Z") });
   const today = kstDate(new Date());
+  assert.equal(today, "2026-12-16");
   const template = HOME_UPDATES.find((item): item is LegalUpdate => item.category === "legal")!;
+  // 기본 법령은 모의 숨김 응답으로 격리해 모의 데이터만 검사한다
+  const hiddenKeys = [...HOME_UPDATES.filter(item => item.category === "legal").map(item => item.slug), "mock-law-000"];
   const old = shiftDate(today, -400);
   const published = shiftDate(today, -401);
   const recent = shiftDate(today, -2);
@@ -27,7 +32,11 @@ test("격리 PostgREST 모의: 홈 미리보기, 법령 20건 커서, 숨김·�
     const method = init?.method ?? "GET";
     assert.equal(url.hostname, "mock-home-updates.invalid");
     calls.push({url, method});
-    if (url.pathname.endsWith("/home_update_hidden")) return Response.json([{key:"mock-law-000"}]);
+    if (url.pathname.endsWith("/home_update_hidden")) {
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const limit = Number(url.searchParams.get("limit") ?? hiddenKeys.length);
+      return Response.json(hiddenKeys.slice(offset, offset + limit).map(key => ({ key })));
+    }
     if (url.pathname.endsWith("/home_update_source_status")) return Response.json([]);
     assert.ok(url.pathname.endsWith("/home_update_feed"));
     const p = url.searchParams;
