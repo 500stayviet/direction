@@ -248,12 +248,12 @@ export default function NaviEntryPage() {
                             <time className="w-[39px] shrink-0 pt-[1px] text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}</time>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-start gap-[5px]"><span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><p className="min-w-0 flex-1 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere]">{agendaSubject(s,customers[s.customerId??""]?.name)}</p></div>
+                              {details?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{details}</p>:null}
                               {agendaJointBrokerageLabel(s)?<p className="mt-[2px] text-[11.5px] font-semibold leading-[16px] text-[#077361] break-words">{agendaJointBrokerageLabel(s)}</p>:null}
                               {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
                             </div>
-                            {phone?<PhoneLink phone={phone} showIcon={false} className={`relative z-[1] h-[32px] w-[32px] shrink-0 justify-center rounded-[10px] border ${done?"border-gray-200 bg-gray-50 text-gray-400":"border-[#C7E8DD] bg-[#F0FBF7] text-[#088362]"}`}><PhoneHandsetIcon className="h-4 w-4"/><span className="sr-only">전화 {formatPhone(phone)}</span></PhoneLink>:null}
+                            {phone?<PhoneLink phone={phone} showIcon={false} className={`relative z-[1] h-[32px] w-[32px] shrink-0 self-center justify-center rounded-[10px] border ${done?"border-gray-200 bg-gray-50 text-gray-400":"border-[#C7E8DD] bg-[#F0FBF7] text-[#088362]"}`}><PhoneHandsetIcon className="h-4 w-4"/><span className="sr-only">전화 {formatPhone(phone)}</span></PhoneLink>:null}
                           </div>
-                          {details?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86] whitespace-pre-wrap break-words">{details}</p>:null}
                           {s.workspaceId?<div className="mt-[4px] flex justify-end"><TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/></div>:null}
                         </div>
                       </SwipeRevealRow>
