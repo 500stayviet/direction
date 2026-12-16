@@ -3020,3 +3020,58 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 
 ### U17-1 일정 알림 테스트 보완
 - 전체 단위 검사에서 src/lib/inAppAlerts.test.ts의 제목 검사 실패. 링크에서 navi를 검색하는 두 단언을 /schedules?scrollShare=s9 기준으로 변경하고 숨김 검사에 /schedules 추가. 내부 navi 데이터 키 유지. e2e/empty-account.spec.ts는 일정에 한해 빈 날짜 추가 버튼 7개 및 일정 행 0개로 검증하고 타 목록의 기존 엄격 검사 유지. Codex가 전체 단위 검사를 재실행한다.
+
+# [V] 고객·매물 카드의 반응형 세로 간격 · 2026-12-16
+
+## V1 조사 완료
+- 조사 기록은 docs/WORK_REPORTS/2026-12-16-card-spacing-opinion.md에 있다. 이후 시안과 최종 논의를 반영한 실행 기준은 아래 V2다. V1의 초기 1px 조정안이나 기존 범위에 한정하지 않는다.
+- 월세 원룸 고객은 대출·주차·엘리베이터를 선택하며, 보증금 범위 상한이 양수이면 보증보험도 필요 또는 무관을 선택한다. 무보증은 보험을 생략한다. 테스트 계정의 원룸만으로 필요·무관 혼합을 확인할 수 없어 가상 예시를 사용한다. 등록 정책이나 데이터 변경은 이번 작업에 없다.
+
+## V2 전체 카드 세로 간격 정리 · Claude Cloud 실행 단위
+
+### ① 작업 개요
+- 기존 가로 자동 배치와 화면별 디자인을 유지한다. 고객·매물 정보가 표시되는 목록, 상세 매칭, 팀 묶음, 일정 선택, 방문 매물 선택, 채팅에서 카드 내부의 불필요한 세로 공백만 줄인다.
+- 한 단계 안에서 아래 A→D를 모두 구현하고 관련 회귀 테스트를 작성한다. 사용자 지시 전에는 계획 상태다. V2 실행 지시가 오면 아래 범위 전체를 한 번에 진행한다. 이전 단계와 다른 작업은 진행하지 않는다.
+
+**시안과 판단 기준**
+- docs/design-mockups/card-preview-four.png에서 주요 네 화면, docs/design-mockups/card-preview-more.png에서 예외, docs/design-mockups/card-preview-small.png에서 320px 전후를 확인한다. docs/design-mockups/card-preview-gallery.html은 브라우저로 여는 오프라인 비교본이다. 큰 HTML 원문을 대화로 읽지 않는다.
+- 갤러리의 ‘기본형 유지’ 표시는 범위 확대 전의 기록이다. 기본형·팀 묶음·일정·채팅도 이번에는 간격 검토 대상이다. 시안이 없는 화면은 현재 소스의 기존 배치를 기준으로 한다. 다른 디자인의 카드로 교체하지 않는다.
+- 화면 폭이 같을 때 카드 왼쪽 기준, 각 열의 너비, 제목 시작점, 상단 동작 버튼 위치는 유지한다. 다음 정보는 빈칸이 줄어든 만큼 위로 올라간다. 하단 등록일과 제외 버튼은 기존 모서리 정렬을 따른다. 아래 카드의 페이지상 절대 위치까지 고정하지 않는다.
+
+### ② 수정 대상과 직접 호출부
+| 구분 | 수정 가능한 파일 | 읽기 전용 호출부·참조 |
+|---|---|---|
+| A 목록·상세 매칭 | src/components/ListMoveIn.tsx, src/components/ListConditionBadges.tsx, src/components/CustomerListCard.tsx, src/components/PropertyListCard.tsx, src/components/NetworkMatchCompactCard.tsx, src/components/CustomerDetailMatchCard.tsx | src/app/customers/page.tsx, src/app/properties/page.tsx, src/app/customers/[id]/page.tsx, src/app/properties/[id]/page.tsx, src/components/MatchListPanel.tsx, src/components/NetworkMatchSection.tsx, src/components/AppShell.tsx |
+| B 팀·기본형·선택 | src/components/TeamPropertyGroupCard.tsx, 위 A의 고객·매물 기본형 | src/components/PropertyListAddress.tsx, src/components/MatchingPropertyPickModal.tsx, src/components/PropertyLoadPicker.tsx, src/components/PropertyEditor.tsx, src/app/schedules/new/page.tsx, src/app/schedules/[id]/page.tsx |
+| C 방문·채팅 | src/components/VisitPropertyPicker.tsx, src/components/InquiryMatchCards.tsx | src/components/ScheduleAgendaComposer.tsx, src/app/chat/new/page.tsx, src/app/chat/[threadId]/page.tsx |
+| D 회귀 검사 | e2e/customer-list-design.spec.ts, e2e/property-list-design.spec.ts, e2e/network-match-card-design.spec.ts, e2e/schedule-create.spec.ts, e2e/schedule-agenda.spec.ts, 필요시 신규 e2e/card-vertical-spacing.spec.ts | 기존 테스트의 준비·정리 방식만 재사용 |
+
+### ③ 작업 순서 및 각 파일의 변경 기준
+**A. 목록과 상세 매칭**
+1. ListMoveIn의 ListCardInfo는 상단 텍스트에 항상 적용되는 min-h-11과 세 카드 정보 행의 mt-auto 때문에 제목 아래가 빈다. 실제 버튼의 높이와 터치 영역은 유지하고 텍스트의 불필요한 최소 높이와 자동 밀어내기만 없앤다. 주소·지역 → 건물명·동호수(있을 때) → 평형·방·화장실·관리비 → 입주일과 D-day → 조건 배지 → 금액 → 등록 정보 순서를 보존한다. 없는 행은 간격도 만들지 않는다.
+2. 기존 좌우 flex, 거래 유형 열, 패딩과 버튼 영역을 유지한다. 같은 본문 시작선에서 입주일 전체가 버튼 왼쪽의 남는 폭에 들어가고 상단 글 묶음이 버튼보다 짧으면 직전 정보 아래로 당긴다. 나머지는 기존처럼 버튼 아래 본문 전체 폭을 사용한다. 긴 주소·동호수가 이미 버튼보다 길면 그 아래에 붙인다. 버튼이 없으면 빈 열을 두지 않는다. 실제 가용 폭을 기준으로 CSS 흐름과 필요시 컨테이너 쿼리를 사용한다. 기종명 분기나 화면 너비만으로 판단하지 않는다. 입주일 DOM은 한 번만 렌더링한다.
+3. 제목과 부가 정보 간격은 1~2px, 정보와 입주일은 가능하면 1px, 배지 위는 1~2px, 금액 위는 약 1px을 첫 기준으로 삼는다. 글줄 자체의 가독성, 기존 금액·등록일 관계를 유지한다. ListConditionBadges는 명시한 카드 문맥에만 수직 간격을 적용한다. 배지 자체와 배지 사이 가로 간격, 줄바꿈 규칙은 보존한다.
+4. CustomerListCard·PropertyListCard의 목록형 및 NetworkMatchCompactCard에 공용 동작을 연결한다. 상세 내 매물·내 고객, 팀원, 공유·협업, 알림 매칭과 별도 CustomerDetailMatchCard 경로도 확인한다. 공용 요소와 부모에서 여백이 중복되지 않게 한다. 시안 비교에서 매칭 제외 버튼의 터치 영역 하단이 기존 카드에서 2px 잘렸다. 이 버튼이 있는 경우에만 실제 경계를 검사해 필요하면 하단 여백을 최소 확보한다. 버튼·아이콘 크기와 좌측 정렬은 유지한다.
+
+**B. 팀과 기존 선택 카드**
+- TeamPropertyGroupCard는 주소·등록 건수와 펼친 등록자별 정보의 세로 공백만 조정한다. PropertyCardAddressActions의 주소 측정·버튼 위치 판단과 등록 건 선택·전화 선택·스크롤을 유지한다.
+- CustomerListCard 기본형은 고객에서 시작한 일정 등록 및 기존 일정 수정의 고객 검색·선택 결과를, PropertyListCard 기본형은 매물 불러오기 및 조건에 맞는 내 매물·공유 매물 선택을 확인한다. 정보 간격만 줄인다. 기존 선택 번호, 선택 강조, 연락처, 이름, 금액, 공유 주체 및 저장일 표시를 유지한다. 기본형을 목록형으로 바꾸지 않는다.
+
+**C. 방문 매물 및 채팅**
+- VisitPropertyPicker의 전체·매칭·협업 결과에서 주소와 부가정보의 중복 여백만 조정한다. 체크박스·전화·선택 순서·드래그·도착 시간·수정 및 제거 동작은 유지한다. ScheduleAgendaComposer의 단일 고객 이름 검색 버튼은 카드가 아니므로 변경하지 않는다.
+- InquiryMatchCards의 MiniCard는 문의 시작과 기존 채팅방의 내 고객·내 매물·상대 고객·상대 매물 네 방향을 확인한다. 각 요약 내부의 세로 간격만 조정한다. 금액 우측 정렬과 48px 유형 열, 상대방 공개 범위, 접기·펼치기, 빈 상태·로딩, 상세 모달, 채팅 입력창과 스크롤 높이는 유지한다.
+- 이미 여백이 최소이거나 줄이면 조작부가 겹치는 경우 기존 수치를 유지하고 인계에 이유를 적는다. 모든 화면에 같은 높이를 강제하지 않는다.
+
+**D. 테스트 작성**
+- 두 목록 디자인 검사에서 입주일이 무조건 버튼 하단 이후여야 한다는 기존 단언을 대체한다. 넓을 때 실제 날짜 글자와 D-day가 버튼 왼쪽에 붙는 사례, 좁을 때 전체 폭으로 내려가는 사례를 각각 검증한다. 실제 터치 사각형과 텍스트 비겹침, 정보 순서, 여백, 가로 넘침, 버튼 크기·기준점과 폰트 불변을 검사한다. 단언 삭제나 일괄 허용 오차 확대 금지.
+- 협업 카드 검사는 전화·채팅·미읽음, 새 매칭·마지막 열람, 하단 제외 영역 및 스와이프를 포함한다. 일정 테스트는 기본형 고객·매물 선택과 방문 결과 행의 체크·해제·스크롤을 확인한다. 팀 묶음과 채팅 등 기존 파일에 넣기 어려운 사례는 신규 테스트로 보완한다.
+
+### ④ 변경 금지와 인계 경계
+- 기존 좌우 자동 조절, 목록 왼쪽 68px, 기본 최소 높이 96px, 배지 상단 11px과 actionTopInset, 앱 최대 폭 430px, 화면별 글자 크기·굵기·색상·테두리·배경·상태 문구를 유지한다. 기존 325·340·380px 반응형 규칙을 유지한다. 상단 전화·내비·채팅은 같은 카드 기준 우측 상단과 기존 44×44px 이상 영역을 유지한다.
+- 글자 축소·잘라내기 추가, 강제 한 줄·고정 높이, 버튼 높이 0, 음수 마진으로 겹치기, 가로 폭·열·여백 재설계, 카드 사이 간격 변경, 전역 스타일 수정 금지. 별도 문구 오류는 이번에 바꾸지 않는다.
+- 등록·매칭·공유·알림·정렬·가격·인증·개인정보·데이터·API·DB·설정·환경 파일은 건드리지 않는다. 실제 전화·메시지 발송, 운영 E2E, main 직접 반영 금지. Claude는 작업 브랜치에서 구현과 테스트 작성까지만 하고 변경 파일·요약·미확인 사항을 인계한다. Codex 검수 후 별도 지시로 main에 반영한다.
+
+### ⑤ 완료 검증 · Codex 담당
+- 320·360·390·430px과 PC 1280px 이상, 325·340·380px 전후 및 실제 줄바꿈 경계에서 같은 가상 데이터로 전후를 비교한다. PC는 기존 가운데 430px을 유지한다. 화면 폭보다 좁은 모달·상세 내부와 큰 글자 설정, 긴 지역명·동호수·기간·예산 범위·평수 유무·공실·토지·무보증·비입주·계약 완료·전화 없음·버튼 0/1/2개를 포함한다.
+- 대표 390px 시안에서 희망 8평 원룸·15평 투룸·25평 상가는 본체 약 137→124px, 건물명·호수 매물은 약 144→140px이다. 참고치이며 실제 높이는 내용에 따른다. 짧은 카드는 공백이 줄고 긴 카드는 필요한 줄 수를 확보해야 한다. 기본 글자와 확대 상태에서 가로 넘침, 버튼 가림, 겹침과 터치 잘림이 없어야 한다.
+- npm run test:unit, npm run lint, npm run build 및 관련 Playwright 검사를 격리 환경에서 수행하고 해당 격리 테스트 데이터만 정리한다. 실기기와 모의 확인을 구분한다. 시안은 실제 렌더링 PNG로 직접 열어 검수하고 대화 미리보기 및 열 수 있는 원본을 제공한다.
