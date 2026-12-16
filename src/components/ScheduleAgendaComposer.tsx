@@ -187,7 +187,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  };
  const performSave=async(d:AgendaDraft,confirmed=false,chat=false)=>{
    if(busyRef.current)return;
-   if(fixedDate&&d.date!==fixedDate)d={...d,date:fixedDate};
+   if(chat&&fixedDate&&d.date!==fixedDate)d={...d,date:fixedDate};
    const issue=agendaIssue(d,!existing||restore);if(issue){if(chat)say(issue);else setError(issue);return;}
    if(existing&&isForeignTeamItem(existing.createdBy,peekCurrentUser()?.id)&&!confirmForeignTeamEdit("일정"))return;
    const saveGeneration=generation.current;busyRef.current=true;setBusy(true);setError("");

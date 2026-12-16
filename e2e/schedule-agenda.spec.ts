@@ -40,7 +40,7 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
  }finally{await purgeE2eUser(userId);}
 });
 
-test("날짜별 일정 추가는 날짜를 고정하고 시간 선택 전까지 후속 입력을 막는다",async({page})=>{
+test("날짜별 일정 추가는 시간 선택 전까지 후속 입력을 막고 달력에서 날짜를 다시 고를 수 있다",async({page})=>{
  requireE2eBackendEnv(test);
  const user=uniqueUser("agday");
  let userId:string|undefined;
@@ -50,6 +50,8 @@ test("날짜별 일정 추가는 날짜를 고정하고 시간 선택 전까지 
   await page.goto("/navi");
   const date=await page.locator("[data-agenda-add]").nth(2).getAttribute("data-agenda-add");
   expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  const other=(await page.locator("[data-agenda-add]").nth(4).getAttribute("data-agenda-add"))??"";
+  expect(other).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await page.locator(`[data-agenda-add="${date}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/schedules/new\\?date=${date}`));
   await page.getByRole("button",{name:"직접 입력"}).click();
@@ -57,23 +59,44 @@ test("날짜별 일정 추가는 날짜를 고정하고 시간 선택 전까지 
   await expect(page.getByText("시간을 먼저 선택해 주세요.")).toBeVisible();
   await expect(page.getByLabel("일정명")).toBeDisabled();
   await expect(page.getByRole("button",{name:"일정 저장"})).toBeDisabled();
-  // 취소하면 시간은 비어 있고 계속 잠겨 있다. 달력 없이 시간 휠이 바로 열린다.
+  // 시간 휠이 먼저 열리고 ‹ 로 달력에 돌아가 다른 날짜를 고를 수 있다. 취소하면 원래 날짜·빈 시간이 유지된다.
   await page.getByRole("button",{name:"일시 선택",exact:true}).click();
   await expect(page.getByRole("heading",{name:"날짜 선택",exact:true})).toHaveCount(0);
-  await expect(page.getByRole("button",{name:"날짜 다시 선택"})).toHaveCount(0);
+  await page.getByRole("button",{name:"날짜 다시 선택"}).click();
+  await expect(page.getByRole("heading",{name:"날짜 선택",exact:true})).toBeVisible();
+  const pickOther=async()=>{
+   const target=page.getByRole("button",{name:other,exact:true});
+   for(let i=0;i<25&&!(await target.count());i++)await page.getByRole("button",{name:"다음 달",exact:true}).click();
+   await target.click();
+  };
+  await pickOther();
+  await expect(page.getByRole("button",{name:"날짜 다시 선택"})).toBeVisible();
   await page.getByRole("button",{name:"취소",exact:true}).click();
   await expect(page.getByLabel("일정명")).toBeDisabled();
+  await expect(page.getByText("시간을 먼저 선택해 주세요.")).toBeVisible();
   await page.getByRole("button",{name:"일시 선택",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"날짜 선택",exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"날짜 다시 선택"}).click();
+  await pickOther();
   await page.getByRole("group",{name:"오전·오후"}).getByRole("button",{name:"오후",exact:true}).click();
   await page.getByRole("group",{name:"시",exact:true}).getByRole("button",{name:"2",exact:true}).click();
+  await page.getByRole("button",{name:"선택하기",exact:true}).click();
+  await expect(page.getByLabel("일정명")).toBeEnabled();
+  // 확정 후 다시 열면 바뀐 날짜가 유지되고 재확정할 수 있다.
+  await page.getByRole("button",{name:"일시 선택",exact:true}).click();
+  await page.getByRole("button",{name:"날짜 다시 선택"}).click();
+  const reopened=page.getByRole("button",{name:other,exact:true});
+  for(let i=0;i<25&&!(await reopened.count());i++)await page.getByRole("button",{name:"다음 달",exact:true}).click();
+  await expect(reopened).toHaveAttribute("aria-pressed","true");
+  await reopened.click();
   await page.getByRole("button",{name:"선택하기",exact:true}).click();
   await expect(page.getByLabel("일정명")).toBeEnabled();
   await page.getByLabel("일정명").fill("날짜별 추가 확인");
   await page.getByRole("button",{name:"일정 저장"}).click();
   await expect(page).toHaveURL(/\/navi$/);
-  await expect(page.locator(`[data-agenda-date="${date}"]`).getByText("날짜별 추가 확인")).toBeVisible();
-  // 일정이 있는 날은 우측 + 하나만 남는다.
-  await expect(page.locator(`[data-agenda-add="${date}"]`)).toHaveCount(1);
+  // 변경한 날짜로 저장되고 원래 날짜에는 생기지 않는다.
+  await expect(page.locator(`[data-agenda-date="${date}"]`).getByText("날짜별 추가 확인")).toHaveCount(0);
+  await expect(page.locator(`[data-agenda-date="${other}"]`).getByText("날짜별 추가 확인")).toBeVisible();
   // 잘못된 날짜 또는 지난 날짜는 일반 등록으로 처리한다.
   await page.goto("/schedules/new?date=2000-01-01");
   await page.getByRole("button",{name:"직접 입력"}).click();

@@ -113,15 +113,12 @@ function WheelColumn<T extends string | number>({
   onChange,
   labelOf,
   active,
-  variant = "number",
 }: {
   options: readonly T[];
   value: T;
   onChange: (next: T) => void;
   labelOf: (item: T) => string;
   active: boolean;
-  /** number: 시·분 / period: 오전·오후 */
-  variant?: "number" | "period";
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -177,14 +174,7 @@ function WheelColumn<T extends string | number>({
         <div style={{ height: PAD_H }} aria-hidden />
         {options.map((item) => {
           const selected = item === value;
-          const fontSize =
-            variant === "period"
-              ? selected
-                ? 28
-                : 22
-              : selected
-                ? 44
-                : 32;
+          const fontSize = 16;
           return (
             <button
               key={String(item)}
@@ -197,8 +187,8 @@ function WheelColumn<T extends string | number>({
                 "flex w-full items-center justify-center tabular-nums snap-center leading-none tracking-tight",
                 "transition-all duration-150",
                 selected
-                  ? "font-extrabold text-[#3182F6]"
-                  : "font-bold text-gray-300",
+                  ? "font-semibold text-[#1E2A4A]"
+                  : "font-medium text-[#8A9BB0]",
               ].join(" ")}
               style={{ height: ITEM_H, fontSize }}
             >
@@ -209,11 +199,11 @@ function WheelColumn<T extends string | number>({
         <div style={{ height: PAD_H }} aria-hidden />
       </div>
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-white to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-[#F1F3F6] to-transparent"
         aria-hidden
       />
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-white to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[#F1F3F6] to-transparent"
         aria-hidden
       />
     </div>
@@ -403,18 +393,18 @@ export function TimePicker({
         onClose={() => setOpen(false)}
         position="center"
         dense
-        className="max-w-[280px] !p-2.5 !rounded-2xl"
+        className="!w-[284px] !max-w-[284px] !bg-white !p-2.5 !rounded-2xl"
       >
         {modalDateLabel?<div className="mb-2 flex items-center justify-between gap-1">
-          {onBack?<button type="button" aria-label="날짜 다시 선택" onClick={onBack} className="min-h-10 min-w-10 text-xl text-gray-600">‹</button>:<span className="w-10"/>}
-          <h2 className="text-[15px] font-bold text-gray-900">{modalDateLabel}</h2><span className="w-10"/>
+          {onBack?<button type="button" aria-label="날짜 다시 선택" onClick={onBack} className="flex min-h-10 min-w-10 items-center justify-center text-xl text-gray-600">‹</button>:<span className="w-10"/>}
+          <h2 className="text-center text-[15px] font-bold text-gray-900">{modalDateLabel}</h2><span className="w-10"/>
         </div>:null}
-        <div className="relative rounded-xl bg-gray-50">
+        <div className="relative rounded-xl bg-[#F1F3F6]">
           <div
-            className="pointer-events-none absolute inset-x-1 top-1/2 z-10 h-[48px] -translate-y-1/2 rounded-lg border-y-2 border-[#3182F6]/40 bg-[#3182F6]/10"
+            className="pointer-events-none absolute inset-x-1 top-1/2 z-0 h-[48px] -translate-y-1/2 rounded-lg border border-sky-200 bg-sky-100/70"
             aria-hidden
           />
-          <div className="relative z-0 flex items-stretch gap-0 px-0.5">
+          <div className="relative z-10 flex items-stretch gap-0 px-0.5">
             {availablePeriods.length > 1 && (
               <div role="group" aria-label="오전·오후" className="min-w-[4.5rem] flex-[1.15]">
                 <WheelColumn
@@ -423,7 +413,6 @@ export function TimePicker({
                   onChange={setPeriod}
                   labelOf={(p) => p}
                   active={open}
-                  variant="period"
                 />
               </div>
             )}
@@ -441,8 +430,8 @@ export function TimePicker({
               />
             </div>
             <div
-              className="flex w-3 shrink-0 items-center justify-center font-extrabold leading-none text-gray-400"
-              style={{ fontSize: 32 }}
+              className="flex w-3 shrink-0 items-center justify-center font-semibold leading-none text-[#1E2A4A]"
+              style={{ fontSize: 16 }}
             >
               :
             </div>
@@ -461,13 +450,13 @@ export function TimePicker({
         <div className="mt-2 grid grid-cols-2 gap-1.5">
           <Button
             variant="secondary"
-            className="!min-h-[44px] !py-2 !text-[14px]"
+            className="!min-h-[44px] !rounded-[10px] !bg-gray-100 !py-2 !text-[14px] !shadow-none"
             onClick={() => setOpen(false)}
           >
             취소
           </Button>
           <Button
-            className="!min-h-[44px] !py-2 !text-[14px]"
+            className="!min-h-[44px] !rounded-[10px] !py-2 !text-[14px] !shadow-none"
             onClick={confirm}
             disabled={!isAllowedHour24(hour24, minHour, maxHour, allowNoon)}
           >

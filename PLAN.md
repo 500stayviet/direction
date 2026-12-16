@@ -2971,3 +2971,23 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 ### ⑤ 검수
 - Codex가 단위·lint·빌드·격리 모바일 320~430px에서 재현·검수 후 U12~14 일정 변경만 main 커밋·푸시한다.
 - U14가 U12·13의 방문 목록 표기를 대체한다. 검수 결과는 docs/WORK_REPORTS/2026-12-16-agenda-extra.md 참조.
+
+## U15 일정 등록자 표시와 시간 휠·날짜 다시 선택
+### ① 개요
+- 본인이 작성한 일정마다 반복되는 등록자명을 숨기고 다른 팀원의 공유자명과 실제 공동중개 상호는 보존한다.
+- 날짜별 추가 시 선택일로 시간 휠을 먼저 열되 ‹ 로 달력에 돌아가 다른 날짜를 고를 수 있다. U9의 날짜 강제 고정 정책은 이 직접 입력 경로에서 해제한다.
+### ② 대상 및 ③ 구현
+1. src/app/navi/page.tsx에서 isForeignTeamItem으로 타인 확인 시에만 teamSharerLabel 사용. 공통 함수, 타 화면 및 공유 권한은 그대로 둔다.
+2. src/components/TimePicker.tsx의 휠을 사용자 사진에 맞춘다. 현재 44px 파란 숫자 대신 중앙 선택값은 16px semibold 진한 남색, 오전·오후도 같은 크기, 주변 16px 회청색, 콜론도 작게. 가운데 연한 하늘색 띠와 얇은 파란 위아래 테두리, 연회색 휠 배경, 세 줄 각 48px, 흰색 둥근 모달 실제 가로 284px(!max-w 또는 유효한 폭 강제, 기존은 358px). 제목 중앙 15px 굵게, ‹ 왼쪽 40px 이상 터치영역, 하단 연회색 취소와 파란 선택하기 각 44px, 14px 글씨, 간격 6px. 스크롤·시간 정책·접근성 유지. 시간 휠 공통 디자인만 변경, 날짜 전환은 일정 일시 선택에서만.
+3. src/components/ScheduleDateTimePicker.tsx에서 날짜별 진입에도 DatePicker 렌더, onBack 제공. 기존 reducer로 날짜 임시 선택, 휠에서 선택하기에만 새 날짜와 시간을 함께 적용. 기존 확정값으로 재진입, 취소 시 원래 값 유지. 시간제목은 연도 포함. src/components/ScheduleAgendaComposer.tsx에서 날짜 선택 시 변경값을 유지하도록 초기일과 실제 draft.date 구분, 저장 때 초기일 강제 복원 금지. 변경한 날짜 기준 중복 안내와 시간 변경, 뒤로 후 재진입, 시간 확정 전 잠금 유지. 대화 입력의 기존 별도 규칙 보존.
+4. e2e/schedule-agenda.spec.ts의 날짜 고정/뒤로 없음 기대를 교체. 달력으로 돌아가 날짜 변경·취소·확정·바뀐 날짜 저장을 검사. 기존 일반 등록 및 수정 경로 보존.
+### ④ 주의
+- 지정한 다섯 파일만 수정. docs/UI_GUIDELINES.md 준수. 다른 변경, DB, 비밀 파일 접근, git 조작 금지. 임시 파일 금지.
+### ⑤ 검수
+- Claude는 구현 및 테스트 작성. Codex가 빌드·lint·단위, 격리 Chromium 320~430px에서 본인/타인, 휠 크기, 달력 재선택, 취소·저장·중복을 확인한다.
+
+### U15-1 재진입 회귀 검수
+- 격리 Chromium에서 21일 + → 23일 선택·확정 → 다시 일시 선택하면 휠 제목이 21일로 되돌아간다. src/components/ScheduleDateTimePicker.tsx open()의 pickDate에 fixed 대신 shownDate를 넘긴다.
+- src/components/TimePicker.tsx 중앙 선택 띠가 z-10 bg-sky-100/70으로 숫자를 덮는다. 띠는 z-0, 휠 본문은 그 위에 두고 선택 띠에 둥근 모서리와 연파란 경계, 진한 남색 숫자 유지. 하단 취소/선택 버튼도 사진처럼 연회색/파랑, 둥근 모서리 10px, 그림자 없음, 14px 글씨.
+- e2e/schedule-agenda.spec.ts에서 날짜 고정이라는 옛 테스트 제목 수정, 월 경계에서 달력 재진입 시에도 다음 달 이동을 양쪽 모두 처리. 확정 후 일시를 다시 열고 달력의 other 날짜 aria-pressed 확인, 재확정하고 저장 후 other 날짜 행에 등록되었는지 확인. 나머지 변경 금지. Codex 재검증.
+- U15 및 U15-1 검수 완료. 단위 1,890개, 빌드, 격리 Chromium 확인. lint 오류 0개. 승인받은 U15만 main 반영. docs/WORK_REPORTS/2026-12-16-agenda-time-picker.md 참조.
