@@ -16,7 +16,7 @@ export const ALERT_BANNER_REMINDER_PATHS = new Set([
   "/",
   "/customers",
   "/properties",
-  "/navi",
+  "/schedules",
 ]);
 
 export function totalUnseenFromState(state: AlertState): number {
@@ -142,7 +142,7 @@ export function pickAlertBannerHref(state: AlertState): string {
     if (prev === undefined || at < prev) byHref.set(href, at);
   }
   for (const id of state.unseenShare.navi) {
-    const href = `/navi?scrollShare=${id}`;
+    const href = `/schedules?scrollShare=${id}`;
     const at = sinceOrLast(state, `share:navi:${id}`);
     const prev = byHref.get(href);
     if (prev === undefined || at < prev) byHref.set(href, at);

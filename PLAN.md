@@ -2991,3 +2991,32 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - src/components/TimePicker.tsx 중앙 선택 띠가 z-10 bg-sky-100/70으로 숫자를 덮는다. 띠는 z-0, 휠 본문은 그 위에 두고 선택 띠에 둥근 모서리와 연파란 경계, 진한 남색 숫자 유지. 하단 취소/선택 버튼도 사진처럼 연회색/파랑, 둥근 모서리 10px, 그림자 없음, 14px 글씨.
 - e2e/schedule-agenda.spec.ts에서 날짜 고정이라는 옛 테스트 제목 수정, 월 경계에서 달력 재진입 시에도 다음 달 이동을 양쪽 모두 처리. 확정 후 일시를 다시 열고 달력의 other 날짜 aria-pressed 확인, 재확정하고 저장 후 other 날짜 행에 등록되었는지 확인. 나머지 변경 금지. Codex 재검증.
 - U15 및 U15-1 검수 완료. 단위 1,890개, 빌드, 격리 Chromium 확인. lint 오류 0개. 승인받은 U15만 main 반영. docs/WORK_REPORTS/2026-12-16-agenda-time-picker.md 참조.
+
+## U16 다가오는 일정에서 전체 일정 보기
+### ① 개요
+- 다가오는 일정 팝업의 오른쪽 하단 닫기를 전체 일정 보기로 교체한다.
+- 오늘 하루 안 보기와 상단 닫기는 유지하며 전체 목록으로 가는 동작을 분리한다.
+### ② 대상 및 ③ 변경
+- src/components/DailyAgendaPrompt.tsx만 수정. next/navigation의 useRouter와 기존 pathname 사용. 오른쪽 기본 Button 클릭 시 close() 후 /navi가 아닌 경우 router.push("/navi"). 이미 /navi이면 팝업만 닫는다. 좌우 버튼 높이와 색상 유지, 320px에서도 둘 다 한 줄이 되도록 필요시 좁은 화면에서만 가로 패딩 축소.
+### ④ 주의
+- hide 및 localStorage, 개별 일정 링크, 3일 범위와 노출 조건, 상단 × 및 배경 닫기 유지. 다른 파일·비밀파일·DB·git 조작 금지.
+### ⑤ 검증
+- Codex가 기존 화면과 비교해 격리 Chromium 320~430px에서 버튼 배치, 목록 이동과 동일 경로, 닫기·하루 숨김·개별 일정 링크를 검사하고 lint와 빌드를 확인한다. 사용자 요청으로 로컬 수정 및 검수만 진행한다.
+- U16 로컬 검수 완료. docs/WORK_REPORTS/2026-12-16-agenda-view-all.md 참조.
+
+## U17 일정 목록 경로와 제목 통일
+### ① 개요
+- 일정 목록과 뒤로가기·알림을 /schedules로 통일한다. 기존 /navi 목록 링크는 쿼리와 함께 새 목록으로 보내고 /navi/[scheduleId]는 유지한다.
+- 승인된 U16 전체 일정 보기 버튼도 포함해 검수 후 main에 커밋·푸시한다.
+### ② 대상 및 ③ 구현
+1. Codex가 src/app/navi/page.tsx를 src/app/schedules/page.tsx로 이동하고 함수명 정리. Claude는 next.config.ts에 /navi 정확한 루트만 /schedules로 permanent redirect 추가. 기존 쿼리 보존. src/app/schedules/page.tsx와 src/components/DailyAgendaPrompt.tsx의 상세 링크는 from=schedules로 바꾸고 U16 이동·중복 이동 방지 경로 교체. src/app/schedules/[id]/page.tsx는 기존 from=navi와 from=schedules 모두 인식, 새 링크는 후자 사용. src/app/navi/[scheduleId]/page.tsx, src/components/ScheduleAgendaComposer.tsx, src/components/ScheduleAgendaDetail.tsx의 목록 복귀만 변경.
+2. src/components/AppShell.tsx, src/components/BottomTabBar.tsx에 일정 목록 여백과 일정 탭 활성 표시 반영(등록·상세 포함). src/components/ListPageHeader.tsx 일정 제목만 일정으로, 다른 제목은 유지. 고정 헤더와 + 일정 만들기 유지.
+3. src/lib/alertMessaging.ts, src/lib/alertCounts.ts에서 일정 공유 링크 및 배너 경로 변경. src/lib/notificationNavigation.ts, public/sw.js는 동일한 허용 규칙으로 schedules 루트 추가, 옛 navi 루트 알림은 schedules로 정규화, scrollShare 유지. 상세 허용 범위 확대 금지.
+4. src/lib/notificationNavigation.test.ts, src/lib/swNotificationClick.test.ts에 새·구형 알림 및 안전 검사 반영. e2e/schedule-agenda.spec.ts, e2e/home-updates.spec.ts, e2e/inapp-alert-stack.spec.ts, e2e/empty-account.spec.ts에서 새 경로·제목·탭·빈 날짜 추가 버튼 기준으로 갱신하고 /navi?scrollShare 쿼리 보존 회귀 확인.
+### ④ 주의
+- 내부 navi 키, list-navi, 네비 실행 경로·이미지, 고객 화면에서의 등록·복귀, DB 및 권한 유지. U16 및 관계없는 작업 보존. git·DB·환경파일 접근 금지. docs/UI_GUIDELINES.md 적용.
+### ⑤ 검증
+- Claude는 지정된 파일의 구현·테스트 작성, Codex는 단위·lint·빌드, 실제 로컬 HTTP 리다이렉트, 격리 Chromium 320~430px 탭·팝업·목록 확인 후 이번 변경만 커밋·푸시한다.
+
+### U17-1 일정 알림 테스트 보완
+- 전체 단위 검사에서 src/lib/inAppAlerts.test.ts의 제목 검사 실패. 링크에서 navi를 검색하는 두 단언을 /schedules?scrollShare=s9 기준으로 변경하고 숨김 검사에 /schedules 추가. 내부 navi 데이터 키 유지. e2e/empty-account.spec.ts는 일정에 한해 빈 날짜 추가 버튼 7개 및 일정 행 0개로 검증하고 타 목록의 기존 엄격 검사 유지. Codex가 전체 단위 검사를 재실행한다.

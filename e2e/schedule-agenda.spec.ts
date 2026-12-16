@@ -9,7 +9,10 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
  try{
   await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
   await prepareAppPage(page);
-  await page.goto("/navi");
+  // 옛 /navi 목록 링크는 쿼리를 보존한 채 새 목록으로 이동한다.
+  await page.goto("/navi?scrollShare=s1");
+  await expect(page).toHaveURL(/\/schedules\?scrollShare=s1$/);
+  await page.goto("/schedules");
   await expect(page.locator("[data-agenda-date]")).toHaveCount(7);
   // 빈 날은 '일정 없음' 대신 전폭 일정 추가 버튼을 보여 준다.
   await expect(page.locator("[data-agenda-add]")).toHaveCount(7);
@@ -28,9 +31,9 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
     await expect(page.getByText(/사무실 회의/)).toBeVisible();
     await page.getByRole("button",{name:"합치기",exact:true}).click();
    }
-   await expect(page).toHaveURL(/\/navi$/);
+   await expect(page).toHaveURL(/\/schedules$/);
   }
-  await expect(page.getByRole("heading",{name:"일정리스트"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"일정",exact:true})).toBeVisible();
   const a=page.locator("[id^=list-navi-]").filter({hasText:"사무실 회의"});
   const b=page.locator("[id^=list-navi-]").filter({hasText:"은행 방문"});
   await expect(a).toBeVisible();await expect(b).toBeVisible();
@@ -47,7 +50,7 @@ test("날짜별 일정 추가는 시간 선택 전까지 후속 입력을 막고
  try{
   await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
   await prepareAppPage(page);
-  await page.goto("/navi");
+  await page.goto("/schedules");
   const date=await page.locator("[data-agenda-add]").nth(2).getAttribute("data-agenda-add");
   expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   const other=(await page.locator("[data-agenda-add]").nth(4).getAttribute("data-agenda-add"))??"";
@@ -93,7 +96,7 @@ test("날짜별 일정 추가는 시간 선택 전까지 후속 입력을 막고
   await expect(page.getByLabel("일정명")).toBeEnabled();
   await page.getByLabel("일정명").fill("날짜별 추가 확인");
   await page.getByRole("button",{name:"일정 저장"}).click();
-  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page).toHaveURL(/\/schedules$/);
   // 변경한 날짜로 저장되고 원래 날짜에는 생기지 않는다.
   await expect(page.locator(`[data-agenda-date="${date}"]`).getByText("날짜별 추가 확인")).toHaveCount(0);
   await expect(page.locator(`[data-agenda-date="${other}"]`).getByText("날짜별 추가 확인")).toBeVisible();
@@ -125,7 +128,7 @@ test("대화형 일정은 확인 전에 저장하지 않고 직접 입력으로�
   await expect(page.getByRole("button",{name:"저장",exact:true})).toBeVisible();expect(aiCalls).toBe(0);
   await expect(page.getByText(/사용자님께서 입력한 기타일정입니다/)).toBeVisible();
   await page.getByRole("button",{name:"저장",exact:true}).click();
-  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page).toHaveURL(/\/schedules$/);
   await expect(page.getByText("팀 회의")).toBeVisible();
  }finally{await purgeE2eUser(userId);}
 });
@@ -182,7 +185,7 @@ test("직접입력 유형 분기와 선택 공동중개, 일정 내용 유지",a
   await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("");
   await page.getByLabel("부동산 상호 (선택)").fill("천호공인중개사");
   await page.getByRole("button",{name:"일정 저장"}).click();
-  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page).toHaveURL(/\/schedules$/);
   const card=page.locator("[id^=list-navi-]").filter({hasText:"확인 고객"});
   await expect(card).toContainText("공동중개 · 천호공인중개사");await expect(card).toContainText("천호동 현대아파트");
   await card.getByText("계약서 작성 · 확인 고객").click();
@@ -290,7 +293,7 @@ test("대화 일시정지·재생·완료와 마이크 자동 전송은 같은 �
   await page.getByRole("button",{name:/^작업취소/}).click();
   await expect(page.getByText("작성 중인 일정을 취소할까요?",{exact:true})).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("네 취소해 주세요");});
-  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page).toHaveURL(/\/schedules$/);
   await expect(page.locator("[id^=list-navi-]")).toHaveCount(0);
   await page.getByRole("link",{name:"+ 일정 만들기"}).click();
   await page.getByRole("button",{name:"대화로 입력"}).click();
@@ -315,7 +318,7 @@ test("일정 단계별 뒤로가기와 선택창 드래그, 7일 화면 채우�
   await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
   await prepareAppPage(page);
   await page.setViewportSize({width:390,height:820});
-  await page.goto("/navi");
+  await page.goto("/schedules");
   const week=page.locator("[data-agenda-date]");
   await expect(week).toHaveCount(7);
   await expect.poll(async()=>week.first().evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(56);
@@ -388,7 +391,7 @@ test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 
   await page.getByRole("button",{name:"선택 완료"}).click();
   await expect(page.getByText(/성내동 123-4/)).toBeVisible();
   await page.getByRole("button",{name:"일정 저장"}).click();
-  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page).toHaveURL(/\/schedules$/);
   await page.locator("[id^=list-navi-]").filter({hasText:"방문 고객"}).click();
   await expect(page.getByText(/성내동 123-4/)).toBeVisible();
   await page.goto("/properties");
@@ -415,6 +418,6 @@ test("기타 일정만 마지막에 1회 AI 호출, 한도 초과 시 원문 저
   await expect(page.getByText(/AI 정리 없이 원문/)).toBeVisible();
   await expect(page.getByText(/메모: 서류 준비/)).toBeVisible();
   await page.getByRole("button",{name:"저장",exact:true}).click();
-  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page).toHaveURL(/\/schedules$/);
  }finally{await purgeE2eUser(userId);}
 });

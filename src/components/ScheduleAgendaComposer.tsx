@@ -78,7 +78,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const [advanced,setAdvanced]=useState(false);
  const {mode,navigate:setMode,back,finish}=useScheduleRegistrationNavigation({
   editing:Boolean(existing),
-  onReturn:()=>{if(existing&&onCancel)onCancel();else if(existing)router.back();else if(!fromHome)router.replace("/navi");else if(window.history.length>1)router.back();else router.replace("/");},
+  onReturn:()=>{if(existing&&onCancel)onCancel();else if(existing)router.back();else if(!fromHome)router.replace("/schedules");else if(window.history.length>1)router.back();else router.replace("/");},
   onStepBack:()=>{voiceSession.leave();if(mode==="chat"){resetChatState(true);}else{abortAi();}setError("");setConflicts(null);setDirectPicker(false);setCustomerPicker(false);},
  });
  // 브라우저 앞으로가기로 대화 단계가 복원되는 경우에도 세션을 다시 연결한다.
@@ -131,7 +131,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  function confirmCancelChat(){
   if(cancelling.current||writingGeneration.current===generation.current)return;
   cancelling.current=true;hiddenReset.current=false;voiceSession.leave();resetChatState(true);
-  finish(()=>{if(existing&&onCancel)onCancel();else router.replace("/navi");});
+  finish(()=>{if(existing&&onCancel)onCancel();else router.replace("/schedules");});
  }
  function requestCancel(){
   if(cancelling.current||writingGeneration.current===generation.current)return;
@@ -211,7 +211,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      const s:Schedule={...existing,id:existing?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
      if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;
      writingGeneration.current=saveGeneration;
-     const saved=await upsertSchedule(s);if(generation.current!==saveGeneration)return;voiceSession.leave();history.current.clear();finish(()=>{if(onSaved)onSaved(saved.find(x=>x.id===s.id)??s);else router.replace("/navi");});
+     const saved=await upsertSchedule(s);if(generation.current!==saveGeneration)return;voiceSession.leave();history.current.clear();finish(()=>{if(onSaved)onSaved(saved.find(x=>x.id===s.id)??s);else router.replace("/schedules");});
    }catch(e){if(generation.current!==saveGeneration)return;const text=e instanceof Error?e.message:"일정 저장 실패";setError(text);if(chat)say(text);}
    finally{if(writingGeneration.current===saveGeneration)writingGeneration.current=null;if(generation.current===saveGeneration){busyRef.current=false;setBusy(false);}}
  };

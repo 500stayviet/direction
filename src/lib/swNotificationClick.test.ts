@@ -114,11 +114,20 @@ describe("sw.js notificationclick", () => {
   });
 
   it("로그인된 일반 탭이 로그인 안 된 설치 앱보다 우선한다", async () => {
-    const tab = makeClient(`${ORIGIN}/navi`, LOGGED_TAB);
+    const tab = makeClient(`${ORIGIN}/schedules`, LOGGED_TAB);
     const guestApp = makeClient(`${ORIGIN}/`, GUEST_APP);
     const sw = loadSw([guestApp, tab]);
-    await sw.click("/navi?scrollShare=s1");
+    await sw.click("/schedules?scrollShare=s1");
     assert.equal(tab.messages.length, 1);
+    assert.equal((tab.messages[0] as { path: string }).path, "/schedules?scrollShare=s1");
+    // 옛 /navi 알림도 /schedules 로 정규화
+    const legacyTab = makeClient(`${ORIGIN}/schedules`, LOGGED_TAB);
+    const legacySw = loadSw([legacyTab]);
+    await legacySw.click("/navi?scrollShare=s1");
+    assert.equal((legacyTab.messages[0] as { path: string }).path, "/schedules?scrollShare=s1");
+    const unsafeSw = loadSw([]);
+    await unsafeSw.click("/navi/s1");
+    assert.deepEqual(unsafeSw.opened, ["/"]);
     assert.equal(guestApp.messages.length, 0);
   });
 
@@ -162,11 +171,11 @@ describe("sw.js notificationclick", () => {
 
   it("상태 응답이 없거나 불가한 창만 있으면(응답 불가) 새 창으로 대체한다", async () => {
     const silent = makeClient(`${ORIGIN}/`, "silent");
-    const broken = makeClient(`${ORIGIN}/navi`, "throw");
+    const broken = makeClient(`${ORIGIN}/schedules`, "throw");
     const sw = loadSw([silent, broken]);
-    await sw.click("/navi");
+    await sw.click("/schedules");
     assert.equal(silent.messages.length + broken.messages.length, 0);
-    assert.deepEqual(sw.opened, ["/navi"]);
+    assert.deepEqual(sw.opened, ["/schedules"]);
   });
 
   it("응답하는 창이 하나라도 있으면 응답 없는 창은 무시하고 그 창을 쓴다", async () => {

@@ -65,7 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // 하단 고정 CTA가 있는 화면 (스크롤 여유)
   const stickySave = needsStickySavePadding(pathname, USE_STEP_REGISTRATION);
   // 목록 공용 헤더가 safe-area 여백을 직접 책임진다(초기/스크롤 위치에서 중복 방지).
-  const listHeaderPage = pathname === "/customers" || pathname === "/properties" || pathname === "/navi";
+  const listHeaderPage = pathname === "/customers" || pathname === "/properties" || pathname === "/schedules";
 
   return (
     <div className="min-h-dvh bg-[#F9FAFB] text-gray-900">

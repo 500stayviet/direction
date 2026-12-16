@@ -13,7 +13,7 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const VALUE = /^[A-Za-z0-9_.:-]{1,128}$/;
 /** 목적지 화면이 실제로 읽는 쿼리만 */
 const ALLOWED_QUERY = new Set(["scrollMatch", "match", "scrollShare", "extAlert", "extTarget"]);
-const LIST_ROOTS = new Set(["customers", "properties", "navi", "chat"]);
+const LIST_ROOTS = new Set(["customers", "properties", "schedules", "navi", "chat"]);
 const DETAIL_ROOTS = new Set(["customers", "properties", "chat"]);
 
 export const NOTIFICATION_NAV_EVENT = "app:notification-navigate";
@@ -61,7 +61,8 @@ export function normalizeNotificationPath(raw: unknown, origin?: string | null):
   if (parts.length === 0) {
     path = "/";
   } else if (parts.length === 1 && LIST_ROOTS.has(parts[0])) {
-    path = `/${parts[0]}`;
+    // 옛 일정 목록 루트(/navi)는 /schedules 로 정규화한다
+    path = parts[0] === "navi" ? "/schedules" : `/${parts[0]}`;
   } else if (parts.length === 2 && DETAIL_ROOTS.has(parts[0]) && ID.test(decodeSafe(parts[1]) ?? "")) {
     path = `/${parts[0]}/${encodeURIComponent(decodeSafe(parts[1])!)}`;
   } else {

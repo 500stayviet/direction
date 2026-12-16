@@ -118,7 +118,7 @@ export function deepLinkForShareAlert(
   tab: "customers" | "properties" | "navi",
   entityId: string
 ): string {
-  if (tab === "navi") return `/navi?scrollShare=${entityId}`;
+  if (tab === "navi") return `/schedules?scrollShare=${entityId}`;
   return `/${tab}?scrollShare=${entityId}`;
 }
 

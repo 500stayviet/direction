@@ -2,7 +2,7 @@
 const NAV_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const NAV_VALUE = /^[A-Za-z0-9_.:-]{1,128}$/;
 const NAV_QUERY = ["scrollMatch", "match", "scrollShare", "extAlert", "extTarget"];
-const NAV_LISTS = ["customers", "properties", "navi", "chat"];
+const NAV_LISTS = ["customers", "properties", "schedules", "navi", "chat"];
 const NAV_DETAILS = ["customers", "properties", "chat"];
 const STATUS_TIMEOUT_MS = 1200;
 
@@ -42,7 +42,7 @@ function normalizePath(raw) {
   if (parts.some((s) => s === "" || s === "." || s === "..")) return "/";
   let path;
   if (parts.length === 0) path = "/";
-  else if (parts.length === 1 && NAV_LISTS.includes(parts[0])) path = "/" + parts[0];
+  else if (parts.length === 1 && NAV_LISTS.includes(parts[0])) path = parts[0] === "navi" ? "/schedules" : "/" + parts[0];
   else if (parts.length === 2 && NAV_DETAILS.includes(parts[0]) && NAV_ID.test(safeDecode(parts[1]) || "")) {
     path = "/" + parts[0] + "/" + encodeURIComponent(safeDecode(parts[1]));
   } else return "/";

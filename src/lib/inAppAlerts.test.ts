@@ -72,7 +72,7 @@ describe("제목·본문·상대 업체명(8-23)", () => {
     assert.deepEqual([by("newMatch").title, by("newMatch").text], ["새 매칭 · 매물 · 사이트내", "내 매물 조건에 맞는 고객 1명이 있어요."]);
     assert.deepEqual([by("share", "customers").title, by("share", "customers").text], ["신규 팀공유 · 고객", "팀원이 고객 1건을 공유했어요."]);
     assert.equal(by("share", "properties").title, "신규 팀공유 · 매물");
-    assert.equal(by("share", "navi").title, "신규 팀공유 · 일정");
+    assert.equal(by("share", "schedules").title, "신규 팀공유 · 일정");
     assert.deepEqual([by("external").title, by("external").text], ["협업매칭 · 고객", "협업 조건에 맞는 매물 1건이 있어요."]); // 이름 없음 → 종류만
     assert.deepEqual([by("chat").title, by("chat").text], ["채팅 · 새 메시지", "새 메시지 3건이 도착했어요."]);
     assert.ok(list.every((a) => !a.title.includes("현장동선") && !a.title.includes("체험")));
@@ -80,7 +80,8 @@ describe("제목·본문·상대 업체명(8-23)", () => {
     assert.equal(by("newMatch").target, "property");
     assert.equal(by("share","customers").target, "customer");
     assert.equal(by("share","properties").target, "property");
-    assert.equal(by("share","navi").target, "schedule");
+    assert.equal(by("share","schedules").target, "schedule");
+    assert.equal(by("share","schedules").href,"/schedules?scrollShare=s9");
     assert.equal(by("external").target, "customer");
     assert.equal(by("chat").target, "chat");
   });
@@ -427,7 +428,7 @@ describe("제스처", () => {
 describe("표시 화면", () => {
   it("관리자·로그인·가입에서는 숨긴다", () => {
     for (const p of ["/admin", "/admin/users", "/login", "/signup"]) assert.equal(alertsHiddenOnPath(p), true, p);
-    for (const p of ["/", "/customers", "/properties", "/customers/new", "/properties/new", "/properties/p1", "/chat", "/chat/t1", "/customers/c1", "/navi", "/schedules/new", "/account", "/adminx"]) assert.equal(alertsHiddenOnPath(p), false, p);
+    for (const p of ["/", "/customers", "/properties", "/customers/new", "/properties/new", "/properties/p1", "/chat", "/chat/t1", "/customers/c1", "/navi", "/schedules", "/schedules/new", "/account", "/adminx"]) assert.equal(alertsHiddenOnPath(p), false, p);
   });
 });
 

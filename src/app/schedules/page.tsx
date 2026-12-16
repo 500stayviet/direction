@@ -40,7 +40,7 @@ import type { Customer, Schedule } from "@/lib/types";
 
 type PendingAction = { id: string; type: "complete" | "delete" };
 
-export default function NaviEntryPage() {
+export default function SchedulesPage() {
   const router = useRouter();
   const [routePending, startRoute] = useTransition();
   const {
@@ -235,7 +235,7 @@ export default function NaviEntryPage() {
                 {!day.items.length&&canAdd&&!query.trim()?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 text-[13px] font-bold text-[#1B65CA] active:bg-sky-50">{addIcon}일정 추가</button>:null}
                 {day.items.map((s,index)=>{
                     const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind],phone=s.customerId?customers[s.customerId]?.phone?.trim():"";
-                    const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=navi`,unseen=isShareUnseen("navi",s.id);
+                    const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`,unseen=isShareUnseen("navi",s.id);
                     const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
                     const jointLine=summary.joint;
                     return <div key={s.id} id={`list-navi-${s.id}`} className={index?"border-t border-[#EDF1F6]":""}>

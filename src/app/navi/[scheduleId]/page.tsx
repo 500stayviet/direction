@@ -34,7 +34,7 @@ export default function FieldLeadPage() {
       const found = await getScheduleById(params.scheduleId);
       if (cancelled) return;
       if (!found || found.properties.length === 0) {
-        router.replace("/navi");
+        router.replace("/schedules");
         return;
       }
       setSchedule(found);
@@ -77,7 +77,7 @@ export default function FieldLeadPage() {
     <main>
       <PageHeader
         title={`${step + 1}번 매물`}
-        backHref="/navi"
+        backHref="/schedules"
         subtitle={`${customer?.name || schedule.guestName || "고객"} · ${step + 1}/${schedule.properties.length}`}
       />
 

@@ -26,13 +26,26 @@ describe("notificationNavigation", () => {
   it("실제 알림 경로(매칭·팀공유·네비·채팅·협업 알림)를 그대로 허용한다", () => {
     assert.equal(n(deepLinkForMatchPair("c1", "p1", "customer")), "/customers/c1?scrollMatch=1&match=p1");
     assert.equal(n(deepLinkForMatchPair("c1", "p1", "property")), "/properties/p1?scrollMatch=1&match=c1");
-    assert.equal(n(deepLinkForShareAlert("navi", "s1")), "/navi?scrollShare=s1");
+    assert.equal(n(deepLinkForShareAlert("navi", "s1")), "/schedules?scrollShare=s1");
+    assert.equal(n("/schedules"), "/schedules");
+    assert.equal(n("/schedules/"), "/schedules");
+    assert.equal(n("/schedules?scrollShare=s1&token=x"), "/schedules?scrollShare=s1");
     assert.equal(n(deepLinkForShareAlert("customers", "c9")), "/customers?scrollShare=c9");
     assert.equal(n("/customers/c1?extAlert=1&extTarget=nm_p_abc"), "/customers/c1?extAlert=1&extTarget=nm_p_abc");
     assert.equal(n("/chat"), "/chat");
     assert.equal(n("/chat/thr_1"), "/chat/thr_1");
     assert.equal(n("/"), "/");
     assert.equal(n("/customers/"), "/customers");
+  });
+
+  it("옛 /navi 목록 알림은 /schedules 로 정규화하고 상세 경로는 허용하지 않는다", () => {
+    assert.equal(n("/navi"), "/schedules");
+    assert.equal(n("/navi/"), "/schedules");
+    assert.equal(n("/navi?scrollShare=s1&x=1"), "/schedules?scrollShare=s1");
+    assert.equal(n(`${ORIGIN}/navi?scrollShare=s1`, ORIGIN), "/schedules?scrollShare=s1");
+    for (const bad of ["/navi/s1", "/schedules/s1", "/schedules/new", "/schedules//x", "/schedules/../admin"]) {
+      assert.equal(n(bad, ORIGIN), null, bad);
+    }
   });
 
   it("이전 같은 서비스 절대 링크는 경로로 바꾸고 다른 origin·이상한 스킴은 거부한다", () => {
@@ -65,7 +78,7 @@ describe("notificationNavigation", () => {
     assert.equal(takePendingNotificationPath(2000, s), null, "한 번만");
     assert.equal(savePendingNotificationPath("/", 1000, s), false);
     assert.equal(savePendingNotificationPath("/admin", 1000, s), false);
-    savePendingNotificationPath("/navi", 1000, s);
+    savePendingNotificationPath("/schedules", 1000, s);
     assert.equal(takePendingNotificationPath(1000 + 31 * 60 * 1000, s), null, "만료");
     s.setItem("realty_pending_notification_path_v1", "{bad");
     assert.equal(takePendingNotificationPath(1, s), null);
@@ -80,7 +93,7 @@ describe("notificationNavigation", () => {
     const s = memStore();
     savePendingNotificationPath("/customers/c1?match=p1", 1000, s);
     assert.equal(discardPendingIfArrived("/", 1000, s), false, "아무 화면 도착으로는 지우지 않는다");
-    assert.equal(discardPendingIfArrived("/navi", 1000, s), false);
+    assert.equal(discardPendingIfArrived("/schedules", 1000, s), false);
     assert.equal(peekPendingNotificationPath(1000, s), "/customers/c1?match=p1");
     assert.equal(discardPendingIfArrived("/customers/c1?match=p1", 1000, s), true);
     assert.equal(peekPendingNotificationPath(1000, s), null);
@@ -130,13 +143,13 @@ describe("notificationRestorer", () => {
     let release: (v: unknown) => void = () => {};
     const h = harness({ user: () => new Promise((res) => (release = res)) });
     const r = h.mk();
-    r.handle("/navi?scrollShare=s1");
+    r.handle("/navi?scrollShare=s1"); // 옛 알림 경로도 새 목록으로 정규화
     await tick();
     assert.equal(h.pushes.length, 0);
-    assert.equal(peekPendingNotificationPath(1000, h.store), "/navi?scrollShare=s1");
+    assert.equal(peekPendingNotificationPath(1000, h.store), "/schedules?scrollShare=s1");
     release({ id: "u1" });
     await tick();
-    assert.deepEqual(h.pushes, ["/navi?scrollShare=s1"]);
+    assert.deepEqual(h.pushes, ["/schedules?scrollShare=s1"]);
     r.dispose();
   });
 
@@ -182,7 +195,7 @@ describe("notificationRestorer", () => {
   it("오래된 클릭 보관분·로그인 전 막힌 경로는 재마운트로 되살리지 않는다", async () => {
     const h = harness();
     const a = h.mk();
-    a.handle("/navi");
+    a.handle("/schedules");
     a.dispose();
     h.advance(20_000);
     assert.equal(h.mk().resume(), false, "15초가 지난 클릭");

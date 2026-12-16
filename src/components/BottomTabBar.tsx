@@ -51,10 +51,10 @@ const tabs = [
     public: false,
   },
   {
-    href: "/navi",
+    href: "/schedules",
     label: "일정",
     Icon: ScheduleIcon,
-    match: (p: string) => p.startsWith("/navi"),
+    match: (p: string) => p.startsWith("/schedules") || p.startsWith("/navi"),
     public: false,
     badgeKey: "navi" as const,
   },

@@ -25,7 +25,7 @@ export function ListPageHeader({
       <div className="flex min-h-11 items-center gap-2">
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
           <h1 className="truncate text-[20px] font-extrabold leading-tight tracking-tight text-[#0E7490]">
-            {label}리스트
+            {schedule ? "일정" : `${label}리스트`}
           </h1>
           <span className="shrink-0 text-[13px] font-semibold text-slate-500">
             {loading ? "불러오는 중…" : `총 ${count}${customer ? "명" : "건"}`}

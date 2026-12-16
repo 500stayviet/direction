@@ -95,7 +95,7 @@ test("빈 계정의 고객·매물 목록은 빈 상태이고 알림 배지·체
     const empties: Array<[string, RegExp]> = [
       ["/customers", /등록된 고객이 없습니다/],
       ["/properties", /등록된 매물이 없습니다/],
-      ["/navi", /저장된 방문 일정이 없습니다/],
+      ["/schedules", /일정 추가/],
     ];
     for (const viewport of [
       { width: 320, height: 700 },
@@ -104,7 +104,13 @@ test("빈 계정의 고객·매물 목록은 빈 상태이고 알림 배지·체
       await page.setViewportSize(viewport);
       for (const [path, emptyText] of empties) {
         await page.goto(path);
-        await expect(page.getByText(emptyText)).toBeVisible({ timeout: 20_000 });
+        if (path === "/schedules") {
+          // 일정은 빈 날짜마다 '일정 추가' 버튼 7개가 있고 일정 행은 없어야 한다.
+          await expect(page.locator("[data-agenda-add]")).toHaveCount(7, { timeout: 20_000 });
+          await expect(page.locator("[id^=list-navi-]")).toHaveCount(0);
+        } else {
+          await expect(page.getByText(emptyText)).toBeVisible({ timeout: 20_000 });
+        }
         await expect(page.getByText(/홍길동|옆나라 공인중개사사무소/)).toHaveCount(0);
         await expect(page.getByText("체험 ·")).toHaveCount(0);
         if (path === "/customers") {

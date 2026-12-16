@@ -126,7 +126,8 @@ function CustomerMeta({
 function ScheduleDetailInner() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
-  const fromNavi = searchParams.get("from") === "navi";
+  const fromParam = searchParams.get("from");
+  const fromList = fromParam === "schedules" || fromParam === "navi";
   const router = useRouter();
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -275,7 +276,7 @@ function ScheduleDetailInner() {
       !confirmForeignTeamEdit("네비")
     ) {
       router.replace(
-        fromNavi ? `/schedules/${schedule.id}?from=navi` : `/schedules/${schedule.id}`
+        fromList ? `/schedules/${schedule.id}?from=schedules` : `/schedules/${schedule.id}`
       );
       return;
     }
@@ -283,7 +284,7 @@ function ScheduleDetailInner() {
     setVisitTime("");
     setRestoreMode(true);
     setEditing(true);
-  }, [schedule, searchParams, router, agent?.id, fromNavi]);
+  }, [schedule, searchParams, router, agent?.id, fromList]);
 
   const customerTypeLabel = customer
     ? displayRoomType(customer.roomType, customer.buildingKind)
@@ -424,8 +425,8 @@ function ScheduleDetailInner() {
   const runDelete = () => {
     setDeleting(true);
     const back =
-      fromNavi
-        ? "/navi"
+      fromList
+        ? "/schedules"
         : customer
           ? `/customers/${customer.id}`
           : "/schedules/new";
@@ -508,7 +509,7 @@ function ScheduleDetailInner() {
     setSavedOpen(true);
     if (searchParams.get("restore") === "1") {
       router.replace(
-        fromNavi ? `/schedules/${schedule.id}?from=navi` : `/schedules/${schedule.id}`
+        fromList ? `/schedules/${schedule.id}?from=schedules` : `/schedules/${schedule.id}`
       );
     }
   };
@@ -547,7 +548,7 @@ function ScheduleDetailInner() {
     setEditing(false);
     if (searchParams.get("restore") === "1") {
       router.replace(
-        fromNavi ? `/schedules/${schedule.id}?from=navi` : `/schedules/${schedule.id}`
+        fromList ? `/schedules/${schedule.id}?from=schedules` : `/schedules/${schedule.id}`
       );
     }
   };
@@ -560,8 +561,8 @@ function ScheduleDetailInner() {
         backHref={
           editing
             ? undefined
-            : fromNavi
-              ? "/navi"
+            : fromList
+              ? "/schedules"
               : customer
                 ? `/customers/${customer.id}`
                 : "/schedules/new"

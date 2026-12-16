@@ -546,7 +546,7 @@ test("홈 바로가기: 내부 단계와 브라우저 뒤로가기", async ({ pa
   // 홈 외 진입의 뒤로가기는 기존대로 일정 목록
   await page.goto("/schedules/new");
   await back.click();
-  await expect(page).toHaveURL(/\/navi$/);
+  await expect(page).toHaveURL(/\/schedules$/);
 });
 
 for (const [name, path] of [

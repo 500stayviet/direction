@@ -129,7 +129,7 @@ test("홈·고객·매물·채팅·네비 전환에서도 화면 최상단 8px�
     await assertTop();
     const homeBottom = await page.locator("[data-alert-anchor]").first().evaluate((el)=>el.getBoundingClientRect().bottom);
     expect(homeBottom).toBeGreaterThan(8);
-    for (const [label, path] of [["고객리스트","/customers"],["매물리스트","/properties"],["채팅","/chat"],["네비","/navi"]]) {
+    for (const [label, path] of [["고객리스트","/customers"],["매물리스트","/properties"],["채팅","/chat"],["일정","/schedules"]]) {
       await page.locator("nav").getByRole("link",{name:label,exact:true}).click();
       await expect(page).toHaveURL(new RegExp(path+"$"));
       await assertTop();
