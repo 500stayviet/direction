@@ -39,6 +39,8 @@ interface PropertyUnitAddressFieldProps {
   onChange: (unit: PropertyUnitAddress) => void;
   /** 저장·다음 검증 중 오류 표시 */
   validationActive?: boolean;
+  /** 신규 등록의 동·호에서 문자와 숫자를 같은 키보드로 입력한다. */
+  alwaysTextKeyboard?: boolean;
 }
 
 /**
@@ -51,6 +53,7 @@ export function PropertyUnitAddressField({
   roomNo,
   onChange,
   validationActive = false,
+  alwaysTextKeyboard = false,
 }: PropertyUnitAddressFieldProps) {
   const current = unit ?? defaultUnitAddress();
   const [hoText, setHoText] = useState(current.ho);
@@ -132,7 +135,7 @@ export function PropertyUnitAddressField({
 
   // 영문(A/B동·문자 호)이 이미 있으면 문자 키패드, 아니면 기본 숫자 키패드 — 사용자가 직접 전환할 수도 있다
   const hasLetters = /[A-Za-z가-힣]/.test(`${current.dong}${hoText}`);
-  const textKeyboard = textKeyboardOn || hasLetters;
+  const textKeyboard = alwaysTextKeyboard || textKeyboardOn || hasLetters;
   const kbMode = textKeyboard ? "text" : "numeric";
   const single = current.dongMode === "single";
 
@@ -234,7 +237,7 @@ export function PropertyUnitAddressField({
         </p>
       ) : null}
 
-      {!hasLetters ? (
+      {!alwaysTextKeyboard && !hasLetters ? (
         <button
           type="button"
           onClick={() => setTextKeyboardOn((v) => !v)}

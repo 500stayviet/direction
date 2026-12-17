@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Property } from "@/lib/types";
-import { createEmptyProperty } from "@/lib/constants";
+import {
+  createEmptyProperty,
+  isBuildingType,
+  isLandType,
+  isRoomCountFixed,
+  isUnitRoomType,
+  needsRoomBathCounts,
+} from "@/lib/constants";
 import { onlyDigits } from "@/lib/format";
 import { syncUnitAddress } from "@/lib/duplicateEntity";
 import { isPlaceholderAddress } from "@/lib/seoulRegions";
@@ -20,6 +27,7 @@ import {
   propertySteps,
   rowsForSteps,
   stepFieldsOf,
+  type RegistrationStepSpec,
 } from "@/lib/registrationReview";
 import {
   buildReviewRows,
@@ -30,6 +38,7 @@ import {
   nextReselectKeys,
   reviewValuesOf,
   advanceContactState,
+  contactOtherRole,
   clearPropertyForDealCross,
   crossesDealGroup,
   initialContactState,
@@ -40,7 +49,7 @@ import { applyPropertyRegistrationIntake } from "@/lib/registrationIntake";
 import type { IntakeParseResult } from "@/lib/intakeParse";
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { useIntakeApply } from "@/hooks/useIntakeApply";
-import { PropertyEditor, type PropertySlide } from "@/components/PropertyEditor";
+import { PropertyEditor, type PropertySlide, type PropertyTypeQuestion } from "@/components/PropertyEditor";
 import {
   RegistrationCancelModal,
   RegistrationStepper,
@@ -58,6 +67,31 @@ interface PropertyRegistrationFlowProps {
   registerLabel?: string;
   /** 구조화 주소(건물명·동·지상/지하·호) 입력 사용 — 신규 매물 페이지에서 활성화 */
   structuredAddress?: boolean;
+}
+
+type PropertyFlowStep = RegistrationStepSpec & { typeQuestion?: PropertyTypeQuestion };
+
+function propertyTypeQuestions(property: Property): PropertyFlowStep[] {
+  const room = property.roomType;
+  if (isLandType(room)) {
+    return [{ id: "landDetails", typeQuestion: "landDetails", title: "토지 정보를 알려주세요", fields: [] }];
+  }
+  if (isBuildingType(room)) {
+    return [{ id: "buildingKind", typeQuestion: "buildingKind", title: "건물 종류는요?", fields: ["buildingKind"] }];
+  }
+  const questions: PropertyFlowStep[] = [];
+  if (needsRoomBathCounts(room)) {
+    if (!isRoomCountFixed(room)) {
+      questions.push({ id: "roomCount", typeQuestion: "roomCount", title: "방은 몇 개인가요?", fields: ["roomCount"] });
+    }
+    questions.push({
+      id: "bathroomCount", typeQuestion: "bathroomCount", title: "화장실은 몇 개인가요?", fields: ["bathroomCount"],
+    });
+  }
+  if (isUnitRoomType(room)) {
+    questions.push({ id: "usableArea", typeQuestion: "usableArea", title: "평형은요?", fields: ["usableArea"] });
+  }
+  return questions;
 }
 
 /**
@@ -98,8 +132,22 @@ export function PropertyRegistrationFlow({
   const propertyRef = useRef(property);
   const noDepositRef = useRef(false);
   const contactStateRef = useRef(contactState);
+  const openedAddressDetail = useRef<string | null>(null);
   propertyRef.current = property;
   contactStateRef.current = contactState;
+
+  const contactTarget = contactState.first && (
+    contactState.secondOpen ? contactOtherRole(contactState.first) : contactState.first
+  );
+  useEffect(() => {
+    if (!contactTarget) return;
+    const frame = requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-flow-current="true"] [data-registration-phone="${contactTarget}"]`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [contactTarget]);
 
   /**
    * 입력 칸의 변경. 거래가 매매 ↔ 전세·월세로 바뀌면 이전 금액과 임대인/매도인 번호는
@@ -143,6 +191,7 @@ export function PropertyRegistrationFlow({
     setNoDeposit(false);
     setOptionsAnswer("");
     setContactState({ first: null, secondOpen: false });
+    openedAddressDetail.current = null;
   }, [onChange]);
 
   const applyIntakeParsed = useCallback(
@@ -187,6 +236,11 @@ export function PropertyRegistrationFlow({
   });
 
   const steps = useMemo(() => propertySteps(property), [property]);
+  const flowSteps = steps.flatMap<PropertyFlowStep>((step) =>
+    step.id === "type"
+      ? [{ ...step, typeQuestion: "roomType", fields: ["roomType"] }, ...propertyTypeQuestions(property)]
+      : [step]
+  );
   const stepFields = useMemo(() => {
     const base = stepFieldsOf(steps);
     // 구조 주소 오류는 주소 슬라이드에서 검증한다
@@ -194,6 +248,7 @@ export function PropertyRegistrationFlow({
       ? { ...base, address: [...base.address, UNIT_ADDRESS_FIELD] }
       : base;
   }, [steps, structuredAddress]);
+  const flowStepFields = { ...stepFields, ...stepFieldsOf(flowSteps), address: stepFields.address };
   noDepositRef.current = noDeposit;
   // 빈 목록의 명시적 `없음`만 확정 — 옵션을 고르면 자동으로 있음이 된다
   const optionsNone =
@@ -232,6 +287,10 @@ export function PropertyRegistrationFlow({
   }, [valuesSig]);
 
   const rows = useMemo(() => buildReviewRows(defs, missing, marks, reviewKeys), [defs, missing, marks, reviewKeys]);
+  // 직접 입력에서는 화장실을 건너뛰어도 별도로 열린 평형 질문의 누락을 표시한다.
+  const flowMissing = isUnitRoomType(property.roomType) && !(Number(property.usableArea) > 0)
+    ? [...missing, "usableArea"]
+    : missing;
 
   const requestCancel = useCallback(() => {
     if (saving) return;
@@ -244,10 +303,14 @@ export function PropertyRegistrationFlow({
     intake.setFilledFromIntake(false);
   };
 
-  const validateStep = (stepId: string, silent = false): string | null => {
+  const validateStep = (stepId: string, silent = false, fromReview = false): string | null => {
     // 연락처 누락은 이동을 막지 않는다. 확인 화면에서 안내하고 최종 등록에서 검증한다.
     if (stepId === "contact") return null;
-    const first = firstMissingInStep(missing, stepFields, stepId);
+    const first = firstMissingInStep(
+      fromReview ? missing : flowMissing,
+      fromReview ? stepFields : flowStepFields,
+      stepId
+    );
     if (!first) return null;
     if (!silent) {
       setValidationStep(stepId);
@@ -278,27 +341,40 @@ export function PropertyRegistrationFlow({
     onRegister();
   };
 
-  const stepDefs = steps.map((st) => ({
+  const advanceWithinStep = (stepId: string): boolean => {
+    const current = propertyRef.current;
+    if (stepId === "contact") {
+      const next = advanceContactState(contactStateRef.current, {
+        tenant: current.tenantPhone,
+        landlord: current.landlordPhone,
+      });
+      if (next.consumed) setContactState(next.state);
+      return next.consumed;
+    }
+    if (stepId === "address" && structuredAddress && current.address !== openedAddressDetail.current &&
+        propertyUnitError(current)) {
+      const detail = document.querySelector('[data-flow-current="true"] [data-registration-unit-address]');
+      if (detail) {
+        openedAddressDetail.current = current.address;
+        detail.scrollIntoView({ block: "center", behavior: "smooth" });
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const stepDefs = flowSteps.map((st) => ({
     id: st.id,
     title: st.title,
+    state: st.typeQuestion ? (validateStep(st.id, true) ? "required" as const : "done" as const) : undefined,
     optional: st.id === "contact" || st.id === "memo" || st.id === "buildingInfo",
-    onNext:
-      st.id === "contact"
-        ? () => {
-            const cur = propertyRef.current;
-            const out = advanceContactState(contactStateRef.current, {
-              tenant: cur.tenantPhone,
-              landlord: cur.landlordPhone,
-            });
-            if (out.consumed) setContactState(out.state);
-            return out.consumed;
-          }
-        : undefined,
-    render: () => (
+    onNext: () => advanceWithinStep(st.id),
+    render: (fromReview = false) => (
       <PropertyEditor
-        slide={st.id as PropertySlide}
-        onChoice={(stepId) =>
-          setAdvance((a) => ({ stepId, nonce: (a?.nonce ?? 0) + 1 }))
+        slide={st.typeQuestion ? "type" : st.id as PropertySlide}
+        typeQuestion={fromReview ? undefined : st.typeQuestion}
+        onChoice={() =>
+          setAdvance((a) => ({ stepId: st.id, nonce: (a?.nonce ?? 0) + 1 }))
         }
         contactFlow={{ state: contactState, onChange: setContactState }}
         index={0}
@@ -325,6 +401,7 @@ export function PropertyRegistrationFlow({
       {intake.overlay}
       <RegistrationStepper
         steps={stepDefs}
+        fixedFlowActions
         advanceRequest={advance}
         reviewRequest={reviewRequest}
         rows={rows}
@@ -346,9 +423,14 @@ export function PropertyRegistrationFlow({
         }}
         onBackToStart={backToStart}
         onDismissModals={() => setCancelOpen(false)}
-        onStepConfirmed={(stepId) => {
-          setMarks((prev) => confirmReselect(prev, defs, stepId));
-          setReviewKeys((prev) => confirmReselect(prev, defs, stepId));
+        onStepConfirmed={(stepId, fromReview) => {
+          const typeQuestion = flowSteps.find((step) => step.id === stepId)?.typeQuestion;
+          const confirmedRows = !fromReview && typeQuestion
+            ? defs.filter((row) => row.key === (typeQuestion === "usableArea" ? "usableArea" : "roomType"))
+            : defs;
+          const reviewStepId = typeQuestion ? "type" : stepId;
+          setMarks((prev) => confirmReselect(prev, confirmedRows, reviewStepId));
+          setReviewKeys((prev) => confirmReselect(prev, confirmedRows, reviewStepId));
         }}
         onRegister={register}
         onCancelRequest={requestCancel}

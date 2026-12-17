@@ -357,6 +357,9 @@ export function IntakeTalkModal({
   const guideKeys = guide.map((line) => line.key).join(",");
   /** 신규 고객 대화 입력: 직접 입력 슬라이드와 같은 카드(최대 7장) 단위로 진행한다 */
   const cardMode = waitForNext;
+  const propertyCardMode = cardMode && kind === "property";
+  const propertyCardsRef = useRef<HTMLDivElement>(null);
+  const [openedPropertyRows, setOpenedPropertyRows] = useState<IntakeStepKey[]>([]);
   /** 연락처 카드에서 사용자가 직접 고른(눌러 선택한) 칸 — 이 칸에만 역할 없는 번호를 받는다 */
   const rolelessForRef = useRef<IntakeStepKey | undefined>(undefined);
   const [rolePick, setRolePickState] = useState<IntakeStepKey | undefined>(undefined);
@@ -439,6 +442,7 @@ export function IntakeTalkModal({
     const { card, index, key } = startingTalkQuestion(kind, waitForNext);
     openedCardsRef.current = card ? [card.id] : [];
     setOpenedCards(openedCardsRef.current);
+    setOpenedPropertyRows([]);
     endRestartRef.current = 0;
     activeIndexRef.current = index;
     activeKeyRef.current = key;
@@ -995,6 +999,14 @@ export function IntakeTalkModal({
       }
       // 토지·건물로 바꾸면 이전에 말한 월세·전세 값은 단계 상태에서도 정리한다(유형을 되돌려도 복원되지 않음)
       const roomCommit = cardCommits.find((row) => row.key === "roomType");
+      if (
+        propertyCardMode && roomCommit?.partial.roomType &&
+        roomCommit.partial.roomType !== stepsRef.current.roomType?.partial?.roomType
+      ) {
+        setOpenedPropertyRows((opened) =>
+          opened.filter((k) => k === "roomType" || propertyTalkCardOfVoiceKey(k) !== "type")
+        );
+      }
       // 토지·건물에서 일반 유형으로 돌아오면 자동 확정했던 매매와 그 금액을 지우고 거래종류를 다시 받는다
       const backRoom = roomCommit?.partial.roomType;
       const wasLand =
@@ -1158,6 +1170,7 @@ export function IntakeTalkModal({
       clearStepSpeechBuffer,
       kind,
       guide,
+      propertyCardMode,
       resetStepSpeech,
       scheduleFieldHoldAdvance,
       setNotesDraftBoth,
@@ -1716,14 +1729,21 @@ export function IntakeTalkModal({
 
   // 새 질문이 열리거나 위치가 바뀌면 현재 질문과 조작부가 가려지지 않을 만큼만 스크롤한다.
   useEffect(() => {
-    if (!cardMode || !open || openedCards.length <= 1) return;
+    if (!cardMode || !open || (!propertyCardMode && openedCards.length <= 1)) return;
     const id = requestAnimationFrame(() => {
+      if (propertyCardMode) {
+        const card = propertyCardsRef.current?.querySelector('[data-active="true"]');
+        const row = card?.querySelector('[aria-current="step"]');
+        const target = row?.previousElementSibling ? row : card;
+        target?.scrollIntoView({ block: "start" });
+        return;
+      }
       document
         .querySelector<HTMLElement>('[data-testid="intake-talk-controls"]')
         ?.scrollIntoView?.({ block: "nearest" });
     });
     return () => cancelAnimationFrame(id);
-  }, [activeIndex, cardMode, open, openedCards.length]);
+  }, [activeIndex, cardMode, guideKeys, open, openedCards.length, propertyCardMode, rolePick]);
 
   const allComplete = allGuideStepsComplete(kind, steps);
   const talkCards: TalkCardView[] | null = cardMode
@@ -1736,6 +1756,12 @@ export function IntakeTalkModal({
   const activeCardIndex = activeCardIndexRaw >= 0 ? activeCardIndexRaw : 0;
   const activeCard = talkCards?.[activeCardIndex] ?? null;
   const currentKey = guide[activeIndex]?.key;
+  useEffect(() => {
+    if (!open || !propertyCardMode || !currentKey) return;
+    setOpenedPropertyRows((opened) => opened.includes(currentKey) ? opened : [...opened, currentKey]);
+  }, [currentKey, open, propertyCardMode]);
+  const typeVoiceKeys = propertyCardMode && activeCard?.id === "type" ? activeCard.voiceKeys : [];
+  const typeVoiceIndex = currentKey ? typeVoiceKeys.indexOf(currentKey) : -1;
   const currentRowFilled = Boolean(
     activeCard
       ? activeCard.voiceKeys.some(
@@ -1845,7 +1871,7 @@ export function IntakeTalkModal({
     setRolePick(undefined);
     if (talkCards) {
       const prev = talkCards[Math.max(0, activeCardIndex - 1)];
-      const firstKey = prev?.voiceKeys[0];
+      const firstKey = typeVoiceKeys[typeVoiceIndex - 1] ?? prev?.voiceKeys[0];
       const found = firstKey ? guide.findIndex((l) => l.key === firstKey) : -1;
       const idx = found >= 0 ? found : 0;
       activeIndexRef.current = idx;
@@ -1877,12 +1903,13 @@ export function IntakeTalkModal({
       settleTake();
     }
     if (!talkCards || !activeCard) return;
-    const next = talkCards[activeCardIndex + 1];
+    const withinType = typeVoiceIndex >= 0 ? typeVoiceKeys[typeVoiceIndex + 1] : undefined;
+    const next = withinType ? activeCard : talkCards[activeCardIndex + 1];
     if (!next) return;
-    const nextKey =
+    const nextKey = withinType ?? (
       kind === "property" && next.id === "contact"
         ? next.voiceKeys[0]
-        : (firstUnansweredTalkKey(kind, next.voiceKeys, stepsRef.current) ?? next.voiceKeys[0]);
+        : (firstUnansweredTalkKey(kind, next.voiceKeys, stepsRef.current) ?? next.voiceKeys[0]));
     const idx = nextKey ? guide.findIndex((line) => line.key === nextKey) : -1;
     if (!nextKey || idx < 0) return;
     setRolePick(undefined);
@@ -2018,7 +2045,7 @@ export function IntakeTalkModal({
     cardMode ? cardNavButtonClass(disabled, highlighted) : navStepButtonClass(disabled, highlighted);
   const controls = (
         <div className="space-y-1.5">
-          {currentCardReady ? (
+          {currentCardReady && !propertyCardMode ? (
             <p
               className="min-h-[1.125rem] text-center text-[13px] font-semibold leading-snug text-[#2563eb]"
               role="status"
@@ -2083,9 +2110,9 @@ export function IntakeTalkModal({
             >
               <button
                 type="button"
-                disabled={isFirstCard}
+                disabled={isFirstCard && typeVoiceIndex <= 0}
                 onClick={goPrevious}
-                className={navClass(isFirstCard)}
+                className={navClass(isFirstCard && typeVoiceIndex <= 0)}
                 data-testid="intake-talk-prev"
               >
                 <span className="text-[12px] font-bold leading-none">&lt;</span>
@@ -2208,9 +2235,11 @@ export function IntakeTalkModal({
         className={[
           "h-[100dvh] !max-h-[100dvh] !pt-3 max-sm:!rounded-none sm:h-auto sm:!max-h-[min(92dvh,800px)]",
           // 12-a: 조작부를 카드 아래 본문에 두므로 길어지면 시트 전체를 한 페이지로 스크롤한다
-          cardMode ? "app-scroll overflow-y-auto" : "",
+          cardMode && !propertyCardMode ? "app-scroll overflow-y-auto" : "",
         ].join(" ")}
-        footer={cardMode ? undefined : controls}
+        footer={propertyCardMode ? (
+          <div data-testid="intake-talk-controls">{controls}</div>
+        ) : cardMode ? undefined : controls}
     >
       {waitForNext
         ? (() => {
@@ -2227,7 +2256,7 @@ export function IntakeTalkModal({
                 (c) => openedCards.includes(c.id) || c.id === activeCard.id
               );
               return (
-                <div className="flex flex-col gap-2.5" data-testid="intake-talk-cards">
+                <div ref={propertyCardsRef} className="flex flex-col gap-2.5" data-testid="intake-talk-cards">
                 {shownCards.map((card) => {
                   const isActiveCard = card.id === activeCard.id;
                   const cardIndex = talkCards.indexOf(card);
@@ -2241,7 +2270,7 @@ export function IntakeTalkModal({
                     : cardMissingKeys.length > 0
                       ? "입력 필요"
                       : cardFilled
-                        ? "완료"
+                        ? propertyCardMode ? null : "완료"
                         : "건너뜀";
                   const isContactCard = kind === "property" && card.id === "contact";
                   const contactSaved =
@@ -2255,7 +2284,7 @@ export function IntakeTalkModal({
                 <div
                   key={card.id}
                   className={[
-                    "flex flex-col gap-2.5 rounded-2xl px-4 py-4",
+                    "flex scroll-mt-2 flex-col gap-2.5 rounded-2xl px-4 py-4",
                     isActiveCard ? "min-h-[200px] bg-gray-50 ring-1 ring-blue-200" : "bg-gray-50",
                     cardState === "입력 필요" ? "ring-1 ring-orange-300" : "",
                   ].join(" ")}
@@ -2302,6 +2331,10 @@ export function IntakeTalkModal({
                       if (!line) return null;
                       if (contactRoleOnly && k !== rolePick) return null;
                       const row = steps[k];
+                      if (
+                        propertyCardMode && !contactNeedsRole && k !== currentKey &&
+                        !row?.display && !openedPropertyRows.includes(k)
+                      ) return null;
                       const isFlags = k === "flags";
                       const flagsCopy = flagsGuideCopy(
                         kind,
@@ -2382,7 +2415,7 @@ export function IntakeTalkModal({
                             }
                           }}
                           className={[
-                            "rounded-xl px-3 py-2",
+                            "scroll-mt-2 rounded-xl px-3 py-2",
                             isActive ? "bg-white ring-1 ring-blue-200" : "",
                           ].join(" ")}
                         >
@@ -2454,7 +2487,7 @@ export function IntakeTalkModal({
                       입력 필요 · 항목을 눌러 이어서 입력하세요.
                     </p>
                   ) : null}
-                  {isActiveCard ? (
+                  {isActiveCard && !propertyCardMode ? (
                     <div className="mt-1" data-testid="intake-talk-controls">
                       {controls}
                     </div>

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
+import { StickyActionBar } from "@/components/StickyActionBar";
 import { INTAKE_STACK_BUTTON_CLASS } from "@/components/IntakeSourceBar";
 import {
   revealNextStep,
@@ -12,6 +13,7 @@ import {
   stepFlowState,
   syncRevealedSteps,
   type ReviewRow,
+  type StepFlowState,
 } from "@/lib/registrationFlow";
 import { registrationSurfaceClass } from "@/lib/uiInvalid";
 import { ensureRegistrationStepHistory, isAnyModalOpen, regNav } from "@/lib/registrationHistory";
@@ -19,7 +21,8 @@ import { ensureRegistrationStepHistory, isAnyModalOpen, regNav } from "@/lib/reg
 export interface RegistrationStepDef {
   id: string;
   title: string;
-  render: () => ReactNode;
+  render: (fromReview?: boolean) => ReactNode;
+  state?: StepFlowState;
   /** 비워 두고 건너뛸 수 있는 질문(연락처·추가내용·건물 정보) */
   optional?: boolean;
   /**
@@ -45,7 +48,7 @@ interface RegistrationStepperProps {
    * `다음` 전에 현재 슬라이드를 검사한다. 막히면 안내 문구를 반환.
    * silent면 자동 진행 확인용이므로 `입력 필요` 표시를 켜지 않는다.
    */
-  validateStep: (stepId: string, silent?: boolean) => string | null;
+  validateStep: (stepId: string, silent?: boolean, fromReview?: boolean) => string | null;
   /** 현재 보이는 슬라이드가 바뀔 때(확인·시작 화면은 null) 호출한다. 오류 표시 정리용 */
   onStepChange?: (stepId: string | null) => void;
   /** 입력 방법 선택에서만 기존 헤더 뒤로가기를 보인다. */
@@ -57,7 +60,9 @@ interface RegistrationStepperProps {
   /** 뒤로가기로 모달을 닫아야 할 때 부모가 자기 모달(취소 확인 등)을 닫는다 */
   onDismissModals?: () => void;
   /** 슬라이드를 확인하고 넘어갈 때 호출 */
-  onStepConfirmed?: (stepId: string) => void;
+  onStepConfirmed?: (stepId: string, fromReview?: boolean) => void;
+  /** 신규 매물의 한 페이지 입력에서만 사용한다. */
+  fixedFlowActions?: boolean;
   onRegister: () => void;
   /** 입력 방법 선택 화면에서만 등록을 종료한다. */
   onCancelRequest: () => void;
@@ -96,6 +101,7 @@ export function RegistrationStepper({
   onBackToStart,
   onDismissModals,
   onStepConfirmed,
+  fixedFlowActions = false,
   onRegister,
   onCancelRequest,
   cancelRequestNonce = 0,
@@ -149,14 +155,14 @@ export function RegistrationStepper({
   useEffect(() => {
     const id = scrollToRef.current;
     if (!id || phase.kind !== "step" || phase.id !== id) return;
-    scrollToRef.current = null;
     const raf = requestAnimationFrame(() => {
+      scrollToRef.current = null;
       document
         .querySelector<HTMLElement>(`[data-flow-step="${id}"]`)
-        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        ?.scrollIntoView({ block: fixedFlowActions ? "start" : "nearest", behavior: "smooth" });
     });
     return () => cancelAnimationFrame(raf);
-  }, [phase, revealed]);
+  }, [fixedFlowActions, phase, revealed]);
 
   useEffect(() => {
     if (!jumpTo || jumpTo.nonce === lastJump.current) return;
@@ -320,25 +326,25 @@ export function RegistrationStepper({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cancelRequestNonce]);
 
+  const cancelModal = (
+    <RegistrationCancelModal
+      open={cancelOpen}
+      onKeep={() => setCancelOpen(false)}
+      onConfirm={returnToMethod}
+      returnToMethod
+    />
+  );
   const cancelButton = (
-    <>
-      <Button
-        variant="secondary"
-        fullWidth
-        className={cancelButtonClassName}
-        onClick={requestCancel}
-        disabled={saving}
-        data-testid="registration-cancel"
-      >
-        취소
-      </Button>
-      <RegistrationCancelModal
-        open={cancelOpen}
-        onKeep={() => setCancelOpen(false)}
-        onConfirm={returnToMethod}
-        returnToMethod
-      />
-    </>
+    <Button
+      variant="secondary"
+      fullWidth
+      className={cancelButtonClassName}
+      onClick={requestCancel}
+      disabled={saving}
+      data-testid="registration-cancel"
+    >
+      취소
+    </Button>
   );
 
   if (phase.kind === "method") {
@@ -395,12 +401,12 @@ export function RegistrationStepper({
     const counter = stepCounter(stepIds, phase.id);
     /** 확인 화면에서 한 행을 고칠 때: 기존처럼 검증이 막히면 안내하고 확인 화면으로 돌아간다. */
     const finishReviewEdit = () => {
-      const message = validateStep(step.id, false);
+      const message = validateStep(step.id, false, true);
       if (message) {
         setWarn(message);
         return;
       }
-      onStepConfirmed?.(step.id);
+      onStepConfirmed?.(step.id, true);
       setPhase({ kind: "review", scrollKey: phase.kind === "step" ? phase.rowKey : undefined });
     };
     /**
@@ -412,7 +418,7 @@ export function RegistrationStepper({
       const complete = validateStep(step.id, true) === null;
       if (mode === "auto") {
         if (!complete) return;
-        if (revealed.includes(steps[idx + 1]?.id ?? "")) return;
+        if (!fixedFlowActions && revealed.includes(steps[idx + 1]?.id ?? "")) return;
       } else if (mode === "next" && step.onNext?.()) {
         return;
       }
@@ -441,11 +447,21 @@ export function RegistrationStepper({
 
     if (!phase.fromReview) {
       const visible = steps.filter((s) => revealed.includes(s.id) || s.id === step.id);
+      const nextLabel = isLast ? "입력 내용 확인" : "다음";
+      const skipButton = step.optional ? (
+        <button
+          type="button"
+          className="mt-2 min-h-[44px] w-full text-[14px] font-bold text-gray-500"
+          onClick={() => flowNext("skip")}
+        >
+          건너뛰기
+        </button>
+      ) : null;
       return (
-        <div className="space-y-3" data-testid="registration-flow">
+        <div className={`space-y-3 ${fixedFlowActions ? "pb-28" : ""}`} data-testid="registration-flow">
           {visible.map((s) => {
             const current = s.id === step.id;
-            const state = stepFlowState(rows, s.id);
+            const state = s.state ?? stepFlowState(rows, s.id);
             const showState = left.includes(s.id);
             const sCounter = stepCounter(stepIds, s.id);
             return (
@@ -454,6 +470,7 @@ export function RegistrationStepper({
                 data-flow-step={s.id}
                 data-flow-state={showState ? state : undefined}
                 data-flow-current={current ? "true" : undefined}
+                className={fixedFlowActions ? "scroll-mt-3" : undefined}
                 onPointerDownCapture={() => {
                   if (!current) openFlowAt(s.id, step.id);
                 }}
@@ -473,7 +490,7 @@ export function RegistrationStepper({
                   ) : null}
                   <div className="pr-12">
                     <h2 className="text-[20px] font-extrabold text-gray-900">{s.title}</h2>
-                    {showState ? (
+                    {showState && (!fixedFlowActions || state !== "done") ? (
                       <p
                         className={`mt-0.5 text-[12px] font-bold ${
                           state === "done"
@@ -496,31 +513,48 @@ export function RegistrationStepper({
                   </div>
                   <div>{s.render()}</div>
                 </Card>
-                {current ? (
+                {current && !fixedFlowActions ? (
                   <div className="mt-3">
                     <div className="grid grid-cols-2 gap-2">
                       <Button variant="secondary" size="lg" onClick={goPrev} disabled={idx === 0}>
                         이전
                       </Button>
                       <Button size="lg" onClick={() => flowNext("next")}>
-                        {isLast ? "입력 내용 확인" : "다음"}
+                        {nextLabel}
                       </Button>
                     </div>
-                    {s.optional ? (
-                      <button
-                        type="button"
-                        className="mt-2 min-h-[44px] w-full text-[14px] font-bold text-gray-500"
-                        onClick={() => flowNext("skip")}
-                      >
-                        건너뛰기
-                      </button>
-                    ) : null}
+                    {skipButton}
                     <div className="mt-2">{cancelButton}</div>
                   </div>
                 ) : null}
               </div>
             );
           })}
+          {fixedFlowActions ? (
+            <StickyActionBar followKeyboard>
+              <div data-testid="registration-flow-actions">
+                {skipButton}
+                <div className="grid grid-cols-[1fr_1.75fr_1fr] gap-2">
+                  <Button variant="secondary" className="!px-1" onClick={goPrev} disabled={idx === 0}>
+                    이전
+                  </Button>
+                  <Button className="!px-1 whitespace-nowrap" onClick={() => flowNext("next")}>
+                    {nextLabel}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="!px-1"
+                    onClick={requestCancel}
+                    disabled={saving}
+                    data-testid="registration-cancel"
+                  >
+                    취소
+                  </Button>
+                </div>
+              </div>
+            </StickyActionBar>
+          ) : null}
+          {cancelModal}
           <RequiredFieldWarnModal
             open={warn !== null}
             message={warn ?? ""}
@@ -540,7 +574,7 @@ export function RegistrationStepper({
           <h2 className="pr-12 text-[20px] font-extrabold text-gray-900">
             {step.title}
           </h2>
-          <div key={step.id}>{step.render()}</div>
+          <div key={step.id}>{step.render(true)}</div>
         </Card>
         <div className="mt-3">
           <div className="grid grid-cols-2 gap-2">
@@ -673,6 +707,7 @@ export function RegistrationStepper({
           {registerLabel}
         </Button>
         <div className="mt-2">{cancelButton}</div>
+        {cancelModal}
       </div>
     </div>
   );

@@ -12,6 +12,9 @@ import {
   isBuildingType,
   isLandType,
   defaultRoomBathCounts,
+  isRoomCountFixed,
+  roomCountOptionsForType,
+  bathroomCountOptionsForType,
   needsRoomBathCounts,
   normalizeRoomType,
   pruneUnitCountsForKind,
@@ -148,6 +151,14 @@ export type PropertySlide =
   | "buildingInfo"
   | "memo";
 
+export type PropertyTypeQuestion =
+  | "roomType"
+  | "buildingKind"
+  | "roomCount"
+  | "bathroomCount"
+  | "usableArea"
+  | "landDetails";
+
 type PropertyGroup = "contact" | "type" | "deal" | "place" | "extra";
 
 const SLIDE_GROUP: Record<PropertySlide, PropertyGroup> = {
@@ -165,6 +176,8 @@ const SLIDE_GROUP: Record<PropertySlide, PropertyGroup> = {
 interface PropertyEditorProps {
   /** 지정하면 해당 입력 그룹만 렌더링 (기본: 전체 폼) */
   slide?: PropertySlide;
+  /** 신규 매물 순차 입력에서 유형과 관련된 질문 하나만 렌더링한다. */
+  typeQuestion?: PropertyTypeQuestion;
   /** 단일 선택이 확정되면 알린다 (슬라이드 자동 진행용) */
   onChoice?: (slide: PropertySlide) => void;
   index: number;
@@ -233,6 +246,7 @@ interface PropertyEditorProps {
 
 export function PropertyEditor({
   slide,
+  typeQuestion,
   onChoice,
   index,
   property,
@@ -434,6 +448,18 @@ export function PropertyEditor({
   const only = (id: PropertySlide) => !slide || slide === id;
   /** 신규 슬라이드 `조건` 장: 앞 질문을 마쳐야 아래에 다음 질문이 나타난다. */
   const visibleConds = slide === "conditions" ? visiblePropertyConditions(property) : [];
+  const visibleCondKeys = visibleConds.join("|");
+  const previousCondKeys = useRef(visibleCondKeys);
+  useEffect(() => {
+    const previous = previousCondKeys.current.split("|");
+    previousCondKeys.current = visibleCondKeys;
+    if (slide !== "conditions" || !previous.some(Boolean)) return;
+    const added = visibleCondKeys.split("|").find((key) => key && !previous.includes(key));
+    const field = added ? fieldRefs.current[added as PropertyFieldKey] : undefined;
+    if (!field?.closest('[data-flow-current="true"]')) return;
+    const frame = requestAnimationFrame(() => field.scrollIntoView({ block: "center", behavior: "smooth" }));
+    return () => cancelAnimationFrame(frame);
+  }, [slide, visibleCondKeys]);
   const cond = (id: ConditionId) =>
     !slide || (slide === "conditions" && visibleConds.includes(id));
   /** 기존 한 화면 폼의 그룹 구분선. 슬라이드에서는 구분선·위 여백을 쓰지 않는다. */
@@ -563,7 +589,9 @@ export function PropertyEditor({
     }
     if (needsRoomBathCounts(roomType)) {
       const defaults = defaultRoomBathCounts(roomType);
-      patch.roomCount = defaults.roomCount;
+      patch.roomCount = typeQuestion === "roomType" && !isRoomCountFixed(roomType)
+        ? undefined
+        : defaults.roomCount;
       // 신규 슬라이드 등록은 화장실 수를 사용자가 직접 고르게 한다.
       patch.bathroomCount = slide ? undefined : defaults.bathroomCount;
     } else {
@@ -574,6 +602,7 @@ export function PropertyEditor({
       patch.usableArea = undefined;
     }
     update(patch);
+    if (typeQuestion === "roomType") onChoice?.("type");
   };
 
   const teamShareFields = showTeamShare ? (
@@ -925,14 +954,15 @@ export function PropertyEditor({
                 const phoneKey = (r: ContactRole) =>
                   r === "tenant" ? "tenantPhone" : "landlordPhone";
                 const renderPhone = (r: ContactRole, placeholder: string) => (
+                  <div key={r} data-registration-phone={r}>
                   <PhoneInput
-                    key={r}
                     label={`${contactRoleLabel(r, sellerContactLabel)} 전화번호`}
                     value={formatPhoneInput(phones[r] ?? "")}
                     onChange={(v) => update({ [phoneKey(r)]: v })}
                     placeholder={placeholder}
                     invalid={isInvalid("contacts")}
                   />
+                  </div>
                 );
                 const roles: ContactRole[] = ["tenant", "landlord"];
                 return (
@@ -1027,6 +1057,8 @@ export function PropertyEditor({
 
       {slide === "type" && (
       <div className="space-y-3">
+        {(!typeQuestion || typeQuestion === "roomType") ? (
+        <div ref={setFieldRef("roomType")}>
         <InlineChoice
           label="매물 유형"
           value={normalizeRoomType(property.roomType) ?? property.roomType}
@@ -1035,8 +1067,11 @@ export function PropertyEditor({
           )}
           onChange={handleRoomTypeChange}
           invalid={isInvalid("roomType")}
+          keepOnReselect={Boolean(typeQuestion)}
         />
-        {isBuilding ? (
+        </div>
+        ) : null}
+        {isBuilding && (!typeQuestion || typeQuestion === "buildingKind") ? (
           <div ref={setFieldRef("buildingKind")}>
             <InlineChoice
               label="건물 종류"
@@ -1046,6 +1081,7 @@ export function PropertyEditor({
               }
               options={BUILDING_KINDS}
               columns={1}
+              keepOnReselect={Boolean(typeQuestion)}
               invalid={isInvalid("buildingKind")}
               onChange={(next) => {
                 update({
@@ -1057,7 +1093,7 @@ export function PropertyEditor({
             />
           </div>
         ) : null}
-        {isLand ? (
+        {isLand && (!typeQuestion || typeQuestion === "landDetails") ? (
           <div className="space-y-1.5">
             <LandCategoryPicker
               value={property.landCategory ?? ""}
@@ -1086,7 +1122,7 @@ export function PropertyEditor({
             />
           </div>
         ) : null}
-        {needsRoomBathCounts(property.roomType) ? (
+        {!typeQuestion && needsRoomBathCounts(property.roomType) ? (
           <div ref={setFieldRef("roomCount")}>
             <RoomBathCountGrids
               roomType={normalizeRoomType(property.roomType) ?? property.roomType}
@@ -1105,11 +1141,31 @@ export function PropertyEditor({
             ) : null}
           </div>
         ) : null}
+        {typeQuestion === "roomCount" || typeQuestion === "bathroomCount" ? (
+          <div ref={setFieldRef(typeQuestion)}>
+            {typeQuestion === "bathroomCount" && isRoomCountFixed(property.roomType) ? (
+              <p className="mb-2 text-[13px] font-semibold text-gray-600">방 수 2개</p>
+            ) : null}
+            <InlineChoice
+              label={typeQuestion === "roomCount" ? "방 수" : "화장실 수"}
+              value={property[typeQuestion] ? `${property[typeQuestion]}개` : undefined}
+              options={(typeQuestion === "roomCount" ? roomCountOptionsForType : bathroomCountOptionsForType)(
+                property.roomType
+              ).map((count) => `${count}개`)}
+              invalid={isInvalid(typeQuestion)}
+              keepOnReselect
+              onChange={(value) => {
+                update({ [typeQuestion]: parseInt(value, 10) });
+                onChoice?.("type");
+              }}
+            />
+          </div>
+        ) : null}
         {isUnitRoomType(
           normalizeRoomType(property.roomType) ?? property.roomType
         ) &&
-        (!needsRoomBathCounts(property.roomType) ||
-          (property.bathroomCount ?? 0) > 0) ? (
+        (typeQuestion === "usableArea" || (!typeQuestion &&
+          (!needsRoomBathCounts(property.roomType) || (property.bathroomCount ?? 0) > 0))) ? (
           <div ref={setFieldRef("usableArea")}>
             <LandAreaDualFields
               label="평형"
@@ -1426,10 +1482,12 @@ export function PropertyEditor({
         {!isLand && !isBuilding && (
           <>
           {only("address") && structuredAddress && showUnitFields && (
+          <div data-registration-unit-address>
           <PropertyUnitAddressField
             unit={(property as PropertyWithUnit).unitAddress}
             buildingName={property.buildingName}
             roomNo={property.roomNo}
+            alwaysTextKeyboard={slide === "address"}
             validationActive={validationActive}
             onChange={(unit) => {
               const composed = composeUnitAddress(unit);
@@ -1440,6 +1498,7 @@ export function PropertyEditor({
               } as PropertyWithUnit);
             }}
           />
+          </div>
           )}
           {only("address") && !structuredAddress && (
           <Input

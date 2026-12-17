@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { invalidHintClass, invalidLabelClass, idleChoiceClass } from "@/lib/uiInvalid";
 
 /** 모달 없이 선택지를 카드 안에 바로 펼치는 단일 선택 (신규 슬라이드 등록용) */
@@ -10,6 +11,7 @@ export function InlineChoice<T extends string>({
   onChange,
   columns = 3,
   invalid,
+  keepOnReselect = false,
 }: {
   label: string;
   value?: T | "";
@@ -17,7 +19,12 @@ export function InlineChoice<T extends string>({
   onChange: (value: T) => void;
   columns?: 1 | 2 | 3 | 4;
   invalid?: boolean;
+  keepOnReselect?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const selected = value && options.includes(value) ? value : undefined;
+  const collapsed = keepOnReselect && selected !== undefined && !expanded;
+  const shown = collapsed ? [selected] : options;
   const grid =
     columns === 1
       ? "grid-cols-1"
@@ -39,13 +46,21 @@ export function InlineChoice<T extends string>({
           <span className={`ml-1.5 text-xs ${invalidHintClass}`}>입력 필요</span>
         ) : null}
       </p>
-      <div className={`grid ${grid} gap-1.5`}>
-        {options.map((option) => (
+      <div className={`grid ${collapsed ? "grid-cols-1" : grid} gap-1.5`}>
+        {shown.map((option) => (
           <button
             key={option}
             type="button"
             aria-pressed={value === option}
-            onClick={() => onChange(option)}
+            aria-expanded={keepOnReselect && selected === option ? expanded : undefined}
+            onClick={() => {
+              if (keepOnReselect && selected === option) {
+                setExpanded((open) => !open);
+                return;
+              }
+              setExpanded(false);
+              onChange(option);
+            }}
             className={[
               "min-h-[44px] rounded-xl px-2 text-[14px] font-bold",
               "active:scale-95 transition-all duration-150",
