@@ -36,7 +36,12 @@ export function InlineChoice<T extends string>({
           ? "grid-cols-4"
           : "grid-cols-3";
   return (
-    <div className="space-y-1.5" role="group" aria-label={label}>
+    <div
+      className="space-y-1.5"
+      role="group"
+      aria-label={label}
+      data-expanded-choices={compactSelected && !collapsed ? "true" : undefined}
+    >
       <p
         className={[
           "text-[13px] font-semibold",

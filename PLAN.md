@@ -3355,6 +3355,15 @@ REG-FLOW 2 중간 검수 보완. 매물 연락처에서 첫 역할을 확정하�
 
 검수에서 이전 버전의 숫자 단독 평형 입력 실패를 재현했다. 수정본은 320px·390px의 모의 연속 음성에서 고객·매물 대화 흐름을 통과했다. 전체 단위 테스트 2,065건과 검수 범위는 [대화 음성 결과 검수](docs/WORK_REPORTS/2026-12-17-registration-speech-results.md)에 기록했다.
 
+### REG-FLOW 9 — 등록 선택지와 대화 질문 위치·예시
+
+- `src/components/CustomerFormFields.tsx`, `src/components/PropertyEditor.tsx`, `src/components/InlineChoice.tsx`, `src/components/RegistrationStepper.tsx`: 신규 직접 등록의 방·화장실 수 보기를 한 줄에 세 개씩 배치한다. 선택 중인 보기에는 카드 가로폭을 쓰고, 두 값이 확정되면 이전처럼 나란히 표시해 터치 영역과 질문 순서를 유지한다.
+- `src/components/IntakeTalkModal.tsx`, `src/components/ui/Modal.tsx`: 고객·매물 대화 입력 제목에 등록 종류를 표시한다. 현재 질문을 헤더와 하단 조작부 사이의 스크롤 영역 중앙에 배치한다. 직접 입력의 스크롤과 음성 인식·저장 규칙은 이전과 같다.
+- `src/lib/intakeSteps.ts`, `src/lib/propertyTalkCards.ts`, `src/lib/intakeSteps.test.ts`: 거래 예시는 매매·전세·월세를 모두, 매물 유형은 아파트·2룸·3룸·원룸 등을 안내한다. 방·화장실과 평형, 금액, 연락처 등은 각 질문에 해당하는 예시만 표시한다.
+- `e2e/customer-talk-cards.spec.ts`와 모의 브라우저 검수에서 320px·390px의 선택지 세 열과 확정값 배치, 대화 제목, 첫 질문과 후속 질문의 가운데 위치, 자동·수동 이동, 예시와 확정값 표시를 확인한다.
+
+관련 단위 테스트 330건과 수정 파일 lint를 통과했다. 320px·390px Chromium에서 고객·매물의 아파트와 투룸 선택 화면, 대화의 거래·유형·방/화장실·평형 예시, 이전·다음 이동 시 본문 중앙 정렬을 확인했다.
+
 # APP-FRESH — 자동 최신 버전 적용과 확인한 매칭의 재표시 방지
 
 앱·웹 첫 진입과 복귀에 서버 버전을 확인한다. 구버전이면 현재 URL에서 최신 문서로 자동 전환한다. 매칭은 기기와 무관하게 같은 계정의 서버 확인 기록을 기준으로 표시한다.

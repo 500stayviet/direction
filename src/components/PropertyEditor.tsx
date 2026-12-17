@@ -1167,7 +1167,7 @@ export function PropertyEditor({
         {countQuestion ? (
           <div
             ref={setFieldRef(countQuestion)}
-            className={showFixedCount ? "grid grid-cols-2 items-start gap-2" : undefined}
+            className={showFixedCount ? "grid grid-cols-2 items-start gap-2 [&>[data-expanded-choices]]:col-span-full" : undefined}
           >
             {showFixedCount ? <FixedRoomCount count={fixedRoomCount} /> : null}
             <InlineChoice
@@ -1177,7 +1177,6 @@ export function PropertyEditor({
                 property.roomType
               ).map((count) => `${count}개`)}
               invalid={isInvalid(countQuestion)}
-              columns={2}
               keepOnReselect
               compactSelected
               onChange={(value) => {

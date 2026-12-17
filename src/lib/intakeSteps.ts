@@ -35,8 +35,8 @@ import {
   needsJeonseInsurance,
 } from "@/lib/format";
 import {
-  PROPERTY_ROOM_TYPE_EXAMPLE,
   PROPERTY_DEAL_TYPE_EXAMPLE,
+  isRoomCountFixed,
   isUnitRoomType,
   needsRoomBathCounts,
   propertySkipsElevatorSelection,
@@ -136,13 +136,13 @@ export type IntakeStepLine = {
   example?: string;
 };
 
-const ROOM_TYPE_EXAMPLE = PROPERTY_ROOM_TYPE_EXAMPLE;
+const ROOM_TYPE_EXAMPLE = "아파트, 2룸, 3룸, 원룸, 오피스텔, 상가 등";
 const DEAL_TYPE_EXAMPLE = PROPERTY_DEAL_TYPE_EXAMPLE;
 
 const ROOM_BATH_LINE: IntakeStepLine = {
   key: "roomBath",
   name: "방 수 · 화장실 수",
-  example: "방 3개 · 화장실 1개 · 방3화1",
+  example: "방 3개, 화장실 1개",
 };
 
 const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
@@ -151,7 +151,7 @@ const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
   { key: "dealType", name: "거래종류", example: DEAL_TYPE_EXAMPLE },
   { key: "roomType", name: "매물유형", example: ROOM_TYPE_EXAMPLE },
   { key: "money", name: "거래가액", example: "보증금 1억 · 월세 50 · 매매가 3억 5천" },
-  { key: "location", name: "선호지역", example: "강동구 oo동" },
+  { key: "location", name: "선호지역", example: "강동구 성내동" },
   {
     key: "dates",
     name: "입주희망일",
@@ -369,7 +369,9 @@ export function talkGuideSteps(
       lines.push(line);
     }
     if (line.key === "roomType") {
-      if (talkNeedsRoomBathStep(roomType)) lines.push(ROOM_BATH_LINE);
+      if (talkNeedsRoomBathStep(roomType)) {
+        lines.push(isRoomCountFixed(roomType) ? { ...ROOM_BATH_LINE, example: "화장실 1개" } : ROOM_BATH_LINE);
+      }
       if (roomType === "건물") lines.push(BUILDING_KIND_LINE);
       if (roomType === "토지") {
         lines.push(LAND_CATEGORY_LINE);

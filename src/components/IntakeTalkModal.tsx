@@ -367,7 +367,8 @@ export function IntakeTalkModal({
   /** 신규 고객 대화 입력: 직접 입력 슬라이드와 같은 카드(최대 7장) 단위로 진행한다 */
   const cardMode = waitForNext;
   const propertyCardMode = cardMode && kind === "property";
-  const propertyCardsRef = useRef<HTMLDivElement>(null);
+  const talkCardsRef = useRef<HTMLDivElement>(null);
+  const talkBodyRef = useRef<HTMLDivElement>(null);
   const [openedPropertyRows, setOpenedPropertyRows] = useState<IntakeStepKey[]>([]);
   /** 연락처 카드에서 사용자가 직접 고른(눌러 선택한) 칸 — 이 칸에만 역할 없는 번호를 받는다 */
   const rolelessForRef = useRef<IntakeStepKey | undefined>(undefined);
@@ -1770,17 +1771,40 @@ export function IntakeTalkModal({
     if (key) openCard(talkCardOfKey(kind, key));
   }, [activeIndex, cardMode, guideKeys, kind, open, openCard]);
 
-  // 새 질문이 열리거나 위치가 바뀌면 현재 질문과 조작부가 가려지지 않을 만큼만 스크롤한다.
+  // 현재 질문을 모달 제목과 조작부 사이의 본문 가운데에 맞춘다.
   useEffect(() => {
     if (!cardMode || !open) return;
-    // 고객·매물 공통: 활성 카드 또는 그 안의 활성 행을 본문 위쪽에 맞춘다(조작부는 하단 고정).
-    const id = requestAnimationFrame(() => {
-      const card = propertyCardsRef.current?.querySelector('[data-active="true"]');
-      const row = card?.querySelector('[aria-current="step"]');
-      const target = row?.previousElementSibling ? row : card;
-      target?.scrollIntoView?.({ block: "start" });
-    });
-    return () => cancelAnimationFrame(id);
+    const cards = talkCardsRef.current;
+    const body = talkBodyRef.current;
+    if (!cards || !body) return;
+    let frame = 0;
+    const centerQuestion = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const card = cards.querySelector('[data-active="true"]');
+        const question = card?.querySelector('[aria-current="step"]') ?? card;
+        if (!question || !body.clientHeight) return;
+        const rect = question.getBoundingClientRect();
+        const previousPaddingTop = parseFloat(cards.style.paddingTop) || 0;
+        const previousPaddingBottom = parseFloat(cards.style.paddingBottom) || 0;
+        const questionTop = rect.top - body.getBoundingClientRect().top + body.scrollTop - previousPaddingTop;
+        const contentHeight = cards.getBoundingClientRect().height - previousPaddingTop - previousPaddingBottom;
+        const centerOffset = Math.max(0, (body.clientHeight - rect.height) / 2);
+        // 목록 처음과 끝에서도 가운데까지 움직일 수 있는 여백만 추가한다.
+        const paddingTop = Math.max(0, Math.ceil(centerOffset - questionTop));
+        const paddingBottom = Math.max(0, Math.ceil(questionTop + rect.height + centerOffset - contentHeight));
+        cards.style.paddingTop = `${paddingTop}px`;
+        cards.style.paddingBottom = `${paddingBottom}px`;
+        body.scrollTo({ top: questionTop + paddingTop - centerOffset, behavior: "instant" });
+      });
+    };
+    const observer = new ResizeObserver(centerQuestion);
+    observer.observe(body);
+    centerQuestion();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [activeIndex, cardMode, guideKeys, open, openedCards.length, rolePick]);
 
   const allComplete = allGuideStepsComplete(kind, steps, cardMode ? TALK_CARD_GUIDE_OPTS : undefined);
@@ -2283,7 +2307,8 @@ export function IntakeTalkModal({
       <Modal
         open={open}
         onClose={onClose}
-        title="대화로 입력"
+        title={cardMode ? `${kind === "customer" ? "고객" : "매물"} - 대화로 입력` : "대화로 입력"}
+        bodyRef={cardMode ? talkBodyRef : undefined}
         description={
           <>
             {waitForNext ? (
@@ -2334,7 +2359,7 @@ export function IntakeTalkModal({
                 (c) => openedCards.includes(c.id) || c.id === activeCard.id
               );
               return (
-                <div ref={propertyCardsRef} className="flex flex-col gap-2.5" data-testid="intake-talk-cards">
+                <div ref={talkCardsRef} className="flex shrink-0 flex-col gap-2.5" data-testid="intake-talk-cards">
                 {shownCards.map((card) => {
                   const isActiveCard = card.id === activeCard.id;
                   const cardIndex = talkCards.indexOf(card);
@@ -2445,19 +2470,13 @@ export function IntakeTalkModal({
                       const isActive = k === currentKey;
                       const propertyExample =
                         kind === "property"
-                          ? propertyTalkExample(k, cardDeal, cardRoom)
+                          ? propertyTalkExample(k, cardDeal)
                           : undefined;
                       const example =
                         propertyExample ??
                         (k === "money"
                           ? moneyStepExample(cardDeal)
-                          : k === "dealType"
-                            ? cardDeal
-                              ? dealTypeStepExample(cardDeal)
-                              : line.example
-                            : isFlags
-                              ? flagsCopy.example
-                              : line.example);
+                          : isFlags ? flagsCopy.example : line.example);
                       const saved = isFlags
                         ? formatFlagsValueLine(
                             row?.partial ?? {},

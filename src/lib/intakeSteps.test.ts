@@ -1636,10 +1636,6 @@ describe("intakeSteps", () => {
     assert.equal(loneWord.partial.roomCount, 2);
     assert.equal(loneWord.partial.bathroomCount, 1);
     assert.equal(
-      talkGuideSteps("property").find((l) => l.key === "roomType")?.example,
-      "아파트, 오피스텔, 원룸, 사무실, 건물 등"
-    );
-    assert.equal(
       talkGuideSteps("property", "아파트", "매매").some((l) => l.key === "elevator"),
       false
     );
@@ -2518,8 +2514,8 @@ describe("PRG1 신규 매물 대화 카드", () => {
   });
 
   it("짧은 질문별 예시를 쓴다", () => {
-    assert.equal(propertyTalkExample("dealType"), "전세");
-    assert.equal(propertyTalkExample("roomType"), "투룸 · 화장실 한 개 · 18평");
+    assert.equal(propertyTalkExample("dealType", "전세"), undefined);
+    assert.equal(propertyTalkExample("roomType"), undefined);
     assert.equal(propertyTalkExample("money", "월세"), "보증금 3000 · 월세 50");
     assert.equal(propertyTalkExample("location"), "강동구 성내동 111-1");
     assert.equal(propertyTalkExample("restAddress"), "101동 1203호");
@@ -2530,6 +2526,19 @@ describe("PRG1 신규 매물 대화 카드", () => {
     assert.equal(propertyTalkExample("elevator"), "엘리베이터 유 또는 무");
     assert.equal(propertyTalkExample("options"), "에어컨, 세탁기 또는 옵션 없음");
     assert.equal(propertyTalkExample("notes"), undefined);
+  });
+
+  it("고객·매물 대화에서 거래, 유형, 방·화장실, 평형의 예시를 각각 안내한다", () => {
+    for (const kind of ["customer", "property"] as const) {
+      const lines = talkGuideSteps(kind, "아파트", "전세");
+      const example = (key: string) => lines.find((line) => line.key === key)?.example;
+      assert.equal(example("dealType"), "매매, 전세, 월세");
+      assert.match(example("roomType") ?? "", /아파트, 2룸, 3룸, 원룸/);
+      assert.equal(example("roomBath"), "방 3개, 화장실 1개");
+      assert.equal(example("usableArea"), "25 또는 25평");
+      if (kind === "customer") assert.equal(example("location"), "강동구 성내동");
+      assert.equal(talkGuideSteps(kind, "투룸", "전세").find((line) => line.key === "roomBath")?.example, "화장실 1개");
+    }
   });
 
   it("유형·거래가 바뀌어 질문이 사라져도 같은 카드의 첫 질문에 머문다", () => {

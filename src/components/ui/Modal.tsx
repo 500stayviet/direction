@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode, type PointerEvent, type Ref } from "react";
 import { shouldDismissScheduleSheet } from "@/lib/scheduleNavigation";
 import { registerScheduleBackDismiss,openModals } from "@/lib/registrationHistory";
 
@@ -20,6 +20,8 @@ interface ModalProps {
   showClose?: boolean;
   /** 타이틀 행 우측 액션 (작은 버튼 등) */
   headerRight?: React.ReactNode;
+  /** 모달 본문만 직접 스크롤하는 화면에서 사용한다. */
+  bodyRef?: Ref<HTMLDivElement>;
   /** 본문과 겹치지 않게 하단에 고정 */
   footer?: ReactNode;
   /** 오버레이 z-index (기본 z-50) */
@@ -75,6 +77,7 @@ export function Modal({
   className = "",
   showClose = false,
   headerRight,
+  bodyRef,
   footer,
   overlayClassName = "z-50",
   cover,
@@ -238,6 +241,7 @@ export function Modal({
           </p>
         )}
         <div
+          ref={bodyRef}
           className={[
             title || description ? (dense ? "mt-3" : "mt-5") : "",
             footer || dragEnabled

@@ -611,7 +611,10 @@ export function RegistrationStepper({
                         data-flow-step={c.id}
                         data-flow-child={s.id}
                         data-flow-current={childCurrent ? "true" : undefined}
-                        className={pairedChoices && !c.compactChoice ? "col-span-full scroll-mt-3" : "scroll-mt-3"}
+                        className={[
+                          "min-w-0 scroll-mt-3",
+                          pairedChoices && (c.compactChoice ? "has-[[data-expanded-choices]]:col-span-full" : "col-span-full"),
+                        ].filter(Boolean).join(" ")}
                         onPointerDownCapture={() => {
                           if (!childCurrent) openFlowAt(c.id, step.id);
                         }}

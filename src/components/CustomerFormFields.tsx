@@ -146,7 +146,7 @@ function CustomerTypeInline({
     const value = isRoom ? draft.roomCount : draft.bathroomCount;
     const fixed = !isRoom && isRoomCountFixed(roomType);
     return (
-      <div className={fixed ? "grid grid-cols-2 items-start gap-2" : undefined}>
+      <div className={fixed ? "grid grid-cols-2 items-start gap-2 [&>[data-expanded-choices]]:col-span-full" : undefined}>
         {fixed ? <FixedRoomCount count={2} /> : null}
         <InlineChoice
           label={isRoom ? "방 수" : "화장실 수"}
@@ -155,7 +155,6 @@ function CustomerTypeInline({
             (count) => `${count}개`
           )}
           invalid={isInvalid(typeQuestion)}
-          columns={2}
           keepOnReselect
           compactSelected
           onChange={(next) =>

@@ -188,8 +188,7 @@ export function propertyTalkFirstBlockedCard(
 /** 신규 매물 카드의 짧은 예시. 없으면 기존 가이드 예시를 쓴다. */
 export function propertyTalkExample(
   key: IntakeStepKey,
-  deal?: IntakeParseResult["dealType"],
-  roomType?: string | null
+  deal?: IntakeParseResult["dealType"]
 ): string | undefined {
   switch (key) {
     case "tenantPhone":
@@ -206,10 +205,6 @@ export function propertyTalkExample(
       return "엘리베이터 유 또는 무";
     case "options":
       return "에어컨, 세탁기 또는 옵션 없음";
-    case "dealType":
-      return deal ?? "전세";
-    case "roomType":
-      return roomType ? undefined : "투룸 · 화장실 한 개 · 18평";
     case "money":
       return deal === "월세" || !deal ? "보증금 3000 · 월세 50" : moneyStepExample(deal);
     case "location":

@@ -65,11 +65,19 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     const prev = page.getByTestId("intake-talk-prev");
     const card = (id: string) => page.getByTestId(`intake-talk-card-${id}`);
     const row = (key: string) => page.getByTestId(`intake-talk-row-${key}`);
+    await expect(page.getByRole("heading", { name: "고객 - 대화로 입력" })).toBeVisible();
 
     // 권한이 허용돼도 자동으로 듣지 않는다 — 처음에는 거래종류 질문만 보인다
     await expect(card("deal")).toBeVisible();
     await expect(card("contact")).toHaveCount(0);
     await expect(row("dealType")).toContainText("매매, 전세, 월세");
+    await expect.poll(() => row("dealType").evaluate((question) => {
+      const body = question.closest('[data-testid="intake-talk-cards"]')?.parentElement;
+      if (!body) return Infinity;
+      const content = body.getBoundingClientRect();
+      const current = question.getBoundingClientRect();
+      return Math.abs(current.top + current.height / 2 - content.top - content.height / 2);
+    })).toBeLessThan(4);
     await expect(page.getByTestId("intake-talk-controls")).toBeVisible();
     await expect(page.getByText(/값이 완성되면 자동으로 다음 질문을 듣습니다/)).toBeVisible();
     await page.waitForTimeout(800);
