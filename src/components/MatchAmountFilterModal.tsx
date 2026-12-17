@@ -3,106 +3,73 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { formatManReadable } from "@/lib/format";
 import {
-  isBoundActive,
-  parseAmountBound,
-  sameBound,
-  wideningNotices,
-  type AmountBound,
+  AMOUNT_STAGES,
+  AMOUNT_STAGE_LABELS,
+  filterForStage,
+  stageOfFilter,
+  stageRangeParts,
+  type AmountRange,
+  type AmountStage,
   type MatchAmountFilter,
   type MatchFilterKind,
+  type StageFilterBasis,
+  type StageFilterField,
 } from "@/lib/matchAmountFilter";
-import type {
-  ManualFilterBasis,
-  ManualFilterField,
-} from "@/lib/matchCustomerProperty";
 
-type Texts = { depMin: string; depMax: string; rentMin: string; rentMax: string };
+/** 기준금액과 조정금액은 같은 크기로 보이게 하고, 좁은 화면에서는 줄여서 한 줄을 지킨다. */
+const VALUE_STYLE = { fontSize: "clamp(15px, 5.1cqw, 19px)" } as const;
+const GRID = "grid grid-cols-[3.6rem_minmax(0,1fr)_minmax(0,1fr)]";
 
-const txt = (n: number | undefined) => (n === undefined ? "" : String(n));
-
-function fieldTexts(bound: AmountBound | null | undefined) {
-  return [txt(bound?.min), txt(bound?.max)] as const;
-}
-
-function defaultTexts(basis: ManualFilterBasis): Texts {
-  const [depMin, depMax] = fieldTexts(basis.deposit.prefill);
-  const [rentMin, rentMax] = fieldTexts(basis.monthlyRent?.prefill);
-  return { depMin, depMax, rentMin, rentMax };
-}
-
-/** 마지막 적용값을 채우되, 조정하지 않은 항목은 기본값을 채운다. */
-function initialTexts(
-  basis: ManualFilterBasis,
-  saved: MatchAmountFilter | null
-): Texts {
-  const base = defaultTexts(basis);
-  if (!saved) return base;
-  const [depMin, depMax] = saved.deposit ? fieldTexts(saved.deposit) : [base.depMin, base.depMax];
-  const [rentMin, rentMax] = saved.monthlyRent
-    ? fieldTexts(saved.monthlyRent)
-    : [base.rentMin, base.rentMax];
-  return { depMin, depMax, rentMin, rentMax };
-}
-
-type FieldResult = { error?: string; bound?: AmountBound };
-
-/** 입력값 → 저장할 경계. 비었거나 기본값과 같으면 조정하지 않은 항목(undefined) */
-function resolveField(
-  minText: string,
-  maxText: string,
-  field: ManualFilterField
-): FieldResult {
-  const parsed = parseAmountBound(minText, maxText);
-  if (!parsed.ok) return { error: parsed.message };
-  if (!isBoundActive(parsed.bound)) return {};
-  if (field.prefill && sameBound(parsed.bound, field.prefill)) return {};
-  return { bound: parsed.bound };
-}
-
-function MoneyRow({
-  label,
-  minValue,
-  maxValue,
-  onMin,
-  onMax,
-}: {
-  label: string;
-  minValue: string;
-  maxValue: string;
-  onMin: (v: string) => void;
-  onMax: (v: string) => void;
-}) {
-  const input =
-    "min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-right text-[15px] text-gray-900 outline-none focus:border-[#3182F6]";
+/** 한 줄에 안 들어가면 "~" 뒤에서만 줄을 나눈다(숫자·단위 중간에서는 나누지 않는다). */
+function RangeText({ range }: { range: AmountRange }) {
+  const { from, to } = stageRangeParts(range);
+  if (to === null) return <>{from}</>;
   return (
-    <div className="space-y-1.5">
-      <p className="text-sm font-semibold text-gray-800">{label}</p>
-      <div className="flex items-center gap-2">
-        <input
-          type="text"
-          inputMode="numeric"
-          aria-label={`${label} 최소`}
-          placeholder="최소"
-          value={minValue}
-          onChange={(e) => onMin(e.target.value)}
-          className={input}
-        />
-        <span className="shrink-0 text-gray-400">~</span>
-        <input
-          type="text"
-          inputMode="numeric"
-          aria-label={`${label} 최대`}
-          placeholder="최대"
-          value={maxValue}
-          onChange={(e) => onMax(e.target.value)}
-          className={input}
-        />
-        <span className="shrink-0 text-sm text-gray-500">만원</span>
-      </div>
+    <>
+      <span className="inline-block whitespace-nowrap">{from}</span>
+      <wbr />
+      <span className="inline-block whitespace-nowrap">{to}</span>
+    </>
+  );
+}
+
+function AmountRow({
+  id,
+  label,
+  field,
+  stage,
+}: {
+  id: string;
+  label: string;
+  field: StageFilterField;
+  stage: AmountStage;
+}) {
+  const value = "py-3 px-1 text-right font-extrabold leading-[1.3] tracking-[-0.04em]";
+  return (
+    <div data-testid={`amount-row-${id}`} className={`${GRID} items-center rounded-xl bg-[#f6f7f9]`}>
+      <span className="whitespace-nowrap py-3 pl-2.5 text-[15px] font-extrabold text-gray-800">
+        {label}
+      </span>
+      <span data-testid={`amount-base-${id}`} className={`${value} text-gray-600`} style={VALUE_STYLE}>
+        <RangeText range={field.wish} />
+      </span>
+      <span
+        data-testid={`amount-range-${id}`}
+        className={`${value} pr-2 text-[#1b64da]`}
+        style={VALUE_STYLE}
+      >
+        <RangeText range={field.stages[stage]} />
+      </span>
     </div>
   );
+}
+
+function stageNote(detail: MatchFilterKind, isRent: boolean): string {
+  if (detail === "property") return "희망 금액 차이가 더 큰 고객도 함께 보여요.";
+  return isRent
+    ? "보증금이 낮은 매물은 월세가 높거나 상태가 다를 수 있어요."
+    : "금액이 낮은 매물은 상태가 다를 수 있어요.";
 }
 
 function ModalBody({
@@ -115,51 +82,18 @@ function ModalBody({
 }: {
   detail: MatchFilterKind;
   dealType: string;
-  basis: ManualFilterBasis;
+  basis: StageFilterBasis;
   saved: MatchAmountFilter | null;
   onApply: (filter: MatchAmountFilter | null) => void;
   onClose: () => void;
 }) {
-  const [texts, setTexts] = useState<Texts>(() => initialTexts(basis, saved));
-  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
-
-  const isRent = dealType === "월세" && basis.monthlyRent !== null;
+  const [stage, setStage] = useState<AmountStage>(() => stageOfFilter(basis, saved));
   const depositLabel = dealType === "매매" ? "매매가" : "보증금";
-
-  const dep = resolveField(texts.depMin, texts.depMax, basis.deposit);
-  const rent = isRent
-    ? resolveField(texts.rentMin, texts.rentMax, basis.monthlyRent!)
-    : ({} as FieldResult);
-  const error = dep.error ?? rent.error ?? null;
-
-  const notices = error
-    ? []
-    : [
-        ...wideningNotices(dep.bound, basis.deposit.baseline).map((n) => ({
-          label: depositLabel,
-          ...n,
-        })),
-        ...(isRent
-          ? wideningNotices(rent.bound, basis.monthlyRent!.baseline).map((n) => ({
-              label: "월세",
-              ...n,
-            }))
-          : []),
-      ];
-
-  // 금액이 바뀌면 확인 상태가 풀리도록 입력 전체를 확인 키로 쓴다.
-  const inputKey = JSON.stringify(texts);
-  const confirmed = confirmedKey === inputKey;
-  const needsConfirm = notices.length > 0 && !confirmed;
-
-  const set = (patch: Partial<Texts>) => setTexts((t) => ({ ...t, ...patch }));
+  const hasRows = !!basis.deposit || !!basis.monthlyRent;
 
   const apply = () => {
-    if (error || needsConfirm) return;
-    const filter: MatchAmountFilter = {};
-    if (dep.bound) filter.deposit = dep.bound;
-    if (rent.bound) filter.monthlyRent = rent.bound;
-    onApply(isBoundActive(filter.deposit) || isBoundActive(filter.monthlyRent) ? filter : null);
+    if (!hasRows) return;
+    onApply(filterForStage(basis, stage));
     onClose();
   };
 
@@ -167,74 +101,75 @@ function ModalBody({
     <Modal
       open
       title="금액 조정"
-      description={
-        detail === "customer"
-          ? "이 금액에 맞는 매물을 찾아요."
-          : "이 금액으로 맞는 고객을 찾아요."
-      }
       onClose={onClose}
       showClose={false}
       footer={
-        <div className="flex flex-col gap-2">
-          <Button type="button" fullWidth size="lg" disabled={!!error || needsConfirm} onClick={apply}>
-            이 범위로 다시 찾기
-          </Button>
-          <Button type="button" variant="secondary" fullWidth size="lg" onClick={onClose}>
+        <div className="flex gap-2">
+          <Button type="button" variant="secondary" size="lg" className="flex-1 px-3" onClick={onClose}>
             닫기
+          </Button>
+          <Button
+            type="button"
+            size="lg"
+            className="flex-[2.2] px-3"
+            disabled={!hasRows}
+            onClick={apply}
+          >
+            이 범위로 다시 찾기
           </Button>
         </div>
       }
     >
-      <div className="space-y-4 pb-2">
-        <MoneyRow
-          label={depositLabel}
-          minValue={texts.depMin}
-          maxValue={texts.depMax}
-          onMin={(v) => set({ depMin: v })}
-          onMax={(v) => set({ depMax: v })}
-        />
-        {isRent ? (
-          <MoneyRow
-            label="월세"
-            minValue={texts.rentMin}
-            maxValue={texts.rentMax}
-            onMin={(v) => set({ rentMin: v })}
-            onMax={(v) => set({ rentMax: v })}
-          />
-        ) : null}
-
-        <button
-          type="button"
-          onClick={() => {
-            setTexts(defaultTexts(basis));
-            setConfirmedKey(null);
-          }}
-          className="text-sm font-semibold text-[#3182F6]"
+      <div className="pb-2">
+        <div
+          role="radiogroup"
+          aria-label="조회 범위 단계"
+          className="mb-3 mt-1 flex gap-0.5 rounded-[10px] bg-gray-100 p-[3px]"
         >
-          기본 금액으로 초기화
-        </button>
-
-        {error ? <p className="text-sm text-red-500">{error}</p> : null}
-
-        {notices.length > 0 ? (
-          <div className="space-y-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
-            {notices.map((n) => (
-              <p key={`${n.label}-${n.side}`}>
-                {n.label} {n.side === "min" ? "최소" : "최대"}가 기본{" "}
-                {detail === "customer" ? "조회" : "등록 금액 기준"} 범위(
-                {formatManReadable(n.baseline)})보다 {formatManReadable(n.diff)}{" "}
-                {n.side === "min" ? "낮아요" : "높아요"}.
-              </p>
-            ))}
-            <Button
+          {AMOUNT_STAGES.map((s) => (
+            <button
+              key={s}
               type="button"
-              variant={confirmed ? "primary" : "outline"}
-              fullWidth
-              onClick={() => setConfirmedKey(inputKey)}
+              role="radio"
+              aria-checked={s === stage}
+              data-testid={`amount-stage-${s}`}
+              onClick={() => setStage(s)}
+              className={[
+                "h-8 flex-1 whitespace-nowrap rounded-[7px] px-2 text-[13px] transition-colors",
+                s === stage
+                  ? "bg-white font-extrabold text-[#3182F6] shadow-sm"
+                  : "font-semibold text-gray-400",
+              ].join(" ")}
             >
-              {confirmed ? "확인했어요" : "입력한 금액으로 조회할게요"}
-            </Button>
+              {AMOUNT_STAGE_LABELS[s]}
+            </button>
+          ))}
+        </div>
+
+        {hasRows ? (
+          <div className="flex flex-col gap-1.5" style={{ containerType: "inline-size" }}>
+            <div className={`${GRID} -mb-0.5 text-[13px] font-bold`}>
+              <span />
+              <span className="px-1 text-right text-gray-500">기준금액</span>
+              <span className="px-1 pr-2 text-right text-[#1b64da]">조정금액</span>
+            </div>
+            {basis.deposit ? (
+              <AmountRow id="deposit" label={depositLabel} field={basis.deposit} stage={stage} />
+            ) : null}
+            {basis.monthlyRent ? (
+              <AmountRow id="rent" label="월세" field={basis.monthlyRent} stage={stage} />
+            ) : null}
           </div>
+        ) : (
+          <p className="rounded-xl bg-[#f6f7f9] px-3 py-4 text-sm text-gray-500">
+            기준이 되는 금액이 없어 조회 범위를 바꿀 수 없어요.
+          </p>
+        )}
+
+        {stage > 1 && hasRows ? (
+          <p className="mt-2.5 rounded-[9px] bg-amber-50 px-2.5 py-1.5 text-[11.5px] leading-[1.45] text-amber-900">
+            {stageNote(detail, !!basis.monthlyRent)}
+          </p>
         ) : null}
       </div>
     </Modal>
@@ -245,12 +180,12 @@ export function MatchAmountFilterModal(props: {
   open: boolean;
   detail: MatchFilterKind;
   dealType: string;
-  basis: ManualFilterBasis;
+  basis: StageFilterBasis;
   saved: MatchAmountFilter | null;
   onApply: (filter: MatchAmountFilter | null) => void;
   onClose: () => void;
 }) {
-  // 열 때마다 새로 마운트해 닫기(미적용 입력)가 버려지고 마지막 적용값으로 시작한다.
+  // 열 때마다 새로 마운트해 닫기(미적용 선택)가 버려지고 마지막 적용 단계로 시작한다.
   if (!props.open) return null;
   return <ModalBody {...props} />;
 }

@@ -8,41 +8,91 @@ export type AmountKind = "price" | "rent";
 
 export type AmountRange = { min: number; max: number };
 
-/** 반올림 단위 (1,000만 원) */
-export const PRICE_ROUND_UNIT = 1000;
-
-/** 거래별 비율(%) — 정수로 계산해 부동소수 오차를 피한다. */
-const RATIO_PCT: Record<AmountKind, { low: number; high: number }> = {
-  price: { low: 80, high: 120 },
-  rent: { low: 80, high: 140 },
+/** 금액 조정 단계: 1=기본(자동 매칭과 같음), 2=넓게, 3=가장 넓게 */
+export type AmountStage = 1 | 2 | 3;
+export const AMOUNT_STAGES: readonly AmountStage[] = [1, 2, 3];
+export const AMOUNT_STAGE_LABELS: Record<AmountStage, string> = {
+  1: "기본",
+  2: "넓게",
+  3: "가장 넓게",
 };
 
-function roundToUnit(value: number): number {
-  return Math.floor(value / PRICE_ROUND_UNIT + 0.5) * PRICE_ROUND_UNIT;
+/** 보증금·매매가 반올림 단위: 기준 금액 1억 이하는 100만 원, 1억 초과는 1,000만 원 */
+export const PRICE_SMALL_UNIT = 100;
+export const PRICE_LARGE_UNIT = 1000;
+export const PRICE_UNIT_LIMIT = 10000;
+
+/** 단계·거래별 비율(%) — 정수로 계산해 부동소수 오차를 피한다. */
+const RATIO_PCT: Record<AmountKind, Record<AmountStage, { low: number; high: number }>> = {
+  price: {
+    1: { low: 80, high: 120 },
+    2: { low: 70, high: 130 },
+    3: { low: 60, high: 140 },
+  },
+  rent: {
+    1: { low: 95, high: 114 },
+    2: { low: 90, high: 117 },
+    3: { low: 85, high: 120 },
+  },
+};
+
+function priceUnit(base: number): number {
+  return base <= PRICE_UNIT_LIMIT ? PRICE_SMALL_UNIT : PRICE_LARGE_UNIT;
 }
 
 /**
- * 희망 금액(또는 희망 범위 min~max)에서 자동 조회 범위를 계산한다. 경계는 포함.
- * - price: 80~120%, 양쪽 경계를 각각 1,000만 원 단위로 반올림.
- *   반올림 범위가 희망 범위 전체를 포함하지 못하거나 양쪽 경계가 같아지면 반올림 전 경계를 쓴다.
- * - rent: 80~140%, 반올림 없음.
+ * 희망 금액(또는 희망 범위 min~max)에서 조회 범위를 계산한다. 경계는 포함.
+ * - price: 하한은 내림, 상한은 올림. 기준 금액(하한은 희망 최솟값, 상한은 희망 최댓값)이
+ *   1억 이하면 100만 원, 넘으면 1,000만 원 단위.
+ * - rent: 하한은 내림, 상한은 올림하여 1만 원 단위 정수.
+ * - 단계(기본 1): 보증금 80~120·70~130·60~140%, 월세 95~114·90~117·85~120%.
+ * 하한은 항상 희망 이하, 상한은 항상 희망 이상이라 별도 예외 규칙이 필요 없다.
  */
 export function autoAmountRange(
   wishMin: number,
   wishMax: number,
-  kind: AmountKind
+  kind: AmountKind,
+  stage: AmountStage = 1
 ): AmountRange {
   const lo = Math.min(wishMin, wishMax);
   const hi = Math.max(wishMin, wishMax);
-  const pct = RATIO_PCT[kind];
-  const rawMin = (lo * pct.low) / 100;
-  const rawMax = (hi * pct.high) / 100;
-  if (kind === "rent") return { min: rawMin, max: rawMax };
+  const pct = RATIO_PCT[kind][stage];
+  const unitLo = kind === "rent" ? 1 : priceUnit(lo);
+  const unitHi = kind === "rent" ? 1 : priceUnit(hi);
+  return {
+    min: Math.floor((lo * pct.low) / (100 * unitLo)) * unitLo,
+    max: Math.ceil((hi * pct.high) / (100 * unitHi)) * unitHi,
+  };
+}
 
-  const min = roundToUnit(rawMin);
-  const max = roundToUnit(rawMax);
-  if (min > lo || max < hi || min === max) return { min: rawMin, max: rawMax };
-  return { min, max };
+/**
+ * 매물 금액(amount)이 단계 범위 안에 들어오는 고객 희망 금액의 경계 — 매물 상세용.
+ * 고객 희망 a~b 의 조회 범위는 [하한(a), 상한(b)] 이고 두 함수는 단조 증가라,
+ * "하한(a) <= amount" 인 가장 큰 a 와 "상한(b) >= amount" 인 가장 작은 b 로 정확히 환산된다.
+ * 희망이 이 범위와 겹치는 고객이 곧 해당 단계의 후보다.
+ */
+export function wishRangeForAmount(
+  amount: number,
+  kind: AmountKind,
+  stage: AmountStage
+): AmountRange {
+  const target = Math.max(0, Math.ceil(amount));
+  let lo = 0;
+  let hi = target * 4 + PRICE_LARGE_UNIT * 2;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (autoAmountRange(mid, mid, kind, stage).min <= target) lo = mid;
+    else hi = mid - 1;
+  }
+  const maxWish = lo;
+  let l2 = 0;
+  let h2 = target;
+  while (l2 < h2) {
+    const mid = Math.floor((l2 + h2) / 2);
+    if (autoAmountRange(mid, mid, kind, stage).max >= target) h2 = mid;
+    else l2 = mid + 1;
+  }
+  return { min: l2, max: maxWish };
 }
 
 export function isAmountInRange(amount: number, range: AmountRange): boolean {
@@ -190,30 +240,6 @@ export function sameMatchFilter(
   );
 }
 
-export type WideningNotice = {
-  side: "min" | "max";
-  baseline: number;
-  input: number;
-  /** 기본 범위를 벗어난 금액(만원) */
-  diff: number;
-};
-
-/** 기본 자동 범위보다 넓힌 쪽과 차액. 생략한 경계·기준 미입력은 확인 대상이 아니다. */
-export function wideningNotices(
-  bound: AmountBound | undefined,
-  baseline: AmountRange | null
-): WideningNotice[] {
-  if (!bound || !baseline) return [];
-  const out: WideningNotice[] = [];
-  if (bound.min !== undefined && bound.min < baseline.min) {
-    out.push({ side: "min", baseline: baseline.min, input: bound.min, diff: baseline.min - bound.min });
-  }
-  if (bound.max !== undefined && bound.max > baseline.max) {
-    out.push({ side: "max", baseline: baseline.max, input: bound.max, diff: bound.max - baseline.max });
-  }
-  return out;
-}
-
 function sanitizeBound(raw: unknown): AmountBound | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const o = raw as { min?: unknown; max?: unknown };
@@ -263,4 +289,69 @@ export function mergeMatchFilterPrefs(
     if (!other || entry.updatedAt >= other.updatedAt) out[key] = entry;
   }
   return out;
+}
+
+// ─────────────────────────────────────────────
+// 금액 조정 모달 — 단계 선택 (입력 없이 단계별 범위를 자동 표시)
+// ─────────────────────────────────────────────
+
+/** 기준금액(wish)과 단계별 조회 범위. 고객 상세는 매물 금액, 매물 상세는 고객 희망 금액 범위. */
+export type StageFilterField = {
+  wish: AmountRange;
+  stages: Record<AmountStage, AmountRange>;
+};
+
+export type StageFilterBasis = {
+  deposit: StageFilterField | null;
+  /** 월세 거래일 때만 */
+  monthlyRent: StageFilterField | null;
+};
+
+/** 1단계는 자동 매칭 그대로(null). 2·3단계는 단계 범위를 저장 형식으로 돌려준다. */
+export function filterForStage(
+  basis: StageFilterBasis,
+  stage: AmountStage
+): MatchAmountFilter | null {
+  if (stage === 1) return null;
+  const filter: MatchAmountFilter = {};
+  if (basis.deposit) filter.deposit = { ...basis.deposit.stages[stage] };
+  if (basis.monthlyRent) filter.monthlyRent = { ...basis.monthlyRent.stages[stage] };
+  return isFilterActive(filter) ? filter : null;
+}
+
+/** 저장된 조회 범위가 어느 단계인지. 어느 단계와도 같지 않으면 기본(1). */
+export function stageOfFilter(
+  basis: StageFilterBasis,
+  saved: MatchAmountFilter | null | undefined
+): AmountStage {
+  if (!isFilterActive(saved)) return 1;
+  for (const stage of [3, 2] as const) {
+    const want = filterForStage(basis, stage);
+    if (want && sameMatchFilter(saved, want)) return stage;
+  }
+  return 1;
+}
+
+const NBSP = "\u00a0";
+
+/** 만원 단위 금액을 "1억 2,000만"·"8,400만"·"50만"으로. 억과 만 사이는 줄바꿈하지 않는다. */
+export function formatStageAmount(value: number): string {
+  const n = Math.max(0, Math.round(value));
+  if (n === 0) return "0";
+  const eok = Math.floor(n / 10000);
+  const man = n % 10000;
+  if (eok === 0) return `${man.toLocaleString("ko-KR")}만`;
+  return man ? `${eok}억${NBSP}${man.toLocaleString("ko-KR")}만` : `${eok}억`;
+}
+
+/**
+ * 범위 표시 조각. 같은 값이면 "3,000만원" 한 조각, 아니면 "3,000만~"과 "4,000만원"으로 나눈다.
+ * 한 줄에 안 들어갈 때는 "~" 뒤에서만 줄바꿈한다.
+ */
+export function stageRangeParts(range: AmountRange): { from: string; to: string | null } {
+  if (range.min === range.max) return { from: `${formatStageAmount(range.min)}원`, to: null };
+  return {
+    from: `${formatStageAmount(range.min)}~`,
+    to: `${formatStageAmount(range.max)}원`,
+  };
 }

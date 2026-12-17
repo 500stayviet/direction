@@ -10,11 +10,15 @@ import {
   isAmountInRange,
   isBoundActive,
   ratioToWish,
+  wishRangeForAmount,
   type AmountBound,
   type AmountKind,
   type AmountRange,
+  type AmountStage,
   type MatchAmountFilter,
   type MatchFilterKind,
+  type StageFilterBasis,
+  type StageFilterField,
 } from "@/lib/matchAmountFilter";
 import { addressMatchesPreferredDongs } from "@/lib/preferredLocation";
 import type { Customer, ListedProperty, RoomType } from "@/lib/types";
@@ -836,19 +840,9 @@ export function scorePropertyForCustomer(
 // 금액 조정 모달 기준값 — 2번(모달)에서 사용
 // ─────────────────────────────────────────────
 
-/** prefill: 처음 열기·초기화 때 채울 값 / baseline: 확인 문구의 기본 자동 범위 */
-export type ManualFilterField = {
-  prefill: AmountBound | null;
-  baseline: AmountRange | null;
-};
-
-export type ManualFilterBasis = {
-  deposit: ManualFilterField;
-  /** 월세 거래일 때만 */
-  monthlyRent: ManualFilterField | null;
-};
-
-const EMPTY_FIELD: ManualFilterField = { prefill: null, baseline: null };
+function stagesOf(rangeFor: (stage: AmountStage) => AmountRange): Record<AmountStage, AmountRange> {
+  return { 1: rangeFor(1), 2: rangeFor(2), 3: rangeFor(3) };
+}
 
 function customerField(
   from: number | undefined,
@@ -856,15 +850,20 @@ function customerField(
   single: boolean | undefined,
   kind: AmountKind,
   zeroWish = false
-): ManualFilterField {
+): StageFilterField | null {
   const bounds = wishBounds(from, to, single, zeroWish);
-  if (!bounds) return EMPTY_FIELD;
-  const range = autoAmountRange(bounds.min, bounds.max, kind);
-  return { prefill: { min: range.min, max: range.max }, baseline: range };
+  if (!bounds) return null;
+  return {
+    wish: bounds,
+    stages: stagesOf((stage) => autoAmountRange(bounds.min, bounds.max, kind, stage)),
+  };
 }
 
-/** 고객 상세: 실제 자동 조회 범위를 채우고 같은 범위를 확인 기준으로 쓴다. */
-export function customerFilterBasis(customer: Customer): ManualFilterBasis {
+/**
+ * 고객 상세: 기준금액은 고객 희망(범위 또는 단일), 단계별 범위는 조회되는 매물 금액 범위.
+ * 1단계는 자동 매칭과 같은 값이다.
+ */
+export function customerFilterBasis(customer: Customer): StageFilterBasis {
   return {
     deposit: customerField(
       customer.deposit,
@@ -884,19 +883,22 @@ function propertyField(
   amount: number | undefined,
   kind: AmountKind,
   allowZero = false
-): ManualFilterField {
-  if (typeof amount !== "number") return EMPTY_FIELD;
-  if (!(amount > 0) && !(allowZero && amount === 0)) return EMPTY_FIELD;
+): StageFilterField | null {
+  if (typeof amount !== "number") return null;
+  if (!(amount > 0) && !(allowZero && amount === 0)) return null;
   return {
-    prefill: { min: amount, max: amount },
-    baseline: autoAmountRange(amount, amount, kind),
+    wish: { min: amount, max: amount },
+    stages: stagesOf((stage) => wishRangeForAmount(amount, kind, stage)),
   };
 }
 
-/** 매물 상세: 등록 금액을 최소·최대에 채우고, 거래별 범위 계산 값은 확인 기준으로만 쓴다. */
-export function propertyFilterBasis(property: ListedProperty): ManualFilterBasis {
+/**
+ * 매물 상세: 기준금액은 매물 등록 금액(단일), 단계별 범위는 조회되는 고객 희망 금액 범위.
+ * 고객 희망이 이 범위와 겹치면 후보다(고객 희망 × 단계 비율이 매물 금액을 덮는 조건과 같다).
+ */
+export function propertyFilterBasis(property: ListedProperty): StageFilterBasis {
   return {
-    // 월세 보증금 0원은 무보증 등록 금액이므로 실제 값으로 채운다. 그 밖의 0은 미입력이다.
+    // 월세 보증금 0원은 무보증 등록 금액이므로 실제 값으로 본다. 그 밖의 0은 미입력이다.
     deposit: propertyField(property.deposit, "price", property.dealType === "월세"),
     monthlyRent:
       property.dealType === "월세" ? propertyField(property.monthlyRent, "rent") : null,

@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  AMOUNT_STAGES,
   autoAmountRange,
   compareMatchOrder,
+  filterForStage,
+  formatStageAmount,
   isAmountInRange,
   mergeMatchFilterPrefs,
   parseAmountBound,
   sanitizeMatchFilterPrefs,
-  wideningNotices,
+  stageOfFilter,
+  stageRangeParts,
+  wishRangeForAmount,
+  type AmountKind,
 } from "./matchAmountFilter.ts";
 import {
   customerFilterBasis,
@@ -70,28 +76,36 @@ function prop(id: string, extra: Partial<ListedProperty> = {}): ListedProperty {
 }
 
 describe("autoAmountRange", () => {
-  it("PLAN 예시: 3천→2천~4천, 1억→8천~1.2억, 월세 50→40~70", () => {
-    assert.deepEqual(autoAmountRange(3000, 3000, "price"), { min: 2000, max: 4000 });
+  it("1단계: 보증금 80~120%, 월세 95~114% (3천→2,400~3,600, 월세 50→47~57, 70→66~80)", () => {
+    assert.deepEqual(autoAmountRange(3000, 3000, "price"), { min: 2400, max: 3600 });
     assert.deepEqual(autoAmountRange(10000, 10000, "price"), { min: 8000, max: 12000 });
-    assert.deepEqual(autoAmountRange(50, 50, "rent"), { min: 40, max: 70 });
+    assert.deepEqual(autoAmountRange(50, 50, "rent"), { min: 47, max: 57 });
+    assert.deepEqual(autoAmountRange(70, 70, "rent"), { min: 66, max: 80 });
   });
 
   it("희망 범위는 하한에 최소, 상한에 최대를 쓴다", () => {
+    assert.deepEqual(autoAmountRange(3000, 4000, "price"), { min: 2400, max: 4800 });
+    assert.deepEqual(autoAmountRange(50, 70, "rent"), { min: 47, max: 80 });
     assert.deepEqual(autoAmountRange(10000, 20000, "price"), { min: 8000, max: 24000 });
-    assert.deepEqual(autoAmountRange(30, 50, "rent"), { min: 24, max: 70 });
   });
 
-  it("양쪽 경계를 각각 1,000만 원 단위로 반올림(0.5는 올림)", () => {
-    // 1250*0.8=1000, 3750*1.2=4500→5000 ; 3500*0.8=2800→3000
-    assert.equal(autoAmountRange(3500, 3500, "price").min, 3000);
-    assert.equal(autoAmountRange(3750, 3750, "price").max, 5000);
-    assert.equal(autoAmountRange(3125, 3125, "price").min, 3000); // 2500→3000
+  it("2·3단계: 보증금 70~130·60~140%, 월세 90~117·85~120%", () => {
+    assert.deepEqual(autoAmountRange(3000, 4000, "price", 2), { min: 2100, max: 5200 });
+    assert.deepEqual(autoAmountRange(50, 70, "rent", 2), { min: 45, max: 82 });
+    assert.deepEqual(autoAmountRange(3000, 4000, "price", 3), { min: 1800, max: 5600 });
+    assert.deepEqual(autoAmountRange(50, 70, "rent", 3), { min: 42, max: 84 });
   });
 
-  it("소액 예외: 양쪽이 같아지거나 희망을 포함 못 하면 반올림 전 경계", () => {
-    assert.deepEqual(autoAmountRange(400, 400, "price"), { min: 320, max: 480 }); // 0~0
-    assert.deepEqual(autoAmountRange(1000, 1000, "price"), { min: 800, max: 1200 }); // 1000~1000
-    assert.deepEqual(autoAmountRange(1400, 1400, "price"), { min: 1000, max: 2000 }); // 포함 → 반올림 유지
+  it("보증금은 기준 1억 이하 100만 원, 초과 1,000만 원 단위로 하한 내림·상한 올림", () => {
+    assert.deepEqual(autoAmountRange(1250, 1250, "price"), { min: 1000, max: 1500 });
+    assert.deepEqual(autoAmountRange(1234, 1234, "price"), { min: 900, max: 1500 });
+    assert.deepEqual(autoAmountRange(15000, 15000, "price"), { min: 12000, max: 18000 });
+    assert.deepEqual(autoAmountRange(12345, 12345, "price"), { min: 9000, max: 15000 });
+  });
+
+  it("소액·0: 하한은 0 아래로 내려가지 않고 0은 0~0", () => {
+    assert.deepEqual(autoAmountRange(0, 0, "price"), { min: 0, max: 0 });
+    assert.deepEqual(autoAmountRange(50, 50, "price"), { min: 0, max: 100 });
   });
 
   it("경계값은 포함", () => {
@@ -100,6 +114,41 @@ describe("autoAmountRange", () => {
     assert.ok(isAmountInRange(12000, r));
     assert.equal(isAmountInRange(7999, r), false);
     assert.equal(isAmountInRange(12001, r), false);
+  });
+
+  it("단계가 오를수록 범위는 같거나 넓어지고 희망 금액은 항상 안에 든다", () => {
+    for (const kind of ["price", "rent"] as AmountKind[]) {
+      for (const [a, b] of [[50, 50], [300, 800], [1234, 1234], [3000, 4000], [9999, 10001], [15000, 20000]]) {
+        const [r1, r2, r3] = AMOUNT_STAGES.map((s) => autoAmountRange(a, b, kind, s));
+        assert.ok(r2.min <= r1.min && r3.min <= r2.min && r2.max >= r1.max && r3.max >= r2.max, `${kind} ${a}~${b}`);
+        assert.ok(r1.min <= a && r1.max >= b, `${kind} ${a}~${b} 희망 포함`);
+      }
+    }
+  });
+});
+
+describe("wishRangeForAmount (매물 상세: 매물 금액을 덮는 고객 희망 범위)", () => {
+  it("예시: 보증금 3천 1단계 → 희망 2,417~3,874, 월세 50 → 43~53", () => {
+    assert.deepEqual(wishRangeForAmount(3000, "price", 1), { min: 2417, max: 3874 });
+    assert.deepEqual(wishRangeForAmount(50, "rent", 1), { min: 43, max: 53 });
+    assert.deepEqual(wishRangeForAmount(0, "price", 1), { min: 0, max: 124 });
+  });
+
+  it("고객 희망 × 단계 범위가 매물 금액을 덮는지와 항상 같은 결과", () => {
+    const amounts: Array<[AmountKind, number]> = [
+      ["price", 0], ["price", 100], ["price", 500], ["price", 1500], ["price", 3000],
+      ["price", 9999], ["price", 10000], ["price", 12000],
+      ["rent", 30], ["rent", 50], ["rent", 77], ["rent", 120],
+    ];
+    for (const stage of AMOUNT_STAGES) {
+      for (const [kind, amount] of amounts) {
+        const r = wishRangeForAmount(amount, kind, stage);
+        for (let w = 0; w <= amount * 3 + 300; w++) {
+          const covered = isAmountInRange(amount, autoAmountRange(w, w, kind, stage));
+          assert.equal(w >= r.min && w <= r.max, covered, `${kind} ${amount} 단계${stage} 희망${w}`);
+        }
+      }
+    }
   });
 });
 
@@ -144,9 +193,9 @@ describe("고객·매물 판정 일치", () => {
       prop("p", { dealType: "월세", deposit: 2000, monthlyRent: 50 }),
     ],
     [
-      "월세 월세액 경계 안(+40%)",
+      "월세 월세액 경계 안(+14%)",
       cust("c", { dealType: "월세", deposit: 1000, monthlyRent: 50 }),
-      prop("p", { dealType: "월세", deposit: 1000, monthlyRent: 70 }),
+      prop("p", { dealType: "월세", deposit: 1000, monthlyRent: 57 }),
     ],
     [
       "엘리베이터 필요 / 매물 없음",
@@ -388,23 +437,73 @@ describe("2번: 수동 금액 조정", () => {
     );
   });
 
-  it("기본값: 고객 상세는 자동 범위, 매물 상세는 등록 금액을 채운다", () => {
+  it("기본값: 고객 상세는 희망 금액과 단계별 매물 범위, 매물 상세는 등록 금액과 단계별 고객 희망 범위", () => {
     const cb = customerFilterBasis(cust("c", { dealType: "월세", deposit: 10000, monthlyRent: 50 }));
-    assert.deepEqual(cb.deposit.prefill, { min: 8000, max: 12000 });
-    assert.deepEqual(cb.monthlyRent?.prefill, { min: 40, max: 70 });
+    assert.deepEqual(cb.deposit?.wish, { min: 10000, max: 10000 });
+    assert.deepEqual(cb.deposit?.stages[1], { min: 8000, max: 12000 });
+    assert.deepEqual(cb.deposit?.stages[2], { min: 7000, max: 13000 });
+    assert.deepEqual(cb.deposit?.stages[3], { min: 6000, max: 14000 });
+    assert.deepEqual(cb.monthlyRent?.stages[1], { min: 47, max: 57 });
+    assert.deepEqual(cb.monthlyRent?.stages[2], { min: 45, max: 59 });
+    assert.deepEqual(cb.monthlyRent?.stages[3], { min: 42, max: 60 });
     const pb = propertyFilterBasis(prop("p", { dealType: "월세", deposit: 10000, monthlyRent: 50 }));
-    assert.deepEqual(pb.deposit.prefill, { min: 10000, max: 10000 });
-    assert.deepEqual(pb.deposit.baseline, { min: 8000, max: 12000 });
-    assert.deepEqual(propertyFilterBasis(prop("q", { deposit: undefined as unknown as number })).deposit.prefill, null);
+    assert.deepEqual(pb.deposit?.wish, { min: 10000, max: 10000 });
+    assert.deepEqual(pb.deposit?.stages[1], { min: 8251, max: 13749 });
+    assert.deepEqual(pb.monthlyRent?.stages[1], { min: 43, max: 53 });
+    assert.equal(propertyFilterBasis(prop("q", { deposit: undefined as unknown as number })).deposit, null);
+    assert.equal(customerFilterBasis(cust("j", { dealType: "전세" })).monthlyRent, null);
   });
 
-  it("기본 범위를 넓히면 기준·차액 안내(희망 1억 → 최대 1억 3천)", () => {
-    const base = customerFilterBasis(cust("c", { deposit: 10000 })).deposit.baseline;
-    assert.deepEqual(wideningNotices({ max: 13000 }, base), [
-      { side: "max", baseline: 12000, input: 13000, diff: 1000 },
-    ]);
-    assert.deepEqual(wideningNotices({ min: 8000, max: 12000 }, base), []);
-    assert.deepEqual(wideningNotices({ max: 99999 }, null), []);
+  it("단계 ↔ 저장 범위: 1단계는 자동(null), 2·3단계는 단계 범위를 저장하고 다시 읽으면 같은 단계", () => {
+    const basis = customerFilterBasis(cust("c", { dealType: "월세", deposit: 10000, monthlyRent: 50 }));
+    assert.equal(filterForStage(basis, 1), null);
+    assert.deepEqual(filterForStage(basis, 2), {
+      deposit: { min: 7000, max: 13000 },
+      monthlyRent: { min: 45, max: 59 },
+    });
+    for (const stage of AMOUNT_STAGES) {
+      assert.equal(stageOfFilter(basis, filterForStage(basis, stage)), stage);
+    }
+    assert.equal(stageOfFilter(basis, { deposit: { min: 1, max: 2 } }), 1);
+    assert.equal(stageOfFilter({ deposit: null, monthlyRent: null }, null), 1);
+    assert.equal(filterForStage({ deposit: null, monthlyRent: null }, 3), null);
+  });
+
+  it("단계 필터 판정이 자동 규칙(고객 희망 × 단계 비율)과 같다 — 고객 상세·매물 상세", () => {
+    for (const stage of [2, 3] as const) {
+      const c = cust("c", { dealType: "전세", deposit: 3000, depositTo: 4000, depositSingle: false });
+      const cFilter = filterForStage(customerFilterBasis(c), stage)!;
+      const range = autoAmountRange(3000, 4000, "price", stage);
+      for (const dep of [900, 1800, 2099, 2100, 3500, 5199, 5200, 5201, 5600, 5601]) {
+        const p = prop("p", { dealType: "전세", deposit: dep });
+        assert.equal(
+          propertyMatchesCustomer(c, p, { detail: "customer", filter: cFilter }),
+          isAmountInRange(dep, range),
+          `고객 상세 단계${stage} 매물${dep}`
+        );
+      }
+      const p = prop("p", { dealType: "전세", deposit: 3000 });
+      const pFilter = filterForStage(propertyFilterBasis(p), stage)!;
+      for (const wish of [1000, 1800, 2000, 2417, 3000, 3874, 3875, 4000, 5000]) {
+        const cu = cust("c", { dealType: "전세", deposit: wish });
+        assert.equal(
+          propertyMatchesCustomer(cu, p, { detail: "property", filter: pFilter }),
+          isAmountInRange(3000, autoAmountRange(wish, wish, "price", stage)),
+          `매물 상세 단계${stage} 희망${wish}`
+        );
+      }
+    }
+  });
+
+  it("표시: 금액은 억·만 단위로 붙여 쓰고 범위는 '~' 뒤에서만 나눈다", () => {
+    assert.equal(formatStageAmount(50), "50만");
+    assert.equal(formatStageAmount(3000), "3,000만");
+    assert.equal(formatStageAmount(10000), "1억");
+    assert.equal(formatStageAmount(12000), "1억\u00a02,000만");
+    assert.equal(formatStageAmount(0), "0");
+    assert.deepEqual(stageRangeParts({ min: 3000, max: 4000 }), { from: "3,000만~", to: "4,000만원" });
+    assert.deepEqual(stageRangeParts({ min: 3000, max: 3000 }), { from: "3,000만원", to: null });
+    assert.deepEqual(stageRangeParts({ min: 0, max: 124 }), { from: "0~", to: "124만원" });
   });
 
   it("건별 저장 병합: 나중 변경 우선, 초기화 기록도 유지, 원격 파싱 보존", () => {
@@ -464,13 +563,13 @@ describe("무보증 월세 희망·매물 경계", () => {
     assert.deepEqual(findMatchingCustomers(zeroProp, customers).map((c) => c.id), ["nd1"]);
   });
 
-  it("금액 조정 모달 기준: 무보증 고객·매물은 0을 채우고 전세 0·미입력은 비운다", () => {
+  it("금액 조정 모달 기준: 무보증 고객·매물은 0~0, 전세 0·미입력은 기준 없음", () => {
     const c = noDepositCustomer();
-    assert.deepEqual(customerFilterBasis(c).deposit.prefill, { min: 0, max: 0 });
-    assert.deepEqual(customerFilterBasis(c).deposit.baseline, { min: 0, max: 0 });
-    assert.deepEqual(propertyFilterBasis(rentProp("z", 0)).deposit.prefill, { min: 0, max: 0 });
-    assert.equal(propertyFilterBasis(prop("jeonse0", { dealType: "전세", deposit: 0 })).deposit.prefill, null);
-    assert.equal(customerFilterBasis(cust("e", { dealType: "월세", deposit: undefined })).deposit.prefill, null);
+    assert.deepEqual(customerFilterBasis(c).deposit?.wish, { min: 0, max: 0 });
+    assert.deepEqual(customerFilterBasis(c).deposit?.stages[1], { min: 0, max: 0 });
+    assert.deepEqual(propertyFilterBasis(rentProp("z", 0)).deposit?.wish, { min: 0, max: 0 });
+    assert.equal(propertyFilterBasis(prop("jeonse0", { dealType: "전세", deposit: 0 })).deposit, null);
+    assert.equal(customerFilterBasis(cust("e", { dealType: "월세", deposit: undefined })).deposit, null);
   });
 
   it("양수 보증금 매칭 기존 범위는 그대로다", () => {
