@@ -137,7 +137,7 @@ describe("talkSession", () => {
       TALK_ENDED_MESSAGE,
       "입력한 내용을 확인한 뒤 반영하기를 눌러 주세요."
     );
-    assert.match(TALK_STOP_HINT, /녹화버튼/);
+    assert.equal(TALK_STOP_HINT, "‘말하기’ 버튼을 눌러 대화를 이어가세요.");
     assert.match(TALK_STOP_HINT, /대화를 이어가세요/);
     assert.equal(
       TALK_SILENCE_STOP_MESSAGE,

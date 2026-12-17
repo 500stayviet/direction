@@ -153,8 +153,13 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await emitTalkStep(page, "에어컨 세탁기");
     await expect(row("options")).toContainText("에어컨");
 
-    // 연락처: 고객명은 선택이라 번호부터 받는다. 미완성 번호는 확정·진행하지 않는다.
+    // 이름을 먼저 받고 미완성 전화번호로는 진행하지 않는다.
     await expect(card("contact")).toHaveAttribute("data-active", "true");
+    await expect(row("name")).toHaveAttribute("aria-current", "step");
+    await expect(row("phone")).toHaveCount(0);
+    await emitTalkStep(page, "홍길동");
+    await expect(row("name")).toContainText("홍길동");
+    await expect(row("phone")).toHaveAttribute("aria-current", "step");
     await expect(card("memo")).toHaveCount(0);
     await expect(primary).toHaveText("정지");
     await next.click();

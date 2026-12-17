@@ -2475,7 +2475,12 @@ describe("PRG1 신규 매물 대화 카드", () => {
     assert.equal(propertyTalkExample("money", "월세"), "보증금 3000 · 월세 50");
     assert.equal(propertyTalkExample("location"), "강동구 성내동 111-1");
     assert.equal(propertyTalkExample("restAddress"), "101동 1203호");
-    assert.equal(propertyTalkExample("landlordPhone", "매매"), "매도인 010-9876-5432");
+    assert.equal(propertyTalkExample("landlordPhone", "매매"), "010-9876-5432");
+    assert.equal(propertyTalkExample("loan"), "대출 가능 또는 불가");
+    assert.equal(propertyTalkExample("insurance"), "보증보험 가능 또는 불가");
+    assert.equal(propertyTalkExample("parking"), "주차 가능 또는 불가");
+    assert.equal(propertyTalkExample("elevator"), "엘리베이터 유 또는 무");
+    assert.equal(propertyTalkExample("options"), "에어컨, 세탁기 또는 옵션 없음");
     assert.equal(propertyTalkExample("notes"), undefined);
   });
 

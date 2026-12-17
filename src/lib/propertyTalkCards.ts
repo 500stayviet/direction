@@ -193,9 +193,19 @@ export function propertyTalkExample(
 ): string | undefined {
   switch (key) {
     case "tenantPhone":
-      return "임차인 010-1234-5678";
+      return "010-1234-5678";
     case "landlordPhone":
-      return deal === "매매" ? "매도인 010-9876-5432" : "임대인 010-9876-5432";
+      return "010-9876-5432";
+    case "loan":
+      return "대출 가능 또는 불가";
+    case "insurance":
+      return "보증보험 가능 또는 불가";
+    case "parking":
+      return "주차 가능 또는 불가";
+    case "elevator":
+      return "엘리베이터 유 또는 무";
+    case "options":
+      return "에어컨, 세탁기 또는 옵션 없음";
     case "dealType":
       return deal ?? "전세";
     case "roomType":

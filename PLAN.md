@@ -3317,6 +3317,17 @@ REG-FLOW 2 중간 검수 보완. 매물 연락처에서 첫 역할을 확정하�
 - `src/lib/intakeGuideHits.ts`, `src/lib/intakeSteps.ts`, `src/lib/customerTalkCards.ts`, `src/lib/propertyTalkCards.ts`, `src/lib/intakeParse.ts`, `src/components/IntakeTalkModal.tsx`에서 조건별 음성 질문을 나눈다. 기존 문장에 조건을 함께 말하는 파싱을 유지하고 입주 희망일은 단일·기간 예시를 보인다.
 - `e2e/register-choice-ui.spec.ts`, `e2e/customer-talk-cards.spec.ts`, 관련 단위 테스트로 전세 원룸과 매물 대응 사례, 순차 노출과 스크롤, 옵션 저장, 필수 전화번호, 유형별 생략을 확인한다. 메시지·사진의 입력 방식, DB 마이그레이션과 비밀 파일을 유지한다.
 
+### REG-FLOW 5 — 고객명·명칭과 매물 연락처 역할 질문
+
+고객은 주거 옵션 뒤 이름·명칭을 먼저 보고, 이어서 필수 전화번호를 입력한다. 매물 대화는 조건 질문 다섯 가지와 번호를 받을 역할을 차례로 보여 준다.
+
+- `src/components/CustomerRegistrationFlow.tsx`: 직접 입력은 고객명·명칭을 연락처의 첫 질문으로 열고, 다음을 누르면 전화번호를 같은 카드에서 연다. 검토와 메시지·사진 입력은 기존 연락처 데이터를 유지한다.
+- `src/components/IntakeTalkModal.tsx`, `src/lib/propertyTalkCards.ts`: 고객 대화의 연락처 첫 질문을 이름으로 연다. 매물 대화의 대출·보증보험·주차·엘리베이터·옵션은 기존 거래·유형 조건에 따라 각각의 질문과 예시로 보여 준다. 전월세는 임차인·임대인, 매매는 임차인·매도인을 먼저 말하거나 선택한 뒤 해당 전화번호를 받는다. 유효한 번호 뒤에는 아직 건너뛰지 않은 다른 역할을 연다. 번호란의 ‘없음’과 ‘다음’은 위치만 이동하며, 등록에 필요한 번호는 기존대로 검증한다. 말하기 중 정상값 인식은 계속 듣고 수동 다음은 마이크를 멈춘다.
+- `src/lib/talkSession.ts`, `src/lib/talkSession.test.ts`, `src/lib/intakeSteps.test.ts`, `e2e/customer-talk-cards.spec.ts`, `e2e/intake-talk-wizard.spec.ts`: 말하기 버튼 안내와 변경된 진행 순서를 검증한다. 320px·390px에서 고객 전세 원룸의 옵션→이름→전화번호, 매물의 조건별 예시와 전월세·매매 역할, 수동 다음·음성 없음, 하단 조작부와 최종 확인을 점검한다.
+- 기존 등록 데이터 형식, 필수 연락처 검증, 규칙 기반 음성 입력, 앱 갱신·알림 및 DB 설정은 작업 범위에서 제외한다.
+
+검수 결과는 [등록 연락처 작업 보고서](docs/WORK_REPORTS/2026-12-17-registration-contact-followup.md)에 기록한다.
+
 # APP-FRESH — 자동 최신 버전 적용과 확인한 매칭의 재표시 방지
 
 앱·웹 첫 진입과 복귀에 서버 버전을 확인한다. 구버전이면 현재 URL에서 최신 문서로 자동 전환한다. 매칭은 기기와 무관하게 같은 계정의 서버 확인 기록을 기준으로 표시한다.

@@ -160,8 +160,14 @@ function talkCardMissingOf(
     : customerTalkCardMissing(partials, cardId as CustomerTalkCardId);
 }
 
+type PropertyPhoneKey = "tenantPhone" | "landlordPhone";
+
+function isPropertyPhoneKey(key: IntakeStepKey | undefined): key is PropertyPhoneKey {
+  return key === "tenantPhone" || key === "landlordPhone";
+}
+
 /** 역할 이름만 말한 경우(‘매도인’, ‘임차인이요’)의 연락처 칸. 번호가 섞였거나 다른 말이면 null */
-function contactRoleOnlyKey(text: string): IntakeStepKey | null {
+function contactRoleOnlyKey(text: string): PropertyPhoneKey | null {
   const t = text.replace(/[\s.,!?]/g, "");
   const m =
     /^(?:(매도인|임대인|집주인|주인)|(임차인|세입자))(?:은|는|이|가|의|요|이요|이에요|예요|입니다|번호|연락처)*$/.exec(t);
@@ -365,6 +371,7 @@ export function IntakeTalkModal({
   /** 연락처 카드에서 사용자가 직접 고른(눌러 선택한) 칸 — 이 칸에만 역할 없는 번호를 받는다 */
   const rolelessForRef = useRef<IntakeStepKey | undefined>(undefined);
   const [rolePick, setRolePickState] = useState<IntakeStepKey | undefined>(undefined);
+  const passedContactRowsRef = useRef(new Set<PropertyPhoneKey>());
   const setRolePick = useCallback((key: IntakeStepKey | undefined) => {
     rolelessForRef.current = key;
     setRolePickState(key);
@@ -446,6 +453,7 @@ export function IntakeTalkModal({
     openedCardsRef.current = card ? [card.id] : [];
     setOpenedCards(openedCardsRef.current);
     setOpenedPropertyRows([]);
+    passedContactRowsRef.current.clear();
     endRestartRef.current = 0;
     activeIndexRef.current = index;
     activeKeyRef.current = key;
@@ -481,6 +489,42 @@ export function IntakeTalkModal({
     fieldHoldTimerRef.current = null;
   }, []);
 
+  const openContactQuestion = useCallback(
+    (key: PropertyPhoneKey | "notes") => {
+      const idx = guideKeys.split(",").indexOf(key);
+      if (idx < 0) return false;
+      clearFieldHoldTimer();
+      clearStepSpeechBuffer();
+      stepLiveRef.current = "";
+      resetStepSpeech();
+      setCardNotice("");
+      if (key === "notes") openCard("memo");
+      setRolePick(key === "notes" ? undefined : key);
+      activeIndexRef.current = idx;
+      activeKeyRef.current = key;
+      setActiveIndex(idx);
+      return true;
+    },
+    [clearFieldHoldTimer, clearStepSpeechBuffer, guideKeys, openCard, resetStepSpeech, setRolePick]
+  );
+
+  const nextPropertyContact = useCallback(
+    (key: PropertyPhoneKey) => {
+      const other = key === "tenantPhone" ? "landlordPhone" : "tenantPhone";
+      const latest = stepsRef.current;
+      if (!latest[other]?.display && !passedContactRowsRef.current.has(other)) {
+        if (!latest[key]?.display) passedContactRowsRef.current.add(key);
+        return openContactQuestion(other);
+      }
+      if (latest.tenantPhone?.display || latest.landlordPhone?.display) {
+        return openContactQuestion("notes");
+      }
+      setCardNotice("전화번호를 하나 입력해 주세요. ‘다른 역할 선택’에서 역할을 다시 고를 수 있어요.");
+      return false;
+    },
+    [openContactQuestion]
+  );
+
   /**
    * 신규 대화: 최종 인식으로 확정된 칸 뒤의 다음 질문을 연다(듣기는 유지).
    * 같은 카드에 남은 질문이 있으면 그 질문, 없으면 다음 카드를 한 번만 펼친다.
@@ -508,23 +552,17 @@ export function IntakeTalkModal({
       let cardToOpen = card;
       let roleForTarget: IntakeStepKey | undefined;
       const rest = card.voiceKeys.slice(card.voiceKeys.indexOf(anchorKey) + 1);
-      target =
-        firstUnansweredTalkKey(kind, card.voiceKeys, nextSteps, true) ??
-        rest.find((k) => !guideStepComplete(k, nextSteps[k], nextSteps, kind));
-      const isPhoneKey = (k: IntakeStepKey | undefined) =>
-        k === "tenantPhone" || k === "landlordPhone";
-      if (kind === "property" && isPhoneKey(anchorKey) && isPhoneKey(target)) {
-        // 첫 번호 뒤에 열린 나머지 역할은 역할이 정해져 있으므로 번호만 말해도 받는다
+      if (kind === "property" && card.id === "contact") {
+        target = card.voiceKeys.find((k) =>
+          isPropertyPhoneKey(k) && !nextSteps[k]?.display && !passedContactRowsRef.current.has(k));
         roleForTarget = target;
-      }
-      if (!target && kind === "property") {
-        if (card.id === "address") {
+      } else {
+        target =
+          firstUnansweredTalkKey(kind, card.voiceKeys, nextSteps, true) ??
+          rest.find((k) => !guideStepComplete(k, nextSteps[k], nextSteps, kind));
+        if (!target && kind === "property" && card.id === "address") {
           // 지번 뒤에는 같은 카드에서 상세주소(선택)를 이어서 받는다
           target = rest.find((k) => k === "restAddress" && !nextSteps[k]?.display);
-        } else if (card.id === "contact") {
-          // 첫 번호가 확정되면 나머지 역할을 열어 선택으로 받는다(두 번째는 건너뛸 수 있다)
-          target = card.voiceKeys.find((k) => k !== anchorKey && !nextSteps[k]?.display);
-          if (target) roleForTarget = target;
         }
       }
       if (!target) {
@@ -537,7 +575,7 @@ export function IntakeTalkModal({
           if (settled) continue;
           cardToOpen = later;
           target =
-            kind === "property" && later.id === "contact"
+            later.id === "contact"
               ? later.voiceKeys[0]
               : (firstUnansweredTalkKey(kind, later.voiceKeys, nextSteps) ?? later.voiceKeys[0]);
           break;
@@ -902,22 +940,17 @@ export function IntakeTalkModal({
       }
 
       // 신규 매물 연락처: 역할 이름만 말하면 그 역할의 번호 질문을 열고 계속 듣는다
-      if (cardMode && kind === "property" && (key === "tenantPhone" || key === "landlordPhone")) {
+      if (propertyCardMode && isPropertyPhoneKey(key)) {
+        if (rolelessForRef.current && /^없음[.!?\s]*$/.test(trimmed)) {
+          heardCommittedRef.current = true;
+          if (!settlingRef.current) advancedRef.current = nextPropertyContact(key);
+          return true;
+        }
         const picked = contactRoleOnlyKey(trimmed);
         if (picked) {
-          const idx = guide.findIndex((l) => l.key === picked);
-          if (idx < 0 || stepsRef.current[picked]?.display) return false;
           heardCommittedRef.current = true;
-          clearFieldHoldTimer();
-          clearStepSpeechBuffer();
-          stepLiveRef.current = "";
-          resetStepSpeech();
-          setCardNotice("");
-          setRolePick(picked);
-          activeIndexRef.current = idx;
-          activeKeyRef.current = picked;
-          setActiveIndex(idx);
-          return true;
+          passedContactRowsRef.current.delete(picked);
+          return openContactQuestion(picked);
         }
       }
 
@@ -1007,6 +1040,7 @@ export function IntakeTalkModal({
         propertyCardMode && roomCommit?.partial.roomType &&
         roomCommit.partial.roomType !== stepsRef.current.roomType?.partial?.roomType
       ) {
+        passedContactRowsRef.current.clear();
         setOpenedPropertyRows((opened) =>
           opened.filter((k) => k === "roomType" || propertyTalkCardOfVoiceKey(k) !== "type")
         );
@@ -1088,6 +1122,7 @@ export function IntakeTalkModal({
         const prevDeal = lastDealTypeRef.current;
         const nextDeal = dealCommit.partial.dealType ?? "";
         lastDealTypeRef.current = nextDeal;
+        if (propertyCardMode && prevDeal !== nextDeal) passedContactRowsRef.current.clear();
         const moneyAlsoCommitted = cardCommits.some((row) => row.key === "money");
         const moneyPartial = nextSteps.money?.partial;
         if (
@@ -1169,13 +1204,13 @@ export function IntakeTalkModal({
     [
       applySteps,
       cardMode,
-      clearFieldHoldTimer,
       clearStep,
       clearStepSpeechBuffer,
-      kind,
       guide,
+      kind,
+      nextPropertyContact,
+      openContactQuestion,
       propertyCardMode,
-      resetStepSpeech,
       scheduleFieldHoldAdvance,
       setNotesDraftBoth,
       setRolePick,
@@ -1777,6 +1812,7 @@ export function IntakeTalkModal({
   /** 비어 있는 선택 질문(연락처 둘째 역할·상세주소 등)이면 `건너뛰기` — 듣는 중이면 계속 듣는다 */
   const skipAction = Boolean(
     activeCard &&
+      activeCard.id !== "contact" &&
       currentKey &&
       !steps[currentKey]?.display &&
       !steps[currentKey]?.complete &&
@@ -1872,6 +1908,11 @@ export function IntakeTalkModal({
     openRangePendingRef.current = false;
     setOpenRangePending(false);
     setRolePick(undefined);
+    if (propertyCardMode && isPropertyPhoneKey(currentKey) && rolePick && !stepsRef.current[currentKey]?.display) {
+      const other = currentKey === "tenantPhone" ? "landlordPhone" : "tenantPhone";
+      if (stepsRef.current[other]?.display) openContactQuestion(other);
+      return;
+    }
     if (talkCards) {
       const prev = talkCards[Math.max(0, activeCardIndex - 1)];
       const firstKey = typeVoiceKeys[typeVoiceIndex - 1] ?? prev?.voiceKeys[0];
@@ -1906,16 +1947,25 @@ export function IntakeTalkModal({
       settleTake();
     }
     if (!talkCards || !activeCard) return;
-    if (activeCard.id === "contact" && (kind === "property" || currentKey === "phone") &&
-      talkCardMissingOf(kind, stepPartialsFromRecords(stepsRef.current), "contact").includes(kind === "customer" ? "phone" : "contacts")) {
-      setCardNotice(kind === "customer" ? "고객 전화번호를 입력해 주세요." : "임차인 또는 임대인·매도인 전화번호를 하나 입력해 주세요.");
-      return;
+    if (activeCard.id === "contact") {
+      if (propertyCardMode && isPropertyPhoneKey(currentKey)) {
+        if (rolePick || stepsRef.current.tenantPhone?.display || stepsRef.current.landlordPhone?.display) {
+          nextPropertyContact(currentKey);
+        } else {
+          setCardNotice("번호를 아는 역할을 먼저 선택해 주세요.");
+        }
+        return;
+      }
+      if (currentKey === "phone" && talkCardMissingOf(kind, stepPartialsFromRecords(stepsRef.current), "contact").includes("phone")) {
+        setCardNotice("고객 전화번호를 입력해 주세요.");
+        return;
+      }
     }
     const withinType = typeVoiceIndex >= 0 ? typeVoiceKeys[typeVoiceIndex + 1] : undefined;
     const next = withinType ? activeCard : talkCards[activeCardIndex + 1];
     if (!next) return;
     const nextKey = withinType ?? (
-      kind === "property" && next.id === "contact"
+      next.id === "contact"
         ? next.voiceKeys[0]
         : (firstUnansweredTalkKey(kind, next.voiceKeys, stepsRef.current) ?? next.voiceKeys[0]));
     const idx = nextKey ? guide.findIndex((line) => line.key === nextKey) : -1;
@@ -2027,7 +2077,7 @@ export function IntakeTalkModal({
       data-testid="intake-talk-primary"
       aria-label={
         showRecordIcon
-          ? "녹화"
+          ? "말하기"
           : listening && primaryKind === "stop"
             ? "정지"
             : primaryLabel
@@ -2304,6 +2354,7 @@ export function IntakeTalkModal({
                   // 첫 번호가 완성되면 다른 역할도 열린다.
                   const contactNeedsRole = isContactCard && !contactSaved && !rolePick;
                   const contactRoleOnly = isContactCard && !contactSaved && Boolean(rolePick);
+                  const ownerRole = cardDeal === "매매" ? "매도인" : "임대인";
                   return (
                 <div
                   key={card.id}
@@ -2340,21 +2391,44 @@ export function IntakeTalkModal({
                     {card.title}
                   </p>
                   {contactNeedsRole ? (
-                    <p
-                      className="text-[12px] font-semibold leading-snug text-gray-500"
-                      data-testid="intake-talk-contact-role-hint"
+                    <div
+                      className="space-y-2 rounded-xl bg-white px-3 py-2"
+                      data-testid="intake-talk-contact-role"
+                      aria-current={isActiveCard ? "step" : undefined}
                     >
-                      번호를 아는 역할을 눌러 고르거나 ‘임차인’처럼 이름만 말해 주세요.
-                    </p>
+                      <p
+                        className="text-[13px] font-semibold leading-snug text-gray-700"
+                        data-testid="intake-talk-contact-role-hint"
+                      >
+                        ‘임차인’ 또는 ‘{ownerRole}’을 선택한 뒤 전화번호를 입력해 주세요.
+                      </p>
+                      <p className="text-[12px] text-gray-600">예) ‘임차인’이라고 말하거나 아래에서 선택해 주세요.</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(["tenantPhone", "landlordPhone"] as const).map((key) => (
+                          <button
+                            key={key}
+                            type="button"
+                            className="min-h-11 rounded-xl border border-gray-200 px-2 text-[14px] font-semibold text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            data-testid={`intake-talk-role-${key}`}
+                            onClick={() => {
+                              passedContactRowsRef.current.delete(key);
+                              openContactQuestion(key);
+                            }}
+                          >
+                            {key === "tenantPhone" ? "임차인" : ownerRole}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   ) : null}
                   <ul className="space-y-1.5">
                     {card.voiceKeys.map((k) => {
                       const line = guide[guide.findIndex((l) => l.key === k)];
                       if (!line) return null;
-                      if (contactRoleOnly && k !== rolePick) return null;
+                      if (contactNeedsRole || (contactRoleOnly && k !== rolePick)) return null;
                       const row = steps[k];
                       if (
-                        (propertyCardMode || card.id === "conditions") && !contactNeedsRole && k !== currentKey &&
+                        (propertyCardMode || card.id === "conditions" || card.id === "contact") && k !== currentKey &&
                         !row?.display && !openedPropertyRows.includes(k)
                       ) return null;
                       const isFlags = k === "flags";
@@ -2364,7 +2438,7 @@ export function IntakeTalkModal({
                         cardRoom,
                         cardInsDeposit
                       );
-                      const isActive = k === currentKey && !contactNeedsRole;
+                      const isActive = k === currentKey;
                       const propertyExample =
                         kind === "property"
                           ? propertyTalkExample(k, cardDeal, cardRoom)
@@ -2449,7 +2523,6 @@ export function IntakeTalkModal({
                               </span>
                             ) : null}
                           </p>
-                          {contactNeedsRole && isPhoneRow ? null : (
                           <p
                             className={[
                               "mt-0.5 whitespace-pre-wrap break-words text-[16px] font-semibold leading-snug",
@@ -2470,7 +2543,6 @@ export function IntakeTalkModal({
                                   ? `예) ${example}`
                                   : "")}
                           </p>
-                          )}
                           {missingFlags.length > 0 ? (
                             <p className="mt-0.5 text-[12px] font-semibold text-orange-500">
                               미입력: {missingFlags.join(", ")}
@@ -2478,9 +2550,7 @@ export function IntakeTalkModal({
                           ) : null}
                           {isPhoneRow && rolePick === k && !saved ? (
                             <p className="mt-0.5 text-[12px] font-semibold text-blue-600">
-                              {listening
-                                ? "선택됨 · 번호를 말해 주세요."
-                                : "선택됨 · ‘말하기’를 눌러 번호를 말해 주세요."}
+                              번호를 모르면 ‘없음’이라고 말하거나 ‘다음’을 눌러 주세요.
                             </p>
                           ) : null}
                         </li>

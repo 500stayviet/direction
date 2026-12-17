@@ -99,7 +99,7 @@ export const TALK_ENDED_TITLE = "입력완료!";
 export const TALK_ENDED_MESSAGE =
   "입력한 내용을 확인한 뒤 반영하기를 눌러 주세요.";
 
-export const TALK_STOP_HINT = "녹화버튼을 눌러 대화를 이어가세요.";
+export const TALK_STOP_HINT = "‘말하기’ 버튼을 눌러 대화를 이어가세요.";
 
 /** 녹화 중 말이 없어 마이크가 멈췄을 때 */
 export const TALK_SILENCE_STOP_MESSAGE =
