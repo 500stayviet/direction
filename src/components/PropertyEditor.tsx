@@ -73,7 +73,16 @@ import {
 } from "@/components/LandCategoryPicker";
 import { LandAreaDualFields } from "@/components/LandAreaDualFields";
 import { InlineChoice } from "@/components/InlineChoice";
-import { optionsToggleState, type ConditionId, type OptionsAnswer } from "@/lib/registrationFlow";
+import {
+  contactOtherRole,
+  contactRoleLabel,
+  optionsToggleState,
+  showSecondContact,
+  type ConditionId,
+  type ContactFlowState,
+  type ContactRole,
+  type OptionsAnswer,
+} from "@/lib/registrationFlow";
 import { visiblePropertyConditions } from "@/lib/registrationReview";
 import { SeoulAddressField } from "@/components/SeoulAddressField";
 import { CircleCheck } from "@/components/ui/CircleCheck";
@@ -212,6 +221,14 @@ interface PropertyEditorProps {
    * 일정 등록/수정처럼 같은 편집기를 쓰는 다른 화면은 기존 스타일을 유지한다.
    */
   registrationSurface?: boolean;
+  /**
+   * 신규 등록 연락처: 아는 역할을 먼저 고르고, 첫 번호 뒤에 다른 역할 칸을 연다.
+   * 주면 슬라이드의 연락처가 이 단계형으로 표시된다(저장 필드는 기존 tenantPhone/landlordPhone).
+   */
+  contactFlow?: {
+    state: ContactFlowState;
+    onChange: (next: ContactFlowState) => void;
+  };
 }
 
 export function PropertyEditor({
@@ -241,6 +258,7 @@ export function PropertyEditor({
   onOptionsAnswerChange,
   structuredAddress = false,
   registrationSurface = false,
+  contactFlow,
 }: PropertyEditorProps) {
   const fieldRefs = useRef<Partial<Record<PropertyFieldKey, HTMLDivElement | null>>>(
     {}
@@ -897,6 +915,90 @@ export function PropertyEditor({
                   : "임차인 또는 임대인 택1 필수 입니다."}
               </p>
             </div>
+            {slide && contactFlow ? (
+              (() => {
+                const phones: Record<ContactRole, string | undefined> = {
+                  tenant: property.tenantPhone,
+                  landlord: property.landlordPhone,
+                };
+                const { state } = contactFlow;
+                const phoneKey = (r: ContactRole) =>
+                  r === "tenant" ? "tenantPhone" : "landlordPhone";
+                const renderPhone = (r: ContactRole, placeholder: string) => (
+                  <PhoneInput
+                    key={r}
+                    label={`${contactRoleLabel(r, sellerContactLabel)} 전화번호`}
+                    value={formatPhoneInput(phones[r] ?? "")}
+                    onChange={(v) => update({ [phoneKey(r)]: v })}
+                    placeholder={placeholder}
+                    invalid={isInvalid("contacts")}
+                  />
+                );
+                const roles: ContactRole[] = ["tenant", "landlord"];
+                return (
+                  <div className="space-y-1.5">
+                    <div
+                      className="grid grid-cols-2 gap-1.5"
+                      role="group"
+                      aria-label="아는 연락처의 역할"
+                    >
+                      {roles.map((r) => {
+                        const selected = state.first === r;
+                        // 첫 번호를 이미 적은 뒤에는 역할을 바꿔 값이 뒤섞이지 않게 고정한다.
+                        const locked =
+                          state.first !== null &&
+                          state.first !== r &&
+                          (phones[state.first] ?? "").replace(/\D/g, "").length > 0;
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            aria-pressed={selected}
+                            disabled={locked}
+                            onClick={() =>
+                              contactFlow.onChange({
+                                first: r,
+                                secondOpen: state.secondOpen && state.first === r,
+                              })
+                            }
+                            className={[
+                              "min-h-[44px] rounded-xl border px-3 text-[15px] font-bold transition-colors",
+                              selected
+                                ? "border-blue-500 bg-blue-50 text-blue-700"
+                                : "border-gray-200 bg-white text-gray-800",
+                              locked ? "opacity-40" : "",
+                            ].join(" ")}
+                          >
+                            {contactRoleLabel(r, sellerContactLabel)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {state.first
+                      ? renderPhone(
+                          state.first,
+                          state.first === "tenant"
+                            ? "예) 010-1234-5678"
+                            : "예) 010-9876-5432"
+                        )
+                      : null}
+                    {state.first && showSecondContact(state, phones) ? (
+                      <>
+                        <p className="text-[12px] font-semibold text-gray-500">
+                          다른 쪽 번호도 아시면 입력해 주세요. 없으면 비워 두세요.
+                        </p>
+                        {renderPhone(
+                          contactOtherRole(state.first),
+                          state.first === "tenant"
+                            ? "예) 010-9876-5432"
+                            : "예) 010-1234-5678"
+                        )}
+                      </>
+                    ) : null}
+                  </div>
+                );
+              })()
+            ) : (
             <div className="grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-2">
               <PhoneInput
                 label="임차인 전화번호"
@@ -913,6 +1015,7 @@ export function PropertyEditor({
                 invalid={isInvalid("contacts")}
               />
             </div>
+            )}
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold leading-snug text-amber-800">
               전화번호는 정확하지 않으면 원터치 전화 기능이 정상지원 되지
               않습니다.
@@ -1179,8 +1282,11 @@ export function PropertyEditor({
             value={
               isBuilding || isLand ? "매매" : property.dealType ?? ""
             }
+            keepOnReselect={Boolean(slide)}
             onChange={(dealType) => {
               update({ dealType: dealType || undefined });
+              // 신규 등록: 거래가 확정되면 다음 질문을 연다
+              if (slide && dealType) onChoice?.("deal");
             }}
             types={
               isBuilding || isLand ? (["매매"] as const) : undefined

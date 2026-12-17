@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  advanceContactState,
+  clearPropertyForDealCross,
+  contactOtherRole,
+  contactRoleLabel,
+  crossesDealGroup,
+  initialContactState,
+  isPhoneComplete,
+  isSaleContact,
+  revealNextStep,
+  showSecondContact,
+  stepFlowState,
+  syncRevealedSteps,
   buildReviewRows,
   canRegister,
   confirmReselect,
@@ -58,6 +70,179 @@ const defs: ReviewRowDef[] = [
   { key: "c", label: "C", stepId: "s2", value: "", fieldKeys: [] },
   { key: "d", label: "D", stepId: "s3", value: "y", fieldKeys: [] },
 ];
+
+describe("한 페이지 단계 입력: 열린 질문", () => {
+  const ids = ["deal", "type", "money", "address"];
+
+  it("다음 질문을 한 번만 추가하고 순서를 유지한다", () => {
+    const one = revealNextStep(["deal"], ids, "deal");
+    assert.deepEqual(one, ["deal", "type"]);
+    assert.deepEqual(revealNextStep(one, ids, "deal"), ["deal", "type"]);
+    assert.deepEqual(revealNextStep(["deal", "money"], ids, "deal"), ["deal", "type", "money"]);
+  });
+
+  it("마지막 질문이거나 모르는 id면 그대로다", () => {
+    assert.deepEqual(revealNextStep(["deal"], ids, "address"), ["deal"]);
+    assert.deepEqual(revealNextStep(["deal"], ids, "nope"), ["deal"]);
+  });
+
+  it("적용되지 않게 된 질문은 제거하고 앞쪽에 새로 적용된 질문은 함께 연다", () => {
+    assert.deepEqual(
+      syncRevealedSteps(["type", "money", "address"], ["type", "money", "address"], ["type", "address"]),
+      ["type", "address"]
+    );
+    assert.deepEqual(
+      syncRevealedSteps(["type", "money"], ["type", "money"], ["deal", "type", "money"]),
+      ["deal", "type", "money"]
+    );
+  });
+
+  it("아직 열리지 않은 뒤쪽의 새 질문은 열지 않는다", () => {
+    assert.deepEqual(
+      syncRevealedSteps(["deal"], ["deal", "type"], ["deal", "type", "moveIn"]),
+      ["deal"]
+    );
+  });
+
+  it("질문 카드 상태는 필수 → 확인 → 다시 선택 → 완료 순으로 우선한다", () => {
+    const rows = buildReviewRows(defs, ["fb"], ["d"], []);
+    assert.equal(stepFlowState(rows, "s1"), "done");
+    assert.equal(stepFlowState(rows, "s2"), "required");
+    assert.equal(stepFlowState(rows, "s3"), "reselect");
+    const checked = buildReviewRows(defs, [], [], ["a"]);
+    assert.equal(stepFlowState(checked, "s1"), "check");
+  });
+});
+
+describe("매물 연락처 역할", () => {
+  it("매매·토지·건물은 매도인, 임대 거래는 임대인으로 표시한다", () => {
+    assert.equal(isSaleContact("매매", "아파트"), true);
+    assert.equal(isSaleContact(undefined, "토지"), true);
+    assert.equal(isSaleContact(undefined, "건물"), true);
+    assert.equal(isSaleContact("월세", "원룸"), false);
+    assert.equal(contactRoleLabel("landlord", true), "매도인");
+    assert.equal(contactRoleLabel("landlord", false), "임대인");
+    assert.equal(contactRoleLabel("tenant", true), "임차인");
+    assert.equal(contactOtherRole("tenant"), "landlord");
+  });
+
+  it("전화번호 완성은 대화 입력과 같은 검사 — 010은 11자리여야 한다", () => {
+    assert.equal(isPhoneComplete("010-1234"), false);
+    assert.equal(isPhoneComplete("010-1234-567"), false);
+    assert.equal(isPhoneComplete("010-1234-5678"), true);
+    assert.equal(isPhoneComplete("+82 10-1234-5678"), true);
+    assert.equal(isPhoneComplete("02-123-4567"), true);
+    assert.equal(isPhoneComplete(undefined), false);
+  });
+
+  it("010 미완성 번호는 신규 매물 연락처로 인정하지 않는다", () => {
+    const p = createEmptyProperty();
+    assert.ok(propertyMissingFields({ ...p, tenantPhone: "010-1234-567" }).includes("contacts"));
+    assert.ok(propertyMissingFields({ ...p, landlordPhone: "010" }).includes("contacts"));
+    assert.ok(
+      propertyMissingFields({ ...p, tenantPhone: "010-12", landlordPhone: "010-1234-5678" }).every(
+        (k) => k !== "contacts"
+      )
+    );
+  });
+
+  it("공동중개 번호는 기존처럼 연락처로 인정한다", () => {
+    const p = createEmptyProperty();
+    const out = propertyMissingFields({
+      ...p,
+      hasPartnerAgency: true,
+      partnerAgency: { name: "A", dong: "성내동", phone: "02-123-4567" },
+    });
+    assert.ok(out.every((k) => k !== "contacts"));
+  });
+
+  it("입력된 번호에서 역할과 두 번째 칸 상태를 복원한다", () => {
+    assert.deepEqual(initialContactState("", ""), { first: null, secondOpen: false });
+    // 첫 번호가 완성돼 있으면 확인 화면 재수정에서도 다른 역할 칸을 바로 열 수 있다
+    assert.deepEqual(initialContactState("01012345678", ""), { first: "tenant", secondOpen: true });
+    assert.deepEqual(initialContactState("", "01012345678"), { first: "landlord", secondOpen: true });
+    assert.deepEqual(initialContactState("010-12", ""), { first: "tenant", secondOpen: false });
+    assert.deepEqual(initialContactState("01012345678", "01099998888"), { first: "tenant", secondOpen: true });
+  });
+
+  it("첫 번호가 완성된 뒤 다음을 누르면 두 번째 칸만 열고, 다시 누르면 이동한다", () => {
+    const phones = { tenant: "010-1234-5678", landlord: "" };
+    const first = advanceContactState({ first: "tenant", secondOpen: false }, phones);
+    assert.equal(first.consumed, true);
+    assert.equal(first.state.secondOpen, true);
+    const second = advanceContactState(first.state, phones);
+    assert.equal(second.consumed, false);
+  });
+
+  it("첫 번호가 비었거나 미완성이면 칸을 열지 않고 이동할 수 있다", () => {
+    for (const tenant of ["", "010-12"]) {
+      const out = advanceContactState(
+        { first: "tenant", secondOpen: false },
+        { tenant, landlord: "" }
+      );
+      assert.equal(out.consumed, false);
+    }
+    assert.equal(
+      advanceContactState({ first: null, secondOpen: false }, { tenant: "", landlord: "" }).consumed,
+      false
+    );
+  });
+
+  it("두 번째 칸은 열렸거나 값이 있을 때만 보인다", () => {
+    const empty = { tenant: "01012345678", landlord: "" };
+    assert.equal(showSecondContact({ first: "tenant", secondOpen: false }, empty), false);
+    assert.equal(showSecondContact({ first: "tenant", secondOpen: true }, empty), true);
+    assert.equal(
+      showSecondContact({ first: "tenant", secondOpen: false }, { tenant: "010", landlord: "0109999" }),
+      true
+    );
+    assert.equal(showSecondContact({ first: null, secondOpen: true }, empty), false);
+  });
+
+  it("첫 연락처 공란은 등록 전 검증에서만 막힌다(연락처 질문은 이동을 막지 않는다)", () => {
+    const p = createEmptyProperty();
+    assert.ok(propertyMissingFields(p).includes("contacts"));
+    assert.ok(propertyMissingFields({ ...p, landlordPhone: "010-1234-5678" }).every((k) => k !== "contacts"));
+    assert.ok(propertyMissingFields({ ...p, tenantPhone: "010-1234-5678" }).every((k) => k !== "contacts"));
+  });
+});
+
+describe("거래 변경 그룹", () => {
+  it("매매와 전세·월세 사이만 금액·역할을 비운다", () => {
+    assert.equal(crossesDealGroup("월세", "매매"), true);
+    assert.equal(crossesDealGroup("전세", "매매"), true);
+    assert.equal(crossesDealGroup("매매", "월세"), true);
+    assert.equal(crossesDealGroup("전세", "월세"), false);
+    assert.equal(crossesDealGroup("매매", "매매"), false);
+    assert.equal(crossesDealGroup(undefined, "매매"), false);
+    assert.equal(crossesDealGroup("월세", ""), false);
+    assert.equal(crossesDealGroup("월세", undefined), false);
+  });
+
+  it("월세 → 매매 재선택 시 매물의 기존 금액과 임대인 번호는 남지 않고 임차인 번호는 유지된다", () => {
+    const rent = { dealType: "매매", deposit: 1000, monthlyRent: 50, landlordPhone: "010-1111-2222", tenantPhone: "010-3333-4444" };
+    const out = clearPropertyForDealCross("월세", rent);
+    assert.equal(out.deposit, 0);
+    assert.equal(out.monthlyRent, 0);
+    assert.equal(out.landlordPhone, "");
+    assert.equal(out.tenantPhone, "010-3333-4444");
+    // 같은 그룹이거나 거래를 비운 경우는 그대로 둔다
+    assert.equal(clearPropertyForDealCross("월세", { ...rent, dealType: "전세" }).deposit, 1000);
+    assert.equal(clearPropertyForDealCross("매매", rent).deposit, 1000);
+  });
+
+  it("거래 선택지를 펼쳐도 확정값을 지우지 않는 신규 등록 전용 옵션이 연결돼 있다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const toggle = readFileSync("src/components/DealTypeToggle.tsx", "utf8");
+    // 옵션이 켜지면 onChange("")를 부르지 않고 return 한다
+    assert.match(toggle, /if \(keepOnReselect\) \{[\s\S]*?return;[\s\S]*?\}\s*if \(active && canToggleOff\) onChange\(""\)/);
+    const editor = readFileSync("src/components/PropertyEditor.tsx", "utf8");
+    assert.match(editor, /keepOnReselect=\{Boolean\(slide\)\}/);
+    assert.match(editor, /onChoice\?\.\("deal"\)/);
+    const customer = readFileSync("src/components/CustomerRegistrationFlow.tsx", "utf8");
+    assert.match(customer, /keepDealOnReselect/);
+  });
+});
 
 describe("buildReviewRows", () => {
   it("필수 미입력·선택 미입력·입력·다시 선택을 구분한다", () => {

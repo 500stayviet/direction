@@ -22,6 +22,7 @@ import {
   formatMoney,
   formatMoveInRange,
   formatPhoneInput,
+  isTalkPhoneComplete,
   needsJeonseInsurance,
   insuranceDepositOf,
   onlyDigits,
@@ -653,6 +654,21 @@ export function propertyMissingFields(
     requireOptionsAnswer: true,
     optionsNoneConfirmed: opts.optionsNone === true,
   });
+  // 신규 등록: 임차인·임대인 중 최소 한 개는 형식이 완성된 번호여야 한다(010 미완성은 불가).
+  // 공동중개 번호는 기존 검사(번호 입력 여부)를 그대로 따른다.
+  const partnerPhone = property.hasPartnerAgency
+    ? onlyDigits(property.partnerAgency?.phone ?? "")
+    : "";
+  const contactsOk =
+    isTalkPhoneComplete(property.tenantPhone ?? "") ||
+    isTalkPhoneComplete(property.landlordPhone ?? "") ||
+    Boolean(partnerPhone);
+  const at = missing.indexOf("contacts");
+  if (contactsOk && at >= 0) missing.splice(at, 1);
+  else if (!contactsOk && at < 0) {
+    const partnerKeys = missing.filter((k) => k.startsWith("partner")).length;
+    missing.splice(partnerKeys, 0, "contacts");
+  }
   if (opts.requireUnit && propertyUnitError(property)) {
     missing.push(UNIT_ADDRESS_FIELD);
   }

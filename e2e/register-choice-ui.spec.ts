@@ -290,11 +290,12 @@ for (const [path, title, nextTitle] of [
       await expect(page).toHaveURL(new RegExp(path + "$"));
       await direct.click();
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      // 거래 버튼만 눌러도 매물·고객 모두 다음 질문이 한 번만 열린다.
       await page.getByRole("button", { name: "월세", exact: true }).click();
-      if (path === "/properties/new") {
-        await page.getByRole("button", { name: "다음", exact: true }).click();
-      }
       await expect(page.getByRole("heading", { name: nextTitle })).toBeVisible();
+      // 이전 질문은 접지 않고 위에 그대로 남으며 새 질문은 아래에 한 번만 열린다.
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.getByRole("heading", { name: nextTitle })).toHaveCount(1);
       // 계속 입력하면 고른 거래와 현재 카드가 그대로 남는다.
       await page.getByTestId("registration-cancel").click();
       await page.getByRole("button", { name: "계속 입력", exact: true }).click();
@@ -345,18 +346,50 @@ for (const [path, title, nextTitle] of [
       await expect(page.getByRole("button", { name: "이전", exact: true })).toBeDisabled();
 
       await page.getByRole("button", { name: "월세", exact: true }).click();
-      if (path === "/properties/new") {
-        await page.getByRole("button", { name: "다음", exact: true }).click();
-      }
       await expect(page.getByRole("heading", { name: nextTitle })).toBeVisible();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      // 입력만으로는 다음 칸이 열리지 않고, 연락처·추가내용은 아직 없다.
+      await expect(page.getByRole("heading", { name: /연락처를 알려주세요/ })).toHaveCount(0);
       await page.getByRole("button", { name: "이전", exact: true }).click();
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.getByRole("heading", { name: nextTitle })).toBeVisible();
     } finally {
       await purgeE2eUser(userId);
     }
   });
 }
-
+for (const [path, title, nextTitle] of [
+  ["/customers/new", "어떤 거래를 찾으세요?", "어떤 매물을 찾으세요?"],
+  ["/properties/new", "어떤 거래인가요?", "어떤 매물인가요?"],
+] as const) {
+  test(`${path}: 거래를 다시 펼쳐도 확정값이 유지되고 월세→매매로 바꾸면 다음 질문은 한 번만 남는다`, async ({ page }) => {
+    requireE2eBackendEnv(test);
+    const user = uniqueUser("regdeal");
+    let userId: string | undefined;
+    try {
+      await signupViaUi(page, user);
+      await loginViaUi(page, user);
+      userId = (await getAppAuth(page))?.user?.id;
+      await prepareAppPage(page);
+      await page.goto(path);
+      await page.getByRole("button", { name: "직접 입력", exact: true }).click();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await page.getByRole("button", { name: "월세", exact: true }).click();
+      await expect(page.getByRole("heading", { name: nextTitle })).toHaveCount(1);
+      // 같은 값을 다시 누르면 지우지 않고 선택지만 펼친다 → 다음 질문은 그대로.
+      await page.getByRole("button", { name: "월세", exact: true }).click();
+      await expect(page.getByRole("button", { name: "매매", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "전세", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: nextTitle })).toHaveCount(1);
+      // 다른 거래를 고르면 선택지가 다시 접히고 질문이 중복 생성되지 않는다.
+      await page.getByRole("button", { name: "매매", exact: true }).click();
+      await expect(page.getByRole("button", { name: "월세", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: nextTitle })).toHaveCount(1);
+    } finally {
+      await purgeE2eUser(userId);
+    }
+  });
+}
 
 test("메시지 실패는 원문을 유지하고 충돌은 같은 확인 화면에서 수정한다", async ({ page }) => {
   requireE2eBackendEnv(test);

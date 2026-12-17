@@ -6,6 +6,7 @@ import {
   resolveTalkDealType,
   talkGuideSteps,
   type IntakeStepKey,
+  type TalkGuideOptions,
 } from "@/lib/intakeSteps";
 import { applyPropertyRegistrationIntake } from "@/lib/registrationIntake";
 import { stepOfField } from "@/lib/registrationFlow";
@@ -23,6 +24,9 @@ import type { Property } from "@/lib/types";
  * 카드 안에서 받는 음성 키(`voiceKeys`)는 기존 파서 키(`talkGuideSteps`)를 그대로 쓴다.
  * 파서·저장 필드는 새로 만들지 않는다.
  */
+/** 신규 매물 대화 카드 전용 가이드 옵션 — 매매에서도 임차인 역할 질문을 둔다 */
+export const TALK_CARD_GUIDE_OPTS: TalkGuideOptions = { keepSaleTenant: true };
+
 export type PropertyTalkCardId =
   | "contact"
   | "deal"
@@ -88,7 +92,8 @@ export function propertyTalkDraft(steps: PropertyTalkStepPartials): {
   noDeposit: boolean;
   optionsNone: boolean;
 } {
-  const intake = buildIntakeFromSteps(steps, "property");
+  // 신규 카드는 매매에서도 임차인(선택) 번호를 보존한다. 구형 가이드는 그대로 생략한다.
+  const intake = buildIntakeFromSteps(steps, "property", { keepTenantPhoneOnSale: true });
   const property = applyPropertyRegistrationIntake(createEmptyProperty(), intake);
   if (needsRoomBathCounts(property.roomType)) {
     if (intake.roomCount === undefined && property.roomType !== "투룸") {
@@ -111,7 +116,7 @@ export function propertyTalkCards(steps: PropertyTalkStepPartials): PropertyTalk
     roomType === "토지" || roomType === "건물"
       ? "매매"
       : resolveTalkDealType(steps.dealType, steps.money);
-  const guide = talkGuideSteps("property", roomType, deal);
+  const guide = talkGuideSteps("property", roomType, deal, TALK_CARD_GUIDE_OPTS);
   const specs: RegistrationStepSpec[] = propertySteps(property);
   const cards: PropertyTalkCard[] = [];
   for (const spec of specs) {

@@ -204,9 +204,12 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
   onRoomTypeOpenChange,
   onRoomType,
   onDealType,
+  keepDealOnReselect = false,
   onPatch,
   part,
 }: {
+  /** 신규 등록 전용 — 거래종류를 다시 눌러도 확정값을 지우지 않고 선택지만 펼친다 */
+  keepDealOnReselect?: boolean;
   /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
   part?: "type" | "deal" | "money";
   draft: Pick<
@@ -376,6 +379,7 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
           invalid={isInvalid("dealType")}
           value={effectiveDealType}
           onChange={onDealType}
+          keepOnReselect={keepDealOnReselect}
           types={isLandOrBuilding ? (["매매"] as const) : undefined}
         />
       </div>

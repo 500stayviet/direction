@@ -276,11 +276,18 @@ export function talkInsuranceDepositOf(
   return insuranceDepositOf(money.deposit, money.depositTo);
 }
 
+/**
+ * 신규 등록 대화 전용 가이드 옵션.
+ * `keepSaleTenant`: 매매에서도 임차인(두 번째 선택 연락처) 질문을 유지한다. 구형 가이드는 매매 임차인을 생략한다.
+ */
+export type TalkGuideOptions = { keepSaleTenant?: boolean };
+
 function skipTalkGuideLine(
   kind: IntakeKind,
   key: IntakeStepKey,
   roomType?: string | null,
-  dealType?: IntakeParseResult["dealType"]
+  dealType?: IntakeParseResult["dealType"],
+  guideOpts?: TalkGuideOptions
 ): boolean {
   const land = roomType === "토지";
   const building = roomType === "건물";
@@ -310,7 +317,12 @@ function skipTalkGuideLine(
   ) {
     return true;
   }
-  if (kind === "property" && key === "tenantPhone" && dealType === "매매") {
+  if (
+    kind === "property" &&
+    key === "tenantPhone" &&
+    dealType === "매매" &&
+    !guideOpts?.keepSaleTenant
+  ) {
     return true;
   }
   // 옵션은 주거용 매물만 묻는다(고객 옵션 요구사항·상가·사무실·토지·건물은 생략)
@@ -326,13 +338,14 @@ function skipTalkGuideLine(
 export function talkGuideSteps(
   kind: IntakeKind,
   roomType?: string | null,
-  dealType?: IntakeParseResult["dealType"]
+  dealType?: IntakeParseResult["dealType"],
+  guideOpts?: TalkGuideOptions
 ): IntakeStepLine[] {
   const forcedDeal = isLandOrBuilding(roomType) ? "매매" : dealType;
   const base = kind === "customer" ? CUSTOMER_GUIDE_BASE : PROPERTY_GUIDE_BASE;
   const lines: IntakeStepLine[] = [];
   for (const line of base) {
-    if (skipTalkGuideLine(kind, line.key, roomType, forcedDeal)) continue;
+    if (skipTalkGuideLine(kind, line.key, roomType, forcedDeal, guideOpts)) continue;
     if (line.key === "landlordPhone") {
       lines.push({
         ...line,
@@ -367,13 +380,14 @@ export const INTAKE_GUIDE_STEPS: Record<IntakeKind, IntakeStepLine[]> = {
 
 function guideForTalkState(
   kind: IntakeKind,
-  steps?: Partial<Record<IntakeStepKey, Partial<IntakeParseResult> | undefined>>
+  steps?: Partial<Record<IntakeStepKey, Partial<IntakeParseResult> | undefined>>,
+  guideOpts?: TalkGuideOptions
 ): IntakeStepLine[] {
   const room = steps?.roomType?.roomType;
   const deal = isLandOrBuilding(room)
     ? "매매"
     : resolveTalkDealType(steps?.dealType, steps?.money);
-  return talkGuideSteps(kind, room, deal);
+  return talkGuideSteps(kind, room, deal, guideOpts);
 }
 
 export type IntakeStepParseOutcome = {
@@ -1601,12 +1615,17 @@ export function parseIntakeStepChain(
     requireContactRole?: boolean;
     /** 사용자가 직접 고른 칸에는 역할 없는 번호도 받는다 */
     rolelessFor?: IntakeStepKey;
+    /** 신규 매물 카드: 매매에서도 임차인(선택) 연락처 질문을 유지한다 */
+    keepSaleTenant?: boolean;
   }
 ): IntakeStepChainResult {
   const steps = { ...existingSteps };
   const commits: IntakeStepChainResult["commits"] = [];
   let text = raw.replace(/\s+/g, " ").trim();
-  const currentGuide = () => guideForTalkState(kind, steps);
+  const guideOpts: TalkGuideOptions | undefined = opts?.keepSaleTenant
+    ? { keepSaleTenant: true }
+    : undefined;
+  const currentGuide = () => guideForTalkState(kind, steps, guideOpts);
   let guide = currentGuide();
   let index = startIndex;
 
@@ -1622,7 +1641,7 @@ export function parseIntakeStepChain(
     if (cancel && !cancelText) break;
     if (cancelText) text = cancelText;
 
-    const prior = priorStepsMerged(steps, kind, index);
+    const prior = priorStepsMerged(steps, kind, index, guideOpts);
     const mergedPrior =
       key === "flags" && steps.flags
         ? { ...prior, ...steps.flags }
@@ -2343,7 +2362,11 @@ export function buildIntakeFromSteps(
   opts?: { keepTenantPhoneOnSale?: boolean }
 ): IntakeParseResult {
   const result: IntakeParseResult = { options: [], notes: "" };
-  for (const line of guideForTalkState(kind, steps)) {
+  for (const line of guideForTalkState(
+    kind,
+    steps,
+    opts?.keepTenantPhoneOnSale ? { keepSaleTenant: true } : undefined
+  )) {
     const partial = steps[line.key];
     if (!partial) continue;
     mergePartial(result, partial);
@@ -2377,9 +2400,10 @@ export function buildIntakeFromSteps(
 export function priorStepsMerged(
   steps: Partial<Record<IntakeStepKey, Partial<IntakeParseResult>>>,
   kind: IntakeKind,
-  beforeIndex: number
+  beforeIndex: number,
+  guideOpts?: TalkGuideOptions
 ): Partial<IntakeParseResult> {
-  const lines = guideForTalkState(kind, steps);
+  const lines = guideForTalkState(kind, steps, guideOpts);
   const merged: Partial<IntakeParseResult> = { options: [] };
   for (let i = 0; i < beforeIndex; i += 1) {
     const key = lines[i]?.key;

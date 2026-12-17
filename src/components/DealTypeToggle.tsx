@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { DealType } from "@/lib/types";
 import { DEAL_TYPES } from "@/lib/constants";
 import { reselectHint, reselectHintClass } from "@/lib/choiceHint";
@@ -19,6 +20,8 @@ interface DealTypeToggleProps {
   /** 라벨 옆 예) 안내 */
   hint?: string;
   types?: readonly DealType[];
+  /** 신규 등록 전용 — 선택값을 다시 누르면 값을 지우지 않고 선택지만 펼친다 */
+  keepOnReselect?: boolean;
 }
 
 export function DealTypeToggle({
@@ -29,6 +32,7 @@ export function DealTypeToggle({
   invalid,
   types = DEAL_TYPES,
   hint,
+  keepOnReselect = false,
 }: DealTypeToggleProps) {
   const allowed: DealType[] = types.filter((type) =>
     DEAL_TYPES.includes(type)
@@ -36,7 +40,9 @@ export function DealTypeToggle({
   const selected: DealType | "" =
     value && allowed.includes(value) ? value : "";
   const canToggleOff = allowed.length > 1;
-  const collapsed = Boolean(selected) && canToggleOff;
+  // 신규 등록 전용: 선택된 값을 다시 누르면 지우지 않고 선택지만 펼친다(다른 값을 고를 때까지 보존).
+  const [expanded, setExpanded] = useState(false);
+  const collapsed = Boolean(selected) && canToggleOff && !(keepOnReselect && expanded);
   const shown: DealType[] =
     collapsed && selected ? [selected] : allowed;
 
@@ -79,6 +85,15 @@ export function DealTypeToggle({
               key={type}
               type="button"
               onClick={() => {
+                if (keepOnReselect) {
+                  if (active && canToggleOff) {
+                    setExpanded((open) => !open);
+                    return;
+                  }
+                  setExpanded(false);
+                  onChange(type);
+                  return;
+                }
                 if (active && canToggleOff) onChange("");
                 else onChange(type);
               }}

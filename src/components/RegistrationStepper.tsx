@@ -6,7 +6,13 @@ import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { INTAKE_STACK_BUTTON_CLASS } from "@/components/IntakeSourceBar";
-import { stepCounter, type ReviewRow } from "@/lib/registrationFlow";
+import {
+  revealNextStep,
+  stepCounter,
+  stepFlowState,
+  syncRevealedSteps,
+  type ReviewRow,
+} from "@/lib/registrationFlow";
 import { registrationSurfaceClass } from "@/lib/uiInvalid";
 import { ensureRegistrationStepHistory, isAnyModalOpen, regNav } from "@/lib/registrationHistory";
 
@@ -14,6 +20,13 @@ export interface RegistrationStepDef {
   id: string;
   title: string;
   render: () => ReactNode;
+  /** 비워 두고 건너뛸 수 있는 질문(연락처·추가내용·건물 정보) */
+  optional?: boolean;
+  /**
+   * 직접 `다음`을 눌렀을 때 질문 안의 다음 입력을 먼저 열어야 하면 열고 true를 반환한다.
+   * true면 이동하지 않는다(매물 연락처의 두 번째 역할 칸).
+   */
+  onNext?: () => boolean;
 }
 
 type Phase =
@@ -108,15 +121,54 @@ export function RegistrationStepper({
     phaseStepId !== null && !steps.some((s) => s.id === phaseStepId);
   const stepIds = steps.map((s) => s.id);
 
+  /** 한 페이지에 이미 열린 질문(순서는 steps 기준)과 지나간 질문. 열린 질문은 접지 않는다. */
+  const [revealed, setRevealed] = useState<string[]>([]);
+  const [left, setLeft] = useState<string[]>([]);
+  const prevStepIdsRef = useRef<string[]>(stepIds);
+  const scrollToRef = useRef<string | null>(null);
+  const stepIdsSig = stepIds.join("|");
+  useEffect(() => {
+    const prev = prevStepIdsRef.current;
+    const next = stepIdsSig ? stepIdsSig.split("|") : [];
+    prevStepIdsRef.current = next;
+    if (prev.join("|") === stepIdsSig) return;
+    setRevealed((r) => syncRevealedSteps(r, prev, next));
+    setLeft((l) => l.filter((id) => next.includes(id)));
+    // 새로 적용된 앞쪽 질문은 지나간 질문처럼 입력 필요로 보이게 한다.
+    const added = next.filter((id) => !prev.includes(id));
+    if (added.length > 0) setLeft((l) => [...new Set([...l, ...added])]);
+  }, [stepIdsSig]);
+
+  const openFlowAt = (id: string, markLeft?: string) => {
+    if (markLeft && markLeft !== id) setLeft((l) => (l.includes(markLeft) ? l : [...l, markLeft]));
+    setRevealed((r) => (r.includes(id) ? r : syncRevealedSteps([...r, id], stepIds, stepIds)));
+    setPhase({ kind: "step", id, fromReview: false });
+  };
+
+  // 새 질문·이동 뒤 현재 질문이 가려지지 않을 만큼만 스크롤한다.
+  useEffect(() => {
+    const id = scrollToRef.current;
+    if (!id || phase.kind !== "step" || phase.id !== id) return;
+    scrollToRef.current = null;
+    const raf = requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(`[data-flow-step="${id}"]`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [phase, revealed]);
+
   useEffect(() => {
     if (!jumpTo || jumpTo.nonce === lastJump.current) return;
     lastJump.current = jumpTo.nonce;
     if (stepIds.includes(jumpTo.stepId)) {
-      setPhase({
-        kind: "step",
-        id: jumpTo.stepId,
-        fromReview: jumpTo.fromReview ?? true,
-      });
+      const fromReview = jumpTo.fromReview ?? true;
+      if (fromReview) {
+        setPhase({ kind: "step", id: jumpTo.stepId, fromReview: true });
+      } else {
+        scrollToRef.current = jumpTo.stepId;
+        openFlowAt(jumpTo.stepId);
+      }
     }
     // stepIds는 steps 정의에서 파생되며 jumpTo.nonce 변경 때만 반응한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,10 +262,19 @@ export function RegistrationStepper({
   useEffect(() => {
     if (!phaseStepMissing) return;
     // 12-c: 돌아갈 행이 함께 사라졌으면 확인 화면 제목으로 포커스한다(아래 효과)
-    setPhase((cur) => ({
-      kind: "review",
-      scrollKey: cur.kind === "step" ? cur.rowKey : undefined,
-    }));
+    setPhase((cur) => {
+      // 한 페이지 입력 중이면 확인 화면으로 보내지 않고 남아 있는 가장 가까운 열린 질문에 머문다.
+      if (cur.kind === "step" && !cur.fromReview) {
+        const fallback = [...revealed].reverse().find((id) => stepIds.includes(id)) ?? stepIds[0];
+        if (fallback) return { kind: "step", id: fallback, fromReview: false };
+      }
+      return {
+        kind: "review",
+        scrollKey: cur.kind === "step" ? cur.rowKey : undefined,
+      };
+    });
+    // 현재 질문이 사라질 때만 반응한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phaseStepMissing]);
 
   // 12-c: 수정 완료·취소로 확인 화면에 돌아오면 원래 행으로 스크롤·포커스한다.
@@ -291,6 +352,9 @@ export function RegistrationStepper({
             if (!steps[0]) return;
             // 직접 탭과 같은 이벤트 안에서 기록을 추가해 브라우저 뒤로가기와의 경합을 줄인다.
             pushStepHistory();
+            // 첫 질문만 열어 두고, 이후 질문은 다음을 누를 때 한 묶음씩 아래에 연다.
+            setRevealed([steps[0].id]);
+            setLeft([]);
             setPhase({ kind: "step", id: steps[0].id, fromReview: false });
           }}
         >
@@ -329,26 +393,142 @@ export function RegistrationStepper({
     const step = steps[idx];
     if (!step) return null;
     const counter = stepCounter(stepIds, phase.id);
-    const goNext = (silent = false) => {
-      const message = validateStep(step.id, silent);
+    /** 확인 화면에서 한 행을 고칠 때: 기존처럼 검증이 막히면 안내하고 확인 화면으로 돌아간다. */
+    const finishReviewEdit = () => {
+      const message = validateStep(step.id, false);
       if (message) {
-        if (!silent) setWarn(message);
+        setWarn(message);
         return;
       }
       onStepConfirmed?.(step.id);
-      if (phase.fromReview) {
-        setPhase({ kind: "review", scrollKey: phase.rowKey });
-      } else if (idx + 1 < steps.length) {
-        setPhase({ kind: "step", id: steps[idx + 1].id, fromReview: false });
+      setPhase({ kind: "review", scrollKey: phase.kind === "step" ? phase.rowKey : undefined });
+    };
+    /**
+     * 한 페이지 입력에서 아래 질문으로 이동한다.
+     * - auto(선택 확정): 필드가 완성된 경우만, 다음 질문이 아직 열리지 않았을 때만 진행한다.
+     * - 수동 다음: 필수 누락이어도 이동하고 지나간 질문에 `입력 필요`를 표시한다.
+     */
+    const flowNext = (mode: "auto" | "next" | "skip") => {
+      const complete = validateStep(step.id, true) === null;
+      if (mode === "auto") {
+        if (!complete) return;
+        if (revealed.includes(steps[idx + 1]?.id ?? "")) return;
+      } else if (mode === "next" && step.onNext?.()) {
+        return;
+      }
+      if (complete) onStepConfirmed?.(step.id);
+      if (idx + 1 < steps.length) {
+        const nextId = steps[idx + 1].id;
+        scrollToRef.current = nextId;
+        setRevealed((r) => revealNextStep(r, stepIds, step.id));
+        setLeft((l) => (l.includes(step.id) ? l : [...l, step.id]));
+        setPhase({ kind: "step", id: nextId, fromReview: false });
       } else {
+        setLeft((l) => (l.includes(step.id) ? l : [...l, step.id]));
         setPhase({ kind: "review" });
       }
     };
-    goNextRef.current = () => goNext(true);
+    goNextRef.current = () => (phase.fromReview ? finishReviewEdit() : flowNext("auto"));
     const goPrev = () => {
-      if (phase.fromReview) setPhase({ kind: "review", scrollKey: phase.rowKey });
-      else if (idx > 0) setPhase({ kind: "step", id: steps[idx - 1].id, fromReview: false });
+      if (phase.fromReview) {
+        setPhase({ kind: "review", scrollKey: phase.rowKey });
+      } else if (idx > 0) {
+        scrollToRef.current = steps[idx - 1].id;
+        openFlowAt(steps[idx - 1].id, step.id);
+      }
     };
+    const isLast = idx + 1 >= steps.length;
+
+    if (!phase.fromReview) {
+      const visible = steps.filter((s) => revealed.includes(s.id) || s.id === step.id);
+      return (
+        <div className="space-y-3" data-testid="registration-flow">
+          {visible.map((s) => {
+            const current = s.id === step.id;
+            const state = stepFlowState(rows, s.id);
+            const showState = left.includes(s.id);
+            const sCounter = stepCounter(stepIds, s.id);
+            return (
+              <div
+                key={s.id}
+                data-flow-step={s.id}
+                data-flow-state={showState ? state : undefined}
+                data-flow-current={current ? "true" : undefined}
+                onPointerDownCapture={() => {
+                  if (!current) openFlowAt(s.id, step.id);
+                }}
+                onFocusCapture={() => {
+                  if (!current) openFlowAt(s.id, step.id);
+                }}
+              >
+                <Card
+                  className={`relative space-y-4 !p-4 ${registrationSurfaceClass} ${
+                    current ? "ring-2 ring-blue-200" : ""
+                  }`}
+                >
+                  {sCounter ? (
+                    <span className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
+                      {sCounter.current}/{sCounter.total}
+                    </span>
+                  ) : null}
+                  <div className="pr-12">
+                    <h2 className="text-[20px] font-extrabold text-gray-900">{s.title}</h2>
+                    {showState ? (
+                      <p
+                        className={`mt-0.5 text-[12px] font-bold ${
+                          state === "done"
+                            ? "text-emerald-600"
+                            : state === "check"
+                              ? "text-orange-600"
+                              : "text-red-500"
+                        }`}
+                        data-testid={`flow-state-${s.id}`}
+                      >
+                        {state === "done"
+                          ? "✓ 완료"
+                          : state === "required"
+                            ? "입력 필요"
+                            : state === "reselect"
+                              ? "다시 선택 필요"
+                              : "확인 필요"}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div>{s.render()}</div>
+                </Card>
+                {current ? (
+                  <div className="mt-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button variant="secondary" size="lg" onClick={goPrev} disabled={idx === 0}>
+                        이전
+                      </Button>
+                      <Button size="lg" onClick={() => flowNext("next")}>
+                        {isLast ? "입력 내용 확인" : "다음"}
+                      </Button>
+                    </div>
+                    {s.optional ? (
+                      <button
+                        type="button"
+                        className="mt-2 min-h-[44px] w-full text-[14px] font-bold text-gray-500"
+                        onClick={() => flowNext("skip")}
+                      >
+                        건너뛰기
+                      </button>
+                    ) : null}
+                    <div className="mt-2">{cancelButton}</div>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          <RequiredFieldWarnModal
+            open={warn !== null}
+            message={warn ?? ""}
+            onClose={() => setWarn(null)}
+          />
+        </div>
+      );
+    }
     return (
       <div>
         <Card className={`relative mt-1 space-y-4 !p-4 ${registrationSurfaceClass}`}>
@@ -362,26 +542,22 @@ export function RegistrationStepper({
           </h2>
           <div key={step.id}>{step.render()}</div>
         </Card>
-        {/* 버튼은 현재 입력 바로 아래에 두어 순차 입력과 함께 아래로 내려간다 */}
         <div className="mt-3">
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" size="lg" onClick={goPrev} disabled={!phase.fromReview && idx === 0}>
-              {phase.fromReview ? "취소" : "이전"}
+            <Button variant="secondary" size="lg" onClick={goPrev}>
+              취소
             </Button>
-            <Button size="lg" onClick={() => goNext()}>
-              {phase.fromReview ? "수정 완료" : "다음"}
+            <Button size="lg" onClick={finishReviewEdit}>
+              수정 완료
             </Button>
           </div>
-          {!phase.fromReview ? <div className="mt-2">{cancelButton}</div> : null}
         </div>
-        {phase.fromReview ? (
-          <RegistrationCancelModal
-            open={cancelOpen}
-            onKeep={() => setCancelOpen(false)}
-            onConfirm={returnToMethod}
-            returnToMethod
-          />
-        ) : null}
+        <RegistrationCancelModal
+          open={cancelOpen}
+          onKeep={() => setCancelOpen(false)}
+          onConfirm={returnToMethod}
+          returnToMethod
+        />
         <RequiredFieldWarnModal
           open={warn !== null}
           message={warn ?? ""}

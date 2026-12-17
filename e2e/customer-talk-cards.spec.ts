@@ -38,7 +38,7 @@ test("신규 고객: 입력 방식은 직접 → 대화 → 메시지 → 사진
   }
 });
 
-test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러야 한 장씩 넘어가고 미입력 목적지에서 자동 듣기", async ({
+test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식마다 질문이 누적되며 계속 듣는다", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -62,116 +62,140 @@ test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러
     const primary = page.getByTestId("intake-talk-primary");
     const next = page.getByTestId("intake-talk-next");
     const prev = page.getByTestId("intake-talk-prev");
+    const card = (id: string) => page.getByTestId(`intake-talk-card-${id}`);
+    const row = (key: string) => page.getByTestId(`intake-talk-row-${key}`);
 
-    // 권한이 허용돼도 자동으로 듣지 않는다 — 조작부는 카드 바로 아래
-    await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
-    await expect(page.getByTestId("intake-talk-card-contact")).toHaveCount(0);
-    await expect(page.getByTestId("intake-talk-row-dealType")).toContainText("매매, 전세, 월세");
+    // 권한이 허용돼도 자동으로 듣지 않는다 — 처음에는 거래종류 질문만 보인다
+    await expect(card("deal")).toBeVisible();
+    await expect(card("contact")).toHaveCount(0);
+    await expect(row("dealType")).toContainText("매매, 전세, 월세");
     await expect(page.getByTestId("intake-talk-controls")).toBeVisible();
-    await expect(page.getByText(/수정할 항목은 눌러 다시 말하고/)).toBeVisible();
+    await expect(page.getByText(/값이 완성되면 자동으로 다음 질문을 듣습니다/)).toBeVisible();
     await page.waitForTimeout(800);
     await expect(primary).toHaveText(/말하기/);
     await expect(prev).toBeDisabled();
     await expect(next).toHaveCSS("background-color", "rgb(255, 255, 255)");
 
-    // 거래종류 없이 다음 → 차단·안내
+    // 필수 질문이 비어 있어도 수동 다음은 이동하고, 지나간 질문에 입력 필요를 표시한다
     await next.click();
-    await expect(page.getByTestId("intake-talk-notice")).toBeVisible();
-    await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
+    await expect(card("type")).toBeVisible();
+    await expect(card("deal")).toBeVisible();
+    await expect(page.getByTestId("intake-talk-notice")).toHaveCount(0);
+    await expect(page.getByTestId("intake-talk-card-state-deal")).toHaveText("입력 필요");
+    await expect(primary).toHaveText("말하기");
+    await prev.click();
+    await expect(card("deal")).toHaveAttribute("data-active", "true");
 
+    // 첫 말하기는 사용자 탭. 정상 최종 인식이면 다음 질문이 아래에 열리고 계속 듣는다.
     await primary.click();
     await expect(primary).toHaveText("정지");
     await emitTalkStep(page, "월세");
-    await expect(primary).toHaveText("다시 말하기");
-    await expect(page.getByTestId("intake-talk-complete-guide")).toContainText("수정할 내용이 없으면 ‘다음’을 누르세요.");
-    await expect(page.getByTestId("intake-talk-complete-guide")).toHaveCSS("color", "rgb(37, 99, 235)");
-    await expect(next).toHaveCSS("background-color", "rgb(37, 99, 235)");
-    await expect(next).toHaveCSS("color", "rgb(255, 255, 255)");
-    // 최종 인식 뒤 2초를 넘겨 기다려도 같은 카드에 머문다
-    await page.waitForTimeout(2_500);
-    await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
-
-    // 한 번 탭 = 한 장. 명시적 다음을 누른 미입력 카드에서는 자동으로 듣는다.
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-type")).toBeVisible();
-    await expect(next).toHaveCSS("background-color", "rgb(255, 255, 255)");
-
-    // 평형은 숫자만 말해도 평으로 받는다.
+    await expect(row("dealType")).toContainText("월세");
+    await expect(card("type")).toHaveAttribute("data-active", "true");
+    await expect(card("deal")).toBeVisible();
     await expect(primary).toHaveText("정지");
+
+    // 평형은 숫자만 말해도 평으로 받고, 같은 유형 카드에서 이어 듣다가 완성되면 금액이 열린다.
     await emitTalkStep(page, "원룸");
-    await expect(page.getByTestId("intake-talk-row-roomType")).toContainText("원룸");
+    await expect(row("roomType")).toContainText("원룸");
+    await expect(card("money")).toHaveCount(0);
     await emitTalkStep(page, "이십오");
-    await expect(page.getByTestId("intake-talk-row-usableArea")).toContainText("25평");
-    // 이미 채운 평형 항목을 눌러 다시 인식할 수 있다.
-    await page.getByTestId("intake-talk-row-usableArea").click();
+    await expect(row("usableArea")).toContainText("25평");
+    await expect(card("money")).toHaveAttribute("data-active", "true");
     await expect(primary).toHaveText("정지");
-    await emitTalkStep(page, "20");
-    await expect(page.getByTestId("intake-talk-row-usableArea")).toContainText("20평");
 
-    // 12-b: 월세 금액 ‘3000에 50’은 보증금·월세 둘 다 표시되고 수동 다음으로만 넘어간다
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-money")).toBeVisible();
+    // 이미 채운 평형 항목을 누르면 즉시 정지하고 값은 그대로다. 다시 말하기만 그 값을 비운다.
+    await row("usableArea").click();
+    await expect(primary).toHaveText("다시 말하기");
+    await expect(row("usableArea")).toContainText("25평");
+    await expect(row("roomType")).toContainText("원룸");
+    await primary.click();
     await expect(primary).toHaveText("정지");
-    await emitTalkStep(page, "3000에 50");
-    const moneyRow = page.getByTestId("intake-talk-row-money");
-    await expect(moneyRow).toContainText(/3,?000|3천/);
-    await expect(moneyRow).toContainText("50");
-    await page.waitForTimeout(2_500);
-    await expect(page.getByTestId("intake-talk-card-money")).toBeVisible();
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-location")).toBeVisible();
+    // 비워진 칸은 예시 문구(예) 25 또는 25평)로 돌아가며 "25평"만 단독으로 남지 않는다
+    await expect(row("usableArea")).toContainText("예)");
+    await expect(row("roomType")).toContainText("원룸");
+    await emitTalkStep(page, "20");
+    await expect(row("usableArea")).toContainText("20평");
+    await expect(card("money")).toHaveAttribute("data-active", "true");
+
+    // 미완성 금액(보증금만)은 값을 보이되 넘어가지 않는다. 월세까지 말해야 위치로 넘어간다.
+    await emitTalkStep(page, "보증금 3000");
+    await expect(row("money")).toContainText(/3,?000|3천/);
+    await expect(card("location")).toHaveCount(0);
     await expect(primary).toHaveText("정지");
+    await emitTalkStep(page, "월세 50");
+    await expect(row("money")).toContainText("50");
+    await expect(card("location")).toHaveAttribute("data-active", "true");
+
+    // 지역·단일 날짜처럼 이어 말할 수 있는 응답은 기존 보류 시간 뒤에 넘어가며 침묵 때문에 멈추지 않는다.
     await emitTalkStep(page, "강동구 성내동");
-    await expect(page.getByTestId("intake-talk-row-location")).toContainText("성내동");
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-moveIn")).toBeVisible();
-    await expect(page.getByTestId("intake-talk-row-dates")).toContainText("1월 5일부터 1월 10일까지");
+    await expect(row("location")).toContainText("성내동");
+    await expect(card("moveIn")).toBeVisible({ timeout: 8_000 });
+    await expect(primary).toHaveText("정지");
     await emitTalkStep(page, "1월 5일부터 1월 10일까지");
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-conditions")).toBeVisible();
+    await expect(card("conditions")).toBeVisible();
+
+    // 조건은 일부만 말하면 미입력으로 남기고 같은 질문에서 이어 듣는다.
     await emitTalkStep(page, "대출필요 엘베필요");
     await expect(page.getByTestId("intake-talk-complete-guide")).toHaveCount(0);
     await expect(primary).toHaveText("정지");
-    const flags = page.getByTestId("intake-talk-row-flags");
+    const flags = row("flags");
     await expect(flags).toContainText("대출필요");
     await expect(flags).not.toContainText("엘베필요");
     await expect(flags).toContainText("미입력:");
-    await expect(page.getByTestId("intake-talk-row-elevator")).toContainText("엘리베이터 필요");
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-conditions")).toBeVisible();
+    await expect(row("elevator")).toContainText("엘리베이터 필요");
     await expect(flags).toHaveAttribute("aria-current", "step");
-    await expect(primary).toHaveText("정지");
     await emitTalkStep(page, "주차 필요 보증보험 불필요");
     await expect(flags).toContainText("주차필요");
     await expect(flags).toContainText("대출필요");
-    await expect(primary).toHaveText("다시 말하기");
-    await expect(page.getByTestId("intake-talk-complete-guide")).toBeVisible();
-    // 조건 다음은 연락처 카드, 그 다음이 추가내용이다.
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
-    await expect(page.getByTestId("intake-talk-card-memo")).toHaveCount(0);
-    await expect(page.getByTestId("intake-talk-row-phone")).toBeVisible();
 
-    // 연락처 공란으로도 추가내용으로 넘어간다(미입력은 확인 화면에서 안내)
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-memo")).toBeVisible();
-    await expect(page.getByTestId("intake-talk-notice")).toHaveCount(0);
-    await expect(page.getByTestId("intake-talk-row-notes")).toContainText("추가내용");
+    // 연락처: 고객명은 선택이라 번호부터 받는다. 미완성 번호는 확정·진행하지 않는다.
+    await expect(card("contact")).toHaveAttribute("data-active", "true");
+    await expect(card("memo")).toHaveCount(0);
+    await expect(primary).toHaveText("정지");
+    await emitTalkStep(page, "010 1234");
+    await expect(row("phone")).toContainText("예)");
+    await expect(card("memo")).toHaveCount(0);
+    await emitTalkStep(page, "5678");
+    await expect(row("phone")).toContainText("010-1234-5678");
+    await expect(card("memo")).toHaveAttribute("data-active", "true");
+    await expect(primary).toHaveText("정지");
+
+    // 수동 이전은 즉시 정지한다. 이미 끝난 인식의 늦은 이벤트는 다른 행에 값을 쓰지 않는다.
     await prev.click();
-    await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
+    await expect(card("contact")).toHaveAttribute("data-active", "true");
+    await expect(primary).toHaveText("말하기");
+    await emitTalkStep(page, "김철수");
+    await page.waitForTimeout(300);
+    await expect(row("name")).not.toContainText("김철수");
+    await expect(row("phone")).toContainText("010-1234-5678");
+    await expect(primary).toHaveText("말하기");
 
+    // 연락처 행 선택도 정지·보존. 다시 말하기는 선택한 번호만 비우고 새 최종 번호로 바꾼다.
+    await row("phone").click();
+    await expect(primary).toHaveText("다시 말하기");
+    await expect(row("phone")).toContainText("010-1234-5678");
     await primary.click();
     await expect(primary).toHaveText("정지");
-    await emitTalkStep(page, "홍길동 010 1234 5678");
-    await expect(page.getByTestId("intake-talk-row-phone")).toContainText("010-1234-5678");
-    await expect(primary).toHaveText("다시 말하기");
+    // 비워진 칸은 예시 문구로 돌아가고(예) 010-1234-5678) 다른 칸 값은 그대로다
+    await expect(row("phone")).toContainText("예)");
+    await expect(row("roomType")).toContainText("원룸");
+    await emitTalkStep(page, "010 9999 8888");
+    await expect(row("phone")).toContainText("010-9999-8888");
+    await expect(card("memo")).toHaveAttribute("data-active", "true");
 
-    // 다음 → 이전: 연락처 값 보존, 다시 말하기 표시
-    await next.click();
-    await expect(page.getByTestId("intake-talk-card-memo")).toBeVisible();
+    // 추가내용: 최종 인식 뒤에도 계속 듣다가 입력 내용 확인 버튼에서만 화면을 넘긴다.
+    await emitTalkStep(page, "남향");
+    await expect(row("notes")).toContainText("남향");
+    await page.waitForTimeout(2_500);
+    await expect(primary).toHaveText("정지");
+    await expect(page.getByTestId("intake-talk-apply")).toBeVisible();
+
+    // 정지 뒤 이전 질문으로 돌아오면 입력된 값이 보존되고 다시 말하기가 표시된다.
+    await primary.click();
+    await expect(primary).toHaveText(/말하기/);
     await prev.click();
-    await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
-    await expect(page.getByTestId("intake-talk-row-phone")).toContainText("010-1234-5678");
+    await row("phone").click();
     await expect(primary).toHaveText(/다시 말하기/);
     const initialViewport = page.viewportSize();
     for (const width of [320, 390, 430]) {
@@ -188,6 +212,10 @@ test("신규 고객 대화 카드: 첫 음성은 직접 시작, 다음을 눌러
         return rects.length === 1 && rects[0].left >= button.left &&
           rects[0].right <= button.right && el.scrollWidth <= el.clientWidth + 1;
       })).toBe(true);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1
+      );
+      expect(overflow).toBe(false);
     }
     if (initialViewport) await page.setViewportSize(initialViewport);
     expect(aiCalls).toBe(0);

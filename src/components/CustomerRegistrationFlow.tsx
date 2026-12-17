@@ -35,6 +35,7 @@ import {
   firstMissingInStep,
   nextReselectKeys,
   reviewValuesOf,
+  crossesDealGroup,
 } from "@/lib/registrationFlow";
 import { applyCustomerRegistrationIntake } from "@/lib/registrationIntake";
 import type { IntakeParseResult } from "@/lib/intakeParse";
@@ -113,7 +114,23 @@ export function CustomerRegistrationFlow({
   const onPhoneChange = useCallback((phone: string) => patch({ phone }), [patch]);
   const handleDealTypeChange = useCallback(
     (next: DealType | "") => {
-      setDraft((prev) => applyCustomerDealType(prev, next));
+      setDraft((prev) => {
+        const applied = applyCustomerDealType(prev, next);
+        // 매매 ↔ 전세·월세는 금액의 의미가 달라 이전 금액을 새 거래의 값으로 재사용하지 않는다.
+        if (!crossesDealGroup(prev.dealType, next)) return applied;
+        return {
+          ...applied,
+          deposit: 0,
+          depositTo: 0,
+          monthlyRent: 0,
+          monthlyRentTo: 0,
+          depositNone: false,
+          depositToNone: false,
+          depositSingle: true,
+          monthlyRentSingle: true,
+          insuranceNeeded: "",
+        };
+      });
       // 거래종류가 확정되면 다음 장(매물유형)으로 한 번 이동한다.
       if (next) requestAdvance("deal");
     },
@@ -299,6 +316,7 @@ export function CustomerRegistrationFlow({
             onRoomTypeOpenChange={setRoomTypeOpen}
             onRoomType={applyRoomType}
             onDealType={handleDealTypeChange}
+            keepDealOnReselect
             {...common}
           />
         );
@@ -347,6 +365,7 @@ export function CustomerRegistrationFlow({
   const stepDefs = steps.map((st) => ({
     id: st.id,
     title: st.title,
+    optional: st.id === "contact" || st.id === "memo",
     render: () => renderStep(st.id),
   }));
 

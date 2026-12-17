@@ -11,28 +11,42 @@ import {
   uniqueUser,
 } from "./helpers";
 
+/** 첫 말하기만 직접 누르고, 최종 인식마다 다음 질문이 열리며 계속 듣는 흐름으로 연락처까지 간다 */
 async function enterLandSaleUntilContact(page: Page) {
   const primary = page.getByTestId("intake-talk-primary");
-  const next = page.getByTestId("intake-talk-next");
   const answers = [
     ["deal", "dealType", "매매", /매매$/],
-    ["type", "roomType", "토지 대지 100평", /토지/],
+    // 토지는 유형 → 지목 → 면적을 각각 열린 질문에서 말한다
+    ["type", "roomType", "토지", /토지/],
+    ["type", "landCategory", "대", /대/],
+    ["type", "landArea", "100평", /100/],
     ["money", "money", "3억", /3억|30,?000/],
     ["address", "location", "강동구 성내동 111-1", /성내동 111-1/],
   ] as const;
+  await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
+  await expect(primary).toHaveText("말하기");
+  await primary.click();
+  await expect(primary).toHaveText("정지");
   for (const [card, row, phrase, value] of answers) {
-    await expect(page.getByTestId(`intake-talk-card-${card}`)).toBeVisible();
-    await expect(primary).toHaveText("말하기");
-    await primary.click();
-    await expect(primary).toHaveText("정지");
+    await expect(page.getByTestId(`intake-talk-card-${card}`)).toHaveAttribute(
+      "data-active",
+      "true"
+    );
+    await expect(page.getByTestId(`intake-talk-row-${row}`)).toHaveAttribute(
+      "aria-current",
+      "step"
+    );
     await emitTalkStep(page, phrase);
     await expect(page.getByTestId(`intake-talk-row-${row}`)).toContainText(value);
-    await next.click();
   }
-  await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
+  await expect(page.getByTestId("intake-talk-card-contact")).toHaveAttribute(
+    "data-active",
+    "true"
+  );
+  await expect(primary).toHaveText("정지");
 }
 
-test("매물 대화 입력: 거래종류로 시작해 다음·이전에서도 마이크는 말하기를 눌러야 켜진다", async ({
+test("매물 대화 입력: 최종 인식마다 질문이 누적되고 수동 이동은 마이크를 즉시 끈다", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -50,7 +64,7 @@ test("매물 대화 입력: 거래종류로 시작해 다음·이전에서도 �
     await page.getByRole("button", { name: "대화로 입력" }).click();
     await allowDeviceConsentIfShown(page);
 
-    // 첫 카드는 거래종류. 카드가 열려도 자동으로 듣지 않고, 말하기를 눌러야 시작한다
+    // 첫 질문은 거래종류. 열려도 자동으로 듣지 않고, 말하기를 눌러야 시작한다
     await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
     await expect(page.getByTestId("intake-talk-card-contact")).toHaveCount(0);
     const primary = page.getByTestId("intake-talk-primary");
@@ -58,25 +72,36 @@ test("매물 대화 입력: 거래종류로 시작해 다음·이전에서도 �
     await primary.click();
     await expect(primary).toHaveText("정지");
 
+    // 최종 인식으로 거래종류가 완성되면 다음 질문이 아래에 열리고 계속 듣는다
     await emitTalkStep(page, "매매");
     await expect(page.getByTestId("intake-talk-row-dealType")).toContainText("매매");
-
-    // 다음으로 매물유형 카드를 열어도 마이크는 꺼져 있다(말하기)
-    await page.getByTestId("intake-talk-next").click();
-    await expect(page.getByTestId("intake-talk-card-type")).toBeVisible();
-    await expect(primary).toHaveText("말하기");
-
-    // 이전으로 돌아오면 입력된 값이 남고 다시 말하기로 수정한다
-    await page.getByTestId("intake-talk-prev").click();
+    await expect(page.getByTestId("intake-talk-card-type")).toHaveAttribute("data-active", "true");
     await expect(page.getByTestId("intake-talk-card-deal")).toBeVisible();
+    await expect(primary).toHaveText("정지");
+
+    // 수동 다음은 듣기를 즉시 끄고 질문을 한 번만 더 연다
+    await page.getByTestId("intake-talk-next").click();
+    await expect(page.getByTestId("intake-talk-card-money")).toHaveAttribute("data-active", "true");
+    await expect(primary).toHaveText("말하기");
+    await expect(page.getByTestId("intake-talk-card-type")).toBeVisible();
+
+    // 이전으로 돌아오면 입력된 값이 남고, 늦은 인식 이벤트는 다른 행에 값을 쓰지 않는다
+    await page.getByTestId("intake-talk-prev").click();
+    await page.getByTestId("intake-talk-prev").click();
+    await expect(page.getByTestId("intake-talk-card-deal")).toHaveAttribute("data-active", "true");
     await expect(page.getByTestId("intake-talk-row-dealType")).toContainText("매매");
+    await expect(primary).toHaveText("다시 말하기");
+    await emitTalkStep(page, "월세");
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId("intake-talk-row-dealType")).toContainText("매매");
+    await expect(page.getByTestId("intake-talk-row-dealType")).not.toContainText("월세");
     await expect(primary).toHaveText("다시 말하기");
   } finally {
     await purgeE2eUser(userId);
   }
 });
 
-test("매물 대화 입력: 연락처는 추가내용 직전이고 비워도 넘어가며 매매는 매도인으로 표시한다", async ({
+test("매물 대화 입력: 연락처는 역할부터 고르고 첫 번호 뒤 나머지 역할은 건너뛸 수 있다(매매는 임차인 선택)", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -97,22 +122,113 @@ test("매물 대화 입력: 연락처는 추가내용 직전이고 비워도 넘
     await enterLandSaleUntilContact(page);
 
     const primary = page.getByTestId("intake-talk-primary");
-    const phoneRow = page.getByTestId("intake-talk-row-landlordPhone");
-    // 매매: 임대인 대신 매도인 표시
-    await expect(phoneRow).toContainText("매도인");
-    await expect(phoneRow).not.toContainText("임대인");
+    const sellerRow = page.getByTestId("intake-talk-row-landlordPhone");
+    const tenantRow = page.getByTestId("intake-talk-row-tenantPhone");
+    const next = page.getByTestId("intake-talk-next");
+    // 매매: 임대인 대신 매도인, 임차인도 선택 역할로 같은 카드에 있다
+    await expect(sellerRow).toContainText("매도인");
+    await expect(sellerRow).not.toContainText("임대인");
+    await expect(tenantRow).toContainText("임차인");
+    await expect(page.getByTestId("intake-talk-contact-role-hint")).toBeVisible();
+    // 첫 화면에는 역할 선택지만 보이고 번호 예시는 없다
+    await expect(sellerRow).not.toContainText("예)");
+    await expect(tenantRow).not.toContainText("예)");
 
-    // 연락처 공란으로 추가내용까지 넘어가고, 이전으로 돌아올 수 있다
-    await page.getByTestId("intake-talk-next").click();
-    await expect(page.getByTestId("intake-talk-card-memo")).toBeVisible();
-    await page.getByTestId("intake-talk-prev").click();
-    await expect(page.getByTestId("intake-talk-card-contact")).toBeVisible();
+    // 숫자만으로는 최초 역할을 추정하지 않는다
+    await emitTalkStep(page, "010-3333-4444");
+    await expect(page.getByTestId("intake-talk-notice")).toBeVisible();
+    await expect(sellerRow).not.toContainText("010-3333-4444");
+    await expect(tenantRow).not.toContainText("010-3333-4444");
 
+    // 화면에서 역할을 누르면 듣기는 멈추고 그 역할의 번호 질문만 열린다. 말하기를 눌러 번호를 받는다.
+    await sellerRow.click();
+    await expect(sellerRow).toHaveAttribute("aria-pressed", "true");
+    await expect(sellerRow).toContainText("예)");
+    await expect(tenantRow).toHaveCount(0);
+    await expect(primary).toHaveText("말하기");
     await primary.click();
     await expect(primary).toHaveText("정지");
-    await emitTalkStep(page, "매도인 010-3333-4444");
-    await expect(phoneRow).toContainText("010-3333-4444");
-    await expect(phoneRow).toContainText("매도인");
+    await emitTalkStep(page, "010-3333-4444");
+    await expect(sellerRow).toContainText("010-3333-4444");
+
+    // 첫 번호가 끝나면 나머지 역할(임차인)이 열리고 계속 듣는다. 건너뛰어도 듣기는 유지된다.
+    await expect(tenantRow).toBeVisible();
+    await expect(tenantRow).toHaveAttribute("aria-current", "step");
+    await expect(primary).toHaveText("정지");
+    await expect(next).toHaveText(/건너뛰기/);
+    await next.click();
+    await expect(page.getByTestId("intake-talk-card-memo")).toHaveAttribute("data-active", "true");
+    await expect(primary).toHaveText("정지");
+    // 두 번째 역할은 비워 둔 채 예시 문구만 남는다
+    await expect(tenantRow).toContainText("예)");
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
+
+test("매물 대화 입력: 역할 이름만 말하면 그 번호 질문이 열리고 듣기를 유지하며, 다른 역할은 번호 완성 뒤에 열린다", async ({
+  page,
+}) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("talkrolename");
+  let userId: string | undefined;
+  try {
+    await prepareIntakeE2ePage(page);
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+
+    await page.goto("/properties/new");
+    await page.getByRole("button", { name: "대화로 입력" }).click();
+    await allowDeviceConsentIfShown(page);
+
+    await enterLandSaleUntilContact(page);
+    const primary = page.getByTestId("intake-talk-primary");
+    const sellerRow = page.getByTestId("intake-talk-row-landlordPhone");
+    const tenantRow = page.getByTestId("intake-talk-row-tenantPhone");
+
+    await emitTalkStep(page, "매도인");
+    await expect(sellerRow).toHaveAttribute("aria-pressed", "true");
+    await expect(sellerRow).toHaveAttribute("aria-current", "step");
+    await expect(sellerRow).toContainText("예)");
+    await expect(tenantRow).toHaveCount(0);
+    await expect(primary).toHaveText("정지");
+
+    await emitTalkStep(page, "010-3333-4444");
+    await expect(sellerRow).toContainText("010-3333-4444");
+    await expect(tenantRow).toBeVisible();
+    await expect(tenantRow).toHaveAttribute("aria-current", "step");
+    await expect(primary).toHaveText("정지");
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
+
+test("매물 대화 입력: 말한 역할의 번호 뒤 나머지 역할은 번호만 말해도 받는다", async ({ page }) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("talkrole");
+  let userId: string | undefined;
+  try {
+    await prepareIntakeE2ePage(page);
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+
+    await page.goto("/properties/new");
+    await page.getByRole("button", { name: "대화로 입력" }).click();
+    await allowDeviceConsentIfShown(page);
+
+    await enterLandSaleUntilContact(page);
+    const sellerRow = page.getByTestId("intake-talk-row-landlordPhone");
+    const tenantRow = page.getByTestId("intake-talk-row-tenantPhone");
+
+    await emitTalkStep(page, "임차인 010-5555-6666");
+    await expect(tenantRow).toContainText("010-5555-6666");
+    await expect(sellerRow).toHaveAttribute("aria-current", "step");
+    await emitTalkStep(page, "010-3333-4444");
+    await expect(sellerRow).toContainText("010-3333-4444");
+    await expect(tenantRow).toContainText("010-5555-6666");
+    await expect(page.getByTestId("intake-talk-card-memo")).toHaveAttribute("data-active", "true");
   } finally {
     await purgeE2eUser(userId);
   }
@@ -138,7 +254,7 @@ test("매물 대화 입력: 연락처를 비운 채 확인까지 가고 확인�
     // 매매는 매도인으로 표시되고 연락처가 비어 있어도 추가내용 → 확인으로 넘어간다
     await expect(page.getByTestId("intake-talk-row-landlordPhone")).toContainText("매도인");
     await page.getByTestId("intake-talk-next").click();
-    await expect(page.getByTestId("intake-talk-card-memo")).toBeVisible();
+    await expect(page.getByTestId("intake-talk-card-memo")).toHaveAttribute("data-active", "true");
     await page.getByTestId("intake-talk-apply").click();
 
     await expect(page.getByRole("heading", { name: "입력 내용 확인" })).toBeVisible({
@@ -158,7 +274,7 @@ test("매물 대화 입력: 연락처를 비운 채 확인까지 가고 확인�
   }
 });
 
-test("매물 대화 입력: 정지하면 값이 남고 다시 말하기로 같은 칸을 다시 받는다", async ({
+test("매물 대화 입력: 정지하면 값이 남고 다시 말하기만 대상 값을 비우고 새로 받는다", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -185,16 +301,24 @@ test("매물 대화 입력: 정지하면 값이 남고 다시 말하기로 같�
     await primary.click();
     await expect(primary).toHaveText("말하기");
 
-    // 말하기 → 거래종류: 인식되면 카드가 자동 정지되어 '다시 말하기'
+    // 말하기 → 거래종류: 최종 인식되면 다음 질문이 열리고 계속 듣는다
     await primary.click();
     await expect(primary).toHaveText("정지");
     await emitTalkStep(page, "전세");
     await expect(dealRow).toContainText("전세");
-    await expect(primary).toHaveText("다시 말하기");
+    await expect(page.getByTestId("intake-talk-card-type")).toHaveAttribute("data-active", "true");
+    await expect(primary).toHaveText("정지");
 
-    // 다시 말하기: 같은 칸을 새로 받는다
+    // 수동으로 거래종류 행을 누르면 즉시 정지하고 값은 남는다
+    await dealRow.click();
+    await expect(primary).toHaveText("다시 말하기");
+    await expect(dealRow).toContainText("전세");
+
+    // 다시 말하기: 같은 칸만 비우고 새로 받는다
     await primary.click();
     await expect(primary).toHaveText("정지");
+    // 비워진 칸은 예시 문구로 돌아간다
+    await expect(dealRow).toContainText("예)");
     await emitTalkStep(page, "월세");
     await expect(dealRow).toContainText("월세");
     await expect(dealRow).not.toContainText("전세");

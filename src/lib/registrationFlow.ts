@@ -3,6 +3,8 @@
  * 확인 화면 행 상태, 단계 번호, 앞 항목 변경에 따른 `다시 선택 필요` 표시를 다룬다.
  */
 
+import { isTalkPhoneComplete } from "@/lib/format";
+
 export type ReviewStatus = "filled" | "required" | "optional" | "reselect" | "check";
 
 export interface ReviewRowDef {
@@ -127,6 +129,162 @@ export function reviewValuesOf(
   rows: readonly ReviewRowDef[]
 ): Record<string, string> {
   return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+}
+
+/* ───────── 한 페이지 단계 입력: 열린 질문 관리 ───────── */
+
+/**
+ * `currentId` 질문 다음 질문을 열린 목록에 한 번만 추가한다. 이미 열려 있으면 그대로 둔다.
+ * 반환 순서는 항상 `stepIds` 순서를 따른다.
+ */
+export function revealNextStep(
+  revealed: readonly string[],
+  stepIds: readonly string[],
+  currentId: string
+): string[] {
+  const i = stepIds.indexOf(currentId);
+  const nextId = i >= 0 ? stepIds[i + 1] : undefined;
+  const set = new Set(revealed);
+  if (nextId) set.add(nextId);
+  return stepIds.filter((id) => set.has(id));
+}
+
+/**
+ * 질문 목록이 바뀐 뒤 열린 목록을 맞춘다.
+ * - 더 이상 적용되지 않는 질문은 제거한다.
+ * - 이미 열린 마지막 질문보다 앞에 새로 적용된 질문은 함께 열어 누락으로 보이게 한다.
+ */
+export function syncRevealedSteps(
+  revealed: readonly string[],
+  prevStepIds: readonly string[],
+  nextStepIds: readonly string[]
+): string[] {
+  const kept = nextStepIds.filter((id) => revealed.includes(id));
+  const lastIdx = Math.max(-1, ...kept.map((id) => nextStepIds.indexOf(id)));
+  const added = nextStepIds.filter(
+    (id, i) => !prevStepIds.includes(id) && i < lastIdx
+  );
+  const set = new Set([...kept, ...added]);
+  return nextStepIds.filter((id) => set.has(id));
+}
+
+export type StepFlowState = "required" | "check" | "reselect" | "done";
+
+/** 한 질문에 속한 확인 행들로 질문 카드의 상태를 정한다. */
+export function stepFlowState(
+  rows: readonly ReviewRow[],
+  stepId: string
+): StepFlowState {
+  const own = rows.filter((r) => r.stepId === stepId);
+  if (own.some((r) => r.status === "required")) return "required";
+  if (own.some((r) => r.status === "check")) return "check";
+  if (own.some((r) => r.status === "reselect")) return "reselect";
+  return "done";
+}
+
+/* ───────── 매물 연락처: 역할 선택 → 첫 번호 → 다른 역할 ───────── */
+
+export type ContactRole = "tenant" | "landlord";
+
+/** 매매·토지·건물은 매도인, 그 외 임대 거래는 임대인으로 부른다. */
+export function isSaleContact(
+  dealType: string | undefined,
+  roomType: string | undefined
+): boolean {
+  return dealType === "매매" || roomType === "토지" || roomType === "건물";
+}
+
+export function contactRoleLabel(role: ContactRole, sale: boolean): string {
+  if (role === "tenant") return "임차인";
+  return sale ? "매도인" : "임대인";
+}
+
+export function contactOtherRole(role: ContactRole): ContactRole {
+  return role === "tenant" ? "landlord" : "tenant";
+}
+
+/** 형식이 완성된 전화번호. 대화 입력과 같은 정규화·완성 검사(010은 11자리)를 쓴다. */
+export function isPhoneComplete(value: string | undefined): boolean {
+  return isTalkPhoneComplete(value ?? "");
+}
+
+export interface ContactFlowState {
+  first: ContactRole | null;
+  secondOpen: boolean;
+}
+
+/** 이미 입력된 번호가 있으면(확인 화면 재수정 등) 해당 역할과 두 번째 칸을 복원한다. */
+export function initialContactState(
+  tenantPhone: string | undefined,
+  landlordPhone: string | undefined
+): ContactFlowState {
+  const hasTenant = (tenantPhone ?? "").replace(/\D/g, "").length > 0;
+  const hasLandlord = (landlordPhone ?? "").replace(/\D/g, "").length > 0;
+  if (hasTenant && hasLandlord) return { first: "tenant", secondOpen: true };
+  // 첫 번호만 완성돼 있으면(확인 화면 재수정) 다른 역할 칸도 바로 열어 둔다.
+  if (hasTenant) return { first: "tenant", secondOpen: isPhoneComplete(tenantPhone) };
+  if (hasLandlord) return { first: "landlord", secondOpen: isPhoneComplete(landlordPhone) };
+  return { first: null, secondOpen: false };
+}
+
+/**
+ * 연락처 질문에서 `다음`을 눌렀을 때 먼저 다른 역할 칸을 열어야 하는지 판정한다.
+ * 첫 번호가 완성됐고 두 번째 칸이 아직 닫혀 있으면 칸만 열고 이동은 하지 않는다.
+ */
+export function advanceContactState(
+  state: ContactFlowState,
+  phones: Record<ContactRole, string | undefined>
+): { consumed: boolean; state: ContactFlowState } {
+  if (state.first && !state.secondOpen && isPhoneComplete(phones[state.first])) {
+    return { consumed: true, state: { ...state, secondOpen: true } };
+  }
+  return { consumed: false, state };
+}
+
+/** 두 번째 역할 칸을 보일지. 값이 이미 있으면 항상 보인다. */
+export function showSecondContact(
+  state: ContactFlowState,
+  phones: Record<ContactRole, string | undefined>
+): boolean {
+  if (!state.first) return false;
+  const other = contactOtherRole(state.first);
+  return state.secondOpen || (phones[other] ?? "").replace(/\D/g, "").length > 0;
+}
+
+/* ───────── 거래 변경에 따른 초안 정리 ───────── */
+
+export type DealGroup = "sale" | "lease" | "";
+
+export function dealGroupOf(dealType: string | undefined): DealGroup {
+  if (dealType === "매매") return "sale";
+  if (dealType === "전세" || dealType === "월세") return "lease";
+  return "";
+}
+
+/** 매매 ↔ 전세·월세처럼 금액·역할의 의미가 바뀌는 거래 변경인지 */
+export function crossesDealGroup(
+  prev: string | undefined,
+  next: string | undefined
+): boolean {
+  const a = dealGroupOf(prev);
+  const b = dealGroupOf(next);
+  return a !== "" && b !== "" && a !== b;
+}
+
+/**
+ * 매물 초안의 거래가 매매 ↔ 전세·월세로 바뀌면 이전 금액과 임대인/매도인 번호를 비운다.
+ * 임차인 번호·주소·추가내용 등 독립 값은 유지하고, 같은 그룹 안의 변경은 그대로 둔다.
+ */
+export function clearPropertyForDealCross<
+  T extends {
+    dealType?: string;
+    deposit?: number;
+    monthlyRent?: number;
+    landlordPhone?: string;
+  },
+>(prevDealType: string | undefined, next: T): T {
+  if (!crossesDealGroup(prevDealType, next.dealType)) return next;
+  return { ...next, deposit: 0, monthlyRent: 0, landlordPhone: "" };
 }
 
 /* ───────── 조건 장의 순차 표시 ───────── */

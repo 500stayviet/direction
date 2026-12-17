@@ -29,6 +29,11 @@ import {
   firstMissingInStep,
   nextReselectKeys,
   reviewValuesOf,
+  advanceContactState,
+  clearPropertyForDealCross,
+  crossesDealGroup,
+  initialContactState,
+  type ContactFlowState,
   type OptionsAnswer,
 } from "@/lib/registrationFlow";
 import { applyPropertyRegistrationIntake } from "@/lib/registrationIntake";
@@ -85,9 +90,37 @@ export function PropertyRegistrationFlow({
   /** 주거용 옵션 `있음/없음` 응답(저장하지 않는 초안 상태) — 슬라이드를 오가도 유지된다 */
   const [optionsAnswer, setOptionsAnswer] = useState<OptionsAnswer>("");
 
+  /** 연락처 질문의 화면 상태(첫 역할·두 번째 칸). 저장 필드는 기존 tenantPhone/landlordPhone */
+  const [contactState, setContactState] = useState<ContactFlowState>(() =>
+    initialContactState(property.tenantPhone, property.landlordPhone)
+  );
+
   const propertyRef = useRef(property);
   const noDepositRef = useRef(false);
+  const contactStateRef = useRef(contactState);
   propertyRef.current = property;
+  contactStateRef.current = contactState;
+
+  /**
+   * 입력 칸의 변경. 거래가 매매 ↔ 전세·월세로 바뀌면 이전 금액과 임대인/매도인 번호는
+   * 새 거래의 값으로 재사용하지 않는다(임차인 번호·주소·추가내용 등 독립 값은 유지).
+   */
+  const handleEditorChange = useCallback(
+    (next: Property) => {
+      const prev = propertyRef.current;
+      if (!crossesDealGroup(prev.dealType, next.dealType)) {
+        onChange(next);
+        return;
+      }
+      setNoDeposit(false);
+      setContactState((s) => ({
+        first: s.first === "landlord" ? null : s.first,
+        secondOpen: false,
+      }));
+      onChange(clearPropertyForDealCross(prev.dealType, next));
+    },
+    [onChange]
+  );
 
   const hasContent = Boolean(
     onlyDigits(property.tenantPhone ?? "").length >= 9 ||
@@ -109,6 +142,7 @@ export function PropertyRegistrationFlow({
     setReviewKeys([]);
     setNoDeposit(false);
     setOptionsAnswer("");
+    setContactState({ first: null, secondOpen: false });
   }, [onChange]);
 
   const applyIntakeParsed = useCallback(
@@ -119,6 +153,8 @@ export function PropertyRegistrationFlow({
       // 주소 슬라이드를 거치지 않고 확인 화면으로 가도 구조 주소를 만든다
       const next = structuredAddress ? syncUnitAddress(applied) : applied;
       onChange(next);
+      // 메시지·사진으로 들어온 번호도 확인 화면 재수정에서 각각 편집할 수 있게 연락처 상태를 맞춘다
+      setContactState(initialContactState(next.tenantPhone, next.landlordPhone));
       // 음성·메시지에서 명시한 옵션만 응답으로 반영한다 — 말하지 않은 옵션은 미확인으로 남아 확인 화면에서 묻는다
       if ((next.options ?? []).length > 0) setOptionsAnswer("있음");
       else if (parsed.optionsNone === true) setOptionsAnswer("없음");
@@ -245,15 +281,29 @@ export function PropertyRegistrationFlow({
   const stepDefs = steps.map((st) => ({
     id: st.id,
     title: st.title,
+    optional: st.id === "contact" || st.id === "memo" || st.id === "buildingInfo",
+    onNext:
+      st.id === "contact"
+        ? () => {
+            const cur = propertyRef.current;
+            const out = advanceContactState(contactStateRef.current, {
+              tenant: cur.tenantPhone,
+              landlord: cur.landlordPhone,
+            });
+            if (out.consumed) setContactState(out.state);
+            return out.consumed;
+          }
+        : undefined,
     render: () => (
       <PropertyEditor
         slide={st.id as PropertySlide}
         onChoice={(stepId) =>
           setAdvance((a) => ({ stepId, nonce: (a?.nonce ?? 0) + 1 }))
         }
+        contactFlow={{ state: contactState, onChange: setContactState }}
         index={0}
         property={property}
-        onChange={onChange}
+        onChange={handleEditorChange}
         noDeposit={noDeposit}
         onNoDepositChange={setNoDeposit}
         optionsAnswer={optionsAnswer}
