@@ -105,8 +105,7 @@ export default function NewCustomerPage() {
     router.replace("/customers");
   };
 
-  return (
-    <main>
+  const header = (
       <PageHeader
         title="고객 등록"
         onBack={!USE_STEP_REGISTRATION || methodVisible ? goBack : undefined}
@@ -117,8 +116,13 @@ export default function NewCustomerPage() {
           </DetailHeaderButton>
         }
       />
+  );
+
+  return (
+    <main>
       {USE_STEP_REGISTRATION ? (
         <CustomerRegistrationFlow
+          header={header}
           onSubmit={handleSubmit}
           onExit={() => {
             const fromHome = new URLSearchParams(window.location.search).get("from") === "home";
@@ -130,11 +134,14 @@ export default function NewCustomerPage() {
           hideTeamShare
         />
       ) : (
+        <>
+        {header}
         <CustomerForm
           onSubmit={handleSubmit}
           submitLabel="고객등록하기"
           hideTeamShare
         />
+        </>
       )}
       <BlankFormModal
         open={formOpen}

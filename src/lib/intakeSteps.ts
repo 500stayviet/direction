@@ -142,7 +142,7 @@ const DEAL_TYPE_EXAMPLE = PROPERTY_DEAL_TYPE_EXAMPLE;
 const ROOM_BATH_LINE: IntakeStepLine = {
   key: "roomBath",
   name: "방 수 · 화장실 수",
-  example: "방 3개, 화장실 1개",
+  example: "방 3개 화장실 1개 또는 방3 화1",
 };
 
 const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { PageHeader } from "@/components/ui/PageHeader";
 import type { DealType } from "@/lib/types";
 import type { IntakeKind, IntakeParseResult } from "@/lib/intakeParse";
 import { talkRoomBathExplicitInput } from "@/lib/intakeParse";
@@ -43,6 +44,7 @@ import {
   absorbCommitted,
   absorbPhoneSpeech,
   composeTalkText,
+  isCompleteInterimMobilePhone,
   readSpeechResultsSince,
 } from "@/lib/speechTranscript";
 import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
@@ -293,6 +295,7 @@ export function IntakeTalkModal({
   const [showTalkEnded, setShowTalkEnded] = useState(false);
   const [showSilenceStop, setShowSilenceStop] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
+  const [retakeKey, setRetakeKey] = useState<IntakeStepKey>();
   const [error, setError] = useState("");
   const [speechSupported, setSpeechSupported] = useState(true);
 
@@ -463,6 +466,7 @@ export function IntakeTalkModal({
     setActiveIndex(index);
     setSteps({});
     setTalkStarted(false);
+    setRetakeKey(undefined);
     setShowTalkEnded(false);
     setNotesDraftBoth("");
     stepSpeechRef.current = "";
@@ -616,7 +620,7 @@ export function IntakeTalkModal({
           !["location", "dates", "restAddress", "roomBath", "notes"].includes(key)) return;
       const row = stepsRef.current[key];
       if (key === "notes") {
-        if (!notesDraftRef.current.trim()) return;
+        if (!notesDraftRef.current.trim() && !stepLiveRef.current.trim()) return;
       } else {
         if (!row?.display || !guideStepComplete(key, row, stepsRef.current, kind)) return;
         if (key === "location" && kind === "property" && locationStepNeedsHold(row.partial, kind)) return;
@@ -630,13 +634,12 @@ export function IntakeTalkModal({
       fieldHoldTimerRef.current = setTimeout(() => {
         fieldHoldTimerRef.current = null;
         if (!listeningRef.current || guide[activeIndexRef.current]?.key !== key || openRangePendingRef.current) return;
-        if (stepLiveRef.current.trim()) {
-          scheduleFieldHoldRef.current();
+        if (key === "notes") {
+          finishNotesRef.current();
           return;
         }
-        // 신규 대화는 침묵 때문에 임의로 멈추지 않는다. 확정값만 정리하고 다음 질문으로 이어 듣는다.
-        if (key === "notes") {
-          commitNotesRef.current();
+        if (stepLiveRef.current.trim()) {
+          scheduleFieldHoldRef.current();
           return;
         }
         advanceRef.current(key, stepsRef.current);
@@ -744,7 +747,7 @@ export function IntakeTalkModal({
     scheduleFieldHoldRef.current = scheduleFieldHoldAdvance;
   }, [scheduleFieldHoldAdvance]);
 
-  const handleApplyRef = useRef<() => void>(() => {});
+  const finishNotesRef = useRef<() => void>(() => {});
   const settlingRef = useRef(false);
   /** 임대로 말한 거래를 토지·건물 전환 때 매매로 자동 확정했는지(일반 유형으로 돌아오면 다시 묻는다) */
   const autoLandDealRef = useRef(false);
@@ -936,7 +939,7 @@ export function IntakeTalkModal({
         if (next.draft === base && !next.draft) return false;
         heardCommittedRef.current = true;
         setNotesDraftBoth(next.draft);
-        // 짧은 무음 뒤 음성만 정지한다. 확인 화면은 사용자가 누를 때만 연다.
+        // 잠시 조용하면 추가내용을 확정하고 확인 버튼을 표시한다.
         scheduleFieldHoldAdvance();
         return true;
       }
@@ -1435,6 +1438,7 @@ export function IntakeTalkModal({
       // 이동·정지로 끝난 인식의 늦은 이벤트가 다른 카드에 반영되지 않게 한다.
       if (waitForNext && recRef.current !== rec) return;
       // Web Speech는 같은 세션의 이전 최종 결과를 매 이벤트에 포함한다.
+      processedResultIndexRef.current = Math.min(processedResultIndexRef.current, ev.results.length);
       const start = Math.max(ev.resultIndex ?? 0, processedResultIndexRef.current);
       const spoken = readSpeechResultsSince(ev.results, start);
       if (spoken.sessionFinal || spoken.live) {
@@ -1453,6 +1457,19 @@ export function IntakeTalkModal({
         return;
       }
       const key = activeKeyRef.current;
+      const interimIndex = Math.max(start, processedResultIndexRef.current);
+      if (
+        waitForNext && (key === "phone" || (isPropertyPhoneKey(key) && rolelessForRef.current === key)) &&
+        interimIndex + 1 === ev.results.length && !ev.results[interimIndex]?.isFinal &&
+        isCompleteInterimMobilePhone(stepSpeechRef.current, spoken.live) &&
+        processUtteranceRef.current(spoken.live)
+      ) {
+        // 같은 번호의 최종 이벤트가 도착해도 다음 항목으로 넘기지 않는다.
+        if (recRef.current === rec) processedResultIndexRef.current = interimIndex + 1;
+        stepLiveRef.current = "";
+        resetStepSpeech();
+        return;
+      }
       if (key === "location" || key === "restAddress" || key === "roomBath") {
         const composed = composeTalkText(
           stepSpeechRef.current,
@@ -1466,6 +1483,7 @@ export function IntakeTalkModal({
       if (waitForNext && !listeningRef.current) return;
       stepLiveRef.current = spoken.live;
       setStepLive(spoken.live);
+      if (waitForNext && key === "notes" && spoken.live) scheduleFieldHoldRef.current();
     };
     rec.onend = () => {
       if (pendingListenRef.current) {
@@ -1475,6 +1493,7 @@ export function IntakeTalkModal({
       }
       if (recRef.current !== rec) return;
       if (silenceAutoStoppedRef.current) return;
+      if (waitForNext && activeKeyRef.current === "notes" && fieldHoldTimerRef.current !== null) return;
       resetStepSpeech();
       processedResultIndexRef.current = 0;
       // 계속 듣기 의사가 활성일 때만, 언어·브라우저가 세션을 끝낸 경우에 이어 받는다.
@@ -1670,6 +1689,7 @@ export function IntakeTalkModal({
     setOpenRangePending(false);
     const key = guide[activeIndexRef.current]?.key;
     if (key && !preserveCurrent) clearStep(key);
+    setRetakeKey(undefined);
     setError("");
     setShowTalkEnded(false);
     setShowSilenceStop(false);
@@ -1735,6 +1755,20 @@ export function IntakeTalkModal({
   useEffect(() => {
     haltRef.current = haltListening;
     startListeningRef.current = startListening;
+    finishNotesRef.current = () => {
+      const live = stepLiveRef.current.trim();
+      if (live) {
+        const next = applyNotesUtterance(notesDraftRef.current, live);
+        setNotesDraftBoth(next.draft);
+        if (next.clear) {
+          clearStep("notes");
+          return;
+        }
+      }
+      if (!notesDraftRef.current.trim()) return;
+      haltListening();
+      commitNotesDraft();
+    };
     commitNotesRef.current = () => {
       if (
         guide[activeIndexRef.current]?.key === "notes" &&
@@ -1771,7 +1805,7 @@ export function IntakeTalkModal({
     if (key) openCard(talkCardOfKey(kind, key));
   }, [activeIndex, cardMode, guideKeys, kind, open, openCard]);
 
-  // 현재 질문을 모달 제목과 조작부 사이의 본문 가운데에 맞춘다.
+  // 현재 질문을 제목과 하단 조작부 사이의 본문 가운데에 맞춘다.
   useEffect(() => {
     if (!cardMode || !open) return;
     const cards = talkCardsRef.current;
@@ -1850,13 +1884,16 @@ export function IntakeTalkModal({
   const isLastCard = talkCards
     ? activeCardIndex >= talkCards.length - 1
     : activeIndex >= guide.length - 1;
+  const reviewReady = cardMode && isLastCard && !listening && Boolean(steps.notes?.complete);
   const currentCardReady = waitForNext && !listening && !error && !openRangePending && currentRowFilled &&
     (activeCard
       ? talkCardMissingOf(kind, stepPartialsFromRecords(steps), activeCard.id).length === 0
       : Boolean(currentKey && guideStepComplete(currentKey, steps[currentKey], steps, kind) &&
         !(currentKey === "location" && kind === "property" && locationStepNeedsHold(steps.location?.partial, kind))));
   const primaryKind: TalkPrimaryKind = waitForNext
-    ? listening
+    ? reviewReady
+      ? "finish"
+      : listening
       ? "stop"
       : "start"
     : talkPrimaryKind({
@@ -1866,16 +1903,19 @@ export function IntakeTalkModal({
         allComplete,
       });
   const primaryLabel = waitForNext
-    ? listening
+    ? reviewReady
+      ? "입력 내용 확인"
+      : listening
       ? "정지"
-      : currentKey && (steps[currentKey]?.display || steps[currentKey]?.complete)
+      : currentKey && (retakeKey === currentKey || steps[currentKey]?.display || steps[currentKey]?.complete)
         ? "다시 말하기"
         : "말하기"
     : talkPrimaryLabel(primaryKind);
 
   const handlePrimary = () => {
     if (waitForNext) {
-      if (listeningRef.current) settleTake(true);
+      if (reviewReady) handleApply();
+      else if (listeningRef.current) settleTake(true);
       else {
         const key = guide[activeIndexRef.current]?.key;
         // 미완료 조건은 이미 답한 대출 등을 지우지 않고 주차 등 남은 항목만 이어서 받는다.
@@ -1899,9 +1939,12 @@ export function IntakeTalkModal({
     if (!speechSupported) return;
     const key = guide[index]?.key;
     if (!key) return;
-    // 수동 행 선택: 듣기·보류 타이머를 해제하고 기존 답변은 그대로 둔다.
-    // 마이크는 사용자가 `말하기`/`다시 말하기`를 눌러야 켜지며, 그때만 대상 값을 비운다.
+    // 신규 등록에서 행을 다시 누르면 해당 답만 비우고 말하기를 기다린다.
     settleTake();
+    if (cardMode) {
+      if (stepsRef.current[key]?.display || stepsRef.current[key]?.complete) setRetakeKey(key);
+      clearStep(key);
+    }
     openRangePendingRef.current = false;
     setOpenRangePending(false);
     activeIndexRef.current = index;
@@ -2008,12 +2051,12 @@ export function IntakeTalkModal({
   };
 
   const handleApply = () => {
+    if (waitForNext) settleTake();
     const latest = waitForNext ? stepsRef.current : steps;
     if (cardMode &&
       talkCardMissingOf(kind, stepPartialsFromRecords(latest), "contact").includes(kind === "customer" ? "phone" : "contacts")) {
       const idx = guide.findIndex((line) => line.key === (kind === "customer" ? "phone" : "tenantPhone"));
       if (idx >= 0) {
-        settleTake();
         openCard("contact");
         activeIndexRef.current = idx;
         activeKeyRef.current = guide[idx].key;
@@ -2031,7 +2074,6 @@ export function IntakeTalkModal({
         applyingRef.current = false;
       }, 800);
     }
-    if (waitForNext) settleTake();
     onApply(
       buildIntakeFromSteps(stepPartialsFromRecords(latest), kind, {
         keepTenantPhoneOnSale: cardMode,
@@ -2039,8 +2081,6 @@ export function IntakeTalkModal({
       })
     );
   };
-
-  handleApplyRef.current = handleApply;
 
   /** 마이크 미지원·권한 거부·오류: 인식된 초안을 보존한 채 공통 확인 화면(직접 입력)으로 이어간다 */
   const continueManually = () => {
@@ -2096,13 +2136,15 @@ export function IntakeTalkModal({
           ? "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1"
           : "",
         "active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:active:scale-100",
-        listening || showRecordIcon
+        reviewReady
+          ? "border border-blue-600 bg-blue-600 text-white hover:bg-blue-700"
+          : listening || showRecordIcon
           ? "border border-red-500 bg-white text-red-600"
           : "border border-red-500 bg-red-500 text-white hover:bg-red-600",
       ].join(" ")}
       onClick={handlePrimary}
-      disabled={!speechSupported}
-      data-testid="intake-talk-primary"
+      disabled={!speechSupported && !reviewReady}
+      data-testid={reviewReady ? "intake-talk-apply" : "intake-talk-primary"}
       aria-label={
         showRecordIcon
           ? "말하기"
@@ -2166,7 +2208,16 @@ export function IntakeTalkModal({
                   : composedLive || "듣는 중…"}
               </span>
             </p>
-          ) : (talkStarted || cardMode) && !allComplete && !error ? (
+          ) : cardMode && isLastCard && !reviewReady && !error ? (
+            <button
+              type="button"
+              className="block min-h-11 w-full rounded-xl text-center text-[13px] font-semibold text-gray-600 underline underline-offset-2"
+              onClick={handleApply}
+              data-testid="intake-talk-memo-empty-review"
+            >
+              추가내용 없이 확인
+            </button>
+          ) : (talkStarted || cardMode) && !allComplete && !error && !reviewReady ? (
             <p
               className="min-h-[1.125rem] text-center text-[13px] font-medium leading-snug text-gray-400"
               role="status"
@@ -2219,17 +2270,6 @@ export function IntakeTalkModal({
                 이전
               </button>
               {primaryButton}
-              {cardMode && isLastCard ? (
-                <button
-                  type="button"
-                  disabled={!hasAnyStep}
-                  onClick={handleApply}
-                  className={navClass(!hasAnyStep, currentCardReady)}
-                  data-testid="intake-talk-apply"
-                >
-                  입력 내용 확인
-                </button>
-              ) : (
               <button
                 type="button"
                 disabled={isLastCard}
@@ -2237,10 +2277,9 @@ export function IntakeTalkModal({
                 className={navClass(isLastCard, currentCardReady)}
                 data-testid="intake-talk-next"
               >
-                {skipAction ? "건너뛰기" : "다음"}
+                {skipAction && !isLastCard ? "건너뛰기" : "다음"}
                 <span className="text-[12px] font-bold leading-none">&gt;</span>
               </button>
-              )}
             </div>
           ) : talkStarted ? (
             <div className="grid grid-cols-[minmax(44px,1fr)_minmax(120px,1.7fr)_minmax(44px,1fr)] items-stretch gap-1.5">
@@ -2302,48 +2341,8 @@ export function IntakeTalkModal({
         </div>
   );
 
-  return (
+  const questions = (
     <>
-      <Modal
-        open={open}
-        onClose={onClose}
-        title={cardMode ? `${kind === "customer" ? "고객" : "매물"} - 대화로 입력` : "대화로 입력"}
-        bodyRef={cardMode ? talkBodyRef : undefined}
-        description={
-          <>
-            {waitForNext ? (
-              <>
-                순서대로 말한 뒤 입력된 내용을 확인하세요.
-                <span className="mt-0.5 block text-[12px] font-medium leading-snug text-orange-400">
-                  값이 완성되면 자동으로 다음 질문을 듣습니다. 고칠 항목은 눌러 ‘다시 말하기’를 누르세요.
-                  {isLastCard ? " 마지막에는 ‘입력 내용 확인’을 누르세요." : ""}
-                </span>
-              </>
-            ) : (
-              <>
-                순서대로 대화로 입력 또는 항목을 선택하여 입력하세요.
-                <span className="mt-0.5 block text-[12px] font-medium leading-snug text-orange-400">
-                  수정 팁: 항목을 선택하면 입력된 내용은 초기화되어 대화를
-                  이어서 입력하시면 됩니다.
-                </span>
-              </>
-            )}
-          </>
-        }
-        dense
-        overlayClassName="z-50 max-sm:!px-0"
-        descriptionClassName="text-[13px] leading-snug"
-        aboveTabBar={cardMode}
-        className={[
-          // 신규 대화 등록(고객·매물 공통): 시트가 앱 탭 바 위에서 끝나고 본문만 스크롤한다
-          cardMode
-            ? "max-sm:h-[calc(100dvh-var(--modal-pad))] max-sm:!max-h-[calc(100dvh-var(--modal-pad))] !pt-3 max-sm:!rounded-none sm:h-auto sm:!max-h-[min(92dvh,800px)]"
-            : "h-[100dvh] !max-h-[100dvh] !pt-3 max-sm:!rounded-none sm:h-auto sm:!max-h-[min(92dvh,800px)]",
-        ].join(" ")}
-        footer={cardMode ? (
-          <div data-testid="intake-talk-controls">{controls}</div>
-        ) : controls}
-    >
       {waitForNext
         ? (() => {
             if (activeCard && talkCards) {
@@ -2859,7 +2858,51 @@ export function IntakeTalkModal({
           );
         })}
       </ul>
-      </Modal>
+    </>
+  );
+
+  return (
+    <>
+      {cardMode ? (
+        <section
+          hidden={!open}
+          className="-mb-[15px] flex h-[calc(100dvh-65px-env(safe-area-inset-bottom)-max(0.5rem,env(safe-area-inset-top)))] flex-col"
+          data-testid="intake-talk-page"
+        >
+          <PageHeader
+            title={`${kind === "customer" ? "고객" : "매물"} - 대화로 입력`}
+            subtitle="말하면 다음 질문이 열려요."
+            onBack={onClose}
+          />
+          <div ref={talkBodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
+            {questions}
+          </div>
+          <div className="shrink-0 border-t border-gray-100 pb-1 pt-2" data-testid="intake-talk-controls">
+            {controls}
+          </div>
+        </section>
+      ) : (
+        <Modal
+          open={open}
+          onClose={onClose}
+          title="대화로 입력"
+          description={
+            <>
+              순서대로 대화로 입력 또는 항목을 선택하여 입력하세요.
+              <span className="mt-0.5 block text-[12px] font-medium leading-snug text-orange-400">
+                수정 팁: 항목을 선택하면 입력된 내용은 초기화되어 대화를 이어서 입력하시면 됩니다.
+              </span>
+            </>
+          }
+          dense
+          overlayClassName="z-50 max-sm:!px-0"
+          descriptionClassName="text-[13px] leading-snug"
+          className="h-[100dvh] !max-h-[100dvh] !pt-3 max-sm:!rounded-none sm:h-auto sm:!max-h-[min(92dvh,800px)]"
+          footer={controls}
+        >
+          {questions}
+        </Modal>
+      )}
       {open && showTalkEnded ? (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center px-6"

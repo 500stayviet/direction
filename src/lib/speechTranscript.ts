@@ -35,6 +35,14 @@ export function absorbPhoneSpeech(committed: string, incoming: string): string {
   return bDigits.length >= aDigits.length ? bDigits : aDigits;
 }
 
+/** 중간 결과는 숫자로만 이루어진 완성 번호일 때 즉시 전화 칸에 반영한다. */
+export function isCompleteInterimMobilePhone(committed: string, live: string): boolean {
+  if (!/^[\d\s().-]*$/.test(committed) || !/^[\d\s().-]+$/.test(live)) return false;
+  const incoming = digitsOnly(live);
+  if (!incoming || incoming.length > 11) return false;
+  return /^01[016789]\d{8}$/.test(absorbPhoneSpeech(committed, live));
+}
+
 /** 인식 결과가 앞 글자와 겹치면 이어 붙이지 않는다 */
 export function mergeSpeech(prefix: string, spoken: string): string {
   const a = prefix.replace(/\s+/g, " ").trim();

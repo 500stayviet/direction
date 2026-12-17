@@ -113,10 +113,10 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await expect(card("money")).toHaveAttribute("data-active", "true");
     await expect(primary).toHaveText("정지");
 
-    // 이미 채운 평형 항목을 누르면 즉시 정지하고 값은 그대로다. 다시 말하기만 그 값을 비운다.
+    // 이미 채운 평형을 누르면 즉시 정지하고 그 답만 비운다.
     await row("usableArea").click();
     await expect(primary).toHaveText("다시 말하기");
-    await expect(row("usableArea")).toContainText("25평");
+    await expect(row("usableArea")).toContainText("예)");
     await expect(row("roomType")).toContainText("원룸");
     await primary.click();
     await expect(primary).toHaveText("정지");
@@ -190,7 +190,7 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await emitTalkStep(page, "010 1234");
     await expect(row("phone")).toContainText("예)");
     await expect(card("memo")).toHaveCount(0);
-    await emitTalkStep(page, "5678");
+    await emitTalkSttResults(page, [{ isFinal: false, transcript: "5678" }]);
     await expect(row("phone")).toContainText("010-1234-5678");
     await expect(card("memo")).toHaveAttribute("data-active", "true");
     await expect(primary).toHaveText("정지");
@@ -205,10 +205,10 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await expect(row("phone")).toContainText("010-1234-5678");
     await expect(primary).toHaveText("말하기");
 
-    // 연락처 행 선택도 정지·보존. 다시 말하기는 선택한 번호만 비우고 새 최종 번호로 바꾼다.
+    // 연락처 행을 선택하면 그 번호만 비우고 다시 말할 수 있다.
     await row("phone").click();
     await expect(primary).toHaveText("다시 말하기");
-    await expect(row("phone")).toContainText("010-1234-5678");
+    await expect(row("phone")).toContainText("예)");
     await primary.click();
     await expect(primary).toHaveText("정지");
     // 비워진 칸은 예시 문구로 돌아가고(예) 010-1234-5678) 다른 칸 값은 그대로다
@@ -218,18 +218,16 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await expect(row("phone")).toContainText("010-9999-8888");
     await expect(card("memo")).toHaveAttribute("data-active", "true");
 
-    // 추가내용: 최종 인식 뒤에도 계속 듣다가 입력 내용 확인 버튼에서만 화면을 넘긴다.
+    // 추가내용: 발화가 멈추면 중앙 버튼이 확인으로 바뀌고 다음은 비활성화된다.
     await emitTalkStep(page, "남향");
     await expect(row("notes")).toContainText("남향");
     await expect(row("notes")).not.toContainText(/홍길동|010[-\s]?9999|무관/);
-    await page.waitForTimeout(2_500);
-    await expect(primary).toHaveText("정지");
-    await expect(page.getByTestId("intake-talk-apply")).toBeVisible();
+    await expect(page.getByTestId("intake-talk-apply")).toHaveText("입력 내용 확인");
+    await expect(next).toBeDisabled();
 
-    // 정지 뒤 이전 질문으로 돌아오면 입력된 값이 보존되고 다시 말하기가 표시된다.
-    await primary.click();
-    await expect(primary).toHaveText(/말하기/);
+    // 이전 질문으로만 이동하면 값이 보존되고, 선택하면 다시 입력할 수 있다.
     await prev.click();
+    await expect(row("phone")).toContainText("010-9999-8888");
     await row("phone").click();
     await expect(primary).toHaveText(/다시 말하기/);
     const initialViewport = page.viewportSize();

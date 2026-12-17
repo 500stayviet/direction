@@ -264,7 +264,9 @@ test("매물 대화 입력: 유효한 번호 한 개가 있어야 확인으로 �
     await expect(page.getByTestId("intake-talk-notice")).toContainText("전화번호를 하나 입력");
     await emitTalkStep(page, "010 9876 5432");
     await expect(page.getByTestId("intake-talk-card-memo")).toHaveAttribute("data-active", "true");
-    await page.getByTestId("intake-talk-apply").click();
+    await expect(page.getByTestId("intake-talk-next")).toBeDisabled();
+    await page.getByTestId("intake-talk-primary").click();
+    await page.getByTestId("intake-talk-memo-empty-review").click();
 
     await expect(page.getByRole("heading", { name: "입력 내용 확인" })).toBeVisible({
       timeout: 20_000,
@@ -283,7 +285,7 @@ test("매물 대화 입력: 유효한 번호 한 개가 있어야 확인으로 �
   }
 });
 
-test("매물 대화 입력: 정지하면 값이 남고 다시 말하기만 대상 값을 비우고 새로 받는다", async ({
+test("매물 대화 입력: 앞 질문을 다시 선택하면 대상 값만 비우고 새로 받는다", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -318,12 +320,12 @@ test("매물 대화 입력: 정지하면 값이 남고 다시 말하기만 대�
     await expect(page.getByTestId("intake-talk-card-type")).toHaveAttribute("data-active", "true");
     await expect(primary).toHaveText("정지");
 
-    // 수동으로 거래종류 행을 누르면 즉시 정지하고 값은 남는다
+    // 거래종류 행을 다시 누르면 즉시 정지하고 해당 답을 비운다
     await dealRow.click();
     await expect(primary).toHaveText("다시 말하기");
-    await expect(dealRow).toContainText("전세");
+    await expect(dealRow).toContainText("예)");
 
-    // 다시 말하기: 같은 칸만 비우고 새로 받는다
+    // 다시 말하기: 선택한 질문의 새 답을 받는다
     await primary.click();
     await expect(primary).toHaveText("정지");
     // 비워진 칸은 예시 문구로 돌아간다

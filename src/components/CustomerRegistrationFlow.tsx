@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Customer, DealType, RoomType } from "@/lib/types";
 import {
   applyCustomerDealType,
@@ -63,6 +63,7 @@ import {
 } from "@/components/RegistrationStepper";
 
 interface CustomerRegistrationFlowProps {
+  header?: ReactNode;
   onSubmit: (customer: Customer) => Promise<void> | void;
   /** 저장 없이 등록 화면을 나갈 때 (리스트로 이동) */
   onExit: () => void;
@@ -87,6 +88,7 @@ export function CustomerRegistrationFlow({
   onExit,
   cancelRequestNonce = 0,
   onMethodVisibilityChange,
+  header,
   submitLabel = "고객등록하기",
   hideTeamShare = false,
 }: CustomerRegistrationFlowProps) {
@@ -480,6 +482,9 @@ export function CustomerRegistrationFlow({
   return (
     <>
       {intake.overlay}
+      {intake.talkPage}
+      <div hidden={Boolean(intake.talkPage)}>
+      {header}
       <RegistrationStepper
         steps={stepDefs}
         fixedFlowActions
@@ -506,6 +511,7 @@ export function CustomerRegistrationFlow({
         saving={saving}
         registerLabel={submitLabel}
       />
+      </div>
       <RegistrationCancelModal
         open={cancelOpen}
         onKeep={() => setCancelOpen(false)}

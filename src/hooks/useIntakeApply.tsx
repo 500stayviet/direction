@@ -50,6 +50,7 @@ export function useIntakeApply(opts: {
   overlay: ReactNode;
   sourceSection: ReactNode;
   modals: ReactNode;
+  talkPage: ReactNode;
 } {
   const enabled = opts.enabled !== false;
   const [filledFromIntake, setFilledFromIntake] = useState(false);
@@ -218,6 +219,16 @@ export function useIntakeApply(opts: {
     </div>
   ) : null;
 
+  const talk = enabled && talkOpen ? (
+    <IntakeTalkModal
+      open={talkOpen}
+      kind={opts.kind}
+      waitForNext={opts.waitForNext}
+      onClose={() => setTalkOpen(false)}
+      onApply={applyFromTalk}
+    />
+  ) : null;
+
   const modals = enabled ? (
     <>
       {photoRequestId > 0 ? (
@@ -256,15 +267,7 @@ export function useIntakeApply(opts: {
           onApply={(text) => void applyIntakeText(text, "message")}
         />
       ) : null}
-      {talkOpen ? (
-        <IntakeTalkModal
-          open={talkOpen}
-          kind={opts.kind}
-          waitForNext={opts.waitForNext}
-          onClose={() => setTalkOpen(false)}
-          onApply={(parsed) => applyFromTalk(parsed)}
-        />
-      ) : null}
+      {opts.waitForNext ? null : talk}
     </>
   ) : null;
 
@@ -276,5 +279,6 @@ export function useIntakeApply(opts: {
     overlay,
     sourceSection,
     modals,
+    talkPage: opts.waitForNext ? talk : null,
   };
 }

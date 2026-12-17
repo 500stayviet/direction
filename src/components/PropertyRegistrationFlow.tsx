@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Property } from "@/lib/types";
 import {
   createEmptyProperty,
@@ -56,6 +56,7 @@ import {
 } from "@/components/RegistrationStepper";
 
 interface PropertyRegistrationFlowProps {
+  header?: ReactNode;
   property: Property;
   onChange: (property: Property) => void;
   /** 모든 필수 항목과 다시 선택 항목이 정리된 뒤 호출 (중복 확인·저장은 페이지가 맡는다) */
@@ -109,6 +110,7 @@ export function PropertyRegistrationFlow({
   onExit,
   cancelRequestNonce = 0,
   onMethodVisibilityChange,
+  header,
   saving = false,
   registerLabel = "매물등록하기",
   structuredAddress = false,
@@ -422,6 +424,9 @@ export function PropertyRegistrationFlow({
   return (
     <>
       {intake.overlay}
+      {intake.talkPage}
+      <div hidden={Boolean(intake.talkPage)}>
+      {header}
       <RegistrationStepper
         steps={stepDefs}
         fixedFlowActions
@@ -463,6 +468,7 @@ export function PropertyRegistrationFlow({
         saving={saving}
         registerLabel={registerLabel}
       />
+      </div>
       <RegistrationCancelModal
         open={cancelOpen}
         onKeep={() => setCancelOpen(false)}

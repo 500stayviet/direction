@@ -173,8 +173,7 @@ export default function NewPropertyPage() {
     router.replace("/properties");
   };
 
-  return (
-    <main>
+  const header = (
       <PageHeader
         title="매물 등록"
         onBack={!USE_STEP_REGISTRATION || methodVisible ? goBack : undefined}
@@ -185,9 +184,13 @@ export default function NewPropertyPage() {
           </DetailHeaderButton>
         }
       />
+  );
 
+  return (
+    <main>
       {USE_STEP_REGISTRATION ? (
         <PropertyRegistrationFlow
+          header={header}
           property={property}
           onChange={setProperty}
           onRegister={registerFromSteps}
@@ -202,6 +205,7 @@ export default function NewPropertyPage() {
         />
       ) : (
         <>
+      {header}
       <form
         id="property-create-form"
         noValidate

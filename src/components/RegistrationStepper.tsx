@@ -525,7 +525,7 @@ export function RegistrationStepper({
       );
       const visible = steps.filter((s) => visibleIds.has(s.id));
       const nextLabel = isLast ? "입력 내용 확인" : "다음";
-      const skipButton = step.optional ? (
+      const skipButton = step.optional && !isLast ? (
         <button
           type="button"
           className="mt-2 min-h-[44px] w-full text-[14px] font-bold text-gray-500"

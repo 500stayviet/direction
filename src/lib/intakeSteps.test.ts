@@ -2534,7 +2534,7 @@ describe("PRG1 신규 매물 대화 카드", () => {
       const example = (key: string) => lines.find((line) => line.key === key)?.example;
       assert.equal(example("dealType"), "매매, 전세, 월세");
       assert.match(example("roomType") ?? "", /아파트, 2룸, 3룸, 원룸/);
-      assert.equal(example("roomBath"), "방 3개, 화장실 1개");
+      assert.equal(example("roomBath"), "방 3개 화장실 1개 또는 방3 화1");
       assert.equal(example("usableArea"), "25 또는 25평");
       if (kind === "customer") assert.equal(example("location"), "강동구 성내동");
       assert.equal(talkGuideSteps(kind, "투룸", "전세").find((line) => line.key === "roomBath")?.example, "화장실 1개");

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   absorbCommitted,
   absorbPhoneSpeech,
+  isCompleteInterimMobilePhone,
   appendSpoken,
   collapseRepeatSpeech,
   composeTalkText,
@@ -96,5 +97,15 @@ describe("speechTranscript", () => {
       absorbPhoneSpeech("", "공일공 일일일일 이팔오"),
       "공일공 일일일일 이팔오"
     );
+  });
+
+  it("중간 결과는 유효한 숫자 11자리가 들어오면 즉시 확정할 수 있다", () => {
+    assert.equal(isCompleteInterimMobilePhone("", "010-1234-5678"), true);
+    assert.equal(isCompleteInterimMobilePhone("0101234", "5678"), true);
+    assert.equal(isCompleteInterimMobilePhone("0101234", "010 1234 5678"), true);
+    assert.equal(isCompleteInterimMobilePhone("0101234", "567"), false);
+    assert.equal(isCompleteInterimMobilePhone("", "02123456789"), false);
+    assert.equal(isCompleteInterimMobilePhone("", "010123456789"), false);
+    assert.equal(isCompleteInterimMobilePhone("", "임대인 01012345678"), false);
   });
 });
