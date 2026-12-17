@@ -637,6 +637,7 @@ function CustomerDetailPageContent() {
 
   return (
     <main
+      data-app-editing={editing ? "true" : undefined}
       className={
         editing
           ? undefined

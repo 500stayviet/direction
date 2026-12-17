@@ -134,11 +134,18 @@ async function extractResponseMessage(res: Response): Promise<{
   }
 }
 
+export type ApiErrorLogOptions = {
+  /** 이 라우트에서 예상된 응답 상태. 기록하지 않는다(응답은 그대로). 미지정 시 기존 동작. */
+  expectedStatuses?: readonly number[];
+};
+
 export async function logApiResponseIfNeeded(
   request: Request,
-  res: Response
+  res: Response,
+  options?: ApiErrorLogOptions
 ): Promise<void> {
   if (!shouldLogHttpStatus(res.status)) return;
+  if (options?.expectedStatuses?.includes(res.status)) return;
   const url = new URL(request.url);
   const path = url.pathname;
 
@@ -174,11 +181,11 @@ export function withApiErrorLog<
   // Next App Router: handlers may use NextRequest and/or required `{ params }`.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   T extends (request: any, ctx?: any) => Promise<Response> | Response,
->(handler: T): T {
+>(handler: T, options?: ApiErrorLogOptions): T {
   const wrapped = async (request: Request, ctx?: RouteCtx) => {
     try {
       const res = await handler(request, ctx);
-      void logApiResponseIfNeeded(request, res);
+      void logApiResponseIfNeeded(request, res, options);
       return res;
     } catch (e) {
       const url = new URL(request.url);

@@ -3328,6 +3328,7 @@ REG-FLOW 2 중간 검수 보완. 매물 연락처에서 첫 역할을 확정하�
 | --- | --- | --- |
 | 1 | `next.config.ts`, `src/app/layout.tsx` | 빌드 시 고정한 공개 식별값을 서버·브라우저 번들에 넣고 문서 루트에서 감지 컴포넌트에 전달한다. |
 | 1 | 신규 `src/app/api/app-version/route.ts`, `src/components/AppFreshnessNotice.tsx`, `src/lib/appFreshness.ts` | 버전 조회, 복귀 감지, 갱신 보류와 클릭 중복 방지, 새 버전 안내를 구현한다. |
+| 1 | `src/lib/appErrorLog.ts`, 신규 `src/lib/appErrorLogExpected.test.ts` | 버전 표식이 없는 예상 503 한 건의 응답 기록을 생략한다. 다른 호출부와 예기치 않은 예외의 로그를 유지한다. |
 | 1 | `src/app/customers/[id]/page.tsx`, `src/app/properties/[id]/page.tsx`, `src/app/schedules/[id]/page.tsx` | 기존 `editing` 상태를 갱신 보류 표식으로 노출한다. 저장·편집 동작은 유지한다. |
 | 1 | 신규 `src/lib/appFreshness.test.ts`, `e2e/app-freshness.spec.ts`, `package.json` | 순수 판단과 브라우저의 복귀·보류·갱신을 검증하고 새 단위 테스트를 기존 실행 명령에 포함한다. |
 | 2 | `src/lib/userUiPrefs.ts`, `src/components/AlertBanner.tsx`, `src/lib/userUiPrefs.test.ts`, `e2e/inapp-alert-stack.spec.ts` | 현재 인증 세션의 첫 서버 설정 병합 완료 상태를 구독시키고, 준비 전 매칭만 큐 합류를 보류한다. |
@@ -3341,6 +3342,8 @@ REG-FLOW 2 중간 검수 보완. 매물 연락처에서 첫 역할을 확정하�
 3. 페이지에 처음 고정된 버전과 서버 값을 비교한다. 최초 마운트와 화면이 보이는 `visibilitychange`, BFCache 복귀의 `pageshow.persisted`, 전경 5분 간격에 확인한다. 동시 요청은 하나로 합치고 가까이 발생한 이벤트는 30초 간격으로 묶는다. 배경에서는 주기 요청을 중단한다. 타임아웃·오프라인·비정상 응답 시 현재 화면을 유지하고 다음 확인 시점에 다시 비교한다. 첫 응답을 현재 페이지의 기준값으로 덮어쓰지 않는다.
 4. **권장 배치는 작은 ‘새 버전이 있어요’ 알림과 ‘새로고침’ 버튼이다. 사용자가 눌렀을 때만 현재 URL을 문서 단위로 다시 연다.** 기존 인앱 알림 큐와 분리한다. 편집 중 표식, 포커스된 입력 또는 입력 변경이 남은 화면, 신규 등록·계정 편집·채팅 작성 경로, `regStepper`·`__modalBack`·`regNav.leaving`, `isAnyModalOpen()`이 참이면 안내와 갱신을 보류한다. 음성은 기존 등록 경로와 열린 입력 모달로 보호한다. 알림 목적지가 보관돼 있거나 `scrollMatch`·`match`·`scrollShare`·`extAlert`·`extTarget`이 있는 알림 경로에서는 일반 화면으로 이동할 때까지 보류한다. 경로 도착 뒤에도 대상 행을 찾아 스크롤하는 효과가 남아 있어 쿼리를 직접 정리하지 않는다. 버튼을 눌렀을 때 안전 조건을 다시 읽는다.
 5. 새로고침 시 문서 내 실행 플래그와 `sessionStorage`의 현재→대상 버전·요청 시각으로 중복 클릭과 같은 버전의 반복 제안을 막는다. 대상 버전이 바뀌거나 기본 5분 유예가 지난 뒤에만 재안내한다. 저장소가 차단돼도 메모리 중복 클릭 방지와 수동 버튼만 사용한다. 첫 배포 이전부터 열려 있던 탭에는 감지 코드가 없으므로 한 번 직접 다시 열어야 한다.
+
+**APP-FRESH 1 검수 · 2026-12-17.** 관련 단위 10건, 모의 Playwright 8건, 변경 파일 lint를 통과했다. 루프백에서 실제 production 빌드 두 개를 교체해 빌드 표식과 no-store 응답, 열린 탭의 버전 안내, 음성 등록 중 보류, 버튼을 누른 뒤 문서 갱신을 확인했다. 실제 서비스에서 이전 배포와 새 배포가 공존할 때의 라우팅과 설치 앱 복귀는 배포·실기기 확인 범위다.
 
 ### APP-FRESH 2 — 매칭 후보의 서버 표시 기록 대기
 

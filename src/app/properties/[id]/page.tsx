@@ -652,7 +652,7 @@ function PropertyDetailPageContent() {
   const matchCountKnown = poolReady && (!externalVisible || external.status === "ready");
 
   return (
-    <main>
+    <main data-app-editing={editing ? "true" : undefined}>
       <PageHeader
         title={editing ? "매물 정보 수정" : "매물 정보"}
         titlePlacement="inline"
