@@ -1794,7 +1794,7 @@ export function PropertyEditor({
         <div className={slide ? "flex flex-col gap-1.5" : groupCls}>
           {!slide && <p className="text-sm font-bold text-gray-800">기타</p>}
           {!hideResidentialExtras && cond("options") && (
-            <div ref={setFieldRef("options")} className={slide ? "order-5 space-y-1.5" : undefined}>
+            <div data-condition="options" ref={setFieldRef("options")} className={slide ? "order-5 space-y-1.5" : undefined}>
               {slide ? (
                 <OptionToggle
                   label="옵션"
@@ -1806,7 +1806,10 @@ export function PropertyEditor({
                   options={["있음", "없음"] as const}
                   onChange={(next) => {
                     setOptionsAnswer(next as OptionsAnswer);
-                    if (next === "없음") update({ options: [] });
+                    if (next === "없음") {
+                      update({ options: [] });
+                      onChoice?.("conditions");
+                    }
                   }}
                 />
               ) : (
@@ -1829,7 +1832,7 @@ export function PropertyEditor({
             </div>
           )}
           {!hideResidentialExtras && cond("loan") && (
-            <div ref={setFieldRef("loan")} className={slide ? "order-1" : undefined}>
+            <div data-condition="loan" ref={setFieldRef("loan")} className={slide ? "order-1" : undefined}>
               <OptionToggle
                 label="대출"
                 required
@@ -1846,7 +1849,7 @@ export function PropertyEditor({
           )}
           {!hideResidentialExtras && cond("insurance") &&
             needsJeonseInsurance(property.dealType, property.roomType, property.deposit) && (
-            <div ref={setFieldRef("insurance")} className={slide ? "order-2" : undefined}>
+            <div data-condition="insurance" ref={setFieldRef("insurance")} className={slide ? "order-2" : undefined}>
               <OptionToggle
                 label="전세보증보험 가입 가능 여부"
                 required
@@ -1862,7 +1865,7 @@ export function PropertyEditor({
             </div>
           )}
           {cond("parking") && (
-          <div ref={setFieldRef("parking")} className={slide ? "order-3" : undefined}>
+          <div data-condition="parking" ref={setFieldRef("parking")} className={slide ? "order-3" : undefined}>
             {!propertySkipsParkingSelection(
               property.roomType,
               property.dealType
@@ -1949,7 +1952,7 @@ export function PropertyEditor({
             </div>
           )}
           {cond("elevator") && !propertySkipsElevatorSelection(property.roomType) ? (
-          <div ref={setFieldRef("elevator")} className={slide ? "order-4" : undefined}>
+          <div data-condition="elevator" ref={setFieldRef("elevator")} className={slide ? "order-4" : undefined}>
           <OptionToggle
             label="엘리베이터"
             required

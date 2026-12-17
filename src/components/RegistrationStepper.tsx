@@ -25,6 +25,7 @@ export interface RegistrationStepDef {
   state?: StepFlowState;
   /** 비워 두고 건너뛸 수 있는 질문(연락처·추가내용·건물 정보) */
   optional?: boolean;
+  requireComplete?: boolean;
   /**
    * 직접 `다음`을 눌렀을 때 질문 안의 다음 입력을 먼저 열어야 하면 열고 true를 반환한다.
    * true면 이동하지 않는다(매물 연락처의 두 번째 역할 칸).
@@ -431,6 +432,11 @@ export function RegistrationStepper({
      */
     const flowNext = (mode: "auto" | "next" | "skip") => {
       const complete = validateStep(step.id, true) === null;
+      if (mode === "next" && step.requireComplete && !complete) {
+        const message = validateStep(step.id);
+        if (message) setWarn(message);
+        return;
+      }
       if (mode === "auto") {
         if (!complete) return;
         if (!fixedFlowActions && revealed.includes(steps[idx + 1]?.id ?? "")) return;

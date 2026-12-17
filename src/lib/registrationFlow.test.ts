@@ -300,7 +300,7 @@ describe("고객 단계 생략", () => {
     assert.deepEqual(customerSteps(draftOf("원룸", "전세")).find((x) => x.id === "deal")?.fields, ["dealType"]);
     assert.deepEqual(
       customerConditions("원룸", "전세").map((c) => c.id),
-      ["loan", "insurance", "parking", "elevator"]
+      ["loan", "insurance", "parking", "elevator", "options"]
     );
   });
 
@@ -790,9 +790,9 @@ describe("고객 조건 한 장 순차 표시", () => {
     );
   });
 
-  it("고객에게 옵션은 표시하지 않고 엘리베이터는 필수 항목이다", () => {
+  it("주거 고객의 옵션은 선택이고 엘리베이터는 필수다", () => {
     const list = customerConditions("원룸", "월세");
-    assert.ok(!list.some((c) => c.id === "options"));
+    assert.equal(list.find((c) => c.id === "options")?.required, false);
     assert.equal(list.find((c) => c.id === "elevator")?.required, true);
     const steps = customerSteps(d("원룸", "월세"));
     assert.ok(steps.find((s) => s.id === "conditions")?.fields.includes("elevator"));
@@ -1599,8 +1599,8 @@ describe("11-a 매매 고객 주차 제외", () => {
       assert.ok(!customerReviewRows(d).some((r) => r.key === "parking"));
     });
   }
-  it("주거 매매는 대출 → 엘리베이터, 상가·사무실 매매는 엘리베이터만", () => {
-    assert.deepEqual(customerConditions("아파트", "매매").map((c) => c.id), ["loan", "elevator"]);
+  it("주거 매매는 대출 → 엘리베이터 → 옵션, 상가·사무실 매매는 엘리베이터만", () => {
+    assert.deepEqual(customerConditions("아파트", "매매").map((c) => c.id), ["loan", "elevator", "options"]);
     assert.deepEqual(customerConditions("상가", "매매").map((c) => c.id), ["elevator"]);
     assert.deepEqual(customerConditions("사무실", "매매").map((c) => c.id), ["elevator"]);
   });

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { getAuthEpoch, getSessionUserId, subscribeAuthChange } from "@/lib/auth";
+import { invalidateUiPrefsReadiness } from "@/lib/userUiPrefs";
 import {
   startEntityRealtime,
   stopEntityRealtime,
@@ -34,6 +35,7 @@ export function EntityRealtimeSync() {
 
     // 재포커스·pageshow: 구독 복구 + 보이는 목록 즉시 갱신(동시 발생은 한 번으로 통합)
     const resume = () => {
+      if (userId && document.visibilityState !== "hidden") invalidateUiPrefsReadiness();
       sync();
       if (!cancelled && userId && document.visibilityState === "visible") {
         void refreshEntityListsOnResume();

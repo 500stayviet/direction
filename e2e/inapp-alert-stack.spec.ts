@@ -212,9 +212,11 @@ test("홈·고객·매물·채팅·네비 전환에서도 화면 최상단 8px�
   }
 });
 
-for (const alreadyShown of [true, false]) {
+for (const history of ["shown", "read", "new"] as const) {
   test(
-    alreadyShown ? "서버 표시 기록이 있는 매칭은 설정이 늦게 와도 표시하지 않는다" : "새 매칭은 서버 설정을 읽은 뒤 한 번 선점한다",
+    history === "shown" ? "서버 표시 기록이 있는 매칭은 설정이 늦게 와도 표시하지 않는다"
+      : history === "read" ? "다른 기기에서 확인한 매칭은 표시 기록이 없어도 다시 띄우지 않는다"
+        : "새 매칭은 서버 설정을 읽은 뒤 한 번 선점한다",
     { tag: "@mock" },
     async ({ page, baseURL }) => {
       const appOrigin = new URL(baseURL!).origin;
@@ -236,9 +238,11 @@ for (const alreadyShown of [true, false]) {
       const gate = Promise.withResolvers<void>();
       let reads = 0;
       let claims = 0;
-      let uiPrefs: { matchBanner?: { shown?: Record<string, number> } } | null = alreadyShown
+      let uiPrefs: { matchBanner?: { shown?: Record<string, number> }; alerts?: object } | null = history === "shown"
         ? { matchBanner: { shown: { [key]: Date.now() } } }
-        : null;
+        : history === "read"
+          ? { alerts: { matchSeeded: true, knownMatch: [pair], unseenMatchCustomer: [], unseenMatchProperty: [] } }
+          : null;
 
       await page.routeWebSocket("**/realtime/v1/websocket**", (socket) => socket.close());
       await page.route("**/*", async (route) => {
@@ -294,7 +298,7 @@ for (const alreadyShown of [true, false]) {
         await expect(card).toHaveCount(0);
         gate.resolve();
 
-        if (alreadyShown) {
+        if (history !== "new") {
           await page.waitForTimeout(900);
           await expect(card).toHaveCount(0);
           expect(claims).toBe(0);

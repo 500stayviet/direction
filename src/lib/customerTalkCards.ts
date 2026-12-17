@@ -2,7 +2,7 @@ import type { CustomerFormDraft } from "@/lib/customerFormDraft";
 import { createCustomerFormDraft } from "@/lib/customerFormDraft";
 import { needsRoomBathCounts } from "@/lib/constants";
 import type { IntakeParseResult } from "@/lib/intakeParse";
-import { applyIntakeToCustomer } from "@/lib/intakeParse";
+import { applyCustomerRegistrationIntake } from "@/lib/registrationIntake";
 import {
   buildIntakeFromSteps,
   resolveTalkDealType,
@@ -62,12 +62,13 @@ const VOICE_KEY_CARD: Partial<Record<IntakeStepKey, CustomerTalkCardId>> = {
   location: "location",
   dates: "moveIn",
   flags: "conditions",
+  loan: "conditions",
+  insurance: "conditions",
+  parking: "conditions",
   elevator: "conditions",
+  options: "conditions",
   notes: "memo",
 };
-
-/** 카드 이동을 막지 않는 필수 키(연락처). 최종 등록·확인 화면에서는 그대로 필수다. */
-const NON_BLOCKING_FIELDS: readonly string[] = ["phone"];
 
 export function customerTalkCardOfVoiceKey(
   key: IntakeStepKey
@@ -81,8 +82,8 @@ export function customerTalkCardOfVoiceKey(
  * 방·화장실 기록이 없으면 0(미입력)으로 되돌린다.
  */
 export function customerTalkDraft(steps: TalkStepPartials): CustomerFormDraft {
-  const intake = buildIntakeFromSteps(steps, "customer");
-  const draft = applyIntakeToCustomer(createCustomerFormDraft(), intake);
+  const intake = buildIntakeFromSteps(steps, "customer", { splitConditions: true });
+  const draft = applyCustomerRegistrationIntake(createCustomerFormDraft(), intake);
   if (needsRoomBathCounts(draft.roomType)) {
     if (intake.roomCount === undefined) draft.roomCount = 0;
     if (intake.bathroomCount === undefined) draft.bathroomCount = 0;
@@ -98,7 +99,10 @@ export function customerTalkCards(steps: TalkStepPartials): CustomerTalkCard[] {
     roomType === "토지" || roomType === "건물"
       ? "매매"
       : resolveTalkDealType(steps.dealType, steps.money);
-  const guide = talkGuideSteps("customer", roomType, deal);
+  const guide = talkGuideSteps("customer", roomType, deal, {
+    splitConditions: true,
+    conditionDeposit: insuranceDepositOf(draft.deposit, draft.depositTo),
+  });
   const specs: RegistrationStepSpec[] = customerSteps(draft);
   const cards: CustomerTalkCard[] = [];
   for (const spec of specs) {
@@ -136,8 +140,6 @@ export function customerTalkOverview(steps: TalkStepPartials): CustomerTalkOverv
   const missingByCard: Record<string, string[]> = {};
   for (const card of cards) missingByCard[card.id] = [];
   for (const key of missing) {
-    // 연락처 미입력은 카드 이동을 막지 않는다. 확인 화면이 기존 필수값 누락을 그대로 표시한다.
-    if (NON_BLOCKING_FIELDS.includes(key)) continue;
     const id = stepOfField(key, stepFields);
     if (id) missingByCard[id].push(key);
   }

@@ -278,14 +278,15 @@ export function InAppAlertStack({ alerts, onDismiss, paused = false }: {
 function useAlertAdmission(
   queue: readonly InAppAlert[],
   eligible: boolean,
+  matchReady: boolean,
   claim: (alert: InAppAlert) => Promise<MatchBannerClaim>,
   onLost: (id: string) => void,
   onDefer: (id: string) => void
 ): InAppAlert[] {
   const [admission, setAdmission] = useState(EMPTY_ALERT_ADMISSION);
   const [tick, setTick] = useState(0);
-  const latestRef = useRef({ queue, eligible, admission });
-  latestRef.current = { queue, eligible, admission };
+  const latestRef = useRef({ queue, eligible, admission, matchReady });
+  latestRef.current = { queue, eligible, admission, matchReady };
   const callbacksRef = useRef({ claim, onLost, onDefer });
   callbacksRef.current = { claim, onLost, onDefer };
   const aliveRef = useRef(true);
@@ -318,6 +319,7 @@ function useAlertAdmission(
         return;
       }
       const card = latest.queue.find((a) => a.id === due.id);
+      if (card?.bannerKey && !latest.matchReady) return;
       if ((card?.bannerKey || card?.serverClaim) && !wonRef.current.has(card.id)) {
         // 매칭·공유·채팅(세대/위치가 있는 건)은 실제 입장 직전에 계정 단위로 선점한 승자만 표시한다(대기 건은 선점하지 않는다).
         const wait = (cooldownRef.current.get(card.id) ?? 0) - Date.now();
@@ -351,7 +353,7 @@ function useAlertAdmission(
     };
     timer = window.setTimeout(showNext, next.delayMs);
     return () => window.clearTimeout(timer);
-  }, [queue, eligible, admission, tick]);
+  }, [queue, eligible, admission, tick, matchReady]);
 
   return useMemo(() => admittedAlerts(queue, admission), [queue, admission]);
 }
@@ -458,7 +460,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
   }, []);
   const queueRef = useRef(queue);
   queueRef.current = queue;
-  const cards = useAlertAdmission(queue, eligible, claimBanner, dropLost, deferAlert);
+  const cards = useAlertAdmission(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert);
 
   // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거) + 이력 정리
   useEffect(() => {

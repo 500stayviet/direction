@@ -55,7 +55,7 @@ describe("customerTalkCards — 직접 입력 슬라이드와 같은 구성", ()
     assert.deepEqual(byId.type, ["roomType", "roomBath", "usableArea"]);
     assert.deepEqual(byId.deal, ["dealType"]);
     assert.deepEqual(byId.money, ["money"]);
-    assert.deepEqual(byId.conditions, ["flags", "elevator"]);
+    assert.deepEqual(byId.conditions, ["loan", "insurance", "parking", "elevator", "options"]);
     assert.deepEqual(byId.memo, ["notes"]);
   });
 
@@ -113,11 +113,11 @@ describe("customerTalkOverview — 필수 누락 판정", () => {
     for (const id of Object.keys(o.missingByCard)) assert.deepEqual(o.missingByCard[id], []);
   });
 
-  it("연락처 카드는 전화번호가 없어도 진행 가능하고 확인 화면 누락에는 남는다", () => {
+  it("연락처 카드는 이름이 선택이고 전화번호는 필수다", () => {
     const s: TalkStepPartials = { phone: { phone: "01012345678" } };
     assert.deepEqual(customerTalkCardMissing(s, "contact"), []);
     const nameOnly: TalkStepPartials = { name: { name: "홍길동" } };
-    assert.deepEqual(customerTalkCardMissing(nameOnly, "contact"), []);
+    assert.deepEqual(customerTalkCardMissing(nameOnly, "contact"), ["phone"]);
     assert.ok(customerTalkOverview(nameOnly).missing.includes("phone"));
   });
 
@@ -281,8 +281,8 @@ describe("resolveTalkIndexAfterGuideChange — 유형 변경 시 보던 질문 �
 
 describe("12-a 수동 다음 — 필수·선택·보존", () => {
   const full: TalkStepPartials = { name: { name: "홍길동" }, phone: { phone: "01012345678" } };
-  it("연락처는 비워도 다음을 막지 않는다(확인 화면에서 필수 누락으로 안내)", () => {
-    assert.deepEqual(customerTalkCardMissing({} as TalkStepPartials, "contact"), []);
+  it("전화번호 없이 연락처 카드를 마칠 수 없다", () => {
+    assert.deepEqual(customerTalkCardMissing({} as TalkStepPartials, "contact"), ["phone"]);
     assert.deepEqual(customerTalkCardMissing(full, "contact"), []);
     assert.ok(customerTalkOverview({} as TalkStepPartials).missing.includes("phone"));
   });
@@ -397,7 +397,7 @@ describe("11-b 매매 고객 대화 — 주차 제외", () => {
   it("주거 매매: 대출과 엘리베이터를 모두 답해야 하며 주차는 묻지 않는다", () => {
     const s = { ...sale("아파트"), flags: { loan: "무" as const } };
     const cond = customerTalkCards(s).find((c) => c.id === "conditions");
-    assert.deepEqual(cond?.voiceKeys, ["flags", "elevator"]);
+    assert.deepEqual(cond?.voiceKeys, ["loan", "elevator", "options"]);
     assert.deepEqual(customerTalkCardMissing({ ...s, elevator: undefined }, "conditions"), ["elevator"]);
     assert.deepEqual(customerTalkCardMissing(s, "conditions"), []);
     assert.ok(!customerTalkOverview(s).conditions.includes("parking"));
@@ -422,7 +422,7 @@ describe("11-b 매매 고객 대화 — 주차 제외", () => {
   });
   it("월세는 기존처럼 주차를 묻는다", () => {
     const cond = customerTalkCards(apartmentMonthly).find((c) => c.id === "conditions");
-    assert.deepEqual(cond?.voiceKeys, ["flags", "elevator"]);
+    assert.deepEqual(cond?.voiceKeys, ["loan", "insurance", "parking", "elevator", "options"]);
     assert.deepEqual(customerTalkCardMissing({ ...apartmentMonthly, flags: { loan: "무", insurance: "무" } }, "conditions"), ["parking"]);
   });
 });

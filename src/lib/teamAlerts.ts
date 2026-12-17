@@ -1000,6 +1000,11 @@ export function markMatchSeen(
   partner = false
 ) {
   if (!userId) return;
+  const uid = userId;
+  const key = matchPairKey(customerId, propertyId);
+  void import("./userUiPrefs").then(({ seedMatchBannerShown }) => {
+    if (userId === uid) seedMatchBannerShown(uid, { ["pair:" + key]: Date.now() });
+  });
   if (!partner && ownMutualKeys.has(matchPairKey(customerId, propertyId))) {
     markMatchSeenOne(customerId, propertyId, side, false);
     markMatchSeenOne(

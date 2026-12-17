@@ -131,28 +131,36 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await emitTalkStep(page, "강동구 성내동");
     await expect(row("location")).toContainText("성내동");
     await expect(card("moveIn")).toBeVisible({ timeout: 8_000 });
+    await expect(row("dates")).toContainText("단일 1월 5일");
+    await expect(row("dates")).toContainText("1월 5일부터 1월 10일까지");
     await expect(primary).toHaveText("정지");
     await emitTalkStep(page, "1월 5일부터 1월 10일까지");
     await expect(card("conditions")).toBeVisible();
 
-    // 조건은 일부만 말하면 미입력으로 남기고 같은 질문에서 이어 듣는다.
-    await emitTalkStep(page, "대출필요 엘베필요");
+    // 조건은 한 항목을 확정할 때마다 다음 질문이 열린다.
+    await expect(row("parking")).toHaveCount(0);
+    await emitTalkStep(page, "대출 필요");
     await expect(page.getByTestId("intake-talk-complete-guide")).toHaveCount(0);
     await expect(primary).toHaveText("정지");
-    const flags = row("flags");
-    await expect(flags).toContainText("대출필요");
-    await expect(flags).not.toContainText("엘베필요");
-    await expect(flags).toContainText("미입력:");
-    await expect(row("elevator")).toContainText("엘리베이터 필요");
-    await expect(flags).toHaveAttribute("aria-current", "step");
-    await emitTalkStep(page, "주차 필요 보증보험 불필요");
-    await expect(flags).toContainText("주차필요");
-    await expect(flags).toContainText("대출필요");
+    await expect(row("loan")).toContainText("대출 필요");
+    await expect(row("insurance")).toHaveAttribute("aria-current", "step");
+    await emitTalkStep(page, "보증보험 불필요");
+    await expect(row("parking")).toHaveAttribute("aria-current", "step");
+    await emitTalkStep(page, "주차 필요");
+    await expect(row("elevator")).toHaveAttribute("aria-current", "step");
+    await emitTalkStep(page, "엘리베이터 필요");
+    await expect(row("options")).toHaveAttribute("aria-current", "step");
+    await emitTalkStep(page, "에어컨 세탁기");
+    await expect(row("options")).toContainText("에어컨");
 
     // 연락처: 고객명은 선택이라 번호부터 받는다. 미완성 번호는 확정·진행하지 않는다.
     await expect(card("contact")).toHaveAttribute("data-active", "true");
     await expect(card("memo")).toHaveCount(0);
     await expect(primary).toHaveText("정지");
+    await next.click();
+    await expect(card("contact")).toHaveAttribute("data-active", "true");
+    await expect(page.getByTestId("intake-talk-notice")).toContainText("고객 전화번호");
+    await primary.click();
     await emitTalkStep(page, "010 1234");
     await expect(row("phone")).toContainText("예)");
     await expect(card("memo")).toHaveCount(0);

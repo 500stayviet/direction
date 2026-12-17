@@ -541,7 +541,7 @@ describe("실제 순차 입장과 공통 최상단 위치", () => {
     assert.equal(ALERT_STACK_TOP, "calc(env(safe-area-inset-top, 0px) + 8px)");
     assert.match(banner, /data-alert-overlay className="[^"]*fixed inset-x-0[^"]*" style=\{\{ top: ALERT_STACK_TOP \}\}/);
     assert.doesNotMatch(banner, /useHeaderBottom|ResizeObserver|getBoundingClientRect|data-alert-anchor/);
-    assert.match(banner, /const cards = useAlertAdmission\(queue, eligible, claimBanner, dropLost, deferAlert\)/);
+    assert.match(banner, /const cards = useAlertAdmission\(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert\)/);
     assert.match(banner, /for \(const card of cards\) next = recordShown/);
     assert.match(banner, /paused=\{paused \|\| index !== 0\}/);
     assert.match(banner, /paused=\{!visible\}/);

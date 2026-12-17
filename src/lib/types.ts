@@ -146,6 +146,8 @@ export interface Customer extends SharedMeta {
   insuranceNeeded?: ParkingType;
   /** 엘리베이터 유무 희망 */
   elevatorNeeded?: ParkingType;
+  /** 주거용 희망 옵션. 메모와 별도로 저장한다. */
+  preferredOptions?: string[];
   /** 고객 희망 주차 조건 */
   parkingType: ParkingType;
   /** 주차 유일 때 차종 */

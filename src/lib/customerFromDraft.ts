@@ -9,6 +9,7 @@ import {
 import type { CustomerValidationInput } from "@/lib/customerValidation";
 import {
   isCustomerLandOrBuilding,
+  customerCanSelectOptions,
   type CustomerFormDraft,
 } from "@/lib/customerFormDraft";
 import { completedPreferredGus } from "@/lib/preferredLocation";
@@ -178,6 +179,7 @@ export function buildCustomerFromDraft(
     carType: undefined,
     petAllowed: "무",
     notes: snap.notes.trim(),
+    preferredOptions: customerCanSelectOptions(snap.roomType) ? snap.preferredOptions : undefined,
     usableArea: snap.usableArea,
     landCategory:
       snap.roomType === "토지"

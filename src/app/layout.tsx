@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { AppShell } from "@/components/AppShell";
 import { AdSenseScript } from "@/components/ads/AdSenseScript";
 import { BootSplashScript } from "@/components/BootSplashScript";
-import { AppFreshnessNotice } from "@/components/AppFreshnessNotice";
+import { AppFreshnessSync } from "@/components/AppFreshnessSync";
 import { ChunkLoadRecovery } from "@/components/ChunkLoadRecovery";
 import { brandAsset } from "@/lib/brandAssets";
 import "./globals.css";
@@ -137,7 +137,7 @@ export default function RootLayout({
         <ChunkLoadRecovery />
         <AdSenseScript />
         <AppShell>{children}</AppShell>
-        <AppFreshnessNotice buildId={process.env.NEXT_PUBLIC_APP_BUILD_ID ?? ""} />
+        <AppFreshnessSync buildId={process.env.NEXT_PUBLIC_APP_BUILD_ID ?? ""} />
       </body>
     </html>
   );

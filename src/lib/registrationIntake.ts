@@ -1,5 +1,5 @@
-import type { CustomerFormDraft } from "@/lib/customerFormDraft";
-import { needsRoomBathCounts } from "@/lib/constants";
+import { customerCanSelectOptions, type CustomerFormDraft } from "@/lib/customerFormDraft";
+import { needsRoomBathCounts, PROPERTY_OPTIONS } from "@/lib/constants";
 import {
   applyIntakeToCustomer, applyIntakeToProperty, hasExplicitIntakeMemo,
   type IntakeParseResult, type IntakeKind,
@@ -48,6 +48,10 @@ export function aiReviewKeys(before: IntakeParseResult, after: IntakeParseResult
 /** 직접 입력과 같은 검증: 명시하지 않은 방 수·화장실 수를 관행상 기본값으로 확정하지 않는다. */
 export function applyCustomerRegistrationIntake(current: CustomerFormDraft, parsed: IntakeParseResult, opts?: { hasTeam?: boolean }): CustomerFormDraft {
   const next = applyIntakeToCustomer(current, parsed, opts);
+  if (customerCanSelectOptions(next.roomType)) {
+    if (parsed.optionsNone) next.preferredOptions = [];
+    else if (parsed.options.length) next.preferredOptions = PROPERTY_OPTIONS.filter((option) => parsed.options.includes(option));
+  }
   if (parsed.roomType && needsRoomBathCounts(parsed.roomType)) {
     next.roomCount = parsed.roomType === "투룸" ? 2 : parsed.roomCount ?? 0;
     next.bathroomCount = parsed.bathroomCount ?? 0;

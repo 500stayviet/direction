@@ -573,6 +573,14 @@ describe("상단 매칭 배너 계정별 선점(U5)", () => {
 
   afterEach(() => setUiPrefsDepsForTest(null));
 
+  it("다른 기기에서 읽은 매칭은 배너 표시 기록이 없어도 선점하지 않는다", async () => {
+    setup("already-read", {
+      alerts: { ...emptyAlerts(), matchSeeded: true, knownMatch: ["c1::p1"] },
+    });
+    assert.equal(await claimMatchBanner("already-read", KEY), "lost");
+    assert.equal(writes.length, 0);
+  });
+
   it("최초 1회만 선점하고, 같은 기기 재호출·다른 기기는 이미 표시된 것으로 본다", async () => {
     setup("b-first", { hides: { customers: ["h1"], properties: [], schedules: [] } });
     assert.equal(await claimMatchBanner("b-first", KEY), "won");

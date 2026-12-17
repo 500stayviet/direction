@@ -120,9 +120,10 @@ function newTalkGuide(
   kind: IntakeKind,
   cards: boolean,
   roomType?: string | null,
-  dealType?: IntakeParseResult["dealType"]
+  dealType?: IntakeParseResult["dealType"],
+  conditionDeposit?: number
 ) {
-  return talkGuideSteps(kind, roomType, dealType, cards ? TALK_CARD_GUIDE_OPTS : undefined);
+  return talkGuideSteps(kind, roomType, dealType, cards ? { ...TALK_CARD_GUIDE_OPTS, conditionDeposit } : undefined);
 }
 
 /** 신규 대화에서 자체 침묵 타이머 없이, 브라우저가 곧바로 반복 종료하는 세션만 막는 한도 */
@@ -352,7 +353,8 @@ export function IntakeTalkModal({
     kind,
     waitForNext,
     steps.roomType?.partial?.roomType,
-    resolvedDealForGuide
+    resolvedDealForGuide,
+    talkInsuranceDepositOf(steps.money?.partial)
   );
   const guideKeys = guide.map((line) => line.key).join(",");
   /** 신규 고객 대화 입력: 직접 입력 슬라이드와 같은 카드(최대 7장) 단위로 진행한다 */
@@ -392,7 +394,8 @@ export function IntakeTalkModal({
         : resolveTalkDealType(
             stepsRef.current.dealType?.partial,
             stepsRef.current.money?.partial
-          )
+          ),
+      talkInsuranceDepositOf(stepsRef.current.money?.partial)
     );
     if (cardMode && activeKeyRef.current) {
       // 신규 고객 카드: 유형·거래가 바뀌어 질문 목록이 달라져도 보던 질문(없어졌으면 같은 카드의 첫 질문)에 머무른다
@@ -496,7 +499,7 @@ export function IntakeTalkModal({
         room === "토지" || room === "건물"
           ? "매매"
           : resolveTalkDealType(nextSteps.dealType?.partial, nextSteps.money?.partial);
-      const nextGuide = newTalkGuide(kind, true, room, deal);
+      const nextGuide = newTalkGuide(kind, true, room, deal, talkInsuranceDepositOf(nextSteps.money?.partial));
       const cards = talkCardsOf(kind, stepPartialsFromRecords(nextSteps));
       const cardIndex = cards.findIndex((c) => c.voiceKeys.includes(anchorKey));
       const card = cards[cardIndex];
@@ -731,7 +734,7 @@ export function IntakeTalkModal({
               nextSteps.dealType?.partial,
               nextSteps.money?.partial
             );
-      const anchorIdx = newTalkGuide(kind, true, room, deal).findIndex(
+      const anchorIdx = newTalkGuide(kind, true, room, deal, talkInsuranceDepositOf(nextSteps.money?.partial)).findIndex(
         (l) => l.key === anchorKey
       );
       if (anchorIdx >= 0 && activeKeyRef.current !== anchorKey) {
@@ -825,7 +828,7 @@ export function IntakeTalkModal({
         return;
       }
       clearFieldHoldTimer();
-      const nextGuide = newTalkGuide(kind, waitForNext, resolvedRoom, resolvedDeal);
+      const nextGuide = newTalkGuide(kind, waitForNext, resolvedRoom, resolvedDeal, talkInsuranceDepositOf(nextSteps.money?.partial));
       const clamped =
         nextIndex >= nextGuide.length ? nextGuide.length - 1 : nextIndex;
       activeIndexRef.current = clamped;
@@ -942,6 +945,7 @@ export function IntakeTalkModal({
         cardMode
           ? {
               skipNameForPhone: true,
+              splitConditions: true,
               ...(kind === "property"
                 ? {
                     requireContactRole: true,
@@ -1235,7 +1239,7 @@ export function IntakeTalkModal({
         kind,
         stepPartialsFromRecords(stepsRef.current),
         new Date(),
-        waitForNext ? { keepSaleTenant: true } : undefined
+        waitForNext ? TALK_CARD_GUIDE_OPTS : undefined
       );
       if (key === "location") {
         const loc = chain.commits.find((row) => row.key === "location");
@@ -1740,7 +1744,7 @@ export function IntakeTalkModal({
     return () => cancelAnimationFrame(id);
   }, [activeIndex, cardMode, guideKeys, open, openedCards.length, rolePick]);
 
-  const allComplete = allGuideStepsComplete(kind, steps);
+  const allComplete = allGuideStepsComplete(kind, steps, cardMode ? TALK_CARD_GUIDE_OPTS : undefined);
   const talkCards: TalkCardView[] | null = cardMode
     ? talkCardsOf(kind, stepPartialsFromRecords(steps))
     : null;
@@ -1752,10 +1756,14 @@ export function IntakeTalkModal({
   const activeCard = talkCards?.[activeCardIndex] ?? null;
   const currentKey = guide[activeIndex]?.key;
   useEffect(() => {
-    if (!open || !propertyCardMode || !currentKey) return;
+    if (!open || !cardMode || !currentKey) return;
     setOpenedPropertyRows((opened) => opened.includes(currentKey) ? opened : [...opened, currentKey]);
-  }, [currentKey, open, propertyCardMode]);
-  const typeVoiceKeys = propertyCardMode && activeCard?.id === "type" ? activeCard.voiceKeys : [];
+  }, [currentKey, open, cardMode]);
+  const typeVoiceKeys = activeCard && (
+    activeCard.id === "conditions" ||
+    (propertyCardMode && activeCard.id === "type") ||
+    (kind === "customer" && activeCard.id === "contact")
+  ) ? activeCard.voiceKeys : [];
   const typeVoiceIndex = currentKey ? typeVoiceKeys.indexOf(currentKey) : -1;
   const currentRowFilled = Boolean(
     activeCard
@@ -1898,6 +1906,11 @@ export function IntakeTalkModal({
       settleTake();
     }
     if (!talkCards || !activeCard) return;
+    if (activeCard.id === "contact" && (kind === "property" || currentKey === "phone") &&
+      talkCardMissingOf(kind, stepPartialsFromRecords(stepsRef.current), "contact").includes(kind === "customer" ? "phone" : "contacts")) {
+      setCardNotice(kind === "customer" ? "고객 전화번호를 입력해 주세요." : "임차인 또는 임대인·매도인 전화번호를 하나 입력해 주세요.");
+      return;
+    }
     const withinType = typeVoiceIndex >= 0 ? typeVoiceKeys[typeVoiceIndex + 1] : undefined;
     const next = withinType ? activeCard : talkCards[activeCardIndex + 1];
     if (!next) return;
@@ -1917,6 +1930,20 @@ export function IntakeTalkModal({
   };
 
   const handleApply = () => {
+    const latest = waitForNext ? stepsRef.current : steps;
+    if (cardMode &&
+      talkCardMissingOf(kind, stepPartialsFromRecords(latest), "contact").includes(kind === "customer" ? "phone" : "contacts")) {
+      const idx = guide.findIndex((line) => line.key === (kind === "customer" ? "phone" : "tenantPhone"));
+      if (idx >= 0) {
+        settleTake();
+        openCard("contact");
+        activeIndexRef.current = idx;
+        activeKeyRef.current = guide[idx].key;
+        setActiveIndex(idx);
+        setCardNotice(kind === "customer" ? "고객 전화번호를 입력해 주세요." : "임차인 또는 임대인·매도인 전화번호를 하나 입력해 주세요.");
+      }
+      return;
+    }
     // 12-a: 연타·늦은 이벤트로 확인 화면을 두 번 열지 않는다
     if (cardMode) {
       if (applyingRef.current) return;
@@ -1927,10 +1954,10 @@ export function IntakeTalkModal({
       }, 800);
     }
     if (waitForNext) settleTake();
-    const latest = waitForNext ? stepsRef.current : steps;
     onApply(
       buildIntakeFromSteps(stepPartialsFromRecords(latest), kind, {
         keepTenantPhoneOnSale: cardMode,
+        splitConditions: cardMode,
       })
     );
   };
@@ -2327,7 +2354,7 @@ export function IntakeTalkModal({
                       if (contactRoleOnly && k !== rolePick) return null;
                       const row = steps[k];
                       if (
-                        propertyCardMode && !contactNeedsRole && k !== currentKey &&
+                        (propertyCardMode || card.id === "conditions") && !contactNeedsRole && k !== currentKey &&
                         !row?.display && !openedPropertyRows.includes(k)
                       ) return null;
                       const isFlags = k === "flags";

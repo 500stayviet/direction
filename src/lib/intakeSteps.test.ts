@@ -112,7 +112,7 @@ describe("intakeSteps", () => {
     const today = new Date(2026, 11, 12);
     for (const kind of ["customer", "property"] as const) {
       assert.equal(talkGuideSteps(kind).find((l) => l.key === "dates")?.example,
-        "1월 5일 또는 1월 5일부터 1월 10일까지");
+        kind === "customer" ? "단일 1월 5일 · 기간 1월 5일부터 1월 10일까지" : "1월 5일 또는 1월 5일부터 1월 10일까지");
       const single = parseIntakeStep("1월 5일", "dates", kind, {}, today);
       assert.equal(single.partial.moveInFrom, "2027-01-05");
       assert.equal(single.partial.moveInTo, "2027-01-05");
@@ -120,6 +120,21 @@ describe("intakeSteps", () => {
       assert.equal(range.partial.moveInFrom, "2027-01-05");
       assert.equal(range.partial.moveInTo, "2027-01-10");
     }
+  });
+
+  it("신규 전세 원룸 음성 입력은 조건을 하나씩 받고 함께 말한 응답도 이어서 기록한다", () => {
+    const opts = { splitConditions: true };
+    const steps = {
+      roomType: { roomType: "원룸" as const },
+      dealType: { dealType: "전세" as const },
+      money: { deposit: 10000 },
+    };
+    const guide = talkGuideSteps("customer", "원룸", "전세", opts);
+    const start = guide.findIndex((line) => line.key === "loan");
+    assert.deepEqual(guide.slice(start, start + 5).map((line) => line.key), ["loan", "insurance", "parking", "elevator", "options"]);
+    const result = parseIntakeStepChain("대출 필요 보증보험 불필요 주차 필요", start, "customer", steps, new Date(), opts);
+    assert.deepEqual(result.commits.map((commit) => commit.key), ["loan", "insurance", "parking"]);
+    assert.deepEqual(parseIntakeStep("에어컨 세탁기", "options", "customer").partial.options, ["에어컨", "세탁기"]);
   });
 
   it("마이크 칸별 정규화 모드를 고른다", () => {
@@ -1787,7 +1802,8 @@ describe("intakeSteps", () => {
     assert.equal(talkCardRecognitionDone("property", "money", partialMoney), false);
     // 선택: 고객명·고객 엘리베이터·나머지 주소·메모
     assert.equal(talkCardLeaveCheck("customer", "name", {}).ok, true);
-    assert.equal(talkCardLeaveCheck("customer", "elevator", {}).ok, true);
+    assert.equal(talkCardLeaveCheck("customer", "elevator", {}).ok, false);
+    assert.equal(talkCardLeaveCheck("customer", "options", {}).ok, true);
     assert.equal(talkCardLeaveCheck("customer", "phone", {}).ok, false);
     assert.equal(talkCardLeaveCheck("property", "restAddress", {}).ok, true);
     assert.equal(talkCardLeaveCheck("property", "notes", {}).ok, true);
@@ -2363,7 +2379,7 @@ describe("PRG1 신규 매물 대화 카드", () => {
     assert.deepEqual(byId.deal, ["dealType"]);
     assert.deepEqual(byId.address, ["location", "restAddress"]);
     assert.deepEqual(byId.moveIn, ["dates"]);
-    assert.deepEqual(byId.conditions, ["flags", "elevator", "options"]);
+    assert.deepEqual(byId.conditions, ["loan", "insurance", "parking", "elevator", "options"]);
     assert.deepEqual(byId.memo, ["notes"]);
     assert.equal(propertyTalkCardOfVoiceKey("money"), "money");
     assert.equal(propertyTalkCardOfVoiceKey("share" as IntakeStepKey), null);
@@ -2429,12 +2445,12 @@ describe("PRG1 신규 매물 대화 카드", () => {
     assert.deepEqual(propertyTalkCardMissing(steps, "contact"), []);
   });
 
-  it("연락처 카드는 비워도 막지 않고(확인 화면에서 표시) 금액 카드는 금액이 없으면 막는다", () => {
+  it("연락처와 금액은 각각 필수이며 다른 카드의 누락과 분리한다", () => {
     const base = {
       roomType: { roomType: "원룸" as const, options: [] },
       dealType: { dealType: "전세" as const, options: [] },
     };
-    assert.deepEqual(propertyTalkCardMissing(base, "contact"), []);
+    assert.deepEqual(propertyTalkCardMissing(base, "contact"), ["contacts"]);
     assert.ok(propertyTalkCardMissing(base, "money").includes("deposit"));
     const withMoney = {
       ...base,

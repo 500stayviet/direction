@@ -4,6 +4,8 @@ import {
   needsRoomBathCounts,
   normalizeBuildingKind,
   normalizeRoomType,
+  PROPERTY_OPTIONS,
+  skipsResidentialExtras,
 } from "@/lib/constants";
 import {
   applyDealTypeToMoney,
@@ -21,6 +23,10 @@ import {
   defaultPreferredLocation,
 } from "@/lib/preferredLocation";
 import type { BuildingKind, Customer, DealType, RoomType } from "@/lib/types";
+
+export function customerCanSelectOptions(roomType: string | undefined): boolean {
+  return Boolean(roomType) && roomType !== "토지" && roomType !== "건물" && !skipsResidentialExtras(roomType);
+}
 
 export type YesNoBlank = "유" | "무" | "";
 
@@ -54,6 +60,7 @@ export type CustomerFormDraft = {
   insuranceNeeded: YesNoBlank;
   elevatorNeeded: YesNoBlank;
   notes: string;
+  preferredOptions: string[];
   landCategory: string;
   usableArea?: number;
   preferredGus: string[];
@@ -170,6 +177,7 @@ export function createCustomerFormDraft(
     insuranceNeeded: initialYesNo(initial?.insuranceNeeded),
     elevatorNeeded: initialYesNo(initial?.elevatorNeeded),
     notes: initial?.notes ?? "",
+    preferredOptions: PROPERTY_OPTIONS.filter((option) => initial?.preferredOptions?.includes(option)),
     landCategory: initial?.landCategory ?? "",
     usableArea: initial?.usableArea,
     preferredGus: loc.preferredGus,
@@ -349,6 +357,7 @@ export function applyCustomerRoomType(
     nextDraft.roomCount = 0;
     nextDraft.bathroomCount = 0;
   }
+  if (!customerCanSelectOptions(next)) nextDraft.preferredOptions = [];
   if (!isUnitRoomType(next)) {
     nextDraft.usableArea = undefined;
   }

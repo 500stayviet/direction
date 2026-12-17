@@ -1,130 +1,98 @@
 import { expect, test, type Page } from "@playwright/test";
 
-/** 로그인 없이 공개 경로에서 /api/app-version 응답을 모의해 복귀 감지·보류·갱신을 확인한다. */
-
-async function mockVersion(page: Page, getId: () => string | null) {
-  const hits = { count: 0 };
+async function mockVersion(page: Page, version: () => string | null) {
+  const calls = { count: 0 };
   await page.route("**/api/app-version", async (route) => {
-    hits.count += 1;
-    const id = getId();
-    if (!id) {
-      await route.fulfill({ status: 503, body: "{}", headers: { "cache-control": "no-store" } });
-      return;
-    }
+    calls.count += 1;
+    const buildId = version();
     await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      headers: { "cache-control": "no-store" },
-      body: JSON.stringify({ buildId: id }),
+      status: buildId ? 200 : 503,
+      json: buildId ? { buildId } : {},
     });
   });
-  return hits;
+  return calls;
 }
 
-async function hideThenShow(page: Page) {
+async function resume(page: Page) {
   await page.evaluate(() => {
-    const set = (v: string) => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });
-    set("hidden");
-    document.dispatchEvent(new Event("visibilitychange"));
-    set("visible");
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     document.dispatchEvent(new Event("visibilitychange"));
   });
 }
 
-test("실제 라우트: buildId만 담고 no-store", async ({ request }) => {
-  const res = await request.get("/api/app-version");
-  expect(res.status()).toBe(200);
-  expect(res.headers()["cache-control"]).toContain("no-store");
-  const body = await res.json();
-  expect(Object.keys(body)).toEqual(["buildId"]);
-  expect(typeof body.buildId).toBe("string");
-});
-
-test("같은 버전이면 안내가 없다", async ({ page }) => {
-  const real = await (await page.request.get("/api/app-version")).json();
-  await mockVersion(page, () => real.buildId);
-  await page.goto("/about");
-  await page.waitForTimeout(500);
-  await expect(page.locator("[data-app-freshness-notice]")).toHaveCount(0);
-});
-
-test("다른 버전: 안내 표시 후 새로고침 버튼을 눌러야만 문서를 다시 연다", async ({ page }) => {
-  await mockVersion(page, () => "next-build");
-  await page.goto("/about");
-  const notice = page.locator("[data-app-freshness-notice]");
-  await expect(notice).toBeVisible({ timeout: 10_000 });
-  await expect(notice.getByRole("button", { name: "새로고침" })).toBeVisible();
-
-  await page.evaluate(() => {
-    (window as unknown as { __marker: string }).__marker = "old-document";
+function countDocuments(page: Page) {
+  const result = { count: 0 };
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) result.count += 1;
   });
-  await page.waitForTimeout(500);
-  expect(await page.evaluate(() => (window as unknown as { __marker?: string }).__marker)).toBe("old-document");
+  return result;
+}
 
-  await Promise.all([page.waitForNavigation(), notice.getByRole("button", { name: "새로고침" }).click()]);
-  expect(await page.evaluate(() => (window as unknown as { __marker?: string }).__marker)).toBeUndefined();
+test("버전 응답은 공개 식별값만 no-store로 돌려준다", async ({ request }) => {
+  const response = await request.get("/api/app-version");
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  expect(Object.keys(await response.json())).toEqual(["buildId"]);
 });
 
-test("서버가 현재 버전으로 돌아오면 안내를 지우고, 조회 실패에서는 유지한다", async ({ page }) => {
-  const real = await (await page.request.get("/api/app-version")).json();
-  let id: string | null = "next-build";
-  const hits = await mockVersion(page, () => id);
-  await page.clock.install();
+test("복귀할 때 이전 버전은 안내 없이 한 번만 자동 갱신한다", async ({ page }) => {
+  const { buildId } = await (await page.request.get("/api/app-version")).json();
+  let available = buildId;
+  const calls = await mockVersion(page, () => available);
+  const documents = countDocuments(page);
+
   await page.goto("/about");
-  const notice = page.locator("[data-app-freshness-notice]");
-  await expect(notice).toBeVisible({ timeout: 10_000 });
-  const initialHits = hits.count;
+  await expect.poll(() => calls.count).toBeGreaterThan(0);
+  expect(documents.count).toBe(1);
+  const previous = calls.count;
+  available = "new-build";
+  await resume(page);
+  await expect.poll(() => calls.count).toBeGreaterThan(previous);
+  await expect.poll(() => documents.count).toBe(2);
+  await page.waitForLoadState("domcontentloaded");
+  await expect(page.getByText("새 버전이 있어요")).toHaveCount(0);
 
-  id = null;
-  await page.clock.fastForward(31_000);
-  await hideThenShow(page);
-  await expect.poll(() => hits.count).toBe(initialHits + 1);
-  await expect(notice).toBeVisible();
-
-  id = real.buildId;
-  await page.clock.fastForward(31_000);
-  await hideThenShow(page);
-  await expect.poll(() => hits.count).toBe(initialHits + 2);
-  await expect(notice).toHaveCount(0, { timeout: 10_000 });
+  await resume(page);
+  await expect.poll(() => calls.count).toBeGreaterThan(previous + 1);
+  expect(documents.count).toBe(2);
 });
 
-test("편집 입력이 사라지면 같은 페이지에서도 갱신 안내가 돌아온다", async ({ page }) => {
-  await mockVersion(page, () => "next-build");
+test("작성 중인 입력이 닫힌 뒤 자동 갱신한다", async ({ page }) => {
+  const { buildId } = await (await page.request.get("/api/app-version")).json();
+  let available = buildId;
+  const calls = await mockVersion(page, () => available);
+  const documents = countDocuments(page);
   await page.goto("/about");
-  const notice = page.locator("[data-app-freshness-notice]");
-  await expect(notice).toBeVisible();
-
+  await expect.poll(() => calls.count).toBeGreaterThan(0);
   await page.evaluate(() => {
     const input = document.createElement("input");
-    input.setAttribute("aria-label", "검수용 편집 입력");
+    input.setAttribute("aria-label", "작성 중인 초안");
     document.body.prepend(input);
   });
-  const input = page.getByRole("textbox", { name: "검수용 편집 입력" });
-  await input.fill("편집 중");
-  await input.blur();
-  await expect(notice).toHaveCount(0);
-  await input.evaluate((node) => node.remove());
-  await expect(notice).toBeVisible();
+  const draft = page.getByRole("textbox", { name: "작성 중인 초안" });
+  await draft.fill("유지할 값");
+  await draft.blur();
+  const previous = calls.count;
+  available = "new-build";
+  await resume(page);
+  await expect.poll(() => calls.count).toBeGreaterThan(previous);
+  await expect(draft).toHaveValue("유지할 값");
+  expect(documents.count).toBe(1);
+  await draft.evaluate((node) => node.remove());
+  await expect.poll(() => documents.count).toBe(2);
 });
 
-test("보호 경로(로그인 화면)에서는 안내를 보류한다", async ({ page }) => {
-  await mockVersion(page, () => "next-build");
-  await page.goto("/login");
-  await hideThenShow(page);
-  await page.waitForTimeout(800);
-  await expect(page.locator("[data-app-freshness-notice]")).toHaveCount(0);
-});
-
-test("알림 쿼리가 남은 경로에서는 보류하고 입력하면 숨긴다", async ({ page }) => {
-  await mockVersion(page, () => "next-build");
-  await page.goto("/about?scrollMatch=1");
-  await page.waitForTimeout(800);
-  await expect(page.locator("[data-app-freshness-notice]")).toHaveCount(0);
-});
-
-test("오프라인·비정상 응답이면 화면을 유지하고 안내하지 않는다", async ({ page }) => {
-  await mockVersion(page, () => null);
-  await page.goto("/about");
-  await page.waitForTimeout(800);
-  await expect(page.locator("[data-app-freshness-notice]")).toHaveCount(0);
-});
+for (const [title, path, version] of [
+  ["로그인 중에는 갱신을 보류한다", "/login", "new-build"],
+  ["알림 이동 중에는 갱신을 보류한다", "/about?scrollMatch=1", "new-build"],
+  ["버전 요청 실패 시 열어 둔 화면을 유지한다", "/about", null],
+] as const) {
+  test(title, async ({ page }) => {
+    const calls = await mockVersion(page, () => version);
+    const documents = countDocuments(page);
+    await page.goto(path);
+    await expect.poll(() => calls.count).toBeGreaterThan(0);
+    await expect(page.getByText("새 버전이 있어요")).toHaveCount(0);
+    expect(documents.count).toBe(1);
+  });
+}

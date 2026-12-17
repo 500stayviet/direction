@@ -195,4 +195,11 @@ describe("T5 고객 조건 필수 선택", () => {
     assert.equal(draft.parkingType, "유");
     assert.equal(draft.elevatorNeeded, "무");
   });
+  it("주거용 희망 옵션은 저장한 뒤 수정 진입에서 복원된다", () => {
+    const selected = ["에어컨", "세탁기"];
+    const saved = buildCustomerFromDraft({ ...rent, roomType: "원룸", preferredOptions: selected }, { now: NOW })!;
+    assert.deepEqual(saved.preferredOptions, selected);
+    assert.deepEqual(createCustomerFormDraft(saved).preferredOptions, selected);
+    assert.deepEqual(createCustomerFormDraft().preferredOptions, []);
+  });
 });

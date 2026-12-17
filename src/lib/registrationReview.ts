@@ -1,6 +1,6 @@
 import type { Property, PropertyUnitAddress } from "@/lib/types";
 import { customerAsksParking } from "@/lib/customerParking";
-import type { CustomerFormDraft } from "@/lib/customerFormDraft";
+import { customerCanSelectOptions, type CustomerFormDraft } from "@/lib/customerFormDraft";
 import {
   effectiveCustomerDealType,
   customerValidationInputFromDraft,
@@ -67,7 +67,7 @@ export const CUSTOMER_DEPENDENCIES: DependencyMap = {
   dealType: ["money", "insurance"],
 };
 
-/** 고객 `조건` 장에서 적용되는 질문 (대출 → 전세보증보험 → 주차 → 엘리베이터). 옵션은 없다. */
+/** 고객 조건 장에서 적용되는 질문과 순서. */
 export function customerConditions(
   roomType: string | undefined,
   dealType: string | undefined,
@@ -86,6 +86,7 @@ export function customerConditions(
   // 11: 매매 고객은 주차를 묻지 않는다(토지·건물 기존 생략 포함)
   if (customerAsksParking(roomType, dealType)) specs.push({ id: "parking", required: true });
   if (!land) specs.push({ id: "elevator", required: true });
+  if (customerCanSelectOptions(roomType)) specs.push({ id: "options", required: false });
   return specs;
 }
 
@@ -112,6 +113,7 @@ export function customerConditionFilled(
     insurance: isYesNo(draft.insuranceNeeded),
     parking: isYesNo(draft.parkingType),
     elevator: isYesNo(draft.elevatorNeeded),
+    options: draft.preferredOptions.length > 0,
   };
 }
 
@@ -298,6 +300,7 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       fieldKeys: ["elevator"],
     },
     { key: "name", label: "고객명", stepId: "contact", value: draft.name.trim(), fieldKeys: [] },
+    { key: "options", label: "희망 옵션", stepId: "conditions", value: draft.preferredOptions.join(", "), fieldKeys: [] },
     {
       key: "phone",
       label: "전화번호",

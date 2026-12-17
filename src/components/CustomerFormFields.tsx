@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import { customerAsksParking } from "@/lib/customerParking";
 import type { DealType, RoomType } from "@/lib/types";
 import {
@@ -9,6 +9,7 @@ import {
   isRoomCountFixed,
   isUnitRoomType,
   needsRoomBathCounts,
+  PROPERTY_OPTIONS,
   normalizeBuildingKind,
   roomCountOptionsForType,
   roomTypesForDeal,
@@ -23,6 +24,7 @@ import {
   yesNoFromNeed,
 } from "@/lib/format";
 import {
+  customerCanSelectOptions,
   isCustomerLandOrBuilding,
   type CustomerFormDraft,
   type YesNoBlank,
@@ -834,6 +836,8 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   insuranceNeeded,
   parkingType,
   elevatorNeeded,
+  preferredOptions = [],
+  onConditionsComplete,
   notes,
   workspaceShared,
   hasTeam,
@@ -850,6 +854,8 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   insuranceNeeded: YesNoBlank;
   parkingType: YesNoBlank;
   elevatorNeeded: YesNoBlank;
+  preferredOptions?: string[];
+  onConditionsComplete?: () => void;
   deposit?: number;
   depositTo?: number;
   notes: string;
@@ -860,16 +866,42 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   onPatch: (patch: Partial<CustomerFormDraft>) => void;
 }) {
   // 신규 슬라이드 `조건` 장: 앞 질문을 마쳐야 아래에 다음 질문이 나타난다.
+  const conditionSpecs = customerConditions(roomType, dealType, insuranceDepositOf(deposit, depositTo));
+  const filled = {
+    loan: loanNeeded === "유" || loanNeeded === "무",
+    insurance: insuranceNeeded === "유" || insuranceNeeded === "무",
+    parking: parkingType === "유" || parkingType === "무",
+    elevator: elevatorNeeded === "유" || elevatorNeeded === "무",
+    options: preferredOptions.length > 0,
+  };
   const visibleIds =
     part === "conditions"
-      ? visibleConditions(customerConditions(roomType, dealType, insuranceDepositOf(deposit, depositTo)), {
-          loan: loanNeeded === "유" || loanNeeded === "무",
-          insurance: insuranceNeeded === "유" || insuranceNeeded === "무",
-          parking: parkingType === "유" || parkingType === "무",
-          elevator: elevatorNeeded === "유" || elevatorNeeded === "무",
-        })
+      ? visibleConditions(conditionSpecs, filled)
       : null;
-  const inPart = (id: "loan" | "insurance" | "parking" | "elevator") =>
+  const visibleSignature = visibleIds?.join("|") ?? "";
+  const previousSignature = useRef(visibleSignature);
+  const conditionRoot = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const previous = previousSignature.current.split("|");
+    previousSignature.current = visibleSignature;
+    if (part !== "conditions" || !previous.some(Boolean)) return;
+    const added = visibleSignature.split("|").find((key) => key && !previous.includes(key));
+    const root = conditionRoot.current;
+    if (!added || !root?.closest('[data-flow-current="true"]')) return;
+    const field = root.querySelector('[data-condition="' + added + '"]');
+    if (!field) return;
+    const frame = requestAnimationFrame(() => field.scrollIntoView({ block: "center", behavior: "smooth" }));
+    return () => cancelAnimationFrame(frame);
+  }, [part, visibleSignature]);
+  const setCondition = (
+    id: "loan" | "insurance" | "parking" | "elevator",
+    key: "loanNeeded" | "insuranceNeeded" | "parkingType" | "elevatorNeeded",
+    value: YesNoBlank
+  ) => {
+    onPatch({ [key]: value });
+    if (value && conditionSpecs.at(-1)?.id === id) onConditionsComplete?.();
+  };
+  const inPart = (id: "loan" | "insurance" | "parking" | "elevator" | "options") =>
     part === undefined || (visibleIds?.includes(id) ?? false);
   const hideLoanInsurance =
     roomType === "상가" ||
@@ -881,13 +913,14 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
 
   return (
     <div
+      ref={conditionRoot}
       className={
         part ? "space-y-1.5" : "mt-2 space-y-1.5 border-t border-gray-200 pt-3"
       }
     >
       {!part && <p className="text-sm font-bold text-gray-800">기타</p>}
       {!hideLoanInsurance && inPart("loan") && (
-        <div ref={setFieldRef("loan")}>
+        <div data-condition="loan" ref={setFieldRef("loan")}>
           <OptionToggle
             label="대출"
             required
@@ -896,12 +929,12 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
             keepLayout
             value={needFromYesNo(loanNeeded)}
             options={CUSTOMER_NEED_TOGGLE}
-            onChange={(next) => onPatch({ loanNeeded: yesNoFromNeed(next) })}
+            onChange={(next) => setCondition("loan", "loanNeeded", yesNoFromNeed(next))}
           />
         </div>
       )}
       {showInsurance && inPart("insurance") && (
-        <div ref={setFieldRef("insurance")}>
+        <div data-condition="insurance" ref={setFieldRef("insurance")}>
           <OptionToggle
             label="전세보증보험"
             required
@@ -911,14 +944,14 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
             value={needFromYesNo(insuranceNeeded)}
             options={CUSTOMER_NEED_TOGGLE}
             onChange={(next) =>
-              onPatch({ insuranceNeeded: yesNoFromNeed(next) })
+              setCondition("insurance", "insuranceNeeded", yesNoFromNeed(next))
             }
           />
         </div>
       )}
       {customerAsksParking(roomType, dealType) &&
         inPart("parking") && (
-        <div ref={setFieldRef("parking")}>
+        <div data-condition="parking" ref={setFieldRef("parking")}>
           <OptionToggle
             label="주차"
             required
@@ -927,12 +960,12 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
             keepLayout
             value={needFromYesNo(parkingType)}
             options={CUSTOMER_NEED_TOGGLE}
-            onChange={(next) => onPatch({ parkingType: yesNoFromNeed(next) })}
+            onChange={(next) => setCondition("parking", "parkingType", yesNoFromNeed(next))}
           />
         </div>
       )}
       {roomType !== "토지" && inPart("elevator") && (
-        <div ref={setFieldRef("elevator")}>
+        <div data-condition="elevator" ref={setFieldRef("elevator")}>
           <OptionToggle
             label="엘리베이터"
             required
@@ -941,10 +974,38 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
             keepLayout
             value={needFromYesNo(elevatorNeeded)}
             options={CUSTOMER_NEED_TOGGLE}
-            onChange={(next) => onPatch({ elevatorNeeded: yesNoFromNeed(next) })}
+            onChange={(next) => setCondition("elevator", "elevatorNeeded", yesNoFromNeed(next))}
           />
         </div>
       )}
+      {customerCanSelectOptions(roomType) && inPart("options") ? (
+        <fieldset data-condition="options" className="space-y-2">
+          <legend className="text-[13px] font-semibold text-gray-700">희망 옵션</legend>
+          <div className="flex flex-wrap gap-2">
+            {PROPERTY_OPTIONS.map((option) => {
+              const selected = preferredOptions.includes(option);
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={selected}
+                  className={[
+                    "min-h-[44px] rounded-xl border px-3 text-sm font-semibold",
+                    selected ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-700",
+                  ].join(" ")}
+                  onClick={() => onPatch({
+                    preferredOptions: selected
+                      ? preferredOptions.filter((value) => value !== option)
+                      : [...preferredOptions, option],
+                  })}
+                >
+                  {option}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
       {!part || part === "memo" ? (
         <>
           <div>

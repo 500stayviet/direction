@@ -322,8 +322,6 @@ export function CustomerRegistrationFlow({
         }));
       return "거래종류를 먼저 선택해 주세요.";
     }
-    // 연락처 누락은 이동을 막지 않는다. 확인 화면에서 안내하고 최종 등록에서 검증한다.
-    if (stepId === "contact") return null;
     // 확인 화면 수정: 장 전체 키는 그대로, 최종 등록에서 돌아온 하위 질문은 자기 키만 검사한다.
     const first = firstMissingInStep(missing, fromReview ? invalidFields : flowStepFields, stepId);
     if (!first) return null;
@@ -443,12 +441,14 @@ export function CustomerRegistrationFlow({
             insuranceNeeded={draft.insuranceNeeded}
             parkingType={draft.parkingType}
             elevatorNeeded={draft.elevatorNeeded}
+            preferredOptions={draft.preferredOptions}
+            onConditionsComplete={fromReview ? undefined : () => requestAdvance("conditions")}
             notes={draft.notes}
             workspaceShared={draft.workspaceShared}
             hasTeam={hasTeam && !hideTeamShare}
             isInvalid={isInvalid}
             setFieldRef={NOOP_REF}
-            onPatch={patch}
+            onPatch={common.onPatch}
           />
         );
     }
@@ -469,7 +469,8 @@ export function CustomerRegistrationFlow({
               ? ("required" as const)
               : ("done" as const))
           : undefined,
-      optional: st.id === "contact" || st.id === "memo",
+      optional: st.id === "memo",
+      requireComplete: st.id === "contact",
       render: (fromReview = false) => renderStep(st.id, fromReview),
     };
   });

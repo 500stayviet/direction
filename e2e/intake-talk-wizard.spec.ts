@@ -234,7 +234,7 @@ test("매물 대화 입력: 말한 역할의 번호 뒤 나머지 역할은 번�
   }
 });
 
-test("매물 대화 입력: 연락처를 비운 채 확인까지 가고 확인의 연락처 행에서 수정한다", async ({
+test("매물 대화 입력: 유효한 번호 한 개가 있어야 확인으로 가고 연락처 행을 수정할 수 있다", async ({
   page,
 }) => {
   requireE2eBackendEnv(test);
@@ -251,8 +251,14 @@ test("매물 대화 입력: 연락처를 비운 채 확인까지 가고 확인�
     await allowDeviceConsentIfShown(page);
 
     await enterLandSaleUntilContact(page);
-    // 매매는 매도인으로 표시되고 연락처가 비어 있어도 추가내용 → 확인으로 넘어간다
+    // 연락처가 비면 현재 카드에 머무르고, 매도인 번호 한 개면 나머지 역할은 선택이다.
     await expect(page.getByTestId("intake-talk-row-landlordPhone")).toContainText("매도인");
+    await page.getByTestId("intake-talk-next").click();
+    await expect(page.getByTestId("intake-talk-card-contact")).toHaveAttribute("data-active", "true");
+    await expect(page.getByTestId("intake-talk-notice")).toContainText("전화번호를 하나 입력");
+    await page.getByTestId("intake-talk-primary").click();
+    await emitTalkStep(page, "매도인 010 9876 5432");
+    await expect(page.getByTestId("intake-talk-next")).toHaveText(/건너뛰기/);
     await page.getByTestId("intake-talk-next").click();
     await expect(page.getByTestId("intake-talk-card-memo")).toHaveAttribute("data-active", "true");
     await page.getByTestId("intake-talk-apply").click();
@@ -261,7 +267,7 @@ test("매물 대화 입력: 연락처를 비운 채 확인까지 가고 확인�
       timeout: 20_000,
     });
     const contactRow = page.locator('[data-review-row="contact"]');
-    await expect(contactRow).toHaveAttribute("data-review-status", "required");
+    await expect(contactRow).toHaveAttribute("data-review-status", "filled");
 
     // 연락처 행을 눌러 수정 화면을 열고, 수정 완료로 같은 행에 돌아온다
     await contactRow.click();

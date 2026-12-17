@@ -302,6 +302,7 @@ export function CustomerForm({
             insuranceNeeded={draft.insuranceNeeded}
             parkingType={draft.parkingType}
             elevatorNeeded={draft.elevatorNeeded}
+            preferredOptions={draft.preferredOptions}
             notes={draft.notes}
             workspaceShared={draft.workspaceShared}
             hasTeam={hasTeam && !hideTeamShare}

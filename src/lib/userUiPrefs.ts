@@ -366,6 +366,7 @@ export function readMatchBannerShown(uid: string | null): MatchBannerShown {
 // ─────────────────────────────────────────────
 
 let readyKey: string | null = null;
+let readyGeneration = 0;
 const readyListeners = new Set<() => void>();
 
 function sessionKey(uid: string): string {
@@ -383,9 +384,16 @@ export function subscribeUiPrefsReady(fn: () => void): () => void {
   };
 }
 
-function markUiPrefsReady(uid: string, epochAtStart: number) {
+export function invalidateUiPrefsReadiness() {
+  readyGeneration += 1;
+  if (readyKey === null) return;
+  readyKey = null;
+  readyListeners.forEach((fn) => fn());
+}
+
+function markUiPrefsReady(uid: string, epochAtStart: number, generation: number) {
   // 기다리는 동안 계정·인증 세대가 바뀌었다면 이전 세션의 응답이므로 준비로 인정하지 않는다
-  if (currentUserId() !== uid || deps.epoch() !== epochAtStart) return;
+  if (currentUserId() !== uid || deps.epoch() !== epochAtStart || readyGeneration !== generation) return;
   const key = `${uid}|${epochAtStart}`;
   if (readyKey === key) return;
   readyKey = key;
@@ -440,13 +448,15 @@ async function runBannerClaim(uid: string, key: string): Promise<MatchBannerClai
     try {
       const supabase = deps.client();
       const read = await supabase.from("profiles").select("ui_prefs").eq("id", uid).maybeSingle();
-      if (read.error || currentUserId() !== uid) return "error";
+      if (read.error || !read.data || currentUserId() !== uid) return "error";
       const raw = read.data?.ui_prefs as unknown;
       const meta = readUiPrefsMeta(raw);
       if (meta.shown[key] !== undefined) {
         absorbBannerShown(uid, meta.shown);
         return "lost";
       }
+      const prefs = parseRemoteUiPrefs(raw);
+      if (prefs && matchAlertAlreadyRead(key, prefs)) return "lost";
       ensureBannerUser(uid);
       const combined = mergeBannerShown(mergeBannerShown(bannerShown, meta.shown), { [key]: Date.now() });
       const nextShown = pruneBannerShown(combined, protectedBannerKeys(combined, key));
@@ -472,6 +482,19 @@ async function runBannerClaim(uid: string, key: string): Promise<MatchBannerClai
     }
   }
   return "error";
+}
+
+function matchAlertAlreadyRead(key: string, prefs: UiPrefs): boolean {
+  if (key.startsWith("ext:")) return prefs.externalAlerts?.read.includes(key.slice(4)) === true;
+  if (!key.startsWith("pair:")) return false;
+  const pair = key.slice(5);
+  const { alerts } = prefs;
+  const readInGroup = (known: string[], customer: string[], property: string[]) =>
+    known.includes(pair) && !customer.includes(pair) && !property.includes(pair);
+  return (
+    readInGroup(alerts.knownMatch, alerts.unseenMatchCustomer, alerts.unseenMatchProperty) ||
+    readInGroup(alerts.knownNewMatch, alerts.unseenNewMatchCustomer, alerts.unseenNewMatchProperty)
+  );
 }
 
 function ensureMatchPrefsUsers(uid: string | null) {
@@ -601,6 +624,7 @@ if (typeof window !== "undefined") {
 }
 let pushing = false;
 let pulling: string | null = null;
+let pullingGeneration = 0;
 let waitingPull: string | null = null;
 let applyingRemote = false;
 /** 본인 push 에코 — realtime UPDATE 무시용 */
@@ -933,13 +957,15 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
   const userId = currentUserId();
   if (!userId) return;
   const epochAtStart = deps.epoch();
+  const generation = readyGeneration;
   const session = sessionKey(userId);
   if (pulling) {
     // 기다리는 계정의 실제 조회 요청만 이어서 실행한다.
-    if (pulling !== session) waitingPull = session;
+    if (pulling !== session || pullingGeneration !== generation) waitingPull = session;
     return;
   }
   pulling = session;
+  pullingGeneration = generation;
   ensureTeamAlertsUser(userId);
   ensureTeamShareHidesUser(userId);
   ensureMatchPrefsUsers(userId);
@@ -994,7 +1020,7 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
         (local.externalAlerts?.read.length ?? 0) > 0 ||
         (local.externalAlerts?.unseen.length ?? 0) > 0;
       // ui_prefs 가 null 인 정상 프로필 행은 빈 기록으로 인정한다(행 자체가 없으면 인정하지 않는다)
-      if (data) markUiPrefsReady(userId, epochAtStart);
+      if (data) markUiPrefsReady(userId, epochAtStart, generation);
       return;
     }
     const merged = mergeLocalWithRemote(remote);
@@ -1003,7 +1029,7 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
     }
     needPush = !sameUiPrefs(merged, remote) || bannerExtra;
     // 표시 기록·읽음 병합을 마친 뒤에만 공개
-    markUiPrefsReady(userId, epochAtStart);
+    markUiPrefsReady(userId, epochAtStart, generation);
   } catch {
     if (stillCurrent()) {
       lastPullFailedFor = userId;

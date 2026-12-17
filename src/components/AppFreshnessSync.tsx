@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { peekPendingNotification } from "@/lib/notificationNavigation";
 import { isAnyModalOpen, regNav } from "@/lib/registrationHistory";
 import {
@@ -14,15 +14,32 @@ import {
   shouldOfferRefresh,
   writeRefreshRecord,
   type DeferContext,
+  type RefreshRecord,
 } from "@/lib/appFreshness";
 
-/** 문서가 서버에서 렌더될 때 고정된 버전을 받아, 새 배포가 생기면 작은 안내만 띄운다. */
+/** 문서의 빌드가 달라지면 안전한 시점에 같은 URL을 다시 연다. */
 
 function safeSession(): Storage | null {
   try {
     return window.sessionStorage;
   } catch {
     return null;
+  }
+}
+
+function readLastRefresh(): RefreshRecord | null {
+  const remembered = readRefreshRecord(safeSession());
+  const fromHistory = window.history.state?.appFreshnessRefresh as RefreshRecord | undefined;
+  return remembered ?? fromHistory ?? null;
+}
+
+function rememberRefresh(record: RefreshRecord): boolean {
+  if (writeRefreshRecord(safeSession(), record)) return true;
+  try {
+    window.history.replaceState({ ...window.history.state, appFreshnessRefresh: record }, "");
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -57,10 +74,8 @@ function readDeferContext(pathname: string, dirtyForm: boolean): DeferContext {
   };
 }
 
-export function AppFreshnessNotice({ buildId }: { buildId: string }) {
+export function AppFreshnessSync({ buildId }: { buildId: string }) {
   const pathname = usePathname() ?? "/";
-  const [target, setTarget] = useState<string | null>(null);
-  const [visible, setVisible] = useState(false);
 
   const lastCheckRef = useRef<number | null>(null);
   const inflightRef = useRef<Promise<void> | null>(null);
@@ -69,20 +84,16 @@ export function AppFreshnessNotice({ buildId }: { buildId: string }) {
   const targetRef = useRef<string | null>(null);
   const pathRef = useRef(pathname);
 
-  const evaluateVisibility = useCallback(() => {
-    const t = targetRef.current;
-    if (!t || reloadingRef.current) {
-      setVisible(false);
-      return;
-    }
-    const record = readRefreshRecord(safeSession());
-    if (!shouldOfferRefresh(buildId, t, record, Date.now())) {
-      setVisible(false);
-      return;
-    }
-    setVisible(getDeferReason(readDeferContext(pathRef.current, hasLiveDirty(dirtyRef.current))) == null);
+  const refreshWhenSafe = useCallback(() => {
+    const target = targetRef.current;
+    if (!target || reloadingRef.current || document.visibilityState !== "visible") return;
+    const now = Date.now();
+    if (!shouldOfferRefresh(buildId, target, readLastRefresh(), now)) return;
+    if (getDeferReason(readDeferContext(pathRef.current, hasLiveDirty(dirtyRef.current)))) return;
+    if (!rememberRefresh({ from: buildId, to: target, at: now })) return;
+    reloadingRef.current = true;
+    window.location.reload();
   }, [buildId]);
-
   const check = useCallback(
     (force = false) => {
       if (!buildId) return;
@@ -96,51 +107,51 @@ export function AppFreshnessNotice({ buildId }: { buildId: string }) {
           const verdict = compareVersions(buildId, serverId);
           if (verdict === "different") {
             targetRef.current = serverId;
-            setTarget(serverId);
           } else if (verdict === "same") {
             // 서버가 현재 버전으로 돌아오면 이전 대상을 지운다.
             targetRef.current = null;
-            setTarget(null);
           }
           // 조회 실패(알 수 없음)는 직전 상태를 유지한다.
-          evaluateVisibility();
+          refreshWhenSafe();
         })
         .finally(() => {
           inflightRef.current = null;
         });
       inflightRef.current = p;
     },
-    [buildId, evaluateVisibility]
+    [buildId, refreshWhenSafe]
   );
 
   // 경로가 바뀌면 입력 변경 기록을 초기화하고 보류 조건을 다시 본다.
   useEffect(() => {
     pathRef.current = pathname;
     dirtyRef.current.clear();
-    evaluateVisibility();
-  }, [pathname, evaluateVisibility]);
+    refreshWhenSafe();
+  }, [pathname, refreshWhenSafe]);
 
   useEffect(() => {
     if (!buildId) return;
     check();
 
     const onVisibility = () => {
-      if (document.visibilityState === "visible") check();
+      if (document.visibilityState === "visible") check(true);
     };
     const onPageShow = (e: PageTransitionEvent) => {
-      if (e.persisted) check();
+      if (e.persisted) check(true);
     };
     const onInput = (e: Event) => {
       const t = e.target as HTMLElement | null;
       if (t && e.isTrusted && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) {
         dirtyRef.current.add(t);
-        setVisible(false);
       }
     };
-    const onStateChange = () => evaluateVisibility();
+    const onOnline = () => check(true);
+    const onStateChange = () => refreshWhenSafe();
 
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("focus", onVisibility);
+    window.addEventListener("online", onOnline);
     document.addEventListener("input", onInput, true);
     document.addEventListener("focusout", onStateChange, true);
     window.addEventListener("popstate", onStateChange);
@@ -150,53 +161,21 @@ export function AppFreshnessNotice({ buildId }: { buildId: string }) {
       if (document.visibilityState === "visible") check();
     }, CHECK_INTERVAL_MS);
     const recheck = window.setInterval(() => {
-      if (targetRef.current && document.visibilityState === "visible") evaluateVisibility();
+      if (targetRef.current && document.visibilityState === "visible") refreshWhenSafe();
     }, 2000);
 
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("focus", onVisibility);
+      window.removeEventListener("online", onOnline);
       document.removeEventListener("input", onInput, true);
       document.removeEventListener("focusout", onStateChange, true);
       window.removeEventListener("popstate", onStateChange);
       window.clearInterval(interval);
       window.clearInterval(recheck);
     };
-  }, [buildId, check, evaluateVisibility]);
+  }, [buildId, check, refreshWhenSafe]);
 
-  const onRefresh = useCallback(() => {
-    const t = targetRef.current;
-    if (!t || reloadingRef.current) return;
-    // 누르는 순간 안전 조건을 다시 읽는다.
-    if (getDeferReason(readDeferContext(pathRef.current, hasLiveDirty(dirtyRef.current)))) {
-      setVisible(false);
-      return;
-    }
-    reloadingRef.current = true;
-    setVisible(false);
-    writeRefreshRecord(safeSession(), { from: buildId, to: t, at: Date.now() });
-    window.location.reload();
-  }, [buildId]);
-
-  if (!visible || !target) return null;
-
-  return (
-    <div
-      data-app-freshness-notice
-      role="status"
-      className="pointer-events-none fixed inset-x-0 z-30 flex justify-center px-3"
-      style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 84px)" }}
-    >
-      <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-gray-200 bg-white py-1 pl-4 pr-1 shadow-md">
-        <span className="min-w-0 truncate text-[13px] font-medium text-gray-800">새 버전이 있어요</span>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="min-h-[44px] shrink-0 rounded-full bg-blue-600 px-4 text-[13px] font-semibold text-white"
-        >
-          새로고침
-        </button>
-      </div>
-    </div>
-  );
+  return null;
 }

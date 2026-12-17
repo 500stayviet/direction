@@ -155,7 +155,7 @@ const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
   {
     key: "dates",
     name: "입주희망일",
-    example: "1월 5일 또는 1월 5일부터 1월 10일까지",
+    example: "단일 1월 5일 · 기간 1월 5일부터 1월 10일까지",
   },
   {
     key: "flags",
@@ -169,6 +169,7 @@ const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
     nameHint: "(필요/무관)",
     example: "엘리베이터 필요",
   },
+  { key: "options", name: "희망 옵션", example: "에어컨, 세탁기 또는 옵션 없음" },
   { key: "notes", name: "추가내용", example: "남향 저층" },
 ];
 
@@ -280,7 +281,7 @@ export function talkInsuranceDepositOf(
  * 신규 등록 대화 전용 가이드 옵션.
  * `keepSaleTenant`: 매매에서도 임차인(두 번째 선택 연락처) 질문을 유지한다. 구형 가이드는 매매 임차인을 생략한다.
  */
-export type TalkGuideOptions = { keepSaleTenant?: boolean };
+export type TalkGuideOptions = { keepSaleTenant?: boolean; splitConditions?: boolean; conditionDeposit?: number };
 
 function skipTalkGuideLine(
   kind: IntakeKind,
@@ -325,10 +326,10 @@ function skipTalkGuideLine(
   ) {
     return true;
   }
-  // 옵션은 주거용 매물만 묻는다(고객 옵션 요구사항·상가·사무실·토지·건물은 생략)
+  // 옵션은 주거용만 표시한다. 고객의 희망 옵션은 신규 등록 카드에서 받는다.
   if (
     key === "options" &&
-    (kind !== "property" || land || building || skipsResidentialExtras(roomType))
+    (land || building || skipsResidentialExtras(roomType) || (kind === "customer" && !guideOpts?.splitConditions))
   ) {
     return true;
   }
@@ -346,6 +347,15 @@ export function talkGuideSteps(
   const lines: IntakeStepLine[] = [];
   for (const line of base) {
     if (skipTalkGuideLine(kind, line.key, roomType, forcedDeal, guideOpts)) continue;
+    if (line.key === "flags" && guideOpts?.splitConditions) {
+      const answer = kind === "customer" ? "필요/무관" : "가능/불가";
+      for (const field of flagFieldsForContext(forcedDeal, roomType as IntakeParseResult["roomType"], kind, guideOpts.conditionDeposit)) {
+        if (field === "elevator") continue;
+        const name = CONDITION_LABELS[field];
+        lines.push({ key: field, name, nameHint: "(" + answer + ")", example: name + (kind === "customer" ? " 필요" : " 가능") });
+      }
+      continue;
+    }
     if (line.key === "landlordPhone") {
       lines.push({
         ...line,
@@ -387,7 +397,10 @@ function guideForTalkState(
   const deal = isLandOrBuilding(room)
     ? "매매"
     : resolveTalkDealType(steps?.dealType, steps?.money);
-  return talkGuideSteps(kind, room, deal, guideOpts);
+  return talkGuideSteps(kind, room, deal, {
+    ...guideOpts,
+    conditionDeposit: talkInsuranceDepositOf(steps?.money),
+  });
 }
 
 export type IntakeStepParseOutcome = {
@@ -552,6 +565,12 @@ const FLAG_FIELDS: IntakeYesNoField[] = [
   "insurance",
   "parking",
 ];
+
+const CONDITION_LABELS = { loan: "대출", insurance: "보증보험", parking: "주차" } as const;
+
+function isConditionKey(key: IntakeStepKey): key is keyof typeof CONDITION_LABELS {
+  return key === "loan" || key === "insurance" || key === "parking";
+}
 
 const ELEVATOR_FIELD: IntakeYesNoField = "elevator";
 
@@ -786,6 +805,7 @@ export function guideStepComplete(
   allSteps?: Partial<Record<IntakeStepKey, IntakeGuideStepRow>>,
   kind: IntakeKind = "property"
 ): boolean {
+  if (isConditionKey(key)) return Boolean(row?.partial?.[key]);
   if (key === "flags") {
     const deal = resolveTalkDealType(
       allSteps?.dealType?.partial,
@@ -842,7 +862,7 @@ export function talkCardLeaveCheck(
   const ok: TalkCardLeaveCheck = { ok: true, message: "" };
   if (guideStepComplete(key, steps[key], steps, kind)) return ok;
   if (key === "notes" || key === "restAddress") return ok;
-  if (kind === "customer" && (key === "name" || key === "elevator" || key === "landCategory")) return ok;
+  if (kind === "customer" && (key === "name" || key === "options" || key === "landCategory")) return ok;
   if (kind === "property" && key === "tenantPhone") return ok;
   if (kind === "property" && key === "landlordPhone") {
     if (steps.tenantPhone?.display) return ok;
@@ -901,14 +921,15 @@ export function talkCardRecognitionDone(
 
 export function allGuideStepsComplete(
   kind: IntakeKind,
-  steps: Partial<Record<IntakeStepKey, IntakeGuideStepRow>>
+  steps: Partial<Record<IntakeStepKey, IntakeGuideStepRow>>,
+  opts?: TalkGuideOptions
 ): boolean {
   const room = steps.roomType?.partial?.roomType;
   const deal = resolveTalkDealType(
     steps.dealType?.partial,
     steps.money?.partial
   );
-  return talkGuideSteps(kind, room, deal).every((line) =>
+  return talkGuideSteps(kind, room, deal, { ...opts, conditionDeposit: talkInsuranceDepositOf(steps.money?.partial) }).every((line) =>
     guideStepComplete(line.key, steps[line.key], steps, kind)
   );
 }
@@ -1536,6 +1557,7 @@ export function extractTalkStepRemainder(
     }
     return remainder;
   }
+  if (isConditionKey(step)) return consumeYesNoField(text, step, kind)?.remainder ?? "";
   if (step === "elevator" && partial.elevator) {
     const hit = consumeYesNoField(text, ELEVATOR_FIELD, kind);
     return hit ? hit.remainder : "";
@@ -1617,14 +1639,13 @@ export function parseIntakeStepChain(
     rolelessFor?: IntakeStepKey;
     /** 신규 매물 카드: 매매에서도 임차인(선택) 연락처 질문을 유지한다 */
     keepSaleTenant?: boolean;
+    splitConditions?: boolean;
   }
 ): IntakeStepChainResult {
   const steps = { ...existingSteps };
   const commits: IntakeStepChainResult["commits"] = [];
   let text = raw.replace(/\s+/g, " ").trim();
-  const guideOpts: TalkGuideOptions | undefined = opts?.keepSaleTenant
-    ? { keepSaleTenant: true }
-    : undefined;
+  const guideOpts: TalkGuideOptions = { keepSaleTenant: opts?.keepSaleTenant, splitConditions: opts?.splitConditions };
   const currentGuide = () => guideForTalkState(kind, steps, guideOpts);
   let guide = currentGuide();
   let index = startIndex;
@@ -1890,6 +1911,18 @@ export function parseIntakeStep(
     };
   }
 
+  if (isConditionKey(step)) {
+    const bare = /^(?:필요(?:해요|합니다)?|불필요|무관|상관없(?:어요|음)?|가능|불가|유|무|있어요|없어요)$/;
+    const label = CONDITION_LABELS[step];
+    const value = parseAllYesNoFields(bare.test(text) ? label + " " + text : text, kind)[step];
+    if (!value) return { ok: false, partial: {}, display: "" };
+    return {
+      ok: true,
+      partial: { [step]: value },
+      display: label + " " + formatTalkFlagLabel(value, kind),
+    };
+  }
+
   if (step === "elevator") {
     const existing: Partial<IntakeParseResult> = {
       elevator: prior?.elevator,
@@ -1908,7 +1941,6 @@ export function parseIntakeStep(
   }
 
   if (step === "options") {
-    if (kind !== "property") return { ok: false, partial: {}, display: "" };
     const found = parseTalkOptionsStep(text);
     if (found.options.length === 0 && !found.none) {
       return { ok: false, partial: {}, display: "" };
@@ -1917,7 +1949,7 @@ export function parseIntakeStep(
       found.options.length > 0
         ? { options: found.options }
         : { options: [], optionsNone: true };
-    return { ok: true, partial, display: stepDisplay(partial, kind, step) };
+    return { ok: true, partial, display: found.none ? "옵션 없음" : "옵션 " + found.options.join(" · ") };
   }
 
   if (step === "share") {
@@ -2359,15 +2391,16 @@ function mergePartial(
 export function buildIntakeFromSteps(
   steps: Partial<Record<IntakeStepKey, Partial<IntakeParseResult>>>,
   kind: IntakeKind,
-  opts?: { keepTenantPhoneOnSale?: boolean }
+  opts?: { keepTenantPhoneOnSale?: boolean; splitConditions?: boolean }
 ): IntakeParseResult {
   const result: IntakeParseResult = { options: [], notes: "" };
   for (const line of guideForTalkState(
     kind,
     steps,
-    opts?.keepTenantPhoneOnSale ? { keepSaleTenant: true } : undefined
+    { keepSaleTenant: opts?.keepTenantPhoneOnSale, splitConditions: opts?.splitConditions }
   )) {
-    const partial = steps[line.key];
+    const fallback = isConditionKey(line.key) && steps.flags?.[line.key];
+    const partial = steps[line.key] ?? (fallback ? { [line.key]: fallback } : undefined);
     if (!partial) continue;
     mergePartial(result, partial);
   }
