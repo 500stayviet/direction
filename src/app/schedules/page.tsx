@@ -5,8 +5,6 @@ import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { useEffect, useMemo, useRef, useState, useTransition, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
-import { PhoneHandsetIcon, PhoneLink } from "@/components/PhoneLink";
-import { formatPhone } from "@/lib/format";
 import { ListPageHeader } from "@/components/ListPageHeader";
 import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaSubject,agendaDateTone, agendaNewHref, agendaListSummary, agendaSections, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
 import { baseKoreanHolidays, type HolidayMap } from "@/lib/koreanHolidays";
@@ -234,7 +232,7 @@ export default function SchedulesPage() {
                 {!day.items.length&&!loading&&!failed&&(query.trim()||!canAdd)?<span className="py-[5px] text-[11px] leading-[12px] text-slate-400">{query.trim()?"검색 결과 없음":"일정 없음"}</span>:null}
                 {!day.items.length&&canAdd&&!query.trim()?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 text-[13px] font-bold text-[#1B65CA] active:bg-sky-50">{addIcon}일정 추가</button>:null}
                 {day.items.map((s,index)=>{
-                    const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind],phone=s.customerId?customers[s.customerId]?.phone?.trim():"";
+                    const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind];
                     const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`,unseen=isShareUnseen("navi",s.id);
                     const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
                     const jointLine=summary.joint;
@@ -245,7 +243,10 @@ export default function SchedulesPage() {
                           <div className="flex items-start gap-[5px]">
                             <div className="w-[39px] shrink-0 pt-[1px]"><time className="block text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}</time></div>
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-start gap-[5px]"><span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><p className="min-w-0 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere]">{agendaSubject(s,customers[s.customerId??""]?.name)}</p>{phone?<PhoneLink phone={phone} showIcon={false} className="relative z-[1] -my-[2px] -ml-[3px] h-[24px] w-[40px] shrink-0 justify-center"><span aria-hidden="true" className={`inline-flex h-[24px] w-[24px] items-center justify-center rounded-[8px] border ${done?"border-gray-200 bg-gray-50 text-gray-400":"border-[#C7E8DD] bg-[#F0FBF7] text-[#088362]"}`}><PhoneHandsetIcon className="h-3.5 w-3.5"/></span><span className="sr-only">{agendaSubject(s,customers[s.customerId??""]?.name)} 고객 전화 {formatPhone(phone)}</span></PhoneLink>:null}</div>
+                              <div className="flex items-start gap-[5px]">
+                                <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span>
+                                <p className="min-w-0 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere]">{agendaSubject(s,customers[s.customerId??""]?.name)}</p>
+                              </div>
                               {summary.condition?<p className="mt-[2px] break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
                               {kind==="visit"&&summary.address?<div className="mt-[2px] flex min-w-0 items-baseline gap-[4px] text-[11.5px] leading-[16px]"><span className="min-w-0 truncate text-[#586E86]" title={summary.address}>{summary.address}</span>{summary.propertyCount?<span className="shrink-0 whitespace-nowrap font-bold text-[#226EDF]">{summary.propertyCount}</span>:null}</div>:summary.propertyCount?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86]">{summary.propertyCount}</p>:null}
                               {kind!=="visit"&&summary.address&&!summary.condition?<p className="mt-[2px] line-clamp-2 text-[11.5px] leading-[16px] text-[#586E86] break-keep [overflow-wrap:anywhere]">{summary.address}</p>:null}

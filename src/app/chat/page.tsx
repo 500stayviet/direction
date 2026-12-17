@@ -618,8 +618,16 @@ function ChatListView({ userId, epoch }: { userId: string | null; epoch: number 
                       </div>
                     ))}
                     <div className="mt-0.5 flex items-center gap-2 leading-[18px]">
-                      <p className={`min-w-0 flex-1 truncate text-[13px] ${unread > 0 ? "font-semibold text-gray-900" : "text-gray-500"}`}>
-                        {last ? `${last.mine ? "나: " : ""}${last.body}` : "대화를 시작해 보세요."}
+                      <p className={`flex min-w-0 flex-1 items-baseline justify-end text-right text-[13px] ${unread > 0 ? "font-semibold text-gray-900" : "text-gray-500"}`}>
+                        {last ? (
+                          <>
+                            <span className="max-w-[45%] shrink-0 truncate text-left">{last.mine ? "나" : t.counterpartName}</span>
+                            <span className="shrink-0 whitespace-pre">{" : "}</span>
+                            <span className="min-w-0 truncate text-left">{last.body}</span>
+                          </>
+                        ) : (
+                          <span className="min-w-0 truncate">대화를 시작해 보세요.</span>
+                        )}
                       </p>
                       {unread > 0 ? (
                         <span
