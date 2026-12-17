@@ -46,6 +46,12 @@ export function DailyAgendaPrompt(){
     })}</div>
    </div>;
   })}</div>
-  <div className="mt-3 grid grid-cols-2 gap-2"><Button variant="secondary" onClick={hide} className="whitespace-nowrap max-[360px]:px-2">오늘 하루 안 보기</Button><Button onClick={viewAll} className="whitespace-nowrap max-[360px]:px-2">전체 일정 보기</Button></div>
+  <div className="mt-3 space-y-2">
+   <p className="text-xs leading-5 text-gray-500">오늘부터 3일간의 일정입니다.</p>
+   <div className="grid grid-cols-2 gap-2">
+    <Button variant="secondary" onClick={hide} className="whitespace-nowrap max-[360px]:px-2">오늘 하루 안 보기</Button>
+    <Button onClick={viewAll} className="whitespace-nowrap max-[360px]:px-2">전체 일정 보기</Button>
+   </div>
+  </div>
  </Modal>;
 }
