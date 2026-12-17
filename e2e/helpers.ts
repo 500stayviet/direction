@@ -278,20 +278,31 @@ export function serviceSupabase(): SupabaseClient {
 /** e2e 가입 계정·소유 고객/매물/일정 하드삭제 (테스트 후 DB 적재 방지) */
 
 /** Playwright: Web Speech API mock (대화 입력 E2E) */
-export async function prepareIntakeE2ePage(page: Page) {
+export async function prepareIntakeE2ePage(page: Page, cumulative = false) {
   await prepareAppPage(page);
-  await page.addInitScript(() => {
+  await page.addInitScript((cumulativeResults) => {
+    type SpeechRow = { isFinal: boolean; 0: { transcript: string } };
     class MockSpeechRecognition {
       lang = "ko-KR";
       interimResults = true;
       continuous = true;
       onresult:
         | ((ev: {
-            results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+            resultIndex: number;
+            results: ArrayLike<SpeechRow>;
           }) => void)
         | null = null;
       onend: (() => void) | null = null;
       onerror: ((ev?: { error?: string }) => void) | null = null;
+      private finalResults: SpeechRow[] = [];
+
+      private emit(rows: SpeechRow[]) {
+        const resultIndex = this.finalResults.length;
+        const results = [...this.finalResults, ...rows];
+        if (cumulativeResults) this.finalResults.push(...rows.filter((row) => row.isFinal));
+        this.onresult?.({ resultIndex, results });
+        if (!cumulativeResults) this.onend?.();
+      }
 
       start() {
         (
@@ -302,9 +313,7 @@ export async function prepareIntakeE2ePage(page: Page) {
             ) => void;
           }
         ).__e2eEmitSpeech = (text: string) => {
-          const results = [{ isFinal: true, 0: { transcript: text } }];
-          this.onresult?.({ results });
-          this.onend?.();
+          this.emit([{ isFinal: true, 0: { transcript: text } }]);
         };
         (
           window as unknown as {
@@ -317,8 +326,7 @@ export async function prepareIntakeE2ePage(page: Page) {
             isFinal: row.isFinal,
             0: { transcript: row.transcript },
           }));
-          this.onresult?.({ results });
-          this.onend?.();
+          this.emit(results);
         };
       }
 
@@ -334,7 +342,7 @@ export async function prepareIntakeE2ePage(page: Page) {
     (
       window as unknown as { SpeechRecognition: new () => MockSpeechRecognition }
     ).SpeechRecognition = MockSpeechRecognition;
-  });
+  }, cumulative);
 }
 
 export async function emitTalkStep(page: Page, text: string) {

@@ -415,7 +415,7 @@ describe("intakeSteps", () => {
     const elevatorOnly = parseIntakeStepChain("엘베 필요", index, "customer", previouslyEntered);
     assert.equal(elevatorOnly.commits[0]?.key, "elevator");
     assert.equal(elevatorOnly.commits[0]?.display, "엘리베이터 필요");
-    assert.equal(talkGuideSteps("customer").find((l) => l.key === "elevator")?.example, "엘리베이터 필요 또는 불필요");
+    assert.equal(talkGuideSteps("customer").find((l) => l.key === "elevator")?.example, "엘리베이터 필요 또는 무관");
   });
 
   it("미답 우선: 이미 답한 엘리베이터 대신 주차를 먼저, 매매 주거 매물은 옵션을 먼저 묻는다", () => {
@@ -2103,10 +2103,36 @@ describe("음성 옵션 질문(8-21-1)", () => {
       assert.equal(parseIntakeStep(`${label} 필요`, key, "customer").partial[key], "유");
       assert.equal(parseIntakeStep(`${label} 무관`, key, "customer").partial[key], "무");
       assert.equal(parseIntakeStep(`${label} 불필요`, key, "customer").partial[key], "무");
+      assert.equal(parseIntakeStep("필요해요.", key, "customer").partial[key], "유");
+      assert.equal(parseIntakeStep("무관이요.", key, "customer").partial[key], "무");
+      assert.equal(parseIntakeStep("가능.", key, "property").partial[key], "유");
+      assert.equal(parseIntakeStep("불가.", key, "property").partial[key], "무");
     }
     const noOptions = parseIntakeStep("옵션 무관", "options", "customer");
     assert.equal(noOptions.partial.optionsNone, true);
     assert.equal(noOptions.display, "옵션 무관");
+    assert.equal(parseIntakeStep("무관.", "options", "customer").partial.optionsNone, true);
+    assert.equal(parseIntakeStep("무관.", "name", "customer").ok, false);
+    assert.equal(parseIntakeStep("무관", "elevator", "property").ok, false);
+  });
+
+  it("앞 질문의 부정 응답을 다음 희망 옵션의 무관으로 확정하지 않는다", () => {
+    const options = { splitConditions: true };
+    const steps = {
+      roomType: { roomType: "원룸" as const },
+      dealType: { dealType: "전세" as const },
+    };
+    const guide = talkGuideSteps("customer", "원룸", "전세", options);
+    const elevator = guide.findIndex((line) => line.key === "elevator");
+    for (const speech of ["무관", "엘리베이터 무관 무관", "엘리베이터 필요 없음"]) {
+      const result = parseIntakeStepChain(speech, elevator, "customer", steps, new Date(), options);
+      assert.deepEqual(result.commits.map((row) => row.key), ["elevator"]);
+    }
+    const explicit = parseIntakeStepChain(
+      "엘리베이터 무관 옵션 무관", elevator, "customer", steps, new Date(), options
+    );
+    assert.deepEqual(explicit.commits.map((row) => row.key), ["elevator", "options"]);
+    assert.equal(explicit.commits[1]?.partial.optionsNone, true);
   });
 
   it("12월에 말한 2월 입주 희망일에 이듬해 연도까지 표시한다", () => {

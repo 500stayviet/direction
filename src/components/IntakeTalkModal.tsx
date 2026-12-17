@@ -3,8 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
-import { CustomerOptionsField } from "@/components/CustomerOptionsField";
-import { CUSTOMER_NEED_TOGGLE } from "@/lib/format";
 import type { DealType } from "@/lib/types";
 import type { IntakeKind, IntakeParseResult } from "@/lib/intakeParse";
 import { talkRoomBathExplicitInput } from "@/lib/intakeParse";
@@ -35,10 +33,10 @@ import {
   looksLikeTalkBathroomContinuation,
   formatTalkRoomBathLivePreview,
   parseIntakeStepChain,
-  parseIntakeStep,
   splitIntakeStepCancel,
   stepPartialsFromRecords,
   talkDasiIsHyphen,
+  talkStepUsesStandaloneAnswer,
   type IntakeStepKey,
 } from "@/lib/intakeSteps";
 import {
@@ -105,6 +103,7 @@ type SpeechRec = {
   continuous: boolean;
   onresult:
     | ((ev: {
+        resultIndex?: number;
         results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
       }) => void)
     | null;
@@ -301,7 +300,6 @@ export function IntakeTalkModal({
   const stepSpeechRef = useRef("");
   const notesDraftRef = useRef("");
   const processedResultIndexRef = useRef(0);
-  const speechResultsRef = useRef<ArrayLike<unknown> | null>(null);
   const listeningRef = useRef(false);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fieldHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -970,7 +968,9 @@ export function IntakeTalkModal({
       stepSpeechRef.current =
         key === "phone" || key === "tenantPhone" || key === "landlordPhone"
           ? absorbPhoneSpeech(stepSpeechRef.current, piece)
-          : absorbCommitted(stepSpeechRef.current, piece);
+          : talkStepUsesStandaloneAnswer(key)
+            ? piece
+            : absorbCommitted(stepSpeechRef.current, piece);
       const text = stepSpeechRef.current;
       const chain = parseIntakeStepChain(
         text,
@@ -1222,25 +1222,19 @@ export function IntakeTalkModal({
 
   const processNewFinalResults = useCallback(
     (
-      results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>
+      results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>,
+      start: number
     ) => {
-      if (speechResultsRef.current !== results) {
-        speechResultsRef.current = results;
-        processedResultIndexRef.current = 0;
-      }
-      for (
-        let i = processedResultIndexRef.current;
-        i < results.length;
-        i += 1
-      ) {
+      for (let i = start; i < results.length; i += 1) {
         if (waitForNext && !listeningRef.current) break;
         const row = results[i];
-        if (!row?.isFinal) continue;
+        if (!row?.isFinal) break;
+        // 해석이 되지 않은 발화도 해당 세션에서 다시 읽지 않는다.
+        processedResultIndexRef.current = i + 1;
         const piece = (row[0]?.transcript ?? "").replace(/\s+/g, " ").trim();
         if (piece) {
           advancedRef.current = false;
           if (processUtteranceRef.current(piece)) {
-            processedResultIndexRef.current = i + 1;
             if (waitForNext && advancedRef.current) {
               // 새 질문이 열렸다면 같은 이벤트에 남은 최종 조각은 새 질문에 쓰지 않는다(아직 최종이 아닌 조각은 그대로 둔다)
               let last = i;
@@ -1248,13 +1242,14 @@ export function IntakeTalkModal({
                 if (results[j]?.isFinal) last = j;
               }
               processedResultIndexRef.current = last + 1;
-              break;
+              return true;
             }
           } else {
             scheduleFieldHoldRef.current();
           }
         }
       }
+      return false;
     },
     [waitForNext]
   );
@@ -1438,21 +1433,29 @@ export function IntakeTalkModal({
     rec.onresult = (ev) => {
       // 이동·정지로 끝난 인식의 늦은 이벤트가 다른 카드에 반영되지 않게 한다.
       if (waitForNext && recRef.current !== rec) return;
-      const spoken = readSpeechResultsSince(ev.results, 0);
+      // Web Speech는 같은 세션의 이전 최종 결과를 매 이벤트에 포함한다.
+      const start = Math.max(ev.resultIndex ?? 0, processedResultIndexRef.current);
+      const spoken = readSpeechResultsSince(ev.results, start);
       if (spoken.sessionFinal || spoken.live) {
         endRestartRef.current = 0;
         silenceAutoStoppedRef.current = false;
         lastSpeechAtRef.current = Date.now();
         bumpIdleTimer();
-        scheduleFieldHoldAdvance();
+        scheduleFieldHoldRef.current();
       }
-      processNewFinalResults(ev.results);
+      const previousKey = activeKeyRef.current;
+      const advanced = processNewFinalResults(ev.results, start);
       if (waitForNext && !listeningRef.current) return;
-      const key = guide[activeIndexRef.current]?.key;
+      if (advanced || activeKeyRef.current !== previousKey) {
+        stepLiveRef.current = "";
+        resetStepSpeech();
+        return;
+      }
+      const key = activeKeyRef.current;
       if (key === "location" || key === "restAddress" || key === "roomBath") {
         const composed = composeTalkText(
           stepSpeechRef.current,
-          spoken.sessionFinal,
+          "",
           spoken.live
         );
         if (composed.trim()) {
@@ -1510,8 +1513,6 @@ export function IntakeTalkModal({
     haltListening,
     processNewFinalResults,
     resetStepSpeech,
-    scheduleFieldHoldAdvance,
-    guide,
     waitForNext,
   ]);
 
@@ -1903,17 +1904,6 @@ export function IntakeTalkModal({
     if (listeningRef.current) haltListening();
     stepLiveRef.current = "";
     commitNotesRef.current();
-  };
-
-  const chooseCustomerCondition = (key: IntakeStepKey, speech: string) => {
-    if (currentKey !== key) return;
-    const parsed = parseIntakeStep(speech, key, "customer");
-    if (!parsed.ok) return;
-    settleTake();
-    applySteps(
-      { ...stepsRef.current, [key]: { partial: parsed.partial, display: parsed.display } },
-      activeIndex, activeIndex, [key], speech
-    );
   };
 
   const goPrevious = () => {
@@ -2480,7 +2470,7 @@ export function IntakeTalkModal({
                           ""
                         : row?.display || "";
                       // 조건 행에는 여러 항목이 섞인 음성 원문 대신 정리된 확정값만 표시한다.
-                      const live = isActive && k !== "flags" && k !== "elevator"
+                      const live = isActive && card.id !== "conditions"
                         ? k === "notes"
                           ? notesPreview.trim()
                           : k === "roomBath" && roomBathLivePreview
@@ -2488,17 +2478,16 @@ export function IntakeTalkModal({
                             : composedLive.trim()
                         : "";
                       const shown = k === "dates" && saved ? saved : live || saved;
-                      const showCustomerOptions = kind === "customer" && isActive && k === "options";
-                      const showNeedChoices = kind === "customer" && isActive &&
-                        (k === "loan" || k === "insurance" || k === "parking" || k === "elevator");
+                      const questionValue = shown ||
+                        ((isActive || card.id !== "conditions") && example ? `예) ${example}` : "") ||
+                        (isActive ? "마이크 버튼을 눌러 말해 주세요." : "");
                       const missingFlags = isFlags && saved
                         ? missingTalkFlagLabels(row?.partial, cardDeal, cardRoom, kind, cardInsDeposit)
                         : [];
                       const isPhoneRow =
                         kind === "property" && (k === "tenantPhone" || k === "landlordPhone");
                       const canSelect =
-                        speechSupported && !showNeedChoices && !showCustomerOptions &&
-                        (!isActive || Boolean(saved) || isPhoneRow);
+                        speechSupported && (!isActive || Boolean(saved) || isPhoneRow);
                       const selectRow = () => {
                         if (!canSelect) return;
                         const gi = guide.findIndex((l) => l.key === k);
@@ -2533,57 +2522,29 @@ export function IntakeTalkModal({
                             isActive ? "bg-white ring-1 ring-blue-200" : "",
                           ].join(" ")}
                         >
-                          {showCustomerOptions ? (
-                            <CustomerOptionsField
-                              options={row?.partial?.options ?? []}
-                              guided
-                              notNeeded={row?.partial?.optionsNone}
-                              onConfirm={(options) => chooseCustomerCondition(k, options.length ? options.join(" ") : "옵션 무관")}
-                            />
-                          ) : (
                           <p className="text-[13px] font-bold text-gray-700">
                             {isFlags ? flagsCopy.name : line.name}
-                            {(isFlags ? flagsCopy.nameHint : line.nameHint) ? (
+                            {card.id !== "conditions" && line.nameHint ? (
                               <span className="ml-1 text-[11px] font-medium text-gray-400">
-                                {isFlags ? flagsCopy.nameHint : line.nameHint}
+                                {line.nameHint}
                               </span>
                             ) : null}
                           </p>
-                          )}
-                          {showNeedChoices ? (
-                            <div className="my-1 grid grid-cols-2 gap-2">
-                              {CUSTOMER_NEED_TOGGLE.map((answer) => (
-                                <button
-                                  key={answer}
-                                  type="button"
-                                  className="min-h-11 rounded-xl border border-gray-200 bg-white px-2 text-[14px] font-semibold text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                                  onClick={() => chooseCustomerCondition(k, `${line.name} ${answer}`)}
-                                >
-                                  {answer}
-                                </button>
-                              ))}
-                            </div>
+                          {questionValue ? (
+                            <p
+                              className={[
+                                "mt-0.5 whitespace-pre-wrap break-words text-[16px] font-semibold leading-snug",
+                                live
+                                  ? "text-blue-700"
+                                  : saved
+                                    ? "text-green-700"
+                                    : "text-gray-400",
+                              ].join(" ")}
+                              data-testid={isActive ? "intake-talk-card-value" : undefined}
+                            >
+                              {questionValue}
+                            </p>
                           ) : null}
-                          <p
-                            className={[
-                              "mt-0.5 whitespace-pre-wrap break-words text-[16px] font-semibold leading-snug",
-                              live
-                                ? "text-blue-700"
-                                : saved
-                                  ? "text-green-700"
-                                  : "text-gray-400",
-                            ].join(" ")}
-                            data-testid={isActive ? "intake-talk-card-value" : undefined}
-                          >
-                            {shown ||
-                              (isActive
-                                ? example
-                                  ? `예) ${example}`
-                                  : "마이크 버튼을 눌러 말해 주세요."
-                                : example
-                                  ? `예) ${example}`
-                                  : "")}
-                          </p>
                           {missingFlags.length > 0 ? (
                             <p className="mt-0.5 text-[12px] font-semibold text-orange-500">
                               미입력: {missingFlags.join(", ")}

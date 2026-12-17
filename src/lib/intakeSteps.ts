@@ -167,7 +167,7 @@ const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
     key: "elevator",
     name: "엘리베이터",
     nameHint: "(필요/무관)",
-    example: "엘리베이터 필요 또는 불필요",
+    example: "엘리베이터 필요 또는 무관",
   },
   { key: "options", name: "희망 옵션", example: "에어컨, 세탁기 또는 옵션 무관" },
   { key: "notes", name: "추가내용", example: "남향 저층" },
@@ -352,7 +352,7 @@ export function talkGuideSteps(
       for (const field of flagFieldsForContext(forcedDeal, roomType as IntakeParseResult["roomType"], kind, guideOpts.conditionDeposit)) {
         if (field === "elevator") continue;
         const name = CONDITION_LABELS[field];
-        lines.push({ key: field, name, nameHint: "(" + answer + ")", example: name + (kind === "customer" ? " 필요 또는 불필요" : " 가능") });
+        lines.push({ key: field, name, nameHint: "(" + answer + ")", example: name + (kind === "customer" ? " 필요 또는 무관" : " 가능 또는 불가") });
       }
       continue;
     }
@@ -463,6 +463,7 @@ function parseTalkNameStep(text: string): string | undefined {
   if (words.length === 0) return undefined;
 
   const first = stripSpeechTail(words[0].replace(/[:：.]/g, ""));
+  if (/^(?:필요|불필요|무관|없음)$/.test(first)) return undefined;
   if (words.length >= 2 && NAME_LABEL_WORD.test(first)) {
     const next = stripSpeechTail(words[1].replace(/[:：.]/g, ""));
     return /^[가-힣]{2,6}$/.test(next) ? next : undefined;
@@ -570,6 +571,24 @@ const CONDITION_LABELS = { loan: "대출", insurance: "보증보험", parking: "
 
 function isConditionKey(key: IntakeStepKey): key is keyof typeof CONDITION_LABELS {
   return key === "loan" || key === "insurance" || key === "parking";
+}
+
+export function talkStepUsesStandaloneAnswer(key: IntakeStepKey): boolean {
+  return key === "usableArea" || isConditionKey(key) || key === "elevator" || key === "options";
+}
+
+function conditionAnswerWithLabel(text: string, label: string): string {
+  const answer = text.replace(/[\s.!?,。！？]/g, "");
+  if (/^(?:필요(?:해요|합니다|함|요)?|가능(?:해요|합니다|함|요)?|유|있음|있어요|있습니다)$/.test(answer)) {
+    return label + " 가능";
+  }
+  if (/^(?:불필요(?:해요|합니다|함|요)?|불가(?:해요|합니다|함|요)?|무|없음|없어요|없습니다)$/.test(answer)) {
+    return label + " 불가";
+  }
+  if (/^(?:무관(?:해요|합니다|함|입니다|이요)?|상관없(?:어요|습니다|음)?|상관없어도돼요)$/.test(answer)) {
+    return label + " 무관";
+  }
+  return text;
 }
 
 const ELEVATOR_FIELD: IntakeYesNoField = "elevator";
@@ -715,9 +734,10 @@ export function optionsStepComplete(
  * 인식하지 못하면 어느 쪽도 아니다(ok:false → 같은 칸에서 다시 묻는다).
  */
 export function parseTalkOptionsStep(
-  text: string
+  text: string,
+  bareNone = true
 ): { options: string[]; none: boolean } {
-  const r = parsePropertyOptionsText(text, { bareNone: true });
+  const r = parsePropertyOptionsText(text, { bareNone });
   return { options: r.options, none: r.optionsNone };
 }
 
@@ -1691,12 +1711,11 @@ export function parseIntakeStepChain(
                   : key === "landlordPhone" && steps.landlordPhone
                     ? { ...prior, ...steps.landlordPhone }
                     : prior;
+    const standaloneAnswer = index === startIndex && commits.length === 0;
     const parsed = parseIntakeStep(text, key, kind, mergedPrior, today, {
       // 평형 칸에서 그 칸만 단독으로 답한 경우에만 단위 없는 숫자를 평으로 받는다
-      bareAreaNumber:
-        key === "usableArea" &&
-        index === startIndex &&
-        commits.length === 0,
+      bareAreaNumber: key === "usableArea" && standaloneAnswer,
+      standaloneAnswer,
       requireContactRole: opts?.requireContactRole,
       rolelessFor: opts?.rolelessFor,
     });
@@ -1852,6 +1871,8 @@ export function parseIntakeStep(
   opts?: {
     /** 12-b: 고객·매물 평형 칸 단독 답 — `25`·`25.5`처럼 단위 없는 숫자를 평으로 받는다 */
     bareAreaNumber?: boolean;
+    /** 연속 발화에서 다음 질문으로 넘어갈 때는 항목명이 있는 답만 받는다. */
+    standaloneAnswer?: boolean;
     /**
      * 신규 매물 연락처 카드: 임차인·임대인 역할을 말하지 않은 번호는 자동으로 배정하지 않는다.
      * `rolelessFor`로 사용자가 직접 고른 칸에만 역할 없는 번호를 받는다.
@@ -1912,9 +1933,9 @@ export function parseIntakeStep(
   }
 
   if (isConditionKey(step)) {
-    const bare = /^(?:필요(?:해요|합니다)?|불필요|무관|상관없(?:어요|음)?|가능|불가|유|무|있어요|없어요)$/;
     const label = CONDITION_LABELS[step];
-    const value = parseAllYesNoFields(bare.test(text) ? label + " " + text : text, kind)[step];
+    const answer = opts?.standaloneAnswer !== false ? conditionAnswerWithLabel(text, label) : text;
+    const value = parseAllYesNoFields(answer, kind)[step];
     if (!value) return { ok: false, partial: {}, display: "" };
     return {
       ok: true,
@@ -1931,7 +1952,7 @@ export function parseIntakeStep(
     if (elevatorStepComplete(existing)) {
       return { ok: false, partial: {}, display: "" };
     }
-    const answer = kind === "customer" && /^(?:필요|불필요|무관)$/.test(text) ? `엘리베이터 ${text}` : text;
+    const answer = opts?.standaloneAnswer !== false ? conditionAnswerWithLabel(text, "엘리베이터") : text;
     const merged = mergeElevatorFromText(existing, answer, kind);
     if (!merged) return { ok: false, partial: {}, display: "" };
     return {
@@ -1942,8 +1963,13 @@ export function parseIntakeStep(
   }
 
   if (step === "options") {
-    const none = kind === "customer" && /^(?:희망\s*)?(?:옵션\s*)?(?:무관|불필요)$/.test(text);
-    const found = parseTalkOptionsStep(none ? "옵션 없음" : text);
+    const standalone = opts?.standaloneAnswer !== false;
+    const optionAnswer = text.replace(/[\s.!?,。！？]/g, "");
+    const irrelevant = kind === "customer" && (
+      /^(?:희망)?옵션(?:무관|불필요)(?:합니다|입니다|해요|요)?$/.test(optionAnswer) ||
+      (standalone && /^(?:무관|불필요)(?:합니다|입니다|해요|요)?$/.test(optionAnswer))
+    );
+    const found = parseTalkOptionsStep(irrelevant ? "옵션 없음" : text, standalone);
     if (found.options.length === 0 && !found.none) {
       return { ok: false, partial: {}, display: "" };
     }

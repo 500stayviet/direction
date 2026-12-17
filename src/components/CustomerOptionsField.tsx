@@ -9,24 +9,16 @@ import { CUSTOMER_NEED_TOGGLE } from "@/lib/format";
 export function CustomerOptionsField({
   options,
   guided,
-  notNeeded = false,
   onChange,
   onConfirm,
 }: {
   options: string[];
   guided: boolean;
-  notNeeded?: boolean;
-  onChange?: (options: string[]) => void;
+  onChange: (options: string[]) => void;
   onConfirm?: (options: string[]) => void;
 }) {
   const [need, setNeed] = useState<(typeof CUSTOMER_NEED_TOGGLE)[number] | "">("");
-  const [selected, setSelected] = useState(options);
-  const values = onChange ? options : selected;
-  const choice = need || (values.length ? "필요" : notNeeded ? "무관" : "");
-  const update = (next: string[]) => {
-    if (onChange) onChange(next);
-    else setSelected(next);
-  };
+  const choice = need || (options.length ? "필요" : "");
 
   return (
     <fieldset className="space-y-2">
@@ -40,7 +32,7 @@ export function CustomerOptionsField({
           onChange={(value) => {
             setNeed(value);
             if (value === "무관") {
-              update([]);
+              onChange([]);
               onConfirm?.([]);
             }
           }}
@@ -51,7 +43,7 @@ export function CustomerOptionsField({
       {!guided || choice === "필요" ? (
         <div className="flex flex-wrap gap-2">
           {PROPERTY_OPTIONS.map((option) => {
-            const checked = values.includes(option);
+            const checked = options.includes(option);
             return (
               <button
                 key={option}
@@ -61,7 +53,7 @@ export function CustomerOptionsField({
                   "min-h-11 rounded-xl border px-3 text-sm font-semibold",
                   checked ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-700",
                 ].join(" ")}
-                onClick={() => update(checked ? values.filter((value) => value !== option) : [...values, option])}
+                onClick={() => onChange(checked ? options.filter((value) => value !== option) : [...options, option])}
               >
                 {option}
               </button>
@@ -70,7 +62,7 @@ export function CustomerOptionsField({
         </div>
       ) : null}
       {guided && choice === "필요" && onConfirm ? (
-        <Button disabled={!values.length} onClick={() => onConfirm(values)}>
+        <Button disabled={!options.length} onClick={() => onConfirm(options)}>
           옵션 선택 완료
         </Button>
       ) : null}

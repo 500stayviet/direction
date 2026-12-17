@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   allowDeviceConsentIfShown,
   emitTalkStep,
+  emitTalkSttResults,
   getAppAuth,
   loginViaUi,
   prepareIntakeE2ePage,
@@ -46,7 +47,7 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
   let userId: string | undefined;
   let aiCalls = 0;
   try {
-    await prepareIntakeE2ePage(page);
+    await prepareIntakeE2ePage(page, true);
     await page.context().grantPermissions(["microphone"]);
     await page.route("**/api/intake-ai**", async (route) => {
       aiCalls += 1;
@@ -99,7 +100,7 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await emitTalkStep(page, "원룸");
     await expect(row("roomType")).toContainText("원룸");
     await expect(card("money")).toHaveCount(0);
-    await emitTalkStep(page, "이십오");
+    await emitTalkStep(page, "25");
     await expect(row("usableArea")).toContainText("25평");
     await expect(card("money")).toHaveAttribute("data-active", "true");
     await expect(primary).toHaveText("정지");
@@ -140,27 +141,34 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
 
     // 조건은 한 항목을 확정할 때마다 다음 질문이 열린다.
     await expect(row("parking")).toHaveCount(0);
-    await emitTalkStep(page, "대출 필요");
+    await expect(row("loan")).toContainText("대출 필요 또는 무관");
+    await expect(row("loan").getByRole("button", { name: "필요", exact: true })).toHaveCount(0);
+    await emitTalkStep(page, "필요.");
     await expect(page.getByTestId("intake-talk-complete-guide")).toHaveCount(0);
     await expect(primary).toHaveText("정지");
     await expect(row("loan")).toContainText("대출 필요");
     await expect(row("insurance")).toHaveAttribute("aria-current", "step");
-    await expect(row("insurance")).toContainText("보증보험 필요 또는 불필요");
-    await row("insurance").getByRole("button", { name: "무관", exact: true }).click();
+    await expect(row("insurance")).toContainText("보증보험 필요 또는 무관");
+    await emitTalkStep(page, "무관");
     await expect(row("insurance")).toContainText("보증보험 무관");
     await expect(row("parking")).toHaveAttribute("aria-current", "step");
-    await expect(primary).toHaveText("말하기");
-    await primary.click();
-    await emitTalkStep(page, "주차 필요");
+    await expect(primary).toHaveText("정지");
+    await emitTalkStep(page, "필요해요.");
     await expect(row("elevator")).toHaveAttribute("aria-current", "step");
-    await emitTalkStep(page, "엘리베이터 필요");
+    await emitTalkStep(page, "무관");
     await expect(row("options")).toHaveAttribute("aria-current", "step");
-    await emitTalkStep(page, "에어컨 세탁기");
+    await expect(row("options")).toContainText("예)");
+    await expect(row("options").getByRole("button", { name: "무관", exact: true })).toHaveCount(0);
+    await emitTalkSttResults(page, [
+      { isFinal: true, transcript: "에어컨 세탁기" },
+      { isFinal: false, transcript: "무관" },
+    ]);
     await expect(row("options")).toContainText("에어컨");
 
     // 이름과 번호를 함께 열고 이름부터 듣는다.
     await expect(card("contact")).toHaveAttribute("data-active", "true");
     await expect(row("name")).toHaveAttribute("aria-current", "step");
+    await expect(row("name")).not.toContainText("무관");
     await expect(row("phone")).toBeVisible();
     await emitTalkStep(page, "홍길동");
     await expect(row("name")).toContainText("홍길동");
@@ -205,6 +213,7 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     // 추가내용: 최종 인식 뒤에도 계속 듣다가 입력 내용 확인 버튼에서만 화면을 넘긴다.
     await emitTalkStep(page, "남향");
     await expect(row("notes")).toContainText("남향");
+    await expect(row("notes")).not.toContainText(/홍길동|010[-\s]?9999|무관/);
     await page.waitForTimeout(2_500);
     await expect(primary).toHaveText("정지");
     await expect(page.getByTestId("intake-talk-apply")).toBeVisible();
