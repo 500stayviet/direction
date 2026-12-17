@@ -40,6 +40,15 @@ function priceUnit(base: number): number {
   return base <= PRICE_UNIT_LIMIT ? PRICE_SMALL_UNIT : PRICE_LARGE_UNIT;
 }
 
+/** 매물 상세의 역산 범위를 등록 금액 기준 단위로 표시한다. 조회에는 원래 경계를 쓴다. */
+export function roundWishPriceRangeForDisplay(range: AmountRange, propertyAmount: number): AmountRange {
+  const unit = priceUnit(propertyAmount);
+  return {
+    min: Math.floor(range.min / unit) * unit,
+    max: Math.ceil(range.max / unit) * unit,
+  };
+}
+
 /**
  * 희망 금액(또는 희망 범위 min~max)에서 조회 범위를 계산한다. 경계는 포함.
  * - price: 하한은 내림, 상한은 올림. 기준 금액(하한은 희망 최솟값, 상한은 희망 최댓값)이

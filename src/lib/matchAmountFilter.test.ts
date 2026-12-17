@@ -9,6 +9,7 @@ import {
   isAmountInRange,
   mergeMatchFilterPrefs,
   parseAmountBound,
+  roundWishPriceRangeForDisplay,
   sanitizeMatchFilterPrefs,
   selectionForStage,
   stageOfFilter,
@@ -550,6 +551,19 @@ describe("2번: 수동 금액 조정", () => {
     assert.deepEqual(stageRangeParts({ min: 3000, max: 4000 }), { from: "3,000만~", to: "4,000만원" });
     assert.deepEqual(stageRangeParts({ min: 3000, max: 3000 }), { from: "3,000만원", to: null });
     assert.deepEqual(stageRangeParts({ min: 0, max: 124 }), { from: "0~", to: "124만원" });
+  });
+
+  it("매물 상세는 1억 이하 100만 원, 초과 1,000만 원 단위로 역산 범위를 표시한다", () => {
+    for (const dealType of ["전세", "매매", "월세"] as const) {
+      const basis = propertyFilterBasis(prop("p", { dealType, deposit: 10000 }));
+      const exact = basis.deposit!.stages[2];
+      assert.deepEqual(roundWishPriceRangeForDisplay(exact, 10000), { min: 7600, max: 15800 });
+      assert.deepEqual(filterForStage(basis, 2)?.deposit, exact);
+    }
+    assert.deepEqual(roundWishPriceRangeForDisplay({ min: 7692, max: 15714 }, 10001), {
+      min: 7000,
+      max: 16000,
+    });
   });
 
   it("매물 금액 역산은 소수 금액을 올려서 비교하지 않고 큰 정수에서도 종료한다", () => {

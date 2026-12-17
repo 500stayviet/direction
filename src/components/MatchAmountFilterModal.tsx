@@ -7,6 +7,7 @@ import {
   AMOUNT_STAGES,
   AMOUNT_STAGE_LABELS,
   filterForStage,
+  roundWishPriceRangeForDisplay,
   selectionForStage,
   stageOfFilter,
   stageRangeParts,
@@ -40,15 +41,22 @@ function AmountRow({
   label,
   field,
   stage,
+  roundWishPrice = false,
 }: {
   id: string;
   label: string;
   field: StageFilterField;
   stage: AmountStage;
+  roundWishPrice?: boolean;
 }) {
   const value = "py-3 px-1 text-right font-extrabold leading-[1.3] tracking-[-0.04em]";
   const base = stageRangeParts(field.wish);
-  const adjusted = stageRangeParts(field.stages[stage]);
+  const range = field.stages[stage];
+  const displayedRange = roundWishPrice ? roundWishPriceRangeForDisplay(range, field.wish.min) : range;
+  const adjusted = stageRangeParts(displayedRange);
+  if (displayedRange.min !== range.min || displayedRange.max !== range.max) {
+    adjusted.from = `약\u00a0${adjusted.from}`;
+  }
   // 긴 숫자도 열을 벗어나지 않도록 두 열에서 가장 긴 구간을 기준으로 같은 크기를 쓴다.
   const longest = Math.max(
     ...[base.from, base.to, adjusted.from, adjusted.to].map((part) => {
@@ -122,13 +130,12 @@ function ModalBody({
       showClose={false}
       footer={
         <div className="flex gap-2">
-          <Button type="button" variant="secondary" size="lg" className="flex-1 px-3" onClick={onClose}>
+          <Button type="button" variant="secondary" className="min-w-0 flex-1 whitespace-nowrap" onClick={onClose}>
             닫기
           </Button>
           <Button
             type="button"
-            size="lg"
-            className="flex-[2.2] px-3"
+            className="flex-[2.2] whitespace-nowrap"
             disabled={!hasRows}
             onClick={apply}
           >
@@ -171,7 +178,13 @@ function ModalBody({
               <span className="px-1 pr-2 text-right text-[#1b64da]">조정금액</span>
             </div>
             {basis.deposit ? (
-              <AmountRow id="deposit" label={depositLabel} field={basis.deposit} stage={stage} />
+              <AmountRow
+                id="deposit"
+                label={depositLabel}
+                field={basis.deposit}
+                stage={stage}
+                roundWishPrice={detail === "property"}
+              />
             ) : null}
             {basis.monthlyRent ? (
               <AmountRow id="rent" label="월세" field={basis.monthlyRent} stage={stage} />
