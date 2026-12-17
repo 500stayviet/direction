@@ -13,6 +13,8 @@ import {
   ensureMatchFiltersUser,
   getMatchFilter,
   pullAndMergeUiPrefs,
+  isUiPrefsReady,
+  subscribeUiPrefsReady,
   readMatchBannerShown,
   saveMatchFilter,
   setUiPrefsDepsForTest,
@@ -824,6 +826,140 @@ describe("상단 매칭 배너 계정별 선점(U5)", () => {
     const applied = applyRemoteUiPrefs({ ...last, metaRev: "other-echo", matchBanner: { shown: { [other]: 8 } } });
     assert.equal(applied, false, "일반 설정은 변하지 않음");
     assert.equal(isMatchBannerShown("b-echo", other), true, "다른 기기의 표시 기록 반영");
+  });
+
+  describe("첫 서버 설정 병합 준비 상태(APP-FRESH 2)", () => {
+    const gate = () => {
+      let release!: () => void;
+      const p = new Promise<void>((r) => (release = r));
+      return { p, release };
+    };
+
+    function custom(opts: {
+      user: () => string;
+      epoch?: () => number;
+      respond: (n: number) => Promise<{ data: unknown; error: { message: string } | null }>;
+    }) {
+      let n = 0;
+      const client = {
+        from: () => ({
+          select: () => ({ eq: () => ({ maybeSingle: () => opts.respond((n += 1)) }) }),
+          update: () => {
+            const chain = { eq: () => chain, is: () => chain, select: async () => ({ data: [{ id: "x" }], error: null }) };
+            return chain;
+          },
+        }),
+      };
+      setUiPrefsDepsForTest({ client: () => client as never, userId: opts.user, epoch: opts.epoch, debounceMs: 0, retryBaseMs: 20, retryMaxMs: 60 });
+      return () => n;
+    }
+
+    afterEach(() => setUiPrefsDepsForTest(null));
+
+    it("성공한 프로필 응답을 병합·반영한 뒤에만 준비를 공개하고 구독자에게 알린다", async () => {
+      const g = gate();
+      const k = internalBannerKey("c-r1::p-r1")!;
+      custom({ user: () => "r1", respond: async () => (await g.p, { data: { ui_prefs: { matchBanner: { shown: { [k]: 5 } }, metaRev: "r" } }, error: null }) });
+      let notified = 0;
+      const unsub = subscribeUiPrefsReady(() => {
+        notified += 1;
+        assert.equal(isMatchBannerShown("r1", k), true, "공개 시점에 표시 기록이 이미 병합돼 있다");
+      });
+      const run = pullAndMergeUiPrefs();
+      assert.equal(isUiPrefsReady("r1"), false, "응답 전에는 준비 아님");
+      g.release();
+      await run;
+      unsub();
+      assert.equal(isUiPrefsReady("r1"), true);
+      assert.equal(notified, 1);
+    });
+
+    it("ui_prefs 가 null 인 정상 프로필은 빈 기록으로 준비 인정", async () => {
+      custom({ user: () => "r2", respond: async () => ({ data: { ui_prefs: null }, error: null }) });
+      await pullAndMergeUiPrefs();
+      assert.equal(isUiPrefsReady("r2"), true);
+    });
+
+    it("조회 실패·행 없음은 준비가 아니고 같은 백오프로 재조회해 복구되면 준비된다", async () => {
+      let mode: "err" | "none" | "ok" = "err";
+      const count = custom({
+        user: () => "r3",
+        respond: async () =>
+          mode === "err" ? { data: null, error: { message: "network down" } } : mode === "none" ? { data: null, error: null } : { data: { ui_prefs: null }, error: null },
+      });
+      await pullAndMergeUiPrefs();
+      assert.equal(isUiPrefsReady("r3"), false);
+      mode = "none";
+      await tick(60);
+      assert.equal(isUiPrefsReady("r3"), false, "행 없음은 준비 아님");
+      assert.ok(count() >= 2, "백오프 재조회");
+      mode = "ok";
+      await tick(150);
+      assert.equal(isUiPrefsReady("r3"), true);
+    });
+
+    it("이전 계정의 늦은 실패만으로 새 계정의 조회를 시작하지 않는다", async () => {
+      let user = "r4-old";
+      const g = gate();
+      const count = custom({
+        user: () => user,
+        respond: async (n) => {
+          if (n !== 1) return { data: { ui_prefs: null }, error: null };
+          await g.p;
+          return { data: null, error: { message: "offline" } };
+        },
+      });
+      const first = pullAndMergeUiPrefs();
+      user = "r4-new";
+      g.release();
+      await first;
+      await tick(65);
+      assert.equal(count(), 1);
+      assert.equal(isUiPrefsReady(user), false);
+      await pullAndMergeUiPrefs();
+      assert.equal(isUiPrefsReady(user), true);
+    });
+
+    it("늦게 도착한 이전 계정 응답은 새 계정을 준비시키지 않고, 겹쳐 건너뛴 새 세션 조회는 이어서 실행된다", async () => {
+      let user = "old";
+      const g = gate();
+      custom({
+        user: () => user,
+        respond: async (n) => {
+          if (n === 1) await g.p;
+          return { data: { ui_prefs: null }, error: null };
+        },
+      });
+      const first = pullAndMergeUiPrefs();
+      user = "new";
+      await pullAndMergeUiPrefs(); // 진행 중이라 건너뜀
+      assert.equal(isUiPrefsReady("new"), false);
+      g.release();
+      await first;
+      assert.equal(isUiPrefsReady("old"), false, "이전 계정 응답은 준비로 인정하지 않는다");
+      await tick(30);
+      assert.equal(isUiPrefsReady("new"), true, "새 세션 조회가 이어서 완료");
+    });
+
+    it("같은 사용자라도 인증 세대가 바뀌면 이전 세대 응답은 준비로 인정하지 않는다", async () => {
+      let epoch = 1;
+      const g = gate();
+      custom({
+        user: () => "r6",
+        epoch: () => epoch,
+        respond: async (n) => {
+          if (n === 1) await g.p;
+          return { data: { ui_prefs: null }, error: null };
+        },
+      });
+      const first = pullAndMergeUiPrefs();
+      epoch = 2;
+      await pullAndMergeUiPrefs();
+      g.release();
+      await first;
+      await tick(30);
+      assert.equal(isUiPrefsReady("r6"), true, "새 세대의 조회로 준비");
+    });
   });
 });
 }

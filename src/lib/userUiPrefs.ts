@@ -1,7 +1,7 @@
 "use client";
 
 import { createClient } from "@/lib/supabase/client";
-import { peekCurrentUser } from "@/lib/auth";
+import { getAuthEpoch, peekCurrentUser } from "@/lib/auth";
 import {
   applyAlertStateFromRemote,
   ensureTeamAlertsUser,
@@ -360,6 +360,38 @@ export function readMatchBannerShown(uid: string | null): MatchBannerShown {
   return bannerShown;
 }
 
+// ─────────────────────────────────────────────
+// 서버 설정 준비 상태(APP-FRESH 2) — 사용자 + 인증 세대 기준으로, 실제 프로필 응답의
+// 표시 기록·읽음 병합이 끝난 뒤에만 공개한다. revKnownFor 는 선점 성공 뒤 초기화되므로 재사용하지 않는다.
+// ─────────────────────────────────────────────
+
+let readyKey: string | null = null;
+const readyListeners = new Set<() => void>();
+
+function sessionKey(uid: string): string {
+  return `${uid}|${deps.epoch()}`;
+}
+
+export function isUiPrefsReady(uid: string | null): boolean {
+  return !!uid && readyKey === sessionKey(uid);
+}
+
+export function subscribeUiPrefsReady(fn: () => void): () => void {
+  readyListeners.add(fn);
+  return () => {
+    readyListeners.delete(fn);
+  };
+}
+
+function markUiPrefsReady(uid: string, epochAtStart: number) {
+  // 기다리는 동안 계정·인증 세대가 바뀌었다면 이전 세션의 응답이므로 준비로 인정하지 않는다
+  if (currentUserId() !== uid || deps.epoch() !== epochAtStart) return;
+  const key = `${uid}|${epochAtStart}`;
+  if (readyKey === key) return;
+  readyKey = key;
+  readyListeners.forEach((fn) => fn());
+}
+
 export function isMatchBannerShown(uid: string | null, key: string): boolean {
   return readMatchBannerShown(uid)[key] !== undefined;
 }
@@ -509,9 +541,11 @@ let deps: {
   retryBaseMs: number;
   retryMaxMs: number;
   testMode: boolean;
+  epoch: () => number;
 } = {
   client: () => createClient(),
   userId: () => peekCurrentUser()?.id,
+  epoch: () => getAuthEpoch(),
   debounceMs: 450,
   retryBaseMs: 5_000,
   retryMaxMs: 300_000,
@@ -566,7 +600,8 @@ if (typeof window !== "undefined") {
   window.addEventListener("online", kickRetry);
 }
 let pushing = false;
-let pulling = false;
+let pulling: string | null = null;
+let waitingPull: string | null = null;
 let applyingRemote = false;
 /** 본인 push 에코 — realtime UPDATE 무시용 */
 let lastPushedSnapshot: UiPrefs | null = null;
@@ -896,13 +931,21 @@ export function scheduleUiPrefsPush() {
 
 export async function pullAndMergeUiPrefs(): Promise<void> {
   const userId = currentUserId();
-  if (!userId || pulling) return;
+  if (!userId) return;
+  const epochAtStart = deps.epoch();
+  const session = sessionKey(userId);
+  if (pulling) {
+    // 기다리는 계정의 실제 조회 요청만 이어서 실행한다.
+    if (pulling !== session) waitingPull = session;
+    return;
+  }
+  pulling = session;
   ensureTeamAlertsUser(userId);
   ensureTeamShareHidesUser(userId);
   ensureMatchPrefsUsers(userId);
-  pulling = true;
   let needPush = false;
   let canFlush = false;
+  const stillCurrent = () => currentUserId() === userId && deps.epoch() === epochAtStart;
   try {
     const supabase = deps.client();
     const { data, error } = await supabase
@@ -913,14 +956,17 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
     if (error) {
       // 읽기 실패: 병합 없이 덮어쓰지 않도록 변경은 dirty로 남겨 다음 기회에 저장
       // 외부 알림 최초 기준이 서버 설정을 기다리는 중이면 기준을 잡지 않고 같은 재시도 정책으로 다시 읽는다
-      if (!isMissingUiPrefsColumn(error)) {
+      // 지연된 이전 계정·세대의 실패는 현재 계정의 실패 표시·재시도 예약을 덮지 않는다
+      if (!isMissingUiPrefsColumn(error) && stillCurrent()) {
         lastPullFailedFor = userId;
-        if (pushDirty || hasPendingExternalBaseline(userId)) scheduleRetry(userId);
+        if (pushDirty || hasPendingExternalBaseline(userId) || !isUiPrefsReady(userId)) {
+          scheduleRetry(userId);
+        }
       }
       return;
     }
-    // 읽는 동안 계정이 바뀌면 이전 계정의 서버 값을 새 계정에 섞지 않는다.
-    if (currentUserId() !== userId) return;
+    // 읽는 동안 계정·인증 세대가 바뀌면 이전 세션의 서버 값을 새 세션에 섞거나 준비로 인정하지 않는다.
+    if (!stillCurrent()) return;
     canFlush = true;
     lastPullFailedFor = null;
     const remote = parseRemoteUiPrefs(data?.ui_prefs);
@@ -947,6 +993,8 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
         Boolean(local.externalAlerts?.baselineDone) ||
         (local.externalAlerts?.read.length ?? 0) > 0 ||
         (local.externalAlerts?.unseen.length ?? 0) > 0;
+      // ui_prefs 가 null 인 정상 프로필 행은 빈 기록으로 인정한다(행 자체가 없으면 인정하지 않는다)
+      if (data) markUiPrefsReady(userId, epochAtStart);
       return;
     }
     const merged = mergeLocalWithRemote(remote);
@@ -954,18 +1002,39 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
       applyMergedPrefs(merged);
     }
     needPush = !sameUiPrefs(merged, remote) || bannerExtra;
+    // 표시 기록·읽음 병합을 마친 뒤에만 공개
+    markUiPrefsReady(userId, epochAtStart);
   } catch {
-    lastPullFailedFor = userId;
-    if (pushDirty || hasPendingExternalBaseline(userId)) scheduleRetry(userId);
+    if (stillCurrent()) {
+      lastPullFailedFor = userId;
+      if (pushDirty || hasPendingExternalBaseline(userId) || !isUiPrefsReady(userId)) {
+        scheduleRetry(userId);
+      }
+    }
   } finally {
-    pulling = false;
+    pulling = null;
+    const next = waitingPull;
+    waitingPull = null;
+    if (next) {
+      queueMicrotask(() => {
+        const uid = currentUserId();
+        if (uid && sessionKey(uid) === next) void pullAndMergeUiPrefs();
+      });
+    }
+    if (stillCurrent() && canFlush && !isUiPrefsReady(userId)) {
+      // 응답은 왔지만 프로필 행이 없다 — 준비로 보지 않고 같은 백오프로 다시 읽는다
+      lastPullFailedFor = userId;
+      scheduleRetry(userId);
+    }
     // 서버 설정을 읽어 병합한 뒤에만 외부 알림의 최초 기준을 잡는다(읽기 실패 시에는 기준을 잡지 않는다)
-    if (canFlush && currentUserId() === userId) markExternalServerReady(userId);
+    if (canFlush && stillCurrent()) markExternalServerReady(userId);
     // 정상 준비 뒤 저장할 것이 없으면 재시도 예약을 끝낸다
-    if (canFlush && !needPush && !pushDirty && retryUserId === userId) clearRetry();
+    if (canFlush && stillCurrent() && !needPush && !pushDirty && retryUserId === userId && isUiPrefsReady(userId)) clearRetry();
     // pulling이 풀린 뒤에 보내야 병합본·읽는 중 저장분이 버려지지 않는다.
-    if (needPush) pushDirty = true;
-    if (canFlush && currentUserId() === userId) flushDirty();
+    if (stillCurrent()) {
+      if (needPush) pushDirty = true;
+      if (canFlush) flushDirty();
+    }
   }
 }
 
@@ -1049,6 +1118,7 @@ export function setUiPrefsDepsForTest(
   next: {
     client: () => ReturnType<typeof createClient>;
     userId: () => string | null | undefined;
+    epoch?: () => number;
     debounceMs?: number;
     retryBaseMs?: number;
     retryMaxMs?: number;
@@ -1057,7 +1127,8 @@ export function setUiPrefsDepsForTest(
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = null;
   pushing = false;
-  pulling = false;
+  pulling = null;
+  waitingPull = null;
   applyingRemote = false;
   pushDirty = false;
   lastPushedSnapshot = null;
@@ -1067,11 +1138,13 @@ export function setUiPrefsDepsForTest(
   bannerUserId = null;
   bannerShown = {};
   bannerClaims.clear();
+  readyKey = null;
   clearRetry();
   deps = next
     ? {
         client: next.client,
         userId: next.userId,
+        epoch: next.epoch ?? (() => 0),
         debounceMs: next.debounceMs ?? 0,
         retryBaseMs: next.retryBaseMs ?? 40,
         retryMaxMs: next.retryMaxMs ?? 400,
@@ -1080,6 +1153,7 @@ export function setUiPrefsDepsForTest(
     : {
         client: () => createClient(),
         userId: () => peekCurrentUser()?.id,
+        epoch: () => getAuthEpoch(),
         debounceMs: 450,
         retryBaseMs: 5_000,
         retryMaxMs: 300_000,

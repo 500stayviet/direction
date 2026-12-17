@@ -48,8 +48,10 @@ import { legacyShownBannerKeys } from "@/lib/matchBannerHistory";
 import {
   claimMatchBanner,
   readMatchBannerShown,
+  isUiPrefsReady,
   seedMatchBannerShown,
   subscribeMatchBanner,
+  subscribeUiPrefsReady,
   type MatchBannerClaim,
 } from "@/lib/userUiPrefs";
 import { getCounterpartNamesRaw, subscribeCounterpartNames } from "@/lib/counterpartNames";
@@ -396,41 +398,18 @@ function AlertQueueHost({ uid }: { uid: string }) {
     () => readMatchBannerShown(uid)
   );
 
+  // 현재 사용자·인증 세대의 첫 서버 설정 병합 완료 여부 — 준비 전에는 매칭(bannerKey) 신규 합류만 보류한다
+  const prefsReady = useSyncExternalStore(
+    subscribeUiPrefsReady,
+    () => isUiPrefsReady(uid),
+    () => false
+  );
+
   // 기존 로컬 표시 이력(발생 시각 포함 ID)을 쌍 키로 변환해 재표시를 막는다
   useEffect(() => {
     const legacy = legacyShownBannerKeys(getHistory());
     if (Object.keys(legacy).length > 0) seedMatchBannerShown(uid, legacy);
   }, [getHistory, uid]);
-
-  // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거) + 이력 정리
-  useEffect(() => {
-    const history = getHistory();
-    setQueue((q) => {
-      const hist = getHistory();
-      const shown = new Set(Object.keys(hist));
-      for (const c of candidates) {
-        if (c.bannerKey && bannerShown[c.bannerKey] !== undefined) shown.add(c.id);
-        // 소유자·세대가 없던 구 이력은 로컬에만 보존 — 같은 건의 새 카드를 첫 화면에서 다시 재생하지 않는다
-        if (c.legacyId && hist[c.legacyId] !== undefined) shown.add(c.id);
-      }
-      return mergeQueue(q, candidates, shown, new Set(visibleAlerts(q).map((a) => a.id)));
-    });
-    // 현재 후보뿐 아니라 대기·표시 중 카드도 보호한다. 공유는 서버 전체 조회 성공본에서 없다고 확인된 것만 정리.
-    const present = new Set(candidates.map((c) => c.id));
-    for (const c of candidates) if (c.legacyId) present.add(c.legacyId);
-    for (const q of queueRef.current) present.add(q.id);
-    const pruned = pruneHistory(history, present, Date.now(), {
-      shareAbsent: (tab, itemId) => {
-        const bucket = tab === "navi" ? "schedules" : tab;
-        const list = bucket === "customers" ? peekCustomers() : bucket === "properties" ? peekProperties() : peekSchedules();
-        return isShareHistoryAbsent(isEntityServerVerified(bucket, uid), list, itemId);
-      },
-    });
-    if (pruned !== history) {
-      historyRef.current = pruned;
-      saveShownHistory(uid, pruned);
-    }
-  }, [candidates, getHistory, uid, refill, bannerShown, cachedCustomers, cachedProperties, cachedSchedules]);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -443,7 +422,9 @@ function AlertQueueHost({ uid }: { uid: string }) {
         const r = await claimServerBanner(uid, alert.serverClaim);
         return r === "won" ? "won" : r === "error" ? "error" : "lost"; // rejected(지난 세대·무효 위치)는 표시하지 않고 정리
       }
-      return alert.bannerKey ? claimMatchBanner(uid, alert.bannerKey) : "won";
+      if (!alert.bannerKey) return "won";
+      if (!isUiPrefsReady(uid)) return "error";
+      return claimMatchBanner(uid, alert.bannerKey);
     },
     [uid]
   );
@@ -478,6 +459,40 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const queueRef = useRef(queue);
   queueRef.current = queue;
   const cards = useAlertAdmission(queue, eligible, claimBanner, dropLost, deferAlert);
+
+  // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거) + 이력 정리
+  useEffect(() => {
+    const history = getHistory();
+    setQueue((q) => {
+      const hist = getHistory();
+      const shown = new Set(Object.keys(hist));
+      for (const c of candidates) {
+        if (c.bannerKey && bannerShown[c.bannerKey] !== undefined) shown.add(c.id);
+        // 소유자·세대가 없던 구 이력은 로컬에만 보존 — 같은 건의 새 카드를 첫 화면에서 다시 재생하지 않는다
+        if (c.legacyId && hist[c.legacyId] !== undefined) shown.add(c.id);
+      }
+      // 준비 전에는 이미 입장한 매칭만 유지한다. 남은 매칭은 설정이 도착한 뒤 다시 합류한다.
+      const joinable = prefsReady
+        ? candidates
+        : candidates.filter((c) => !c.bannerKey || cards.some((card) => card.id === c.id));
+      return mergeQueue(q, joinable, shown, new Set(visibleAlerts(q).map((a) => a.id)));
+    });
+    // 현재 후보뿐 아니라 대기·표시 중 카드도 보호한다. 공유는 서버 전체 조회 성공본에서 없다고 확인된 것만 정리.
+    const present = new Set(candidates.map((c) => c.id));
+    for (const c of candidates) if (c.legacyId) present.add(c.legacyId);
+    for (const q of queueRef.current) present.add(q.id);
+    const pruned = pruneHistory(history, present, Date.now(), {
+      shareAbsent: (tab, itemId) => {
+        const bucket = tab === "navi" ? "schedules" : tab;
+        const list = bucket === "customers" ? peekCustomers() : bucket === "properties" ? peekProperties() : peekSchedules();
+        return isShareHistoryAbsent(isEntityServerVerified(bucket, uid), list, itemId);
+      },
+    });
+    if (pruned !== history) {
+      historyRef.current = pruned;
+      saveShownHistory(uid, pruned);
+    }
+  }, [candidates, getHistory, uid, refill, bannerShown, prefsReady, cards, cachedCustomers, cachedProperties, cachedSchedules]);
 
   // 실제 입장한 카드만 표시 이력에 기록. 앞 3자리에 있더라도 입장 대기 중이면 미표시다.
   useEffect(() => {

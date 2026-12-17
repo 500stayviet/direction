@@ -3,7 +3,7 @@ import { getAppAuth, insertSharedProperty, requireE2eBackendEnv, purgeE2eUser } 
 import { createTeamPair } from "./teamHelpers";
 
 test.beforeEach(({ page: _page }, testInfo) => {
-  requireE2eBackendEnv(testInfo);
+  if (!testInfo.tags.includes("@mock")) requireE2eBackendEnv(testInfo);
 });
 
 for (const direction of ["right", "left", "up"] as const) {
@@ -211,3 +211,101 @@ test("홈·고객·매물·채팅·네비 전환에서도 화면 최상단 8px�
     await purgeE2eUser(ownerId);
   }
 });
+
+for (const alreadyShown of [true, false]) {
+  test(
+    alreadyShown ? "서버 표시 기록이 있는 매칭은 설정이 늦게 와도 표시하지 않는다" : "새 매칭은 서버 설정을 읽은 뒤 한 번 선점한다",
+    { tag: "@mock" },
+    async ({ page, baseURL }) => {
+      const appOrigin = new URL(baseURL!).origin;
+      const user = {
+        id: "6ee77278-a98a-41d7-94ad-d16651d0214d",
+        username: "alert_fixture",
+        shopName: "알림 검수 부동산",
+        displayName: "알림 검수",
+        phone: "",
+        passwordHint: "",
+      };
+      const token = [
+        Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url"),
+        Buffer.from(JSON.stringify({ sub: user.id, role: "authenticated", exp: 4102444800 })).toString("base64url"),
+        "fixture",
+      ].join(".");
+      const pair = "fresh-qa-customer::fresh-qa-property";
+      const key = "pair:" + pair;
+      const gate = Promise.withResolvers<void>();
+      let reads = 0;
+      let claims = 0;
+      let uiPrefs: { matchBanner?: { shown?: Record<string, number> } } | null = alreadyShown
+        ? { matchBanner: { shown: { [key]: Date.now() } } }
+        : null;
+
+      await page.routeWebSocket("**/realtime/v1/websocket**", (socket) => socket.close());
+      await page.route("**/*", async (route) => {
+        const request = route.request();
+        const { origin, pathname, searchParams } = new URL(request.url());
+        if (origin === appOrigin) {
+          if (pathname === "/api/auth/account-status") {
+            return route.fulfill({ json: { status: "active", authenticated: true } });
+          }
+          if (pathname === "/api/workspace/status") return route.fulfill({ json: { hasTeam: false } });
+          if (pathname.startsWith("/api/")) return route.fulfill({ json: {} });
+          return route.continue();
+        }
+        if (pathname === "/auth/v1/user") {
+          return route.fulfill({
+            json: { id: user.id, user_metadata: { username: user.username, shop_name: user.shopName, display_name: user.displayName } },
+          });
+        }
+        if (pathname === "/rest/v1/profiles") {
+          if (request.method() === "PATCH") {
+            const body = request.postDataJSON();
+            if (body?.ui_prefs?.matchBanner?.shown?.[key] && !uiPrefs?.matchBanner?.shown?.[key]) claims += 1;
+            if (body?.ui_prefs) uiPrefs = body.ui_prefs;
+            return route.fulfill({ json: [{ id: user.id }] });
+          }
+          const row = searchParams.get("select") === "ui_prefs"
+            ? { ui_prefs: uiPrefs }
+            : { id: user.id, username: user.username, shop_name: user.shopName, display_name: user.displayName, phone: "", plan_tier: "free", demo_seed_version: 99 };
+          if (searchParams.get("select") === "ui_prefs" && ++reads === 1) await gate.promise;
+          return route.fulfill({ json: request.headers().accept?.includes("vnd.pgrst.object") ? row : [row] });
+        }
+        if (pathname.startsWith("/rest/v1/")) return route.fulfill({ json: [] });
+        return route.abort();
+      });
+      await page.addInitScript(({ user, token, pair }) => {
+        localStorage.setItem("realty_app_auth_v1", JSON.stringify({ access_token: token, refresh_token: "fixture", user, savedAt: Date.now() }));
+        document.cookie = "realty_app_user_v1=" + encodeURIComponent(JSON.stringify(user)) + "; path=/";
+        localStorage.setItem("realty_team_alerts_v2:" + user.id, JSON.stringify({
+          matchSeeded: true,
+          knownMatch: [pair],
+          unseenMatchCustomer: [pair],
+          alertSince: { ["match:pair:" + pair]: Date.now() },
+        }));
+      }, { user, token, pair });
+
+      try {
+        await page.goto("/about");
+        await expect.poll(() => reads).toBeGreaterThan(0);
+        const card = page.locator("[data-alert-stack]").getByText("새 매칭 · 고객");
+        await page.waitForTimeout(700);
+        expect(reads).toBe(1);
+        expect(claims).toBe(0);
+        await expect(card).toHaveCount(0);
+        gate.resolve();
+
+        if (alreadyShown) {
+          await page.waitForTimeout(900);
+          await expect(card).toHaveCount(0);
+          expect(claims).toBe(0);
+        } else {
+          await expect(card).toBeVisible();
+          expect(claims).toBe(1);
+          await expect(card).toHaveCount(1);
+        }
+      } finally {
+        gate.resolve();
+      }
+    }
+  );
+}
