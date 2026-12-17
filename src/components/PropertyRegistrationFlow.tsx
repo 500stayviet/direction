@@ -209,6 +209,8 @@ export function PropertyRegistrationFlow({
   };
 
   const validateStep = (stepId: string, silent = false): string | null => {
+    // 연락처 누락은 이동을 막지 않는다. 확인 화면에서 안내하고 최종 등록에서 검증한다.
+    if (stepId === "contact") return null;
     const first = firstMissingInStep(missing, stepFields, stepId);
     if (!first) return null;
     if (!silent) {

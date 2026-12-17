@@ -406,6 +406,12 @@ export function PropertyEditor({
     });
 
   const showContactFields = !property.hasPartnerAgency;
+  // 신규 등록(slide)에서 매매·토지·건물(매매 고정)은 임대인 항목을 매도인으로 표시한다
+  const sellerContactLabel =
+    Boolean(slide) &&
+    (property.dealType === "매매" ||
+      property.roomType === "토지" ||
+      property.roomType === "건물");
   const show = (group: PropertyGroup) => !slide || SLIDE_GROUP[slide] === group;
   const only = (id: PropertySlide) => !slide || slide === id;
   /** 신규 슬라이드 `조건` 장: 앞 질문을 마쳐야 아래에 다음 질문이 나타난다. */
@@ -884,7 +890,11 @@ export function PropertyEditor({
                 <span className={requiredStarClass}>*</span>
               </p>
               <p className="text-[11px] font-semibold leading-snug text-red-400">
-                임차인 또는 임대인 택1 필수 입니다.
+                {slide
+                  ? `등록 전까지 임차인 또는 ${
+                      sellerContactLabel ? "매도인" : "임대인"
+                    } 중 한 곳이 필요합니다.`
+                  : "임차인 또는 임대인 택1 필수 입니다."}
               </p>
             </div>
             <div className="grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-2">
@@ -896,7 +906,7 @@ export function PropertyEditor({
                 invalid={isInvalid("contacts")}
               />
               <PhoneInput
-                label="임대인 전화번호"
+                label={sellerContactLabel ? "매도인 전화번호" : "임대인 전화번호"}
                 value={formatPhoneInput(property.landlordPhone ?? "")}
                 onChange={(landlordPhone) => update({ landlordPhone })}
                 placeholder="예) 010-9876-5432"

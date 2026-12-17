@@ -264,7 +264,10 @@ test("공통 확인 화면(12-c): 행 목록 상태 구분·눌러서 수정·�
   }
 });
 
-for (const path of ["/customers/new", "/properties/new"]) {
+for (const [path, title, nextTitle] of [
+  ["/customers/new", "어떤 거래를 찾으세요?", "어떤 매물을 찾으세요?"],
+  ["/properties/new", "어떤 거래인가요?", "어떤 매물인가요?"],
+] as const) {
   test(`${path}: 직접 입력 취소는 입력 방법 선택으로 돌아간다`, async ({ page }) => {
     requireE2eBackendEnv(test);
     const user = uniqueUser("regcancel");
@@ -286,16 +289,27 @@ for (const path of ["/customers/new", "/properties/new"]) {
       await expect(direct).toBeVisible();
       await expect(page).toHaveURL(new RegExp(path + "$"));
       await direct.click();
-      const phone = page.getByPlaceholder("예) 010-1234-5678");
-      await phone.fill("01012345678");
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await page.getByRole("button", { name: "월세", exact: true }).click();
+      if (path === "/properties/new") {
+        await page.getByRole("button", { name: "다음", exact: true }).click();
+      }
+      await expect(page.getByRole("heading", { name: nextTitle })).toBeVisible();
+      // 계속 입력하면 고른 거래와 현재 카드가 그대로 남는다.
       await page.getByTestId("registration-cancel").click();
       await page.getByRole("button", { name: "계속 입력", exact: true }).click();
-      await expect(phone).toHaveValue("010-1234-5678");
+      await expect(page.getByRole("heading", { name: nextTitle })).toBeVisible();
+      await page.getByRole("button", { name: "이전", exact: true }).click();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.getByRole("button", { name: "월세", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "전세", exact: true })).toHaveCount(0);
+      // 등록 취소 후 다시 들어오면 거래 선택이 초기화되어 첫 카드부터 시작한다.
       await page.getByTestId("registration-cancel").click();
       await page.getByRole("button", { name: "등록 취소", exact: true }).click();
       await expect(direct).toBeVisible();
       await direct.click();
-      await expect(phone).toHaveValue("");
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.getByRole("button", { name: "전세", exact: true })).toBeVisible();
       await page.goBack();
       await expect(direct).toBeVisible();
       await expect(page).toHaveURL(new RegExp(path + "$"));
@@ -305,6 +319,38 @@ for (const path of ["/customers/new", "/properties/new"]) {
       await page.getByTestId("registration-cancel").click();
       await expect(direct).toBeVisible();
       await expect(page).toHaveURL(new RegExp(path + "$"));
+    } finally {
+      await purgeE2eUser(userId);
+    }
+  });
+}
+
+for (const [path, title, nextTitle] of [
+  ["/customers/new", "어떤 거래를 찾으세요?", "어떤 매물을 찾으세요?"],
+  ["/properties/new", "어떤 거래인가요?", "어떤 매물인가요?"],
+] as const) {
+  test(`${path}: 직접 입력 첫 카드는 거래종류이고 연락처 입력칸은 뒤에 나온다`, async ({ page }) => {
+    requireE2eBackendEnv(test);
+    const user = uniqueUser("regfirst");
+    let userId: string | undefined;
+    try {
+      await signupViaUi(page, user);
+      await loginViaUi(page, user);
+      userId = (await getAppAuth(page))?.user?.id;
+      await prepareAppPage(page);
+      await page.goto(path);
+      await page.getByRole("button", { name: "직접 입력", exact: true }).click();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.getByPlaceholder("예) 010-1234-5678")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "이전", exact: true })).toBeDisabled();
+
+      await page.getByRole("button", { name: "월세", exact: true }).click();
+      if (path === "/properties/new") {
+        await page.getByRole("button", { name: "다음", exact: true }).click();
+      }
+      await expect(page.getByRole("heading", { name: nextTitle })).toBeVisible();
+      await page.getByRole("button", { name: "이전", exact: true }).click();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
     } finally {
       await purgeE2eUser(userId);
     }

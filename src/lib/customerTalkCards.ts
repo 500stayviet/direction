@@ -66,6 +66,9 @@ const VOICE_KEY_CARD: Partial<Record<IntakeStepKey, CustomerTalkCardId>> = {
   notes: "memo",
 };
 
+/** 카드 이동을 막지 않는 필수 키(연락처). 최종 등록·확인 화면에서는 그대로 필수다. */
+const NON_BLOCKING_FIELDS: readonly string[] = ["phone"];
+
 export function customerTalkCardOfVoiceKey(
   key: IntakeStepKey
 ): CustomerTalkCardId | null {
@@ -133,6 +136,8 @@ export function customerTalkOverview(steps: TalkStepPartials): CustomerTalkOverv
   const missingByCard: Record<string, string[]> = {};
   for (const card of cards) missingByCard[card.id] = [];
   for (const key of missing) {
+    // 연락처 미입력은 카드 이동을 막지 않는다. 확인 화면이 기존 필수값 누락을 그대로 표시한다.
+    if (NON_BLOCKING_FIELDS.includes(key)) continue;
     const id = stepOfField(key, stepFields);
     if (id) missingByCard[id].push(key);
   }

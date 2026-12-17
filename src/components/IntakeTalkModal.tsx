@@ -395,13 +395,14 @@ export function IntakeTalkModal({
   const resetWizard = useCallback(() => {
     openRangePendingRef.current = false;
     setOpenRangePending(false);
-    // 신규 매물 카드는 연락처부터 시작한다(기존 질문 목록의 첫 칸은 유형이다)
-    const startIdx =
-      waitForNext && kind === "property"
-        ? Math.max(0, talkGuideSteps(kind).findIndex((l) => l.key === "tenantPhone"))
-        : 0;
+    // 신규 카드는 첫 카드(거래종류)의 첫 음성 키에서 시작한다(기존 질문 목록의 첫 칸과 다르다)
+    const initialGuide = talkGuideSteps(kind);
+    const firstCardKey = waitForNext ? talkCardsOf(kind, {})[0]?.voiceKeys[0] : undefined;
+    const startIdx = firstCardKey
+      ? Math.max(0, initialGuide.findIndex((l) => l.key === firstCardKey))
+      : 0;
     activeIndexRef.current = startIdx;
-    activeKeyRef.current = talkGuideSteps(kind)[startIdx]?.key;
+    activeKeyRef.current = initialGuide[startIdx]?.key;
     rolelessForRef.current = undefined;
     setActiveIndex(startIdx);
     setSteps({});
@@ -830,8 +831,19 @@ export function IntakeTalkModal({
         /\d{3,}/.test(trimmed.replace(/\s+/g, ""))
       ) {
         // 역할 없이 번호만 말했다면 임의로 배정하지 않고 역할을 직접 고르게 안내한다
+        const noticeRoom = stepsRef.current.roomType?.partial?.roomType;
+        // 매매(토지·건물 강제 매매 포함)는 카드에 매도인 칸만 있다
+        const sellerDeal =
+          noticeRoom === "토지" ||
+          noticeRoom === "건물" ||
+          resolveTalkDealType(
+            stepsRef.current.dealType?.partial,
+            stepsRef.current.money?.partial
+          ) === "매매";
         setCardNotice(
-          "임차인·임대인 중 누구의 번호인지 함께 말하거나, 해당 항목을 눌러 선택한 뒤 말해 주세요."
+          sellerDeal
+            ? "매도인 번호라면 '매도인'을 함께 말하거나, 매도인 항목을 눌러 선택한 뒤 말해 주세요."
+            : "임차인·임대인 중 누구의 번호인지 함께 말하거나, 해당 항목을 눌러 선택한 뒤 말해 주세요."
         );
       }
       if (chain.commits.length === 0) return false;
@@ -2066,11 +2078,11 @@ export function IntakeTalkModal({
       {waitForNext
         ? (() => {
             if (activeCard && talkCards) {
-              const cardDeal = resolveTalkDealType(
-                steps.dealType?.partial,
-                steps.money?.partial
-              );
               const cardRoom = steps.roomType?.partial?.roomType;
+              const cardDeal =
+                cardRoom === "토지" || cardRoom === "건물"
+                  ? "매매"
+                  : resolveTalkDealType(steps.dealType?.partial, steps.money?.partial);
               const cardInsDeposit = talkInsuranceDepositOf(steps.money?.partial);
               return (
                 <div

@@ -2323,19 +2323,19 @@ const prgCardIds = (steps: Parameters<typeof propertyTalkCards>[0]) =>
   propertyTalkCards(steps).map((c) => c.id);
 
 describe("PRG1 신규 매물 대화 카드", () => {
-  it("연락처 → 거래종류 → 유형 → 금액 → 주소 → 날짜 → 조건 → 추가내용 순서로 거친다", () => {
+  it("거래종류 → 유형 → 금액 → 주소 → 날짜 → 조건 → 연락처 → 추가내용 순서로 거친다", () => {
     const list = prgCardIds({
       roomType: { roomType: "원룸", options: [] },
       dealType: { dealType: "월세", options: [] },
     });
     assert.deepEqual(list, [
-      "contact",
       "deal",
       "type",
       "money",
       "address",
       "moveIn",
       "conditions",
+      "contact",
       "memo",
     ]);
   });
@@ -2345,7 +2345,8 @@ describe("PRG1 신규 매물 대화 카드", () => {
     assert.ok(!land.includes("deal"));
     assert.ok(!land.includes("moveIn"));
     assert.ok(!land.includes("conditions"));
-    assert.equal(land[0], "contact");
+    assert.equal(land[0], "type");
+    assert.deepEqual(land.slice(-2), ["contact", "memo"]);
     const building = prgCardIds({ roomType: { roomType: "건물", dealType: "매매", options: [] } });
     assert.ok(!building.includes("deal"));
     assert.ok(!building.includes("moveIn"));

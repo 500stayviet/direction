@@ -3203,3 +3203,34 @@ S1→S4 순서로 구현·검증하고 이 범위만 main 커밋·푸시한다.
 - 최종 검증 결과를 `docs/WORK_REPORTS/YYYY-MM-DD-alert-multi-device.md`에 남긴다. 두 단계가 통과하면 기존 작업과 섞이지 않도록 `PLAN.md`에서도 이 항목만 포함한 스테이지를 확인하고 승인된 알림 범위를 `main` 한 커밋으로 푸시한 뒤 원격 커밋을 확인한다. 운영 DB 마이그레이션 실행과 배포 여부는 커밋·푸시와 별도로 보고한다.
 
 - Codex 최종 검수 통과. 단위 테스트 2,012건, lint 오류 0건, production build, 대상 Playwright 10건, 격리 Supabase 047~049와 권한·세대 검증을 완료했다. 기존 매칭 E2E의 기준 커밋 재현과 보완 확인 결과는 `docs/WORK_REPORTS/2026-12-17-alert-multi-device.md`에 기록했다.
+
+# REG-ORDER 1 — 신규 고객·매물 등록 카드 순서 조정 · 2026-12-17
+
+## 1. 작업 개요
+신규 고객·매물에서 직접 입력과 대화로 입력의 첫 카드를 거래종류로 맞추고 연락처를 추가내용 직전으로 옮긴다.
+연락처를 비워도 입력 내용 확인까지 이동할 수 있게 하고, 매매 매물의 임대인 항목은 매도인으로 표시한다.
+
+## 2. 수정 파일
+- `src/lib/registrationReview.ts`
+- `src/components/CustomerRegistrationFlow.tsx`, `src/components/PropertyRegistrationFlow.tsx`, `src/components/PropertyEditor.tsx`, `src/components/IntakeTalkModal.tsx`
+- `src/lib/customerTalkCards.ts`, `src/lib/propertyTalkCards.ts`, 필요한 경우 `src/lib/intakeSteps.ts`
+- `src/lib/registrationFlow.test.ts`, `src/lib/customerTalkCards.test.ts`, `src/lib/intakeSteps.test.ts`, `e2e/customer-talk-cards.spec.ts`, `e2e/intake-talk-wizard.spec.ts`, `e2e/register-choice-ui.spec.ts`
+
+## 3. 변경 로직과 설계
+1. `registrationReview.ts`의 `customerSteps`와 `propertySteps`에서 거래종류 → 유형 → 금액 → 지역/주소 → 날짜·조건(매물 건물 정보 포함) → 연락처 → 추가내용으로 배치한다. 유형별 기존 생략을 유지하고 이미 토지·건물이 확정된 초안은 매매 고정으로 거래 카드를 생략한다. 기존 고객명·전화 및 매물 연락처의 확인 행도 추가내용 앞으로 옮기고, 연락처와 추가내용 각 행의 수정 대상 및 필수값 표시를 유지한다.
+2. 두 RegistrationFlow의 단계 이동 검증에서는 연락처 필수 누락만으로 연락처 카드를 떠나지 못하는 경로를 없앤다. 미입력은 확인 화면에서 안내하며, 최종 등록 및 중복 판정 기준은 그대로 적용한다. 확인 화면에서 연락처를 수정하거나 비운 뒤 다시 확인 화면으로 돌아갈 수 있어야 한다. 신규 등록에서 연락처 카드의 고정 문구가 통과 조건과 혼동되지 않게 표시한다.
+3. `IntakeTalkModal.tsx`의 초기 마이크 질문을 설정할 때 신규 카드의 첫 음성 키를 사용한다. `customerTalkCards.ts`와 `propertyTalkCards.ts`에서 음성 단계 진행·확인으로 넘어가는 판정은 연락처 미입력을 허용하고, 확인 화면에는 기존 필수값 누락을 그대로 인계한다. 이전·다음, 역할 지정, 마이크 수동 시작 정책, 취소·권한 거절 시 인계를 유지한다. 음성 파서는 규칙 기반으로 유지한다.
+4. `PropertyEditor.tsx`의 신규 등록 연락처 카드와 `IntakeTalkModal.tsx`의 질문·도움말에서 거래종류가 매매일 때 기존 임대인 전화번호를 매도인 전화번호로 표시한다. 전세·월세는 기존 임대인·임차인, 공동중개는 기존 항목을 사용한다. 기존 임차인 번호·음성 역할 표시 정책과 저장 필드를 유지하며 연락처를 삭제하거나 새 역할로 자동 이동시키지 않는다. 매매의 임차인 입력 정책과 연락처의 최종 등록 필수 여부는 후속 논의에 둔다.
+5. 첫 카드에는 거래 선택이 보이고, 연락처와 추가내용은 각각 기존 카드에서 받는다. 기존 카드 아래 이전·다음과 취소 배치를 따른다. 320·360·390·430px에서 같은 데이터로 기존과 비교해 제목·거래 버튼·연락처·다음 버튼이 겹치거나 잘리지 않고 스크롤로 접근 가능한지 확인한다.
+
+## 4. 주의사항
+- `CLAUDE.md`, `docs/UI_GUIDELINES.md`, 로컬 Next.js Client Components 가이드의 해당 범위를 적용한다. 다른 작업의 미커밋 변경을 건드리지 않는다.
+- 환경 파일, DB·마이그레이션, 메시지·사진 원문 파서와 빈 양식, 구형 음성 입력, 기존 상세·편집 폼, 권한·공유 범위를 변경하지 않는다. 외부 AI 연동과 새 저장 필드는 범위 밖이다.
+- Claude는 구현·관련 테스트 코드만 맡고, Codex가 검수·검증·보고·커밋·푸시한다.
+
+## 5. 검증
+- 고객/매물 × 직접/대화에서 거래종류가 첫 카드인지, 조건·건물 정보 뒤 연락처 → 추가내용 → 확인으로 이어지는지 확인한다. 매매·전세·월세, 토지·건물의 매매 고정, 뒤로 가서 거래종류를 바꾼 경우를 검증한다.
+- 연락처 공란으로 확인까지 이동하고 누락된 연락처 행을 열어 수정할 수 있어야 한다. 기존 최종 등록 검증, 공동중개 보완 경로, 정상 번호 보존과 직접 입력 인계, 매도인·임대인 문구, 메시지·사진에서 기존 확인 화면으로 이어지는 동작을 확인한다.
+- Codex가 `npm run test:unit`, `npm run lint`, `npm run build`, `git diff --check`를 실행한다. 위 세 E2E와 필요한 모의 음성 브라우저 검사에서 네 진입 경로와 320·360·390·430px를 확인한다. 운영 데이터 접근 없이 격리 또는 모의 인증·저장소로 진행한다. 실기기 음성 및 운영 확인 여부를 보고한다.
+
+**완료 검수 · 2026-12-17.** Codex 단위 테스트 2,012건, lint 오류 0·기존 경고 13, production build·TypeScript, 모의 인증과 음성 Playwright 13건, 변경 전후 첫 카드 16조합씩 및 고객·매물 직접입력 연락처 공란 확인을 검증했다. 기존 한 화면 폼을 전제한 E2E 두 건은 변경 전 기준 커밋에서도 실패했다. 실기기 음성·운영 배포는 미확인이다. 보고서는 `docs/WORK_REPORTS/2026-12-17-registration-card-order.md`에 기록했다.

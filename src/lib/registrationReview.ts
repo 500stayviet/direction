@@ -140,9 +140,7 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
   const land = type === "토지";
   const landOrBuilding = land || type === "건물";
   const deal = effectiveCustomerDealType(draft);
-  const steps: RegistrationStepSpec[] = [
-    { id: "contact", title: "고객 연락처를 알려주세요", fields: ["phone"] },
-  ];
+  const steps: RegistrationStepSpec[] = [];
   // 거래종류는 매물유형보다 먼저 묻는다. 토지·건물은 매매로 고정이라 생략한다.
   if (!landOrBuilding) {
     steps.push({ id: "deal", title: "어떤 거래를 찾으세요?", fields: ["dealType"] });
@@ -175,7 +173,11 @@ export function customerSteps(draft: CustomerFormDraft): RegistrationStepSpec[] 
       fields: conditions.filter((c) => c.required).map((c) => c.id),
     });
   }
-  steps.push({ id: "memo", title: "추가내용을 남기시겠어요?", fields: [] });
+  // 연락처는 추가내용 직전. 미입력은 확인 화면에서 안내하므로 이동은 막지 않는다.
+  steps.push(
+    { id: "contact", title: "고객 연락처를 알려주세요", fields: ["phone"] },
+    { id: "memo", title: "추가내용을 남기시겠어요?", fields: [] }
+  );
   return steps;
 }
 
@@ -244,14 +246,6 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
           )
         : "";
   const rows: ReviewRowDef[] = [
-    { key: "name", label: "고객명", stepId: "contact", value: draft.name.trim(), fieldKeys: [] },
-    {
-      key: "phone",
-      label: "전화번호",
-      stepId: "contact",
-      value: onlyDigits(draft.phone) ? formatPhoneInput(draft.phone) : "",
-      fieldKeys: ["phone"],
-    },
     { key: "dealType", label: "거래종류", stepId: "deal", value: deal, fieldKeys: ["dealType"] },
     {
       key: "roomType",
@@ -301,6 +295,14 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       stepId: "conditions",
       value: customerNeed(draft.elevatorNeeded),
       fieldKeys: ["elevator"],
+    },
+    { key: "name", label: "고객명", stepId: "contact", value: draft.name.trim(), fieldKeys: [] },
+    {
+      key: "phone",
+      label: "전화번호",
+      stepId: "contact",
+      value: onlyDigits(draft.phone) ? formatPhoneInput(draft.phone) : "",
+      fieldKeys: ["phone"],
     },
     { key: "notes", label: "추가내용", stepId: "memo", value: draft.notes.trim(), fieldKeys: [] }
   );
@@ -435,13 +437,7 @@ export function propertyAmenities(property: Property): {
 export function propertySteps(property: Property): RegistrationStepSpec[] {
   const land = isLandType(property.roomType);
   const building = isBuildingType(property.roomType);
-  const steps: RegistrationStepSpec[] = [
-    {
-      id: "contact",
-      title: "연락처를 알려주세요",
-      fields: ["partnerName", "partnerDong", "partnerPhone", "contacts"],
-    },
-  ];
+  const steps: RegistrationStepSpec[] = [];
   if (!land && !building) {
     steps.push({ id: "deal", title: "어떤 거래인가요?", fields: ["dealType"] });
   }
@@ -474,7 +470,14 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
   if (building) {
     steps.push({ id: "buildingInfo", title: "건물 정보를 입력해 주세요", fields: [] });
   }
-  steps.push({ id: "memo", title: "추가내용을 남기시겠어요?", fields: [] });
+  steps.push(
+    {
+      id: "contact",
+      title: "연락처를 알려주세요",
+      fields: ["partnerName", "partnerDong", "partnerPhone", "contacts"],
+    },
+    { id: "memo", title: "추가내용을 남기시겠어요?", fields: [] }
+  );
   return steps;
 }
 
@@ -572,13 +575,6 @@ export function propertyReviewRows(
   const elevator =
     property.elevator === true ? "유" : property.elevator === false ? "무" : "";
   const rows: ReviewRowDef[] = [
-    {
-      key: "contact",
-      label: "연락처",
-      stepId: "contact",
-      value: contact,
-      fieldKeys: ["partnerName", "partnerDong", "partnerPhone", "contacts"],
-    },
     { key: "dealType", label: "거래종류", stepId: "deal", value: property.dealType ?? "", fieldKeys: ["dealType"] },
     {
       key: "roomType",
@@ -630,6 +626,13 @@ export function propertyReviewRows(
       fieldKeys: ["options"],
     },
     { key: "buildingInfo", label: "건물 정보", stepId: "buildingInfo", value: buildingInfoSummary(property), fieldKeys: [] },
+    {
+      key: "contact",
+      label: "연락처",
+      stepId: "contact",
+      value: contact,
+      fieldKeys: ["partnerName", "partnerDong", "partnerPhone", "contacts"],
+    },
     { key: "notes", label: "추가내용", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] }
   );
   const fixedDeal = isLandType(property.roomType) || building;

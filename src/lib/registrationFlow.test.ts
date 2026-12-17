@@ -110,7 +110,7 @@ const draftOf = (roomType: RoomType, dealType: "매매" | "전세" | "월세" | 
 describe("고객 단계 생략", () => {
   it("원룸 전세는 거래종류 → 유형 → 금액 순서와 조건 한 장을 거친다", () => {
     assert.deepEqual(ids(customerSteps(draftOf("원룸", "전세"))), [
-      "contact", "deal", "type", "money", "location", "moveIn", "conditions", "memo",
+      "deal", "type", "money", "location", "moveIn", "conditions", "contact", "memo",
     ]);
     assert.deepEqual(customerSteps(draftOf("원룸", "전세")).find((x) => x.id === "deal")?.fields, ["dealType"]);
     assert.deepEqual(
@@ -121,7 +121,7 @@ describe("고객 단계 생략", () => {
 
   it("토지는 입주일·조건 장을 생략하고 금액부터 표시한다", () => {
     const steps = customerSteps(draftOf("토지", "매매"));
-    assert.deepEqual(ids(steps), ["contact", "type", "money", "location", "memo"]);
+    assert.deepEqual(ids(steps), ["type", "money", "location", "contact", "memo"]);
     assert.ok(!steps.some((s) => s.id === "deal"));
     assert.ok(!steps.find((s) => s.id === "money")?.fields.includes("dealType"));
   });
@@ -174,9 +174,9 @@ describe("고객 단계 생략", () => {
   });
 
   it("유형을 모르면 거래종류부터, 건물은 거래종류만 생략한다", () => {
-    assert.deepEqual(ids(customerSteps(draftOf("", ""))).slice(0, 4), ["contact", "deal", "type", "money"]);
+    assert.deepEqual(ids(customerSteps(draftOf("", ""))).slice(0, 4), ["deal", "type", "money", "location"]);
     assert.deepEqual(ids(customerSteps(draftOf("건물", "매매"))), [
-      "contact", "type", "money", "location", "moveIn", "conditions", "memo",
+      "type", "money", "location", "moveIn", "conditions", "contact", "memo",
     ]);
   });
 });
@@ -188,10 +188,11 @@ describe("매물 단계 생략", () => {
     dealType,
   });
 
-  it("연락처 뒤에 거래종류만 먼저 묻고 유형을 고른 뒤 금액을 받는다", () => {
+  it("거래종류를 먼저 묻고 유형을 고른 뒤 금액을 받으며 연락처는 추가내용 직전이다", () => {
     const p = createEmptyProperty();
     const steps = propertySteps(p);
-    assert.deepEqual(ids(steps).slice(0, 4), ["contact", "deal", "type", "money"]);
+    assert.deepEqual(ids(steps).slice(0, 4), ["deal", "type", "money", "address"]);
+    assert.deepEqual(ids(steps).slice(-2), ["contact", "memo"]);
     const fields = stepFieldsOf(steps);
     assert.deepEqual(fields.deal, ["dealType"]);
     assert.equal(firstMissingInStep(propertyMissingFields(p), fields, "deal"), "dealType");
@@ -209,7 +210,7 @@ describe("매물 단계 생략", () => {
     assert.equal(titles.address, "매물 주소를 입력해 주세요");
     assert.equal(titles.moveIn, "입주 가능일은요?");
     assert.deepEqual(ids(propertySteps(p)), [
-      "contact", "deal", "type", "money", "address", "moveIn", "conditions", "memo",
+      "deal", "type", "money", "address", "moveIn", "conditions", "contact", "memo",
     ]);
     assert.equal(
       propertyReviewRows(p).find((r) => r.key === "moveIn")?.label,
@@ -221,7 +222,7 @@ describe("매물 단계 생략", () => {
 
   it("토지는 입주일·조건 장을 생략한다", () => {
     assert.deepEqual(ids(propertySteps(pOf("토지", "매매"))), [
-      "contact", "type", "money", "address", "memo",
+      "type", "money", "address", "contact", "memo",
     ]);
   });
 
@@ -538,7 +539,8 @@ describe("매물 거래종류와 금액을 각각 확인", () => {
       maintenanceIncludes: ["수도"],
     };
     const rows = rowsForSteps(propertyReviewRows(p), propertySteps(p));
-    assert.deepEqual(rows.slice(0, 3).map((r) => r.key), ["contact", "dealType", "roomType"]);
+    assert.deepEqual(rows.slice(0, 2).map((r) => r.key), ["dealType", "roomType"]);
+    assert.deepEqual(rows.slice(-2).map((r) => r.key), ["contact", "notes"]);
     assert.equal(rows.find((r) => r.key === "dealType")?.stepId, "deal");
     for (const key of ["money", "monthlyRent", "maintenance"]) {
       assert.equal(rows.find((r) => r.key === key)?.stepId, "money");

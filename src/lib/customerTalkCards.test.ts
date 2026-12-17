@@ -42,7 +42,7 @@ describe("customerTalkCards — 직접 입력 슬라이드와 같은 구성", ()
     const cards = customerTalkCards(apartmentMonthly);
     assert.deepEqual(
       cards.map((c) => c.id),
-      ["contact", "deal", "type", "money", "location", "moveIn", "conditions", "memo"]
+      ["deal", "type", "money", "location", "moveIn", "conditions", "contact", "memo"]
     );
     assert.ok(cards.length <= 8);
     const direct = customerSteps(customerTalkDraft(apartmentMonthly)).map((s) => s.id);
@@ -113,10 +113,12 @@ describe("customerTalkOverview — 필수 누락 판정", () => {
     for (const id of Object.keys(o.missingByCard)) assert.deepEqual(o.missingByCard[id], []);
   });
 
-  it("전화번호만 말해도 연락처 카드는 진행 가능(고객명은 선택)", () => {
+  it("연락처 카드는 전화번호가 없어도 진행 가능하고 확인 화면 누락에는 남는다", () => {
     const s: TalkStepPartials = { phone: { phone: "01012345678" } };
     assert.deepEqual(customerTalkCardMissing(s, "contact"), []);
-    assert.ok(customerTalkCardMissing({ name: { name: "홍길동" } }, "contact").includes("phone"));
+    const nameOnly: TalkStepPartials = { name: { name: "홍길동" } };
+    assert.deepEqual(customerTalkCardMissing(nameOnly, "contact"), []);
+    assert.ok(customerTalkOverview(nameOnly).missing.includes("phone"));
   });
 
   it("유형 적용 시 자동으로 채운 방·화장실 기본값이 미인식 값을 대신하지 않는다", () => {
@@ -279,18 +281,16 @@ describe("resolveTalkIndexAfterGuideChange — 유형 변경 시 보던 질문 �
 
 describe("12-a 수동 다음 — 필수·선택·보존", () => {
   const full: TalkStepPartials = { name: { name: "홍길동" }, phone: { phone: "01012345678" } };
-  it("연락처는 전화번호가 필수이고 고객명은 선택이다(다음 차단 판정)", () => {
-    assert.ok(customerTalkCardMissing({} as TalkStepPartials, "contact").length > 0);
-    assert.deepEqual(
-      customerTalkCardMissing({ phone: { phone: "01012345678" } }, "contact"),
-      []
-    );
+  it("연락처는 비워도 다음을 막지 않는다(확인 화면에서 필수 누락으로 안내)", () => {
+    assert.deepEqual(customerTalkCardMissing({} as TalkStepPartials, "contact"), []);
     assert.deepEqual(customerTalkCardMissing(full, "contact"), []);
+    assert.ok(customerTalkOverview({} as TalkStepPartials).missing.includes("phone"));
   });
   it("앞 카드의 필수 누락이 있으면 그 카드에서 막는다(뒤 카드에서 다음을 눌러도)", () => {
     const noDeal: TalkStepPartials = { phone: { phone: "01012345678" } };
     assert.equal(customerTalkFirstBlockedCard(noDeal, "deal")?.id, "deal");
-    assert.equal(customerTalkFirstBlockedCard(full, "contact"), null);
+    assert.equal(customerTalkFirstBlockedCard(noDeal, "contact")?.id, "deal");
+    assert.equal(customerTalkFirstBlockedCard(apartmentMonthly, "contact"), null);
   });
   it("메모는 선택이라 비어 있어도 마지막 카드를 막지 않는다", () => {
     assert.deepEqual(customerTalkCardMissing(apartmentMonthly, "memo"), []);
@@ -326,7 +326,7 @@ describe("9-c 분할 발화·유형 변경", () => {
 describe("10-b 거래종류 → 유형 → 금액 순서", () => {
   it("유형을 모르면 거래종류가 먼저이고 금액은 유형 뒤다", () => {
     const early: TalkStepPartials = { phone: { phone: "01012345678" } };
-    assert.deepEqual(ids(early).slice(0, 4), ["contact", "deal", "type", "money"]);
+    assert.deepEqual(ids(early).slice(0, 4), ["deal", "type", "money", "location"]);
   });
   it("거래종류·금액 카드는 확정돼도 자동 이동 없이 같은 카드 필수 판정만 통과한다", () => {
     const withDeal: TalkStepPartials = { phone: { phone: "01012345678" }, dealType: { dealType: "월세" } };
