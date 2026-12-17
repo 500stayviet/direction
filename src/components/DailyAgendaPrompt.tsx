@@ -28,7 +28,7 @@ export function DailyAgendaPrompt(){
  const close=()=>setClosed(key);
  const viewAll=()=>{close();if(pathname!=="/schedules")router.push("/schedules");};
  const hide=()=>{try{localStorage.setItem(key,"1");}catch{}setDismissed(key);close();};
- return <Modal open={open} onClose={close} position="center" dense title="다가오는 일정" showClose overlayClassName="z-40">
+ return <Modal open={open} onClose={close} position="center" dense title="다가오는 일정" description="오늘부터 3일간의 일정표입니다." descriptionClassName="-mb-2 text-sm" showClose overlayClassName="z-40">
   <div className="max-h-[50vh] space-y-2 overflow-y-auto" data-upcoming-agenda>{days.map(group=>{
    const holiday=holidays[group.date],date=agendaDateBlock(group.date,day,holiday),tone=agendaDateTone(group.date,day,holiday);
    return <div key={group.date} data-upcoming-date={group.date} className="flex overflow-hidden rounded-[11px] border border-[#E4EBF2] bg-white">
@@ -46,12 +46,9 @@ export function DailyAgendaPrompt(){
     })}</div>
    </div>;
   })}</div>
-  <div className="mt-3 space-y-2">
-   <p className="text-xs leading-5 text-gray-500">오늘부터 3일간의 일정입니다.</p>
-   <div className="grid grid-cols-2 gap-2">
-    <Button variant="secondary" onClick={hide} className="whitespace-nowrap max-[360px]:px-2">오늘 하루 안 보기</Button>
-    <Button onClick={viewAll} className="whitespace-nowrap max-[360px]:px-2">전체 일정 보기</Button>
-   </div>
+  <div className="mt-3 grid grid-cols-2 gap-2">
+   <Button variant="secondary" onClick={hide} className="whitespace-nowrap max-[360px]:px-2">오늘 하루 안 보기</Button>
+   <Button onClick={viewAll} className="whitespace-nowrap max-[360px]:px-2">전체 일정 보기</Button>
   </div>
  </Modal>;
 }
