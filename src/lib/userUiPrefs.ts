@@ -15,6 +15,7 @@ import {
   matchFilterKey,
   sanitizeMatchFilterPrefs,
   type MatchAmountFilter,
+  type MatchAmountSelection,
   type MatchFilterKind,
   type MatchFilterPrefs,
 } from "@/lib/matchAmountFilter";
@@ -152,13 +153,18 @@ export function getMatchFilter(
 export function saveMatchFilter(
   kind: MatchFilterKind,
   id: string,
-  filter: MatchAmountFilter | null
+  filter: MatchAmountFilter | null,
+  selection?: MatchAmountSelection
 ) {
   ensureMatchFiltersUser(deps.userId() ?? matchFilterUserId);
   if (!matchFilterUserId || !id) return;
   matchFilters = {
     ...matchFilters,
-    [matchFilterKey(kind, id)]: { filter, updatedAt: Date.now() },
+    [matchFilterKey(kind, id)]: {
+      filter,
+      updatedAt: Date.now(),
+      ...(filter && selection && { selection }),
+    },
   };
   persistMatchFilters();
   emitMatchFilters();

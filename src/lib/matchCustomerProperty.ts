@@ -256,12 +256,18 @@ function manualAmountFits(
   propertyAmount: number | undefined,
   from: number | undefined,
   to: number | undefined,
-  single: boolean | undefined
+  single: boolean | undefined,
+  allowZero = false
 ): boolean {
   if (detail === "customer") {
-    return typeof propertyAmount === "number" && boundContains(propertyAmount, bound);
+    return (
+      typeof propertyAmount === "number" &&
+      Number.isFinite(propertyAmount) &&
+      (propertyAmount > 0 || (allowZero && propertyAmount === 0)) &&
+      boundContains(propertyAmount, bound)
+    );
   }
-  const wish = rangeBounds(from, to, single);
+  const wish = wishBounds(from, to, single, allowZero && from === 0);
   if (!wish) return false;
   return boundOverlapsWish(wish.min, wish.max, bound);
 }
@@ -281,7 +287,15 @@ export function propertyMatchesCustomer(
   if (!roomTypesCompatible(customer, property)) return false;
   const depositBound = manual?.filter.deposit;
   if (manual && isBoundActive(depositBound)) {
-    if (!manualAmountFits(manual.detail, depositBound!, property.deposit, customer.deposit, customer.depositTo, customer.depositSingle)) return false;
+    if (!manualAmountFits(
+      manual.detail,
+      depositBound!,
+      property.deposit,
+      customer.deposit,
+      customer.depositTo,
+      customer.depositSingle,
+      customer.dealType === "월세"
+    )) return false;
   } else if (!amountFits(property.deposit, customer.deposit, customer.depositTo, customer.depositSingle, "price", customerWantsNoDeposit(customer))) {
     return false;
   }
@@ -884,7 +898,9 @@ function propertyField(
   kind: AmountKind,
   allowZero = false
 ): StageFilterField | null {
-  if (typeof amount !== "number") return null;
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount > Number.MAX_SAFE_INTEGER) {
+    return null;
+  }
   if (!(amount > 0) && !(allowZero && amount === 0)) return null;
   return {
     wish: { min: amount, max: amount },

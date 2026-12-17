@@ -196,7 +196,7 @@ function PropertyDetailPageContent() {
   const customersForMatch = matchPool.customers ?? visibleFallbackCustomers;
 
   // 저장된 금액 조정(개인 조회 설정) — 없으면 기본 자동 결과
-  const { filter: savedFilter, save: saveFilter } = useMatchAmountFilter(
+  const { filter: savedFilter, selection: savedSelection, save: saveFilter } = useMatchAmountFilter(
     "property",
     params.id
   );
@@ -276,9 +276,9 @@ function PropertyDetailPageContent() {
   const externalUnseen = useExternalUnseenFor("property", params.id);
   // 금액 조정을 적용(또는 초기화)하면 임시 기본 범위 보기를 끝내고 입력한 조건으로 다시 조회한다
   const applyFilterAndEndDefault = useCallback(
-    (next: Parameters<typeof saveFilter>[0]) => {
+    (...args: Parameters<typeof saveFilter>) => {
       setViewDefaultRange(false);
-      saveFilter(next);
+      saveFilter(...args);
     },
     [saveFilter]
   );
@@ -855,6 +855,7 @@ function PropertyDetailPageContent() {
         dealType={property.dealType ?? ""}
         basis={propertyFilterBasis(property)}
         saved={filterActive ? savedFilter : null}
+        selection={savedSelection}
         onApply={applyFilterAndEndDefault}
         onClose={() => setFilterOpen(false)}
       />

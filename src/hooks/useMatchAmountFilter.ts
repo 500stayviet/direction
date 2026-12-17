@@ -5,6 +5,7 @@ import { peekCurrentUser } from "@/lib/auth";
 import {
   matchFilterKey,
   type MatchAmountFilter,
+  type MatchAmountSelection,
   type MatchFilterKind,
   type MatchFilterPrefs,
 } from "@/lib/matchAmountFilter";
@@ -26,10 +27,12 @@ export function useMatchAmountFilter(kind: MatchFilterKind, id: string) {
     () => readMatchFiltersFor(peekCurrentUser()?.id ?? null),
     () => SERVER_SNAPSHOT
   );
-  const filter = prefs[matchFilterKey(kind, id)]?.filter ?? null;
+  const entry = prefs[matchFilterKey(kind, id)];
+  const filter = entry?.filter ?? null;
   const save = useCallback(
-    (next: MatchAmountFilter | null) => saveMatchFilter(kind, id, next),
+    (next: MatchAmountFilter | null, selection?: MatchAmountSelection) =>
+      saveMatchFilter(kind, id, next, selection),
     [kind, id]
   );
-  return { filter, save };
+  return { filter, selection: entry?.selection, save };
 }

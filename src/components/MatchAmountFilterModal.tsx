@@ -7,29 +7,30 @@ import {
   AMOUNT_STAGES,
   AMOUNT_STAGE_LABELS,
   filterForStage,
+  selectionForStage,
   stageOfFilter,
   stageRangeParts,
-  type AmountRange,
   type AmountStage,
   type MatchAmountFilter,
+  type MatchAmountSelection,
   type MatchFilterKind,
   type StageFilterBasis,
   type StageFilterField,
 } from "@/lib/matchAmountFilter";
 
-/** 기준금액과 조정금액은 같은 크기로 보이게 하고, 좁은 화면에서는 줄여서 한 줄을 지킨다. */
-const VALUE_STYLE = { fontSize: "clamp(15px, 5.1cqw, 19px)" } as const;
 const GRID = "grid grid-cols-[3.6rem_minmax(0,1fr)_minmax(0,1fr)]";
 
 /** 한 줄에 안 들어가면 "~" 뒤에서만 줄을 나눈다(숫자·단위 중간에서는 나누지 않는다). */
-function RangeText({ range }: { range: AmountRange }) {
-  const { from, to } = stageRangeParts(range);
-  if (to === null) return <>{from}</>;
+function RangeText({ from, to }: ReturnType<typeof stageRangeParts>) {
   return (
     <>
       <span className="inline-block whitespace-nowrap">{from}</span>
-      <wbr />
-      <span className="inline-block whitespace-nowrap">{to}</span>
+      {to === null ? null : (
+        <>
+          <wbr />
+          <span className="inline-block whitespace-nowrap">{to}</span>
+        </>
+      )}
     </>
   );
 }
@@ -46,20 +47,34 @@ function AmountRow({
   stage: AmountStage;
 }) {
   const value = "py-3 px-1 text-right font-extrabold leading-[1.3] tracking-[-0.04em]";
+  const base = stageRangeParts(field.wish);
+  const adjusted = stageRangeParts(field.stages[stage]);
+  // 긴 숫자도 열을 벗어나지 않도록 두 열에서 가장 긴 구간을 기준으로 같은 크기를 쓴다.
+  const longest = Math.max(
+    ...[base.from, base.to, adjusted.from, adjusted.to].map((part) => {
+      if (!part) return 0;
+      const digits = part.replace(/[^0-9]/g, "").length;
+      const narrow = part.replace(/[^,\u00a0]/g, "").length;
+      return digits * 0.62 + narrow * 0.32 + part.length - digits - narrow;
+    })
+  );
+  const valueStyle = {
+    fontSize: `min(clamp(15px, 5.1cqw, 19px), calc((50cqw - 1.8rem - 12px) / ${longest}))`,
+  };
   return (
     <div data-testid={`amount-row-${id}`} className={`${GRID} items-center rounded-xl bg-[#f6f7f9]`}>
       <span className="whitespace-nowrap py-3 pl-2.5 text-[15px] font-extrabold text-gray-800">
         {label}
       </span>
-      <span data-testid={`amount-base-${id}`} className={`${value} text-gray-600`} style={VALUE_STYLE}>
-        <RangeText range={field.wish} />
+      <span data-testid={`amount-base-${id}`} className={`${value} text-gray-600`} style={valueStyle}>
+        <RangeText {...base} />
       </span>
       <span
         data-testid={`amount-range-${id}`}
         className={`${value} pr-2 text-[#1b64da]`}
-        style={VALUE_STYLE}
+        style={valueStyle}
       >
-        <RangeText range={field.stages[stage]} />
+        <RangeText {...adjusted} />
       </span>
     </div>
   );
@@ -77,6 +92,7 @@ function ModalBody({
   dealType,
   basis,
   saved,
+  selection,
   onApply,
   onClose,
 }: {
@@ -84,16 +100,17 @@ function ModalBody({
   dealType: string;
   basis: StageFilterBasis;
   saved: MatchAmountFilter | null;
-  onApply: (filter: MatchAmountFilter | null) => void;
+  selection?: MatchAmountSelection;
+  onApply: (filter: MatchAmountFilter | null, selection?: MatchAmountSelection) => void;
   onClose: () => void;
 }) {
-  const [stage, setStage] = useState<AmountStage>(() => stageOfFilter(basis, saved));
+  const [stage, setStage] = useState<AmountStage>(() => stageOfFilter(basis, saved, selection));
   const depositLabel = dealType === "매매" ? "매매가" : "보증금";
   const hasRows = !!basis.deposit || !!basis.monthlyRent;
 
   const apply = () => {
     if (!hasRows) return;
-    onApply(filterForStage(basis, stage));
+    onApply(filterForStage(basis, stage), selectionForStage(basis, stage));
     onClose();
   };
 
@@ -182,7 +199,8 @@ export function MatchAmountFilterModal(props: {
   dealType: string;
   basis: StageFilterBasis;
   saved: MatchAmountFilter | null;
-  onApply: (filter: MatchAmountFilter | null) => void;
+  selection?: MatchAmountSelection;
+  onApply: (filter: MatchAmountFilter | null, selection?: MatchAmountSelection) => void;
   onClose: () => void;
 }) {
   // 열 때마다 새로 마운트해 닫기(미적용 선택)가 버려지고 마지막 적용 단계로 시작한다.

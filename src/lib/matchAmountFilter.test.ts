@@ -10,6 +10,7 @@ import {
   mergeMatchFilterPrefs,
   parseAmountBound,
   sanitizeMatchFilterPrefs,
+  selectionForStage,
   stageOfFilter,
   stageRangeParts,
   wishRangeForAmount,
@@ -437,6 +438,31 @@ describe("2번: 수동 금액 조정", () => {
     );
   });
 
+  it("수동 범위에 0이 있어도 미입력 금액은 제외하고 무보증 월세는 포함한다", () => {
+    const filter = { deposit: { min: 0, max: 100 } };
+    const customerView = { detail: "customer" as const, filter };
+    const propertyView = { detail: "property" as const, filter };
+    const customer = cust("c", { dealType: "전세", deposit: 50 });
+    const property = prop("p", { dealType: "전세", deposit: 50 });
+    assert.equal(propertyMatchesCustomer(customer, property), true);
+    assert.equal(propertyMatchesCustomer(customer, { ...property, deposit: 0 }, customerView), false);
+    assert.equal(propertyMatchesCustomer({ ...customer, deposit: 0 }, property, propertyView), false);
+
+    const renter: Customer = { ...customer, dealType: "월세", deposit: 0, monthlyRent: 50 };
+    const rental: ListedProperty = { ...property, dealType: "월세", deposit: 0, monthlyRent: 50 };
+    assert.equal(propertyMatchesCustomer(renter, rental, customerView), true);
+    assert.equal(propertyMatchesCustomer(renter, rental, propertyView), true);
+    const rentFilter = { monthlyRent: { min: 0, max: 60 } };
+    assert.equal(
+      propertyMatchesCustomer({ ...renter, monthlyRent: 0 }, rental, { ...propertyView, filter: rentFilter }),
+      false
+    );
+    assert.equal(
+      propertyMatchesCustomer(renter, { ...rental, monthlyRent: 0 }, { ...customerView, filter: rentFilter }),
+      false
+    );
+  });
+
   it("기본값: 고객 상세는 희망 금액과 단계별 매물 범위, 매물 상세는 등록 금액과 단계별 고객 희망 범위", () => {
     const cb = customerFilterBasis(cust("c", { dealType: "월세", deposit: 10000, monthlyRent: 50 }));
     assert.deepEqual(cb.deposit?.wish, { min: 10000, max: 10000 });
@@ -467,6 +493,26 @@ describe("2번: 수동 금액 조정", () => {
     assert.equal(stageOfFilter(basis, { deposit: { min: 1, max: 2 } }), 1);
     assert.equal(stageOfFilter({ deposit: null, monthlyRent: null }, null), 1);
     assert.equal(filterForStage({ deposit: null, monthlyRent: null }, 3), null);
+  });
+
+  it("단계 범위가 같아도 선택을 복원하고, 기준금액을 수정하면 기본으로 표시한다", () => {
+    const basis = customerFilterBasis(cust("c", { dealType: "전세", deposit: 50 }));
+    const updated = customerFilterBasis(cust("c", { dealType: "전세", deposit: 55 }));
+    const filter = filterForStage(basis, 2);
+    assert.deepEqual(filter, filterForStage(basis, 3));
+    assert.deepEqual(filter, filterForStage(updated, 2));
+    assert.equal(selectionForStage(basis, 1), undefined);
+    for (const stage of [2, 3] as const) {
+      const selection = selectionForStage(basis, stage);
+      const key = "customer:c";
+      const parsed = parseRemoteUiPrefs({
+        hides: {},
+        matchFilters: { [key]: { filter, selection, updatedAt: 1 } },
+      })?.matchFilters?.[key];
+      assert.deepEqual(parsed?.selection, selection);
+      assert.equal(stageOfFilter(basis, parsed?.filter, parsed?.selection), stage);
+      assert.equal(stageOfFilter(updated, parsed?.filter, parsed?.selection), 1);
+    }
   });
 
   it("단계 필터 판정이 자동 규칙(고객 희망 × 단계 비율)과 같다 — 고객 상세·매물 상세", () => {
@@ -504,6 +550,17 @@ describe("2번: 수동 금액 조정", () => {
     assert.deepEqual(stageRangeParts({ min: 3000, max: 4000 }), { from: "3,000만~", to: "4,000만원" });
     assert.deepEqual(stageRangeParts({ min: 3000, max: 3000 }), { from: "3,000만원", to: null });
     assert.deepEqual(stageRangeParts({ min: 0, max: 124 }), { from: "0~", to: "124만원" });
+  });
+
+  it("매물 금액 역산은 소수 금액을 올려서 비교하지 않고 큰 정수에서도 종료한다", () => {
+    const rent = wishRangeForAmount(49.5, "rent", 1);
+    assert.equal(rent.max, 52);
+    const amount = Number.MAX_SAFE_INTEGER;
+    const price = wishRangeForAmount(amount, "price", 2);
+    assert.equal(price.max, amount);
+    assert.ok(autoAmountRange(price.min, price.min, "price", 2).max >= amount);
+    assert.ok(autoAmountRange(price.min - 1, price.min - 1, "price", 2).max < amount);
+    assert.equal(propertyFilterBasis(prop("p", { deposit: amount + 1 })).deposit, null);
   });
 
   it("건별 저장 병합: 나중 변경 우선, 초기화 기록도 유지, 원격 파싱 보존", () => {

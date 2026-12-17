@@ -76,19 +76,20 @@ export function wishRangeForAmount(
   kind: AmountKind,
   stage: AmountStage
 ): AmountRange {
-  const target = Math.max(0, Math.ceil(amount));
+  const target = Math.max(0, amount);
+  const safeLimit = Number.MAX_SAFE_INTEGER;
   let lo = 0;
-  let hi = target * 4 + PRICE_LARGE_UNIT * 2;
+  let hi = Math.min(safeLimit, Math.ceil(target * 4) + PRICE_LARGE_UNIT * 2);
   while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
+    const mid = lo + Math.ceil((hi - lo) / 2);
     if (autoAmountRange(mid, mid, kind, stage).min <= target) lo = mid;
     else hi = mid - 1;
   }
   const maxWish = lo;
   let l2 = 0;
-  let h2 = target;
+  let h2 = Math.min(safeLimit, Math.ceil(target));
   while (l2 < h2) {
-    const mid = Math.floor((l2 + h2) / 2);
+    const mid = l2 + Math.floor((h2 - l2) / 2);
     if (autoAmountRange(mid, mid, kind, stage).max >= target) h2 = mid;
     else l2 = mid + 1;
   }
@@ -154,10 +155,16 @@ export type MatchAmountFilter = {
 
 export type MatchFilterKind = "customer" | "property";
 
+export type MatchAmountSelection = {
+  stage: Exclude<AmountStage, 1>;
+  basis: string;
+};
+
 /** filter가 null이면 "기본 금액으로 초기화"한 기록 — 다른 기기 병합에서 이전 값이 되살아나지 않게 한다. */
 export type MatchFilterEntry = {
   filter: MatchAmountFilter | null;
   updatedAt: number;
+  selection?: MatchAmountSelection;
 };
 
 export type MatchFilterPrefs = Record<string, MatchFilterEntry>;
@@ -254,6 +261,15 @@ function sanitizeBound(raw: unknown): AmountBound | undefined {
   return isBoundActive(bound) ? bound : undefined;
 }
 
+function sanitizeSelection(raw: unknown): MatchAmountSelection | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { stage, basis } = raw as { stage?: unknown; basis?: unknown };
+  if ((stage !== 2 && stage !== 3) || typeof basis !== "string" || basis.length > 128) {
+    return undefined;
+  }
+  return { stage, basis };
+}
+
 /** 저장소·원격에서 읽은 값을 안전하게 정리 */
 export function sanitizeMatchFilterPrefs(raw: unknown): MatchFilterPrefs {
   const out: MatchFilterPrefs = {};
@@ -261,7 +277,7 @@ export function sanitizeMatchFilterPrefs(raw: unknown): MatchFilterPrefs {
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!/^(customer|property):.+/.test(key)) continue;
     if (!value || typeof value !== "object") continue;
-    const e = value as { filter?: unknown; updatedAt?: unknown };
+    const e = value as { filter?: unknown; updatedAt?: unknown; selection?: unknown };
     if (typeof e.updatedAt !== "number" || !Number.isFinite(e.updatedAt)) continue;
     let filter: MatchAmountFilter | null = null;
     if (e.filter && typeof e.filter === "object") {
@@ -273,7 +289,8 @@ export function sanitizeMatchFilterPrefs(raw: unknown): MatchFilterPrefs {
       if (r) next.monthlyRent = r;
       filter = isFilterActive(next) ? next : null;
     }
-    out[key] = { filter, updatedAt: e.updatedAt };
+    const selection = filter ? sanitizeSelection(e.selection) : undefined;
+    out[key] = { filter, updatedAt: e.updatedAt, ...(selection && { selection }) };
   }
   return out;
 }
@@ -319,12 +336,32 @@ export function filterForStage(
   return isFilterActive(filter) ? filter : null;
 }
 
-/** 저장된 조회 범위가 어느 단계인지. 어느 단계와도 같지 않으면 기본(1). */
+/** 반올림 결과가 같은 단계도 복원하고, 기준금액이 바뀌면 기본을 표시할 수 있게 한다. */
+export function selectionForStage(
+  basis: StageFilterBasis,
+  stage: AmountStage
+): MatchAmountSelection | undefined {
+  if (stage === 1) return undefined;
+  return {
+    stage,
+    basis: JSON.stringify([basis.deposit?.wish ?? null, basis.monthlyRent?.wish ?? null]),
+  };
+}
+
+/** 선택 정보가 없는 이전 저장값은 조회 범위로 단계를 복원한다. */
 export function stageOfFilter(
   basis: StageFilterBasis,
-  saved: MatchAmountFilter | null | undefined
+  saved: MatchAmountFilter | null | undefined,
+  selection?: MatchAmountSelection
 ): AmountStage {
   if (!isFilterActive(saved)) return 1;
+  if (selection) {
+    const { stage } = selection;
+    return selection.basis === selectionForStage(basis, stage)?.basis &&
+      sameMatchFilter(saved, filterForStage(basis, stage))
+      ? stage
+      : 1;
+  }
   for (const stage of [3, 2] as const) {
     const want = filterForStage(basis, stage);
     if (want && sameMatchFilter(saved, want)) return stage;
