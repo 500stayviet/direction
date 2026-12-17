@@ -543,6 +543,11 @@ export function PropertyEditor({
       : landUseZones;
 
   const handleRoomTypeChange = (roomType: RoomType) => {
+    // 신규 등록에서 같은 유형을 다시 고르면 기존 유효값을 지우지 않고 다음 질문으로만 이동한다.
+    if (slide && typeQuestion === "roomType" && roomType === property.roomType) {
+      onChoice?.("type");
+      return;
+    }
     const patch: Partial<Property> = {
       roomType,
       ...listingFieldsForRoomTypeChange(property.roomType, roomType),
@@ -589,11 +594,19 @@ export function PropertyEditor({
     }
     if (needsRoomBathCounts(roomType)) {
       const defaults = defaultRoomBathCounts(roomType);
-      patch.roomCount = typeQuestion === "roomType" && !isRoomCountFixed(roomType)
-        ? undefined
-        : defaults.roomCount;
-      // 신규 슬라이드 등록은 화장실 수를 사용자가 직접 고르게 한다.
-      patch.bathroomCount = slide ? undefined : defaults.bathroomCount;
+      if (slide) {
+        // 신규 슬라이드 등록: 고정 투룸 외에는 방·화장실 기본값을 확정하지 않는다.
+        // 기존 값 중 새 유형에서 선택 가능한 값만 보존한다.
+        const keep = (value: number | undefined, options: readonly string[]) =>
+          value && options.includes(String(value)) ? value : undefined;
+        patch.roomCount = isRoomCountFixed(roomType)
+          ? defaults.roomCount
+          : keep(property.roomCount, roomCountOptionsForType(roomType));
+        patch.bathroomCount = keep(property.bathroomCount, bathroomCountOptionsForType(roomType));
+      } else {
+        patch.roomCount = defaults.roomCount;
+        patch.bathroomCount = defaults.bathroomCount;
+      }
     } else {
       patch.roomCount = undefined;
       patch.bathroomCount = undefined;
@@ -1553,6 +1566,7 @@ export function PropertyEditor({
                           moveInSingle: false,
                           moveInDate: "협의가능",
                         });
+                        if (slide) onChoice?.("moveIn");
                         return;
                       }
                       update({
@@ -1609,6 +1623,7 @@ export function PropertyEditor({
                           moveInSingle: false,
                           moveInDate: "공실",
                         });
+                        if (slide) onChoice?.("moveIn");
                         return;
                       }
                       update({
@@ -1653,7 +1668,7 @@ export function PropertyEditor({
                 required
                 invalid={isInvalid("moveIn")}
                 value={moveInFrom}
-                onChange={(next) =>
+                onChange={(next) => {
                   update({
                     moveInVacant: false,
                     moveInNegotiable: false,
@@ -1661,8 +1676,10 @@ export function PropertyEditor({
                     moveInFrom: next,
                     moveInTo: next,
                     moveInDate: next ? formatMoveInRange(next, next) : "",
-                  })
-                }
+                  });
+                  // 날짜 선택기의 확정 콜백에서만 호출된다(후보 선택·취소는 해당 없음).
+                  if (slide && next) onChoice?.("moveIn");
+                }}
                 placeholder="단일 날짜 선택"
               />
             ) : (
@@ -1684,6 +1701,7 @@ export function PropertyEditor({
                     moveInTo: end,
                     moveInDate: formatMoveInRange(from, end || undefined),
                   });
+                  if (slide && from) onChoice?.("moveIn");
                 }}
               />
             )}

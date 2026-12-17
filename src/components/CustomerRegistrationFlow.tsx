@@ -25,6 +25,7 @@ import {
   customerSteps,
   rowsForSteps,
   stepFieldsOf,
+  type RegistrationStepSpec,
 } from "@/lib/registrationReview";
 import {
   buildReviewRows,
@@ -41,7 +42,13 @@ import { applyCustomerRegistrationIntake } from "@/lib/registrationIntake";
 import type { IntakeParseResult } from "@/lib/intakeParse";
 import { findCustomerBySamePhone } from "@/lib/duplicateEntity";
 import { useCustomersList } from "@/hooks/useEntityList";
-import { needsRoomBathCounts } from "@/lib/constants";
+import {
+  bathroomCountOptionsForType,
+  isRoomCountFixed,
+  isUnitRoomType,
+  needsRoomBathCounts,
+  roomCountOptionsForType,
+} from "@/lib/constants";
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { useIntakeApply } from "@/hooks/useIntakeApply";
 import {
@@ -69,6 +76,8 @@ interface CustomerRegistrationFlowProps {
 
 const NOOP_REF = () => () => {};
 
+type CustomerTypeChild = RegistrationStepSpec;
+
 /**
  * 고객 신규 등록 단계형 화면. 기존 `CustomerForm`의 초안·변경 핸들러·저장 변환을 그대로 쓴다.
  * 기존 한 화면 폼(CustomerForm)은 삭제하지 않고 등록 페이지에서 되돌릴 수 있게 유지한다.
@@ -92,7 +101,7 @@ export function CustomerRegistrationFlow({
   const [roomTypeOpen, setRoomTypeOpen] = useState(false);
   const [marks, setMarks] = useState<string[]>([]);
   const [reviewKeys, setReviewKeys] = useState<string[]>([]);
-  const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number; fromReview?: boolean } | null>(null);
+  const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number; fromReview?: boolean; rowKey?: string } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [advance, setAdvance] = useState<{ stepId: string; nonce: number } | null>(null);
@@ -103,12 +112,22 @@ export function CustomerRegistrationFlow({
     setAdvance((a) => ({ stepId, nonce: (a?.nonce ?? 0) + 1 }));
   }, []);
 
-  const patch = useCallback(
-    (next: Partial<CustomerFormDraft>) => {
+  /** 한 페이지 입력의 변경. `inFlow`면 유형 카드 하위 선택을 확정할 때 다음 질문을 연다. */
+  const patchWith = useCallback(
+    (next: Partial<CustomerFormDraft>, inFlow: boolean) => {
       setDraft((prev) => ({ ...prev, ...next }));
       if (next.buildingKind) requestAdvance("type");
+      // 유형 카드 안의 선택형 하위 질문: 방 수 → 화장실 수 순서로 한 칸씩 연다. 평형은 입력 후 `다음`.
+      if (!inFlow) return;
+      if (next.bathroomCount) requestAdvance("bathroomCount");
+      else if (next.roomCount) requestAdvance("roomCount");
     },
     [requestAdvance]
+  );
+  const patch = useCallback((next: Partial<CustomerFormDraft>) => patchWith(next, true), [patchWith]);
+  const patchInReview = useCallback(
+    (next: Partial<CustomerFormDraft>) => patchWith(next, false),
+    [patchWith]
   );
   const onNameChange = useCallback((name: string) => patch({ name }), [patch]);
   const onPhoneChange = useCallback((phone: string) => patch({ phone }), [patch]);
@@ -137,17 +156,30 @@ export function CustomerRegistrationFlow({
     [requestAdvance]
   );
   const applyRoomType = useCallback(
-    (next: RoomType) => {
+    (next: RoomType, inFlow = true) => {
       setDraft((prev) => {
+        // 같은 유형을 다시 고르면 기존 유효값을 그대로 둔다.
+        if (prev.roomType === next) return prev;
         const applied = applyCustomerRoomType(prev, next, {
           clearRentOnLandOrBuilding: true,
         });
-        // 신규 입력은 화장실 수를 기본 선택하지 않고 사용자가 고르게 한다.
-        return needsRoomBathCounts(next) ? { ...applied, bathroomCount: 0 } : applied;
+        if (!needsRoomBathCounts(next)) return applied;
+        // 고정 투룸 외에는 기본값을 확정하지 않고, 기존 값 중 새 유형에서 가능한 값만 보존한다.
+        const keep = (value: number, options: readonly string[]) =>
+          value > 0 && options.includes(String(value)) ? value : 0;
+        return {
+          ...applied,
+          roomCount: isRoomCountFixed(next)
+            ? 2
+            : keep(prev.roomCount, roomCountOptionsForType(next)),
+          bathroomCount: keep(prev.bathroomCount, bathroomCountOptionsForType(next)),
+        };
       });
-      // 평형·방 수 등 후속 입력이 있으므로 유형 선택만으로 자동 진행하지 않는다.
+      // 건물은 종류, 토지는 지목 입력이 남아 있어 그 선택에서 진행한다. 그 외 유형은 선택 즉시
+      // 다음 질문(방 수 등 하위 질문 또는 금액)으로 간다.
+      if (inFlow && next !== "건물" && next !== "토지") requestAdvance("type");
     },
-    []
+    [requestAdvance]
   );
   const resetDraft = useCallback(() => {
     setDraft(createCustomerFormDraft());
@@ -186,6 +218,37 @@ export function CustomerRegistrationFlow({
 
   const steps = useMemo(() => customerSteps(draft), [draft]);
   const stepFields = useMemo(() => stepFieldsOf(steps), [steps]);
+  // 유형 카드의 하위 질문(방 수 → 화장실 수 → 평형). 바깥 카드 수·번호에는 포함하지 않는다.
+  const typeChildren = useMemo<CustomerTypeChild[]>(() => {
+    const rt = draft.roomType;
+    if (!rt || isCustomerLandOrBuilding(rt)) return [];
+    const list: CustomerTypeChild[] = [];
+    if (needsRoomBathCounts(rt)) {
+      if (!isRoomCountFixed(rt)) {
+        list.push({ id: "roomCount", title: "방은 몇 개인가요?", fields: ["roomCount"] });
+      }
+      list.push({ id: "bathroomCount", title: "화장실은 몇 개인가요?", fields: ["bathroomCount"] });
+    }
+    if (isUnitRoomType(rt)) list.push({ id: "usableArea", title: "평형은요?", fields: ["usableArea"] });
+    return list;
+  }, [draft.roomType]);
+  const flowSteps = useMemo(
+    () => steps.flatMap<RegistrationStepSpec>((st) => (st.id === "type" ? [st, ...typeChildren] : [st])),
+    [steps, typeChildren]
+  );
+  /** 오류 표시용: 하위 질문의 키도 해당 질문 id로 찾을 수 있게 한다(확인 화면의 전체 유형 수정 포함). */
+  const invalidFields = useMemo(
+    () => ({ ...stepFields, ...stepFieldsOf(typeChildren), type: stepFields.type }),
+    [stepFields, typeChildren]
+  );
+  /** 한 페이지 진행용: 유형 카드는 유형(·건물 종류)만으로 완성으로 보고 하위 질문은 따로 검사한다. */
+  const flowStepFields = useMemo(
+    () => ({
+      ...invalidFields,
+      type: (stepFields.type ?? []).filter((k) => k === "roomType" || k === "buildingKind"),
+    }),
+    [invalidFields, stepFields]
+  );
   const allDefs = useMemo(() => customerReviewRows(draft), [draft]);
   const defs = useMemo(() => rowsForSteps(allDefs, steps), [allDefs, steps]);
   const missing = useMemo(() => customerMissingFields(draft), [draft]);
@@ -206,8 +269,8 @@ export function CustomerRegistrationFlow({
 
   const dealForMessage = effectiveCustomerDealType(draft);
   const isInvalid = useCallback(
-    (key: CustomerFieldKey) => isStepFieldInvalid(validationStep, stepFields, missing, key),
-    [validationStep, missing, stepFields]
+    (key: CustomerFieldKey) => isStepFieldInvalid(validationStep, invalidFields, missing, key),
+    [validationStep, missing, invalidFields]
   );
 
   const isLandOrBuilding = isCustomerLandOrBuilding(draft.roomType);
@@ -244,7 +307,7 @@ export function CustomerRegistrationFlow({
     intake.setFilledFromIntake(false);
   };
 
-  const validateStep = (stepId: string, silent = false): string | null => {
+  const validateStep = (stepId: string, silent = false, fromReview = false): string | null => {
     // 일반 유형으로 돌아와 거래종류가 비었으면 금액 전에 거래종류를 다시 고르게 한다.
     if (
       stepId === "type" &&
@@ -261,7 +324,8 @@ export function CustomerRegistrationFlow({
     }
     // 연락처 누락은 이동을 막지 않는다. 확인 화면에서 안내하고 최종 등록에서 검증한다.
     if (stepId === "contact") return null;
-    const first = firstMissingInStep(missing, stepFields, stepId);
+    // 확인 화면 수정: 장 전체 키는 그대로, 최종 등록에서 돌아온 하위 질문은 자기 키만 검사한다.
+    const first = firstMissingInStep(missing, fromReview ? invalidFields : flowStepFields, stepId);
     if (!first) return null;
     if (!silent) setValidationStep(stepId);
     return getCustomerFieldMessage(first as CustomerFieldKey, dealForMessage);
@@ -271,8 +335,15 @@ export function CustomerRegistrationFlow({
     if (saving) return;
     const blocked = firstBlockedRow(rows);
     if (blocked) {
-      setValidationStep(blocked.stepId);
-      setJumpTo((j) => ({ stepId: blocked.stepId, nonce: (j?.nonce ?? 0) + 1 }));
+      // 유형 행이 막힌 경우 유형(·건물 종류)이 있으면 실제로 비어 있는 하위 질문으로 돌려보낸다.
+      const typeOwn = flowStepFields.type ?? [];
+      const childTarget =
+        blocked.stepId === "type" && !typeOwn.some((k) => missing.includes(k))
+          ? typeChildren.find((c) => c.fields.some((k) => missing.includes(k)))
+          : undefined;
+      const targetId = childTarget?.id ?? blocked.stepId;
+      setValidationStep(targetId);
+      setJumpTo((j) => ({ stepId: targetId, nonce: (j?.nonce ?? 0) + 1, rowKey: blocked.key }));
       return;
     }
     const built = buildCustomerFromDraft(draft);
@@ -285,9 +356,28 @@ export function CustomerRegistrationFlow({
     }
   };
 
-  const renderStep = (id: string) => {
-    const common = { setFieldRef: NOOP_REF, onPatch: patch };
+  const renderStep = (id: string, fromReview = false) => {
+    // 확인 화면에서 한 행을 고칠 때는 선택만으로 이동하지 않고 `수정 완료`로 돌아간다.
+    const common = { setFieldRef: NOOP_REF, onPatch: fromReview ? patchInReview : patch };
     switch (id) {
+      case "roomCount":
+      case "bathroomCount":
+      case "usableArea":
+        return (
+          <CustomerFormTypeMoneyFields
+            part="type"
+            typeQuestion={id}
+            draft={typeMoneyDraft}
+            effectiveDealType={effectiveDealType}
+            isLandOrBuilding={isLandOrBuilding}
+            isInvalid={isInvalid}
+            roomTypeOpen={roomTypeOpen}
+            onRoomTypeOpenChange={setRoomTypeOpen}
+            onRoomType={applyRoomType}
+            onDealType={handleDealTypeChange}
+            {...common}
+          />
+        );
       case "contact":
         return (
           <CustomerFormIdentityFields
@@ -314,9 +404,10 @@ export function CustomerRegistrationFlow({
             isInvalid={isInvalid}
             roomTypeOpen={roomTypeOpen}
             onRoomTypeOpenChange={setRoomTypeOpen}
-            onRoomType={applyRoomType}
+            onRoomType={(next) => applyRoomType(next, !fromReview)}
             onDealType={handleDealTypeChange}
             keepDealOnReselect
+            typeQuestion={id === "type" && !fromReview ? "roomType" : undefined}
             {...common}
           />
         );
@@ -335,6 +426,7 @@ export function CustomerRegistrationFlow({
             showMoveIn={draft.roomType !== "토지"}
             locationInvalid={isInvalid("preferredLocation")}
             moveInInvalid={isInvalid("moveIn")}
+            onMoveInConfirm={() => requestAdvance("moveIn")}
             onPreferredChange={patch}
             {...common}
           />
@@ -362,18 +454,32 @@ export function CustomerRegistrationFlow({
     }
   };
 
-  const stepDefs = steps.map((st) => ({
-    id: st.id,
-    title: st.title,
-    optional: st.id === "contact" || st.id === "memo",
-    render: () => renderStep(st.id),
-  }));
+  const typeFamilyIds = flowSteps
+    .filter((st) => st.id === "type" || typeChildren.some((c) => c.id === st.id))
+    .map((st) => st.id);
+  const stepDefs = flowSteps.map((st) => {
+    const child = typeChildren.some((c) => c.id === st.id);
+    return {
+      id: st.id,
+      title: st.title,
+      parentId: child ? "type" : undefined,
+      state:
+        st.id === "type" || child
+          ? ((st.id === "type" ? typeFamilyIds : [st.id]).some((id) => validateStep(id, true))
+              ? ("required" as const)
+              : ("done" as const))
+          : undefined,
+      optional: st.id === "contact" || st.id === "memo",
+      render: (fromReview = false) => renderStep(st.id, fromReview),
+    };
+  });
 
   return (
     <>
       {intake.overlay}
       <RegistrationStepper
         steps={stepDefs}
+        fixedFlowActions
         advanceRequest={advance}
         reviewRequest={reviewRequest}
         rows={rows}
@@ -384,8 +490,10 @@ export function CustomerRegistrationFlow({
         onBackToStart={backToStart}
         onDismissModals={() => setCancelOpen(false)}
         onStepConfirmed={(stepId) => {
-          setMarks((prev) => confirmReselect(prev, defs, stepId));
-          setReviewKeys((prev) => confirmReselect(prev, defs, stepId));
+          // 유형 카드의 하위 질문은 확인 행 기준으로 유형 장에 속한다.
+          const reviewStepId = typeChildren.some((c) => c.id === stepId) ? "type" : stepId;
+          setMarks((prev) => confirmReselect(prev, defs, reviewStepId));
+          setReviewKeys((prev) => confirmReselect(prev, defs, reviewStepId));
         }}
         onRegister={() => void register()}
         onCancelRequest={requestCancel}

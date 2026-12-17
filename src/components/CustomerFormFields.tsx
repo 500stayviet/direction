@@ -5,9 +5,12 @@ import { customerAsksParking } from "@/lib/customerParking";
 import type { DealType, RoomType } from "@/lib/types";
 import {
   BUILDING_KINDS,
+  bathroomCountOptionsForType,
+  isRoomCountFixed,
   isUnitRoomType,
   needsRoomBathCounts,
   normalizeBuildingKind,
+  roomCountOptionsForType,
   roomTypesForDeal,
 } from "@/lib/constants";
 import { customerMemoPlaceholder } from "@/lib/memoPlaceholders";
@@ -45,6 +48,9 @@ import { PreferredLocationPicker } from "@/components/PreferredLocationPicker";
 import { requiredStarClass, invalidHintClass, invalidLabelClass, controlStatusClass } from "@/lib/uiInvalid";
 
 type FieldRef = (key: CustomerFieldKey) => (node: HTMLDivElement | null) => void;
+
+/** 신규 등록 유형 카드의 질문 단위. roomType이 부모이고 나머지는 같은 카드의 하위 질문이다. */
+export type CustomerTypeQuestion = "roomType" | "roomCount" | "bathroomCount" | "usableArea";
 
 export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFields({
   name,
@@ -114,6 +120,7 @@ function CustomerTypeInline({
   isInvalid,
   onRoomType,
   onPatch,
+  typeQuestion,
 }: {
   draft: Pick<
     CustomerFormDraft,
@@ -128,8 +135,84 @@ function CustomerTypeInline({
   isInvalid: (key: CustomerFieldKey) => boolean;
   onRoomType: (next: RoomType) => void;
   onPatch: (patch: Partial<CustomerFormDraft>) => void;
+  /** 신규 등록의 질문 단위 입력: 지정한 하위 질문 하나만 렌더링한다. */
+  typeQuestion?: CustomerTypeQuestion;
 }) {
   const { roomType } = draft;
+  if (typeQuestion === "roomCount" || typeQuestion === "bathroomCount") {
+    const isRoom = typeQuestion === "roomCount";
+    const value = isRoom ? draft.roomCount : draft.bathroomCount;
+    return (
+      <div>
+        {!isRoom && isRoomCountFixed(roomType) ? (
+          <p className="mb-2 text-[13px] font-semibold text-gray-600">방 수 2개</p>
+        ) : null}
+        <InlineChoice
+          label={isRoom ? "방 수" : "화장실 수"}
+          value={value ? `${value}개` : undefined}
+          options={(isRoom ? roomCountOptionsForType : bathroomCountOptionsForType)(roomType).map(
+            (count) => `${count}개`
+          )}
+          invalid={isInvalid(typeQuestion)}
+          keepOnReselect
+          onChange={(next) =>
+            onPatch(
+              isRoom
+                ? { roomCount: parseInt(next, 10) }
+                : {
+                    bathroomCount: parseInt(next, 10),
+                    ...(isRoomCountFixed(roomType) ? { roomCount: 2 } : {}),
+                  }
+            )
+          }
+        />
+      </div>
+    );
+  }
+  if (typeQuestion === "usableArea") {
+    return (
+      <LandAreaDualFields
+        label="평형"
+        labelNote="(약)"
+        required
+        invalid={isInvalid("usableArea")}
+        pyeong={draft.usableArea}
+        onChange={(next) => onPatch({ usableArea: next })}
+        pyeongPlaceholder="예) 10평"
+      />
+    );
+  }
+  if (typeQuestion === "roomType") {
+    return (
+      <div className="space-y-3">
+        <InlineChoice
+          label="매물 유형"
+          value={roomType}
+          options={roomTypesForDeal(effectiveDealType)}
+          onChange={onRoomType}
+          invalid={isInvalid("roomType")}
+          keepOnReselect
+        />
+        {roomType === "건물" ? (
+          <InlineChoice
+            label="건물 종류"
+            value={normalizeBuildingKind(draft.buildingKind) ?? draft.buildingKind}
+            options={BUILDING_KINDS}
+            onChange={(next) => onPatch({ buildingKind: next })}
+            columns={1}
+            keepOnReselect
+            invalid={isInvalid("buildingKind")}
+          />
+        ) : null}
+        {roomType === "토지" ? (
+          <LandCategoryPicker
+            value={draft.landCategory}
+            onChange={(next) => onPatch({ landCategory: next })}
+          />
+        ) : null}
+      </div>
+    );
+  }
   const hasCounts = needsRoomBathCounts(roomType);
   const showArea =
     Boolean(roomType) &&
@@ -207,9 +290,12 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
   keepDealOnReselect = false,
   onPatch,
   part,
+  typeQuestion,
 }: {
   /** 신규 등록 전용 — 거래종류를 다시 눌러도 확정값을 지우지 않고 선택지만 펼친다 */
   keepDealOnReselect?: boolean;
+  /** 신규 등록 전용 — 유형 카드의 하위 질문 하나만 렌더링한다 */
+  typeQuestion?: CustomerTypeQuestion;
   /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
   part?: "type" | "deal" | "money";
   draft: Pick<
@@ -288,6 +374,7 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
         isInvalid={isInvalid}
         onRoomType={onRoomType}
         onPatch={onPatch}
+        typeQuestion={typeQuestion}
       />
     );
   }
@@ -581,10 +668,13 @@ export const CustomerFormLocationMoveInFields = memo(
     setFieldRef,
     onPreferredChange,
     onPatch,
+    onMoveInConfirm,
     part,
   }: {
     /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
     part?: "location" | "moveIn";
+    /** 신규 등록 전용 — 날짜 확정(선택 완료)·비입주 활성화 때 한 번 알린다 */
+    onMoveInConfirm?: () => void;
     preferredGus: string[];
     preferredDongs: string[];
     moveInFrom: string;
@@ -650,6 +740,7 @@ export const CustomerFormLocationMoveInFields = memo(
                               }
                             : {}),
                         });
+                        if (on) onMoveInConfirm?.();
                       }}
                     />
                     <span className="text-[14px] font-semibold text-gray-700">
@@ -704,6 +795,7 @@ export const CustomerFormLocationMoveInFields = memo(
                 value={moveInFrom}
                 onChange={(next) => {
                   onPatch({ moveInFrom: next, moveInTo: next });
+                  if (next) onMoveInConfirm?.();
                 }}
                 placeholder="단일 날짜 선택"
               />
@@ -722,6 +814,7 @@ export const CustomerFormLocationMoveInFields = memo(
                     moveInFrom: from,
                     moveInTo: single ? from : to,
                   });
+                  if (from) onMoveInConfirm?.();
                 }}
               />
             )}

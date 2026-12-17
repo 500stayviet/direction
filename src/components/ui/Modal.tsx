@@ -32,6 +32,36 @@ interface ModalProps {
   dismissOnDrag?: boolean;
   /** 일정 등록 단계의 기기 뒤로가기가 이 모달을 먼저 닫도록 한다. */
   scheduleBackDismiss?: boolean;
+  /**
+   * 하단 탭 바 위까지만 시트를 둔다(신규 대화 등록). 키보드가 열리면 키보드 위로 옮긴다.
+   * 여백 값은 자손이 `var(--modal-pad)`로 읽는다.
+   */
+  aboveTabBar?: boolean;
+}
+
+/** 키보드가 가린 높이(px). visualViewport가 확대되어 있으면 0 */
+function useKeyboardInset(enabled: boolean): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!enabled || !viewport) return;
+    const sync = () =>
+      setInset(
+        viewport.scale === 1
+          ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+          : 0
+      );
+    sync();
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    window.addEventListener("resize", sync);
+    return () => {
+      viewport.removeEventListener("resize", sync);
+      viewport.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
+    };
+  }, [enabled]);
+  return enabled ? inset : 0;
 }
 
 export function Modal({
@@ -51,7 +81,14 @@ export function Modal({
   descriptionClassName,
   dismissOnDrag=false,
   scheduleBackDismiss=false,
+  aboveTabBar=false,
 }: ModalProps) {
+  const keyboardInset = useKeyboardInset(aboveTabBar && open);
+  const modalPad = aboveTabBar
+    ? keyboardInset > 0
+      ? `${keyboardInset}px`
+      : "calc(60px + env(safe-area-inset-bottom))"
+    : undefined;
   const start=useRef<{pointer:number;x:number;y:number}|null>(null);
   const [dragY,setDragY]=useState(0);
   const [dragging,setDragging]=useState(false);
@@ -118,6 +155,11 @@ export function Modal({
         overlayClassName,
         centered ? "items-center" : "items-end",
       ].join(" ")}
+      style={
+        modalPad
+          ? ({ paddingBottom: "var(--modal-pad)", "--modal-pad": modalPad } as React.CSSProperties)
+          : undefined
+      }
     >
       <button
         type="button"
@@ -140,7 +182,9 @@ export function Modal({
             : {
                 ...(dragEnabled?{transform:`translateY(${dragY}px)`,transition:dragging?"none":"transform 150ms ease-out"}:{}),
                 paddingBottom: footer
-                  ? "calc(0.75rem + env(safe-area-inset-bottom))"
+                  ? aboveTabBar
+                    ? "0.75rem"
+                    : "calc(0.75rem + env(safe-area-inset-bottom))"
                   : "calc(1.25rem + env(safe-area-inset-bottom))",
               }
         }

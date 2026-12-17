@@ -516,3 +516,52 @@ test("고객 등록: 메시지·사진 반영 취소 후 반복 입력 시 새 �
     await purgeE2eUser(userId);
   }
 });
+
+test("REG-FLOW 3: 매물 유형 카드 안에서 방→화장실→평형이 열리고 하단 조작부가 고정된다", async ({ page }) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("typeflow");
+  let userId: string | undefined;
+  try {
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    await prepareAppPage(page);
+    await page.goto("/properties/new");
+    await page.getByRole("button", { name: "직접 입력" }).click();
+
+    const actions = page.getByTestId("registration-flow-actions");
+    await expect(actions).toBeVisible();
+    await page.getByRole("button", { name: "매매", exact: true }).click();
+    const typeCard = page.locator('[data-flow-step="type"]');
+    await expect(typeCard).toBeVisible();
+    await page.getByRole("button", { name: "아파트", exact: true }).click();
+
+    // 유형을 고른 직후에는 선택값과 방 수 질문만 보이고, 바깥 카드 번호는 그대로다.
+    const counter = typeCard.locator("span.absolute");
+    const counterText = await counter.textContent();
+    await expect(typeCard.locator("[data-flow-child]")).toHaveCount(1);
+    await expect(typeCard.getByText("화장실 수")).toHaveCount(0);
+
+    // 방 수는 기본값으로 확정되지 않아 선택지가 그대로 보이고 3개도 고를 수 있다.
+    await expect(typeCard.getByRole("button", { name: "3개", exact: true })).toBeVisible();
+    await typeCard.getByRole("button", { name: "3개", exact: true }).click();
+    await expect(typeCard.locator("[data-flow-child]")).toHaveCount(2);
+    await expect(typeCard.getByText("화장실 수")).toBeVisible();
+    await typeCard.getByRole("button", { name: "1개", exact: true }).click();
+    await expect(typeCard.locator("[data-flow-child]")).toHaveCount(3);
+    await expect(typeCard.getByText("평형")).toBeVisible();
+    await expect(counter).toHaveText(counterText ?? "");
+
+    // 하위 질문 사이 이동은 카드 안에서 먼저 일어난다: 이전 → 화장실 수가 현재 질문.
+    await page.getByRole("button", { name: "이전", exact: true }).click();
+    await expect(typeCard.locator('[data-flow-child][data-flow-current="true"]')).toHaveCount(1);
+
+    // 조작부는 탭 바 위의 같은 자리에 머문다.
+    const barBottom = async () => (await actions.boundingBox())?.y ?? 0;
+    const before = await barBottom();
+    await page.mouse.wheel(0, 400);
+    expect(Math.abs((await barBottom()) - before)).toBeLessThan(1);
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});

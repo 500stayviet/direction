@@ -30,6 +30,11 @@ export interface RegistrationStepDef {
    * true면 이동하지 않는다(매물 연락처의 두 번째 역할 칸).
    */
   onNext?: () => boolean;
+  /**
+   * 지정하면 이 질문은 부모 카드 안의 하위 질문이다. 단계 번호와 바깥 카드 수에 포함하지 않고,
+   * 이전·다음은 평면 순서대로 한 칸씩 이동한다(예: 유형 카드 안의 방 수 → 화장실 수 → 평형).
+   */
+  parentId?: string;
 }
 
 type Phase =
@@ -69,7 +74,7 @@ interface RegistrationStepperProps {
   cancelRequestNonce?: number;
   /** 부모가 특정 슬라이드로 되돌릴 때 nonce를 올린다 */
   /** fromReview: false 면 확인 화면으로 돌아가지 않고 순서대로 이어간다(기본 true) */
-  jumpTo?: { stepId: string; nonce: number; fromReview?: boolean } | null;
+  jumpTo?: { stepId: string; nonce: number; fromReview?: boolean; rowKey?: string } | null;
   /**
    * 단일 선택이 확정됐을 때 부모가 nonce를 올리면 현재 슬라이드가 해당 stepId일 때
    * `다음`과 같은 검증을 거쳐 진행한다. 금액·주소처럼 입력을 마쳐야 하는 단계는 요청하지 않는다.
@@ -126,6 +131,9 @@ export function RegistrationStepper({
   const phaseStepMissing =
     phaseStepId !== null && !steps.some((s) => s.id === phaseStepId);
   const stepIds = steps.map((s) => s.id);
+  /** 바깥 카드(하위 질문 제외)의 id. 단계 번호와 총 개수 계산에 쓴다. */
+  const cardIds = steps.filter((s) => !s.parentId).map((s) => s.id);
+  const cardIdOf = (id: string) => steps.find((s) => s.id === id)?.parentId ?? id;
 
   /** 한 페이지에 이미 열린 질문(순서는 steps 기준)과 지나간 질문. 열린 질문은 접지 않는다. */
   const [revealed, setRevealed] = useState<string[]>([]);
@@ -155,13 +163,20 @@ export function RegistrationStepper({
   useEffect(() => {
     const id = scrollToRef.current;
     if (!id || phase.kind !== "step" || phase.id !== id) return;
-    const raf = requestAnimationFrame(() => {
-      scrollToRef.current = null;
-      document
-        .querySelector<HTMLElement>(`[data-flow-step="${id}"]`)
-        ?.scrollIntoView({ block: fixedFlowActions ? "start" : "nearest", behavior: "smooth" });
+    // 달력 모달이 닫히고 대상이 렌더링된 뒤 이동하도록 두 프레임 기다린다.
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        scrollToRef.current = null;
+        document
+          .querySelector<HTMLElement>(`[data-flow-step="${id}"]`)
+          ?.scrollIntoView({ block: fixedFlowActions ? "start" : "nearest", behavior: "smooth" });
+      });
     });
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
   }, [fixedFlowActions, phase, revealed]);
 
   useEffect(() => {
@@ -170,7 +185,7 @@ export function RegistrationStepper({
     if (stepIds.includes(jumpTo.stepId)) {
       const fromReview = jumpTo.fromReview ?? true;
       if (fromReview) {
-        setPhase({ kind: "step", id: jumpTo.stepId, fromReview: true });
+        setPhase({ kind: "step", id: jumpTo.stepId, fromReview: true, rowKey: jumpTo.rowKey });
       } else {
         scrollToRef.current = jumpTo.stepId;
         openFlowAt(jumpTo.stepId);
@@ -398,7 +413,7 @@ export function RegistrationStepper({
     const idx = steps.findIndex((s) => s.id === phase.id);
     const step = steps[idx];
     if (!step) return null;
-    const counter = stepCounter(stepIds, phase.id);
+    const counter = stepCounter(cardIds, cardIdOf(phase.id));
     /** 확인 화면에서 한 행을 고칠 때: 기존처럼 검증이 막히면 안내하고 확인 화면으로 돌아간다. */
     const finishReviewEdit = () => {
       const message = validateStep(step.id, false, true);
@@ -446,7 +461,12 @@ export function RegistrationStepper({
     const isLast = idx + 1 >= steps.length;
 
     if (!phase.fromReview) {
-      const visible = steps.filter((s) => revealed.includes(s.id) || s.id === step.id);
+      const visibleIds = new Set(
+        steps
+          .filter((s) => revealed.includes(s.id) || s.id === step.id)
+          .flatMap((s) => (s.parentId ? [s.id, s.parentId] : [s.id]))
+      );
+      const visible = steps.filter((s) => visibleIds.has(s.id));
       const nextLabel = isLast ? "입력 내용 확인" : "다음";
       const skipButton = step.optional ? (
         <button
@@ -459,11 +479,15 @@ export function RegistrationStepper({
       ) : null;
       return (
         <div className={`space-y-3 ${fixedFlowActions ? "pb-28" : ""}`} data-testid="registration-flow">
-          {visible.map((s) => {
-            const current = s.id === step.id;
+          {visible.filter((s) => !s.parentId).map((s) => {
+            const children = visible.filter((c) => c.parentId === s.id);
+            const ownCurrent = s.id === step.id;
+            const current = ownCurrent || children.some((c) => c.id === step.id);
             const state = s.state ?? stepFlowState(rows, s.id);
             const showState = left.includes(s.id);
-            const sCounter = stepCounter(stepIds, s.id);
+            const sCounter = stepCounter(cardIds, s.id);
+            const inChild = (target: EventTarget | null) =>
+              target instanceof Element && target.closest("[data-flow-child]") !== null;
             return (
               <div
                 key={s.id}
@@ -471,11 +495,11 @@ export function RegistrationStepper({
                 data-flow-state={showState ? state : undefined}
                 data-flow-current={current ? "true" : undefined}
                 className={fixedFlowActions ? "scroll-mt-3" : undefined}
-                onPointerDownCapture={() => {
-                  if (!current) openFlowAt(s.id, step.id);
+                onPointerDownCapture={(e) => {
+                  if (!ownCurrent && !inChild(e.target)) openFlowAt(s.id, step.id);
                 }}
-                onFocusCapture={() => {
-                  if (!current) openFlowAt(s.id, step.id);
+                onFocusCapture={(e) => {
+                  if (!ownCurrent && !inChild(e.target)) openFlowAt(s.id, step.id);
                 }}
               >
                 <Card
@@ -512,6 +536,36 @@ export function RegistrationStepper({
                     ) : null}
                   </div>
                   <div>{s.render()}</div>
+                  {children.map((c) => {
+                    const childCurrent = c.id === step.id;
+                    const childState = c.state ?? stepFlowState(rows, c.id);
+                    const childMissing = left.includes(c.id) && childState === "required";
+                    return (
+                      <div
+                        key={c.id}
+                        data-flow-step={c.id}
+                        data-flow-child={s.id}
+                        data-flow-current={childCurrent ? "true" : undefined}
+                        className="scroll-mt-3"
+                        onPointerDownCapture={() => {
+                          if (!childCurrent) openFlowAt(c.id, step.id);
+                        }}
+                        onFocusCapture={() => {
+                          if (!childCurrent) openFlowAt(c.id, step.id);
+                        }}
+                      >
+                        {childMissing ? (
+                          <p
+                            className="mb-1 text-[12px] font-bold text-red-500"
+                            data-testid={`flow-state-${c.id}`}
+                          >
+                            입력 필요
+                          </p>
+                        ) : null}
+                        {c.render()}
+                      </div>
+                    );
+                  })}
                 </Card>
                 {current && !fixedFlowActions ? (
                   <div className="mt-3">

@@ -71,6 +71,10 @@ interface PropertyRegistrationFlowProps {
 
 type PropertyFlowStep = RegistrationStepSpec & { typeQuestion?: PropertyTypeQuestion };
 
+function isTypeChild(step: PropertyFlowStep): boolean {
+  return Boolean(step.typeQuestion && step.typeQuestion !== "roomType");
+}
+
 function propertyTypeQuestions(property: Property): PropertyFlowStep[] {
   const room = property.roomType;
   if (isLandType(room)) {
@@ -115,7 +119,7 @@ export function PropertyRegistrationFlow({
   const [focusField, setFocusField] = useState<PropertyFieldKey | undefined>();
   const [marks, setMarks] = useState<string[]>([]);
   const [reviewKeys, setReviewKeys] = useState<string[]>([]);
-  const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number } | null>(null);
+  const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number; rowKey?: string } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [advance, setAdvance] = useState<{ stepId: string; nonce: number } | null>(null);
   const [reviewRequest, setReviewRequest] = useState<{ nonce: number } | null>(null);
@@ -249,6 +253,9 @@ export function PropertyRegistrationFlow({
       : base;
   }, [steps, structuredAddress]);
   const flowStepFields = { ...stepFields, ...stepFieldsOf(flowSteps), address: stepFields.address };
+  /** 확인 화면 수정: 장 전체 키는 그대로 두고, 최종 등록에서 돌아온 하위 질문은 자기 키만 검사한다. */
+  const typeChildSteps = flowSteps.filter(isTypeChild);
+  const reviewStepFields = { ...stepFieldsOf(typeChildSteps), ...stepFields };
   noDepositRef.current = noDeposit;
   // 빈 목록의 명시적 `없음`만 확정 — 옵션을 고르면 자동으로 있음이 된다
   const optionsNone =
@@ -308,7 +315,7 @@ export function PropertyRegistrationFlow({
     if (stepId === "contact") return null;
     const first = firstMissingInStep(
       fromReview ? missing : flowMissing,
-      fromReview ? stepFields : flowStepFields,
+      fromReview ? reviewStepFields : flowStepFields,
       stepId
     );
     if (!first) return null;
@@ -328,14 +335,20 @@ export function PropertyRegistrationFlow({
     if (saving) return;
     const blocked = firstBlockedRow(rows);
     if (blocked) {
-      setValidationStep(blocked.stepId);
       const blockedKey = missing.find((k) => blocked.fieldKeys.includes(k));
+      // 유형 행이 막힌 경우 유형 자체가 있으면 실제로 비어 있는 하위 질문으로 돌려보낸다.
+      const childStep =
+        blocked.stepId === "type" && !missing.includes("roomType")
+          ? typeChildSteps.find((st) => st.fields.some((k) => missing.includes(k)))
+          : undefined;
+      const targetId = childStep?.id ?? blocked.stepId;
+      setValidationStep(targetId);
       setFocusField(
         blockedKey && blockedKey !== UNIT_ADDRESS_FIELD
           ? (blockedKey as PropertyFieldKey)
           : undefined
       );
-      setJumpTo((j) => ({ stepId: blocked.stepId, nonce: (j?.nonce ?? 0) + 1 }));
+      setJumpTo((j) => ({ stepId: targetId, nonce: (j?.nonce ?? 0) + 1, rowKey: blocked.key }));
       return;
     }
     onRegister();
@@ -363,18 +376,27 @@ export function PropertyRegistrationFlow({
     return false;
   };
 
+  const typeFamilyIds = flowSteps.filter((st) => st.typeQuestion).map((st) => st.id);
   const stepDefs = flowSteps.map((st) => ({
     id: st.id,
     title: st.title,
-    state: st.typeQuestion ? (validateStep(st.id, true) ? "required" as const : "done" as const) : undefined,
+    // 유형 카드 안의 방·화장실·평형 등은 같은 카드의 하위 질문으로 연다(카드 수·번호는 그대로).
+    parentId: isTypeChild(st) ? "type" : undefined,
+    state: st.typeQuestion
+      ? (st.typeQuestion === "roomType" ? typeFamilyIds : [st.id]).some((id) => validateStep(id, true))
+        ? "required" as const
+        : "done" as const
+      : undefined,
     optional: st.id === "contact" || st.id === "memo" || st.id === "buildingInfo",
     onNext: () => advanceWithinStep(st.id),
     render: (fromReview = false) => (
       <PropertyEditor
         slide={st.typeQuestion ? "type" : st.id as PropertySlide}
-        typeQuestion={fromReview ? undefined : st.typeQuestion}
-        onChoice={() =>
-          setAdvance((a) => ({ stepId: st.id, nonce: (a?.nonce ?? 0) + 1 }))
+        typeQuestion={fromReview && !isTypeChild(st) ? undefined : st.typeQuestion}
+        onChoice={
+          fromReview && isTypeChild(st)
+            ? undefined
+            : () => setAdvance((a) => ({ stepId: st.id, nonce: (a?.nonce ?? 0) + 1 }))
         }
         contactFlow={{ state: contactState, onChange: setContactState }}
         index={0}

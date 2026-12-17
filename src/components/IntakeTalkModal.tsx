@@ -1729,21 +1729,16 @@ export function IntakeTalkModal({
 
   // 새 질문이 열리거나 위치가 바뀌면 현재 질문과 조작부가 가려지지 않을 만큼만 스크롤한다.
   useEffect(() => {
-    if (!cardMode || !open || (!propertyCardMode && openedCards.length <= 1)) return;
+    if (!cardMode || !open) return;
+    // 고객·매물 공통: 활성 카드 또는 그 안의 활성 행을 본문 위쪽에 맞춘다(조작부는 하단 고정).
     const id = requestAnimationFrame(() => {
-      if (propertyCardMode) {
-        const card = propertyCardsRef.current?.querySelector('[data-active="true"]');
-        const row = card?.querySelector('[aria-current="step"]');
-        const target = row?.previousElementSibling ? row : card;
-        target?.scrollIntoView({ block: "start" });
-        return;
-      }
-      document
-        .querySelector<HTMLElement>('[data-testid="intake-talk-controls"]')
-        ?.scrollIntoView?.({ block: "nearest" });
+      const card = propertyCardsRef.current?.querySelector('[data-active="true"]');
+      const row = card?.querySelector('[aria-current="step"]');
+      const target = row?.previousElementSibling ? row : card;
+      target?.scrollIntoView?.({ block: "start" });
     });
     return () => cancelAnimationFrame(id);
-  }, [activeIndex, cardMode, guideKeys, open, openedCards.length, propertyCardMode, rolePick]);
+  }, [activeIndex, cardMode, guideKeys, open, openedCards.length, rolePick]);
 
   const allComplete = allGuideStepsComplete(kind, steps);
   const talkCards: TalkCardView[] | null = cardMode
@@ -2045,7 +2040,7 @@ export function IntakeTalkModal({
     cardMode ? cardNavButtonClass(disabled, highlighted) : navStepButtonClass(disabled, highlighted);
   const controls = (
         <div className="space-y-1.5">
-          {currentCardReady && !propertyCardMode ? (
+          {currentCardReady && !cardMode ? (
             <p
               className="min-h-[1.125rem] text-center text-[13px] font-semibold leading-snug text-[#2563eb]"
               role="status"
@@ -2232,14 +2227,16 @@ export function IntakeTalkModal({
         dense
         overlayClassName="z-50 max-sm:!px-0"
         descriptionClassName="text-[13px] leading-snug"
+        aboveTabBar={cardMode}
         className={[
-          "h-[100dvh] !max-h-[100dvh] !pt-3 max-sm:!rounded-none sm:h-auto sm:!max-h-[min(92dvh,800px)]",
-          // 12-a: 조작부를 카드 아래 본문에 두므로 길어지면 시트 전체를 한 페이지로 스크롤한다
-          cardMode && !propertyCardMode ? "app-scroll overflow-y-auto" : "",
+          // 신규 대화 등록(고객·매물 공통): 시트가 앱 탭 바 위에서 끝나고 본문만 스크롤한다
+          cardMode
+            ? "max-sm:h-[calc(100dvh-var(--modal-pad))] max-sm:!max-h-[calc(100dvh-var(--modal-pad))] !pt-3 max-sm:!rounded-none sm:h-auto sm:!max-h-[min(92dvh,800px)]"
+            : "h-[100dvh] !max-h-[100dvh] !pt-3 max-sm:!rounded-none sm:h-auto sm:!max-h-[min(92dvh,800px)]",
         ].join(" ")}
-        footer={propertyCardMode ? (
+        footer={cardMode ? (
           <div data-testid="intake-talk-controls">{controls}</div>
-        ) : cardMode ? undefined : controls}
+        ) : controls}
     >
       {waitForNext
         ? (() => {
@@ -2270,7 +2267,7 @@ export function IntakeTalkModal({
                     : cardMissingKeys.length > 0
                       ? "입력 필요"
                       : cardFilled
-                        ? propertyCardMode ? null : "완료"
+                        ? null
                         : "건너뜀";
                   const isContactCard = kind === "property" && card.id === "contact";
                   const contactSaved =
@@ -2304,9 +2301,7 @@ export function IntakeTalkModal({
                           "rounded-full px-2 py-0.5 text-[11px] font-bold",
                           cardState === "입력 필요"
                             ? "bg-orange-100 text-orange-600"
-                            : cardState === "완료"
-                              ? "bg-green-100 text-green-700"
-                              : "bg-gray-200 text-gray-500",
+                            : "bg-gray-200 text-gray-500",
                         ].join(" ")}
                         data-testid={`intake-talk-card-state-${card.id}`}
                       >
@@ -2486,11 +2481,6 @@ export function IntakeTalkModal({
                     >
                       입력 필요 · 항목을 눌러 이어서 입력하세요.
                     </p>
-                  ) : null}
-                  {isActiveCard && !propertyCardMode ? (
-                    <div className="mt-1" data-testid="intake-talk-controls">
-                      {controls}
-                    </div>
                   ) : null}
                 </div>
                   );
