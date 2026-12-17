@@ -41,6 +41,7 @@ interface PropertyUnitAddressFieldProps {
   validationActive?: boolean;
   /** 신규 등록의 동·호에서 문자와 숫자를 같은 키보드로 입력한다. */
   alwaysTextKeyboard?: boolean;
+  keepDongInPlace?: boolean;
 }
 
 /**
@@ -54,6 +55,7 @@ export function PropertyUnitAddressField({
   onChange,
   validationActive = false,
   alwaysTextKeyboard = false,
+  keepDongInPlace = false,
 }: PropertyUnitAddressFieldProps) {
   const current = unit ?? defaultUnitAddress();
   const [hoText, setHoText] = useState(current.ho);
@@ -196,7 +198,7 @@ export function PropertyUnitAddressField({
         )}
       </div>
 
-      {single ? (
+      {single && !keepDongInPlace ? (
         // 동 없음 — 동 입력은 숨기고(해제는 제목 줄 체크로) 호를 전폭으로 넓힌다
         <div className="space-y-3">
           <div className="space-y-1.5">{dongHeading}</div>
@@ -211,12 +213,14 @@ export function PropertyUnitAddressField({
               label=""
               aria-label="동"
               inputMode={kbMode}
-              value={current.dong}
+              value={single ? "동 없음" : current.dong}
+              readOnly={single}
+              tabIndex={single ? -1 : undefined}
               onChange={(e) =>
                 patch({ dongMode: "dong", dong: normalizeDongId(e.target.value) })
               }
               placeholder="예) 101 또는 A"
-              invalid={Boolean(dongError)}
+              invalid={!single && Boolean(dongError)}
             />
           </div>
           {hoBlock}

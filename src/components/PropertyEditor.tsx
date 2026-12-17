@@ -103,7 +103,7 @@ import {
   getMissingRequiredFields,
   type PropertyFieldKey,
 } from "@/lib/propertyValidation";
-import { RoomBathCountFields, RoomBathCountGrids } from "@/components/RoomBathCountFields";
+import { FixedRoomCount, RoomBathCountFields, RoomBathCountGrids } from "@/components/RoomBathCountFields";
 import {
   isPlaceholderAddress,
   parseJibunDetail,
@@ -444,6 +444,13 @@ export function PropertyEditor({
     (property.dealType === "매매" ||
       property.roomType === "토지" ||
       property.roomType === "건물");
+  const oneRoom = property.roomType === "원룸";
+  const fixedRoomCount = oneRoom ? 1 : isRoomCountFixed(property.roomType) ? 2 : undefined;
+  const countQuestion =
+    typeQuestion === "roomCount" || typeQuestion === "bathroomCount"
+      ? typeQuestion
+      : !typeQuestion && slide === "type" && oneRoom ? "bathroomCount" : undefined;
+  const showFixedCount = countQuestion === "bathroomCount" && fixedRoomCount !== undefined;
   const show = (group: PropertyGroup) => !slide || SLIDE_GROUP[slide] === group;
   const only = (id: PropertySlide) => !slide || slide === id;
   /** 신규 슬라이드 `조건` 장: 앞 질문을 마쳐야 아래에 다음 질문이 나타난다. */
@@ -607,6 +614,9 @@ export function PropertyEditor({
         patch.roomCount = defaults.roomCount;
         patch.bathroomCount = defaults.bathroomCount;
       }
+    } else if (typeQuestion === "roomType" && roomType === "원룸") {
+      patch.roomCount = 1;
+      patch.bathroomCount = property.roomType === roomType ? property.bathroomCount : undefined;
     } else {
       patch.roomCount = undefined;
       patch.bathroomCount = undefined;
@@ -1154,22 +1164,25 @@ export function PropertyEditor({
             ) : null}
           </div>
         ) : null}
-        {typeQuestion === "roomCount" || typeQuestion === "bathroomCount" ? (
-          <div ref={setFieldRef(typeQuestion)}>
-            {typeQuestion === "bathroomCount" && isRoomCountFixed(property.roomType) ? (
-              <p className="mb-2 text-[13px] font-semibold text-gray-600">방 수 2개</p>
-            ) : null}
+        {countQuestion ? (
+          <div
+            ref={setFieldRef(countQuestion)}
+            className={showFixedCount ? "grid grid-cols-2 items-start gap-2" : undefined}
+          >
+            {showFixedCount ? <FixedRoomCount count={fixedRoomCount} /> : null}
             <InlineChoice
-              label={typeQuestion === "roomCount" ? "방 수" : "화장실 수"}
-              value={property[typeQuestion] ? `${property[typeQuestion]}개` : undefined}
-              options={(typeQuestion === "roomCount" ? roomCountOptionsForType : bathroomCountOptionsForType)(
+              label={countQuestion === "roomCount" ? "방 수" : "화장실 수"}
+              value={property[countQuestion] ? `${property[countQuestion]}개` : undefined}
+              options={(countQuestion === "roomCount" ? roomCountOptionsForType : bathroomCountOptionsForType)(
                 property.roomType
               ).map((count) => `${count}개`)}
-              invalid={isInvalid(typeQuestion)}
+              invalid={isInvalid(countQuestion)}
+              columns={2}
               keepOnReselect
+              compactSelected
               onChange={(value) => {
-                update({ [typeQuestion]: parseInt(value, 10) });
-                onChoice?.("type");
+                update({ [countQuestion]: parseInt(value, 10) });
+                if (typeQuestion) onChoice?.("type");
               }}
             />
           </div>
@@ -1501,6 +1514,7 @@ export function PropertyEditor({
             buildingName={property.buildingName}
             roomNo={property.roomNo}
             alwaysTextKeyboard={slide === "address"}
+            keepDongInPlace={slide === "address"}
             validationActive={validationActive}
             onChange={(unit) => {
               const composed = composeUnitAddress(unit);

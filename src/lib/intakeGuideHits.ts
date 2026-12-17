@@ -156,7 +156,7 @@ export function intakeGuideHits(
     hits.dates = kind === "property" ? "공실" : "바로입주";
   } else {
     const move = intakeMoveInPeriod(parsed);
-    if (move) hits.dates = formatGuideMoveInRange(move.from, move.to);
+    if (move) hits.dates = formatGuideMoveInRange(move.from, move.to, kind === "customer");
   }
 
   const flagWord = (value: "유" | "무") =>

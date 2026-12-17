@@ -36,12 +36,23 @@ export interface RegistrationStepDef {
    * 이전·다음은 평면 순서대로 한 칸씩 이동한다(예: 유형 카드 안의 방 수 → 화장실 수 → 평형).
    */
   parentId?: string;
+  /** 확정한 두 선택값을 부모 카드 안에서 한 줄로 보여 준다. */
+  compactChoice?: boolean;
 }
 
 type Phase =
   | { kind: "method" }
   | { kind: "step"; id: string; fromReview: boolean; rowKey?: string }
   | { kind: "review"; scrollKey?: string };
+
+function placeBelowPageHeader(target: HTMLElement, viewportTop = 0) {
+  const header = target.closest("main")?.querySelector("header");
+  const headerHeight = header?.getBoundingClientRect().height ?? 0;
+  window.scrollBy({
+    top: target.getBoundingClientRect().top - viewportTop - headerHeight - 12,
+    behavior: "instant",
+  });
+}
 
 interface RegistrationStepperProps {
   steps: readonly RegistrationStepDef[];
@@ -141,6 +152,9 @@ export function RegistrationStepper({
   const [left, setLeft] = useState<string[]>([]);
   const prevStepIdsRef = useRef<string[]>(stepIds);
   const scrollToRef = useRef<string | null>(null);
+  const flowRef = useRef<HTMLDivElement>(null);
+  const [keyboardSpace, setKeyboardSpace] = useState(0);
+  const inDirectFlow = phase.kind === "step" && !phase.fromReview;
   const stepIdsSig = stepIds.join("|");
   useEffect(() => {
     const prev = prevStepIdsRef.current;
@@ -154,7 +168,8 @@ export function RegistrationStepper({
     if (added.length > 0) setLeft((l) => [...new Set([...l, ...added])]);
   }, [stepIdsSig]);
 
-  const openFlowAt = (id: string, markLeft?: string) => {
+  const openFlowAt = (id: string, markLeft?: string, scroll = false) => {
+    scrollToRef.current = scroll ? id : null;
     if (markLeft && markLeft !== id) setLeft((l) => (l.includes(markLeft) ? l : [...l, markLeft]));
     setRevealed((r) => (r.includes(id) ? r : syncRevealedSteps([...r, id], stepIds, stepIds)));
     setPhase({ kind: "step", id, fromReview: false });
@@ -168,10 +183,11 @@ export function RegistrationStepper({
     let raf2 = 0;
     const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
+        const question = flowRef.current?.querySelector<HTMLElement>(`[data-flow-step="${id}"]`);
         scrollToRef.current = null;
-        document
-          .querySelector<HTMLElement>(`[data-flow-step="${id}"]`)
-          ?.scrollIntoView({ block: fixedFlowActions ? "start" : "nearest", behavior: "smooth" });
+        if (!question) return;
+        if (fixedFlowActions) placeBelowPageHeader(question);
+        else question.scrollIntoView({ block: "nearest", behavior: "smooth" });
       });
     });
     return () => {
@@ -181,6 +197,40 @@ export function RegistrationStepper({
   }, [fixedFlowActions, phase, revealed]);
 
   useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!fixedFlowActions || !inDirectFlow || !viewport) return;
+    const syncKeyboardSpace = () => {
+      const inset = viewport.scale === 1 ? window.innerHeight - viewport.height : 0;
+      setKeyboardSpace(inset >= 100 ? inset : 0);
+    };
+    viewport.addEventListener("resize", syncKeyboardSpace);
+    syncKeyboardSpace();
+    return () => viewport.removeEventListener("resize", syncKeyboardSpace);
+  }, [fixedFlowActions, inDirectFlow]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!inDirectFlow || keyboardSpace === 0 || !viewport) return;
+    let frame = 0;
+    const alignInput = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const field = document.activeElement;
+        if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) ||
+          field.readOnly || !flowRef.current?.contains(field)) return;
+        if (field instanceof HTMLInputElement && !["text", "tel", "number", "search", "email", "url"].includes(field.type)) return;
+        placeBelowPageHeader(field, viewport.offsetTop);
+      });
+    };
+    document.addEventListener("focusin", alignInput);
+    alignInput();
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("focusin", alignInput);
+    };
+  }, [inDirectFlow, keyboardSpace]);
+
+  useEffect(() => {
     if (!jumpTo || jumpTo.nonce === lastJump.current) return;
     lastJump.current = jumpTo.nonce;
     if (stepIds.includes(jumpTo.stepId)) {
@@ -188,8 +238,7 @@ export function RegistrationStepper({
       if (fromReview) {
         setPhase({ kind: "step", id: jumpTo.stepId, fromReview: true, rowKey: jumpTo.rowKey });
       } else {
-        scrollToRef.current = jumpTo.stepId;
-        openFlowAt(jumpTo.stepId);
+        openFlowAt(jumpTo.stepId, undefined, true);
       }
     }
     // stepIds는 steps 정의에서 파생되며 jumpTo.nonce 변경 때만 반응한다.
@@ -288,7 +337,10 @@ export function RegistrationStepper({
       // 한 페이지 입력 중이면 확인 화면으로 보내지 않고 남아 있는 가장 가까운 열린 질문에 머문다.
       if (cur.kind === "step" && !cur.fromReview) {
         const fallback = [...revealed].reverse().find((id) => stepIds.includes(id)) ?? stepIds[0];
-        if (fallback) return { kind: "step", id: fallback, fromReview: false };
+        if (fallback) {
+          scrollToRef.current = fallback;
+          return { kind: "step", id: fallback, fromReview: false };
+        }
       }
       return {
         kind: "review",
@@ -460,8 +512,7 @@ export function RegistrationStepper({
       if (phase.fromReview) {
         setPhase({ kind: "review", scrollKey: phase.rowKey });
       } else if (idx > 0) {
-        scrollToRef.current = steps[idx - 1].id;
-        openFlowAt(steps[idx - 1].id, step.id);
+        openFlowAt(steps[idx - 1].id, step.id, true);
       }
     };
     const isLast = idx + 1 >= steps.length;
@@ -484,11 +535,17 @@ export function RegistrationStepper({
         </button>
       ) : null;
       return (
-        <div className={`space-y-3 ${fixedFlowActions ? "pb-28" : ""}`} data-testid="registration-flow">
+        <div
+          ref={flowRef}
+          className={`space-y-3 ${fixedFlowActions ? "pb-28" : ""}`}
+          style={fixedFlowActions && keyboardSpace > 0 ? { paddingBottom: `calc(7rem + ${keyboardSpace}px)` } : undefined}
+          data-testid="registration-flow"
+        >
           {visible.filter((s) => !s.parentId).map((s) => {
             const children = visible.filter((c) => c.parentId === s.id);
             const ownCurrent = s.id === step.id;
             const current = ownCurrent || children.some((c) => c.id === step.id);
+            const pairedChoices = children.filter((c) => c.compactChoice).length === 2;
             const state = s.state ?? stepFlowState(rows, s.id);
             const showState = left.includes(s.id);
             const sCounter = stepCounter(cardIds, s.id);
@@ -542,17 +599,19 @@ export function RegistrationStepper({
                     ) : null}
                   </div>
                   <div>{s.render()}</div>
+                  {children.length > 0 ? (
+                  <div className={pairedChoices ? "grid grid-cols-2 items-start gap-2" : "space-y-4"}>
                   {children.map((c) => {
                     const childCurrent = c.id === step.id;
                     const childState = c.state ?? stepFlowState(rows, c.id);
-                    const childMissing = left.includes(c.id) && childState === "required";
+                    const childMissing = !c.compactChoice && left.includes(c.id) && childState === "required";
                     return (
                       <div
                         key={c.id}
                         data-flow-step={c.id}
                         data-flow-child={s.id}
                         data-flow-current={childCurrent ? "true" : undefined}
-                        className="scroll-mt-3"
+                        className={pairedChoices && !c.compactChoice ? "col-span-full scroll-mt-3" : "scroll-mt-3"}
                         onPointerDownCapture={() => {
                           if (!childCurrent) openFlowAt(c.id, step.id);
                         }}
@@ -572,6 +631,8 @@ export function RegistrationStepper({
                       </div>
                     );
                   })}
+                  </div>
+                  ) : null}
                 </Card>
                 {current && !fixedFlowActions ? (
                   <div className="mt-3">

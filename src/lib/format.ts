@@ -536,16 +536,19 @@ export function getPropertyMoveInLabel(property: {
   );
 }
 
-/** 대화 가이드용 — 8/25~9/15 */
-export function formatGuideMoveInRange(from?: string, to?: string): string {
-  const compact = (iso: string) => {
-    const [, m, d] = iso.split("-").map(Number);
+/** 대화 가이드의 입주일. 고객의 희망일은 연도까지 표시한다. */
+export function formatGuideMoveInRange(from?: string, to?: string, includeYear = false): string {
+  const formatDate = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
     if (!m || !d) return iso;
-    return `${m}/${d}`;
+    return includeYear ? `${y}년 ${m}월 ${d}일` : `${m}/${d}`;
   };
   if (!from) return "";
-  if (to && to !== from) return `${compact(from)}~${compact(to)}`;
-  return compact(from);
+  if (to && to !== from) {
+    const separator = includeYear ? " ~ " : "~";
+    return `${formatDate(from)}${separator}${formatDate(to)}`;
+  }
+  return formatDate(from);
 }
 
 export function formatKoreanAmPmTime(time: string): string {

@@ -529,10 +529,10 @@ export function propertyReviewRows(
   const typeValue = [
     property.roomType,
     building ? property.buildingKind : "",
-    needsRoomBathCounts(property.roomType) && property.roomCount && property.roomCount > 0
+    (property.roomType === "원룸" || needsRoomBathCounts(property.roomType)) && property.roomCount && property.roomCount > 0
       ? `방 ${property.roomCount}`
       : "",
-    needsRoomBathCounts(property.roomType) && property.bathroomCount && property.bathroomCount > 0
+    (property.roomType === "원룸" || needsRoomBathCounts(property.roomType)) && property.bathroomCount && property.bathroomCount > 0
       ? `화장실 ${property.bathroomCount}`
       : "",
   ]

@@ -25,6 +25,7 @@ interface DateRangePickerProps {
   minDate?: string;
   /** true면 종료일 없이도 완료 가능 */
   optionalTo?: boolean;
+  singleWhenNoEnd?: boolean;
   invalid?: boolean;
   placeholder?: string;
 }
@@ -39,6 +40,7 @@ export function DateRangePicker({
   required,
   minDate = todayISO(),
   optionalTo = false,
+  singleWhenNoEnd = false,
   invalid,
   placeholder = "시작일 ~ 종료일 선택",
 }: DateRangePickerProps) {
@@ -114,11 +116,8 @@ export function DateRangePicker({
     setDraftTo(iso);
   };
 
-  const confirm = () => {
-    finish(draftFrom, draftTo);
-  };
-
-  const canConfirm = canConfirmDateRange(draftFrom, draftTo, optionalTo);
+  const confirmTo = singleWhenNoEnd && !draftTo ? draftFrom : draftTo;
+  const canConfirm = canConfirmDateRange(draftFrom, confirmTo, optionalTo);
 
   const selected = step === "from" ? draftFrom : draftTo;
 
@@ -182,7 +181,9 @@ export function DateRangePicker({
             ? optionalTo
               ? "시작일을 고른 뒤, 종료일은 필요할 때만 선택하세요"
               : "1) 시작일을 고르세요. 이어서 종료일을 고르면 기간이 됩니다"
-            : optionalTo
+            : singleWhenNoEnd
+              ? "하루만 선택했다면 선택 완료를 누르세요. 기간은 종료일을 더 선택해 주세요."
+              : optionalTo
               ? `시작일 ${draftFrom ? formatDisplayDate(draftFrom) : ""} · 종료일은 선택 사항`
               : `시작일 ${draftFrom ? formatDisplayDate(draftFrom) : ""} · 2) 종료일을 고르세요 (시작일과 같은 날을 누르면 단일 날짜)`
         }
@@ -330,7 +331,7 @@ export function DateRangePicker({
               시작일만으로 완료
             </Button>
           )}
-          {!optionalTo && step === "to" && draftFrom && !draftTo && (
+          {!singleWhenNoEnd && !optionalTo && step === "to" && draftFrom && !draftTo && (
             <p className="text-center text-xs text-gray-500">
               종료일을 선택하면 완료할 수 있어요
             </p>
@@ -345,7 +346,7 @@ export function DateRangePicker({
             >
               {step === "to" ? "이전" : "취소"}
             </Button>
-            <Button onClick={confirm} disabled={!canConfirm}>
+            <Button onClick={() => finish(draftFrom, confirmTo)} disabled={!canConfirm}>
               선택 완료
             </Button>
           </div>

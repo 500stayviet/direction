@@ -233,16 +233,12 @@ export function CustomerRegistrationFlow({
     return list;
   }, [draft.roomType]);
   const flowSteps = useMemo(
-    () => steps.flatMap<RegistrationStepSpec>((st) => {
-      if (st.id === "type") return [st, ...typeChildren];
-      if (st.id === "contact") return [st, { id: "phone", title: "전화번호를 알려주세요", fields: ["phone"] }];
-      return [st];
-    }),
+    () => steps.flatMap<RegistrationStepSpec>((st) => st.id === "type" ? [st, ...typeChildren] : [st]),
     [steps, typeChildren]
   );
   /** 오류 표시용: 하위 질문의 키도 해당 질문 id로 찾을 수 있게 한다(확인 화면의 전체 유형 수정 포함). */
   const invalidFields = useMemo(
-    () => ({ ...stepFields, ...stepFieldsOf(typeChildren), type: stepFields.type, phone: ["phone"] }),
+    () => ({ ...stepFields, ...stepFieldsOf(typeChildren) }),
     [stepFields, typeChildren]
   );
   /** 한 페이지 진행용: 유형 카드는 유형(·건물 종류)만으로 완성으로 보고 하위 질문은 따로 검사한다. */
@@ -250,7 +246,6 @@ export function CustomerRegistrationFlow({
     () => ({
       ...invalidFields,
       type: (stepFields.type ?? []).filter((k) => k === "roomType" || k === "buildingKind"),
-      contact: [],
     }),
     [invalidFields, stepFields]
   );
@@ -344,7 +339,7 @@ export function CustomerRegistrationFlow({
         blocked.stepId === "type" && !typeOwn.some((k) => missing.includes(k))
           ? typeChildren.find((c) => c.fields.some((k) => missing.includes(k)))
           : undefined;
-      const targetId = blocked.stepId === "contact" ? "phone" : (childTarget?.id ?? blocked.stepId);
+      const targetId = childTarget?.id ?? blocked.stepId;
       setValidationStep(targetId);
       setJumpTo((j) => ({ stepId: targetId, nonce: (j?.nonce ?? 0) + 1, rowKey: blocked.key }));
       return;
@@ -382,10 +377,8 @@ export function CustomerRegistrationFlow({
           />
         );
       case "contact":
-      case "phone":
         return (
           <CustomerFormIdentityFields
-            part={id === "phone" ? "phone" : fromReview ? undefined : "name"}
             name={draft.name}
             phone={draft.phone}
             phoneNonce={phoneNonce}
@@ -432,6 +425,7 @@ export function CustomerRegistrationFlow({
             locationInvalid={isInvalid("preferredLocation")}
             moveInInvalid={isInvalid("moveIn")}
             onMoveInConfirm={() => requestAdvance("moveIn")}
+            onLocationConfirm={fromReview ? undefined : () => requestAdvance("location")}
             onPreferredChange={patch}
             {...common}
           />
@@ -468,8 +462,9 @@ export function CustomerRegistrationFlow({
     const child = typeChildren.some((c) => c.id === st.id);
     return {
       id: st.id,
-      title: st.id === "contact" ? "고객명 또는 명칭을 알려주세요" : st.title,
-      parentId: child ? "type" : st.id === "phone" ? "contact" : undefined,
+      title: st.title,
+      parentId: child ? "type" : undefined,
+      compactChoice: st.id === "roomCount" || st.id === "bathroomCount",
       state:
         st.id === "type" || child
           ? ((st.id === "type" ? typeFamilyIds : [st.id]).some((id) => validateStep(id, true))
@@ -477,7 +472,7 @@ export function CustomerRegistrationFlow({
               : ("done" as const))
           : undefined,
       optional: st.id === "memo",
-      requireComplete: st.id === "phone",
+      requireComplete: st.id === "contact",
       render: (fromReview = false) => renderStep(st.id, fromReview),
     };
   });
@@ -499,7 +494,7 @@ export function CustomerRegistrationFlow({
         onDismissModals={() => setCancelOpen(false)}
         onStepConfirmed={(stepId) => {
           // 유형 카드의 하위 질문은 확인 행 기준으로 유형 장에 속한다.
-          const reviewStepId = stepId === "phone" ? "contact" : typeChildren.some((c) => c.id === stepId) ? "type" : stepId;
+          const reviewStepId = typeChildren.some((c) => c.id === stepId) ? "type" : stepId;
           setMarks((prev) => confirmReselect(prev, defs, reviewStepId));
           setReviewKeys((prev) => confirmReselect(prev, defs, reviewStepId));
         }}

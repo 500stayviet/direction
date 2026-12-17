@@ -84,8 +84,8 @@ function propertyTypeQuestions(property: Property): PropertyFlowStep[] {
     return [{ id: "buildingKind", typeQuestion: "buildingKind", title: "건물 종류는요?", fields: ["buildingKind"] }];
   }
   const questions: PropertyFlowStep[] = [];
-  if (needsRoomBathCounts(room)) {
-    if (!isRoomCountFixed(room)) {
+  if (room === "원룸" || needsRoomBathCounts(room)) {
+    if (room !== "원룸" && !isRoomCountFixed(room)) {
       questions.push({ id: "roomCount", typeQuestion: "roomCount", title: "방은 몇 개인가요?", fields: ["roomCount"] });
     }
     questions.push({
@@ -380,6 +380,7 @@ export function PropertyRegistrationFlow({
     title: st.title,
     // 유형 카드 안의 방·화장실·평형 등은 같은 카드의 하위 질문으로 연다(카드 수·번호는 그대로).
     parentId: isTypeChild(st) ? "type" : undefined,
+    compactChoice: st.id === "roomCount" || st.id === "bathroomCount",
     state: st.typeQuestion
       ? (st.typeQuestion === "roomType" ? typeFamilyIds : [st.id]).some((id) => validateStep(id, true))
         ? "required" as const

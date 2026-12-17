@@ -24,6 +24,7 @@ export function PreferredLocationPicker({
   preferredGus,
   preferredDongs,
   onChange,
+  onConfirm,
   invalid,
 }: {
   preferredGus: string[];
@@ -32,6 +33,7 @@ export function PreferredLocationPicker({
     preferredGus: string[];
     preferredDongs: string[];
   }) => void;
+  onConfirm?: () => void;
   invalid?: boolean;
 }) {
   const [guOpen, setGuOpen] = useState(false);
@@ -123,6 +125,7 @@ export function PreferredLocationPicker({
     setDongOpen(false);
     setBoxGu("");
     setEditingGu("");
+    onConfirm?.();
   };
 
   const removeGu = (gu: string) => {

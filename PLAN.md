@@ -3328,6 +3328,25 @@ REG-FLOW 2 중간 검수 보완. 매물 연락처에서 첫 역할을 확정하�
 
 검수 결과는 [등록 연락처 작업 보고서](docs/WORK_REPORTS/2026-12-17-registration-contact-followup.md)에 기록한다.
 
+### REG-FLOW 6 — 직접 입력의 질문 위치와 매물 유형·동 표시
+
+- `src/components/RegistrationStepper.tsx`: 고객이 거래를 바꿨을 때 활성 카드와 스크롤 대상을 일치시킨다. 매매와 임대 간 전환으로 비운 희망금액은 다음 금액 질문에서 입력한다. 고객·매물 직접 입력에서 키보드가 열리면 초점이 있는 텍스트 입력을 화면 위쪽으로 이동시키고 하단 조작부와 겹치지 않게 한다.
+- `src/components/PropertyRegistrationFlow.tsx`, `src/components/PropertyEditor.tsx`, `src/components/InlineChoice.tsx`: 매물 유형 카드에서 방 수 → 화장실 수 → 평형 순으로 열고 확정한 방과 화장실은 평·㎡처럼 나란한 버튼으로 표시한다. 고정 방 수는 표시하고 필요한 화장실 수부터 선택한다. 원룸에는 방 1개 표기와 화장실 수 선택을 제공한다.
+- `src/components/PropertyUnitAddressField.tsx`: 신규 직접 입력의 ‘동 없음’은 기존 동 칸에 표시하고 동·호 배치와 현재 화면 위치를 유지한다. 저장 데이터는 기존 단일 건물 값으로 기록한다.
+- `src/lib/registrationReview.ts`, `src/lib/registrationFlow.test.ts`: 직접 입력한 원룸의 방·화장실 수를 확인 화면에 표시한다. 두 값이 없는 기존 원룸 데이터도 유효하게 읽는다.
+- 320px·390px Chromium에서 매매→월세 전환 후 강조·스크롤, 키보드 높이 모의 재현, 원룸·아파트의 선택 순서와 표시, ‘동 없음’ 선택·해제 시 위치를 검증한다. 상세 편집과 대화 입력은 같은 검증 기준에서 기존 로직을 사용한다.
+
+검수에서 활성 질문과 키보드가 열린 입력칸을 고정 제목 아래에 표시하고, ‘동 없음’ 선택 전후 동·호 행 위치가 같은 것을 확인했다. 등록·주소 관련 단위 테스트 175건과 Next.js 프로덕션 빌드를 통과했다.
+
+### REG-FLOW 7 — 고객 선택 확정과 고객·매물 개수 배치
+
+- `src/components/CustomerRegistrationFlow.tsx`, `src/components/CustomerFormFields.tsx`, `src/components/PreferredLocationPicker.tsx`, `src/components/DateRangePicker.tsx`, `src/components/CustomerOptionsField.tsx`: 선호지역 모달의 선택 완료와 달력 날짜 확정 뒤 자동으로 진행한다. 시작일 하나만 고르고 완료하면 단일일로 저장한다. 희망 옵션은 필요·무관부터 고르며, 필요 시 구체 옵션을 선택해 완료하고 연락처의 이름·번호를 함께 연다.
+- `src/components/RegistrationStepper.tsx`, `src/components/RoomBathCountFields.tsx`, `src/components/PropertyEditor.tsx`: 유형 카드의 방→화장실 순서는 유지하고 두 항목이 열리면 같은 행에 놓는다. 고정 방 수와 확정 선택값은 기존 입력 요약과 같은 상자 형식으로 표시한다. 확정하지 않은 질문과 눌러서 다시 여는 질문에는 보기만 보여 준다.
+- `src/components/IntakeTalkModal.tsx`, `src/lib/intakeSteps.ts`, `src/lib/intakeGuideHits.ts`, `src/lib/format.ts`: 고객 대화의 조건에서 음성 응답과 필요·무관 버튼을 함께 받는다. 예시를 항목별로 안내하고 선택값은 기존 파서와 등록 형식으로 확정한다. 입주 희망 날짜는 연·월·일 전체를 표시한다. 연도 생략 시 기존 미래 날짜 해석을 사용한다.
+- 320px·390px에서 지역 확정과 삭제, 단일 날짜와 기간, 필요한 옵션과 무관, 연락처 동시 노출, 방·화장실의 좌우 배치, 대화에서 음성·버튼을 섞은 진행 및 연도 전환을 점검한다. 최종 필수 전화번호와 기존 상세 편집의 달력 제약을 유지한다.
+
+320px·390px Chromium에서 등록 흐름과 조건 선택을 모의 음성으로 검수했다. 관련 단위 테스트 345건, 수정 파일 lint, Next.js 프로덕션 빌드를 통과했다.
+
 # APP-FRESH — 자동 최신 버전 적용과 확인한 매칭의 재표시 방지
 
 앱·웹 첫 진입과 복귀에 서버 버전을 확인한다. 구버전이면 현재 URL에서 최신 문서로 자동 전환한다. 매칭은 기기와 무관하게 같은 계정의 서버 확인 기록을 기준으로 표시한다.

@@ -415,7 +415,7 @@ describe("intakeSteps", () => {
     const elevatorOnly = parseIntakeStepChain("엘베 필요", index, "customer", previouslyEntered);
     assert.equal(elevatorOnly.commits[0]?.key, "elevator");
     assert.equal(elevatorOnly.commits[0]?.display, "엘리베이터 필요");
-    assert.equal(talkGuideSteps("customer").find(l=>l.key === "elevator")?.example, "엘리베이터 필요");
+    assert.equal(talkGuideSteps("customer").find((l) => l.key === "elevator")?.example, "엘리베이터 필요 또는 불필요");
   });
 
   it("미답 우선: 이미 답한 엘리베이터 대신 주차를 먼저, 매매 주거 매물은 옵션을 먼저 묻는다", () => {
@@ -2094,6 +2094,28 @@ describe("음성 옵션 질문(8-21-1)", () => {
     for (const unknown of ["옵션 있음", "있어요", "남향 저층", "주차 불가"]) {
       assert.equal(parseIntakeStep(unknown, "options", "property").ok, false, unknown);
     }
+  });
+
+  it("고객 조건은 필요와 무관을 받고 희망 옵션도 무관으로 답할 수 있다", () => {
+    for (const [key, label] of [
+      ["loan", "대출"], ["insurance", "보증보험"], ["parking", "주차"], ["elevator", "엘리베이터"],
+    ] as const) {
+      assert.equal(parseIntakeStep(`${label} 필요`, key, "customer").partial[key], "유");
+      assert.equal(parseIntakeStep(`${label} 무관`, key, "customer").partial[key], "무");
+      assert.equal(parseIntakeStep(`${label} 불필요`, key, "customer").partial[key], "무");
+    }
+    const noOptions = parseIntakeStep("옵션 무관", "options", "customer");
+    assert.equal(noOptions.partial.optionsNone, true);
+    assert.equal(noOptions.display, "옵션 무관");
+  });
+
+  it("12월에 말한 2월 입주 희망일에 이듬해 연도까지 표시한다", () => {
+    const today = new Date(2026, 11, 17);
+    const single = parseIntakeStep("2월 3일", "dates", "customer", undefined, today);
+    assert.equal(single.partial.moveInFrom, "2027-02-03");
+    assert.equal(single.display, "2027년 2월 3일");
+    const range = parseIntakeStep("12월 28일부터 1월 2일까지", "dates", "customer", undefined, today);
+    assert.equal(range.display, "2026년 12월 28일 ~ 2027년 1월 2일");
   });
 
   it("바로 뒤에서 부정한 옵션은 제외하고 나머지는 인식한다", () => {

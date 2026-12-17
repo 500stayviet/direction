@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { CustomerOptionsField } from "@/components/CustomerOptionsField";
+import { CUSTOMER_NEED_TOGGLE } from "@/lib/format";
 import type { DealType } from "@/lib/types";
 import type { IntakeKind, IntakeParseResult } from "@/lib/intakeParse";
 import { talkRoomBathExplicitInput } from "@/lib/intakeParse";
@@ -33,6 +35,7 @@ import {
   looksLikeTalkBathroomContinuation,
   formatTalkRoomBathLivePreview,
   parseIntakeStepChain,
+  parseIntakeStep,
   splitIntakeStepCancel,
   stepPartialsFromRecords,
   talkDasiIsHyphen,
@@ -797,7 +800,7 @@ export function IntakeTalkModal({
       committedKeys?: IntakeStepKey[],
       lastText?: string
     ) => {
-      // 신규 등록: 인식 후에도 현재 카드에 머문다. 이동은 `다음`으로만 한다.
+      // 등록 카드는 확정한 행을 기준으로 아래에서 다음 질문을 결정한다.
       const nextIndex = waitForNext ? fromIndex : requestedIndex;
       stepsRef.current = nextSteps;
       setSteps(nextSteps);
@@ -1902,6 +1905,17 @@ export function IntakeTalkModal({
     commitNotesRef.current();
   };
 
+  const chooseCustomerCondition = (key: IntakeStepKey, speech: string) => {
+    if (currentKey !== key) return;
+    const parsed = parseIntakeStep(speech, key, "customer");
+    if (!parsed.ok) return;
+    settleTake();
+    applySteps(
+      { ...stepsRef.current, [key]: { partial: parsed.partial, display: parsed.display } },
+      activeIndex, activeIndex, [key], speech
+    );
+  };
+
   const goPrevious = () => {
     clearFieldHoldTimer();
     if (waitForNext) settleTake();
@@ -2428,7 +2442,7 @@ export function IntakeTalkModal({
                       if (contactNeedsRole || (contactRoleOnly && k !== rolePick)) return null;
                       const row = steps[k];
                       if (
-                        (propertyCardMode || card.id === "conditions" || card.id === "contact") && k !== currentKey &&
+                        (propertyCardMode || card.id === "conditions") && k !== currentKey &&
                         !row?.display && !openedPropertyRows.includes(k)
                       ) return null;
                       const isFlags = k === "flags";
@@ -2473,14 +2487,18 @@ export function IntakeTalkModal({
                             ? roomBathLivePreview
                             : composedLive.trim()
                         : "";
-                      const shown = live || saved;
+                      const shown = k === "dates" && saved ? saved : live || saved;
+                      const showCustomerOptions = kind === "customer" && isActive && k === "options";
+                      const showNeedChoices = kind === "customer" && isActive &&
+                        (k === "loan" || k === "insurance" || k === "parking" || k === "elevator");
                       const missingFlags = isFlags && saved
                         ? missingTalkFlagLabels(row?.partial, cardDeal, cardRoom, kind, cardInsDeposit)
                         : [];
                       const isPhoneRow =
                         kind === "property" && (k === "tenantPhone" || k === "landlordPhone");
                       const canSelect =
-                        speechSupported && (!isActive || Boolean(saved) || isPhoneRow);
+                        speechSupported && !showNeedChoices && !showCustomerOptions &&
+                        (!isActive || Boolean(saved) || isPhoneRow);
                       const selectRow = () => {
                         if (!canSelect) return;
                         const gi = guide.findIndex((l) => l.key === k);
@@ -2515,6 +2533,14 @@ export function IntakeTalkModal({
                             isActive ? "bg-white ring-1 ring-blue-200" : "",
                           ].join(" ")}
                         >
+                          {showCustomerOptions ? (
+                            <CustomerOptionsField
+                              options={row?.partial?.options ?? []}
+                              guided
+                              notNeeded={row?.partial?.optionsNone}
+                              onConfirm={(options) => chooseCustomerCondition(k, options.length ? options.join(" ") : "옵션 무관")}
+                            />
+                          ) : (
                           <p className="text-[13px] font-bold text-gray-700">
                             {isFlags ? flagsCopy.name : line.name}
                             {(isFlags ? flagsCopy.nameHint : line.nameHint) ? (
@@ -2523,6 +2549,21 @@ export function IntakeTalkModal({
                               </span>
                             ) : null}
                           </p>
+                          )}
+                          {showNeedChoices ? (
+                            <div className="my-1 grid grid-cols-2 gap-2">
+                              {CUSTOMER_NEED_TOGGLE.map((answer) => (
+                                <button
+                                  key={answer}
+                                  type="button"
+                                  className="min-h-11 rounded-xl border border-gray-200 bg-white px-2 text-[14px] font-semibold text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                  onClick={() => chooseCustomerCondition(k, `${line.name} ${answer}`)}
+                                >
+                                  {answer}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
                           <p
                             className={[
                               "mt-0.5 whitespace-pre-wrap break-words text-[16px] font-semibold leading-snug",

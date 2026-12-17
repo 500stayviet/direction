@@ -405,6 +405,14 @@ describe("매물 단계 생략", () => {
     assert.deepEqual(stepFieldsOf(propertySteps(p)).moveIn, ["moveIn"]);
   });
 
+  it("원룸의 입력된 방·화장실 수는 확인에 표시하고 과거 공란은 허용한다", () => {
+    const base = pOf("원룸", "전세");
+    const room = { ...base, roomCount: 1, bathroomCount: 2 };
+    assert.equal(propertyReviewRows(room).find((row) => row.key === "roomType")?.value, "원룸 · 방 1 · 화장실 2");
+    assert.equal(propertyReviewRows(base).find((row) => row.key === "roomType")?.value, "원룸");
+    assert.ok(!propertyMissingFields(base).includes("bathroomCount"));
+  });
+
   it("토지는 입주일·조건 장을 생략한다", () => {
     assert.deepEqual(ids(propertySteps(pOf("토지", "매매"))), [
       "type", "money", "address", "contact", "memo",
@@ -1567,10 +1575,12 @@ describe("등록 미선택 흰색 최종 마무리(8-21-2 최종)", () => {
 describe("임대희망일 단일/기간 구분(8-21-3)", () => {
   const read = async (p: string) => (await import("node:fs")).readFileSync(p, "utf8");
 
-  it("기간 피커는 종료일 없이 완료하지 않고 시작·종료 상태를 구분해 안내한다", async () => {
+  it("기간 피커는 단일 확정을 허용한 호출부에서만 시작일 한 개를 확정한다", async () => {
     const src = await read("src/components/DateRangePicker.tsx");
     assert.match(src, /canConfirmDateRange\(nextFrom, nextTo, optionalTo\)/);
-    assert.match(src, /canConfirmDateRange\(draftFrom, draftTo, optionalTo\)/);
+    assert.match(src, /singleWhenNoEnd = false/);
+    assert.match(src, /confirmTo = singleWhenNoEnd && !draftTo \? draftFrom : draftTo/);
+    assert.match(src, /canConfirmDateRange\(draftFrom, confirmTo, optionalTo\)/);
     assert.doesNotMatch(src, /nextTo \|\| nextFrom/);
     assert.match(src, /기간 · 시작일 선택/);
     assert.match(src, /기간 · 종료일 선택/);
@@ -1584,6 +1594,8 @@ describe("임대희망일 단일/기간 구분(8-21-3)", () => {
     assert.match(editor, /placeholder="단일 날짜 선택"/);
     assert.match(editor, /placeholder="기간 선택 \(시작일 ~ 종료일\)"/);
     assert.match(fields, /placeholder="기간 선택 \(시작일 ~ 종료일\)"/);
+    assert.match(fields, /singleWhenNoEnd=\{part === "moveIn"\}/);
+    assert.doesNotMatch(editor, /singleWhenNoEnd/);
     assert.match(editor, /moveInNegotiable: true,\s+moveInVacant: false/);
   });
 });

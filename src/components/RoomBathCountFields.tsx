@@ -14,6 +14,17 @@ import {
   controlStatusClass, idleChoiceClass,
 } from "@/lib/uiInvalid";
 
+export function FixedRoomCount({ count }: { count: number }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-[13px] font-semibold text-gray-600">방 수</p>
+      <p className={`flex min-h-11 items-center justify-center rounded-xl px-2 text-[14px] font-bold ${controlStatusClass({ filled: true })}`}>
+        방 {count}개
+      </p>
+    </div>
+  );
+}
+
 type Props = {
   roomType?: string | null;
   roomCount?: number;

@@ -136,6 +136,7 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await expect(primary).toHaveText("정지");
     await emitTalkStep(page, "1월 5일부터 1월 10일까지");
     await expect(card("conditions")).toBeVisible();
+    await expect(row("dates")).toContainText(/\d{4}년 1월 5일 ~ \d{4}년 1월 10일/);
 
     // 조건은 한 항목을 확정할 때마다 다음 질문이 열린다.
     await expect(row("parking")).toHaveCount(0);
@@ -144,8 +145,12 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await expect(primary).toHaveText("정지");
     await expect(row("loan")).toContainText("대출 필요");
     await expect(row("insurance")).toHaveAttribute("aria-current", "step");
-    await emitTalkStep(page, "보증보험 불필요");
+    await expect(row("insurance")).toContainText("보증보험 필요 또는 불필요");
+    await row("insurance").getByRole("button", { name: "무관", exact: true }).click();
+    await expect(row("insurance")).toContainText("보증보험 무관");
     await expect(row("parking")).toHaveAttribute("aria-current", "step");
+    await expect(primary).toHaveText("말하기");
+    await primary.click();
     await emitTalkStep(page, "주차 필요");
     await expect(row("elevator")).toHaveAttribute("aria-current", "step");
     await emitTalkStep(page, "엘리베이터 필요");
@@ -153,10 +158,10 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     await emitTalkStep(page, "에어컨 세탁기");
     await expect(row("options")).toContainText("에어컨");
 
-    // 이름을 먼저 받고 미완성 전화번호로는 진행하지 않는다.
+    // 이름과 번호를 함께 열고 이름부터 듣는다.
     await expect(card("contact")).toHaveAttribute("data-active", "true");
     await expect(row("name")).toHaveAttribute("aria-current", "step");
-    await expect(row("phone")).toHaveCount(0);
+    await expect(row("phone")).toBeVisible();
     await emitTalkStep(page, "홍길동");
     await expect(row("name")).toContainText("홍길동");
     await expect(row("phone")).toHaveAttribute("aria-current", "step");

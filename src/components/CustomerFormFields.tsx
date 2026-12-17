@@ -9,7 +9,6 @@ import {
   isRoomCountFixed,
   isUnitRoomType,
   needsRoomBathCounts,
-  PROPERTY_OPTIONS,
   normalizeBuildingKind,
   roomCountOptionsForType,
   roomTypesForDeal,
@@ -34,7 +33,7 @@ import { ManAmountInput } from "@/components/ManAmountInput";
 import { SiteShareFormField } from "@/components/SiteShareUi";
 import { TeamShareFormField } from "@/components/TeamShareFormField";
 import { DealTypeToggle } from "@/components/DealTypeToggle";
-import { RoomBathCountFields, RoomBathCountGrids } from "@/components/RoomBathCountFields";
+import { FixedRoomCount, RoomBathCountFields, RoomBathCountGrids } from "@/components/RoomBathCountFields";
 import { CircleCheck } from "@/components/ui/CircleCheck";
 import { ModalChoice } from "@/components/ModalChoice";
 import { OptionToggle } from "@/components/OptionToggle";
@@ -47,6 +46,7 @@ import { visibleConditions } from "@/lib/registrationFlow";
 import { customerConditions } from "@/lib/registrationReview";
 import { LandAreaDualFields } from "@/components/LandAreaDualFields";
 import { PreferredLocationPicker } from "@/components/PreferredLocationPicker";
+import { CustomerOptionsField } from "@/components/CustomerOptionsField";
 import { requiredStarClass, invalidHintClass, invalidLabelClass, controlStatusClass } from "@/lib/uiInvalid";
 
 type FieldRef = (key: CustomerFieldKey) => (node: HTMLDivElement | null) => void;
@@ -144,11 +144,10 @@ function CustomerTypeInline({
   if (typeQuestion === "roomCount" || typeQuestion === "bathroomCount") {
     const isRoom = typeQuestion === "roomCount";
     const value = isRoom ? draft.roomCount : draft.bathroomCount;
+    const fixed = !isRoom && isRoomCountFixed(roomType);
     return (
-      <div>
-        {!isRoom && isRoomCountFixed(roomType) ? (
-          <p className="mb-2 text-[13px] font-semibold text-gray-600">방 수 2개</p>
-        ) : null}
+      <div className={fixed ? "grid grid-cols-2 items-start gap-2" : undefined}>
+        {fixed ? <FixedRoomCount count={2} /> : null}
         <InlineChoice
           label={isRoom ? "방 수" : "화장실 수"}
           value={value ? `${value}개` : undefined}
@@ -156,7 +155,9 @@ function CustomerTypeInline({
             (count) => `${count}개`
           )}
           invalid={isInvalid(typeQuestion)}
+          columns={2}
           keepOnReselect
+          compactSelected
           onChange={(next) =>
             onPatch(
               isRoom
@@ -671,12 +672,14 @@ export const CustomerFormLocationMoveInFields = memo(
     onPreferredChange,
     onPatch,
     onMoveInConfirm,
+    onLocationConfirm,
     part,
   }: {
     /** 지정하면 해당 입력만 렌더링 (등록 슬라이드용) */
     part?: "location" | "moveIn";
     /** 신규 등록 전용 — 날짜 확정(선택 완료)·비입주 활성화 때 한 번 알린다 */
     onMoveInConfirm?: () => void;
+    onLocationConfirm?: () => void;
     preferredGus: string[];
     preferredDongs: string[];
     moveInFrom: string;
@@ -706,6 +709,7 @@ export const CustomerFormLocationMoveInFields = memo(
             preferredDongs={preferredDongs}
             invalid={locationInvalid}
             onChange={onPreferredChange}
+            onConfirm={onLocationConfirm}
           />
         </div>
         ) : null}
@@ -805,6 +809,7 @@ export const CustomerFormLocationMoveInFields = memo(
               <DateRangePicker
                 label=""
                 required
+                singleWhenNoEnd={part === "moveIn"}
                 invalid={moveInInvalid}
                 placeholder="기간 선택 (시작일 ~ 종료일)"
                 from={moveInFrom}
@@ -979,32 +984,14 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
         </div>
       )}
       {customerCanSelectOptions(roomType) && inPart("options") ? (
-        <fieldset data-condition="options" className="space-y-2">
-          <legend className="text-[13px] font-semibold text-gray-700">희망 옵션</legend>
-          <div className="flex flex-wrap gap-2">
-            {PROPERTY_OPTIONS.map((option) => {
-              const selected = preferredOptions.includes(option);
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={selected}
-                  className={[
-                    "min-h-[44px] rounded-xl border px-3 text-sm font-semibold",
-                    selected ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-700",
-                  ].join(" ")}
-                  onClick={() => onPatch({
-                    preferredOptions: selected
-                      ? preferredOptions.filter((value) => value !== option)
-                      : [...preferredOptions, option],
-                  })}
-                >
-                  {option}
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
+        <div data-condition="options">
+          <CustomerOptionsField
+            options={preferredOptions}
+            guided={part === "conditions"}
+            onChange={(options) => onPatch({ preferredOptions: options })}
+            onConfirm={onConditionsComplete}
+          />
+        </div>
       ) : null}
       {!part || part === "memo" ? (
         <>

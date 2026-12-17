@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { invalidHintClass, invalidLabelClass, idleChoiceClass } from "@/lib/uiInvalid";
+import { controlStatusClass, invalidHintClass, invalidLabelClass, idleChoiceClass } from "@/lib/uiInvalid";
 
 /** 모달 없이 선택지를 카드 안에 바로 펼치는 단일 선택 (신규 슬라이드 등록용) */
 export function InlineChoice<T extends string>({
@@ -12,6 +12,7 @@ export function InlineChoice<T extends string>({
   columns = 3,
   invalid,
   keepOnReselect = false,
+  compactSelected = false,
 }: {
   label: string;
   value?: T | "";
@@ -20,6 +21,7 @@ export function InlineChoice<T extends string>({
   columns?: 1 | 2 | 3 | 4;
   invalid?: boolean;
   keepOnReselect?: boolean;
+  compactSelected?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const selected = value && options.includes(value) ? value : undefined;
@@ -64,7 +66,9 @@ export function InlineChoice<T extends string>({
             className={[
               "min-h-[44px] rounded-xl px-2 text-[14px] font-bold",
               "active:scale-95 transition-all duration-150",
-              value === option
+              collapsed && compactSelected
+                ? controlStatusClass({ filled: true })
+                : value === option
                 ? "border border-transparent bg-[#3182F6] text-white shadow-sm"
                 : `${idleChoiceClass} text-gray-700`,
             ].join(" ")}

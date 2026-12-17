@@ -167,9 +167,9 @@ const CUSTOMER_GUIDE_BASE: IntakeStepLine[] = [
     key: "elevator",
     name: "엘리베이터",
     nameHint: "(필요/무관)",
-    example: "엘리베이터 필요",
+    example: "엘리베이터 필요 또는 불필요",
   },
-  { key: "options", name: "희망 옵션", example: "에어컨, 세탁기 또는 옵션 없음" },
+  { key: "options", name: "희망 옵션", example: "에어컨, 세탁기 또는 옵션 무관" },
   { key: "notes", name: "추가내용", example: "남향 저층" },
 ];
 
@@ -352,7 +352,7 @@ export function talkGuideSteps(
       for (const field of flagFieldsForContext(forcedDeal, roomType as IntakeParseResult["roomType"], kind, guideOpts.conditionDeposit)) {
         if (field === "elevator") continue;
         const name = CONDITION_LABELS[field];
-        lines.push({ key: field, name, nameHint: "(" + answer + ")", example: name + (kind === "customer" ? " 필요" : " 가능") });
+        lines.push({ key: field, name, nameHint: "(" + answer + ")", example: name + (kind === "customer" ? " 필요 또는 불필요" : " 가능") });
       }
       continue;
     }
@@ -1931,7 +1931,8 @@ export function parseIntakeStep(
     if (elevatorStepComplete(existing)) {
       return { ok: false, partial: {}, display: "" };
     }
-    const merged = mergeElevatorFromText(existing, text, kind);
+    const answer = kind === "customer" && /^(?:필요|불필요|무관)$/.test(text) ? `엘리베이터 ${text}` : text;
+    const merged = mergeElevatorFromText(existing, answer, kind);
     if (!merged) return { ok: false, partial: {}, display: "" };
     return {
       ok: true,
@@ -1941,7 +1942,8 @@ export function parseIntakeStep(
   }
 
   if (step === "options") {
-    const found = parseTalkOptionsStep(text);
+    const none = kind === "customer" && /^(?:희망\s*)?(?:옵션\s*)?(?:무관|불필요)$/.test(text);
+    const found = parseTalkOptionsStep(none ? "옵션 없음" : text);
     if (found.options.length === 0 && !found.none) {
       return { ok: false, partial: {}, display: "" };
     }
@@ -1949,7 +1951,7 @@ export function parseIntakeStep(
       found.options.length > 0
         ? { options: found.options }
         : { options: [], optionsNone: true };
-    return { ok: true, partial, display: found.none ? "옵션 없음" : "옵션 " + found.options.join(" · ") };
+    return { ok: true, partial, display: found.none ? (kind === "customer" ? "옵션 무관" : "옵션 없음") : "옵션 " + found.options.join(" · ") };
   }
 
   if (step === "share") {
