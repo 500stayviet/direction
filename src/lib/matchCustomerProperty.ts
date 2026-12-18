@@ -208,7 +208,7 @@ function roomTypesCompatible(
  * 적용 대상 조건 판정. 양쪽 값이 확정(유/무)이어야 하며 빈값·알 수 없는 값은 제외한다.
  * 고객 필요(유)는 매물 가능(유)만, 고객 무관(무)은 가능·불가 모두 허용한다.
  */
-function wantsYesFits(
+export function wantsYesFits(
   customerWant: "유" | "무" | null,
   propertyHas: "유" | "무" | null
 ): boolean {

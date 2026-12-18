@@ -1,6 +1,9 @@
-import { createEmptyProperty, MAX_SCHEDULE_PROPERTIES } from "./constants";
-import { formatMoney } from "./format";
-import type { Property } from "./types";
+import { createEmptyProperty, MAX_SCHEDULE_PROPERTIES, needsMaintenanceFee, skipsResidentialExtras } from "./constants";
+import { customerParkingMatters } from "./customerParking";
+import { customerLoanValue, customerNeedValue, formatMoney, getPropertyMoveInLabel, insuranceDepositOf, needsJeonseInsurance, needsLoanFlag, propertyAvailValue, propertyInsuranceValue } from "./format";
+import { conditionDetailText, propertyListBasicFacts, propertyListConditions } from "./listCardPresentation";
+import { wantsYesFits } from "./matchCustomerProperty";
+import type { Customer, ListedProperty, Property } from "./types";
 import type { PublicNetworkProperty } from "./publicNetworkMatch";
 
 export function visitPriceLabel(p:{dealType?:string|null;deposit?:number|null;monthlyRent?:number|null;visitPriceKnown?:boolean}):string {
@@ -32,6 +35,39 @@ export function visitAddressLabel(p: Property): string {
 }
 export function visitCanNavigate(p:Property):boolean {return Boolean(p.address?.trim());}
 export function visitContact(p:Property):string {return p.hasPartnerAgency?p.partnerAgency.phone:p.visitContactPhone||p.tenantPhone||p.landlordPhone||"";}
+/** 방문 상세 매물 카드의 유형·평형·방·화 줄. 기존 카드 사실 줄에서 관리비만 빼고(펼친 정보에 둔다) 유형을 앞에 붙인다. */
+export function visitCardFacts(p:Property):string[] {
+ return [p.roomType?.trim()??"",...propertyListBasicFacts(p as ListedProperty).filter(f=>!f.startsWith("관리비"))].filter(Boolean);
+}
+export type VisitInfoChip={text:string;match:boolean};
+export type VisitPropertyInfo={maintenance:string;moveIn:string;conditions:VisitInfoChip[];options:VisitInfoChip[];notes:string};
+type VisitCustomerWish=Pick<Customer,"roomType"|"dealType"|"deposit"|"depositTo"|"loanNeeded"|"loanType"|"insuranceNeeded"|"parkingType"|"elevatorNeeded"|"preferredOptions">;
+/**
+ * 고객이 '필요'라고 한 조건을 매물이 갖췄을 때만 true. 적용 여부·값 정규화·판정은 propertyMatchesCustomer와 같다
+ * (고객 무관·미입력이나 매물 불가·미입력은 ✓ 없음).
+ */
+function conditionMet(label:string,p:Property,c:Partial<VisitCustomerWish>):boolean {
+ const need=(want:"유"|"무"|null,has:"유"|"무"|null)=>want==="유"&&wantsYesFits(want,has);
+ if(label==="대출")return needsLoanFlag(c.roomType)&&need(customerLoanValue(c),propertyAvailValue(p.loanAvailable));
+ if(label==="보증보험")return needsJeonseInsurance(c.dealType,c.roomType,insuranceDepositOf(c.deposit,c.depositTo))&&need(customerNeedValue(c.insuranceNeeded),propertyInsuranceValue(p.insuranceType));
+ if(label==="주차")return customerParkingMatters(c)&&need(customerNeedValue(c.parkingType),propertyAvailValue(p.parkingType));
+ if(label==="엘베")return c.roomType!=="토지"&&need(customerNeedValue(c.elevatorNeeded),propertyAvailValue(p.elevator));
+ return false;
+}
+/** 방문 매물의 '매물 정보 ▾' 내용: 관리비·입주·조건·옵션·메모만. 연락처·주소·비밀번호는 넣지 않는다. */
+export function visitPropertyInfo(p:Property,customer?:Partial<VisitCustomerWish>|null):VisitPropertyInfo {
+ const rows=propertyListConditions(p as ListedProperty).flat();
+ const move=getPropertyMoveInLabel(p);
+ const fee=needsMaintenanceFee(p.dealType,p.roomType)&&p.maintenanceFee!=null?formatMoney(p.maintenanceFee):"";
+ const includes=!skipsResidentialExtras(p.roomType)&&Array.isArray(p.maintenanceIncludes)?p.maintenanceIncludes.filter(Boolean):[];
+ return {
+  maintenance:fee?fee+(includes.length?` (${includes.join("·")} 포함)`:""):"",
+  moveIn:move&&move!=="-"?move:"",
+  conditions:rows.filter(c=>c.label!=="옵션").map(c=>({text:conditionDetailText(c),match:!!customer&&conditionMet(c.label,p,customer)})),
+  options:rows.some(c=>c.label==="옵션")?(p.options??[]).map(o=>({text:o,match:!!customer&&(customer.preferredOptions??[]).includes(o)})):[],
+  notes:p.notes?.trim()??"",
+ };
+}
 export function moveVisitSlot(items:Property[],from:number,to:number):Property[] {
   if(from<0||to<0||from>=items.length||to>=items.length||from===to)return items;
   const next=[...items];const [slot]=next.splice(from,1);next.splice(to,0,slot);return next;

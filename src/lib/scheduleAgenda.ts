@@ -238,22 +238,29 @@ export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):str
   return [dealType,amount].filter(Boolean).join(" ");
 }
 /** 일정 목록 요약. 방문은 고객 희망 조건과 첫 매물 주소·외 N건, 계약·잔금·입주는 연결 매물 조건 우선(없으면 고객 희망). */
-export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWish>|null):{condition:string;propertyCount:string;address:string;joint:string} {
+export type AgendaListSummary={condition:string;propertyCount:string;address:string;joint:string;detail:string};
+/** 임장 목록의 건물명·호실 줄. 주소에 이미 들어 있는 값은 반복하지 않는다. */
+const unitDetail=(p:Schedule["properties"][number]|undefined,base:string)=>{const b=p?.buildingName?.trim()??"",r=p?.roomNo?.trim()??"";return [b&&!base.includes(b)?b:"",r&&!base.includes(r)?r:""].filter(Boolean).join(" ");};
+export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWish>|null):AgendaListSummary {
   const kind=scheduleKindOf(s),location=s.location?.trim()??"",props=s.properties??[];
   const wish=agendaCustomerCondition(customer);
   if(kind==="visit"){
-    if(!props.length)return {condition:wish,propertyCount:"방문 매물 미등록",address:"",joint:""};
+    if(!props.length)return {condition:wish,propertyCount:"방문 매물 미등록",address:"",joint:"",detail:""};
     const first=props[0];
-    return {condition:wish,propertyCount:props.length>1?`외 ${props.length-1}건`:"",address:joinAddress(first)||first.visitPublicRegion?.trim()||"주소 미정",joint:""};
+    return {condition:wish,propertyCount:props.length>1?`외 ${props.length-1}건`:"",address:joinAddress(first)||first.visitPublicRegion?.trim()||"주소 미정",joint:"",detail:""};
+  }
+  const joint=agendaJointBrokerageLabel(s);
+  if(kind==="outing"){
+    const first=props[0],base=location||first?.address?.trim()||"";
+    return {condition:"",propertyCount:"",address:base,joint,detail:base?unitDetail(first,base):""};
   }
   const address=[...new Set([location,...props.map(joinAddress)].filter(Boolean))][0]??"";
-  const joint=agendaJointBrokerageLabel(s);
   if(kind==="contract"||kind==="balance"||kind==="moveIn"){
     const linked=props.find(p=>p.dealType);
     const condition=linked?visitPriceLabel(linked):wish?`희망 ${wish}`:"";
-    return {condition,propertyCount:"",address,joint};
+    return {condition,propertyCount:"",address,joint,detail:""};
   }
-  return {condition:"",propertyCount:"",address,joint};
+  return {condition:"",propertyCount:"",address,joint,detail:""};
 }
 /** 날짜별 + 추가는 오늘 포함 이후 날짜에만 허용. 지난·잘못된 날짜는 빈 문자열. */
 export const agendaFixedDate=(value:string|null|undefined,today:string)=>typeof value==="string"&&validDate(value)&&value>=today?value:"";

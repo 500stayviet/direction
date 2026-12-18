@@ -661,6 +661,10 @@ export async function insertSchedule(opts: {
   guestName?: string;
   visitDate?: string;
   visitTime?: string;
+  /** 새 일정 종류 일정(scheduleKind 지정)과 일정·매물 값 덮어쓰기 — 지정하지 않으면 기존 동작과 같다 */
+  scheduleKind?: "visit" | "contract" | "balance" | "moveIn" | "outing" | "other";
+  payloadPatch?: Record<string, unknown>;
+  propertyPatch?: Record<string, unknown>;
 }) {
   const admin = serviceSupabase();
   const id = randomUUID();
@@ -704,9 +708,11 @@ export async function insertSchedule(opts: {
     workspaceShared: false,
     createdAt: now,
     updatedAt: now,
+    ...opts.propertyPatch,
   };
   const payload = {
     id,
+    ...(opts.scheduleKind ? { scheduleKind: opts.scheduleKind } : {}),
     customerId: opts.customerId,
     guestName: opts.guestName,
     visitDate: opts.visitDate ?? now.slice(0, 10),
@@ -723,6 +729,7 @@ export async function insertSchedule(opts: {
     updatedAt: now,
     createdBy: opts.ownerUserId,
     createdByName: "e2e",
+    ...opts.payloadPatch,
   };
   const { error } = await admin.from("schedules").insert({
     id,

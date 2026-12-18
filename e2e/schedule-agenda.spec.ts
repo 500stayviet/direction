@@ -1,6 +1,6 @@
 import {expect,test} from "@playwright/test";
 import {fillAgendaDateTime} from "./formHelpers";
-import {getAppAuth,insertCustomer,loginViaUi,prepareAppPage,purgeE2eUser,requireE2eBackendEnv,signupViaUi,uniqueUser,futureYmd} from "./helpers";
+import {getAppAuth,insertCustomer,loginViaUi,prepareAppPage,purgeE2eUser,requireE2eBackendEnv,signupViaUi,uniqueUser,futureYmd,insertSchedule} from "./helpers";
 
 test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})=>{
  requireE2eBackendEnv(test);
@@ -424,6 +424,77 @@ test("직접입력 고객 불러오기는 선택한 고객을 화면에 반영�
   await confirm.click();
   await expect(page.getByRole("heading",{name:"고객 불러오기"})).toHaveCount(0);
   await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("불러올 고객");
+ }finally{await purgeE2eUser(userId);}
+});
+
+test("저장 후 목록·상세: 계약은 금액 아래 주소, 공동중개·고객 카드, 전화·네비 44px, 비밀번호·숨길 연락처 미노출",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agdet");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  expect(userId).toBeTruthy();
+  const date=futureYmd(4),longName="아주아주긴이름을가진고객님과동행하는계약상세확인",longAddress="서울특별시 강동구 성내동 123-4 매우긴건물명해피빌리지아파트";
+  const {id}=await insertSchedule({ownerUserId:userId!,guestName:longName,visitDate:date,visitTime:"14:00",scheduleKind:"contract",
+   payloadPatch:{contactPhone:"01011112222",jointBrokerage:true,jointBrokerageName:"한빛부동산",jointBrokeragePhone:"021234567",location:longAddress},
+   propertyPatch:{address:longAddress,buildingName:"",roomNo:"302호",tenantPhone:"",floorPassword:"9753",roomPassword:"8642",visitContactPhone:"01033334444"}});
+  await prepareAppPage(page);
+  await page.goto("/schedules");
+  const card=page.locator(`#list-navi-${id}`);
+  await expect(card).toContainText(/전세 1,?000만/);
+  await expect(card.locator("[data-agenda-address]")).toContainText("성내동 123-4");
+  await expect(card).not.toContainText("01011112222");
+  await page.setViewportSize({width:320,height:700});
+  await page.goto(`/schedules/${id}`);
+  const summary=page.locator("[data-schedule-summary]");
+  await expect(summary).toContainText(longName);
+  await expect(page.getByText("장소:")).toHaveCount(0);
+  await expect(page.getByText("한빛부동산",{exact:true})).toBeVisible();
+  for(const link of await page.locator('a[href^="tel:"]').all()){
+   const box=await link.boundingBox();expect(box!.width).toBeGreaterThanOrEqual(43.5);expect(box!.height).toBeGreaterThanOrEqual(43.5);
+  }
+  await expect(page.locator('a[href^="tel:"]')).toHaveCount(2);
+  await expect(page.locator('a[href^="tel:"][href*="01011112222"]')).toHaveCount(1);
+  await expect(page.locator('a[href^="tel:"][href*="021234567"]')).toHaveCount(1);
+  await expect(page.locator('a[href*="01033334444"]')).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("01033334444");
+  await expect(page.locator("body")).not.toContainText("010-3333-4444");
+  const navi=page.getByRole("button",{name:/^네비/});
+  const naviBox=await navi.boundingBox();expect(naviBox!.height).toBeGreaterThanOrEqual(43.5);expect(naviBox!.width).toBeGreaterThanOrEqual(43.5);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  for(const hidden of ["9753","8642"])await expect(page.locator("body")).not.toContainText(hidden);
+ }finally{await purgeE2eUser(userId);}
+});
+
+test("방문 상세: 매물 정보·고객 조건은 접힌 상태로 시작하고 펼치면 관리비·입주·조건·옵션·메모만 보인다",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agvis");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  expect(userId).toBeTruthy();
+  const customer=await insertCustomer({ownerUserId:userId!,name:"방문고객",phone:"010-5555-1212",roomType:"원룸"});
+  const date=futureYmd(4);
+  const {id,address}=await insertSchedule({ownerUserId:userId!,customerId:customer.id,visitDate:date,visitTime:"11:00",scheduleKind:"visit",
+   propertyPatch:{roomNo:"302호",buildingName:"해피빌",maintenanceFee:7,maintenanceIncludes:["수도"],options:["에어컨"],notes:"남향 도배 새로 함",floorPassword:"9753",roomPassword:"8642",landlordPhone:"01099998888",tenantPhone:"",visitContactPhone:"01077776666"}});
+  await prepareAppPage(page);
+  await page.goto(`/schedules/${id}`);
+  await expect(page.getByText("방문고객").first()).toBeVisible();
+  const infoToggle=page.getByRole("button",{name:"매물 정보"});
+  await expect(infoToggle).toHaveAttribute("aria-expanded","false");
+  await expect(page.getByText("남향 도배 새로 함")).toHaveCount(0);
+  await expect(page.getByText(address,{exact:false}).first()).toBeVisible();
+  await infoToggle.click();
+  await expect(infoToggle).toHaveAttribute("aria-expanded","true");
+  const detail=page.locator("[data-visit-property] dl");
+  await expect(detail).toContainText("관리비");await expect(detail).toContainText("7만");
+  await expect(detail).toContainText("에어컨");await expect(detail).toContainText("남향 도배 새로 함");
+  await expect(detail).not.toContainText(address);
+  for(const hidden of ["9753","8642","01099998888","0107777"])await expect(detail).not.toContainText(hidden);
+  await expect(page.locator('[data-visit-property] a[href="tel:01077776666"]')).toHaveCount(1);
+  // 다시 들어오면 펼침 상태를 기억하지 않는다.
+  await page.reload();
+  await expect(page.getByRole("button",{name:"매물 정보"})).toHaveAttribute("aria-expanded","false");
  }finally{await purgeE2eUser(userId);}
 });
 

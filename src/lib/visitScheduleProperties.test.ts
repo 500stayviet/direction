@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel} from "./visitScheduleProperties";
+import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel,visitCardFacts,visitPropertyInfo} from "./visitScheduleProperties";
 import {MAX_SCHEDULE_PROPERTIES} from "./constants";
 import type {PublicNetworkProperty} from "./publicNetworkMatch";
 
@@ -32,4 +32,47 @@ test("신규 방문 매물은 일정 전용이고 비공개 정보나 원본 ID�
  const p=newVisitSlot();assert.equal(p.visitScheduleOnly,true);assert.equal(p.visitPriceKnown,false);assert.equal(p.hasPartnerAgency,true);
  assert.equal(p.listedFromId,undefined);assert.equal(p.visitExternalId,undefined);
  assert.equal(visitContact({...p,hasPartnerAgency:false,visitContactPhone:"01012345678"}),"01012345678");
+});
+const slot=(patch:Record<string,unknown>)=>({...newVisitSlot(),hasPartnerAgency:false,...patch}) as unknown as ReturnType<typeof newVisitSlot>;
+test("방문 카드 사실 줄: 유형·평형·방·화, 관리비는 빼고 투룸 방 2 규칙 유지",()=>{
+ assert.deepEqual(visitCardFacts(slot({roomType:"원룸",dealType:"전세",usableArea:8,maintenanceFee:7})),["원룸","8평"]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"투룸",dealType:"월세",usableArea:13,bathroomCount:1,maintenanceFee:8})),["투룸","13평","방 2","화 1"]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"아파트",dealType:"전세",usableArea:25,roomCount:3,bathroomCount:1})),["아파트","25평","방 3","화 1"]);
+ assert.deepEqual(visitCardFacts(slot({})),[]);
+});
+const wishOf=(patch:Record<string,unknown>={})=>({roomType:"원룸",dealType:"전세",deposit:20000,loanNeeded:"유",insuranceNeeded:"유",parkingType:"유",elevatorNeeded:"무",preferredOptions:["에어컨","세탁기"],...patch}) as never;
+const home=(patch:Record<string,unknown>={})=>slot({roomType:"원룸",dealType:"전세",deposit:20000,loanAvailable:"유",insuranceType:"유",parkingType:"무",elevator:true,options:["에어컨","세탁기","냉장고"],maintenanceFee:7,maintenanceIncludes:["수도","인터넷"],moveInFrom:"2027-01-10",notes:"남향",...patch});
+test("매물 정보: 관리비·입주·조건·옵션·메모만, ✓는 고객이 필요로 한 조건을 매물이 갖췄을 때만",()=>{
+ const info=visitPropertyInfo(home(),wishOf());
+ assert.equal(info.maintenance,"7만 (수도·인터넷 포함)");
+ assert.ok(info.moveIn.length>0&&info.moveIn!=="-");
+ assert.deepEqual(info.conditions,[{text:"대출 가능",match:true},{text:"보증보험 가능",match:true},{text:"주차 불가",match:false},{text:"엘베 있음",match:false}]);
+ assert.deepEqual(info.options,[{text:"에어컨",match:true},{text:"세탁기",match:true},{text:"냉장고",match:false}]);
+ assert.equal(info.notes,"남향");
+});
+test("매물 정보 ✓: 고객 무관·미입력·매물 불가·미입력, 적용 대상 아님은 표시하지 않음",()=>{
+ const marks=(prop:Record<string,unknown>,wish:Record<string,unknown>)=>visitPropertyInfo(home(prop),wishOf(wish)).conditions.map(c=>c.match);
+ assert.deepEqual(marks({},{loanNeeded:"무",insuranceNeeded:"무",parkingType:"무",elevatorNeeded:"무"}),[false,false,false,false]);
+ assert.deepEqual(marks({},{loanNeeded:undefined,insuranceNeeded:undefined,parkingType:undefined,elevatorNeeded:undefined}),[false,false,false,false]);
+ assert.deepEqual(marks({loanAvailable:"무",insuranceType:"무",parkingType:"무",elevator:false},{elevatorNeeded:"유"}),[false,false,false,false]);
+ assert.deepEqual(marks({loanAvailable:undefined,insuranceType:undefined,parkingType:undefined,elevator:undefined},{elevatorNeeded:"유"}),[false,false,false,false]);
+ assert.deepEqual(marks({parkingType:"유"},{elevatorNeeded:"유"}),[true,true,true,true]);
+ assert.deepEqual(marks({loanAvailable:"가능",insuranceType:"가입",parkingType:"가능"},{}),[true,true,true,false]);
+ assert.deepEqual(visitPropertyInfo(home(),null).conditions.map(c=>c.match),[false,false,false,false]);
+ assert.deepEqual(visitPropertyInfo(home()).options.map(o=>o.match),[false,false,false]);
+ // 매매 고객은 주차를 묻지 않으므로 매물 주차값이 있어도 ✓가 없다
+ assert.deepEqual(visitPropertyInfo(home({dealType:"매매",parkingType:"유"}),wishOf({dealType:"매매"})).conditions.map(c=>c.text),["대출 가능","엘베 있음"]);
+});
+test("매물 정보: 매매는 보증보험·주차·관리비 항목이 없고 연락처·주소·비밀번호는 담지 않음",()=>{
+ const sale=visitPropertyInfo(home({dealType:"매매",maintenanceFee:9,floorPassword:"4321",roomPassword:"8765",landlordPhone:"01099998888",tenantPhone:"01077776666",visitContactPhone:"01055554444",address:"비공개주소 1",roomNo:"909호"}),wishOf({dealType:"매매"}));
+ assert.deepEqual(sale.conditions.map(c=>c.text),["대출 가능","엘베 있음"]);
+ assert.equal(sale.maintenance,"");
+ const dump=JSON.stringify(sale);
+ for(const secret of ["4321","8765","0109999","0107777","0105555","비공개주소","909호"])assert.ok(!dump.includes(secret),secret);
+ const empty=visitPropertyInfo(slot({roomType:"원룸",dealType:"월세"}),null);
+ assert.deepEqual([empty.maintenance,empty.moveIn,empty.notes],["","",""]);
+});
+test("매물 정보: 상가·토지는 옵션·대출 등 해당 없는 칸을 숨김",()=>{
+ assert.deepEqual(visitPropertyInfo(home({roomType:"토지",dealType:"매매",options:["에어컨"]}),wishOf({roomType:"토지"})).options,[]);
+ assert.deepEqual(visitPropertyInfo(home({roomType:"상가",options:["에어컨"],loanAvailable:undefined}),wishOf({roomType:"상가"})).options,[]);
 });
