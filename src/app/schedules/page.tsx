@@ -367,12 +367,11 @@ export default function SchedulesPage() {
       const holiday=holidays[day.date];
       const date=agendaDateBlock(day.date,today,holiday);
       const tone=upcomingMode?agendaDateTone(day.date,today,holiday):{bg:"#E1E4EA",ink:"#4B5563"};
-      const surface=upcomingMode?"bg-white":"bg-gray-100";
       // 오늘 이후 예정 구역의 날짜에만 추가 버튼을 둔다. 로딩·실패·이전 기록·날짜 미정에는 표시하지 않는다.
       const canAdd=upcomingMode&&validDate(day.date)&&day.date>=today&&!loading&&!failed;
       const addLabel=`${Number(day.date.slice(8,10))}일 일정 추가`;
       const goAdd=()=>{if(!routePending)startRoute(()=>router.push(agendaNewHref(day.date)));};
-      return <div key={day.date||"unscheduled"} {...(upcomingMode?{"data-agenda-date":day.date}:{"data-agenda-record-date":day.date})} data-agenda-key={`${mode}:${day.date}`} data-agenda-month={day.date.slice(0,7)} style={upcomingMode&&weekDates.includes(day.date)?{minHeight:weekCardHeight}:undefined} className={`flex min-h-[43px] overflow-hidden rounded-[11px] ${surface}`}>
+      return <div key={day.date||"unscheduled"} {...(upcomingMode?{"data-agenda-date":day.date}:{"data-agenda-record-date":day.date})} data-agenda-key={`${mode}:${day.date}`} data-agenda-month={day.date.slice(0,7)} style={upcomingMode&&weekDates.includes(day.date)?{minHeight:weekCardHeight}:undefined} className="flex min-h-[43px] overflow-hidden rounded-[11px] bg-white">
         <div className="w-[46px] shrink-0 flex flex-col items-center justify-center px-0.5 py-[3px] text-center" style={{backgroundColor:tone.bg,color:tone.ink}}>
           <span className="font-extrabold tabular-nums text-[21px] leading-[22px]">{date.number}</span>
           <span className="text-[10px] font-bold leading-[11px]">{date.weekday}</span>
@@ -382,14 +381,14 @@ export default function SchedulesPage() {
           {upcomingMode&&!day.items.length&&!loading&&!failed&&(query.trim()||!canAdd)?<span className="py-[5px] text-[11px] leading-[12px] text-slate-400">{query.trim()?"검색 결과 없음":"일정 없음"}</span>:null}
           {!day.items.length&&canAdd&&!query.trim()?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 text-[13px] font-bold text-[#1B65CA] active:bg-sky-50">{addIcon}일정 추가</button>:null}
           {day.items.map((s,index)=>{
-            const kind=scheduleKindOf(s),chip=upcomingMode?SCHEDULE_CHIP[kind]:{bg:"#E1E4EA",fg:"#4B5563"};
+            const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind];
             const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`,unseen=isShareUnseen("navi",s.id);
             const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
             const jointLine=summary.joint;
-            return <div key={s.id} id={`list-navi-${s.id}`} className={index?"border-t border-[#EDF1F6]":""}>
+            return <div key={s.id} id={`list-navi-${s.id}`} className={index?"border-t border-[#A7B7C9]":""}>
               <PrefetchHref href={href}/>
               <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
-                <div className={`${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"} ${surface}`} data-agenda-row={s.id}>
+                <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
                   <div className="flex items-start gap-[5px]">
                     <div className="w-[39px] shrink-0 pt-[1px]"><time className="block text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}</time></div>
                     <div className="min-w-0 flex-1">
@@ -434,7 +433,7 @@ export default function SchedulesPage() {
         <h2 className="mb-1 ml-px text-[13px] font-semibold text-[#394F68]">지난 일정</h2>
         {(searching?hist.searching:hist.loading&&!hist.records.length)?<AppLoading compact/>:null}
         {(searching?hist.searchFailed:hist.failed)?<ListLoadFailedNotice onRetry={()=>{if(searching)hist.retrySearch();else if(hist.records.length)void hist.loadOlder();else hist.retry();}}/>:null}
-        {!historyItems.length&&!(searching?hist.searching:hist.loading)&&!(searching?hist.searchFailed:hist.failed)?<p className="rounded-[11px] bg-gray-100 p-[14px] text-center text-[#536B84]">{searching?"검색 결과 없음":"지난 일정이 없습니다."}</p>:null}
+        {!historyItems.length&&!(searching?hist.searching:hist.loading)&&!(searching?hist.searchFailed:hist.failed)?<p className="rounded-[11px] bg-white p-[14px] text-center text-[#536B84]">{searching?"검색 결과 없음":"지난 일정이 없습니다."}</p>:null}
         {otherHistory.length?<div className="mb-1">{renderMonths(agendaMonthGroups(agendaDayGroups(otherHistory)),"history")}</div>:null}
         {renderMonths(agendaMonthGroups(agendaDayGroups(datedHistory)),"history")}
       </section>:null}
