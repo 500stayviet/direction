@@ -1,7 +1,8 @@
 "use client";
 
 import { canPreviewOwnDetail } from "./detailLoad";
-import { SCHEDULE_LABEL } from "@/lib/scheduleAgenda";
+import { SCHEDULE_LABEL, scheduleUpcomingFilter, validDate } from "@/lib/scheduleAgenda";
+import { todayISO } from "./date";
 
 import type {
   Customer,
@@ -545,8 +546,13 @@ type ListFetchResult<T> =
 
 async function listActivePayloads<T>(
   table: EntityTable,
-  mapRow: (row: RowMeta) => T
+  mapRow: (row: RowMeta) => T,
+  options: { ownScheduleFrom?: string } = {}
 ): Promise<ListFetchResult<T>> {
+  const ownScheduleFrom =
+    table === "schedules" && options.ownScheduleFrom && validDate(options.ownScheduleFrom)
+      ? options.ownScheduleFrom
+      : null;
   try {
     // anon 폴백 방지 — 토큰을 세션에 올린 뒤 조회
     const { getAccessToken } = await import("./auth");
@@ -567,15 +573,17 @@ async function listActivePayloads<T>(
     const canSharedCol = hasWorkspaceSharedColumn(table);
 
     const selectOwn = (withSharedCol: boolean) =>
-      withGenFallback(() =>
-        supabase
+      withGenFallback(() => {
+        const base = supabase
           .from(table)
           .select(baseSelectCols(withSharedCol && canSharedCol, table), { count: "exact" })
           .eq("user_id", userId)
-          .is("deleted_at", null)
-          .order("updated_at", { ascending: false }),
-        table
-      );
+          .is("deleted_at", null);
+        return (ownScheduleFrom ? base.or(scheduleUpcomingFilter(ownScheduleFrom)) : base).order(
+          "updated_at",
+          { ascending: false }
+        );
+      }, table);
 
     let { data, error, count: ownCount } = await selectOwn(canSharedCol);
     if (
@@ -1765,13 +1773,20 @@ function persistDueSchedules(original: Schedule[], next: Schedule[]) {
 }
 
 let schedulesInflight: EntityInflight<Schedule> | null = null;
+let upcomingSchedulesInflight: EntityInflight<Schedule> | null = null;
 
-async function fetchSchedulesList(): Promise<EntityListLoadResult<Schedule>> {
+async function fetchSchedulesList(
+  upcomingOnly = false
+): Promise<EntityListLoadResult<Schedule>> {
   const fetchKey = entityFetchKey();
   const fetchGen = getEntityGen("schedules");
   const userId = await getSessionUserId();
   if (userId) ensureEntityCacheUser(userId);
-  const result = await listActivePayloads("schedules", enrichSchedule);
+  const result = await listActivePayloads(
+    "schedules",
+    enrichSchedule,
+    upcomingOnly ? { ownScheduleFrom: todayISO() } : {}
+  );
   // 계정·인증 세대가 바뀐 뒤 도착한 응답은 캐시에 쓰지 않음
   if (
     (fetchKey !== null && fetchKey !== entityFetchKey()) ||
@@ -1810,9 +1825,125 @@ export async function loadSchedulesList(): Promise<
   );
 }
 
-/** 화면 진입용 조회 — 15초 TTL 안이면 요청 생략. 강제 조회는 loadSchedulesList */
+/**
+ * 화면 진입·워밍업·복귀용 공용 조회 — 본인 일정은 오늘 이후와 날짜 미정만 요청한다(팀 공유 목록은 전체).
+ * 충돌 확인·고객 연결 일정 등 전체가 필요한 곳은 loadSchedulesList/getSchedules 를 쓴다.
+ */
+export async function loadUpcomingSchedulesList(): Promise<
+  EntityListLoadResult<Schedule>
+> {
+  return joinEntityInflight(
+    "schedules",
+    upcomingSchedulesInflight,
+    () => retryStaleFirstLoad("schedules", () => fetchSchedulesList(true)),
+    (v, only) => {
+      if (only && upcomingSchedulesInflight !== only) return;
+      upcomingSchedulesInflight = v;
+    }
+  );
+}
+
+/** 화면 진입용 조회 — 15초 TTL 안이면 요청 생략. 강제 조회는 loadUpcomingSchedulesList */
 export function loadSchedulesListForEntry(): Promise<EntityListLoadResult<Schedule>> {
-  return entryLoad("schedules", peekSchedules, loadSchedulesList);
+  return entryLoad("schedules", peekSchedules, loadUpcomingSchedulesList);
+}
+
+/** 이전 일정 조회 — 날짜 경계(before 이전)에서 데이터가 있는 최근 날짜 최대 7개. 캐시를 읽거나 쓰지 않는다. */
+export const SCHEDULE_HISTORY_DATES = 7;
+const HISTORY_CHUNK_ROWS = 100;
+
+export type ScheduleHistoryPage =
+  | { ok: true; items: Schedule[]; hasMore: boolean; nextBefore: string }
+  | { ok: false };
+
+function historyRowDate(row: RowMeta): string {
+  const d = (row.payload as { visitDate?: unknown } | null)?.visitDate;
+  return typeof d === "string" && validDate(d) ? d : "";
+}
+
+export async function loadScheduleHistoryPage(
+  before: string
+): Promise<ScheduleHistoryPage> {
+  if (!validDate(before)) return { ok: false };
+  const fetchKey = entityFetchKey();
+  try {
+    const { getAccessToken } = await import("./auth");
+    if (!(await getAccessToken())) return { ok: false };
+    const userId = await requireUserId();
+    const workspaceId = await getWorkspaceId(userId, true);
+    const supabase = createClient();
+    const col = "payload->>visitDate";
+    ensureTeamShareHidesUser(userId);
+    const bucket = hideBucketForTable("schedules");
+    // 숨긴 팀 행은 날짜 그룹을 세기 전에 뺀다
+    const visible = (row: RowMeta) =>
+      row.user_id === userId || !isSharedEntityHidden(bucket, row.id, 0);
+    const collect = async (
+      scope: ReadonlyArray<readonly [string, string | boolean]>
+    ): Promise<RowMeta[] | null> => {
+      const rows: RowMeta[] = [];
+      const dates = new Set<string>();
+      for (let from = 0; ; from += HISTORY_CHUNK_ROWS) {
+        const res = await withGenFallback(
+          () => {
+            let q = supabase.from("schedules").select(baseSelectCols(true, "schedules"));
+            for (const [column, value] of scope) q = q.eq(column, value);
+            return q
+              .is("deleted_at", null)
+              .lt(col, before)
+              .order(col, { ascending: false })
+              .order("id", { ascending: false })
+              .range(from, from + HISTORY_CHUNK_ROWS - 1);
+          },
+          "schedules"
+        );
+        if (res.error || !res.data || (fetchKey !== null && fetchKey !== entityFetchKey())) return null;
+        const part = res.data as unknown as RowMeta[];
+        for (const row of part) {
+          const date = historyRowDate(row);
+          if (!date || !visible(row)) continue;
+          rows.push(row);
+          dates.add(date);
+        }
+        // 8번째 날짜까지 봤으면 7개 날짜는 같은 날짜 행까지 모두 확보됨
+        if (part.length < HISTORY_CHUNK_ROWS || dates.size > SCHEDULE_HISTORY_DATES) return rows;
+      }
+    };
+
+    const own = await collect([["user_id", userId]]);
+    if (!own) return { ok: false };
+    let shared: RowMeta[] = [];
+    if (workspaceId) {
+      const res = await collect([
+        ["workspace_id", workspaceId],
+        ["workspace_shared", true],
+      ]);
+      if (!res) return { ok: false };
+      shared = res;
+    }
+
+    const byId = new Map<string, RowMeta>();
+    for (const row of [...own, ...shared]) if (!byId.has(row.id)) byId.set(row.id, row);
+    const sorted = [...byId.values()].sort(
+      (a, b) => historyRowDate(b).localeCompare(historyRowDate(a)) || b.id.localeCompare(a.id)
+    );
+    const allDates = [...new Set(sorted.map(historyRowDate))];
+    const pageDates = new Set(allDates.slice(0, SCHEDULE_HISTORY_DATES));
+    const hasMore = allDates.length > SCHEDULE_HISTORY_DATES;
+    const lastIncluded = allDates[Math.min(allDates.length, SCHEDULE_HISTORY_DATES) - 1];
+    const nextBefore = lastIncluded ?? before;
+
+    // 읽기 전용 — 시간 지난 방문 일정을 완료로 바꿔 저장하지 않고 '시간 지남'으로 둔다
+    const items = sorted
+      .filter((row) => pageDates.has(historyRowDate(row)))
+      .map(enrichSchedule);
+
+    // 조회 중 계정이 바뀌면 결과를 버린다
+    if (fetchKey !== null && fetchKey !== entityFetchKey()) return { ok: false };
+    return { ok: true, items, hasMore, nextBefore };
+  } catch {
+    return { ok: false };
+  }
 }
 
 export async function getSchedules(): Promise<Schedule[]> {
@@ -1825,7 +1956,7 @@ async function refreshAllEntityListsOk(): Promise<boolean> {
   const rs = await Promise.all([
     loadCustomersList(),
     loadListedPropertiesList(),
-    loadSchedulesList(),
+    loadUpcomingSchedulesList(),
   ]);
   return rs.every((r) => r.ok);
 }

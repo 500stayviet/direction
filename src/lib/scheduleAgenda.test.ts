@@ -304,6 +304,44 @@ test("한국시간 연말, 상대 주/월 및 한글 시각",()=>{
  assert.equal(parseAgendaText("오는 토요일 두 시",now).time,undefined);
 });
 
+import {agendaUpcomingList,agendaRecords,agendaRecordState,prependHistoryPage,trimRecentHistory,scheduleDate,scheduleUpcomingFilter} from "./scheduleAgenda";
+const hs=(id:string,visitDate?:string,extra:Partial<Schedule>={})=>({id,visitDate,visitTime:"10:00",scheduleKind:"other",properties:[],...extra}) as unknown as Schedule;
+const NOW=new Date("2026-12-18T03:00:00Z");
+test("이전 일정 — 서버 날짜 기준은 Asia/Seoul YYYY-MM-DD",()=>{
+ assert.equal(scheduleDate(new Date("2026-12-17T15:30:00Z")),"2026-12-18");
+ assert.equal(scheduleDate(new Date("2026-12-17T14:59:00Z")),"2026-12-17");
+ assert.equal(scheduleUpcomingFilter("2026-12-18"),"payload->>visitDate.gte.2026-12-18,payload->>visitDate.is.null,payload->>visitDate.eq.");
+});
+test("첫 화면 예정 목록은 오늘 이후·미정의 미종료 일정만",()=>{
+ const items=[hs("past","2026-12-17"),hs("today","2026-12-18"),hs("future","2026-12-25"),hs("none"),hs("done","2026-12-19",{visitCompleted:true})];
+ assert.deepEqual(agendaUpcomingList(items,"2026-12-18",NOW).map(s=>s.id),["today","future","none"]);
+});
+test("이전 기록 — 지난 기록과 종료한 당일·미래·미정을 합치고 중복·삭제 대상 없이 오래된 순",()=>{
+ const past=[hs("p2","2026-12-16",{visitCompleted:true}),hs("p1","2026-12-10")];
+ const cached=[hs("doneToday","2026-12-18",{visitCompleted:true}),hs("doneNone",undefined,{visitCompleted:true}),hs("active","2026-12-20"),hs("p2","2026-12-16",{visitCompleted:true}),hs("oldCached","2026-12-01",{visitCompleted:true})];
+ assert.deepEqual(agendaRecords(past,cached,"2026-12-18",NOW).map(s=>s.id),["p1","p2","doneToday","doneNone"]);
+});
+test("기록 상태 — 처리 완료와 시간 지남 구분, 과거 없음은 빈 목록",()=>{
+ assert.equal(agendaRecordState(hs("a","2026-12-10",{visitCompleted:true})),"처리 완료");
+ assert.equal(agendaRecordState(hs("b","2026-12-10")),"시간 지남");
+ assert.deepEqual(agendaRecords([],[],"2026-12-18",NOW),[]);
+});
+test("날짜 페이지 — 오래된 페이지를 위에 붙이고 같은 id는 중복 없이 유지",()=>{
+ const current=[hs("c","2026-12-15"),hs("d","2026-12-16")];
+ const merged=prependHistoryPage(current,[hs("a","2026-12-08"),hs("c","2026-12-15"),hs("b","2026-12-09")]);
+ assert.deepEqual(merged.map(s=>s.id),["a","b","c","d"]);
+ assert.deepEqual(prependHistoryPage(merged,[]).map(s=>s.id),["a","b","c","d"]);
+});
+test("세션 메모리 재사용은 최근 7일치만 남기고 다음 조회 경계를 옮긴다",()=>{
+ const page={items:[hs("a","2026-12-05"),hs("b","2026-12-12"),hs("c","2026-12-17")],hasMore:false,nextBefore:"2026-12-05"};
+ const trimmed=trimRecentHistory(page,"2026-12-18");
+ assert.deepEqual(trimmed.items.map(s=>s.id),["b","c"]);
+ assert.equal(trimmed.hasMore,true);
+ assert.equal(trimmed.nextBefore,"2026-12-11");
+ const recent={items:[hs("b","2026-12-12")],hasMore:true,nextBefore:"2026-12-12"};
+ assert.equal(trimRecentHistory(recent,"2026-12-18"),recent);
+});
+
 import {scheduleAiInput} from "./scheduleAiPolicy";
 test("기타 일정의 제목/내용 합계 200자 및 종류 제한",()=>{
  assert.ok(scheduleAiInput("other","가".repeat(100),"나".repeat(100)));

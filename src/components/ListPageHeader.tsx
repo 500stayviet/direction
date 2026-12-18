@@ -1,16 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 /** 고객·매물 목록만 사용. AppShell에서 이 두 경로의 상단 패딩을 제외한다. */
 export function ListPageHeader({
   kind,
   count,
   loading,
+  countPrefix = "총",
+  children,
 }: {
   kind: "customer" | "property" | "schedule";
   count: number;
   loading: boolean;
+  /** 건수 앞 문구 — 일정 목록은 "예정" */
+  countPrefix?: string;
+  /** 제목 줄 아래 고정 영역(검색·연월 막대 등) */
+  children?: ReactNode;
 }) {
   const customer = kind === "customer";
   const schedule = kind === "schedule";
@@ -28,7 +35,7 @@ export function ListPageHeader({
             {schedule ? "일정" : `${label}리스트`}
           </h1>
           <span className="shrink-0 text-[13px] font-semibold text-slate-500">
-            {loading ? "불러오는 중…" : `총 ${count}${customer ? "명" : "건"}`}
+            {loading ? "불러오는 중…" : `${countPrefix} ${count}${customer ? "명" : "건"}`}
           </span>
         </div>
         <Link
@@ -38,6 +45,7 @@ export function ListPageHeader({
           + {schedule ? "일정 만들기" : label + " 등록"}
         </Link>
       </div>
+      {children}
     </header>
   );
 }

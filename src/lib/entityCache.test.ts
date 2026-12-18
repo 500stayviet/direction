@@ -16,9 +16,12 @@ import {
   markEntityFetched,
   removeCustomerFromCache,
   setCustomersCache,
+  setSchedulesCache,
+  peekSchedules,
+  stripOldScheduleHistory,
   upsertCustomerInCache,
 } from "./entityCache.ts";
-import type { Customer } from "./types.ts";
+import type { Customer, Schedule } from "./types.ts";
 import { isFullResponse, rowShareGenerationOrUndefined } from "./listCompleteness.ts";
 import { readFileSync } from "node:fs";
 
@@ -270,6 +273,35 @@ describe("부분 캐시", () => {
     upsertCustomerInCache(c("a"));
     const raw = store.get("realty_entity_cache_v1:u1");
     assert.ok(!raw || JSON.parse(raw).customers == null);
+  });
+});
+
+describe("일정 이전 기록은 세션 영속 캐시에 저장·복원하지 않는다", () => {
+  const sch = (id: string, visitDate?: string) => ({ id, visitDate }) as unknown as Schedule;
+  const today = "2026-12-18";
+
+  it("최근 7일보다 오래된 날짜만 제외하고 미정·미래·형식 불명은 유지", () => {
+    const kept = stripOldScheduleHistory(
+      [sch("old", "2026-12-10"), sch("edge", "2026-12-11"), sch("today", today), sch("future", "2027-01-02"), sch("none"), sch("bad", "미정")],
+      today
+    )!.map((s) => s.id);
+    assert.deepEqual(kept, ["edge", "today", "future", "none", "bad"]);
+    assert.equal(stripOldScheduleHistory(null, today), null);
+  });
+
+  it("저장된 세션 값에 오래된 기록이 있어도 복원하지 않고, 저장도 하지 않는다", () => {
+    store.clear();
+    const far = "2020-01-01";
+    store.set(
+      "realty_entity_cache_v1:u9",
+      JSON.stringify({ schedules: [sch("old", far), sch("none")], updatedAt: { schedules: 1 } })
+    );
+    clearEntityCache();
+    ensureEntityCacheUser("u9");
+    assert.deepEqual(peekSchedules()?.map((s) => s.id), ["none"]);
+    setSchedulesCache([sch("old2", far), sch("keep")]);
+    const saved = JSON.parse(store.get("realty_entity_cache_v1:u9") ?? "{}");
+    assert.deepEqual((saved.schedules ?? []).map((s: Schedule) => s.id), ["keep"]);
   });
 });
 

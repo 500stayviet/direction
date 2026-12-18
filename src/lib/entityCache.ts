@@ -42,6 +42,16 @@ type StoredCache = {
   updatedAt?: Partial<Record<EntityBucket, number>>;
 };
 
+/** 최근 7일보다 오래된 날짜의 일정(개인·공유 이전 기록)은 세션 영속 캐시에 저장·복원하지 않는다. 날짜 미정·미래는 유지. */
+export const SCHEDULE_PERSIST_PAST_DAYS = 7;
+const seoulToday = (now = new Date()) => new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 10);
+export function stripOldScheduleHistory(list: Schedule[] | null | undefined, today = seoulToday()): Schedule[] | null {
+  if (!list) return null;
+  const floor = new Date(Date.parse(today + "T00:00:00Z") - SCHEDULE_PERSIST_PAST_DAYS * 86400000).toISOString().slice(0, 10);
+  // 날짜 형식이 아닌 값(미정)은 문자열 비교로 걸리지 않게 형식부터 확인한다
+  return list.filter((s) => !(s.visitDate && /^\d{4}-\d{2}-\d{2}$/.test(s.visitDate) && s.visitDate < floor));
+}
+
 function readStored(userId: string): StoredCache | null {
   if (typeof window === "undefined") return null;
   try {
@@ -61,14 +71,14 @@ function persist() {
     const cur = {
       customers: partial.customers ? null : state.customers,
       properties: partial.properties ? null : state.properties,
-      schedules: partial.schedules ? null : state.schedules,
+      schedules: partial.schedules ? null : stripOldScheduleHistory(state.schedules),
     };
     sessionStorage.setItem(
       `${STORAGE_KEY}:${state.userId}`,
       JSON.stringify({
         customers: cur.customers ?? prev.customers ?? null,
         properties: cur.properties ?? prev.properties ?? null,
-        schedules: cur.schedules ?? prev.schedules ?? null,
+        schedules: cur.schedules ?? stripOldScheduleHistory(prev.schedules) ?? null,
         updatedAt: {
           customers:
             cur.customers !== null
@@ -136,7 +146,7 @@ function fillMissingFromSession(userId: string) {
     changed = true;
   }
   if (next.schedules === null && parsed.schedules) {
-    next.schedules = parsed.schedules;
+    next.schedules = stripOldScheduleHistory(parsed.schedules);
     next.updatedAt.schedules = parsed.updatedAt?.schedules ?? 0;
     changed = true;
   }

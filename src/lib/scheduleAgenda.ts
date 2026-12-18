@@ -118,6 +118,46 @@ export function agendaSections(items:readonly Schedule[],today:string, now=new D
   const active=items.filter(s=>!isScheduleEnded(s,now)).sort(sort);
   return {week:active.filter(s=>!!s.visitDate&&s.visitDate>=today&&s.visitDate<=end),later:active.filter(s=>!s.visitDate||s.visitDate>end),past:active.filter(s=>!!s.visitDate&&s.visitDate<today),completed:items.filter(s=>isScheduleEnded(s,now)).sort((a,b)=>sort(b,a))};
 }
+const agendaCompare=(a:Schedule,b:Schedule)=>(a.visitDate||"9999").localeCompare(b.visitDate||"9999")||(a.visitTime||"99").localeCompare(b.visitTime||"99")||a.id.localeCompare(b.id);
+const isPastDated=(s:Schedule,today:string)=>!!s.visitDate&&validDate(s.visitDate)&&s.visitDate<today;
+/** 첫 화면의 예정 일정: 오늘 이후와 날짜 미정 중 종료되지 않은 일정. 지난 날짜는 이전 기록에서 따로 조회한다. */
+export function agendaUpcomingList(items:readonly Schedule[],today:string,now=new Date()):Schedule[] {
+  return items.filter(s=>!isPastDated(s,today)&&!isScheduleEnded(s,now)).sort(agendaCompare);
+}
+/**
+ * 이전 일정 목록(오래된 날짜가 위). 서버에서 읽은 지난 날짜 기록과, 캐시에 있는 종료한 당일·미래·미정 일정을 합친다.
+ * 영구 삭제·팀 공유 숨김은 이미 목록에서 빠져 있다.
+ */
+export function agendaRecords(past:readonly Schedule[],cached:readonly Schedule[],today:string,now=new Date()):Schedule[] {
+  const seen=new Set<string>(),out:Schedule[]=[];
+  for(const s of [...past,...cached.filter(c=>!isPastDated(c,today)&&isScheduleEnded(c,now))]){
+    if(seen.has(s.id))continue;
+    seen.add(s.id);out.push(s);
+  }
+  return out.sort(agendaCompare);
+}
+export type AgendaRecordState="처리 완료"|"시간 지남";
+/** 명시적으로 종료·완료한 일정은 처리 완료, 종료 없이 날짜만 지난 일정은 시간 지남. */
+export const agendaRecordState=(s:Schedule):AgendaRecordState=>s.visitCompleted?"처리 완료":"시간 지남";
+/** 서버 일정 조회(본인 행) 조건: 이 날짜(Asia/Seoul YYYY-MM-DD) 이후와 날짜 미정만. PostgREST or() 인자. */
+export function scheduleUpcomingFilter(from:string):string {
+  const col="payload->>visitDate";
+  return `${col}.gte.${from},${col}.is.null,${col}.eq.`;
+}
+export const AGENDA_RECENT_HISTORY_DAYS=7;
+export type AgendaHistoryPage={items:Schedule[];hasMore:boolean;nextBefore:string};
+/** 세션 메모리에 재사용할 최근 7일치만 남긴다. 더 오래된 날짜가 있으면 다음 조회 경계를 7일 전으로 옮긴다. */
+export function trimRecentHistory(page:AgendaHistoryPage,today:string):AgendaHistoryPage {
+  const floor=addAgendaDays(today,-AGENDA_RECENT_HISTORY_DAYS);
+  const items=page.items.filter(s=>!!s.visitDate&&s.visitDate>=floor);
+  if(items.length===page.items.length)return page;
+  return {items,hasMore:true,nextBefore:floor};
+}
+/** 같은 id는 먼저 온(최신) 기록을 유지하고, 오래된 페이지를 위에 붙인다. */
+export function prependHistoryPage(current:readonly Schedule[],older:readonly Schedule[]):Schedule[] {
+  const ids=new Set(current.map(s=>s.id));
+  return [...older.filter(s=>!ids.has(s.id)),...current].sort(agendaCompare);
+}
 /** 날짜별 목록. 지정된 날짜는 일정이 없어도 유지하며, 이후 일정은 등록된 날짜만 표시한다. */
 export function agendaDayGroups(items:readonly Schedule[], dates:readonly string[] = []) {
   const days = new Map<string, Schedule[]>(dates.map(date => [date, []]));
