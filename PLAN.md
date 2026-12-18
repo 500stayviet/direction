@@ -1,3 +1,53 @@
+# [K] 일정 등록·불러오기·상세 개편 (2026-12-18 사용자 확정, 구현 전)
+
+> 기준 문서: `docs/SCHEDULE_REDESIGN_SPEC.md`(확정 명세) · 시안 `docs/design-mockups/schedule-redesign/`(색인 README.md). 새 세션은 이 [K]와 명세만 읽고 시작한다. 시안과 명세가 다르면 명세를 따른다.
+> 진행 방식: K-1 → K-5 순서로 한 단계씩. 각 단계는 구현과 관련 테스트까지 하고, 완료 검증(test:unit·lint·build·E2E)은 Codex가 맡는다. Codex가 없으면 사용자가 지정한 Claude 세션이 같은 검증을 한다. 작업 브랜치 `claude/schedule-redesign-k`에 단계별로 커밋·푸시하고 main 병합은 사용자 승인 후에 한다.
+
+## ① 작업 개요
+- 일정 6종의 입력 칸을 정리하고 선택 연락처 칸을 추가한다. 불러오기를 매칭 탭이 있는 하단 시트로 바꾸고, 저장 후 목록·상세를 등록 정보만으로 짧게 보여 준다.
+- 방문 매물 직접 입력은 시간 → 공동중개 → 거래·금액 → 주소(호실 분리) 순서로 하고, 상세 정보는 기본 접힘으로 둔다.
+
+## ② 단계·대상 파일 ③ 변경 로직
+
+### K-1 연락처 필드와 종류별 입력 칸 (시안 s1, s2 / 명세 1절)
+- `src/lib/types.ts`: `Schedule`에 `contactPhone?: string`, `jointBrokeragePhone?: string` 추가(JSON payload, 마이그레이션 없음).
+- `src/lib/scheduleAgenda.ts`: `AgendaDraft`·`emptyAgenda`에 두 필드 추가. 종류별 표시 헬퍼(예: 연락처 칸 노출 여부) 추가. 임장·기타는 이름 칸 없음(`agendaHasCustomer` 기존 동작 유지). 전화번호는 숫자·하이픈 정리만 하고 필수 검사 금지.
+- `src/components/ScheduleAgendaComposer.tsx`: 기존 직접 입력 화면에 연락처(선택) 칸과 공동중개 연락처 칸 추가, 불러온 고객 전화·매물 `visitContact()` 자동 입력(사용자가 고칠 수 있음), 저장·수정 시 payload 반영, 기존 일정 불러오기 시 값 복원.
+- 확인만(필요 시 최소 수정): `src/lib/storage.ts`의 `omitServerScheduleFields`, `src/lib/serverWorkspaceEntities.ts`의 schedule payload 처리에서 새 필드가 빠지지 않는지. `src/lib/naviMeetingSampleCollect.ts`에는 전화번호를 넣지 않는다.
+- 테스트: `src/lib/scheduleAgenda.test.ts`(빈 값 저장 허용, 종류별 칸, 값 정리), `e2e/schedule-create.spec.ts`(연락처 입력·저장·재진입 복원).
+
+### K-2 불러오기 하단 시트 (시안 s3 / 명세 3절)
+- 신규 `src/components/ScheduleLoadSheet.tsx`: 매물(매칭/내 매물/팀 공유)·고객(매칭/내 고객/최근) 탭, 검색, 행 요약, 라디오 + 하단 선택 버튼. 상대가 이미 골라졌으면 매칭 탭부터.
+- 신규 `src/lib/scheduleLoadSheet.ts`(+ `.test.ts`): 탭별 목록 구성·검색·정렬 순수 함수. 매칭은 기존 `groupedMatchesForCustomer`(`src/lib/matchDisplay.ts`)·`findMatchingCustomersGrouped`(`src/lib/matchCustomerProperty.ts`)와 `useMatchExcludes`를 재사용하고 새 매칭 규칙을 만들지 않는다.
+- `src/components/ScheduleAgendaComposer.tsx`: 기존 `고객리스트`/`매물리스트` Modal을 시트로 교체. 방문일정의 `src/components/VisitPropertyPicker.tsx` 불러오기는 기존 협업 매칭 포함 동작을 유지하면서 같은 시트 모양으로 맞춘다.
+- 테스트: 단위 테스트(탭 구성, 검색, 제외 반영, 팀 항목 배지), E2E에 불러오기 선택 후 카드 표시.
+
+### K-3 저장 후 목록·상세 (시안 s4, s5, s6 / 명세 4~5절)
+- `src/lib/scheduleAgenda.ts` `agendaListSummary`: 계약·잔금·입주는 금액이 있어도 주소 한 줄을 반환. 임장은 제목=주소, 아래 건물명·호실.
+- `src/app/schedules/page.tsx`: 목록 카드에 주소 줄 표시. 전화번호는 넣지 않음.
+- `src/components/ScheduleAgendaDetail.tsx`: 방문 외는 고객/매물/공동중개 카드 묶음(전화·네비 버튼), "장소:" 중복과 시간 없는 "·" 제거. 방문은 상단 고객 카드 + 매물별 카드(시간·n번째·공동중개 배지, 주소+건물+호실, 금액, 유형·평형·방·화, 44px 전화·네비) + "매물 정보 ▾"(관리비·입주·조건·옵션·메모만, 기본 접힘, ✓ 비교) + "고객 조건 ▾".
+- 필요 시 `src/lib/visitScheduleProperties.ts`에 표시용 헬퍼 추가.
+- 테스트: `src/lib/scheduleAgenda.test.ts`(주소 줄), `src/lib/visitScheduleProperties.test.ts`(헬퍼), `e2e/schedule-agenda.spec.ts`(접힘 기본, 펼침, 연락처·주소·비밀번호 미노출).
+
+### K-4 입력 화면 디자인과 방문 매물 직접 입력·수정 화면 (시안 s1, s2, s7, s8 / 명세 1·2·6절)
+- `src/components/ScheduleAgendaComposer.tsx`: 날짜·시간 카드, 고객/매물 카드, 공동중개 카드, "+ 메모 추가", 하단 고정 저장 버튼. 수정 모드는 "일정 수정"/"수정 완료".
+- `src/components/VisitPropertyPicker.tsx`: 직접 입력 시트를 명세 2절 순서로 재구성(주소와 건물명·호실 분리, 상세 정보 기본 접힘, 옵션 "+" 칩 없음). 방문 매물 행: ⠿ 순서 변경, 눌러 고치기, ✕ 삭제. "내 매물 목록에도 저장" 스위치는 숨김.
+- 테스트: `e2e/schedule-create.spec.ts`·`e2e/schedule-navi.spec.ts`(주소만으로 네비 실행, 호실 분리 저장), 320/390px 잘림 확인.
+
+### K-5 (별도 승인 필요) 직접 입력 매물을 내 매물 목록에도 저장
+- 사용자가 따로 승인하기 전에는 진행하지 않는다. 승인 시 범위·저장 위치·중복 처리를 이 절에 다시 적는다.
+
+## ④ 주의
+- `.env*`, `supabase/migrations/001~049` 원본, `src/lib/constants/site.ts` 게이트, `/api/match-pool`의 `applyMatchPoolRedaction`, `withApiErrorLog`, 음성 입력 AI 미사용, `service_role` 서버 전용은 건드리지 않는다.
+- 매칭·알림·공유 정책과 음성/대화형 일정 등록 흐름(`agendaConversation` 등)은 바꾸지 않는다. 기존 일정 데이터(새 필드 없음)도 그대로 열려야 한다.
+- 받지 않는 정보(층수·반려동물·비밀번호)를 화면에 추가하지 않는다. 펼친 정보에 연락처·주소를 중복하지 않는다.
+- 한 단계씩만 진행하고, 단계 밖 수정이 필요하면 멈추고 보고한다.
+
+## ⑤ 검증
+- 단계마다: `npm run test:unit`, `npm run lint`, `npm run build`, 해당 E2E(`e2e/schedule-create.spec.ts`, `e2e/schedule-agenda.spec.ts`, `e2e/schedule-navi.spec.ts`).
+- 브라우저 320·360·390·430px에서 시안과 비교: 칸 순서, 접힘 기본값, 글자 잘림·어색한 줄바꿈 없음, 전화·네비 버튼 44px.
+- 완료 보고는 `docs/WORK_REPORTS/2026-12-xx-schedule-redesign-K-n.md`.
+
 # [J] 채팅 매칭 상세와 재진입
 
 ## ① 개요
