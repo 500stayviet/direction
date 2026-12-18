@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { OptionToggle } from "@/components/OptionToggle";
-import { Button } from "@/components/ui/Button";
 import { PROPERTY_OPTIONS } from "@/lib/constants";
 import { CUSTOMER_NEED_TOGGLE } from "@/lib/format";
 
@@ -15,6 +14,7 @@ export function CustomerOptionsField({
   options: string[];
   guided: boolean;
   onChange: (options: string[]) => void;
+  /** 무관 선택 시 옵션 없이 바로 다음 질문으로 넘긴다. 필요일 때는 옵션을 고른 뒤 하단 `다음`으로 진행한다. */
   onConfirm?: (options: string[]) => void;
 }) {
   const [need, setNeed] = useState<(typeof CUSTOMER_NEED_TOGGLE)[number] | "">("");
@@ -60,11 +60,6 @@ export function CustomerOptionsField({
             );
           })}
         </div>
-      ) : null}
-      {guided && choice === "필요" && onConfirm ? (
-        <Button disabled={!options.length} onClick={() => onConfirm(options)}>
-          옵션 선택 완료
-        </Button>
       ) : null}
     </fieldset>
   );
