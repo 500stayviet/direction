@@ -72,7 +72,7 @@
 
 ## 8. 기존 데이터 재사용 규칙 (2026-12-18 코드 대조 결과, 1~7절보다 우선)
 1. **매물 불러오기**: `applyListedToProperty`(`src/components/PropertyLoadPicker.tsx`)가 등록 매물의 모든 필드를 일정 매물로 복사한다(`ListedProperty extends Property`). 상세·펼친 정보에 쓰는 값(관리비·포함항목·입주·조건·옵션·메모·평형·방·화)은 모두 그대로 있다. 일정에는 불러온 시점의 복사본이 저장되고 `listedFromId`로 원본을 다시 읽는 기존 동작을 유지한다.
-2. **조건 노출 규칙은 기존 함수를 따른다**: `customerListConditions`/`propertyListConditions`(`src/lib/listCardPresentation.ts`). 대출은 `needsLoanFlag`, 보증보험은 `needsJeonseInsurance`(전세·금액 기준), 매매는 보증보험·주차 없음, 고객 주차는 `customerParkingMatters`일 때만. 시안처럼 4개를 항상 보여 주지 않는다. 방문 매물 직접 입력 시트도 고른 유형·거래에 해당하는 조건만 보여 준다.
+2. **조건 노출 규칙은 기존 함수를 따른다**: `customerListConditions`/`propertyListConditions`(`src/lib/listCardPresentation.ts`). 대출은 `needsLoanFlag`, 보증보험은 `needsJeonseInsurance`(전세·금액 기준), 매매는 보증보험·주차 항목 자체가 없음(등록 때 받지 않음), 고객 주차는 `customerParkingMatters`일 때만. 시안처럼 4개를 항상 보여 주지 않는다. 방문 매물 직접 입력 시트도 고른 유형·거래에 해당하는 조건만 보여 준다.
 3. **카드 사실 줄**은 `propertyListBasicFacts`를 쓰되 **관리비는 빼고** 펼친 "매물 정보"에만 둔다(중복 방지). 투룸 방 수 2 고정도 이 함수 규칙을 따른다.
 4. **✓ 비교 필드 대응**: 대출 `loanNeeded`(`customerLoanValue`) ↔ `loanAvailable`, 보증보험 `insuranceNeeded` ↔ `insuranceType`(`propertyInsuranceValue`), 주차 `parkingType` ↔ `parkingType`, 엘베 `elevatorNeeded` ↔ `elevator`, 옵션 `preferredOptions` ↔ `options`. 값 변환은 `src/lib/format.ts`의 `customerNeedValue`·`propertyAvailValue`·`propertyInsuranceValue`를 쓰고, 판정은 `src/lib/matchCustomerProperty.ts`의 기존 규칙(`wantsYesFits`, 비공개 함수라면 같은 파일에서 export만 추가)과 같아야 한다. 새 판정 규칙을 만들지 않는다.
 5. **고객 연락처**: `customerId`로 불러온 고객은 고객 레코드의 `phone`을 그때그때 표시하고 일정에 복사 저장하지 않는다(고객 번호가 바뀌면 자동 반영). `contactPhone`은 직접 입력한 고객, 임장, 기타일정에만 저장한다. 임장은 매물 `visitContact()` 값으로 미리 채우고 고칠 수 있다.
