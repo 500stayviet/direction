@@ -367,6 +367,7 @@ export default function SchedulesPage() {
       const holiday=holidays[day.date];
       const date=agendaDateBlock(day.date,today,holiday);
       const tone=upcomingMode?agendaDateTone(day.date,today,holiday):{bg:"#E1E4EA",ink:"#4B5563"};
+      const divider=upcomingMode?"border-[#EDF1F6]":"border-[#E2E7EE]";
       // 오늘 이후 예정 구역의 날짜에만 추가 버튼을 둔다. 로딩·실패·이전 기록·날짜 미정에는 표시하지 않는다.
       const canAdd=upcomingMode&&validDate(day.date)&&day.date>=today&&!loading&&!failed;
       const addLabel=`${Number(day.date.slice(8,10))}일 일정 추가`;
@@ -385,7 +386,7 @@ export default function SchedulesPage() {
             const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`,unseen=isShareUnseen("navi",s.id);
             const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
             const jointLine=summary.joint;
-            return <div key={s.id} id={`list-navi-${s.id}`} className={index?"border-t border-[#A7B7C9]":""}>
+            return <div key={s.id} id={`list-navi-${s.id}`} className={index?`border-t ${divider}`:undefined}>
               <PrefetchHref href={href}/>
               <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                 <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
@@ -394,7 +395,7 @@ export default function SchedulesPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start gap-[5px]">
                         <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span>
-                        <p className="min-w-0 flex-1 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere]">{agendaSubject(s,customers[s.customerId??""]?.name)}</p>
+                        <p className={`min-w-0 flex-1 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere] ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""]?.name)}</p>
                       </div>
                       {summary.condition?<p className="mt-[2px] break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
                       {kind==="visit"&&summary.address?<div className="mt-[2px] flex min-w-0 items-baseline gap-[4px] text-[11.5px] leading-[16px]"><span className="min-w-0 truncate text-[#586E86]" title={summary.address}>{summary.address}</span>{summary.propertyCount?<span className="shrink-0 whitespace-nowrap font-bold text-[#226EDF]">{summary.propertyCount}</span>:null}</div>:summary.propertyCount?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86]">{summary.propertyCount}</p>:null}
@@ -422,9 +423,9 @@ export default function SchedulesPage() {
       <ListScrollShareTarget idPrefix="list-navi" />
       <ListPageHeader kind="schedule" count={upcomingTotal} loading={loading} countPrefix="예정">
         <input aria-label="일정 검색" placeholder="일정명 · 고객 · 장소 검색" className="mt-1 block w-full min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-[14px]" value={query} onChange={e=>setQuery(e.target.value)} />
-        <div className="flex min-h-[45px] items-center justify-between gap-2">
-          <h2 data-agenda-bar-month className="text-[14px] font-extrabold text-[#465D76]">{barLabel}</h2>
-          <button type="button" data-agenda-history-toggle aria-controls="schedule-history" aria-expanded={showHistory} onClick={toggleHistory} className="inline-flex min-h-11 items-center pl-[10px] pr-[3px] text-[14px] font-medium text-[#175AAA] active:opacity-70">{showHistory?"오늘로 이동":"지난 일정"}</button>
+        <div className="flex items-end justify-between gap-2">
+          <h2 data-agenda-bar-month className="pb-1 text-[14px] font-extrabold text-[#465D76]">{barLabel}</h2>
+          <button type="button" data-agenda-history-toggle aria-controls="schedule-history" aria-expanded={showHistory} onClick={toggleHistory} className="inline-flex min-h-11 items-end pb-1 pl-[10px] pr-[3px] text-[14px] font-medium text-[#175AAA] active:opacity-70">{showHistory?"오늘로 이동":"지난 일정"}</button>
         </div>
       </ListPageHeader>
       <div ref={viewRef} data-agenda-scroll tabIndex={0} aria-label="날짜별 일정" onScroll={onTimelineScroll} className="relative [&::-webkit-scrollbar]:hidden" style={{height:areaHeight,overflowY:"auto",overflowAnchor:"none",overscrollBehavior:"contain",scrollbarWidth:"none"}}>

@@ -26,7 +26,7 @@ export function ListPageHeader({
     <header
       data-alert-anchor
       data-list-header
-      className="sticky top-0 z-20 -mx-4 mb-1 bg-[#E0F2FE]/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-[#E0F2FE]/75"
+      className={`sticky top-0 z-20 -mx-4 bg-[#E0F2FE]/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-[#E0F2FE]/75 ${schedule ? "mb-0" : "mb-1"}`}
       style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 12px)" }}
     >
       <div className="flex min-h-11 items-center gap-2">
