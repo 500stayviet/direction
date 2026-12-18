@@ -1,5 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {propertyListConditions} from "./listCardPresentation";
+import type {DealType,ListedProperty,RoomType} from "./types";
+import {visitDirectFields,visitDirectPrepare} from "./visitScheduleProperties";
 import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel,visitCardFacts,visitPropertyInfo} from "./visitScheduleProperties";
 import {MAX_SCHEDULE_PROPERTIES} from "./constants";
 import type {PublicNetworkProperty} from "./publicNetworkMatch";
@@ -71,6 +74,33 @@ test("매물 정보: 매매는 보증보험·주차·관리비 항목이 없고 
  for(const secret of ["4321","8765","0109999","0107777","0105555","비공개주소","909호"])assert.ok(!dump.includes(secret),secret);
  const empty=visitPropertyInfo(slot({roomType:"원룸",dealType:"월세"}),null);
  assert.deepEqual([empty.maintenance,empty.moveIn,empty.notes],["","",""]);
+});
+test("직접 입력 상세 칸 노출은 기존 목록 조건 규칙(propertyListConditions)과 같다",()=>{
+ const types:RoomType[]=["원룸","투룸","3룸+","오피스텔","아파트","상가","사무실","토지","건물"];
+ const deals:DealType[]=["월세","전세","매매"];
+ for(const roomType of types)for(const dealType of deals)for(const deposit of [0,1000]){
+  const p={...newVisitSlot(),roomType,dealType,deposit,visitPriceKnown:true,options:["에어컨"]};
+  const shown=propertyListConditions(p as ListedProperty).flat().map(c=>c.label).sort();
+  const f=visitDirectFields(p);
+  const expected=[f.loan&&"대출",f.insurance&&"보증보험",f.parking&&"주차",f.elevator&&"엘베",f.options&&"옵션"].filter(Boolean).sort();
+  assert.deepEqual(expected,shown,`${roomType}/${dealType}/${deposit}`);
+ }
+ const sale=visitDirectFields({roomType:"아파트",dealType:"매매",deposit:50000,visitPriceKnown:true});
+ assert.equal(sale.insurance,false);assert.equal(sale.parking,false);assert.equal(sale.maintenance,false);
+ assert.equal(visitDirectFields({roomType:"투룸",dealType:"전세",deposit:1,visitPriceKnown:true}).rooms,true);
+ assert.equal(visitDirectFields({roomType:"원룸",dealType:"전세",deposit:1,visitPriceKnown:true}).rooms,false);
+});
+test("직접 입력 저장 정리: 숨긴 칸 값 제거, 투룸 방 2 고정, 호실·건물명 분리 유지",()=>{
+ const base={...newVisitSlot(),address:" 천호동 45-12 ",buildingName:" 그린하우스 ",roomNo:" 201호 ",notes:"  ",hasPartnerAgency:false,visitContactPhone:"010-1111-2222"};
+ const sale=visitDirectPrepare({...base,roomType:"아파트",dealType:"매매",deposit:50000,visitPriceKnown:true,parkingType:"유",insuranceType:"유",maintenanceFee:7,options:["에어컨"],roomCount:3});
+ assert.deepEqual([sale.address,sale.buildingName,sale.roomNo,sale.notes],["천호동 45-12","그린하우스","201호",undefined]);
+ assert.deepEqual([sale.parkingType,sale.insuranceType,sale.maintenanceFee],[undefined,undefined,undefined]);
+ assert.deepEqual(sale.options,["에어컨"]);
+ assert.equal(sale.visitContactPhone,"010-1111-2222");
+ assert.equal(visitDirectPrepare({...base,roomType:"투룸",roomCount:undefined}).roomCount,2);
+ const land=visitDirectPrepare({...base,roomType:"토지",dealType:"매매",options:["에어컨"],elevator:true,usableArea:5,loanAvailable:"유"});
+ assert.deepEqual([land.options,land.elevator,land.usableArea,land.loanAvailable],[[],undefined,undefined,undefined]);
+ assert.equal(visitDirectPrepare({...base,hasPartnerAgency:true}).visitContactPhone,"");
 });
 test("매물 정보: 상가·토지는 옵션·대출 등 해당 없는 칸을 숨김",()=>{
  assert.deepEqual(visitPropertyInfo(home({roomType:"토지",dealType:"매매",options:["에어컨"]}),wishOf({roomType:"토지"})).options,[]);

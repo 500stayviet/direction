@@ -142,12 +142,15 @@ test("일반 신규 방문 일정은 시간 선택 전 매물 스케줄 만들�
   await prepareAppPage(page);await page.goto("/schedules/new");
   await page.getByRole("button",{name:"직접 입력"}).click();
   await page.getByRole("button",{name:"1. 고객 방문일정"}).click();
-  await page.getByRole("button",{name:/방문 매물 스케줄 만들기/}).click();
+  await page.getByRole("button",{name:"＋ 직접 입력"}).click();
   await expect(page.getByText("시간을 먼저 선택해 주세요.")).toBeVisible();
-  await expect(page.getByRole("heading",{name:"방문 매물 스케줄"})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"방문 매물 직접 입력"})).toHaveCount(0);
+  await page.getByRole("button",{name:"방문 매물 불러오기"}).click();
+  await expect(page.getByRole("heading",{name:"방문 매물 불러오기"})).toHaveCount(0);
   await page.getByLabel("고객명",{exact:true}).fill("순서 고객");
   await expect(page.getByText("종료시간")).toHaveCount(0);
-  await page.getByRole("button",{name:"추가 옵션"}).click();
+  await page.getByRole("button",{name:"메모 추가"}).click();
+  await expect(page.getByLabel("메모 (선택)")).toBeVisible();
   await expect(page.getByText("종료시간")).toHaveCount(0);
  }finally{await purgeE2eUser(userId);}
 });
@@ -173,7 +176,7 @@ test("직접입력 유형 분기와 선택 공동중개, 일정 내용 유지",a
   await page.getByRole("button",{name:futureYmd(12),exact:true}).click();
   await page.getByRole("group",{name:"시",exact:true}).getByRole("button",{name:"3",exact:true}).click();
   await page.getByRole("button",{name:"취소",exact:true}).click();
-  await expect(trigger).toHaveText(previous);
+  await expect(trigger).toHaveText(previous,{useInnerText:true});
   await page.getByLabel("고객명",{exact:true}).fill("확인 고객");
   await page.getByLabel("매물 주소",{exact:true}).fill("천호동 현대아파트");
   await expect(page.getByLabel("부동산 상호 (선택)")).toHaveCount(0);
@@ -333,13 +336,13 @@ test("일정 단계별 뒤로가기와 선택창 드래그, 7일 화면 채우�
   await page.getByRole("button",{name:"직접 입력"}).click();
   await page.getByRole("button",{name:"2. 계약서 작성"}).click();
   await page.getByLabel("고객명",{exact:true}).fill("유지 고객");
-  await page.getByRole("button",{name:"고객리스트",exact:true}).click();
+  await page.getByRole("button",{name:"고객 불러오기",exact:true}).click();
   await expect(page.getByRole("heading",{name:"고객 불러오기"})).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("heading",{name:"고객 불러오기"})).toHaveCount(0);
   await expect(page.getByRole("heading",{name:"계약서 작성"})).toBeVisible();
   await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("유지 고객");
-  await page.getByRole("button",{name:"매물리스트",exact:true}).click();
+  await page.getByRole("button",{name:"매물 불러오기",exact:true}).click();
   const handle=page.locator("[data-sheet-drag-handle]");
   const rect=await handle.boundingBox();
   expect(rect).not.toBeNull();
@@ -379,26 +382,28 @@ test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 
   await page.getByRole("button",{name:/1\. 고객 방문일정/}).click();
   await page.getByLabel("고객명",{exact:true}).fill("방문 고객");
   await fillAgendaDateTime(page,futureYmd(4),"14:00");
-  await page.getByRole("button",{name:/방문 매물 스케줄 만들기/}).click();
-  await page.getByRole("button",{name:"신규 매물 입력"}).click();
+  await page.getByRole("button",{name:"＋ 직접 입력"}).click();
+  await expect(page.getByRole("heading",{name:"방문 매물 직접 입력"})).toBeVisible();
   await page.getByLabel("매물 주소 (필수)").fill("삭제할 주소");
   await page.getByRole("button",{name:"닫기",exact:true}).last().click();
-  await page.getByRole("button",{name:"신규 매물 입력"}).click();
+  await expect(page.getByRole("heading",{name:"방문 매물 직접 입력"})).toHaveCount(0);
+  await page.getByRole("button",{name:"＋ 직접 입력"}).click();
   await expect(page.getByLabel("매물 주소 (필수)")).toHaveValue("");
   await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 성내동 123-4");
   await expect(page.getByRole("button",{name:"공동중개",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByLabel("부동산 상호 (선택)")).toBeVisible();
-  await page.getByRole("button",{name:"일반",exact:true}).click();
+  await page.getByRole("button",{name:"일반 (내 매물)",exact:true}).click();
   await expect(page.getByLabel("부동산 상호 (선택)")).toHaveCount(0);
   await page.getByRole("button",{name:"공동중개",exact:true}).click();
   await page.getByLabel("부동산 상호 (선택)").fill("협력부동산");
   await page.getByRole("button",{name:"방문 매물 추가"}).click();
-  await page.getByRole("button",{name:"선택 완료"}).click();
+  await expect(page.getByRole("heading",{name:"방문 매물 직접 입력"})).toHaveCount(0);
   await expect(page.getByText(/성내동 123-4/)).toBeVisible();
   await page.getByRole("button",{name:"일정 저장"}).click();
   await expect(page).toHaveURL(/\/schedules$/);
   await page.locator("[id^=list-navi-]").filter({hasText:"방문 고객"}).click();
-  await expect(page.getByText(/성내동 123-4/)).toBeVisible();
+  await expect(page).toHaveURL(/\/schedules\/[^/?]+\?from=schedules/);
+  await expect(page.locator("[data-visit-property] p").filter({hasText:/성내동 123-4/})).toBeVisible();
   await page.goto("/properties");
   await expect(page.getByText(/성내동 123-4/)).toHaveCount(0);
  } finally {await purgeE2eUser(userId);}
@@ -415,7 +420,7 @@ test("직접입력 고객 불러오기는 선택한 고객을 화면에 반영�
   await prepareAppPage(page);await page.goto("/schedules/new");
   await page.getByRole("button",{name:"직접 입력"}).click();
   await page.getByRole("button",{name:"2. 계약서 작성"}).click();
-  await page.getByRole("button",{name:"고객리스트",exact:true}).click();
+  await page.getByRole("button",{name:"고객 불러오기",exact:true}).click();
   await expect(page.getByRole("heading",{name:"고객 불러오기"})).toBeVisible();
   const confirm=page.getByRole("button",{name:"이 고객으로 선택"});
   await expect(confirm).toBeDisabled();
@@ -423,7 +428,12 @@ test("직접입력 고객 불러오기는 선택한 고객을 화면에 반영�
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(page.getByRole("heading",{name:"고객 불러오기"})).toHaveCount(0);
-  await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("불러올 고객");
+  // 불러온 고객은 카드로 표시한다(이름·전화·전화 버튼). 전화번호는 일정에 복사하지 않고 고객 레코드에서 표시만 한다.
+  const customerCard=page.locator("[data-agenda-customer-card]");
+  await expect(customerCard).toContainText("불러올 고객");
+  await expect(customerCard).toContainText("010-1234-5678");
+  await expect(customerCard.locator('a[href^="tel:"]')).toHaveCount(1);
+  await expect(page.getByLabel("고객명",{exact:true})).toHaveCount(0);
  }finally{await purgeE2eUser(userId);}
 });
 

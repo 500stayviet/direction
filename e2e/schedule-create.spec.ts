@@ -105,7 +105,10 @@ test("기본 직접입력: 고객 연락처·공동중개 연락처는 선택이
     // 비워도 저장된다(선택 값).
     await page.getByLabel("고객 연락처 (선택)", { exact: true }).fill("");
     await page.getByLabel("공동중개 연락처 (선택)").fill("");
-    await page.getByRole("button", { name: "일정 저장" }).click();
+    // 수정 화면: 제목 "일정 수정", 저장 버튼 "수정 완료"
+    await expect(page.getByRole("heading", { name: "일정 수정" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "일정 저장" })).toHaveCount(0);
+    await page.getByRole("button", { name: "수정 완료" }).click();
     await page.getByRole("button", { name: "수정" }).click();
     await expect(page.getByLabel("고객 연락처 (선택)", { exact: true })).toHaveValue("");
     await expect(page.getByLabel("공동중개 연락처 (선택)")).toHaveValue("");
@@ -143,6 +146,119 @@ test("기본 직접입력: 임장·기타일정은 이름 칸 없이 연락처�
     await page.locator("[id^=list-navi-]").filter({ hasText: "등기부등본 발급" }).click();
     await page.getByRole("button", { name: "수정" }).click();
     await expect(page.getByLabel("연락처 (선택)", { exact: true })).toHaveValue("010-7777-0001");
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
+
+test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/호실 분리·매매 조건 숨김, 행 수정·삭제와 수정 완료", async ({
+  page,
+}) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("schvis");
+  let userId: string | undefined;
+
+  try {
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+
+    await prepareAppPage(page);
+    await page.goto("/schedules/new");
+    await page.getByRole("button", { name: "직접 입력" }).click();
+    await page.getByRole("button", { name: /1\. 고객 방문일정/ }).click();
+    // 하단 고정 저장 버튼은 입력 화면에서 항상 보인다.
+    await expect(page.getByRole("button", { name: "일정 저장" })).toBeVisible();
+    await page.getByLabel("고객명", { exact: true }).fill("시트 고객");
+    await fillAgendaDateTime(page, futureYmd(8), "11:00");
+
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 760 });
+      await page.getByRole("button", { name: "＋ 직접 입력" }).click();
+      const sheet = page.getByRole("heading", { name: "방문 매물 직접 입력" });
+      await expect(sheet).toBeVisible();
+      // 순서: 방문 시간 → 공동중개 → 거래·금액 → 주소 → 상세 정보
+      const labels = ["방문 시간", "공동중개 여부", "거래·금액", "주소", "상세 정보 (선택)"];
+      const tops: number[] = [];
+      for (const text of labels) {
+        const box = await page.getByText(text, { exact: true }).first().boundingBox();
+        expect(box, text).not.toBeNull();
+        tops.push(box!.y);
+      }
+      expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+      // 상세 정보는 기본 접힘이고 옵션 "+" 칩이 없다.
+      await expect(page.getByRole("button", { name: /상세 정보/ })).toHaveAttribute("aria-expanded", "false");
+      await expect(page.getByRole("group", { name: "거래 종류" })).toBeVisible();
+      await expect(page.getByText("옵션", { exact: true })).toHaveCount(0);
+      // 가로 넘침·잘림 없음
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+      await page.getByRole("button", { name: "닫기", exact: true }).last().click();
+    }
+
+    await page.getByRole("button", { name: "＋ 직접 입력" }).click();
+    await page.getByRole("button", { name: "일반 (내 매물)", exact: true }).click();
+    await page.getByLabel("연락처 (선택)", { exact: true }).last().fill("010-9999-0000");
+    await page.getByRole("button", { name: "전세", exact: true }).click();
+    await page.getByLabel("보증금 (만원)").fill("19000");
+    await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 천호동 45-12");
+    await page.getByLabel("건물명").fill("그린하우스");
+    await page.getByLabel("호실").fill("201호");
+    await expect(page.getByText(/호실은 따로 적어요/)).toBeVisible();
+    // 전세 조건: 보증보험·주차 보임 → 매매로 바꾸면 보증보험·주차 항목 자체가 숨겨진다.
+    await page.getByRole("button", { name: /상세 정보/ }).click();
+    await expect(page.getByRole("button", { name: "보증보험 가능" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "주차 가능" })).toBeVisible();
+    await page.getByRole("button", { name: "매매", exact: true }).click();
+    await expect(page.getByRole("button", { name: "보증보험 가능" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "주차 가능" })).toHaveCount(0);
+    await page.getByRole("button", { name: "전세", exact: true }).click();
+    await page.getByRole("button", { name: "방문 매물 추가" }).click();
+
+    // 두 번째 매물(공동중개 기본)
+    await page.getByRole("button", { name: "＋ 직접 입력" }).click();
+    await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 성내동 123-4");
+    await page.getByRole("button", { name: "방문 매물 추가" }).click();
+
+    const first = page.getByRole("button", { name: "1번 방문 매물 수정" });
+    await expect(first).toContainText("11:00");
+    await expect(first).toContainText("천호동 45-12");
+    await expect(first).toContainText("그린하우스");
+    await expect(first).toContainText("201호");
+    await expect(page.getByRole("button", { name: "2번 방문 매물 수정" })).toContainText("11:30");
+
+    // 행을 눌러 고치기: 값이 채워진 채 열리고 상세 정보는 다시 접힌 상태로 시작한다.
+    await first.click();
+    await expect(page.getByRole("heading", { name: "방문 매물 수정" })).toBeVisible();
+    await expect(page.getByLabel("건물명")).toHaveValue("그린하우스");
+    await expect(page.getByLabel("호실")).toHaveValue("201호");
+    await expect(page.getByRole("button", { name: /상세 정보/ })).toHaveAttribute("aria-expanded", "false");
+    await page.getByLabel("호실").fill("202호");
+    await page.getByRole("button", { name: "변경 완료" }).click();
+    await expect(page.getByRole("button", { name: "1번 방문 매물 수정" })).toContainText("202호");
+
+    // 순서 변경(⠿ 손잡이, 키보드 화살표도 같은 동작): 아래로 → 위로
+    await page.getByRole("button", { name: "1번 방문 순서 끌어서 변경" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("button", { name: "1번 방문 매물 수정" })).toContainText("성내동 123-4");
+    await expect(page.getByRole("button", { name: "1번 방문 매물 수정" })).toContainText("11:00");
+    await page.getByRole("button", { name: "2번 방문 순서 끌어서 변경" }).focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("button", { name: "1번 방문 매물 수정" })).toContainText("202호");
+
+    // 삭제
+    await page.getByRole("button", { name: "방문 매물 삭제" }).last().click();
+    await expect(page.getByRole("button", { name: "2번 방문 매물 수정" })).toHaveCount(0);
+    await page.getByRole("button", { name: "일정 저장" }).click();
+    await expect(page).toHaveURL(/\/schedules$/);
+
+    // 수정 화면에서 값 복원, 수정 완료
+    await page.locator("[id^=list-navi-]").filter({ hasText: "시트 고객" }).click();
+    await expect(page.getByText("그린하우스").first()).toBeVisible();
+    await page.getByRole("button", { name: "수정", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "일정 수정" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "1번 방문 매물 수정" })).toContainText("202호");
+    await page.getByRole("button", { name: "수정 완료" }).click();
   } finally {
     await purgeE2eUser(userId);
   }

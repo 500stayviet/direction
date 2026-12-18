@@ -68,6 +68,42 @@ export function visitPropertyInfo(p:Property,customer?:Partial<VisitCustomerWish
   notes:p.notes?.trim()??"",
  };
 }
+export type VisitDirectFields={area:boolean;rooms:boolean;baths:boolean;maintenance:boolean;loan:boolean;insurance:boolean;parking:boolean;elevator:boolean;options:boolean};
+const RESIDENTIAL_TYPES=["원룸","투룸","3룸+","오피스텔","아파트"];
+/**
+ * 방문 매물 직접 입력 시트의 상세 칸 노출. 조건은 기존 `propertyListConditions`·`needsMaintenanceFee` 규칙과 같고
+ * (대출 `needsLoanFlag`, 보증보험 `needsJeonseInsurance`, 매매는 주차 항목 없음, 토지는 엘베 없음, 상가·사무실·토지·건물은 옵션 없음) 새 규칙을 만들지 않는다.
+ */
+export function visitDirectFields(p:Pick<Property,"roomType"|"dealType"|"deposit"|"visitPriceKnown">):VisitDirectFields {
+ const rt=p.roomType,land=rt==="토지",building=rt==="건물";
+ const residential=!rt||RESIDENTIAL_TYPES.includes(rt);
+ return {
+  area:!land&&!building,
+  rooms:rt==="투룸"||rt==="3룸+"||rt==="오피스텔"||rt==="아파트",
+  baths:residential&&Boolean(rt),
+  maintenance:needsMaintenanceFee(p.dealType,rt),
+  loan:needsLoanFlag(rt),
+  insurance:needsJeonseInsurance(p.dealType,rt,p.visitPriceKnown===false?undefined:p.deposit),
+  parking:!land&&!building&&p.dealType!=="매매",
+  elevator:!land,
+  options:!land&&!building&&!skipsResidentialExtras(rt),
+ };
+}
+/** 저장 직전 정리: 노출되지 않는 칸의 값은 비우고 투룸 방 수는 2로 고정한다. 주소·메모는 앞뒤 공백만 정리. */
+export function visitDirectPrepare(p:Property):Property {
+ const f=visitDirectFields(p);
+ const next:Property={...p,address:p.address.trim(),roomNo:p.roomNo.trim(),buildingName:(p.buildingName??"").trim(),notes:p.notes?.trim()||undefined,visitContactPhone:p.hasPartnerAgency?"":p.visitContactPhone};
+ if(!f.area)next.usableArea=undefined;
+ if(!f.rooms)next.roomCount=undefined;else if(p.roomType==="투룸")next.roomCount=2;
+ if(!f.baths)next.bathroomCount=undefined;
+ if(!f.maintenance)next.maintenanceFee=undefined;
+ if(!f.loan)next.loanAvailable=undefined;
+ if(!f.insurance)next.insuranceType=undefined;
+ if(!f.parking)next.parkingType=undefined;
+ if(!f.elevator)next.elevator=undefined;
+ if(!f.options)next.options=[];
+ return next;
+}
 export function moveVisitSlot(items:Property[],from:number,to:number):Property[] {
   if(from<0||to<0||from>=items.length||to>=items.length||from===to)return items;
   const next=[...items];const [slot]=next.splice(from,1);next.splice(to,0,slot);return next;
