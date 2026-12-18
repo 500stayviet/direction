@@ -2643,6 +2643,25 @@ describe("조건 필요/무관 답 인식", () => {
     assert.equal(parseIntakeStep("네", "loan", "customer", prior).ok, false);
   });
 
+  it("음성 엔진이 보낸 `피료`를 `필요`로 읽는다", () => {
+    for (const answer of ["피료", "네 피료해요"]) {
+      assert.equal(parseIntakeStep(answer, "loan", "customer", prior).partial.loan, "유", answer);
+      assert.equal(parseIntakeStep(answer, "elevator", "customer", prior).partial.elevator, "유", answer);
+      assert.equal(parseIntakeStep(answer, "parking", "property", prior).partial.parking, "유", answer);
+    }
+    assert.equal(parseIntakeStep("보증보험 피료", "insurance", "customer", prior).partial.insurance, "유");
+    for (const answer of ["피료 없어요", "불피료"]) {
+      assert.equal(parseIntakeStep(answer, "loan", "customer", prior).partial.loan, "무", answer);
+      assert.equal(parseIntakeStep(answer, "parking", "property", prior).partial.parking, "무", answer);
+    }
+    const flags = parseIntakeStep("대출 피료 보증보험 피료 없어요 주차 피료", "flags", "customer", prior);
+    assert.equal(flags.partial.loan, "유");
+    assert.equal(flags.partial.insurance, "무");
+    assert.equal(flags.partial.parking, "유");
+    // 자유 입력(옵션명)은 바꾸지 않는다
+    assert.equal(parseIntakeStep("피료", "notes", "customer", prior).partial.notes, "피료");
+  });
+
   it("기존 단독 답·줄임말·희망 문장 처리는 그대로다", () => {
     assert.equal(parseIntakeStep("필요", "loan", "customer", prior).partial.loan, "유");
     assert.equal(parseIntakeStep("무관", "parking", "customer", prior).partial.parking, "무");

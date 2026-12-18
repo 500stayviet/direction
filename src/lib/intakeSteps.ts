@@ -81,7 +81,11 @@ export function talkNormalizeModeForStep(
 }
 
 function normalizeTalkStep(raw: string, step: IntakeStepKey): string {
-  return normalizeIntakeInput(raw, talkNormalizeModeForStep(step));
+  const normalized = normalizeIntakeInput(raw, talkNormalizeModeForStep(step));
+  // 음성 엔진이 ‘필요’를 ‘피료’로 보내는 경우(조건 묶음만)
+  return isConditionKey(step) || step === "flags" || step === "elevator"
+    ? normalized.replace(/피료/g, "필요")
+    : normalized;
 }
 
 function pickTalkMobilePhone(

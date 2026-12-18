@@ -2195,19 +2195,38 @@ export function IntakeTalkModal({
             >
               입력 완료! 수정할 내용이 없으면 ‘{isLastCard ? "입력 내용 확인" : "다음"}’을 누르세요.
             </p>
-          ) : listening ? (
+          ) : listening && !cardMode ? (
             <p
               className="flex min-h-[1.125rem] items-center justify-center gap-2 break-words text-[13px] font-medium text-gray-400"
               role="status"
             >
               <ListeningMicMeter live={composedLive} />
-              {/* 12-a: 긴 실시간 인식이 조작부를 밀어내지 않게 카드 아래에서는 한 줄로 줄인다(전체는 카드에 표시) */}
-              <span className={cardMode ? "min-w-0 truncate" : undefined}>
-                {showJibunListening
-                  ? TALK_LOCATION_JIBUN_LISTENING
-                  : composedLive || "듣는 중…"}
+              <span>
+                {showJibunListening ? TALK_LOCATION_JIBUN_LISTENING : composedLive || "듣는 중…"}
               </span>
             </p>
+          ) : listening ? (
+            <>
+              {composedLive.trim() ? (
+                <div className="rounded-xl border border-blue-100 bg-white px-3 py-2.5">
+                  <p
+                    className="line-clamp-2 break-keep [overflow-wrap:anywhere] text-center text-[16px] font-semibold leading-snug text-green-700"
+                    data-testid="intake-talk-transcript"
+                  >
+                    {composedLive}
+                  </p>
+                </div>
+              ) : null}
+              <p
+                className="flex min-h-[1.125rem] items-center justify-center gap-2 break-words text-[13px] font-medium text-gray-400"
+                role="status"
+              >
+                <ListeningMicMeter live={composedLive} />
+                <span className="min-w-0 truncate">
+                  {showJibunListening ? TALK_LOCATION_JIBUN_LISTENING : "듣는 중…"}
+                </span>
+              </p>
+            </>
           ) : cardMode && isLastCard && !reviewReady && !error ? (
             <button
               type="button"
