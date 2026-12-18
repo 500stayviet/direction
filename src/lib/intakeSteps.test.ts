@@ -2625,6 +2625,24 @@ describe("조건 필요/무관 답 인식", () => {
     assert.equal(parseIntakeStep("보증보험은 가능해요", "insurance", "property", prior).partial.insurance, "유");
   });
 
+  it("말끝 변형과 맞장구가 붙은 단독 답도 읽는다", () => {
+    for (const answer of ["필요해", "필요하다", "네 필요해요", "예 필요"]) {
+      assert.equal(parseIntakeStep(answer, "loan", "customer", prior).partial.loan, "유", answer);
+      assert.equal(parseIntakeStep(answer, "elevator", "customer", prior).partial.elevator, "유", answer);
+      assert.equal(parseIntakeStep(answer, "parking", "property", prior).partial.parking, "유", answer);
+    }
+    for (const answer of ["무관해", "상관없어", "상관 없어요"]) {
+      assert.equal(parseIntakeStep(answer, "insurance", "customer", prior).partial.insurance, "무", answer);
+    }
+    for (const answer of ["무관이요", "무관해", "상관없어요", "필요 없어요", "네 무관"]) {
+      const r = parseIntakeStep(answer, "options", "customer", prior);
+      assert.equal(r.ok, true, answer);
+      assert.equal(r.display, "옵션 무관", answer);
+    }
+    // 단독 `네`는 어느 값인지 알 수 없어 받지 않는다
+    assert.equal(parseIntakeStep("네", "loan", "customer", prior).ok, false);
+  });
+
   it("기존 단독 답·줄임말·희망 문장 처리는 그대로다", () => {
     assert.equal(parseIntakeStep("필요", "loan", "customer", prior).partial.loan, "유");
     assert.equal(parseIntakeStep("무관", "parking", "customer", prior).partial.parking, "무");

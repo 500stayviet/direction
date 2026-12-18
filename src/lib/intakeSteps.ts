@@ -579,15 +579,18 @@ export function talkStepUsesStandaloneAnswer(key: IntakeStepKey): boolean {
   return key === "usableArea" || isConditionKey(key) || key === "elevator" || key === "options";
 }
 
+/** 단독 답 앞의 맞장구(네·예·응)는 값이 아니므로 뗀다 */
+const STANDALONE_ACK = /^(?:네|예|응|넵|네네)(?=.)/;
+
 function conditionAnswerWithLabel(text: string, label: string): string {
-  const answer = text.replace(/[\s.!?,。！？]/g, "");
-  if (/^(?:필요(?:해요|합니다|함|요)?|가능(?:해요|합니다|함|요)?|유|있음|있어요|있습니다)$/.test(answer)) {
+  const answer = text.replace(/[\s.!?,。！？]/g, "").replace(STANDALONE_ACK, "");
+  if (/^(?:필요(?:해요|합니다|함|요|해|하다|하죠)?|가능(?:해요|합니다|함|요|해|하다)?|유|있음|있어요|있습니다)$/.test(answer)) {
     return label + " 가능";
   }
   if (/^(?:불필요(?:해요|합니다|함|요)?|필요없(?:어요|습니다|음|다|어)?|불가(?:해요|합니다|함|요)?|무|없음|없어요|없습니다)$/.test(answer)) {
     return label + " 불가";
   }
-  if (/^(?:무관(?:해요|합니다|함|입니다|이요)?|상관없(?:어요|습니다|음)?|상관없어도돼요)$/.test(answer)) {
+  if (/^(?:무관(?:해요|합니다|함|입니다|이요|해|요)?|상관없(?:어요|습니다|음|어|다)?|상관없어도돼요)$/.test(answer)) {
     return label + " 무관";
   }
   return text;
@@ -1966,10 +1969,12 @@ export function parseIntakeStep(
 
   if (step === "options") {
     const standalone = opts?.standaloneAnswer !== false;
-    const optionAnswer = text.replace(/[\s.!?,。！？]/g, "");
+    const optionAnswer = text.replace(/[\s.!?,。！？]/g, "").replace(STANDALONE_ACK, "");
+    // 고객 옵션 무관: 무관·불필요·필요 없어요·상관없어요(맞장구·말끝 변형 포함)
+    const optionIrrelevant = "(?:무관(?:합니다|입니다|해요|이요|해|요)?|불필요(?:합니다|해요|요)?|필요없(?:어요|습니다|음|어|다)?|상관없(?:어요|습니다|음|어|다)?)";
     const irrelevant = kind === "customer" && (
-      /^(?:희망)?옵션(?:무관|불필요)(?:합니다|입니다|해요|요)?$/.test(optionAnswer) ||
-      (standalone && /^(?:무관|불필요)(?:합니다|입니다|해요|요)?$/.test(optionAnswer))
+      new RegExp(`^(?:희망)?옵션${optionIrrelevant}$`).test(optionAnswer) ||
+      (standalone && new RegExp(`^${optionIrrelevant}$`).test(optionAnswer))
     );
     const found = parseTalkOptionsStep(irrelevant ? "옵션 없음" : text, standalone);
     if (found.options.length === 0 && !found.none) {
