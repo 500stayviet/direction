@@ -669,7 +669,7 @@ it("고객·매물 공용 목록 헤더는 뒤로가기 없이 안전영역+12px
     const markup = renderToStaticMarkup(createElement(ListPageHeader, { kind, count:32, loading:false }));
     assert.match(markup, /data-list-header="true"/);
     assert.match(markup, /sticky top-0/);
-    assert.match(markup, /mb-1 /);
+    assert.match(markup, /class="(?:[^"]*\s)?mb-1(?:\s[^"]*)?"/);
     assert.ok(markup.includes("calc(env(safe-area-inset-top, 0px) + 12px)"));
     assert.ok(markup.includes(`${label}리스트`));
     assert.ok(markup.includes(`총 32${kind === "customer" ? "명" : "건"}`));

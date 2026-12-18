@@ -18,9 +18,25 @@ export const scheduleDate = (now = new Date()) => new Date(now.getTime()+9*36000
 export const addAgendaDays = (date:string,days:number) => new Date(new Date(date+"T00:00:00Z").getTime()+days*86400000).toISOString().slice(0,10);
 export const validDate = (v:string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v+"T00:00:00Z")) && new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 export const validTime = (v:string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
-export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string};
-export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined});
+export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string;jointBrokeragePhone?:string;contactPhone?:string};
+export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined,jointBrokeragePhone:kind==="contract"||kind==="balance"?"":undefined,contactPhone:""});
 export const agendaHasCustomer = (kind:ScheduleKind) => ["visit","contract","balance","moveIn"].includes(kind);
+/** 모든 종류에 선택 연락처 칸이 있다. 이름 칸이 없는 임장·기타는 '연락처', 나머지는 '고객 연락처'. */
+export const agendaHasContactPhone = (_kind:ScheduleKind) => true;
+export const agendaContactLabel = (kind:ScheduleKind) => agendaHasCustomer(kind)?"고객 연락처":"연락처";
+/** 전화번호 정리: 숫자와 하이픈만 남기고 길이를 제한한다. 형식·필수 검사는 하지 않는다. */
+export function cleanAgendaPhone(value:unknown):string {
+ return typeof value==="string"?value.replace(/[^\d-]/g,"").slice(0,20):"";
+}
+/** 저장할 고객·현장 연락처. 등록 고객(customerId)은 고객 레코드를 표시만 하므로 저장하지 않는다. */
+export function agendaContactToSave(d:Pick<AgendaDraft,"kind"|"customerId"|"contactPhone">):string|undefined {
+ if(!agendaHasContactPhone(d.kind)||(agendaHasCustomer(d.kind)&&d.customerId))return undefined;
+ return cleanAgendaPhone(d.contactPhone)||undefined;
+}
+/** 저장할 공동중개 연락처. 공동중개를 켠 계약·잔금 일정만. */
+export function agendaJointPhoneToSave(d:Pick<AgendaDraft,"kind"|"jointBrokerage"|"jointBrokeragePhone">):string|undefined {
+ return agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanAgendaPhone(d.jointBrokeragePhone)||undefined:undefined;
+}
 export const agendaHasAddress = (kind:ScheduleKind) => ["contract","balance","moveIn","outing"].includes(kind);
 export const agendaHasJointBrokerage = (kind:ScheduleKind) => kind==="contract"||kind==="balance";
 export function cleanJointBrokerageName(value:unknown):string {

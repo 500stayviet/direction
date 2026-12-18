@@ -16,6 +16,9 @@
 - `src/components/ScheduleAgendaComposer.tsx`: 기존 직접 입력 화면에 연락처(선택) 칸과 공동중개 연락처 칸 추가, 불러온 고객 전화·매물 `visitContact()` 자동 입력(사용자가 고칠 수 있음). 단 `customerId` 고객은 레코드 `phone`을 표시만 하고 `contactPhone`에 복사하지 않음(명세 8-5). 저장·수정 시 payload 반영, 기존 일정 불러오기 시 값 복원.
 - 확인만(필요 시 최소 수정): `src/lib/storage.ts`의 `omitServerScheduleFields`, `src/lib/serverWorkspaceEntities.ts`의 schedule payload 처리에서 새 필드가 빠지지 않는지. `src/lib/naviMeetingSampleCollect.ts`에는 전화번호를 넣지 않는다.
 - 테스트: `src/lib/scheduleAgenda.test.ts`(빈 값 저장 허용, 종류별 칸, 값 정리), `e2e/schedule-create.spec.ts`(연락처 입력·저장·재진입 복원).
+- 검증 기록: `main` 54d7264와 K-1에서 `node --import tsx --test src/lib/networkShare.test.ts` 실행 시 공용 목록 헤더 검사가 실패했다. `mb-1`이 class 속성의 마지막 토큰일 때 기존 `/mb-1 /` 검사가 찾지 못했다. 사용자 승인으로 같은 테스트의 클래스 토큰 검사만 수정했다.
+- Playwright 재현: 계약서 작성 후 일정 목록에서 거래 배지 `계약`과 이름 `확인 고객`은 각각 표시되지만, 기존 E2E가 한 요소에서 `계약서 작성 · 확인 고객`을 찾다가 대기 시간 초과가 났다. 신규 연락처 테스트에도 같은 형식의 선택자가 있어 실제 카드의 배지와 이름을 각각 확인한 뒤 이름을 눌러 상세로 이동하도록 테스트에 반영한다.
+- 회귀 E2E의 기존 기대값도 실제 화면과 대조했다. 기존 방문 상세는 `원터치 네비게이션` 버튼과 `tel:` 링크를 검사하고, 현장 네비의 고객명은 미리보기 중복을 피하도록 본문에서 검사한다. 대화 단계 뒤로가기는 마이크 모드의 종류 선택이 뜬 상태를 사용한다. 방문 매물 취소·저장 테스트에서는 3일 미리보기 밖의 미래 날짜를 사용해 목록 클릭과의 간섭을 피한다. 앱 동작은 수정하지 않는다.
 
 ### K-2 불러오기 하단 시트 (시안 s3 / 명세 3절)
 - 신규 `src/components/ScheduleLoadSheet.tsx`: 매물(매칭/내 매물/팀 공유)·고객(매칭/내 고객/최근) 탭, 검색, 행 요약, 라디오 + 하단 선택 버튼. 상대가 이미 골라졌으면 매칭 탭부터.

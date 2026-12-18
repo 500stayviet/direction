@@ -352,6 +352,10 @@ export interface Schedule extends SharedMeta {
   jointBrokerage?: boolean;
   /** 계약서/잔금 공동중개 상대 부동산 상호 (선택). */
   jointBrokerageName?: string;
+  /** 공동중개 상대 부동산 연락처 (선택, 계약서·잔금 일정). */
+  jointBrokeragePhone?: string;
+  /** 직접 입력한 고객·현장 연락처 (선택). customerId 고객의 전화번호는 복사 저장하지 않는다. */
+  contactPhone?: string;
   endTime?: string;
   location?: string;
   notes?: string;

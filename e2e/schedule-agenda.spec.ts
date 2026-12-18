@@ -188,7 +188,8 @@ test("직접입력 유형 분기와 선택 공동중개, 일정 내용 유지",a
   await expect(page).toHaveURL(/\/schedules$/);
   const card=page.locator("[id^=list-navi-]").filter({hasText:"확인 고객"});
   await expect(card).toContainText("공동중개 · 천호공인중개사");await expect(card).toContainText("천호동 현대아파트");
-  await card.getByText("계약서 작성 · 확인 고객").click();
+  await expect(card.getByText("계약",{exact:true})).toBeVisible();
+  await card.getByText("확인 고객",{exact:true}).click();
   await expect(page.getByText("공동중개 · 천호공인중개사",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"수정"}).click();
   await expect(page.getByLabel("공동중개 (선택)")).toBeChecked();
@@ -357,6 +358,10 @@ test("일정 단계별 뒤로가기와 선택창 드래그, 7일 화면 채우�
   await expect(page.getByRole("button",{name:"직접 입력"})).toBeVisible();
   await expect(page).toHaveURL(/\/schedules\/new$/);
   await page.getByRole("button",{name:"대화로 입력"}).click();
+  await expect(page.getByRole("button",{name:"6. 기타일정"})).toBeVisible();
+  await expect(page.getByText("어떤 일정을 등록할까요? 번호를 선택해 주세요.")).toBeVisible();
+  const textSwitch=page.getByRole("button",{name:"직접입력",exact:true});
+  if(await textSwitch.isVisible())await textSwitch.click();
   await expect(page.getByPlaceholder("메시지 입력")).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("button",{name:"대화로 입력"})).toBeVisible();
@@ -373,7 +378,7 @@ test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 
   await page.getByRole("button",{name:"직접 입력"}).click();
   await page.getByRole("button",{name:/1\. 고객 방문일정/}).click();
   await page.getByLabel("고객명",{exact:true}).fill("방문 고객");
-  await fillAgendaDateTime(page,futureYmd(2),"14:00");
+  await fillAgendaDateTime(page,futureYmd(4),"14:00");
   await page.getByRole("button",{name:/방문 매물 스케줄 만들기/}).click();
   await page.getByRole("button",{name:"신규 매물 입력"}).click();
   await page.getByLabel("매물 주소 (필수)").fill("삭제할 주소");

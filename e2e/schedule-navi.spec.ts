@@ -69,9 +69,10 @@ test("현장 리드: 고객 전화번호 없으면 전화번호 미입력", asyn
     await prepareAppPage(page);
     await page.goto(`/navi/${schedule.id}`);
     await expect(page.getByText("현장 고객")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("전화없는고객", { exact: true })).toBeVisible();
-    await expect(page.getByText("전화번호 미입력")).toBeVisible();
-    await expect(page.getByText("고객", { exact: true })).toBeVisible();
+    const main = page.locator("main");
+    await expect(main.getByText("전화없는고객", { exact: true })).toBeVisible();
+    await expect(main.getByText("전화번호 미입력")).toBeVisible();
+    await expect(main.getByText("고객", { exact: true })).toBeVisible();
   } finally {
     await purgeE2eUser(userId);
   }

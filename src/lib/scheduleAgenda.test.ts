@@ -105,6 +105,46 @@ test("초안과 패치에 종료시간이 없다",()=>{
  assert.equal("endTime" in emptyAgenda("visit","2026-12-13"),false);
  assert.equal("endTime" in sanitizeAgendaPatch({time:"09:00",endTime:"10:00"}),false);
 });
+import {agendaHasContactPhone,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,cleanAgendaPhone,agendaHasCustomer} from "./scheduleAgenda";
+test("연락처는 선택: 빈 값이어도 모든 종류가 저장 가능하다",()=>{
+ const base={date:"2026-12-20",time:"10:00"};
+ assert.equal(agendaIssue({...emptyAgenda("visit"),...base,guestName:"김철수"}),null);
+ assert.equal(agendaIssue({...emptyAgenda("contract"),...base,guestName:"김철수",jointBrokerage:true,jointBrokeragePhone:""}),null);
+ assert.equal(agendaIssue({...emptyAgenda("outing"),...base,location:"서울 강동구 천호동 45-12"}),null);
+ assert.equal(agendaIssue({...emptyAgenda("other"),...base,title:"등기부등본 발급"}),null);
+ assert.equal(emptyAgenda("visit").contactPhone,"");
+ assert.equal(emptyAgenda("contract").jointBrokeragePhone,"");
+ assert.equal(emptyAgenda("visit").jointBrokeragePhone,undefined);
+});
+test("종류별 연락처 칸: 전 종류 노출, 임장·기타는 이름 칸 없이 '연락처'",()=>{
+ for(const kind of ["visit","contract","balance","moveIn","outing","other"] as const)assert.equal(agendaHasContactPhone(kind),true);
+ assert.deepEqual((["visit","contract","balance","moveIn"] as const).map(agendaContactLabel),Array(4).fill("고객 연락처"));
+ assert.deepEqual((["outing","other"] as const).map(agendaContactLabel),["연락처","연락처"]);
+ assert.equal(agendaHasCustomer("outing"),false);assert.equal(agendaHasCustomer("other"),false);
+ assert.equal(agendaHasJointBrokerage("contract")&&agendaHasJointBrokerage("balance"),true);
+ assert.equal(agendaHasJointBrokerage("visit")||agendaHasJointBrokerage("moveIn")||agendaHasJointBrokerage("outing")||agendaHasJointBrokerage("other"),false);
+});
+test("전화번호 정리: 숫자와 하이픈만, 빈 값·비문자열은 빈 문자열",()=>{
+ assert.equal(cleanAgendaPhone(" 010 1234 5678 "),"01012345678");
+ assert.equal(cleanAgendaPhone("010-1234-5678"),"010-1234-5678");
+ assert.equal(cleanAgendaPhone("02)123.4567 abc"),"021234567");
+ assert.equal(cleanAgendaPhone(""),"");assert.equal(cleanAgendaPhone(undefined),"");assert.equal(cleanAgendaPhone(1234),"");
+ assert.equal(cleanAgendaPhone("1".repeat(50)).length,20);
+});
+test("저장 연락처: 직접 입력 고객·임장·기타만 저장하고 등록 고객(customerId)은 복사하지 않는다",()=>{
+ assert.equal(agendaContactToSave({kind:"visit",customerId:"",contactPhone:"010-5555-1212"}),"010-5555-1212");
+ assert.equal(agendaContactToSave({kind:"visit",customerId:"c1",contactPhone:"010-5555-1212"}),undefined);
+ assert.equal(agendaContactToSave({kind:"moveIn",customerId:"c1",contactPhone:"010-5555-1212"}),undefined);
+ assert.equal(agendaContactToSave({kind:"outing",customerId:"",contactPhone:"010-7777-0001"}),"010-7777-0001");
+ assert.equal(agendaContactToSave({kind:"other",customerId:"",contactPhone:"  "}),undefined);
+ assert.equal(agendaContactToSave({kind:"balance",customerId:"",contactPhone:undefined}),undefined);
+});
+test("저장 공동중개 연락처: 공동중개를 켠 계약·잔금만",()=>{
+ assert.equal(agendaJointPhoneToSave({kind:"contract",jointBrokerage:true,jointBrokeragePhone:"02-123-4567"}),"02-123-4567");
+ assert.equal(agendaJointPhoneToSave({kind:"balance",jointBrokerage:true,jointBrokeragePhone:""}),undefined);
+ assert.equal(agendaJointPhoneToSave({kind:"contract",jointBrokerage:false,jointBrokeragePhone:"02-123-4567"}),undefined);
+ assert.equal(agendaJointPhoneToSave({kind:"visit",jointBrokerage:true,jointBrokeragePhone:"02-123-4567"}),undefined);
+});
 test("오전 9시, 계정별 닫기 및 하루 안 보기",()=>{
  assert.equal(shouldShowDailyAgenda(new Date("2026-12-12T23:59:00Z"),null,null,[s("a")]),false);
  assert.equal(shouldShowDailyAgenda(now,null,null,[s("a")]),true);
