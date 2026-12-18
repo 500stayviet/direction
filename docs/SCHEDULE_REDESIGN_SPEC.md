@@ -70,5 +70,14 @@
 5. 불러오기의 협업 매칭: 방문일정의 기존 동작만 유지(3절).
 6. "내 매물 목록에도 저장": K-5 별도 승인 전까지 미구현.
 
-## 8. 바꾸지 않는 것
+## 8. 기존 데이터 재사용 규칙 (2026-12-18 코드 대조 결과, 1~7절보다 우선)
+1. **매물 불러오기**: `applyListedToProperty`(`src/components/PropertyLoadPicker.tsx`)가 등록 매물의 모든 필드를 일정 매물로 복사한다(`ListedProperty extends Property`). 상세·펼친 정보에 쓰는 값(관리비·포함항목·입주·조건·옵션·메모·평형·방·화)은 모두 그대로 있다. 일정에는 불러온 시점의 복사본이 저장되고 `listedFromId`로 원본을 다시 읽는 기존 동작을 유지한다.
+2. **조건 노출 규칙은 기존 함수를 따른다**: `customerListConditions`/`propertyListConditions`(`src/lib/listCardPresentation.ts`). 대출은 `needsLoanFlag`, 보증보험은 `needsJeonseInsurance`(전세·금액 기준), 매매는 보증보험·주차 없음, 고객 주차는 `customerParkingMatters`일 때만. 시안처럼 4개를 항상 보여 주지 않는다. 방문 매물 직접 입력 시트도 고른 유형·거래에 해당하는 조건만 보여 준다.
+3. **카드 사실 줄**은 `propertyListBasicFacts`를 쓰되 **관리비는 빼고** 펼친 "매물 정보"에만 둔다(중복 방지). 투룸 방 수 2 고정도 이 함수 규칙을 따른다.
+4. **✓ 비교 필드 대응**: 대출 `loanNeeded`(`customerLoanValue`) ↔ `loanAvailable`, 보증보험 `insuranceNeeded` ↔ `insuranceType`(`propertyInsuranceValue`), 주차 `parkingType` ↔ `parkingType`, 엘베 `elevatorNeeded` ↔ `elevator`, 옵션 `preferredOptions` ↔ `options`. 값 변환은 `src/lib/format.ts`의 `customerNeedValue`·`propertyAvailValue`·`propertyInsuranceValue`를 쓰고, 판정은 `src/lib/matchCustomerProperty.ts`의 기존 규칙(`wantsYesFits`, 비공개 함수라면 같은 파일에서 export만 추가)과 같아야 한다. 새 판정 규칙을 만들지 않는다.
+5. **고객 연락처**: `customerId`로 불러온 고객은 고객 레코드의 `phone`을 그때그때 표시하고 일정에 복사 저장하지 않는다(고객 번호가 바뀌면 자동 반영). `contactPhone`은 직접 입력한 고객, 임장, 기타일정에만 저장한다. 임장은 매물 `visitContact()` 값으로 미리 채우고 고칠 수 있다.
+6. **유형 칩**: `RoomType`은 9종(원룸·투룸·3룸+·오피스텔·아파트·상가·사무실·토지·건물)이다. 직접 입력은 주거 5종을 먼저 보이고 나머지는 "그 외"로 펼친다. 상가·사무실·토지·건물은 기존 규칙대로 옵션·대출 등 해당 없는 칸을 숨긴다.
+7. **불러오기 탭 데이터**: 매칭 탭은 기존 매칭 함수 결과(제외 반영), 내 것/팀은 `useCustomersList`·`usePropertiesList` 목록을 `isForeignTeamItem`으로 나눈다. 고객 "최근"은 `updatedAt` 최신순으로 정한다(새 저장 없음). 계약 완료(`contractCompleted`)된 항목은 기존 목록 규칙을 따른다.
+
+## 9. 바꾸지 않는 것
 - 매칭·알림·공유 정책, 음성/대화형 일정 입력 흐름(`agendaConversation`, `IntakeTalkModal` AI 미사용), 네비 실행 방식, DB 스키마·환경변수·인증·서버 설정, `/api/match-pool`의 `applyMatchPoolRedaction`.

@@ -1,6 +1,7 @@
 # [K] 일정 등록·불러오기·상세 개편 (2026-12-18 사용자 확정, 구현 전)
 
 > 기준 문서: `docs/SCHEDULE_REDESIGN_SPEC.md`(확정 명세) · 시안 `docs/design-mockups/schedule-redesign/`(색인 README.md). 새 세션은 이 [K]와 명세만 읽고 시작한다. 시안과 명세가 다르면 명세를 따른다.
+> **명세 8절(기존 데이터 재사용 규칙)이 시안보다 우선**한다. 조건 노출·✓ 비교·카드 사실 줄·고객 연락처는 기존 함수를 재사용하고 새 규칙을 만들지 않는다.
 > 진행 방식: K-1 → K-5 순서로 한 단계씩. 각 단계는 구현과 관련 테스트까지 하고, 완료 검증(test:unit·lint·build·E2E)은 Codex가 맡는다. Codex가 없으면 사용자가 지정한 Claude 세션이 같은 검증을 한다. 작업 브랜치 `claude/schedule-redesign-k`에 단계별로 커밋·푸시하고 main 병합은 사용자 승인 후에 한다.
 
 ## ① 작업 개요
@@ -12,7 +13,7 @@
 ### K-1 연락처 필드와 종류별 입력 칸 (시안 s1, s2 / 명세 1절)
 - `src/lib/types.ts`: `Schedule`에 `contactPhone?: string`, `jointBrokeragePhone?: string` 추가(JSON payload, 마이그레이션 없음).
 - `src/lib/scheduleAgenda.ts`: `AgendaDraft`·`emptyAgenda`에 두 필드 추가. 종류별 표시 헬퍼(예: 연락처 칸 노출 여부) 추가. 임장·기타는 이름 칸 없음(`agendaHasCustomer` 기존 동작 유지). 전화번호는 숫자·하이픈 정리만 하고 필수 검사 금지.
-- `src/components/ScheduleAgendaComposer.tsx`: 기존 직접 입력 화면에 연락처(선택) 칸과 공동중개 연락처 칸 추가, 불러온 고객 전화·매물 `visitContact()` 자동 입력(사용자가 고칠 수 있음), 저장·수정 시 payload 반영, 기존 일정 불러오기 시 값 복원.
+- `src/components/ScheduleAgendaComposer.tsx`: 기존 직접 입력 화면에 연락처(선택) 칸과 공동중개 연락처 칸 추가, 불러온 고객 전화·매물 `visitContact()` 자동 입력(사용자가 고칠 수 있음). 단 `customerId` 고객은 레코드 `phone`을 표시만 하고 `contactPhone`에 복사하지 않음(명세 8-5). 저장·수정 시 payload 반영, 기존 일정 불러오기 시 값 복원.
 - 확인만(필요 시 최소 수정): `src/lib/storage.ts`의 `omitServerScheduleFields`, `src/lib/serverWorkspaceEntities.ts`의 schedule payload 처리에서 새 필드가 빠지지 않는지. `src/lib/naviMeetingSampleCollect.ts`에는 전화번호를 넣지 않는다.
 - 테스트: `src/lib/scheduleAgenda.test.ts`(빈 값 저장 허용, 종류별 칸, 값 정리), `e2e/schedule-create.spec.ts`(연락처 입력·저장·재진입 복원).
 
@@ -25,13 +26,13 @@
 ### K-3 저장 후 목록·상세 (시안 s4, s5, s6 / 명세 4~5절)
 - `src/lib/scheduleAgenda.ts` `agendaListSummary`: 계약·잔금·입주는 금액이 있어도 주소 한 줄을 반환. 임장은 제목=주소, 아래 건물명·호실.
 - `src/app/schedules/page.tsx`: 목록 카드에 주소 줄 표시. 전화번호는 넣지 않음.
-- `src/components/ScheduleAgendaDetail.tsx`: 방문 외는 고객/매물/공동중개 카드 묶음(전화·네비 버튼), "장소:" 중복과 시간 없는 "·" 제거. 방문은 상단 고객 카드 + 매물별 카드(시간·n번째·공동중개 배지, 주소+건물+호실, 금액, 유형·평형·방·화, 44px 전화·네비) + "매물 정보 ▾"(관리비·입주·조건·옵션·메모만, 기본 접힘, ✓ 비교) + "고객 조건 ▾".
+- `src/components/ScheduleAgendaDetail.tsx`: 방문 외는 고객/매물/공동중개 카드 묶음(전화·네비 버튼), "장소:" 중복과 시간 없는 "·" 제거. 방문은 상단 고객 카드 + 매물별 카드(시간·n번째·공동중개 배지, 주소+건물+호실, 금액, 유형·평형·방·화, 44px 전화·네비) + "매물 정보 ▾"(관리비·입주·조건·옵션·메모만, 기본 접힘, ✓ 비교는 명세 8-2·8-4 기존 함수 재사용, 카드 줄은 `propertyListBasicFacts`에서 관리비 제외) + "고객 조건 ▾".
 - 필요 시 `src/lib/visitScheduleProperties.ts`에 표시용 헬퍼 추가.
 - 테스트: `src/lib/scheduleAgenda.test.ts`(주소 줄), `src/lib/visitScheduleProperties.test.ts`(헬퍼), `e2e/schedule-agenda.spec.ts`(접힘 기본, 펼침, 연락처·주소·비밀번호 미노출).
 
 ### K-4 입력 화면 디자인과 방문 매물 직접 입력·수정 화면 (시안 s1, s2, s7, s8 / 명세 1·2·6절)
 - `src/components/ScheduleAgendaComposer.tsx`: 날짜·시간 카드, 고객/매물 카드, 공동중개 카드, "+ 메모 추가", 하단 고정 저장 버튼. 수정 모드는 "일정 수정"/"수정 완료".
-- `src/components/VisitPropertyPicker.tsx`: 직접 입력 시트를 명세 2절 순서로 재구성(주소와 건물명·호실 분리, 상세 정보 기본 접힘, 옵션 "+" 칩 없음). 방문 매물 행: ⠿ 순서 변경, 눌러 고치기, ✕ 삭제. "내 매물 목록에도 저장" 스위치는 숨김.
+- `src/components/VisitPropertyPicker.tsx`: 직접 입력 시트를 명세 2절 순서로 재구성(주소와 건물명·호실 분리, 상세 정보 기본 접힘, 옵션 "+" 칩 없음, 유형·거래에 따른 조건 칸만 노출 — 명세 8-2·8-6). 방문 매물 행: ⠿ 순서 변경, 눌러 고치기, ✕ 삭제. "내 매물 목록에도 저장" 스위치는 숨김.
 - 테스트: `e2e/schedule-create.spec.ts`·`e2e/schedule-navi.spec.ts`(주소만으로 네비 실행, 호실 분리 저장), 320/390px 잘림 확인.
 
 ### K-5 (별도 승인 필요) 직접 입력 매물을 내 매물 목록에도 저장
