@@ -931,6 +931,8 @@ function parseFieldEokSlashMoney(text: string): {
 const YESNO_VALUE =
   "(?:있음|있어요|있고|있습니다|가능(?:해요|합니다|함)?|유|됨|돼요|돼|가능|" +
   "가|불필요(?:합니다|해요|함)?|불가(?:능)?(?:해요|합니다|함)?|불|" +
+  // `필요 없어요`가 `필요`로 잘리지 않도록 먼저 맞춘다(무)
+  "필요\\s*(?:는\\s*)?없(?:음|어요|어|습니다|다)?|" +
   "필요(?:합니다|해요|함)?|필|" +
   "안\\s*(?:됩니다|되요|돼요|됨|돼(?:요)?|되)|" +
   "안돼(?:요)?|안됩니다|안되요|" +
@@ -968,7 +970,7 @@ function isYesNoPreferenceMatch(
 ): boolean {
   const matched = text.slice(index, end).replace(/\s+/g, " ").trim();
   if (
-    /^(?:엘리베이터|엘레베이터|엘베|승강기|주차(?:장)?|대출|(?:전세)?보증보험|보증)\s*(?:유|무관|무|있음|없음|있어요|없어요|가능|불가(?:능)?|필요|불필요|필|불|안됨|안돼|안돼요|안되요)$/.test(
+    /^(?:엘리베이터|엘레베이터|엘베|승강기|주차(?:장)?|대출|(?:전세)?보증보험|보증)(?:\s*(?:은|는|이|가))?\s*(?:유|무관|무|있음|없음|있어요|없어요|가능|불가(?:능)?|필요(?:\s*(?:는\s*)?없(?:음|어요|어|습니다|다)?)?|불필요|필|불|안됨|안돼|안돼요|안되요)(?:합니다|해요|함)?$/.test(
       matched
     )
   ) {
@@ -998,8 +1000,10 @@ function matchYesNo(
 ): { value: YesNo; end: number } | null {
   let found: { index: number; value: YesNo; end: number } | null = null;
   for (const label of labels) {
+    // `대출은 필요`, `주차는 무관`처럼 항목명 뒤 조사(은·는·이·가)는 값이 이어질 때만 건너뛴다.
+    // 조사 뒤에 값이 없으면 되돌아가 기존처럼 `주차가`(가능 줄임)를 그대로 읽는다.
     const re = new RegExp(
-      `${yesNoLabelPattern(label)}(?:\\s*(?:가입|입)?\\s*)?\\s*(${YESNO_VALUE})`,
+      `${yesNoLabelPattern(label)}(?:\\s*(?:가입|입)?\\s*)?(?:(?:은|는|이|가)\\s*(?=${YESNO_VALUE}))?\\s*(${YESNO_VALUE})`,
       "gi"
     );
     let m: RegExpExecArray | null;

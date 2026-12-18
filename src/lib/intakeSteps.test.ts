@@ -47,7 +47,7 @@ import {
   propertyTalkFirstBlockedCard,
   resolvePropertyTalkIndexAfterGuideChange,
 } from "./propertyTalkCards.ts";
-import { applyIntakeToProperty, parseIntakeText } from "./intakeParse.ts";
+import { applyIntakeToProperty, parseAllYesNoFields, parseIntakeText } from "./intakeParse.ts";
 import { createEmptyProperty } from "./constants.ts";
 
 describe("intakeSteps", () => {
@@ -2595,5 +2595,42 @@ describe("PRG1 연락처 역할 선택", () => {
 
   it("옵션을 주지 않은 기존 호출(고객·구형 매물)은 그대로 동작한다", () => {
     assert.equal(run("010-1234-5678", tenantIndex).commits[0]?.key, "tenantPhone");
+  });
+});
+
+describe("조건 필요/무관 답 인식", () => {
+  /** 값이 정해진 항목만 비교한다 */
+  const yesNo = (text: string, kind: "customer" | "property") =>
+    Object.fromEntries(Object.entries(parseAllYesNoFields(text, kind)).filter(([, v]) => v !== undefined));
+  const prior = { dealType: "전세" as const, roomType: "원룸" as const, deposit: 20000, options: [] };
+
+  it("`필요 없어요`는 필요가 아니라 무관(고객)·불가(매물)로 읽는다", () => {
+    for (const answer of ["필요 없어요", "필요없어요", "필요없음", "필요 없습니다"]) {
+      const customer = parseIntakeStep(answer, "loan", "customer", prior);
+      assert.equal(customer.ok, true, answer);
+      assert.equal(customer.partial.loan, "무", answer);
+      const property = parseIntakeStep(answer, "parking", "property", prior);
+      assert.equal(property.ok, true, answer);
+      assert.equal(property.partial.parking, "무", answer);
+    }
+    assert.deepEqual(yesNo("대출 필요 보증보험 필요 없어요", "customer"), { loan: "유", insurance: "무" });
+    assert.deepEqual(yesNo("대출필요없음 주차필요", "customer"), { loan: "무", parking: "유" });
+  });
+
+  it("항목명 뒤 조사(은·는·이·가)가 있어도 값을 읽는다", () => {
+    assert.deepEqual(yesNo("주차는 필요하고 엘베는 무관", "customer"), { parking: "유", elevator: "무" });
+    assert.deepEqual(yesNo("엘베는 필요해요", "customer"), { elevator: "유" });
+    assert.deepEqual(yesNo("대출은 불필요해요", "customer"), { loan: "무" });
+    assert.deepEqual(yesNo("주차가 안 돼요", "property"), { parking: "무" });
+    assert.equal(parseIntakeStep("보증보험은 가능해요", "insurance", "property", prior).partial.insurance, "유");
+  });
+
+  it("기존 단독 답·줄임말·희망 문장 처리는 그대로다", () => {
+    assert.equal(parseIntakeStep("필요", "loan", "customer", prior).partial.loan, "유");
+    assert.equal(parseIntakeStep("무관", "parking", "customer", prior).partial.parking, "무");
+    assert.equal(parseIntakeStep("무관", "elevator", "customer", prior).partial.elevator, "무");
+    assert.deepEqual(yesNo("주차가", "customer"), { parking: "유" });
+    assert.deepEqual(yesNo("엘베는 없어도 되는데", "customer"), {});
+    assert.deepEqual(yesNo("엘베는 있으면 좋고", "customer"), {});
   });
 });
