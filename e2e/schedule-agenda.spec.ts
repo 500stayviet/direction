@@ -1,6 +1,6 @@
 import {expect,test} from "@playwright/test";
 import {fillAgendaDateTime} from "./formHelpers";
-import {getAppAuth,loginViaUi,prepareAppPage,purgeE2eUser,requireE2eBackendEnv,signupViaUi,uniqueUser,futureYmd} from "./helpers";
+import {getAppAuth,insertCustomer,loginViaUi,prepareAppPage,purgeE2eUser,requireE2eBackendEnv,signupViaUi,uniqueUser,futureYmd} from "./helpers";
 
 test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})=>{
  requireE2eBackendEnv(test);
@@ -144,7 +144,7 @@ test("일반 신규 방문 일정은 시간 선택 전 매물 스케줄 만들�
   await page.getByRole("button",{name:"1. 고객 방문일정"}).click();
   await page.getByRole("button",{name:/방문 매물 스케줄 만들기/}).click();
   await expect(page.getByText("시간을 먼저 선택해 주세요.")).toBeVisible();
-  await expect(page.getByRole("heading",{name:"매물리스트"})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"방문 매물 스케줄"})).toHaveCount(0);
   await page.getByLabel("고객명",{exact:true}).fill("순서 고객");
   await expect(page.getByText("종료시간")).toHaveCount(0);
   await page.getByRole("button",{name:"추가 옵션"}).click();
@@ -334,9 +334,9 @@ test("일정 단계별 뒤로가기와 선택창 드래그, 7일 화면 채우�
   await page.getByRole("button",{name:"2. 계약서 작성"}).click();
   await page.getByLabel("고객명",{exact:true}).fill("유지 고객");
   await page.getByRole("button",{name:"고객리스트",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"고객리스트"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"고객 불러오기"})).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("heading",{name:"고객리스트"})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"고객 불러오기"})).toHaveCount(0);
   await expect(page.getByRole("heading",{name:"계약서 작성"})).toBeVisible();
   await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("유지 고객");
   await page.getByRole("button",{name:"매물리스트",exact:true}).click();
@@ -345,7 +345,7 @@ test("일정 단계별 뒤로가기와 선택창 드래그, 7일 화면 채우�
   expect(rect).not.toBeNull();
   const x=rect!.x+rect!.width/2,y=rect!.y+rect!.height/2;
   await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+100,{steps:8});await page.mouse.up();
-  await expect(page.getByRole("heading",{name:"매물리스트"})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"매물 불러오기"})).toHaveCount(0);
   await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("유지 고객");
   await page.getByRole("button",{name:"일시 선택"}).click();
   await expect(page.getByRole("heading",{name:"날짜 선택"})).toBeVisible();
@@ -402,6 +402,29 @@ test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 
   await page.goto("/properties");
   await expect(page.getByText(/성내동 123-4/)).toHaveCount(0);
  } finally {await purgeE2eUser(userId);}
+});
+
+test("직접입력 고객 불러오기는 선택한 고객을 화면에 반영한다",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agload");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  expect(userId).toBeTruthy();
+  await insertCustomer({ownerUserId:userId!,name:"불러올 고객",phone:"010-1234-5678",roomType:"원룸"});
+  await prepareAppPage(page);await page.goto("/schedules/new");
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:"2. 계약서 작성"}).click();
+  await page.getByRole("button",{name:"고객리스트",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"고객 불러오기"})).toBeVisible();
+  const confirm=page.getByRole("button",{name:"이 고객으로 선택"});
+  await expect(confirm).toBeDisabled();
+  await page.getByRole("radio",{name:/불러올 고객/}).click();
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(page.getByRole("heading",{name:"고객 불러오기"})).toHaveCount(0);
+  await expect(page.getByLabel("고객명",{exact:true})).toHaveValue("불러올 고객");
+ }finally{await purgeE2eUser(userId);}
 });
 
 test("기타 일정만 마지막에 1회 AI 호출, 한도 초과 시 원문 저장",async({page})=>{

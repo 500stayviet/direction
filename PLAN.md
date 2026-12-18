@@ -25,6 +25,8 @@
 - 신규 `src/lib/scheduleLoadSheet.ts`(+ `.test.ts`): 탭별 목록 구성·검색·정렬 순수 함수. 매칭은 기존 `groupedMatchesForCustomer`(`src/lib/matchDisplay.ts`)·`findMatchingCustomersGrouped`(`src/lib/matchCustomerProperty.ts`)와 `useMatchExcludes`를 재사용하고 새 매칭 규칙을 만들지 않는다.
 - `src/components/ScheduleAgendaComposer.tsx`: 기존 `고객리스트`/`매물리스트` Modal을 시트로 교체. 방문일정의 `src/components/VisitPropertyPicker.tsx` 불러오기는 기존 협업 매칭 포함 동작을 유지하면서 같은 시트 모양으로 맞춘다.
 - 테스트: 단위 테스트(탭 구성, 검색, 제외 반영, 팀 항목 배지), E2E에 불러오기 선택 후 카드 표시.
+- 검증 기록: 방문 매물 탭 첫 구현은 주소·금액만 표시하고 협업 후보를 매칭 탭 숫자에 합산하지 않았다. 승인 시안과 카드 매칭 수를 대조하는 기준에 맞춰 기존 매물 요약 규칙과 같은 탭에 이미 표시되는 협업 후보를 반영한다. 방문 외에서는 3절의 조회 범위에 따라 내부 매칭만 비교한다. 고객 최근 탭은 8-7대로 `updatedAt` 최신순이며 별도 개수 제한을 두지 않는다.
+- lint 재현: `npm run lint`에서 `ScheduleLoadSheet`의 `useMemo` 의존성 배열에 있는 조건식이 `react-hooks/use-memo` 오류를 일으켰다. 매칭 입력과 결과를 유지하면서 일반 변수 의존성으로 수정하고 lint 및 브라우저 검증을 재실행한다.
 
 ### K-3 저장 후 목록·상세 (시안 s4, s5, s6 / 명세 4~5절)
 - `src/lib/scheduleAgenda.ts` `agendaListSummary`: 계약·잔금·입주는 금액이 있어도 주소 한 줄을 반환. 임장은 제목=주소, 아래 건물명·호실.
