@@ -6,7 +6,7 @@ import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
 import { ListPageHeader } from "@/components/ListPageHeader";
-import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaSubject,agendaDateTone, agendaNewHref, agendaListSummary, agendaUpcomingList, agendaRecords, agendaRecordState, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
+import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaSubject,agendaDateTone, agendaNewHref, agendaListSummary, agendaUpcomingList, agendaRecords, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
 import { useScheduleHistory } from "@/hooks/useScheduleHistory";
 import { baseKoreanHolidays, type HolidayMap } from "@/lib/koreanHolidays";
 import { useRouter } from "next/navigation";
@@ -37,6 +37,11 @@ import { TeamShareChip } from "@/components/SiteShareUi";
 import type { Customer, Schedule } from "@/lib/types";
 
 type PendingAction = { id: string; type: "complete" | "delete" };
+const HISTORY_CLOSE_DELAY_MS = 4_000;
+
+function timelineTop(view: HTMLElement, item: HTMLElement) {
+  return item.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop;
+}
 
 export default function SchedulesPage() {
   const router = useRouter();
@@ -72,12 +77,14 @@ export default function SchedulesPage() {
   const upcoming = agendaUpcomingList(schedules.filter(matches),today);
   const upcomingTotal = agendaUpcomingList(schedules,today).length;
 
-  // 이전 일정: 조회(hook)와 표시 상태(historyOpen)를 분리한다. 검색 중에는 이전 기록도 함께 찾는다.
+  // 지난 일정: 검색 중에도 날짜별 기록을 함께 찾는다.
   const [historyOpen,setHistoryOpen]=useState(false);
   const searching=needle!=="";
   const showHistory=historyOpen||searching;
   const hist=useScheduleHistory({open:historyOpen&&!searching,today,query});
   const historyItems=agendaRecords(searching?hist.searchRecords:hist.records,schedules,today).filter(matches);
+  const datedHistory=historyItems.filter(s=>s.visitDate&&validDate(s.visitDate)&&s.visitDate<=today);
+  const otherHistory=historyItems.filter(s=>!s.visitDate||!validDate(s.visitDate)||s.visitDate>today);
   const viewRef=useRef<HTMLDivElement|null>(null);
   const upcomingRef=useRef<HTMLElement|null>(null);
   const [areaHeight,setAreaHeight]=useState(360);
@@ -85,6 +92,9 @@ export default function SchedulesPage() {
   const [weekCardHeight,setWeekCardHeight]=useState(56);
   const weekDates=agendaWeekDates(today);
   const anchorRef=useRef<{key:string;top:number}|null>(null);
+  const previewPreviousDate=useRef(false);
+  const historyCloseTimer=useRef<number|null>(null);
+  const upcomingScrollTop=useRef(0);
   useEffect(()=>{
     const view=viewRef.current;
     if(!view)return;
@@ -96,8 +106,7 @@ export default function SchedulesPage() {
       frame=requestAnimationFrame(()=>{
         const top=view.getBoundingClientRect().top+window.scrollY;
         const bottom=nav?.getBoundingClientRect().height??64;
-        // main 하단 여백(16px)을 빼 스크롤 영역이 화면 안에 맞게 한다
-        setAreaHeight(Math.max(200,Math.floor(window.innerHeight-top-bottom-16)));
+        setAreaHeight(Math.max(200,Math.floor(window.innerHeight-top-bottom-8)));
         setWeekCardHeight(agendaWeekCardHeight(window.innerHeight,top,bottom,0));
       });
     };
@@ -117,21 +126,70 @@ export default function SchedulesPage() {
     const month=first?.dataset.agendaMonth;
     if(month!==undefined)setBarMonth(prev=>prev===month?prev:month);
   },[]);
-  const closeHistory=useCallback(()=>{setHistoryOpen(false);},[]);
-  const captureAnchor=useCallback(()=>{
+  const clearHistoryClose=useCallback(()=>{
+    if(historyCloseTimer.current===null)return;
+    window.clearTimeout(historyCloseTimer.current);
+    historyCloseTimer.current=null;
+  },[]);
+  useEffect(()=>clearHistoryClose,[clearHistoryClose,historyOpen,searching]);
+
+  const openHistory=useCallback(()=>{
+    previewPreviousDate.current=true;
+    setHistoryOpen(true);
+  },[]);
+  const closeHistory=useCallback(()=>{
+    clearHistoryClose();
+    previewPreviousDate.current=false;
+    const view=viewRef.current,section=upcomingRef.current;
+    upcomingScrollTop.current=view&&section?Math.max(0,view.scrollTop-timelineTop(view,section)):0;
+    setHistoryOpen(false);
+  },[clearHistoryClose]);
+
+  const scheduleHistoryClose=()=>{
+    const view=viewRef.current,section=upcomingRef.current;
+    if(view&&section)upcomingScrollTop.current=Math.max(0,view.scrollTop-timelineTop(view,section));
+    if(historyCloseTimer.current!==null)return;
+    historyCloseTimer.current=window.setTimeout(()=>{
+      historyCloseTimer.current=null;
+      const view=viewRef.current,section=upcomingRef.current;
+      if(view&&section&&view.scrollTop>=timelineTop(view,section)-2)closeHistory();
+    },HISTORY_CLOSE_DELAY_MS);
+  };
+  const captureAnchor=useCallback((todayDate: string)=>{
     const view=viewRef.current;
     if(!view)return;
     const edge=view.getBoundingClientRect().top;
-    const first=[...view.querySelectorAll<HTMLElement>("[data-agenda-key]")].find(el=>el.getBoundingClientRect().bottom>edge+2);
+    const visible=[...view.querySelectorAll<HTMLElement>("[data-agenda-key]")].filter(el=>{
+      const rect=el.getBoundingClientRect();
+      return rect.bottom>edge+2&&rect.top<edge+view.clientHeight;
+    });
+    const first=visible.find(el=>{
+      const date=el.dataset.agendaRecordDate;
+      return date&&date<=todayDate;
+    })??visible[0];
     anchorRef.current=first?{key:first.dataset.agendaKey??"",top:first.getBoundingClientRect().top-edge}:null;
   },[]);
-  // 열림·닫힘: 열면 맨 위(이전 일정), 닫으면 오늘 구역이 맨 위
   useLayoutEffect(()=>{
     const view=viewRef.current;
-    if(!view)return;
-    view.scrollTop=0;
+    if(!view||(!searching&&showHistory))return;
+    view.scrollTop=searching?0:upcomingScrollTop.current;
+    upcomingScrollTop.current=0;
     syncBar();
-  },[showHistory,syncBar]);
+  },[searching,showHistory,syncBar]);
+  // 처음 펼칠 때는 오늘과 맞닿은 지난 날짜만 보여 준다.
+  useLayoutEffect(()=>{
+    const view=viewRef.current,section=upcomingRef.current;
+    if(!view||!section||!historyOpen||searching||!previewPreviousDate.current)return;
+    const dates=[...view.querySelectorAll<HTMLElement>("[data-agenda-record-date]")];
+    const nearest=dates.reverse().find(item=>{
+      const date=item.dataset.agendaRecordDate;
+      return date&&date<today;
+    });
+    if(!nearest)return;
+    previewPreviousDate.current=false;
+    view.scrollTop=Math.floor(timelineTop(view,nearest));
+    syncBar();
+  },[historyItems.length,historyOpen,searching,syncBar,today]);
   // 오래된 날짜를 위에 붙인 뒤, 보던 첫 날짜가 같은 자리에 있도록 스크롤을 보정한다
   useLayoutEffect(()=>{
     const view=viewRef.current,anchor=anchorRef.current;
@@ -141,10 +199,15 @@ export default function SchedulesPage() {
     anchorRef.current=null;
     syncBar();
   },[hist.records,syncBar]);
+  useLayoutEffect(()=>{
+    const view=viewRef.current,section=upcomingRef.current;
+    if(historyCloseTimer.current===null||!view||!section)return;
+    view.scrollTop=timelineTop(view,section)+upcomingScrollTop.current;
+  },[historyItems.length,hist.loading]);
   useLayoutEffect(()=>{syncBar();},[upcoming.length,historyItems.length,syncBar]);
 
-  const live=useRef({showHistory,searching,hist,historyOpen});
-  live.current={showHistory,searching,hist,historyOpen};
+  const live=useRef({searching,hist,historyOpen,today});
+  live.current={searching,hist,historyOpen,today};
   // 맨 위에서 위로 계속 움직이면 이전 영역을 열고, 열린 상태에서는 더 오래된 날짜를 붙인다
   useEffect(()=>{
     const view=viewRef.current;
@@ -152,10 +215,10 @@ export default function SchedulesPage() {
     const pull=()=>{
       const cur=live.current;
       if(view.scrollTop>2||cur.searching)return false;
-      if(!cur.historyOpen){setHistoryOpen(true);return true;}
+      if(!cur.historyOpen){openHistory();return true;}
       // 동기 판정으로 중복 요청을 막아, 진행 중 요청의 앵커를 덮어쓰거나 지우지 않는다
       if(cur.hist.canLoadOlder()){
-        captureAnchor();
+        captureAnchor(cur.today);
         void cur.hist.loadOlder().then(ok=>{if(!ok)anchorRef.current=null;});
         return true;
       }
@@ -171,19 +234,30 @@ export default function SchedulesPage() {
     view.addEventListener("touchend",onTouchEnd,{passive:true});
     view.addEventListener("keydown",onKey);
     return()=>{view.removeEventListener("wheel",onWheel);view.removeEventListener("touchstart",onTouchStart);view.removeEventListener("touchend",onTouchEnd);view.removeEventListener("keydown",onKey);};
-  },[captureAnchor]);
+  },[captureAnchor,openHistory]);
   const onTimelineScroll=()=>{
     const view=viewRef.current,section=upcomingRef.current;
-    // 오늘 구역이 스크롤 영역 상단에 닿으면 이전 영역을 접는다(검색 중에는 유지)
-    const top=view&&section?section.getBoundingClientRect().top-view.getBoundingClientRect().top+view.scrollTop:0;
-    if(view&&section&&historyOpen&&!searching&&showHistory&&top>0&&view.scrollTop>=top-2)closeHistory();
-    else syncBar();
+    if(view&&section&&historyOpen&&!searching&&view.scrollTop>=timelineTop(view,section)-2){
+      previewPreviousDate.current=false;
+      scheduleHistoryClose();
+    }else clearHistoryClose();
+    syncBar();
   };
   const toggleHistory=()=>{
-    if(!showHistory){setHistoryOpen(true);return;}
-    // 검색 중이면 검색을 해제하고 기록을 접어 오늘 구역으로 돌아간다
-    if(searching)setQuery("");
-    closeHistory();
+    if(!showHistory){openHistory();return;}
+    if(searching){
+      setQuery("");
+      closeHistory();
+      upcomingScrollTop.current=0;
+      return;
+    }
+    const view=viewRef.current,section=upcomingRef.current;
+    if(!view||!section)return;
+    previewPreviousDate.current=false;
+    clearHistoryClose();
+    view.scrollTop=timelineTop(view,section);
+    scheduleHistoryClose();
+    syncBar();
   };
   const barLabel=barMonth?agendaMonthLabel(barMonth):"날짜 미정";
 
@@ -285,19 +359,20 @@ export default function SchedulesPage() {
   };
 
   const addIcon=<svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M5 12h14M12 5v14"/></svg>;
-  /** 예정과 이전 기록은 같은 날짜 칸과 행 조작을 쓰며, 이전 기록에는 처리 상태를 붙인다. */
+  /** 예정·지난 일정에 같은 날짜 구성과 조작을 사용한다. */
   const renderMonths=(months:ReturnType<typeof agendaMonthGroups>,mode:"upcoming"|"history")=>months.map((month,index)=><div key={month.month||"undated"} className="space-y-1">
     {index>0||!month.month?<h2 className="text-[12px] font-bold leading-[15px] text-slate-500 pt-0.5">{agendaMonthLabel(month.month)}</h2>:null}
     {month.days.map(day=>{
       const upcomingMode=mode==="upcoming";
       const holiday=holidays[day.date];
       const date=agendaDateBlock(day.date,today,holiday);
-      const tone=agendaDateTone(day.date,today,holiday);
+      const tone=upcomingMode?agendaDateTone(day.date,today,holiday):{bg:"#E1E4EA",ink:"#4B5563"};
+      const surface=upcomingMode?"bg-white":"bg-gray-100";
       // 오늘 이후 예정 구역의 날짜에만 추가 버튼을 둔다. 로딩·실패·이전 기록·날짜 미정에는 표시하지 않는다.
       const canAdd=upcomingMode&&validDate(day.date)&&day.date>=today&&!loading&&!failed;
       const addLabel=`${Number(day.date.slice(8,10))}일 일정 추가`;
       const goAdd=()=>{if(!routePending)startRoute(()=>router.push(agendaNewHref(day.date)));};
-      return <div key={day.date||"unscheduled"} {...(upcomingMode?{"data-agenda-date":day.date}:{"data-agenda-record-date":day.date})} data-agenda-key={`${mode}:${day.date}`} data-agenda-month={day.date.slice(0,7)} style={upcomingMode&&weekDates.includes(day.date)?{minHeight:weekCardHeight}:undefined} className="flex overflow-hidden rounded-[11px] bg-white min-h-[43px]">
+      return <div key={day.date||"unscheduled"} {...(upcomingMode?{"data-agenda-date":day.date}:{"data-agenda-record-date":day.date})} data-agenda-key={`${mode}:${day.date}`} data-agenda-month={day.date.slice(0,7)} style={upcomingMode&&weekDates.includes(day.date)?{minHeight:weekCardHeight}:undefined} className={`flex min-h-[43px] overflow-hidden rounded-[11px] ${surface}`}>
         <div className="w-[46px] shrink-0 flex flex-col items-center justify-center px-0.5 py-[3px] text-center" style={{backgroundColor:tone.bg,color:tone.ink}}>
           <span className="font-extrabold tabular-nums text-[21px] leading-[22px]">{date.number}</span>
           <span className="text-[10px] font-bold leading-[11px]">{date.weekday}</span>
@@ -307,22 +382,20 @@ export default function SchedulesPage() {
           {upcomingMode&&!day.items.length&&!loading&&!failed&&(query.trim()||!canAdd)?<span className="py-[5px] text-[11px] leading-[12px] text-slate-400">{query.trim()?"검색 결과 없음":"일정 없음"}</span>:null}
           {!day.items.length&&canAdd&&!query.trim()?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 text-[13px] font-bold text-[#1B65CA] active:bg-sky-50">{addIcon}일정 추가</button>:null}
           {day.items.map((s,index)=>{
-            const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind];
+            const kind=scheduleKindOf(s),chip=upcomingMode?SCHEDULE_CHIP[kind]:{bg:"#E1E4EA",fg:"#4B5563"};
             const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`,unseen=isShareUnseen("navi",s.id);
             const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
             const jointLine=summary.joint;
-            const recordState=upcomingMode?null:agendaRecordState(s);
             return <div key={s.id} id={`list-navi-${s.id}`} className={index?"border-t border-[#EDF1F6]":""}>
               <PrefetchHref href={href}/>
               <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
-                <div className="min-h-[52px] bg-white py-[8px]" data-agenda-row={s.id}>
+                <div className={`${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"} ${surface}`} data-agenda-row={s.id}>
                   <div className="flex items-start gap-[5px]">
                     <div className="w-[39px] shrink-0 pt-[1px]"><time className="block text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}</time></div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start gap-[5px]">
                         <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span>
                         <p className="min-w-0 flex-1 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere]">{agendaSubject(s,customers[s.customerId??""]?.name)}</p>
-                        {recordState?<span data-agenda-record-state={recordState} className={"mt-[1.5px] inline-block shrink-0 whitespace-nowrap rounded-[5px] px-[5px] text-[10.5px] font-extrabold leading-[17px] "+(recordState==="시간 지남"?"bg-[#FFF1D9] text-[#815217]":"bg-[#EDF1F5] text-[#52657E]")}>{recordState}</span>:null}
                       </div>
                       {summary.condition?<p className="mt-[2px] break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
                       {kind==="visit"&&summary.address?<div className="mt-[2px] flex min-w-0 items-baseline gap-[4px] text-[11.5px] leading-[16px]"><span className="min-w-0 truncate text-[#586E86]" title={summary.address}>{summary.address}</span>{summary.propertyCount?<span className="shrink-0 whitespace-nowrap font-bold text-[#226EDF]">{summary.propertyCount}</span>:null}</div>:summary.propertyCount?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86]">{summary.propertyCount}</p>:null}
@@ -345,24 +418,25 @@ export default function SchedulesPage() {
   </div>);
 
   return (
-    <main className="-mx-4 bg-[#E0F2FE] px-4 pb-4" style={{minHeight:"calc(100dvh - 5rem - env(safe-area-inset-bottom))"}}>
+    <main className="-mx-4 bg-[#E0F2FE] px-4 pb-2" style={{minHeight:"calc(100dvh - 5rem - env(safe-area-inset-bottom))"}}>
       {routePending ? <RoutePendingNotice/> : null}
       <ListScrollShareTarget idPrefix="list-navi" />
       <ListPageHeader kind="schedule" count={upcomingTotal} loading={loading} countPrefix="예정">
         <input aria-label="일정 검색" placeholder="일정명 · 고객 · 장소 검색" className="mt-1 block w-full min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-[14px]" value={query} onChange={e=>setQuery(e.target.value)} />
         <div className="flex min-h-[45px] items-center justify-between gap-2">
           <h2 data-agenda-bar-month className="text-[14px] font-extrabold text-[#465D76]">{barLabel}</h2>
-          <button type="button" data-agenda-history-toggle aria-controls="schedule-history" aria-expanded={showHistory} onClick={toggleHistory} className="inline-flex min-h-11 items-center pl-[10px] pr-[3px] text-[14px] font-extrabold text-[#175AAA] active:opacity-70">{showHistory?"오늘로 이동":"이전 일정"}</button>
+          <button type="button" data-agenda-history-toggle aria-controls="schedule-history" aria-expanded={showHistory} onClick={toggleHistory} className="inline-flex min-h-11 items-center pl-[10px] pr-[3px] text-[14px] font-medium text-[#175AAA] active:opacity-70">{showHistory?"오늘로 이동":"지난 일정"}</button>
         </div>
       </ListPageHeader>
       <div ref={viewRef} data-agenda-scroll tabIndex={0} aria-label="날짜별 일정" onScroll={onTimelineScroll} className="relative [&::-webkit-scrollbar]:hidden" style={{height:areaHeight,overflowY:"auto",overflowAnchor:"none",overscrollBehavior:"contain",scrollbarWidth:"none"}}>
       {failed ? <ListLoadFailedNotice onRetry={retry} /> : null}
-      {showHistory?<section id="schedule-history" aria-label="이전 일정" data-agenda-history className="mb-2">
-        <h2 className="mt-[7px] mb-[3px] ml-px text-[13px] font-extrabold text-[#394F68]">이전 일정</h2>
+      {showHistory?<section id="schedule-history" aria-label="지난 일정" data-agenda-history className="mb-1">
+        <h2 className="mb-1 ml-px text-[13px] font-semibold text-[#394F68]">지난 일정</h2>
         {(searching?hist.searching:hist.loading&&!hist.records.length)?<AppLoading compact/>:null}
         {(searching?hist.searchFailed:hist.failed)?<ListLoadFailedNotice onRetry={()=>{if(searching)hist.retrySearch();else if(hist.records.length)void hist.loadOlder();else hist.retry();}}/>:null}
-        {!historyItems.length&&!(searching?hist.searching:hist.loading)&&!(searching?hist.searchFailed:hist.failed)?<p className="rounded-[11px] bg-white p-[14px] text-center text-[#536B84]">{searching?"검색 결과 없음":"이전 일정이 없습니다."}</p>:null}
-        {renderMonths(agendaMonthGroups(agendaDayGroups(historyItems)),"history")}
+        {!historyItems.length&&!(searching?hist.searching:hist.loading)&&!(searching?hist.searchFailed:hist.failed)?<p className="rounded-[11px] bg-gray-100 p-[14px] text-center text-[#536B84]">{searching?"검색 결과 없음":"지난 일정이 없습니다."}</p>:null}
+        {otherHistory.length?<div className="mb-1">{renderMonths(agendaMonthGroups(agendaDayGroups(otherHistory)),"history")}</div>:null}
+        {renderMonths(agendaMonthGroups(agendaDayGroups(datedHistory)),"history")}
       </section>:null}
       {loading ? <AppLoading compact/> : null}
       <section ref={upcomingRef} data-agenda-upcoming aria-label="오늘부터 예정된 일정" className={showHistory?"mb-2 min-h-full":"mb-2"}>
@@ -385,7 +459,7 @@ export default function SchedulesPage() {
               ? pendingForeign
                 ? `${pendingName} 일정은 팀원의 일정이라 내 목록에서만 숨깁니다. 원본은 삭제되지 않습니다.`
                 : `${pendingName} 일정을 삭제합니다. 삭제하면 복구할 수 없습니다.`
-              : `${pendingName} 일정을 종료 처리합니다. 이전 일정에서 확인할 수 있습니다.`
+              : `${pendingName} 일정을 종료 처리합니다. 지난 일정에서 확인할 수 있습니다.`
             : pending?.type === "delete"
               ? "이 일정을 삭제합니다. 삭제하면 복구할 수 없습니다."
               : "이 일정을 종료 처리합니다."

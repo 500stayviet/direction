@@ -304,7 +304,7 @@ test("한국시간 연말, 상대 주/월 및 한글 시각",()=>{
  assert.equal(parseAgendaText("오는 토요일 두 시",now).time,undefined);
 });
 
-import {agendaUpcomingList,agendaRecords,agendaRecordState,prependHistoryPage,trimRecentHistory,scheduleDate,scheduleUpcomingFilter} from "./scheduleAgenda";
+import {agendaUpcomingList,agendaRecords,prependHistoryPage,trimRecentHistory,scheduleDate,scheduleUpcomingFilter} from "./scheduleAgenda";
 const hs=(id:string,visitDate?:string,extra:Partial<Schedule>={})=>({id,visitDate,visitTime:"10:00",scheduleKind:"other",properties:[],...extra}) as unknown as Schedule;
 const NOW=new Date("2026-12-18T03:00:00Z");
 test("이전 일정 — 서버 날짜 기준은 Asia/Seoul YYYY-MM-DD",()=>{
@@ -321,9 +321,7 @@ test("이전 기록 — 지난 기록과 종료한 당일·미래·미정을 합
  const cached=[hs("doneToday","2026-12-18",{visitCompleted:true}),hs("doneNone",undefined,{visitCompleted:true}),hs("active","2026-12-20"),hs("p2","2026-12-16",{visitCompleted:true}),hs("oldCached","2026-12-01",{visitCompleted:true})];
  assert.deepEqual(agendaRecords(past,cached,"2026-12-18",NOW).map(s=>s.id),["p1","p2","doneToday","doneNone"]);
 });
-test("기록 상태 — 처리 완료와 시간 지남 구분, 과거 없음은 빈 목록",()=>{
- assert.equal(agendaRecordState(hs("a","2026-12-10",{visitCompleted:true})),"처리 완료");
- assert.equal(agendaRecordState(hs("b","2026-12-10")),"시간 지남");
+test("지난 일정이 없으면 빈 목록",()=>{
  assert.deepEqual(agendaRecords([],[],"2026-12-18",NOW),[]);
 });
 test("날짜 페이지 — 오래된 페이지를 위에 붙이고 같은 id는 중복 없이 유지",()=>{

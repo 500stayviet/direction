@@ -136,9 +136,6 @@ export function agendaRecords(past:readonly Schedule[],cached:readonly Schedule[
   }
   return out.sort(agendaCompare);
 }
-export type AgendaRecordState="처리 완료"|"시간 지남";
-/** 명시적으로 종료·완료한 일정은 처리 완료, 종료 없이 날짜만 지난 일정은 시간 지남. */
-export const agendaRecordState=(s:Schedule):AgendaRecordState=>s.visitCompleted?"처리 완료":"시간 지남";
 /** 서버 일정 조회(본인 행) 조건: 이 날짜(Asia/Seoul YYYY-MM-DD) 이후와 날짜 미정만. PostgREST or() 인자. */
 export function scheduleUpcomingFilter(from:string):string {
   const col="payload->>visitDate";
