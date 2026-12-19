@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/adminAuth";
-import { listWorkspaceMembers } from "@/lib/workspaceServer";
+import { adminBatches, adminFilteredPage, adminRange, isListedTeam } from "@/lib/adminPagination";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
 async function __GET_handler(request: Request) {
@@ -15,56 +15,60 @@ async function __GET_handler(request: Request) {
   const url = new URL(request.url);
   const rawQ = (url.searchParams.get("q") ?? "").trim();
   const q = rawQ.toLowerCase();
-  const pageLimit = 5;
+  const { limit, offset } = adminRange(url);
+  const { admin } = auth;
+
+  // 기존 상세와 같은 이름 우선순위. 검색에만 필요한 값은 서버에서 처리한다.
+  async function memberSearchText() {
+    const text = new Map<string, string>();
+    if (!q) return text;
+    const profiles = new Map<string, {
+      username: string; shop: string; name: string; phone: string;
+    }>();
+    const people = adminBatches((start, end, first) => admin
+      .from("profiles")
+      .select("id, username, shop_name, display_name, phone", first ? { count: "exact" } : {})
+      .order("id").range(start, end));
+    for await (const p of people) {
+      profiles.set(p.id, {
+        username: p.username ?? "", shop: p.shop_name?.trim() || "-",
+        name: p.display_name ?? "", phone: p.phone?.trim() ?? "",
+      });
+    }
+    const members = adminBatches((start, end, first) => admin
+      .from("workspace_members")
+      .select("workspace_id, user_id, display_name", first ? { count: "exact" } : {})
+      .order("joined_at").order("user_id").range(start, end));
+    for await (const m of members) {
+      const p = profiles.get(m.user_id);
+      const name = (p?.name || m.display_name || p?.username || "회원").trim() || "-";
+      const fields = [p?.shop ?? "-", name, p?.username || "-", p?.phone ?? ""];
+      const previous = text.get(m.workspace_id) ?? "";
+      text.set(m.workspace_id, previous + " " + fields.join(" "));
+    }
+    return text;
+  }
+
+  async function* candidates() {
+    const groups = adminBatches((start, end, first) => admin
+      .from("workspaces")
+      .select("id, name, created_at, members:workspace_members(count)", first ? { count: "exact" } : {})
+      .order("created_at", { ascending: false }).order("id", { ascending: false })
+      .range(start, end));
+    for await (const w of groups) {
+      yield {
+        id: w.id, name: w.name ?? "팀 공간", createdAt: w.created_at,
+        memberCount: Number(w.members[0]?.count ?? 0),
+      };
+    }
+  }
 
   try {
-    const { data: workspaces, error } = await auth.admin
-      .from("workspaces")
-      .select("id, name, share_code, created_by, created_at")
-      .order("created_at", { ascending: false })
-      .limit(q ? 120 : 40);
-    if (error) {
-      return NextResponse.json(
-        { ok: false, message: error.message },
-        { status: 500 }
-      );
-    }
-
-    const teams = [];
-    for (const w of workspaces ?? []) {
-      const members = await listWorkspaceMembers(auth.admin, String(w.id));
-      if (members.length < 2) continue;
-      const hay = [
-        String(w.name ?? ""),
-        ...members.map(
-          (m) => `${m.shopName} ${m.name} ${m.username} ${m.phone}`
-        ),
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (q && !hay.includes(q)) continue;
-      teams.push({
-        id: w.id,
-        name: w.name,
-        createdAt: w.created_at,
-        memberCount: members.length,
-        members: members.map((m) => ({
-          userId: m.userId,
-          role: m.role,
-          shopName: m.shopName,
-          name: m.name,
-          username: m.username,
-        })),
-      });
-      if (teams.length >= pageLimit) break;
-    }
-
-    return NextResponse.json({
-      ok: true,
-      q: rawQ,
-      limit: pageLimit,
-      teams,
-    });
+    const memberText = await memberSearchText();
+    const { rows, total, hasMore } = await adminFilteredPage(
+      candidates(), { limit, offset }, team => isListedTeam(team, q, memberText)
+    );
+    return NextResponse.json({ ok: true, q: rawQ, limit, offset, total, hasMore, teams: rows });
   } catch (e) {
     return NextResponse.json(
       {

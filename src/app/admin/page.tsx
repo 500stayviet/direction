@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminListControls, Chevron, useAdminList } from "@/components/admin/AdminListControls";
+import { ADMIN_PAGE_SIZE } from "@/lib/adminPagination";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -189,6 +190,7 @@ function resolveDetailField(
 
 type TeamItem = {
   id: string;
+  createdAt: string;
   name: string;
   memberCount: number;
   members: {
@@ -383,7 +385,11 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
   const [summary, setSummary] = useState<Summary | null>(null);
 
   const [detail, setDetail] = useState<AccountDetail | null>(null);
-  const [entityKind, setEntityKind] = useState<EntityKind>("customers");
+  const [entityKind, setEntityKind] = useState<EntityKind | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
+  const entityRequest = useRef<AbortController | null>(null);
+  const [entityError, setEntityError] = useState("");
+  const [entityQuery, setEntityQuery] = useState("");
   const [entityScope, setEntityScope] = useState<EntityScope>("active");
   const [entityQ, setEntityQ] = useState("");
   const [entityRows, setEntityRows] = useState<EntityRow[]>([]);
@@ -405,8 +411,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     phone: string;
   } | null>(null);
 
-  const [teams, setTeams] = useState<TeamItem[]>([]);
-  const [teamQ, setTeamQ] = useState("");
   const [teamDetail, setTeamDetail] = useState<TeamItem | null>(null);
 
   const [delType, setDelType] = useState<"customers" | "properties" | "schedules">(
@@ -515,7 +519,13 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
   const summaryRequest = useRef<AbortController | null>(null);
   const accountList = useAdminList<AccountListItem>("accounts", clearSession);
   const propertyList = useAdminList<PropertyListItem>("properties", clearSession);
+  const teamList = useAdminList<Omit<TeamItem, "members">>("teams", clearSession);
   const loadAccounts = accountList.load;
+
+  useEffect(() => () => {
+    detailRequest.current?.abort();
+    entityRequest.current?.abort();
+  }, []);
   const loadProperties = propertyList.load;
   const loadSummary = useCallback(async (token: string, compact = false) => {
     summaryRequest.current?.abort();
@@ -552,22 +562,25 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     void loadAccounts(next.token);
   }, [loadAccounts, loadSummary]);
 
-  const loadTeams = useCallback(async (token: string, q = "") => {
-    const res = await fetch(`/api/admin/teams?q=${encodeURIComponent(q)}`, {
-      headers: authHeaders(token),
-    });
-    if (checkAdminUnauthorized(res)) {
-      clearSession();
-      return;
+  const openTeam = async (id: string) => {
+    if (!session) return;
+    detailRequest.current?.abort();
+    const request = new AbortController();
+    detailRequest.current = request;
+    setError("");
+    try {
+      const res = await fetch(`/api/admin/teams/${id}`, {
+        headers: authHeaders(session.token), signal: request.signal,
+      });
+      if (res.status === 401) return clearSession();
+      const body = await res.json();
+      if (request.signal.aborted) return;
+      if (!res.ok || !body.ok || !body.team) throw new Error();
+      setTeamDetail(body.team);
+    } catch {
+      if (!request.signal.aborted) setError("팀 상세를 불러오지 못했어요. 팀을 다시 선택해 주세요.");
     }
-    const body = (await res.json()) as {
-      ok?: boolean;
-      teams?: TeamItem[];
-      message?: string;
-    };
-    if (!res.ok || !body.ok) throw new Error(body.message ?? "팀 조회 실패");
-    setTeams(body.teams ?? []);
-  }, [clearSession]);
+  };
 
   const loadDeleted = useCallback(
     async (token: string, type: typeof delType, q = "") => {
@@ -840,24 +853,13 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     opts?: { returnToEntity?: EntityItemDetail }
   ) => {
     if (!session) return;
-    if (opts?.returnToEntity) {
-      setReturnEntityItem(opts.returnToEntity);
-    } else {
-      setReturnEntityItem(null);
-    }
+    detailRequest.current?.abort();
+    const request = new AbortController();
+    detailRequest.current = request;
     setBusy(true);
-    setEntityKind("customers");
-    setEntityScope("active");
-    setEntityQ("");
-    setEntityRows([]);
-    setEntityTotal(0);
-    setEntityHasMore(false);
-    setEntityItem(null);
-    setEntityReveal(false);
-    setEntityOwnerOpen(false);
     try {
       const res = await fetch(`/api/admin/accounts/${id}`, {
-        headers: authHeaders(session.token),
+        headers: authHeaders(session.token), signal: request.signal,
       });
       if (res.status === 401) return clearSession();
       const body = (await res.json()) as {
@@ -865,25 +867,44 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
         account?: AccountDetail;
         message?: string;
       };
+      if (request.signal.aborted) return;
       if (!res.ok || !body.ok || !body.account) {
         alert(body.message ?? "상세를 불러오지 못했습니다.");
         return;
       }
+      if (!detail || detail.id !== id) {
+        entityRequest.current?.abort();
+        setEntityKind(null);
+        setEntityScope("active");
+        setEntityQ("");
+        setEntityRows([]);
+        setEntityTotal(0);
+        setEntityHasMore(false);
+        setReturnEntityItem(opts?.returnToEntity ?? null);
+      } else if (opts?.returnToEntity) {
+        // 보유 자료에서 같은 소유자를 다시 열어도 검색과 스크롤을 유지한다.
+        setReturnEntityItem(opts.returnToEntity);
+      }
+      setEntityItem(null);
+      setEntityReveal(false);
+      setEntityOwnerOpen(false);
       setDetail(body.account);
-      await loadAccountEntities(id, "customers", "active", "", 0);
+    } catch {
+      if (!request.signal.aborted) alert("계정 상세를 불러오지 못했습니다.");
     } finally {
-      setBusy(false);
+      if (!request.signal.aborted) setBusy(false);
     }
   };
 
   const closeAccountDetail = () => {
+    detailRequest.current?.abort();
+    entityRequest.current?.abort();
+    setBusy(false);
+    setEntityLoading(false);
     if (returnEntityItem) {
       const back = returnEntityItem;
       setReturnEntityItem(null);
-      setDetail(null);
-      setEntityRows([]);
-      setEntityTotal(0);
-      setEntityHasMore(false);
+      if (tab !== "accounts") setDetail(null);
       setEntityItem(back);
       setEntityReveal(false);
       setEntityOwnerOpen(false);
@@ -903,12 +924,25 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     offset = 0
   ) => {
     if (!session) return;
+    entityRequest.current?.abort();
+    const request = new AbortController();
+    entityRequest.current = request;
     setEntityLoading(true);
+    setEntityError("");
+    if (offset === 0) {
+      detailRequest.current?.abort();
+      setBusy(false);
+      setEntityQuery(q);
+      setEntityRows([]);
+      setEntityHasMore(false);
+      setEntityTotal(0);
+    }
     try {
       const res = await fetch(
         `/api/admin/accounts/${userId}/entities?type=${kind}&scope=${scope}&q=${encodeURIComponent(q)}&limit=80&offset=${offset}`,
-        { headers: authHeaders(session.token) }
+        { headers: authHeaders(session.token), signal: request.signal }
       );
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as {
         ok?: boolean;
         rows?: EntityRow[];
@@ -916,28 +950,33 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
         hasMore?: boolean;
         message?: string;
       };
-      if (!res.ok || !body.ok) {
-        setError(body.message ?? "목록 조회 실패");
-        return;
+      if (request.signal.aborted) return;
+      const rows = body.rows;
+      if (!res.ok || !body.ok || !Array.isArray(rows) ||
+          typeof body.total !== "number" || !Number.isSafeInteger(body.total) || body.total < 0) {
+        throw new Error();
       }
-      setEntityRows((prev) =>
-        offset > 0 ? [...prev, ...(body.rows ?? [])] : body.rows ?? []
-      );
-      setEntityTotal(body.total ?? 0);
+      setEntityRows(prev => offset > 0 ? [...prev, ...rows] : rows);
+      setEntityTotal(body.total);
       setEntityHasMore(Boolean(body.hasMore));
+    } catch {
+      if (!request.signal.aborted) setEntityError("자료를 불러오지 못했어요. 다시 시도해 주세요.");
     } finally {
-      setEntityLoading(false);
+      if (!request.signal.aborted) setEntityLoading(false);
     }
   };
 
   const openEntityItem = async (userId: string, kind: EntityKind, rowId: string) => {
     if (!session) return;
+    detailRequest.current?.abort();
+    const request = new AbortController();
+    detailRequest.current = request;
     setEntityReveal(false);
     setEntityOwnerOpen(false);
     try {
       const res = await fetch(
         `/api/admin/accounts/${userId}/entities/${rowId}?type=${kind}`,
-        { headers: authHeaders(session.token) }
+        { headers: authHeaders(session.token), signal: request.signal }
       );
       if (res.status === 401) return clearSession();
       const body = (await res.json()) as {
@@ -945,13 +984,14 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
         item?: EntityItemDetail;
         message?: string;
       };
+      if (request.signal.aborted) return;
       if (!res.ok || !body.ok || !body.item) {
         alert(body.message ?? "상세를 불러오지 못했습니다.");
         return;
       }
       setEntityItem(body.item);
     } catch {
-      alert("상세를 불러오지 못했습니다.");
+      if (!request.signal.aborted) alert("상세를 불러오지 못했습니다.");
     }
   };
 
@@ -963,6 +1003,9 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     if (next === tab) return;
     accountList.cancel();
     propertyList.cancel();
+    teamList.cancel();
+    detailRequest.current?.abort();
+    setBusy(false);
     if (window.scrollY) window.scrollTo(0, 0);
     setTab(next);
     setError("");
@@ -976,9 +1019,13 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
       await loadProperties(session.token, propertyList.q, propertyList.offset);
       return;
     }
+    if (next === "teams") {
+      teamList.setInput(teamList.q);
+      await teamList.load(session.token, teamList.q, teamList.offset);
+      return;
+    }
     setBusy(true);
     try {
-      if (next === "teams") await loadTeams(session.token, teamQ);
       if (next === "deleted") {
         await loadDeleted(session.token, delType, deletedQ);
         await loadDeletedAccounts(session.token, deletedAccountsQ);
@@ -1091,7 +1138,8 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
   const head = "hidden border-y border-[#e9eef6] bg-[#f7f9fc] px-6 py-2.5 text-[13px] font-semibold text-[#5e7495] ";
   const row = "flex min-h-[65px] w-full items-center gap-2 border-t border-[#e9eef6] py-2 text-left text-[14px] [overflow-wrap:anywhere] hover:bg-slate-50 min-[351px]:min-h-[70px] lg:min-h-[65px] lg:px-6 lg:first:border-none ";
   const more = <span className="shrink-0 text-[#91a5c3]"><Chevron /></span>;
-  const details = tab !== "accounts" && tab !== "properties";
+  const teamGrid = "lg:grid lg:grid-cols-[50%_22%_1fr_16px] lg:items-center lg:gap-0";
+  const details = tab !== "accounts" && tab !== "properties" && tab !== "teams";
 
   return (
     <main className="admin-workspace min-h-dvh bg-white text-[#132a49] lg:bg-[#f4f7fb] lg:pl-[218px]">
@@ -1175,72 +1223,21 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
             </div>
           </AdminListControls>
         ) : null}
-        <div className={details ? "mx-auto max-w-[430px] space-y-3 px-4 pt-3 pb-10 lg:pt-0" : "hidden"}>
         {tab === "teams" ? (
-          <Card className="space-y-2.5 !p-3">
-            <div>
-              <p className="text-[14px] font-bold">팀</p>
-              <p className="mt-0.5 text-[11px] text-gray-500">
-                최근 5건 · 팀명·아이디·이름·상호·전화로 검색
-              </p>
-            </div>
-            <div className="flex gap-1.5">
-              <input
-                value={teamQ}
-                onChange={(e) => setTeamQ(e.target.value)}
-                placeholder="팀명·아이디·이름·상호·전화"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    void loadTeams(session.token, teamQ).catch((err) =>
-                      setError(
-                        err instanceof Error ? err.message : "검색 실패"
-                      )
-                    );
-                  }
-                }}
-              />
-              <Button
-                className="!min-h-[36px] !px-2.5 !text-[12px]"
-                disabled={busy}
-                onClick={() =>
-                  void loadTeams(session.token, teamQ).catch((e) =>
-                    setError(e instanceof Error ? e.message : "검색 실패")
-                  )
-                }
-              >
-                검색
-              </Button>
-            </div>
-            <div className="space-y-0.5 text-[12px]">
-              {teams.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTeamDetail(t)}
-                  className="flex w-full flex-col border-b border-gray-50 py-2 text-left active:bg-gray-50"
-                >
-                  <span className="font-semibold text-gray-900">{t.name}</span>
-                  <span className="text-[11px] text-gray-500">
-                    멤버 {t.memberCount}명
-                  </span>
+          <AdminListControls list={teamList} token={session.token} title="팀 목록 (2인 이상)" label="팀" placeholder="팀명, 상호, 이름, 아이디, 전화">
+            <div className={head + teamGrid}><span>팀명</span><span>인원</span><span>생성 일시</span></div>
+            <div className="px-3.5 lg:px-0">
+              {teamList.rows.map(t => (
+                <button type="button" className={row + teamGrid} key={t.id} onClick={() => void openTeam(t.id)}>
+                  <strong className="min-w-0 flex-1 pr-2 text-[15px]">{t.name}</strong>
+                  <span className="shrink-0 text-[13px] text-[#506b91]">{t.memberCount}명</span>
+                  <AdminDate value={t.createdAt}/>{more}
                 </button>
               ))}
-              {teams.length === 0 ? (
-                <p className="py-3 text-center text-gray-400">
-                  {teamQ.trim() ? "검색 결과가 없습니다." : "팀이 없습니다."}
-                </p>
-              ) : (
-                <p className="pt-1 text-center text-[10px] text-gray-400">
-                    {teamQ.trim()
-                      ? "검색 최대 5건"
-                      : "최근 5건 · 더 찾으려면 검색"}
-                </p>
-              )}
             </div>
-          </Card>
+          </AdminListControls>
         ) : null}
-
+        <div className={details ? "mx-auto max-w-[430px] space-y-3 px-4 pt-3 pb-10 lg:pt-0" : "hidden"}>
         {tab === "data" && isSuper ? (
           <Card className="space-y-2.5 !p-3">
             <div>
@@ -2850,7 +2847,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
                     key={id}
                     type="button"
                     className={[
-                      "rounded-full px-2.5 py-1 text-[11px] font-bold",
+                      "min-h-10 rounded-full px-2.5 py-1 text-[12px] font-bold",
                       entityKind === id
                         ? "bg-[#3182F6] text-white"
                         : "bg-gray-100 text-gray-600",
@@ -2871,127 +2868,130 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap gap-1">
-                {(
-                  [
-                    ["active", "활성"],
-                    ["deleted", "삭제"],
-                    ["all", "전체"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={[
-                      "rounded-lg px-2 py-1 text-[11px] font-semibold",
-                      entityScope === id
-                        ? "bg-gray-800 text-white"
-                        : "bg-gray-50 text-gray-500",
-                    ].join(" ")}
-                    onClick={() => {
-                      setEntityScope(id);
-                      void loadAccountEntities(
-                        detail.id,
-                        entityKind,
-                        id,
-                        entityQ,
-                        0
-                      );
+              {entityKind ? <>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      ["active", "활성"],
+                      ["deleted", "삭제"],
+                      ["all", "전체"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={[
+                        "min-h-10 min-w-10 rounded-lg px-2 py-1 text-[12px] font-semibold",
+                        entityScope === id
+                          ? "bg-gray-800 text-white"
+                          : "bg-gray-50 text-gray-500",
+                      ].join(" ")}
+                      onClick={() => {
+                        setEntityScope(id);
+                        void loadAccountEntities(
+                          detail.id,
+                          entityKind,
+                          id,
+                          entityQ,
+                          0
+                        );
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    value={entityQ}
+                    onChange={(e) => setEntityQ(e.target.value)}
+                    placeholder="이름·주소 검색"
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        void loadAccountEntities(
+                          detail.id,
+                          entityKind,
+                          entityScope,
+                          entityQ,
+                          0
+                        );
+                      }
                     }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-1.5">
-                <input
-                  value={entityQ}
-                  onChange={(e) => setEntityQ(e.target.value)}
-                  placeholder="이름·주소 검색"
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
+                  />
+                  <Button
+                    className="!min-h-[36px] !px-2.5 !text-[12px]"
+                    disabled={entityLoading}
+                    onClick={() =>
                       void loadAccountEntities(
                         detail.id,
                         entityKind,
                         entityScope,
                         entityQ,
                         0
-                      );
+                      )
                     }
-                  }}
-                />
-                <Button
-                  className="!min-h-[36px] !px-2.5 !text-[12px]"
-                  disabled={entityLoading}
-                  onClick={() =>
-                    void loadAccountEntities(
-                      detail.id,
-                      entityKind,
-                      entityScope,
-                      entityQ,
-                      0
-                    )
-                  }
-                >
-                  검색
-                </Button>
-              </div>
-              <p className="text-[11px] text-gray-400">
-                {entityTotal}건 · 탭하면 상세 · 전화·호실은 목록에서 가림
-              </p>
-              <div className="max-h-[36vh] space-y-1 overflow-y-auto">
-                {entityRows.map((row) => (
-                  <button
-                    key={row.id}
-                    type="button"
-                    onClick={() =>
-                      void openEntityItem(detail.id, entityKind, row.id)
-                    }
-                    className="flex w-full flex-col border-b border-gray-50 py-1.5 text-left active:bg-gray-50"
                   >
-                    <p className="font-semibold text-gray-900">
-                      {row.title}
-                      {row.deleted ? (
-                        <span className="ml-1 text-[10px] font-bold text-red-500">
-                          삭제
-                        </span>
-                      ) : null}
-                      {row.shared ? (
-                        <span className="ml-1 text-[10px] font-bold text-[#3182F6]">
-                          공유
-                        </span>
-                      ) : null}
-                    </p>
-                    <p className="text-gray-500">{row.subtitle || "-"}</p>
-                  </button>
-                ))}
-                {entityRows.length === 0 && !entityLoading ? (
-                  <p className="py-2 text-gray-400">항목이 없습니다.</p>
+                    검색
+                  </Button>
+                </div>
+                <p className="text-[11px] text-gray-400">
+                  {!entityError && !entityLoading ? `${entityTotal}건 · ` : ""}탭하면 상세 · 전화·호실은 목록에서 가림
+                </p>
+                <div key={entityKind + entityScope + entityQuery} className="max-h-[36vh] space-y-1 overflow-y-auto">
+                  {entityRows.map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() =>
+                        void openEntityItem(detail.id, entityKind, row.id)
+                      }
+                      className="flex w-full flex-col border-b border-gray-50 py-1.5 text-left active:bg-gray-50"
+                    >
+                      <p className="font-semibold text-gray-900">
+                        {row.title}
+                        {row.deleted ? (
+                          <span className="ml-1 text-[10px] font-bold text-red-500">
+                            삭제
+                          </span>
+                        ) : null}
+                        {row.shared ? (
+                          <span className="ml-1 text-[10px] font-bold text-[#3182F6]">
+                            공유
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-gray-500">{row.subtitle || "-"}</p>
+                    </button>
+                  ))}
+                  {entityRows.length === 0 && !entityLoading && !entityError ? (
+                    <p className="py-2 text-gray-400">항목이 없습니다.</p>
+                  ) : null}
+                  {entityLoading ? (
+                    <p className="py-2 text-gray-400">불러오는 중…</p>
+                  ) : null}
+                </div>
+                {entityError ? <p role="alert" className="py-2 text-red-500">{entityError}</p> : null}
+                {entityHasMore ? (
+                  <Button
+                    variant="secondary"
+                    fullWidth
+                    className="!min-h-[36px] !text-[12px]"
+                    disabled={entityLoading}
+                    onClick={() =>
+                      void loadAccountEntities(
+                        detail.id,
+                        entityKind,
+                        entityScope,
+                        entityQuery,
+                        entityRows.length
+                      )
+                    }
+                  >
+                    더 보기
+                  </Button>
                 ) : null}
-                {entityLoading ? (
-                  <p className="py-2 text-gray-400">불러오는 중…</p>
-                ) : null}
-              </div>
-              {entityHasMore ? (
-                <Button
-                  variant="secondary"
-                  fullWidth
-                  className="!min-h-[36px] !text-[12px]"
-                  disabled={entityLoading}
-                  onClick={() =>
-                    void loadAccountEntities(
-                      detail.id,
-                      entityKind,
-                      entityScope,
-                      entityQ,
-                      entityRows.length
-                    )
-                  }
-                >
-                  더 보기
-                </Button>
-              ) : null}
+              </> : <p className="text-[12px] text-gray-500">조회할 자료를 선택해 주세요.</p>}
             </div>
           </div>
         ) : null}
@@ -3265,7 +3265,11 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
                           return;
                         }
                         setTeamDetail(null);
-                        await loadTeams(session.token, teamQ);
+                        const last = teamList.rows.length === 1 && teamList.offset > 0;
+                        const offset = last && teamDetail.memberCount <= 2
+                          ? teamList.offset - ADMIN_PAGE_SIZE : teamList.offset;
+                        teamList.setInput(teamList.q);
+                        await teamList.load(session.token, teamList.q, offset);
                       } finally {
                         setBusy(false);
                       }

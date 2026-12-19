@@ -1,3 +1,4 @@
+import { adminRange } from "@/lib/adminPagination";
 import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/adminAuth";
 import { withApiErrorLog } from "@/lib/appErrorLog";
@@ -14,11 +15,7 @@ async function __GET_handler(request: Request) {
   const url = new URL(request.url);
   const rawQ = (url.searchParams.get("q") ?? "").trim();
   const safeQ = rawQ.replace(/[%_,]/g, "").trim();
-  const limit = Math.min(
-    50,
-    Math.max(1, Number(url.searchParams.get("limit") ?? 20) || 20)
-  );
-  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
+  const { limit, offset } = adminRange(url);
 
   try {
     let query = auth.admin
@@ -27,6 +24,7 @@ async function __GET_handler(request: Request) {
         count: "exact",
       })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (safeQ) {

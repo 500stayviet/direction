@@ -7,7 +7,7 @@ type Query = { q: string; offset: number };
 type Result<T> = Query & { rows: T[]; total: number; loading: boolean; failure: string };
 
 export function useAdminList<T>(
-  path: "accounts" | "properties",
+  path: "accounts" | "properties" | "teams",
   clearSession: () => void
 ) {
   const [input, setInput] = useState("");
@@ -20,7 +20,7 @@ export function useAdminList<T>(
     current.current = null;
   }, []);
   useEffect(() => cancel, [cancel]);
-  const load = useCallback(async (token: string, query = "", offset = 0) => {
+  const load = useCallback(async function load(token: string, query = "", offset = 0): Promise<void> {
     cancel();
     const request = new AbortController();
     current.current = request;
@@ -39,6 +39,11 @@ export function useAdminList<T>(
       if (request.signal.aborted) return;
       if (!res.ok || !body.ok || !Array.isArray(body[path]) ||
           !Number.isSafeInteger(body.total) || body.total < 0) throw new Error();
+      // 멤버 조치로 검색 결과의 마지막 팀이 빠진 경우에만 유효한 페이지를 다시 읽는다.
+      if (path === "teams" && offset > 0 && offset >= body.total && !body[path].length) {
+        const last = Math.max(0, Math.ceil(body.total / ADMIN_PAGE_SIZE) - 1) * ADMIN_PAGE_SIZE;
+        return load(token, q, last);
+      }
       setResult({ q, offset, rows: body[path], total: body.total, loading: false, failure: "" });
     } catch {
       if (!request.signal.aborted) {
