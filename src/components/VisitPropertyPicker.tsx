@@ -14,6 +14,7 @@ import {LOAD_TAB_LABEL,PROPERTY_LOAD_TABS,propertyLoadRow,propertyLoadTabs,prope
 import {networkPairKey} from "@/lib/networkMatchClient";
 import {MAX_SCHEDULE_PROPERTIES,PROPERTY_OPTIONS,bathroomCountOptionsForType,roomCountOptionsForType} from "@/lib/constants";
 import {formatMoney,formatMoveInRange} from "@/lib/format";
+import {isDirectVisitProperty,type VisitRegistrationChoice} from "@/lib/visitPropertyRegistration";
 import {getAuthEpoch} from "@/lib/auth";
 import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,newVisitSlot,visitAddressLabel,visitBadge,visitDirectFields,visitDealChangePatch,visitDirectPrepare,visitPriceLabel,visitSlotKey} from "@/lib/visitScheduleProperties";
 import type {PublicNetworkProperty} from "@/lib/publicNetworkMatch";
@@ -35,13 +36,14 @@ function Row({name,suffix,children}:{name:string;suffix?:string;children:React.R
 }
 const bare="min-w-0 flex-1 bg-transparent text-[13px] min-h-9 font-semibold outline-none placeholder:font-normal placeholder:text-slate-400";
 
-export function VisitPropertyPicker({customer,properties,selected,startTime,userId,mode,editId,onClose,onConfirm,loading=false,failed=false,onRetry}:{
+export function VisitPropertyPicker({customer,properties,selected,startTime,userId,mode,editId,registrationIds,onClose,onConfirm,loading=false,failed=false,onRetry}:{
  customer?:Customer;properties:ListedProperty[];selected:Property[];startTime:string;userId:string|null;
  /** load: 불러오기 시트(매칭·내 매물·팀 공유) / direct: 직접 입력·수정 시트 */
  mode:"load"|"direct";
  /** direct에서 기존 방문 매물을 고칠 때 그 id */
  editId?:string;
- onClose:()=>void;onConfirm:(p:Property[])=>void;loading?:boolean;failed?:boolean;onRetry?:()=>void;
+ registrationIds?:readonly string[];
+ onClose:()=>void;onConfirm:(p:Property[],choice?:VisitRegistrationChoice)=>void;loading?:boolean;failed?:boolean;onRetry?:()=>void;
 }){
  const [tab,setTab]=useState<"match"|"mine"|"team">(customer?"match":"mine");
  const [working,setWorking]=useState<Property[]>(selected);
@@ -58,6 +60,8 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
   const fresh=newVisitSlot();
   return {...fresh,arriveTime:previewAuto(fresh)};
  });
+ const [register,setRegister]=useState(()=>Boolean(editId&&registrationIds?.includes(editId)));
+ const eligible=Boolean(registrationIds&&userId&&draft&&isDirectVisitProperty(draft));
  const [timeOpen,setTimeOpen]=useState(false);
  // 상세 정보는 열 때마다 접힌 상태로 시작한다(펼침 상태를 저장하지 않음).
  const [detailOpen,setDetailOpen]=useState(false);
@@ -135,7 +139,8 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
    ...(visitBadge(draft)==="공동중개"?{hasPartnerAgency:true,visitContactPhone:prior?.visitContactPhone,visitLandlordPhone:prior?.visitLandlordPhone}
     :{partnerAgency:prior?.partnerAgency??{name:"",phone:"",dong:""}}),
   }):draft;
-  onConfirm(exists?selected.map(p=>p.id===prepared.id?prepared:p):addVisitSlot(selected,prepared));
+  onConfirm(exists?selected.map(p=>p.id===prepared.id?prepared:p):addVisitSlot(selected,prepared),
+   eligible?{id:prepared.id,checked:register}:undefined);
  };
  const patch=(p:Partial<Property>)=>setDraft(d=>d?{...d,...p}:d);
  const closeSheet=()=>{resetGeo();onClose();};
@@ -237,6 +242,11 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
      <div className="space-y-1"><p className={label}>메모</p><textarea aria-label="메모 (선택)" rows={2} className={field} value={d.notes??""} onChange={e=>patch({notes:e.target.value})}/></div>
     </div>:null}
    </section>:null}
+   {eligible?<label className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-slate-100 px-3 text-[13px] font-semibold">
+    내 매물 목록에도 저장
+    <input type="checkbox" role="switch" checked={register} onChange={e=>setRegister(e.target.checked)}
+     className="relative h-6 w-[42px] shrink-0 appearance-none rounded-full bg-slate-300 after:absolute after:left-[3px] after:top-[3px] after:h-[18px] after:w-[18px] after:rounded-full after:bg-white checked:bg-[#3182F6] checked:after:translate-x-[18px]"/>
+   </label>:null}
    {error?<p role="alert" className="text-[12px] text-orange-600">{error}</p>:null}
   </div>;
  };

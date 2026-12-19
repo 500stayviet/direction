@@ -30,6 +30,7 @@ import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
 import type { Schedule,ScheduleKind,Property,PropertyWithUnit } from "@/lib/types";
 import { propertyAddressView } from "@/lib/propertyRoomNo";
 import { confirmForeignTeamEdit,isForeignTeamItem } from "@/lib/teamActionGuard";
+import { ownsVisitDraft,visitRegistrationIds,VISIT_REGISTRATION_ENABLED,type VisitRegistrationChoice } from "@/lib/visitPropertyRegistration";
 import { VisitPropertyPicker } from "@/components/VisitPropertyPicker";
 import { ScheduleLoadSheet } from "@/components/ScheduleLoadSheet";
 import { VisitAddress } from "@/components/VisitAddress";
@@ -75,6 +76,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const hiddenReset=useRef(false);
  const [typing,setTyping]=useState("");
  const [directPicker,setDirectPicker]=useState(false);
+ const [registrationIds,setRegistrationIds]=useState<string[]>([]);
+ const registrationAllowed=VISIT_REGISTRATION_ENABLED&&ownsVisitDraft(peekCurrentUser()?.id??null,existing);
  const [visitProperties,setVisitProperties]=useState<Property[]>(()=>existing?.scheduleKind==="visit"?existing.properties.map(p=>({...p,visitManualTime:p.visitManualTime??Boolean(p.arriveTime)})):[]);
  const [directVisited,setDirectVisited]=useState(false);
  const [customerPicker,setCustomerPicker]=useState(false);
@@ -124,7 +127,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  }
  function resetChatState(resetBudget:boolean){
   generation.current++;abortAi();history.current.clear();conversation.current=emptyAgendaConversation();cancelGate.current=null;setCancelConfirm(false);
-  busyRef.current=false;setBusy(false);setVisitProperties([]);setDraft(emptyAgenda("visit",fixedDate));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");setTyping("");setError("");setAdvanced(false);setVisitForm(null);setDirectPicker(false);setDirectVisited(false);textModeRef.current=false;setTextMode(false);
+  busyRef.current=false;setBusy(false);setVisitProperties([]);setRegistrationIds([]);setDraft(emptyAgenda("visit",fixedDate));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");setTyping("");setError("");setAdvanced(false);setVisitForm(null);setDirectPicker(false);setDirectVisited(false);textModeRef.current=false;setTextMode(false);
   if(resetBudget)aiCalls.current=0;
  }
  function handleVoiceVisibility(visible:boolean,wasActive:boolean){
@@ -186,7 +189,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   const text=prompt?.text??initialMessage;
   if(!textModeRef.current)voiceSession.speak(snapshot.stage==="kind"?agendaVoiceMenu(text):prompt?.clashes?.length?text+" "+prompt.clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)),s.location].filter(Boolean).join(" ")).join(". "):readPrompt(text));
  }
- const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setDraft(emptyAgenda(kind,fixedDate));setVisitProperties([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(fixedDate?fixedDateConversationQuestion(emptyAgenda(kind,fixedDate),emptyAgendaConversation(),fixedDate):agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
+ const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setDraft(emptyAgenda(kind,fixedDate));setVisitProperties([]);setRegistrationIds([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(fixedDate?fixedDateConversationQuestion(emptyAgenda(kind,fixedDate),emptyAgendaConversation(),fixedDate):agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
  const stopAndDirect=(revealNotes=false)=>{voiceSession.leave();abortAi();history.current.clear();hiddenReset.current=false;const pending=conversation.current;conversation.current=emptyAgendaConversation();if(pending.pending.length)setDraft(d=>agendaPendingNotes(d,pending));setAdvanced(revealNotes||pending.pending.length>0);setDirectVisited(true);setMode("direct");setConflicts(null);};
  const summarize=(d:AgendaDraft)=>{
   const past=d.date<scheduleDate()||(d.date===scheduleDate()&&d.time<new Date(Date.now()+9*3600000).toISOString().slice(11,16));
@@ -306,7 +309,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const openVisitSheet=(next:()=>void)=>{if(!existing&&!validTime(draft.time)){setError("시간을 먼저 선택해 주세요.");return;}setError("");next();};
  const orderedVisits=assignVisitSlotTimes(visitProperties,draft.time);
  const reorder=(from:number,to:number)=>{const next=moveVisitSlot(visitProperties,from,to);if(next!==visitProperties){setVisitProperties(next);patch({propertyIds:next.map(p=>p.id)});}};
- const confirmVisits=(items:Property[])=>{setVisitProperties(items);patch({propertyIds:items.map(p=>p.id)});setDirectPicker(false);setVisitForm(null);};
+ const confirmVisits=(items:Property[],choice?:VisitRegistrationChoice)=>{
+  setRegistrationIds(prev=>registrationAllowed?visitRegistrationIds(prev,items,choice):[]);
+  setVisitProperties(items);patch({propertyIds:items.map(p=>p.id)});setDirectPicker(false);setVisitForm(null);};
  const addressLabelText=draft.kind==="outing"?"임장 주소":draft.kind==="moveIn"?"입주 주소":"매물 주소";
  const picked=selectedProperties[0];
  const pickedSub=picked?visitCardSummary(picked):"";
@@ -393,7 +398,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      <StickyActionBar followKeyboard><Button disabled={busy||timeLocked} fullWidth type="submit" className="!rounded-xl !min-h-11 !py-2 !text-[15px]">{busy?"확인 중…":editingExisting?"수정 완료":"일정 저장"}</Button></StickyActionBar>
      {customerPicker?<ScheduleLoadSheet kind="customer" customers={customers} property={properties.find(p=>draft.propertyIds.includes(p.id))} userId={peekCurrentUser()?.id??null} onClose={()=>setCustomerPicker(false)} onSelect={c=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}/>:null}
      {directPicker&&draft.kind==="visit"?<VisitPropertyPicker mode="load" customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onConfirm={confirmVisits}/>:null}
-     {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" editId={visitForm.editId} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
+     {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" editId={visitForm.editId} registrationIds={registrationAllowed?registrationIds:undefined} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
      {directPicker&&draft.kind!=="visit"?<ScheduleLoadSheet kind="property" properties={properties} customer={selectedCustomer} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onSelect={selectProperty}/>:null}
      <Modal open={Boolean(conflicts)} scheduleBackDismiss position="center" className="!max-w-[340px]" dense onClose={()=>setConflicts(null)}><h2 className="text-[14px] font-bold text-orange-600">중복 일정이 있습니다.</h2><div className="text-[12px] leading-[15px] mt-0.5"><p className="font-semibold text-[#3182F6]">{draft.date} {draft.time}</p>{conflicts?renderConflicts(conflicts):null}</div><p className="text-[13px] mt-1">기존 일정과 합쳐 저장할까요?</p><div className="grid grid-cols-2 gap-1 mt-2"><Button variant="secondary" onClick={()=>changeConflict()}>시간 변경</Button><Button disabled={busy} onClick={()=>void performSave(draft,true)}>합치기</Button></div></Modal>
    </form>:null}
