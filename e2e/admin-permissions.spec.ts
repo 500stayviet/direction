@@ -27,3 +27,22 @@ test("직원에게는 운영·설정·배지 요청이 없고 만료 시 목록�
   await expect(page.getByText("직원용".repeat(15))).toHaveCount(0);
   expect(await page.evaluate(()=>sessionStorage.getItem("realty_admin_session_v2"))).toBeNull();
 });
+
+test("일반 직원은 삭제·탈퇴 목록을 볼 수 있고 복원·복구 버튼은 없다", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("realty_admin_session_v2", JSON.stringify({
+    username: "직원", title: "직원", role: "staff", token: "staff",
+  })));
+  await page.route("**/api/admin/**", route => route.fulfill({ json: {
+    ok: true, summary: {}, total: 1, offset: 0,
+    ...(route.request().url().includes("/deleted?") ?
+      { rows: [{ id: "1", user_id: "x", title: "삭제 항목", kind: "soft", restorable: true }] } :
+      { accounts: [{ id: "1", username: "탈퇴계정" }] }),
+  } }));
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "보관함" }).click();
+  await expect(page.getByText("삭제 항목")).toBeVisible();
+  await expect(page.getByRole("button", { name: "복원", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "탈퇴", exact: true }).click();
+  await expect(page.getByText("탈퇴계정")).toBeVisible();
+  await expect(page.getByRole("button", { name: "복구", exact: true })).toHaveCount(0);
+});

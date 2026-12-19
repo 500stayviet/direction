@@ -601,6 +601,256 @@ function AdminLogPanel({ errors, token, clearSession, initial, remember, onBadge
   );
 }
 
+type ArchivePath = "deleted" | "deleted-accounts";
+type ArchiveFilter = { q: string; from: string; to: string; type: EntityKind };
+type Withdrawn = {
+  username: string; shopName: string; name: string; phone: string; ageDays: number | null;
+};
+type StaffRow = {
+  id: string; username: string; display_name: string; title: string; role: AdminRole; active: boolean;
+};
+
+const panelStyle = "scroll-mt-12 bg-white px-3.5 pt-3.5 pb-2 lg:scroll-mt-0 lg:rounded-2xl lg:border lg:border-[#dee6f3] lg:px-6 lg:pt-5";
+const fieldStyle = "h-11 min-w-0 w-full rounded-[10px] border border-[#d4dff0] bg-white px-2.5 text-[13px]";
+const optionStyle = "min-h-10 rounded-lg bg-gray-100 px-2.5 text-[13px] font-bold aria-pressed:bg-[#246df5] aria-pressed:text-white";
+const itemStyle = "flex min-h-16 items-center gap-2 border-t border-[#e4ebf5] py-2 text-sm break-all";
+const actionStyle = "min-h-11 shrink-0 rounded-lg px-3 text-[13px] font-bold disabled:opacity-50 ";
+const emptyArchive = { q: "", from: "", to: "", type: "customers" } satisfies ArchiveFilter;
+
+function RecordSearch({ label, placeholder, value, update, reset }: {
+  label: string; placeholder: string; value: string; update: (value: string) => void; reset: () => void;
+}) {
+  return (
+    <div className="flex min-w-0 gap-2">
+      <input className={fieldStyle + " max-[350px]:!px-1.5 max-[350px]:placeholder:text-[11px]"} aria-label={label + " 검색"} value={value} placeholder={placeholder}
+        enterKeyHint="search" onChange={event => update(event.target.value)} />
+      <button type="submit" className="h-11 shrink-0 rounded-[10px] bg-[#246df5] px-3.5 text-sm font-bold text-white">검색</button>
+      <button type="button" className="h-11 shrink-0 px-1 text-[13px] font-bold text-[#506b91]" onClick={reset}>초기화</button>
+    </div>
+  );
+}
+
+function ArchivePanel({ session, path, select, initial, remember, clearSession, openEntityItem, refreshSummary, first }: {
+  first?: ReturnType<typeof requestAdminPage>;
+  session: Session; path: ArchivePath; select: (path: ArchivePath) => void;
+  initial: ArchiveFilter; remember: (filter: ArchiveFilter) => void; clearSession: () => void;
+  openEntityItem: (userId: string, kind: EntityKind, rowId: string) => Promise<void>; refreshSummary: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [restoreRow, setRestoreRow] = useState<DeletedRow | null>(null);
+  const [restoreToUsername, setRestoreToUsername] = useState("");
+  const isSuper = session.role === "super";
+  const soft = path === "deleted";
+  const { panel, data, filters, change, feedback, loading, pager, reload } = useAdminReport<{
+    rows?: DeletedRow[]; accounts?: Withdrawn[]; total: number; offset: number;
+  }>(path, session.token, clearSession, initial, first);
+  const delType = filters.type as EntityKind;
+  const apply = (filter: ArchiveFilter) => {
+    setDraft(filter);
+    remember(filter);
+    change(filter);
+  };
+
+  const restore = async (body: object, seed = false) => {
+    setBusy(true);
+    try {
+      const res = await fetch(seed ? "/api/admin/deleted/seed-test" : "/api/admin/" + path, {
+        method: "POST", headers: { "Content-Type": "application/json", ...authHeaders(session.token) },
+        body: JSON.stringify(body),
+      });
+      if (res.status === 401) return clearSession();
+      const result = await res.json();
+      if (!res.ok || !result.ok) return alert(result.message ?? "처리 실패");
+      if (seed) {
+        alert(`소프트삭제 테스트 4건을 만들었습니다.\n소유: @${result.owner?.username ?? "-"}\n고객/매물/네비 탭에서 확인·복원해 보세요.`);
+        refreshSummary();
+      }
+      setRestoreRow(null);
+      reload();
+    } catch {
+      alert("처리 결과를 확인할 수 없습니다. 목록을 다시 확인해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div ref={panel} role="region" aria-label="보관함" aria-busy={loading} className={panelStyle}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-2">
+          <button type="button" disabled={busy} className={optionStyle} aria-pressed={soft} onClick={() => select("deleted")}>삭제 자료</button>
+          <button type="button" disabled={busy} className={optionStyle} aria-pressed={!soft} onClick={() => select("deleted-accounts")}>탈퇴</button>
+        </div>
+        {data ? <span aria-live="polite" className="text-[13px] font-bold text-[#2464ca]">전체 {data.total.toLocaleString("ko-KR")}건</span> : null}
+      </div>
+      <p className="mt-2 text-xs leading-relaxed text-[#657895]">
+        {soft ? "소프트 삭제 · 복원은 슈퍼만 가능 · 영구삭제는 복원 불가" : "탈퇴 계정 · 복구는 슈퍼만 가능"}
+        {soft && isSuper && process.env.NODE_ENV !== "production" ?
+          <button type="button" className="ml-2 font-bold" disabled={busy} onClick={() => void restore({}, true)}>테스트</button> : null}
+      </p>
+      <form className="my-3 space-y-2" onSubmit={event => { event.preventDefault(); apply(draft); }}>
+        {soft ? <div className="grid grid-cols-3 gap-2 lg:max-w-[380px]">
+          {([["customers", "고객"], ["properties", "매물"], ["schedules", "네비"]] as const).map(([type, label]) =>
+            <button type="button" key={type} disabled={busy} className={optionStyle} aria-pressed={delType === type}
+              onClick={() => apply({ ...draft, type })}>{label}</button>)}
+        </div> : null}
+        <div className="grid items-end gap-2 lg:grid-cols-[380px_1fr]">
+          <div className="grid grid-cols-2 gap-2">
+            {(["from", "to"] as const).map(key => (
+              <label key={key} className="min-w-0 text-xs text-[#657895]">
+                {key === "from" ? "시작" : "종료"}
+                <input type="date" value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}
+                  className={fieldStyle + " mt-1 block !px-1.5 max-[350px]:!text-[12px]"} />
+              </label>
+            ))}
+          </div>
+          <RecordSearch label={soft ? "삭제 자료" : "탈퇴"} placeholder={soft ? "아이디·상호·전화·이름·주소" : "아이디·상호·이름·전화"}
+            value={draft.q} update={q => setDraft({ ...draft, q })} reset={() => apply({ ...emptyArchive, type: delType })} />
+        </div>
+      </form>
+      {feedback ?? (data?.total === 0 ? <p className="py-6 text-center text-sm">검색 결과가 없습니다.</p> : null)}
+      {data?.rows?.map(row => (
+        <div key={row.logId ? "log:" + row.logId : row.user_id + ":" + row.id} className={itemStyle}>
+          {row.kind === "permanent" ? (
+            <div className="min-w-0 flex-1 text-[#657895]">
+              <strong>{row.title}</strong>
+              <p className="text-xs">{row.owner ? "@" + row.owner.username : "-"} · {row.ageDays ?? "-"}일 · 삭제 ID {row.id}</p>
+            </div>
+          ) : (
+            <button type="button" className="min-h-11 min-w-0 flex-1 text-left" onClick={() => void openEntityItem(row.user_id, delType, row.id)}>
+              <strong>{row.title}</strong>
+              <span className="block text-xs text-[#657895]">
+                {row.owner ? `@${row.owner.username} · ${row.owner.shopName || "-"}` : row.created_by_name || "-"}
+                {" · "}{row.ageDays ?? "-"}일{row.within30Days ? "" : "+"} · 상세 보기
+              </span>
+            </button>
+          )}
+          {isSuper && row.kind === "soft" && row.restorable ? (
+            <button type="button" disabled={busy} className={actionStyle + "bg-[#3182F6]/10 text-[#3182F6]"}
+              onClick={() => { setRestoreRow(row); setRestoreToUsername(""); }}>복원</button>
+          ) : null}
+        </div>
+      ))}
+      {data?.accounts?.map(d => (
+        <div key={d.username} className={itemStyle}>
+          <div className="min-w-0 flex-1">
+            <strong>{d.username}</strong>
+            <p className="text-xs text-[#657895]">{d.name} · {d.shopName}
+              {d.phone ? <span className="inline-block"> · {d.phone}</span> : null}
+              <span className="inline-block"> · {d.ageDays ?? "-"}일 전</span>
+            </p>
+          </div>
+          {isSuper ? <button type="button" disabled={busy} className={actionStyle + "bg-red-50 text-red-500"}
+            onClick={() => {
+              if (window.confirm(d.username + " 탈퇴를 해제하고 로그인 가능하게 할까요?")) void restore({ username: d.username });
+            }}>복구</button> : null}
+        </div>
+      ))}
+      {pager}
+      <Modal open={Boolean(restoreRow)} onClose={() => setRestoreRow(null)} title="항목 복원"
+        description="비워 두면 원래 계정으로 복원합니다. 다른 아이디를 넣으면 그 계정으로 옮깁니다." dense>
+        <div className="space-y-3">
+          <p className="break-all text-[13px] font-semibold">{restoreRow?.title}</p>
+          <Input label="복원 대상 아이디 (선택)" value={restoreToUsername}
+            onChange={e => setRestoreToUsername(e.target.value)} placeholder="비우면 원래 계정" />
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" onClick={() => setRestoreRow(null)}>취소</Button>
+            <Button disabled={busy || !restoreRow} onClick={() => {
+              if (restoreRow) void restore({ type: delType, id: restoreRow.id, fromUserId: restoreRow.user_id,
+                toUsername: restoreToUsername.trim() || undefined });
+            }}>복원</Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+const initialStaff = { title: "직원", displayName: "", username: "", password: "", role: "staff" as AdminRole };
+
+function StaffPanel({ session, clearSession, first }: {
+  session: Session; clearSession: () => void; first?: ReturnType<typeof requestAdminPage>;
+}) {
+  const [staffForm, setStaffForm] = useState(initialStaff);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { panel, data, change, feedback, loading, pager, reload } = useAdminReport<{
+    staff: StaffRow[]; total: number; offset: number;
+  }>("staff", session.token, clearSession, { q: "" }, first);
+
+  const save = async (row?: StaffRow) => {
+    if (row && !window.confirm(`@${row.username} 계정을 ${row.active ? "비활성화" : "다시 활성화"}할까요?`)) return;
+    if (!row && staffForm.role === "super" && !window.confirm("슈퍼관리자 계정을 만드시겠습니까?")) return;
+    setBusy(true);
+    try {
+      const res = await fetch(row ? "/api/admin/staff/" + row.id : "/api/admin/staff", {
+        method: row ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders(session.token) },
+        body: JSON.stringify(row ? { active: !row.active } : staffForm),
+      });
+      if (res.status === 401) return clearSession();
+      const result = await res.json();
+      if (!res.ok || !result.ok) return alert(result.message ?? "변경 실패");
+      if (row) reload();
+      else {
+        setStaffForm(initialStaff);
+        setQuery("");
+        change({ q: "" });
+      }
+    } catch {
+      alert("처리 결과를 확인할 수 없습니다. 목록을 다시 확인해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div ref={panel} role="region" aria-label="직원 관리" aria-busy={loading} className={panelStyle}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[16px] font-bold lg:text-[20px]">관리자 계정</h2>
+        {data ? <span aria-live="polite" className="text-[13px] font-bold text-[#2464ca]">전체 {data.total.toLocaleString("ko-KR")}건</span> : null}
+      </div>
+      <p className="mt-1 text-xs text-[#657895]">슈퍼만 비활성·생성 · 비활성 시 즉시 차단</p>
+      <form className="my-3 lg:max-w-[520px]" onSubmit={event => { event.preventDefault(); change({ q: query }); }}>
+        <RecordSearch label="직원" placeholder="이름·아이디·직함" value={query} update={setQuery}
+          reset={() => { setQuery(""); change({ q: "" }); }} />
+      </form>
+      {feedback ?? (data?.total === 0 ? <p className="py-6 text-center text-sm">검색 결과가 없습니다.</p> : null)}
+      {data?.staff.map(row => (
+        <div key={row.id} className={itemStyle}>
+          <div className="min-w-0 flex-1">
+            <strong>{row.display_name || row.username} · @{row.username}</strong>
+            <p className="text-xs text-[#657895]">{row.title} · {row.role === "super" ? "슈퍼" : "직원"}{!row.active ? " · 비활성" : ""}</p>
+          </div>
+          {row.id !== session.id ? (
+            <button type="button" disabled={busy} onClick={() => void save(row)}
+              className={actionStyle + (row.active ? "bg-red-50 text-red-500" : "bg-[#3182F6]/10 text-[#3182F6]")}>
+              {row.active ? "비활성" : "활성화"}
+            </button>
+          ) : null}
+        </div>
+      ))}
+      {pager}
+      <div className="max-w-[520px] space-y-2 border-t border-gray-100 py-3">
+        <h3 className="text-sm font-bold">계정 생성</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {([["staff", "직원"], ["super", "슈퍼"]] as const).map(([role, label]) => (
+            <button key={role} type="button" className={optionStyle} aria-pressed={staffForm.role === role}
+              onClick={() => setStaffForm({ ...staffForm, role })}>{label}</button>
+          ))}
+        </div>
+        {([["title", "직함"], ["displayName", "이름"], ["username", "아이디"], ["password", "비밀번호"]] as const)
+          .map(([key, label]) => <Input key={key} label={label} type={key === "password" ? "password" : "text"}
+            value={staffForm[key]} onChange={e => setStaffForm({ ...staffForm, [key]: e.target.value })} />)}
+        <Button fullWidth disabled={busy} onClick={() => void save()}>
+          {staffForm.role === "super" ? "슈퍼 만들기" : "직원 만들기"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: boolean) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -639,46 +889,10 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
 
   const [teamDetail, setTeamDetail] = useState<TeamItem | null>(null);
 
-  const [delType, setDelType] = useState<"customers" | "properties" | "schedules">(
-    "customers"
-  );
-  const [deletedRows, setDeletedRows] = useState<DeletedRow[]>([]);
-  const [deletedQ, setDeletedQ] = useState("");
-  const [deletedAccountsQ, setDeletedAccountsQ] = useState("");
-  const [deletedCategory, setDeletedCategory] = useState<"soft" | "withdrawn">("soft");
-  const [restoreVisibleCount, setRestoreVisibleCount] = useState(5);
-  const [withdrawVisibleCount, setWithdrawVisibleCount] = useState(5);
-  const [restoreRow, setRestoreRow] = useState<DeletedRow | null>(null);
-  const [restoreToUsername, setRestoreToUsername] = useState("");
-
-  const [deletedAccounts, setDeletedAccounts] = useState<
-    {
-      username: string;
-      formerUserId: string;
-      shopName: string;
-      name: string;
-      phone?: string;
-      deletedAt: string;
-      ageDays: number | null;
-      counts: Record<string, number>;
-    }[]
-  >([]);
-
-  useEffect(() => {
-    setRestoreVisibleCount(5);
-  }, [deletedRows.length]);
-
-  useEffect(() => {
-    setWithdrawVisibleCount(5);
-  }, [deletedAccounts.length]);
-
-  const [staffList, setStaffList] = useState<Record<string, unknown>[]>([]);
-  const [staffForm, setStaffForm] = useState({
-    title: "직원",
-    displayName: "",
-    username: "",
-    password: "",
-    role: "staff" as AdminRole,
+  const [recordRequest, setRecordRequest] = useState<ReturnType<typeof requestAdminPage>>();
+  const [archivePath, setArchivePath] = useState<ArchivePath>("deleted");
+  const [archiveFilters, setArchiveFilters] = useState<Record<ArchivePath, ArchiveFilter>>({
+    deleted: emptyArchive, "deleted-accounts": emptyArchive,
   });
   const [auditFilter, setAuditFilter] = useState<LogFilter>(() => ({
     from: daysAgoISO(30), to: todayISO(), q: "", status: "all",
@@ -782,75 +996,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
       if (!request.signal.aborted) setError("팀 상세를 불러오지 못했어요. 팀을 다시 선택해 주세요.");
     }
   };
-
-  const loadDeleted = useCallback(
-    async (token: string, type: typeof delType, q = "") => {
-      const res = await fetch(
-        `/api/admin/deleted?type=${type}&q=${encodeURIComponent(q)}`,
-        {
-          headers: authHeaders(token),
-        }
-      );
-      if (checkAdminUnauthorized(res)) {
-        clearSession();
-        return;
-      }
-      const body = (await res.json()) as {
-        ok?: boolean;
-        rows?: DeletedRow[];
-        message?: string;
-      };
-      if (!res.ok || !body.ok) throw new Error(body.message ?? "삭제 목록 실패");
-      setDeletedRows(body.rows ?? []);
-    },
-    [clearSession]
-  );
-
-  const loadDeletedAccounts = useCallback(async (token: string, q = "") => {
-    const res = await fetch(
-      `/api/admin/deleted-accounts?q=${encodeURIComponent(q)}`,
-      {
-        headers: authHeaders(token),
-      }
-    );
-    if (checkAdminUnauthorized(res)) {
-      clearSession();
-      return;
-    }
-    const body = (await res.json()) as {
-      ok?: boolean;
-      accounts?: {
-        username: string;
-        formerUserId: string;
-        shopName: string;
-        name: string;
-        phone?: string;
-        deletedAt: string;
-        ageDays: number | null;
-        counts: Record<string, number>;
-      }[];
-      message?: string;
-    };
-    if (!res.ok || !body.ok) throw new Error(body.message ?? "탈퇴 목록 실패");
-    setDeletedAccounts(body.accounts ?? []);
-  }, [clearSession]);
-
-  const loadStaff = useCallback(async (token: string) => {
-    const res = await fetch("/api/admin/staff", {
-      headers: authHeaders(token),
-    });
-    if (checkAdminUnauthorized(res)) {
-      clearSession();
-      return;
-    }
-    const body = (await res.json()) as {
-      ok?: boolean;
-      staff?: Record<string, unknown>[];
-      message?: string;
-    };
-    if (!res.ok || !body.ok) throw new Error(body.message ?? "직원 목록 실패");
-    setStaffList(body.staff ?? []);
-  }, [clearSession]);
 
   const loadErrorBadge = useCallback(
     async (token: string) => {
@@ -1141,6 +1286,14 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
       markErrorsSeenOnLeave();
     }
     if (next === tab) return;
+    recordRequest?.controller.abort();
+    if (next === "deleted") {
+      setRecordRequest(requestAdminPage(archivePath, session.token, archiveFilters[archivePath]));
+    } else if (next === "staff" && session.role === "super") {
+      setRecordRequest(requestAdminPage("staff", session.token, { q: "" }));
+    } else {
+      setRecordRequest(undefined);
+    }
     logRequest?.controller.abort();
     if (session.role === "super" && (next === "errors" || next === "logs")) {
       const errors = next === "errors";
@@ -1157,7 +1310,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     if (window.scrollY) window.scrollTo(0, 0);
     setTab(next);
     setError("");
-    if (next === "errors" || next === "logs" || next === "parser") return;
+    if (next === "errors" || next === "logs" || next === "parser" || next === "deleted" || next === "staff") return;
     if (next === "accounts") {
       accountList.setInput(accountList.q);
       await loadAccounts(session.token, accountList.q, accountList.offset);
@@ -1175,13 +1328,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     }
     setBusy(true);
     try {
-      if (next === "deleted") {
-        await loadDeleted(session.token, delType, deletedQ);
-        await loadDeletedAccounts(session.token, deletedAccountsQ);
-      }
-      if (next === "staff" && session.role === "super") {
-        await loadStaff(session.token);
-      }
       if (next === "events" && session.role === "super") {
         await loadPromoEvents(session.token);
       }
@@ -1281,7 +1427,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
   const row = "flex min-h-[65px] w-full items-center gap-2 border-t border-[#e9eef6] py-2 text-left text-[14px] [overflow-wrap:anywhere] hover:bg-slate-50 min-[351px]:min-h-[70px] lg:min-h-[65px] lg:px-6 lg:first:border-none ";
   const more = <span className="shrink-0 text-[#91a5c3]"><Chevron /></span>;
   const teamGrid = "lg:grid lg:grid-cols-[50%_22%_1fr_16px] lg:items-center lg:gap-0";
-  const details = !["accounts", "properties", "teams", "parser", "errors", "logs"].includes(tab);
+  const details = !["accounts", "properties", "teams", "parser", "errors", "logs", "deleted", "staff"].includes(tab);
 
   return (
     <main className="admin-workspace min-h-dvh bg-white text-[#132a49] lg:bg-[#f4f7fb] lg:pl-[218px]">
@@ -1438,556 +1584,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
               >
                 e2e 테스트 정리
               </button>
-            </div>
-          </Card>
-        ) : null}
-
-        {tab === "deleted" ? (
-          <>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant={deletedCategory === "soft" ? "primary" : "secondary"}
-                className="!min-h-[40px] !px-4 !text-[13px]"
-                onClick={() => setDeletedCategory("soft")}
-              >
-                소프트삭제 복원
-              </Button>
-              <Button
-                type="button"
-                variant={
-                  deletedCategory === "withdrawn" ? "primary" : "secondary"
-                }
-                className="!min-h-[40px] !px-4 !text-[13px]"
-                onClick={() => setDeletedCategory("withdrawn")}
-              >
-                탈퇴
-              </Button>
-            </div>
-            {deletedCategory === "soft" ? (
-              <Card className="space-y-2.5 !p-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[14px] font-bold">소프트 삭제 · 복원</p>
-                  <p className="mt-0.5 text-[11px] text-gray-500">
-                    최근 5건 · 나머지는 더보기 · 복원은 슈퍼만
-                  </p>
-                </div>
-                {isSuper && process.env.NODE_ENV !== "production" ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="shrink-0 text-[11px] font-semibold text-gray-400 disabled:opacity-50"
-                      onClick={() => {
-                        void (async () => {
-                          setBusy(true);
-                          setError("");
-                          try {
-                            const res = await fetch(
-                              "/api/admin/deleted/seed-test",
-                              {
-                                method: "POST",
-                                headers: {
-                                  "Content-Type": "application/json",
-                                  ...authHeaders(session.token),
-                                },
-                                body: JSON.stringify({}),
-                              }
-                            );
-                            const body = (await res.json()) as {
-                              ok?: boolean;
-                              message?: string;
-                              owner?: { username: string };
-                            };
-                            if (!res.ok || !body.ok) {
-                              setError(body.message ?? "테스트 생성 실패");
-                              return;
-                            }
-                            alert(
-                              `소프트삭제 테스트 4건을 만들었습니다.\n소유: @${body.owner?.username ?? "-"}\n고객/매물/네비 탭에서 확인·복원해 보세요.`
-                            );
-                            await loadDeleted(session.token, delType, deletedQ);
-                            await loadSummary(session.token);
-                          } catch {
-                            setError("테스트 생성에 실패했습니다.");
-                          } finally {
-                            setBusy(false);
-                          }
-                        })();
-                      }}
-                    >
-                      테스트
-                    </button>
-                ) : null}
-              </div>
-
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
-                {(
-                  [
-                    ["customers", "고객"],
-                    ["properties", "매물"],
-                    ["schedules", "네비"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={[
-                      "rounded-lg py-1.5 text-[12px] font-bold transition-colors",
-                      delType === id
-                        ? "bg-white text-gray-900 shadow-sm"
-                        : "text-gray-500",
-                    ].join(" ")}
-                    onClick={() => {
-                      setDelType(id);
-                      void loadDeleted(session.token, id, deletedQ);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex gap-1.5">
-                <input
-                  value={deletedQ}
-                  onChange={(e) => setDeletedQ(e.target.value)}
-                  placeholder="아이디·상호·전화·이름·주소"
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      void loadDeleted(session.token, delType, deletedQ);
-                    }
-                  }}
-                />
-                <Button
-                  className="!min-h-[36px] !px-2.5 !text-[12px]"
-                  disabled={busy}
-                  onClick={() =>
-                    void loadDeleted(session.token, delType, deletedQ)
-                  }
-                >
-                  검색
-                </Button>
-              </div>
-
-              <div className="space-y-0.5 text-[12px]">
-                {deletedRows
-                  .slice(0, restoreVisibleCount)
-                  .map((row) => (
-                  <div
-                    key={`${row.kind ?? "soft"}:${row.logId ?? ""}:${row.user_id}:${row.id}`}
-                    className="flex items-center gap-2 border-b border-gray-50 py-2"
-                  >
-                    {row.kind === "permanent" ? (
-                      <div className="min-w-0 flex-1 text-left">
-                        <p className="truncate font-semibold text-gray-500">
-                          {row.title}
-                        </p>
-                        <p className="truncate text-[11px] text-gray-500">
-                          {row.owner
-                            ? `@${row.owner.username} · ${row.owner.shopName || "-"}`
-                            : "-"}
-                          {" · "}
-                          {row.ageDays ?? "-"}일 · 삭제 ID {row.id}
-                        </p>
-                      </div>
-                    ) : (
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 text-left active:opacity-70"
-                      onClick={() =>
-                        void openEntityItem(row.user_id, delType, row.id)
-                      }
-                    >
-                      <p className="truncate font-semibold text-gray-900">
-                        {row.title}
-                      </p>
-                      <p className="truncate text-[11px] text-gray-500">
-                        {row.owner
-                          ? `@${row.owner.username} · ${row.owner.shopName || "-"}`
-                          : row.created_by_name || "-"}
-                        {" · "}
-                        {row.ageDays ?? "-"}일
-                        {row.within30Days ? "" : "+"}
-                        {" · 상세 보기"}
-                      </p>
-                    </button>
-                    )}
-                    {isSuper && row.kind !== "permanent" ? (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className="shrink-0 rounded-md bg-[#3182F6]/10 px-2.5 py-1 text-[11px] font-bold text-[#3182F6] disabled:opacity-50"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRestoreRow(row);
-                          setRestoreToUsername("");
-                        }}
-                      >
-                        복원
-                      </button>
-                    ) : null}
-                  </div>
-                  ))}
-                {deletedRows.length === 0 ? (
-                  <p className="py-3 text-center text-gray-400">
-                    {deletedQ.trim()
-                      ? "검색 결과가 없습니다."
-                      : "삭제된 항목이 없습니다."}
-                  </p>
-                ) : (
-                  <>
-                    <p className="pt-1 text-center text-[10px] text-gray-400">
-                      행을 누르면 삭제 시점 상세 · 최대 3건
-                    </p>
-                    {deletedRows.length > restoreVisibleCount ? (
-                      <div className="pt-1 flex justify-center">
-                        <Button
-                          variant="secondary"
-                          className="!min-h-[34px] !px-4 !text-[12px]"
-                          disabled={busy}
-                          onClick={() =>
-                            setRestoreVisibleCount((v) => v + 5)
-                          }
-                        >
-                          더보기 ({Math.min(deletedRows.length, restoreVisibleCount)}/{deletedRows.length})
-                        </Button>
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </div>
-              </Card>
-            ) : null}
-
-            {deletedCategory === "withdrawn" ? (
-              <Card className="space-y-2.5 !p-3">
-              <div>
-                <p className="text-[14px] font-bold">탈퇴 계정</p>
-                <p className="mt-0.5 text-[11px] text-gray-500">
-                  최근 5건 · 나머지는 더보기 · 복구는 슈퍼만
-                </p>
-              </div>
-              <div className="flex gap-1.5">
-                <input
-                  value={deletedAccountsQ}
-                  onChange={(e) => setDeletedAccountsQ(e.target.value)}
-                  placeholder="아이디·상호·이름·전화"
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      void loadDeletedAccounts(
-                        session.token,
-                        deletedAccountsQ
-                      );
-                    }
-                  }}
-                />
-                <Button
-                  className="!min-h-[36px] !px-2.5 !text-[12px]"
-                  disabled={busy}
-                  onClick={() =>
-                    void loadDeletedAccounts(
-                      session.token,
-                      deletedAccountsQ
-                    )
-                  }
-                >
-                  검색
-                </Button>
-              </div>
-              <div className="space-y-0.5 text-[12px]">
-                {deletedAccounts
-                  .slice(0, withdrawVisibleCount)
-                  .map((d) => (
-                  <div
-                    key={d.username}
-                    className="flex items-center gap-2 border-b border-gray-50 py-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-gray-900">
-                        {d.username}
-                      </p>
-                      <p className="truncate text-[11px] text-gray-500">
-                        {d.name} · {d.shopName}
-                        {d.phone ? ` · ${d.phone}` : ""}
-                      </p>
-                      <p className="text-[10px] text-gray-400">
-                        {d.ageDays ?? "-"}일 전
-                      </p>
-                    </div>
-                    {isSuper ? (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className="shrink-0 rounded-md bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-500 disabled:opacity-50"
-                        onClick={() => {
-                          if (
-                            !window.confirm(
-                              `${d.username} 탈퇴를 해제하고 로그인 가능하게 할까요?`
-                            )
-                          ) {
-                            return;
-                          }
-                          void (async () => {
-                            setBusy(true);
-                            try {
-                              const res = await fetch(
-                                "/api/admin/deleted-accounts",
-                                {
-                                  method: "POST",
-                                  headers: {
-                                    "Content-Type": "application/json",
-                                    ...authHeaders(session.token),
-                                  },
-                                  body: JSON.stringify({
-                                    username: d.username,
-                                  }),
-                                }
-                              );
-                              const body = (await res.json()) as {
-                                ok?: boolean;
-                                message?: string;
-                              };
-                              if (!res.ok || !body.ok) {
-                                alert(body.message ?? "복구 실패");
-                                return;
-                              }
-                              await loadDeletedAccounts(
-                                session.token,
-                                deletedAccountsQ
-                              );
-                            } finally {
-                              setBusy(false);
-                            }
-                          })();
-                        }}
-                      >
-                        복구
-                      </button>
-                    ) : null}
-                  </div>
-                  ))}
-                {deletedAccounts.length === 0 ? (
-                  <p className="py-3 text-center text-gray-400">
-                    {deletedAccountsQ.trim()
-                      ? "검색 결과가 없습니다."
-                      : "탈퇴 계정이 없습니다."}
-                  </p>
-                ) : (
-                  <>
-                    <p className="pt-1 text-center text-[10px] text-gray-400">
-                      {deletedAccountsQ.trim()
-                        ? "검색 최대 5건"
-                        : "최근 5건 · 더보기를 누르세요"}
-                    </p>
-                    {deletedAccounts.length > withdrawVisibleCount ? (
-                      <div className="pt-1 flex justify-center">
-                        <Button
-                          variant="secondary"
-                          className="!min-h-[34px] !px-4 !text-[12px]"
-                          disabled={busy}
-                          onClick={() =>
-                            setWithdrawVisibleCount((v) => v + 5)
-                          }
-                        >
-                          더보기 ({Math.min(deletedAccounts.length, withdrawVisibleCount)}/{deletedAccounts.length})
-                        </Button>
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </div>
-              </Card>
-            ) : null}
-          </>
-        ) : null}
-
-        {tab === "staff" && isSuper ? (
-          <Card className="space-y-2.5 !p-3">
-            <div>
-              <p className="text-[14px] font-bold">관리자 계정</p>
-              <p className="mt-0.5 text-[11px] text-gray-500">
-                슈퍼만 비활성·생성 · 비활성 시 즉시 차단
-              </p>
-            </div>
-            <div className="space-y-1 text-[12px]">
-              {staffList.map((s) => {
-                const active = s.active !== false;
-                const id = String(s.id);
-                const isSelf = id === session.id;
-                return (
-                  <div
-                    key={id}
-                    className="flex items-center gap-2 border-b border-gray-50 py-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-gray-900">
-                        {String(s.display_name || s.username)} · @{String(s.username)}
-                      </p>
-                      <p className="truncate text-[11px] text-gray-500">
-                        {String(s.title)} · {s.role === "super" ? "슈퍼" : "직원"}
-                        {!active ? " · 비활성" : ""}
-                      </p>
-                    </div>
-                    {!isSelf ? (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className={[
-                          "shrink-0 rounded-md px-2.5 py-1 text-[11px] font-bold disabled:opacity-50",
-                          active
-                            ? "bg-red-50 text-red-500"
-                            : "bg-[#3182F6]/10 text-[#3182F6]",
-                        ].join(" ")}
-                        onClick={() => {
-                          const msg = active
-                            ? `@${String(s.username)} 계정을 비활성화할까요?`
-                            : `@${String(s.username)} 계정을 다시 활성화할까요?`;
-                          if (!window.confirm(msg)) return;
-                          void (async () => {
-                            setBusy(true);
-                            try {
-                              const res = await fetch(
-                                `/api/admin/staff/${id}`,
-                                {
-                                  method: "PATCH",
-                                  headers: {
-                                    "Content-Type": "application/json",
-                                    ...authHeaders(session.token),
-                                  },
-                                  body: JSON.stringify({ active: !active }),
-                                }
-                              );
-                              const body = (await res.json()) as {
-                                ok?: boolean;
-                                message?: string;
-                              };
-                              if (!res.ok || !body.ok) {
-                                alert(body.message ?? "변경 실패");
-                                return;
-                              }
-                              await loadStaff(session.token);
-                            } finally {
-                              setBusy(false);
-                            }
-                          })();
-                        }}
-                      >
-                        {active ? "비활성" : "활성화"}
-                      </button>
-                    ) : null}
-                  </div>
-                );
-              })}
-              {staffList.length === 0 ? (
-                <p className="py-2 text-center text-gray-400">관리자가 없습니다.</p>
-              ) : null}
-            </div>
-
-            <div className="border-t border-gray-100 pt-2.5">
-              <p className="text-[13px] font-bold">계정 생성</p>
-              <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1">
-                {(
-                  [
-                    ["staff", "직원"],
-                    ["super", "슈퍼"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={[
-                      "rounded-md py-1.5 text-[12px] font-bold",
-                      staffForm.role === id
-                        ? "bg-white text-gray-900 shadow-sm"
-                        : "text-gray-500",
-                    ].join(" ")}
-                    onClick={() =>
-                      setStaffForm((s) => ({ ...s, role: id }))
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-2 space-y-2">
-                <Input
-                  label="직함"
-                  value={staffForm.title}
-                  onChange={(e) =>
-                    setStaffForm((s) => ({ ...s, title: e.target.value }))
-                  }
-                />
-                <Input
-                  label="이름"
-                  value={staffForm.displayName}
-                  onChange={(e) =>
-                    setStaffForm((s) => ({ ...s, displayName: e.target.value }))
-                  }
-                />
-                <Input
-                  label="아이디"
-                  value={staffForm.username}
-                  onChange={(e) =>
-                    setStaffForm((s) => ({ ...s, username: e.target.value }))
-                  }
-                />
-                <Input
-                  label="비밀번호"
-                  type="password"
-                  value={staffForm.password}
-                  onChange={(e) =>
-                    setStaffForm((s) => ({ ...s, password: e.target.value }))
-                  }
-                />
-                <Button
-                  fullWidth
-                  disabled={busy}
-                  onClick={() => {
-                    if (
-                      staffForm.role === "super" &&
-                      !window.confirm("슈퍼관리자 계정을 만드시겠습니까?")
-                    ) {
-                      return;
-                    }
-                    void (async () => {
-                      setBusy(true);
-                      try {
-                        const res = await fetch("/api/admin/staff", {
-                          method: "POST",
-                          headers: {
-                            "Content-Type": "application/json",
-                            ...authHeaders(session.token),
-                          },
-                          body: JSON.stringify(staffForm),
-                        });
-                        const body = (await res.json()) as {
-                          ok?: boolean;
-                          message?: string;
-                        };
-                        if (!res.ok || !body.ok) {
-                          alert(body.message ?? "생성 실패");
-                          return;
-                        }
-                        setStaffForm({
-                          title: "직원",
-                          displayName: "",
-                          username: "",
-                          password: "",
-                          role: "staff",
-                        });
-                        await loadStaff(session.token);
-                      } finally {
-                        setBusy(false);
-                      }
-                    })();
-                  }}
-                >
-                  {staffForm.role === "super" ? "슈퍼 만들기" : "직원 만들기"}
-                </Button>
-              </div>
             </div>
           </Card>
         ) : null}
@@ -2421,6 +2017,19 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
         ) : null}
 
         </div>
+        {tab === "deleted" ? (
+          <ArchivePanel key={archivePath} session={session} path={archivePath} first={recordRequest}
+            select={path => {
+              if (path === archivePath) return;
+              recordRequest?.controller.abort();
+              setRecordRequest(requestAdminPage(path, session.token, archiveFilters[path]));
+              setArchivePath(path);
+            }}
+            initial={archiveFilters[archivePath]} clearSession={clearSession} openEntityItem={openEntityItem}
+            remember={filter => setArchiveFilters(previous => ({ ...previous, [archivePath]: filter }))}
+            refreshSummary={() => void loadSummary(session.token)} />
+        ) : null}
+        {tab === "staff" && isSuper ? <StaffPanel session={session} clearSession={clearSession} first={recordRequest} /> : null}
         {tab === "parser" && isSuper ? (
           <ParsersAdminPanel token={session.token} clearSession={clearSession} />
         ) : null}
@@ -3254,66 +2863,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
         </div>
       </Modal>
 
-      <Modal
-        open={Boolean(restoreRow)}
-        onClose={() => setRestoreRow(null)}
-        title="항목 복원"
-        description="비워 두면 원래 계정으로 복원합니다. 다른 아이디를 넣으면 그 계정으로 옮깁니다."
-        dense
-      >
-        <div className="space-y-3">
-          <p className="text-[13px] font-semibold">{restoreRow?.title}</p>
-          <Input
-            label="복원 대상 아이디 (선택)"
-            value={restoreToUsername}
-            onChange={(e) => setRestoreToUsername(e.target.value)}
-            placeholder="비우면 원래 계정"
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" onClick={() => setRestoreRow(null)}>
-              취소
-            </Button>
-            <Button
-              disabled={busy || !restoreRow}
-              onClick={() => {
-                if (!restoreRow || !session) return;
-                void (async () => {
-                  setBusy(true);
-                  try {
-                    const res = await fetch("/api/admin/deleted", {
-                      method: "POST",
-                      headers: {
-                        "Content-Type": "application/json",
-                        ...authHeaders(session.token),
-                      },
-                      body: JSON.stringify({
-                        type: delType,
-                        id: restoreRow.id,
-                        fromUserId: restoreRow.user_id,
-                        toUsername: restoreToUsername.trim() || undefined,
-                      }),
-                    });
-                    const body = (await res.json()) as {
-                      ok?: boolean;
-                      message?: string;
-                    };
-                    if (!res.ok || !body.ok) {
-                      alert(body.message ?? "복원 실패");
-                      return;
-                    }
-                    setRestoreRow(null);
-                    await loadDeleted(session.token, delType, deletedQ);
-                  } finally {
-                    setBusy(false);
-                  }
-                })();
-              }}
-            >
-              복원
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </main>
   );
 }

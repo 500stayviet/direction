@@ -1,3 +1,4 @@
+import { adminArchiveDates, adminExactPage, adminRange, adminTextFilter } from "@/lib/adminPagination";
 import { NextResponse } from "next/server";
 import {
   requireAdminSession,
@@ -17,31 +18,23 @@ async function __GET_handler(request: Request) {
   }
 
   const url = new URL(request.url);
-  const rawQ = (url.searchParams.get("q") ?? "").trim();
-  const safeQ = rawQ.replace(/[%_,]/g, "").trim();
-
-  let query = auth.admin
-    .from("deleted_accounts")
-    .select(
-      "username, former_user_id, shop_name, display_name, phone, deleted_at, data_snapshot, profile_created_at"
-    )
-    .order("deleted_at", { ascending: false })
-    .limit(50);
-
-  if (safeQ) {
-    query = query.or(
-      [
-        `username.ilike.%${safeQ}%`,
-        `shop_name.ilike.%${safeQ}%`,
-        `display_name.ilike.%${safeQ}%`,
-        `phone.ilike.%${safeQ}%`,
-      ].join(",")
-    );
-  }
-
-  const { data, error } = await query;
-  if (error) {
-    const msg = error.message || "";
+  const { offset, limit } = adminRange(url, 50);
+  const dates = adminArchiveDates(url);
+  if (!dates) return NextResponse.json({ ok: false, message: "기간을 확인해 주세요." }, { status: 400 });
+  const filter = adminTextFilter(["username", "shop_name", "display_name", "phone"], url.searchParams.get("q") ?? "");
+  const { data, count, error } = await adminExactPage((start, end) => {
+    let query = auth.admin
+      .from("deleted_accounts")
+      .select("username, former_user_id, shop_name, display_name, phone, deleted_at, counts:data_snapshot->counts", { count: "exact" })
+      .order("deleted_at", { ascending: false })
+      .order("username", { ascending: false });
+    if (filter) query = query.or(filter);
+    if (dates.startIso) query = query.gte("deleted_at", dates.startIso);
+    if (dates.untilIso) query = query.lt("deleted_at", dates.untilIso);
+    return query.range(start, end);
+  }, offset, limit);
+  if (error || count == null) {
+    const msg = error?.message || "탈퇴 계정 수 조회 실패";
     const missing =
       msg.includes("deleted_accounts") ||
       msg.includes("schema cache") ||
@@ -59,10 +52,8 @@ async function __GET_handler(request: Request) {
 
   return NextResponse.json({
     ok: true,
+    total: count, limit, offset,
     accounts: (data ?? []).map((d) => {
-      const snap = (d.data_snapshot ?? {}) as {
-        counts?: Record<string, number>;
-      };
       const deletedAt = d.deleted_at ? Date.parse(String(d.deleted_at)) : NaN;
       const ageDays = Number.isFinite(deletedAt)
         ? Math.floor((Date.now() - deletedAt) / 86400000)
@@ -81,7 +72,7 @@ async function __GET_handler(request: Request) {
         deletedAt: d.deleted_at,
         ageDays,
         within30Days: ageDays != null ? ageDays <= 30 : true,
-        counts: snap.counts ?? {},
+        counts: d.counts ?? {},
       };
     }),
   });

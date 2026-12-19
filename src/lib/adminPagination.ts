@@ -114,3 +114,69 @@ export async function countSampleProperties(countAt: (index: number) => Promise<
     if (!counts[2]) return total;
   }
 }
+
+/** 삭제·영구삭제 각각의 정렬된 앞부분만 보관한다. 검색 시에는 마지막 행까지 검사한다. */
+export async function adminArchiveSource<T>(
+  read: (start: number, end: number, first: boolean) =>
+    PromiseLike<{ data: T[] | null; count: number | null; error: { message: string } | null }>,
+  needed: number, matches?: (row: T) => boolean
+) {
+  const rows: T[] = [];
+  let total = 0;
+  let size = 0;
+  for (let start = 0; ; ) {
+    const end = Math.min(start + 1000, matches ? Infinity : needed);
+    const { data, count, error } = await read(start, end - 1, !start);
+    if (error) throw new Error(error.message);
+    if (!start) {
+      if (count == null) throw new Error("건수 조회 실패");
+      size = count;
+    }
+    if (!data?.length && start < size) throw new Error("목록이 변경되었습니다. 다시 검색해 주세요.");
+    for (const row of data ?? []) {
+      if (matches && !matches(row)) continue;
+      if (rows.length < needed) rows.push(row);
+      total++;
+    }
+    start += data?.length ?? 0;
+    if (start >= size || (!matches && start >= needed)) break;
+  }
+  return { rows, total: matches ? total : size };
+}
+
+/** 두 원본은 각각 삭제 시각 내림차순, 고유키 순이다. 동시각에는 복원 가능한 행이 먼저다. */
+export function adminArchivePage<T extends { deleted_at: string }, U extends { deleted_at: string }>(
+  soft: { rows: T[]; total: number }, logs: { rows: U[]; total: number },
+  offset: number, limit: number
+) {
+  // PostgREST의 UTC 시각을 마이크로초까지 비교한다. 같은 시각의 DB 정렬은 유지한다.
+  const time = (value: string) => value.slice(0, 19) + (value.match(/\.(\d+)/)?.[1] ?? "").padEnd(6, "0");
+  const rows = [...soft.rows, ...logs.rows].sort((a, b) => {
+    const x = time(a.deleted_at), y = time(b.deleted_at);
+    return x === y ? 0 : x < y ? 1 : -1;
+  });
+  return { total: soft.total + logs.total, rows: rows.slice(offset, offset + limit) };
+}
+
+export function adminArchiveDates(url: URL) {
+  const from = url.searchParams.get("from") || "";
+  const to = url.searchParams.get("to") || "";
+  if (!from && !to) return {};
+  const range = adminDateRange(from || to, to || from);
+  return range && { startIso: from ? range.startIso : undefined, untilIso: to ? range.untilIso : undefined };
+}
+
+/** 복구 등으로 마지막 페이지가 사라지면 PostgREST가 416을 준다. 같은 조건으로 건수를 다시 읽는다. */
+export async function adminExactPage<T>(
+  read: (start: number, end: number) => PromiseLike<{
+    status: number; count: number | null; data: T[] | null; error: { message: string } | null;
+  }>,
+  offset: number, limit: number
+) {
+  const result = await read(offset, offset + limit - 1);
+  if (result.status !== 416 || !offset) return result;
+  const first = await read(0, 0);
+  if (first.error || first.count == null || offset < first.count) return result;
+  // 원래 요청한 페이지는 비어 있다. useAdminReport가 마지막 유효 페이지를 선택한다.
+  return { ...first, data: [] };
+}
