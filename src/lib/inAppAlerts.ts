@@ -237,7 +237,15 @@ export function buildInAppCandidates(input: {
  * - 후보에서 사라진 대기 항목(다른 곳에서 확인·해제됨)은 뺀다. 단 채팅 이벤트는 상태가 아니라 사건이라 유지한다.
  * - 이미 큐에 있는 항목의 순서는 유지하고 새 항목은 뒤에 붙는다(합류). 큐 길이는 MAX_QUEUE.
  */
-export function mergeQueue(queue: readonly InAppAlert[], candidates: readonly InAppAlert[], shown: ReadonlySet<string>, activeIds: ReadonlySet<string> = new Set()): InAppAlert[] {
+export function mergeQueue(
+  queue: readonly InAppAlert[],
+  candidates: readonly InAppAlert[],
+  shownIn: ReadonlySet<string>,
+  activeIds: ReadonlySet<string> = new Set(),
+  /** 세션 내 재합류 억제(첫 lost·거절) — 실제 표시 이력(shown)과 구분해 전달하며 저장하지 않는다 */
+  suppressed: ReadonlySet<string> = new Set()
+): InAppAlert[] {
+  const shown: ReadonlySet<string> = suppressed.size === 0 ? shownIn : new Set([...shownIn, ...suppressed]);
   const candIds = new Set(candidates.map((c) => c.id));
   const byId = new Map(candidates.map((c) => [c.id, c]));
   // 대기 중 카드의 제목만 최신으로 맞춘다(상대 업체명이 나중에 도착해도 반영) — ID·순서·링크·본문은 그대로

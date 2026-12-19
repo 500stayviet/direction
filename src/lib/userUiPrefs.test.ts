@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   claimMatchBanner,
+  retryMatchBanner,
   isMatchBannerShown,
   seedMatchBannerShown,
   applyRemoteUiPrefs,
@@ -651,6 +652,81 @@ describe("상단 매칭 배너 계정별 선점(U5)", () => {
     assert.equal(await claimMatchBanner("b-limit", KEY), "error");
     assert.ok(guard <= 4 && writes.length <= 4, `writes=${writes.length}`);
     assert.equal(isMatchBannerShown("b-limit", KEY), false);
+  });
+
+  it("2-C 재시도: 미확인 상태에서 같은 키가 이미 선점돼 있으면 복구 가능(recoverable)이고 서버에 쓰지 않는다", async () => {
+    setup("b-retry-rec", { metaRev: "r1", matchBanner: { shown: { [KEY]: 5 } } });
+    assert.equal(await retryMatchBanner("b-retry-rec", KEY), "recoverable");
+    assert.equal(writes.length, 0, "서버 결과(선점 행)는 바꾸지 않는다");
+    assert.equal(shownOnServer()[KEY], 5);
+  });
+
+  it("2-C 재시도: 읽음이면 복구 금지(lost) — 원격 선점 기록이 함께 있어도 읽음이 우선", async () => {
+    setup("b-retry-read", {
+      matchBanner: { shown: { [KEY]: 5 } },
+      alerts: { ...emptyAlerts(), matchSeeded: true, knownMatch: ["c1::p1"] },
+    });
+    assert.equal(await retryMatchBanner("b-retry-read", KEY), "lost");
+    assert.equal(writes.length, 0);
+  });
+
+  it("2-C 재시도: 조회 실패는 error(보류) — 표시·복구하지 않는다", async () => {
+    setup("b-retry-fail", { matchBanner: { shown: { [KEY]: 5 } } });
+    failReads = true;
+    assert.equal(await retryMatchBanner("b-retry-fail", KEY), "error");
+    assert.equal(writes.length, 0);
+  });
+
+  it("2-C 재시도: 서버에 키가 없으면(요청이 도달하지 못함) 기존 조건부 선점으로 won", async () => {
+    setup("b-retry-won");
+    assert.equal(await retryMatchBanner("b-retry-won", KEY), "won");
+    assert.ok(shownOnServer()[KEY] !== undefined);
+    assert.equal(writes.length, 1);
+  });
+
+  it("2-C 재시도: 원격 기록이 재시도보다 먼저 로컬에 병합돼도 최초 호출은 lost(기존 차단 유지), 재시도는 최신 설정을 다시 읽어 복구 가능", async () => {
+    setup("b-retry-first", { metaRev: "r1", matchBanner: { shown: { [KEY]: 5 } } });
+    assert.equal(await claimMatchBanner("b-retry-first", KEY), "lost", "최초 호출의 중복 차단");
+    assert.equal(isMatchBannerShown("b-retry-first", KEY), true, "원격 기록이 로컬에 병합됨");
+    const before = reads;
+    assert.equal(await retryMatchBanner("b-retry-first", KEY), "recoverable");
+    assert.equal(reads, before + 1, "로컬 bannerShown 만 보지 않고 서버를 다시 읽는다");
+  });
+
+  it("2-C 재시도: 선점 쓰기 직전 revision 경쟁으로 다른 기기가 먼저 선점한 미확인 건도 recoverable(누락 방지)", async () => {
+    setup("b-retry-race", { metaRev: "r1" });
+    beforeWrite = () => {
+      server = { metaRev: "r2", matchBanner: { shown: { [KEY]: 7 } } };
+    };
+    assert.equal(await retryMatchBanner("b-retry-race", KEY), "recoverable");
+    assert.equal(writes.length, 1, "조건 불일치로 거절된 시도 1회뿐");
+    assert.equal(shownOnServer()[KEY], 7, "서버 결과(타 기기 선점)는 그대로");
+  });
+
+  it("2-C 재시도: revision 경쟁 뒤 읽음이 확인되면 매 읽기마다 읽음 우선으로 lost", async () => {
+    setup("b-retry-race-read", { metaRev: "r1" });
+    beforeWrite = () => {
+      server = {
+        metaRev: "r2",
+        matchBanner: { shown: { [KEY]: 7 } },
+        alerts: { ...emptyAlerts(), matchSeeded: true, knownMatch: ["c1::p1"] },
+      };
+    };
+    assert.equal(await retryMatchBanner("b-retry-race-read", KEY), "lost");
+    assert.equal(writes.length, 1, "조건 불일치로 거절된 시도 1회뿐");
+  });
+
+  it("2-C 재시도: 같은 쌍의 동시 재시도는 한 번만 읽는다", async () => {
+    setup("b-retry-dup", { matchBanner: { shown: { [KEY]: 5 } } });
+    const [a, b] = await Promise.all([retryMatchBanner("b-retry-dup", KEY), retryMatchBanner("b-retry-dup", KEY)]);
+    assert.deepEqual([a, b], ["recoverable", "recoverable"]);
+    assert.equal(reads, 1);
+  });
+
+  it("2-C 재시도: 다른 계정 호출은 error", async () => {
+    setup("b-retry-u1");
+    assert.equal(await retryMatchBanner("b-retry-other", KEY), "error");
+    assert.equal(reads, 0);
   });
 
   it("계정이 바뀌면 다른 계정 기록을 만들지 않고 error", async () => {

@@ -94,17 +94,54 @@ export function interpretClaimResponse(status: number, json: unknown): ServerCla
   return "error";
 }
 
+/**
+ * 클라이언트 재시도 판정(서버 응답 해석과 분리된 순수 함수) — 2-C.
+ * 같은 사건·같은 인증 세대에서 선점 오류(시간 초과·네트워크 포함)를 1회 이상 겪은 뒤 받은 유효한 lost 만
+ * 이 기기에서 한 번 표시(recover)한다. 서버 결과는 lost 로 유지된다. 처음부터 lost·rejected 는 표시하지 않는다.
+ * - admit: 표시(won) / recover: 오류 뒤 lost → 표시 / drop: 표시 없이 정리 / defer: 보류(뒤로 보내고 재시도)
+ * - errored: 이 판정 뒤 사건에 남길 오류 여부(defer 일 때만 true — 나머지는 사건이 종결되므로 정리)
+ */
+export type ClaimRetryAction = "admit" | "recover" | "drop" | "defer";
+export function decideClaimRetry(erroredBefore: boolean, result: ServerClaimResult): { action: ClaimRetryAction; errored: boolean } {
+  switch (result) {
+    case "won":
+      return { action: "admit", errored: false };
+    case "error":
+      return { action: "defer", errored: true };
+    case "lost":
+      return erroredBefore ? { action: "recover", errored: false } : { action: "drop", errored: false };
+    default:
+      // rejected: 거절은 과거 오류와 무관하게 표시 0회
+      return { action: "drop", errored: false };
+  }
+}
+
+/** 같은 사건 키로 오류를 추적하는 메모리 전용 상태(탭 간 공유·저장 없음). 인증 세대가 달라지면 통째로 폐기한다. */
+export type ClaimErrorTracker = { epoch: number; events: Map<string, { errored: boolean }> };
+export function createClaimErrorTracker(epoch: number): ClaimErrorTracker {
+  return { epoch, events: new Map() };
+}
+/** 현재 인증 세대와 다르면 새 추적기를 돌려준다(이전 응답·재시도 상태 폐기). */
+export function trackerForEpoch(tracker: ClaimErrorTracker, epoch: number): ClaimErrorTracker {
+  return tracker.epoch === epoch ? tracker : createClaimErrorTracker(epoch);
+}
+/** 활성 사건만 남긴다(종결된 항목 정리). */
+export function pruneClaimErrorTracker(tracker: ClaimErrorTracker, activeEventKeys: ReadonlySet<string>): void {
+  for (const key of [...tracker.events.keys()]) if (!activeEventKeys.has(key)) tracker.events.delete(key);
+}
+
 const inflight = new Map<string, Promise<ServerClaimResult>>();
 
 /**
- * 서버에 표시 권리를 요청한다. 같은 계정·같은 요청의 동시 호출은 하나를 공유한다.
+ * 서버에 표시 권리를 요청한다. 같은 계정·같은 인증 세대·같은 요청의 동시 호출은 하나를 공유한다.
+ * epoch 는 호출부가 읽은 인증 세대(필수) — 인증 세대가 바뀌면 이전 세대의 진행 중 요청을 재사용하지 않는다.
  * 응답이 돌아왔을 때 인증 세대(계정)가 달라졌으면 error — 이전 계정의 승인을 쓰지 않는다.
  */
-export function claimServerBanner(uid: string, claim: ServerBannerClaim): Promise<ServerClaimResult> {
-  const id = `${uid}|${bannerClaimKey(claim)}`;
+export function claimServerBanner(uid: string, claim: ServerBannerClaim, epoch: number): Promise<ServerClaimResult> {
+  const id = `${uid}|${epoch}|${bannerClaimKey(claim)}`;
   const hit = inflight.get(id);
   if (hit) return hit;
-  const p = runClaim(uid, claim).finally(() => inflight.delete(id));
+  const p = runClaim(uid, claim, epoch).finally(() => inflight.delete(id));
   inflight.set(id, p);
   return p;
 }
@@ -112,13 +149,13 @@ export function claimServerBanner(uid: string, claim: ServerBannerClaim): Promis
 /** 선점 요청의 유한 시간 제한 — 응답이 영영 오지 않아도 대기열이 막히지 않는다(초과는 error → 표시 없이 재시도) */
 export const CLAIM_TIMEOUT_MS = 8_000;
 
-async function runClaim(uid: string, claim: ServerBannerClaim): Promise<ServerClaimResult> {
+async function runClaim(uid: string, claim: ServerBannerClaim, epoch: number): Promise<ServerClaimResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CLAIM_TIMEOUT_MS);
   try {
     const auth = await import("./auth");
-    if (auth.peekCurrentUser()?.id !== uid) return "error";
-    const epoch = auth.getAuthEpoch();
+    // 호출부가 넘긴 세대와 모듈 로드 직후의 현재 세대·계정이 다르면 요청하지 않는다
+    if (auth.getAuthEpoch() !== epoch || auth.peekCurrentUser()?.id !== uid) return "error";
     const token = await auth.getAccessToken();
     if (!token) return "error";
     // 토큰을 가져오는 사이 계정·인증 세대가 바뀌었다면 요청하지 않는다

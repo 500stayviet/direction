@@ -56,6 +56,8 @@ import {
   createCustomerFormDraft,
 } from "./customerFormDraft.ts";
 import { createEmptyProperty } from "./constants.ts";
+import { formatPreferredLocationLabel } from "./preferredLocation";
+import { SEOUL_DONG_BY_GU } from "./seoulRegions";
 import { syncUnitAddress, unitAddressKey } from "./duplicateEntity.ts";
 import {
   composeUnitAddress,
@@ -363,6 +365,32 @@ describe("고객 단계 생략", () => {
     assert.deepEqual(ids(customerSteps(draftOf("건물", "매매"))), [
       "type", "money", "location", "moveIn", "conditions", "contact", "memo",
     ]);
+  });
+});
+
+describe("고객 확인 행: 희망 지역 표시", () => {
+  const locationOf = (preferredGus: string[], preferredDongs: string[]) =>
+    customerReviewRows({ ...draftOf("원룸", "월세"), preferredGus, preferredDongs }).find((r) => r.key === "location")?.value;
+
+  it("상세와 같은 라벨(구 · 동)이며 복수 구의 그룹과 순서를 유지한다", () => {
+    const dongs = ["강동구|천호동", "송파구|잠실동", "강동구|성내동"];
+    const value = locationOf(["송파구", "강동구"], dongs);
+    assert.equal(value, formatPreferredLocationLabel({ preferredGus: ["송파구", "강동구"], preferredDongs: dongs }, { collapseFullGu: true }));
+    assert.ok(value!.startsWith("송파구"));
+    assert.ok(value!.includes("강동구") && value!.includes("천호동, 성내동"));
+  });
+
+  it("구 전체를 고르면 '전체'로 접고 빈 값은 빈 문자열이다", () => {
+    const all = (SEOUL_DONG_BY_GU["강동구"] ?? []).map((d) => `강동구|${d}`);
+    assert.ok(locationOf(["강동구"], all)!.includes("전체"));
+    assert.equal(locationOf([], []), "");
+  });
+
+  it("표시 문자열을 만들어도 초안의 저장 배열은 바뀌지 않는다", () => {
+    const d = { ...draftOf("원룸", "월세"), preferredGus: ["강동구"], preferredDongs: ["강동구|천호동"] };
+    customerReviewRows(d);
+    assert.deepEqual(d.preferredGus, ["강동구"]);
+    assert.deepEqual(d.preferredDongs, ["강동구|천호동"]);
   });
 });
 

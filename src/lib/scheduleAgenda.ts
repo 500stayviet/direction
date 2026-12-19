@@ -1,4 +1,5 @@
-import type { Customer, Schedule, ScheduleKind } from "./types";
+import type { Customer, PropertyWithUnit, Schedule, ScheduleKind } from "./types";
+import { propertyAddressView } from "./propertyRoomNo";
 import { listCardBudgetText } from "./listCardPresentation";
 import { visitPriceLabel } from "./visitScheduleProperties";
 import { isScheduleEnded } from "./date";
@@ -227,7 +228,18 @@ export function agendaSubject(s:Schedule,customerName?:string):string {
   if(scheduleKindOf(s)==="other")return s.title?.trim()||"기타일정";
   return customerName||s.guestName?.trim()||SCHEDULE_LABEL[scheduleKindOf(s)];
 }
-const joinAddress=(p:Schedule["properties"][number])=>{const a=p.address?.trim()??"";const b=p.buildingName?.trim()??"";const r=p.roomNo?.trim()??"";return [a,b&&!a.includes(b)?b:"",r&&!a.includes(r)?r:""].filter(Boolean).join(" ");};
+/**
+ * 일정의 고객 표시·전화 판정(상세·현장 네비 공용). customerId가 있으면 현재 연결 고객의 번호만 쓰고
+ * 미조회·삭제·번호 없음은 이전 contactPhone으로 대체하지 않는다. ID가 없으면 guestName·contactPhone을 각각 읽는다.
+ */
+export function agendaCustomerContact(s:Pick<Schedule,"customerId"|"guestName"|"contactPhone">,customer?:Pick<Customer,"name"|"phone">|null):{name:string;phone:string;show:boolean} {
+  const guest=s.guestName?.trim()??"";
+  const linked=Boolean(s.customerId);
+  const name=(linked?customer?.name?.trim()||guest:guest)||"";
+  const phone=linked?customer?.phone?.trim()??"":s.contactPhone?.trim()??"";
+  return {name,phone,show:Boolean(name||phone)};
+}
+const joinAddress=(p:Schedule["properties"][number])=>propertyAddressView(p as PropertyWithUnit).display;
 type AgendaCustomerWish=Pick<Customer,"dealType"|"deposit"|"depositTo"|"depositSingle"|"monthlyRent"|"monthlyRentTo"|"monthlyRentSingle"|"budget">;
 /** 고객의 희망 거래조건(거래유형 + 금액). 없는 금액은 만들지 않는다. */
 export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):string {
@@ -239,8 +251,6 @@ export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):str
 }
 /** 일정 목록 요약. 방문은 고객 희망 조건과 첫 매물 주소·외 N건, 계약·잔금·입주는 연결 매물 조건 우선(없으면 고객 희망). */
 export type AgendaListSummary={condition:string;propertyCount:string;address:string;joint:string;detail:string};
-/** 임장 목록의 건물명·호실 줄. 주소에 이미 들어 있는 값은 반복하지 않는다. */
-const unitDetail=(p:Schedule["properties"][number]|undefined,base:string)=>{const b=p?.buildingName?.trim()??"",r=p?.roomNo?.trim()??"";return [b&&!base.includes(b)?b:"",r&&!base.includes(r)?r:""].filter(Boolean).join(" ");};
 export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWish>|null):AgendaListSummary {
   const kind=scheduleKindOf(s),location=s.location?.trim()??"",props=s.properties??[];
   const wish=agendaCustomerCondition(customer);
@@ -252,7 +262,15 @@ export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWis
   const joint=agendaJointBrokerageLabel(s);
   if(kind==="outing"){
     const first=props[0],base=location||first?.address?.trim()||"";
-    return {condition:"",propertyCount:"",address:base,joint,detail:base?unitDetail(first,base):""};
+    const view=base?propertyAddressView({address:base,buildingName:first?.buildingName,roomNo:first?.roomNo,unitAddress:(first as PropertyWithUnit|undefined)?.unitAddress}):null;
+    // 기존 통합 주소는 원문 한 줄을 유지하고, 원문에 없는 상세 토큰만 보조 줄로 둔다.
+    const own=base?propertyAddressView({address:base}):null;
+    if(view&&own?.detail){
+      const have=new Set(own.detail.split(" "));
+      const extra=view.detail.split(" ").filter(w=>w&&!have.has(w)).join(" ");
+      return {condition:"",propertyCount:"",address:base.replace(/\s+/g," "),joint,detail:extra};
+    }
+    return {condition:"",propertyCount:"",address:view?view.base:base,joint,detail:view?.detail??""};
   }
   const address=[...new Set([location,...props.map(joinAddress)].filter(Boolean))][0]??"";
   if(kind==="contract"||kind==="balance"||kind==="moveIn"){

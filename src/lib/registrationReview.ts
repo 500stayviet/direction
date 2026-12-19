@@ -29,6 +29,7 @@ import {
 } from "@/lib/format";
 import { composeRestAddress, validateUnitAddress } from "@/lib/propertyRoomNo";
 import { isPlaceholderAddress } from "@/lib/seoulRegions";
+import { formatPreferredLocationLabel } from "@/lib/preferredLocation";
 import {
   visibleConditions,
   type ConditionId,
@@ -279,7 +280,11 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       key: "location",
       label: "희망 지역",
       stepId: "location",
-      value: draft.preferredDongs.join(", "),
+      // 고객 상세(CustomerBrief)와 같은 표시: '강동구 · 천호동', 구 전체는 '전체'. 저장 배열은 바꾸지 않는다.
+      value: formatPreferredLocationLabel(
+        { preferredGus: draft.preferredGus, preferredDongs: draft.preferredDongs },
+        { collapseFullGu: true }
+      ),
       fieldKeys: ["preferredLocation"],
     },
     { key: "moveIn", label: "입주 희망일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },

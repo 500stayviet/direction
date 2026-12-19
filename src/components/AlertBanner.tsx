@@ -47,6 +47,7 @@ import { isEntityServerVerified, peekCustomers, peekProperties, peekSchedules, s
 import { legacyShownBannerKeys } from "@/lib/matchBannerHistory";
 import {
   claimMatchBanner,
+  retryMatchBanner,
   readMatchBannerShown,
   isUiPrefsReady,
   seedMatchBannerShown,
@@ -61,9 +62,28 @@ import {
   getTeamAlertsSnapshot,
   subscribeTeamAlerts,
 } from "@/lib/teamAlerts";
-import { claimServerBanner } from "@/lib/inAppBannerClaim";
+import {
+  bannerClaimKey,
+  claimServerBanner,
+  createClaimErrorTracker,
+  decideClaimRetry,
+  pruneClaimErrorTracker,
+  trackerForEpoch,
+  type ClaimErrorTracker,
+  type ServerClaimResult,
+} from "@/lib/inAppBannerClaim";
+import { getAuthEpoch } from "@/lib/auth";
 
 const CLAIM_RETRY_MS = 5_000;
+
+/** 선점 판정 결과 — recovered: 선점 오류 뒤 같은 사건의 재시도에서 유효한 lost 를 받아 이 기기에서도 한 번 표시 */
+type BannerClaimOutcome = MatchBannerClaim | "recovered";
+
+/** 같은 사건 키 — 채팅·공유는 선점 요청 키(방·위치·메시지 / 종류·소유자·항목·세대), 매칭은 pair:/ext: 키 */
+function claimEventKey(alert: InAppAlert): string | null {
+  if (alert.serverClaim) return bannerClaimKey(alert.serverClaim);
+  return alert.bannerKey ? `match|${alert.bannerKey}` : null;
+}
 const EXIT_MS = 240;
 const ENTER_MS = 320;
 
@@ -279,16 +299,20 @@ function useAlertAdmission(
   queue: readonly InAppAlert[],
   eligible: boolean,
   matchReady: boolean,
-  claim: (alert: InAppAlert) => Promise<MatchBannerClaim>,
+  claim: (alert: InAppAlert) => Promise<BannerClaimOutcome>,
   onLost: (id: string) => void,
-  onDefer: (id: string) => void
+  onDefer: (id: string) => void,
+  /** 오류 뒤 복구 카드의 입장 직전 최종 검사(후보 유효·미표시·같은 인증 세대) */
+  canAdmitRecovered: (alert: InAppAlert) => boolean
 ): InAppAlert[] {
   const [admission, setAdmission] = useState(EMPTY_ALERT_ADMISSION);
   const [tick, setTick] = useState(0);
   const latestRef = useRef({ queue, eligible, admission, matchReady });
   latestRef.current = { queue, eligible, admission, matchReady };
-  const callbacksRef = useRef({ claim, onLost, onDefer });
-  callbacksRef.current = { claim, onLost, onDefer };
+  const callbacksRef = useRef({ claim, onLost, onDefer, canAdmitRecovered });
+  callbacksRef.current = { claim, onLost, onDefer, canAdmitRecovered };
+  /** 오류 뒤 재시도에서 lost 를 받아 복구 표시하기로 한 ID — 입장 직전에 다시 검사한다 */
+  const recoveredRef = useRef(new Set<string>());
   const aliveRef = useRef(true);
   /** 선점 요청 중인 ID(중복 요청 방지) / 선점에 성공했지만 아직 입장하지 못한 ID / 오류 후 재시도 가능 시각 */
   const claimingRef = useRef(new Set<string>());
@@ -298,6 +322,19 @@ function useAlertAdmission(
     aliveRef.current = true;
     return () => { aliveRef.current = false; };
   }, []);
+
+  // 후보가 큐에서 사라졌거나 인증 세대가 바뀌면 승리·복구·재시도 대기 상태를 남기지 않는다
+  const epochRef = useRef(getAuthEpoch());
+  useEffect(() => {
+    const epoch = getAuthEpoch();
+    const changed = epochRef.current !== epoch;
+    epochRef.current = epoch;
+    const ids = new Set(queue.map((a) => a.id));
+    for (const set of [wonRef.current, recoveredRef.current]) {
+      for (const id of [...set]) if (changed || !ids.has(id)) set.delete(id);
+    }
+    for (const id of [...cooldownRef.current.keys()]) if (changed || !ids.has(id)) cooldownRef.current.delete(id);
+  }, [queue, tick]);
 
   useEffect(() => {
     if (queue.length === 0) {
@@ -333,9 +370,12 @@ function useAlertAdmission(
         void callbacksRef.current.claim(card).then((result) => {
           claimingRef.current.delete(id);
           if (!aliveRef.current) return;
-          if (result === "won") {
+          if (result === "won" || result === "recovered") {
             // 응답을 기다리는 사이 후보가 사라졌다면(읽음·해제·새 세대로 교체) 이 승리는 쓰지 않는다 — 새 후보가 자기 선점을 한다
-            if (latestRef.current.queue.some((a) => a.id === id)) wonRef.current.add(id);
+            if (latestRef.current.queue.some((a) => a.id === id)) {
+              wonRef.current.add(id);
+              if (result === "recovered") recoveredRef.current.add(id);
+            }
           } else if (result === "lost") {
             callbacksRef.current.onLost(id);
           } else {
@@ -346,6 +386,12 @@ function useAlertAdmission(
           }
           setTick((n) => n + 1);
         });
+        return;
+      }
+      if (recoveredRef.current.delete(due.id) && card && !callbacksRef.current.canAdmitRecovered(card)) {
+        // 응답을 기다리는 사이 후보·인증 세대·표시 여부가 달라졌다 — 되살리지 않고 정리
+        wonRef.current.delete(due.id);
+        callbacksRef.current.onLost(due.id);
         return;
       }
       wonRef.current.delete(due.id);
@@ -417,37 +463,73 @@ function AlertQueueHost({ uid }: { uid: string }) {
   useEffect(() => setMounted(true), []);
   const hidden = alertsHiddenOnPath(pathname);
   const eligible = mounted && !hidden && visible;
+  // 선점 오류 추적(메모리 전용) — 같은 사건 + 인증 세대별. 탭 간 공유·서버 기록 없음. 큐 재정렬·화면 숨김으로 잊지 않는다.
+  const claimTrackRef = useRef<ClaimErrorTracker | null>(null);
+  /** 표시 이력과 분리한 세션 내 재합류 억제(첫 lost·거절) — 저장하지 않는다 */
+  const suppressedRef = useRef(new Set<string>());
+  const candidatesRef = useRef<InAppAlert[]>([]);
+  /** 선점·복구가 확정됐지만 아직 입장하지 못한 카드 ID */
+  const awaitingAdmitRef = useRef(new Set<string>());
   const claimBanner = useCallback(
-    async (alert: InAppAlert): Promise<MatchBannerClaim> => {
+    async (alert: InAppAlert): Promise<BannerClaimOutcome> => {
+      const eventKey = claimEventKey(alert);
+      if (!eventKey) return "won";
+      // 설정 준비 대기는 선점 시도가 아니므로 오류로 세지 않는다
+      if (!alert.serverClaim && !isUiPrefsReady(uid)) return "error";
+      const epoch = getAuthEpoch();
+      const tracker = (claimTrackRef.current = trackerForEpoch(claimTrackRef.current ?? createClaimErrorTracker(epoch), epoch));
+      const entry = tracker.events.get(eventKey) ?? { errored: false };
+      tracker.events.set(eventKey, entry); // 요청 진행 중에도 추적(원격 기록 선도착이 후보를 지우지 않게)
+      const erroredBefore = entry.errored;
+      let result: ServerClaimResult;
       if (alert.serverClaim) {
         // 공유·채팅 — 서버가 권한·세대/위치를 확인해 승인한다. 오프라인·응답 손실·미적용은 로컬 승인으로 대신하지 않는다.
-        const r = await claimServerBanner(uid, alert.serverClaim);
-        return r === "won" ? "won" : r === "error" ? "error" : "lost"; // rejected(지난 세대·무효 위치)는 표시하지 않고 정리
+        result = await claimServerBanner(uid, alert.serverClaim, epoch);
+      } else if (erroredBefore) {
+        const r = await retryMatchBanner(uid, alert.bannerKey!);
+        // 읽음·타 조건의 lost 는 rejected 와 같이 복구하지 않는다
+        result = r === "recoverable" ? "lost" : r === "lost" ? "rejected" : r;
+      } else {
+        result = await claimMatchBanner(uid, alert.bannerKey!);
       }
-      if (!alert.bannerKey) return "won";
-      if (!isUiPrefsReady(uid)) return "error";
-      return claimMatchBanner(uid, alert.bannerKey);
+      // 응답 사이 인증 세대가 바뀌었거나 추적이 폐기됐다면 이전 응답을 쓰지 않는다
+      if (getAuthEpoch() !== epoch || claimTrackRef.current !== tracker || tracker.events.get(eventKey) !== entry) {
+        return result === "error" || getAuthEpoch() !== epoch ? "error" : "lost";
+      }
+      const decision = decideClaimRetry(erroredBefore, result);
+      if (decision.errored) entry.errored = true;
+      else tracker.events.delete(eventKey);
+      switch (decision.action) {
+        case "admit":
+        case "recover":
+          // 입장 판정이 끝날 때까지 원격 기록이 먼저 도착해도 이 후보를 병합에서 제거하지 않는다
+          awaitingAdmitRef.current.add(alert.id);
+          return decision.action === "admit" ? "won" : "recovered";
+        case "defer": return "error";
+        default: return "lost"; // 첫 lost·rejected: 표시 없이 정리
+      }
     },
     [uid]
   );
-  // 다른 기기에서 이미 표시된 건: 큐에서 제거(매칭은 표시 기록이 이미 반영돼 다시 합류하지 않는다)
+  // 입장 직전 최종 검사 — 후보가 여전히 유효(읽음·해제·교체 없음)하고, 이 기기에서 미표시이며, 같은 인증 세대일 때만
+  const canAdmitRecovered = useCallback((alert: InAppAlert): boolean => {
+    if (!candidatesRef.current.some((c) => c.id === alert.id)) return false;
+    if (Object.prototype.hasOwnProperty.call(getHistory(), alert.id)) return false;
+    const tracker = claimTrackRef.current;
+    return !tracker || tracker.epoch === getAuthEpoch();
+  }, [getHistory]);
+  // 선점에서 지거나 거절된 건: 표시하지 않고 큐에서 제거한다. 신규 표시 이력은 남기지 않는다(실제 입장 카드만 기록).
   const dropLost = useCallback((id: string) => {
     const target = queueRef.current.find((a) => a.id === id);
-    if (target?.serverClaim) {
-      // 공유·채팅은 같은 후보가 다시 합류하지 않게 이 카드만 로컬 표시 이력에 남기고, 이 카드가 묶은 채팅 사건만 소비한다.
-      // 그 뒤 생긴 새 위치·새 세대는 별도 카드(새 ID)가 되어 유실되지 않는다. 읽음·배지 상태는 건드리지 않는다.
-      const history = getHistory();
-      const next = recordShown(history, id, Date.now());
-      if (next !== history) {
-        historyRef.current = next;
-        saveShownHistory(uid, next);
-      }
-      if (target.eventIds?.length) consumeUnreadEvents(uid, target.eventIds);
-    }
+    awaitingAdmitRef.current.delete(id);
+    // 같은 후보가 다시 합류하지 않게 세션 내 억제 목록에만 넣는다(표시 이력과 분리, 저장하지 않음)
+    if (target) suppressedRef.current.add(id);
+    // 채팅은 이 카드가 묶은 사건만 소비한다. 그 뒤 생긴 새 위치·새 세대는 별도 카드(새 ID)가 되어 유실되지 않고, 읽음·배지는 건드리지 않는다.
+    if (target?.serverClaim && target.eventIds?.length) consumeUnreadEvents(uid, target.eventIds);
     queueRef.current = dismissAlert(queueRef.current, id);
     setQueue((q) => dismissAlert(q, id));
     setRefill((n) => n + 1);
-  }, [getHistory, uid]);
+  }, [uid]);
 
   // 선점을 확정하지 못한 건: 표시하지 않고 큐 뒤로 보내 채팅·공유 알림을 막지 않는다
   const deferAlert = useCallback((id: string) => {
@@ -460,16 +542,35 @@ function AlertQueueHost({ uid }: { uid: string }) {
   }, []);
   const queueRef = useRef(queue);
   queueRef.current = queue;
-  const cards = useAlertAdmission(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert);
+  const cards = useAlertAdmission(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert, canAdmitRecovered);
 
-  // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거) + 이력 정리
+  // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거)
+  // 엔티티 캐시 변화는 의존성에 넣지 않는다 — 캐시만 바뀔 때 setQueue를 예약하면 대량 삭제 통지가 중첩 갱신 한도(#185)를 넘긴다.
   useEffect(() => {
-    const history = getHistory();
-    setQueue((q) => {
+    candidatesRef.current = candidates;
+    // 종결된 항목 정리 — 활성 후보의 사건만 추적·억제한다(읽음·해제·새 위치/세대로 사라지면 오류 상태도 폐기)
+    const activeKeys = new Set<string>();
+    const activeIds = new Set<string>();
+    for (const c of candidates) {
+      activeIds.add(c.id);
+      const k = claimEventKey(c);
+      if (k) activeKeys.add(k);
+    }
+    if (claimTrackRef.current) pruneClaimErrorTracker(claimTrackRef.current, activeKeys);
+    for (const id of [...suppressedRef.current]) if (!activeIds.has(id)) suppressedRef.current.delete(id);
+    for (const id of [...awaitingAdmitRef.current]) {
+      if (!activeIds.has(id) || cards.some((card) => card.id === id)) awaitingAdmitRef.current.delete(id);
+    }
+    const compute = (q: InAppAlert[]): InAppAlert[] => {
       const hist = getHistory();
       const shown = new Set(Object.keys(hist));
       for (const c of candidates) {
-        if (c.bannerKey && bannerShown[c.bannerKey] !== undefined) shown.add(c.id);
+        // 선점 오류를 겪었거나 요청 중인 매칭은 원격 기록이 먼저 도착해도(내 기록일 수 있음) 그 이유만으로 제거하지 않는다
+        // — 재시도에서 최신 설정(읽음 여부)을 다시 읽어 판정한다
+        const tracked =
+          !!c.bannerKey &&
+          (claimTrackRef.current?.events.has(`match|${c.bannerKey}`) === true || awaitingAdmitRef.current.has(c.id));
+        if (c.bannerKey && bannerShown[c.bannerKey] !== undefined && !tracked) shown.add(c.id);
         // 소유자·세대가 없던 구 이력은 로컬에만 보존 — 같은 건의 새 카드를 첫 화면에서 다시 재생하지 않는다
         if (c.legacyId && hist[c.legacyId] !== undefined) shown.add(c.id);
       }
@@ -477,8 +578,19 @@ function AlertQueueHost({ uid }: { uid: string }) {
       const joinable = prefsReady
         ? candidates
         : candidates.filter((c) => !c.bannerKey || cards.some((card) => card.id === c.id));
-      return mergeQueue(q, joinable, shown, new Set(visibleAlerts(q).map((a) => a.id)));
-    });
+      return mergeQueue(q, joinable, shown, new Set(visibleAlerts(q).map((a) => a.id)), suppressedRef.current);
+    };
+    // 현재 큐 기준으로 먼저 병합해 보고, 같은 참조(변화 없음)면 setQueue 자체를 예약하지 않는다.
+    const current = queueRef.current;
+    const merged = compute(current);
+    if (merged === current) return;
+    // 실제 변화: 함수형 갱신으로 앞선 대기 업데이트를 보존한다. 그 사이 큐가 달라졌으면 최신 q 기준으로 다시 병합한다.
+    setQueue((q) => (q === current ? merged : compute(q)));
+  }, [candidates, getHistory, refill, bannerShown, prefsReady, cards]);
+
+  // 표시 이력 정리 — 병합 effect 뒤에 실행해 기존 순서를 유지하고, 캐시 변화에도 다시 판단한다(큐는 건드리지 않음)
+  useEffect(() => {
+    const history = getHistory();
     // 현재 후보뿐 아니라 대기·표시 중 카드도 보호한다. 공유는 서버 전체 조회 성공본에서 없다고 확인된 것만 정리.
     const present = new Set(candidates.map((c) => c.id));
     for (const c of candidates) if (c.legacyId) present.add(c.legacyId);
@@ -572,5 +684,6 @@ function AlertQueueHost({ uid }: { uid: string }) {
 export function AlertBanner() {
   const uid = useAuthUserId();
   if (!uid) return null;
-  return <AlertQueueHost key={uid} uid={uid} />;
+  // useAuthUserId 가 인증 변경에 반응하므로 세대까지 key 에 넣어 이전 상태·억제·응답을 통째로 무효화한다
+  return <AlertQueueHost key={`${uid}:${getAuthEpoch()}`} uid={uid} />;
 }

@@ -541,7 +541,7 @@ describe("실제 순차 입장과 공통 최상단 위치", () => {
     assert.equal(ALERT_STACK_TOP, "calc(env(safe-area-inset-top, 0px) + 8px)");
     assert.match(banner, /data-alert-overlay className="[^"]*fixed inset-x-0[^"]*" style=\{\{ top: ALERT_STACK_TOP \}\}/);
     assert.doesNotMatch(banner, /useHeaderBottom|ResizeObserver|getBoundingClientRect|data-alert-anchor/);
-    assert.match(banner, /const cards = useAlertAdmission\(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert\)/);
+    assert.match(banner, /const cards = useAlertAdmission\(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert, canAdmitRecovered\)/);
     assert.match(banner, /for \(const card of cards\) next = recordShown/);
     assert.match(banner, /paused=\{paused \|\| index !== 0\}/);
     assert.match(banner, /paused=\{!visible\}/);
@@ -556,8 +556,12 @@ describe("실제 순차 입장과 공통 최상단 위치", () => {
 import {
   bannerClaimKey,
   buildShareClaim,
+  createClaimErrorTracker,
+  decideClaimRetry,
   interpretClaimResponse,
   parseBannerClaim,
+  pruneClaimErrorTracker,
+  trackerForEpoch,
 } from "./inAppBannerClaim.ts";
 import { chatClaimOf, legacyShareAlertId } from "./inAppAlerts.ts";
 
@@ -767,14 +771,108 @@ describe("AlertBanner 선점 연결(ALERT-MULTI 2단계 소스 계약)", () => {
   });
 
   it("공유·채팅은 서버 선점, 매칭은 기존 claimMatchBanner 를 유지하고 승패 콜백이 새 카드를 유실하지 않는다", () => {
-    assert.match(banner, /claimServerBanner\(uid, alert\.serverClaim\)/);
-    assert.match(banner, /claimMatchBanner\(uid, alert\.bannerKey\)/);
+    assert.match(banner, /claimServerBanner\(uid, alert\.serverClaim, epoch\)/);
+    const claimSrc = readFileSync("src/lib/inAppBannerClaim.ts", "utf8");
+    assert.doesNotMatch(claimSrc, /authModule/, "전역 auth 모듈 캐시 없음");
+    assert.doesNotMatch(claimSrc, /^import .*["']\.\/auth["']/m, "서버도 쓰는 파일이라 정적 auth import 금지");
+    assert.match(claimSrc, /`\$\{uid\}\|\$\{epoch\}\|\$\{bannerClaimKey\(claim\)\}`/, "진행 중 키에 호출부 epoch");
+    assert.match(claimSrc, /claim: ServerBannerClaim, epoch: number/, "epoch 는 필수 인자");
+    assert.match(banner, /claimMatchBanner\(uid, alert\.bannerKey!\)/);
     assert.match(banner, /\(card\?\.bannerKey \|\| card\?\.serverClaim\) && !wonRef\.current\.has\(card\.id\)/);
-    // 오프라인·응답 손실(error)은 승인으로 바꾸지 않는다
-    assert.match(banner, /r === "won" \? "won" : r === "error" \? "error" : "lost"/);
-    // 진 카드는 이 카드의 사건만 소비하고 로컬 이력에 남긴다
-    assert.match(banner, /if \(target\.eventIds\?\.length\) consumeUnreadEvents\(uid, target\.eventIds\)/);
+    // 오프라인·응답 손실(error)은 승인으로 바꾸지 않는다 — 판정은 순수 함수 decideClaimRetry 가 한다(2-C)
+    assert.match(banner, /decideClaimRetry\(erroredBefore, result\)/);
+    assert.match(banner, /case "defer": return "error"/);
+    // 진 카드는 이 카드의 사건만 소비한다. 표시되지 않은 카드는 로컬 표시 이력에 남기지 않는다(2-C)
+    assert.match(banner, /target\?\.serverClaim && target\.eventIds\?\.length\) consumeUnreadEvents\(uid, target\.eventIds\)/);
+    const dropLost = banner.slice(banner.indexOf("const dropLost"), banner.indexOf("const deferAlert"));
+    assert.doesNotMatch(dropLost, /recordShown|saveShownHistory/, "dropLost 는 표시 이력을 만들지 않는다");
+    assert.match(dropLost, /suppressedRef\.current\.add\(id\)/);
+    assert.match(banner, /mergeQueue\(q, joinable, shown, new Set\(visibleAlerts\(q\)\.map\(\(a\) => a\.id\)\), suppressedRef\.current\)/);
+    // 오류 뒤 재시도 매칭은 최신 설정을 다시 읽는다 / 원격 기록 선도착이 추적 중 후보를 지우지 않는다
+    assert.match(banner, /retryMatchBanner\(uid, alert\.bannerKey!\)/);
+    assert.match(banner, /bannerShown\[c\.bannerKey\] !== undefined && !tracked/);
+    // 선점·복구 확정 뒤 입장 판정까지 원격 기록 선도착으로 제거하지 않는다
+    assert.match(banner, /awaitingAdmitRef\.current\.has\(c\.id\)/);
     // 응답 대기 중 사라진 후보의 승리는 쓰지 않는다
-    assert.match(banner, /latestRef\.current\.queue\.some\(\(a\) => a\.id === id\)\) wonRef\.current\.add\(id\)/);
+    assert.match(banner, /latestRef\.current\.queue\.some\(\(a\) => a\.id === id\)\) \{\s+wonRef\.current\.add\(id\)/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2-C — 선점 오류 뒤 같은 사건의 재시도 lost 는 한 번 표시(복구). 서버 결과·표시 이력과 분리.
+// ---------------------------------------------------------------------------
+describe("선점 재시도 판정(2-C)", () => {
+  it("처음부터 won → 표시, 처음부터 lost → 표시 0회(재시도 없음)", () => {
+    assert.deepEqual(decideClaimRetry(false, "won"), { action: "admit", errored: false });
+    assert.deepEqual(decideClaimRetry(false, "lost"), { action: "drop", errored: false });
+  });
+
+  it("오류 뒤 won → 표시, 오류 뒤 lost → 복구 표시 1회, 오류 뒤 rejected → 표시 0회", () => {
+    assert.equal(decideClaimRetry(true, "won").action, "admit");
+    assert.equal(decideClaimRetry(true, "lost").action, "recover");
+    assert.equal(decideClaimRetry(true, "rejected").action, "drop");
+    assert.equal(decideClaimRetry(false, "rejected").action, "drop");
+  });
+
+  it("오류가 반복되는 동안은 보류 — 오류만으로 표시하지 않고 오류 기록은 유지된다", () => {
+    let errored = false;
+    for (let i = 0; i < 4; i += 1) {
+      const d = decideClaimRetry(errored, "error");
+      assert.equal(d.action, "defer");
+      errored = d.errored;
+      assert.equal(errored, true);
+    }
+    // 반복 오류 뒤 lost → 복구 1회, 이어서 종결(오류 기록 해제)
+    const done = decideClaimRetry(errored, "lost");
+    assert.deepEqual(done, { action: "recover", errored: false });
+  });
+
+  it("서버 응답 해석은 200 lost 와 409 rejected 를 끝까지 구별한다", () => {
+    assert.equal(interpretClaimResponse(200, { ok: true, result: "lost" }), "lost");
+    assert.equal(interpretClaimResponse(409, { result: "rejected" }), "rejected");
+    assert.equal(interpretClaimResponse(500, null), "error");
+  });
+
+  it("추적기는 인증 세대가 바뀌면 통째로 폐기하고, 활성 사건만 남긴다", () => {
+    const t0 = createClaimErrorTracker(1);
+    t0.events.set("chat|a", { errored: true });
+    t0.events.set("chat|b", { errored: true });
+    assert.equal(trackerForEpoch(t0, 1), t0, "같은 세대는 유지");
+    const t1 = trackerForEpoch(t0, 2);
+    assert.notEqual(t1, t0);
+    assert.equal(t1.events.size, 0, "다른 인증 세대의 오류는 승계하지 않는다");
+    pruneClaimErrorTracker(t0, new Set(["chat|b"]));
+    assert.deepEqual([...t0.events.keys()], ["chat|b"], "종결·교체된 사건 정리");
+  });
+
+  it("같은 방의 새 메시지는 다른 사건 키 — 이전 사건의 오류가 새 사건으로 번지지 않는다", () => {
+    const a = bannerClaimKey({ type: "chat", threadId: THREAD, at: AT1, messageId: MSG_A });
+    const b = bannerClaimKey({ type: "chat", threadId: THREAD, at: AT2, messageId: MSG_B });
+    assert.notEqual(a, b);
+    const share1 = bannerClaimKey({ type: "share", kind: "properties", ownerId: THREAD, itemId: "p1", generation: 1 });
+    const share2 = bannerClaimKey({ type: "share", kind: "properties", ownerId: THREAD, itemId: "p1", generation: 2 });
+    assert.notEqual(share1, share2, "재공유(새 세대)는 별도 사건");
+    const t = createClaimErrorTracker(1);
+    t.events.set(a, { errored: true });
+    assert.equal(t.events.get(b)?.errored ?? false, false);
+  });
+});
+
+describe("실제 표시 이력과 재합류 억제 분리(2-C)", () => {
+  const cand = (id: string): InAppAlert => ({ id, kind: "share", target: "property", title: "t", text: "x", href: `/p/${id}`, since: 1 });
+
+  it("억제 대상은 shown 이력 없이도 큐에 다시 합류하지 않고, 억제를 풀면 합류한다", () => {
+    const suppressed = new Set(["a"]);
+    const q = mergeQueue([], [cand("a"), cand("b")], new Set(), new Set(), suppressed);
+    assert.deepEqual(q.map((x) => x.id), ["b"]);
+    assert.equal(suppressed.size, 1, "억제 집합을 변경하지 않는다");
+    const again = mergeQueue([], [cand("a"), cand("b")], new Set(), new Set(), new Set());
+    assert.deepEqual(again.map((x) => x.id), ["a", "b"]);
+  });
+
+  it("억제 인자를 생략하면 기존 동작과 같다", () => {
+    const base = mergeQueue([], [cand("a")], new Set());
+    assert.deepEqual(base.map((x) => x.id), ["a"]);
+    assert.equal(mergeQueue(base, [cand("a")], new Set()), base, "변화 없으면 같은 배열");
   });
 });

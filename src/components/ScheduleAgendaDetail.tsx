@@ -4,7 +4,7 @@ import type {ReactNode} from "react";
 import Link from "next/link";
 import {useNaviLaunch} from "@/hooks/useNaviLaunch";
 import {NaviAppModal} from "@/components/NaviAppModal";
-import {visitAddressLabel,visitCanNavigate,visitCardFacts,visitContact,visitPriceLabel,visitPropertyInfo} from "@/lib/visitScheduleProperties";
+import {visitAddressLabel,visitMapAddress,visitCanNavigate,visitCardFacts,visitContact,visitPriceLabel,visitPropertyInfo} from "@/lib/visitScheduleProperties";
 import {useRouter} from "next/navigation";
 import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
 import {PhoneHandsetIcon,PhoneLink} from "@/components/PhoneLink";
@@ -13,7 +13,7 @@ import {Button} from "@/components/ui/Button";
 import {Modal} from "@/components/ui/Modal";
 import {TeamShareChip} from "@/components/SiteShareUi";
 import {useCustomersList} from "@/hooks/useEntityList";
-import {agendaCustomerCondition,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDateTime,SCHEDULE_CHIP,SCHEDULE_LABEL,SCHEDULE_SHORT_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
+import {agendaCustomerCondition,agendaCustomerContact,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDateTime,SCHEDULE_CHIP,SCHEDULE_LABEL,SCHEDULE_SHORT_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
 import {conditionDetailText,customerListConditions} from "@/lib/listCardPresentation";
 import {formatPhone,getCustomerMoveInListLabel} from "@/lib/format";
 import {isForeignTeamItem,confirmForeignTeamEdit} from "@/lib/teamActionGuard";
@@ -58,8 +58,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
  if(editing)return <ScheduleAgendaComposer existing={item} restore={restore||!!item.visitCompleted} onCancel={()=>{setOpen(new Set());setEditing(false);}} onSaved={s=>{setItem(s);setOpen(new Set());setEditing(false);}}/>;
  const kind=scheduleKindOf(item),isVisit=kind==="visit",chip=SCHEDULE_CHIP[kind],props=item.properties??[];
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
- const contactPhone=item.customerId?customer?.phone?.trim()??"":item.contactPhone?.trim()??"";
- const name=customer?.name||item.guestName?.trim()||"";
+ const {phone:contactPhone,name}=agendaCustomerContact(item,customer);
  const wish=agendaCustomerCondition(customer);
  const visitDate=item.visitDate??"",visitTime=item.visitTime??"";
  const when=(visitDate?formatAgendaPickerDateTime(visitDate,visitTime):"")||[visitDate,visitTime].filter(Boolean).join(" ");
@@ -71,7 +70,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
  const locationCovered=!location||props.some(p=>visitAddressLabel(p).includes(location));
  const conditionRows=customer?customerListConditions(customer).flat():[],wishOptions=customer?.preferredOptions??[],wishMove=customer?getCustomerMoveInListLabel(customer):"";
  const hasWishInfo=Boolean(conditionRows.length||wishOptions.length||(wishMove&&wishMove!=="-"));
- const naviOf=(p:typeof props[number])=><button type="button" disabled={!visitCanNavigate(p)} className={NAVI_BTN} onClick={()=>launch(p.address)}>네비<span className="sr-only"> {visitAddressLabel(p)}</span></button>;
+ const naviOf=(p:typeof props[number])=><button type="button" disabled={!visitCanNavigate(p)} className={NAVI_BTN} onClick={()=>launch(visitMapAddress(p))}>네비<span className="sr-only"> {visitAddressLabel(p)}</span></button>;
  return <main className="space-y-2">
   <PageHeader title="일정 상세" titlePlacement="below" backHref="/schedules" right={<button onClick={()=>setEditing(true)} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
   <section className="rounded-xl border border-slate-200 bg-white p-3" data-schedule-summary>

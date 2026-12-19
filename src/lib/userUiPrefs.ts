@@ -434,7 +434,7 @@ export function claimMatchBanner(uid: string, key: string): Promise<MatchBannerC
   if (!uid || !key || currentUserId() !== uid) return Promise.resolve("error");
   ensureBannerUser(uid);
   if (bannerShown[key] !== undefined) return Promise.resolve("lost");
-  const id = `${uid}|${key}`;
+  const id = `${uid}|${deps.epoch()}|${key}`;
   const hit = bannerClaims.get(id);
   if (hit) return hit;
   const p = runBannerClaim(uid, key).finally(() => bannerClaims.delete(id));
@@ -442,21 +442,56 @@ export function claimMatchBanner(uid: string, key: string): Promise<MatchBannerC
   return p;
 }
 
-async function runBannerClaim(uid: string, key: string): Promise<MatchBannerClaim> {
+/** 오류 뒤 재시도 결과 — recoverable: 미확인 상태에서 같은 키가 이미 선점돼 있음(복구 표시 가능) / lost: 읽음·비활성 등 복구 금지 */
+export type MatchBannerRetry = "won" | "recoverable" | "lost" | "error";
+const bannerRetries = new Map<string, Promise<MatchBannerRetry>>();
+
+/**
+ * 선점 오류를 겪은 같은 쌍의 재시도. 로컬 bannerShown 만 보고 결론 내리지 않고 최신 설정을 다시 읽는다.
+ * - 읽음 → lost(복구 금지) / 조회 실패 → error(보류) / 미확인이고 같은 키가 이미 선점 → recoverable / 키 없음 → 기존 조건부 선점
+ */
+export function retryMatchBanner(uid: string, key: string): Promise<MatchBannerRetry> {
+  if (!uid || !key || currentUserId() !== uid) return Promise.resolve("error");
+  const id = `${uid}|${deps.epoch()}|${key}`;
+  const hit = bannerRetries.get(id);
+  if (hit) return hit;
+  const p = runBannerClaim(uid, key, true).finally(() => bannerRetries.delete(id));
+  bannerRetries.set(id, p);
+  return p;
+}
+
+/**
+ * retry=true(오류 뒤 재시도): 매 읽기마다 읽음 우선 → 이미 선점+미확인만 recoverable.
+ * 읽음 여부를 판독할 수 없으면(prefs 파싱 불가) 복구하지 않고 error(보류).
+ */
+async function runBannerClaim(uid: string, key: string): Promise<MatchBannerClaim>;
+async function runBannerClaim(uid: string, key: string, retry: true): Promise<MatchBannerRetry>;
+async function runBannerClaim(uid: string, key: string, retry = false): Promise<MatchBannerRetry> {
+  // 같은 uid 로 재로그인해도(인증 세대 변경) 이전 응답의 absorb·쓰기를 막는다
+  const epoch = deps.epoch();
+  const stale = () => currentUserId() !== uid || deps.epoch() !== epoch;
   for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt += 1) {
-    if (currentUserId() !== uid) return "error";
+    if (stale()) return "error";
     try {
       const supabase = deps.client();
       const read = await supabase.from("profiles").select("ui_prefs").eq("id", uid).maybeSingle();
-      if (read.error || !read.data || currentUserId() !== uid) return "error";
+      if (read.error || !read.data || stale()) return "error";
       const raw = read.data?.ui_prefs as unknown;
       const meta = readUiPrefsMeta(raw);
-      if (meta.shown[key] !== undefined) {
-        absorbBannerShown(uid, meta.shown);
-        return "lost";
-      }
       const prefs = parseRemoteUiPrefs(raw);
-      if (prefs && matchAlertAlreadyRead(key, prefs)) return "lost";
+      if (retry) {
+        if (prefs && matchAlertAlreadyRead(key, prefs)) return "lost";
+        if (meta.shown[key] !== undefined) {
+          absorbBannerShown(uid, meta.shown);
+          return prefs ? "recoverable" : "error";
+        }
+      } else {
+        if (meta.shown[key] !== undefined) {
+          absorbBannerShown(uid, meta.shown);
+          return "lost";
+        }
+        if (prefs && matchAlertAlreadyRead(key, prefs)) return "lost";
+      }
       ensureBannerUser(uid);
       const combined = mergeBannerShown(mergeBannerShown(bannerShown, meta.shown), { [key]: Date.now() });
       const nextShown = pruneBannerShown(combined, protectedBannerKeys(combined, key));
@@ -469,7 +504,7 @@ async function runBannerClaim(uid: string, key: string): Promise<MatchBannerClai
       const base0 = supabase.from("profiles").update({ ui_prefs: next }).eq("id", uid) as unknown as ConditionalUpdate;
       const res = await withRevCondition(base0, meta.rev).select("id");
       if (res.error) return "error";
-      if (currentUserId() !== uid) return "error";
+      if (stale()) return "error";
       if (res.data && res.data.length > 0) {
         absorbBannerShown(uid, nextShown);
         // 서버에는 우리가 읽은 다른 기기의 설정이 아직 로컬에 병합되지 않았을 수 있다 — 다음 일반 저장 전에 다시 읽어 병합한다

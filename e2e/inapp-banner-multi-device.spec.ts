@@ -25,7 +25,7 @@ test.beforeEach(({ page: _page }, testInfo) => {
 const CLAIM_URL = "/api/alerts/banner-claim";
 const UNREAD_URL = /\/api\/property-inquiries\/unread(?:\?|$)/;
 
-type ClaimLog = { status: number; result: string | null; type: string | null; at: number };
+type ClaimLog = { status: number; result: string | null; type: string | null; messageId: string | null; at: number };
 
 type Session = { page: Page; ctx: BrowserContext; claims: ClaimLog[] };
 
@@ -55,8 +55,13 @@ async function instrument(page: Page): Promise<ClaimLog[]> {
       let body: { result?: string } | null = null;
       try { body = (await res.json()) as { result?: string }; } catch { body = null; }
       let type: string | null = null;
-      try { type = (JSON.parse(res.request().postData() ?? "{}") as { type?: string }).type ?? null; } catch { type = null; }
-      claims.push({ status: res.status(), result: body?.result ?? null, type, at: Date.now() });
+      let messageId: string | null = null;
+      try {
+        const sent = JSON.parse(res.request().postData() ?? "{}") as { type?: string; messageId?: string };
+        type = sent.type ?? null;
+        messageId = sent.messageId ?? null;
+      } catch { type = null; }
+      claims.push({ status: res.status(), result: body?.result ?? null, type, messageId, at: Date.now() });
     })();
   });
   return claims;
@@ -118,9 +123,9 @@ async function insertThread(ownerId: string, memberId: string): Promise<string> 
   return id;
 }
 
-async function insertMessage(threadId: string, senderId: string): Promise<{ id: string; at: string }> {
+async function insertMessage(threadId: string, senderId: string, presetId?: string): Promise<{ id: string; at: string }> {
   const admin = serviceSupabase();
-  const id = randomUUID();
+  const id = presetId ?? randomUUID();
   const { data, error } = await admin
     .from("property_inquiry_messages")
     .insert({ id, thread_id: threadId, sender_id: senderId, body: "e2e", client_request_id: randomUUID().replace(/-/g, "") })
@@ -191,6 +196,14 @@ test("같은 계정 두 세션: 공유 신규·재공유는 각각 한 번만 �
     await pair.memberPage.waitForTimeout(3_000);
     expect(await totalShown(sessions, "share"), "두 화면 합계 1").toBe(1);
     expect(count(sessions, "share", "won"), "승자 1건").toBe(1);
+    // 첫 lost 쪽은 DOM 0회이고 로컬 표시 이력도 새로 남기지 않는다(표시한 쪽만 이력 보유)
+    for (const s of sessions) {
+      const shownHere = (await seenIds(s.page, "share")).length;
+      const hist = await s.page.evaluate((uid) => {
+        try { return Object.keys(JSON.parse(localStorage.getItem(`realty_inapp_alert_shown_v1:${uid}`) ?? "{}")); } catch { return []; }
+      }, memberId);
+      expect(hist.some((k) => k.includes(prop.id)), "로컬 표시 이력은 실제 표시한 세션에만").toBe(shownHere > 0);
+    }
 
     // 2) 읽음·배지는 배너 표시와 독립이다 — 배너를 닫아도(자동 종료) 미확인 배지는 두 세션 모두 유지
     for (const s of sessions) {
@@ -280,6 +293,15 @@ test("같은 계정 두 세션: 채팅은 초기 200 뒤 수신·읽음+새 수�
     await memberPage.waitForTimeout(4_000);
     expect(await totalShown(sessions, "chat"), "두 화면 합계 1").toBe(1);
     expect(count(sessions, "chat", "lost")).toBeGreaterThanOrEqual(1);
+    // 정상 경쟁의 첫 lost 쪽: DOM 표시 0건, 신규 로컬 표시 이력 0건(오류가 없었으므로 복구 대상 아님)
+    for (const s of sessions) {
+      const shown = await seenIds(s.page, "chat");
+      const history = await s.page.evaluate((uid) => {
+        try { return Object.keys(JSON.parse(localStorage.getItem(`realty_inapp_alert_shown_v1:${uid}`) ?? "{}")); } catch { return []; }
+      }, memberId);
+      const hasHistory = history.some((k) => k.includes(m2.id));
+      expect(hasHistory, "표시 이력은 실제 표시한 세션에만 있다").toBe(shown.length > 0);
+    }
 
     // 2) 다른 계정·지난 위치·읽은 메시지는 선점할 수 없다
     const other = uniqueUser("oth");
@@ -325,23 +347,60 @@ test("같은 계정 두 세션: 채팅은 초기 200 뒤 수신·읽음+새 수�
     })();
     await expect.poll(() => count(sessions, "chat", "won"), { timeout: 40_000 }).toBe(3);
     await expect.poll(() => totalShown(sessions, "chat"), { timeout: 20_000 }).toBe(3);
+    // m4 에 대한 두 세션의 won·lost 응답이 모두 도착할 때까지 기다린다 — 뒤늦은 m4 요청이 4번 단계에 섞이지 않도록
+    const m4Replies = (s: Session) => s.claims.filter((c) => c.type === "chat" && c.messageId === m4.id && c.status === 200).length;
+    await expect.poll(() => Math.min(m4Replies(s1), m4Replies(s2)), { timeout: 40_000 }).toBeGreaterThanOrEqual(1);
+    await expect.poll(() => count(sessions, "chat", "lost"), { timeout: 40_000 }).toBeGreaterThan(lostBeforeThird);
+    expect(
+      sessions.flatMap((s) => s.claims).filter((c) => c.messageId === m4.id && c.result === "won").length,
+      "m4 승자 1"
+    ).toBe(1);
+    expect(
+      sessions.flatMap((s) => s.claims).filter((c) => c.messageId === m4.id && c.result === "lost").length,
+      "m4 lost 응답 도착"
+    ).toBeGreaterThanOrEqual(1);
     await memberPage.waitForTimeout(4_000);
     expect(await totalShown(sessions, "chat"), "미읽음 수가 같아도 새 위치는 두 화면 합계 1건 추가").toBe(3);
     expect((await claimApi(memberPage, chatBody(m3))).status, "읽은 이전 메시지의 선점은 거절").toBe(409);
 
     // 4) 차단(선점 요청 실패) — 이 세션은 로컬로 승인해 표시하지 않고, 다른 세션이 표시한다. 차단을 풀면 재시도 결과는 lost 다.
-    await second.page.route(`**${CLAIM_URL}`, (route) => route.abort());
-    const shownBefore = await totalShown(sessions, "chat");
+    //    m5 id 를 미리 정해 요청 본문의 messageId 로만 m5 요청을 차단한다(다른 메시지 요청은 그대로 통과).
+    const m5Id = randomUUID();
+    const isM5 = (c: ClaimLog) => c.type === "chat" && c.messageId === m5Id;
+    const dom5 = async (s: Session) => (await seenIds(s.page, "chat")).filter((id) => id.includes(m5Id)).length;
+    const hist5 = (s: Session) => s.page.evaluate(([uid, mid]) => {
+      try { return Object.keys(JSON.parse(localStorage.getItem(`realty_inapp_alert_shown_v1:${uid}`) ?? "{}")).filter((k) => k.includes(mid)).length; } catch { return 0; }
+    }, [memberId, m5Id] as const);
+    let aborted = 0;
+    await second.page.route(`**${CLAIM_URL}`, (route) => {
+      let sentId: string | null = null;
+      try { sentId = (JSON.parse(route.request().postData() ?? "{}") as { messageId?: string }).messageId ?? null; } catch { sentId = null; }
+      if (sentId !== m5Id) return route.continue();
+      aborted += 1;
+      return route.abort();
+    });
     const wonBefore = count(sessions, "chat", "won");
-    const m5 = await insertMessage(threadId, ownerId);
+    const m5 = await insertMessage(threadId, ownerId, m5Id);
     await expect.poll(() => count(sessions, "chat", "won"), { timeout: 40_000 }).toBe(wonBefore + 1);
-    await expect.poll(() => totalShown(sessions, "chat"), { timeout: 20_000 }).toBe(shownBefore + 1);
-    const blockedShown = (await seenIds(second.page, "chat")).length;
+    await expect.poll(() => dom5(s1), { timeout: 20_000 }).toBe(1);
     await second.page.waitForTimeout(7_000);
-    expect((await seenIds(second.page, "chat")).length, "차단된 세션은 로컬 승인으로 표시하지 않는다").toBe(blockedShown);
+    expect(aborted, "차단 중 m5 선점 요청이 중단된 횟수").toBeGreaterThanOrEqual(1);
+    expect(await dom5(s2), "차단 중 이 세션의 m5 표시 0회").toBe(0);
+    expect(await hist5(s2), "차단 중 이 세션의 m5 로컬 이력 0건").toBe(0);
+    expect(s2.claims.filter(isM5).filter((c) => c.status === 200).length, "차단 중 이 세션은 m5 응답을 받지 못했다").toBe(0);
     await second.page.unroute(`**${CLAIM_URL}`);
+    // 2-C: 차단 중 실제 선점 오류가 있었으므로, 해제 뒤 같은 사건의 재시도 lost 는 복구 쪽에서 정확히 한 번 더 표시된다(정상 승자 1 + 복구 1).
+    await expect.poll(
+      () => s2.claims.filter((c) => isM5(c) && c.status === 200 && c.result === "lost").length,
+      { timeout: 30_000, message: "차단 해제 뒤 이 세션이 m5 HTTP 200 lost 를 받았다" }
+    ).toBeGreaterThanOrEqual(1);
+    await expect.poll(() => dom5(s2), { timeout: 20_000 }).toBe(1);
     await second.page.waitForTimeout(9_000);
-    expect(await totalShown(sessions, "chat"), "차단 해제 뒤 재시도는 lost — 합계 불변").toBe(shownBefore + 1);
+    expect(await dom5(s1), "정상 승자 쪽 m5 DOM 1").toBe(1);
+    expect(await dom5(s2), "복구 쪽은 같은 사건을 한 번만").toBe(1);
+    expect(await hist5(s1), "승자 쪽 m5 이력 1").toBe(1);
+    expect(await hist5(s2), "복구 쪽 m5 이력 1").toBe(1);
+    expect(sessions.flatMap((s) => s.claims).filter((c) => isM5(c) && c.result === "won").length, "m5 승자 1").toBe(1);
 
     // 5) 오프라인 — 두 번째 세션이 끊긴 사이의 수신을 첫 세션이 표시하고, 복구 뒤 이 세션은 같은 위치를 다시 표시하지 않는다
     const shownBeforeOffline = await totalShown(sessions, "chat");
@@ -349,6 +408,8 @@ test("같은 계정 두 세션: 채팅은 초기 200 뒤 수신·읽음+새 수�
     const m6 = await insertMessage(threadId, ownerId);
     await expect.poll(() => totalShown(sessions, "chat"), { timeout: 40_000 }).toBe(shownBeforeOffline + 1);
     await second.page.waitForTimeout(3_000);
+    // 오프라인이라 이 세션은 m6 선점 요청 자체를 보내지 못했다 — 차단(요청 중단)과 달리 오류 기록이 없으므로 복귀 후 첫 lost 는 0회여야 한다
+    expect(s2.claims.filter((c) => c.messageId === m6.id).length, "오프라인 중 m6 선점 응답 없음").toBe(0);
     await second.ctx.setOffline(false);
     await second.page.waitForTimeout(12_000);
     expect(await totalShown(sessions, "chat"), "복구 뒤에도 같은 위치는 다시 표시되지 않는다").toBe(shownBeforeOffline + 1);

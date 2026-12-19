@@ -2,7 +2,8 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {propertyListConditions} from "./listCardPresentation";
 import type {DealType,ListedProperty,RoomType} from "./types";
-import {visitDirectFields,visitDirectPrepare} from "./visitScheduleProperties";
+import {visitDirectFields,visitDirectPrepare,visitDealChangePatch,visitMapAddress} from "./visitScheduleProperties";
+import {formatMoney} from "./format";
 import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel,visitCardFacts,visitPropertyInfo} from "./visitScheduleProperties";
 import {MAX_SCHEDULE_PROPERTIES} from "./constants";
 import type {PublicNetworkProperty} from "./publicNetworkMatch";
@@ -23,6 +24,53 @@ test("협업 DTO만 복사, 정확한 주소 전 네비 금지 및 중복 방지
  assert.equal(visitAddressLabel(p),dto.region);assert.equal(visitContact(p),"0212345678");
  assert.equal(visitCanNavigate(p),false);assert.equal(visitCanNavigate({...p,address:"성내동 123"}),true);
  assert.equal(addVisitSlot([p],externalVisitSlot(dto)).length,1);
+});
+test("거래 종류 전환: 매매↔임대는 금액·입력 여부 초기화, 월세↔전세는 보증금 유지",()=>{
+ const rent={dealType:"월세" as DealType,deposit:2700,monthlyRent:83,visitPriceKnown:true};
+ assert.deepEqual(visitDealChangePatch(rent,"매매"),{dealType:"매매",deposit:0,visitPriceKnown:false,monthlyRent:undefined});
+ assert.deepEqual(visitDealChangePatch({...rent,dealType:"전세",monthlyRent:undefined},"매매"),{dealType:"매매",deposit:0,visitPriceKnown:false,monthlyRent:undefined});
+ assert.deepEqual(visitDealChangePatch({dealType:"매매",deposit:90000,visitPriceKnown:true},"월세"),{dealType:"월세",deposit:0,visitPriceKnown:false,monthlyRent:undefined});
+ // 월세→전세: deposit·visitPriceKnown은 patch에 없어 유지, 월세액만 비움
+ const toJeonse=visitDealChangePatch(rent,"전세");
+ assert.deepEqual(toJeonse,{dealType:"전세",monthlyRent:undefined});
+ assert.deepEqual({...rent,...toJeonse}.deposit,2700);
+ // 같은 종류 재선택(해제)은 세 값 모두 초기화, 이후 선택해도 과거 금액은 복구되지 않음
+ const cleared={...rent,...visitDealChangePatch(rent,"월세")};
+ assert.deepEqual([cleared.dealType,cleared.deposit,cleared.visitPriceKnown,cleared.monthlyRent],[undefined,0,false,undefined]);
+ const again={...cleared,...visitDealChangePatch(cleared,"월세")};
+ assert.deepEqual([again.deposit,again.visitPriceKnown,again.monthlyRent],[0,false,undefined]);
+ assert.equal(visitPriceLabel(again),"월세");
+ // 명시 입력 0(visitPriceKnown=true)은 미입력과 구분
+ assert.equal(visitPriceLabel({dealType:"매매",deposit:0,visitPriceKnown:true}),"매매 "+formatMoney(0));
+ assert.equal(visitPriceLabel({dealType:"매매",deposit:0,visitPriceKnown:false}),"매매");
+});
+test("지번과 건물명·동·호를 한 번씩만 표시하고 지도 인자는 기본 주소만",()=>{
+ const base="서울특별시 강동구 천호동 301-7";
+ for(const p of [
+  {...newVisitSlot(),address:base+" 검수빌 301호",buildingName:"검수빌",roomNo:"301"},
+  {...newVisitSlot(),address:base,buildingName:"검수빌",roomNo:"301호"},
+  {...newVisitSlot(),address:base+" 검수빌",buildingName:"검수빌",roomNo:"301"},
+  {...newVisitSlot(),address:base+" 검수빌 301",buildingName:"",roomNo:"301호"},
+ ]){
+  assert.equal(visitAddressLabel(p),base+" 검수빌 301호");
+  assert.equal(visitMapAddress(p),base);
+ }
+ const long={...newVisitSlot(),address:"서울 강동구 천호동 301-7",buildingName:"천호역 센트럴 파크 오피스텔",roomNo:"107동 715호"};
+ assert.equal(visitAddressLabel(long),"서울 강동구 천호동 301-7 천호역 센트럴 파크 오피스텔 107동 715호");
+ assert.ok(visitMapAddress(long).endsWith("강동구 천호동 301-7"));
+ assert.ok(!/천호역|715|107/.test(visitMapAddress(long)));
+ // 301-7·1301호·301동은 301호와 별개
+ assert.equal(visitAddressLabel({...newVisitSlot(),address:base,roomNo:"1301호"}),base+" 1301호");
+ assert.equal(visitAddressLabel({...newVisitSlot(),address:base,roomNo:"301동"}),base+" 301동");
+ // 구조화 주소와 분리 필드가 같을 때 중복 없음
+ const unit={buildingNameNone:false,buildingName:"검수빌",dongMode:"single" as const,dong:"",floorKind:"above" as const,ho:"301"};
+ assert.equal(visitAddressLabel({...newVisitSlot(),address:base,buildingName:"검수빌",roomNo:"301호",unitAddress:unit} as never),base+" 검수빌 301호");
+ // 주소만 / 공개 지역만
+ assert.equal(visitAddressLabel({...newVisitSlot(),address:"강남역"}),"강남역");
+ assert.equal(visitAddressLabel({...newVisitSlot(),visitPublicRegion:"서울 강동구 성내동"}),"서울 강동구 성내동");
+ assert.equal(visitCanNavigate({...newVisitSlot(),visitPublicRegion:"서울 강동구 성내동"}),false);
+ // 지번을 확정할 수 없는 혼합값은 원문 보존
+ assert.equal(visitAddressLabel({...newVisitSlot(),address:"강남역 301호",roomNo:"301호"}),"강남역 301호");
 });
 test("방문 순서, 자동/명시 시간, 정오 및 자정 경계",()=>{
  const a=newVisitSlot(), b={...newVisitSlot(),visitManualTime:true,arriveTime:"12:15"},c=newVisitSlot();
