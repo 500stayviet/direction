@@ -16,6 +16,23 @@ import {
 
 const TABLES = ["customers", "listed_properties", "schedules"] as const;
 
+/**
+ * 기존 구독 수명(계정·가시성·재연결)을 공유하는 확장 지점 — 2-D0.
+ * 등록된 확장이 없으면 아무 것도 추가하지 않는다(채널·구독 수 변화 없음).
+ */
+export type EntityRealtimeExtension = {
+  /** subscribe 전에 호출 — 같은 채널에 본인 대상 postgres_changes 를 덧붙인다 */
+  attach(channel: RealtimeChannel, userId: string): void;
+  /** SUBSCRIBED 시점(최초·재연결 모두) — 구독 전 구간의 누락을 조회로 메우는 데 쓴다 */
+  onSubscribed?(userId: string): void;
+};
+const extensions = new Set<EntityRealtimeExtension>();
+
+export function registerEntityRealtimeExtension(ext: EntityRealtimeExtension): () => void {
+  extensions.add(ext);
+  return () => { extensions.delete(ext); };
+}
+
 let generation = 0;
 /** 같은 계정에서 이미 한 번 SUBSCRIBED 했는지 — 재연결 완료 때만 갱신 */
 let subscribedUser: string | null = null;
@@ -150,8 +167,15 @@ export async function startEntityRealtime(userId: string): Promise<void> {
     }
   }
 
+  for (const ext of extensions) {
+    try { ext.attach(channel, userId); } catch { /* 확장 오류가 기존 구독을 막지 않는다 */ }
+  }
+
   await channel.subscribe((status) => {
     if (status !== "SUBSCRIBED" || mine !== generation) return;
+    for (const ext of extensions) {
+      try { ext.onSubscribed?.(userId); } catch { /* ignore */ }
+    }
     // 실제 구독 완료 시점에만: 같은 계정의 재연결이면 놓친 변경을 목록에 반영(복귀 이벤트와 통합됨)
     const reconnect = subscribedUser === userId;
     subscribedUser = userId;

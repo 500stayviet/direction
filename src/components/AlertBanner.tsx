@@ -73,6 +73,7 @@ import {
   type ServerClaimResult,
 } from "@/lib/inAppBannerClaim";
 import { getAuthEpoch } from "@/lib/auth";
+import { emitAlertEnd, type AlertEndReason } from "@/lib/alertAcknowledgements";
 
 const CLAIM_RETRY_MS = 5_000;
 
@@ -88,7 +89,9 @@ const EXIT_MS = 240;
 const ENTER_MS = 320;
 
 type Motion = "enter" | "idle" | "exit-up" | "exit-right" | "exit-left";
-type EndReason = "tap" | "close" | "swipe" | "timeout";
+type EndReason = AlertEndReason;
+/** 카드 종료 알림 — 사유(수동/자동 구분용)는 선택 인자라 기존 호출부·구현은 그대로 동작한다 */
+type DismissHandler = (id: string, delayMs: number, reason?: AlertEndReason) => void;
 
 function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState(true);
@@ -136,7 +139,7 @@ function AlertCard({
 }: {
   alert: InAppAlert;
   paused: boolean;
-  onDismiss: (id: string, delayMs: number) => void;
+  onDismiss: DismissHandler;
 }) {
   const router = useRouter();
   const [motion, setMotion] = useState<Motion>("enter");
@@ -151,13 +154,13 @@ function AlertCard({
     if (endingRef.current) return;
     endingRef.current = true;
     if (reason === "tap") {
-      onDismiss(id, 0); // 경로 전환으로 카드가 먼저 unmount 되어도 종료가 유실되지 않는다
+      onDismiss(id, 0, reason); // 경로 전환으로 카드가 먼저 unmount 되어도 종료가 유실되지 않는다
       router.push(href);
       return;
     }
     setMotion(reason === "timeout" || direction === "up" ? "exit-up" : direction === "left" ? "exit-left" : "exit-right");
     if (reason !== "swipe") setDrag({ x: 0, y: 0 });
-    onDismiss(id, EXIT_MS);
+    onDismiss(id, EXIT_MS, reason);
   }, [href, id, onDismiss, router]);
 
   useEffect(() => {
@@ -279,7 +282,7 @@ function AlertCard({
 /** 렌더러는 표시 순서 앞 3개만 그리고, 맨 위에만 자동 타이머를 준다. */
 export function InAppAlertStack({ alerts, onDismiss, paused = false }: {
   alerts: readonly InAppAlert[];
-  onDismiss: (id: string, delayMs: number) => void;
+  onDismiss: DismissHandler;
   /** 백그라운드 탭에서 새 입장 및 자동 종료를 중지한다. */
   paused?: boolean;
 }) {
@@ -635,8 +638,10 @@ function AlertQueueHost({ uid }: { uid: string }) {
     setRefill((n) => n + 1);
   }, [uid]);
 
-  const onDismiss = useCallback((id: string, delayMs: number) => {
+  const onDismiss = useCallback<DismissHandler>((id, delayMs, reason) => {
     if (pendingTimers.current.has(id) || !queueRef.current.some((a) => a.id === id)) return;
+    // 수동(tap·X·스와이프)/자동(timeout) 구분을 구독자에게만 알린다 — D0 에는 구독자가 없어 동작 변화 없음
+    if (reason) emitAlertEnd(id, reason);
     // 실제 보이는 카드의 탭/닫기와 표시 effect가 겹쳐도 중복 표시하지 않는다.
     const history = getHistory();
     const next = recordShown(history, id, Date.now());

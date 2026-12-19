@@ -14,6 +14,8 @@ import { InquiryUnreadSync } from "@/components/InquiryUnreadSync";
 import { TeamAlertsSync } from "@/components/TeamAlertsSync";
 import { DailyAgendaPrompt } from "@/components/DailyAgendaPrompt";
 import { AlertUxSync } from "@/components/AlertUxHost";
+import { AlertAcknowledgementSync } from "@/components/AlertAcknowledgementSync";
+import { ALERT_ACK_ENABLED_KINDS } from "@/lib/alertAcknowledgements";
 import { NativeNotificationBadgeSync } from "@/components/NativeNotificationBadgeSync";
 import { FeatureIntroHost } from "@/components/FeatureIntroHost";
 import { useAppScreenWakeLock } from "@/hooks/useScreenWakeLock";
@@ -79,6 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <TeamAlertsSync />
           <InquiryUnreadSync />
           <AlertUxSync />
+          {ALERT_ACK_ENABLED_KINDS.length > 0 && <AlertAcknowledgementSync />}
           <DailyAgendaPrompt />
           {isChatThread ? <ChatViewport>{children}</ChatViewport> : (
             <>
