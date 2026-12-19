@@ -45,10 +45,18 @@ test("방문 매물 등록 선택은 확정한 행에만 남고 시트 취소·�
     define:{"process.env.NODE_ENV":'"production"', "process.env":"{}"},
     bundle:true,write:false,jsx:"automatic",platform:"browser",
     plugins:[{name:"isolated-visit",setup(b){
-      b.onResolve({filter:/^@\/(hooks\/(useNetworkMatches|useMatchAmountFilter|useMatchPrefs)|lib\/(auth|networkMatchClient)|components\/(PropertyLoadPicker|AppLoading))$/},
+      b.onResolve({filter:/^@\/(hooks\/(useNetworkMatches|useMatchAmountFilter|useMatchPrefs)|lib\/(auth|networkMatchClient|storage)|components\/(PropertyLoadPicker|AppLoading))$/},
         args=>({path:args.path,namespace:"mock"}));
       b.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
         export const AppLoading=()=>null, networkPairKey=()=>"", getAuthEpoch=()=>1, getAccessToken=async()=>null, peekCurrentUser=()=>null,
+         readVisitRegistrationListings=async()=>{
+           window.readCount=(window.readCount||0)+1;
+           if(window.readCount===1)return null;
+           return ["me","team"].map((ownerUserId,i)=>({
+             id:String(i), ownerUserId, address:"서울 강동구 천호동 301-7",roomNo:"301호",
+             dealType:i?"전세":"월세", tenantPhone:"PRIVATE"
+           }));
+         },
          useMatchAmountFilter=()=>({filter:null}),
          useMatchExcludes=()=>({excluded:new Set()}),useNetworkMatches=()=>({matches:[]}),
          listedToScheduleProperty=()=>{throw Error("unexpected load")};
@@ -76,12 +84,25 @@ test("방문 매물 등록 선택은 확정한 행에만 남고 시트 취소·�
   await button("A").click();
   await expect(choice).not.toBeChecked();
   await choice.check();
+  const preview=page.getByRole("region",{name:"내 매물 등록 전 확인"});
+  await expect(preview).toContainText("기존 매물을 모두 확인하지 못했어요.");
+  await expect(preview).not.toContainText("후보가 없어요");
+  await button("다시 확인").click();
+  await expect(preview).toContainText("추가 정보");
+  await expect(preview).toContainText("내 매물 · 서울 강동구 천호동 301-7 301호 · 월세");
+  await expect(preview).toContainText("팀원 매물 · 서울 강동구 천호동 301-7 301호 · 전세");
+  await expect(preview).not.toContainText("PRIVATE");
   for(const width of [320,360,390,430]){
     await page.setViewportSize({width,height:800});
-    await choice.scrollIntoViewIfNeeded();
+    await preview.evaluate(el=>el.scrollIntoView({block:"end"}));
+    expect(await preview.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await page.screenshot({path:info.outputPath("choice-"+width+".png")});
+    await page.screenshot({path:info.outputPath("review-"+width+".png")});
   }
+  await page.getByLabel("호실",{exact:true}).fill("302호");
+  await expect(preview).toContainText("일치하는 매물 후보가 없어요.");
+  await choice.uncheck();
+  await expect(preview).toHaveCount(0);
   await close();
   await expect(page.locator("output")).toBeEmpty();
   await button("A").click();
@@ -97,5 +118,12 @@ test("방문 매물 등록 선택은 확정한 행에만 남고 시트 취소·�
   await close();
   await button("A 삭제").click();
   await expect(page.locator("output")).toBeEmpty();
+  await button("B").click();
+  await choice.check();
+  await expect(preview).toContainText("중개사무소 동");
+  await page.getByLabel("호실",{exact:true}).fill("");
+  await button("변경 완료").click();
+  await expect(page.locator("output")).toHaveText("B");
+  expect(await page.evaluate(()=>Reflect.get(window,"readCount"))).toBe(5);
   expect(requests).toEqual([]);
 });
