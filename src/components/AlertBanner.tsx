@@ -462,10 +462,10 @@ function AlertQueueHost({ uid }: { uid: string }) {
   queueRef.current = queue;
   const cards = useAlertAdmission(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert);
 
-  // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거) + 이력 정리
+  // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거)
+  // 엔티티 캐시 변화는 의존성에 넣지 않는다 — 캐시만 바뀔 때 setQueue를 예약하면 대량 삭제 통지가 중첩 갱신 한도(#185)를 넘긴다.
   useEffect(() => {
-    const history = getHistory();
-    setQueue((q) => {
+    const compute = (q: InAppAlert[]): InAppAlert[] => {
       const hist = getHistory();
       const shown = new Set(Object.keys(hist));
       for (const c of candidates) {
@@ -478,7 +478,18 @@ function AlertQueueHost({ uid }: { uid: string }) {
         ? candidates
         : candidates.filter((c) => !c.bannerKey || cards.some((card) => card.id === c.id));
       return mergeQueue(q, joinable, shown, new Set(visibleAlerts(q).map((a) => a.id)));
-    });
+    };
+    // 현재 큐 기준으로 먼저 병합해 보고, 같은 참조(변화 없음)면 setQueue 자체를 예약하지 않는다.
+    const current = queueRef.current;
+    const merged = compute(current);
+    if (merged === current) return;
+    // 실제 변화: 함수형 갱신으로 앞선 대기 업데이트를 보존한다. 그 사이 큐가 달라졌으면 최신 q 기준으로 다시 병합한다.
+    setQueue((q) => (q === current ? merged : compute(q)));
+  }, [candidates, getHistory, refill, bannerShown, prefsReady, cards]);
+
+  // 표시 이력 정리 — 병합 effect 뒤에 실행해 기존 순서를 유지하고, 캐시 변화에도 다시 판단한다(큐는 건드리지 않음)
+  useEffect(() => {
+    const history = getHistory();
     // 현재 후보뿐 아니라 대기·표시 중 카드도 보호한다. 공유는 서버 전체 조회 성공본에서 없다고 확인된 것만 정리.
     const present = new Set(candidates.map((c) => c.id));
     for (const c of candidates) if (c.legacyId) present.add(c.legacyId);
