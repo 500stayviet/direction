@@ -73,9 +73,32 @@ import {
   type ServerClaimResult,
 } from "@/lib/inAppBannerClaim";
 import { getAuthEpoch } from "@/lib/auth";
-import { emitAlertEnd, type AlertEndReason } from "@/lib/alertAcknowledgements";
+import { emitAlertEnd, type AlertEndReason, type InternalAckKind } from "@/lib/alertAcknowledgements";
+import { useDeviceMatchBanners } from "@/hooks/useDeviceMatchBanners";
+import { decideInternalAdmission, hasLocalShownForPair, isInternalAckCard } from "@/lib/internalMatchAck";
+import {
+  confirmInternalMatchCard,
+  deviceEventKeyOf,
+  getDeviceHistory,
+  isInternalPairAcknowledged,
+  subscribeDeviceHistory,
+} from "@/lib/matchDeviceSync";
 
 const CLAIM_RETRY_MS = 5_000;
+/** 다른 탭이 입장 중이라 예약하지 못했을 때 다시 시도하는 간격 */
+const D1_BUSY_RETRY_MS = 500;
+
+/**
+ * 2-D1 내부 매칭(match/newMatch) 입장 제어 — 계정 공통 선점(claim) 대신 기기별 예약·확정과 서버 확인을 쓴다.
+ * 이 객체가 null 이면(D1 꺼짐: 기본·운영) 기존 선점 경로가 그대로 동작한다.
+ */
+type InternalAdmissionControl = {
+  isCard: (alert: InAppAlert) => boolean;
+  /** drop: 표시하지 않고 거둔다 / wait: 서버와 맞춘 뒤 다시 판단 / proceed: 예약·입장 진행 */
+  check: (alert: InAppAlert) => "drop" | "wait" | "proceed";
+  reserve: (alert: InAppAlert) => Promise<"reserved" | "shown" | "busy">;
+  release: (alert: InAppAlert) => void;
+};
 
 /** 선점 판정 결과 — recovered: 선점 오류 뒤 같은 사건의 재시도에서 유효한 lost 를 받아 이 기기에서도 한 번 표시 */
 type BannerClaimOutcome = MatchBannerClaim | "recovered";
@@ -306,14 +329,21 @@ function useAlertAdmission(
   onLost: (id: string) => void,
   onDefer: (id: string) => void,
   /** 오류 뒤 복구 카드의 입장 직전 최종 검사(후보 유효·미표시·같은 인증 세대) */
-  canAdmitRecovered: (alert: InAppAlert) => boolean
+  canAdmitRecovered: (alert: InAppAlert) => boolean,
+  /** 2-D1 내부 매칭 입장 제어 — null 이면 기존 경로 그대로 */
+  d1: InternalAdmissionControl | null,
+  /** D1 서버 확인 동기화 준비 여부 — 바뀌면 대기 중인 입장 판단을 다시 한다 */
+  d1Ready: boolean
 ): InAppAlert[] {
   const [admission, setAdmission] = useState(EMPTY_ALERT_ADMISSION);
   const [tick, setTick] = useState(0);
   const latestRef = useRef({ queue, eligible, admission, matchReady });
   latestRef.current = { queue, eligible, admission, matchReady };
-  const callbacksRef = useRef({ claim, onLost, onDefer, canAdmitRecovered });
-  callbacksRef.current = { claim, onLost, onDefer, canAdmitRecovered };
+  const callbacksRef = useRef({ claim, onLost, onDefer, canAdmitRecovered, d1 });
+  callbacksRef.current = { claim, onLost, onDefer, canAdmitRecovered, d1 };
+  /** D1: 이 기기에서 예약에 성공했지만 아직 입장하지 못한 카드 — 숨김·큐 이탈·계정 변경 때 예약을 풀어 준다 */
+  const reservedRef = useRef(new Map<string, InAppAlert>());
+  const d1Active = d1 !== null;
   /** 오류 뒤 재시도에서 lost 를 받아 복구 표시하기로 한 ID — 입장 직전에 다시 검사한다 */
   const recoveredRef = useRef(new Set<string>());
   const aliveRef = useRef(true);
@@ -323,7 +353,13 @@ function useAlertAdmission(
   const cooldownRef = useRef(new Map<string, number>());
   useEffect(() => {
     aliveRef.current = true;
-    return () => { aliveRef.current = false; };
+    const reserved = reservedRef.current;
+    return () => {
+      aliveRef.current = false;
+      // 마운트가 끝나면(계정 전환·로그아웃 포함) 잡고 있던 예약을 풀어 다른 탭이 기다리지 않게 한다
+      for (const card of reserved.values()) callbacksRef.current.d1?.release(card);
+      reserved.clear();
+    };
   }, []);
 
   // 후보가 큐에서 사라졌거나 인증 세대가 바뀌면 승리·복구·재시도 대기 상태를 남기지 않는다
@@ -337,7 +373,27 @@ function useAlertAdmission(
       for (const id of [...set]) if (changed || !ids.has(id)) set.delete(id);
     }
     for (const id of [...cooldownRef.current.keys()]) if (changed || !ids.has(id)) cooldownRef.current.delete(id);
+    // 후보가 사라진 예약(다른 기기의 확인·읽음·해제)은 표시 이력을 만들지 않고 풀어 준다
+    for (const [id, card] of [...reservedRef.current]) {
+      if (changed || !ids.has(id)) {
+        reservedRef.current.delete(id);
+        callbacksRef.current.d1?.release(card);
+      }
+    }
   }, [queue, tick]);
+
+  // 화면이 가려지거나 입장할 수 없는 동안에는 예약을 쥐고 있지 않는다(다른 탭이 입장할 수 있게)
+  useEffect(() => {
+    if (eligible) return;
+    for (const card of reservedRef.current.values()) callbacksRef.current.d1?.release(card);
+    reservedRef.current.clear();
+  }, [eligible]);
+
+  // 같은 프로필의 다른 탭이 표시를 확정하거나 예약을 풀면 대기 중인 입장 판단을 다시 한다
+  useEffect(() => {
+    if (!d1Active) return;
+    return subscribeDeviceHistory(() => { if (aliveRef.current) setTick((n) => n + 1); });
+  }, [d1Active]);
 
   useEffect(() => {
     if (queue.length === 0) {
@@ -359,6 +415,56 @@ function useAlertAdmission(
         return;
       }
       const card = latest.queue.find((a) => a.id === due.id);
+      const ctl = callbacksRef.current.d1;
+      if (card && ctl?.isCard(card)) {
+        // 2-D1 내부 매칭: 계정 공통 선점 없이 — 확인 동기화 준비 → 이 기기 예약 → 입장 직전 재확인 → (입장 후) 확정
+        if (!reservedRef.current.has(card.id)) {
+          const verdict = ctl.check(card);
+          if (verdict === "wait") return; // 서버와 맞추기 전·복귀 중 — 준비되면 effect 가 다시 판단한다(오래된 입장 차단)
+          if (verdict === "drop") {
+            callbacksRef.current.onLost(card.id);
+            return;
+          }
+          const wait = (cooldownRef.current.get(card.id) ?? 0) - Date.now();
+          if (wait > 0) {
+            timer = window.setTimeout(showNext, wait);
+            return;
+          }
+          if (claimingRef.current.has(card.id)) return;
+          claimingRef.current.add(card.id);
+          const target = card;
+          void ctl.reserve(target).then((result) => {
+            claimingRef.current.delete(target.id);
+            if (!aliveRef.current) {
+              if (result === "reserved") ctl.release(target);
+              return;
+            }
+            if (result === "reserved") {
+              if (latestRef.current.queue.some((a) => a.id === target.id)) reservedRef.current.set(target.id, target);
+              else ctl.release(target);
+            } else if (result === "shown") {
+              // 이 기기에서 이미 표시함(다른 탭 포함) — 표시 이력·확인은 만들지 않고 거둔다
+              callbacksRef.current.onLost(target.id);
+            } else {
+              // 다른 탭이 입장 중 — 잠시 뒤 다시 시도(그 탭이 확정하면 shown, 해제하면 예약 가능)
+              cooldownRef.current.set(target.id, Date.now() + D1_BUSY_RETRY_MS);
+              window.setTimeout(() => { if (aliveRef.current) setTick((n) => n + 1); }, D1_BUSY_RETRY_MS);
+            }
+            setTick((n) => n + 1);
+          });
+          return;
+        }
+        // 예약을 쥔 상태 — 입장 직전에 후보·확인·준비 상태를 한 번 더 확인한다
+        reservedRef.current.delete(card.id);
+        const finalVerdict = ctl.check(card);
+        if (finalVerdict !== "proceed") {
+          ctl.release(card);
+          if (finalVerdict === "drop") callbacksRef.current.onLost(card.id);
+          return;
+        }
+        setAdmission((prev) => admitNextAlert(latest.queue, prev, due.id, now));
+        return;
+      }
       if (card?.bannerKey && !latest.matchReady) return;
       if ((card?.bannerKey || card?.serverClaim) && !wonRef.current.has(card.id)) {
         // 매칭·공유·채팅(세대/위치가 있는 건)은 실제 입장 직전에 계정 단위로 선점한 승자만 표시한다(대기 건은 선점하지 않는다).
@@ -402,7 +508,7 @@ function useAlertAdmission(
     };
     timer = window.setTimeout(showNext, next.delayMs);
     return () => window.clearTimeout(timer);
-  }, [queue, eligible, admission, tick, matchReady]);
+  }, [queue, eligible, admission, tick, matchReady, d1Ready]);
 
   return useMemo(() => admittedAlerts(queue, admission), [queue, admission]);
 }
@@ -415,6 +521,10 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const chatEvents = useUnreadEvents();
   const namesSnap = useSyncExternalStore(subscribeCounterpartNames, getCounterpartNamesRaw, getCounterpartNamesRaw);
   const visible = useDocumentVisible();
+  // 2-D1: 내부 매칭 기기 간 확인(격리 환경 전용). 꺼져 있으면 active=false 라 아래 모든 D1 경로가 기존과 같다.
+  const d1 = useDeviceMatchBanners(uid);
+  const d1Ref = useRef(d1);
+  d1Ref.current = d1;
   const [queue, setQueue] = useState<InAppAlert[]>([]);
   const historyRef = useRef<ShownHistory | null>(null);
   // 서버 전체 목록 갱신 때 공유 이력 정리를 다시 판단한다(요청을 늘리지 않고 기존 캐시 구독만 사용)
@@ -457,10 +567,16 @@ function AlertQueueHost({ uid }: { uid: string }) {
   );
 
   // 기존 로컬 표시 이력(발생 시각 포함 ID)을 쌍 키로 변환해 재표시를 막는다
+  // (D1 에서는 내부 매칭 쌍 키를 계정 공통 선점 기록으로 이관하지 않는다 — 이 기기의 노출 이력은 로컬에서 직접 승계한다)
+  const d1Active = d1.active;
+  const d1Ready = d1.ready;
   useEffect(() => {
     const legacy = legacyShownBannerKeys(getHistory());
-    if (Object.keys(legacy).length > 0) seedMatchBannerShown(uid, legacy);
-  }, [getHistory, uid]);
+    const seed = d1Active
+      ? Object.fromEntries(Object.entries(legacy).filter(([key]) => !key.startsWith("pair:")))
+      : legacy;
+    if (Object.keys(seed).length > 0) seedMatchBannerShown(uid, seed);
+  }, [getHistory, uid, d1Active]);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -545,7 +661,66 @@ function AlertQueueHost({ uid }: { uid: string }) {
   }, []);
   const queueRef = useRef(queue);
   queueRef.current = queue;
-  const cards = useAlertAdmission(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert, canAdmitRecovered);
+  const mountEpochRef = useRef(getAuthEpoch());
+  const cardsRef = useRef<InAppAlert[]>([]);
+  const d1Control = useMemo<InternalAdmissionControl | null>(() => {
+    if (!d1Active) return null;
+    // 기기 이력 키는 종류·방향·시각과 무관한 pair:고객::매물 한 건(uid 는 deviceBannerHistory 가 분리)
+    const keyOf = (a: InAppAlert) => deviceEventKeyOf(a.bannerKey) ?? `invalid:${a.id}`;
+    return {
+      isCard: (a) => isInternalAckCard(a),
+      check: (a) =>
+        decideInternalAdmission({
+          ready: d1Ref.current.ready,
+          acked: isInternalPairAcknowledged(uid, a.kind as InternalAckKind, a.bannerKey!),
+          stillCandidate: candidatesRef.current.some((c) => c.id === a.id),
+          sameEpoch: getAuthEpoch() === mountEpochRef.current,
+          // 이 기기(2-C 이전 포함)에서 실제 표시했던 같은 쌍만 승계한다 — 계정 공통 선점 기록은 노출 이력으로 보지 않는다
+          shownOnDevice: hasLocalShownForPair(getHistory(), a.bannerKey!),
+          // 같은 탭에서 같은 쌍의 다른 종류 카드가 이미 입장했거나 확정됐다면 두 번째는 거둔다
+          duplicateInTab: cardsRef.current.some((c) => c.id !== a.id && c.bannerKey === a.bannerKey && isInternalAckCard(c)),
+        }),
+      reserve: (a) => getDeviceHistory().reserve(uid, keyOf(a)),
+      release: (a) => { void getDeviceHistory().release(uid, keyOf(a)); },
+    };
+  }, [d1Active, uid, getHistory]);
+  const cards = useAlertAdmission(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert, canAdmitRecovered, d1Control, d1.ready);
+  cardsRef.current = cards;
+
+  // D1: 카드가 실제 DOM 에 들어온 뒤에만 이 기기의 표시를 확정한다. 중복·분실(다른 탭이 먼저 확정·예약 만료)이면 거둔다.
+  const confirmedShownRef = useRef(new Set<string>());
+  const confirmingRef = useRef(new Set<string>());
+  const [confirmTick, setConfirmTick] = useState(0);
+  useEffect(() => {
+    if (!d1Active) return;
+    if (!canRecordShown({ hasHead: cards.length > 0, mounted, hiddenPath: hidden, docVisible: visible && document.visibilityState === "visible" })) return;
+    for (const card of cards) {
+      if (!isInternalAckCard(card) || confirmedShownRef.current.has(card.id) || confirmingRef.current.has(card.id)) continue;
+      confirmingRef.current.add(card.id);
+      const eventKey = deviceEventKeyOf(card.bannerKey);
+      if (!eventKey) {
+        confirmingRef.current.delete(card.id);
+        continue;
+      }
+      window.requestAnimationFrame(() => {
+        const inDom = document.querySelector(`[data-alert-id="${card.id.replace(/["\\]/g, "\\$&")}"]`) !== null;
+        if (!inDom || document.visibilityState !== "visible") {
+          confirmingRef.current.delete(card.id); // 아직 그려지지 않음 — 확정하지 않고 잠시 뒤 다시 본다
+          window.setTimeout(() => setConfirmTick((n) => n + 1), 100);
+          return;
+        }
+        void getDeviceHistory().confirm(uid, eventKey).then((result) => {
+          confirmingRef.current.delete(card.id);
+          if (result === "confirmed") {
+            confirmedShownRef.current.add(card.id);
+            setConfirmTick((n) => n + 1);
+          } else {
+            dropLost(card.id); // duplicate·lost: 이 기기에서는 다른 탭이 표시했다 — 확인·이력 없이 거둔다
+          }
+        });
+      });
+    }
+  }, [d1Active, cards, mounted, hidden, visible, uid, dropLost, confirmTick]);
 
   // 후보 → 큐 합류(이미 보여 준 알림 제외, 사라진 대기 알림 제거)
   // 엔티티 캐시 변화는 의존성에 넣지 않는다 — 캐시만 바뀔 때 setQueue를 예약하면 대량 삭제 통지가 중첩 갱신 한도(#185)를 넘긴다.
@@ -573,15 +748,34 @@ function AlertQueueHost({ uid }: { uid: string }) {
         const tracked =
           !!c.bannerKey &&
           (claimTrackRef.current?.events.has(`match|${c.bannerKey}`) === true || awaitingAdmitRef.current.has(c.id));
-        if (c.bannerKey && bannerShown[c.bannerKey] !== undefined && !tracked) shown.add(c.id);
+        // D1 내부 매칭은 계정 공통 선점 기록(bannerShown)으로 표시 여부를 판단하지 않는다 — 기기 이력과 서버 확인이 대신한다
+        const internalD1 = d1Active && isInternalAckCard(c);
+        if (!internalD1 && c.bannerKey && bannerShown[c.bannerKey] !== undefined && !tracked) shown.add(c.id);
         // 소유자·세대가 없던 구 이력은 로컬에만 보존 — 같은 건의 새 카드를 첫 화면에서 다시 재생하지 않는다
         if (c.legacyId && hist[c.legacyId] !== undefined) shown.add(c.id);
       }
       // 준비 전에는 이미 입장한 매칭만 유지한다. 남은 매칭은 설정이 도착한 뒤 다시 합류한다.
-      const joinable = prefsReady
-        ? candidates
-        : candidates.filter((c) => !c.bannerKey || cards.some((card) => card.id === c.id));
-      return mergeQueue(q, joinable, shown, new Set(visibleAlerts(q).map((a) => a.id)), suppressedRef.current);
+      // D1 내부 매칭은 서버 확인 동기화가 준비된 뒤에 합류한다(첫 동기화 전·복귀 중 오래된 카드 차단).
+      const joinable =
+        prefsReady && !d1Active
+          ? candidates
+          : candidates.filter(
+              (c) =>
+                !c.bannerKey ||
+                (d1Active && isInternalAckCard(c) ? d1Ready : prefsReady) ||
+                cards.some((card) => card.id === c.id)
+            );
+      // D1: 닫는 애니메이션 중인 카드는 확인으로 후보가 먼저 사라져도 끝까지 그린다(타이머가 정리한다)
+      const exiting = d1Active
+        ? q.filter((a) => pendingTimers.current.has(a.id) && !joinable.some((j) => j.id === a.id))
+        : [];
+      return mergeQueue(
+        q,
+        exiting.length > 0 ? [...joinable, ...exiting] : joinable,
+        shown,
+        new Set(visibleAlerts(q).map((a) => a.id)),
+        suppressedRef.current
+      );
     };
     // 현재 큐 기준으로 먼저 병합해 보고, 같은 참조(변화 없음)면 setQueue 자체를 예약하지 않는다.
     const current = queueRef.current;
@@ -589,7 +783,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
     if (merged === current) return;
     // 실제 변화: 함수형 갱신으로 앞선 대기 업데이트를 보존한다. 그 사이 큐가 달라졌으면 최신 q 기준으로 다시 병합한다.
     setQueue((q) => (q === current ? merged : compute(q)));
-  }, [candidates, getHistory, refill, bannerShown, prefsReady, cards]);
+  }, [candidates, getHistory, refill, bannerShown, prefsReady, cards, d1Active, d1Ready]);
 
   // 표시 이력 정리 — 병합 effect 뒤에 실행해 기존 순서를 유지하고, 캐시 변화에도 다시 판단한다(큐는 건드리지 않음)
   useEffect(() => {
@@ -616,12 +810,16 @@ function AlertQueueHost({ uid }: { uid: string }) {
     if (!canRecordShown({ hasHead: cards.length > 0, mounted, hiddenPath: hidden, docVisible: visible && document.visibilityState === "visible" })) return;
     const history = getHistory();
     let next = history;
-    for (const card of cards) next = recordShown(next, card.id, Date.now());
+    for (const card of cards) {
+      // D1 내부 매칭은 기기 이력 확정(실제 DOM 입장)을 마친 카드만 로컬 표시 이력에 남긴다 — 가짜 표시 이력 금지
+      if (d1Active && isInternalAckCard(card) && !confirmedShownRef.current.has(card.id)) continue;
+      next = recordShown(next, card.id, Date.now());
+    }
     if (next !== history) {
       historyRef.current = next;
       saveShownHistory(uid, next);
     }
-  }, [cards, mounted, hidden, visible, getHistory, uid]);
+  }, [cards, mounted, hidden, visible, getHistory, uid, d1Active, confirmTick]);
 
   const pendingTimers = useRef(new Map<string, number>());
 
@@ -642,6 +840,12 @@ function AlertQueueHost({ uid }: { uid: string }) {
     if (pendingTimers.current.has(id) || !queueRef.current.some((a) => a.id === id)) return;
     // 수동(tap·X·스와이프)/자동(timeout) 구분을 구독자에게만 알린다 — D0 에는 구독자가 없어 동작 변화 없음
     if (reason) emitAlertEnd(id, reason);
+    // D1 내부 매칭: 탭·X·완료된 스와이프만 직접 확인이다(timeout·가시성·경로 변경은 확인이 아니다).
+    // 이 쌍만 이 기기에서 먼저 정리하고 서버 확인을 요청한다. 닫는 애니메이션은 compute 의 exiting 보호로 끝까지 그린다.
+    if (reason && reason !== "timeout" && d1Ref.current.active) {
+      const target = queueRef.current.find((a) => a.id === id);
+      if (target && isInternalAckCard(target)) confirmInternalMatchCard(target);
+    }
     // 실제 보이는 카드의 탭/닫기와 표시 effect가 겹쳐도 중복 표시하지 않는다.
     const history = getHistory();
     const next = recordShown(history, id, Date.now());

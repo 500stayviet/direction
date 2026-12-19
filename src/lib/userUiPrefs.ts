@@ -577,6 +577,15 @@ export function markMatchNewSeen(detailKey: string, id: string) {
   if (mirrored.changed && mirrored.entry) seenStore.set(oppositeKey, mirrored.entry);
 }
 
+/**
+ * 쌍 단위 확인(배너 닫기·다른 기기의 확인) — 고객 상세·매물 상세 양쪽의 신규 표시를 이 쌍만 일반 목록으로 옮긴다.
+ * 다른 쌍·같은 고객의 다른 매물은 건드리지 않는다. 이미 확인된 쌍이면 변경이 없어 저장도 예약하지 않는다.
+ */
+export function markPairNewSeen(customerId: string, propertyId: string) {
+  markMatchNewSeen(`customer:${customerId}`, propertyId);
+  markMatchNewSeen(`property:${propertyId}`, customerId);
+}
+
 /** 고객·매물 쌍 제외(true) 또는 실행 취소(false). 원본 등록 건은 건드리지 않는다. */
 export function setMatchExcluded(customerId: string, propertyId: string, excluded: boolean) {
   excludeStore.set(matchPairKey(customerId, propertyId), { excluded, updatedAt: Date.now() });

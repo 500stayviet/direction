@@ -216,6 +216,7 @@ describe("전송 대기(outbox)", () => {
     for (let i = 1; i < ACK_OUTBOX_MAX; i += 1) list = enqueueOutbox(list, mk(i), 1000) ?? list;
     assert.equal(list.length, ACK_OUTBOX_MAX);
     assert.equal(enqueueOutbox(list, mk(ACK_OUTBOX_MAX + 1), 1000), null);
+    assert.ok(list[0].kind === "synthetic");
     assert.equal(list[0].generation, 0, "가장 오래된 항목 유지");
     assert.equal(enqueueOutbox(list, mk(0), 1000)?.length, ACK_OUTBOX_MAX, "이미 있는 항목은 상한이어도 그대로");
   });
@@ -746,5 +747,220 @@ describe("동기화 컨트롤러", () => {
     await h.sync.resync();
     assert.equal(server.acks.length, 1);
     assert.equal(h.sync.isServerAcknowledged("synthetic", key(E1, 0)), true);
+  });
+
+  it("합성만 켠 컨트롤러는 내부 매칭 확인을 받지 않는다(D0 격리 유지)", async () => {
+    const server = makeServer();
+    const h = makeSync(server);
+    await h.sync.start();
+    const r = h.sync.acknowledge({ kind: "match", customerId: E1, propertyId: E2 });
+    assert.equal(r.accepted, false);
+    assert.equal(h.sync.snapshot().outbox, 0);
+    assert.equal(server.calls.post, 0);
+  });
+});
+
+/* ───────── 2-D1: 게이트 · 내부 매칭 ───────── */
+
+import {
+  ALERT_D1_BUILD_ENABLED,
+  internalOutboxKey,
+  isAlertD1BuildEnabled,
+  isAlertD1ClientEnabled,
+  isAlertD1ServerEnabled,
+  isLoopbackHostname,
+  outboxEventKey,
+  pairEventKey,
+} from "./alertAcknowledgements";
+
+describe("D1 게이트", () => {
+  const local = "http://127.0.0.1:54321";
+  it("기본(운영 포함)은 꺼져 있다 — 빌드 플래그가 없으면 종류도 비어 있다", () => {
+    assert.equal(ALERT_D1_BUILD_ENABLED, false);
+    assert.equal(ALERT_ACK_ENABLED_KINDS.length, 0);
+  });
+
+  it("빌드 게이트: 플래그 \"1\" + 정확한 루프백 Supabase 호스트일 때만", () => {
+    assert.equal(isAlertD1BuildEnabled({ NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "1", NEXT_PUBLIC_SUPABASE_URL: local }), true);
+    assert.equal(isAlertD1BuildEnabled({ NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "1", NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321" }), true);
+    assert.equal(isAlertD1BuildEnabled({ NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "1", NEXT_PUBLIC_SUPABASE_URL: "http://[::1]:54321" }), true);
+    assert.equal(isAlertD1BuildEnabled({ NEXT_PUBLIC_SUPABASE_URL: local }), false);
+    assert.equal(isAlertD1BuildEnabled({ NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "true", NEXT_PUBLIC_SUPABASE_URL: local }), false);
+    assert.equal(isAlertD1BuildEnabled({ NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "0", NEXT_PUBLIC_SUPABASE_URL: local }), false);
+    for (const url of ["https://abc.supabase.co", "https://localhost.evil.com", "http://127.0.0.1.evil.com", "http://10.0.0.5:54321", "not a url", ""]) {
+      assert.equal(isAlertD1BuildEnabled({ NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "1", NEXT_PUBLIC_SUPABASE_URL: url }), false, url);
+    }
+    assert.equal(isAlertD1BuildEnabled({ NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "1" }), false);
+  });
+
+  it("클라이언트 게이트: 실제 접속 호스트도 로컬이어야 한다", () => {
+    const env = { NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "1", NEXT_PUBLIC_SUPABASE_URL: local };
+    assert.equal(isAlertD1ClientEnabled(env, "localhost"), true);
+    assert.equal(isAlertD1ClientEnabled(env, "127.0.0.1"), true);
+    assert.equal(isAlertD1ClientEnabled(env, "direction.example.com"), false);
+    assert.equal(isAlertD1ClientEnabled(env, "localhost.evil.com"), false);
+    assert.equal(isAlertD1ClientEnabled(env, ""), false);
+    assert.equal(isAlertD1ClientEnabled(env, undefined), false);
+    assert.equal(isAlertD1ClientEnabled({ NEXT_PUBLIC_SUPABASE_URL: local }, "localhost"), false);
+  });
+
+  it("서버 게이트: 같은 플래그·로컬 Supabase + 요청 hostname 이 모두 로컬일 때만(호스트를 모르면 거짓)", () => {
+    const env = { NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: "1", NEXT_PUBLIC_SUPABASE_URL: local };
+    assert.equal(isAlertD1ServerEnabled(env, ["localhost", "localhost"]), true);
+    assert.equal(isAlertD1ServerEnabled(env, ["localhost"]), true);
+    assert.equal(isAlertD1ServerEnabled(env, ["localhost", "app.example.com"]), false, "Host 헤더가 외부면 거짓");
+    assert.equal(isAlertD1ServerEnabled(env, []), false);
+    assert.equal(isAlertD1ServerEnabled({ NEXT_PUBLIC_SUPABASE_URL: local }, ["localhost"]), false);
+    assert.equal(isAlertD1ServerEnabled({ ...env, NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co" }, ["localhost"]), false);
+  });
+
+  it("루프백 판정은 정확히 일치해야 한다", () => {
+    for (const h of ["localhost", "LOCALHOST", "127.0.0.1", "::1", "[::1]"]) assert.equal(isLoopbackHostname(h), true, h);
+    for (const h of ["", null, undefined, "localhost.", "foo.localhost", "127.0.0.2", "0.0.0.0", "evil-localhost"]) assert.equal(isLoopbackHostname(h as never), false, String(h));
+  });
+});
+
+describe("내부 매칭 확인(D1) — 키·전송 대기", () => {
+  const C1 = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const P1 = "22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+  it("사건 키는 종류·방향과 무관한 쌍 키(소문자)이고 전송 대기 키만 종류를 구분한다", () => {
+    assert.equal(pairEventKey(C1.toUpperCase(), P1), `pair:${C1}::${P1}`);
+    assert.notEqual(internalOutboxKey("match", C1, P1), internalOutboxKey("newMatch", C1, P1));
+    const item = parseStoredOutboxItem(JSON.stringify({ kind: "match", customerId: C1, propertyId: P1, queuedAt: 5 }));
+    assert.ok(item);
+    assert.equal(outboxEventKey(item!), pairEventKey(C1, P1));
+    assert.equal(item!.key, internalOutboxKey("match", C1, P1));
+  });
+
+  it("저장본 복원: 내부 매칭은 UUID 쌍이 맞을 때만, 형식이 틀리면 버린다", () => {
+    assert.equal(parseStoredOutboxItem(JSON.stringify({ kind: "newMatch", customerId: C1, propertyId: P1, queuedAt: 5 }))?.kind, "newMatch");
+    assert.equal(parseStoredOutboxItem(JSON.stringify({ kind: "match", customerId: "x", propertyId: P1, queuedAt: 5 })), null);
+    assert.equal(parseStoredOutboxItem(JSON.stringify({ kind: "match", customerId: C1, queuedAt: 5 })), null);
+    assert.equal(parseStoredOutboxItem(JSON.stringify({ kind: "chat", customerId: C1, propertyId: P1, queuedAt: 5 })), null);
+  });
+
+  /** 050 ack_alert_pair 의미를 흉내 낸 가짜 서버 — 허용 쌍만 기록하고 나머지는 거절 */
+  function pairServer(allowed: Set<string>) {
+    const acks: Array<{ kind: string; key: string; seq: number }> = [];
+    const calls = { post: 0, get: 0 };
+    const respond = (status: number, body: unknown) => ({ status, json: async () => body }) as unknown as Response;
+    const fetchImpl = (async (input: string, init?: RequestInit) => {
+      const url = new URL(input, "http://x");
+      if (init?.method === "POST") {
+        calls.post += 1;
+        const body = JSON.parse(String(init.body)) as { acks: Array<{ kind: string; customerId: string; propertyId: string }> };
+        const results = body.acks.map((a) => {
+          const resultKey = `${a.kind}|${pairEventKey(a.customerId, a.propertyId)}`;
+          if (!allowed.has(`${a.kind}|${a.customerId}::${a.propertyId}`)) return { key: resultKey, result: "rejected", seq: null };
+          const hit = acks.find((x) => x.kind === a.kind && x.key === pairEventKey(a.customerId, a.propertyId));
+          if (hit) return { key: resultKey, result: "duplicate", seq: hit.seq };
+          const seq = acks.length + 1;
+          acks.push({ kind: a.kind, key: pairEventKey(a.customerId, a.propertyId), seq });
+          return { key: resultKey, result: "acked", seq };
+        });
+        return respond(200, { ok: true, results });
+      }
+      calls.get += 1;
+      const after = Number(url.searchParams.get("after"));
+      const latest = acks.length;
+      const rows = acks.filter((a) => a.seq > (after > latest ? 0 : after));
+      return respond(200, {
+        ok: true,
+        acks: rows.map((r) => ({ ...r, ackedAt: "t" })),
+        latest,
+        hasMore: false,
+        reset: after > latest,
+      });
+    }) as unknown as typeof fetch;
+    return { acks, calls, fetchImpl };
+  }
+
+  function internalSync(server: ReturnType<typeof pairServer>, storage = memStorage()) {
+    return {
+      storage,
+      sync: createAckSync({
+        userId: U1,
+        enabledKinds: ["match", "newMatch"],
+        getToken: async () => "tok",
+        isCurrent: () => true,
+        fetchImpl: server.fetchImpl,
+        safetyIntervalMs: 0,
+        storage,
+      }),
+    };
+  }
+
+  it("직접 확인은 즉시 이 기기에서 확인으로 보이고 서버에는 한 번만, 종류별로 따로 기록된다", async () => {
+    const server = pairServer(new Set([`match|${C1}::${P1}`, `newMatch|${C1}::${P1}`]));
+    const h = internalSync(server);
+    await h.sync.start();
+    const k = pairEventKey(C1, P1);
+    assert.equal(h.sync.canAdmit("match", k), true);
+    assert.deepEqual(h.sync.acknowledge({ kind: "match", customerId: C1, propertyId: P1 }), { accepted: true, key: k });
+    assert.equal(h.sync.acknowledge({ kind: "match", customerId: C1.toUpperCase(), propertyId: P1 }).accepted, true);
+    assert.equal(h.sync.isAcknowledged("match", k), true);
+    assert.equal(h.sync.isAcknowledged("newMatch", k), false, "같은 쌍이라도 종류가 다르면 확인되지 않는다");
+    assert.equal(h.sync.canAdmit("newMatch", k), true);
+    await h.sync.resync();
+    assert.equal(server.acks.length, 1);
+    assert.equal(h.sync.isServerAcknowledged("match", k), true);
+    assert.deepEqual(h.sync.ackedKeys("match", false), [k]);
+    assert.deepEqual(h.sync.ackedKeys("newMatch"), []);
+    assert.equal(h.sync.canAdmit("match", k), false);
+  });
+
+  it("다른 고객·매물 쌍은 확인되지 않는다(같은 고객의 다른 쌍 포함)", async () => {
+    const P2 = "33333333-cccc-4ccc-8ccc-cccccccccccc";
+    const server = pairServer(new Set([`match|${C1}::${P1}`, `match|${C1}::${P2}`]));
+    const h = internalSync(server);
+    await h.sync.start();
+    h.sync.acknowledge({ kind: "match", customerId: C1, propertyId: P1 });
+    await h.sync.resync();
+    assert.equal(h.sync.canAdmit("match", pairEventKey(C1, P2)), true);
+    assert.equal(h.sync.canAdmit("match", pairEventKey(C1, P1)), false);
+  });
+
+  it("서버가 거절하면(숨김·권한 소멸·성립하지 않는 쌍) 확인을 되돌리고 알린다 — 오프라인 전송 대기 포함", async () => {
+    const server = pairServer(new Set());
+    const h = internalSync(server);
+    const rejected: string[] = [];
+    await h.sync.start();
+    h.sync.onRejected((kind, k) => rejected.push(`${kind}|${k}`));
+    h.sync.acknowledge({ kind: "match", customerId: C1, propertyId: P1 });
+    assert.equal(h.sync.isAcknowledged("match", pairEventKey(C1, P1)), true);
+    await h.sync.resync();
+    assert.deepEqual(rejected, [`match|${pairEventKey(C1, P1)}`]);
+    assert.equal(h.sync.isAcknowledged("match", pairEventKey(C1, P1)), false);
+    assert.equal(h.sync.snapshot().outbox, 0);
+  });
+
+  it("UUID 가 아닌 쌍·꺼진 종류는 받지 않는다", async () => {
+    const server = pairServer(new Set());
+    const h = internalSync(server);
+    await h.sync.start();
+    assert.equal(h.sync.acknowledge({ kind: "match", customerId: "c1", propertyId: "p1" }).accepted, false);
+    assert.equal(h.sync.acknowledge({ kind: "synthetic", eventId: E1, generation: 0 }).accepted, false, "합성은 이 컨트롤러에서 꺼짐");
+    assert.equal(h.sync.snapshot().outbox, 0);
+  });
+
+  it("전송 대기는 사건별 저장 키로 남고 재시작해도 다시 보내며, 응답 키(종류|쌍)로 정리된다", async () => {
+    const server = pairServer(new Set([`match|${C1}::${P1}`]));
+    const storage = memStorage();
+    const offline = (async () => { throw new TypeError("offline"); }) as unknown as typeof fetch;
+    const first = createAckSync({
+      userId: U1, enabledKinds: ["match", "newMatch"], getToken: async () => "tok", isCurrent: () => true,
+      fetchImpl: offline, safetyIntervalMs: 0, storage,
+    });
+    await first.start();
+    first.acknowledge({ kind: "match", customerId: C1, propertyId: P1 });
+    assert.ok(storage.m.get(outboxStorageKey(U1, internalOutboxKey("match", C1, P1))));
+    assert.equal(first.isReady(), false);
+    first.stop();
+    const second = internalSync(server, storage);
+    await second.sync.start();
+    assert.equal(server.acks.length, 1);
+    assert.deepEqual([...storage.m.keys()].filter((x) => x.startsWith("realty_alert_ack_outbox_v2:")), []);
+    assert.equal(second.sync.isServerAcknowledged("match", pairEventKey(C1, P1)), true);
   });
 });

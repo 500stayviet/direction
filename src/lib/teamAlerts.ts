@@ -11,6 +11,7 @@ import {
 import { isLegacyDemoId, isLegacyDemoPairKey, isLegacyDemoSinceKey } from "@/lib/legacyDemoIds";
 import type { MatchEntityKind } from "@/lib/matchPools";
 import { isShareGeneration } from "@/lib/inAppBannerClaim";
+import { isAlertD1ActiveInBrowser } from "@/lib/alertAcknowledgements";
 
 export type AlertTab = "customers" | "properties" | "navi";
 /** 고객 상세에서 본 매칭 vs 매물 상세에서 본 매칭 — 서로 독립 */
@@ -79,6 +80,133 @@ const listeners = new Set<Listener>();
 let userId: string | null = null;
 let state: AlertState = emptyState();
 let skipRemoteUiPrefsSync = false;
+
+// ---------------------------------------------------------------------------
+// 2-D1 — 내부 매칭(match/newMatch) 기기 간 확인. D1 이 켜진 격리 환경에서만 핸들러·확인 집합이 채워진다.
+// 꺼져 있으면(기본·운영) 이 블록의 모든 경로가 아무 일도 하지 않는다.
+// ---------------------------------------------------------------------------
+
+export type InternalSeenHandler = (kind: "match" | "newMatch", pairKey: string) => void;
+/** 이 기기에서 쌍이 "완전히 확인"됐을 때(직접 확인) 호출 — 원격 적용·자동 종료·조건 소멸에서는 호출되지 않는다(echo 재전송 방지) */
+let internalSeenHandler: InternalSeenHandler | null = null;
+/** 서버가 확정했거나 전송 대기 중인 확인 쌍 — 계정(ackedOwner) 단위. 다른 계정 값은 쓰지 않는다 */
+let ackedOwner: string | null = null;
+let ackedMatch: ReadonlySet<string> = new Set();
+let ackedNewMatch: ReadonlySet<string> = new Set();
+
+export function setInternalSeenHandler(handler: InternalSeenHandler | null) {
+  internalSeenHandler = handler;
+}
+
+/** D1 활성 여부 — 기존 계정 공통 선점 기록(seed) 호출을 분리하는 데 쓴다 */
+export function isInternalAckActive(): boolean {
+  return internalSeenHandler !== null;
+}
+
+function emitInternalSeen(kind: "match" | "newMatch", pairKey: string) {
+  if (!internalSeenHandler) return;
+  try {
+    internalSeenHandler(kind, pairKey);
+  } catch {
+    /* 확인 전송 오류가 로컬 확인을 막지 않는다 */
+  }
+}
+
+/** 로컬 저장만 하고 서버 설정 저장은 예약하지 않는다(원격 확인으로 인한 정리 — 같은 상태를 되보내지 않는다) */
+function persistLocalOnly() {
+  const prev = skipRemoteUiPrefsSync;
+  skipRemoteUiPrefsSync = true;
+  try {
+    persist();
+  } finally {
+    skipRemoteUiPrefsSync = prev;
+  }
+}
+
+/**
+ * 확인된 쌍을 미읽음에서 제거한다(상태만 바꾸고 저장·알림은 호출부). 오래된 ui_prefs 병합·첫 설치 기준선이
+ * 확인한 쌍을 미읽음으로 되살려도 여기서 다시 지운다. 줄이기만 하므로 반복 호출해도 같은 결과(멱등)다.
+ */
+function dropAckedUnseen(): boolean {
+  if (!userId || ackedOwner !== userId) return false;
+  if (ackedMatch.size === 0 && ackedNewMatch.size === 0) return false;
+  const keep = (list: string[], acked: ReadonlySet<string>) =>
+    acked.size === 0 || !list.some((k) => acked.has(k)) ? list : list.filter((k) => !acked.has(k));
+  const mc = keep(state.unseenMatchCustomer, ackedMatch);
+  const mp = keep(state.unseenMatchProperty, ackedMatch);
+  const nc = keep(state.unseenNewMatchCustomer, ackedNewMatch);
+  const np = keep(state.unseenNewMatchProperty, ackedNewMatch);
+  if (
+    mc === state.unseenMatchCustomer &&
+    mp === state.unseenMatchProperty &&
+    nc === state.unseenNewMatchCustomer &&
+    np === state.unseenNewMatchProperty
+  ) {
+    return false;
+  }
+  const removed: Array<["match" | "newMatch", string]> = [];
+  for (const k of state.unseenMatchCustomer) if (ackedMatch.has(k)) removed.push(["match", k]);
+  for (const k of state.unseenMatchProperty) if (ackedMatch.has(k)) removed.push(["match", k]);
+  for (const k of state.unseenNewMatchCustomer) if (ackedNewMatch.has(k)) removed.push(["newMatch", k]);
+  for (const k of state.unseenNewMatchProperty) if (ackedNewMatch.has(k)) removed.push(["newMatch", k]);
+  state = { ...state, unseenMatchCustomer: mc, unseenMatchProperty: mp, unseenNewMatchCustomer: nc, unseenNewMatchProperty: np };
+  for (const [kind, key] of removed) {
+    clearAlertSince(pairAlertSinceKey(kind, key));
+    const parsed = parseMatchPairKey(key);
+    if (!parsed) continue;
+    if (kind === "match") {
+      if (!hasUnseenOwnMatchForCustomer(parsed.customerId)) clearAlertSince(matchAlertKey("customer", parsed.customerId));
+      if (!hasUnseenOwnMatchForProperty(parsed.propertyId)) clearAlertSince(matchAlertKey("property", parsed.propertyId));
+    } else {
+      if (!hasUnseenNewMatchForCustomer(parsed.customerId)) clearAlertSince(newMatchAlertKey("customer", parsed.customerId));
+      if (!hasUnseenNewMatchForProperty(parsed.propertyId)) clearAlertSince(newMatchAlertKey("property", parsed.propertyId));
+    }
+  }
+  return true;
+}
+
+/**
+ * 확인된 쌍 집합을 교체한다(서버 확정 + 이 기기 전송 대기). 바뀌었고 현재 계정이면 해당 쌍의 미읽음·알림 시각을 정리한다.
+ * 정리 결과는 저장하되 서버 설정 저장은 예약하지 않는다.
+ */
+export function setInternalAckedPairs(uid: string, match: ReadonlySet<string>, newMatch: ReadonlySet<string>): boolean {
+  if (!uid) return false;
+  const same = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((k) => b.has(k));
+  if (ackedOwner === uid && same(ackedMatch, match) && same(ackedNewMatch, newMatch)) return false;
+  ackedOwner = uid;
+  ackedMatch = new Set(match);
+  ackedNewMatch = new Set(newMatch);
+  if (userId !== uid || !dropAckedUnseen()) return false;
+  persistLocalOnly();
+  notify();
+  return true;
+}
+
+/** 확인 집합 초기화(비활성화·계정 전환·로그아웃) */
+export function clearInternalAckedPairs() {
+  ackedOwner = null;
+  ackedMatch = new Set();
+  ackedNewMatch = new Set();
+}
+
+export function isInternalPairAcked(kind: "match" | "newMatch", pairKey: string): boolean {
+  if (!userId || ackedOwner !== userId) return false;
+  return (kind === "match" ? ackedMatch : ackedNewMatch).has(pairKey);
+}
+
+/**
+ * 사용자가 쌍을 직접 확인했다(배너 X·완료 스와이프·탭) — 고객·매물 양쪽 방향의 미읽음을 이 쌍만 정리하고
+ * 같은 쌍의 다른 방향·상세 신규 표시와 일관되게 맞춘다. 다른 쌍은 건드리지 않는다.
+ * 완전히 확인된 때 핸들러(서버 확인 요청)가 한 번 호출된다.
+ */
+export function confirmInternalMatchPair(kind: "match" | "newMatch", pairKey: string) {
+  if (!userId) return;
+  const parsed = parseMatchPairKey(pairKey);
+  if (!parsed) return;
+  const partner = kind === "newMatch";
+  markMatchSeenOne(parsed.customerId, parsed.propertyId, "customer", partner);
+  markMatchSeenOne(parsed.customerId, parsed.propertyId, "property", partner);
+}
 
 /**
  * 사용자가 실제로 "확인"한 사건(markShareSeen/markMatchSeen) — OS 알림 정리의 유일한 근거.
@@ -373,6 +501,8 @@ export function getTeamAlertsOwner(): string | null {
 export function applyAlertStateFromRemote(next: AlertState) {
   skipRemoteUiPrefsSync = true;
   state = dropLegacyDemoAlertState(next);
+  // 오래된 설정이 이미 확인된 쌍을 미읽음으로 되돌려 보내도 확인 기록이 우선한다(D1 꺼짐이면 아무 일도 없음)
+  dropAckedUnseen();
   persist();
   notify();
   skipRemoteUiPrefsSync = false;
@@ -391,6 +521,9 @@ export function ensureTeamAlertsUser(uid: string | null | undefined) {
   matchSyncedOwner = null;
   detailObserved.clear();
   observedVersion += 1;
+  // 다른 계정의 확인 집합은 쓰지 않는다. 같은 계정으로 돌아온 경우에만 유지하고 저장본의 미읽음을 다시 정리한다
+  if (ackedOwner !== next) clearInternalAckedPairs();
+  dropAckedUnseen();
   notify();
 }
 
@@ -646,7 +779,10 @@ export function syncMatchPairs(
   if (mutualChanged) {
     observedVersion += 1;
   }
-  if (mutualChanged || firstSync) notify();
+  // 첫 설치 기준선·새로 들어온 쌍이 이미 확인된 쌍이면 미읽음으로 만들지 않는다(D1 꺼짐이면 아무 일도 없음)
+  const droppedAcked = dropAckedUnseen();
+  if (droppedAcked) persistLocalOnly();
+  if (mutualChanged || firstSync || droppedAcked) notify();
 }
 
 function syncOwnMatchPairs(
@@ -1002,9 +1138,13 @@ export function markMatchSeen(
   if (!userId) return;
   const uid = userId;
   const key = matchPairKey(customerId, propertyId);
-  void import("./userUiPrefs").then(({ seedMatchBannerShown }) => {
-    if (userId === uid) seedMatchBannerShown(uid, { ["pair:" + key]: Date.now() });
-  });
+  // D1(내부 매칭 기기 간 확인)이 켜져 있으면 계정 공통 선점 기록을 쓰지 않는다 — 확인은 050 확인 기록이 담당한다
+  // attach 이전(핸들러가 아직 없는 구간)에도 D1 활성 브라우저에서는 선점 기록을 만들지 않는다
+  if (!internalSeenHandler && !isAlertD1ActiveInBrowser()) {
+    void import("./userUiPrefs").then(({ seedMatchBannerShown }) => {
+      if (userId === uid) seedMatchBannerShown(uid, { ["pair:" + key]: Date.now() });
+    });
+  }
   if (!partner && ownMutualKeys.has(matchPairKey(customerId, propertyId))) {
     markMatchSeenOne(customerId, propertyId, side, false);
     markMatchSeenOne(
@@ -1081,13 +1221,20 @@ function markMatchSeenOne(
     }
   }
   // 같은 태그가 양쪽(고객·매물 방향)에 미확인으로 남아 있으면 아직 확인 완료가 아니다
+  let fullySeen: "match" | "newMatch" | null = null;
   if (partner) {
-    if (!state.unseenNewMatchCustomer.includes(key) && !state.unseenNewMatchProperty.includes(key)) noteSeen(`newMatch:${key}`);
+    if (!state.unseenNewMatchCustomer.includes(key) && !state.unseenNewMatchProperty.includes(key)) {
+      noteSeen(`newMatch:${key}`);
+      fullySeen = "newMatch";
+    }
   } else if (!state.unseenMatchCustomer.includes(key) && !state.unseenMatchProperty.includes(key)) {
     noteSeen(`match:${key}`);
+    fullySeen = "match";
   }
   persist();
   notify();
+  // 이 기기의 직접 확인이 쌍을 완전히 확인 상태로 만든 때만 서버 확인을 요청한다(D1 이 꺼져 있으면 핸들러 없음)
+  if (fullySeen) emitInternalSeen(fullySeen, key);
 }
 
 export function isShareUnseen(tab: AlertTab, id: string): boolean {

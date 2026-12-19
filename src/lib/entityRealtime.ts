@@ -27,9 +27,15 @@ export type EntityRealtimeExtension = {
   onSubscribed?(userId: string): void;
 };
 const extensions = new Set<EntityRealtimeExtension>();
+/** 현재 채널에 실제로 붙은 계정·확장 — 구독이 시작된 뒤 늦게 등록된 확장을 감지하는 데 쓴다(2-D1) */
+let attachedUser: string | null = null;
+let attachedExtensions: ReadonlySet<EntityRealtimeExtension> = new Set();
 
 export function registerEntityRealtimeExtension(ext: EntityRealtimeExtension): () => void {
   extensions.add(ext);
+  // 구독이 이미 시작된 뒤 등록되면 이 확장은 채널에 붙지 못했다 — 같은 계정의 구독을 한 번 다시 시작해 붙인다.
+  // (등록이 먼저면 시작 때 함께 붙으므로 재시작은 없다. 재시작 뒤에는 attachedExtensions 에 포함돼 반복되지 않는다.)
+  if (attachedUser && !attachedExtensions.has(ext)) void startEntityRealtime(attachedUser);
   return () => { extensions.delete(ext); };
 }
 
@@ -87,6 +93,7 @@ function onProfileUiPrefsChange(
 export async function stopEntityRealtime(opts?: { resetUser?: boolean }): Promise<void> {
   generation += 1;
   if (opts?.resetUser) subscribedUser = null;
+  attachedUser = null;
   const channel = active;
   active = null;
   await dropChannel(channel);
@@ -97,6 +104,7 @@ export async function startEntityRealtime(userId: string): Promise<void> {
   const mine = ++generation;
   const prev = active;
   active = null;
+  attachedUser = null;
   await dropChannel(prev);
 
   if (!(await ensureRealtimeAuth())) return;
@@ -167,7 +175,9 @@ export async function startEntityRealtime(userId: string): Promise<void> {
     }
   }
 
-  for (const ext of extensions) {
+  attachedExtensions = new Set(extensions);
+  attachedUser = userId;
+  for (const ext of attachedExtensions) {
     try { ext.attach(channel, userId); } catch { /* 확장 오류가 기존 구독을 막지 않는다 */ }
   }
 

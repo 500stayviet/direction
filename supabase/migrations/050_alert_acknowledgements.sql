@@ -119,6 +119,58 @@ $$;
 revoke all on function public.ack_alert(uuid, text, uuid, bigint) from public, anon, authenticated;
 grant execute on function public.ack_alert(uuid, text, uuid, bigint) to service_role;
 
+-- 2-D1: 내부 매칭 확인(match / newMatch) — 쌍 단위(고객·매물 UUID).
+-- * 사건 키는 'pair:고객UUID::매물UUID'(소문자). 종류(match/newMatch)별로 한 행, 방향·발생 시각과 무관.
+-- * 이 함수는 키 형식·종류만 검사하고 수신자별 순번을 직렬화해 부여한다(멱등). "지금 허용되는 매칭인가"
+--   (소속·팀 공유·숨김·삭제)는 호출하는 서버 라우트가 service_role 로 먼저 검증한다 — 함수는 service_role 전용이다.
+-- * 실서비스 종류 중 이 단계에서 받는 것은 match / newMatch 뿐이다(external·share·chat 은 항상 거절).
+create or replace function public.ack_alert_pair(
+  p_user uuid,
+  p_kind text,
+  p_customer uuid,
+  p_property uuid
+)
+returns table (seq bigint, created boolean, acked_at timestamptz)
+language plpgsql
+security invoker
+set search_path = pg_catalog, public
+as $$
+declare
+  v_key text;
+  v_seq bigint;
+  v_row public.alert_acknowledgements%rowtype;
+begin
+  if p_user is null or p_kind is null or p_customer is null or p_property is null then
+    raise exception 'invalid input' using errcode = 'PA001';
+  end if;
+  if p_kind not in ('match', 'newMatch') then
+    raise exception 'kind not enabled' using errcode = 'PA002';
+  end if;
+
+  v_key := 'pair:' || lower(p_customer::text) || '::' || lower(p_property::text);
+
+  -- 수신자별 직렬화(없으면 만든다). 이 잠금은 트랜잭션 끝까지 유지된다.
+  insert into public.alert_ack_cursors (user_id) values (p_user) on conflict (user_id) do nothing;
+  perform 1 from public.alert_ack_cursors c where c.user_id = p_user for update;
+
+  select * into v_row from public.alert_acknowledgements a
+   where a.user_id = p_user and a.kind = p_kind and a.event_key = v_key;
+  if found then
+    return query select v_row.seq, false, v_row.acked_at;
+    return;
+  end if;
+
+  update public.alert_ack_cursors c set last_seq = c.last_seq + 1 where c.user_id = p_user returning c.last_seq into v_seq;
+  insert into public.alert_acknowledgements (user_id, kind, event_key, seq)
+    values (p_user, p_kind, v_key, v_seq)
+    returning * into v_row;
+  return query select v_row.seq, true, v_row.acked_at;
+end;
+$$;
+
+revoke all on function public.ack_alert_pair(uuid, text, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.ack_alert_pair(uuid, text, uuid, uuid) to service_role;
+
 -- Realtime: 본인 행 변경 신호(필터 user_id) — RLS 로 타인 행은 전달되지 않는다.
 do $$
 begin

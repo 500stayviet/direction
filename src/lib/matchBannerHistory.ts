@@ -20,6 +20,22 @@ export function internalBannerKey(pairKey: string): string | null {
   return parsed ? `pair:${parsed.customerId}::${parsed.propertyId}` : null;
 }
 
+/** 내부 배너 키(pair:고객::매물) → 쌍 키(고객::매물). 내부 키가 아니면 null (2-D1) */
+export function pairKeyOfBannerKey(bannerKey: string | null | undefined): string | null {
+  if (!bannerKey || !bannerKey.startsWith("pair:")) return null;
+  const pair = bannerKey.slice(5);
+  return parseMatchPairKey(pair) ? pair : null;
+}
+
+/**
+ * 기기 표시 이력(deviceBannerHistory) 사건 키 — 고객·매물 쌍 하나가 한 건이다(2-D1).
+ * 종류(match/newMatch)·방향·시각과 무관하게 `pair:고객UUID::매물UUID` 그대로 쓴다(같은 프로필의 두 탭이 서로 다른 종류로
+ * 같은 쌍을 받아도 기기 이력은 1건). 계정(uid) 분리는 deviceBannerHistory 가 한다. 쌍 형식이 아니면 null.
+ */
+export function internalDeviceEventKey(bannerKey: string | null | undefined): string | null {
+  return pairKeyOfBannerKey(bannerKey) ? (bannerKey as string) : null;
+}
+
 /** 외부 협업: externalPairKey(baseKind:baseId:publicId) 기준 */
 export function externalBannerKey(pairKey: string): string | null {
   return pairKey ? `ext:${pairKey}` : null;

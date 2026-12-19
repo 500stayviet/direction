@@ -9,8 +9,84 @@
 
 export type AckKind = "synthetic" | "match" | "newMatch" | "external" | "share" | "chat";
 
-/** 실서비스 종류 활성 목록 — D0 는 비어 있다. 종류별 전환(2-D1 이후)은 별도 승인 후에만 추가한다. */
-export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = [];
+/** 루프백(로컬) 호스트인지 — 대괄호 IPv6 표기도 같이 본다. 정확히 일치할 때만 참(localhost.evil.com 등은 거짓) */
+export function isLoopbackHostname(host: string | null | undefined): boolean {
+  if (!host) return false;
+  const h = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "127.0.0.1" || h === "::1";
+}
+
+function supabaseUrlIsLoopback(url: string | undefined): boolean {
+  try {
+    return isLoopbackHostname(new URL((url ?? "").trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export type AlertD1Env = { NEXT_PUBLIC_ALERT_D1_TEST_ENABLED?: string; NEXT_PUBLIC_SUPABASE_URL?: string };
+
+/** 2-D1 빌드 게이트 — 명시 플래그 "1" + Supabase 호스트가 정확히 로컬 루프백일 때만. 운영 값에서는 항상 거짓 */
+export function isAlertD1BuildEnabled(env: AlertD1Env): boolean {
+  return env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED === "1" && supabaseUrlIsLoopback(env.NEXT_PUBLIC_SUPABASE_URL);
+}
+
+/** 클라이언트 게이트 — 빌드 게이트 + 실제 접속 호스트도 로컬 */
+export function isAlertD1ClientEnabled(env: AlertD1Env, hostname: string | null | undefined): boolean {
+  return isAlertD1BuildEnabled(env) && isLoopbackHostname(hostname);
+}
+
+/** 서버 게이트 — 같은 플래그·로컬 Supabase + 요청 hostname(URL 과 Host 헤더) 이 모두 로컬. 호스트를 알 수 없으면 거짓 */
+export function isAlertD1ServerEnabled(env: AlertD1Env, requestHostnames: ReadonlyArray<string | null | undefined>): boolean {
+  if (!isAlertD1BuildEnabled(env)) return false;
+  return requestHostnames.length > 0 && requestHostnames.every((h) => isLoopbackHostname(h));
+}
+
+/** NEXT_PUBLIC_* 는 빌드 때 문자열로 치환된다 — 리터럴 접근을 그대로 두고, process 가 없는 번들(esbuild 하네스)에서는 꺼진 것으로 본다 */
+function readBuildEnv(): AlertD1Env {
+  try {
+    return {
+      NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: process.env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED,
+      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export const ALERT_D1_BUILD_ENABLED: boolean = isAlertD1BuildEnabled(readBuildEnv());
+
+/** 이 브라우저에서 내부 매칭 D1 이 실제로 켜졌는지 — 빌드 게이트 + 현재 접속 호스트가 로컬 */
+export function isAlertD1ActiveInBrowser(): boolean {
+  if (!ALERT_D1_BUILD_ENABLED || typeof window === "undefined") return false;
+  try {
+    return isLoopbackHostname(window.location.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** 서버 라우트용 — 현재 프로세스 env + 요청 호스트로 D1 허용 여부 */
+export function isAlertD1ServerRequestAllowed(request: Request): boolean {
+  const hostnames: string[] = [];
+  try {
+    hostnames.push(new URL(request.url).hostname);
+  } catch {
+    return false;
+  }
+  const hostHeader = request.headers.get("host");
+  if (hostHeader) {
+    try {
+      hostnames.push(new URL(`http://${hostHeader}`).hostname);
+    } catch {
+      return false;
+    }
+  }
+  return isAlertD1ServerEnabled(readBuildEnv(), hostnames);
+}
+
+/** 실서비스 종류 활성 목록 — 기본(운영 포함)은 비어 있다. D1 게이트가 모두 맞는 빌드에서만 내부 매칭 두 종류를 켠다. */
+export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch"] : [];
 
 export const ACK_BODY_MAX_BYTES = 4 * 1024;
 export const ACK_MAX_ITEMS = 20;
@@ -192,7 +268,42 @@ export function ackStateOverflow(state: AckState): boolean {
   return Object.keys(state.keys).length > ACK_STATE_MAX_KEYS;
 }
 
-export type OutboxItem = { key: string; kind: "synthetic"; eventId: string; generation: number; queuedAt: number };
+/** 내부 매칭(match/newMatch)의 정규화 사건 키 — 고객·매물 UUID 쌍. 종류·방향·발생 시각과 무관하게 같은 쌍은 같은 키(서버 050 과 같은 형식) */
+export function pairEventKey(customerId: string, propertyId: string): string {
+  return `pair:${customerId.toLowerCase()}::${propertyId.toLowerCase()}`;
+}
+
+export type InternalAckKind = "match" | "newMatch";
+
+/** 직접 확인 입력 — 합성(D0)과 내부 매칭(D1) */
+export type AckInput =
+  | { kind: "synthetic"; eventId: string; generation: number }
+  | { kind: InternalAckKind; customerId: string; propertyId: string };
+
+export type OutboxItem =
+  | { key: string; kind: "synthetic"; eventId: string; generation: number; queuedAt: number }
+  | { key: string; kind: InternalAckKind; customerId: string; propertyId: string; queuedAt: number };
+
+/** 내부 매칭 전송 대기·응답 식별자 — 같은 쌍이라도 종류(match/newMatch)가 다르면 다른 항목 */
+export function internalOutboxKey(kind: InternalAckKind, customerId: string, propertyId: string): string {
+  return `${kind}|${pairEventKey(customerId, propertyId)}`;
+}
+
+/** 전송 대기 항목의 정규화 사건 키(확인 상태 조회용) — 합성은 key 그대로, 내부 매칭은 쌍 키 */
+export function outboxEventKey(b: OutboxItem): string {
+  return b.kind === "synthetic" ? b.key : pairEventKey(b.customerId, b.propertyId);
+}
+
+/** 서버 요청 항목(본문·연락처 없이 종류와 ID 만) */
+function outboxRequestItem(b: OutboxItem): Record<string, unknown> {
+  return b.kind === "synthetic"
+    ? { kind: b.kind, eventId: b.eventId, generation: b.generation }
+    : { kind: b.kind, customerId: b.customerId, propertyId: b.propertyId };
+}
+
+function storedOutboxBody(b: OutboxItem): Record<string, unknown> {
+  return { ...outboxRequestItem(b), queuedAt: b.queuedAt };
+}
 
 /** 전송 대기 추가 — 같은 사건은 하나만. 상한이면 null(오래된 미전송을 버리지 않고 새 항목을 거절한다). */
 export function enqueueOutbox(list: readonly OutboxItem[], item: OutboxItem, now: number): OutboxItem[] | null {
@@ -218,8 +329,18 @@ export function parseStoredOutboxItem(raw: string | null): OutboxItem | null {
   try {
     const o = JSON.parse(raw) as Record<string, unknown> | null;
     if (!o || typeof o !== "object") return null;
-    if (o.kind !== "synthetic" || !isAckUuid(o.eventId) || !isGeneration(o.generation)) return null;
     if (typeof o.queuedAt !== "number" || !Number.isFinite(o.queuedAt)) return null;
+    if (o.kind === "match" || o.kind === "newMatch") {
+      if (!isAckUuid(o.customerId) || !isAckUuid(o.propertyId)) return null;
+      return {
+        key: internalOutboxKey(o.kind, o.customerId, o.propertyId),
+        kind: o.kind,
+        customerId: o.customerId.toLowerCase(),
+        propertyId: o.propertyId.toLowerCase(),
+        queuedAt: o.queuedAt,
+      };
+    }
+    if (o.kind !== "synthetic" || !isAckUuid(o.eventId) || !isGeneration(o.generation)) return null;
     return {
       key: syntheticEventKey(o.eventId, o.generation),
       kind: "synthetic",
@@ -354,7 +475,7 @@ export function createAckSync(deps: AckSyncDeps) {
   function persistItem(item: OutboxItem) {
     try {
       if (!deps.storage) throw new Error("no storage");
-      deps.storage.setItem(outboxStorageKey(deps.userId, item.key), JSON.stringify({ kind: item.kind, eventId: item.eventId, generation: item.generation, queuedAt: item.queuedAt }));
+      deps.storage.setItem(outboxStorageKey(deps.userId, item.key), JSON.stringify(storedOutboxBody(item)));
       memOnly.delete(item.key);
     } catch {
       memOnly.add(item.key);
@@ -437,7 +558,7 @@ export function createAckSync(deps: AckSyncDeps) {
       const res = await request(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ acks: batch.map((b) => ({ kind: b.kind, eventId: b.eventId, generation: b.generation })) }),
+        body: JSON.stringify({ acks: batch.map(outboxRequestItem) }),
       });
       if (!res) return false;
       const outcome = interpretAckPostResponse(res.status, res.json);
@@ -451,14 +572,14 @@ export function createAckSync(deps: AckSyncDeps) {
           const r = byKey.get(b.key);
           if (!r) { done.delete(b.key); continue; }
           if (r.result === "rejected") rejected.push(b);
-          else if (r.seq !== null) state = applyAckResult(state, b.kind, b.key, r.seq);
+          else if (r.seq !== null) state = applyAckResult(state, b.kind, outboxEventKey(b), r.seq);
         }
         if (done.size === 0) return false;
       }
       dropItems(done); // 형식 거절(drop)도 다시 보내지 않는다
       saveState();
       notify();
-      for (const b of rejected) for (const l of [...rejectListeners]) { try { l(b.kind, b.key); } catch { /* ignore */ } }
+      for (const b of rejected) for (const l of [...rejectListeners]) { try { l(b.kind, outboxEventKey(b)); } catch { /* ignore */ } }
     }
   }
 
@@ -493,7 +614,7 @@ export function createAckSync(deps: AckSyncDeps) {
   }
 
   const isAcked = (kind: AckKind, eventKey: string): boolean =>
-    state.keys[ackStateKey(kind, eventKey)] !== undefined || outbox.some((o) => o.kind === kind && o.key === eventKey);
+    state.keys[ackStateKey(kind, eventKey)] !== undefined || outbox.some((o) => o.kind === kind && outboxEventKey(o) === eventKey);
 
   function resync(): Promise<void> {
     if (!active || !started || !alive()) return Promise.resolve();
@@ -534,13 +655,31 @@ export function createAckSync(deps: AckSyncDeps) {
       rejectListeners.clear();
     },
     /** 이 기기의 직접 확인 — 기기 정리는 즉시, 서버 전송은 대기열로(오프라인이면 복구 후 재전송). 대기열이 가득 차면 거절한다. */
-    acknowledge(item: { kind: "synthetic"; eventId: string; generation: number }): { accepted: boolean; key: string } {
-      const key = syntheticEventKey(item.eventId, item.generation);
+    acknowledge(item: AckInput): { accepted: boolean; key: string } {
+      const internal = item.kind === "match" || item.kind === "newMatch";
+      // key = 정규화 사건 키(확인 상태 조회용). 합성은 syn:…, 내부 매칭은 pair:고객::매물
+      const key = internal
+        ? pairEventKey((item as { customerId: string }).customerId ?? "", (item as { propertyId: string }).propertyId ?? "")
+        : syntheticEventKey((item as { eventId: string }).eventId, (item as { generation: number }).generation);
       if (!active || !started || !alive() || !deps.enabledKinds.includes(item.kind)) return { accepted: false, key };
-      if (!isAckUuid(item.eventId) || !isGeneration(item.generation)) return { accepted: false, key };
+      let entry: OutboxItem;
+      if (item.kind === "synthetic") {
+        if (!isAckUuid(item.eventId) || !isGeneration(item.generation)) return { accepted: false, key };
+        entry = { key, kind: "synthetic", eventId: item.eventId.toLowerCase(), generation: item.generation, queuedAt: now() };
+      } else if (item.kind === "match" || item.kind === "newMatch") {
+        if (!isAckUuid(item.customerId) || !isAckUuid(item.propertyId)) return { accepted: false, key };
+        entry = {
+          key: internalOutboxKey(item.kind, item.customerId, item.propertyId),
+          kind: item.kind,
+          customerId: item.customerId.toLowerCase(),
+          propertyId: item.propertyId.toLowerCase(),
+          queuedAt: now(),
+        };
+      } else {
+        return { accepted: false, key };
+      }
       loadOutbox(); // 먼저 만료된 전송 대기를 정리하고 다른 탭의 대기를 포함한 뒤 중복·상한을 판단한다(만료분으로 조기 true 금지)
       if (isAcked(item.kind, key)) return { accepted: true, key };
-      const entry: OutboxItem = { key, kind: item.kind, eventId: item.eventId.toLowerCase(), generation: item.generation, queuedAt: now() };
       const next = enqueueOutbox(outbox, entry, now());
       if (!next) return { accepted: false, key }; // 가득 참 — 오래된 미전송을 버리지 않는다
       outbox = next;
@@ -548,6 +687,14 @@ export function createAckSync(deps: AckSyncDeps) {
       notify();
       void resync();
       return { accepted: true, key };
+    },
+    /** 이 종류에서 확인된 사건 키 목록 — includePending=false 이면 서버가 확정한 것만 */
+    ackedKeys(kind: AckKind, includePending = true): string[] {
+      const prefix = `${kind}|`;
+      const out = new Set<string>();
+      for (const k of Object.keys(state.keys)) if (k.startsWith(prefix)) out.add(k.slice(prefix.length));
+      if (includePending) for (const o of outbox) if (o.kind === kind) out.add(outboxEventKey(o));
+      return [...out];
     },
     isAcknowledged: isAcked,
     /** 서버가 확정한 확인인지(전송 대기는 제외) */
