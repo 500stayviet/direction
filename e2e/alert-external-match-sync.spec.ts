@@ -15,7 +15,7 @@ test.beforeEach(({ baseURL }) => {
     }), "로컬 D1 게이트와 격리 DB 필요");
 });
 
-async function seed(viewer: string, partner: string) {
+async function seed(viewer: string, partner: string, dong: string) {
   const db = serviceSupabase();
   const base = "cus_" + randomUUID();
   const at = new Date().toISOString();
@@ -31,13 +31,13 @@ async function seed(viewer: string, partner: string) {
   });
   const c = await db.from("customers").insert(row(base, viewer, {
     name: "협업확인", depositTo: 1000, depositSingle: true, monthlyRentTo: 50, monthlyRentSingle: true,
-    preferredGus: ["강동구"], preferredDongs: ["강동구|천호동"],
+    preferredGus: ["강동구"], preferredDongs: [`강동구|${dong}`],
     loanNeeded: "무", insuranceNeeded: "무", elevatorNeeded: "무",
   }));
   if (c.error) throw c.error;
   const ids = [randomUUID(), randomUUID()];
   const p = await db.from("listed_properties").insert(ids.map((id, i) => row(id, partner, {
-    address: "서울 강동구 천호동 423", roomNo: String(101 + i), networkShared: true,
+    address: `서울 강동구 ${dong} 423`, roomNo: String(101 + i), networkShared: true,
     loanAvailable: "무", insuranceType: "무", maintenanceFee: 0, elevator: false,
   })));
   if (p.error) throw p.error;
@@ -93,7 +93,9 @@ for (const action of ["close", "tap", "swipe"] as const) {
         await baseline;
         await page.waitForFunction((k) => !!JSON.parse(localStorage.getItem(k) ?? "{}").deviceBaseline, store);
       }));
-      const { base, ids } = await seed(uid, other);
+      // 병렬 실행 시 다른 시나리오의 공개 매물이 매칭되지 않도록 희망 동을 분리한다.
+      const dong = { close: "천호동", tap: "암사동", swipe: "성내동" }[action];
+      const { base, ids } = await seed(uid, other, dong);
       const seenA = async () => [...await displays(a, base), ...await displays(a2, base)].sort();
       await Promise.all(pages.map((p) => p.evaluate(() => window.dispatchEvent(new Event("focus")))));
       await expect.poll(seenA, { timeout: 30_000 }).toHaveLength(2);
