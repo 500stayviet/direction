@@ -1,162 +1,78 @@
 import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/adminAuth";
-import { formatDepositRent } from "@/lib/format";
 import { withApiErrorLog } from "@/lib/appErrorLog";
+import {
+  adminPropertyPage, mapPropertyRow, matchesQuery, propertySearchParams, type AdminPropertyRow,
+} from "@/lib/adminPropertySearch";
 
-type Payload = Record<string, unknown>;
-
-function mapPropertyRow(row: {
-  id: string;
-  user_id: string;
-  payload: unknown;
-  created_at: string;
-  created_by_name?: string | null;
-  username?: string;
-  shopName?: string;
-}) {
-  const p = (row.payload ?? {}) as Payload;
-  const dealType = String(p.dealType ?? "").trim() || "-";
-  const roomType = String(p.roomType ?? "").trim() || "-";
-  const deposit = Number(p.deposit ?? 0);
-  const monthlyRent =
-    p.monthlyRent == null || p.monthlyRent === ""
-      ? undefined
-      : Number(p.monthlyRent);
-  const money = formatDepositRent(
-    dealType,
-    Number.isFinite(deposit) ? deposit : 0,
-    monthlyRent != null && Number.isFinite(monthlyRent) ? monthlyRent : undefined
-  );
-  const address = String(p.address ?? "").trim();
-
-  return {
-    id: String(row.id),
-    userId: String(row.user_id),
-    roomType,
-    dealType,
-    money,
-    address,
-    createdByName: String(row.created_by_name ?? "").trim(),
-    username: row.username ?? "",
-    shopName: row.shopName ?? "",
-    createdAt: String(row.created_at),
-  };
-}
-
-function matchesQuery(
-  row: ReturnType<typeof mapPropertyRow>,
-  q: string
-): boolean {
-  if (!q) return true;
-  const hay = [
-    row.roomType,
-    row.dealType,
-    row.money,
-    row.address,
-    row.createdByName,
-    row.username,
-    row.shopName,
-  ]
-    .join(" ")
-    .toLowerCase();
-  return hay.includes(q.toLowerCase());
-}
+const fields = "id,user_id,created_at,created_by_name,address:payload->>address,roomType:payload->>roomType,dealType:payload->>dealType,deposit:payload->>deposit,monthlyRent:payload->>monthlyRent";
 
 async function __GET_handler(request: Request) {
   const auth = await requireAdminSession(request);
   if (!auth.ok) {
-    return NextResponse.json(
-      { ok: false, message: auth.message },
-      { status: auth.status }
-    );
+    return NextResponse.json({ ok: false, message: auth.message }, { status: auth.status });
   }
 
-  const url = new URL(request.url);
-  const rawQ = (url.searchParams.get("q") ?? "").trim();
-  const safeQ = rawQ.replace(/[%_,]/g, "").trim();
-  const limit = Math.min(
-    50,
-    Math.max(1, Number(url.searchParams.get("limit") ?? 20) || 20)
-  );
-  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
+  const { admin } = auth;
+  const params = propertySearchParams(new URL(request.url));
+  const { q, limit, offset, query } = params;
+  const profiles = new Map<string, { username: string | null; shop_name: string | null } | null>();
 
-  try {
-    // 검색 시 최근 건을 넉넉히 가져온 뒤 payload·등록자 기준 필터
-    const fetchLimit = safeQ ? Math.min(500, Math.max(limit + offset, 200)) : limit;
-    const fetchOffset = safeQ ? 0 : offset;
+  async function enrich(rows: AdminPropertyRow[]) {
+    // 한 요청 안에서만 등록자 정보를 재사용한다. 프로필이 없는 매물도 남긴다.
+    const ids = [...new Set(rows.map(row => row.user_id))].filter(id => !profiles.has(id));
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = ids.slice(i, i + 100);
+      const res = await admin.from("profiles").select("id,username,shop_name").in("id", batch);
+      if (res.error) throw res.error;
+      for (const id of batch) profiles.set(id, null);
+      for (const profile of res.data) profiles.set(profile.id, profile);
+    }
+    return rows.map(row => mapPropertyRow(row, profiles.get(row.user_id) ?? undefined));
+  }
 
-    const { data, error, count } = await auth.admin
-      .from("listed_properties")
-      .select(
-        "id, user_id, payload, created_at, created_by_name",
-        { count: "exact" }
-      )
+  function batch(start: number, size: number, needCount: boolean) {
+    return admin.from("listed_properties")
+      .select(query ? fields : "id,user_id", needCount ? { count: "exact" } : {})
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
-      .range(fetchOffset, fetchOffset + fetchLimit - 1);
+      .order("id", { ascending: false })
+      .order("user_id", { ascending: false })
+      .range(start, start + size - 1);
+  }
 
-    if (error) {
-      return NextResponse.json(
-        { ok: false, message: error.message },
-        { status: 500 }
-      );
+  try {
+    if (query) {
+      const result = await adminPropertyPage(params, async (start, size, needCount) => {
+        const { data, error, count } = await batch(start, size, needCount).returns<AdminPropertyRow[]>();
+        if (error) throw error;
+        return { rows: await enrich(data), count };
+      }, row => matchesQuery(row, query));
+      return NextResponse.json({ ok: true, q, limit, offset, ...result });
     }
 
-    const rows = data ?? [];
-    const userIds = [...new Set(rows.map((r) => String(r.user_id)))];
-    const profileMap = new Map<
-      string,
-      { username: string; shopName: string }
-    >();
-    if (userIds.length > 0) {
-      const { data: profiles } = await auth.admin
-        .from("profiles")
-        .select("id, username, shop_name")
-        .in("id", userIds);
-      for (const p of profiles ?? []) {
-        profileMap.set(String(p.id), {
-          username: String(p.username ?? ""),
-          shopName: String(p.shop_name ?? ""),
-        });
+    // DB 기본키는 (user_id, id)다. 빈 검색도 같은 id를 한 번만 세고 해당 페이지의 상세만 읽는다.
+    const { properties: keys, ...page } = await adminPropertyPage(params, async (start, size, needCount) => {
+      const { data, error, count } = await batch(start, size, needCount)
+        .returns<Pick<AdminPropertyRow, "id" | "user_id">[]>();
+      if (error) throw error;
+      return { rows: data, count };
+    }, () => true);
+    const selected: AdminPropertyRow[] = [];
+    if (keys.length) {
+      const { data, error } = await admin.from("listed_properties").select(fields)
+        .is("deleted_at", null).in("id", keys.map(key => key.id)).returns<AdminPropertyRow[]>();
+      if (error) throw error;
+      for (const key of keys) {
+        const match = data.find(row => row.id === key.id && row.user_id === key.user_id);
+        if (!match) throw new Error("목록 변경");
+        selected.push(match);
       }
     }
-
-    const mapped = rows.map((r) => {
-      const profile = profileMap.get(String(r.user_id));
-      return mapPropertyRow({
-        id: String(r.id),
-        user_id: String(r.user_id),
-        payload: r.payload,
-        created_at: String(r.created_at),
-        created_by_name: r.created_by_name as string | null,
-        username: profile?.username,
-        shopName: profile?.shopName,
-      });
-    });
-
-    const filtered = safeQ
-      ? mapped.filter((row) => matchesQuery(row, safeQ))
-      : mapped;
-    const page = safeQ
-      ? filtered.slice(offset, offset + limit)
-      : filtered;
-    const total = safeQ ? filtered.length : count ?? filtered.length;
-
-    return NextResponse.json({
-      ok: true,
-      q: rawQ,
-      limit,
-      offset,
-      total,
-      hasMore: offset + page.length < total,
-      properties: page,
-    });
-  } catch (e) {
+    return NextResponse.json({ ok: true, q, limit, offset, ...page, properties: await enrich(selected) });
+  } catch {
     return NextResponse.json(
-      {
-        ok: false,
-        message: e instanceof Error ? e.message : "매물 조회 실패",
-      },
+      { ok: false, message: "매물 조회에 실패했습니다. 다시 시도해 주세요." },
       { status: 500 }
     );
   }
