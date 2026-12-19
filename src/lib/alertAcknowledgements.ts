@@ -7,6 +7,8 @@
  * - 본문·연락처·이름은 다루지 않는다. 사건은 종류 + 정규화 키만 갖는다.
  */
 
+import { parseExternalEventKey, type ExternalAckItem } from "@/lib/externalMatchAck";
+
 export type AckKind = "synthetic" | "match" | "newMatch" | "external" | "share" | "chat";
 
 /** 루프백(로컬) 호스트인지 — 대괄호 IPv6 표기도 같이 본다. 정확히 일치할 때만 참(localhost.evil.com 등은 거짓) */
@@ -85,8 +87,8 @@ export function isAlertD1ServerRequestAllowed(request: Request): boolean {
   return isAlertD1ServerEnabled(readBuildEnv(), hostnames);
 }
 
-/** 실서비스 종류 활성 목록 — 기본(운영 포함)은 비어 있다. D1 게이트가 모두 맞는 빌드에서만 내부 매칭 두 종류를 켠다. */
-export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch"] : [];
+/** 내부·협업 매칭 모두 기존 로컬 D1 게이트 안에서만 켠다. */
+export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch", "external"] : [];
 
 export const ACK_BODY_MAX_BYTES = 4 * 1024;
 export const ACK_MAX_ITEMS = 20;
@@ -173,6 +175,7 @@ export function parseAckPage(json: unknown): AckPage | null {
     const rec = r as Record<string, unknown>;
     if (!KINDS.includes(rec.kind as AckKind)) return null;
     if (typeof rec.key !== "string" || rec.key.length < 1 || rec.key.length > 300) return null;
+    if (rec.kind === "external" && !parseExternalEventKey(rec.key)) return null;
     if (typeof rec.seq !== "number" || !Number.isSafeInteger(rec.seq) || rec.seq <= prev) return null;
     if (typeof rec.ackedAt !== "string") return null;
     prev = rec.seq;
@@ -275,12 +278,14 @@ export function pairEventKey(customerId: string, propertyId: string): string {
 
 export type InternalAckKind = "match" | "newMatch";
 
-/** 직접 확인 입력 — 합성(D0)과 내부 매칭(D1) */
+/** 직접 확인 입력 — 합성(D0), 내부 매칭(D1), 협업 매칭(D2) */
 export type AckInput =
+  | ExternalAckItem
   | { kind: "synthetic"; eventId: string; generation: number }
   | { kind: InternalAckKind; customerId: string; propertyId: string };
 
 export type OutboxItem =
+  | (ExternalAckItem & { queuedAt: number })
   | { key: string; kind: "synthetic"; eventId: string; generation: number; queuedAt: number }
   | { key: string; kind: InternalAckKind; customerId: string; propertyId: string; queuedAt: number };
 
@@ -291,11 +296,12 @@ export function internalOutboxKey(kind: InternalAckKind, customerId: string, pro
 
 /** 전송 대기 항목의 정규화 사건 키(확인 상태 조회용) — 합성은 key 그대로, 내부 매칭은 쌍 키 */
 export function outboxEventKey(b: OutboxItem): string {
-  return b.kind === "synthetic" ? b.key : pairEventKey(b.customerId, b.propertyId);
+  return b.kind === "synthetic" || b.kind === "external" ? b.key : pairEventKey(b.customerId, b.propertyId);
 }
 
 /** 서버 요청 항목(본문·연락처 없이 종류와 ID 만) */
 function outboxRequestItem(b: OutboxItem): Record<string, unknown> {
+  if (b.kind === "external") return { kind: b.kind, key: b.key };
   return b.kind === "synthetic"
     ? { kind: b.kind, eventId: b.eventId, generation: b.generation }
     : { kind: b.kind, customerId: b.customerId, propertyId: b.propertyId };
@@ -330,6 +336,11 @@ export function parseStoredOutboxItem(raw: string | null): OutboxItem | null {
     const o = JSON.parse(raw) as Record<string, unknown> | null;
     if (!o || typeof o !== "object") return null;
     if (typeof o.queuedAt !== "number" || !Number.isFinite(o.queuedAt)) return null;
+    if (o.kind === "external") {
+      return typeof o.key === "string" && parseExternalEventKey(o.key)
+        ? { kind: o.kind, key: o.key, queuedAt: o.queuedAt }
+        : null;
+    }
     if (o.kind === "match" || o.kind === "newMatch") {
       if (!isAckUuid(o.customerId) || !isAckUuid(o.propertyId)) return null;
       return {
@@ -554,7 +565,10 @@ export function createAckSync(deps: AckSyncDeps) {
     for (;;) {
       loadOutbox();
       if (outbox.length === 0) return true;
-      const batch = outbox.slice(0, ACK_MAX_ITEMS);
+      // API는 서로 다른 검증 경로를 섞지 않는다. 최장 외부 키도 4 KiB 안에 담는다.
+      const group = (b: OutboxItem) => b.kind === "newMatch" ? "match" : b.kind;
+      const first = group(outbox[0]);
+      const batch = outbox.filter((b) => group(b) === first).slice(0, first === "external" ? 16 : ACK_MAX_ITEMS);
       const res = await request(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -608,7 +622,8 @@ export function createAckSync(deps: AckSyncDeps) {
       if (!alive()) return;
       const pulled = await pull();
       if (!alive()) return;
-      ready = flushed && pulled;
+      // 복귀 신호가 조회 도중 도착하면 직전 응답만으로 입장을 허용하지 않는다.
+      ready = flushed && pulled && !again;
       notify();
     } while (again && alive());
   }
@@ -656,14 +671,15 @@ export function createAckSync(deps: AckSyncDeps) {
     },
     /** 이 기기의 직접 확인 — 기기 정리는 즉시, 서버 전송은 대기열로(오프라인이면 복구 후 재전송). 대기열이 가득 차면 거절한다. */
     acknowledge(item: AckInput): { accepted: boolean; key: string } {
-      const internal = item.kind === "match" || item.kind === "newMatch";
-      // key = 정규화 사건 키(확인 상태 조회용). 합성은 syn:…, 내부 매칭은 pair:고객::매물
-      const key = internal
-        ? pairEventKey((item as { customerId: string }).customerId ?? "", (item as { propertyId: string }).propertyId ?? "")
-        : syntheticEventKey((item as { eventId: string }).eventId, (item as { generation: number }).generation);
+      const key = item.kind === "external" ? item.key
+        : item.kind === "synthetic" ? syntheticEventKey(item.eventId, item.generation)
+        : pairEventKey(item.customerId ?? "", item.propertyId ?? "");
       if (!active || !started || !alive() || !deps.enabledKinds.includes(item.kind)) return { accepted: false, key };
       let entry: OutboxItem;
-      if (item.kind === "synthetic") {
+      if (item.kind === "external") {
+        if (!parseExternalEventKey(key)) return { accepted: false, key };
+        entry = { kind: "external", key, queuedAt: now() };
+      } else if (item.kind === "synthetic") {
         if (!isAckUuid(item.eventId) || !isGeneration(item.generation)) return { accepted: false, key };
         entry = { key, kind: "synthetic", eventId: item.eventId.toLowerCase(), generation: item.generation, queuedAt: now() };
       } else if (item.kind === "match" || item.kind === "newMatch") {

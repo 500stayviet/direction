@@ -12,6 +12,7 @@ begin
 end;
 $$;
 
+drop function if exists public.ack_alert_external(uuid, text);
 drop function if exists public.ack_alert_pair(uuid, text, uuid, uuid);
 drop function if exists public.ack_alert(uuid, text, uuid, bigint);
 drop table if exists public.alert_acknowledgements;

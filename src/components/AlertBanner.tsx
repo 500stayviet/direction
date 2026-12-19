@@ -15,6 +15,8 @@ import {
 import { createPortal } from "react-dom";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useExternalAlertState } from "@/hooks/useExternalMatchAlerts";
+import { canAdmitExternalBanner, externalBannerCandidates, markExternalPairSeenNow } from "@/lib/externalMatchAlerts";
+import { parseExternalEventKey } from "@/lib/externalMatchAck";
 import { useUnreadEvents } from "@/components/InquiryUnreadSync";
 import {
   AUTO_HIDE_MS,
@@ -80,6 +82,7 @@ import {
   confirmInternalMatchCard,
   deviceEventKeyOf,
   getDeviceHistory,
+  isInternalAckReady,
   isInternalPairAcknowledged,
   subscribeDeviceHistory,
 } from "@/lib/matchDeviceSync";
@@ -89,10 +92,10 @@ const CLAIM_RETRY_MS = 5_000;
 const D1_BUSY_RETRY_MS = 500;
 
 /**
- * 2-D1 내부 매칭(match/newMatch) 입장 제어 — 계정 공통 선점(claim) 대신 기기별 예약·확정과 서버 확인을 쓴다.
+ * D1·D2 내부/협업 매칭 입장 제어 — 기기별 예약·확정과 서버 확인을 쓴다.
  * 이 객체가 null 이면(D1 꺼짐: 기본·운영) 기존 선점 경로가 그대로 동작한다.
  */
-type InternalAdmissionControl = {
+type MatchAdmissionControl = {
   isCard: (alert: InAppAlert) => boolean;
   /** drop: 표시하지 않고 거둔다 / wait: 서버와 맞춘 뒤 다시 판단 / proceed: 예약·입장 진행 */
   check: (alert: InAppAlert) => "drop" | "wait" | "proceed";
@@ -330,8 +333,8 @@ function useAlertAdmission(
   onDefer: (id: string) => void,
   /** 오류 뒤 복구 카드의 입장 직전 최종 검사(후보 유효·미표시·같은 인증 세대) */
   canAdmitRecovered: (alert: InAppAlert) => boolean,
-  /** 2-D1 내부 매칭 입장 제어 — null 이면 기존 경로 그대로 */
-  d1: InternalAdmissionControl | null,
+  /** D1·D2 매칭 입장 제어 — null 이면 기존 경로 그대로 */
+  d1: MatchAdmissionControl | null,
   /** D1 서버 확인 동기화 준비 여부 — 바뀌면 대기 중인 입장 판단을 다시 한다 */
   d1Ready: boolean
 ): InAppAlert[] {
@@ -417,7 +420,7 @@ function useAlertAdmission(
       const card = latest.queue.find((a) => a.id === due.id);
       const ctl = callbacksRef.current.d1;
       if (card && ctl?.isCard(card)) {
-        // 2-D1 내부 매칭: 계정 공통 선점 없이 — 확인 동기화 준비 → 이 기기 예약 → 입장 직전 재확인 → (입장 후) 확정
+        // 내부·협업 매칭은 확인 동기화 → 기기 예약 → 입장 직전 재확인 → 입장 후 확정 순서로 처리한다.
         if (!reservedRef.current.has(card.id)) {
           const verdict = ctl.check(card);
           if (verdict === "wait") return; // 서버와 맞추기 전·복귀 중 — 준비되면 effect 가 다시 판단한다(오래된 입장 차단)
@@ -440,7 +443,7 @@ function useAlertAdmission(
               return;
             }
             if (result === "reserved") {
-              if (latestRef.current.queue.some((a) => a.id === target.id)) reservedRef.current.set(target.id, target);
+              if (latestRef.current.eligible && latestRef.current.queue.some((a) => a.id === target.id)) reservedRef.current.set(target.id, target);
               else ctl.release(target);
             } else if (result === "shown") {
               // 이 기기에서 이미 표시함(다른 탭 포함) — 표시 이력·확인은 만들지 않고 거둔다
@@ -513,6 +516,14 @@ function useAlertAdmission(
   return useMemo(() => admittedAlerts(queue, admission), [queue, admission]);
 }
 
+function isDeviceMatchCard(card: InAppAlert): boolean {
+  return card.kind === "external" || isInternalAckCard(card);
+}
+
+function deviceKey(card: InAppAlert) {
+  return card.kind === "external" ? card.bannerKey : deviceEventKeyOf(card.bannerKey);
+}
+
 /** 계정 하나의 알림 큐 — 계정이 바뀌면(key) 통째로 새로 시작해 이전 계정 알림이 섞이지 않는다 */
 function AlertQueueHost({ uid }: { uid: string }) {
   const pathname = usePathname();
@@ -521,7 +532,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const chatEvents = useUnreadEvents();
   const namesSnap = useSyncExternalStore(subscribeCounterpartNames, getCounterpartNamesRaw, getCounterpartNamesRaw);
   const visible = useDocumentVisible();
-  // 2-D1: 내부 매칭 기기 간 확인(격리 환경 전용). 꺼져 있으면 active=false 라 아래 모든 D1 경로가 기존과 같다.
+  // 내부·협업 매칭은 같은 D1 게이트와 확인 동기화를 사용한다.
   const d1 = useDeviceMatchBanners(uid);
   const d1Ref = useRef(d1);
   d1Ref.current = d1;
@@ -549,8 +560,13 @@ function AlertQueueHost({ uid }: { uid: string }) {
     const names = uid && namesSnap.uid === uid ? namesSnap : undefined;
     // 공유 선점 메타(소유자·서버 세대)는 이번 세션 전체 목록 동기화 뒤에만 채워진다 — 현재 계정일 때만 쓴다
     const shareMeta = getTeamAlertsOwner() === uid ? getShareClaimMeta() : undefined;
-    return buildInAppCandidates({ team: teamForUser, external, chatEvents, now: Date.now(), names, shareMeta });
-  }, [team, external, chatEvents, uid, namesSnap]);
+    const alerts = buildInAppCandidates({
+      team: teamForUser, external: d1.active ? externalBannerCandidates(uid, external) : external,
+      chatEvents, now: Date.now(), names, shareMeta,
+    });
+    // 원격 병합으로 since가 앞당겨져도 표시 중인 같은 쌍의 DOM·타이머는 유지한다.
+    return d1.active ? alerts.map((a) => a.kind === "external" && a.bannerKey ? { ...a, id: a.bannerKey } : a) : alerts;
+  }, [team, external, chatEvents, uid, namesSnap, d1.active]);
 
   // 계정별 매칭 표시 기록(서버 동기화) — 같은 쌍은 최초 1회만 상단에 표시한다
   const bannerShown = useSyncExternalStore(
@@ -567,14 +583,12 @@ function AlertQueueHost({ uid }: { uid: string }) {
   );
 
   // 기존 로컬 표시 이력(발생 시각 포함 ID)을 쌍 키로 변환해 재표시를 막는다
-  // (D1 에서는 내부 매칭 쌍 키를 계정 공통 선점 기록으로 이관하지 않는다 — 이 기기의 노출 이력은 로컬에서 직접 승계한다)
+  // D1·D2에서는 이 기기의 노출 이력을 로컬에서 직접 승계한다.
   const d1Active = d1.active;
   const d1Ready = d1.ready;
   useEffect(() => {
-    const legacy = legacyShownBannerKeys(getHistory());
-    const seed = d1Active
-      ? Object.fromEntries(Object.entries(legacy).filter(([key]) => !key.startsWith("pair:")))
-      : legacy;
+    if (d1Active) return;
+    const seed = legacyShownBannerKeys(getHistory());
     if (Object.keys(seed).length > 0) seedMatchBannerShown(uid, seed);
   }, [getHistory, uid, d1Active]);
 
@@ -663,23 +677,28 @@ function AlertQueueHost({ uid }: { uid: string }) {
   queueRef.current = queue;
   const mountEpochRef = useRef(getAuthEpoch());
   const cardsRef = useRef<InAppAlert[]>([]);
-  const d1Control = useMemo<InternalAdmissionControl | null>(() => {
+  const d1Control = useMemo<MatchAdmissionControl | null>(() => {
     if (!d1Active) return null;
-    // 기기 이력 키는 종류·방향·시각과 무관한 pair:고객::매물 한 건(uid 는 deviceBannerHistory 가 분리)
-    const keyOf = (a: InAppAlert) => deviceEventKeyOf(a.bannerKey) ?? `invalid:${a.id}`;
+    // 내부 pair:와 협업 ext:는 독립된 사건이다. uid는 deviceBannerHistory가 분리한다.
+    const keyOf = (a: InAppAlert) => deviceKey(a) ?? `invalid:${a.id}`;
     return {
-      isCard: (a) => isInternalAckCard(a),
-      check: (a) =>
-        decideInternalAdmission({
-          ready: d1Ref.current.ready,
-          acked: isInternalPairAcknowledged(uid, a.kind as InternalAckKind, a.bannerKey!),
+      isCard: isDeviceMatchCard,
+      check: (a) => {
+        // 복귀 신호와 React 렌더 사이에는 동기화 상태가 먼저 바뀔 수 있다. 미준비는 보류한다.
+        const ready = d1Ref.current.ready && isInternalAckReady(uid);
+        return decideInternalAdmission({
+          ready,
+          acked: a.kind === "external"
+            ? ready && !canAdmitExternalBanner(uid, keyOf(a))
+            : isInternalPairAcknowledged(uid, a.kind as InternalAckKind, a.bannerKey!),
           stillCandidate: candidatesRef.current.some((c) => c.id === a.id),
           sameEpoch: getAuthEpoch() === mountEpochRef.current,
           // 이 기기(2-C 이전 포함)에서 실제 표시했던 같은 쌍만 승계한다 — 계정 공통 선점 기록은 노출 이력으로 보지 않는다
           shownOnDevice: hasLocalShownForPair(getHistory(), a.bannerKey!),
           // 같은 탭에서 같은 쌍의 다른 종류 카드가 이미 입장했거나 확정됐다면 두 번째는 거둔다
-          duplicateInTab: cardsRef.current.some((c) => c.id !== a.id && c.bannerKey === a.bannerKey && isInternalAckCard(c)),
-        }),
+          duplicateInTab: cardsRef.current.some((c) => c.id !== a.id && c.bannerKey === a.bannerKey && isDeviceMatchCard(c)),
+        });
+      },
       reserve: (a) => getDeviceHistory().reserve(uid, keyOf(a)),
       release: (a) => { void getDeviceHistory().release(uid, keyOf(a)); },
     };
@@ -695,9 +714,9 @@ function AlertQueueHost({ uid }: { uid: string }) {
     if (!d1Active) return;
     if (!canRecordShown({ hasHead: cards.length > 0, mounted, hiddenPath: hidden, docVisible: visible && document.visibilityState === "visible" })) return;
     for (const card of cards) {
-      if (!isInternalAckCard(card) || confirmedShownRef.current.has(card.id) || confirmingRef.current.has(card.id)) continue;
+      if (!isDeviceMatchCard(card) || confirmedShownRef.current.has(card.id) || confirmingRef.current.has(card.id)) continue;
       confirmingRef.current.add(card.id);
-      const eventKey = deviceEventKeyOf(card.bannerKey);
+      const eventKey = deviceKey(card);
       if (!eventKey) {
         confirmingRef.current.delete(card.id);
         continue;
@@ -748,21 +767,21 @@ function AlertQueueHost({ uid }: { uid: string }) {
         const tracked =
           !!c.bannerKey &&
           (claimTrackRef.current?.events.has(`match|${c.bannerKey}`) === true || awaitingAdmitRef.current.has(c.id));
-        // D1 내부 매칭은 계정 공통 선점 기록(bannerShown)으로 표시 여부를 판단하지 않는다 — 기기 이력과 서버 확인이 대신한다
-        const internalD1 = d1Active && isInternalAckCard(c);
-        if (!internalD1 && c.bannerKey && bannerShown[c.bannerKey] !== undefined && !tracked) shown.add(c.id);
+        // 내부·협업 매칭의 기기별 표시에는 계정 선점 기록을 적용하지 않는다.
+        const perDevice = d1Active && isDeviceMatchCard(c);
+        if (!perDevice && c.bannerKey && bannerShown[c.bannerKey] !== undefined && !tracked) shown.add(c.id);
         // 소유자·세대가 없던 구 이력은 로컬에만 보존 — 같은 건의 새 카드를 첫 화면에서 다시 재생하지 않는다
         if (c.legacyId && hist[c.legacyId] !== undefined) shown.add(c.id);
       }
       // 준비 전에는 이미 입장한 매칭만 유지한다. 남은 매칭은 설정이 도착한 뒤 다시 합류한다.
-      // D1 내부 매칭은 서버 확인 동기화가 준비된 뒤에 합류한다(첫 동기화 전·복귀 중 오래된 카드 차단).
+      // 내부·협업 매칭은 서버 확인 동기화가 준비된 뒤에 합류한다.
       const joinable =
         prefsReady && !d1Active
           ? candidates
           : candidates.filter(
               (c) =>
                 !c.bannerKey ||
-                (d1Active && isInternalAckCard(c) ? d1Ready : prefsReady) ||
+                (d1Active && isDeviceMatchCard(c) ? d1Ready : prefsReady) ||
                 cards.some((card) => card.id === c.id)
             );
       // D1: 닫는 애니메이션 중인 카드는 확인으로 후보가 먼저 사라져도 끝까지 그린다(타이머가 정리한다)
@@ -811,8 +830,8 @@ function AlertQueueHost({ uid }: { uid: string }) {
     const history = getHistory();
     let next = history;
     for (const card of cards) {
-      // D1 내부 매칭은 기기 이력 확정(실제 DOM 입장)을 마친 카드만 로컬 표시 이력에 남긴다 — 가짜 표시 이력 금지
-      if (d1Active && isInternalAckCard(card) && !confirmedShownRef.current.has(card.id)) continue;
+      // 내부·협업 매칭은 실제 DOM 입장 후 확정한 카드만 로컬 표시 이력에 남긴다.
+      if (d1Active && isDeviceMatchCard(card) && !confirmedShownRef.current.has(card.id)) continue;
       next = recordShown(next, card.id, Date.now());
     }
     if (next !== history) {
@@ -840,11 +859,15 @@ function AlertQueueHost({ uid }: { uid: string }) {
     if (pendingTimers.current.has(id) || !queueRef.current.some((a) => a.id === id)) return;
     // 수동(tap·X·스와이프)/자동(timeout) 구분을 구독자에게만 알린다 — D0 에는 구독자가 없어 동작 변화 없음
     if (reason) emitAlertEnd(id, reason);
-    // D1 내부 매칭: 탭·X·완료된 스와이프만 직접 확인이다(timeout·가시성·경로 변경은 확인이 아니다).
+    // 내부·협업 매칭에서 탭·X·완료된 스와이프만 직접 확인이다.
     // 이 쌍만 이 기기에서 먼저 정리하고 서버 확인을 요청한다. 닫는 애니메이션은 compute 의 exiting 보호로 끝까지 그린다.
     if (reason && reason !== "timeout" && d1Ref.current.active) {
       const target = queueRef.current.find((a) => a.id === id);
       if (target && isInternalAckCard(target)) confirmInternalMatchCard(target);
+      if (target?.kind === "external" && getAuthEpoch() === mountEpochRef.current) {
+        const pair = parseExternalEventKey(target.bannerKey);
+        if (pair) markExternalPairSeenNow(uid, pair.baseKind, pair.baseId, pair.publicId);
+      }
     }
     // 실제 보이는 카드의 탭/닫기와 표시 effect가 겹쳐도 중복 표시하지 않는다.
     const history = getHistory();

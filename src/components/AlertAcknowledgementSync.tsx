@@ -11,6 +11,7 @@ import {
   type AckSync,
 } from "@/lib/alertAcknowledgements";
 import { attachInternalAckSync } from "@/lib/matchDeviceSync";
+import { attachExternalAckSync, invalidateExternalSnapshot } from "@/lib/externalMatchAlerts";
 
 let current: { uid: string; sync: AckSync } | null = null;
 
@@ -31,15 +32,15 @@ export function getActiveAckSync(uid: string): AckSync | null {
 /**
  * 계정 수명에 맞춘 알림 확인 동기화 — 2-D0.
  * 실서비스 종류가 모두 꺼져 있으면(ALERT_ACK_ENABLED_KINDS 가 비어 있음) 이 컴포넌트는 구독·요청·저장을 전혀 하지 않는다.
- * 2-D1: 빌드 게이트(플래그 + 로컬 Supabase)와 실제 접속 호스트가 모두 로컬일 때만 내부 매칭(match/newMatch)을 켠다.
+ * D1/D2: 빌드 게이트(플래그 + 로컬 Supabase)와 실제 접속 호스트가 모두 로컬일 때만 내부·협업 매칭을 켠다.
  * 켜진 경우 기존 entity-live 채널(entityRealtime)에 본인 행 INSERT 신호만 덧붙이고, 신호는 "다시 조회" 용도로만 쓴다.
  */
 export function AlertAcknowledgementSync() {
   const uid = useAuthUserId();
+  const epoch = getAuthEpoch();
   useEffect(() => {
     if (ALERT_ACK_ENABLED_KINDS.length === 0 || !uid || !isAlertD1ActiveInBrowser()) return;
     // 계정 세대가 바뀌면(로그아웃·전환) uid 가 달라져 이 effect 가 정리되고, isCurrent 가 진행 중 응답을 버린다.
-    const epoch = getAuthEpoch();
     const isCurrent = () => getAuthEpoch() === epoch && peekCurrentUser()?.id === uid;
     let resyncRef: (() => void) | null = null;
     const unregister = registerEntityRealtimeExtension({
@@ -66,15 +67,20 @@ export function AlertAcknowledgementSync() {
         return () => { resyncRef = null; };
       },
       onResume: (cb) => {
-        const onVisible = () => { if (document.visibilityState === "visible") cb(); };
+        const resume = () => {
+          if (!isCurrent()) return;
+          invalidateExternalSnapshot(uid);
+          cb();
+        };
+        const onVisible = () => { if (document.visibilityState === "visible") resume(); };
         document.addEventListener("visibilitychange", onVisible);
         // bfcache 복원(pageshow)은 visibilitychange 없이 돌아올 수 있다
-        const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) cb(); };
-        window.addEventListener("online", cb);
+        const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) resume(); };
+        window.addEventListener("online", resume);
         window.addEventListener("pageshow", onPageShow);
         return () => {
           document.removeEventListener("visibilitychange", onVisible);
-          window.removeEventListener("online", cb);
+          window.removeEventListener("online", resume);
           window.removeEventListener("pageshow", onPageShow);
         };
       },
@@ -82,13 +88,15 @@ export function AlertAcknowledgementSync() {
     current = { uid, sync };
     // 확인 결과를 미읽음·상세 신규 표시에 반영하고, 이 기기의 직접 확인을 서버 확인 요청으로 연결한다
     const detach = attachInternalAckSync(uid, sync, { isCurrent });
+    const detachExternal = attachExternalAckSync(uid, sync, isCurrent);
     void sync.start();
     return () => {
+      detachExternal();
       detach();
       unregister();
       sync.stop();
       if (current?.sync === sync) current = null;
     };
-  }, [uid]);
+  }, [uid, epoch]);
   return null;
 }

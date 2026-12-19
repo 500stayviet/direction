@@ -4,6 +4,7 @@ import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { readBodyLimited } from "@/lib/readBodyLimited";
 import {
   ACK_BODY_MAX_BYTES,
+  ACK_MAX_ITEMS,
   ACK_PAGE_LIMIT,
   isAlertD0TestEnabled,
   isAlertD1ServerRequestAllowed,
@@ -13,16 +14,18 @@ import {
 } from "@/lib/alertAcknowledgements";
 import { classifyAckRequest, parseInternalAckRequest } from "@/lib/internalMatchAck";
 import { ackInternalItems } from "@/lib/serverInternalMatchAck";
+import { parseExternalAckRequest } from "@/lib/externalMatchAck";
+import { ackExternalItems } from "@/lib/serverExternalMatchAck";
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
 /**
- * 알림 확인 기록 — 격리 환경 전용(2-D0 합성 사건 + 2-D1 내부 매칭).
+ * 알림 확인 기록 — 격리 환경 전용(합성 사건·내부 매칭·협업 매칭).
  * - 두 게이트 중 어느 것도 열려 있지 않으면 존재하지 않는 것처럼 404 를 돌려준다(운영 기본).
  *   · D0: ALERT_D0_TEST_ENABLED=1 + localhost Supabase(합성 사건만)
- *   · D1: NEXT_PUBLIC_ALERT_D1_TEST_ENABLED=1 + localhost Supabase + 요청 hostname 이 로컬(내부 매칭 match/newMatch 만)
+ *   · D1/D2: NEXT_PUBLIC_ALERT_D1_TEST_ENABLED=1 + localhost Supabase + 요청 hostname 이 로컬
  * - 받는 사람은 항상 bearer 토큰의 사용자다. 본문에 사용자 지정 키가 있으면 거절한다.
- * - 쓰기는 DB 함수(050 ack_alert / ack_alert_pair)만 한다. 내부 매칭은 서버가 현재 실제 허용 매칭(소속·공유·숨김·삭제)을 검증한 뒤에만.
+ * - 쓰기는 050 DB 함수만 한다. 매칭은 서버가 현재 허용되는 쌍인지 먼저 검증한다.
  * - 본문·연락처·이름을 받지도 돌려주지도 않는다.
  */
 function disabled() {
@@ -59,12 +62,18 @@ async function __POST_handler(request: Request) {
   const mode = classifyAckRequest(raw);
   if (mode === "invalid") return badRequest();
 
-  if (mode === "internal") {
-    // 내부 매칭은 D1 게이트가 열린 로컬 환경에서만. D0 게이트만 열려 있으면 기존처럼 실서비스 종류는 형식 오류(400)로 거절한다.
+  if (mode === "internal" || mode === "external") {
     if (!d1Open) return d0GateOpen() ? badRequest() : disabled();
-    const parsedInternal = parseInternalAckRequest(raw);
-    if (!parsedInternal.ok) return badRequest();
-    const outcome = await ackInternalItems(auth.admin, auth.user.id, parsedInternal.items);
+    let outcome;
+    if (mode === "external") {
+      const items = parseExternalAckRequest(raw, ACK_MAX_ITEMS);
+      if (!items) return badRequest();
+      outcome = await ackExternalItems(auth.admin, auth.user.id, items);
+    } else {
+      const parsedInternal = parseInternalAckRequest(raw);
+      if (!parsedInternal.ok) return badRequest();
+      outcome = await ackInternalItems(auth.admin, auth.user.id, parsedInternal.items);
+    }
     if (!outcome.ok) {
       if (outcome.status === 400) return badRequest();
       // 풀·숨김 조회 실패·050 미적용 — 읽음으로 확정하지 않는다. 같은 요청은 멱등이라 클라이언트가 다시 보내도 된다.

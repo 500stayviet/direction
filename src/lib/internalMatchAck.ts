@@ -36,21 +36,20 @@ function hasOnlyKeys(o: Record<string, unknown>, keys: readonly string[]): boole
   return Object.keys(o).every((k) => keys.includes(k));
 }
 
-/** 요청이 합성(D0)인지 내부 매칭(D1)인지 — 섞여 있거나 알 수 없는 종류는 invalid */
-export function classifyAckRequest(raw: unknown): "synthetic" | "internal" | "invalid" {
+/** 합성·내부·협업은 각각 독립 검증한다. 종류를 섞은 요청은 거절한다. */
+export function classifyAckRequest(raw: unknown): "synthetic" | "internal" | "external" | "invalid" {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "invalid";
   const acks = (raw as { acks?: unknown }).acks;
   if (!Array.isArray(acks) || acks.length === 0) return "invalid";
-  let synthetic = 0;
-  let internal = 0;
+  let mode: "synthetic" | "internal" | "external" | undefined;
   for (const a of acks) {
     const kind = a && typeof a === "object" ? (a as { kind?: unknown }).kind : undefined;
-    if (kind === "synthetic") synthetic += 1;
-    else if (isInternalAckKind(kind)) internal += 1;
-    else return "invalid";
+    const group = isInternalAckKind(kind) ? "internal" : kind === "external" || kind === "synthetic" ? kind : null;
+    if (!group) return "invalid";
+    if (mode && mode !== group) return "invalid";
+    mode = group;
   }
-  if (synthetic > 0 && internal > 0) return "invalid";
-  return synthetic > 0 ? "synthetic" : "internal";
+  return mode ?? "invalid";
 }
 
 /** 요청 본문 검증 — 알 수 없는 키(다른 사용자 지정 등)는 거절하고 같은 사건의 중복은 하나로 합친다 */

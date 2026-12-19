@@ -171,6 +171,39 @@ $$;
 revoke all on function public.ack_alert_pair(uuid, text, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.ack_alert_pair(uuid, text, uuid, uuid) to service_role;
 
+-- 2-D2: 서버가 수신자 본인의 현재 협업 알림 쌍을 검증한 뒤에만 호출한다.
+-- 기준 ID는 text, 상대 공개 ID는 대소문자를 구별한다. 다른 종류와 같은 순번 잠금을 사용한다.
+create or replace function public.ack_alert_external(p_user uuid, p_key text)
+returns table (seq bigint, created boolean)
+language plpgsql
+security invoker
+set search_path = pg_catalog, public
+as $$
+declare
+  v_seq bigint;
+begin
+  if p_user is null or p_key is null or p_key !~
+    '^ext:(customer:[A-Za-z0-9_-]{1,128}:nm_p_|property:[A-Za-z0-9_-]{1,128}:nm_c_)[A-Za-z0-9_-]{32}$' then
+    raise exception 'invalid input' using errcode = 'PA001';
+  end if;
+  insert into public.alert_ack_cursors (user_id) values (p_user) on conflict (user_id) do nothing;
+  perform 1 from public.alert_ack_cursors c where c.user_id = p_user for update;
+  select a.seq into v_seq from public.alert_acknowledgements a
+   where a.user_id = p_user and a.kind = 'external' and a.event_key = p_key;
+  if found then
+    return query select v_seq, false;
+    return;
+  end if;
+  update public.alert_ack_cursors c set last_seq = c.last_seq + 1 where c.user_id = p_user returning c.last_seq into v_seq;
+  insert into public.alert_acknowledgements (user_id, kind, event_key, seq)
+    values (p_user, 'external', p_key, v_seq);
+  return query select v_seq, true;
+end;
+$$;
+
+revoke all on function public.ack_alert_external(uuid, text) from public, anon, authenticated;
+grant execute on function public.ack_alert_external(uuid, text) to service_role;
+
 -- Realtime: 본인 행 변경 신호(필터 user_id) — RLS 로 타인 행은 전달되지 않는다.
 do $$
 begin

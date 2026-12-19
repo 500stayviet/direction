@@ -5,8 +5,12 @@
  * - 이후에는 한 번도 본 적 없는 쌍만 미확인 알림이 된다. 본 적 있는 쌍(known)은 누적해 두어
  *   제외 해제·실행 취소·재로그인·재동기화에서 다시 알림이 되지 않는다.
  * - 서버 오류·미로드는 반영하지 않는다(호출 측이 성공 스냅샷만 넘긴다).
- * 푸시(OS 알림)·DB 와 연결하지 않는다. 상태는 계정별 localStorage 에만 둔다.
+ * ui_prefs에는 계정 공통 상태만 보낸다. D2의 최초 기기 기준과 미전송 확인은 별도로 관리한다.
  */
+import type { AckSync } from "@/lib/alertAcknowledgements";
+import { parseExternalEventKey } from "@/lib/externalMatchAck";
+import { externalBannerKey } from "@/lib/matchBannerHistory";
+
 export type ExternalBaseKind = "customer" | "property";
 
 export type ExternalAlertPair = { baseKind: ExternalBaseKind; baseId: string; publicId: string };
@@ -339,6 +343,108 @@ let candidateIndex = new Map<string, string[]>();
 let onLocalChange: (() => void) | null = null;
 let onServerNeeded: ((uid: string) => void) | null = null;
 
+// D2 전용. 원격 known은 이 기기가 실제로 관찰한 기준이 아니다.
+type DeviceBaseline = { known: string[]; initial: string[] };
+let baseline: DeviceBaseline | null = null;
+let device: {
+  uid: string;
+  sync: AckSync;
+  pendingKeys: string[];
+  hydrated: boolean;
+  confirmed: Set<string>;
+  isCurrent: () => boolean;
+} | null = null;
+let refreshRequest: { uid: string; refresh: () => void } | null = null;
+
+export function onExternalRefreshNeeded(uid: string, refresh: () => void) {
+  const entry = { uid, refresh };
+  refreshRequest = entry;
+  return () => { if (refreshRequest === entry) refreshRequest = null; };
+}
+
+/** 새 설치의 첫 조회에 이미 있던 쌍은 배지만 복원한다. 기존 설치의 미표시 대기는 유지한다. */
+export function externalBannerCandidates(uid: string, snapshot: ExternalAlertState): ExternalAlertState {
+  if (device?.uid !== uid || !baseline?.initial.length) return snapshot;
+  const initial = new Set(baseline.initial);
+  return { ...snapshot, unseen: snapshot.unseen.filter((u) => !initial.has(u.key)) };
+}
+
+export function canAdmitExternalBanner(uid: string, eventKey: string): boolean {
+  return device?.uid === uid && !!parseExternalEventKey(eventKey) && device.isCurrent() && device.sync.canAdmit("external", eventKey)
+    && validatedFor === uid && !baseline?.initial.includes(eventKey.slice(4))
+    && view.unseen.some((u) => externalBannerKey(u.key) === eventKey);
+}
+
+/** 복귀 때 현재 후보를 다시 조회할 때까지 이전 응답으로 입장시키지 않는다. */
+export function invalidateExternalSnapshot(uid: string) {
+  if (device?.uid !== uid || uid !== currentUser) return;
+  validatedFor = null;
+  lastSnapshot = null;
+  pending = null;
+  candidateIndex.clear();
+  detailObserved.clear();
+  detailVersion += 1;
+  refreshView();
+  listeners.forEach((fn) => fn());
+  if (refreshRequest?.uid === uid) refreshRequest.refresh();
+}
+
+/** 활성 게이트 안에서만 연결한다. 서버 확인은 설정에 병합하고, 전송 대기는 화면에만 반영한다. */
+export function attachExternalAckSync(uid: string, sync: AckSync, isCurrent: () => boolean) {
+  ensureExternalAlertsUser(uid);
+  const session: NonNullable<typeof device> = {
+    uid, sync, pendingKeys: [], hydrated: false, confirmed: new Set(), isCurrent,
+  };
+  device = session;
+  const live = () => device === session && currentUser === uid && isCurrent();
+  const apply = () => {
+    if (!live()) return;
+    const confirmed: string[] = [];
+    const nextPending: string[] = [];
+    for (const eventKey of sync.ackedKeys("external")) {
+      if (!parseExternalEventKey(eventKey)) continue;
+      const target = sync.isServerAcknowledged("external", eventKey) ? confirmed : nextPending;
+      target.push(eventKey.slice(4));
+    }
+    const fresh = confirmed.filter((k) => !session.confirmed.has(k));
+    const firstReady = !session.hydrated && sync.isReady();
+    if (firstReady) session.hydrated = true;
+    const pendingChanged = !sameStrings(nextPending, session.pendingKeys);
+    const push = fresh.some((k) => session.pendingKeys.includes(k));
+    session.pendingKeys = nextPending;
+    session.confirmed = new Set(confirmed);
+    const next = fresh.length ? mergeExternalAlertPrefs(state, {
+      ...emptyExternalState(), known: fresh, read: fresh,
+    }) : state;
+    if (next !== state) set(next, { syncRemote: push });
+    else if (pendingChanged || firstReady) {
+      detailVersion += 1;
+      refreshView();
+      listeners.forEach((fn) => fn());
+    }
+  };
+  const off = sync.onChange(apply);
+  const offRejected = sync.onRejected((kind, key) => {
+    const pair = parseExternalEventKey(key);
+    if (!live() || kind !== "external" || !pair) return;
+    // 거절은 읽음이 아니다. 다른 공개 ID의 표시·타이머는 그대로 두고 해당 후보만 거둔다.
+    dropObserved(pair.baseKind, pair.baseId, [pair.publicId]);
+    const without = (p: ExternalAlertPair) => externalPairKey(p.baseKind, p.baseId, p.publicId) !== key.slice(4);
+    if (pending) pending = { ...pending, pairs: pending.pairs.filter(without) };
+    if (lastSnapshot) applyExternalSnapshot(uid, lastSnapshot.pairs.filter(without), lastSnapshot.isExcluded);
+    if (refreshRequest?.uid === uid) refreshRequest.refresh();
+  });
+  apply();
+  return () => {
+    off();
+    offRejected();
+    if (device !== session) return;
+    device = null;
+    refreshView();
+    listeners.forEach((fn) => fn());
+  };
+}
+
 /** 서버 설정 준비 전에 스냅샷이 도착하면 알린다 — userUiPrefs 가 기존 백오프 재조회에 연결한다. */
 export function setExternalServerNeededHandler(fn: ((uid: string) => void) | null) {
   onServerNeeded = fn;
@@ -398,7 +504,15 @@ function load(uid: string): ExternalAlertState {
     if (typeof window === "undefined" || !window.localStorage) return emptyExternalState();
     const raw = window.localStorage.getItem(storageKey(uid));
     if (!raw) return emptyExternalState();
-    return sanitizeExternalPrefs(JSON.parse(raw));
+    const parsed = JSON.parse(raw);
+    const stored = sanitizeExternalPrefs(parsed);
+    // 구 설치의 기준·미표시 대기는 승계한다. 새 설치의 원격 기준만 저장된 경우는 구별한다.
+    if (parsed?.deviceBaseline) {
+      baseline = { known: strings(parsed.deviceBaseline.known), initial: strings(parsed.deviceBaseline.initial) };
+    } else if (stored.baselineDone && parsed?.deviceBaseline !== null) {
+      baseline = { known: stored.known, initial: [] };
+    }
+    return stored;
   } catch {
     return emptyExternalState();
   }
@@ -407,7 +521,8 @@ function load(uid: string): ExternalAlertState {
 function persist() {
   if (!currentUser) return;
   try {
-    window.localStorage.setItem(storageKey(currentUser), JSON.stringify(state));
+    const saved = device ? { ...state, deviceBaseline: baseline } : state;
+    window.localStorage.setItem(storageKey(currentUser), JSON.stringify(saved));
   } catch {
     /* 저장 불가 환경 — 메모리 상태만 유지 */
   }
@@ -421,7 +536,14 @@ let view: ExternalAlertState = state;
 const EMPTY_VIEW: ExternalAlertState = emptyExternalState();
 
 function refreshView() {
-  view = validatedFor === currentUser && currentUser !== null ? state : state.unseen.length === 0 ? state : { ...state, unseen: [] };
+  view = isExternalAlertsReady(currentUser) ? state : state.unseen.length === 0 ? state : { ...state, unseen: [] };
+  if (device && (device.pendingKeys.length || device.confirmed.size)) {
+    // 오래된 설정이나 read 상한 정리가 확인을 되살리지 않게 한다.
+    const read = new Set([...view.read, ...device.confirmed, ...device.pendingKeys]);
+    if (read.size !== view.read.length) {
+      view = { ...view, read: [...read], unseen: view.unseen.filter((u) => !read.has(u.key)) };
+    }
+  }
 }
 
 /** 내용이 바뀐 경우에만 저장·알림. syncRemote=true 면 계정 설정 저장을 예약한다. */
@@ -441,7 +563,7 @@ function set(next: ExternalAlertState, opts: { syncRemote: boolean }) {
 
 /** 현재 계정의 외부 미확인 목록이 서버 성공 조회로 검증됐는가 — 저장값·기준(baseline)만으로는 준비로 보지 않는다 */
 export function isExternalAlertsReady(uid: string | null | undefined): boolean {
-  return !!uid && uid === currentUser && validatedFor === uid;
+  return !!uid && uid === currentUser && validatedFor === uid && (!device || device.hydrated);
 }
 
 export function subscribeExternalAlerts(listener: Listener): () => void {
@@ -470,6 +592,8 @@ export function ensureExternalAlertsUser(uid: string | null | undefined) {
   const next = uid ?? null;
   if (next === currentUser) return;
   currentUser = next;
+  device = null;
+  baseline = null;
   pending = null;
   lastSnapshot = null;
   validatedFor = null;
@@ -559,7 +683,7 @@ export function applyExternalPrefsFromRemote(merged: ExternalAlertPrefs) {
   const snap = lastSnapshot;
   if (snap && snap.uid === currentUser && serverReadyFor === currentUser) {
     // 병합으로 들어온 미확인 중 사라졌거나 제외된 쌍은 바로 정리한다
-    set(reconcileExternalAlerts(next, snap.pairs, { isExcluded: snap.isExcluded, now: Date.now() }), { syncRemote: true });
+    set(reconcileExternalAlerts(next, snap.pairs, { isExcluded: snap.isExcluded, now: Date.now() }), { syncRemote: !device });
     return;
   }
   set(next, { syncRemote: false });
@@ -629,7 +753,7 @@ export function selectExternalCardUnseenIds(
   baseId: string,
   observed: readonly string[]
 ): string[] {
-  if (!uid || uid !== currentUser || validatedFor !== uid) return [];
+  if (!isExternalAlertsReady(uid)) return [];
   const candidates = candidateIndex.get(`${baseKind}:${baseId}`) ?? [];
   return selectExternalUnseenIds(view, candidates.length ? [...candidates, ...observed] : observed, baseKind, baseId);
 }
@@ -642,6 +766,12 @@ export function applyExternalSnapshot(
   now: number = Date.now()
 ): boolean {
   if (uid !== currentUser) return false;
+  // 설정 병합을 기다리는 동안 재시작해도 첫 성공 이후의 추가분을 잃지 않게 기기 기준만 보존한다.
+  if (device && !baseline) {
+    const initial = pairs.map((p) => externalPairKey(p.baseKind, p.baseId, p.publicId));
+    baseline = { known: initial, initial };
+    persist();
+  }
   if (serverReadyFor !== uid) {
     pending = { uid, pairs, isExcluded }; // 서버 상태 준비 후 최초 기준을 잡는다
     onServerNeeded?.(uid);
@@ -650,9 +780,29 @@ export function applyExternalSnapshot(
   lastSnapshot = { uid, pairs, isExcluded };
   const wasValidated = validatedFor === uid;
   validatedFor = uid;
+  const oldIndex = candidateIndex;
   const indexChanged = replaceCandidateIndex(pairs, isExcluded);
+  if (device && indexChanged) {
+    for (const [key, observed] of detailObserved) {
+      const base = key.slice(0, key.indexOf(":", key.indexOf(":") + 1));
+      const before = new Set(oldIndex.get(base));
+      const after = new Set(candidateIndex.get(base));
+      const ids = observed.ids.filter((id) => !before.has(id) || after.has(id));
+      if (ids.length !== observed.ids.length) detailObserved.set(key, { ...observed, ids });
+    }
+  }
   if (indexChanged) detailVersion += 1;
-  const next = reconcileExternalAlerts(state, pairs, { isExcluded, now });
+  let next: ExternalAlertState;
+  if (device && baseline) {
+    const previousKnown = baseline.known;
+    const local = reconcileExternalAlerts({ ...state, baselineDone: true, known: baseline.known }, pairs, { isExcluded, now });
+    baseline.known = local.known;
+    const known = [...new Set([...state.known, ...local.known])];
+    next = stable(state, { ...local, known: trimOldest(known, new Set(local.known)) });
+    if (next === state && !sameStrings(previousKnown, local.known)) persist();
+  } else {
+    next = reconcileExternalAlerts(state, pairs, { isExcluded, now });
+  }
   if (next === state && indexChanged) listeners.forEach((fn) => fn());
   if (next !== state) {
     set(next, { syncRemote: true }); // 저장·화면 갱신·알림을 한 번에
@@ -671,9 +821,18 @@ export function markExternalPairSeenNow(
   uid: string | null | undefined,
   baseKind: ExternalBaseKind,
   baseId: string,
-  publicId: string
+  publicId: string,
+  manualRange = false
 ) {
   if (!uid || uid !== currentUser) return;
+  const key = externalPairKey(baseKind, baseId, publicId);
+  // 수동 금액 범위에만 있는 상세 항목은 자동 알림이 아니므로 기존 설정 경로로만 확인한다.
+  if (device && (!manualRange || candidateIndex.get(`${baseKind}:${baseId}`)?.includes(publicId))) {
+    const eventKey = externalBannerKey(key);
+    if (!device.isCurrent() || !eventKey || !parseExternalEventKey(eventKey) || view.read.includes(key)) return;
+    device.sync.acknowledge({ kind: "external", key: eventKey });
+    return;
+  }
   dropObserved(baseKind, baseId, [publicId]);
   set(markExternalPairSeen(state, baseKind, baseId, publicId), { syncRemote: true });
 }
