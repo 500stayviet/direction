@@ -1,0 +1,91 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}body{font-family:"Malgun Gothic",system-ui,sans-serif;background:#dfe5ee;padding:20px;color:#0f172a;width:1500px}
+.wrap{display:flex;gap:22px;align-items:flex-start;margin-bottom:26px}
+.cap{font-size:13px;font-weight:800;margin:0 0 8px;color:#1D62C9}
+.ph{width:360px;background:#fff;border-radius:22px;border:1px solid #c5cfdc;overflow:hidden}.ph.s{width:320px}
+.bar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 6px;font-weight:800;font-size:16px}.bar i{font-style:normal;color:#94a3b8;font-weight:400}
+.body{padding:2px 14px 10px}.sec{margin-bottom:7px}
+.lb{font-size:12px;font-weight:600;color:#475569;display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}.lb small{font-size:12px;font-weight:400;color:#94a3b8}
+.seg{display:grid;gap:4px}.c2{grid-template-columns:1fr 1fr}.c3{grid-template-columns:1fr 1fr 1fr}
+.seg b{font-weight:600;text-align:center;min-height:34px;line-height:34px;border-radius:9px;background:#f1f5f9;color:#64748b;font-size:13px;border:1px solid transparent}
+.seg b.on{background:#f0f9ff;color:#1D62C9;border-color:#3182F6;font-weight:700}
+.row{display:flex;align-items:center;gap:8px;min-height:36px;border-radius:10px;background:#f1f5f9;padding:0 10px;margin-top:3px}
+.row em{font-style:normal;width:80px;flex:none;font-size:12px;color:#64748b;white-space:nowrap}.row span{font-size:13px;font-weight:600;flex:1}.row .x{color:#94a3b8;font-weight:400}.row u{text-decoration:none;font-size:12px;color:#94a3b8}
+.btn2{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.pills{display:flex;flex-wrap:wrap;gap:4px}.pills b{font-weight:500;font-size:13px;min-height:30px;line-height:28px;padding:0 10px;border-radius:99px;border:1px solid #e2e8f0;color:#475569}
+.pills b.on{background:#f0f9ff;border-color:#3182F6;color:#1D62C9;font-weight:700}.pills b.dash{border-style:dashed;color:#64748b}
+.fold{display:flex;align-items:center;min-height:38px;border-radius:10px;background:#f1f5f9;padding:0 12px;font-size:13px}.fold b{font-weight:700}.fold s{text-decoration:none;font-size:12px;color:#64748b;margin-left:8px;flex:1}.fold i{font-style:normal;font-size:12px;color:#475569}
+.foot{padding:8px 14px 12px;border-top:1px solid #f1f5f9}.main{background:#3182F6;color:#fff;font-weight:800;text-align:center;min-height:42px;line-height:42px;border-radius:10px}
+.note{font-size:11px;color:#64748b;line-height:1.35;margin-top:4px}
+.hl{outline:2px dashed #3182F6;outline-offset:3px;border-radius:10px}
+.bd{display:inline-block;font-size:10px;font-weight:800;border-radius:4px;padding:0 5px;line-height:16px;margin-right:4px;vertical-align:1px;flex:none}
+.m{background:#e0f2fe;color:#1D62C9}.j{background:#d1fae5;color:#047857}.o{background:#f1f5f9;color:#64748b}.t{background:#ede9fe;color:#6d28d9}
+.addr{font-size:14px;font-weight:800;line-height:1.35}.sub{font-size:12px;color:#64748b;margin-top:2px;line-height:1.35}
+.edit{font-size:12px;font-weight:700;color:#1D62C9;margin-top:3px}
+.item{padding:10px 0;border-top:1px solid #f1f5f9;display:flex;gap:8px}.item:first-child{border:0}.tm{width:42px;font-weight:800;color:#3182F6;font-size:14px;flex:none}
+.card{border:1px solid #e2e8f0;border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.ct{font-size:12px;color:#64748b;font-weight:700;margin-bottom:5px}
+.pb{width:44px;height:44px;border-radius:8px;border:1px solid #8CC7D4;background:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.nb{height:44px;min-width:44px;border-radius:8px;background:#f1f5f9;color:#243B56;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;padding:0 12px;flex:none}
+.tap{outline:2px dashed #e67e22;outline-offset:2px;border-radius:8px}
+.cust{border:1px solid #3182F6;background:#f0f9ff;border-radius:12px;padding:10px 12px;display:flex;gap:8px;align-items:center}
+.chg{font-size:12px;font-weight:700;color:#1D62C9;flex:none}
+.sw{width:42px;height:24px;border-radius:12px;background:#3182F6;position:relative}.sw:after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:9px;background:#fff}
+.dim{background:#0f172a99;padding:130px 16px 16px;border-radius:22px;width:360px}
+.mod{background:#fff;border-radius:20px;padding:18px 16px 14px;box-shadow:0 10px 30px #0004}
+.mod h4{font-size:15px;font-weight:800;line-height:1.35}.mod p{font-size:12px;color:#64748b;margin:2px 0 12px}
+.mr{display:flex;align-items:center;gap:10px;background:#f8fafc;border:1px solid #eef2f7;border-radius:14px;padding:8px 8px 8px 14px;margin-bottom:8px}
+.mr .w{font-size:11px;font-weight:700;color:#64748b}.mr .n{font-size:17px;font-weight:800;letter-spacing:.2px;margin-top:1px}
+.call{width:46px;height:46px;border-radius:50%;background:#0E7490;display:flex;align-items:center;justify-content:center;flex:none}
+.cl{text-align:center;min-height:44px;line-height:44px;font-weight:700;font-size:14px;color:#64748b;margin-top:4px}
+.sbar{position:absolute;right:3px;width:4px;border-radius:2px;background:#0005}
+</style>
+<div class="wrap" id="A">
+<div><p class="cap">① 일정 등록 · 방문 매물 카드 (뱃지 1개, 맨 앞)</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body">
+<div class="lb">방문 매물 · 2곳</div>
+<div class="item"><div class="tm">14:00</div><div style="flex:1"><div class="addr"><span class="bd o">내매물</span>천호동 45-12 그린하우스 201호</div><div class="sub">원룸 · 월세 · 보증금 1,000 / 월세 80</div><div class="sub">임차인 010-2222-3333 · 임대인 010-5555-6666</div><div class="edit">눌러 수정하기</div></div></div>
+<div class="item"><div class="tm">14:30</div><div style="flex:1"><div class="addr"><span class="bd j">공동중개</span>성내동 301-7 검수빌 301호</div><div class="sub">상가 · 월세 · 보증금 3,000 / 월세 200</div><div class="sub">한결부동산 02-123-4567</div><div class="edit">눌러 수정하기</div></div></div>
+<div class="note">· 뱃지는 항상 맨 앞, 딱 하나: [내매물] 또는 [공동중개]<br>· 둘째 줄 [유형·거래·금액], 셋째 줄 연락처(구분 글자 포함)</div></div></div></div>
+<div><p class="cap">② 직접 입력 시트 · 내매물 (시간 → 거래 → 유형 → 금액 → 주소 → 연락처 → 상세)</p><div class="ph"><div class="bar">방문 매물 직접 입력<i>✕</i></div><div class="body">
+<div class="sec"><div class="lb">방문 시간<small>자동 14:30</small></div><div class="seg c2"><b class="on">자동 배정</b><b>직접 선택</b></div></div>
+<div class="sec"><div class="lb">거래<small>선택</small></div><div class="seg c3"><b class="on">월세</b><b>전세</b><b>매매</b></div></div>
+<div class="sec"><div class="lb">유형<small>선택</small></div><div class="pills"><b class="on">원룸</b><b>투룸</b><b>3룸+</b><b>오피스텔</b><b>아파트</b><b class="dash">그 외 ▾</b></div></div>
+<div class="sec"><div class="lb">금액<small>선택</small></div><div class="row"><em>보증금</em><span class="x">0</span><u>만원</u></div><div class="row"><em>월세</em><span class="x">0</span><u>만원</u></div></div>
+<div class="sec"><div class="lb">주소<small>필수 · 네비 길찾기용</small></div><div style="display:flex;gap:4px"><div class="row" style="flex:1;margin:0"><span class="x" style="font-weight:400">지번·도로명 주소</span></div><div class="row" style="margin:0;color:#1D62C9;font-size:12px;font-weight:600;padding:0 8px">주소 검색</div></div>
+<div class="btn2" style="margin-top:4px"><div class="row" style="margin:0"><em style="width:44px">건물명</em></div><div class="row" style="margin:0"><em style="width:30px">호실</em></div></div></div>
+<div class="sec hl" style="padding:8px"><div class="lb">연락처<small>선택 · 상세 정보 밖</small></div><div class="seg c2"><b class="on">내매물</b><b>공동중개</b></div>
+<div class="row"><em>임차인 연락처</em><span class="x" style="font-weight:400">010-0000-0000</span></div><div class="row"><em>임대인 연락처</em><span class="x" style="font-weight:400">010-0000-0000</span></div><div class="note">둘 다 넣어도 되고 하나만 넣어도 돼요</div></div>
+<div class="fold"><b>상세 정보 (선택)</b><s>평형·관리비·입주·조건 등</s><i>펼치기 ▾</i></div>
+</div><div class="foot"><div class="main">방문 매물 추가</div></div></div></div>
+<div><p class="cap">③ 같은 시트 · 공동중개 선택 시 / 스크롤바</p><div class="ph"><div class="body" style="padding-top:14px"><div class="sec hl" style="padding:8px"><div class="lb">연락처<small>선택 · 상세 정보 밖</small></div><div class="seg c2"><b>내매물</b><b class="on">공동중개</b></div>
+<div class="row"><em>상호</em><span class="x" style="font-weight:400">부동산 상호</span></div><div class="row"><em>연락처</em><span class="x" style="font-weight:400">02-123-4567</span></div><div class="note">공동중개는 상대 부동산 번호 하나만 받아요</div></div>
+<div class="lb" style="color:#b91c1c;margin-top:14px">지금: 모바일에서 스크롤바가 글자 위에 겹침</div><div class="row" style="position:relative;margin:0 0 10px"><em style="width:40px">주소</em><span style="text-align:right">서울 강동구 천호동 45-12 그린하우스</span><div class="sbar" style="top:6px;height:30px"></div></div>
+<div class="lb" style="color:#047857">수정: 이 시트만 스크롤바 숨김 + 오른쪽 여백</div><div class="row" style="margin-right:8px"><em style="width:40px">주소</em><span style="text-align:right">서울 강동구 천호동 45-12 그린하우스</span></div>
+<div class="note">스크롤은 그대로, 막대만 숨김. 다른 화면은 변경 없음 (실제 폰 재현 확인 후 적용)</div></div></div></div>
+</div>
+
+<div class="wrap" id="B">
+<div><p class="cap">④ 계약서 작성</p><div class="ph"><div class="bar">계약서 작성</div><div class="body">
+<div class="sec"><div class="lb">고객</div><div class="cust"><div style="flex:1"><div class="addr" style="font-size:15px">김민수</div><div class="sub">010-1234-5678</div><div class="sub">희망 상가 · 월세 · 보증금 3,000 / 월세 200</div></div><div class="chg">변경</div></div></div>
+<div class="sec"><div class="lb">매물 주소</div><div class="cust"><div style="flex:1"><div class="addr" style="font-size:15px"><span class="bd j">공동중개</span>성내동 301-7 검수빌 301호</div><div class="sub">상가 · 월세 · 보증금 3,000 / 월세 200</div></div><div class="chg">다른 매물</div></div></div>
+<div class="sec"><div class="lb" style="align-items:center;margin-bottom:0"><span style="font-size:14px;font-weight:800;color:#0f172a">공동중개 <small>(선택)</small></span><div class="sw"></div></div>
+<div class="row"><em style="width:44px">상호</em><span>한결부동산</span></div><div class="row"><em style="width:44px">연락처</em><span>02-123-4567</span></div><div class="note">공동중개 매물을 불러오면 자동 입력(수정 가능)</div></div>
+</div></div></div>
+<div><p class="cap">⑤ 일정 상세 카드 (360px)</p><div class="ph"><div class="bar">방문 일정</div><div class="body">
+<div class="card"><div class="ct">매물 1 · 14:00</div><div style="display:flex;gap:8px;align-items:center"><div style="flex:1;min-width:0"><div class="addr"><span class="bd o">내매물</span>천호동 45-12 그린하우스 201호</div><div class="sub">원룸 · 월세 · 1,000 / 80</div></div><div class="nb">네비</div><div class="pb tap"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div></div></div>
+<div class="card"><div class="ct">매물 2 · 14:30</div><div style="display:flex;gap:8px;align-items:center"><div style="flex:1;min-width:0"><div class="addr"><span class="bd j">공동중개</span>성내동 301-7 검수빌 301호</div><div class="sub">상가 · 월세 · 3,000 / 200</div></div><div class="nb">네비</div><div class="pb tap"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div></div></div>
+<div class="note">카드에는 뱃지 1개(내매물 또는 공동중개) · 주소 · [네비] · [전화 아이콘]. 주황 점선 = 눌러서 모달</div></div></div></div>
+<div><p class="cap">⑥ 같은 카드 (320px)</p><div class="ph s"><div class="bar">방문 일정</div><div class="body">
+<div class="card"><div class="ct">매물 2 · 14:30</div><div style="display:flex;gap:8px;align-items:center"><div style="flex:1;min-width:0"><div class="addr"><span class="bd j">공동중개</span>성내동 301-7 검수빌 301호</div><div class="sub">상가 · 월세 · 3,000 / 200</div></div><div class="nb">네비</div><div class="pb tap"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div></div></div>
+<div class="card"><div class="ct">매물 1 · 14:00</div><div style="display:flex;gap:8px;align-items:center"><div style="flex:1;min-width:0"><div class="addr"><span class="bd o">내매물</span>천호동 45-12 그린하우스 201호</div><div class="sub">원룸 · 월세 · 1,000 / 80</div></div><div class="nb">네비</div><div class="pb tap"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div></div></div></div></div></div>
+</div>
+
+<div class="wrap" id="C">
+<div><p class="cap">⑦-1 전화 모달 · 내매물</p><div class="dim"><div class="mod"><h4><span class="bd o">내매물</span>천호동 45-12 그린하우스 201호</h4><p>전화할 사람을 선택하세요</p>
+<div class="mr"><div style="flex:1"><div class="w">임차인</div><div class="n">010-2222-3333</div></div><div class="call"><svg viewBox="0 0 20 20" fill="#fff" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div></div>
+<div class="mr"><div style="flex:1"><div class="w">임대인</div><div class="n">010-5555-6666</div></div><div class="call"><svg viewBox="0 0 20 20" fill="#fff" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div></div>
+<div class="cl">닫기</div></div></div></div>
+<div><p class="cap">⑦-2 전화 모달 · 공동중개</p><div class="dim"><div class="mod"><h4><span class="bd j">공동중개</span>성내동 301-7 검수빌 301호</h4><p>공동중개 상대 부동산</p>
+<div class="mr"><div style="flex:1"><div class="w">한결부동산</div><div class="n">02-123-4567</div></div><div class="call"><svg viewBox="0 0 20 20" fill="#fff" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div></div>
+<div class="cl">닫기</div></div></div></div>
+</div></html>

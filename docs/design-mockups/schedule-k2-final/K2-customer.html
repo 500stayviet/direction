@@ -1,0 +1,68 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}body{font-family:"Malgun Gothic",system-ui,sans-serif;background:#dfe5ee;padding:20px;color:#0f172a;width:1500px}
+.wrap{display:flex;gap:22px;align-items:flex-start;margin-bottom:26px}
+.cap{font-size:13px;font-weight:800;margin:0 0 8px;color:#1D62C9}
+.ph{width:360px;background:#fff;border-radius:22px;border:1px solid #c5cfdc;overflow:hidden}.ph.s{width:320px}
+.bar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 6px;font-weight:800;font-size:16px}.bar i{font-style:normal;color:#94a3b8;font-weight:400}
+.body{padding:2px 14px 10px}.sec{margin-bottom:7px}
+.lb{font-size:12px;font-weight:600;color:#475569;display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}.lb small{font-size:12px;font-weight:400;color:#94a3b8}
+.seg{display:grid;gap:4px}.c2{grid-template-columns:1fr 1fr}.c3{grid-template-columns:1fr 1fr 1fr}
+.seg b{font-weight:600;text-align:center;min-height:34px;line-height:34px;border-radius:9px;background:#f1f5f9;color:#64748b;font-size:13px;border:1px solid transparent}
+.seg b.on{background:#f0f9ff;color:#1D62C9;border-color:#3182F6;font-weight:700}
+.row{display:flex;align-items:center;gap:8px;min-height:36px;border-radius:10px;background:#f1f5f9;padding:0 10px;margin-top:3px}
+.row em{font-style:normal;width:80px;flex:none;font-size:12px;color:#64748b;white-space:nowrap}.row span{font-size:13px;font-weight:600;flex:1}.row .x{color:#94a3b8;font-weight:400}.row u{text-decoration:none;font-size:12px;color:#94a3b8}
+.btn2{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.pills{display:flex;flex-wrap:wrap;gap:4px}.pills b{font-weight:500;font-size:13px;min-height:30px;line-height:28px;padding:0 10px;border-radius:99px;border:1px solid #e2e8f0;color:#475569}
+.pills b.on{background:#f0f9ff;border-color:#3182F6;color:#1D62C9;font-weight:700}.pills b.dash{border-style:dashed;color:#64748b}
+.fold{display:flex;align-items:center;min-height:38px;border-radius:10px;background:#f1f5f9;padding:0 12px;font-size:13px}.fold b{font-weight:700}.fold s{text-decoration:none;font-size:12px;color:#64748b;margin-left:8px;flex:1}.fold i{font-style:normal;font-size:12px;color:#475569}
+.foot{padding:8px 14px 12px;border-top:1px solid #f1f5f9}.main{background:#3182F6;color:#fff;font-weight:800;text-align:center;min-height:42px;line-height:42px;border-radius:10px}
+.note{font-size:11px;color:#64748b;line-height:1.35;margin-top:4px}
+.hl{outline:2px dashed #3182F6;outline-offset:3px;border-radius:10px}
+.bd{display:inline-block;font-size:10px;font-weight:800;border-radius:4px;padding:0 5px;line-height:16px;margin-right:4px;vertical-align:1px;flex:none}
+.m{background:#e0f2fe;color:#1D62C9}.j{background:#d1fae5;color:#047857}.o{background:#f1f5f9;color:#64748b}.t{background:#ede9fe;color:#6d28d9}
+.addr{font-size:14px;font-weight:800;line-height:1.35}.sub{font-size:12px;color:#64748b;margin-top:2px;line-height:1.35}
+.edit{font-size:12px;font-weight:700;color:#1D62C9;margin-top:3px}
+.item{padding:10px 0;border-top:1px solid #f1f5f9;display:flex;gap:8px}.item:first-child{border:0}.tm{width:42px;font-weight:800;color:#3182F6;font-size:14px;flex:none}
+.card{border:1px solid #e2e8f0;border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.ct{font-size:12px;color:#64748b;font-weight:700;margin-bottom:5px}
+.pb{width:44px;height:44px;border-radius:8px;border:1px solid #8CC7D4;background:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.nb{height:44px;min-width:44px;border-radius:8px;background:#f1f5f9;color:#243B56;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;padding:0 12px;flex:none}
+.tap{outline:2px dashed #e67e22;outline-offset:2px;border-radius:8px}
+.cust{border:1px solid #3182F6;background:#f0f9ff;border-radius:12px;padding:10px 12px;display:flex;gap:8px;align-items:center}
+.chg{font-size:12px;font-weight:700;color:#1D62C9;flex:none}
+.sw{width:42px;height:24px;border-radius:12px;background:#3182F6;position:relative}.sw:after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:9px;background:#fff}
+.dim{background:#0f172a99;padding:130px 16px 16px;border-radius:22px;width:360px}
+.mod{background:#fff;border-radius:20px;padding:18px 16px 14px;box-shadow:0 10px 30px #0004}
+.mod h4{font-size:15px;font-weight:800;line-height:1.35}.mod p{font-size:12px;color:#64748b;margin:2px 0 12px}
+.mr{display:flex;align-items:center;gap:10px;background:#f8fafc;border:1px solid #eef2f7;border-radius:14px;padding:8px 8px 8px 14px;margin-bottom:8px}
+.mr .w{font-size:11px;font-weight:700;color:#64748b}.mr .n{font-size:17px;font-weight:800;letter-spacing:.2px;margin-top:1px}
+.call{width:46px;height:46px;border-radius:50%;background:#0E7490;display:flex;align-items:center;justify-content:center;flex:none}
+.cl{text-align:center;min-height:44px;line-height:44px;font-weight:700;font-size:14px;color:#64748b;margin-top:4px}
+.sbar{position:absolute;right:3px;width:4px;border-radius:2px;background:#0005}
+</style>
+<style>.u{font-size:11px;font-weight:600;color:#64748b;text-decoration:underline}.inp{display:flex;gap:6px}.inp .row{flex:1;margin:0}.bt{background:#f1f5f9;border-radius:10px;min-height:36px;line-height:36px;padding:0 12px;font-size:13px;font-weight:700;color:#1D62C9;flex:none}
+.cc{border:1px solid #3182F680;background:#f0f9ff;border-radius:12px;padding:10px;display:flex;gap:8px;align-items:center}.cc .nm{font-size:15px;font-weight:800}.cc .l2{font-size:13px;font-weight:700;margin-top:2px}.cc .l3{font-size:12px;color:#475569;margin-top:2px;line-height:1.35}
+.tg{font-size:10px;font-weight:700;background:#fff;color:#64748b;border-radius:4px;padding:1px 5px;margin-left:4px}.nt{font-size:11px;color:#b45309;margin:4px 0 0}.old{color:#b91c1c}.new{color:#047857}</style>
+<div class="wrap" id="A">
+<div><p class="cap">① 고객 — 비었을 때 / 직접 입력</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><small style="font-size:11px;color:#94a3b8">직접 입력</small></div><div class="inp"><div class="row"><span class="x" style="font-weight:400">고객명 직접 입력</span></div><div class="bt">불러오기</div></div><div class="row"><em>연락처</em><span class="x" style="font-weight:400">010-0000-0000</span></div></div></div>
+<p class="note">고객명 입력 + [불러오기] 버튼. 연락처(선택)는 직접 입력할 때만 나옵니다. (지금과 같음)</p></div>
+
+<div><p class="cap">② 고객 불러온 뒤 — 지금 화면</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><span class="u">직접 입력으로 바꾸기</span></div><div class="cc"><div style="flex:1;min-width:0"><div class="nm">김민수<span class="tg">불러온 고객</span></div><div class="l2"></div><div class="l3">010-1234-5678 · 희망 상가 월세 3,000/200</div></div><div class="pb"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div><div class="chg">변경</div></div></div></div>
+<p class="note old">지금은 전화번호와 희망 조건이 한 줄에 붙어 나와서, 조건이 길면 줄이 어색하게 꺾입니다.</p></div>
+
+<div><p class="cap">③ 고객 불러온 뒤 — 수정안</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><span class="u">직접 입력으로 바꾸기</span></div><div class="cc"><div style="flex:1;min-width:0"><div class="nm">김민수<span class="tg">불러온 고객</span></div><div class="l2">010-1234-5678</div><div class="l3">희망 아파트 · 방 3 · 화장실 2<br>월세 · 보증금 5,000 / 월세 100</div></div><div class="pb"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div><div class="chg">변경</div></div></div></div>
+<p class="note new">이름 → 전화번호 → 희망 [유형 · 방 수 · 화장실 수] → 다음 줄 [거래 · 보증금/월세]. 전화 아이콘(44px)과 변경 버튼은 오른쪽에 그대로.</p></div>
+</div>
+
+<div class="wrap" id="B">
+<div><p class="cap">④ 수정안 · 희망 조건이 없는 고객</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><span class="u">직접 입력으로 바꾸기</span></div><div class="cc"><div style="flex:1;min-width:0"><div class="nm">김민수<span class="tg">불러온 고객</span></div><div class="l2">010-1234-5678</div><div class="l3"><span style="color:#94a3b8">희망 조건 없음</span></div></div><div class="pb"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div><div class="chg">변경</div></div></div></div>
+<p class="note">희망 조건이 비어 있으면 그 줄은 숨깁니다(시안은 확인용으로 "희망 조건 없음" 표시).</p></div>
+<div><p class="cap">⑤ 수정안 · 전화번호 없는 고객</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><span class="u">직접 입력으로 바꾸기</span></div><div class="cc"><div style="flex:1;min-width:0"><div class="nm">김민수<span class="tg">불러온 고객</span></div><div class="l3">희망 원룸 · 방 1 · 화장실 1<br>월세 · 보증금 1,000 / 월세 80</div></div><div class="chg">변경</div></div></div></div>
+<p class="note">번호가 없으면 전화 줄과 아이콘이 모두 없어집니다.</p></div>
+<div><p class="cap">⑥ 수정안 · 방·화장실이 없는 유형(상가)</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><span class="u">직접 입력으로 바꾸기</span></div><div class="cc"><div style="flex:1;min-width:0"><div class="nm">김민수<span class="tg">불러온 고객</span></div><div class="l2">010-1234-5678</div><div class="l3">희망 상가<br>월세 · 보증금 3,000 / 월세 200</div></div><div class="chg">변경</div></div></div></div><p class="note">상가·사무실·토지처럼 방 수·화장실 수가 없는 유형은 유형만 표시합니다.</p></div>
+<div><p class="cap">⑦ 수정안 · 320px 좁은 화면 (긴 조건)</p><div class="ph s"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><span class="u">직접 입력으로 바꾸기</span></div><div class="cc"><div style="flex:1;min-width:0"><div class="nm">김민수<span class="tg">불러온 고객</span></div><div class="l2">010-1234-5678</div><div class="l3">희망 오피스텔 · 방 2 · 화장실 1<br>월세 · 보증금 10,000 / 월세 150</div></div><div class="pb"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div><div class="chg">변경</div></div></div></div>
+<p class="note">좁은 화면에서도 번호는 한 줄, 조건은 필요하면 다음 줄로 내려가며 아이콘·변경 버튼은 가려지지 않습니다.</p></div>
+</div><div class="wrap" id="C">
+<div><p class="cap">⑧ 이름이 없고 번호만 있는 고객</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><span class="u">직접 입력으로 바꾸기</span></div><div class="cc"><div style="flex:1;min-width:0"><div class="nm">010-1234-5678<span class="tg">불러온 고객</span></div><div class="l3">희망 원룸 · 방 1 · 화장실 1<br>월세 · 보증금 1,000 / 월세 80</div></div><div class="pb"><svg viewBox="0 0 20 20" fill="#0E7490" width="20" height="20"><path fill-rule="evenodd" d="M2 3.5A1.5 1.5 0 0 1 3.5 2h1.148c.718 0 1.345.438 1.599 1.094l.716 3.223a1.5 1.5 0 0 1-1.052 1.767l-.933.267c-.41.117-.643.555-.48.95a11.542 11.542 0 0 0 6.254 6.254c.395.163.833-.07.95-.48l.267-.933a1.5 1.5 0 0 1 1.767-1.052l3.223.716A1.5 1.5 0 0 1 18 15.352V16.5a1.5 1.5 0 0 1-1.5 1.5H15c-1.149 0-2.263-.15-3.326-.43A13.022 13.022 0 0 1 2.43 8.326 13.019 13.019 0 0 1 2 5V3.5Z" clip-rule="evenodd"/></svg></div><div class="chg">변경</div></div></div></div><p class="note">이름 자리에 번호를 크게 표시하고, 번호 줄은 따로 만들지 않습니다(중복 방지).</p></div>
+<div><p class="cap">⑨ 이름·번호 둘 다 없는 고객</p><div class="ph"><div class="bar">고객 방문일정</div><div class="body" style="padding-top:8px"><div class="lb" style="align-items:center"><span>고객</span><span class="u">직접 입력으로 바꾸기</span></div><div class="cc"><div style="flex:1;min-width:0"><div class="nm" style="color:#94a3b8">이름 없음<span class="tg">불러온 고객</span></div><div class="l3">희망 원룸 · 방 1 · 화장실 1<br>월세 · 보증금 1,000 / 월세 80</div></div><div class="chg">변경</div></div></div></div><p class="note">이름 자리에 흐리게 "이름 없음". 전화 아이콘은 없습니다.</p></div>
+</div></html>
