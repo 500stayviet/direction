@@ -279,7 +279,7 @@ for (const tab of ["customers", "properties", "navi"] as const) {
       const b = device(db, a.store);
       await b.sync.start();
       assert.deepEqual(db.requests, [zero]);
-      assert.deepEqual(db.acks, []);
+      assert.equal(db.acks.length, 0);
       assert.equal(cards()[0].bannerKey, next);
       markShareRowSeen(tab, row(0), uid);
       assert.equal(getAlertBadgeCounts()[tab], 1);
