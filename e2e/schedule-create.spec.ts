@@ -177,8 +177,8 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
       await page.getByRole("button", { name: "＋ 직접 입력" }).click();
       const sheet = page.getByRole("heading", { name: "방문 매물 직접 입력" });
       await expect(sheet).toBeVisible();
-      // 순서: 방문 시간 → 공동중개 → 거래·금액 → 주소 → 상세 정보
-      const labels = ["방문 시간", "공동중개 여부", "거래·금액", "주소", "상세 정보 (선택)"];
+      await page.getByRole("button", { name: "월세", exact: true }).click();
+      const labels = ["방문 시간", "거래", "유형", "금액", "주소", "연락처", "상세 정보 (선택)"];
       const tops: number[] = [];
       for (const text of labels) {
         const box = await page.getByText(text, { exact: true }).first().boundingBox();
@@ -197,14 +197,14 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
     }
 
     await page.getByRole("button", { name: "＋ 직접 입력" }).click();
-    await page.getByRole("button", { name: "일반 (내 매물)", exact: true }).click();
-    await page.getByLabel("연락처 (선택)", { exact: true }).last().fill("010-9999-0000");
+    await page.getByRole("button", { name: "내매물", exact: true }).click();
+    await page.getByLabel("임차인 연락처", { exact: true }).fill("010-9999-0000");
     await page.getByRole("button", { name: "전세", exact: true }).click();
     await page.getByLabel("보증금 (만원)").fill("19000");
     await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 천호동 45-12");
     await page.getByLabel("건물명").fill("그린하우스");
     await page.getByLabel("호실").fill("201호");
-    await expect(page.getByText(/호실은 따로 적어요/)).toBeVisible();
+    await expect(page.getByLabel("임대인 연락처")).toBeVisible();
     // 전세 조건: 보증보험·주차 보임 → 매매로 바꾸면 보증보험·주차 항목 자체가 숨겨진다.
     await page.getByRole("button", { name: /상세 정보/ }).click();
     await expect(page.getByRole("button", { name: "보증보험 가능" })).toBeVisible();
@@ -227,7 +227,7 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
     await expect(first).toContainText("201호");
     await expect(page.getByRole("button", { name: "2번 방문 매물 수정" })).toContainText("11:30");
 
-    // 행을 눌러 고치기: 값이 채워진 채 열리고 상세 정보는 다시 접힌 상태로 시작한다.
+    // 행을 눌러 수정하기: 값이 채워진 채 열리고 상세 정보는 다시 접힌 상태로 시작한다.
     await first.click();
     await expect(page.getByRole("heading", { name: "방문 매물 수정" })).toBeVisible();
     await expect(page.getByLabel("건물명")).toHaveValue("그린하우스");

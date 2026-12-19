@@ -1,7 +1,8 @@
 import type { Customer, PropertyWithUnit, Schedule, ScheduleKind } from "./types";
 import { propertyAddressView } from "./propertyRoomNo";
 import { listCardBudgetText } from "./listCardPresentation";
-import { visitPriceLabel } from "./visitScheduleProperties";
+import { formatPhone } from "./format";
+import { visitBadge,visitPriceLabel } from "./visitScheduleProperties";
 import { isScheduleEnded } from "./date";
 export const SCHEDULE_KINDS: readonly ScheduleKind[] = ["visit","contract","balance","moveIn","outing","other"];
 export const SCHEDULE_LABEL: Record<ScheduleKind,string> = {visit:"고객 방문일정",contract:"계약서 작성",balance:"잔금일정",moveIn:"입주일정",outing:"임장일정",other:"기타일정"};
@@ -9,11 +10,14 @@ export const SCHEDULE_COLOR: Record<ScheduleKind,string> = {visit:"#3182F6",cont
 export const SCHEDULE_SHORT_LABEL: Record<ScheduleKind,string> = {visit:"방문",contract:"계약",balance:"잔금",moveIn:"입주",outing:"임장",other:"업무"};
 export const SCHEDULE_CHIP: Record<ScheduleKind,{bg:string;fg:string}> = {visit:{bg:"#EAF3FF",fg:"#175CC5"},contract:{bg:"#F3EDFF",fg:"#7241C5"},balance:{bg:"#FFF0DE",fg:"#B34B08"},moveIn:{bg:"#DCF8EF",fg:"#06775F"},outing:{bg:"#DEF4FC",fg:"#126987"},other:{bg:"#EEF2F6",fg:"#556880"}};
 export const scheduleKindOf =(s: Schedule): ScheduleKind => s.scheduleKind ?? "visit";
-export function agendaLabel(s: Schedule, customerName?: string): string {
-  const kind = scheduleKindOf(s);
-  if (kind === "other") return s.title?.trim() || "기타일정";
-  const name = customerName || s.guestName?.trim();
-  return [SCHEDULE_LABEL[kind], name].filter(Boolean).join(" · ");
+type CustomerIdentity=Pick<Customer,"name"|"phone">;
+export function agendaCustomerTitle(name?:string|null,phone?:string|null):string {
+ return name?.trim()||formatPhone(phone?.trim()||"")||"이름 없음";
+}
+export function agendaLabel(s:Schedule,customer?:CustomerIdentity|string):string {
+ const kind=scheduleKindOf(s);
+ if(!agendaHasCustomer(kind))return agendaSubject(s,customer);
+ return [SCHEDULE_LABEL[kind],agendaSubject(s,customer)].join(" · ");
 }
 export const scheduleDate = (now = new Date()) => new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
 export const addAgendaDays = (date:string,days:number) => new Date(new Date(date+"T00:00:00Z").getTime()+days*86400000).toISOString().slice(0,10);
@@ -43,6 +47,11 @@ export const agendaHasJointBrokerage = (kind:ScheduleKind) => kind==="contract"|
 export function cleanJointBrokerageName(value:unknown):string {
  return typeof value==="string"?value.trim().slice(0,100):"";
 }
+export function agendaBrokeragePatch(kind:ScheduleKind,p:Schedule["properties"][number]):Partial<AgendaDraft>{
+ if(!agendaHasJointBrokerage(kind))return {};
+ if(visitBadge(p)==="내매물")return {jointBrokerage:false,jointBrokerageName:"",jointBrokeragePhone:""};
+ return {jointBrokerage:true,jointBrokerageName:cleanJointBrokerageName(p.partnerAgency?.name),jointBrokeragePhone:cleanAgendaPhone(p.partnerAgency?.phone)};
+}
 export function agendaJointBrokerageLabel(item:{jointBrokerage?:boolean;jointBrokerageName?:string}):string{
  return item.jointBrokerage?["공동중개",cleanJointBrokerageName(item.jointBrokerageName)].filter(Boolean).join(" · "):"";
 }
@@ -52,7 +61,7 @@ export function agendaMissingField(d:AgendaDraft, requireDetails=true):AgendaMis
   if(!validDate(d.date))return "date";
   if(!validTime(d.time))return "time";
   if(!requireDetails)return null;
-  const customer=Boolean(d.customerId||d.guestName.trim());
+  const customer=Boolean(d.customerId||d.guestName.trim()||/\d/.test(d.contactPhone??""));
   const address=Boolean(d.location.trim()||d.propertyIds.length);
   if(d.kind==="visit"&&!customer)return "customer";
   if(d.kind==="outing"&&!address)return "address";
@@ -224,9 +233,13 @@ export function agendaDateTone(date:string,today:string,holiday?:string):{bg:str
   return weekday===0?red:weekday===6?blue:gray;
 }
 /** 일정 목록에 표시할 대상(고객명 또는 업무명). */
-export function agendaSubject(s:Schedule,customerName?:string):string {
-  if(scheduleKindOf(s)==="other")return s.title?.trim()||"기타일정";
-  return customerName||s.guestName?.trim()||SCHEDULE_LABEL[scheduleKindOf(s)];
+export function agendaSubject(s:Schedule,customer?:CustomerIdentity|string):string {
+ const kind=scheduleKindOf(s);
+ if(kind==="other")return s.title?.trim()||"기타일정";
+ if(!agendaHasCustomer(kind))return SCHEDULE_LABEL[kind];
+ if(typeof customer==="string"&&customer.trim())return agendaCustomerTitle(customer);
+ const {name,phone}=agendaCustomerContact(s,typeof customer==="string"?undefined:customer);
+ return agendaCustomerTitle(name,phone);
 }
 /**
  * 일정의 고객 표시·전화 판정(상세·현장 네비 공용). customerId가 있으면 현재 연결 고객의 번호만 쓰고
@@ -235,12 +248,29 @@ export function agendaSubject(s:Schedule,customerName?:string):string {
 export function agendaCustomerContact(s:Pick<Schedule,"customerId"|"guestName"|"contactPhone">,customer?:Pick<Customer,"name"|"phone">|null):{name:string;phone:string;show:boolean} {
   const guest=s.guestName?.trim()??"";
   const linked=Boolean(s.customerId);
-  const name=(linked?customer?.name?.trim()||guest:guest)||"";
+  const name=(linked&&customer?customer.name?.trim():guest)||"";
   const phone=linked?customer?.phone?.trim()??"":s.contactPhone?.trim()??"";
   return {name,phone,show:Boolean(name||phone)};
 }
 const joinAddress=(p:Schedule["properties"][number])=>propertyAddressView(p as PropertyWithUnit).display;
 type AgendaCustomerWish=Pick<Customer,"dealType"|"deposit"|"depositTo"|"depositSingle"|"monthlyRent"|"monthlyRentTo"|"monthlyRentSingle"|"budget">;
+/** 등록 카드에서만 만원 단위 숫자와 항목명을 표시한다. 목록의 짧은 요약은 그대로 둔다. */
+export function agendaCustomerLines(c:Partial<Customer>){
+ const type=c.roomType?.trim();
+ const home=type&&!["상가","사무실","토지","건물"].includes(type);
+ const wish=[type&&"희망 "+type,home&&c.roomCount&&"방 "+c.roomCount,home&&c.bathroomCount&&"화장실 "+c.bathroomCount].filter(Boolean).join(" · ");
+ const deal=c.dealType?.trim();
+ const amount=(from?:number,to?:number,single?:boolean)=>{
+  const end=to!=null&&to>0&&(from==null||(!single&&to>from))?to:undefined;
+  return [from,end].filter((n):n is number=>n!=null&&Number.isFinite(n)).map(n=>n.toLocaleString("ko-KR")).join("~");
+ };
+ const deposit=amount(c.deposit,c.depositTo,c.depositSingle);
+ const rent=deal==="월세"&&amount(c.monthlyRent,c.monthlyRentTo,c.monthlyRentSingle);
+ const price=[deposit&&(deal==="매매"?"매매가 ":"보증금 ")+deposit,rent&&"월세 "+rent].filter(Boolean).join(" / ");
+ const budget=price||(c.budget?.trim()==="-"?"":c.budget?.trim());
+ return {wish,terms:[deal,budget].filter(Boolean).join(" · ")};
+}
+
 /** 고객의 희망 거래조건(거래유형 + 금액). 없는 금액은 만들지 않는다. */
 export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):string {
   if(!c)return "";

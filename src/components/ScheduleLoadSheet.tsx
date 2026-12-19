@@ -1,4 +1,5 @@
 "use client";
+import { agendaCustomerTitle } from "@/lib/scheduleAgenda";
 import { useMemo, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -69,7 +70,7 @@ export function ScheduleLoadSheet(props: PropertySheetProps | CustomerSheetProps
   };
   const subtitle = counterpart
     ? isProperty
-      ? `${(counterpart as Customer).name || "이름 미입력"} 고객 조건 기준`
+      ? `${agendaCustomerTitle((counterpart as Customer).name,(counterpart as Customer).phone)} 고객 조건 기준`
       : `${[(counterpart as ListedProperty).address, (counterpart as ListedProperty).roomNo].filter(Boolean).join(" ") || "선택한 매물"} 기준`
     : undefined;
   const emptyText = query.trim() ? `검색된 ${noun}이(가) 없습니다.` : tab === "match" ? `조건에 맞는 ${noun}이(가) 없습니다.` : `${noun}이(가) 없습니다.`;

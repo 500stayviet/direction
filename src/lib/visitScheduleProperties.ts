@@ -54,7 +54,30 @@ export function visitMapAddress(p: Pick<Property,"address"|"buildingName"|"roomN
   return toNaviAddress(propertyAddressView(p).base);
 }
 export function visitCanNavigate(p:Property):boolean {return Boolean(p.address?.trim());}
-export function visitContact(p:Property):string {return p.hasPartnerAgency?p.partnerAgency.phone:p.visitContactPhone||p.tenantPhone||p.landlordPhone||"";}
+export function visitBadge(p:Property) {
+ return p.visitExternalId||p.hasPartnerAgency?"공동중개":"내매물";
+}
+
+export function visitContacts(p:Property) {
+ const rows=visitBadge(p)==="공동중개"
+  ? [{label:p.partnerAgency?.name?.trim()||"공동중개",phone:p.partnerAgency?.phone?.trim()||""}]
+  : [
+     {label:"임차인",phone:(p.visitContactPhone??p.tenantPhone??"").trim()},
+     {label:"임대인",phone:(p.visitLandlordPhone??p.landlordPhone??"").trim()},
+    ];
+ return rows.filter(row=>/\d/.test(row.phone));
+}
+export function visitContact(p:Property):string {return visitContacts(p)[0]?.phone??"";}
+
+export function visitCardSummary(p:Property, compact=false):string {
+ const deposit=p.visitPriceKnown===false||p.deposit==null?"":p.deposit.toLocaleString("ko-KR");
+ const rent=p.dealType==="월세"&&p.monthlyRent!=null?p.monthlyRent.toLocaleString("ko-KR"):"";
+ const amounts=[
+  deposit&&(compact?"":p.dealType==="매매"?"매매가 ":"보증금 ")+deposit,
+  rent&&(compact&&deposit?"":"월세 ")+rent,
+ ].filter(Boolean).join(" / ");
+ return [p.roomType,p.dealType,amounts].filter(Boolean).join(" · ");
+}
 /** 방문 상세 매물 카드의 유형·평형·방·화 줄. 기존 카드 사실 줄에서 관리비만 빼고(펼친 정보에 둔다) 유형을 앞에 붙인다. */
 export function visitCardFacts(p:Property):string[] {
  return [p.roomType?.trim()??"",...propertyListBasicFacts(p as ListedProperty).filter(f=>!f.startsWith("관리비"))].filter(Boolean);
@@ -112,7 +135,7 @@ export function visitDirectFields(p:Pick<Property,"roomType"|"dealType"|"deposit
 /** 저장 직전 정리: 노출되지 않는 칸의 값은 비우고 투룸 방 수는 2로 고정한다. 주소·메모는 앞뒤 공백만 정리. */
 export function visitDirectPrepare(p:Property):Property {
  const f=visitDirectFields(p);
- const next:Property={...p,address:p.address.trim(),roomNo:p.roomNo.trim(),buildingName:(p.buildingName??"").trim(),notes:p.notes?.trim()||undefined,visitContactPhone:p.hasPartnerAgency?"":p.visitContactPhone};
+ const next:Property={...p,address:p.address.trim(),roomNo:p.roomNo.trim(),buildingName:(p.buildingName??"").trim(),notes:p.notes?.trim()||undefined};
  if(!f.area)next.usableArea=undefined;
  if(!f.rooms)next.roomCount=undefined;else if(p.roomType==="투룸")next.roomCount=2;
  if(!f.baths)next.bathroomCount=undefined;
