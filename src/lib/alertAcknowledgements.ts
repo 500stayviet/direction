@@ -58,6 +58,10 @@ function readBuildEnv(): AlertD1Env {
   }
 }
 
+export function inquirySyncAllowed(request: Request): boolean {
+  return request.headers.get("x-alert-sync") === "2" && isAlertD1ServerRequestAllowed(request);
+}
+
 export const ALERT_D1_BUILD_ENABLED: boolean = isAlertD1BuildEnabled(readBuildEnv());
 
 /** 이 브라우저에서 내부 매칭 D1 이 실제로 켜졌는지 — 빌드 게이트 + 현재 접속 호스트가 로컬 */

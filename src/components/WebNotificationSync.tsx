@@ -1,5 +1,10 @@
 "use client";
 
+import { browserIdentity } from "@/lib/pushEventIdentity";
+import { pushAccountKey } from "@/lib/notificationBadgeSync";
+import { hasRegisteredPush } from "@/lib/pushClient";
+import { getActiveAckSync } from "@/components/AlertAcknowledgementSync";
+import { isAlertD1ActiveInBrowser, pairEventKey } from "@/lib/alertAcknowledgements";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   collectUnseenMatchPairKeys,
@@ -62,6 +67,25 @@ function useEntityLists(): {
   return { customers, properties };
 }
 
+async function showUnlessSubscribed(input: Parameters<typeof showMatchWebNotification>[0]) {
+  const epoch = getAuthEpoch();
+  if (isAlertD1ActiveInBrowser()) {
+    if (await hasRegisteredPush(input.userId)) return;
+    if (epoch !== getAuthEpoch() || peekCurrentUser()?.id !== input.userId) return;
+    const key = pairEventKey(input.customer.id, input.property.id);
+    const account = await pushAccountKey(input.userId);
+    const identity = account
+      ? await browserIdentity(input.userId, account, input.kind, key).catch(() => undefined)
+      : undefined;
+    if (epoch !== getAuthEpoch() || peekCurrentUser()?.id !== input.userId) return;
+    const sync = getActiveAckSync(input.userId);
+    if (sync?.isAcknowledged(input.kind, key)) return;
+    showMatchWebNotification({ ...input, osTag: identity?.tag });
+    return;
+  }
+  showMatchWebNotification(input);
+}
+
 /** 탭이 열려 있을 때 새 매칭 — Notification API (markMatchSeen 호출 없음) */
 export function WebNotificationSync() {
   const snap = useAlertSnap();
@@ -98,7 +122,7 @@ export function WebNotificationSync() {
         if (prev.own.has(pairKey)) continue;
         const entities = resolveEntitiesForPair(pairKey, customers, properties);
         if (!entities) continue;
-        showMatchWebNotification({
+        void showUnlessSubscribed({
           userId,
           kind: "match",
           pairKey,
@@ -119,7 +143,7 @@ export function WebNotificationSync() {
         const side: "customer" | "property" = onCustomerSide
           ? "customer"
           : "property";
-        showMatchWebNotification({
+        void showUnlessSubscribed({
           userId,
           kind: "newMatch",
           pairKey,

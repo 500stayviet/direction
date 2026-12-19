@@ -1,4 +1,4 @@
-import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
+import { inquirySyncAllowed } from "@/lib/alertAcknowledgements";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
@@ -13,7 +13,7 @@ async function __GET_handler(request: Request) {
   if (!auth) return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
   try {
     // DB 가 합계와 방별 건수를 한 응답으로 계산한다(행 제한으로 잘리지 않고, 검증 실패는 500)
-    const notifications = isAlertD1ServerRequestAllowed(request);
+    const notifications = inquirySyncAllowed(request);
     const result = notifications
       ? await loadUnreadCounts(auth.admin, auth.user.id, undefined, true)
       : await loadUnreadCounts(auth.admin, auth.user.id);

@@ -67,6 +67,7 @@ async function call<T>(path: string, init?: { method?: "GET" | "POST"; body?: un
       method: init?.method ?? "GET",
       headers: {
         Authorization: `Bearer ${token}`,
+        ...(isAlertD1ActiveInBrowser() ? { "x-alert-sync": "2" } : {}),
         ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,

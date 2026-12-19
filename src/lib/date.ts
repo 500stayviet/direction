@@ -19,12 +19,16 @@ export function isVisitLapsed(
   visitTime?: string,
   now: Date = new Date()
 ): boolean {
-  if (!visitDate) return false;
+  return now.getTime() >= visitExpiryMs(visitDate, visitTime);
+}
+
+export function visitExpiryMs(visitDate?: string, visitTime?: string): number {
+  if (!visitDate) return Infinity;
   const raw = (visitTime ?? "").trim();
   const time = /^\d{1,2}:\d{2}$/.test(raw) ? raw : "00:00";
   const start = seoulWallClockMs(visitDate, time);
-  if (start == null) return false;
-  return now.getTime() >= start + VISIT_LAPSE_HOURS * 60 * 60 * 1000;
+  if (start == null) return Infinity;
+  return start + VISIT_LAPSE_HOURS * 60 * 60 * 1000;
 }
 
 export function isScheduleEnded(

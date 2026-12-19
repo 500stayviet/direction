@@ -104,7 +104,7 @@ export function NativeNotificationBadgeSync() {
         const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
         const swList = reg ? await reg.getNotifications() : [];
         if (stale()) return;
-        const items = swList.map((n) => ({
+        const items = swList.filter(n => !n.data?.v).map((n) => ({
           tag: n.tag,
           timestamp: (n as Notification & { timestamp?: number }).timestamp,
           account: ((n.data as { account?: unknown } | null)?.account as string | undefined) ?? null,

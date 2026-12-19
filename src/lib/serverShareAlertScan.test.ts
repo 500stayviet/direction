@@ -82,6 +82,7 @@ type Row = {
   created_by_name: string;
   deleted_at: string | null;
   workspace_shared: boolean;
+  workspace_share_generation: number;
   payload: Record<string, unknown>;
 };
 const WS = "ws-1";
@@ -93,6 +94,7 @@ const row = (id: string, by: string, shared: boolean, payload: Record<string, un
   created_by_name: by,
   deleted_at: null,
   workspace_shared: shared,
+  workspace_share_generation: 0,
   payload,
   ...over,
 });
@@ -230,6 +232,7 @@ describe("8-21-5 후속: /api/alerts/dispatch 서버 권한 검증", () => {
       label: "A의고객",
       workspaceId: WS,
       workspaceShared: true,
+      ownerId: "A",
       ownerUserIds: ["A"],
       generation: 0,
     });
@@ -267,6 +270,7 @@ describe("8-21-5 후속: /api/alerts/dispatch 서버 권한 검증", () => {
       label: "N고객",
       workspaceId: null,
       workspaceShared: false,
+      ownerId: "N",
       ownerUserIds: ["N"],
       generation: 0,
     });

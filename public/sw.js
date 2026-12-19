@@ -54,6 +54,36 @@ function normalizePath(raw) {
   return qs ? path + "?" + qs : path;
 }
 
+function pushIdentity(d, tag) {
+  if (!d || d.v !== 2 || !["match", "newMatch", "share"].includes(d.kind) ||
+      typeof d.account !== "string" || !/^[0-9a-f]{16}$/.test(d.account) ||
+      typeof d.eventId !== "string" || !/^[0-9a-f]{64}$/.test(d.eventId) ||
+      tag !== "dir:v2:" + d.account + ":" + d.eventId || d.tag !== tag) return null;
+  return { v: 2, account: d.account, kind: d.kind, eventId: d.eventId, tag };
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "PUSH_VERSION") event.ports[0]?.postMessage({ v: 2 });
+});
+
+// 로그인 복원 중에는 식별 해시만 저장한다. 일반 탐색이나 notificationclose는 이 경로에 들어오지 않는다.
+function rememberClick(identity) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("direction-push-clicks", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("clicks", { keyPath: "eventId" });
+    req.onerror = reject;
+    req.onblocked = reject;
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction("clicks", "readwrite");
+      tx.objectStore("clicks").put({ ...identity, until: Date.now() + 1800000 });
+      tx.oncomplete = resolve;
+      tx.onabort = reject;
+      db.close();
+    };
+  });
+}
+
 self.addEventListener("push", (event) => {
   let payload = {
     title: "현장동선",
@@ -69,18 +99,25 @@ self.addEventListener("push", (event) => {
     /* ignore */
   }
 
+  const identity = pushIdentity(payload, payload.tag);
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/icon-192.png?v=20260823d",
       badge: "/notification-badge-96.png?v=20260823f", // 투명 단색 — 상태 표시줄 마스킹용
-      tag: payload.tag,
+      tag: !identity && (payload.v != null || String(payload.tag).startsWith("dir:v2:"))
+        ? undefined : payload.tag,
       // 상대 경로로 정규화해 저장 — 이전 절대 링크도 같은 서비스일 때만 경로로 바뀐다
       // account: 수신 계정의 해시 키(16자 hex)만 허용 — 앱이 확인 완료한 알림을 같은 계정에서만 정리하는 데 쓴다
       data: {
         url: normalizePath(payload.url),
+        ...(identity || {}),
         ...(typeof payload.account === "string" && /^[0-9a-f]{16}$/.test(payload.account) ? { account: payload.account } : {}),
       },
+    }).then(async () => {
+      if (!identity) return;
+      const windows = await self.clients.matchAll({ type: "window" }).catch(() => []);
+      for (const client of windows) client.postMessage({ type: "PUSH_SHOWN", identity });
     })
   );
 });
@@ -162,5 +199,9 @@ async function routeClick(path) {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const path = normalizePath(event.notification.data && event.notification.data.url);
-  event.waitUntil(routeClick(path));
+  const identity = pushIdentity(event.notification.data, event.notification.tag);
+  event.waitUntil((async () => {
+    if (identity) await rememberClick(identity).catch(() => undefined);
+    await routeClick(path);
+  })());
 });

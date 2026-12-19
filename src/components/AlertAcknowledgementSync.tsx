@@ -1,5 +1,7 @@
 "use client";
 
+import { attachOsSync } from "@/lib/notificationBadgeSync";
+import { listPageNotifications } from "@/lib/webNotifications";
 import { useEffect } from "react";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { getAccessToken, getAuthEpoch, peekCurrentUser } from "@/lib/auth";
@@ -98,8 +100,10 @@ export function AlertAcknowledgementSync() {
     const shares = attachShareAckSync(uid, sync, isCurrent, safeLocalStorage(), (e) =>
       isHiddenByState(getHideSnapshot(), e.kind === "navi" ? "schedules" : e.kind, e.itemId, e.generation));
     const offHides = subscribeHideChanges(shares.apply);
+    const detachOs = attachOsSync(uid, sync, isCurrent, listPageNotifications);
     void sync.start();
     return () => {
+      detachOs();
       offHides();
       shares.detach();
       detachChat();
