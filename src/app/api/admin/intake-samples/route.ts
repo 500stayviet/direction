@@ -1,3 +1,4 @@
+import { adminExactCount, adminRange, adminSampleStatus } from "@/lib/adminPagination";
 import { NextResponse } from "next/server";
 import {
   requireAdminSession,
@@ -9,7 +10,6 @@ import type {
   IntakeSampleStatus,
 } from "@/lib/intakeSampleCollect";
 import {
-  summarizeIntakeSampleStats,
   type IntakeSampleRow,
 } from "@/lib/intakeSampleExport";
 import { withApiErrorLog } from "@/lib/appErrorLog";
@@ -53,61 +53,45 @@ async function __GET_handler(request: Request) {
 
   try {
     const url = new URL(request.url);
-    const status = url.searchParams.get("status");
-    const limit = Math.min(
-      500,
-      Math.max(20, Number(url.searchParams.get("limit") ?? 100) || 100)
-    );
-
-    let query = auth.admin
-      .from("intake_parse_samples")
-      .select("*")
+    const status = adminSampleStatus(url.searchParams.get("status"));
+    if (!status) {
+      return NextResponse.json({ ok: false, message: "상태가 올바르지 않습니다." }, { status: 400 });
+    }
+    const { offset, limit } = adminRange(url, 20, 500);
+    const table = () => auth.admin.from("intake_parse_samples");
+    const count = () => table().select("id", { count: "exact", head: true });
+    const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+    let query = table()
+      .select("kind, source, raw_text, id, parsed, missing_fields, status, created_at, exported_at, reviewed_at", { count: "exact" })
       .order("created_at", { ascending: false })
-      .limit(limit);
+      .order("id", { ascending: false })
+      .range(offset, offset + limit - 1);
+    if (status !== "all") query = query.eq("status", status);
 
-    if (
-      status === "new" ||
-      status === "exported" ||
-      status === "reviewed"
-    ) {
-      query = query.eq("status", status);
-    }
-
-    const { data, error } = await query;
-    if (error) {
-      return NextResponse.json(
-        { ok: false, message: error.message },
-        { status: 500 }
-      );
-    }
-
-    const samples = (data ?? []).map((row) =>
-      mapRow(row as Record<string, unknown>)
-    );
-
-    const { data: statRows, error: statError } = await auth.admin
-      .from("intake_parse_samples")
-      .select("status, source, created_at")
-      .order("created_at", { ascending: false })
-      .limit(2000);
-
-    if (statError) {
-      return NextResponse.json(
-        { ok: false, message: statError.message },
-        { status: 500 }
-      );
-    }
-
-    const stats = summarizeIntakeSampleStats(
-      (statRows ?? []).map((row) =>
-        mapRow({ ...row, raw_text: "", parsed: {}, missing_fields: [] })
-      )
-    );
-
+    // 상태별 건수는 필터와 무관한 전체 통계이자 해당 목록의 정확한 건수다.
+    const [result, all, fresh, exported, weekCount, messageCount] =
+      await Promise.all([
+        query,
+        status === "all" ? null : adminExactCount(count()),
+        status === "new" ? null : adminExactCount(count().eq("status", "new")),
+        status === "exported" ? null : adminExactCount(count().eq("status", "exported")),
+        adminExactCount(count().gte("created_at", weekAgo)),
+        adminExactCount(count().eq("source", "message")),
+      ]);
+    if (result.error) throw new Error(result.error.message);
+    if (result.count == null) throw new Error("건수 조회 실패");
+    const samples = result.data.map(row => mapRow(row));
+    const total = result.count;
+    const newCount = fresh ?? total;
+    const exportedCount = exported ?? total;
+    // 스키마가 허용하는 상태는 세 종류, 수집 경로는 메시지와 사진 두 종류다.
+    const stats = {
+      total: all ?? total, newCount, exportedCount,
+      reviewedCount: (all ?? total) - newCount - exportedCount, weekCount,
+      messageCount, photoCount: (all ?? total) - messageCount,
+    };
     return NextResponse.json({
-      ok: true,
-      stats,
-      samples,
+      ok: true, stats, samples, total, limit, offset, hasMore: offset + samples.length < total,
       ai: {
         keyConfigured: isIntakeAiKeyConfigured(),
         keyEnv: "DEEPSEEK_API_KEY",

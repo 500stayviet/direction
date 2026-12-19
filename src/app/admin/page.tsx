@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AdminListControls, Chevron, useAdminList } from "@/components/admin/AdminListControls";
+import { AdminListControls, Chevron, requestAdminPage, useAdminList, useAdminReport } from "@/components/admin/AdminListControls";
 import { ADMIN_PAGE_SIZE } from "@/lib/adminPagination";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -375,6 +375,232 @@ export default function AdminPage() {
   return <AdminSession key={generation} expired={expired} reset={reset} />;
 }
 
+const errorTime = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+});
+const auditTime = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric",
+  hour: "2-digit", minute: "2-digit", hour12: false,
+});
+
+type ErrorLog = {
+  id: string; createdAt: string; method: string; path: string; status: number; message: string;
+};
+type AuditLog = {
+  id: string; createdAt: string; action: string; actorName: string; entityType: string; entityId: string;
+};
+type LogFilter = { q: string; from: string; to: string; status: string };
+type LogDetail = { id: string; reportText: string; stack: string; bodyPreview: string };
+
+function AdminErrorRows({ rows, token, clearSession }: {
+  rows: ErrorLog[]; token: string; clearSession: () => void;
+}) {
+  const [detail, setDetail] = useState<LogDetail | null>(null);
+  const [expanded, setExpanded] = useState("");
+  const [copied, setCopied] = useState("");
+  const [pending, setPending] = useState("");
+  const [failure, setFailure] = useState("");
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  const select = async (id: string, copy: boolean) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setFailure("");
+    setPending(id);
+    try {
+      let item = detail;
+      if (item?.id !== id) {
+        const res = await fetch("/api/admin/error-logs?id=" + encodeURIComponent(id), {
+          headers: authHeaders(token), signal: controller.signal,
+        });
+        if (res.status === 401) return clearSession();
+        const body = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok || !body.ok || body.detail?.id !== id) throw new Error();
+        item = body.detail as LogDetail;
+        setDetail(item);
+        setExpanded("");
+      }
+      if (copy) {
+        await navigator.clipboard.writeText(item.reportText);
+        setCopied(id);
+        window.setTimeout(() => setCopied(""), 1500);
+      } else {
+        setExpanded(current => current === id ? "" : id);
+      }
+    } catch {
+      if (!controller.signal.aborted) setFailure(id);
+    } finally {
+      if (!controller.signal.aborted) setPending("");
+    }
+  };
+
+  return rows.map(row => {
+    const open = expanded === row.id && detail?.id === row.id;
+    return (
+      <div key={row.id} className="border-t border-[#e9eef6] py-3 text-sm [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1 lg:grid lg:grid-cols-[180px_minmax(0,1fr)]">
+            <time className="text-[12px] text-[#657895]">{errorTime.format(new Date(row.createdAt))}</time>
+            <div>
+              <strong><span className="text-red-600">{row.status}</span> {row.method} {row.path}</strong>
+              {row.message.startsWith("[AI]") ? <span className="ml-1 rounded bg-violet-100 px-1 text-xs font-bold text-violet-700">AI</span> : null}
+              <p className="mt-1 line-clamp-2 text-[13px] text-gray-600">{row.message || "(메시지 없음)"}</p>
+            </div>
+          </div>
+          <div className="flex flex-col gap-1 min-[390px]:flex-row">
+            {["복사", "상세"].map(action => (
+              <button type="button" key={action} disabled={pending === row.id}
+                className="min-h-10 min-w-11 rounded-lg border border-[#d4dff0] px-2 text-xs font-bold"
+                onClick={() => void select(row.id, action === "복사")}>
+                {action === "복사" ? copied === row.id ? "복사됨" : "복사" : open ? "접기" : "상세"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {failure === row.id ? <p role="alert" className="text-red-600">요청에 실패했어요. 다시 시도해 주세요.</p> : null}
+        {open ? (
+          <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-[#f7f9fc] p-3 text-xs whitespace-pre-wrap break-all">
+            {detail.reportText || [row.message, detail.bodyPreview, detail.stack].filter(Boolean).join("\n")}
+          </pre>
+        ) : null}
+      </div>
+    );
+  });
+}
+
+function AdminLogPanel({ errors, token, clearSession, initial, remember, onBadge, markSeen, first }: {
+  first: ReturnType<typeof requestAdminPage>;
+  errors: boolean; token: string; clearSession: () => void; initial: LogFilter;
+  remember: (value: LogFilter) => void; onBadge: (n: number) => void; markSeen: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [seen] = useState(readErrorSeenAt);
+  const path = errors ? "error-logs" : "audit-logs";
+  const { panel, data, change, filters, loading, feedback, pager } = useAdminReport<{
+    rows: (ErrorLog | AuditLog)[]; total: number; offset: number; errorCount?: number;
+  }>(path, token, clearSession, errors ? { ...initial, badgeSince: seen ?? "" } : initial, first);
+
+  useEffect(() => {
+    if (typeof data?.errorCount === "number" && seen === readErrorSeenAt()) onBadge(data.errorCount);
+  }, [data, onBadge, seen]);
+
+  const apply = (next: LogFilter) => {
+    const values = { ...next, q: next.q.trim() };
+    setDraft(values);
+    remember(values);
+    change(values);
+  };
+  const clear = async () => {
+    const scope = filters.status === "all" ? "전체" : filters.status === "5xx" ? "500대" : "400대";
+    if (!confirm(`검색어와 기간에 관계없이 ${scope} API 에러 로그를 모두 삭제할까요?\n복구할 수 없습니다.`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/error-logs?status=" + filters.status, {
+        method: "DELETE", headers: authHeaders(token),
+      });
+      if (res.status === 401) return clearSession();
+      const body = await res.json();
+      if (!res.ok || !body.ok) throw new Error();
+      markSeen();
+      change(initial);
+      alert(`API 에러 로그 ${body.count}건을 삭제했습니다.`);
+    } catch {
+      alert("에러 로그 정리에 실패했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const download = async () => {
+    setBusy(true);
+    try {
+      const { from, to, q } = filters;
+      const params = new URLSearchParams({ from, to, q });
+      const res = await fetch("/api/admin/audit-logs/export?" + params, { headers: authHeaders(token) });
+      if (res.status === 401) return clearSession();
+      if (!res.ok) return alert((await res.json()).message ?? "다운로드 실패");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await res.blob());
+      link.download = `audit-logs_${from}_${to}.csv`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      alert("다운로드 실패");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changed = draft.q.trim() !== filters.q || draft.from !== filters.from || draft.to !== filters.to;
+  const field = "h-11 min-w-0 w-full rounded-[10px] border border-[#d4dff0] bg-white px-2.5 text-[13px]";
+  const label = errors ? "API 에러" : "감사 기록";
+  return (
+    <div ref={panel} role="region" aria-label={label} aria-busy={loading}
+      className="scroll-mt-12 bg-white px-3.5 pt-3.5 pb-2 lg:scroll-mt-0 lg:rounded-2xl lg:border lg:border-[#dee6f3] lg:px-6 lg:pt-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[16px] font-bold lg:text-[20px]">{label}</h2>
+        {data ? <span aria-live="polite" className="text-[13px] font-bold text-[#2464ca]">전체 {data.total.toLocaleString("ko-KR")}건</span> : null}
+      </div>
+      <p className="mt-1 text-xs leading-relaxed text-[#657895]">
+        {errors ? "기본 500대 · 로그인 실패(4xx) 제외 · 다른 탭으로 이동하면 오류 배지가 초기화됩니다."
+          : "CSV는 조회 조건 기준 · 최근 1만 건 · 최대 366일"}
+      </p>
+      <form className="my-3 space-y-2" onSubmit={event => { event.preventDefault(); apply(draft); }}>
+        <div className="grid items-end gap-2 lg:grid-cols-[380px_1fr]">
+          <div className="grid grid-cols-2 gap-2">
+            {(["from", "to"] as const).map(key => (
+              <label key={key} className="min-w-0 text-xs text-[#657895]">
+                {key === "from" ? "시작" : "종료"}
+                <input type="date" value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}
+                  className={field + " mt-1 block !px-1.5 max-[350px]:!text-[12px]"} />
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input type="search" value={draft.q} onChange={e => setDraft({ ...draft, q: e.target.value })}
+              aria-label={label + " 검색"} className={field} enterKeyHint="search"
+              placeholder={errors ? "경로·메시지 검색" : "관리자·행동·대상 검색"} />
+            <button type="submit" disabled={busy} className="h-11 shrink-0 rounded-[10px] bg-[#246df5] px-4 text-sm font-bold text-white">조회</button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          {errors ? <>
+            <div className="flex gap-1">
+              {[["all","전체"],["4xx","400대"],["5xx","500대"]].map(([id, name]) => (
+                <button type="button" key={id} disabled={busy} aria-pressed={filters.status === id}
+                  className="min-h-10 rounded-lg bg-gray-100 px-2.5 text-[13px] font-bold aria-pressed:bg-[#246df5] aria-pressed:text-white"
+                  onClick={() => apply({ ...draft, status: id })}>{name}</button>
+              ))}
+            </div>
+            <button type="button" disabled={busy || !data} onClick={() => void clear()}
+              className="min-h-10 rounded-lg border border-red-200 bg-red-50 px-2 text-xs font-bold text-red-600">로그 정리</button>
+          </> : <>
+            <button type="button" disabled={busy || !data || changed || !filters.from || !filters.to}
+              className="min-h-11 rounded-[10px] bg-[#edf4ff] px-4 text-sm font-bold text-[#2464ca] disabled:opacity-50"
+              onClick={() => void download()}>CSV 다운로드</button>
+            {changed ? <p className="text-xs text-[#657895]">조건을 변경한 뒤 조회해 주세요.</p> : null}
+          </>}
+        </div>
+      </form>
+      {feedback ?? (!data?.rows.length ? <p className="py-6 text-center text-sm">검색 결과가 없습니다.</p>
+        : errors ? <AdminErrorRows rows={data.rows as ErrorLog[]} token={token} clearSession={clearSession} />
+        : (data.rows as AuditLog[]).map(row => (
+          <div key={row.id} className="grid min-h-[65px] items-center gap-1 border-t border-[#e9eef6] py-3 text-sm [overflow-wrap:anywhere] lg:grid-cols-[180px_1fr_1fr_1fr]">
+            <time className="text-xs text-[#657895]">{auditTime.format(new Date(row.createdAt))}</time>
+            <strong>{row.actorName}</strong>
+            <span>{row.action.replace(/^admin_/, "")}</span>
+            <span className="text-[13px] text-[#506b91]">{row.entityType}{row.entityId ? " · " + row.entityId : ""}</span>
+          </div>
+        )))}
+      {pager}
+    </div>
+  );
+}
+
 function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: boolean) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -454,39 +680,14 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     password: "",
     role: "staff" as AdminRole,
   });
-  const [auditLogs, setAuditLogs] = useState<
-    {
-      id: string;
-      actorName: string;
-      action: string;
-      entityType: string;
-      entityId: string;
-      detail: Record<string, unknown>;
-      createdAt: string;
-    }[]
-  >([]);
-  const [auditQ, setAuditQ] = useState("");
-  const [auditFrom, setAuditFrom] = useState(() => daysAgoISO(30));
-  const [auditTo, setAuditTo] = useState(() => todayISO());
-
-  const [errorLogs, setErrorLogs] = useState<
-    {
-      id: string;
-      createdAt: string;
-      status: number;
-      method: string;
-      path: string;
-      message: string;
-      reportText: string;
-    }[]
-  >([]);
-  const [errorLogQ, setErrorLogQ] = useState("");
-  const [errorLogStatus, setErrorLogStatus] = useState<"all" | "4xx" | "5xx">(
-    "5xx"
-  );
-  const [copiedErrorId, setCopiedErrorId] = useState<string | null>(null);
+  const [auditFilter, setAuditFilter] = useState<LogFilter>(() => ({
+    from: daysAgoISO(30), to: todayISO(), q: "", status: "all",
+  }));
+  const [errorFilter, setErrorFilter] = useState<LogFilter>({
+    from: "", to: "", q: "", status: "5xx",
+  });
   const [errorBadge, setErrorBadge] = useState(0);
-  const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null);
+  const [logRequest, setLogRequest] = useState<ReturnType<typeof requestAdminPage> | null>(null);
 
   const [promoCodes, setPromoCodes] = useState<PromoCodeRow[]>([]);
   const [earlyBird, setEarlyBird] = useState<EarlyBirdCampaign | null>(null);
@@ -651,59 +852,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     setStaffList(body.staff ?? []);
   }, [clearSession]);
 
-  const loadAuditLogs = useCallback(
-    async (token: string, q = "", from = auditFrom, to = auditTo) => {
-      const params = new URLSearchParams({ limit: "30" });
-      if (q) params.set("q", q);
-      if (from) params.set("from", from);
-      if (to) params.set("to", to);
-      const res = await fetch(`/api/admin/audit-logs?${params}`, {
-        headers: authHeaders(token),
-      });
-      if (checkAdminUnauthorized(res)) {
-        clearSession();
-        return;
-      }
-      const body = (await res.json()) as {
-        ok?: boolean;
-        rows?: typeof auditLogs;
-        message?: string;
-      };
-      if (!res.ok || !body.ok) throw new Error(body.message ?? "로그 조회 실패");
-      setAuditLogs(body.rows ?? []);
-    },
-    [auditFrom, auditTo, clearSession]
-  );
-
-  const loadErrorLogs = useCallback(
-    async (
-      token: string,
-      q = "",
-      status: "all" | "4xx" | "5xx" = "5xx"
-    ) => {
-      const params = new URLSearchParams({ limit: "40" });
-      if (q.trim()) params.set("q", q.trim());
-      if (status !== "all") params.set("status", status);
-      const res = await fetch(`/api/admin/error-logs?${params}`, {
-        headers: authHeaders(token),
-      });
-      if (checkAdminUnauthorized(res)) {
-        clearSession();
-        return;
-      }
-      const body = (await res.json()) as {
-        ok?: boolean;
-        message?: string;
-        rows?: typeof errorLogs;
-      };
-      if (!res.ok || !body.ok) {
-        throw new Error(body.message ?? "에러 로그 조회 실패");
-      }
-      setErrorLogs(body.rows ?? []);
-    },
-    [clearSession]
-  );
-
   const loadErrorBadge = useCallback(
     async (token: string) => {
       const params = new URLSearchParams({ count: "1", status: "5xx" });
@@ -730,16 +878,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     writeErrorSeenAt(new Date().toISOString());
     setErrorBadge(0);
   }, []);
-
-  const copyErrorReport = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedErrorId(id);
-      window.setTimeout(() => setCopiedErrorId(null), 1500);
-    } catch {
-      setError("클립보드 복사에 실패했습니다.");
-    }
-  };
 
   const loadPromoEvents = useCallback(
     async (token: string) => {
@@ -814,7 +952,9 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
   useEffect(() => {
     if (!session || session.role !== "super") return;
     const tick = window.setInterval(() => {
-      void loadErrorBadge(session.token);
+      void loadErrorBadge(session.token).catch(() => {
+        // 일시적인 네트워크 오류가 나도 직전 숫자를 유지한다.
+      });
     }, 60_000);
     return () => window.clearInterval(tick);
   }, [session, loadErrorBadge]);
@@ -1001,6 +1141,14 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
       markErrorsSeenOnLeave();
     }
     if (next === tab) return;
+    logRequest?.controller.abort();
+    if (session.role === "super" && (next === "errors" || next === "logs")) {
+      const errors = next === "errors";
+      setLogRequest(requestAdminPage(errors ? "error-logs" : "audit-logs", session.token,
+        errors ? { ...errorFilter, badgeSince: readErrorSeenAt() ?? "" } : auditFilter));
+    } else {
+      setLogRequest(null);
+    }
     accountList.cancel();
     propertyList.cancel();
     teamList.cancel();
@@ -1009,6 +1157,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     if (window.scrollY) window.scrollTo(0, 0);
     setTab(next);
     setError("");
+    if (next === "errors" || next === "logs" || next === "parser") return;
     if (next === "accounts") {
       accountList.setInput(accountList.q);
       await loadAccounts(session.token, accountList.q, accountList.offset);
@@ -1035,13 +1184,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
       }
       if (next === "events" && session.role === "super") {
         await loadPromoEvents(session.token);
-      }
-      if (next === "errors" && session.role === "super") {
-        await loadErrorLogs(session.token, errorLogQ, errorLogStatus);
-        await loadErrorBadge(session.token);
-      }
-      if (next === "logs" && session.role === "super") {
-        await loadAuditLogs(session.token, auditQ, auditFrom, auditTo);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "불러오기 실패");
@@ -1139,7 +1281,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
   const row = "flex min-h-[65px] w-full items-center gap-2 border-t border-[#e9eef6] py-2 text-left text-[14px] [overflow-wrap:anywhere] hover:bg-slate-50 min-[351px]:min-h-[70px] lg:min-h-[65px] lg:px-6 lg:first:border-none ";
   const more = <span className="shrink-0 text-[#91a5c3]"><Chevron /></span>;
   const teamGrid = "lg:grid lg:grid-cols-[50%_22%_1fr_16px] lg:items-center lg:gap-0";
-  const details = tab !== "accounts" && tab !== "properties" && tab !== "teams";
+  const details = !["accounts", "properties", "teams", "parser", "errors", "logs"].includes(tab);
 
   return (
     <main className="admin-workspace min-h-dvh bg-white text-[#132a49] lg:bg-[#f4f7fb] lg:pl-[218px]">
@@ -2278,350 +2420,16 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
           </Card>
         ) : null}
 
-        {tab === "parser" && isSuper && session ? (
-          <ParsersAdminPanel
-            token={session.token}
-          />
-        ) : null}
-
-        {tab === "errors" && isSuper ? (
-          <Card className="space-y-2.5 !p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[14px] font-bold">API 에러</p>
-                <p className="mt-0.5 text-[11px] leading-snug text-gray-500">
-                  기본 500대 · 로그인 실패(4xx)는 기록하지 않음 · 「복사」후
-                  Cursor에 붙여넣기 · 다른 탭으로 나가면 알림 숫자 초기화
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={busy || !session}
-                className="shrink-0 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-600 disabled:opacity-50"
-                onClick={() => {
-                  if (!session) return;
-                  const scopeLabel =
-                    errorLogStatus === "4xx"
-                      ? "400대"
-                      : errorLogStatus === "5xx"
-                        ? "500대"
-                        : "전체";
-                  if (
-                    !confirm(
-                      `표시 중인 ${scopeLabel} API 에러 로그를 모두 삭제할까요?\n\n복사하지 않은 내용은 복구할 수 없습니다.`
-                    )
-                  ) {
-                    return;
-                  }
-                  void (async () => {
-                    setBusy(true);
-                    setError("");
-                    try {
-                      const params = new URLSearchParams();
-                      if (errorLogStatus !== "all") {
-                        params.set("status", errorLogStatus);
-                      }
-                      const qs = params.toString();
-                      const res = await fetch(
-                        `/api/admin/error-logs${qs ? `?${qs}` : ""}`,
-                        {
-                          method: "DELETE",
-                          headers: authHeaders(session.token),
-                        }
-                      );
-                      const body = (await res.json()) as {
-                        ok?: boolean;
-                        message?: string;
-                        count?: number;
-                      };
-                      if (!res.ok || !body.ok) {
-                        setError(body.message ?? "에러 로그 정리 실패");
-                        return;
-                      }
-                      setErrorLogs([]);
-                      setExpandedErrorId(null);
-                      markErrorsSeenOnLeave();
-                      alert(
-                        `API 에러 로그 ${body.count ?? 0}건을 삭제했습니다.`
-                      );
-                    } catch {
-                      setError("에러 로그 정리에 실패했습니다.");
-                    } finally {
-                      setBusy(false);
-                    }
-                  })();
-                }}
-              >
-                로그 정리
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {(
-                [
-                  ["all", "전체"],
-                  ["4xx", "400대"],
-                  ["5xx", "500대"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={[
-                    "rounded-lg px-2.5 py-1.5 text-[11px] font-bold",
-                    errorLogStatus === id
-                      ? "bg-[#3182F6] text-white"
-                      : "bg-gray-100 text-gray-600",
-                  ].join(" ")}
-                  onClick={() => {
-                    setErrorLogStatus(id);
-                    if (!session) return;
-                    void loadErrorLogs(session.token, errorLogQ, id).catch(
-                      (e) =>
-                        setError(
-                          e instanceof Error ? e.message : "에러 로그 조회 실패"
-                        )
-                    );
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="flex gap-1.5">
-              <input
-                value={errorLogQ}
-                onChange={(e) => setErrorLogQ(e.target.value)}
-                placeholder="경로·메시지 검색"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
-              />
-              <Button
-                type="button"
-                className="!min-h-[36px] shrink-0 !px-2.5 !text-[12px]"
-                disabled={busy || !session}
-                onClick={() => {
-                  if (!session) return;
-                  setBusy(true);
-                  void loadErrorLogs(session.token, errorLogQ, errorLogStatus)
-                    .catch((e) =>
-                      setError(
-                        e instanceof Error ? e.message : "에러 로그 조회 실패"
-                      )
-                    )
-                    .finally(() => setBusy(false));
-                }}
-              >
-                조회
-              </Button>
-            </div>
-            <div className="overflow-hidden rounded-xl border border-red-100">
-              {errorLogs.map((row, idx) => {
-                const when = new Intl.DateTimeFormat("ko-KR", {
-                  timeZone: "Asia/Seoul",
-                  month: "2-digit",
-                  day: "2-digit",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  second: "2-digit",
-                  hour12: false,
-                }).format(new Date(row.createdAt));
-                const open = expandedErrorId === row.id;
-                return (
-                  <div
-                    key={row.id}
-                    className={[
-                      "space-y-1.5 px-2.5 py-2.5",
-                      idx > 0 ? "border-t border-red-100" : "",
-                      row.status >= 500 ? "bg-red-50" : "bg-red-50/70",
-                    ].join(" ")}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] text-red-400/90">{when}</p>
-                        <p className="mt-0.5 break-all text-[12px] font-bold leading-snug text-gray-900">
-                          <span className="text-red-600">{row.status}</span>{" "}
-                          {row.method} {row.path}
-                          {row.message.startsWith("[AI]") ? (
-                            <span className="ml-1 rounded bg-violet-100 px-1 py-0.5 align-middle text-[10px] font-bold text-violet-700">
-                              AI
-                            </span>
-                          ) : null}
-                        </p>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] text-gray-600">
-                          {row.message || "(메시지 없음)"}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col gap-1">
-                        <button
-                          type="button"
-                          className="rounded-lg bg-white/80 px-2 py-1 text-[11px] font-bold text-gray-700 ring-1 ring-red-100"
-                          onClick={() =>
-                            void copyErrorReport(row.id, row.reportText)
-                          }
-                        >
-                          {copiedErrorId === row.id ? "복사됨" : "복사"}
-                        </button>
-                        <button
-                          type="button"
-                          className="rounded-lg bg-white/80 px-2 py-1 text-[11px] font-bold text-gray-500 ring-1 ring-red-100"
-                          onClick={() =>
-                            setExpandedErrorId((cur) =>
-                              cur === row.id ? null : row.id
-                            )
-                          }
-                        >
-                          {open ? "접기" : "상세"}
-                        </button>
-                      </div>
-                    </div>
-                    {open ? (
-                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-white/90 p-2 text-[10px] leading-relaxed text-gray-600 ring-1 ring-red-100">
-                        {row.reportText}
-                      </pre>
-                    ) : null}
-                  </div>
-                );
-              })}
-              {errorLogs.length === 0 ? (
-                <p className="bg-white py-3 text-center text-gray-400">
-                  기록된 에러가 없습니다.
-                </p>
-              ) : null}
-            </div>
-          </Card>
-        ) : null}
-
-        {tab === "logs" && isSuper ? (
-          <Card className="space-y-2.5 !p-3">
-            <div>
-              <p className="text-[14px] font-bold">감사 로그</p>
-              <p className="mt-0.5 text-[11px] text-gray-500">
-                기간 선택 후 조회·CSV 다운로드 (최대 1만 건·366일)
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <label className="block text-[11px] text-gray-500">
-                시작
-                <input
-                  type="date"
-                  value={auditFrom}
-                  onChange={(e) => setAuditFrom(e.target.value)}
-                  className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
-                />
-              </label>
-              <label className="block text-[11px] text-gray-500">
-                종료
-                <input
-                  type="date"
-                  value={auditTo}
-                  onChange={(e) => setAuditTo(e.target.value)}
-                  className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
-                />
-              </label>
-            </div>
-            <div className="flex gap-1.5">
-              <input
-                value={auditQ}
-                onChange={(e) => setAuditQ(e.target.value)}
-                placeholder="관리자·행동·대상 검색"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    void loadAuditLogs(
-                      session.token,
-                      auditQ,
-                      auditFrom,
-                      auditTo
-                    ).catch((err) =>
-                      setError(
-                        err instanceof Error ? err.message : "로그 조회 실패"
-                      )
-                    );
-                  }
-                }}
-              />
-              <Button
-                className="!min-h-[36px] !px-2.5 !text-[12px]"
-                disabled={busy}
-                onClick={() =>
-                  void loadAuditLogs(
-                    session.token,
-                    auditQ,
-                    auditFrom,
-                    auditTo
-                  ).catch((e) =>
-                    setError(e instanceof Error ? e.message : "로그 조회 실패")
-                  )
-                }
-              >
-                조회
-              </Button>
-            </div>
-            <Button
-              fullWidth
-              variant="secondary"
-              className="!min-h-[36px] !text-[12px]"
-              disabled={busy || !auditFrom || !auditTo}
-              onClick={() => {
-                void (async () => {
-                  setBusy(true);
-                  try {
-                    const params = new URLSearchParams({
-                      from: auditFrom,
-                      to: auditTo,
-                    });
-                    if (auditQ.trim()) params.set("q", auditQ.trim());
-                    const res = await fetch(
-                      `/api/admin/audit-logs/export?${params}`,
-                      { headers: authHeaders(session.token) }
-                    );
-                    if (checkAdminUnauthorized(res)) {
-                      clearSession();
-                      return;
-                    }
-                    if (!res.ok) {
-                      const body = (await res.json()) as { message?: string };
-                      alert(body.message ?? "다운로드 실패");
-                      return;
-                    }
-                    const blob = await res.blob();
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `audit-logs_${auditFrom}_${auditTo}.csv`;
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                    URL.revokeObjectURL(url);
-                  } finally {
-                    setBusy(false);
-                  }
-                })();
-              }}
-            >
-              CSV 다운로드
-            </Button>
-            <div className="space-y-1 text-[12px]">
-              {auditLogs.map((row) => (
-                <div
-                  key={row.id}
-                  className="border-b border-gray-50 py-2"
-                >
-                  <p className="font-semibold text-gray-900">
-                    {formatSeoulDateTime(row.createdAt)} · {row.actorName}
-                  </p>
-                  <p className="text-[11px] text-gray-600">
-                    {row.action.replace(/^admin_/, "")} · {row.entityType}
-                    {row.entityId ? ` · ${row.entityId}` : ""}
-                  </p>
-                </div>
-              ))}
-              {auditLogs.length === 0 ? (
-                <p className="py-3 text-center text-gray-400">로그가 없습니다.</p>
-              ) : null}
-            </div>
-          </Card>
-        ) : null}
         </div>
+        {tab === "parser" && isSuper ? (
+          <ParsersAdminPanel token={session.token} clearSession={clearSession} />
+        ) : null}
+        {(tab === "errors" || tab === "logs") && isSuper && logRequest ? (
+          <AdminLogPanel first={logRequest} key={tab} errors={tab === "errors"} token={session.token} clearSession={clearSession}
+            initial={tab === "errors" ? errorFilter : auditFilter}
+            remember={tab === "errors" ? setErrorFilter : setAuditFilter}
+            onBadge={setErrorBadge} markSeen={markErrorsSeenOnLeave} />
+        ) : null}
       </div>
 
       <Modal

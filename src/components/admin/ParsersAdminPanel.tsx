@@ -7,15 +7,16 @@ import { NaviMeetingParserAdminPanel } from "@/components/admin/NaviMeetingParse
 
 type Props = {
   token: string;
+  clearSession: () => void;
   onNewCount?: (count: number) => void;
 };
 
-export function ParsersAdminPanel({ token, onNewCount }: Props) {
+export function ParsersAdminPanel({ token, onNewCount, clearSession }: Props) {
   const [category, setCategory] = useState<"intake" | "navi">("intake");
 
   return (
-    <div className="space-y-3">
-      <div className="flex gap-2">
+    <div className="space-y-3 lg:rounded-2xl lg:border lg:border-[#dee6f3] lg:bg-white">
+      <div className="flex flex-wrap gap-2 px-3.5 pt-3.5 lg:px-6 lg:pt-5">
         <Button
           type="button"
           variant={category === "intake" ? "primary" : "secondary"}
@@ -35,11 +36,10 @@ export function ParsersAdminPanel({ token, onNewCount }: Props) {
       </div>
 
       {category === "intake" ? (
-        <IntakeParserAdminPanel token={token} onNewCount={onNewCount} />
+        <IntakeParserAdminPanel token={token} clearSession={clearSession} onNewCount={onNewCount} />
       ) : (
-        <NaviMeetingParserAdminPanel token={token} />
+        <NaviMeetingParserAdminPanel token={token} clearSession={clearSession} />
       )}
     </div>
   );
 }
-

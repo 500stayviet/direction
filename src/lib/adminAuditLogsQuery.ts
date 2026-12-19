@@ -1,21 +1,9 @@
+import { adminDateRange, adminTextFilter } from "./adminPagination";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-export function parseAuditLogDateRange(
-  from: string,
-  to: string
-): { startIso: string; endIso: string } | null {
-  const f = from.trim();
-  const t = to.trim();
-  if (!ISO_DATE.test(f) || !ISO_DATE.test(t)) return null;
-  const startIso = new Date(`${f}T00:00:00+09:00`).toISOString();
-  const endIso = new Date(`${t}T23:59:59.999+09:00`).toISOString();
-  if (startIso > endIso) return null;
-  return { startIso, endIso };
-}
+export const parseAuditLogDateRange = adminDateRange;
 
 export type AuditLogRow = {
   id: string;
@@ -34,54 +22,53 @@ export async function fetchAdminAuditLogs(
     from?: string;
     to?: string;
     limit: number;
+    offset?: number;
   }
-): Promise<{ rows: AuditLogRow[]; error?: string }> {
-  const rawQ = (input.q ?? "").trim();
-  const safeQ = rawQ.replace(/[%_,]/g, "").trim();
-  const range =
-    input.from && input.to
-      ? parseAuditLogDateRange(input.from, input.to)
-      : null;
-
-  let query = admin
-    .from("audit_logs")
-    .select(
-      "id, actor_name, action, entity_type, entity_id, detail, created_at"
-    )
-    .like("action", "admin_%")
-    .order("created_at", { ascending: false })
-    .limit(input.limit);
-
-  if (range) {
-    query = query.gte("created_at", range.startIso).lte("created_at", range.endIso);
+): Promise<{ rows: AuditLogRow[]; total: number; error?: string }> {
+  const filter = adminTextFilter(["actor_name", "action", "entity_id"], input.q ?? "");
+  const range = parseAuditLogDateRange(input.from ?? "", input.to ?? "");
+  if ((input.from || input.to) && !range) {
+    return { rows: [], total: 0, error: "기간이 올바르지 않습니다." };
   }
 
-  if (safeQ) {
-    query = query.or(
-      [
-        `actor_name.ilike.%${safeQ}%`,
-        `action.ilike.%${safeQ}%`,
-        `entity_id.ilike.%${safeQ}%`,
-      ].join(",")
-    );
-  }
+  // 목록과 CSV에 같은 정렬·필터를 쓰고 DB 응답 상한과 무관하게 요청한 범위까지 읽는다.
+  const rows: AuditLogRow[] = [];
+  const offset = input.offset ?? 0;
+  let total = 0;
+  do {
+    const start = offset + rows.length;
+    const size = Math.min(1000, input.limit - rows.length);
+    let query = admin.from("audit_logs")
+      .select("id, actor_name, action, entity_type, entity_id, detail, created_at",
+        rows.length ? {} : { count: "exact" })
+      .like("action", "admin_%")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(start, start + size - 1);
+    if (range) query = query.gte("created_at", range.startIso).lt("created_at", range.untilIso);
+    if (filter) query = query.or(filter);
 
-  const { data, error } = await query;
-  if (error) {
-    return { rows: [], error: error.message };
-  }
+    const { data, error, count } = await query;
+    if (error || (!rows.length && count == null)) {
+      return { rows: [], total: 0, error: error?.message ?? "건수 조회 실패" };
+    }
+    if (!rows.length) total = count ?? 0;
+    if (!data.length && start < total) {
+      return { rows: [], total: 0, error: "기록이 변경되었습니다. 다시 조회해 주세요." };
+    }
+    for (const row of data) {
+      rows.push({
+        id: row.id, actorName: row.actor_name, action: row.action,
+        entityType: row.entity_type, entityId: row.entity_id,
+        detail: row.detail ?? {}, createdAt: row.created_at,
+      });
+    }
+  } while (rows.length < input.limit && offset + rows.length < total);
 
-  return {
-    rows: (data ?? []).map((row) => ({
-      id: row.id,
-      actorName: row.actor_name,
-      action: row.action,
-      entityType: row.entity_type,
-      entityId: row.entity_id,
-      detail: (row.detail as Record<string, unknown>) ?? {},
-      createdAt: row.created_at,
-    })),
-  };
+  if (new Set(rows.map(row => row.id)).size !== rows.length) {
+    return { rows: [], total: 0, error: "기록이 변경되었습니다. 다시 조회해 주세요." };
+  }
+  return { rows, total };
 }
 
 export function auditLogsToCsv(rows: AuditLogRow[]): string {
