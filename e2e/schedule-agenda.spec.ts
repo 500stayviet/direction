@@ -408,6 +408,39 @@ test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 
   await expect(page.getByText(/성내동 123-4/)).toHaveCount(0);
  } finally {await purgeE2eUser(userId);}
 });
+test("방문 직접 입력: 월세에서 매매로 바꾸면 금액이 비고 저장·재열기에도 남지 않으며 호실이 한 번만 보인다",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("visitdeal");
+ let userId:string|undefined;
+ try {
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);await page.goto("/schedules/new");
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:/1\. 고객 방문일정/}).click();
+  await page.getByLabel("고객명",{exact:true}).fill("거래전환 고객");
+  await fillAgendaDateTime(page,futureYmd(6),"11:00");
+  await page.getByRole("button",{name:"＋ 직접 입력"}).click();
+  await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 천호동 301-7");
+  await page.getByLabel("건물명").fill("검수빌");
+  await page.getByLabel("호실").fill("검수빌 301호");
+  const deal=page.getByRole("group",{name:"거래 종류"});
+  await deal.getByRole("button",{name:"월세"}).click();
+  await page.getByLabel("보증금 (만원)").fill("2700");
+  await page.getByLabel("월세 (만원)").fill("83");
+  await deal.getByRole("button",{name:"매매"}).click();
+  await expect(page.getByLabel("매매가 (만원)")).toHaveValue("");
+  await page.getByRole("button",{name:"방문 매물 추가"}).click();
+  await page.getByRole("button",{name:"일정 저장"}).click();
+  await expect(page).toHaveURL(/\/schedules$/);
+  await page.locator("[id^=list-navi-]").filter({hasText:"거래전환 고객"}).click();
+  await expect(page.getByText("검수빌 검수빌")).toHaveCount(0);
+  await expect(page.getByText(/2,?700/)).toHaveCount(0);
+  await page.getByRole("button",{name:"수정",exact:true}).click();
+  await page.getByRole("button",{name:"1번 방문 매물 수정"}).click();
+  await expect(page.getByRole("group",{name:"거래 종류"}).getByRole("button",{name:"매매"})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByLabel("매매가 (만원)")).toHaveValue("");
+ } finally {await purgeE2eUser(userId);}
+});
 
 test("직접입력 고객 불러오기는 선택한 고객을 화면에 반영한다",async({page})=>{
  requireE2eBackendEnv(test);

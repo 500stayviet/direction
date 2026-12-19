@@ -355,6 +355,46 @@ test("더보기·원문·뒤로가기와 홈 원래 탭 복귀", async ({ page }
   }
 });
 
+for (const width of [320, 360, 390, 430]) {
+  test(`홈 인사말 ${width}px: 20개 순환 문구가 가로로 넘치지 않고 390 이상은 한 줄`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width, height: 800 });
+    await openMockMemberHome(page);
+    const greeting = page.locator("[data-daily-greeting]");
+    const seen = new Set<string>();
+    let prevText = "";
+    for (let day = 0; day < 20; day++) {
+      await page.clock.setFixedTime(new Date(Date.UTC(2026, 0, 1 + day, 3)));
+      await page.reload();
+      await expect(greeting).toBeVisible();
+      // hydration 이후 날짜별 문구로 바뀐 것을 확인한다(첫 날은 이전 문구 없음).
+      if (prevText) {
+        await expect
+          .poll(async () => ((await greeting.textContent()) ?? "").replace(/\s+/g, " ").trim())
+          .not.toBe(prevText);
+      }
+      const text = ((await greeting.textContent()) ?? "").replace(/\s+/g, " ").trim();
+      prevText = text;
+      seen.add(text);
+      const metrics = await page.evaluate(() => {
+        const el = document.querySelector("[data-daily-greeting]")!;
+        const tops = [...el.children].map((c) => Math.round(c.getBoundingClientRect().top));
+        const right = Math.max(...[...el.children].map((c) => c.getBoundingClientRect().right));
+        return {
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          oneLine: new Set(tops).size === 1,
+          right,
+        };
+      });
+      expect(metrics.overflow, text).toBeLessThanOrEqual(0);
+      // 390px 미만에서는 묶음 경계에서만 줄이 바뀌므로 어느 줄도 화면 밖으로 나가지 않는다
+      if (width < 390) expect(metrics.right, text).toBeLessThanOrEqual(width);
+      if (width >= 390) expect(metrics.oneLine, text).toBe(true);
+    }
+    expect(seen.size).toBe(20);
+  });
+}
+
 test("법령 상세: 본문 링크와 서식 PDF 링크를 구분한다", async ({ page }) => {
   await openMockMemberHome(page);
   const body = page.getByRole("link", { name: "법령 원문 보기" });

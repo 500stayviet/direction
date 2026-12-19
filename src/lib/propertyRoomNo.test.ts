@@ -18,7 +18,71 @@ import {
   restAddressRoomNoHasHo,
   splitPropertyRoomNo,
   splitRestAddress,
+  propertyAddressView,
 } from "./propertyRoomNo";
+
+describe("propertyAddressView 중복 제거", () => {
+  it("roomNo에 건물명이 이미 있으면 건물명을 한 번만 표시한다", () => {
+    const v = propertyAddressView({ address: "천호동 301-7", buildingName: "검수빌", roomNo: "검수빌 301호" });
+    assert.equal(v.base, "천호동 301-7");
+    assert.equal(v.detail, "검수빌 301호");
+    assert.equal(v.display, "천호동 301-7 검수빌 301호");
+  });
+  it("통합 주소 + 분리 필드의 건물명·지하·호실을 한 번씩만 표시하고 지번은 유지한다", () => {
+    const v = propertyAddressView({
+      address: "서울 강동구 천호동 301-7 검수빌 지하 301호",
+      buildingName: "검수빌",
+      roomNo: "지하 301호",
+    });
+    assert.equal(v.base, "서울 강동구 천호동 301-7");
+    assert.equal(v.detail, "검수빌 지하 301호");
+    assert.equal(v.display, "서울 강동구 천호동 301-7 검수빌 지하 301호");
+  });
+  it("301과 301호는 같은 호실, 1301호·301동은 별개", () => {
+    assert.equal(propertyAddressView({ address: "천호동 301-7", roomNo: "301" }).detail, "301호");
+    assert.equal(
+      propertyAddressView({ address: "천호동 301-7 검수빌 301호", buildingName: "검수빌", roomNo: "301" }).detail,
+      "검수빌 301호"
+    );
+    // 분리된 호실이 있으면 통합 주소의 1301호보다 분리된 301호가 우선한다
+    assert.equal(
+      propertyAddressView({ address: "천호동 301-7 검수빌 1301호", roomNo: "301호" }).detail,
+      "검수빌 301호"
+    );
+    // 1301호 단독은 301호로 합쳐지지 않고 그대로 보존된다
+    assert.equal(propertyAddressView({ address: "천호동 301-7 검수빌 1301호" }).detail, "검수빌 1301호");
+    assert.equal(propertyAddressView({ address: "천호동 301-7", roomNo: "1301호" }).detail, "1301호");
+  });
+  it("구조화 주소가 명시한 건물명·동·호는 구버전 값보다 우선하고 누락 항목만 채운다", () => {
+    const unit = { ...defaultUnitAddress(), buildingName: "긴 이름 빌딩", dong: "A", ho: "301", floorKind: "basement" as const };
+    const v = propertyAddressView({ address: "서울 강동구 암사동 101-54", buildingName: "기존", roomNo: "999", unitAddress: unit });
+    assert.equal(v.detail, "긴 이름 빌딩 A동 지하 301호");
+    assert.equal(v.base, "서울 강동구 암사동 101-54");
+    // 건물명 없음 선택은 구버전 건물명으로 채우지 않는다
+    const none = { ...defaultUnitAddress(), buildingNameNone: true, dong: "A", ho: "301" };
+    assert.equal(propertyAddressView({ address: "암사동 101-54", buildingName: "기존", unitAddress: none }).detail, "A동 301호");
+    // 누락된 호만 구버전 값으로 채운다
+    const noHo = { ...defaultUnitAddress(), buildingName: "행복", dong: "A" };
+    assert.equal(propertyAddressView({ address: "암사동 101-54", roomNo: "202호", unitAddress: noHo }).detail, "행복 A동 202호");
+  });
+  it("구버전 B101호는 지하 101호로 읽는다", () => {
+    assert.equal(propertyAddressView({ address: "암사동 101-54", buildingName: "행복", roomNo: "B101" }).detail, "행복 지하 101호");
+    assert.equal(propertyAddressView({ address: "암사동 101-54", buildingName: "행복", roomNo: "B101호" }).detail, "행복 지하 101호");
+    assert.equal(propertyAddressView({ address: "암사동 101-54", buildingName: "행복", roomNo: "지하 101호" }).detail, "행복 지하 101호");
+    assert.equal(propertyAddressView({ address: "암사동 101-54", buildingName: "행복", roomNo: "101호" }).detail, "행복 101호");
+  });
+  it("107동 715호와 긴 건물명도 한 번만 표시한다", () => {
+    const v = propertyAddressView({ address: "천호동 301-7", buildingName: "천호역 롯데캐슬 프리미어", roomNo: "107동 715호" });
+    assert.equal(v.detail, "천호역 롯데캐슬 프리미어 107동 715호");
+    const w = propertyAddressView({ address: "천호동 301-7 107동 715호", roomNo: "715호" });
+    assert.equal(w.detail, "107동 715호");
+  });
+  it("지도용 base에는 건물명·동·호가 들어가지 않는다", () => {
+    const v = propertyAddressView({ address: "천호동 301-7 검수빌 지하 301호", buildingName: "검수빌", roomNo: "지하 301호" });
+    assert.equal(v.base, "천호동 301-7");
+    assert.ok(!/검수빌|지하|301호/.test(v.base));
+  });
+});
 
 describe("propertyRoomNo", () => {
   it("동호수와 호수만 나누고 다시 붙인다", () => {

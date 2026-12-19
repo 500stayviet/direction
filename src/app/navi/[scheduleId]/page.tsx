@@ -1,6 +1,8 @@
 "use client";
 
-import { visitAddressLabel, visitCanNavigate, visitContact, visitPriceLabel } from "@/lib/visitScheduleProperties";
+import { visitAddressLabel, visitCanNavigate, visitContact, visitMapAddress, visitPriceLabel } from "@/lib/visitScheduleProperties";
+import { agendaCustomerContact } from "@/lib/scheduleAgenda";
+import { propertyAddressView } from "@/lib/propertyRoomNo";
 import { AppLoading } from "@/components/AppLoading";
 
 import { useEffect, useMemo, useState } from "react";
@@ -14,17 +16,18 @@ import { NaviAppModal } from "@/components/NaviAppModal";
 import { PhoneChip } from "@/components/PhoneLink";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { useNaviLaunch } from "@/hooks/useNaviLaunch";
-import {
-  getCustomerById,
-  getScheduleById,
-} from "@/lib/storage";
-import type { Customer, Schedule } from "@/lib/types";
+import { useCustomersList } from "@/hooks/useEntityList";
+import { getScheduleById } from "@/lib/storage";
+import type { Property, PropertyWithUnit, Schedule } from "@/lib/types";
 
 export default function FieldLeadPage() {
   const params = useParams<{ scheduleId: string }>();
   const router = useRouter();
   const [schedule, setSchedule] = useState<Schedule | null>(null);
-  const [customer, setCustomer] = useState<Customer | null>(null);
+  const { items: customers } = useCustomersList();
+  const customer = schedule?.customerId
+    ? customers.find((c) => c.id === schedule.customerId) ?? null
+    : null;
   const [step, setStep] = useState(0);
   const { launch, pendingAddress, modalOpen, closeModal } = useNaviLaunch();
 
@@ -38,11 +41,6 @@ export default function FieldLeadPage() {
         return;
       }
       setSchedule(found);
-      if (found.customerId) {
-        setCustomer((await getCustomerById(found.customerId)) ?? null);
-      } else {
-        setCustomer(null);
-      }
     })();
     return () => {
       cancelled = true;
@@ -62,15 +60,22 @@ export default function FieldLeadPage() {
     );
   }
 
+  const contact = agendaCustomerContact(schedule, customer);
+  // 지도에는 지번까지의 기본 주소만 넘기고, 건물명·동·호는 표시용 세부로만 쓴다.
+  const briefOf = (p: Property): Property => {
+    const view = propertyAddressView(p as PropertyWithUnit);
+    return { ...p, address: view.base, buildingName: view.detail, roomNo: "" };
+  };
+
   const goNextWithNavi = () => {
     if (!nextProperty) return;
-    if (visitCanNavigate(nextProperty)) launch(nextProperty.address);
+    if (visitCanNavigate(nextProperty)) launch(visitMapAddress(nextProperty));
     setStep((s) => s + 1);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const openCurrentNavi = () => {
-    if (visitCanNavigate(property)) launch(property.address);
+    if (visitCanNavigate(property)) launch(visitMapAddress(property));
   };
 
   return (
@@ -96,38 +101,30 @@ export default function FieldLeadPage() {
         ))}
       </div>
 
-      {(customer || schedule.guestName) && (
+      {contact.show && (
         <Card className="mb-3 py-4">
           <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-sm text-gray-500">현장 고객</p>
-              <p className="truncate font-bold">
-                {customer?.name || schedule.guestName}
-              </p>
+              <p className="truncate font-bold">{contact.name || "고객"}</p>
             </div>
-            {customer ? (
-              <div className="ml-auto flex shrink-0 items-center gap-1">
-                <span className="shrink-0 text-[12px] font-semibold text-gray-500">
-                  고객
-                </span>
-                <PhoneChip
-                  phone={customer.phone}
-                  emptyLabel="전화번호 미입력"
-                  emptyClassName="!text-[10px] !font-semibold"
-                  className="!ml-0 !px-1.5 !py-1 !text-[20px] sm:!text-[18px]"
-                />
-              </div>
-            ) : (
-              <span className="shrink-0 text-xs font-semibold text-gray-400">
-                고객없음
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <span className="shrink-0 text-[12px] font-semibold text-gray-500">
+                고객
               </span>
-            )}
+              <PhoneChip
+                phone={contact.phone}
+                emptyLabel="전화번호 미입력"
+                emptyClassName="!text-[10px] !font-semibold"
+                className="!ml-0 !px-1.5 !py-1 !text-[20px] sm:!text-[18px]"
+              />
+            </div>
           </div>
         </Card>
       )}
 
       <div className="space-y-3">
-        {property.visitScheduleOnly?<Card><p className="text-sm font-bold text-[#3182F6]">{property.arriveTime||"시간 미정"}</p><p className="font-semibold">{visitAddressLabel(property)}</p>{visitPriceLabel(property)?<p className="text-sm text-slate-600">{visitPriceLabel(property)}</p>:null}{!visitCanNavigate(property)?<p className="text-xs text-orange-600">정확한 주소 입력 후 네비를 사용할 수 있습니다.</p>:null}{property.hasPartnerAgency?<p className="text-sm">공동중개 · {property.partnerAgency.name}</p>:null}{visitContact(property)?<PhoneChip phone={visitContact(property)}/>:null}{property.notes?<p className="text-sm whitespace-pre-wrap">{property.notes}</p>:null}</Card>:<PropertyBrief index={step} property={property} showArriveTime />}
+        {property.visitScheduleOnly?<Card><p className="text-sm font-bold text-[#3182F6]">{property.arriveTime||"시간 미정"}</p><p className="font-semibold">{visitAddressLabel(property)}</p>{visitPriceLabel(property)?<p className="text-sm text-slate-600">{visitPriceLabel(property)}</p>:null}{!visitCanNavigate(property)?<p className="text-xs text-orange-600">정확한 주소 입력 후 네비를 사용할 수 있습니다.</p>:null}{property.hasPartnerAgency?<p className="text-sm">공동중개 · {property.partnerAgency.name}</p>:null}{visitContact(property)?<PhoneChip phone={visitContact(property)}/>:null}{property.notes?<p className="text-sm whitespace-pre-wrap">{property.notes}</p>:null}</Card>:<PropertyBrief index={step} property={briefOf(property)} showArriveTime />}
 
         <Button variant="outline" fullWidth disabled={!visitCanNavigate(property)} onClick={openCurrentNavi}>
           📍 현재 매물 네비 열기

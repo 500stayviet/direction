@@ -15,7 +15,7 @@ import {networkPairKey} from "@/lib/networkMatchClient";
 import {MAX_SCHEDULE_PROPERTIES,PROPERTY_OPTIONS,bathroomCountOptionsForType,roomCountOptionsForType} from "@/lib/constants";
 import {formatMoney,formatMoveInRange} from "@/lib/format";
 import {getAuthEpoch} from "@/lib/auth";
-import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,newVisitSlot,visitAddressLabel,visitDirectFields,visitDirectPrepare,visitPriceLabel,visitSlotKey} from "@/lib/visitScheduleProperties";
+import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,newVisitSlot,visitAddressLabel,visitDirectFields,visitDealChangePatch,visitDirectPrepare,visitPriceLabel,visitSlotKey} from "@/lib/visitScheduleProperties";
 import type {PublicNetworkProperty} from "@/lib/publicNetworkMatch";
 import type {Customer,ListedProperty,Property,DealType,RoomType} from "@/lib/types";
 
@@ -167,7 +167,7 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
     </section>
     <section className="space-y-1">
      <div className="flex items-baseline justify-between gap-2"><p className={label}>거래·금액</p><p className="text-[12px] text-slate-400">선택</p></div>
-     <Seg name="거래 종류" value={d.dealType??""} options={(["월세","전세","매매"] as DealType[]).map(v=>({value:v,label:v}))} onChange={v=>patch(d.dealType===v?{dealType:undefined,deposit:0,visitPriceKnown:false,monthlyRent:undefined}:{dealType:v,...(v!=="월세"?{monthlyRent:undefined}:{})})}/>
+     <Seg name="거래 종류" value={d.dealType??""} options={(["월세","전세","매매"] as DealType[]).map(v=>({value:v,label:v}))} onChange={v=>patch(visitDealChangePatch(d,v))}/>
      {d.dealType?<>
       <Row name={d.dealType==="매매"?"매매가":"보증금"} suffix={d.visitPriceKnown&&d.deposit>=10000?formatMoney(d.deposit):"만원"}><input aria-label={`${d.dealType==="매매"?"매매가":"보증금"} (만원)`} type="number" inputMode="numeric" min={0} className={bare} value={d.visitPriceKnown?d.deposit:""} onChange={e=>patch({deposit:Math.max(0,Number(e.target.value)||0),visitPriceKnown:e.target.value!==""})}/></Row>
       {d.dealType==="월세"?<Row name="월세" suffix="만원"><input aria-label="월세 (만원)" type="number" inputMode="numeric" min={0} className={bare} value={d.monthlyRent??""} onChange={e=>patch({monthlyRent:num(e.target.value)})}/></Row>:null}

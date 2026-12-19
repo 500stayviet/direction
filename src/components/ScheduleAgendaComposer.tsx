@@ -27,7 +27,8 @@ import { scheduleDate,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,age
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { PhoneLink,PhoneHandsetIcon } from "@/components/PhoneLink";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
-import type { Schedule,ScheduleKind,Property } from "@/lib/types";
+import type { Schedule,ScheduleKind,Property,PropertyWithUnit } from "@/lib/types";
+import { propertyAddressView } from "@/lib/propertyRoomNo";
 import { confirmForeignTeamEdit,isForeignTeamItem } from "@/lib/teamActionGuard";
 import { VisitPropertyPicker } from "@/components/VisitPropertyPicker";
 import { ScheduleLoadSheet } from "@/components/ScheduleLoadSheet";
@@ -304,7 +305,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  };
  const badgeChips=(p:Property)=>loadedBadges(p).map(b=><span key={b} data-loaded-badge={b} className={`shrink-0 rounded px-1 text-[10px] font-bold ${b==="매칭"?"bg-sky-100 text-[#1D62C9]":b==="팀"?"bg-violet-50 text-violet-700":"bg-slate-100 text-slate-500"}`}>{b}</span>);
  const propertyOptions=[...(existing?.properties??[]),...properties.filter(p=>!(existing?.properties??[]).some(old=>old.id===p.id||old.listedFromId===p.id))];
- const propertyAddress=(p:Property)=>[p.address,p.buildingName&&!(p.address??"").includes(p.buildingName)?p.buildingName:"",p.roomNo&&!(p.address??"").includes(p.roomNo)?p.roomNo:""].filter(Boolean).join(" ");
+ const propertyAddress=(p:Property)=>propertyAddressView(p as PropertyWithUnit).display;
  const selectedProperties=propertyOptions.filter(p=>draft.propertyIds.includes(p.id));
  const addressValue=draft.location||selectedProperties.map(propertyAddress).join(" · ");
  /** 수정 모드: 제목 "일정 수정", 저장 버튼 "수정 완료". 지난 일정 되살리기(restore)는 새 등록과 같다. */
@@ -326,7 +327,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const confirmVisits=(items:Property[])=>{setVisitProperties(items);patch({propertyIds:items.map(p=>p.id)});setDirectPicker(false);setVisitForm(null);};
  const addressLabelText=draft.kind==="outing"?"임장 주소":draft.kind==="moveIn"?"입주 주소":"매물 주소";
  const picked=selectedProperties[0];
- const pickedSub=picked?[[picked.buildingName&&!(picked.address??"").includes(picked.buildingName)?picked.buildingName:"",picked.roomNo&&!(picked.address??"").includes(picked.roomNo)?picked.roomNo:""].filter(Boolean).join(" "),visitPriceLabel(picked),picked.roomType??"",picked.usableArea?picked.usableArea+"평":""].filter(Boolean).join(" · "):"";
+ const pickedView=picked?propertyAddressView(picked as PropertyWithUnit):null;
+ const pickedSub=picked&&pickedView?[pickedView.base?pickedView.detail:"",visitPriceLabel(picked),picked.roomType??"",picked.usableArea?picked.usableArea+"평":""].filter(Boolean).join(" · "):"";
  const customerCard=showCustomer?<section className={card}>
   <div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>고객</p>{!selectedCustomer?<p className="text-[11px] text-slate-400">직접 입력</p>:<button type="button" className="min-h-8 text-[12px] font-semibold text-slate-500 underline" onClick={()=>patch({customerId:"",guestName:""})}>직접 입력으로 바꾸기</button>}</div>
   {selectedCustomer?<div data-agenda-customer-card className="flex min-w-0 items-center gap-2 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-3">
@@ -351,7 +353,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      {customerCard}
      {showAddress?<section className={card}>
       <div className="flex items-center justify-between gap-2"><label className={cardTitle} htmlFor="agenda-location">{addressLabelText}</label>{picked?<button type="button" aria-label="매물 직접 입력으로 바꾸기" className="min-h-8 text-[12px] font-semibold text-slate-500 underline" onClick={()=>patch({location:"",propertyIds:[]})}>직접 입력으로 바꾸기</button>:null}</div>
-      {picked?<div data-agenda-property-card className="flex min-w-0 items-center gap-2 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-3"><div className="min-w-0 flex-1"><p className="flex min-w-0 flex-wrap items-center gap-x-1.5"><span className="min-w-0 break-keep [overflow-wrap:anywhere] text-[15px] font-bold leading-snug">{picked.address||propertyAddress(picked)}</span>{badgeChips(picked)}</p>{pickedSub?<p className="mt-0.5 break-words text-[12px] leading-snug text-slate-600">{pickedSub}</p>:null}</div><button type="button" aria-label="다른 매물 불러오기" className={loadBtn} onClick={()=>setDirectPicker(true)}>다른 매물</button></div>
+      {picked?<div data-agenda-property-card className="flex min-w-0 items-center gap-2 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-3"><div className="min-w-0 flex-1"><p className="flex min-w-0 flex-wrap items-center gap-x-1.5"><span className="min-w-0 break-keep [overflow-wrap:anywhere] text-[15px] font-bold leading-snug">{pickedView?.base||propertyAddress(picked)}</span>{badgeChips(picked)}</p>{pickedSub?<p className="mt-0.5 break-words text-[12px] leading-snug text-slate-600">{pickedSub}</p>:null}</div><button type="button" aria-label="다른 매물 불러오기" className={loadBtn} onClick={()=>setDirectPicker(true)}>다른 매물</button></div>
       :<div className="flex items-center gap-2"><input id="agenda-location" className={cardInput} placeholder="주소 직접 입력" value={addressValue} onChange={e=>patch({location:e.target.value,propertyIds:[]})}/><button type="button" aria-label="매물 불러오기" className={loadBtn} onClick={()=>setDirectPicker(true)}>불러오기</button></div>}
      </section>:null}
      {draft.kind==="outing"?<section className={card}><p className={cardTitle}>연락처 · 선택 · 매물에서 자동</p>{contactField}</section>:null}

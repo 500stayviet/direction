@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -22,7 +22,7 @@ import {
   peekCurrentUser,
   subscribeAuthChange,
 } from "@/lib/auth";
-import { getDailyGreeting } from "@/lib/dailyGreeting";
+import { getDailyGreeting, greetingChunks } from "@/lib/dailyGreeting";
 import { todayISO } from "@/lib/date";
 import {
   CONTRACT_DEADLINE_DAYS,
@@ -265,7 +265,17 @@ export default function HomePage() {
             <>
               {user.name || user.username}님,
               <br />
-              <span className="whitespace-nowrap">{dailyGreeting}</span>
+              <span
+                className="whitespace-nowrap max-[390px]:whitespace-normal"
+                data-daily-greeting
+              >
+                {greetingChunks(dailyGreeting).map((chunk, i) => (
+                  <Fragment key={i}>
+                    {i > 0 ? " " : null}
+                    <span className="inline-block whitespace-nowrap">{chunk}</span>
+                  </Fragment>
+                ))}
+              </span>
             </>
           ) : (
             <>

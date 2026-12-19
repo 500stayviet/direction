@@ -188,6 +188,100 @@ export function propertyListPlaceLine(p: {
   return line || propertyListAddressParts(p.address).rest;
 }
 
+export interface PropertyAddressView {
+  /** 지번·건물번호까지의 기본 주소(지도 인자). 확정할 수 없으면 원문 그대로 */
+  base: string;
+  /** 건물명·동·호 한 번씩. 없으면 "" */
+  detail: string;
+  /** base + detail 표시용 한 줄 */
+  display: string;
+}
+
+const noSpace = (s: string) => s.replace(/\s+/g, "");
+
+/**
+ * 표시용 기본 주소·세부(건물명·동·호)를 한 규칙으로 계산한다. 저장 값은 바꾸지 않는다.
+ * 중복은 주소 문자열 includes가 아니라 같은 건물명·동·호 토큰 비교로 판단한다(301 = 301호, 301-7·1301호·301동은 별개).
+ * 통합 주소에서 지번을 확정할 수 없으면 원문을 base로 두고, 끝의 동·호 단어가 세부와 같을 때만 세부에서 뺀다.
+ */
+export function propertyAddressView(p: {
+  address?: string | null;
+  buildingName?: string;
+  roomNo?: string;
+  unitAddress?: PropertyUnitAddress;
+}): PropertyAddressView {
+  const full = (p.address ?? "").trim().replace(/\s+/g, " ");
+  const parts = propertyListAddressParts(full);
+  const base = parts.base || full;
+  const buildings: string[] = [];
+  let dong = "";
+  let ho = "";
+  let basement = false;
+  // 구조화 주소가 명시한 건물명/동/호/없음은 잠그고, 이후 구버전 값은 누락된 항목만 채운다.
+  let lockBuilding = false;
+  let lockDong = false;
+  let lockHo = false;
+  const addBuilding = (raw: string) => {
+    const b = raw.trim();
+    if (lockBuilding) return;
+    if (b && !buildings.some((x) => noSpace(x) === noSpace(b))) buildings.push(b);
+  };
+  /** 건물명·동·(지하)호가 섞인 문자열을 읽어 토큰별로 한 번씩만 모은다. */
+  const addDetail = (raw: string) => {
+    // B101호 → 지하 101호 (건물명 뒤 영문 B로 읽어 "B 101호"가 되지 않게)
+    let text = formatRoomNoHo((raw ?? "").replace(/(^|\s)B(?=\d)/i, "$1지하 "));
+    // 이미 모은 건물명이 앞에 붙어 있으면 떼어 내 중복을 막는다.
+    for (const b of [...buildings].sort((a, c) => c.length - a.length)) {
+      if (text === b) return;
+      if (text.startsWith(`${b} `)) {
+        text = text.slice(b.length).trim();
+        break;
+      }
+    }
+    if (!text) return;
+    const m = text.match(/^(.*?)\s*(?:([0-9A-Za-z]+)\s*동\s*)?(지하\s*)?(\d+)\s*호\s*$/i);
+    if (m) {
+      addBuilding(m[1] ?? "");
+      if (m[2] && !dong && !lockDong) dong = m[2].toUpperCase();
+      if (m[4] && !ho && !lockHo) {
+        ho = m[4];
+        basement = Boolean(m[3]);
+      }
+      return;
+    }
+    const d = text.match(/^(.*?)\s*([0-9A-Za-z]+)\s*동\s*$/);
+    if (d) {
+      addBuilding(d[1] ?? "");
+      if (!dong && !lockDong) dong = (d[2] ?? "").toUpperCase();
+      return;
+    }
+    addBuilding(text);
+  };
+  if (p.unitAddress && unitAddressHasContent(p.unitAddress)) {
+    const u = composeUnitAddress({ ...defaultUnitAddress(), ...p.unitAddress, buildingName: p.unitAddress.buildingName ?? "" });
+    addBuilding(u.buildingName);
+    addDetail(u.roomNo);
+    const un = p.unitAddress;
+    lockBuilding = Boolean(un.buildingNameNone || (un.buildingName ?? "").trim());
+    lockDong = un.dongMode === "single" || Boolean((un.dong ?? "").trim());
+    lockHo = Boolean((un.ho ?? "").trim());
+  }
+  addBuilding(p.buildingName ?? "");
+  addDetail(p.roomNo ?? "");
+  if (parts.rest) addDetail(parts.rest);
+  let room = [dong ? `${dong}동` : "", ho ? `${basement ? "지하 " : ""}${ho}호` : ""].filter(Boolean).join(" ");
+  let names = buildings;
+  if (!parts.base && full) {
+    // 지번을 확정하지 못한 원문: 끝에 이미 적힌 단어와 같은 세부만 생략
+    const words = new Set(full.split(" "));
+    names = buildings.filter((b) => !words.has(b));
+    const roomWords = [dong ? `${dong}동` : "", ho ? `${ho}호` : ""].filter(Boolean);
+    if (roomWords.length && roomWords.every((w) => words.has(w))) room = "";
+  }
+  const detail = [...names, room].filter(Boolean).join(" ");
+  return { base, detail, display: [base, detail].filter(Boolean).join(" ") };
+}
+
 // ---------------------------------------------------------------------------
 // 구조화 주소 (건물명·동·지상/지하·호) — 신규 입력 전용
 // ---------------------------------------------------------------------------

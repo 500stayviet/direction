@@ -3,7 +3,10 @@ import { customerParkingMatters } from "./customerParking";
 import { customerLoanValue, customerNeedValue, formatMoney, getPropertyMoveInLabel, insuranceDepositOf, needsJeonseInsurance, needsLoanFlag, propertyAvailValue, propertyInsuranceValue } from "./format";
 import { conditionDetailText, propertyListBasicFacts, propertyListConditions } from "./listCardPresentation";
 import { wantsYesFits } from "./matchCustomerProperty";
-import type { Customer, ListedProperty, Property } from "./types";
+import { crossesDealGroup } from "./registrationFlow";
+import { toNaviAddress } from "./navi";
+import { propertyAddressView } from "./propertyRoomNo";
+import type { Customer, DealType, ListedProperty, Property, PropertyUnitAddress, PropertyWithUnit } from "./types";
 import type { PublicNetworkProperty } from "./publicNetworkMatch";
 
 export function visitPriceLabel(p:{dealType?:string|null;deposit?:number|null;monthlyRent?:number|null;visitPriceKnown?:boolean}):string {
@@ -30,8 +33,25 @@ export function externalVisitSlot(item: PublicNetworkProperty): Property {
     partnerAgency:{name:item.agency.name,phone:item.agency.phone??"",dong:""},
     dealType:deal,deposit:item.deposit??0,monthlyRent:item.monthlyRent??undefined,visitPriceKnown:item.deposit!==null};
 }
+type VisitDealState=Pick<Property,"dealType"|"deposit"|"monthlyRent"|"visitPriceKnown">;
+const VISIT_PRICE_RESET={deposit:0,visitPriceKnown:false,monthlyRent:undefined} as const;
+/**
+ * 방문 직접 입력의 거래 종류 선택 시 한 번에 적용할 patch. 같은 종류 재선택은 해제(금액 전부 초기화),
+ * 매매↔월세·전세(crossesDealGroup)는 금액·입력 여부 초기화, 월세↔전세는 보증금·입력 여부 유지 후 월세액만 비운다.
+ * 주소·시간 등 거래와 무관한 값은 건드리지 않는다. 0은 내부 기본값이고 입력 여부는 visitPriceKnown으로만 구분한다.
+ */
+export function visitDealChangePatch(prev:VisitDealState,picked:DealType):Partial<Property> {
+ if(prev.dealType===picked)return {dealType:undefined,...VISIT_PRICE_RESET};
+ if(crossesDealGroup(prev.dealType,picked))return {dealType:picked,...VISIT_PRICE_RESET};
+ return {dealType:picked,monthlyRent:undefined};
+}
 export function visitAddressLabel(p: Property): string {
-  return [p.address||p.visitPublicRegion||"주소 미입력",p.buildingName&&!(p.address??"").includes(p.buildingName)?p.buildingName:"",p.roomNo&&!(p.address??"").includes(p.roomNo)?p.roomNo:""].filter(Boolean).join(" ");
+  const view=propertyAddressView(p as PropertyWithUnit);
+  return view.base?view.display:[p.visitPublicRegion||"주소 미입력",view.detail].filter(Boolean).join(" ");
+}
+/** 지도 앱에 넘길 기본 주소(지번까지). 건물명·동·호는 포함하지 않는다. */
+export function visitMapAddress(p: Pick<Property,"address"|"buildingName"|"roomNo"> & {unitAddress?:PropertyUnitAddress}): string {
+  return toNaviAddress(propertyAddressView(p).base);
 }
 export function visitCanNavigate(p:Property):boolean {return Boolean(p.address?.trim());}
 export function visitContact(p:Property):string {return p.hasPartnerAgency?p.partnerAgency.phone:p.visitContactPhone||p.tenantPhone||p.landlordPhone||"";}

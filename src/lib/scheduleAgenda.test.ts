@@ -1,7 +1,36 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {agendaJointBrokerageLabel,cleanJointBrokerageName,agendaWeekCardHeight,CLOSED_AGENDA_DATE_TIME,reduceAgendaDateTime,commitAgendaDateTime,formatAgendaPickerDateTime,formatAgendaPickerDate,formatAgendaPickerTime,applyAgendaAnswer,agendaHasJointBrokerage,agendaMissingField,agendaQuestion,resolveAgendaKind,parseJointBrokerage,agendaDateBlock,agendaMonthGroups,agendaMonthLabel,agendaDayGroups,agendaDayLabel,agendaWeekDates,agendaConflicts,agendaIssue,agendaLabel,agendaSections,emptyAgenda,groupAgenda,parseAgendaText,scheduleDate,shouldShowDailyAgenda,validDate,sanitizeAgendaPatch} from "./scheduleAgenda";
-import {agendaListSummary,agendaCustomerCondition} from "./scheduleAgenda";
+import {agendaListSummary,agendaCustomerCondition,agendaCustomerContact} from "./scheduleAgenda";
+test("고객 연락처 판정: 연결 고객은 현재 번호만, 직접 입력은 이름·번호를 각각 읽는다",()=>{
+ const linked={customerId:"c1",guestName:"",contactPhone:"010-0000-7666"};
+ assert.deepEqual(agendaCustomerContact(linked,{name:"김고객",phone:"010-1111-7333"}),{name:"김고객",phone:"010-1111-7333",show:true});
+ // 미조회·삭제·번호 없음은 이전 contactPhone으로 대체하지 않는다
+ assert.equal(agendaCustomerContact(linked,undefined).phone,"");
+ assert.equal(agendaCustomerContact(linked,{name:"김고객",phone:""}).phone,"");
+ assert.equal(agendaCustomerContact({customerId:"c1",guestName:"예전이름"},null).name,"예전이름");
+ const direct={customerId:"",guestName:"이름이 아주 길어서 한 줄에 들어가지 않는 고객",contactPhone:"010-1234-7666"};
+ assert.deepEqual(agendaCustomerContact(direct),{name:direct.guestName,phone:"010-1234-7666",show:true});
+ assert.deepEqual(agendaCustomerContact({guestName:"",contactPhone:"010-1234-5678"}),{name:"",phone:"010-1234-5678",show:true});
+ assert.deepEqual(agendaCustomerContact({guestName:"홍길동"}),{name:"홍길동",phone:"",show:true});
+ assert.equal(agendaCustomerContact({guestName:" ",contactPhone:" "}).show,false);
+ assert.equal(agendaCustomerContact({}).show,false);
+});
+test("목록 요약: 지번과 건물명·동·호를 한 번씩, 임장은 주소와 세부 줄 분리",()=>{
+ const base="서울특별시 강동구 천호동 301-7";
+ const prop={id:"p",address:base,buildingName:"검수빌",roomNo:"301"} as unknown as Schedule["properties"][number];
+ const visit={id:"s",scheduleKind:"visit",properties:[prop,prop]} as unknown as Schedule;
+ assert.deepEqual([agendaListSummary(visit).address,agendaListSummary(visit).propertyCount],[base+" 검수빌 301호","외 1건"]);
+ const outing={id:"o",scheduleKind:"outing",location:base+" 검수빌 301호",properties:[prop]} as unknown as Schedule;
+ const s=agendaListSummary(outing);
+ // 통합 location 문구가 있으면 원문 한 줄 유지(기존 임장 요약 규칙)
+ assert.deepEqual([s.address,s.detail],[base+" 검수빌 301호",""]);
+ // location이 기본 주소뿐이면 주소/세부 2줄
+ const split=agendaListSummary({...outing,location:base} as Schedule);
+ assert.deepEqual([split.address,split.detail],[base,"검수빌 301호"]);
+ const plain={id:"o2",scheduleKind:"outing",location:"강남역 앞",properties:[]} as unknown as Schedule;
+ assert.deepEqual([agendaListSummary(plain).address,agendaListSummary(plain).detail],["강남역 앞",""]);
+});
 import {agendaDateTone,agendaFixedDate,agendaNewHref,agendaSubject,agendaUpcomingItems} from "./scheduleAgenda";
 import {estimatedScheduleAiMicros,redactScheduleAiText,reserveScheduleAiMicros} from "./scheduleAiPolicy";
 import {baseKoreanHolidays,parseKoreanHolidayItems} from "./koreanHolidays";
