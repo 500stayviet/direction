@@ -1,8 +1,10 @@
+import { createAckSync } from "./alertAcknowledgements.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { clearCounterpartNames, getCounterpartNames, setCounterpartNames } from "./counterpartNames.ts";
 import {
+  attachChatAckSync,
   EMPTY_UNREAD,
   READ_BATCH_MAX,
   applyUnreadSnapshot,
@@ -31,6 +33,149 @@ const snap = (by: Record<string, number>): UnreadSnapshot => ({
   byThread: by,
 });
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+describe("2-D4 정확한 미읽음 집합", () => {
+  const room = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  const at = "2026-12-19T00:00:00.123456Z";
+  const message = (i: number) => `33333333-3333-4333-8333-${String(i).padStart(12, "0")}`;
+  const key = (i: number, t = room) => `chat:${t}@${at}|${message(i)}`;
+  const row = (ids: number[], t = room) => ({
+    threadId: t, unreadCount: ids.length, notificationKeys: ids.map(i => key(i, t)),
+    lastUnread: { at, messageId: message(ids[ids.length - 1]) },
+  });
+  function exact(ids: number[], more: number[] = []) {
+    return parseUnreadResponse({ exact: true, total: ids.length + more.length,
+      threads: [...(ids.length ? [row(ids)] : []), ...(more.length ? [row(more, other)] : [])] })!;
+  }
+
+  it("누락·다른 방·중복·역순·대표 위치 불일치는 성공으로 취급하지 않는다", () => {
+    for (const keys of [[key(2)], [key(1, other), key(2)], [key(2), key(2)], [key(3), key(2)], [key(1), key(3)]]) {
+      assert.equal(parseUnreadResponse({ exact: true, total: 2, threads: [{ ...row([1, 2]), notificationKeys: keys }] }), null);
+    }
+  });
+
+  it("최초 배지, 같은 시각 같은 건수의 위치 전진·후발 낮은 ID, 자동 종료와 열린 방", () => {
+    const uid = "d4-position";
+    ensureUnreadOwner(uid);
+    applyUnreadSnapshot(uid, exact([1]));
+    assert.deepEqual(getUnreadEvents(uid), []);
+    applyUnreadSnapshot(uid, exact([3]));
+    assert.deepEqual(getUnreadEvents(uid).map(e => e.id), [key(3)]);
+    applyUnreadSnapshot(uid, exact([2, 3], [4]), { openThreadId: other });
+    assert.deepEqual(getUnreadEvents(uid).map(e => e.id), [key(3), key(2)]);
+    consumeUnreadEvents(uid, [key(3)]);
+    applyUnreadSnapshot(uid, exact([2, 3], [4]), { openThreadId: other });
+    assert.deepEqual(getUnreadEvents(uid).map(e => e.id), [key(2)]);
+    assert.equal(getUnreadSnapshot(uid)?.total, 3);
+    ensureUnreadOwner(null);
+  });
+
+  it("묶음 직접 확인 중 후속 수신, 실제 읽음과 중복 및 늦은 조회에도 다른 방·후속 메시지는 유지", async () => {
+    const uid = "d4-union";
+    ensureUnreadOwner(uid);
+    const sync = createAckSync({ userId: uid, enabledKinds: ["chat"], getToken: async () => null,
+      safetyIntervalMs: 0, isCurrent: () => true });
+    const detach = attachChatAckSync(uid, sync, () => true);
+    await sync.start();
+    try {
+      applyUnreadSnapshot(uid, exact([]));
+      applyUnreadSnapshot(uid, exact([1, 2], [9]));
+      const keys = getUnreadEvents(uid).filter(e => e.groupKey === key(2)).map(e => e.id);
+      assert.deepEqual(keys, [key(1), key(2)]);
+      applyUnreadSnapshot(uid, exact([1, 2, 3], [9]));
+      assert.ok(sync.acknowledgeChat(keys));
+      assert.deepEqual(getUnreadSnapshot(uid)?.byThread, { [room]: 1, [other]: 1 });
+      for (const ids of [[2, 3], [3], [1, 2, 3]]) {
+        applyUnreadSnapshot(uid, exact(ids, [9]));
+        assert.equal(getUnreadSnapshot(uid)?.total, 2);
+        assert.equal(getUnreadSnapshot(uid)?.positionByThread?.[room]?.messageId, message(3));
+        assert.deepEqual(getUnreadEvents(uid).map(e => e.id).sort(), [key(3), key(9, other)]);
+      }
+      settleGoneThread(uid, room);
+      sync.acknowledgeChat(keys);
+      assert.equal(getUnreadSnapshot(uid)?.total, 1);
+      ensureUnreadOwner("different");
+      assert.equal(getUnreadSnapshot(uid), null);
+    } finally { detach(); sync.stop(); ensureUnreadOwner(null); }
+  });
+
+  it("거절 직후에는 이전 조회를 되살리지 않고 다음 성공 집합으로 복구한다", async () => {
+    const uid = "d4-rejected";
+    ensureUnreadOwner(uid);
+    applyUnreadSnapshot(uid, exact([]));
+    applyUnreadSnapshot(uid, exact([1, 2]));
+    const sync = createAckSync({
+      userId: uid, enabledKinds: ["chat"], getToken: async () => "token", isCurrent: () => true, safetyIntervalMs: 0,
+      fetchImpl: async (_, init) => Response.json(init?.method === "POST"
+        ? { ok: true, results: [{ key: key(1), result: "rejected", seq: null }] }
+        : { ok: true, latest: 0, reset: false, hasMore: false, acks: [] }),
+    });
+    const detach = attachChatAckSync(uid, sync, () => true);
+    try {
+      await sync.start();
+      const epoch = getUnreadEpoch();
+      sync.acknowledgeChat([key(1)]);
+      await sync.resync();
+      assert.equal(sync.snapshot().outbox, 0);
+      assert.equal(applyUnreadSnapshotAtEpoch(uid, exact([1, 2]), epoch), "stale");
+      assert.equal(getUnreadSnapshot(uid)?.total, 1);
+      applyUnreadSnapshot(uid, exact([2, 3]));
+      assert.equal(getUnreadSnapshot(uid)?.total, 2);
+      assert.deepEqual(getUnreadEvents(uid).map(e => e.id), [key(2), key(3)]);
+    } finally { detach(); sync.stop(); ensureUnreadOwner(null); }
+  });
+
+  it("첫 설치 기준 이후 미표시 대기는 재시작 시 복원하고 100건씩 분할한다", () => {
+    const uid = "d4-baseline";
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const values = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+      getItem: (k: string) => values.get(k), setItem: (k: string, v: string) => values.set(k, v),
+    } });
+    try {
+      ensureUnreadOwner(uid);
+      applyUnreadSnapshot(uid, exact([1]));
+      applyUnreadSnapshot(uid, exact([1, 2]));
+      ensureUnreadOwner(null);
+      ensureUnreadOwner(uid);
+      applyUnreadSnapshot(uid, exact(Array.from({ length: 102 }, (_, i) => i + 1)));
+      const pending = getUnreadEvents(uid);
+      assert.equal(pending.length, 101);
+      assert.equal(pending[0].id, key(2));
+      assert.equal(pending[99].groupKey, key(101));
+      assert.equal(pending[100].groupKey, key(102));
+      assert.equal(getUnreadSnapshot(uid)?.total, 102);
+    } finally {
+      if (saved) Object.defineProperty(globalThis, "localStorage", saved);
+      else Reflect.deleteProperty(globalThis, "localStorage");
+      ensureUnreadOwner(null);
+    }
+  });
+
+  it("원격 확인은 카드·배지를 제거하되 확인을 재전송하지 않는다", async () => {
+    const uid = "d4-remote";
+    ensureUnreadOwner(uid);
+    applyUnreadSnapshot(uid, exact([]));
+    applyUnreadSnapshot(uid, exact([1, 2]));
+    const sync = createAckSync({
+      userId: uid, enabledKinds: ["chat"], getToken: async () => "token", isCurrent: () => true, safetyIntervalMs: 0,
+      fetchImpl: async (_, init) => {
+        assert.equal(init?.method, "GET");
+        return Response.json({ ok: true, latest: 1, reset: false, hasMore: false,
+          acks: [{ kind: "chat", key: key(2), seq: 1, ackedAt: at }] });
+      },
+    });
+    const detach = attachChatAckSync(uid, sync, () => true);
+    try {
+      await sync.start();
+      assert.equal(sync.isReady(), true);
+      assert.equal(sync.snapshot().outbox, 0);
+      assert.equal(getUnreadSnapshot(uid)?.total, 1);
+      assert.deepEqual(getUnreadEvents(uid).map(e => e.id), [key(1)]);
+    } finally { detach(); sync.stop(); ensureUnreadOwner(null); }
+  });
+});
 
 describe("미읽음 응답 검증", () => {
   it("정상·빈 응답을 받아들인다", () => {

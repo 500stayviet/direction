@@ -139,11 +139,12 @@ export function InquiryUnreadSync() {
       }
       // 새 수신(방별 미읽음 증가) — 목록 캐시를 무효화하고 열려 있는 채팅 목록은 바로 다시 조회
       // 개수 증가뿐 아니라 같은 개수에서 마지막 수신 메시지 위치가 전진한 경우(다른 기기 읽음 1건 + 새 수신 1건)도 새 수신이다
-      const advanced = applied && before ? new Set(diffUnreadByThread(before, res.unread, null).map((g) => g.threadId)) : null;
-      if (applied && before && (hasUnreadIncrease(before.byThread, res.unread.byThread) || (advanced && advanced.size > 0))) {
+      const effective = res.unread.keysByThread ? getUnreadSnapshot(userId) ?? res.unread : res.unread;
+      const advanced = applied && before ? new Set(diffUnreadByThread(before, effective, null).map((g) => g.threadId)) : null;
+      if (applied && before && (hasUnreadIncrease(before.byThread, effective.byThread) || (advanced && advanced.size > 0))) {
         invalidateListCache();
         requestListRefresh();
-        for (const id of Object.keys(res.unread.byThread)) {
+        for (const id of Object.keys(effective.byThread)) {
           if (!advanced?.has(id) || id === openRef.current) continue;
           void prepareIncomingThread(id, userId, authEpoch, () =>
             gen === genRef.current && authEpoch === getAuthEpoch() &&

@@ -43,7 +43,9 @@ import {
   type InAppAlertTarget,
   type ShownHistory,
 } from "@/lib/inAppAlerts";
-import { consumeUnreadEvents } from "@/lib/inquiryUnread";
+import { loadUnread } from "@/lib/inquiryClient";
+import { reserveChatBatch } from "@/lib/chatAck";
+import { consumeUnreadEvents, getUnreadEvents, requestUnreadRefresh } from "@/lib/inquiryUnread";
 import { isShareHistoryAbsent } from "@/lib/alertSyncGate";
 import { isEntityServerVerified, peekCustomers, peekProperties, peekSchedules, subscribeEntityCache } from "@/lib/entityCache";
 import { legacyShownBannerKeys } from "@/lib/matchBannerHistory";
@@ -392,6 +394,12 @@ function useAlertAdmission(
   // 화면이 가려지거나 입장할 수 없는 동안에는 예약을 쥐고 있지 않는다(다른 탭이 입장할 수 있게)
   useEffect(() => {
     if (eligible) return;
+    // DOM 확정 직전 가려진 채팅 카드는 복귀 후 최신 미읽음 검증과 예약을 다시 거친다.
+    const chat = latestRef.current.queue.filter(c => c.chatKeys && latestRef.current.admission.ids.includes(c.id));
+    if (chat.length) {
+      for (const card of chat) callbacksRef.current.d1?.release(card);
+      setAdmission(prev => ({ ...prev, ids: prev.ids.filter(id => !chat.some(c => c.id === id)) }));
+    }
     for (const card of reservedRef.current.values()) callbacksRef.current.d1?.release(card);
     reservedRef.current.clear();
   }, [eligible]);
@@ -521,11 +529,11 @@ function useAlertAdmission(
 }
 
 function isDeviceBanner(card: InAppAlert): boolean {
-  return card.kind === "share" || card.kind === "external" || isInternalAckCard(card);
+  return !!card.chatKeys || card.kind === "share" || card.kind === "external" || isInternalAckCard(card);
 }
 
 function deviceKey(card: InAppAlert) {
-  return card.kind === "share" || card.kind === "external" ? card.bannerKey : deviceEventKeyOf(card.bannerKey);
+  return !!card.chatKeys || card.kind === "share" || card.kind === "external" ? card.bannerKey : deviceEventKeyOf(card.bannerKey);
 }
 
 /** 계정 하나의 알림 큐 — 계정이 바뀌면(key) 통째로 새로 시작해 이전 계정 알림이 섞이지 않는다 */
@@ -536,7 +544,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const chatEvents = useUnreadEvents();
   const namesSnap = useSyncExternalStore(subscribeCounterpartNames, getCounterpartNamesRaw, getCounterpartNamesRaw);
   const visible = useDocumentVisible();
-  // 내부·협업 매칭과 팀 공유는 같은 D1 게이트와 확인 동기화를 사용한다.
+  // 내부·협업 매칭과 팀 공유, 채팅은 같은 D1 게이트와 확인 동기화를 사용한다.
   const d1 = useDeviceMatchBanners(uid);
   const d1Ref = useRef(d1);
   d1Ref.current = d1;
@@ -566,7 +574,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
     const shareMeta = getTeamAlertsOwner() === uid ? getShareClaimMeta() : undefined;
     const alerts = buildInAppCandidates({
       team: teamForUser, external: d1.active ? externalBannerCandidates(uid, external) : external,
-      chatEvents, now: Date.now(), names, shareMeta,
+      chatEvents: chatEvents.filter(e => !!e.groupKey === d1.active), now: Date.now(), names, shareMeta,
       shareEvents: d1.active ? getShareBannerEvents(uid) : undefined,
     });
     // 원격 병합으로 since가 앞당겨져도 표시 중인 같은 쌍의 DOM·타이머는 유지한다.
@@ -691,6 +699,12 @@ function AlertQueueHost({ uid }: { uid: string }) {
       check: (a) => {
         // 복귀 신호와 React 렌더 사이에는 동기화 상태가 먼저 바뀔 수 있다. 미준비는 보류한다.
         const ready = d1Ref.current.ready && isInternalAckReady(uid);
+        if (a.chatKeys) {
+          if (getAuthEpoch() !== mountEpochRef.current) return "drop";
+          const sync = getInternalAckSync(uid);
+          const live = new Set(getUnreadEvents(uid).map(e => e.id));
+          return ready && sync && a.chatKeys.every(k => live.has(k) && sync.canAdmit("chat", k)) ? "proceed" : "wait";
+        }
         return decideInternalAdmission({
           ready,
           acked: a.kind === "share"
@@ -709,6 +723,19 @@ function AlertQueueHost({ uid }: { uid: string }) {
         });
       },
       reserve: async (a) => {
+        if (a.chatKeys) {
+          // 049 선점 대신 입장 직전에 참여·숨김·읽음·위치를 다시 조회한다. 실패는 보류한다.
+          const res = await loadUnread();
+          if (!res.ok || !res.unread.keysByThread || getAuthEpoch() !== mountEpochRef.current) return "busy";
+          const live = new Set(Object.values(res.unread.keysByThread).flat());
+          if (!a.chatKeys.every(k => live.has(k))) {
+            requestUnreadRefresh();
+            return "busy";
+          }
+          return reserveChatBatch(getDeviceHistory(), uid, a.chatKeys, getHistory(), shown => {
+            if (getAuthEpoch() === mountEpochRef.current) consumeUnreadEvents(uid, shown);
+          });
+        }
         if (a.kind === "share") {
           // 대기 중 해제·탈퇴·원격 확인이 있었을 수 있다. 선점 없이 같은 사건을 다시 검증한다.
           const sync = getInternalAckSync(uid);
@@ -718,7 +745,9 @@ function AlertQueueHost({ uid }: { uid: string }) {
         }
         return getDeviceHistory().reserve(uid, keyOf(a));
       },
-      release: (a) => { void getDeviceHistory().release(uid, keyOf(a)); },
+      release: (a) => {
+        for (const key of a.chatKeys ?? [keyOf(a)]) void getDeviceHistory().release(uid, key);
+      },
     };
   }, [d1Active, uid, getHistory]);
   const cards = useAlertAdmission(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert, canAdmitRecovered, d1Control, d1.ready);
@@ -746,13 +775,26 @@ function AlertQueueHost({ uid }: { uid: string }) {
           window.setTimeout(() => setConfirmTick((n) => n + 1), 100);
           return;
         }
-        void getDeviceHistory().confirm(uid, eventKey).then((result) => {
+        let keys = card.chatKeys ?? [eventKey];
+        if (card.chatKeys) {
+          const live = new Set(getUnreadEvents(uid).map(e => e.id));
+          const current = getAuthEpoch() === mountEpochRef.current;
+          for (const k of keys) if (!current || !live.has(k)) void getDeviceHistory().release(uid, k);
+          keys = current ? keys.filter(k => live.has(k)) : [];
+          if (!keys.length) {
+            confirmingRef.current.delete(card.id);
+            return;
+          }
+        }
+        void Promise.all(keys.map(key => getDeviceHistory().confirm(uid, key))).then((results) => {
           confirmingRef.current.delete(card.id);
-          if (result === "confirmed") {
+          if (results.every(result => result === "confirmed")) {
             confirmedShownRef.current.add(card.id);
             setConfirmTick((n) => n + 1);
           } else {
-            dropLost(card.id); // duplicate·lost: 이 기기에서는 다른 탭이 표시했다 — 확인·이력 없이 거둔다
+            // DOM 입장 후 다른 탭이 먼저 확정했거나 예약이 만료된 경우 재확정 루프를 만들지 않는다.
+            if (card.chatKeys && getAuthEpoch() === mountEpochRef.current) consumeUnreadEvents(uid, keys);
+            dropLost(card.id);
           }
         });
       });
@@ -850,7 +892,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
     for (const card of cards) {
       // 내부·협업 매칭과 팀 공유는 실제 DOM 입장 후 확정한 카드만 로컬 표시 이력에 남긴다.
       if (d1Active && isDeviceBanner(card) && !confirmedShownRef.current.has(card.id)) continue;
-      next = recordShown(next, card.id, Date.now());
+      for (const key of card.chatKeys ?? [card.id]) next = recordShown(next, key, Date.now());
     }
     if (next !== history) {
       historyRef.current = next;
@@ -882,6 +924,9 @@ function AlertQueueHost({ uid }: { uid: string }) {
     if (reason && reason !== "timeout" && d1Ref.current.active) {
       const target = queueRef.current.find((a) => a.id === id);
       if (target && isInternalAckCard(target)) confirmInternalMatchCard(target);
+      if (target?.chatKeys && getAuthEpoch() === mountEpochRef.current) {
+        getInternalAckSync(uid)?.acknowledgeChat(target.chatKeys);
+      }
       if (target?.kind === "share" && target.bannerKey && getAuthEpoch() === mountEpochRef.current) {
         confirmShareEvent(uid, target.bannerKey);
       }
@@ -892,7 +937,9 @@ function AlertQueueHost({ uid }: { uid: string }) {
     }
     // 실제 보이는 카드의 탭/닫기와 표시 effect가 겹쳐도 중복 표시하지 않는다.
     const history = getHistory();
-    const next = recordShown(history, id, Date.now());
+    let next = history;
+    const shownKeys = queueRef.current.find(a => a.id === id)?.chatKeys ?? [id];
+    for (const key of shownKeys) next = recordShown(next, key, Date.now());
     if (next !== history) {
       historyRef.current = next;
       saveShownHistory(uid, next);
@@ -911,7 +958,8 @@ function AlertQueueHost({ uid }: { uid: string }) {
     if (!hidden) return;
     const history = getHistory();
     for (const card of cards) {
-      if (Object.prototype.hasOwnProperty.call(history, card.id)) finish(card.id);
+      if (Object.prototype.hasOwnProperty.call(history, card.id) ||
+          card.chatKeys?.every(k => Object.hasOwn(history, k))) finish(card.id);
     }
   }, [hidden, cards, getHistory, finish]);
 
@@ -919,6 +967,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
   useEffect(() => {
     if (visible) return;
     for (const card of cards) {
+      if (card.chatKeys && !confirmedShownRef.current.has(card.id)) continue;
       if (card.bannerKey) finish(card.id);
     }
   }, [visible, cards, finish]);

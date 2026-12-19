@@ -1,3 +1,4 @@
+import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
@@ -92,7 +93,7 @@ async function __GET_handler(request: Request, { params }: Params) {
       () => fetchMessageRows(thread.id),
       // 양쪽 협업 카드 보강 — 실패해도 메시지 조회를 막지 않는다(null → 필드 생략, 화면은 이전 값 유지)
       () => loadThreadMatchData(auth.admin, [thread], auth.user.id).then((m) => m.get(thread.id) ?? null).catch(() => null),
-      () => before || after ? Promise.resolve(null) : firstUnreadMessage(auth.admin, thread.id, auth.user.id, cutoff, thread.hides?.[0])
+      () => before || after ? Promise.resolve(null) : firstUnreadMessage(auth.admin, thread.id, auth.user.id, cutoff, thread.hides?.[0], isAlertD1ServerRequestAllowed(request))
     );
     const head = {
       ok: true as const,

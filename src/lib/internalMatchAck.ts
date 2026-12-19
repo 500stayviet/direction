@@ -5,6 +5,7 @@
  * - 본문·연락처·이름은 다루지 않는다. 요청은 종류와 고객·매물 UUID 만 갖는다.
  * - 외부 협업·공유·채팅·일정·푸시는 이 모듈의 대상이 아니다(2-D2 이후).
  */
+import { parseChatEventKey } from "@/lib/chatAck";
 import { ACK_MAX_ITEMS, isAckUuid, pairEventKey, type InternalAckKind } from "@/lib/alertAcknowledgements";
 import { bannerKeyOfAlertId, pairKeyOfBannerKey } from "@/lib/matchBannerHistory";
 import { parseMatchPairKey } from "@/lib/alertMessaging";
@@ -37,14 +38,14 @@ function hasOnlyKeys(o: Record<string, unknown>, keys: readonly string[]): boole
 }
 
 /** 합성·내부·협업·팀 공유는 각각 독립 검증한다. 종류를 섞은 요청은 거절한다. */
-export function classifyAckRequest(raw: unknown): "synthetic" | "internal" | "external" | "share" | "invalid" {
+export function classifyAckRequest(raw: unknown): "synthetic" | "internal" | "external" | "share" | "chat" | "invalid" {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "invalid";
   const acks = (raw as { acks?: unknown }).acks;
   if (!Array.isArray(acks) || acks.length === 0) return "invalid";
-  let mode: "synthetic" | "internal" | "external" | "share" | undefined;
+  let mode: "synthetic" | "internal" | "external" | "share" | "chat" | undefined;
   for (const a of acks) {
     const kind = a && typeof a === "object" ? (a as { kind?: unknown }).kind : undefined;
-    const group = isInternalAckKind(kind) ? "internal" : kind === "external" || kind === "share" || kind === "synthetic" ? kind : null;
+    const group = kind === "chat" && parseChatEventKey(a.key) ? "chat" : isInternalAckKind(kind) ? "internal" : kind === "external" || kind === "share" || kind === "synthetic" ? kind : null;
     if (!group) return "invalid";
     if (mode && mode !== group) return "invalid";
     mode = group;

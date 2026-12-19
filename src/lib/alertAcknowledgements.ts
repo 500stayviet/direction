@@ -7,6 +7,7 @@
  * - 본문·연락처·이름은 다루지 않는다. 사건은 종류 + 정규화 키만 갖는다.
  */
 
+import { parseChatEventKey, type ChatAckItem } from "@/lib/chatAck";
 import { parseShareEventKey, parseShareSnapshot, type ShareAckItem, type ShareEvent } from "@/lib/shareAck";
 import { parseExternalEventKey, type ExternalAckItem } from "@/lib/externalMatchAck";
 
@@ -88,8 +89,8 @@ export function isAlertD1ServerRequestAllowed(request: Request): boolean {
   return isAlertD1ServerEnabled(readBuildEnv(), hostnames);
 }
 
-/** 내부·협업 매칭과 팀 공유 모두 기존 로컬 D1 게이트 안에서만 켠다. */
-export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch", "external", "share"] : [];
+/** 내부·협업 매칭, 팀 공유와 채팅 모두 기존 로컬 D1 게이트 안에서만 켠다. */
+export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch", "external", "share", "chat"] : [];
 
 export const ACK_BODY_MAX_BYTES = 4 * 1024;
 export const ACK_MAX_ITEMS = 20;
@@ -176,6 +177,7 @@ export function parseAckPage(json: unknown): AckPage | null {
     const rec = r as Record<string, unknown>;
     if (!KINDS.includes(rec.kind as AckKind)) return null;
     if (typeof rec.key !== "string" || rec.key.length < 1 || rec.key.length > 300) return null;
+    if (rec.kind === "chat" && !parseChatEventKey(rec.key)) return null;
     if (rec.kind === "share" && !parseShareEventKey(rec.key)) return null;
     if (rec.kind === "external" && !parseExternalEventKey(rec.key)) return null;
     if (typeof rec.seq !== "number" || !Number.isSafeInteger(rec.seq) || rec.seq <= prev) return null;
@@ -280,15 +282,16 @@ export function pairEventKey(customerId: string, propertyId: string): string {
 
 export type InternalAckKind = "match" | "newMatch";
 
-/** 직접 확인 입력 — 합성(D0), 내부 매칭(D1), 협업 매칭(D2), 팀 공유(D3) */
+/** 직접 확인 입력 — 합성(D0), 내부 매칭(D1), 협업 매칭(D2), 팀 공유(D3), 채팅(D4) */
 export type AckInput =
+  | ChatAckItem
   | ShareAckItem
   | ExternalAckItem
   | { kind: "synthetic"; eventId: string; generation: number }
   | { kind: InternalAckKind; customerId: string; propertyId: string };
 
 export type OutboxItem =
-  | ((ExternalAckItem | ShareAckItem) & { queuedAt: number })
+  | ((ChatAckItem | ExternalAckItem | ShareAckItem) & { queuedAt: number })
   | { key: string; kind: "synthetic"; eventId: string; generation: number; queuedAt: number }
   | { key: string; kind: InternalAckKind; customerId: string; propertyId: string; queuedAt: number };
 
@@ -299,12 +302,12 @@ export function internalOutboxKey(kind: InternalAckKind, customerId: string, pro
 
 /** 전송 대기 항목의 정규화 사건 키(확인 상태 조회용) — 합성은 key 그대로, 내부 매칭은 쌍 키 */
 export function outboxEventKey(b: OutboxItem): string {
-  return b.kind === "synthetic" || b.kind === "external" || b.kind === "share" ? b.key : pairEventKey(b.customerId, b.propertyId);
+  return b.kind === "synthetic" || b.kind === "external" || b.kind === "share" || b.kind === "chat" ? b.key : pairEventKey(b.customerId, b.propertyId);
 }
 
 /** 서버 요청 항목(본문·연락처 없이 종류와 ID 만) */
 function outboxRequestItem(b: OutboxItem): Record<string, unknown> {
-  if (b.kind === "external" || b.kind === "share") return { kind: b.kind, key: b.key };
+  if (b.kind === "external" || b.kind === "share" || b.kind === "chat") return { kind: b.kind, key: b.key };
   return b.kind === "synthetic"
     ? { kind: b.kind, eventId: b.eventId, generation: b.generation }
     : { kind: b.kind, customerId: b.customerId, propertyId: b.propertyId };
@@ -318,7 +321,7 @@ function storedOutboxBody(b: OutboxItem): Record<string, unknown> {
 export function enqueueOutbox(list: readonly OutboxItem[], item: OutboxItem, now: number): OutboxItem[] | null {
   const live = pruneOutbox(list, now);
   if (live.some((x) => x.key === item.key)) return live;
-  if (live.length >= ACK_OUTBOX_MAX) return null;
+  if (item.kind !== "chat" && live.filter(x => x.kind !== "chat").length >= ACK_OUTBOX_MAX) return null;
   return [...live, item];
 }
 
@@ -339,6 +342,10 @@ export function parseStoredOutboxItem(raw: string | null): OutboxItem | null {
     const o = JSON.parse(raw) as Record<string, unknown> | null;
     if (!o || typeof o !== "object") return null;
     if (typeof o.queuedAt !== "number" || !Number.isFinite(o.queuedAt)) return null;
+    if (o.kind === "chat") {
+      return typeof o.key === "string" && parseChatEventKey(o.key)
+        ? { kind: "chat", key: o.key, queuedAt: o.queuedAt } : null;
+    }
     if (o.kind === "share") {
       return typeof o.key === "string" && parseShareEventKey(o.key)
         ? { kind: o.kind, key: o.key, queuedAt: o.queuedAt }
@@ -689,12 +696,15 @@ export function createAckSync(deps: AckSyncDeps) {
     },
     /** 이 기기의 직접 확인 — 기기 정리는 즉시, 서버 전송은 대기열로(오프라인이면 복구 후 재전송). 대기열이 가득 차면 거절한다. */
     acknowledge(item: AckInput): { accepted: boolean; key: string } {
-      const key = item.kind === "external" || item.kind === "share" ? item.key
+      const key = item.kind === "external" || item.kind === "share" || item.kind === "chat" ? item.key
         : item.kind === "synthetic" ? syntheticEventKey(item.eventId, item.generation)
         : pairEventKey(item.customerId ?? "", item.propertyId ?? "");
       if (!active || !started || !alive() || !deps.enabledKinds.includes(item.kind)) return { accepted: false, key };
       let entry: OutboxItem;
-      if (item.kind === "share") {
+      if (item.kind === "chat") {
+        if (!parseChatEventKey(key)) return { accepted: false, key };
+        entry = { kind: "chat", key, queuedAt: now() };
+      } else if (item.kind === "share") {
         if (!parseShareEventKey(key)) return { accepted: false, key };
         entry = { kind: "share", key, queuedAt: now() };
       } else if (item.kind === "external") {
@@ -724,6 +734,24 @@ export function createAckSync(deps: AckSyncDeps) {
       notify();
       void resync();
       return { accepted: true, key };
+    },
+    /** 카드의 고정 집합을 한 번에 반영한다. 일반 대기열 상한 때문에 큰 묶음의 뒷부분을 버리지 않는다.
+     * 저장은 기존 사건별 키, 전송은 flush의 20건 단위로 분할한다. */
+    acknowledgeChat(keys: readonly string[]): boolean {
+      if (!active || !started || !alive() || !deps.enabledKinds.includes("chat") ||
+          !keys.length || keys.some(key => !parseChatEventKey(key))) return false;
+      loadOutbox();
+      const queued = new Set(outbox.map(o => o.key));
+      const queuedAt = now();
+      for (const key of new Set(keys)) {
+        if (queued.has(key) || state.keys[ackStateKey("chat", key)] !== undefined) continue;
+        const entry: OutboxItem = { kind: "chat", key, queuedAt };
+        outbox.push(entry);
+        persistItem(entry);
+      }
+      notify();
+      void resync();
+      return true;
     },
     /** 이 종류에서 확인된 사건 키 목록 — includePending=false 이면 서버가 확정한 것만 */
     ackedKeys(kind: AckKind, includePending = true): string[] {

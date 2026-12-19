@@ -8,6 +8,7 @@ import { isInquiryMatchCards, matchSummary, type InquiryMatchCards } from "@/lib
 import { isFilterActive, type MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { summarizeNetworkItem, type NetworkBaseKind, type NetworkItemSummary, type NetworkMatchItem } from "@/lib/networkMatchClient";
 
+import { isAlertD1ActiveInBrowser } from "@/lib/alertAcknowledgements";
 import { READ_BATCH_MAX, isCount, parseUnreadResponse, type UnreadSnapshot } from "@/lib/inquiryUnread";
 
 import { endListSession, invalidateListCache, removeThreadFromListCache, requestListRefresh } from "@/lib/inquiryListCache";
@@ -169,7 +170,7 @@ export async function loadUnread(): Promise<
   const r = await call<{ total: unknown; threads: unknown }>("/api/property-inquiries/unread");
   if (!r.ok) return r;
   const unread = parseUnreadResponse(r);
-  if (!unread) return MALFORMED;
+  if (!unread || isAlertD1ActiveInBrowser() !== !!unread.keysByThread) return MALFORMED;
   // 앱 안 알림 제목용 상대 업체명(선택) — 집계 검증과 별개로, 문자열인 것만 표시 전용으로 받는다
   const counterpartNames = new Map<string, string>();
   for (const t of r.threads as { threadId?: unknown; counterpartShopName?: unknown }[]) {

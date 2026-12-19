@@ -1,3 +1,4 @@
+import { isAlertD1BuildEnabled } from "../src/lib/alertAcknowledgements";
 import { randomUUID } from "crypto";
 import { expect, test, type Browser, type Page, type Route } from "@playwright/test";
 import {
@@ -133,6 +134,10 @@ async function insertMessage(threadId: string, senderId: string): Promise<{ id: 
 }
 
 test("채팅: 지연·미도달·응답 보류(8초 오류→재시도 lost)를 각 3회 — 사건당 화면 1회, 복귀·새로고침 재등장 0회, 새 메시지는 별도 1회", async ({ browser }) => {
+  test.skip(isAlertD1BuildEnabled({
+    NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: process.env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED,
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  }), "채팅 2-C는 기존 049 선점 모드 전용");
   test.setTimeout(900_000);
   const pair = await createTeamPair(browser);
   let ownerId: string | undefined, memberId: string | undefined;

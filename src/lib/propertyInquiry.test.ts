@@ -722,7 +722,7 @@ describe("032 읽음 상태 SQL·라우트 정적 검증", () => {
     assert.match(read, /p_actor: auth\.user\.id/);
     assert.match(unread, /loadUnreadCounts\(auth\.admin, auth\.user\.id\)/);
     assert.match(read, /normalizeReadResult\(data, parsed\.messageIds\.length\)/);
-    assert.match(list, /unreadCount: unread\.get\(r\.id\.toLowerCase\(\)\) \?\? 0/);
+    assert.match(list, /unreadCount: unread\.get\(r\.id\.toLowerCase\(\)\)\?\.unreadCount \?\? 0/);
   });
 });
 
@@ -733,6 +733,53 @@ describe("032 읽음 상태 SQL·라우트 정적 검증", () => {
 const DAY = 24 * 60 * 60 * 1000;
 const T1 = "723e4567-e89b-12d3-a456-426614174001";
 const T2 = "723e4567-e89b-12d3-a456-426614174002";
+
+describe("051 채팅 알림 조회", () => {
+  const keys = Array.from({ length: 251 }, (_, i) =>
+    `chat:${T1}@2026-12-19T02:03:04.123456Z|12345678-abcd-4321-abcd-${String(i).padStart(12, "0")}`);
+  const mock = (second: string[], version = "same") => ({
+    async rpc(name: string, args: { p_user: string; p_offset: number }) {
+      assert.equal(name, "inquiry_notification_page");
+      assert.equal(args.p_user, "viewer");
+      assert.ok([0, 250].includes(args.p_offset));
+      return { data: { total: 251, version: args.p_offset ? version : "same",
+        keys: args.p_offset ? second : keys.slice(0, 250) } };
+    },
+  }) as never;
+
+  it("250건 경계에서 정밀 시각·메시지 집합·첫 위치와 마지막 위치를 보존한다", async () => {
+    const admin = mock(keys.slice(250));
+    const data = await loadUnreadCounts(admin, "viewer", [T1], true);
+    assert.equal(data.total, 251);
+    assert.equal(data.threads[0].unreadCount, 251);
+    assert.deepEqual(data.threads[0].notificationKeys, keys);
+    assert.equal(data.threads[0].lastUnread?.messageId, keys[250].split("|")[1]);
+    assert.deepEqual(await firstUnreadMessage(admin, T1, "viewer", "", undefined, true),
+      { at: "2026-12-19T02:03:04.123456Z", id: keys[0].split("|")[1] });
+  });
+  it("부분 응답, 같은 건수의 교체, 중복 또는 요청 외 방은 거절한다", async () => {
+    for (const admin of [mock([]), mock(keys.slice(250), "changed"), mock([keys[0]]), mock([keys[250].replace(T1, T2)])]) {
+      await assert.rejects(loadUnreadCounts(admin, "viewer", [T1], true));
+    }
+  });
+  it("수동 확인은 영수증을 쓰지 않고 실제 열람 전용 함수에서만 기존 RPC 호출", () => {
+    const sql = readFileSync("supabase/migrations/051_inquiry_notification_ack.sql", "utf8");
+    assert.equal(sql.match(/\$\$/g)?.length, 10);
+    const [manual, read] = sql.split("create function public.mark_inquiry_read_and_ack");
+    assert.doesNotMatch(manual, /mark_property_inquiry_read|insert into public.property_inquiry_message_reads|claim_chat_banner/);
+    assert.match(read, /public.mark_property_inquiry_read\(p_actor, p_thread_id, p_message_ids\)/);
+    assert.match(read, /where viewed and message_id = any\(p_message_ids\)/);
+    assert.match(manual, /where not viewed and ack_seq is null/);
+    assert.match(manual, /m.sender_id <> p_user/);
+    assert.match(manual, /h.boundary_at, h.boundary_message_id/);
+    const rollback = readFileSync("supabase/rollback/051_inquiry_notification_ack.sql", "utf8");
+    for (const [, name] of sql.matchAll(/create function public\.(\w+)/g)) {
+      assert.ok(sql.includes("revoke all on function public." + name));
+      assert.ok(sql.includes("grant execute on function public." + name));
+      assert.ok(rollback.includes("drop function if exists public." + name));
+    }
+  });
+});
 
 describe("보관 기준(30일)", () => {
   const now = new Date("2026-06-30T00:00:00.000Z");
@@ -1384,7 +1431,7 @@ describe("독립 조회 병렬화(8-20-3)", () => {
     // 목록: listThreadsPage 완료 후 상대 정보·미읽음 병렬
     assert.ok(list.indexOf("await listThreadsPage(") < list.indexOf("loadIndependent("));
     assert.match(list, /loadIndependent\(\s*\(\) =>\s*loadCounterparts\([\s\S]*?\(\) => loadUnreadCounts\(auth\.admin, me,/);
-    assert.match(list, /unreadCount: unread\.get\(r\.id\.toLowerCase\(\)\) \?\? 0/);
+    assert.match(list, /unreadCount: unread\.get\(r\.id\.toLowerCase\(\)\)\?\.unreadCount \?\? 0/);
     assert.match(list, /문의 목록을 불러오지 못했습니다/);
     assert.match(list, /withApiErrorLog\(__GET_handler\)/);
     // 방: 인증·참여 확인(404) 이후에만 병렬 조회

@@ -50,6 +50,26 @@ const team = (p: Partial<AlertState> = {}): AlertState => ({
 });
 const ext = (unseen: ExternalAlertState["unseen"] = []): ExternalAlertState => ({ ...emptyExternalState(), baselineDone: true, unseen });
 const NOW = 1_000_000;
+
+it("D4 묶음은 입장 후 새 수신을 흡수하지 않고 일부 확인 시 남은 건만 유지한다", () => {
+  const a = `chat:${THREAD}@${AT1}|${MSG_A}`;
+  const b = `chat:${THREAD}@${AT1}|${MSG_B}`;
+  const c = `chat:${THREAD}@${AT2}|${OWNER}`;
+  const cards = (keys: string[]) => buildInAppCandidates({
+    team: team(), external: ext(), now: NOW,
+    chatEvents: keys.map(id => ({ id, threadId: THREAD, groupKey: id === c ? c : b, at: id === c ? 2 : 1, added: 1 })),
+  });
+  const first = cards([a, b]);
+  assert.deepEqual(first[0].chatKeys, [a, b]);
+  assert.equal(first[0].serverClaim, undefined);
+  const active = new Set([first[0].id]);
+  assert.equal(mergeQueue(first, cards([a, b, c]), new Set(), active), first);
+  const partial = mergeQueue(first, cards([a, c]), new Set(), active);
+  assert.deepEqual(partial[0].chatKeys, [a]);
+  assert.match(partial[0].text, /1건/);
+  const successor = mergeQueue(partial, cards([c]), new Set(), active);
+  assert.deepEqual(successor.map(x => x.chatKeys), [[c]]);
+});
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const THREAD = "22222222-2222-4222-8222-222222222222";
 const MSG_A = "33333333-3333-4333-8333-333333333333";
@@ -543,13 +563,13 @@ describe("실제 순차 입장과 공통 최상단 위치", () => {
     assert.doesNotMatch(banner, /useHeaderBottom|ResizeObserver|getBoundingClientRect|data-alert-anchor/);
     assert.match(banner, /const cards = useAlertAdmission\(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert, canAdmitRecovered, d1Control, d1\.ready\)/);
     assert.match(banner, /const d1Control = useMemo<DeviceAdmissionControl \| null>\(\(\) => \{\s+if \(!d1Active\) return null;/);
-    assert.match(banner, /return card\.kind === "share" \|\| card\.kind === "external" \|\| isInternalAckCard\(card\)/);
+    assert.match(banner, /return !!card\.chatKeys \|\| card\.kind === "share" \|\| card\.kind === "external" \|\| isInternalAckCard\(card\)/);
     // 실제 for 본문: D1 내부 매칭 카드는 기기 이력 확정(confirmedShownRef) 전에는 건너뛰고, 그 외에만 recordShown
     const recordLoop = banner.match(/for \(const card of cards\) \{([^{}]*?)\r?\n    \}\r?\n    if \(next !== history\)/);
     assert.ok(recordLoop, "표시 이력 기록 for 본문을 찾을 수 없음");
     const loopBody = recordLoop[1];
     assert.match(loopBody, /if \(d1Active && isDeviceBanner\(card\) && !confirmedShownRef\.current\.has\(card\.id\)\) continue;/);
-    assert.match(loopBody, /next = recordShown\(next, card\.id, Date\.now\(\)\);/);
+    assert.match(loopBody, /for \(const key of card\.chatKeys \?\? \[card\.id\]\) next = recordShown\(next, key, Date\.now\(\)\);/);
     assert.ok(
       loopBody.indexOf("confirmedShownRef.current.has(card.id)") < loopBody.indexOf("recordShown("),
       "D1 방어가 recordShown 보다 먼저여야 한다"

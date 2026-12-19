@@ -1,3 +1,4 @@
+import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
@@ -29,7 +30,7 @@ async function __POST_handler(request: Request, { params }: Params) {
     const thread = await loadParticipantThread(auth.admin, threadId, auth.user.id);
     if (!thread) return NextResponse.json({ ok: false, message: "대화를 찾을 수 없습니다." }, { status: 404 });
 
-    const { data, error } = await auth.admin.rpc("mark_property_inquiry_read", {
+    const { data, error } = await auth.admin.rpc(isAlertD1ServerRequestAllowed(request) ? "mark_inquiry_read_and_ack" : "mark_property_inquiry_read", {
       p_actor: auth.user.id,
       p_thread_id: thread.id,
       p_message_ids: parsed.messageIds,

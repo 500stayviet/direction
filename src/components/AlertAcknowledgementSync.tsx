@@ -12,6 +12,7 @@ import {
 } from "@/lib/alertAcknowledgements";
 import { attachShareAckSync, ensureTeamAlertsUser } from "@/lib/teamAlerts";
 import { ensureTeamShareHidesUser, getHideSnapshot, isHiddenByState, subscribeHideChanges } from "@/lib/teamShareHides";
+import { attachChatAckSync } from "@/lib/inquiryUnread";
 import { attachInternalAckSync } from "@/lib/matchDeviceSync";
 import { attachExternalAckSync, invalidateExternalSnapshot } from "@/lib/externalMatchAlerts";
 
@@ -90,6 +91,7 @@ export function AlertAcknowledgementSync() {
     current = { uid, sync };
     // 확인 결과를 미읽음·상세 신규 표시에 반영하고, 이 기기의 직접 확인을 서버 확인 요청으로 연결한다
     const detach = attachInternalAckSync(uid, sync, { isCurrent });
+    const detachChat = attachChatAckSync(uid, sync, isCurrent);
     const detachExternal = attachExternalAckSync(uid, sync, isCurrent);
     ensureTeamAlertsUser(uid);
     ensureTeamShareHidesUser(uid);
@@ -100,6 +102,7 @@ export function AlertAcknowledgementSync() {
     return () => {
       offHides();
       shares.detach();
+      detachChat();
       detachExternal();
       detach();
       unregister();

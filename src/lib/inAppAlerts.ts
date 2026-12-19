@@ -38,6 +38,8 @@ export type InAppAlert = {
   since: number;
   /** 채팅 — 이 카드가 묶은 증가 이벤트 ID(카드를 끝낼 때 이것만 소비한다) */
   eventIds?: string[];
+  /** D4의 카드에 실제로 포함된 메시지 키. 이후 수신은 별도 카드다. */
+  chatKeys?: string[];
   /** 매칭(match/newMatch/external) — 계정별 쌍 키. 발생 시각·종류·방향이 달라도 같은 쌍은 같은 키(최초 1회만 표시) */
   bannerKey?: string;
   /**
@@ -50,7 +52,7 @@ export type InAppAlert = {
 };
 
 /** id 는 발생 시각 기반 문자열이라 새로고침 뒤 번호가 다시 시작해도 이전 표시 이력과 겹치지 않는다 */
-export type ChatEvent = { id: string; threadId: string; added: number; at: number; position?: UnreadPosition };
+export type ChatEvent = { id: string; threadId: string; added: number; at: number; position?: UnreadPosition; groupKey?: string };
 
 export const MAX_QUEUE = 20;
 export const MAX_VISIBLE_ALERTS = 3;
@@ -190,9 +192,30 @@ export function buildInAppCandidates(input: {
     });
   }
 
+  // D4에서는 같은 응답의 같은 방에서 생성된 고정 묶음만 표시한다.
+  const batches = new Map<string, ChatEvent[]>();
+  for (const e of chatEvents) {
+    if (!e.groupKey) continue;
+    const batch = batches.get(e.groupKey) ?? [];
+    batch.push(e);
+    batches.set(e.groupKey, batch);
+  }
+  for (const [key, batch] of batches) {
+    const first = batch[0];
+    const keys = batch.map(e => e.id);
+    out.push({
+      id: `${key}@batch`, bannerKey: key, chatKeys: keys, eventIds: keys,
+      kind: "chat", target: "chat", since: first.at,
+      title: namedTitle("채팅 · 새 메시지", names?.chat?.get(first.threadId)),
+      text: formatChatAlertText(keys.length),
+      href: `/chat/${encodeURIComponent(first.threadId)}`,
+    });
+  }
+
   // 채팅은 방별 새 증가 이벤트 — 같은 방의 이벤트는 한 카드로 묶는다
   const byThread = new Map<string, { first: ChatEvent; added: number; at: number; ids: string[] }>();
   for (const e of chatEvents) {
+    if (e.groupKey) continue;
     const g = byThread.get(e.threadId);
     if (!g) byThread.set(e.threadId, { first: e, added: e.added, at: e.at, ids: [e.id] });
     else {
@@ -260,11 +283,14 @@ export function mergeQueue(
   const kept = queue
     .filter(
       (q) =>
-        (candIds.has(q.id) || (q.kind === "chat" && activeIds.has(q.id) && chatSuccessorHref.has(q.href))) &&
+        (candIds.has(q.id) || (q.kind === "chat" && !q.chatKeys && activeIds.has(q.id) && chatSuccessorHref.has(q.href))) &&
         (!shown.has(q.id) || activeIds.has(q.id))
     )
     .map((q) => {
-      const title = byId.get(q.id)?.title;
+      const candidate = byId.get(q.id);
+      // 일부 메시지만 다른 기기에서 확인한 경우 남은 키와 건수를 함께 갱신한다.
+      if (candidate?.chatKeys && candidate.chatKeys.join() !== q.chatKeys?.join()) return candidate;
+      const title = candidate?.title;
       return title !== undefined && title !== q.title ? { ...q, title } : q;
     });
   const have = new Set(kept.map((q) => q.id));
@@ -272,7 +298,7 @@ export function mergeQueue(
   const added = candidates.filter((c) => !shown.has(c.id) && !have.has(c.id) && !haveHref.has(c.href));
   const next = [...kept, ...added].slice(0, MAX_QUEUE);
   // 내용이 같으면 같은 배열(불필요한 렌더 방지)
-  return next.length === queue.length && next.every((n, i) => n.id === queue[i].id && n.text === queue[i].text && n.title === queue[i].title) ? (queue as InAppAlert[]) : next;
+  return next.length === queue.length && next.every((n, i) => n.id === queue[i].id && n.text === queue[i].text && n.title === queue[i].title && n.chatKeys === queue[i].chatKeys) ? (queue as InAppAlert[]) : next;
 }
 
 /** 표시 순서대로 최대 3개. 자동 종료는 호출부에서 첫 카드만 허용한다. */

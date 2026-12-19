@@ -1,3 +1,4 @@
+import { parseChatAckRequest } from "@/lib/chatAck";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
@@ -8,6 +9,7 @@ import {
   ACK_PAGE_LIMIT,
   isAlertD0TestEnabled,
   isAlertD1ServerRequestAllowed,
+  interpretAckPostResponse,
   parseAckRequest,
   syntheticEventKey,
   type AckKind,
@@ -63,6 +65,21 @@ async function __POST_handler(request: Request) {
 
   const mode = classifyAckRequest(raw);
   if (mode === "invalid") return badRequest();
+
+  if (mode === "chat") {
+    if (!d1Open) return d0GateOpen() ? badRequest() : disabled();
+    const keys = parseChatAckRequest(raw, ACK_MAX_ITEMS);
+    if (!keys) return badRequest();
+    const { data, error } = await auth.admin.rpc("ack_inquiry_notifications", {
+      p_user: auth.user.id, p_keys: keys,
+    });
+    const outcome = interpretAckPostResponse(200, { ok: true, results: data });
+    if (error || outcome.type !== "ok" || outcome.results.length !== keys.length ||
+        !keys.every(key => outcome.results.some(r => r.key === key))) {
+      return NextResponse.json({ ok: false }, { status: 503, headers: NO_STORE });
+    }
+    return NextResponse.json({ ok: true, results: outcome.results }, { headers: NO_STORE });
+  }
 
   if (mode === "internal" || mode === "external" || mode === "share") {
     if (!d1Open) return d0GateOpen() ? badRequest() : disabled();
