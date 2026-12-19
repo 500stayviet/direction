@@ -1,9 +1,9 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { createAckSync, ACK_MAX_ITEMS, ACK_BODY_MAX_BYTES } from "./alertAcknowledgements.ts";
-import { parseChatAckRequest, reserveChatBatch, hasShownChat } from "./chatAck.ts";
-import { classifyAckRequest } from "./internalMatchAck.ts";
-import { createDeviceBannerHistory, createMemoryBackend } from "./deviceBannerHistory.ts";
+import { createAckSync, ACK_MAX_ITEMS, ACK_BODY_MAX_BYTES } from "./alertAcknowledgements";
+import { parseChatAckRequest, reserveChatBatch, hasShownChat } from "./chatAck";
+import { classifyAckRequest } from "./internalMatchAck";
+import { createDeviceBannerHistory, createMemoryBackend } from "./deviceBannerHistory";
 
 const thread = "11111111-1111-4111-8111-111111111111";
 const at = "2026-12-19T00:00:00.123456Z";
