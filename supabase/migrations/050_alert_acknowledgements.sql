@@ -204,6 +204,96 @@ $$;
 revoke all on function public.ack_alert_external(uuid, text) from public, anon, authenticated;
 grant execute on function public.ack_alert_external(uuid, text) to service_role;
 
+-- 2-D3: 선점 없이 수신자에게 보이는 현재 세대만 반환한다. 집계 한 행으로 REST 행 제한에 의한 부분 목록을 피한다.
+-- 쓰기 경로도 같은 판정을 사용한다. payload, 개인 정보, 타인의 확인은 반환하지 않는다.
+create or replace function public.alert_share_snapshot(p_user uuid, p_owner uuid default null, p_item text default null)
+returns jsonb
+language sql stable security invoker
+set search_path = pg_catalog, public
+as $$
+  with viewer as (
+    select m.workspace_id, p.ui_prefs::jsonb as prefs
+      from public.workspace_members m join public.profiles p on p.id = m.user_id
+     where m.user_id = p_user
+  ), entities as (
+    select 'customers' as tab, user_id, id, workspace_id, workspace_share_generation as gen
+      from public.customers where workspace_shared and deleted_at is null and created_by::text is distinct from p_user::text
+    union all
+    select 'properties', user_id, id, workspace_id, workspace_share_generation
+      from public.listed_properties where workspace_shared and deleted_at is null and created_by::text is distinct from p_user::text
+    union all
+    select 'navi', user_id, id, workspace_id, workspace_share_generation
+      from public.schedules where workspace_shared and deleted_at is null and created_by::text is distinct from p_user::text
+  ), visible as (
+    select 'share:' || e.tab || ':' || e.user_id::text || ':g' || e.gen::text || ':' || e.id as event_key,
+           (coalesce((v.prefs #> array['alerts','unseenShare',e.tab]) ? e.id, false)
+             or (coalesce(v.prefs #>> array['alerts','shareSeeded',e.tab], 'false') = 'true'
+               and not coalesce((v.prefs #> array['alerts','knownShare',e.tab]) ? e.id, false))) as unread
+      from viewer v join entities e on e.workspace_id = v.workspace_id
+      join public.workspace_members owner_member
+        on owner_member.user_id = e.user_id and owner_member.workspace_id = v.workspace_id
+      cross join lateral (select v.prefs #> array['hides',case when e.tab = 'customers' then 'customerGens' else 'propertyGens' end,e.id] as value) g
+     where e.user_id <> p_user and (p_owner is null or e.user_id = p_owner) and (p_item is null or e.id = p_item)
+       and e.gen between 0 and 9007199254740991 and char_length(e.id) between 1 and 200
+       and e.id !~ '[[:cntrl:]]' and e.id not in ('demo_cust_1','demo_prop_1','demo_sch_1','demo_sch_prop_1a')
+       and not (
+         coalesce((v.prefs #> array['hides',case when e.tab = 'navi' then 'schedules' else e.tab end]) ? e.id, false)
+         and (e.tab = 'navi' or e.gen <= coalesce(
+           (case when jsonb_typeof(g.value) = 'number' then (g.value #>> '{}')::numeric end), 0))
+       )
+  )
+  select jsonb_build_object('count', count(*), 'events', coalesce(jsonb_agg(jsonb_build_object(
+    'key', s.event_key, 'unread', s.unread, 'acked', a.seq is not null
+  ) order by s.event_key), '[]'::jsonb))
+    from visible s left join public.alert_acknowledgements a
+      on a.user_id = p_user and a.kind = 'share' and a.event_key = s.event_key;
+$$;
+
+revoke all on function public.alert_share_snapshot(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.alert_share_snapshot(uuid, uuid, text) to service_role;
+
+create or replace function public.ack_alert_share(p_user uuid, p_tab text, p_owner uuid, p_item text, p_generation bigint)
+returns table (seq bigint, created boolean)
+language plpgsql security invoker
+set search_path = pg_catalog, public
+as $$
+declare
+  v_seq bigint;
+  v_key text;
+  v_table text;
+begin
+  v_table := case p_tab when 'customers' then 'customers' when 'properties' then 'listed_properties' when 'navi' then 'schedules' end;
+  if v_table is null or p_user is null or p_owner is null or coalesce(p_item, '') = ''
+     or char_length(p_item) > 200 or p_generation is null or p_generation < 0 then
+    raise exception 'invalid input' using errcode = 'PA001';
+  end if;
+  v_key := 'share:' || p_tab || ':' || p_owner::text || ':g' || p_generation::text || ':' || p_item;
+  -- 공유 해제·세대 교체 및 탈퇴와 직렬화한 뒤 같은 권한 판정으로 재검사한다.
+  execute format('select 1 from public.%I where user_id = $1 and id = $2 for share', v_table)
+    using p_owner, p_item;
+  perform 1 from public.workspace_members where user_id in (p_user, p_owner) order by user_id for share;
+  if not ((public.alert_share_snapshot(p_user, p_owner, p_item) -> 'events') @>
+          jsonb_build_array(jsonb_build_object('key', v_key))) then
+    raise exception 'share no longer available' using errcode = 'PA002';
+  end if;
+  insert into public.alert_ack_cursors (user_id) values (p_user) on conflict (user_id) do nothing;
+  perform 1 from public.alert_ack_cursors c where c.user_id = p_user for update;
+  select a.seq into v_seq from public.alert_acknowledgements a
+   where a.user_id = p_user and a.kind = 'share' and a.event_key = v_key;
+  if found then
+    return query select v_seq, false;
+    return;
+  end if;
+  update public.alert_ack_cursors c set last_seq = c.last_seq + 1 where c.user_id = p_user returning c.last_seq into v_seq;
+  insert into public.alert_acknowledgements (user_id, kind, event_key, seq)
+    values (p_user, 'share', v_key, v_seq);
+  return query select v_seq, true;
+end;
+$$;
+
+revoke all on function public.ack_alert_share(uuid, text, uuid, text, bigint) from public, anon, authenticated;
+grant execute on function public.ack_alert_share(uuid, text, uuid, text, bigint) to service_role;
+
 -- Realtime: 본인 행 변경 신호(필터 user_id) — RLS 로 타인 행은 전달되지 않는다.
 do $$
 begin

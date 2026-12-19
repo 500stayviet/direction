@@ -15,15 +15,17 @@ import {
 import { classifyAckRequest, parseInternalAckRequest } from "@/lib/internalMatchAck";
 import { ackInternalItems } from "@/lib/serverInternalMatchAck";
 import { parseExternalAckRequest } from "@/lib/externalMatchAck";
+import { parseShareAckRequest, parseShareSnapshot } from "@/lib/shareAck";
+import { ackShareItems } from "@/lib/serverShareAck";
 import { ackExternalItems } from "@/lib/serverExternalMatchAck";
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
 /**
- * 알림 확인 기록 — 격리 환경 전용(합성 사건·내부 매칭·협업 매칭).
+ * 알림 확인 기록 — 격리 환경 전용(합성 사건·내부 매칭·협업 매칭·팀 공유).
  * - 두 게이트 중 어느 것도 열려 있지 않으면 존재하지 않는 것처럼 404 를 돌려준다(운영 기본).
  *   · D0: ALERT_D0_TEST_ENABLED=1 + localhost Supabase(합성 사건만)
- *   · D1/D2: NEXT_PUBLIC_ALERT_D1_TEST_ENABLED=1 + localhost Supabase + 요청 hostname 이 로컬
+ *   · D1/D2/D3: NEXT_PUBLIC_ALERT_D1_TEST_ENABLED=1 + localhost Supabase + 요청 hostname 이 로컬
  * - 받는 사람은 항상 bearer 토큰의 사용자다. 본문에 사용자 지정 키가 있으면 거절한다.
  * - 쓰기는 050 DB 함수만 한다. 매칭은 서버가 현재 허용되는 쌍인지 먼저 검증한다.
  * - 본문·연락처·이름을 받지도 돌려주지도 않는다.
@@ -62,10 +64,14 @@ async function __POST_handler(request: Request) {
   const mode = classifyAckRequest(raw);
   if (mode === "invalid") return badRequest();
 
-  if (mode === "internal" || mode === "external") {
+  if (mode === "internal" || mode === "external" || mode === "share") {
     if (!d1Open) return d0GateOpen() ? badRequest() : disabled();
     let outcome;
-    if (mode === "external") {
+    if (mode === "share") {
+      const items = parseShareAckRequest(raw, ACK_MAX_ITEMS);
+      if (!items) return badRequest();
+      outcome = await ackShareItems(auth.admin, auth.user.id, items);
+    } else if (mode === "external") {
       const items = parseExternalAckRequest(raw, ACK_MAX_ITEMS);
       if (!items) return badRequest();
       outcome = await ackExternalItems(auth.admin, auth.user.id, items);
@@ -123,6 +129,18 @@ async function __GET_handler(request: Request) {
   if (!auth) return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401, headers: NO_STORE });
 
   const url = new URL(request.url);
+  if (url.searchParams.has("shares")) {
+    if (!isAlertD1ServerRequestAllowed(request)) return disabled();
+    if (url.searchParams.get("shares") !== "1" || url.searchParams.size !== 1) {
+      return NextResponse.json({ ok: false }, { status: 400, headers: NO_STORE });
+    }
+    const { data, error } = await auth.admin.rpc("alert_share_snapshot", { p_user: auth.user.id });
+    const events = !error && parseShareSnapshot(data);
+    if (!events) return NextResponse.json({ ok: false }, { status: 503, headers: NO_STORE });
+    return NextResponse.json({
+      count: events.length, events: events.map(({ key, unread, acked }) => ({ key, unread, acked })),
+    }, { headers: NO_STORE });
+  }
   const afterRaw = url.searchParams.get("after") ?? "0";
   const limitRaw = url.searchParams.get("limit") ?? String(ACK_PAGE_LIMIT);
   if (!/^\d{1,15}$/.test(afterRaw) || !/^\d{1,4}$/.test(limitRaw)) {

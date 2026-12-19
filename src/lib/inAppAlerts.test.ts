@@ -542,13 +542,13 @@ describe("실제 순차 입장과 공통 최상단 위치", () => {
     assert.match(banner, /data-alert-overlay className="[^"]*fixed inset-x-0[^"]*" style=\{\{ top: ALERT_STACK_TOP \}\}/);
     assert.doesNotMatch(banner, /useHeaderBottom|ResizeObserver|getBoundingClientRect|data-alert-anchor/);
     assert.match(banner, /const cards = useAlertAdmission\(queue, eligible, prefsReady, claimBanner, dropLost, deferAlert, canAdmitRecovered, d1Control, d1\.ready\)/);
-    assert.match(banner, /const d1Control = useMemo<MatchAdmissionControl \| null>\(\(\) => \{\s+if \(!d1Active\) return null;/);
-    assert.match(banner, /return card\.kind === "external" \|\| isInternalAckCard\(card\)/);
+    assert.match(banner, /const d1Control = useMemo<DeviceAdmissionControl \| null>\(\(\) => \{\s+if \(!d1Active\) return null;/);
+    assert.match(banner, /return card\.kind === "share" \|\| card\.kind === "external" \|\| isInternalAckCard\(card\)/);
     // 실제 for 본문: D1 내부 매칭 카드는 기기 이력 확정(confirmedShownRef) 전에는 건너뛰고, 그 외에만 recordShown
     const recordLoop = banner.match(/for \(const card of cards\) \{([^{}]*?)\r?\n    \}\r?\n    if \(next !== history\)/);
     assert.ok(recordLoop, "표시 이력 기록 for 본문을 찾을 수 없음");
     const loopBody = recordLoop[1];
-    assert.match(loopBody, /if \(d1Active && isDeviceMatchCard\(card\) && !confirmedShownRef\.current\.has\(card\.id\)\) continue;/);
+    assert.match(loopBody, /if \(d1Active && isDeviceBanner\(card\) && !confirmedShownRef\.current\.has\(card\.id\)\) continue;/);
     assert.match(loopBody, /next = recordShown\(next, card\.id, Date\.now\(\)\);/);
     assert.ok(
       loopBody.indexOf("confirmedShownRef.current.has(card.id)") < loopBody.indexOf("recordShown("),
@@ -802,7 +802,7 @@ describe("AlertBanner 선점 연결(ALERT-MULTI 2단계 소스 계약)", () => {
     // D1: 닫는 중인 카드(exiting)는 후보에서 빠져도 합류 목록에 더하고, joinable 은 D1 내부 매칭만 d1Ready 로 거른다. 기존 suppression·visibleAlerts 보호는 그대로
     assert.match(banner, /const exiting = d1Active\s+\? q\.filter\(\(a\) => pendingTimers\.current\.has\(a\.id\) && !joinable\.some\(\(j\) => j\.id === a\.id\)\)\s+: \[\];/);
     assert.match(banner, /prefsReady && !d1Active\s+\? candidates\s+: candidates\.filter\(/);
-    assert.match(banner, /\(d1Active && isDeviceMatchCard\(c\) \? d1Ready : prefsReady\)/);
+    assert.match(banner, /\(d1Active && isDeviceBanner\(c\) \? d1Ready : prefsReady\)/);
     assert.match(
       banner,
       /mergeQueue\(\s*q,\s*exiting\.length > 0 \? \[\.\.\.joinable, \.\.\.exiting\] : joinable,\s*shown,\s*new Set\(visibleAlerts\(q\)\.map\(\(a\) => a\.id\)\),\s*suppressedRef\.current\s*\)/

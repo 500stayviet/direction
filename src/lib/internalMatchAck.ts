@@ -36,15 +36,15 @@ function hasOnlyKeys(o: Record<string, unknown>, keys: readonly string[]): boole
   return Object.keys(o).every((k) => keys.includes(k));
 }
 
-/** 합성·내부·협업은 각각 독립 검증한다. 종류를 섞은 요청은 거절한다. */
-export function classifyAckRequest(raw: unknown): "synthetic" | "internal" | "external" | "invalid" {
+/** 합성·내부·협업·팀 공유는 각각 독립 검증한다. 종류를 섞은 요청은 거절한다. */
+export function classifyAckRequest(raw: unknown): "synthetic" | "internal" | "external" | "share" | "invalid" {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "invalid";
   const acks = (raw as { acks?: unknown }).acks;
   if (!Array.isArray(acks) || acks.length === 0) return "invalid";
-  let mode: "synthetic" | "internal" | "external" | undefined;
+  let mode: "synthetic" | "internal" | "external" | "share" | undefined;
   for (const a of acks) {
     const kind = a && typeof a === "object" ? (a as { kind?: unknown }).kind : undefined;
-    const group = isInternalAckKind(kind) ? "internal" : kind === "external" || kind === "synthetic" ? kind : null;
+    const group = isInternalAckKind(kind) ? "internal" : kind === "external" || kind === "share" || kind === "synthetic" ? kind : null;
     if (!group) return "invalid";
     if (mode && mode !== group) return "invalid";
     mode = group;

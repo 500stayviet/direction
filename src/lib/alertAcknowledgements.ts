@@ -7,6 +7,7 @@
  * - 본문·연락처·이름은 다루지 않는다. 사건은 종류 + 정규화 키만 갖는다.
  */
 
+import { parseShareEventKey, parseShareSnapshot, type ShareAckItem, type ShareEvent } from "@/lib/shareAck";
 import { parseExternalEventKey, type ExternalAckItem } from "@/lib/externalMatchAck";
 
 export type AckKind = "synthetic" | "match" | "newMatch" | "external" | "share" | "chat";
@@ -87,8 +88,8 @@ export function isAlertD1ServerRequestAllowed(request: Request): boolean {
   return isAlertD1ServerEnabled(readBuildEnv(), hostnames);
 }
 
-/** 내부·협업 매칭 모두 기존 로컬 D1 게이트 안에서만 켠다. */
-export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch", "external"] : [];
+/** 내부·협업 매칭과 팀 공유 모두 기존 로컬 D1 게이트 안에서만 켠다. */
+export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch", "external", "share"] : [];
 
 export const ACK_BODY_MAX_BYTES = 4 * 1024;
 export const ACK_MAX_ITEMS = 20;
@@ -175,6 +176,7 @@ export function parseAckPage(json: unknown): AckPage | null {
     const rec = r as Record<string, unknown>;
     if (!KINDS.includes(rec.kind as AckKind)) return null;
     if (typeof rec.key !== "string" || rec.key.length < 1 || rec.key.length > 300) return null;
+    if (rec.kind === "share" && !parseShareEventKey(rec.key)) return null;
     if (rec.kind === "external" && !parseExternalEventKey(rec.key)) return null;
     if (typeof rec.seq !== "number" || !Number.isSafeInteger(rec.seq) || rec.seq <= prev) return null;
     if (typeof rec.ackedAt !== "string") return null;
@@ -278,14 +280,15 @@ export function pairEventKey(customerId: string, propertyId: string): string {
 
 export type InternalAckKind = "match" | "newMatch";
 
-/** 직접 확인 입력 — 합성(D0), 내부 매칭(D1), 협업 매칭(D2) */
+/** 직접 확인 입력 — 합성(D0), 내부 매칭(D1), 협업 매칭(D2), 팀 공유(D3) */
 export type AckInput =
+  | ShareAckItem
   | ExternalAckItem
   | { kind: "synthetic"; eventId: string; generation: number }
   | { kind: InternalAckKind; customerId: string; propertyId: string };
 
 export type OutboxItem =
-  | (ExternalAckItem & { queuedAt: number })
+  | ((ExternalAckItem | ShareAckItem) & { queuedAt: number })
   | { key: string; kind: "synthetic"; eventId: string; generation: number; queuedAt: number }
   | { key: string; kind: InternalAckKind; customerId: string; propertyId: string; queuedAt: number };
 
@@ -296,12 +299,12 @@ export function internalOutboxKey(kind: InternalAckKind, customerId: string, pro
 
 /** 전송 대기 항목의 정규화 사건 키(확인 상태 조회용) — 합성은 key 그대로, 내부 매칭은 쌍 키 */
 export function outboxEventKey(b: OutboxItem): string {
-  return b.kind === "synthetic" || b.kind === "external" ? b.key : pairEventKey(b.customerId, b.propertyId);
+  return b.kind === "synthetic" || b.kind === "external" || b.kind === "share" ? b.key : pairEventKey(b.customerId, b.propertyId);
 }
 
 /** 서버 요청 항목(본문·연락처 없이 종류와 ID 만) */
 function outboxRequestItem(b: OutboxItem): Record<string, unknown> {
-  if (b.kind === "external") return { kind: b.kind, key: b.key };
+  if (b.kind === "external" || b.kind === "share") return { kind: b.kind, key: b.key };
   return b.kind === "synthetic"
     ? { kind: b.kind, eventId: b.eventId, generation: b.generation }
     : { kind: b.kind, customerId: b.customerId, propertyId: b.propertyId };
@@ -336,6 +339,11 @@ export function parseStoredOutboxItem(raw: string | null): OutboxItem | null {
     const o = JSON.parse(raw) as Record<string, unknown> | null;
     if (!o || typeof o !== "object") return null;
     if (typeof o.queuedAt !== "number" || !Number.isFinite(o.queuedAt)) return null;
+    if (o.kind === "share") {
+      return typeof o.key === "string" && parseShareEventKey(o.key)
+        ? { kind: o.kind, key: o.key, queuedAt: o.queuedAt }
+        : null;
+    }
     if (o.kind === "external") {
       return typeof o.key === "string" && parseExternalEventKey(o.key)
         ? { kind: o.kind, key: o.key, queuedAt: o.queuedAt }
@@ -461,6 +469,7 @@ export function createAckSync(deps: AckSyncDeps) {
   let started = false;
   let stopped = false;
   let ready = false;
+  let shares: ShareEvent[] | null = null;
   let running: Promise<void> | null = null;
   let again = false;
   const cleanups: Array<() => void> = [];
@@ -565,10 +574,10 @@ export function createAckSync(deps: AckSyncDeps) {
     for (;;) {
       loadOutbox();
       if (outbox.length === 0) return true;
-      // API는 서로 다른 검증 경로를 섞지 않는다. 최장 외부 키도 4 KiB 안에 담는다.
+      // API는 검증 경로를 섞지 않는다. 공유 ID의 UTF-8 인코딩·JSON 이스케이프도 4 KiB 안에 담는다.
       const group = (b: OutboxItem) => b.kind === "newMatch" ? "match" : b.kind;
       const first = group(outbox[0]);
-      const batch = outbox.filter((b) => group(b) === first).slice(0, first === "external" ? 16 : ACK_MAX_ITEMS);
+      const batch = outbox.filter((b) => group(b) === first).slice(0, first === "share" ? 3 : first === "external" ? 16 : ACK_MAX_ITEMS);
       const res = await request(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -620,7 +629,16 @@ export function createAckSync(deps: AckSyncDeps) {
       // 우선 확인: 이 기기의 직접 확인을 먼저 서버에 올린 뒤 다른 기기의 확인을 가져온다
       const flushed = await flush();
       if (!alive()) return;
+      // 확인 페이지가 지연되어도 그 사이 발생한 새 공유를 최초 설치 기준으로 흡수하지 않는다.
+      const shareRead = deps.enabledKinds.includes("share") ? request(`${url}?shares=1`, { method: "GET" }) : null;
       const pulled = await pull();
+      if (shareRead) {
+        const res = await shareRead;
+        if (!alive()) return;
+        const snapshot = res?.status === 200 ? parseShareSnapshot(res.json) : null;
+        // 기준은 첫 성공부터 보존한다. 확인 조회가 지연되면 입장만 보류한다.
+        shares = snapshot;
+      }
       if (!alive()) return;
       // 복귀 신호가 조회 도중 도착하면 직전 응답만으로 입장을 허용하지 않는다.
       ready = flushed && pulled && !again;
@@ -646,7 +664,7 @@ export function createAckSync(deps: AckSyncDeps) {
       try { state = parseStoredState(deps.storage?.getItem(stateKey) ?? null); } catch { state = EMPTY_ACK_STATE; }
       loadOutbox();
       if (deps.onResume) {
-        try { cleanups.push(deps.onResume(() => { ready = false; notify(); void resync(); })); } catch { /* ignore */ }
+        try { cleanups.push(deps.onResume(() => { ready = false; shares = null; notify(); void resync(); })); } catch { /* ignore */ }
       }
       const interval = deps.safetyIntervalMs ?? 60_000;
       if (interval > 0 && typeof setInterval !== "undefined") {
@@ -671,12 +689,15 @@ export function createAckSync(deps: AckSyncDeps) {
     },
     /** 이 기기의 직접 확인 — 기기 정리는 즉시, 서버 전송은 대기열로(오프라인이면 복구 후 재전송). 대기열이 가득 차면 거절한다. */
     acknowledge(item: AckInput): { accepted: boolean; key: string } {
-      const key = item.kind === "external" ? item.key
+      const key = item.kind === "external" || item.kind === "share" ? item.key
         : item.kind === "synthetic" ? syntheticEventKey(item.eventId, item.generation)
         : pairEventKey(item.customerId ?? "", item.propertyId ?? "");
       if (!active || !started || !alive() || !deps.enabledKinds.includes(item.kind)) return { accepted: false, key };
       let entry: OutboxItem;
-      if (item.kind === "external") {
+      if (item.kind === "share") {
+        if (!parseShareEventKey(key)) return { accepted: false, key };
+        entry = { kind: "share", key, queuedAt: now() };
+      } else if (item.kind === "external") {
         if (!parseExternalEventKey(key)) return { accepted: false, key };
         entry = { kind: "external", key, queuedAt: now() };
       } else if (item.kind === "synthetic") {
@@ -719,8 +740,10 @@ export function createAckSync(deps: AckSyncDeps) {
     },
     /** 서버와 맞춘 뒤(ready)이고, 켜진 종류이며, 확인되지 않은 사건만 배너 입장을 허용한다 */
     canAdmit(kind: AckKind, eventKey: string): boolean {
+      if (kind === "share" && !shares?.some((e) => e.key === eventKey && !e.acked)) return false;
       return active && started && ready && alive() && deps.enabledKinds.includes(kind) && !isAcked(kind, eventKey);
     },
+    shareSnapshot: () => shares,
     isReady: () => ready,
     resync,
     snapshot: () => ({ cursor: state.cursor, keys: { ...state.keys }, outbox: outbox.length }),

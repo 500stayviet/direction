@@ -15,6 +15,7 @@ import {
 import { externalAlertHref, type ExternalAlertState } from "@/lib/externalMatchAlerts";
 import { pairAlertSinceKey, type AlertState, type ShareMeta } from "@/lib/teamAlerts";
 import { bannerKeyOfAlertId, externalBannerKey, internalBannerKey } from "@/lib/matchBannerHistory";
+import type { ShareEvent } from "@/lib/shareAck";
 import { buildShareClaim, type ChatBannerClaim, type ServerBannerClaim } from "@/lib/inAppBannerClaim";
 import { compareUnreadPosition, type UnreadPosition } from "@/lib/inquiryUnread";
 
@@ -40,7 +41,7 @@ export type InAppAlert = {
   /** 매칭(match/newMatch/external) — 계정별 쌍 키. 발생 시각·종류·방향이 달라도 같은 쌍은 같은 키(최초 1회만 표시) */
   bannerKey?: string;
   /**
-   * 공유·채팅 — 입장 직전 서버에 요청할 선점 내용(세대/위치). 공유·채팅 카드는 항상 가진다(없으면 후보가 되지 않는다 — 로컬 승인 없음).
+   * 공유·채팅 — 입장 직전 서버에 요청할 선점 내용(세대/위치). 기존 공유·채팅 카드는 항상 가진다(없으면 후보가 되지 않는다 — 로컬 승인 없음).
    * 카드 ID 에 같은 세대/위치가 들어 있어, 새 세대·새 위치는 별도 카드(새 ID)가 된다 — 늦은 승패가 새 카드에 적용되지 않는다.
    */
   serverClaim?: ServerBannerClaim;
@@ -121,6 +122,7 @@ export function buildInAppCandidates(input: {
    * (동기화 전 복원본·세대 필드 없는 구 응답·생략은 후보 없음 — 로컬로 표시를 승인하지 않는다. 미확인 배지는 별개로 유지).
    */
   shareMeta?: ReadonlyMap<string, ShareMeta>;
+  shareEvents?: readonly ShareEvent[];
 }): InAppAlert[] {
   const { team, external, chatEvents, now, names, shareMeta } = input;
   const out: InAppAlert[] = [];
@@ -153,22 +155,24 @@ export function buildInAppCandidates(input: {
 
   for (const tab of ["customers", "properties", "navi"] as const) {
     if (!team.shareSeeded[tab]) continue;
-    for (const id of team.unseenShare[tab]) {
+    const entries = input.shareEvents?.filter((e) => e.kind === tab)
+      ?? team.unseenShare[tab].map((id) => buildShareClaim(tab, id, shareMeta?.get(`${tab}:${id}`)));
+    for (const serverClaim of entries) {
       // 아직 이번 세션 목록으로 확인되지 않았거나 소유자·세대가 미확정인 건 — 표시하지 않는다(로컬 승인 없음)
-      const serverClaim = buildShareClaim(tab, id, shareMeta?.get(`${tab}:${id}`));
       if (!serverClaim) continue;
+      const id = serverClaim.itemId;
+      const key = "key" in serverClaim && typeof serverClaim.key === "string" ? serverClaim.key : undefined;
       const since = sinceOf(team.alertSince, `share:${tab}:${id}`);
       out.push({
         // 소유자·세대가 ID 에 들어 있어 재공유(새 세대)는 새 카드가 된다
-        id: `share:${tab}:${serverClaim.ownerId}:g${serverClaim.generation}:${id}@${since}`,
-        legacyId: legacyShareAlertId(tab, id, since),
+        id: key ? `${key}@0` : `share:${tab}:${serverClaim.ownerId}:g${serverClaim.generation}:${id}@${since}`,
+        ...(key ? { bannerKey: key } : { legacyId: legacyShareAlertId(tab, id, since), serverClaim }),
         kind: "share",
         target: shareTargets[tab],
         title: `신규 팀공유 · ${shareLabels[tab]}`,
         text: formatShareAlertBody(tab),
         href: deepLinkForShareAlert(tab, id),
         since: since || now,
-        serverClaim,
       });
     }
   }
@@ -220,7 +224,8 @@ export function buildInAppCandidates(input: {
   const ids = new Set<string>();
   const hrefs = new Set<string>();
   return out.filter((a) => {
-    if (ids.has(a.id) || hrefs.has(a.href)) return false;
+    // 같은 ID를 쓰는 두 소유자의 공유도 각각 확인한다.
+    if (ids.has(a.id) || (hrefs.has(a.href) && !(a.kind === "share" && a.bannerKey))) return false;
     ids.add(a.id);
     hrefs.add(a.href);
     return true;

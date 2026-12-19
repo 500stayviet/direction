@@ -15,6 +15,7 @@ import {
   selectInternalUnseenIds,
   subscribeTeamAlerts,
   type AlertTab,
+  type ShareEntity,
   type ListCardBadge,
 } from "@/lib/teamAlerts";
 import { readMatchFiltersFor, subscribeMatchFilters } from "@/lib/userUiPrefs";
@@ -48,6 +49,7 @@ export function useInternalUnseenIds(
 
 export function useListCardAlertBadges(input: {
   tab: AlertTab;
+  entity?: ShareEntity;
   id: string;
   deadlineLabel?: string | null;
   deadlineAt?: number;
@@ -57,7 +59,7 @@ export function useListCardAlertBadges(input: {
     getTeamAlertsSnapshot,
     getTeamAlertsSnapshot
   );
-  const { tab, id, deadlineLabel, deadlineAt } = input;
+  const { tab, id, deadlineLabel, deadlineAt, entity } = input;
   const userId = useAuthUserId();
   const matchTab = tab === "customers" || tab === "properties" ? tab : "customers";
   // 내 매칭·공유 매칭(내부)과 협업(외부) 미확인을 같은 기준으로 합산한다 — 상세와 같은 선택기
@@ -66,7 +68,7 @@ export function useListCardAlertBadges(input: {
   const combined = tab === "navi" || !userId ? 0 : internalIds.length + externalIds.length;
   return useMemo(() => {
     void snap;
-    const all = getListCardAlertBadges({ tab, id, deadlineLabel, deadlineAt });
+    const all = getListCardAlertBadges({ tab, id, deadlineLabel, deadlineAt, entity });
     if (tab === "navi" || !userId) return all;
     const rest = all.filter((b) => b.kind !== "match" && b.kind !== "newMatch");
     if (combined <= 0) return rest;
@@ -75,5 +77,5 @@ export function useListCardAlertBadges(input: {
       .reduce((min, b) => Math.min(min, b.at), Number.MAX_SAFE_INTEGER - 1);
     const merged: ListCardBadge = { kind: "newMatch", label: `새 매칭 ${combined}건`, at: earliest };
     return [...rest, merged].sort((a, b) => a.at - b.at || a.kind.localeCompare(b.kind));
-  }, [snap, tab, id, deadlineLabel, deadlineAt, userId, combined]);
+  }, [snap, tab, id, deadlineLabel, deadlineAt, userId, combined, entity]);
 }

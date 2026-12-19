@@ -7,6 +7,7 @@ import {
   ensureTeamAlertsUser,
   dropLegacyDemoAlertState,
   getTeamAlertsSnapshot,
+  sharePrefsForSync,
   isOwnMutualMatchKey,
   type AlertState,
 } from "@/lib/teamAlerts";
@@ -876,7 +877,7 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
 function currentPrefs(): UiPrefs {
   return {
     hides: getHideSnapshot(),
-    alerts: getTeamAlertsSnapshot(),
+    alerts: sharePrefsForSync(getTeamAlertsSnapshot()),
     matchFilters: getMatchFiltersSnapshot(),
     matchSeen: seenStore.snapshot(),
     matchExcludes: excludeStore.snapshot(),
@@ -897,12 +898,17 @@ export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
   return stableStringify(a) === stableStringify(b);
 }
 
+// 공유는 서버 전체 성공본이 달라질 때만 저장한다. 오래된 원격 ID·기기별 시각 차이로 재저장을 반복하지 않는다.
+function matchesRemotePrefs(merged: UiPrefs, remote: UiPrefs): boolean {
+  return sameUiPrefs(merged, { ...remote, alerts: sharePrefsForSync(remote.alerts) });
+}
+
 function mergeLocalWithRemote(remote: UiPrefs): UiPrefs {
   const local = currentPrefs();
   // 체험 샘플 폐지(8-24): 병합 결과에서 샘플 흔적을 정확한 ID 로 걸러, 원격과 달라지면 정리된 값이 서버에도 저장되게 한다
   return {
     hides: dropLegacyDemoHideState(mergeHides(local.hides, remote.hides)),
-    alerts: dropLegacyDemoAlertState(mergeAlerts(local.alerts, remote.alerts)),
+    alerts: sharePrefsForSync(dropLegacyDemoAlertState(mergeAlerts(local.alerts, remote.alerts))),
     matchFilters: mergeMatchFilterPrefs(
       local.matchFilters ?? EMPTY_MATCH_FILTERS,
       remote.matchFilters ?? EMPTY_MATCH_FILTERS
@@ -959,12 +965,12 @@ export function applyRemoteUiPrefs(raw: unknown): boolean {
   const merged = mergeLocalWithRemote(remote);
   if (sameUiPrefs(merged, local)) {
     // 로컬은 이미 최신이어도 원격에 정리 대상(체험 샘플 흔적 등)이 남아 있으면 정리된 값을 서버에 저장한다
-    if (!sameUiPrefs(merged, remote)) void pushUiPrefs();
+    if (!matchesRemotePrefs(merged, remote)) void pushUiPrefs();
     return false;
   }
 
   applyMergedPrefs(merged);
-  if (!sameUiPrefs(merged, remote)) {
+  if (!matchesRemotePrefs(merged, remote)) {
     void pushUiPrefs();
   }
   return true;
@@ -1071,7 +1077,7 @@ export async function pullAndMergeUiPrefs(): Promise<void> {
     if (!sameUiPrefs(merged, local)) {
       applyMergedPrefs(merged);
     }
-    needPush = !sameUiPrefs(merged, remote) || bannerExtra;
+    needPush = !matchesRemotePrefs(merged, remote) || bannerExtra;
     // 표시 기록·읽음 병합을 마친 뒤에만 공개
     markUiPrefsReady(userId, epochAtStart, generation);
   } catch {

@@ -10,8 +10,9 @@ import {
 } from "@/lib/alertMessaging";
 import { isLegacyDemoId, isLegacyDemoPairKey, isLegacyDemoSinceKey } from "@/lib/legacyDemoIds";
 import type { MatchEntityKind } from "@/lib/matchPools";
-import { isShareGeneration } from "@/lib/inAppBannerClaim";
-import { isAlertD1ActiveInBrowser } from "@/lib/alertAcknowledgements";
+import { buildShareClaim, isShareGeneration } from "@/lib/inAppBannerClaim";
+import { parseShareEventKey, shareEventKey, type ShareEvent } from "@/lib/shareAck";
+import { isAlertD1ActiveInBrowser, type AckSync } from "@/lib/alertAcknowledgements";
 
 export type AlertTab = "customers" | "properties" | "navi";
 /** 고객 상세에서 본 매칭 vs 매물 상세에서 본 매칭 — 서로 독립 */
@@ -500,7 +501,12 @@ export function getTeamAlertsOwner(): string | null {
 
 export function applyAlertStateFromRemote(next: AlertState) {
   skipRemoteUiPrefsSync = true;
-  state = dropLegacyDemoAlertState(next);
+  const merged = dropLegacyDemoAlertState(next);
+  // D3의 활성 공유는 전체 성공본과 정확한 확인만 변경한다. 오래된 ID 설정을 적용하지 않는다.
+  state = shareSession?.uid === userId && shareSession?.serverUnread
+    ? { ...merged, shareSeeded: state.shareSeeded, knownShare: state.knownShare, unseenShare: state.unseenShare,
+        alertSince: { ...merged.alertSince, ...Object.fromEntries(Object.entries(state.alertSince).filter(([k]) => k.startsWith("share:"))) } }
+    : merged;
   // 오래된 설정이 이미 확인된 쌍을 미읽음으로 되돌려 보내도 확인 기록이 우선한다(D1 꺼짐이면 아무 일도 없음)
   dropAckedUnseen();
   persist();
@@ -512,6 +518,7 @@ export function ensureTeamAlertsUser(uid: string | null | undefined) {
   const next = uid?.trim() || null;
   if (next === userId) return;
   userId = next;
+  if (shareSession?.uid !== next) shareSession = null;
   state = next ? loadFromStorage(next) : emptyState();
   seenEvents = EMPTY_SEEN; // 이전 계정의 확인 사건은 버린다
   seenPairs.clear();
@@ -973,7 +980,160 @@ function syncPartnerMatchPairs(
   notify();
 }
 
+// D3에서는 계정 설정의 ID 목록을 호환용으로만 쓴다. 표시 후보와 직접 확인은 항상 서버 사건 단위다.
+export type ShareEntity = {
+  id: string; ownerUserId?: string; workspaceShareGeneration?: number;
+  createdBy?: string; workspaceShared?: boolean;
+};
+type ShareSession = {
+  uid: string;
+  sync: AckSync;
+  current: () => boolean;
+  banners: ShareEvent[];
+  unread: Set<string>;
+  counts: Record<AlertTab, number>;
+  serverUnread: AlertState["unseenShare"] | null;
+};
+let shareSession: ShareSession | null = null;
+const tabs = ["customers", "properties", "navi"] as const;
+
+function entityShareKey(tab: AlertTab, entity: ShareEntity) {
+  const claim = buildShareClaim(tab, entity.id, { ownerId: entity.ownerUserId, generation: entity.workspaceShareGeneration });
+  return claim ? shareEventKey(claim) : null;
+}
+
+/** 최초 전체 성공본만 기준으로 남긴다. 이후에 생긴 사건은 재시작해도 DOM 확정 전까지 계속 후보이다. */
+function shareBaseline(
+  uid: string, events: ShareEvent[], storage: Pick<Storage, "getItem" | "setItem"> | null,
+  previous: Pick<AlertState, "knownShare" | "unseenShare" | "shareSeeded">
+) {
+  const name = `realty_share_baseline_v1:${uid}`;
+  try {
+    const saved = JSON.parse(storage?.getItem(name) ?? "null");
+    if (Array.isArray(saved) && saved.every((v) => Array.isArray(v) && parseShareEventKey(v[0]) && typeof v[1] === "boolean")) {
+      return new Map<string, boolean>(saved);
+    }
+  } catch { /* 손상·차단 시 현재 전체 성공본 사용 */ }
+  const baseline = new Map<string, boolean>();
+  for (const e of events) {
+    const old = genRecord[e.kind][e.itemId];
+    // 구 기기에서 관측한 세대보다 높거나 아직 표시하지 않은 미읽음은 신규 후보로 이어받는다.
+    if (old && (old.g < e.generation || (old.g === e.generation && previous.unseenShare[e.kind].includes(e.itemId)))) continue;
+    if (!old && previous.shareSeeded[e.kind] && !previous.knownShare[e.kind].includes(e.itemId)) continue;
+    baseline.set(e.key, e.unread);
+  }
+  try { storage?.setItem(name, JSON.stringify([...baseline])); } catch { /* 이 탭에서만 유지 */ }
+  return baseline;
+}
+
+export function attachShareAckSync(
+  uid: string, sync: AckSync, current: () => boolean, storage: Pick<Storage, "getItem" | "setItem"> | null,
+  hidden: (e: ShareEvent) => boolean = () => false
+) {
+  const session: ShareSession = {
+    uid, sync, current, banners: [], unread: new Set(), serverUnread: null,
+    counts: { customers: 0, properties: 0, navi: 0 },
+  };
+  shareSession = session;
+  // 같은 기기의 전환 전 대기 건은 뒤늦게 온 ID 기반 계정 설정과 분리한다.
+  const { knownShare, unseenShare, shareSeeded } = state;
+  let baseline: Map<string, boolean> | null = null;
+  let last: ShareEvent[] = [];
+  function apply() {
+    if (shareSession !== session || !current() || uid !== userId) return;
+    const snapshot = sync.shareSnapshot();
+    if (snapshot) {
+      baseline ??= shareBaseline(uid, snapshot, storage, { knownShare, unseenShare, shareSeeded });
+      last = snapshot;
+    }
+    if (!baseline) return;
+    const known = emptyTabLists();
+    const remote = emptyTabLists();
+    const local = emptyTabLists();
+    const banners: ShareEvent[] = [];
+    const unread = new Set<string>();
+    const since = { ...state.alertSince };
+    for (const key of Object.keys(since)) if (key.startsWith("share:")) delete since[key];
+    for (const e of last) {
+      if (hidden(e)) continue;
+      const { kind: tab, itemId: id, key } = e;
+      known[tab].push(id);
+      if (e.acked || sync.isServerAcknowledged("share", key)) continue;
+      if (baseline.get(key) === false && !e.unread) continue;
+      remote[tab].push(id);
+      if (sync.isAcknowledged("share", key)) continue;
+      local[tab].push(id);
+      unread.add(key);
+      const k = shareAlertKey(tab, id);
+      since[k] = session.unread.has(key) ? state.alertSince[k] ?? Date.now() : Date.now();
+      if (snapshot && !baseline.has(key)) banners.push(e);
+    }
+    const same = (a: AlertState["unseenShare"], b: AlertState["unseenShare"]) => tabs.every((t) => sameList(a[t], b[t]));
+    for (const tab of tabs) {
+      known[tab] = sortedUnique(known[tab]);
+      remote[tab] = sortedUnique(remote[tab]);
+      session.counts[tab] = local[tab].length;
+      local[tab] = sortedUnique(local[tab]);
+    }
+    const push = !same(known, state.knownShare) || !same(remote, session.serverUnread ?? state.unseenShare)
+      || tabs.some((tab) => !state.shareSeeded[tab]);
+    const changed = !session.serverUnread || push || !same(local, state.unseenShare) || unread.size !== session.unread.size
+      || [...unread].some((k) => !session.unread.has(k))
+      || !sameList(session.banners.map((e) => e.key), banners.map((e) => e.key));
+    session.banners = banners;
+    session.unread = unread;
+    session.serverUnread = remote;
+    if (!changed) return;
+    state = { ...state, shareSeeded: { customers: true, properties: true, navi: true },
+      knownShare: known, unseenShare: local, alertSince: since };
+    if (push) persist();
+    else persistLocalOnly();
+    notify();
+  }
+  const off = sync.onChange(apply);
+  apply();
+  return {
+    apply,
+    detach() {
+      off();
+      if (shareSession === session) shareSession = null;
+    },
+  };
+}
+
+export function getShareBannerEvents(uid: string): readonly ShareEvent[] {
+  return shareSession?.uid === uid && shareSession.current() ? shareSession.banners : [];
+}
+
+export function confirmShareEvent(uid: string, key: string) {
+  const s = shareSession;
+  if (!s || s.uid !== uid || userId !== uid || !s.current() || !parseShareEventKey(key)) return false;
+  return s.sync.acknowledge({ kind: "share", key }).accepted;
+}
+
+/** 전송 대기는 계정 설정으로 전파하지 않는다. ID뿐인 이전 읽음으로 다른 세대를 지우지 않는다. */
+export function sharePrefsForSync(next: AlertState): AlertState {
+  const s = shareSession;
+  if (!s?.serverUnread || s.uid !== userId || !s.current()) return next;
+  // 표시 시각은 기기마다 달라서 원격 설정 병합 시 서로 덮어쓰지 않는다.
+  const alertSince = Object.fromEntries(Object.entries(next.alertSince).filter(([k]) => !k.startsWith("share:")));
+  return { ...next, shareSeeded: state.shareSeeded, knownShare: state.knownShare, unseenShare: s.serverUnread, alertSince };
+}
+
+/** 목록에서 실제 누른 행의 세대로 고정한다. 동기화 전에 탭한 일정도 서버에서 검증한다. */
+export function markShareRowSeen(tab: AlertTab, entity: ShareEntity, viewerId?: string | null) {
+  if (!shareSession && !isAlertD1ActiveInBrowser()) {
+    markShareSeen(tab, entity.id);
+    return;
+  }
+  if (!viewerId || viewerId !== userId || !entity.createdBy || entity.createdBy === viewerId ||
+      entity.ownerUserId === viewerId || entity.workspaceShared !== true) return;
+  const key = entityShareKey(tab, entity);
+  if (key) return confirmShareEvent(viewerId, key);
+}
+
 export function markShareSeen(tab: AlertTab, id: string) {
+  if (shareSession || isAlertD1ActiveInBrowser()) return;
   if (!userId || !id) return;
   if (!state.unseenShare[tab].includes(id)) return;
   state = {
@@ -993,11 +1153,14 @@ export function markShareSeen(tab: AlertTab, id: string) {
  * 로드돼도 알려진 읽음 ID를 기록해 뒤늦게 온 신규 알림이 되살아나지 않게 한다. */
 export function markShareDetailViewed(
   tab: "customers" | "properties",
-  entity: { id: string; createdBy?: string; workspaceShared?: boolean },
+  entity: ShareEntity,
   viewerId: string | null
 ) {
   if (!viewerId || viewerId !== userId || !entity.id || !entity.createdBy ||
       entity.createdBy === viewerId || entity.workspaceShared !== true) return;
+  if (shareSession || isAlertD1ActiveInBrowser()) {
+    return markShareRowSeen(tab, entity, viewerId);
+  }
   const id = entity.id;
   if (state.unseenShare[tab].includes(id)) {
     if (!state.knownShare[tab].includes(id)) {
@@ -1237,7 +1400,11 @@ function markMatchSeenOne(
   if (fullySeen) emitInternalSeen(fullySeen, key);
 }
 
-export function isShareUnseen(tab: AlertTab, id: string): boolean {
+export function isShareUnseen(tab: AlertTab, id: string, entity?: ShareEntity): boolean {
+  if (entity && shareSession?.uid === userId && shareSession?.serverUnread) {
+    const key = entityShareKey(tab, entity);
+    return !!key && shareSession.unread.has(key);
+  }
   return state.unseenShare[tab].includes(id);
 }
 
@@ -1462,16 +1629,17 @@ export function getAlertBadgeCounts(): {
   properties: number;
   navi: number;
 } {
+  const counts = shareSession?.serverUnread && shareSession.uid === userId ? shareSession.counts : null;
   return {
     customers:
-      state.unseenShare.customers.length +
+      (counts?.customers ?? state.unseenShare.customers.length) +
       state.unseenMatchCustomer.length +
       state.unseenNewMatchCustomer.length,
     properties:
-      state.unseenShare.properties.length +
+      (counts?.properties ?? state.unseenShare.properties.length) +
       state.unseenMatchProperty.length +
       state.unseenNewMatchProperty.length,
-    navi: state.unseenShare.navi.length,
+    navi: counts?.navi ?? state.unseenShare.navi.length,
   };
 }
 
@@ -1481,6 +1649,7 @@ export function getTotalUnseenAlertCount(): number {
 }
 
 export function getListCardAlertBadges(input: {
+  entity?: ShareEntity;
   tab: AlertTab;
   id: string;
   deadlineLabel?: string | null;
@@ -1489,7 +1658,7 @@ export function getListCardAlertBadges(input: {
   const badges: ListCardBadge[] = [];
   const { tab, id, deadlineLabel, deadlineAt = 0 } = input;
 
-  if (isShareUnseen(tab, id)) {
+  if (isShareUnseen(tab, id, input.entity)) {
     badges.push({
       kind: "share",
       label: "팀공유",
