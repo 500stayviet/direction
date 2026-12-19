@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adminListUrl, adminPages, validAdminSince } from "./adminPagination";
+import { adminBatches, adminFilteredPage, adminRange, isListedTeam, adminListUrl, adminPages, validAdminSince } from "./adminPagination";
 
 test("0건과 단일 페이지에는 가짜 다음 페이지가 없다", () => {
   assert.deepEqual(adminPages(0, 0).pages, []);
@@ -23,4 +23,52 @@ test("오류 확인 시각은 UTC로 변환하고 잘못된 값은 무시한다"
   assert.equal(validAdminSince("2026-12-19T09:00:00+09:00"), "2026-12-19T00:00:00.000Z");
   assert.equal(validAdminSince(null), null);
   assert.equal(validAdminSince("잘못된 값"), null);
+});
+
+test("팀 페이지는 2인 이상만 전체에서 검색하고 같은 팀은 한 번만 센다", async () => {
+  const teams = Array.from({ length: 1001 }, (_, i) => ({
+    id: String(i + 1), memberCount: 2, name: "팀 " + (i + 1),
+  }));
+  const hits = new Map(["41", "121", "1001", "solo"].map(id => [id, " 멤버 상호 멤버"]));
+  const data = [...teams, teams[40], { id: "solo", name: "팀", memberCount: 1 }];
+  const source = () => adminBatches(async (start, end, first) => ({
+    data: data.slice(start, Math.min(start + 70, end + 1)),
+    error: null, count: first ? data.length : null,
+  }));
+  const find = (query: string, offset: number, limit: number) =>
+    adminFilteredPage(source(), { offset, limit }, t => isListedTeam(t, query, hits));
+  const page = await find("팀", 1000, 20);
+  assert.deepEqual(page, { rows: [teams[1000]], total: 1001, hasMore: false });
+  assert.deepEqual(await find("멤버", 1, 1), { rows: [teams[120]], total: 3, hasMore: true });
+  assert.equal((await find("", 0, 20)).total, 1001);
+  assert.equal((await find("팀 41 멤버 상호", 0, 20)).total, 1);
+});
+
+test("보유 자료 검색은 201번째 이후도 필터한 뒤 페이지를 나눈다", async () => {
+  const source = adminBatches(async (start, end, first) => ({
+    count: first ? 1201 : null, error: null,
+    data: Array.from({ length: Math.min(1201, end + 1) - start }, (_, i) => ({ id: String(start + i + 1) })),
+  }));
+  const result = await adminFilteredPage(source, { offset: 100, limit: 2 }, r => Number(r.id) % 10 === 1);
+  assert.equal(result.total, 121);
+  assert.deepEqual(result.rows.map(x => x.id), ["1001", "1011"]);
+  assert.equal(result.hasMore, true);
+});
+
+test("중간 배치 누락이나 실패를 정상 결과로 반환하지 않는다", async () => {
+  for (const error of [null, { message: "실패" }]) {
+    const source = adminBatches(async start => ({
+      count: 2, data: start ? [] : [{ id: "1" }], error: start ? error : null,
+    }));
+    await assert.rejects(adminFilteredPage(source, { offset: 0, limit: 1 }, () => true));
+  }
+});
+
+test("팀·계정 및 보유 자료 페이지 범위와 잘못된 숫자 처리", () => {
+  const url = new URL(adminListUrl("teams", "서울", 20), "http://localhost");
+  assert.deepEqual(adminRange(url), { offset: 20, limit: 20 });
+  url.search = "?limit=500&offset=Infinity";
+  assert.deepEqual(adminRange(url, 80, 200), { offset: 0, limit: 200 });
+  url.search = "?limit=1.5&offset=-5";
+  assert.deepEqual(adminRange(url), { offset: 0, limit: 20 });
 });
