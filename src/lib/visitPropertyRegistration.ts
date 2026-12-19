@@ -1,4 +1,9 @@
-import type { Property, Schedule } from "./types";
+import { createEmptyProperty, isBuildingType, isLandType } from "./constants";
+import { findRegistrationDuplicate, structuredUnitOf, syncUnitAddress } from "./duplicateEntity";
+import { formatRoomNoHo, propertyAddressView, splitRestAddress } from "./propertyRoomNo";
+import { propertyMissingFields, propertyUnitError, UNIT_ADDRESS_FIELD } from "./registrationReview";
+import { visitDirectPrepare } from "./visitScheduleProperties";
+import type { ListedProperty, Property, PropertyWithUnit, Schedule } from "./types";
 
 type VisitOwner = Pick<Schedule, "ownerUserId" | "createdBy" | "scheduleKind">;
 export type VisitRegistrationChoice = { id: string; checked: boolean };
@@ -26,4 +31,77 @@ export function visitRegistrationIds(
   return items.filter(isDirectVisitProperty)
     .filter(p => choice?.id === p.id ? choice.checked : previous.includes(p.id))
     .map(p => p.id);
+}
+
+/** 주소를 합쳐 저장한 구버전도 비교용 사본에서만 분리한다. */
+function normalizeAddress<T extends PropertyWithUnit>(row: T): T {
+  if (isLandType(row.roomType) || isBuildingType(row.roomType)) {
+    return { ...row, unitAddress: undefined };
+  }
+  if (row.unitAddress) return row;
+  const { base, detail } = propertyAddressView(row);
+  // 분리된 동·호의 지하 표기와 영문 동을 유지한다. 통합 주소만 표시용 문자열에서 다시 분리한다.
+  if (base === row.address.trim() && row.roomNo?.trim()) {
+    return syncUnitAddress({ ...row, roomNo: formatRoomNoHo(row.roomNo) });
+  }
+  const room = detail.match(/(?:^|\s)((?:[A-Za-z0-9]+동\s+)?(?:지하\s+)?\d+호)$/);
+  const parts = room
+    ? { buildingName: detail.slice(0, room.index).trim(), roomNo: room[1] }
+    : splitRestAddress(detail);
+  return syncUnitAddress({ ...row, address: base, ...parts });
+}
+
+/** 일정에서 허용된 값만 옮긴다. 실제 일정·기존 매물과 ID도 공유하지 않는다. */
+export function visitRegistrationPreview(source: PropertyWithUnit, empty = createEmptyProperty()) {
+  if (!isDirectVisitProperty(source)) return null;
+  const p = visitDirectPrepare(source);
+  const joint = p.hasPartnerAgency;
+  const known = p.visitPriceKnown !== false && Number.isFinite(p.deposit);
+  const noDeposit = p.visitPriceKnown === true && p.dealType === "월세" && p.deposit === 0;
+  const draft = normalizeAddress<PropertyWithUnit & Pick<ListedProperty, "networkShared">>({
+    ...empty,
+    address: p.address, buildingName: p.buildingName, roomNo: p.roomNo,
+    unitAddress: source.unitAddress && { ...source.unitAddress },
+    roomType: p.roomType, roomCount: p.roomCount, bathroomCount: p.bathroomCount,
+    buildingKind: isBuildingType(p.roomType) ? p.buildingKind : undefined,
+    usableArea: p.usableArea, dealType: p.dealType,
+    deposit: known ? p.deposit : 0,
+    monthlyRent: p.dealType === "월세" ? p.monthlyRent : undefined,
+    maintenanceFee: p.maintenanceFee, parkingType: p.parkingType,
+    loanAvailable: p.loanAvailable, insuranceType: p.insuranceType, elevator: p.elevator,
+    options: [...(p.options ?? [])], notes: p.notes,
+    moveInVacant: p.moveInVacant, moveInNegotiable: p.moveInNegotiable,
+    moveInFrom: p.moveInFrom, moveInTo: p.moveInTo,
+    moveInSingle: p.moveInSingle, moveInDate: p.moveInDate,
+    hasPartnerAgency: joint,
+    tenantPhone: joint ? "" : (p.visitContactPhone ?? p.tenantPhone ?? "").trim(),
+    landlordPhone: joint ? "" : (p.visitLandlordPhone ?? p.landlordPhone ?? "").trim(),
+    partnerAgency: joint ? {
+      name: p.partnerAgency?.name?.trim() ?? "",
+      phone: p.partnerAgency?.phone?.trim() ?? "",
+      dong: p.partnerAgency?.dong?.trim() ?? "",
+    } : empty.partnerAgency,
+    workspaceShared: false, networkShared: false, partnerAgencyShared: false,
+  });
+  const missing = propertyMissingFields(draft, { noDeposit, requireUnit: true });
+  if (joint && !draft.partnerAgency.name && !missing.includes("partnerName")) missing.unshift("partnerName");
+  return {
+    draft, noDeposit, missing: missing.filter(key => key !== UNIT_ADDRESS_FIELD),
+    unitError: propertyUnitError(draft),
+  };
+}
+
+/** 동 미확정은 같은 호실일 수 있다는 안내에만 사용한다. 단일 건물로 확정하지 않는다. */
+export function visitRegistrationCandidates(draft: PropertyWithUnit, listings: ListedProperty[]) {
+  const unit = structuredUnitOf(draft);
+  return listings.filter(item => {
+    const other = normalizeAddress(item);
+    if (findRegistrationDuplicate(draft, [other])) return true;
+    const otherUnit = structuredUnitOf(other);
+    if (!unit || !otherUnit || unit.floorConflict || otherUnit.floorConflict ||
+        (unit.dongMode !== "unset" && otherUnit.dongMode !== "unset")) return false;
+    return Boolean(unit.ho && unit.ho.toUpperCase() === otherUnit.ho.toUpperCase() &&
+      unit.floorKind === otherUnit.floorKind && draft.address &&
+      draft.address.toLowerCase() === other.address.toLowerCase());
+  });
 }

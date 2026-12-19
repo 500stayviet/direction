@@ -1,7 +1,11 @@
+import type { ListedProperty, PropertyWithUnit } from "./types";
+import { parseUnitFromFree } from "./propertyRoomNo";
+import { propertyMissingFields } from "./registrationReview";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { newVisitSlot, moveVisitSlot } from "./visitScheduleProperties";
 import {
+  visitRegistrationCandidates, visitRegistrationPreview,
   isDirectVisitProperty, ownsVisitDraft, visitRegistrationIds, VISIT_REGISTRATION_ENABLED
 } from "./visitPropertyRegistration";
 
@@ -43,4 +47,102 @@ test("기본 해제, 편집과 순서 변경은 ID 유지, 삭제·취소한 선
   assert.deepEqual(visitRegistrationIds(selected,[a,newVisitSlot()]),[]);
   assert.deepEqual(visitRegistrationIds(selected,items,{id:"removed",checked:true}),[b.id]);
   assert.equal(JSON.stringify(items),before);
+});
+
+const address = "서울 강동구 천호동 301-7";
+function visit(changes: Partial<ListedProperty> = {}): PropertyWithUnit {
+  return { ...newVisitSlot(), address, hasPartnerAgency: false, ...changes };
+}
+function listing(changes: Partial<ListedProperty> = {}): ListedProperty {
+  return { ...visit(), visitScheduleOnly: false, createdAt: "", updatedAt: "", ...changes };
+}
+
+test("주소만 입력해도 일정은 유지하고 정식 등록에 부족한 값만 안내한다", () => {
+  const original = visit();
+  const preview = visitRegistrationPreview(original)!;
+  assert.deepEqual(preview.missing, propertyMissingFields(preview.draft, { requireUnit: true }));
+  for (const field of ["contacts", "roomType", "dealType", "deposit"]) assert.ok(preview.missing.includes(field));
+  assert.equal(preview.missing.includes("address"), false);
+  assert.equal(original.visitPriceKnown, false);
+  assert.equal(visitRegistrationPreview({ ...original, listedFromId: "old" }), null);
+});
+
+test("방문 번호 역할을 유지하고 비밀번호·시간·공유·원본 ID를 옮기지 않는다", () => {
+  const source = visit({
+    visitContactPhone:"01011112222", tenantPhone:"01033334444", landlordPhone:"01055556666",
+    partnerAgency:{name:"숨김",phone:"123",dong:"숨김"}, floorPassword:"secret", roomPassword:"secret",
+    workspaceShared:true, networkShared:true, partnerAgencyShared:true, arriveTime:"12:40",
+    notes:"  매물 메모  ", createdBy:"old", options:["냉장고"], roomType:"원룸"
+  });
+  const before = JSON.stringify(source);
+  const { draft } = visitRegistrationPreview(source)!;
+  assert.notEqual(draft.id, source.id);
+  assert.equal(draft.tenantPhone, source.visitContactPhone);
+  assert.equal(draft.landlordPhone, source.landlordPhone);
+  assert.equal(draft.notes, "매물 메모");
+  assert.equal(draft.partnerAgency.name, "");
+  assert.deepEqual([draft.floorPassword, draft.roomPassword, draft.arriveTime], ["", "", ""]);
+  assert.deepEqual([draft.workspaceShared,draft.networkShared,draft.partnerAgencyShared],[false,false,false]);
+  assert.ok(!Object.keys(draft).some(key => key.startsWith("visit") || key === "createdBy"));
+  draft.options.push("에어컨");
+  assert.equal(JSON.stringify(source), before);
+  const changed = visitRegistrationPreview({...source,visitContactPhone:"",visitLandlordPhone:"01077778888"})!;
+  assert.equal(changed.draft.tenantPhone,"");
+  assert.equal(changed.draft.landlordPhone,"01077778888");
+});
+
+test("공동중개는 상호·중개사 번호·동만 사용하고 본인 쪽 숨은 번호를 무시한다", () => {
+  const source = visit({hasPartnerAgency:true,visitLandlordPhone:"01012345678",tenantPhone:"01023456789"});
+  const { missing, draft } = visitRegistrationPreview(source)!;
+  assert.deepEqual([draft.tenantPhone, draft.landlordPhone], ["", ""]);
+  for (const key of ["partnerName","partnerPhone","partnerDong"]) assert.ok(missing.includes(key));
+  const partnerAgency={name:"중개",phone:"0212345678",dong:"천호동"};
+  const filled = visitRegistrationPreview({...source,partnerAgency})!;
+  assert.deepEqual(filled.draft.partnerAgency,partnerAgency);
+  assert.ok(!filled.missing.some(k=>k.startsWith("partner")||k==="contacts"));
+});
+
+test("미입력 0, 무보증 월세, 매매가와 월세액을 구분한다", () => {
+  const source = visit({dealType:"월세",roomType:"원룸",monthlyRent:70});
+  for (const visitPriceKnown of [undefined,false,true]) {
+    const result = visitRegistrationPreview({...source,visitPriceKnown})!;
+    assert.equal(result.noDeposit,visitPriceKnown===true);
+    assert.equal(result.missing.includes("deposit"),!visitPriceKnown);
+  }
+  const noRent = visitRegistrationPreview({...source,visitPriceKnown:true,monthlyRent:0})!;
+  assert.ok(noRent.missing.includes("monthlyRent"));
+  const sale = visitRegistrationPreview({...source,dealType:"매매",visitPriceKnown:true})!;
+  assert.ok(sale.missing.includes("deposit"));
+  assert.equal(sale.draft.monthlyRent,undefined);
+  assert.equal(visitRegistrationPreview({...source,deposit:700,visitPriceKnown:false})!.draft.deposit,0);
+});
+
+test("301-7 지번과 301호, 구조 주소·구 통합 주소 모두 비교하고 다른 동·호·지하는 제외한다", () => {
+  const { draft, unitError } = visitRegistrationPreview(visit({roomNo:"101동 301호"}))!;
+  assert.equal(unitError,null);
+  assert.equal(draft.unitAddress?.ho,"301");
+  const shorthand=visitRegistrationPreview(visit({roomNo:"101-301"}))!;
+  assert.deepEqual(shorthand.draft.unitAddress,draft.unitAddress);
+  const listed = [
+    listing({roomNo:"101동 301호",unitAddress:parseUnitFromFree("","101동 301호"),ownerUserId:"me"}),
+    listing({address:address+" 101동 301호",ownerUserId:"team",dealType:"전세"}),
+    listing({roomNo:"102동 301호"}),listing({roomNo:"101동 302호"}),
+    listing({roomNo:"101동 지하 301호"}),listing({address:address+" 101동 지하 301호"}),listing(),
+  ];
+  const before=JSON.stringify(listed);
+  assert.deepEqual(visitRegistrationCandidates(draft,listed),listed.slice(0,2));
+  assert.equal(JSON.stringify(listed),before);
+  const unknown=visitRegistrationPreview(visit({roomNo:"301호"}))!;
+  assert.match(unknown.unitError!,/동/);
+  assert.equal(visitRegistrationCandidates(unknown.draft,[listing({roomNo:"301호"})]).length,1);
+  assert.equal(visitRegistrationCandidates(visitRegistrationPreview(visit())!.draft,listed).length,0);
+});
+
+test("토지·건물은 구조 동·호 없이 기존 주소 규칙으로 비교한다", () => {
+  for(const roomType of ["토지","건물"] as const){
+    const {draft,unitError}=visitRegistrationPreview(visit({roomType,unitAddress:parseUnitFromFree("","101동 101호")}))!;
+    assert.equal(draft.unitAddress,undefined);
+    assert.equal(unitError,null);
+    assert.equal(visitRegistrationCandidates(draft,[listing({roomType})]).length,1);
+  }
 });

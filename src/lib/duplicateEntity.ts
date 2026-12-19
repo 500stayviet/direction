@@ -9,6 +9,7 @@ import type {
   Customer,
   ListedProperty,
   PropertyUnitAddress,
+  PropertyWithUnit,
 } from "@/lib/types";
 
 /** 전화번호가 내 고객 목록에 이미 있는지 (자기 자신 제외) */
@@ -122,6 +123,15 @@ export function findDuplicateProperty(
     composeRestAddress(draft.buildingName, draft.roomNo),
     properties,
     excludeId
+  );
+}
+
+/** 새 매물 등록과 방문 미리보기 모두 저장 대상인 구조 주소만 비교한다. */
+export function findRegistrationDuplicate(property: PropertyWithUnit, listed: ListedProperty[]) {
+  return findDuplicateProperty(
+    { ...property, unitAddress: structuredUnitOf(property) },
+    listed,
+    property.id
   );
 }
 

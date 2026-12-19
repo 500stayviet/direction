@@ -14,6 +14,7 @@ import {LOAD_TAB_LABEL,PROPERTY_LOAD_TABS,propertyLoadRow,propertyLoadTabs,prope
 import {networkPairKey} from "@/lib/networkMatchClient";
 import {MAX_SCHEDULE_PROPERTIES,PROPERTY_OPTIONS,bathroomCountOptionsForType,roomCountOptionsForType} from "@/lib/constants";
 import {formatMoney,formatMoveInRange} from "@/lib/format";
+import {VisitPropertyRegistration} from "@/components/VisitPropertyRegistration";
 import {isDirectVisitProperty,type VisitRegistrationChoice} from "@/lib/visitPropertyRegistration";
 import {getAuthEpoch} from "@/lib/auth";
 import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,newVisitSlot,visitAddressLabel,visitBadge,visitDirectFields,visitDealChangePatch,visitDirectPrepare,visitPriceLabel,visitSlotKey} from "@/lib/visitScheduleProperties";
@@ -247,6 +248,7 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
     <input type="checkbox" role="switch" checked={register} onChange={e=>setRegister(e.target.checked)}
      className="relative h-6 w-[42px] shrink-0 appearance-none rounded-full bg-slate-300 after:absolute after:left-[3px] after:top-[3px] after:h-[18px] after:w-[18px] after:rounded-full after:bg-white checked:bg-[#3182F6] checked:after:translate-x-[18px]"/>
    </label>:null}
+   {eligible&&register&&userId?<VisitPropertyRegistration key={JSON.stringify([userId,d.id])} visit={d} userId={userId}/>:null}
    {error?<p role="alert" className="text-[12px] text-orange-600">{error}</p>:null}
   </div>;
  };

@@ -547,7 +547,7 @@ type ListFetchResult<T> =
 async function listActivePayloads<T>(
   table: EntityTable,
   mapRow: (row: RowMeta) => T,
-  options: { ownScheduleFrom?: string } = {}
+  options: { ownScheduleFrom?: string; readOnly?: boolean } = {}
 ): Promise<ListFetchResult<T>> {
   const ownScheduleFrom =
     table === "schedules" && options.ownScheduleFrom && validDate(options.ownScheduleFrom)
@@ -628,7 +628,7 @@ async function listActivePayloads<T>(
       .filter((row) => row.user_id !== userId)
       .map((row) => row.id);
     // 완전한 목록일 때만 정리 — 팀 조회 실패·부분 목록이면 누락된 숨김 기록을 지우지 않는다
-    if (complete) pruneHiddenToLiveIds(bucket, liveForeignIds);
+    if (complete && !options.readOnly) pruneHiddenToLiveIds(bucket, liveForeignIds);
     const visible = rows.filter(
       (row) =>
         row.user_id === userId ||
@@ -1334,6 +1334,17 @@ export async function getCustomerById(
 }
 
 let propertiesInflight: EntityInflight<ListedProperty> | null = null;
+
+/** 등록 전 중복 확인만 수행한다. 캐시 반영·계약 자동 완료·숨김 기록 정리를 하지 않는다. */
+export async function readVisitRegistrationListings(userId: string): Promise<ListedProperty[] | null> {
+  const key = entityFetchKey();
+  const gen = getEntityGen("properties");
+  if (!key || peekCurrentUser()?.id !== userId) return null;
+  const result = await listActivePayloads("listed_properties", enrichProperty, { readOnly: true });
+  if (!result.ok || !result.complete || key !== entityFetchKey() ||
+      !isEntityGenCurrent("properties", gen)) return null;
+  return result.items;
+}
 
 async function fetchListedPropertiesList(): Promise<
   EntityListLoadResult<ListedProperty>

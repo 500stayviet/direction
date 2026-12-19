@@ -22,7 +22,7 @@ import {
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { createEmptyProperty } from "@/lib/constants";
-import { findDuplicateProperty, structuredUnitOf } from "@/lib/duplicateEntity";
+import { findRegistrationDuplicate, structuredUnitOf } from "@/lib/duplicateEntity";
 import { propertyUnitError } from "@/lib/registrationReview";
 import {
   getMissingRequiredFields,
@@ -110,13 +110,7 @@ export default function NewPropertyPage() {
       setWarnOpen(true);
       return;
     }
-    if (
-      findDuplicateProperty(
-        { ...property, unitAddress: structuredUnitOf(property) },
-        listed,
-        property.id
-      )
-    ) {
+    if (findRegistrationDuplicate(property, listed)) {
       setDupOpen(true);
       return;
     }
@@ -148,13 +142,7 @@ export default function NewPropertyPage() {
     }
     setValidationActive(false);
     setWarnOpen(false);
-    if (
-      findDuplicateProperty(
-        { ...property, unitAddress: structuredUnitOf(property) },
-        listed,
-        property.id
-      )
-    ) {
+    if (findRegistrationDuplicate(property, listed)) {
       setDupOpen(true);
       return;
     }
