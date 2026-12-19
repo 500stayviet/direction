@@ -1,3 +1,4 @@
+import { adminDateRange, adminExactCount, adminRange, adminTextFilter, validAdminSince } from "@/lib/adminPagination";
 import { NextResponse } from "next/server";
 import {
   requireAdminSession,
@@ -24,102 +25,65 @@ async function getHandler(request: Request) {
   }
 
   const url = new URL(request.url);
-  const rawQ = (url.searchParams.get("q") ?? "").trim();
-  const statusFilter = (url.searchParams.get("status") ?? "").trim();
-  const since = (url.searchParams.get("since") ?? "").trim();
-  const countOnly = url.searchParams.get("count") === "1";
-  const limit = Math.min(
-    100,
-    Math.max(1, Number(url.searchParams.get("limit") ?? 40) || 40)
-  );
+  const params = url.searchParams;
+  const id = params.get("id")?.trim();
+  const status = params.get("status") || "all";
+  const q = (params.get("q") ?? "").trim();
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
+  const range = adminDateRange(from, to);
+  const since = validAdminSince(params.get("since"));
+  const { offset, limit } = adminRange(url, 40, 100);
+  if (!/^(all|4xx|5xx|[45]\d{2})$/.test(status) ||
+      ((from || to) && !range) || (params.get("since") && !since)) {
+    return NextResponse.json({ ok: false, message: "상태와 기간을 확인해 주세요." }, { status: 400 });
+  }
 
   try {
+    const table = () => auth.admin.from("app_error_logs");
+    if (id) {
+      const { data, error } = await table()
+        .select("id, body_preview, stack, report_text, ip, user_agent")
+        .eq("id", id).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) return NextResponse.json({ ok: false, message: "기록이 없습니다." }, { status: 404 });
+      return NextResponse.json({ ok: true, detail: {
+        id: String(data.id), bodyPreview: data.body_preview ?? "", stack: data.stack ?? "",
+        reportText: data.report_text ?? "", ip: data.ip ?? "", userAgent: data.user_agent ?? "",
+      } });
+    }
+
+    const countOnly = params.get("count") === "1";
+    let query = table().select("id, created_at, status, method, path, message",
+      { count: "exact", head: countOnly });
+    if (status === "4xx") query = query.gte("status", 400).lt("status", 500);
+    else if (status === "5xx") query = query.gte("status", 500).lt("status", 600);
+    else if (status !== "all") query = query.eq("status", Number(status));
+    if (since) query = query.gt("created_at", since);
+    if (range) query = query.gte("created_at", range.startIso).lt("created_at", range.untilIso);
+    const filter = adminTextFilter(["path", "message", "report_text"], q);
+    if (filter) query = query.or(filter);
     if (countOnly) {
-      let countQuery = auth.admin
-        .from("app_error_logs")
-        .select("id", { count: "exact", head: true });
-      if (statusFilter === "4xx") {
-        countQuery = countQuery.gte("status", 400).lt("status", 500);
-      } else if (statusFilter === "5xx") {
-        countQuery = countQuery.gte("status", 500).lt("status", 600);
-      } else if (/^\d{3}$/.test(statusFilter)) {
-        countQuery = countQuery.eq("status", Number(statusFilter));
-      }
-      if (since && !Number.isNaN(Date.parse(since))) {
-        countQuery = countQuery.gt("created_at", new Date(since).toISOString());
-      }
-      const { count, error } = await countQuery;
-      if (error) {
-        return NextResponse.json(
-          { ok: false, message: error.message },
-          { status: 500 }
-        );
-      }
-      return NextResponse.json({
-        ok: true,
-        count: count ?? 0,
-        since: since || null,
-        status: statusFilter || null,
-      });
+      return NextResponse.json({ ok: true, count: await adminExactCount(query), since, status });
     }
 
-    let query = auth.admin
-      .from("app_error_logs")
-      .select(
-        "id, created_at, status, method, path, message, body_preview, stack, report_text, ip, user_agent"
-      )
-      .order("created_at", { ascending: false })
-      .limit(limit);
-
-    if (statusFilter === "4xx") {
-      query = query.gte("status", 400).lt("status", 500);
-    } else if (statusFilter === "5xx") {
-      query = query.gte("status", 500).lt("status", 600);
-    } else if (/^\d{3}$/.test(statusFilter)) {
-      query = query.eq("status", Number(statusFilter));
-    }
-
-    if (since && !Number.isNaN(Date.parse(since))) {
-      query = query.gt("created_at", new Date(since).toISOString());
-    }
-
-    if (rawQ) {
-      const safe = rawQ.replace(/[%_,]/g, "").slice(0, 80);
-      if (safe) {
-        query = query.or(
-          `path.ilike.%${safe}%,message.ilike.%${safe}%,report_text.ilike.%${safe}%`
-        );
-      }
-    }
-
-    const { data, error } = await query;
-    if (error) {
-      return NextResponse.json(
-        { ok: false, message: error.message },
-        { status: 500 }
-      );
-    }
-
-    const rows = (data ?? []).map((row) => ({
-      id: String(row.id),
-      createdAt: String(row.created_at),
-      status: Number(row.status),
-      method: String(row.method ?? ""),
-      path: String(row.path ?? ""),
-      message: String(row.message ?? ""),
-      bodyPreview: String(row.body_preview ?? ""),
-      stack: String(row.stack ?? ""),
-      reportText: String(row.report_text ?? ""),
-      ip: String(row.ip ?? ""),
-      userAgent: String(row.user_agent ?? ""),
+    // 메뉴 배지는 화면의 검색 조건과 무관하게 마지막 확인 이후 5xx만 센다.
+    const badgeSince = validAdminSince(params.get("badgeSince"));
+    const badge = table().select("id", { count: "exact", head: true }).gte("status", 500).lt("status", 600);
+    const [{ data, error, count }, errorCount] = await Promise.all([
+      query.order("created_at", { ascending: false }).order("id", { ascending: false })
+        .range(offset, offset + limit - 1),
+      params.has("badgeSince")
+        ? adminExactCount(badgeSince ? badge.gt("created_at", badgeSince) : badge)
+        : undefined,
+    ]);
+    if (error || count == null) throw new Error(error?.message ?? "건수 조회 실패");
+    const rows = (data ?? []).map(row => ({
+      id: String(row.id), createdAt: row.created_at, status: row.status,
+      method: row.method ?? "", path: row.path ?? "", message: row.message ?? "",
     }));
-
     return NextResponse.json({
-      ok: true,
-      q: rawQ,
-      status: statusFilter || null,
-      total: rows.length,
-      rows,
+      ok: true, q, status, total: count, offset, limit, rows, errorCount, hasMore: offset + rows.length < count,
     });
   } catch (e) {
     return NextResponse.json(
@@ -154,6 +118,9 @@ async function deleteHandler(request: Request) {
   const url = new URL(request.url);
   const statusFilter = (url.searchParams.get("status") ?? "").trim();
 
+  if (!["", "all", "4xx", "5xx"].includes(statusFilter)) {
+    return NextResponse.json({ ok: false, message: "상태를 확인해 주세요." }, { status: 400 });
+  }
   try {
     let countQuery = auth.admin
       .from("app_error_logs")

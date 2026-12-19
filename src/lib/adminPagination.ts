@@ -70,3 +70,47 @@ export function isListedTeam(team: { id: string; name: string; memberCount: numb
   return team.memberCount >= 2 &&
     (!query || (team.name + (memberText.get(team.id) ?? "")).toLowerCase().includes(query));
 }
+
+/** 한국 날짜의 다음 날 0시를 제외 경계로 써서 마이크로초까지 포함한다. */
+export function adminDateRange(from: string, to: string) {
+  const valid = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString().slice(0, 10) === value;
+  if (!valid(from) || !valid(to) || from > to) return null;
+  return {
+    startIso: new Date(from + "T00:00:00+09:00").toISOString(),
+    untilIso: new Date(Date.parse(to + "T00:00:00+09:00") + 86400000).toISOString(),
+  };
+}
+
+export function adminTextFilter(fields: readonly string[], text: string) {
+  const value = text.trim().replace(/[\\%_]/g, "\\$&");
+  if (!value) return "";
+  const escaped = value.replace(/["\\]/g, "\\$&");
+  return fields.map(field => `${field}.ilike."%${escaped}%"`).join(",");
+}
+
+export function adminSampleStatus(value: string | null) {
+  if (!value || value === "all") return "all";
+  if (value === "new" || value === "exported" || value === "reviewed") return value;
+  return null;
+}
+
+export async function adminExactCount(query: PromiseLike<{
+  count: number | null; error: { message: string } | null;
+}>) {
+  const { count, error } = await query;
+  if (error || count == null) throw new Error(error?.message ?? "건수 조회 실패");
+  return count;
+}
+
+/** 배열의 i번째 매물이 존재하는 일정 수를 합한다. 원문과 개별 매물은 전송하지 않는다. */
+export async function countSampleProperties(countAt: (index: number) => Promise<number>) {
+  // 앞 세 위치를 병렬로 세고 더 긴 일정에서만 다음 묶음을 조회한다.
+  let total = 0;
+  for (let index = 0; ; index += 3) {
+    const counts = await Promise.all([countAt(index), countAt(index + 1), countAt(index + 2)]);
+    total += counts[0] + counts[1] + counts[2];
+    if (!counts[2]) return total;
+  }
+}

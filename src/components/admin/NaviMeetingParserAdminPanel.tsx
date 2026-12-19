@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useAdminReport } from "./AdminListControls";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { formatSeoulDateTime, todayISO, toISODate } from "@/lib/date";
 import { downloadTextFile } from "@/lib/intakeSampleExport";
 import {
-  buildNaviMeetingSampleExportBundle,
   type NaviMeetingSampleRow,
   type NaviMeetingSampleStats,
 } from "@/lib/naviMeetingSampleExport";
@@ -19,18 +18,21 @@ function daysAgoISO(days: number): string {
 
 export function NaviMeetingParserAdminPanel({
   token,
+  clearSession,
 }: {
   token: string;
+  clearSession: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [stats, setStats] = useState<NaviMeetingSampleStats | null>(null);
-  const [samples, setSamples] = useState<NaviMeetingSampleRow[]>([]);
-  const [visibleCount, setVisibleCount] = useState(10);
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | "new" | "exported" | "reviewed"
-  >("all");
 
+  const report = useAdminReport<{
+    total: number; offset: number; samples: NaviMeetingSampleRow[]; stats: NaviMeetingSampleStats;
+  }>("navi-meeting-samples", token, clearSession, { status: "all" });
+  const { panel, data, pager, feedback, reload: load } = report;
+  const samples = data?.samples ?? [];
+  const stats = data?.stats;
+  const [working, setBusy] = useState(false);
+  const busy = working || report.loading;
+  const [error, setError] = useState("");
   const [exportFrom, setExportFrom] = useState(daysAgoISO(7));
   const [exportTo, setExportTo] = useState(todayISO());
   const [exportStatus, setExportStatus] = useState<
@@ -40,44 +42,7 @@ export function NaviMeetingParserAdminPanel({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [cursorPrompt, setCursorPrompt] = useState("");
 
-  const load = useCallback(async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const q =
-        statusFilter === "all"
-          ? ""
-          : `?status=${encodeURIComponent(statusFilter)}`;
-      const res = await fetch(`/api/admin/navi-meeting-samples${q}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const body = (await res.json()) as {
-        ok?: boolean;
-        stats?: NaviMeetingSampleStats;
-        samples?: NaviMeetingSampleRow[];
-        message?: string;
-      };
-
-      if (!res.ok || !body.ok) {
-        setError(body.message ?? "불러오기 실패");
-        return;
-      }
-
-      setStats(body.stats ?? null);
-      setSamples(body.samples ?? []);
-      setVisibleCount(10);
-    } catch {
-      setError("불러오기 실패");
-    } finally {
-      setBusy(false);
-    }
-  }, [token, statusFilter]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const runExport = async (markExported: boolean) => {
+  const runExport = async (markExported: boolean, preview = false) => {
     setBusy(true);
     setError("");
     try {
@@ -94,6 +59,7 @@ export function NaviMeetingParserAdminPanel({
           markExported,
         }),
       });
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as {
         ok?: boolean;
         period?: string;
@@ -115,6 +81,10 @@ export function NaviMeetingParserAdminPanel({
         return;
       }
 
+      if (preview) {
+        setCursorPrompt(body.cursorPrompt);
+        return;
+      }
       const stamp = todayISO();
       downloadTextFile(
         `navi-${stamp}.json`,
@@ -128,7 +98,7 @@ export function NaviMeetingParserAdminPanel({
       );
       setCursorPrompt(body.cursorPrompt);
 
-      if (markExported) await load();
+      if (markExported) load();
     } catch {
       setError("export 실패");
     } finally {
@@ -149,12 +119,13 @@ export function NaviMeetingParserAdminPanel({
         },
         body: JSON.stringify({ ids }),
       });
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as { ok?: boolean; message?: string };
       if (!res.ok || !body.ok) {
         setError(body.message ?? "상태 변경 실패");
         return;
       }
-      await load();
+      load();
     } catch {
       setError("상태 변경 실패");
     } finally {
@@ -162,18 +133,7 @@ export function NaviMeetingParserAdminPanel({
     }
   };
 
-  const previewBundle = () => {
-    const rows = samples.filter((row) => {
-      if (exportStatus !== "all" && row.status !== exportStatus) return false;
-      const day = row.createdAt.slice(0, 10);
-      return day >= exportFrom && day <= exportTo;
-    });
-    const bundle = buildNaviMeetingSampleExportBundle(
-      rows,
-      `${exportFrom} ~ ${exportTo}`
-    );
-    setCursorPrompt(bundle.cursorPrompt);
-  };
+  const previewBundle = () => void runExport(false, true);
 
   const clearAllSamples = async () => {
     if (!window.confirm("네비 파서 샘플을 전체 삭제할까요?")) return;
@@ -184,12 +144,13 @@ export function NaviMeetingParserAdminPanel({
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as { ok?: boolean; message?: string };
       if (!res.ok || !body.ok) {
         setError(body.message ?? "삭제 실패");
         return;
       }
-      await load();
+      load();
       setCursorPrompt("");
     } catch {
       setError("삭제 실패");
@@ -216,6 +177,7 @@ export function NaviMeetingParserAdminPanel({
         },
         body: JSON.stringify({ force: false }),
       });
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as {
         ok?: boolean;
         message?: string;
@@ -226,7 +188,7 @@ export function NaviMeetingParserAdminPanel({
         setError(body.message ?? "backfill 실패");
         return;
       }
-      await load();
+      load();
     } catch {
       setError("backfill 실패");
     } finally {
@@ -235,7 +197,7 @@ export function NaviMeetingParserAdminPanel({
   };
 
   return (
-    <Card className="space-y-3 !p-3">
+    <div className="space-y-3 px-3.5 pb-4 [overflow-wrap:anywhere] lg:px-6">
       <div>
         <p className="text-[14px] font-bold">파서 · 네비 수집</p>
         <p className="mt-0.5 text-[11px] text-gray-500">
@@ -262,28 +224,29 @@ export function NaviMeetingParserAdminPanel({
         </div>
       </div>
 
+      <p className="text-[12px] text-[#657895]">전체 기간 통계 · 목록 상태 필터와 별도</p>
       {stats ? (
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           <div className="rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-2">
-            <p className="text-[10px] text-gray-500">전체</p>
+            <p className="text-[12px] text-gray-500">전체</p>
             <p className="text-[18px] font-extrabold tabular-nums">
               {stats.total}
             </p>
           </div>
           <div className="rounded-lg border border-[#D9E6F8] bg-[#F7FAFF] px-2.5 py-2">
-            <p className="text-[10px] text-[#6B8AB8]">미처리</p>
+            <p className="text-[12px] text-[#6B8AB8]">미처리</p>
             <p className="text-[18px] font-extrabold tabular-nums text-[#3182F6]">
               {stats.newCount}
             </p>
           </div>
           <div className="rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-2">
-            <p className="text-[10px] text-gray-500">이번 주</p>
+            <p className="text-[12px] text-gray-500">최근 7일</p>
             <p className="text-[18px] font-extrabold tabular-nums">
               {stats.weekCount}
             </p>
           </div>
           <div className="rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-2">
-            <p className="text-[10px] text-gray-500">일정/매물</p>
+            <p className="text-[12px] text-gray-500">일정/매물</p>
             <p className="text-[14px] font-bold tabular-nums">
               {stats.scheduleCount} / {stats.propertyCount}
             </p>
@@ -291,20 +254,20 @@ export function NaviMeetingParserAdminPanel({
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-gray-100">
-        <div className="border-b border-gray-100 bg-gray-50/80 px-2.5 py-2">
-          <p className="text-[12px] font-bold text-gray-800">Cursor export</p>
-        </div>
+      <details className="overflow-hidden rounded-xl border border-gray-100">
+        <summary className="min-h-11 cursor-pointer bg-[#f7f9fc] px-3 py-3 text-[13px] font-bold">
+          Cursor export · 기간·상태 선택 (최대 500건)
+        </summary>
 
         <div className="space-y-2 p-2.5">
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-2">
             <label className="block text-[11px] text-gray-500">
               시작
               <input
                 type="date"
                 value={exportFrom}
                 onChange={(e) => setExportFrom(e.target.value)}
-                className="mt-1 block h-9 w-full rounded-lg border border-gray-200 px-2 text-[12px]"
+                className="mt-1 block h-11 min-w-0 w-full rounded-lg border border-gray-200 px-2 text-[12px]"
               />
             </label>
             <label className="block text-[11px] text-gray-500">
@@ -313,7 +276,7 @@ export function NaviMeetingParserAdminPanel({
                 type="date"
                 value={exportTo}
                 onChange={(e) => setExportTo(e.target.value)}
-                className="mt-1 block h-9 w-full rounded-lg border border-gray-200 px-2 text-[12px]"
+                className="mt-1 block h-11 min-w-0 w-full rounded-lg border border-gray-200 px-2 text-[12px]"
               />
             </label>
           </div>
@@ -328,7 +291,7 @@ export function NaviMeetingParserAdminPanel({
                     e.target.value as "all" | "new" | "exported" | "reviewed"
                   )
                 }
-                className="mt-1 h-9 w-full rounded-lg border border-gray-200 px-2 text-[12px]"
+                className="mt-1 h-11 min-w-0 w-full rounded-lg border border-gray-200 px-2 text-[12px]"
               >
                 <option value="all">전체</option>
                 <option value="new">미처리</option>
@@ -340,7 +303,7 @@ export function NaviMeetingParserAdminPanel({
             <div className="flex justify-end gap-1.5">
               <Button
                 variant="secondary"
-                className="!min-h-[34px] !px-3 !text-[12px]"
+                className="!min-h-[40px] !px-3 !text-[12px]"
                 disabled={busy}
                 onClick={previewBundle}
               >
@@ -367,7 +330,7 @@ export function NaviMeetingParserAdminPanel({
             </Button>
           </div>
         </div>
-      </div>
+      </details>
 
       {cursorPrompt ? (
         <div className="space-y-1.5">
@@ -381,7 +344,7 @@ export function NaviMeetingParserAdminPanel({
             <Button
               variant="secondary"
               disabled={busy}
-              className="!min-h-[34px] !px-3 !text-[12px]"
+              className="!min-h-[40px] !px-3 !text-[12px]"
               onClick={() => void navigator.clipboard.writeText(cursorPrompt)}
             >
               복사
@@ -389,7 +352,7 @@ export function NaviMeetingParserAdminPanel({
             <Button
               variant="outline"
               disabled={busy}
-              className="!min-h-[34px] !px-3 !text-[12px]"
+              className="!min-h-[40px] !px-3 !text-[12px]"
               onClick={() => setCursorPrompt("")}
             >
               닫기
@@ -398,14 +361,14 @@ export function NaviMeetingParserAdminPanel({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-1.5 items-center">
-        <select
-          value={statusFilter}
-          onChange={(e) =>
-            setStatusFilter(e.target.value as "all" | "new" | "exported" | "reviewed")
-          }
-          className="h-9 rounded-lg border border-gray-200 px-2 text-[12px]"
-        >
+      <div ref={panel} className="flex scroll-mt-14 flex-wrap items-center gap-2">
+        <select aria-label="목록 상태" value={report.filters.status} disabled={working}
+          onChange={e => {
+            setExpandedId(null);
+            setError("");
+            report.change({ status: e.target.value });
+          }}
+          className="h-11 rounded-lg border border-[#d4dff0] px-2 text-[13px]">
           <option value="all">전체 목록</option>
           <option value="new">미처리</option>
           <option value="exported">export됨</option>
@@ -414,7 +377,7 @@ export function NaviMeetingParserAdminPanel({
 
         <Button
           variant="secondary"
-          className="!min-h-[34px] !px-3 !text-[12px]"
+          className="!min-h-[40px] !px-3 !text-[12px]"
           disabled={busy}
           onClick={() => void load()}
         >
@@ -423,7 +386,7 @@ export function NaviMeetingParserAdminPanel({
 
         <Button
           variant="secondary"
-          className="!min-h-[34px] !px-3 !text-[12px]"
+          className="!min-h-[40px] !px-3 !text-[12px]"
           disabled={busy || samples.length === 0}
           onClick={() =>
             void markReviewed(
@@ -431,7 +394,7 @@ export function NaviMeetingParserAdminPanel({
             )
           }
         >
-          목록 전체 검토완료
+          현재 페이지 검토완료
         </Button>
       </div>
 
@@ -439,11 +402,14 @@ export function NaviMeetingParserAdminPanel({
         <p className="text-[12px] font-semibold text-red-500">{error}</p>
       ) : null}
 
-      {samples.length === 0 ? (
+      {data ? <p aria-live="polite" className="text-[13px] font-bold text-[#2464ca]">
+        전체 {data.total.toLocaleString("ko-KR")}건
+      </p> : null}
+      {feedback ?? (samples.length === 0 ? (
         <p className="text-[12px] text-gray-400">수집된 샘플이 없습니다.</p>
       ) : (
         <div className="space-y-1.5">
-          {samples.slice(0, visibleCount).map((row) => (
+          {samples.map((row) => (
             <div
               key={row.id}
               className="overflow-hidden rounded-lg border border-gray-100"
@@ -457,17 +423,17 @@ export function NaviMeetingParserAdminPanel({
                   <p className="text-[12px] font-bold text-gray-800">
                     <span className="text-[#3182F6]">{row.scheduleId}</span>
                     <span className="text-gray-300"> · </span>
-                    <span className="ml-1.5 text-[10px] font-semibold text-gray-400">
+                    <span className="ml-1.5 text-[12px] font-semibold text-gray-400">
                       {row.status}
                     </span>
                   </p>
-                  <p className="mt-0.5 truncate text-[11px] text-gray-500">
+                  <p className="mt-0.5 line-clamp-2 text-[13px] text-gray-500">
                     {row.parsed.visit.date ?? "-"} {row.parsed.visit.time ?? "-"} ·{" "}
                     {row.parsed.customer.guestName ??
                       row.parsed.customer.customerId ??
                       "-"}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-gray-400">
+                  <p className="mt-0.5 text-[12px] text-gray-400">
                     {formatSeoulDateTime(row.createdAt)}
                     {row.missingFields.length > 0
                       ? ` · 비어 있음 ${row.missingFields.length}개`
@@ -480,21 +446,21 @@ export function NaviMeetingParserAdminPanel({
               </button>
               {expandedId === row.id ? (
                 <div className="space-y-2 border-t border-gray-100 px-2.5 pb-2.5 pt-2">
-                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-[10px] text-gray-700">
+                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-[12px] text-gray-700">
                     {JSON.stringify(row.rawPayload, null, 2)}
                   </pre>
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-[#F7FAFF] p-2 text-[10px] text-gray-700">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-[#F7FAFF] p-2 text-[12px] text-gray-700">
                     {JSON.stringify(row.parsed, null, 2)}
                   </pre>
                   {row.missingFields.length > 0 ? (
-                    <p className="text-[10px] text-gray-500">
+                    <p className="text-[12px] text-gray-500">
                       미파싱: {row.missingFields.join(", ")}
                     </p>
                   ) : null}
                   {row.status !== "reviewed" ? (
                     <Button
                       variant="secondary"
-                      className="!min-h-[32px] !text-[11px]"
+                      className="!min-h-[40px] !text-[12px]"
                       disabled={busy}
                       onClick={() => void markReviewed([row.id])}
                     >
@@ -506,21 +472,8 @@ export function NaviMeetingParserAdminPanel({
             </div>
           ))}
         </div>
-      )}
-
-      {samples.length > visibleCount ? (
-        <div className="pt-1 flex justify-center">
-          <Button
-            variant="secondary"
-            className="!min-h-[36px] !px-4 !text-[12px]"
-            disabled={busy}
-            onClick={() => setVisibleCount((v) => v + 10)}
-          >
-            더보기 ({Math.min(samples.length, visibleCount)}/{samples.length})
-          </Button>
-        </div>
-      ) : null}
-    </Card>
+      ))}
+      <div inert={working}>{pager}</div>
+    </div>
   );
 }
-

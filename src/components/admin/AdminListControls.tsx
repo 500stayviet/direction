@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ADMIN_PAGE_SIZE, adminListUrl, adminPages } from "@/lib/adminPagination";
 
 type Query = { q: string; offset: number };
@@ -70,7 +70,7 @@ export function AdminListControls<T>({ list, token, title, label, placeholder, c
   children: ReactNode;
 }) {
   const { input, setInput, q, offset, total, rows, loading, failure, load } = list;
-  const { page, count, pages } = adminPages(total, offset);
+  const { page, count } = adminPages(total, offset);
   const panel = useRef<HTMLElement>(null);
   const submit = (query: string, start = 0) => {
     if (panel.current && panel.current.getBoundingClientRect().top < 0) {
@@ -84,7 +84,6 @@ export function AdminListControls<T>({ list, token, title, label, placeholder, c
     submit(q, (next - 1) * ADMIN_PAGE_SIZE);
   };
   const number = total.toLocaleString("ko-KR");
-  const arrow = "flex size-10 items-center justify-center text-[#657895] disabled:opacity-35";
   return (
     <section ref={panel} aria-busy={loading} aria-label={label + " 목록"}
       className="scroll-mt-12 bg-white lg:scroll-mt-0 lg:rounded-2xl lg:border lg:border-[#dee6f3]">
@@ -115,18 +114,105 @@ export function AdminListControls<T>({ list, token, title, label, placeholder, c
           {rows.length ? <div inert={loading}>{children}</div> : <p className="p-6 text-center text-sm">
             {total ? "이 페이지에 항목이 없습니다." : q ? "검색 결과가 없습니다." : "등록된 항목이 없습니다."}
           </p>}
-          {total > 0 ? <footer inert={loading} className="flex min-h-[68px] items-center justify-center gap-1 border-t border-[#e4ebf5] px-1 lg:min-h-[62px] lg:justify-between lg:px-6">
-            <span className="hidden text-[13px] text-[#7487a5] lg:block">{rows.length ? (offset + 1).toLocaleString("ko-KR") + "–" + (offset + rows.length).toLocaleString("ko-KR") + " / " : ""}{number}건</span>
-            <nav className="flex flex-wrap items-center justify-center gap-1 text-[13px]" aria-label="페이지 이동">
-              <button type="button" disabled={page <= 1} aria-label="이전 페이지" className={arrow} onClick={() => go(page - 1)}><Chevron back /></button>
-              {pages.map(n => <button key={n} type="button" aria-label={n + "페이지"}
-                aria-current={page === n ? "page" : undefined}
-                className="h-11 min-w-10 rounded-[10px] px-1 text-[#566984] aria-[current=page]:bg-[#e9f2ff] aria-[current=page]:font-bold aria-[current=page]:text-[#246df5] lg:h-10"
-                onClick={() => go(n)}>{n}</button>)}
-              <button type="button" disabled={page >= count} aria-label="다음 페이지" className={arrow} onClick={() => go(page + 1)}><Chevron /></button>
-            </nav>
-          </footer> : null}
+          <AdminPager total={total} offset={offset} size={rows.length} loading={loading} go={go} />
         </>}
     </section>
   );
+}
+
+export function AdminPager({ total, offset, size, loading, go }: {
+  total: number; offset: number; size: number; loading: boolean; go: (page: number) => void;
+}) {
+  if (total === 0) return null;
+  const { page, count, pages } = adminPages(total, offset);
+  const number = total.toLocaleString("ko-KR");
+  const arrow = "flex size-10 items-center justify-center text-[#657895] disabled:opacity-35";
+  return (
+    <footer inert={loading} className="flex min-h-[68px] items-center justify-center gap-1 border-t border-[#e4ebf5] px-1 lg:min-h-[62px] lg:justify-between lg:px-6">
+      <span className="hidden text-[13px] text-[#7487a5] lg:block">{size ? (offset + 1).toLocaleString("ko-KR") + "–" + (offset + size).toLocaleString("ko-KR") + " / " : ""}{number}건</span>
+      <nav className="flex flex-wrap items-center justify-center gap-1 text-[13px]" aria-label="페이지 이동">
+        <button type="button" disabled={page <= 1} aria-label="이전 페이지" className={arrow} onClick={() => go(page - 1)}><Chevron back /></button>
+        {pages.map(n => <button key={n} type="button" aria-label={n + "페이지"}
+          aria-current={page === n ? "page" : undefined}
+          className="h-11 min-w-10 rounded-[10px] px-1 text-[#566984] aria-[current=page]:bg-[#e9f2ff] aria-[current=page]:font-bold aria-[current=page]:text-[#246df5] lg:h-10"
+          onClick={() => go(n)}>{n}</button>)}
+        <button type="button" disabled={page >= count} aria-label="다음 페이지" className={arrow} onClick={() => go(page + 1)}><Chevron /></button>
+      </nav>
+    </footer>
+  );
+}
+
+type ReportPage = { total: number; offset: number };
+type Filters = Record<string, string>;
+
+/** 메뉴 선택 순간에 요청을 시작해 첫 화면을 그리는 동안에도 응답을 기다릴 수 있다. */
+export function requestAdminPage(path: string, token: string, filters: Filters, offset = 0) {
+  const controller = new AbortController();
+  const params = new URLSearchParams(filters);
+  params.set("offset", String(offset));
+  params.set("limit", String(ADMIN_PAGE_SIZE));
+  const response = fetch(`/api/admin/${path}?${params}`, {
+    headers: { Authorization: "Bearer " + token }, signal: controller.signal,
+  }).catch(() => null);
+  return { controller, response };
+}
+
+/** 조회에 적용된 조건과 작성 중인 입력을 분리한다. 비활성 패널의 응답은 반영하지 않는다. */
+export function useAdminReport<T extends ReportPage>(
+  path: string, token: string, clearSession: () => void, initial: Filters,
+  first?: ReturnType<typeof requestAdminPage>
+) {
+  const [request, setRequest] = useState({ filters: initial, offset: 0, first });
+  const [result, setResult] = useState<{ data?: T; failure?: string }>({});
+  const panel = useRef<HTMLDivElement>(null);
+  const change = (filters: Filters, offset = 0) => {
+    setResult({});
+    setRequest({ filters, offset, first: undefined });
+    const target = panel.current;
+    if (target && target.getBoundingClientRect().top < 0) target.scrollIntoView();
+  };
+  useLayoutEffect(() => {
+    const { controller, response } = request.first && !request.first.controller.signal.aborted
+      ? request.first
+      : requestAdminPage(path, token, request.filters, request.offset);
+    void (async () => {
+      try {
+        const res = await response;
+        if (controller.signal.aborted) return;
+        if (!res) throw new Error();
+        if (res.status === 401) return clearSession();
+        const body = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok || !body.ok || !Number.isSafeInteger(body.total) || body.total < 0 ||
+            !Array.isArray(body.rows ?? body.samples)) {
+          setResult({ failure: body.message || "목록을 불러오지 못했어요." });
+          return;
+        }
+        if (request.offset > 0 && request.offset >= body.total) {
+          setRequest({ filters: request.filters, first: undefined, offset: Math.max(0,
+            Math.ceil(body.total / ADMIN_PAGE_SIZE) - 1) * ADMIN_PAGE_SIZE });
+          return;
+        }
+        setResult({ data: body });
+      } catch {
+        if (!controller.signal.aborted) setResult({ failure: "목록을 불러오지 못했어요." });
+      }
+    })();
+    return () => controller.abort();
+  }, [token, path, clearSession, request]);
+
+  const reload = () => change(request.filters, request.offset);
+  const { data, failure } = result;
+  const feedback = failure ? <p role="alert" className="py-4 text-sm text-red-500">
+    {failure} <button type="button" className="min-h-11 px-2 font-bold text-blue-600" onClick={reload}>다시 시도</button>
+  </p> : !data ? <p role="status" className="py-4 text-center text-sm">불러오는 중…</p> : null;
+  const pager = data && data.total > 0 ? (
+    <AdminPager total={data.total} offset={request.offset} loading={false}
+      size={Math.min(ADMIN_PAGE_SIZE, data.total - request.offset)}
+      go={page => change(request.filters, (page - 1) * ADMIN_PAGE_SIZE)} />
+  ) : null;
+  return {
+    ...request, panel, data, change, reload, feedback, pager,
+    loading: !data && !failure,
+  };
 }

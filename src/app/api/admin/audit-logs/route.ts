@@ -3,6 +3,7 @@ import {
   requireAdminSession,
   requireSuper,
 } from "@/lib/adminAuth";
+import { adminDateRange, adminRange } from "@/lib/adminPagination";
 import { fetchAdminAuditLogs } from "@/lib/adminAuditLogsQuery";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
@@ -27,17 +28,17 @@ async function __GET_handler(request: Request) {
   const rawQ = (url.searchParams.get("q") ?? "").trim();
   const from = (url.searchParams.get("from") ?? "").trim();
   const to = (url.searchParams.get("to") ?? "").trim();
-  const limit = Math.min(
-    100,
-    Math.max(1, Number(url.searchParams.get("limit") ?? 30) || 30)
-  );
+  if ((from || to) && !adminDateRange(from, to)) {
+    return NextResponse.json({ ok: false, message: "조회 기간을 확인해 주세요." }, { status: 400 });
+  }
+  const { limit, offset } = adminRange(url, 30, 100);
 
   try {
-    const { rows, error } = await fetchAdminAuditLogs(auth.admin, {
+    const { rows, total, error } = await fetchAdminAuditLogs(auth.admin, {
       q: rawQ,
       from: from || undefined,
       to: to || undefined,
-      limit,
+      limit, offset,
     });
     if (error) {
       return NextResponse.json(
@@ -51,7 +52,7 @@ async function __GET_handler(request: Request) {
       q: rawQ,
       from: from || null,
       to: to || null,
-      total: rows.length,
+      total, limit, offset, hasMore: offset + rows.length < total,
       rows,
     });
   } catch (e) {

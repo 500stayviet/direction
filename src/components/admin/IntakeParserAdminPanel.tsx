@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useAdminReport } from "./AdminListControls";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { formatSeoulDateTime, todayISO, toISODate } from "@/lib/date";
 import {
-  buildIntakeSampleExportBundle,
   downloadTextFile,
   type IntakeSampleRow,
   type IntakeSampleStats,
@@ -19,19 +18,33 @@ function daysAgoISO(days: number): string {
 
 export function IntakeParserAdminPanel({
   token,
+  clearSession,
   onNewCount,
 }: {
   token: string;
+  clearSession: () => void;
   onNewCount?: (count: number) => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  type AiStatus = {
+    keyConfigured: boolean;
+    keyEnv: string;
+    keyLocalFile: string;
+    keyDeploy: string;
+    limits: { userPerMinute: number; userPerHour: number; userPerDay: number };
+  };
+  const report = useAdminReport<{
+    total: number; offset: number; samples: IntakeSampleRow[]; stats: IntakeSampleStats; ai: AiStatus;
+  }>("intake-samples", token, clearSession, { status: "all" });
+  const { panel, data, pager, feedback, reload: load } = report;
+  const samples = data?.samples ?? [];
+  const stats = data?.stats;
+  const aiStatus = data?.ai;
+  useEffect(() => {
+    if (stats) onNewCount?.(stats.newCount);
+  }, [stats, onNewCount]);
+  const [working, setBusy] = useState(false);
+  const busy = working || report.loading;
   const [error, setError] = useState("");
-  const [stats, setStats] = useState<IntakeSampleStats | null>(null);
-  const [samples, setSamples] = useState<IntakeSampleRow[]>([]);
-  const [visibleCount, setVisibleCount] = useState(10);
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | "new" | "exported" | "reviewed"
-  >("all");
   const [exportFrom, setExportFrom] = useState(daysAgoISO(7));
   const [exportTo, setExportTo] = useState(todayISO());
   const [exportStatus, setExportStatus] = useState<
@@ -39,61 +52,8 @@ export function IntakeParserAdminPanel({
   >("new");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [cursorPrompt, setCursorPrompt] = useState("");
-  const [aiStatus, setAiStatus] = useState<{
-    keyConfigured: boolean;
-    keyEnv: string;
-    keyLocalFile: string;
-    keyDeploy: string;
-    limits: { userPerMinute: number; userPerHour: number; userPerDay: number };
-  } | null>(null);
 
-  const load = useCallback(async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const q =
-        statusFilter === "all" ? "" : `?status=${encodeURIComponent(statusFilter)}`;
-      const res = await fetch(`/api/admin/intake-samples${q}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const body = (await res.json()) as {
-        ok?: boolean;
-        stats?: IntakeSampleStats;
-        samples?: IntakeSampleRow[];
-        message?: string;
-        ai?: {
-          keyConfigured: boolean;
-          keyEnv: string;
-          keyLocalFile: string;
-          keyDeploy: string;
-          limits: {
-            userPerMinute: number;
-            userPerHour: number;
-            userPerDay: number;
-          };
-        };
-      };
-      if (!res.ok || !body.ok) {
-        setError(body.message ?? "불러오기 실패");
-        return;
-      }
-      setStats(body.stats ?? null);
-      setSamples(body.samples ?? []);
-      setAiStatus(body.ai ?? null);
-      setVisibleCount(10);
-      onNewCount?.(body.stats?.newCount ?? 0);
-    } catch {
-      setError("불러오기 실패");
-    } finally {
-      setBusy(false);
-    }
-  }, [token, statusFilter, onNewCount]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const runExport = async (markExported: boolean) => {
+  const runExport = async (markExported: boolean, preview = false) => {
     setBusy(true);
     setError("");
     try {
@@ -110,6 +70,7 @@ export function IntakeParserAdminPanel({
           markExported,
         }),
       });
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as {
         ok?: boolean;
         period?: string;
@@ -124,6 +85,10 @@ export function IntakeParserAdminPanel({
         return;
       }
 
+      if (preview) {
+        setCursorPrompt(body.cursorPrompt);
+        return;
+      }
       const stamp = todayISO();
       downloadTextFile(
         `intake-samples-${stamp}.json`,
@@ -136,7 +101,7 @@ export function IntakeParserAdminPanel({
         "text/markdown"
       );
       setCursorPrompt(body.cursorPrompt);
-      if (markExported) await load();
+      if (markExported) load();
     } catch {
       setError("export 실패");
     } finally {
@@ -157,12 +122,13 @@ export function IntakeParserAdminPanel({
         },
         body: JSON.stringify({ ids }),
       });
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as { ok?: boolean; message?: string };
       if (!res.ok || !body.ok) {
         setError(body.message ?? "상태 변경 실패");
         return;
       }
-      await load();
+      load();
     } catch {
       setError("상태 변경 실패");
     } finally {
@@ -170,18 +136,7 @@ export function IntakeParserAdminPanel({
     }
   };
 
-  const previewBundle = () => {
-    const rows = samples.filter((row) => {
-      if (exportStatus !== "all" && row.status !== exportStatus) return false;
-      const day = row.createdAt.slice(0, 10);
-      return day >= exportFrom && day <= exportTo;
-    });
-    const bundle = buildIntakeSampleExportBundle(
-      rows,
-      `${exportFrom} ~ ${exportTo}`
-    );
-    setCursorPrompt(bundle.cursorPrompt);
-  };
+  const previewBundle = () => void runExport(false, true);
 
   const clearAllSamples = async () => {
     if (
@@ -195,12 +150,13 @@ export function IntakeParserAdminPanel({
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as { ok?: boolean; message?: string };
       if (!res.ok || !body.ok) {
         setError(body.message ?? "삭제 실패");
         return;
       }
-      await load();
+      load();
       setCursorPrompt("");
     } catch {
       setError("삭제 실패");
@@ -210,7 +166,7 @@ export function IntakeParserAdminPanel({
   };
 
   return (
-    <Card className="space-y-3 !p-3">
+    <div className="space-y-3 px-3.5 pb-4 [overflow-wrap:anywhere] lg:px-6">
       <div>
         <p className="text-[14px] font-bold">파서 · 매물고객 수집</p>
         <p className="mt-0.5 text-[11px] text-gray-500">
@@ -262,24 +218,25 @@ export function IntakeParserAdminPanel({
         </div>
       ) : null}
 
+      <p className="text-[12px] text-[#657895]">전체 기간 통계 · 목록 상태 필터와 별도</p>
       {stats ? (
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           <div className="rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-2">
-            <p className="text-[10px] text-gray-500">전체</p>
+            <p className="text-[12px] text-gray-500">전체</p>
             <p className="text-[18px] font-extrabold tabular-nums">{stats.total}</p>
           </div>
           <div className="rounded-lg border border-[#D9E6F8] bg-[#F7FAFF] px-2.5 py-2">
-            <p className="text-[10px] text-[#6B8AB8]">미처리</p>
+            <p className="text-[12px] text-[#6B8AB8]">미처리</p>
             <p className="text-[18px] font-extrabold tabular-nums text-[#3182F6]">
               {stats.newCount}
             </p>
           </div>
           <div className="rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-2">
-            <p className="text-[10px] text-gray-500">이번 주</p>
+            <p className="text-[12px] text-gray-500">최근 7일</p>
             <p className="text-[18px] font-extrabold tabular-nums">{stats.weekCount}</p>
           </div>
           <div className="rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-2">
-            <p className="text-[10px] text-gray-500">메시지 / 사진</p>
+            <p className="text-[12px] text-gray-500">메시지 / 사진</p>
             <p className="text-[14px] font-bold tabular-nums">
               {stats.messageCount} / {stats.photoCount}
             </p>
@@ -287,19 +244,19 @@ export function IntakeParserAdminPanel({
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-gray-100">
-        <div className="border-b border-gray-100 bg-gray-50/80 px-2.5 py-2">
-          <p className="text-[12px] font-bold text-gray-800">Cursor export</p>
-        </div>
+      <details className="overflow-hidden rounded-xl border border-gray-100">
+        <summary className="min-h-11 cursor-pointer bg-[#f7f9fc] px-3 py-3 text-[13px] font-bold">
+          Cursor export · 기간·상태 선택 (최대 500건)
+        </summary>
         <div className="space-y-2 p-2.5">
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-2">
             <label className="block text-[11px] text-gray-500">
               시작
               <input
                 type="date"
                 value={exportFrom}
                 onChange={(e) => setExportFrom(e.target.value)}
-                className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
+                className="mt-0.5 h-11 min-w-0 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
               />
             </label>
             <label className="block text-[11px] text-gray-500">
@@ -308,7 +265,7 @@ export function IntakeParserAdminPanel({
                 type="date"
                 value={exportTo}
                 onChange={(e) => setExportTo(e.target.value)}
-                className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
+                className="mt-0.5 h-11 min-w-0 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
               />
             </label>
           </div>
@@ -321,7 +278,7 @@ export function IntakeParserAdminPanel({
                   e.target.value as "all" | "new" | "exported" | "reviewed"
                 )
               }
-              className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
+              className="mt-0.5 h-11 min-w-0 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
             >
               <option value="new">미처리만</option>
               <option value="exported">export됨</option>
@@ -332,7 +289,7 @@ export function IntakeParserAdminPanel({
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             <Button
               fullWidth
-              className="!min-h-[36px] !text-[12px]"
+              className="!min-h-[40px] !text-[12px]"
               disabled={busy}
               onClick={() => void runExport(true)}
             >
@@ -341,7 +298,7 @@ export function IntakeParserAdminPanel({
             <Button
               fullWidth
               variant="secondary"
-              className="!min-h-[36px] !text-[12px]"
+              className="!min-h-[40px] !text-[12px]"
               disabled={busy}
               onClick={() => void runExport(false)}
             >
@@ -351,7 +308,7 @@ export function IntakeParserAdminPanel({
           <Button
             fullWidth
             variant="secondary"
-            className="!min-h-[34px] !text-[12px]"
+            className="!min-h-[40px] !text-[12px]"
             disabled={busy}
             onClick={previewBundle}
           >
@@ -367,7 +324,7 @@ export function IntakeParserAdminPanel({
               <Button
                 fullWidth
                 variant="secondary"
-                className="!min-h-[34px] !text-[12px]"
+                className="!min-h-[40px] !text-[12px]"
                 onClick={() => {
                   void navigator.clipboard.writeText(cursorPrompt);
                 }}
@@ -377,18 +334,16 @@ export function IntakeParserAdminPanel({
             </div>
           ) : null}
         </div>
-      </div>
+      </details>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          value={statusFilter}
-          onChange={(e) =>
-            setStatusFilter(
-              e.target.value as "all" | "new" | "exported" | "reviewed"
-            )
-          }
-          className="h-9 rounded-lg border border-gray-200 px-2 text-[12px]"
-        >
+      <div ref={panel} className="flex scroll-mt-14 flex-wrap items-center gap-2">
+        <select aria-label="목록 상태" value={report.filters.status} disabled={working}
+          onChange={e => {
+            setExpandedId(null);
+            setError("");
+            report.change({ status: e.target.value });
+          }}
+          className="h-11 rounded-lg border border-[#d4dff0] px-2 text-[13px]">
           <option value="all">전체 목록</option>
           <option value="new">미처리</option>
           <option value="exported">export됨</option>
@@ -396,7 +351,7 @@ export function IntakeParserAdminPanel({
         </select>
         <Button
           variant="secondary"
-          className="!min-h-[34px] !px-3 !text-[12px]"
+          className="!min-h-[40px] !px-3 !text-[12px]"
           disabled={busy}
           onClick={() => void load()}
         >
@@ -404,13 +359,13 @@ export function IntakeParserAdminPanel({
         </Button>
         <Button
           variant="secondary"
-          className="!min-h-[34px] !px-3 !text-[12px]"
+          className="!min-h-[40px] !px-3 !text-[12px]"
           disabled={busy || samples.length === 0}
           onClick={() =>
             void markReviewed(samples.filter((s) => s.status !== "reviewed").map((s) => s.id))
           }
         >
-          목록 전체 검토완료
+          현재 페이지 검토완료
         </Button>
       </div>
 
@@ -418,11 +373,14 @@ export function IntakeParserAdminPanel({
         <p className="text-[12px] font-semibold text-red-500">{error}</p>
       ) : null}
 
-      {samples.length === 0 ? (
+      {data ? <p aria-live="polite" className="text-[13px] font-bold text-[#2464ca]">
+        전체 {data.total.toLocaleString("ko-KR")}건
+      </p> : null}
+      {feedback ?? (samples.length === 0 ? (
         <p className="text-[12px] text-gray-400">수집된 샘플이 없습니다.</p>
       ) : (
         <div className="space-y-1.5">
-          {samples.slice(0, visibleCount).map((row) => (
+          {samples.map((row) => (
             <div
               key={row.id}
               className="overflow-hidden rounded-lg border border-gray-100"
@@ -439,14 +397,14 @@ export function IntakeParserAdminPanel({
                     <span className="text-[#3182F6]">{row.source}</span>
                     <span className="text-gray-300"> · </span>
                     {row.kind}
-                    <span className="ml-1.5 text-[10px] font-semibold text-gray-400">
+                    <span className="ml-1.5 text-[12px] font-semibold text-gray-400">
                       {row.status}
                     </span>
                   </p>
-                  <p className="mt-0.5 truncate text-[11px] text-gray-500">
+                  <p className="mt-0.5 line-clamp-2 text-[13px] text-gray-500">
                     {row.rawText}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-gray-400">
+                  <p className="mt-0.5 text-[12px] text-gray-400">
                     {formatSeoulDateTime(row.createdAt)}
                     {row.missingFields.length > 0
                       ? ` · 비어 있음 ${row.missingFields.length}개`
@@ -459,21 +417,21 @@ export function IntakeParserAdminPanel({
               </button>
               {expandedId === row.id ? (
                 <div className="space-y-2 border-t border-gray-100 px-2.5 pb-2.5 pt-2">
-                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-[10px] text-gray-700">
+                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-[12px] text-gray-700">
                     {row.rawText}
                   </pre>
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-[#F7FAFF] p-2 text-[10px] text-gray-700">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-[#F7FAFF] p-2 text-[12px] text-gray-700">
                     {JSON.stringify(row.parsed, null, 2)}
                   </pre>
                   {row.missingFields.length > 0 ? (
-                    <p className="text-[10px] text-gray-500">
+                    <p className="text-[12px] text-gray-500">
                       미파싱: {row.missingFields.join(", ")}
                     </p>
                   ) : null}
                   {row.status !== "reviewed" ? (
                     <Button
                       variant="secondary"
-                      className="!min-h-[32px] !text-[11px]"
+                      className="!min-h-[40px] !text-[12px]"
                       disabled={busy}
                       onClick={() => void markReviewed([row.id])}
                     >
@@ -485,20 +443,8 @@ export function IntakeParserAdminPanel({
             </div>
           ))}
         </div>
-      )}
-
-      {samples.length > visibleCount ? (
-        <div className="pt-1 flex justify-center">
-          <Button
-            variant="secondary"
-            className="!min-h-[36px] !px-4 !text-[12px]"
-            disabled={busy}
-            onClick={() => setVisibleCount((v) => v + 10)}
-          >
-            더보기 ({Math.min(samples.length, visibleCount)}/{samples.length})
-          </Button>
-        </div>
-      ) : null}
-    </Card>
+      ))}
+      <div inert={working}>{pager}</div>
+    </div>
   );
 }
