@@ -206,7 +206,9 @@ export interface Property extends SharedMeta {
   visitPublicRegion?: string;
   visitManualTime?: boolean;
   visitPriceKnown?: boolean;
+  /** 일정 전용 임차인 번호. 구버전의 단일 연락처도 이 값 그대로 읽는다. */
   visitContactPhone?: string;
+  visitLandlordPhone?: string;
   /** 임차인 연락처 */
   tenantPhone?: string;
   /** 임대인 연락처 */

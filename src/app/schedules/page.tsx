@@ -71,8 +71,8 @@ export default function SchedulesPage() {
   const today = scheduleDate();
   const needle = query.trim().toLowerCase();
   const matches = useCallback((s: Schedule) => {
-    const name = customers[s.customerId ?? ""]?.name;
-    return [agendaLabel(s,name),s.title,s.location,s.notes,agendaJointBrokerageLabel(s),...s.properties.map(p=>p.address)].join(" ").toLowerCase().includes(needle);
+    const customer = customers[s.customerId ?? ""];
+    return [agendaLabel(s,customer),s.title,s.location,s.notes,agendaJointBrokerageLabel(s),...s.properties.map(p=>p.address)].join(" ").toLowerCase().includes(needle);
   }, [customers, needle]);
   const upcoming = agendaUpcomingList(schedules.filter(matches),today);
   const upcomingTotal = agendaUpcomingList(schedules,today).length;
@@ -283,7 +283,7 @@ export default function SchedulesPage() {
       isForeignTeamItem(pendingSchedule.createdBy, peekCurrentUser()?.id)
   );
   const pendingName = pendingSchedule
-    ? agendaLabel(pendingSchedule, customers[pendingSchedule.customerId ?? ""]?.name)
+    ? agendaLabel(pendingSchedule, customers[pendingSchedule.customerId ?? ""])
     : "";
 
   const closePending = () => {
@@ -395,7 +395,7 @@ export default function SchedulesPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start gap-[5px]">
                         <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span>
-                        <p className={`min-w-0 flex-1 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere] ${upcomingMode?"":"text-[#586E86]"}`}>{kind==="outing"&&summary.address?summary.address:agendaSubject(s,customers[s.customerId??""]?.name)}</p>
+                        <p className={`min-w-0 flex-1 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere] ${upcomingMode?"":"text-[#586E86]"}`}>{kind==="outing"&&summary.address?summary.address:agendaSubject(s,customers[s.customerId??""])}</p>
                       </div>
                       {summary.condition?<p className="mt-[2px] break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
                       {kind==="visit"&&summary.address?<div className="mt-[2px] flex min-w-0 items-baseline gap-[4px] text-[11.5px] leading-[16px]"><span className="min-w-0 truncate text-[#586E86]" title={summary.address}>{summary.address}</span>{summary.propertyCount?<span className="shrink-0 whitespace-nowrap font-bold text-[#226EDF]">{summary.propertyCount}</span>:null}</div>:summary.propertyCount?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86]">{summary.propertyCount}</p>:null}

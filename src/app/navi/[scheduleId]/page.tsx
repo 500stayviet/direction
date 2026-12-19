@@ -1,7 +1,7 @@
 "use client";
 
 import { visitAddressLabel, visitCanNavigate, visitContact, visitMapAddress, visitPriceLabel } from "@/lib/visitScheduleProperties";
-import { agendaCustomerContact } from "@/lib/scheduleAgenda";
+import { agendaCustomerTitle, agendaCustomerContact } from "@/lib/scheduleAgenda";
 import { propertyAddressView } from "@/lib/propertyRoomNo";
 import { AppLoading } from "@/components/AppLoading";
 
@@ -83,7 +83,7 @@ export default function FieldLeadPage() {
       <PageHeader
         title={`${step + 1}번 매물`}
         backHref="/schedules"
-        subtitle={`${customer?.name || schedule.guestName || "고객"} · ${step + 1}/${schedule.properties.length}`}
+        subtitle={`${agendaCustomerTitle(contact.name,contact.phone)} · ${step + 1}/${schedule.properties.length}`}
       />
 
       <div className="mb-3 flex gap-1.5">
@@ -106,7 +106,7 @@ export default function FieldLeadPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-sm text-gray-500">현장 고객</p>
-              <p className="truncate font-bold">{contact.name || "고객"}</p>
+              <p className="truncate font-bold">{agendaCustomerTitle(contact.name,contact.phone)}</p>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <span className="shrink-0 text-[12px] font-semibold text-gray-500">

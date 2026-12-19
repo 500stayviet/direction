@@ -392,7 +392,7 @@ test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 
   await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 성내동 123-4");
   await expect(page.getByRole("button",{name:"공동중개",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByLabel("부동산 상호 (선택)")).toBeVisible();
-  await page.getByRole("button",{name:"일반 (내 매물)",exact:true}).click();
+  await page.getByRole("button",{name:"내매물",exact:true}).click();
   await expect(page.getByLabel("부동산 상호 (선택)")).toHaveCount(0);
   await page.getByRole("button",{name:"공동중개",exact:true}).click();
   await page.getByLabel("부동산 상호 (선택)").fill("협력부동산");
@@ -534,7 +534,10 @@ test("방문 상세: 매물 정보·고객 조건은 접힌 상태로 시작하�
   await expect(detail).toContainText("에어컨");await expect(detail).toContainText("남향 도배 새로 함");
   await expect(detail).not.toContainText(address);
   for(const hidden of ["9753","8642","01099998888","0107777"])await expect(detail).not.toContainText(hidden);
-  await expect(page.locator('[data-visit-property] a[href="tel:01077776666"]')).toHaveCount(1);
+  await expect(page.locator('[data-visit-property] a[href^="tel:"]')).toHaveCount(0);
+  await page.getByRole("button",{name:"1번째 매물 전화"}).click();
+  await expect(page.locator('[data-visit-contacts] a[href="tel:01077776666"]')).toHaveCount(1);
+  await page.locator("[data-visit-contacts]").getByRole("button",{name:"닫기",exact:true}).click();
   // 다시 들어오면 펼침 상태를 기억하지 않는다.
   await page.reload();
   await expect(page.getByRole("button",{name:"매물 정보"})).toHaveAttribute("aria-expanded","false");

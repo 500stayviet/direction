@@ -15,7 +15,7 @@ import {networkPairKey} from "@/lib/networkMatchClient";
 import {MAX_SCHEDULE_PROPERTIES,PROPERTY_OPTIONS,bathroomCountOptionsForType,roomCountOptionsForType} from "@/lib/constants";
 import {formatMoney,formatMoveInRange} from "@/lib/format";
 import {getAuthEpoch} from "@/lib/auth";
-import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,newVisitSlot,visitAddressLabel,visitDirectFields,visitDealChangePatch,visitDirectPrepare,visitPriceLabel,visitSlotKey} from "@/lib/visitScheduleProperties";
+import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,newVisitSlot,visitAddressLabel,visitBadge,visitDirectFields,visitDealChangePatch,visitDirectPrepare,visitPriceLabel,visitSlotKey} from "@/lib/visitScheduleProperties";
 import type {PublicNetworkProperty} from "@/lib/publicNetworkMatch";
 import type {Customer,ListedProperty,Property,DealType,RoomType} from "@/lib/types";
 
@@ -25,14 +25,15 @@ const MAIN_TYPES:RoomType[]=["원룸","투룸","3룸+","오피스텔","아파트
 const OTHER_TYPES:RoomType[]=["상가","사무실","토지","건물"];
 
 function Seg<T extends string>({name,options,value,onChange,disabled=[]}:{name:string;options:{value:T;label:string}[];value:T|"";onChange:(v:T)=>void;disabled?:T[]}){
- return <div role="group" aria-label={name} className="grid gap-1 rounded-xl bg-slate-100 p-1" style={{gridTemplateColumns:`repeat(${options.length},minmax(0,1fr))`}}>
-  {options.map(o=><button key={o.value} type="button" aria-pressed={value===o.value} disabled={disabled.includes(o.value)} onClick={()=>onChange(o.value)} className={`min-h-10 min-w-0 break-keep rounded-lg px-1 text-[13px] font-semibold disabled:opacity-40 ${value===o.value?"bg-white text-slate-900 shadow-sm":"text-slate-500"}`}>{o.label}</button>)}
+ return <div role="group" aria-label={name} className="grid gap-1.5" style={{gridTemplateColumns:`repeat(${options.length},minmax(0,1fr))`}}>
+  {options.map(o=><button key={o.value} type="button" aria-pressed={value===o.value} disabled={disabled.includes(o.value)} onClick={()=>onChange(o.value)} className={`min-h-[34px] border min-w-0 break-keep rounded-lg px-1 text-[13px] font-semibold disabled:opacity-40 ${value===o.value?"border-[#3182F6] bg-sky-50 text-[#1D62C9]":"border-transparent bg-slate-100 text-slate-500"}`}>{o.label}</button>)}
  </div>;
 }
 function Row({name,suffix,children}:{name:string;suffix?:string;children:React.ReactNode}){
- return <label className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl bg-slate-100 px-3 text-[13px]"><span className="w-12 shrink-0 text-[12px] text-slate-500">{name}</span>{children}{suffix?<span className="shrink-0 text-[12px] text-slate-500">{suffix}</span>:null}</label>;
+ const wide=["보증금","매매가","월세","임차인 연락처","임대인 연락처","상호","연락처"].includes(name);
+ return <label className="flex min-h-9 min-w-0 items-center gap-2 rounded-xl bg-slate-100 px-2.5 text-[13px]"><span className={`shrink-0 text-[12px] text-slate-500 ${wide?"w-20":""}`}>{name}</span>{children}{suffix?<span className="shrink-0 text-[12px] text-slate-500">{suffix}</span>:null}</label>;
 }
-const bare="min-w-0 flex-1 bg-transparent text-[14px] font-semibold outline-none placeholder:font-normal placeholder:text-slate-400";
+const bare="min-w-0 flex-1 bg-transparent text-[13px] min-h-9 font-semibold outline-none placeholder:font-normal placeholder:text-slate-400";
 
 export function VisitPropertyPicker({customer,properties,selected,startTime,userId,mode,editId,onClose,onConfirm,loading=false,failed=false,onRetry}:{
  customer?:Customer;properties:ListedProperty[];selected:Property[];startTime:string;userId:string|null;
@@ -127,7 +128,13 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
   if(draft.visitScheduleOnly&&!draft.visitExternalId&&!draft.address.trim()){setError("매물 주소를 입력해 주세요.");return;}
   const exists=selected.some(p=>p.id===draft.id);
   if(!exists&&selected.length>=MAX_SCHEDULE_PROPERTIES){setError(`방문 매물은 최대 ${MAX_SCHEDULE_PROPERTIES}곳까지 넣을 수 있어요.`);return;}
-  const prepared=draft.visitScheduleOnly?visitDirectPrepare(draft):draft;
+  // 전환 전에 잠시 입력한 다른 쪽의 연락처는 저장하지 않는다. 기존 원본 번호는 그대로 둔다.
+  const prior=selected.find(p=>p.id===draft.id);
+  const prepared=draft.visitScheduleOnly?visitDirectPrepare({
+   ...draft,
+   ...(visitBadge(draft)==="공동중개"?{hasPartnerAgency:true,visitContactPhone:prior?.visitContactPhone,visitLandlordPhone:prior?.visitLandlordPhone}
+    :{partnerAgency:prior?.partnerAgency??{name:"",phone:"",dong:""}}),
+  }):draft;
   onConfirm(exists?selected.map(p=>p.id===prepared.id?prepared:p):addVisitSlot(selected,prepared));
  };
  const patch=(p:Partial<Property>)=>setDraft(d=>d?{...d,...p}:d);
@@ -151,58 +158,64 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
    condition("주차",f.parking,d.parkingType,"가능","불가","유","무",v=>patch({parkingType:v as Property["parkingType"]})),
    condition("엘베",f.elevator,d.elevator,"있음","없음",true,false,v=>patch({elevator:v as boolean|undefined})),
   ].filter(Boolean);
-  return <div className="space-y-3">
+  return <div className="space-y-2.5">
    <section className="space-y-1">
-    <div className="flex items-baseline justify-between gap-2"><p className={label}>방문 시간</p><p className="text-[12px] text-slate-500">{d.visitManualTime?d.arriveTime:"자동 "+(d.arriveTime||"")}</p></div>
+    <p className={label}>방문 시간</p>
     <Seg name="방문 시간 방식" value={d.visitManualTime?"manual":"auto"} options={[{value:"auto",label:"자동 배정"},{value:"manual",label:"직접 선택"}]} onChange={v=>v==="auto"?patch({visitManualTime:false,arriveTime:previewAuto(d)}):setTimeOpen(true)}/>
+    <p className="text-[12px] font-semibold text-[#1D62C9]">{d.visitManualTime?d.arriveTime:"자동 "+(d.arriveTime||"")}</p>
    </section>
    {slotOnly?<>
     <section className="space-y-1">
-     <p className={label}>공동중개 여부</p>
-     <Seg name="공동중개 여부" value={d.hasPartnerAgency?"joint":"own"} disabled={d.visitExternalId?["own"]:[]} options={[{value:"joint",label:"공동중개"},{value:"own",label:"일반 (내 매물)"}]} onChange={v=>patch({hasPartnerAgency:v==="joint"})}/>
-     {d.hasPartnerAgency?<>
-      <Row name="상호"><input aria-label="부동산 상호 (선택)" className={bare} maxLength={100} placeholder="선택" value={d.partnerAgency.name} onChange={e=>patch({partnerAgency:{...d.partnerAgency,name:e.target.value}})}/></Row>
-      <Row name="연락처"><input aria-label="연락처 (선택)" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="02-123-4567" value={d.partnerAgency.phone} onChange={e=>patch({partnerAgency:{...d.partnerAgency,phone:e.target.value.replace(/[^\d-]/g,"")}})}/></Row>
-     </>:<Row name="연락처"><input aria-label="연락처 (선택)" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="010-0000-0000" value={d.visitContactPhone??""} onChange={e=>patch({visitContactPhone:e.target.value.replace(/[^\d-]/g,"")})}/></Row>}
+     <div className="flex items-baseline justify-between gap-2"><p className={label}>거래</p><p className="text-[11px] text-slate-400">선택</p></div>
+     <Seg name="거래 종류" value={d.dealType??""} options={(["월세","전세","매매"] as DealType[]).map(v=>({value:v,label:v}))} onChange={v=>patch(visitDealChangePatch(d,v))}/>
     </section>
     <section className="space-y-1">
-     <div className="flex items-baseline justify-between gap-2"><p className={label}>거래·금액</p><p className="text-[12px] text-slate-400">선택</p></div>
-     <Seg name="거래 종류" value={d.dealType??""} options={(["월세","전세","매매"] as DealType[]).map(v=>({value:v,label:v}))} onChange={v=>patch(visitDealChangePatch(d,v))}/>
-     {d.dealType?<>
-      <Row name={d.dealType==="매매"?"매매가":"보증금"} suffix={d.visitPriceKnown&&d.deposit>=10000?formatMoney(d.deposit):"만원"}><input aria-label={`${d.dealType==="매매"?"매매가":"보증금"} (만원)`} type="number" inputMode="numeric" min={0} className={bare} value={d.visitPriceKnown?d.deposit:""} onChange={e=>patch({deposit:Math.max(0,Number(e.target.value)||0),visitPriceKnown:e.target.value!==""})}/></Row>
-      {d.dealType==="월세"?<Row name="월세" suffix="만원"><input aria-label="월세 (만원)" type="number" inputMode="numeric" min={0} className={bare} value={d.monthlyRent??""} onChange={e=>patch({monthlyRent:num(e.target.value)})}/></Row>:null}
-     </>:null}
+     <div className="flex items-baseline justify-between gap-2"><p className={label}>유형</p><p className="text-[11px] text-slate-400">선택</p></div>
+      <div className="flex flex-wrap gap-1">
+       {MAIN_TYPES.map(t=><button key={t} type="button" aria-pressed={d.roomType===t} onClick={()=>setType(t)} className={`min-h-[30px] rounded-full border px-2.5 text-[13px] ${d.roomType===t?"border-[#3182F6] bg-sky-50 font-semibold text-[#1D62C9]":"border-slate-200 bg-white text-slate-600"}`}>{t}</button>)}
+       <button type="button" aria-expanded={moreTypes} onClick={()=>setMoreTypes(v=>!v)} className="min-h-[30px] rounded-full border border-dashed border-slate-300 px-2.5 text-[13px] text-slate-500">그 외 {moreTypes?"▴":"▾"}</button>
+       {moreTypes?OTHER_TYPES.map(t=><button key={t} type="button" aria-pressed={d.roomType===t} onClick={()=>setType(t)} className={`min-h-[30px] rounded-full border px-2.5 text-[13px] ${d.roomType===t?"border-[#3182F6] bg-sky-50 font-semibold text-[#1D62C9]":"border-slate-200 bg-white text-slate-600"}`}>{t}</button>):null}
+      </div>
     </section>
+    {d.dealType?<section className="space-y-1">
+     <div className="flex items-baseline justify-between gap-2"><p className={label}>금액</p><p className="text-[11px] text-slate-400">선택</p></div>
+      <Row name={d.dealType==="매매"?"매매가":"보증금"} suffix={d.visitPriceKnown&&d.deposit>=10000?formatMoney(d.deposit):"만원"}><input aria-label={`${d.dealType==="매매"?"매매가":"보증금"} (만원)`} type="number" inputMode="numeric" min={0} placeholder="0" className={bare} value={d.visitPriceKnown?d.deposit:""} onChange={e=>patch({deposit:Math.max(0,Number(e.target.value)||0),visitPriceKnown:e.target.value!==""})}/></Row>
+      {d.dealType==="월세"?<Row name="월세" suffix="만원"><input aria-label="월세 (만원)" type="number" inputMode="numeric" min={0} placeholder="0" className={bare} value={d.monthlyRent??""} onChange={e=>patch({monthlyRent:num(e.target.value)})}/></Row>:null}
+    </section>:null}
    </>:null}
    <section className="space-y-1">
-    <div className="flex items-baseline justify-between gap-2"><p className={label}>주소</p><p className="text-[12px] text-slate-400">{d.visitExternalId?"선택":"필수"} · 네비 길찾기용</p></div>
+    <div className="flex items-baseline justify-between gap-2"><p className={label}>주소</p><p className="text-[11px] text-slate-400">{d.visitExternalId?"선택":"필수"} · 네비 길찾기용</p></div>
     {slotOnly?<>
      {d.visitExternalId?<p className="text-[11px] text-slate-500">{d.visitPublicRegion||"공개 지역 없음"} · 정확한 주소 입력 후 네비 가능</p>:null}
      <div className="flex min-w-0 items-center gap-1">
-      <label className="flex min-h-11 min-w-0 flex-1 items-center rounded-xl bg-slate-100 px-3"><input aria-label={d.visitExternalId?"매물 주소 (선택)":"매물 주소 (필수)"} className={bare} value={d.address} onChange={e=>{resetGeo();patch({address:e.target.value});}} placeholder="지번·도로명 주소"/></label>
-      <button type="button" aria-label="주소 검색" disabled={!d.address.trim()||geo.state==="loading"} onClick={()=>void searchAddress(d.address)} className="min-h-11 shrink-0 rounded-xl bg-slate-100 px-3 text-[13px] font-semibold text-[#1D62C9] disabled:opacity-40">{geo.state==="loading"?"검색 중":"주소 검색"}</button>
+      <label className="flex min-h-9 min-w-0 flex-1 items-center rounded-xl bg-slate-100 px-2.5"><input aria-label={d.visitExternalId?"매물 주소 (선택)":"매물 주소 (필수)"} className={bare} value={d.address} onChange={e=>{resetGeo();patch({address:e.target.value});}} placeholder="지번·도로명 주소"/></label>
+      <button type="button" aria-label="주소 검색" disabled={!d.address.trim()||geo.state==="loading"} onClick={()=>void searchAddress(d.address)} className="min-h-9 shrink-0 rounded-xl bg-slate-100 px-2.5 text-[13px] font-semibold text-[#1D62C9] disabled:opacity-40">{geo.state==="loading"?"검색 중":"주소 검색"}</button>
      </div>
-     {geo.state==="found"?<button type="button" aria-label={"검색된 주소 선택: "+geo.name} onClick={()=>{patch({address:geo.name});resetGeo();}} className="min-h-11 w-full break-words rounded-xl border border-[#3182F6] bg-sky-50 px-3 py-2 text-left text-[13px] font-semibold text-[#1D62C9]">{geo.name}<span className="ml-1 text-[11px] font-normal text-slate-500">눌러서 주소로 선택</span></button>:null}
+     {geo.state==="found"?<button type="button" aria-label={"검색된 주소 선택: "+geo.name} onClick={()=>{patch({address:geo.name});resetGeo();}} className="min-h-9 w-full break-words rounded-xl border border-[#3182F6] bg-sky-50 px-2.5 py-2 text-left text-[13px] font-semibold text-[#1D62C9]">{geo.name}<span className="ml-1 text-[11px] font-normal text-slate-500">눌러서 주소로 선택</span></button>:null}
      {geo.state==="none"?<p role="status" className="text-[12px] text-slate-500">검색 결과가 없어요. 입력한 주소는 그대로 유지돼요</p>:null}
      {geo.state==="error"?<p role="status" className="text-[12px] text-orange-600">주소를 검색하지 못했어요. 입력한 주소는 그대로 유지돼요</p>:null}
-     <div className="grid grid-cols-2 gap-1">
+     <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-1">
       <Row name="건물명"><input aria-label="건물명" className={bare} value={d.buildingName??""} onChange={e=>patch({buildingName:e.target.value})}/></Row>
       <Row name="호실"><input aria-label="호실" className={bare} value={d.roomNo} onChange={e=>patch({roomNo:e.target.value})}/></Row>
      </div>
-     <p className="text-[11px] leading-snug text-slate-500">호실은 따로 적어요. 주소 칸에 호실까지 넣으면 네비 검색이 안 될 수 있어요</p>
     </>:<p className="text-[13px] text-slate-600">{visitAddressLabel(d)}</p>}
    </section>
+   {slotOnly?<section className="space-y-1">
+     <div className="flex items-baseline justify-between gap-2"><p className={label}>연락처</p><p className="text-[11px] text-slate-400">선택 · 상세 정보 밖</p></div>
+     <Seg name="공동중개 여부" value={visitBadge(d)==="공동중개"?"joint":"own"} disabled={d.visitExternalId?["own"]:[]} options={[{value:"own",label:"내매물"},{value:"joint",label:"공동중개"}]} onChange={v=>patch({hasPartnerAgency:v==="joint"})}/>
+     {visitBadge(d)==="공동중개"?<>
+      <Row name="상호"><input aria-label="부동산 상호 (선택)" className={bare} maxLength={100} placeholder="부동산 상호" value={d.partnerAgency.name} onChange={e=>patch({partnerAgency:{...d.partnerAgency,name:e.target.value}})}/></Row>
+      <Row name="연락처"><input aria-label="연락처 (선택)" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="02-123-4567" value={d.partnerAgency.phone} onChange={e=>patch({partnerAgency:{...d.partnerAgency,phone:e.target.value.replace(/[^\d-]/g,"")}})}/></Row>
+      <p className="text-[11px] text-slate-500">공동중개는 상대 부동산 번호 하나만 받아요</p>
+     </>:<>
+      <Row name="임차인 연락처"><input aria-label="임차인 연락처" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="010-0000-0000" value={d.visitContactPhone??d.tenantPhone??""} onChange={e=>patch({visitContactPhone:e.target.value.replace(/[^\d-]/g,"")})}/></Row>
+      <Row name="임대인 연락처"><input aria-label="임대인 연락처" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="010-0000-0000" value={d.visitLandlordPhone??d.landlordPhone??""} onChange={e=>patch({visitLandlordPhone:e.target.value.replace(/[^\d-]/g,"")})}/></Row>
+      <p className="text-[11px] text-slate-500">둘 다 넣어도 되고 하나만 넣어도 돼요</p>
+     </>}
+   </section>:null}
    {slotOnly?<section>
-    <button type="button" aria-expanded={detailOpen} onClick={()=>setDetailOpen(v=>!v)} className={`flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-[13px] ${detailOpen?"bg-sky-50 text-[#1D62C9]":"bg-slate-100"}`}><span className="font-bold">상세 정보 (선택)</span>{detailOpen?null:<span className="min-w-0 flex-1 truncate text-[12px] text-slate-500">유형·관리비·입주·조건 등</span>}<span className="ml-auto shrink-0 text-[12px]">{detailOpen?"접기 ▴":"펼치기 ▾"}</span></button>
+    <button type="button" aria-expanded={detailOpen} onClick={()=>setDetailOpen(v=>!v)} className={`flex min-h-10 w-full items-center gap-1 rounded-xl px-2 text-left text-[13px] ${detailOpen?"bg-sky-50 text-[#1D62C9]":"bg-slate-100"}`}><span className="font-bold">상세 정보 (선택)</span>{detailOpen?null:<span className="min-w-0 flex-1 break-keep text-[11px] text-slate-500">평형·관리비·입주·조건 등</span>}<span className="ml-auto shrink-0 text-[12px]">{detailOpen?"접기 ▴":"펼치기 ▾"}</span></button>
     {detailOpen?<div className="mt-2 space-y-3">
-     <div className="space-y-1">
-      <p className={label}>유형</p>
-      <div className="flex flex-wrap gap-1">
-       {MAIN_TYPES.map(t=><button key={t} type="button" aria-pressed={d.roomType===t} onClick={()=>setType(t)} className={`min-h-9 rounded-full border px-3 text-[13px] ${d.roomType===t?"border-[#3182F6] bg-sky-50 font-semibold text-[#1D62C9]":"border-slate-200 bg-white text-slate-600"}`}>{t}</button>)}
-       <button type="button" aria-expanded={moreTypes} onClick={()=>setMoreTypes(v=>!v)} className="min-h-9 rounded-full border border-dashed border-slate-300 px-3 text-[13px] text-slate-500">그 외 {moreTypes?"▴":"▾"}</button>
-       {moreTypes?OTHER_TYPES.map(t=><button key={t} type="button" aria-pressed={d.roomType===t} onClick={()=>setType(t)} className={`min-h-9 rounded-full border px-3 text-[13px] ${d.roomType===t?"border-[#3182F6] bg-sky-50 font-semibold text-[#1D62C9]":"border-slate-200 bg-white text-slate-600"}`}>{t}</button>):null}
-      </div>
-     </div>
      {f.area||f.rooms||f.baths?<div className="grid grid-cols-2 gap-1">
       {f.area?<Row name="평형" suffix="평"><input aria-label="평형 (평)" type="number" inputMode="decimal" min={0} step="0.1" className={bare} value={d.usableArea??""} onChange={e=>patch({usableArea:num(e.target.value)})}/></Row>:null}
       {f.rooms?<Row name="방 수">{d.roomType==="투룸"?<span className="flex-1 text-[14px] font-semibold">2 <span className="text-[11px] font-normal text-slate-400">고정</span></span>:<select aria-label="방 수" className={bare} value={d.roomCount??""} onChange={e=>patch({roomCount:num(e.target.value)})}><option value="">선택</option>{roomCountOptionsForType(d.roomType).map(n=><option key={n} value={n}>{n}</option>)}</select>}</Row>:null}

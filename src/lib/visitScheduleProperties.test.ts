@@ -148,7 +148,7 @@ test("직접 입력 저장 정리: 숨긴 칸 값 제거, 투룸 방 2 고정, �
  assert.equal(visitDirectPrepare({...base,roomType:"투룸",roomCount:undefined}).roomCount,2);
  const land=visitDirectPrepare({...base,roomType:"토지",dealType:"매매",options:["에어컨"],elevator:true,usableArea:5,loanAvailable:"유"});
  assert.deepEqual([land.options,land.elevator,land.usableArea,land.loanAvailable],[[],undefined,undefined,undefined]);
- assert.equal(visitDirectPrepare({...base,hasPartnerAgency:true}).visitContactPhone,"");
+ assert.equal(visitDirectPrepare({...base,hasPartnerAgency:true}).visitContactPhone,base.visitContactPhone);
 });
 test("매물 정보: 상가·토지는 옵션·대출 등 해당 없는 칸을 숨김",()=>{
  assert.deepEqual(visitPropertyInfo(home({roomType:"토지",dealType:"매매",options:["에어컨"]}),wishOf({roomType:"토지"})).options,[]);

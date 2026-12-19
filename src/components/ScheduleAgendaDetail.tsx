@@ -4,7 +4,8 @@ import type {ReactNode} from "react";
 import Link from "next/link";
 import {useNaviLaunch} from "@/hooks/useNaviLaunch";
 import {NaviAppModal} from "@/components/NaviAppModal";
-import {visitAddressLabel,visitMapAddress,visitCanNavigate,visitCardFacts,visitContact,visitPriceLabel,visitPropertyInfo} from "@/lib/visitScheduleProperties";
+import {visitAddressLabel,visitMapAddress,visitCanNavigate,visitCardFacts,visitContacts,visitBadge,visitCardSummary,visitPriceLabel,visitPropertyInfo} from "@/lib/visitScheduleProperties";
+import {VisitAddress} from "@/components/VisitAddress";
 import {useRouter} from "next/navigation";
 import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
 import {PhoneHandsetIcon,PhoneLink} from "@/components/PhoneLink";
@@ -13,7 +14,7 @@ import {Button} from "@/components/ui/Button";
 import {Modal} from "@/components/ui/Modal";
 import {TeamShareChip} from "@/components/SiteShareUi";
 import {useCustomersList} from "@/hooks/useEntityList";
-import {agendaCustomerCondition,agendaCustomerContact,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDateTime,SCHEDULE_CHIP,SCHEDULE_LABEL,SCHEDULE_SHORT_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
+import {agendaCustomerTitle,agendaCustomerLines,agendaCustomerContact,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDateTime,SCHEDULE_CHIP,SCHEDULE_LABEL,SCHEDULE_SHORT_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
 import {conditionDetailText,customerListConditions} from "@/lib/listCardPresentation";
 import {formatPhone,getCustomerMoveInListLabel} from "@/lib/format";
 import {isForeignTeamItem,confirmForeignTeamEdit} from "@/lib/teamActionGuard";
@@ -46,10 +47,25 @@ function InfoRow({label,children}:{label:string;children:ReactNode}){
  return <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start gap-2"><dt className="text-slate-500">{label}</dt><dd className={`${TEXT} font-medium text-[#243B56]`}>{children}</dd></div>;
 }
 
+function VisitPhoneModal({property,onClose}:{property:Schedule["properties"][number];onClose:()=>void}) {
+ return <Modal open dense scheduleBackDismiss onClose={onClose}>
+  <div data-visit-contacts>
+   <h2 className={`${TEXT} text-[15px] font-bold`}><VisitAddress property={property}/></h2>
+   <p className="mb-3 mt-1 text-[12px] text-slate-500">{visitBadge(property)==="공동중개"?"공동중개 상대 부동산":"전화할 사람을 선택하세요"}</p>
+   {visitContacts(property).map(({label,phone})=><div key={label} className="mb-2 flex items-center gap-2 rounded-xl bg-slate-50 p-3">
+    <div className={`${TEXT} flex-1`}><p className="text-[12px] font-semibold text-slate-500">{label}</p><p className="text-[18px] font-bold">{formatPhone(phone)}</p></div>
+    <PhoneLink phone={phone} className="h-[46px] w-[46px] shrink-0 justify-center rounded-full bg-[#0E7490] !text-white"><PhoneHandsetIcon className="h-5 w-5"/><span className="sr-only">{label} 전화</span></PhoneLink>
+   </div>)}
+   <button type="button" className="min-h-11 w-full text-[14px] font-bold text-slate-500" onClick={onClose}>닫기</button>
+  </div>
+ </Modal>;
+}
+
 export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule;restore?:boolean}){
  const router=useRouter(),{items:customers}=useCustomersList();
  const {launch,pendingAddress,modalOpen,closeModal}=useNaviLaunch();
  const [item,setItem]=useState(schedule),[editing,setEditing]=useState(restore),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [calling,setCalling]=useState<string|null>(null);
  const [open,setOpen]=useState<ReadonlySet<string>>(new Set());
  const toggle=(key:string)=>setOpen(prev=>{const next=new Set(prev);if(next.has(key))next.delete(key);else next.add(key);return next;});
  const customer=customers.find(c=>c.id===item.customerId);
@@ -59,11 +75,17 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
  const kind=scheduleKindOf(item),isVisit=kind==="visit",chip=SCHEDULE_CHIP[kind],props=item.properties??[];
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
  const {phone:contactPhone,name}=agendaCustomerContact(item,customer);
- const wish=agendaCustomerCondition(customer);
+ const callingProperty=props.find(p=>p.id===calling);
+ const {wish,terms}=agendaCustomerLines(customer??{});
+ const customerLines=<>
+  {name&&contactPhone?<p className="text-[13px] font-bold">{formatPhone(contactPhone)}</p>:null}
+  {wish?<p className={`${TEXT} text-[12px] text-slate-600`}>{wish}</p>:null}
+  {terms?<p className={`${TEXT} text-[12px] text-slate-600`}>{terms}</p>:null}
+ </>;
  const visitDate=item.visitDate??"",visitTime=item.visitTime??"";
  const when=(visitDate?formatAgendaPickerDateTime(visitDate,visitTime):"")||[visitDate,visitTime].filter(Boolean).join(" ");
- const partners=props.filter(p=>p.hasPartnerAgency);
- const partnerNames=[...new Set(partners.map(p=>p.partnerAgency.name?.trim()).filter(Boolean))];
+ const partners=props.filter(p=>visitBadge(p)==="공동중개");
+ const partnerNames=[...new Set(partners.map(p=>p.partnerAgency?.name?.trim()).filter(Boolean))];
  const jointName=cleanJointBrokerageName(item.jointBrokerageName),jointPhone=item.jointBrokeragePhone?.trim()??"";
  const locationLabel=LOCATION_LABEL[kind]??"장소";
  const location=item.location?.trim()??"";
@@ -76,9 +98,9 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
   <section className="rounded-xl border border-slate-200 bg-white p-3" data-schedule-summary>
    <div className="flex items-start gap-2">
     <div className="min-w-0 flex-1 space-y-1">
-     <div className="flex items-start gap-1.5"><span className="mt-[2px] inline-flex h-5 min-w-8 shrink-0 items-center justify-center rounded-[5px] px-1.5 text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><h2 className={`${TEXT} text-[16px] font-bold leading-[24px]`}>{agendaSubject(item,customer?.name)}</h2></div>
+     <div className="flex items-start gap-1.5"><span className="mt-[2px] inline-flex h-5 min-w-8 shrink-0 items-center justify-center rounded-[5px] px-1.5 text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><h2 className={`${TEXT} text-[16px] font-bold leading-[24px] ${!name&&!contactPhone&&kind!=="other"&&kind!=="outing"?"text-slate-400":""}`}>{agendaSubject(item,customer)}</h2></div>
+     {isVisit?customerLines:null}
      <p className="text-[14px] font-semibold text-[#243B56]">{when}{isVisit?` · ${props.length?`${props.length}곳`:"매물 미등록"}`:""}{item.visitCompleted?" · 완료된 일정":""}</p>
-     {isVisit&&(contactPhone||wish)?<p className={`${TEXT} text-[13px] text-slate-500`}>{[contactPhone?formatPhone(contactPhone):"",wish?`희망 ${wish}`:""].filter(Boolean).join(" · ")}</p>:null}
      {isVisit&&partners.length?<p className={`${TEXT} text-[13px] text-[#077361]`}>공동중개{partnerNames.length?` ${partnerNames.join(", ")}`:""} {partners.length}곳</p>:null}
     </div>
     <div className="flex shrink-0 flex-col items-end gap-1">{item.workspaceId?<TeamShareChip shared={!!item.workspaceShared} locked={foreign} done={!!item.visitCompleted} disabled={busy} tone="quiet" onToggle={()=>void run(async()=>{const updated=await setScheduleWorkspaceShared(item.id,!item.workspaceShared);if(updated)setItem(updated);})}/>:null}{isVisit?<CallButton phone={contactPhone} who={name||"고객"}/>:null}</div>
@@ -90,23 +112,35 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
    </dl></Fold>:null}
    {item.notes?<p className={`${TEXT} mt-1 whitespace-pre-wrap text-[13px] text-slate-600`}>{item.notes}</p>:null}
   </section>
-  {!isVisit&&(name||contactPhone)&&kind!=="other"?<Card label={kind==="outing"?"연락처":"고객"}><div className="flex items-center gap-2"><div className="min-w-0 flex-1">{name?<p className={`${TEXT} text-[15px] font-bold`}>{name}</p>:null}{contactPhone||wish?<p className={`${TEXT} text-[13px] text-slate-500`}>{[contactPhone?formatPhone(contactPhone):"",wish?`희망 ${wish}`:""].filter(Boolean).join(" · ")}</p>:null}</div><CallButton phone={contactPhone} who={name||"고객"}/></div></Card>:null}
+  {!isVisit&&kind!=="other"&&(item.customerId||name||contactPhone)?<Card label={kind==="outing"?"연락처":"고객"}><div className="flex items-center gap-2"><div className="min-w-0 flex-1">
+   <p className={`${TEXT} text-[15px] font-bold ${name||contactPhone?"":"text-slate-400"}`}>{agendaCustomerTitle(name,contactPhone)}</p>
+   {customerLines}
+  </div><CallButton phone={contactPhone} who={name||"고객"}/></div></Card>:null}
   {!isVisit&&kind==="other"&&contactPhone?<Card label="연락처"><div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[15px] font-bold">{formatPhone(contactPhone)}</p><CallButton phone={contactPhone} who="연락처"/></div></Card>:null}
   {!isVisit&&location&&!locationCovered?<Card label={locationLabel}><p className={`${TEXT} text-[15px] font-bold`}>{location}</p></Card>:null}
   {!isVisit?props.map(p=>{
    const facts=visitCardFacts(p),price=visitPriceLabel(p);
-   return <Card key={p.id} label={locationLabel==="장소"?"매물":locationLabel}><div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className={`${TEXT} text-[15px] font-bold leading-[22px]`}>{visitAddressLabel(p)}</p>{price||facts.length?<p className={`${TEXT} text-[13px] text-slate-500`}>{[price,...facts].filter(Boolean).join(" · ")}</p>:null}{p.visitExternalId&&!p.address?<p className="text-[12px] text-orange-600">정확한 주소 입력 필요</p>:null}{p.notes?<p className={`${TEXT} text-[12px] text-slate-500`}>{p.notes}</p>:null}</div>{naviOf(p)}</div></Card>;
+   return <Card key={p.id} label={locationLabel==="장소"?"매물":locationLabel}><div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className={`${TEXT} text-[15px] font-bold leading-[22px]`}>{kind==="contract"||kind==="balance"?<VisitAddress property={p}/>:visitAddressLabel(p)}</p>{price||facts.length?<p className={`${TEXT} text-[13px] text-slate-500`}>{[price,...facts].filter(Boolean).join(" · ")}</p>:null}{p.visitExternalId&&!p.address?<p className="text-[12px] text-orange-600">정확한 주소 입력 필요</p>:null}{p.notes?<p className={`${TEXT} text-[12px] text-slate-500`}>{p.notes}</p>:null}</div>{naviOf(p)}</div></Card>;
   }):null}
   {!isVisit&&item.jointBrokerage?<Card label="공동중개"><div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className={`${TEXT} text-[15px] font-bold`}>{jointName||"상호 미입력"}</p>{jointPhone?<p className="text-[13px] text-slate-500">{formatPhone(jointPhone)}</p>:null}</div><CallButton phone={jointPhone} who={jointName||"공동중개"}/></div></Card>:null}
   {isVisit&&location&&!locationCovered?<Card label="장소"><p className={`${TEXT} text-[15px] font-bold`}>{location}</p></Card>:null}
-  {isVisit&&props.length?<Card label="방문 순서"><ol className="divide-y divide-slate-200">{props.map((p,index)=>{
-   const phone=visitContact(p),facts=visitCardFacts(p),price=visitPriceLabel(p),info=visitPropertyInfo(p,customer),key=`info:${p.id}`;
-   const hasInfo=Boolean(info.maintenance||info.moveIn||info.conditions.length||info.options.length||info.notes);
-   const head=[p.arriveTime?<span key="t" className="text-[15px] font-bold text-[#3182F6]">{p.arriveTime}</span>:null,<span key="n" className="text-[12px] text-slate-500">{index+1}번째</span>].filter(Boolean);
-   return <li key={p.id} className="py-2 first:pt-0 last:pb-0" data-visit-property={p.id}>
-    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{head.map((node,i)=><span key={i} className="inline-flex items-center gap-1.5">{i?<span aria-hidden className="text-slate-400">·</span>:null}{node}</span>)}{p.hasPartnerAgency?<span className={`${TEXT} rounded-md bg-emerald-50 px-1.5 py-0.5 text-[12px] font-semibold text-[#077361]`}>공동중개{p.partnerAgency.name?` · ${p.partnerAgency.name}`:""}</span>:null}</div>
-    <div className="mt-0.5 flex items-center gap-2"><div className="min-w-0 flex-1"><p className={`${TEXT} text-[15px] font-bold leading-[22px]`}>{visitAddressLabel(p)}</p>{price?<p className={`${TEXT} text-[13px] text-slate-600`}>{price}</p>:null}{facts.length?<p className={`${TEXT} text-[13px] text-slate-500`}>{facts.join(" · ")}</p>:null}{p.visitExternalId&&!p.address?<p className="text-[12px] text-orange-600">정확한 주소 입력 필요</p>:null}</div><CallButton phone={phone} who={`${index+1}번째 매물`}/>{naviOf(p)}</div>
+  {isVisit&&props.length?<ol aria-label="방문 순서" className="space-y-2">{props.map((p,index)=>{
+   const info=visitPropertyInfo(p,customer),key=`info:${p.id}`,facts=visitCardFacts(p).filter(f=>f!==p.roomType);
+   const hasInfo=Boolean(facts.length||info.maintenance||info.moveIn||info.conditions.length||info.options.length||info.notes);
+   const summary=visitCardSummary(p,true);
+   return <li key={p.id} className="rounded-[14px] border border-slate-200 bg-white px-3 py-2.5" data-visit-property={p.id}>
+    <p className="text-[12px] font-semibold text-slate-500">매물 {index+1}{p.arriveTime?" · "+p.arriveTime:""}</p>
+    <div className="mt-0.5 flex items-center gap-1.5">
+     <div className="min-w-0 flex-1">
+      <p className={`${TEXT} text-[14px] font-bold leading-snug`}><VisitAddress property={p}/></p>
+      {summary?<p className={`${TEXT} mt-0.5 text-[12px] text-slate-600`}>{summary}</p>:null}
+      {p.visitExternalId&&!p.address?<p className="text-[12px] text-orange-600">정확한 주소 입력 필요</p>:null}
+     </div>
+     {naviOf(p)}
+     {visitContacts(p).length?<button type="button" aria-label={`${index+1}번째 매물 전화`} className={PHONE_BTN} onClick={()=>setCalling(p.id)}><PhoneHandsetIcon className="h-5 w-5"/></button>:null}
+    </div>
     {hasInfo?<Fold label="매물 정보" open={open.has(key)} onToggle={()=>toggle(key)}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
+     {facts.length?<InfoRow label="규모">{facts.join(" · ")}</InfoRow>:null}
      {info.maintenance?<InfoRow label="관리비">{info.maintenance}</InfoRow>:null}
      {info.moveIn?<InfoRow label="입주">{info.moveIn}</InfoRow>:null}
      {info.conditions.length?<InfoRow label="조건"><span className="flex flex-wrap gap-1">{info.conditions.map(c=><Chip key={c.text} {...c}/>)}</span></InfoRow>:null}
@@ -114,8 +148,9 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
      {info.notes?<InfoRow label="메모"><span className="whitespace-pre-wrap">{info.notes}</span></InfoRow>:null}
     </dl></Fold>:null}
    </li>;
-  })}</ol></Card>:null}
+  })}</ol>:null}
   {props.length?<Link className="flex min-h-11 items-center justify-center rounded-lg bg-sky-50 p-2 text-center font-bold text-[#0E7490]" href={`/navi/${item.id}`}>현장 네비 시작</Link>:null}
+  {callingProperty?<VisitPhoneModal property={callingProperty} onClose={()=>setCalling(null)}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}
   <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing(true);return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next);setItem(next);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>

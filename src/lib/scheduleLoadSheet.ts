@@ -3,6 +3,7 @@ import { getCustomerMoveInListLabel, getPropertyMoveInLabel } from "@/lib/format
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { groupedMatchesForCustomer, groupedMatchesForProperty } from "@/lib/matchDisplay";
 import { isForeignTeamItem } from "@/lib/teamActionGuard";
+import { agendaCustomerTitle } from "@/lib/scheduleAgenda";
 import { visitPriceLabel } from "@/lib/visitScheduleProperties";
 import type { Customer, ListedProperty } from "@/lib/types";
 
@@ -64,8 +65,8 @@ export function customerLoadRow(c: Customer, userId: string | null | undefined):
   return {
     id: c.id,
     badge: name.slice(0, 1) || "?",
-    title: name || "이름 미입력",
-    sub: [(c.phone ?? "").trim() || "전화번호 없음", c.roomType, (regions.length ? regions : c.preferredGus ?? []).join("·")].filter(Boolean).join(" · "),
+    title: agendaCustomerTitle(name,c.phone),
+    sub: [name ? (c.phone ?? "").trim() || "전화번호 없음" : "", c.roomType, (regions.length ? regions : c.preferredGus ?? []).join("·")].filter(Boolean).join(" · "),
     price: listCardBudgetText(c),
     note: [moveInNote(move), ...positiveNotes(customerListConditions(c))].filter(Boolean).join(" · "),
     team: isTeam(c, userId),
