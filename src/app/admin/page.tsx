@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AdminListControls, Chevron, useAdminList } from "@/components/admin/AdminListControls";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -42,7 +43,6 @@ type AdminRole = "super" | "staff";
 type Tab =
   | "accounts"
   | "properties"
-  | "search"
   | "teams"
   | "deleted"
   | "data"
@@ -263,21 +263,125 @@ const SUSPEND_PRESETS = [
   "기타 (직접 입력)",
 ] as const;
 
+const menuSections = [
+  { name: "관리", tabs: [["accounts","계정"],["teams","팀"],["properties","매물"],["deleted","보관함"]] },
+  { name: "운영", tabs: [["errors","오류"],["logs","감사 기록"]] },
+  { name: "설정", tabs: [["staff","직원"],["parser","파서"],["events","이벤트"],["data","데이터 관리"]] },
+] as const;
+
+const paths = {
+  accounts: "M4 21v-3q0-5 8-5t8 5v3 M16 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+  teams: "M2 21v-2q0-5 7-5t7 5v2M13 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 3q6 3 0 7m1 4q5 1 4 6",
+  properties: "M2 21h20M5 21V3h10v18m0-13h5v13M8 7h3m-3 4h3m-3 4h3",
+  deleted: "M2 4h20v5H2zM5 9v11h14V9m-9 4h4",
+  errors: "M12 3 2 20h20ZM12 9v4m0 3v.5",
+  logs: "M5 3h11l3 3v15H5ZM9 9h6m-6 4h6m-6 4h3",
+  staff: "M2 21v-2q0-5 7-5t7 5v2M13 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 7v6m-3-3h6",
+  parser:"m6 6-5 6 5 6m12-12 5 6-5 6M14 3l-4 18",
+  events:"M3 10h18v11H3zM2 6h20v4H2zM12 6v15M12 6Q9-2 5 3T12 6Q15-2 19 3T12 6",
+  data:"M3 6v12c0 5 18 5 18 0V6M3 6c0-5 18-5 18 0S3 11 3 6m0 6c0 5 18 5 18 0",
+  logout:"M10 3H4v18h6m-1-9h12m-5-5 5 5-5 5",
+  menu:"M3 5h18M3 12h18M3 19h18",
+  calendar:"M3 5h18v16H3zM3 10h18M8 3v4m8-4v4",
+  pulse:"M2 12h5l3-10 5 20 2-10h5",
+  pin:"M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0M9 10l2 2 4-4",
+};
+
+function AdminIcon({ name, size = 20 }: { name: keyof typeof paths; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={paths[name]} />
+  </svg>;
+}
+
+function AdminBrand() {
+  return <div className="flex items-center gap-2 font-extrabold">
+    <span className="grid size-[29px] place-items-center rounded-[9px] bg-[#3182f6] text-white lg:size-[33px]">
+      <AdminIcon name="pin" size={22}/>
+    </span>
+    <span className="text-[18px] lg:text-[20px]">현장동선</span>
+    <span className="text-[13px] font-medium text-[#587298] lg:text-[#c7dafc]">관리자</span>
+  </div>;
+}
+
+function SummaryBar({ summary, expanded, toggle, failed, retry }: {
+  summary: Summary | null; expanded: boolean; toggle: () => void; failed: boolean; retry: () => void;
+}) {
+  const stats = [
+    ["오늘 접속", summary?.todayVisitors, "명", "pulse", "bg-[#e8f1ff] text-[#246df5]"],
+    ["오늘 가입", summary?.todaySignups, "명", "staff", "bg-[#e1f8f3] text-[#009e8b]"],
+    ["전체 계정", summary?.profiles, "개", "teams", "bg-[#f0ebff] text-[#7852ff]"],
+    ["전체 매물", summary?.propertiesActive, "건", "properties", "bg-[#fff3e4] text-[#dd7900]"],
+  ] as const;
+  return <section className="bg-[#f4f7fb] px-3 pt-1 pb-3.5 lg:mb-6 lg:p-0">
+    <div className="mx-1 flex min-h-[45px] items-center justify-between lg:mx-0 lg:mb-2">
+      <h1 className="text-[16px] font-bold lg:text-[23px]">오늘의 현황</h1>
+      <button type="button" aria-expanded={expanded} onClick={toggle} className="flex min-h-11 items-center gap-1 text-[13px] font-medium text-[#526987]">
+        전체 요약 <span className={expanded ? "-rotate-90" : "rotate-90"}><Chevron /></span>
+      </button>
+    </div>
+    <div className="grid min-h-[70px] grid-cols-3 items-center rounded-[14px] border border-[#dee6f3] bg-white py-2.5 lg:min-h-[100px] lg:grid-cols-4 lg:rounded-2xl">
+      {stats.map(([label, value, suffix, icon, color], i) => <div key={label}
+        className={["items-center gap-3.5 text-center lg:px-[clamp(10px,1.9vw,28px)] lg:text-left",
+          i ? "border-l border-[#e3ebf6]" : "", i === 3 ? "hidden lg:flex" : "lg:flex"].join(" ")}>
+        <span className={"hidden size-[45px] shrink-0 place-items-center rounded-[13px] xl:grid " + color}><AdminIcon name={icon} size={23}/></span>
+        <div className="min-w-0">
+          <p className="text-[12px] text-[#536b91] lg:text-[14px]">{label}</p>
+          <p className={"mt-0.5 text-[20px] leading-tight font-bold tabular-nums [overflow-wrap:anywhere] lg:text-[25px] " + (i===1 ? "max-lg:text-[#246df5]" : "")}>
+            {value?.toLocaleString("ko-KR") ?? "–"}<span className="ml-0.5 text-[12px] font-medium text-[#536b91] max-[350px]:hidden lg:text-sm">{suffix}</span>
+          </p>
+        </div>
+      </div>)}
+    </div>
+    {failed ? <button className="min-h-11 text-sm text-red-600" onClick={retry}>요약 조회 실패 · 다시 시도</button> : null}
+    {expanded && !failed ? <div className="mt-2 grid grid-cols-3 gap-2 rounded-xl border border-[#dee6f3] bg-white p-3 text-center text-sm lg:grid-cols-5">
+      {[["팀",summary?.workspaces],["탈퇴",summary?.deletedAccounts],["고객",summary?.customersActive],
+        ["매물",summary?.propertiesActive],["네비",summary?.schedulesActive]].map(([label, value]) =>
+        <p key={label}>{label}<strong className="block">{value?.toLocaleString("ko-KR") ?? "–"}</strong></p>)}
+    </div> : null}
+  </section>;
+}
+
+// 목록 전체가 서울 시간 변환기를 공유한다.
+const listDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+function AdminDate({ value }: { value: string }) {
+  const date = new Date(value);
+  const text = !value || Number.isNaN(date.getTime()) ? "-" : listDate.format(date).replaceAll("-", ".");
+  return <time dateTime={value} className="shrink-0 text-[12px] whitespace-nowrap text-[#7487a5] tabular-nums lg:text-[13px] lg:text-[#475f81]">
+    {text === "-" ? "-" : <><span className="hidden lg:inline">{text.slice(0,5)}</span>{text.slice(5)}</>}
+  </time>;
+}
+
+function maskedPhone(value: string) {
+  const digits = (value ?? "").replace(/\D/g, "");
+  return digits.length >= 9 ? digits.slice(0, digits.startsWith("02") ? 2 : 3) + "-••••-" + digits.slice(-4) : "–";
+}
+
 export default function AdminPage() {
+  // 계정이 바뀌면 상세, 검색 결과, 권한별 메뉴를 모두 새 상태로 시작한다.
+  const [generation, setGeneration] = useState(0);
+  const [expired, setExpired] = useState(false);
+  const reset = useCallback((timeout: boolean) => {
+    sessionStorage.removeItem(AUTH_STORAGE);
+    setExpired(timeout);
+    setGeneration(n => n + 1);
+  }, []);
+  return <AdminSession key={generation} expired={expired} reset={reset} />;
+}
+
+function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: boolean) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [session, setSession] = useState<Session | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(expired ? "세션이 만료되었거나 계정이 비활성화되었습니다." : "");
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<Tab>("accounts");
   const [summary, setSummary] = useState<Summary | null>(null);
 
-  const [accounts, setAccounts] = useState<AccountListItem[]>([]);
-  const [accountsHasMore, setAccountsHasMore] = useState(false);
-  const [searchQ, setSearchQ] = useState("");
-  const [properties, setProperties] = useState<PropertyListItem[]>([]);
-  const [propertiesHasMore, setPropertiesHasMore] = useState(false);
-  const [propertyQ, setPropertyQ] = useState("");
   const [detail, setDetail] = useState<AccountDetail | null>(null);
   const [entityKind, setEntityKind] = useState<EntityKind>("customers");
   const [entityScope, setEntityScope] = useState<EntityScope>("active");
@@ -401,85 +505,52 @@ export default function AdminPage() {
     Record<string, { startsDate: string; endsDate: string }>
   >({});
 
+  const [menuOpen, setMenuOpen] = useState(false);
   const isSuper = session?.role === "super";
 
-  const clearSession = useCallback(() => {
-    sessionStorage.removeItem(AUTH_STORAGE);
-    setSession(null);
-    setError("세션이 만료되었거나 계정이 비활성화되었습니다.");
-  }, []);
-
-  const loadSummary = useCallback(async (token: string) => {
-    const res = await fetch("/api/admin/summary", {
-      headers: authHeaders(token),
-    });
-    if (checkAdminUnauthorized(res)) {
-      clearSession();
-      return;
+  const clearSession = useCallback(() => reset(true), [reset]);
+  const loginForm = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [summaryError, setSummaryError] = useState(false);
+  const summaryRequest = useRef<AbortController | null>(null);
+  const accountList = useAdminList<AccountListItem>("accounts", clearSession);
+  const propertyList = useAdminList<PropertyListItem>("properties", clearSession);
+  const loadAccounts = accountList.load;
+  const loadProperties = propertyList.load;
+  const loadSummary = useCallback(async (token: string, compact = false) => {
+    summaryRequest.current?.abort();
+    const controller = new AbortController();
+    summaryRequest.current = controller;
+    const params = new URLSearchParams();
+    const seen = readErrorSeenAt();
+    if (compact) {
+      params.set("view", "overview");
+      if (seen) params.set("since", seen);
     }
-    const body = (await res.json()) as {
-      ok?: boolean;
-      message?: string;
-      summary?: Summary;
-      session?: Omit<Session, "token">;
-    };
-    if (!res.ok || !body.ok) {
-      throw new Error(body.message ?? "세션이 만료되었습니다.");
+    setSummaryError(false);
+    try {
+      const res = await fetch("/api/admin/summary" + (compact ? "?" + params : ""), {
+        headers: authHeaders(token), signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (res.status === 401) return clearSession();
+      const body = await res.json();
+      if (controller.signal.aborted) return;
+      if (!res.ok || !body.ok || !body.summary) throw new Error();
+      setSummary(body.summary);
+      if (compact && seen === readErrorSeenAt() && typeof body.errorCount === "number") {
+        setErrorBadge(body.errorCount);
+      }
+    } catch {
+      if (!controller.signal.aborted) setSummaryError(true);
     }
-    setSummary(body.summary ?? null);
   }, [clearSession]);
 
-  const loadAccounts = useCallback(
-    async (token: string, q = "", offset = 0) => {
-      const res = await fetch(
-        `/api/admin/accounts?q=${encodeURIComponent(q)}&limit=20&offset=${offset}`,
-        { headers: authHeaders(token) }
-      );
-      if (checkAdminUnauthorized(res)) {
-        clearSession();
-        return;
-      }
-      const body = (await res.json()) as {
-        ok?: boolean;
-        accounts?: AccountListItem[];
-        hasMore?: boolean;
-        message?: string;
-      };
-      if (!res.ok || !body.ok) throw new Error(body.message ?? "계정 조회 실패");
-      setAccounts((prev) =>
-        offset > 0 ? [...prev, ...(body.accounts ?? [])] : body.accounts ?? []
-      );
-      setAccountsHasMore(Boolean(body.hasMore));
-    },
-    [clearSession]
-  );
-
-  const loadProperties = useCallback(
-    async (token: string, q = "", offset = 0) => {
-      const res = await fetch(
-        `/api/admin/properties?q=${encodeURIComponent(q)}&limit=20&offset=${offset}`,
-        { headers: authHeaders(token) }
-      );
-      if (checkAdminUnauthorized(res)) {
-        clearSession();
-        return;
-      }
-      const body = (await res.json()) as {
-        ok?: boolean;
-        properties?: PropertyListItem[];
-        hasMore?: boolean;
-        message?: string;
-      };
-      if (!res.ok || !body.ok) throw new Error(body.message ?? "매물 조회 실패");
-      setProperties((prev) =>
-        offset > 0
-          ? [...prev, ...(body.properties ?? [])]
-          : body.properties ?? []
-      );
-      setPropertiesHasMore(Boolean(body.hasMore));
-    },
-    [clearSession]
-  );
+  const enter = useCallback((next: Session) => {
+    setSession(next);
+    void loadSummary(next.token, true);
+    void loadAccounts(next.token);
+  }, [loadAccounts, loadSummary]);
 
   const loadTeams = useCallback(async (token: string, q = "") => {
     const res = await fetch(`/api/admin/teams?q=${encodeURIComponent(q)}`, {
@@ -637,7 +708,7 @@ export default function AdminPage() {
         count?: number;
       };
       if (!res.ok || !body.ok) return;
-      setErrorBadge(Math.max(0, Number(body.count ?? 0)));
+      if (seen === readErrorSeenAt()) setErrorBadge(Math.max(0, Number(body.count ?? 0)));
     },
     [clearSession]
   );
@@ -708,28 +779,24 @@ export default function AdminPage() {
   );
 
   useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(AUTH_STORAGE);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as Session;
-      if (!saved?.token) return;
-      setSession(saved);
-      void (async () => {
-        try {
-          await loadSummary(saved.token);
-          await loadAccounts(saved.token);
-          if (saved.role === "super") {
-            await loadErrorBadge(saved.token);
-          }
-        } catch {
-          sessionStorage.removeItem(AUTH_STORAGE);
-          setSession(null);
-        }
-      })();
-    } catch {
-      /* ignore */
-    }
-  }, [loadAccounts, loadErrorBadge, loadSummary]);
+    // AuthGate의 숨긴 부팅 트리에서는 세션 요청을 시작하지 않는다.
+    const form = loginForm.current;
+    if (!form || getComputedStyle(form).visibility === "hidden") return;
+    let mounted = true;
+    queueMicrotask(() => {
+      if (!mounted) return;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(AUTH_STORAGE) ?? "null") as Session | null;
+        if (saved?.token) enter(saved);
+      } catch {
+        sessionStorage.removeItem(AUTH_STORAGE);
+      }
+    });
+    return () => {
+      mounted = false;
+      summaryRequest.current?.abort();
+    };
+  }, [enter]);
 
   useEffect(() => {
     if (!session || session.role !== "super") return;
@@ -760,12 +827,7 @@ export default function AdminPage() {
       }
       const next: Session = { ...body.session, token: body.token };
       sessionStorage.setItem(AUTH_STORAGE, JSON.stringify(next));
-      setSession(next);
-      await loadSummary(next.token);
-      await loadAccounts(next.token);
-      if (next.role === "super") {
-        await loadErrorBadge(next.token);
-      }
+      enter(next);
     } catch {
       setError("서버에 연결할 수 없습니다.");
     } finally {
@@ -797,6 +859,7 @@ export default function AdminPage() {
       const res = await fetch(`/api/admin/accounts/${id}`, {
         headers: authHeaders(session.token),
       });
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as {
         ok?: boolean;
         account?: AccountDetail;
@@ -876,6 +939,7 @@ export default function AdminPage() {
         `/api/admin/accounts/${userId}/entities/${rowId}?type=${kind}`,
         { headers: authHeaders(session.token) }
       );
+      if (res.status === 401) return clearSession();
       const body = (await res.json()) as {
         ok?: boolean;
         item?: EntityItemDetail;
@@ -896,13 +960,24 @@ export default function AdminPage() {
     if (tab === "errors" && next !== "errors") {
       markErrorsSeenOnLeave();
     }
+    if (next === tab) return;
+    accountList.cancel();
+    propertyList.cancel();
+    if (window.scrollY) window.scrollTo(0, 0);
     setTab(next);
     setError("");
+    if (next === "accounts") {
+      accountList.setInput(accountList.q);
+      await loadAccounts(session.token, accountList.q, accountList.offset);
+      return;
+    }
+    if (next === "properties") {
+      propertyList.setInput(propertyList.q);
+      await loadProperties(session.token, propertyList.q, propertyList.offset);
+      return;
+    }
     setBusy(true);
     try {
-      if (next === "accounts") await loadAccounts(session.token, searchQ);
-      if (next === "properties") await loadProperties(session.token, propertyQ);
-      if (next === "search") await loadAccounts(session.token, searchQ);
       if (next === "teams") await loadTeams(session.token, teamQ);
       if (next === "deleted") {
         await loadDeleted(session.token, delType, deletedQ);
@@ -930,7 +1005,7 @@ export default function AdminPage() {
 
   if (!session) {
     return (
-      <main className="py-6">
+      <main ref={loginForm} className="py-6">
         <PageHeader title="관리자" titleAlign="left" />
         <div className="mb-4 px-1">
           <p className="text-[13px] font-bold text-[#3182F6]">현장동선</p>
@@ -986,381 +1061,121 @@ export default function AdminPage() {
     );
   }
 
-  const tabs: {
-    id: Exclude<Tab, "staff" | "events" | "parser" | "errors" | "logs" | "data">;
-    label: string;
-  }[] = [
-    { id: "accounts", label: "가입자" },
-    { id: "properties", label: "매물" },
-    { id: "search", label: "회원" },
-    { id: "teams", label: "팀" },
-    { id: "deleted", label: "삭제" },
-  ];
+  const sections = isSuper ? menuSections : menuSections.slice(0, 1);
+  const active = tab;
+  const current = sections.find(section => section.tabs.some(([id]) => id === active));
+  const title = current?.tabs.find(([id]) => id === active)?.[1];
+  const badge = isSuper && errorBadge > 0 ? <span aria-label="새 오류" className="ml-auto rounded-full bg-[#e34a50] px-1.5 text-center text-[12px] leading-[18px] font-bold text-white">
+    {errorBadge > 99 ? "99+" : errorBadge}
+  </span> : null;
+  const nav = (mobile: boolean) => <>
+    {sections.map(section => (
+      <div key={section.name} className="space-y-1">
+        <p className={"mb-1.5 px-3 text-[12px] font-semibold " + (mobile ? "text-slate-500" : "text-[#9fb9da]")}>{section.name}</p>
+        {section.tabs.map(([id,label]) => <button type="button" key={id}
+          aria-current={active === id ? "page" : undefined}
+          className="flex min-h-11 w-full items-center gap-3 rounded-[11px] px-3.5 text-[15px] font-semibold aria-[current=page]:bg-[#246fec] aria-[current=page]:text-white"
+          onClick={() => {setMenuOpen(false); void switchTab(id);}}>
+          <AdminIcon name={id}/>{label}{id === "errors" ? badge : null}
+        </button>)}
+      </div>
+    ))}
+    <div className="mt-auto flex items-center justify-between border-t border-slate-400/40 px-2 pt-5 text-sm font-semibold">
+      <span title={session.displayName + " @" + session.username}>{session.title}</span>
+      <button className="flex min-h-11 min-w-11 items-center justify-center gap-2" aria-label="로그아웃" title="로그아웃" onClick={() => reset(false)}>
+        {mobile && "로그아웃"}<AdminIcon name="logout"/>
+      </button>
+    </div>
+  </>;
+  const grid = "lg:grid lg:grid-cols-[27%_25%_23%_1fr_16px] lg:items-center lg:gap-0";
+  const head = "hidden border-y border-[#e9eef6] bg-[#f7f9fc] px-6 py-2.5 text-[13px] font-semibold text-[#5e7495] ";
+  const row = "flex min-h-[65px] w-full items-center gap-2 border-t border-[#e9eef6] py-2 text-left text-[14px] [overflow-wrap:anywhere] hover:bg-slate-50 min-[351px]:min-h-[70px] lg:min-h-[65px] lg:px-6 lg:first:border-none ";
+  const more = <span className="shrink-0 text-[#91a5c3]"><Chevron /></span>;
+  const details = tab !== "accounts" && tab !== "properties";
 
   return (
-    <main>
-      <PageHeader
-        title="관리자"
-        titleAlign="left"
-        right={
-          <div className="flex max-w-[min(100vw-5.5rem,100%)] flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
-            {isSuper ? (
-              <>
-                <button
-                  type="button"
-                  className={[
-                    "text-[11px] font-bold whitespace-nowrap sm:text-[12px]",
-                    tab === "events" ? "text-[#3182F6]" : "text-gray-500",
-                  ].join(" ")}
-                  onClick={() => void switchTab("events")}
-                >
-                  이벤트
-                </button>
-                <button
-                  type="button"
-                  className={[
-                    "text-[11px] font-bold whitespace-nowrap sm:text-[12px]",
-                    tab === "data" ? "text-[#3182F6]" : "text-gray-500",
-                  ].join(" ")}
-                  onClick={() => void switchTab("data")}
-                >
-                  데이터 관리
-                </button>
-                <button
-                  type="button"
-                  className={[
-                    "inline-flex items-center gap-0.5 text-[11px] font-bold whitespace-nowrap sm:text-[12px]",
-                    tab === "parser" ? "text-[#3182F6]" : "text-gray-500",
-                  ].join(" ")}
-                  onClick={() => void switchTab("parser")}
-                >
-                  파서
-                </button>
-                <button
-                  type="button"
-                  className={[
-                    "inline-flex items-center gap-0.5 text-[11px] font-bold whitespace-nowrap sm:text-[12px]",
-                    tab === "errors" ? "text-[#3182F6]" : "text-gray-500",
-                  ].join(" ")}
-                  onClick={() => void switchTab("errors")}
-                >
-                  에러
-                  {errorBadge > 0 ? (
-                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-extrabold leading-none text-white">
-                      {errorBadge > 99 ? "99+" : errorBadge}
+    <main className="admin-workspace min-h-dvh bg-white text-[#132a49] lg:bg-[#f4f7fb] lg:pl-[218px]">
+      <aside className="fixed inset-y-0 left-0 hidden w-[218px] flex-col gap-6 overflow-y-auto bg-[#172c4b] px-4 pt-6 pb-4 text-[#d6e2f6] lg:flex">
+        <div className="mb-[22px] px-2 text-white"><AdminBrand /></div>
+        {nav(false)}
+      </aside>
+      <header className="flex min-h-[calc(57px+env(safe-area-inset-top))] items-center justify-between bg-white px-3.5 pt-[env(safe-area-inset-top)] lg:hidden">
+        <AdminBrand />
+        <button className="flex min-h-11 items-center gap-1.5 text-[13px] font-semibold" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
+          <AdminIcon name="menu" />메뉴{badge}
+        </button>
+      </header>
+      <Modal open={menuOpen} onClose={() => setMenuOpen(false)} title="관리자 메뉴" dense>
+        <p className="mb-3 text-[13px]">{session.displayName} · @{session.username}</p>
+        <nav aria-label="관리자 전체 메뉴" className="flex flex-col gap-3">{nav(true)}</nav>
+      </Modal>
+      <header className="hidden h-[65px] items-center justify-between border-b border-[#e1e8f2] bg-white px-[38px] text-sm text-[#657895] lg:flex">
+        <p className="flex items-center gap-3">{current?.name}<Chevron /><strong className="text-[#132a49]">{title}</strong></p>
+        <p className="flex items-center gap-1.5 text-[13px]"><AdminIcon name="calendar" size={16}/>
+          {new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",dateStyle:"full"}).format(new Date())}
+        </p>
+      </header>
+      <div className="pb-[env(safe-area-inset-bottom)] lg:px-[38px] lg:pt-[25px] lg:pb-6">
+        <SummaryBar summary={summary} failed={summaryError} expanded={expanded}
+          retry={() => void loadSummary(session.token, !expanded)}
+          toggle={() => {
+            if (!expanded && summary?.workspaces == null) void loadSummary(session.token);
+            setExpanded(!expanded);
+          }}/>
+        <nav className="sticky top-0 z-20 flex border-y border-[#e1e8f2] bg-white px-2.5 pt-[env(safe-area-inset-top)] [@media(max-height:560px)]:static lg:hidden" aria-label="관리">
+          {menuSections[0].tabs.map(([id,label]) => <button key={id} type="button"
+            aria-current={active === id ? "page" : undefined} onClick={() => void switchTab(id)}
+            className="h-[46px] flex-1 border-b-[3px] border-transparent pt-1 text-[15px] font-medium text-[#617594] aria-[current=page]:border-[#2978ff] aria-[current=page]:font-bold aria-[current=page]:text-[#1063eb]">
+            {label}
+          </button>)}
+        </nav>
+        {error ? <p role="alert" className="p-2 text-sm font-semibold text-red-500">{error}</p> : null}
+        {tab === "accounts" ? (
+          <AdminListControls list={accountList} token={session.token} title="최근 가입 계정" label="계정" placeholder="이름, 아이디, 상호, 전화번호">
+            <div className={head + grid}><span>이름</span><span>아이디</span><span>전화번호</span><span>가입 일시</span></div>
+            <div className="px-3.5 lg:px-0">
+              {accountList.rows.map((a,i) => (
+                <button type="button" className={row + grid} key={a.id} onClick={() => void openAccount(a.id)}>
+                  <span className="flex min-w-0 flex-1 items-center gap-2.5 lg:pr-3">
+                    <span aria-hidden="true" className={"hidden size-[34px] shrink-0 place-items-center rounded-full font-bold min-[351px]:grid " +
+                      ["bg-[#def6ef] text-[#008c79]","bg-[#f0ebff] text-[#724dd6]","bg-[#e9f1ff] text-[#2268dc]"][i%3]}>
+                      {Array.from(a.name || a.username || "-")[0]}
                     </span>
-                  ) : null}
-                </button>
-                <button
-                  type="button"
-                  className={[
-                    "text-[11px] font-bold whitespace-nowrap sm:text-[12px]",
-                    tab === "logs" ? "text-[#3182F6]" : "text-gray-500",
-                  ].join(" ")}
-                  onClick={() => void switchTab("logs")}
-                >
-                  로그
-                </button>
-                <button
-                  type="button"
-                  className={[
-                    "text-[11px] font-bold whitespace-nowrap sm:text-[12px]",
-                    tab === "staff" ? "text-[#3182F6]" : "text-gray-500",
-                  ].join(" ")}
-                  onClick={() => void switchTab("staff")}
-                >
-                  직원
-                </button>
-              </>
-            ) : null}
-            <button
-              type="button"
-              className="text-[11px] font-bold whitespace-nowrap text-gray-500 sm:text-[12px]"
-              onClick={() => {
-                sessionStorage.removeItem(AUTH_STORAGE);
-                setSession(null);
-              }}
-            >
-              로그아웃
-            </button>
-          </div>
-        }
-      />
-
-      <div className="space-y-3 pb-10">
-        <Card className="!p-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-[12px] font-bold text-gray-900">
-              {session.title === session.displayName
-                ? session.title
-                : `${session.title} · ${session.displayName}`}
-            </p>
-            <p className="text-[10px] text-gray-400">@{session.username}</p>
-          </div>
-
-          {summary ? (
-            <div className="mt-2 space-y-1.5">
-              <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-[#D9E6F8] bg-[#F7FAFF]">
-                <div className="border-r border-[#D9E6F8] px-2.5 py-2 text-center">
-                  <p className="text-[12px] text-[#6B8AB8]">오늘 접속</p>
-                  <p className="mt-0.5 text-[18px] font-extrabold tabular-nums text-gray-900">
-                    {summary.todayVisitors ?? 0}
-                  </p>
-                </div>
-                <div className="px-2.5 py-2 text-center">
-                  <p className="text-[12px] text-[#6B8AB8]">오늘 가입</p>
-                  <p className="mt-0.5 text-[18px] font-extrabold tabular-nums text-[#3182F6]">
-                    {summary.todaySignups ?? 0}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 rounded-lg bg-[#F7F8FA] px-1.5 py-1.5">
-                <div className="text-center">
-                  <p className="text-[11px] text-gray-400">계정</p>
-                  <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-gray-600">
-                    {summary.profiles}
-                  </p>
-                </div>
-                <div className="text-center">
-                  <p className="text-[11px] text-gray-400">팀</p>
-                  <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-gray-600">
-                    {summary.workspaces ?? 0}
-                  </p>
-                </div>
-                <div className="text-center">
-                  <p className="text-[11px] text-gray-400">탈퇴</p>
-                  <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-gray-600">
-                    {summary.deletedAccounts}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 rounded-lg bg-[#F7F8FA] px-1.5 py-1.5">
-                <div className="text-center">
-                  <p className="text-[11px] text-gray-400">고객</p>
-                  <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-gray-600">
-                    {summary.customersActive}
-                  </p>
-                </div>
-                <div className="text-center">
-                  <p className="text-[11px] text-gray-400">매물</p>
-                  <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-gray-600">
-                    {summary.propertiesActive}
-                  </p>
-                </div>
-                <div className="text-center">
-                  <p className="text-[11px] text-gray-400">네비</p>
-                  <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-gray-600">
-                    {summary.schedulesActive}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </Card>
-
-        <div className="grid grid-cols-5 gap-1 rounded-xl bg-gray-100 p-1">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => void switchTab(t.id)}
-              className={[
-                "rounded-lg py-1.5 text-[12px] font-bold transition-colors",
-                tab === t.id
-                  ? "bg-white text-gray-900 shadow-sm"
-                  : "text-gray-500",
-              ].join(" ")}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {error ? (
-          <p className="text-[12px] font-semibold text-red-500">{error}</p>
-        ) : null}
-
-        {tab === "accounts" || tab === "search" ? (
-          <Card className="space-y-2.5 !p-3">
-            <div>
-              <p className="text-[14px] font-bold">
-                {tab === "search" ? "회원" : "가입자"}
-              </p>
-              <p className="mt-0.5 text-[11px] text-gray-500">
-                {tab === "search"
-                  ? "아이디·이름·상호·전화 검색"
-                  : "최근 20건 · 더 보기로 추가 · 아이디·이름·상호·전화 검색"}
-              </p>
-            </div>
-            <div className="flex gap-1.5">
-              <input
-                value={searchQ}
-                onChange={(e) => setSearchQ(e.target.value)}
-                placeholder="아이디·이름·상호·전화"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    void loadAccounts(session.token, searchQ).catch((err) =>
-                      setError(
-                        err instanceof Error ? err.message : "검색 실패"
-                      )
-                    );
-                  }
-                }}
-              />
-              <Button
-                className="!min-h-[36px] !px-2.5 !text-[12px]"
-                disabled={busy}
-                onClick={() =>
-                  void loadAccounts(session.token, searchQ).catch((e) =>
-                    setError(e instanceof Error ? e.message : "검색 실패")
-                  )
-                }
-              >
-                검색
-              </Button>
-            </div>
-            <div className="space-y-0.5 text-[12px]">
-              {accounts.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => void openAccount(a.id)}
-                  className="flex w-full items-baseline justify-between gap-2 border-b border-gray-50 py-2 text-left active:bg-gray-50"
-                >
-                  <span className="min-w-0 truncate font-semibold text-gray-900">
-                    {a.name || "-"} · {a.username}
-                    {a.phone ? ` · ${a.phone}` : ""}
+                    <span className="min-w-0">
+                      <strong className="block text-[15px]">{a.name || "-"}</strong>
+                      <span className="block text-[12px] text-[#7487a5] lg:hidden">@{a.username}</span>
+                    </span>
                   </span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-gray-500">
-                    {formatSeoulDateTime(a.createdAt)}
-                  </span>
+                  <span className="hidden pr-3 text-[13px] text-[#506b91] lg:block">@{a.username}</span>
+                  <span className="hidden lg:block">{maskedPhone(a.phone)}</span>
+                  <AdminDate value={a.createdAt}/>{more}
                 </button>
               ))}
-              {accounts.length === 0 ? (
-                <p className="py-3 text-center text-gray-400">
-                  {searchQ.trim()
-                    ? "검색 결과가 없습니다."
-                    : "계정이 없습니다."}
-                </p>
-              ) : null}
-              {accountsHasMore ? (
-                <Button
-                  variant="secondary"
-                  fullWidth
-                  className="!min-h-[36px] !text-[12px]"
-                  disabled={busy}
-                  onClick={() =>
-                    void loadAccounts(
-                      session.token,
-                      searchQ,
-                      accounts.length
-                    ).catch((e) =>
-                      setError(e instanceof Error ? e.message : "불러오기 실패")
-                    )
-                  }
-                >
-                  더 보기 (20건씩)
-                </Button>
-              ) : accounts.length > 0 ? (
-                <p className="pt-1 text-center text-[10px] text-gray-400">
-                  {searchQ.trim() ? "검색 결과 끝" : "더 이상 없음"}
-                </p>
-              ) : null}
             </div>
-          </Card>
+          </AdminListControls>
         ) : null}
-
         {tab === "properties" ? (
-          <Card className="space-y-2.5 !p-3">
-            <div>
-              <p className="text-[14px] font-bold">매물</p>
-              <p className="mt-0.5 text-[11px] text-gray-500">
-                신규 등록순 · 20건씩 · 유형·거래·금액·주소·등록자 검색
-              </p>
-            </div>
-            <div className="flex gap-1.5">
-              <input
-                value={propertyQ}
-                onChange={(e) => setPropertyQ(e.target.value)}
-                placeholder="원룸·전세·주소·등록자"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 text-[13px]"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    void loadProperties(session.token, propertyQ).catch((err) =>
-                      setError(
-                        err instanceof Error ? err.message : "검색 실패"
-                      )
-                    );
-                  }
-                }}
-              />
-              <Button
-                className="!min-h-[36px] !px-2.5 !text-[12px]"
-                disabled={busy}
-                onClick={() =>
-                  void loadProperties(session.token, propertyQ).catch((e) =>
-                    setError(e instanceof Error ? e.message : "검색 실패")
-                  )
-                }
-              >
-                검색
-              </Button>
-            </div>
-            <div className="space-y-0.5 text-[12px]">
-              {properties.map((p) => (
-                <button
-                  key={`${p.userId}:${p.id}`}
-                  type="button"
-                  onClick={() =>
-                    void openEntityItem(p.userId, "properties", p.id)
-                  }
-                  className="flex w-full items-baseline justify-between gap-2 border-b border-gray-50 py-2 text-left active:bg-gray-50"
-                >
-                  <span className="min-w-0 truncate font-semibold text-gray-900">
-                    {p.roomType} · {p.dealType} · {p.money}
+          <AdminListControls list={propertyList} token={session.token} title="등록 매물" label="매물" placeholder="주소, 유형, 금액, 등록자">
+            <div className={head + grid}><span>주소</span><span>유형 · 거래 · 금액</span><span>등록자</span><span>등록 일시</span></div>
+            <div className="px-3.5 lg:px-0">
+              {propertyList.rows.map(p => (
+                <button type="button" key={p.userId + ":" + p.id} data-property-id={p.id} className={row + grid}
+                  onClick={() => void openEntityItem(p.userId, "properties", p.id)}>
+                  <span className="min-w-0 flex-1 space-y-1 lg:contents lg:space-y-0">
+                    <strong className="block text-[15px] lg:pr-3">{p.address || "주소 미입력"}</strong>
+                    <span className="block text-[13px] lg:pr-3">{p.roomType} · {p.dealType} · {p.money}</span>
+                    <span className="block text-[12px] text-[#587298] lg:pr-3 lg:text-[13px]">
+                      {[p.createdByName, p.username && "@" + p.username, p.shopName].filter(Boolean).join(" · ") || "등록자 미확인"}
+                    </span>
+                    <span className="block"><AdminDate value={p.createdAt}/></span>
                   </span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-gray-500">
-                    {formatSeoulDateTime(p.createdAt)}
-                  </span>
+                  {more}
                 </button>
               ))}
-              {properties.length === 0 ? (
-                <p className="py-3 text-center text-gray-400">
-                  {propertyQ.trim()
-                    ? "검색 결과가 없습니다."
-                    : "등록된 매물이 없습니다."}
-                </p>
-              ) : null}
-              {propertiesHasMore ? (
-                <Button
-                  variant="secondary"
-                  fullWidth
-                  className="!min-h-[36px] !text-[12px]"
-                  disabled={busy}
-                  onClick={() =>
-                    void loadProperties(
-                      session.token,
-                      propertyQ,
-                      properties.length
-                    ).catch((e) =>
-                      setError(e instanceof Error ? e.message : "불러오기 실패")
-                    )
-                  }
-                >
-                  더 보기 (20건씩)
-                </Button>
-              ) : properties.length > 0 ? (
-                <p className="pt-1 text-center text-[10px] text-gray-400">
-                  {propertyQ.trim() ? "검색 결과 끝" : "더 이상 없음"}
-                </p>
-              ) : null}
             </div>
-          </Card>
+          </AdminListControls>
         ) : null}
-
+        <div className={details ? "mx-auto max-w-[430px] space-y-3 px-4 pt-3 pb-10 lg:pt-0" : "hidden"}>
         {tab === "teams" ? (
           <Card className="space-y-2.5 !p-3">
             <div>
@@ -2809,6 +2624,7 @@ export default function AdminPage() {
             </div>
           </Card>
         ) : null}
+        </div>
       </div>
 
       <Modal

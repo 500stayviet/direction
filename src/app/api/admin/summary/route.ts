@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { validAdminSince } from "@/lib/adminPagination";
 import { requireAdminSession } from "@/lib/adminAuth";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
@@ -25,74 +26,46 @@ async function __GET_handler(request: Request) {
   try {
     const sinceIso = startOfTodayKstIso();
 
-    const [
-      { count: profileCount },
-      { count: workspaceCount },
-      { count: customersActive },
-      { count: customersDeleted },
-      { count: propertiesActive },
-      { count: propertiesDeleted },
-      { count: schedulesActive },
-      { count: schedulesDeleted },
-      { count: deletedAccountCount },
-      { count: todaySignups },
-      { count: todayVisitors },
-    ] = await Promise.all([
-      auth.admin.from("profiles").select("*", { count: "exact", head: true }),
-      auth.admin.from("workspaces").select("*", { count: "exact", head: true }),
-      auth.admin
-        .from("customers")
-        .select("*", { count: "exact", head: true })
-        .is("deleted_at", null),
-      auth.admin
-        .from("customers")
-        .select("*", { count: "exact", head: true })
-        .not("deleted_at", "is", null),
-      auth.admin
-        .from("listed_properties")
-        .select("*", { count: "exact", head: true })
-        .is("deleted_at", null),
-      auth.admin
-        .from("listed_properties")
-        .select("*", { count: "exact", head: true })
-        .not("deleted_at", "is", null),
-      auth.admin
-        .from("schedules")
-        .select("*", { count: "exact", head: true })
-        .is("deleted_at", null),
-      auth.admin
-        .from("schedules")
-        .select("*", { count: "exact", head: true })
-        .not("deleted_at", "is", null),
-      auth.admin
-        .from("deleted_accounts")
-        .select("*", { count: "exact", head: true }),
-      auth.admin
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .gte("created_at", sinceIso),
-      auth.admin
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .gte("last_seen_at", sinceIso),
+    const params = new URL(request.url).searchParams;
+    const compact = params.get("view") === "overview";
+    const since = validAdminSince(params.get("since"));
+    const count = (table: string) =>
+      auth.admin.from(table).select("*", { count: "exact", head: true });
+    const active = (table: string) => count(table).is("deleted_at", null);
+    const deleted = (table: string) => count(table).not("deleted_at", "is", null);
+    const extra = compact ? {} : {
+      workspaces: count("workspaces"),
+      customersActive: active("customers"),
+      customersDeleted: deleted("customers"),
+      propertiesDeleted: deleted("listed_properties"),
+      schedulesActive: active("schedules"),
+      schedulesDeleted: deleted("schedules"),
+      deletedAccounts: count("deleted_accounts"),
+    };
+    const queries = {
+      profiles: count("profiles"),
+      propertiesActive: active("listed_properties"),
+      todaySignups: count("profiles").gte("created_at", sinceIso),
+      todayVisitors: count("profiles").gte("last_seen_at", sinceIso),
+      ...extra,
+    };
+    const badge = async () => {
+      if (!compact || auth.session.role !== "super") return undefined;
+      let query = count("app_error_logs").gte("status", 500).lt("status", 600);
+      if (since) query = query.gt("created_at", since);
+      const result = await query;
+      return result.error ? undefined : result.count ?? 0;
+    };
+    const [entries, errorCount] = await Promise.all([
+      Promise.all(Object.entries(queries).map(async ([key, query]) => {
+        const result = await query;
+        if (result.error || result.count == null) throw new Error("요약을 확인할 수 없습니다.");
+        return [key, result.count] as const;
+      })),
+      badge(),
     ]);
-
     return NextResponse.json({
-      ok: true,
-      session: auth.session,
-      summary: {
-        profiles: profileCount ?? 0,
-        workspaces: workspaceCount ?? 0,
-        customersActive: customersActive ?? 0,
-        customersDeleted: customersDeleted ?? 0,
-        propertiesActive: propertiesActive ?? 0,
-        propertiesDeleted: propertiesDeleted ?? 0,
-        schedulesActive: schedulesActive ?? 0,
-        schedulesDeleted: schedulesDeleted ?? 0,
-        deletedAccounts: deletedAccountCount ?? 0,
-        todayVisitors: todayVisitors ?? 0,
-        todaySignups: todaySignups ?? 0,
-      },
+      ok: true, session: auth.session, summary: Object.fromEntries(entries), errorCount,
     });
   } catch (e) {
     return NextResponse.json(

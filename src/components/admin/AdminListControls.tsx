@@ -1,0 +1,127 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ADMIN_PAGE_SIZE, adminListUrl, adminPages } from "@/lib/adminPagination";
+
+type Query = { q: string; offset: number };
+type Result<T> = Query & { rows: T[]; total: number; loading: boolean; failure: string };
+
+export function useAdminList<T>(
+  path: "accounts" | "properties",
+  clearSession: () => void
+) {
+  const [input, setInput] = useState("");
+  const [result, setResult] = useState<Result<T>>({
+    q: "", offset: 0, rows: [], total: 0, loading: true, failure: "",
+  });
+  const current = useRef<AbortController | null>(null);
+  const cancel = useCallback(() => {
+    current.current?.abort();
+    current.current = null;
+  }, []);
+  useEffect(() => cancel, [cancel]);
+  const load = useCallback(async (token: string, query = "", offset = 0) => {
+    cancel();
+    const request = new AbortController();
+    current.current = request;
+    const q = query.trim();
+    // 같은 세션의 같은 페이지로 돌아올 때만 직전 행을 유지해 목록 높이가 접히지 않게 한다.
+    setResult(prev => prev.q === q && prev.offset === offset && prev.rows.length
+      ? { ...prev, loading: true }
+      : { q, offset, rows: [], total: 0, loading: true, failure: "" });
+    try {
+      const res = await fetch(adminListUrl(path, q, offset), {
+        headers: { Authorization: "Bearer " + token }, signal: request.signal,
+      });
+      if (request.signal.aborted) return;
+      if (res.status === 401) return clearSession();
+      const body = await res.json();
+      if (request.signal.aborted) return;
+      if (!res.ok || !body.ok || !Array.isArray(body[path]) ||
+          !Number.isSafeInteger(body.total) || body.total < 0) throw new Error();
+      setResult({ q, offset, rows: body[path], total: body.total, loading: false, failure: "" });
+    } catch {
+      if (!request.signal.aborted) {
+        setResult({ q, offset, rows: [], total: 0, loading: false, failure: "목록을 불러오지 못했어요." });
+      }
+    }
+  }, [cancel, clearSession, path]);
+  return { ...result, input, setInput, load, cancel };
+}
+
+export function Chevron({ back = false }: { back?: boolean }) {
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+    className={back ? "rotate-180" : ""} stroke="currentColor" strokeWidth="1.7">
+    <path d="m9 5 7 7-7 7" />
+  </svg>;
+}
+
+export function AdminListControls<T>({ list, token, title, label, placeholder, children }: {
+  list: ReturnType<typeof useAdminList<T>>;
+  token: string;
+  title: string;
+  label: string;
+  placeholder: string;
+  children: ReactNode;
+}) {
+  const { input, setInput, q, offset, total, rows, loading, failure, load } = list;
+  const { page, count, pages } = adminPages(total, offset);
+  const panel = useRef<HTMLElement>(null);
+  const submit = (query: string, start = 0) => {
+    if (panel.current && panel.current.getBoundingClientRect().top < 0) {
+      panel.current.scrollIntoView({ block: "start" });
+    }
+    void load(token, query, start);
+  };
+  const go = (next: number) => {
+    if (next === page || next < 1 || next > count) return;
+    setInput(q);
+    submit(q, (next - 1) * ADMIN_PAGE_SIZE);
+  };
+  const number = total.toLocaleString("ko-KR");
+  const arrow = "flex size-10 items-center justify-center text-[#657895] disabled:opacity-35";
+  return (
+    <section ref={panel} aria-busy={loading} aria-label={label + " 목록"}
+      className="scroll-mt-12 bg-white lg:scroll-mt-0 lg:rounded-2xl lg:border lg:border-[#dee6f3]">
+      <div className="sticky top-[calc(48px+env(safe-area-inset-top))] z-10 flex flex-col gap-3.5 bg-white px-3.5 pt-3.5 pb-3 [@media(max-height:560px)]:static lg:top-0 lg:flex-row-reverse lg:items-center lg:justify-between lg:rounded-t-2xl lg:px-6 lg:py-5">
+        <form className="flex min-w-0 gap-2 lg:w-[460px]" role="search"
+          onSubmit={event => { event.preventDefault(); submit(input); }}>
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-[10px] border border-[#d4dff0] px-2.5 focus-within:border-[#246df5]">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="shrink-0" fill="none" stroke="#6981a4" strokeWidth="1.8"><circle cx="10" cy="10" r="8"/><path d="m16 16 6 6"/></svg>
+            <input type="text" aria-label={label + " 검색"} enterKeyHint="search"
+              className="min-w-0 flex-1 outline-none placeholder:text-[13px] placeholder:text-[#7487a5] max-[350px]:placeholder:text-[12px]"
+              placeholder={placeholder} value={input} onChange={event => setInput(event.target.value)} />
+            {input || q ? <button type="button" className="h-11 w-8 shrink-0 text-xl text-slate-500"
+              aria-label="검색 초기화" onClick={() => { setInput(""); if (q || offset) submit(""); }}>×</button> : null}
+          </div>
+          <button className="h-11 shrink-0 rounded-[10px] bg-[#246df5] px-3.5 text-sm font-bold text-white lg:px-[23px]" type="submit">검색</button>
+        </form>
+        <div className="flex min-w-0 items-center justify-between gap-2.5">
+          <h2 className="text-[16px] font-bold lg:text-[20px]">{q ? label + " 검색 결과" : title}</h2>
+          {loading && rows.length > 0 ? <span className="text-[13px] text-slate-500" role="status">갱신 중…</span> : null}
+          {!loading && !failure ? <span aria-live="polite" className="shrink-0 text-[13px] text-[#2464ca] lg:rounded-lg lg:bg-[#edf4ff] lg:px-2 lg:py-1 lg:font-bold">전체 {number}건</span> : null}
+        </div>
+      </div>
+      {loading && !rows.length ? <p role="status" className="p-6 text-center text-sm">불러오는 중…</p>
+        : failure ? <div className="p-6 text-center text-sm" role="alert">
+          {failure} <button type="button" className="min-h-11 px-2 font-bold text-blue-600"
+            onClick={() => submit(q, offset)}>다시 시도</button>
+        </div> : <>
+          {rows.length ? <div inert={loading}>{children}</div> : <p className="p-6 text-center text-sm">
+            {total ? "이 페이지에 항목이 없습니다." : q ? "검색 결과가 없습니다." : "등록된 항목이 없습니다."}
+          </p>}
+          {total > 0 ? <footer inert={loading} className="flex min-h-[68px] items-center justify-center gap-1 border-t border-[#e4ebf5] px-1 lg:min-h-[62px] lg:justify-between lg:px-6">
+            <span className="hidden text-[13px] text-[#7487a5] lg:block">{rows.length ? (offset + 1).toLocaleString("ko-KR") + "–" + (offset + rows.length).toLocaleString("ko-KR") + " / " : ""}{number}건</span>
+            <nav className="flex flex-wrap items-center justify-center gap-1 text-[13px]" aria-label="페이지 이동">
+              <button type="button" disabled={page <= 1} aria-label="이전 페이지" className={arrow} onClick={() => go(page - 1)}><Chevron back /></button>
+              {pages.map(n => <button key={n} type="button" aria-label={n + "페이지"}
+                aria-current={page === n ? "page" : undefined}
+                className="h-11 min-w-10 rounded-[10px] px-1 text-[#566984] aria-[current=page]:bg-[#e9f2ff] aria-[current=page]:font-bold aria-[current=page]:text-[#246df5] lg:h-10"
+                onClick={() => go(n)}>{n}</button>)}
+              <button type="button" disabled={page >= count} aria-label="다음 페이지" className={arrow} onClick={() => go(page + 1)}><Chevron /></button>
+            </nav>
+          </footer> : null}
+        </>}
+    </section>
+  );
+}

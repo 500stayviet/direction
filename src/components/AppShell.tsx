@@ -69,7 +69,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh bg-[#F9FAFB] text-gray-900">
-      <div className="relative mx-auto min-h-dvh w-full max-w-[430px] bg-[#F9FAFB] shadow-[0_0_0_1px_rgba(0,0,0,0.04)]">
+      <div className={isAdmin
+        ? "relative mx-auto min-h-dvh w-full max-w-[430px] lg:has-[.admin-workspace]:max-w-none"
+        : "relative mx-auto min-h-dvh w-full max-w-[430px] bg-[#F9FAFB] shadow-[0_0_0_1px_rgba(0,0,0,0.04)]"}>
         {/* AuthGate 의 세션 키 재마운트 밖 — 로그아웃·계정 전환에도 배지 생명주기가 끊기지 않는다 */}
         <NativeNotificationBadgeSync />
         <AuthGate>
@@ -85,6 +87,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div
                 className={[
                   "min-h-dvh px-4",
+                  isAdmin ? "has-[.admin-workspace]:p-0" : "",
                   listHeaderPage ? "pt-0" : "pt-[max(0.5rem,env(safe-area-inset-top))]",
                   isAdmin
                     ? "pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
