@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { auditLogsToCsv, fetchAdminAuditLogs } from "./adminAuditLogsQuery";
-import { adminDateRange, adminExactCount, adminSampleStatus, adminTextFilter, countSampleProperties,
+import { adminExactPage, adminArchiveDates, adminArchivePage, adminArchiveSource, adminDateRange, adminExactCount, adminSampleStatus, adminTextFilter, countSampleProperties,
   adminBatches, adminFilteredPage, adminRange, isListedTeam, adminListUrl, adminPages, validAdminSince } from "./adminPagination";
 
 test("0건과 단일 페이지에는 가짜 다음 페이지가 없다", () => {
@@ -122,4 +122,53 @@ test("감사 목록과 CSV는 DB 응답 상한 뒤까지 같은 순서로 읽는
   assert.equal(csv.split("\r\n").length, 2406);
   assert.ok(csv.includes('"홍, ""이름"""'));
   assert.ok(csv.includes("대상2404,"));
+});
+
+test("삭제 자료와 영구 기록은 동시각에 원본 순서를 유지하고 합친 뒤 페이징한다", () => {
+  const row = (id: number, time: string) => ({ id, deleted_at: "2026-12-19T15:00:00" + time + "+00:00" });
+  const soft = { rows: [row(1, ".000001"), row(2, ""), row(3, "")], total: 3 };
+  const logs = { rows: [row(4, ".000002"), row(5, ".0")], total: 2 };
+  const pages = [0, 2, 4].map(offset => adminArchivePage(soft, logs, offset, 2));
+  assert.deepEqual(pages.map(p => p.total), [5, 5, 5]);
+  assert.deepEqual(pages.flatMap(p => p.rows.map(r => r.id)), [4, 1, 2, 3, 5]);
+});
+
+test("보관함 검색은 서버 상한 뒤까지 세고 공란이면 필요한 앞부분만 읽는다", async () => {
+  const records = Array.from({ length: 1251 }, (_, i) => i + 1);
+  let calls = 0;
+  const read = async (start: number, end: number, first: boolean) => {
+    calls++;
+    return { data: records.slice(start, Math.min(start + 100, end + 1)), count: first ? records.length : null, error: null };
+  };
+  const recent = await adminArchiveSource(read, 20);
+  assert.equal(calls, 1);
+  assert.equal(recent.total, records.length);
+  assert.equal(recent.rows.length, 20);
+  const result = await adminArchiveSource(read, 2, n => n === 51 || n === 201 || n > 1000);
+  assert.deepEqual(result, { rows: [51, 201], total: 253 });
+  assert.deepEqual(await adminArchiveSource(read, 20, n => n === 1001), { rows: [1001], total: 1 });
+  await assert.rejects(adminArchiveSource(async () => ({ data: [], count: 5, error: null }), 20));
+});
+
+test("보관함 기간은 전체·한쪽 경계와 KST 종료일을 포함하고 역순과 잘못된 날짜는 거절한다", () => {
+  const dates = (q: string) => adminArchiveDates(new URL("http://localhost/?" + q));
+  assert.deepEqual(dates(""), {});
+  assert.equal(dates("from=2026-12-19")?.startIso, "2026-12-18T15:00:00.000Z");
+  assert.equal(dates("to=2026-12-19")?.untilIso, "2026-12-19T15:00:00.000Z");
+  assert.equal(dates("from=2026-02-29"), null);
+  assert.equal(dates("from=2026-12-20&to=2026-12-19"), null);
+});
+
+test("탈퇴·직원 목록에서 사라진 페이지는 정확한 건수를 반환하고 다른 오류는 보존한다", async () => {
+  const calls: number[][] = [];
+  const result = await adminExactPage(async (start, end) => {
+    calls.push([start, end]);
+    return start ? { data: null, count: null, error: { message: "range" }, status: 416 }
+      : { data: ["첫 행"], count: 19, error: null, status: 200 };
+  }, 20, 20);
+  assert.deepEqual(calls, [[20, 39], [0, 0]]);
+  assert.equal(result.count, 19);
+  assert.deepEqual(result.data, []);
+  const error = { data: null, count: null, error: { message: "DB" }, status: 500 };
+  assert.equal(await adminExactPage(async () => error, 20, 20), error);
 });

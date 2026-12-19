@@ -1,3 +1,4 @@
+import { adminExactPage, adminRange, adminTextFilter } from "@/lib/adminPagination";
 import { NextResponse } from "next/server";
 import {
   hashAdminPassword,
@@ -23,18 +24,25 @@ async function __GET_handler(request: Request) {
     );
   }
 
-  const { data, error } = await auth.admin
-    .from("admin_users")
-    .select("id, username, display_name, title, role, active, created_at")
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (error) {
+  const url = new URL(request.url);
+  const { offset, limit } = adminRange(url, 100, 100);
+  const filter = adminTextFilter(["username", "display_name", "title"], url.searchParams.get("q") ?? "");
+  const { data, count, error } = await adminExactPage((start, end) => {
+    let query = auth.admin
+      .from("admin_users")
+      .select("id, username, display_name, title, role, active, created_at", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (filter) query = query.or(filter);
+    return query.range(start, end);
+  }, offset, limit);
+  if (error || count == null) {
     return NextResponse.json(
-      { ok: false, message: error.message },
+      { ok: false, message: error?.message ?? "직원 수 조회 실패" },
       { status: 500 }
     );
   }
-  return NextResponse.json({ ok: true, staff: data ?? [] });
+  return NextResponse.json({ ok: true, staff: data ?? [], total: count, limit, offset });
 }
 
 async function __POST_handler(request: Request) {

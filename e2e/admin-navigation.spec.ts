@@ -40,7 +40,7 @@ test("관리자 로그인·복귀는 각각 요약과 계정만 한 번, 배지�
   await expect(page.getByText("테스트회원")).toHaveCount(0);
 });
 
-test.describe("슈퍼관리자 운영·파서", () => {
+test.describe("슈퍼관리자 운영·설정·보관함", () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       sessionStorage.setItem("realty_admin_session_v2", JSON.stringify({
@@ -143,5 +143,64 @@ test.describe("슈퍼관리자 운영·파서", () => {
     for (const field of ["q", "from", "to"]) {
       expect(csv.searchParams.get(field)).toBe(calls[3].searchParams.get(field));
     }
+  });
+
+  test("보관함은 선택 목록만 읽고 영구 기록은 복원을 제공하지 않는다", async ({ page }) => {
+    const calls: string[] = [];
+    await page.route("**/api/admin/deleted*", route => {
+      const url = new URL(route.request().url());
+      calls.push(url.pathname.split("/").pop()!);
+      const offset = Number(url.searchParams.get("offset"));
+      if (url.pathname.endsWith("accounts")) return route.fulfill({ json: {
+        ok: true, offset, total: 1, accounts: [{ username: "탈퇴아이디" }],
+      } });
+      return route.fulfill({ json: { ok: true, offset, total: 21, rows: [
+        { kind: "soft", id: "s", user_id: "user", title: "복원 대상 " + offset, restorable: true },
+        { kind: "permanent", id: "p", logId: "1", title: "영구삭제됨 (복원 불가)", restorable: false },
+      ] } });
+    });
+    await page.goto("/admin");
+    await page.getByRole("button", { name: "보관함" }).click();
+    await expect(page.getByText("복원 대상 0")).toBeVisible();
+    const restore = page.getByRole("button", { name: "복원", exact: true });
+    await expect(restore).toHaveCount(1);
+    await restore.click();
+    await page.getByRole("button", { name: "취소" }).click();
+    await page.getByLabel("다음 페이지").click();
+    await expect(page.getByText("복원 대상 20")).toBeVisible();
+    expect(calls).toEqual(["deleted", "deleted"]);
+    await page.getByRole("button", { name: "탈퇴", exact: true }).click();
+    await expect(page.getByText("탈퇴아이디")).toBeVisible();
+    await expect(restore).toHaveCount(0);
+    expect(calls).toEqual(["deleted", "deleted", "deleted-accounts"]);
+  });
+
+  test("직원 검색과 활성 변경은 해당 목록만 한 번씩 조회한다", async ({ page }) => {
+    const calls: string[] = [];
+    let active = false;
+    page.on("dialog", dialog => dialog.accept());
+    await page.route("**/api/admin/staff**", route => {
+      const url = new URL(route.request().url());
+      if (route.request().method() === "PATCH") {
+        active = route.request().postDataJSON().active;
+        return route.fulfill({ json: { ok: true } });
+      }
+      const offset = Number(url.searchParams.get("offset"));
+      const q = url.searchParams.get("q");
+      calls.push(q + ":" + offset);
+      return route.fulfill({ json: { ok: true, offset, total: q ? 1 : 101, staff: [
+        { id: "staff", username: q || "직원" + offset, role: "staff", active },
+      ] } });
+    });
+    await page.goto("/admin");
+    await page.getByRole("button", { name: "직원", exact: true }).click();
+    await page.getByLabel("다음 페이지").click();
+    await expect(page.getByText(/@직원20/)).toBeVisible();
+    await page.getByLabel("직원 검색").fill("직원101");
+    await page.getByLabel("직원 검색").press("Enter");
+    await expect(page.getByText(/@직원101/)).toBeVisible();
+    await page.getByRole("button", { name: "활성화" }).click();
+    await expect(page.getByRole("button", { name: "비활성", exact: true })).toBeVisible();
+    expect(calls).toEqual([":0", ":20", "직원101:0", "직원101:0"]);
   });
 });

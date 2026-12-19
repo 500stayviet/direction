@@ -184,7 +184,7 @@ export function useAdminReport<T extends ReportPage>(
         const body = await res.json();
         if (controller.signal.aborted) return;
         if (!res.ok || !body.ok || !Number.isSafeInteger(body.total) || body.total < 0 ||
-            !Array.isArray(body.rows ?? body.samples)) {
+            !Array.isArray(body.rows ?? body.samples ?? body.accounts ?? body.staff)) {
           setResult({ failure: body.message || "목록을 불러오지 못했어요." });
           return;
         }
