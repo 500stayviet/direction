@@ -43,6 +43,7 @@ import {
 } from "@/lib/inAppAlerts";
 import { consumeUnreadEvents } from "@/lib/inquiryUnread";
 import { isShareHistoryAbsent } from "@/lib/alertSyncGate";
+import { useTeamPropertyPairs } from "@/components/TeamAlertsSync";
 import { isEntityServerVerified, peekCustomers, peekProperties, peekSchedules, subscribeEntityCache } from "@/lib/entityCache";
 import { legacyShownBannerKeys } from "@/lib/matchBannerHistory";
 import {
@@ -410,6 +411,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
   const team = useSyncExternalStore(subscribeTeamAlerts, getTeamAlertsSnapshot, getTeamAlertsSnapshot);
   const external = useExternalAlertState();
   const chatEvents = useUnreadEvents();
+  const teamPropertyPairs = useTeamPropertyPairs(uid);
   const namesSnap = useSyncExternalStore(subscribeCounterpartNames, getCounterpartNamesRaw, getCounterpartNamesRaw);
   const visible = useDocumentVisible();
   const [queue, setQueue] = useState<InAppAlert[]>([]);
@@ -436,8 +438,8 @@ function AlertQueueHost({ uid }: { uid: string }) {
     const names = uid && namesSnap.uid === uid ? namesSnap : undefined;
     // 공유 선점 메타(소유자·서버 세대)는 이번 세션 전체 목록 동기화 뒤에만 채워진다 — 현재 계정일 때만 쓴다
     const shareMeta = getTeamAlertsOwner() === uid ? getShareClaimMeta() : undefined;
-    return buildInAppCandidates({ team: teamForUser, external, chatEvents, now: Date.now(), names, shareMeta });
-  }, [team, external, chatEvents, uid, namesSnap]);
+    return buildInAppCandidates({ team: teamForUser, external, chatEvents, now: Date.now(), names, shareMeta, teamPropertyPairs });
+  }, [team, external, chatEvents, uid, namesSnap, teamPropertyPairs]);
 
   // 계정별 매칭 표시 기록(서버 동기화) — 같은 쌍은 최초 1회만 상단에 표시한다
   const bannerShown = useSyncExternalStore(

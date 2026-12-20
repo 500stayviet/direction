@@ -11,7 +11,7 @@ test("매물 전체 검색, 적용 검색어 유지, 오류 재시도, 지연 �
     const path = url.pathname.split("/").pop();
     const ok = (data: object) => route.fulfill({json:{ok:true,...data}});
     if (path==="accounts") return ok({ accounts:[], total:0 });
-    if (path==="summary") return ok({ summary:{propertiesActive:1001} });
+    if (path==="summary") return ok({ summary:{ teamCount: 0, propertiesActive:1001} });
     if (path==="prop-1001") return ok({item:{kind:"properties",id:path,title:"확인용 매물",fields:[]}});
     if (path!=="properties") return route.abort();
     const q = url.searchParams.get("q");

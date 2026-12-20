@@ -51,7 +51,7 @@ import {
   availableIdSet,
   judgeAlertTarget,
 } from "@/lib/matchPoolFreshness";
-import { groupedMatchesForCustomer } from "@/lib/matchDisplay";
+import { groupedMatchesForCustomer, splitVisiblePropertyLabels } from "@/lib/matchDisplay";
 import {
   customerFilterBasis,
 } from "@/lib/matchCustomerProperty";
@@ -445,6 +445,7 @@ function CustomerDetailPageContent() {
     return <DetailLoading title="고객 정보" backHref={backHref}/>;
   }
 
+  const labeled = splitVisiblePropertyLabels(customer, visibleMatches.own, myId);
   const isForeign = isForeignTeamItem(customer.createdBy, myId);
   /** 확인된 로그인 id 기준으로 내 고객일 때만 수정 가능 (id 미확인 시 차단) */
   const canEdit =
@@ -764,21 +765,27 @@ function CustomerDetailPageContent() {
                   onExclude={handleExclude}
                 />
               ) : null}
-              <MatchingPropertiesSection
-                title="내 매물"
-                listHint="(내 매물리스트)"
-                items={visibleMatches.own}
-                freshIds={freshIds}
-                customerId={customer.id}
-                emptyText={poolReady ? "조건에 맞는 내 매물이 없습니다." : ""}
-                variant="customer-detail"
-                onOpenMatch={openMatch}
-                onContactMatch={markSeen}
-                lastViewedId={lastPropertyId}
-                availableIds={availableIds}
-                onVerify={verifyCard}
-                onExclude={handleExclude}
-              />
+              {([
+                { title: "내 매물", hint: "(내 매물리스트)", items: labeled.mine },
+                { title: "팀원 매물", hint: "(팀원 공유)", items: labeled.team },
+              ]).map(group => group.items.length || (group.items === labeled.mine && !labeled.team.length) ? (
+                <MatchingPropertiesSection
+                  key={group.title}
+                  title={group.title}
+                  listHint={group.hint}
+                  items={group.items}
+                  freshIds={freshIds}
+                  customerId={customer.id}
+                  emptyText={poolReady ? "조건에 맞는 내 매물이 없습니다." : ""}
+                  variant="customer-detail"
+                  onOpenMatch={openMatch}
+                  onContactMatch={markSeen}
+                  lastViewedId={lastPropertyId}
+                  availableIds={availableIds}
+                  onVerify={verifyCard}
+                  onExclude={handleExclude}
+                />
+              ) : null)}
               {externalVisible ? (
                 <NetworkMatchList
                   kind="customer"

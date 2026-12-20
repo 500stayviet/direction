@@ -64,7 +64,8 @@ type Session = {
 
 type Summary = {
   profiles: number;
-  workspaces: number;
+  teamCount?: number;
+  workspaces?: number;
   customersActive: number;
   customersDeleted: number;
   propertiesActive: number;
@@ -317,8 +318,13 @@ function SummaryBar({ summary, expanded, toggle, failed, retry }: {
   ] as const;
   return <section className="bg-[#f4f7fb] px-3 pt-1 pb-3.5 lg:mb-6 lg:p-0">
     <div className="mx-1 flex min-h-[45px] items-center justify-between lg:mx-0 lg:mb-2">
-      <h1 className="text-[16px] font-bold lg:text-[23px]">오늘의 현황</h1>
-      <button type="button" aria-expanded={expanded} onClick={toggle} className="flex min-h-11 items-center gap-1 text-[13px] font-medium text-[#526987]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 className="text-[16px] font-bold lg:text-[23px]">오늘의 현황</h1>
+        <span className="text-xs text-[#536b91] lg:text-sm">팀(2인 이상) <strong>
+          {summary?.teamCount?.toLocaleString("ko-KR") ?? (summary ? "미확인" : "–")}
+        </strong></span>
+      </div>
+      <button type="button" aria-expanded={expanded} onClick={toggle} className="flex min-h-11 shrink-0 items-center gap-1 text-[13px] font-medium text-[#526987]">
         전체 요약 <span className={expanded ? "-rotate-90" : "rotate-90"}><Chevron /></span>
       </button>
     </div>
@@ -337,9 +343,9 @@ function SummaryBar({ summary, expanded, toggle, failed, retry }: {
     </div>
     {failed ? <button className="min-h-11 text-sm text-red-600" onClick={retry}>요약 조회 실패 · 다시 시도</button> : null}
     {expanded && !failed ? <div className="mt-2 grid grid-cols-3 gap-2 rounded-xl border border-[#dee6f3] bg-white p-3 text-center text-sm lg:grid-cols-5">
-      {[["팀",summary?.workspaces],["탈퇴",summary?.deletedAccounts],["고객",summary?.customersActive],
+      {[["전체 워크스페이스(1인 포함)",summary?.workspaces],["탈퇴",summary?.deletedAccounts],["고객",summary?.customersActive],
         ["매물",summary?.propertiesActive],["네비",summary?.schedulesActive]].map(([label, value]) =>
-        <p key={label}>{label}<strong className="block">{value?.toLocaleString("ko-KR") ?? "–"}</strong></p>)}
+        <p key={label} className="break-keep">{label}<strong className="block">{value?.toLocaleString("ko-KR") ?? "–"}</strong></p>)}
     </div> : null}
   </section>;
 }
@@ -851,6 +857,218 @@ function StaffPanel({ session, clearSession, first }: {
   );
 }
 
+type EventProps = { token: string; clearSession: () => void };
+
+function EventDates({ value, update, label }: {
+  value: { startsDate: string; endsDate: string };
+  update: (dates: { startsDate: string; endsDate: string }) => void;
+  label: string;
+}) {
+  return (
+    <div className="grid min-w-0 grid-cols-2 gap-2">
+      {(["startsDate", "endsDate"] as const).map(key => {
+        const title = key === "startsDate" ? "시작" : "종료";
+        return <label key={key} className="min-w-0 text-xs text-[#657895]">
+          {title}
+          <input type="date" aria-label={label + " " + title} value={value[key]}
+            className={fieldStyle + " mt-1 block !px-1.5 max-[350px]:!text-[12px]"}
+            onChange={event => update({ startsDate: value.startsDate, endsDate: value.endsDate, [key]: event.target.value })} />
+        </label>;
+      })}
+    </div>
+  );
+}
+
+function useEventAction({ token, clearSession }: EventProps) {
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const save = async (path: string, method: string, payload?: object) => {
+    if (pending.current) return false;
+    pending.current = true;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/" + path, {
+        method, headers: { ...authHeaders(token), "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (response.status === 401) { clearSession(); return false; }
+      const body = await response.json();
+      if (!response.ok || !body.ok) {
+        alert(body.message ?? "저장 실패");
+        return false;
+      }
+      return true;
+    } catch {
+      alert("처리 결과를 확인할 수 없습니다. 다시 조회해 주세요.");
+      return false;
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+  return { busy, save };
+}
+
+function CampaignPanel({ token, clearSession, active }: EventProps & { active: boolean }) {
+  // Keep the same request when the user opens the tab during prefetch.
+  const [startedInBackground] = useState(!active);
+  const [prefetchMiss, setPrefetchMiss] = useState(false);
+  const retryOnOpen = active && prefetchMiss;
+  const { busy, save } = useEventAction({ token, clearSession });
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{ saved: boolean; form: Pick<EarlyBirdCampaign, "startsDate" | "endsDate" | "active" | "memo"> } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const reload = () => {
+    setResult(null);
+    setFailed(false);
+    setRevision(v => v + 1);
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch("/api/admin/promo-campaigns", { headers: authHeaders(token), signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (res.status === 401) return clearSession();
+        const body = await res.json();
+        if (!res.ok || !body.ok) throw new Error();
+        if (controller.signal.aborted) return;
+        const c: EarlyBirdCampaign | null = body.campaign;
+        setResult({ saved: Boolean(c), form: {
+          startsDate: c?.startsDate ?? todayISO(), endsDate: c?.endsDate ?? "",
+          active: c?.active ?? true, memo: c?.memo ?? "가입 기간 자동 평생 무료(기본)",
+        } });
+      } catch {
+        if (controller.signal.aborted) return;
+        if (startedInBackground && !retryOnOpen && revision === 0) setPrefetchMiss(true);
+        else setFailed(true);
+      }
+    })();
+    return () => controller.abort();
+  }, [token, clearSession, revision, startedInBackground, retryOnOpen]);
+  if (failed) return <p role="alert">캠페인 조회 실패 <button className={optionStyle} onClick={reload}>다시 시도</button></p>;
+  if (!result) return <p role="status">불러오는 중…</p>;
+  const { form } = result;
+  return (
+    <div className="max-w-[520px] space-y-3 py-3">
+      <p className="text-xs leading-relaxed text-[#657895]">
+        기간 내 <strong>신규 가입만</strong> 기본 평생 무료 적용(본인 고객↔매물 조건 매칭은 원래 무료,
+        사이트내 공유 매칭은 별도). 기존 회원·저장 시점 일괄 부여는 하지 않습니다. 한 번 부여된 혜택은 종료 후에도 유지됩니다.
+      </p>
+      <EventDates value={form} label="캠페인" update={dates => setResult({ ...result, form: { ...form, ...dates } })} />
+      <label className="flex min-h-10 items-center gap-2 text-sm">
+        <input type="checkbox" checked={form.active}
+          onChange={e => setResult({ ...result, form: { ...form, active: e.target.checked } })} />
+        활성 {result.saved ? "· 저장됨" : ""}
+      </label>
+      <Button fullWidth disabled={busy || !form.startsDate || !form.endsDate}
+        onClick={async () => { if (await save("promo-campaigns", "PUT", form)) reload(); }}>얼리버드 저장</Button>
+    </div>
+  );
+}
+
+function CodePanel({ token, clearSession, onReady }: EventProps & { onReady: () => void }) {
+  const { busy, save } = useEventAction({ token, clearSession });
+  const [query, setQuery] = useState("");
+  const [create, setCreate] = useState({
+    code: "", autoGenerate: true, startsDate: todayISO(), endsDate: "", maxUses: "", memo: "",
+  });
+  const { panel, data, feedback, change, reload, loading, pager } = useAdminReport<{
+    codes: PromoCodeRow[]; total: number; activeCount: number; offset: number;
+  }>("promo-codes", token, clearSession, { q: "" });
+  useEffect(() => {
+    if (!data) return;
+    // Let the first page paint before starting the campaign request.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(onReady);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data, onReady]);
+  const issue = async () => {
+    if (!await save("promo-codes", "POST", { ...create, maxUses: create.maxUses.trim() ? Number(create.maxUses) : null })) return;
+    setCreate({ ...create, code: "", endsDate: "", maxUses: "", memo: "" });
+    setQuery("");
+    change({ q: "" });
+  };
+  return (
+    <div ref={panel} aria-busy={loading} className="scroll-mt-12 space-y-3 pt-3 lg:scroll-mt-0">
+      <div className="max-w-[520px] space-y-2">
+        <h3 className="text-sm font-bold">프로모 코드 생성</h3>
+        <label className="flex min-h-10 items-center gap-2 text-sm">
+          <input type="checkbox" checked={create.autoGenerate}
+            onChange={e => setCreate({ ...create, autoGenerate: e.target.checked })} />코드 자동 생성
+        </label>
+        {!create.autoGenerate ? <input value={create.code} onChange={e => setCreate({ ...create, code: e.target.value })}
+          placeholder="수동 코드 (영문·숫자)" className={fieldStyle + " uppercase"} /> : null}
+        <EventDates value={create} label="발급" update={dates => setCreate({ ...create, ...dates })} />
+        <input value={create.maxUses} onChange={e => setCreate({ ...create, maxUses: e.target.value })}
+          placeholder="최대 사용 횟수 (비우면 무제한)" className={fieldStyle} />
+        <input value={create.memo} onChange={e => setCreate({ ...create, memo: e.target.value })}
+          placeholder="메모 (선택)" className={fieldStyle} />
+        <Button fullWidth variant="secondary" onClick={() => void issue()}
+          disabled={busy || !create.startsDate || !create.endsDate || (!create.autoGenerate && !create.code.trim())}>프로모 코드 생성</Button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e4ebf5] pt-3">
+        <h3 className="text-sm font-bold">프로모 코드 {data ? "(" + data.activeCount.toLocaleString("ko-KR") + "개 활성)" : ""}</h3>
+        {data ? <span aria-live="polite" className="text-[13px] font-bold text-[#2464ca]">전체 {data.total.toLocaleString("ko-KR")}건</span> : null}
+      </div>
+      <form className="max-w-[520px]" onSubmit={event => { event.preventDefault(); change({ q: query }); }}>
+        <RecordSearch label="프로모 코드" placeholder="코드·메모" value={query} update={setQuery}
+          reset={() => { setQuery(""); change({ q: "" }); }} />
+      </form>
+      {feedback ?? (!data?.codes.length ? <p className="py-4 text-center text-sm">표시할 코드가 없습니다.</p> :
+        data.codes.map(row => <CodeItem key={row.id} row={row} busy={busy} save={save} reload={reload} />))}
+      {pager}
+    </div>
+  );
+}
+
+function CodeItem({ row, busy, save, reload }: ReturnType<typeof useEventAction> & { row: PromoCodeRow; reload: () => void }) {
+  const [edit, setEdit] = useState({ startsDate: row.startsDate, endsDate: row.endsDate });
+  const path = "promo-codes/" + row.id;
+  return (
+    <div className="grid items-center gap-2 border-t border-[#e4ebf5] pt-2 text-sm lg:grid-cols-[1fr_380px_160px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <strong className="break-all font-mono">{row.code}</strong>
+        <span className="text-xs text-[#657895]">{row.useCount}{row.maxUses != null ? "/" + row.maxUses : ""}회</span>
+      </div>
+      <EventDates value={edit} update={setEdit} label={row.code} />
+      {row.active ? <div className="flex justify-end gap-2">
+        <button type="button" className={optionStyle} disabled={busy}
+          onClick={async () => { if (await save(path, "PATCH", edit)) reload(); }}>저장</button>
+        <button type="button" className={actionStyle + "bg-red-50 text-red-500"} disabled={busy}
+          onClick={async () => {
+            if (confirm(row.code + " 코드를 비활성화(삭제)할까요?") && await save(path, "DELETE")) reload();
+          }}>삭제</button>
+      </div> : <span className="text-xs text-[#657895]">비활성</span>}
+    </div>
+  );
+}
+
+function EventsPanel(props: EventProps) {
+  const [mode, setMode] = useState<"codes" | "prefetch" | "campaign">("codes");
+  const campaign = mode === "campaign";
+  const prepareCampaign = useCallback(() => {
+    setMode(current => current === "codes" ? "prefetch" : current);
+  }, []);
+  return (
+    <section className={panelStyle}>
+      <h2 className="text-[16px] font-bold lg:text-[20px]">이벤트 · 프로모</h2>
+      <p className="mt-1 text-xs text-[#657895]">얼리버드 기간·프로모 코드 생성·기간 수정·비활성화</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className={optionStyle} aria-pressed={!campaign} onClick={() => { if (campaign) setMode("codes"); }}>프로모 코드</button>
+        <button className={optionStyle} aria-pressed={campaign} onClick={() => setMode("campaign")}>얼리버드 캠페인</button>
+      </div>
+      {!campaign && <CodePanel {...props} onReady={prepareCampaign} />}
+      {mode !== "codes" && (
+        <div hidden={!campaign}>
+          <CampaignPanel {...props} active={campaign} />
+        </div>
+      )}
+    </section>
+  );
+}
+
 function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: boolean) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -903,27 +1121,8 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
   const [errorBadge, setErrorBadge] = useState(0);
   const [logRequest, setLogRequest] = useState<ReturnType<typeof requestAdminPage> | null>(null);
 
-  const [promoCodes, setPromoCodes] = useState<PromoCodeRow[]>([]);
-  const [earlyBird, setEarlyBird] = useState<EarlyBirdCampaign | null>(null);
-  const [earlyBirdOpen, setEarlyBirdOpen] = useState(false);
-  const [earlyBirdForm, setEarlyBirdForm] = useState({
-    startsDate: todayISO(),
-    endsDate: "",
-    active: true,
-    memo: "가입 기간 자동 평생 무료(기본)",
-  });
-  const [promoCreate, setPromoCreate] = useState({
-    code: "",
-    autoGenerate: true,
-    startsDate: todayISO(),
-    endsDate: "",
-    maxUses: "",
-    memo: "",
-  });
-  const [promoEdits, setPromoEdits] = useState<
-    Record<string, { startsDate: string; endsDate: string }>
-  >({});
-
+  const cleanupInFlight = useRef(false);
+  const [cleaning, setCleaning] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const isSuper = session?.role === "super";
 
@@ -954,14 +1153,24 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     }
     setSummaryError(false);
     try {
-      const res = await fetch("/api/admin/summary" + (compact ? "?" + params : ""), {
-        headers: authHeaders(token), signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      if (res.status === 401) return clearSession();
-      const body = await res.json();
-      if (controller.signal.aborted) return;
-      if (!res.ok || !body.ok || !body.summary) throw new Error();
+      const read = async () => {
+        const res = await fetch("/api/admin/summary" + (compact ? "?" + params : ""), {
+          headers: authHeaders(token), signal: controller.signal, cache: "no-store",
+        });
+        if (controller.signal.aborted) return;
+        if (res.status === 401) return clearSession();
+        const body = await res.json();
+        if (!res.ok || !body.ok || !body.summary) throw new Error();
+        return body;
+      };
+      let body = await read();
+      if (!body || controller.signal.aborted) return;
+      if (body.summary.teamCount == null) {
+        // 구버전 응답의 전체 워크스페이스 수로 팀 수를 추론하지 않는다.
+        setSummary(body.summary);
+        body = await read();
+        if (!body || controller.signal.aborted) return;
+      }
       setSummary(body.summary);
       if (compact && seen === readErrorSeenAt() && typeof body.errorCount === "number") {
         setErrorBadge(body.errorCount);
@@ -1023,56 +1232,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
     writeErrorSeenAt(new Date().toISOString());
     setErrorBadge(0);
   }, []);
-
-  const loadPromoEvents = useCallback(
-    async (token: string) => {
-      const [codesRes, campaignRes] = await Promise.all([
-        fetch("/api/admin/promo-codes", { headers: authHeaders(token) }),
-        fetch("/api/admin/promo-campaigns", { headers: authHeaders(token) }),
-      ]);
-      if (checkAdminUnauthorized(codesRes) || checkAdminUnauthorized(campaignRes)) {
-        clearSession();
-        return;
-      }
-      const codesBody = (await codesRes.json()) as {
-        ok?: boolean;
-        codes?: PromoCodeRow[];
-        message?: string;
-      };
-      const campaignBody = (await campaignRes.json()) as {
-        ok?: boolean;
-        campaign?: EarlyBirdCampaign | null;
-        message?: string;
-      };
-      if (!codesRes.ok || !codesBody.ok) {
-        throw new Error(codesBody.message ?? "프로모 코드 조회 실패");
-      }
-      if (!campaignRes.ok || !campaignBody.ok) {
-        throw new Error(campaignBody.message ?? "캠페인 조회 실패");
-      }
-      const rows = codesBody.codes ?? [];
-      setPromoCodes(rows);
-      setPromoEdits(
-        Object.fromEntries(
-          rows.map((row) => [
-            row.id,
-            { startsDate: row.startsDate, endsDate: row.endsDate },
-          ])
-        )
-      );
-      const campaign = campaignBody.campaign ?? null;
-      setEarlyBird(campaign);
-      if (campaign) {
-        setEarlyBirdForm({
-          startsDate: campaign.startsDate,
-          endsDate: campaign.endsDate,
-          active: campaign.active,
-          memo: campaign.memo,
-        });
-      }
-    },
-    [clearSession]
-  );
 
   useEffect(() => {
     // AuthGate의 숨긴 부팅 트리에서는 세션 요청을 시작하지 않는다.
@@ -1326,16 +1485,6 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
       await teamList.load(session.token, teamList.q, teamList.offset);
       return;
     }
-    setBusy(true);
-    try {
-      if (next === "events" && session.role === "super") {
-        await loadPromoEvents(session.token);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "불러오기 실패");
-    } finally {
-      setBusy(false);
-    }
   };
 
   if (!session) {
@@ -1427,7 +1576,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
   const row = "flex min-h-[65px] w-full items-center gap-2 border-t border-[#e9eef6] py-2 text-left text-[14px] [overflow-wrap:anywhere] hover:bg-slate-50 min-[351px]:min-h-[70px] lg:min-h-[65px] lg:px-6 lg:first:border-none ";
   const more = <span className="shrink-0 text-[#91a5c3]"><Chevron /></span>;
   const teamGrid = "lg:grid lg:grid-cols-[50%_22%_1fr_16px] lg:items-center lg:gap-0";
-  const details = !["accounts", "properties", "teams", "parser", "errors", "logs", "deleted", "staff"].includes(tab);
+
 
   return (
     <main className="admin-workspace min-h-dvh bg-white text-[#132a49] lg:bg-[#f4f7fb] lg:pl-[218px]">
@@ -1525,12 +1674,11 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
             </div>
           </AdminListControls>
         ) : null}
-        <div className={details ? "mx-auto max-w-[430px] space-y-3 px-4 pt-3 pb-10 lg:pt-0" : "hidden"}>
         {tab === "data" && isSuper ? (
-          <Card className="space-y-2.5 !p-3">
+          <section className={panelStyle + " space-y-3"}>
             <div>
-              <p className="text-[14px] font-bold">데이터 관리</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-gray-500">
+              <p className="text-[16px] font-bold lg:text-[20px]">데이터 관리</p>
+              <p className="mt-0.5 text-[13px] leading-relaxed text-[#657895]">
                 개인 계정 고객·매물·네비, 탈퇴(deleted_accounts) 기록은
                 삭제하지 않습니다. e2e 테스트 계정·마커 데이터만 정리합니다.
               </p>
@@ -1538,10 +1686,11 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={busy}
-                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-600 disabled:opacity-50"
+                disabled={cleaning}
+                className="min-h-11 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-600 disabled:opacity-50"
                 onClick={() => {
                   void (async () => {
+                    if (cleanupInFlight.current) return;
                     if (
                       !confirm(
                         "e2e 테스트 데이터만 정리할까요?\n\n유지: 개인 계정 고객·매물·네비, 탈퇴 기록\n삭제: e2e 계정 데이터, 파서 샘플, audit 등"
@@ -1549,7 +1698,8 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
                     ) {
                       return;
                     }
-                    setBusy(true);
+                    cleanupInFlight.current = true;
+                    setCleaning(true);
                     setError("");
                     try {
                       const res = await fetch("/api/admin/cleanup-e2e-data", {
@@ -1560,6 +1710,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
                         },
                         body: JSON.stringify({}),
                       });
+                      if (res.status === 401) return clearSession();
                       const body = (await res.json()) as {
                         ok?: boolean;
                         message?: string;
@@ -1577,7 +1728,8 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
                     } catch {
                       setError("e2e 정리에 실패했습니다.");
                     } finally {
-                      setBusy(false);
+                      cleanupInFlight.current = false;
+                      setCleaning(false);
                     }
                   })();
                 }}
@@ -1585,438 +1737,10 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
                 e2e 테스트 정리
               </button>
             </div>
-          </Card>
+          </section>
         ) : null}
 
-        {tab === "events" && isSuper ? (
-          <Card className="space-y-3 !p-3">
-            <div>
-              <p className="text-[14px] font-bold">이벤트 · 프로모</p>
-              <p className="mt-0.5 text-[11px] text-gray-500">
-                얼리버드 기간·프로모 코드 생성·기간 수정·비활성화
-              </p>
-            </div>
-
-            <div className="overflow-hidden rounded-xl border border-gray-100 bg-gray-50/80">
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-2 px-2.5 py-2.5 text-left"
-                onClick={() => setEarlyBirdOpen((v) => !v)}
-                aria-expanded={earlyBirdOpen}
-              >
-                <div className="min-w-0">
-                  <p className="text-[13px] font-bold text-gray-800">
-                    얼리버드 캠페인
-                  </p>
-                  {!earlyBirdOpen ? (
-                    <p className="mt-0.5 truncate text-[11px] text-gray-400">
-                      {earlyBird
-                        ? `${earlyBird.startsDate} ~ ${earlyBird.endsDate}${earlyBird.active ? " · 활성" : " · 비활성"}`
-                        : "일시 이벤트 · 탭하여 설정"}
-                    </p>
-                  ) : null}
-                </div>
-                <span
-                  className={[
-                    "shrink-0 text-[12px] font-bold text-gray-400 transition-transform",
-                    earlyBirdOpen ? "rotate-180" : "",
-                  ].join(" ")}
-                  aria-hidden
-                >
-                  ▼
-                </span>
-              </button>
-              {earlyBirdOpen ? (
-                <div className="space-y-2 border-t border-gray-100 px-2.5 pb-2.5 pt-2">
-                  <p className="text-[11px] text-gray-500">
-                    기간 내 <span className="font-semibold text-gray-600">신규 가입만</span>{" "}
-                    기본 평생 무료 적용(본인 고객↔매물 조건 매칭은 원래 무료,
-                    사이트내 공유 매칭은 별도). 기존 회원·저장 시점
-                    일괄 부여는 하지 않습니다. 한 번 부여된 혜택은 종료 후에도
-                    유지됩니다.
-                  </p>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <label className="block text-[11px] text-gray-500">
-                      시작
-                      <input
-                        type="date"
-                        value={earlyBirdForm.startsDate}
-                        onChange={(e) =>
-                          setEarlyBirdForm((f) => ({
-                            ...f,
-                            startsDate: e.target.value,
-                          }))
-                        }
-                        className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
-                      />
-                    </label>
-                    <label className="block text-[11px] text-gray-500">
-                      종료
-                      <input
-                        type="date"
-                        value={earlyBirdForm.endsDate}
-                        onChange={(e) =>
-                          setEarlyBirdForm((f) => ({
-                            ...f,
-                            endsDate: e.target.value,
-                          }))
-                        }
-                        className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
-                      />
-                    </label>
-                  </div>
-                  <label className="flex items-center gap-2 text-[12px] text-gray-600">
-                    <input
-                      type="checkbox"
-                      checked={earlyBirdForm.active}
-                      onChange={(e) =>
-                        setEarlyBirdForm((f) => ({
-                          ...f,
-                          active: e.target.checked,
-                        }))
-                      }
-                      className="h-4 w-4 rounded border-gray-300 accent-[#3182F6]"
-                    />
-                    활성
-                    {earlyBird ? (
-                      <span className="text-[11px] text-gray-400">· 저장됨</span>
-                    ) : null}
-                  </label>
-                  <Button
-                    fullWidth
-                    className="!min-h-[36px] !text-[12px]"
-                    disabled={
-                      busy ||
-                      !earlyBirdForm.startsDate ||
-                      !earlyBirdForm.endsDate
-                    }
-                    onClick={() => {
-                      void (async () => {
-                        setBusy(true);
-                        try {
-                          const res = await fetch("/api/admin/promo-campaigns", {
-                            method: "PUT",
-                            headers: {
-                              ...authHeaders(session.token),
-                              "Content-Type": "application/json",
-                            },
-                            body: JSON.stringify(earlyBirdForm),
-                          });
-                          if (checkAdminUnauthorized(res)) {
-                            clearSession();
-                            return;
-                          }
-                          const body = (await res.json()) as {
-                            ok?: boolean;
-                            message?: string;
-                          };
-                          if (!res.ok || !body.ok) {
-                            alert(body.message ?? "저장 실패");
-                            return;
-                          }
-                          await loadPromoEvents(session.token);
-                        } finally {
-                          setBusy(false);
-                        }
-                      })();
-                    }}
-                  >
-                    얼리버드 저장
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="space-y-2 rounded-xl border border-gray-100 p-2.5">
-              <p className="text-[13px] font-bold text-gray-800">프로모 코드 생성</p>
-              <label className="flex items-center gap-2 text-[12px] text-gray-600">
-                <input
-                  type="checkbox"
-                  checked={promoCreate.autoGenerate}
-                  onChange={(e) =>
-                    setPromoCreate((f) => ({
-                      ...f,
-                      autoGenerate: e.target.checked,
-                    }))
-                  }
-                  className="h-4 w-4 rounded border-gray-300 accent-[#3182F6]"
-                />
-                코드 자동 생성
-              </label>
-              {!promoCreate.autoGenerate ? (
-                <input
-                  value={promoCreate.code}
-                  onChange={(e) =>
-                    setPromoCreate((f) => ({ ...f, code: e.target.value }))
-                  }
-                  placeholder="수동 코드 (영문·숫자)"
-                  className="h-9 w-full rounded-lg border border-gray-200 px-2.5 text-[13px] uppercase"
-                />
-              ) : null}
-              <div className="grid grid-cols-2 gap-1.5">
-                <label className="block text-[11px] text-gray-500">
-                  시작
-                  <input
-                    type="date"
-                    value={promoCreate.startsDate}
-                    onChange={(e) =>
-                      setPromoCreate((f) => ({
-                        ...f,
-                        startsDate: e.target.value,
-                      }))
-                    }
-                    className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
-                  />
-                </label>
-                <label className="block text-[11px] text-gray-500">
-                  종료
-                  <input
-                    type="date"
-                    value={promoCreate.endsDate}
-                    onChange={(e) =>
-                      setPromoCreate((f) => ({
-                        ...f,
-                        endsDate: e.target.value,
-                      }))
-                    }
-                    className="mt-0.5 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px]"
-                  />
-                </label>
-              </div>
-              <input
-                value={promoCreate.maxUses}
-                onChange={(e) =>
-                  setPromoCreate((f) => ({ ...f, maxUses: e.target.value }))
-                }
-                placeholder="최대 사용 횟수 (비우면 무제한)"
-                className="h-9 w-full rounded-lg border border-gray-200 px-2.5 text-[13px]"
-              />
-              <input
-                value={promoCreate.memo}
-                onChange={(e) =>
-                  setPromoCreate((f) => ({ ...f, memo: e.target.value }))
-                }
-                placeholder="메모 (선택)"
-                className="h-9 w-full rounded-lg border border-gray-200 px-2.5 text-[13px]"
-              />
-              <Button
-                fullWidth
-                variant="secondary"
-                className="!min-h-[36px] !text-[12px]"
-                disabled={
-                  busy ||
-                  !promoCreate.startsDate ||
-                  !promoCreate.endsDate ||
-                  (!promoCreate.autoGenerate && !promoCreate.code.trim())
-                }
-                onClick={() => {
-                  void (async () => {
-                    setBusy(true);
-                    try {
-                      const res = await fetch("/api/admin/promo-codes", {
-                        method: "POST",
-                        headers: {
-                          ...authHeaders(session.token),
-                          "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({
-                          autoGenerate: promoCreate.autoGenerate,
-                          code: promoCreate.code,
-                          startsDate: promoCreate.startsDate,
-                          endsDate: promoCreate.endsDate,
-                          maxUses: promoCreate.maxUses.trim()
-                            ? Number(promoCreate.maxUses)
-                            : null,
-                          memo: promoCreate.memo,
-                        }),
-                      });
-                      if (checkAdminUnauthorized(res)) {
-                        clearSession();
-                        return;
-                      }
-                      const body = (await res.json()) as {
-                        ok?: boolean;
-                        message?: string;
-                      };
-                      if (!res.ok || !body.ok) {
-                        alert(body.message ?? "생성 실패");
-                        return;
-                      }
-                      setPromoCreate((f) => ({
-                        ...f,
-                        code: "",
-                        endsDate: "",
-                        maxUses: "",
-                        memo: "",
-                      }));
-                      await loadPromoEvents(session.token);
-                    } finally {
-                      setBusy(false);
-                    }
-                  })();
-                }}
-              >
-                프로모 코드 생성
-              </Button>
-            </div>
-
-            <div className="space-y-1">
-              <p className="text-[12px] font-bold text-gray-700">
-                프로모 코드 ({promoCodes.filter((c) => c.active).length}개 활성)
-              </p>
-              {promoCodes.length === 0 ? (
-                <p className="py-4 text-center text-[12px] text-gray-400">
-                  등록된 코드가 없습니다.
-                </p>
-              ) : (
-                promoCodes.map((row) => {
-                  const edit = promoEdits[row.id] ?? {
-                    startsDate: row.startsDate,
-                    endsDate: row.endsDate,
-                  };
-                  return (
-                    <div
-                      key={row.id}
-                      className={[
-                        "flex flex-wrap items-center gap-1.5 border-b border-gray-50 py-2 text-[12px]",
-                        row.active ? "" : "opacity-50",
-                      ].join(" ")}
-                    >
-                      <span className="min-w-[72px] font-mono font-bold text-gray-900">
-                        {row.code}
-                      </span>
-                      <input
-                        type="date"
-                        value={edit.startsDate}
-                        disabled={!row.active}
-                        onChange={(e) =>
-                          setPromoEdits((prev) => ({
-                            ...prev,
-                            [row.id]: {
-                              ...edit,
-                              startsDate: e.target.value,
-                            },
-                          }))
-                        }
-                        className="h-8 min-w-0 flex-1 rounded border border-gray-200 px-1 text-[11px]"
-                      />
-                      <input
-                        type="date"
-                        value={edit.endsDate}
-                        disabled={!row.active}
-                        onChange={(e) =>
-                          setPromoEdits((prev) => ({
-                            ...prev,
-                            [row.id]: {
-                              ...edit,
-                              endsDate: e.target.value,
-                            },
-                          }))
-                        }
-                        className="h-8 min-w-0 flex-1 rounded border border-gray-200 px-1 text-[11px]"
-                      />
-                      <span className="shrink-0 text-[11px] text-gray-400">
-                        {row.useCount}
-                        {row.maxUses != null ? `/${row.maxUses}` : ""}회
-                      </span>
-                      {row.active ? (
-                        <>
-                          <button
-                            type="button"
-                            className="shrink-0 rounded-lg bg-gray-100 px-2 py-1 text-[11px] font-bold text-gray-600"
-                            disabled={busy}
-                            onClick={() => {
-                              void (async () => {
-                                setBusy(true);
-                                try {
-                                  const res = await fetch(
-                                    `/api/admin/promo-codes/${row.id}`,
-                                    {
-                                      method: "PATCH",
-                                      headers: {
-                                        ...authHeaders(session.token),
-                                        "Content-Type": "application/json",
-                                      },
-                                      body: JSON.stringify(edit),
-                                    }
-                                  );
-                                  if (checkAdminUnauthorized(res)) {
-                                    clearSession();
-                                    return;
-                                  }
-                                  const body = (await res.json()) as {
-                                    ok?: boolean;
-                                    message?: string;
-                                  };
-                                  if (!res.ok || !body.ok) {
-                                    alert(body.message ?? "수정 실패");
-                                    return;
-                                  }
-                                  await loadPromoEvents(session.token);
-                                } finally {
-                                  setBusy(false);
-                                }
-                              })();
-                            }}
-                          >
-                            저장
-                          </button>
-                          <button
-                            type="button"
-                            className="shrink-0 rounded-lg bg-red-50 px-2 py-1 text-[11px] font-bold text-red-500"
-                            disabled={busy}
-                            onClick={() => {
-                              if (
-                                !confirm(
-                                  `${row.code} 코드를 비활성화(삭제)할까요?`
-                                )
-                              ) {
-                                return;
-                              }
-                              void (async () => {
-                                setBusy(true);
-                                try {
-                                  const res = await fetch(
-                                    `/api/admin/promo-codes/${row.id}`,
-                                    {
-                                      method: "DELETE",
-                                      headers: authHeaders(session.token),
-                                    }
-                                  );
-                                  if (checkAdminUnauthorized(res)) {
-                                    clearSession();
-                                    return;
-                                  }
-                                  const body = (await res.json()) as {
-                                    ok?: boolean;
-                                    message?: string;
-                                  };
-                                  if (!res.ok || !body.ok) {
-                                    alert(body.message ?? "삭제 실패");
-                                    return;
-                                  }
-                                  await loadPromoEvents(session.token);
-                                } finally {
-                                  setBusy(false);
-                                }
-                              })();
-                            }}
-                          >
-                            삭제
-                          </button>
-                        </>
-                      ) : (
-                        <span className="text-[11px] text-gray-400">비활성</span>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </Card>
-        ) : null}
-
-        </div>
+        {tab === "events" && isSuper ? <EventsPanel key={session.token} token={session.token} clearSession={clearSession} /> : null}
         {tab === "deleted" ? (
           <ArchivePanel key={archivePath} session={session} path={archivePath} first={recordRequest}
             select={path => {

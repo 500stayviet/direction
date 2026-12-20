@@ -9,7 +9,7 @@ test("관리자 로그인·복귀는 각각 요약과 계정만 한 번, 배지�
     calls.push(name);
     const data: Record<string, object> = {
       login: { session, token:"test" },
-      summary: { summary: { profiles:1, todayVisitors:1, todaySignups:0, propertiesActive:0, workspaces:1 }, errorCount:3 },
+      summary: { summary: { teamCount: 0, profiles:1, todayVisitors:1, todaySignups:0, propertiesActive:0, workspaces:1 }, errorCount:3 },
       accounts: { accounts: [{ id:"one", username:"one", name:"테스트회원", phone:"01000000000" }], total:1 },
       "error-logs": { count:4 },
     };
@@ -48,7 +48,7 @@ test.describe("슈퍼관리자 운영·설정·보관함", () => {
       }));
     });
     await page.route("**/api/admin/summary*", r => r.fulfill({ json: {
-      ok: true, summary: {}, errorCount: 7,
+      ok: true, summary: { teamCount: 0 }, errorCount: 7,
     } }));
     await page.route("**/api/admin/accounts?*", r => r.fulfill({ json: {
       ok: true, accounts: [], total: 0,
@@ -202,5 +202,140 @@ test.describe("슈퍼관리자 운영·설정·보관함", () => {
     await page.getByRole("button", { name: "활성화" }).click();
     await expect(page.getByRole("button", { name: "비활성", exact: true })).toBeVisible();
     expect(calls).toEqual([":0", ":20", "직원101:0", "직원101:0"]);
+  });
+});
+
+test.describe("이벤트 및 데이터 관리", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.setItem("realty_admin_session_v2", JSON.stringify({
+      id: "qa", username: "qa", title: "슈퍼", role: "super", token: "fixture",
+    })));
+    await page.route("**/api/admin/accounts?*", route => route.fulfill({ json: { ok: true, accounts: [], total: 0 } }));
+    await page.route("**/api/admin/summary*", route => route.fulfill({ json: { ok: true, summary: { teamCount: 3 } } }));
+  });
+
+  test("이벤트 첫 페이지 다음 캠페인을 준비하고 기간 수정·캠페인 저장 뒤 해당 영역만 갱신한다", async ({ page }) => {
+    const calls: string[] = [];
+    await page.route("**/api/admin/promo-**", route => {
+      const url = new URL(route.request().url());
+      calls.push(route.request().method() + " " + url.pathname.split("/")[3]);
+      const dates = { startsDate: "2026-12-01", endsDate: "2026-12-31", active: true };
+      return route.fulfill({ json: { ok: true, total: 201, offset: 0, activeCount: 200,
+        codes: [{ id: "abc", code: "ABC", ...dates }], campaign: dates } });
+    });
+    await page.goto("/admin");
+    await page.getByRole("button", { name: "이벤트", exact: true }).click();
+    await expect(page.getByLabel("ABC 종료")).toBeVisible();
+    await expect.poll(() => calls).toEqual(["GET promo-codes", "GET promo-campaigns"]);
+    await expect(page.getByRole("button", { name: "얼리버드 저장" })).toBeHidden();
+    await page.getByLabel("ABC 종료").fill("2027-01-01");
+    await page.getByRole("button", { name: "저장", exact: true }).click();
+    await expect.poll(() => calls.length).toBe(4);
+    await page.getByRole("button", { name: "얼리버드 캠페인" }).click();
+    await page.getByRole("button", { name: "얼리버드 저장" }).click();
+    await expect.poll(() => calls.length).toBe(6);
+    expect(calls).toEqual(["GET promo-codes", "GET promo-campaigns", "PATCH promo-codes",
+      "GET promo-codes", "PUT promo-campaigns", "GET promo-campaigns"]);
+  });
+
+  for (const scenario of ["조회 중 선택", "실패 후 선택", "선택 직후 실패", "목록보다 먼저 선택"]) {
+    test("캠페인 " + scenario + " 시 요청을 공유하고 실패한 경우만 재조회한다", async ({ page }) => {
+      const early = scenario === "목록보다 먼저 선택";
+      const failure = scenario.includes("실패");
+      const codes = Promise.withResolvers<void>();
+      const first = Promise.withResolvers<void>();
+      let requests = 0;
+      await page.route("**/api/admin/promo-codes?*", async route => {
+        await codes.promise;
+        await route.fulfill({ json: { ok: true, total: 0, offset: 0, activeCount: 0, codes: [] } });
+      });
+      await page.route("**/api/admin/promo-campaigns", async route => {
+        if (++requests === 1) {
+          await first.promise;
+          if (failure) return route.fulfill({ status: 503, json: { ok: false } });
+        }
+        await route.fulfill({ json: { ok: true, campaign: {
+          startsDate: "2026-12-01", endsDate: "2027-01-02", active: true,
+        } } });
+      });
+      await page.goto("/admin");
+      await page.getByRole("button", { name: "이벤트", exact: true }).click();
+      const tab = page.getByRole("button", { name: "얼리버드 캠페인" });
+      await expect(tab).toBeVisible();
+      expect(requests).toBe(0);
+      if (!early) {
+        codes.resolve();
+        await expect.poll(() => requests).toBe(1);
+      }
+      if (scenario === "실패 후 선택") {
+        const failed = page.waitForResponse(r => r.url().endsWith("/promo-campaigns") && r.status() === 503);
+        first.resolve();
+        await (await failed).finished();
+        expect(requests).toBe(1);
+      }
+      await tab.click();
+      if (scenario !== "실패 후 선택") {
+        await expect.poll(() => requests).toBe(1);
+        await tab.click();
+        first.resolve();
+      }
+      codes.resolve();
+      await expect(page.getByLabel("캠페인 종료")).toHaveValue("2027-01-02");
+      await expect(page.getByRole("button", { name: "얼리버드 저장" })).toBeEnabled();
+      expect(requests).toBe(failure ? 2 : 1);
+    });
+  }
+
+  test("정리 요청은 취소 0회, 확인·연타 1회, 실패 안내와 성공 후 요약만 갱신", async ({ page }) => {
+    let summaries = 0;
+    let posts = 0;
+    let confirm = false;
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/admin/summary*", route => {
+      summaries++;
+      return route.fulfill({ json: { ok: true, summary: { teamCount: 3 } } });
+    });
+    await page.route("**/api/admin/cleanup-e2e-data", async route => {
+      if (++posts === 1) {
+        await gate.promise;
+        return route.fulfill({ status: 500, json: { ok: false, message: "모의 정리 실패" } });
+      }
+      return route.fulfill({ json: { ok: true, e2eUserCount: 5, personalUserCount: 7 } });
+    });
+    page.on("dialog", dialog => confirm ? dialog.accept() : dialog.dismiss());
+    await page.goto("/admin");
+    await page.getByRole("button", { name: "데이터 관리" }).click();
+    const clean = page.getByRole("button", { name: "e2e 테스트 정리" });
+    expect(posts).toBe(0);
+    await clean.click();
+    expect(posts).toBe(0);
+    confirm = true;
+    await clean.evaluate(button => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a cleanup button");
+      button.click();
+      button.click();
+    });
+    await expect.poll(() => posts).toBe(1);
+    gate.resolve();
+    await expect(page.getByText("모의 정리 실패")).toBeVisible();
+    expect(summaries).toBe(1);
+    await clean.click();
+    await expect.poll(() => summaries).toBe(2);
+    expect(posts).toBe(2);
+  });
+
+  test("구 응답의 전체 워크스페이스는 팀 수로 쓰지 않고 한 번만 재조회한다", async ({ page }) => {
+    let calls = 0;
+    await page.route("**/api/admin/summary*", route => {
+      calls++;
+      return route.fulfill({ json: { ok: true, summary: { workspaces: 999 } } });
+    });
+    await page.goto("/admin");
+    await expect(page.getByText("미확인", { exact: true })).toBeVisible();
+    await expect.poll(() => calls).toBe(2);
+    await expect(page.getByText("999", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: /전체 요약/ }).click();
+    await expect(page.getByText("999", { exact: true })).toBeVisible();
+    expect(calls).toBe(2);
   });
 });

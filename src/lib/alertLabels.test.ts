@@ -1,6 +1,8 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { buildInAppCandidates } from "@/lib/inAppAlerts";
+import { emptyExternalState, externalPairKey } from "@/lib/externalMatchAlerts";
 import {
   formatAlertBannerText,
   formatDocumentTitleAlertSuffix,
@@ -214,9 +216,42 @@ describe("알림 공통 문구(8-21-6)", () => {
       assert.ok(src.includes(`${fn}(`), fn);
     }
     // 앱 내부만 대상(고객/매물) 설명을 추가. OS 제목/본문/링크 검증은 위에서 그대로 유지한다.
-    assert.match(src, /matchDescription\(g\.side\)/);
+    assert.match(src, /matchDescription\(g\.side, false, teamProperty\)/);
     assert.match(src, /matchDescription\(u\.baseKind, true\)/);
     assert.ok(!/팀에서 공유한/.test(src));
+  });
+
+  it("소유 관계를 전달해도 본인·역방향·사이트내·협업 문구는 유지하고 팀원 매물만 구분한다", () => {
+    const own = matchPairKey("c1", "p1");
+    const shared = matchPairKey("c2", "p2");
+    const reverse = matchPairKey("c3", "p3");
+    const site = matchPairKey("c4", "p4");
+    const cards = buildInAppCandidates({
+      team: {
+        shareSeeded: { customers: true, properties: true, navi: true },
+        matchSeeded: true, newMatchSeeded: true,
+        knownShare: { customers: [], properties: [], navi: [] },
+        unseenShare: { customers: [], properties: [], navi: [] },
+        knownMatch: [own, shared, reverse], knownNewMatch: [site],
+        unseenMatchCustomer: [own, shared], unseenMatchProperty: [reverse],
+        unseenNewMatchCustomer: [site], unseenNewMatchProperty: [], alertSince: {},
+      },
+      teamPropertyPairs: new Set([shared, reverse, site]),
+      external: {
+        ...emptyExternalState(), baselineDone: true,
+        unseen: [{ baseKind: "customer", baseId: "c5", publicId: "pub",
+          key: externalPairKey("customer", "c5", "pub"), since: 5 }],
+      },
+      chatEvents: [], now: 10,
+    });
+    const labels = cards.map(({ title, text }) => [title, text]);
+    assert.deepEqual(labels.sort(), [
+      ["새 매칭 · 고객", "내 고객 조건에 맞는 매물 1건이 있어요."],
+      ["새 매칭 · 팀원 매물", "내 고객 조건에 맞는 팀원 매물 1건이 있어요."],
+      ["새 매칭 · 매물", "내 매물 조건에 맞는 고객 1명이 있어요."],
+      ["새 매칭 · 고객 · 사이트내", "내 고객 조건에 맞는 매물 1건이 있어요."],
+      ["협업매칭 · 고객", "협업 조건에 맞는 매물 1건이 있어요."],
+    ].sort());
   });
 });
 

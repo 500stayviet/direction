@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/adminAuth";
-import { adminBatches, adminFilteredPage, adminRange, isListedTeam } from "@/lib/adminPagination";
+import { adminBatches, adminRange, adminTeamPage } from "@/lib/adminPagination";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
 async function __GET_handler(request: Request) {
@@ -49,25 +49,9 @@ async function __GET_handler(request: Request) {
     return text;
   }
 
-  async function* candidates() {
-    const groups = adminBatches((start, end, first) => admin
-      .from("workspaces")
-      .select("id, name, created_at, members:workspace_members(count)", first ? { count: "exact" } : {})
-      .order("created_at", { ascending: false }).order("id", { ascending: false })
-      .range(start, end));
-    for await (const w of groups) {
-      yield {
-        id: w.id, name: w.name ?? "팀 공간", createdAt: w.created_at,
-        memberCount: Number(w.members[0]?.count ?? 0),
-      };
-    }
-  }
-
   try {
     const memberText = await memberSearchText();
-    const { rows, total, hasMore } = await adminFilteredPage(
-      candidates(), { limit, offset }, team => isListedTeam(team, q, memberText)
-    );
+    const { rows, total, hasMore } = await adminTeamPage(admin, { limit, offset }, q, memberText);
     return NextResponse.json({ ok: true, q: rawQ, limit, offset, total, hasMore, teams: rows });
   } catch (e) {
     return NextResponse.json(

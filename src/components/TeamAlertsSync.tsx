@@ -6,6 +6,8 @@ import {
   peekCurrentUser,
   subscribeAuthChange,
 } from "@/lib/auth";
+import { isTeamPropertyForMyCustomer } from "@/lib/matchDisplay";
+import { parseMatchPairKey } from "@/lib/alertMessaging";
 import { useMatchPoolEntities } from "@/hooks/useMatchPool";
 import { useExternalBadgeCounts, useExternalMatchAlerts } from "@/hooks/useExternalMatchAlerts";
 import { canSyncMatchAlerts, canSyncShareAlerts } from "@/lib/alertSyncGate";
@@ -96,6 +98,25 @@ export function useAlertBadgeCounts() {
   }, [snap, userId, external]);
 }
 
+// 현재 매칭 풀에서 확인한 표시용 쌍만 전달한다. 선점·미읽음·저장 이력과 독립적이다.
+let labels: { userId: string; pairs: ReadonlySet<string> } | null = null;
+const labelListeners = new Set<() => void>();
+function subscribeLabels(listener: () => void) {
+  labelListeners.add(listener);
+  return () => { labelListeners.delete(listener); };
+}
+export function useTeamPropertyPairs(userId: string) {
+  return useSyncExternalStore(subscribeLabels,
+    () => labels?.userId === userId ? labels.pairs : undefined, () => undefined);
+}
+
+function publishLabels(next: typeof labels) {
+  if (next && labels?.userId === next.userId && next.pairs.size === labels.pairs.size &&
+      [...next.pairs].every(key => labels?.pairs.has(key))) return;
+  labels = next;
+  labelListeners.forEach(listener => listener());
+}
+
 /**
  * 로그인 후 공유·매칭 알람 동기화.
  * - 매칭 알림은 인증된 매칭 풀만 기준으로 한다 — 리스트·일정 캐시 준비나 상세 진입과 무관하다.
@@ -113,6 +134,7 @@ export function TeamAlertsSync() {
 
   useEffect(() => {
     ensureTeamAlertsUser(userId);
+    return () => publishLabels(null);
   }, [userId]);
 
   useEffect(() => {
@@ -160,12 +182,21 @@ export function TeamAlertsSync() {
         properties: poolProperties,
         userId,
       });
+      const customersById = indexCustomers(poolCustomers);
+      const propertiesById = indexProperties(poolProperties);
+      const pairs = new Set(ownKeys.filter(key => {
+        const pair = parseMatchPairKey(key);
+        return pair && isTeamPropertyForMyCustomer(
+          customersById.get(pair.customerId), propertiesById.get(pair.propertyId), userId
+        );
+      }));
+      publishLabels({ userId, pairs });
       const sideMaps = buildMatchAlertSideMaps({
         userId,
         ownKeys,
         siteKeys,
-        customersById: indexCustomers(poolCustomers),
-        propertiesById: indexProperties(poolProperties),
+        customersById,
+        propertiesById,
       });
       // 내가 숨긴 항목 때문에만 빠진 쌍은 알림 기록을 보존한다(숨김을 풀어도 다시 알리지 않음)
       let preserved: { own: Set<string>; partner: Set<string> } | undefined;

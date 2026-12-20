@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { validAdminSince } from "@/lib/adminPagination";
+import { adminTeamPage, validAdminSince } from "@/lib/adminPagination";
 import { requireAdminSession } from "@/lib/adminAuth";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
@@ -56,16 +56,17 @@ async function __GET_handler(request: Request) {
       const result = await query;
       return result.error ? undefined : result.count ?? 0;
     };
-    const [entries, errorCount] = await Promise.all([
+    const [entries, errorCount, teams] = await Promise.all([
       Promise.all(Object.entries(queries).map(async ([key, query]) => {
         const result = await query;
         if (result.error || result.count == null) throw new Error("요약을 확인할 수 없습니다.");
         return [key, result.count] as const;
       })),
       badge(),
+      adminTeamPage(auth.admin, { limit: 0, offset: 0 }),
     ]);
     return NextResponse.json({
-      ok: true, session: auth.session, summary: Object.fromEntries(entries), errorCount,
+      ok: true, session: auth.session, summary: { ...Object.fromEntries(entries), teamCount: teams.total }, errorCount,
     });
   } catch (e) {
     return NextResponse.json(

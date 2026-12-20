@@ -1,3 +1,5 @@
+import type { createAdminClient } from "@/lib/supabase/admin";
+
 export const ADMIN_PAGE_SIZE = 20;
 
 export function adminPages(total: number, offset: number) {
@@ -179,4 +181,26 @@ export async function adminExactPage<T>(
   if (first.error || first.count == null || offset < first.count) return result;
   // 원래 요청한 페이지는 비어 있다. useAdminReport가 마지막 유효 페이지를 선택한다.
   return { ...first, data: [] };
+}
+
+/** 팀 탭과 요약은 같은 멤버 집계와 필터를 쓴다. 요약은 limit 0으로 행을 반환하지 않는다. */
+export function adminTeamPage(
+  admin: ReturnType<typeof createAdminClient>, range: { limit: number; offset: number },
+  q = "", memberText: ReadonlyMap<string, string> = new Map()
+) {
+  async function* candidates() {
+    const groups = adminBatches((start, end, first) => admin
+      .from("workspaces")
+      .select("id, name, created_at, members:workspace_members(count)", first ? { count: "exact" } : {})
+      .order("created_at", { ascending: false }).order("id", { ascending: false })
+      .range(start, end));
+    for await (const w of groups) {
+      yield {
+        id: w.id, name: w.name ?? "팀 공간", createdAt: w.created_at,
+        memberCount: Number(w.members[0]?.count ?? 0),
+      };
+    }
+  }
+
+  return adminFilteredPage(candidates(), range, team => isListedTeam(team, q, memberText));
 }
