@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import webpush from "web-push";
+import type { ShareDisplay } from "./resharePush";
 import {
   deepLinkForMatchPair,
   deepLinkForShareAlert,
@@ -102,6 +103,7 @@ export async function sendMatchWebPush(input: {
 
 export async function sendShareWebPush(input: {
   subscription: PushSubscriptionRow;
+  display?: ShareDisplay;
   tab: "customers" | "properties" | "navi";
   entityId: string;
   label: string;
@@ -110,7 +112,10 @@ export async function sendShareWebPush(input: {
   /** 호환용 — 더 이상 링크에 쓰지 않는다 */
   origin?: string;
 }): Promise<boolean> {
-  if (!ensureWebPushConfigured()) return false;
+  if (!ensureWebPushConfigured()) {
+    if (input.display) throw Error("Web Push not configured");
+    return false;
+  }
 
   const path = deepLinkForShareAlert(input.tab, input.entityId);
   const payload = JSON.stringify({
@@ -118,7 +123,9 @@ export async function sendShareWebPush(input: {
     title: formatShareAlertTitle(input.tab),
     body: formatShareAlertBody(input.tab),
     url: pushPath(path),
-    tag: `share:${input.tab}:${input.entityId}`,
+    ...(input.display
+      ? { tag: input.display.tag, shareGeneration: input.display.generation, replace: input.display.replace }
+      : { tag: `share:${input.tab}:${input.entityId}` }),
     ...(input.userId ? { account: pushAccountKey(input.userId) } : {}),
   });
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { RESHARE_PUSH_ENABLED, shareScope, shareWatermarks, type ShareWatermarks } from "./resharePush";
+
 import {
   formatOwnMatchBadgeLabel,
   formatSiteMatchBadgeLabel,
@@ -17,6 +19,7 @@ export type AlertTab = "customers" | "properties" | "navi";
 export type MatchAlertSide = "customer" | "property";
 
 export type AlertState = {
+  shareReadThrough?: ShareWatermarks;
   shareSeeded: Record<AlertTab, boolean>;
   matchSeeded: boolean;
   newMatchSeeded: boolean;
@@ -85,15 +88,16 @@ let skipRemoteUiPrefsSync = false;
  * 공유 철회·매칭 조건 소멸·원격 동기화로 목록에서 사라진 것은 확인이 아니므로 기록하지 않는다.
  * 메모리 전용·계정 전환 시 비움. tag 는 OS 알림 태그(match:/newMatch:/share:) 형식, at 은 확인 시각.
  */
-export type SeenEvent = { seq: number; uid: string; tag: string; at: number };
+type SeenShare = { scope: string; generation: number };
+export type SeenEvent = { seq: number; uid: string; tag: string; at: number; share?: SeenShare };
 const EMPTY_SEEN: readonly SeenEvent[] = Object.freeze([]);
 let seenEvents: readonly SeenEvent[] = EMPTY_SEEN;
 let seenSeq = 0;
 
-function noteSeen(tag: string) {
+function noteSeen(tag: string, share?: SeenShare) {
   if (!userId) return;
   seenSeq += 1;
-  seenEvents = [...seenEvents.slice(-199), { seq: seenSeq, uid: userId, tag, at: Date.now() }];
+  seenEvents = [...seenEvents.slice(-199), { seq: seenSeq, uid: userId, tag, at: Date.now(), ...(share && { share }) }];
 }
 
 /** 현재 계정의 확인 사건 — 참조는 새 사건이 생길 때만 바뀐다 */
@@ -150,6 +154,7 @@ function loadFromStorage(uid: string): AlertState {
         properties: Boolean(parsed.shareSeeded?.properties),
         navi: Boolean(parsed.shareSeeded?.navi),
       },
+      ...shareWatermarks(parsed.shareReadThrough),
       matchSeeded: Boolean(parsed.matchSeeded),
       newMatchSeeded: Boolean(parsed.newMatchSeeded),
       knownShare: {
@@ -552,8 +557,17 @@ export function syncShareIds(
   }
 
   if (!state.shareSeeded[tab]) {
+    const baseline: ShareWatermarks = {};
+    if (RESHARE_PUSH_ENABLED) {
+      for (const [id, meta] of entries) {
+        if (meta.ownerId && meta.generation !== null) {
+          baseline[shareScope({ tab, id, ownerId: meta.ownerId })] = meta.generation;
+        }
+      }
+    }
     state = {
       ...state,
+      ...shareWatermarks(state.shareReadThrough, baseline),
       shareSeeded: { ...state.shareSeeded, [tab]: true },
       knownShare: {
         ...state.knownShare,
@@ -837,7 +851,16 @@ function syncPartnerMatchPairs(
   notify();
 }
 
-export function markShareSeen(tab: AlertTab, id: string) {
+function recordShareView(tab: AlertTab, id: string, meta = shareMeta.get(tab + ":" + id)): SeenShare | undefined {
+  if (!RESHARE_PUSH_ENABLED || !meta?.ownerId || !isShareGeneration(meta.generation)) return;
+  const scope = shareScope({ tab, id, ownerId: meta.ownerId });
+  if ((state.shareReadThrough?.[scope] ?? -1) < meta.generation) {
+    state = { ...state, shareReadThrough: { ...state.shareReadThrough, [scope]: meta.generation } };
+  }
+  return { scope, generation: meta.generation };
+}
+
+export function markShareSeen(tab: AlertTab, id: string, meta?: ShareMeta) {
   if (!userId || !id) return;
   if (!state.unseenShare[tab].includes(id)) return;
   state = {
@@ -848,7 +871,7 @@ export function markShareSeen(tab: AlertTab, id: string) {
     },
   };
   clearAlertSince(shareAlertKey(tab, id));
-  noteSeen(`share:${tab}:${id}`);
+  noteSeen(`share:${tab}:${id}`, recordShareView(tab, id, meta));
   persist();
   notify();
 }
@@ -857,20 +880,30 @@ export function markShareSeen(tab: AlertTab, id: string) {
  * 로드돼도 알려진 읽음 ID를 기록해 뒤늦게 온 신규 알림이 되살아나지 않게 한다. */
 export function markShareDetailViewed(
   tab: "customers" | "properties",
-  entity: { id: string; createdBy?: string; workspaceShared?: boolean },
+  entity: { id: string; createdBy?: string; workspaceShared?: boolean; ownerUserId?: string; workspaceShareGeneration?: number },
   viewerId: string | null
 ) {
   if (!viewerId || viewerId !== userId || !entity.id || !entity.createdBy ||
       entity.createdBy === viewerId || entity.workspaceShared !== true) return;
   const id = entity.id;
+  const meta = { ownerId: entity.ownerUserId ?? null, generation: entity.workspaceShareGeneration ?? null };
+  const latest = shareMeta.get(tab + ":" + id);
+  if (RESHARE_PUSH_ENABLED && latest && (latest.ownerId !== meta.ownerId ||
+      (latest.generation ?? -1) > (meta.generation ?? -1))) return;
   if (state.unseenShare[tab].includes(id)) {
     if (!state.knownShare[tab].includes(id)) {
       state = { ...state, knownShare: { ...state.knownShare, [tab]: sortedUnique([...state.knownShare[tab], id]) } };
     }
-    markShareSeen(tab, id);
+    markShareSeen(tab, id, meta);
     return;
   }
-  if (state.knownShare[tab].includes(id)) return;
+  const before = state;
+  const viewed = recordShareView(tab, id, meta);
+  if (viewed && state !== before) noteSeen(shareAlertKey(tab, id), viewed);
+  if (state.knownShare[tab].includes(id)) {
+    if (before !== state) { persist(); notify(); }
+    return;
+  }
   state = {
     ...state,
     knownShare: { ...state.knownShare, [tab]: sortedUnique([...state.knownShare[tab], id]) },
