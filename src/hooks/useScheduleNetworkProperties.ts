@@ -6,7 +6,7 @@ import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { fetchScheduleNetworkProperties, networkPairKey, verifyNetworkCard } from "@/lib/networkMatchClient";
 import { SCHEDULE_NETWORK_PICKER_ENABLED } from "@/lib/scheduleNetworkGate";
 import { isScheduleNetworkCustomer, networkScheduleKind, type ScheduleNetworkProperty } from "@/lib/scheduleNetworkProperties";
-import { useNetworkMatches } from "./useNetworkMatches";
+import { useNetworkMatches } from "@/hooks/useNetworkMatches";
 import type { PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import type { Customer, ScheduleKind } from "@/lib/types";
 

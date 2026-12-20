@@ -33,4 +33,4 @@ async function lookup(request: Request) {
   }
 }
 
-export const GET = withApiErrorLog(lookup);
+export const GET = withApiErrorLog(lookup, { expectedStatuses: [401, 404] });

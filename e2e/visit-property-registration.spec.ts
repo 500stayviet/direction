@@ -48,7 +48,8 @@ test("방문 매물 등록 선택은 확정한 행에만 남고 시트 취소·�
       b.onResolve({filter:/^@\/(hooks\/(useNetworkMatches|useMatchAmountFilter|useMatchPrefs)|lib\/(auth|networkMatchClient|storage)|components\/(PropertyLoadPicker|AppLoading))$/},
         args=>({path:args.path,namespace:"mock"}));
       b.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
-        export const AppLoading=()=>null, networkPairKey=()=>"", getAuthEpoch=()=>1, getAccessToken=async()=>null, peekCurrentUser=()=>null,
+        export const AppLoading=()=>null, networkPairKey=()=>"", getAuthEpoch=()=>1,
+         subscribeAuthChange=()=>()=>{}, fetchScheduleNetworkProperties=async()=>({ok:false}), verifyNetworkCard=async()=>"error", getAccessToken=async()=>null, peekCurrentUser=()=>null,
          readVisitRegistrationListings=async()=>{
            window.readCount=(window.readCount||0)+1;
            if(window.readCount===1)return null;
