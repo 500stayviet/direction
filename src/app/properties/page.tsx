@@ -38,7 +38,7 @@ import {
   getTeamAlertsSnapshot,
   hasUnseenMatchForProperty,
   isShareUnseen,
-  markShareSeen,
+  markShareRowSeen,
   subscribeTeamAlerts,
 } from "@/lib/teamAlerts";
 import {
@@ -185,9 +185,7 @@ function PropertyListPageInner() {
   };
 
   const openProperty = (p: ListedProperty) => {
-    if (isShareUnseen("properties", p.id)) {
-      markShareSeen("properties", p.id);
-    }
+    markShareRowSeen("properties", p, myId);
     if (!routePending) startRoute(() => router.push(propertyHref(p)));
   };
 
@@ -308,7 +306,7 @@ function PropertyListPageInner() {
                   onToggleNetwork={() => void actions.toggleNetwork(p)}
                   onToggleTeam={() => void actions.toggleTeam(p)}
                   variant="label"
-                  teamNew={isShareUnseen("properties", p.id)}
+                  teamNew={isShareUnseen("properties", p.id, p)}
                 />
               ) : null
             }
@@ -331,7 +329,7 @@ function PropertyListPageInner() {
                 onSwipeLeft={
                   rights.canRestore
                     ? () => {
-                        markShareSeen("properties", p.id);
+                        markShareRowSeen("properties", p, myId);
                         router.push(`/properties/${p.id}?restore=1`);
                       }
                     : rights.canComplete

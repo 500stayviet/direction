@@ -15,6 +15,7 @@ import {
   getExternalAlertsSnapshot,
   getExternalDetailObserved,
   getExternalDetailVersion,
+  onExternalRefreshNeeded,
   selectExternalCardUnseenIds,
   subscribeExternalAlerts,
   type ExternalAlertPair,
@@ -119,10 +120,11 @@ export function useExternalMatchAlerts(userId: string | null) {
     }
     inFlight.current = true;
     const gen = genRef.current;
+    const epoch = getAuthEpoch();
     const res = await fetchNetworkAlertPairs();
     if (gen !== genRef.current) return;
     inFlight.current = false;
-    if (res.ok) {
+    if (res.ok && epoch === getAuthEpoch()) {
       // 저장되는 알림 상태에는 상호를 넣지 않는다 — 쌍 식별 필드만 넘긴다
       const plainPairs: ExternalAlertPair[] = res.pairs.map((p) => ({
         baseKind: p.baseKind,
@@ -146,6 +148,18 @@ export function useExternalMatchAlerts(userId: string | null) {
   }, [refresh]);
 
   useVisiblePolling(refresh, EXTERNAL_ALERT_POLL_MS, Boolean(userId));
+
+  // D2 복귀·권한 거절 이후에는 진행 중이던 응답과 제외 재판정용 캐시도 교체한다.
+  useEffect(() => {
+    if (!userId) return;
+    return onExternalRefreshNeeded(userId, () => {
+      genRef.current += 1;
+      inFlight.current = false;
+      dirty.current = false;
+      lastPairs.current = null;
+      void refresh();
+    });
+  }, [userId, refresh]);
 
   // 내 매칭 풀·저장소 변경(로컬 이벤트) 시 서버 스냅샷을 다시 읽는다
   useEffect(() => {

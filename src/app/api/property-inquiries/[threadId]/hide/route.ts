@@ -1,6 +1,6 @@
+import { alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
-import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { loadParticipantThread, mapInquiryRpcError, normalizeHideResult, parseHideBody } from "@/lib/propertyInquiry";
 
 type Params = { params: Promise<{ threadId: string }> };
@@ -12,7 +12,8 @@ type Params = { params: Promise<{ threadId: string }> };
  * 같은 clientRequestId 재전송은 상태를 바꾸지 않는다(재문의로 다시 표시한 방을 되숨기지 않음).
  */
 async function __POST_handler(request: Request, { params }: Params) {
-  const auth = await getAuthUserFromToken(getBearerToken(request));
+  const auth = await alertAuth(request, "chat");
+  if (auth instanceof Response) return auth;
   if (!auth) return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
   const { threadId } = await params;
 
@@ -30,7 +31,7 @@ async function __POST_handler(request: Request, { params }: Params) {
     const thread = await loadParticipantThread(auth.admin, threadId, auth.user.id);
     if (!thread) return NextResponse.json({ ok: false, message: "대화를 찾을 수 없습니다." }, { status: 404 });
 
-    const { data, error } = await auth.admin.rpc("hide_property_inquiry", {
+    const { data, error } = await auth.admin.rpc(auth.sync ? "hide_inquiry_with_notification_count" : "hide_property_inquiry", {
       p_actor: auth.user.id,
       p_thread_id: thread.id,
       p_seen_message_id: parsed.lastMessageId,
@@ -50,4 +51,4 @@ async function __POST_handler(request: Request, { params }: Params) {
   }
 }
 
-export const POST = withApiErrorLog(__POST_handler);
+export const POST = withApiErrorLog(__POST_handler, trialLogOptions);

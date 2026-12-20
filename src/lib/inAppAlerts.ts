@@ -15,6 +15,7 @@ import {
 import { externalAlertHref, type ExternalAlertState } from "@/lib/externalMatchAlerts";
 import { pairAlertSinceKey, type AlertState, type ShareMeta } from "@/lib/teamAlerts";
 import { bannerKeyOfAlertId, externalBannerKey, internalBannerKey } from "@/lib/matchBannerHistory";
+import type { ShareEvent } from "@/lib/shareAck";
 import { buildShareClaim, type ChatBannerClaim, type ServerBannerClaim } from "@/lib/inAppBannerClaim";
 import { compareUnreadPosition, type UnreadPosition } from "@/lib/inquiryUnread";
 
@@ -37,10 +38,12 @@ export type InAppAlert = {
   since: number;
   /** 채팅 — 이 카드가 묶은 증가 이벤트 ID(카드를 끝낼 때 이것만 소비한다) */
   eventIds?: string[];
+  /** D4의 카드에 실제로 포함된 메시지 키. 이후 수신은 별도 카드다. */
+  chatKeys?: string[];
   /** 매칭(match/newMatch/external) — 계정별 쌍 키. 발생 시각·종류·방향이 달라도 같은 쌍은 같은 키(최초 1회만 표시) */
   bannerKey?: string;
   /**
-   * 공유·채팅 — 입장 직전 서버에 요청할 선점 내용(세대/위치). 공유·채팅 카드는 항상 가진다(없으면 후보가 되지 않는다 — 로컬 승인 없음).
+   * 공유·채팅 — 입장 직전 서버에 요청할 선점 내용(세대/위치). 기존 공유·채팅 카드는 항상 가진다(없으면 후보가 되지 않는다 — 로컬 승인 없음).
    * 카드 ID 에 같은 세대/위치가 들어 있어, 새 세대·새 위치는 별도 카드(새 ID)가 된다 — 늦은 승패가 새 카드에 적용되지 않는다.
    */
   serverClaim?: ServerBannerClaim;
@@ -49,7 +52,7 @@ export type InAppAlert = {
 };
 
 /** id 는 발생 시각 기반 문자열이라 새로고침 뒤 번호가 다시 시작해도 이전 표시 이력과 겹치지 않는다 */
-export type ChatEvent = { id: string; threadId: string; added: number; at: number; position?: UnreadPosition };
+export type ChatEvent = { id: string; threadId: string; added: number; at: number; position?: UnreadPosition; groupKey?: string };
 
 export const MAX_QUEUE = 20;
 export const MAX_VISIBLE_ALERTS = 3;
@@ -123,6 +126,7 @@ export function buildInAppCandidates(input: {
    * (동기화 전 복원본·세대 필드 없는 구 응답·생략은 후보 없음 — 로컬로 표시를 승인하지 않는다. 미확인 배지는 별개로 유지).
    */
   shareMeta?: ReadonlyMap<string, ShareMeta>;
+  shareEvents?: readonly ShareEvent[];
 }): InAppAlert[] {
   const { team, external, chatEvents, now, names, shareMeta } = input;
   const out: InAppAlert[] = [];
@@ -156,22 +160,24 @@ export function buildInAppCandidates(input: {
 
   for (const tab of ["customers", "properties", "navi"] as const) {
     if (!team.shareSeeded[tab]) continue;
-    for (const id of team.unseenShare[tab]) {
+    const entries = input.shareEvents?.filter((e) => e.kind === tab)
+      ?? team.unseenShare[tab].map((id) => buildShareClaim(tab, id, shareMeta?.get(`${tab}:${id}`)));
+    for (const serverClaim of entries) {
       // 아직 이번 세션 목록으로 확인되지 않았거나 소유자·세대가 미확정인 건 — 표시하지 않는다(로컬 승인 없음)
-      const serverClaim = buildShareClaim(tab, id, shareMeta?.get(`${tab}:${id}`));
       if (!serverClaim) continue;
+      const id = serverClaim.itemId;
+      const key = "key" in serverClaim && typeof serverClaim.key === "string" ? serverClaim.key : undefined;
       const since = sinceOf(team.alertSince, `share:${tab}:${id}`);
       out.push({
         // 소유자·세대가 ID 에 들어 있어 재공유(새 세대)는 새 카드가 된다
-        id: `share:${tab}:${serverClaim.ownerId}:g${serverClaim.generation}:${id}@${since}`,
-        legacyId: legacyShareAlertId(tab, id, since),
+        id: key ? `${key}@0` : `share:${tab}:${serverClaim.ownerId}:g${serverClaim.generation}:${id}@${since}`,
+        ...(key ? { bannerKey: key } : { legacyId: legacyShareAlertId(tab, id, since), serverClaim }),
         kind: "share",
         target: shareTargets[tab],
         title: `신규 팀공유 · ${shareLabels[tab]}`,
         text: formatShareAlertBody(tab),
         href: deepLinkForShareAlert(tab, id),
         since: since || now,
-        serverClaim,
       });
     }
   }
@@ -189,9 +195,30 @@ export function buildInAppCandidates(input: {
     });
   }
 
+  // D4에서는 같은 응답의 같은 방에서 생성된 고정 묶음만 표시한다.
+  const batches = new Map<string, ChatEvent[]>();
+  for (const e of chatEvents) {
+    if (!e.groupKey) continue;
+    const batch = batches.get(e.groupKey) ?? [];
+    batch.push(e);
+    batches.set(e.groupKey, batch);
+  }
+  for (const [key, batch] of batches) {
+    const first = batch[0];
+    const keys = batch.map(e => e.id);
+    out.push({
+      id: `${key}@batch`, bannerKey: key, chatKeys: keys, eventIds: keys,
+      kind: "chat", target: "chat", since: first.at,
+      title: namedTitle("채팅 · 새 메시지", names?.chat?.get(first.threadId)),
+      text: formatChatAlertText(keys.length),
+      href: `/chat/${encodeURIComponent(first.threadId)}`,
+    });
+  }
+
   // 채팅은 방별 새 증가 이벤트 — 같은 방의 이벤트는 한 카드로 묶는다
   const byThread = new Map<string, { first: ChatEvent; added: number; at: number; ids: string[] }>();
   for (const e of chatEvents) {
+    if (e.groupKey) continue;
     const g = byThread.get(e.threadId);
     if (!g) byThread.set(e.threadId, { first: e, added: e.added, at: e.at, ids: [e.id] });
     else {
@@ -223,7 +250,8 @@ export function buildInAppCandidates(input: {
   const ids = new Set<string>();
   const hrefs = new Set<string>();
   return out.filter((a) => {
-    if (ids.has(a.id) || hrefs.has(a.href)) return false;
+    // 같은 ID를 쓰는 두 소유자의 공유도 각각 확인한다.
+    if (ids.has(a.id) || (hrefs.has(a.href) && !(a.kind === "share" && a.bannerKey))) return false;
     ids.add(a.id);
     hrefs.add(a.href);
     return true;
@@ -258,15 +286,17 @@ export function mergeQueue(
   const kept = queue
     .filter(
       (q) =>
-        (candIds.has(q.id) || (q.kind === "chat" && activeIds.has(q.id) && chatSuccessorHref.has(q.href))) &&
+        (candIds.has(q.id) || (q.kind === "chat" && !q.chatKeys && activeIds.has(q.id) && chatSuccessorHref.has(q.href))) &&
         (!shown.has(q.id) || activeIds.has(q.id))
     )
     .map((q) => {
-      const current = byId.get(q.id);
-      if (current && q.kind === "match" && q.target === "customer" && current.text !== q.text) {
-        return { ...q, title: current.title, text: current.text };
+      const candidate = byId.get(q.id);
+      // 일부 메시지만 다른 기기에서 확인한 경우 남은 키와 건수를 함께 갱신한다.
+      if (candidate?.chatKeys && candidate.chatKeys.join() !== q.chatKeys?.join()) return candidate;
+      if (candidate && q.kind === "match" && q.target === "customer" && candidate.text !== q.text) {
+        return { ...q, title: candidate.title, text: candidate.text };
       }
-      const title = current?.title;
+      const title = candidate?.title;
       return title !== undefined && title !== q.title ? { ...q, title } : q;
     });
   const have = new Set(kept.map((q) => q.id));
@@ -274,7 +304,7 @@ export function mergeQueue(
   const added = candidates.filter((c) => !shown.has(c.id) && !have.has(c.id) && !haveHref.has(c.href));
   const next = [...kept, ...added].slice(0, MAX_QUEUE);
   // 내용이 같으면 같은 배열(불필요한 렌더 방지)
-  return next.length === queue.length && next.every((n, i) => n.id === queue[i].id && n.text === queue[i].text && n.title === queue[i].title) ? (queue as InAppAlert[]) : next;
+  return next.length === queue.length && next.every((n, i) => n.id === queue[i].id && n.text === queue[i].text && n.title === queue[i].title && n.chatKeys === queue[i].chatKeys) ? (queue as InAppAlert[]) : next;
 }
 
 /** 표시 순서대로 최대 3개. 자동 종료는 호출부에서 첫 카드만 허용한다. */

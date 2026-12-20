@@ -4,6 +4,8 @@
  * 이 모듈은 화면 표시 알림용 폴링 상태이며 OS 푸시·실시간 보장은 하지 않는다.
  */
 
+import type { AckSync } from "@/lib/alertAcknowledgements";
+import { parseChatEventKey, validateChatKeys } from "@/lib/chatAck";
 import { clearCounterpartNames, removeChatCounterpartName } from "@/lib/counterpartNames";
 
 export const UNREAD_POLL_MS = 5_000;
@@ -20,6 +22,7 @@ export type UnreadSnapshot = {
   matchByThread?: Readonly<Record<string, UnreadMatchLink>>;
   /** 선택(048) — 없으면 개수 증가만으로 감지한다(구 서버 호환) */
   positionByThread?: Readonly<Record<string, UnreadPosition>>;
+  keysByThread?: Readonly<Record<string, readonly string[]>>;
 };
 
 const POSITION_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
@@ -56,13 +59,14 @@ export function isCount(v: unknown): v is number {
 
 /** 서버 응답(total, threads)을 검증해 스냅샷으로 — 하나라도 이상하면 null(성공·0 으로 다루지 않는다). */
 export function parseUnreadResponse(json: unknown): UnreadSnapshot | null {
-  const o = json as { total?: unknown; threads?: unknown } | null;
+  const o = json as { exact?: unknown; total?: unknown; threads?: unknown } | null;
   if (!o || typeof o !== "object" || !isCount(o.total) || !Array.isArray(o.threads)) return null;
+  const keysByThread: Record<string, string[]> = {};
   const by: Record<string, number> = {};
   const matchByThread: Record<string, UnreadMatchLink> = {};
   const positionByThread: Record<string, UnreadPosition> = {};
   let sum = 0;
-  for (const r of o.threads as { threadId?: unknown; unreadCount?: unknown; match?: unknown; lastUnread?: unknown }[]) {
+  for (const r of o.threads as { threadId?: unknown; unreadCount?: unknown; match?: unknown; notificationKeys?: unknown; lastUnread?: unknown }[]) {
     if (!r || typeof r.threadId !== "string" || r.threadId === "" || !isCount(r.unreadCount) || r.unreadCount < 1) {
       return null;
     }
@@ -78,6 +82,10 @@ export function parseUnreadResponse(json: unknown): UnreadSnapshot | null {
     // 위치는 선택 — 누락·형식 오류는 위치만 생략하고 집계는 그대로 받는다
     const pos = parseUnreadPosition(r.lastUnread);
     if (pos) positionByThread[r.threadId] = pos;
+    if (o.exact === true) {
+      if (!validateChatKeys(r.threadId, r.notificationKeys, r.unreadCount, pos ?? undefined)) return null;
+      keysByThread[r.threadId] = r.notificationKeys;
+    }
     sum += r.unreadCount;
     if (!Number.isSafeInteger(sum)) return null;
   }
@@ -85,6 +93,7 @@ export function parseUnreadResponse(json: unknown): UnreadSnapshot | null {
   return {
     total: o.total,
     byThread: by,
+    ...(o.exact === true ? { keysByThread } : {}),
     ...(Object.keys(matchByThread).length ? { matchByThread } : {}),
     ...(Object.keys(positionByThread).length ? { positionByThread } : {}),
   };
@@ -96,7 +105,7 @@ export function unreadBadgeText(n: number): string {
 }
 
 /** 방별 새 미읽음 증가 사건 — 알림 카드 큐가 소비한다 */
-export type UnreadEvent = { id: string; threadId: string; added: number; at: number; position?: UnreadPosition };
+export type UnreadEvent = { id: string; threadId: string; added: number; at: number; position?: UnreadPosition; groupKey?: string };
 
 /**
  * 이전·새 스냅샷 비교 — 알림은 "다른 방"의 미읽음이 늘었거나 마지막 수신 메시지 위치가 전진했을 때만, 방마다 한 건씩.
@@ -117,6 +126,12 @@ export function diffUnreadByThread(
     const before = prev.byThread[id] ?? 0;
     const np = next.positionByThread?.[id];
     const pp = prev.positionByThread?.[id];
+    if (next.keysByThread && prev.keysByThread) {
+      const known = new Set(prev.keysByThread[id]);
+      const added = next.keysByThread[id].filter(k => !known.has(k)).length;
+      if (added) grown.push({ threadId: id, added, position: np });
+      continue;
+    }
     const countUp = n > before;
     const posUp = Boolean(np && pp && compareUnreadPosition(np, pp) > 0);
     if (countUp || posUp) grown.push({ threadId: id, added: countUp ? n - before : 1, ...(np ? { position: np } : {}) });
@@ -131,6 +146,7 @@ function sameSnapshot(a: UnreadSnapshot | null, b: UnreadSnapshot): boolean {
   return ka.every(
     (k) =>
       a.byThread[k] === b.byThread[k] &&
+      JSON.stringify(a.keysByThread?.[k]) === JSON.stringify(b.keysByThread?.[k]) &&
       JSON.stringify(a.matchByThread?.[k]) === JSON.stringify(b.matchByThread?.[k]) &&
       JSON.stringify(a.positionByThread?.[k]) === JSON.stringify(b.positionByThread?.[k])
   );
@@ -170,6 +186,7 @@ export function ensureUnreadOwner(uid: string | null | undefined) {
   const next = uid ?? null;
   if (next === owner) return;
   owner = next;
+  resetChatEvents();
   snap = null;
   events = EMPTY_EVENTS;
   clearCounterpartNames("chat"); // 표시 전용 상대 업체명도 계정과 함께 비운다
@@ -200,6 +217,10 @@ export function applyUnreadSnapshot(
       if (!links[id] && snap.matchByThread[id]) links[id] = snap.matchByThread[id];
     }
     if (Object.keys(links).length) next = { ...next, matchByThread: links };
+  }
+  if (next.keysByThread) {
+    applyChatSnapshot(uid, next, opts.openThreadId ?? null);
+    return true;
   }
   // 사건은 이번 응답이 직접 준 위치로만 판단·기록한다(유지된 옛 위치로 선점하면 새 메시지 배너가 막힐 수 있다)
   const found = diffUnreadByThread(snap, next, opts.openThreadId ?? null);
@@ -284,6 +305,13 @@ export function settleGoneThread(uid: string, threadId: string) {
   unreadEpoch += 1;
   if (uid !== owner) return;
   removeChatCounterpartName(uid, threadId);
+  if (chatSource?.keysByThread) {
+    const keysByThread = { ...chatSource.keysByThread };
+    delete keysByThread[threadId];
+    chatSource = { ...chatSource, keysByThread };
+    projectChat();
+    return;
+  }
   let changed = false;
   if (snap !== null && (snap.byThread[threadId] ?? 0) > 0) {
     const prev = snap.byThread[threadId];
@@ -306,6 +334,7 @@ export function clearUnread(uid: string) {
   // 인증 만료 전에 요청한 집계 응답이 뒤늦게 와서 지운 집계·업체명을 되살리지 못하게 진행 중 응답을 무효화한다
   unreadEpoch += 1;
   clearCounterpartNames("chat");
+  resetChatEvents();
   if (snap === null && events.length === 0) return;
   snap = null;
   events = EMPTY_EVENTS;
@@ -316,10 +345,103 @@ export function clearUnread(uid: string) {
 export function consumeUnreadEvents(uid: string, ids: readonly string[]) {
   if (uid !== owner || ids.length === 0) return;
   const drop = new Set(ids);
+  if (chatSource) for (const id of ids) consumedChat.add(id);
   const next = events.filter((e) => !drop.has(e.id));
   if (next.length === events.length) return;
   events = next.length === 0 ? EMPTY_EVENTS : next;
   emit();
+}
+
+// D4 — 서버 원본과 전송 대기를 분리하고 남은 집합을 다시 세어 읽음과 닫기의 중복 차감을 막는다.
+let chatSource: UnreadSnapshot | null = null;
+let chatOpen: string | null = null;
+let baseline: Set<string> | null = null;
+const consumedChat = new Set<string>();
+let chatSync: { uid: string; sync: AckSync; current: () => boolean } | null = null;
+
+function resetChatEvents() {
+  chatSource = null;
+  chatOpen = null;
+  baseline = null;
+  consumedChat.clear();
+}
+
+function applyChatSnapshot(uid: string, next: UnreadSnapshot, open: string | null) {
+  chatSource = next;
+  chatOpen = open;
+  if (!baseline) {
+    // 첫 설치 이전의 미읽음만 제외한다. 이후 미표시 대기는 서버 집합과 기기 이력으로 복원한다.
+    const key = `realty_chat_initial_v1:${uid}`;
+    const initial = Object.values(next.keysByThread!).flat();
+    baseline = new Set(initial);
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (Array.isArray(saved) && saved.every(k => parseChatEventKey(k))) baseline = new Set(saved);
+      else localStorage.setItem(key, JSON.stringify(initial));
+    } catch { /* 저장소 차단 시 현재 세션 기준만 유지 */ }
+  }
+  projectChat();
+}
+
+function projectChat() {
+  if (!chatSource?.keysByThread || !baseline) return;
+  const acked = new Set(chatSync && chatSync.uid === owner && chatSync.current() ? chatSync.sync.ackedKeys("chat") : []);
+  const keysByThread: Record<string, string[]> = {};
+  const byThread: Record<string, number> = {};
+  const positionByThread: Record<string, UnreadPosition> = {};
+  const live = new Set<string>();
+  for (const [id, raw] of Object.entries(chatSource.keysByThread)) {
+    const keys = raw.filter(k => !acked.has(k));
+    if (!keys.length) continue;
+    keysByThread[id] = keys;
+    byThread[id] = keys.length;
+    const { at, messageId } = parseChatEventKey(keys[keys.length - 1])!;
+    positionByThread[id] = { at, messageId };
+    for (const key of keys) live.add(key);
+  }
+  const next = { ...chatSource, keysByThread, byThread, positionByThread, total: live.size };
+  const kept = events.filter(e => live.has(e.id) && e.threadId !== chatOpen && !consumedChat.has(e.id));
+  const known = new Set(kept.map(e => e.id));
+  const time = Date.now();
+  for (const [threadId, keys] of Object.entries(keysByThread)) {
+    if (threadId === chatOpen) continue;
+    const fresh = keys.filter(k => !baseline!.has(k) && !known.has(k) && !consumedChat.has(k));
+    // 같은 응답에서 들어온 건만 묶는다. 다음 수신은 앞 카드에 합치지 않는다.
+    for (let i = 0; i < fresh.length; i += READ_BATCH_MAX) {
+      const batch = fresh.slice(i, i + READ_BATCH_MAX);
+      const groupKey = batch[batch.length - 1];
+      for (const id of batch) kept.push({ id, threadId, groupKey, at: time, added: 1 });
+    }
+  }
+  const changed = !sameSnapshot(snap, next);
+  const eventsChanged = kept.length !== events.length || kept.some((e, i) => e !== events[i]);
+  if (changed) snap = next;
+  if (eventsChanged) events = kept;
+  if (changed || eventsChanged) emit();
+}
+
+export function attachChatAckSync(uid: string, sync: AckSync, current: () => boolean) {
+  chatSync = { uid, sync, current };
+  let previous: Set<string> | null = null;
+  const update = () => {
+    if (chatSync?.sync !== sync || uid !== owner || !current()) return;
+    const keys = new Set(sync.ackedKeys("chat"));
+    const removed = previous && [...previous].some(key => !keys.has(key));
+    if (previous && !removed && previous.size === keys.size) return;
+    previous = keys;
+    if (removed) {
+      // 다른 탭이 먼저 전송한 키나 거절·만료된 키는 최신 조회가 올 때까지 되살리지 않는다.
+      if (chatSource && snap?.keysByThread) chatSource = snap;
+      invalidateUnreadFetches();
+      requestUnreadRefresh();
+    } else projectChat();
+  };
+  const off = sync.onChange(update);
+  update();
+  return () => {
+    off();
+    if (chatSync?.sync === sync) chatSync = null;
+  };
 }
 
 /** 전역 동기화에 즉시 갱신을 요청한다(읽음 저장 성공 뒤 등) */

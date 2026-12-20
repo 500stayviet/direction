@@ -1,3 +1,4 @@
+import { alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
@@ -34,7 +35,8 @@ const PAGE_MAX = 100;
  * - after=커서: 그 이후 새 메시지(오름차순). 모두 (시각, ID) 순이라 같은 시각의 메시지도 누락되지 않는다.
  */
 async function __GET_handler(request: Request, { params }: Params) {
-  const auth = await getAuthUserFromToken(getBearerToken(request));
+  const auth = await alertAuth(request, "chat");
+  if (auth instanceof Response) return auth;
   if (!auth) return NextResponse.json(UNAUTH, { status: 401 });
   const { threadId } = await params;
 
@@ -92,7 +94,7 @@ async function __GET_handler(request: Request, { params }: Params) {
       () => fetchMessageRows(thread.id),
       // 양쪽 협업 카드 보강 — 실패해도 메시지 조회를 막지 않는다(null → 필드 생략, 화면은 이전 값 유지)
       () => loadThreadMatchData(auth.admin, [thread], auth.user.id).then((m) => m.get(thread.id) ?? null).catch(() => null),
-      () => before || after ? Promise.resolve(null) : firstUnreadMessage(auth.admin, thread.id, auth.user.id, cutoff, thread.hides?.[0])
+      () => before || after ? Promise.resolve(null) : firstUnreadMessage(auth.admin, thread.id, auth.user.id, cutoff, thread.hides?.[0], auth.sync)
     );
     const head = {
       ok: true as const,
@@ -202,5 +204,5 @@ async function __POST_handler(request: Request, { params }: Params) {
   }
 }
 
-export const GET = withApiErrorLog(__GET_handler);
+export const GET = withApiErrorLog(__GET_handler, trialLogOptions);
 export const POST = withApiErrorLog(__POST_handler);

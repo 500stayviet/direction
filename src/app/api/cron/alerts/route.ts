@@ -1,3 +1,6 @@
+import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
+import { productionRecipients, alertScope, alertDenied, trialLogOptions } from "@/lib/serverAlertPreview";
+import { completeRows } from "@/lib/serverWorkspaceEntities";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { withApiErrorLog } from "@/lib/appErrorLog";
@@ -19,6 +22,8 @@ async function __GET_handler(request: Request) {
     return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
   }
 
+  const scope = await alertScope(request);
+  if (scope === false) return alertDenied();
   if (!isWebPushConfigured()) {
     return NextResponse.json({
       ok: true,
@@ -41,20 +46,16 @@ async function __GET_handler(request: Request) {
   }
 
   const origin = resolveOrigin(request);
-  const { data: subRows, error } = await admin
-    .from("push_subscriptions")
-    .select("user_id");
-
-  if (error) {
-    return NextResponse.json({ ok: false, message: error.message }, { status: 500 });
-  }
-
+  const query = () => admin.from("push_subscriptions").select("user_id", {count:"exact"});
+  const subRows = await completeRows(query(), start => query().order("user_id").order("endpoint").range(start, start+499));
   const userIds = [...new Set((subRows ?? []).map((r) => r.user_id as string))];
-  const total = await dispatchAllAlertsForUsers(admin, userIds, origin);
+  const recipients = scope ? userIds.filter(id => scope.has(id)) : userIds;
+  const pilot = await productionRecipients(admin, recipients);
+  const total = await dispatchAllAlertsForUsers(admin, recipients, origin, pilot ?? (!!scope || isAlertD1ServerRequestAllowed(request)));
 
   return NextResponse.json({
     ok: true,
-    users: userIds.length,
+    users: recipients.length,
     sent: total.sent,
     skipped: total.skipped,
     shareSent: total.shareSent,
@@ -63,4 +64,4 @@ async function __GET_handler(request: Request) {
   });
 }
 
-export const GET = withApiErrorLog(__GET_handler);
+export const GET = withApiErrorLog(__GET_handler, trialLogOptions);

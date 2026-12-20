@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import webpush from "web-push";
+import type { ShareDisplay } from "./resharePush";
 import {
   deepLinkForMatchPair,
   deepLinkForShareAlert,
@@ -10,6 +11,20 @@ import {
 } from "@/lib/alertMessaging";
 import { normalizeNotificationPath } from "@/lib/notificationNavigation";
 import type { Customer, ListedProperty } from "@/lib/types";
+
+import { pushEventInput, pushIdentity, type PushKind } from "@/lib/pushEventIdentity";
+
+export const PUSH_TTL_SECONDS = {
+  match: 3600, newMatch: 3600, customers: 14400, properties: 14400, navi: 1800,
+  chat: 300, external: 3600,
+} as const;
+
+export type CheckedPush = { eventKey: string; expiresAt: number };
+function metadata(uid: string | undefined, kind: PushKind, checked?: CheckedPush) {
+  if (!uid || !checked) return {};
+  const hash = createHash("sha256").update(pushEventInput(uid, kind, checked.eventKey)).digest("hex");
+  return pushIdentity(pushAccountKey(uid), kind, hash);
+}
 
 export type PushSubscriptionRow = {
   endpoint: string;
@@ -60,6 +75,7 @@ export async function sendMatchWebPush(input: {
   userId?: string;
   /** 호환용 — 더 이상 링크에 쓰지 않는다 */
   origin?: string;
+  checked?: CheckedPush;
 }): Promise<boolean> {
   if (!ensureWebPushConfigured()) return false;
 
@@ -77,8 +93,11 @@ export async function sendMatchWebPush(input: {
     url: pushPath(path),
     tag: `${input.kind}:${input.customerId}::${input.propertyId}`,
     ...(input.userId ? { account: pushAccountKey(input.userId) } : {}),
+    ...metadata(input.userId, input.kind, input.checked),
   });
 
+  const ttl = input.checked ? Math.floor((input.checked.expiresAt - Date.now()) / 1000) : undefined;
+  if (ttl !== undefined && ttl <= 0) return false;
   try {
     await webpush.sendNotification(
       {
@@ -88,20 +107,20 @@ export async function sendMatchWebPush(input: {
           auth: input.subscription.auth,
         },
       },
-      payload
+      payload,
+      ttl === undefined ? undefined : { TTL: ttl }
     );
     return true;
   } catch (err: unknown) {
     const status = (err as { statusCode?: number })?.statusCode;
-    if (status === 404 || status === 410) {
-      return false;
-    }
+    if (status === 404 || status === 410) throw new SubscriptionExpired();
     throw err;
   }
 }
 
 export async function sendShareWebPush(input: {
   subscription: PushSubscriptionRow;
+  display?: ShareDisplay;
   tab: "customers" | "properties" | "navi";
   entityId: string;
   label: string;
@@ -109,8 +128,12 @@ export async function sendShareWebPush(input: {
   userId?: string;
   /** 호환용 — 더 이상 링크에 쓰지 않는다 */
   origin?: string;
+  checked?: CheckedPush;
 }): Promise<boolean> {
-  if (!ensureWebPushConfigured()) return false;
+  if (!ensureWebPushConfigured()) {
+    if (input.display) throw Error("Web Push not configured");
+    return false;
+  }
 
   const path = deepLinkForShareAlert(input.tab, input.entityId);
   const payload = JSON.stringify({
@@ -118,10 +141,15 @@ export async function sendShareWebPush(input: {
     title: formatShareAlertTitle(input.tab),
     body: formatShareAlertBody(input.tab),
     url: pushPath(path),
-    tag: `share:${input.tab}:${input.entityId}`,
+    ...metadata(input.userId, "share", input.checked),
+    ...(input.display
+      ? { tag: input.display.tag, shareGeneration: input.display.generation, replace: input.display.replace }
+      : input.checked ? {} : { tag: `share:${input.tab}:${input.entityId}` }),
     ...(input.userId ? { account: pushAccountKey(input.userId) } : {}),
   });
 
+  const ttl = input.checked ? Math.floor((input.checked.expiresAt - Date.now()) / 1000) : undefined;
+  if (ttl !== undefined && ttl <= 0) return false;
   try {
     await webpush.sendNotification(
       {
@@ -131,17 +159,18 @@ export async function sendShareWebPush(input: {
           auth: input.subscription.auth,
         },
       },
-      payload
+      payload,
+      ttl === undefined ? undefined : { TTL: ttl }
     );
     return true;
   } catch (err: unknown) {
     const status = (err as { statusCode?: number })?.statusCode;
-    if (status === 404 || status === 410) {
-      return false;
-    }
+    if (status === 404 || status === 410) throw new SubscriptionExpired();
     throw err;
   }
 }
+
+export class SubscriptionExpired extends Error {}
 
 export function resolveOrigin(request: Request): string {
   const fromEnv = process.env.NEXT_PUBLIC_APP_URL?.trim();

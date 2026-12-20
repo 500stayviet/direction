@@ -37,7 +37,7 @@ import {
   getTeamAlertsSnapshot,
   hasUnseenMatchForCustomer,
   isShareUnseen,
-  markShareSeen,
+  markShareRowSeen,
   subscribeTeamAlerts,
 } from "@/lib/teamAlerts";
 import {
@@ -206,9 +206,7 @@ function CustomerListPageInner() {
   };
 
   const openCustomer = (c: Customer) => {
-    if (isShareUnseen("customers", c.id)) {
-      markShareSeen("customers", c.id);
-    }
+    markShareRowSeen("customers", c, myId);
     if (!routePending) startRoute(() => router.push(customerHref(c)));
   };
 
@@ -308,7 +306,7 @@ function CustomerListPageInner() {
                   onToggleNetwork={() => void actions.toggleNetwork(c)}
                   onToggleTeam={() => void actions.toggleTeam(c)}
                   variant="label"
-                  teamNew={isShareUnseen("customers", c.id)}
+                  teamNew={isShareUnseen("customers", c.id, c)}
                   foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
                 />
               ) : null
@@ -332,7 +330,7 @@ function CustomerListPageInner() {
                 onSwipeLeft={
                   rights.canRestore
                     ? () => {
-                        markShareSeen("customers", c.id);
+                        markShareRowSeen("customers", c, myId);
                         router.push(`/customers/${c.id}?restore=1`);
                       }
                     : rights.canComplete

@@ -68,12 +68,14 @@ export async function requestWebNotificationPermission(): Promise<NotificationPe
 }
 
 /** 이 페이지가 띄운 Notification 객체 — 메모리 전용(계정별로 구분), 앱이 확인 완료한 것만 닫기 위해 보관한다 */
-const pageNotifications = new Map<string, { n: Notification; userId: string; shownAt: number }>();
+const pageNotifications = new Map<string, { n: Notification; userId: string; shownAt: number; kind: MatchAlertKind; pair: string }>();
 
-export function listPageNotifications(): { tag: string; userId: string; timestamp: number; close: () => void }[] {
+export function listPageNotifications(): { tag: string; kind: MatchAlertKind; pair: string; userId: string; timestamp: number; close: () => void }[] {
   return [...pageNotifications.entries()].map(([tag, v]) => ({
     tag,
     userId: v.userId,
+    kind: v.kind,
+    pair: v.pair,
     timestamp: v.shownAt,
     close: () => {
       try {
@@ -95,6 +97,7 @@ export function showMatchWebNotification(input: {
   userId: string;
   kind: MatchAlertKind;
   pairKey: string;
+  osTag?: string;
   customer: Customer;
   property: ListedProperty;
   url: string;
@@ -103,9 +106,10 @@ export function showMatchWebNotification(input: {
   if (typeof window === "undefined" || !("Notification" in window)) return false;
   if (Notification.permission !== "granted") return false;
 
-  const ck = channelKeyForPair(input.kind, input.pairKey, "web");
+  const historyKey = channelKeyForPair(input.kind, input.pairKey, "web");
+  const ck = input.osTag ?? historyKey;
   const seen = loadNotifiedPairKeys(input.userId);
-  if (seen.has(ck)) return false;
+  if (seen.has(historyKey)) return false;
 
   try {
     const n = new Notification(formatMatchAlertTitle(input.kind), {
@@ -118,16 +122,19 @@ export function showMatchWebNotification(input: {
       tag: ck,
       data: { url: input.url },
     });
-    pageNotifications.set(ck, { n, userId: input.userId, shownAt: Date.now() });
+    pageNotifications.set(ck, { n, kind: input.kind, pair: input.pairKey, userId: input.userId, shownAt: Date.now() });
     n.onclose = () => {
       if (pageNotifications.get(ck)?.n === n) pageNotifications.delete(ck);
     };
     n.onclick = () => {
       window.focus();
+      window.dispatchEvent(new CustomEvent("direction-page-click", {
+        detail: {uid: input.userId, kind: input.kind, pair: input.pairKey}
+      }));
       // 유효한 같은 서비스 경로일 때만 앱 안에서 이동(전체 새로고침·임의 주소 이동 없음)
       requestInAppNavigation(input.url);
     };
-    rememberNotifiedPairKey(input.userId, ck);
+    rememberNotifiedPairKey(input.userId, historyKey);
     return true;
   } catch {
     return false;

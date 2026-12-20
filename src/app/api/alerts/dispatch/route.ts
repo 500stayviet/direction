@@ -1,10 +1,11 @@
+import { productionRecipients, alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
+import { PRODUCTION_ALERT_TRIAL } from "@/lib/alertPreviewClient";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import {
   dispatchImmediateEntityAlerts,
   isWebPushConfigured,
 } from "@/lib/serverAlertDispatch";
-import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { resolveAlertDispatchTarget } from "@/lib/serverWorkspaceEntities";
 import { resolveOrigin } from "@/lib/webPushSend";
 
@@ -15,7 +16,8 @@ type DispatchBody = {
 };
 
 async function __POST_handler(request: Request) {
-  const auth = await getAuthUserFromToken(getBearerToken(request));
+  const auth = await alertAuth(request, "dispatch");
+  if (auth instanceof Response) return auth;
   if (!auth) {
     return NextResponse.json(
       { ok: false, message: "로그인이 필요합니다." },
@@ -78,10 +80,15 @@ async function __POST_handler(request: Request) {
     workspaceShared: target.workspaceShared,
     ownerUserIds: target.ownerUserIds,
     generation: target.generation,
+    ownerId: target.ownerId,
+    expiresAt: target.expiresAt,
+    sync: auth.sync,
+    productionPilot: PRODUCTION_ALERT_TRIAL ? productionRecipients : undefined,
+    allowedRecipients: auth.scope,
     origin,
   });
 
   return NextResponse.json({ ok: true, ...stats });
 }
 
-export const POST = withApiErrorLog(__POST_handler);
+export const POST = withApiErrorLog(__POST_handler, trialLogOptions);

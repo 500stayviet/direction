@@ -1,5 +1,7 @@
 "use client";
 
+import { closeConfirmedShares } from "@/lib/resharePush";
+
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import {
   getAuthEpoch,
@@ -22,6 +24,7 @@ import {
 } from "@/lib/externalMatchAlerts";
 import { getUnreadSnapshot, subscribeUnread } from "@/lib/inquiryUnread";
 import {
+  withNotificationCenter,
   advanceBadgeSession,
   computeBadgeCount,
   getSharedBadgeWriter,
@@ -102,14 +105,24 @@ export function NativeNotificationBadgeSync() {
       if (stale()) return;
       try {
         const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
-        const swList = reg ? await reg.getNotifications() : [];
+        const swList = reg ? await withNotificationCenter(() => reg.getNotifications()) : [];
         if (stale()) return;
-        const items = swList.map((n) => ({
+        const items = swList.filter(n => !n.data?.v).map((n) => ({
           tag: n.tag,
           timestamp: (n as Notification & { timestamp?: number }).timestamp,
           account: ((n.data as { account?: unknown } | null)?.account as string | undefined) ?? null,
           close: () => n.close(),
         }));
+        if (account && swList.some(n => n.tag.startsWith("rs2:"))) {
+          const through = new Map<string, number>();
+          await Promise.all(cur.seenEvents.map(async event => {
+            if (!event.share || event.uid !== cur.userId) return;
+            const key = await pushAccountKey(event.share.scope);
+            if (key) through.set(key, Math.max(through.get(key) ?? -1, event.share.generation));
+          }));
+          if (stale()) return;
+          closeConfirmedShares(swList, account, through);
+        }
         const page = listPageNotifications().map((p) => ({
           tag: p.tag,
           timestamp: p.timestamp,

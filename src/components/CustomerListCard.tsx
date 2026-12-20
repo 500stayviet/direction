@@ -182,6 +182,7 @@ export function CustomerListCard({
     ? getDeadlineBadgeSortAt(getCustomerMoveInTarget(c))
     : 0;
   const listBadges = useListCardAlertBadges({
+    entity: c,
     tab: alertTab,
     id: c.id,
     deadlineLabel,

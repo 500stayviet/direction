@@ -1,3 +1,5 @@
+import { ALERT_PREVIEW_HOST, previewAuthorized } from "./alertPreviewClient";
+
 /** PWA(홈 화면) 실행 여부 */
 
 export function isStandalonePwa(): boolean {
@@ -16,5 +18,6 @@ export function isIosSafari(): boolean {
 }
 
 export function pushEnvReady(): boolean {
+  if (ALERT_PREVIEW_HOST && !previewAuthorized()) return false;
   return Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim());
 }

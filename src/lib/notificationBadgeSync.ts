@@ -1,9 +1,14 @@
 /**
  * 앱 확인 상태 ↔ OS 알림센터·홈 화면 배지 동기화(순수 로직).
- * 원칙: 사용자가 실제로 "확인"한 사건(markShareSeen/markMatchSeen)에 해당하고 그 전에 표시된 알림만 닫는다.
+ * 원칙: 사용자가 실제로 "확인"한 사건(markShareSeen/markMatchSeen)에 해당하는 알림만 닫는다. 확인 뒤에 늦게 표시된 알림도 포함한다.
  * 목록에서 사라진 것(공유 철회·매칭 소멸·초기 미로드·조회 실패)은 근거가 아니며, 다른 계정·형식 불명·후속 알림은 보존한다.
  * 앱 내부 카드 닫기·스와이프·자동 숨김은 읽음이 아니므로 여기서 쓰지 않는다.
  */
+import { parseShareEventKey } from "./shareAck";
+import { shareScope } from "./resharePush";
+import type { AckSync } from "@/lib/alertAcknowledgements";
+import { browserIdentity, validIdentity, type PushIdentity } from "@/lib/pushEventIdentity";
+import { peekPendingNotification } from "@/lib/notificationNavigation";
 import type { AlertState } from "@/lib/teamAlerts";
 
 export type OsTagKind = "match" | "newMatch" | "share";
@@ -69,7 +74,7 @@ export function selectNotificationsToClose<T extends OsNotificationLike>(args: {
     if (!p) return false;
     const at = confirmedAt.get(p.tag);
     if (at === undefined) return false;
-    return typeof n.timestamp === "number" && Number.isFinite(n.timestamp) && n.timestamp <= at;
+    return typeof n.timestamp === "number" && Number.isFinite(n.timestamp) && n.timestamp > 0 && n.timestamp <= at;
   });
 }
 
@@ -229,4 +234,158 @@ export function isConfirmedSignedOut(r: {
   epochChanged: boolean;
 }): boolean {
   return !r.hasSession && !r.timedOut && !r.threw && !r.responseError && !r.epochChanged;
+}
+
+// D5. 닫을 수 있는 근거는 현재 계정에서 서버가 확정한 정확한 키뿐이다.
+type StoredClick = PushIdentity & { until: number };
+
+async function storedClicks(consume?: StoredClick): Promise<StoredClick[]> {
+  if (typeof indexedDB === "undefined") return [];
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("direction-push-clicks", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("clicks", {keyPath:"eventId"});
+    req.onerror = reject;
+    req.onblocked = reject;
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction("clicks", "readwrite");
+      const store = tx.objectStore("clicks");
+      const read = store.getAll();
+      const clicks: StoredClick[] = [];
+      read.onsuccess = () => {
+        for (const c of read.result as StoredClick[]) {
+          if (!validIdentity(c,c.tag) || !Number.isFinite(c.until) || c.until <= Date.now() ||
+              (consume && c.eventId === consume.eventId && c.until === consume.until)) store.delete(c.eventId);
+          else clicks.push(c);
+        }
+      };
+      tx.oncomplete = () => resolve(clicks);
+      tx.onabort = reject;
+      db.close();
+    };
+  });
+}
+
+async function sameShareScope(item: PushIdentity, key: string) {
+  if (!item.tag.startsWith("rs2:")) return true;
+  const c = parseShareEventKey(key);
+  if (!c || c.generation !== item.shareGeneration) return false;
+  const scope = shareScope({ tab:c.kind, id:c.itemId, ownerId:c.ownerId });
+  return await pushAccountKey(scope) === item.tag.split(":")[2];
+}
+
+export async function confirmedPushIds(uid: string, account: string, sync: Pick<AckSync,"ackedKeys">,
+  items: PushIdentity[]) {
+  const ids = new Set<string>();
+  const current = new Map(items.filter(n => n.account === account && validIdentity(n,n.tag))
+    .map(n => [n.eventId,n]));
+  for (const kind of new Set(items.map(i => i.kind))) {
+    const keys = sync.ackedKeys(kind, false);
+    for (let i = 0; i < keys.length; i += 50) {
+      const group = await Promise.all(keys.slice(i,i+50).map(k => browserIdentity(uid,account,kind,k)));
+      for (const [offset, item] of group.entries()) {
+        const n = current.get(item.eventId);
+        if (n?.kind === kind && await sameShareScope(n, keys[i+offset])) ids.add(item.kind + ":" + item.eventId);
+      }
+    }
+  }
+  return ids;
+}
+
+// Shared with public/sw.js. Do not hold this lock during network requests.
+export async function withNotificationCenter<T>(work: () => Promise<T>): Promise<T> {
+  if (typeof navigator === "undefined" || !navigator.locks) return work();
+  return await navigator.locks.request("direction:os-notifications", work);
+}
+
+export function attachOsSync(uid: string, sync: AckSync, current: () => boolean,
+  pages: () => { userId:string; kind:"match"|"newMatch"; pair:string; close:()=>void }[]) {
+  let stopped = false;
+  let revision = 0;
+  const pending = peekPendingNotification();
+  let path = pending?.via === "click" ? pending.path : location.href;
+  const live = () => !stopped && current();
+  async function reconcile() {
+    const run = ++revision;
+    const active = () => live() && run === revision && sync.isReady();
+    if (!active()) return;
+    const account = await pushAccountKey(uid);
+    if (!account || !active()) return;
+    for (const p of pages()) {
+      if (p.userId === uid && sync.isServerAcknowledged(p.kind, "pair:" + p.pair.toLowerCase())) p.close();
+    }
+    const hasConfirmed = (["match","newMatch","share"] as const)
+      .some(kind => sync.ackedKeys(kind,false).length > 0);
+    if (hasConfirmed) {
+      await withNotificationCenter(async () => {
+        if (!active()) return;
+        const reg = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
+        const items = await reg?.getNotifications?.().catch(() => []) ?? [];
+        const own = items.filter(n => validIdentity(n.data,n.tag) && n.data.account === account);
+        if (!active()) return;
+        const ids = await confirmedPushIds(uid, account, sync, own.map(n => n.data));
+        for (const n of own) {
+          if (!active()) return;
+          if (ids.has(n.data.kind + ":" + n.data.eventId)) n.close();
+        }
+      });
+    }
+
+    for (const click of await storedClicks()) {
+      if (click.account !== account || !active()) continue;
+      const url = new URL(path, location.origin);
+      if (url.origin !== location.origin) continue;
+      const match = /^\/(customers|properties)\/([\w-]+)$/.exec(url.pathname);
+      const other = url.searchParams.get("match");
+      const item = url.searchParams.get("scrollShare");
+      if (click.kind === "share") {
+        for (const e of sync.shareSnapshot() ?? []) {
+          if (e.itemId !== item || url.pathname !== "/" + (e.kind === "navi" ? "schedules" : e.kind)) continue;
+          if ((await browserIdentity(uid,account,"share",e.key)).eventId !== click.eventId ||
+              !await sameShareScope(click, e.key) || !active()) continue;
+          if (e.acked || sync.acknowledge({kind:"share",key:e.key}).accepted) await storedClicks(click);
+          break;
+        }
+      } else if (match && other) {
+        const [customerId, propertyId] = match[1] === "customers" ? [match[2], other] : [other, match[2]];
+        const key = ("pair:" + customerId + "::" + propertyId).toLowerCase();
+        if ((await browserIdentity(uid,account,click.kind,key)).eventId !== click.eventId || !active()) continue;
+        if (sync.isServerAcknowledged(click.kind,key) ||
+            sync.acknowledge({kind:click.kind,customerId,propertyId}).accepted) await storedClicks(click);
+      }
+    }
+  }
+  const refresh = () => { void reconcile().catch(() => undefined); };
+  const message = (e: MessageEvent) => {
+    if (!live() || e.origin !== location.origin || typeof e.data !== "object") return;
+    const identity = e.data?.identity;
+    if (e.data?.type === "PUSH_SHOWN" && validIdentity(identity,identity?.tag)) {
+      // 표시 직전의 정리는 새 알림을 보지 못한다. 서버에서 이미 확정된 사건을
+      // 다시 대조하고, 다른 기기에서 방금 처리한 확인까지 가져온다.
+      void pushAccountKey(uid).then(account => {
+        if (!live() || !account || identity.account !== account) return;
+        refresh();
+        return sync.resync();
+      }).catch(() => undefined);
+    }
+    if (e.data?.type === "NOTIFICATION_NAVIGATE" && typeof e.data.path === "string") {
+      path = e.data.path;
+      refresh();
+    }
+  };
+  const pageClick = (e: Event) => {
+    const d = (e as CustomEvent).detail;
+    if (!live() || d?.uid !== uid || (d.kind !== "match" && d.kind !== "newMatch")) return;
+    const [customerId, propertyId] = d.pair.split("::");
+    sync.acknowledge({kind:d.kind,customerId,propertyId});
+  };
+  const off = sync.onChange(refresh);
+  navigator.serviceWorker?.addEventListener("message",message);
+  window.addEventListener("direction-page-click",pageClick);
+  return () => {
+    stopped = true;
+    off();
+    navigator.serviceWorker?.removeEventListener("message",message);
+    window.removeEventListener("direction-page-click",pageClick);
+  };
 }

@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import { AlertPreviewBoundary } from "./AlertPreviewBoundary";
 import { AuthGate } from "@/components/AuthGate";
 import { AccountSuspendedGate } from "@/components/AccountSuspendedGate";
 import { BottomTabBar, isChatThreadPath } from "@/components/BottomTabBar";
@@ -14,6 +15,8 @@ import { InquiryUnreadSync } from "@/components/InquiryUnreadSync";
 import { TeamAlertsSync } from "@/components/TeamAlertsSync";
 import { DailyAgendaPrompt } from "@/components/DailyAgendaPrompt";
 import { AlertUxSync } from "@/components/AlertUxHost";
+import { AlertAcknowledgementSync } from "@/components/AlertAcknowledgementSync";
+import { ALERT_ACK_ENABLED_KINDS } from "@/lib/alertAcknowledgements";
 import { NativeNotificationBadgeSync } from "@/components/NativeNotificationBadgeSync";
 import { FeatureIntroHost } from "@/components/FeatureIntroHost";
 import { useAppScreenWakeLock } from "@/hooks/useScreenWakeLock";
@@ -75,12 +78,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* AuthGate 의 세션 키 재마운트 밖 — 로그아웃·계정 전환에도 배지 생명주기가 끊기지 않는다 */}
         <NativeNotificationBadgeSync />
         <AuthGate>
+          <AlertPreviewBoundary>
           <AccountSuspendedGate>
           <EntityListWarmup />
           <EntityRealtimeSync />
           <TeamAlertsSync />
           <InquiryUnreadSync />
           <AlertUxSync />
+          {ALERT_ACK_ENABLED_KINDS.length > 0 && <AlertAcknowledgementSync />}
           <DailyAgendaPrompt />
           {isChatThread ? <ChatViewport>{children}</ChatViewport> : (
             <>
@@ -108,6 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
           <FeatureIntroHost />
           </AccountSuspendedGate>
+          </AlertPreviewBoundary>
         </AuthGate>
       </div>
     </div>

@@ -11,6 +11,7 @@ import { parseMatchPairKey } from "@/lib/alertMessaging";
 import { useMatchPoolEntities } from "@/hooks/useMatchPool";
 import { useExternalBadgeCounts, useExternalMatchAlerts } from "@/hooks/useExternalMatchAlerts";
 import { canSyncMatchAlerts, canSyncShareAlerts } from "@/lib/alertSyncGate";
+import { getInternalAckSync, isInternalD1Active } from "@/lib/matchDeviceSync";
 import { isForeignTeamItem } from "@/lib/teamActionGuard";
 import {
   buildMatchAlertSideMaps,
@@ -142,6 +143,11 @@ export function TeamAlertsSync() {
     // 캐시 미로드(null)일 때 []로 동기화하면 known/unseen이 비었다가
     // 다시 채워지며 꺼둔 알람이 신규처럼 부활함
     if (!canSyncShareAlerts(userId, { customers, properties, schedules })) return;
+    if (isInternalD1Active(userId)) {
+      // D3에서 캐시 변경은 재조회 신호만 보낸다. 세 목록·소속·숨김·세대는 서버 전체 성공본으로 함께 검증한다.
+      const timer = window.setTimeout(() => { void getInternalAckSync(userId)?.resync(); }, 100);
+      return () => window.clearTimeout(timer);
+    }
     // 부재 항목 정리는 현재 계정의 서버 전체 조회 성공본(TTL 안, 로컬 수정·부분 목록 아님)일 때만 — 아니면 신규 감지만
     const done = (b: "customers" | "properties" | "schedules") => ({
       complete: isEntityServerVerified(b, userId),

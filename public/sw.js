@@ -15,6 +15,53 @@ function safeDecode(s) {
 }
 
 /** 같은 서비스의 안전한 내부 경로만 돌려준다(이전 절대 링크는 같은 origin 일 때만). */
+// 같은 항목의 지연 도착이 최신 세대를 덮지 않게 알림센터 조회와 표시를 직렬화한다.
+let shareDisplayQueue = Promise.resolve();
+
+function isReshare(tag, data) {
+  const parsed = /^rs2:([a-f0-9]{16}):[a-f0-9]{16}:\d+$/.exec(tag);
+  return parsed && data && data.account === parsed[1] &&
+    Number.isSafeInteger(data.shareGeneration) && data.shareGeneration >= 0;
+}
+
+// A concurrent getNotifications() can discard a new notification before display commits.
+// Use the same origin-scoped lock as both page readers, including across tabs.
+function showPush(payload, options) {
+  if (options.data.v === 2 && self.navigator?.locks) {
+    return self.navigator.locks.request("direction:os-notifications", () => displayPush(payload, options));
+  }
+  return displayPush(payload, options);
+}
+
+function displayPush(payload, options) {
+  if (!options.tag || !isReshare(payload.tag, payload)) return self.registration.showNotification(payload.title, options);
+  const task = shareDisplayQueue.then(async () => {
+    let generation = payload.shareGeneration;
+    let quiet = payload.replace === true;
+    try {
+      const list = await self.registration.getNotifications({ tag: payload.tag });
+      for (const n of list) {
+        if (n.tag !== payload.tag || !isReshare(n.tag, n.data)) continue;
+        // push 이벤트는 항상 표시한다. 늦게 온 구 세대는 현재 문구와 이동 경로로 조용히 대체한다.
+        quiet = true;
+        if (n.data.shareGeneration >= generation) {
+          generation = n.data.shareGeneration;
+          options.data = { ...n.data, url: normalizePath(n.data.url) };
+        }
+      }
+    } catch { /* 조회 미지원이면 발송 시 결정한 교체 정책 사용 */ }
+    options.data.shareGeneration = generation;
+    if (quiet) {
+      options.silent = true;
+      options.renotify = false;
+    }
+    await self.registration.showNotification(payload.title, options);
+    return options.data.eventId;
+  });
+  shareDisplayQueue = task.catch(() => {});
+  return task;
+}
+
 function normalizePath(raw) {
   if (typeof raw !== "string") return "/";
   const input = raw.trim();
@@ -54,6 +101,40 @@ function normalizePath(raw) {
   return qs ? path + "?" + qs : path;
 }
 
+function pushIdentity(d, tag) {
+  if (!d || d.v !== 2 || !["match", "newMatch", "share"].includes(d.kind) ||
+      typeof d.account !== "string" || !/^[0-9a-f]{16}$/.test(d.account) ||
+      typeof d.eventId !== "string" || !/^[0-9a-f]{64}$/.test(d.eventId) ||
+      d.tag !== tag) return null;
+  if (d.kind === "share" && isReshare(tag, d)) {
+    return { v: 2, account: d.account, kind: d.kind, eventId: d.eventId, tag, shareGeneration: d.shareGeneration };
+  }
+  if (tag !== "dir:v2:" + d.account + ":" + d.eventId) return null;
+  return { v: 2, account: d.account, kind: d.kind, eventId: d.eventId, tag };
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "PUSH_VERSION") event.ports[0]?.postMessage({ v: 2 });
+});
+
+// 로그인 복원 중에는 식별 해시만 저장한다. 일반 탐색이나 notificationclose는 이 경로에 들어오지 않는다.
+function rememberClick(identity) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("direction-push-clicks", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("clicks", { keyPath: "eventId" });
+    req.onerror = reject;
+    req.onblocked = reject;
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction("clicks", "readwrite");
+      tx.objectStore("clicks").put({ ...identity, until: Date.now() + 1800000 });
+      tx.oncomplete = resolve;
+      tx.onabort = reject;
+      db.close();
+    };
+  });
+}
+
 self.addEventListener("push", (event) => {
   let payload = {
     title: "현장동선",
@@ -69,18 +150,25 @@ self.addEventListener("push", (event) => {
     /* ignore */
   }
 
+  const identity = pushIdentity(payload, payload.tag);
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
+    showPush(payload, {
       body: payload.body,
       icon: "/icon-192.png?v=20260823d",
       badge: "/notification-badge-96.png?v=20260823f", // 투명 단색 — 상태 표시줄 마스킹용
-      tag: payload.tag,
+      tag: !identity && (payload.v != null || String(payload.tag).startsWith("dir:v2:"))
+        ? undefined : payload.tag,
       // 상대 경로로 정규화해 저장 — 이전 절대 링크도 같은 서비스일 때만 경로로 바뀐다
       // account: 수신 계정의 해시 키(16자 hex)만 허용 — 앱이 확인 완료한 알림을 같은 계정에서만 정리하는 데 쓴다
       data: {
         url: normalizePath(payload.url),
+        ...(identity || {}),
         ...(typeof payload.account === "string" && /^[0-9a-f]{16}$/.test(payload.account) ? { account: payload.account } : {}),
       },
+    }).then(async (shownId) => {
+      if (!identity || (shownId && shownId !== identity.eventId)) return;
+      const windows = await self.clients.matchAll({ type: "window" }).catch(() => []);
+      for (const client of windows) client.postMessage({ type: "PUSH_SHOWN", identity });
     })
   );
 });
@@ -160,7 +248,12 @@ async function routeClick(path) {
 }
 
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
+  // 교체 태그를 직접 닫으면 지연된 클릭이 새 세대를 닫을 수 있다. 실제 확인 때만 정리한다.
+  if (!isReshare(event.notification.tag, event.notification.data)) event.notification.close();
   const path = normalizePath(event.notification.data && event.notification.data.url);
-  event.waitUntil(routeClick(path));
+  const identity = pushIdentity(event.notification.data, event.notification.tag);
+  event.waitUntil((async () => {
+    if (identity) await rememberClick(identity).catch(() => undefined);
+    await routeClick(path);
+  })());
 });

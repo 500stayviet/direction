@@ -1,6 +1,6 @@
+import { alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
-import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { loadParticipantThread, mapInquiryRpcError, normalizeReadResult, parseReadBody } from "@/lib/propertyInquiry";
 
 type Params = { params: Promise<{ threadId: string }> };
@@ -11,7 +11,8 @@ type Params = { params: Promise<{ threadId: string }> };
  * 나중에 도착한 메시지는 요청에 없으면 읽음이 되지 않는다.
  */
 async function __POST_handler(request: Request, { params }: Params) {
-  const auth = await getAuthUserFromToken(getBearerToken(request));
+  const auth = await alertAuth(request, "chat");
+  if (auth instanceof Response) return auth;
   if (!auth) return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
   const { threadId } = await params;
 
@@ -29,7 +30,7 @@ async function __POST_handler(request: Request, { params }: Params) {
     const thread = await loadParticipantThread(auth.admin, threadId, auth.user.id);
     if (!thread) return NextResponse.json({ ok: false, message: "대화를 찾을 수 없습니다." }, { status: 404 });
 
-    const { data, error } = await auth.admin.rpc("mark_property_inquiry_read", {
+    const { data, error } = await auth.admin.rpc(auth.sync ? "mark_inquiry_read_and_ack" : "mark_property_inquiry_read", {
       p_actor: auth.user.id,
       p_thread_id: thread.id,
       p_message_ids: parsed.messageIds,
@@ -46,4 +47,4 @@ async function __POST_handler(request: Request, { params }: Params) {
   }
 }
 
-export const POST = withApiErrorLog(__POST_handler);
+export const POST = withApiErrorLog(__POST_handler, trialLogOptions);

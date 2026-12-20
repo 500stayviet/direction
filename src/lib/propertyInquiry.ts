@@ -2,6 +2,7 @@
  * 외부 매칭 문의(8-3) — 요청 검증과 대화방 접근 판정.
  * 서버 전용이다(service_role). 상대 계정은 항상 서버가 대상 기록의 등록 계정으로 정한다.
  */
+import { parseChatEventKey } from "@/lib/chatAck";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { networkMatchSecret, publicIdFor, parseNetworkMatchFilter } from "@/lib/publicNetworkMatch";
@@ -31,7 +32,13 @@ export function retentionCutoffIso(now: Date = new Date()): string {
 }
 
 /** 참여 확인 후 최초 진입에서만 사용. 읽음이 중간에 비어 있어도 첫 미확인 수신 건을 찾는다. */
-export async function firstUnreadMessage(admin: Admin, threadId: string, viewer: string, cutoff: string, hidden?: HideBoundary) {
+export async function firstUnreadMessage(admin: Admin, threadId: string, viewer: string, cutoff: string, hidden?: HideBoundary, notifications = false) {
+  if (notifications) {
+    const page = await notificationPage(admin, viewer, [threadId], 0);
+    const first = parseChatEventKey(page.keys[0]);
+    if (first && first.threadId !== threadId) throw new InquiryLoadError();
+    return first ? { at: first.at, id: first.messageId } : null;
+  }
   const query = admin.from("property_inquiry_messages")
     .select("id,created_at,seen:property_inquiry_message_reads()")
     .eq("thread_id", threadId).neq("sender_id", viewer).gte("created_at", cutoff)
@@ -420,7 +427,7 @@ export function parseReadBody(
 
 /** 방의 마지막 유효 수신 미읽음 메시지 위치 — at 은 UTC 고정 폭 마이크로초 문자열(048), id 는 메시지 UUID */
 export type UnreadPosition = { at: string; messageId: string };
-export type UnreadRow = { threadId: string; unreadCount: number; lastUnread?: UnreadPosition };
+export type UnreadRow = { threadId: string; unreadCount: number; lastUnread?: UnreadPosition; notificationKeys?: string[] };
 export type UnreadResult = { total: number; threads: UnreadRow[] };
 
 /** 0 이상의 안전한 정수인가(문자열·null·NaN·음수·소수·범위 초과는 모두 거부) */
@@ -473,14 +480,53 @@ export function parseUnreadPosition(at: unknown, messageId: unknown): UnreadPosi
 
 /**
  * 계정의 미읽음 — threadIds 를 주면 그 방(내가 참여한 것만)으로 한정, 없으면 전체.
- * 단일 RPC 응답(합계+방별)이라 행 제한으로 잘리지 않는다. 한정 조회에서 요청하지 않은 방이 오면 오류.
+ * D4는 동일 버전의 페이지들을 검증하고 048은 기존 단일 집계 응답을 유지한다.
  */
+async function notificationPage(admin: Admin, userId: string, threadIds: string[] | undefined, offset: number) {
+  const { data, error } = await admin.rpc("inquiry_notification_page", {
+    p_user: userId, p_thread_ids: threadIds ?? null, p_offset: offset,
+  });
+  const page = data as { total: number; version: string; keys: string[] };
+  if (error || !page || !isCount(page.total) || typeof page.version !== "string" || !page.version ||
+      !Array.isArray(page.keys) || page.keys.length !== Math.min(250, page.total - offset) ||
+      page.keys.some(key => !parseChatEventKey(key))) throw new InquiryLoadError();
+  return page;
+}
+
+/** 페이지 사이에 열람·수신·숨김이 끼어들면 부분 결과 전체를 버리고 다음 갱신에서 재시도한다. */
+async function notificationCounts(admin: Admin, userId: string, threadIds?: string[]): Promise<UnreadResult> {
+  const first = await notificationPage(admin, userId, threadIds, 0);
+  const byThread = new Map<string, UnreadRow>();
+  const asked = threadIds && new Set(threadIds.map(id => id.toLowerCase()));
+  const ids = new Set<string>();
+  let previous = "";
+  let page = first;
+  for (;;) {
+    if (page.version !== first.version || page.total !== first.total) throw new InquiryLoadError();
+    for (const key of page.keys) {
+      const pos = parseChatEventKey(key)!;
+      if (key <= previous || ids.has(pos.messageId) || (asked && !asked.has(pos.threadId))) throw new InquiryLoadError();
+      previous = key;
+      ids.add(pos.messageId);
+      const row: UnreadRow = byThread.get(pos.threadId) ?? { threadId: pos.threadId, unreadCount: 0, notificationKeys: [] as string[] };
+      row.notificationKeys!.push(key);
+      row.unreadCount++;
+      row.lastUnread = { at: pos.at, messageId: pos.messageId };
+      byThread.set(row.threadId, row);
+    }
+    if (ids.size === first.total) return { total: first.total, threads: [...byThread.values()] };
+    page = await notificationPage(admin, userId, threadIds, ids.size);
+  }
+}
+
 export async function loadUnreadCounts(
   admin: Admin,
   userId: string,
-  threadIds?: string[]
+  threadIds?: string[],
+  notifications = false
 ): Promise<UnreadResult> {
   if (threadIds && threadIds.length === 0) return { total: 0, threads: [] };
+  if (notifications) return notificationCounts(admin, userId, threadIds);
   const { data, error } = await admin.rpc("property_inquiry_unread_counts", {
     p_user: userId,
     p_thread_ids: threadIds ?? null,

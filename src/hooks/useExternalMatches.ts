@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { getAuthEpoch, subscribeAuthChange } from "@/lib/auth";
+import { getAuthEpoch, peekCurrentUser, subscribeAuthChange } from "@/lib/auth";
 import { useNetworkMatches } from "@/hooks/useNetworkMatches";
 import { useExternalUnseenFor } from "@/hooks/useExternalMatchAlerts";
 import {
@@ -10,7 +10,7 @@ import {
   setExternalDetailObserved,
 } from "@/lib/externalMatchAlerts";
 import { useMatchExcludes, useMatchSeen } from "@/hooks/useMatchPrefs";
-import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
+import { isFilterActive, type MatchAmountFilter } from "@/lib/matchAmountFilter";
 import {
   networkDetailKey,
   networkPairArgs,
@@ -82,10 +82,11 @@ export function useExternalMatches<T extends NetworkMatchItem>(
   /** 카드를 열면 신규 기록과 앱 내부 외부 알림을 함께 확인 처리한다. */
   const markSeenAndAlert = useCallback(
     (publicId: string) => {
+      if (!userId || peekCurrentUser()?.id !== userId || epoch !== getAuthEpoch()) return;
       markSeen(publicId);
-      markExternalPairSeenNow(userId, kind, baseId, publicId);
+      markExternalPairSeenNow(userId, kind, baseId, publicId, isFilterActive(filter));
     },
-    [markSeen, userId, kind, baseId]
+    [markSeen, userId, epoch, kind, baseId, filter]
   );
 
   /** 제외 확정 — 저장 후 실행 취소에 쓸 쌍을 돌려준다. */
@@ -93,10 +94,10 @@ export function useExternalMatches<T extends NetworkMatchItem>(
     (publicId: string) => {
       const args = networkPairArgs(kind, baseId, publicId);
       markSeenAndAlert(publicId);
-      exclude(args.customerId, args.propertyId);
+      if (userId && peekCurrentUser()?.id === userId && epoch === getAuthEpoch()) exclude(args.customerId, args.propertyId);
       return args;
     },
-    [kind, baseId, markSeenAndAlert, exclude]
+    [kind, baseId, userId, epoch, markSeenAndAlert, exclude]
   );
 
   return {

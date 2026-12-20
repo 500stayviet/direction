@@ -1,10 +1,11 @@
+import { alertAuth, alertDenied, trialLogOptions } from "@/lib/serverAlertPreview";
 import { NextResponse } from "next/server";
-import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 
 async function __POST_handler(request: Request) {
   try {
-    const auth = await getAuthUserFromToken(getBearerToken(request));
+    const auth = await alertAuth(request, "push");
+    if (auth instanceof Response) return auth;
     if (!auth) {
       return NextResponse.json(
         { ok: false, message: "로그인이 필요합니다." },
@@ -16,8 +17,10 @@ async function __POST_handler(request: Request) {
       endpoint?: string;
       keys?: { p256dh?: string; auth?: string };
       userAgent?: string;
+      pushVersion?: number;
     };
 
+    if (auth.scope && body.pushVersion !== 2) return alertDenied();
     const endpoint = body.endpoint?.trim();
     const p256dh = body.keys?.p256dh?.trim();
     const authKey = body.keys?.auth?.trim();
@@ -47,7 +50,7 @@ async function __POST_handler(request: Request) {
       );
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ...(body.pushVersion === 2 && auth.sync ? { pushVersion: 2 } : {}) });
   } catch (e) {
     return NextResponse.json(
       {
@@ -59,4 +62,4 @@ async function __POST_handler(request: Request) {
   }
 }
 
-export const POST = withApiErrorLog(__POST_handler);
+export const POST = withApiErrorLog(__POST_handler, trialLogOptions);

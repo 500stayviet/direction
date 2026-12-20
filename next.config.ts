@@ -1,3 +1,5 @@
+import { checkAlertPreview, productionAlertUsers } from "./src/lib/alertPreviewTarget.mjs";
+import { matchesTrialKeys } from "./src/lib/alertPreviewKeys.mjs";
 import { randomUUID } from "node:crypto";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
@@ -20,7 +22,19 @@ const createConfig = (phase: string): NextConfig => ({
   serverExternalPackages: ["tesseract.js"],
   env: (() => {
     const buildId = resolveBuildId(phase);
-    return buildId ? { NEXT_PUBLIC_APP_BUILD_ID: buildId } : {};
+    const requested = process.env.ALERT_QA_ENABLED === "1";
+    const preview = process.env.VERCEL_ENV === "preview" && requested;
+    // Reject a faulty trial before even building a login page against an unverified DB.
+    if (phase === PHASE_PRODUCTION_BUILD && preview &&
+        (checkAlertPreview(process.env).length || !matchesTrialKeys(process.env))) {
+      throw new Error("알림 시험 빌드 중단. Preview 대상과 시험 키 지문을 확인하세요.");
+    }
+    return {
+      ...(buildId ? { NEXT_PUBLIC_APP_BUILD_ID: buildId } : {}),
+      NEXT_PUBLIC_ALERT_PRODUCTION_TEST: productionAlertUsers(process.env) ? "1" : "",
+      NEXT_PUBLIC_ALERT_PREVIEW_HOST: preview ? process.env.ALERT_QA_PREVIEW_HOST || "" : "",
+      NEXT_PUBLIC_ALERT_HOSTED: process.env.VERCEL_ENV || process.env.VERCEL ? "1" : "",
+    };
   })(),
   async redirects() {
     // 정확한 /navi 루트만 이동한다(/navi/[scheduleId]·/navi/*.png 는 유지). 쿼리는 Next가 보존한다.
