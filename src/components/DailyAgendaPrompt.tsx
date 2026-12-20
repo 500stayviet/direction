@@ -7,6 +7,7 @@ import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { addAgendaDays, agendaDateBlock, agendaDateTone, agendaDayGroups, agendaSubject, agendaUpcomingItems, scheduleDate, scheduleKindOf, shouldShowDailyAgenda, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
 import { alertsHiddenOnPath } from "@/lib/inAppAlerts";
 import { baseKoreanHolidays } from "@/lib/koreanHolidays";
+import { agendaPlace } from "@/lib/visitPlace";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 
@@ -38,7 +39,7 @@ export function DailyAgendaPrompt(){
     </div>
     <div className="min-w-0 flex-1 px-2">{group.items.map((s,i)=>{
      const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind];
-     const place=[s.location?.trim(),...s.properties.map(p=>p.address)].filter(Boolean)[0];
+     const place=[agendaPlace(s),...s.properties.map(p=>p.address)].filter(Boolean)[0];
      return <Link key={s.id} href={`/schedules/${s.id}?from=schedules`} onClick={close} className={`flex items-start gap-1.5 py-2 text-[13px] leading-tight ${i?"border-t border-[#EDF1F6]":""}`}>
       <span className="w-[39px] shrink-0 pt-[1px] font-bold tabular-nums text-[#243B56]">{s.visitTime||"미정"}</span>
       <span className="min-w-0 flex-1"><span className="flex items-start gap-1.5"><span className="inline-flex h-[19px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><span className="min-w-0 flex-1 font-bold leading-[19px] [overflow-wrap:anywhere]">{agendaSubject(s,customers.find(c=>c.id===s.customerId))}</span></span>{place?<span className="mt-[2px] block text-[11.5px] leading-[16px] text-[#586E86] [overflow-wrap:anywhere]">{place}</span>:null}</span>

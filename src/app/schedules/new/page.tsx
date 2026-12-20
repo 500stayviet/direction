@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { VisitMemo } from "@/components/VisitMemo";
 import { ScheduleAgendaComposer } from "@/components/ScheduleAgendaComposer";
 import { agendaFixedDate, scheduleDate } from "@/lib/scheduleAgenda";
 import { useLegacyScheduleConflict } from "@/components/LegacyScheduleConflict";
@@ -84,6 +85,7 @@ function ScheduleCreateInner() {
   const [selected, setSelected] = useState<Customer | null>(null);
   const [guestName, setGuestName] = useState("");
   const [visitDate, setVisitDate] = useState("");
+  const [notes, setNotes] = useState("");
   const [visitTime, setVisitTime] = useState("");
   const legacyConflict=useLegacyScheduleConflict(customers,()=>setVisitTime(""));
   /** 매물 ID별 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태). 공란은 미입력 */
@@ -301,6 +303,7 @@ function ScheduleCreateInner() {
       guestName: mode === "guest" ? guestName.trim() : undefined,
       visitDate: visitDate || now.slice(0, 10),
       visitTime: visitTime || undefined,
+      notes: notes || undefined,
       properties,
       routeSummary: buildRouteSummary(properties),
       workspaceShared: false,
@@ -542,6 +545,7 @@ function ScheduleCreateInner() {
         >
           + 매물 추가
         </Button>
+        <VisitMemo value={notes} onChange={setNotes} />
       </form>
 
       <StickyActionBar aboveTab>

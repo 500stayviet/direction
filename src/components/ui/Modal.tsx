@@ -243,6 +243,8 @@ export function Modal({
         <div
           ref={bodyRef}
           className={[
+            // 일정 시트의 스크롤 트랙은 바깥 여백으로 옮긴다. 겹치는 막대도 입력칸을 가리지 않는다.
+            scheduleBackDismiss && dragEnabled ? "-mr-2 pr-2 min-w-0" : "",
             title || description ? (dense ? "mt-3" : "mt-5") : "",
             footer || dragEnabled
               ? "app-scroll flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
