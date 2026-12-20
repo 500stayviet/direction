@@ -1,6 +1,8 @@
 "use client";
 import { useEffect,useRef,useState,useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { VisitMemo } from "./VisitMemo";
+import { agendaPlace, visitNotes } from "@/lib/visitPlace";
 import { VisitListingBatch } from "@/components/VisitListingBatch";
 import { useScheduleRegistrationNavigation } from "@/hooks/useScheduleRegistrationNavigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -60,7 +62,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
  const customers=useHiddenFiltered(rawCustomers,"customers",peekCurrentUser()?.id);
  const properties=useHiddenFiltered(rawProperties,"properties",peekCurrentUser()?.id);
- const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.location??(privateNetworkSchedule(existing)?existing.properties[0]?.address??"":""),notes:existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
+ const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.scheduleKind==="visit"?"":existing.location??(privateNetworkSchedule(existing)?existing.properties[0]?.address??"":""),notes:existing.scheduleKind==="visit"?visitNotes(existing.location,existing.notes):existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
  const [messages,setMessages]=useState<Message[]>([{role:"assistant",text:initialMessage}]);
  const [stage,setStage]=useState<AgendaChatStage>("kind");
  const [textMode,setTextMode]=useState(false);const textModeRef=useRef(false);
@@ -92,7 +94,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const [visitProperties,setVisitProperties]=useState<Property[]>(()=>existing?.scheduleKind==="visit"?existing.properties.map(p=>({...p,visitManualTime:p.visitManualTime??Boolean(p.arriveTime)})):[]);
  const [directVisited,setDirectVisited]=useState(false);
  const [customerPicker,setCustomerPicker]=useState(false);
- /** 메모(+ 방문의 기존 장소)는 "+ 메모 추가"로 펼친다. 이미 값이 있는 일정은 처음부터 펼쳐 둔다. */
+ const initialVisit=useRef({draft,visitProperties});
  const [advanced,setAdvanced]=useState(()=>Boolean(existing?.notes||(existing?.scheduleKind==="visit"&&existing.location)));
  /** 방문 매물 직접 입력·수정 시트. editId가 있으면 그 방문 매물을 고친다. */
  const [visitForm,setVisitForm]=useState<{editId?:string}|null>(null);
@@ -120,7 +122,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   update();viewport.addEventListener("resize",update);viewport.addEventListener("scroll",update);
   return()=>{viewport.removeEventListener("resize",update);viewport.removeEventListener("scroll",update);};
  },[mode]);
- const readPrompt=(text:string,clashes?:Schedule[],spoken?:string)=>spoken??(clashes?.length?text+" "+clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)),s.location].filter(Boolean).join(" ")).join(". "):text+(agendaQuestionExample(text)?" 예를 들면, "+agendaQuestionExample(text)+".":""));
+ const readPrompt=(text:string,clashes?:Schedule[],spoken?:string)=>spoken??(clashes?.length?text+" "+clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)),agendaPlace(s)].filter(Boolean).join(" ")).join(". "):text+(agendaQuestionExample(text)?" 예를 들면, "+agendaQuestionExample(text)+".":""));
  const say=(text:string,clashes?:Schedule[],spoken?:string)=>{if(cancelGate.current){cancelGate.current.resume=()=>say(text,clashes,spoken);return;}setMessages(m=>[...m,{role:"assistant",text,clashes}]);if(!textModeRef.current)voiceSession.speak(readPrompt(text,clashes,spoken));};
  useEffect(()=>()=>requestRef.current?.abort(),[]);
  useEffect(()=>{
@@ -178,7 +180,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   if(busyRef.current){say("계속 작성할게요. 확인 중입니다.");return;}
   const prompt=[...gate.messages].reverse().find(m=>m.role==="assistant");
   const text=prompt?.text??initialMessage;
-  if(!textModeRef.current)voiceSession.speak(stage==="kind"?agendaVoiceMenu(text):prompt?.clashes?.length?text+" "+prompt.clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)),s.location].filter(Boolean).join(" ")).join(". "):readPrompt(text));
+  if(!textModeRef.current)voiceSession.speak(stage==="kind"?agendaVoiceMenu(text):prompt?.clashes?.length?text+" "+prompt.clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)),agendaPlace(s)].filter(Boolean).join(" ")).join(". "):readPrompt(text));
  }
  function resolveCancel(text:string){
   const decision=agendaCancelDecision(text);
@@ -209,7 +211,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   setDraft(snapshot.draft);conversation.current=snapshot.conversation;setStage(snapshot.stage);setMessages(snapshot.messages);setMergeConfirmed(snapshot.mergeConfirmed);setConflicts(snapshot.conflicts);
   const prompt=[...snapshot.messages].reverse().find(m=>m.role==="assistant");
   const text=prompt?.text??initialMessage;
-  if(!textModeRef.current)voiceSession.speak(snapshot.stage==="kind"?agendaVoiceMenu(text):prompt?.clashes?.length?text+" "+prompt.clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)),s.location].filter(Boolean).join(" ")).join(". "):readPrompt(text));
+  if(!textModeRef.current)voiceSession.speak(snapshot.stage==="kind"?agendaVoiceMenu(text):prompt?.clashes?.length?text+" "+prompt.clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)),agendaPlace(s)].filter(Boolean).join(" ")).join(". "):readPrompt(text));
  }
  const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setNetworkPreview(undefined);setNeedsSelection(false);setDraft(emptyAgenda(kind,fixedDate));setVisitProperties([]);setRegistrationIds([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(fixedDate?fixedDateConversationQuestion(emptyAgenda(kind,fixedDate),emptyAgendaConversation(),fixedDate):agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
  const stopAndDirect=(revealNotes=false)=>{voiceSession.leave();abortAi();history.current.clear();hiddenReset.current=false;const pending=conversation.current;conversation.current=emptyAgendaConversation();if(pending.pending.length)setDraft(d=>agendaPendingNotes(d,pending));setAdvanced(revealNotes||pending.pending.length>0);setDirectVisited(true);setMode("direct");setConflicts(null);};
@@ -269,7 +271,14 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      const sameProperties=!!existing&&chosen.length===existing.properties.length&&chosen.every((p,i)=>p.id===existing.properties[i].id);
      const picked=d.kind==="visit"?assignVisitSlotTimes(chosen,d.time):sameProperties&&existing?.visitTime===d.time?chosen:applyVisitTimeToArriveTimes(chosen,d.time);
      const routeSummary=d.kind==="visit"?buildRouteSummary(picked).filter(r=>visitCanNavigate(picked[r.fromIndex])&&visitCanNavigate(picked[r.toIndex])):sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked);
-     const s:Schedule={...existing,networkBrokerageSource:external||contactOnly||undefined,id:existing?.id??appointmentId??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
+     // 장소·메모만 편집할 때 자동 시간과 연락처 기본값으로 옛 매물 사본을 다시 쓰지 않는다.
+     const original=initialVisit.current;
+     const memoOnly=existing&&d.kind==="visit"&&!restore&&original.visitProperties===visitProperties&&
+       d.time===original.draft.time&&d.date===original.draft.date&&d.customerId===original.draft.customerId&&
+       d.guestName===original.draft.guestName&&d.contactPhone===original.draft.contactPhone;
+     const s:Schedule=memoOnly&&existing
+       ?{...existing,location:undefined,notes:d.notes||undefined,updatedAt:now}
+       :{...existing,networkBrokerageSource:external||contactOnly||undefined,id:existing?.id??appointmentId??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.kind==="visit"?undefined:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
      if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;
      writingGeneration.current=saveGeneration;
      if(ids.length&&userId&&!existing)pendingVisit.current={id:s.id,userId,ids};
@@ -317,6 +326,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    setMergeConfirmed(false);
    const collected=fixedDate?collectFixedDateAnswer(base,conversation.current,answer,fixedDate):collectAgendaAnswer(base,conversation.current,answer);
    let next=collected.draft;
+   if(next.kind==="visit"&&next.location)next={...next,notes:visitNotes(next.location,next.notes),location:""};
    conversation.current=collected.session;
    setDraft(next);
    const question=ask(next);
@@ -424,7 +434,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    {contactField}
   </>}
  </section>:null;
- const renderConflicts=(rows:Schedule[])=>rows.map(s=><div key={s.id} className="flex items-center gap-1 text-[12px] leading-[15px]"><ScheduleDot schedule={s}/><span className="min-w-0 break-words">{s.visitTime} {agendaLabel(s,customers.find(c=>c.id===s.customerId))}{s.location?" · "+s.location:""}</span></div>);
+ const renderConflicts=(rows:Schedule[])=>rows.map(s=><div key={s.id} className="flex items-center gap-1 text-[12px] leading-[15px]"><ScheduleDot schedule={s}/><span className="min-w-0 break-words">{s.visitTime} {agendaLabel(s,customers.find(c=>c.id===s.customerId))}{agendaPlace(s)?" · "+agendaPlace(s):""}</span></div>);
  const choices=(chat=false)=><div className="rounded-xl border border-slate-100 bg-white px-1">{SCHEDULE_KINDS.map((k,i)=><button key={k} type="button" className="flex w-full min-h-[43px] items-center gap-2 rounded-lg px-2 text-left text-[14px] font-semibold active:bg-sky-50" onClick={()=>chat?void send(`${i+1}번`):beginKind(k)}><span className="w-5 shrink-0 text-[12px] font-normal text-slate-500">{i+1}.</span><ScheduleIcon kind={k}/><span className="flex-1">{SCHEDULE_LABEL[k]}</span>{!chat?<ScheduleIcon kind="chevron" className="h-4 w-4 text-slate-400"/>:null}</button>)}</div>;
  if(batch)return <VisitListingBatch {...batch} onClose={()=>{if(onSaved)onSaved(batch.schedule);else router.replace("/schedules");}}/>;
  return <main className="space-y-2">
@@ -474,8 +484,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
       </>:null}
      </section>:null}
      {draft.kind==="other"?<><section className={card}><p className={cardTitle}>업무</p><input aria-label="일정명" className={cardInput+" w-full"} value={draft.title} placeholder="업무명 입력" onChange={e=>patch({title:e.target.value})}/><label className="block"><span className={cardTitle}>장소 (선택)</span><input aria-label="장소 (선택)" className={cardInput+" mt-1 w-full"} placeholder="장소 입력 (선택)" value={draft.location} onChange={e=>patch({location:e.target.value})}/></label></section><section className={card}><p className={cardTitle}>연락처 · 선택</p>{contactField}</section></>:null}
-     {(advanced||Boolean(draft.notes))?<section className={card}>
-      {draft.kind==="visit"&&draft.location?<label className="block"><span className={cardTitle}>장소 (선택)</span><input className={cardInput+" mt-1 w-full"} value={draft.location} onChange={e=>patch({location:e.target.value})}/></label>:null}
+     {draft.kind==="visit"?<VisitMemo value={draft.notes} onChange={notes=>patch({notes})} initiallyOpen={advanced}/>: (advanced||Boolean(draft.notes))?<section className={card}>
       <label className="block"><span className={cardTitle}>메모</span><textarea aria-label="메모 (선택)" className="mt-1 min-h-[72px] w-full rounded-xl bg-slate-100 px-3 py-2.5 text-[14px] outline-none placeholder:text-slate-400" rows={2} value={draft.notes} onChange={e=>patch({notes:e.target.value})}/></label>
      </section>:<button type="button" className="flex min-h-11 items-center gap-2 px-1 text-[14px] font-semibold text-slate-600" onClick={()=>setAdvanced(true)}><span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100">+</span>메모 추가</button>}
      </fieldset>

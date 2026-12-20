@@ -1,4 +1,5 @@
 import type { Customer, PropertyWithUnit, Schedule, ScheduleKind } from "./types";
+import { agendaPlace } from "./visitPlace";
 import { propertyAddressView } from "./propertyRoomNo";
 import { listCardBudgetText } from "./listCardPresentation";
 import { formatPhone } from "./format";
@@ -282,10 +283,10 @@ export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):str
 /** 일정 목록 요약. 방문은 고객 희망 조건과 첫 매물 주소·외 N건, 계약·잔금·입주는 연결 매물 조건 우선(없으면 고객 희망). */
 export type AgendaListSummary={condition:string;propertyCount:string;address:string;joint:string;detail:string};
 export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWish>|null):AgendaListSummary {
-  const kind=scheduleKindOf(s),location=s.location?.trim()??"",props=s.properties??[];
+  const kind=scheduleKindOf(s),location=agendaPlace(s),props=s.properties??[];
   const wish=agendaCustomerCondition(customer);
   if(kind==="visit"){
-    if(!props.length)return {condition:wish,propertyCount:"방문 매물 미등록",address:"",joint:"",detail:""};
+    if(!props.length)return {condition:wish,propertyCount:"방문 매물 미등록",address:location,joint:"",detail:""};
     const first=props[0];
     return {condition:wish,propertyCount:props.length>1?`외 ${props.length-1}건`:"",address:joinAddress(first)||first.visitPublicRegion?.trim()||"주소 미정",joint:"",detail:""};
   }

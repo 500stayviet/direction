@@ -1,0 +1,21 @@
+"use client";
+
+import { useState } from "react";
+
+export function VisitMemo({value,onChange,initiallyOpen=false}:{initiallyOpen?:boolean;value:string;onChange:(text:string)=>void}) {
+  const [open,setOpen] = useState(initiallyOpen || Boolean(value));
+  if (!open && !value) return (
+    <button type="button" className="flex min-h-11 items-center gap-2 px-1 text-[14px] font-semibold text-slate-600" onClick={()=>setOpen(true)}>
+      <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100">+</span>메모 추가
+    </button>
+  );
+  return (
+    <section className="space-y-2 rounded-2xl border border-slate-100 bg-white p-3">
+      <label className="block">
+        <span className="text-[12px] font-semibold text-slate-500">방문 장소 · 메모</span>
+        <textarea className="mt-1 min-h-[72px] w-full rounded-xl bg-slate-100 px-3 py-2.5 text-[14px] outline-none placeholder:text-slate-400"
+          rows={2} placeholder="예: 중개사무소 상담실" value={value} onChange={e=>onChange(e.target.value)}/>
+      </label>
+    </section>
+  );
+}

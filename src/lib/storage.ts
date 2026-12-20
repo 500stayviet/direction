@@ -2180,6 +2180,14 @@ export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: s
       : undefined
   );
 
+  // 옛 방문 장소를 메모로 옮겨도 작성 당시의 상호·전화·동은 그대로 둔다.
+  if (prior?.location && !schedule.location && (prior.scheduleKind ?? "visit") === "visit" &&
+      (schedule.scheduleKind ?? "visit") === "visit") {
+    payload.createdByShopName = prior.createdByShopName;
+    payload.createdByPhone = prior.createdByPhone;
+    payload.createdByDong = prior.createdByDong;
+  }
+
   const rowBody = {
     id: payload.id,
     user_id: ownerId,

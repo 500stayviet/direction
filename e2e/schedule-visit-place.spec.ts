@@ -1,0 +1,151 @@
+import {test,expect,type Page} from "@playwright/test";
+import {fillAgendaDateTime} from "./formHelpers";
+import {getAppAuth,loginViaUi,prepareAppPage,purgeE2eUser,requireE2eBackendEnv,signupViaUi,uniqueUser,futureYmd,insertSchedule,insertCustomer,serviceSupabase} from "./helpers";
+import {writeFileSync} from "node:fs";
+
+test.use({launchOptions:{ignoreDefaultArgs:["--hide-scrollbars"],args:["--disable-features=OverlayScrollbar","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"]}});
+const widths=[320,360,390,412,430,1280];
+const dir=process.env.SCHEDULE_EVIDENCE;
+const btn=(p:Page,name:string)=>p.getByRole("button",{name,exact:true});
+async function capture(p:Page,label:string){
+ if(dir) await p.screenshot({path:dir+"/"+label+".png",animations:"disabled"});
+}
+async function newForm(p:Page,other=false){
+ await p.goto("/schedules/new");
+ await btn(p,"직접 입력").click();
+ await btn(p,other?"6. 기타일정":"1. 고객 방문일정").click();
+ await fillAgendaDateTime(p,futureYmd(other?13:12),"14:00");
+}
+test("방문 시트의 실제 스크롤 폭과 모든 요소의 좌우 경계",async({browser,baseURL})=>{
+ test.setTimeout(240000);
+ requireE2eBackendEnv(test);
+ const context=await browser.newContext({baseURL,viewport:{width:412,height:820}});
+ const page=await context.newPage();
+ if(!/^http:\/\/(127\.0\.0\.1|localhost):/.test(process.env.NEXT_PUBLIC_SUPABASE_URL??""))throw Error("격리 DB 전용");
+ const user=uniqueUser("e2e");
+ let uid:string|undefined;
+ const results:{name:string;width:number;mode:string;bar:number;content:number;scroll:number;gap:number;bad:unknown[];count:number}[]=[];
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);uid=(await getAppAuth(page))?.user?.id;
+  if(!uid) throw Error("no user");
+  await insertCustomer({ownerUserId:uid,name:"시트 검증"});
+  await prepareAppPage(page);
+  const measure=async(name:string,title:string)=>{
+   const heading=page.getByRole("heading",{name:title,exact:true});
+   await expect(heading).toBeVisible();
+   const body=page.locator("div:has(> [data-sheet-drag-handle]) > .app-scroll").last();
+   await expect(body).toBeVisible();
+   await page.evaluate(()=>document.fonts.ready);
+   for(const width of widths)for(const mode of ["hidden","visible"]){
+    await page.setViewportSize({width,height:width===1280?920:820});
+    const result=await body.evaluate(async(el,mode)=>{
+     if(!(el instanceof HTMLElement))throw Error("시트 본문이 없습니다");
+     el.style.overflowY="scroll";
+     el.style.setProperty("scrollbar-width",mode==="visible"?"thin":"none","important");
+     el.scrollTop=0;
+     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+     const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+     const edge=rect.left+el.clientWidth-parseFloat(style.paddingRight);
+     const nodes=Array.from(el.querySelectorAll<HTMLElement>("*")).filter(e=>e.getClientRects().length&&e.getBoundingClientRect().width>0);
+     const right=Math.max(...nodes.map(e=>e.getBoundingClientRect().right));
+     const bad=nodes.filter(e=>{const b=e.getBoundingClientRect();return b.right>edge+0.5||b.left<rect.left-0.5}).map(e=>[e.tagName,e.getAttribute("aria-label"),e.className.toString().slice(0,35),e.getBoundingClientRect().right-edge]);
+     return {bodyWidth:rect.width,bar:el.offsetWidth-el.clientWidth,content:el.clientWidth,scroll:el.scrollWidth,right,edge,gap:rect.right-right,count:nodes.length,bad};
+    },mode);
+    results.push({name,width,mode,...result});
+    await capture(page,name+"-"+mode+"-"+width);
+   }
+  };
+  await newForm(page);await btn(page,"＋ 직접 입력").click();
+  await measure("direct","방문 매물 직접 입력");
+  await btn(page,"월세").click();await btn(page,"원룸").click();await btn(page,"내매물").click();
+  await page.getByRole("button",{name:/상세 정보/}).click();
+  await measure("expanded","방문 매물 직접 입력");
+  await newForm(page);await btn(page,"고객 불러오기").click();await measure("customer","고객 불러오기");
+  await newForm(page);await btn(page,"방문 매물 불러오기").click();await measure("picker","방문 매물 불러오기");
+  expect(results).toHaveLength(widths.length*2*4);
+  for(const m of results){
+   const label=[m.name,m.width,m.mode].join(" ");
+   expect(m.count,label).toBeGreaterThan(0);
+   expect(m.bad,label).toEqual([]);
+   expect(m.scroll,label).toBeLessThanOrEqual(m.content);
+   // 모바일 겹침형 막대는 clientWidth를 줄이지 않는다. 5px 트랙을 침범하지 않아야 한다.
+   expect(m.gap-m.bar,label).toBeGreaterThanOrEqual(5);
+   if(m.mode==="hidden")expect(m.bar,label).toBe(0);
+   else expect(m.bar,label).toBeGreaterThan(0);
+  }
+ }finally{
+  if(dir)writeFileSync(dir+"/measure.json",JSON.stringify(results,null,2));
+  await context.close();await purgeE2eUser(uid);
+ }
+});
+async function formViews(page:Page,tag:string,field:ReturnType<Page["locator"]>){
+ await expect(field).toBeVisible();
+ if(!dir)return;
+ for(const width of widths){
+  await page.setViewportSize({width,height:width===1280?920:820});
+  await field.scrollIntoViewIfNeeded();
+  await page.evaluate(()=>document.fonts.ready);
+  await capture(page,tag+"-"+width);
+ }
+}
+test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소",async({page})=>{
+ requireE2eBackendEnv(test);
+ if(!/^http:\/\/(127\.0\.0\.1|localhost):/.test(process.env.NEXT_PUBLIC_SUPABASE_URL??""))throw Error("격리 DB 전용");
+ const user=uniqueUser("e2e");
+ let uid:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);uid=(await getAppAuth(page))?.user?.id;
+  if(!uid)throw Error("no user");
+  const db=serviceSupabase();
+  const {id:customerId}=await insertCustomer({ownerUserId:uid,name:"일정 검증"});
+  const {id}=await insertSchedule({ownerUserId:uid,scheduleKind:"visit",visitDate:futureYmd(15),customerId,payloadPatch:{location:"중개사무소 상담실",notes:"계약 조건 문의"}});
+  const read=async()=>{
+   const {error,data}=await db.from("schedules").select("payload").eq("id",id).eq("user_id",uid!).single();
+   if(error)throw error;
+   return data.payload;
+  };
+  const before=await read();
+  await prepareAppPage(page);await page.goto("/schedules/"+id);
+  const memo=page.locator("textarea").last();
+  await formViews(page,"old-detail",page.getByText("중개사무소 상담실",{exact:true}));
+  await btn(page,"수정").click();
+  await formViews(page,"old-edit",memo);
+  expect(await read()).toEqual(before);
+  await expect(memo).toHaveValue("장소: 중개사무소 상담실\n계약 조건 문의");
+  await expect(page.getByText("장소 (선택)",{exact:true})).toHaveCount(0);
+  await memo.fill("장소: 중개사무소 상담실\n계약 조건 변경");
+  await btn(page,"수정 완료").click();
+  await expect(btn(page,"수정")).toBeVisible();
+  const saved=await read();
+  expect(saved.location).toBeFalsy();
+  expect(saved.notes).toBe("장소: 중개사무소 상담실\n계약 조건 변경");
+  const stable=(row:Record<string,unknown>)=>Object.fromEntries(Object.entries(row).filter(([k])=>!["location","notes","updatedAt"].includes(k)));
+  expect(stable(saved)).toEqual(stable(before));
+  await page.goto("/schedules/"+id);
+  await btn(page,"수정").click();
+  await expect(memo).toHaveValue(saved.notes);
+  await newForm(page);await formViews(page,"new",btn(page,"메모 추가"));
+  await page.getByLabel("고객명",{exact:true}).fill("상담 고객");
+  await btn(page,"메모 추가").click();
+  await expect(page.getByLabel("방문 장소 · 메모")).toHaveAttribute("placeholder","예: 중개사무소 상담실");
+  await expect(page.getByText("장소 (선택)",{exact:true})).toHaveCount(0);
+  await memo.fill("중개사무소 상담실");
+  await formViews(page,"consult",memo);
+  await btn(page,"일정 저장").click();
+  await expect(page).toHaveURL(/\/schedules$/);
+  const byKind=async(kind:string)=>{
+   const {error,data}=await db.from("schedules").select("payload").eq("user_id",uid!).neq("id",id);
+   if(error)throw error;
+   return data.find(s=>s.payload.scheduleKind===kind)?.payload;
+  };
+  expect(await byKind("visit")).toMatchObject({properties:[],guestName:"상담 고객",notes:"중개사무소 상담실"});
+  expect((await byKind("visit")).location).toBeFalsy();
+  await newForm(page,true);
+  await page.getByLabel("장소 (선택)").fill("회의실");
+  await formViews(page,"other",page.getByLabel("장소 (선택)"));
+  await page.getByLabel("일정명",{exact:true}).fill("회의");
+  await btn(page,"일정 저장").click();
+  await expect(page).toHaveURL(/\/schedules$/);
+  expect((await byKind("other")).location).toBe("회의실");
+ }finally{await purgeE2eUser(uid)}
+});
