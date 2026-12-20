@@ -1,6 +1,6 @@
 # 일정·고객·방문 매물 필드 사용표
 
-기준은 2026-12-20 main 752bf36의 `src/lib/types.ts`와 실제 입력·저장·조회 코드다. 샘플 설명은 [샘플 확인표](SCHEDULE_SAMPLE_CHECKLIST.md)에 있다.
+기준은 2026-12-20 main 50bf9f1의 `src/lib/types.ts`와 실제 입력·저장·조회 코드다. 샘플 설명은 [샘플 확인표](SCHEDULE_SAMPLE_CHECKLIST.md)에 있다.
 
 - **현재 사용**은 입력·저장 외에 표시, 계산, 권한, 연결, 검색 중 하나 이상에 실제 사용처가 있다는 뜻이다. 조건이 맞아야 보이는 항목도 포함한다.
 - **옛 값이라 읽기만 함**은 과거 기록의 값을 대신 읽거나 원래 값만 보존한다. 새 입력으로 의미 있는 값을 만드는 경로가 없다.
@@ -20,7 +20,7 @@
 |---|---:|---:|---:|---:|---:|
 | 공통 DB 저장 열 | 3 | 0 | 0 | 0 | 3 |
 | 공통 작성 정보 | 6 | 0 | 0 | 0 | 6 |
-| 일정 | 22 | 0 | 1 | 0 | 23 |
+| 일정 | 23 | 0 | 1 | 0 | 24 |
 | 이동 구간 | 4 | 0 | 0 | 0 | 4 |
 | 고객 | 39 | 2 | 1 | 0 | 42 |
 | 방문 매물 | 54 | 1 | 6 | 3 | 64 |
@@ -31,7 +31,7 @@
 | 유형별 화장실 | 0 | 0 | 3 | 0 | 3 |
 | 유형별 면적 | 0 | 0 | 0 | 3 | 3 |
 | 유형별 임대료 | 0 | 0 | 10 | 0 | 10 |
-| **합계** | 144 | 3 | 21 | 10 | 178 |
+| **합계** | 145 | 3 | 21 | 10 | 179 |
 
 ## 공통 DB 저장 열 · `Storage`
 
@@ -65,8 +65,9 @@
 | 일정 날짜 `visitDate` | 날짜 선택 | 목록·상세·수정 | 정렬·중복 검사·지난 일정·복원 | 현재 사용 | `scheduleAgenda#agendaConflicts:140` · `scheduleAgenda#sort:144` |
 | 시작 시각 `visitTime` | 시간 선택 | 목록·상세·수정 | 중복 검사·방문 시각 자동 배정 | 현재 사용 | `scheduleAgenda#agendaConflicts:140` · `scheduleAgenda#sort:144` |
 | 종료 시각 `endTime` | 현재 입력 없음 | 없음 | 종료·중복 판단에 사용하지 않음 | 사용하지 않음 | `scheduleAgenda#agendaConflicts` |
-| 장소 `location` | 기타·임장 등 주소 | 목록·상세·수정 | 검색·지난 방문 호환 | 현재 사용 | 기존 방문은 수정 초안의 장소 줄로 옮기고 저장 시 비움 · `visitPlace#visitNotes` · `visitPlace#agendaPlace:16` |
-| 메모 `notes` | 방문 장소 · 메모 등 | 상세·수정·기타 목록 | 검색·방문 장소 줄 추출 | 현재 사용 | 일반 메모 전체를 장소로 노출하지 않음 · `visitPlace#agendaPlace:18` · `app/schedules/page#SchedulesPage:75` |
+| 장소 `location` | 기타·임장 등 주소 | 목록·상세·수정 | 검색·지난 방문 호환 | 현재 사용 | 기존 방문은 수정 초안의 장소 줄로 옮기고 저장 시 비움 · `visitPlace#visitNotes` · `visitPlace#agendaPlace` |
+| 옛 장소의 첫 줄 구분 `visitPlaceInNotes` | 옛 장소를 메모로 옮긴 뒤 명시 저장 | 목록·다가오는 일정 | 장소 줄만 구분하고 일반 메모 노출 방지 | 현재 사용 | 신규 일반 메모에는 넣지 않음 · `visitPlace#visitMemoFields` · `visitPlace#agendaPlace` |
+| 메모 `notes` | 방문 장소 · 메모 등 | 상세·수정·기타 목록 | 검색·방문 장소 줄 추출 | 현재 사용 | 일반 메모 전체를 장소로 노출하지 않음 · `visitPlace#agendaPlace` · `app/schedules/page#SchedulesPage:75` |
 | 방문 매물 배열 `properties` | 직접 입력·불러오기 | 작성 행·상세·네비 | 방문 순서·중복·공유 제한·연결 | 현재 사용 | 방문은 최대 6개, 상담은 0개 · `scheduleNetworkPolicy#privateNetworkSchedule:11` · `scheduleNetworkPolicy#assertScheduleWrite:40` |
 | 이동 구간 배열 `routeSummary` | 순서·주소로 계산 | 경로·현장 네비 | 변경 없는 경로 재사용 | 현재 사용 | `distance#savedVisitRoute:14` · `app/navi/[scheduleId]/page#FieldLeadPage:54` |
 | 공동중개 여부 `jointBrokerage` | 계약서·잔금 | 상세·수정 | 연락처 입력칸과 저장 여부 | 현재 사용 | `scheduleAgenda#agendaBrokeragePatch` · `ScheduleAgendaComposer#ScheduleAgendaComposer:65` |
