@@ -6,7 +6,7 @@ export function VisitMemo({value,onChange,initiallyOpen=false}:{initiallyOpen?:b
   const [open,setOpen] = useState(initiallyOpen || Boolean(value));
   if (!open && !value) return (
     <button type="button" className="flex min-h-11 items-center gap-2 px-1 text-[14px] font-semibold text-slate-600" onClick={()=>setOpen(true)}>
-      <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100">+</span>메모 추가
+      <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100">+</span>방문 장소 · 메모 추가
     </button>
   );
   return (

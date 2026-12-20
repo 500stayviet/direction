@@ -42,7 +42,7 @@ import {
 } from "@/lib/constants";
 import { addMinutesToHHmm, applyVisitTimeToArriveTimes, cascadeArriveTimes, sortPropertiesByArriveTime, swapPropertySlots } from "@/lib/arriveTime";
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
-import { buildRouteSummary, findSmarterRouteHint } from "@/lib/distance";
+import { buildRouteSummary, findSmarterRouteHint, savedVisitRoute } from "@/lib/distance";
 import {
   deleteSchedule,
   ENTITY_GONE_NOTICE,
@@ -311,7 +311,7 @@ function ScheduleDetailInner() {
     : "";
 
   const routeSummary = useMemo(
-    () => (editing ? buildRouteSummary(properties) : schedule?.routeSummary ?? []),
+    () => (editing ? savedVisitRoute(schedule ?? undefined, properties) ?? buildRouteSummary(properties) : schedule?.routeSummary ?? []),
     [editing, properties, schedule]
   );
   const smartHint = useMemo(
@@ -508,7 +508,7 @@ function ScheduleDetailInner() {
       visitTime,
       visitCompleted: restoreMode ? false : schedule.visitCompleted,
       properties,
-      routeSummary: buildRouteSummary(properties),
+      routeSummary,
       updatedAt: new Date().toISOString(),
     };
     try {

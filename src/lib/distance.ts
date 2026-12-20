@@ -1,4 +1,18 @@
-import type { Property, RouteSummary } from "./types";
+import type { Property, RouteSummary, Schedule } from "./types";
+
+/** 경유지의 순서와 거리 계산에 쓰는 값이 그대로면 저장된 거리·시간을 유지한다. */
+export function savedVisitRoute(
+  schedule: Pick<Schedule, "properties" | "routeSummary"> | undefined,
+  properties: Property[]
+): RouteSummary[] | undefined {
+  if (!schedule || schedule.properties.length !== properties.length) return undefined;
+  const unchanged = properties.every((p, i) => {
+    const previous = schedule.properties[i];
+    return p.id === previous.id && p.address === previous.address &&
+      p.roomNo === previous.roomNo && p.partnerAgency?.dong === previous.partnerAgency?.dong;
+  });
+  return unchanged ? schedule.routeSummary : undefined;
+}
 
 /** 동일 동 여부 기반 대략 거리 (API 키 없이 현장용 추정) */
 function estimateLeg(from: Property, to: Property): {

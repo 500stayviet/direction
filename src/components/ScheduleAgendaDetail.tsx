@@ -106,7 +106,9 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const router=useRouter(),{items:customers}=useCustomersList();
  const {launch,pendingAddress,modalOpen,closeModal}=useNaviLaunch();
  // Keep the original version only for an active edit, so a remote change cannot replace user input.
- const [editing,setEditing]=useState<Schedule|null>(restore?item:null);
+ const [editing,setEditing]=useState<{item:Schedule;restore:boolean}|null>(
+   restore?{item,restore:true}:null
+ );
  const [deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [calling,setCalling]=useState<string|null>(null);
  const [registerIds,setRegisterIds]=useState<string[]>();
@@ -118,7 +120,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const foreign=isForeignTeamItem(item.createdBy,peekCurrentUser()?.id);
  const run=async(action:()=>Promise<void>)=>{if(busy)return;setBusy(true);setError("");try{await action();}catch(e){setError(e instanceof Error?e.message:"처리하지 못했습니다.");}finally{setBusy(false);}};
  if(canRegister&&registerIds)return <VisitListingBatch schedule={item} userId={userId} ids={registerIds} onClose={()=>setRegisterIds(undefined)}/>;
- if(editing)return <ScheduleAgendaComposer existing={editing} restore={restore||!!editing.visitCompleted} onCancel={()=>{setOpen(new Set());setEditing(null);}} onSaved={()=>{setOpen(new Set());setEditing(null);}}/>;
+ if(editing)return <ScheduleAgendaComposer existing={editing.item} restore={editing.restore} onCancel={()=>{setOpen(new Set());setEditing(null);}} onSaved={()=>{setOpen(new Set());setEditing(null);}}/>;
  const kind=scheduleKindOf(item),isVisit=kind==="visit",chip=SCHEDULE_CHIP[kind],props=item.properties??[];
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
  const {phone:contactPhone,name}=agendaCustomerContact(item,customer);
@@ -141,7 +143,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const hasWishInfo=Boolean(conditionRows.length||wishOptions.length||(wishMove&&wishMove!=="-"));
  const naviOf=(p:typeof props[number])=><button type="button" disabled={!visitCanNavigate(p)} className={NAVI_BTN} onClick={()=>launch(visitMapAddress(p))}>네비<span className="sr-only"> {visitAddressLabel(p)}</span></button>;
  return <main className="space-y-2">
-  <PageHeader title="일정 상세" titlePlacement="below" backHref="/schedules" right={<button onClick={()=>setEditing(item)} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
+  <PageHeader title="일정 상세" titlePlacement="below" backHref="/schedules" right={<button onClick={()=>setEditing({item,restore:!isVisit&&!!item.visitCompleted})} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
   <section className="rounded-xl border border-slate-200 bg-white p-3" data-schedule-summary>
    <div className="flex items-start gap-2">
     <div className="min-w-0 flex-1 space-y-1">
@@ -201,7 +203,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {callingProperty?<VisitPhoneModal property={callingProperty} onClose={()=>setCalling(null)}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}
-  <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing(item);return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next,undefined,item);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>
+  <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing({item,restore:true});return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next,undefined,item);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>
   <Modal open={deleting} dense title={foreign?"내 목록에서 숨길까요?":"일정을 영구 삭제할까요?"} onClose={()=>{if(!busy)setDeleting(false);}}><div className="grid grid-cols-2 gap-2"><Button variant="secondary" onClick={()=>setDeleting(false)}>취소</Button><Button disabled={busy} onClick={()=>void run(async()=>{await deleteSchedule(item.id);router.replace("/schedules");})}>{foreign?"숨기기":"영구 삭제"}</Button></div></Modal>
  </main>;
 }

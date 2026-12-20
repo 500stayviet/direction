@@ -149,7 +149,7 @@ test("일반 신규 방문 일정은 시간 선택 전 매물 스케줄 만들�
   await expect(page.getByRole("heading",{name:"방문 매물 불러오기"})).toHaveCount(0);
   await page.getByLabel("고객명",{exact:true}).fill("순서 고객");
   await expect(page.getByText("종료시간")).toHaveCount(0);
-  await page.getByRole("button",{name:"메모 추가"}).click();
+  await page.getByRole("button",{name:"방문 장소 · 메모 추가",exact:true}).click();
   await expect(page.getByLabel("방문 장소 · 메모")).toBeVisible();
   await expect(page.getByText("종료시간")).toHaveCount(0);
  }finally{await purgeE2eUser(userId);}

@@ -1,11 +1,14 @@
 import {test,expect,type Page} from "@playwright/test";
 import {fillAgendaDateTime} from "./formHelpers";
 import {getAppAuth,loginViaUi,prepareAppPage,purgeE2eUser,requireE2eBackendEnv,signupViaUi,uniqueUser,futureYmd,insertSchedule,insertCustomer,serviceSupabase} from "./helpers";
-import {writeFileSync} from "node:fs";
+import {writeFileSync,mkdirSync} from "node:fs";
+import {randomUUID} from "node:crypto";
+import type {Schedule} from "../src/lib/types";
 
 test.use({launchOptions:{ignoreDefaultArgs:["--hide-scrollbars"],args:["--disable-features=OverlayScrollbar","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"]}});
 const widths=[320,360,390,412,430,1280];
 const dir=process.env.SCHEDULE_EVIDENCE;
+if(dir)mkdirSync(dir,{recursive:true});
 const btn=(p:Page,name:string)=>p.getByRole("button",{name,exact:true});
 async function capture(p:Page,label:string){
  if(dir) await p.screenshot({path:dir+"/"+label+".png",animations:"disabled"});
@@ -124,9 +127,33 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   await page.goto("/schedules/"+id);
   await btn(page,"수정").click();
   await expect(memo).toHaveValue(saved.notes);
-  await newForm(page);await formViews(page,"new",btn(page,"메모 추가"));
+  await newForm(page);
+  const addMemo=btn(page,"방문 장소 · 메모 추가");
+  await formViews(page,"new",addMemo);
+  const sizes=[];
+  for(const width of widths){
+   await page.setViewportSize({width,height:820});
+   await page.evaluate(()=>document.fonts.ready);
+   const size=await addMemo.evaluate(button=>{
+    const text=button.lastChild!;
+    const range=document.createRange();
+    range.selectNodeContents(text);
+    const bounds=button.getBoundingClientRect();
+    const label=range.getBoundingClientRect();
+    return {lines:range.getClientRects().length,height:bounds.height,left:bounds.left,right:bounds.right,
+     labelRight:label.right,overflow:button.scrollWidth-button.clientWidth};
+   });
+   expect(size.lines).toBe(1);
+   expect(size.height).toBe(44);
+   expect(size.labelRight).toBeLessThanOrEqual(size.right);
+   expect(size.left).toBeGreaterThanOrEqual(0);
+   expect(size.right).toBeLessThanOrEqual(width);
+   expect(size.overflow).toBeLessThanOrEqual(0);
+   sizes.push({width,...size});
+  }
+  if(dir)writeFileSync(dir+"/memo-widths.json",JSON.stringify(sizes,null,2));
   await page.getByLabel("고객명",{exact:true}).fill("상담 고객");
-  await btn(page,"메모 추가").click();
+  await addMemo.click();
   await expect(page.getByLabel("방문 장소 · 메모")).toHaveAttribute("placeholder","예: 중개사무소 상담실");
   await expect(page.getByText("장소 (선택)",{exact:true})).toHaveCount(0);
   await memo.fill("중개사무소 상담실");
@@ -147,5 +174,68 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   await btn(page,"일정 저장").click();
   await expect(page).toHaveURL(/\/schedules$/);
   expect((await byKind("other")).location).toBe("회의실");
+ }finally{await purgeE2eUser(uid)}
+});
+
+test("완료 방문의 일반 수정은 완료와 경로를 유지하고 명시적인 복원만 완료를 푼다",async({page})=>{
+ requireE2eBackendEnv(test);
+ if(!/^http:\/\/(127\.0\.0\.1|localhost):/.test(process.env.NEXT_PUBLIC_SUPABASE_URL??""))throw Error("격리 DB 전용");
+ const user=uniqueUser("e2e");
+ let uid:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);uid=(await getAppAuth(page))?.user?.id;
+  if(!uid)throw Error("no user");
+  const db=serviceSupabase();
+  const read=async(id:string)=>{
+   const {data,error}=await db.from("schedules").select("payload").eq("id",id).eq("user_id",uid!).single();
+   if(error)throw error;
+   return data.payload as Schedule;
+  };
+  const one=await insertSchedule({ownerUserId:uid,scheduleKind:"visit",visitDate:futureYmd(16),
+   guestName:"검증 고객",payloadPatch:{visitCompleted:true,notes:"원래 메모"}});
+  const base=(await read(one.id)).properties[0];
+  const properties=[base,{...base,id:randomUUID(),address:base.address+"-2",arriveTime:"14:45",visitManualTime:true},
+   {...base,id:randomUUID(),address:base.address+"-3",arriveTime:"15:15"}];
+  // 다시 계산한 추정값과 같아질 수 없는 저장 경로로 회귀를 확인한다.
+  const routeSummary=[{fromIndex:0,toIndex:1,distanceKm:12.3,durationMin:37},
+   {fromIndex:1,toIndex:2,distanceKm:8.7,durationMin:29}];
+  const many=await insertSchedule({ownerUserId:uid,scheduleKind:"visit",visitDate:futureYmd(17),
+   guestName:"검증 고객",payloadPatch:{visitCompleted:true,notes:"원래 메모",properties,routeSummary}});
+  await prepareAppPage(page);
+  const memo=page.getByRole("textbox",{name:"방문 장소 · 메모",exact:true});
+  const snapshots=[];
+  for(const {id} of [one,many]){
+   const path="/schedules/"+id;
+   const before=await read(id);
+   await page.goto(path);
+   await expect(page.getByText(/완료된 일정/)).toBeVisible();
+   await btn(page,"수정").click();
+   await expect(memo).toHaveValue("원래 메모");
+   await memo.fill("수정 메모");
+   await btn(page,"수정 완료").click();
+   await expect(btn(page,"수정")).toBeVisible();
+   await page.goto(path);
+   await expect(page.getByText(/완료된 일정/)).toBeVisible();
+   await expect(page.getByText("수정 메모",{exact:true})).toBeVisible();
+   const edited=await read(id);
+   const expected={properties:before.properties,routeSummary:before.routeSummary,guestName:before.guestName,
+    visitDate:before.visitDate,visitTime:before.visitTime,notes:"수정 메모"};
+   expect(edited).toMatchObject({...expected,visitCompleted:true});
+   expect(edited.properties).toEqual(before.properties);
+   if(id===one.id)await btn(page,"복구/수정").click();
+   else await page.goto(path+"?from=schedules&restore=1");
+   await expect(memo).toHaveValue("수정 메모");
+   await btn(page,"일정 저장").click();
+   await expect(btn(page,"일정 완료")).toBeVisible();
+   await page.goto(path);
+   await expect(btn(page,"일정 완료")).toBeVisible();
+   await expect(page.getByText(/완료된 일정/)).toHaveCount(0);
+   const restored=await read(id);
+   expect(restored).toMatchObject({...expected,visitCompleted:false});
+   expect(restored.properties).toEqual(before.properties);
+   snapshots.push([before,edited,restored].map(s=>({completed:s.visitCompleted,stops:s.properties.length,
+    times:s.properties.map(p=>p.arriveTime),route:s.routeSummary})));
+  }
+  if(dir)writeFileSync(dir+"/completed.json",JSON.stringify(snapshots,null,2));
  }finally{await purgeE2eUser(uid)}
 });

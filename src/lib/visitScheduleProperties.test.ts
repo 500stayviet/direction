@@ -5,8 +5,22 @@ import type {DealType,ListedProperty,RoomType} from "./types";
 import {visitDirectFields,visitDirectPrepare,visitDealChangePatch,visitMapAddress} from "./visitScheduleProperties";
 import {formatMoney} from "./format";
 import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel,visitCardFacts,visitPropertyInfo} from "./visitScheduleProperties";
+import {savedVisitRoute} from "./distance";
 import {MAX_SCHEDULE_PROPERTIES} from "./constants";
 import type {PublicNetworkProperty} from "./publicNetworkMatch";
+
+test("일정의 제목·시간·연락처만 바뀌면 기존 경로를 쓰고 경유지 변경은 다시 계산한다",()=>{
+ const a={...newVisitSlot(),id:"a",address:"첫번째",roomNo:"101"};
+ const b={...newVisitSlot(),id:"b",address:"두번째"};
+ const routeSummary=[{fromIndex:0,toIndex:1,distanceKm:9.3,durationMin:44}];
+ const saved={properties:[a,b],routeSummary};
+ assert.equal(savedVisitRoute(saved,[{...a,arriveTime:"11:00",visitContactPhone:"010"},b]),routeSummary);
+ assert.equal(savedVisitRoute(undefined,[a,b]),undefined);
+ for(const next of [[a],[b,a],[a,b,a],[{...a,id:"c"},b],[{...a,address:"다른 주소"},b],
+    [{...a,roomNo:"102"},b],[{...a,partnerAgency:{...a.partnerAgency,dong:"다른 동"}},b]]){
+   assert.equal(savedVisitRoute(saved,next),undefined);
+ }
+});
 
 test("나·팀원 등록자 표시와 중복 원본 선택 제한",()=>{
  assert.equal(visitOwnerLabel({createdBy:"me",createdByName:"본인"},"me"),"나");

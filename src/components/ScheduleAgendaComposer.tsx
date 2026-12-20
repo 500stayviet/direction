@@ -28,7 +28,7 @@ import { loadSchedulesList,upsertSchedule,loadPropertyDetail } from "@/lib/stora
 import { createId } from "@/lib/id";
 import { listedToScheduleProperty,applyListedToProperty } from "@/components/PropertyLoadPicker";
 import { applyVisitTimeToArriveTimes } from "@/lib/arriveTime";
-import { buildRouteSummary } from "@/lib/distance";
+import { buildRouteSummary, savedVisitRoute } from "@/lib/distance";
 import { SCHEDULE_AI_INPUT_MAX,redactScheduleAiText,scheduleAiInput } from "@/lib/scheduleAiPolicy";
 import { scheduleDate,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaCustomerLines,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
 import { StickyActionBar } from "@/components/StickyActionBar";
@@ -269,8 +269,11 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        chosen[0]={...chosen[0],address:d.location.trim()};
      }
      const sameProperties=!!existing&&chosen.length===existing.properties.length&&chosen.every((p,i)=>p.id===existing.properties[i].id);
-     const picked=d.kind==="visit"?assignVisitSlotTimes(chosen,d.time):sameProperties&&existing?.visitTime===d.time?chosen:applyVisitTimeToArriveTimes(chosen,d.time);
-     const routeSummary=d.kind==="visit"?buildRouteSummary(picked).filter(r=>visitCanNavigate(picked[r.fromIndex])&&visitCanNavigate(picked[r.toIndex])):sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked);
+     const preserveSlots=existing&&d.kind==="visit"&&initialVisit.current.visitProperties===visitProperties&&existing.visitTime===d.time;
+     const picked=d.kind==="visit"?(preserveSlots?existing.properties:assignVisitSlotTimes(chosen,d.time)):sameProperties&&existing?.visitTime===d.time?chosen:applyVisitTimeToArriveTimes(chosen,d.time);
+     const routeSummary=d.kind==="visit"
+       ?savedVisitRoute(existing,picked)??buildRouteSummary(picked).filter(r=>visitCanNavigate(picked[r.fromIndex])&&visitCanNavigate(picked[r.toIndex]))
+       :sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked);
      // 장소·메모만 편집할 때 자동 시간과 연락처 기본값으로 옛 매물 사본을 다시 쓰지 않는다.
      const original=initialVisit.current;
      const memoOnly=existing&&d.kind==="visit"&&!restore&&original.visitProperties===visitProperties&&
