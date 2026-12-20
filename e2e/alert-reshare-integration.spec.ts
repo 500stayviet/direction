@@ -32,11 +32,26 @@ test("D5 + 23·24 • 기준 세대, 59초 교체·60초 새 알림, 구독별 �
   const db = serviceSupabase();
   const prop = await insertSharedProperty({...opts,marker:"integration"});
   const legacy = "share:properties:" + prop.id;
-  const alerts = {shareSeeded:{properties:true,customers:true,navi:true},knownShare:{properties:[prop.id]}};
-  await db.from("profiles").update({ui_prefs:{alerts}}).in("id",[uid,secondUid]).throwOnError();
+  // 첫 계정은 구 발송 기록만, 대조 계정은 알고 있는 매물만 있다.
+  const alerts = {shareSeeded:{properties:true,customers:true,navi:true}};
+  await db.from("profiles").update({ui_prefs:{alerts}}).eq("id",uid).throwOnError();
+  await db.from("profiles").update({ui_prefs:{alerts:{...alerts,knownShare:{properties:[prop.id]}}}})
+    .eq("id",secondUid).throwOnError();
   await db.from("alert_push_log").insert({user_id:uid,kind:"share",pair_key:legacy}).throwOnError();
+  const scope = pushAccountKey(shareScope({tab:"properties",id:prop.id,ownerId}));
+  const snapshot = async (user:string) => (await db.from("alert_push_log")
+    .select("id,pair_key,sent_at").eq("user_id",user).eq("kind","share").order("pair_key").throwOnError()).data;
+  const original = await snapshot(uid);
+  expect(original.map(row=>row.pair_key)).toEqual([legacy]);
   await prepareReshareCutover(db,uid);
+  const frozen = await snapshot(uid);
+  const baseline = ["rs2:ready","rs2:"+scope+":1"];
+  expect(frozen.map(row=>row.pair_key).sort()).toEqual([...baseline,legacy].sort());
+  expect(frozen).toContainEqual(original[0]);
+  await prepareReshareCutover(db,uid);
+  expect(await snapshot(uid)).toEqual(frozen);
   await prepareReshareCutover(db,secondUid);
+  expect((await snapshot(secondUid)).map(row=>row.pair_key).sort()).toEqual(baseline.sort());
   const input = {tab:"properties" as const,entityId:prop.id,label:"",ownerId};
   const key = (g:number) => `share:properties:${ownerId}:g${g}:${prop.id}`;
   const reshare = async (g:number) => {
@@ -70,10 +85,22 @@ test("D5 + 23·24 • 기준 세대, 59초 교체·60초 새 알림, 구독별 �
     Object.assign(process.env,vars);
     await db.from("push_subscriptions").insert(subs).throwOnError();
     await periodic();
+    await immediate();
     expect(received).toHaveLength(0);
     await reshare(2);
+    // 전환 작업을 뒤늦게 재실행해도 첫 재공유가 기준에 흡수되면 안 된다.
+    await prepareReshareCutover(db,uid);
+    expect(await snapshot(uid)).toEqual(frozen);
     await Promise.all([immediate(),periodic()]);
+    await periodic();
     expect(received).toHaveLength(2);
+    const delivered = await snapshot(uid);
+    expect(delivered.map(row=>row.pair_key).sort()).toEqual([
+      legacy,...baseline,"rs2:"+scope+":window","rs2:"+scope+":2",
+      ...subs.map(sub=>"rs2:"+scope+":2:"+pushAccountKey(sub.endpoint)),
+    ].sort());
+    await prepareReshareCutover(db,uid);
+    expect(await snapshot(uid)).toEqual(delivered);
     expect(await seen(2)).toBe(true);
     now = start + 59_000;
     await reshare(3);
@@ -85,7 +112,6 @@ test("D5 + 23·24 • 기준 세대, 59초 교체·60초 새 알림, 구독별 �
     await immediate();
     expect(received).toHaveLength(6);
     const account = pushAccountKey(uid);
-    const scope = pushAccountKey(shareScope({tab:input.tab,id:prop.id,ownerId}));
     for (const [i,n] of received.entries()) {
       const g = 2 + Math.floor(i/2);
       expect(validIdentity(n,n.tag)).toBe(true);
