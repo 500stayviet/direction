@@ -7,6 +7,7 @@ import {
   requireE2eBackendEnv,
 } from "./helpers";
 import { createTeamPair } from "./teamHelpers";
+import { isAlertD1BuildEnabled, isLoopbackHostname } from "../src/lib/alertAcknowledgements";
 
 test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
@@ -24,6 +25,20 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
     timeout: 25_000,
   });
 
+  const d3 = isLoopbackHostname(new URL(pair.memberPage.url()).hostname) && isAlertD1BuildEnabled({
+    NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: process.env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED,
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  });
+  const sent: string[] = [];
+  if (d3) {
+    const uid = (await getAppAuth(pair.memberPage))?.user?.id;
+    if (!uid) throw Error("member auth missing");
+    await pair.memberPage.waitForFunction((id) => localStorage.getItem(`realty_share_baseline_v1:${id}`) !== null, uid);
+    pair.memberPage.on("request", (request) => {
+      if (request.method() !== "POST" || !request.url().endsWith("/api/alerts/acknowledgements")) return;
+      for (const ack of request.postDataJSON().acks) if (ack.kind === "share") sent.push(ack.key);
+    });
+  }
   const prop = await insertSharedProperty({
     ownerUserId: auth.user.id,
     workspaceId: pair.ws.workspaceId,
@@ -39,7 +54,13 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
   const card = pair.memberPage.locator(`#list-property-${prop.id}`);
   await expect(card.getByText("신규 팀공유", { exact:true })).toBeVisible({ timeout:30_000 });
 
+  if (d3) {
+    await expect(pair.memberPage.locator('[data-alert-kind="share"]')).toHaveCount(0, { timeout: 12_000 });
+    expect(sent).toEqual([]);
+    await expect(card.getByText("신규 팀공유", { exact: true })).toBeVisible();
+  }
   await card.getByTestId("property-card-budget").click();
+  if (d3) await expect.poll(() => sent).toContain(`share:properties:${auth.user.id}:g1:${prop.id}`);
   await expect(pair.memberPage).toHaveURL(new RegExp(`/properties/${prop.id}`), {
     timeout: 15_000,
   });
@@ -76,6 +97,7 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
   await expect(customerCard.getByText("신규 팀공유", {exact:true})).toBeVisible({timeout:30_000});
   await pair.memberPage.goto(`/customers/${c.id}`);
   await expect(pair.memberPage.getByText("공유 확인 고객").first()).toBeVisible();
+  if (d3) await expect.poll(() => sent).toContain(`share:customers:${auth.user.id}:g1:${c.id}`);
   await pair.memberPage.goto("/customers");
   await expect(customerCard.getByText("팀원공유", {exact:true})).toBeVisible();
   await expect(customerCard.getByText("신규 팀공유", {exact:true})).toHaveCount(0);

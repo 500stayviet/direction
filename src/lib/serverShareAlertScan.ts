@@ -7,15 +7,20 @@ export type ForeignSharedEntity = {
   id: string;
   tab: AlertTab;
   label: string;
+  ownerId?: string;
+  expiresAt?: number;
   /** 고객 공유 세대(workspace_share_generation) — 없으면 0 */
   generation?: number;
 };
 
 export type SharePushCandidate = {
   pairKey: string;
+  generation?: number;
   tab: AlertTab;
   entityId: string;
   label: string;
+  ownerId?: string;
+  expiresAt?: number;
 };
 
 function isHidden(
@@ -46,6 +51,9 @@ export function computeSharePushCandidates(input: {
       tab: entity.tab,
       entityId: entity.id,
       label: entity.label,
+      ownerId: entity.ownerId,
+      expiresAt: entity.expiresAt,
+      generation: entity.generation,
     });
   }
 

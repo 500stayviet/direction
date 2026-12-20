@@ -3,12 +3,12 @@ import type { AlertTab } from "./teamAlerts";
 import { sharePairKey } from "./alertMessaging";
 import { isHiddenByState } from "./teamShareHideGens";
 import { loadRemoteUiPrefsForUser, type RemoteUiPrefs } from "./serverUiPrefs";
-import { pushAccountKey, sendShareWebPush, type PushSubscriptionRow } from "./webPushSend";
+import { pushAccountKey, SubscriptionExpired, type sendShareWebPush, type PushSubscriptionRow } from "./webPushSend";
 import { shareScope, shareWindow, validGeneration, type ShareIdentity } from "./resharePush";
 
 type Admin = ReturnType<typeof createAdminClient>;
 type Target = { tab: AlertTab; entityId: string; ownerId?: string };
-type Sender = typeof sendShareWebPush;
+type Sender = (input: Parameters<typeof sendShareWebPush>[0], entity: ShareIdentity) => Promise<boolean>;
 const tables = { customers: "customers", properties: "listed_properties", navi: "schedules" };
 const READY = "rs2:ready";
 const LEASE_MS = 120_000;
@@ -159,17 +159,18 @@ async function deliver(admin: Admin, user: string, e: ShareIdentity, subs: PushS
             generation: e.generation,
             replace: replace && lastStart === start,
           },
-        });
-      } catch {
-        complete = false; // 일시 실패한 구독만 다음 스캔에서 재시도
+        }, e);
+      } catch (error) {
+        if (error instanceof SubscriptionExpired) {
+          await admin.from("push_subscriptions").delete().eq("user_id", user).eq("endpoint", sub.endpoint)
+            .eq("p256dh", sub.p256dh).eq("auth", sub.auth).throwOnError();
+        } else {
+          complete = false;
+        }
         continue;
       }
-      if (!ok) {
-        // 만료된 구독만 제거한다. 일시 오류나 설정 누락은 send에서 예외로 구분한다.
-        await admin.from("push_subscriptions").delete().eq("user_id", user).eq("endpoint", sub.endpoint)
-          .eq("p256dh", sub.p256dh).eq("auth", sub.auth).throwOnError();
-        continue;
-      }
+      // 확인·철회·유효 시간 만료는 구독 만료가 아니다.
+      if (!ok) { complete = false; continue; }
       const writes = [record(user, receipt, now)];
       if (!replace) writes.push(record(user, windowKey, start));
       await admin.from("alert_push_log").upsert(writes,{onConflict:"user_id,pair_key,kind"}).throwOnError();
@@ -184,8 +185,8 @@ async function deliver(admin: Admin, user: string, e: ShareIdentity, subs: PushS
   }
 }
 
-export async function dispatchReshares(admin: Admin, user: string, target?: Target,
-  send: Sender = sendShareWebPush, clock = Date.now) {
+export async function dispatchReshares(admin: Admin, user: string, target: Target | undefined,
+  send: Sender, clock = Date.now) {
   const result = { shareSent: 0, shareSkipped: 0 };
   const prefs = await loadRemoteUiPrefsForUser(admin, user);
   if (prefs.failed || !prefs.alerts) return result;

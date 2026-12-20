@@ -1,5 +1,6 @@
 "use client";
 
+import { isAlertD1ActiveInBrowser } from "@/lib/alertAcknowledgements";
 import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -84,7 +85,7 @@ export function ServiceWorkerRegister() {
   }, [router]);
 
   useEffect(() => {
-    if (!pushEnvReady()) return;
+    if (!pushEnvReady() && !isAlertD1ActiveInBrowser()) return;
     void registerAppServiceWorker();
   }, []);
 

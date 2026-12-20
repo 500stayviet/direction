@@ -1,3 +1,4 @@
+import { inquirySyncAllowed } from "@/lib/alertAcknowledgements";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
@@ -152,6 +153,7 @@ async function __GET_handler(request: Request) {
     const me = auth.user.id; // 서버가 인증한 UUID — 사용자 입력이 아니다
     const page = await listThreadsPage(auth.admin, me, limit, cursor);
     const rows = page.threads;
+    const notifications = inquirySyncAllowed(request);
     // 페이지 방·상대 계정이 확정된 뒤 상대 정보와 미읽음 집계는 서로 독립 — 함께 조회한다(어느 쪽 실패도 오류로 처리)
     // 미읽음 — 집계는 DB 가 한다(실패는 오류로, 0 으로 숨기지 않는다)
     // 양쪽 협업 카드·내 정보(검색용)도 서로 독립 — 함께 조회한다. 실패해도 목록 자체는 막지 않는다(필드 생략).
@@ -161,16 +163,20 @@ async function __GET_handler(request: Request) {
           auth.admin,
           rows.map((r) => counterpartId(r, me))
         ),
-      () => loadUnreadCounts(auth.admin, me, rows.map((r) => r.id)),
+      () => loadUnreadCounts(auth.admin, me, rows.map((r) => r.id), notifications),
       () => loadThreadMatchData(auth.admin, rows, me).catch(() => null)
     );
-    const unread = new Map(unreadCounts.threads.map((u) => [u.threadId, u.unreadCount]));
+    const unread = new Map(unreadCounts.threads.map(u => [u.threadId, u]));
     const last = rows[rows.length - 1];
     return NextResponse.json({
       ok: true,
       threads: rows.map((r) => ({
         ...toThreadView(r, me, r.closed),
-        unreadCount: unread.get(r.id.toLowerCase()) ?? 0,
+        unreadCount: unread.get(r.id.toLowerCase())?.unreadCount ?? 0,
+        ...(notifications ? {
+          notificationKeys: unread.get(r.id.toLowerCase())?.notificationKeys ?? [],
+          lastUnread: unread.get(r.id.toLowerCase())?.lastUnread,
+        } : {}),
         counterpartName: names.get(counterpartId(r, me))?.name ?? "등록 업체",
         counterpartPhone: names.get(counterpartId(r, me))?.phone ?? null,
         ...(match?.has(r.id) ? listMatchData(match.get(r.id)!) : {}),

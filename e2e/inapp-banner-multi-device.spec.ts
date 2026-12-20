@@ -2,6 +2,9 @@ import { randomUUID } from "crypto";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import {
   getAppAuth,
+  futureYmd,
+  insertCustomer,
+  insertSchedule,
   insertSharedProperty,
   loginViaUi,
   purgeE2eUser,
@@ -11,6 +14,12 @@ import {
   uniqueUser,
 } from "./helpers";
 import { createTeamPair } from "./teamHelpers";
+import { isAlertD1BuildEnabled, isLoopbackHostname } from "../src/lib/alertAcknowledgements";
+
+const d3 = isAlertD1BuildEnabled({
+  NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: process.env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED,
+  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+});
 
 /**
  * ALERT-MULTI 2단계 — 같은 계정의 두 세션(독립 브라우저 컨텍스트)에서 공유·채팅 배너가 서버 선점으로 한 번만 표시되는지,
@@ -160,11 +169,105 @@ async function holdUnread(page: Page): Promise<() => Promise<void>> {
   });
   return async () => {
     release();
-    await page.unrouteAll({ behavior: "wait" });
+    await page.unroute(UNREAD_URL);
   };
 }
 
+for (const tab of ["customers", "properties", "navi"] as const) {
+  test(`D3 ${tab} • 두 기기와 추가 탭, 직접 확인·오프라인 재공유·탈퇴`, async ({ browser, baseURL }) => {
+    test.skip(!d3 || !baseURL || !isLoopbackHostname(new URL(baseURL).hostname), "격리 DB 050과 로컬 D1 빌드 전용");
+    test.setTimeout(180_000);
+    const pair = await createTeamPair(browser);
+    const ownerId = (await getAppAuth(pair.ownerPage))?.user?.id;
+    const auth = await getAppAuth(pair.memberPage);
+    const uid = auth?.user?.id;
+    if (!ownerId || !uid || !auth?.access_token) throw Error("auth missing");
+    const b = await openSecondSession(browser, pair.member);
+    try {
+      const pages = [pair.memberPage, await pair.memberCtx.newPage(), b.page];
+      const logs = await Promise.all(pages.map(instrument));
+      const path = tab === "navi" ? "/schedules" : "/" + tab;
+      const table = tab === "properties" ? "listed_properties" : tab === "navi" ? "schedules" : tab;
+      const admin = serviceSupabase();
+      await Promise.all(pages.map(async (page) => {
+        await page.goto(path);
+        await page.waitForFunction((id) => localStorage.getItem(`realty_share_baseline_v1:${id}`) !== null, uid);
+      }));
+      const opts = { ownerUserId: ownerId, workspaceId: pair.ws.workspaceId };
+      const { id } = tab === "customers" ? await insertCustomer({ ...opts, shared: true, name: "D3 확인" })
+        : tab === "properties" ? await insertSharedProperty({ ...opts, shared: true, marker: "D3-" + Date.now() })
+        : await insertSchedule({ ...opts, visitDate: futureYmd(10), guestName: "D3 일정" });
+      const toggle = async (on: boolean) => {
+        const { error } = await admin.from(table).update({ workspace_shared: on }).eq("user_id", ownerId).eq("id", id);
+        if (error) throw error;
+      };
+      if (tab === "navi") await toggle(true);
+      const event = (g: number) => `share:${tab}:${ownerId}:g${g}:${id}`;
+      const entries = async (g: number) => {
+        const counts = await Promise.all(pages.map(async (p) =>
+          (await seenIds(p, "share")).filter((k) => k === event(g) + "@0").length));
+        return [counts[0] + counts[1], counts[2]];
+      };
+      const badge = (p: Page) => p.evaluate(({ uid, tab, id }) =>
+        JSON.parse(localStorage.getItem("realty_team_alerts_v2:" + uid) ?? "{}").unseenShare?.[tab]?.includes(id), { uid, tab, id });
+      const refresh = (p: Page) => p.evaluate(() => { window.dispatchEvent(new Event("online")); });
+      await Promise.all(pages.map(refresh));
+      await expect.poll(() => entries(1), { timeout: 30_000 }).toEqual([1, 1]);
+      const banner = b.page.locator('[data-alert-kind="share"]');
+      if (tab === "customers") {
+        await banner.getByRole("link").click();
+        await expect(b.page).toHaveURL(new RegExp("/customers\\?scrollShare=" + id));
+      } else if (tab === "properties") {
+        await banner.getByRole("button", { name: "알림 닫기" }).click();
+      } else {
+        const box = await banner.boundingBox();
+        if (!box) throw Error("missing banner");
+        await b.page.mouse.move(box.x + 40, box.y + 20);
+        await b.page.mouse.down();
+        await b.page.mouse.move(box.x + 240, box.y + 20, { steps: 8 });
+        await b.page.mouse.up();
+      }
+      for (const p of pages) {
+        await expect.poll(() => badge(p), { timeout: 15_000 }).toBe(false);
+        await expect(p.locator('[data-alert-kind="share"]')).toHaveCount(0);
+      }
+      await b.ctx.setOffline(true);
+      await toggle(false);
+      await toggle(true);
+      await Promise.all(pages.slice(0, 2).map(refresh));
+      await expect.poll(() => entries(2), { timeout: 20_000 }).toEqual([1, 0]);
+      await b.ctx.setOffline(false);
+      await expect.poll(() => entries(2), { timeout: 20_000 }).toEqual([1, 1]);
+      const post = async (generation: number) => {
+        const response = await pair.memberPage.request.post("/api/alerts/acknowledgements", {
+          headers: { Authorization: "Bearer " + auth.access_token },
+          data: { acks: [{ kind: "share", key: event(generation) }] },
+        });
+        expect(response.status()).toBe(200);
+        expect((await response.json()).results[0].result).toBe("rejected");
+      };
+      await post(1);
+      await expect(banner).toHaveCount(0, { timeout: 12_000 });
+      await Promise.all(pages.map((p) => p.reload()));
+      for (const p of pages) await expect.poll(() => badge(p)).toBe(true);
+      expect(await entries(1)).toEqual([1, 1]);
+      expect(await entries(2)).toEqual([1, 1]);
+      expect(logs.flat().filter((x) => x.type === "share")).toHaveLength(0);
+      const { error } = await admin.from("workspace_members").delete().eq("user_id", uid).eq("workspace_id", opts.workspaceId);
+      if (error) throw error;
+      await Promise.all(pages.map(refresh));
+      for (const p of pages) await expect.poll(() => badge(p), { timeout: 15_000 }).toBe(false);
+      await post(2);
+    } finally {
+      await Promise.all([pair.ownerCtx.close(), pair.memberCtx.close(), b.ctx.close()]);
+      await purgeE2eUser(uid);
+      await purgeE2eUser(ownerId);
+    }
+  });
+}
+
 test("같은 계정 두 세션: 공유 신규·재공유는 각각 한 번만 표시되고 서버 결과는 won 1·lost 1, 다른 계정·지난 세대는 거절된다", async ({ browser }) => {
+  test.skip(d3, "기존 049 단일 승자 모드에서 검증");
   test.setTimeout(300_000);
   const pair = await createTeamPair(browser);
   let ownerId: string | undefined, memberId: string | undefined, otherId: string | undefined;
@@ -247,7 +350,83 @@ test("같은 계정 두 세션: 공유 신규·재공유는 각각 한 번만 �
   }
 });
 
+test("D4 채팅 • 기기별 표시·묶음 닫기·새 수신 보존·실제 열람 분리", async ({ browser, baseURL }) => {
+  test.skip(!d3 || !baseURL || !isLoopbackHostname(new URL(baseURL).hostname), "로컬 D1 빌드와 격리 050·051 전용");
+  test.setTimeout(180_000);
+  const pair = await createTeamPair(browser);
+  const owner = (await getAppAuth(pair.ownerPage))?.user?.id;
+  const uid = (await getAppAuth(pair.memberPage))?.user?.id;
+  const b = await openSecondSession(browser, pair.member);
+  try {
+    if (!owner || !uid) throw Error("auth missing");
+    const pages = [pair.memberPage, await pair.memberCtx.newPage(), b.page];
+    const claims = await Promise.all(pages.map(instrument));
+    const db = serviceSupabase();
+    const thread = await insertThread(owner, uid);
+    // 미리 불러온 말풍선도 실제 열람될 수 있으므로 탭 시험 기기의 미리보기부터 차단한다.
+    await b.page.route("**/api/property-inquiries/**/messages*", r => r.abort());
+    const card = (page: Page) => page.locator('[data-alert-kind="chat"]');
+    const badge = (page: Page) => page.locator('[data-bottom-tab-bar] a[href="/chat"] [aria-label^="새 알림"]');
+    const refresh = async () => Promise.all(pages.map(p => p.evaluate(() => window.dispatchEvent(new Event("online")))));
+    const receipts = async () => {
+      const { data, error } = await db.from("property_inquiry_message_reads")
+        .select("message_id").eq("thread_id", thread).eq("user_id", uid);
+      if (error) throw error;
+      return data.map(r => r.message_id).sort();
+    };
+    const displays = async (id: string) => {
+      const counts = await Promise.all(pages.map(async p => (await seenIds(p, "chat")).filter(k => k.includes(id)).length));
+      return [counts[0] + counts[1], counts[2]];
+    };
+    await Promise.all(pages.map(async p => {
+      await p.goto("/properties");
+      await p.waitForFunction(id => localStorage.getItem(`realty_chat_initial_v1:${id}`) !== null, uid);
+    }));
+    const release = await Promise.all(pages.map(holdUnread));
+    await insertMessage(thread, owner);
+    const second = await insertMessage(thread, owner);
+    await Promise.all(release.map(run => run()));
+    await refresh();
+    await expect.poll(() => displays(second.id)).toEqual([1, 1]);
+    await expect(card(b.page)).toContainText("2건");
+    const third = await insertMessage(thread, owner);
+    await card(b.page).getByRole("button", { name: "알림 닫기" }).click();
+    await refresh();
+    await expect.poll(() => displays(third.id), { timeout: 30_000 }).toEqual([1, 1]);
+    for (const p of pages) await expect(badge(p)).toHaveText("1");
+    expect(await receipts()).toEqual([]);
+    await expect(card(b.page)).toHaveCount(0, { timeout: 10_000 }); // 자동 종료
+    await expect(badge(b.page)).toHaveText("1");
+    await Promise.all(pages.map(p => p.reload()));
+    for (const p of pages) await expect(badge(p)).toHaveText("1");
+    const fourth = await insertMessage(thread, owner);
+    await refresh();
+    await expect.poll(() => displays(fourth.id), { timeout: 30_000 }).toEqual([1, 1]);
+    expect(await displays(third.id)).toEqual([1, 1]);
+    // 탭 후 채팅방이 실제 말풍선을 그리기 전까지 영수증이 없어야 한다.
+    await card(b.page).getByRole("link").click();
+    await expect(b.page).toHaveURL(new RegExp("/chat/" + thread));
+    await expect.poll(async () => {
+      const { data, error } = await db.from("alert_acknowledgements").select("event_key").eq("user_id", uid).eq("kind", "chat");
+      if (error) throw error;
+      return data.length;
+    }).toBe(3);
+    expect(await receipts()).toEqual([]);
+    await b.page.unrouteAll();
+    await b.page.reload();
+    await expect.poll(receipts, { timeout: 30_000 }).toContain(third.id);
+    await refresh();
+    for (const p of pages) await expect(badge(p)).toHaveCount(0);
+    expect(claims.flat().filter(c => c.type === "chat")).toHaveLength(0);
+  } finally {
+    await Promise.all([pair.ownerCtx.close(), pair.memberCtx.close(), b.ctx.close()]);
+    await purgeE2eUser(uid);
+    await purgeE2eUser(owner);
+  }
+});
+
 test("같은 계정 두 세션: 채팅은 초기 200 뒤 수신·읽음+새 수신(미읽음 수 동일)에도 한 번만 표시되고, 오프라인·차단·이전 승인은 로컬 승인으로 대신하지 않는다", async ({ browser }) => {
+  test.skip(d3, "기존 049 채팅 선점 모드 전용");
   test.setTimeout(300_000);
   const pair = await createTeamPair(browser);
   let ownerId: string | undefined, memberId: string | undefined, otherId: string | undefined;

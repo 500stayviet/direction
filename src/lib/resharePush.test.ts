@@ -102,4 +102,16 @@ test("SW 교체·역순 도착·과거 클릭과 이전 세대 확인은 새 알
   assert.equal(shown.size,2);
   close(account,2);
   assert.deepEqual([...shown.keys()],[later]);
+  const v2 = (g:number) => fire("push",{data:{json:()=>({
+    account,tag,v:2,kind:"share",eventId:String(g).repeat(64),shareGeneration:g,replace:g>1,
+    title:"팀공유 매물",url:"/properties?scrollShare=p1"
+  })}});
+  await v2(1);
+  await v2(2);
+  await v2(1);
+  close(account,2);
+  assert.equal(shown.get(tag)?.data.eventId,"2".repeat(64));
+  assert.equal(shown.get(tag)?.data.shareGeneration,2);
+  assert.equal(shown.get(tag)?.silent,true);
+  assert.equal(shown.get(tag)?.renotify,false);
 });

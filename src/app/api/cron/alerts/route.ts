@@ -1,3 +1,5 @@
+import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
+import { completeRows } from "@/lib/serverWorkspaceEntities";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { withApiErrorLog } from "@/lib/appErrorLog";
@@ -41,16 +43,10 @@ async function __GET_handler(request: Request) {
   }
 
   const origin = resolveOrigin(request);
-  const { data: subRows, error } = await admin
-    .from("push_subscriptions")
-    .select("user_id");
-
-  if (error) {
-    return NextResponse.json({ ok: false, message: error.message }, { status: 500 });
-  }
-
+  const query = () => admin.from("push_subscriptions").select("user_id", {count:"exact"});
+  const subRows = await completeRows(query(), start => query().order("user_id").order("endpoint").range(start, start+499));
   const userIds = [...new Set((subRows ?? []).map((r) => r.user_id as string))];
-  const total = await dispatchAllAlertsForUsers(admin, userIds, origin);
+  const total = await dispatchAllAlertsForUsers(admin, userIds, origin, isAlertD1ServerRequestAllowed(request));
 
   return NextResponse.json({
     ok: true,

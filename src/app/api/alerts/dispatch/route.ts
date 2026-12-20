@@ -1,3 +1,4 @@
+import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import {
@@ -78,6 +79,9 @@ async function __POST_handler(request: Request) {
     workspaceShared: target.workspaceShared,
     ownerUserIds: target.ownerUserIds,
     generation: target.generation,
+    ownerId: target.ownerId,
+    expiresAt: target.expiresAt,
+    sync: isAlertD1ServerRequestAllowed(request),
     origin,
   });
 

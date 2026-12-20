@@ -25,8 +25,7 @@ import {
 import {
   getListCardAlertBadges,
   getTeamAlertsSnapshot,
-  isShareUnseen,
-  markShareSeen,
+  markShareRowSeen,
   subscribeTeamAlerts,
 } from "@/lib/teamAlerts";
 import {
@@ -384,12 +383,12 @@ export default function SchedulesPage() {
           {!day.items.length&&canAdd&&!query.trim()?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 text-[13px] font-bold text-[#1B65CA] active:bg-sky-50">{addIcon}일정 추가</button>:null}
           {day.items.map((s,index)=>{
             const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind];
-            const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`,unseen=isShareUnseen("navi",s.id);
+            const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`;
             const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
             const jointLine=summary.joint;
             return <div key={s.id} id={`list-navi-${s.id}`} className={index?`border-t ${divider}`:undefined}>
               <PrefetchHref href={href}/>
-              <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{if(unseen)markShareSeen("navi",s.id);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareSeen("navi",s.id);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
+              <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{markShareRowSeen("navi",s,myId);if(!routePending)startRoute(()=>router.push(href));}} onSwipeLeft={()=>{if(done){markShareRowSeen("navi",s,myId);router.push(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                 <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
                   <div className="flex items-start gap-[5px]">
                     <div className="w-[39px] shrink-0 pt-[1px]"><time className="block text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}</time></div>
@@ -404,7 +403,7 @@ export default function SchedulesPage() {
                       {jointLine?<p className="mt-[2px] line-clamp-2 break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
                       {notes?<p className="mt-[2px] truncate text-[11.5px] leading-[16px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
                       {sharer?<p className="mt-[2px] text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
-                      {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
+                      {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}
                     </div>
                   </div>
                   {s.workspaceId&&!blockScheduleShare(s)?<div className="mt-[4px] flex justify-end"><TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/></div>:null}

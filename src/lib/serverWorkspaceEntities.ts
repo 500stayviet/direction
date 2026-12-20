@@ -1,3 +1,4 @@
+import { visitExpiryMs } from "@/lib/date";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { canEnterMatchPool } from "@/lib/matchPoolEligibility";
 import type { ForeignSharedEntity } from "@/lib/serverShareAlertScan";
@@ -63,11 +64,10 @@ export async function loadWorkspaceMemberIds(
   admin: Admin,
   workspaceId: string
 ): Promise<string[]> {
-  const { data } = await admin
-    .from("workspace_members")
-    .select("user_id")
+  const query = () => admin.from("workspace_members").select("user_id", { count: "exact" })
     .eq("workspace_id", workspaceId);
-  return [...new Set((data ?? []).map((row) => row.user_id as string))];
+  const data = await completeRows(query(), start => query().order("user_id").range(start, start + 499));
+  return [...new Set(data.map(row => row.user_id as string))];
 }
 
 async function listTable<T>(
@@ -133,6 +133,34 @@ async function getWorkspaceIdStrict(
 
 export { canEnterMatchPool };
 
+// PostgREST의 응답 제한보다 많은 경우 고정 순서로 다시 읽는다. 중간 변경·일부 응답은 보류한다.
+export async function completeRows<T>(
+  first: PromiseLike<{ data: T[] | null; error: unknown; count?: number | null }>,
+  page: (start: number) => PromiseLike<{ data: T[] | null; error: unknown; count?: number | null }>
+): Promise<T[]> {
+  const { data, error, count } = await first;
+  if (error || !data || count === null) throw new MatchPoolLoadError();
+  if (count === undefined || count === data.length) return data;
+  const rows: T[] = [];
+  while (rows.length < count) {
+    const next = await page(rows.length);
+    if (next.error || next.count !== count || !next.data?.length) throw new MatchPoolLoadError();
+    rows.push(...next.data);
+  }
+  if (rows.length !== count) throw new MatchPoolLoadError();
+  return rows;
+}
+
+function scanRows(admin: Admin, table: "customers" | "listed_properties" | "schedules",
+  columns: string, scope: { uid: string } | { workspace: string }) {
+  const query = () => {
+    const rows = admin.from(table).select(columns, { count: "exact" }).is("deleted_at", null);
+    return "uid" in scope ? rows.eq("user_id", scope.uid)
+      : rows.eq("workspace_id", scope.workspace).eq("workspace_shared", true);
+  };
+  return completeRows(query(), start => query().order("user_id").order("id").range(start, start + 499));
+}
+
 async function listTableAllWorkspace<T>(
   admin: Admin,
   table: "customers" | "listed_properties",
@@ -146,14 +174,9 @@ async function listTableAllWorkspace<T>(
   const selectCols =
     "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared, workspace_share_generation, payload";
 
-  const { data: own, error } = await admin
-    .from(table)
-    .select(selectCols)
-    .eq("user_id", userId)
-    .is("deleted_at", null);
-
-  if (strict && (error || !own)) throw new MatchPoolLoadError();
-  if (error || !own) return [];
+  const own = strict ? await scanRows(admin, table, selectCols, { uid: userId })
+    : (await admin.from(table).select(selectCols).eq("user_id", userId).is("deleted_at", null)).data;
+  if (!own) return [];
 
   const byId = new Map<string, RowMeta>();
   for (const row of own as unknown as RowMeta[]) {
@@ -161,13 +184,9 @@ async function listTableAllWorkspace<T>(
   }
 
   if (workspaceId) {
-    const { data: workspaceRows, error: workspaceError } = await admin
-      .from(table)
-      .select(selectCols)
-      .eq("workspace_id", workspaceId)
-      .eq("workspace_shared", true)
-      .is("deleted_at", null);
-    if (strict && (workspaceError || !workspaceRows)) throw new MatchPoolLoadError();
+    const workspaceRows = strict ? await scanRows(admin, table, selectCols, { workspace: workspaceId })
+      : (await admin.from(table).select(selectCols).eq("workspace_id", workspaceId)
+          .eq("workspace_shared", true).is("deleted_at", null)).data;
     if (workspaceRows) {
       for (const row of workspaceRows as unknown as RowMeta[]) {
         if (!byId.has(row.id)) byId.set(row.id, row);
@@ -224,9 +243,23 @@ export async function loadMatchPoolPropertiesForUser(
 }
 
 type SchedulePayload = {
+  visitDate?: string;
+  visitTime?: string;
+  visitCompleted?: boolean;
+  scheduleKind?: string;
   guestName?: string;
   customerName?: string;
 };
+
+function pushGeneration(value: RowMeta["workspace_share_generation"]): number | undefined {
+  const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+}
+
+function scheduleDeadline(payload: SchedulePayload) {
+  if (payload.visitCompleted) return 0;
+  return payload.scheduleKind ? Infinity : visitExpiryMs(payload.visitDate, payload.visitTime);
+}
 
 async function listForeignSharedRows(
   admin: Admin,
@@ -236,15 +269,8 @@ async function listForeignSharedRows(
 ): Promise<RowMeta[]> {
   const selectCols =
     "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared" +
-    (table !== "schedules" ? ", workspace_share_generation" : "") +
-    ", payload";
-  const { data } = await admin
-    .from(table)
-    .select(selectCols)
-    .eq("workspace_id", workspaceId)
-    .eq("workspace_shared", true)
-    .is("deleted_at", null);
-  if (!data) return [];
+    ", workspace_share_generation, payload";
+  const data = await scanRows(admin, table, selectCols, { workspace: workspaceId });
   return (data as unknown as RowMeta[]).filter(
     (row) =>
       row.user_id !== userId &&
@@ -256,7 +282,7 @@ export async function loadForeignSharedEntitiesForUser(
   admin: Admin,
   userId: string
 ): Promise<ForeignSharedEntity[]> {
-  const workspaceId = await getWorkspaceId(admin, userId);
+  const workspaceId = await getWorkspaceIdStrict(admin, userId);
   if (!workspaceId) return [];
 
   const [customers, properties, schedules] = await Promise.all([
@@ -271,25 +297,30 @@ export async function loadForeignSharedEntitiesForUser(
     const payload = row.payload as Customer;
     out.push({
       id: row.id,
+      ownerId: row.user_id,
       tab: "customers",
       label: payload.name?.trim() || "고객",
-      generation: parseShareGeneration(row.workspace_share_generation),
+      generation: pushGeneration(row.workspace_share_generation),
     });
   }
   for (const row of properties) {
     const payload = row.payload as ListedProperty;
     out.push({
       id: row.id,
+      ownerId: row.user_id,
       tab: "properties",
       label: payload.address?.trim() || payload.roomType?.trim() || "매물",
-      generation: parseShareGeneration(row.workspace_share_generation),
+      generation: pushGeneration(row.workspace_share_generation),
     });
   }
   for (const row of schedules) {
     const payload = row.payload as SchedulePayload;
     out.push({
       id: row.id,
+      ownerId: row.user_id,
       tab: "navi",
+      expiresAt: scheduleDeadline(payload),
+      generation: pushGeneration(row.workspace_share_generation),
       label:
         payload.guestName?.trim() ||
         payload.customerName?.trim() ||
@@ -312,9 +343,11 @@ export type VerifiedDispatchTarget = {
   /** 저장된 행이 공유 ON 이고 요청자가 그 워크스페이스 구성원일 때만 true */
   workspaceShared: boolean;
   /** 저장된 행의 소유자(user_id)·등록자(created_by) — 공유 알림 수신자에서 제외한다(스캔 기준과 동일) */
+  ownerId: string;
+  expiresAt?: number;
   ownerUserIds: string[];
   /** 고객 공유 세대(내부용, 응답에 노출하지 않음) */
-  generation: number;
+  generation?: number;
 };
 
 const DISPATCH_TABLE = {
@@ -346,8 +379,7 @@ export async function resolveAlertDispatchTarget(
     .from(def.table)
     .select(
       "id, user_id, workspace_id, created_by, created_by_name, deleted_at, workspace_shared" +
-        (kind !== "schedule" ? ", workspace_share_generation" : "") +
-        ", payload"
+        ", workspace_share_generation, payload"
     )
     .eq("id", entityId)
     .is("deleted_at", null);
@@ -389,8 +421,10 @@ export async function resolveAlertDispatchTarget(
       label,
       workspaceId: member ? row.workspace_id : null,
       workspaceShared: member && row.workspace_shared === true,
+      ownerId: row.user_id,
+      ...(kind === "schedule" ? { expiresAt: scheduleDeadline(payload) } : {}),
       ownerUserIds: [...new Set([row.user_id, row.created_by].filter((v): v is string => !!v))],
-      generation: parseShareGeneration(row.workspace_share_generation),
+      generation: pushGeneration(row.workspace_share_generation),
     };
   }
   return null;

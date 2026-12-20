@@ -1,5 +1,6 @@
 "use client";
 
+import { isAlertD1ActiveInBrowser } from "@/lib/alertAcknowledgements";
 import { getAccessToken } from "@/lib/auth";
 import { pushEnvReady } from "@/lib/pwaDetect";
 
@@ -21,6 +22,16 @@ export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistrat
   } catch {
     return null;
   }
+}
+
+let registered: { uid: string; endpoint: string } | null = null;
+
+export async function hasRegisteredPush(uid: string) {
+  if (!registered || uid !== registered.uid) return false;
+  try {
+    const sub = await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription();
+    return registered?.uid === uid && !!sub && sub.endpoint === registered.endpoint;
+  } catch { return false; }
 }
 
 export async function subscribeWebPush(userId: string): Promise<boolean> {
@@ -45,6 +56,19 @@ export async function subscribeWebPush(userId: string): Promise<boolean> {
   const token = await getAccessToken();
   if (!token) return false;
 
+  const version = !isAlertD1ActiveInBrowser() ? 1 : await new Promise<number>((resolve) => {
+    const sw = navigator.serviceWorker.controller;
+    if (!sw) return resolve(1);
+    const channel = new MessageChannel();
+    const finish = (v: number) => { channel.port1.close(); resolve(v); };
+    const timeout = setTimeout(() => finish(1), 500);
+    channel.port1.onmessage = (e) => {
+      clearTimeout(timeout);
+      finish(e.data?.v === 2 ? 2 : 1);
+    };
+    try { sw.postMessage({ type: "PUSH_VERSION" }, [channel.port2]); }
+    catch { clearTimeout(timeout); finish(1); }
+  });
   const json = sub.toJSON();
   const res = await fetch("/api/push/subscribe", {
     method: "POST",
@@ -56,12 +80,18 @@ export async function subscribeWebPush(userId: string): Promise<boolean> {
       endpoint: json.endpoint,
       keys: json.keys,
       userAgent: navigator.userAgent,
+      ...(version === 2 ? { pushVersion: 2 } : {}),
     }),
   });
+  if (res.ok && version === 2) {
+    const result = await res.json().catch(() => null);
+    registered = result?.pushVersion === 2 ? { uid: userId, endpoint: sub.endpoint } : null;
+  }
   return res.ok;
 }
 
 export async function unsubscribeWebPush(): Promise<void> {
+  registered = null;
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   const reg = await navigator.serviceWorker.getRegistration("/");
   const sub = await reg?.pushManager.getSubscription();

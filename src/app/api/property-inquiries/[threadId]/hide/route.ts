@@ -1,3 +1,4 @@
+import { inquirySyncAllowed } from "@/lib/alertAcknowledgements";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
@@ -30,7 +31,7 @@ async function __POST_handler(request: Request, { params }: Params) {
     const thread = await loadParticipantThread(auth.admin, threadId, auth.user.id);
     if (!thread) return NextResponse.json({ ok: false, message: "대화를 찾을 수 없습니다." }, { status: 404 });
 
-    const { data, error } = await auth.admin.rpc("hide_property_inquiry", {
+    const { data, error } = await auth.admin.rpc(inquirySyncAllowed(request) ? "hide_inquiry_with_notification_count" : "hide_property_inquiry", {
       p_actor: auth.user.id,
       p_thread_id: thread.id,
       p_seen_message_id: parsed.lastMessageId,

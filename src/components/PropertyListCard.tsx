@@ -156,6 +156,7 @@ export function PropertyListCard({
   const moveInStart = p.moveInFrom || (/^\d{4}-\d{2}-\d{2}$/.test(p.moveInDate ?? "") ? p.moveInDate : null);
   const deadlineAt = deadlineLabel ? getDeadlineBadgeSortAt(moveInStart) : 0;
   const listBadges = useListCardAlertBadges({
+    entity: p,
     tab: alertTab,
     id: p.id,
     deadlineLabel,

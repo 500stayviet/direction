@@ -1,3 +1,4 @@
+import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
 import { NextResponse } from "next/server";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { withApiErrorLog } from "@/lib/appErrorLog";
@@ -16,6 +17,7 @@ async function __POST_handler(request: Request) {
       endpoint?: string;
       keys?: { p256dh?: string; auth?: string };
       userAgent?: string;
+      pushVersion?: number;
     };
 
     const endpoint = body.endpoint?.trim();
@@ -47,7 +49,7 @@ async function __POST_handler(request: Request) {
       );
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ...(body.pushVersion === 2 && isAlertD1ServerRequestAllowed(request) ? { pushVersion: 2 } : {}) });
   } catch (e) {
     return NextResponse.json(
       {

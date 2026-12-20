@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createAckSync, type AckRecord } from "@/lib/alertAcknowledgements";
+import { createDeviceBannerHistory, createMemoryBackend } from "@/lib/deviceBannerHistory";
 import {
+  attachExternalAckSync,
+  canAdmitExternalBanner,
+  externalBannerCandidates,
+  invalidateExternalSnapshot,
+  isExternalAlertsReady,
   EXTERNAL_KNOWN_MAX,
   applyExternalSnapshot,
   emptyExternalState,
@@ -40,6 +47,210 @@ const P = (baseKind: "customer" | "property", baseId: string, publicId: string):
   publicId,
 });
 const none = () => false;
+
+describe("2-D2 협업 매칭 — 기기 기준과 계정 확인", () => {
+  const uid = "d2-user";
+  const base = "cus_m123_aB90";
+  const a = P("customer", base, "nm_p_" + "A".repeat(32));
+  const b = P("customer", base, "nm_p_" + "a".repeat(32));
+  const key = (p: ExternalAlertPair) => externalPairKey(p.baseKind, p.baseId, p.publicId);
+  const event = (p: ExternalAlertPair) => "ext:" + key(p);
+  const remote = (...pairs: ExternalAlertPair[]) => ({
+    baselineDone: true, known: pairs.map(key), read: [],
+    unseen: pairs.map((p) => ({ ...p, key: key(p), since: 1 })),
+  });
+  const banners = () => externalBannerCandidates(uid, getExternalAlertsSnapshot(uid)).unseen.map((u) => u.publicId);
+  const cards = () => selectExternalCardUnseenIds(uid, "customer", base, [a.publicId, b.publicId]);
+  function harness() {
+    const rows: AckRecord[] = [];
+    const posts: string[] = [];
+    const flags = { offline: false, rejected: false, lost: false };
+    function confirm(p: ExternalAlertPair) {
+      rows.push({ kind: "external", key: event(p), seq: rows.length + 1, ackedAt: "test" });
+    }
+    const sync = createAckSync({
+      userId: uid, enabledKinds: ["external"], isCurrent: () => true, getToken: async () => "token",
+      safetyIntervalMs: 0,
+      fetchImpl: async (url, init) => {
+        if (flags.offline) throw new Error("offline");
+        if (init?.method === "POST") {
+          const { acks } = JSON.parse(String(init.body)) as { acks: { key: string }[] };
+          const results = acks.map(({ key }) => {
+            posts.push(key);
+            if (flags.rejected) return { key, result: "rejected", seq: null };
+            const hit = rows.find((r) => r.key === key);
+            if (hit) return { key, result: "duplicate", seq: hit.seq };
+            const seq = rows.length + 1;
+            rows.push({ kind: "external", key, seq, ackedAt: "test" });
+            return { key, result: "acked", seq };
+          });
+          if (flags.lost) { flags.lost = false; throw new Error("lost"); }
+          return Response.json({ ok: true, results });
+        }
+        const after = Number(new URL(String(url), "http://localhost").searchParams.get("after"));
+        return Response.json({ ok: true, acks: rows.slice(after), latest: rows.length, reset: false, hasMore: false });
+      },
+    });
+    ensureExternalAlertsUser(null);
+    const detach = attachExternalAckSync(uid, sync, () => true);
+    return { sync, rows, posts, flags, confirm, close() { detach(); sync.stop(); ensureExternalAlertsUser(null); } };
+  }
+
+  it("최초 설정 지연 중 추가된 ID만 배너로, 기존 미읽음은 배지로 복원한다", async () => {
+    const h = harness();
+    try {
+      applyExternalSnapshot(uid, [a], none);
+      applyExternalSnapshot(uid, [a, b], none);
+      applyExternalPrefsFromRemote(remote(a));
+      markExternalServerReady(uid);
+      assert.deepEqual(banners(), []);
+      assert.equal(isExternalAlertsReady(uid), false);
+      await h.sync.start();
+      assert.deepEqual(banners(), [b.publicId]);
+      assert.equal(externalUnseenTotal(getExternalAlertsSnapshot(uid)), 1);
+      assert.equal(getExternalAlertsSnapshot(uid).unseen.length, 2);
+      assert.equal(canAdmitExternalBanner(uid, event(a)), false);
+      assert.equal(canAdmitExternalBanner(uid, event(b)), true);
+      assert.equal("deviceBaseline" in getExternalPrefsSnapshot(), false);
+      assert.deepEqual(h.posts, []);
+    } finally { h.close(); }
+  });
+
+  it("설정 대기 중 재시작해도 기기의 첫 기준과 표시 전 대기가 보존된다", async () => {
+    const saved = new Map<string, string>();
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: {
+      getItem: (k: string) => saved.get(k) ?? null,
+      setItem: (k: string, v: string) => saved.set(k, v),
+    } } });
+    let h = harness();
+    try {
+      applyExternalSnapshot(uid, [a], none);
+      assert.equal(getExternalPrefsSnapshot().baselineDone, false);
+      h.close();
+      h = harness();
+      await h.sync.start();
+      applyExternalPrefsFromRemote(remote(a));
+      markExternalServerReady(uid);
+      applyExternalSnapshot(uid, [a, b], none);
+      assert.deepEqual(banners(), [b.publicId]);
+      h.close();
+      h = harness();
+      await h.sync.start();
+      markExternalServerReady(uid);
+      applyExternalSnapshot(uid, [a, b], none);
+      assert.deepEqual(banners(), [b.publicId]);
+      assert.deepEqual(cards(), [a.publicId, b.publicId]);
+    } finally {
+      h.close();
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  it("서버 확인이 첫 스냅샷보다 먼저 와도 상세 관측과 늦은 설정에서 같은 ID만 제외한다", async () => {
+    const h = harness();
+    try {
+      h.confirm(a);
+      await h.sync.start();
+      applyExternalPrefsFromRemote(remote(a, b));
+      markExternalServerReady(uid);
+      applyExternalSnapshot(uid, [a, b], none);
+      assert.deepEqual(cards(), [b.publicId]);
+      assert.deepEqual(banners(), []);
+      assert.equal(externalUnseenTotal(getExternalAlertsSnapshot(uid)), 1);
+      assert.deepEqual(h.posts, []);
+    } finally { h.close(); }
+  });
+
+  it("먼저 도착한 원격 known·읽음, 뒤늦은 미읽음, 복귀와 계정 변경", async () => {
+    const h = harness();
+    try {
+      await h.sync.start();
+      markExternalServerReady(uid);
+      applyExternalSnapshot(uid, [], none);
+      applyExternalPrefsFromRemote(remote(a, b));
+      h.confirm(a);
+      await h.sync.resync();
+      applyExternalSnapshot(uid, [a, b], none);
+      applyExternalPrefsFromRemote(remote(a, b));
+      assert.deepEqual(banners(), [b.publicId]);
+      assert.deepEqual(cards(), [b.publicId]);
+      invalidateExternalSnapshot(uid);
+      assert.deepEqual(banners(), []);
+      applyExternalSnapshot(uid, [a, b], none);
+      assert.deepEqual(banners(), [b.publicId]);
+      ensureExternalAlertsUser("other");
+      markExternalServerReady("other");
+      applyExternalSnapshot("other", [], none);
+      applyExternalSnapshot("other", [a, b], none);
+      h.confirm(b);
+      await h.sync.resync();
+      markExternalPairSeenNow(uid, "customer", base, b.publicId);
+      assert.equal(getExternalAlertsSnapshot("other").unseen.length, 2);
+      assert.deepEqual(h.posts, []);
+    } finally { h.close(); }
+  });
+
+  it("오프라인 직접 확인은 설정으로 새지 않고 응답 유실 뒤에도 한 행만 확정한다", async () => {
+    const h = harness();
+    try {
+      await h.sync.start();
+      markExternalServerReady(uid);
+      applyExternalSnapshot(uid, [], none);
+      applyExternalSnapshot(uid, [a, b], none);
+      h.flags.offline = true;
+      markExternalPairSeenNow(uid, "customer", base, a.publicId);
+      await h.sync.resync();
+      assert.deepEqual(cards(), [b.publicId]);
+      assert.deepEqual(getExternalPrefsSnapshot().read, []);
+      assert.equal(h.sync.snapshot().outbox, 1);
+      h.flags.offline = false;
+      h.flags.lost = true;
+      await h.sync.resync();
+      await h.sync.resync();
+      assert.equal(h.sync.snapshot().outbox, 0);
+      assert.deepEqual(h.rows.map((r) => r.key), [event(a)]);
+      assert.deepEqual(getExternalPrefsSnapshot().read, [key(a)]);
+      assert.deepEqual(banners(), [b.publicId]);
+      applyExternalPrefsFromRemote({ ...remote(a, b), read: [key(b)] });
+      assert.deepEqual(cards(), []);
+      assert.equal(externalUnseenTotal(getExternalAlertsSnapshot(uid)), 0);
+    } finally { h.close(); }
+  });
+
+  it("권한 소멸 거절은 확인을 남기지 않고 같은 기준의 다른 쌍을 보존한다", async () => {
+    const h = harness();
+    try {
+      await h.sync.start();
+      markExternalServerReady(uid);
+      applyExternalSnapshot(uid, [], none);
+      applyExternalSnapshot(uid, [a, b], none);
+      setExternalDetailObserved(uid, "customer", base, "auto", [a.publicId, b.publicId], 1);
+      h.flags.rejected = true;
+      markExternalPairSeenNow(uid, "customer", base, a.publicId);
+      await h.sync.resync();
+      assert.deepEqual(banners(), [b.publicId]);
+      assert.deepEqual(getExternalDetailObserved(uid, "customer", base, "auto", 1), [b.publicId]);
+      assert.deepEqual(getExternalPrefsSnapshot().read, []);
+      assert.deepEqual(h.rows, []);
+      assert.equal(h.sync.snapshot().outbox, 0);
+    } finally { h.close(); }
+  });
+
+  it("같은 프로필 두 탭은 합계 1회, 독립 저장소·다른 공개 ID·다른 계정은 별도 예약", async () => {
+    const backend = createMemoryBackend();
+    const tab = (owner: string, db = backend) => createDeviceBannerHistory({ owner, backend: db, channel: null });
+    const first = tab("A"), second = tab("A2"), other = tab("B", createMemoryBackend());
+    assert.equal(await first.reserve(uid, event(a)), "reserved");
+    assert.equal(await second.reserve(uid, event(a)), "busy");
+    assert.equal(await first.confirm(uid, event(a)), "confirmed");
+    assert.equal(await second.reserve(uid, event(a)), "shown");
+    assert.equal(await other.reserve(uid, event(a)), "reserved");
+    assert.equal(await second.reserve(uid, event(b)), "reserved");
+    assert.equal(await second.reserve("other", event(a)), "reserved");
+  });
+});
 const getPrefs = (s: ReturnType<typeof emptyExternalState>) => ({
   baselineDone: s.baselineDone,
   known: s.known,

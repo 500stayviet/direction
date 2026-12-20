@@ -332,7 +332,9 @@ describe("배지 생명주기(AuthGate 재마운트·로그아웃·계정 전환
     assert.equal(w1, w2);
     assert.equal(advanceBadgeSession("").clearPrevious, true); // 로그아웃
     w2.request(0);
-    await settle();
+    // 두 비동기 작업의 완료를 기다린다. 실행 부하에 따라 첫 타이머만 20ms를 넘길 수 있다.
+    const deadline = Date.now() + 1_000;
+    while (!applied.includes("clear") && Date.now() < deadline) await settle();
     assert.deepEqual(applied, ["set:4", "clear"]);
     assert.equal(shouldClearForConfirmedSignedOut(), false); // 로그아웃 전환에서 이미 정리함
   });
