@@ -1,5 +1,5 @@
 import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
-import { alertScope, alertDenied, trialLogOptions } from "@/lib/serverAlertPreview";
+import { productionRecipients, alertScope, alertDenied, trialLogOptions } from "@/lib/serverAlertPreview";
 import { completeRows } from "@/lib/serverWorkspaceEntities";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -50,7 +50,8 @@ async function __GET_handler(request: Request) {
   const subRows = await completeRows(query(), start => query().order("user_id").order("endpoint").range(start, start+499));
   const userIds = [...new Set((subRows ?? []).map((r) => r.user_id as string))];
   const recipients = scope ? userIds.filter(id => scope.has(id)) : userIds;
-  const total = await dispatchAllAlertsForUsers(admin, recipients, origin, !!scope || isAlertD1ServerRequestAllowed(request));
+  const pilot = await productionRecipients(admin, recipients);
+  const total = await dispatchAllAlertsForUsers(admin, recipients, origin, pilot ?? (!!scope || isAlertD1ServerRequestAllowed(request)));
 
   return NextResponse.json({
     ok: true,

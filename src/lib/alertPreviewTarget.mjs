@@ -26,3 +26,13 @@ export function checkAlertPreview(env) {
     "NEXT_PUBLIC_SUPABASE_URL");
   return failures;
 }
+
+// Server and build configuration only. Never publish the user list.
+export function productionAlertUsers(env) {
+  if (env.VERCEL_ENV !== "production" ||
+      (env.VERCEL_TARGET_ENV !== undefined && env.VERCEL_TARGET_ENV !== "production") ||
+      env.ALERT_PRODUCTION_TEST_ENABLED !== "1") return null;
+  const ids = (env.ALERT_PRODUCTION_TEST_USER_IDS ?? "").split(",").map(id => id.trim());
+  if (!ids.every(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) return null;
+  return new Set(ids);
+}

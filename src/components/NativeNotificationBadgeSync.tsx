@@ -24,6 +24,7 @@ import {
 } from "@/lib/externalMatchAlerts";
 import { getUnreadSnapshot, subscribeUnread } from "@/lib/inquiryUnread";
 import {
+  withNotificationCenter,
   advanceBadgeSession,
   computeBadgeCount,
   getSharedBadgeWriter,
@@ -104,7 +105,7 @@ export function NativeNotificationBadgeSync() {
       if (stale()) return;
       try {
         const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
-        const swList = reg ? await reg.getNotifications() : [];
+        const swList = reg ? await withNotificationCenter(() => reg.getNotifications()) : [];
         if (stale()) return;
         const items = swList.filter(n => !n.data?.v).map((n) => ({
           tag: n.tag,

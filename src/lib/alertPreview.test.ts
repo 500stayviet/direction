@@ -65,6 +65,8 @@ test("공개 시험 전용 알림 · 서명 및 계정 경계", async t => {
       const bearer = new Headers(init?.headers ?? (input instanceof Request ? input.headers : {})).get("authorization");
       return Response.json({id:bearer==="Bearer qa"?account:other,aud:"authenticated"});
     }
+    if (url.startsWith(db+"/rest/v1/alert_ack_cursors?") ||
+        url === db+"/rest/v1/rpc/inquiry_notification_events") return Response.json([]);
     if(checkCron && url.startsWith(db+"/rest/v1/push_subscriptions?")) {
       return Response.json([{user_id:other}],{headers:{"content-range":"0-0/1"}});
     }

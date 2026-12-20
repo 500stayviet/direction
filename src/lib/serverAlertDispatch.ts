@@ -383,13 +383,13 @@ export async function dispatchAllAlertsForUsers(
   admin: ReturnType<typeof createAdminClient>,
   userIds: string[],
   origin: string,
-  sync = false
+  sync: boolean | ReadonlySet<string> = false
 ): Promise<AlertDispatchStats & { skippedUsers: number }> {
   const total = { sent: 0, skipped: 0, shareSent: 0, shareSkipped: 0, skippedUsers: 0 };
   for (const userId of userIds) {
     let result: AlertDispatchStats;
     try {
-      result = await dispatchAllAlertsForUser(admin, userId, origin, {sync});
+      result = await dispatchAllAlertsForUser(admin, userId, origin, {sync: typeof sync === "boolean" ? sync : sync.has(userId)});
     } catch (e) {
       // 매칭 풀 조회 실패 — 이 사용자는 건너뛴다(발송 이력 정리도 하지 않는다)
       if (e instanceof MatchPoolLoadError) {
@@ -528,6 +528,7 @@ export async function dispatchImmediateEntityAlerts(
   input: {
     sync?: boolean;
     allowedRecipients?: ReadonlySet<string> | null;
+    productionPilot?: (admin: ReturnType<typeof createAdminClient>, ids: string[]) => Promise<ReadonlySet<string> | null>;
     actorUserId: string;
     workspaceId: string | null | undefined;
     entityKind: "customer" | "property" | "schedule";
@@ -563,7 +564,10 @@ export async function dispatchImmediateEntityAlerts(
   let shareSent = 0;
   let shareSkipped = 0;
 
+  // Preview is isolated. Production keeps the legacy path for every other recipient.
+  const pilot = await input.productionPilot?.(admin, userIds);
   for (const userId of userIds) {
+    const sync = pilot ? pilot.has(userId) : input.sync;
     if (input.allowedRecipients && !input.allowedRecipients.has(userId)) continue;
     let matchStats;
     try {
@@ -572,7 +576,7 @@ export async function dispatchImmediateEntityAlerts(
         userId,
         input.entityId,
         input.origin,
-        input.sync
+        sync
       );
     } catch (e) {
       if (!(e instanceof MatchPoolLoadError)) throw e;
@@ -599,7 +603,7 @@ export async function dispatchImmediateEntityAlerts(
           generation: input.generation,
         },
         input.origin,
-        input.sync
+        sync
       );
       shareSent += shareStats.shareSent;
       shareSkipped += shareStats.shareSkipped;

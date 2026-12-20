@@ -1,6 +1,6 @@
 "use client";
 
-import { ALERT_PREVIEW_HOST, previewAuthorized } from "./alertPreviewClient";
+import { ALERT_TRIAL_BUILD, previewAuthorized } from "./alertPreviewClient";
 import { RESHARE_PUSH_ENABLED, shareScope, shareWatermarks, type ShareWatermarks } from "./resharePush";
 
 import {
@@ -996,7 +996,7 @@ function syncPartnerMatchPairs(
 }
 
 function reshareActive() {
-  return RESHARE_PUSH_ENABLED && (!ALERT_PREVIEW_HOST || previewAuthorized());
+  return RESHARE_PUSH_ENABLED && (!ALERT_TRIAL_BUILD || previewAuthorized());
 }
 
 function recordShareView(tab: AlertTab, id: string, meta = shareMeta.get(tab + ":" + id)): SeenShare | undefined {

@@ -1,7 +1,7 @@
 import { matchesTrialKeys } from "./alertPreviewKeys.mjs";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { checkAlertPreview } from "./alertPreviewTarget.mjs";
-import { ALERT_PREVIEW_HOST } from "./alertPreviewClient";
+import { checkAlertPreview, productionAlertUsers } from "./alertPreviewTarget.mjs";
+import { ALERT_PREVIEW_HOST, PRODUCTION_ALERT_TRIAL } from "./alertPreviewClient";
 import { isAlertD1ServerRequestAllowed } from "./alertAcknowledgements";
 import { getAuthUserFromToken, getBearerToken } from "./serverAuth";
 
@@ -14,7 +14,7 @@ export function trialProject(env: Env) {
 }
 
 // A refused trial must not cause an error-log write to an unverified database.
-export const trialLogOptions = ALERT_PREVIEW_HOST || trialProject(process.env)
+export const trialLogOptions = PRODUCTION_ALERT_TRIAL || ALERT_PREVIEW_HOST || trialProject(process.env)
   ? { expectedStatuses: [404] } : undefined;
 
 // Only Vercel's team-specific issuer is trusted. Do not follow URLs from the token.
@@ -91,15 +91,45 @@ export function alertDenied() {
   return Response.json({ok:false}, {status:404,headers:{"Cache-Control":"no-store"}});
 }
 
+type Admin = NonNullable<Awaited<ReturnType<typeof getAuthUserFromToken>>>["admin"];
+
+// An empty thread list checks 051 and its dependency on 050 without reading messages.
+// No cache across deployments or rollbacks. A failed probe never authorizes sync.
+export async function alertSchemaReady(admin: Admin, userId: string) {
+  try {
+    const signal = AbortSignal.timeout(3000);
+    const [cursor, events] = await Promise.all([
+      admin.from("alert_ack_cursors").select("last_seq").limit(0).abortSignal(signal),
+      admin.rpc("inquiry_notification_events",{p_user:userId,p_thread_ids:[]}).abortSignal(signal),
+    ]);
+    return !cursor.error && !events.error && Array.isArray(cursor.data) && cursor.data.length === 0 &&
+      Array.isArray(events.data) && events.data.length === 0;
+  } catch { return false; }
+}
+
+function productionUsers(): ReadonlySet<string> | null {
+  return PRODUCTION_ALERT_TRIAL ? productionAlertUsers(process.env) : null;
+}
+
+export async function productionRecipients(admin: Admin, recipients: string[]) {
+  const users = productionUsers();
+  const first = users && recipients.find(id => users.has(id));
+  return first && await alertSchemaReady(admin,first) ? users : null;
+}
+
 // Authorize before touching the DB whenever a trial-only request is made.
-export async function alertAuth(request: Request, mode: "ack" | "push" | "chat" | "preview", synthetic = false) {
+export async function alertAuth(request: Request, mode: "ack" | "push" | "dispatch" | "chat" | "preview", synthetic = false) {
   const versioned = request.headers.get("x-alert-sync") === "2";
   const scope = mode === "chat" && !versioned ? null : await alertScope(request);
   const local = isAlertD1ServerRequestAllowed(request);
-  if (scope === false || (mode === "preview" && !scope) ||
-      (mode === "ack" && !scope && !local && !synthetic)) return alertDenied();
+  const users = mode === "chat" && !versioned ? null : productionUsers();
+  const exclusive = mode === "preview" || (mode === "ack" && !local && !synthetic);
+  if (scope === false || (exclusive && !scope && !users)) return alertDenied();
   const auth = await getAuthUserFromToken(getBearerToken(request));
-  if (!auth) return scope ? alertDenied() : null;
+  if (!auth) return scope || (exclusive && users) ? alertDenied() : null;
   if (scope && !scope.has(auth.user.id)) return alertDenied();
-  return { ...auth, scope, sync: (mode !== "chat" || versioned) && (!!scope || local) };
+  const participant = mode !== "dispatch" && users?.has(auth.user.id);
+  const ready = (scope || participant) && await alertSchemaReady(auth.admin, auth.user.id);
+  if ((scope || exclusive) && !ready && !local && !synthetic) return alertDenied();
+  return { ...auth, scope, sync: (mode !== "chat" || versioned) && (ready || local) };
 }

@@ -1,6 +1,6 @@
 /**
  * 앱 확인 상태 ↔ OS 알림센터·홈 화면 배지 동기화(순수 로직).
- * 원칙: 사용자가 실제로 "확인"한 사건(markShareSeen/markMatchSeen)에 해당하고 그 전에 표시된 알림만 닫는다.
+ * 원칙: 사용자가 실제로 "확인"한 사건(markShareSeen/markMatchSeen)에 해당하는 알림만 닫는다. 확인 뒤에 늦게 표시된 알림도 포함한다.
  * 목록에서 사라진 것(공유 철회·매칭 소멸·초기 미로드·조회 실패)은 근거가 아니며, 다른 계정·형식 불명·후속 알림은 보존한다.
  * 앱 내부 카드 닫기·스와이프·자동 숨김은 읽음이 아니므로 여기서 쓰지 않는다.
  */
@@ -292,13 +292,18 @@ export async function confirmedPushIds(uid: string, account: string, sync: Pick<
   return ids;
 }
 
+// Shared with public/sw.js. Do not hold this lock during network requests.
+export async function withNotificationCenter<T>(work: () => Promise<T>): Promise<T> {
+  if (typeof navigator === "undefined" || !navigator.locks) return work();
+  return await navigator.locks.request("direction:os-notifications", work);
+}
+
 export function attachOsSync(uid: string, sync: AckSync, current: () => boolean,
   pages: () => { userId:string; kind:"match"|"newMatch"; pair:string; close:()=>void }[]) {
   let stopped = false;
   let revision = 0;
   const pending = peekPendingNotification();
   let path = pending?.via === "click" ? pending.path : location.href;
-  const deferred = new Set<string>();
   const live = () => !stopped && current();
   async function reconcile() {
     const run = ++revision;
@@ -309,14 +314,21 @@ export function attachOsSync(uid: string, sync: AckSync, current: () => boolean,
     for (const p of pages()) {
       if (p.userId === uid && sync.isServerAcknowledged(p.kind, "pair:" + p.pair.toLowerCase())) p.close();
     }
-    const reg = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
-    const items = await reg?.getNotifications?.().catch(() => []) ?? [];
-    const own = items.filter(n => validIdentity(n.data,n.tag) && n.data.account === account);
-    if (!active()) return;
-    const ids = await confirmedPushIds(uid, account, sync, own.map(n => n.data));
-    for (const n of own) {
-      if (!active()) return;
-      if (ids.has(n.data.kind + ":" + n.data.eventId) && !deferred.has(n.data.eventId)) n.close();
+    const hasConfirmed = (["match","newMatch","share"] as const)
+      .some(kind => sync.ackedKeys(kind,false).length > 0);
+    if (hasConfirmed) {
+      await withNotificationCenter(async () => {
+        if (!active()) return;
+        const reg = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
+        const items = await reg?.getNotifications?.().catch(() => []) ?? [];
+        const own = items.filter(n => validIdentity(n.data,n.tag) && n.data.account === account);
+        if (!active()) return;
+        const ids = await confirmedPushIds(uid, account, sync, own.map(n => n.data));
+        for (const n of own) {
+          if (!active()) return;
+          if (ids.has(n.data.kind + ":" + n.data.eventId)) n.close();
+        }
+      });
     }
 
     for (const click of await storedClicks()) {
@@ -344,24 +356,17 @@ export function attachOsSync(uid: string, sync: AckSync, current: () => boolean,
     }
   }
   const refresh = () => { void reconcile().catch(() => undefined); };
-  const resume = () => {
-    if (document.visibilityState === "visible") deferred.clear();
-  };
   const message = (e: MessageEvent) => {
     if (!live() || e.origin !== location.origin || typeof e.data !== "object") return;
     const identity = e.data?.identity;
     if (e.data?.type === "PUSH_SHOWN" && validIdentity(identity,identity?.tag)) {
-      // 수신 전에 이미 확인된 건은 표시 직후 닫지 않고 다음 복귀에 정리한다.
-      const before = sync.ackedKeys(identity.kind, false);
-      const eventId = identity.eventId;
-      deferred.add(eventId);
-      void (async () => {
-        const account = await pushAccountKey(uid);
-        if (!account || identity.account !== account || !live()) return;
-        const previous = await confirmedPushIds(uid, account, { ackedKeys: () => before }, [identity]);
-        if (!previous.has(identity.kind + ":" + identity.eventId)) deferred.delete(eventId);
-        if (live()) void sync.resync();
-      })().catch(() => undefined);
+      // 표시 직전의 정리는 새 알림을 보지 못한다. 서버에서 이미 확정된 사건을
+      // 다시 대조하고, 다른 기기에서 방금 처리한 확인까지 가져온다.
+      void pushAccountKey(uid).then(account => {
+        if (!live() || !account || identity.account !== account) return;
+        refresh();
+        return sync.resync();
+      }).catch(() => undefined);
     }
     if (e.data?.type === "NOTIFICATION_NAVIGATE" && typeof e.data.path === "string") {
       path = e.data.path;
@@ -376,17 +381,11 @@ export function attachOsSync(uid: string, sync: AckSync, current: () => boolean,
   };
   const off = sync.onChange(refresh);
   navigator.serviceWorker?.addEventListener("message",message);
-  document.addEventListener("visibilitychange",resume);
-  window.addEventListener("pageshow",resume);
-  window.addEventListener("online",resume);
   window.addEventListener("direction-page-click",pageClick);
   return () => {
     stopped = true;
     off();
     navigator.serviceWorker?.removeEventListener("message",message);
-    document.removeEventListener("visibilitychange",resume);
-    window.removeEventListener("pageshow",resume);
-    window.removeEventListener("online",resume);
     window.removeEventListener("direction-page-click",pageClick);
   };
 }

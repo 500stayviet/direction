@@ -1,9 +1,9 @@
-import { ALERT_PREVIEW_HOST } from "./alertPreviewClient";
+import { ALERT_TRIAL_BUILD } from "./alertPreviewClient";
 import { ALERT_D1_BUILD_ENABLED } from "./alertAcknowledgements";
 import type { AlertTab } from "./teamAlerts";
 
 // 별도 승인과 전환 기준 준비 전까지 기존 발송 경로만 사용한다.
-export const RESHARE_PUSH_ENABLED = !!ALERT_PREVIEW_HOST ||
+export const RESHARE_PUSH_ENABLED = ALERT_TRIAL_BUILD ||
   (ALERT_D1_BUILD_ENABLED && process.env.NEXT_PUBLIC_RESHARE_PUSH_TEST_ENABLED === "1");
 export const SHARE_WINDOW_MS = 60_000;
 

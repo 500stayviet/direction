@@ -1,4 +1,5 @@
-import { alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
+import { productionRecipients, alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
+import { PRODUCTION_ALERT_TRIAL } from "@/lib/alertPreviewClient";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import {
@@ -15,7 +16,7 @@ type DispatchBody = {
 };
 
 async function __POST_handler(request: Request) {
-  const auth = await alertAuth(request, "push");
+  const auth = await alertAuth(request, "dispatch");
   if (auth instanceof Response) return auth;
   if (!auth) {
     return NextResponse.json(
@@ -82,6 +83,7 @@ async function __POST_handler(request: Request) {
     ownerId: target.ownerId,
     expiresAt: target.expiresAt,
     sync: auth.sync,
+    productionPilot: PRODUCTION_ALERT_TRIAL ? productionRecipients : undefined,
     allowedRecipients: auth.scope,
     origin,
   });

@@ -4,11 +4,20 @@ function configuredHost() {
   catch { return ""; }
 }
 export const ALERT_PREVIEW_HOST = configuredHost();
+export const PRODUCTION_ALERT_TRIAL = (() => {
+  try { return process.env.NEXT_PUBLIC_ALERT_PRODUCTION_TEST === "1"; }
+  catch { return false; }
+})();
+export const ALERT_TRIAL_BUILD = PRODUCTION_ALERT_TRIAL || !!ALERT_PREVIEW_HOST;
+export function trialOrigin() {
+  return typeof window !== "undefined" && (PRODUCTION_ALERT_TRIAL
+    ? window.location.protocol === "https:"
+    : !!ALERT_PREVIEW_HOST && window.location.origin === "https://" + ALERT_PREVIEW_HOST);
+}
 let grant: { current: () => boolean; until: number } | undefined;
 
 export function previewAuthorized() {
-  return !!ALERT_PREVIEW_HOST && typeof window !== "undefined" &&
-    window.location.origin === "https://" + ALERT_PREVIEW_HOST &&
+  return trialOrigin() &&
     !!grant && grant.until > Date.now() && grant.current();
 }
 

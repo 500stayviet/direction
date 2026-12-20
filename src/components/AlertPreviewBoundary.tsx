@@ -3,11 +3,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { getAccessToken, getAuthEpoch, peekCurrentUser } from "@/lib/auth";
-import { ALERT_PREVIEW_HOST, setPreviewAuthorization } from "@/lib/alertPreviewClient";
+import { ALERT_TRIAL_BUILD, trialOrigin, setPreviewAuthorization } from "@/lib/alertPreviewClient";
 
 // Resolve the preview policy before mounting the legacy claim or per-device controllers.
 export function AlertPreviewBoundary({children}: {children: ReactNode}) {
-  return ALERT_PREVIEW_HOST ? <Trial>{children}</Trial> : children;
+  return ALERT_TRIAL_BUILD ? <Trial>{children}</Trial> : children;
 }
 
 function Trial({children}: {children: ReactNode}) {
@@ -23,7 +23,7 @@ function Trial({children}: {children: ReactNode}) {
       const seq = ++revision;
       let allowed = false;
       try {
-        if (location.origin !== "https://" + ALERT_PREVIEW_HOST) return;
+        if (!trialOrigin()) return;
         const token = await getAccessToken();
         if (!token || !current()) return;
         const res = await fetch("/api/alerts/preview", { cache:"no-store", redirect:"error",

@@ -7,7 +7,7 @@
  * - 본문·연락처·이름은 다루지 않는다. 사건은 종류 + 정규화 키만 갖는다.
  */
 
-import { ALERT_PREVIEW_HOST, previewAuthorized } from "./alertPreviewClient";
+import { ALERT_TRIAL_BUILD, previewAuthorized } from "./alertPreviewClient";
 import { parseChatEventKey, type ChatAckItem } from "@/lib/chatAck";
 import { parseShareEventKey, parseShareSnapshot, type ShareAckItem, type ShareEvent } from "@/lib/shareAck";
 import { parseExternalEventKey, type ExternalAckItem } from "@/lib/externalMatchAck";
@@ -31,7 +31,7 @@ function supabaseUrlIsLoopback(url: string | undefined): boolean {
 
 export type AlertD1Env = { NEXT_PUBLIC_ALERT_D1_TEST_ENABLED?: string; NEXT_PUBLIC_SUPABASE_URL?: string };
 
-/** 2-D1 빌드 게이트 — 명시 플래그 "1" + Supabase 호스트가 정확히 로컬 루프백일 때만. 운영 값에서는 항상 거짓 */
+/** 로컬로 제한한 기존 개발용 게이트. 서버 허용 목록과 별개다. */
 export function isAlertD1BuildEnabled(env: AlertD1Env): boolean {
   return env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED === "1" && supabaseUrlIsLoopback(env.NEXT_PUBLIC_SUPABASE_URL);
 }
@@ -67,11 +67,11 @@ function localBuild() {
   try { return !process.env.NEXT_PUBLIC_ALERT_HOSTED && isAlertD1BuildEnabled(readBuildEnv()); }
   catch { return false; }
 }
-export const ALERT_D1_BUILD_ENABLED = localBuild() || !!ALERT_PREVIEW_HOST;
+export const ALERT_D1_BUILD_ENABLED = localBuild() || ALERT_TRIAL_BUILD;
 
-/** 이 브라우저에서 내부 매칭 D1 이 실제로 켜졌는지 — 빌드 게이트 + 현재 접속 호스트가 로컬 */
+/** 이 브라우저에서 내부 매칭 D1 이 실제로 켜졌는지 — 로컬 시험 또는 서버가 허용한 계정 */
 export function isAlertD1ActiveInBrowser(): boolean {
-  if (ALERT_PREVIEW_HOST) return previewAuthorized();
+  if (ALERT_TRIAL_BUILD) return previewAuthorized();
   if (!ALERT_D1_BUILD_ENABLED || typeof window === "undefined") return false;
   try {
     return isLoopbackHostname(window.location.hostname);
@@ -100,7 +100,7 @@ export function isAlertD1ServerRequestAllowed(request: Request): boolean {
   return isAlertD1ServerEnabled(readBuildEnv(), hostnames);
 }
 
-/** 로컬 시험 또는 서버가 현재 계정을 허용한 Preview에서만 동기화를 시작한다. */
+/** 로컬 시험 또는 서버가 현재 계정을 허용한 시험 배포에서만 동기화를 시작한다. */
 export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch", "external", "share", "chat"] : [];
 
 export const ACK_BODY_MAX_BYTES = 4 * 1024;

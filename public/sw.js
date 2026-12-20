@@ -24,7 +24,16 @@ function isReshare(tag, data) {
     Number.isSafeInteger(data.shareGeneration) && data.shareGeneration >= 0;
 }
 
+// A concurrent getNotifications() can discard a new notification before display commits.
+// Use the same origin-scoped lock as both page readers, including across tabs.
 function showPush(payload, options) {
+  if (options.data.v === 2 && self.navigator?.locks) {
+    return self.navigator.locks.request("direction:os-notifications", () => displayPush(payload, options));
+  }
+  return displayPush(payload, options);
+}
+
+function displayPush(payload, options) {
   if (!options.tag || !isReshare(payload.tag, payload)) return self.registration.showNotification(payload.title, options);
   const task = shareDisplayQueue.then(async () => {
     let generation = payload.shareGeneration;

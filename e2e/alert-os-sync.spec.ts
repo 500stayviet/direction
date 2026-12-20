@@ -100,6 +100,14 @@ test("D5 • 독립 Chromium A·B, 실제 SW 등록 범위의 일치 건만 복�
   await b.grantPermissions(["notifications"], {origin:baseURL!});
   try {
     const page = await b.newPage();
+    // Record the actual SW delivery separately from notification-center visibility.
+    await page.addInitScript(() => {
+      navigator.serviceWorker.addEventListener("message", e => {
+        if (e.data?.type === "PUSH_SHOWN") {
+          document.documentElement.dataset.lastPush = e.data.identity?.tag;
+        }
+      });
+    });
     await loginViaUi(page,pair.member);
     for (const p of [pair.memberPage,page]) {
       await p.goto("/properties");
@@ -148,14 +156,38 @@ test("D5 • 독립 Chromium A·B, 실제 SW 등록 범위의 일치 건만 복�
       await completed;
     },{data,url});
     await simulate(first,"/properties?scrollShare="+id);
-    await expect.poll(()=>tags(page)).toHaveLength(4);
+    // 이미 확인한 지연 도착 건은 표시 완료 신호를 받은 뒤 복귀 없이 사라져야 한다.
+    await page.waitForFunction(tag => document.documentElement.dataset.lastPush === tag,first.tag);
+    await expect.poll(()=>tags(page)).toEqual(kept);
     await page.reload();
     await expect.poll(()=>tags(page),{timeout:30000}).toEqual(kept);
     const later = await insertSharedProperty({ownerUserId:ownerId,workspaceId:pair.ws.workspaceId,marker:"D5 click"});
     const laterKey = `share:properties:${ownerId}:g1:${later.id}`;
     const clicked = await identity(uid,laterKey);
-    await simulate(clicked, "/properties?scrollShare="+later.id);
-    await expect.poll(()=>tags(page)).toContain(clicked.tag);
+    try {
+      await simulate(clicked, "/properties?scrollShare="+later.id);
+      await expect.poll(()=>tags(page)).toContain(clicked.tag);
+    } catch (error) {
+      // No raw tags, IDs, subscription data or message contents in the diagnostic.
+      const state = await page.evaluate(async tag => {
+        const reg = await navigator.serviceWorker.ready;
+        const list = await reg.getNotifications();
+        return {
+          shown: document.documentElement.dataset.lastPush === tag,
+          active: reg.active?.state, controlled: !!navigator.serviceWorker.controller,
+          online: navigator.onLine, permission: Notification.permission,
+          count: list.length, present: list.some(n => n.tag === tag),
+        };
+      },clicked.tag).catch(()=>null);
+      const inWorker = await worker.evaluate(async tag => {
+        const scope = self as unknown as {registration:ServiceWorkerRegistration};
+        return (await scope.registration.getNotifications({tag})).length;
+      },clicked.tag).catch(()=>null);
+      const ack = await serviceSupabase().from("alert_acknowledgements").select("seq")
+        .eq("user_id",uid).eq("kind","share").eq("event_key",laterKey);
+      console.error("OS diagnostic",JSON.stringify({state,inWorker,ackCount:ack.data?.length,workers:b.serviceWorkers().length}));
+      throw error;
+    }
     await worker.evaluate(async tag => {
       const scope = self as unknown as {registration:ServiceWorkerRegistration};
       const [notification] = await scope.registration.getNotifications({tag});
