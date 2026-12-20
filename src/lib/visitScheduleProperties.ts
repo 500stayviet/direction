@@ -7,7 +7,7 @@ import { crossesDealGroup } from "./registrationFlow";
 import { toNaviAddress } from "./navi";
 import { propertyAddressView } from "./propertyRoomNo";
 import type { Customer, DealType, ListedProperty, Property, PropertyUnitAddress, PropertyWithUnit } from "./types";
-import type { PublicNetworkProperty } from "./publicNetworkMatch";
+import type { ScheduleNetworkProperty } from "./scheduleNetworkProperties";
 
 export function visitPriceLabel(p:{dealType?:string|null;deposit?:number|null;monthlyRent?:number|null;visitPriceKnown?:boolean}):string {
  return [p.dealType,p.visitPriceKnown===false||p.deposit==null?"":formatMoney(p.deposit),p.dealType==="월세"&&p.monthlyRent!=null?"/ "+formatMoney(p.monthlyRent):""].filter(Boolean).join(" ");
@@ -27,7 +27,7 @@ export function newVisitSlot(): Property {
   return {...createEmptyProperty(),hasPartnerAgency:true,visitScheduleOnly:true,visitPriceKnown:false,visitManualTime:false};
 }
 /** 공개 DTO만 사용하고 지역명은 목적지 주소로 절대 복사하지 않는다. */
-export function externalVisitSlot(item: PublicNetworkProperty): Property {
+export function externalVisitSlot(item: ScheduleNetworkProperty): Property {
   const deal = item.dealType==="월세"||item.dealType==="전세"||item.dealType==="매매"?item.dealType:undefined;
   return {...newVisitSlot(),visitExternalId:item.publicId,visitPublicRegion:item.region??"",hasPartnerAgency:true,
     partnerAgency:{name:item.agency.name,phone:item.agency.phone??"",dong:""},

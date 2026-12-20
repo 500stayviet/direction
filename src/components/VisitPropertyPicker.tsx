@@ -9,9 +9,8 @@ import {PhoneLink,PhoneHandsetIcon} from "@/components/PhoneLink";
 import {listedToScheduleProperty} from "@/components/PropertyLoadPicker";
 import {useMatchAmountFilter} from "@/hooks/useMatchAmountFilter";
 import {useMatchExcludes} from "@/hooks/useMatchPrefs";
-import {useNetworkMatches} from "@/hooks/useNetworkMatches";
+import {useVisitNetworkProperties} from "@/hooks/useScheduleNetworkProperties";
 import {LOAD_TAB_LABEL,PROPERTY_LOAD_TABS,propertyLoadRow,propertyLoadTabs,propertyMatchesQuery} from "@/lib/scheduleLoadSheet";
-import {networkPairKey} from "@/lib/networkMatchClient";
 import {MAX_SCHEDULE_PROPERTIES,PROPERTY_OPTIONS,bathroomCountOptionsForType,roomCountOptionsForType} from "@/lib/constants";
 import {formatMoney,formatMoveInRange} from "@/lib/format";
 import {VisitPropertyRegistration} from "@/components/VisitPropertyRegistration";
@@ -74,12 +73,10 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
  const epoch=getAuthEpoch();
  const {filter}=useMatchAmountFilter("customer",customer?.id??"");
  const {excluded}=useMatchExcludes();
- const externalAllowed=mode==="load"&&Boolean(customer&&userId&&!customer.contractCompleted&&(customer.ownerUserId||customer.createdBy)===userId);
- const external=useNetworkMatches<PublicNetworkProperty>("customer",customer?.id??"",filter,externalAllowed,userId);
+ const {externalAllowed,external,networkRows}=useVisitNetworkProperties(mode==="load",customer,userId,filter,excluded);
  const candidates=useMemo(()=>properties.filter(p=>!p.contractCompleted&&Boolean(userId)&&((p.ownerUserId||p.createdBy)===userId||p.workspaceShared)),[properties,userId]);
  const tabLists=useMemo(()=>propertyLoadTabs({properties:candidates,customer,userId,excluded,filter}),[customer,candidates,userId,filter,excluded]);
  const displayed=tabLists[tab].filter(p=>propertyMatchesQuery(p,query));
- const networkRows=(external.matches??[]).filter(p=>!excluded.has(networkPairKey("customer",customer?.id??"",p.publicId)));
  /** 매칭 탭 숫자 = 내부 + 같은 탭의 외부 결과. 외부가 로딩/오류면 0으로 확정하지 않고 "+"를 붙인다. */
  const tabCount=(key:"match"|"mine"|"team")=>{
   const internal=tabLists[key].length;
