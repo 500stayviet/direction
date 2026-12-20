@@ -909,7 +909,11 @@ function useEventAction({ token, clearSession }: EventProps) {
   return { busy, save };
 }
 
-function CampaignPanel({ token, clearSession }: EventProps) {
+function CampaignPanel({ token, clearSession, active }: EventProps & { active: boolean }) {
+  // Keep the same request when the user opens the tab during prefetch.
+  const [startedInBackground] = useState(!active);
+  const [prefetchMiss, setPrefetchMiss] = useState(false);
+  const retryOnOpen = active && prefetchMiss;
   const { busy, save } = useEventAction({ token, clearSession });
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ saved: boolean; form: Pick<EarlyBirdCampaign, "startsDate" | "endsDate" | "active" | "memo"> } | null>(null);
@@ -935,11 +939,13 @@ function CampaignPanel({ token, clearSession }: EventProps) {
           active: c?.active ?? true, memo: c?.memo ?? "가입 기간 자동 평생 무료(기본)",
         } });
       } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (controller.signal.aborted) return;
+        if (startedInBackground && !retryOnOpen && revision === 0) setPrefetchMiss(true);
+        else setFailed(true);
       }
     })();
     return () => controller.abort();
-  }, [token, clearSession, revision]);
+  }, [token, clearSession, revision, startedInBackground, retryOnOpen]);
   if (failed) return <p role="alert">캠페인 조회 실패 <button className={optionStyle} onClick={reload}>다시 시도</button></p>;
   if (!result) return <p role="status">불러오는 중…</p>;
   const { form } = result;
@@ -961,7 +967,7 @@ function CampaignPanel({ token, clearSession }: EventProps) {
   );
 }
 
-function CodePanel({ token, clearSession }: EventProps) {
+function CodePanel({ token, clearSession, onReady }: EventProps & { onReady: () => void }) {
   const { busy, save } = useEventAction({ token, clearSession });
   const [query, setQuery] = useState("");
   const [create, setCreate] = useState({
@@ -970,6 +976,14 @@ function CodePanel({ token, clearSession }: EventProps) {
   const { panel, data, feedback, change, reload, loading, pager } = useAdminReport<{
     codes: PromoCodeRow[]; total: number; activeCount: number; offset: number;
   }>("promo-codes", token, clearSession, { q: "" });
+  useEffect(() => {
+    if (!data) return;
+    // Let the first page paint before starting the campaign request.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(onReady);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data, onReady]);
   const issue = async () => {
     if (!await save("promo-codes", "POST", { ...create, maxUses: create.maxUses.trim() ? Number(create.maxUses) : null })) return;
     setCreate({ ...create, code: "", endsDate: "", maxUses: "", memo: "" });
@@ -1032,16 +1046,25 @@ function CodeItem({ row, busy, save, reload }: ReturnType<typeof useEventAction>
 }
 
 function EventsPanel(props: EventProps) {
-  const [campaign, setCampaign] = useState(false);
+  const [mode, setMode] = useState<"codes" | "prefetch" | "campaign">("codes");
+  const campaign = mode === "campaign";
+  const prepareCampaign = useCallback(() => {
+    setMode(current => current === "codes" ? "prefetch" : current);
+  }, []);
   return (
     <section className={panelStyle}>
       <h2 className="text-[16px] font-bold lg:text-[20px]">이벤트 · 프로모</h2>
       <p className="mt-1 text-xs text-[#657895]">얼리버드 기간·프로모 코드 생성·기간 수정·비활성화</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button className={optionStyle} aria-pressed={!campaign} onClick={() => setCampaign(false)}>프로모 코드</button>
-        <button className={optionStyle} aria-pressed={campaign} onClick={() => setCampaign(true)}>얼리버드 캠페인</button>
+        <button className={optionStyle} aria-pressed={!campaign} onClick={() => { if (campaign) setMode("codes"); }}>프로모 코드</button>
+        <button className={optionStyle} aria-pressed={campaign} onClick={() => setMode("campaign")}>얼리버드 캠페인</button>
       </div>
-      {campaign ? <CampaignPanel {...props} /> : <CodePanel {...props} />}
+      {!campaign && <CodePanel {...props} onReady={prepareCampaign} />}
+      {mode !== "codes" && (
+        <div hidden={!campaign}>
+          <CampaignPanel {...props} active={campaign} />
+        </div>
+      )}
     </section>
   );
 }
@@ -1717,7 +1740,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
           </section>
         ) : null}
 
-        {tab === "events" && isSuper ? <EventsPanel token={session.token} clearSession={clearSession} /> : null}
+        {tab === "events" && isSuper ? <EventsPanel key={session.token} token={session.token} clearSession={clearSession} /> : null}
         {tab === "deleted" ? (
           <ArchivePanel key={archivePath} session={session} path={archivePath} first={recordRequest}
             select={path => {
