@@ -1,6 +1,6 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { fillAgendaDateTime } from "./formHelpers";
-import { futureYmd, getAppAuth, loginViaUi, prepareAppPage, purgeE2eUser,
+import { futureYmd, getAppAuth, insertSchedule, loginViaUi, prepareAppPage, purgeE2eUser,
   requireE2eBackendEnv, serviceSupabase, signupViaUi, uniqueUser } from "./helpers";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -127,6 +127,77 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
     expect(after).toContainEqual(first);
     expect((await schedules()).find(r=>r.id===schedule.id)).toEqual(schedule);
     expect(await read("customers")).toEqual(customers);
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
+
+test("두 탭이 동시에 등록해도 한 건만 남고 영구 삭제 후 같은 방문 건을 되살리지 않는다", async ({ page }) => {
+  requireE2eBackendEnv(test);
+  test.setTimeout(90000);
+  const user = uniqueUser("kdouble");
+  let userId: string | undefined;
+  try {
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    if (!userId) throw new Error("테스트 계정 확인 실패");
+    const db = serviceSupabase();
+    const address = "서울 강동구 천호동 301-7";
+    const { id } = await insertSchedule({
+      ownerUserId:userId, visitDate:futureYmd(7), scheduleKind:"visit", guestName:"검증",
+      propertyPatch:{ visitScheduleOnly:true, visitPriceKnown:true, address, roomType:"토지",
+        dealType:"매매", deposit:40000, tenantPhone:"", visitContactPhone:"01022223333" },
+    });
+    const read = async (table: string) => {
+      const {data,error} = await db.from(table).select("*").eq("user_id", userId!);
+      if (error) throw error;
+      return data!;
+    };
+    const original = (await read("schedules")).find(row => row.id === id);
+    const initial = await read("listed_properties");
+    const other = await page.context().newPage();
+    const tabs = [page, other];
+    const review = async (tab: Page) => {
+      await tab.goto("/schedules/" + id);
+      await button(tab, "내 매물 등록 확인").click();
+      await button(tab, "정보 확인").click();
+      await expect(button(tab, "비공개로 등록")).toBeVisible();
+    };
+    const requests: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    await Promise.all(tabs.map(async tab => {
+      await prepareAppPage(tab);
+      await tab.route("**/rest/v1/listed_properties*", async route => {
+        if (route.request().method() === "POST") {
+          requests.push(route.request().postDataJSON().id);
+          if (requests.length === 2) gate.resolve();
+          await gate.promise;
+        }
+        return route.fallback();
+      });
+      await review(tab);
+    }));
+    await Promise.all(tabs.map(tab => button(tab,"비공개로 등록").click()));
+    await Promise.all(tabs.map(tab => expect(tab.getByRole("link",{name:/등록 완료/})).toHaveCount(1)));
+    const after = await read("listed_properties");
+    expect(after).toHaveLength(initial.length+1);
+    const saved = after.find(row => !initial.some(old => old.id === row.id))!;
+    expect(requests).toEqual([saved.id, saved.id]);
+    expect(saved.payload).toMatchObject({address, tenantPhone:"01022223333"});
+    expect((await read("schedules")).find(row => row.id === id)).toEqual(original);
+    await other.close();
+    await page.goto("/properties/" + saved.id);
+    await button(page,"삭제").click();
+    await button(page,"영구 삭제").click();
+    await expect(page).toHaveURL(/\/properties$/);
+    expect(await read("listed_properties")).toEqual(initial);
+    await review(page);
+    await button(page,"비공개로 등록").click();
+    await expect(page.getByText(/이미 삭제한 매물이에요/)).toBeVisible();
+    expect(requests).toEqual([saved.id,saved.id,saved.id]);
+    expect(await read("listed_properties")).toEqual(initial);
+    expect((await read("schedules")).find(row => row.id === id)).toEqual(original);
   } finally {
     await purgeE2eUser(userId);
   }

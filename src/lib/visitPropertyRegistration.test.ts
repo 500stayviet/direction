@@ -153,8 +153,28 @@ test("저장된 매물은 편집 후에도 완료로 판단하고 다른 소유�
   assert.equal(visitListingCheck([existing],"me","id",draft).saved, existing);
   assert.throws(() => visitListingCheck([existing],"someone","id",draft));
   assert.throws(() => visitListingCheck(null,"me","id",draft));
-  assert.equal(visitListingCheck([listing({...draft,dealType:"매매"})],"me","new",draft).canSeparate,false);
-  assert.equal(visitListingCheck([listing({...draft,dealType:"전세"})],"me","new",draft).canSeparate,true);
+});
+
+test("동일 주소 매매는 기존 후보를 보여 주고 전세만 있으면 별도 매매 등록을 허용한다", () => {
+  const draft = { ...visitRegistrationPreview(visit({roomType:"토지",dealType:"매매"}))!.draft, id:"new-draft" };
+  const sale = listing({id:"existing-sale", ownerUserId:"me", roomType:"토지", dealType:"매매"});
+  const lease = listing({id:"existing-lease", ownerUserId:"team", roomType:"토지", dealType:"전세"});
+  const other = listing({id:"different-address", address:"서울 강동구 천호동 301-8", roomType:"토지", dealType:"전세"});
+  const check = (rows: ListedProperty[]) => visitListingCheck(rows, "me", "new-listing", draft);
+  assert.deepEqual(check([sale,other]), { saved:undefined, matches:[sale], canSeparate:false });
+  assert.deepEqual(check([other,lease]), { saved:undefined, matches:[lease], canSeparate:true });
+  assert.deepEqual(check([lease,sale]), { saved:undefined, matches:[lease,sale], canSeparate:false });
+  assert.deepEqual(check([other]), { saved:undefined, matches:[], canSeparate:false });
+});
+
+test("새 임시 ID가 기존 매물 ID와 우연히 같아도 후보를 제외하지 않는다", () => {
+  for (const source of [visit({roomType:"토지"}), visit({roomType:"아파트",roomNo:"101동 301호"})]) {
+    const { draft } = visitRegistrationPreview(source)!;
+    const prior = listing({...draft, ownerUserId:"me", dealType:"매매"});
+    assert.equal(prior.id,draft.id);
+    assert.deepEqual(visitListingCheck([prior],"me","new-listing",{...draft,dealType:"매매"}),
+      {saved:undefined,matches:[prior],canSeparate:false});
+  }
 });
 
 test("등록 사본은 일정 정보와 분리하고 공유와 숨은 연락처를 비운다", () => {

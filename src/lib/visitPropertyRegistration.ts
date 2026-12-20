@@ -1,5 +1,5 @@
 import { createEmptyProperty, isBuildingType, isLandType } from "./constants";
-import { findRegistrationDuplicate, structuredUnitOf, syncUnitAddress } from "./duplicateEntity";
+import { findDuplicateProperty, structuredUnitOf, syncUnitAddress } from "./duplicateEntity";
 import { formatRoomNoHo, propertyAddressView, splitRestAddress } from "./propertyRoomNo";
 import { propertyMissingFields, propertyUnitError, UNIT_ADDRESS_FIELD } from "./registrationReview";
 import { visitDirectPrepare } from "./visitScheduleProperties";
@@ -95,7 +95,9 @@ export function visitRegistrationCandidates(draft: PropertyWithUnit, listings: L
   const unit = structuredUnitOf(draft);
   return listings.filter(item => {
     const other = normalizeAddress(item);
-    if (findRegistrationDuplicate(draft, [other])) return true;
+    // 새 매물의 임시 초안 ID는 수정 중인 기존 매물의 ID가 아니다.
+    // 저장 요청의 재시도는 visitListingCheck에서 실제 등록 ID로 분리한다.
+    if (findDuplicateProperty({ ...draft, unitAddress: unit }, [other])) return true;
     const otherUnit = structuredUnitOf(other);
     if (!unit || !otherUnit || unit.floorConflict || otherUnit.floorConflict ||
         (unit.dongMode !== "unset" && otherUnit.dongMode !== "unset")) return false;
