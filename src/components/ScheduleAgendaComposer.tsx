@@ -277,7 +277,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      if(protectCopy&&!userId)throw Error("로그인이 필요합니다.");
      const saved=await upsertSchedule(s, protectCopy&&userId
        ?{userId,editing:!!existing,expectedUpdatedAt:existing?.updatedAt,networkEpoch:networkPreview?.epoch}
-       :(ids.length||pending)&&userId?{userId,editing:!!existing}:undefined);
+       :(ids.length||pending)&&userId?{userId,editing:!!existing}:undefined,existing);
      if(generation.current!==saveGeneration)return;
      const item=saved.find(x=>x.id===s.id)??s;
      voiceSession.leave();history.current.clear();

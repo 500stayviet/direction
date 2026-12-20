@@ -1,5 +1,6 @@
 "use client";
 
+import { withDetailDeadline } from "@/lib/detailLoad";
 import { AppLoading } from "@/components/AppLoading";
 
 import { customerParkingMatters } from "@/lib/customerParking";
@@ -45,7 +46,7 @@ import {
   ENTITY_GONE_NOTICE,
   wasJustDeletedByMe,
   getCustomerById,
-  getScheduleById,
+  loadScheduleDetail,
   setScheduleWorkspaceShared,
   touchRecentCustomer,
   upsertSchedule,
@@ -130,6 +131,8 @@ function ScheduleDetailInner() {
   const fromList = fromParam === "schedules" || fromParam === "navi";
   const router = useRouter();
   const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const [detailAttempt, setDetailAttempt] = useState(0);
+  const [failedAttempt, setFailedAttempt] = useState<number>();
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [editing, setEditing] = useState(false);
   const [restoreMode, setRestoreMode] = useState(false);
@@ -197,9 +200,10 @@ function ScheduleDetailInner() {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     void (async () => {
       const [found, me, ws] = await Promise.all([
-        getScheduleById(params.id),
+        withDetailDeadline(loadScheduleDetail(params.id, controller.signal)),
         getCurrentUser(),
         fetchWorkspaceStatus(),
       ]);
@@ -257,13 +261,19 @@ function ScheduleDetailInner() {
       } else {
         setCustomer(null);
       }
-    })();
+    })().catch(() => {
+      if (!cancelled) {
+        controller.abort();
+        setFailedAttempt(detailAttempt);
+      }
+    });
     return () => {
       cancelled = true;
+      controller.abort();
       if (navModalTimer.current) clearTimeout(navModalTimer.current);
       if (singleNavDoneTimer.current) clearTimeout(singleNavDoneTimer.current);
     };
-  }, [params.id, router]);
+  }, [params.id, router, detailAttempt]);
 
   useEffect(() => {
     if (!schedule || restoreStarted.current) return;
@@ -397,11 +407,11 @@ function ScheduleDetailInner() {
     warnTimer.current = setTimeout(() => setWarnOpen(true), 350);
   };
 
-  if (!schedule) {
-    return (
-      <AppLoading/>
-    );
+  if (failedAttempt === detailAttempt) {
+    return <main className="space-y-3 p-4"><p role="alert">일정을 불러오지 못했어요.</p>
+      <Button onClick={() => setDetailAttempt(n => n + 1)}>다시 시도</Button></main>;
   }
+  if (!schedule || schedule.id !== params.id) return <AppLoading/>;
 
   if (schedule.scheduleKind) return <ScheduleAgendaDetail key={schedule.id} schedule={schedule} restore={searchParams.get("restore")==="1"}/>;
 

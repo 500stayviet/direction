@@ -15,6 +15,18 @@ export function blockScheduleShare(schedule: Schedule): boolean {
   return !schedule.workspaceShared && privateNetworkSchedule(schedule);
 }
 
+/** 공유 해제 직후에는 JSON 사본에 남은 true가 서버의 false를 뒤집지 못한다. */
+export function scheduleRowShared(column: boolean | undefined, payload: boolean) {
+  return column ?? payload;
+}
+
+export function assertScheduleEditBase(base: Schedule, current?: Schedule) {
+  if (!current || current.id !== base.id || current.ownerUserId !== base.ownerUserId ||
+      current.updatedAt !== base.updatedAt || !!current.workspaceShared !== !!base.workspaceShared) {
+    throw Error(SCHEDULE_CHANGED);
+  }
+}
+
 export function assertScheduleWrite(next: Schedule, prior?: Schedule, editingSnapshot = false) {
   const had = privateNetworkSchedule(prior);
   const has = privateNetworkSchedule(next);

@@ -144,7 +144,15 @@ test("계약서·잔금은 본인 등록 고객만 조회하고 최신 공개 �
     expect(saved.payload.properties[0]).toMatchObject({visitExternalId:example.publicId,address:"",deposit:9900});
     mode = "gone";
     requests.length = 0;
+    // 같은 탭의 일정 캐시보다 서버의 변경 사항이 우선하고, 편집에도 그대로 이어져야 한다.
+    const notes = "다른 기기에서 변경한 메모";
+    const updatedAt = new Date().toISOString();
+    const changed = await db.from("schedules")
+      .update({payload:{...saved.payload,notes,updatedAt},updated_at:updatedAt})
+      .eq("user_id",userId!).eq("id",saved.id);
+    expect(changed.error).toBeNull();
     await page.goto("/schedules/"+saved.id);
+    await expect(page.getByText(notes,{exact:true})).toBeVisible();
     const navi = page.getByRole("button",{name:/^네비/});
     await expect(navi).toBeDisabled();
     await expect(button("팀 공유하기")).toHaveCount(0);
@@ -158,6 +166,7 @@ test("계약서·잔금은 본인 등록 고객만 조회하고 최신 공개 �
     await expect(navi).toBeEnabled();
     const edited = await read();
     expect(edited.workspace_shared).toBe(false);
+    expect(edited.payload.notes).toBe(notes);
     expect(edited.payload.properties).toEqual([{...saved.payload.properties[0],address:exact}]);
     expect(requests).toEqual([]);
   } finally {

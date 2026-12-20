@@ -1,7 +1,7 @@
 "use client";
 
 import { verifyNetworkAppointment } from "./scheduleNetworkSave";
-import { assertScheduleWrite, privateNetworkSchedule, SCHEDULE_CHANGED } from "./scheduleNetworkPolicy";
+import { assertScheduleEditBase, assertScheduleWrite, privateNetworkSchedule, scheduleRowShared, SCHEDULE_CHANGED } from "./scheduleNetworkPolicy";
 import { networkScheduleKind } from "./scheduleNetworkProperties";
 import { canPreviewOwnDetail } from "./detailLoad";
 import { SCHEDULE_LABEL, scheduleUpcomingFilter, validDate } from "@/lib/scheduleAgenda";
@@ -361,7 +361,7 @@ async function findRowOrThrow(
   if (error) throwIfError(error, "조회 실패");
   if (!data) return null;
   const row = data as unknown as RowMeta;
-  if (!(await canAccessEntityRow(row, strictAccess))) return null;
+  if (!(await canAccessEntityRow(table, row, strictAccess))) return null;
   return row;
 }
 
@@ -435,7 +435,7 @@ async function writeEntityRow(
 }
 
 /** 본인 행이거나, 같은 팀 + 팀 공유 켠 행만 접근 허용 */
-async function canAccessEntityRow(row: RowMeta, strict = false): Promise<boolean> {
+async function canAccessEntityRow(table: EntityTable, row: RowMeta, strict = false): Promise<boolean> {
   try {
     const userId = await getSessionUserId();
     if (!userId) { if (strict) throw new Error("세션 확인 실패"); return false; }
@@ -443,7 +443,9 @@ async function canAccessEntityRow(row: RowMeta, strict = false): Promise<boolean
     const payloadShared = Boolean(
       (row.payload as { workspaceShared?: boolean } | null)?.workspaceShared
     );
-    const shared = row.workspace_shared === true || payloadShared;
+    const shared = table === "schedules"
+      ? scheduleRowShared(row.workspace_shared, payloadShared)
+      : row.workspace_shared === true || payloadShared;
     if (!shared || !row.workspace_id) return false;
     const myWorkspace = await getWorkspaceId(userId, strict);
     return Boolean(myWorkspace && myWorkspace === row.workspace_id);
@@ -2105,7 +2107,7 @@ export async function applyRealtimeEntityChange(input: {
     return;
   }
 
-  if (!(await canAccessEntityRow(row))) {
+  if (!(await canAccessEntityRow(table, row))) {
     // 상대가 공유를 해제해 더 볼 수 없게 된 항목 — 그 항목이 만든 매칭 숫자를 버린다
     if (table !== "schedules") emitMatchCountsDiscard("access");
     unhideSharedEntity(hideBucketForTable(table), id);
@@ -2145,12 +2147,13 @@ export async function saveSchedules(schedules: Schedule[]): Promise<void> {
   }
 }
 
-export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: string; editing: boolean; expectedUpdatedAt?: string; shareOnly?: boolean; networkEpoch?: number }): Promise<Schedule[]> {
+export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: string; editing: boolean; expectedUpdatedAt?: string; shareOnly?: boolean; networkEpoch?: number }, editBase?: Schedule): Promise<Schedule[]> {
   const actor = await resolveActor();
   const workspaceId = await getWorkspaceId(actor.userId);
-  const existing = visitSave || networkScheduleKind(schedule.scheduleKind)
+  const existing = visitSave || editBase || networkScheduleKind(schedule.scheduleKind)
     ? await findRowOrThrow("schedules", schedule.id, true) : await findRow("schedules", schedule.id);
   const prior = existing ? enrichSchedule(existing) : undefined;
+  if (editBase) assertScheduleEditBase(editBase, existing?.deleted_at ? undefined : prior);
   if (visitSave?.expectedUpdatedAt !== undefined && prior?.updatedAt !== visitSave.expectedUpdatedAt) throw Error(SCHEDULE_CHANGED);
   assertScheduleWrite(schedule, prior, visitSave?.expectedUpdatedAt !== undefined && !visitSave.shareOnly);
   if ((privateNetworkSchedule(schedule) || privateNetworkSchedule(prior)) &&
@@ -2234,6 +2237,34 @@ export async function deleteSchedule(id: string): Promise<void> {
   await assertNotSharedBeforeDelete("schedules", id, "일정 삭제 실패");
   await permanentDeleteRow("schedules", id, "일정");
   removeScheduleFromCache(id);
+}
+
+/** 상세 진입 시에는 세션에 남아 있던 공유 상태를 확정값으로 쓰지 않는다. */
+export async function loadScheduleDetail(id: string, signal: AbortSignal): Promise<Schedule | undefined> {
+  const userId = await requireUserId();
+  const epoch = getAuthEpoch();
+  ensureEntityCacheUser(userId);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const generation = getEntityGen("schedules");
+    const before = findScheduleInCache(id);
+    const row = await findRowOrThrow("schedules", id, true);
+    if (signal.aborted || getAuthEpoch() !== epoch || peekCurrentUser()?.id !== userId) {
+      throw Error(SCHEDULE_CHANGED);
+    }
+    // 읽는 사이 이 일정의 저장·실시간 변경이 도착하면 늦은 응답으로 덮지 않는다.
+    if (!isEntityGenCurrent("schedules", generation) && before !== findScheduleInCache(id)) continue;
+    if (!row || row.deleted_at || isHiddenFromMe("schedules", id, row.user_id)) {
+      if (findScheduleInCache(id)) removeScheduleFromCache(id);
+      return undefined;
+    }
+    const item = applyScheduleDueComplete(enrichSchedule(row));
+    upsertScheduleInCache(item);
+    if (item.visitCompleted && !(row.payload as Schedule).visitCompleted) {
+      void upsertSchedule(item).catch(() => undefined);
+    }
+    return item;
+  }
+  throw Error(SCHEDULE_CHANGED);
 }
 
 export async function getScheduleById(
