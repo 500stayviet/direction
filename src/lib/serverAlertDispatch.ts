@@ -527,6 +527,7 @@ export async function dispatchImmediateEntityAlerts(
   admin: ReturnType<typeof createAdminClient>,
   input: {
     sync?: boolean;
+    allowedRecipients?: ReadonlySet<string> | null;
     actorUserId: string;
     workspaceId: string | null | undefined;
     entityKind: "customer" | "property" | "schedule";
@@ -563,6 +564,7 @@ export async function dispatchImmediateEntityAlerts(
   let shareSkipped = 0;
 
   for (const userId of userIds) {
+    if (input.allowedRecipients && !input.allowedRecipients.has(userId)) continue;
     let matchStats;
     try {
       matchStats = await dispatchMatchAlertsForEntity(

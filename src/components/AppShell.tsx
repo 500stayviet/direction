@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import { AlertPreviewBoundary } from "./AlertPreviewBoundary";
 import { AuthGate } from "@/components/AuthGate";
 import { AccountSuspendedGate } from "@/components/AccountSuspendedGate";
 import { BottomTabBar, isChatThreadPath } from "@/components/BottomTabBar";
@@ -77,6 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* AuthGate 의 세션 키 재마운트 밖 — 로그아웃·계정 전환에도 배지 생명주기가 끊기지 않는다 */}
         <NativeNotificationBadgeSync />
         <AuthGate>
+          <AlertPreviewBoundary>
           <AccountSuspendedGate>
           <EntityListWarmup />
           <EntityRealtimeSync />
@@ -111,6 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
           <FeatureIntroHost />
           </AccountSuspendedGate>
+          </AlertPreviewBoundary>
         </AuthGate>
       </div>
     </div>

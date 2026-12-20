@@ -1,4 +1,5 @@
 import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
+import { alertScope, alertDenied, trialLogOptions } from "@/lib/serverAlertPreview";
 import { completeRows } from "@/lib/serverWorkspaceEntities";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -21,6 +22,8 @@ async function __GET_handler(request: Request) {
     return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
   }
 
+  const scope = await alertScope(request);
+  if (scope === false) return alertDenied();
   if (!isWebPushConfigured()) {
     return NextResponse.json({
       ok: true,
@@ -46,11 +49,12 @@ async function __GET_handler(request: Request) {
   const query = () => admin.from("push_subscriptions").select("user_id", {count:"exact"});
   const subRows = await completeRows(query(), start => query().order("user_id").order("endpoint").range(start, start+499));
   const userIds = [...new Set((subRows ?? []).map((r) => r.user_id as string))];
-  const total = await dispatchAllAlertsForUsers(admin, userIds, origin, isAlertD1ServerRequestAllowed(request));
+  const recipients = scope ? userIds.filter(id => scope.has(id)) : userIds;
+  const total = await dispatchAllAlertsForUsers(admin, recipients, origin, !!scope || isAlertD1ServerRequestAllowed(request));
 
   return NextResponse.json({
     ok: true,
-    users: userIds.length,
+    users: recipients.length,
     sent: total.sent,
     skipped: total.skipped,
     shareSent: total.shareSent,
@@ -59,4 +63,4 @@ async function __GET_handler(request: Request) {
   });
 }
 
-export const GET = withApiErrorLog(__GET_handler);
+export const GET = withApiErrorLog(__GET_handler, trialLogOptions);

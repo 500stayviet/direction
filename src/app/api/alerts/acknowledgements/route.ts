@@ -1,14 +1,13 @@
 import { parseChatAckRequest } from "@/lib/chatAck";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
-import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
+import { alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
 import { readBodyLimited } from "@/lib/readBodyLimited";
 import {
   ACK_BODY_MAX_BYTES,
   ACK_MAX_ITEMS,
   ACK_PAGE_LIMIT,
   isAlertD0TestEnabled,
-  isAlertD1ServerRequestAllowed,
   interpretAckPostResponse,
   parseAckRequest,
   syntheticEventKey,
@@ -37,6 +36,7 @@ function disabled() {
 }
 
 function d0GateOpen(): boolean {
+  if (process.env.VERCEL || process.env.VERCEL_ENV || process.env.NEXT_PUBLIC_ALERT_HOSTED) return false;
   return isAlertD0TestEnabled({
     ALERT_D0_TEST_ENABLED: process.env.ALERT_D0_TEST_ENABLED,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -44,9 +44,9 @@ function d0GateOpen(): boolean {
 }
 
 async function __POST_handler(request: Request) {
-  const d1Open = isAlertD1ServerRequestAllowed(request);
-  if (!d0GateOpen() && !d1Open) return disabled();
-  const auth = await getAuthUserFromToken(getBearerToken(request));
+  const auth = await alertAuth(request,"ack",d0GateOpen());
+  if (auth instanceof Response) return auth;
+  const d1Open = !!auth?.sync;
   if (!auth) return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401, headers: NO_STORE });
 
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
@@ -141,13 +141,13 @@ async function __POST_handler(request: Request) {
 
 /** 증분 조회 — after 보다 큰 본인 확인을 순번 오름차순으로 한 페이지. after 가 서버 최신보다 크면 reset(전체 재조회). */
 async function __GET_handler(request: Request) {
-  if (!d0GateOpen() && !isAlertD1ServerRequestAllowed(request)) return disabled();
-  const auth = await getAuthUserFromToken(getBearerToken(request));
+  const auth = await alertAuth(request,"ack",d0GateOpen());
+  if (auth instanceof Response) return auth;
   if (!auth) return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401, headers: NO_STORE });
 
   const url = new URL(request.url);
   if (url.searchParams.has("shares")) {
-    if (!isAlertD1ServerRequestAllowed(request)) return disabled();
+    if (!auth.sync) return disabled();
     if (url.searchParams.get("shares") !== "1" || url.searchParams.size !== 1) {
       return NextResponse.json({ ok: false }, { status: 400, headers: NO_STORE });
     }
@@ -193,5 +193,5 @@ async function __GET_handler(request: Request) {
   return NextResponse.json({ ok: true, acks, latest, hasMore, reset }, { headers: NO_STORE });
 }
 
-export const POST = withApiErrorLog(__POST_handler);
-export const GET = withApiErrorLog(__GET_handler);
+export const POST = withApiErrorLog(__POST_handler, trialLogOptions);
+export const GET = withApiErrorLog(__GET_handler, trialLogOptions);

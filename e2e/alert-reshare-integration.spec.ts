@@ -4,7 +4,7 @@ import webpush from "web-push";
 import { createTeamPair } from "./teamHelpers";
 import { getAppAuth, insertSharedProperty, insertCustomer, serviceSupabase, loginViaUi, signupViaUi, uniqueUser } from "./helpers";
 import { isLoopbackHostname } from "../src/lib/alertAcknowledgements";
-import { dispatchAllAlertsForUser, dispatchShareAlertForEntity } from "../src/lib/serverAlertDispatch";
+import { dispatchAllAlertsForUser, dispatchShareAlertForEntity, dispatchImmediateEntityAlerts } from "../src/lib/serverAlertDispatch";
 import { prepareReshareCutover } from "../src/lib/serverResharePush";
 import { RESHARE_PUSH_ENABLED, shareScope } from "../src/lib/resharePush";
 import { ackShareItems } from "../src/lib/serverShareAck";
@@ -137,7 +137,14 @@ test("D5 + 23·24 • 기준 세대, 59초 교체·60초 새 알림, 구독별 �
       !n.replace && n.ttl === 14400)).toBe(true);
     expect((await db.from("push_subscriptions").select("endpoint").eq("user_id",uid)).data).toHaveLength(2);
     await db.from("push_subscriptions").insert({...subs[0],user_id:secondUid,endpoint:"http://127.0.0.1:1/integration/3"}).throwOnError();
-    await dispatchShareAlertForEntity(db,secondUid,input,"http://localhost",true);
+    // 같은 팀에 유효한 구독이 있어도 허용 목록에서 빠진 수신자에게는 발송하지 않는다.
+    const sendAsOwner = (allowedRecipients: Set<string>) => dispatchImmediateEntityAlerts(db,{
+      allowedRecipients, actorUserId:ownerId, ownerId, ownerUserIds:[ownerId], workspaceId:opts.workspaceId,
+      entityKind:"property",entityId:prop.id,workspaceShared:true,generation:6,label:"",sync:true,origin:"http://localhost",
+    });
+    await sendAsOwner(new Set([uid,ownerId]));
+    expect(received).toHaveLength(9);
+    await sendAsOwner(new Set([secondUid,ownerId]));
     expect(received).toHaveLength(10);
     expect(received[9].tag).toBe("rs2:"+pushAccountKey(secondUid)+":"+scope+":"+now);
     expect(received[9].eventId).not.toBe(received[6].eventId);

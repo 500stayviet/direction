@@ -712,7 +712,11 @@ describe("032 읽음 상태 SQL·라우트 정적 검증", () => {
   it("라우트는 withApiErrorLog·서버 인증을 쓰고 응답에 계정 ID·본문을 담지 않는다", () => {
     for (const src of [read, unread]) {
       assert.match(src, /withApiErrorLog\(/);
-      assert.match(src, /getAuthUserFromToken\(getBearerToken\(request\)\)/);
+      assert.match(src, /await alertAuth\(request, "chat"\)/);
+      assert.match(src, /if \(auth instanceof Response\) return auth/);
+      const gate = readFileSync("src/lib/serverAlertPreview.ts", "utf8");
+      assert.match(gate, /getAuthUserFromToken\(getBearerToken\(request\)\)/);
+      assert.match(gate, /scope && !scope\.has\(auth\.user\.id\)/);
       assert.match(src, /status: 401/);
       // 8-23-3: 미읽음 응답에는 선택적 상대 업체명(counterpartShopName)만 허용 — 계정 ID·본문 필드는 여전히 금지
       assert.ok(!/sender_id|owner_id|\.body\b|counterpartId|counterpart_id|counterpartName\b/.test(src));
@@ -1219,9 +1223,9 @@ describe("내 목록에서 숨기기(8-12)", () => {
   });
 
   it("hide 라우트는 로그인·참여자 확인·로그 래퍼를 쓰고 PI 오류를 매핑한다", () => {
-    assert.match(route, /getAuthUserFromToken/);
+    assert.match(route, /await alertAuth\(request, "chat"\)/);
     assert.match(route, /loadParticipantThread/);
-    assert.match(route, /withApiErrorLog\(__POST_handler\)/);
+    assert.match(route, /withApiErrorLog\(__POST_handler, trialLogOptions\)/);
     assert.match(route, /mapInquiryRpcError/);
     assert.match(route, /p_seen_message_id: parsed\.lastMessageId/);
     assert.match(route, /p_request_id: parsed\.clientRequestId/);
@@ -1433,10 +1437,10 @@ describe("독립 조회 병렬화(8-20-3)", () => {
     assert.match(list, /loadIndependent\(\s*\(\) =>\s*loadCounterparts\([\s\S]*?\(\) => loadUnreadCounts\(auth\.admin, me,/);
     assert.match(list, /unreadCount: unread\.get\(r\.id\.toLowerCase\(\)\)\?\.unreadCount \?\? 0/);
     assert.match(list, /문의 목록을 불러오지 못했습니다/);
-    assert.match(list, /withApiErrorLog\(__GET_handler\)/);
+    assert.match(list, /withApiErrorLog\(__GET_handler, trialLogOptions\)/);
     // 방: 인증·참여 확인(404) 이후에만 병렬 조회
     const guard = msgs.indexOf("return NextResponse.json(NOT_FOUND, { status: 404 })");
-    assert.ok(msgs.indexOf("getAuthUserFromToken") < guard);
+    assert.ok(msgs.indexOf('await alertAuth(request, "chat")') >= 0 && msgs.indexOf('await alertAuth(request, "chat")') < guard);
     assert.ok(guard < msgs.indexOf("await loadIndependent("));
     assert.match(msgs, /loadIndependent\(\s*\(\) => loadCounterparts[\s\S]*?\(\) => loadThreadClosed\(auth\.admin, thread\.id\),\s*\(\) => fetchMessageRows\(thread\.id\)/);
     assert.match(msgs, /const cutoff = retentionCutoffIso\(\)/);
@@ -1446,7 +1450,7 @@ describe("독립 조회 병렬화(8-20-3)", () => {
     assert.match(msgs, /keysetFilter\("created_at", "id", after, "gt"\)/);
     assert.match(msgs, /keysetFilter\("created_at", "id", before, "lt"\)/);
     assert.match(msgs, /메시지를 불러오지 못했습니다/);
-    assert.match(msgs, /withApiErrorLog\(__GET_handler\)/);
+    assert.match(msgs, /withApiErrorLog\(__GET_handler, trialLogOptions\)/);
     // 순차 await 가 남지 않았다
     assert.doesNotMatch(msgs, /await loadCounterparts\(/);
     assert.doesNotMatch(list, /await loadUnreadCounts\(/); // (POST 의 단일 상대 조회는 선행 의존이라 범위 밖)
@@ -1759,7 +1763,7 @@ describe("PLAN R1: 채팅 양쪽 협업 카드 서버 보강", () => {
     assert.doesNotMatch(msgs.slice(msgs.indexOf("async function __POST_handler")), /loadThreadMatchData/);
     assert.match(prepare, /matchCardsFromTarget\(/);
     assert.doesNotMatch(prepare, /\.rpc\(|\.insert\(|\.upsert\(/);
-    assert.match(list, /withApiErrorLog\(__GET_handler\)/);
+    assert.match(list, /withApiErrorLog\(__GET_handler, trialLogOptions\)/);
     // 스냅샷(target_summary·summary)을 카드 판정에 쓰지 않는다
     const lib = readFileSync("src/lib/serverInquiryOwnCard.ts", "utf8");
     assert.doesNotMatch(lib.slice(lib.indexOf("export async function loadThreadMatchData")), /target_summary|\.summary/);

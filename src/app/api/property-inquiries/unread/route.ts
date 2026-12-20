@@ -1,7 +1,6 @@
-import { inquirySyncAllowed } from "@/lib/alertAcknowledgements";
+import { alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
-import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { loadUnreadCounterpartNames, loadUnreadCounts, loadUnreadMatchLinks } from "@/lib/propertyInquiry";
 
 /**
@@ -9,11 +8,12 @@ import { loadUnreadCounterpartNames, loadUnreadCounts, loadUnreadMatchLinks } fr
  * 목록 페이지 크기와 무관하게 DB 가 집계한다. 응답에는 방 ID·건수, 선택적 상대 업체명, 본인 기준 ID 및 상대 공개 ID만 담는다(상대 원본 ID·계정·본문 없음).
  */
 async function __GET_handler(request: Request) {
-  const auth = await getAuthUserFromToken(getBearerToken(request));
+  const auth = await alertAuth(request, "chat");
+  if (auth instanceof Response) return auth;
   if (!auth) return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
   try {
     // DB 가 합계와 방별 건수를 한 응답으로 계산한다(행 제한으로 잘리지 않고, 검증 실패는 500)
-    const notifications = inquirySyncAllowed(request);
+    const notifications = auth.sync;
     const result = notifications
       ? await loadUnreadCounts(auth.admin, auth.user.id, undefined, true)
       : await loadUnreadCounts(auth.admin, auth.user.id);
@@ -37,4 +37,4 @@ async function __GET_handler(request: Request) {
   }
 }
 
-export const GET = withApiErrorLog(__GET_handler);
+export const GET = withApiErrorLog(__GET_handler, trialLogOptions);

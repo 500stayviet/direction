@@ -1,11 +1,10 @@
-import { isAlertD1ServerRequestAllowed } from "@/lib/alertAcknowledgements";
+import { alertAuth, trialLogOptions } from "@/lib/serverAlertPreview";
 import { NextResponse } from "next/server";
 import { withApiErrorLog } from "@/lib/appErrorLog";
 import {
   dispatchImmediateEntityAlerts,
   isWebPushConfigured,
 } from "@/lib/serverAlertDispatch";
-import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { resolveAlertDispatchTarget } from "@/lib/serverWorkspaceEntities";
 import { resolveOrigin } from "@/lib/webPushSend";
 
@@ -16,7 +15,8 @@ type DispatchBody = {
 };
 
 async function __POST_handler(request: Request) {
-  const auth = await getAuthUserFromToken(getBearerToken(request));
+  const auth = await alertAuth(request, "push");
+  if (auth instanceof Response) return auth;
   if (!auth) {
     return NextResponse.json(
       { ok: false, message: "로그인이 필요합니다." },
@@ -81,11 +81,12 @@ async function __POST_handler(request: Request) {
     generation: target.generation,
     ownerId: target.ownerId,
     expiresAt: target.expiresAt,
-    sync: isAlertD1ServerRequestAllowed(request),
+    sync: auth.sync,
+    allowedRecipients: auth.scope,
     origin,
   });
 
   return NextResponse.json({ ok: true, ...stats });
 }
 
-export const POST = withApiErrorLog(__POST_handler);
+export const POST = withApiErrorLog(__POST_handler, trialLogOptions);

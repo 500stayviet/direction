@@ -7,6 +7,7 @@
  * - 본문·연락처·이름은 다루지 않는다. 사건은 종류 + 정규화 키만 갖는다.
  */
 
+import { ALERT_PREVIEW_HOST, previewAuthorized } from "./alertPreviewClient";
 import { parseChatEventKey, type ChatAckItem } from "@/lib/chatAck";
 import { parseShareEventKey, parseShareSnapshot, type ShareAckItem, type ShareEvent } from "@/lib/shareAck";
 import { parseExternalEventKey, type ExternalAckItem } from "@/lib/externalMatchAck";
@@ -62,10 +63,15 @@ export function inquirySyncAllowed(request: Request): boolean {
   return request.headers.get("x-alert-sync") === "2" && isAlertD1ServerRequestAllowed(request);
 }
 
-export const ALERT_D1_BUILD_ENABLED: boolean = isAlertD1BuildEnabled(readBuildEnv());
+function localBuild() {
+  try { return !process.env.NEXT_PUBLIC_ALERT_HOSTED && isAlertD1BuildEnabled(readBuildEnv()); }
+  catch { return false; }
+}
+export const ALERT_D1_BUILD_ENABLED = localBuild() || !!ALERT_PREVIEW_HOST;
 
 /** 이 브라우저에서 내부 매칭 D1 이 실제로 켜졌는지 — 빌드 게이트 + 현재 접속 호스트가 로컬 */
 export function isAlertD1ActiveInBrowser(): boolean {
+  if (ALERT_PREVIEW_HOST) return previewAuthorized();
   if (!ALERT_D1_BUILD_ENABLED || typeof window === "undefined") return false;
   try {
     return isLoopbackHostname(window.location.hostname);
@@ -76,6 +82,7 @@ export function isAlertD1ActiveInBrowser(): boolean {
 
 /** 서버 라우트용 — 현재 프로세스 env + 요청 호스트로 D1 허용 여부 */
 export function isAlertD1ServerRequestAllowed(request: Request): boolean {
+  if (process.env.VERCEL || process.env.VERCEL_ENV || process.env.NEXT_PUBLIC_ALERT_HOSTED) return false;
   const hostnames: string[] = [];
   try {
     hostnames.push(new URL(request.url).hostname);
@@ -93,7 +100,7 @@ export function isAlertD1ServerRequestAllowed(request: Request): boolean {
   return isAlertD1ServerEnabled(readBuildEnv(), hostnames);
 }
 
-/** 내부·협업 매칭, 팀 공유와 채팅 모두 기존 로컬 D1 게이트 안에서만 켠다. */
+/** 로컬 시험 또는 서버가 현재 계정을 허용한 Preview에서만 동기화를 시작한다. */
 export const ALERT_ACK_ENABLED_KINDS: readonly AckKind[] = ALERT_D1_BUILD_ENABLED ? ["match", "newMatch", "external", "share", "chat"] : [];
 
 export const ACK_BODY_MAX_BYTES = 4 * 1024;

@@ -1,5 +1,6 @@
 "use client";
 
+import { ALERT_PREVIEW_HOST, previewAuthorized } from "./alertPreviewClient";
 import { RESHARE_PUSH_ENABLED, shareScope, shareWatermarks, type ShareWatermarks } from "./resharePush";
 
 import {
@@ -698,7 +699,7 @@ export function syncShareIds(
 
   if (!state.shareSeeded[tab]) {
     const baseline: ShareWatermarks = {};
-    if (RESHARE_PUSH_ENABLED) {
+    if (reshareActive()) {
       for (const [id, meta] of entries) {
         if (meta.ownerId && meta.generation !== null) {
           baseline[shareScope({ tab, id, ownerId: meta.ownerId })] = meta.generation;
@@ -994,8 +995,12 @@ function syncPartnerMatchPairs(
   notify();
 }
 
+function reshareActive() {
+  return RESHARE_PUSH_ENABLED && (!ALERT_PREVIEW_HOST || previewAuthorized());
+}
+
 function recordShareView(tab: AlertTab, id: string, meta = shareMeta.get(tab + ":" + id)): SeenShare | undefined {
-  if (!RESHARE_PUSH_ENABLED || !meta?.ownerId || !isShareGeneration(meta.generation)) return;
+  if (!reshareActive() || !meta?.ownerId || !isShareGeneration(meta.generation)) return;
   const scope = shareScope({ tab, id, ownerId: meta.ownerId });
   if ((state.shareReadThrough?.[scope] ?? -1) < meta.generation) {
     state = { ...state, shareReadThrough: { ...state.shareReadThrough, [scope]: meta.generation } };
@@ -1187,7 +1192,7 @@ export function markShareDetailViewed(
   const id = entity.id;
   const meta = { ownerId: entity.ownerUserId ?? null, generation: entity.workspaceShareGeneration ?? null };
   const latest = shareMeta.get(tab + ":" + id);
-  if (RESHARE_PUSH_ENABLED && latest && (latest.ownerId !== meta.ownerId ||
+  if (reshareActive() && latest && (latest.ownerId !== meta.ownerId ||
       (latest.generation ?? -1) > (meta.generation ?? -1))) return;
   if (state.unseenShare[tab].includes(id)) {
     if (!state.knownShare[tab].includes(id)) {
