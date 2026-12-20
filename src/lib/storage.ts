@@ -1,5 +1,6 @@
 "use client";
 
+import { verifyNetworkAppointment } from "./scheduleNetworkSave";
 import { assertScheduleWrite, privateNetworkSchedule, SCHEDULE_CHANGED } from "./scheduleNetworkPolicy";
 import { networkScheduleKind } from "./scheduleNetworkProperties";
 import { canPreviewOwnDetail } from "./detailLoad";
@@ -2144,7 +2145,7 @@ export async function saveSchedules(schedules: Schedule[]): Promise<void> {
   }
 }
 
-export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: string; editing: boolean; expectedUpdatedAt?: string; shareOnly?: boolean }): Promise<Schedule[]> {
+export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: string; editing: boolean; expectedUpdatedAt?: string; shareOnly?: boolean; networkEpoch?: number }): Promise<Schedule[]> {
   const actor = await resolveActor();
   const workspaceId = await getWorkspaceId(actor.userId);
   const existing = visitSave || networkScheduleKind(schedule.scheduleKind)
@@ -2189,7 +2190,24 @@ export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: s
     updated_at: payload.updatedAt,
     deleted_at: null,
   };
-  const writtenRow = await writeEntityRow("schedules", existing, rowBody, "일정 저장 실패");
+  if (privateNetworkSchedule(schedule)) {
+    await verifyNetworkAppointment(schedule, prior, actor.userId, visitSave?.networkEpoch);
+    if (peekCurrentUser()?.id !== actor.userId) throw Error(SCHEDULE_CHANGED);
+  }
+  let writtenRow: RowMeta;
+  try {
+    writtenRow = await writeEntityRow("schedules", existing, rowBody, "일정 저장 실패");
+  } catch (error) {
+    if (!privateNetworkSchedule(schedule) || !visitSave) throw error;
+    // An insert/update can succeed while its response is lost. Never convert a retry to an upsert.
+    const found = await findRowOrThrow("schedules", schedule.id, true);
+    const stored = found && enrichSchedule(found);
+    if (!found || !stored || found.deleted_at || found.user_id !== actor.userId ||
+        stored.workspaceShared || stored.updatedAt !== schedule.updatedAt ||
+        stored.properties[0]?.id !== schedule.properties[0]?.id ||
+        stored.properties[0]?.visitExternalId !== schedule.properties[0]?.visitExternalId) throw error;
+    writtenRow = found;
+  }
   const saved: Schedule = {
     ...payload,
     workspaceId: boundWorkspace || undefined,

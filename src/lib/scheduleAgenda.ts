@@ -306,7 +306,8 @@ export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWis
   if(kind==="contract"||kind==="balance"||kind==="moveIn"){
     const linked=props.find(p=>p.dealType);
     const condition=linked?visitPriceLabel(linked):wish?`희망 ${wish}`:"";
-    return {condition,propertyCount:"",address,joint,detail:""};
+    const region=kind!=="moveIn"?props.find(p=>p.visitExternalId)?.visitPublicRegion:"";
+    return {condition,propertyCount:"",address:address||region||"",joint,detail:""};
   }
   return {condition:"",propertyCount:"",address,joint,detail:""};
 }

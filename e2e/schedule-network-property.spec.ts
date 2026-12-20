@@ -84,11 +84,14 @@ test("계약서·잔금은 본인 등록 고객만 조회하고 최신 공개 �
       await expect(card).toContainText("성내동");
       await expect(card).toContainText("원룸 · 전세 · 보증금 9,900");
       await expect(card).toContainText("공동중개");
-      await expect(button("일정 저장")).toBeDisabled();
+      await expect(button("일정 저장")).toBeEnabled();
+      await expect(page.getByLabel("정확한 주소 (선택)")).toHaveValue("");
+      await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("한결부동산");
       expect(requests).toEqual([kind+"/"+id+"/",kind+"/"+id+"/nm_p_a"]);
       await shots(kind+"-selected");
       await button("매물 직접 입력으로 바꾸기").click();
       await expect(page.locator("#agenda-location")).toHaveValue("");
+      await expect(page.getByLabel("공동중개 (선택)")).not.toBeChecked();
       await expect(button("일정 저장")).toBeEnabled();
     }
     if (!enabled) return;
