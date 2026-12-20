@@ -3,6 +3,8 @@
  * 외부 공개 ID(nm_…)와 내부 원본 ID 영역을 섞지 않도록 신규 기록·제외 키를 외부 전용으로 만든다.
  * 내부 매칭과의 중복 제거는 서버 판정에 맡기고, 공개 ID와 내부 ID를 직접 비교하지 않는다.
  */
+import type { NetworkScheduleKind, ScheduleNetworkProperty } from "./scheduleNetworkProperties";
+import { SCHEDULE_NETWORK_PICKER_ENABLED } from "./scheduleNetworkGate";
 import { formatManReadable } from "@/lib/format";
 import type { CardCheck, PoolRefreshResult } from "@/lib/matchPoolFreshness";
 import { matchPairKey } from "@/lib/matchPools";
@@ -49,7 +51,8 @@ export function networkPairKey(kind: NetworkBaseKind, baseId: string, publicId: 
 export function buildNetworkMatchUrl(
   kind: NetworkBaseKind,
   baseId: string,
-  filter: MatchAmountFilter | null | undefined
+  filter: MatchAmountFilter | null | undefined,
+  schedule?: { kind: NetworkScheduleKind; publicId?: string }
 ): string {
   const q = new URLSearchParams();
   q.set(kind === "customer" ? "customerId" : "propertyId", baseId);
@@ -61,6 +64,11 @@ export function buildNetworkMatchUrl(
     put("depositMax", filter.deposit?.max);
     put("rentMin", filter.monthlyRent?.min);
     put("rentMax", filter.monthlyRent?.max);
+  }
+  if (schedule) {
+    q.set("scheduleKind", schedule.kind);
+    if (schedule.publicId !== undefined) q.set("publicId", schedule.publicId);
+    return `/api/schedules/network-properties?${q.toString()}`;
   }
   return `/api/network-matches?${q.toString()}`;
 }
@@ -95,6 +103,22 @@ async function requestNetworkMatches(
   } catch {
     return { ok: false, reason: "error" };
   }
+}
+
+export async function fetchScheduleNetworkProperties(
+  kind: NetworkScheduleKind, customerId: string, filter: MatchAmountFilter | null,
+  signal: AbortSignal, publicId?: string
+): Promise<NetworkFetchResult<ScheduleNetworkProperty>> {
+  if (!SCHEDULE_NETWORK_PICKER_ENABLED) return { ok: false, reason: "gone" };
+  const url = buildNetworkMatchUrl("customer", customerId, filter, { kind, publicId });
+  const response = await requestNetworkMatches(url, signal);
+  if (!response.ok) return response;
+  const matches = response.body.matches;
+  if (!Array.isArray(matches) || matches.some(m => !m?.publicId || !m.agency) ||
+      (publicId !== undefined && (matches.length !== 1 || matches[0].publicId !== publicId))) {
+    return { ok: false, reason: "error" };
+  }
+  return { ok: true, matches };
 }
 
 /** 인증된 외부 매칭 조회. 오류·404 는 빈 성공이 아닌 실패로 돌려준다. */
@@ -488,9 +512,9 @@ export function summarizeNetworkItem(
  * - 목록에 없거나 404·인증 실패면 "gone", 일시 오류나 최신 응답을 끝내 못 받으면 "error".
  * - 세대가 지난(stale) 응답은 쓰지 않고 다시 읽는다.
  */
-export async function verifyNetworkCard(
+export async function verifyNetworkCard<T extends { publicId: string } = NetworkMatchItem>(
   refresher: {
-    refresh: (o?: { force?: boolean }) => Promise<PoolRefreshResult<NetworkMatchItem[]>>;
+    refresh: (o?: { force?: boolean }) => Promise<PoolRefreshResult<T[]>>;
   },
   publicId: string,
   maxAttempts = 3,
