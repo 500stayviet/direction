@@ -435,7 +435,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      {directPicker&&draft.kind==="visit"?<VisitPropertyPicker mode="load" customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onConfirm={confirmVisits}/>:null}
      {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" editId={visitForm.editId} registrationIds={registrationAllowed?registrationIds:undefined} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
      {directPicker&&draft.kind!=="visit"?<ScheduleLoadSheet kind="property"
-      network={SCHEDULE_NETWORK_PICKER_ENABLED&&networkScheduleKind(draft.kind)?{
+      network={SCHEDULE_NETWORK_PICKER_ENABLED&&!existing?.workspaceShared&&networkScheduleKind(draft.kind)?{
        kind:draft.kind,
        select:property=>{setNetworkPreview({property,epoch:authEpoch});setDirectPicker(false);}
       }:undefined}

@@ -348,6 +348,8 @@ export interface RouteSummary {
 export type ScheduleKind = "visit" | "contract" | "balance" | "moveIn" | "outing" | "other";
 
 export interface Schedule extends SharedMeta {
+  /** 협업 매물에서 가져온 공동중개 정보의 팀 재공유 방지용. */
+  networkBrokerageSource?: boolean;
   /** 미지정은 기존 방문 일정(레거시). */
   scheduleKind?: ScheduleKind;
   /** 계약서 작성·잔금일정에 선택적으로 기록. */

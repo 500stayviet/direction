@@ -1,5 +1,7 @@
 "use client";
 
+import { assertScheduleWrite, privateNetworkSchedule, SCHEDULE_CHANGED } from "./scheduleNetworkPolicy";
+import { networkScheduleKind } from "./scheduleNetworkProperties";
 import { canPreviewOwnDetail } from "./detailLoad";
 import { SCHEDULE_LABEL, scheduleUpcomingFilter, validDate } from "@/lib/scheduleAgenda";
 import { todayISO } from "./date";
@@ -397,13 +399,18 @@ async function writeEntityRow(
         created_at: _createdAt,
         ...patch
       } = body;
-      return supabase
-        .from(table)
-        .update(patch)
-        .eq("user_id", existing.user_id)
-        .eq("id", existing.id)
-        .select(cols)
-        .maybeSingle();
+      const update = supabase.from(table).update(patch)
+        .eq("user_id", existing.user_id).eq("id", existing.id);
+      if (table === "schedules" && (networkScheduleKind((existing.payload as Schedule).scheduleKind) ||
+          networkScheduleKind((body.payload as Schedule).scheduleKind))) {
+        // A concurrent share or edit must not publish or overwrite a private copy.
+        const stamp = (existing.payload as Schedule).updatedAt;
+        if (stamp != null) update.eq("payload->>updatedAt", stamp);
+        else update.is("payload->>updatedAt", null);
+        update.is("deleted_at", null);
+        if (existing.workspace_shared != null) update.eq("workspace_shared", existing.workspace_shared);
+      }
+      return update.select(cols).maybeSingle();
     }
     return supabase.from(table).insert(body).select(cols).maybeSingle();
   };
@@ -2137,10 +2144,17 @@ export async function saveSchedules(schedules: Schedule[]): Promise<void> {
   }
 }
 
-export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: string; editing: boolean }): Promise<Schedule[]> {
+export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: string; editing: boolean; expectedUpdatedAt?: string; shareOnly?: boolean }): Promise<Schedule[]> {
   const actor = await resolveActor();
   const workspaceId = await getWorkspaceId(actor.userId);
-  const existing = visitSave ? await findRowOrThrow("schedules", schedule.id) : await findRow("schedules", schedule.id);
+  const existing = visitSave || networkScheduleKind(schedule.scheduleKind)
+    ? await findRowOrThrow("schedules", schedule.id, true) : await findRow("schedules", schedule.id);
+  const prior = existing ? enrichSchedule(existing) : undefined;
+  if (visitSave?.expectedUpdatedAt !== undefined && prior?.updatedAt !== visitSave.expectedUpdatedAt) throw Error(SCHEDULE_CHANGED);
+  assertScheduleWrite(schedule, prior, visitSave?.expectedUpdatedAt !== undefined && !visitSave.shareOnly);
+  if ((privateNetworkSchedule(schedule) || privateNetworkSchedule(prior)) &&
+      (existing?.deleted_at || (existing && existing.user_id !== actor.userId) ||
+       (schedule.ownerUserId && schedule.ownerUserId !== actor.userId))) throw Error(SCHEDULE_CHANGED);
   if (visitSave && (actor.userId !== visitSave.userId || peekCurrentUser()?.id !== actor.userId ||
       visitSave.editing !== Boolean(existing) || (existing && (existing.deleted_at || existing.user_id !== actor.userId)))) {
     throw new Error("저장할 일정이 변경됐어요. 일정 목록에서 확인해 주세요.");
@@ -2257,14 +2271,17 @@ export async function setScheduleWorkspaceShared(
   id: string,
   shared: boolean
 ): Promise<Schedule | undefined> {
-  const schedule = await getScheduleById(id);
-  if (!schedule) return undefined;
+  const row = await findRowOrThrow("schedules", id, true);
+  if (!row || row.deleted_at) return undefined;
+  if (row.user_id !== await requireUserId()) throw Error(SCHEDULE_CHANGED);
+  const schedule = enrichSchedule(row);
   const next = {
     ...schedule,
     workspaceShared: shared,
     updatedAt: new Date().toISOString(),
   };
-  await upsertSchedule(next);
+  assertScheduleWrite(next, schedule);
+  await upsertSchedule(next, { userId: row.user_id, editing: true, expectedUpdatedAt: schedule.updatedAt, shareOnly: true });
   return next;
 }
 

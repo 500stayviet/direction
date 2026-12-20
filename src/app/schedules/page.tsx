@@ -33,6 +33,7 @@ import {
   useCustomersList,
   useSchedulesList,
 } from "@/hooks/useEntityList";
+import { blockScheduleShare } from "@/lib/scheduleNetworkPolicy";
 import { TeamShareChip } from "@/components/SiteShareUi";
 import type { Customer, Schedule } from "@/lib/types";
 
@@ -294,7 +295,7 @@ export default function SchedulesPage() {
   const myId = peekCurrentUser()?.id;
 
   const toggleTeamShare = async (s: Schedule) => {
-    if (busy) return;
+    if (busy || blockScheduleShare(s)) return;
     if (isForeignTeamItem(s.createdBy, myId)) return;
     const prevShared = Boolean(s.workspaceShared);
     const nextShared = !prevShared;
@@ -406,7 +407,7 @@ export default function SchedulesPage() {
                       {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id})}/>:null}
                     </div>
                   </div>
-                  {s.workspaceId?<div className="mt-[4px] flex justify-end"><TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/></div>:null}
+                  {s.workspaceId&&!blockScheduleShare(s)?<div className="mt-[4px] flex justify-end"><TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/></div>:null}
                 </div>
               </SwipeRevealRow>
             </div>;
