@@ -5,8 +5,8 @@ import { AppLoading } from "@/components/AppLoading";
 
 import { customerParkingMatters } from "@/lib/customerParking";
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { VisitMemo } from "@/components/VisitMemo";
-import { visitNotes } from "@/lib/visitPlace";
+import { VisitMemo, VisitMemoSummary } from "@/components/VisitMemo";
+import { visitMemoFields, visitNotes } from "@/lib/visitPlace";
 import { ScheduleAgendaDetail } from "@/components/ScheduleAgendaDetail";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useLegacyScheduleConflict } from "@/components/LegacyScheduleConflict";
@@ -500,8 +500,7 @@ function ScheduleDetailInner() {
     setWarnOpen(false);
     const next: Schedule = {
       ...schedule,
-      location: undefined,
-      notes: (notes ?? visitNotes(schedule.location, schedule.notes)) || undefined,
+      ...visitMemoFields(schedule, notes ?? visitNotes(schedule)),
       customerId: customerMode === "selected" ? customer?.id : undefined,
       guestName: customerMode === "guest" ? guestName.trim() : undefined,
       visitDate,
@@ -911,7 +910,7 @@ function ScheduleDetailInner() {
             >
               + 매물 추가
             </Button>
-            <VisitMemo value={notes ?? visitNotes(schedule.location, schedule.notes)} onChange={setNotes} />
+            <VisitMemo value={notes ?? visitNotes(schedule)} onChange={setNotes} />
           </form>
           <StickyActionBar followKeyboard>
             <Button
@@ -926,7 +925,7 @@ function ScheduleDetailInner() {
         </>
       ) : (
         <div className="space-y-2.5">
-          {schedule.location || schedule.notes ? <p className="whitespace-pre-wrap break-words text-[13px] text-slate-600">{visitNotes(schedule.location, schedule.notes)}</p> : null}
+          <VisitMemoSummary schedule={schedule} />
           <div className="space-y-2">
             <div className="inline-flex max-w-full items-center gap-2 rounded-xl bg-[#3182F6] px-3 py-2 text-white">
               <span className="shrink-0 text-[12px] font-bold text-white/75">

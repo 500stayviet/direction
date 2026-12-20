@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { visitMemoFields } from "@/lib/visitPlace";
 import { VisitMemo } from "@/components/VisitMemo";
 import { ScheduleAgendaComposer } from "@/components/ScheduleAgendaComposer";
 import { agendaFixedDate, scheduleDate } from "@/lib/scheduleAgenda";
@@ -303,7 +304,7 @@ function ScheduleCreateInner() {
       guestName: mode === "guest" ? guestName.trim() : undefined,
       visitDate: visitDate || now.slice(0, 10),
       visitTime: visitTime || undefined,
-      notes: notes || undefined,
+      ...visitMemoFields(undefined, notes),
       properties,
       routeSummary: buildRouteSummary(properties),
       workspaceShared: false,

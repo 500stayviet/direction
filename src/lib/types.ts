@@ -362,6 +362,8 @@ export interface Schedule extends SharedMeta {
   contactPhone?: string;
   endTime?: string;
   location?: string;
+  /** 옛 방문 장소를 첫 줄에 옮겼을 때만 표시. 메모 전체를 주소로 노출하지 않는다. */
+  visitPlaceInNotes?: boolean;
   notes?: string;
   id: string;
   /** 등록 고객 ID. 고객없음(게스트)일 때는 비움 */

@@ -3,7 +3,7 @@ import { useEffect,useRef,useState,useSyncExternalStore } from "react";
 import { useAgendaReturn } from "@/hooks/useAgendaReturn";
 import { useRouter } from "next/navigation";
 import { VisitMemo } from "./VisitMemo";
-import { agendaPlace, visitNotes } from "@/lib/visitPlace";
+import { agendaPlace, visitMemoFields, visitNotes } from "@/lib/visitPlace";
 import { VisitListingBatch } from "@/components/VisitListingBatch";
 import { useScheduleRegistrationNavigation } from "@/hooks/useScheduleRegistrationNavigation";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -71,7 +71,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
  const customers=useHiddenFiltered(rawCustomers,"customers",peekCurrentUser()?.id);
  const properties=useHiddenFiltered(rawProperties,"properties",peekCurrentUser()?.id);
- const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.scheduleKind==="visit"?"":existing.location??(privateNetworkSchedule(existing)?existing.properties[0]?.address??"":""),notes:existing.scheduleKind==="visit"?visitNotes(existing.location,existing.notes):existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
+ const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.scheduleKind==="visit"?"":existing.location??(privateNetworkSchedule(existing)?existing.properties[0]?.address??"":""),notes:existing.scheduleKind==="visit"?visitNotes(existing):existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
  const [messages,setMessages]=useState<Message[]>([{role:"assistant",text:initialMessage}]);
  const [stage,setStage]=useState<AgendaChatStage>("kind");
  const [textMode,setTextMode]=useState(false);const textModeRef=useRef(false);
@@ -288,9 +288,10 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      const memoOnly=existing&&d.kind==="visit"&&!restore&&original.visitProperties===visitProperties&&
        d.time===original.draft.time&&d.date===original.draft.date&&d.customerId===original.draft.customerId&&
        d.guestName===original.draft.guestName&&d.contactPhone===original.draft.contactPhone;
+     const memoFields=d.kind==="visit"?visitMemoFields(existing,d.notes):{location:d.location.trim()||undefined,notes:d.notes||undefined};
      const s:Schedule=memoOnly&&existing
-       ?{...existing,location:undefined,notes:d.notes||undefined,updatedAt:now}
-       :{...existing,networkBrokerageSource:external||contactOnly||undefined,id:existing?.id??appointmentId??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.kind==="visit"?undefined:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
+       ?{...existing,...memoFields,updatedAt:now}
+       :{...existing,networkBrokerageSource:external||contactOnly||undefined,id:existing?.id??appointmentId??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,...memoFields,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
      if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;
      writingGeneration.current=saveGeneration;
      if(ids.length&&userId&&!existing)pendingVisit.current={id:s.id,userId,ids};
@@ -338,7 +339,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    setMergeConfirmed(false);
    const collected=fixedDate?collectFixedDateAnswer(base,conversation.current,answer,fixedDate):collectAgendaAnswer(base,conversation.current,answer);
    let next=collected.draft;
-   if(next.kind==="visit"&&next.location)next={...next,notes:visitNotes(next.location,next.notes),location:""};
+   if(next.kind==="visit"&&next.location)next={...next,notes:visitNotes(next),location:""};
    conversation.current=collected.session;
    setDraft(next);
    const question=ask(next);

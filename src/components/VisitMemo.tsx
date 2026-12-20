@@ -1,6 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import type { Schedule } from "@/lib/types";
+import { visitNotes } from "@/lib/visitPlace";
+
+export function VisitMemoSummary({schedule}:{schedule:Schedule}) {
+  const memo = visitNotes(schedule);
+  if (!memo.trim()) return null;
+  return (
+    <section aria-label="방문 장소 · 메모" className="mt-1 min-w-0">
+      <p className="mb-1 text-[12px] font-semibold text-slate-500">방문 장소 · 메모</p>
+      <p className="whitespace-pre-wrap break-keep text-[13px] text-slate-600 [overflow-wrap:anywhere]">{memo}</p>
+    </section>
+  );
+}
 
 export function VisitMemo({value,onChange,initiallyOpen=false}:{initiallyOpen?:boolean;value:string;onChange:(text:string)=>void}) {
   const [open,setOpen] = useState(initiallyOpen || Boolean(value));

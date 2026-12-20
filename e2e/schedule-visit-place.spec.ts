@@ -110,19 +110,25 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   const before=await read();
   await prepareAppPage(page);await page.goto("/schedules/"+id);
   const memo=page.locator("textarea").last();
-  await formViews(page,"old-detail",page.getByText("중개사무소 상담실",{exact:true}));
+  const summary=page.getByRole("region",{name:"방문 장소 · 메모",exact:true});
+  await formViews(page,"old-detail",summary);
+  await expect(summary.locator("p").last()).toHaveJSProperty("textContent","중개사무소 상담실\n계약 조건 문의");
+  await expect(page.getByText("장소",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("계약 조건 문의",{exact:true})).toHaveCount(0);
+  expect(await read()).toEqual(before);
   await btn(page,"수정").click();
   await formViews(page,"old-edit",memo);
   expect(await read()).toEqual(before);
-  await expect(memo).toHaveValue("장소: 중개사무소 상담실\n계약 조건 문의");
+  await expect(memo).toHaveValue("중개사무소 상담실\n계약 조건 문의");
   await expect(page.getByText("장소 (선택)",{exact:true})).toHaveCount(0);
   await memo.fill("장소: 중개사무소 상담실\n계약 조건 변경");
   await btn(page,"수정 완료").click();
   await expect(btn(page,"수정")).toBeVisible();
   const saved=await read();
   expect(saved.location).toBeFalsy();
-  expect(saved.notes).toBe("장소: 중개사무소 상담실\n계약 조건 변경");
-  const stable=(row:Record<string,unknown>)=>Object.fromEntries(Object.entries(row).filter(([k])=>!["location","notes","updatedAt"].includes(k)));
+  expect(saved.visitPlaceInNotes).toBe(true);
+  expect(saved.notes).toBe("중개사무소 상담실\n계약 조건 변경");
+  const stable=(row:Record<string,unknown>)=>Object.fromEntries(Object.entries(row).filter(([k])=>!["location","notes","visitPlaceInNotes","updatedAt"].includes(k)));
   expect(stable(saved)).toEqual(stable(before));
   await page.goto("/schedules/"+id);
   await btn(page,"수정").click();
@@ -175,6 +181,55 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   await expect(page).toHaveURL(/\/schedules$/);
   expect((await byKind("other")).location).toBe("회의실");
  }finally{await purgeE2eUser(uid)}
+});
+
+
+test("접두어가 저장된 방문과 종류 없는 옛 방문은 한 영역에서만 표시하고 열람 시 쓰지 않는다",async({page})=>{
+ requireE2eBackendEnv(test);
+ if(!/^http:\/\/(127\.0\.0\.1|localhost):/.test(process.env.NEXT_PUBLIC_SUPABASE_URL??""))throw Error("격리 DB 전용");
+ const user=uniqueUser("e2e");
+ let uid:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);uid=(await getAppAuth(page))?.user?.id;
+  if(!uid)throw Error("no user");
+  await prepareAppPage(page);
+  const db=serviceSupabase();
+  for(const kind of ["visit",undefined] as const){
+   const original="장소: 상담실 입구\n회의 장소: 사무실\n장소: 다음 방문";
+   const text="상담실 입구\n회의 장소: 사무실\n장소: 다음 방문";
+   const {id}=await insertSchedule({ownerUserId:uid,scheduleKind:kind,visitDate:futureYmd(kind?17:18),
+    guestName:"방문 확인",payloadPatch:{notes:original,...(kind?{properties:[]}:{location:"상담실 입구"})}});
+   const read=async()=>{
+    const {data,error}=await db.from("schedules").select("payload").eq("user_id",uid!).eq("id",id).single();
+    if(error)throw error;
+    return data.payload;
+   };
+   const before=await read();
+   await page.goto("/schedules/"+id);
+   const region=page.getByRole("region",{name:"방문 장소 · 메모",exact:true});
+   await expect(region).toHaveCount(1);
+   await expect(region.locator("p").last()).toHaveJSProperty("textContent",text);
+   await expect(page.getByText("장소",{exact:true})).toHaveCount(0);
+   await btn(page,"수정").click();
+   const editor=page.getByRole("textbox",{name:"방문 장소 · 메모",exact:true});
+   await expect(editor).toHaveValue(text);
+   expect(await read()).toEqual(before);
+   if(!kind)continue;
+   await btn(page,"수정 완료").click();
+   await expect(region.locator("p").last()).toHaveJSProperty("textContent",text);
+   const saved=await read();
+   expect(saved.notes).toBe(text);
+   expect(saved.location).toBeFalsy();
+   await page.goto("/schedules");
+   const row=page.locator('[data-agenda-row="'+id+'"]');
+   await expect(row).toContainText("상담실 입구");
+   await expect(row).not.toContainText("다음 방문");
+   await page.getByLabel("일정 검색").fill("상담실 입구");
+   await expect(row).toBeVisible();
+   await row.click();
+   await expect(region.locator("p").last()).toHaveJSProperty("textContent",text);
+  }
+ }finally{await purgeE2eUser(uid);}
 });
 
 test("완료 방문의 일반 수정은 완료와 경로를 유지하고 명시적인 복원만 완료를 푼다",async({page})=>{
