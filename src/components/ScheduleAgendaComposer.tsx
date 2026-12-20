@@ -1,6 +1,7 @@
 "use client";
 import { useEffect,useRef,useState } from "react";
 import { useRouter } from "next/navigation";
+import { VisitListingBatch } from "@/components/VisitListingBatch";
 import { useScheduleRegistrationNavigation } from "@/hooks/useScheduleRegistrationNavigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -77,6 +78,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const [typing,setTyping]=useState("");
  const [directPicker,setDirectPicker]=useState(false);
  const [registrationIds,setRegistrationIds]=useState<string[]>([]);
+ const [batch,setBatch]=useState<{schedule:Schedule;ids:string[];userId:string}>();
+ const pendingVisit=useRef<{id:string;userId:string;ids:string[]}|null>(null);
  const registrationAllowed=VISIT_REGISTRATION_ENABLED&&ownsVisitDraft(peekCurrentUser()?.id??null,existing);
  const [visitProperties,setVisitProperties]=useState<Property[]>(()=>existing?.scheduleKind==="visit"?existing.properties.map(p=>({...p,visitManualTime:p.visitManualTime??Boolean(p.arriveTime)})):[]);
  const [directVisited,setDirectVisited]=useState(false);
@@ -203,6 +206,20 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    const saveGeneration=generation.current;busyRef.current=true;setBusy(true);setError("");
    try{
      const result=await loadSchedulesList();if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;if(!result.ok)throw Error("일정을 확인하지 못했습니다. 다시 시도해 주세요.");
+     const userId=peekCurrentUser()?.id;
+     const ids=d.kind==="visit"&&registrationAllowed?visitRegistrationIds(registrationIds,visitProperties):[];
+     if(ids.length&&!userId)throw Error("로그인이 필요합니다.");
+     // 이전 신규 저장의 응답이 끊겼으면 같은 일정의 성공부터 확인한다.
+     const pending=pendingVisit.current;
+     if(pending&&!existing){
+       if(pending.userId!==userId)throw Error("일정을 작성한 계정으로 다시 확인해 주세요.");
+       const prior=result.items.find(row=>row.id===pending.id);
+       if(prior){
+         if(!ownsVisitDraft(userId,prior))throw Error("일정 소유자를 확인해 주세요.");
+         voiceSession.leave();history.current.clear();
+         finish(()=>setBatch({schedule:prior,ids:pending.ids,userId:pending.userId}));return;
+       }
+     }
      const clashes=agendaConflicts(result.items,d,existing?.id);
      if(clashes.length&&!confirmed){setConflicts(clashes);if(chat){setStage("conflict");say(`${d.date} ${d.time}에 겹치는 일정이 있어요.\n1번 합치기, 2번 시간 변경 중 선택해 주세요.`,clashes);}return;}
      const now=new Date().toISOString();
@@ -218,10 +235,19 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      const sameProperties=!!existing&&chosen.length===existing.properties.length&&chosen.every((p,i)=>p.id===existing.properties[i].id);
      const picked=d.kind==="visit"?assignVisitSlotTimes(chosen,d.time):sameProperties&&existing?.visitTime===d.time?chosen:applyVisitTimeToArriveTimes(chosen,d.time);
      const routeSummary=d.kind==="visit"?buildRouteSummary(picked).filter(r=>visitCanNavigate(picked[r.fromIndex])&&visitCanNavigate(picked[r.toIndex])):sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked);
-     const s:Schedule={...existing,id:existing?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
+     const s:Schedule={...existing,id:existing?.id??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
      if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;
      writingGeneration.current=saveGeneration;
-     const saved=await upsertSchedule(s);if(generation.current!==saveGeneration)return;voiceSession.leave();history.current.clear();finish(()=>{if(onSaved)onSaved(saved.find(x=>x.id===s.id)??s);else router.replace("/schedules");});
+     if(ids.length&&userId&&!existing)pendingVisit.current={id:s.id,userId,ids};
+     const saved=await upsertSchedule(s, (ids.length||pending)&&userId?{userId,editing:!!existing}:undefined);
+     if(generation.current!==saveGeneration)return;
+     const item=saved.find(x=>x.id===s.id)??s;
+     voiceSession.leave();history.current.clear();
+     finish(()=>{
+       if(ids.length&&userId)setBatch({schedule:item,ids,userId});
+       else if(onSaved)onSaved(item);
+       else router.replace("/schedules");
+     });
    }catch(e){if(generation.current!==saveGeneration)return;const text=e instanceof Error?e.message:"일정 저장 실패";setError(text);if(chat)say(text);}
    finally{if(writingGeneration.current===saveGeneration)writingGeneration.current=null;if(generation.current===saveGeneration){busyRef.current=false;setBusy(false);}}
  };
@@ -346,6 +372,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  </section>:null;
  const renderConflicts=(rows:Schedule[])=>rows.map(s=><div key={s.id} className="flex items-center gap-1 text-[12px] leading-[15px]"><ScheduleDot schedule={s}/><span className="min-w-0 break-words">{s.visitTime} {agendaLabel(s,customers.find(c=>c.id===s.customerId))}{s.location?" · "+s.location:""}</span></div>);
  const choices=(chat=false)=><div className="rounded-xl border border-slate-100 bg-white px-1">{SCHEDULE_KINDS.map((k,i)=><button key={k} type="button" className="flex w-full min-h-[43px] items-center gap-2 rounded-lg px-2 text-left text-[14px] font-semibold active:bg-sky-50" onClick={()=>chat?void send(`${i+1}번`):beginKind(k)}><span className="w-5 shrink-0 text-[12px] font-normal text-slate-500">{i+1}.</span><ScheduleIcon kind={k}/><span className="flex-1">{SCHEDULE_LABEL[k]}</span>{!chat?<ScheduleIcon kind="chevron" className="h-4 w-4 text-slate-400"/>:null}</button>)}</div>;
+ if(batch)return <VisitListingBatch {...batch} onClose={()=>{if(onSaved)onSaved(batch.schedule);else router.replace("/schedules");}}/>;
  return <main className="space-y-2">
    <PageHeader title={mode==="direct"?(editingExisting?"일정 수정":SCHEDULE_LABEL[draft.kind]):mode==="chat"?"일정등록":"일정 만들기"} subtitle={mode==="direct"&&editingExisting?SCHEDULE_LABEL[draft.kind]:undefined} onBack={cancelConfirm?declineCancel:back}/>
    {mode==="method"?<div className="flex min-h-[calc(100dvh-180px)] items-center justify-center"><div className="grid w-full max-w-[340px] grid-cols-2 gap-3 px-2">{([{kind:"pen",label:"직접 입력",action:()=>setMode("kind")},{kind:"mic",label:"대화로 입력",action:beginChat}] as const).map(x=><button key={x.kind} type="button" className="flex aspect-square flex-col items-center justify-center gap-3 rounded-2xl border border-sky-100 bg-white text-[17px] font-semibold shadow-sm" onClick={x.action}><ScheduleIcon kind={x.kind} className="h-10 w-10 text-[#3182F6]"/>{x.label}</button>)}</div></div>:null}

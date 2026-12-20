@@ -60,7 +60,7 @@ export function VisitPropertyRegistration({ visit, userId }: { visit: Property; 
             </ul>
           </>
         ) : <p>일치하는 매물 후보가 없어요.</p>}
-      <p className="text-slate-500">지금은 일정만 작성해요. 기존 매물은 바뀌지 않아요.</p>
+      <p className="text-slate-500">일정을 저장한 뒤 정보를 확인하면 비공개로 등록해요. 기존 매물은 바뀌지 않아요.</p>
     </section>
   );
 }

@@ -68,6 +68,7 @@ interface PropertyRegistrationFlowProps {
   registerLabel?: string;
   /** 구조화 주소(건물명·동·지상/지하·호) 입력 사용 — 신규 매물 페이지에서 활성화 */
   structuredAddress?: boolean;
+  visitReview?: { noDeposit: boolean };
 }
 
 type PropertyFlowStep = RegistrationStepSpec & { typeQuestion?: PropertyTypeQuestion };
@@ -114,6 +115,7 @@ export function PropertyRegistrationFlow({
   saving = false,
   registerLabel = "매물등록하기",
   structuredAddress = false,
+  visitReview,
 }: PropertyRegistrationFlowProps) {
   const hasTeam = useHasTeam();
   /** 오류를 표시 중인 단계. "*"는 전체(인테이크 반영 직후), null은 표시 없음 */
@@ -124,9 +126,9 @@ export function PropertyRegistrationFlow({
   const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number; rowKey?: string } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [advance, setAdvance] = useState<{ stepId: string; nonce: number } | null>(null);
-  const [reviewRequest, setReviewRequest] = useState<{ nonce: number } | null>(null);
+  const [reviewRequest, setReviewRequest] = useState<{ nonce: number } | null>(visitReview ? { nonce: 1 } : null);
   /** 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태). 초기값 0·공란은 미입력 */
-  const [noDeposit, setNoDeposit] = useState(false);
+  const [noDeposit, setNoDeposit] = useState(visitReview?.noDeposit ?? false);
   /** 주거용 옵션 `있음/없음` 응답(저장하지 않는 초안 상태) — 슬라이드를 오가도 유지된다 */
   const [optionsAnswer, setOptionsAnswer] = useState<OptionsAnswer>("");
 
@@ -268,13 +270,12 @@ export function PropertyRegistrationFlow({
   );
   const defs = useMemo(() => rowsForSteps(allDefs, steps), [allDefs, steps]);
   const missing = useMemo(
-    () =>
-      propertyMissingFields(property, {
-        noDeposit,
-        optionsNone,
-        requireUnit: structuredAddress,
-      }),
-    [property, noDeposit, optionsNone, structuredAddress]
+    () => {
+      const fields = propertyMissingFields(property, { noDeposit, optionsNone, requireUnit: structuredAddress });
+      if (visitReview && property.hasPartnerAgency && !property.partnerAgency?.name?.trim()) fields.unshift("partnerName");
+      return fields;
+    },
+    [property, noDeposit, optionsNone, structuredAddress, visitReview]
   );
 
   // 옵션을 묻지 않는 유형(상가·사무실·토지·건물)으로 바뀌면 과거 있음/없음 확정을 버려

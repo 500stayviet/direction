@@ -19,6 +19,8 @@ import {conditionDetailText,customerListConditions} from "@/lib/listCardPresenta
 import {formatPhone,getCustomerMoveInListLabel} from "@/lib/format";
 import {isForeignTeamItem,confirmForeignTeamEdit} from "@/lib/teamActionGuard";
 import {peekCurrentUser} from "@/lib/auth";
+import {VisitListingBatch} from "@/components/VisitListingBatch";
+import {isDirectVisitProperty,ownsVisitDraft} from "@/lib/visitPropertyRegistration";
 import {deleteSchedule,setScheduleWorkspaceShared,upsertSchedule} from "@/lib/storage";
 import type {Schedule} from "@/lib/types";
 
@@ -66,11 +68,15 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
  const {launch,pendingAddress,modalOpen,closeModal}=useNaviLaunch();
  const [item,setItem]=useState(schedule),[editing,setEditing]=useState(restore),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [calling,setCalling]=useState<string|null>(null);
+ const [registerIds,setRegisterIds]=useState<string[]>();
+ const userId=peekCurrentUser()?.id;
+ const canRegister=userId&&ownsVisitDraft(userId,item)&&item.properties?.some(isDirectVisitProperty);
  const [open,setOpen]=useState<ReadonlySet<string>>(new Set());
  const toggle=(key:string)=>setOpen(prev=>{const next=new Set(prev);if(next.has(key))next.delete(key);else next.add(key);return next;});
  const customer=customers.find(c=>c.id===item.customerId);
  const foreign=isForeignTeamItem(item.createdBy,peekCurrentUser()?.id);
  const run=async(action:()=>Promise<void>)=>{if(busy)return;setBusy(true);setError("");try{await action();}catch(e){setError(e instanceof Error?e.message:"처리하지 못했습니다.");}finally{setBusy(false);}};
+ if(canRegister&&registerIds)return <VisitListingBatch schedule={item} userId={userId} ids={registerIds} onClose={()=>setRegisterIds(undefined)}/>;
  if(editing)return <ScheduleAgendaComposer existing={item} restore={restore||!!item.visitCompleted} onCancel={()=>{setOpen(new Set());setEditing(false);}} onSaved={s=>{setItem(s);setOpen(new Set());setEditing(false);}}/>;
  const kind=scheduleKindOf(item),isVisit=kind==="visit",chip=SCHEDULE_CHIP[kind],props=item.properties??[];
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
@@ -150,6 +156,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
    </li>;
   })}</ol>:null}
   {props.length?<Link className="flex min-h-11 items-center justify-center rounded-lg bg-sky-50 p-2 text-center font-bold text-[#0E7490]" href={`/navi/${item.id}`}>현장 네비 시작</Link>:null}
+  {canRegister?<Button fullWidth variant="secondary" onClick={()=>setRegisterIds(props.filter(isDirectVisitProperty).map(p=>p.id))}>내 매물 등록 확인</Button>:null}
   {callingProperty?<VisitPhoneModal property={callingProperty} onClose={()=>setCalling(null)}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}
