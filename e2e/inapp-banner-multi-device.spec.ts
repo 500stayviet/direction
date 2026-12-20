@@ -239,8 +239,10 @@ for (const tab of ["customers", "properties", "navi"] as const) {
       await b.ctx.setOffline(false);
       await expect.poll(() => entries(2), { timeout: 20_000 }).toEqual([1, 1]);
       const post = async (generation: number) => {
+        // 구 세대와 탈퇴 후 검사는 독립된 요청이다. 배너 자동 닫기와 재접속 사이에
+        // 만료될 수 있는 유휴 연결을 재사용하지 않는다.
         const response = await pair.memberPage.request.post("/api/alerts/acknowledgements", {
-          headers: { Authorization: "Bearer " + auth.access_token },
+          headers: { Authorization: "Bearer " + auth.access_token, Connection: "close" },
           data: { acks: [{ kind: "share", key: event(generation) }] },
         });
         expect(response.status()).toBe(200);
