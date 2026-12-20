@@ -571,7 +571,7 @@ function ScheduleDetailInner() {
   };
 
   return (
-    <main data-app-editing={editing ? "true" : undefined}>
+    <main data-schedule-entry={editing || undefined} data-app-editing={editing ? "true" : undefined}>
       <PageHeader
         title={editing ? "일정 수정" : "방문 일정"}
         titlePlacement="below"
@@ -913,7 +913,7 @@ function ScheduleDetailInner() {
             </Button>
             <VisitMemo value={notes ?? visitNotes(schedule.location, schedule.notes)} onChange={setNotes} />
           </form>
-          <StickyActionBar>
+          <StickyActionBar followKeyboard>
             <Button
               type="submit"
               form="schedule-edit-form"

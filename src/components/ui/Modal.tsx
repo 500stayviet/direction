@@ -86,8 +86,9 @@ export function Modal({
   scheduleBackDismiss=false,
   aboveTabBar=false,
 }: ModalProps) {
-  const keyboardInset = useKeyboardInset(aboveTabBar && open);
-  const modalPad = aboveTabBar
+  const followSheet = scheduleBackDismiss && dismissOnDrag && position === "bottom";
+  const keyboardInset = useKeyboardInset((aboveTabBar || followSheet) && open);
+  const modalPad = aboveTabBar || (followSheet && keyboardInset > 0)
     ? keyboardInset > 0
       ? `${keyboardInset}px`
       : "calc(60px + env(safe-area-inset-bottom))"
@@ -183,6 +184,7 @@ export function Modal({
           centered
             ? undefined
             : {
+                ...(followSheet && keyboardInset > 0 ? {maxHeight: "min(90vh, 720px, 100%)"} : {}),
                 ...(dragEnabled?{transform:`translateY(${dragY}px)`,transition:dragging?"none":"transform 150ms ease-out"}:{}),
                 paddingBottom: footer
                   ? aboveTabBar

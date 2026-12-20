@@ -39,6 +39,7 @@ export function StickyActionBar({
 
   return (
     <div
+      data-keyboard-bar={followKeyboard || undefined}
       className="pointer-events-none fixed inset-x-0 z-[45] flex justify-center"
       style={{
         bottom: followKeyboard && keyboardInset > 0

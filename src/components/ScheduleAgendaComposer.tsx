@@ -1,5 +1,6 @@
 "use client";
 import { useEffect,useRef,useState,useSyncExternalStore } from "react";
+import { useAgendaReturn } from "@/hooks/useAgendaReturn";
 import { useRouter } from "next/navigation";
 import { VisitMemo } from "./VisitMemo";
 import { agendaPlace, visitNotes } from "@/lib/visitPlace";
@@ -57,6 +58,14 @@ function AgendaMicMeter({enabled}:{enabled:boolean}){
 
 export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,fromHome=false,fixedDate:fixedDateProp=""}: {existing?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void;fromHome?:boolean;/** 날짜별 추가: 오늘 이후 유효한 날짜만 전달. 신규 등록에서만 적용. */fixedDate?:string}) {
  const router=useRouter();
+ const agendaReturn=useAgendaReturn();
+ function returnToSavedDate(item:Schedule){
+   const userId=peekCurrentUser()?.id;
+   if(agendaReturn&&userId&&item.visitDate){
+     agendaReturn.current={userId,key:"upcoming:"+item.visitDate,top:0,pageY:0,historyOpen:false,query:""};
+   }
+   router.replace("/schedules");
+ }
  const fixedDate=!existing&&validDate(fixedDateProp)?fixedDateProp:"";
  const initialMessage=fixedDate?`${formatAgendaPickerDate(fixedDate)} 일정을 등록할게요. ${baseInitialMessage}`:baseInitialMessage;
  const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
@@ -296,7 +305,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      finish(()=>{
        if(ids.length&&userId)setBatch({schedule:item,ids,userId});
        else if(onSaved)onSaved(item);
-       else router.replace("/schedules");
+       else returnToSavedDate(item);
      });
    }catch(e){if(generation.current!==saveGeneration)return;const text=e instanceof Error?e.message:"일정 저장 실패";setError(text);if(chat)say(text);}
    finally{if(writingGeneration.current===saveGeneration)writingGeneration.current=null;if(generation.current===saveGeneration){busyRef.current=false;setBusy(false);}}
@@ -439,8 +448,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  </section>:null;
  const renderConflicts=(rows:Schedule[])=>rows.map(s=><div key={s.id} className="flex items-center gap-1 text-[12px] leading-[15px]"><ScheduleDot schedule={s}/><span className="min-w-0 break-words">{s.visitTime} {agendaLabel(s,customers.find(c=>c.id===s.customerId))}{agendaPlace(s)?" · "+agendaPlace(s):""}</span></div>);
  const choices=(chat=false)=><div className="rounded-xl border border-slate-100 bg-white px-1">{SCHEDULE_KINDS.map((k,i)=><button key={k} type="button" className="flex w-full min-h-[43px] items-center gap-2 rounded-lg px-2 text-left text-[14px] font-semibold active:bg-sky-50" onClick={()=>chat?void send(`${i+1}번`):beginKind(k)}><span className="w-5 shrink-0 text-[12px] font-normal text-slate-500">{i+1}.</span><ScheduleIcon kind={k}/><span className="flex-1">{SCHEDULE_LABEL[k]}</span>{!chat?<ScheduleIcon kind="chevron" className="h-4 w-4 text-slate-400"/>:null}</button>)}</div>;
- if(batch)return <VisitListingBatch {...batch} onClose={()=>{if(onSaved)onSaved(batch.schedule);else router.replace("/schedules");}}/>;
- return <main className="space-y-2">
+ if(batch)return <VisitListingBatch {...batch} onClose={()=>{if(onSaved)onSaved(batch.schedule);else returnToSavedDate(batch.schedule);}}/>;
+ return <main data-schedule-entry={mode==="direct" || undefined} className="space-y-2">
    <PageHeader title={mode==="direct"?(editingExisting?"일정 수정":SCHEDULE_LABEL[draft.kind]):mode==="chat"?"일정등록":"일정 만들기"} subtitle={mode==="direct"&&editingExisting?SCHEDULE_LABEL[draft.kind]:undefined} onBack={cancelConfirm?declineCancel:back}/>
    {mode==="method"?<div className="flex min-h-[calc(100dvh-180px)] items-center justify-center"><div className="grid w-full max-w-[340px] grid-cols-2 gap-3 px-2">{([{kind:"pen",label:"직접 입력",action:()=>setMode("kind")},{kind:"mic",label:"대화로 입력",action:beginChat}] as const).map(x=><button key={x.kind} type="button" className="flex aspect-square flex-col items-center justify-center gap-3 rounded-2xl border border-sky-100 bg-white text-[17px] font-semibold shadow-sm" onClick={x.action}><ScheduleIcon kind={x.kind} className="h-10 w-10 text-[#3182F6]"/>{x.label}</button>)}</div></div>:null}
    {mode==="kind"?choices():null}

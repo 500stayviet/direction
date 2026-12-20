@@ -44,6 +44,7 @@ export function useScheduleHistory({
   const [failed, setFailed] = useState(false);
   const [searchRecords, setSearchRecords] = useState<Schedule[]>([]);
   const [searching, setSearching] = useState(false);
+  const [finishedQuery, setFinishedQuery] = useState("");
   const [searchFailed, setSearchFailed] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const [searchTick, setSearchTick] = useState(0);
@@ -187,6 +188,7 @@ export function useScheduleHistory({
   useEffect(() => {
     if (!trimmed || !userId) {
       setSearchRecords([]);
+      setFinishedQuery("");
       setSearching(false);
       setSearchFailed(false);
       return;
@@ -210,7 +212,10 @@ export function useScheduleHistory({
           if (!page.hasMore) break;
           before = page.nextBefore;
         }
-        if (!cancelled) setSearching(false);
+        if (!cancelled) {
+          setFinishedQuery(trimmed);
+          setSearching(false);
+        }
       })();
     }, SEARCH_DEBOUNCE_MS);
     return () => {
@@ -221,5 +226,5 @@ export function useScheduleHistory({
 
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);
   const retrySearch = useCallback(() => setSearchTick((n) => n + 1), []);
-  return { records, hasMore, loading, failed, loadOlder, canLoadOlder, retry, retrySearch, searchRecords, searching, searchFailed };
+  return { records, hasMore, loading, failed, loadOlder, canLoadOlder, retry, retrySearch, searchRecords, searching, searchFailed, searchReady: finishedQuery === trimmed };
 }

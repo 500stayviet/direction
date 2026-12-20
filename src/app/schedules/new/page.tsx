@@ -345,7 +345,7 @@ function ScheduleCreateInner() {
   };
 
   return (
-    <main className="relative">
+    <main data-schedule-entry className="relative">
       <PageHeader
         title="방문 일정 만들기"
         onBack={pickOpen ? () => setPickOpen(false) : goBack}
@@ -548,7 +548,7 @@ function ScheduleCreateInner() {
         <VisitMemo value={notes} onChange={setNotes} />
       </form>
 
-      <StickyActionBar aboveTab>
+      <StickyActionBar aboveTab followKeyboard>
         <Button type="submit" form="schedule-create-form" fullWidth size="lg">
           방문일정 생성하기
         </Button>
