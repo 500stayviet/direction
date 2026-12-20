@@ -1,5 +1,8 @@
 "use client";
-import {useState} from "react";
+import {useEffect,useState,useSyncExternalStore} from "react";
+import {findScheduleInCache,subscribeEntityCache} from "@/lib/entityCache";
+import {useAuthUserId} from "@/hooks/useAuthUserId";
+import {AppLoading} from "@/components/AppLoading";
 import type {ReactNode} from "react";
 import Link from "next/link";
 import {useNaviLaunch} from "@/hooks/useNaviLaunch";
@@ -12,6 +15,7 @@ import {PhoneHandsetIcon,PhoneLink} from "@/components/PhoneLink";
 import {PageHeader} from "@/components/ui/PageHeader";
 import {Button} from "@/components/ui/Button";
 import {Modal} from "@/components/ui/Modal";
+import {blockScheduleShare} from "@/lib/scheduleNetworkPolicy";
 import {TeamShareChip} from "@/components/SiteShareUi";
 import {useCustomersList} from "@/hooks/useEntityList";
 import {agendaCustomerTitle,agendaCustomerLines,agendaCustomerContact,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDateTime,SCHEDULE_CHIP,SCHEDULE_LABEL,SCHEDULE_SHORT_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
@@ -21,7 +25,7 @@ import {isForeignTeamItem,confirmForeignTeamEdit} from "@/lib/teamActionGuard";
 import {peekCurrentUser} from "@/lib/auth";
 import {VisitListingBatch} from "@/components/VisitListingBatch";
 import {isDirectVisitProperty,ownsVisitDraft} from "@/lib/visitPropertyRegistration";
-import {deleteSchedule,setScheduleWorkspaceShared,upsertSchedule} from "@/lib/storage";
+import {deleteSchedule,loadScheduleDetail,setScheduleWorkspaceShared,upsertSchedule} from "@/lib/storage";
 import type {Schedule} from "@/lib/types";
 
 const PHONE_BTN="!inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#8CC7D4] bg-white !p-0 text-[#0E7490] active:bg-cyan-50";
@@ -63,10 +67,47 @@ function VisitPhoneModal({property,onClose}:{property:Schedule["properties"][num
  </Modal>;
 }
 
+// Realtime, app resume and writes all publish to this same cache. Never fall back
+// to the original render prop after a team record has been withdrawn.
 export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule;restore?:boolean}){
+ const id=schedule.id;
+ const viewer=useAuthUserId();
+ const item=useSyncExternalStore(subscribeEntityCache,()=>findScheduleInCache(id),()=>undefined);
+ const [attempt,setAttempt]=useState(0);
+ const [failure,setFailure]=useState<{attempt:number;gone:boolean}>();
+ const missing=!item;
+ useEffect(()=>{
+  if(!viewer)return;
+  const controller=new AbortController();
+  const check=async()=>{
+   try{
+    const current=await loadScheduleDetail(id,controller.signal);
+    if(!current&&!controller.signal.aborted)setFailure({attempt,gone:true});
+   }catch{
+    if(!controller.signal.aborted)setFailure({attempt,gone:false});
+   }
+  };
+  // A shortened list may omit a past appointment. Verify absence before declaring it gone.
+  if(missing)void check();
+  return ()=>controller.abort();
+ },[id,viewer,missing,attempt]);
+ if(!viewer)return <AppLoading/>;
+ if(!item){
+  if(failure?.attempt!==attempt)return <AppLoading/>;
+  return <main className="space-y-3 p-4">
+   <p role="alert">{failure.gone?"공유가 해제되었거나 삭제된 일정입니다.":"일정을 확인하지 못했어요."}</p>
+   {failure.gone?<Link href="/schedules">일정 목록으로</Link>:<Button onClick={()=>setAttempt(n=>n+1)}>다시 시도</Button>}
+  </main>;
+ }
+ return <ScheduleAgendaView item={item} restore={restore}/>;
+}
+
+function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const router=useRouter(),{items:customers}=useCustomersList();
  const {launch,pendingAddress,modalOpen,closeModal}=useNaviLaunch();
- const [item,setItem]=useState(schedule),[editing,setEditing]=useState(restore),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ // Keep the original version only for an active edit, so a remote change cannot replace user input.
+ const [editing,setEditing]=useState<Schedule|null>(restore?item:null);
+ const [deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [calling,setCalling]=useState<string|null>(null);
  const [registerIds,setRegisterIds]=useState<string[]>();
  const userId=peekCurrentUser()?.id;
@@ -77,7 +118,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
  const foreign=isForeignTeamItem(item.createdBy,peekCurrentUser()?.id);
  const run=async(action:()=>Promise<void>)=>{if(busy)return;setBusy(true);setError("");try{await action();}catch(e){setError(e instanceof Error?e.message:"처리하지 못했습니다.");}finally{setBusy(false);}};
  if(canRegister&&registerIds)return <VisitListingBatch schedule={item} userId={userId} ids={registerIds} onClose={()=>setRegisterIds(undefined)}/>;
- if(editing)return <ScheduleAgendaComposer existing={item} restore={restore||!!item.visitCompleted} onCancel={()=>{setOpen(new Set());setEditing(false);}} onSaved={s=>{setItem(s);setOpen(new Set());setEditing(false);}}/>;
+ if(editing)return <ScheduleAgendaComposer existing={editing} restore={restore||!!editing.visitCompleted} onCancel={()=>{setOpen(new Set());setEditing(null);}} onSaved={()=>{setOpen(new Set());setEditing(null);}}/>;
  const kind=scheduleKindOf(item),isVisit=kind==="visit",chip=SCHEDULE_CHIP[kind],props=item.properties??[];
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
  const {phone:contactPhone,name}=agendaCustomerContact(item,customer);
@@ -100,7 +141,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
  const hasWishInfo=Boolean(conditionRows.length||wishOptions.length||(wishMove&&wishMove!=="-"));
  const naviOf=(p:typeof props[number])=><button type="button" disabled={!visitCanNavigate(p)} className={NAVI_BTN} onClick={()=>launch(visitMapAddress(p))}>네비<span className="sr-only"> {visitAddressLabel(p)}</span></button>;
  return <main className="space-y-2">
-  <PageHeader title="일정 상세" titlePlacement="below" backHref="/schedules" right={<button onClick={()=>setEditing(true)} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
+  <PageHeader title="일정 상세" titlePlacement="below" backHref="/schedules" right={<button onClick={()=>setEditing(item)} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
   <section className="rounded-xl border border-slate-200 bg-white p-3" data-schedule-summary>
    <div className="flex items-start gap-2">
     <div className="min-w-0 flex-1 space-y-1">
@@ -109,7 +150,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
      <p className="text-[14px] font-semibold text-[#243B56]">{when}{isVisit?` · ${props.length?`${props.length}곳`:"매물 미등록"}`:""}{item.visitCompleted?" · 완료된 일정":""}</p>
      {isVisit&&partners.length?<p className={`${TEXT} text-[13px] text-[#077361]`}>공동중개{partnerNames.length?` ${partnerNames.join(", ")}`:""} {partners.length}곳</p>:null}
     </div>
-    <div className="flex shrink-0 flex-col items-end gap-1">{item.workspaceId?<TeamShareChip shared={!!item.workspaceShared} locked={foreign} done={!!item.visitCompleted} disabled={busy} tone="quiet" onToggle={()=>void run(async()=>{const updated=await setScheduleWorkspaceShared(item.id,!item.workspaceShared);if(updated)setItem(updated);})}/>:null}{isVisit?<CallButton phone={contactPhone} who={name||"고객"}/>:null}</div>
+    <div className="flex shrink-0 flex-col items-end gap-1">{item.workspaceId&&!blockScheduleShare(item)?<TeamShareChip shared={!!item.workspaceShared} locked={foreign} done={!!item.visitCompleted} disabled={busy} tone="quiet" onToggle={()=>void run(async()=>{await setScheduleWorkspaceShared(item.id,!item.workspaceShared);})}/>:null}{isVisit?<CallButton phone={contactPhone} who={name||"고객"}/>:null}</div>
    </div>
    {isVisit&&customer&&hasWishInfo?<Fold label="고객 조건" open={open.has("wish")} onToggle={()=>toggle("wish")}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
     {wishMove&&wishMove!=="-"?<InfoRow label="입주">{wishMove}</InfoRow>:null}
@@ -160,7 +201,7 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
   {callingProperty?<VisitPhoneModal property={callingProperty} onClose={()=>setCalling(null)}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}
-  <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing(true);return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next);setItem(next);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>
+  <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing(item);return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next,undefined,item);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>
   <Modal open={deleting} dense title={foreign?"내 목록에서 숨길까요?":"일정을 영구 삭제할까요?"} onClose={()=>{if(!busy)setDeleting(false);}}><div className="grid grid-cols-2 gap-2"><Button variant="secondary" onClick={()=>setDeleting(false)}>취소</Button><Button disabled={busy} onClick={()=>void run(async()=>{await deleteSchedule(item.id);router.replace("/schedules");})}>{foreign?"숨기기":"영구 삭제"}</Button></div></Modal>
  </main>;
 }

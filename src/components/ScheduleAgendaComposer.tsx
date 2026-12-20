@@ -19,6 +19,8 @@ import { useCustomersList,usePropertiesList } from "@/hooks/useEntityList";
 import { useHiddenFiltered } from "@/hooks/useMatchPool";
 import { getAccessToken,getAuthEpoch,peekCurrentUser,subscribeAuthChange } from "@/lib/auth";
 import { SCHEDULE_NETWORK_PICKER_ENABLED } from "@/lib/scheduleNetworkGate";
+import { networkAppointmentId, RESELECT_NETWORK } from "@/lib/scheduleNetworkSave";
+import { privateNetworkSchedule, NETWORK_UNSHARE_FIRST } from "@/lib/scheduleNetworkPolicy";
 import { networkScheduleKind } from "@/lib/scheduleNetworkProperties";
 import { loadSchedulesList,upsertSchedule,loadPropertyDetail } from "@/lib/storage";
 import { createId } from "@/lib/id";
@@ -58,7 +60,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
  const customers=useHiddenFiltered(rawCustomers,"customers",peekCurrentUser()?.id);
  const properties=useHiddenFiltered(rawProperties,"properties",peekCurrentUser()?.id);
- const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.location??"",notes:existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
+ const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.location??(privateNetworkSchedule(existing)?existing.properties[0]?.address??"":""),notes:existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
  const [messages,setMessages]=useState<Message[]>([{role:"assistant",text:initialMessage}]);
  const [stage,setStage]=useState<AgendaChatStage>("kind");
  const [textMode,setTextMode]=useState(false);const textModeRef=useRef(false);
@@ -79,8 +81,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const hiddenReset=useRef(false);
  const [typing,setTyping]=useState("");
  const [directPicker,setDirectPicker]=useState(false);
- // 19·20은 단일 선택 미리보기까지만 허용한다. 저장용 draft와 분리한다.
- const [networkPreview,setNetworkPreview]=useState<{property:Property;epoch:number}>();
+ // 공개 ID는 내부 목록 ID로 사용하지 않는다. 신규 선택만 저장 시 재검증한다.
+ const [networkPreview,setNetworkPreview]=useState<{property:Property;epoch:number;customerId:string}>();
+ const [needsSelection,setNeedsSelection]=useState(false);
  const authEpoch=useSyncExternalStore(subscribeAuthChange,getAuthEpoch,()=>0);
  const [registrationIds,setRegistrationIds]=useState<string[]>([]);
  const [batch,setBatch]=useState<{schedule:Schedule;ids:string[];userId:string}>();
@@ -129,7 +132,15 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  },[messages,mode]);
  useEffect(()=>{bottom.current?.scrollIntoView({block:"nearest"});},[messages,typing,busy,textMode,keyboardInset]);
  const patch=(v:Partial<AgendaDraft>)=>{
-  if("customerId" in v||"propertyIds" in v||"kind" in v)setNetworkPreview(undefined);
+  if(networkPreview && "customerId" in v && v.customerId!==draft.customerId){
+   setNetworkPreview(undefined);setNeedsSelection(true);setError(RESELECT_NETWORK);
+   v={...v,location:"",propertyIds:[],jointBrokerage:false,jointBrokerageName:"",jointBrokeragePhone:""};
+  }else if("propertyIds" in v||"kind" in v){
+   setNetworkPreview(undefined);setNeedsSelection(false);
+   if(!v.propertyIds?.length&&networkScheduleKind(draft.kind)&&(networkPreview||privateNetworkSchedule(existing))){
+    v={...v,jointBrokerage:false,jointBrokerageName:"",jointBrokeragePhone:""};
+   }
+  }
   setDraft(d=>({...d,...v}));
  };
  function abortAi(){
@@ -138,7 +149,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  }
  function resetChatState(resetBudget:boolean){
   generation.current++;abortAi();history.current.clear();conversation.current=emptyAgendaConversation();cancelGate.current=null;setCancelConfirm(false);
-  busyRef.current=false;setBusy(false);setVisitProperties([]);setRegistrationIds([]);setNetworkPreview(undefined);setDraft(emptyAgenda("visit",fixedDate));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");setTyping("");setError("");setAdvanced(false);setVisitForm(null);setDirectPicker(false);setDirectVisited(false);textModeRef.current=false;setTextMode(false);
+  busyRef.current=false;setBusy(false);setVisitProperties([]);setRegistrationIds([]);setNetworkPreview(undefined);setNeedsSelection(false);setDraft(emptyAgenda("visit",fixedDate));setMessages([{role:"assistant",text:initialMessage}]);setStage("kind");setMergeConfirmed(false);setConflicts(null);setInput("");setTyping("");setError("");setAdvanced(false);setVisitForm(null);setDirectPicker(false);setDirectVisited(false);textModeRef.current=false;setTextMode(false);
   if(resetBudget)aiCalls.current=0;
  }
  function handleVoiceVisibility(visible:boolean,wasActive:boolean){
@@ -200,14 +211,18 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   const text=prompt?.text??initialMessage;
   if(!textModeRef.current)voiceSession.speak(snapshot.stage==="kind"?agendaVoiceMenu(text):prompt?.clashes?.length?text+" "+prompt.clashes.map(s=>[s.visitTime,agendaLabel(s,customers.find(c=>c.id===s.customerId)),s.location].filter(Boolean).join(" ")).join(". "):readPrompt(text));
  }
- const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setNetworkPreview(undefined);setDraft(emptyAgenda(kind,fixedDate));setVisitProperties([]);setRegistrationIds([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(fixedDate?fixedDateConversationQuestion(emptyAgenda(kind,fixedDate),emptyAgendaConversation(),fixedDate):agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
+ const beginKind=(kind:ScheduleKind, chat=false)=>{if(chat||!directVisited||draft.kind!==kind){setNetworkPreview(undefined);setNeedsSelection(false);setDraft(emptyAgenda(kind,fixedDate));setVisitProperties([]);setRegistrationIds([]);}setStage("details");setMergeConfirmed(false);setConflicts(null);if(chat)say(fixedDate?fixedDateConversationQuestion(emptyAgenda(kind,fixedDate),emptyAgendaConversation(),fixedDate):agendaQuestion(emptyAgenda(kind)));else {setDirectVisited(true);setError("");setAdvanced(false);setMode("direct");}};
  const stopAndDirect=(revealNotes=false)=>{voiceSession.leave();abortAi();history.current.clear();hiddenReset.current=false;const pending=conversation.current;conversation.current=emptyAgendaConversation();if(pending.pending.length)setDraft(d=>agendaPendingNotes(d,pending));setAdvanced(revealNotes||pending.pending.length>0);setDirectVisited(true);setMode("direct");setConflicts(null);};
  const summarize=(d:AgendaDraft)=>{
   const past=d.date<scheduleDate()||(d.date===scheduleDate()&&d.time<new Date(Date.now()+9*3600000).toISOString().slice(11,16));
   return ["사용자님께서 입력한 "+SCHEDULE_LABEL[d.kind]+"입니다.",d.date+" "+d.time,d.title&&"제목: "+d.title,agendaHasCustomer(d.kind)&&"고객: "+agendaCustomerTitle(customers.find(c=>c.id===d.customerId)?.name||d.guestName,d.customerId?customers.find(c=>c.id===d.customerId)?.phone:d.contactPhone),d.location&&"장소: "+d.location,d.notes&&"메모: "+d.notes,agendaHasJointBrokerage(d.kind)?d.jointBrokerage?agendaJointBrokerageLabel(d):"공동중개 아님":"",past?"이미 지난 일정입니다. 날짜와 시간을 다시 확인해 주세요.":"","등록하시겠습니까?"].filter(Boolean).join("\n");
  };
  const performSave=async(d:AgendaDraft,confirmed=false,chat=false)=>{
-   if(busyRef.current||networkPreview)return;
+   if(busyRef.current)return;
+   if(needsSelection || (networkPreview && (networkPreview.epoch!==getAuthEpoch() ||
+      networkPreview.customerId!==d.customerId || !networkScheduleKind(d.kind)))){
+     setError(RESELECT_NETWORK);return;
+   }
    if(chat&&fixedDate&&d.date!==fixedDate)d={...d,date:fixedDate};
    const issue=agendaIssue(d,!existing||restore);if(issue){if(chat)say(issue);else setError(issue);return;}
    if(existing&&isForeignTeamItem(existing.createdBy,peekCurrentUser()?.id)&&!confirmForeignTeamEdit("일정"))return;
@@ -215,6 +230,10 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    try{
      const result=await loadSchedulesList();if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;if(!result.ok)throw Error("일정을 확인하지 못했습니다. 다시 시도해 주세요.");
      const userId=peekCurrentUser()?.id;
+     const selection=networkPreview?.property;
+     if(selection && (!userId || existing?.workspaceShared))throw Error(RESELECT_NETWORK);
+     const appointmentId=selection?.visitExternalId && userId && !existing
+       ?await networkAppointmentId(userId,d.kind,d.customerId,selection.visitExternalId,d.date,d.time):undefined;
      const ids=d.kind==="visit"&&registrationAllowed?visitRegistrationIds(registrationIds,visitProperties):[];
      if(ids.length&&!userId)throw Error("로그인이 필요합니다.");
      // 이전 신규 저장의 응답이 끊겼으면 같은 일정의 성공부터 확인한다.
@@ -238,16 +257,27 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        const fresh=await loadPropertyDetail(p.listedFromId,userId);
        if(!fresh||fresh.contractCompleted)throw Error("선택한 매물을 확인할 수 없습니다. 다시 선택해 주세요.");
        return {...applyListedToProperty(p.id,fresh,p.arriveTime),visitManualTime:p.visitManualTime};
-     })):d.propertyIds.flatMap(id=>{const old=existing?.properties.find(p=>p.id===id);if(old)return [old];const found=properties.find(p=>p.id===id);return found?[listedToScheduleProperty(found)]:[];});
+     })):d.propertyIds.flatMap(id=>{const old=existing?.properties.find(p=>p.id===id);if(old)return [old];if(selection?.id===id)return [selection];const found=properties.find(p=>p.id===id);return found?[listedToScheduleProperty(found)]:[];});
      if(chosen.length!==d.propertyIds.length)throw Error("선택한 매물을 확인할 수 없습니다. 다시 선택해 주세요.");
+     if(selection&&chosen[0]!==selection)throw Error(RESELECT_NETWORK);
+     const external=networkScheduleKind(d.kind)&&chosen.some(p=>p.visitExternalId);
+     const contactOnly=existing?.networkBrokerageSource&&!existing.properties.some(p=>p.visitExternalId)&&
+       !!d.jointBrokerage&&!d.propertyIds.length;
+     if(external&&chosen.length===1&&chosen[0].address!==d.location.trim()&&(selection||d.location!==existing?.location)){
+       chosen[0]={...chosen[0],address:d.location.trim()};
+     }
      const sameProperties=!!existing&&chosen.length===existing.properties.length&&chosen.every((p,i)=>p.id===existing.properties[i].id);
      const picked=d.kind==="visit"?assignVisitSlotTimes(chosen,d.time):sameProperties&&existing?.visitTime===d.time?chosen:applyVisitTimeToArriveTimes(chosen,d.time);
      const routeSummary=d.kind==="visit"?buildRouteSummary(picked).filter(r=>visitCanNavigate(picked[r.fromIndex])&&visitCanNavigate(picked[r.toIndex])):sameProperties&&existing?.visitTime===d.time?existing.routeSummary:buildRouteSummary(picked);
-     const s:Schedule={...existing,id:existing?.id??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
+     const s:Schedule={...existing,networkBrokerageSource:external||contactOnly||undefined,id:existing?.id??appointmentId??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,location:d.location.trim()||undefined,notes:d.notes||undefined,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
      if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;
      writingGeneration.current=saveGeneration;
      if(ids.length&&userId&&!existing)pendingVisit.current={id:s.id,userId,ids};
-     const saved=await upsertSchedule(s, (ids.length||pending)&&userId?{userId,editing:!!existing}:undefined);
+     const protectCopy=external||privateNetworkSchedule(existing);
+     if(protectCopy&&!userId)throw Error("로그인이 필요합니다.");
+     const saved=await upsertSchedule(s, protectCopy&&userId
+       ?{userId,editing:!!existing,expectedUpdatedAt:existing?.updatedAt,networkEpoch:networkPreview?.epoch}
+       :(ids.length||pending)&&userId?{userId,editing:!!existing}:undefined,existing);
      if(generation.current!==saveGeneration)return;
      const item=saved.find(x=>x.id===s.id)??s;
      voiceSession.leave();history.current.clear();
@@ -349,6 +379,22 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const addressLabelText=draft.kind==="outing"?"임장 주소":draft.kind==="moveIn"?"입주 주소":"매물 주소";
  const picked=networkPreview?.epoch===authEpoch?networkPreview.property:selectedProperties[0];
  const pickedSub=picked?visitCardSummary(picked):"";
+ const selectNetworkProperty=(property:Property)=>{
+  if(existing?.workspaceShared||!draft.customerId||!networkScheduleKind(draft.kind))return;
+  const previous=picked?.visitExternalId===property.visitExternalId?picked:undefined;
+  const auto=agendaBrokeragePatch(draft.kind,property);
+  if(previous){
+   const old=agendaBrokeragePatch(draft.kind,previous);
+   if(!draft.jointBrokerage)Object.assign(auto,{jointBrokerage:false,jointBrokerageName:"",jointBrokeragePhone:""});
+   else{
+    if(draft.jointBrokerageName!==old.jointBrokerageName)auto.jointBrokerageName=draft.jointBrokerageName;
+    if(draft.jointBrokeragePhone!==old.jointBrokeragePhone)auto.jointBrokeragePhone=draft.jointBrokeragePhone;
+   }
+  }
+  setDraft(d=>({...d,...auto,location:previous?d.location:"",propertyIds:[property.id]}));
+  setNetworkPreview({property,epoch:authEpoch,customerId:draft.customerId});
+  setNeedsSelection(false);setError("");setDirectPicker(false);
+ };
  const selectProperty=(p:Property)=>{
   const joint=agendaBrokeragePatch(draft.kind,p);
   // 직접 작성한 중개 정보는 내매물을 고른 것만으로 지우지 않는다.
@@ -387,12 +433,16 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    {mode==="kind"?choices():null}
    {mode==="direct"?<form className="space-y-2 pb-24" onSubmit={e=>{e.preventDefault();if(timeLocked)return;void performSave(draft);}}>
      <ScheduleDateTimePicker card label={draft.kind==="visit"?"방문일시":draft.kind==="moveIn"?"입주일시":"일정일시"} date={draft.date} time={draft.time} fixedDate={fixedDate} onChange={patch}/>
-     <fieldset disabled={timeLocked} data-time-locked={timeLocked?"true":undefined} className="m-0 min-w-0 space-y-2 border-0 p-0">
+     <fieldset disabled={timeLocked||(busy&&!!networkPreview)} data-time-locked={timeLocked?"true":undefined} className="m-0 min-w-0 space-y-2 border-0 p-0">
      {customerCard}
      {showAddress?<section className={card}>
       <div className="flex items-center justify-between gap-2"><label className={cardTitle} htmlFor="agenda-location">{addressLabelText}</label>{picked?<button type="button" aria-label="매물 직접 입력으로 바꾸기" className="min-h-8 text-[12px] font-semibold text-slate-500 underline" onClick={()=>patch({location:"",propertyIds:[]})}>직접 입력으로 바꾸기</button>:null}</div>
       {picked?<div data-agenda-property-card className="flex min-w-0 items-center gap-2 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-3"><div className="min-w-0 flex-1"><p className="break-keep text-[15px] font-bold leading-snug [overflow-wrap:anywhere]"><VisitAddress property={picked}/></p>{pickedSub?<p className="mt-0.5 break-keep text-[12px] leading-snug text-slate-600 [overflow-wrap:anywhere]">{pickedSub}</p>:null}</div><button type="button" aria-label="다른 매물 불러오기" className="min-h-11 shrink-0 text-[12px] font-bold text-[#1D62C9]" onClick={()=>setDirectPicker(true)}>다른 매물</button></div>
       :<div className="flex items-center gap-2"><input id="agenda-location" className={cardInput} placeholder="주소 직접 입력" value={addressValue} onChange={e=>patch({location:e.target.value,propertyIds:[]})}/><button type="button" aria-label="매물 불러오기" className={loadBtn} onClick={()=>setDirectPicker(true)}>불러오기</button></div>}
+      {picked?.visitExternalId&&networkScheduleKind(draft.kind)&&SCHEDULE_NETWORK_PICKER_ENABLED?
+       <input id="agenda-location" className={cardInput} aria-label="정확한 주소 (선택)" placeholder="정확한 주소 (선택)" value={draft.location} onChange={e=>patch({location:e.target.value})}/>:null}
+      {SCHEDULE_NETWORK_PICKER_ENABLED&&existing?.workspaceShared&&networkScheduleKind(draft.kind)&&selectedCustomer?
+       <p className="text-[12px] text-slate-500">{NETWORK_UNSHARE_FIRST}</p>:null}
      </section>:null}
      {draft.kind==="outing"?<section className={card}><p className={cardTitle}>연락처 · 선택 · 매물에서 자동</p>{contactField}</section>:null}
      {draft.kind==="visit"?<section className={card}>
@@ -430,14 +480,14 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      </section>:<button type="button" className="flex min-h-11 items-center gap-2 px-1 text-[14px] font-semibold text-slate-600" onClick={()=>setAdvanced(true)}><span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100">+</span>메모 추가</button>}
      </fieldset>
      {error?<p role="alert" className="text-[12px] text-orange-600">{error}</p>:null}
-     <StickyActionBar followKeyboard><Button disabled={busy||timeLocked||!!networkPreview} fullWidth type="submit" className="!rounded-xl !min-h-11 !py-2 !text-[15px]">{busy?"확인 중…":editingExisting?"수정 완료":"일정 저장"}</Button></StickyActionBar>
+     <StickyActionBar followKeyboard><Button disabled={busy||timeLocked} fullWidth type="submit" className="!rounded-xl !min-h-11 !py-2 !text-[15px]">{busy?"확인 중…":editingExisting?"수정 완료":"일정 저장"}</Button></StickyActionBar>
      {customerPicker?<ScheduleLoadSheet kind="customer" customers={customers} property={properties.find(p=>draft.propertyIds.includes(p.id))} userId={peekCurrentUser()?.id??null} onClose={()=>setCustomerPicker(false)} onSelect={c=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}/>:null}
      {directPicker&&draft.kind==="visit"?<VisitPropertyPicker mode="load" customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onConfirm={confirmVisits}/>:null}
      {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" editId={visitForm.editId} registrationIds={registrationAllowed?registrationIds:undefined} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
      {directPicker&&draft.kind!=="visit"?<ScheduleLoadSheet kind="property"
-      network={SCHEDULE_NETWORK_PICKER_ENABLED&&networkScheduleKind(draft.kind)?{
+      network={SCHEDULE_NETWORK_PICKER_ENABLED&&!existing?.workspaceShared&&networkScheduleKind(draft.kind)?{
        kind:draft.kind,
-       select:property=>{setNetworkPreview({property,epoch:authEpoch});setDirectPicker(false);}
+       select:selectNetworkProperty
       }:undefined}
       properties={properties} customer={selectedCustomer} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onSelect={selectProperty}/>:null}
      <Modal open={Boolean(conflicts)} scheduleBackDismiss position="center" className="!max-w-[340px]" dense onClose={()=>setConflicts(null)}><h2 className="text-[14px] font-bold text-orange-600">중복 일정이 있습니다.</h2><div className="text-[12px] leading-[15px] mt-0.5"><p className="font-semibold text-[#3182F6]">{draft.date} {draft.time}</p>{conflicts?renderConflicts(conflicts):null}</div><p className="text-[13px] mt-1">기존 일정과 합쳐 저장할까요?</p><div className="grid grid-cols-2 gap-1 mt-2"><Button variant="secondary" onClick={()=>changeConflict()}>시간 변경</Button><Button disabled={busy} onClick={()=>void performSave(draft,true)}>합치기</Button></div></Modal>
