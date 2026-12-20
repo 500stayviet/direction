@@ -1,5 +1,7 @@
 "use client";
 
+import { shareWatermarks } from "./resharePush";
+
 import { createClient } from "@/lib/supabase/client";
 import { getAuthEpoch, peekCurrentUser } from "@/lib/auth";
 import {
@@ -772,6 +774,7 @@ export function mergeAlerts(local: AlertState, remote: AlertState): AlertState {
       properties: local.shareSeeded.properties || remote.shareSeeded.properties,
       navi: local.shareSeeded.navi || remote.shareSeeded.navi,
     },
+    ...shareWatermarks(local.shareReadThrough, remote.shareReadThrough),
     matchSeeded: local.matchSeeded || remote.matchSeeded,
     newMatchSeeded: local.newMatchSeeded || remote.newMatchSeeded,
     knownShare: {
@@ -838,6 +841,7 @@ export function parseRemoteUiPrefs(raw: unknown): UiPrefs | null {
         properties: Boolean(a.shareSeeded?.properties),
         navi: Boolean(a.shareSeeded?.navi),
       },
+      ...shareWatermarks(a.shareReadThrough),
       matchSeeded: Boolean(a.matchSeeded),
       knownShare: {
         customers: a.knownShare?.customers ?? [],

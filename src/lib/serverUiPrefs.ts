@@ -1,5 +1,6 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { AlertState } from "@/lib/teamAlerts";
+import { shareWatermarks } from "./resharePush";
 import { sanitizeGens, type HideState } from "@/lib/teamShareHideGens";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -20,6 +21,7 @@ function parseAlerts(raw: unknown): AlertState | null {
   const a = (raw as { alerts?: Partial<AlertState> }).alerts;
   if (!a || typeof a !== "object") return null;
   return {
+    ...shareWatermarks(a.shareReadThrough),
     shareSeeded: {
       customers: Boolean(a.shareSeeded?.customers),
       properties: Boolean(a.shareSeeded?.properties),

@@ -15,6 +15,43 @@ function safeDecode(s) {
 }
 
 /** 같은 서비스의 안전한 내부 경로만 돌려준다(이전 절대 링크는 같은 origin 일 때만). */
+// 같은 항목의 지연 도착이 최신 세대를 덮지 않게 알림센터 조회와 표시를 직렬화한다.
+let shareDisplayQueue = Promise.resolve();
+
+function isReshare(tag, data) {
+  const parsed = /^rs2:([a-f0-9]{16}):[a-f0-9]{16}:\d+$/.exec(tag);
+  return parsed && data && data.account === parsed[1] &&
+    Number.isSafeInteger(data.shareGeneration) && data.shareGeneration >= 0;
+}
+
+function showPush(payload, options) {
+  if (!isReshare(payload.tag, payload)) return self.registration.showNotification(payload.title, options);
+  const task = shareDisplayQueue.then(async () => {
+    let generation = payload.shareGeneration;
+    let quiet = payload.replace === true;
+    try {
+      const list = await self.registration.getNotifications({ tag: payload.tag });
+      for (const n of list) {
+        if (n.tag !== payload.tag || !isReshare(n.tag, n.data)) continue;
+        // push 이벤트는 항상 표시한다. 늦게 온 구 세대는 현재 문구와 이동 경로로 조용히 대체한다.
+        quiet = true;
+        if (n.data.shareGeneration >= generation) {
+          generation = n.data.shareGeneration;
+          options.data.url = normalizePath(n.data.url);
+        }
+      }
+    } catch { /* 조회 미지원이면 발송 시 결정한 교체 정책 사용 */ }
+    options.data.shareGeneration = generation;
+    if (quiet) {
+      options.silent = true;
+      options.renotify = false;
+    }
+    return self.registration.showNotification(payload.title, options);
+  });
+  shareDisplayQueue = task.catch(() => {});
+  return task;
+}
+
 function normalizePath(raw) {
   if (typeof raw !== "string") return "/";
   const input = raw.trim();
@@ -70,7 +107,7 @@ self.addEventListener("push", (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
+    showPush(payload, {
       body: payload.body,
       icon: "/icon-192.png?v=20260823d",
       badge: "/notification-badge-96.png?v=20260823f", // 투명 단색 — 상태 표시줄 마스킹용
@@ -160,7 +197,8 @@ async function routeClick(path) {
 }
 
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
+  // 교체 태그를 직접 닫으면 지연된 클릭이 새 세대를 닫을 수 있다. 실제 확인 때만 정리한다.
+  if (!isReshare(event.notification.tag, event.notification.data)) event.notification.close();
   const path = normalizePath(event.notification.data && event.notification.data.url);
   event.waitUntil(routeClick(path));
 });

@@ -23,6 +23,8 @@ import {
   sendShareWebPush,
 } from "@/lib/webPushSend";
 import type { AlertTab } from "@/lib/teamAlerts";
+import { RESHARE_PUSH_ENABLED } from "./resharePush";
+import { dispatchReshares } from "./serverResharePush";
 
 export type AlertDispatchStats = {
   sent: number;
@@ -37,6 +39,18 @@ async function loadSentKeys(
   admin: ReturnType<typeof createAdminClient>,
   userId: string
 ): Promise<Set<string>> {
+  // 구독 단위의 공유 로그가 많아져도 매칭 기록이 조회 상한 밖으로 밀리지 않게 한다.
+  if (RESHARE_PUSH_ENABLED) {
+    const keys = new Set<string>();
+    for (let offset = 0; ; ) {
+      const { data, count } = await admin.from("alert_push_log").select("pair_key,kind", { count: "exact" })
+        .eq("user_id", userId).neq("kind", "share").order("id").range(offset, offset + 499).throwOnError();
+      if (count == null || (!data.length && offset < count)) throw new MatchPoolLoadError();
+      for (const row of data) keys.add(row.kind + ":" + row.pair_key);
+      offset += data.length;
+      if (offset >= count) return keys;
+    }
+  }
   const { data } = await admin
     .from("alert_push_log")
     .select("pair_key, kind")
@@ -58,6 +72,8 @@ export async function pruneStaleAlertPushLogs(
     .select("id, pair_key, kind")
     .eq("user_id", userId);
   for (const row of data ?? []) {
+    // 공유 후보 누락은 발송·선점·전환 기준을 삭제할 근거가 아니다.
+    if (row.kind === "share") continue;
     const key = `${row.kind as string}:${row.pair_key as string}`;
     if (!activeKeys.has(key)) {
       await admin.from("alert_push_log").delete().eq("id", row.id as string);
@@ -214,7 +230,7 @@ export async function dispatchAllAlertsForUser(
     await Promise.all([
       loadMatchPoolCustomersForUser(admin, userId, { strict: true }),
       loadMatchPoolPropertiesForUser(admin, userId, { strict: true }),
-      loadForeignSharedEntitiesForUser(admin, userId),
+      RESHARE_PUSH_ENABLED ? [] : loadForeignSharedEntitiesForUser(admin, userId),
       loadRemoteUiPrefsForUser(admin, userId),
       admin
         .from("push_subscriptions")
@@ -262,6 +278,10 @@ export async function dispatchAllAlertsForUser(
     matchCandidates,
     { customers: visible.customers, properties: visible.properties }
   );
+  if (RESHARE_PUSH_ENABLED) {
+    const shares = await dispatchReshares(admin, userId);
+    return { sent: matchStats.sent, skipped: matchStats.skipped, ...shares };
+  }
   const shareStats = await dispatchShareCandidates(
     admin,
     userId,
@@ -476,6 +496,14 @@ export async function dispatchImmediateEntityAlerts(
       userId !== input.actorUserId &&
       !(input.ownerUserIds ?? []).includes(userId)
     ) {
+      if (RESHARE_PUSH_ENABLED) {
+        const shares = await dispatchReshares(admin, userId, {
+          tab, entityId: input.entityId, ownerId: input.ownerUserIds?.[0],
+        });
+        shareSent += shares.shareSent;
+        shareSkipped += shares.shareSkipped;
+        continue;
+      }
       const shareStats = await dispatchShareAlertForEntity(
         admin,
         userId,
