@@ -1336,6 +1336,17 @@ export async function getCustomerById(
 let propertiesInflight: EntityInflight<ListedProperty> | null = null;
 
 /** 등록 전 중복 확인만 수행한다. 캐시 반영·계약 자동 완료·숨김 기록 정리를 하지 않는다. */
+/** 저장한 원본에 직접 입력한 항목이 남아 있는지 다시 확인한다. */
+export async function assertVisitRegistrationSource(userId: string, scheduleId: string, visitId: string) {
+  const row = await findRowOrThrow("schedules", scheduleId, true);
+  const schedule = row?.payload as Schedule | undefined;
+  const visit = schedule?.properties?.find(p => p.id === visitId);
+  if (!row || row.deleted_at || row.user_id !== userId || peekCurrentUser()?.id !== userId ||
+      schedule?.scheduleKind !== "visit" || !visit?.visitScheduleOnly || visit.listedFromId || visit.visitExternalId) {
+    throw new Error("원래 방문 일정을 확인할 수 없어요. 일정 목록에서 다시 확인해 주세요.");
+  }
+}
+
 export async function readVisitRegistrationListings(userId: string): Promise<ListedProperty[] | null> {
   const key = entityFetchKey();
   const gen = getEntityGen("properties");
@@ -1565,11 +1576,19 @@ export async function saveListedProperties(
 
 export async function upsertListedProperty(
   property: ListedProperty,
-  opts?: UpsertEntityOptions
+  opts?: UpsertEntityOptions & { createForVisit?: string }
 ): Promise<ListedProperty[]> {
   const actor = await resolveActor();
   const workspaceId = await getWorkspaceId(actor.userId);
   const existing = await findRowOrThrow("listed_properties", property.id);
+  // 방문 등록은 기존 매물 수정·복구 경로로 절대 전환하지 않는다.
+  if (opts?.createForVisit) {
+    if (actor.userId !== opts.createForVisit || peekCurrentUser()?.id !== actor.userId ||
+        property.workspaceShared || property.networkShared || property.partnerAgencyShared) {
+      throw new Error("비공개 매물의 저장 계정을 확인해 주세요.");
+    }
+    if (existing) throw new Error("이미 처리된 방문 매물입니다. 기존 매물을 확인해 주세요.");
+  }
   const ownerId = existing?.user_id || actor.userId;
   const state = planEntityWrite({
     incoming: property,
@@ -2118,10 +2137,14 @@ export async function saveSchedules(schedules: Schedule[]): Promise<void> {
   }
 }
 
-export async function upsertSchedule(schedule: Schedule): Promise<Schedule[]> {
+export async function upsertSchedule(schedule: Schedule, visitSave?: { userId: string; editing: boolean }): Promise<Schedule[]> {
   const actor = await resolveActor();
   const workspaceId = await getWorkspaceId(actor.userId);
-  const existing = await findRow("schedules", schedule.id);
+  const existing = visitSave ? await findRowOrThrow("schedules", schedule.id) : await findRow("schedules", schedule.id);
+  if (visitSave && (actor.userId !== visitSave.userId || peekCurrentUser()?.id !== actor.userId ||
+      visitSave.editing !== Boolean(existing) || (existing && (existing.deleted_at || existing.user_id !== actor.userId)))) {
+    throw new Error("저장할 일정이 변경됐어요. 일정 목록에서 확인해 주세요.");
+  }
   const ownerId = existing?.user_id || actor.userId;
   const boundWorkspace = workspaceId || existing?.workspace_id || null;
   const payload = withCreatorMeta(

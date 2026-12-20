@@ -6,11 +6,12 @@ import assert from "node:assert/strict";
 import { newVisitSlot, moveVisitSlot } from "./visitScheduleProperties";
 import {
   visitRegistrationCandidates, visitRegistrationPreview,
-  isDirectVisitProperty, ownsVisitDraft, visitRegistrationIds, VISIT_REGISTRATION_ENABLED
+  isDirectVisitProperty, ownsVisitDraft, visitRegistrationIds, VISIT_REGISTRATION_ENABLED,
+  visitListingCheck, visitListingDraft, visitListingId
 } from "./visitPropertyRegistration";
 
 test("방문 등록 대상은 로그인한 작성자 본인의 방문 일정만", () => {
-  assert.equal(VISIT_REGISTRATION_ENABLED, false);
+  assert.equal(VISIT_REGISTRATION_ENABLED, true);
   assert.equal(ownsVisitDraft(null), false);
   assert.equal(ownsVisitDraft("me"), true);
   assert.equal(ownsVisitDraft("me", {}), false);
@@ -136,6 +137,39 @@ test("301-7 지번과 301호, 구조 주소·구 통합 주소 모두 비교하�
   assert.match(unknown.unitError!,/동/);
   assert.equal(visitRegistrationCandidates(unknown.draft,[listing({roomNo:"301호"})]).length,1);
   assert.equal(visitRegistrationCandidates(visitRegistrationPreview(visit())!.draft,listed).length,0);
+});
+
+test("같은 소유자·일정·직접 입력 행만 동일한 비공개 등록 ID를 재사용한다", async () => {
+  const id = await visitListingId("owner","schedule","slot");
+  assert.equal(await visitListingId("owner","schedule","slot"),id);
+  for (const other of [await visitListingId("other","schedule","slot"), await visitListingId("owner","other","slot"), await visitListingId("owner","schedule","other")]) assert.notEqual(other,id);
+  assert.ok(!id.includes("schedule"));
+  await assert.rejects(visitListingId("owner","","slot"));
+});
+
+test("저장된 매물은 편집 후에도 완료로 판단하고 다른 소유자나 목록 실패는 차단한다", () => {
+  const draft = visitRegistrationPreview(visit({roomType:"토지",dealType:"매매"}))!.draft;
+  const existing = listing({id:"id",ownerUserId:"me",address:"변경됨"});
+  assert.equal(visitListingCheck([existing],"me","id",draft).saved, existing);
+  assert.throws(() => visitListingCheck([existing],"someone","id",draft));
+  assert.throws(() => visitListingCheck(null,"me","id",draft));
+  assert.equal(visitListingCheck([listing({...draft,dealType:"매매"})],"me","new",draft).canSeparate,false);
+  assert.equal(visitListingCheck([listing({...draft,dealType:"전세"})],"me","new",draft).canSeparate,true);
+});
+
+test("등록 사본은 일정 정보와 분리하고 공유와 숨은 연락처를 비운다", () => {
+  const original=visit({visitContactPhone:"01012345678",visitLandlordPhone:"01022223333",workspaceShared:true});
+  const before=JSON.stringify(original);
+  const draft=visitRegistrationPreview(original)!.draft;
+  const saved=visitListingDraft({...draft,workspaceShared:true,partnerAgencyShared:true},"p","now");
+  assert.equal(saved.tenantPhone,original.visitContactPhone);
+  assert.equal(saved.landlordPhone,original.visitLandlordPhone);
+  assert.deepEqual([saved.workspaceShared,saved.networkShared,saved.partnerAgencyShared],[false,false,false]);
+  assert.equal(saved.visitScheduleOnly,undefined);
+  assert.equal(saved.visitContactPhone,undefined);
+  const joint=visitListingDraft({...draft,hasPartnerAgency:true,partnerAgency:{name:"공동",phone:"021234567",dong:"천호동"}},"j","now");
+  assert.deepEqual([joint.tenantPhone,joint.landlordPhone,joint.partnerAgency.name],["","","공동"]);
+  assert.equal(JSON.stringify(original),before);
 });
 
 test("토지·건물은 구조 동·호 없이 기존 주소 규칙으로 비교한다", () => {
