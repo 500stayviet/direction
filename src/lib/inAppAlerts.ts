@@ -67,7 +67,8 @@ function subjectLabel(side: "customer" | "property"): string {
   return side === "customer" ? "고객" : "매물";
 }
 
-function matchDescription(side: "customer" | "property", external = false): string {
+function matchDescription(side: "customer" | "property", external = false, teamProperty = false): string {
+  if (teamProperty) return "내 고객 조건에 맞는 팀원 매물 1건이 있어요.";
   if (external) return side === "customer" ? "협업 조건에 맞는 매물 1건이 있어요." : "협업 조건에 맞는 고객 1명이 있어요.";
   return side === "customer" ? "내 고객 조건에 맞는 매물 1건이 있어요." : "내 매물 조건에 맞는 고객 1명이 있어요.";
 }
@@ -116,6 +117,7 @@ export function buildInAppCandidates(input: {
   chatEvents: readonly ChatEvent[];
   now: number;
   names?: CounterpartNames;
+  teamPropertyPairs?: ReadonlySet<string>;
   /**
    * 이번 세션 전체 목록 동기화에서 얻은 공유 항목의 소유자·서버 세대. 소유자와 세대(0 이상)가 모두 확정된 공유 항목만 후보가 된다
    * (동기화 전 복원본·세대 필드 없는 구 응답·생략은 후보 없음 — 로컬로 표시를 승인하지 않는다. 미확인 배지는 별개로 유지).
@@ -137,13 +139,14 @@ export function buildInAppCandidates(input: {
     for (const pairKey of g.keys) {
       const parsed = parseMatchPairKey(pairKey);
       if (!parsed) continue;
+      const teamProperty = g.kind === "match" && g.side === "customer" && input.teamPropertyPairs?.has(pairKey);
       const since = sinceOf(team.alertSince, pairAlertSinceKey(g.kind, pairKey));
       out.push({
         id: `${g.kind}:${g.side}:${pairKey}@${since}`,
         kind: g.kind,
         target: g.side,
-        title: `새 매칭 · ${subjectLabel(g.side)}${g.kind === "newMatch" ? " · 사이트내" : ""}`,
-        text: matchDescription(g.side),
+        title: teamProperty ? "새 매칭 · 팀원 매물" : `새 매칭 · ${subjectLabel(g.side)}${g.kind === "newMatch" ? " · 사이트내" : ""}`,
+        text: matchDescription(g.side, false, teamProperty),
         href: deepLinkForMatchPair(parsed.customerId, parsed.propertyId, g.side),
         since: since || now,
         bannerKey: internalBannerKey(pairKey) ?? undefined,
@@ -248,7 +251,7 @@ export function mergeQueue(
   const shown: ReadonlySet<string> = suppressed.size === 0 ? shownIn : new Set([...shownIn, ...suppressed]);
   const candIds = new Set(candidates.map((c) => c.id));
   const byId = new Map(candidates.map((c) => [c.id, c]));
-  // 대기 중 카드의 제목만 최신으로 맞춘다(상대 업체명이 나중에 도착해도 반영) — ID·순서·링크·본문은 그대로
+  // 늦게 확인한 표시 문구만 반영한다. ID·순서·링크는 유지한다.
   // 채팅 카드 ID 에는 최신 메시지 위치가 들어 있어 같은 방의 새 수신은 새 ID 가 된다. 이미 입장한 카드는 후속 카드가 있어도 유지해
   // 자기 위치·사건만 소비하게 하고(새 위치를 흡수하지 않는다), 아직 입장 전 대기 카드는 새 ID 의 카드로 교체된다.
   const chatSuccessorHref = new Set(candidates.filter((c) => c.kind === "chat").map((c) => c.href));
@@ -259,7 +262,11 @@ export function mergeQueue(
         (!shown.has(q.id) || activeIds.has(q.id))
     )
     .map((q) => {
-      const title = byId.get(q.id)?.title;
+      const current = byId.get(q.id);
+      if (current && q.kind === "match" && q.target === "customer" && current.text !== q.text) {
+        return { ...q, title: current.title, text: current.text };
+      }
+      const title = current?.title;
       return title !== undefined && title !== q.title ? { ...q, title } : q;
     });
   const have = new Set(kept.map((q) => q.id));

@@ -10,6 +10,27 @@ import {
 } from "@/lib/matchPools";
 import type { Customer, ListedProperty } from "@/lib/types";
 
+/** 표시 전용. 원본 소유자가 없는 구 행은 기존 등록자 정보가 명확할 때만 분류한다. */
+export function isTeamPropertyForMyCustomer(
+  customer: Pick<Customer, "createdBy" | "ownerUserId"> | undefined,
+  property: Pick<ListedProperty, "createdBy" | "ownerUserId" | "workspaceShared"> | undefined,
+  userId: string | null | undefined
+) {
+  const owner = property?.ownerUserId ?? property?.createdBy;
+  return Boolean(userId && (customer?.ownerUserId ?? customer?.createdBy) === userId &&
+    property?.workspaceShared && owner?.trim() && owner !== userId);
+}
+
+/** 제외·정렬·표시 상한·신규 예외까지 적용한 내부 매칭만 나눈다. */
+export function splitVisiblePropertyLabels(customer: Customer, visible: ListedProperty[], userId?: string | null) {
+  const mine: ListedProperty[] = [];
+  const team: ListedProperty[] = [];
+  for (const property of visible) {
+    (isTeamPropertyForMyCustomer(customer, property, userId) ? team : mine).push(property);
+  }
+  return { mine, team };
+}
+
 /**
  * 고객 상세 한 목록에 보여 줄 최대 매물 수.
  * 후보 판정이 끝난 뒤 정렬된 목록에만 적용하며 알림 후보에는 영향을 주지 않는다.

@@ -876,3 +876,19 @@ describe("실제 표시 이력과 재합류 억제 분리(2-C)", () => {
     assert.equal(mergeQueue(base, [cand("a")], new Set()), base, "변화 없으면 같은 배열");
   });
 });
+
+it("팀원 매물 문구만 갱신하고 배너 키, 링크, 역방향과 사이트내 매칭은 유지한다", () => {
+  const pair = "c::p";
+  const inputs = { team: team({ unseenMatchCustomer: [pair] }), external: ext(), chatEvents: [], now: NOW };
+  const before = buildInAppCandidates(inputs);
+  const teamPropertyPairs = new Set([pair]);
+  const after = buildInAppCandidates({ ...inputs, teamPropertyPairs });
+  assert.equal(before[0].title, "새 매칭 · 고객");
+  assert.deepEqual(after, [{ ...before[0], title: "새 매칭 · 팀원 매물", text: "내 고객 조건에 맞는 팀원 매물 1건이 있어요." }]);
+  assert.deepEqual(mergeQueue(before, after, new Set()), after);
+  assert.deepEqual(mergeQueue([], after, new Set([before[0].id])), []);
+  for (const state of [team({ unseenMatchProperty: [pair] }), team({ unseenNewMatchCustomer: [pair] })]) {
+    assert.deepEqual(buildInAppCandidates({ ...inputs, team: state, teamPropertyPairs }),
+      buildInAppCandidates({ ...inputs, team: state }));
+  }
+});

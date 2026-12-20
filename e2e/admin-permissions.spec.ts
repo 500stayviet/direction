@@ -10,7 +10,7 @@ test("직원에게는 운영·설정·배지 요청이 없고 만료 시 목록�
     const key=new URL(route.request().url()).pathname.split("/").pop()!;
     calls.push(key);
     if(key==="properties") return route.fulfill({status:401,json:{ok:false}});
-    return route.fulfill({json:{ok:true,summary:{profiles:1},accounts:[{
+    return route.fulfill({json:{ok:true,summary:{ teamCount: 0, profiles:1},accounts:[{
       id:"a",name:"직원용".repeat(15),username:"long".repeat(25),phone:"01000001111"
     }],total:1}});
   });
@@ -33,7 +33,7 @@ test("일반 직원은 삭제·탈퇴 목록을 볼 수 있고 복원·복구 �
     username: "직원", title: "직원", role: "staff", token: "staff",
   })));
   await page.route("**/api/admin/**", route => route.fulfill({ json: {
-    ok: true, summary: {}, total: 1, offset: 0,
+    ok: true, summary: { teamCount: 0 }, total: 1, offset: 0,
     ...(route.request().url().includes("/deleted?") ?
       { rows: [{ id: "1", user_id: "x", title: "삭제 항목", kind: "soft", restorable: true }] } :
       { accounts: [{ id: "1", username: "탈퇴계정" }] }),

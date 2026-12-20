@@ -1,3 +1,4 @@
+import { adminExactCount, adminExactPage, adminRange, adminTextFilter } from "@/lib/adminPagination";
 import { NextResponse } from "next/server";
 import {
   requireAdminSession,
@@ -40,19 +41,29 @@ async function __GET_handler(request: Request) {
   }
 
   try {
-    const { data, error } = await auth.admin
-      .from("promo_codes")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(200);
-    if (error) {
+    const url = new URL(request.url);
+    const { offset, limit } = adminRange(url);
+    const filter = adminTextFilter(["code", "memo"], url.searchParams.get("q") ?? "");
+    const [page, activeCount] = await Promise.all([
+      adminExactPage((start, end) => {
+        let query = auth.admin.from("promo_codes").select("*", { count: "exact" });
+        if (filter) query = query.or(filter);
+        return query.order("created_at", { ascending: false }).order("id", { ascending: false })
+          .range(start, end);
+      }, offset, limit),
+      // 기존 활성 표시의 기준은 사용 기간과 별개인 active 플래그다.
+      adminExactCount(auth.admin.from("promo_codes").select("*", { head: true, count: "exact" }).eq("active", true)),
+    ]);
+    const { data, error, count } = page;
+    if (error || count == null) {
       return NextResponse.json(
-        { ok: false, message: error.message },
+        { ok: false, message: error?.message ?? "코드 수 조회 실패" },
         { status: 500 }
       );
     }
     return NextResponse.json({
       ok: true,
+      total: count, limit, offset, activeCount,
       codes: (data ?? []).map((row) => mapRow(row as Record<string, unknown>)),
     });
   } catch (e) {

@@ -23,7 +23,7 @@ test("계정 선택은 상세만 조회하고 보유 자료는 선택한 유형�
     const kind = url.searchParams.get("type");
     const scope = url.searchParams.get("scope");
     const data: Record<string, object> = {
-      summary: { summary: {} },
+      summary: { summary: { teamCount: 0 } },
       accounts: { accounts: [account], total: 1 },
       "accounts/one": { account },
       "accounts/one/entities": {
@@ -62,7 +62,7 @@ test("팀 검색과 페이지 이동은 각 한 번, 상세 선택 후 멤버 �
       removed = true;
     }
     const data: Record<string, object> = {
-      summary: { summary: {} },
+      summary: { summary: { teamCount: 0 } },
       accounts: { accounts: [], total: 0 },
       teams: { teams: [offset ? team : { ...team, name: "첫팀" }], total: removed ? 20 : 21 },
       "teams/t": { team: { ...team, members: [
