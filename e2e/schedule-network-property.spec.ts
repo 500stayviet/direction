@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
+import { fillAgendaDateTime } from "./formHelpers";
 import {
-  getAppAuth, insertCustomer, loginViaUi, prepareAppPage, purgeE2eUser,
+  futureYmd, serviceSupabase, getAppAuth, insertCustomer, loginViaUi, prepareAppPage, purgeE2eUser,
   requireE2eBackendEnv, signupViaUi, uniqueUser,
 } from "./helpers";
 
@@ -111,7 +112,7 @@ test("계약서·잔금은 본인 등록 고객만 조회하고 최신 공개 �
     await button("다시 시도").click();
     await row.click();
     requests.length=0;
-    await confirm.evaluate(b=>{if(b instanceof HTMLButtonElement){b.click();b.click();}});
+    await confirm.dblclick();
     await expect.poll(()=>Boolean(release)).toBe(true);
     await expect(confirm).toBeDisabled();
     await button("닫기").last().click();
@@ -119,6 +120,46 @@ test("계약서·잔금은 본인 등록 고객만 조회하고 최신 공개 �
     await expect(confirm).toHaveCount(0);
     expect(requests).toEqual(["contract/"+id+"/nm_p_a"]);
     await expect(card).toHaveCount(0);
+
+    // 실제 닫기 버튼으로만 모달을 닫는다. 오전 9시 전이나 이미 닫은 날에는 뜨지 않는다.
+    await page.addLocatorHandler(page.locator("[data-upcoming-agenda]"), async () => {
+      await button("닫기").filter({hasText:"×"}).click();
+    });
+    mode = "ready";
+    await open("2. 계약서 작성");
+    await row.click();
+    await confirm.click();
+    await fillAgendaDateTime(page,futureYmd(1),"14:00");
+    await button("일정 저장").click();
+    await expect(page).toHaveURL(/\/schedules$/);
+    const db = serviceSupabase();
+    const read = async () => {
+      const {data,error} = await db.from("schedules").select("id,workspace_shared,payload")
+        .eq("user_id",userId!).eq("payload->>customerId",id).single();
+      expect(error).toBeNull();
+      return data!;
+    };
+    const saved = await read();
+    expect(saved.workspace_shared).toBe(false);
+    expect(saved.payload.properties[0]).toMatchObject({visitExternalId:example.publicId,address:"",deposit:9900});
+    mode = "gone";
+    requests.length = 0;
+    await page.goto("/schedules/"+saved.id);
+    const navi = page.getByRole("button",{name:/^네비/});
+    await expect(navi).toBeDisabled();
+    await expect(button("팀 공유하기")).toHaveCount(0);
+    await button("수정").click();
+    await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("한결부동산");
+    const exact = "서울 강동구 성내동 701-2";
+    await page.getByLabel("정확한 주소 (선택)").fill(exact);
+    await button("수정 완료").click();
+    await expect(navi).toBeEnabled();
+    await page.reload();
+    await expect(navi).toBeEnabled();
+    const edited = await read();
+    expect(edited.workspace_shared).toBe(false);
+    expect(edited.payload.properties).toEqual([{...saved.payload.properties[0],address:exact}]);
+    expect(requests).toEqual([]);
   } finally {
     if (userId) await purgeE2eUser(userId);
   }
