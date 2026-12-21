@@ -12,10 +12,10 @@ export function AgendaCardTitle({ number, children }: { number?: number; childre
     </div>
   );
 }
-export function Fold({label,open,onToggle,children}:{label:string;open:boolean;onToggle:()=>void;children?:ReactNode}) {
+export function Fold({label,open,onToggle,children,className=""}:{label:string;open:boolean;onToggle:()=>void;children?:ReactNode;className?:string}) {
   return <>
     <button type="button" aria-expanded={open} onClick={onToggle}
-      className="mt-0.5 inline-flex min-h-11 shrink-0 items-center gap-1 text-[13px] font-bold text-[#3182F6]">
+      className={`mt-0.5 inline-flex min-h-11 shrink-0 items-center gap-1 text-[13px] font-bold text-[#3182F6] ${className}`}>
       {label}<span aria-hidden>{open?"▴":"▾"}</span>
     </button>
     {open ? children : null}

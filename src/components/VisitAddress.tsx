@@ -5,7 +5,7 @@ import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { usePropertiesList } from "@/hooks/useEntityList";
 import type { ListedProperty, Property } from "@/lib/types";
 import { isDirectVisitProperty, visitListingId } from "@/lib/visitPropertyRegistration";
-import { visitAddressLabel, visitBadge, visitArea, scheduleSourceLabel, scheduleBadgeLabel, type ScheduleBadgeLabel } from "@/lib/visitScheduleProperties";
+import { visitAddressLabel, visitBadge, visitArea, visitCardFacts, scheduleSourceLabel, scheduleBadgeLabel, type ScheduleBadgeLabel } from "@/lib/visitScheduleProperties";
 
 type AddressProps = { property: Property; selectedId?: string; scheduleId?: string; scheduleOwner?: string };
 
@@ -97,6 +97,7 @@ export function AgendaPropertySummary({ visit = false, dealType = "", amount = "
       <PropertyBadges source={source} joint={visitBadge(p)==="공동중개"}/>
       <span data-agenda-base className={`block font-bold leading-tight ${amountBelow ? "text-[14px] text-[#243B56]" : `text-[#111827] ${visit ? "text-[16px]" : "text-[17px]"}`}`}>{base}</span>
       {parts.detail ? <span data-agenda-building className="block text-[13px] font-semibold leading-tight text-[#243B56]">{parts.detail}</span> : null}
+      {amountBelow && visitCardFacts(p).length ? <span data-agenda-facts className="block text-[13px] font-semibold leading-tight text-[#243B56]">{visitCardFacts(p).join(" · ")}</span> : null}
       {shownAmount ? <span data-agenda-amount className="mt-0.5 block text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{shownAmount}{visit ? <PriceAuthor name={author}/> : null}</span> : null}
       {visit || hideConditions ? null : <AgendaConditions item={p} author={author}/>}
       {area && !visit ? <span className="mt-0.5 block text-[12px] text-slate-600">평형 {area}</span> : null}

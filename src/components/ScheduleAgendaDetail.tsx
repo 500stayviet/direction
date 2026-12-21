@@ -151,14 +151,19 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
    </div>
    {customerKind?<div className="rounded-xl border border-slate-200 bg-white p-3" data-agenda-customer-card>
     <AgendaCardTitle/>
-    {name||!contactPhone?<h2 className={`${TEXT} text-[15px] font-bold leading-6 ${!name?"text-slate-400":""}`}>
-     <AgendaCustomerName name={agendaSubject(item,customer)} linked={!!customer}/>
-    </h2>:null}
-    {contactPhone?<CustomerPhoneRow phone={contactPhone} linked={!!customer}>
-     {!name?<AgendaCustomerName name={formatPhone(contactPhone)} linked={!!customer}/>:null}
-    </CustomerPhoneRow>:null}
-    {customer&&agendaCustomerCondition(customer)?<p data-agenda-amount className="mt-0.5 text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{agendaCustomerCondition(customer)}</p>:null}
-   {isVisit&&customer&&hasWishInfo?<Fold label="고객 조건" open={open.has("wish")} onToggle={()=>toggle("wish")}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
+    <div className="flex items-center justify-between gap-2">
+     <div className="min-w-0">
+      {name||!contactPhone?<h2 className={`${TEXT} text-[15px] font-bold leading-6 ${!name?"text-slate-400":""}`}>
+       <AgendaCustomerName name={agendaSubject(item,customer)} linked={!!customer}/>
+      </h2>:null}
+      {customer&&visitCardFacts(customer).length+(customer.usableArea&&customer.usableArea>0?1:0)?<p data-agenda-facts className="mt-1 text-[13px] font-semibold text-[#243B56]">{[customer.usableArea&&customer.usableArea>0?`${customer.usableArea}평`:"",...visitCardFacts(customer)].filter(Boolean).join(" · ")}</p>:null}
+     </div>
+     {contactPhone?(name?<span data-agenda-linked-phone={customer?true:undefined} className="shrink-0"><AgendaPhoneButton phone={contactPhone} label="고객"/></span>:<CustomerPhoneRow phone={contactPhone} linked={!!customer}>
+      <AgendaCustomerName name={formatPhone(contactPhone)} linked={!!customer}/>
+     </CustomerPhoneRow>):null}
+    </div>
+    {customer&&agendaCustomerCondition(customer)?<p data-agenda-amount className="mt-2 text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{agendaCustomerCondition(customer)}</p>:null}
+   {isVisit&&customer&&hasWishInfo?<Fold label="고객 조건" className="-mt-2!" open={open.has("wish")} onToggle={()=>toggle("wish")}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
     {wishMove&&wishMove!=="-"?<InfoRow label="입주">{wishMove}</InfoRow>:null}
     {conditionRows.length?<InfoRow label="조건"><span className="flex flex-wrap gap-1">{conditionRows.map(c=><Chip key={c.label} text={conditionDetailText(c)}/>)}</span></InfoRow>:null}
     {wishOptions.length?<InfoRow label="옵션"><span className="flex flex-wrap gap-1">{wishOptions.map(o=><Chip key={o} text={o}/>)}</span></InfoRow>:null}
@@ -196,8 +201,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {isVisit&&props.length?<ol aria-label="방문 순서" className="space-y-2">{props.map((p,index)=>{
    const info=visitPropertyInfo(p,customer),key=`info:${p.id}`,area=visitArea(p);
    const partnerName=visitBadge(p)==="공동중개"?p.partnerAgency?.name?.trim()??"":"";
-   const facts=visitCardFacts(p).join(" · ");
-   const hasInfo=Boolean(partnerName||facts||area||info.maintenance||info.moveIn||info.conditions.length||info.options.length||info.notes);
+   const hasInfo=Boolean(partnerName||area||info.maintenance||info.moveIn||info.conditions.length||info.options.length||info.notes);
    return <li key={p.id} className="rounded-[14px] border border-slate-200 bg-white p-3" data-visit-property={p.id}>
     <AgendaCardTitle number={index+1}>{p.arriveTime?<span className="text-[14px] font-bold tabular-nums">{p.arriveTime}</span>:null}</AgendaCardTitle>
     <div className="mt-0.5 flex items-center gap-1.5">
@@ -211,7 +215,6 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
     <AgendaPropertyAmount property={p} scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} visit/>
     {hasInfo?<Fold label="매물 정보" open={open.has(key)} onToggle={()=>toggle(key)}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
      {partnerName?<InfoRow label="공동중개">{partnerName}</InfoRow>:null}
-     {facts?<InfoRow label="구성">{facts}</InfoRow>:null}
      {area?<InfoRow label="평형">{area}</InfoRow>:null}
      {info.maintenance?<InfoRow label="관리비">{info.maintenance}</InfoRow>:null}
      {info.moveIn?<InfoRow label="입주">{info.moveIn}</InfoRow>:null}

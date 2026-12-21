@@ -48,22 +48,22 @@ test("일정 상세와 수정에서 연결 고객만 내 고객으로 표시하�
         await expect(badge.locator("..")).toContainText(name);
         for (const width of [320, 360, 390, 412, 430]) {
           await page.setViewportSize({ width, height: 820 });
-          const layout = await badge.evaluate(el => {
+          const layout = await badge.evaluate((el, detailView) => {
             const row = el.parentElement!;
             const phone = document.querySelector('a[href^="tel:"]')!.getBoundingClientRect();
             const rect = row.getBoundingClientRect();
             const chip = el.getBoundingClientRect();
             return {
               overflow: row.scrollWidth - row.clientWidth,
-              gap: phone.top - rect.bottom,
-              sameLine: (() => {
+              gap: detailView ? 0 : phone.top - rect.bottom,
+              sameLine: detailView ? Math.abs(rect.top + rect.height / 2 - phone.top - phone.height / 2) <= phone.height / 2 : (() => {
                 const value = document.querySelector("[data-agenda-linked-phone]")!.getBoundingClientRect();
                 return Math.abs(value.top + value.height / 2 - phone.top - phone.height / 2) <= 1 && value.right <= phone.left;
               })(),
               inside: rect.left >= 0 && chip.right <= rect.right + 1 && phone.right <= innerWidth,
               lines: el.getClientRects().length,
             };
-          });
+          }, view === "detail");
           expect(layout.overflow).toBeLessThanOrEqual(1);
           expect(layout.gap).toBeGreaterThanOrEqual(0);
           expect(layout.sameLine).toBe(true);
