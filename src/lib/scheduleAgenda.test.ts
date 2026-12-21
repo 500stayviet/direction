@@ -87,8 +87,7 @@ test("임장·기타 목록 요약은 조건 없이 주소만",()=>{
 test("계약·잔금·입주 목록 요약: 금액이 있어도 주소 한 줄을 항상 반환",()=>{
  for(const scheduleKind of ["contract","balance","moveIn"] as const){
   const r=agendaListSummary(s("a",undefined,undefined,{scheduleKind,properties:[prop({address:"성내동 123-4",buildingName:"해피빌",roomNo:"302호",dealType:"전세",deposit:20000})]}),wish);
-  if(scheduleKind==="moveIn")assert.equal(r.condition,"전세 2억");
-  else{assert.ok(r.amount?.startsWith("전세 · ")&&r.amount.includes("2억"),r.amount);}
+  assert.ok(r.amount?.startsWith("전세 · ")&&r.amount.includes("2억"),r.amount);
   assert.equal(r.address,"성내동 123-4");assert.equal(r.detail,"해피빌 302호");
  }
  const withLocation=agendaListSummary(s("b",undefined,undefined,{scheduleKind:"contract",location:"성내동 1",properties:[prop({address:"성내동 1",dealType:"전세",deposit:20000})]}));

@@ -569,3 +569,33 @@ test("기타 일정만 마지막에 1회 AI 호출, 한도 초과 시 원문 저
   await expect(page).toHaveURL(/\/schedules$/);
  }finally{await purgeE2eUser(userId);}
 });
+
+test("기타일정: 제목·일정 내용·주소 순서로 입력하고 목록은 한 줄로 줄이며 상세에 순서대로 보인다",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("agother");
+ let userId:string|undefined;
+ try{
+  await signupViaUi(page,user);await loginViaUi(page,user);userId=(await getAppAuth(page))?.user?.id;
+  await prepareAppPage(page);
+  const title="입주민과 관리사무소가 함께하는 겨울철 장기 수선 계획 및 공용시설 점검 일정 협의";
+  await page.goto("/schedules/new");
+  await page.getByRole("button",{name:"직접 입력"}).click();
+  await page.getByRole("button",{name:"6. 기타일정"}).click();
+  const order=await page.locator("section").evaluateAll(els=>els.map(e=>e.textContent??"").filter(t=>/^(제목|일정 내용|주소|연락처)/.test(t)).map(t=>t.slice(0,4)));
+  expect(order.map(t=>t.trim().slice(0,2))).toEqual(["제목","일정","주소","연락"]);
+  await page.getByLabel("일정명").fill(title);
+  await page.getByLabel("일정 내용",{exact:true}).fill("공용 배관 점검 예정일과 세대별 방문 시간을 함께 정리");
+  await page.getByLabel("주소",{exact:false}).first().fill("서울 강동구 성내동 901-18");
+  await fillAgendaDateTime(page,futureYmd(11),"16:00");
+  await page.getByRole("button",{name:"일정 저장"}).click();
+  await expect(page).toHaveURL(/\/schedules$/);
+  const card=page.locator("[id^=list-navi-]").filter({hasText:"서울 강동구 성내동 901-18"});
+  await expect(card).toBeVisible();
+  const clipped=await card.getByText(title).evaluate(el=>el.scrollWidth>el.clientWidth);
+  expect(clipped).toBe(true);
+  await card.click();
+  await expect(page.getByText("일정 상세")).toBeVisible();
+  const labels=await page.locator("main span, main p").evaluateAll(els=>els.map(e=>e.textContent?.trim()??"").filter(t=>["제목","일정 내용","주소"].includes(t)));
+  expect(labels).toEqual(["제목","일정 내용","주소"]);
+ }finally{await purgeE2eUser(userId);}
+});

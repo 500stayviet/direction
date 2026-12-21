@@ -279,8 +279,8 @@ export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):str
   return [dealType,amount].filter(Boolean).join(" ");
 }
 /** 일정 목록 요약. 방문은 고객 희망 조건과 첫 매물 주소·외 N건, 계약·잔금·입주는 연결 매물 조건 우선(없으면 고객 희망). */
-/** 계약서·잔금에만 거래 종류·금액 줄이 있다. */
-export const agendaHasDeal=(kind:ScheduleKind)=>kind==="contract"||kind==="balance";
+/** 계약서·잔금·입주에 거래 종류·금액 줄이 있다. */
+export const agendaHasDeal=(kind:ScheduleKind)=>kind==="contract"||kind==="balance"||kind==="moveIn";
 /** 거래 종류("월세")와 금액("보증금 5,000만 / 월세 85만")을 나눠 돌려준다. 일정에 직접 저장한 값이 없으면 연결 매물의 값을 쓴다. */
 export function agendaDealParts(s:Pick<Schedule,"contractDealType"|"contractDeposit"|"contractMonthlyRent"|"properties">):{dealType:string;terms:string} {
   const linked=(s.properties??[]).find(p=>p.dealType);
@@ -328,7 +328,7 @@ export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWis
   const address=place?.base??"";
   const detail=place?place.detail:"";
   if(kind==="contract"||kind==="balance"||kind==="moveIn"){
-    const deal=kind!=="moveIn"?agendaDealParts(s):{dealType:"",terms:""};
+    const deal=agendaDealParts(s);
     const linked=props.find(p=>p.dealType);
     const condition=deal.dealType?"":linked?schedulePropertyPrice(linked):wish||"";
     const region=kind!=="moveIn"?props.find(p=>p.visitExternalId)?.visitPublicRegion:"";

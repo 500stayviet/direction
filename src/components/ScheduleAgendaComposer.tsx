@@ -477,6 +477,11 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        {(["매매","전세","월세"] as const).map(v=><button key={v} type="button" aria-pressed={draft.dealType===v} className={`min-h-[36px] rounded-lg border text-[13px] font-semibold ${draft.dealType===v?"border-[#3182F6] bg-sky-50 text-[#1D62C9]":"border-slate-200 bg-white text-slate-600"}`} onClick={()=>patch(draft.dealType===v?{dealType:undefined,deposit:undefined,monthlyRent:undefined}:{dealType:v,...(v==="월세"?{}:{monthlyRent:undefined}),...(draft.dealType==="매매"||v==="매매"?{deposit:undefined,monthlyRent:undefined}:{})})}>{v}</button>)}
       </div>
      </section>:null}
+     {agendaHasDeal(draft.kind)&&draft.dealType?<section className={card} data-agenda-deal-amount>
+      <p className={cardTitle}>금액 <span className="text-[12px] font-normal text-slate-400">(선택)</span></p>
+      <label className="mt-1 flex min-h-9 items-center gap-2 rounded-xl bg-slate-100 px-3"><span className="w-14 shrink-0 text-[12px] text-slate-500">{draft.dealType==="매매"?"매매가":"보증금"}</span><input aria-label={`${draft.dealType==="매매"?"매매가":"보증금"} (만원)`} type="number" inputMode="numeric" min={0} placeholder="0" className="min-h-9 min-w-0 flex-1 bg-transparent text-[13px] font-semibold outline-none placeholder:font-normal placeholder:text-slate-400" value={draft.deposit??""} onChange={e=>patch({deposit:e.target.value===""?undefined:Math.max(0,Number(e.target.value)||0)})}/><span className="shrink-0 text-[12px] text-slate-500">만원</span></label>
+      {draft.dealType==="월세"?<label className="mt-1.5 flex min-h-9 items-center gap-2 rounded-xl bg-slate-100 px-3"><span className="w-14 shrink-0 text-[12px] text-slate-500">월세</span><input aria-label="월세 (만원)" type="number" inputMode="numeric" min={0} placeholder="0" className="min-h-9 min-w-0 flex-1 bg-transparent text-[13px] font-semibold outline-none placeholder:font-normal placeholder:text-slate-400" value={draft.monthlyRent??""} onChange={e=>patch({monthlyRent:e.target.value===""?undefined:Math.max(0,Number(e.target.value)||0)})}/><span className="shrink-0 text-[12px] text-slate-500">만원</span></label>:null}
+     </section>:null}
      {showAddress?<section className={card}>
       {picked?<AgendaCardTitle number={1}><button type="button" aria-label="매물 직접 입력으로 바꾸기" className="min-h-8 text-[12px] font-semibold underline" onClick={()=>patch({location:"",propertyIds:[]})}>직접 입력으로 바꾸기</button></AgendaCardTitle>
       :<label className={cardTitle} htmlFor="agenda-location">{addressLabelText}</label>}
@@ -486,11 +491,6 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        <input id="agenda-location" className={cardInput} aria-label="정확한 주소 (선택)" placeholder="정확한 주소 (선택)" value={draft.location} onChange={e=>patch({location:e.target.value})}/>:null}
       {SCHEDULE_NETWORK_PICKER_ENABLED&&existing?.workspaceShared&&networkScheduleKind(draft.kind)&&selectedCustomer?
        <p className="text-[12px] text-slate-500">{NETWORK_UNSHARE_FIRST}</p>:null}
-     </section>:null}
-     {agendaHasDeal(draft.kind)&&draft.dealType?<section className={card} data-agenda-deal-amount>
-      <p className={cardTitle}>금액 <span className="text-[12px] font-normal text-slate-400">(선택)</span></p>
-      <label className="mt-1 flex min-h-9 items-center gap-2 rounded-xl bg-slate-100 px-3"><span className="w-14 shrink-0 text-[12px] text-slate-500">{draft.dealType==="매매"?"매매가":"보증금"}</span><input aria-label={`${draft.dealType==="매매"?"매매가":"보증금"} (만원)`} type="number" inputMode="numeric" min={0} placeholder="0" className="min-h-9 min-w-0 flex-1 bg-transparent text-[13px] font-semibold outline-none placeholder:font-normal placeholder:text-slate-400" value={draft.deposit??""} onChange={e=>patch({deposit:e.target.value===""?undefined:Math.max(0,Number(e.target.value)||0)})}/><span className="shrink-0 text-[12px] text-slate-500">만원</span></label>
-      {draft.dealType==="월세"?<label className="mt-1.5 flex min-h-9 items-center gap-2 rounded-xl bg-slate-100 px-3"><span className="w-14 shrink-0 text-[12px] text-slate-500">월세</span><input aria-label="월세 (만원)" type="number" inputMode="numeric" min={0} placeholder="0" className="min-h-9 min-w-0 flex-1 bg-transparent text-[13px] font-semibold outline-none placeholder:font-normal placeholder:text-slate-400" value={draft.monthlyRent??""} onChange={e=>patch({monthlyRent:e.target.value===""?undefined:Math.max(0,Number(e.target.value)||0)})}/><span className="shrink-0 text-[12px] text-slate-500">만원</span></label>:null}
      </section>:null}
      {draft.kind==="visit"?<section className={card}>
       {!orderedVisits.length?<div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>방문 매물</p><p className="text-[12px] text-slate-400">최대 {MAX_SCHEDULE_PROPERTIES}곳</p></div>:null}
@@ -513,8 +513,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
       </div>)}
       <div className="grid grid-cols-2 gap-2"><button type="button" disabled={visitProperties.length>=MAX_SCHEDULE_PROPERTIES} className="min-h-11 rounded-xl bg-slate-100 text-[13px] font-bold text-slate-700 disabled:opacity-40" onClick={()=>openVisitSheet(()=>setVisitForm({}))}>＋ 직접 입력</button><button type="button" aria-label="방문 매물 불러오기" disabled={visitProperties.length>=MAX_SCHEDULE_PROPERTIES} className={loadBtn} onClick={()=>openVisitSheet(()=>setDirectPicker(true))}>불러오기</button></div>
      </section>:null}
-     {draft.kind==="other"?<><section className={card}><p className={cardTitle}>{SCHEDULE_LABEL.other}</p><input aria-label="일정명" className={cardInput+" w-full"} value={draft.title} placeholder="일정명 입력" onChange={e=>patch({title:e.target.value})}/></section><section className={card}><p className={cardTitle}>연락처 · 선택</p>{contactField}</section></>:null}
-     {!customerKindMemo?memoBlock:null}
+     {draft.kind==="other"?<><section className={card}><p className={cardTitle}>제목</p><input aria-label="일정명" className={cardInput+" w-full"} value={draft.title} placeholder="제목 입력" onChange={e=>patch({title:e.target.value})}/></section>{memoBlock}<section className={card}><label className={cardTitle} htmlFor="agenda-other-location">주소 <span className="text-[12px] font-normal text-slate-400">(선택)</span></label><input id="agenda-other-location" className={cardInput+" w-full"} placeholder="주소 입력" value={draft.location} onChange={e=>patch({location:e.target.value})}/></section><section className={card}><p className={cardTitle}>연락처 · 선택</p>{contactField}</section></>:null}
+     {!customerKindMemo&&draft.kind!=="other"?memoBlock:null}
      </fieldset>
      {error?<p role="alert" className="text-[12px] text-orange-600">{error}</p>:null}
      <StickyActionBar followKeyboard><Button disabled={busy||timeLocked} fullWidth type="submit" className="!rounded-xl !min-h-11 !py-2 !text-[15px]">{busy?"확인 중…":editingExisting?"수정 완료":"일정 저장"}</Button></StickyActionBar>

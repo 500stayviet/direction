@@ -445,16 +445,16 @@ export default function SchedulesPage() {
                     <div className="flex items-start gap-[5px]">
                       <time className="min-w-11 shrink-0 text-[16px] font-extrabold leading-5 tracking-[-0.03em] text-[#175AAA] tabular-nums">{s.visitTime||"미정"}</time>
                       <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{kind==="other"?SCHEDULE_LABEL[kind]:SCHEDULE_SHORT_LABEL[kind]}</span>
-                      <p className={`min-w-0 flex-1 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere] ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""])}</p>
+                      <p className={`min-w-0 flex-1 text-[13px] font-bold leading-[20px] ${kind==="other"?"truncate":"break-words [overflow-wrap:anywhere]"} ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""])}</p>
                     </div>
-                    {summary.condition?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
+                    {kind==="other"&&notes?<p className="truncate text-[11.5px] leading-[16px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
                     {summary.address||summary.detail||summary.propertyCount?<div className="break-keep [overflow-wrap:anywhere]">
-                    {summary.address?<p className="break-keep text-[12.5px] font-bold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-address title={summary.address}>{summary.address}</p>:null}
+                    {summary.address?<p className={`${kind==="other"?"truncate":"break-keep"} text-[12.5px] font-bold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]`} data-agenda-address title={summary.address}>{summary.address}</p>:null}
                     {summary.detail||summary.propertyCount?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
                     </div>:null}
+                    {summary.condition?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
                     {summary.amount?<p className="text-[11.5px] font-semibold leading-[16px] text-[#243B56]" data-agenda-amount>{summary.amount}</p>:null}
                     {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
-                    {notes?<p className="truncate text-[11.5px] leading-[16px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
                     {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
                     {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}
                   </div>
