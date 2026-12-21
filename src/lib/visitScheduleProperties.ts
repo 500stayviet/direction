@@ -1,7 +1,7 @@
 import { createEmptyProperty, MAX_SCHEDULE_PROPERTIES, needsMaintenanceFee, skipsResidentialExtras } from "./constants";
 import { customerParkingMatters } from "./customerParking";
 import { customerLoanValue, customerNeedValue, formatMoney, getPropertyMoveInLabel, insuranceDepositOf, needsJeonseInsurance, needsLoanFlag, propertyAvailValue, propertyInsuranceValue } from "./format";
-import { conditionDetailText, propertyListBasicFacts, propertyListConditions } from "./listCardPresentation";
+import { conditionDetailText, listCardBudgetText, propertyListBasicFacts, propertyListConditions } from "./listCardPresentation";
 import { wantsYesFits } from "./matchCustomerProperty";
 import { crossesDealGroup } from "./registrationFlow";
 import { toNaviAddress } from "./navi";
@@ -69,13 +69,18 @@ export function visitContacts(p:Property) {
 }
 export function visitContact(p:Property):string {return visitContacts(p)[0]?.phone??"";}
 
-export function visitCardSummary(p:Property, compact=false):string {
+export function schedulePropertyPrice(p:Property):string {
+ if(p.visitExternalId)return visitPriceLabel(p);
+ const dealType=p.dealType??"";
+ const amount=listCardBudgetText({dealType,deposit:p.visitPriceKnown===false?undefined:p.deposit,monthlyRent:p.monthlyRent});
+ return amount.startsWith(dealType)?amount:[dealType,amount].filter(Boolean).join(" ");
+}
+export function visitCardSummary(p:Property):string {
+ if(!p.visitExternalId)return [p.roomType,schedulePropertyPrice(p)].filter(Boolean).join(" · ");
+ // 외부 공개 매물은 선택 시 제공된 항목과 기존 표기만 사용한다.
  const deposit=p.visitPriceKnown===false||p.deposit==null?"":p.deposit.toLocaleString("ko-KR");
  const rent=p.dealType==="월세"&&p.monthlyRent!=null?p.monthlyRent.toLocaleString("ko-KR"):"";
- const amounts=[
-  deposit&&(compact?"":p.dealType==="매매"?"매매가 ":"보증금 ")+deposit,
-  rent&&(compact&&deposit?"":"월세 ")+rent,
- ].filter(Boolean).join(" / ");
+ const amounts=[deposit&&(p.dealType==="매매"?"매매가 ":"보증금 ")+deposit,rent&&"월세 "+rent].filter(Boolean).join(" / ");
  return [p.roomType,p.dealType,amounts].filter(Boolean).join(" · ");
 }
 /** 방문 상세 매물 카드의 유형·평형·방·화 줄. 기존 카드 사실 줄에서 관리비만 빼고(펼친 정보에 둔다) 유형을 앞에 붙인다. */

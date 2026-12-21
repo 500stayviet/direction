@@ -441,21 +441,19 @@ export default function SchedulesPage() {
               <PrefetchHref href={href}/>
               <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{markShareRowSeen("navi",s,myId);goTo(href);}} onSwipeLeft={()=>{if(done){markShareRowSeen("navi",s,myId);goTo(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                 <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
-                  <div className="flex items-start gap-[5px]">
-                    <div className="w-[39px] shrink-0 pt-[1px]"><time className="block text-[13px] font-bold leading-[19px] tabular-nums text-[#243B56]">{s.visitTime||"미정"}</time></div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start gap-[5px]">
-                        <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span>
-                        <p className={`min-w-0 flex-1 line-clamp-2 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere] ${upcomingMode?"":"text-[#586E86]"}`}>{kind==="outing"&&summary.address?summary.address:agendaSubject(s,customers[s.customerId??""])}</p>
-                      </div>
-                      {summary.condition?<p className="mt-[2px] break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
-                      {kind==="visit"&&summary.address?<div className="mt-[2px] flex min-w-0 items-baseline gap-[4px] text-[11.5px] leading-[16px]"><span className="min-w-0 truncate text-[#586E86]" title={summary.address}>{summary.address}</span>{summary.propertyCount?<span className="shrink-0 whitespace-nowrap font-bold text-[#226EDF]">{summary.propertyCount}</span>:null}</div>:summary.propertyCount?<p className="mt-[2px] text-[11.5px] leading-[16px] text-[#586E86]">{summary.propertyCount}</p>:null}
-                      {kind==="outing"?(summary.detail?<p className="mt-[2px] line-clamp-2 text-[11.5px] leading-[16px] text-[#586E86] break-keep [overflow-wrap:anywhere]">{summary.detail}</p>:null):kind!=="visit"&&summary.address?<p className="mt-[2px] line-clamp-2 text-[11.5px] leading-[16px] text-[#586E86] break-keep [overflow-wrap:anywhere]" data-agenda-address>{summary.address}</p>:null}
-                      {jointLine?<p className="mt-[2px] line-clamp-2 break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
-                      {notes?<p className="mt-[2px] truncate text-[11.5px] leading-[16px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
-                      {sharer?<p className="mt-[2px] text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
-                      {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}
+                  <div className="flex min-w-0 flex-col gap-1 break-keep [overflow-wrap:anywhere] max-[340px]:gap-0.5">
+                    <div className="flex items-start gap-[5px]">
+                      <time className="min-w-11 shrink-0 text-[16px] font-extrabold leading-5 tracking-[-0.03em] text-[#175AAA] tabular-nums">{s.visitTime||"미정"}</time>
+                      <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{kind==="other"?SCHEDULE_LABEL[kind]:SCHEDULE_SHORT_LABEL[kind]}</span>
+                      <p className={`min-w-0 flex-1 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere] ${upcomingMode?"":"text-[#586E86]"}`}>{kind==="outing"&&summary.address?summary.address:agendaSubject(s,customers[s.customerId??""])}</p>
                     </div>
+                    {summary.condition?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
+                    {kind==="visit"&&summary.address?<div className="flex min-w-0 items-baseline gap-1 text-[11.5px] leading-[16px]"><span className="min-w-0 text-[#586E86]" title={summary.address}>{summary.address}</span>{summary.propertyCount?<span className="shrink-0 whitespace-nowrap font-bold text-[#226EDF]">{summary.propertyCount}</span>:null}</div>:summary.propertyCount?<p className="text-[11.5px] leading-[16px] text-[#586E86]">{summary.propertyCount}</p>:null}
+                    {kind==="outing"?(summary.detail?<p className="text-[11.5px] leading-[16px] text-[#586E86] break-keep [overflow-wrap:anywhere]">{summary.detail}</p>:null):kind!=="visit"&&summary.address?<p className="text-[11.5px] leading-[16px] text-[#586E86] break-keep [overflow-wrap:anywhere]" data-agenda-address>{summary.address}</p>:null}
+                    {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
+                    {notes?<p className="text-[11.5px] leading-[16px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
+                    {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
+                    {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}
                   </div>
                   {s.workspaceId&&!blockScheduleShare(s)?<div className="mt-[4px] flex justify-end"><TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/></div>:null}
                 </div>

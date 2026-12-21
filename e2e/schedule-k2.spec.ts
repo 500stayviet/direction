@@ -60,7 +60,8 @@ test("방문 매물 연락처와 모바일 배치",async({page},testInfo)=>{
   await button("방문 매물 추가").click();
   const first=button("1번 방문 매물 수정");
   await expect(first).toContainText("임차인 010-2222-3333 · 임대인 010-5555-6666");
-  await expect(first.locator("[data-loaded-badge]")).toHaveText(["내매물"]);
+  // 직접 입력한 일반 매물에는 원본 연결이 없다.
+  await expect(first.locator("[data-loaded-badge]")).toHaveCount(0);
   await expect(button("2번 방문 매물 수정").locator("[data-loaded-badge]")).toHaveText(["공동중개"]);
   await capture(page,testInfo,"A-cards",first);
   await button("일정 저장").click();
@@ -68,6 +69,8 @@ test("방문 매물 연락처와 모바일 배치",async({page},testInfo)=>{
   await page.locator("[id^=list-navi-]").filter({hasText:"010-1234-5678"}).click();
   const cards=page.locator("[data-visit-property]");
   await expect(cards).toHaveCount(2);
+  await expect(cards.first().locator("[data-loaded-badge]")).toHaveCount(0);
+  await expect(cards.last().locator("[data-loaded-badge]")).toHaveText("공동중개");
   await expect(cards.first()).not.toContainText("010");
   await expect(cards.last()).toContainText("301호");
   await capture(page,testInfo,"B-detail",cards.first());
@@ -114,6 +117,40 @@ test("구버전 단일 연락처가 임차인으로 유지되고 임대인 추�
   await expect(modal).toContainText("010-7777-6666");
   await expect(modal).toContainText("010-5555-6666");
  }finally{await purgeE2eUser(userId);}
+});
+
+test("입주·임장 일정의 날짜, 내매물 연결, 금액을 상세와 수정에서 동일하게 표시한다",async({page})=>{
+ requireE2eBackendEnv(test);
+ const user=uniqueUser("schlink");
+ let userId:string|undefined;
+ try{
+  await prepareAppPage(page);
+  await signupViaUi(page,user);
+  await loginViaUi(page,user);
+  const ownerUserId=(await getAppAuth(page))!.user.id;
+  userId=ownerUserId;
+  const source=await insertSharedProperty({ownerUserId,workspaceId:null,shared:false,marker:"원본"});
+  const day=futureYmd(12);
+  for(const [i,kind] of (["moveIn","outing","moveIn"] as const).entries()){
+   const linked=i!==2;
+   const {id}=await insertSchedule({
+    ownerUserId,visitDate:day,visitTime:"09:00",scheduleKind:kind,guestName:kind==="moveIn"?"정나루":undefined,
+    propertyPatch:{listedFromId:linked?source.id:"removed-listing",dealType:"월세",deposit:4000,monthlyRent:180,roomNo:"201호"},
+    payloadPatch:{notes:"현관에서 만나기"},
+   });
+   await page.goto("/schedules/"+id);
+   const header=page.locator("[data-schedule-summary]");
+   await expect(header.locator("time")).toContainText("오전 9:00");
+   await expect(header).toContainText(kind==="moveIn"?"입주일정":"임장일정");
+   const card=page.locator("[data-agenda-property-summary]");
+   for(const view of ["상세","수정"]){
+    if(view==="수정")await page.getByRole("button",{name:"수정",exact:true}).click();
+    await expect(card).toContainText("201호");
+    await expect(card).toContainText("월세 4,000만 / 180만");
+    await expect(card.locator('[data-loaded-badge="내매물"]')).toHaveCount(linked?1:0);
+   }
+  }
+ }finally{await purgeE2eUser(userId)}
 });
 
 test("계약서·잔금의 공동중개 자동 입력 및 고객 카드 예외",async({page},testInfo)=>{

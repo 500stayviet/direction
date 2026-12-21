@@ -3,7 +3,7 @@ import { agendaPlace } from "./visitPlace";
 import { propertyAddressView } from "./propertyRoomNo";
 import { listCardBudgetText } from "./listCardPresentation";
 import { formatPhone } from "./format";
-import { visitBadge,visitPriceLabel } from "./visitScheduleProperties";
+import { visitBadge,schedulePropertyPrice } from "./visitScheduleProperties";
 import { isScheduleEnded } from "./date";
 export const SCHEDULE_KINDS: readonly ScheduleKind[] = ["visit","contract","balance","moveIn","outing","other"];
 export const SCHEDULE_LABEL: Record<ScheduleKind,string> = {visit:"고객 방문일정",contract:"계약서 작성",balance:"잔금일정",moveIn:"입주일정",outing:"임장일정",other:"기타일정"};
@@ -306,7 +306,7 @@ export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWis
   const address=[...new Set([location,...props.map(joinAddress)].filter(Boolean))][0]??"";
   if(kind==="contract"||kind==="balance"||kind==="moveIn"){
     const linked=props.find(p=>p.dealType);
-    const condition=linked?visitPriceLabel(linked):wish?`희망 ${wish}`:"";
+    const condition=linked?schedulePropertyPrice(linked):wish?`희망 ${wish}`:"";
     const region=kind!=="moveIn"?props.find(p=>p.visitExternalId)?.visitPublicRegion:"";
     return {condition,propertyCount:"",address:address||region||"",joint,detail:""};
   }

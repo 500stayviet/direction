@@ -42,8 +42,8 @@ import { confirmForeignTeamEdit,isForeignTeamItem } from "@/lib/teamActionGuard"
 import { ownsVisitDraft,visitRegistrationIds,VISIT_REGISTRATION_ENABLED,type VisitRegistrationChoice } from "@/lib/visitPropertyRegistration";
 import { VisitPropertyPicker } from "@/components/VisitPropertyPicker";
 import { ScheduleLoadSheet } from "@/components/ScheduleLoadSheet";
-import { VisitAddress } from "@/components/VisitAddress";
-import { assignVisitSlotTimes,moveVisitSlot,visitBadge,visitCanNavigate,visitContact,visitContacts,visitCardSummary } from "@/lib/visitScheduleProperties";
+import { AgendaPropertySummary } from "@/components/VisitAddress";
+import { assignVisitSlotTimes,moveVisitSlot,visitBadge,visitCanNavigate,visitContact,visitContacts } from "@/lib/visitScheduleProperties";
 import { formatPhone } from "@/lib/format";
 
 type Message=AgendaChatMessage;
@@ -402,7 +402,6 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   setVisitProperties(items);patch({propertyIds:items.map(p=>p.id)});setDirectPicker(false);setVisitForm(null);};
  const addressLabelText=draft.kind==="outing"?"임장 주소":draft.kind==="moveIn"?"입주 주소":"매물 주소";
  const picked=networkPreview?.epoch===authEpoch?networkPreview.property:selectedProperties[0];
- const pickedSub=picked?visitCardSummary(picked):"";
  const selectNetworkProperty=(property:Property)=>{
   if(existing?.workspaceShared||!draft.customerId||!networkScheduleKind(draft.kind))return;
   const previous=picked?.visitExternalId===property.visitExternalId?picked:undefined;
@@ -460,7 +459,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      {customerCard}
      {showAddress?<section className={card}>
       <div className="flex items-center justify-between gap-2"><label className={cardTitle} htmlFor="agenda-location">{addressLabelText}</label>{picked?<button type="button" aria-label="매물 직접 입력으로 바꾸기" className="min-h-8 text-[12px] font-semibold text-slate-500 underline" onClick={()=>patch({location:"",propertyIds:[]})}>직접 입력으로 바꾸기</button>:null}</div>
-      {picked?<div data-agenda-property-card className="flex min-w-0 items-center gap-2 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-3"><div className="min-w-0 flex-1"><p className="break-keep text-[15px] font-bold leading-snug [overflow-wrap:anywhere]"><VisitAddress property={picked}/></p>{pickedSub?<p className="mt-0.5 break-keep text-[12px] leading-snug text-slate-600 [overflow-wrap:anywhere]">{pickedSub}</p>:null}</div><button type="button" aria-label="다른 매물 불러오기" className="min-h-11 shrink-0 text-[12px] font-bold text-[#1D62C9]" onClick={()=>setDirectPicker(true)}>다른 매물</button></div>
+      {picked?<div data-agenda-property-card className="flex min-w-0 items-center gap-2 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-3"><div className="min-w-0 flex-1"><AgendaPropertySummary property={picked} selectedId={properties.some(source=>source===picked)?picked.id:undefined}/></div><button type="button" aria-label="다른 매물 불러오기" className="min-h-11 shrink-0 text-[12px] font-bold text-[#1D62C9]" onClick={()=>setDirectPicker(true)}>다른 매물</button></div>
       :<div className="flex items-center gap-2"><input id="agenda-location" className={cardInput} placeholder="주소 직접 입력" value={addressValue} onChange={e=>patch({location:e.target.value,propertyIds:[]})}/><button type="button" aria-label="매물 불러오기" className={loadBtn} onClick={()=>setDirectPicker(true)}>불러오기</button></div>}
       {picked?.visitExternalId&&networkScheduleKind(draft.kind)&&SCHEDULE_NETWORK_PICKER_ENABLED?
        <input id="agenda-location" className={cardInput} aria-label="정확한 주소 (선택)" placeholder="정확한 주소 (선택)" value={draft.location} onChange={e=>patch({location:e.target.value})}/>:null}
@@ -475,8 +474,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        <button type="button" aria-label={`${i+1}번 방문 매물 수정`} className="flex min-h-11 min-w-0 flex-1 items-start gap-1 text-left" onClick={()=>openVisitSheet(()=>setVisitForm({editId:p.id}))}>
         <span className="w-[38px] shrink-0 pt-0.5 text-[14px] font-bold tabular-nums text-[#3182F6]">{p.arriveTime||"미정"}</span>
         <span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">
-         <span className="block text-[14px] font-bold leading-snug"><VisitAddress property={p}/></span>
-         <span className="mt-0.5 block text-[12px] leading-snug text-slate-600">{visitCardSummary(p)}</span>
+         <AgendaPropertySummary property={p} visit/>
          <span className="mt-0.5 block text-[12px] leading-snug text-slate-500">
           {visitContacts(p).map(({label,phone},index)=><span key={label}>{index?" · ":null}<span className="inline-block max-w-full">{label} {formatPhone(phone)}</span></span>)}
           {visitBadge(p)==="공동중개"&&!visitContact(p)?p.partnerAgency?.name:null}
@@ -496,7 +494,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        {picked&&visitBadge(picked)==="공동중개"?<p className="text-[11px] text-slate-500">공동중개 매물을 불러오면 자동 입력(수정 가능)</p>:null}
       </>:null}
      </section>:null}
-     {draft.kind==="other"?<><section className={card}><p className={cardTitle}>업무</p><input aria-label="일정명" className={cardInput+" w-full"} value={draft.title} placeholder="업무명 입력" onChange={e=>patch({title:e.target.value})}/><label className="block"><span className={cardTitle}>장소 (선택)</span><input aria-label="장소 (선택)" className={cardInput+" mt-1 w-full"} placeholder="장소 입력 (선택)" value={draft.location} onChange={e=>patch({location:e.target.value})}/></label></section><section className={card}><p className={cardTitle}>연락처 · 선택</p>{contactField}</section></>:null}
+     {draft.kind==="other"?<><section className={card}><p className={cardTitle}>{SCHEDULE_LABEL.other}</p><input aria-label="일정명" className={cardInput+" w-full"} value={draft.title} placeholder="일정명 입력" onChange={e=>patch({title:e.target.value})}/><label className="block"><span className={cardTitle}>장소 (선택)</span><input aria-label="장소 (선택)" className={cardInput+" mt-1 w-full"} placeholder="장소 입력 (선택)" value={draft.location} onChange={e=>patch({location:e.target.value})}/></label></section><section className={card}><p className={cardTitle}>연락처 · 선택</p>{contactField}</section></>:null}
      {draft.kind==="visit"?<VisitMemo value={draft.notes} onChange={notes=>patch({notes})} initiallyOpen={advanced}/>: (advanced||Boolean(draft.notes))?<section className={card}>
       <label className="block"><span className={cardTitle}>메모</span><textarea aria-label="메모 (선택)" className="mt-1 min-h-[72px] w-full rounded-xl bg-slate-100 px-3 py-2.5 text-[14px] outline-none placeholder:text-slate-400" rows={2} value={draft.notes} onChange={e=>patch({notes:e.target.value})}/></label>
      </section>:<button type="button" className="flex min-h-11 items-center gap-2 px-1 text-[14px] font-semibold text-slate-600" onClick={()=>setAdvanced(true)}><span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100">+</span>메모 추가</button>}
