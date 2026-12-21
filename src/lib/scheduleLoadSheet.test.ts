@@ -37,12 +37,16 @@ describe("scheduleLoadSheet", () => {
     assert.equal(defaultLoadTab(false), "mine");
   });
 
-  it("매물 탭: 내 매물/팀 공유 분리, 고객이 없으면 매칭 비어 있음", () => {
+  it("매물 탭: 내 매물만 표시, 고객이 없으면 매칭 비어 있음", () => {
     const mine = prop("a");
     const team = prop("b", { createdBy: "other", ownerUserId: "other", workspaceShared: true });
     const t = propertyLoadTabs({ properties: [mine, team, mine], userId: "me" });
     assert.deepEqual(ids(t.mine), ["a"]);
-    assert.deepEqual(ids(t.team), ["b"]);
+    assert.deepEqual(Object.keys(t), ["match","mine"]);
+    const c = cust("x");
+    const input = {properties:[team,mine], customer:c, userId:"me"};
+    assert.deepEqual(ids(propertyLoadTabs(input).match), ["a","b"]);
+    assert.deepEqual(ids(propertyLoadTabs({...input,excluded:new Set([matchPairKey("x","b")])}).match), ["a"]);
     assert.deepEqual(t.match, []);
   });
 
@@ -64,6 +68,7 @@ describe("scheduleLoadSheet", () => {
     const t = customerLoadTabs({ customers: [a, b, c], property: p, userId: "me" });
     assert.deepEqual(ids(t.recent), ["b", "c", "a"]);
     assert.deepEqual(ids(t.mine), ["a", "c"]);
+    assert.equal(t.match.at(-1)?.id,"b");
     assert.deepEqual(ids(t.match).sort(), ["a", "b", "c"]);
     const ex = customerLoadTabs({ customers: [a, b, c], property: p, userId: "me", excluded: new Set([matchPairKey("a", "p1")]) });
     assert.deepEqual(ids(ex.match).sort(), ["b", "c"]);
@@ -74,7 +79,12 @@ describe("scheduleLoadSheet", () => {
     const team = propertyLoadRow(prop("b", { createdBy: "other", ownerUserId: "other", buildingName: "해피빌", roomNo: "302호" }), "me");
     assert.equal(team.team, true);
     assert.equal(team.badge, "전세");
-    assert.match(team.sub, /해피빌 · 302호 · 원룸/);
+    assert.equal(team.sub,"해피빌 302호 · 원룸");
+    assert.equal(team.author,"t");
+    assert.equal(team.note,undefined);
+    assert.equal(propertyLoadRow(prop("a"),"me").author,undefined);
+    assert.equal(customerLoadRow(cust("x",{createdBy:"other"}),"me").author,"t");
+    assert.equal(propertyLoadRow(prop("a",{address:""}),"me").sub,"원룸");
     assert.equal(propertyLoadRow(prop("a", { address: " " }), "me").title, "주소 미입력");
     assert.equal(propertyLoadRow(prop("a"), "me").team, false);
     const noPhone = customerLoadRow(cust("박서준", { phone: "" }), "me");

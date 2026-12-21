@@ -1,20 +1,21 @@
-import { customerListConditions, listCardBudgetText, propertyListConditions, conditionDetailText, type ListConditionRows } from "@/lib/listCardPresentation";
-import { getCustomerMoveInListLabel, getPropertyMoveInLabel } from "@/lib/format";
+import { customerListConditions, listCardBudgetText, conditionDetailText, type ListConditionRows } from "@/lib/listCardPresentation";
+import { getCustomerMoveInListLabel } from "@/lib/format";
 import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { groupedMatchesForCustomer, groupedMatchesForProperty } from "@/lib/matchDisplay";
 import { isForeignTeamItem } from "@/lib/teamActionGuard";
 import { agendaCustomerTitle } from "@/lib/scheduleAgenda";
-import { schedulePropertyPrice, visitCardFacts, visitArea } from "@/lib/visitScheduleProperties";
+import { propertyAddressView } from "@/lib/propertyRoomNo";
+import { normalizeRoomType } from "@/lib/constants";
+import { schedulePropertyPrice } from "@/lib/visitScheduleProperties";
 import type { Customer, ListedProperty } from "@/lib/types";
 
-/** 불러오기 시트 탭. 매물은 match/mine/team, 고객은 match/mine/recent를 쓴다. */
-export type LoadSheetTab = "match" | "mine" | "team" | "recent";
-export const PROPERTY_LOAD_TABS: readonly LoadSheetTab[] = ["match", "mine", "team"];
+/** 불러오기 시트 탭. 매물은 match/mine, 고객은 match/mine/recent를 쓴다. */
+export type LoadSheetTab = "match" | "mine" | "recent";
+export const PROPERTY_LOAD_TABS = ["match", "mine"] as const;
 export const CUSTOMER_LOAD_TABS: readonly LoadSheetTab[] = ["match", "mine", "recent"];
 export const LOAD_TAB_LABEL: Record<LoadSheetTab, { property: string; customer: string }> = {
   match: { property: "매칭", customer: "매칭" },
   mine: { property: "내 매물", customer: "내 고객" },
-  team: { property: "팀 공유", customer: "팀 공유" },
   recent: { property: "최근", customer: "최근" },
 };
 
@@ -25,7 +26,8 @@ export type LoadRow = {
   title: string;
   sub: string;
   price: string;
-  note: string;
+  note?: string;
+  author?: string;
   team: boolean;
 };
 
@@ -44,16 +46,14 @@ const positiveNotes =(rows: ListConditionRows) =>
   rows.flat().filter(c => c.tone === "yes").map(conditionDetailText);
 
 export function propertyLoadRow(p: ListedProperty, userId: string | null | undefined): LoadRow {
-  const address = (p.address ?? "").trim();
-  const area = visitArea(p);
-  const move = getPropertyMoveInLabel(p);
+  const { base, detail } = propertyAddressView(p);
   return {
     id: p.id,
     badge: p.dealType || "매물",
-    title: address || "주소 미입력",
-    sub: [p.buildingName, p.roomNo, ...visitCardFacts(p), area].map(v => (v ?? "").toString().trim()).filter(Boolean).join(" · "),
+    title: base || "주소 미입력",
+    sub: [detail, normalizeRoomType(p.roomType) ?? p.roomType].filter(Boolean).join(" · "),
     price: schedulePropertyPrice(p),
-    note: [moveInNote(move), ...positiveNotes(propertyListConditions(p))].filter(Boolean).join(" · "),
+    author: isTeam(p, userId) ? p.createdByName?.trim() : undefined,
     team: isTeam(p, userId),
   };
 }
@@ -69,6 +69,7 @@ export function customerLoadRow(c: Customer, userId: string | null | undefined):
     sub: [name ? (c.phone ?? "").trim() || "전화번호 없음" : "", c.roomType, (regions.length ? regions : c.preferredGus ?? []).join("·")].filter(Boolean).join(" · "),
     price: listCardBudgetText(c),
     note: [moveInNote(move), ...positiveNotes(customerListConditions(c))].filter(Boolean).join(" · "),
+    author: isTeam(c, userId) ? c.createdByName?.trim() : undefined,
     team: isTeam(c, userId),
   };
 }
@@ -100,14 +101,18 @@ export type PropertyLoadInput = {
   filter?: MatchAmountFilter | null;
 };
 
+// ownAll은 내 항목과 공유받은 팀 항목을 모두 포함한다. 각 그룹 내 매칭 순서는 유지한다.
+function mineFirst<T extends Customer | ListedProperty>(items:T[], userId:string|null|undefined) {
+  return [...items].sort((a,b) => Number(isTeam(a,userId)) - Number(isTeam(b,userId)));
+}
+
 /** 매물 불러오기 탭별 목록. 매칭은 기존 groupedMatchesForCustomer 결과(제외 반영)를 그대로 쓴다. */
-export function propertyLoadTabs(input: PropertyLoadInput): Record<"match" | "mine" | "team", ListedProperty[]> {
+export function propertyLoadTabs(input: PropertyLoadInput): Record<"match" | "mine", ListedProperty[]> {
   const { properties, customer, userId, excluded, filter } = input;
   const unique = [...new Map(properties.map(p => [p.id, p])).values()];
   return {
-    match: customer ? groupedMatchesForCustomer(customer, unique, userId, filter, excluded).ownAll : [],
+    match: customer ? mineFirst(groupedMatchesForCustomer(customer, unique, userId, filter, excluded).ownAll, userId) : [],
     mine: unique.filter(p => !isTeam(p, userId)),
-    team: unique.filter(p => isTeam(p, userId)),
   };
 }
 
@@ -124,7 +129,7 @@ export function customerLoadTabs(input: CustomerLoadInput): Record<"match" | "mi
   const { customers, property, userId, excluded, filter } = input;
   const unique = [...new Map(customers.map(c => [c.id, c])).values()];
   return {
-    match: property ? groupedMatchesForProperty(property, unique, userId, filter, excluded).ownAll : [],
+    match: property ? mineFirst(groupedMatchesForProperty(property, unique, userId, filter, excluded).ownAll, userId) : [],
     mine: unique.filter(c => !isTeam(c, userId)),
     recent: [...unique].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "")),
   };

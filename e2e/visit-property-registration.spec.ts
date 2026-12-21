@@ -45,10 +45,11 @@ test("방문 매물 등록 선택은 확정한 행에만 남고 시트 취소·�
     define:{"process.env.NODE_ENV":'"production"', "process.env":"{}"},
     bundle:true,write:false,jsx:"automatic",platform:"browser",
     plugins:[{name:"isolated-visit",setup(b){
-      b.onResolve({filter:/^@\/(hooks\/(useNetworkMatches|useMatchAmountFilter|useMatchPrefs)|lib\/(auth|networkMatchClient|storage)|components\/(PropertyLoadPicker|AppLoading))$/},
+      b.onResolve({filter:/^@\/(hooks\/(useEntityList|useNetworkMatches|useMatchAmountFilter|useMatchPrefs)|lib\/(auth|networkMatchClient|storage)|components\/(PropertyLoadPicker|AppLoading))$/},
         args=>({path:args.path,namespace:"mock"}));
       b.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
         export const AppLoading=()=>null, networkPairKey=()=>"", getAuthEpoch=()=>1,
+         usePropertiesList=()=>{throw Error("unexpected list read in direct input")}, getSessionUserId=()=>null,
          subscribeAuthChange=()=>()=>{}, fetchScheduleNetworkProperties=async()=>({ok:false}), verifyNetworkCard=async()=>"error", getAccessToken=async()=>null, peekCurrentUser=()=>null,
          readVisitRegistrationListings=async()=>{
            window.readCount=(window.readCount||0)+1;

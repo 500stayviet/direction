@@ -158,7 +158,7 @@ test("입주·임장 일정의 날짜, 내매물 연결, 금액을 상세와 수
    for(const view of ["상세","수정"]){
     if(view==="수정")await page.getByRole("button",{name:"수정",exact:true}).click();
     await expect(card).toContainText("201호");
-    await expect(card).toContainText("월세 4,000만 / 180만");
+    await expect(card.locator("[data-agenda-facts] > span")).toHaveText(["월세 · 원룸","보증금 4,000만 / 월세 180만"]);
     await expect(card.locator("[data-loaded-badge]")).toHaveText([linked?"내 매물":"저장 사본"]);
    }
   }
@@ -181,13 +181,13 @@ test("계약서·잔금의 공동중개 자동 입력 및 고객 카드 예외",
   const property=await insertSharedProperty({ownerUserId:userId!,workspaceId:null,marker:"k2",shared:false});
   await update("listed_properties",property.id,{hasPartnerAgency:true,partnerAgency:{name:"한결부동산",phone:"02-123-4567",dong:""}});
   const fixtures=[
-   ["D-customer","김민수","010-1234-5678","아파트","희망 아파트 · 방 3 · 화장실 2"],
+   ["D-customer","김민수","010-1234-5678","아파트","월세 · 아파트 · 방 3 · 화장실 2"],
    ["E-empty","조건없음","010-1111-3333","",""],
-   ["E-no-phone","번호없음","","원룸","희망 원룸 · 방 1 · 화장실 1"],
-   ["E-commercial","상가고객","010-2222-8888","상가","희망 상가"],
-   ["E-long","긴조건","010-3333-9999","오피스텔","희망 오피스텔 · 방 2 · 화장실 1"],
-   ["F-number","","010-2345-9999","원룸","희망 원룸 · 방 1 · 화장실 1"],
-   ["F-none","","","원룸","희망 원룸 · 방 1 · 화장실 1"],
+   ["E-no-phone","번호없음","","원룸","월세 · 원룸"],
+   ["E-commercial","상가고객","010-2222-8888","상가","월세 · 상가"],
+   ["E-long","긴조건","010-3333-9999","오피스텔","월세 · 오피스텔 · 방 2 · 화장실 1"],
+   ["F-number","","010-2345-9999","원룸","월세 · 원룸"],
+   ["F-none","","","원룸","월세 · 원룸"],
   ];
   for(const [tag,name,phone,roomType] of fixtures){
    const {id}=await insertCustomer({ownerUserId:userId!,name,phone,roomType});
@@ -231,7 +231,7 @@ test("계약서·잔금의 공동중개 자동 입력 및 고객 카드 예외",
    await expect(card.locator("[data-agenda-linked-phone]")).toHaveCount(phone?1:0);
    if(wish)await expect(card.getByText(wish,{exact:true})).toBeVisible();
    else await expect(card).not.toContainText("희망");
-   if(tag==="D-customer")await expect(card).toContainText("월세 · 보증금 5,000 / 월세 100");
+   if(tag==="D-customer")await expect(card).toContainText("보증금 5,000만 / 월세 100만");
    await capture(page,testInfo,tag,card);
   }
  }finally{await purgeE2eUser(userId);}

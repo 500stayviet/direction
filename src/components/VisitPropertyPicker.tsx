@@ -14,7 +14,7 @@ import {LOAD_TAB_LABEL,PROPERTY_LOAD_TABS,propertyLoadRow,propertyLoadTabs,prope
 import {MAX_SCHEDULE_PROPERTIES,PROPERTY_OPTIONS,bathroomCountOptionsForType,roomCountOptionsForType} from "@/lib/constants";
 import {formatMoney,formatMoveInRange} from "@/lib/format";
 import {VisitPropertyRegistration} from "@/components/VisitPropertyRegistration";
-import { ListedBadges, PropertyBadges } from "./VisitAddress";
+import { ScheduleLoadRow, PublicLoadRow, RecommendedHeading, noMatchText } from "./ScheduleLoadRow";
 import {isDirectVisitProperty,type VisitRegistrationChoice} from "@/lib/visitPropertyRegistration";
 import {getAuthEpoch} from "@/lib/auth";
 import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,newVisitSlot,visitAddressLabel,visitBadge,visitDirectFields,visitDealChangePatch,visitDirectPrepare,visitPriceLabel,visitSlotKey} from "@/lib/visitScheduleProperties";
@@ -46,7 +46,7 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
  registrationIds?:readonly string[];
  onClose:()=>void;onConfirm:(p:Property[],choice?:VisitRegistrationChoice)=>void;loading?:boolean;failed?:boolean;onRetry?:()=>void;
 }){
- const [tab,setTab]=useState<"match"|"mine"|"team">(customer?"match":"mine");
+ const [tab,setTab]=useState<"match"|"mine">(customer?"match":"mine");
  const [working,setWorking]=useState<Property[]>(selected);
  const [query,setQuery]=useState("");
  const previewAuto=(d:Property)=>{
@@ -79,7 +79,7 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
  const tabLists=useMemo(()=>propertyLoadTabs({properties:candidates,customer,userId,excluded,filter}),[customer,candidates,userId,filter,excluded]);
  const displayed=tabLists[tab].filter(p=>propertyMatchesQuery(p,query));
  /** 매칭 탭 숫자 = 내부 + 같은 탭의 외부 결과. 외부가 로딩/오류면 0으로 확정하지 않고 "+"를 붙인다. */
- const tabCount=(key:"match"|"mine"|"team")=>{
+ const tabCount=(key:"match"|"mine")=>{
   const internal=tabLists[key].length;
   if(key!=="match"||!externalAllowed)return String(internal);
   return external.status==="ready"?String(internal+networkRows.length):internal+"+";
@@ -258,21 +258,24 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
  return <>
   <Modal open={!timeOpen} onClose={closeSheet} dense dismissOnDrag scheduleBackDismiss title={mode==="direct"?(editing?"방문 매물 수정":"방문 매물 직접 입력"):"방문 매물 불러오기"} showClose footer={footer}>
    {mode==="direct"&&draft?renderForm(draft):<>
-    {customer?<div className="rounded-lg bg-sky-50 px-2 py-1 text-[13px] font-bold">{customer.name} <span className="text-[11px] font-normal text-slate-500">{[customer.roomType,customer.dealType].filter(Boolean).join(" · ")}</span></div>:null}
-    <div role="tablist" aria-label="매물 구분" className="mt-1 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">{PROPERTY_LOAD_TABS.map(t=>{const key=t as "match"|"mine"|"team";return <button key={t} type="button" role="tab" aria-selected={tab===key} onClick={()=>setTab(key)} className={`min-h-10 rounded-lg text-[13px] font-semibold ${tab===key?"bg-white text-slate-900 shadow-sm":"text-slate-500"}`}>{LOAD_TAB_LABEL[t].property} <span className={tab===key?"text-[#3182F6]":""}>{tabCount(key)}</span></button>;})}</div>
+    {customer?<div className="rounded-lg bg-sky-50 px-2 py-1 text-[13px] font-bold [overflow-wrap:anywhere]">{customer.name} <span className="text-[11px] font-normal text-slate-500">{[customer.roomType,customer.dealType].filter(Boolean).join(" · ")}</span></div>:null}
+    <div role="tablist" aria-label="매물 구분" className="mt-1 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">{PROPERTY_LOAD_TABS.map(t=>{const key=t;return <button key={t} type="button" role="tab" aria-selected={tab===key} onClick={()=>setTab(key)} className={`min-h-10 rounded-lg text-[13px] font-semibold ${tab===key?"bg-white text-slate-900 shadow-sm":"text-slate-500"}`}>{LOAD_TAB_LABEL[t].property} <span className={tab===key?"text-[#3182F6]":""}>{tabCount(key)}</span></button>;})}</div>
     <input type="search" aria-label="주소·건물명 검색" className={field+" mt-1"} placeholder="주소·건물명 검색" value={query} onChange={e=>setQuery(e.target.value)}/>
-    <p className="mt-1 text-[12px] text-slate-500">선택 {working.length}/{MAX_SCHEDULE_PROPERTIES}</p>
+    <p className="mt-1 text-[12px] text-slate-500" role="status">방문 매물 {working.length}/{MAX_SCHEDULE_PROPERTIES}곳 선택
+     {limit && <span className="block">최대 {MAX_SCHEDULE_PROPERTIES}곳까지 담을 수 있습니다</span>}
+    </p>
+    {tab==="match" && customer && <RecommendedHeading count={displayed.length}/>}
     <div className="mt-1 space-y-1">
      {loading&&!displayed.length?<AppLoading compact/>:failed&&!displayed.length?<div role="alert" className="text-[12px] text-slate-500">매물을 불러오지 못했습니다. <button type="button" className="text-[#0E7490] min-h-9 font-semibold" onClick={onRetry}>다시 시도</button></div>:displayed.length?displayed.map(p=>{
       const checked=working.some(x=>visitSlotKey(x)==="listed:"+p.id);
       const row=propertyLoadRow(p,userId);
-      return <label key={p.id} className="flex min-h-[64px] items-center gap-2 border-b border-slate-100 px-1 py-1 text-[13px]"><input type="checkbox" checked={checked} disabled={!checked&&limit} onChange={()=>toggleListed(p)}/><span className="min-w-0 flex-1"><ListedBadges property={p} viewer={userId}/><span className="block break-words font-bold leading-tight">{row.title}</span>{row.sub?<span className="mt-0.5 block break-keep break-words text-[12px] leading-tight text-slate-500">{row.sub}</span>:null}{row.price?<span className="mt-0.5 block break-words text-[13px] font-bold leading-tight">{row.price}</span>:null}{row.note?<span className="mt-0.5 block break-words text-[12px] font-semibold leading-tight text-[#3182F6]">{row.note}</span>:null}</span></label>;
-     }):<p className="text-[12px] text-slate-500">해당 매물이 없습니다.</p>}
+      return <label key={p.id} className="flex min-h-[64px] items-center gap-2 border-b border-slate-100 px-1 py-1 text-[13px]"><input type="checkbox" checked={checked} disabled={!checked&&limit} onChange={()=>toggleListed(p)}/><ScheduleLoadRow property={p} row={row} viewer={userId}/></label>;
+     }):<p className="text-[12px] text-slate-500">{query.trim()?"검색된 매물이 없습니다.":tab==="match"?noMatchText(true,!!customer):"등록한 매물이 없습니다."}</p>}
      {tab==="match"&&externalAllowed?<>
-      <p className="mt-1 text-[12px] font-bold text-violet-600">협업매물 · {networkRows.length}건</p>
+      <p className="mt-1 text-[12px] font-bold text-violet-600">협업매물 · 다른 중개사 공개{external.status==="ready"?" · "+networkRows.length+"건":""}</p>
       {external.status==="loading"?<AppLoading compact/>:external.status==="ready"?networkRows.length?networkRows.map(p=>{
        const checked=working.some(x=>visitSlotKey(x)==="external:"+p.publicId);
-       return <div key={p.publicId} className="flex items-center gap-2 border-b border-slate-100 px-1 py-1"><label className="flex min-w-0 flex-1 items-center gap-2 text-[13px] min-h-10"><input type="checkbox" checked={checked} disabled={!!checking||(!checked&&limit)} onChange={()=>void toggleExternal(p)}/><span className="min-w-0 flex-1"><PropertyBadges source="저장 사본" joint/><span className="block font-medium">{[p.region,p.roomType].filter(Boolean).join(" ")||"협업매물"}</span><span className="block text-[11px] leading-tight text-slate-500">{visitPriceLabel(p)} <span className="text-violet-600">· {p.agency.name}</span></span></span></label>{p.agency.phone?<PhoneLink phone={p.agency.phone} className="p-2"><PhoneHandsetIcon/><span className="sr-only">중개사 전화</span></PhoneLink>:null}</div>;
+       return <div key={p.publicId} className="flex items-center gap-2 border-b border-slate-100 px-1 py-1"><label className="flex min-w-0 flex-1 items-center gap-2 text-[13px] min-h-10"><input type="checkbox" checked={checked} disabled={!!checking||(!checked&&limit)} onChange={()=>void toggleExternal(p)}/><PublicLoadRow region={p.region} type={p.roomType} price={visitPriceLabel(p)} agency={p.agency.name}/></label>{p.agency.phone?<PhoneLink phone={p.agency.phone} className="p-2"><PhoneHandsetIcon/><span className="sr-only">중개사 전화</span></PhoneLink>:null}</div>;
       }):<p className="text-[12px] text-slate-500">조건에 맞는 협업매물이 없습니다.</p>:<p role="status" className="text-[12px] text-slate-500">협업매물을 확인할 수 없습니다.</p>}
      </>:tab==="match"&&customer?<p className="text-[11px] text-slate-500">협업매물은 진행 중인 내 고객에서 조회할 수 있습니다.</p>:null}
     </div>

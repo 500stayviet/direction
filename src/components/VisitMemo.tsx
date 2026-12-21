@@ -1,8 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { Fold } from "./AgendaCardParts";
+import { useEffect, useRef, useState } from "react";
 import type { Schedule } from "@/lib/types";
 import { visitNotes } from "@/lib/visitPlace";
+
+export function MemoText({memo}:{memo:string}) {
+  const line=useRef<HTMLSpanElement>(null);
+  const [long,setLong]=useState(false);
+  const [open,setOpen]=useState(false);
+  useEffect(()=>{
+    const el=line.current;
+    if(!el) return;
+    const measure=()=>setLong(/[\r\n]/.test(memo) || el.scrollWidth>el.clientWidth);
+    const observer=new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return ()=>observer.disconnect();
+  },[memo]);
+  const expanded=long && open;
+  return (
+    <div className="relative min-w-0 text-[13px] text-slate-600">
+      {/* 버튼이 차지하는 폭과 무관하게 한 줄 전체의 가용 폭을 측정한다. */}
+      <span ref={line} aria-hidden data-text={memo} className="invisible absolute inset-x-0 h-0 overflow-hidden whitespace-pre before:content-[attr(data-text)]"/>
+      <div className={expanded?"":"flex min-w-0 items-center gap-1"}>
+        {long&&!open
+          ? <p data-fold-preview className="min-w-0 flex-1 truncate">{memo}</p>
+          : <p className="whitespace-pre-wrap break-keep [overflow-wrap:anywhere]">{memo}</p>}
+        {long && <Fold label={expanded?"접기":"펼치기"} open={expanded} onToggle={()=>setOpen(v=>!v)}/>}
+      </div>
+    </div>
+  );
+}
 
 export function VisitMemoSummary({schedule}:{schedule:Schedule}) {
   const memo = visitNotes(schedule);
@@ -10,7 +39,7 @@ export function VisitMemoSummary({schedule}:{schedule:Schedule}) {
   return (
     <section aria-label="메모" className="mt-1 min-w-0">
       <p className="mb-1 text-[12px] font-semibold text-slate-500">메모</p>
-      <p className="whitespace-pre-wrap break-keep text-[13px] text-slate-600 [overflow-wrap:anywhere]">{memo}</p>
+      <MemoText memo={memo}/>
     </section>
   );
 }

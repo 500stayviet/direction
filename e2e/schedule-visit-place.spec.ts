@@ -111,7 +111,15 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   await prepareAppPage(page);await page.goto("/schedules/"+id);
   const memo=page.locator("textarea").last();
   const summary=page.getByRole("region",{name:"메모",exact:true});
+  const fold=summary.getByRole("button",{name:"펼치기",exact:true});
+  await expect(fold).toHaveAttribute("aria-expanded","false");
   await formViews(page,"old-detail",summary);
+  await fold.click();
+  const closeMemo=summary.getByRole("button",{name:"접기",exact:true});
+  await expect(closeMemo).toHaveAttribute("aria-expanded","true");
+  await expect(summary.locator("p").last()).toHaveCSS("white-space","pre-wrap");
+  await closeMemo.click();
+  await expect(fold).toHaveAttribute("aria-expanded","false");
   await expect(summary.locator("p").last()).toHaveJSProperty("textContent","중개사무소 상담실\n계약 조건 문의");
   await expect(page.getByText("장소",{exact:true})).toHaveCount(0);
   await expect(page.getByText("계약 조건 문의",{exact:true})).toHaveCount(0);
@@ -272,6 +280,7 @@ test("완료 방문의 일반 수정은 완료와 경로를 유지하고 명시�
    await page.goto(path);
    await expect(page.getByText(/완료된 일정/)).toBeVisible();
    await expect(page.getByText("수정 메모",{exact:true})).toBeVisible();
+   await expect(page.getByRole("region",{name:"메모",exact:true}).getByRole("button")).toHaveCount(0);
    const edited=await read(id);
    const expected={properties:before.properties,routeSummary:before.routeSummary,guestName:before.guestName,
     visitDate:before.visitDate,visitTime:before.visitTime,notes:"수정 메모"};

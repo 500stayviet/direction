@@ -1,9 +1,10 @@
+import { AgendaConditions } from "./AgendaCardParts";
 import { useEffect, useState } from "react";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { usePropertiesList } from "@/hooks/useEntityList";
 import type { ListedProperty, Property } from "@/lib/types";
 import { isDirectVisitProperty, visitListingId } from "@/lib/visitPropertyRegistration";
-import { visitAddressLabel, visitBadge, visitArea, scheduleSourceLabel, visitCardFacts, schedulePropertyPrice } from "@/lib/visitScheduleProperties";
+import { visitAddressLabel, visitBadge, visitArea, scheduleSourceLabel } from "@/lib/visitScheduleProperties";
 
 type AddressProps = { property: Property; selectedId?: string; scheduleId?: string; scheduleOwner?: string };
 
@@ -21,7 +22,7 @@ export function ListedBadges({ property, viewer }: { property: ListedProperty; v
   return <PropertyBadges source={scheduleSourceLabel(property.ownerUserId || property.createdBy, viewer)} joint={visitBadge(property)==="공동중개"}/>;
 }
 
-function PropertySource({ property, selectedId, scheduleId, scheduleOwner }: AddressProps) {
+function usePropertySource({ property, selectedId, scheduleId, scheduleOwner }: AddressProps): { source: Source; author?: string } {
   const viewer = useAuthUserId();
   const { items } = usePropertiesList();
   const sourceId = property.listedFromId || selectedId;
@@ -41,7 +42,13 @@ function PropertySource({ property, selectedId, scheduleId, scheduleOwner }: Add
   const id = sourceId || (registration?.key === key ? registration.id : undefined);
   const source = id ? items.find(item => item.id === id) : undefined;
   const owner = source?.ownerUserId || source?.createdBy;
-  return <PropertyBadges source={scheduleSourceLabel(owner, viewer, direct)} joint={visitBadge(property)==="공동중개"}/>;
+  const label: Source = property.visitExternalId ? "저장 사본" : scheduleSourceLabel(owner, viewer, direct);
+  return { source: label, author: label === "팀원 매물" ? source?.createdByName?.trim() : undefined };
+}
+
+function PropertySource(props: AddressProps) {
+  const { source } = usePropertySource(props);
+  return <PropertyBadges source={source} joint={visitBadge(props.property)==="공동중개"}/>;
 }
 
 export function SchedulePropertyBadges(props: AddressProps & { newSlot?: boolean }) {
@@ -61,19 +68,15 @@ export function VisitAddress(props: AddressProps) {
 // 주소와 금액은 원본이 나중에 바뀌더라도 일정에 저장한 값을 사용한다.
 export function AgendaPropertySummary({ visit = false, ...props }: AddressProps & { visit?: boolean }) {
   const p = props.property;
-  const facts = visitCardFacts(p);
-  const price = schedulePropertyPrice(p);
+  const {source,author} = usePropertySource(props);
   const area = visitArea(p);
   return (
     <span data-agenda-property-summary className="block min-w-0 break-keep [overflow-wrap:anywhere]">
       <span className={`block font-bold leading-snug ${visit ? "text-[14px]" : "text-[15px]"}`}>
-        <VisitAddress {...props}/>
+        <PropertyBadges source={source} joint={visitBadge(p)==="공동중개"}/>
+        {visitAddressLabel(p)}
       </span>
-      {facts.length || price ? <span data-agenda-facts className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[13px] leading-snug text-slate-600">
-        {facts.length ? <span className="min-w-0">{facts.map((text, i) =>
-          <span key={text} className="inline-block">{i ? " · " : ""}{text}</span>)}</span> : null}
-        {price ? <span className="min-w-0 font-semibold text-[#243B56]">{price}</span> : null}
-      </span> : null}
+      <AgendaConditions item={p} author={author}/>
       {area && !visit ? <span className="mt-0.5 block text-[12px] text-slate-600">평형 {area}</span> : null}
       {p.roomType === "토지" && (p.landCategory || p.landUse) ? <span className="block text-[12px] text-slate-600">
         {[p.landCategory && "지목 " + p.landCategory, p.landUse && "용도 " + p.landUse].filter(Boolean).join(" · ")}

@@ -32,9 +32,9 @@ import { listedToScheduleProperty,applyListedToProperty } from "@/components/Pro
 import { applyVisitTimeToArriveTimes } from "@/lib/arriveTime";
 import { buildRouteSummary, savedVisitRoute } from "@/lib/distance";
 import { SCHEDULE_AI_INPUT_MAX,redactScheduleAiText,scheduleAiInput } from "@/lib/scheduleAiPolicy";
-import { scheduleDate,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaCustomerLines,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
+import { scheduleDate,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
 import { StickyActionBar } from "@/components/StickyActionBar";
-import { AgendaCardTitle,CustomerPhoneRow } from "./AgendaCardParts";
+import { AgendaConditions,AgendaCardTitle,CustomerPhoneRow } from "./AgendaCardParts";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
 import type { Schedule,ScheduleKind,Property,PropertyWithUnit } from "@/lib/types";
 import { propertyAddressView } from "@/lib/propertyRoomNo";
@@ -392,7 +392,6 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const contactField=showCustomer&&draft.customerId
   ?null
   :<label className="flex min-h-11 items-center gap-2 rounded-xl bg-slate-100 px-3"><span className="w-[4.5rem] shrink-0 text-[12px] text-slate-500">{contactLabel}</span><input type="tel" inputMode="tel" autoComplete="off" maxLength={20} aria-label={`${contactLabel} (선택)`} className="min-w-0 flex-1 bg-transparent text-right text-[14px] font-semibold outline-none placeholder:font-normal placeholder:text-slate-400" placeholder="010-0000-0000" value={draft.contactPhone??""} onChange={e=>patch({contactPhone:cleanAgendaPhone(e.target.value)})}/></label>;
- const {wish,terms}=agendaCustomerLines(selectedCustomer??{});
  const customerTitle=agendaCustomerTitle(selectedCustomer?.name,linkedCustomerPhone);
  const openVisitSheet=(next:()=>void)=>{if(!existing&&!validTime(draft.time)){setError("시간을 먼저 선택해 주세요.");return;}setError("");next();};
  const orderedVisits=assignVisitSlotTimes(visitProperties,draft.time);
@@ -438,8 +437,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
     <button type="button" aria-label="고객 변경" className="min-h-11 shrink-0 px-1 text-[13px] font-bold text-[#1D62C9]" onClick={()=>setCustomerPicker(true)}>변경</button>
    </div>
    {linkedCustomerPhone?<CustomerPhoneRow phone={linkedCustomerPhone} linked/>:null}
-   {wish?<p>{wish}</p>:null}
-   {terms?<p>{terms}</p>:null}
+   {selectedCustomer && <AgendaConditions item={selectedCustomer}/>}
   </div>:<>
    <div className="flex items-center gap-2"><input id="agenda-customer" aria-label="고객명" className={cardInput} placeholder="고객명 직접 입력" value={customerValue} onChange={e=>patch({customerId:"",guestName:e.target.value})}/><button type="button" aria-label="고객 불러오기" className={loadBtn} onClick={()=>setCustomerPicker(true)}>불러오기</button></div>
    {contactField}
@@ -503,7 +501,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      </fieldset>
      {error?<p role="alert" className="text-[12px] text-orange-600">{error}</p>:null}
      <StickyActionBar followKeyboard><Button disabled={busy||timeLocked} fullWidth type="submit" className="!rounded-xl !min-h-11 !py-2 !text-[15px]">{busy?"확인 중…":editingExisting?"수정 완료":"일정 저장"}</Button></StickyActionBar>
-     {customerPicker?<ScheduleLoadSheet kind="customer" customers={customers} property={properties.find(p=>draft.propertyIds.includes(p.id))} userId={peekCurrentUser()?.id??null} onClose={()=>setCustomerPicker(false)} onSelect={c=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}/>:null}
+     {customerPicker?<ScheduleLoadSheet kind="customer" customers={customers} property={properties.find(p=>draft.kind==="visit"
+       ? visitProperties.some(slot=>slot.listedFromId===p.id)
+       : draft.propertyIds.includes(p.id)||picked?.listedFromId===p.id)} userId={peekCurrentUser()?.id??null} onClose={()=>setCustomerPicker(false)} onSelect={c=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}/>:null}
      {directPicker&&draft.kind==="visit"?<VisitPropertyPicker mode="load" customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onConfirm={confirmVisits}/>:null}
      {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" editId={visitForm.editId} registrationIds={registrationAllowed?registrationIds:undefined} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
      {directPicker&&draft.kind!=="visit"?<ScheduleLoadSheet kind="property"

@@ -82,11 +82,11 @@ export function schedulePropertyPrice(p:Property):string {
  const amount=listCardBudgetText({dealType,deposit:p.visitPriceKnown===false?undefined:p.deposit,monthlyRent:p.monthlyRent});
  return amount.startsWith(dealType)?amount:[dealType,amount].filter(Boolean).join(" ");
 }
-/** 일정에 저장된 방·화장실 수만 표시한다. 투룸은 목록과 같이 방 2개로 고정한다. */
-export function visitCardFacts(p:Property):string[] {
+/** 일정에 저장된 방·화장실 수만 표시한다. */
+export function visitCardFacts(p:Partial<Pick<Property,"roomType"|"roomCount"|"bathroomCount">>):string[] {
  const type=normalizeRoomType(p.roomType)??p.roomType?.trim();
- if(type==="원룸")return [type];
- const rooms=type==="투룸"?2:p.roomCount;
+ if(type&&["원룸","상가","사무실","토지","건물"].includes(type))return [type];
+ const rooms=p.roomCount;
  return [type||"",rooms&&rooms>0?`방 ${rooms}`:"",p.bathroomCount&&p.bathroomCount>0?`화장실 ${p.bathroomCount}`:""].filter(Boolean);
 }
 export function visitArea(p:Property):string {

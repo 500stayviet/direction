@@ -118,10 +118,11 @@ export function propertyListBasicFacts(p: ListedProperty): string[] {
   return out;
 }
 
+export const displayListAmount = (v: string) => (v === "0" ? "0만" : v).replace(/\d+(?=만|억)/g, (n) => Number(n).toLocaleString("en-US")).replace(/억(?=\d)/g, "억 ").replace(/(\d[\d,]*)만~(\d[\d,]*)만/g, "$1~$2만");
+
 /** 시안의 간결한 금액. 기존 고객 범위/legacy 규칙을 이용하고 빠진 월세 금액은 오인하지 않게 표시. */
 export function listCardBudgetText(p: Parameters<typeof getCustomerBudgetListParts>[0]): string {
   const parts = getCustomerBudgetListParts(p);
-  const display = (v: string) => (v === "0" ? "0만" : v).replace(/\d+(?=만|억)/g, (n) => Number(n).toLocaleString("en-US")).replace(/억(?=\d)/g, "억 ").replace(/(\d[\d,]*)만~(\d[\d,]*)만/g, "$1~$2만");
-  if (p.dealType === "월세" && parts.length === 1 && parts[0].label) return `${parts[0].label === "월" ? "월세" : parts[0].label} ${display(parts[0].value)}`;
-  return parts.map((part) => display(part.value)).join(" / ");
+  if (p.dealType === "월세" && parts.length === 1 && parts[0].label) return `${parts[0].label === "월" ? "월세" : parts[0].label} ${displayListAmount(parts[0].value)}`;
+  return parts.map((part) => displayListAmount(part.value)).join(" / ");
 }

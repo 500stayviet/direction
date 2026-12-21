@@ -12,16 +12,16 @@ import {visitAddressLabel,visitMapAddress,visitCanNavigate,visitArea,visitContac
 import {AgendaPropertySummary,VisitAddress} from "@/components/VisitAddress";
 import {useRouter} from "next/navigation";
 import { visitNotes } from "@/lib/visitPlace";
-import { VisitMemoSummary } from "./VisitMemo";
+import { MemoText, VisitMemoSummary } from "./VisitMemo";
 import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
-import {AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow} from "./AgendaCardParts";
+import {Fold,AgendaConditions,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow} from "./AgendaCardParts";
 import {PageHeader} from "@/components/ui/PageHeader";
 import {Button} from "@/components/ui/Button";
 import {Modal} from "@/components/ui/Modal";
 import {blockScheduleShare} from "@/lib/scheduleNetworkPolicy";
 import {TeamShareChip} from "@/components/SiteShareUi";
 import {useCustomersList} from "@/hooks/useEntityList";
-import {agendaHasCustomer,agendaCustomerLines,agendaCustomerContact,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDate,formatAgendaPickerTime,SCHEDULE_CHIP,SCHEDULE_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
+import {agendaHasCustomer,agendaCustomerContact,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDate,formatAgendaPickerTime,SCHEDULE_CHIP,SCHEDULE_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
 import {conditionDetailText,customerListConditions} from "@/lib/listCardPresentation";
 import {formatPhone,getCustomerMoveInListLabel} from "@/lib/format";
 import {isForeignTeamItem,confirmForeignTeamEdit} from "@/lib/teamActionGuard";
@@ -39,9 +39,6 @@ function Card({label,children}:{label?:string;children:ReactNode}){
  return <section className="rounded-xl border border-slate-200 bg-white p-3">{label?<p className="mb-1 text-[12px] font-semibold text-slate-500">{label}</p>:null}{children}</section>;
 }
 /** 접힘은 저장하지 않고 화면을 열 때마다 닫힌 상태로 시작한다. */
-function Fold({label,open,onToggle,children}:{label:string;open:boolean;onToggle:()=>void;children:ReactNode}){
- return <><button type="button" aria-expanded={open} onClick={onToggle} className="mt-0.5 inline-flex min-h-11 items-center gap-1 text-[13px] font-bold text-[#3182F6]">{label}<span aria-hidden>{open?"▴":"▾"}</span></button>{open?children:null}</>;
-};
 function Chip({text,match}:{text:string;match?:boolean}){
  return <span className={`inline-flex max-w-full items-center rounded-md border px-2 py-0.5 text-[12px] font-semibold ${TEXT} ${match?"border-emerald-200 bg-emerald-50 text-emerald-700":"border-slate-200 bg-white text-slate-600"}`}>{match?`${text} ✓`:text}</span>;
 }
@@ -121,7 +118,6 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
  const {phone:contactPhone,name}=agendaCustomerContact(item,customer);
  const callingProperty=props.find(p=>p.id===calling);
- const {wish,terms}=agendaCustomerLines(customer??{});
  const dateText=formatAgendaPickerDate(item.visitDate??"")||item.visitDate;
  const timeText=formatAgendaPickerTime(item.visitTime??"")||item.visitTime;
  const customerKind=agendaHasCustomer(kind);
@@ -159,8 +155,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
     {contactPhone?<CustomerPhoneRow phone={contactPhone} linked={!!customer}>
      {!name?<AgendaCustomerName name={formatPhone(contactPhone)} linked={!!customer}/>:null}
     </CustomerPhoneRow>:null}
-    {wish?<p className={`${TEXT} text-[12px] text-slate-600`}>{wish}</p>:null}
-    {terms?<p className={`${TEXT} text-[12px] text-slate-600`}>{terms}</p>:null}
+    {customer && <AgendaConditions item={customer}/>}
    {isVisit&&customer&&hasWishInfo?<Fold label="고객 조건" open={open.has("wish")} onToggle={()=>toggle("wish")}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
     {wishMove&&wishMove!=="-"?<InfoRow label="입주">{wishMove}</InfoRow>:null}
     {conditionRows.length?<InfoRow label="조건"><span className="flex flex-wrap gap-1">{conditionRows.map(c=><Chip key={c.label} text={conditionDetailText(c)}/>)}</span></InfoRow>:null}
@@ -208,7 +203,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
    </li>;
   })}</ol>:null}
   {isVisit?visitNotes(item).trim()?<Card><VisitMemoSummary schedule={item}/></Card>:null
-   :item.notes?<Card label="메모"><p className={`${TEXT} whitespace-pre-wrap text-[13px] text-slate-600`}>{item.notes}</p></Card>:null}
+   :item.notes?<Card label="메모"><MemoText memo={item.notes}/></Card>:null}
   {canRegister?<Button fullWidth variant="secondary" onClick={()=>setRegisterIds(props.filter(isDirectVisitProperty).map(p=>p.id))}>내 매물로 등록하기</Button>:null}
   {callingProperty?<VisitPhoneModal scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} property={callingProperty} onClose={()=>setCalling(null)}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>

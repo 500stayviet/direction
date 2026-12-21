@@ -107,9 +107,10 @@ test("일정 매물 출처는 연결된 소유자를 먼저 보고 연결이 없
  assert.equal(scheduleSourceLabel(undefined,"a"),"저장 사본");
  assert.equal(scheduleSourceLabel("a",null),"저장 사본");
 });
-test("방문 카드 사실 줄과 평형을 분리하고 원룸은 개수 생략, 투룸은 방 2 고정",()=>{
+test("방문 카드 사실 줄과 평형을 분리하고 원룸은 개수 생략, 투룸도 저장값만 표시",()=>{
  assert.deepEqual(visitCardFacts(slot({roomType:"원룸",dealType:"전세",usableArea:8,maintenanceFee:7})),["원룸"]);
- assert.deepEqual(visitCardFacts(slot({roomType:"투룸",dealType:"월세",usableArea:13,bathroomCount:1,maintenanceFee:8})),["투룸","방 2","화장실 1"]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"투룸",dealType:"월세",usableArea:13,bathroomCount:1,maintenanceFee:8})),["투룸","화장실 1"]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"투룸",roomCount:2})),["투룸","방 2"]);
  assert.deepEqual(visitCardFacts(slot({roomType:"아파트",dealType:"전세",usableArea:25,roomCount:3,bathroomCount:1})),["아파트","방 3","화장실 1"]);
  assert.deepEqual(visitCardFacts(slot({})),[]);
  assert.deepEqual(visitCardFacts(slot({roomType:"원룸",roomCount:1,bathroomCount:1})),["원룸"]);

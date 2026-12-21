@@ -1,9 +1,9 @@
 import type { Customer, PropertyWithUnit, Schedule, ScheduleKind } from "./types";
 import { agendaPlace } from "./visitPlace";
 import { propertyAddressView } from "./propertyRoomNo";
-import { listCardBudgetText } from "./listCardPresentation";
-import { formatPhone } from "./format";
-import { visitBadge,schedulePropertyPrice } from "./visitScheduleProperties";
+import { displayListAmount, listCardBudgetText } from "./listCardPresentation";
+import { getCustomerBudgetListParts, formatPhone } from "./format";
+import { visitCardFacts,visitBadge,schedulePropertyPrice } from "./visitScheduleProperties";
 import { isScheduleEnded } from "./date";
 export const SCHEDULE_KINDS: readonly ScheduleKind[] = ["visit","contract","balance","moveIn","outing","other"];
 export const SCHEDULE_LABEL: Record<ScheduleKind,string> = {visit:"고객 방문일정",contract:"계약서 작성",balance:"잔금일정",moveIn:"입주일정",outing:"임장일정",other:"기타일정"};
@@ -255,21 +255,19 @@ export function agendaCustomerContact(s:Pick<Schedule,"customerId"|"guestName"|"
 }
 const joinAddress=(p:Schedule["properties"][number])=>propertyAddressView(p as PropertyWithUnit).display;
 type AgendaCustomerWish=Pick<Customer,"dealType"|"deposit"|"depositTo"|"depositSingle"|"monthlyRent"|"monthlyRentTo"|"monthlyRentSingle"|"budget">;
-/** 등록 카드에서만 만원 단위 숫자와 항목명을 표시한다. 목록의 짧은 요약은 그대로 둔다. */
-export function agendaCustomerLines(c:Partial<Customer>){
- const type=c.roomType?.trim();
- const home=type&&!["상가","사무실","토지","건물"].includes(type);
- const wish=[type&&"희망 "+type,home&&c.roomCount&&"방 "+c.roomCount,home&&c.bathroomCount&&"화장실 "+c.bathroomCount].filter(Boolean).join(" · ");
- const deal=c.dealType?.trim();
- const amount=(from?:number,to?:number,single?:boolean)=>{
-  const end=to!=null&&to>0&&(from==null||(!single&&to>from))?to:undefined;
-  return [from,end].filter((n):n is number=>n!=null&&Number.isFinite(n)).map(n=>n.toLocaleString("ko-KR")).join("~");
- };
- const deposit=amount(c.deposit,c.depositTo,c.depositSingle);
- const rent=deal==="월세"&&amount(c.monthlyRent,c.monthlyRentTo,c.monthlyRentSingle);
- const price=[deposit&&(deal==="매매"?"매매가 ":"보증금 ")+deposit,rent&&"월세 "+rent].filter(Boolean).join(" / ");
- const budget=price||(c.budget?.trim()==="-"?"":c.budget?.trim());
- return {wish,terms:[deal,budget].filter(Boolean).join(" · ")};
+/** 고객과 일정 매물 사본에 동일한 목록 금액 단위와 범위 규칙을 적용한다. */
+type CardValues = Partial<AgendaCustomerWish & Pick<Customer,"roomType"|"roomCount"|"bathroomCount">> & { visitPriceKnown?: boolean };
+export function agendaCustomerLines(c:CardValues){
+ const dealType=c.dealType?.trim()??"";
+ const wish=[dealType,...visitCardFacts(c)].filter(Boolean).join(" · ");
+ const unknown=c.visitPriceKnown===false || (!dealType && !c.visitPriceKnown && !c.deposit && !c.monthlyRent && !c.depositTo);
+ const parts=getCustomerBudgetListParts({
+  ...c,dealType,deposit:unknown?undefined:c.deposit,
+ });
+ const terms=parts.map(({label,value})=>[
+  label==="월"?"월세":label,displayListAmount(value),
+ ].filter(Boolean).join(" ")).join(" / ");
+ return {wish,terms};
 }
 
 /** 고객의 희망 거래조건(거래유형 + 금액). 없는 금액은 만들지 않는다. */

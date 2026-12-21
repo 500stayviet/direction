@@ -49,7 +49,10 @@ test("K2 이름·번호 우선순위는 일정 제목, 목록, 직접 입력에 
  assert.equal(agendaLabel(s),"고객 방문일정 · 010-1234-5678");
  assert.equal(agendaSubject({...s,customerId:"c"},{name:"",phone:""}),"이름 없음");
  assert.equal(agendaMissingField({...emptyAgenda("visit","2027-12-19"),time:"14:00",contactPhone:s.contactPhone}),null);
+ assert.deepEqual(agendaCustomerLines({dealType:"전세",roomType:"투룸",deposit:23000}),{wish:"전세 · 투룸",terms:"보증금 2억 3,000만"});
+ assert.deepEqual(agendaCustomerLines({dealType:"월세",roomType:"원룸",roomCount:1,bathroomCount:1,deposit:0,visitPriceKnown:false,monthlyRent:55}),{wish:"월세 · 원룸",terms:"월세 55만"});
+ assert.deepEqual(agendaCustomerLines({deposit:0}),{wish:"",terms:""});
  assert.deepEqual(agendaCustomerLines({}),{wish:"",terms:""});
- assert.deepEqual(agendaCustomerLines({roomType:"상가",roomCount:3,bathroomCount:1,dealType:"매매",deposit:30000}),{wish:"희망 상가",terms:"매매 · 매매가 30,000"});
- assert.deepEqual(agendaCustomerLines({roomType:"아파트",roomCount:3,bathroomCount:2,dealType:"월세",deposit:5000,depositTo:7000,monthlyRent:100}),{wish:"희망 아파트 · 방 3 · 화장실 2",terms:"월세 · 보증금 5,000~7,000 / 월세 100"});
+ assert.deepEqual(agendaCustomerLines({roomType:"상가",roomCount:3,bathroomCount:1,dealType:"매매",deposit:30000}),{wish:"매매 · 상가",terms:"매매가 3억"});
+ assert.deepEqual(agendaCustomerLines({roomType:"아파트",roomCount:3,bathroomCount:2,dealType:"월세",deposit:5000,depositTo:7000,monthlyRent:100}),{wish:"월세 · 아파트 · 방 3 · 화장실 2",terms:"보증금 5,000~7,000만 / 월세 100만"});
 });

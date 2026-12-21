@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { agendaCustomerLines } from "@/lib/scheduleAgenda";
 import { formatPhone } from "@/lib/format";
 import { PhoneHandsetIcon, PhoneLink } from "./PhoneLink";
 
@@ -10,6 +11,28 @@ export function AgendaCardTitle({ number, children }: { number?: number; childre
       {children}
     </div>
   );
+}
+export function Fold({label,open,onToggle,children}:{label:string;open:boolean;onToggle:()=>void;children?:ReactNode}) {
+  return <>
+    <button type="button" aria-expanded={open} onClick={onToggle}
+      className="mt-0.5 inline-flex min-h-11 shrink-0 items-center gap-1 text-[13px] font-bold text-[#3182F6]">
+      {label}<span aria-hidden>{open?"▴":"▾"}</span>
+    </button>
+    {open ? children : null}
+  </>;
+}
+
+export function PriceAuthor({name}:{name?:string}) {
+  return name ? <span className="text-[12px] font-normal text-violet-600 [overflow-wrap:anywhere]"> · {name}</span> : null;
+}
+
+export function AgendaConditions({item,author}:{item:Parameters<typeof agendaCustomerLines>[0];author?:string}) {
+  const {wish,terms}=agendaCustomerLines(item);
+  if (!wish && !terms && !author) return null;
+  return <span data-agenda-facts className="mt-1 block min-w-0 break-keep text-[13px] leading-snug text-slate-600 [overflow-wrap:anywhere]">
+    {wish && <span className="block">{wish}</span>}
+    {(terms || author) && <span className="block font-semibold text-[#243B56]">{terms}<PriceAuthor name={author}/></span>}
+  </span>;
 }
 
 type PhoneAction = { label: string } & ({ phone: string; onClick?: never } | { phone?: never; onClick: () => void });

@@ -57,7 +57,10 @@ export function PropertyUnitAddressField({
   alwaysTextKeyboard = false,
   keepDongInPlace = false,
 }: PropertyUnitAddressFieldProps) {
-  const current = unit ?? defaultUnitAddress();
+  // 공용 주소 파서의 구형 데이터 기본값은 유지하고, 편집을 시작할 때만 빈 건물명을 닫는다.
+  const [openedEmpty, setOpenedEmpty] = useState(false);
+  const current = unit ?? { ...defaultUnitAddress(), buildingNameNone: true };
+  const buildingNone = !current.buildingName.trim() && !openedEmpty;
   const [hoText, setHoText] = useState(current.ho);
   const [floorExplicit, setFloorExplicit] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -81,14 +84,14 @@ export function PropertyUnitAddressField({
 
   // 첫 렌더에 구조 값이 없으면 현재 표시 값에서 만들거나 기본값으로 시작
   useEffect(() => {
-    if (unit) return;
-    onChange(
-      extBuilding || extRoom
-        ? parseUnitFromFree(extBuilding, extRoom)
-        : defaultUnitAddress()
-    );
+    if (externalChanged) return;
+    if (!unit && (extBuilding || extRoom)) {
+      onChange(parseUnitFromFree(extBuilding, extRoom));
+    } else if (!unit || current.buildingNameNone !== buildingNone) {
+      onChange({ ...current, buildingNameNone: buildingNone });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unit]);
+  }, [unit, buildingNone]);
 
   const patch = (next: Partial<PropertyUnitAddress>) =>
     onChange({ ...current, ...next });
@@ -181,18 +184,22 @@ export function PropertyUnitAddressField({
           "건물명",
           <SideCheck
             label="없음"
-            checked={current.buildingNameNone}
-            onChange={(on) =>
-              patch(on ? { buildingNameNone: true, buildingName: "" } : { buildingNameNone: false })
-            }
+            checked={buildingNone}
+            onChange={(on) => {
+              setOpenedEmpty(!on);
+              patch({ buildingNameNone: on, buildingName: "" });
+            }}
           />
         )}
-        {!current.buildingNameNone && (
+        {!buildingNone && (
           <Input
             label=""
             aria-label="건물명"
             value={current.buildingName}
-            onChange={(e) => patch({ buildingName: e.target.value })}
+            onChange={(e) => {
+              setOpenedEmpty(true);
+              patch({ buildingName: e.target.value });
+            }}
             placeholder="예) 힐스테이트 OO"
           />
         )}
