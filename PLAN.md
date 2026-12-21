@@ -1,3 +1,587 @@
+# [현재 계획] K2 병합 뒤 남은 작업 네 가지 · 2026-12-19
+
+기준은 K2가 병합된 main `8780107`이다. 사용자가 질문 ①~⑧의 추천안을 모두 확정했다. 아래 순서는 제안이며 구현·검증·커밋은 아직 승인되지 않았다. 코드와 호출부를 판독하고 기존 검수 결과를 인용했다. 새 테스트나 운영 확인은 하지 않았다.
+기존 [일정 명세 8절](docs/SCHEDULE_REDESIGN_SPEC.md), [전체 검수 보고서](docs/WORK_REPORTS/2026-12-19-app-system-audit.md)의 오류 4·알림 제한·2절·4절, [공통 UI 지침](docs/UI_GUIDELINES.md)과 이 문서 아래의 K-5·3단계·4단계 상세안을 이어 쓴다.
+
+- **승인 단위**는 아래 ‘승인 순서 제안’의 한 행이다. 정책 답변은 구현 승인과 구분한다. 승인된 행만 진행하고 검증 결과와 남은 위험을 보고한 뒤 멈춘다. 이미 확정된 시안은 재사용하고, 시안에 없는 새 화면·동선은 해당 행 구현 전에 실제 렌더링 시안을 확인받는다. 기존 기록의 자동 실행·커밋 지시는 적용하지 않는다.
+- **공통 검증**은 합성 계정과 격리 환경에서 변경 경로 단위 테스트·관련 E2E·lint·타입 오류 증가 여부·빌드를 확인한다. 모바일 320·360·390·430px와 관리자 1440px에서 변경 전·시안·결과를 대조한다. 코드 판독, 모의, 격리 재현, 실기기와 미확인을 구별한다.
+- **별도 승인**은 신규 DB 설계·SQL 작성과 적용, 기존 권한·공개 범위 변경, 실발송, 커밋·푸시·병합·배포에 각각 필요하다. 기존 마이그레이션과 기능 게이트는 유지한다. D0~D5는 별도 브랜치이며 050·051 운영 적용과 활성화는 보류 상태다. 아래 4-A와 겹치는 부분도 자동으로 가져오지 않는다.
+
+## 승인 순서 제안 · 한 번에 한 행
+
+**정책 ①~⑧ 확정, 구현 승인 0건.** 아래 순번은 제안이며 기존 단계 번호는 그대로 쓴다. 한 행의 완료 기준과 공통 검증을 통과하면 결과를 보고하고 멈춘다. 다음 행은 별도로 승인받는다. 아래 분야별 표와 과거 상세표는 범위·회귀 기준이며 여러 번호가 한 줄에 있어도 일괄 승인을 뜻하지 않는다.
+
+**순서 원칙** — 쓰기 없는 확인과 조회를 먼저 하고, 개인정보가 포함되는 저장과 외부 푸시를 뒤에 둔다. 관리자 검색은 기존 API 응답 형식을 유지한 채 3-B1을 먼저 검증하고 화면은 공통 틀 뒤에 연결한다. 3-0의 계정 시안 방향은 ⑥으로 확정됐다. 4단계는 기존 1·2·3단계 선행 조건을 유지한다. 15번 진입 전 2-D 보류 범위와의 의존성을 확인한다. 선행 조건이 남으면 해당 행은 대기하고, 독립적인 18번은 별도 승인으로 진행할 수 있다. 이 순번은 D0~D5의 운영 반영이나 선행 조건 변경을 승인하지 않는다.
+
+### 준비와 조회 검증
+
+|순번|승인 번호|해당 작업의 완료 기준|
+|---|---|---|
+|01|K-5a · 대상과 미리보기|내가 직접 쓴 방문 건만 선택할 수 있고 기본은 꺼져 있다. 순서 변경·취소·삭제로 다른 항목이 선택되거나 저장되지 않는다.|
+|02|3-B1 · 매물 전체 검색 API|검색부터 한 뒤 건수와 페이지를 산출한다. 205·501·1,001번째 매물까지 DB 정답과 일치하고 기존 응답 형식을 유지한다.|
+|03|K-5b · 등록 전 검사|부족한 값과 기존 매물 후보를 보여 준다. 번호의 역할과 동·호가 맞고 기존 자료에 쓰기가 없다.|
+
+### 관리자 화면과 메뉴
+
+|순번|승인 번호|해당 작업의 완료 기준|
+|---|---|---|
+|04|3-A · 관리자 틀|확정 시안의 모바일·데스크톱 배치로 열리고 요약과 계정 첫 페이지만 각 1회 조회한다. 일반 앱의 폭은 그대로다.|
+|05|3-B2 · 매물 화면|02의 전체 검색 결과와 총건수가 화면에 일치한다. 검색·페이지 이동 시 한 번만 요청하고 오류와 0건을 구별한다.|
+|06|3-C · 계정 통합|가입자와 회원을 한 곳에서 찾는다. 상세와 보유 자료는 각각 선택할 때만 열리고 돌아오면 검색 위치가 유지된다.|
+|07|3-D · 팀 목록|전체 2인 이상 팀에서 검색한다. 여러 멤버가 일치해도 한 팀으로 세며 멤버는 상세에서만 읽는다.|
+|08|3-H · 파서|선택한 패널만 읽고 2,001건 이상에서도 통계와 목록이 일치한다.|
+|09|3-F1 · 오류|오류 본문과 스택은 상세에서만 읽으며 슈퍼관리자 배지와 확인 주기가 유지된다.|
+|10|3-F2 · 감사|전체 필터 건수와 내보내기 범위가 맞고 기존 열람 권한·감사 기록이 유지된다.|
+|11|3-E · 보관함|삭제와 탈퇴 중 선택한 목록만 읽는다. 복구 가능 여부와 역할별 차단이 정확하다.|
+|12|3-G · 직원|101번째 이후 직원도 찾을 수 있고 직원 생성·상태 변경 권한과 감사가 유지된다.|
+|13|3-I1 · 이벤트|캠페인과 코드 조회가 분리되고 201번째 코드도 찾는다. 합성 자료로만 변경을 확인한다.|
+|14|3-I2 · 데이터 관리|메뉴 진입·취소 시 정리 요청 0회, 모의 확인 시 1회다. 운영 데이터는 건드리지 않는다.|
+
+### 표시 정책과 저장
+
+|순번|승인 번호|해당 작업의 완료 기준|
+|---|---|---|
+|15|4-A1 · 재공유 원인 대조|코드 변경·발송 없이 고객·매물·일정의 즉시 발송과 정기 발송에서 후보 누락·기록 충돌을 구분하고 D5와의 차이를 기록한다.|
+|16|4-B · 팀원 매물 문구|내 고객과 매칭된 팀원 매물의 배너와 상세 묶음만 바뀐다. 본인·협업 문구, 매칭 건수와 이동 대상은 유지된다.|
+|17|4-C · 팀 수|07의 검색 전 전체 팀 수와 기본 요약이 일치한다. 1인 포함 전체 워크스페이스 수는 펼친 요약에만 보인다.|
+|18|K-5c · 실제 저장|일정 성공 후에만 선택 건을 비공개 매물로 저장한다. 일부 실패·재접속·중복 요청에도 성공 건은 한 번만 생성된다. 양쪽 수정·삭제는 독립적이다.|
+|19|협업-a · 공개 조회|계약서·잔금에서 내 등록 고객의 적격 공개 매물만 매칭 탭에 보인다. 방문 일정·내부 선택 범위는 유지한다.|
+|20|협업-b · 한 건 선택|최신 공개 상태를 확인한 한 건만 담는다. 고객 변경·공개 철회·지연 응답은 반영하지 않으며 주소를 추측하지 않는다.|
+|21|협업-c1 · 팀 공유 차단|공개 사본이 포함된 계약서·잔금은 목록·상세·저장 경로 모두에서 공유가 차단된다. 이미 공유 중이면 공개 매물을 추가할 수 없다. 공유 해제는 가능하다.|
+|22|협업-c2 · 저장과 복원|21 통과 후 최초 저장 직전에 재확인한다. 정확한 주소가 없어도 저장되며 네비는 비활성이다. 저장 뒤 공개가 철회돼도 본인 사본은 유지되고 팀에 노출되지 않는다.|
+
+### 발송과 기기 표시
+
+|순번|승인 번호|해당 작업의 완료 기준|
+|---|---|---|
+|23|4-A2 · 세대별 발송|15의 원인을 반영해 모의 구독에서 유효한 재공유마다 한 번씩 발송한다. 즉시·정기 요청이 겹쳐도 중복과 누락이 없고 이전 기록은 유지된다.|
+|24|4-A3 · 60초 표시와 이동|첫 발송 후 59초에는 최신 한 장으로 교체하고 60초부터 새 구간을 연다. 다른 항목·계정은 독립적이고 과거 클릭이 새 알림을 지우지 않는다. 실제 OS 교체·무음은 실기기 검증 결과와 구분한다.|
+
+### 같은 파일의 중복 수정 방지
+
+- 표의 파일은 **수정 대상과 읽기 전용 재사용처**를 함께 적었다. 기존 함수로 충분하면 원본은 수정하지 않는다. 각 행의 시작 때 실제 수정 목록을 확정하고 이전 승인분이 반영된 기준에서만 작업한다. 같은 파일을 바꾸는 두 작업은 병행하지 않는다.
+- 관리자 공통 틀·메뉴 연결은 04에서 `src/app/admin/page.tsx`와 `src/components/AppShell.tsx`에 모은다. 이후 기능은 `src/components/admin/`의 메뉴별 패널과 각 API에 분리한다. 기존 page.tsx에 묶인 로직은 해당 메뉴 차례에만 옮기고 공통 틀을 다시 바꾸지 않는다. 02는 매물 API, 05는 매물 화면, 07은 팀 조회, 17은 요약 연결만 맡는다. 04와 17의 summary API는 각각 초기 조회와 팀 지표에 한정한다.
+- 01·03은 등록 전환·검사 함수와 미리보기 중심, 18은 작성·저장 연결 중심이다. 저장이 준비되기 전 미완성 스위치를 사용자에게 노출하지 않는다. 19·20은 공개 조회 훅과 단일 선택기를 중심으로 나누고 22에서 작성 화면에 저장을 연결한다. 방문용 공통 함수와 K2 연락처 처리는 재사용한다. `ScheduleAgendaComposer.tsx` 등 공통 진입점은 앞 단계 검증 뒤 필요한 연결만 순차 반영한다.
+- 21은 `src/app/schedules/page.tsx`, `src/components/ScheduleAgendaDetail.tsx`, `src/app/schedules/[id]/page.tsx`의 공유 호출과 `src/lib/storage.ts`의 setScheduleWorkspaceShared → upsertSchedule → writeEntityRow를 확인한다. 신규 `src/lib/scheduleNetworkSharing.ts`와 `src/lib/scheduleNetworkSharing.test.ts`에서 공통 판정과 회귀를 분리한다. 화면 차단만으로 저장 경계를 보장하지 못하면 DB 정책 등 필요한 범위를 보고하고 별도 승인 전 22를 열지 않는다.
+- 15는 판독·모의 분석만, 16은 인앱 문구만, 23은 발송 후보와 기록만, 24는 표시 태그와 이동만 맡는다. D5와 공유하는 파일은 착수 시 현행 버전을 다시 비교한다. 승인 단위별 테스트는 해당 기능 파일로 분리하고 공통 회귀 테스트는 먼저 실행해 재사용한다.
+
+## 1. K-5 · 직접 입력한 방문 매물을 내 매물에도 저장
+
+**목적과 현재 경로** — 일정에 한 번 쓴 정보를 다시 입력하지 않고 정식 매물로 등록한다. 기존 K-5의 ‘내 매물 목록에도 저장’ 스위치는 기본 꺼짐이다. `src/components/VisitPropertyPicker.tsx`의 saveDraft → visitDirectPrepare → onConfirm은 작성 중인 방문 목록만 바꾼다. `src/components/ScheduleAgendaComposer.tsx`의 confirmVisits·save → `src/lib/storage.ts`의 upsertSchedule은 schedules.payload.properties에 복사본을 저장한다. 이 동작과 K2의 연락처 표시를 보존한다.
+
+**확정 정책 ①~③**
+1. 본인 일정에 직접 입력한 내매물과 공동중개 모두 ‘내 매물 목록에도 저장’ 대상이다. 불러온 매물은 제외한다.
+2. 일정부터 저장한다. 정식 매물에 부족한 값만 추가 입력하고 확인하면 비공개로 등록한다. 보완을 건너뛰거나 매물 등록에 실패해도 일정은 남는다.
+3. 같은 동·호 등의 중복 후보가 있으면 기존 매물을 먼저 보여 준다. 자동으로 덮어쓰거나 합치지 않으며 사용자가 별도 등록을 명시한 경우에만 새로 만든다.
+
+|승인 단위|수정 파일과 동작|위험 및 합격 기준|
+|---|---|---|
+|K-5a 대상·전환 미리보기|위 두 컴포넌트, `src/lib/visitScheduleProperties.ts`, 신규 `src/lib/visitPropertyRegistration.ts`와 `src/lib/visitPropertyRegistration.test.ts`. 본인 소유 방문 일정에서 visitScheduleOnly가 참이고 listedFromId·visitExternalId가 없는 항목에만 스위치를 둔다. 새 일정은 작성자 기준이다. 불러온 본인·팀원·공개 매물 및 남의 공유 일정은 제외한다. 체크 상태는 순번 대신 방문 항목 ID에 묶고 DB에 쓰지 않는다.|추가·수정·순서 변경·행 삭제·취소·시간 충돌에서 다른 항목으로 바뀌거나 매물 쓰기가 발생하지 않는다. 체크를 끄면 기존 일정 경로와 동일하다.|
+|K-5b 필수값·중복 확인|신규 `src/components/VisitPropertyRegistration.tsx`, 위 전환 함수, `src/app/properties/new/page.tsx`의 registerFromSteps·saveProperty에서 공통 검증만 추출한다. `src/components/PropertyRegistrationFlow.tsx`, `src/lib/propertyValidation.ts`, `src/lib/registrationReview.ts`, `src/lib/duplicateEntity.ts`, `src/components/DuplicatePropertyModal.tsx`를 재사용한다. 정식 등록과 같은 필수값, 주소·동·호, 거래·금액 검사를 거친다. 목록 새 조회 후 중복 후보와 출처를 보여 준다.|매물 주소만 있는 일정도 저장 가능해야 한다. 확인되지 않은 금액 0과 실제 무보증금을 구별한다. 기존 매물·팀원 매물에 자동 수정이나 복구 요청이 없어야 한다. 목록 조회 실패를 중복 없음으로 처리하지 않는다.|
+|K-5c 저장·재시도|작성 화면의 저장 성공 처리와 `src/components/ScheduleAgendaDetail.tsx`의 재진입, 위 등록 컴포넌트, `src/lib/storage.ts`의 loadListedPropertiesList·upsertListedProperty를 연결한다. 재시도 식별을 위해 필요할 때만 `src/lib/types.ts`에 매물 쪽 선택 출처를 추가한다. `e2e/schedule-k2.spec.ts`와 신규 `e2e/schedule-visit-save.spec.ts`로 왕복 확인한다.|일정 저장 실패·취소 시 신규 매물 0건. 선택 여러 건 중 일부만 실패해도 성공분은 유지하고 미완료 건만 다시 진행한다. 연타·응답 유실·새로고침·다른 탭·재로그인·삭제 후 재시도에서 같은 저장 요청으로 2건 생성 또는 삭제 매물 부활이 없어야 한다.|
+
+**저장 경계와 연락처**
+
+- 정식 데이터는 새 매물 ID로 `listed_properties`에 넣는다. 일정 저장 성공 뒤 선택한 항목별로 등록을 확인하고, 완료·건너뜀·재시도를 구분한다. 매물 보완을 취소해도 일정은 유지한다. 새 매물은 workspaceShared·networkShared·partnerAgencyShared를 끄고 공유는 기존 매물 화면에서 따로 한다. 본인 매칭은 정식 등록 후 기존 경로를 따른다.
+- `createEmptyProperty`에서 시작해 주소·건물·호실, 유형, 거래, 입력한 금액, 적용 가능한 상세 조건·매물 메모만 검토 후 옮긴다. 고객 연락처·일정 메모·시간·비밀번호·원본 소유권·공유 상태·방문 전용 키는 복사하지 않는다. 구 visitContactPhone → tenantPhone, visitLandlordPhone → landlordPhone으로 **새 매물에만** 대응시키고 기존 tenantPhone·landlordPhone 대체 규칙을 따른다. 원래 일정은 변환하지 않는다. 공동중개는 partnerAgency의 상호·번호와 등록에 필요한 동만 보완하며 임차인·임대인 번호를 비운다. 다른 쪽에 남은 숨은 값은 전송하지 않는다.
+- `syncUnitAddress`·`structuredUnitOf` → propertyUnitError → findDuplicateProperty의 구조 주소 및 구주소 비교를 따른다. 지번 301-7과 301호, 다른 동·호, 호실 불명, 토지·건물 예외를 확인한다. 같은 주소는 후보 안내용이다. 기존 매물 보기·건너뛰기와 다른 거래로 별도 등록을 구분한다. 생성 전 다시 조회하고 같은 작업의 ID를 재사용한다. upsert는 기존 행도 갱신하므로 성공 여부가 불분명하면 본인·출처를 확인한 뒤 완료 판정한다. 클라이언트 검사만으로 동시 생성 방지가 불가능하면 고유 제약 또는 원자적 생성 설계를 따로 승인받기 전 저장 단계는 보류한다.
+- 일정 항목을 listedFromId로 바꾸지 않는다. 정식 매물과 일정은 독립 사본으로 유지해 한쪽 수정·삭제·공유 해제·완료가 다른 쪽을 덮어쓰거나 지우지 않게 한다. 기존 매물에서 불러온 방문 항목의 최초 저장 직전 재조회와 기존 일정 복사본 유지 규칙도 그대로 둔다.
+
+## 2. 계약서·잔금 · 공개 협업 매물 조회와 한 건 선택
+
+**목적과 현재 경로** — K2는 이미 담긴 협업 매물의 공동중개 입력만 지원한다. `src/components/ScheduleLoadSheet.tsx`의 PropertySheetProps·rowsFor·confirm은 ListedProperty만 받는다. 작성 화면의 selectProperty·propertyOptions와 save의 chosen은 기존 일정 복사본 또는 내부 목록에서 ID를 찾는다. 공개 ID만 propertyIds에 넣으면 저장 단계에서 선택이 유실된다.
+
+**확정 정책 ④~⑤**
+4. 계약서·잔금의 기존 매칭 탭에 본인 고객의 적격 협업 매물을 함께 표시한다. 정확한 주소 없이도 저장할 수 있다. 정확한 주소를 입력하기 전에는 길찾기를 허용하지 않는다.
+5. 최초 저장 전에는 공개 상태를 다시 확인한다. 저장 후 상대가 공유를 해제해도 본인 일정의 사본은 유지한다. 협업 매물이 포함된 계약서·잔금의 팀 공유는 제한한다.
+
+|승인 단위|수정 파일과 동작|위험 및 합격 기준|
+|---|---|---|
+|협업-a 조회|작성 화면에서 계약서·잔금에만 허용 값을 넘긴다. `src/components/VisitPropertyPicker.tsx`의 externalAllowed·networkRows·tabCount와 `src/components/ScheduleLoadSheet.tsx`의 매칭 탭에서 신규 `src/hooks/useScheduleNetworkProperties.ts`를 공유한다. `src/lib/scheduleLoadSheet.ts`의 내부 목록과 탭은 유지한다.|본인 소유·미완료·미삭제 등록 고객을 선택한 경우에만 조회한다. 비로그인·직접 입력 고객·팀원 고객·임장·입주에는 신규 요청 0건. 같은 팀 공유 매물은 내부 우선, 제외 쌍·금액 필터 유지. 로딩·오류·재시도·실제 0건을 구별한다.|
+|협업-b 선택·재확인|위 시트와 훅, `src/hooks/useNetworkMatches.ts`, `src/lib/networkMatchClient.ts`의 verifyNetworkCard를 재사용한다. 내부 ID와 외부 publicId를 구분하고 한 건만 확정한다. 방문의 toggleExternal처럼 ready 상태에서 external.verify(publicId)를 호출하고 ok만 허용한다.|verify는 존재 여부만 반환한다. 검증 시 새로 받은 공개 목록에서 같은 publicId의 최신 값을 찾아 사용한다. 세션·고객·필터 변경, 닫기, 연타, 늦은 응답, gone·error는 적용하지 않는다. 기존 방문 다중 선택 회귀 0건.|
+|협업-c1 공유 제한|위 21번의 공통 판정을 목록·상세·저장 경로에서 적용한다.|협업 매물과 연락처의 팀 재노출 0건, 공유 해제 가능, 일반 일정 회귀 0건.|
+|협업-c2 저장·복원|`src/components/ScheduleAgendaComposer.tsx`, `src/lib/visitScheduleProperties.ts`의 externalVisitSlot·visitCanNavigate, `src/lib/scheduleAgenda.ts`의 agendaBrokeragePatch, `src/components/ScheduleAgendaDetail.tsx`, `src/app/navi/[scheduleId]/page.tsx`를 대조한다. 신규 선택분은 별도 일정 사본으로 유지해 기존 항목→이번 공개 선택→내부 목록을 구분한다. 최초 저장 직전에도 동일 권한으로 강제 재검증한다.|선택 철회·공개 해제·계약 완료·고객 변경 시 신규 저장을 중지하고 재선택을 안내한다. 금액·상호·번호 변경은 재확인하고 수동 수정분을 몰래 덮어쓰지 않는다. 내부 매물로 바꾸거나 직접 입력 전환 시 이전 자동 입력 잔류 0건. 새로고침·편집·구버전 복원과 주소 없는 네비 차단 확인.|
+
+- **공개 범위** — useMatchAmountFilter·useMatchExcludes·networkPairKey와 useNetworkMatches("customer", …) → `src/app/api/network-matches/route.ts` → `src/lib/publicNetworkMatch.ts`의 loadPublicNetworkMatches·isOwnedBase·isExternalCandidate를 재사용한다. 서버의 인증·소유권·공개 여부·동일 팀 중복 제외와 기존 게이트는 유지한다. 새 관리자 조회나 상대 원본 조회는 없다.
+- **보관·노출** — PublicNetworkProperty의 공개 정보 중 불투명 ID, 표시 지역, 유형·거래·금액, 허용된 중개 상호·전화만 필요한 만큼 사용한다. externalVisitSlot의 기존 매핑에는 유형이 없으므로 유효한 roomType만 명시적으로 대응한다. 지역을 location·정확한 주소·지도 검색어로 복사하지 않는다. 사용자가 별도 입력한 정확한 주소만 길찾기에 쓴다. 고객 개인정보·비공개 주소·소유자 원본 ID·내부 매물 ID·비밀번호·메모·미공개 번호를 추론하거나 로그에 남기지 않는다. K-5 대상에서 제외한다.
+- **공유 위험** — upsertSchedule은 매물 사본을 일정 JSON에 넣는다. 팀 공유 시 매물 사본과 일정의 공동중개 연락처 양쪽에서 재노출될 수 있다. 해당 계약·잔금의 신규 팀 공유를 차단하고, 이미 팀에 공유 중이면 먼저 공유를 해제해야 공개 협업 매물을 담을 수 있다. 사본과 자동 입력 정보 모두에 적용한다. 공유 허용으로 정책을 바꾸려면 별도 승인이 필요하다. 기존 방문·기존 공유 기록은 일괄 수정하지 않는다.
+- **회귀 파일** — `src/lib/networkMatchClient.test.ts`, `src/lib/publicNetworkMatch.test.ts`, `src/lib/scheduleLoadSheet.test.ts`, `src/lib/scheduleK2.test.ts`, `e2e/schedule-k2.spec.ts`, 신규 `e2e/schedule-network-property.spec.ts`. 서로 다른 소유자와 동일 팀 합성 계정으로 공개 켜기·끄기, 비공개 필드 부재, 주소 미입력, 입력 후 저장, 재접속을 확인한다.
+
+## 3. 관리자 개편 · 감사 3단계와 오류 4
+
+**목적** — 첫 화면의 검색과 상세 진입을 단순화하고, 오래된 매물까지 권한 안에서 빠짐없이 찾는다. 아래 기존 ‘3단계 · 관리자 진단과 개편안’의 메뉴별 파일·조치·성능표를 그대로 사용한다. 감사 보고서 1절 오류 4와 4절 관리자 제안이 근거다.
+
+**확정 정책 ⑥** — 가입자·회원을 ‘계정’으로 통합하고 아래 세 시안의 계정 화면을 관리자 첫 화면으로 채택한다. 시안의 이름·수치·마스킹 예시와 7행은 합성 예시다. 실제 기본 페이지는 20건이며 권한과 개인정보 노출 범위는 유지한다.
+
+- [320px](docs/design-mockups/admin-20261219/accounts-320.png)에서는 이니셜을 생략하고 [390px](docs/design-mockups/admin-20261219/accounts-390.png)에서는 표시한다. 오늘 접속·가입·전체 계정 아래에 계정·팀·매물·보관함, 검색, 최근 가입 계정, 페이지 이동을 둔다. [1440px](docs/design-mockups/admin-20261219/accounts-1440.png)는 관리자 전용 왼쪽 메뉴, 전체 매물 지표, 표와 검색을 쓴다. 권한 밖 메뉴·열은 노출하지 않는다.
+- **현재 누락 경로** — `src/app/admin/page.tsx` loadProperties는 limit=20과 offset을 전달한다. `src/app/api/admin/properties/route.ts`의 GET은 검색 시 0번째부터 최대 500건, 첫 페이지에서는 200건만 읽고 profiles를 붙여 mapPropertyRow → matchesQuery → slice를 수행한다. total도 이 부분집합의 길이다. 기존 격리 검수에서 205번째 주소가 실제로 누락됐다.
+- **전체 검색 규칙** — 역할별 허용 범위와 삭제 제외 → 전체 매물과 등록자 정보 결합 → 검색·필터 → 매물 ID별 중복 제거와 정확한 total → created_at 내림차순·id 고정 순서 → offset·limit. 빈 검색과 마지막 페이지 밖에서도 같은 기준이다. 주소·유형·거래·표시 금액·등록자명·아이디·상호, 검색어 정리와 대소문자 처리까지 기존 의미를 대조한다. 프로필이 없는 매물도 주소 검색에서 사라지지 않게 한다. 원본 payload나 전체 행을 브라우저에 넘기지 않는다.
+- **위험** — 표시 금액과 JSON, 등록자 조합을 DB에서 같게 검색하기 어려울 수 있다. `deposit`·`monthlyRent`와 실제 저장 형태를 비교하고, 같은 조건의 서버 조회와 건수 산출을 우선한다. 상한만 늘리는 안은 제외한다. 서버 전용 함수·인덱스가 필요하면 실행 계획·권한·롤백을 먼저 제출한다. 직원·슈퍼 권한, 감사·PII 열람 기록, 내보내기와 복구 규칙을 바꾸지 않는다.
+
+|승인 단위|수정 파일과 범위|검증 기준|
+|---|---|---|
+|3-A|3-0 시안 방향은 확정됐으며 3-A 구현은 별도 승인한다. `src/components/AppShell.tsx`, `src/app/admin/page.tsx`의 login·세션 복원·switchTab, `src/app/api/admin/summary/route.ts`. 기존 3-A의 목록 공통 파일과 관리자 전용 폭 예외를 적용한다.|요약 1회와 계정 첫 페이지 1회, 미선택 목록·상세 0회. 일반 앱 폭, 오류 배지 권한·주기 유지. 팀 수 전환은 4-C에서만 한다.|
+|3-B1 → 3-B2|각각 승인한다. 먼저 위 매물 API와 신규 `src/lib/adminPropertySearch.test.ts`로 전체 검색을 검증한다. 이어 loadProperties와 결과 행·페이지·실패 표시를 연결하고 `e2e/admin-search.spec.ts`로 확인한다.|1·200·201·205·500·501·1,001번째 고유 주소와 등록자, 동시각 자료, 복합 필터, 0건·다수·마지막 페이지를 대조한다. 모든 페이지 ID 합집합과 total이 DB 정답과 같고 중복 0건, 페이지당 1요청이다.|
+|3-C 계정 → 3-D 팀 → 3-E 보관함|각 메뉴별 승인. 아래 기존 표의 accounts 및 보유 자료, teams 및 상세, deleted·deleted-accounts API와 해당 UI. openAccount의 자동 고객 조회를 제거하고 검색·페이지·스크롤을 복원한다. 3-D에서 4-C용 집계를 분리한다.|상세·멤버·삭제/탈퇴 하위 목록은 선택 후에만 조회한다. 팀별 반복 조회 0회, 미선택 자료 0회, 복원·정지 권한과 감사 유지.|
+|3-F1 오류 → 3-F2 감사 → 3-G 직원 → 3-H 파서 → 3-I1 이벤트 → 3-I2 데이터 관리|각 번호별 승인. 아래 ‘메뉴 단위 실행 순서’의 정확한 route.ts와 패널 파일, 호출 함수, 회귀 조건을 적용한다. 운영은 오류·감사, 설정은 나머지 네 메뉴다.|목록과 상세 분리, 반환 행 수를 total로 사용하지 않기, 실패와 빈 결과 구분, 내보내기·정리 자동 실행 0회. 승인되지 않은 상세·조치 화면은 기존 동작 유지.|
+
+**공통 합격선** — 기존 `e2e/suspend-api.spec.ts`와 계획된 `e2e/admin-navigation.spec.ts`, `e2e/admin-search.spec.ts`, `e2e/admin-permissions.spec.ts`에서 일반 사용자 차단, 직원 허용·금지, 슈퍼 조치, 세션 만료와 늦은 응답을 확인한다. 동일한 합성 데이터 1,001건 이상으로 최초·재진입 각각 10회 이상, 첫 행 표시 중앙값·p95, 요청 수·응답량·DB 왕복을 측정한다. 같은 기능이 10% 넘게 느려지면 원인을 보고하고 보완한다. 누락이 있던 검색은 정확성과 실행 계획부터 판단한다.
+
+## 4. 보류 중인 구현 · 감사 4단계의 확정 정책
+
+**목적** — 재공유 세대, 매물 소유자, 팀 인원에 따라 알림과 집계가 일관되게 보이도록 한다. 아래 ‘4단계 · 확정 정책 반영’의 4-A·4-B·4-C별 파일과 테스트 목록을 이어 쓴다. 정책 세 가지는 이미 확정됐다. 기존 선행 단계와 별도 승인 조건을 유지한다. 이 문서의 순서 제안으로 D0~D5 운영 보류가 해제되지 않는다.
+
+**확정 정책 ⑦~⑧**
+7. 재공유마다 새 푸시를 발송한다. 같은 수신 계정·종류·소유자·항목은 첫 발송부터 60초 미만 동안 같은 표시 태그를 사용해 최신 한 장으로 교체하고 추가 소리·진동을 줄인다. 후속 발송으로 구간을 연장하지 않는다. 60초가 되면 새 구간을 시작한다. 발송 이력은 세대별로 유지한다.
+8. 기본 요약의 ‘팀’은 2인 이상 팀 수로 통일한다. ‘전체 요약’을 펼쳤을 때만 ‘전체 워크스페이스(1인 포함)’를 별도 지표로 함께 보여 준다.
+
+|승인 단위|근거·수정 파일·변경 범위|위험 및 합격 기준|
+|---|---|---|
+|4-A1 발송 경로 대조|고객·매물·일정 저장의 `src/lib/storage.ts` → `src/lib/immediateAlertDispatch.ts` → `src/app/api/alerts/dispatch/route.ts` → resolveAlertDispatchTarget·dispatchImmediateEntityAlerts와 `src/app/api/cron/alerts/route.ts` → dispatchAllAlertsForUsers·loadForeignSharedEntitiesForUser를 대조한다. `src/lib/serverWorkspaceEntities.ts`는 main에서 두 경로 모두 일정 세대를 빼고, `src/lib/serverShareAlertScan.ts`는 knownShare의 ID만으로 제외한다. `src/lib/alertMessaging.ts`의 sharePairKey에는 세대가 없다.|기존 보고서의 후보 0건·발송 생략 1건은 모의 결과다. 세 종류에서 알려진 ID와 이전 로그 유무, 숨김·해제·재공유, cron 정리 순서를 분리 재현한다. D5 별도 사본에는 일정 세대 전달이 일부 반영됐으므로 착수 시 병합 상태를 확인한다. D5의 확인 직전 제외만으로 재공유가 해결됐다고 판단하지 않는다.|
+|4-A2 세대별 발송|위 파일과 `src/lib/serverAlertDispatch.ts`의 dispatchShareAlertForEntity·dispatchAllAlertsForUser·dispatchShareCandidates·pruneStaleAlertPushLogs. `src/lib/teamAlerts.ts` syncShareIds와 같은 서버 세대로 수신자·종류·소유자·항목·세대를 구분한다. 구 발송 키는 전환 기준 세대까지만 인정하고 이후 버전 키를 쓴다. 알려진 ID와 확인·발송을 구분한다.|0도 유효한 세대다. 세대 불명은 재조회한다. 숨김·권한·구독·초기 기준 유지, 후보에서 빠졌다는 이유로 유효 키 삭제 금지. 즉시/cron 경합·일부 구독 실패·재시도에서 성공 구독 중복 0, 대상 구독 누락 0을 모의 확인한다. 원자적 선점·구독별 재시도에 DB 변경이 필요하면 별도 승인이다.|
+|4-A3 표시·이동|확정된 60초 교체 규칙을 `src/lib/webPushSend.ts`와 `public/sw.js`의 표시 태그에 적용한다. 60초 안에도 모든 유효 세대의 발송 키는 다르다. 계정·종류·소유자·항목이 같은 경우에만 최신 표시로 교체하고 추가 소리·진동을 줄인다. `src/lib/notificationNavigation.ts` 및 기존 4-A의 이동·확인 경로를 대조한다.|59초·60초 경계, 다른 항목·계정, 과거 클릭·확인이 새 세대를 지우지 않는지 확인한다. 지원하지 않는 OS의 무음·교체를 보장하지 않는다. 실기기와 외부 발송은 별도 승인 전 미검증이다.|
+|4-B 팀원 매물 문구|독립 승인. `src/components/TeamAlertsSync.tsx` → `src/components/AlertBanner.tsx` → `src/lib/inAppAlerts.ts`의 buildInAppCandidates·matchDescription은 현재 방향만으로 문구를 정한다. 내 고객과 팀원 공유 매물일 때만 ‘새 매칭 · 팀원 매물’ / ‘내 고객 조건에 맞는 팀원 매물 1건이 있어요.’를 쓴다. `src/lib/matchDisplay.ts` groupedMatchesForCustomer와 `src/app/customers/[id]/page.tsx`에서 ‘팀원 매물 (팀원 공유)’을 분리한다.|소유자는 확인된 계정과 원본 소유 정보로 판정한다. 불명일 때 추측하지 않는다. 내 매물 문구·반대 방향·협업·제외·정렬·표시 상한·배너 키·클릭·확인 이력 불변. 혼합·단독·숨김 후 재공유에서 같은 쌍의 중복·누락 0건이다.|
+|4-C 관리자 팀 수|3-D 완료 후 별도 승인. `src/lib/workspaceServer.ts`의 listWorkspaceMembers 기준을 반영한 `src/app/api/admin/teams/route.ts`의 검색 전 2인 이상 팀 집계를 `src/app/api/admin/summary/route.ts`에서 재사용한다. `src/app/admin/page.tsx`의 Summary와 표시를 teamCount·‘팀(2인 이상)’으로 바꾼다. workspaces는 구버전 호환과 펼친 요약의 별도 지표로 유지한다.|감사 당시 요약 10과 팀 탭 3은 서로 다른 기준이었다. 현재 탭의 최근 40/120개·최대 5팀 제한을 재사용하지 않는다. 0·1·2·3인, 1↔2인 변화, 121번째 이후 팀, 한 팀에서 여러 멤버 검색을 확인한다. 요약은 필터 없는 전체 팀 수와 같고 검색·페이지에 따라 변하지 않는다. 구 응답에 teamCount가 없으면 미확인으로 두고 재조회한다.|
+
+**검증 구분** — 4-A는 기존 4-A의 서버 후보·발송·이동·배지 테스트와 모의 구독으로 먼저 확인한다. 4-B는 `src/lib/inAppAlerts.test.ts`, 신규 `src/lib/teamMatchLabels.test.ts`와 기존 4-B의 브라우저 시나리오를 쓴다. 4-C는 신규 `src/lib/adminTeamCount.test.ts`와 3단계 관리자 E2E에서 권한·집계·요청 수를 다시 확인한다. 각 승인 단위를 끝내면 다음 구현 전에 결과를 보고한다.
+
+---
+
+> **이전 계획 원문 보존** — 아래의 과거 상태·다음 승인 문구는 당시 기록이다. 아래의 ‘제안’·‘확인 전’은 당시 상태다. 현재 진행 판단에는 위 확정 정책과 승인 순서표를 우선하고 기존 상세표·검증 항목만 해당 승인 범위에서 재사용한다.
+
+# [활성 계획] 전체 검수 후속 수정 · 2026-12-19
+
+> **1단계·2-A~2-C 완료 | 2-D0~D4 격리 검증 기록 확인 | 2-D5 계획 확정·구현 승인 대기 | 3·4단계 구현 미승인**
+> 다음 승인 대상은 2-D5다. 승인 후 Codex가 직접 구현·격리 검증한다. 운영 DB·배포·활성화와 실발송은 별도 승인이다.
+> 관리자 검색 누락은 관리자 개편에 포함한다. 시안 확인 후에도 메뉴별 승인을 따로 받는다.
+
+근거 문서는 [전체 검수 보고서](docs/WORK_REPORTS/2026-12-19-app-system-audit.md), [일정 명세 8절](docs/SCHEDULE_REDESIGN_SPEC.md), [공통 UI 지침](docs/UI_GUIDELINES.md), CLAUDE.md 1.1이다. 보고서 오류 번호를 유지한다. 아래 ‘이전 계획’부터는 보관 기록이며 과거의 자동 진행·커밋 지시는 적용하지 않는다.
+
+## 실행 순서와 경계
+
+|단위|범위|현재 상태와 종료 조건|
+|---|---|---|
+|1|오류 1·2·3·5·7의 구현과 관련 테스트|완료·보고됨|
+|2-A|오류 6 원인 검증만|격리 재현·원인 분리 완료|
+|2-B|확정된 원인의 최소 수정|구현·검증 완료. #185 해결, 선점 지연에 따른 기존 누락은 2-C로 분리|
+|2-C|채팅·공유·매칭 선점 오류 뒤 재시도 처리|구현·검증 완료. 수정 브랜치 cf79f9f, 보고서 813fbc3. main 반영.|
+|2-D0~2-D4|기기별 표시와 계정 공통 확인, 매칭·협업·공유·채팅|D4 누적 브랜치에서 격리 검증. 기존 실패와 미검증은 아래 기록 참조.|
+|2-D5|OS 푸시 발송 직전 확인·TTL·정리·구버전 호환|계획 확정. 구현 및 격리 검증 승인 대기.|
+|3-0|관리자 진단·구조 제안·PNG 시안|기존 시안. 사용자 시안 확인 전 구현 금지|
+|3-A~3-I2|공통 화면, 매물, 계정, 팀, 보관함, 운영, 직원, 파서, 이벤트·데이터 관리|각 번호 **별도 승인**. 3-F1·F2와 3-I1·I2도 각각 승인받는다. 오류 4는 3-B에서 수정한다.|
+|4-A·4-B·4-C|세대별 팀 재공유 푸시·팀원 매물 문구·관리자 2인 이상 팀 집계|정책 확정. 1~3단계 종료 후 각각 별도 승인. 구현 미승인.|
+
+- **한 번에 지정된 한 단계만** 수행한다. 결과 보고 뒤 사용자의 명시적 승인을 기다린다. 단계 승인과 다음 단계 승인, 시안 확인과 구현 승인은 각각 별개다. 2-D5는 Claude Code 호출 없이 Codex가 직접 맡는다. 미확정 원인·새 정책·승인 밖 변경은 먼저 보고한다.
+- 원격 main과 로컬 origin/main을 계획 작성 시 대조한 결과는 모두 `8cd55fcdb9902eaa324d2cc429eac3a017606cbb`였다. **1단계 승인 후** `git fetch origin main`으로 최신 origin/main의 SHA를 다시 확인한다. 변경이 있으면 영향 파일을 재대조하고 범위 변경 시 먼저 알린다. `git worktree add -b fix/app-audit-20261219 ../direction-audit-fixes-20261219 origin/main`으로 비어 있는 별도 경로·새 브랜치를 만든다. 이름이 쓰였으면 기존 작업을 건드리지 않고 새 이름을 기록한다. 원본의 미커밋 PLAN.md와 보고서·PNG는 원본 절대 경로에서 참조한다.
+- 2-D5는 D4에서 분기하고 앞선 승인 결과를 보존한다. 단계 시작 시 원격 변경을 확인하고 미커밋 작업 위에 자동 병합·리베이스하지 않는다. 원본 claude/schedule-redesign-k는 전환·정리하지 않는다. **main 직접 푸시 금지**. 1단계는 검증한 변경만 지정 브랜치에 커밋·푸시 가능하다. main 병합·푸시, PR·배포·운영 DB 및 설정 변경은 금지한다.
+- 공통 금지 사항은 .env* 접근, 기존 마이그레이션 편집, API withApiErrorLog·인증·RLS·applyMatchPoolRedaction·서버 키 경계·기능 게이트 우회다. Next.js 로컬 가이드를 먼저 읽는다. 검증은 비밀 파일 자동 로딩 없는 별도 사본·로컬 DB·합성 계정·지정 포트에서 진행한다. 실전화·외부 지도·실발송은 가로채고 테스트 잔여 건수까지 기록한다.
+- **계속 범위 밖** · 기존 일정의 매물 복사본, 연결 고객 최신값, 매칭 해제 후 기존 대화 정책 변경, K-5, 채팅 사전 조회, 코드 정리 및 무관한 테스트 보수. 1단계는 연결 고객 최신값 규칙을 유지하며 직접 입력한 연락처의 표시 누락만 보완한다.
+
+## 1단계 · 사용자 화면 오류 다섯 건
+
+승인 단위는 1단계 전체다. 아래 번호는 보고서와 연결되는 세부 작업이다. 기존 화면을 수정 전 동일 데이터로 확보한다. 각 항목에 명시한 테스트 외 공통으로 320·360·390·430px 및 360×568에서 렌더링을 비교한다. 화면 첫 진입 → 입력·수정 → 저장 → 목록·상세 → 새로고침·재로그인 순으로 해당 경로를 확인한다. 모바일 입력 초점·하단 고정 동작·긴 문구·마지막 행 가림도 기록한다.
+
+### 오류 1 · 방문 일정 거래 금액
+
+- 수정할 파일은 `src/components/VisitPropertyPicker.tsx`의 거래 종류 Seg와 `src/lib/visitScheduleProperties.ts`의 직접 입력 상태 처리다. 지금은 다른 거래를 누르면 월세만 지워진다. `src/lib/registrationFlow.ts`의 crossesDealGroup 판정과 일치하는 순수 전환 함수를 두고 한 번의 patch로 금액과 입력 여부를 함께 바꾼다. 기존 visitDirectFields·visitDirectPrepare의 적용 대상별 정리는 유지한다.
+- 매매↔월세·전세 양방향은 deposit=0, visitPriceKnown=false, monthlyRent=undefined로 초기화한다. 0은 내부 기본값이며 칸·카드·네비에는 공란 또는 금액 미표시다. 사용자가 명시적으로 입력한 0은 미입력과 구분한다. 월세↔전세는 보증금과 입력 여부를 유지하고 월세액은 비운다. 거래 재선택으로 해제할 때 세 값 모두 초기화한다. 해제 후 재선택 또는 다른 종류로 돌아와도 과거 금액은 복구하지 않는다.
+- 거래와 무관한 주소·동호·시간·면적·관리비·공동중개·연락처·메모는 유지한다. 전환하지 않은 기존 일정, 금액 플래그가 없는 이전 정상 레코드, 불러온 매물 원본과 복사본은 자동 보정하지 않는다. 과거 오입력 여부는 값만으로 판별할 수 없다.
+- 회귀는 `src/lib/visitScheduleProperties.test.ts`, `e2e/schedule-agenda.spec.ts`. 모든 전환·공란·명시 0·재입력·기존 일정의 메모만 수정까지 확인한다. 320·360에서 월세 2,700/83 → 매매 → 금액 없이 저장 후 DB와 작성 행·상세·현장·편집에 2,700이 매매가로 남지 않아야 한다. 390·430에서 새 매매가 입력 후 재진입과 역전환을 확인한다.
+
+### 오류 2 · 지번과 동·호실을 구분하고 지도 인자를 분리
+
+- 수정할 파일은 `src/lib/visitScheduleProperties.ts`(visitAddressLabel과 지도용 주소), `src/lib/scheduleAgenda.ts`(joinAddress·unitDetail·agendaListSummary), `src/components/ScheduleAgendaComposer.tsx`(propertyAddress·pickedSub·방문 행), `src/components/ScheduleAgendaDetail.tsx`(표시·네비), `src/app/navi/[scheduleId]/page.tsx`(현재·다음 매물의 표시와 launch)다. `src/lib/propertyRoomNo.ts`의 propertyListBaseAddress·propertyListPlaceLine·formatRoomNoHo·composeUnitAddress를 먼저 재사용한다. 통합 주소의 일부만 별도 필드에도 있을 때 필요한 분리 결과만 이 파일에 추가한다.
+- 표시용 기본 주소·추가 상세·지도용 주소를 하나의 규칙으로 계산한다. 주소 전체에 대한 includes로 중복을 판단하지 않는다. 내용 있는 unitAddress, 분리된 buildingName·roomNo, 통합 주소의 확인 가능한 세부 항목을 순서대로 대조한다. 지번·건물번호를 제외한 상세 부분에서만 동일한 건물·동·호 토큰을 한 번씩 표시한다. 숫자 301과 301호는 같은 호실이고 301-7·1301호·301동은 별개다. 일부만 겹치면 나머지를 유지한다. 입력 원문·저장 키는 변경하지 않는다.
+- 목록은 방문 첫 매물과 ‘외 N건’, 임장은 주소와 세부 줄 구분을 유지한다. 현장의 일반 매물은 `src/components/PropertyBrief.tsx`의 별도 표시 분기도 확인한다. 이 분기에 누락이 있으면 네비 호출부에서만 표시용 값을 넘기며 공용 매물 화면은 바꾸지 않는다. 상세·현재·다음의 지도 인자는 기본 주소만 `src/hooks/useNaviLaunch.ts` → `src/lib/navi.ts`의 toNaviAddress에 전달한다. 기존 통합 주소는 확인된 건물명·동호만 분리하고 애매한 지번은 추측으로 자르지 않는다. 기본 주소를 확정할 수 없는 상세 혼합값은 원문을 보존하고 실제 사례를 보고한다. 추가 차단 정책을 임의로 도입하지 않는다. 기존 정상 자유 주소 단독 입력과 공개 지역만 있는 매물의 비활성 조건은 유지한다.
+- 회귀는 `src/lib/propertyRoomNo.test.ts`, `src/lib/visitScheduleProperties.test.ts`, `src/lib/scheduleAgenda.test.ts`, `e2e/schedule-navi.spec.ts`, `e2e/schedule-agenda.spec.ts`. 320·360에서 천호동 301-7 + 검수빌 + 301/301호, 긴 건물과 107동 715호가 작성 행·목록·상세·네비에 한 번씩 보인다. 390·430에서 통합 주소만/분리 필드 중복/구조화 주소/주소만/외부 공개 지역/임장/기존 수정 재진입을 대조한다. 두 지점 이상에서 지도 요청 q에 지번의 -7은 남고 검수빌·동·호는 없어야 한다.
+
+### 오류 3 · 현장 고객 전화
+
+- `src/app/navi/[scheduleId]/page.tsx`의 고객 카드 표시 조건과 PhoneChip 분기를 고친다. `src/components/ScheduleAgendaDetail.tsx`와 같은 판정을 `src/lib/scheduleAgenda.ts`에 두고 두 화면에서 사용한다. customerId가 있으면 현재 연결 고객의 phone만 사용한다. 미조회·삭제·번호 없음은 이전 contactPhone으로 대체하지 않는다. ID가 없으면 guestName과 contactPhone을 독립적으로 읽고 번호만 있어도 전화할 수 있게 한다. 이름만 있으면 ‘전화번호 미입력’, 둘 다 없으면 빈 고객 카드 생략. 직접 입력 고객에게 ‘고객없음’을 표시하지 않는다.
+- `src/components/PhoneLink.tsx`의 PhoneChip과 기존 tel 형식을 재사용한다. 매물·공동중개 전화와 섞지 않는다. 기존 고객의 전화 수정은 재진입 시 반영하고 연결 일정에 번호를 복사하지 않는다. 과거 연락처 없는 일정·고객 상세에서 만든 일정도 읽기 가능해야 한다.
+- 회귀는 `src/lib/scheduleAgenda.test.ts`, `e2e/schedule-navi.spec.ts`. 320·360에서 긴 이름·직접 번호 끝 7666·번호만·이름만 확인, 390·430에서 연결 번호 7111→7333, 직접↔연결 전환, ID 조회 실패와 재접속을 확인한다. 상세와 현장의 고객용 tel이 같고 긴 이름이 전화 버튼을 밀어내지 않아야 한다.
+
+### 오류 5 · 홈 인사말
+
+- `src/app/page.tsx` 로그인 인사 span의 whitespace-nowrap을 폭에 맞춰 분기한다. `src/lib/dailyGreeting.ts`의 기존 20문장과 날짜 순환은 유지하고 필요 시 문장별 의미 단위 정보를 이 파일에 둔다. 390px 미만에서 긴 문장만 ‘현장에서도 / 여유 있게 가봐요’처럼 어절 묶음 경계에서 줄을 바꾼다. 들어가는 문장은 한 줄 유지. 글자 축소·가로 숨김·말줄임으로 처리하지 않는다.
+- 390·430은 기존 한 줄·여백·이름·이미지·첫 바로가기 위치를 동일하게 유지한다. 날짜·프로필 저장 변경 없음. 회귀는 `e2e/home-updates.spec.ts`와 문장 분리 로직 추가 시 신규 `src/lib/dailyGreeting.test.ts`. 로컬 날짜를 고정해 20개 순환 문구의 원문과 문서 폭을 검사한다. 320·360은 가로 초과 0px, 390·430은 변경 전후 동일 렌더링. 긴 상호·이름·비로그인·하단 탭도 비교한다.
+
+### 오류 7 · 희망 지역 최종 확인
+
+- `src/lib/registrationReview.ts`의 customerReviewRows 중 location.value만 변경한다. `src/components/CustomerBrief.tsx` 상세와 같은 `src/lib/preferredLocation.ts`의 formatPreferredLocationLabel과 collapseFullGu=true를 사용한다. ‘강동구 · 천호동’처럼 표시하고 전체 구·복수 구의 그룹과 순서를 보존한다. `src/components/CustomerRegistrationFlow.tsx` → reviewValuesOf·buildReviewRows의 누락·재선택·검토 표시를 확인한다.
+- 저장된 preferredGus·preferredDongs와 매칭 키는 그대로 둔다. 구형 키·빈 값도 상세 기준을 적용하고 표시 문자열을 역으로 저장하지 않는다. 회귀는 `src/lib/registrationFlow.test.ts`, 신규 `e2e/customer-review-location.spec.ts`. 320·360은 복수 구·긴 동 이름과 수정 버튼, 390·430은 직접 입력·모의 음성·구 전체·공란 경고·최종 확인에서 수정 후 복귀를 확인한다. 저장 전후 배열과 재접속 상세·매칭 수가 같아야 한다.
+
+## 2단계 · 매물 대량 제거 오류, 선점 응답 지연 및 기기별 알림 정책
+
+### 2-A · 확인한 근거와 원인 분리 결과
+
+**2026-12-19 · f38a618에서 원인 확정, 구현 없음.** [2-A 검증 보고서](../direction-audit-fixes-20261219/docs/WORK_REPORTS/2026-12-19-app-audit-phase2a.md) 참조. 아래 1~5는 최초 검수 근거와 실험 설계다.
+
+1. 격리 재현 기록은 일반 사용자로 로그인한 브라우저에서 관리자도 로그인한 뒤 합성 매물 201건을 넣고 검색·일괄 제거한 경우다. 제거 직후 두 번의 실험에서 예외가 각각 2·3회, 별도 1·20건은 0회, 80건은 1회였다. 관리 화면은 남고 사용자 목록은 기존 3건으로 돌아왔다. 단건 UI 삭제나 최초 예외 발생 경계가 80건이라고 단정하지 않는다.
+2. `src/components/AppShell.tsx`는 관리자 경로에서도 EntityRealtimeSync·TeamAlertsSync·InquiryUnreadSync를 포함한다. `src/components/EntityRealtimeSync.tsx`의 사용자 세션·워크스페이스 구독 → `src/lib/entityRealtime.ts` onEntityChange → `src/lib/storage.ts` applyRealtimeEntityChange(2008행 부근)로 이어진다. 삭제로 판정한 행마다 removed를 보내고 이어서 invalidateMatchPoolCache()가 changed를 보낸다. `src/lib/matchPoolFreshness.ts` emitMatchPoolEvent는 매번 revision을 올리고 동기적으로 모든 listener를 호출한다. 보고서의 스택은 removed 통지까지 확인했다.
+3. `src/components/TeamAlertsSync.tsx` → `src/hooks/useMatchPool.ts` useMatchPoolEntities는 useSyncExternalStore로 revision을 구독하면서 별도 구독으로 refresher.invalidate·삭제 ID 제거·지연 재조회를 한다. `src/hooks/useExternalMatchAlerts.ts`는 외부 상세 관측을 비우고 refresh, `src/components/InquiryUnreadSync.tsx`는 요약·목록을 무효화한다. `src/hooks/useListExternalMatchIds.ts`, `src/hooks/useNetworkMatches.ts`도 구독 후보이며 해당 화면에서 실제 살아 있는지 구별한다. 두 신호가 있다는 사실만으로 특정 구독자를 원인으로 확정할 수 없다.
+4. **2-A 승인 후 격리 조사만** 한다. 같은 빌드·데이터로 관리자 세션만 / 일반 세션만 / 동시 로그인, 목록과 관리자 화면, 검색 유무, 단건·20·80·201건, 일괄/간격 제거를 비교한다. 동일 조건 3회 이상, 삽입·삭제를 분리하고 재접속도 확인한다. Playwright pageerror, 개발 빌드 스택과 React Profiler, 검수 사본 전용 추적으로 행당 이벤트 종류·개수·revision, 구독 등록/해제 수, 컴포넌트 렌더·커밋 수, setState와 재조회 시각을 같은 시간축에 기록한다. 실제 데이터 원문은 남기지 않는다.
+5. 특정 경로를 격리한 대조군에서만 예외가 사라지고 원래 조건을 복원하면 다시 발생하는지 확인한다. 이벤트 폭주와 자체 재발행, 구독 누적을 분리한다. 원인 파일·함수, 첫 반복 호출, 대조 결과, 영향 범위와 최소 수정안을 이 절에 보충한 뒤 보고한다. 재현 실패·복수 가설이면 확인한 마지막 경로와 다음 실험만 남기고 멈춘다.
+
+**실험 결과** · 일반 사용자 세션으로 /admin을 열면 관리자 로그인·검색 없이도 201건 일괄 DELETE에서 #185가 재현됐다. `src/lib/entityCache.ts:430` removePropertyFromCache가 새 배열을 통지할 때 `src/components/AlertBanner.tsx:466–497` AlertQueueHost의 effect가 이력 정리와 함께 매번 setQueue를 예약했다. 후보·큐가 비어 있고 cachedProperties만 달라져도 커밋 후 갱신이 남아 React 중첩 카운터가 51에 도달했다. 다음 removed 구독에서 예외가 나면 해당 행의 캐시 제거가 생략된다. 동시 로그인·검색·201건 실험에서 원본 3·2·3회 → 해당 setQueue만 모의 차단 0·0·0회 → 복원 3·2·3회. changed 전달만 차단해도 재현됐고 구독 누적·자체 재발행은 관측되지 않았다.
+
+### 2-B · 매물 대량 제거 시 반복 갱신 수정 완료
+
+구현 `9d03f31`, [검증 보고서](../direction-audit-fixes-20261219/docs/WORK_REPORTS/2026-12-19-app-audit-phase2b.md) `cd27d48`. 201건 삭제 6회에서 #185와 삭제 ID 잔류가 모두 0건이었다. 기존 테스트 실패와 미검증 범위는 보고서를 따른다. 아래는 당시 승인 범위다.
+
+- 최소 수정 제안은 `src/components/AlertBanner.tsx` AlertQueueHost 한 곳이다. 후보·표시 기록·사용자·보충 요청·설정 준비·입장 카드 변화에 따른 큐 병합과 캐시 변경에도 필요한 이력 정리를 분리한다. 캐시만 바뀔 때 setQueue를 호출하지 않는다. 기존 서버 검증·표시 및 대기 카드 보호·공유 이력 정리와 순서를 유지한다. 매칭 이벤트와 전역 구독, 삭제 즉시 반영, 권한 검사, 푸시 정책을 바꾸거나 예외를 숨기지 않는다.
+- 신규 `e2e/realtime-bulk-removal.spec.ts`에서 먼저 실패를 재현한다. 1·20·80·201건 반복에서 예외 0, 대기 후 커밋·요청 수 안정화, 삭제 ID 잔류·부활 0, 이전 응답 무시, 고객·매물·매칭·채팅 요약·배지와 DB 일치, 권한 해제·로그아웃·복귀 후 타 계정 잔류 0을 확인한다. 빈 큐·대기·표시 중 새 배너 입장, 확인 후 재등장 방지, 공유 해제 이력 정리를 확인하고 기존 `src/lib/inAppAlerts.test.ts`, `src/lib/teamAlerts.test.ts`, `src/lib/matchPoolFreshness.test.ts`를 재실행한다.
+
+### 2-C · 선점 오류 뒤 같은 알림의 재시도에서 lost를 받으면 한 번 표시 · 구현·검증 완료 (전환 전 기준)
+
+**목표** · 선점 요청이 한 번이라도 시간 초과 또는 오류를 겪었다면, 같은 화면 세션에서 같은 사건을 재시도해 받은 유효한 `lost`에 한해 이 기기에서도 배너를 한 번 표시한다. 이 경우에는 누락 방지를 우선한다.
+**유지할 동작** · 첫 결과가 `lost`이면 표시하지 않는다. 정상 다기기 경쟁, 읽음·권한 검사, 배지, 클릭 이동, 대기열 순서와 2-B의 불필요한 setQueue 방지를 유지한다. 서버·DB는 변경하지 않는다.
+
+근거는 [선점 응답 지연 분석 보고서](../direction-audit-fixes-20261219/docs/WORK_REPORTS/2026-12-19-banner-claim-delay-analysis.md)와 [2-B 검증 보고서](../direction-audit-fixes-20261219/docs/WORK_REPORTS/2026-12-19-app-audit-phase2b.md)다. 원본 PLAN.md에서 참조하는 별도 작업 폴더의 문서다. 적용 기준은 `fix/app-audit-20261219`의 `cd27d48`이다. 2-C만 승인받은 뒤 그 브랜치의 최신 상태와 대조한다.
+
+#### 1. 클라이언트 판정과 수명
+
+|동일 사건에서 관측한 순서|이 기기의 처리|
+|---|---|
+|처음부터 won, 또는 오류 뒤 won|기존 입장 절차로 한 번 표시|
+|처음부터 lost|표시 0회. 재시도하지 않고 같은 후보의 재합류를 억제|
+|error 또는 시간 초과가 1회 이상, 이어서 재시도에서 유효한 lost|후보가 여전히 유효하고 이 기기에서 미표시라면 기존 입장 절차로 한 번 표시. 서버 결과는 lost로 유지|
+|오류가 계속됨|표시 보류. 기존 5초 간격 재평가와 뒤로 보내기 유지. 오류만으로 표시하지 않음|
+|거절·권한 상실·확인 완료·다른 계정·기존 사건 소멸 또는 교체|과거 오류와 무관하게 표시 0회. 이전 응답과 재시도 상태 폐기|
+
+- **같은 기기의 범위**는 동일 브라우저 탭의 현재 로그인 세션으로 정한다. 사용자 ID와 인증 세대, 아래 사건 키로 메모리에서만 추적한다. 탭 간 공유 저장소·서버에 오류 여부를 기록하지 않는다. 일시적 화면 숨김과 큐 재정렬만으로 오류를 잊지 않는다. 같은 세션에서 복귀하면 표시 가능 여부와 최신 후보를 다시 확인한다. 새로고침·앱 종료 후 처음 받은 lost에는 예외를 승계하지 않는다.
+- 실제 선점 시도에서 반환된 오류는 횟수와 관계없이 유지한다. 요청이 서버에 도달했는지 알 수 없는 네트워크 실패도 포함한다. 설정 준비 대기·호출 전 보류는 오류로 세지 않는다. 로그아웃·인증 변경 시 진행 중 응답까지 무효화한다. 재시도 대기, 진행 중 요청, 입장 대기, 실제 표시 완료를 구분하고 중복 타이머나 늦은 응답으로 두 번 입장하지 않게 한다.
+- **같은 사건**은 채팅의 방 ID·메시지 시각·메시지 ID, 공유의 종류·소유자·항목 ID·공유 세대, 매칭의 내부 `pair:` 또는 외부 `ext:` 키로 식별한다. 방이나 매물 ID만으로 묶지 않는다. 새 위치·새 세대·다른 쌍은 첫 요청부터 판정한다. 활성 사건의 상태만 보관하고 종결된 항목은 정리한다.
+
+#### 2. 경로별 적용과 파일별 작업
+
+|경로|적용 판단과 변경 범위|
+|---|---|
+|채팅|**적용 가능.** `src/lib/inAppAlerts.ts`의 chatClaimOf·buildInAppCandidates가 만든 최신 위치와 `src/lib/inAppBannerClaim.ts`의 bannerClaimKey를 사용한다. 동일 방에 새 메시지가 오면 이전 요청 결과로 새 사건을 소비하거나 이전 카드를 되살리지 않는다.|
+|고객·매물·일정 팀 공유|**적용 가능.** 같은 serverClaim 경로에서 현재 공유 세대가 일치할 때만 적용한다. 해제·탈퇴·이전 세대는 표시하지 않는다. 재공유는 별도 사건이다.|
+|내부·사이트내·외부 매칭|**조건부 적용 가능.** `src/lib/userUiPrefs.ts`의 claimMatchBanner·runBannerClaim은 profiles.ui_prefs의 matchBanner.shown과 metaRev를 사용한다. 이미 읽은 경우와 이미 선점된 경우 모두 lost가 될 수 있고, 재시도 전에 원격 기록이 먼저 병합될 수도 있다. 아래 별도 판정을 거친 경우에만 적용한다.|
+
+1. **`src/lib/inAppBannerClaim.ts`** · claimServerBanner·runClaim·interpretClaimResponse의 진행 중 요청 공유, 8초 제한, 인증 검사와 응답 구분을 유지한다. 클라이언트의 재시도 판정은 서버 응답 해석과 분리해 순수 함수로 검증한다. 유효한 200 lost와 409 rejected를 끝까지 구별한다. 서버 요청 형식과 실제 승패를 바꾸지 않는다.
+2. **`src/components/AlertBanner.tsx`** · AlertQueueHost.claimBanner가 현재 rejected를 lost로 합치는 부분을 분리한다. useAlertAdmission의 showNext에서 오류를 기록한 뒤 onDefer(deferAlert)로 보낸다. CLAIM_RETRY_MS 5,000과 기존 claimingRef·cooldownRef를 유지한다. 동일 사건의 재시도 lost만 onLost(dropLost) 직전에 구분해 정상 입장 대기로 보낸다. 입장 직전까지 최신 큐·읽음·인증 세대·가시성·기존 표시 여부를 검사한다. 일반 lost와 거절은 표시 없이 정리한다.
+3. **`src/lib/userUiPrefs.ts`와 `src/components/AlertBanner.tsx`의 매칭 처리** · 최초 호출의 기존 중복 차단은 유지한다. 오류 뒤 재시도는 로컬 bannerShown만 보고 결론 내리지 않고 최신 설정을 다시 읽는다. matchAlertAlreadyRead와 현재 적격 여부를 먼저 확인하고, 미확인 상태에서 동일 키가 이미 선점된 경우만 복구 가능한 lost로 구별한다. 읽음·비활성은 복구 금지, 조회 실패는 보류, 키가 없으면 기존 조건부 선점을 수행한다. 내부 revision 경쟁 재시도는 그 자체로 오류가 아니다.
+4. **매칭 기록이 먼저 도착하는 경우** · applyRemoteUiPrefs·pullAndMergeUiPrefs의 기록 병합은 유지한다. 최초 요청 진행 중부터 오류 후 재시도·입장 판정까지 해당 후보를 추적한다. AlertQueueHost의 병합 effect에서 원격 bannerShown이 먼저 와도 그 이유만으로 해당 후보를 제거하지 않는다. 첫 lost까지 복구하거나 이미 읽은 카드를 재생해서는 안 된다. 읽음 여부를 확정할 수 없으면 보류하고 미해결 조건을 보고한다. 매칭에 채팅 API의 8초 타이머나 별도 저장 필드를 추가하지 않는다.
+5. **표시 이력 분리** · `src/components/AlertBanner.tsx`의 dropLost에서 미표시 카드에 recordShown·saveShownHistory를 호출하지 않는다. `src/lib/inAppAlerts.ts`의 mergeQueue에 넘기는 제외 대상은 실제 표시 이력과 세션 내 재합류 억제 대상을 구분해 구성한다. 첫 lost·거절이 반복해서 큐에 들어가는 것을 막되 억제 정보를 표시 이력으로 저장하지 않는다. 채팅은 해당 카드에 묶인 사건만 정리하고, 읽음·미확인 수·새 사건은 보존한다. 복구 대상은 입장 전에 소비하지 않는다.
+6. **실제 표시의 기준** · 보이는 화면에 입장한 카드의 canRecordShown 경로와 실제 카드의 클릭·닫기에서만 로컬 이력을 남긴다. 대기·화면 숨김·응답 대기·첫 lost·거절은 신규 이력 0건이다. 기존 로컬 이력은 소급 삭제하지 않는다. 서버의 049 선점 행과 매칭의 matchBanner.shown은 기존 선점 자료이므로 실제 표시 증거로 사용하지 않는다. 서버 기록을 실제 표시 시점과 일치시키는 변경은 2-C 범위 밖이다.
+
+#### 3. 중복 위험과 빈도
+
+- 정상 경쟁에서는 승자 1곳만 표시한다. 단, A가 오류를 겪는 동안 B가 정상 선점해 표시하고 A가 재시도에서 lost를 받으면 **두 곳 모두 표시**할 수 있다. A의 첫 요청이 전송 전에 차단된 경우에도 재시도까지 이어지면 같다. 여러 탭·기기가 각각 오류를 겪으면 각각 추가 표시될 수 있다.
+- **운영 빈도는 미측정**이다. 한 기기의 오류와 다른 기기의 실제 표시, 같은 사건의 재시도 lost, 유효 후보 유지가 겹친 경우에 중복될 수 있다. 단일 기기의 응답 유실 실험만으로 운영 비율을 추정하지 않는다. 검증에서는 조건별로 전체 사건 수, 오류 후 lost 수, 화면 합계 0회·1회·2회 이상인 사건 수를 각각 보고한다.
+- 한 세션·사건당 최대 1회, 실제 입장 이력 재검사, 다른 사건으로 오류 전파 금지로 중복을 줄인다. 지연된 첫 요청의 실제 승자를 클라이언트만으로 확정할 수 없으므로 오류 경합에서 기기 간 합계 1회는 보장하지 않는다.
+
+#### 4. 승인 후 회귀 검증과 합격 기준
+
+- **단위** · `src/lib/inAppAlerts.test.ts`, `src/lib/userUiPrefs.test.ts`에 첫 lost, 반복 오류 후 lost·won·rejected, 오류만 반복, 같은 요청 동시 호출, 새 위치·세대, 계정 변경, 이미 읽은 매칭, 원격 기록 선도착을 추가한다. 실제 표시와 재합류 억제를 별도로 검증한다.
+- **격리 재현** · 신규 `e2e/inapp-banner-claim-retry.spec.ts`에서 로컬 DB와 실제 API를 사용하고 전달 시점만 제어한다. 2.5초 지연, 첫 요청 미도달 후 won, 승인 후 헤더 또는 본문을 9.5초 보류해 약 8초 실패·5초 뒤 재시도 lost를 각각 3회 이상 반복한다. 채팅·공유 모두 유효한 사건당 해당 화면 1회, 확인 후 복귀·새로고침 재등장 0회, 새 메시지·재공유 각 1회다. 실제 DOM 입장과 로컬 이력·읽음·배지·클릭 목적지를 대조한다.
+- **매칭** · `e2e/inapp-alert-stack.spec.ts`와 위 신규 E2E에서 실제 내부 매칭 저장 후 응답 지연·유실, 원격 설정 선도착, 읽음 우선, 초기 설정 대기를 나눠 검증한다. 정상 지연과 유실 후 유효한 재시도 각각 1회, 기존 선점·확인 완료는 0회다. 외부 매칭 모의 결과와 실제 격리 결과를 구분한다.
+- **ALERT-MULTI** · `e2e/inapp-banner-multi-device.spec.ts`의 독립 브라우저 컨텍스트 두 개에서 정상 동시 요청은 합계 1회, 첫 lost 쪽 DOM·신규 로컬 표시 이력 0건을 유지한다. 기존 차단 해제 검사(약 331–342행)는 오류 중 0회를 유지하고 해제 후 실제 오류→lost가 관측되면 복구 쪽 1회와 정상 승자 1회를 명시적으로 검증한다. 오프라인으로 첫 선점 요청 자체가 없었다면 복귀 후 첫 lost는 0회다. 기대값을 일괄 완화하지 않는다.
+- **공통 회귀** · 기존 `e2e/realtime-bulk-removal.spec.ts`로 201건 삭제 3회, #185·캐시 잔류 0건을 재확인한다. 320·360·390·430px에서 대기·표시·클릭·숨김·복귀를 비교하고 상단 고정, 최대 3장, 순서·닫기·다음 카드 입장을 보존한다. `npm run test:unit`, 해당 Playwright 검사, lint·build를 실행하고 2-B 기존 실패와 구분해 보고한다. 실기기·OS 푸시는 직접 확인한 범위만 기록한다.
+
+#### 5. 후속 후보 · A안은 별도 승인
+
+중복 빈도가 수용하기 어렵거나 재시작 뒤 승인 복구가 필요할 때만 최초 승자의 요청 ID와 인증 세션을 서버가 대조해 같은 요청에 한해 재승인하는 A안을 다시 검토한다. API·DB·권한·구버전 호환 설계와 매칭 저장 경로는 별도 승인 대상이다. 2-C에서는 서버 라우트·RPC·마이그레이션·선점 정책·OS 푸시를 변경하지 않는다. 2-C 결과 보고 후 정지한다.
+
+### 2-D · 기기마다 한 번 표시하고 같은 계정에서 함께 확인 · D5 승인 대기
+
+**목표** · 같은 계정으로 동시에 사용 중인 기기는 유효한 새 알림을 각 1회 본다. 한 기기에서 열거나 직접 닫으면 다른 기기의 같은 카드와 미읽음 표시도 정리한다.
+**유지** · 맨 위 카드는 기기마다 기존 5초 후 자동으로 사라진다. 시간 경과만으로는 어느 기기의 미읽음도 지우지 않는다. OS 알림은 지원 범위 내에서 같은 확인 기록으로 정리한다.
+
+**이력 구분** · 아래 현황·공통 계약·서버 설계는 2-D 착수 전 기록이다. 기준은 별도 작업 폴더 `C:\dev\direction-audit-fixes-20261219`의 `fix/app-audit-20261219`, 구현 `cf79f9f`와 보고서 포함 `813fbc3`이다. 근거는 [2-A](../direction-audit-fixes-20261219/docs/WORK_REPORTS/2026-12-19-app-audit-phase2a.md), [2-B](../direction-audit-fixes-20261219/docs/WORK_REPORTS/2026-12-19-app-audit-phase2b.md), [2-C](../direction-audit-fixes-20261219/docs/WORK_REPORTS/2026-12-19-app-audit-phase2c.md), [기존 ALERT-MULTI](../direction-audit-fixes-20261219/docs/WORK_REPORTS/2026-12-17-alert-multi-device.md)다. **[코드 판독]**은 이 브랜치의 현행 동작, **[격리 재현]**과 **[모의]**는 기존 보고서의 결과, **[미검증]**은 2-D의 제안·시험 예정 항목이다. D5 구현에는 아래 D5 절의 D4 최종 코드·검증 결과와 실제 050·051 구조를 우선 적용한다.
+
+#### 2-D 현황 · OS 정리 경로부터 확인
+
+- **[코드 판독] 재사용 가능** · `src/lib/webPushSend.ts`의 pushAccountKey는 사용자 ID 해시 앞 16자리만 보낸다. `public/sw.js`의 push는 형식이 맞는 account와 정규화한 URL을 notification.data에 넣고 tag로 표시한다. notificationclick은 클릭한 알림을 로컬에서 닫고 routeClick으로 이동한다. 다른 기기에 확인을 전송하는 처리와 notificationclose 수신은 없다.
+- **[코드 판독] 정리 주체** · `src/components/NativeNotificationBadgeSync.tsx`의 run이 현재 서비스 워커 등록의 getNotifications()와 `src/lib/webNotifications.ts`의 페이지 알림을 모은다. `src/lib/notificationBadgeSync.ts`의 selectNotificationsToClose는 같은 계정·지원 태그(match/newMatch/share)·확인 시각 이전 조건이 맞을 때만 닫는다. `src/lib/teamAlerts.ts`의 SeenEvent는 로컬 메모리 최근 200건이며 원격 applyAlertStateFromRemote는 이 사건을 만들지 않는다. 복귀 시 기존 스냅샷만 다시 계산하므로 다른 기기의 확인이나 앱 종료 중 확인은 이 경로만으로 정리되지 않는다.
+- **[코드 판독] 발송 범위** · `src/lib/serverAlertDispatch.ts`는 push_subscriptions의 여러 endpoint에 발송하지만 alert_push_log는 사용자·kind·pair_key 단위다. 발송 성공은 각 기기의 수신·확인 증거가 아니다. 현재 서버 Web Push는 match/newMatch와 팀 공유에 있고 협업 external·채팅·별도 일정 리마인더 발송 경로는 확인되지 않았다. `src/components/WebNotificationSync.tsx`의 페이지 매칭 알림도 별도로 존재한다. 신규 종류의 푸시 발송 추가는 이번 정리 범위에 포함하지 않는다.
+
+#### 2-D 현황 · 읽음·확인과 표시 이력 [코드 판독]
+
+|종류와 확인 단위|기기 저장소와 메모리|서버 원본 및 현재 동기화 범위|
+|---|---|---|
+|개인·팀원 공유 자료와의 내부 매칭 match, 사이트내 newMatch|`src/lib/matchPools.ts`의 ownKeys에는 본인과 팀 공유 풀의 쌍이 들어간다. siteKeys는 사이트내 쌍이다. `src/lib/teamAlerts.ts`가 메모리와 localStorage의 `realty_team_alerts_v2:<uid>`에 knownMatch/knownNewMatch, 고객·매물별 unseen 배열과 alertSince를 저장한다. `src/components/MatchListPanel.tsx`에서 markMatchSeen을 호출하며 양방향·단방향 처리가 다르다.|`profiles.ui_prefs.alerts`에 동기화한다. `src/lib/userUiPrefs.ts`의 mergeKnownUnseen은 알려진 항목에서 한쪽이 확인했으면 확인을 우선한다. 상세의 새 항목 표시는 `realty_match_seen_v1`과 ui_prefs.matchSeen이 별도로 관리한다. 계정 공통 matchBanner.shown은 선점 메타데이터다.|
+|협업 external|`src/lib/externalMatchAlerts.ts`의 `realty_ext_match_alerts_v1:<uid>`와 메모리에 baselineDone·known·read·unseen을 둔다. `src/hooks/useExternalMatches.ts`가 markExternalPairSeenNow로 기준 종류·기준 ID·공개 ID 한 쌍을 확인한다.|실제 저장 경로는 ui_prefs.externalAlerts까지 연결된다. mergeExternalPrefsValues·applyExternalPrefsFromRemote로 병합한다. markExternalBaseSeenNow로 묶음 전체를 지우지 않는다. 선점은 내부 매칭과 같은 저장 경로의 ext 키다.|
+|고객·매물 팀 공유|teamAlerts의 knownShare/unseenShare와 alertSince, 기기별 `realty_share_gen_v1:<uid>`, 메모리의 소유자·세대 자료를 쓴다. `src/app/customers/page.tsx`, `src/app/properties/page.tsx`의 markShareSeen과 `src/hooks/useTeamShareDetailSeen.ts`의 markShareDetailViewed가 확인 경로다.|ui_prefs.alerts는 탭과 ID 단위로 동기화한다. 실제 공유 세대는 엔티티의 workspace_share_generation에 있다. ID만으로는 재공유 전후의 확인을 안전하게 구별할 수 없다.|
+|일정 팀 공유 및 다가오는 일정|`src/app/schedules/page.tsx`는 navi 탭의 목록 카드 탭에서 markShareSeen을 호출한다. `src/components/DailyAgendaPrompt.tsx`의 ‘다가오는 일정’은 별개 모달이다. 닫기·항목 열기·전체 보기는 메모리 closed, ‘오늘 하루 안 보기’는 `daily-agenda:<uid>:<day>`에 기기별 저장한다.|공유 일정은 위 share와 같은 동기화 및 047 세대를 사용한다. `src/lib/scheduleAgenda.ts`의 오전 9시 이후 3일 일정 모달에는 서버 읽음·미읽음 배지나 claim이 없다. 모달을 닫아 개별 공유 일정을 읽음 처리하지 않는다. 모달 자체의 기기 간 숨김은 별도 결정 대상으로 둔다.|
+|채팅|`src/lib/inquiryUnread.ts`는 메모리의 전체·방별 수, 마지막 미읽음 위치(at, messageId)와 배너 사건을 구분한다. 첫 성공 조회는 배지 기준선이다. consumeUnreadEvents는 배너 사건만 지운다.|`src/app/chat/[threadId]/page.tsx` → `src/lib/inquiryClient.ts` markMessagesRead → `src/app/api/property-inquiries/[threadId]/read/route.ts` → mark_property_inquiry_read가 실제로 본 메시지 ID를 property_inquiry_message_reads에 저장한다. 041의 property_inquiry_signals와 048의 미읽음 재조회가 기기 간 수를 갱신한다. 상대에게도 보이는 실제 열람 기록이며 기존 표시 중인 카드의 원격 회수까지 보장하지 않는다.|
+
+- **[코드 판독] 공통** · `src/components/EntityRealtimeSync.tsx`와 `src/lib/entityRealtime.ts`가 화면이 보일 때 본인 profiles 변경을 구독하고 시작·복귀 시 pullAndMergeUiPrefs로 보완한다. `src/components/InquiryUnreadSync.tsx`는 `src/hooks/useInquiryRealtime.ts`의 신호로 refresh하며 `src/lib/inquiryRealtime.ts` 기준 정상 구독 시 60초, 미연결 시 5초 간격의 보조 조회와 online 복귀가 있다. 네트워크 단절 중 다른 기기로 즉시 전달할 수 없다.
+- **[코드 판독] 표시와 확인** · `src/components/AlertBanner.tsx`의 AlertCard.end가 tap·close·swipe·timeout을 구별하다가 onDismiss에는 ID와 지연만 넘긴다. `src/lib/inAppAlerts.ts`의 `realty_inapp_alert_shown_v1:<uid>`는 실제 표시한 카드 이력이다. 매칭의 `realty_match_banner_shown_v1`은 계정 공통 선점 자료의 로컬 사본이다. 049의 in_app_share_banner_claims와 in_app_chat_banner_claims도 읽음 기록이 아니다. 현재 상단 배너 닫기와 링크 이동만으로는 공통 확인이 발생하지 않는다.
+- **[격리 재현]** · 2-A는 캐시 변경 때 불필요한 setQueue와 #185의 인과를 확인했다. 2-B·2-C의 201건 삭제 회귀에서 #185와 캐시 잔류가 0이었다. 2-C 정상 경쟁은 10건 모두 두 화면 합계 1회, 오류 뒤 lost 경쟁은 2건 모두 합계 2회였다. 응답 보류 12건은 해당 기기에서 각 1회였다. **[모의]** 외부 매칭 읽음 우선과 가시성 전환 등은 모의 결과다. **[미검증]** 정상 경쟁에서 각 기기 1회, 수동 닫기 상호 정리, 실제 휴대폰·OS 알림센터 회수는 새로 검증해야 한다.
+
+#### 2-D 공통 변경 계약 [미검증 · 구현 제안]
+
+1. **표시 단위** · 같은 브라우저 프로필·설치 앱에서 같은 저장소를 공유하는 탭은 한 기기로 본다. 독립 저장소는 별도 기기다. 물리 기기 추적은 하지 않는다. A와 B가 모두 접속 중이고 아직 미확인이라면 A 1회·B 1회다. A가 먼저 확인하면 B는 표시 중인 카드와 입장 대기 건을 제거하고 늦게 도착한 후보도 버린다. A에서 자동 종료한 뒤 B에서 닫으면 양쪽 미읽음이 정리된다.
+2. **동일 사건 키** · 계정을 항상 분리한다. 내부는 기존 `pair:고객ID::매물ID`를 종류·방향·로컬 발생 시각과 무관하게 표시 단위로 유지한다. 확인 시 해당 쌍의 기존 단방향·양방향 규칙만 적용한다. 외부는 `ext:기준종류:기준ID:공개ID`, 공유는 탭+소유자+항목+서버 세대(0 포함), 채팅은 방+서버 원문 시각+메시지 ID다. 채팅 묶음은 카드 생성 시 대표 위치와 실제 포함한 미읽음 ID 집합을 고정한다. 다른 쌍·상대편 계정·새 세대·뒤에 온 메시지에 이전 확인이 번지면 실패다.
+3. **기기 이력** · `src/lib/inAppAlerts.ts`의 이력을 계정·안정 키로 조회하고 `src/lib/matchBannerHistory.ts`의 키 변환을 재사용한다. 신규 `src/lib/deviceBannerHistory.ts`에서 탭 간 원자적 예약(IndexedDB 트랜잭션), 짧은 예약 만료와 변경 통지를 관리한다. 예약은 표시 이력과 분리한다. 실제 보이는 DOM 입장 때만 확정하고 숨김·대기·중단은 해제한다. 다른 탭은 입장 직전 재확인한다. 저장소 장애 시 메모리 내 중복을 막고 지속 보장의 한계를 보고한다. 구 카드 이력은 식별 가능한 동일 기기 건만 승계한다. 2-C 이전 미표시 이력까지 실제 노출로 소급 확정하지 않는다.
+4. **수동 확인** · AlertCard.end의 사유와 해당 카드의 사건 키를 상위로 넘긴다. tap은 기존 링크 이동을 유지하면서, X와 완료된 스와이프는 이동 없이 즉시 같은 확인을 요청한다. 목록·상세·실제 메시지 열람도 같은 사건으로 합친다. 임의 URL 진입, 취소된 제스처, timeout, 가시성·경로 변경, 권한 소멸, 원격 제거는 확인을 만들지 않는다. 원격 확인 적용은 카드·타이머·대기열·미읽음·탭/목록·앱 아이콘 배지를 함께 갱신하고 재전송하거나 가짜 표시 이력을 만들지 않는다. `src/lib/alertDismissRules.ts`의 이전 규칙도 함께 갱신한다.
+5. **선점 종료** · 신버전 경로는 `src/lib/inAppBannerClaim.ts`의 claimServerBanner, `src/lib/userUiPrefs.ts`의 claimMatchBanner·retryMatchBanner, `src/components/AlertBanner.tsx`의 계정 단위 shown 차단과 seedMatchBannerShown 이관, 2-C 오류→lost 예외·선점 전용 5초 재시도를 사용하지 않는다. markMatchSeen 등에서 선점 기록을 쓰는 호출도 분리한다. 일반 조회 오류는 계속 보류·재조회한다. `src/app/api/alerts/banner-claim/route.ts`와 049는 구버전 전용으로 보존한다. 049에 묶여 있던 소속·공유 유효성·대화 참여·읽음·위치·숨김 검사는 쓰기 없는 서버 검증으로 옮긴 뒤에만 선점을 끈다.
+6. **7e4f219 보호 범위** · `src/components/TeamAlertsSync.tsx`의 전체 조회 완료 조건, `src/lib/inAppAlerts.ts`의 pruneHistory·mergeQueue, `src/lib/inquiryUnread.ts`의 같은 건수에서 위치 전진 감지, 인증 세대 검사, 047·048을 유지한다. 부분 목록·오래된 캐시·조회 실패·임시 숨김·재연결은 이력 삭제 근거가 아니다. 2-B의 같은 큐 참조면 setQueue 생략, 캐시 기반 이력 정리 분리도 유지한다. 첫 설치에서 과거 미읽음은 배지로만 복원한다. 전환 이후 처음부터 관찰한 새 사건과 기존 설치의 미표시 대기 건은 놓치지 않는다.
+
+#### 서버·DB·복귀 설계 [미검증 · 권장안]
+
+- **필요성** · 기기별 표시 자체에는 서버 선점이나 신규 테이블이 필요 없다. 현재 ui_prefs와 채팅 읽음만으로는 수동 닫기와 실제 열람, 세대별 확인, 앱 종료 중 놓친 OS 정리 사건을 모두 구별하기 어렵다. 전체 정책에는 서버 변경과 **신규 마이그레이션**을 권장한다. 001~049는 변경·삭제하지 않는다. 아래 신규 파일 번호는 착수 때 최신 번호와 중복 여부를 확인한다.
+- **공통 확인 원본** · 신규 `supabase/migrations/050_alert_acknowledgements.sql`, `src/app/api/alerts/acknowledgements/route.ts`, `src/lib/alertAcknowledgements.ts`와 `src/components/AlertAcknowledgementSync.tsx`를 제안한다. `src/components/AppShell.tsx`의 계정 수명과 연결한다. 사용자·종류·정규화 사건 키로 유일하게 저장하고 서버 확인 시각·동기화 순번을 둔다. 같은 요청의 재전송은 동일 결과로 처리한다. 앱의 실제 읽음 경로와 명시적 배너 확인 모두 반영한다. 기존 ui_prefs는 호환용으로 병합하되 같은 세대의 확정 확인이 오래된 unseen에 덮이지 않도록 한다. 확인을 단순 목록 소멸에서 추론하지 않는다.
+- **권한과 동기화** · API는 withApiErrorLog, 인증된 수신자, 크기·개수·종류·키·현재 접근 권한과 세대를 검사한다. 다른 사용자 지정과 본문·연락처 저장을 금지한다. 기록은 RLS로 본인 조회만, 검증된 서버 경로로만 쓴다. `src/lib/entityRealtime.ts`의 기존 구독 수명을 활용해 본인 변경 신호만 받고 서버에서 누락분을 페이지 단위로 재조회한다. 구독 직후·재구독·복귀·online·주기적 안전 조회에서 순번과 활성 키를 대조한다. 역순·중복·동시 저장·순번 공백을 처리하고 커서 만료 시 전체 활성 상태를 다시 읽는다. 계정 전환 시 진행 응답과 구독을 폐기한다.
+- **오프라인** · 직접 확인은 계정별 전송 대기에 저장하고 해당 기기부터 정리한다. 연결 복구 시 동일 계정·권한을 검증해 재전송하고 서버 확인·최신 후보를 대조한 뒤 배너 입장을 허용한다. 성공 전 다른 기기 정리를 완료로 표시하지 않는다. 만료·거절 시 최신 상태로 복원한다. 기기별 마지막 성공 기준과 미표시 사건을 보존한다. 복귀 시 이미 확인·표시한 건은 재생하지 않고 미확인 새 건만 한 번 처리한다. 자동 종료 건은 미읽음만 복원한다. 새 설치·저장소 초기화·앱 삭제 뒤에는 이전 기기 이력 복원을 보장하지 않는다.
+- **채팅 제안** · 닫기만으로 상대에게 읽음 영수증을 보내지 않는다. 신규 `supabase/migrations/051_inquiry_notification_ack.sql`에 본인 알림 확인과 실제 열람을 구분한 조회·일괄 확인을 설계한다. `src/lib/propertyInquiry.ts`, `src/app/api/property-inquiries/unread/route.ts`, `src/app/api/property-inquiries/route.ts`에서 같은 기준으로 방별 수·합계·마지막 위치와 묶음 식별 정보를 반환한다. 기존 048의 마지막 위치와 건수만으로 메시지 집합을 추측하지 않는다. 서버가 확인한 정확한 대상 집합을 고정하고 큰 묶음은 페이지·분할 처리한다. 기존 read API와 읽음 영수증은 실제 열람에만 쓴다. 확인된 알림과 실제 열람의 합집합을 내 미읽음에서 제외해 이중 차감하지 않는다. 이 구분과 이력 보존 기간은 채팅 구현 전 승인받는다.
+
+#### 2-D5 · OS 푸시 정리와 구버전 호환 (2026-12-19 · 구현 승인 대기)
+
+**범위** · 승인 후 Codex가 `feat/alert-sync-d4`의 `9738cee`에서 별도 작업 폴더와 `feat/alert-sync-d5`를 만들어 직접 진행한다. Claude Code는 호출하지 않는다. 기존 발송 경로의 확인 검사·보관 시간·표시·클릭·정리·신구 호환까지만 다룬다. 아래는 구현 명세이며 운영 전환 승인을 포함하지 않는다.
+
+**[기존 격리 결과]** [D0·D1 기록](docs/WORK_REPORTS/2026-12-19-alert-sync-delivery.md)과 [D2~D4 검증표](docs/WORK_REPORTS/2026-12-19-pending-verification.md)를 기준으로 한다. D2 협업 3건, D3 공유 5건, D4 채팅 1건과 API 6건을 통과했다. 049 → 050 → 051 → 역순 롤백 → 재적용을 시험했고 최종 격리 DB는 049다. 이 결과는 OS 표시·회수나 운영 호환을 입증하지 않는다.
+
+##### D5-1 · 확인 근거와 식별 단위 [D4 코드 판독 → 적용 기준]
+
+- `supabase/migrations/050_alert_acknowledgements.sql`의 `alert_acknowledgements(user_id, kind, event_key)`에 확정된 수신자 본인의 행을 사용한다. `alert_ack_cursors`와 순번은 누락 복구용이다. `src/app/api/alerts/acknowledgements/route.ts`의 인증·권한·건수·크기 제한과 `withApiErrorLog`, RLS를 유지한다. 발송 서버는 기존 서버 전용 권한으로 계정과 종류를 한정해 조회한다. 발송 이력·선점·로컬 표시·자동 종료·미전송 확인 요청·목록에서 사라짐만으로 확인을 만들지 않는다.
+- `supabase/migrations/051_inquiry_notification_ack.sql`은 채팅 전용이다. `inquiry_notification_events`와 `inquiry_notification_page`의 정확한 집합·전체 수·버전으로 미읽음을 갱신한다. `ack_inquiry_notifications`는 050에만 확인을 남기고 `mark_inquiry_read_and_ack`만 실제 열람에 사용한다. `hide_inquiry_with_notification_count`와 OS 정리로 상대방 읽음 영수증을 만들지 않는다. **D5 기본안은 001~051 수정과 신규 마이그레이션이 없다.** 최종 D4의 050·051 파일을 기준으로 한다.
+
+|종류와 기존 모듈 (`src/lib/`)|확인 키와 판정|D5 처리|
+|---|---|---|
+|내부 개인·팀·사이트내 매칭 · `internalMatchAck.ts`, `serverInternalMatchAck.ts`, `matchDeviceSync.ts`, `matchBannerHistory.ts`|`match` 또는 `newMatch`와 `pair:<고객 UUID>::<매물 UUID>`. 기존 변환기로 정규화하고 `loadAllowedInternalPairs`·`isInternalAckAllowed`의 종류별 권한을 유지한다.|서버 발송과 OS 정리는 같은 종류·정확한 쌍만 대조한다. D1 기기 표시 이력은 두 종류가 계정·쌍 하나를 공유한다. 한쪽 ID나 잘못된 구 ID로 확인을 추정하지 않는다.|
+|고객·매물·일정 공유 · `shareAck.ts`, `serverShareAck.ts`|`shareEventKey`의 `share:<customers/properties/navi>:<소유자 UUID>:g<세대>:<항목 ID>`. 0도 유효하다. `parseShareEventKey`로 항목 안의 구분자를 보존한다.|`alert_share_snapshot`의 현 권한·소유자·세대와 `acked`를 대조한다. `unread`·knownShare는 기존 후보 조건에만 사용한다. `ack_alert_share`에서 지난 세대·탈퇴자 거부 유지.|
+|외부 협업 · `externalMatchAck.ts`|`external`과 `ext:<기준 종류>:<기준 ID>:<nm_p_… 또는 nm_c_… 공개 ID>`. `ack_alert_external` 권한 유지.|D2 확인·앱 배지 회귀만 검사한다. 상대 원본 ID를 노출하지 않는다.|
+|채팅 · `chatAck.ts`, `inquiryUnread.ts`|`chat`과 `chat:<방 UUID>@<UTC 소수 6자리 Z>\|<메시지 UUID>`. 수신 메시지별 정확한 위치를 보존한다.|D4 확인·앱 배지 회귀만 검사한다. 같은 시각의 다른 메시지·동일 건수로 바뀐 새 메시지를 남긴다.|
+
+**발송 범위** · D4 서버 Web Push는 위 첫 두 행뿐이다. 외부 협업·채팅·독립 일정 리마인더 발송, 일일 모달 변경, 사이트 공유 게이트 해제는 제외한다. 공유 세대는 이번에 정확한 확인과 OS 식별에 사용한다. 재공유마다 새 발송 후보를 만드는 일, 세대별 발송 키·최소 간격·묶음은 4-A로 남긴다.
+
+##### D5-2 · 발송 후보와 발송 기록 [수정 계획 · 미검증]
+
+1. **두 진입점 통합** · `src/app/api/alerts/dispatch/route.ts` → `dispatchImmediateEntityAlerts` → `dispatchMatchAlertsForEntity`·`dispatchShareAlertForEntity`, `src/app/api/cron/alerts/route.ts` → `dispatchAllAlertsForUsers`·`dispatchAllAlertsForUser` 모두 `src/lib/serverAlertDispatch.ts`의 동일한 검사를 거친다. 요청 본문으로 수신자·소유자·세대를 확정하지 않는다.
+2. **원본과 후보 분리** · `src/lib/serverWorkspaceEntities.ts`의 `resolveAlertDispatchTarget`과 `listForeignSharedRows`에서 일정 제외 조건과 navi 변환 중 세대 누락을 고친다. 실제 행의 `user_id`를 사용하고 작성자까지 포함한 소유 후보 목록과 구분한다. `src/lib/serverAlertScan.ts`의 `computeWorkspaceMatchPairs`·`pairKeysToCandidates`와 `src/lib/serverShareAlertScan.ts`의 `computeSharePushCandidates`에서 유효 원본 집합을 먼저 보관한다. 그 뒤 기존 방향·권한·본인 제외·숨김·초기 동기화·knownShare·일정 종료 조건, 기존 발송 키, 050 확정 확인을 적용한다. 과거 공유를 새 후보로 되살리지 않는다.
+3. **직전 재검사** · `dispatchMatchCandidates`·`dispatchShareCandidates`에서 일괄 제외한 뒤 `sendToSubscriptions`가 각 구독으로 넘기기 직전에 소유 계정과 현재 구독, 원본 접근권·유효성·세대·만료, 마지막으로 해당 확인을 다시 조회한다. 첫 구독 수락 뒤 다른 기기에서 확인하면 남은 발송은 멈춘다. 불완전한 조회·권한 판정 실패·세대 불명은 해당 건을 보류하고 다음 전체 스캔에서 다시 판정한다. 마지막 조회와 외부 서비스 인계 사이의 경합은 남는다.
+4. **발송 키 보존** · `loadSentKeys`는 기존 `alert_push_log(user_id, pair_key, kind)`를 그대로 읽는다. 매칭은 `<고객 ID>::<매물 ID>`와 기존 종류, 공유는 `src/lib/alertMessaging.ts`의 `sharePairKey`인 `share:<탭>:<항목 ID>`와 `kind=share`를 유지한다. 메모리의 종류 접두사를 DB에 한 번 더 쓰지 않는다. 구 로그를 050 확인 또는 특정 세대의 증거로 변환하지 않는다. 한 구독 이상 수락 시에만 사용자 단위 성공을 기록한다. 일부 성공 뒤 확인돼도 성공 기록은 남긴다. 전부 생략·보류·실패면 성공 기록 0건이다.
+5. **정리 제한** · cron 대상·원본·확인·기존 키 조회는 페이지 끝까지 읽고 오류와 빈 결과를 구분한다. `pruneStaleAlertPushLogs`는 완전한 전체 조회에서 삭제·만료·유효성 종료가 입증된 키만, 삭제 직전 원본과 계정·키·종류·기존 행·발송 시각을 재대조해 정리한다. 단건 발송, 부분 조회, 확인·숨김·knownShare 제외, 구독 없음, 구세대 불명만으로 지우지 않는다. 새 발송과 경합하거나 판정이 불확실하면 보존한다.
+6. **오류 분리** · `src/lib/webPushSend.ts`의 단순 실패 반환과 `sendToSubscriptions`의 실패 시 일괄 구독 삭제를 고친다. 푸시 서비스의 404·410에서만 동일 계정·endpoint·등록 키가 그대로인지 확인 후 삭제한다. 설정 오류, 429·5xx·통신 오류와 확인 조회 보류에서는 구독을 유지한다. 수락 뒤 기록 실패는 별도 경보로 남기고 즉시 재전송하지 않는다. 집계는 종류별 후보·확인 제외·보류·수락·실패·만료·기록 실패 수에 한정한다. 원문·식별자·주소·키는 기록하지 않는다. 현 사용자 단위 기록으로 동시 실행 간 정확히 한 번의 수락이나 실패한 구독만의 재시도를 보장할 수 없다.
+
+##### D5-3 · 전송 대기 시간과 수신 안전성
+
+**[코드 판독] 보관 시간** · `src/lib/webPushSend.ts`의 `sendMatchWebPush`와 `sendShareWebPush`는 TTL 옵션을 넘기지 않는다. 잠금 파일로 설치한 `web-push@3.6.7`의 `src/web-push-lib.js` 기본 요청값은 2,419,200초(28일)다. [RFC 8030 §5.2](https://www.rfc-editor.org/rfc/rfc8030.html#section-5.2)에 따르면 푸시 서비스가 더 짧게 보관할 수 있다. TTL은 전달 전 대기 한도이며 표시된 OS 알림의 자동 삭제 시각이나 앱의 미읽음 보존 기간을 정하지 않는다.
+
+| 알림 종류 | 현재 서버 Web Push | 권장 TTL과 이유 [미검증] |
+|---|---|---|
+| 개인·팀·사이트내 매칭 | match·newMatch 공통 28일 요청 | 3,600초. 장시간 오프라인 뒤 오래된 매칭이 몰리는 것을 줄인다. |
+| 고객·매물 공유 | share 기본 28일 요청 | 14,400초. 현장 업무 중 늦게 연결되는 경우를 고려한다. |
+| 일정 공유 | share/navi 기본 28일 요청 | 1,800초 이내. 남은 일정 유효 시간이 더 짧으면 그만큼 제한하고 종료된 건은 보내지 않는다. |
+| 채팅 | 현재 서버 발송 경로 없음 | 추가 승인 시 300초. 늦은 대화 알림은 앱 미읽음으로 복원한다. |
+| 외부 협업 매칭·별도 일정 리마인더 | 현재 서버 발송 경로 없음 | 추가 승인 시 협업은 3,600초, 리마인더는 300초와 남은 유효 시간 중 짧은 값. 일일 모달은 제외한다. |
+
+`sendMatchWebPush`·`sendShareWebPush`에서 `webpush.sendNotification` 세 번째 인자에 `{ TTL }`을 초 단위로 전달한다. `src/lib/date.ts`의 `isScheduleEnded`와 같은 완료·방문 경과 규칙을 따른다. 종료 시각이 계산되는 일정만 남은 초로 제한하고 기한이 없는 유형에는 임의의 종료 시각을 만들지 않는다. 0초 이하는 발송하지 않는다. 같은 실행 중 재시도는 최초 계산한 만료 시각을 유지한다. 실행 사이에 최초 시도 시각을 보존하는 저장소가 없어 다음 cron까지 절대 만료를 보장하지 않는다. 기존 대기 중인 푸시의 TTL은 소급 변경되지 않는다.
+
+**[공식 문서 확인 · 실기기 미검증] 수신과 정리**
+
+- [Chrome의 Push 이벤트 안내](https://web.dev/articles/push-notifications-handling-messages)에 따르면 `event.waitUntil` 작업이 끝날 때 표시한 알림이 없으면 Chrome이 기본 알림으로 대체할 수 있다. Android Chrome에서도 이를 위험으로 본다. [Apple의 Web Push 지침](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)과 [WebKit의 사용자에게 보이는 알림 의무](https://webkit.org/blog/16535/meet-declarative-web-push/)에 따르면 iOS 홈 화면 웹 앱 등에서 무표시 처리 시 알림 권한이나 푸시 구독을 잃을 수 있다. 기기별 발생 빈도·시점은 확인하지 않았다.
+- 기본안은 짧은 TTL과 발송 직전 차단이다. 늦게 받은 유효 푸시는 `public/sw.js`의 `event.waitUntil(showNotification(...))` 연결을 유지하고 서버 왕복을 기다리며 표시를 생략하지 않는다. [Notifications 표준의 태그 대체](https://notifications.spec.whatwg.org/#using-the-tag-member-for-multiple-instances) 방식으로 계정·종류·동일 사건·세대가 일치하는 불투명한 태그만 대체한다. 서로 다른 사건과 계정을 한 태그로 합치지 않는다. 같은 태그 대체만으로 다른 기기의 알림을 닫을 수 없다.
+- 확인이 확실한 지연 건은 실행 중 앱에서 사용자에게 보이는 표시가 완료된 뒤 같은 건만 닫는 방안을 시험한다. 짧게 표시한 뒤 닫기는 깜박임·소리·무표시 판정 위험이 있어 실기기 검증 전 기본 동작으로 채택하지 않는다. 즉시 닫기, 고정 지연으로 가시성 의무를 충족한다는 가정, 정리 전용 무음 푸시는 피한다. 미확인·구버전 식별 불가·지원 불명 시 다른 알림까지 지우지 않는다.
+
+**사용자 안내 기준** · “한 기기에서 확인하면 서버가 아직 보내지 않은 같은 알림은 발송을 중단합니다. 이미 보낸 푸시는 회수할 수 없어 뒤늦게 나타날 수 있습니다. 앱이 꺼져 있거나 연결이 끊긴 기기는 다음에 앱을 열거나 복귀해 동기화할 때 지원되는 알림을 정리합니다. 기기 설정과 브라우저에 따라 알림 센터에 남을 수 있습니다.”
+
+##### D5-4 · 화면·서비스 워커와 구버전 호환 [수정 계획 · 미검증]
+
+1. **새 식별자** · 신규 `src/lib/pushEventIdentity.ts`에 D1·D3 키를 재사용하는 직렬화·검증을 둔다. `account`는 기존 SHA-256(사용자 ID)의 앞 16자리 소문자 hex로 범위만 좁힌다. `eventId`는 UTF-8 JSON 배열 `[2, 수신자 전체 UUID, kind, event_key]`의 SHA-256 전체 소문자 hex다. 서버와 브라우저에서 동일한 입력 벡터로 검증한다. `webPushSend.ts`가 기존 제목·본문·url·account·tag 필드를 유지하면서 새 형식에 `v=2`·`kind`·`eventId`를 추가하고 태그 값은 `dir:v2:<account>:<eventId>`로 한다. 원본 확인 키·소유자·상대 정보·인증 정보는 추가하지 않는다. 해시는 접근 권한 증명이 아니다.
+2. **수신** · `public/sw.js`는 구 payload와 새 payload를 모두 표시한다. 새 형식은 버전·종류·길이·태그 일치를 확인한 경우에만 `data`에 안전한 url·account와 새 식별자를 보존한다. 표시 완료 후 실행 중인 앱에 재대조를 요청한다. 수신 자체로 확인하지 않는다. [getNotifications](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerRegistration/getNotifications)의 범위는 해당 서비스 워커 등록에 한정된다. 지원되지 않으면 앱 배지·미읽음 동기화는 계속한다.
+3. **실행 중과 복귀** · `src/components/AppShell.tsx`의 인증 경계 밖에 있는 `NativeNotificationBadgeSync.tsx`가 `src/components/AlertAcknowledgementSync.tsx`의 시작·종료·계정 변경을 따라 재구독하도록 연결한다. `getActiveAckSync(uid)`와 `src/lib/alertAcknowledgements.ts`의 `isReady()`·`onChange`를 사용한다. 최초 전체 동기화, Realtime 이후 재조회, 폴링, online·pageshow·화면 복귀 때 최신 상태로 대조한다. `ackedKeys(kind, false)` 또는 `isServerAcknowledged`로 **서버 확정분만** 비교한다. 기본값에 포함되는 오프라인 대기분은 다른 기기 정리에 쓰지 않는다. 페이지 누락·캐시 상한·초기화 중 확인 근거가 없으면 보존하고 재동기화한다. 비동기 작업 뒤 닫기 직전에도 사용자·인증 세대·구독 생존을 확인한다.
+4. **정리 규칙** · `src/lib/notificationBadgeSync.ts`의 `selectNotificationsToClose`에서 v2는 같은 계정·종류·정확한 사건 해시를 모두 요구한다. 표시 시각이 확인보다 늦어도 동일 사건임을 판별할 수 있다. 수신 직후 이미 확인된 지연 건은 즉시 닫지 않는다. 같은 실행 중 폴링으로 곧바로 닫히지 않도록 해당 표시 인스턴스를 다음 정상 복귀까지 보존한다. 구 태그는 기존 로컬 `SeenEvent`의 계정·태그 일치와 표시 시각 상한을 유지한다. 세대 없는 공유에 원격 확인만 있거나 계정·시각·버전이 불명확하면 보존한다. 새 형식 검증에 실패한 건을 느슨한 구 규칙으로 지우지 않는다. 전체 배지 0만으로 일괄 삭제하지 않는다.
+5. **페이지 알림** · `src/components/AlertUxHost.tsx`가 마운트하는 `src/components/WebNotificationSync.tsx`와 `src/lib/webNotifications.ts`의 `listPageNotifications`에도 같은 판정을 적용한다. `src/lib/pushClient.ts`에서 해당 계정의 서버 구독 등록 성공과 현재 브라우저 구독이 확인되면 같은 매칭의 페이지 알림 생성을 생략한다. 구독 미지원·미등록은 기존 페이지 경로와 `src/lib/notifiedPairsLocal.ts`의 기기 중복 방지를 유지한다. 등록 불명 시 기존 경로를 유지하고 중복 가능성을 기록한다. 페이지 알림 표시·생략으로 앱 배너를 소비하지 않는다.
+6. **클릭과 명시적 확인** · `public/sw.js`의 `notificationclick`·`routeClick` → `src/components/ServiceWorkerRegister.tsx` → `src/lib/notificationNavigation.ts`의 동일 출처·허용 경로·관리자 제외·설치 앱 우선·로그인 후 복원을 유지한다. 기존 `deepLinkForMatchPair`·`deepLinkForShareAlert`를 사용한다. 일반 페이지 진입과 실제 클릭을 구분한다. 앱이 닫혀 있으면 유효한 v2 클릭 정보만 SW의 IndexedDB에 계정 해시·종류·사건 해시·만료 시각으로 잠시 보관하고 기존 목적지 보관 상한(30분)에 맞춰 만료시킨다. 15초는 재마운트 시 이동을 잇는 시간으로만 유지한다. 같은 계정 앱이 권한 있는 대상과 최신 공유 스냅샷으로 해시를 재구성해 일치할 때만 기존 `acknowledge`로 인계하고 한 번만 소비한다. 다른 계정·지난 세대·권한 상실·변조·기한 초과는 확인하지 않는다. 구 클릭은 안전한 이동과 기존 실제 상세 열람 동작만 유지한다. [notificationclose](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerGlobalScope/notificationclose_event)는 지원과 사유 판별이 제한된다. 명시적 사용자 닫기를 입증하지 못하는 OS 제거·대체·자동 소멸·프로그램 닫기는 확인으로 보내지 않는다. 앱 내 직접 닫기 정책은 유지한다.
+7. **버전 선택** · `src/lib/alertAcknowledgements.ts`의 `NEXT_PUBLIC_ALERT_D1_TEST_ENABLED`와 루프백 제한, D0 합성 플래그는 유지한다. `src/lib/pushClient.ts`·`src/app/api/push/subscribe/route.ts`의 기존 구독과 `NOTIFICATION_STATUS`의 로그인·설치 상태만으로 SW 버전을 추정하지 않는다. 새 앱과 제어 중인 SW가 명시적으로 지원 버전을 교환한다. D5에서는 격리 환경만 활성화한다. 운영은 별도 승인한 서버 허용 목록과 호환 버전 확인을 모두 요구하며, 판별 불가·구버전 혼용 계정은 기존 모드에 둔다. 구독별 버전 저장이 필요해지면 별도 설계한다.
+8. **채팅 호환** · `src/lib/inquiryClient.ts`의 `loadUnread`는 모드와 `keysByThread` 유무가 다르면 응답을 거부한다. `src/app/api/property-inquiries/` 아래 `route.ts`, `unread/route.ts`, `[threadId]/messages/route.ts`, `[threadId]/read/route.ts`, `[threadId]/hide/route.ts`에서 같은 버전 협상 조건을 쓴다. 신앱의 명시적 지원 요청과 서버 허용이 모두 있을 때만 051 응답·RPC를 고른다. 구 클라이언트와 미승인 요청은 구 응답·기존 RPC를 유지한다. 전환 중 불일치 시 동기화를 보류하고 지원 상태를 다시 조회한다. 미읽음 0으로 덮어쓰지 않는다. `[threadId]/read-status/route.ts`는 영수증 회귀 대상으로 유지한다.
+
+|조합|호환 기준|
+|---|---|
+|049 + 기능 OFF / 050만 준비|구 경로 유지. 신기능의 확인 API·050·051 접근 0회. 050만으로 D5 전환 금지.|
+|050·051 + 구 앱·구 SW 또는 미확인 버전|기존 응답·구 태그·클릭 경로 유지. 구버전의 늦은 설정 저장으로 050 확인을 취소하지 않는다.|
+|신 SW + 구 payload / 구 SW + 이미 전송된 v2|표시·기존 안전 이동 유지. 메타데이터가 없으면 원격 정리를 보장하지 않는다. SW 교체만으로 구 알림을 일괄 삭제하지 않는다.|
+|신 앱·신 SW + 전환 허용 계정|v2 표시·클릭·정확한 정리. 활성화 전후 새 사건을 재조회한다. 기존 claim·과거 로그를 확인으로 일괄 변환하지 않는다.|
+
+##### D5-5 · 격리 검증과 중단 기준 [전부 미검증]
+
+- **격리 준비** · 임시 폴더 밖에 검증 의존성을 설치하고 실행 전후 esbuild·브라우저 실행 파일을 확인한다. 전용 로컬 DB·합성 계정만 사용한다. 외부 푸시 전송을 차단하고 발송 함수를 모의 수신기로 대체한다. 049/OFF → 050/OFF → 051/OFF → 격리 ON → OFF → 051·050 역순 롤백 → 순차 재적용을 검사한다. 파일 해시·RLS·Realtime·RPC 권한과 051 동시 읽기·닫기·숨김·새 메시지 경합을 확인하고 정리 후 049로 복원한다.
+- **단위·발송 모의** · `src/lib/`의 `serverAlertDispatch.test.ts`, `serverShareAlertScan.test.ts`, `alertLabels.test.ts`, `date.test.ts`와 신규 `pushEventIdentity.test.ts`·`webPushSend.test.ts`에서 즉시·cron 양쪽의 사전 확인 시 발송 0, 구독 사이 확인 시 두 번째 발송 0, 미확인 복수 구독 전달, 세대 0·재공유·일정 종료, TTL 경계, 부분 조회·페이지 초과·일시 실패·만료·부분 수락·중복 실행·기록 실패를 검사한다. 기존 유효 키 오삭제와 가짜 성공 0건을 요구한다. 신규 테스트는 `package.json`의 명시 목록에 연결한다.
+- **동기화·클릭** · 같은 폴더의 `swNotificationClick.test.ts`, `notificationBadgeSync.test.ts`, `notificationNavigation.test.ts`, `alertAcknowledgements.test.ts`, `inquiryClient.test.ts`, `propertyInquiry.test.ts`에서 구·신 조합과 잘못된 계정·권한·세대, 표시 후 확인과 확인 후 지연 도착, 앱 종료 클릭·로그인 복원·중복 이벤트, 로그아웃 중 경합, 050 페이지 재조회와 051 같은 시각·같은 건수 교체를 재현한다.
+- **독립 브라우저** · 신규 `e2e/alert-os-sync.spec.ts`에서 A와 추가 탭 A2, 독립 B에 같은 계정으로 접속하고 다른 계정도 대조한다. 합성 push 이벤트와 SW 등록 범위의 표시 목록을 확인한다. A/B 역할을 바꿔 클릭·앱 닫기 버튼·5초 자동 종료·재접속·오프라인 복귀·구 SW 갱신을 검사한다. 확인된 동일 건만 정리되고 새 사건·다른 계정·새 세대가 남아야 한다. 채팅 실제 열람 전 상대 영수증 0건을 요구한다. 모의 전달과 실제 브라우저 관찰을 구분한다.
+- **회귀 판정** · 아래 공통 합격표도 적용한다. D4 기준 단위 2,259건, 알림 E2E 44/47, lint 오류 0·경고 13, ON/OFF 빌드 성공, 기존 타입 오류 199건과 항목별로 비교한다. 기존 `alert-match-dismiss`·`alert-own-match-side`·`alert-site-match`의 `customer-card-new` 대기 실패와 다른 실패를 구분한다. D0~D4 재실행과 201건 삭제 3회에서 신규 실패·#185·캐시 잔류 0건이 조건이다. 실제 사이트내 후보가 없는 모의 `newMatch`를 실데이터 통과로 기록하지 않는다. 발송 전 조회 수·지연과 cron 완료 시간을 같은 데이터로 전후 비교한다.
+- **실기기 별도 승인** · Android Chrome 및 iOS 홈 화면 앱에서 전경·배경·종료·늦은 수신·재실행의 기본 알림 대체, 소리·깜박임, 구독 유지, 클릭과 알림 센터 잔류를 직접 기록한다. 실발송 또는 기기 접근이 없으면 미검증으로 남기며, 해당 동작을 보장하거나 자동 확대하지 않는다.
+
+#### 2-D 단계별 검증 기준 · D0~D4 기존 계획과 D5 회귀 범위
+
+D0~D4 행은 최초 계획과 회귀 기준으로 보존한다. 실제 결과는 위 검증표를 따른다. D5는 앞 단계의 공통 시험을 포함한다.
+
+|순서|구현 범위와 파일|해당 단계 추가 합격 기준|
+|---|---|---|
+|2-D0 공통 기반|위 050·확인 API·동기화 컴포넌트·기기 이력과 AlertBanner 사유 전달을 격리 환경에만 준비한다. 종류별 전환은 기본 꺼짐. 신규 `src/lib/alertAcknowledgements.test.ts`, `src/lib/deviceBannerHistory.test.ts`, `e2e/alert-device-confirmation.spec.ts`.|기존 정책 모드에서 2-C 회귀 통과. 새 모드 합성 사건으로 두 기기와 한 프로필 두 탭, 중복 확인·오프라인 전송·타 계정 차단·세대 교체·재접속 검증. 운영 적용 없음.|
+|2-D1 내부 개인·팀·사이트내 매칭|teamAlerts·userUiPrefs·matchBannerHistory·MatchListPanel·`src/hooks/useMatchPrefs.ts`를 변경한다. `src/lib/teamAlerts.test.ts`, `src/lib/userUiPrefs.test.ts`, `e2e/inapp-alert-stack.spec.ts` 보강.|고객·매물 출발, 팀원 공유 자료, 사이트내, 상호 매칭을 각각 검증한다. 한 쌍만 양쪽 기기에서 정리하고 같은 고객의 다른 쌍은 보존한다. 기존 매칭 배지 실패 3건과 분리할 유효한 날짜의 새 데이터로 검사한다.|
+|2-D2 외부 협업 매칭|externalMatchAlerts·`src/hooks/useExternalMatchAlerts.ts`·useExternalMatches의 쌍별 확인과 설정 병합을 연결한다. `src/lib/externalMatchAlerts.test.ts`와 신규 공통 E2E 보강.|같은 기준에 공개 ID 2개, 최초 기준 지연, 원격 읽음 선도착, 권한 소멸을 검증한다. 다른 공개 ID와 상대 계정에는 영향 0건. 모의와 실제 격리 결과를 분리한다.|
+|2-D3 팀 공유와 일정|TeamAlertsSync·teamAlerts·useTeamShareDetailSeen·고객/매물/일정 목록의 직접 확인을 소유자·세대에 연결한다. `e2e/alert-cross-device-sync.spec.ts`, `e2e/alert-team-share-dismiss.spec.ts`, `e2e/inapp-banner-multi-device.spec.ts` 갱신.|고객·매물·일정 각각 세대 0, 해제 후 재공유, 오프라인 중 세대 상승, 이전 확인의 지연 도착, 탈퇴를 검사한다. 새 세대는 각 기기 1회. 배너 탭과 단순 scrollShare 진입을 구분하고 일정 모달·종료 여부를 바꾸지 않는다.|
+|2-D4 채팅|위 051과 조회 API, InquiryUnreadSync·inquiryUnread·inquiryClient·`src/app/chat/page.tsx`·채팅방을 대조한다. `src/lib/inquiryUnread.test.ts`, `src/lib/propertyInquiry.test.ts`와 다기기 E2E 보강.|같은 방 연속 수신, 같은 시각 다른 ID, 건수 불변·위치 전진, 서로 다른 방, 묶음 확인 도중 새 메시지, 실제 열람·닫기 경합을 검사한다. 새 메시지 누락·이중 차감·잘못된 상대 읽음 0건.|
+|2-D5 OS 및 전환|위 D5-1~5의 발송·정리·클릭·호환 범위. 구버전 코드를 유지한다.|기기·탭·계정·세대별 검증과 구버전 교차 시험을 통과한다. OS 닫기 사유 불명 시 확인 0건. 모의·격리 브라우저·실기기 결과를 분리한다.|
+
+**공통 합격표** · 단계마다 독립 브라우저 저장소 A·B 최소 2개와 A의 추가 탭으로 반복한다. 각 조건을 새 사건으로 시작하고 서버 확인·DOM·기기 이력·목록/앱 배지·클릭 목적지를 함께 기록한다.
+
+|조건|합격 기준|
+|---|---|
+|정상 동시 수신과 수동 확인|두 기기 각각 1회, A의 두 탭 합계 1회. A/B 역할을 바꿔 탭·X·스와이프와 기존 상세 확인을 각각 실행한다. 서버 확인 뒤 양쪽 해당 카드와 미읽음만 0, 나머지는 유지한다. 입장 전 확인된 카드는 표시·신규 이력 0이다.|
+|자동 종료와 재접속|맨 위 5초, 하단 대기·숨김 일시 정지 유지. 자동 종료는 해당 기기 카드만 사라지고 양쪽 미읽음 유지. 재접속·새로고침·백그라운드 복귀 때 재등장 0, 후속 사건은 다시 각 1회다.|
+|오프라인·오류|B가 끊긴 동안 A 확인, B에서 오프라인 확인 후 재전송, 끊긴 사이 새 사건, 조회 실패·부분 응답·중복 신호·순서 역전·계정 교체를 검사한다. 복귀 동기화 전 오래된 카드 노출 0, 유효한 새 사건 누락 0, 다른 계정 정리 0이다.|
+|기존 회귀|`src/lib/inAppAlerts.test.ts`, `e2e/inapp-banner-claim-retry.spec.ts`와 ALERT-MULTI에서 구모드와 신모드 기대값을 분리한다. 신모드 선점 요청 0, 초기 조회 응답 지연·확인 응답 유실에도 중복 0. `e2e/realtime-bulk-removal.spec.ts` 201건×3회에서 #185·잔류 0. 320·360·390·430px 상단 고정·최대 3장·순서·닫기·다음 카드 및 기존 링크 유지. 전체 단위·관련 E2E·lint·build, 기존 실패 3건과 별도 타입 오류 199건의 전후 차이를 기록한다.|
+
+#### 2-D5 운영 순서와 롤백 [계획 · 운영 미검증]
+
+**DB가 앱보다 먼저다.** 기능을 끈 상태에서 다음 순서를 지킨다. 각 관문이 실패하면 다음 순서로 진행하지 않는다.
+
+1. **사전 점검** · 현재 운영 스키마와 D4 최종본의 해시·적용 이력, 복구 가능한 백업, 격리 복구 결과, 구버전 로그인·목록·읽기·기존 푸시 기준치를 확인한다. 이미 다른 050·051이 있다면 덮어쓰거나 재실행하지 않고 차이를 보고한다.
+2. **DB 적용** · 049 상태에서 050 적용 → 계정 격리·RLS·커서·[Realtime 등록](https://supabase.com/docs/guides/realtime/postgres-changes)·권한 검사 → 051 적용 → 서비스 전용 RPC와 기존 읽기 API·동시성 검증 순이다. 구 앱과 기존 선점 경로는 계속 동작해야 한다. 한 파일만 적용된 상태에서는 전환하지 않는다.
+3. **호환 배포** · 구 API를 지원하는 서버를 OFF로 배포하고 즉시 발송·cron 모두 기존 모드임을 확인한다. 그 뒤 구·신 형식을 읽는 앱과 SW를 배포한다. Next.js 단일 배포라도 서버·앱·SW 준비 여부를 분리해 확인한다. 대기 중인 구 SW와 열린 구 탭을 강제 교체하지 않는다.
+4. **제한 활성화** · 버전을 확인한 시험 계정에 한해 공통 확인 동기화와 직전 발송 차단을 먼저 준비한다. 활성 키·미읽음과 전환 중 들어온 사건을 재대조한 다음 매칭 → 고객·매물 공유 → 일정 공유 순으로 v2와 TTL을 켠다. 확인 누락·재등장·다른 계정 정리·구독 감소·API 형식 오류·발송 지연을 관찰한다. 구버전 혼용이 해소되지 않으면 확대하지 않는다.
+5. **중단과 복구** · 오확인·누락·재등장·권한 오류·구독 손실·cron 시간 초과가 보이면 해당 종류의 즉시 발송과 cron을 먼저 멈춘다. v2 생성과 잘못된 닫기 처리를 끄고 호환 서버·이중 해석 SW를 유지한다. 앱은 호환 버전으로 복귀하고 050·051·확인 대기열·구독·발송 기록은 보존한다. 이미 보낸 푸시의 회수나 기존 SW의 즉시 교체를 전제하지 않는다. 최신 확인을 제외할 수 있을 때만 남은 유효 후보를 다시 계산해 발송을 재개한다. 이력 일괄 삭제·무조건 재발송은 금지한다.
+6. **DB 롤백은 최후 수단** · 모든 새 호출·구독·작업을 중지하고 백업 및 복구 검증 후 051 → 050 순서로만 검토한다. 051 함수 제거와 별개로 050의 채팅 확인은 남는다. 050 제거 시 공통 확인·커서가 사라질 수 있어 별도 데이터 보존·복원안 없이는 실행하지 않는다. 코드 롤백 시 DB는 기본적으로 유지한다.
+
+##### 별도 승인 항목
+
+- **다음 승인** · Codex의 D5 구현·단위·모의·독립 브라우저 검증과 전용 격리 DB 050·051 임시 적용 및 원복까지만 묻는다. 결과 보고 후 중지한다.
+- **운영 변경** · 커밋·브랜치 푸시·main 병합, 운영 DB 050·051 적용 시점과 롤백, 호환 서버·앱·SW 배포, 운영용 활성화 제어 도입 및 설정, 시험 계정 활성화·확대, 구버전 지원 종료·구 API·049 선점·저장 키·과거 로그 제거는 각각 별도 승인이다.
+- **외부 발송과 정책 확장** · 실기기 실발송, 지연 수신 직후 짧게 표시하고 닫는 실험, OS 닫기 사유를 추정한 확인, 구독별 영속 발송·버전 기록 및 추가 DB 변경, 신규 푸시 종류, 4-A 재공유 정책은 이번 구현 범위에서 제외한다. 3·4단계로 자동 진행하지 않는다.
+
+## 3단계 · 관리자 진단과 개편안
+
+### 3-0 · 첫 화면과 메뉴 설계 제안
+
+[모바일 320](docs/design-mockups/admin-20261219/accounts-320.png) · [모바일 390](docs/design-mockups/admin-20261219/accounts-390.png) · [데스크톱 1440](docs/design-mockups/admin-20261219/accounts-1440.png)
+
+- 독립 목업을 Chromium으로 실제 렌더링했다. 화면은 슈퍼관리자의 계정 첫 페이지 예시다. 합성 수치·이름, 전화 예시 기호와 7행은 시안용이다. 현행 권한·마스킹 규칙과 기본 20건 단위 변경을 뜻하지 않는다. 320·360·390·430·1440에서 문서 폭을 확인했다. 아직 실제 API·동작은 연결하지 않았다.
+- 첫 화면에서 오늘 접속·가입과 계정 수를 파악하고 바로 검색한다. 가입자와 회원은 같은 searchQ, loadAccounts, accounts 배열과 openAccount를 사용하므로 **계정 하나로 통합**한다. 기본은 최근 가입순, 검색 시 전체 일치 건수와 검색 결과, 지우면 최근 가입순으로 돌아온다. 직원이 해야 하는 정지·해제·팀원 관리 동선은 줄이지 않는다.
+- 모바일은 계정·팀·매물·보관함을 한 줄에 두고 메뉴 안에 역할별 운영·설정·로그아웃을 둔다. 운영은 오류·감사 기록, 설정은 직원·파서·이벤트·데이터 관리다. 320에서는 장식용 이니셜부터 생략하고 이름·아이디·날짜와 상세 진입을 유지한다. 긴 값은 다음 줄로 보낸다. 요약은 스크롤하고 탭·검색을 고정하되 짧은 화면이나 키보드가 열린 동안에는 고정 영역을 줄인다. 추가 요약은 펼침에서 제공한다.
+- 데스크톱은 관리자 전용 좌측 메뉴와 넓은 목록을 두고 첫 화면에서 검색·가입일·상세 진입을 함께 보여 준다. `src/components/AppShell.tsx`의 공통 max-w-[430px]은 관리자 데스크톱 경로에서만 예외가 필요하다. 사용자 앱·로그인·다른 경로의 폭과 탭·안전 영역·동기화는 유지한다. 상세는 명시적 선택 후 열고 제목·닫기를 유지하며 본문만 스크롤한다. 목록 복귀 시 검색어·필터·페이지·스크롤을 복원한다.
+- **시안 확인 전 3-A 이후 착수 금지.** 시안에서 확인하지 않은 상세 화면·관리 동작을 변경할 경우 해당 메뉴의 변경 전 화면과 추가 시안을 먼저 제시한다.
+
+### 메뉴별 현황 진단
+
+기준 소스는 `src/app/admin/page.tsx`의 세션 복원·login·switchTab·openAccount와 각 load 함수, `src/app/api/admin/`의 대응 경로다. 다음은 코드 판독 결과이며 실제 응답 시간은 측정 전이다.
+
+|업무|현재 가져오는 데이터와 문제|개편 방향|
+|---|---|---|
+|첫 진입·요약|로그인과 세션 복구가 같은 순서로 요약→계정 20건→슈퍼 5xx 건수를 직렬 요청한다. 요약은 11개 count 쿼리를 병렬 수행한다. 슈퍼 배지는 이후 60초 주기다. 화면 상단의 신원·통계·작은 메뉴가 검색을 아래로 민다.|진입 처리를 공유하고 요약·첫 페이지 두 요청으로 한정한다. 보이지 않는 통계는 펼칠 때, 슈퍼 배지 수는 요약에 권한별로 포함한다. 기존 확인 시각과 주기 유지.|
+|가입자·회원|동일한 목록과 상세를 다시 요청한다. 계정 검색은 이미 DB 필터와 exact count를 사용한다. 상세에서 프로필·상태·활성/삭제 6개 집계·팀 정보를 읽고 즉시 활성 고객 최대 80개까지 요청한다. 보유 자료 검색은 현재 호출 기준 앞 200건을 먼저 읽는다.|계정 통합. 목록과 상세를 분리하고 보유 자료는 사용자가 해당 유형을 열 때 조회한다. 상세에서 돌아와도 목록 위치를 유지한다.|
+|매물|진입 후 20행씩 조회한다. 검색은 앞 200~500행에 등록자 정보를 붙인 다음 JS matchesQuery로 거른다. 누락된 결과도 0건처럼 보이며 행에 식별 정보가 부족하다.|오류 4 우선. 전체 일치 건수와 결과 페이지를 서버에서 산출하고 기존 공개 범위 안에서 행을 구분한다.|
+|팀|기본 최근 40개·검색 120개 워크스페이스만 읽고 각 팀별 멤버를 순차 조회한다. 2명 이상 5개에서 중단한다. 행에는 이름·인원만 보이지만 멤버 배열까지 수신한다.|목록은 팀 ID·팀명·인원 등 최소값, 멤버는 선택 후 상세 GET. 전체 대상 검색 후 팀별 중복 제거·집계·페이지 처리.|
+|삭제·탈퇴|삭제 탭이 두 목록을 모두 읽는다. 삭제는 종류·소유자·소프트 삭제와 영구 기록을 제한된 범위에서 합쳐 50건만 보여 준다. 탈퇴는 최대 50건과 data_snapshot을 읽는다.|보관함 안에서 선택한 하위 목록만 조회한다. 복구 가능 여부와 영구 기록을 구분하고 필요한 집계만 가져온다.|
+|오류·감사|슈퍼 오류 진입은 목록과 배지 수를 연달아 읽고 목록에 본문 미리보기·스택 등 상세까지 포함한다. 감사는 기간·검색이 있으나 두 목록 모두 반환 행 수를 total로 쓴다.|목록 최소 컬럼·상세 지연 조회, 조건별 실제 총계. 감사 내보내기의 별도 권한·기록·범위 유지.|
+|직원·이벤트|직원은 진입 시 100명 제한. 이벤트는 loadPromoEvents가 캠페인과 코드 최대 200개를 동시 조회하고 변경 뒤 재호출한다.|직원 페이지 처리, 캠페인·코드 분리, 변경한 부분만 갱신한다.|
+|파서·데이터 관리|ParsersAdminPanel은 이미 선택한 패널만 마운트한다. 두 패널의 조회·내보내기·검토·정리 흐름이 유사하며 각각 통계용 최대 2,000행도 읽는다. 데이터 정리는 버튼 실행 시점에 요청한다.|공통 표시·요청 상태만 공유한다. 통계 집계와 페이지를 분리하고 유형별 고유 동작을 남긴다. 정리 작업은 자동 요청하지 않는다.|
+
+### 3단계 공통 계약과 성능 검증
+
+- 파일 표기에서 UI는 `src/app/admin/page.tsx`, API는 `src/app/api/admin/` 아래 항목별 `route.ts`다. 각 번호에서 UI와 표에 기재한 파일만 수정한다. 신규 공통 목록 처리는 `src/components/admin/AdminListControls.tsx`, `src/lib/adminPagination.ts`와 `src/lib/adminPagination.test.ts`에 둔다. 공통화는 검색 입력·적용·초기화·페이지·로딩·오류·재시도·이전 응답 무시에 한정하고 도메인별 권한과 감사 처리는 분리한다.
+- 전체 검색은 **현재 역할과 조회 범위가 허용한 전체 행 → 검색·필터·중복 제거 → 정확한 total → 안정 정렬(일시와 고유키) → 해당 페이지** 순서다. 모든 검색어·복합 필터·공란에 동일하게 적용한다. total은 같은 조건에서 페이지와 독립적이어야 한다. limit·offset·유형·날짜를 서버에서 검증하고 검색 변경 시 첫 페이지로 돌아간다. 요청 취소 또는 순번으로 늦은 응답을 버리고, 실패를 0건으로 보여 주지 않는다.
+- 단순 필터는 DB 조건과 exact count를 사용한다. 여러 테이블·JSON·표시 금액·삭제 기록 합치기는 기존 검색 의미를 먼저 고정한 후 서버 전용 DB 조회에서 조합·필터링한다. 임의 상한 증설, 최근 N건 필터, 전 행 브라우저 다운로드, 팀별 반복 요청으로 대체하지 않는다. DB 함수·인덱스가 필요한 단계는 최신 스키마와 실행 계획을 확인한 뒤 신규 마이그레이션 번호·파일·권한과 검증 절차를 해당 번호에 추가하고 별도 승인 전 SQL을 만들거나 적용하지 않는다. 운영 적용은 별도다.
+- 일반 사용자 관리자 접근 차단(401), 직원의 허용 조회·정지·팀원 관리, 슈퍼 전용 복원·민감정보 열람·감사·오류·직원 관리 경계를 보존한다. `src/lib/adminAuth.ts`의 requireAdminSession·requireSuper와 각 기존 메서드의 허용 조건을 대조한다. UI 숨김과 API 권한을 구분하고 메뉴 이동을 이유로 권한을 넓히거나 축소하지 않는다. 예를 들어 이벤트 조회와 변경의 기존 조건은 다르다. 마스킹·PII 열람 감사·내보내기·조치 사유·세션 만료 처리를 보존한다. 로그아웃 시 이전 계정의 결과를 버린다.
+- **공통 성능 합격안** · 각 번호에서 동일한 로컬 프로덕션 빌드 조건, 브라우저 폭·네트워크·합성 데이터로 변경 전후 각각 최초 진입과 재진입을 구분한다. 대표 목록 1,001건 이상, 검색 0·1·여러 페이지, 같은 시각·긴 값·마지막 페이지를 포함한다. 10회 이상 측정한 첫 유효 행 표시 시간의 중앙값·p95, 요청 수·응답 바이트·서버 조회 수·시간을 기록한다. 아래 요청 예산은 인증·정적 자산·기존 백그라운드 동기화를 분리한 사용자 조작당 관리자 데이터 요청 기준이다. 불필요한 요청 0, 응답 행 수 ≤ 페이지 크기, 중복/누락 0이 필수다. 동일 기능의 중앙값·p95가 기존보다 10% 넘게 악화되면 원인을 보고하고 보완한다. 기존에 누락되던 검색은 정답 대조와 실행 계획을 우선하며 불완전한 조회의 속도를 합격 기준으로 삼지 않는다. 수치는 목표이며 측정 결과가 아니다.
+- 검증 파일은 신규 `e2e/admin-navigation.spec.ts`(3-A에서 생성, 이후 해당 메뉴별 추가), `e2e/admin-search.spec.ts`(3-B부터 검색·경계·건수), `e2e/admin-permissions.spec.ts`(3-A부터 역할별 회귀)와 기존 `e2e/suspend-api.spec.ts`다. 320·360·390·430·1440 및 짧은 화면에서 동일 데이터의 변경 전·시안·변경 후를 비교한다. 빈 화면, 1건, 다수, 긴 이름·상호·검색어, 실패·재시도, 스크롤 양끝, 키보드·상세 닫기·뒤로가기를 포함한다.
+
+### 메뉴 단위 실행 순서
+
+각 행을 독립 승인 단위로 사용한다. 아래의 API 파일은 모두 `src/app/api/admin/` 기준이며, 공통 UI 호출부는 각 행의 load 함수와 해당 탭 JSX다. 수정 전 최신 기준점과 대조하고 각 행을 마치면 결과 보고 후 멈춘다.
+
+|승인 번호·메뉴|수정 파일과 동작|완료 및 성능 기준|
+|---|---|---|
+|3-A 공통 화면·요약|UI의 login·세션 복원·loadSummary·switchTab, `summary/route.ts`, `src/components/AppShell.tsx`, 위 공통 목록 파일. 관리자 전용 반응형 틀과 메뉴 진입, 목록 요청 상태 구현. 기존 메뉴의 기능을 연결하고 계정 첫 화면은 기존 loadAccounts를 사용한다. 슈퍼 5xx 수만 기존 since 규칙으로 요약에 포함한다. 전체 요약을 펼쳐도 팀 수 지표 전환은 4-C에서만 한다.|로그인·세션 복귀 직후 요약 1회와 계정 첫 페이지 1회, 미선택 목록·상세 0회. 권한 밖 배지 요청 0, 첫 주기 이전 별도 오류 요청 0. 확장 요약은 첫 펼침에 최대 1회. 일반 앱 430px 제한·로그인·동기화 불변.|
+|3-B 매물 · **오류 4**|UI loadProperties, `properties/route.ts`의 mapPropertyRow·matchesQuery·검색 분기. 삭제 제외 후 주소·유형·거래·표시 금액·등록자명·아이디·상호 검색을 보존한다. 저장 payload의 cost와 기존 deposit 계열을 실제 표시와 대조하고 금액 정책 변경은 별도 보고한다. 권한 내 식별 정보와 전체 건수·페이지 표시.|최신순 1·200·201·205·500·501·1,001번째에 고유값을 둔다. 과거 주소와 최근 주소 각각 1건, 복수 필드 검색과 전체 페이지의 ID 합집합·total이 DB 기준과 일치. 페이지당 1요청, 등록자별 추가 요청 0.|
+|3-C 계정|UI loadAccounts·openAccount·loadAccountEntities, `accounts/route.ts`, `accounts/[id]/entities/route.ts`. 두 탭 통합, 계정 상세 `accounts/[id]/route.ts`의 기존 응답·권한 유지. 자동 고객 조회를 제거하고 유형·활성/삭제 선택 후 전체 범위 검색한다. 기존 상세→소유자→원래 자료 복귀 유지.|검색·페이지 각 1요청, 계정 열기 상세 1회·보유 자료 0회, 유형 선택 시 1회. 201번째 이후 고객·매물·일정과 삭제 범위 확인. 정지·해제 후 사용자 접근, 재로그인, 전화·PII 권한과 감사 일치.|
+|3-D 팀|UI loadTeams·setTeamDetail, `teams/route.ts`, 기존 상세 `teams/[id]/route.ts` GET 연결. 팀 목록은 기존 2인 이상 조건을 유지한다. 팀명·멤버 상호/이름/아이디/전화 조건을 전체 멤버에서 찾고 workspace 단위로 묶는다. 목록에 멤버 배열·전화 원문을 추가 노출하지 않는다.|41·121번째와 일치 팀 6개 이상, 여러 멤버가 맞아도 팀 1건. 목록 1회, 상세 클릭 1회, 팀 수에 비례하는 DB 왕복 제거. 멤버 조치 후 인원·목록 재확인. 목록 집계는 4-C에서 재사용한다.|
+|3-E 보관함|UI loadDeleted·loadDeletedAccounts, `deleted/route.ts`, `deleted-accounts/route.ts`. 삭제 자료와 탈퇴 목록을 각각 선택 조회한다. 소유자 검색과 영구 기록까지 같은 조건·정렬로 합친 뒤 카운트한다. 탈퇴 목록은 필요한 스냅샷 집계만 반환한다.|하위 탭 진입 1회, 반대 탭 0회. 51·201번째, 소유자·종류 필터·기간 경계, 복구 가능과 영구 기록, 직원 복구 차단·슈퍼 감사 보존. 실제 복원은 합성 데이터에서만 확인.|
+|3-F1 운영·오류|UI loadErrorLogs·loadErrorBadge·markErrorsSeenOnLeave, `error-logs/route.ts`. 상태·검색·기간 조건 일치 총계, 스택·본문 등 상세는 같은 경로에서 ID 선택 시 슈퍼 검증 후 별도 조회한다.|목록 1회, 선택 시 상세 1회. 최초 목록의 본문·스택 전송 0, 4xx/5xx·키워드·새 오류·탭 이탈 배지와 60초 주기 유지. 직원 403.|
+|3-F2 운영·감사|UI loadAuditLogs, `audit-logs/route.ts`, `src/lib/adminAuditLogsQuery.ts`의 fetchAdminAuditLogs. 기간·작업자·행위·대상 필터와 페이지를 분리한다. 기존 `audit-logs/export/route.ts` 호출과 감사 기록 유지.|페이지 1회, 내보내기 클릭 전 0회. 기간 양 끝·30건 초과·필터 총계와 내보내기 범위를 대조한다. 직원 403.|
+|3-G 설정·직원|UI loadStaff, `staff/route.ts`. 목록 100건 제한을 페이지로 바꾸고 기존 직원 생성·활성 변경 동선과 `staff/[id]/route.ts`의 권한·감사를 유지한다.|101번째 조회, 페이지 1회, 조치 후 관련 목록만 1회 갱신. 직원 자신에게 관리 메뉴·조회 권한 없음.|
+|3-H 설정·파서|UI의 parser 탭, `src/components/admin/ParsersAdminPanel.tsx`, `src/components/admin/IntakeParserAdminPanel.tsx`, `src/components/admin/NaviMeetingParserAdminPanel.tsx`, `intake-samples/route.ts`, `navi-meeting-samples/route.ts`. 활성 패널만 유지하고 목록·상태·페이지 처리를 공유한다. 통계는 별도 범위를 명시하고 DB에서 집계한다.|패널 전환당 선택한 유형 목록 1회, 비활성 0회. 2,001건 이상에서 통계·필터 총계 대조. 내보내기·검토·정리·네비 보충 작업의 선택 범위 및 감사 유지, 자동 실행 0.|
+|3-I1 설정·이벤트|UI loadPromoEvents와 `promo-codes/route.ts`. 캠페인 단건 `promo-campaigns/route.ts`와 코드 목록을 필요 시 분리하고 코드 페이지를 추가한다. 발급·수정·중지 권한 보존.|선택한 영역 1회, 미선택 0회. 201번째 코드, 기간 경계·수정 후 해당 영역만 갱신. 실코드 발급 없음.|
+|3-I2 설정·데이터 관리|UI의 data 탭만 이동한다. `cleanup-e2e-data/route.ts`의 권한·감사와 기존 확인 절차를 유지한다. 삭제 자료 화면의 테스트 데이터 동작과 섞지 않는다.|진입 시 정리 호출 0회, 취소 시 0회. 모의 응답에서 명시 확인 시 1회, 연타 중복 방지·실패 안내·성공 후 요약 갱신 확인. 운영 정리 금지.|
+
+## 4단계 · 확정 정책 반영 (1·2·3단계 종료 후 각각 별도 승인)
+
+정책은 확정됐다. 아래는 코드 판독과 기존 검수 근거를 반영한 계획이다. 이번 1단계 작업 폴더에는 이 문서와 4단계 구현을 넣지 않는다.
+
+### 4-A · 팀 공유 세대마다 새 OS 푸시
+
+- **원인** · `src/app/api/alerts/dispatch/route.ts` → resolveAlertDispatchTarget → dispatchImmediateEntityAlerts와 `src/app/api/cron/alerts/route.ts` → dispatchAllAlertsForUsers → loadForeignSharedEntitiesForUser 두 경로 모두 `src/lib/serverWorkspaceEntities.ts`에서 일정은 workspace_share_generation 조회에서 빠진다(239·349행, navi 매핑도 누락). 고객·매물도 `src/lib/serverShareAlertScan.ts` computeSharePushCandidates가 세대를 숨김에만 쓰고 knownShare에 ID가 있으면 무조건 제외한다. 통과해도 `src/lib/alertMessaging.ts` sharePairKey는 share:탭:ID만 만든다. `src/lib/serverAlertDispatch.ts` loadSentKeys·dispatchShareCandidates에서 옛 로그와 충돌한다. 반대로 pruneStaleAlertPushLogs는 현재 후보에서 빠진 키를 정리하므로 순서에 따라 기록을 잃는다. 기존 모의 결과는 후보 0 또는 생략 1이며 실기기 수신은 미검증이다.
+- **수정** · 위 모듈의 즉시·정기 조회에서 고객·매물·일정 모두 서버가 검증한 소유자·항목·세대(0 유효)를 전달한다. 수신자+종류+소유자+항목+세대로 발송 사건을 식별한다. `src/lib/teamAlerts.ts` syncShareIds의 세대 상승과 `src/lib/inAppAlerts.ts` 및 `src/app/api/alerts/banner-claim/route.ts` claim_share_banner의 기준에 맞춘다. 최초 기준, 미구독·숨김·공유 해제·본인·작업자·권한 제외 유지. 앱에 이미 표시된 것과 OS 발송 여부는 따로 기록한다. 이전 세대의 확인·표시가 새 발송을 막거나 알림을 되살리지 않게 한다.
+- **기존 기록** · 024·025의 alert_push_log(user_id,pair_key,kind)와 이전 키를 보존한다. 전환 시점에 기존 활성 항목의 현재 세대를 기준값으로 고정하고, 이미 보낸 구 키는 그 기준까지만 인정한다. 새 세대는 별도 버전 키로 기록하고 매칭 키는 그대로 둔다. 배포 경계의 신규 사건을 삼키지 않도록 전환 기준과 동시 갱신을 원자적으로 구분한다. 세대 불명은 신규로 추정하지 않고 재조회한다. 즉시·cron 동시 실행은 발송 전 원자적 선점, 성공 기록·실패 재시도·만료 복구, 후보 유무와 무관한 세대별 중복 방지가 필요하다. DB 변경이 필요하면 당시 최신 번호 다음 신규 SQL과 롤백안을 먼저 제시해 따로 승인받는다.
+- **연속 공유 제안** · 첫 세대는 즉시 전송한다. 동일 수신자·종류·소유자·항목의 후속 세대도 매번 새 푸시로 발송하되 60초 안에는 같은 OS 알림 태그로 교체하고 추가 소리·진동 없이 최신 한 장만 남긴다. 60초는 첫 발송 기준의 고정 구간이며 다른 항목은 독립이다. `src/lib/webPushSend.ts`와 `public/sw.js`에서 발송 키와 표시 태그를 구분하고 계정 간 충돌을 막는다. 세대별 발송은 확정, 60초와 교체 방식은 제안이다. OS별 교체·무음 지원은 실기기로 별도 확인한다.
+- **이동·읽음** · deepLinkForShareAlert → sw.js notificationclick → `src/lib/notificationNavigation.ts` → `src/app/customers/page.tsx`, `src/app/properties/page.tsx`, `src/app/schedules/page.tsx`의 scrollShare 이동은 유지한다. 배너 닫기·위치 이동은 읽음이 아니다. 실제 카드/상세 확인 시 markShareSeen·markShareDetailViewed → `src/components/NativeNotificationBadgeSync.tsx`·`src/lib/notificationBadgeSync.ts`가 해당 계정과 확인한 세대까지만 정리한다. 구 태그와 과거 URL도 열리며 이전 클릭·지연 이벤트가 새 알림을 닫지 않아야 한다. 잠금화면에 주소·고객명·연락처를 싣지 않는다.
+- **회귀** · `src/lib/serverShareAlertScan.test.ts`, `src/lib/serverAlertDispatch.test.ts`, `src/lib/teamAlerts.test.ts`, `src/lib/inAppAlerts.test.ts`, `src/lib/alertLabels.test.ts`, `src/lib/notificationNavigation.test.ts`, `src/lib/notificationBadgeSync.test.ts`, `e2e/inapp-banner-multi-device.spec.ts`, `e2e/alert-team-share-dismiss.spec.ts`. 세 종류 0→1→2, 같은 세대 반복, known ID 잔존/소실, 구 로그·정리 전후, 즉시/cron 역순·경합, 실패 재시도, 59/60초, 오프라인·다른 계정·구 클릭을 대조한다. 유효한 세대당 각 유효 구독에 한 번, 같은 세대 재발송 0, 앱 배너와 배지는 기존 정책대로다. 모의·격리·실기기 확인을 나눠 보고한다.
+
+### 4-B · 내 고객과 팀원 매물의 매칭 문구
+
+- `src/lib/inAppAlerts.ts` matchDescription·buildInAppCandidates는 방향만 보고 ‘내 매물 조건에 맞는 고객 1명이 있어요.’ 또는 ‘내 고객 조건에 맞는 매물 1건이 있어요.’를 쓴다. `src/components/AlertBanner.tsx` 후보 생성 시 `src/components/TeamAlertsSync.tsx`에서 확인한 현재 사용자·쌍별 소유 관계를 제공한다. 내 고객+팀원 공유 매물에 한해 제목 ‘새 매칭 · 팀원 매물’, 본문 ‘내 고객 조건에 맞는 팀원 매물 1건이 있어요.’로 통일한다. 대상 카드 링크·방향·확인 키는 유지한다. 소유 정보 미확정이면 추측하지 말고 소유 확인 후 해당 문구를 정한다.
+- `src/app/customers/[id]/page.tsx` 768~773행의 ‘내 매물’, ‘(내 매물리스트)’, ‘조건에 맞는 내 매물이 없습니다.’를 대조한다. `src/lib/matchDisplay.ts` groupedMatchesForCustomer의 기존 내부 결과에서 소유자를 기준으로 표시만 나눈다. 본인 문구는 그대로, 팀원 그룹은 ‘팀원 매물’·‘(팀원 공유)’로 표시하고 결과 없는 팀원 그룹은 숨긴다. 혼합 시 두 그룹 분리, 기존 순서·개수 제한·신규·제외·금액 필터·협업 그룹·공개 범위 유지. 매칭·배너·푸시 이력과 저장 키 변경 없음.
+- `src/lib/inAppAlerts.test.ts`, 신규 `src/lib/teamMatchLabels.test.ts`, `e2e/inapp-alert-stack.spec.ts`, `e2e/team-hidden-match.spec.ts`, `e2e/customer-detail-design.spec.ts`에서 본인만·팀원만·혼합·다른 방향·협업·숨김 후 재공유·구 데이터·재로그인을 비교한다. 320·360·390·430px에서 표시와 이동 대상 동일, 중복/누락 0, 기존 본인 문구 그대로다.
+
+### 4-C · 관리자 팀 수를 2인 이상 팀으로 통일
+
+- `src/app/api/admin/summary/route.ts`는 모든 workspaces를 세지만 `src/app/api/admin/teams/route.ts`는 `src/lib/workspaceServer.ts` listWorkspaceMembers 결과가 2명 미만이면 제외한다. **3-D**에서 전체 팀 목록의 2인 이상 필터와 정확한 total을 재사용 가능한 서버 조회로 구현한다. **4-C**에서만 같은 필터의 검색어 없는 total을 요약에 연결한다. 3-A는 기존 값과 응답을 유지한다.
+- `src/app/admin/page.tsx` Summary 타입과 요약 ‘팀’은 새 teamCount를 사용하고 ‘팀(2인 이상)’으로 표시한다. 기존 workspaces 필드는 유지하며 운영상 필요할 때 전체 요약 펼침 안에만 ‘전체 워크스페이스(1인 포함)’를 별도 표시하는 안을 제안한다. 구 응답에 teamCount가 없으면 전체 수로 대체하지 않고 재조회·미확인 표시한다. 저장 행·회원 자격·기존 권한·푸시 기록 변경 없음.
+- 신규 `src/lib/adminTeamCount.test.ts`와 3단계의 `e2e/admin-navigation.spec.ts`, `e2e/admin-search.spec.ts`, `e2e/admin-permissions.spec.ts`로 0·1·2·3인 팀, 1↔2인 변경, 121번째 이후 팀, 검색·페이지 전환과 재접속을 확인한다. 요약=필터 없는 팀 탭 전체 건수, 검색 시 요약 불변, 팀별 멤버 반복 조회 0, 기존 요약 요청 예산 유지. 일반 사용자 차단·직원·슈퍼 범위 유지.
+
+## 단계 종료 및 다음 승인
+
+- 1단계는 변경한 단위 파일을 `node --import tsx --test`로 실행하고 일정·홈·고객 확인의 위 Playwright 파일을 격리 설정으로 실행한다. 2·3단계는 승인된 행의 회귀와 성능만 추가한다. 변경 경로 lint와 타입 검사를 수행하고 공통 틀·라우트 변경 시 빌드도 확인한다. 기존 검수의 실패와 새로운 회귀는 분리한다.
+- 각 단계마다 기준 SHA·브랜치, 변경 파일, 실제 실행한 검증과 실패·미검증, 데이터 정리, 승인 대기 항목을 `docs/WORK_REPORTS/`에 날짜별로 남긴다. 사용자가 결과를 검토하기 전에 다음 단계로 넘어가지 않는다. 운영 적용이나 Git 발송은 별도 승인이다.
+- **현재 승인** · 2-D 계획 문서 갱신만 승인됐다. 다음 승인 대상은 2-D0 하나다. 구현·검증, 커밋·푸시, 운영 DB 적용·배포는 미승인이다. 2-C A안과 3·4단계로 자동 진행하지 않는다.
+
+---
+
+# 이전 계획과 검수 기록 · 아래 내용은 실행 대기열에서 제외
+
+# [전체 검수] 현장동선 데이터 연결·알림·관리자 점검 (2026-12-19)
+
+## ① 작업 개요와 승인 범위
+
+- 고객이 한 번 입력한 값이 올바른 항목으로 저장되고 필요한 기능에서 재사용되는지, 화면마다 사용자가 의도한 내용으로 표시되는지 확인한다. 화면이 열리는지 확인한 것과 데이터 흐름이 일치한 것을 각각 기록한다.
+- 고객·매물·일정·채팅·홈·내 정보·로그인·관리자를 모두 검수한다. 알림은 생성부터 재접속·다기기 동작까지 별도로 살핀다. 관리자 화면의 개선 방향과 코드 중복·삭제 후보도 근거와 함께 제시한다.
+- 이번에 승인된 범위는 **코드 조회, 격리 환경에서의 검증과 테스트 데이터 정리, 검수 보고서 작성**이다. 앱 구현·리팩터링·코드 삭제·커밋·푸시·배포는 사용자 검토와 별도 승인 후 진행한다.
+- 새 Codex 창에서 **GPT‑6.3 Astra와 High가 모두 표시되면** 그 설정으로 진행한다. 선택기에 없다면 High를 지원하는 사용 가능한 모델을 고른다. 한 세션에서는 선택한 설정을 유지하고 실제 사용한 모델과 추론 수준을 보고서에 적는다.
+
+## ② 기준점과 실제 확인 경로
+
+- 새 Codex 창은 `C:\dev\direction`에서 열고 먼저 `C:\dev\direction\PLAN.md`의 이 절을 읽는다. 이 절은 `claude/schedule-redesign-k`를 체크아웃한 원래 작업 폴더의 미커밋 문서에만 있다. 별도 worktree에서도 이 절은 원래 폴더의 절대 경로로 참조한다.
+- 검수 소스의 기준은 K-1~K-4가 포함된 원격 `main`의 `8cd55fc`다. 시작할 때 원격과 로컬 상태를 확인하고 실제 검수한 전체 SHA를 기록한다. 원격이 앞서 있으면 변경 내용을 확인하되 이 검수의 기준 SHA를 그대로 유지하고 이후 커밋은 범위 밖으로 기록한다. 검수 소스와 실행 환경은 기준 SHA의 별도 사본을 사용하고 기존 작업 트리의 브랜치와 미커밋 파일을 보존한다.
+- `AGENTS.md`, `PROJECT_STATUS.md`, `docs/UI_GUIDELINES.md`, `PLAN.md`의 관련 항목(이 절 바로 아래 `[K] 일정 등록·불러오기·상세 개편`, `[J] 채팅 매칭 상세와 재진입`, [CHAT], ALERT-MULTI, APP-FRESH, REG-FLOW)과 적용되는 승인 명세를 먼저 대조한다. 이전 계획과 최신 코드가 다르면 최신 사용자 승인과 해당 SHA의 동작을 함께 확인한다. 기존 K-1~K-4, `2026-12-17-alert-multi-device.md`, `2026-12-17-reg-flow-app-fresh.md` 검증 결과를 시작점으로 활용한다.
+
+| 영역 | 먼저 열어 볼 소스와 호출부 |
+| --- | --- |
+| 홈·로그인·내 정보 | `src/app/page.tsx`, `src/app/login/page.tsx`, `src/app/signup/page.tsx`, `src/app/account/page.tsx`, `src/app/account/edit/page.tsx`, `src/app/api/auth/login/route.ts`, `src/lib/auth.ts`, `src/lib/entityCache.ts`, `src/hooks/useEntityList.ts` |
+| 고객·매물과 매칭 | `src/app/customers/`, `src/app/properties/`의 등록·목록·상세, `src/components/CustomerForm.tsx`, `PropertyEditor.tsx`, `IntakeTalkModal.tsx`, `src/lib/intakeSteps.ts`, `storage.ts`, `listCardPresentation.ts`, `matchCustomerProperty.ts`, `matchDisplay.ts`, `src/hooks/useMatchPool.ts`, `useCustomerMatchCounts.ts`, `usePropertyMatchCounts.ts`, `src/app/api/match-pool/route.ts` |
+| 일정·네비 | `src/app/schedules/new/page.tsx`의 일반·고객 상세 진입, `src/app/schedules/page.tsx`, `src/app/schedules/[id]/page.tsx`, `src/app/navi/[scheduleId]/page.tsx`, `src/components/ScheduleAgendaComposer.tsx`, `ScheduleLoadSheet.tsx`, `VisitPropertyPicker.tsx`, `ScheduleAgendaDetail.tsx` |
+| 채팅·알림·앱 복귀 | `src/app/chat/page.tsx`, `src/app/chat/[threadId]/page.tsx`, `src/components/InquiryUnreadSync.tsx`, `AlertBanner.tsx`, `AppFreshnessSync.tsx`, `src/lib/inquiryClient.ts`, `inquiryUnread.ts`, `inAppAlerts.ts`, `teamAlerts.ts`, `externalMatchAlerts.ts`, `serverAlertDispatch.ts`, `notificationNavigation.ts`, `src/app/api/alerts/`, `src/app/api/cron/alerts/route.ts`, `src/app/api/network-match-alerts/route.ts`, `src/app/api/push/`, `src/app/api/app-version/route.ts`, `public/sw.js` |
+| 관리자 | `src/app/admin/page.tsx`, `src/app/admin/layout.tsx`, `src/lib/adminAuth.ts`, `src/app/api/admin/`의 로그인·요약·계정·팀·오류·감사 경로. 나머지 메뉴는 조회·관리 목적과 실제 호출 경로를 확인한 뒤 같은 기준으로 점검한다. |
+
+## ③ 검증 순서와 합격 기준
+
+1. **기준 동작 확보.** 비로그인·로그인 상태에서 홈, 고객, 매물, 일정, 채팅, 내 정보, 관리자 전 영역의 대표 진입과 정상 동작을 확인한다. 새 계정의 빈 화면, 데이터가 있는 화면, 새로고침·재진입에서 화면을 비교한다. 로그아웃 후 다른 계정으로 들어가 이전 계정 레코드·배너·미확인 수가 섞이지 않는지 확인한다.
+2. **입력값의 연결 추적.** 전세 원룸을 찾는 고객과 매칭되는 매물 한 쌍을 만든다. 금액·평형·방/화장실·선호 지역·입주일·대출·보증보험·주차·엘리베이터·옵션·연락처에 식별 가능한 합성 값을 넣는다. `입력 원본 → 정규화 → 저장된 필드 → 조회·캐시 → 카드·상세 표시 → 매칭·채팅·일정에서의 재사용` 경로를 추적한다. 직접·대화 등록에 같은 의미의 값을 넣고, 월세·매매 전환 및 필수·선택 누락, 기존 데이터, 긴 값도 비교한다. 적합 후보·제외 후보를 각각 두고 카드의 매칭 목록·개수, 불러오기 탭, 상세 ✓를 같은 조회 범위에서 대조한다.
+3. **수정·재진입 검증.** 고객 희망금액이나 전화번호, 매물 조건 중 한 값씩 바꾸고 목록·상세·매칭·일정·채팅에서 즉시 또는 재진입 후 어떻게 바뀌는지 기록한다. 연결 고객의 전화처럼 현재 원본을 읽는 값과, 일정에 담은 매물 정보처럼 승인된 복사·원본 참조 규칙을 구별한다. [K] 명세 8절을 기준으로 누락·중복이나 잘못된 우선순위를 찾는다. 일정 탭의 일반 진입과 고객 상세의 기존 진입을 각각 확인하고, 호실 분리 및 네비의 주소 인자도 대조한다. 채팅의 발신자·마지막 메시지·미확인 수와 원래 레코드로 연결되는지 확인한다.
+4. **알림 경로 전체 판독과 대표 재현.** 매칭(개인·팀·협업), 팀 공유, 문의·채팅, 일정 알림을 발생 조건부터 대상, 발송·조회, 푸시, 인앱 배너, 배지, 클릭 목적지 및 확인 기록까지 추적한다. 격리 DB에 연결한 별도 브라우저 컨텍스트 두 개에서 같은 계정으로 중복·누락·확인 후 재등장·직후 들어온 새 알림을 본다. 배너 닫기와 대화 읽기는 각 승인 정책에 맞춰 확인한다. 앱 첫 실행, 백그라운드·오프라인 복귀, 계정 전환과 최신 빌드 적용도 확인 가능한 환경에서 검증한다. 시나리오별 근거는 **격리 환경 재현 / 모의 응답·푸시 / 코드 판독만 / 미검증**으로 표시한다. 물리적 다기기·설치 앱·OS 푸시 동작은 해당 환경에서 직접 확인한 범위만 기록한다.
+5. **관리자 실제 업무 점검.** 격리 환경에서 일반 사용자·직원·슈퍼관리자의 정상 화면과 제공 권한을 확인한다. 요약 집계, 계정·팀 검색→상세, 계정 상태 변경→사용자 화면 반영, 오류·감사 조회를 대표 업무로 실행한다. 개인정보와 권한 변경은 테스트 데이터에 한정한다. 메뉴·검색·상세의 탐색 단계와 상태 피드백을 기준으로 유지할 것, 합칠 후보, 운영에 필요한 기능의 배치·우선순위를 제시한다. 미사용·폐기 후보는 실제 호출부, 권한·게이트, 과거 데이터와 진입점까지 조사한 뒤 보고한다.
+
+## ④ 실행 범위와 환경
+
+- 단위와 lint, build는 기준점에서 필요한 검증을 묶어 실행한다. 단계마다 전체 빌드를 반복하는 대신 관련 테스트와 브라우저로 가설을 재현한다. 기존 통과 결과를 재사용할 때는 새로 한 검증과 구별한다. 주요 화면은 320·390·430px에서 확인하고 줄바꿈·고정 바·입력 문제가 보이면 360px와 짧은 화면도 대조한다.
+- 기존 Playwright 후보는 `e2e/auth-signup-login.spec.ts`, `auth-logout-cache.spec.ts`, `customer-talk-cards.spec.ts`, `property-save.spec.ts`, `customer-detail-design.spec.ts`, `property-detail-design.spec.ts`, `schedule-create.spec.ts`, `schedule-agenda.spec.ts`, `schedule-navi.spec.ts`, `chat-prefetch.spec.ts`, `home-updates.spec.ts`, `app-freshness.spec.ts`, `alert-cross-device-sync.spec.ts`, `inapp-banner-multi-device.spec.ts`, `alert-team-share-dismiss.spec.ts`, `alert-match-dismiss.spec.ts`, `suspend-api.spec.ts`다. 실행 여부는 실제 경로·검증 가치에 따라 정한다. 스펙이 없다면 격리 환경의 브라우저 시나리오를 별도로 실행하고 근거를 남긴다.
+- 기존 Playwright 설정은 `.env.local`을 자동 로드하고 기존 서버를 재사용할 수 있다. 운영 접속을 피하도록 `.env*`가 없는 검증 사본, 확인된 격리 DB와 별도 로컬 포트를 사용한다. 서비스 키나 관리자 자격을 보려고 비밀 파일을 열지 않는다. 테스트 계정과 데이터만 정리하고 잔여 건수를 확인한다. 격리 환경이 마련되지 않으면 실행이 필요한 항목을 미검증으로 남기고 코드 검수와 가능한 검증을 계속한다.
+- `.env*`, 기존 마이그레이션, 운영 DB, 인증·서버·배포 설정, 보호 코드와 게이트는 수정하지 않는다. 운영 계정·실고객 정보·실제 알림 수신자·외부 전화 발신은 검증에 쓰지 않는다. 보안 동작은 정상 권한과 차단 여부 중심으로 확인한다. K-5 구현은 별도 승인 범위다.
+
+## ⑤ 결과물과 완료 기준
+
+- 본격적인 테스트 전에 원래 작업 폴더의 `docs/WORK_REPORTS/YYYY-MM-DD-app-system-audit.md`에 기준 SHA와 영역별 진행표를 만든다. 영역별 검증과 주요 오류 확인 직후에 같은 파일을 갱신한다. 실행한 명령과 결과, 브라우저 폭, 격리 환경과 테스트 데이터 정리 여부를 기록한다. 비밀값과 개인정보는 기록하지 않는다.
+- 기능별 대표 사례에는 입력값, 원본 필드, 이를 읽는 파일·함수, 기대 동작, 실제 결과를 기록한다. 보고서는 **재현된 오류 / 의도 확인이 필요한 차이 / 개선·삭제 후보 / 관리자 개편 제안 / 코드 판독·미검증** 순서로 작성한다. 재현된 오류에는 조건·영향·제안 수정 범위·재검증 기준을 붙인다. 관리자에서 재현된 오류도 첫 항목에 넣고 개편 제안에는 실제 업무 흐름, 바꿀 부분, 우선순위를 적는다.
+- 남은 한도·시간 안에서 전 영역 대표 점검과 핵심 연결을 우선 완료한다. 한도가 부족해지면 완료한 검증 근거와 남은 항목별 재개 지점을 먼저 저장한다. 최종 보고에서는 영향이 큰 재현 오류부터 보여 주고, 사용자 결정이 필요한 항목과 미검증 범위를 안내한다. 개선은 사용자 승인 후에 착수한다.
+
+---
+
 # [K] 일정 등록·불러오기·상세 개편 (2026-12-18 확정, K-1~K-4 검수 완료)
 
 > 기준 문서: `docs/SCHEDULE_REDESIGN_SPEC.md`(확정 명세) · 시안 `docs/design-mockups/schedule-redesign/`(색인 README.md). 새 세션은 이 [K]와 명세만 읽고 시작한다. 시안과 명세가 다르면 명세를 따른다.
