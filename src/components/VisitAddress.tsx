@@ -1,5 +1,5 @@
-import { AgendaConditions } from "./AgendaCardParts";
-import { agendaAddressParts } from "@/lib/scheduleAgenda";
+import { AgendaConditions, PriceAuthor } from "./AgendaCardParts";
+import { agendaAddressParts, agendaCustomerLines, agendaDealLine } from "@/lib/scheduleAgenda";
 import { useEffect, useState } from "react";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { usePropertiesList } from "@/hooks/useEntityList";
@@ -75,19 +75,30 @@ export function VisitAddress(props: AddressProps) {
 }
 
 // 주소와 금액은 원본이 나중에 바뀌더라도 일정에 저장한 값을 사용한다.
-export function AgendaPropertySummary({ visit = false, dealType = "", amount = "", hideConditions = false, ...props }: AddressProps & { visit?: boolean; dealType?: string; amount?: string; hideConditions?: boolean }) {
+/** 네비·전화 버튼 줄 아래에 카드 오른쪽 끝으로 붙는 거래 종류·금액 줄. 방문 카드는 매물 값에서 직접 만든다. */
+export function AgendaPropertyAmount({ visit = false, amount = "", ...props }: AddressProps & { visit?: boolean; amount?: string }) {
+  const p = props.property;
+  const { author } = usePropertySource(props);
+  const text = visit ? (p.dealType ? agendaDealLine({ dealType: p.dealType, terms: agendaCustomerLines(p).terms }) : "") : amount;
+  if (!text) return null;
+  return <span data-agenda-amount className="-mt-0.5 block text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{text}{visit ? <PriceAuthor name={author}/> : null}</span>;
+}
+
+export function AgendaPropertySummary({ visit = false, dealType = "", amount = "", hideConditions = false, amountBelow = false, ...props }: AddressProps & { visit?: boolean; dealType?: string; amount?: string; hideConditions?: boolean; amountBelow?: boolean }) {
   const p = props.property;
   const {source,author} = usePropertySource(props);
   const area = visitArea(p);
   const parts = agendaAddressParts(p);
   const base = parts.base || p.visitPublicRegion?.trim() || "주소 미입력";
+  const visitAmount = visit && p.dealType ? agendaDealLine({ dealType: p.dealType, terms: agendaCustomerLines(p).terms }) : "";
+  const shownAmount = amountBelow ? "" : visit ? visitAmount : amount;
   return (
     <span data-agenda-property-summary className="block min-w-0 break-keep [overflow-wrap:anywhere]">
       <PropertyBadges source={source} joint={visitBadge(p)==="공동중개"}/>
       <span data-agenda-base className={`block font-bold leading-tight text-[#111827] ${visit ? "text-[16px]" : "text-[17px]"}`}>{base}</span>
       {parts.detail ? <span data-agenda-building className="block text-[13px] font-semibold leading-tight text-[#243B56]">{parts.detail}</span> : null}
-      {amount ? <span data-agenda-amount className="mt-0.5 block text-right text-[13px] font-semibold leading-snug text-[#243B56]">{amount}</span> : null}
-      {hideConditions ? null : <AgendaConditions item={p} author={author}/>}
+      {shownAmount ? <span data-agenda-amount className="mt-0.5 block text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{shownAmount}{visit ? <PriceAuthor name={author}/> : null}</span> : null}
+      {visit || hideConditions ? null : <AgendaConditions item={p} author={author}/>}
       {area && !visit ? <span className="mt-0.5 block text-[12px] text-slate-600">평형 {area}</span> : null}
       {p.roomType === "토지" && (p.landCategory || p.landUse) ? <span className="block text-[12px] text-slate-600">
         {[p.landCategory && "지목 " + p.landCategory, p.landUse && "용도 " + p.landUse].filter(Boolean).join(" · ")}

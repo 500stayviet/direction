@@ -157,7 +157,7 @@ test("입주·임장 일정의 날짜, 내매물 연결, 금액을 상세와 수
    for(const view of ["상세","수정"]){
     if(view==="수정")await page.getByRole("button",{name:"수정",exact:true}).click();
     await expect(card).toContainText("201호");
-    if(kind==="moveIn"&&view==="상세")await expect(card.locator("[data-agenda-amount]")).toHaveText("월세 · 보증금 4,000만 / 월세 180만");
+    if(kind==="moveIn"&&view==="상세")await expect(page.locator("[data-agenda-amount]")).toHaveText("월세 · 보증금 4,000만 / 월세 180만");
     else await expect(card.locator("[data-agenda-facts] > span")).toHaveText(["월세 · 원룸","보증금 4,000만 / 월세 180만"]);
     await expect(card.locator("[data-loaded-badge]")).toHaveText([linked?"내 매물":"저장 사본"]);
    }
