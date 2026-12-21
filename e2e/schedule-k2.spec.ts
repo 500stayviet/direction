@@ -158,7 +158,10 @@ test("입주·임장 일정의 날짜, 내매물 연결, 금액을 상세와 수
     if(view==="수정")await page.getByRole("button",{name:"수정",exact:true}).click();
     await expect(card).toContainText("201호");
     if(kind==="moveIn"&&view==="상세")await expect(page.locator("[data-agenda-amount]")).toHaveText("월세 · 보증금 4,000만 / 월세 180만");
-    else await expect(card.locator("[data-agenda-facts] > span")).toHaveText(["월세 · 원룸","보증금 4,000만 / 월세 180만"]);
+    else if(view==="수정"){
+     await expect(card.locator("[data-agenda-facts]")).toHaveText("원룸");
+     if(kind==="outing")await expect(page.locator("[data-agenda-amount]")).toHaveText("월세 · 보증금 4,000만 / 월세 180만");
+    }else await expect(card.locator("[data-agenda-facts] > span")).toHaveText(["월세 · 원룸","보증금 4,000만 / 월세 180만"]);
     await expect(card.locator("[data-loaded-badge]")).toHaveText([linked?"내 매물":"저장 사본"]);
    }
   }
@@ -227,9 +230,9 @@ test("계약서·잔금의 공동중개 자동 입력 및 고객 카드 예외",
    await page.getByRole("radio",{name:new RegExp(title)}).click();
    await button("이 고객으로 선택").click();
    await expect(card).toContainText(title);
-   await expect(card.locator("a")).toHaveCount(phone?1:0);
-   await expect(card.locator("[data-agenda-linked-phone]")).toHaveCount(phone?1:0);
-   if(wish)await expect(card.getByText(wish,{exact:true})).toBeVisible();
+   await expect(card.getByRole("button",{name:"고객 전화",exact:true})).toHaveCount(phone?1:0);
+   await expect(card.locator('a[href^="tel:"]')).toHaveCount(0);
+   if(wish)await expect(card.locator("[data-agenda-facts]")).toHaveText(wish.replace(/^월세 · /,""));
    else await expect(card).not.toContainText("희망");
    if(tag==="D-customer")await expect(card).toContainText("보증금 5,000만 / 월세 100만");
    await capture(page,testInfo,tag,card);

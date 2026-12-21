@@ -296,10 +296,13 @@ export function agendaDealParts(s:Pick<Schedule,"contractDealType"|"contractDepo
 }
 /** 거래 종류와 금액을 한 줄로 묶는다. 예: 월세 · 보증금 5,000만 / 월세 85만 */
 export const agendaDealLine=(d:{dealType:string;terms:string})=>{const terms=d.dealType==="월세"&&d.terms&&!d.terms.includes("보증금")?`보증금 0 / ${d.terms}`:d.terms;return [d.dealType,terms].filter(Boolean).join(" · ");};
+/** 건물명 다음 동은 " · ", 동 다음 호는 " - "로 이어 읽기 쉽게 한다. 예: 윤슬다락온 · 101동 - 118호 */
+export const agendaUnitText=(detail:string)=>detail.replace(/(\S)\s+(\d+동)/,"$1 · $2").replace(/(동)\s+((?:지하 )?\d+호)/,"$1 - $2");
 /** 주소는 지번까지(base), 건물명·동·호는 다음 줄(detail)로 나눈다. */
 export function agendaAddressParts(p:Schedule["properties"][number]):{base:string;detail:string} {
   const view=propertyAddressView(p as PropertyWithUnit);
-  return view.base?{base:view.base,detail:view.detail}:{base:"",detail:view.detail||view.display};
+  const sep=agendaUnitText;
+  return view.base?{base:view.base,detail:sep(view.detail)}:{base:"",detail:sep(view.detail||view.display)};
 }
 export type AgendaListSummary={condition:string;propertyCount:string;address:string;joint:string;detail:string;amount?:string};
 export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWish>|null):AgendaListSummary {

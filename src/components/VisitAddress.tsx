@@ -84,7 +84,7 @@ export function AgendaPropertyAmount({ visit = false, amount = "", ...props }: A
   return <span data-agenda-amount className="-mt-0.5 block text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{text}{visit ? <PriceAuthor name={author}/> : null}</span>;
 }
 
-export function AgendaPropertySummary({ visit = false, dealType = "", amount = "", hideConditions = false, amountBelow = false, ...props }: AddressProps & { visit?: boolean; dealType?: string; amount?: string; hideConditions?: boolean; amountBelow?: boolean }) {
+export function AgendaPropertySummary({ visit = false, dealType = "", amount = "", hideConditions = false, amountBelow = false, large = false, ...props }: AddressProps & { visit?: boolean; dealType?: string; amount?: string; hideConditions?: boolean; amountBelow?: boolean; large?: boolean }) {
   const p = props.property;
   const {source,author} = usePropertySource(props);
   const area = visitArea(p);
@@ -96,11 +96,11 @@ export function AgendaPropertySummary({ visit = false, dealType = "", amount = "
     <span data-agenda-property-summary className="block min-w-0 break-keep [overflow-wrap:anywhere]">
       <PropertyBadges source={source} joint={visitBadge(p)==="공동중개"}/>
       <span data-agenda-base className={`block font-bold leading-tight ${amountBelow ? "text-[16px] text-[#243B56]" : `text-[#111827] ${visit ? "text-[16px]" : "text-[17px]"}`}`}>{base}</span>
-      {parts.detail ? <span data-agenda-building className={`block ${amountBelow ? "text-[15px]" : "text-[13px]"} font-semibold leading-tight text-[#243B56]`}>{parts.detail}</span> : null}
-      {amountBelow && visitCardFacts(p).length ? <span data-agenda-facts className="block text-[15px] font-semibold leading-tight text-[#243B56]">{visitCardFacts(p).join(" · ")}</span> : null}
-      {shownAmount ? <span data-agenda-amount className="mt-0.5 block text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{shownAmount}{visit ? <PriceAuthor name={author}/> : null}</span> : null}
-      {visit || hideConditions ? null : <AgendaConditions item={p} author={author}/>}
-      {area && !visit ? <span className="mt-0.5 block text-[12px] text-slate-600">평형 {area}</span> : null}
+      {parts.detail ? <span data-agenda-building className={`block ${amountBelow || large ? "text-[15px]" : "text-[13px]"} font-semibold leading-tight text-[#243B56]`}>{parts.detail}</span> : null}
+      {amountBelow && [area, ...visitCardFacts(p)].some(Boolean) ? <span data-agenda-facts className="block text-[15px] font-semibold leading-tight text-[#243B56]">{[area, ...visitCardFacts(p)].filter(Boolean).join(" · ")}</span> : null}
+      {shownAmount ? <span data-agenda-amount className={`mt-0.5 block text-right ${large ? "text-[16px]" : "text-[14px]"} font-extrabold leading-snug text-[#175AAA]`}>{shownAmount}{visit ? <PriceAuthor name={author}/> : null}</span> : null}
+      {visit || hideConditions ? null : <AgendaConditions item={p} author={author} large={large}/>}
+      {area && !visit && !amountBelow ? <span className="mt-0.5 block text-[12px] text-slate-600">평형 {area}</span> : null}
       {p.roomType === "토지" && (p.landCategory || p.landUse) ? <span className="block text-[12px] text-slate-600">
         {[p.landCategory && "지목 " + p.landCategory, p.landUse && "용도 " + p.landUse].filter(Boolean).join(" · ")}
       </span> : null}

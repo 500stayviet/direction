@@ -464,8 +464,11 @@ test("직접입력 고객 불러오기는 선택한 고객을 화면에 반영�
   // 불러온 고객은 카드로 표시한다(이름·전화·전화 버튼). 전화번호는 일정에 복사하지 않고 고객 레코드에서 표시만 한다.
   const customerCard=page.locator("[data-agenda-customer-card]");
   await expect(customerCard).toContainText("불러올 고객");
-  await expect(customerCard).toContainText("010-1234-5678");
-  await expect(customerCard.locator('a[href^="tel:"]')).toHaveCount(1);
+  await expect(customerCard).not.toContainText("010-1234-5678");
+  await customerCard.getByRole("button",{name:"고객 전화",exact:true}).click();
+  await expect(page.locator("[data-customer-contact]")).toContainText("010-1234-5678");
+  await expect(page.locator("[data-customer-contact] a[href^='tel:']")).toHaveCount(1);
+  await page.locator("[data-customer-contact]").getByRole("button",{name:"닫기"}).click();
   await expect(page.getByLabel("고객명",{exact:true})).toHaveCount(0);
  }finally{await purgeE2eUser(userId);}
 });

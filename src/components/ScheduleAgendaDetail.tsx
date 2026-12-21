@@ -16,7 +16,7 @@ import { visitNotes } from "@/lib/visitPlace";
 import { MemoText, VisitMemoSummary } from "./VisitMemo";
 import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
 import {useExternalLaunchGuard} from "@/hooks/useExternalLaunchGuard";
-import {Fold,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow} from "./AgendaCardParts";
+import {Fold,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow,CustomerPhoneModal} from "./AgendaCardParts";
 import {PageHeader} from "@/components/ui/PageHeader";
 import {Button} from "@/components/ui/Button";
 import {Modal} from "@/components/ui/Modal";
@@ -57,20 +57,6 @@ function VisitPhoneModal({property,onClose,scheduleId,scheduleOwner}:{scheduleId
     <div className={`${TEXT} flex-1`}><p className="text-[12px] font-semibold text-slate-500">{label}</p><p className="text-[18px] font-bold">{formatPhone(phone)}</p></div>
     <AgendaPhoneButton phone={phone} label={label}/>
    </div>)}
-   <button type="button" className="min-h-11 w-full text-[14px] font-bold text-slate-500" onClick={onClose}>닫기</button>
-  </div>
- </Modal>;
-}
-
-function CustomerPhoneModal({name,phone,onClose}:{name:string;phone:string;onClose:()=>void}) {
- return <Modal open dense scheduleBackDismiss onClose={onClose}>
-  <div data-customer-contact>
-   <h2 className={`${TEXT} text-[15px] font-bold`}>{name}</h2>
-   <p className="mb-3 mt-1 text-[12px] text-slate-500">고객에게 전화합니다</p>
-   <div className="mb-2 flex items-center gap-2 rounded-xl bg-slate-50 p-3">
-    <div className={`${TEXT} flex-1`}><p className="text-[12px] font-semibold text-slate-500">고객</p><p className="text-[18px] font-bold">{formatPhone(phone)}</p></div>
-    <AgendaPhoneButton phone={phone} label="고객"/>
-   </div>
    <button type="button" className="min-h-11 w-full text-[14px] font-bold text-slate-500" onClick={onClose}>닫기</button>
   </div>
  </Modal>;
