@@ -81,7 +81,7 @@ export function AgendaPropertyAmount({ visit = false, amount = "", ...props }: A
   const { author } = usePropertySource(props);
   const text = visit ? (p.dealType ? agendaDealLine({ dealType: p.dealType, terms: agendaCustomerLines(p).terms }) : "") : amount;
   if (!text) return null;
-  return <span data-agenda-amount className="-mt-0.5 block text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{text}{visit ? <PriceAuthor name={author}/> : null}</span>;
+  return <span data-agenda-amount className="-mt-0.5 block text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{text}{visit ? <PriceAuthor name={author}/> : null}</span>;
 }
 
 export function AgendaPropertySummary({ visit = false, dealType = "", amount = "", hideConditions = false, amountBelow = false, ...props }: AddressProps & { visit?: boolean; dealType?: string; amount?: string; hideConditions?: boolean; amountBelow?: boolean }) {
@@ -95,9 +95,9 @@ export function AgendaPropertySummary({ visit = false, dealType = "", amount = "
   return (
     <span data-agenda-property-summary className="block min-w-0 break-keep [overflow-wrap:anywhere]">
       <PropertyBadges source={source} joint={visitBadge(p)==="공동중개"}/>
-      <span data-agenda-base className={`block font-bold leading-tight ${amountBelow ? "text-[14px] text-[#243B56]" : `text-[#111827] ${visit ? "text-[16px]" : "text-[17px]"}`}`}>{base}</span>
-      {parts.detail ? <span data-agenda-building className="block text-[13px] font-semibold leading-tight text-[#243B56]">{parts.detail}</span> : null}
-      {amountBelow && visitCardFacts(p).length ? <span data-agenda-facts className="block text-[13px] font-semibold leading-tight text-[#243B56]">{visitCardFacts(p).join(" · ")}</span> : null}
+      <span data-agenda-base className={`block font-bold leading-tight ${amountBelow ? "text-[16px] text-[#243B56]" : `text-[#111827] ${visit ? "text-[16px]" : "text-[17px]"}`}`}>{base}</span>
+      {parts.detail ? <span data-agenda-building className={`block ${amountBelow ? "text-[15px]" : "text-[13px]"} font-semibold leading-tight text-[#243B56]`}>{parts.detail}</span> : null}
+      {amountBelow && visitCardFacts(p).length ? <span data-agenda-facts className="block text-[15px] font-semibold leading-tight text-[#243B56]">{visitCardFacts(p).join(" · ")}</span> : null}
       {shownAmount ? <span data-agenda-amount className="mt-0.5 block text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{shownAmount}{visit ? <PriceAuthor name={author}/> : null}</span> : null}
       {visit || hideConditions ? null : <AgendaConditions item={p} author={author}/>}
       {area && !visit ? <span className="mt-0.5 block text-[12px] text-slate-600">평형 {area}</span> : null}

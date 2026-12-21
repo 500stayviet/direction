@@ -168,16 +168,16 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
     <AgendaCardTitle/>
     <div className="flex items-center justify-between gap-2">
      <div className="min-w-0">
-      {name||!contactPhone?<h2 className={`${TEXT} text-[15px] font-bold leading-6 ${!name?"text-slate-400":""}`}>
+      {name||!contactPhone?<h2 className={`${TEXT} text-[17px] font-bold leading-6 ${!name?"text-slate-400":""}`}>
        <AgendaCustomerName name={agendaSubject(item,customer)} linked={!!customer}/>
       </h2>:null}
-      {customer&&visitCardFacts(customer).length+(customer.usableArea&&customer.usableArea>0?1:0)?<p data-agenda-facts className="mt-1 text-[13px] font-semibold text-[#243B56]">{[customer.usableArea&&customer.usableArea>0?`${customer.usableArea}평`:"",...visitCardFacts(customer)].filter(Boolean).join(" · ")}</p>:null}
+      {customer&&visitCardFacts(customer).length+(customer.usableArea&&customer.usableArea>0?1:0)?<p data-agenda-facts className="mt-1 text-[15px] font-semibold text-[#243B56]">{[customer.usableArea&&customer.usableArea>0?`${customer.usableArea}평`:"",...visitCardFacts(customer)].filter(Boolean).join(" · ")}</p>:null}
      </div>
      {contactPhone?(name?<span data-agenda-linked-phone={customer?true:undefined} className="shrink-0"><AgendaPhoneButton label="고객 전화" onClick={()=>setCallingCustomer(true)}/></span>:<CustomerPhoneRow phone={contactPhone} linked={!!customer}>
       <AgendaCustomerName name={formatPhone(contactPhone)} linked={!!customer}/>
      </CustomerPhoneRow>):null}
     </div>
-    {customer&&agendaCustomerCondition(customer)?<p data-agenda-amount className="mt-2 text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{agendaCustomerCondition(customer)}</p>:null}
+    {customer&&agendaCustomerCondition(customer)?<p data-agenda-amount className="mt-2 text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{agendaCustomerCondition(customer)}</p>:null}
    {isVisit&&customer&&hasWishInfo?<Fold label="고객 조건" className="-mt-2!" open={open.has("wish")} onToggle={()=>toggle("wish")}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
     {wishMove&&wishMove!=="-"?<InfoRow label="입주">{wishMove}</InfoRow>:null}
     {conditionRows.length?<InfoRow label="조건"><span className="flex flex-wrap gap-1">{conditionRows.map(c=><Chip key={c.label} text={conditionDetailText(c)}/>)}</span></InfoRow>:null}
