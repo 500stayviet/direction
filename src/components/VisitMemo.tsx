@@ -20,7 +20,7 @@ export function MemoText({memo}:{memo:string}) {
   },[memo]);
   const expanded=long && open;
   return (
-    <div className="relative min-w-0 text-[13px] text-slate-600">
+    <div className="relative min-w-0 text-[16px] leading-6 text-slate-800">
       {/* 버튼이 차지하는 폭과 무관하게 한 줄 전체의 가용 폭을 측정한다. */}
       <span ref={line} aria-hidden data-text={memo} className="invisible absolute inset-x-0 h-0 overflow-hidden whitespace-pre before:content-[attr(data-text)]"/>
       <div className={expanded?"":"flex min-w-0 items-center gap-1"}>

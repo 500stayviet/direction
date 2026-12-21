@@ -237,7 +237,7 @@ export function agendaDateTone(date:string,today:string,holiday?:string):{bg:str
 export function agendaSubject(s:Schedule,customer?:CustomerIdentity|string):string {
  const kind=scheduleKindOf(s);
  if(kind==="other")return s.title?.trim()||"기타일정";
- if(kind==="outing"&&s.contactPhone?.trim())return agendaCustomerTitle("",s.contactPhone);
+ if(kind==="outing")return s.contactPhone?.trim()?agendaCustomerTitle("",s.contactPhone):"";
  if(!agendaHasCustomer(kind))return SCHEDULE_LABEL[kind];
  if(typeof customer==="string"&&customer.trim())return agendaCustomerTitle(customer);
  const {name,phone}=agendaCustomerContact(s,typeof customer==="string"?undefined:customer);
@@ -293,12 +293,14 @@ export function agendaDealParts(s:Pick<Schedule,"contractDealType"|"contractDepo
   const {terms}=agendaCustomerLines({dealType,deposit:known?deposit:undefined,monthlyRent,visitPriceKnown:known});
   return {dealType,terms};
 }
+/** 거래 종류와 금액을 한 줄로 묶는다. 예: 월세 · 보증금 5,000만 / 월세 85만 */
+export const agendaDealLine=(d:{dealType:string;terms:string})=>[d.dealType,d.terms].filter(Boolean).join(" · ");
 /** 주소는 지번까지(base), 건물명·동·호는 다음 줄(detail)로 나눈다. */
 export function agendaAddressParts(p:Schedule["properties"][number]):{base:string;detail:string} {
   const view=propertyAddressView(p as PropertyWithUnit);
   return view.base?{base:view.base,detail:view.detail}:{base:"",detail:view.detail||view.display};
 }
-export type AgendaListSummary={condition:string;propertyCount:string;address:string;joint:string;detail:string;deal?:string;amount?:string};
+export type AgendaListSummary={condition:string;propertyCount:string;address:string;joint:string;detail:string;amount?:string};
 export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWish>|null):AgendaListSummary {
   const kind=scheduleKindOf(s),location=agendaPlace(s),props=s.properties??[];
   const wish=agendaCustomerCondition(customer);
@@ -328,9 +330,9 @@ export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWis
   if(kind==="contract"||kind==="balance"||kind==="moveIn"){
     const deal=kind!=="moveIn"?agendaDealParts(s):{dealType:"",terms:""};
     const linked=props.find(p=>p.dealType);
-    const condition=deal.dealType?"":linked?schedulePropertyPrice(linked):wish?`희망 ${wish}`:"";
+    const condition=deal.dealType?"":linked?schedulePropertyPrice(linked):wish||"";
     const region=kind!=="moveIn"?props.find(p=>p.visitExternalId)?.visitPublicRegion:"";
-    return {condition,propertyCount:"",address:address||region||"",joint,detail,...(deal.dealType?{deal:deal.dealType,amount:deal.terms}:{})};
+    return {condition,propertyCount:"",address:address||region||"",joint,detail,...(deal.dealType?{amount:agendaDealLine(deal)}:{})};
   }
   return {condition:"",propertyCount:"",address,joint,detail};
 }

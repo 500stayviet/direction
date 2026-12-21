@@ -484,10 +484,10 @@ test("저장 후 목록·상세: 계약은 거래 종류 아래 주소와 그 �
   await prepareAppPage(page);
   await page.goto("/schedules");
   const card=page.locator(`#list-navi-${id}`);
-  await expect(card.locator("[data-agenda-deal]")).toHaveText("전세");
+  await expect(card.locator("[data-agenda-amount]")).toContainText("전세 · ");
   await expect(card.locator("[data-agenda-amount]")).toContainText(/1,?000만/);
-  const order=await card.locator("[data-agenda-deal],[data-agenda-address],[data-agenda-amount]").evaluateAll(els=>els.map(e=>e.hasAttribute("data-agenda-deal")?"deal":e.hasAttribute("data-agenda-address")?"address":"amount"));
-  expect(order).toEqual(["deal","address","amount"]);
+  const order=await card.locator("[data-agenda-address],[data-agenda-amount]").evaluateAll(els=>els.map(e=>e.hasAttribute("data-agenda-address")?"address":"amount"));
+  expect(order).toEqual(["address","amount"]);
   await expect(card.locator("[data-agenda-address]")).toContainText("성내동 123-4");
   await expect(card).not.toContainText("01011112222");
   await page.setViewportSize({width:320,height:700});

@@ -448,9 +448,10 @@ export default function SchedulesPage() {
                       <p className={`min-w-0 flex-1 text-[13px] font-bold leading-[20px] break-words [overflow-wrap:anywhere] ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""])}</p>
                     </div>
                     {summary.condition?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
-                    {summary.deal?<p className="text-[11.5px] font-semibold leading-[16px] text-[#243B56]" data-agenda-deal>{summary.deal}</p>:null}
-                    {summary.address?<p className="break-keep text-[12.5px] font-bold leading-[17px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-address title={summary.address}>{summary.address}</p>:null}
+                    {summary.address||summary.detail||summary.propertyCount?<div className="break-keep [overflow-wrap:anywhere]">
+                    {summary.address?<p className="break-keep text-[12.5px] font-bold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-address title={summary.address}>{summary.address}</p>:null}
                     {summary.detail||summary.propertyCount?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
+                    </div>:null}
                     {summary.amount?<p className="text-[11.5px] font-semibold leading-[16px] text-[#243B56]" data-agenda-amount>{summary.amount}</p>:null}
                     {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
                     {notes?<p className="truncate text-[11.5px] leading-[16px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}

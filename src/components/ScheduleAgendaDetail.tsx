@@ -23,7 +23,7 @@ import {Modal} from "@/components/ui/Modal";
 import {blockScheduleShare} from "@/lib/scheduleNetworkPolicy";
 import {TeamShareChip} from "@/components/SiteShareUi";
 import {useCustomersList} from "@/hooks/useEntityList";
-import {agendaHasCustomer,agendaHasDeal,agendaDealParts,agendaCustomerContact,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDate,formatAgendaPickerTime,SCHEDULE_CHIP,SCHEDULE_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
+import {agendaHasCustomer,agendaHasDeal,agendaDealParts,agendaDealLine,agendaCustomerContact,agendaSubject,cleanJointBrokerageName,formatAgendaPickerDate,formatAgendaPickerTime,SCHEDULE_CHIP,SCHEDULE_LABEL,scheduleKindOf} from "@/lib/scheduleAgenda";
 import {conditionDetailText,customerListConditions} from "@/lib/listCardPresentation";
 import {formatPhone,getCustomerMoveInListLabel} from "@/lib/format";
 import {isForeignTeamItem,confirmForeignTeamEdit} from "@/lib/teamActionGuard";
@@ -172,10 +172,9 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {!isVisit&&((location&&!locationCovered)||(!props.length&&deal.dealType))?(()=>{
    const place=location?propertyAddressView({address:location}):null;
    return <Card label={locationLabel}><div className="flex items-center gap-2"><div className="min-w-0 flex-1">
-    {deal.dealType?<p data-agenda-deal className="text-[13px] font-semibold leading-snug text-[#243B56]">{deal.dealType}</p>:null}
-    {place?<p data-agenda-base className={`${TEXT} text-[17px] font-bold leading-snug`}>{place.base||place.display}</p>:null}
-    {place?.base&&place.detail?<p data-agenda-building className="text-[13px] font-semibold leading-snug text-[#243B56]">{place.detail}</p>:null}
-    {deal.terms?<p data-agenda-amount className="text-[13px] font-semibold leading-snug text-[#243B56]">{deal.terms}</p>:null}
+    {place?<p data-agenda-base className={`${TEXT} text-[17px] font-bold leading-tight`}>{place.base||place.display}</p>:null}
+    {place?.base&&place.detail?<p data-agenda-building className="text-[13px] font-semibold leading-tight text-[#243B56]">{place.detail}</p>:null}
+    {deal.dealType?<p data-agenda-amount className="mt-0.5 text-[13px] font-semibold leading-snug text-[#243B56]">{agendaDealLine(deal)}</p>:null}
    </div>{location?<button type="button" className={NAVI_BTN} onClick={()=>launch(visitMapAddress({address:location,buildingName:"",roomNo:""}))}>네비<span className="sr-only"> {location}</span></button>:null}</div></Card>;
   })():null}
   {!isVisit?props.map((p,index)=>{
@@ -183,7 +182,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
     <AgendaCardTitle number={index+1}/>
     <div className="flex items-center gap-2">
      <div className="min-w-0 flex-1">
-      <AgendaPropertySummary property={p} dealType={index===0?deal.dealType:""} amount={index===0?deal.terms:""} hideConditions={index===0&&Boolean(deal.dealType)}/>
+      <AgendaPropertySummary property={p} amount={index===0?agendaDealLine(deal):""} hideConditions={index===0&&Boolean(deal.dealType)}/>
       {p.visitExternalId&&!p.address?<p className="text-[12px] text-orange-600">정확한 주소 입력 필요</p>:null}
       {p.notes?<p className={`${TEXT} text-[12px] text-slate-500`}>{p.notes}</p>:null}
      </div>
