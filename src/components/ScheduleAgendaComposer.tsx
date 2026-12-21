@@ -3,6 +3,7 @@ import { useEffect,useRef,useState,useSyncExternalStore } from "react";
 import { useAgendaReturn } from "@/hooks/useAgendaReturn";
 import { useRouter } from "next/navigation";
 import { VisitMemo } from "./VisitMemo";
+import { AgendaCustomerName } from "./AgendaCustomerName";
 import { agendaPlace, visitMemoFields, visitNotes } from "@/lib/visitPlace";
 import { VisitListingBatch } from "@/components/VisitListingBatch";
 import { useScheduleRegistrationNavigation } from "@/hooks/useScheduleRegistrationNavigation";
@@ -432,9 +433,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   <div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>고객</p>{!selectedCustomer?<p className="text-[11px] text-slate-400">직접 입력</p>:<button type="button" className="min-h-8 text-[12px] font-semibold text-slate-500 underline" onClick={()=>patch({customerId:"",guestName:""})}>직접 입력으로 바꾸기</button>}</div>
   {selectedCustomer?<div data-agenda-customer-card className="flex min-w-0 items-center gap-1.5 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-2.5">
    <div className="min-w-0 flex-1 space-y-0.5 break-keep text-[12px] leading-snug text-slate-600 [overflow-wrap:anywhere]">
-    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-     <span className={`min-w-0 text-[15px] font-bold ${selectedCustomer.name?.trim()||linkedCustomerPhone?"text-slate-900":"text-slate-400"}`}>{customerTitle}</span>
-     <span className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500">불러온 고객</span>
+    <p className={`min-w-0 text-[15px] font-bold ${selectedCustomer.name?.trim()||linkedCustomerPhone?"text-slate-900":"text-slate-400"}`}>
+     <AgendaCustomerName name={customerTitle} linked/>
     </p>
     {linkedCustomerPhone&&selectedCustomer.name?.trim()?<p className="text-[13px] font-bold" data-agenda-linked-phone>{formatPhone(linkedCustomerPhone)}</p>:null}
     {wish?<p>{wish}</p>:null}

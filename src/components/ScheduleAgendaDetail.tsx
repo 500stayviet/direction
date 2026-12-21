@@ -3,6 +3,7 @@ import {useEffect,useState,useSyncExternalStore} from "react";
 import {findScheduleInCache,subscribeEntityCache} from "@/lib/entityCache";
 import {useAuthUserId} from "@/hooks/useAuthUserId";
 import {AppLoading} from "@/components/AppLoading";
+import {AgendaCustomerName} from "./AgendaCustomerName";
 import type {ReactNode} from "react";
 import Link from "next/link";
 import {useNaviLaunch} from "@/hooks/useNaviLaunch";
@@ -148,7 +149,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   <section className="rounded-xl border border-slate-200 bg-white p-3" data-schedule-summary>
    <div className="flex items-start gap-2">
     <div className="min-w-0 flex-1 space-y-1">
-     <div className="flex items-start gap-1.5"><span className="mt-[2px] inline-flex h-5 min-w-8 shrink-0 items-center justify-center rounded-[5px] px-1.5 text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><h2 className={`${TEXT} text-[16px] font-bold leading-[24px] ${!name&&!contactPhone&&kind!=="other"&&kind!=="outing"?"text-slate-400":""}`}>{agendaSubject(item,customer)}</h2></div>
+     <div className="flex items-start gap-1.5"><span className="mt-[2px] inline-flex h-5 min-w-8 shrink-0 items-center justify-center rounded-[5px] px-1.5 text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{SCHEDULE_SHORT_LABEL[kind]}</span><h2 className={`${TEXT} text-[16px] font-bold leading-[24px] ${!name&&!contactPhone&&kind!=="other"&&kind!=="outing"?"text-slate-400":""}`}><AgendaCustomerName name={agendaSubject(item,customer)} linked={isVisit&&!!customer}/></h2></div>
      {isVisit?customerLines:null}
      <p className="text-[14px] font-semibold text-[#243B56]">{when}{isVisit?` · ${props.length?`${props.length}곳`:"매물 미등록"}`:""}{item.visitCompleted?" · 완료된 일정":""}</p>
      {isVisit&&partners.length?<p className={`${TEXT} text-[13px] text-[#077361]`}>공동중개{partnerNames.length?` ${partnerNames.join(", ")}`:""} {partners.length}곳</p>:null}
@@ -163,7 +164,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
    {isVisit?<VisitMemoSummary schedule={item}/>:item.notes?<p className={`${TEXT} mt-1 whitespace-pre-wrap text-[13px] text-slate-600`}>{item.notes}</p>:null}
   </section>
   {!isVisit&&kind!=="other"&&(item.customerId||name||contactPhone)?<Card label={kind==="outing"?"연락처":"고객"}><div className="flex items-center gap-2"><div className="min-w-0 flex-1">
-   <p className={`${TEXT} text-[15px] font-bold ${name||contactPhone?"":"text-slate-400"}`}>{agendaCustomerTitle(name,contactPhone)}</p>
+   <p className={`${TEXT} text-[15px] font-bold ${name||contactPhone?"":"text-slate-400"}`}><AgendaCustomerName name={agendaCustomerTitle(name,contactPhone)} linked={!!customer}/></p>
    {customerLines}
   </div><CallButton phone={contactPhone} who={name||"고객"}/></div></Card>:null}
   {!isVisit&&kind==="other"&&contactPhone?<Card label="연락처"><div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[15px] font-bold">{formatPhone(contactPhone)}</p><CallButton phone={contactPhone} who="연락처"/></div></Card>:null}
