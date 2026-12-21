@@ -841,6 +841,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   parkingType,
   elevatorNeeded,
   preferredOptions = [],
+  optionsNone = false,
   onConditionsComplete,
   notes,
   workspaceShared,
@@ -859,6 +860,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
   parkingType: YesNoBlank;
   elevatorNeeded: YesNoBlank;
   preferredOptions?: string[];
+  optionsNone?: boolean;
   onConditionsComplete?: () => void;
   deposit?: number;
   depositTo?: number;
@@ -876,7 +878,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
     insurance: insuranceNeeded === "유" || insuranceNeeded === "무",
     parking: parkingType === "유" || parkingType === "무",
     elevator: elevatorNeeded === "유" || elevatorNeeded === "무",
-    options: preferredOptions.length > 0,
+    options: preferredOptions.length > 0 || optionsNone,
   };
   const visibleIds =
     part === "conditions"
@@ -987,7 +989,9 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           <CustomerOptionsField
             options={preferredOptions}
             guided={part === "conditions"}
-            onChange={(options) => onPatch({ preferredOptions: options })}
+            none={optionsNone}
+            onNoneChange={(none) => onPatch({ optionsNone: none })}
+            onChange={(options) => onPatch(options.length ? { preferredOptions: options, optionsNone: false } : { preferredOptions: options })}
             onConfirm={onConditionsComplete}
           />
         </div>

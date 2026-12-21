@@ -445,6 +445,7 @@ export function CustomerRegistrationFlow({
             parkingType={draft.parkingType}
             elevatorNeeded={draft.elevatorNeeded}
             preferredOptions={draft.preferredOptions}
+            optionsNone={draft.optionsNone === true}
             onConditionsComplete={fromReview ? undefined : () => requestAdvance("conditions")}
             notes={draft.notes}
             workspaceShared={draft.workspaceShared}

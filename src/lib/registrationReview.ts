@@ -305,7 +305,7 @@ export function customerReviewRows(draft: CustomerFormDraft): ReviewRowDef[] {
       fieldKeys: ["elevator"],
     },
     { key: "name", label: "고객명", stepId: "contact", value: draft.name.trim(), fieldKeys: [] },
-    { key: "options", label: "희망 옵션", stepId: "conditions", value: draft.preferredOptions.join(", "), fieldKeys: [] },
+    { key: "options", label: "희망 옵션", stepId: "conditions", value: draft.preferredOptions.length ? draft.preferredOptions.join(", ") : draft.optionsNone ? "무관" : "", fieldKeys: [] },
     {
       key: "phone",
       label: "전화번호",

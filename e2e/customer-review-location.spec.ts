@@ -86,3 +86,63 @@ test("고객 등록 최종 확인: 희망 지역이 '구 · 동' 형식으로 �
     await purgeE2eUser(userId);
   }
 });
+
+test("고객 등록 최종 확인: 희망 옵션을 무관으로 답하면 미입력이 아니라 무관으로 보인다", async ({ page }) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("reviewopt");
+  let userId: string | undefined;
+  try {
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))?.user?.id;
+    await prepareAppPage(page);
+
+    await page.goto("/customers/new");
+    await page.getByRole("button", { name: /^직접 입력/ }).click();
+    await page.getByRole("button", { name: "전세", exact: true }).click();
+    await page.getByRole("button", { name: "원룸", exact: true }).click();
+
+    await page.getByLabel("평형 평", { exact: true }).click();
+    await page.locator('input[aria-label="평형 평"]').fill("13");
+    await page.keyboard.press("Tab");
+    await next(page).click();
+
+    await page.getByPlaceholder("예) 1억 → 10000").first().fill("18300");
+    await page.keyboard.press("Tab");
+    await next(page).click();
+
+    await page.getByRole("button", { name: /선호\s*지역\s*선택/ }).click();
+    await page.getByRole("button", { name: "강동구" }).first().click();
+    await page.getByRole("button", { name: "천호동" }).first().click();
+    await page.getByRole("button", { name: /선택\s*완료/ }).click();
+
+    await expect(page.getByText("입주 희망일은요?")).toBeVisible();
+    await page.locator("label").filter({ hasText: "단일" }).last().click();
+    await page.getByText("단일 날짜 선택", { exact: false }).last().click();
+    await page.getByRole("button", { name: /다음\s*달/ }).click();
+    await page.getByRole("button", { name: /다음\s*달/ }).click();
+    await page.getByRole("button", { name: /^17(일)?$/ }).first().click();
+    await page.getByRole("button", { name: "선택하기" }).click();
+
+    // 대출·보증보험·주차·엘리베이터는 필요, 희망 옵션만 무관
+    for (let i = 0; i < 4; i += 1) {
+      await page.getByRole("button", { name: /필요/ }).last().click();
+    }
+    await page.getByRole("button", { name: "무관", exact: true }).last().click();
+    if (await page.getByPlaceholder("예) 홍길동").count() === 0) await next(page).click();
+
+    await page.getByPlaceholder("예) 홍길동").fill("홍길동");
+    await page.getByPlaceholder("예) 010-1234-5678").fill("010-1234-5678");
+    await next(page).click();
+
+    await page.locator("textarea").last().fill("옵션 무관 확인 메모");
+    await page.getByRole("button", { name: "입력 내용 확인" }).click();
+
+    await expect(page.getByRole("heading", { name: "입력 내용 확인" })).toBeVisible({ timeout: 20_000 });
+    const options = page.locator('[data-review-row="options"]');
+    await expect(options).toContainText("무관");
+    await expect(options).not.toContainText("미입력");
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});

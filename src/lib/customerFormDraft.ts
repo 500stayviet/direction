@@ -61,6 +61,8 @@ export type CustomerFormDraft = {
   elevatorNeeded: YesNoBlank;
   notes: string;
   preferredOptions: string[];
+  /** 희망 옵션을 `무관`으로 답함(저장하지 않는 초안 상태). 빈 옵션과 미선택을 구분한다. */
+  optionsNone?: boolean;
   landCategory: string;
   usableArea?: number;
   preferredGus: string[];
@@ -357,7 +359,10 @@ export function applyCustomerRoomType(
     nextDraft.roomCount = 0;
     nextDraft.bathroomCount = 0;
   }
-  if (!customerCanSelectOptions(next)) nextDraft.preferredOptions = [];
+  if (!customerCanSelectOptions(next)) {
+    nextDraft.preferredOptions = [];
+    nextDraft.optionsNone = false;
+  }
   if (!isUnitRoomType(next)) {
     nextDraft.usableArea = undefined;
   }

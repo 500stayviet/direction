@@ -49,8 +49,13 @@ export function aiReviewKeys(before: IntakeParseResult, after: IntakeParseResult
 export function applyCustomerRegistrationIntake(current: CustomerFormDraft, parsed: IntakeParseResult, opts?: { hasTeam?: boolean }): CustomerFormDraft {
   const next = applyIntakeToCustomer(current, parsed, opts);
   if (customerCanSelectOptions(next.roomType)) {
-    if (parsed.optionsNone) next.preferredOptions = [];
-    else if (parsed.options.length) next.preferredOptions = PROPERTY_OPTIONS.filter((option) => parsed.options.includes(option));
+    if (parsed.optionsNone) {
+      next.preferredOptions = [];
+      next.optionsNone = true;
+    } else if (parsed.options.length) {
+      next.preferredOptions = PROPERTY_OPTIONS.filter((option) => parsed.options.includes(option));
+      next.optionsNone = false;
+    }
   }
   if (parsed.roomType && needsRoomBathCounts(parsed.roomType)) {
     next.roomCount = parsed.roomType === "투룸" ? 2 : parsed.roomCount ?? 0;

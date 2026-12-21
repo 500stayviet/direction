@@ -368,6 +368,20 @@ describe("고객 단계 생략", () => {
   });
 });
 
+describe("고객 확인 행: 희망 옵션 무관", () => {
+  const optionsOf = (patch: object) =>
+    customerReviewRows({ ...draftOf("원룸", "월세"), ...patch }).find((r) => r.key === "options")?.value;
+
+  it("무관으로 답하면 미입력이 아니라 무관으로 표시한다", () => {
+    assert.equal(optionsOf({ preferredOptions: [], optionsNone: true }), "무관");
+  });
+
+  it("답하지 않으면 빈 값, 옵션을 고르면 옵션 목록을 보여 준다", () => {
+    assert.equal(optionsOf({ preferredOptions: [] }), "");
+    assert.equal(optionsOf({ preferredOptions: ["에어컨"], optionsNone: false }), "에어컨");
+  });
+});
+
 describe("고객 확인 행: 희망 지역 표시", () => {
   const locationOf = (preferredGus: string[], preferredDongs: string[]) =>
     customerReviewRows({ ...draftOf("원룸", "월세"), preferredGus, preferredDongs }).find((r) => r.key === "location")?.value;

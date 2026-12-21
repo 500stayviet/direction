@@ -10,6 +10,17 @@ export function isUnsetArriveTime(value: string | undefined): boolean {
   return !t || t === "00:00" || t === "0:00";
 }
 
+/** HH:mm → "오전 10시", "오전 10시30분", "오후 3시20분". 읽을 수 없는 값은 그대로 돌려준다. */
+export function arriveTimeLabel(value: string | undefined): string {
+  const t = (value ?? "").trim();
+  const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  if (!m) return t;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (hour > 23 || minute > 59) return t;
+  return `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시${minute ? `${minute}분` : ""}`;
+}
+
 function arriveSortKey(value: string | undefined): string {
   return isUnsetArriveTime(value) ? "99:99" : (value ?? "").trim();
 }

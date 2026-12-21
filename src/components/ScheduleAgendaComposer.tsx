@@ -29,7 +29,7 @@ import { networkScheduleKind } from "@/lib/scheduleNetworkProperties";
 import { loadSchedulesList,upsertSchedule,loadPropertyDetail } from "@/lib/storage";
 import { createId } from "@/lib/id";
 import { listedToScheduleProperty,applyListedToProperty } from "@/components/PropertyLoadPicker";
-import { applyVisitTimeToArriveTimes } from "@/lib/arriveTime";
+import { applyVisitTimeToArriveTimes,arriveTimeLabel } from "@/lib/arriveTime";
 import { buildRouteSummary, savedVisitRoute } from "@/lib/distance";
 import { SCHEDULE_AI_INPUT_MAX,redactScheduleAiText,scheduleAiInput } from "@/lib/scheduleAiPolicy";
 import { scheduleDate,agendaCustomerCondition,agendaHasDeal,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
@@ -500,7 +500,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      {draft.kind==="visit"?<section className={card}>
       {!orderedVisits.length?<div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>방문 매물</p><p className="text-[12px] text-slate-400">최대 {MAX_SCHEDULE_PROPERTIES}곳</p></div>:null}
       {orderedVisits.map((p,i)=><div key={p.id} data-visit-slot={i} className="min-w-0 pt-3 first:pt-0">
-       <AgendaCardTitle number={i+1}><span className="text-[14px] font-bold tabular-nums">{p.arriveTime||"미정"}</span></AgendaCardTitle>
+       <AgendaCardTitle number={i+1}><span className="text-[14px] font-bold">{p.arriveTime?arriveTimeLabel(p.arriveTime):"미정"}</span></AgendaCardTitle>
        <div className="-mx-2 flex min-w-0 items-center gap-1">
        <button type="button" aria-label={`${i+1}번 방문 순서 끌어서 변경`} className="flex h-11 w-9 shrink-0 touch-none items-center justify-center text-slate-400" onKeyDown={e=>{if(e.key==="ArrowUp"){e.preventDefault();reorder(i,i-1);}else if(e.key==="ArrowDown"){e.preventDefault();reorder(i,i+1);}}} onPointerDown={e=>{dragIndex.current=i;e.currentTarget.setPointerCapture(e.pointerId);}} onPointerUp={e=>{const from=dragIndex.current;dragIndex.current=null;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-visit-slot]");if(from!==null&&target)reorder(from,Number(target.dataset.visitSlot));}} onPointerCancel={()=>{dragIndex.current=null;}}><ScheduleIcon kind="grip" className="h-5 w-5"/></button>
        <button type="button" aria-label={`${i+1}번 방문 매물 수정`} className="flex min-h-11 min-w-0 flex-1 items-start gap-1 text-left" onClick={()=>openVisitSheet(()=>setVisitForm({editId:p.id}))}>

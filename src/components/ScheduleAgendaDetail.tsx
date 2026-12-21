@@ -16,6 +16,7 @@ import { visitNotes } from "@/lib/visitPlace";
 import { MemoText, VisitMemoSummary } from "./VisitMemo";
 import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
 import {useExternalLaunchGuard} from "@/hooks/useExternalLaunchGuard";
+import {arriveTimeLabel} from "@/lib/arriveTime";
 import {Fold,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow,CustomerPhoneModal} from "./AgendaCardParts";
 import {PageHeader} from "@/components/ui/PageHeader";
 import {Button} from "@/components/ui/Button";
@@ -204,7 +205,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
    const partnerName=visitBadge(p)==="공동중개"?p.partnerAgency?.name?.trim()??"":"";
    const hasInfo=Boolean(partnerName||area||info.maintenance||info.moveIn||info.conditions.length||info.options.length||info.notes);
    return <li key={p.id} className="rounded-[14px] border border-slate-200 bg-white p-3" data-visit-property={p.id}>
-    <AgendaCardTitle number={index+1}>{p.arriveTime?<span className="text-[14px] font-bold tabular-nums">{p.arriveTime}</span>:null}</AgendaCardTitle>
+    <AgendaCardTitle number={index+1}>{p.arriveTime?<span className="text-[14px] font-bold">{arriveTimeLabel(p.arriveTime)}</span>:null}</AgendaCardTitle>
     <div className="mt-0.5 flex items-center gap-1.5">
      <div className="min-w-0 flex-1">
       <p><AgendaPropertySummary property={p} scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} visit amountBelow/></p>
