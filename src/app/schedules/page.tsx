@@ -452,7 +452,7 @@ export default function SchedulesPage() {
                     {summary.address?<p className={`${kind==="other"?"truncate":"break-keep"} text-[12.5px] font-bold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]`} data-agenda-address title={summary.address}>{summary.address}</p>:null}
                     {summary.detail||summary.propertyCount?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
                     </div>:null}
-                    {summary.condition?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
+                    {summary.condition?<p className="break-keep text-right text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
                     {summary.amount?<p className="text-right text-[11.5px] font-semibold leading-[16px] text-[#243B56]" data-agenda-amount>{summary.amount}</p>:null}
                     {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
                     {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}

@@ -295,7 +295,7 @@ export function agendaDealParts(s:Pick<Schedule,"contractDealType"|"contractDepo
   return {dealType,terms};
 }
 /** 거래 종류와 금액을 한 줄로 묶는다. 예: 월세 · 보증금 5,000만 / 월세 85만 */
-export const agendaDealLine=(d:{dealType:string;terms:string})=>[d.dealType,d.terms].filter(Boolean).join(" · ");
+export const agendaDealLine=(d:{dealType:string;terms:string})=>{const terms=d.dealType==="월세"&&d.terms&&!d.terms.includes("보증금")?`보증금 0 / ${d.terms}`:d.terms;return [d.dealType,terms].filter(Boolean).join(" · ");};
 /** 주소는 지번까지(base), 건물명·동·호는 다음 줄(detail)로 나눈다. */
 export function agendaAddressParts(p:Schedule["properties"][number]):{base:string;detail:string} {
   const view=propertyAddressView(p as PropertyWithUnit);

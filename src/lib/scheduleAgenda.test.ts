@@ -67,7 +67,7 @@ test("방문 목록 요약: 매물 미등록·고객 조건 없음·직접 입�
  assert.equal(agendaListSummary(s("e"),{dealType:"월세",deposit:2000,monthlyRent:85}).condition,"월세 · 보증금 2,000만 / 월세 85만");
 });
 test("고객 조건: 월세 단독은 중복 없이, 보증금 단독과 범위도 항목 구분",()=>{
- assert.equal(agendaCustomerCondition({dealType:"월세",monthlyRent:70}),"월세 · 월세 70만");
+ assert.equal(agendaCustomerCondition({dealType:"월세",monthlyRent:70}),"월세 · 보증금 0 / 월세 70만");
  assert.equal(agendaCustomerCondition({dealType:"월세",deposit:2000}),"월세 · 보증금 2,000만");
  const range=agendaCustomerCondition({dealType:"월세",deposit:1000,depositTo:2000,monthlyRent:60,monthlyRentTo:80});
  assert.ok(range.startsWith("월세 ")&&!range.startsWith("월세 월세"),range);

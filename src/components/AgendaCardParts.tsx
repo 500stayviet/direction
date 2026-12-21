@@ -31,7 +31,7 @@ export function AgendaConditions({item,author}:{item:Parameters<typeof agendaCus
   if (!wish && !terms && !author) return null;
   return <span data-agenda-facts className="mt-1 block min-w-0 break-keep text-[13px] leading-snug text-slate-600 [overflow-wrap:anywhere]">
     {wish && <span className="block font-semibold text-[#243B56]">{wish}</span>}
-    {(terms || author) && <span className="block font-semibold text-[#243B56]">{terms}<PriceAuthor name={author}/></span>}
+    {(terms || author) && <span data-agenda-terms className="block text-right font-semibold text-[#243B56]">{terms}<PriceAuthor name={author}/></span>}
   </span>;
 }
 
