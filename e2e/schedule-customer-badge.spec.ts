@@ -50,7 +50,7 @@ test("일정 상세와 수정에서 연결 고객만 내 고객으로 표시하�
           await page.setViewportSize({ width, height: 820 });
           const layout = await badge.evaluate((el, detailView) => {
             const row = el.parentElement!;
-            const phone = document.querySelector('a[href^="tel:"]')!.getBoundingClientRect();
+            const phone = document.querySelector(detailView ? 'button[aria-label="고객 전화"]' : 'a[href^="tel:"]')!.getBoundingClientRect();
             const rect = row.getBoundingClientRect();
             const chip = el.getBoundingClientRect();
             return {
@@ -69,6 +69,12 @@ test("일정 상세와 수정에서 연결 고객만 내 고객으로 표시하�
           expect(layout.sameLine).toBe(true);
           expect(layout.inside).toBe(true);
           expect(layout.lines).toBe(1);
+        }
+        if (view === "detail") {
+          await page.getByRole("button", { name: "고객 전화", exact: true }).click();
+          await expect(page.locator("[data-customer-contact]")).toContainText(/010-\d{3,4}-\d{4}/);
+          await expect(page.locator("[data-customer-contact] a[href^='tel:']")).toHaveCount(1);
+          await page.locator("[data-customer-contact]").getByRole("button", { name: "닫기" }).click();
         }
       }
     }

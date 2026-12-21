@@ -62,6 +62,20 @@ function VisitPhoneModal({property,onClose,scheduleId,scheduleOwner}:{scheduleId
  </Modal>;
 }
 
+function CustomerPhoneModal({name,phone,onClose}:{name:string;phone:string;onClose:()=>void}) {
+ return <Modal open dense scheduleBackDismiss onClose={onClose}>
+  <div data-customer-contact>
+   <h2 className={`${TEXT} text-[15px] font-bold`}>{name}</h2>
+   <p className="mb-3 mt-1 text-[12px] text-slate-500">고객에게 전화합니다</p>
+   <div className="mb-2 flex items-center gap-2 rounded-xl bg-slate-50 p-3">
+    <div className={`${TEXT} flex-1`}><p className="text-[12px] font-semibold text-slate-500">고객</p><p className="text-[18px] font-bold">{formatPhone(phone)}</p></div>
+    <AgendaPhoneButton phone={phone} label="고객"/>
+   </div>
+   <button type="button" className="min-h-11 w-full text-[14px] font-bold text-slate-500" onClick={onClose}>닫기</button>
+  </div>
+ </Modal>;
+}
+
 // Realtime, app resume and writes all publish to this same cache. Never fall back
 // to the original render prop after a team record has been withdrawn.
 export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule;restore?:boolean}){
@@ -108,6 +122,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  );
  const [deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [calling,setCalling]=useState<string|null>(null);
+ const [callingCustomer,setCallingCustomer]=useState(false);
  const [registerIds,setRegisterIds]=useState<string[]>();
  const userId=peekCurrentUser()?.id;
  const canRegister=userId&&ownsVisitDraft(userId,item)&&item.properties?.some(isDirectVisitProperty);
@@ -158,7 +173,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
       </h2>:null}
       {customer&&visitCardFacts(customer).length+(customer.usableArea&&customer.usableArea>0?1:0)?<p data-agenda-facts className="mt-1 text-[13px] font-semibold text-[#243B56]">{[customer.usableArea&&customer.usableArea>0?`${customer.usableArea}평`:"",...visitCardFacts(customer)].filter(Boolean).join(" · ")}</p>:null}
      </div>
-     {contactPhone?(name?<span data-agenda-linked-phone={customer?true:undefined} className="shrink-0"><AgendaPhoneButton phone={contactPhone} label="고객"/></span>:<CustomerPhoneRow phone={contactPhone} linked={!!customer}>
+     {contactPhone?(name?<span data-agenda-linked-phone={customer?true:undefined} className="shrink-0"><AgendaPhoneButton label="고객 전화" onClick={()=>setCallingCustomer(true)}/></span>:<CustomerPhoneRow phone={contactPhone} linked={!!customer}>
       <AgendaCustomerName name={formatPhone(contactPhone)} linked={!!customer}/>
      </CustomerPhoneRow>):null}
     </div>
@@ -227,6 +242,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {!customerKind&&kind!=="other"?memoCard:null}
   {isVisit&&!props.length?<Card label="매물"><p data-visit-empty className="text-[14px] text-slate-500">매물 미등록</p></Card>:null}
   {canRegister?<Button fullWidth variant="secondary" onClick={()=>setRegisterIds(props.filter(isDirectVisitProperty).map(p=>p.id))}>내 매물로 등록하기</Button>:null}
+  {callingCustomer&&contactPhone?<CustomerPhoneModal name={agendaSubject(item,customer)} phone={contactPhone} onClose={()=>setCallingCustomer(false)}/>:null}
   {callingProperty?<VisitPhoneModal scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} property={callingProperty} onClose={()=>setCalling(null)}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}

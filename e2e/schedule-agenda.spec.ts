@@ -499,8 +499,14 @@ test("저장 후 목록·상세: 계약은 거래 종류 아래 주소와 그 �
   for(const link of await page.locator('a[href^="tel:"]').all()){
    const box=await link.boundingBox();expect(box!.width).toBeGreaterThanOrEqual(43.5);expect(box!.height).toBeGreaterThanOrEqual(43.5);
   }
-  await expect(page.locator('a[href^="tel:"]')).toHaveCount(2);
+  await expect(page.locator('a[href^="tel:"]')).toHaveCount(1);
+  const customerCall=page.getByRole("button",{name:"고객 전화",exact:true});
+  const customerBox=await customerCall.boundingBox();expect(customerBox!.width).toBeGreaterThanOrEqual(43.5);expect(customerBox!.height).toBeGreaterThanOrEqual(43.5);
+  await expect(page.locator("[data-agenda-customer-card]")).not.toContainText("010-1111-2222");
+  await customerCall.click();
+  await expect(page.locator("[data-customer-contact]")).toContainText("010-1111-2222");
   await expect(page.locator('a[href^="tel:"][href*="01011112222"]')).toHaveCount(1);
+  await page.locator("[data-customer-contact]").getByRole("button",{name:"닫기"}).click();
   await expect(page.locator('a[href^="tel:"][href*="021234567"]')).toHaveCount(1);
   await expect(page.locator('a[href*="01033334444"]')).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("01033334444");
