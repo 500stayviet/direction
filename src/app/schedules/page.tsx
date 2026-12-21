@@ -448,7 +448,7 @@ export default function SchedulesPage() {
                       <p className={`min-w-0 flex-1 text-[15px] font-bold leading-[22px] ${kind==="other"?"truncate":"break-words [overflow-wrap:anywhere]"} ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""])}</p>
                     </div>
                     {kind==="other"&&notes?<p className="-mt-[3px] truncate text-[14px] font-medium leading-[20px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
-                    {summary.address||summary.detail||summary.propertyCount?<div className={`break-keep [overflow-wrap:anywhere] ${kind==="other"&&notes?"mt-1":""}`}>
+                    {summary.address||summary.detail||summary.propertyCount?<div className={`break-keep [overflow-wrap:anywhere] ${kind==="other"&&notes?"mt-1":"-mt-[3px]"}`}>
                     {summary.address?<p className={`${kind==="other"?"truncate":"break-keep"} text-[14px] font-bold leading-[19px] text-[#243B56] [overflow-wrap:anywhere]`} data-agenda-address title={summary.address}>{summary.address}</p>:null}
                     {summary.detail||summary.propertyCount?<p className="break-keep text-[13px] font-semibold leading-[18px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
                     </div>:null}
