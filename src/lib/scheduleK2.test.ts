@@ -33,12 +33,13 @@ test("K2 계약·잔금에서만 공동중개 불러오기와 내매물 전환",
 test("K2 거래 전환과 투룸 고정, 카드 금액과 단위",()=>{
  const p=visitDirectPrepare({...newVisitSlot(),roomType:"투룸",roomCount:4,dealType:"월세",deposit:1000,monthlyRent:80,visitPriceKnown:true});
  assert.equal(p.roomCount,2);
- assert.equal(visitCardSummary(p),"투룸 · 월세 1,000만 / 80만");
- assert.equal(visitCardSummary({...p,deposit:0}),"투룸 · 월세 0만 / 80만");
- assert.equal(visitCardSummary({...p,visitPriceKnown:false}),"투룸 · 월세 80만");
- assert.equal(visitCardSummary({...p,dealType:"매매",deposit:63500}),"투룸 · 매매 6억 3,500만");
- assert.equal(visitCardSummary({...p,...visitDealChangePatch(p,"매매")}),"투룸 · 매매");
- assert.equal(visitCardSummary({...p,...visitDealChangePatch(p,"전세")}),"투룸 · 전세 1,000만");
+ assert.equal(visitCardSummary({...newVisitSlot(),visitPriceKnown:undefined}),"");
+ assert.equal(visitCardSummary(p),"투룸 · 방 2 · 월세 1,000만 / 80만");
+ assert.equal(visitCardSummary({...p,deposit:0}),"투룸 · 방 2 · 월세 0만 / 80만");
+ assert.equal(visitCardSummary({...p,visitPriceKnown:false}),"투룸 · 방 2 · 월세 80만");
+ assert.equal(visitCardSummary({...p,dealType:"매매",deposit:63500}),"투룸 · 방 2 · 매매 6억 3,500만");
+ assert.equal(visitCardSummary({...p,...visitDealChangePatch(p,"매매")}),"투룸 · 방 2 · 매매");
+ assert.equal(visitCardSummary({...p,...visitDealChangePatch(p,"전세")}),"투룸 · 방 2 · 전세 1,000만");
 });
 
 test("K2 이름·번호 우선순위는 일정 제목, 목록, 직접 입력에 공통 적용",()=>{

@@ -116,12 +116,18 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
     const detail = "/schedules/"+schedule.id;
     await page.goto(detail);
     await page.reload();
-    await click("내 매물 등록 확인");
+    const badges=page.locator("[data-visit-property] [data-loaded-badge]");
+    await expect(badges).toHaveText(["내 매물","직접 입력"]);
+    await click("내 매물로 등록하기");
     await expect(saved).toHaveCount(1);
     await click("정보 확인");
     await click("비공개로 등록");
     await expect(saved).toHaveCount(2);
     expect(posts).toBe(3);
+    await click("일정으로 돌아가기");
+    await expect(badges).toHaveText(["내 매물","내 매물"]);
+    await click("수정");
+    await expect(page.locator("[data-visit-slot] [data-loaded-badge]")).toHaveText(["내 매물","내 매물"]);
     const after = await listings();
     expect(after).toHaveLength(before.length+2);
     expect(after).toContainEqual(first);
@@ -130,6 +136,39 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
   } finally {
     await purgeE2eUser(userId);
   }
+});
+
+test("직접 입력한 공동중개 매물을 등록하면 출처만 바뀌고 상세·수정·불러오기에 두 배지가 보인다",async({page})=>{
+  requireE2eBackendEnv(test);
+  const user=uniqueUser("schjoint");
+  let owner:string|undefined;
+  try {
+    await prepareAppPage(page);
+    await signupViaUi(page,user);
+    await loginViaUi(page,user);
+    owner=(await getAppAuth(page))!.user.id;
+    const {id}=await insertSchedule({
+      ownerUserId:owner!,visitDate:futureYmd(7),scheduleKind:"visit",guestName:"방문 고객",
+      propertyPatch:{visitScheduleOnly:true,visitPriceKnown:true,address:"서울 강동구 천호동 301-7",roomType:"토지",
+        dealType:"매매",deposit:40000,hasPartnerAgency:true,partnerAgency:{name:"솔빛부동산",phone:"01000000001",dong:"천호동"}},
+    });
+    await page.setViewportSize({width:320,height:740});
+    await page.goto("/schedules/"+id);
+    const badges=page.locator("[data-visit-property] [data-loaded-badge]");
+    await expect(badges).toHaveText(["직접 입력","공동중개"]);
+    await button(page,"내 매물로 등록하기").click();
+    await button(page,"정보 확인").click();
+    await button(page,"비공개로 등록").click();
+    await expect(page.getByRole("link",{name:/등록 완료/})).toBeVisible();
+    await button(page,"일정으로 돌아가기").click();
+    await expect(badges).toHaveText(["내 매물","공동중개"]);
+    await button(page,"수정").click();
+    await expect(page.locator("[data-visit-slot] [data-loaded-badge]")).toHaveText(["내 매물","공동중개"]);
+    await button(page,"방문 매물 불러오기").click();
+    await page.getByRole("tab",{name:/내 매물/}).click();
+    const row=page.locator("label").filter({has:page.getByRole("checkbox"),hasText:"301-7"});
+    await expect(row.locator("[data-loaded-badge]")).toHaveText(["내 매물","공동중개"]);
+  }finally{await purgeE2eUser(owner)}
 });
 
 test("두 탭이 동시에 등록해도 한 건만 남고 영구 삭제 후 같은 방문 건을 되살리지 않는다", async ({ page }) => {
@@ -160,7 +199,7 @@ test("두 탭이 동시에 등록해도 한 건만 남고 영구 삭제 후 같�
     const tabs = [page, other];
     const review = async (tab: Page) => {
       await tab.goto("/schedules/" + id);
-      await button(tab, "내 매물 등록 확인").click();
+      await button(tab, "내 매물로 등록하기").click();
       await button(tab, "정보 확인").click();
       await expect(button(tab, "비공개로 등록")).toBeVisible();
     };

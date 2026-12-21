@@ -37,6 +37,7 @@ test("방문 일정 상세: 네비게이션 시작 안내 모달", async ({ page
       page.getByRole("button", { name: "네비게이션 시작" })
     ).toBeVisible({ timeout: 30_000 });
 
+    await expect(page.locator("[data-loaded-badge]")).toHaveText(["저장 사본"]);
     await page.getByRole("button", { name: "네비게이션 시작" }).click();
     await expect(page.getByText("1번 매물입니다.")).toBeVisible();
     await expect(page.getByText("원터치 네비게이션으로 이동하세요")).toBeVisible();

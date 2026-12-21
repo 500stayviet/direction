@@ -110,7 +110,7 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   const before=await read();
   await prepareAppPage(page);await page.goto("/schedules/"+id);
   const memo=page.locator("textarea").last();
-  const summary=page.getByRole("region",{name:"방문 장소 · 메모",exact:true});
+  const summary=page.getByRole("region",{name:"메모",exact:true});
   await formViews(page,"old-detail",summary);
   await expect(summary.locator("p").last()).toHaveJSProperty("textContent","중개사무소 상담실\n계약 조건 문의");
   await expect(page.getByText("장소",{exact:true})).toHaveCount(0);
@@ -134,7 +134,7 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   await btn(page,"수정").click();
   await expect(memo).toHaveValue(saved.notes);
   await newForm(page);
-  const addMemo=btn(page,"방문 장소 · 메모 추가");
+  const addMemo=btn(page,"메모 추가");
   await formViews(page,"new",addMemo);
   const sizes=[];
   for(const width of widths){
@@ -160,7 +160,7 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   if(dir)writeFileSync(dir+"/memo-widths.json",JSON.stringify(sizes,null,2));
   await page.getByLabel("고객명",{exact:true}).fill("상담 고객");
   await addMemo.click();
-  await expect(page.getByLabel("방문 장소 · 메모")).toHaveAttribute("placeholder","예: 중개사무소 상담실");
+  await expect(page.getByLabel("메모")).toHaveAttribute("placeholder","방문 장소나 메모를 입력하세요");
   await expect(page.getByText("장소 (선택)",{exact:true})).toHaveCount(0);
   await memo.fill("중개사무소 상담실");
   await formViews(page,"consult",memo);
@@ -206,12 +206,12 @@ test("접두어가 저장된 방문과 종류 없는 옛 방문은 한 영역에
    };
    const before=await read();
    await page.goto("/schedules/"+id);
-   const region=page.getByRole("region",{name:"방문 장소 · 메모",exact:true});
+   const region=page.getByRole("region",{name:"메모",exact:true});
    await expect(region).toHaveCount(1);
    await expect(region.locator("p").last()).toHaveJSProperty("textContent",text);
    await expect(page.getByText("장소",{exact:true})).toHaveCount(0);
    await btn(page,"수정").click();
-   const editor=page.getByRole("textbox",{name:"방문 장소 · 메모",exact:true});
+   const editor=page.getByRole("textbox",{name:"메모",exact:true});
    await expect(editor).toHaveValue(text);
    expect(await read()).toEqual(before);
    if(!kind)continue;
@@ -257,7 +257,7 @@ test("완료 방문의 일반 수정은 완료와 경로를 유지하고 명시�
   const many=await insertSchedule({ownerUserId:uid,scheduleKind:"visit",visitDate:futureYmd(17),
    guestName:"검증 고객",payloadPatch:{visitCompleted:true,notes:"원래 메모",properties,routeSummary}});
   await prepareAppPage(page);
-  const memo=page.getByRole("textbox",{name:"방문 장소 · 메모",exact:true});
+  const memo=page.getByRole("textbox",{name:"메모",exact:true});
   const snapshots=[];
   for(const {id} of [one,many]){
    const path="/schedules/"+id;

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
+import { ListedBadges } from "@/components/VisitAddress";
 import { PropertyListCard } from "@/components/PropertyListCard";
 import { SiteShareMatchingEmpty } from "@/components/SiteShareUi";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
@@ -115,6 +116,7 @@ export function MatchingPropertyPickModal({
                   onClick={() => toggle(p.id)}
                   className="relative w-full cursor-pointer text-left transition-transform duration-150 active:scale-[0.98]"
                 >
+                  <ListedBadges property={p} viewer={viewerId} />
                   <PropertyListCard
                     property={p}
                     viewerId={viewerId}
@@ -155,6 +157,7 @@ export function MatchingPropertyPickModal({
                   onClick={() => toggle(p.id)}
                   className="relative w-full cursor-pointer text-left transition-transform duration-150 active:scale-[0.98]"
                 >
+                  <ListedBadges property={p} viewer={viewerId} />
                   <PropertyListCard
                     property={p}
                     viewerId={viewerId}

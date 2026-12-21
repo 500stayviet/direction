@@ -1,7 +1,7 @@
-import { createEmptyProperty, MAX_SCHEDULE_PROPERTIES, needsMaintenanceFee, skipsResidentialExtras } from "./constants";
+import { createEmptyProperty, MAX_SCHEDULE_PROPERTIES, needsMaintenanceFee, normalizeRoomType, skipsResidentialExtras } from "./constants";
 import { customerParkingMatters } from "./customerParking";
 import { customerLoanValue, customerNeedValue, formatMoney, getPropertyMoveInLabel, insuranceDepositOf, needsJeonseInsurance, needsLoanFlag, propertyAvailValue, propertyInsuranceValue } from "./format";
-import { conditionDetailText, listCardBudgetText, propertyListBasicFacts, propertyListConditions } from "./listCardPresentation";
+import { conditionDetailText, listCardBudgetText, propertyListConditions } from "./listCardPresentation";
 import { wantsYesFits } from "./matchCustomerProperty";
 import { crossesDealGroup } from "./registrationFlow";
 import { toNaviAddress } from "./navi";
@@ -58,6 +58,12 @@ export function visitBadge(p:Property) {
  return p.visitExternalId||p.hasPartnerAgency?"공동중개":"내매물";
 }
 
+/** 현재 조회할 수 있는 원본만 근거로 삼고 사본의 작성자를 소유자로 추정하지 않는다. */
+export function scheduleSourceLabel(owner:string|undefined, viewer:string|null|undefined, direct=false) {
+ if(owner&&viewer)return owner===viewer?"내 매물":"팀원 매물";
+ return direct?"직접 입력":"저장 사본";
+}
+
 export function visitContacts(p:Property) {
  const rows=visitBadge(p)==="공동중개"
   ? [{label:p.partnerAgency?.name?.trim()||"공동중개",phone:p.partnerAgency?.phone?.trim()||""}]
@@ -72,20 +78,23 @@ export function visitContact(p:Property):string {return visitContacts(p)[0]?.pho
 export function schedulePropertyPrice(p:Property):string {
  if(p.visitExternalId)return visitPriceLabel(p);
  const dealType=p.dealType??"";
+ if(!dealType&&!p.visitPriceKnown&&!p.deposit&&!p.monthlyRent)return "";
  const amount=listCardBudgetText({dealType,deposit:p.visitPriceKnown===false?undefined:p.deposit,monthlyRent:p.monthlyRent});
  return amount.startsWith(dealType)?amount:[dealType,amount].filter(Boolean).join(" ");
 }
-export function visitCardSummary(p:Property):string {
- if(!p.visitExternalId)return [p.roomType,schedulePropertyPrice(p)].filter(Boolean).join(" · ");
- // 외부 공개 매물은 선택 시 제공된 항목과 기존 표기만 사용한다.
- const deposit=p.visitPriceKnown===false||p.deposit==null?"":p.deposit.toLocaleString("ko-KR");
- const rent=p.dealType==="월세"&&p.monthlyRent!=null?p.monthlyRent.toLocaleString("ko-KR"):"";
- const amounts=[deposit&&(p.dealType==="매매"?"매매가 ":"보증금 ")+deposit,rent&&"월세 "+rent].filter(Boolean).join(" / ");
- return [p.roomType,p.dealType,amounts].filter(Boolean).join(" · ");
-}
-/** 방문 상세 매물 카드의 유형·평형·방·화 줄. 기존 카드 사실 줄에서 관리비만 빼고(펼친 정보에 둔다) 유형을 앞에 붙인다. */
+/** 일정에 저장된 방·화장실 수만 표시한다. 투룸은 목록과 같이 방 2개로 고정한다. */
 export function visitCardFacts(p:Property):string[] {
- return [p.roomType?.trim()??"",...propertyListBasicFacts(p as ListedProperty).filter(f=>!f.startsWith("관리비"))].filter(Boolean);
+ const type=normalizeRoomType(p.roomType)??p.roomType?.trim();
+ if(type==="원룸")return [type];
+ const rooms=type==="투룸"?2:p.roomCount;
+ return [type||"",rooms&&rooms>0?`방 ${rooms}`:"",p.bathroomCount&&p.bathroomCount>0?`화장실 ${p.bathroomCount}`:""].filter(Boolean);
+}
+export function visitArea(p:Property):string {
+ const area=p.roomType==="토지"?p.landArea:p.usableArea??p.buildingArea??p.landArea;
+ return area&&area>0?`${area}평`:"";
+}
+export function visitCardSummary(p:Property):string {
+ return [visitCardFacts(p).join(" · "),schedulePropertyPrice(p)].filter(Boolean).join(" · ");
 }
 export type VisitInfoChip={text:string;match:boolean};
 export type VisitPropertyInfo={maintenance:string;moveIn:string;conditions:VisitInfoChip[];options:VisitInfoChip[];notes:string};

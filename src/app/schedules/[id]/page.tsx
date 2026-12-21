@@ -21,6 +21,7 @@ import { CustomerSearchInput } from "@/components/CustomerSearchInput";
 import { CustomerListCard } from "@/components/CustomerListCard";
 import { CustomerBrief, CustomerTouchPhoneBlock } from "@/components/CustomerBrief";
 import { CustomerPreferredLocationBlock } from "@/components/CustomerPreferredLocationBlock";
+import { SchedulePropertyBadges } from "@/components/VisitAddress";
 import { PropertyEditor } from "@/components/PropertyEditor";
 import { PropertyBrief } from "@/components/PropertyBrief";
 import { RouteSummaryCard } from "@/components/RouteSummaryCard";
@@ -822,6 +823,8 @@ function ScheduleDetailInner() {
                       aria-hidden
                     />
                   )}
+                  <SchedulePropertyBadges property={property} scheduleId={schedule.id} scheduleOwner={schedule.ownerUserId || schedule.createdBy}
+                    newSlot={!schedule.properties.some(p => p.id === property.id)}/>
                   <PropertyEditor
                     index={index}
                     property={property}
@@ -1085,6 +1088,7 @@ function ScheduleDetailInner() {
               }}
               className="space-y-2 scroll-mt-20"
             >
+              <SchedulePropertyBadges property={property} scheduleId={schedule.id} scheduleOwner={schedule.ownerUserId || schedule.createdBy}/>
               <PropertyBrief
                 index={index}
                 property={property}

@@ -4,7 +4,7 @@ import {propertyListConditions} from "./listCardPresentation";
 import type {DealType,ListedProperty,RoomType} from "./types";
 import {visitDirectFields,visitDirectPrepare,visitDealChangePatch,visitMapAddress} from "./visitScheduleProperties";
 import {formatMoney} from "./format";
-import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel,visitCardFacts,visitPropertyInfo} from "./visitScheduleProperties";
+import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel,scheduleSourceLabel,visitArea,visitCardFacts,visitPropertyInfo} from "./visitScheduleProperties";
 import {savedVisitRoute} from "./distance";
 import {MAX_SCHEDULE_PROPERTIES} from "./constants";
 import type {PublicNetworkProperty} from "./publicNetworkMatch";
@@ -99,11 +99,24 @@ test("신규 방문 매물은 일정 전용이고 비공개 정보나 원본 ID�
  assert.equal(visitContact({...p,hasPartnerAgency:false,visitContactPhone:"01012345678"}),"01012345678");
 });
 const slot=(patch:Record<string,unknown>)=>({...newVisitSlot(),hasPartnerAgency:false,...patch}) as unknown as ReturnType<typeof newVisitSlot>;
-test("방문 카드 사실 줄: 유형·평형·방·화, 관리비는 빼고 투룸 방 2 규칙 유지",()=>{
- assert.deepEqual(visitCardFacts(slot({roomType:"원룸",dealType:"전세",usableArea:8,maintenanceFee:7})),["원룸","8평"]);
- assert.deepEqual(visitCardFacts(slot({roomType:"투룸",dealType:"월세",usableArea:13,bathroomCount:1,maintenanceFee:8})),["투룸","13평","방 2","화 1"]);
- assert.deepEqual(visitCardFacts(slot({roomType:"아파트",dealType:"전세",usableArea:25,roomCount:3,bathroomCount:1})),["아파트","25평","방 3","화 1"]);
+test("일정 매물 출처는 연결된 소유자를 먼저 보고 연결이 없을 때만 직접 입력과 사본을 구분",()=>{
+ assert.equal(scheduleSourceLabel("a","a"),"내 매물");
+ assert.equal(scheduleSourceLabel("a","a",true),"내 매물");
+ assert.equal(scheduleSourceLabel("b","a"),"팀원 매물");
+ assert.equal(scheduleSourceLabel(undefined,"a",true),"직접 입력");
+ assert.equal(scheduleSourceLabel(undefined,"a"),"저장 사본");
+ assert.equal(scheduleSourceLabel("a",null),"저장 사본");
+});
+test("방문 카드 사실 줄과 평형을 분리하고 원룸은 개수 생략, 투룸은 방 2 고정",()=>{
+ assert.deepEqual(visitCardFacts(slot({roomType:"원룸",dealType:"전세",usableArea:8,maintenanceFee:7})),["원룸"]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"투룸",dealType:"월세",usableArea:13,bathroomCount:1,maintenanceFee:8})),["투룸","방 2","화장실 1"]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"아파트",dealType:"전세",usableArea:25,roomCount:3,bathroomCount:1})),["아파트","방 3","화장실 1"]);
  assert.deepEqual(visitCardFacts(slot({})),[]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"원룸",roomCount:1,bathroomCount:1})),["원룸"]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"오피스텔",roomCount:1,bathroomCount:1})),["오피스텔","방 1","화장실 1"]);
+ assert.deepEqual(visitCardFacts(slot({roomType:"쓰리룸" as RoomType,bathroomCount:2})),["3룸+","화장실 2"]);
+ assert.equal(visitArea(slot({usableArea:8,bathroomCount:1})),"8평");
+ assert.equal(visitArea(slot({bathroomCount:1})),"");
 });
 const wishOf=(patch:Record<string,unknown>={})=>({roomType:"원룸",dealType:"전세",deposit:20000,loanNeeded:"유",insuranceNeeded:"유",parkingType:"유",elevatorNeeded:"무",preferredOptions:["에어컨","세탁기"],...patch}) as never;
 const home=(patch:Record<string,unknown>={})=>slot({roomType:"원룸",dealType:"전세",deposit:20000,loanAvailable:"유",insuranceType:"유",parkingType:"무",elevator:true,options:["에어컨","세탁기","냉장고"],maintenanceFee:7,maintenanceIncludes:["수도","인터넷"],moveInFrom:"2027-01-10",notes:"남향",...patch});

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { ListedBadges } from "@/components/VisitAddress";
 import { PropertyListCard } from "@/components/PropertyListCard";
 import { createId } from "@/lib/id";
 import { getListedProperties } from "@/lib/storage";
@@ -106,6 +107,7 @@ export function PropertyLoadPicker({ onSelect }: PropertyLoadPickerProps) {
                 }}
                 className="cursor-pointer active:scale-[0.99] transition-all duration-150"
               >
+                <ListedBadges property={p} viewer={viewerId} />
                 <PropertyListCard property={p} viewerId={viewerId} />
               </div>
             ))

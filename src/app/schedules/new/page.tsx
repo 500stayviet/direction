@@ -24,6 +24,7 @@ import { ScheduleDateTimePicker } from "@/components/ScheduleDateTimePicker";
 import { CustomerSearchInput } from "@/components/CustomerSearchInput";
 import { CustomerListCard } from "@/components/CustomerListCard";
 import { CustomerBrief } from "@/components/CustomerBrief";
+import { SchedulePropertyBadges } from "@/components/VisitAddress";
 import { PropertyEditor } from "@/components/PropertyEditor";
 import { RouteSummaryCard } from "@/components/RouteSummaryCard";
 import { StickyActionBar } from "@/components/StickyActionBar";
@@ -494,6 +495,7 @@ function ScheduleCreateInner() {
                   aria-hidden
                 />
               )}
+              <SchedulePropertyBadges property={property} newSlot/>
               <PropertyEditor
                 index={index}
                 property={property}

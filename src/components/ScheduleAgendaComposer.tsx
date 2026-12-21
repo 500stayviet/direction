@@ -34,7 +34,7 @@ import { buildRouteSummary, savedVisitRoute } from "@/lib/distance";
 import { SCHEDULE_AI_INPUT_MAX,redactScheduleAiText,scheduleAiInput } from "@/lib/scheduleAiPolicy";
 import { scheduleDate,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaCustomerLines,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
 import { StickyActionBar } from "@/components/StickyActionBar";
-import { PhoneLink,PhoneHandsetIcon } from "@/components/PhoneLink";
+import { AgendaCardTitle,CustomerPhoneRow } from "./AgendaCardParts";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
 import type { Schedule,ScheduleKind,Property,PropertyWithUnit } from "@/lib/types";
 import { propertyAddressView } from "@/lib/propertyRoomNo";
@@ -391,7 +391,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const linkedCustomerPhone=showCustomer&&draft.customerId?(selectedCustomer?.phone??"").trim():"";
  const contactField=showCustomer&&draft.customerId
   ?null
-  :<label className="flex min-h-11 items-center gap-2 rounded-xl bg-slate-100 px-3"><span className="w-[4.5rem] shrink-0 text-[12px] text-slate-500">{contactLabel}</span><input type="tel" inputMode="tel" autoComplete="off" maxLength={20} aria-label={`${contactLabel} (선택)`} className="min-w-0 flex-1 bg-transparent text-[14px] font-semibold outline-none placeholder:font-normal placeholder:text-slate-400" placeholder="010-0000-0000" value={draft.contactPhone??""} onChange={e=>patch({contactPhone:cleanAgendaPhone(e.target.value)})}/></label>;
+  :<label className="flex min-h-11 items-center gap-2 rounded-xl bg-slate-100 px-3"><span className="w-[4.5rem] shrink-0 text-[12px] text-slate-500">{contactLabel}</span><input type="tel" inputMode="tel" autoComplete="off" maxLength={20} aria-label={`${contactLabel} (선택)`} className="min-w-0 flex-1 bg-transparent text-right text-[14px] font-semibold outline-none placeholder:font-normal placeholder:text-slate-400" placeholder="010-0000-0000" value={draft.contactPhone??""} onChange={e=>patch({contactPhone:cleanAgendaPhone(e.target.value)})}/></label>;
  const {wish,terms}=agendaCustomerLines(selectedCustomer??{});
  const customerTitle=agendaCustomerTitle(selectedCustomer?.name,linkedCustomerPhone);
  const openVisitSheet=(next:()=>void)=>{if(!existing&&!validTime(draft.time)){setError("시간을 먼저 선택해 주세요.");return;}setError("");next();};
@@ -429,18 +429,17 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   setDirectPicker(false);
  };
  const customerCard=showCustomer?<section className={card}>
-  <div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>고객</p>{!selectedCustomer?<p className="text-[11px] text-slate-400">직접 입력</p>:<button type="button" className="min-h-8 text-[12px] font-semibold text-slate-500 underline" onClick={()=>patch({customerId:"",guestName:""})}>직접 입력으로 바꾸기</button>}</div>
-  {selectedCustomer?<div data-agenda-customer-card className="flex min-w-0 items-center gap-1.5 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-2.5">
-   <div className="min-w-0 flex-1 space-y-0.5 break-keep text-[12px] leading-snug text-slate-600 [overflow-wrap:anywhere]">
-    <p className={`min-w-0 text-[15px] font-bold ${selectedCustomer.name?.trim()||linkedCustomerPhone?"text-slate-900":"text-slate-400"}`}>
+  <AgendaCardTitle>{!selectedCustomer?<p className="text-[11px]">직접 입력</p>:<button type="button" className="min-h-8 text-[12px] font-semibold underline" onClick={()=>patch({customerId:"",guestName:""})}>직접 입력으로 바꾸기</button>}</AgendaCardTitle>
+  {selectedCustomer?<div data-agenda-customer-card className="min-w-0 space-y-0.5 break-keep text-[12px] leading-snug text-slate-600 [overflow-wrap:anywhere]">
+   <div className="flex items-center justify-between gap-2">
+    {selectedCustomer.name?.trim()||!linkedCustomerPhone?<p className={`min-w-0 text-[15px] font-bold ${selectedCustomer.name?.trim()?"text-slate-900":"text-slate-400"}`}>
      <AgendaCustomerName name={customerTitle} linked/>
-    </p>
-    {linkedCustomerPhone&&selectedCustomer.name?.trim()?<p className="text-[13px] font-bold" data-agenda-linked-phone>{formatPhone(linkedCustomerPhone)}</p>:null}
-    {wish?<p>{wish}</p>:null}
-    {terms?<p>{terms}</p>:null}
+    </p>:<span className="text-[11px] font-bold">내 고객</span>}
+    <button type="button" aria-label="고객 변경" className="min-h-11 shrink-0 px-1 text-[13px] font-bold text-[#1D62C9]" onClick={()=>setCustomerPicker(true)}>변경</button>
    </div>
-   {linkedCustomerPhone?<PhoneLink phone={linkedCustomerPhone} className="!h-11 !w-11 shrink-0 !justify-center !rounded-lg border border-[#8CC7D4] bg-white !p-0 !text-[#0E7490]"><PhoneHandsetIcon className="h-5 w-5"/><span className="sr-only">고객 전화</span></PhoneLink>:null}
-   <button type="button" aria-label="고객 변경" className="min-h-11 shrink-0 px-1 text-[13px] font-bold text-[#1D62C9]" onClick={()=>setCustomerPicker(true)}>변경</button>
+   {linkedCustomerPhone?<CustomerPhoneRow phone={linkedCustomerPhone} linked/>:null}
+   {wish?<p>{wish}</p>:null}
+   {terms?<p>{terms}</p>:null}
   </div>:<>
    <div className="flex items-center gap-2"><input id="agenda-customer" aria-label="고객명" className={cardInput} placeholder="고객명 직접 입력" value={customerValue} onChange={e=>patch({customerId:"",guestName:e.target.value})}/><button type="button" aria-label="고객 불러오기" className={loadBtn} onClick={()=>setCustomerPicker(true)}>불러오기</button></div>
    {contactField}
@@ -458,8 +457,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      <fieldset disabled={timeLocked||(busy&&!!networkPreview)} data-time-locked={timeLocked?"true":undefined} className="m-0 min-w-0 space-y-2 border-0 p-0">
      {customerCard}
      {showAddress?<section className={card}>
-      <div className="flex items-center justify-between gap-2"><label className={cardTitle} htmlFor="agenda-location">{addressLabelText}</label>{picked?<button type="button" aria-label="매물 직접 입력으로 바꾸기" className="min-h-8 text-[12px] font-semibold text-slate-500 underline" onClick={()=>patch({location:"",propertyIds:[]})}>직접 입력으로 바꾸기</button>:null}</div>
-      {picked?<div data-agenda-property-card className="flex min-w-0 items-center gap-2 rounded-xl border border-[#3182F6]/50 bg-sky-50 p-3"><div className="min-w-0 flex-1"><AgendaPropertySummary property={picked} selectedId={properties.some(source=>source===picked)?picked.id:undefined}/></div><button type="button" aria-label="다른 매물 불러오기" className="min-h-11 shrink-0 text-[12px] font-bold text-[#1D62C9]" onClick={()=>setDirectPicker(true)}>다른 매물</button></div>
+      {picked?<AgendaCardTitle number={1}><button type="button" aria-label="매물 직접 입력으로 바꾸기" className="min-h-8 text-[12px] font-semibold underline" onClick={()=>patch({location:"",propertyIds:[]})}>직접 입력으로 바꾸기</button></AgendaCardTitle>
+      :<label className={cardTitle} htmlFor="agenda-location">{addressLabelText}</label>}
+      {picked?<div data-agenda-property-card className="flex min-w-0 items-center gap-2"><div className="min-w-0 flex-1"><AgendaPropertySummary property={picked} selectedId={properties.some(source=>source===picked)?picked.id:undefined}/></div><button type="button" aria-label="다른 매물 불러오기" className="min-h-11 shrink-0 text-[12px] font-bold text-[#1D62C9]" onClick={()=>setDirectPicker(true)}>다른 매물</button></div>
       :<div className="flex items-center gap-2"><input id="agenda-location" className={cardInput} placeholder="주소 직접 입력" value={addressValue} onChange={e=>patch({location:e.target.value,propertyIds:[]})}/><button type="button" aria-label="매물 불러오기" className={loadBtn} onClick={()=>setDirectPicker(true)}>불러오기</button></div>}
       {picked?.visitExternalId&&networkScheduleKind(draft.kind)&&SCHEDULE_NETWORK_PICKER_ENABLED?
        <input id="agenda-location" className={cardInput} aria-label="정확한 주소 (선택)" placeholder="정확한 주소 (선택)" value={draft.location} onChange={e=>patch({location:e.target.value})}/>:null}
@@ -468,13 +468,14 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      </section>:null}
      {draft.kind==="outing"?<section className={card}><p className={cardTitle}>연락처 · 선택 · 매물에서 자동</p>{contactField}</section>:null}
      {draft.kind==="visit"?<section className={card}>
-      <div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>방문 매물{visitProperties.length?` · ${visitProperties.length}곳`:""}</p>{!visitProperties.length?<p className="text-[12px] text-slate-400">최대 {MAX_SCHEDULE_PROPERTIES}곳</p>:null}</div>
-      {orderedVisits.length?<div className="-mx-2 divide-y divide-slate-100">{orderedVisits.map((p,i)=><div key={p.id} data-visit-slot={i} className="flex min-w-0 items-center gap-1 py-2">
+      {!orderedVisits.length?<div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>방문 매물</p><p className="text-[12px] text-slate-400">최대 {MAX_SCHEDULE_PROPERTIES}곳</p></div>:null}
+      {orderedVisits.map((p,i)=><div key={p.id} data-visit-slot={i} className="min-w-0 pt-3 first:pt-0">
+       <AgendaCardTitle number={i+1}><span className="text-[14px] font-bold tabular-nums">{p.arriveTime||"미정"}</span></AgendaCardTitle>
+       <div className="-mx-2 flex min-w-0 items-center gap-1">
        <button type="button" aria-label={`${i+1}번 방문 순서 끌어서 변경`} className="flex h-11 w-9 shrink-0 touch-none items-center justify-center text-slate-400" onKeyDown={e=>{if(e.key==="ArrowUp"){e.preventDefault();reorder(i,i-1);}else if(e.key==="ArrowDown"){e.preventDefault();reorder(i,i+1);}}} onPointerDown={e=>{dragIndex.current=i;e.currentTarget.setPointerCapture(e.pointerId);}} onPointerUp={e=>{const from=dragIndex.current;dragIndex.current=null;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-visit-slot]");if(from!==null&&target)reorder(from,Number(target.dataset.visitSlot));}} onPointerCancel={()=>{dragIndex.current=null;}}><ScheduleIcon kind="grip" className="h-5 w-5"/></button>
        <button type="button" aria-label={`${i+1}번 방문 매물 수정`} className="flex min-h-11 min-w-0 flex-1 items-start gap-1 text-left" onClick={()=>openVisitSheet(()=>setVisitForm({editId:p.id}))}>
-        <span className="w-[38px] shrink-0 pt-0.5 text-[14px] font-bold tabular-nums text-[#3182F6]">{p.arriveTime||"미정"}</span>
         <span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">
-         <AgendaPropertySummary property={p} visit/>
+         <AgendaPropertySummary property={p} scheduleId={existing?.id} scheduleOwner={existing?.ownerUserId||existing?.createdBy}/>
          <span className="mt-0.5 block text-[12px] leading-snug text-slate-500">
           {visitContacts(p).map(({label,phone},index)=><span key={label}>{index?" · ":null}<span className="inline-block max-w-full">{label} {formatPhone(phone)}</span></span>)}
           {visitBadge(p)==="공동중개"&&!visitContact(p)?p.partnerAgency?.name:null}
@@ -483,7 +484,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
          <span className="mt-0.5 block text-[12px] font-semibold text-[#1D62C9]">눌러 수정하기</span></span>
        </button>
        <button type="button" aria-label="방문 매물 삭제" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[16px] text-slate-500" onClick={()=>confirmVisits(visitProperties.filter(x=>x.id!==p.id))}>✕</button>
-      </div>)}</div>:null}
+       </div>
+      </div>)}
       <div className="grid grid-cols-2 gap-2"><button type="button" disabled={visitProperties.length>=MAX_SCHEDULE_PROPERTIES} className="min-h-11 rounded-xl bg-slate-100 text-[13px] font-bold text-slate-700 disabled:opacity-40" onClick={()=>openVisitSheet(()=>setVisitForm({}))}>＋ 직접 입력</button><button type="button" aria-label="방문 매물 불러오기" disabled={visitProperties.length>=MAX_SCHEDULE_PROPERTIES} className={loadBtn} onClick={()=>openVisitSheet(()=>setDirectPicker(true))}>불러오기</button></div>
      </section>:null}
      {agendaHasJointBrokerage(draft.kind)?<section className={card}>

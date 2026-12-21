@@ -24,7 +24,7 @@ async function form(page:Page){
  await btn(page,"직접 입력").click();
  await btn(page,"1. 고객 방문일정").click();
  await fillAgendaDateTime(page,futureYmd(15),"14:00");
- await btn(page,"방문 장소 · 메모 추가").click();
+ await btn(page,"메모 추가").click();
 }
 const frames=(page:Page)=>page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
 
@@ -82,7 +82,7 @@ test("키보드가 열린 방문 등록·수정 / 고객·메모·직접 입력 
    const main=page.locator("main form").first();
    await page.goto("/schedules/"+id);
    await btn(page,"수정").click();
-   await expect(page.getByLabel("방문 장소 · 메모")).toBeVisible();
+   await expect(page.getByLabel("메모")).toBeVisible();
    await checkFields(page,main,"수정 완료","edit",3);
    await form(page);
    await checkFields(page,main,"일정 저장","memo",3);
@@ -129,7 +129,7 @@ test("날짜와 목록 위치 복귀 / 상단 뒤로·브라우저·수정·완�
      await expect(btn(page,"수정")).toBeVisible();
      if(action==="edit"){
        await btn(page,"수정").click();
-       await page.getByLabel("방문 장소 · 메모").fill("수정 메모");
+       await page.getByLabel("메모").fill("수정 메모");
        await btn(page,"수정 완료").click();
        await expect(btn(page,"수정")).toBeVisible();
      }
@@ -178,7 +178,7 @@ test("화면 높이가 그대로인 모바일 브라우저의 키보드 모사",
      },height);
      await frames(page);
    }
-   const memo=page.getByLabel("방문 장소 · 메모");
+   const memo=page.getByLabel("메모");
    await memo.click();
    await resize(490);
    async function above(field:Locator,name:string){

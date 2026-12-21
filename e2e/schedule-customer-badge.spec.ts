@@ -55,13 +55,18 @@ test("일정 상세와 수정에서 연결 고객만 내 고객으로 표시하�
             const chip = el.getBoundingClientRect();
             return {
               overflow: row.scrollWidth - row.clientWidth,
-              gap: phone.left - rect.right,
+              gap: phone.top - rect.bottom,
+              sameLine: (() => {
+                const value = document.querySelector("[data-agenda-linked-phone]")!.getBoundingClientRect();
+                return Math.abs(value.top + value.height / 2 - phone.top - phone.height / 2) <= 1 && value.right <= phone.left;
+              })(),
               inside: rect.left >= 0 && chip.right <= rect.right + 1 && phone.right <= innerWidth,
               lines: el.getClientRects().length,
             };
           });
           expect(layout.overflow).toBeLessThanOrEqual(1);
           expect(layout.gap).toBeGreaterThanOrEqual(0);
+          expect(layout.sameLine).toBe(true);
           expect(layout.inside).toBe(true);
           expect(layout.lines).toBe(1);
         }

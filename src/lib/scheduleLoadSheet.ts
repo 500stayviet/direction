@@ -4,7 +4,7 @@ import type { MatchAmountFilter } from "@/lib/matchAmountFilter";
 import { groupedMatchesForCustomer, groupedMatchesForProperty } from "@/lib/matchDisplay";
 import { isForeignTeamItem } from "@/lib/teamActionGuard";
 import { agendaCustomerTitle } from "@/lib/scheduleAgenda";
-import { visitPriceLabel } from "@/lib/visitScheduleProperties";
+import { schedulePropertyPrice, visitCardFacts, visitArea } from "@/lib/visitScheduleProperties";
 import type { Customer, ListedProperty } from "@/lib/types";
 
 /** 불러오기 시트 탭. 매물은 match/mine/team, 고객은 match/mine/recent를 쓴다. */
@@ -45,14 +45,14 @@ const positiveNotes =(rows: ListConditionRows) =>
 
 export function propertyLoadRow(p: ListedProperty, userId: string | null | undefined): LoadRow {
   const address = (p.address ?? "").trim();
-  const area = p.roomType === "토지" ? p.landArea : p.usableArea ?? p.buildingArea ?? p.landArea;
+  const area = visitArea(p);
   const move = getPropertyMoveInLabel(p);
   return {
     id: p.id,
     badge: p.dealType || "매물",
     title: address || "주소 미입력",
-    sub: [p.buildingName, p.roomNo, p.roomType, area != null && area > 0 ? `${area}평` : ""].map(v => (v ?? "").toString().trim()).filter(Boolean).join(" · "),
-    price: visitPriceLabel(p),
+    sub: [p.buildingName, p.roomNo, ...visitCardFacts(p), area].map(v => (v ?? "").toString().trim()).filter(Boolean).join(" · "),
+    price: schedulePropertyPrice(p),
     note: [moveInNote(move), ...positiveNotes(propertyListConditions(p))].filter(Boolean).join(" · "),
     team: isTeam(p, userId),
   };
