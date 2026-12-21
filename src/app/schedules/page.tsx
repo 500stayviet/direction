@@ -442,8 +442,8 @@ export default function SchedulesPage() {
               <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{markShareRowSeen("navi",s,myId);goTo(href);}} onSwipeLeft={()=>{if(done){markShareRowSeen("navi",s,myId);goTo(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                 <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
                   <div className="flex min-w-0 flex-col gap-1 break-keep [overflow-wrap:anywhere] max-[340px]:gap-0.5">
+                    <time className="block text-[16px] font-extrabold leading-5 tracking-[-0.03em] text-[#175AAA] tabular-nums">{s.visitTime||"미정"}</time>
                     <div className="flex items-start gap-[5px]">
-                      <time className="min-w-11 shrink-0 text-[16px] font-extrabold leading-5 tracking-[-0.03em] text-[#175AAA] tabular-nums">{s.visitTime||"미정"}</time>
                       <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{kind==="other"?SCHEDULE_LABEL[kind]:SCHEDULE_SHORT_LABEL[kind]}</span>
                       <p className={`min-w-0 flex-1 text-[13px] font-bold leading-[20px] ${kind==="other"?"truncate":"break-words [overflow-wrap:anywhere]"} ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""])}</p>
                     </div>
@@ -453,7 +453,7 @@ export default function SchedulesPage() {
                     {summary.detail||summary.propertyCount?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
                     </div>:null}
                     {summary.condition?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
-                    {summary.amount?<p className="text-[11.5px] font-semibold leading-[16px] text-[#243B56]" data-agenda-amount>{summary.amount}</p>:null}
+                    {summary.amount?<p className="text-right text-[11.5px] font-semibold leading-[16px] text-[#243B56]" data-agenda-amount>{summary.amount}</p>:null}
                     {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
                     {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
                     {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}

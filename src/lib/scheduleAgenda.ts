@@ -274,9 +274,10 @@ export function agendaCustomerLines(c:CardValues){
 export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):string {
   if(!c)return "";
   const dealType=c.dealType?.trim()??"";
-  const amount=dealType?listCardBudgetText({...c,dealType}):"";
-  if(amount.startsWith(dealType))return amount;
-  return [dealType,amount].filter(Boolean).join(" ");
+  if(!dealType)return "";
+  // 계약·잔금·입주와 같은 표기: "월세 · 보증금 5,000만 / 월세 85만"
+  const {terms}=agendaCustomerLines({...c,dealType:c.dealType});
+  return agendaDealLine({dealType,terms});
 }
 /** 일정 목록 요약. 방문은 고객 희망 조건과 첫 매물 주소·외 N건, 계약·잔금·입주는 연결 매물 조건 우선(없으면 고객 희망). */
 /** 계약서·잔금·입주에 거래 종류·금액 줄이 있다. */

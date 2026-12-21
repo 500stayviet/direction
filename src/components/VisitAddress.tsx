@@ -86,7 +86,7 @@ export function AgendaPropertySummary({ visit = false, dealType = "", amount = "
       <PropertyBadges source={source} joint={visitBadge(p)==="공동중개"}/>
       <span data-agenda-base className={`block font-bold leading-tight text-[#111827] ${visit ? "text-[16px]" : "text-[17px]"}`}>{base}</span>
       {parts.detail ? <span data-agenda-building className="block text-[13px] font-semibold leading-tight text-[#243B56]">{parts.detail}</span> : null}
-      {amount ? <span data-agenda-amount className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#243B56]">{amount}</span> : null}
+      {amount ? <span data-agenda-amount className="mt-0.5 block text-right text-[13px] font-semibold leading-snug text-[#243B56]">{amount}</span> : null}
       {hideConditions ? null : <AgendaConditions item={p} author={author}/>}
       {area && !visit ? <span className="mt-0.5 block text-[12px] text-slate-600">평형 {area}</span> : null}
       {p.roomType === "토지" && (p.landCategory || p.landUse) ? <span className="block text-[12px] text-slate-600">

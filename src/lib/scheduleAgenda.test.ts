@@ -43,7 +43,7 @@ test("방문 목록 요약: 고객 희망 조건, 첫 주소와 외 N건만, 공
  const r=agendaListSummary(s("a","2026-12-13","09:00",{properties:[
   prop({address:"서울 강남구 1",dealType:"매매",deposit:99999,hasPartnerAgency:true,partnerAgency:{name:"첫부동산",phone:"",dong:""}}),
   prop({address:"서울 강남구 2",buildingName:"둘째빌딩"})]}),wish);
- assert.deepEqual(r,{condition:"월세 2,000만 / 85만",propertyCount:"외 매물 1곳",address:"서울 강남구 1",joint:"",detail:""});
+ assert.deepEqual(r,{condition:"월세 · 보증금 2,000만 / 월세 85만",propertyCount:"외 매물 1곳",address:"서울 강남구 1",joint:"",detail:""});
  assert.ok(!JSON.stringify(r).includes("둘째")&&!JSON.stringify(r).includes("첫부동산"));
 });
 test("방문 목록 요약: 0·1·4·6개, 긴 주소, 주소 미정",()=>{
@@ -64,11 +64,11 @@ test("방문 목록 요약: 매물 미등록·고객 조건 없음·직접 입�
  assert.deepEqual(agendaListSummary(s("b",undefined,undefined,{scheduleKind:undefined,properties:[prop({address:"X"})]}),null),{condition:"",propertyCount:"",address:"X",joint:"",detail:""});
  assert.equal(agendaListSummary(s("c"),{dealType:"전세"}).condition,"전세");
  assert.equal(agendaListSummary(s("d"),{}).condition,"");
- assert.equal(agendaListSummary(s("e"),{dealType:"월세",deposit:2000,monthlyRent:85}).condition,"월세 2,000만 / 85만");
+ assert.equal(agendaListSummary(s("e"),{dealType:"월세",deposit:2000,monthlyRent:85}).condition,"월세 · 보증금 2,000만 / 월세 85만");
 });
 test("고객 조건: 월세 단독은 중복 없이, 보증금 단독과 범위도 항목 구분",()=>{
- assert.equal(agendaCustomerCondition({dealType:"월세",monthlyRent:70}),"월세 70만");
- assert.equal(agendaCustomerCondition({dealType:"월세",deposit:2000}),"월세 보증금 2,000만");
+ assert.equal(agendaCustomerCondition({dealType:"월세",monthlyRent:70}),"월세 · 월세 70만");
+ assert.equal(agendaCustomerCondition({dealType:"월세",deposit:2000}),"월세 · 보증금 2,000만");
  const range=agendaCustomerCondition({dealType:"월세",deposit:1000,depositTo:2000,monthlyRent:60,monthlyRentTo:80});
  assert.ok(range.startsWith("월세 ")&&!range.startsWith("월세 월세"),range);
 });
@@ -77,7 +77,7 @@ test("계약·잔금·입주 목록 요약: 연결 매물 조건 우선, 없으�
  const linked=agendaListSummary(s("a",undefined,undefined,{...base,properties:[prop({address:"서울 2",dealType:"전세",deposit:30000})]}),wish);
  assert.equal(linked.condition,"");assert.ok(linked.amount?.startsWith("전세 · ")&&linked.amount.includes("3억"),linked.amount);
  assert.equal(linked.address,"서울 1");assert.equal(linked.joint,"공동중개 · 상대");assert.equal(linked.propertyCount,"");
- assert.equal(agendaListSummary(s("b",undefined,undefined,{...base,scheduleKind:"balance"}),wish).condition,"월세 2,000만 / 85만");
+ assert.equal(agendaListSummary(s("b",undefined,undefined,{...base,scheduleKind:"balance"}),wish).condition,"월세 · 보증금 2,000만 / 월세 85만");
  assert.equal(agendaListSummary(s("c",undefined,undefined,{...base,scheduleKind:"moveIn"})).condition,"");
 });
 test("임장·기타 목록 요약은 조건 없이 주소만",()=>{
