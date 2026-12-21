@@ -413,7 +413,6 @@ export default function SchedulesPage() {
       const holiday=holidays[day.date];
       const date=agendaDateBlock(day.date,today,holiday);
       const tone=upcomingMode?agendaDateTone(day.date,today,holiday):{bg:"#E1E4EA",ink:"#4B5563"};
-      const divider=upcomingMode?"border-[#EDF1F6]":"border-[#E2E7EE]";
       // 오늘 이후 예정 구역의 날짜에만 추가 버튼을 둔다. 로딩·실패·이전 기록·날짜 미정에는 표시하지 않는다.
       const canAdd=upcomingMode&&validDate(day.date)&&day.date>=today&&!loading&&!failed;
       const addLabel=`${Number(day.date.slice(8,10))}일 일정 추가`;
@@ -437,24 +436,25 @@ export default function SchedulesPage() {
             const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`;
             const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
             const jointLine=summary.joint;
-            return <div key={s.id} id={`list-navi-${s.id}`} className={index?`border-t ${divider}`:undefined}>
+            return <div key={s.id} id={`list-navi-${s.id}`} >
+              {index?<div aria-hidden data-agenda-gap className="-mx-[8px] h-2 bg-[#EAF0F8]"/>:null}
               <PrefetchHref href={href}/>
               <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{markShareRowSeen("navi",s,myId);goTo(href);}} onSwipeLeft={()=>{if(done){markShareRowSeen("navi",s,myId);goTo(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                 <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
                   <div className="flex min-w-0 flex-col gap-1 break-keep [overflow-wrap:anywhere] max-[340px]:gap-0.5">
-                    <time className="block text-[16px] font-extrabold leading-5 tracking-[-0.03em] text-[#175AAA] tabular-nums">{s.visitTime||"미정"}</time>
+                    <time className="block text-[18px] font-extrabold leading-6 tracking-[-0.03em] text-[#175AAA] tabular-nums">{s.visitTime||"미정"}</time>
                     <div className="flex items-start gap-[5px]">
-                      <span className="inline-flex h-[20px] min-w-[32px] shrink-0 items-center justify-center rounded-[5px] px-[5px] text-[11px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{kind==="other"?SCHEDULE_LABEL[kind]:SCHEDULE_SHORT_LABEL[kind]}</span>
-                      <p className={`min-w-0 flex-1 text-[13px] font-bold leading-[20px] ${kind==="other"?"truncate":"break-words [overflow-wrap:anywhere]"} ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""])}</p>
+                      <span className="inline-flex h-[22px] min-w-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-[6px] px-[6px] text-[12px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{kind==="other"?SCHEDULE_LABEL[kind]:SCHEDULE_SHORT_LABEL[kind]}</span>
+                      <p className={`min-w-0 flex-1 text-[15px] font-bold leading-[22px] ${kind==="other"?"truncate":"break-words [overflow-wrap:anywhere]"} ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""])}</p>
                     </div>
-                    {kind==="other"&&notes?<p className="truncate text-[11.5px] leading-[16px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
-                    {summary.address||summary.detail||summary.propertyCount?<div className="break-keep [overflow-wrap:anywhere]">
-                    {summary.address?<p className={`${kind==="other"?"truncate":"break-keep"} text-[12.5px] font-bold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]`} data-agenda-address title={summary.address}>{summary.address}</p>:null}
-                    {summary.detail||summary.propertyCount?<p className="break-keep text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
+                    {kind==="other"&&notes?<p className="-mt-[3px] truncate text-[14px] font-medium leading-[20px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
+                    {summary.address||summary.detail||summary.propertyCount?<div className={`break-keep [overflow-wrap:anywhere] ${kind==="other"&&notes?"mt-1":""}`}>
+                    {summary.address?<p className={`${kind==="other"?"truncate":"break-keep"} text-[14px] font-bold leading-[19px] text-[#243B56] [overflow-wrap:anywhere]`} data-agenda-address title={summary.address}>{summary.address}</p>:null}
+                    {summary.detail||summary.propertyCount?<p className="break-keep text-[13px] font-semibold leading-[18px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
                     </div>:null}
-                    {summary.condition?<p className="break-keep text-right text-[11.5px] font-semibold leading-[16px] text-[#243B56] [overflow-wrap:anywhere]">{summary.condition}</p>:null}
-                    {summary.amount?<p className="text-right text-[11.5px] font-semibold leading-[16px] text-[#243B56]" data-agenda-amount>{summary.amount}</p>:null}
-                    {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[11.5px] font-semibold leading-[16px] text-[#077361]">{jointLine}</p>:null}
+                    {summary.condition?<p className="break-keep text-right text-[14px] font-extrabold leading-[19px] text-[#175AAA] [overflow-wrap:anywhere]" data-agenda-amount>{summary.condition}</p>:null}
+                    {summary.amount?<p className="text-right text-[14px] font-extrabold leading-[19px] text-[#175AAA]" data-agenda-amount>{summary.amount}</p>:null}
+                    {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[12.5px] font-semibold leading-[17px] text-[#077361]">{jointLine}</p>:null}
                     {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
                     {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}
                   </div>
