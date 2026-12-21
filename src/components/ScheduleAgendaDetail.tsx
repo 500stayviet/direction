@@ -15,6 +15,7 @@ import {useRouter} from "next/navigation";
 import { visitNotes } from "@/lib/visitPlace";
 import { MemoText, VisitMemoSummary } from "./VisitMemo";
 import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
+import {useExternalLaunchGuard} from "@/hooks/useExternalLaunchGuard";
 import {Fold,AgendaConditions,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow} from "./AgendaCardParts";
 import {PageHeader} from "@/components/ui/PageHeader";
 import {Button} from "@/components/ui/Button";
@@ -98,7 +99,9 @@ export function ScheduleAgendaDetail({schedule,restore=false}:{schedule:Schedule
 
 function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const router=useRouter(),{items:customers}=useCustomersList();
- const {launch,pendingAddress,modalOpen,closeModal}=useNaviLaunch();
+ const {launch:launchNavi,pendingAddress,modalOpen,closeModal}=useNaviLaunch();
+ const armGuard=useExternalLaunchGuard();
+ const launch=(address:string)=>{armGuard();launchNavi(address);};
  // Keep the original version only for an active edit, so a remote change cannot replace user input.
  const [editing,setEditing]=useState<{item:Schedule;restore:boolean}|null>(
    restore?{item,restore:true}:null
@@ -135,16 +138,15 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  return <main className="space-y-2">
   <PageHeader title="일정 상세" titlePlacement="below" backHref="/schedules" right={<button onClick={()=>setEditing({item,restore:!isVisit&&!!item.visitCompleted})} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
   <section className="space-y-2" data-schedule-summary>
-   <div className="relative mt-3 space-y-2 rounded-xl border border-slate-200 bg-white p-3 pt-4" data-schedule-header>
+   <div className="relative mt-4 space-y-2 rounded-xl border border-slate-200 bg-white p-3 pt-6" data-schedule-header>
     <span data-schedule-kind-badge className="absolute -top-3 left-3 whitespace-nowrap rounded-full border border-white px-2.5 py-1 text-[12px] font-bold shadow-sm" style={{backgroundColor:chip.bg,color:chip.fg}}>{SCHEDULE_LABEL[kind]}</span>
     <time className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[19px] font-extrabold leading-tight tracking-tight text-[#175AAA]">
      <span className="whitespace-nowrap">{dateText||"날짜 미정"}</span>
      <span className="whitespace-nowrap tabular-nums">{timeText||"시간 미정"}</span>
     </time>
-    {kind==="other"||item.visitCompleted||(isVisit&&!props.length)||(item.workspaceId&&!blockScheduleShare(item))?<div className="flex flex-wrap items-center gap-1.5">
+    {kind==="other"||item.visitCompleted||(item.workspaceId&&!blockScheduleShare(item))?<div className="flex flex-wrap items-center gap-1.5">
      {kind==="other"?<h2 className={`${TEXT} text-[16px] font-bold`}>{agendaSubject(item,customer)}</h2>:null}
      {item.visitCompleted?<p className="text-[13px] font-semibold text-slate-500">완료된 일정</p>:null}
-     {isVisit&&!props.length?<p className="text-[13px] text-slate-500">매물 미등록</p>:null}
      {item.workspaceId&&!blockScheduleShare(item)?<TeamShareChip shared={!!item.workspaceShared} locked={foreign} done={!!item.visitCompleted} disabled={busy} tone="quiet" onToggle={()=>void run(async()=>{await setScheduleWorkspaceShared(item.id,!item.workspaceShared);})}/>:null}
     </div>:null}
    </div>
@@ -215,6 +217,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
    </li>;
   })}</ol>:null}
   {!customerKind?memoCard:null}
+  {isVisit&&!props.length?<Card label="매물"><p data-visit-empty className="text-[14px] text-slate-500">매물 미등록</p></Card>:null}
   {canRegister?<Button fullWidth variant="secondary" onClick={()=>setRegisterIds(props.filter(isDirectVisitProperty).map(p=>p.id))}>내 매물로 등록하기</Button>:null}
   {callingProperty?<VisitPhoneModal scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} property={callingProperty} onClose={()=>setCalling(null)}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
