@@ -64,12 +64,20 @@ export function scheduleSourceLabel(owner:string|undefined, viewer:string|null|u
  return direct?"직접 입력":"저장 사본";
 }
 
+export type ScheduleBadgeLabel="내 매물"|"팀원 매물"|"공동매물"|"미등록"|"저장 사본";
+/** 화면에는 배지를 하나만 보인다. 내 매물·팀원 매물은 공동중개여도 그대로 두고, 공동중개 정보는 매물 정보에서 보인다. */
+export function scheduleBadgeLabel(source:ReturnType<typeof scheduleSourceLabel>,joint:boolean):ScheduleBadgeLabel {
+ if(source==="직접 입력")return "미등록";
+ if(source==="저장 사본")return joint?"공동매물":"저장 사본";
+ return source;
+}
+
 export function visitContacts(p:Property) {
  const rows=visitBadge(p)==="공동중개"
   ? [{label:p.partnerAgency?.name?.trim()||"공동중개",phone:p.partnerAgency?.phone?.trim()||""}]
   : [
      {label:"임차인",phone:(p.visitContactPhone??p.tenantPhone??"").trim()},
-     {label:"임대인",phone:(p.visitLandlordPhone??p.landlordPhone??"").trim()},
+     {label:p.dealType==="매매"?"매도인":"임대인",phone:(p.visitLandlordPhone??p.landlordPhone??"").trim()},
     ];
  return rows.filter(row=>/\d/.test(row.phone));
 }

@@ -61,8 +61,8 @@ test("방문 매물 연락처와 모바일 배치",async({page},testInfo)=>{
   const first=button("1번 방문 매물 수정");
   await expect(first).toContainText("임차인 010-2222-3333 · 임대인 010-5555-6666");
   // 직접 입력한 일반 매물에는 원본 연결이 없다.
-  await expect(first.locator("[data-loaded-badge]")).toHaveText("직접 입력");
-  await expect(button("2번 방문 매물 수정").locator("[data-loaded-badge]")).toHaveText(["직접 입력","공동중개"]);
+  await expect(first.locator("[data-loaded-badge]")).toHaveText("미등록");
+  await expect(button("2번 방문 매물 수정").locator("[data-loaded-badge]")).toHaveText(["미등록"]);
   await capture(page,testInfo,"A-cards",first);
   await button("일정 저장").click();
   await expect(page).toHaveURL(/\/schedules$/);
@@ -71,20 +71,19 @@ test("방문 매물 연락처와 모바일 배치",async({page},testInfo)=>{
   await expect(cards).toHaveCount(2);
   await expect(cards.locator("h3")).toHaveText(["매물 1","매물 2"]);
   await expect(page.getByRole("link",{name:"현장 네비 시작"})).toHaveCount(0);
-  await expect(cards.first().locator("[data-loaded-badge]")).toHaveText("직접 입력");
-  await expect(cards.last().locator("[data-loaded-badge]")).toHaveText(["직접 입력","공동중개"]);
+  await expect(cards.first().locator("[data-loaded-badge]")).toHaveText("미등록");
+  await expect(cards.last().locator("[data-loaded-badge]")).toHaveText(["미등록"]);
   await expect(cards.first()).not.toContainText("010");
   await expect(cards.last()).toContainText("301호");
   await page.setViewportSize({width:320,height:720});
   const badges=cards.last().locator("[data-loaded-badge]");
-  const [one,two]=await badges.evaluateAll(items=>items.map(el=>{
-   const {left,right,top,bottom,height}=el.getBoundingClientRect();
-   return {left,right,top,bottom,height,overflow:el.scrollWidth-el.clientWidth};
+  const [one]=await badges.evaluateAll(items=>items.map(el=>{
+   const {right}=el.getBoundingClientRect();
+   return {right,overflow:el.scrollWidth-el.clientWidth};
   }));
-  expect(one.height).toBe(two.height);
-  expect(one.overflow+two.overflow).toBe(0);
-  expect(one.right<=two.left||one.bottom<=two.top).toBe(true);
-  expect(Math.max(one.right,two.right)).toBeLessThanOrEqual(320);
+  await expect(badges).toHaveCount(1);
+  expect(one.overflow).toBe(0);
+  expect(one.right).toBeLessThanOrEqual(320);
   await capture(page,testInfo,"B-detail",cards.first());
   for(const i of [1,2]){
    const call=button(i+"번째 매물 전화");
@@ -206,13 +205,13 @@ test("계약서·잔금의 공동중개 자동 입력 및 고객 카드 예외",
    await button("매물 불러오기").click();
    await page.getByRole("tab",{name:/내 매물/}).click();
    const choice=page.getByRole("radio",{name:new RegExp(property.jibun)});
-   await expect(choice.locator("[data-loaded-badge]")).toHaveText(["내 매물","공동중개"]);
+   await expect(choice.locator("[data-loaded-badge]")).toHaveText(["내 매물"]);
    await choice.click();
    await button("이 매물로 선택").click();
    await expect(page.getByLabel("공동중개 (선택)")).toBeChecked();
    await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("한결부동산");
    await expect(page.getByLabel("공동중개 연락처 (선택)")).toHaveValue("02-123-4567");
-   await expect(page.locator("[data-agenda-property-card] [data-loaded-badge]")).toHaveText(["내 매물","공동중개"]);
+   await expect(page.locator("[data-agenda-property-card] [data-loaded-badge]")).toHaveText(["내 매물"]);
    if(kind.startsWith("2"))await capture(page,testInfo,"B-contract",page.locator("[data-agenda-property-card]"));
    await page.getByLabel("공동중개 연락처 (선택)").fill("02-333-5555");
    await expect(page.getByLabel("공동중개 연락처 (선택)")).toHaveValue("02-333-5555");

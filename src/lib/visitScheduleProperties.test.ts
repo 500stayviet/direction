@@ -4,7 +4,7 @@ import {propertyListConditions} from "./listCardPresentation";
 import type {DealType,ListedProperty,RoomType} from "./types";
 import {visitDirectFields,visitDirectPrepare,visitDealChangePatch,visitMapAddress} from "./visitScheduleProperties";
 import {formatMoney} from "./format";
-import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel,scheduleSourceLabel,visitArea,visitCardFacts,visitPropertyInfo} from "./visitScheduleProperties";
+import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,moveVisitSlot,newVisitSlot,visitAddressLabel,visitCanNavigate,visitContact,visitOwnerLabel,visitPriceLabel,scheduleSourceLabel,scheduleBadgeLabel,visitContacts,visitArea,visitCardFacts,visitPropertyInfo} from "./visitScheduleProperties";
 import {savedVisitRoute} from "./distance";
 import {MAX_SCHEDULE_PROPERTIES} from "./constants";
 import type {PublicNetworkProperty} from "./publicNetworkMatch";
@@ -181,4 +181,20 @@ test("직접 입력 저장 정리: 숨긴 칸 값 제거, 투룸 방 2 고정, �
 test("매물 정보: 상가·토지는 옵션·대출 등 해당 없는 칸을 숨김",()=>{
  assert.deepEqual(visitPropertyInfo(home({roomType:"토지",dealType:"매매",options:["에어컨"]}),wishOf({roomType:"토지"})).options,[]);
  assert.deepEqual(visitPropertyInfo(home({roomType:"상가",options:["에어컨"],loanAvailable:undefined}),wishOf({roomType:"상가"})).options,[]);
+});
+
+test("일정 매물 배지는 하나만: 내 매물·팀원 매물은 공동중개여도 유지, 직접 입력은 미등록, 사본은 공동매물",()=>{
+ assert.equal(scheduleBadgeLabel("내 매물",true),"내 매물");
+ assert.equal(scheduleBadgeLabel("팀원 매물",true),"팀원 매물");
+ assert.equal(scheduleBadgeLabel("직접 입력",true),"미등록");
+ assert.equal(scheduleBadgeLabel("직접 입력",false),"미등록");
+ assert.equal(scheduleBadgeLabel("저장 사본",true),"공동매물");
+ assert.equal(scheduleBadgeLabel("저장 사본",false),"저장 사본");
+});
+
+test("일정 전화 이름표: 매매는 매도인, 그 외는 임대인, 공동중개는 상대 부동산",()=>{
+ const base={...newVisitSlot(),hasPartnerAgency:false,visitContactPhone:"",visitLandlordPhone:"01033334444"};
+ assert.deepEqual(visitContacts({...base,dealType:"매매"}),[{label:"매도인",phone:"01033334444"}]);
+ assert.deepEqual(visitContacts({...base,dealType:"월세"}),[{label:"임대인",phone:"01033334444"}]);
+ assert.deepEqual(visitContacts({...base,hasPartnerAgency:true,partnerAgency:{name:"한결부동산",phone:"02-123-4567",dong:""}}),[{label:"한결부동산",phone:"02-123-4567"}]);
 });

@@ -1,20 +1,29 @@
 import { AgendaConditions } from "./AgendaCardParts";
+import { agendaAddressParts } from "@/lib/scheduleAgenda";
 import { useEffect, useState } from "react";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { usePropertiesList } from "@/hooks/useEntityList";
 import type { ListedProperty, Property } from "@/lib/types";
 import { isDirectVisitProperty, visitListingId } from "@/lib/visitPropertyRegistration";
-import { visitAddressLabel, visitBadge, visitArea, scheduleSourceLabel } from "@/lib/visitScheduleProperties";
+import { visitAddressLabel, visitBadge, visitArea, scheduleSourceLabel, scheduleBadgeLabel, type ScheduleBadgeLabel } from "@/lib/visitScheduleProperties";
 
 type AddressProps = { property: Property; selectedId?: string; scheduleId?: string; scheduleOwner?: string };
 
 type Source = ReturnType<typeof scheduleSourceLabel>;
 
+const BADGE_TONE: Record<ScheduleBadgeLabel, string> = {
+  "내 매물": "bg-blue-50 text-blue-700",
+  "팀원 매물": "bg-violet-50 text-violet-700",
+  "공동매물": "bg-emerald-50 text-[#077361]",
+  "미등록": "bg-amber-50 text-amber-800",
+  "저장 사본": "bg-slate-100 text-slate-600",
+};
+
 export function PropertyBadges({ source, joint }: { source: Source; joint: boolean }) {
+  const label = scheduleBadgeLabel(source, joint);
   const size = "inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-bold leading-tight";
   return <span className="mb-0.5 flex min-w-0 flex-wrap gap-1">
-    <span data-loaded-badge={source} className={`${size} bg-slate-100 text-slate-600`}>{source}</span>
-    {joint && <span data-loaded-badge="공동중개" className={`${size} bg-emerald-50 text-[#077361]`}>공동중개</span>}
+    <span data-loaded-badge={label} className={`${size} ${BADGE_TONE[label]}`}>{label}</span>
   </span>;
 }
 
@@ -66,17 +75,20 @@ export function VisitAddress(props: AddressProps) {
 }
 
 // 주소와 금액은 원본이 나중에 바뀌더라도 일정에 저장한 값을 사용한다.
-export function AgendaPropertySummary({ visit = false, ...props }: AddressProps & { visit?: boolean }) {
+export function AgendaPropertySummary({ visit = false, dealType = "", amount = "", hideConditions = false, ...props }: AddressProps & { visit?: boolean; dealType?: string; amount?: string; hideConditions?: boolean }) {
   const p = props.property;
   const {source,author} = usePropertySource(props);
   const area = visitArea(p);
+  const parts = agendaAddressParts(p);
+  const base = parts.base || p.visitPublicRegion?.trim() || "주소 미입력";
   return (
     <span data-agenda-property-summary className="block min-w-0 break-keep [overflow-wrap:anywhere]">
-      <span className={`block font-bold leading-snug ${visit ? "text-[14px]" : "text-[15px]"}`}>
-        <PropertyBadges source={source} joint={visitBadge(p)==="공동중개"}/>
-        {visitAddressLabel(p)}
-      </span>
-      <AgendaConditions item={p} author={author}/>
+      <PropertyBadges source={source} joint={visitBadge(p)==="공동중개"}/>
+      {dealType ? <span data-agenda-deal className="block text-[13px] font-semibold leading-snug text-[#243B56]">{dealType}</span> : null}
+      <span data-agenda-base className={`block font-bold leading-snug text-[#111827] ${visit ? "text-[16px]" : "text-[17px]"}`}>{base}</span>
+      {parts.detail ? <span data-agenda-building className="block text-[13px] font-semibold leading-snug text-[#243B56]">{parts.detail}</span> : null}
+      {amount ? <span data-agenda-amount className="block text-[13px] font-semibold leading-snug text-[#243B56]">{amount}</span> : null}
+      {hideConditions ? null : <AgendaConditions item={p} author={author}/>}
       {area && !visit ? <span className="mt-0.5 block text-[12px] text-slate-600">평형 {area}</span> : null}
       {p.roomType === "토지" && (p.landCategory || p.landUse) ? <span className="block text-[12px] text-slate-600">
         {[p.landCategory && "지목 " + p.landCategory, p.landUse && "용도 " + p.landUse].filter(Boolean).join(" · ")}

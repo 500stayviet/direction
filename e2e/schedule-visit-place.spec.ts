@@ -110,7 +110,7 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   const before=await read();
   await prepareAppPage(page);await page.goto("/schedules/"+id);
   const memo=page.locator("textarea").last();
-  const summary=page.getByRole("region",{name:"메모",exact:true});
+  const summary=page.getByRole("region",{name:"일정 메모",exact:true});
   const fold=summary.getByRole("button",{name:"펼치기",exact:true});
   await expect(fold).toHaveAttribute("aria-expanded","false");
   await formViews(page,"old-detail",summary);
@@ -142,7 +142,7 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   await btn(page,"수정").click();
   await expect(memo).toHaveValue(saved.notes);
   await newForm(page);
-  const addMemo=btn(page,"메모 추가");
+  const addMemo=btn(page,"일정 메모 추가");
   await formViews(page,"new",addMemo);
   const sizes=[];
   for(const width of widths){
@@ -168,7 +168,7 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   if(dir)writeFileSync(dir+"/memo-widths.json",JSON.stringify(sizes,null,2));
   await page.getByLabel("고객명",{exact:true}).fill("상담 고객");
   await addMemo.click();
-  await expect(page.getByLabel("메모")).toHaveAttribute("placeholder","방문 장소나 메모를 입력하세요");
+  await expect(page.getByLabel("일정 메모")).toHaveAttribute("placeholder","방문 장소나 메모를 입력하세요");
   await expect(page.getByText("장소 (선택)",{exact:true})).toHaveCount(0);
   await memo.fill("중개사무소 상담실");
   await formViews(page,"consult",memo);
@@ -182,12 +182,13 @@ test("방문 장소, 기존 자료 보존, 매물 없는 상담과 기타 장소
   expect(await byKind("visit")).toMatchObject({properties:[],guestName:"상담 고객",notes:"중개사무소 상담실"});
   expect((await byKind("visit")).location).toBeFalsy();
   await newForm(page,true);
-  await page.getByLabel("장소 (선택)").fill("회의실");
-  await formViews(page,"other",page.getByLabel("장소 (선택)"));
+  await expect(page.getByText("장소 (선택)",{exact:true})).toHaveCount(0);
+  await page.getByLabel("일정 내용",{exact:true}).fill("회의실에서 서류 전달");
+  await formViews(page,"other",page.getByLabel("일정 내용",{exact:true}));
   await page.getByLabel("일정명",{exact:true}).fill("회의");
   await btn(page,"일정 저장").click();
   await expect(page).toHaveURL(/\/schedules$/);
-  expect((await byKind("other")).location).toBe("회의실");
+  expect((await byKind("other")).notes).toBe("회의실에서 서류 전달");
  }finally{await purgeE2eUser(uid)}
 });
 
@@ -214,12 +215,12 @@ test("접두어가 저장된 방문과 종류 없는 옛 방문은 한 영역에
    };
    const before=await read();
    await page.goto("/schedules/"+id);
-   const region=page.getByRole("region",{name:"메모",exact:true});
+   const region=page.getByRole("region",{name:"일정 메모",exact:true});
    await expect(region).toHaveCount(1);
    await expect(region.locator("p").last()).toHaveJSProperty("textContent",text);
    await expect(page.getByText("장소",{exact:true})).toHaveCount(0);
    await btn(page,"수정").click();
-   const editor=page.getByRole("textbox",{name:"메모",exact:true});
+   const editor=page.getByRole("textbox",{name:"일정 메모",exact:true});
    await expect(editor).toHaveValue(text);
    expect(await read()).toEqual(before);
    if(!kind)continue;
@@ -265,7 +266,7 @@ test("완료 방문의 일반 수정은 완료와 경로를 유지하고 명시�
   const many=await insertSchedule({ownerUserId:uid,scheduleKind:"visit",visitDate:futureYmd(17),
    guestName:"검증 고객",payloadPatch:{visitCompleted:true,notes:"원래 메모",properties,routeSummary}});
   await prepareAppPage(page);
-  const memo=page.getByRole("textbox",{name:"메모",exact:true});
+  const memo=page.getByRole("textbox",{name:"일정 메모",exact:true});
   const snapshots=[];
   for(const {id} of [one,many]){
    const path="/schedules/"+id;
@@ -280,7 +281,7 @@ test("완료 방문의 일반 수정은 완료와 경로를 유지하고 명시�
    await page.goto(path);
    await expect(page.getByText(/완료된 일정/)).toBeVisible();
    await expect(page.getByText("수정 메모",{exact:true})).toBeVisible();
-   await expect(page.getByRole("region",{name:"메모",exact:true}).getByRole("button")).toHaveCount(0);
+   await expect(page.getByRole("region",{name:"일정 메모",exact:true}).getByRole("button")).toHaveCount(0);
    const edited=await read(id);
    const expected={properties:before.properties,routeSummary:before.routeSummary,guestName:before.guestName,
     visitDate:before.visitDate,visitTime:before.visitTime,notes:"수정 메모"};

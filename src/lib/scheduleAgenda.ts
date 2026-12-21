@@ -1,4 +1,4 @@
-import type { Customer, PropertyWithUnit, Schedule, ScheduleKind } from "./types";
+import type { Customer, DealType, PropertyWithUnit, Schedule, ScheduleKind } from "./types";
 import { agendaPlace } from "./visitPlace";
 import { propertyAddressView } from "./propertyRoomNo";
 import { displayListAmount, listCardBudgetText } from "./listCardPresentation";
@@ -24,7 +24,7 @@ export const scheduleDate = (now = new Date()) => new Date(now.getTime()+9*36000
 export const addAgendaDays = (date:string,days:number) => new Date(new Date(date+"T00:00:00Z").getTime()+days*86400000).toISOString().slice(0,10);
 export const validDate = (v:string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v+"T00:00:00Z")) && new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 export const validTime = (v:string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
-export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string;jointBrokeragePhone?:string;contactPhone?:string};
+export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string;jointBrokeragePhone?:string;contactPhone?:string;dealType?:DealType;deposit?:number;monthlyRent?:number};
 export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined,jointBrokeragePhone:kind==="contract"||kind==="balance"?"":undefined,contactPhone:""});
 export const agendaHasCustomer = (kind:ScheduleKind) => ["visit","contract","balance","moveIn"].includes(kind);
 /** 모든 종류에 선택 연락처 칸이 있다. 이름 칸이 없는 임장·기타는 '연락처', 나머지는 '고객 연락처'. */
@@ -237,6 +237,7 @@ export function agendaDateTone(date:string,today:string,holiday?:string):{bg:str
 export function agendaSubject(s:Schedule,customer?:CustomerIdentity|string):string {
  const kind=scheduleKindOf(s);
  if(kind==="other")return s.title?.trim()||"기타일정";
+ if(kind==="outing"&&s.contactPhone?.trim())return agendaCustomerTitle("",s.contactPhone);
  if(!agendaHasCustomer(kind))return SCHEDULE_LABEL[kind];
  if(typeof customer==="string"&&customer.trim())return agendaCustomerTitle(customer);
  const {name,phone}=agendaCustomerContact(s,typeof customer==="string"?undefined:customer);
@@ -253,7 +254,6 @@ export function agendaCustomerContact(s:Pick<Schedule,"customerId"|"guestName"|"
   const phone=linked?customer?.phone?.trim()??"":s.contactPhone?.trim()??"";
   return {name,phone,show:Boolean(name||phone)};
 }
-const joinAddress=(p:Schedule["properties"][number])=>propertyAddressView(p as PropertyWithUnit).display;
 type AgendaCustomerWish=Pick<Customer,"dealType"|"deposit"|"depositTo"|"depositSingle"|"monthlyRent"|"monthlyRentTo"|"monthlyRentSingle"|"budget">;
 /** 고객과 일정 매물 사본에 동일한 목록 금액 단위와 범위 규칙을 적용한다. */
 type CardValues = Partial<AgendaCustomerWish & Pick<Customer,"roomType"|"roomCount"|"bathroomCount">> & { visitPriceKnown?: boolean };
@@ -279,14 +279,34 @@ export function agendaCustomerCondition(c?:Partial<AgendaCustomerWish>|null):str
   return [dealType,amount].filter(Boolean).join(" ");
 }
 /** 일정 목록 요약. 방문은 고객 희망 조건과 첫 매물 주소·외 N건, 계약·잔금·입주는 연결 매물 조건 우선(없으면 고객 희망). */
-export type AgendaListSummary={condition:string;propertyCount:string;address:string;joint:string;detail:string};
+/** 계약서·잔금에만 거래 종류·금액 줄이 있다. */
+export const agendaHasDeal=(kind:ScheduleKind)=>kind==="contract"||kind==="balance";
+/** 거래 종류("월세")와 금액("보증금 5,000만 / 월세 85만")을 나눠 돌려준다. 일정에 직접 저장한 값이 없으면 연결 매물의 값을 쓴다. */
+export function agendaDealParts(s:Pick<Schedule,"contractDealType"|"contractDeposit"|"contractMonthlyRent"|"properties">):{dealType:string;terms:string} {
+  const linked=(s.properties??[]).find(p=>p.dealType);
+  const own=s.contractDealType!==undefined;
+  const dealType=own?s.contractDealType:linked?.dealType;
+  if(!dealType)return {dealType:"",terms:""};
+  const deposit=own?s.contractDeposit:linked?.deposit;
+  const monthlyRent=own?s.contractMonthlyRent:linked?.monthlyRent;
+  const known=own?deposit!==undefined:linked?.visitPriceKnown!==false&&Boolean(linked?.deposit||linked?.monthlyRent||linked?.visitPriceKnown);
+  const {terms}=agendaCustomerLines({dealType,deposit:known?deposit:undefined,monthlyRent,visitPriceKnown:known});
+  return {dealType,terms};
+}
+/** 주소는 지번까지(base), 건물명·동·호는 다음 줄(detail)로 나눈다. */
+export function agendaAddressParts(p:Schedule["properties"][number]):{base:string;detail:string} {
+  const view=propertyAddressView(p as PropertyWithUnit);
+  return view.base?{base:view.base,detail:view.detail}:{base:"",detail:view.detail||view.display};
+}
+export type AgendaListSummary={condition:string;propertyCount:string;address:string;joint:string;detail:string;deal?:string;amount?:string};
 export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWish>|null):AgendaListSummary {
   const kind=scheduleKindOf(s),location=agendaPlace(s),props=s.properties??[];
   const wish=agendaCustomerCondition(customer);
   if(kind==="visit"){
     if(!props.length)return {condition:wish,propertyCount:"방문 매물 미등록",address:location,joint:"",detail:""};
     const first=props[0];
-    return {condition:wish,propertyCount:props.length>1?`외 ${props.length-1}건`:"",address:joinAddress(first)||first.visitPublicRegion?.trim()||"주소 미정",joint:"",detail:""};
+    const parts=agendaAddressParts(first);
+    return {condition:wish,propertyCount:props.length>1?`외 매물 ${props.length-1}곳`:"",address:parts.base||first.visitPublicRegion?.trim()||"주소 미정",joint:"",detail:parts.detail};
   }
   const joint=agendaJointBrokerageLabel(s);
   if(kind==="outing"){
@@ -301,14 +321,18 @@ export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWis
     }
     return {condition:"",propertyCount:"",address:view?view.base:base,joint,detail:view?.detail??""};
   }
-  const address=[...new Set([location,...props.map(joinAddress)].filter(Boolean))][0]??"";
+  const firstProp=props.find(p=>p.address?.trim()||p.buildingName||p.roomNo);
+  const place=location?propertyAddressView({address:location}):firstProp?agendaAddressParts(firstProp):null;
+  const address=place?.base??"";
+  const detail=place?place.detail:"";
   if(kind==="contract"||kind==="balance"||kind==="moveIn"){
+    const deal=kind!=="moveIn"?agendaDealParts(s):{dealType:"",terms:""};
     const linked=props.find(p=>p.dealType);
-    const condition=linked?schedulePropertyPrice(linked):wish?`희망 ${wish}`:"";
+    const condition=deal.dealType?"":linked?schedulePropertyPrice(linked):wish?`희망 ${wish}`:"";
     const region=kind!=="moveIn"?props.find(p=>p.visitExternalId)?.visitPublicRegion:"";
-    return {condition,propertyCount:"",address:address||region||"",joint,detail:""};
+    return {condition,propertyCount:"",address:address||region||"",joint,detail,...(deal.dealType?{deal:deal.dealType,amount:deal.terms}:{})};
   }
-  return {condition:"",propertyCount:"",address,joint,detail:""};
+  return {condition:"",propertyCount:"",address,joint,detail};
 }
 /** 날짜별 + 추가는 오늘 포함 이후 날짜에만 허용. 지난·잘못된 날짜는 빈 문자열. */
 export const agendaFixedDate=(value:string|null|undefined,today:string)=>typeof value==="string"&&validDate(value)&&value>=today?value:"";

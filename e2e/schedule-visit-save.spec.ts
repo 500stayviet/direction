@@ -117,7 +117,7 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
     await page.goto(detail);
     await page.reload();
     const badges=page.locator("[data-visit-property] [data-loaded-badge]");
-    await expect(badges).toHaveText(["내 매물","직접 입력"]);
+    await expect(badges).toHaveText(["내 매물","미등록"]);
     await click("내 매물로 등록하기");
     await expect(saved).toHaveCount(1);
     await click("정보 확인");
@@ -155,19 +155,19 @@ test("직접 입력한 공동중개 매물을 등록하면 출처만 바뀌고 �
     await page.setViewportSize({width:320,height:740});
     await page.goto("/schedules/"+id);
     const badges=page.locator("[data-visit-property] [data-loaded-badge]");
-    await expect(badges).toHaveText(["직접 입력","공동중개"]);
+    await expect(badges).toHaveText(["미등록"]);
     await button(page,"내 매물로 등록하기").click();
     await button(page,"정보 확인").click();
     await button(page,"비공개로 등록").click();
     await expect(page.getByRole("link",{name:/등록 완료/})).toBeVisible();
     await button(page,"일정으로 돌아가기").click();
-    await expect(badges).toHaveText(["내 매물","공동중개"]);
+    await expect(badges).toHaveText(["내 매물"]);
     await button(page,"수정").click();
-    await expect(page.locator("[data-visit-slot] [data-loaded-badge]")).toHaveText(["내 매물","공동중개"]);
+    await expect(page.locator("[data-visit-slot] [data-loaded-badge]")).toHaveText(["내 매물"]);
     await button(page,"방문 매물 불러오기").click();
     await page.getByRole("tab",{name:/내 매물/}).click();
     const row=page.locator("label").filter({has:page.getByRole("checkbox"),hasText:"301-7"});
-    await expect(row.locator("[data-loaded-badge]")).toHaveText(["내 매물","공동중개"]);
+    await expect(row.locator("[data-loaded-badge]")).toHaveText(["내 매물"]);
   }finally{await purgeE2eUser(owner)}
 });
 

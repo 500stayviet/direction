@@ -149,8 +149,8 @@ test("일반 신규 방문 일정은 시간 선택 전 매물 스케줄 만들�
   await expect(page.getByRole("heading",{name:"방문 매물 불러오기"})).toHaveCount(0);
   await page.getByLabel("고객명",{exact:true}).fill("순서 고객");
   await expect(page.getByText("종료시간")).toHaveCount(0);
-  await page.getByRole("button",{name:"메모 추가",exact:true}).click();
-  await expect(page.getByLabel("메모")).toBeVisible();
+  await page.getByRole("button",{name:"일정 메모 추가",exact:true}).click();
+  await expect(page.getByLabel("일정 메모")).toBeVisible();
   await expect(page.getByText("종료시간")).toHaveCount(0);
  }finally{await purgeE2eUser(userId);}
 });
@@ -470,7 +470,7 @@ test("직접입력 고객 불러오기는 선택한 고객을 화면에 반영�
  }finally{await purgeE2eUser(userId);}
 });
 
-test("저장 후 목록·상세: 계약은 금액 아래 주소, 공동중개·고객 카드, 전화·네비 44px, 비밀번호·숨길 연락처 미노출",async({page})=>{
+test("저장 후 목록·상세: 계약은 거래 종류 아래 주소와 그 아래 금액, 공동중개·고객 카드, 전화·네비 44px, 비밀번호·숨길 연락처 미노출",async({page})=>{
  requireE2eBackendEnv(test);
  const user=uniqueUser("agdet");
  let userId:string|undefined;
@@ -484,7 +484,10 @@ test("저장 후 목록·상세: 계약은 금액 아래 주소, 공동중개·�
   await prepareAppPage(page);
   await page.goto("/schedules");
   const card=page.locator(`#list-navi-${id}`);
-  await expect(card).toContainText(/전세 1,?000만/);
+  await expect(card.locator("[data-agenda-deal]")).toHaveText("전세");
+  await expect(card.locator("[data-agenda-amount]")).toContainText(/1,?000만/);
+  const order=await card.locator("[data-agenda-deal],[data-agenda-address],[data-agenda-amount]").evaluateAll(els=>els.map(e=>e.hasAttribute("data-agenda-deal")?"deal":e.hasAttribute("data-agenda-address")?"address":"amount"));
+  expect(order).toEqual(["deal","address","amount"]);
   await expect(card.locator("[data-agenda-address]")).toContainText("성내동 123-4");
   await expect(card).not.toContainText("01011112222");
   await page.setViewportSize({width:320,height:700});

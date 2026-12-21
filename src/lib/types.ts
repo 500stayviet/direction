@@ -354,6 +354,10 @@ export interface Schedule extends SharedMeta {
   scheduleKind?: ScheduleKind;
   /** 계약서 작성·잔금일정에 선택적으로 기록. */
   jointBrokerage?: boolean;
+  /** 계약서·잔금 일정의 거래 종류·금액(만원). 매물을 고르면 그 값으로 채우고, 직접 쓴 주소에는 직접 입력한다. */
+  contractDealType?: DealType;
+  contractDeposit?: number;
+  contractMonthlyRent?: number;
   /** 계약서/잔금 공동중개 상대 부동산 상호 (선택). */
   jointBrokerageName?: string;
   /** 공동중개 상대 부동산 연락처 (선택, 계약서·잔금 일정). */

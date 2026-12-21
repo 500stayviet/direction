@@ -20,7 +20,7 @@ test("목록 요약: 지번과 건물명·동·호를 한 번씩, 임장은 주�
  const base="서울특별시 강동구 천호동 301-7";
  const prop={id:"p",address:base,buildingName:"검수빌",roomNo:"301"} as unknown as Schedule["properties"][number];
  const visit={id:"s",scheduleKind:"visit",properties:[prop,prop]} as unknown as Schedule;
- assert.deepEqual([agendaListSummary(visit).address,agendaListSummary(visit).propertyCount],[base+" 검수빌 301호","외 1건"]);
+ assert.deepEqual([agendaListSummary(visit).address,agendaListSummary(visit).propertyCount],[base,"외 매물 1곳"]);
  const outing={id:"o",scheduleKind:"outing",location:base+" 검수빌 301호",properties:[prop]} as unknown as Schedule;
  const s=agendaListSummary(outing);
  // 통합 location 문구가 있으면 원문 한 줄 유지(기존 임장 요약 규칙)
@@ -43,7 +43,7 @@ test("방문 목록 요약: 고객 희망 조건, 첫 주소와 외 N건만, 공
  const r=agendaListSummary(s("a","2026-12-13","09:00",{properties:[
   prop({address:"서울 강남구 1",dealType:"매매",deposit:99999,hasPartnerAgency:true,partnerAgency:{name:"첫부동산",phone:"",dong:""}}),
   prop({address:"서울 강남구 2",buildingName:"둘째빌딩"})]}),wish);
- assert.deepEqual(r,{condition:"월세 2,000만 / 85만",propertyCount:"외 1건",address:"서울 강남구 1",joint:"",detail:""});
+ assert.deepEqual(r,{condition:"월세 2,000만 / 85만",propertyCount:"외 매물 1곳",address:"서울 강남구 1",joint:"",detail:""});
  assert.ok(!JSON.stringify(r).includes("둘째")&&!JSON.stringify(r).includes("첫부동산"));
 });
 test("방문 목록 요약: 0·1·4·6개, 긴 주소, 주소 미정",()=>{
@@ -51,8 +51,8 @@ test("방문 목록 요약: 0·1·4·6개, 긴 주소, 주소 미정",()=>{
  const sum=(n:number)=>agendaListSummary(s("n",undefined,undefined,{properties:ps(n)}));
  assert.deepEqual([sum(0).address,sum(0).propertyCount],["","방문 매물 미등록"]);
  assert.deepEqual([sum(1).address,sum(1).propertyCount],["주소1",""]);
- assert.deepEqual([sum(4).address,sum(4).propertyCount],["주소1","외 3건"]);
- assert.deepEqual([sum(6).address,sum(6).propertyCount],["주소1","외 5건"]);
+ assert.deepEqual([sum(4).address,sum(4).propertyCount],["주소1","외 매물 3곳"]);
+ assert.deepEqual([sum(6).address,sum(6).propertyCount],["주소1","외 매물 5곳"]);
  const long="서울특별시 강남구 테헤란로 123길 45-6 매우긴건물명타워 12층 1203호";
  assert.equal(agendaListSummary(s("l",undefined,undefined,{properties:[prop({address:long})]})).address,long);
  assert.equal(agendaListSummary(s("p",undefined,undefined,{properties:[prop({address:" ",visitPublicRegion:"강남구 역삼동"})]})).address,"강남구 역삼동");
@@ -75,7 +75,7 @@ test("고객 조건: 월세 단독은 중복 없이, 보증금 단독과 범위�
 test("계약·잔금·입주 목록 요약: 연결 매물 조건 우선, 없으면 고객 희망 명시, 공동중개 유지",()=>{
  const base={scheduleKind:"contract" as const,location:"서울 1",jointBrokerage:true,jointBrokerageName:"상대"};
  const linked=agendaListSummary(s("a",undefined,undefined,{...base,properties:[prop({address:"서울 2",dealType:"전세",deposit:30000})]}),wish);
- assert.ok(linked.condition.startsWith("전세")&&!linked.condition.startsWith("희망"));
+ assert.equal(linked.condition,"");assert.equal(linked.deal,"전세");assert.ok(linked.amount?.includes("3억"),linked.amount);
  assert.equal(linked.address,"서울 1");assert.equal(linked.joint,"공동중개 · 상대");assert.equal(linked.propertyCount,"");
  assert.equal(agendaListSummary(s("b",undefined,undefined,{...base,scheduleKind:"balance"}),wish).condition,"희망 월세 2,000만 / 85만");
  assert.equal(agendaListSummary(s("c",undefined,undefined,{...base,scheduleKind:"moveIn"})).condition,"");
@@ -87,7 +87,9 @@ test("임장·기타 목록 요약은 조건 없이 주소만",()=>{
 test("계약·잔금·입주 목록 요약: 금액이 있어도 주소 한 줄을 항상 반환",()=>{
  for(const scheduleKind of ["contract","balance","moveIn"] as const){
   const r=agendaListSummary(s("a",undefined,undefined,{scheduleKind,properties:[prop({address:"성내동 123-4",buildingName:"해피빌",roomNo:"302호",dealType:"전세",deposit:20000})]}),wish);
-  assert.equal(r.condition,"전세 2억");assert.equal(r.address,"성내동 123-4 해피빌 302호");
+  if(scheduleKind==="moveIn")assert.equal(r.condition,"전세 2억");
+  else{assert.equal(r.deal,"전세");assert.ok(r.amount?.includes("2억"),r.amount);}
+  assert.equal(r.address,"성내동 123-4");assert.equal(r.detail,"해피빌 302호");
  }
  const withLocation=agendaListSummary(s("b",undefined,undefined,{scheduleKind:"contract",location:"성내동 1",properties:[prop({address:"성내동 1",dealType:"전세",deposit:20000})]}));
  assert.equal(withLocation.address,"성내동 1");assert.ok(!JSON.stringify(withLocation).includes("010"));
@@ -433,4 +435,18 @@ test("기타 일정의 제목/내용 합계 200자 및 종류 제한",()=>{
  assert.ok(scheduleAiInput("other","가".repeat(100),"나".repeat(100)));
  assert.equal(scheduleAiInput("other","가".repeat(100),"나".repeat(101)),null);
  for(const kind of ["visit","contract","balance","moveIn","outing"])assert.equal(scheduleAiInput(kind,"제목","내용"),null);
+});
+
+test("계약·잔금: 일정에 직접 저장한 거래 종류·금액이 연결 매물보다 우선하고 주소만 쓴 일정에도 보인다",()=>{
+ const own=agendaListSummary(s("a",undefined,undefined,{scheduleKind:"contract",location:"서울 마포구 합정동 123-4 달빛하우스 301호",contractDealType:"월세",contractDeposit:5000,contractMonthlyRent:85}));
+ assert.equal(own.deal,"월세");assert.equal(own.amount,"보증금 5,000만 / 월세 85만");
+ assert.equal(own.address,"서울 마포구 합정동 123-4");assert.equal(own.detail,"달빛하우스 301호");
+ const sale=agendaListSummary(s("b",undefined,undefined,{scheduleKind:"balance",location:"서울 1",contractDealType:"매매",contractDeposit:45000}));
+ assert.equal(sale.deal,"매매");assert.ok(sale.amount?.includes("4억"),sale.amount);
+ const none=agendaListSummary(s("c",undefined,undefined,{scheduleKind:"contract",location:"서울 1"}));
+ assert.equal(none.deal,undefined);
+});
+test("임장 제목은 전화번호, 번호가 없으면 종류 이름",()=>{
+ assert.equal(agendaSubject(s("a",undefined,undefined,{scheduleKind:"outing",contactPhone:"01000003321"})),"010-0000-3321");
+ assert.equal(agendaSubject(s("b",undefined,undefined,{scheduleKind:"outing"})),"임장일정");
 });
