@@ -1,0 +1,166 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  getAppAuth,
+  loginViaUi,
+  prepareAppPage,
+  purgeE2eUser,
+  requireE2eBackendEnv,
+  signupViaUi,
+  uniqueUser,
+} from "./helpers";
+
+// 기능 스위치(NEXT_PUBLIC_AI_ASSISTANT_UI=1)를 켠 개발 서버에서만 실행한다.
+test.skip(process.env.NEXT_PUBLIC_AI_ASSISTANT_UI !== "1", "AI 비서 UI 스위치가 꺼져 있습니다.");
+
+test.beforeEach(({ page: _page }, testInfo) => {
+  requireE2eBackendEnv(testInfo);
+});
+
+async function open(page: Page, user: ReturnType<typeof uniqueUser>) {
+  await signupViaUi(page, user);
+  await loginViaUi(page, user);
+  await prepareAppPage(page);
+  await page.goto("/customers");
+  await expect(page.getByRole("button", { name: "AI 비서", exact: true })).toBeVisible({ timeout: 30_000 });
+  // 개발 서버의 첫 렌더링이 끝나 위치와 이벤트가 자리잡을 때까지 기다린다
+  await page.waitForTimeout(1500);
+  return (await getAppAuth(page))?.user.id ?? null;
+}
+
+test("AI 비서 버튼: 하단바와 겹치지 않고, 끌면 따라오며 가장자리에 붙고, 새로 열어도 위치를 기억한다", async ({ page }) => {
+  const user = uniqueUser("aiasst");
+  let userId: string | null = null;
+  try {
+    await page.setViewportSize({ width: 390, height: 780 });
+    userId = await open(page, user);
+    const btn = page.getByRole("button", { name: "AI 비서", exact: true });
+    const bar = page.locator("[data-bottom-tab-bar]");
+    const first = (await btn.boundingBox())!;
+    const barBox = (await bar.boundingBox())!;
+    expect(first.y + first.height).toBeLessThanOrEqual(barBox.y);
+
+    // 가운데 쪽으로 끌었다가 놓으면 그 자리에 머문다(가장자리 4분의 1 밖)
+    const cx = first.x + first.width / 2;
+    const cy = first.y + first.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx - 60, cy - 120, { steps: 8 });
+    await page.mouse.move(195, 330, { steps: 8 });
+    const moving = (await btn.boundingBox())!;
+    expect(Math.abs(moving.x + moving.width / 2 - 195)).toBeLessThanOrEqual(2);
+    expect(Math.abs(moving.y + moving.height / 2 - 330)).toBeLessThanOrEqual(2);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const stay = (await btn.boundingBox())!;
+    expect(stay.x).toBeGreaterThan(40);
+    expect(stay.x + stay.width).toBeLessThan(350);
+    // 끌고 놓았을 뿐이므로 대화창은 열리지 않는다
+    await expect(page.getByRole("dialog", { name: "AI 비서 대화" })).not.toHaveAttribute("data-open", "1");
+
+    // 하단바 아래로 끌어도 하단바 위에서 멈춘다
+    await page.mouse.move(stay.x + stay.width / 2, stay.y + stay.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(195, 770, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const low = (await btn.boundingBox())!;
+    expect(low.y + low.height).toBeLessThanOrEqual(barBox.y + 1);
+
+    // 왼쪽 끝 4분의 1 안에서 놓으면 왼쪽 가장자리에 붙는다
+    await page.mouse.move(low.x + low.width / 2, low.y + low.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(110, 300, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const left = (await btn.boundingBox())!;
+    expect(left.x).toBeLessThanOrEqual(9);
+
+    // 다시 열어도 같은 자리
+    await page.reload();
+    await expect(btn).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    const again = (await btn.boundingBox())!;
+    expect(Math.abs(again.x - left.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(again.y - left.y)).toBeLessThanOrEqual(2);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 버튼: 누르면 버튼 자리에서 대화창이 커지고 닫아도 버튼이 남는다", async ({ page }) => {
+  const user = uniqueUser("aiasst");
+  let userId: string | null = null;
+  try {
+    await page.setViewportSize({ width: 390, height: 780 });
+    userId = await open(page, user);
+    const btn = page.getByRole("button", { name: "AI 비서", exact: true });
+    const dialog = page.getByRole("dialog", { name: "AI 비서 대화" });
+    await expect(dialog).not.toHaveAttribute("data-open", "1");
+    await btn.click();
+    await expect(dialog).toHaveAttribute("data-open", "1");
+    await expect(dialog.getByText("대화 기능은 곧 연결돼요")).toBeVisible();
+    const panel = (await dialog.boundingBox())!;
+    expect(panel.x).toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(390);
+    const bar = (await page.locator("[data-bottom-tab-bar]").boundingBox())!;
+    expect(panel.y + panel.height).toBeLessThanOrEqual(bar.y);
+
+    await page.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(dialog).not.toHaveAttribute("data-open", "1");
+    await expect(btn).toBeVisible();
+
+    await btn.click();
+    await expect(dialog).toHaveAttribute("data-open", "1");
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toHaveAttribute("data-open", "1");
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 안내 말풍선: 5분 사용 뒤 10초 멈추면 뜨고, 만지면 사라지며, 위가 모자라면 아래에 뜬다", async ({ page }) => {
+  const user = uniqueUser("aiasst");
+  let userId: string | null = null;
+  try {
+    await page.setViewportSize({ width: 390, height: 780 });
+    userId = await open(page, user);
+    const btn = page.getByRole("button", { name: "AI 비서", exact: true });
+
+    // 새로고침 때 앱이 쓰던 값을 저장하므로, 문서가 열리기 전에 시험값을 넣는다
+    await page.addInitScript(() => {
+      window.localStorage.setItem("ai-assistant:hint", JSON.stringify({ sinceMs: 5 * 60 * 1000, index: 0 }));
+    });
+    await page.reload();
+    await expect(btn).toBeVisible({ timeout: 30_000 });
+    const bubble = page.getByRole("status").filter({ hasText: "끌어서 편한 곳에 두세요" });
+    await expect(bubble).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator(".aiasst-pill")).toHaveAttribute("data-hint", "1");
+    // 점 세 개 → 글자가 나온 뒤에는 이름표가 보인다
+    await expect(bubble.locator(".aiasst-who")).toBeVisible({ timeout: 10_000 });
+    const bubbleBox = (await bubble.boundingBox())!;
+    const btnBox = (await btn.boundingBox())!;
+    expect(bubbleBox.y + bubbleBox.height).toBeLessThanOrEqual(btnBox.y + 1);
+    expect(bubbleBox.x).toBeGreaterThanOrEqual(0);
+    expect(bubbleBox.x + bubbleBox.width).toBeLessThanOrEqual(390);
+
+    // 화면을 만지면 사라진다
+    await page.mouse.click(30, 300);
+    await expect(bubble).toHaveCount(0);
+
+    // 위쪽 끝에 두면 말풍선은 아래에 뜬다. 다음 문구로 넘어간다.
+    await page.addInitScript(() => {
+      window.localStorage.setItem("ai-assistant:pos", JSON.stringify({ xr: 1, yr: 0 }));
+      window.localStorage.setItem("ai-assistant:hint", JSON.stringify({ sinceMs: 5 * 60 * 1000, index: 1 }));
+    });
+    await page.reload();
+    const second = page.getByRole("status").filter({ hasText: "저를 옮기실 수 있어요" });
+    await expect(second).toBeVisible({ timeout: 25_000 });
+    await expect(second.locator(".aiasst-who")).toBeVisible({ timeout: 10_000 });
+    const topBtn = (await btn.boundingBox())!;
+    const below = (await second.boundingBox())!;
+    expect(below.y).toBeGreaterThanOrEqual(topBtn.y + topBtn.height - 1);
+    expect(below.y + below.height).toBeLessThanOrEqual(780);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});

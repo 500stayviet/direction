@@ -19,6 +19,8 @@ import { AlertAcknowledgementSync } from "@/components/AlertAcknowledgementSync"
 import { ALERT_ACK_ENABLED_KINDS } from "@/lib/alertAcknowledgements";
 import { NativeNotificationBadgeSync } from "@/components/NativeNotificationBadgeSync";
 import { FeatureIntroHost } from "@/components/FeatureIntroHost";
+import { AiAssistantButton } from "@/components/AiAssistantButton";
+import { AI_ASSISTANT_UI_ENABLED } from "@/lib/constants/aiAssistant";
 import { useAppScreenWakeLock } from "@/hooks/useScreenWakeLock";
 
 /** 입력창과 탭을 같은 세로 흐름에 둔다. 키보드가 레이아웃 대신 보이는 영역만 줄이는 환경도 대응한다. */
@@ -112,6 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </>
           )}
           <FeatureIntroHost />
+          {AI_ASSISTANT_UI_ENABLED && !isAdmin ? <AiAssistantButton /> : null}
           </AccountSuspendedGate>
           </AlertPreviewBoundary>
         </AuthGate>
