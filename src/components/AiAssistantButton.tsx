@@ -14,6 +14,7 @@ import { peekCurrentUser, subscribeAuthChange } from "@/lib/auth";
 import {
   AI_DEFAULT_POS,
   AI_HINT_KEY,
+  AI_USED_KEY,
   AI_HINT_SHOW_MS,
   AI_HINT_TYPING_MS,
   AI_POS_KEY,
@@ -184,6 +185,7 @@ function AiAssistant() {
           sinceMs: sinceMs.current,
           idleMs: Date.now() - lastActivity.current,
           blocked: blockedNow(),
+          used: readStorage(AI_USED_KEY) === "1",
         })
       ) {
         const text = hintMessageAt(hintIndex.current);
@@ -336,7 +338,10 @@ function AiAssistant() {
     if (suppressClick.current) return;
     setHint(null);
     if (open) close();
-    else setOpen(true);
+    else {
+      writeStorage(AI_USED_KEY, "1");
+      setOpen(true);
+    }
   };
 
   // 대화창이 버튼 자리에서 커지도록 버튼 중심을 기준점으로 쓴다

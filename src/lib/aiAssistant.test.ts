@@ -9,6 +9,7 @@ import {
   buttonRange,
   clampToRange,
   hintIsDue,
+  AI_HINT_INTERVAL_USED_MS,
   hintMessageAt,
   parseHintStore,
   parsePos,
@@ -79,6 +80,9 @@ describe("AI 비서 안내 말풍선 규칙", () => {
     assert.equal(hintIsDue({ ...base, sinceMs: AI_HINT_INTERVAL_MS - 1 }), false);
     assert.equal(hintIsDue({ ...base, idleMs: AI_HINT_IDLE_MS - 1 }), false);
     assert.equal(hintIsDue({ ...base, blocked: true }), false);
+    // 비서를 써 본 사람은 15분이 지나야 한다
+    assert.equal(hintIsDue({ ...base, used: true }), false);
+    assert.equal(hintIsDue({ ...base, used: true, sinceMs: AI_HINT_INTERVAL_USED_MS }), true);
   });
 
   it("문구는 순서대로 돌고 끝나면 처음으로 돌아온다", () => {

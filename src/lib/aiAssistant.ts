@@ -1,13 +1,18 @@
 /** AI 비서 버튼의 위치 계산과 안내 말풍선 규칙(화면과 무관한 순수 함수). */
 
-/** 안내 문구. 일정·매물·고객 대화 등록 문구는 해당 기능이 연결된 뒤에 추가한다. */
+/** 안내 문구. */
 export const AI_HINT_MESSAGES = [
   "끌어서 편한 곳에 두세요",
   "저를 옮기실 수 있어요",
+  "일정 등록도 저한테 맡겨 보세요",
+  "매물 등록도 대화로 등록해 보세요",
+  "고객 등록도 대화로 쉽게 할 수 있어요",
 ] as const;
 
 /** 마지막 안내 뒤 사용 시간이 이만큼 쌓이면 다음 안내 후보가 된다. */
 export const AI_HINT_INTERVAL_MS = 5 * 60 * 1000;
+/** 비서를 한 번이라도 열어 본 사람에게는 안내 간격을 늘린다. */
+export const AI_HINT_INTERVAL_USED_MS = 15 * 60 * 1000;
 /** 화면을 만지지 않고 이만큼 멈춰 있어야 안내가 뜬다. */
 export const AI_HINT_IDLE_MS = 10_000;
 /** 말풍선이 떠 있는 시간. */
@@ -17,6 +22,7 @@ export const AI_HINT_TYPING_MS = 1_000;
 
 export const AI_POS_KEY = "ai-assistant:pos";
 export const AI_HINT_KEY = "ai-assistant:hint";
+export const AI_USED_KEY = "ai-assistant:used";
 
 export type AiHintStore = { sinceMs: number; index: number };
 export type AiPosRatio = { xr: number; yr: number };
@@ -80,10 +86,12 @@ export function hintIsDue(o: {
   sinceMs: number;
   idleMs: number;
   blocked: boolean;
+  /** 비서를 열어 본 적이 있으면 true */
+  used?: boolean;
 }): boolean {
   return (
     !o.blocked &&
-    o.sinceMs >= AI_HINT_INTERVAL_MS &&
+    o.sinceMs >= (o.used ? AI_HINT_INTERVAL_USED_MS : AI_HINT_INTERVAL_MS) &&
     o.idleMs >= AI_HINT_IDLE_MS
   );
 }
