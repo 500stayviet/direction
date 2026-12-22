@@ -149,7 +149,7 @@ test("AI 비서 안내 말풍선: 5분 사용 뒤 10초 멈추면 뜨고, 만지
     });
     await page.reload();
     await expect(btn).toBeVisible({ timeout: 30_000 });
-    const bubble = page.getByRole("status").filter({ hasText: "끌어서 편한 곳에 두세요" });
+    const bubble = page.getByRole("status").filter({ hasText: "제가 가리면 옆으로 밀어 주세요" });
     await expect(bubble).toBeVisible({ timeout: 25_000 });
     await expect(page.locator(".aiasst-pill")).toHaveAttribute("data-hint", "1");
     // 점 세 개 → 글자가 나온 뒤에는 이름표가 보인다

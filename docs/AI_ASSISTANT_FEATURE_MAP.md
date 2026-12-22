@@ -44,7 +44,7 @@
 
 ### 금지 요청과 프로그램 실행
 
-- 고객 전화번호 음성 낭독과 여러 고객·매물 일괄 수정은 **제외**다. 전자는 기존 화면의 전화 링크와 다르고 후자는 단일 저장 함수를 여러 번 호출해서도 안 된다. 번호 낭독과 일괄 수정 자체를 지원하는 별도 사용자 메뉴는 미확인이다.
+- 요청하지 않은 값 낭독과 여러 고객·매물 일괄 수정은 **제외**다(값은 사용자가 ‘읽어 줘’라고 할 때만 읽는다). 후자는 단일 저장 함수를 여러 번 호출해서도 안 된다. 번호 낭독과 일괄 수정 자체를 지원하는 별도 사용자 메뉴는 미확인이다.
 - 규칙의 역할은 의도·항목을 구분하는 데서 끝난다. 예컨대 ‘저장’ 글자를 인식하는 것과 실제 저장은 분리한다. 확인 카드 버튼을 누른 후 C+/P+/S+가 수행하는 검사·DB 반영·캐시·알림은 기존 코드 실행이다. 조회 결과 원문이나 화면 접점에 딸린 알림을 외부 모델에 넘기지 않는다.
 - 단계는 홈·이동·사용법 0, 입력 1, 조회 2, 일정 만들기 3, 일정 변경·완료 4, 고객 5, 매물 6, 계약완료 위치 안내 7이다. 일정 관리의 복구는 계약완료 복구와 구분한다.
 
@@ -85,7 +85,7 @@
 | C14 고객 목록·상세 전화 걸기 | 있음 | 화면 안내만 | CustomerListCard·CustomerBrief의 전화 버튼 위치만 안내한다. 실제 발신은 사용자가 직접 한다. | 개·타 | 발신 회수 불가 | 코드 |
 | C03 전체/비공유/팀공유/협업공유 탭·공유 알림 위치 | 있음 | 화면 안내만 | useCustomerShareView·ListScrollShareTarget·scrollShare, 본인/팀 범위와 필터 복원. 비서는 공유 항목 탐색 안 함 | 팀·타 | 탭 변경 | 코드 |
 | C04 /customers/new 조건 문장 해석·유형·방/욕실·평형·거래·금액 범위·무보증·입주·대출/보험/주차/승강기·선호 지역·메모 | 있음 | AI 문장 해석 + 기존 기능 실행 | CustomerRegistrationFlow, customerSteps·customerMissingFields → getMissingCustomerFields, buildCustomerFromDraft. 토지·건물 매매 고정, 매매 주차 제외, 자유문 민감값 차단 | 개 분리 | 초안 취소 | 코드 |
-| C05 신규 고객명·필수 연락처 직접 입력 | 있음 | 화면 안내만 | CustomerFormFields·customerValidation.getMissingCustomerFields. 이름 선택, 전화 필수. 입력칸으로 안내하고 사용자가 직접 채운다. 변경 대행은 제외 | 개 | 화면 재수정 | 코드 |
+| C05 신규 고객명·필수 연락처 직접 입력 | 있음 | 규칙으로 처리 | CustomerFormFields·customerValidation.getMissingCustomerFields. 이름 선택, 전화 필수. 말한 칸에 규칙으로만 넣고(AI 전송 안 함) 확인 카드에서 저장 | 개 | 화면 재수정 | 코드 |
 | C06 신규 등록 검증·확정·완료 화면 | 있음 | 규칙으로 처리 | NewCustomerPage.handleSubmit → duplicateEntity.findCustomerBySamePhone → saveCustomer → C+ → touchRecentCustomer. 숫자 9자리 이상 동일 시 차단. 필수 검증의 7자리 하한과 다름. 비공유·직접 입력 충족 전 저장 불가 | 개 분리 | 재수정, 생성 취소 없음 | 코드 |
 | C07 /customers/[id] 브리핑·다시 시도·목록 복귀 | 있음 | 규칙으로 처리 | C·CustomerBrief, 세션 변경·접근 철회 검사. 전체 상세 대신 본인 조건만 요약. 번호·메모 원문 제외 | 개 분리 | 닫기 | 코드 |
 | C08 고객 한 건의 비민감 조건 변경 문장·초안 | 있음 | AI 문장 해석 + 기존 기능 실행 | canEdit·startEditing → CustomerForm.handleSubmit → C+. 소유자 한정. 수정 시 같은 번호 힌트가 있으나 신규와 같은 강제 차단은 미확인. 저장은 C15 | 개 분리 | 재수정 | 코드 |
@@ -105,8 +105,8 @@
 | P03 전화 선택·발신 | 조건부 | 화면 안내만 | openPhoneChoice·propertyListPhoneContacts·canRecheckSharedPhone·PropertyPhoneChoiceModal·PropertyBrief. 기존 화면 위치만 안내하며 번호 조회·tel 실행 금지 | 개·타 | 발신 회수 불가 | 조건 |
 | P04 목록/상세 주소 길안내 열기 | 있음 | 화면 안내만 | openAddressNavi·PropertyBrief·NaviAppModal. 유효 주소와 외부 앱은 사용자가 확인(N02) | 개·타 | 닫기 | 코드 |
 | P05 /properties/new 조건 문장 해석·유형·구조 주소·면적·방/욕실·거래/관리비·입주·옵션·건물/토지 세부 | 있음 | AI 문장 해석 + 기존 기능 실행 | PropertyRegistrationFlow·PropertyEditor·propertySteps·propertyMissingFields, propertyUnitError. 주거형 평형·옵션 응답, 명시 무보증, 토지/건물 구조 주소 예외 | 개 분리 | 초안 취소 | 코드 |
-| P06 협력업체 정보·공동현관/호실 암호·민감 메모 입력/보기 | 있음 | 제외 | PropertyEditor·PropertyBrief·PasswordReveal, propertyPasswords.foldDoorPasswordsIntoNotes/notesWithDoorPasswords. 메모에도 암호가 남을 수 있어 원문 노출·전송·변경 금지 | 개·타 | 수정 가능, 노출 회수 불가 | 코드 |
-| P17 임대인·임차인 연락처 직접 입력 | 있음 | 화면 안내만 | PropertyEditor·propertyValidation.hasUsableContact·registrationReview.propertyMissingFields. 기존 신규 검사는 완성 번호 또는 협력업체 번호를 확인한다. 비서는 입력 위치만 안내한다. | 개·타 | 화면 재수정 | 코드 |
+| P06 협력업체 정보·공동현관/호실 암호·민감 메모 입력/보기 | 있음 | 규칙으로 처리 | PropertyEditor·PropertyBrief·PasswordReveal, propertyPasswords.foldDoorPasswordsIntoNotes/notesWithDoorPasswords. 비밀번호 전용 칸은 없고 메모에 적는다. 말한 값은 칸 이름이 있으면 그 칸, 없으면 메모에 넣고 낭독은 ‘읽어 줘’일 때만, AI 전송 시 숫자는 가린다 | 개·타 | 수정 가능, 노출 회수 불가 | 코드 |
+| P17 임대인·임차인 연락처 직접 입력 | 있음 | 규칙으로 처리 | PropertyEditor·propertyValidation.hasUsableContact·registrationReview.propertyMissingFields. 기존 신규 검사는 완성 번호 또는 협력업체 번호를 확인한다. 말한 번호를 규칙으로 칸에 넣고 기존 검사를 그대로 적용한다. | 개·타 | 화면 재수정 | 코드 |
 | P07 신규 중복 확인·정상 건 저장·완료 후 이동 | 있음 | 규칙으로 처리 | registerFromSteps/handleSubmit → findRegistrationDuplicate → saveProperty → P+. 구조 주소 또는 정규화 주소·호실 검사, 비공유·사용자 직접 입력 충족·카드 저장이 필요. 중복이면 P16 | 개 분리 | 재수정 | 코드 |
 | P16 동일 매물 경고 뒤 강제 등록 | 조건부 | 화면 안내만 | properties/new/page.tsx 113·145·234~247행, 상세 handleSave → DuplicatePropertyModal.onConfirm. 비서는 이 콜백과 강제 저장 경로를 호출하지 않는다. | 개 | 저장 뒤 재수정 | 조건 |
 | P08 /properties/[id] 브리핑·입주 정보·재시도 | 있음 | 규칙으로 처리 | P·PropertyBrief. 본인 비공유의 비민감 필드만 요약, 원문 메모·비번 제외 | 개 분리 | 닫기 | 코드 |
@@ -146,7 +146,7 @@
 | S11 고객 검색·최근/매칭/내 고객 선택·직접 입력으로 변경 | 있음 | 규칙으로 처리 | ScheduleLoadSheet·customerLoadTabs·C. 이름은 로컬 일치, 동명이인 선택, 비서는 전화·팀·타인 후보 제외 | 개 분리 | 재선택 | 코드 |
 | S12 주소 직접 입력·매물 검색/선택·해제 | 있음 | 규칙으로 처리 | ScheduleLoadSheet·propertyLoadTabs·P·selectProperty. 내 매물/허용된 매칭만, 본인 확인, 종류별 단일 사본. 방문 다중은 V02 | 개 분리 | 재선택 | 코드 |
 | S13 공동중개 여부·상호·전화 변경 | 조건부 | 제외 | agendaHasJointBrokerage·agendaJointPhoneToSave. 계약·잔금의 타인 정보. 연락처 직접 입력은 S18 | 개·타 | 화면 재수정 | 조건 |
-| S18 일정 선택 연락처 직접 입력 | 조건부 | 화면 안내만 | ScheduleAgendaComposer·cleanAgendaPhone·agendaContactToSave. 등록 고객은 전화 사본을 저장하지 않는다. 직접 입력이 필요하면 원래 화면 안내 | 개 | 화면 재수정 | 조건 |
+| S18 일정 선택 연락처 직접 입력 | 조건부 | 규칙으로 처리 | ScheduleAgendaComposer·cleanAgendaPhone·agendaContactToSave. 등록 고객은 전화 사본을 저장하지 않는다. 말한 번호는 규칙으로 해당 칸에 넣는다 | 개 | 화면 재수정 | 조건 |
 | S14 거래 종류·보증금/가격·월세·메모 추가 | 있음 | AI 문장 해석 + 기존 기능 실행 | agendaHasDeal(계약·잔금·입주)·performSave. 월세일 때 월세액, 다른 종류 잔여값 제거. 비서는 모호한 단위 재질문 | 개 분리 | 재수정 | 코드 |
 | S15 계약·잔금 협업 매물 선택 | 꺼짐 | 제외 | useScheduleNetworkProperties·SCHEDULE_NETWORK_PICKER_ENABLED=false, GET /api/schedules/network-properties 비활성 시 404. 기존 사본도 privateNetworkSchedule 검사 | 팀·타 | 미실행 | 조건 |
 | S16 겹침 안내·시간 변경·같은 시각 추가 선택 | 있음 | 규칙으로 처리 | A·changeConflict·groupAgenda. 실패 시 중단, ‘합치기’ 선택 후에도 비서 최종 저장 필요. 팀 일정 충돌은 내용 비공개, 동일 시각 선택만으로 저장하지 않음 | 팀 가능 | 저장 전 취소, 이후 재수정 | 코드 |
@@ -213,7 +213,7 @@
 | U05 /signup/input 아이디 확인·가입 | 있음 | 제외 | SignupInputPage·signupValidation·checkUsername → POST /api/auth/check-username·registerUser → /api/auth/register. 동의 인계·023 재가입·선택 동의·이벤트 잠금 | 개·타 | 가입 취소 불가 | 코드 |
 | U06 /account 내 정보·요금·힌트 보기 | 있음 | 제외 | AccountPage·getCurrentUser·PlanBadge·PasswordReveal·/api/auth/account-status. 본인 확인 | 개 | 닫기 | 코드 |
 | U07 /account/edit 업장·이름·전화·힌트 변경 | 있음 | 제외 | handleSubmit → auth.updateProfile → POST /api/auth/update-profile. 본인 입력 검증, ID 편집 불가 | 개 | 재수정 | 코드 |
-| U19 고객·매물·일정의 전화번호 변경 대행 | 있음 | 제외 | CustomerFormFields·PropertyEditor·ScheduleAgendaComposer. 직접 양식에서만 변경한다. 비서 작업의 허용 필드에서 제거한다. | 개·타 | 화면 재수정 | 코드 |
+| U19 고객·매물·일정의 전화번호 변경 대행 | 있음 | 규칙으로 처리 | CustomerFormFields·PropertyEditor·ScheduleAgendaComposer. 사용자가 칸 이름을 말한 경우에만 그 칸을 바꾸고 확인 카드에서 저장한다(2026-12-22 결정). | 개·타 | 화면 재수정 | 코드 |
 | U08 등록 번호 공개 동의·철회·충돌 재조회 | 있음 | 제외 | loadPublicContact/savePublicContactConsent → GET/PUT /api/account/public-contact. 035 번호/버전 검사, 변경 시 동의 무효, 409 재확인 | 개·타 | 철회 가능 | 코드 |
 | U09 팀 정보·멤버·코드 보기/복사 | 조건부 | 제외 | workspace.fetchWorkspaceStatus → GET /api/workspace/status·copyCode, 팀 소속 및 만료 확인 | 팀·타 | 복사 회수 불가 | 조건 |
 | U10 팀 생성·코드로 참여 | 있음 | 제외 | createWorkspace/joinWorkspace → POST /api/workspace/create·/join. 소속 중복·코드 만료 검사, 생성 시 migrateUserDataToWorkspace | 팀·타 | 직접 나가기 없음 | 코드 |
@@ -239,7 +239,7 @@
 
 ## 10. 누락 점검
 
-- 기존 123행을 보존하고 전화·연락처 입력·검증·강제 등록 등 처리 방식이 다른 조작을 별도 행으로 분리했다. 총 132개 행 중 규칙으로 처리 36개, AI 문장 해석 + 기존 기능 실행 12개, 화면 안내만 41개, 제외 43개다. 이는 분류 건수이며 실제 AI 호출 비율은 미확인이다.
+- 기존 123행을 보존하고 전화·연락처 입력·검증·강제 등록 등 처리 방식이 다른 조작을 별도 행으로 분리했다. 총 132개 행 중 규칙으로 처리 41개, AI 문장 해석 + 기존 기능 실행 12개, 화면 안내만 38개, 제외 41개다(2026-12-22 연락처·비밀번호 입력 결정으로 C05·P06·P17·S18·U19가 ‘규칙으로 처리’로 바뀜). 이는 분류 건수이며 실제 AI 호출 비율은 미확인이다.
 - 경로 24개를 현황표와 대조했다. 홈·소식 3, 고객 3, 매물 3, 일정 3, 현장 1, 채팅 3, 로그인/가입 3, 계정 2, 소개/약관 2, 관리자 1이다. /ads.txt와 /api/app-version은 화면이 아니다. 단독 /navi 화면과 /customers·/properties의 별도 수정 경로를 만들지 않는다.
 - 6종 일정, 기본/구형 동선, 스와이프와 팝업, 등록 뒤 추가 처리, 완료와 복구, 삭제와 숨김, 재시도·알림·권한을 확인했다. 메뉴가 없거나 화면의 검사와 저장이 섞인 경우에는 임의 구현을 가정하지 않는다.
 - 미확인 항목은 운영 DB 적용·실배포·실발송·실기기·단독 /navi 리디렉션·관리자 상세 권한·동시 쓰기 보장 범위다. 이 조사로 사용자의 모든 접근 상태를 실행 검증한 것은 아니다.
