@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAiAssistantVoice } from "@/hooks/useAiAssistantVoice";
 import { AI_EXAMPLES, AI_GREETING, AI_HELP_TEXT, AI_NAV_TARGETS } from "@/lib/aiAssistantActions";
 import { routeAiText } from "@/lib/aiAssistantRouter";
+import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 
 type Choice = { targetId: string; label: string; href: string };
 type Message = {
@@ -28,11 +29,21 @@ function MicIcon({ stroke }: { stroke: string }) {
 }
 
 /**
- * AI 비서 대화창 안쪽. 열리면 마이크가 바로 켜지고, 마이크가 켜져 있으면 큰 마이크가 중심이고
- * 마이크를 멈추거나 쓸 수 없으면 글자 입력창이 커진다. 규칙으로 화면 이동만 처리한다(0~1단계).
+ * AI 비서 대화창 안쪽. 열리면 소리로 인사하고, 인사가 끝나면 마이크가 켜진다(소리 안내를 끄면 바로 켜짐).
+ * 마이크가 켜져 있으면 마이크가 길어지고 입력창은 작아지며, 멈추거나 쓸 수 없으면 글자 입력창이 커진다.
+ * 규칙으로 화면 이동만 처리한다. 소리는 짧은 안내와 되묻기만 읽고, 예시 목록이나 값은 읽지 않는다.
  * 대화는 이 컴포넌트의 메모리에만 있고, 부모가 key 를 바꾸면 사라진다.
  */
-export function AiAssistantPanel({ active, onNavigate }: { active: boolean; onNavigate: () => void }) {
+export function AiAssistantPanel({
+  active,
+  sound,
+  onNavigate,
+}: {
+  active: boolean;
+  /** 소리 안내를 켰는지(머리말의 스피커 버튼) */
+  sound: boolean;
+  onNavigate: () => void;
+}) {
   const router = useRouter();
   // 인사 바로 다음에 말해 볼 수 있는 예시가 이어서 나온다
   const [messages, setMessages] = useState<Message[]>([
@@ -40,26 +51,81 @@ export function AiAssistantPanel({ active, onNavigate }: { active: boolean; onNa
     { id: 1, who: "bot", text: AI_HELP_TEXT, lines: AI_EXAMPLES },
   ]);
   const [text, setText] = useState("");
+  const [speaking, setSpeaking] = useState(false);
   const nextId = useRef(2);
   // 직전에 "골라 주세요"라고 물은 곳들(다음 말을 그중에서 고른 것으로 해석)
   const pending = useRef<string[]>([]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const wantFocus = useRef(false);
+  const soundRef = useRef(sound);
+  soundRef.current = sound;
+  const speech = useRef<{ cancel: () => void; then?: () => void } | null>(null);
 
   const push = (who: Message["who"], body: string, extra?: Pick<Message, "choices" | "lines">) => {
     const id = nextId.current++;
     setMessages((prev) => [...prev, { id, who, text: body, ...extra }]);
   };
 
+  /** 읽던 소리를 멈춘다. runThen 이면 읽은 뒤 하려던 일(마이크 켜기)도 바로 한다. */
+  const endSpeech = (runThen: boolean) => {
+    const current = speech.current;
+    if (!current) return;
+    speech.current = null;
+    current.cancel();
+    setSpeaking(false);
+    if (runThen) current.then?.();
+  };
+
+  /** 소리 안내가 켜져 있으면 읽고, 끝나면 then 을 한다. 꺼져 있거나 못 읽는 기기면 바로 then. */
+  const sayAloud = (line: string, then?: () => void) => {
+    endSpeech(false);
+    if (!soundRef.current || !speechSupported()) {
+      then?.();
+      return;
+    }
+    const entry: { cancel: () => void; then?: () => void } = { cancel: () => {}, then };
+    speech.current = entry;
+    setSpeaking(true);
+    entry.cancel = speakText(line, () => {
+      if (speech.current !== entry) return;
+      speech.current = null;
+      setSpeaking(false);
+      entry.then?.();
+    });
+  };
+
+  const voice = useAiAssistantVoice({
+    active,
+    autoStart: false,
+    onTranscript: (spoken) => handle(spoken),
+    onSilence: () => reply(SILENCE_TEXT),
+  });
+  const listening = voice.state === "listening";
+  // 안내 소리가 나는 동안에도 마이크 자리는 유지한다(마이크를 쓸 수 있는 기기에서만)
+  const micOk = voice.state === "listening" || voice.state === "off";
+  const voiceLayout = listening || (speaking && micOk);
+
+  /** 비서의 말을 글자로 보여 주고, 소리 안내가 켜져 있으면 읽는다. 듣던 중이면 읽는 동안 마이크를 잠시 끈다. */
+  const reply = (line: string, extra?: Pick<Message, "choices" | "lines">) => {
+    push("bot", line, extra);
+    if (!soundRef.current || !speechSupported()) return;
+    const wasListening = voice.state === "listening";
+    if (wasListening) voice.pause();
+    sayAloud(line, () => {
+      if (wasListening) voice.start();
+    });
+  };
+
   const go = (say: string, href: string) => {
     pending.current = [];
+    endSpeech(false);
     push("bot", say);
     router.push(href);
     onNavigate();
   };
 
-  const handle = (spoken: string) => {
+  function handle(spoken: string) {
     push("me", spoken);
     const result = routeAiText(spoken, pending.current);
     if (result.kind === "empty") return;
@@ -68,34 +134,40 @@ export function AiAssistantPanel({ active, onNavigate }: { active: boolean; onNa
       return;
     }
     pending.current = result.kind === "choose" ? result.choices.map((c) => c.targetId) : [];
-    push(
-      "bot",
+    reply(
       result.say,
       result.kind === "choose" ? { choices: result.choices } : result.kind === "help" ? { lines: AI_EXAMPLES } : undefined
     );
-  };
+  }
 
-  const voice = useAiAssistantVoice({
-    active,
-    onTranscript: handle,
-    onSilence: () => push("bot", SILENCE_TEXT),
-  });
-  const listening = voice.state === "listening";
+  // 열리면 인사를 읽고 마이크를 켠다. 닫히면 소리를 멈춘다.
+  useEffect(() => {
+    if (active) sayAloud(AI_GREETING, () => voice.start());
+    else endSpeech(false);
+    return () => endSpeech(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
+  // 소리 안내를 끄면 읽던 소리를 멈추고 바로 마이크를 켠다
+  useEffect(() => {
+    if (!sound) endSpeech(true);
+  }, [sound]);
 
   useEffect(() => {
     const el = bodyRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, listening]);
+  }, [messages, voiceLayout]);
 
   // 마이크 크기로 줄었던 입력창을 눌러 마이크를 멈추면, 입력창이 커진 뒤 바로 글자를 쓸 수 있게 한다
   useEffect(() => {
-    if (!listening && wantFocus.current) {
+    if (!voiceLayout && wantFocus.current) {
       wantFocus.current = false;
       inputRef.current?.focus();
     }
-  }, [listening]);
+  }, [voiceLayout]);
 
   const pick = (choice: Choice) => {
+    endSpeech(false);
     push("me", choice.label);
     const target = AI_NAV_TARGETS.find((t) => t.id === choice.targetId);
     go(target?.say ?? "이동할게요.", choice.href);
@@ -107,6 +179,18 @@ export function AiAssistantPanel({ active, onNavigate }: { active: boolean; onNa
     if (!spoken) return;
     setText("");
     handle(spoken);
+  };
+
+  const onMicClick = () => {
+    if (speaking) {
+      // 안내 소리를 끊고 바로 듣는다
+      endSpeech(false);
+      voice.start();
+    } else if (listening) {
+      voice.stop();
+    } else {
+      voice.start();
+    }
   };
 
   return (
@@ -135,8 +219,8 @@ export function AiAssistantPanel({ active, onNavigate }: { active: boolean; onNa
         ))}
       </div>
 
-      <form className="aiasst-pf" data-mode={listening ? "voice" : voice.state === "off" ? "text" : "nomic"} onSubmit={submit}>
-        {listening ? (
+      <form className="aiasst-pf" data-mode={voiceLayout ? "voice" : micOk ? "text" : "nomic"} onSubmit={submit}>
+        {voiceLayout ? (
           // 듣는 동안 글자 입력창은 마이크 크기로 줄어든다. 누르면 마이크를 멈추고 입력창이 다시 커진다
           <button
             type="button"
@@ -144,6 +228,7 @@ export function AiAssistantPanel({ active, onNavigate }: { active: boolean; onNa
             aria-label="글자로 입력"
             onClick={() => {
               wantFocus.current = true;
+              endSpeech(false);
               voice.stop();
             }}
           >
@@ -165,18 +250,18 @@ export function AiAssistantPanel({ active, onNavigate }: { active: boolean; onNa
             maxLength={200}
           />
         )}
-        {voice.state === "listening" || voice.state === "off" ? (
+        {micOk ? (
           <button
             type="button"
             className="aiasst-mic"
-            data-on={listening ? "1" : undefined}
-            aria-label={listening ? "마이크 끄기" : "마이크 켜기"}
-            onClick={listening ? voice.stop : voice.start}
+            data-on={voiceLayout && !speaking ? "1" : undefined}
+            aria-label={speaking ? "안내를 멈추고 말하기" : voiceLayout ? "마이크 끄기" : "마이크 켜기"}
+            onClick={onMicClick}
           >
             <MicIcon stroke="#fff" />
-            {listening ? (
+            {voiceLayout ? (
               <span className="aiasst-ml" role="status">
-                {voice.interim ? `“${voice.interim}”` : "듣고 있어요"}
+                {speaking ? "안내 중이에요" : voice.interim ? `“${voice.interim}”` : "듣고 있어요"}
               </span>
             ) : null}
           </button>

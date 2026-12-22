@@ -27,6 +27,50 @@ async function open(page: Page, user: ReturnType<typeof uniqueUser>) {
   return (await getAppAuth(page))?.user.id ?? null;
 }
 
+/**
+ * 가짜 소리 안내: 읽을 글을 window.__spoken 에 모은다.
+ * manual 이면 window.__endSpeech() 를 불러야 읽기가 끝난다(아니면 곧바로 끝남).
+ */
+async function installFakeSpeech(page: Page, manual: boolean) {
+  await page.addInitScript((isManual: boolean) => {
+    const w = window as unknown as Record<string, unknown>;
+    const spoken: string[] = [];
+    let current: { onend: (() => void) | null } | null = null;
+    class FakeUtterance {
+      text: string;
+      lang = "";
+      rate = 1;
+      voice: unknown = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    w.SpeechSynthesisUtterance = FakeUtterance;
+    w.__spoken = spoken;
+    w.__endSpeech = () => {
+      const u = current;
+      current = null;
+      u?.onend?.();
+    };
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: {
+        speak(u: FakeUtterance) {
+          spoken.push(u.text);
+          current = u;
+          if (!isManual) window.setTimeout(() => (w.__endSpeech as () => void)(), 30);
+        },
+        cancel() {
+          current = null;
+        },
+        getVoices: () => [],
+      },
+    });
+  }, manual);
+}
+
 test("AI 비서 버튼: 하단바와 겹치지 않고, 끌면 따라오며 가장자리에 붙고, 새로 열어도 위치를 기억한다", async ({ page }) => {
   const user = uniqueUser("aiasst");
   let userId: string | null = null;
@@ -187,6 +231,7 @@ test("AI 비서 대화: 이동·사용법·거절을 규칙으로 처리하고, 
   let userId: string | null = null;
   try {
     await page.setViewportSize({ width: 390, height: 780 });
+    await installFakeSpeech(page, false);
     // 음성 인식을 못 쓰는 기기: 처음부터 글자 입력창이 중심이고 마이크 버튼은 없다
     await page.addInitScript(() => {
       const w = window as unknown as Record<string, unknown>;
@@ -246,6 +291,7 @@ test("AI 비서 마이크: 열면 바로 듣고, 말하면 처리하고, 멈추�
   let userId: string | null = null;
   try {
     await page.setViewportSize({ width: 390, height: 780 });
+    await installFakeSpeech(page, false);
     // 가짜 음성 인식: start() 되면 window.__rec 에 잡히고, window.__say(글) 로 한 문장을 말한 것으로 만든다
     await page.addInitScript(() => {
       class Fake {
@@ -303,6 +349,87 @@ test("AI 비서 마이크: 열면 바로 듣고, 말하면 처리하고, 멈추�
     await page.evaluate(() => (window as unknown as { __say: (t: string) => void }).__say("매물 등록해줘"));
     await expect(page).toHaveURL(/\/properties\/new/, { timeout: 30_000 });
     await expect(dialog).not.toHaveAttribute("data-open", "1");
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 소리 안내: 인사를 읽은 뒤 마이크가 켜지고, 되묻기는 읽되 예시는 읽지 않으며, 소리를 끄면 바로 듣는다", async ({ page }) => {
+  const user = uniqueUser("aiasst");
+  let userId: string | null = null;
+  try {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await installFakeSpeech(page, true);
+    await page.addInitScript(() => {
+      class Fake {
+        lang = "";
+        continuous = false;
+        interimResults = false;
+        onresult: ((e: unknown) => void) | null = null;
+        onerror: ((e: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        start() {
+          (window as unknown as { __rec: Fake; __starts: number }).__rec = this;
+          (window as unknown as { __starts: number }).__starts = ((window as unknown as { __starts?: number }).__starts ?? 0) + 1;
+        }
+        stop() {
+          this.onend?.();
+        }
+        abort() {}
+      }
+      const w = window as unknown as Record<string, unknown>;
+      w.SpeechRecognition = Fake;
+      w.webkitSpeechRecognition = Fake;
+      w.__say = (text: string) => {
+        const rec = (window as unknown as { __rec: Fake }).__rec;
+        rec.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] });
+        rec.onend?.();
+      };
+    });
+    userId = await open(page, user);
+    const btn = page.getByRole("button", { name: "AI 비서", exact: true });
+    const dialog = page.getByRole("dialog", { name: "AI 비서 대화" });
+    const spoken = () => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
+    const starts = () => page.evaluate(() => (window as unknown as { __starts?: number }).__starts ?? 0);
+
+    // 열면 인사를 읽는 동안에는 마이크가 아직 켜지지 않는다
+    await btn.click();
+    await expect(dialog.getByText("안내 중이에요")).toBeVisible();
+    expect(await spoken()).toEqual(["안녕하세요! 오늘은 뭘 도와드릴까요?"]);
+    expect(await starts()).toBe(0);
+
+    // 인사가 끝나면 마이크가 켜진다
+    await page.evaluate(() => (window as unknown as { __endSpeech: () => void }).__endSpeech());
+    await expect(dialog.getByText("듣고 있어요")).toBeVisible();
+    expect(await starts()).toBe(1);
+
+    // 말이 없어 브라우저가 끝내도 정해 둔 시간(15초) 전에는 꺼지지 않고 다시 듣는다
+    await page.evaluate(() => (window as unknown as { __rec: { onend: () => void } }).__rec.onend());
+    await expect.poll(starts).toBe(2);
+    await expect(dialog.getByText("듣고 있어요")).toBeVisible();
+    await expect(dialog.getByText("말씀이 없으시네요.")).toHaveCount(0);
+
+    // 되묻기는 소리로 읽고(읽는 동안 마이크는 잠시 꺼짐), 예시 목록은 읽지 않는다
+    await page.evaluate(() => (window as unknown as { __say: (t: string) => void }).__say("고객이랑 매물 목록 보여줘"));
+    await expect(dialog.getByText("어느 쪽을 열까요?")).toBeVisible();
+    await expect(dialog.getByText("안내 중이에요")).toBeVisible();
+    expect(await spoken()).toEqual(["안녕하세요! 오늘은 뭘 도와드릴까요?", "어느 쪽을 열까요?"]);
+    await page.evaluate(() => (window as unknown as { __endSpeech: () => void }).__endSpeech());
+    await expect(dialog.getByText("듣고 있어요")).toBeVisible();
+    expect(await starts()).toBe(3);
+
+    // 닫고 다시 열어 소리를 끄면, 인사는 읽지 않고 바로 듣는다
+    await dialog.getByRole("button", { name: "소리 끄기", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "소리 켜기", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "AI 비서 닫기", exact: true }).click();
+    await page.waitForTimeout(700);
+    const before = (await spoken()).length;
+    await btn.click();
+    await expect(dialog.getByText("듣고 있어요")).toBeVisible();
+    expect((await spoken()).length).toBe(before);
+
+    // 소리 끄기 선택은 기기에 남는다
+    expect(await page.evaluate(() => window.localStorage.getItem("ai-assistant:sound"))).toBe("0");
   } finally {
     await purgeE2eUser(userId).catch(() => undefined);
   }

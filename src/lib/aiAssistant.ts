@@ -23,6 +23,29 @@ export const AI_HINT_TYPING_MS = 1_000;
 export const AI_POS_KEY = "ai-assistant:pos";
 export const AI_HINT_KEY = "ai-assistant:hint";
 export const AI_USED_KEY = "ai-assistant:used";
+/** 소리 안내를 켰는지 꺼 두었는지 기억하는 키("0"이면 끔) */
+export const AI_SOUND_KEY = "ai-assistant:sound";
+
+/** 말이 없어도 마이크가 이만큼은 계속 기다린다(브라우저가 중간에 끝내면 다시 듣는다). */
+export const AI_SILENCE_LIMIT_MS = 15_000;
+
+/** 말이 없던 시간이 기다리는 한도를 넘었는지. */
+export function silenceExpired(sinceMs: number, nowMs: number, limitMs = AI_SILENCE_LIMIT_MS): boolean {
+  return nowMs - sinceMs >= limitMs;
+}
+
+/** 저장값이 없거나 이상하면 소리 안내는 켜짐이다. */
+export function parseSoundPref(raw: string | null): boolean {
+  return raw !== "0";
+}
+
+/**
+ * 소리 안내가 끝났다는 신호(onend)를 못 받는 기기를 위한 안전 시간.
+ * 이 시간이 지나면 끝난 것으로 보고 다음 단계(마이크 켜기)로 넘어간다.
+ */
+export function speechFallbackMs(text: string): number {
+  return 2500 + Array.from(text).length * 350;
+}
 
 export type AiHintStore = { sinceMs: number; index: number };
 export type AiPosRatio = { xr: number; yr: number };

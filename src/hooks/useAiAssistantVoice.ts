@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { silenceExpired } from "@/lib/aiAssistant";
 
 /**
  * AI 비서 전용 마이크(글자로 바꾸기만 한다). 일정 대화·등록 마이크와 분리돼 있다.
@@ -37,6 +38,8 @@ function recognitionConstructor(): (new () => Recognition) | undefined {
 export function useAiAssistantVoice(o: {
   /** 대화창이 열려 있는 동안만 true. 닫히면 마이크를 끈다. */
   active: boolean;
+  /** false 면 열려도 스스로 켜지 않는다(인사가 끝난 뒤 start 를 부르는 쪽이 켠다). 기본 true */
+  autoStart?: boolean;
   onTranscript: (text: string) => void;
   onSilence: () => void;
 }) {
@@ -47,6 +50,8 @@ export function useAiAssistantVoice(o: {
   const rec = useRef<Recognition | null>(null);
   const wanted = useRef(false);
   const gotResult = useRef(false);
+  /** 마지막으로 말을 기다리기 시작한 시각(말이 들어오거나 사용자가 켜면 새로 센다) */
+  const silentSince = useRef(0);
   const restartTimer = useRef<number | undefined>(undefined);
   const callbacks = useRef(o);
   callbacks.current = o;
@@ -92,6 +97,7 @@ export function useAiAssistantVoice(o: {
       setInterim(partial);
       if (finalText.trim()) {
         gotResult.current = true;
+        silentSince.current = Date.now();
         setInterim("");
         callbacks.current.onTranscript(finalText.trim());
       }
@@ -119,6 +125,13 @@ export function useAiAssistantVoice(o: {
         }, 300);
         return;
       }
+      if (!silenceExpired(silentSince.current, Date.now())) {
+        // 브라우저가 말이 없어 끝냈어도 정해 둔 시간까지는 계속 듣는다
+        restartTimer.current = window.setTimeout(() => {
+          if (wanted.current && callbacks.current.active) begin();
+        }, 200);
+        return;
+      }
       wanted.current = false;
       setState("off");
       callbacks.current.onSilence();
@@ -137,8 +150,14 @@ export function useAiAssistantVoice(o: {
 
   const start = useCallback(() => {
     if (rec.current || !recognitionConstructor()) return;
+    silentSince.current = Date.now();
     begin();
   }, [begin]);
+
+  /** 안내 소리가 마이크에 섞이지 않게 잠시 끈다. 상태 표시는 그대로 두고, 다시 켜려면 start 를 부른다. */
+  const pause = useCallback(() => {
+    teardown();
+  }, [teardown]);
 
   const stop = useCallback(() => {
     teardown();
@@ -147,11 +166,11 @@ export function useAiAssistantVoice(o: {
 
   // 열리면 바로 듣고, 닫히면 끈다
   useEffect(() => {
-    if (o.active) start();
-    else stop();
+    if (!o.active) stop();
+    else if (o.autoStart ?? true) start();
     return () => teardown();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.active]);
 
-  return { state, interim, start, stop };
+  return { state, interim, start, stop, pause };
 }

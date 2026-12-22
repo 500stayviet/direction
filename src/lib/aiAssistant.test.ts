@@ -13,6 +13,10 @@ import {
   hintMessageAt,
   parseHintStore,
   parsePos,
+  parseSoundPref,
+  speechFallbackMs,
+  silenceExpired,
+  AI_SILENCE_LIMIT_MS,
   pxToRatio,
   ratioToPx,
   snapToSide,
@@ -119,3 +123,27 @@ describe("AI 비서 안내 말풍선 규칙", () => {
     assert.equal(bubblePlacement({ ...wide, btnX: 120 }).left, false);
   });
 });
+
+describe("말이 없을 때 기다리는 시간", () => {
+  it("한도(15초) 전에는 계속 기다리고, 넘으면 멈춘다", () => {
+    assert.equal(AI_SILENCE_LIMIT_MS, 15_000);
+    assert.equal(silenceExpired(1000, 1000 + 8_000), false);
+    assert.equal(silenceExpired(1000, 1000 + 14_999), false);
+    assert.equal(silenceExpired(1000, 1000 + 15_000), true);
+  });
+});
+
+describe("소리 안내 설정", () => {
+  it("저장값이 없거나 이상하면 켜짐, 0이면 꺼짐", () => {
+    assert.equal(parseSoundPref(null), true);
+    assert.equal(parseSoundPref("1"), true);
+    assert.equal(parseSoundPref("abc"), true);
+    assert.equal(parseSoundPref("0"), false);
+  });
+
+  it("끝 신호가 없을 때 쓰는 안전 시간은 글이 길수록 늘어난다", () => {
+    assert.ok(speechFallbackMs("안녕하세요") < speechFallbackMs("안녕하세요! 오늘은 뭘 도와드릴까요?"));
+    assert.ok(speechFallbackMs("") >= 2500);
+  });
+});
+

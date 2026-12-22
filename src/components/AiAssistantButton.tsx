@@ -15,6 +15,8 @@ import {
   AI_DEFAULT_POS,
   AI_HINT_KEY,
   AI_USED_KEY,
+  AI_SOUND_KEY,
+  parseSoundPref,
   AI_HINT_SHOW_MS,
   AI_HINT_TYPING_MS,
   AI_POS_KEY,
@@ -32,6 +34,7 @@ import {
   type AiPosRatio,
 } from "@/lib/aiAssistant";
 import { AiAssistantPanel } from "@/components/AiAssistantPanel";
+import { speechSupported } from "@/lib/aiAssistantSpeech";
 
 /** 제목 줄(뒤로가기·수정 버튼)을 가리지 않는 위쪽 한계 */
 const TOP_LIMIT = 72;
@@ -92,6 +95,9 @@ function AiAssistant() {
   const [open, setOpen] = useState(false);
   // 대화 내용은 닫으면 지운다(창이 열려 있는 동안만 기억): 값이 바뀌면 대화창 안쪽이 새로 만들어진다
   const [session, setSession] = useState(0);
+  // 소리 안내(인사·되묻기를 읽어 줌) 켜짐 여부. 기기에 기억한다
+  const [sound, setSound] = useState(true);
+  const canSpeak = typeof window !== "undefined" && speechSupported();
   // 아래에 입력줄(마이크·보내기)이 있는 화면에서는 버튼이 가리지 않도록 잠시 숨긴다
   const [away, setAway] = useState(false);
   const [hint, setHint] = useState<{ id: number; text: string } | null>(null);
@@ -146,6 +152,7 @@ function AiAssistant() {
   }, []);
 
   useLayoutEffect(() => {
+    setSound(parseSoundPref(readStorage(AI_SOUND_KEY)));
     setRatio(parsePos(readStorage(AI_POS_KEY)));
     measure();
   }, [measure]);
@@ -408,11 +415,31 @@ function AiAssistant() {
             <StarIcon className="h-[18px] w-[18px]" />
             AI 비서
           </span>
-          <button ref={closeRef} type="button" className="aiasst-px" aria-label="AI 비서 닫기" onClick={close}>
-            ✕
-          </button>
+          <span className="aiasst-hr">
+            {canSpeak ? (
+              <button
+                type="button"
+                className="aiasst-px"
+                aria-label={sound ? "소리 끄기" : "소리 켜기"}
+                aria-pressed={sound}
+                onClick={() => {
+                  const next = !sound;
+                  setSound(next);
+                  writeStorage(AI_SOUND_KEY, next ? "1" : "0");
+                }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="aiasst-spk">
+                  <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="#fff" />
+                  {sound ? <path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" /> : <path d="M16 9.5l5 5M21 9.5l-5 5" />}
+                </svg>
+              </button>
+            ) : null}
+            <button ref={closeRef} type="button" className="aiasst-px" aria-label="AI 비서 닫기" onClick={close}>
+              ✕
+            </button>
+          </span>
         </header>
-        <AiAssistantPanel key={session} active={open} onNavigate={close} />
+        <AiAssistantPanel key={session} active={open} sound={sound} onNavigate={close} />
       </section>
 
       <div
@@ -497,7 +524,9 @@ const CSS = `
 .aiasst-panel[data-open]{pointer-events:auto;opacity:1;transform:none}
 .aiasst-ph{display:flex;align-items:center;justify-content:space-between;padding:13px 14px;color:#fff;font-size:17px;font-weight:800;background:linear-gradient(120deg,#4A7BF4,#7B45E6)}
 .aiasst-pt{display:flex;align-items:center;gap:6px}
-.aiasst-px{width:44px;height:44px;margin:-4px -4px -4px 0;border:0;border-radius:50%;background:rgba(255,255,255,.24);color:#fff;font-size:20px;line-height:1;cursor:pointer}
+.aiasst-hr{display:flex;align-items:center;gap:6px}
+.aiasst-spk{width:22px;height:22px;margin:auto}
+.aiasst-px{display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:-4px -4px -4px 0;border:0;border-radius:50%;background:rgba(255,255,255,.24);color:#fff;font-size:20px;line-height:1;cursor:pointer}
 .aiasst-pb{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f7f5ff}
 .aiasst-m{align-self:flex-start;max-width:86%;padding:10px 13px;border:1px solid #e3dcff;border-radius:16px;border-top-left-radius:6px;background:#fff;color:#2b2160;font-size:15px;font-weight:600;line-height:1.5}
 .aiasst-m[data-me]{align-self:flex-end;border-color:transparent;border-radius:16px;border-top-right-radius:6px;background:linear-gradient(135deg,#4A7BF4,#7B45E6);color:#fff}
