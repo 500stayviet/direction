@@ -9,8 +9,8 @@ import {
   uniqueUser,
 } from "./helpers";
 
-// 기능 스위치(NEXT_PUBLIC_AI_ASSISTANT_UI=1)를 켠 개발 서버에서만 실행한다.
-test.skip(process.env.NEXT_PUBLIC_AI_ASSISTANT_UI !== "1", "AI 비서 UI 스위치가 꺼져 있습니다.");
+// 기능 스위치가 꺼진(NEXT_PUBLIC_AI_ASSISTANT_UI=0) 개발 서버에서는 건너뛴다.
+test.skip(process.env.NEXT_PUBLIC_AI_ASSISTANT_UI === "0", "AI 비서 UI 스위치가 꺼져 있습니다.");
 
 test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
@@ -99,13 +99,15 @@ test("AI 비서 버튼: 누르면 버튼 자리에서 대화창이 커지고 닫
     await btn.click();
     await expect(dialog).toHaveAttribute("data-open", "1");
     await expect(dialog.getByText("대화 기능은 곧 연결돼요")).toBeVisible();
+    // 열려 있는 동안 버튼은 숨는다
+    await expect(btn).toBeHidden();
     const panel = (await dialog.boundingBox())!;
     expect(panel.x).toBeGreaterThanOrEqual(0);
     expect(panel.x + panel.width).toBeLessThanOrEqual(390);
     const bar = (await page.locator("[data-bottom-tab-bar]").boundingBox())!;
     expect(panel.y + panel.height).toBeLessThanOrEqual(bar.y);
 
-    await page.getByRole("button", { name: "닫기", exact: true }).click();
+    await page.getByRole("button", { name: "AI 비서 닫기", exact: true }).click();
     await expect(dialog).not.toHaveAttribute("data-open", "1");
     await expect(btn).toBeVisible();
 
@@ -113,6 +115,18 @@ test("AI 비서 버튼: 누르면 버튼 자리에서 대화창이 커지고 닫
     await expect(dialog).toHaveAttribute("data-open", "1");
     await page.keyboard.press("Escape");
     await expect(dialog).not.toHaveAttribute("data-open", "1");
+    await expect(btn).toBeVisible();
+
+    // 아래에 입력줄이 있는 화면(표시가 붙은 요소가 있을 때)에서는 버튼이 숨고, 사라지면 돌아온다
+    await page.evaluate(() => {
+      const el = document.createElement("div");
+      el.id = "zz-away";
+      el.setAttribute("data-ai-assistant-hide", "");
+      document.body.appendChild(el);
+    });
+    await expect(btn).toBeHidden();
+    await page.evaluate(() => document.getElementById("zz-away")?.remove());
+    await expect(btn).toBeVisible();
   } finally {
     await purgeE2eUser(userId).catch(() => undefined);
   }

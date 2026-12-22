@@ -39,6 +39,9 @@ const DRAG_THRESHOLD = 6;
 
 type Geo = { width: number; height: number; barTop: number; btnW: number; btnH: number };
 
+/** 일정 대화·채팅 입력줄처럼 아래쪽 조작을 가리면 안 되는 화면의 표시. */
+const AWAY_SELECTOR = "[data-agenda-controls],[data-ai-assistant-hide]";
+
 function readStorage(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
@@ -86,6 +89,8 @@ function AiAssistant() {
   const [ratio, setRatio] = useState<AiPosRatio>(AI_DEFAULT_POS);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
   const [open, setOpen] = useState(false);
+  // 아래에 입력줄(마이크·보내기)이 있는 화면에서는 버튼이 가리지 않도록 잠시 숨긴다
+  const [away, setAway] = useState(false);
   const [hint, setHint] = useState<{ id: number; text: string } | null>(null);
   const [phase, setPhase] = useState<"typing" | "text">("typing");
   const [typed, setTyped] = useState(0);
@@ -156,6 +161,14 @@ function AiAssistant() {
     };
   }, [measure]);
 
+  useEffect(() => {
+    const check = () => setAway(document.querySelector(AWAY_SELECTOR) !== null);
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
   // ----- 안내 말풍선: 사용 시간이 쌓이고 화면이 멈췄을 때만 -----
   const persistHint = useCallback(() => {
     writeStorage(
@@ -172,6 +185,7 @@ function AiAssistant() {
     const blockedNow = () => {
       const s = stateRef.current;
       if (!s.ready || s.open || s.dragging || s.hint) return true;
+      if (document.querySelector(AWAY_SELECTOR)) return true;
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return true;
       return document.querySelector('[aria-modal="true"]') !== null;
@@ -272,7 +286,8 @@ function AiAssistant() {
   // ----- 열기·닫기 -----
   const close = useCallback(() => {
     setOpen(false);
-    btnRef.current?.focus();
+    // 버튼이 다시 나타난 뒤에 포커스를 돌려준다
+    window.requestAnimationFrame(() => btnRef.current?.focus());
   }, []);
 
   useEffect(() => {
@@ -388,7 +403,7 @@ function AiAssistant() {
             <StarIcon className="h-[18px] w-[18px]" />
             AI 비서
           </span>
-          <button ref={closeRef} type="button" className="aiasst-px" aria-label="닫기" onClick={close}>
+          <button ref={closeRef} type="button" className="aiasst-px" aria-label="AI 비서 닫기" onClick={close}>
             ✕
           </button>
         </header>
@@ -418,6 +433,8 @@ function AiAssistant() {
         className="aiasst-pill"
         data-drag={dragging ? "1" : undefined}
         data-hint={hint ? "1" : undefined}
+        data-open={open || away ? "1" : undefined}
+        inert={open || away}
         style={{ left: px.x, top: px.y }}
       >
         {hint ? (
@@ -494,7 +511,7 @@ const CSS = `
 .aiasst-panel[data-open]{pointer-events:auto;opacity:1;transform:none}
 .aiasst-ph{display:flex;align-items:center;justify-content:space-between;padding:13px 14px;color:#fff;font-size:17px;font-weight:800;background:linear-gradient(120deg,#4A7BF4,#7B45E6)}
 .aiasst-pt{display:flex;align-items:center;gap:6px}
-.aiasst-px{width:36px;height:36px;border:0;border-radius:50%;background:rgba(255,255,255,.24);color:#fff;font-size:15px;cursor:pointer}
+.aiasst-px{width:44px;height:44px;margin:-4px -4px -4px 0;border:0;border-radius:50%;background:rgba(255,255,255,.24);color:#fff;font-size:20px;line-height:1;cursor:pointer}
 .aiasst-pb{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f7f5ff}
 .aiasst-m{align-self:flex-start;max-width:86%;padding:10px 13px;border:1px solid #e3dcff;border-radius:16px;border-top-left-radius:6px;background:#fff;color:#2b2160;font-size:15px;font-weight:600;line-height:1.5}
 .aiasst-pf{display:flex;align-items:center;gap:8px;padding:10px 12px 12px;background:#f7f5ff}
@@ -504,7 +521,9 @@ const CSS = `
 .aiasst-mic{background:linear-gradient(135deg,#8B3FE8,#D23FD0)}
 .aiasst-send{background:linear-gradient(135deg,#4A7BF4,#7B45E6)}
 .aiasst-pill{position:absolute;z-index:3;width:max-content;pointer-events:none;transition:left .28s cubic-bezier(.22,1,.36,1),top .28s cubic-bezier(.22,1,.36,1)}
+.aiasst-pill{transition:left .28s cubic-bezier(.22,1,.36,1),top .28s cubic-bezier(.22,1,.36,1),opacity .2s .2s,transform .2s .2s}
 .aiasst-pill[data-drag]{transition:none}
+.aiasst-pill[data-open]{opacity:0;transform:scale(.5);visibility:hidden;pointer-events:none;transition:opacity .15s,transform .15s,visibility 0s .15s}
 .aiasst-pill[data-hint]{animation:aiasst-sway 1.5s ease-in-out infinite}
 .aiasst-btn{position:relative;display:flex;align-items:center;gap:5px;height:40px;padding:0 13px 0 10px;overflow:hidden;border:2px solid #fff;border-radius:999px;color:#fff;font-size:15px;font-weight:900;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;pointer-events:auto;animation:aiasst-glow var(--glow) ease-in-out infinite;box-shadow:0 0 0 1px rgba(15,23,42,.12),0 6px 16px rgba(76,63,208,.45);transition:transform .15s}
 .aiasst-pill[data-drag] .aiasst-btn{transform:scale(1.07);cursor:grabbing}

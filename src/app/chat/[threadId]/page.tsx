@@ -1153,6 +1153,7 @@ function ChatThreadView({ userId, threadId, epoch }: { userId: string | null; th
 
           {canSend ? (
           <form
+            data-ai-assistant-hide
             className="shrink-0 border-t border-gray-100 bg-white px-1 py-2"
             onSubmit={(e) => {
               e.preventDefault();
