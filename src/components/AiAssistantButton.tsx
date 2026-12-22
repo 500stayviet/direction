@@ -505,20 +505,21 @@ const CSS = `
 .aiasst-chb{min-height:44px;padding:0 16px;border:1.5px solid #d6cbff;border-radius:999px;background:#fff;color:#5B3BD6;font-size:15px;font-weight:700;cursor:pointer}
 .aiasst-chb:active{background:#f1ecff}
 .aiasst-eg{margin-top:6px;color:#5B3BD6;font-weight:700}
-.aiasst-pf{display:grid;grid-template-columns:minmax(0,1fr) 54px 54px;gap:8px;align-items:center;padding:8px 12px 12px;background:#f7f5ff;transition:grid-template-columns .32s cubic-bezier(.22,1,.36,1)}
-.aiasst-pf[data-mode="voice"]{grid-template-columns:54px minmax(0,1fr) 54px}
-.aiasst-pf[data-mode="nomic"]{grid-template-columns:minmax(0,1fr) 54px}
-.aiasst-in{width:100%;min-width:0;height:54px;padding:0 18px;border:1.5px solid #d6cbff;border-radius:999px;background:#fff;color:#2b2160;font-size:17px}
-.aiasst-kb{display:flex;align-items:center;justify-content:center;width:54px;height:54px;border:1.5px solid #d6cbff;border-radius:50%;background:#fff;cursor:pointer}
-.aiasst-kb svg{width:26px;height:26px}
-.aiasst-mic{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-width:0;height:54px;padding:0;overflow:hidden;border:0;border-radius:999px;background:linear-gradient(135deg,#8B3FE8,#D23FD0);color:#fff;cursor:pointer}
-.aiasst-mic svg{flex:none;width:26px;height:26px}
-.aiasst-mic[data-on]{padding:0 16px;animation:aiasst-micglow 1.6s ease-in-out infinite}
-.aiasst-ml{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:800}
-.aiasst-ic{display:flex;align-items:center;justify-content:center;width:54px;height:54px;border:0;border-radius:50%;cursor:pointer}
+.aiasst-pf{display:grid;grid-template-columns:minmax(0,1fr) 46px 46px;gap:8px;align-items:center;padding:8px 12px 12px;background:#f7f5ff;transition:grid-template-columns .32s cubic-bezier(.22,1,.36,1)}
+.aiasst-pf[data-mode="voice"]{grid-template-columns:46px minmax(0,1fr) 46px}
+.aiasst-pf[data-mode="nomic"]{grid-template-columns:minmax(0,1fr) 46px}
+.aiasst-in{width:100%;min-width:0;height:46px;padding:0 16px;border:1.5px solid #d6cbff;border-radius:999px;background:#fff;color:#2b2160;font-size:16px;outline:none}
+.aiasst-in:focus{border-color:#a98af5;box-shadow:0 0 0 3px rgba(169,138,245,.25)}
+.aiasst-kb{display:flex;align-items:center;justify-content:center;width:46px;height:46px;border:1.5px solid #d6cbff;border-radius:50%;background:#fff;cursor:pointer}
+.aiasst-kb svg{width:22px;height:22px}
+.aiasst-mic{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-width:0;height:46px;padding:0;overflow:hidden;border:0;border-radius:999px;background:linear-gradient(135deg,#B48AF2,#E08FE0);color:#fff;cursor:pointer}
+.aiasst-mic svg{flex:none;width:22px;height:22px}
+.aiasst-mic[data-on]{padding:0 16px;background:linear-gradient(135deg,#A06CF0,#D872DB);animation:aiasst-micglow 1.6s ease-in-out infinite}
+.aiasst-ml{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:800}
+.aiasst-ic{display:flex;align-items:center;justify-content:center;width:46px;height:46px;border:0;border-radius:50%;cursor:pointer}
 .aiasst-ic:disabled{opacity:.5;cursor:default}
-.aiasst-ic svg{width:24px;height:24px}
-.aiasst-send{background:linear-gradient(135deg,#4A7BF4,#7B45E6)}
+.aiasst-ic svg{width:22px;height:22px}
+.aiasst-send{background:linear-gradient(135deg,#7F9EF7,#A07CEE)}
 .aiasst-pill{position:absolute;z-index:3;width:max-content;pointer-events:none;transition:left .28s cubic-bezier(.22,1,.36,1),top .28s cubic-bezier(.22,1,.36,1)}
 .aiasst-pill{transition:left .28s cubic-bezier(.22,1,.36,1),top .28s cubic-bezier(.22,1,.36,1),opacity .2s .2s,transform .2s .2s}
 .aiasst-pill[data-drag]{transition:none}

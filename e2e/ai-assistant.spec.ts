@@ -284,7 +284,7 @@ test("AI 비서 마이크: 열면 바로 듣고, 말하면 처리하고, 멈추�
     // 듣는 동안 입력창은 마이크 크기로 줄고, 마이크가 넓어진다
     const small = (await dialog.getByRole("button", { name: "글자로 입력", exact: true }).boundingBox())!;
     const wide = (await dialog.getByRole("button", { name: "마이크 끄기", exact: true }).boundingBox())!;
-    expect(small.width).toBeLessThanOrEqual(56);
+    expect(small.width).toBeLessThanOrEqual(48);
     expect(wide.width).toBeGreaterThan(small.width * 2);
     expect(wide.x).toBeGreaterThan(small.x);
 
@@ -293,7 +293,7 @@ test("AI 비서 마이크: 열면 바로 듣고, 말하면 처리하고, 멈추�
     const input = dialog.getByRole("textbox", { name: "메시지 입력" });
     await expect(input).toBeVisible();
     const box = (await input.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(52);
+    expect(box.height).toBeGreaterThanOrEqual(44);
     await dialog.getByRole("button", { name: "마이크 켜기", exact: true }).click();
     await expect(dialog.getByText("듣고 있어요")).toBeVisible();
 
