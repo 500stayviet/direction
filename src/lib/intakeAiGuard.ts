@@ -49,7 +49,7 @@ export function resetIntakeAiGuardForTests(): void {
   errorLogAt.clear();
 }
 
-/** 같은 [AI] 에러가 연속이면 관리자 탭만 조용히. 다음 요청은 다시 DeepSeek를 시도한다. */
+/** 같은 [AI] 에러가 연속이면 관리자 탭만 조용히. 다음 요청은 다시 AI를 시도한다. */
 export function shouldLogIntakeAiError(kind: string, now = Date.now()): boolean {
   const key = kind.trim() || "unknown";
   const prev = errorLogAt.get(key) ?? 0;
@@ -58,7 +58,9 @@ export function shouldLogIntakeAiError(kind: string, now = Date.now()): boolean 
   return true;
 }
 
-export function isIntakeAiKeyConfigured(key = process.env.DEEPSEEK_API_KEY): boolean {
+export function isIntakeAiKeyConfigured(
+  key = process.env.OPENAI_API_KEY || process.env.DEEPSEEK_API_KEY
+): boolean {
   return Boolean(key?.trim());
 }
 

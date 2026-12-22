@@ -9,6 +9,7 @@ import {
 } from "@/lib/intakeAi";
 import type { IntakeKind } from "@/lib/intakeParse";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
+import { callAiJson, describeAiResult, type AiProviderName } from "@/lib/aiProvider";
 import {
   decideIntakeAiCall,
   isIntakeAiKeyConfigured,
@@ -16,10 +17,6 @@ import {
 } from "@/lib/intakeAiGuard";
 
 export const maxDuration = 15;
-
-const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
-const DEEPSEEK_MODEL = "deepseek-v4-flash";
-const DEEPSEEK_TIMEOUT_MS = 8000;
 
 const SYSTEM_PROMPT = [
   "한국 부동산 중개 입력 보조다.",
@@ -35,13 +32,6 @@ const SYSTEM_PROMPT = [
   "가능한 키: name, buildingName, gu, dong, jibun, roomNo, dealType(매매|전세|월세), deposit, monthlyRent, moveInFrom(YYYY-MM-DD), moveInTo, moveInImmediate, memo.",
   "모르면 그 키를 생략한다. JSON 객체만 출력한다.",
 ].join(" ");
-
-type DeepSeekChatResponse = {
-  choices?: Array<{
-    message?: { content?: string | null };
-  }>;
-  error?: { message?: string; type?: string };
-};
 
 function emptyOk() {
   return NextResponse.json({ ok: true, patch: {} });
@@ -64,25 +54,30 @@ function logAiError(opts: {
   });
 }
 
-function classifyDeepSeekError(status: number, body: string): {
+function classifyAiError(
+  provider: AiProviderName,
+  status: number,
+  body: string
+): {
   status: number;
   message: string;
 } {
+  const name = provider === "openai" ? "OpenAI" : "DeepSeek";
   const lower = body.toLowerCase();
   if (
     status === 402 ||
     /insufficient|balance|quota|credits|payment required/.test(lower) ||
     /잔고|크레딧/.test(body)
   ) {
-    return { status: 502, message: "[AI] DeepSeek 잔고 부족" };
+    return { status: 502, message: `[AI] ${name} 잔고 부족` };
   }
   if (status === 401) {
-    return { status: 502, message: "[AI] DeepSeek 인증 실패" };
+    return { status: 502, message: `[AI] ${name} 인증 실패` };
   }
   if (status === 429) {
-    return { status: 502, message: "[AI] DeepSeek 호출 제한" };
+    return { status: 502, message: `[AI] ${name} 호출 제한` };
   }
-  return { status: 502, message: "[AI] DeepSeek 호출 실패" };
+  return { status: 502, message: `[AI] ${name} 호출 실패` };
 }
 
 function extractJsonObject(text: string): unknown {
@@ -98,69 +93,6 @@ function extractJsonObject(text: string): unknown {
       return JSON.parse(raw.slice(start, end + 1)) as unknown;
     }
     throw new Error("not json");
-  }
-}
-
-async function callDeepSeek(userPrompt: string): Promise<{
-  ok: true;
-  content: string;
-} | {
-  ok: false;
-  status: number;
-  body: string;
-}> {
-  const key = process.env.DEEPSEEK_API_KEY?.trim();
-  if (!key) {
-    return { ok: false, status: 503, body: "missing key" };
-  }
-
-  const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), DEEPSEEK_TIMEOUT_MS);
-  try {
-    const res = await fetch(DEEPSEEK_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: process.env.DEEPSEEK_MODEL?.trim() || DEEPSEEK_MODEL,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userPrompt },
-        ],
-        thinking: { type: "disabled" },
-        response_format: { type: "json_object" },
-        max_tokens: 192,
-        stream: false,
-      }),
-      signal: ac.signal,
-    });
-    const body = await res.text();
-    if (!res.ok) {
-      return { ok: false, status: res.status, body };
-    }
-    let json: DeepSeekChatResponse;
-    try {
-      json = JSON.parse(body) as DeepSeekChatResponse;
-    } catch {
-      return { ok: false, status: 502, body: "empty content" };
-    }
-    const content = json.choices?.[0]?.message?.content?.trim() ?? "";
-    if (!content) {
-      return { ok: false, status: 502, body: "empty content" };
-    }
-    return { ok: true, content };
-  } catch (e) {
-    const aborted =
-      (e instanceof Error && e.name === "AbortError") || ac.signal.aborted;
-    return {
-      ok: false,
-      status: aborted ? 504 : 502,
-      body: e instanceof Error ? e.message : "fetch failed",
-    };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -205,7 +137,7 @@ async function __POST_handler(request: Request) {
         logAiError({
           request,
           status: 503,
-          message: "[AI] DeepSeek 키 없음",
+          message: "[AI] AI 키 없음",
           leftover,
         });
       }
@@ -228,26 +160,46 @@ async function __POST_handler(request: Request) {
       return emptyOk();
     }
 
-    const result = await callDeepSeek(
-      buildIntakeAiUserPrompt({ leftover, kind, emptyFields, filledFields })
-    );
+    const result = await callAiJson({
+      system: SYSTEM_PROMPT,
+      user: buildIntakeAiUserPrompt({ leftover, kind, emptyFields, filledFields }),
+      maxTokens: 192,
+    });
+    // 서버 기록: 어느 AI가 답했는지 한 줄
+    console.info(describeAiResult("메시지·사진 입력", result));
+    if (result.ok) {
+      const failed = result.attempts.find((a) => !a.ok);
+      if (failed) {
+        const c = classifyAiError(failed.provider, failed.status, failed.body);
+        if (shouldLogIntakeAiError(`fallback:${c.message}`)) {
+          logAiError({
+            request,
+            status: 502,
+            message: `${c.message} → ${result.provider}로 대체`,
+            leftover,
+          });
+        }
+      }
+    }
     if (!result.ok) {
+      const lastProvider = result.attempts[result.attempts.length - 1]?.provider ?? "deepseek";
+      const lastName = lastProvider === "openai" ? "OpenAI" : "DeepSeek";
       if (result.status === 504) {
         logAiError({
           request,
           status: 504,
-          message: "[AI] DeepSeek 시간 초과",
+          message: `[AI] ${lastName} 시간 초과`,
           leftover,
         });
       } else if (result.body === "empty content") {
         logAiError({
           request,
           status: 502,
-          message: "[AI] DeepSeek 응답 없음",
+          message: `[AI] ${lastName} 응답 없음`,
           leftover,
         });
       } else {
-        const classified = classifyDeepSeekError(result.status, result.body);
+        const classified = classifyAiError(lastProvider, result.status, result.body);
         if (shouldLogIntakeAiError(classified.message)) {
           logAiError({
             request,
@@ -268,7 +220,7 @@ async function __POST_handler(request: Request) {
       logAiError({
         request,
         status: 502,
-        message: "[AI] DeepSeek 응답 형식 오류",
+        message: `[AI] ${result.provider === "openai" ? "OpenAI" : "DeepSeek"} 응답 형식 오류`,
         leftover,
       });
       return emptyOk();
@@ -277,7 +229,7 @@ async function __POST_handler(request: Request) {
     logAiError({
       request,
       status: 500,
-      message: "[AI] DeepSeek 호출 실패",
+      message: "[AI] 호출 실패",
       leftover,
     });
     return emptyOk();

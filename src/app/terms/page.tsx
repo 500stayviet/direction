@@ -520,7 +520,7 @@ function PrivacyTerms() {
             대화 입력은 기기·브라우저의 음성인식을 쓰며, 음성은 해당
             브라우저·운영체제 제공자 쪽으로 처리될 수 있습니다. 사진 입력은
             기기에서 글자를 읽고, 메시지·사진에서 규칙으로 채우지 못한 짧은
-            잔여는 입력 보조를 위해 외부 AI(DeepSeek)로 보낼 수 있습니다.{" "}
+            잔여는 입력 보조를 위해 외부 AI(OpenAI, DeepSeek)로 보낼 수 있습니다.{" "}
             <strong className="font-bold text-gray-800">
               마이크 대화는 그 AI로 보내지 않습니다.
             </strong>{" "}
@@ -682,7 +682,7 @@ function PrivacyTerms() {
             전화·지도·네비 등 이용자가 선택한 외부 앱 — 해당 앱의 정책 적용
           </li>
           <li>
-            <strong className="font-bold text-gray-800">DeepSeek</strong> —
+            <strong className="font-bold text-gray-800">OpenAI, DeepSeek</strong> —
             메시지·사진에서 규칙으로 채우지 못한 짧은 잔여 글의 입력 보조(대화
             마이크는 제외)
           </li>
