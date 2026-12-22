@@ -539,8 +539,15 @@ const CSS = `
 .aiasst-brt{flex:none;width:42px;font-weight:800;font-variant-numeric:tabular-nums;color:#243B56}
 .aiasst-brc{flex:none;display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:34px;padding:0 6px;border-radius:5px;font-size:11px;font-weight:800}
 .aiasst-brs{min-width:0;flex:1;font-weight:700;overflow-wrap:anywhere}
-.aiasst-brd{display:block;margin-top:2px;text-align:right;font-size:14px;font-weight:800;line-height:19px;color:#175AAA}
 .aiasst-brp{display:block;margin-top:2px;font-size:12.5px;font-weight:500;color:#6a5fa8}
+.aiasst-sg{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.aiasst-so{display:flex;align-items:flex-start;gap:8px;width:100%;min-height:44px;padding:8px 10px;border:1px solid #e6defc;border-radius:12px;background:#fff;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.aiasst-so:active{background:#f6f2ff}
+.aiasst-sk{flex:none;display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:34px;padding:0 6px;border-radius:5px;background:#efe9ff;color:#5B3BD6;font-size:11px;font-weight:800}
+.aiasst-ss{min-width:0;flex:1}
+.aiasst-st{display:block;font-size:15px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.aiasst-sp{display:block;margin-top:1px;font-size:12.5px;font-weight:500;line-height:1.35;color:#6a5fa8;overflow-wrap:anywhere}
+.aiasst-sm{align-self:flex-start;min-height:44px;padding:0 14px;border:1.5px solid #d6cbff;border-radius:999px;background:#fff;color:#5B3BD6;font-size:14px;font-weight:700;cursor:pointer}
 .aiasst-eg{margin-top:6px;color:#5B3BD6;font-weight:700}
 .aiasst-pf{display:grid;grid-template-columns:minmax(0,1fr) 46px 46px;gap:8px;align-items:center;padding:8px 12px 12px;background:#f7f5ff;transition:grid-template-columns .32s cubic-bezier(.22,1,.36,1)}
 .aiasst-pf[data-mode="voice"]{grid-template-columns:46px minmax(0,1fr) 46px}

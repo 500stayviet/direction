@@ -76,6 +76,46 @@ describe("aiAssistantRouter 일정 조회", () => {
   });
 });
 
+describe("aiAssistantRouter 고객·매물 검색", () => {
+  const search = (text: string) => {
+    const r = routeAiText(text);
+    assert.equal(r.kind, "search", `${text} → ${r.kind}`);
+    return r.kind === "search" ? { target: r.target, words: r.words } : { target: "", words: [] as string[] };
+  };
+
+  it("대상과 찾을 단어를 뽑는다", () => {
+    assert.deepEqual(search("김철수 고객 찾아줘"), { target: "customer", words: ["김철수"] });
+    assert.deepEqual(search("성내동 매물 보여줘"), { target: "property", words: ["성내동"] });
+    assert.deepEqual(search("강동구 원룸 매물 찾아줘"), { target: "property", words: ["강동구", "원룸"] });
+    assert.deepEqual(search("010-1234 고객 찾아줘"), { target: "customer", words: ["010-1234"] });
+    assert.deepEqual(search("김철수고객찾아줘"), { target: "customer", words: ["김철수"] });
+    assert.deepEqual(search("김철수 고객 있어요"), { target: "customer", words: ["김철수"] });
+  });
+
+  it("대상을 말하지 않아도 '찾아'가 있으면 고객과 매물을 함께 찾는다", () => {
+    assert.deepEqual(search("김철수 찾아줘"), { target: "both", words: ["김철수"] });
+  });
+
+  it("찾을 단어가 없는 말은 검색이 아니라 이동이다", () => {
+    for (const text of ["고객 목록 보여줘", "고객 보여줘", "매물 목록 알려줘"]) {
+      assert.equal(routeAiText(text).kind, "navigate", text);
+    }
+  });
+
+  it("등록·일정·사용법·삭제 같은 말은 검색으로 보지 않는다", () => {
+    assert.equal(routeAiText("매물 등록해줘").kind, "navigate");
+    assert.equal(routeAiText("내일 일정 알려줘").kind, "schedule");
+    assert.equal(routeAiText("김철수 일정 보여줘").kind, "navigate");
+    assert.equal(routeAiText("사용법 알려줘").kind, "help");
+    assert.equal(routeAiText("고객 삭제해줘").kind, "refuse");
+    assert.equal(routeAiText("뉴스 보여줘").kind, "navigate");
+  });
+
+  it("고객과 매물을 둘 다 말하면 어느 쪽을 열지 되묻는다", () => {
+    assert.equal(routeAiText("고객이랑 매물 보여줘").kind, "choose");
+  });
+});
+
 describe("aiAssistantRouter 그 밖", () => {
   it("두 곳을 한꺼번에 말하면 둘 중 고르게 한다", () => {
     const r = routeAiText("고객이랑 매물 목록 보여줘");

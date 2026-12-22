@@ -16,6 +16,18 @@ import {
   type ScheduleBrief,
 } from "@/lib/aiAssistantSchedule";
 import { SCHEDULE_CHIP, scheduleDate } from "@/lib/scheduleAgenda";
+import { AgendaAmountLine } from "@/components/AgendaCardParts";
+import {
+  SEARCH_FAILED,
+  SEARCH_LOADING,
+  searchCustomers,
+  searchListHref,
+  searchProperties,
+  searchSummaryAll,
+  type SearchResult,
+  type SearchTarget,
+} from "@/lib/aiAssistantSearch";
+import { loadListedPropertiesListForEntry } from "@/lib/storage";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 
 type Choice = { targetId: string; label: string; href: string };
@@ -28,6 +40,8 @@ type Message = {
   lines?: readonly string[];
   /** 오늘·내일·모레 일정 요약 카드 */
   brief?: ScheduleBrief;
+  /** 고객·매물 검색 결과 카드 */
+  search?: SearchResult[];
 };
 
 const SILENCE_TEXT = "말씀이 없으시네요. 필요하면 마이크를 눌러 주세요.";
@@ -78,7 +92,7 @@ export function AiAssistantPanel({
   soundRef.current = sound;
   const speech = useRef<{ cancel: () => void; then?: () => void } | null>(null);
 
-  const push = (who: Message["who"], body: string, extra?: Pick<Message, "choices" | "lines" | "brief">) => {
+  const push = (who: Message["who"], body: string, extra?: Pick<Message, "choices" | "lines" | "brief" | "search">) => {
     const id = nextId.current++;
     setMessages((prev) => [...prev, { id, who, text: body, ...extra }]);
   };
@@ -123,7 +137,7 @@ export function AiAssistantPanel({
   const voiceLayout = listening || (speaking && micOk);
 
   /** 비서의 말을 글자로 보여 주고, 소리 안내가 켜져 있으면 읽는다. 듣던 중이면 읽는 동안 마이크를 잠시 끈다. */
-  const reply = (line: string, extra?: Pick<Message, "choices" | "lines" | "brief">, spoken?: string) => {
+  const reply = (line: string, extra?: Pick<Message, "choices" | "lines" | "brief" | "search">, spoken?: string) => {
     push("bot", line, extra);
     if (!soundRef.current || !speechSupported()) return;
     const wasListening = voice.state === "listening";
@@ -141,6 +155,27 @@ export function AiAssistantPanel({
     onNavigate();
   };
 
+  /** 고객·매물 검색. 목록 화면의 글자 검색과 같은 규칙으로 찾고, 결과는 작은 카드로 보여 준다. */
+  const runSearch = async (target: SearchTarget | "both", words: string[]) => {
+    const parts: SearchResult[] = [];
+    if (target !== "property") {
+      if (customers.loading) return reply(SEARCH_LOADING);
+      if (customers.failed) return reply(SEARCH_FAILED);
+      parts.push(searchCustomers({ items: customers.items, words, myId }));
+    }
+    if (target !== "customer") {
+      // 매물 목록은 처음 찾을 때만 불러온다(이미 불러왔으면 그대로 쓴다). 덜 불러온 목록은 결과 없음으로 말하지 않는다
+      try {
+        const loaded = await loadListedPropertiesListForEntry();
+        if (!loaded.ok) return reply(SEARCH_FAILED);
+        parts.push(searchProperties({ items: loaded.items, words, myId }));
+      } catch {
+        return reply(SEARCH_FAILED);
+      }
+    }
+    reply(searchSummaryAll(parts), { search: parts });
+  };
+
   function handle(spoken: string) {
     push("me", spoken);
     const result = routeAiText(spoken, pending.current);
@@ -150,6 +185,10 @@ export function AiAssistantPanel({
       return;
     }
     pending.current = [];
+    if (result.kind === "search") {
+      void runSearch(result.target, result.words);
+      return;
+    }
     if (result.kind === "schedule") {
       if (schedules.loading) {
         reply(BRIEF_LOADING);
@@ -256,7 +295,7 @@ export function AiAssistantPanel({
                         </span>
                         <span className="aiasst-brs">
                           {e.subject}
-                          {e.deal ? <span className="aiasst-brd">{e.deal}</span> : null}
+                          {e.deal ? <AgendaAmountLine text={e.deal} /> : null}
                           {e.place ? <span className="aiasst-brp">{e.place}</span> : null}
                         </span>
                       </div>
@@ -264,6 +303,30 @@ export function AiAssistantPanel({
                   })}
                 </div>
               ) : null}
+              {m.search?.map((part) => (
+                <div key={part.target} className="aiasst-sg">
+                  {part.entries.map((e) => (
+                    <button
+                      key={e.id}
+                      type="button"
+                      className="aiasst-so"
+                      onClick={() => go(part.target === "customer" ? "고객 화면으로 이동할게요." : "매물 화면으로 이동할게요.", e.href)}
+                    >
+                      <span className="aiasst-sk">{part.target === "customer" ? "고객" : "매물"}</span>
+                      <span className="aiasst-ss">
+                        <span className="aiasst-st">{e.title}</span>
+                        {e.sub ? <span className="aiasst-sp">{e.sub}</span> : null}
+                        {e.deal ? <AgendaAmountLine text={e.deal} /> : null}
+                      </span>
+                    </button>
+                  ))}
+                  {part.total > part.entries.length ? (
+                    <button type="button" className="aiasst-sm" onClick={() => go("목록 화면으로 이동할게요.", searchListHref(part.target))}>
+                      {part.target === "customer" ? "고객" : "매물"} 목록에서 더 보기
+                    </button>
+                  ) : null}
+                </div>
+              ))}
             </div>
             {m.choices && index === messages.length - 1 ? (
               <div className="aiasst-ch">

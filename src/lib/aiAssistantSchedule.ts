@@ -24,7 +24,7 @@ export type BriefEntry = {
   time: string;
   kindId: string;
   kind: string;
-  /** 고객 이름·업무명. 이름이 없으면 "고객명 없음"(전화번호로 바꾸지 않는다) */
+  /** 고객 이름·업무명. 이름이 없으면 빈 글(전화번호로 바꾸지 않고, 화면과 읽기에서 그 줄을 건너뛴다) */
   subject: string;
   /** 화면에만 보이는 장소 */
   place: string;
@@ -68,7 +68,7 @@ function subjectOf(s: Schedule, customer: Customer | undefined): string {
   if (kind === "other") return s.title?.trim() || "기타일정";
   if (kind === "outing") return outingPlace(s) || "임장";
   if (!agendaHasCustomer(kind)) return SCHEDULE_SHORT_LABEL[kind];
-  return agendaCustomerContact(s, customer).name || "고객명 없음";
+  return agendaCustomerContact(s, customer).name;
 }
 
 export function buildScheduleBrief(o: {
@@ -125,7 +125,7 @@ export function briefSummary(brief: ScheduleBrief): string {
 /** "읽어 줘"라고 했을 때만 소리 내는 글: 시각·종류·이름만(전화번호·주소 없음) */
 export function briefReadText(brief: ScheduleBrief): string {
   if (brief.entries.length === 0) return briefSummary(brief);
-  const lines = brief.entries.map((e) => `${spokenTime(e.time === "미정" ? "" : e.time)}, ${e.kind}, ${e.subject}${e.deal ? `, ${e.deal.replace(/ · | \/ /g, ", ")}` : ""}`);
+  const lines = brief.entries.map((e) => [spokenTime(e.time === "미정" ? "" : e.time), e.kind, e.subject, e.deal ? e.deal.replace(/ · | \/ /g, ", ") : ""].filter(Boolean).join(", "));
   const tail = brief.hasHidden ? ` ${BRIEF_HIDDEN_NOTE}` : "";
   return `${briefSummary({ ...brief, hasHidden: false })} ${lines.join(". ")}.${tail}`;
 }

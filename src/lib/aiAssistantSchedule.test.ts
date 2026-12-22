@@ -63,9 +63,10 @@ describe("aiAssistantSchedule 조회", () => {
     assert.equal(b.entries.length, 0);
   });
 
-  it("이름이 없으면 전화번호 대신 '고객명 없음'을 쓴다", () => {
+  it("이름이 없으면 전화번호를 쓰지 않고 이름 자리를 비워 화면과 읽기에서 건너뛴다", () => {
     const b = brief([sch({ id: "a", contactPhone: "010-9999-8888" }), sch({ id: "k", customerId: "c1", visitTime: "11:00" })]);
-    assert.equal(b.entries[0]!.subject, "고객명 없음");
+    assert.equal(b.entries[0]!.subject, "");
+    assert.equal(briefReadText(b), "내일 일정은 2건이에요. 오전 10시, 방문. 오전 11시, 방문, 김철수.");
     assert.equal(b.entries[1]!.subject, "김철수");
     assert.ok(!JSON.stringify(b).includes("9999"));
   });

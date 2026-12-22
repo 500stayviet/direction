@@ -15,6 +15,8 @@ export type AiRouteResult =
   | { kind: "help"; say: string }
   /** 오늘·내일·모레 일정 조회. read 면 소리로 읽어 달라는 뜻 */
   | { kind: "schedule"; offset: 0 | 1 | 2; read: boolean }
+  /** 고객·매물 검색. 말한 단어가 모두 들어 있는 항목을 찾는다(목록 화면의 글자 검색과 같은 규칙) */
+  | { kind: "search"; target: "customer" | "property" | "both"; words: string[] }
   | { kind: "ask"; say: string }
   | { kind: "choose"; say: string; choices: { targetId: string; label: string; href: string }[] }
   | { kind: "refuse"; say: string }
@@ -57,6 +59,49 @@ function findScheduleQuery(t: string, tn: string): { offset: 0 | 1 | 2; read: bo
   return { offset: days[0]!, read };
 }
 
+/** 검색을 뜻하는 말. "찾"·"검색"은 대상(고객·매물)을 말하지 않아도 검색으로 본다 */
+const SEARCH_STRONG = ["찾", "검색"];
+const SEARCH_WEAK = ["조회", "보여", "알려", "있어", "있나", "어디"];
+/** 검색이 아니라 다른 일(이동·사용법·일정 등)을 뜻하는 말이 섞이면 검색으로 보지 않는다 */
+const SEARCH_BLOCK = [
+  "일정", "스케줄", "뉴스", "소식", "법령", "시행법", "홈", "메인", "처음화면",
+  "사용설명", "설명서", "가이드", "사용안내", ...HELP_WORDS,
+];
+/** 단어 끝에 붙은 말(동사·대상·조사)을 떼어 낸다. 이름 가운데 글자는 건드리지 않는다 */
+const SEARCH_TAIL =
+  /(찾아줘|찾아봐|찾아|찾기|찾|검색해줘|검색해|검색|조회해줘|조회|보여줘|보여|알려줘|알려|있어요|있어|있나요|있나|어디|해줘|주세요|줘)요?$/;
+const SEARCH_ANY =
+  /고객님|고객|손님|매물|목록|리스트|전체|좀|중에|에서|찾아줘|찾아봐|찾아|찾기|찾|검색해줘|검색해|검색|조회해줘|조회|보여줘|보여|알려줘|알려|있어요|있어|있나요|있나|어디|해줘|주세요|줘/g;
+const SEARCH_ENTITY = /(고객님|고객|손님|매물)$/;
+const SEARCH_FILLER = new Set(["목록", "리스트", "전체", "좀", "중에", "에서", "의", "이", "가", "을", "를", "은", "는", "도", "만", "에"]);
+
+/** "김철수 고객 찾아줘"처럼 대상과 찾을 단어가 있는 말. 단어가 없으면 null(이동으로 넘긴다). */
+function findSearchQuery(
+  raw: string,
+  t: string
+): { target: "customer" | "property" | "both"; words: string[] } | null {
+  if (NEW_WORDS.some((w) => t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "").includes(w))) return null;
+  if (SEARCH_BLOCK.some((w) => t.includes(w))) return null;
+  const hasCustomer = t.includes("고객") || t.includes("손님");
+  const hasProperty = t.includes("매물");
+  const strong = SEARCH_STRONG.some((w) => t.includes(w));
+  const weak = SEARCH_WEAK.some((w) => t.includes(w));
+  if (!strong && !(weak && (hasCustomer || hasProperty))) return null;
+  // 띄어쓰기가 어긋난 음성 인식("고 객 목 록")이어도, 대상·동사·조사를 빼고 남는 말이 없으면 검색이 아니다
+  const residue = t.replace(SEARCH_ANY, "").replace(/[의이가을를은는도만에요]/g, "");
+  if (!residue) return null;
+  const words: string[] = [];
+  for (const token of raw.toLowerCase().split(/[\s,]+/)) {
+    let w = token.replace(/[.!?~'"“”‘’…]+$/g, "");
+    for (let i = 0; i < 3; i++) w = w.replace(SEARCH_TAIL, "").replace(SEARCH_ENTITY, "");
+    w = w.replace(/^(고객님|고객|손님|매물)/, "");
+    if (w && !SEARCH_FILLER.has(w)) words.push(w);
+  }
+  if (words.length === 0) return null;
+  if (hasCustomer && hasProperty) return null;
+  return { target: hasCustomer ? "customer" : hasProperty ? "property" : "both", words };
+}
+
 /** 대상 이름과 조사만 남기는지 보려고 지우는 말 */
 const NAME_ONLY_FILLER =
   /고객|매물|일정|스케줄|뉴스|소식|법령|시행법|홈|메인|쪽|으로|로|이요|요|은|는|이|가|만|에|거|그거|그것/g;
@@ -93,6 +138,9 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
 
   const query = findScheduleQuery(t, t.replace(/(등록|추가|입력|작성)(된|한|했)/g, ""));
   if (query) return { kind: "schedule", ...query };
+
+  const search = findSearchQuery(raw, t);
+  if (search) return { kind: "search", ...search };
 
   const places = [...new Set(findPlaces(t))];
   if (places.length > 1) {
