@@ -6,6 +6,7 @@ import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
+import { AgendaAmountLine } from "@/components/AgendaCardParts";
 import { ListPageHeader } from "@/components/ListPageHeader";
 import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaSubject,agendaDateTone, agendaNewHref, agendaListSummary, agendaUpcomingList, agendaRecords, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
 import { useScheduleHistory } from "@/hooks/useScheduleHistory";
@@ -452,8 +453,8 @@ export default function SchedulesPage() {
                     {summary.address?<p className={`${kind==="other"?"truncate":"break-keep"} text-[14px] font-bold leading-[19px] text-[#243B56] [overflow-wrap:anywhere]`} data-agenda-address title={summary.address}>{summary.address}</p>:null}
                     {summary.detail||summary.propertyCount?<p className="break-keep text-[13px] font-semibold leading-[18px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
                     </div>:null}
-                    {summary.condition?<p className="break-keep text-right text-[14px] font-extrabold leading-[19px] text-[#175AAA] [overflow-wrap:anywhere]" data-agenda-amount>{summary.condition}</p>:null}
-                    {summary.amount?<p className="text-right text-[14px] font-extrabold leading-[19px] text-[#175AAA]" data-agenda-amount>{summary.amount}</p>:null}
+                    {summary.condition?<AgendaAmountLine text={summary.condition}/>:null}
+                    {summary.amount?<AgendaAmountLine text={summary.amount}/>:null}
                     {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[12.5px] font-semibold leading-[17px] text-[#077361]">{jointLine}</p>:null}
                     {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
                     {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}

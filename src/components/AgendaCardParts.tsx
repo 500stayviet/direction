@@ -11,9 +11,26 @@ const DEAL_BADGE: Record<string, string> = {
   매매: "bg-[#FFEBE2] text-[#B8480F]",
 };
 /** 거래 종류는 뱃지로 보이므로 금액 줄 앞의 "월세 · "를 뺀다 */
-export const stripDealLabel = (line: string) => line.replace(/^(월세|전세|매매) · /, "");
-export function DealBadge({ deal }: { deal: string }) {
-  return <span data-agenda-deal-badge className={`inline-flex h-8 min-w-[54px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-3.5 text-[16px] font-extrabold ${DEAL_BADGE[deal] ?? "bg-slate-100 text-slate-600"}`}>{deal}</span>;
+export function splitDealLine(line: string): { deal: string; terms: string } {
+  const m = /^(월세|전세|매매) · (.*)$/.exec(line);
+  if (!m) return { deal: "", terms: line };
+  const terms = m[1] === "매매" && m[2] && !m[2].startsWith("매매가") ? `매매가 ${m[2]}` : m[2];
+  return { deal: m[1], terms };
+}
+export const stripDealLabel = (line: string) => splitDealLine(line).terms;
+/** 일정 목록 카드의 금액 줄: 거래 종류 뱃지를 금액 바로 왼쪽에 둔다 */
+export function AgendaAmountLine({ text }: { text: string }) {
+  const { deal, terms } = splitDealLine(text);
+  return (
+    <p data-agenda-amount className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-right text-[14px] font-extrabold leading-[19px] text-[#175AAA]">
+      {deal ? <DealBadge deal={deal} size="sm" /> : null}
+      <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{terms}</span>
+    </p>
+  );
+}
+export function DealBadge({ deal, size = "lg" }: { deal: string; size?: "lg" | "sm" }) {
+  const dims = size === "sm" ? "h-6 px-2.5 text-[13px]" : "h-8 min-w-[54px] px-3.5 text-[16px]";
+  return <span data-agenda-deal-badge className={`inline-flex ${dims} shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-extrabold ${DEAL_BADGE[deal] ?? "bg-slate-100 text-slate-600"}`}>{deal}</span>;
 }
 /** 고객·매물 카드 제목 줄. 거래 종류(deal)가 있으면 왼쪽에 큰 뱃지를 두고, 매물은 "n번 매물"을 오른쪽 끝에 둔다. */
 export function AgendaCardTitle({ number, deal, children }: { number?: number; deal?: string; children?: ReactNode }) {
