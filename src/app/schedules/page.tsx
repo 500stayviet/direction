@@ -6,9 +6,9 @@ import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, useSyncExternalStore } from "react";
 import { ListCardAlertBadges } from "@/components/ListCardAlertBadges";
-import { AgendaAmountLine } from "@/components/AgendaCardParts";
+import { AgendaListCardBody } from "@/components/AgendaCardParts";
 import { ListPageHeader } from "@/components/ListPageHeader";
-import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaSubject,agendaDateTone, agendaNewHref, agendaListSummary, agendaUpcomingList, agendaRecords, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
+import { agendaWeekCardHeight, agendaDayGroups, agendaMonthGroups, agendaMonthLabel, agendaDateBlock, agendaWeekDates, agendaLabel, agendaJointBrokerageLabel, agendaDateTone, agendaNewHref, agendaListSummary, agendaUpcomingList, agendaRecords, scheduleDate, scheduleKindOf, validDate, SCHEDULE_CHIP } from "@/lib/scheduleAgenda";
 import { useScheduleHistory } from "@/hooks/useScheduleHistory";
 import { baseKoreanHolidays, type HolidayMap } from "@/lib/koreanHolidays";
 import { useRouter } from "next/navigation";
@@ -433,32 +433,18 @@ export default function SchedulesPage() {
           {upcomingMode&&!day.items.length&&!loading&&!failed&&(query.trim()||!canAdd)?<span className="py-[5px] text-[11px] leading-[12px] text-slate-400">{query.trim()?"검색 결과 없음":"일정 없음"}</span>:null}
           {!day.items.length&&canAdd&&!query.trim()?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 text-[13px] font-bold text-[#1B65CA] active:bg-sky-50">{addIcon}일정 추가</button>:null}
           {day.items.map((s,index)=>{
-            const kind=scheduleKindOf(s),chip=SCHEDULE_CHIP[kind];
+            const kind=scheduleKindOf(s);
             const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`;
-            const summary=agendaListSummary(s,s.customerId?customers[s.customerId]:undefined),notes=s.scheduleKind==="other"?s.notes?.trim()??"":"",sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
-            const jointLine=summary.joint;
+            const sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
             return <div key={s.id} id={`list-navi-${s.id}`} >
               {index?<div aria-hidden data-agenda-gap className="-mx-[8px] h-2 bg-[#EAF0F8]"/>:null}
               <PrefetchHref href={href}/>
               <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{markShareRowSeen("navi",s,myId);goTo(href);}} onSwipeLeft={()=>{if(done){markShareRowSeen("navi",s,myId);goTo(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                 <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
-                  <div className="flex min-w-0 flex-col gap-1 break-keep [overflow-wrap:anywhere] max-[340px]:gap-0.5">
-                    <time className="-mb-[2px] block text-[16px] font-extrabold leading-5 tracking-[-0.03em] text-[#175AAA] tabular-nums">{s.visitTime||"미정"}</time>
-                    <div className="flex items-start gap-[5px]">
-                      <span className="inline-flex h-[22px] min-w-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-[6px] px-[6px] text-[12px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{kind==="other"?SCHEDULE_LABEL[kind]:SCHEDULE_SHORT_LABEL[kind]}</span>
-                      <p className={`min-w-0 flex-1 text-[15px] font-bold leading-[22px] ${kind==="other"?"truncate":"break-words [overflow-wrap:anywhere]"} ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customers[s.customerId??""])}</p>
-                    </div>
-                    {kind==="other"&&notes?<p className="-mt-[3px] truncate text-[14px] font-medium leading-[20px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
-                    {summary.address||summary.detail||summary.propertyCount?<div className={`break-keep [overflow-wrap:anywhere] ${kind==="other"&&notes?"mt-1":"-mt-[3px]"}`}>
-                    {summary.address?<p className={`${kind==="other"?"truncate":"break-keep"} text-[14px] font-bold leading-[19px] text-[#243B56] [overflow-wrap:anywhere]`} data-agenda-address title={summary.address}>{summary.address}</p>:null}
-                    {summary.detail||summary.propertyCount?<p className="break-keep text-[13px] font-semibold leading-[18px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
-                    </div>:null}
-                    {summary.condition?<AgendaAmountLine text={summary.condition}/>:null}
-                    {summary.amount?<AgendaAmountLine text={summary.amount}/>:null}
-                    {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[12.5px] font-semibold leading-[17px] text-[#077361]">{jointLine}</p>:null}
+                  <AgendaListCardBody s={s} customer={s.customerId?customers[s.customerId]:undefined} upcomingMode={upcomingMode}>
                     {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
                     {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}
-                  </div>
+                  </AgendaListCardBody>
                   {s.workspaceId&&!blockScheduleShare(s)?<div className="mt-[4px] flex justify-end"><TeamShareChip shared={Boolean(s.workspaceShared)} done={done} disabled={busy} locked={isForeignTeamItem(s.createdBy,myId)} tone="quiet" onToggle={()=>void toggleTeamShare(s)}/></div>:null}
                 </div>
               </SwipeRevealRow>

@@ -6,8 +6,10 @@ import {
   matchesCustomerWord,
   searchCustomers,
   searchProperties,
+  searchReadText,
   searchSummary,
   searchSummaryAll,
+  spokenPhone,
 } from "./aiAssistantSearch";
 
 const ME = "me";
@@ -36,7 +38,7 @@ describe("aiAssistantSearch 고객", () => {
     assert.equal(matchesCustomerWord(c, "영희"), false);
   });
 
-  it("말한 단어가 모두 들어 있는 고객만 고르고 카드 글에는 전화번호가 없다", () => {
+  it("말한 단어가 모두 들어 있는 고객만 고르고 카드에 전화번호가 붙는다", () => {
     const r = searchCustomers({
       items: [cust({ id: "a" }), cust({ id: "b", name: "김영희", phone: "010-9999-0000" })],
       words: ["김", "철수"],
@@ -45,7 +47,7 @@ describe("aiAssistantSearch 고객", () => {
     assert.deepEqual(r.entries.map((e) => e.id), ["a"]);
     assert.equal(r.entries[0]!.href, "/customers/a");
     assert.equal(r.entries[0]!.deal, "월세 · 보증금 5,000만 / 월세 85만");
-    assert.ok(!JSON.stringify(r).includes("5678"));
+    assert.equal(r.entries[0]!.phone, "010-1234-5678");
   });
 
   it("공유 중이거나 남의 고객은 내용·건수 없이 안내만 붙는다", () => {
@@ -106,6 +108,23 @@ describe("aiAssistantSearch 매물", () => {
     });
     assert.deepEqual(r.entries.map((e) => e.id), ["a"]);
     assert.equal(r.hasHidden, true);
+  });
+});
+
+describe("aiAssistantSearch 소리", () => {
+  it("전화번호는 한 자리씩 읽는다", () => {
+    assert.equal(spokenPhone("010-1234-5678"), "공일공, 일이삼사, 오육칠팔");
+    assert.equal(spokenPhone("01099990000"), "공일공, 구구구구, 공공공공");
+    assert.equal(spokenPhone(""), "");
+  });
+
+  it("읽어 달라고 할 때만 이름·금액·전화번호·주소를 읽고, 기본 요약에는 없다", () => {
+    const c = searchCustomers({ items: [cust({ id: "a" })], words: ["철수"], myId: ME });
+    assert.ok(!/010|전화번호|철수/.test(searchSummary(c)));
+    const text = searchReadText([c]);
+    assert.ok(text.includes("김철수, 월세, 보증금 5,000만, 월세 85만, 전화번호 공일공, 일이삼사, 오육칠팔"));
+    const p = searchProperties({ items: [prop({ id: "p1" })], words: ["성내동"], myId: ME });
+    assert.ok(searchReadText([p]).includes("성내동"));
   });
 });
 

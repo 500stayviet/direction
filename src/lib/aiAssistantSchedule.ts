@@ -2,7 +2,7 @@
  * 비서의 "오늘·내일·모레 일정" 조회(2단계). 읽기만 하고 아무것도 저장하지 않는다.
  * - 본인 것이고 팀·협업으로 공유하지 않은 일정만 보여 준다. 공유 일정은 내용도 건수도 말하지 않고 화면 안내만 한다.
  * - 종료된 일정은 뺀다(기존 다가오는 일정과 같은 기준).
- * - 소리로 읽을 글에는 시각·종류·이름만 넣고 전화번호·주소는 넣지 않는다.
+ * - 전화번호·주소는 막지 않는다. 카드에 보이고(전화번호는 누르면 전화), "읽어 줘"라고 할 때 소리로 읽는다.
  */
 import {
   addAgendaDays,
@@ -15,6 +15,7 @@ import {
 } from "@/lib/scheduleAgenda";
 import type { Customer, Schedule } from "@/lib/types";
 import { agendaPlace } from "@/lib/visitPlace";
+import { spokenDeal, spokenPhone } from "@/lib/aiAssistantSearch";
 
 export type BriefOffset = 0 | 1 | 2;
 
@@ -30,6 +31,11 @@ export type BriefEntry = {
   place: string;
   /** 거래 종류와 금액(예: "월세 · 보증금 5,000만 / 월세 85만"). 없으면 빈 글 */
   deal: string;
+  /** 고객·연락처 전화번호. 없으면 빈 글. 카드에서 누르면 전화가 걸린다 */
+  phone: string;
+  /** 일정 화면과 같은 카드를 그리기 위한 원본 */
+  schedule: Schedule;
+  customer?: Customer;
 };
 
 export type ScheduleBrief = {
@@ -97,6 +103,9 @@ export function buildScheduleBrief(o: {
       subject: subjectOf(s, customer),
       place,
       deal,
+      phone: agendaHasCustomer(kind) ? agendaCustomerContact(s, customer).phone : "",
+      schedule: s,
+      customer,
     };
   });
   return { offset: o.offset, dayLabel: DAY_LABELS[o.offset], entries, hasHidden: ofDay.length > mine.length };
@@ -122,10 +131,10 @@ export function briefSummary(brief: ScheduleBrief): string {
   return brief.hasHidden ? `${base} ${BRIEF_HIDDEN_NOTE}` : base;
 }
 
-/** "읽어 줘"라고 했을 때만 소리 내는 글: 시각·종류·이름만(전화번호·주소 없음) */
+/** "읽어 줘"라고 했을 때만 소리 내는 글: 시각·종류·이름·거래 종류와 금액·주소·전화번호 */
 export function briefReadText(brief: ScheduleBrief): string {
   if (brief.entries.length === 0) return briefSummary(brief);
-  const lines = brief.entries.map((e) => [spokenTime(e.time === "미정" ? "" : e.time), e.kind, e.subject, e.deal ? e.deal.replace(/ · | \/ /g, ", ") : ""].filter(Boolean).join(", "));
+  const lines = brief.entries.map((e) => [spokenTime(e.time === "미정" ? "" : e.time), e.kind, e.subject, e.deal ? spokenDeal(e.deal) : "", e.place, e.phone ? `전화번호 ${spokenPhone(e.phone)}` : ""].filter(Boolean).join(", "));
   const tail = brief.hasHidden ? ` ${BRIEF_HIDDEN_NOTE}` : "";
   return `${briefSummary({ ...brief, hasHidden: false })} ${lines.join(". ")}.${tail}`;
 }

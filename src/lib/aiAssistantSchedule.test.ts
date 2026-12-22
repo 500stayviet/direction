@@ -63,12 +63,15 @@ describe("aiAssistantSchedule 조회", () => {
     assert.equal(b.entries.length, 0);
   });
 
-  it("이름이 없으면 전화번호를 쓰지 않고 이름 자리를 비워 화면과 읽기에서 건너뛴다", () => {
+  it("이름이 없으면 이름 자리를 비워(전화번호로 대신하지 않고) 화면과 읽기에서 건너뛰고, 전화번호는 따로 붙는다", () => {
     const b = brief([sch({ id: "a", contactPhone: "010-9999-8888" }), sch({ id: "k", customerId: "c1", visitTime: "11:00" })]);
     assert.equal(b.entries[0]!.subject, "");
-    assert.equal(briefReadText(b), "내일 일정은 2건이에요. 오전 10시, 방문. 오전 11시, 방문, 김철수.");
+    assert.equal(b.entries[0]!.phone, "010-9999-8888");
+    assert.equal(
+      briefReadText(b),
+      "내일 일정은 2건이에요. 오전 10시, 방문, 전화번호 공일공, 구구구구, 팔팔팔팔. 오전 11시, 방문, 김철수, 전화번호 공일공, 일이삼사, 오육칠팔."
+    );
     assert.equal(b.entries[1]!.subject, "김철수");
-    assert.ok(!JSON.stringify(b).includes("9999"));
   });
 
   it("업무 일정은 업무명, 임장은 '임장'으로 보인다", () => {
@@ -77,7 +80,7 @@ describe("aiAssistantSchedule 조회", () => {
       sch({ id: "t", scheduleKind: "outing", contactPhone: "010-1111-2222", visitTime: "10:00" }),
     ]);
     assert.deepEqual(b.entries.map((e) => e.subject), ["서류 정리", "임장"]);
-    assert.ok(!JSON.stringify(b).includes("1111"));
+    assert.ok(!JSON.stringify(b.entries.map(({ schedule: _s, customer: _c, ...rest }) => rest)).includes("1111"));
   });
 });
 
@@ -98,14 +101,18 @@ describe("aiAssistantSchedule 문장", () => {
     assert.equal(briefSummary(brief([sch({ id: "a", guestName: "가" }), sch({ id: "b", guestName: "나" })])), "내일 일정은 2건이에요.");
   });
 
-  it("읽기 글에는 시각·종류·이름만 있고 전화번호·주소는 없다", () => {
+  it("읽기 글에는 시각·종류·이름·주소·전화번호(한 자리씩)가 순서대로 들어 있다", () => {
     const b = brief([
       sch({ id: "a", visitTime: "10:00", customerId: "c1", location: "서울 강남구 역삼동 1-1" }),
       sch({ id: "b", visitTime: "15:30", scheduleKind: "contract", guestName: "이영수", contactPhone: "010-5555-6666" }),
     ]);
     const text = briefReadText(b);
-    assert.equal(text, "내일 일정은 2건이에요. 오전 10시, 방문, 김철수. 오후 3시 30분, 계약, 이영수.");
-    assert.ok(!/010|역삼/.test(text));
+    assert.equal(
+      text,
+      "내일 일정은 2건이에요. 오전 10시, 방문, 김철수, 서울 강남구 역삼동 1-1, 전화번호 공일공, 일이삼사, 오육칠팔. 오후 3시 30분, 계약, 이영수, 전화번호 공일공, 오오오오, 육육육육."
+    );
+    // 기본 요약은 짧게만 말한다(값은 읽어 달라고 할 때만)
+    assert.ok(!/010|역삼|전화번호/.test(briefSummary(b)));
   });
 });
 

@@ -43,6 +43,14 @@ export const AI_HELP_TEXT = "이렇게 말씀해 보세요.";
 export const AI_ASK_WHICH_PLACE = "어느 쪽을 열까요?";
 export const AI_NOT_SUPPORTED =
   "그건 제가 도와드릴 수 없어요. 해당 화면에서 직접 해 주세요.";
+/** 전화번호·전화 걸기를 말했는데 누구인지 없을 때 */
+export const AI_ASK_WHO = "누구인지 말씀해 주세요. 예) 김철수 전화번호 알려줘";
+/** 주소·네비를 말했는데 어느 매물인지 없을 때 */
+export const AI_ASK_WHICH_PROPERTY = "어느 매물인지 말씀해 주세요. 예) 성내동 매물 네비 켜줘";
+/** 전화는 자동으로 걸지 않고 카드의 전화 버튼을 직접 누르게 한다 */
+export const AI_CALL_SAY = "전화 버튼을 눌러 주세요.";
+/** 비서가 네비를 직접 켜지는 않는다. 상세 화면의 네비 버튼으로 안내 */
+export const AI_NAVI_SAY = "카드를 눌러 상세 화면에서 네비 버튼을 눌러 주세요.";
 export const AI_NOT_UNDERSTOOD =
   "잘 알아듣지 못했어요. 가고 싶은 화면을 말씀해 주세요. 예) 고객 목록 보여줘";
 

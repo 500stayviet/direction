@@ -69,7 +69,9 @@ describe("aiAssistantRouter 일정 조회", () => {
   it("등록 말이나 다른 화면 말이 섞이거나 날짜가 둘이면 조회로 보지 않는다", () => {
     assert.notEqual(q("내일 일정 등록해줘"), { offset: 1, read: false });
     assert.equal(routeAiText("내일 일정 등록해줘").kind, "navigate");
-    assert.equal(routeAiText("내일 고객 일정 보여줘").kind, "choose");
+    // 날짜가 있으면 "내일 고객 일정"처럼 고객 말이 섞여도 일정 조회다(되묻지 않는다)
+    assert.equal(routeAiText("내일 고객 일정 보여줘").kind, "schedule");
+    assert.equal(routeAiText("내일 뉴스 일정 보여줘").kind, "choose");
     assert.equal(routeAiText("오늘 내일 일정 보여줘").kind, "navigate");
     // 날짜 없이 "일정 화면 열어줘"는 화면 이동
     assert.equal(routeAiText("일정 화면 열어줘").kind, "navigate");
@@ -109,6 +111,42 @@ describe("aiAssistantRouter 고객·매물 검색", () => {
     assert.equal(routeAiText("사용법 알려줘").kind, "help");
     assert.equal(routeAiText("고객 삭제해줘").kind, "refuse");
     assert.equal(routeAiText("뉴스 보여줘").kind, "navigate");
+  });
+
+  it("전화번호·주소·전화 걸기·네비를 함께 말하면 찾을 단어에서 빼고 요청을 따로 담는다", () => {
+    const ask = (text: string) => {
+      const r = routeAiText(text);
+      assert.equal(r.kind, "search", `${text} → ${r.kind}`);
+      return r.kind === "search" ? r : null;
+    };
+    const phone = ask("김철수 전화번호 알려줘")!;
+    assert.deepEqual([phone.target, phone.words, phone.ask.phone], ["customer", ["김철수"], true]);
+    const call = ask("김철수한테 전화걸어줘")!;
+    assert.deepEqual([call.target, call.words, call.ask.call, call.ask.phone], ["customer", ["김철수"], true, false]);
+    const navi = ask("성내동 매물 네비 켜줘")!;
+    assert.deepEqual([navi.target, navi.words, navi.ask.navi], ["property", ["성내동"], true]);
+    const addr = ask("성내동 매물 주소 알려줘")!;
+    assert.deepEqual([addr.target, addr.words, addr.ask.address], ["property", ["성내동"], true]);
+  });
+
+  it("누구·어느 매물인지 없으면 되묻고, 전화는 자동으로 걸지 않는다", () => {
+    for (const text of ["전화걸어줘", "전화번호 알려줘"]) {
+      const r = routeAiText(text);
+      assert.equal(r.kind, "ask", text);
+      assert.ok(r.kind === "ask" && r.say.includes("김철수 전화번호"), text);
+    }
+    for (const text of ["네비 켜줘", "길안내 해줘", "어디 얼마 매물 네비 켜줘"]) {
+      const r = routeAiText(text);
+      assert.equal(r.kind, "ask", text);
+      assert.ok(r.kind === "ask" && r.say.includes("매물"), text);
+    }
+  });
+
+  it("날짜가 있는 일정 질문은 고객·전화번호를 섞어 말해도 일정 조회로 읽어 준다", () => {
+    for (const text of ["내일 일정 고객 누구 전화번호 뭐야", "내일 일정 고객 전화번호 알려줘"]) {
+      const r = routeAiText(text);
+      assert.deepEqual(r.kind === "schedule" ? [r.offset, r.read] : null, [1, true], text);
+    }
   });
 
   it("고객과 매물을 둘 다 말하면 어느 쪽을 열지 되묻는다", () => {

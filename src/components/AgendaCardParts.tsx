@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { agendaCustomerLines } from "@/lib/scheduleAgenda";
+import { agendaCustomerLines, agendaListSummary, agendaSubject, scheduleKindOf, SCHEDULE_CHIP, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
+import type { Customer, Schedule } from "@/lib/types";
 import { formatPhone } from "@/lib/format";
 import { PhoneHandsetIcon, PhoneLink } from "./PhoneLink";
 import { Modal } from "@/components/ui/Modal";
@@ -119,5 +120,32 @@ export function CustomerPhoneModal({ name, phone, onClose }: { name: string; pho
         <button type="button" className="min-h-11 w-full text-[14px] font-bold text-slate-500" onClick={onClose}>닫기</button>
       </div>
     </Modal>
+  );
+}
+
+/** 일정 목록 카드의 본문(시각·종류·이름·주소·금액). 일정 화면과 AI 비서 창이 같은 모양을 쓴다 */
+export function AgendaListCardBody({ s, customer, upcomingMode = true, children }: { s: Schedule; customer?: Customer; upcomingMode?: boolean; children?: ReactNode }) {
+  const kind = scheduleKindOf(s);
+  const chip = SCHEDULE_CHIP[kind];
+  const summary = agendaListSummary(s, customer);
+  const notes = s.scheduleKind === "other" ? s.notes?.trim() ?? "" : "";
+  const jointLine = summary.joint;
+  return (
+    <div className="flex min-w-0 flex-col gap-1 break-keep [overflow-wrap:anywhere] max-[340px]:gap-0.5">
+      <time className="-mb-[2px] block text-[16px] font-extrabold leading-5 tracking-[-0.03em] text-[#175AAA] tabular-nums">{s.visitTime||"미정"}</time>
+      <div className="flex items-start gap-[5px]">
+        <span className="inline-flex h-[22px] min-w-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-[6px] px-[6px] text-[12px] font-bold" style={{backgroundColor:chip.bg,color:chip.fg}} title={SCHEDULE_LABEL[kind]}>{kind==="other"?SCHEDULE_LABEL[kind]:SCHEDULE_SHORT_LABEL[kind]}</span>
+        <p className={`min-w-0 flex-1 text-[15px] font-bold leading-[22px] ${kind==="other"?"truncate":"break-words [overflow-wrap:anywhere]"} ${upcomingMode?"":"text-[#586E86]"}`}>{agendaSubject(s,customer)}</p>
+      </div>
+      {kind==="other"&&notes?<p className="-mt-[3px] truncate text-[14px] font-medium leading-[20px] text-[#586E86]">{notes.replace(/\s+/g," ")}</p>:null}
+      {summary.address||summary.detail||summary.propertyCount?<div className={`break-keep [overflow-wrap:anywhere] ${kind==="other"&&notes?"mt-1":"-mt-[3px]"}`}>
+      {summary.address?<p className={`${kind==="other"?"truncate":"break-keep"} text-[14px] font-bold leading-[19px] text-[#243B56] [overflow-wrap:anywhere]`} data-agenda-address title={summary.address}>{summary.address}</p>:null}
+      {summary.detail||summary.propertyCount?<p className="break-keep text-[13px] font-semibold leading-[18px] text-[#243B56] [overflow-wrap:anywhere]" data-agenda-building>{summary.detail}{summary.propertyCount?<span className="font-bold text-[#226EDF]">{summary.detail?" ":""}{summary.propertyCount}</span>:null}</p>:null}
+      </div>:null}
+      {summary.condition?<AgendaAmountLine text={summary.condition}/>:null}
+      {summary.amount?<AgendaAmountLine text={summary.amount}/>:null}
+      {jointLine?<p className="break-keep [overflow-wrap:anywhere] max-[360px]:tracking-[-0.04em] text-[12.5px] font-semibold leading-[17px] text-[#077361]">{jointLine}</p>:null}
+      {children}
+    </div>
   );
 }

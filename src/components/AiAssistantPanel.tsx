@@ -1,12 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAiAssistantVoice } from "@/hooks/useAiAssistantVoice";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useCustomersList, useSchedulesList } from "@/hooks/useEntityList";
-import { AI_EXAMPLES, AI_GREETING, AI_HELP_TEXT, AI_NAV_TARGETS } from "@/lib/aiAssistantActions";
-import { routeAiText } from "@/lib/aiAssistantRouter";
+import { AI_CALL_SAY, AI_EXAMPLES, AI_GREETING, AI_HELP_TEXT, AI_NAV_TARGETS, AI_NAVI_SAY } from "@/lib/aiAssistantActions";
+import { routeAiText, type SearchAsk } from "@/lib/aiAssistantRouter";
 import {
   BRIEF_FAILED,
   BRIEF_LOADING,
@@ -15,14 +15,17 @@ import {
   buildScheduleBrief,
   type ScheduleBrief,
 } from "@/lib/aiAssistantSchedule";
-import { SCHEDULE_CHIP, scheduleDate } from "@/lib/scheduleAgenda";
-import { AgendaAmountLine } from "@/components/AgendaCardParts";
+import { scheduleDate } from "@/lib/scheduleAgenda";
+import { AgendaListCardBody } from "@/components/AgendaCardParts";
+import { CustomerListCard } from "@/components/CustomerListCard";
+import { PropertyListCard } from "@/components/PropertyListCard";
 import {
   SEARCH_FAILED,
   SEARCH_LOADING,
   searchCustomers,
   searchListHref,
   searchProperties,
+  searchReadText,
   searchSummaryAll,
   type SearchResult,
   type SearchTarget,
@@ -156,7 +159,7 @@ export function AiAssistantPanel({
   };
 
   /** 고객·매물 검색. 목록 화면의 글자 검색과 같은 규칙으로 찾고, 결과는 작은 카드로 보여 준다. */
-  const runSearch = async (target: SearchTarget | "both", words: string[]) => {
+  const runSearch = async (target: SearchTarget | "both", words: string[], ask: SearchAsk) => {
     const parts: SearchResult[] = [];
     if (target !== "property") {
       if (customers.loading) return reply(SEARCH_LOADING);
@@ -173,7 +176,13 @@ export function AiAssistantPanel({
         return reply(SEARCH_FAILED);
       }
     }
-    reply(searchSummaryAll(parts), { search: parts });
+    const summary = searchSummaryAll(parts);
+    const found = parts.some((r) => r.entries.length > 0);
+    // 전화는 자동으로 걸지 않는다. 카드의 전화 버튼을 직접 누르게 안내하고, 네비는 상세 화면의 네비 버튼으로 안내한다
+    const hint = !found ? "" : ask.call ? AI_CALL_SAY : ask.navi ? AI_NAVI_SAY : "";
+    // 전화번호·주소를 물었을 때만 값을 소리로 읽는다(기본은 짧은 요약만)
+    const spoken = found && (ask.phone || ask.address) ? searchReadText(parts) : undefined;
+    reply(hint ? `${summary} ${hint}` : summary, { search: parts }, spoken ?? (hint ? `${summary} ${hint}` : undefined));
   };
 
   function handle(spoken: string) {
@@ -186,7 +195,7 @@ export function AiAssistantPanel({
     }
     pending.current = [];
     if (result.kind === "search") {
-      void runSearch(result.target, result.words);
+      void runSearch(result.target, result.words, result.ask);
       return;
     }
     if (result.kind === "schedule") {
@@ -251,6 +260,12 @@ export function AiAssistantPanel({
     go(target?.say ?? "이동할게요.", choice.href);
   };
 
+  /** 카드를 누르면 상세로 간다. 카드 안의 전화·버튼·링크는 그대로 동작한다 */
+  const openCard = (event: MouseEvent<HTMLElement>, say: string, href: string) => {
+    if ((event.target as HTMLElement).closest("a,button")) return;
+    go(say, href);
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const spoken = text.trim();
@@ -285,40 +300,31 @@ export function AiAssistantPanel({
               ))}
               {m.brief && m.brief.entries.length > 0 ? (
                 <div className="aiasst-br">
-                  {m.brief.entries.map((e) => {
-                    const chip = SCHEDULE_CHIP[e.kindId as keyof typeof SCHEDULE_CHIP];
-                    return (
-                      <div key={e.id} className="aiasst-bro">
-                        <span className="aiasst-brt">{e.time}</span>
-                        <span className="aiasst-brc" style={{ backgroundColor: chip.bg, color: chip.fg }}>
-                          {e.kind}
-                        </span>
-                        <span className="aiasst-brs">
-                          {e.subject}
-                          {e.deal ? <AgendaAmountLine text={e.deal} /> : null}
-                          {e.place ? <span className="aiasst-brp">{e.place}</span> : null}
-                        </span>
-                      </div>
-                    );
-                  })}
+                  {m.brief.entries.map((e) => (
+                    <div
+                      key={e.id}
+                      className="aiasst-card"
+                      onClick={(ev) => openCard(ev, "일정 화면으로 이동할게요.", `/schedules/${e.id}?from=schedules`)}
+                    >
+                      <AgendaListCardBody s={e.schedule} customer={e.customer} />
+                    </div>
+                  ))}
                 </div>
               ) : null}
               {m.search?.map((part) => (
                 <div key={part.target} className="aiasst-sg">
                   {part.entries.map((e) => (
-                    <button
+                    <div
                       key={e.id}
-                      type="button"
-                      className="aiasst-so"
-                      onClick={() => go(part.target === "customer" ? "고객 화면으로 이동할게요." : "매물 화면으로 이동할게요.", e.href)}
+                      className="aiasst-card aiasst-card-list"
+                      onClick={(ev) => openCard(ev, part.target === "customer" ? "고객 화면으로 이동할게요." : "매물 화면으로 이동할게요.", e.href)}
                     >
-                      <span className="aiasst-sk">{part.target === "customer" ? "고객" : "매물"}</span>
-                      <span className="aiasst-ss">
-                        <span className="aiasst-st">{e.title}</span>
-                        {e.sub ? <span className="aiasst-sp">{e.sub}</span> : null}
-                        {e.deal ? <AgendaAmountLine text={e.deal} /> : null}
-                      </span>
-                    </button>
+                      {e.customer ? (
+                        <CustomerListCard customer={e.customer} variant="list" showDeadline={false} showListAlerts={false} />
+                      ) : e.property ? (
+                        <PropertyListCard property={e.property} variant="list" showListAlerts={false} />
+                      ) : null}
+                    </div>
                   ))}
                   {part.total > part.entries.length ? (
                     <button type="button" className="aiasst-sm" onClick={() => go("목록 화면으로 이동할게요.", searchListHref(part.target))}>
