@@ -301,6 +301,20 @@ describe("11-a 거래 전환과 주차", () => {
     const toSale = applyCustomerDealType(rent, "매매");
     assert.equal(applyCustomerDealType(toSale, "전세").parkingType, "");
   });
+  it("매매 → 월세·전세로 바꾸면 대출·엘리베이터 조건도 미선택으로 돌린다", () => {
+    for (const next of ["월세", "전세"] as const) {
+      const sale = { ...applyCustomerRoomType(createCustomerFormDraft(), "아파트"), dealType: "매매" as const, loanNeeded: "유" as const, elevatorNeeded: "유" as const };
+      const changed = applyCustomerDealType(sale, next);
+      assert.equal(changed.loanNeeded, "");
+      assert.equal(changed.elevatorNeeded, "");
+    }
+  });
+  it("임대끼리 바꾸면 대출·엘리베이터 조건을 보존한다", () => {
+    const rent = { ...applyCustomerRoomType(createCustomerFormDraft(), "원룸"), dealType: "월세" as const, loanNeeded: "유" as const, elevatorNeeded: "무" as const };
+    const next = applyCustomerDealType(rent, "전세");
+    assert.equal(next.loanNeeded, "유");
+    assert.equal(next.elevatorNeeded, "무");
+  });
   it("임대끼리 바꾸거나 임대를 유지하면 주차값을 보존한다", () => {
     const rent = { ...applyCustomerRoomType(createCustomerFormDraft(), "원룸"), dealType: "월세" as const, parkingType: "유" as const };
     assert.equal(applyCustomerDealType(rent, "전세").parkingType, "유");

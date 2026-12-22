@@ -220,10 +220,18 @@ export function applyCustomerDealType(
     !isCustomerLandOrBuilding(draft.roomType)
       ? ""
       : draft.parkingType;
+  // 매매에서 고른 대출·엘리베이터 조건은 전세·월세로 바꾸면 새 거래의 답이 아니므로 미선택으로 돌린다.
+  // 상가·사무실·토지·건물은 화면에 없는 내부 기본값이라 건드리지 않는다.
+  const leavingSale =
+    prev === "매매" &&
+    (next === "전세" || next === "월세") &&
+    !["상가", "사무실", "토지", "건물"].includes(draft.roomType);
   return {
     ...draft,
     dealType: next,
     parkingType,
+    loanNeeded: leavingSale ? "" : draft.loanNeeded,
+    elevatorNeeded: leavingSale ? "" : draft.elevatorNeeded,
     nonOccupancy: next !== "매매" ? false : draft.nonOccupancy,
     insuranceNeeded: needsJeonseInsurance(
       next,
