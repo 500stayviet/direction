@@ -79,8 +79,6 @@ interface PropertyBriefProps {
   variant?: "default" | "detail";
   /** 매물 상세 전용 — 카드 위에 표시하는 공유 이름표 */
   topLabels?: ReactNode;
-  /** 매물 상세 전용 — 공유 상태 바로 아래에 왼쪽 선을 맞춘 '공유하기'. 누르면 공유 미리보기를 연다 */
-  onShare?: () => void;
 }
 
 const chipBase =
@@ -136,7 +134,6 @@ export function PropertyBrief({
   matchPartnerPreview = false,
   variant = "default",
   topLabels,
-  onShare,
 }: PropertyBriefProps) {
   const detail = variant === "detail";
   const [moveOpen, setMoveOpen] = useState(false);
@@ -787,25 +784,8 @@ export function PropertyBrief({
 
   return (
     <div className="space-y-2">
-      {topLabels || (detail && onShare) ? (
-        <div className="ml-auto flex w-fit max-w-full flex-col items-start px-3">
-          {topLabels}
-          {detail && onShare ? (
-            <button
-              type="button"
-              data-testid="property-detail-share"
-              onClick={onShare}
-              className="group inline-flex h-[44px] shrink-0 items-center justify-center whitespace-nowrap text-[12px] font-bold leading-none text-gray-800 transition-opacity hover:opacity-90 active:scale-[0.98]"
-            >
-              <span
-                data-testid="property-detail-share-face"
-                className="inline-flex h-[28px] items-center justify-center rounded-lg border border-gray-300 bg-white px-3 group-focus-visible:ring-2 group-focus-visible:ring-gray-400"
-              >
-                공유하기
-              </span>
-            </button>
-          ) : null}
-        </div>
+      {!detail && topLabels ? (
+        <div className="ml-auto flex w-fit max-w-full flex-col items-start px-3">{topLabels}</div>
       ) : null}
       {showArriveChip ? (
         <div className="inline-flex items-center gap-2 rounded-xl bg-[#3182F6] px-3 py-2 text-white">
@@ -815,6 +795,13 @@ export function PropertyBrief({
           <span className="text-[16px] font-extrabold tabular-nums tracking-tight">
             {formatDisplayTime(property.arriveTime!)}
           </span>
+        </div>
+      ) : null}
+      {/* 상세는 고객 상세처럼 협업공유 라벨을 카드 윗선 오른쪽에 걸친다 */}
+      <div className={detail && topLabels ? "relative pt-3" : undefined}>
+      {detail && topLabels ? (
+        <div className="absolute inset-x-3 top-[1px] z-[2] flex items-center justify-end gap-1.5">
+          {topLabels}
         </div>
       ) : null}
       <Card className="space-y-0 !overflow-hidden !p-0">
@@ -829,6 +816,7 @@ export function PropertyBrief({
           <div className="min-w-0 flex-1">{inner}</div>
         </div>
       </Card>
+      </div>
     </div>
   );
 }

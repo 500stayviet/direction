@@ -52,9 +52,9 @@ for (const width of [320, 430]) {
       const edit = page.getByRole("button", { name: "수정", exact: true });
       const del = page.getByRole("button", { name: "삭제", exact: true });
       await expect(edit).toBeVisible({ timeout: 30_000 });
-      // 헤더에는 더 이상 공유하기가 없고 뒤로·제목·수정·삭제가 한 줄에 있다
-      await expect(page.getByRole("button", { name: "공유하기", exact: true })).toHaveCount(1);
-      const boxes = await Promise.all([back, title, edit, del].map((l) => l.boundingBox()));
+      // 헤더에 뒤로·제목·내용 복사·수정·삭제가 한 줄에 있다
+      await expect(page.getByRole("button", { name: "내용 복사", exact: true })).toHaveCount(1);
+      const boxes = await Promise.all([back, title, share, edit, del].map((l) => l.boundingBox()));
       const centers = boxes.map((b) => (b ? b.y + b.height / 2 : NaN));
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(3);
       // 320px에서도 제목이 잘리지 않는다
@@ -63,35 +63,11 @@ for (const width of [320, 430]) {
       await expect(edit).toHaveClass(/border-gray-300/);
       await expect(edit).toHaveClass(/text-gray-800/);
 
-      // 공유하기: 협업공유 배지 아래에서 왼쪽 끝 정렬, 약 26~30px 외형, 44px 이상 클릭 영역
-      const network = page.getByRole("button", { name: "협업공유", exact: true });
-      await expect(share).toHaveText("공유하기");
-      const [copyBox, netBox] = await Promise.all([share.boundingBox(), network.boundingBox()]);
-      if (!copyBox || !netBox) throw new Error("no copy/network box");
-      // 바깥 실제 버튼은 44px, 안쪽 표시는 약 26~30px
-      const faceBox = await share.getByTestId("property-detail-share-face").boundingBox();
-      if (!faceBox) throw new Error("no copy face box");
-      expect(copyBox.height).toBeGreaterThanOrEqual(44);
-      expect(faceBox.height).toBeGreaterThanOrEqual(26);
-      expect(faceBox.height).toBeLessThanOrEqual(30);
-      expect(copyBox.y).toBeGreaterThanOrEqual(netBox.y + netBox.height);
-      expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(width);
-      expect(Math.abs(faceBox.x - netBox.x)).toBeLessThanOrEqual(1);
-      // 실제 좌표 hit: 버튼 위·아래 끝과 좌·우 끝
-      const midY = copyBox.y + copyBox.height / 2;
-      const points: Array<[number, number]> = [
-        [copyBox.x + copyBox.width / 2, copyBox.y + 2],
-        [copyBox.x + copyBox.width / 2, copyBox.y + copyBox.height - 2],
-        [copyBox.x + 2, midY],
-        [copyBox.x + copyBox.width - 2, midY],
-      ];
-      for (const [x, y] of points) {
-        const hit = await page.evaluate(
-          ([px, py]) => document.elementFromPoint(px!, py!)?.closest("[data-testid='property-detail-share']") !== null,
-          [x, y]
-        );
-        expect(hit).toBeTruthy();
-      }
+      await expect(share).toHaveText("내용 복사");
+      // 협업공유 라벨은 고객 상세처럼 카드 윗선 오른쪽에 걸친다
+      const netBox = await page.getByRole("button", { name: "협업공유", exact: true }).boundingBox();
+      if (!netBox) throw new Error("no network box");
+      expect(netBox.x + netBox.width).toBeLessThanOrEqual(width);
       await expect(del).toHaveClass(/bg-red-50/);
       await expect(del).toHaveClass(/text-red-600/);
       const matching = page.getByTestId("detail-match-heading");

@@ -668,6 +668,16 @@ function PropertyDetailPageContent() {
         }
         right={
           <>
+            {!editing ? (
+              <DetailHeaderButton
+                variant="customerDetail"
+                tone="share"
+                data-testid="property-detail-share"
+                onClick={() => setShareOpen(true)}
+              >
+                내용 복사
+              </DetailHeaderButton>
+            ) : null}
             <DetailHeaderButton
               variant="customerDetail"
               tone={editing ? "cancel" : "edit"}
@@ -745,7 +755,6 @@ function PropertyDetailPageContent() {
             showTitle={false}
             showArriveTime={false}
             variant="detail"
-            onShare={() => setShareOpen(true)}
             topLabels={
               showShareLabels ? (
                 <ListShareChips

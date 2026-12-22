@@ -180,10 +180,10 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {!isVisit&&((location&&!locationCovered)||(!props.length&&deal.dealType))?(()=>{
    const place=location?propertyAddressView({address:location}):null;
    return <Card label={locationLabel}><div className="flex items-center gap-2"><div className="min-w-0 flex-1">
-    {place?<p data-agenda-base className={`${TEXT} text-[14px] font-bold leading-tight text-[#243B56]`}>{place.base||place.display}</p>:null}
-    {place?.base&&place.detail?<p data-agenda-building className="text-[13px] font-semibold leading-tight text-[#243B56]">{place.detail}</p>:null}
+    {place?<p data-agenda-base className={`${TEXT} text-[16px] font-bold leading-tight text-[#243B56]`}>{place.base||place.display}</p>:null}
+    {place?.base&&place.detail?<p data-agenda-building className="text-[15px] font-semibold leading-tight text-[#243B56]">{place.detail}</p>:null}
    </div>{location?<button type="button" className={NAVI_BTN} onClick={()=>launch(visitMapAddress({address:location,buildingName:"",roomNo:""}))}>네비<span className="sr-only"> {location}</span></button>:null}</div>
-    {deal.dealType?<p data-agenda-amount className="-mt-0.5 text-right text-[14px] font-extrabold leading-snug text-[#175AAA]">{agendaDealLine(deal)}</p>:null}</Card>;
+    {deal.dealType?<p data-agenda-amount className="-mt-0.5 text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{agendaDealLine(deal)}</p>:null}</Card>;
   })():null}
   {kind==="other"&&contactPhone?<Card label="연락처"><div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[15px] font-bold">{formatPhone(contactPhone)}</p><AgendaPhoneButton phone={contactPhone} label="연락처"/></div></Card>:null}
   {!isVisit?props.map((p,index)=>{
