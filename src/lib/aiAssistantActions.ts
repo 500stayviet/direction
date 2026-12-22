@@ -1,0 +1,58 @@
+/**
+ * AI 비서가 지금 할 수 있는 일의 목록(0단계: 화면 이동과 사용법만).
+ * 목록에 없는 일은 비서가 실행하지 않는다. 새 기능은 단계가 끝나 승인된 뒤에만 여기에 추가한다.
+ */
+
+export type AiNavTarget = {
+  id: string;
+  /** 고를 때 보여 주는 이름 */
+  label: string;
+  /** 이동할 화면 경로(고정값만 허용 — 말에서 경로를 만들지 않는다) */
+  href: string;
+  /** 비서가 이동 전에 하는 말 */
+  say: string;
+  /** 대화창 예시 문장 */
+  example: string;
+};
+
+export const AI_NAV_TARGETS: readonly AiNavTarget[] = [
+  { id: "home", label: "홈", href: "/", say: "홈 화면으로 이동할게요.", example: "홈으로 가줘" },
+  { id: "customers", label: "고객 목록", href: "/customers", say: "고객 목록으로 이동할게요.", example: "고객 목록 보여줘" },
+  { id: "customers-new", label: "고객 등록", href: "/customers/new", say: "고객 등록 화면으로 이동할게요.", example: "고객 등록 화면으로 이동해줘" },
+  { id: "properties", label: "매물 목록", href: "/properties", say: "매물 목록으로 이동할게요.", example: "매물 목록 보여줘" },
+  { id: "properties-new", label: "매물 등록", href: "/properties/new", say: "매물 등록 화면으로 이동할게요.", example: "매물 등록 페이지로 이동해줘" },
+  { id: "schedules", label: "일정", href: "/schedules", say: "일정 화면으로 이동할게요.", example: "일정 화면 열어줘" },
+  { id: "schedules-new", label: "일정 등록", href: "/schedules/new", say: "일정 등록 화면으로 이동할게요.", example: "일정 등록 화면 열어줘" },
+  { id: "news", label: "뉴스", href: "/updates/news", say: "뉴스 목록으로 이동할게요.", example: "뉴스 보여줘" },
+  { id: "legal", label: "시행 법령", href: "/updates/legal", say: "시행 법령 목록으로 이동할게요.", example: "시행 법령 보여줘" },
+  { id: "guide", label: "사용설명", href: "/about#guide", say: "사용설명 화면으로 이동할게요.", example: "사용설명 보여줘" },
+];
+
+const BY_ID = new Map(AI_NAV_TARGETS.map((t) => [t.id, t]));
+
+export function navTarget(id: string): AiNavTarget | undefined {
+  return BY_ID.get(id);
+}
+
+/** 대화창 첫 인사 */
+export const AI_GREETING = "안녕하세요! 오늘은 뭘 도와드릴까요?";
+
+/** 사용법 안내 머리말. 아래에 AI_EXAMPLES 가 이어진다(인사 바로 다음에 나오는 예시와 같다). */
+export const AI_HELP_TEXT = "이렇게 말씀해 보세요.";
+
+export const AI_ASK_WHICH_PLACE = "어느 쪽을 열까요?";
+export const AI_NOT_SUPPORTED =
+  "그건 제가 도와드릴 수 없어요. 해당 화면에서 직접 해 주세요.";
+export const AI_NOT_UNDERSTOOD =
+  "잘 알아듣지 못했어요. 가고 싶은 화면을 말씀해 주세요. 예) 고객 목록 보여줘";
+
+/**
+ * 인사 다음과 사용법 요청에 보여 줄 예시. 사용자가 실제로 자주 할 말만 둔다.
+ * (이동·사용설명 같은 보조 말은 일부러 넣지 않는다. 새 기능이 승인되면 여기에 한 줄씩 추가한다.)
+ */
+export const AI_EXAMPLES: readonly string[] = [
+  "고객 등록해줘",
+  "매물 등록해줘",
+  "일정 등록해줘",
+  "오늘 일정 어떻게 돼?",
+];

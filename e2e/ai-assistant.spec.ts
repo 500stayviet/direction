@@ -101,7 +101,7 @@ test("AI 비서 버튼: 누르면 버튼 자리에서 대화창이 커지고 닫
     await expect(dialog).not.toHaveAttribute("data-open", "1");
     await btn.click();
     await expect(dialog).toHaveAttribute("data-open", "1");
-    await expect(dialog.getByText("대화 기능은 곧 연결돼요")).toBeVisible();
+    await expect(dialog.getByText("안녕하세요! 오늘은 뭘 도와드릴까요?")).toBeVisible();
     // 열려 있는 동안 버튼은 숨는다
     await expect(btn).toBeHidden();
     const panel = (await dialog.boundingBox())!;
@@ -177,6 +177,132 @@ test("AI 비서 안내 말풍선: 5분 사용 뒤 10초 멈추면 뜨고, 만지
     const below = (await second.boundingBox())!;
     expect(below.y).toBeGreaterThanOrEqual(topBtn.y + topBtn.height - 1);
     expect(below.y + below.height).toBeLessThanOrEqual(780);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 대화: 이동·사용법·거절을 규칙으로 처리하고, 닫으면 대화가 지워진다", async ({ page }) => {
+  const user = uniqueUser("aiasst");
+  let userId: string | null = null;
+  try {
+    await page.setViewportSize({ width: 390, height: 780 });
+    // 음성 인식을 못 쓰는 기기: 처음부터 글자 입력창이 중심이고 마이크 버튼은 없다
+    await page.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown>;
+      delete w.SpeechRecognition;
+      delete w.webkitSpeechRecognition;
+    });
+    userId = await open(page, user);
+    const btn = page.getByRole("button", { name: "AI 비서", exact: true });
+    const dialog = page.getByRole("dialog", { name: "AI 비서 대화" });
+    const input = dialog.getByRole("textbox", { name: "메시지 입력" });
+    const send = dialog.getByRole("button", { name: "보내기", exact: true });
+
+    await btn.click();
+    await expect(dialog.getByText("안녕하세요! 오늘은 뭘 도와드릴까요?")).toBeVisible();
+    await expect(send).toBeDisabled();
+
+    // 업무 밖 요청은 거절하고 화면은 그대로
+    await input.fill("고객 삭제해줘");
+    await send.click();
+    await expect(dialog.getByText("그건 제가 도와드릴 수 없어요")).toBeVisible();
+    await expect(page).toHaveURL(/\/customers$/);
+
+    // 사용법
+    await input.fill("사용법 알려줘");
+    await input.press("Enter");
+    // 인사 다음에 한 번, 사용법을 물으면 같은 예시가 한 번 더 나온다
+    await expect(dialog.getByText("이렇게 말씀해 보세요.")).toHaveCount(2);
+    await expect(dialog.getByText("“고객 등록해줘”")).toHaveCount(2);
+
+    // 두 곳을 한꺼번에 말하면 되묻는다
+    await input.fill("고객이랑 매물 목록 보여줘");
+    await input.press("Enter");
+    await expect(dialog.getByText("어느 쪽을 열까요?")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "고객 목록", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "매물 목록", exact: true })).toBeVisible();
+
+    // 이동: 해당 화면으로 가고 대화창은 닫힌다
+    await input.fill("매물 등록 페이지로 이동해줘");
+    await input.press("Enter");
+    await expect(page).toHaveURL(/\/properties\/new/, { timeout: 30_000 });
+    await expect(dialog).not.toHaveAttribute("data-open", "1");
+
+    // 다시 열면 이전 대화는 없다
+    await page.waitForTimeout(700);
+    await page.goto("/schedules");
+    await expect(btn).toBeVisible({ timeout: 30_000 });
+    await btn.click();
+    await expect(dialog.getByText("안녕하세요! 오늘은 뭘 도와드릴까요?")).toBeVisible();
+    await expect(dialog.getByText("고객 삭제해줘")).toHaveCount(0);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 마이크: 열면 바로 듣고, 말하면 처리하고, 멈추면 글자 입력창이 나온다", async ({ page }) => {
+  const user = uniqueUser("aiasst");
+  let userId: string | null = null;
+  try {
+    await page.setViewportSize({ width: 390, height: 780 });
+    // 가짜 음성 인식: start() 되면 window.__rec 에 잡히고, window.__say(글) 로 한 문장을 말한 것으로 만든다
+    await page.addInitScript(() => {
+      class Fake {
+        lang = "";
+        continuous = false;
+        interimResults = false;
+        onresult: ((e: unknown) => void) | null = null;
+        onerror: ((e: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        start() {
+          (window as unknown as { __rec: Fake }).__rec = this;
+        }
+        stop() {
+          this.onend?.();
+        }
+        abort() {}
+      }
+      const w = window as unknown as Record<string, unknown>;
+      w.SpeechRecognition = Fake;
+      w.webkitSpeechRecognition = Fake;
+      w.__say = (text: string) => {
+        const rec = (window as unknown as { __rec: Fake }).__rec;
+        rec.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] });
+        rec.onend?.();
+      };
+    });
+    userId = await open(page, user);
+    const btn = page.getByRole("button", { name: "AI 비서", exact: true });
+    const dialog = page.getByRole("dialog", { name: "AI 비서 대화" });
+
+    await btn.click();
+    // 열자마자 듣는 중: 큰 마이크가 중심이고 입력창은 없다
+    await expect(dialog.getByRole("button", { name: "마이크 끄기", exact: true })).toBeVisible();
+    await expect(dialog.getByText("듣고 있어요")).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: "메시지 입력" })).toHaveCount(0);
+    // 듣는 동안 입력창은 마이크 크기로 줄고, 마이크가 넓어진다
+    const small = (await dialog.getByRole("button", { name: "글자로 입력", exact: true }).boundingBox())!;
+    const wide = (await dialog.getByRole("button", { name: "마이크 끄기", exact: true }).boundingBox())!;
+    expect(small.width).toBeLessThanOrEqual(56);
+    expect(wide.width).toBeGreaterThan(small.width * 2);
+    expect(wide.x).toBeGreaterThan(small.x);
+
+    // 마이크를 멈추면 글자 입력창이 커지고, 작은 마이크로 다시 켤 수 있다
+    await dialog.getByRole("button", { name: "마이크 끄기", exact: true }).click();
+    const input = dialog.getByRole("textbox", { name: "메시지 입력" });
+    await expect(input).toBeVisible();
+    const box = (await input.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(52);
+    await dialog.getByRole("button", { name: "마이크 켜기", exact: true }).click();
+    await expect(dialog.getByText("듣고 있어요")).toBeVisible();
+
+    // 말하면 규칙으로 처리해 해당 화면으로 간다
+    await page.evaluate(() => (window as unknown as { __say: (t: string) => void }).__say("고객이랑 매물 목록 보여줘"));
+    await expect(dialog.getByText("어느 쪽을 열까요?")).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __say: (t: string) => void }).__say("매물 등록해줘"));
+    await expect(page).toHaveURL(/\/properties\/new/, { timeout: 30_000 });
+    await expect(dialog).not.toHaveAttribute("data-open", "1");
   } finally {
     await purgeE2eUser(userId).catch(() => undefined);
   }

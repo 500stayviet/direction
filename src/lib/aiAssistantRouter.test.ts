@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { AI_EXAMPLES, AI_NAV_TARGETS } from "./aiAssistantActions";
+import { normalizeAiText, routeAiText } from "./aiAssistantRouter";
+
+function go(text: string) {
+  const r = routeAiText(text);
+  assert.equal(r.kind, "navigate", `${text} → ${r.kind}`);
+  return r.kind === "navigate" ? r.targetId : "";
+}
+
+describe("aiAssistantRouter 이동", () => {
+  const cases: [string, string][] = [
+    ["고객 목록 보여줘", "customers"],
+    ["고객목록보여줘", "customers"],
+    ["고 객 목 록 보여 줘", "customers"],
+    ["고객 화면으로 이동해줘", "customers"],
+    ["고객 등록 화면으로 이동해줘", "customers-new"],
+    ["고객 추가할래", "customers-new"],
+    ["새 고객 만들어줘", "customers-new"],
+    ["매물 목록 보여줘", "properties"],
+    ["매물 등록 페이지로 이동해줘", "properties-new"],
+    ["매물등록페이지로이동해줘", "properties-new"],
+    ["매물 등록해줘!", "properties-new"],
+    ["일정 화면 열어줘", "schedules"],
+    ["내일 일정 보여줘", "schedules"],
+    ["일정 등록 화면 열어줘", "schedules-new"],
+    ["일정 잡아줘", "schedules-new"],
+    ["등록된 일정 보여줘", "schedules"],
+    ["뉴스 보여줘", "news"],
+    ["시행 법령 보여줘", "legal"],
+    ["홈으로 가줘", "home"],
+    ["메인 화면으로", "home"],
+    ["사용설명 보여줘", "guide"],
+  ];
+  for (const [text, id] of cases) {
+    it(`${text} → ${id}`, () => assert.equal(go(text), id));
+  }
+
+  it("이동 경로는 목록에 있는 고정값만 나온다", () => {
+    const hrefs = new Set(AI_NAV_TARGETS.map((t) => t.href));
+    for (const [text] of cases) {
+      const r = routeAiText(text);
+      if (r.kind === "navigate") assert.ok(hrefs.has(r.href));
+    }
+  });
+});
+
+describe("aiAssistantRouter 그 밖", () => {
+  it("두 곳을 한꺼번에 말하면 둘 중 고르게 한다", () => {
+    const r = routeAiText("고객이랑 매물 목록 보여줘");
+    assert.equal(r.kind, "choose");
+    if (r.kind === "choose") {
+      assert.equal(r.say, "어느 쪽을 열까요?");
+      assert.deepEqual(r.choices.map((c) => c.label), ["고객 목록", "매물 목록"]);
+      assert.deepEqual(r.choices.map((c) => c.href), ["/customers", "/properties"]);
+    }
+    assert.equal(routeAiText("일정이랑 뉴스 열어줘").kind, "choose");
+  });
+
+  it("고르라고 물은 뒤 짧게 답하면 그중에서 고른 것으로 본다", () => {
+    const r = routeAiText("고객 쪽", ["customers-new", "properties-new"]);
+    assert.equal(r.kind, "navigate");
+    if (r.kind === "navigate") assert.equal(r.targetId, "customers-new");
+    const r2 = routeAiText("매물", ["customers", "properties"]);
+    assert.equal(r2.kind === "navigate" && r2.targetId, "properties");
+    // 하고 싶은 일까지 말한 명령은 선택지보다 우선한다
+    const r5 = routeAiText("매물 등록해줘", ["customers", "properties"]);
+    assert.equal(r5.kind === "navigate" && r5.targetId, "properties-new");
+    const r4 = routeAiText("매물 등록 페이지로 이동해줘", ["customers", "properties"]);
+    assert.equal(r4.kind === "navigate" && r4.targetId, "properties-new");
+    // 고르라고 묻지 않았다면 그냥 목록
+    const r3 = routeAiText("고객");
+    assert.equal(r3.kind === "navigate" && r3.targetId, "customers");
+  });
+
+  it("사용법 요청은 안내 문장을 돌려준다", () => {
+    for (const text of ["사용법 알려줘", "도움말", "뭘 할 수 있어?", "어떻게 써?"]) {
+      assert.equal(routeAiText(text).kind, "help", text);
+    }
+  });
+
+  it("삭제·계정·팀·공유·채팅·관리자 등은 거절한다(이동 말이 섞여도)", () => {
+    for (const text of [
+      "고객 삭제해줘",
+      "매물 지워줘",
+      "회원탈퇴 하고 싶어",
+      "비밀번호 바꿔줘",
+      "팀 만들어줘",
+      "협업공유 켜줘",
+      "채팅 화면으로 이동해줘",
+      "관리자 화면 열어줘",
+      "계약완료 처리해줘",
+      "고객 목록에서 삭제해줘",
+    ]) {
+      assert.equal(routeAiText(text).kind, "refuse", text);
+    }
+  });
+
+  it("뜻을 모르면 되묻고, 빈 문장은 비어 있음으로 처리한다", () => {
+    assert.equal(routeAiText("오늘 날씨 어때").kind, "ask");
+    assert.equal(routeAiText("   ").kind, "empty");
+    assert.equal(routeAiText("?!").kind, "empty");
+  });
+
+  it("경로를 직접 말해도 말에서 경로를 만들지 않는다", () => {
+    const r = routeAiText("/admin 으로 이동해줘");
+    assert.notEqual(r.kind, "navigate");
+    const r2 = routeAiText("https://example.com 열어줘");
+    assert.notEqual(r2.kind, "navigate");
+  });
+
+  it("대화창 예시는 모두 실제로 이동으로 처리된다", () => {
+    for (const ex of AI_EXAMPLES) assert.equal(routeAiText(ex).kind, "navigate", ex);
+    for (const t of AI_NAV_TARGETS) assert.equal(routeAiText(t.example).kind, "navigate", t.example);
+  });
+
+  it("normalizeAiText 는 띄어쓰기와 문장부호를 없앤다", () => {
+    assert.equal(normalizeAiText(" 고객 목록, 보여줘! "), "고객목록보여줘");
+  });
+});

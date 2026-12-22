@@ -31,6 +31,7 @@ import {
   snapZone,
   type AiPosRatio,
 } from "@/lib/aiAssistant";
+import { AiAssistantPanel } from "@/components/AiAssistantPanel";
 
 /** 제목 줄(뒤로가기·수정 버튼)을 가리지 않는 위쪽 한계 */
 const TOP_LIMIT = 72;
@@ -89,6 +90,8 @@ function AiAssistant() {
   const [ratio, setRatio] = useState<AiPosRatio>(AI_DEFAULT_POS);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
   const [open, setOpen] = useState(false);
+  // 대화 내용은 닫으면 지운다(창이 열려 있는 동안만 기억): 값이 바뀌면 대화창 안쪽이 새로 만들어진다
+  const [session, setSession] = useState(0);
   // 아래에 입력줄(마이크·보내기)이 있는 화면에서는 버튼이 가리지 않도록 잠시 숨긴다
   const [away, setAway] = useState(false);
   const [hint, setHint] = useState<{ id: number; text: string } | null>(null);
@@ -286,6 +289,8 @@ function AiAssistant() {
   // ----- 열기·닫기 -----
   const close = useCallback(() => {
     setOpen(false);
+    // 닫히는 동안은 내용이 보이게 두었다가 지운다
+    window.setTimeout(() => setSession((n) => n + 1), 450);
     // 버튼이 다시 나타난 뒤에 포커스를 돌려준다
     window.requestAnimationFrame(() => btnRef.current?.focus());
   }, []);
@@ -407,26 +412,7 @@ function AiAssistant() {
             ✕
           </button>
         </header>
-        <div className="aiasst-pb">
-          <div className="aiasst-m">
-            안녕하세요! 저는 AI 비서예요. 고객·매물·일정 등록을 말로 편하게 맡길 수 있도록 준비하고 있어요.
-          </div>
-          <div className="aiasst-m">대화 기능은 곧 연결돼요. 조금만 기다려 주세요 ✦</div>
-        </div>
-        <div className="aiasst-pf">
-          <input className="aiasst-in" disabled placeholder="대화 기능을 준비 중이에요" aria-label="메시지 입력" />
-          <button type="button" className="aiasst-ic aiasst-mic" disabled aria-label="말하기">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <rect x="9" y="3" width="6" height="11" rx="3" />
-              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-            </svg>
-          </button>
-          <button type="button" className="aiasst-ic aiasst-send" disabled aria-label="보내기">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M5 12h13M12 5l7 7-7 7" />
-            </svg>
-          </button>
-        </div>
+        <AiAssistantPanel key={session} active={open} onNavigate={close} />
       </section>
 
       <div
@@ -514,11 +500,24 @@ const CSS = `
 .aiasst-px{width:44px;height:44px;margin:-4px -4px -4px 0;border:0;border-radius:50%;background:rgba(255,255,255,.24);color:#fff;font-size:20px;line-height:1;cursor:pointer}
 .aiasst-pb{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f7f5ff}
 .aiasst-m{align-self:flex-start;max-width:86%;padding:10px 13px;border:1px solid #e3dcff;border-radius:16px;border-top-left-radius:6px;background:#fff;color:#2b2160;font-size:15px;font-weight:600;line-height:1.5}
-.aiasst-pf{display:flex;align-items:center;gap:8px;padding:10px 12px 12px;background:#f7f5ff}
-.aiasst-in{flex:1;min-width:0;height:46px;padding:0 16px;border:1.5px solid #d6cbff;border-radius:999px;background:#fff;font-size:15px}
-.aiasst-ic{flex:none;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border:0;border-radius:50%;opacity:.5}
-.aiasst-ic svg{width:22px;height:22px}
-.aiasst-mic{background:linear-gradient(135deg,#8B3FE8,#D23FD0)}
+.aiasst-m[data-me]{align-self:flex-end;border-color:transparent;border-radius:16px;border-top-right-radius:6px;background:linear-gradient(135deg,#4A7BF4,#7B45E6);color:#fff}
+.aiasst-ch{display:flex;flex-wrap:wrap;gap:8px}
+.aiasst-chb{min-height:44px;padding:0 16px;border:1.5px solid #d6cbff;border-radius:999px;background:#fff;color:#5B3BD6;font-size:15px;font-weight:700;cursor:pointer}
+.aiasst-chb:active{background:#f1ecff}
+.aiasst-eg{margin-top:6px;color:#5B3BD6;font-weight:700}
+.aiasst-pf{display:grid;grid-template-columns:minmax(0,1fr) 54px 54px;gap:8px;align-items:center;padding:8px 12px 12px;background:#f7f5ff;transition:grid-template-columns .32s cubic-bezier(.22,1,.36,1)}
+.aiasst-pf[data-mode="voice"]{grid-template-columns:54px minmax(0,1fr) 54px}
+.aiasst-pf[data-mode="nomic"]{grid-template-columns:minmax(0,1fr) 54px}
+.aiasst-in{width:100%;min-width:0;height:54px;padding:0 18px;border:1.5px solid #d6cbff;border-radius:999px;background:#fff;color:#2b2160;font-size:17px}
+.aiasst-kb{display:flex;align-items:center;justify-content:center;width:54px;height:54px;border:1.5px solid #d6cbff;border-radius:50%;background:#fff;cursor:pointer}
+.aiasst-kb svg{width:26px;height:26px}
+.aiasst-mic{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-width:0;height:54px;padding:0;overflow:hidden;border:0;border-radius:999px;background:linear-gradient(135deg,#8B3FE8,#D23FD0);color:#fff;cursor:pointer}
+.aiasst-mic svg{flex:none;width:26px;height:26px}
+.aiasst-mic[data-on]{padding:0 16px;animation:aiasst-micglow 1.6s ease-in-out infinite}
+.aiasst-ml{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:800}
+.aiasst-ic{display:flex;align-items:center;justify-content:center;width:54px;height:54px;border:0;border-radius:50%;cursor:pointer}
+.aiasst-ic:disabled{opacity:.5;cursor:default}
+.aiasst-ic svg{width:24px;height:24px}
 .aiasst-send{background:linear-gradient(135deg,#4A7BF4,#7B45E6)}
 .aiasst-pill{position:absolute;z-index:3;width:max-content;pointer-events:none;transition:left .28s cubic-bezier(.22,1,.36,1),top .28s cubic-bezier(.22,1,.36,1)}
 .aiasst-pill{transition:left .28s cubic-bezier(.22,1,.36,1),top .28s cubic-bezier(.22,1,.36,1),opacity .2s .2s,transform .2s .2s}
@@ -581,6 +580,7 @@ const CSS = `
 @keyframes aiasst-hue{0%{filter:hue-rotate(0deg)}100%{filter:hue-rotate(calc(40deg*var(--k)))}}
 @keyframes aiasst-glow{0%,100%{box-shadow:0 0 0 1px rgba(15,23,42,.12),0 6px 16px rgba(76,63,208,.4)}50%{box-shadow:0 0 0 1px rgba(15,23,42,.12),0 8px 22px rgba(108,92,231,.6),0 0 18px rgba(200,85,232,.55)}}
 @keyframes aiasst-sweep{0%{transform:translateX(-30%) rotate(var(--ang))}100%{transform:translateX(330%) rotate(var(--ang))}}
+@keyframes aiasst-micglow{0%,100%{box-shadow:0 0 0 0 rgba(139,63,232,.5)}50%{box-shadow:0 0 0 7px rgba(139,63,232,0)}}
 @keyframes aiasst-sway{0%,100%{translate:0 0}25%{translate:-4px 0}75%{translate:4px 0}}
 @keyframes aiasst-bflow{to{background-position:0 0,300% 0}}
 @keyframes aiasst-pop{0%{opacity:0;transform:translateY(8px) scale(.9)}100%{opacity:1;transform:none}}
