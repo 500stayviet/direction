@@ -449,3 +449,15 @@ test("임장 제목은 전화번호, 번호가 없으면 종류 이름",()=>{
  assert.equal(agendaSubject(s("a",undefined,undefined,{scheduleKind:"outing",contactPhone:"01000003321"})),"010-0000-3321");
  assert.equal(agendaSubject(s("b",undefined,undefined,{scheduleKind:"outing"})),"");
 });
+test("고객을 직접 입력한 방문 일정은 일정에 적은 거래 종류·금액을, 불러온 고객은 고객 희망 조건을 목록에 보인다",()=>{
+ const own={id:"v1",scheduleKind:"visit",customerId:"",guestName:"길소율",contractDealType:"월세",contractDeposit:5000,contractMonthlyRent:85,properties:[]} as unknown as Schedule;
+ assert.equal(agendaListSummary(own).condition,"월세 · 보증금 5,000만 / 월세 85만");
+ const sale={...own,contractDealType:"매매",contractDeposit:35000,contractMonthlyRent:undefined} as unknown as Schedule;
+ assert.match(agendaListSummary(sale).condition,/^매매 · /);
+ // 거래 종류를 적지 않았으면 비워 둔다
+ assert.equal(agendaListSummary({...own,contractDealType:undefined} as unknown as Schedule).condition,"");
+ // 불러온 고객이면 일정에 남은 값이 아니라 고객의 희망 조건을 쓴다
+ const linked={...own,customerId:"c1"} as unknown as Schedule;
+ assert.equal(agendaListSummary(linked,{dealType:"전세",deposit:20000} as never).condition,"전세 · 보증금 2억");
+ assert.equal(agendaListSummary(linked).condition,"");
+});

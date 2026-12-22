@@ -309,10 +309,12 @@ export function agendaListSummary(s:Schedule,customer?:Partial<AgendaCustomerWis
   const kind=scheduleKindOf(s),location=agendaPlace(s),props=s.properties??[];
   const wish=agendaCustomerCondition(customer);
   if(kind==="visit"){
-    if(!props.length)return {condition:wish,propertyCount:"방문 매물 미등록",address:location,joint:"",detail:""};
+    // 고객을 직접 입력한 방문 일정은 일정에 직접 적은 거래 종류·금액을 쓴다.
+    const condition=wish||(!s.customerId&&s.contractDealType?agendaDealLine(agendaDealParts({...s,properties:[]})):"");
+    if(!props.length)return {condition,propertyCount:"방문 매물 미등록",address:location,joint:"",detail:""};
     const first=props[0];
     const parts=agendaAddressParts(first);
-    return {condition:wish,propertyCount:props.length>1?`외 매물 ${props.length-1}곳`:"",address:parts.base||first.visitPublicRegion?.trim()||"주소 미정",joint:"",detail:parts.detail};
+    return {condition,propertyCount:props.length>1?`외 매물 ${props.length-1}곳`:"",address:parts.base||first.visitPublicRegion?.trim()||"주소 미정",joint:"",detail:parts.detail};
   }
   const joint=agendaJointBrokerageLabel(s);
   if(kind==="outing"){

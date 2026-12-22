@@ -137,6 +137,13 @@ describe("aiAssistantSchedule 거래 종류·금액과 임장 장소", () => {
     assert.equal(briefReadText(b), "내일 일정은 1건이에요. 오전 10시, 방문, 가.");
   });
 
+  it("고객을 직접 입력한 방문 일정에 적은 거래 종류·금액도 붙는다", () => {
+    const b = brief([
+      sch({ id: "d", guestName: "길소율", contractDealType: "월세", contractDeposit: 5000, contractMonthlyRent: 85 } as Partial<Schedule> & { id: string }),
+    ]);
+    assert.equal(b.entries[0].deal, "월세 · 보증금 5,000만 / 월세 85만");
+  });
+
   it("임장은 동 단위 장소로 보이고 지번은 뺀다", () => {
     const b = brief([sch({ id: "t", scheduleKind: "outing", location: "서울 강동구 성내동 123-4" })]);
     assert.equal(b.entries[0].subject, "강동구 성내동");
