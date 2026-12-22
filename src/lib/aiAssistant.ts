@@ -28,7 +28,17 @@ export type AiHintStore = { sinceMs: number; index: number };
 export type AiPosRatio = { xr: number; yr: number };
 export type AiRange = { minX: number; maxX: number; minY: number; maxY: number };
 
-export const AI_DEFAULT_POS: AiPosRatio = { xr: 1, yr: 0.72 };
+/** 기본 자리: 하단바 바로 위 가운데. */
+export const AI_DEFAULT_POS: AiPosRatio = { xr: 0.5, yr: 1 };
+
+/** 로그인·로그아웃 때 기억한 위치를 지워 다음에 기본 자리에서 시작하게 한다. */
+export function clearAiAssistantPosition(): void {
+  try {
+    if (typeof window !== "undefined") window.localStorage.removeItem(AI_POS_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 export const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));

@@ -38,6 +38,9 @@ test("AI 비서 버튼: 하단바와 겹치지 않고, 끌면 따라오며 가�
     const first = (await btn.boundingBox())!;
     const barBox = (await bar.boundingBox())!;
     expect(first.y + first.height).toBeLessThanOrEqual(barBox.y);
+    // 처음 자리는 하단바 바로 위 가운데
+    expect(Math.abs(first.x + first.width / 2 - 195)).toBeLessThanOrEqual(2);
+    expect(barBox.y - (first.y + first.height)).toBeLessThanOrEqual(24);
 
     // 가운데 쪽으로 끌었다가 놓으면 그 자리에 머문다(가장자리 4분의 1 밖)
     const cx = first.x + first.width / 2;
