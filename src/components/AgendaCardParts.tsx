@@ -4,12 +4,44 @@ import { formatPhone } from "@/lib/format";
 import { PhoneHandsetIcon, PhoneLink } from "./PhoneLink";
 import { Modal } from "@/components/ui/Modal";
 
-export function AgendaCardTitle({ number, children }: { number?: number; children?: ReactNode }) {
+/** 거래 종류 뱃지 색(월세 파랑·전세 초록·매매 주황). 모르는 값은 회색 */
+const DEAL_BADGE: Record<string, string> = {
+  월세: "bg-[#E8F0FF] text-[#175AAA]",
+  전세: "bg-[#E3F6EC] text-[#0F7A43]",
+  매매: "bg-[#FFEBE2] text-[#B8480F]",
+};
+/** 거래 종류는 뱃지로 보이므로 금액 줄 앞의 "월세 · "를 뺀다 */
+export const stripDealLabel = (line: string) => line.replace(/^(월세|전세|매매) · /, "");
+export function DealBadge({ deal }: { deal: string }) {
+  return <span data-agenda-deal-badge className={`inline-flex h-8 min-w-[54px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-3.5 text-[16px] font-extrabold ${DEAL_BADGE[deal] ?? "bg-slate-100 text-slate-600"}`}>{deal}</span>;
+}
+/** 고객·매물 카드 제목 줄. 거래 종류(deal)가 있으면 왼쪽에 큰 뱃지를 두고, 매물은 "n번 매물"을 오른쪽 끝에 둔다. */
+export function AgendaCardTitle({ number, deal, children }: { number?: number; deal?: string; children?: ReactNode }) {
   const tone = number ? "bg-emerald-50 text-emerald-700" : "bg-sky-50 text-[#175AAA]";
+  const label = number ? `${number}번 매물` : "고객";
+  const wrap = `-mx-3 -mt-3 mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-t-xl px-3 py-1.5 ${tone}`;
+  if (!deal) {
+    return (
+      <div className={wrap}>
+        <h3 className="text-[16px] font-bold">{label}</h3>
+        {children}
+      </div>
+    );
+  }
   return (
-    <div className={`-mx-3 -mt-3 mb-2 flex flex-wrap items-center justify-between gap-x-2 rounded-t-xl px-3 py-1.5 ${tone}`}>
-      <h3 className="text-[16px] font-bold">{number ? `매물 ${number}` : "고객"}</h3>
-      {children}
+    <div className={wrap}>
+      <DealBadge deal={deal} />
+      {number ? (
+        <div className="flex min-w-0 items-center gap-1.5 text-[14px] font-bold">
+          <h3 className="shrink-0 text-[14px] font-bold">{label}</h3>
+          {children ? <><span aria-hidden>·</span>{children}</> : null}
+        </div>
+      ) : (
+        <>
+          <h3 className="sr-only">{label}</h3>
+          {children}
+        </>
+      )}
     </div>
   );
 }

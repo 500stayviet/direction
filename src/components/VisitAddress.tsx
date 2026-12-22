@@ -1,4 +1,4 @@
-import { AgendaConditions, PriceAuthor } from "./AgendaCardParts";
+import { AgendaConditions, PriceAuthor, stripDealLabel } from "./AgendaCardParts";
 import { agendaAddressParts, agendaCustomerLines, agendaDealLine } from "@/lib/scheduleAgenda";
 import { useEffect, useState } from "react";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
@@ -81,7 +81,7 @@ export function AgendaPropertyAmount({ visit = false, amount = "", ...props }: A
   const { author } = usePropertySource(props);
   const text = visit ? (p.dealType ? agendaDealLine({ dealType: p.dealType, terms: agendaCustomerLines(p).terms }) : "") : amount;
   if (!text) return null;
-  return <span data-agenda-amount className="-mt-0.5 block text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{text}{visit ? <PriceAuthor name={author}/> : null}</span>;
+  return <span data-agenda-amount className="-mt-0.5 block text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{stripDealLabel(text)}{visit ? <PriceAuthor name={author}/> : null}</span>;
 }
 
 export function AgendaPropertySummary({ visit = false, dealType = "", amount = "", hideConditions = false, amountBelow = false, large = false, ...props }: AddressProps & { visit?: boolean; dealType?: string; amount?: string; hideConditions?: boolean; amountBelow?: boolean; large?: boolean }) {

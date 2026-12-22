@@ -3,8 +3,19 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAiAssistantVoice } from "@/hooks/useAiAssistantVoice";
+import { useAuthUserId } from "@/hooks/useAuthUserId";
+import { useCustomersList, useSchedulesList } from "@/hooks/useEntityList";
 import { AI_EXAMPLES, AI_GREETING, AI_HELP_TEXT, AI_NAV_TARGETS } from "@/lib/aiAssistantActions";
 import { routeAiText } from "@/lib/aiAssistantRouter";
+import {
+  BRIEF_FAILED,
+  BRIEF_LOADING,
+  briefReadText,
+  briefSummary,
+  buildScheduleBrief,
+  type ScheduleBrief,
+} from "@/lib/aiAssistantSchedule";
+import { SCHEDULE_CHIP, scheduleDate } from "@/lib/scheduleAgenda";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 
 type Choice = { targetId: string; label: string; href: string };
@@ -15,6 +26,8 @@ type Message = {
   choices?: Choice[];
   /** 예시 문장 줄들 */
   lines?: readonly string[];
+  /** 오늘·내일·모레 일정 요약 카드 */
+  brief?: ScheduleBrief;
 };
 
 const SILENCE_TEXT = "말씀이 없으시네요. 필요하면 마이크를 눌러 주세요.";
@@ -45,6 +58,9 @@ export function AiAssistantPanel({
   onNavigate: () => void;
 }) {
   const router = useRouter();
+  const myId = useAuthUserId();
+  const schedules = useSchedulesList();
+  const customers = useCustomersList();
   // 인사 바로 다음에 말해 볼 수 있는 예시가 이어서 나온다
   const [messages, setMessages] = useState<Message[]>([
     { id: 0, who: "bot", text: AI_GREETING },
@@ -62,7 +78,7 @@ export function AiAssistantPanel({
   soundRef.current = sound;
   const speech = useRef<{ cancel: () => void; then?: () => void } | null>(null);
 
-  const push = (who: Message["who"], body: string, extra?: Pick<Message, "choices" | "lines">) => {
+  const push = (who: Message["who"], body: string, extra?: Pick<Message, "choices" | "lines" | "brief">) => {
     const id = nextId.current++;
     setMessages((prev) => [...prev, { id, who, text: body, ...extra }]);
   };
@@ -107,12 +123,12 @@ export function AiAssistantPanel({
   const voiceLayout = listening || (speaking && micOk);
 
   /** 비서의 말을 글자로 보여 주고, 소리 안내가 켜져 있으면 읽는다. 듣던 중이면 읽는 동안 마이크를 잠시 끈다. */
-  const reply = (line: string, extra?: Pick<Message, "choices" | "lines">) => {
+  const reply = (line: string, extra?: Pick<Message, "choices" | "lines" | "brief">, spoken?: string) => {
     push("bot", line, extra);
     if (!soundRef.current || !speechSupported()) return;
     const wasListening = voice.state === "listening";
     if (wasListening) voice.pause();
-    sayAloud(line, () => {
+    sayAloud(spoken ?? line, () => {
       if (wasListening) voice.start();
     });
   };
@@ -131,6 +147,29 @@ export function AiAssistantPanel({
     if (result.kind === "empty") return;
     if (result.kind === "navigate") {
       go(result.say, result.href);
+      return;
+    }
+    pending.current = [];
+    if (result.kind === "schedule") {
+      if (schedules.loading) {
+        reply(BRIEF_LOADING);
+        return;
+      }
+      if (schedules.failed) {
+        reply(BRIEF_FAILED);
+        return;
+      }
+      const now = new Date();
+      const brief = buildScheduleBrief({
+        items: schedules.items,
+        customers: customers.items,
+        today: scheduleDate(now),
+        offset: result.offset,
+        now,
+        myId,
+      });
+      // 값은 "읽어 줘"라고 한 때만 소리 내고, 아니면 짧은 요약만 읽는다
+      reply(briefSummary(brief), { brief }, result.read ? briefReadText(brief) : undefined);
       return;
     }
     pending.current = result.kind === "choose" ? result.choices.map((c) => c.targetId) : [];
@@ -205,6 +244,26 @@ export function AiAssistantPanel({
                   “{line}”
                 </div>
               ))}
+              {m.brief && m.brief.entries.length > 0 ? (
+                <div className="aiasst-br">
+                  {m.brief.entries.map((e) => {
+                    const chip = SCHEDULE_CHIP[e.kindId as keyof typeof SCHEDULE_CHIP];
+                    return (
+                      <div key={e.id} className="aiasst-bro">
+                        <span className="aiasst-brt">{e.time}</span>
+                        <span className="aiasst-brc" style={{ backgroundColor: chip.bg, color: chip.fg }}>
+                          {e.kind}
+                        </span>
+                        <span className="aiasst-brs">
+                          {e.subject}
+                          {e.deal ? <span className="aiasst-brd">{e.deal}</span> : null}
+                          {e.place ? <span className="aiasst-brp">{e.place}</span> : null}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
             {m.choices && index === messages.length - 1 ? (
               <div className="aiasst-ch">

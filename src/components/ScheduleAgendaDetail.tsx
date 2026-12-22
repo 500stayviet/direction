@@ -17,7 +17,7 @@ import { MemoText, VisitMemoSummary } from "./VisitMemo";
 import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
 import {useExternalLaunchGuard} from "@/hooks/useExternalLaunchGuard";
 import {arriveTimeLabel} from "@/lib/arriveTime";
-import {Fold,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow,CustomerPhoneModal} from "./AgendaCardParts";
+import {Fold,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow,CustomerPhoneModal,stripDealLabel} from "./AgendaCardParts";
 import {PageHeader} from "@/components/ui/PageHeader";
 import {Button} from "@/components/ui/Button";
 import {Modal} from "@/components/ui/Modal";
@@ -152,7 +152,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
     </div>:null}
    </div>
    {customerKind?<div className="rounded-xl border border-slate-200 bg-white p-3" data-agenda-customer-card>
-    <AgendaCardTitle/>
+    <AgendaCardTitle deal={customer?.dealType?.trim()||undefined}/>
     <div className="flex items-center justify-between gap-2">
      <div className="min-w-0">
       {name||!contactPhone?<h2 className={`${TEXT} text-[17px] font-bold leading-6 ${!name?"text-slate-400":""}`}>
@@ -164,7 +164,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
       <AgendaCustomerName name={formatPhone(contactPhone)} linked={!!customer}/>
      </CustomerPhoneRow>):null}
     </div>
-    {customer&&agendaCustomerCondition(customer)?<p data-agenda-amount className="mt-2 text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{agendaCustomerCondition(customer)}</p>:null}
+    {customer&&agendaCustomerCondition(customer)?<p data-agenda-amount className="mt-2 text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{stripDealLabel(agendaCustomerCondition(customer))}</p>:null}
    {isVisit&&customer&&hasWishInfo?<Fold label="고객 조건" className="-mt-2!" open={open.has("wish")} onToggle={()=>toggle("wish")}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
     {wishMove&&wishMove!=="-"?<InfoRow label="입주">{wishMove}</InfoRow>:null}
     {conditionRows.length?<InfoRow label="조건"><span className="flex flex-wrap gap-1">{conditionRows.map(c=><Chip key={c.label} text={conditionDetailText(c)}/>)}</span></InfoRow>:null}
@@ -188,7 +188,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {kind==="other"&&contactPhone?<Card label="연락처"><div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[15px] font-bold">{formatPhone(contactPhone)}</p><AgendaPhoneButton phone={contactPhone} label="연락처"/></div></Card>:null}
   {!isVisit?props.map((p,index)=>{
    return <Card key={p.id}>
-    <AgendaCardTitle number={index+1}/>
+    <AgendaCardTitle number={index+1} deal={(index===0&&deal.dealType)||p.dealType?.trim()||undefined}/>
     <div className="flex items-center gap-2">
      <div className="min-w-0 flex-1">
       <AgendaPropertySummary property={p} hideConditions={index===0&&Boolean(deal.dealType)} amountBelow/>
@@ -205,7 +205,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
    const partnerName=visitBadge(p)==="공동중개"?p.partnerAgency?.name?.trim()??"":"";
    const hasInfo=Boolean(partnerName||area||info.maintenance||info.moveIn||info.conditions.length||info.options.length||info.notes);
    return <li key={p.id} className="rounded-[14px] border border-slate-200 bg-white p-3" data-visit-property={p.id}>
-    <AgendaCardTitle number={index+1}>{p.arriveTime?<span className="text-[14px] font-bold">{arriveTimeLabel(p.arriveTime)}</span>:null}</AgendaCardTitle>
+    <AgendaCardTitle number={index+1} deal={p.dealType?.trim()||undefined}>{p.arriveTime?<span className="text-[14px] font-bold">{arriveTimeLabel(p.arriveTime)}</span>:null}</AgendaCardTitle>
     <div className="mt-0.5 flex items-center gap-1.5">
      <div className="min-w-0 flex-1">
       <p><AgendaPropertySummary property={p} scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} visit amountBelow/></p>

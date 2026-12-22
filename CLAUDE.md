@@ -20,6 +20,7 @@
 - `.env*` 및 적용된 `supabase/migrations/001~027` 원본 SQL 수정 금지 (DB 변경 시 `028_*.sql` 이후 신규 추가).
 - `src/lib/constants/site.ts` 사업자 정보 및 의도적 게이트(`SITE_SHARE_UI_ENABLED`, `SIGNUP_EVENT_SECTION_UNLOCKED`, `NAVI_REMEMBER_ENABLED`) 무단 수정 금지.
 - `/api/match-pool`의 `applyMatchPoolRedaction`, API `withApiErrorLog`, 마이크(`IntakeTalkModal`) AI 미사용, `service_role` 서버 전용 유지.
+- **E2E는 사용자가 따로 요청할 때만 실행한다.** "검수"나 커밋·푸시 전 검증에서는 E2E를 돌리지 않고 단위 테스트·lint·타입·build까지만 한다(`AGENTS.md` 5.2절). 건너뛴 사실은 보고에 한 줄로 적는다.
 - 관련 동작의 테스트를 실행하고 결과를 Codex에 인계한다. 전체 검증의 범위와 주기는 `AGENTS.md` 5.2절을 따른다. E2E를 실행한 담당자가 저장소 지침에 따라 테스트 데이터를 정리한다.
 
 ## 3. Claude 모바일 사용자 인터페이스 / Codex 역방향 호출

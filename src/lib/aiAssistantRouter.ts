@@ -13,6 +13,8 @@ import {
 export type AiRouteResult =
   | { kind: "navigate"; targetId: string; href: string; say: string }
   | { kind: "help"; say: string }
+  /** 오늘·내일·모레 일정 조회. read 면 소리로 읽어 달라는 뜻 */
+  | { kind: "schedule"; offset: 0 | 1 | 2; read: boolean }
   | { kind: "ask"; say: string }
   | { kind: "choose"; say: string; choices: { targetId: string; label: string; href: string }[] }
   | { kind: "refuse"; say: string }
@@ -34,6 +36,27 @@ const REFUSE_WORDS = [
 
 const NEW_WORDS = ["등록", "추가", "새로", "만들", "잡아", "입력", "작성"];
 const HELP_WORDS = ["사용법", "도움말", "도와줘", "어떻게써", "어떻게해", "뭘할수", "뭐할수", "할수있", "기능"];
+const READ_WORDS = ["읽어", "들려", "말해"];
+const OTHER_PLACE_WORDS = ["고객", "매물", "뉴스", "소식", "법령", "홈", "메인"];
+
+/** "내일 일정 알려줘"처럼 날짜가 분명한 일정 조회. 등록·다른 화면 말이 섞이면 null. */
+function findScheduleQuery(t: string, tn: string): { offset: 0 | 1 | 2; read: boolean } | null {
+  if (!(t.includes("일정") || t.includes("스케줄"))) return null;
+  if (NEW_WORDS.some((w) => tn.includes(w))) return null;
+  if (OTHER_PLACE_WORDS.some((w) => t.includes(w))) return null;
+  const days: (0 | 1 | 2)[] = [];
+  const rest = t.replace("내일모레", "모레").replace("모레", () => {
+    days.push(2);
+    return "";
+  });
+  if (rest.includes("오늘")) days.push(0);
+  if (rest.includes("내일")) days.push(1);
+  const read = READ_WORDS.some((w) => t.includes(w));
+  if (days.length === 0) return read ? { offset: 0, read } : null;
+  if (days.length > 1) return null;
+  return { offset: days[0]!, read };
+}
+
 /** 대상 이름과 조사만 남기는지 보려고 지우는 말 */
 const NAME_ONLY_FILLER =
   /고객|매물|일정|스케줄|뉴스|소식|법령|시행법|홈|메인|쪽|으로|로|이요|요|은|는|이|가|만|에|거|그거|그것/g;
@@ -67,6 +90,9 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
   if (REFUSE_WORDS.some((w) => t.includes(w))) {
     return { kind: "refuse", say: AI_NOT_SUPPORTED };
   }
+
+  const query = findScheduleQuery(t, t.replace(/(등록|추가|입력|작성)(된|한|했)/g, ""));
+  if (query) return { kind: "schedule", ...query };
 
   const places = [...new Set(findPlaces(t))];
   if (places.length > 1) {

@@ -69,7 +69,7 @@ test("방문 매물 연락처와 모바일 배치",async({page},testInfo)=>{
   await page.locator("[id^=list-navi-]").filter({hasText:"010-1234-5678"}).click();
   const cards=page.locator("[data-visit-property]");
   await expect(cards).toHaveCount(2);
-  await expect(cards.locator("h3")).toHaveText(["매물 1","매물 2"]);
+  await expect(cards.locator("h3")).toHaveText(["1번 매물","2번 매물"]);
   await expect(page.getByRole("link",{name:"현장 네비 시작"})).toHaveCount(0);
   await expect(cards.first().locator("[data-loaded-badge]")).toHaveText("미등록");
   await expect(cards.last().locator("[data-loaded-badge]")).toHaveText(["미등록"]);

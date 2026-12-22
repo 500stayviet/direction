@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   getAppAuth,
+  insertSchedule,
   loginViaUi,
   prepareAppPage,
   purgeE2eUser,
@@ -346,6 +347,8 @@ test("AI 비서 마이크: 열면 바로 듣고, 말하면 처리하고, 멈추�
     // 말하면 규칙으로 처리해 해당 화면으로 간다
     await page.evaluate(() => (window as unknown as { __say: (t: string) => void }).__say("고객이랑 매물 목록 보여줘"));
     await expect(dialog.getByText("어느 쪽을 열까요?")).toBeVisible();
+    // 되묻기를 읽는 동안 마이크는 잠시 꺼지므로, 다시 듣기 시작한 뒤에 말한다
+    await expect(dialog.getByText("듣고 있어요")).toBeVisible();
     await page.evaluate(() => (window as unknown as { __say: (t: string) => void }).__say("매물 등록해줘"));
     await expect(page).toHaveURL(/\/properties\/new/, { timeout: 30_000 });
     await expect(dialog).not.toHaveAttribute("data-open", "1");
@@ -430,6 +433,62 @@ test("AI 비서 소리 안내: 인사를 읽은 뒤 마이크가 켜지고, 되�
 
     // 소리 끄기 선택은 기기에 남는다
     expect(await page.evaluate(() => window.localStorage.getItem("ai-assistant:sound"))).toBe("0");
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 일정 조회: 내일 일정을 카드로 보여 주고, 읽어 달라고 할 때만 값을 읽으며 전화번호·주소는 읽지 않는다", async ({ page }) => {
+  const user = uniqueUser("aiasst");
+  let userId: string | null = null;
+  try {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await installFakeSpeech(page, false);
+    await page.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown>;
+      delete w.SpeechRecognition;
+      delete w.webkitSpeechRecognition;
+    });
+    userId = await open(page, user);
+    const seoulTomorrow = new Date(Date.now() + 9 * 3_600_000 + 86_400_000).toISOString().slice(0, 10);
+    await insertSchedule({ ownerUserId: userId!, guestName: "김철수", visitDate: seoulTomorrow, visitTime: "10:00" });
+    await page.reload();
+    const btn = page.getByRole("button", { name: "AI 비서", exact: true });
+    await expect(btn).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(1500);
+    const dialog = page.getByRole("dialog", { name: "AI 비서 대화" });
+    const input = dialog.getByRole("textbox", { name: "메시지 입력" });
+    const spoken = () => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
+
+    await btn.click();
+    await expect(input).toBeVisible();
+
+    // 날짜가 없는 날은 없다고 말한다
+    await input.fill("오늘 일정 어떻게 돼?");
+    await input.press("Enter");
+    await expect(dialog.getByText("오늘은 일정이 없어요.")).toBeVisible();
+
+    // 내일 일정: 카드에 시각·종류·이름이 보이고, 소리는 짧은 요약만
+    await input.fill("내일 일정 알려줘");
+    await input.press("Enter");
+    await expect(dialog.getByText("내일 일정은 1건이에요.")).toBeVisible();
+    const card = dialog.locator(".aiasst-bro");
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText("10:00");
+    await expect(card).toContainText("방문");
+    await expect(card).toContainText("김철수");
+    await expect.poll(async () => (await spoken()).includes("내일 일정은 1건이에요.")).toBe(true);
+    expect((await spoken()).some((s) => s.includes("오전 10시"))).toBe(false);
+
+    // 읽어 달라고 하면 시각·종류·이름을 읽되 전화번호·주소는 읽지 않는다
+    await input.fill("내일 일정 읽어줘");
+    await input.press("Enter");
+    await expect.poll(async () => (await spoken()).some((s) => s.includes("오전 10시, 방문, 김철수"))).toBe(true);
+    const all = (await spoken()).join(" ");
+    expect(all).not.toMatch(/010|1234|성내동/);
+
+    // 조회만 했으므로 화면은 그대로
+    await expect(page).toHaveURL(/\/customers$/);
   } finally {
     await purgeE2eUser(userId).catch(() => undefined);
   }

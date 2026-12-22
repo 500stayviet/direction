@@ -55,4 +55,5 @@ export const AI_EXAMPLES: readonly string[] = [
   "매물 등록해줘",
   "일정 등록해줘",
   "오늘 일정 어떻게 돼?",
+  "내일 일정 읽어줘",
 ];

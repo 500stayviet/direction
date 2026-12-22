@@ -23,7 +23,6 @@ describe("aiAssistantRouter 이동", () => {
     ["매물등록페이지로이동해줘", "properties-new"],
     ["매물 등록해줘!", "properties-new"],
     ["일정 화면 열어줘", "schedules"],
-    ["내일 일정 보여줘", "schedules"],
     ["일정 등록 화면 열어줘", "schedules-new"],
     ["일정 잡아줘", "schedules-new"],
     ["등록된 일정 보여줘", "schedules"],
@@ -43,6 +42,37 @@ describe("aiAssistantRouter 이동", () => {
       const r = routeAiText(text);
       if (r.kind === "navigate") assert.ok(hrefs.has(r.href));
     }
+  });
+});
+
+describe("aiAssistantRouter 일정 조회", () => {
+  const q = (text: string) => {
+    const r = routeAiText(text);
+    return r.kind === "schedule" ? { offset: r.offset, read: r.read } : r.kind;
+  };
+
+  it("오늘·내일·모레 일정을 날짜로 알아듣는다", () => {
+    assert.deepEqual(q("오늘 일정 어떻게 돼?"), { offset: 0, read: false });
+    assert.deepEqual(q("오늘일정알려줘"), { offset: 0, read: false });
+    assert.deepEqual(q("내일 일정 보여줘"), { offset: 1, read: false });
+    assert.deepEqual(q("모레 일정 있어?"), { offset: 2, read: false });
+    assert.deepEqual(q("내일모레 일정 알려줘"), { offset: 2, read: false });
+    assert.deepEqual(q("내일 스케줄 뭐야"), { offset: 1, read: false });
+  });
+
+  it("읽어 달라고 하면 read 가 켜지고, 날짜가 없으면 오늘로 본다", () => {
+    assert.deepEqual(q("내일 일정 읽어줘"), { offset: 1, read: true });
+    assert.deepEqual(q("오늘 일정 들려줘"), { offset: 0, read: true });
+    assert.deepEqual(q("일정 읽어줘"), { offset: 0, read: true });
+  });
+
+  it("등록 말이나 다른 화면 말이 섞이거나 날짜가 둘이면 조회로 보지 않는다", () => {
+    assert.notEqual(q("내일 일정 등록해줘"), { offset: 1, read: false });
+    assert.equal(routeAiText("내일 일정 등록해줘").kind, "navigate");
+    assert.equal(routeAiText("내일 고객 일정 보여줘").kind, "choose");
+    assert.equal(routeAiText("오늘 내일 일정 보여줘").kind, "navigate");
+    // 날짜 없이 "일정 화면 열어줘"는 화면 이동
+    assert.equal(routeAiText("일정 화면 열어줘").kind, "navigate");
   });
 });
 
@@ -110,8 +140,8 @@ describe("aiAssistantRouter 그 밖", () => {
     assert.notEqual(r2.kind, "navigate");
   });
 
-  it("대화창 예시는 모두 실제로 이동으로 처리된다", () => {
-    for (const ex of AI_EXAMPLES) assert.equal(routeAiText(ex).kind, "navigate", ex);
+  it("대화창 예시는 모두 실제로 이동 또는 일정 조회로 처리된다", () => {
+    for (const ex of AI_EXAMPLES) assert.ok(["navigate", "schedule"].includes(routeAiText(ex).kind), ex);
     for (const t of AI_NAV_TARGETS) assert.equal(routeAiText(t.example).kind, "navigate", t.example);
   });
 

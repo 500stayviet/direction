@@ -221,7 +221,7 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
     await page.getByRole("button", { name: "방문 매물 추가" }).click();
 
     const first = page.getByRole("button", { name: "1번 방문 매물 수정" });
-    await expect(page.locator('[data-visit-slot="0"] h3')).toHaveText("매물 1");
+    await expect(page.locator('[data-visit-slot="0"] h3')).toHaveText("1번 매물");
     await expect(page.locator('[data-visit-slot="0"] h3 + span')).toHaveText("11:00");
     await expect(first).toContainText("천호동 45-12");
     await expect(first).toContainText("그린하우스");
