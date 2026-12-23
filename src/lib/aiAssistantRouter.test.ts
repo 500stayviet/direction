@@ -247,4 +247,13 @@ describe("aiAssistantRouter 일정 종류 가르기", () => {
     assert.equal(routeAiText("내일 일정 등록해줘").kind, "navigate");
     assert.equal(routeAiText("일정 만들어줘").kind, "navigate");
   });
+  it("만들기 말이 없어도 종류·날짜·내용이 있으면 만들기로 읽고, 조회·확인 말이 섞이면 읽지 않는다", () => {
+    assert.deepEqual(routeAiText("12월 28일 오전 11시 정수민 고객 방문 일정"), { kind: "agenda", agendaKind: "visit" });
+    assert.deepEqual(routeAiText("12월 30일 오전 10시 김철수 고객 잔금 치르는 날 등록해줘"), { kind: "agenda", agendaKind: "balance" });
+    assert.deepEqual(routeAiText("내일 오후 4시 성내동 임장 일정 세입자 010-1111-2222"), { kind: "agenda", agendaKind: "outing" });
+    assert.notEqual(routeAiText("모레 계약서 작성 일정 뭐 있어").kind, "agenda");
+    assert.notEqual(routeAiText("다음 주 화요일 임장 일정 확인해줘").kind, "agenda");
+    assert.equal(routeAiText("내일 방문 일정 알려줘").kind, "schedule");
+    assert.equal(routeAiText("내일 오후 3시 방문 일정").kind, "schedule");
+  });
 });

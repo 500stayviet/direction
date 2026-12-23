@@ -59,6 +59,8 @@ function hasAgendaContent(raw: string): boolean {
   return left.length >= 2;
 }
 
+/** 만들기 말 없이 일정 내용만 있을 때 '확인해 보자'는 뜻이면 만들기로 보지 않는 말 */
+const CHECK_WORDS = ["확인", "체크", "살펴", "점검해"];
 const NEW_WORDS = ["등록", "추가", "새로", "만들", "잡아", "입력", "작성"];
 /** "일정"이라는 말이 없을 때 일정 만들기로 보는 근거가 되는 말: 확실한 말(만들·잡아)과 고객·매물 등록과 헷갈릴 수 있는 말 */
 const MAKE_STRONG = ["만들", "잡아"];
@@ -209,16 +211,26 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
   // "내일 3시 김철수 고객 방문 일정 만들어줘": 방문 일정을 새로 만드는 말(등록된 일정을 가리키는 말은 제외)
   const tn = t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "");
   const hasAgendaWord = t.includes("일정") || t.includes("스케줄");
-  const makesAgenda = hasAgendaWord ? NEW_WORDS.some((w) => tn.includes(w)) : isAgendaMakeWithoutWord(tn);
+  const kinds = agendaKindsFromText(t);
+  const readWhen = parseAgendaText(raw);
+  // 만들기 말이 없어도 종류 말·날짜나 시간·일정 내용(이름·장소)이 함께 있고 조회·검색 말이 없으면 만들려는 말로 본다
+  // ("12월 28일 오전 11시 정수민 고객 방문 일정", "30일 오전 10시 김철수 고객 잔금 치르는 날 등록해줘")
+  const impliedMake =
+    kinds.length > 0 &&
+    Boolean(readWhen.date || readWhen.time) &&
+    !NOT_MAKE_WORDS.some((w) => tn.includes(w)) &&
+    !CHECK_WORDS.some((w) => tn.includes(w)) &&
+    (hasAgendaWord ? hasAgendaContent(raw) : MAKE_WEAK.some((w) => tn.includes(w)));
+  // "계약서 작성 일정 뭐 있어"의 '작성'처럼 약한 만들기 말은 조회 말이 섞이면 만들기가 아니다(만들·잡아는 분명한 만들기)
+  const explicitMake = MAKE_STRONG.some((w) => tn.includes(w)) || (NEW_WORDS.some((w) => tn.includes(w)) && !NOT_MAKE_WORDS.some((w) => tn.includes(w)));
+  const makesAgenda = hasAgendaWord ? explicitMake || impliedMake : isAgendaMakeWithoutWord(tn) || impliedMake;
   if (makesAgenda) {
-    const kinds = agendaKindsFromText(t);
     if (kinds.length === 1) return { kind: "agenda", agendaKind: kinds[0]! };
     if (kinds.length > 1) return { kind: "agendaPick", kinds };
     // 종류 말은 없지만 날짜나 시간을 말한 만들기 문장은 AI가 종류를 고르게 한다("일정 만들어줘"만 말하면 기존처럼 화면으로 안내)
     if (!NOT_MAKE_WORDS.some((w) => tn.includes(w))) {
-      const read = parseAgendaText(raw);
       // "내일 일정 등록해줘"처럼 날짜와 만들기 말뿐이면 분류할 내용이 없으니 기존대로 화면으로 안내한다
-      if ((read.date || read.time) && hasAgendaContent(raw)) return { kind: "agendaClassify" };
+      if ((readWhen.date || readWhen.time) && hasAgendaContent(raw)) return { kind: "agendaClassify" };
     }
   }
 
