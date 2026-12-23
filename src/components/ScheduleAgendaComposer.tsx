@@ -261,7 +261,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        }
      }
      const clashes=agendaConflicts(result.items,d,existing?.id);
-     if(clashes.length&&!confirmed){setConflicts(clashes);if(chat){setStage("conflict");say(`${d.date} ${d.time}에 겹치는 일정이 있어요.\n1번 합치기, 2번 시간 변경 중 선택해 주세요.`,clashes);}return;}
+     if(clashes.length&&!confirmed){setConflicts(clashes);if(chat){setStage("conflict");say(`${d.date} ${d.time}에 겹치는 일정이 있어요.\n1번 별도의 일정으로 추가, 2번 시간 변경 중 선택해 주세요.`,clashes);}return;}
      const now=new Date().toISOString();
      const chosen:Property[]=d.kind==="visit"?await Promise.all(visitProperties.map(async p=>{
        if(!p.listedFromId||existing?.properties.some(old=>old.id===p.id))return p;
@@ -334,8 +334,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    }
    if(stage==="conflict"){
      if(/^(?:2\s*번?|이\s*번|시간 변경|변경)(?:\s*선택)?[.!]?$/.test(text)){changeConflict(true);return;}
-     if(yes(text)||/^(?:1\s*번?|일\s*번)(?:\s*선택)?[.!]?$/.test(text)||/^(?:응|네|예)?\s*(?:합쳐|합치기)/.test(text)){setMergeConfirmed(true);setStage("confirm");say("기존 일정과 합쳐서 저장할까요?");return;}
-     say("1번 합치기 또는 2번 시간 변경을 선택해 주세요.");return;
+     if(yes(text)||/^(?:1\s*번?|일\s*번)(?:\s*선택)?[.!]?$/.test(text)||/^(?:응|네|예)?\s*(?:합쳐|합치기|추가)/.test(text)){setMergeConfirmed(true);setStage("confirm");say("별도의 일정으로 추가할까요?");return;}
+     say("1번 별도의 일정으로 추가 또는 2번 시간 변경을 선택해 주세요.");return;
    }
    if(stage==="confirm"&&yes(text)){await performSave(draft,mergeConfirmed,true);return;}
    if(stage==="confirm"&&/^(아니|아니요|아니오|아니에요|아니야|수정|틀렸어)[.!]?$/.test(text)){setStage("details");setMergeConfirmed(false);say("어떤 내용을 수정할까요?");return;}
@@ -550,14 +550,14 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        select:selectNetworkProperty
       }:undefined}
       properties={properties} customer={selectedCustomer} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onSelect={selectProperty}/>:null}
-     <Modal open={Boolean(conflicts)} scheduleBackDismiss position="center" className="!max-w-[340px]" dense onClose={()=>setConflicts(null)}><h2 className="text-[14px] font-bold text-orange-600">중복 일정이 있습니다.</h2><div className="text-[12px] leading-[15px] mt-0.5"><p className="font-semibold text-[#3182F6]">{draft.date} {draft.time}</p>{conflicts?renderConflicts(conflicts):null}</div><p className="text-[13px] mt-1">기존 일정과 합쳐 저장할까요?</p><div className="grid grid-cols-2 gap-1 mt-2"><Button variant="secondary" onClick={()=>changeConflict()}>시간 변경</Button><Button disabled={busy} onClick={()=>void performSave(draft,true)}>합치기</Button></div></Modal>
+     <Modal open={Boolean(conflicts)} scheduleBackDismiss position="center" className="!max-w-[340px]" dense onClose={()=>setConflicts(null)}><h2 className="text-[14px] font-bold text-orange-600">중복 일정이 있습니다.</h2><div className="text-[12px] leading-[15px] mt-0.5"><p className="font-semibold text-[#3182F6]">{draft.date} {draft.time}</p>{conflicts?renderConflicts(conflicts):null}</div><p className="text-[13px] mt-1">별도의 일정으로 추가할까요?</p><div className="grid grid-cols-2 gap-1 mt-2"><Button variant="secondary" onClick={()=>changeConflict()}>시간 변경</Button><Button disabled={busy} onClick={()=>void performSave(draft,true)}>추가하기</Button></div></Modal>
    </form>:null}
    {mode==="chat"?<div className={`min-h-[65dvh] flex flex-col ${textMode||(!micEnabled&&!consent)?"pb-[220px]":"pb-[188px]"}`}><div className="flex-1 space-y-2">
      {messages.map((m,i)=><div key={i} className={m.role==="user"?"flex justify-end":"flex justify-start"}>{m.role==="assistant"?<svg className="h-5 w-5 text-[#3182F6] shrink-0 mr-1 mt-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M20 11a8 8 0 0 1-8 8 8 8 0 0 1-3.5-.8L4 20l1.8-4.5A8 8 0 1 1 20 11Z"/></svg>:null}
        <div className={`max-w-[88%] whitespace-pre-wrap rounded-xl px-3 py-2 text-[13px] leading-snug ${m.role==="user"?"bg-sky-100":"border border-gray-200 bg-white"}`}><p>{i===messages.length-1&&m.role==="assistant"?typing:m.text}</p>{m.clashes?.length?<div className="rounded-md bg-slate-50 px-1.5 py-1 mt-1">{renderConflicts(m.clashes)}</div>:null}{m.role==="assistant"&&agendaQuestionExample(m.text)?<p className="mt-1 text-[12px] text-slate-500">예: {agendaQuestionExample(m.text)}</p>:null}</div>
      </div>)}
      {cancelConfirm?<div className="flex gap-1"><button type="button" className="border rounded-lg px-3 py-2 text-[13px]" onClick={declineCancel}>계속 작성</button><button type="button" className="bg-rose-600 text-white rounded-lg px-3 py-2 text-[13px]" onClick={confirmCancelChat}>취소하기</button></div>:stage==="kind"?choices(true):null}
-     {!cancelConfirm&&stage==="conflict"?<div className="rounded-lg bg-white border border-slate-100 p-2 space-y-1"><div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("2번")}>2. 시간 변경</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("1번")}>1. 합치기</button></div></div>:null}
+     {!cancelConfirm&&stage==="conflict"?<div className="rounded-lg bg-white border border-slate-100 p-2 space-y-1"><div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("2번")}>2. 시간 변경</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("1번")}>1. 추가하기</button></div></div>:null}
      {!cancelConfirm&&stage==="confirm"?<div className="flex gap-1"><button className="border rounded-lg px-3 py-2 text-[13px]" onClick={()=>stopAndDirect()}>수정</button><button className="bg-blue-500 text-white rounded-lg px-3 py-2 text-[13px]" onClick={()=>void send("저장")}>저장</button></div>:null}
      {busy?<p className="text-[12px] text-gray-400">확인 중…</p>:null}<div ref={bottom} style={{scrollMarginBottom:`${320+keyboardInset}px`}}/></div>
      {voiceError?<p role="status" className="text-[12px] text-orange-600">{voiceError}</p>:null}

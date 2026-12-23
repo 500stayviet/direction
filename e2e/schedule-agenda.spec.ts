@@ -2,7 +2,7 @@ import {expect,test} from "@playwright/test";
 import {fillAgendaDateTime} from "./formHelpers";
 import {getAppAuth,insertCustomer,loginViaUi,prepareAppPage,purgeE2eUser,requireE2eBackendEnv,signupViaUi,uniqueUser,futureYmd,insertSchedule} from "./helpers";
 
-test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})=>{
+test("일정 직접입력 및 같은 시간 별도 일정 추가, 다음 주 일정",async({page})=>{
  requireE2eBackendEnv(test);
  const user=uniqueUser("agenda");
  let userId:string|undefined;
@@ -29,7 +29,7 @@ test("일정 직접입력 및 중복 합치기, 다음 주 일정",async({page})
    if(i===1){
     await expect(page.getByText("중복 일정이 있습니다.")).toBeVisible();
     await expect(page.getByText(/사무실 회의/)).toBeVisible();
-    await page.getByRole("button",{name:"합치기",exact:true}).click();
+    await page.getByRole("button",{name:"추가하기",exact:true}).click();
    }
    await expect(page).toHaveURL(/\/schedules$/);
   }

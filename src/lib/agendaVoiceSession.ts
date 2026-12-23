@@ -46,8 +46,8 @@ export function isAgendaSpeechEcho(text:string,spoken:readonly string[],fullProm
  if(prompts.some(p=>p.includes(v)||(p.length>=6&&v.includes(p))))return true;
  // 문장이 길면 앱 낭독의 여러 단위가 한꺼번에 인식된 경우도 막는다.
  const full=normalizeSpeech(fullPrompt);
- // 저장/합치기 안내의 짧은 긍정·명령은 스피커 소리와 구분하기 어렵다. 명시적으로 다른 표현을 받거나 낭독 종료 뒤 확인한다.
- if(/저장|합치기/.test(full+prompts.join(""))&&/^(?:네|예|응|맞아|맞아요|저장|확정|등록|합치기|1번)$/.test(v))return true;
+ // 저장/별도 일정 추가 안내의 짧은 긍정·명령은 스피커 소리와 구분하기 어렵다. 명시적으로 다른 표현을 받거나 낭독 종료 뒤 확인한다.
+ if(/저장|합치기|추가/.test(full+prompts.join(""))&&/^(?:네|예|응|맞아|맞아요|저장|확정|등록|합치기|추가|추가하기|1번)$/.test(v))return true;
  if(v.length>=8&&full.includes(v))return true;
  if(v.length>=7){
   const grams=Array.from({length:v.length-1},(_,i)=>v.slice(i,i+2));

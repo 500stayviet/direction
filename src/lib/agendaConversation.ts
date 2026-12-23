@@ -15,7 +15,7 @@ export function emptyAgendaConversation():AgendaConversation{return {pending:[],
 const skip=/^(?:없음|없어|없어요|없습니다|건너뛰기|건너뛰어|건너뛰어요|미정|모름|생략|아니요?|아니오|아니에요|아냐)[.!\s]*$/;
 /** 음성 인식의 쉼표 및 자연스러운 저장 확인을 외부 AI 호출 없이 처리한다. */
 export function isAgendaAffirmative(text:string):boolean {
- return /^(?:(?:네|예|응|맞아|맞아요)[,\s]+)?(?:네|예|응|맞아|맞아요|저장|저장해\s*(?:줘|주세요)|저장해|확정|등록|등록해\s*(?:줘|주세요)|합치기|합쳐\s*(?:줘|주세요)|1번)[.!\s]*$/.test(text.trim());
+ return /^(?:(?:네|예|응|맞아|맞아요)[,\s]+)?(?:네|예|응|맞아|맞아요|저장|저장해\s*(?:줘|주세요)|저장해|확정|등록|등록해\s*(?:줘|주세요)|합치기|합쳐\s*(?:줘|주세요)|추가하기|추가해\s*(?:줘|주세요)|1번)[.!\s]*$/.test(text.trim());
 }
 const filler=/^(?:네|예|응|맞아|맞아요|저장|다음|잘 모르겠어|모르겠어)[.!\s]*$/;
 export function requiredConversationFields(d:AgendaDraft):AgendaMissingField[]{

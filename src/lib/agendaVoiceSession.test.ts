@@ -72,7 +72,7 @@ test("메뉴 낭독 문장·조각·연결된 보기는 선택하지 않고, 이
 test("중간 결과는 제출하지 않고, 보기 외 단계의 번호는 기존 자기음성 보호 유지",()=>{
  const {f,r}=reading(2);f.result(r,"3번",false);assert.equal(f.spoken[0].cancelled,true);assert.deepEqual(f.transcript,[]);
  f.result(r,"3번");assert.deepEqual(f.transcript,["3번"]);
- f.session.speak("1번 합치기, 2번 시간 변경 중 선택해 주세요.");f.tick();
+ f.session.speak("1번 별도의 일정으로 추가, 2번 시간 변경 중 선택해 주세요.");f.tick();
  f.result(f.recognitions.at(-1)!,"2번");assert.deepEqual(f.transcript,["3번"]);
 });
 test("다시·뒤로 명령과 저장 안내 자기음성 차단",()=>{

@@ -22,6 +22,8 @@ export type AiRouteResult =
   | { kind: "schedule"; offset: 0 | 1 | 2; read: boolean }
   /** 고객·매물 검색. 말한 단어가 모두 들어 있는 항목을 찾는다(목록 화면의 글자 검색과 같은 규칙) */
   | { kind: "search"; target: "customer" | "property" | "both"; words: string[]; ask: SearchAsk }
+  /** 방문 일정 만들기(말한 내용을 읽어 칸을 채우는 비서 대화를 시작한다) */
+  | { kind: "agenda" }
   | { kind: "ask"; say: string }
   | { kind: "choose"; say: string; choices: { targetId: string; label: string; href: string }[] }
   | { kind: "refuse"; say: string }
@@ -169,6 +171,12 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
 
   if (REFUSE_WORDS.some((w) => t.includes(w))) {
     return { kind: "refuse", say: AI_NOT_SUPPORTED };
+  }
+
+  // "내일 3시 김철수 고객 방문 일정 만들어줘": 방문 일정을 새로 만드는 말(등록된 일정을 가리키는 말은 제외)
+  const tn = t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "");
+  if ((t.includes("일정") || t.includes("스케줄")) && t.includes("방문") && NEW_WORDS.some((w) => tn.includes(w))) {
+    return { kind: "agenda" };
   }
 
   const query = findScheduleQuery(t, t.replace(/(등록|추가|입력|작성)(된|한|했)/g, ""));
