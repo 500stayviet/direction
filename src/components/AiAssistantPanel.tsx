@@ -15,7 +15,7 @@ import {
   buildScheduleBrief,
   type ScheduleBrief,
 } from "@/lib/aiAssistantSchedule";
-import { agendaContactRoleToSave, agendaContactToSave, agendaHasCustomer, AGENDA_CONTACT_ROLES, parseContactRole, scheduleDate, type AgendaContactRole } from "@/lib/scheduleAgenda";
+import { SCHEDULE_KINDS, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL, agendaContactRoleToSave, agendaContactToSave, agendaHasCustomer, AGENDA_CONTACT_ROLES, parseContactRole, scheduleDate, type AgendaContactRole } from "@/lib/scheduleAgenda";
 import { visitContacts } from "@/lib/visitScheduleProperties";
 import {
   agendaSummary,
@@ -33,10 +33,11 @@ import {
   optionalMissing,
   requiredMissing,
   type AssistantAgenda,
+  agendaKindsFromText,
 } from "@/lib/aiAssistantAgenda";
 import { agendaClashes, saveAssistantAgenda } from "@/lib/aiAssistantAgendaSave";
 import { AGENDA_AI_MAX_CALLS } from "@/lib/aiAssistantAi";
-import { requestAgendaAi } from "@/lib/aiAssistantAiClient";
+import { requestAgendaAi, requestAgendaKindAi } from "@/lib/aiAssistantAiClient";
 import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
@@ -108,6 +109,8 @@ export function AiAssistantPanel({
 }) {
   const router = useRouter();
   const registerOffer = useRef<OutingRegisterOffer | null>(null);
+  /** 어떤 일정인지 되물은 뒤 대답을 기다리는 중: 처음 말한 문장과 후보 종류 */
+  const kindPick = useRef<{ spoken: string; kinds: ScheduleKind[]; aiUsed: boolean } | null>(null);
   const myId = useAuthUserId();
   const schedules = useSchedulesList();
   const customers = useCustomersList();
@@ -414,14 +417,35 @@ export function AiAssistantPanel({
   };
 
   /** 처음 한 문장으로 일정 만들기를 시작한다. */
-  const startAgenda = async (kind: ScheduleKind, spoken: string) => {
+  const startAgenda = async (kind: ScheduleKind, spoken: string, aiUsed = false) => {
     agendaReading.current = true;
     try {
-      const s = await readAgendaSentence(newAssistantAgenda(kind), spoken, true);
+      // 종류를 AI로 정했으면 그 호출도 일정당 4회에 센다
+      const base = newAssistantAgenda(kind);
+      const s = await readAgendaSentence(aiUsed ? { ...base, aiCalls: 1 } : base, spoken, true);
       await agendaNext(s);
     } finally {
       agendaReading.current = false;
     }
+  };
+
+  /** 어떤 일정인지 되묻는다. 버튼으로 고르면 처음 말한 내용을 그대로 가지고 그 종류로 시작한다. */
+  const askKind = (spoken: string, kinds: ScheduleKind[], aiUsed: boolean, say: string) => {
+    kindPick.current = { spoken, kinds, aiUsed };
+    reply(say, { actions: kinds.map((k) => SCHEDULE_LABEL[k]) });
+  };
+
+  /** 종류 말이 없는 만들기 문장: AI가 확신하면 그 종류로, 아니면 여섯 종류 중에서 고르게 한다. */
+  const classifyAndStart = async (spoken: string) => {
+    agendaReading.current = true;
+    let picked: ScheduleKind | null = null;
+    try {
+      picked = await requestAgendaKindAi(spoken);
+    } finally {
+      agendaReading.current = false;
+    }
+    if (picked) return void startAgenda(picked, spoken, true);
+    askKind(spoken, [...SCHEDULE_KINDS], true, "어떤 일정인지 잘 모르겠어요. 아래에서 골라 주세요.");
   };
 
   const linkCustomer = (s: AssistantAgenda, c: Customer) => {
@@ -520,6 +544,19 @@ export function AiAssistantPanel({
   function handle(spoken: string) {
     push("me", spoken);
     if (agendaReading.current) return;
+    if (kindPick.current) {
+      const wait = kindPick.current;
+      kindPick.current = null;
+      const answered = wait.kinds.find((k) => spoken.trim() === SCHEDULE_LABEL[k] || spoken.trim() === SCHEDULE_SHORT_LABEL[k]) ?? agendaKindsFromText(spoken).find((k) => wait.kinds.includes(k));
+      if (answered) {
+        void startAgenda(answered, wait.spoken, wait.aiUsed);
+        return;
+      }
+      if (/취소|그만|아니|됐/.test(spoken)) {
+        reply("일정 만들기를 취소했어요.");
+        return;
+      }
+    }
     if (registerOffer.current) {
       const offer = registerOffer.current;
       registerOffer.current = null;
@@ -548,6 +585,14 @@ export function AiAssistantPanel({
     pending.current = [];
     if (result.kind === "agenda") {
       void startAgenda(result.agendaKind, spoken);
+      return;
+    }
+    if (result.kind === "agendaPick") {
+      askKind(spoken, result.kinds, false, "어떤 일정인가요? 아래에서 골라 주세요.");
+      return;
+    }
+    if (result.kind === "agendaClassify") {
+      void classifyAndStart(spoken);
       return;
     }
     if (result.kind === "search") {
@@ -611,6 +656,7 @@ export function AiAssistantPanel({
 
   const pick = (choice: Choice) => {
     registerOffer.current = null;
+    kindPick.current = null;
     endSpeech(false);
     push("me", choice.label);
     const target = AI_NAV_TARGETS.find((t) => t.id === choice.targetId);

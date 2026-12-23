@@ -68,20 +68,26 @@ export const newAssistantAgenda = (kind: ScheduleKind = "visit"): AssistantAgend
 });
 
 const KIND_WORDS: readonly [ScheduleKind, RegExp][] = [
-  ["contract", /계약서|계약\s*일정|계약\s*(?:잡|등록|추가)/],
+  ["contract", /계약서|계약\s*일정|계약\s*(?:잡|등록|추가)|계약\s*(?:하러|하는\s*날|날)/],
   ["balance", /잔금/],
-  ["moveIn", /입주/],
-  ["outing", /임장/],
-  ["visit", /방문/],
+  ["moveIn", /입주|이사\s*(?:들어|날|하는\s*날)/],
+  ["outing", /임장|답사|현장\s*(?:확인|답사)/],
+  ["visit", /방문|(?:집|매물)\s*보러|(?:집|매물)\s*보여/],
 ];
+const OTHER_KIND_RE = /기타\s*(?:일정|업무|스케줄)|업무\s*(?:일정|스케줄)/;
 /** "내일 3시 ○○ 계약 일정 만들어줘"처럼 새로 만들 일정의 종류. 종류를 말하지 않았으면 null(일정 화면으로 이동). */
 export function agendaKindFromText(text: string): ScheduleKind | null {
-  if (/기타\s*(?:일정|업무|스케줄)|업무\s*(?:일정|스케줄)/.test(text)) return "other";
+  return agendaKindsFromText(text)[0] ?? null;
+}
+
+/** 말 속에 나온 일정 종류들(말한 순서). "기타 일정"이라고 분명히 말했으면 기타 하나만 본다. */
+export function agendaKindsFromText(text: string): ScheduleKind[] {
+  if (OTHER_KIND_RE.test(text)) return ["other"];
   const found = KIND_WORDS.flatMap(([kind, re]) => {
     const m = re.exec(text);
     return m ? [{ kind, at: m.index }] : [];
-  }).sort((a, b) => a.at - b.at)[0];
-  return found?.kind ?? null;
+  }).sort((a, b) => a.at - b.at);
+  return found.map((f) => f.kind);
 }
 
 const NAME_STOP = new Set(["내일", "오늘", "모레", "오전", "오후", "방문", "일정", "다음", "이번", "새벽", "아침", "저녁", "고객"]);

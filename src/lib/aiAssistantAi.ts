@@ -51,6 +51,25 @@ export const AGENDA_AI_SYSTEM = [
   "[전화번호]는 가려진 번호이니 무시한다. asked가 있으면 그 칸에 대한 대답일 가능성이 높다.",
 ].join(" ");
 
+/** 일정 종류 분류용 지시문. 고르기만 하고, 확실하지 않으면 confident=false로 답해 사용자에게 되묻게 한다. */
+export const AGENDA_KIND_SYSTEM = [
+  "한국 부동산 중개사의 일정 종류 분류기다. 사용자가 만들려는 일정이 아래 중 무엇인지만 고른다. 자기 말로 답하지 않는다.",
+  "visit: 고객과 함께 매물을 보러 가는 방문. contract: 계약서 작성. balance: 잔금 치르는 날. moveIn: 입주·이사 들어가는 날.",
+  "outing: 중개사가 고객 없이 매물 현장을 미리 보러 가는 임장·답사. other: 위에 없는 그 밖의 업무.",
+  "JSON 객체 하나만 답한다: {\"kind\":\"visit|contract|balance|moveIn|outing|other\",\"confident\":true|false}.",
+  "두 종류 이상으로 읽히거나 근거가 약하면 confident를 false로 한다. 추측하지 않는다.",
+].join(" ");
+
+const KIND_VALUES: readonly ScheduleKind[] = ["visit", "contract", "balance", "moveIn", "outing", "other"];
+
+/** AI가 고른 종류. 형식이 틀리거나 확신하지 못했으면 null(사용자에게 되묻는다). */
+export function sanitizeAgendaKind(raw: unknown): ScheduleKind | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (o.confident !== true) return null;
+  return KIND_VALUES.find((k) => k === o.kind) ?? null;
+}
+
 export type AgendaAiRequest = {
   text: string;
   kind: ScheduleKind;

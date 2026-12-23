@@ -227,3 +227,24 @@ describe("aiAssistantRouter 그 밖", () => {
     assert.equal(normalizeAiText(" 고객 목록, 보여줘! "), "고객목록보여줘");
   });
 });
+
+describe("aiAssistantRouter 일정 종류 가르기", () => {
+  it("종류 말이 둘 이상이면 어느 쪽인지 되묻는다(말한 순서)", () => {
+    const r = routeAiText("입주 전에 임장 일정 만들어줘");
+    assert.equal(r.kind, "agendaPick");
+    if (r.kind === "agendaPick") assert.deepEqual(r.kinds, ["moveIn", "outing"]);
+  });
+  it("기타 일정이라고 분명히 말하면 다른 종류 말이 섞여도 기타 하나로 본다", () => {
+    const r = routeAiText("내일 오후 2시 기타 일정 은행 방문 만들어줘");
+    assert.deepEqual(r, { kind: "agenda", agendaKind: "other" });
+  });
+  it("자주 쓰는 말도 종류로 읽는다", () => {
+    assert.deepEqual(routeAiText("잔금 치르는 날 내일 오후 2시 잡아줘"), { kind: "agenda", agendaKind: "balance" });
+    assert.deepEqual(routeAiText("내일 오후 3시 김철수 고객 집 보러 가는 일정 만들어줘"), { kind: "agenda", agendaKind: "visit" });
+  });
+  it("종류 말 없이 날짜와 내용이 있으면 AI 분류로, 날짜뿐이면 기존 안내로 보낸다", () => {
+    assert.equal(routeAiText("내일 오후 3시 성내동 101 일정 만들어줘").kind, "agendaClassify");
+    assert.equal(routeAiText("내일 일정 등록해줘").kind, "navigate");
+    assert.equal(routeAiText("일정 만들어줘").kind, "navigate");
+  });
+});

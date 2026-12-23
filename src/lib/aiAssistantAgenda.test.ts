@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { agendaContactRoleToSave, agendaOutingIssue, agendaMoveInIssue, emptyAgenda, parseContactRole } from "./scheduleAgenda";
 import test from "node:test";
+import { sanitizeAgendaKind } from "./aiAssistantAi";
 import {
   agendaLeftover,
   askAll,
@@ -448,4 +449,11 @@ test("기타 일정 종류 말: 기타 일정·기타 업무·기타 스케줄·
   const now = new Date("2026-12-23T09:00:00+09:00");
   const m = mergeVisitText(newAssistantAgenda("other"), "내일 오후 3시 기타 업무 은행 방문", now);
   assert.equal(m.draft.title, "은행 방문");
+});
+
+test("AI가 고른 일정 종류는 확신했을 때만 쓴다", () => {
+  assert.equal(sanitizeAgendaKind({ kind: "outing", confident: true }), "outing");
+  assert.equal(sanitizeAgendaKind({ kind: "outing", confident: false }), null);
+  assert.equal(sanitizeAgendaKind({ kind: "unknown", confident: true }), null);
+  assert.equal(sanitizeAgendaKind("outing"), null);
 });

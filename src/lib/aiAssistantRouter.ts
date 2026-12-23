@@ -12,7 +12,8 @@ import {
   navTarget,
 } from "@/lib/aiAssistantActions";
 
-import { agendaKindFromText } from "@/lib/aiAssistantAgenda";
+import { agendaKindsFromText, agendaLeftover } from "@/lib/aiAssistantAgenda";
+import { parseAgendaText } from "@/lib/scheduleAgenda";
 import type { ScheduleKind } from "@/lib/types";
 
 /** 검색하면서 함께 요청한 것: 전화번호·주소를 소리로 읽기, 전화 걸기(버튼 안내), 네비(상세 안내) */
@@ -27,6 +28,10 @@ export type AiRouteResult =
   | { kind: "search"; target: "customer" | "property" | "both"; words: string[]; ask: SearchAsk }
   /** 방문 일정 만들기(말한 내용을 읽어 칸을 채우는 비서 대화를 시작한다) */
   | { kind: "agenda"; agendaKind: ScheduleKind }
+  /** 일정 종류가 둘 이상 나왔다: 어느 쪽인지 되묻는다 */
+  | { kind: "agendaPick"; kinds: ScheduleKind[] }
+  /** 만들려는 일정인데 종류 말이 없다: AI에게 종류를 묻고, 모르면 되묻는다 */
+  | { kind: "agendaClassify" }
   | { kind: "ask"; say: string }
   | { kind: "choose"; say: string; choices: { targetId: string; label: string; href: string }[] }
   | { kind: "refuse"; say: string }
@@ -44,6 +49,15 @@ const REFUSE_WORDS = [
   "삭제", "지워", "지우", "탈퇴", "계정", "비밀번호", "비번", "아이디", "로그아웃",
   "관리자", "팀", "협업", "공유", "채팅", "문의", "계약완료", "복구",
 ];
+
+/** 날짜·시간·만들기 말을 빼도 일정 내용(이름·장소·할 일)이 남는 문장인가 */
+function hasAgendaContent(raw: string): boolean {
+  const left = agendaLeftover(raw)
+    .replace(/오늘|내일|모레|글피|오전|오후|아침|저녁|이번|다음|다다음|돌아오는|주말|[월화수목금토일]요일|\d+\s*(?:월|일|시|분|반)|열?\s*(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*시|[에은는이가을를로]\s/g, " ")
+    .replace(/[.,!?\s]+/g, " ")
+    .trim();
+  return left.length >= 2;
+}
 
 const NEW_WORDS = ["등록", "추가", "새로", "만들", "잡아", "입력", "작성"];
 /** "일정"이라는 말이 없을 때 일정 만들기로 보는 근거가 되는 말: 확실한 말(만들·잡아)과 고객·매물 등록과 헷갈릴 수 있는 말 */
@@ -195,8 +209,18 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
   // "내일 3시 김철수 고객 방문 일정 만들어줘": 방문 일정을 새로 만드는 말(등록된 일정을 가리키는 말은 제외)
   const tn = t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "");
   const hasAgendaWord = t.includes("일정") || t.includes("스케줄");
-  const agendaKind = hasAgendaWord ? (NEW_WORDS.some((w) => tn.includes(w)) ? agendaKindFromText(t) : null) : isAgendaMakeWithoutWord(tn) ? agendaKindFromText(t) : null;
-  if (agendaKind) return { kind: "agenda", agendaKind };
+  const makesAgenda = hasAgendaWord ? NEW_WORDS.some((w) => tn.includes(w)) : isAgendaMakeWithoutWord(tn);
+  if (makesAgenda) {
+    const kinds = agendaKindsFromText(t);
+    if (kinds.length === 1) return { kind: "agenda", agendaKind: kinds[0]! };
+    if (kinds.length > 1) return { kind: "agendaPick", kinds };
+    // 종류 말은 없지만 날짜나 시간을 말한 만들기 문장은 AI가 종류를 고르게 한다("일정 만들어줘"만 말하면 기존처럼 화면으로 안내)
+    if (!NOT_MAKE_WORDS.some((w) => tn.includes(w))) {
+      const read = parseAgendaText(raw);
+      // "내일 일정 등록해줘"처럼 날짜와 만들기 말뿐이면 분류할 내용이 없으니 기존대로 화면으로 안내한다
+      if ((read.date || read.time) && hasAgendaContent(raw)) return { kind: "agendaClassify" };
+    }
+  }
 
   const query = findScheduleQuery(t, t.replace(/(등록|추가|입력|작성)(된|한|했)/g, ""));
   if (query) return { kind: "schedule", ...query };

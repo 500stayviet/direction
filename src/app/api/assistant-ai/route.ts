@@ -3,7 +3,7 @@ import { withApiErrorLog, writeAppErrorLog } from "@/lib/appErrorLog";
 import { getClientIp } from "@/lib/adminAuth";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { callAiJson, describeAiResult, hasAnyAiKey } from "@/lib/aiProvider";
-import { AGENDA_AI_SYSTEM, buildAgendaAiUser, sanitizeAgendaAiPatch } from "@/lib/aiAssistantAi";
+import { AGENDA_AI_SYSTEM, AGENDA_KIND_SYSTEM, buildAgendaAiUser, sanitizeAgendaAiPatch, sanitizeAgendaKind } from "@/lib/aiAssistantAi";
 import { validDate } from "@/lib/scheduleAgenda";
 import type { ScheduleKind } from "@/lib/types";
 
@@ -57,7 +57,24 @@ async function __POST_handler(request: Request) {
   try {
     const auth = await getAuthUserFromToken(getBearerToken(request));
     if (!auth) return empty();
-    const body = (await request.json()) as { text?: unknown; kind?: unknown; asked?: unknown; empty?: unknown; today?: unknown };
+    const body = (await request.json()) as { text?: unknown; kind?: unknown; asked?: unknown; empty?: unknown; today?: unknown; mode?: unknown };
+    // 일정 종류 분류: 종류만 고르고 확신하지 못하면 null을 돌려 사용자에게 되묻게 한다
+    if (body.mode === "classify") {
+      const sentence = typeof body.text === "string" ? body.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+      if (sentence.length < 2 || !hasAnyAiKey() || !allow(auth.user.id)) return NextResponse.json({ ok: true, kind: null });
+      preview = `len=${sentence.length}`;
+      const picked = await callAiJson({ system: AGENDA_KIND_SYSTEM, user: JSON.stringify({ text: sentence }), maxTokens: 64, temperature: 0 });
+      console.info(describeAiResult("비서 일정 종류 분류", picked));
+      if (!picked.ok) {
+        log(picked.status === 504 ? 504 : 502, "[AI] 비서 일정 종류 분류 호출 실패");
+        return NextResponse.json({ ok: true, kind: null });
+      }
+      try {
+        return NextResponse.json({ ok: true, kind: sanitizeAgendaKind(extractJson(picked.content)) });
+      } catch {
+        return NextResponse.json({ ok: true, kind: null });
+      }
+    }
     const kind = KINDS.find((k) => k === body.kind);
     const text = typeof body.text === "string" ? body.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
     const today = typeof body.today === "string" && validDate(body.today) ? body.today : "";
