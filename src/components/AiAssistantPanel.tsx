@@ -276,13 +276,18 @@ export function AiAssistantPanel({
     }
     // 방문은 방문 매물(준필수)을 입력할지 한 번 묻는다. 계약서·임장·기타는 추가 내용을 마무리 질문의 "추가 내용 알려줘"에서 한꺼번에 알려 준다.
     // 잔금·입주의 준필수 질문은 순서가 올 때까지 이전처럼 물건지 주소를 묻는다
-    const offerKind = s.draft.kind === "visit" ? "방문 매물 정보" : s.draft.kind === "contract" || s.draft.kind === "outing" || s.draft.kind === "other" ? "" : "물건지 주소";
+    const offerKind = s.draft.kind === "visit" ? "방문 매물 정보" : s.draft.kind === "contract" || s.draft.kind === "balance" || s.draft.kind === "outing" || s.draft.kind === "other" ? "" : "물건지 주소";
     if (offerKind && !s.prop && !s.matched && !s.propDeclined) {
       s = { ...s, stage: "propOffer" };
       const q = `${offerKind}도 입력할까요? 아니면 이대로 일정을 만들까요?`;
       return finish(s, `${summary}\n${q}`, { actions: [offerKind === "물건지 주소" ? "주소 입력" : "매물 입력", "이대로 만들기"] }, q);
     }
     s = { ...s, stage: "final" };
+    // 잔금: 공동중개라고 했는데 업체 연락처가 없으면 알려 달라고 한다
+    if (s.draft.kind === "balance" && s.draft.jointBrokerage && !/\d{7,}/.test(s.draft.jointBrokeragePhone ?? "")) {
+      const q = "공동중개 업체 연락처를 알려주세요. 이대로 만들려면 \"일정 만들어 줘\"라고 말씀해 주세요.";
+      return finish(s, `${summary}\n${q}`, { actions: ["일정 만들기"] }, q);
+    }
     return finish(s, `${summary}\n이대로 일정을 만들까요? 추가 내용을 알려드릴까요?`, { actions: ["일정 만들기", "추가 내용 알려줘"] }, "이대로 일정을 만들까요? 추가 내용을 알려드릴까요?");
   };
 

@@ -138,8 +138,7 @@ test("계약서는 고객명(명칭) 또는 연락처가 필수이고 주소·�
   assert.equal(s.draft.jointBrokerageName, "성내공인중개사");
   assert.deepEqual(optionalMissing(s), []);
   const onlyAddress = mergeVisitText(newAssistantAgenda("balance"), "모레 오전 10시 성내동 101-3", NOW);
-  assert.deepEqual(requiredMissing(onlyAddress), []);
-  assert.deepEqual(optionalMissing(onlyAddress), ["고객명 또는 명칭", "거래 종류"]);
+  assert.deepEqual(requiredMissing(onlyAddress), ["고객명(명칭) 또는 연락처", "거래 종류"]);
   // 계약서는 주소만 말하면 고객명(명칭) 또는 연락처를 계속 물으며, 주소는 필수가 아니다
   const contractAddress = mergeVisitText(newAssistantAgenda("contract"), "모레 오전 10시 성내동 101-3", NOW);
   assert.deepEqual(requiredMissing(contractAddress), ["고객명(명칭) 또는 연락처"]);
@@ -312,7 +311,7 @@ test("계약서는 연락처만 있어도 고객명을 따로 묻지 않는다(�
   assert.equal(c.draft.contactPhone, "01012345678");
   assert.match(agendaSummary(c), /연락처: 010-1234-5678/);
   const b = mergeVisitText(newAssistantAgenda("balance"), "내일 오후 3시 010-1234-5678 잔금 일정 만들어줘", NOW);
-  assert.deepEqual(requiredMissing(b), ["고객명 또는 명칭, 물건지 주소 중 하나"]);
+  assert.deepEqual(requiredMissing(b), ["주소", "거래 종류"]);
 });
 
 test("계약서: 등록 매물과 연결되면 말하지 않은 거래·금액을 매물 값으로 채운다", () => {
@@ -326,4 +325,20 @@ test("계약서: 등록 매물과 연결되면 말하지 않은 거래·금액�
   assert.equal(spoken.draft.dealType, "전세");
   const visit = fillDealFromMatched({ ...mergeVisitText(newAssistantAgenda("visit"), "내일 3시", NOW), matched: m });
   assert.equal(visit.draft.dealType, undefined);
+});
+
+test("잔금: 필수는 날짜·시간·고객명 또는 연락처·주소·거래·금액, 준필수는 공동중개와 메모(공동중개면 연락처)", () => {
+  let s = mergeVisitText(newAssistantAgenda("balance"), "잔금 일정 만들어줘", NOW);
+  assert.deepEqual(requiredMissing(s), ["날짜", "시간", "고객명(명칭) 또는 연락처", "주소", "거래 종류"]);
+  s = mergeVisitText(s, "모레 오전 10시 김철수 고객 성내동 101-3 전세 2억", NOW);
+  assert.deepEqual(requiredMissing(s), []);
+  assert.deepEqual(optionalMissing(s), ["공동중개 여부", "메모"]);
+  s = mergeVisitText(s, "공동중개예요", NOW);
+  assert.deepEqual(optionalMissing(s), ["공동중개 연락처", "메모"]);
+  s = mergeVisitText(s, "010-9999-8888", NOW);
+  assert.equal(s.draft.jointBrokeragePhone, "01099998888");
+  assert.equal(s.draft.contactPhone, "");
+  assert.deepEqual(optionalMissing(s), ["메모"]);
+  const no = mergeVisitText(mergeVisitText(newAssistantAgenda("balance"), "공동중개 아니에요", NOW), "메모는 열쇠 전달", NOW);
+  assert.deepEqual(optionalMissing(no), []);
 });
