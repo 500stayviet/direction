@@ -416,6 +416,12 @@ export function parseAgendaText(text:string, now=new Date()):Partial<AgendaDraft
 export function agendaOtherTextParts(text:string):string[]{
  return text.split(/[,，;；\n]+/).map(part=>part.replace(DATE_WORD," ").replace(TIME_WORD," ").replace(/(?:^|\s)(?:에|부터|까지|로|입니다|이에요|예요)(?=\s|$)/g," ").replace(/\s+/g," ").trim().replace(/^[.·\s]+|[.·\s]+$/g,"")).filter(Boolean);
 }
+/** 쉼표 없이 말한 한 덩어리를 업무명과 상세로 나눈다. 명확한 연결 표현이나 흔한 업무명+상세 서술만 나누고, 아니면 null. */
+export function splitOtherTitleNotes(part:string):{title:string;notes:string}|null{
+ const pair=part.match(/^(.+?(?:방문|회의|미팅|상담|업무|점검|출장|약속|예약|교육|신고))(?:해서|하고|하여|후에?|에서)\s*(.+)$/)
+  ??part.match(/^(.+?(?:방문|회의|미팅|상담|업무|점검|출장|약속|예약|교육|신고))\s+((?:대출|서류|계약|자료|준비|제출|확인|상담|결제|신청|관련)\s*.+)$/);
+ return pair?{title:pair[1].trim(),notes:pair[2].trim()}:null;
+}
 export function agendaHasUnclearTime(text:string){return new RegExp(HOUR_WORD+"\\s*시").test(text)&&!parseAgendaText(text).time;}
 export function sanitizeAgendaPatch(raw:unknown):Partial<AgendaDraft> {
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return {};

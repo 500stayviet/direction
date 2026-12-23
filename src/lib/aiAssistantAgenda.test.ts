@@ -426,3 +426,17 @@ test("임장 일정 화면: 번호를 적었으면 누구의 번호인지 골라
   assert.equal(agendaOutingIssue({ ...d, contactPhone: "010-1234-5678", contactRole: "임차인" }), null);
   assert.equal(agendaOutingIssue({ ...emptyAgenda("contract"), contactPhone: "010-1234-5678" }), null);
 });
+
+test("기타 일정: 쉼표 없이 말해도 업무명과 메모를 나누고, 나눌 수 없으면 업무명에 둔다", () => {
+  const now = new Date("2026-12-23T09:00:00+09:00");
+  const a = mergeVisitText(newAssistantAgenda("other"), "내일 오후 3시 은행 방문 대출 서류 제출", now);
+  assert.equal(a.draft.title, "은행 방문");
+  assert.equal(a.draft.notes, "대출 서류 제출");
+  assert.deepEqual(requiredMissing(a), []);
+  assert.deepEqual(optionalMissing(a), []);
+  const b = mergeVisitText(newAssistantAgenda("other"), "내일 오후 3시 은행 방문", now);
+  assert.equal(b.draft.notes, "");
+  assert.deepEqual(optionalMissing(b), ["메모"]);
+  const c = mergeVisitText(newAssistantAgenda("other"), "내일 오후 3시", now);
+  assert.deepEqual(requiredMissing(c), ["업무명"]);
+});

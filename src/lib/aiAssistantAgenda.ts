@@ -16,6 +16,7 @@ import {
   agendaHasJointBrokerage,
   agendaHasUnclearTime,
   agendaOtherTextParts,
+  splitOtherTitleNotes,
   cleanJointBrokerageName,
   emptyAgenda,
   parseAgendaText,
@@ -163,7 +164,12 @@ export function readAgendaText(input: string, kind: ScheduleKind, now = new Date
     const parts = agendaOtherTextParts(body);
     const titled = parts.find((p) => OTHER_LABEL.test(p));
     if (titled) out.title = titled.replace(OTHER_LABEL, "").trim();
-    else if (parts[0]) out.title = parts[0];
+    else if (parts[0]) {
+      // 쉼표 없이 한 덩어리로 말해도 명확한 경우만 업무명과 메모로 나눈다
+      const split = parts.length === 1 ? splitOtherTitleNotes(parts[0]) : null;
+      out.title = split?.title ?? parts[0];
+      if (split && !out.notes) out.notes = split.notes;
+    }
     const rest = parts.filter((p) => p !== (titled ?? parts[0])).join("\n");
     if (rest && !out.notes) out.notes = rest;
   }

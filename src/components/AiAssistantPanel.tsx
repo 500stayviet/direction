@@ -310,6 +310,11 @@ export function AiAssistantPanel({
       const q = "이대로 일정을 만들까요? 추가 메모하실 내용이 있으신가요?";
       return finish(s, `${summary}\n${q}`, { actions: ["일정 만들기", "메모 추가"] }, q);
     }
+    // 기타: 말한 내용을 업무명·메모로 나눠 적었으면 어디에 적었는지 알리고 더 추가할지 묻는다
+    if (s.draft.kind === "other" && !left.length) {
+      const q = `업무명은 '${s.draft.title.trim()}', 메모는 '${s.draft.notes.trim().replace(/\s*\n\s*/g, ", ")}'(으)로 적었어요. 더 추가할 내용이 있으면 메모로 말씀해 주세요. 없으면 일정 만들기를 눌러 주세요.`;
+      return finish(s, `${summary}\n${q}`, { actions: ["일정 만들기"] }, q);
+    }
     if (!left.length) return finish(s, `${summary}\n이대로 일정을 만들까요?`, { actions: ["일정 만들기"] }, "이대로 일정을 만들까요?");
     return finish(s, `${summary}\n이대로 일정을 만들까요? 추가 내용을 알려드릴까요?`, { actions: ["일정 만들기", "추가 내용 알려줘"] }, "이대로 일정을 만들까요? 추가 내용을 알려드릴까요?");
   };
@@ -487,6 +492,8 @@ export function AiAssistantPanel({
           }
         }
         if (kind === "complete" || kind === "yes") return void agendaCreate(s);
+        // 기타: 더 추가할 내용이 있으면 말하라는 질문에 "아니요"는 이대로 만들기다
+        if (kind === "no" && s.draft.kind === "other" && !optionalMissing(s).length) return void agendaCreate(s);
         if (kind === "missing") {
           const left = optionalMissing(s);
           agenda.current = s;

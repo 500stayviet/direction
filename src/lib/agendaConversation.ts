@@ -1,4 +1,4 @@
-import {agendaOtherTextParts,agendaHasUnclearTime,agendaHasAddress,agendaHasCustomer,agendaHasJointBrokerage,applyAgendaAnswer,cleanJointBrokerageName,looksLikeAgendaAddress,parseAgendaText,parseContactRole,parseJointBrokerage,sanitizeAgendaPatch,validDate,validTime,type AgendaDraft,type AgendaMissingField} from "./scheduleAgenda";
+import {agendaOtherTextParts,agendaHasUnclearTime,agendaHasAddress,agendaHasCustomer,agendaHasJointBrokerage,applyAgendaAnswer,cleanJointBrokerageName,looksLikeAgendaAddress,parseAgendaText,parseContactRole,splitOtherTitleNotes,parseJointBrokerage,sanitizeAgendaPatch,validDate,validTime,type AgendaDraft,type AgendaMissingField} from "./scheduleAgenda";
 import {SCHEDULE_AI_INPUT_MAX} from "./scheduleAiPolicy";
 import {extractPhone,withoutPhones} from "./aiAssistantAi";
 import {parseSpokenDeal} from "./agendaDealSpeech";
@@ -141,9 +141,8 @@ function collectOtherAgenda(d:AgendaDraft,s:AgendaConversation,text:string):{dra
   if(notesLabel.test(part)){const value=part.replace(notesLabel,"").trim();if(value)addNotes(value,field===null);continue;}
   if(!next.title.trim()){
    // 쉼표가 없는 음성에서 명시적인 연결 표현 또는 흔한 업무명+상세 서술만 분리한다.
-   const pair=part.match(/^(.+?(?:방문|회의|미팅|상담|업무|점검|출장|약속|예약|교육|신고))(?:해서|하고|하여|후에?|에서)\s*(.+)$/)
-    ??part.match(/^(.+?(?:방문|회의|미팅|상담|업무|점검|출장|약속|예약|교육|신고))\s+((?:대출|서류|계약|자료|준비|제출|확인|상담|결제|신청|관련)\s*.+)$/);
-   if(pair){next.title=pair[1].trim();addNotes(pair[2].trim());}
+   const pair=splitOtherTitleNotes(part);
+   if(pair){next.title=pair.title;addNotes(pair.notes);}
    else if(!skip.test(part))next.title=part;
   }else if(!(agendaHasUnclearTime(text)&&!rules.date&&!rules.time&&field==="time"))addNotes(part);
  }
