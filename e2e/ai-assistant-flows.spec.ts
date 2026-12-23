@@ -1,0 +1,146 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  getAppAuth,
+  insertCustomer,
+  insertSchedule,
+  loginViaUi,
+  prepareAppPage,
+  purgeE2eUser,
+  requireE2eBackendEnv,
+  serviceSupabase,
+  signupViaUi,
+  uniqueUser,
+} from "./helpers";
+
+// AI 비서 규칙 흐름(일정 이동·완료·복구·삭제, 고객 계약완료, 알림 읽기). AI 서비스는 부르지 않는 문장만 쓴다.
+test.skip(process.env.NEXT_PUBLIC_AI_ASSISTANT_UI === "0", "AI 비서 UI 스위치가 꺼져 있습니다.");
+
+test.beforeEach(({ page: _page }, testInfo) => {
+  requireE2eBackendEnv(testInfo);
+});
+
+async function setup(page: Page) {
+  const user = uniqueUser("aiflow");
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    delete w.SpeechRecognition;
+    delete w.webkitSpeechRecognition;
+  });
+  await signupViaUi(page, user);
+  await loginViaUi(page, user);
+  await prepareAppPage(page);
+  await page.goto("/customers");
+  await expect(page.getByRole("button", { name: "AI 비서", exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  return (await getAppAuth(page))?.user.id ?? null;
+}
+
+const seoulDay = (add: number) => new Date(Date.now() + 9 * 3_600_000 + add * 86_400_000).toISOString().slice(0, 10);
+
+async function openChat(page: Page) {
+  await page.reload();
+  const btn = page.getByRole("button", { name: "AI 비서", exact: true });
+  await expect(btn).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await btn.click();
+  const dialog = page.getByRole("dialog", { name: "AI 비서 대화" });
+  const input = dialog.getByRole("textbox", { name: "메시지 입력" });
+  await expect(input).toBeVisible();
+  const say = async (t: string) => {
+    await input.fill(t);
+    await input.press("Enter");
+  };
+  return { dialog, say };
+}
+
+async function payloadOf(id: string) {
+  const { data } = await serviceSupabase().from("schedules").select("payload").eq("id", id).maybeSingle();
+  return data ? (data.payload as Record<string, unknown>) : null;
+}
+
+test("AI 비서 일정: 옮기기·완료·복구는 한 번 더 확인한 뒤에만 저장하고, 삭제는 '삭제하기'라고 해야만 지운다", async ({ page }) => {
+  let userId: string | null = null;
+  try {
+    userId = await setup(page);
+    const tomorrow = seoulDay(1);
+    const s = await insertSchedule({ ownerUserId: userId!, guestName: "김철수", visitDate: tomorrow, visitTime: "09:00", scheduleKind: "visit" });
+    const { dialog, say } = await openChat(page);
+
+    // 옮기기: 확인 질문 → 아직 저장 안 됨 → 눌러야 저장
+    await say("내일 9시 일정 오후 4시로 바꿔줘");
+    await expect(dialog.getByText(/로 옮길까요\?/)).toBeVisible();
+    expect((await payloadOf(s.id))?.visitTime).toBe("09:00");
+    await dialog.getByRole("button", { name: "옮기기", exact: true }).click();
+    await expect.poll(async () => (await payloadOf(s.id))?.visitTime, { timeout: 20_000 }).toBe("16:00");
+
+    // 완료: 확인 후 그 일정만 완료 표시
+    await say("내일 김철수 방문 일정 완료로 해줘");
+    await expect(dialog.getByText(/완료로 바꿀까요\?/)).toBeVisible();
+    expect((await payloadOf(s.id))?.visitCompleted).toBeFalsy();
+    await dialog.getByRole("button", { name: "완료하기", exact: true }).click();
+    await expect.poll(async () => (await payloadOf(s.id))?.visitCompleted, { timeout: 20_000 }).toBe(true);
+
+    // 방문 일정은 완료를 되돌릴 수 없다고 안내하고 저장하지 않는다
+    await say("내일 김철수 방문 일정 복구해줘");
+    await expect(dialog.getByText("방문 일정은 완료를 되돌릴 수 없어요.")).toBeVisible();
+    expect((await payloadOf(s.id))?.visitCompleted).toBe(true);
+
+    // 복구: 방문이 아닌 일정(잔금)은 완료를 되돌릴 수 있다
+    const b = await insertSchedule({
+      ownerUserId: userId!, guestName: "이영희", visitDate: seoulDay(2), visitTime: "11:00", scheduleKind: "balance",
+      payloadPatch: { visitCompleted: true },
+    });
+    await page.reload();
+    const again = await openChat(page);
+    await again.say("모레 이영희 잔금 일정 복구해줘");
+    await expect(again.dialog.getByText(/완료를 되돌릴까요\?/)).toBeVisible();
+    expect((await payloadOf(b.id))?.visitCompleted).toBe(true);
+    await again.dialog.getByRole("button", { name: "되돌리기", exact: true }).click();
+    await expect.poll(async () => (await payloadOf(b.id))?.visitCompleted, { timeout: 20_000 }).toBeFalsy();
+
+    // 한꺼번에 지우기는 거절 — 아무것도 지우지 않는다
+    await again.say("일정 전부 삭제해줘");
+    await expect(again.dialog.getByText(/삭제할까요\?/)).toHaveCount(0);
+    expect(await payloadOf(s.id)).not.toBeNull();
+
+    // 삭제: "네"로는 지우지 않고, "삭제하기"라고 해야 지운다
+    await again.say("내일 김철수 방문 일정 취소해줘");
+    await expect(again.dialog.getByText(/삭제할까요\? 삭제하면 되돌릴 수 없어요/)).toBeVisible();
+    await again.say("네");
+    await expect(again.dialog.getByText(/삭제하려면 '삭제하기'/)).toBeVisible();
+    expect(await payloadOf(s.id)).not.toBeNull();
+    await again.dialog.getByRole("button", { name: "삭제하기", exact: true }).click();
+    await expect.poll(async () => await payloadOf(s.id), { timeout: 20_000 }).toBeNull();
+
+    // 지울 일정이 없으면 없다고 말한다
+    await again.say("내일 일정 취소해줘");
+    await expect(again.dialog.getByText(/찾지 못했어요|없어요/).last()).toBeVisible();
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 고객 계약완료·알림 읽기: 확인 뒤에만 저장하고, 알림은 읽기만 한다", async ({ page }) => {
+  let userId: string | null = null;
+  try {
+    userId = await setup(page);
+    const c = await insertCustomer({ ownerUserId: userId!, name: "박영희", phone: "01055556666" });
+    const { dialog, say } = await openChat(page);
+
+    await say("박영희 계약완료 해줘");
+    await expect(dialog.getByText(/계약완료로 바꿀까요\?/)).toBeVisible();
+    const done = async () => {
+      const { data } = await serviceSupabase().from("customers").select("payload").eq("id", c.id).maybeSingle();
+      return (data?.payload as Record<string, unknown> | undefined)?.contractCompleted;
+    };
+    expect(await done()).toBeFalsy();
+    await dialog.getByRole("button", { name: "계약완료하기", exact: true }).click();
+    await expect.poll(done, { timeout: 20_000 }).toBe(true);
+
+    await say("새 알림 알려줘");
+    await expect(dialog.getByText(/새 알림이 없어요|확인하지 않은 알림이/).first()).toBeVisible();
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
