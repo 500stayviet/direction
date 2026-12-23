@@ -15,7 +15,8 @@ import {
   buildScheduleBrief,
   type ScheduleBrief,
 } from "@/lib/aiAssistantSchedule";
-import { agendaHasCustomer, scheduleDate } from "@/lib/scheduleAgenda";
+import { agendaContactRoleToSave, agendaContactToSave, agendaHasCustomer, AGENDA_CONTACT_ROLES, parseContactRole, scheduleDate, type AgendaContactRole } from "@/lib/scheduleAgenda";
+import { visitContacts } from "@/lib/visitScheduleProperties";
 import {
   agendaSummary,
   agendaLeftover,
@@ -58,6 +59,7 @@ import {
 } from "@/lib/aiAssistantSearch";
 import { loadListedPropertiesListForEntry } from "@/lib/storage";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
+import { saveOutingRegisterPrefill, type OutingRegisterOffer } from "@/lib/outingRegisterOffer";
 
 type Choice = { targetId: string; label: string; href: string };
 type Message = {
@@ -105,6 +107,7 @@ export function AiAssistantPanel({
   onNavigate: () => void;
 }) {
   const router = useRouter();
+  const registerOffer = useRef<OutingRegisterOffer | null>(null);
   const myId = useAuthUserId();
   const schedules = useSchedulesList();
   const customers = useCustomersList();
@@ -267,8 +270,22 @@ export function AiAssistantPanel({
         /* 못 찾으면 받은 내용으로 직접 입력 매물을 만든다 */
       }
     }
+    // 임장: 등록 매물과 연결되고 번호를 말하지 않았으면 매물의 번호와 누구의 번호인지를 채운다
+    if (s.draft.kind === "outing" && s.matched && !/\d{7,}/.test(s.draft.contactPhone ?? "")) {
+      const first = visitContacts(s.matched)[0];
+      if (first) {
+        const role = (AGENDA_CONTACT_ROLES as readonly string[]).includes(first.label) ? (first.label as AgendaContactRole) : undefined;
+        s = { ...s, draft: { ...s.draft, contactPhone: first.phone.replace(/\D/g, ""), contactRole: role } };
+      }
+    }
     const name = customers.items.find((c) => c.id === s.draft.customerId)?.name;
     const summary = agendaSummary(s, name);
+    // 임장: 번호가 있는데 누구의 번호인지 모르면 한 번 묻는다
+    if (s.draft.kind === "outing" && /\d{7,}/.test(s.draft.contactPhone ?? "") && !s.draft.contactRole && !s.roleDeclined) {
+      s = { ...s, stage: "role" };
+      const q = "이 번호는 누구의 번호인가요?";
+      return finish(s, `${summary}\n${q}`, { actions: [...AGENDA_CONTACT_ROLES] }, q);
+    }
     // 방문 매물을 한 건 받았으면 더 추가할지 묻는다
     if (s.draft.kind === "visit" && (s.prop || s.matched) && !s.moreDeclined && s.extra.length + 1 < MAX_SCHEDULE_PROPERTIES) {
       s = { ...s, stage: "propMore" };
@@ -287,6 +304,13 @@ export function AiAssistantPanel({
       const q = "공동중개 업체 연락처를 알려주세요. 이대로 만들려면 \"일정 만들어 줘\"라고 말씀해 주세요.";
       return finish(s, `${summary}\n${q}`, { actions: ["일정 만들기"] }, q);
     }
+    // 준필수가 메모만 남았으면 "추가 내용"이 아니라 메모할 내용이 있는지 묻는다
+    const left = optionalMissing(s);
+    if (left.length === 1 && left[0] === "메모") {
+      const q = "이대로 일정을 만들까요? 추가 메모하실 내용이 있으신가요?";
+      return finish(s, `${summary}\n${q}`, { actions: ["일정 만들기", "메모 추가"] }, q);
+    }
+    if (!left.length) return finish(s, `${summary}\n이대로 일정을 만들까요?`, { actions: ["일정 만들기"] }, "이대로 일정을 만들까요?");
     return finish(s, `${summary}\n이대로 일정을 만들까요? 추가 내용을 알려드릴까요?`, { actions: ["일정 만들기", "추가 내용 알려줘"] }, "이대로 일정을 만들까요? 추가 내용을 알려드릴까요?");
   };
 
@@ -343,9 +367,19 @@ export function AiAssistantPanel({
         : s.draft;
       const saved = await saveAssistantAgenda({ ...base, location, propertyIds: props.map((p) => p.id) }, props);
       agenda.current = null;
-      reply("일정을 만들었어요. 일정 화면에서 확인할 수 있어요.", {
-        choices: [{ targetId: "schedules", label: "일정 보기", href: `/schedules/${saved.id}?from=schedules` }],
-      });
+      // 임장을 직접 말한 주소로 만들었으면 내 매물로도 등록할지 묻는다(등록 매물을 연결한 경우는 묻지 않는다)
+      const offerAddress = s.draft.kind === "outing" && !s.matched ? s.prop?.address.trim() ?? "" : "";
+      const showSchedule = [{ targetId: "schedules", label: "일정 보기", href: `/schedules/${saved.id}?from=schedules` }];
+      if (offerAddress) {
+        registerOffer.current = {
+          address: offerAddress,
+          phone: agendaContactToSave(base) ?? "",
+          role: agendaContactRoleToSave(base),
+        };
+        reply("일정을 만들었어요. 내 매물에도 등록할까요?", { choices: showSchedule, actions: ["등록하기", "나중에"] });
+        return;
+      }
+      reply("일정을 만들었어요. 일정 화면에서 확인할 수 있어요.", { choices: showSchedule });
     } catch (error) {
       reply(error instanceof Error && error.message ? error.message : "일정을 만들지 못했어요. 다시 말씀해 주세요.");
     } finally {
@@ -427,10 +461,29 @@ export function AiAssistantPanel({
         }
         if (kind === "no" || kind === "complete" || /^이대로\s*진행/.test(spoken.trim())) return void agendaNext({ ...s, moreDeclined: true });
         return fill();
+      case "role": {
+        const role = parseContactRole(spoken);
+        if (role) return void agendaNext({ ...s, draft: { ...s.draft, contactRole: role } });
+        if (kind === "no" || /모르|건너|패스|괜찮|상관/.test(spoken)) {
+          // 모르겠다고 하면 임차인 번호로 등록한다고 알리고 그렇게 저장한다
+          reply("모르시면 임차인 번호로 등록할게요.");
+          return void agendaNext({ ...s, roleDeclined: true, draft: { ...s.draft, contactRole: "임차인" } });
+        }
+        return fill();
+      }
       case "propInput":
         if (kind === "no") return void agendaNext({ ...s, propDeclined: true });
         return fill();
-      case "final":
+      case "final": {
+        // 메모만 남은 마무리 질문("추가 메모하실 내용이 있으신가요?")에서는 "네"가 메모를 말하겠다는 뜻이고 "아니요"가 이대로 만들기다
+        const left = optionalMissing(s);
+        if (left.length === 1 && left[0] === "메모") {
+          if (kind === "complete" || kind === "no") return void agendaCreate(s);
+          if (kind === "yes" || /^메모\s*(?:추가|입력|할게(?:요)?|있어(?:요)?)[.!\s]*$/.test(spoken.trim())) {
+            agenda.current = s;
+            return reply("메모할 내용을 말씀해 주세요.");
+          }
+        }
         if (kind === "complete" || kind === "yes") return void agendaCreate(s);
         if (kind === "missing") {
           const left = optionalMissing(s);
@@ -442,6 +495,7 @@ export function AiAssistantPanel({
         }
         if (kind === "no") return reply("고치거나 추가할 내용을 말씀해 주세요.");
         return fill();
+      }
       case "past":
         if (kind === "complete" || kind === "yes" || /^그래도\s*만들기/.test(spoken.trim())) return void agendaCreate({ ...s, pastOk: true }, { past: true });
         return void agendaNext({ ...s, draft: { ...s.draft, date: "", time: "" }, pastOk: false });
@@ -457,6 +511,20 @@ export function AiAssistantPanel({
   function handle(spoken: string) {
     push("me", spoken);
     if (agendaReading.current) return;
+    if (registerOffer.current) {
+      const offer = registerOffer.current;
+      registerOffer.current = null;
+      // 짧은 대답만 답으로 본다 — "방문 일정 등록해줘" 같은 새 요청은 답으로 읽지 않는다
+      if (/^\s*(등록\s*(하기|할게요?|해\s*줘요?|해요)?|네|예|응|어|좋아요?|그래요?|할게요?)\s*[.!]?\s*$/.test(spoken)) {
+        saveOutingRegisterPrefill(offer);
+        go("매물 등록 화면으로 이동할게요. 주소와 전화번호는 미리 넣어 둘게요.", "/properties/new");
+        return;
+      }
+      if (/나중|아니|싫|안\s*할|괜찮|됐/.test(spoken)) {
+        reply("알겠어요. 매물 등록은 하지 않을게요.");
+        return;
+      }
+    }
     if (agenda.current) {
       pending.current = [];
       handleAgenda(spoken);
@@ -533,6 +601,7 @@ export function AiAssistantPanel({
   }, [voiceLayout]);
 
   const pick = (choice: Choice) => {
+    registerOffer.current = null;
     endSpeech(false);
     push("me", choice.label);
     const target = AI_NAV_TARGETS.find((t) => t.id === choice.targetId);

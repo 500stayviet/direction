@@ -94,6 +94,8 @@ interface RegistrationStepperProps {
   advanceRequest?: { stepId: string; nonce: number } | null;
   /** 메시지·대화·사진 입력이 초안에 반영된 뒤 nonce를 올리면 공통 확인 화면으로 이동 */
   reviewRequest?: { nonce: number } | null;
+  /** true가 되면 '직접 입력'을 누른 것처럼 첫 질문부터 시작한다(미리 채운 값을 이어 입력할 때). */
+  autoStart?: boolean;
   saving?: boolean;
   registerLabel: string;
 }
@@ -125,6 +127,7 @@ export function RegistrationStepper({
   jumpTo,
   advanceRequest,
   reviewRequest,
+  autoStart = false,
   saving = false,
   registerLabel,
 }: RegistrationStepperProps) {
@@ -135,6 +138,15 @@ export function RegistrationStepper({
   const lastAdvance = useRef(0);
   const lastReview = useRef(0);
   const goNextRef = useRef<(() => void) | null>(null);
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || !steps[0]) return;
+    autoStarted.current = true;
+    setRevealed([steps[0].id]);
+    setLeft([]);
+    setPhase({ kind: "step", id: steps[0].id, fromReview: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
   const phaseStepId = phase.kind === "step" ? phase.id : null;
   const methodVisible = phase.kind === "method";
   useEffect(() => {

@@ -24,7 +24,20 @@ export const scheduleDate = (now = new Date()) => new Date(now.getTime()+9*36000
 export const addAgendaDays = (date:string,days:number) => new Date(new Date(date+"T00:00:00Z").getTime()+days*86400000).toISOString().slice(0,10);
 export const validDate = (v:string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v+"T00:00:00Z")) && new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 export const validTime = (v:string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
-export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string;jointBrokeragePhone?:string;contactPhone?:string;dealType?:DealType;deposit?:number;monthlyRent?:number;customerDealType?:DealType;customerDeposit?:number;customerMonthlyRent?:number};
+export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string;jointBrokeragePhone?:string;contactPhone?:string;dealType?:DealType;deposit?:number;monthlyRent?:number;customerDealType?:DealType;customerDeposit?:number;customerMonthlyRent?:number;contactRole?:AgendaContactRole};
+export type AgendaContactRole="임차인"|"임대인"|"매도인";
+export const AGENDA_CONTACT_ROLES:readonly AgendaContactRole[]=["임차인","임대인","매도인"];
+/** 말 속에서 번호의 주인을 읽는다. 임차인·세입자 / 임대인·집주인·건물주 / 매도인·매도자. */
+export function parseContactRole(text:string):AgendaContactRole|undefined {
+  if(/임차인|세입자/.test(text))return "임차인";
+  if(/임대인|집주인|건물주|임대\s*인/.test(text))return "임대인";
+  if(/매도인|매도자/.test(text))return "매도인";
+  return undefined;
+}
+/** 저장할 연락처 구분. 임장 일정에 번호가 있을 때만. */
+export function agendaContactRoleToSave(d:Pick<AgendaDraft,"kind"|"contactPhone"|"contactRole">):AgendaContactRole|undefined {
+  return d.kind==="outing"&&(d.contactPhone??"").replace(/\D/g,"").length>=7?d.contactRole:undefined;
+}
 export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined,jointBrokeragePhone:kind==="contract"||kind==="balance"?"":undefined,contactPhone:""});
 export const agendaHasCustomer = (kind:ScheduleKind) => ["visit","contract","balance","moveIn"].includes(kind);
 /** 모든 종류에 선택 연락처 칸이 있다. 이름 칸이 없는 임장·기타는 '연락처', 나머지는 '고객 연락처'. */
@@ -78,6 +91,11 @@ export function agendaMoveInIssue(d:AgendaDraft):string|null {
   const rentOk=d.customerDealType!=="월세"||d.customerMonthlyRent!==undefined;
   if(!d.customerDealType||d.customerDeposit===undefined||!rentOk)return "고객이 원하는 거래 종류와 금액을 입력해 주세요.";
   return null;
+}
+/** 임장 일정에 번호를 적었으면 누구의 번호인지 반드시 고른다(새로 만들 때, 화면). */
+export function agendaOutingIssue(d:AgendaDraft):string|null {
+  if(d.kind!=="outing")return null;
+  return (d.contactPhone??"").replace(/\D/g,"").length>=7&&!d.contactRole?"전화번호가 누구의 번호인지 선택해 주세요.":null;
 }
 export function agendaIssue(d:AgendaDraft,requireDetails=true):string|null {
   const missing=agendaMissingField(d,requireDetails);

@@ -22,7 +22,8 @@ import {
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
 import { createEmptyProperty } from "@/lib/constants";
-import { findRegistrationDuplicate, structuredUnitOf } from "@/lib/duplicateEntity";
+import { findRegistrationDuplicate, structuredUnitOf, syncUnitAddress } from "@/lib/duplicateEntity";
+import { applyOutingPrefill, takeOutingRegisterPrefill } from "@/lib/outingRegisterOffer";
 import { propertyUnitError } from "@/lib/registrationReview";
 import {
   getMissingRequiredFields,
@@ -43,6 +44,8 @@ export default function NewPropertyPage() {
   const [property, setProperty] = useState<PropertyWithUnit>(() => createEmptyProperty());
   /** 월세 `보증금 없음` 명시 여부(저장하지 않는 초안 상태) */
   const [noDeposit, setNoDeposit] = useState(false);
+  /** 임장 일정에서 넘어온 주소·번호를 채웠으면 true — 첫 질문부터 바로 이어 입력한다 */
+  const [prefilled, setPrefilled] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
   const [validationActive, setValidationActive] = useState(false);
   const [focusField, setFocusField] = useState<PropertyFieldKey | undefined>();
@@ -57,6 +60,13 @@ export default function NewPropertyPage() {
   const [agent, setAgent] = useState<User | null>(() => peekCurrentUser());
   const hasTeam = useHasTeam();
   const warnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const offer = takeOutingRegisterPrefill();
+    if (!offer) return;
+    setProperty((cur) => syncUnitAddress(applyOutingPrefill(cur, offer)));
+    setPrefilled(true);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,6 +200,7 @@ export default function NewPropertyPage() {
           onMethodVisibilityChange={setMethodVisible}
           saving={saving}
           structuredAddress
+          autoStart={prefilled}
         />
       ) : (
         <>

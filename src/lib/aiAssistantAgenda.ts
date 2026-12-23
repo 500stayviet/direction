@@ -19,10 +19,12 @@ import {
   cleanJointBrokerageName,
   emptyAgenda,
   parseAgendaText,
+  parseContactRole,
   parseJointBrokerage,
   scheduleDate,
   validDate,
   validTime,
+  type AgendaContactRole,
   type AgendaDraft,
 } from "./scheduleAgenda";
 import type { Customer, DealType, ListedProperty, RoomType, ScheduleKind } from "./types";
@@ -43,7 +45,9 @@ export type AssistantAgenda = {
   /** 말한 이름의 등록 고객 확인이 끝났는지(불러오기·새로 입력·없음 어느 쪽이든) */
   customerChecked: boolean;
   candidates: Customer[];
-  stage: "collect" | "customer" | "propOffer" | "propInput" | "propMore" | "final" | "past" | "conflict";
+  stage: "collect" | "customer" | "propOffer" | "propInput" | "propMore" | "role" | "final" | "past" | "conflict";
+  /** 임장: 번호가 누구의 것인지 물었는데 건너뛴 경우 */
+  roleDeclined: boolean;
   propDeclined: boolean;
   pastOk: boolean;
   /** 이 일정을 만드는 동안 AI 서비스를 부른 횟수(실패한 호출 포함) */
@@ -59,7 +63,7 @@ export type AssistantAgenda = {
 export type AskedSlot = "date" | "time" | "customer" | "deal" | "amount" | "address" | "title";
 
 export const newAssistantAgenda = (kind: ScheduleKind = "visit"): AssistantAgenda => ({
-  draft: kind === "balance" ? { ...emptyAgenda(kind), jointBrokerage: undefined } : emptyAgenda(kind), prop: null, extra: [], moreDeclined: false, matched: null, customerChecked: false, candidates: [], stage: "collect", propDeclined: false, pastOk: false, aiCalls: 0, asked: null, retries: 0, askKey: "",
+  draft: kind === "balance" ? { ...emptyAgenda(kind), jointBrokerage: undefined } : emptyAgenda(kind), prop: null, extra: [], moreDeclined: false, matched: null, customerChecked: false, candidates: [], stage: "collect", propDeclined: false, roleDeclined: false, pastOk: false, aiCalls: 0, asked: null, retries: 0, askKey: "",
 });
 
 const KIND_WORDS: readonly [ScheduleKind, RegExp][] = [
@@ -84,7 +88,7 @@ const ADDRESS_RE = /([가-힣0-9]{1,15}(?:동|읍|면|로|길)\s*\d+(?:-\d+)?(?:
 const TIME_WORD = "(?:열\\s*한|열\\s*두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)";
 
 export type ReadAgenda = Partial<Pick<AgendaDraft, "date" | "time" | "guestName" | "title" | "jointBrokerage" | "jointBrokerageName">> & {
-  address?: string; dealType?: DealType; deposit?: number; monthlyRent?: number; roomType?: RoomType; notes?: string; phone?: string;
+  address?: string; dealType?: DealType; deposit?: number; monthlyRent?: number; roomType?: RoomType; notes?: string; phone?: string; phoneRole?: AgendaContactRole;
 };
 const COMMAND = /(?:만들어\s*줘|만들어\s*주세요|만들어줘|등록해\s*줘|등록해\s*주세요|등록해줘|잡아\s*줘|잡아\s*주세요|잡아줘|추가해\s*줘|추가해\s*주세요|추가해줘|입력해\s*줘|작성해\s*줘)[.!]?/g;
 const OTHER_LABEL = /^(?:업무명|제목)(?:은|는|을|를)?\s*[:：]?\s*/;
@@ -94,8 +98,16 @@ export function readAgendaText(input: string, kind: ScheduleKind, now = new Date
   const out: ReadAgenda = {};
   // 전화번호는 먼저 뽑아 연락처로 쓰고, 문장에서는 빼서 금액·날짜로 잘못 읽지 않게 한다
   const phone = extractPhone(input);
-  const text = phone ? withoutPhones(input) : input;
+  let text = phone ? withoutPhones(input) : input;
   if (phone) out.phone = phone;
+  // 임장: "임차인 번호 010…", "집주인 010…"에서 번호의 주인을 읽고, 그 말은 주소로 읽지 않게 뺀다
+  if (kind === "outing") {
+    const role = parseContactRole(text);
+    if (role) {
+      out.phoneRole = role;
+      text = text.replace(/(?:임차인|세입자|임대인|집주인|건물주|매도인|매도자)(?:\s*(?:분|의|전화번호|전화|번호|연락처))*/g, " ");
+    }
+  }
   const rules = parseAgendaText(text, now);
   if (rules.date) out.date = rules.date;
   if (rules.time && !agendaHasUnclearTime(text)) out.time = rules.time;
@@ -228,6 +240,7 @@ function mergeRead(s: AssistantAgenda, r: ReadAgenda, text: string, opts: MergeO
     if (r.jointBrokerage !== undefined) draft.jointBrokerage = r.jointBrokerage;
     if (r.jointBrokerageName) draft.jointBrokerageName = r.jointBrokerageName;
   }
+  if (r.phoneRole && kind === "outing") draft.contactRole = r.phoneRole;
   if (r.phone) {
     // 잔금: 공동중개이고 고객 쪽 연락 정보가 이미 있으면 새 전화번호는 공동중개 업체 연락처로 본다
     const customerKnown = Boolean(draft.customerId || draft.guestName.trim() || /\d{7,}/.test(draft.contactPhone ?? ""));
@@ -298,6 +311,7 @@ export function mergeAiRead(s: AssistantAgenda, ai: ReadAgenda | null, text: str
   if (rules.date) r.date = rules.date;
   if (rules.time) r.time = rules.time;
   if (rules.phone) r.phone = rules.phone;
+  if (rules.phoneRole) r.phoneRole = rules.phoneRole;
   if (rules.dealType) {
     r.dealType = rules.dealType;
     const same = ai.dealType === rules.dealType;
@@ -435,7 +449,7 @@ export function optionalMissing(s: AssistantAgenda): string[] {
   const k = s.draft.kind;
   const d = s.draft;
   if (k === "other") return d.notes.trim() ? [] : ["메모"];
-  if (k === "outing") return d.notes.trim() ? [] : ["메모"];
+  if (k === "outing") return [...(/\d{7,}/.test(d.contactPhone ?? "") ? [] : ["전화번호"]), ...(d.notes.trim() ? [] : ["메모"])];
   if (k === "moveIn") {
     const out: string[] = d.notes.trim() ? [] : ["메모"];
     if (s.matched) return out;
@@ -493,6 +507,7 @@ export function agendaSummary(s: AssistantAgenda, customerName?: string): string
   }
   if (s.matched) lines.push(`${k === "outing" ? "주소" : "매물"}: ${s.matched.address}${s.matched.roomNo ? " " + s.matched.roomNo : ""} (등록 매물)`);
   else if (s.prop?.address.trim()) lines.push(`${k === "outing" ? "주소" : "매물"}: ${s.prop.address.trim()}`);
+  if (k === "outing" && /\d{7,}/.test(d.contactPhone ?? "")) lines.push(`연락처: ${[d.contactRole, formatPhone(d.contactPhone ?? "")].filter(Boolean).join(" ")}`);
   if (agendaHasDeal(k) && d.dealType) lines.push(`거래: ${[d.dealType, money(d.dealType, d.deposit, d.monthlyRent)].filter(Boolean).join(" · ")}`);
   if (agendaHasJointBrokerage(k) && d.jointBrokerage) lines.push(`공동중개: ${[cleanJointBrokerageName(d.jointBrokerageName) || "예", /\d{7,}/.test(d.jointBrokeragePhone ?? "") ? formatPhone(d.jointBrokeragePhone ?? "") : ""].filter(Boolean).join(" · ")}`);
   if (d.notes.trim()) lines.push(`메모: ${d.notes.trim().replace(/\n/g, " / ")}`);

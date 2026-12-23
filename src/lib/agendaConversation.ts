@@ -1,16 +1,17 @@
-import {agendaOtherTextParts,agendaHasUnclearTime,agendaHasAddress,agendaHasCustomer,agendaHasJointBrokerage,applyAgendaAnswer,cleanJointBrokerageName,looksLikeAgendaAddress,parseAgendaText,parseJointBrokerage,sanitizeAgendaPatch,validDate,validTime,type AgendaDraft,type AgendaMissingField} from "./scheduleAgenda";
+import {agendaOtherTextParts,agendaHasUnclearTime,agendaHasAddress,agendaHasCustomer,agendaHasJointBrokerage,applyAgendaAnswer,cleanJointBrokerageName,looksLikeAgendaAddress,parseAgendaText,parseContactRole,parseJointBrokerage,sanitizeAgendaPatch,validDate,validTime,type AgendaDraft,type AgendaMissingField} from "./scheduleAgenda";
 import {SCHEDULE_AI_INPUT_MAX} from "./scheduleAiPolicy";
+import {extractPhone,withoutPhones} from "./aiAssistantAi";
 import {parseSpokenDeal} from "./agendaDealSpeech";
 import {MAX_SCHEDULE_PROPERTIES} from "./constants";
 import {visitNotes} from "./visitPlace";
 import {createId} from "./id";
 import type {DealType,RoomType} from "./types";
 
-export type ConversationField=AgendaMissingField|"dealType"|"amount"|"joint"|"jointName"|"notes"|"extra"|"propAsk"|"propDeal"|"propType"|"propAmount"|"propAddress"|"propMemo"|"propMore";
+export type ConversationField=AgendaMissingField|"dealType"|"amount"|"joint"|"jointName"|"notes"|"extra"|"propAsk"|"propDeal"|"propType"|"propAmount"|"propAddress"|"propMemo"|"propMore"|"phone"|"phoneRole";
 export type AgendaPendingAnswer={field:ConversationField;text:string};
 /** 방문 일정에서 대화로 받는 매물 한 건(직접 입력 폼의 거래 → 유형 → 금액 → 주소 → 메모 순서와 같다) */
 export type VisitConvProp={id:string;dealType?:DealType;dealAuto?:boolean;dealAnswered?:boolean;deposit?:number;monthlyRent?:number;roomType?:RoomType;typeAnswered?:boolean;amountAnswered?:boolean;address:string;notes:string;memoAnswered?:boolean};
-export type AgendaConversation={pending:AgendaPendingAnswer[];jointAnswered:boolean;jointNameAnswered:boolean;notesAnswered:boolean;dealAnswered:boolean;visitStep:"ask"|"active"|"done";visitCur:VisitConvProp|null;visitProps:VisitConvProp[]};
+export type AgendaConversation={pending:AgendaPendingAnswer[];jointAnswered:boolean;jointNameAnswered:boolean;notesAnswered:boolean;dealAnswered:boolean;visitStep:"ask"|"active"|"done";visitCur:VisitConvProp|null;visitProps:VisitConvProp[];/** 임장: 전화번호·번호 주인을 이미 물었는지 */phoneAnswered?:boolean;roleAnswered?:boolean};
 export function emptyAgendaConversation():AgendaConversation{return {pending:[],jointAnswered:false,jointNameAnswered:false,notesAnswered:false,dealAnswered:false,visitStep:"ask",visitCur:null,visitProps:[]};}
 const skip=/^(?:없음|없어|없어요|없습니다|건너뛰기|건너뛰어|건너뛰어요|미정|모름|생략|아니요?|아니오|아니에요|아냐)[.!\s]*$/;
 /** 음성 인식의 쉼표 및 자연스러운 저장 확인을 외부 AI 호출 없이 처리한다. */
@@ -57,6 +58,10 @@ export function nextConversationField(d:AgendaDraft,s:AgendaConversation):Conver
  if(agendaHasJointBrokerage(d.kind)&&!s.jointAnswered)return "joint";
  if(agendaHasJointBrokerage(d.kind)&&d.jointBrokerage&&!s.jointNameAnswered&&!cleanJointBrokerageName(d.jointBrokerageName))return "jointName";
  if(d.kind==="visit"){const f=visitPropField(s);if(f)return f;}
+ if(d.kind==="outing"){
+  if(!d.contactPhone&&!s.phoneAnswered)return "phone";
+  if((d.contactPhone??"").replace(/\D/g,"").length>=7&&!d.contactRole&&!s.roleAnswered)return "phoneRole";
+ }
  if(!s.notesAnswered&&!(d.kind==="visit"&&s.visitProps.length))return "notes";
  return null;
 }
@@ -78,6 +83,8 @@ export function conversationQuestion(d:AgendaDraft,s:AgendaConversation):string{
   case "propAddress":return "매물 주소를 말씀해 주세요. 건너뛰면 이 매물은 넣지 않아요.";
   case "propMemo":return "매물 메모가 있으면 말씀해 주세요. 없으면 건너뛰어도 됩니다.";
   case "propMore":return "추가할 매물이 더 있나요? 있으면 '있어요', 없으면 '없어요'라고 말씀해 주세요.";
+  case "phone":return "전화번호가 있으면 말씀해 주세요. 없으면 건너뛰어도 됩니다.";
+  case "phoneRole":return "이 번호는 누구의 번호인가요? 임차인, 임대인, 매도인 중에서 말씀해 주세요. 모르시면 건너뛰어도 되고, 임차인 번호로 등록할게요.";
   case "joint":return "공동중개인가요? 예 또는 아니오로 말씀해 주세요.";
   case "jointName":return "부동산 상호를 말씀해 주세요. 없으면 건너뛰어도 됩니다.";
   case "notes":return d.kind==="other"?"업무내용을 말씀해 주세요. 없으면 건너뛰어도 됩니다.":"일정 내용을 말씀해 주세요. 없으면 건너뛰어도 됩니다.";
@@ -86,6 +93,8 @@ export function conversationQuestion(d:AgendaDraft,s:AgendaConversation):string{
 }
 export function agendaQuestionExample(question:string):string {
  if(question.includes("등록하시겠습니까"))return "";
+ if(question.includes("누구의 번호"))return "임차인, 임대인, 매도인";
+ if(question.includes("전화번호"))return "010 1234 5678, 건너뛰기";
  if(question.includes("방문할 매물")||question.includes("추가할 매물"))return "있어요, 없어요";
  if(question.includes("매물 유형"))return "원룸, 아파트, 건너뛰기";
  if(question.includes("매물 주소"))return "성내동 123";
@@ -212,6 +221,28 @@ function collectAgendaAnswerBase(d:AgendaDraft,s:AgendaConversation,raw:string):
  const text=raw.trim();
  const field=nextConversationField(d,s);
  if(!text)return {draft:d,session:s};
+ if(d.kind==="outing"){
+  const phone=extractPhone(text);
+  // 말 속 번호는 어느 질문에서든 받아 두고, 남은 말만 다음 칸으로 읽는다
+  if(phone&&!d.contactPhone){
+   const role=parseContactRole(text);
+   const rest=withoutPhones(text).replace(/(?:임차인|세입자|임대인|집주인|건물주|임대\s*인|매도인|매도자)(?:의|분)?\s*(?:전화\s*번호|번호|연락처)?(?:입니다|예요|이에요)?/g," ").replace(/(?:전화\s*번호|연락처)(?:는|가)?(?:\s|$)/g," ").replace(/\s+/g," ").trim();
+   const d2={...d,contactPhone:phone,contactRole:role??d.contactRole};
+   const s2={...s,phoneAnswered:true,roleAnswered:s.roleAnswered||Boolean(role)};
+   if(!rest||filler.test(rest))return {draft:d2,session:s2};
+   return collectAgendaAnswerBase(d2,s2,rest);
+  }
+  if(field==="phone"){
+   if(skip.test(text)||/모르|건너|패스|없/.test(text))return {draft:d,session:{...s,phoneAnswered:true}};
+   return {draft:d,session:s};
+  }
+  if(field==="phoneRole"){
+   const role=parseContactRole(text);
+   if(role)return {draft:{...d,contactRole:role},session:{...s,roleAnswered:true}};
+   if(skip.test(text)||/모르|건너|패스|괜찮|상관/.test(text))return {draft:{...d,contactRole:"임차인"},session:{...s,roleAnswered:true}};
+   return {draft:d,session:s};
+  }
+ }
  if(d.kind==="other")return collectOtherAgenda(d,s,text);
  if(d.kind==="visit"&&field&&field.startsWith("prop"))return collectVisitProp(d,s,text,field);
  if(agendaAsksDeal(d)){
@@ -309,7 +340,7 @@ export function fixedDateConversationQuestion(d:AgendaDraft,s:AgendaConversation
  if(d.kind==="other"&&!d.title.trim())return "업무명을 말씀해 주세요.";
  return conversationQuestion({...d,date:fixedDate},s);
 }
-const LABEL:Record<ConversationField,string>={propAsk:"방문 매물",propDeal:"매물 거래 종류",propType:"매물 유형",propAmount:"매물 금액",propAddress:"매물 주소",propMemo:"매물 메모",propMore:"매물 추가",dealType:"거래 종류",amount:"금액",title:"업무명",date:"날짜",time:"시간",customer:"고객명",subject:"고객명 또는 주소",address:"주소",joint:"공동중개",jointName:"부동산 상호",notes:"내용",extra:"추가 내용"};
+const LABEL:Record<ConversationField,string>={propAsk:"방문 매물",phone:"전화번호",phoneRole:"번호 주인",propDeal:"매물 거래 종류",propType:"매물 유형",propAmount:"매물 금액",propAddress:"매물 주소",propMemo:"매물 메모",propMore:"매물 추가",dealType:"거래 종류",amount:"금액",title:"업무명",date:"날짜",time:"시간",customer:"고객명",subject:"고객명 또는 주소",address:"주소",joint:"공동중개",jointName:"부동산 상호",notes:"내용",extra:"추가 내용"};
 /** 미확정 원문만 모아서 보낸다. 제한 초과 시 자르지 않고 직접입력한다. */
 export function agendaBatchText(s:AgendaConversation):string|null{
  const text=s.pending.map(p=>LABEL[p.field]+": "+p.text).join("\n");

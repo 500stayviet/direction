@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { agendaMoveInIssue, emptyAgenda } from "./scheduleAgenda";
+import { agendaContactRoleToSave, agendaOutingIssue, agendaMoveInIssue, emptyAgenda, parseContactRole } from "./scheduleAgenda";
 import test from "node:test";
 import {
   agendaLeftover,
@@ -388,4 +388,41 @@ test("연도 없이 말한 월·일이 이미 지났으면 내년으로 읽는�
   assert.equal(readAgendaText("12월 28일 계약서", "contract", NOW).date, "2026-12-28");
   assert.equal(readAgendaText("12월 23일 계약서", "contract", NOW).date, "2026-12-23");
   assert.equal(readAgendaText("2026년 1월 5일 계약서", "contract", NOW).date, "2026-01-05");
+});
+
+test("임장: 필수는 날짜·시간·주소, 준필수는 전화번호·메모, 번호의 주인(임차인·임대인·매도인)을 읽는다", () => {
+  let s = mergeVisitText(newAssistantAgenda("outing"), "임장 일정 만들어줘", NOW);
+  assert.deepEqual(requiredMissing(s), ["날짜", "시간", "주소"]);
+  s = mergeVisitText(s, "금요일 오후 2시 성내동 101-3", NOW);
+  assert.deepEqual(requiredMissing(s), []);
+  assert.deepEqual(optionalMissing(s), ["전화번호", "메모"]);
+  s = mergeVisitText(s, "010-1234-5678", NOW);
+  assert.equal(s.draft.contactPhone, "01012345678");
+  assert.equal(s.draft.contactRole, undefined);
+  s = mergeVisitText(s, "임차인", NOW);
+  assert.equal(s.draft.contactRole, "임차인");
+  assert.deepEqual(optionalMissing(s), ["메모"]);
+  assert.match(agendaSummary(s), /연락처: 임차인 010-1234-5678/);
+  const once = mergeVisitText(newAssistantAgenda("outing"), "금요일 오후 2시 성내동 101-3 집주인 번호 010-9999-8888", NOW);
+  assert.equal(once.draft.contactRole, "임대인");
+  assert.equal(once.prop?.address, "성내동 101-3");
+  assert.equal(once.draft.contactPhone, "01099998888");
+  assert.equal(mergeVisitText(newAssistantAgenda("outing"), "매도인 010-1111-2222", NOW).draft.contactRole, "매도인");
+});
+
+test("임장 일정 화면: 연락처 구분은 번호가 있을 때만 저장한다", () => {
+  assert.equal(agendaContactRoleToSave({ kind: "outing", contactPhone: "010-1234-5678", contactRole: "임차인" }), "임차인");
+  assert.equal(agendaContactRoleToSave({ kind: "outing", contactPhone: "", contactRole: "임차인" }), undefined);
+  assert.equal(agendaContactRoleToSave({ kind: "contract", contactPhone: "010-1234-5678", contactRole: "임차인" }), undefined);
+  assert.equal(parseContactRole("세입자 번호"), "임차인");
+  assert.equal(parseContactRole("건물주"), "임대인");
+  assert.equal(parseContactRole("그냥"), undefined);
+});
+
+test("임장 일정 화면: 번호를 적었으면 누구의 번호인지 골라야 저장된다", () => {
+  const d = { ...emptyAgenda("outing", "2026-12-25"), time: "14:00", location: "성내동 101-3" };
+  assert.equal(agendaOutingIssue(d), null);
+  assert.match(agendaOutingIssue({ ...d, contactPhone: "010-1234-5678" }) ?? "", /누구의 번호/);
+  assert.equal(agendaOutingIssue({ ...d, contactPhone: "010-1234-5678", contactRole: "임차인" }), null);
+  assert.equal(agendaOutingIssue({ ...emptyAgenda("contract"), contactPhone: "010-1234-5678" }), null);
 });

@@ -195,3 +195,34 @@ test("방문 대화 입력: 매물이 있냐는 질문에 주소로 바로 답�
  assert.equal(r.session.visitCur?.address,"성내동 101-3");assert.equal(r.session.visitCur?.dealType,"월세");
  assert.equal(nextConversationField(r.draft,r.session),"propType");
 });
+
+test("임장 대화 입력: 필수 뒤에 전화번호, 번호가 있으면 주인을 묻고 메모로 끝난다",()=>{
+ let d:AgendaDraft={...emptyAgenda("outing","2027-01-05"),time:"15:00",location:"성내동 101-3"};
+ let s=emptyAgendaConversation();
+ assert.equal(nextConversationField(d,s),"phone");
+ ({draft:d,session:s}=collectAgendaAnswer(d,s,"010 1234 5678"));
+ assert.equal(d.contactPhone,"01012345678");
+ assert.equal(nextConversationField(d,s),"phoneRole");
+ assert.match(conversationQuestion(d,s),/누구의 번호/);
+ ({draft:d,session:s}=collectAgendaAnswer(d,s,"집주인 번호예요"));
+ assert.equal(d.contactRole,"임대인");
+ assert.equal(nextConversationField(d,s),"notes");
+});
+
+test("임장 대화 입력: 번호 주인을 모르면 임차인으로, 번호가 없으면 건너뛴다",()=>{
+ let d:AgendaDraft={...emptyAgenda("outing","2027-01-05"),time:"15:00",location:"성내동 101-3",contactPhone:"01012345678"};
+ let s=emptyAgendaConversation();
+ ({draft:d,session:s}=collectAgendaAnswer(d,s,"모르겠어요"));
+ assert.equal(d.contactRole,"임차인");
+ const e:AgendaDraft={...emptyAgenda("outing","2027-01-05"),time:"15:00",location:"성내동 101-3"};
+ const r=collectAgendaAnswer(e,emptyAgendaConversation(),"건너뛰기");
+ assert.ok(!r.draft.contactPhone);
+ assert.equal(nextConversationField(r.draft,r.session),"notes");
+});
+
+test("임장 대화 입력: 첫 문장 속 번호와 주인을 함께 받고 나머지를 읽는다",()=>{
+ const r=collectAgendaAnswer(emptyAgenda("outing"),emptyAgendaConversation(),"2027-01-05 오후 3시 성내동 101-3 임차인 010-9999-8888");
+ assert.equal(r.draft.contactPhone,"01099998888");
+ assert.equal(r.draft.contactRole,"임차인");
+ assert.equal(nextConversationField(r.draft,r.session),"notes");
+});

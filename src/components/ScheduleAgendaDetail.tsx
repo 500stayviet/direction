@@ -179,7 +179,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {customerKind?memoCard:null}
   {kind==="other"?<Card label="제목"><h2 className={`${TEXT} text-[16px] font-bold leading-6`}>{agendaSubject(item,customer)}</h2></Card>:null}
   {kind==="other"?memoCard:null}
-  {!customerKind&&kind!=="other"&&contactPhone?<Card label="연락처"><div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[15px] font-bold">{formatPhone(contactPhone)}</p><AgendaPhoneButton phone={contactPhone} label="연락처"/></div></Card>:null}
+  {!customerKind&&kind!=="other"&&contactPhone?<Card label={kind==="outing"&&item.contactRole?`${item.contactRole} 연락처`:"연락처"}><div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[15px] font-bold">{formatPhone(contactPhone)}</p><AgendaPhoneButton phone={contactPhone} label="연락처"/></div></Card>:null}
   {!isVisit&&item.jointBrokerage?<Card label="공동중개"><div className="flex items-center gap-2"><div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5"><p className={`${TEXT} text-[15px] font-bold`}>{jointName||"상호 미입력"}</p>{jointPhone?<p className="text-[14px] font-semibold tabular-nums text-slate-600">{formatPhone(jointPhone)}</p>:null}</div><AgendaPhoneButton phone={jointPhone} label={jointName||"공동중개"}/></div></Card>:null}
   {!isVisit&&((location&&!locationCovered)||(!props.length&&deal.dealType))?(()=>{
    const place=location?propertyAddressView({address:location}):null;

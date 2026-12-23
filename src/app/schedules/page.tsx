@@ -16,6 +16,7 @@ import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
 import { PrefetchHref } from "@/components/PrefetchHref";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { OutingRegisterPrompt } from "@/components/OutingRegisterPrompt";
 import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { isScheduleEnded } from "@/lib/date";
 import { deleteSchedule, setScheduleWorkspaceShared, upsertSchedule } from "@/lib/storage";
@@ -531,6 +532,7 @@ export default function SchedulesPage() {
           </Button>
         </div>
       </Modal>
+      <OutingRegisterPrompt />
     </main>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import {saveOutingRegisterOffer,isOwnPropertyAddress} from "@/lib/outingRegisterOffer";
 import { useEffect,useRef,useState,useSyncExternalStore } from "react";
 import { useAgendaReturn } from "@/hooks/useAgendaReturn";
 import { useRouter } from "next/navigation";
@@ -32,7 +33,7 @@ import { listedToScheduleProperty,applyListedToProperty } from "@/components/Pro
 import { applyVisitTimeToArriveTimes,arriveTimeLabel } from "@/lib/arriveTime";
 import { buildRouteSummary, savedVisitRoute } from "@/lib/distance";
 import { SCHEDULE_AI_INPUT_MAX,redactScheduleAiText,scheduleAiInput } from "@/lib/scheduleAiPolicy";
-import { scheduleDate,agendaDealLine,agendaCustomerLines,agendaCustomerCondition,agendaHasDeal,agendaConflicts,agendaIssue,agendaMoveInIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
+import { scheduleDate,agendaDealLine,agendaCustomerLines,agendaCustomerCondition,agendaHasDeal,agendaConflicts,agendaIssue,agendaMoveInIssue,agendaOutingIssue,agendaContactRoleToSave,AGENDA_CONTACT_ROLES,type AgendaContactRole,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { AgendaCardTitle,AgendaPhoneButton,CustomerPhoneModal,stripDealLabel } from "./AgendaCardParts";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
@@ -73,7 +74,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
  const customers=useHiddenFiltered(rawCustomers,"customers",peekCurrentUser()?.id);
  const properties=useHiddenFiltered(rawProperties,"properties",peekCurrentUser()?.id);
- const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.scheduleKind==="visit"?"":existing.location??(privateNetworkSchedule(existing)?existing.properties[0]?.address??"":""),notes:existing.scheduleKind==="visit"?visitNotes(existing):existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),...((existing.scheduleKind??"visit")==="moveIn"?{customerDealType:existing.customerDealType,customerDeposit:existing.customerDeposit,customerMonthlyRent:existing.customerMonthlyRent}:{}),...(agendaHasDeal(existing.scheduleKind??"visit")?(()=>{const linked=existing.properties.find(p=>p.dealType),own=existing.contractDealType!==undefined;return {dealType:own?existing.contractDealType:linked?.dealType,deposit:own?existing.contractDeposit:linked?.deposit,monthlyRent:own?existing.contractMonthlyRent:linked?.monthlyRent};})():(existing.scheduleKind??"visit")==="visit"&&!existing.customerId&&existing.contractDealType!==undefined?{dealType:existing.contractDealType,deposit:existing.contractDeposit,monthlyRent:existing.contractMonthlyRent}:{}),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
+ const [draft,setDraft]=useState<AgendaDraft>(()=>existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.scheduleKind==="visit"?"":existing.location??(privateNetworkSchedule(existing)?existing.properties[0]?.address??"":""),notes:existing.scheduleKind==="visit"?visitNotes(existing):existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),contactRole:existing.contactRole,...((existing.scheduleKind??"visit")==="moveIn"?{customerDealType:existing.customerDealType,customerDeposit:existing.customerDeposit,customerMonthlyRent:existing.customerMonthlyRent}:{}),...(agendaHasDeal(existing.scheduleKind??"visit")?(()=>{const linked=existing.properties.find(p=>p.dealType),own=existing.contractDealType!==undefined;return {dealType:own?existing.contractDealType:linked?.dealType,deposit:own?existing.contractDeposit:linked?.deposit,monthlyRent:own?existing.contractMonthlyRent:linked?.monthlyRent};})():(existing.scheduleKind??"visit")==="visit"&&!existing.customerId&&existing.contractDealType!==undefined?{dealType:existing.contractDealType,deposit:existing.contractDeposit,monthlyRent:existing.contractMonthlyRent}:{}),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
  const [messages,setMessages]=useState<Message[]>([{role:"assistant",text:initialMessage}]);
  const [stage,setStage]=useState<AgendaChatStage>("kind");
  const [textMode,setTextMode]=useState(false);const textModeRef=useRef(false);
@@ -228,7 +229,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const stopAndDirect=(revealNotes=false)=>{voiceSession.leave();abortAi();history.current.clear();hiddenReset.current=false;const pending=conversation.current;conversation.current=emptyAgendaConversation();if(pending.pending.length)setDraft(d=>agendaPendingNotes(d,pending));setAdvanced(revealNotes||pending.pending.length>0);setDirectVisited(true);setMode("direct");setConflicts(null);};
  const summarize=(d:AgendaDraft)=>{
   const past=d.date<scheduleDate()||(d.date===scheduleDate()&&d.time<new Date(Date.now()+9*3600000).toISOString().slice(11,16));
-  return ["사용자님께서 입력한 "+SCHEDULE_LABEL[d.kind]+"입니다.",d.date+" "+d.time,d.title&&"제목: "+d.title,agendaHasCustomer(d.kind)&&"고객: "+agendaCustomerTitle(customers.find(c=>c.id===d.customerId)?.name||d.guestName,d.customerId?customers.find(c=>c.id===d.customerId)?.phone:d.contactPhone),d.location&&"장소: "+d.location,d.dealType&&d.kind==="visit"&&"거래: "+agendaDealLine({dealType:d.dealType,terms:agendaCustomerLines({dealType:d.dealType,deposit:d.deposit,monthlyRent:d.monthlyRent,visitPriceKnown:d.deposit!==undefined}).terms}),d.notes&&"메모: "+d.notes,agendaHasJointBrokerage(d.kind)?d.jointBrokerage?agendaJointBrokerageLabel(d):"공동중개 아님":"",past?"이미 지난 일정입니다. 날짜와 시간을 다시 확인해 주세요.":"","등록하시겠습니까?"].filter(Boolean).join("\n");
+  return ["사용자님께서 입력한 "+SCHEDULE_LABEL[d.kind]+"입니다.",d.date+" "+d.time,d.title&&"제목: "+d.title,agendaHasCustomer(d.kind)&&"고객: "+agendaCustomerTitle(customers.find(c=>c.id===d.customerId)?.name||d.guestName,d.customerId?customers.find(c=>c.id===d.customerId)?.phone:d.contactPhone),d.location&&"장소: "+d.location,d.kind==="outing"&&d.contactPhone&&(d.contactRole??"")+" 연락처: "+d.contactPhone,d.dealType&&d.kind==="visit"&&"거래: "+agendaDealLine({dealType:d.dealType,terms:agendaCustomerLines({dealType:d.dealType,deposit:d.deposit,monthlyRent:d.monthlyRent,visitPriceKnown:d.deposit!==undefined}).terms}),d.notes&&"메모: "+d.notes,agendaHasJointBrokerage(d.kind)?d.jointBrokerage?agendaJointBrokerageLabel(d):"공동중개 아님":"",past?"이미 지난 일정입니다. 날짜와 시간을 다시 확인해 주세요.":"","등록하시겠습니까?"].filter(Boolean).join("\n");
  };
  const performSave=async(d:AgendaDraft,confirmed=false,chat=false)=>{
    if(busyRef.current)return;
@@ -237,7 +238,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      setError(RESELECT_NETWORK);return;
    }
    if(chat&&fixedDate&&d.date!==fixedDate)d={...d,date:fixedDate};
-   const issue=agendaIssue(d,!existing||restore)||(!chat&&(!existing||restore)?agendaMoveInIssue(d):null);if(issue){if(chat)say(issue);else setError(issue);return;}
+   const issue=agendaIssue(d,!existing||restore)||(!chat&&(!existing||restore)?agendaMoveInIssue(d)||agendaOutingIssue(d):null);if(issue){if(chat)say(issue);else setError(issue);return;}
    if(existing&&isForeignTeamItem(existing.createdBy,peekCurrentUser()?.id)&&!confirmForeignTeamEdit("일정"))return;
    const saveGeneration=generation.current;busyRef.current=true;setBusy(true);setError("");
    try{
@@ -294,7 +295,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      const memoFields=d.kind==="visit"?visitMemoFields(existing,d.notes):{location:d.location.trim()||undefined,notes:d.notes||undefined};
      const s:Schedule=memoOnly&&existing
        ?{...existing,...memoFields,updatedAt:now}
-       :{...existing,networkBrokerageSource:external||contactOnly||undefined,id:existing?.id??appointmentId??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contractDealType:ownDeal(d)?d.dealType:undefined,contractDeposit:ownDeal(d)&&d.dealType?d.deposit:undefined,contractMonthlyRent:ownDeal(d)&&d.dealType==="월세"?d.monthlyRent:undefined,customerDealType:d.kind==="moveIn"&&!d.customerId?d.customerDealType:undefined,customerDeposit:d.kind==="moveIn"&&!d.customerId&&d.customerDealType?d.customerDeposit:undefined,customerMonthlyRent:d.kind==="moveIn"&&!d.customerId&&d.customerDealType==="월세"?d.customerMonthlyRent:undefined,contactPhone:agendaContactToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,...memoFields,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
+       :{...existing,networkBrokerageSource:external||contactOnly||undefined,id:existing?.id??appointmentId??pending?.id??createId("sch"),scheduleKind:d.kind,title:d.kind==="other"?d.title:existing?.title,jointBrokerage:agendaHasJointBrokerage(d.kind)?Boolean(d.jointBrokerage):existing?.jointBrokerage,jointBrokerageName:agendaHasJointBrokerage(d.kind)&&d.jointBrokerage?cleanJointBrokerageName(d.jointBrokerageName)||undefined:undefined,jointBrokeragePhone:agendaJointPhoneToSave(d),contractDealType:ownDeal(d)?d.dealType:undefined,contractDeposit:ownDeal(d)&&d.dealType?d.deposit:undefined,contractMonthlyRent:ownDeal(d)&&d.dealType==="월세"?d.monthlyRent:undefined,customerDealType:d.kind==="moveIn"&&!d.customerId?d.customerDealType:undefined,customerDeposit:d.kind==="moveIn"&&!d.customerId&&d.customerDealType?d.customerDeposit:undefined,customerMonthlyRent:d.kind==="moveIn"&&!d.customerId&&d.customerDealType==="월세"?d.customerMonthlyRent:undefined,contactPhone:agendaContactToSave(d),contactRole:agendaContactRoleToSave(d),visitDate:d.date,visitTime:d.time,customerId:d.customerId||undefined,guestName:d.customerId?undefined:d.guestName.trim()||undefined,...memoFields,properties:picked,routeSummary,workspaceShared:existing?.workspaceShared??false,visitCompleted:restore?false:existing?.visitCompleted??false,createdAt:existing?.createdAt??now,updatedAt:now};
      if(generation.current!==saveGeneration||waitForCancelDecision(d,confirmed,chat))return;
      writingGeneration.current=saveGeneration;
      if(ids.length&&userId&&!existing)pendingVisit.current={id:s.id,userId,ids};
@@ -309,7 +310,11 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      finish(()=>{
        if(ids.length&&userId)setBatch({schedule:item,ids,userId});
        else if(onSaved)onSaved(item);
-       else returnToSavedDate(item);
+       else{
+         if(d.kind==="outing"&&!existing&&!restore&&d.propertyIds.length===0&&!isOwnPropertyAddress(d.location,properties))
+           saveOutingRegisterOffer({address:d.location.trim(),phone:agendaContactToSave(d)??"",role:agendaContactRoleToSave(d)});
+         returnToSavedDate(item);
+       }
      });
    }catch(e){if(generation.current!==saveGeneration)return;const text=e instanceof Error?e.message:"일정 저장 실패";setError(text);if(chat)say(text);}
    finally{if(writingGeneration.current===saveGeneration)writingGeneration.current=null;if(generation.current===saveGeneration){busyRef.current=false;setBusy(false);}}
@@ -441,7 +446,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   const replaceBroker=joint.jointBrokerage||(picked&&visitBadge(picked)==="공동중개");
   patch({location:propertyAddress(p),propertyIds:[p.id],
    ...(replaceBroker?joint:{}),
-   ...(draft.kind==="outing"&&!draft.contactPhone?{contactPhone:cleanAgendaPhone(visitContact(p))}:{}),
+   ...(draft.kind==="outing"&&!draft.contactPhone?{contactPhone:cleanAgendaPhone(visitContact(p)),contactRole:(AGENDA_CONTACT_ROLES as readonly string[]).includes(visitContacts(p)[0]?.label??"")?visitContacts(p)[0]!.label as AgendaContactRole:undefined}:{}),
    ...(agendaHasDeal(draft.kind)&&p.dealType?{dealType:p.dealType,deposit:p.visitPriceKnown===false?undefined:p.deposit,monthlyRent:p.monthlyRent}:{}),
   });
   setDirectPicker(false);
@@ -501,7 +506,6 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        {picked&&visitBadge(picked)==="공동중개"?<p className="text-[11px] text-slate-500">공동중개 매물을 불러오면 자동 입력(수정 가능)</p>:null}
       </>:null}
      </section>:null}
-     {draft.kind==="outing"?<section className={card}><p className={cardTitle}>전화번호 · 선택 · 매물에서 자동</p>{contactField}</section>:null}
      {agendaHasDeal(draft.kind)&&draft.kind!=="moveIn"?<section className={card} data-agenda-deal-type>
       <p className={cardTitle}>거래 종류 <span className="text-[12px] font-normal text-slate-400">(선택)</span></p>
       {dealButtons(false)}
@@ -524,6 +528,10 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        {dealButtons(false)}
        {draft.dealType?<div className="mt-2">{dealAmountRows(false)}</div>:null}
       </div>:null}
+     </section>:null}
+     {draft.kind==="outing"?<section className={card} data-agenda-outing-contact><p className={cardTitle}>전화번호 <span className="text-[12px] font-normal text-slate-400">(선택)</span></p>
+      <div role="group" aria-label="누구의 번호인가요?" className="mt-1 grid grid-cols-3 gap-1.5">{AGENDA_CONTACT_ROLES.map(v=><button key={v} type="button" aria-pressed={draft.contactRole===v} className={`min-h-11 rounded-lg border text-[14px] font-semibold ${draft.contactRole===v?"border-[#3182F6] bg-sky-50 text-[#1D62C9]":"border-slate-200 bg-white text-slate-600"}`} onClick={()=>patch({contactRole:draft.contactRole===v?undefined:v})}>{v}</button>)}</div>
+      {draft.contactRole||draft.contactPhone?<div className="mt-2">{contactField}</div>:null}
      </section>:null}
      {draft.kind==="visit"?<section className={card}>
       {!orderedVisits.length?<div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>방문 매물</p><p className="text-[12px] text-slate-400">최대 {MAX_SCHEDULE_PROPERTIES}곳</p></div>:null}

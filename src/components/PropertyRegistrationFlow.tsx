@@ -69,6 +69,8 @@ interface PropertyRegistrationFlowProps {
   /** 구조화 주소(건물명·동·지상/지하·호) 입력 사용 — 신규 매물 페이지에서 활성화 */
   structuredAddress?: boolean;
   visitReview?: { noDeposit: boolean };
+  /** 일정에서 넘어온 값을 채운 뒤 첫 질문부터 바로 시작한다. */
+  autoStart?: boolean;
 }
 
 type PropertyFlowStep = RegistrationStepSpec & { typeQuestion?: PropertyTypeQuestion };
@@ -116,6 +118,7 @@ export function PropertyRegistrationFlow({
   registerLabel = "매물등록하기",
   structuredAddress = false,
   visitReview,
+  autoStart = false,
 }: PropertyRegistrationFlowProps) {
   const hasTeam = useHasTeam();
   /** 오류를 표시 중인 단계. "*"는 전체(인테이크 반영 직후), null은 표시 없음 */
@@ -143,6 +146,12 @@ export function PropertyRegistrationFlow({
   const openedAddressDetail = useRef<string | null>(null);
   propertyRef.current = property;
   contactStateRef.current = contactState;
+
+  // 미리 채운 번호도 연락처 질문에서 각각 편집할 수 있게 연락처 상태를 맞춘다.
+  useEffect(() => {
+    if (!autoStart) return;
+    setContactState(initialContactState(propertyRef.current.tenantPhone, propertyRef.current.landlordPhone));
+  }, [autoStart]);
 
   const contactTarget = contactState.first && (
     contactState.secondOpen ? contactOtherRole(contactState.first) : contactState.first
@@ -433,6 +442,7 @@ export function PropertyRegistrationFlow({
         fixedFlowActions
         advanceRequest={advance}
         reviewRequest={reviewRequest}
+        autoStart={autoStart}
         rows={rows}
         hasContent={
           hasContent ||
