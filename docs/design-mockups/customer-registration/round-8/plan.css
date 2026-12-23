@@ -1,0 +1,29 @@
+/* 방 수 선택지가 펼쳐진 동안만 평면 그림을 표시한다. */
+@layer theme {
+ html[data-count^=C] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] {
+  & .grid {gap:7px!important}
+  & button[data-count] {
+   flex-direction:column!important;min-height:100px!important;padding:7px 4px!important;gap:5px!important;
+   &:not([aria-pressed=true]):not([data-invalid=true]) {background:white!important;border-color:#d3e0ef!important;color:#142d49!important}
+   & .count-icon {width:min(90%,86px)!important;height:auto!important;max-height:59px!important;flex:none!important}
+  }
+  @media(max-height:690px) {
+   & button[data-count] {min-height:81px!important;gap:3px!important;padding:4px 2px!important}
+   & button[data-count] .count-icon {max-height:48px!important}
+  }
+ }
+ html[data-count=C1] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] button[data-count] {
+    &:not([aria-pressed=true]):not([data-invalid=true]) {background:#f2f6fd!important;border-color:transparent!important}
+ }
+ html[data-count=C3] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] {
+  & .grid {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  & .grid button[data-count] {
+   flex-direction:row!important;gap:10px!important;min-height:73px!important;padding:6px 3px!important;
+   & svg.count-icon {width:min(62%,87px)!important;max-height:58px!important}
+  }
+  @media(max-height:690px) {
+   & .grid button[data-count] {min-height:57px!important;gap:7px!important;padding:3px 2px!important}
+   & .grid button[data-count] svg.count-icon {max-height:49px!important}
+  }
+ }
+}

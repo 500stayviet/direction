@@ -1,0 +1,57 @@
+/* 상세 A. 고객명과 주소, 전화번호에 한 가지 밝은 배경색 사용 */
+html[data-tint="A24"] { --contact-fill:#EEF6FF; }
+html[data-tint="A25"] { --contact-fill:#D8EBFF; }
+html[data-tint="A26"] { --contact-fill:#BDDDFB; }
+html[data-tint="A27"] { --contact-fill:#9AC5F4; }
+html[data-tint="A28"] { --contact-fill:#D1F2FA; }
+html[data-tint="A29"] { --contact-fill:#CCF1E6; }
+html[data-tint="A30"] { --contact-fill:#E2E3FF; }
+html[data-tint="A31"] { --contact-fill:#FFF1D7; }
+@layer theme {
+ html[data-tint]:not([data-tint="A"]) #root [data-part=sheet] {
+   [data-part=name] > p, [data-part=call] > span:nth-child(2) > span:first-child,
+   [data-part=touch] [data-testid=property-detail-address] {color:#102846 !important}
+   [data-part=name] > span, [data-part=touch] :is([data-part=call],[data-part=navi]) > span:first-child {color:#344F6A !important}
+   [data-part=touch] [data-testid=property-detail-place] {color:#2C4765 !important}
+   [data-part=touch] [data-part=navi] i {color:#164EB4 !important; border-color:#164EB42B !important}
+   [data-part=touch] [data-part=call] i {color:#00695F !important; border-color:#00695F2B !important}
+ }
+}
+@layer theme {
+ html[data-tint]:not([data-tint="A"]) #root [data-part=sheet] {
+    [data-part=name], [data-part=touch]:has([data-part=navi],[data-part=call]) {
+      position:relative !important;
+      isolation:isolate;
+      &::before {
+        content:"";
+        position:absolute;
+        z-index:-1;
+        pointer-events:none;
+        inset:0 6px 0;
+        border-radius:11px 11px 0 0;
+        background:var(--contact-fill);
+      }
+    }
+    [data-part=touch]::before { inset-inline:calc(6px - var(--x)) !important; }
+    [data-part=touch]:has([data-part=call]) {
+      border-top-color:transparent !important;
+      &::before {
+        top:-1px;
+        bottom:2px;
+        border-radius:0 0 11px 11px;
+        box-shadow:inset 0 1px #20395622;
+      }
+    }
+    [data-part=contacts]:has([title="임차인"]):has([title="임대인"]) {
+      [data-part=touch]:has([title="임차인"])::before {
+        right:0 !important;
+        border-radius:0 0 0 11px;
+      }
+      [data-part=touch]:has([title="임대인"])::before {
+        left:0 !important;
+        border-radius:0 0 11px 0;
+      }
+      [data-part=touch]:has([title="임대인"])::after { background:#1835532e !important }
+    }
+ }
+}

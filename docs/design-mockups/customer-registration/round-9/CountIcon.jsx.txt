@@ -1,0 +1,25 @@
+/* 색이 든 칸만 방 수에 포함한다. 공용부에는 별도 선택값을 두지 않는다. */
+function CountIcon({name}) {
+ const n=parseInt(name,10), simple=document.documentElement.dataset.count==="D2"
+ const cells=[]
+ const stack=(x,w,k)=>{
+   for(let i=0;i<k;i++){
+     cells.push(<rect data-bedroom="" key={x+":"+i} x={x} y={2+i*24/k} width={w} height={24/k}
+       stroke={simple?"white":"currentColor"} strokeWidth={simple?1.6:1.45}
+       fill={simple?"#6995dd":"#dfebff"}/>)
+   }
+ }
+ if(simple || n>4) {
+   stack(2,n===1?15:10,Math.ceil(n/2))
+   stack(28,10,Math.floor(n/2))
+ } else {
+   for(let i=0;i<n;i++) cells.push(<rect key={i} data-bedroom="" x={2+i*36/n} y="2" width={36/n} height="12" fill="#dfebff" stroke="currentColor" strokeWidth="1.45"/>)
+ }
+ const corner=n>4||simple ? (n===1?"M21 10V6h8":"M16 10V6h8"):"M6 22v-4h9"
+ return <svg className="count-icon" width="40" height="28" viewBox="0 0 40 28" fill="none" strokeLinejoin="round" aria-hidden="true">
+   <rect x="2" y="2" width="36" height="24" fill="white" rx="2"/>
+   {cells}
+   <path stroke="currentColor" opacity=".72" strokeWidth="1.8" strokeLinecap="round" d={corner}/>
+   <rect x="2" y="2" width="36" height="24" rx="1.7" stroke="currentColor" strokeWidth="1.8"/>
+ </svg>
+}

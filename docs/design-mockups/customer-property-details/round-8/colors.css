@@ -1,0 +1,28 @@
+/* 상세 A. 배경만 바꾸고 라벨, 값, 아이콘의 위치와 터치 영역은 유지한다. */
+html[data-tint="A1"] { --field-tint:#eaf2ff }
+html[data-tint="A2"] { --field-tint:#e3f6f1 }
+html[data-tint="A3"] { --field-tint:#fff3df }
+@layer theme {
+  html:is([data-tint="A1"],[data-tint="A2"],[data-tint="A3"]) #root [data-part=sheet] {
+    [data-part=name], [data-part=touch]:has([data-part=navi]) {
+      position:relative !important;
+      isolation:isolate;
+      &::before {
+        content:"";
+        position:absolute;
+        z-index:-1;
+        pointer-events:none;
+        inset:0 6px 1px;
+        border-radius:10px;
+        background:var(--field-tint);
+      }
+    }
+    [data-part=touch]:has([data-part=navi])::before {
+      inset-inline:calc(6px - var(--x));
+    }
+    [data-part=name]+[data-part=contacts]>:first-child,
+    [data-part=touch]:has([data-part=navi])~[data-part=touch] {
+      border-top-color:transparent !important;
+    }
+  }
+}

@@ -1,0 +1,21 @@
+/* H2의 고객 본문 폭에 일정 버튼을 맞춘다. AI 비서는 별도 레이어에서 움직인다. */
+@layer theme {
+ html:is([data-visit=J1],[data-visit=J2]) body[data-page=c] #root main > div.fixed > div {
+   padding-inline:var(--pad) !important;
+   a {display:block !important; width:100% !important}
+   a button {
+     display:flex !important;
+     width:100% !important;
+     justify-content:center !important;
+     white-space:normal !important;
+     text-align:center !important;
+     word-break:keep-all !important;
+     overflow-wrap:anywhere !important;
+     height:auto !important;
+     line-height:1.35 !important;
+     min-height:56px !important;
+     padding:8px 12px !important;
+   }
+ }
+ html:is([data-visit=J1],[data-visit=J2]) body[data-page=c] .aiasst { z-index:46 !important }
+}

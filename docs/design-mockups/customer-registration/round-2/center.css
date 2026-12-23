@@ -1,0 +1,18 @@
+/* round-1/form.html의 첫 화면에만 사용하는 비교용 추가 스타일 */
+@layer theme {
+  body:is([data-v=A],[data-v=B],[data-v=C]) #root main header[data-alert-anchor]+div.space-y-2 button[data-slot]:not(:where(.fixed *)) {
+    position:relative!important;
+    justify-content:center!important;
+    align-items:center!important;
+    text-align:center!important;
+    gap:12px!important;
+  }
+  body:is([data-v=A],[data-v=B]) #root main header[data-alert-anchor]+div.space-y-2 button[data-slot]:not(:where(.fixed *))::after {
+    position:absolute!important;
+    top:50%!important;
+    right:19px!important;
+    margin:0!important;
+    transform:translateY(-50%) rotate(45deg)!important;
+  }
+}
+@layer theme { body[data-v=C] #root main header[data-alert-anchor]+div.space-y-2 button[data-slot]:not(:where(.fixed *)) { line-height:18px!important; } }

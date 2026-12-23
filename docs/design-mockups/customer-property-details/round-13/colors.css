@@ -1,0 +1,79 @@
+/* 상세 A. 고객명과 주소, 전화번호에 한 가지 밝은 배경색 사용 */
+html[data-tint="A24"] { --contact-fill:#EEF6FF; }
+html[data-tint="A25"] { --contact-fill:#D8EBFF; }
+html[data-tint="A26"] { --contact-fill:#BDDDFB; }
+html[data-tint="A27"] { --contact-fill:#9AC5F4; }
+html[data-tint="A28"] { --contact-fill:#D1F2FA; }
+html[data-tint="A29"] { --contact-fill:#CCF1E6; }
+html[data-tint="A30"] { --contact-fill:#E2E3FF; }
+html[data-tint="A31"] { --contact-fill:#FFF1D7; }
+/* round-14 · 분리형 배치에서 회색 밝기만 비교 */
+html[data-tint="A32"] { --contact-fill:#F6F6F6; }
+html[data-tint="A33"] { --contact-fill:#F0F0F0; }
+html[data-tint="A34"] { --contact-fill:#E6E6E6; }
+/* round-15 · 옅은 청회색 다섯 가지 */
+html[data-tint="A35"] { --contact-fill:#F2F5F8; }
+html[data-tint="A36"] { --contact-fill:#EBEFF3; }
+html[data-tint="A37"] { --contact-fill:#E5EDF5; }
+html[data-tint="A38"] { --contact-fill:#DDEBF8; }
+html[data-tint="A39"] { --contact-fill:#D7E2ED; }
+@layer theme {
+ html[data-tint]:not([data-tint="A"]) #root [data-part=sheet] {
+   [data-part=name] > p, [data-part=call] > span:nth-child(2) > span:first-child,
+   [data-part=touch] [data-testid=property-detail-address] {color:#102846 !important}
+   [data-part=name] > span, [data-part=touch] :is([data-part=call],[data-part=navi]) > span:first-child {color:#344F6A !important}
+   [data-part=touch] [data-testid=property-detail-place] {color:#2C4765 !important}
+   [data-part=touch] [data-part=navi] i {color:#164EB4 !important; border-color:#164EB42B !important}
+   [data-part=touch] [data-part=call] i {color:#00695F !important; border-color:#00695F2B !important}
+ }
+}
+/* 이름과 주소, 각 전화의 배경을 독립된 칸에 둔다. */
+@layer theme {
+  html[data-tint]:not([data-tint="A"]) body[data-v=R] #root [data-part=sheet] {
+    --contact-gap:6px;
+    --inset:max(7px,calc(var(--x) - 6px));
+    [data-part=name] {
+      position:relative !important; isolation:isolate;
+      padding-inline:calc(6px + var(--inset)) !important;
+      &::before {
+        content:""; position:absolute; inset:0 6px; z-index:-1; pointer-events:none;
+        border-radius:11px; background:var(--contact-fill);
+      }
+    }
+    [data-part=contacts] {
+      padding:0 6px 6px !important;
+      gap:var(--contact-gap) !important;
+      [data-part=touch] {
+        padding:0 !important; border:none !important;
+        &::after {display:none !important}
+        :is([data-part=call],[data-part=navi]) {
+          background:var(--contact-fill) !important;
+          border-radius:11px !important;
+          padding-inline:var(--inset) calc(42px + var(--inset)) !important;
+          i {right:var(--inset) !important}
+        }
+      }
+    }
+    [data-part=name]+[data-part=contacts] {padding-top:var(--contact-gap) !important}
+    [data-part=name]+[data-part=contacts]>:first-child,
+    [data-part=contacts] [data-part=touch]+[data-part=touch] {border:0 !important; padding:0 !important}
+    [data-part=contacts]:has([title="임차인"]):has([title="임대인"]) {
+      gap:var(--contact-gap) !important;
+      [data-part=touch]:has([title="임차인"],[title="임대인"]) {
+        padding:0 !important;
+        [data-part=call] {
+          padding-inline:var(--inset) calc(37px + var(--inset)) !important; i { right:var(--inset) !important }
+          >span:nth-child(2)>span:first-child {font-size:clamp(14px,8.85cqw,18px) !important}
+        }
+      }
+    }
+  }
+  @container contact (max-width:165px) {
+    html[data-tint]:not([data-tint="A"]) body[data-v=R] #root [data-part=sheet] [data-part=contacts]:has([title="임차인"]):has([title="임대인"]) [data-part=touch]:has([title]) [data-part=call] {
+      padding:6px var(--inset) 8px !important;gap:2px !important;
+      >span:first-child {line-height:26px !important}
+      >span:nth-child(2)>span:first-child {font-size:clamp(14px,10.1cqw,16.5px) !important}
+      i {width:26px !important; height:26px !important; top:6px !important; transform:none !important; right:var(--inset) !important}
+    }
+  }
+}

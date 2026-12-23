@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>현장동선 · 고객과 매물 비교</title>
+<style>
+
+*{box-sizing:border-box}body{margin:0 auto;background:#eef2f7;color:#152740;font:15px/1.5 "Malgun Gothic",sans-serif;max-width:1080px;padding:24px 10px 50px}
+header,footer{max-width:882px;margin:auto}h1{font-size:26px;letter-spacing:-.04em;margin:0}p{margin:4px 0 14px;color:#52647c}
+nav,.tools,section,figcaption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin-bottom:12px}button,select,a{border:1px solid #cdd6e2;border-radius:9px;background:white;color:#294362;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+button[aria-pressed=true]{background:#2656c4;border-color:#2656c4;color:white}
+label{display:flex;gap:5px;align-items:center}select{padding:6px}#msg{min-height:1.6em;color:#2450a5;margin:9px 0}
+section{justify-content:center;align-items:start;gap:22px}figure{margin:0;max-width:100%}figcaption{margin:0 0 8px;justify-content:space-between;font-weight:750}
+iframe{border:0;display:block;background:white;box-shadow:0 1px 8px #1d31511a;outline:1px solid #d4deea;max-width:100%}
+a{font-size:14px;padding:5px 10px}footer{margin-top:20px}
+@media(max-width:810px){section{gap:25px}body{padding:12px 4px 50px}nav{gap:4px}button{font-size:14px;padding:7px}}
+.examples{background:#fff;border:1px solid #d6dfed;border-radius:12px;padding:10px 14px;margin:0 0 12px;font-size:14px}
+.examples summary{color:#213e6e;font-weight:700;cursor:pointer}
+.examples input{width:100%;padding:9px 10px;border:1px solid #c7d5e8;border-radius:8px;font:inherit}
+.examples label{flex:1 1 270px;display:grid;gap:2px;font-size:13px;color:#51627b}
+.examples .tools{margin-top:7px}.examples button{font-size:13px;padding:5px 10px}
+#msg{font-size:14px} 
+</style>
+<header><h1>고객리스트와 매물리스트</h1>
+<p>가상 자료 12명 · 12건 / 2026.12.23 기준. 새 매칭과 확인 후를 번갈아 비교하세요. ✓ 필요·가능 / − 무관 / × 불가 / · 미입력</p>
+<nav><button data-v="current">현행</button><button data-v="P">P · 왼쪽 모서리</button><button data-v="Q">Q · 주소 시작선</button><button data-v="R">R · 거래 옆</button><button data-v="S">S · 윗선</button><button data-v="T">T · 공유 앞</button></nav>
+<div class="tools"><label>화면 <select id="size"><option>390 × 844</option><option>320 × 568</option><option>360 × 740</option><option>430 × 932</option></select></label>
+<label>상태 <select id="state"><option value="">기본 입력</option><option value="before">일부 미입력</option><option value="after">추가 입력 후</option><option value="long">상세 입력 완료</option><option value="seen">신규 확인 후</option><option value="one">한 건</option><option value="empty">등록 전</option><option value="loading">로딩</option><option value="failed">실패 · 재시도</option><option value="&share=network&deal=sale">필터 결과 없음</option></select></label>
+<label><input id="pos" type="checkbox">비서 왼쪽 배치</label><button id="reset">처음부터</button><a id="pic" target="_blank">두 화면 PNG ↗</a></div>
+<div class="tools" id="steps" style="margin:12px 0"><strong>같은 건 비교</strong><button data-step="">새 매칭</button><button data-step="seen">확인 후</button><button data-step="before">일부 미입력</button><button data-step="after">건물·동호수 추가</button><button data-step="long">상세 입력 완료</button></div>
+<p id="msg" role="status"></p>
+<details class="examples"><summary>기본 입력 상태에서 가상 값을 직접 추가하기</summary>
+<div class="tools"><label>고객 · 추가할 선호지역 (쉼표로 구분)<input id="dong" maxlength="90" placeholder="예시  동교동, 서교동"></label>
+<label>매물 · 추가할 건물명과 동호수<input id="place" maxlength="90" placeholder="예시  연남 리버뷰 101동 803호"></label></div>
+<div class="tools"><button id="compact">기본값</button><button id="extra">한 줄 추가</button><button id="full">긴 값 추가</button>
+<span style="color:#5a6b87">가상 자료 전용 · 저장되지 않습니다.</span></div></details></header>
+<section><figure><figcaption>고객 <a target="_blank">고객 PNG ↗</a></figcaption><iframe title="고객리스트"></iframe></figure><figure><figcaption>매물 <a target="_blank">매물 PNG ↗</a></figcaption><iframe title="매물리스트"></iframe></figure></section>
+<footer><p><a href="match-comparison.png" target="_blank">매칭 확인 전후 5안</a> <a href="Q-growth.png" target="_blank">Q 카드 높이 비교</a> <a href="Q-change-customers.png" target="_blank">Q 고객 입력 전후</a> <a href="Q-change-properties.png" target="_blank">Q 매물 입력 전후</a> <a href="Q-long-pair.png" target="_blank">Q 상세 입력</a></p><p>각 목록 안에서 스크롤하고 검색과 필터, 공유, 좌우 스와이프, 전화·네비 선택창을 확인할 수 있습니다. 팀공유에서 봉천동의 등록 2건을 눌러 보세요. 변경은 새로 고침 시 사라집니다.</p><p>등록·상세·복구는 이동 경로만 표시합니다. 전화, 네비 앱 실행, 마이크, 외부 통신과 실제 저장은 연결하지 않았습니다. 실명이나 실제 연락처를 입력하지 마세요. PNG는 390 × 844 화면입니다. 직접 입력한 값과 샘플 외 상태는 기본 PNG를 엽니다.</p></footer>
+<script>
+const $=s=>document.querySelector(s),buttons=[...document.querySelectorAll('nav button')],frames=[...document.querySelectorAll('iframe')],pages=['customers','properties']
+let v='Q'
+function addText(i){
+ const f=frames[i]
+ f.contentWindow?.postMessage({kind:"list-sample",text:$(i?"#place":"#dong").value},"*")
+}
+function refresh(){
+ if($('#state').value){$('#state').value='';paint()}else frames.forEach((f,i)=>addText(i))
+}
+for(let id of ['#dong','#place'])$(id).addEventListener('input',refresh)
+for(let [id,dong,place] of [['#compact','',''],['#extra','동교동, 성산동, 서교동, 합정동, 상암동','연남 리버뷰 101동 803호'],['#full','동교동, 성산동, 서교동, 합정동, 상암동, 대흥동, 망원동, 도화동, 신수동, 염리동','연남 한강리버파크 포레스트 센트럴 1105동 2401호']]){
+ $(id).onclick=()=>{$('#dong').value=dong;$('#place').value=place;refresh()}
+}
+frames.forEach((f,i)=>f.addEventListener('load',()=>{if(!$('#state').value&&$(i?"#place":"#dong").value)addText(i)}))
+function paint(){
+ const [w,h]=$('#size').value.split(' × ').map(Number)
+ $('#msg').textContent=({current:'현행 · 제목 고정, 검색과 필터는 본문과 함께 이동',P:'P · 왼쪽 거래색 기둥 위에 매칭 고정',Q:'Q · 상단 왼쪽 매칭과 주소 시작선 통일',R:'R · 거래와 매칭을 구분선으로 묶어 표시',S:'S · 카드 윗선에 매칭을 걸고 공유는 오른쪽에 정렬',T:'T · 공유 스위치 왼쪽에 매칭 칸 고정'})[v]
+ const state=$('#state').value, fixed=['long','before','after','seen'].includes(state)&&v!=='current'||v==='current'&&state==='long'
+ const key=v+(fixed?'-'+state:'')
+ $('#pic').href=key+'-pair.png'
+ $('#pic').textContent=(fixed?'선택 상태':'기본 화면')+' PNG ↗'
+ document.querySelectorAll('[data-step]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.step===state))
+
+ buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))
+ frames.forEach((f,i)=>{f.parentNode.style.width=w+'px'; f.width=w;f.height=h;f.parentNode.querySelector('a').href=key+'-'+pages[i]+'.png';f.src='list.html?v='+v+'&page='+pages[i]+'&state='+$('#state').value+'&left='+Number($('#pos').checked)})
+}
+document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{$('#dong').value=$('#place').value='';$('#state').value=b.dataset.step;paint()})
+buttons.forEach(b=>b.onclick=()=>{v=b.dataset.v;paint()});document.querySelectorAll('select,#pos').forEach(e=>e.onchange=()=>{if(e.id==='state')$('#dong').value=$('#place').value='';paint()})
+$('#reset').onclick=()=>{$('#dong').value=$('#place').value='';$('#state').selectedIndex=0;$('#pos').checked=false;paint()}
+addEventListener('message',e=>{let i=frames.findIndex(f=>f.contentWindow===e.source);if(i<0||!e.data?.listMock)return;$('#msg').textContent=(i?'매물':'고객')+' · 모의 동작  '+e.data.url})
+$('#state').value='';paint()
+</script></html>

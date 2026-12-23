@@ -1,0 +1,40 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 4/8 희망 지역</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#142d49;font:15px/1.55 system-ui,sans-serif;letter-spacing:-.025em}
+main{margin:auto;max-width:1700px;padding:18px}h1{font-size:21px;margin:0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,a,select{font:inherit;font-weight:600;border:1px solid #d2deed;border-radius:11px;padding:8px 12px;color:#23436b;background:white;text-decoration:none;cursor:pointer}
+button[aria-pressed=true]{background:#214dad;color:white;border-color:#214dad}p{font-size:14px;color:#485f7c}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),var(--w)));justify-content:center;justify-items:center}
+article{width:100%;max-width:var(--w);min-width:0}
+h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+h2 a{font-size:13px;padding:6px 8px}
+iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px #20385b10;background:#f9fafb}
+@media(max-width:480px){main{padding:8px}}
+</style><main>
+<h1>고객 등록 · 4/8 희망 지역</h1>
+<nav><button data-view="CB">선택안 · C + B</button><button data-view="all">세 안 비교</button><button data-view="four">현행 포함</button><button data-view="A">A 기본형</button><button data-view="B">B 목록형</button><button data-view="C">C 한 줄형</button>
+<select id="mode" aria-label="화면 상태"><option value="">선택 전</option><option value="gu">구 선택</option><option value="dong">동 선택</option><option value="chosen">일부 동 선택 완료</option><option value="allGu">전체 선택 완료</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select><button id="reset">다시 보기</button></nav>
+<nav><a href="CB-summary.png">선택안 · 일부와 전체</a><a href="compare.png">선택 전후</a><a href="gu.png">구 선택</a><a href="dong.png">동 선택</a><a href="multi.png">여러 지역</a><a href="full.png">전체 화면</a><a href="../round-15/D4-move.png">확정한 D4</a></nav>
+<p>전세 아파트 25평, 보증금 2억 5000만원을 입력한 상태에서 시작합니다. 구와 동을 선택한 뒤 ‘선택완료’를 누르면 자동으로 다음 질문이 열립니다. 선택한 행을 다시 눌러 동을 수정할 수 있습니다. 예시 값만 사용하세요.</p>
+<section></section></main>
+<script>
+const views=[...document.querySelectorAll('[data-view]')],grid=document.querySelector('section'),w=document.querySelector('#width'),mode=document.querySelector('#mode')
+let view='CB'
+function show(){
+ views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ grid.replaceChildren()
+ grid.style.setProperty('--w',w.value+'px')
+ for(const v of view==='four'?['current','A','B','C']:view==='all'?['A','B','C']:[view]){
+ const a=document.createElement('article')
+ const title=({CB:'C 한 줄형 · B 선택창',current:'현행',A:'A · 기본형',B:'B · 목록형',C:'C · 한 줄형'})[v]
+ const src='form.html?v='+(v==='current'?v:'C')+'&section=area&money=B&look=D4&loc='+v+'&preview='+mode.value
+ a.innerHTML='<h2>'+title+'<a href="'+src+'">단독 보기</a></h2><iframe title="'+title+'" height="'+({320:568,360:740,390:844,430:932})[w.value]+'" src="'+src+'"></iframe>'
+ grid.append(a)
+ }
+}
+views.forEach(b=>b.onclick=()=>{view=b.dataset.view;show()})
+w.onchange=mode.onchange=document.querySelector('#reset').onclick=show
+show()
+</script></html>

@@ -1,0 +1,40 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 2/8 선택과 입력 상태</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#142d49;font:15px/1.55 system-ui,sans-serif;letter-spacing:-.025em}
+main{margin:auto;max-width:1400px;padding:18px}h1{font-size:21px;margin:0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,a,select{font:inherit;font-weight:600;border:1px solid #d2deed;border-radius:11px;padding:8px 12px;color:#23436b;background:white;text-decoration:none;cursor:pointer}
+button[aria-pressed=true]{background:#214dad;color:white;border-color:#214dad}p{font-size:14px;color:#485f7c}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),var(--w)));justify-content:center;justify-items:center}
+article{width:100%;max-width:var(--w);min-width:0}
+h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+h2 a{font-size:13px;padding:6px 8px}
+iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px #20385b10;background:#f9fafb}
+@media(max-width:480px){main{padding:8px}}
+</style><main>
+<h1>고객 등록 · 2/8 선택과 입력 상태</h1>
+<nav><button data-view="both">테두리 비교</button><button data-view="S5">S5 단일선</button><button data-view="S6">S6 바깥 강조</button><button data-view="S4">S4 체크</button><button data-view="all">이전 3안 보기</button><button data-view="S1">S1 블루</button><button data-view="S2">S2 민트</button><button data-view="S3">S3 네이비</button>
+<select id="deal" aria-label="매물 유형"><option>아파트</option><option>오피스텔</option><option>3룸+</option><option>투룸</option><option>원룸</option><option>상가</option><option>사무실</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select>
+<button id="reset">다시 보기</button><a href="S5-flow.png">카테고리 이동</a><a href="S56-borders.png">테두리 비교</a><a href="S4-states.png">S4 상태 비교</a><a href="compare.png">이전 입력 위치</a><a href="choice.png">선택지 비교</a><a href="edit.png">입력 중</a><a href="full.png">전체 화면</a><a href="flow.png">S2 입력 전후</a><a href="../round-11/room-shower-apt.png">확정한 방 수와 화장실 수</a></nav>
+<p>방 수 → 화장실 수 → 평형 순으로 누르면 항목명 앞의 ▶가 이동합니다. 평이나 ㎡ 칸을 누르면 해당 칸에 테두리가 생깁니다. 선택한 방 수나 화장실 수를 다시 눌러 다른 선택지와 비교할 수 있습니다. 실제 개인정보는 입력하지 마세요.</p>
+<section></section></main>
+<script>
+const views=[...document.querySelectorAll('[data-view]')],grid=document.querySelector('section'),w=document.querySelector('#width'),d=document.querySelector('#deal')
+let view='S5'
+function show(){
+ views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ grid.replaceChildren()
+ grid.style.setProperty('--w',w.value+'px')
+ for(const v of view==='both'?['S5','S6']:view==='all'?['S1','S2','S3']:[view]){
+ const a=document.createElement('article')
+ const title=({S5:'S5 · 단일선',S6:'S6 · 바깥 강조',S4:'S4 · 체크와 파란 테두리',S1:'S1 · 블루',S2:'S2 · 민트',S3:'S3 · 네이비'})[v]
+ const src= 'form.html?v='+(v==='current'?v:'C')+'&area='+v+'&section=area&type='+encodeURIComponent(d.value)
+ a.innerHTML='<h2>'+title+'<a href="'+src+'">단독 보기</a></h2><iframe title="'+title+'" height="'+({320:568,360:740,390:844,430:932})[w.value]+'" src="'+src+'"></iframe>'
+ grid.append(a)
+ }
+}
+views.forEach(b=>b.onclick=()=>{view=b.dataset.view;show()})
+d.onchange=w.onchange=document.querySelector('#reset').onclick=show
+show()
+</script></html>

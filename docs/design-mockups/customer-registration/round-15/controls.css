@@ -1,0 +1,62 @@
+/* 이전 B 금액 배치를 고정하고 3/8의 현재 항목 표시와 단일 선택부만 비교한다. */
+@layer theme {
+ html[data-look] #amount-preview[data-v=C] #root main [data-flow-step=money] article .space-y-2>div>div.space-y-1>div.flex {
+   &>p {position:relative;font-size:16px!important;font-weight:720!important;line-height:22px!important}
+   &>p::before {clip-path:none!important;vertical-align:middle}
+   &>label {height:44px!important;isolation:isolate}
+   &>label>span:last-child {color:#354963!important;font-weight:630!important}
+   &>label:has(:focus-visible) {outline:2px solid var(--navy)!important;outline-offset:1px;border-radius:12px}
+   &>label input:focus-visible+span {outline:none!important}
+   &>label>span.relative {order:1}
+   &>label input[type=checkbox]:checked+span>span {display:none!important}
+   @media(max-width:359px){
+     &>p {font-size:15px!important}
+     &>p>.truncate {font-size:12px!important;margin-left:5px!important}
+   }
+ }
+ /* D. 짧은 세로선과 스위치 */
+ html[data-look=D1] {--current-marker:#f47a16}
+ html[data-look=D2] {--current-marker:#8054db}
+ html[data-look=D3] {--current-marker:#e4438b}
+ html[data-look=D4] {--current-marker:var(--color-red-500)}
+ html:is([data-look=D],[data-look=D1],[data-look=D2],[data-look=D3],[data-look=D4]) #amount-preview #root main [data-flow-step=money] article .space-y-2>div>div.space-y-1>div.flex {
+   &>p {padding-left:11px!important}
+   &>p::before {position:absolute;left:0;top:3px;width:4px!important;height:16px!important;border-radius:4px;background:var(--current-marker,var(--navy))!important}
+   &>label {gap:8px!important;justify-content:flex-end!important;min-width:78px!important}
+   &>label::before {content:none!important}
+   &>label>span.relative,&>label input+span {width:36px!important;height:21px!important}
+   &>label input+span {position:relative;border:none!important;background:#bfcbda!important;border-radius:99px!important}
+   &>label input:checked+span {background:var(--navy)!important}
+   &>label input+span::after {content:"";position:absolute;left:3px;top:3px;width:15px;height:15px;border-radius:50%;background:white;box-shadow:0 1px 3px #22385525;transition:transform .15s}
+   &>label input:checked+span::after {transform:translateX(15px)}
+ }
+ /* E. 항목명 밑줄과 단일·범위 전환 */
+ html[data-look=E] #amount-preview #root main [data-flow-step=money] article .space-y-2>div>div.space-y-1>div.flex {
+   &>p::before {position:absolute;left:0;bottom:-4px;width:42px!important;height:3px!important;border-radius:4px}
+   &[data-kind="월세"]>p::before {width:28px!important}
+   &>label:has(+.modes){display:none!important}
+   & .modes {display:flex!important;position:relative;isolation:isolate;flex:none}
+   & .modes::before {content:"";position:absolute;inset:5px 0;z-index:-1;border-radius:11px;background:#eef2f7}
+   & .modes button[role=radio] {display:flex!important;position:relative!important;align-items:center;justify-content:center;isolation:isolate;min-width:52px!important;width:52px;height:44px!important;min-height:44px!important;color:#53657c!important;border:none!important;background:transparent!important;font-size:14px!important;font-weight:620!important;cursor:pointer;box-shadow:none!important;padding:0!important}
+   & .modes button[aria-checked=true] {color:white!important}
+   & .modes button[aria-checked=true]::before {content:"";position:absolute;inset:8px 3px;background:var(--navy);border-radius:8px;z-index:-1}
+   & .modes button[role=radio]:focus-visible {outline:2px solid var(--navy)!important;outline-offset:-2px;border-radius:12px}
+   @media(max-width:359px){& .modes button[role=radio]{width:46px!important;min-width:46px!important}}
+ }
+ /* F. 금액 종류 아이콘과 둥근 선택 버튼 */
+ html[data-look=F] #amount-preview #root main [data-flow-step=money] article .space-y-2>div>div.space-y-1>div.flex {
+   --glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23284c91%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M19%208V5a1%201%200%2000-1-1L5%206a2%202%200%2000-2%202v10a2%202%200%20002%202h14a2%202%200%20002-2V9a1%201%200%2000-1-1H4%22%2F%3E%3Cpath%20d%3D%22M21%2012h-5a2%202%200%20000%204h5%22%2F%3E%3C%2Fsvg%3E");
+   &[data-kind="월세"] {--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23284c91%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M3%2010h18M8%203v4M16%203v4M8%2015h2m3%200h2%22%2F%3E%3C%2Fsvg%3E")}
+   &[data-kind="매매가"] {--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23284c91%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2010%2012%203l9%207v9a2%202%200%2001-2%202H5a2%202%200%2001-2-2z%22%2F%3E%3Cpath%20d%3D%22M9%2021v-7h6v7%22%2F%3E%3C%2Fsvg%3E")}
+   &>p {padding-left:33px!important}
+   &>p::after {content:"";position:absolute;left:0;top:-2px;width:26px;height:26px;background:var(--glyph) no-repeat center/18px;filter:grayscale(.65);opacity:.65}
+   &>p::before {position:absolute;left:0;top:-2px;z-index:1;width:26px!important;height:26px!important;border-radius:8px;background:#e5edfc var(--glyph) no-repeat center/18px!important}
+   &>label {justify-content:center!important;gap:6px!important;min-width:76px!important}
+   &>label::before {border-radius:99px!important;background:white!important;border:1px solid #cdd7e5!important}
+   &>label:has(:checked)::before {background:#eaf1fc!important;border-color:#d0dff5!important}
+   &>label>span.relative {width:16px!important;height:16px!important}
+   &>label input+span {width:16px!important;height:16px!important;border-radius:5px!important;background:white!important}
+   &>label input:checked+span {background:var(--navy)!important}
+   &>label input:checked+span::after {content:"";width:13px;height:13px;mask:var(--mark) center/contain no-repeat;background:white}
+ }
+}

@@ -1,0 +1,44 @@
+/* 매물 유형 B를 선택한 후 펼쳐지는 방 수. 입력 필요와 선택 순서는 원본을 따른다. */
+@layer theme {
+ html[data-count] body[data-v=C] #root main [data-flow-step=roomCount] [aria-label="방 수"] {
+    & >p {font-size:14px!important;font-weight:650!important;margin-bottom:8px!important}
+    & >p:not(:has(span)) {color:#445e79!important}
+    & >.grid {gap:8px!important}
+    & button[data-count] {
+      display:flex!important;align-items:center!important;justify-content:center!important;
+      padding:0 3px!important;min-height:54px!important;position:relative!important;
+      background:#edf4ff!important;border:1px solid transparent!important;color:#193e77!important;
+      font-size:16px!important;font-weight:700!important;line-height:1.25!important;letter-spacing:-.02em!important;
+      font-variant-numeric:tabular-nums!important;white-space:nowrap!important;border-radius:12px!important;
+      transition:background-color .12s,border-color .12s!important;
+      &:hover {filter:brightness(.97)}
+      &:focus-visible {outline:3px solid #6d9dee!important;outline-offset:-3px!important}
+    }
+    & button[data-count][data-invalid=true] {background:#fff7f7!important;border-color:#eea2a2!important}
+    & button[data-count][aria-pressed=true] {
+      background:#edf4ff!important;color:#214dad!important;border-color:#2354b9!important;
+      box-shadow:inset 0 0 0 1px #2354b9!important
+    }
+    & .grid-cols-1 button[data-count] {
+      min-height:46px!important;
+      &::after {content:"";position:absolute;right:14px;width:10px;height:5px;transform:rotate(-45deg) translateY(-2px);border-bottom:2px solid;border-left:2px solid}
+      & svg {display:none!important}
+    }
+ }
+ /* B · 6열이 44px 미만이면 3열로 배치 */
+ html[data-count=B] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] .grid {
+    gap:6px!important;
+    @media(min-width:350px) {grid-template-columns:repeat(6,minmax(0,1fr))!important}
+    & button[data-count] {
+      min-height:49px!important;border-radius:12px!important;
+      &:not([aria-pressed=true]):not([data-invalid=true]) {background:white!important;border-color:#c8d9ef!important;color:#142d49!important}
+    }
+ }
+ /* C · 칸 개수로 방 수 표현 */
+ html[data-count=C] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] button[data-count] {
+    flex-direction:column!important;min-height:71px!important;gap:5px!important;
+    &:not([aria-pressed=true]):not([data-invalid=true]) {background:#f5f8fe!important;border-color:#d7e3f5!important;color:#142d49!important}
+    & .count-icon {width:28px!important;height:24px!important;color:#2555b8!important}
+    @media(max-height:660px) {min-height:56px!important;gap:2px!important;& .count-icon{width:23px!important;height:19px!important}}
+ }
+}

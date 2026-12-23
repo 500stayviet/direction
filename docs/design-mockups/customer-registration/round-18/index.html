@@ -1,0 +1,41 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 6/8 조건을 알려주세요</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#142d49;font:15px/1.55 system-ui,sans-serif;letter-spacing:-.025em}
+main{margin:auto;max-width:1780px;padding:18px}h1{font-size:21px;margin:0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,a,select{font:inherit;font-weight:600;border:1px solid #d2deed;border-radius:11px;padding:8px 12px;color:#23436b;background:white;text-decoration:none;cursor:pointer}
+button[aria-pressed=true]{background:#284c91;color:white;border-color:#284c91}p{font-size:14px;color:#485f7c}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),var(--w)));justify-content:center;justify-items:center}
+article{width:100%;max-width:var(--w);min-width:0}
+h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+h2 a{font-size:13px;padding:6px 8px}
+iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px #20385b10;background:#f9fafb}
+@media(max-width:480px){main{padding:8px}}
+</style><main>
+<h1>고객 등록 · 6/8 조건을 알려주세요</h1>
+<nav><button data-view="all">세 안 비교</button><button data-view="four">현행 포함</button><button data-view="A">A 한 줄형</button><button data-view="B">B 두 열형</button><button data-view="C">C 아이콘형</button>
+<select id="deal" aria-label="거래 종류"><option>전세</option><option>매매</option></select>
+<select id="mode" aria-label="화면 상태"><option value="first">선택 전</option><option value="second">대출 선택 후</option><option value="progress">엘리베이터 선택 전</option><option value="options">희망 옵션 선택 전</option><option value="open">옵션 펼침</option><option value="selected" selected>에어컨 · 세탁기 선택</option><option value="all">다섯 가지 선택</option><option value="none">옵션 무관으로 이동</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select><button id="reset">다시 보기</button></nav>
+<nav><a href="compare.png">옵션 선택 비교</a><a href="first.png">첫 질문</a><a href="progress.png">입력 중</a><a href="sale.png">매매</a><a href="../round-17/AB-cards.png">5/8 확정안</a></nav>
+<p>아파트 예시를 채우는 데 몇 초 걸립니다. 이전 답을 눌러 해제하거나 다른 답을 선택할 수 있습니다. 희망 옵션에서 무관을 누르면 다음 단계로 이동합니다. 입력한 값은 저장되지 않습니다.</p>
+<section></section></main>
+<script>
+const views=[...document.querySelectorAll('[data-view]')],grid=document.querySelector('section'),w=document.querySelector('#width'),mode=document.querySelector('#mode'),deal=document.querySelector('#deal')
+const labels={current:'현행',A:'A · 한 줄형',B:'B · 두 열형',C:'C · 아이콘형'}
+let view='all'
+function show(){
+ views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ grid.replaceChildren()
+ grid.style.setProperty('--w',w.value+'px')
+ for(const v of view==='four'?['current','A','B','C']:view==='all'?['A','B','C']:[view]){
+   const a=document.createElement('article')
+   const src='../round-16/form.html?v='+(v==='current'?v:'C')+'&section=area&money=B&look=D4&loc=CB&preview=chosen&move='+(v==='current'?v:'AB')+'&deal='+deal.value+'&when=done&cond='+v+'&state='+mode.value
+   a.innerHTML='<h2>'+labels[v]+'<a href="'+src+'">단독 보기</a></h2><iframe title="'+labels[v]+'" height="'+({320:568,360:740,390:844,430:932})[w.value]+'" src="'+src+'"></iframe>'
+   grid.append(a)
+ }
+}
+views.forEach(b=>b.onclick=()=>{view=b.dataset.view;show()})
+w.onchange=mode.onchange=deal.onchange=document.querySelector('#reset').onclick=show
+show()
+</script></html>

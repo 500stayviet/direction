@@ -1,0 +1,27 @@
+/* 바의 좌표는 고정한다. 안쪽 흰 배경과 버튼만 탭 위에서 접힌다. */
+@layer theme {
+  body[data-page=c] #root main > div.fixed:has(a[href*="/schedules/new?customerId="]) {
+    clip-path: inset(-24px 0 0 0);
+    pointer-events: none !important;
+
+    & > div {
+      transition: transform 280ms cubic-bezier(.22,.68,.3,1), opacity 280ms ease-out !important;
+    }
+
+    &[data-folded] > div {
+      transform: translateY(100%) !important;
+      opacity: 0 !important;
+      transition: transform 160ms ease-in, opacity 160ms ease-in !important;
+    }
+    &[data-folded] > div, &[data-folded] > div * {
+      pointer-events: none !important;
+    }
+
+    &:focus-within > div {
+      transition: none !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      & > div, &[data-folded] > div { transition: none !important; }
+    }
+  }
+}

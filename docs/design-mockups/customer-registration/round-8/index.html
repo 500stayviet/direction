@@ -1,0 +1,40 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 2/8 매물 유형의 방 수 평면도</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#142d49;font:15px/1.55 system-ui,sans-serif;letter-spacing:-.025em}
+main{margin:auto;max-width:1820px;padding:18px}h1{font-size:21px;margin:0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,a,select{font:inherit;font-weight:600;border:1px solid #d2deed;border-radius:11px;padding:8px 12px;color:#23436b;background:white;text-decoration:none;cursor:pointer}
+button[aria-pressed=true]{background:#214dad;color:white;border-color:#214dad}p{font-size:14px;color:#485f7c}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),1fr));justify-items:center}
+article{width:100%;max-width:var(--w);min-width:0}
+h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+h2 a{font-size:13px;padding:6px 8px}
+iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px #20385b10;background:#f9fafb}
+@media(max-width:480px){main{padding:8px}}
+</style><main>
+<h1>고객 등록 · 2/8 매물 유형 · 방 수 평면도</h1>
+<nav><button data-view="all">전체</button><button data-view="current">현행</button><button data-view="C1">C1</button><button data-view="C2">C2</button><button data-view="C3">C3</button>
+<select id="deal" aria-label="매물 유형"><option>아파트</option><option>오피스텔</option><option>3룸+</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select>
+<button id="reset">다시 보기</button><a href="compare.png">아파트 비교</a><a href="plus.png">3룸+ 비교</a><a href="../round-6/B-rent.png">선택한 매물 유형 B</a></nav>
+<p>파란색은 방, 주황색은 거실, 초록색은 주방입니다. 방 개수를 보여주는 예시이며 실제 집 구조를 지정하지 않습니다. 방 수를 선택한 뒤 같은 값을 다시 누르면 선택지가 펼쳐집니다. 가상 시안이므로 실제 개인정보를 입력하지 마세요.</p>
+<section></section></main>
+<script>
+const views=[...document.querySelectorAll('[data-view]')],grid=document.querySelector('section'),w=document.querySelector('#width'),d=document.querySelector('#deal')
+let view='all'
+function show(){
+ views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ grid.replaceChildren()
+ grid.style.setProperty('--w',w.value+'px')
+ for(const v of view==='all'?['current','C1','C2','C3']:[view]){
+ const a=document.createElement('article')
+ const title=({current:'현행',C1:'C1 · 중앙 거실',C2:'C2 · 가로 배치',C3:'C3 · 두 열 배치'})[v]
+ const src='form.html?v='+(v==='current'?'current':'C')+'&count='+v+'&section=count&type='+encodeURIComponent(d.value)
+ a.innerHTML='<h2>'+title+'<a href="'+src+'">단독 보기</a></h2><iframe title="'+title+'" height="'+({320:568,360:740,390:844,430:932})[w.value]+'" src="'+src+'"></iframe>'
+ grid.append(a)
+ }
+}
+views.forEach(b=>b.onclick=()=>{view=b.dataset.view;show()})
+d.onchange=w.onchange=document.querySelector('#reset').onclick=show
+show()
+</script></html>

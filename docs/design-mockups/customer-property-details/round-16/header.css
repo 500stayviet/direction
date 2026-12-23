@@ -1,0 +1,88 @@
+/* A38 상단 도구. 실제 텍스트와 클릭 동작은 원본 버튼이 담당한다. */
+@layer theme {
+html:where([data-actions]):not([data-actions=H0]) #root main>header {
+  --action-gap:6px; --px:11px; --rounding:10px;
+  --blue:#1954bd; --red:#b72e44; --navy:#19385e;
+  >div { padding-block:0 !important }
+  >div>div:has(>button[data-tone]) {gap:var(--action-gap) !important}
+  button[data-tone] {
+    --fg:#30465e; --fill:white; --stroke:#cfdaE6;
+    isolation:isolate;position:relative;
+    box-sizing:border-box;
+    background:transparent !important;
+    color:var(--fg) !important;
+    font-size:14px !important;
+    font-weight:650 !important;
+    gap:5px !important;
+    padding:0 var(--px) !important;
+    height:44px !important;
+    min-width:46px !important;
+    flex-shrink:0 !important;
+    border-radius:var(--rounding) !important;
+    overflow:visible !important;
+    &::after {
+      content:"";pointer-events:none;z-index:-1;position:absolute;inset:4px 0;
+      background:var(--fill);border-radius:inherit;box-shadow:inset 0 0 0 1px var(--stroke);
+    }
+    &:focus-visible {outline:2px solid #5882c5 !important;outline-offset:1px !important}
+    &:active::after {filter:brightness(.92)}
+  }
+  button[data-tone=edit] {--fg:var(--blue)}
+  button[data-tone=delete] {--fg:var(--red)}
+  button[data-tone=share] {--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Crect%20x%3D%228%22%20y%3D%228%22%20width%3D%2213%22%20height%3D%2213%22%20rx%3D%222.6%22%2F%3E%3Cpath%20d%3D%22M15.8%205V4.5A2%202%200%200%200%2013.8%202.5H5A2.5%202.5%200%200%200%202.5%205v8.8a2%202%200%200%200%202%202H5%22%2F%3E%3C%2Fsvg%3E")}
+  button[data-tone=edit] {--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22m4%2015%2012-12a2%202%200%200%201%203%200l2%202a2%202%200%200%201%200%203L9%2020l-6%201zM14%205l5%205%22%2F%3E%3C%2Fsvg%3E")}
+  button[data-tone=delete] {--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M3%206h18M9%205V3h6v2m4%201-1.1%2013q-.2%202-2.3%202H8.4q-2.1%200-2.3-2L5%206m5%204v7m4-7v7%22%2F%3E%3C%2Fsvg%3E")}
+  button[data-tone=cancel] {--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M3%203l18%2018M7%207q-3%202-5%205c5%207%2010%209%2015%205M10%205q7-2%2012%207l-2.5%203M10%2010a3%203%200%200%200%204%204%22%2F%3E%3C%2Fsvg%3E")}
+}
+html:is([data-actions=H2],[data-actions=H5],[data-actions=H4]) #root main>header button[data-tone]::before {
+ content:""; width:16px; height:16px; flex:none; background:currentColor; mask:var(--icon) center/contain no-repeat
+}
+html[data-actions=H1] #root main>header {
+ --rounding:22px;--px:13px;
+ button[data-tone]{--stroke:transparent}
+ button[data-tone=edit]{--fill:#d6e7ff}
+ button[data-tone=delete]{--fill:#ffe4e6}
+}
+html[data-actions=H2] #root main>header {
+ --px:10px;
+ button[data-tone=edit]{--stroke:#bad2f5}
+ button[data-tone=delete]{--stroke:#f0cdd3}
+}
+html[data-actions=H3] #root main>header {
+ --action-gap:0px;--px:14px;
+ >div>div:has(>button[data-tone]) {
+  position:relative;isolation:isolate;
+  &::before {content:"";position:absolute;z-index:-1;inset:3px 0;border-radius:12px;background:white;box-shadow:inset 0 0 0 1px #d6e0ec,0 1px 2px #1637560c}
+ }
+ button[data-tone] {--fill:transparent;--stroke:transparent}
+ button[data-tone]+button::before {content:"";position:absolute;left:0;top:13px;bottom:13px;width:1px;background:#d5dfea}
+}
+html[data-actions=H4] #root main>header {
+ --px:10px;
+ button[data-tone=edit]{--fg:white;--fill:var(--navy);--stroke:var(--navy)}
+ button[data-tone=delete]{--fill:transparent;--stroke:transparent;padding-inline:6px !important}
+}
+html[data-actions=H5] #root main>header {
+ --px:6px;--action-gap:4px;
+ button[data-tone] {
+  --fill:transparent;--stroke:transparent;flex-direction:column !important;gap:3px !important;
+  min-width:48px !important;font-size:12px !important;line-height:15px !important;
+  &::before{width:19px;height:19px}
+ }
+}
+@media(max-width:379px) {
+ html:where([data-actions]):not([data-actions=H0]) #root main>header {
+  --px:7px;--action-gap:4px;
+  button[data-tone]{font-size:13px !important;gap:3px !important}
+ }
+ html[data-actions=H3] #root main>header {--px:10px;--action-gap:0px}
+ html[data-actions=H5] #root main>header button[data-tone] {font-size:12px !important}
+}
+@media(max-width:359px) {
+ html:is([data-actions=H2],[data-actions=H4]) #root main>header {
+  --px:5px;
+  button[data-tone]::before {width:14px;height:14px}
+  &:has([data-tone=cancel]) button[data-tone=share]::before {display:none}
+ }
+}
+}

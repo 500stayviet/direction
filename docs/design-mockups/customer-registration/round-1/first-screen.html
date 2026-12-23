@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 첫 화면</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e7edf5;color:#192f4c;font:15px/1.5 system-ui,sans-serif}main{margin:auto;width:min(430px,100%);padding:12px}
+nav,header{display:flex;gap:6px;align-items:center;justify-content:space-between}
+h1{font-size:17px;letter-spacing:-.04em;margin:0}a{color:#234eaa;text-decoration:none;font-weight:600}
+button{background:white;color:inherit;border:1px solid #cbd7e6;min-height:44px;flex:1;font:inherit;font-weight:650;border-radius:11px;cursor:pointer}button[aria-pressed=true]{background:#224ead;border-color:#224ead;color:white}
+nav{margin:10px 0}img{display:block;width:min(100%,390px,calc((100dvh - 130px)*.462));height:auto;margin:auto;border-radius:15px;box-shadow:0 3px 12px #122a4314}
+</style>
+<main><header><h1>고객 등록 첫 화면</h1><a id="zoom" href="A-home.png">원본 확대</a></header>
+<nav aria-label="시안 선택"><button data-id="current">현행</button><button data-id="A">A안</button><button data-id="B">B안</button><button data-id="C">C안</button></nav>
+<a id="link" href="A-home.png"><img src="A-home.png" alt="고객 등록 첫 화면 A안"></a></main>
+<script>
+const buttons=[...document.querySelectorAll('button')],img=document.querySelector('img')
+let active=1
+function show(index){
+ active=(index+buttons.length)%buttons.length
+ const b=buttons[active],url=b.dataset.id+'-home.png'
+ buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)))
+ img.src=url
+ img.alt='고객 등록 첫 화면 '+b.textContent
+ document.querySelectorAll('a').forEach(a=>a.href=url)
+}
+buttons.forEach((b,i)=>b.onclick=()=>show(i))
+document.addEventListener('keydown',e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();show(active+(e.key==='ArrowRight'?1:-1));buttons[active].focus()}})
+show(active)
+</script></html>

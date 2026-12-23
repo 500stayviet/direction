@@ -1,0 +1,29 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>상세 A · 고객명·주소와 전화번호 짙은 단색 배경</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f8;color:#152b47;font:15px/1.5 system-ui,sans-serif;letter-spacing:-.03em}main{margin:auto;width:min(944px,100%);padding:18px 16px}h1{font-size:21px;margin:0}nav,section,footer{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}a,button,select{display:inline-flex;gap:7px;align-items:center;font:inherit;font-weight:620;padding:7px 12px;background:white;border-radius:10px;border:1px solid #ccd9eb;color:#244663;text-decoration:none;cursor:pointer}button::before{content:'';display:inline-block;width:17px;height:17px;background:var(--swatch);border:1px solid #233b5428;border-radius:50%}button[aria-pressed=true]{border-color:#214b91;box-shadow:inset 0 0 0 1px #214b91;color:#183d7e}section{align-items:start;gap:18px;justify-content:center}iframe{display:block;border:none;border-radius:15px;background:white;box-shadow:0 4px 16px #152d4910;max-width:100%}article{max-width:100%}h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 7px}h2 a,footer a{font-size:13px}p{font-size:13px;color:#526982;margin:8px 0}footer{margin-bottom:16px}
+</style>
+<main><h1>상세 A · 고객명·주소와 전화번호 짙은 단색 배경</h1>
+<nav><button data-id="A16" style="--swatch:#19385E">A16 매칭 네이비</button><button data-id="A17" style="--swatch:#214AA2">A17 코발트</button><button data-id="A18" style="--swatch:#10595D">A18 딥 틸</button><button data-id="A19" style="--swatch:#303944">A19 차콜</button></nav><nav><button data-id="A20" style="--swatch:#101F3B">A20 미드나이트</button><button data-id="A21" style="--swatch:#214E40">A21 포레스트</button><button data-id="A22" style="--swatch:#403871">A22 인디고</button><button data-id="A23" style="--swatch:#6A304A">A23 와인</button></nav><nav><button data-id="A16" style="--swatch:#19385E">A16 매칭 네이비</button><button data-id="A17" style="--swatch:#214AA2">A17 코발트</button><button data-id="A18" style="--swatch:#10595D">A18 딥 틸</button><button data-id="A19" style="--swatch:#303944">A19 차콜</button></nav><nav><button data-id="A20" style="--swatch:#101F3B">A20 미드나이트</button><button data-id="A21" style="--swatch:#214E40">A21 포레스트</button><button data-id="A22" style="--swatch:#403871">A22 인디고</button><button data-id="A23" style="--swatch:#6A304A">A23 와인</button></nav><nav><button data-id="A16" style="--swatch:#19385E">A16 매칭 네이비</button><button data-id="A17" style="--swatch:#214AA2">A17 코발트</button><button data-id="A18" style="--swatch:#10595D">A18 딥 틸</button><button data-id="A19" style="--swatch:#303944">A19 차콜</button></nav><nav><button data-id="A20" style="--swatch:#101F3B">A20 미드나이트</button><button data-id="A21" style="--swatch:#214E40">A21 포레스트</button><button data-id="A22" style="--swatch:#403871">A22 인디고</button><button data-id="A23" style="--swatch:#6A304A">A23 와인</button></nav><nav><button data-id="A16" style="--swatch:#19385E">A16 매칭 네이비</button><button data-id="A17" style="--swatch:#214AA2">A17 코발트</button><button data-id="A18" style="--swatch:#10595D">A18 딥 틸</button><button data-id="A19" style="--swatch:#303944">A19 차콜</button></nav><nav><button data-id="A20" style="--swatch:#101F3B">A20 미드나이트</button><button data-id="A21" style="--swatch:#214E40">A21 포레스트</button><button data-id="A22" style="--swatch:#403871">A22 인디고</button><button data-id="A23" style="--swatch:#6A304A">A23 와인</button></nav>
+<nav><select aria-label="입력 예시" id="sample"><option value="full">전체 입력 · 긴 주소</option><option value="short">기본 입력 · 짧은 주소</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select>
+<a id="pair">두 화면 PNG</a><a href="single.png">A16~A19 비교</a><a href="more.png">A20~A23 비교</a></nav>
+<section><article><h2>고객 정보<a>고객 PNG</a></h2><iframe title="고객 상세"></iframe></article><article><h2>매물 정보<a>매물 PNG</a></h2><iframe title="매물 상세"></iframe></article></section>
+<p>로컬 가상 자료로 각 화면을 스크롤할 수 있습니다. 실제 전화, 외부 앱, 저장은 연결하지 않았습니다. PNG 원본은 390×844 기준입니다.</p>
+<footer><a href="A16-inputs.png">A16 주소 길이 비교</a><a href="A16-full-end-pair.png">A16 매칭 결과</a></footer>
+</main><script>
+const el=id=>document.getElementById(id),btns=document.querySelectorAll('button')
+let v='A16'
+function show(){
+ const s=el('sample').value,w=Number(el('width').value),state=s==='full'?'matched':s,stem=v+'-'+s
+ btns.forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===v))
+ document.querySelectorAll('article').forEach((art,i)=>{
+ const k=i?'properties':'customers',f=art.querySelector('iframe')
+ f.width=w;f.height=({320:568,360:740,390:844,430:932})[w]
+ f.src='detail.html?v=R&tint='+v+'&state='+state+'&page='+k
+ art.querySelector('a').href=stem+'-'+k+'.png'
+ })
+ el('pair').href=stem+'-pair.png'
+}
+btns.forEach(b=>b.onclick=()=>{v=b.dataset.id;show()})
+el('sample').onchange=el('width').onchange=show;show()
+</script></html>

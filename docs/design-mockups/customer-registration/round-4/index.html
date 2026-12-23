@@ -1,0 +1,40 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 거래종류 선택</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9eff6;color:#172e4b;font:15px/1.5 system-ui,sans-serif;letter-spacing:-.03em}
+main{max-width:1696px;margin:auto;padding:18px}h1{font-size:22px;letter-spacing:-.05em;margin:0}
+nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}button,a,select{font:inherit;font-weight:600;border:1px solid #cdd9e9;border-radius:10px;padding:8px 12px;color:#23436b;background:white;cursor:pointer;text-decoration:none}
+button[aria-pressed=true]{background:#214dad;color:white;border-color:#214dad}
+p{font-size:14px;color:#485f7c;margin:7px 0 15px}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),1fr));justify-items:center}
+article{width:100%;max-width:var(--w);min-width:0}
+h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+h2 a{font-size:13px;padding:6px 8px}
+iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px #20385b10;background:#f9fafb}
+@media(max-width:480px){main{padding:12px}}
+</style>
+<main>
+<h1>고객 등록 · 거래종류</h1>
+<nav><button data-v="all">전체</button><button data-v="A">A 기본 버튼</button><button data-v="B">B 한 줄</button><button data-v="C">C 아이콘 카드</button>
+<select aria-label="너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select>
+<button id="reset">다시 보기</button><a href="../round-1/C-home.png">선택한 첫 화면</a></nav>
+<p>선택지를 누르면 다음 질문이 열립니다. 거래종류를 바꾸려면 선택한 값을 다시 누르세요. 첫 질문만 비교하는 가상 시안입니다. 실제 개인정보는 입력하지 마세요.</p>
+<section></section></main>
+<script>
+const section=document.querySelector('section'),width=document.querySelector('select'), buttons=document.querySelectorAll('[data-v]')
+let view='all'
+function draw(){
+ const w=+width.value,h=({320:568,360:740,390:844,430:932})[w]
+ section.style.setProperty('--w',w+'px')
+ section.replaceChildren()
+ buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view))
+ for(const v of view==='all'?['current','A','B','C']:[view]){
+ const t=({current:'현행',A:'A · 기본 버튼',B:'B · 한 줄',C:'C · 아이콘 카드'})[v]
+ const article=document.createElement('article')
+ article.innerHTML='<h2>'+t+'<a href="'+v+'-deal.png">원본 확대</a></h2><iframe height="'+h+'" title="'+t+'" src="form.html?v='+(v==='current'?v:'C')+'&dealView='+v+'&section=first"></iframe>'
+ section.append(article)
+ }
+}
+buttons.forEach(b=>b.onclick=()=>{view=b.dataset.v;draw()})
+width.onchange=document.querySelector('#reset').onclick=draw;draw()
+</script></html>

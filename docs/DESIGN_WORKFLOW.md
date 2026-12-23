@@ -1,0 +1,245 @@
+# 현장동선 모바일 시안 작업 순서와 새 창 인수인계
+
+**2026-12-23 기준 · 1번 고객리스트와 매물리스트는 [R2를 잠정 선택](design-mockups/customer-property-lists/round-7/README.md)했다. 2번은 A38·H2와 [고객 방문 일정 버튼 스크롤 동작](design-mockups/customer-property-details/round-18/README.md)을 기록했다. J1은 미리보기 기본값이며 J2도 비교할 수 있다. 3번은 준비 중 중단하고 [5번 중 고객 등록 시안](design-mockups/customer-registration/round-1/README.md)을 먼저 제작했다. 전체 디자인 확정 후 서비스에 반영한다.** [비교 결과와 원본](design-mockups/customer-property-lists/README.md) · 이전 홈 A·B안은 참고용이다. 기존 서비스 화면이나 다른 기능의 `PLAN.md`를 변경하는 작업은 포함하지 않는다.
+
+**2026-12-23 확정 사항**　고객·매물 목록과 상세에서 기존 자료의 계약 조건이 누락된 경우에는 회색 점과 회색 항목명만 보인다. ‘입력 필요’와 ‘미입력’ 안내는 등록·수정 화면에서 사용한다. 이전 기록과 다를 경우 [공통 UI 지침](UI_GUIDELINES.md)을 우선한다. 상세 디자인 선택은 별도다.
+
+## 최초 시안 제작 명령 기록
+
+```text
+C:\dev\direction에서 docs/DESIGN_WORKFLOW.md의 1번만 진행해 주세요.
+AGENTS.md, PROJECT_STATUS.md, docs/UI_GUIDELINES.md, docs/DESIGN_PROMPT.md와 1번 인수인계를 읽고,
+고객리스트와 매물리스트를 한 쌍으로 현행 원본과 shadcn/ui A·B·C 시안 각각 3개씩 제작해 주세요.
+기존 문구·기능·노출 조건·순서를 유지하고 같은 정보의 위치, 칸 크기, 행과 묶음을 두 페이지에서 맞춰 주세요.
+같은 역할의 버튼과 배지도 가능한 한 같은 자리에 배치하고 두 목록을 나란히 비교해 주세요.
+실제 렌더링한 PNG, 확대 원본, 비교 결과와 추천안을 보여 주세요. 시안 제작까지만 진행하고 2번은 시작하지 마세요.
+```
+
+## 전체 순서
+
+한 단계에서 선택한 공통 배치와 예외를 다음 단계의 비교 기준으로 넘긴다. 아래 경로는 `src/app` 아래 각 `page.tsx`에 대응한다. 수정·모달·비서처럼 별도 주소가 없는 화면도 함께 다룬다.
+
+| 순서 | 대상 | 이 단계에서 확인할 디자인 |
+| --- | --- | --- |
+| **1** | `/customers` · `/properties` | 고객리스트와 매물리스트의 머리글, 검색·필터, 카드, 공통 위치와 조건 구분. 두 화면을 한 쌍으로 선택한다. |
+| **2** | `/customers/[id]` · `/properties/[id]` | 상세 브리핑, 연락, 금액·입주·조건, 공유와 주요 동작. 목록에서 익힌 위치를 상세로 이어간다. |
+| **3** | `/schedules` · `/schedules/[id]` · `/navi/[scheduleId]` | 날짜·시간·종류, 예정·기록, 일정 안내, 신규·구형 상세, 현장 방문 순서와 네비. 고객·매물 정보가 반복되는 곳을 대조한다. |
+| **4** | `/` · `/updates/[category]` · `/updates/[category]/[slug]` | 로그인 전후 홈, 인사·계정 동작, 바로가기·뉴스·시행 법령, 소식 목록·상세, 공통 안내와 하단 탭. |
+| **5** | `/customers/new` · `/properties/new` · `/schedules/new` 및 세 상세의 수정 상태 | 고객·매물 입력을 먼저 비교하고 일정 입력으로 이어간다. 단계·대화·빈 양식·기존 방문 입력 등 실제 분기별로 입력칸, 선택칸, 확인·오류·저장 화면을 검토한다. |
+| **6** | 상세의 조건 매칭·협업 매칭, 선택·미리보기 · `/chat` · `/chat/new` · `/chat/[threadId]` | 목록 카드의 재사용, 매칭 필터, 문의 준비, 대화와 입력부. 권한별 정보 범위를 대조한다. |
+| **7** | 공통 AI 비서 버튼·말풍선·대화창 | 현행과 소폭 개선 2안. 빛과 글자 대비, 듣기·말하기·입력 구분을 비교한다. |
+| **8** | `/login` · `/signup` · `/signup/input` · `/account` · `/account/edit` · `/about` · `/terms` · `/admin` | 인증·동의, 계정·팀·알림, 소개·안내·약관. 관리자는 별도 화면군으로 분리해 기존 데스크톱 레이아웃과 탭별 권한까지 확인한다. |
+
+## 1번 인수인계
+
+### 범위와 우선순위
+
+- 고객의 희망 조건과 매물의 실제 조건을 두 목록에서 같은 방향으로 찾을 수 있어야 한다. **전체 페이지**를 비교한다. 카드만 떼어 낸 확대본은 보조 자료로 쓴다.
+- A·B·C 각 안에서 두 목록의 등록·전화 버튼과 신규·매칭·공유·입주일 배지의 상대 위치를 대조한다. 네비 버튼 유무, 긴 주소, 배지 건수 변화에도 공통 요소의 정렬선이 유지되는지 확인한다.
+- 현행 기능·명칭·단어·표시 내용·순서가 우선이다. 같은 역할의 정보를 같은 위치에 맞추되 원본 순서가 다르면 행·간격·정렬선으로 대응시킨다. 문구를 줄이거나 아이콘·메뉴 속에 숨기지 않는다.
+- 글자 위계는 현재 약 80%, AI 비서는 약 90% 만족한다는 사용자 평가를 기준으로 삼는다. 일반 화면에는 AI 버튼의 블루·바이올렛을 절제해 적용하고 기존 AI 버튼의 별, 문구, 빛, 그라데이션을 유지한다. 비서 자체 개선은 7번에 맡긴다.
+- 1번의 입력·선택 범위는 **목록 검색, 거래·공유 필터와 목록에서 여는 조작부**다. 등록 버튼은 유지하되 등록·수정 양식 시안은 5번에서 다룬다. 상세·일정·채팅·비서는 공통 카드 재사용과 위치만 참고한다.
+
+### 시작할 때 열어 볼 코드
+
+| 확인 대상 | 파일 |
+| --- | --- |
+| 목록 호출부와 고객 공유 필터 | `src/app/customers/page.tsx`, `src/app/customers/CustomerShareFilter.tsx`, `src/app/properties/page.tsx` |
+| 공통 틀과 실제 표시 범위 | `src/components/AppShell.tsx`, `src/components/BottomTabBar.tsx`, `src/components/AiAssistantButton.tsx`, `src/app/globals.css` |
+| 목록 상단 | `src/components/ListPageHeader.tsx`, `src/components/CustomerSearchInput.tsx`의 `ListSearchInput`, `src/components/DealTypeFilter.tsx`, `src/components/ListShareFilter.tsx` |
+| 목록 카드 | `src/components/CustomerListCard.tsx`와 `src/components/PropertyListCard.tsx`의 `variant="list"`, `src/components/TeamPropertyGroupCard.tsx`, `src/components/PropertyListAddress.tsx` |
+| 카드 내부와 동작 | `src/components/ListMoveIn.tsx`, `src/components/ListConditionBadges.tsx`, `src/components/ListCardAlertBadges.tsx`, `src/components/ListShareChips.tsx`, `src/components/SwipeRevealRow.tsx`, `src/components/PropertyPhoneChoiceModal.tsx`, `src/components/NaviAppModal.tsx` |
+| 표시 조건과 순서 | `src/lib/listCardPresentation.ts`, `src/lib/listDealFilter.ts`, `src/lib/networkShare.ts`, `src/lib/propertyListView.ts`, `src/lib/duplicateEntity.ts` |
+
+과거 참고 자료는 [고객 목록 승인 시안](design-preview/customer-list-approved.html)이다. 현행과 다르면 차이를 기록하고 이번 보존 기준은 현재 화면에서 잡는다. 기존 작업 중인 파일은 덮어쓰지 않는다.
+
+### 현행과 맞춰야 할 항목
+
+1. **상단**　고객리스트·매물리스트, 총 인원·건수와 단위, ‘+ 고객 등록’·‘+ 매물 등록’을 유지한다. 현재 제목 줄은 고정되고 검색·필터는 본문과 함께 움직인다. 고정 영역이 바뀐 안은 첫 화면의 카드 수와 스크롤 중 가림을 원본과 비교한다.
+2. **검색과 선택**　검색창은 ‘이름 · 전화 · 보증금’과 ‘주소 · 호실 · 유형’을 그대로 둔다. 다음 행은 필터 → 전체 → 협업공유 → 팀공유 → 비공유 순이다. ‘필터’ 메뉴는 전체 거래 → 매매 → 전세 → 월세 순이다. 선택 표시와 건수, 검색 전후 집계 기준, 조건별 초기화를 보존한다. 좁으면 순서대로 행을 나눈다.
+3. **목록 카드**　거래·유형, 신규·매칭·공유, 선호지역과 주소, 기본 정보, 입주와 남은 일수, 조건, 금액, 등록일·등록자, 전화·네비 등 원래 나오는 요소를 상태별로 대조한다. 본문 시작선과 금액 끝선, 버튼 위치를 맞춘다. 대출·보증보험·주차·엘베·옵션은 해당 카드에 표시되는 것만 각각 구별한다.
+4. **예외**　본인·공유받은 건, 신규·확인 후, 연락처 유무, 거래별 조건 생략, 계약완료 구역과 건수를 확인한다. 매물은 전체·팀공유에서 조건이 맞을 때 같은 호실의 여러 등록 건을 묶는다. 대표 카드의 등록 건 선택과 전화 선택을 보존하고 개별 카드의 스와이프 동작을 대표 카드에 추가하지 않는다.
+5. **상태와 동작**　검색 결과 없음, 등록 전, 필터 결과 없음, 로딩·실패·재시도, 스와이프 시 계약완료·복구/수정·공유 해제·숨김·삭제 등 실제 권한에 따른 분기를 대조한다. 가상 데이터와 모의 동작으로 확인하고 실제 전화·외부 발송·데이터 변경은 하지 않는다.
+
+### 제작과 제출
+
+1. 같은 가상 계정, 같은 순서와 건수, 같은 화면 크기로 각각의 현행 원본을 먼저 렌더링한다. 고객과 매물에는 대조 가능한 지역·금액·입주일을 사용한다. 한쪽만 주차 조건이 맞지 않는 사례도 포함한다.
+2. 실제 shadcn/ui 컴포넌트를 서비스와 분리된 시안에 사용한다. A는 현행 정돈, B는 항목별 비교, C는 행·묶음·조작부 배치를 중심으로 한다. 각 안의 고객·매물 두 페이지에 같은 규칙을 적용한다.
+3. 기본 비교는 390×844px에서 **현행 2장과 신규 6장**이다. 같은 안의 두 화면을 나란히 보여 주고 원본도 제공한다. 추가로 320·360·430px와 짧은 화면에서 긴 값·선택 전후·스크롤 끝을 점검한다. 필요한 상태는 보조 캡처나 조작 가능한 미리보기로 보여 준다.
+4. 결과는 `docs/design-mockups/customer-property-lists/` 아래에 정리한다. 직접 열어 확인한 PNG와 확대 링크를 대화에 표시한다. 페이지별로 첫 화면의 카드 수, 글자 크기, 순서와 노출, 조작 횟수의 차이를 보고한다. 검증하지 않은 동작은 구분한다.
+5. 추천안과 이유를 제시하고 사용자의 선택을 기다린다. 실제 페이지 구현, 2번 이후 시안, E2E, 커밋·푸시·배포는 이번 명령에 포함되지 않는다.
+
+## 다음 창으로 넘길 기록
+
+단계가 끝나면 이 문서 맨 아래에 **완료 단계 / 원본·시안 경로 / 사용자가 선택한 안 또는 선택 대기 / 공통 배치와 예외 / 검증 결과와 미확인 항목 / 다음 작업**을 남긴다. 추천안과 사용자 선택을 구분한다.
+
+### 2026-12-23 · 1번 목록 한 쌍
+
+- **완료**　고객·매물 목록 현행 2장과 shadcn/ui A·B·C 6장. [원본과 비교](design-mockups/customer-property-lists/README.md) · [로컬 미리보기](design-mockups/customer-property-lists/index.html).
+- **선택 대기**　추천은 B. 두 목록에서 입주와 주차 등 조건의 칸이 맞고 기호로 필요·가능과 불가를 구분한다. 사용자가 선택한 안은 아직 없다.
+- **공통 배치와 예외**　제목과 등록, 검색, 필터, 목록, 하단 탭 순서 유지. 상단 왼쪽 매칭·오른쪽 공유, 지역과 주소 오른쪽 전화, 네비는 전화 왼쪽. 긴 값은 줄바꿈하고 빈 항목은 생략한다. C는 높이 660px 초과에서 필터도 고정한다. 대표 매물은 선택창을 유지하고 스와이프를 제공하지 않는다.
+- **검증**　Chrome 가상 자료로 320·360·390·430px에서 문구·조작 요소 순서, 첫 화면과 중간·끝을 대조했다. 390×844에서 두 목록 모두 네 장이 탭 위에 들어온다. 비서 버튼은 화면 높이와 스크롤에 따라 일부 내용을 가릴 수 있다. 실기기·운영 데이터·실제 발신·E2E는 미검증이다.
+- **다음 작업**　사용자의 1번 선택과 예외를 기다린다. 서비스 반영과 2번은 시작하지 않았다.
+
+### 2026-12-23 · 1번 추가 시안 D·E·F
+
+- **완료**　같은 자료의 현행 2장과 shadcn/ui D·E·F 6장. 기존 A·B·C도 보존했다. [실측 비교와 원본](design-mockups/customer-property-lists/round-2/README.md) · [조작 가능한 비교 화면](design-mockups/customer-property-lists/round-2/index.html).
+- **선택 대기**　추가안 중 추천은 E. 입주와 주차 등 조건을 같은 칸에서 비교하며 금액은 별도 행에 둔다. D는 연속 목록, F는 거래별 색 띠와 전화·네비 묶음이 특징이다.
+- **공통 배치와 예외**　제목만 상단 고정. 두 목록에서 매칭·공유, 지역·주소, 입주와 조건, 전화와 금액 끝선을 맞췄다. 긴 값은 줄을 늘리고 항목과 대표 매물의 노출 조건을 보존했다.
+- **검증**　Chrome 320·360·390·430px에서 문구·조작 요소 순서와 스크롤을 대조했다. 390×844에서 양쪽 모두 4건, 첫 네 건의 하단 위치가 각 안에서 일치한다. 가상 자료로 검색·필터·공유·대표 선택·스와이프를 확인했다. 중간 스크롤에서 비서 버튼이 일부 내용을 가릴 수 있다. 실기기·실제 발신·운영 데이터·E2E는 미검증이다.
+- **다음 작업**　1번의 사용자 선택 대기. 서비스 반영과 2번은 시작하지 않았다.
+
+### 2026-12-23 · 1번 추가 시안 G·H·I
+
+- **완료와 선택 대기**　[원본과 세 쌍](design-mockups/customer-property-lists/round-3/README.md) · [미리보기](design-mockups/customer-property-lists/round-3/index.html). H 추천, 사용자 미선택.
+- **공통 배치와 예외**　사용자가 설명한 기존 여백의 용도에 맞춰 주소·선호지역에 기본 두 줄을 두고, 아직 입력되지 않은 정보와 연락 버튼의 자리를 비워 둔다. 긴 값은 줄을 늘린다. 예시처럼 조건은 독립 행에 초록 ✓, 파랑 −, 연분홍 바탕의 빨강 ×로 표시한다. 거래별 생략과 기존 미입력 표기를 유지한다.
+- **검증**　Chrome 320·360·390·430px에서 입력 전후·긴 값과 기본 목록을 확인했다. H의 390px 예시에서 조건·금액 행의 위치는 동일하다. 첫 화면은 4건에서 3건으로 줄었다. 좁은 화면이나 중간 스크롤에서는 비서와 일부 내용이 겹칠 수 있다. 실기기·외부 동작·E2E는 미검증이다.
+- **다음 작업**　사용자의 1번 선택 대기. 실제 반영과 2번은 진행하지 않았다.
+
+### 2026-12-23 · 1번 추가 시안 J·K·L
+
+- **완료와 선택 대기**　[현행 및 J·K·L 비교](design-mockups/customer-property-lists/round-4/README.md) · [가상 값을 입력하는 미리보기](design-mockups/customer-property-lists/round-4/index.html) · [K 높이 변화](design-mockups/customer-property-lists/round-4/K-growth.png). K 추천, 사용자 선택 대기.
+- **사용자 요청 반영**　직전 H를 기준으로 주소는 짧으면 한 줄, 선호지역·건물명·동호수 등이 추가되면 필요한 만큼 늘린다. 기존 D의 원형 전화·네비와 사용자가 올린 청록·회색 공유 스위치 형태를 사용한다. 팀원 공유는 잠금 안내를 유지한다. K는 기본 정보와 입주일이 함께 들어갈 때만 한 행에 둔다.
+- **검증**　Chrome 320·360·390·430px에서 기본·입력 전후·긴 값의 문구와 가로 넘침, 버튼과 본문 겹침을 대조했다. 390×844 기본 화면에서 J와 K는 고객·매물 각 4건, L은 각 3건이다. 가상 값을 지웠을 때 첫 카드 높이가 복원됐다. 좁은 화면과 중간 스크롤에서 비서가 일부 내용을 가릴 수 있다. 실기기·외부 연결·E2E 미검증.
+- **다음 작업**　1번 선택 대기. 서비스 적용과 2번 미착수.
+
+### 2026-12-23 · 1번 추가 시안 M·N·O
+
+- **완료와 선택 대기**　[현행과 시안 원본](design-mockups/customer-property-lists/round-5/README.md) · [입력 상태별 미리보기](design-mockups/customer-property-lists/round-5/index.html) · [N의 입력 4단계](design-mockups/customer-property-lists/round-5/N-steps.png). M은 현행 개선, N은 K 개선, O는 주소 우선이다. N 추천, 사용자 선택 대기.
+- **공통 배치와 예외**　협업공유 앞의 ✓를 제거하고 기존 권한·전환 동작을 유지했다. 조건 행의 기호는 그대로 둔다. 내용에 따라 필요한 줄만 늘리고 전화·네비와 금액의 오른쪽 기준선을 유지한다. 미리보기 기본 상태는 상세 입력 완료다.
+- **검증**　Chrome 네 크기에서 두 목록과 네 가지 입력 상태를 대조했다. 390px에서 N 첫 매물은 145→145→171→205px이다. 긴 자료나 작은 화면에서는 AI 비서가 일부 본문과 겹친다. 실기기·운영 연결·E2E는 미검증이다.
+- **다음 작업**　사용자의 1번 선택 대기. 서비스 반영 및 2번 미착수.
+
+### 2026-12-23 · 1번 추가 시안 P·Q·R·S·T
+
+- **완료와 선택 대기**　[현행과 다섯 안](design-mockups/customer-property-lists/round-6/README.md) · [매칭 확인 전후](design-mockups/customer-property-lists/round-6/match-comparison.png) · [입력 미리보기](design-mockups/customer-property-lists/round-6/index.html). 거래·유형에 매칭을 붙인 R 추천. 긴 주소가 우선이면 Q. 사용자 선택 대기.
+- **공통 배치와 예외**　네비와 전화는 파랑·청록 아이콘, 투명 배경, 연한 1px 원형 테두리로 통일한다. 매칭 확인 전후 같은 칸을 쓰고 협업공유 앞 체크를 없앤 상태를 유지한다. 내용 길이에 따라 행이 늘어난다. 네비와 전화, 공유 권한은 해당 조건에서만 표시한다.
+- **검증**　Chrome 네 크기, 두 목록, 다섯 상태에서 5안을 확인했다. 390×844 기본 화면에서 P·R·T는 각 4건, Q·S는 각 3건이다. AI 비서가 스크롤 중 일부 내용을 가릴 수 있다. 실기기·외부 연결·E2E 미검증.
+- **다음 작업**　1번 사용자 선택 대기. 서비스 적용 및 2번 미착수.
+
+### 2026-12-23 · 1번 R안의 입력량별 확장 선택과 원형 버튼 비교
+
+- **선택 범위**　직전 입력량별 예시인 R의 자동 확장 배치를 기준으로 한다. 네비·전화의 원형 테두리 농도는 선택 대기. [세 농도 비교](design-mockups/customer-property-lists/round-7/rings.png) · [입력 과정과 원본](design-mockups/customer-property-lists/round-7/README.md).
+- **검증**　R1 20%, R2 14%, R3 8% 중 R2 추천. 투명 배경, 아이콘 색, 1px 선과 44px 터치 영역 유지. Chrome에서 양쪽 목록의 입력 4단계와 4개 폭의 배치 확인. 실기기와 E2E 미검증. 서비스 적용과 2번 미착수.
+
+### 2026-12-23 · 1번 사용자 잠정 선택 R2
+
+- **선택**　고객리스트와 매물리스트에 [R2](design-mockups/customer-property-lists/round-7/README.md)를 잠정 선택했다. 이후 사용자가 수정을 요청하면 [기본 화면](design-mockups/customer-property-lists/round-7/R14-short.png)과 [입력 4단계](design-mockups/customer-property-lists/round-7/R14-steps.png)를 기준으로 비교한다.
+- **공통 배치와 예외**　입력량에 따라 행을 늘리고 거래·유형·매칭은 한 묶음으로 둔다. 협업공유 앞 체크는 생략한다. 전화와 매물 네비는 투명 배경에 불투명도 14%의 1px 원형 테두리를 쓴다. 기존 노출 조건은 유지한다.
+- **확인과 다음 작업**　원본과 수정용 설정값을 기록했다. 이번에는 문서만 갱신했다. 실기기와 E2E는 미검증이다. 추가 요청까지 보류하며 서비스 적용 및 2번은 시작하지 않는다.
+
+### 2026-12-23 · 2번 고객 정보와 매물 정보
+
+- **완료 단계**　1번 R2 잠정 선택을 기준으로 현행과 shadcn/ui A·B·C를 두 상세 페이지에 각각 제작했다. 1번의 이전 보류 기록 이후 사용자 요청으로 2번 시안만 진행했다.
+- **원본·시안 경로**　[현행과 세 안](design-mockups/customer-property-details/README.md) · [미리보기](design-mockups/customer-property-details/index.html) · [B 기본](design-mockups/customer-property-details/B-pair.png) · [B 긴 값](design-mockups/customer-property-details/B-long-pair.png). 오프라인 detail.html과 detail.css를 함께 보존한다.
+- **선택 대기**　B 추천. 390×844 가상 기본 자료에서 금액·입주일·계약 조건·매칭 제목이 양쪽에서 각각 241·343·401·546px에서 시작한다. 사용자 선택은 아직 없다.
+- **공통 배치와 예외**　실제 두 상세 화면의 제목 줄과 표시 순서를 유지했다. R2의 전화·네비 테두리와 공유 전환을 이어받고 긴 값만 아래로 늘렸다. B는 화면 읽기용 상태 문구도 눈에 보이게 했다. 고객은 고정 일정 버튼과 비서를 나란히 놓고 매물은 내용 복사와 주소·복수 연락처를 유지했다.
+- **검증과 미확인**　Chrome에서 두 화면과 11상태·네 폭을 확인했다. 실제 발신·저장·실기기·E2E는 미검증이다. 작은 조작부와 비서 가림은 [보고서](WORK_REPORTS/2026-12-23-customer-property-details.md)에 기록했다.
+- **다음 작업**　2번 시안 선택이나 수정 요청 대기. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 고객·매물 상세 D·E·F·G
+
+- **완료**　[현행과 네 안](design-mockups/customer-property-details/round-2/README.md) · [연락처 비교](design-mockups/customer-property-details/round-2/contacts.png) · [R2 조건 표시](design-mockups/customer-property-details/round-2/conditions.png) · [미리보기](design-mockups/customer-property-details/round-2/index.html).
+- **선택 대기**　E 추천. [기본 화면](design-mockups/customer-property-details/round-2/E-pair.png)에서 양쪽 금액·입주·조건·매칭 시작선이 일치한다. [긴 값](design-mockups/customer-property-details/round-2/E-long-pair.png)은 필요한 행만 늘어난다. G는 연락처를 독립 카드로 분리했다.
+- **공통 배치**　주소와 전화의 개별 테두리를 제거했다. 네비와 전화는 오른쪽에 R2의 14% 원형 테두리를 유지했다. 필요·가능은 초록 체크, 무관은 파란 선, 불가·없음은 연한 빨강 바탕의 가위표, 누락은 회색 점이다. 상세 문구와 주차 비용은 유지하고 옵션은 뒤에 표시한다.
+- **검증과 다음 작업**　Chrome 네 폭과 11개 상태를 대조했다. [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-2.md). 실기기·실제 발신 및 저장·E2E 미검증. 2번 선택 대기, 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 고객·매물 상세 H·I·J
+
+- **확정**　목록과 상세에서 빈 계약 조건은 회색 점과 회색 이름만 표시한다. 노출 대상, 순서, 무관·불가·없음, 이미 입력한 비용과 화면 읽기용 상태를 유지한다. [현행과 변경 후 비교](design-mockups/customer-property-details/round-3/conditions.png).
+- **선택 대기**　[I 추천](design-mockups/customer-property-details/round-3/I-pair.png). 카드 하나와 구분선 하나로 연락처와 거래 정보를 나눈다. H는 한 줄씩 읽고 J는 연락처에 배경색을 둔다. [비교표와 원본](design-mockups/customer-property-details/round-3/README.md) · [조작 가능한 미리보기](design-mockups/customer-property-details/round-3/index.html).
+- **검증과 다음 작업**　[검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-3.md). 2번 수정이나 선택 요청이 오면 round-3의 detail.html과 detail.css에서 이어간다. 1번 R2 잠정 선택 유지. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 고객·매물 상세 K·L·M
+
+- **요청**　이름·주소와 전화 행을 분리하고 금액·상세 내용과 매칭 결과를 다른 구역으로 나눴다. 계약 조건과 각 옵션은 같은 너비와 간격의 칸에 놓는다. 기존 노출 순서와 회색 점 규칙을 유지한다.
+- **선택 대기**　[L 추천](design-mockups/customer-property-details/round-4/L-pair.png). 이름과 전화를 별도 카드에 놓은 K, 전화 행을 청록색으로 강조한 M도 [비교표](design-mockups/customer-property-details/round-4/README.md)에 보관했다. [매칭 한 건](design-mockups/customer-property-details/round-4/L-matched-end-pair.png) · [조건과 옵션](design-mockups/customer-property-details/round-4/conditions.png).
+- **이어서 작업**　[미리보기](design-mockups/customer-property-details/round-4/index.html)의 detail.html과 detail.css를 함께 유지한다. 매물 옵션 첫 칸 아이콘은 시안 제안이다. [확인 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-4.md). 1번 R2 잠정 선택 유지, 2번 수정·선택 대기, 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 고객·매물 상세 N·O·P
+
+- **기준**　투룸 전세는 필수 네 조건을 전부 선택한 사례로 비교한다. 등록 화면의 다섯 가지 옵션만 쓴다. 고객의 ‘희망 옵션’은 작은 제목으로 분리하고 매물 격자 아이콘을 제거했다. 양쪽 모두 옵션 0개면 해당 행 전체를 생략한다. 과거 자료의 누락 표시와 정상 등록 사례를 구분한다.
+- **선택 대기**　[O 추천](design-mockups/customer-property-details/round-5/O-pair.png) · [옵션 없음](design-mockups/customer-property-details/round-5/O-none-pair.png) · [개수별 비교](design-mockups/customer-property-details/round-5/conditions.png) · [현행과 세 안](design-mockups/customer-property-details/round-5/README.md).
+- **이어갈 위치**　[로컬 비교](design-mockups/customer-property-details/round-5/index.html)와 같은 폴더의 detail.html·detail.css. [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-5.md). 1번 R2 잠정 선택 유지. 3번은 준비 중 중단하고 [5번 중 고객 등록 시안](design-mockups/customer-registration/round-1/README.md)을 먼저 제작했다. 전체 디자인 확정 후 서비스에 반영한다.
+
+### 2026-12-23 · 2번 고객·매물 상세 Q·R·S
+
+- **이전 O에서 변경**　고객 ‘희망 옵션’ 제목을 없앴다. 두 상세 모두 선택한 이름만 계약 조건과 같은 칸에 이어서 넣는다. [매매](design-mockups/customer-property-details/round-6/R-compact-pair.png)처럼 앞줄에 자리가 있으면 거기부터 채운다. [개수별 비교](design-mockups/customer-property-details/round-6/conditions.png).
+- **무관 처리**　현재 저장 후에는 고객 무관과 미선택이 같은 빈 목록이다. 둘 다 숨긴다. [옵션 무관 한 칸](design-mockups/customer-property-details/round-6/R-any-pair.png)은 명시적 응답을 별도로 보존할 경우의 제안이다. 기존 빈 목록에 무관을 붙이지 않는다.
+- **선택 대기**　[R 추천](design-mockups/customer-property-details/round-6/R-pair.png) · [현행과 세 안](design-mockups/customer-property-details/round-6/README.md) · [로컬 비교](design-mockups/customer-property-details/round-6/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-6.md). 다음 수정은 round-6의 detail.html·detail.css에서 이어간다. 1번 R2 잠정 선택 유지. 3번은 준비 중 중단하고 [5번 중 고객 등록 시안](design-mockups/customer-registration/round-1/README.md)을 먼저 제작했다. 전체 디자인 확정 후 서비스에 반영한다.
+
+### 2026-12-23 · 2번 상세 R 개선 A·B·C
+
+- 주소와 전화의 안내 문구를 생략한다. 임차인·임대인이 둘 다 있으면 같은 행에 나란히, 한 번호는 전체 폭으로 놓는다. 주차비가 있으면 오른쪽 두 칸에 금액을 함께 적고 엘리베이터는 다음 줄 첫 칸으로 내린다. 선택한 항목만 이어서 놓는다.
+- [B 추천](design-mockups/customer-property-details/round-7/B-full-pair.png) · [이전 R과 비교](design-mockups/customer-property-details/round-7/B-change.png) · [입력과 폭 변경](design-mockups/customer-property-details/round-7/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-7.md). 다음 수정은 round-7의 layout.css와 detail.html에서 이어간다. round-6의 detail.css도 유지한다. 2번 선택 대기, 1번 목록 R2 유지, 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A 배경색
+
+- 사용자가 선호한 round-7 A의 고객명·주소에만 배경을 넣고 전화 행의 구분선은 투명하게 했다. [기존 A와 A1·A2·A3 비교](design-mockups/customer-property-details/round-8/colors.png) · [배치와 주소 길이](design-mockups/customer-property-details/round-8/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-8.md).
+- A1 연한 파랑 추천, 선택 대기. 다음 색상 수정은 round-8/colors.css에서 이어간다. 1번 목록 R2 유지, 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A 고객명·주소와 전화 배경
+
+- 고객명과 고객 전화, 주소와 임차인·임대인 전화 모두 배경색을 채운다. [단색 A4~A7](design-mockups/customer-property-details/round-9/single.png) · [두 색 A8~A11](design-mockups/customer-property-details/round-9/dual.png) · [입력 사례와 화면 크기 변경](design-mockups/customer-property-details/round-9/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-9.md).
+- 하늘색과 민트 A8 추천, 사용자 선택 대기. 다음 수정은 round-9/colors.css를 기준으로 한다. 1번 목록 R2 유지, 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A 단색 배경
+
+- 사용자 지정 기준에 따라 한 시안의 고객명·고객 전화·매물 주소·임차인 전화·임대인 전화는 모두 같은 배경색을 쓴다. 이전 A8~A11 두 색 조합은 제외한다. [기존 단색](design-mockups/customer-property-details/round-10/single.png) · [추가 단색](design-mockups/customer-property-details/round-10/more.png) · [비교 화면](design-mockups/customer-property-details/round-10/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-10.md).
+- 색상 선택 대기. 다음 수정은 round-10/colors.css의 공통 배경색으로 이어간다. 1번 R2 유지. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A 짙은 단색 배경
+
+- [A16 매칭 제목과 같은 남색](design-mockups/customer-property-details/round-11/A16-full-pair.png)과 짙은 색 7개를 비교했다. 각 안은 고객명·주소·전화에 같은 배경을 쓴다. [비교 화면](design-mockups/customer-property-details/round-11/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-11.md).
+- A16 추천, 색상 선택 대기. 다음 색상 수정은 round-11/colors.css를 기준으로 한다. 1번 R2 유지. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A 밝은 단색 배경
+
+- 사용자 요청으로 상단 배경색을 밝게 조정했다. 고객명·주소와 전화는 같은 색, 하단 매칭 제목은 기존 남색이다. [A25 하늘색](design-mockups/customer-property-details/round-12/A25-full-pair.png) · [비교 화면](design-mockups/customer-property-details/round-12/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-12.md).
+- A25 추천, 색상 선택 대기. 다음 수정은 round-12/colors.css에서 이어간다. 1번 R2 유지. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A 주소와 전화번호 칸 분리
+
+- 고객명과 고객 전화, 주소와 각 전화번호를 같은 배경색의 독립된 칸에 넣는다. 임차인·임대인은 같은 줄의 별도 칸으로 두고 한 번호는 전체 폭을 쓴다. [입력별 예시](design-mockups/customer-property-details/round-13/A25-inputs.png) · [비교 화면](design-mockups/customer-property-details/round-13/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-13.md).
+- A25를 예시로 사용했다. 선택 대기. 다음 수정은 round-13/colors.css에서 이어간다. 1번 R2 유지. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A 분리형 옅은 회색
+
+- 주소와 각 전화번호, 고객명과 고객 전화의 분리형 배치와 공통 배경색 원칙을 유지한다. [밝기 비교](design-mockups/customer-property-details/round-14/single.png) · [A33 전체 입력](design-mockups/customer-property-details/round-14/A33-full-pair.png) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-14.md).
+- A33 추천, 선택 대기. round-14/index.html에서 비교하고 round-13/colors.css에서 색상을 조정한다. 1번 R2 유지. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A 분리형 옅은 청회색
+
+- 이름·주소와 각 전화번호의 분리형 배치와 공통 배경색 원칙을 유지한다. [A33과 A35~A39 비교](design-mockups/customer-property-details/round-15/single.png) · [A37 전체 입력](design-mockups/customer-property-details/round-15/A37-full-pair.png) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-15.md).
+- A37 추천, 선택 대기. round-15/index.html에서 비교하고 round-13/colors.css에서 색상을 조정한다. 1번 R2 유지. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 상세 A38 상단 버튼
+
+- A38 본문을 유지하고 상단 작업 버튼을 바꿨다. H0는 직전 A38이다. [H1~H5 비교](design-mockups/customer-property-details/round-16/headers.png) · [H2 전체 입력](design-mockups/customer-property-details/round-16/H2-full-pair.png) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-16.md).
+- H2 추천, 선택 대기. round-16/index.html에서 비교하고 round-16/header.css에서 이어간다. 1번 R2 유지. 서비스 적용과 3번 미착수.
+
+### 2026-12-23 · 2번 고객 상세 H2와 방문 일정
+
+- 사용자 선호는 H2 상단이다. 고객 일정 버튼은 본문 폭 전체를 쓰고 AI 비서는 별도로 위에 뜬다. [하단 비교](design-mockups/customer-property-details/round-17/bottom.png) · [두 안 직접 비교](design-mockups/customer-property-details/round-17/index.html) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-17.md).
+- J1은 16px 위, J2는 위쪽 모서리에 8px 겹친다. J1 추천, 선택 대기. round-17/visit.css와 detail.html에서 이어간다. 매물 H2와 목록 R2 유지. 서비스 적용과 3번 미착수.
+
+## 2번 상세 인수인계 · 2026-12-23
+
+- [다시 시작할 문서와 적용 위치](design-mockups/customer-property-details/round-18/README.md) · [동작 미리보기](design-mockups/customer-property-details/round-18/index.html) · [스크롤 중과 멈춘 뒤](design-mockups/customer-property-details/round-18/compare.png) · [검증 기록](WORK_REPORTS/2026-12-23-customer-property-details-round-18.md).
+- A38 본문과 H2 상단을 유지한다. 고객 조회의 ‘이 고객으로 방문 일정 만들기’는 전체 본문 폭을 쓰며 스크롤 중 접히고 멈추면 서서히 올라온다. 하단 탭과 AI 비서는 고정한다. J1·J2 최종 선택과 전환 시간은 조정 가능하다. 서비스 미적용.
+- 다음 디자인 작업은 **3번 일정 목록·일정 상세·현장 네비**다. 날짜·시간·종류, 예정과 기록, 신규·구형 상세, 방문 순서와 반복되는 고객·매물 정보를 비교한다. 3번은 아직 시작하지 않았다.
+
+## 5번 중 고객 등록 우선 진행 · 2026-12-23
+
+- 2번 직후 사용자의 순서 변경 요청으로 3번은 준비 단계에서 중단했다. 5번 중 고객 신규 등록만 진행했다. 3번 일정 화면, 매물·일정 등록 및 각 수정 화면은 이번 시안 범위에 포함하지 않았다.
+- [현행과 A·B·C](design-mockups/customer-registration/round-1/README.md) · [미리보기](design-mockups/customer-registration/round-1/index.html) · [등록 방식](design-mockups/customer-registration/round-1/methods.png) · [조건 비교](design-mockups/customer-registration/round-1/choices.png) · [검증 기록](WORK_REPORTS/2026-12-23-customer-registration-round-1.md).
+- **고객 등록 첫 화면은 [상단 C안](design-mockups/customer-registration/round-1/C-home.png)으로 선택했다.** 제목 바로 아래에 2×2 카드로 직접 입력·대화로 입력·메시지로 입력·사진으로 입력을 배치한다. 아이콘과 글자는 왼쪽 정렬이다. C2와 C3는 이전 비교 기록으로 둔다.
+- **직접 입력 1/8 거래종류는 [F1 · F형 카드와 E형 중앙 정렬](design-mockups/customer-registration/round-5/README.md)로 선택했다.** F의 색상, 카드 높이 97px, 진행 표시를 유지하고 31px 아이콘 아래에 16px 거래명을 7px 간격으로 중앙 정렬한다. 우측 화살표는 뺀다. [선택 후 한 줄 및 재선택](design-mockups/customer-registration/round-5/F1-jeonse.png) 동작을 유지한다. 실제 서비스 적용은 전체 디자인 확정 후 진행한다.
+- **직접 입력 2/8 매물 유형은 [B안](design-mockups/customer-registration/round-6/README.md)으로 선택했다.** [전세·월세 7개](design-mockups/customer-registration/round-6/B-rent.png)는 4+3, [매매 9개](design-mockups/customer-registration/round-6/B-sale.png)는 3×3으로 배치한다. F1처럼 아이콘 아래에 명칭을 중앙 정렬하고, 선택 후 한 줄 표시와 다시 누르면 펼쳐지는 동작을 유지한다. 기존 유형별 후속 질문 조건과 순서를 따른다.
+- **2/8 [방 수 C · 방만 표시](design-mockups/customer-registration/round-7/README.md)와 [화장실 수 A · 샤워기](design-mockups/customer-registration/round-11/README.md)를 함께 확정했다(2026-12-23).** [비교 원본](design-mockups/customer-registration/round-11/room-shower-apt.png)처럼 파란 선 아이콘 아래에 숫자를 중앙 정렬한다. 방은 개수만큼 칸을 나누며 거실·주방·가구는 생략한다. 화장실은 같은 샤워기를 쓴다. 390px의 6개 선택지는 3열 2행, 칸 높이 71px, 숫자 16px다. [선택 후](design-mockups/customer-registration/round-10/picked.png)는 같은 너비로 한 줄에 놓고 다시 누르면 선택지가 펼쳐진다.
+- 아파트·오피스텔은 방과 화장실 각각 1~6개, 투룸은 방 2개 고정과 화장실 1~6개, [3룸+](design-mockups/customer-registration/round-11/room-shower-plus.png)는 방 3~8개와 화장실 1~8개다. 기존 노출 조건과 자동 진행을 유지한다. [C1·C2·C3](design-mockups/customer-registration/round-8/README.md)와 [D1·D2·D3](design-mockups/customer-registration/round-9/README.md)는 비교 기록이다.
+- **2/8 평형(약)과 등록 입력 상태는 [S5 단일선](design-mockups/customer-registration/round-13/README.md)으로 확정했다(2026-12-23).** [카테고리 이동](design-mockups/customer-registration/round-13/S5-flow.png) 시 현재 항목명 앞에 ▶가 따라간다. 미입력·미선택은 옅은 회색, 현재 칸은 흰 바탕과 #284C91 2px 단일선, 완료는 같은 파란 바탕에 흰 글자와 체크를 쓴다. 평·㎡ 양방향 환산과 재입력, 기존 다음 동작을 유지한다. [이전 배치 비교](design-mockups/customer-registration/round-12/README.md)는 참고용이다. 서비스 적용은 전체 디자인 확정 후 진행한다.
+- **3/8 희망 금액은 [D4 빨간 세로선과 단일 스위치](design-mockups/customer-registration/round-15/README.md)로 확정했다(2026-12-23).** [이전 B안](design-mockups/customer-registration/round-14/README.md)의 배치와 S5 입력 상태를 유지한다. [현재 항목 앞 4×16px 세로선](design-mockups/customer-registration/round-15/D4-move.png)은 필수 별표와 같은 빨강을 사용하고 완료 시 사라진다. 입력 테두리와 완료 칸, 스위치는 짙은 파란색이다.
+- **4/8 희망 지역은 [C형 한 줄 카드](design-mockups/customer-registration/round-16/CB-summary.png)와 [B형 동 선택창](design-mockups/customer-registration/round-16/CB-options.png)을 선택했다(2026-12-23).** 한 구의 동을 모두 선택하면 등록 확인·고객 상세와 같이 ‘강남구 · 전체’로 표시한다. [일부 선택 및 구 선택창 기준](design-mockups/customer-registration/round-16/README.md)을 참고한다. 서비스는 미적용이다.
+- **5/8 입주 희망일은 [A형 카드](design-mockups/customer-registration/round-17/AB-cards.png)와 [B형 중앙 정렬 달력](design-mockups/customer-registration/round-17/AB-calendar.png)으로 확정했다(2026-12-23).** 비입주와 단일은 3/8 D4 단일 스위치와 동일하게 표시한다. [기준과 동작](design-mockups/customer-registration/round-17/README.md) · [확정안 직접 조작](design-mockups/customer-registration/round-17/index.html). 서비스는 미적용이다.
+- **6/8 조건을 알려주세요**는 [앱 인수인계](DESIGN_APP_HANDOFF.md)에 이어서 진행할 작업을 기록했다. [A·B·C 초안](design-mockups/customer-registration/round-18/index.html)은 미확정이며, 선택 색과 간격을 보완한 뒤 PNG 재렌더링과 검증이 남았다. 7/8은 시작하지 않았다.

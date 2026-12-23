@@ -1,0 +1,41 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 3/8 D안 · 현재 항목 표시색</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#142d49;font:15px/1.55 system-ui,sans-serif;letter-spacing:-.025em}
+main{margin:auto;max-width:1700px;padding:18px}h1{font-size:21px;margin:0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,a,select{font:inherit;font-weight:600;border:1px solid #d2deed;border-radius:11px;padding:8px 12px;color:#23436b;background:white;text-decoration:none;cursor:pointer}
+button[aria-pressed=true]{background:#214dad;color:white;border-color:#214dad}p{font-size:14px;color:#485f7c}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),var(--w)));justify-content:center;justify-items:center}
+article{width:100%;max-width:var(--w);min-width:0}
+h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+h2 a{font-size:13px;padding:6px 8px}
+iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px #20385b10;background:#f9fafb}
+@media(max-width:480px){main{padding:8px}}
+</style><main>
+<h1>고객 등록 · 3/8 D안 · 현재 항목 표시색</h1>
+<nav><button data-view="D4">D4 필수 표시색</button><button data-view="two">주황과 비교</button><button data-view="all">이전 세 가지 색</button><button data-view="D1">D1 주황</button><button data-view="D2">D2 보라</button><button data-view="D3">D3 핑크</button><button data-view="D">기존 파랑</button>
+<select id="deal" aria-label="거래종류"><option>전세</option><option selected>월세</option><option>매매</option></select>
+<select id="mode" aria-label="입력 방식"><option value="">단일</option><option value="&amp;range=1">범위</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select><button id="reset">다시 보기</button></nav>
+<nav><a href="D4-compare.png">D4 위치 이동</a><a href="D-colors.png">기존 파랑과 비교</a><a href="D-move.png">보증금에서 월세로</a><a href="D-full.png">전체 화면</a><a href="index.html">이전 D·E·F</a></nav>
+<p>보증금과 월세 칸을 번갈아 눌러 세로선의 이동을 확인하세요. ‘단일’ 스위치를 끄면 ‘부터·까지’가 펼쳐집니다. 예시 값만 사용하세요.</p>
+<section></section></main>
+<script>
+const views=[...document.querySelectorAll('[data-view]')],grid=document.querySelector('section'),w=document.querySelector('#width'),d=document.querySelector('#deal'),mode=document.querySelector('#mode')
+let view='D4'
+function show(){
+ views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ grid.replaceChildren()
+ grid.style.setProperty('--w',w.value+'px')
+ for(const v of view==='two'?['D1','D4']:view==='all'?['D1','D2','D3']:[view]){
+ const a=document.createElement('article')
+ const title=({D:'기존 파랑',D1:'D1 · 주황',D2:'D2 · 보라',D3:'D3 · 핑크',D4:'D4 · 필수 표시색'})[v]
+ const src='form.html?v='+(v==='current'?v:'C')+'&section=area&money=B&look='+v+'&deal='+encodeURIComponent(d.value)+mode.value
+ a.innerHTML='<h2>'+title+'<a href="'+src+'">단독 보기</a></h2><iframe title="'+title+'" height="'+({320:568,360:740,390:844,430:932})[w.value]+'" src="'+src+'"></iframe>'
+ grid.append(a)
+ }
+}
+views.forEach(b=>b.onclick=()=>{view=b.dataset.view;show()})
+d.onchange=w.onchange=mode.onchange=document.querySelector('#reset').onclick=show
+show()
+</script></html>

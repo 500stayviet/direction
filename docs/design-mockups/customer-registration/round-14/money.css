@@ -1,0 +1,84 @@
+/* 고객 등록 3/8 · 기존 금액 컨트롤과 2/8 S5를 유지한다. */
+@layer theme {
+ html[data-money] body[data-v=C] #root main [data-flow-step=money] {
+  --navy:#284c91;--muted:#475d78;--line:#dfe4eb;--blank:#f4f5f7;
+  & article[data-slot=card] {padding:16px 14px 14px!important;border:1px solid #ccdbee!important;border-radius:19px!important;box-shadow:0 2px 5px #1d3d6705!important;gap:0!important}
+  & article>div.pr-12 {padding-bottom:0!important;margin:0 0 6px!important;border:0!important}
+  & h2 {color:#142d49!important;font-size:20px!important;line-height:27px!important}
+  & article [data-slot=badge] {position:absolute!important;right:14px!important;top:17px!important;border:0!important;min-width:42px!important;height:24px!important;border-radius:8px!important;font-size:13px!important;color:#fff!important;background:var(--navy)!important}
+  & article .space-y-2>div>div.space-y-1 {
+    margin:0!important;min-width:0;
+    &+div.space-y-1 {margin-top:8px!important}
+    &>div.flex {min-height:44px;gap:4px!important;margin:0 0 2px!important}
+    &>div.flex>p {font-weight:700!important;font-size:15px!important;gap:7px!important;display:block!important;align-items:center!important;color:#243c57!important}
+    &>div.flex>p>.truncate {margin-left:7px!important;font-weight:500!important;font-size:13px!important;color:#627189!important;overflow:visible!important;white-space:normal!important;word-break:keep-all}
+    &>div.flex>label {min-height:44px;min-width:58px;display:flex;justify-content:flex-end;align-items:center;gap:6px!important;cursor:pointer}
+    &>div.flex>label>span:last-child {font-size:14px!important;color:#3e536b!important}
+    & input[type=checkbox]+span {border:1.5px solid #acb9cd!important;background:white!important}
+    & input[type=checkbox]:checked+span {background:var(--navy)!important;border-color:var(--navy)!important}
+    & input[type=checkbox]:checked+span>span {mask:var(--mark) center/contain no-repeat;width:16px!important;height:16px!important;min-width:16px!important;min-height:16px!important;background:#fff!important}
+    & input[type=checkbox]:focus-visible+span {outline:2px solid var(--navy);outline-offset:2px}
+    & .grid.grid-cols-2 {padding:0!important;gap:8px!important;border:0!important;background:none!important}
+    & .grid>div {min-width:0}
+    & label.block {display:block;position:relative;min-width:0}
+    & label.block>span {margin:0 0 4px!important;font-size:13px!important}
+    & label.block>span span.shrink-0 {font-weight:600!important;color:var(--muted)!important}
+    & label.block:is(:focus-within)>span span.shrink-0 {color:var(--navy)!important}
+    & label.block>:is(input,button) {display:flex;position:relative;min-width:0!important;width:100%!important;min-height:46px!important;height:auto!important;margin:0!important;padding:8px 10px!important;text-align:center!important;justify-content:center;align-items:center;border-radius:12px!important;letter-spacing:-.02em!important;line-height:1.3!important;font-size:16px!important;font-weight:650!important;font-variant-numeric:tabular-nums;box-shadow:none!important;outline:none!important;transition:none!important}
+    & label.block>input {background:var(--blank)!important;color:#142d49!important;border:1px solid var(--line)!important}
+    & label.block>input::placeholder {font-weight:500!important;font-size:14px!important;color:#68788d!important}
+    & label.block>input:focus {background:#fff!important;border:2px solid var(--navy)!important;color:#142d49!important;caret-color:var(--navy)!important}
+    & label.block>button {background:var(--navy)!important;border:1px solid var(--navy)!important;color:white!important;white-space:normal!important;word-break:keep-all;overflow-wrap:anywhere;padding:8px 24px!important}
+    & label.block>button:focus-visible {outline:2px solid var(--navy)!important;outline-offset:2px}
+    & label.block>button::after {content:"";position:absolute;width:16px;height:16px;right:9px;top:50%;transform:translateY(-50%);background:#fff;mask:var(--mark) center/contain no-repeat}
+    &>p.text-xs {margin:0 0 4px!important}
+    &:has(>p.text-xs) label.block>input:not(:focus) {border-color:#d86e77!important}
+  }
+  &[data-flow-current] article .space-y-2>div>div.space-y-1:focus-within>div.flex>p::before,
+  &[data-flow-current]:not(:focus-within) article .space-y-2>div>div.space-y-1:has(input[type=text]):not(div:has(input[type=text])~div)>div.flex>p::before {
+    content:"";display:inline-block;flex:none;width:8px;height:10px;margin-right:5px!important;background:var(--navy);clip-path:polygon(0 0,100% 50%,0 100%)
+  }
+  @media(max-width:359px) {
+    & article[data-slot=card] {padding-inline:11px!important}
+    & article .space-y-2>div>div.space-y-1 label.block>input::placeholder {font-size:13px!important}
+    & article .space-y-2>div>div.space-y-1 .grid label.block>button {padding-inline:17px!important;font-size:15px!important}
+    & article .space-y-2>div>div.space-y-1 .grid label.block>button::after {right:4px;width:13px}
+  }
+ }
+ html[data-money=B] body[data-v=C] #root main [data-flow-step=money] article .space-y-2>div>div.space-y-1 {
+   &+div.space-y-1 {margin-top:12px!important;border-top:1px solid #e3eaf3!important;padding-top:6px!important}
+   &>div.flex>label {position:relative;justify-content:center;min-width:72px;gap:5px!important;isolation:isolate}
+   &>div.flex>label::before {content:"";position:absolute;inset:6px 0;border-radius:10px;z-index:-1;background:var(--blank);border:1px solid var(--line)}
+   &>div.flex>label:has(:checked)::before {background:var(--navy);border-color:var(--navy)}
+   &>div.flex>label:has(:checked)>span:last-child {color:white!important}
+   &>div.flex>label span.relative,& input[type=checkbox]+span {width:16px!important;height:16px!important}
+   & input[type=checkbox]:checked+span {border:0!important}
+   & .grid label.block>span {position:absolute;top:6px;left:11px;z-index:1;pointer-events:none}
+   & .grid label.block>span span.shrink-0 {font-size:12px!important;line-height:16px}
+   & .grid label.block:has(>button)>span span {color:#fff!important}
+   & .grid label.block>:is(input,button) {padding-top:25px!important;min-height:60px!important}
+   & .grid label.block>button::after {top:15px!important;width:14px!important}
+   & .grid label.block>button {padding-inline:6px!important}
+ }
+ html[data-money=C] body[data-v=C] #root main [data-flow-step=money] article .space-y-2>div>div.space-y-1 {
+   display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;column-gap:8px;padding-top:8px!important;
+   &+div.space-y-1 {margin-top:10px!important;border-top:1px solid #e3eaf3!important;padding-top:12px!important}
+   &>div.flex {display:flex;flex-direction:column;align-items:flex-start!important;gap:0!important;margin:0!important}
+   &>div.flex>p {display:block!important;line-height:21px!important}
+   &>div.flex>p>.truncate {display:block!important;margin-left:0!important;font-size:12px!important}
+   &>div.flex>label {justify-content:flex-start}
+   &>div.grid {grid-template-columns:1fr!important}
+   &>div.flex>p>.truncate {white-space:nowrap!important}
+   &>div.grid label.block>:is(input,button) {margin:0!important}
+   &>div.grid label.block {display:grid!important;grid-template-columns:34px minmax(0,1fr)!important;align-items:center;gap:3px}
+   &>div.grid label.block>span {margin:0!important}
+   &>p.text-xs {grid-column:1;grid-row:2}
+   &>div:last-child {grid-column:2;grid-row:1}
+   @media(max-width:380px) {
+     grid-template-columns:93px minmax(0,1fr);column-gap:4px;
+     &>div.grid label.block {grid-template-columns:30px minmax(0,1fr)!important}
+     &>div.flex>p>.truncate {font-size:11px!important}
+     & .grid label.block>input {padding-inline:4px!important}
+   }
+ }
+}

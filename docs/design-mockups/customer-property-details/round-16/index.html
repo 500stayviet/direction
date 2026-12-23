@@ -1,0 +1,29 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>상세 A · A38 상단 버튼 비교</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f8;color:#152b47;font:15px/1.5 system-ui,sans-serif;letter-spacing:-.03em}main{margin:auto;width:min(944px,100%);padding:18px 16px}h1{font-size:21px;margin:0}nav,section,footer{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}a,button,select{display:inline-flex;gap:7px;align-items:center;font:inherit;font-weight:620;padding:7px 9px;background:white;border-radius:10px;border:1px solid #ccd9eb;color:#244663;text-decoration:none;cursor:pointer}button::before{display:none!important;content:'';display:inline-block;width:17px;height:17px;background:var(--swatch);border:1px solid #233b5428;border-radius:50%}button[aria-pressed=true]{border-color:#214b91;box-shadow:inset 0 0 0 1px #214b91;color:#183d7e}section{align-items:start;gap:18px;justify-content:center}iframe{display:block;border:none;border-radius:15px;background:white;box-shadow:0 4px 16px #152d4910;max-width:100%}article{max-width:100%}h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 7px}h2 a,footer a{font-size:13px}p{font-size:13px;color:#526982;margin:8px 0}footer{margin-bottom:16px}
+</style>
+<main><h1>A38 · 내용 복사, 수정, 삭제</h1>
+<nav><button data-id="H0">H0 기존 A38</button><button data-id="H1">H1 둥근 버튼</button><button data-id="H2">H2 아이콘과 글자</button><button data-id="H3">H3 한 줄 묶음</button><button data-id="H4">H4 수정 강조</button><button data-id="H5">H5 아이콘 아래 글자</button></nav>
+<nav><select id="sample" aria-label="표시 조건"><option value="matched">전체 입력 · 내 항목</option><option value="short">기본 입력 · 내 항목</option><option value="foreign">다른 팀원 등록</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select>
+<a id="pair">전체 입력 PNG</a><a href="headers.png">버튼 비교 PNG</a></nav>
+<section><article><h2>고객 정보<a>고객 PNG</a></h2><iframe title="고객 상세"></iframe></article><article><h2>매물 정보<a>매물 PNG</a></h2><iframe title="매물 상세"></iframe></article></section>
+<p>가상 자료로 만든 로컬 미리보기입니다. 삭제와 수정은 저장되지 않습니다. PNG는 390×844 전체 입력 예시입니다.</p>
+<footer><a href="old-new.png">기존 A38과 H2</a><a href="H2-foreign-pair.png">H2 다른 팀원 등록</a><a href="H2-short-pair.png">H2 기본 입력</a><a href="H2-full-end-pair.png">H2 매칭 결과</a></footer>
+</main><script>
+const el=id=>document.getElementById(id),btns=document.querySelectorAll('button')
+let v='H2'
+function show(){
+ const state=el('sample').value,w=Number(el('width').value),stem=v+'-full'
+ btns.forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===v))
+ document.querySelectorAll('article').forEach((art,i)=>{
+ const k=i?'properties':'customers',f=art.querySelector('iframe')
+ f.width=w;f.height=({320:568,360:740,390:844,430:932})[w]
+ f.src='detail.html?v=R&tint=A38&actions='+v+'&state='+state+'&page='+k
+ art.querySelector('a').href=stem+'-'+k+'.png'
+ })
+ el('pair').href=stem+'-pair.png'
+}
+btns.forEach(b=>b.onclick=()=>{v=b.dataset.id;show()})
+el('sample').onchange=el('width').onchange=show;show()
+</script></html>

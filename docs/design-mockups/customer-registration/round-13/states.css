@@ -1,0 +1,171 @@
+/* 등록 2/8 상태 비교. 기존 항목과 실제 focus, aria-pressed, 자동 진행 상태를 사용한다. */
+@layer theme {
+ html[data-area^=S] {
+   --done-bg:#ebf3ff; --done-line:#b9d1f5; --done-ink:#174c9c;
+   --active:#245bca; --ring:#dceaff; --blank:#fff; --line:#cbd6e5;
+   --mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10l4 4 8-9'/%3E%3C/svg%3E");
+   --pencil:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17l4-1L17 6a2.8 2.8 0 0 0-4-4L3 12zM11 4l4 4'/%3E%3C/svg%3E");
+ }
+ html[data-area=S2] {
+   --done-bg:#e7f7f2;--done-line:#b7e5d4;--done-ink:#05684f;
+   --active:#1b58d7;--ring:#d9e7ff;--blank:#f4f6f9;--line:#dfe5ee
+ }
+ html[data-area=S3] {
+   --done-bg:#284c91;--done-line:#284c91;--done-ink:#fff;
+   --active:#9a5207;--ring:#ffe9bf;--blank:#f5f7fa;--line:#dce4ed
+ }
+ html[data-area^=S] body[data-v=C] #root main [data-flow-step=type] {
+   & [data-flow-step] [role=group] button[aria-pressed=false]:not([data-invalid=true]),
+   & [data-flow-step=usableArea] .grid label input:not(:focus) {
+     background:var(--blank)!important;border-color:var(--line)!important;color:#334960!important;
+     box-shadow:none!important;
+   }
+   & [data-flow-step=usableArea] .grid label input::placeholder {color:#697b91!important}
+   & [data-flow-step=usableArea] .grid label:last-child:has(input:placeholder-shown)::after {
+     content:"㎡";position:absolute;right:10px;top:50%;transform:translateY(-50%);color:#52657e;font-size:14px;font-weight:600;pointer-events:none
+   }
+   & [data-flow-step=usableArea] .grid label:last-child input:placeholder-shown {padding-right:27px!important}
+   & [data-flow-step] [role=group] button[aria-pressed=true],
+   & [aria-label="매물 유형"] button[data-room][aria-pressed=true],
+   & [data-flow-step=usableArea] .grid button[data-slot=button] {
+      position:relative!important;background:var(--done-bg)!important;color:var(--done-ink)!important;
+      border:1px solid var(--done-line)!important;box-shadow:none!important;
+      &::after {
+        content:""!important;position:absolute!important;right:10px!important;top:50%!important;
+        width:17px!important;height:17px!important;transform:translateY(-50%)!important;
+        background:var(--done-ink)!important;border:none!important;mask:var(--mark) center/contain no-repeat!important;
+        pointer-events:none!important
+      }
+      & svg {color:var(--done-ink)!important}
+   }
+   & [data-flow-step] [data-expanded-choices] button[aria-pressed=true]::after {top:11px!important;right:4px!important;width:14px!important;height:14px!important}
+   & [data-flow-step=bathroomCount] >.grid>div:first-child:not([role]) p:last-child {background:var(--blank)!important;border-color:var(--line)!important;color:#3a526d!important}
+   /* 평형이 비어 있을 때 두 단위를 묶어서 안내한다. 한쪽이 입력되면 다른 쪽은 환산값이다. */
+   & [data-flow-step=usableArea]>p[data-testid=flow-state-usableArea] {
+     float:left;display:inline-flex;align-items:center;height:21px;line-height:1!important;
+     border-radius:6px;padding:0 7px!important;margin:0 8px 0 0!important;
+     color:#ac353a!important;background:#fff0f0;
+   }
+   & [data-flow-step=usableArea]>label>.grid {clear:both}
+   & [data-flow-step=usableArea]>label>span:first-child {min-height:21px;align-items:center!important}
+   & [data-flow-step=usableArea][data-flow-current]:has(input)>label>span:first-child>span:first-child::before,
+   & [data-flow-step][data-flow-current] [data-expanded-choices]>p::before {
+     content:"";display:inline-block;align-self:center;vertical-align:-2px;flex:none;
+     width:10px!important;height:12px!important;background:var(--active)!important;
+     clip-path:polygon(10% 0,100% 50%,10% 100%);
+   }
+   & [data-flow-step][data-flow-current] [data-expanded-choices]>p::before {margin-right:6px!important}
+   & [data-flow-step=usableArea][data-flow-current]:has(input)>label>span:first-child>span>span.text-gray-600,
+   & [data-flow-step][data-flow-current] [data-expanded-choices]>p:not(:has(span)) {color:var(--active)!important}
+   & [data-flow-step=usableArea] .grid label:focus-within input:focus,
+   & [data-flow-step] [role=group] button[aria-pressed=false]:focus-visible {
+     background:#fff!important;color:#132f50!important;caret-color:var(--active)!important;
+     outline:none!important;border:2px solid var(--active)!important;
+     box-shadow:0 0 0 3px var(--ring)!important;
+   }
+   & [data-flow-step] [role=group] button[aria-pressed=true]:focus-visible {
+     outline:2px solid var(--active)!important;outline-offset:2px!important;
+   }
+   & [data-flow-step=usableArea] .grid label:focus-within::before {
+     content:"";position:absolute;left:10px;top:50%;transform:translateY(-50%);width:17px;height:17px;
+     mask:var(--pencil) center/contain no-repeat;background:var(--active);pointer-events:none;z-index:2;
+   }
+   & [data-flow-step=usableArea] .grid label:focus-within input {padding-left:31px!important}
+   & [data-flow-step=usableArea] .grid label:focus-within input:placeholder-shown {text-align:left!important}
+   & [data-flow-step=usableArea] .grid label:focus-within input:placeholder-shown::placeholder {color:#748299!important}
+   & [data-flow-step=usableArea] .grid label:focus-within input:not(:placeholder-shown) {text-align:center!important;padding-right:30px!important}
+   & [data-flow-step=usableArea] .grid:has(input:focus) button[data-slot=button] {
+      color:#355379!important;background:#f2f6fc!important;border-color:#cedbed!important;
+      &::after {content:none!important}
+   }
+   & [data-flow-step=usableArea] .grid:has(input:focus) button[data-slot=button]::before {
+     content:""!important;position:static;width:16px;height:16px;pointer-events:none;flex:none;
+     background:transparent center/16px 16px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='%233264bb' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h16l-4-4m4 12H4l4 4'/%3E%3C/svg%3E")
+   }
+   @media(max-width:359px) {
+     & [data-flow-step=usableArea] .grid label:focus-within::before {left:6px;width:13px}
+     & [data-flow-step=usableArea] .grid label:focus-within input {padding-left:22px!important}
+     & [data-flow-step=usableArea] .grid label:last-child input:placeholder-shown {padding-right:23px!important}
+     & [data-flow-step=usableArea] .grid label:last-child:has(input:placeholder-shown)::after {right:6px}
+     & [data-flow-step=usableArea] .grid label input::placeholder {font-size:13px!important}
+     & [data-flow-step=usableArea] .grid button[data-slot=button]::after {right:4px!important;width:14px!important}
+   }
+ }
+ html[data-area=S1] body[data-v=C] #root main [data-flow-step=type] [data-flow-step=usableArea] .grid label:focus-within input:focus {box-shadow:0 0 0 2px var(--ring)!important}
+ html[data-area=S3] body[data-v=C] #root main [data-flow-step=type] [data-flow-step=usableArea] .grid label:focus-within input:focus {background:#fff9ed!important;border-color:#c27312!important;box-shadow:0 0 0 3px var(--ring)!important}
+}
+
+/* S4 — 선택 값은 체크로 구분하고 현재 질문과 포커스에만 파랑을 쓴다. */
+@layer theme {
+ html[data-area=S4] {
+   --done-bg:#fff;--done-line:#8594a7;--done-ink:#1d2b3f;
+   --active:#1856d0;--ring:#e0ebff;--blank:#f4f5f7;--line:#e3e6eb;
+ }
+ html[data-area=S4] body[data-v=C] #root main [data-flow-step=type] {
+   & [data-flow-step] [role=group] button[aria-pressed=false]:not([data-invalid=true]),
+   & [data-flow-step] [role=group] button[aria-pressed=false] svg {color:#566173!important}
+   & [data-flow-step=usableArea]>p[data-testid=flow-state-usableArea] {
+     float:right;color:#5b6474!important;background:transparent!important;padding:0!important;margin:0!important;
+   }
+   & [data-flow-step=usableArea][data-flow-current]:has(input)>label>span:first-child>span:first-child::before,
+   & [data-flow-step][data-flow-current] [data-expanded-choices]>p::before,
+   & [data-flow-step=usableArea] .grid label:focus-within::before {content:none!important}
+   & [data-flow-step=usableArea] .grid label:focus-within input:focus {padding-left:12px!important;text-align:center!important}
+   & [data-flow-step=usableArea] .grid:has(input:focus) button[data-slot=button] {
+     color:#465365!important;background:var(--blank)!important;border-color:var(--line)!important;
+   }
+   & [data-flow-step=usableArea] .grid:has(input:focus) button[data-slot=button]::before {filter:grayscale(1)}
+ }
+}
+
+/* S5와 S6는 같은 색으로 완료와 포커스를 구분한다. 기존 단계와 입력 순서를 따른다. */
+@layer theme {
+ html:is([data-area=S5],[data-area=S6]) {
+   --done-bg:#284c91;--done-line:var(--done-bg);--done-ink:white;
+   --active:var(--done-bg);--blank:#f4f5f7;--line:#dfe4eb;
+   --focus-glow:none;
+ }
+ html[data-area=S6] {--focus-glow:0 0 0 3px #dce6f7}
+ html:is([data-area=S5],[data-area=S6]) body[data-v=C] #root main {
+   & [data-flow-step=deal] [role=group] button[data-deal][aria-pressed=true] {
+     --ic:white;background:var(--done-bg)!important;color:white!important;
+     border-color:var(--done-bg)!important;box-shadow:none!important
+   }
+   & [data-flow-step=deal] [role=group] button[data-deal][aria-pressed=true] svg {color:white!important}
+   & [data-flow-step=type] {
+     & [role=group] button[aria-pressed=false]:not([data-invalid=true]),
+     & [role=group] button[aria-pressed=false]:not([data-invalid=true]) svg {color:#526174!important}
+     & [role=group] button[aria-pressed=true] svg {color:white!important}
+     & [role=group] button[data-count][aria-pressed=true] svg,
+     & [role=group] button[data-count][aria-pressed=true] svg * {fill:none!important}
+     & [aria-label="매물 유형"][data-expanded-choices]>p::before {
+       content:"";display:inline-block;margin-right:6px;width:8px;height:10px;
+       background:var(--active);clip-path:polygon(10% 0,100% 50%,10% 100%);
+     }
+     & [data-flow-step=usableArea]>p[data-testid=flow-state-usableArea] {
+       float:right;color:#5b6474!important;background:transparent!important;padding:0!important;margin:0!important;
+     }
+     & [data-flow-step=usableArea] .grid label:focus-within::before {content:none!important}
+     & [data-flow-step=usableArea] .grid label:focus-within input:focus,
+     & [data-flow-step] [role=group] button[aria-pressed=false]:focus-visible {
+       background:white!important;border:2px solid var(--active)!important;box-shadow:var(--focus-glow)!important
+     }
+     & [data-flow-step=usableArea] .grid label:focus-within input:focus {padding-left:12px!important;text-align:center!important}
+     & [data-flow-step=usableArea] .grid:has(input:focus) button[data-slot=button] {
+       color:#465365!important;background:var(--blank)!important;border-color:var(--line)!important;
+     }
+     & [data-flow-step=usableArea] .grid:has(input:focus) button[data-slot=button]::before {filter:grayscale(1)}
+     & [data-flow-step][data-flow-current] [data-expanded-choices]>p,
+     & [data-flow-step=usableArea][data-flow-current]:has(input)>label>span:first-child>span>span.text-gray-600 {
+       font-weight:750!important;color:var(--active)!important
+     }
+     & [data-flow-step=usableArea][data-flow-current]:has(input)>label>span:first-child>span:first-child::before,
+     & [data-flow-step][data-flow-current] [data-expanded-choices]>p::before {
+       width:8px!important;height:10px!important;vertical-align:0;
+     }
+     & [data-flow-step=usableArea] .grid button[data-slot=button]:focus-visible {
+       outline:2px solid var(--active)!important;outline-offset:2px!important
+     }
+   }
+ }
+}

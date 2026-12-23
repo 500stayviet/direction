@@ -1,0 +1,14 @@
+function RoomIcon({name}) {
+ const strokes = {
+   "아파트": "M2 21h20M4 21V5l10-3v19m0-14 6 2v12M7.5 8h.3m2.7 0h.3m-3.3 4h.3m2.7 0h.3m-3.3 4h.3m2.7 0h.3M17 12h.3m-.3 4h.3",
+   "원룸": "M14 21H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v17h-2M3 9h6V3M14 21v-5a5 5 0 0 1 5 5",
+   "투룸": "M14 21H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v17h-2M12 3v9M3 12h5m4 0h4m4 0h1M14 21v-5a5 5 0 0 1 5 5",
+   "3룸+": "M11 21H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v7M12 3v9M3 12h5m4 0h2m-4 0v4m0 4v1M15 18h7m-3.5-3.5v7",
+   "오피스텔": "M3 21h18M5 21V5h14v16M9 5V2.5h6V5M8.5 9h7m-7 3.5h7M10 21v-5h4v5",
+   "상가": "M4 11v10h16V11M2 9l2.5-6h15L22 9a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0Zm5 0 1-6m4 6V3m5 6-1-6M8 21v-6h4v6m3-6h2",
+   "사무실": "M2 15h20M4 15v6m16-6v6M6 4h12v8H6zM12 12v3m-3 3h6",
+   "토지": "m2 20 5-9 5 2 5-2 5 9-6 1-5-2-5 2zM7 11 6 21m6-8-1 6m6-8-1 10M15 5c0 2.5-3 5-3 5S9 7.5 9 5a3 3 0 0 1 6 0Zm-3 0h.01",
+   "건물": "M2 21h20M4 21V9l8-6 8 6v12M8 21v-6h8v6M8 11h1m6 0h1M12 15v6"
+ }
+ return <svg className="room-icon" aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={strokes[name]}/></svg>
+}

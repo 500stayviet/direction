@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 정보 · 방문 일정 버튼 동작</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#173254;font:15px/1.45 system-ui,sans-serif;letter-spacing:-.03em}
+main{display:flex;align-items:center;justify-content:center;gap:44px;min-height:100dvh;padding:18px}
+aside{max-width:282px}h1{font-size:22px;line-height:1.35;margin:8px 0}p{color:#405875}
+iframe{display:block;width:390px;height:min(844px,calc(100dvh - 36px));border:0;border-radius:18px;box-shadow:0 8px 36px #15334b15;background:white}
+select{font:inherit;padding:8px;border:1px solid #cad9e9;border-radius:10px;color:inherit}
+small{color:#2a59bc;font-weight:650}
+@media(max-width:740px){main{padding:0}aside{display:none}iframe{width:min(100%,430px);height:100dvh;border-radius:0}}
+</style>
+<main>
+<aside><small>고객 정보 · A38 / H2</small><h1>방문 일정 버튼</h1>
+<p>오른쪽 고객 정보를 위아래로 스크롤해 보세요. 멈추면 일정 버튼이 다시 올라옵니다.</p>
+<p>하단 탭과 AI 비서는 그대로 유지됩니다. 가상 자료로 만든 미리보기입니다.</p>
+<select id="placement" aria-label="AI 비서 위치"><option value="J1">J1 · 버튼과 16px 간격</option><option value="J2">J2 · 모서리에 8px 겹침</option></select>
+</aside>
+<iframe title="고객 정보 스크롤 시안" src="detail.html?v=R&amp;tint=A38&amp;actions=H2&amp;page=customers&amp;state=matched&amp;visit=J1"></iframe>
+</main>
+<script>
+document.querySelector('select').onchange = event => {
+  const frame = document.querySelector('iframe')
+  const url = new URL(frame.src)
+  url.searchParams.set('visit',event.target.value)
+  frame.src = url.href
+}
+</script></html>

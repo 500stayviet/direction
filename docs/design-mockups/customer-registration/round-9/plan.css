@@ -1,0 +1,37 @@
+/* 방 수가 펼쳐진 상태에만 적용한다. */
+@layer theme {
+ html[data-count^=D] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] {
+   & button[data-count] {
+     min-height:49px!important;gap:8px!important;
+     &:not([aria-pressed=true]):not([data-invalid=true]) {
+       color:#142d49!important;background:#f1f6fd!important;border-color:transparent!important;
+     }
+     & svg.count-icon {width:31px!important;height:22px!important;flex:none!important;color:#456da9!important}
+   }
+   & button[data-count]:focus-visible {z-index:2}
+ }
+ html[data-count=D1] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] {
+   & button[data-count] {
+     min-height:72px!important;gap:5px!important;flex-direction:column!important;
+     & svg.count-icon {width:38px!important;height:27px!important;color:#3566b2!important}
+     &:not([aria-pressed=true]):not([data-invalid=true]) {background:white!important;border-color:#d3e0ef!important}
+   }
+ }
+ html[data-count=D2] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] {
+   & button[data-count] {border-radius:11px!important}
+   @media(max-width:350px){ & button[data-count] {gap:5px!important} }
+ }
+ html[data-count=D3] body[data-v=C] #root main [data-flow-step=roomCount] [data-expanded-choices] {
+    & .grid {
+      gap:0!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;
+      border:1px solid #cedced!important;border-radius:12px!important;overflow:hidden!important;
+      @media(max-width:329px) {grid-template-columns:repeat(3,minmax(0,1fr))!important;row-gap:1px!important;background:#dce5ef!important}
+    }
+    & .grid button[data-count] {
+      min-height:47px!important;border-radius:0!important;
+      &:not([aria-pressed=true]):not([data-invalid=true]) {background:white!important}
+      &:not(:first-child)::before {position:absolute;content:"";left:-1px;top:11px;bottom:11px;width:1px;background:#d2dfed}
+      @media(max-width:329px){ &:nth-child(4)::before {content:none} }
+    }
+ }
+}

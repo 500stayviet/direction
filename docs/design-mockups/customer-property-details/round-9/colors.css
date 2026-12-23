@@ -1,0 +1,48 @@
+/* 상세 A의 이름·주소와 전화번호 배경. 말머리, 값, 터치 범위의 좌표는 유지한다. */
+html[data-tint="A4"] { --top-fill:#E3F0FF; --phone-fill:#E3F0FF; --inner:0; --gap-top:-1px; --rule:#20395622; }
+html[data-tint="A5"] { --top-fill:#DDF4EC; --phone-fill:#DDF4EC; --inner:0; --gap-top:-1px; --rule:#20395622; }
+html[data-tint="A6"] { --top-fill:#EDE8FF; --phone-fill:#EDE8FF; --inner:0; --gap-top:-1px; --rule:#20395622; }
+html[data-tint="A7"] { --top-fill:#FFECDD; --phone-fill:#FFECDD; --inner:0; --gap-top:-1px; --rule:#20395622; }
+html[data-tint="A8"] { --top-fill:#E3EFFF; --phone-fill:#DEF5EE; }
+html[data-tint="A9"] { --top-fill:#ECE6FF; --phone-fill:#E0F3FF; }
+html[data-tint="A10"] { --top-fill:#FFE7D9; --phone-fill:#DFF4EC; }
+html[data-tint="A11"] { --top-fill:#FFF1CB; --phone-fill:#FFE5ED; }
+@layer theme {
+ html[data-tint]:not([data-tint="A"]) #root [data-part=sheet] {
+    [data-part=name], [data-part=touch]:has([data-part=navi],[data-part=call]) {
+      position:relative !important;
+      isolation:isolate;
+      &::before {
+        content:"";
+        position:absolute;
+        z-index:-1;
+        pointer-events:none;
+        inset:0 6px 0;
+        border-radius:11px 11px var(--inner,10px) var(--inner,10px);
+        background:var(--top-fill);
+      }
+    }
+    [data-part=touch]::before { inset-inline:calc(6px - var(--x)) !important; }
+    [data-part=touch]:has([data-part=call]) {
+      border-top-color:transparent !important;
+      &::before {
+        background:var(--phone-fill);
+        top:var(--gap-top,3px);
+        bottom:2px;
+        border-radius:var(--inner,10px) var(--inner,10px) 11px 11px;
+        box-shadow:inset 0 1px var(--rule,transparent);
+      }
+    }
+    [data-part=contacts]:has([title="임차인"]):has([title="임대인"]) {
+      [data-part=touch]:has([title="임차인"])::before {
+        right:0 !important;
+        border-radius:var(--inner,10px) 0 0 11px;
+      }
+      [data-part=touch]:has([title="임대인"])::before {
+        left:0 !important;
+        border-radius:0 var(--inner,10px) 11px 0;
+      }
+      [data-part=touch]:has([title="임대인"])::after { background:#1835532e !important }
+    }
+ }
+}

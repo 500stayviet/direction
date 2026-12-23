@@ -1,0 +1,32 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>고객과 매물 상세 · 연락처와 주차비</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#172d48;font:15px/1.5 system-ui,sans-serif;letter-spacing:-.025em}main{margin:auto;width:min(940px,100%);padding:20px 12px}h1{font-size:21px;margin:0}nav,section,footer{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center}a,button,select{display:inline-block;font:inherit;font-weight:600;padding:7px 12px;background:white;border-radius:10px;border:1px solid #cad9ec;color:#244663;text-decoration:none;cursor:pointer}button[aria-pressed=true]{background:#2151b7;color:white;border-color:#2151b7}section{align-items:start;gap:18px;justify-content:center}iframe{display:block;border:0;border-radius:15px;background:white;box-shadow:0 4px 18px #152d4910;max-width:100%}article{max-width:100%}h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}h2 a,footer a{font-size:13px}p{font-size:13px;color:#526982;margin:8px 0}footer{margin-bottom:16px}
+</style>
+<main><h1>고객과 매물 상세 · 연락처와 주차비</h1>
+<p>전세 투룸 예시입니다. 두 화면을 각각 스크롤할 수 있습니다. 실제 발신, 이동, 저장은 연결하지 않았습니다.</p>
+<nav><button data-id="R">이전 R</button><button data-id="A">A · 번호 오른쪽</button><button data-id="B">B · 큰 번호</button><button data-id="C">C · 번호 왼쪽</button></nav>
+<nav><select aria-label="예시" id="sample"><option value="full">전체 입력 · 주차비 · 두 연락처</option><option value="short">기본 입력 · 한 연락처</option><option value="fee">주차비 · 한 연락처</option><option value="long">주차 불가 · 두 연락처</option><option value="none">옵션 없음</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select>
+<a id="pair">두 화면 PNG</a></nav>
+<section><article><h2>고객 정보<a>고객 PNG</a></h2><iframe title="고객 상세"></iframe></article><article><h2>매물 정보<a>매물 PNG</a></h2><iframe title="매물 상세"></iframe></article></section>
+<footer><a id="change">이전 R과 비교</a><a id="end">전체 입력 하단</a><a href="../round-6/index.html">이전 시안 보기</a></footer><p>PNG 원본은 390×844 화면 기준입니다. 화면 폭이 부족하면 실제 표시 폭에 따라 줄바꿈이 달라집니다.</p>
+</main><script>
+const el=id=>document.getElementById(id),btns=document.querySelectorAll('button')
+let v='B'
+function show(){
+ const s=el('sample').value,w=Number(el('width').value),state=s==='full'?'matched':s
+ const stem=v==='R'?'../round-6/R'+(s==='short'?'':s==='full'?'-filled':'-'+s):v+'-'+s
+ btns.forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===v))
+ document.querySelectorAll('article').forEach((art,i)=>{
+ const k=i?'properties':'customers',f=art.querySelector('iframe')
+ f.width=w;f.height=({320:568,360:740,390:844,430:932})[w]
+ f.src='detail.html?v=R&layout='+v+'&state='+state+'&page='+k
+ art.querySelector('a').href=stem+'-'+k+'.png'
+ })
+ el('pair').href=stem+'-pair.png'
+ el('change').href=(v==='R'?'B':v)+'-change.png'
+ el('end').href=(v==='R'?'../round-6/R-filled':v+'-full')+'-end-pair.png'
+}
+btns.forEach(b=>b.onclick=()=>{v=b.dataset.id;show()})
+el('sample').onchange=el('width').onchange=show;show()
+</script></html>

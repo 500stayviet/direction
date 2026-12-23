@@ -1,0 +1,71 @@
+/* 공통 공간과 독립된 방 수만 설명하는 그림. 매물의 실제 평면과 무관하다. */
+function CountIcon({name}) {
+ const n=parseInt(name,10)
+ const mode=document.documentElement.dataset.count
+ const flat=mode==='C1', across=mode==='C2'
+ const wall=flat?'#ffffff':'#263e60'
+ const ink=flat?'#638fda':'#3865ab'
+ const bedrooms=[]
+ function bed(x,y,w,h,angle=0) {
+   const sc=Math.min(1.23,(angle?h:w)/19,(angle?w:h)/23)
+   return <g transform={'translate('+x+' '+y+') rotate('+angle+') scale('+sc+')'} stroke={ink} strokeWidth="1.35" fill="white">
+    <rect x="-7.5" y="-9.5" width="15" height="19" rx="2"/>
+    <rect x="-4.5" y="-7.5" width="9" height="4.5" rx="1.5" fill="#d2e5ff" stroke="none"/>
+    <path d="M-7.5-1h15v9q0 1.5-1.5 1.5H-6q-1.5 0-1.5-1.5z" fill="#85aff1"/>
+    <path d="M-6 1.5H6" stroke="#e8f4ff"/>
+   </g>
+ }
+ function wing(num,x,y,w,h,side) {
+   if(!num)return
+   const vertical=side==='left'||side==='right'
+   const dx=vertical?w:w/num,dy=vertical?h/num:h
+   for(let i=0;i<num;i++){
+    const a=x+(vertical?0:i*dx),b=y+(vertical?i*dy:0)
+    const gate=vertical?(side==='left'?dx:0):(side==='top'?dy:0)
+    const entry=vertical?'M'+gate+' '+(dy-9)+'v6':'M'+(dx-9)+' '+gate+'h6'
+    const windowPath=vertical?'M'+(gate?0:dx)+' '+(dy*.28)+'v'+dy*.44:'M'+dx*.28+' '+(gate?0:dy)+'h'+dx*.44
+    bedrooms.push(<g key={side+i} data-bed="" transform={'translate('+a+' '+b+')'}>
+      <rect width={dx} height={dy} fill={flat?'#a1c6ff':'#d4e6ff'} stroke={wall} strokeWidth={flat?3:2.2}/>
+      {!flat && <path d={entry} stroke="#f6f8fa" strokeLinecap="butt" strokeWidth="3.2"/>}
+      {!flat && <path d={windowPath} stroke="#8db5ed" strokeWidth="2.6"/>}
+      {bed(dx/2,dy/2,dx-3,dy-3,dx>dy*1.2?90:0)}
+    </g>)
+   }
+ }
+ function kitchen(x,y,s) {
+  return <g data-kitchen="" transform={'translate('+x+' '+y+') scale('+s+')'} stroke="#237f75" strokeWidth="1.55" fill="#8fd8be">
+   <path d="M0 0h32v9H9v12H0z"/>
+   <rect x="4" y="2" width="10" height="5" rx="1.5" fill="#f1fffb"/>
+   <path d="M9 0v3.5"/>
+   <circle cx="22" cy="4.5" r="2" fill="#237f75" stroke="none"/><circle cx="28" cy="4.5" r="2" fill="#237f75" stroke="none"/>
+   <rect x="15" y="15" width="15" height="6" rx="2" fill="white"/>
+  </g>
+ }
+ function living(x,y,s) {
+  return <g data-living="" transform={'translate('+x+' '+y+') scale('+s+')'} stroke="#b7732d" strokeWidth="1.6">
+    <rect x="7" y="0" width="18" height="8" rx="3" fill="#fffdf8"/>
+    <rect x="2" y="14" width="28" height="13" rx="3" fill="#ffdaa0"/>
+    <path d="M16 14v8"/>
+    <path d="M0 15q0-2 2-2h1q2 0 2 2v7h22v-7q0-2 2-2h1q2 0 2 2v10q0 3-3 3H3q-3 0-3-3z" fill="#efae5b"/>
+  </g>
+ }
+ let common
+ if(across){
+   const m=n<=4?n:Math.ceil(n/2),k=n-m
+   const h=k?25:38,low=k?55:80
+   common=<><rect x="2" y={h} width="51" height={low-h} fill="#e2f6ee"/><rect x="53" y={h} width="65" height={low-h} fill="#fff2d9"/>
+   {kitchen(7,h+(low-h-21)/2,1)}{living(70,h+(low-h-26)/2,.92)}</>
+   wing(m,2,2,116,h-2,'top');wing(k,2,low,116,80-low,'bottom')
+ } else {
+   const m=Math.ceil(n/2),k=n-m
+   const l=k?38:56,r=k?82:118
+   common=<><rect x={l} y="2" width={r-l} height="36" fill={flat?'#cef1e4':'#e1f5ed'}/>
+   <rect x={l} y="38" width={r-l} height="42" fill={flat?'#ffe6bc':'#fff1d7'}/>
+   {kitchen((l+r)/2-16,8,1)}{living((l+r)/2-16,45,1)}</>
+   wing(m,2,2,l-2,78,'left');wing(k,r,2,118-r,78,'right')
+ }
+ return <svg aria-hidden="true" className="count-icon" viewBox="0 0 120 82" width="120" height="82" fill="none" strokeLinejoin="round">
+  {common}{bedrooms}
+  <rect x="2" y="2" width="116" height="78" rx="2" stroke={flat?'#6484ad':wall} strokeWidth={flat?2:3.4}/>
+ </svg>
+}

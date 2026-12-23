@@ -1,0 +1,103 @@
+/* round-1의 C 첫 화면에서 직접 입력으로 이어지는 거래종류 카드 */
+@layer theme {
+  html[data-layout-choice] body[data-v=C] #root main [data-flow-step=deal] {
+    --ink:#142d49;
+    --muted:#445e79;
+    --line:#d7e3f0;
+    --key:#214dad;
+    & > article[data-slot=card] {
+      background:white!important;border:1px solid var(--line)!important;border-radius:19px!important;
+      padding:16px 14px 14px!important;box-shadow:0 2px 5px #1d3d6705!important;
+    }
+    & article>div.pr-12 {padding-bottom:0!important;margin:0 0 15px!important;border:0!important}
+    & h2 {color:var(--ink)!important;line-height:1.35!important}
+    & [data-slot=badge] {
+      position:absolute!important;right:14px!important;top:17px!important;display:inline-flex!important;
+      align-items:center!important;justify-content:center!important;
+      min-width:42px!important;height:24px!important;line-height:1!important;
+      border:none!important;border-radius:8px!important;font-size:13px!important;
+      color:#2151ad!important;background:#eaf2ff!important;font-weight:750!important;
+      font-variant-numeric:tabular-nums!important;
+    }
+    & [data-testid="option-거래종류"] >div:first-child {align-items:center!important;margin-bottom:8px!important}
+    & [data-testid="option-거래종류"] p.shrink-0:not([class*=red]) {color:var(--muted)!important;font-weight:650!important;font-size:14px!important}
+    & [data-testid="option-거래종류"] p.text-right {color:#235aab!important;word-break:keep-all!important}
+    & .grid[role=group] {gap:8px!important}
+    & button[data-deal] {
+      --ic:#2354b9;--wash:#edf4ff;--stroke:#c4d6f7;
+      display:flex!important;align-items:center!important;justify-content:center!important;
+      position:relative!important;
+      background:white!important;border:1px solid #cfdeed!important;border-radius:12px!important;
+      font-weight:700!important;font-size:16px!important;letter-spacing:-.02em!important;
+      color:var(--ink)!important;line-height:1.3!important;gap:7px!important;
+      padding:0 4px!important;min-height:54px!important;box-shadow:none!important;
+      &:hover {filter:brightness(.978)}
+      &:active {filter:brightness(.94)}
+      &:focus-visible {outline:3px solid #6d9dee!important;outline-offset:-3px!important}
+    }
+    & button[data-deal="전세"] {--ic:#6b49b2;--wash:#f3f0ff;--stroke:#d8cef6}
+    & button[data-deal="월세"] {--ic:#097c74;--wash:#e8f7f4;--stroke:#bfe5df}
+    & button[data-deal] svg.deal-glyph {display:block!important;color:var(--ic)!important;width:24px!important;height:24px!important;flex:none!important}
+    & [role=group] button[data-deal][aria-pressed=true] {
+      background:var(--wash)!important;color:var(--ic)!important;border-color:var(--ic)!important;
+      box-shadow:inset 0 0 0 1px var(--ic)!important;
+    }
+    & .flex[role=group] button[data-deal] {min-height:46px!important;flex-direction:row!important;gap:9px!important}
+    & .flex[role=group] button[data-deal] svg.deal-glyph {width:23px!important;height:23px!important}
+    & .flex[role=group] button[data-deal][aria-pressed=true]::after {
+      content:""!important;position:absolute;right:16px;width:11px;height:6px;
+      transform:rotate(-45deg) translateY(-2px);border-bottom:2px solid currentColor!important;border-left:2px solid currentColor!important;
+    }
+    & [role=group] button[data-deal][data-missing=true]:not([aria-pressed=true]) {background:#fff7f7!important;border-color:#eea2a2!important}
+    @media(max-width:349px) {
+      & > article[data-slot=card] {padding-inline:11px!important}
+      & .grid[role=group] {gap:6px!important}
+      & button[data-deal] {gap:5px!important}
+      & button[data-deal] svg.deal-glyph {width:21px!important;height:21px!important}
+    }
+  }
+  /* D · 거래명과 그림을 같은 줄에 */
+  html[data-layout-choice=D] body[data-v=C] #root main [data-flow-step=deal] {
+    & article[data-slot=card] {border-color:#d4e2f2!important}
+    & button[data-deal]:not([aria-pressed=true]) svg.deal-glyph {color:#2d5ba5!important}
+  }
+  /* E · 카드 안에서 세 칸만 분리 */
+  html[data-layout-choice=E] body[data-v=C] #root main [data-flow-step=deal] {
+    & article[data-slot=card] {padding-top:0!important}
+    & article>div.pr-12 {background:#e4effb!important;margin:0 -14px 13px!important;border-radius:18px 18px 0 0!important;padding:13px 61px 12px 14px!important}
+    & article [data-slot=badge] {background:#fff!important;top:14px!important}
+    & .grid[role=group] {gap:0!important;border:1px solid var(--line)!important;border-radius:13px!important;padding:4px!important}
+    & .grid[role=group] button[data-deal] {
+      flex-direction:column!important;min-height:81px!important;border-color:transparent!important;border-radius:10px!important;gap:7px!important;
+      & svg.deal-glyph {width:31px!important;height:31px!important;stroke-width:1.85px}
+    }
+    & .grid[role=group] button[data-deal]+button[data-deal]::before {
+      content:'';position:absolute;top:14px;bottom:14px;left:-1px;width:1px;background:var(--line)!important;
+    }
+    & .grid[role=group] button[data-deal][aria-pressed=true] {border-color:var(--ic)!important}
+    & .grid[role=group] button[data-deal][data-missing=true] {border-color:#eea2a2!important}
+    @media(max-width:349px) {& article>div.pr-12 {margin-inline:-11px!important}}
+  }
+  /* F · 첫 화면의 색을 이어받는 세 가지 거래 카드 */
+  html:is([data-layout-choice=F],[data-layout-choice=F1]) body[data-v=C] #root main [data-flow-step=deal] {
+    & [data-slot=badge] {background:#214dad!important;color:white!important}
+    & article>div.pr-12 {margin-bottom:12px!important}
+    & .grid[role=group] button[data-deal] {
+      flex-direction:column!important;align-items:flex-start!important;justify-content:space-between!important;
+      padding:13px 12px 12px!important;min-height:97px!important;
+      gap:10px!important;border-radius:14px!important;
+      &:not([aria-pressed=true]):not([data-missing=true]) {background:var(--wash)!important;border-color:var(--wash)!important}
+      & svg.deal-glyph {width:31px!important;height:31px!important;stroke-width:1.85px}
+      &::after {content:'';position:absolute;right:12px;top:17px;width:6px;height:6px;transform:rotate(45deg);border-top:1.7px solid var(--ic)!important;border-right:1.7px solid var(--ic)!important;opacity:.65}
+    }
+    @media(max-width:349px) {& .grid[role=group] button[data-deal] {padding-inline:10px!important}}
+  }
+  /* F1 · F 카드 안에 E처럼 아이콘과 거래명을 중앙 정렬 */
+  html[data-layout-choice=F1] body[data-v=C] #root main [data-flow-step=deal] .grid[role=group] button[data-deal] {
+    align-items:center!important;
+    justify-content:center!important;
+    gap:7px!important;
+    padding:0 4px!important;
+    &::after {content:none}
+  }
+}

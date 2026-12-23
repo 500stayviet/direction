@@ -1,0 +1,29 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>현장동선 · 고객과 매물 상세 비교</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eaf0f6;color:#142d50;font:14px/1.5 'Pretendard Variable','Malgun Gothic',sans-serif;letter-spacing:-.035em}main{max-width:932px;margin:auto;padding:25px 14px}h1{margin:0;font-size:25px;letter-spacing:-.055em}p{margin:6px 0 16px;color:#50647d}.controls,.gallery,nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}button,select,a{font:inherit;font-weight:650;color:#193655;background:white;border:1px solid #ccdaeb;border-radius:9px;padding:8px 11px;cursor:pointer;text-decoration:none;letter-spacing:inherit}
+button[aria-pressed=true]{background:#204fb4;border-color:#204fb4;color:white}a:hover,button:hover,select:hover{border-color:#5189ee}nav{margin:10px 0}section{width:max-content;max-width:100%}h2{margin:5px 0 8px;display:flex;align-items:center;justify-content:space-between;font-size:16px}h2 a{font-size:12px;padding:4px 9px}iframe{background:white;display:block;border:0;border-radius:15px;box-shadow:0 2px 8px #192c4615;max-width:100%}.gallery{align-items:flex-start;justify-content:center;gap:16px}.controls{margin:10px 0}small{display:block;color:#445e7f}output{display:block;color:#155998;min-height:22px;font-weight:600}.tools{margin-top:20px;display:flex;gap:6px;flex-wrap:wrap}.tools a{font-size:13px}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #72a7fe}
+</style>
+<main>
+<h1>고객과 매물 상세 · 간결한 배치</h1>
+<p>가상 자료 · ✓ 필요·가능　− 무관　× 불가　• 미입력</p>
+<nav><button data-v="current">현행</button><button data-v="H">H · 한 줄씩</button><button data-v="I">I · 한 장에 보기</button><button data-v="J">J · 연락처 강조</button></nav>
+<div class="controls"><select aria-label="입력 상태" id="state"><option value="short">기본 전세</option><option value="mixed">조건 일부 입력</option><option value="before">조건 전체 미입력</option><option value="long">긴 주소 · 복수 연락처</option><option value="monthly">월세 · 무관</option><option value="agency">중개사 연락처</option><option value="sale">매매</option><option value="land">토지</option><option value="foreign">신규 팀공유</option><option value="solo">팀원 없음</option><option value="done">계약완료</option><option value="error">매칭 조회 실패</option></select><select aria-label="화면 크기" id="size"><option>390 × 844</option><option>320 × 568</option><option>360 × 740</option><option>430 × 932</option></select><button id="reset">다시 보기</button><a target="_blank" id="pair">나란히 PNG ↗</a></div>
+<output id="status"></output>
+<div class="gallery"><section><h2>고객 정보<a target="_blank">고객 PNG ↗</a></h2><iframe title="고객 상세"></iframe></section><section><h2>매물 정보<a target="_blank">매물 PNG ↗</a></h2><iframe title="매물 상세"></iframe></section></div>
+<div class="tools"><a href="I-before-pair.png">I · 조건 전체 미입력</a><a href="I-mixed-pair.png">I · 일부 입력</a><a href="I-long-pair.png">I · 상세 입력</a><a href="I-long-end-pair.png">I · 스크롤 끝</a><a href="../../customer-property-lists/round-7/R14-short.png">1번 R2 목록</a><a href="../round-2/E-pair.png">직전 E안</a></div>
+<p>두 화면 안에서 각각 스크롤할 수 있습니다. PNG 원본은 390 × 844 기준입니다. 미리보기에서 공유 상태와 금액 조정을 바꿔도 새로 고치면 초기화됩니다.</p>
+<small>로컬 시안입니다. 이동·편집·삭제·전화·길안내·복사·저장은 실제 서비스와 연결되지 않습니다. 매칭 영역은 결과가 없는 사례로 구성했습니다. 실제 개인정보를 입력하지 마세요.</small>
+</main>
+<script>
+const $=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s));let v='I'
+function update(){
+ const [w,h]=$('#size').value.split(' × ').map(Number),s=$('#state').value,code=v+(['long','before','mixed'].includes(s)?'-'+s:'')
+ all('[data-v]').forEach(b=>b.setAttribute('aria-pressed',String(v===b.dataset.v)))
+ $('#pair').href=code+'-pair.png'
+ $('#status').textContent=['long','short','before','mixed'].includes(s)?'':'현재 예시는 화면에서 비교할 수 있습니다. PNG는 기본 전세 화면입니다.'
+ all('iframe').forEach((x,i)=>{const p=i?'properties':'customers';x.width=w;x.height=h;x.parentElement.querySelector('a').href=code+'-'+p+'.png';x.src='detail.html?v='+v+'&page='+p+'&state='+s})
+}
+all('[data-v]').forEach(el=>el.onclick=()=>{v=el.dataset.v;update()});all('select').forEach(el=>el.onchange=update);$('#reset').onclick=update
+addEventListener('message',e=>{if(all('iframe').some(f=>f.contentWindow===e.source)&&e.data?.listMock)$('#status').textContent='미리보기에서 선택한 동작은 '+(String(e.data.url).includes('/schedules/new')?'방문 일정 만들기':e.data.url)+'입니다. 실제 실행은 생략했습니다.'})
+update()
+</script></html>

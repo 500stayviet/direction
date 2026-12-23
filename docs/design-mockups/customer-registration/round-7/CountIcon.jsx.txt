@@ -1,0 +1,13 @@
+/* 방 수를 표시하는 도식. 실제 구조나 면적을 나타내지 않는다. */
+function CountIcon({name}) {
+ const n=parseInt(name,10)
+ const top=n>2?Math.ceil(n/2):n
+ const bottom=n-top
+ let lines=bottom?'M2 12h24':''
+ for(let i=1;i<top;i++) lines+='M'+(2+i*24/top)+' 3V'+(bottom?12:21)
+ for(let i=1;i<bottom;i++) lines+='M'+(2+i*24/bottom)+' 12V21'
+ return <svg aria-hidden="true" className="count-icon" viewBox="0 0 28 24" width="28" height="24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
+    <rect x="2" y="3" width="24" height="18" rx="2" fill="#edf4ff"/>
+    {lines && <path d={lines}/>}
+ </svg>
+}

@@ -1,0 +1,64 @@
+/* 매물 유형 B를 선택한 후 펼쳐지는 화장실 수. 입력 필요와 선택 순서는 원본을 따른다. */
+@layer theme {
+ html[data-bath] body[data-v=C] #root main [data-flow-step=bathroomCount] [aria-label="화장실 수"] {
+    & >p {font-size:14px!important;font-weight:650!important;margin-bottom:8px!important}
+    & >p:not(:has(span)) {color:#445e79!important}
+    & >.grid {gap:8px!important}
+    & button[data-bath-choice] {
+      display:flex!important;align-items:center!important;justify-content:center!important;
+      padding:0 3px!important;min-height:54px!important;position:relative!important;
+      background:#edf4ff!important;border:1px solid transparent!important;color:#193e77!important;
+      font-size:16px!important;font-weight:700!important;line-height:1.25!important;letter-spacing:-.02em!important;
+      font-variant-numeric:tabular-nums!important;white-space:nowrap!important;border-radius:12px!important;
+      transition:background-color .12s,border-color .12s!important;
+      &:hover {filter:brightness(.97)}
+      &:focus-visible {outline:3px solid #6d9dee!important;outline-offset:-3px!important}
+    }
+    & button[data-bath-choice][data-invalid=true] {background:#fff7f7!important;border-color:#eea2a2!important}
+    & button[data-bath-choice][aria-pressed=true] {
+      background:#edf4ff!important;color:#214dad!important;border-color:#2354b9!important;
+      box-shadow:inset 0 0 0 1px #2354b9!important
+    }
+    & .grid-cols-1 button[data-bath-choice] {
+      min-height:46px!important;
+      &::after {content:"";position:absolute;right:14px;width:10px;height:5px;transform:rotate(-45deg) translateY(-2px);border-bottom:2px solid;border-left:2px solid}
+      & svg {display:none!important}
+    }
+ }
+
+ html[data-bath] body[data-v=C] #root main [data-flow-step=bathroomCount] {
+   & [data-expanded-choices]>.grid:has(>button:nth-child(8)) {grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px!important}
+   & .bath-icon {height:24px!important;width:24px!important;flex:none!important;color:#2655b7!important}
+   & >.grid>div:first-child:not([role]) {
+     & p:first-child {font-size:14px!important;font-weight:650!important;color:#445e79!important;margin-bottom:8px!important}
+     & p:last-child {color:#214dad!important;background:#edf4ff!important;border-radius:12px!important;min-height:46px!important;font-size:16px!important;border:1px solid #ccdcf3!important}
+   }
+ }
+ html[data-bath=A] body[data-v=C] #root main [data-flow-step=bathroomCount] [data-expanded-choices] button[data-bath-choice] {
+   flex-direction:column!important;gap:5px!important;min-height:71px!important;
+   &:not([data-invalid=true]):not([aria-pressed=true]) {background:#f5f8fe!important;border-color:#d7e3f5!important;color:#142d49!important}
+   @media(max-height:660px){min-height:56px!important;gap:2px!important;& svg.bath-icon{width:19px!important;height:19px!important}}
+ }
+ html[data-bath=B] body[data-v=C] #root main [data-flow-step=bathroomCount] [data-expanded-choices] button[data-bath-choice] {
+   gap:6px!important;min-height:49px!important;font-size:16px!important;
+   & svg.bath-icon {width:21px!important;height:21px!important}
+   @media(max-width:359px){gap:4px!important;& svg.bath-icon {width:18px!important;height:18px!important}}
+ }
+ html[data-bath=C] body[data-v=C] #root main [data-flow-step=bathroomCount] [data-expanded-choices]>.grid {
+   display:grid!important;padding:0!important;gap:0!important;border-radius:12px!important;
+   background:#d5e1ef!important;border:1px solid #d0ddef!important;overflow:hidden!important;
+   &:has(>button:nth-child(6):last-child) {grid-template-columns:repeat(6,minmax(0,1fr))!important}
+   &:has(>button:nth-child(8)) {row-gap:1px!important;column-gap:0!important}
+   & button[data-bath-choice] {
+     min-height:47px!important;border-radius:0!important;
+     &:not([aria-pressed=true]):not([data-invalid=true]) {background:white!important;color:#142d49!important}
+     &:not(:first-child)::before {content:"";position:absolute;left:-1px;top:11px;bottom:11px;width:1px;background:#d5e1ef}
+   }
+   &:has(>button:nth-child(8)) button:nth-child(5)::before {content:none}
+   @media(max-width:329px) {
+     &:has(>button:nth-child(6):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))!important;row-gap:1px!important;
+       & button:nth-child(4)::before {content:none}
+     }
+   }
+ }
+}

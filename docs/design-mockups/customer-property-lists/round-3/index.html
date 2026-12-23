@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>현장동선 · 고객과 매물 비교</title>
+<style>
+
+*{box-sizing:border-box}body{margin:0 auto;background:#eef2f7;color:#152740;font:15px/1.5 "Malgun Gothic",sans-serif;max-width:1080px;padding:24px 10px 50px}
+header,footer{max-width:882px;margin:auto}h1{font-size:26px;letter-spacing:-.04em;margin:0}p{margin:4px 0 14px;color:#52647c}
+nav,.tools,section,figcaption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin-bottom:12px}button,select,a{border:1px solid #cdd6e2;border-radius:9px;background:white;color:#294362;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+button[aria-pressed=true]{background:#2656c4;border-color:#2656c4;color:white}
+label{display:flex;gap:5px;align-items:center}select{padding:6px}#msg{min-height:1.6em;color:#2450a5;margin:9px 0}
+section{justify-content:center;align-items:start;gap:22px}figure{margin:0;max-width:100%}figcaption{margin:0 0 8px;justify-content:space-between;font-weight:750}
+iframe{border:0;display:block;background:white;box-shadow:0 1px 8px #1d31511a;outline:1px solid #d4deea;max-width:100%}
+a{font-size:14px;padding:5px 10px}footer{margin-top:20px}
+@media(max-width:810px){section{gap:25px}body{padding:12px 4px 50px}nav{gap:4px}button{font-size:14px;padding:7px}}
+</style>
+<header><h1>고객리스트와 매물리스트</h1>
+<p>가상 자료 12명 · 12건 / 2026.12.23 기준. 상태에서 입력 전후를 비교해 보세요. ✓ 필요·가능 / − 무관 / × 불가 / · 미입력</p>
+<nav><button data-v="current">현행</button><button data-v="G">G · 세로 구분</button><button data-v="H">H · 넓은 주소</button><button data-v="I">I · 연락 분리</button></nav>
+<div class="tools"><label>화면 <select id="size"><option>390 × 844</option><option>320 × 568</option><option>360 × 740</option><option>430 × 932</option></select></label>
+<label>상태 <select id="state"><option value="">전체 목록</option><option value="before">일부 입력 전</option><option value="after">추가 입력 후</option><option value="long">긴 주소와 금액</option><option value="seen">신규 확인 후</option><option value="one">한 건</option><option value="empty">등록 전</option><option value="loading">로딩</option><option value="failed">실패 · 재시도</option><option value="&share=network&deal=sale">필터 결과 없음</option></select></label>
+<label><input id="pos" type="checkbox">비서 왼쪽 배치</label><button id="reset">처음부터</button><a id="pic" target="_blank">기본 화면 PNG ↗</a></div>
+<p id="msg" role="status"></p></header>
+<section><figure><figcaption>고객 <a target="_blank">고객 기본 PNG ↗</a></figcaption><iframe title="고객리스트"></iframe></figure><figure><figcaption>매물 <a target="_blank">매물 기본 PNG ↗</a></figcaption><iframe title="매물리스트"></iframe></figure></section>
+<footer><p><a href="H-change-customers.png" target="_blank">H 고객 입력 전후</a> <a href="H-change-properties.png" target="_blank">H 매물 입력 전후</a> <a href="H-long-pair.png" target="_blank">H 긴 주소</a></p><p>각 목록 안에서 스크롤하고 검색과 필터, 공유, 좌우 스와이프, 전화·네비 선택창을 확인할 수 있습니다. 팀공유에서 봉천동의 등록 2건을 눌러 보세요. 변경은 새로 고침 시 사라집니다.</p><p>등록·상세·복구는 이동 경로만 표시합니다. 전화, 네비 앱 실행, 마이크, 외부 통신과 실제 저장은 연결하지 않았습니다. 실명이나 실제 연락처를 입력하지 마세요. PNG는 기본 390 × 844 화면입니다.</p></footer>
+<script>
+const $=s=>document.querySelector(s),buttons=[...document.querySelectorAll('nav button')],frames=[...document.querySelectorAll('iframe')],pages=['customers','properties']
+let v='H'
+function paint(){
+ const [w,h]=$('#size').value.split(' × ').map(Number)
+ $('#msg').textContent=({current:'현행 · 제목 고정, 검색과 필터는 본문과 함께 이동',G:'G · 왼쪽 거래색과 독립된 금액 행',H:'H · 주소와 건물·호실에 두 줄을 확보하고 넘치면 더 표시',I:'I · 주소는 넓게, 전화와 네비는 기본 정보·입주일 오른쪽에 고정'})[v]
+ $('#pic').href=v+'-pair.png'
+ buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))
+ frames.forEach((f,i)=>{f.parentNode.style.width=w+'px'; f.width=w;f.height=h;f.parentNode.querySelector('a').href=v+'-'+pages[i]+'.png';f.src='list.html?v='+v+'&page='+pages[i]+'&state='+$('#state').value+'&left='+Number($('#pos').checked)})
+}
+buttons.forEach(b=>b.onclick=()=>{v=b.dataset.v;paint()});document.querySelectorAll('select,input').forEach(e=>e.onchange=paint)
+$('#reset').onclick=()=>{$('#state').selectedIndex=0;$('#pos').checked=false;paint()}
+addEventListener('message',e=>{let i=frames.findIndex(f=>f.contentWindow===e.source);if(i<0||!e.data?.listMock)return;$('#msg').textContent=(i?'매물':'고객')+' · 모의 동작  '+e.data.url})
+paint()
+</script></html>

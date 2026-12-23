@@ -1,0 +1,41 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 3/8 현재 항목과 단일 선택</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#142d49;font:15px/1.55 system-ui,sans-serif;letter-spacing:-.025em}
+main{margin:auto;max-width:1700px;padding:18px}h1{font-size:21px;margin:0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,a,select{font:inherit;font-weight:600;border:1px solid #d2deed;border-radius:11px;padding:8px 12px;color:#23436b;background:white;text-decoration:none;cursor:pointer}
+button[aria-pressed=true]{background:#214dad;color:white;border-color:#214dad}p{font-size:14px;color:#485f7c}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),var(--w)));justify-content:center;justify-items:center}
+article{width:100%;max-width:var(--w);min-width:0}
+h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+h2 a{font-size:13px;padding:6px 8px}
+iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px #20385b10;background:#f9fafb}
+@media(max-width:480px){main{padding:8px}}
+</style><main>
+<h1>고객 등록 · 3/8 현재 항목과 단일 선택</h1>
+<nav><button data-view="all">세 안 비교</button><button data-view="D">D 세로선</button><button data-view="E">E 밑줄</button><button data-view="F">F 아이콘</button>
+<select id="deal" aria-label="거래종류"><option>전세</option><option>월세</option><option>매매</option></select>
+<select id="mode" aria-label="입력 방식"><option value="">단일</option><option value="&amp;range=1">범위</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select><button id="reset">다시 보기</button></nav>
+<nav><a href="compare.png">단일과 범위</a><a href="monthly.png">보증금에서 월세로</a><a href="sale.png">매매가</a><a href="full.png">전체 화면</a><a href="../round-14/choices.png">이전 시안</a></nav>
+<p>아파트 25평을 선택한 뒤 희망 금액으로 이동합니다. D와 F에서는 ‘단일’을 해제하고 E에서는 ‘범위’를 눌러 금액 두 칸을 펼칩니다. 파란 금액을 누르면 다시 편집할 수 있습니다. 예시 값만 사용하세요.</p>
+<section></section></main>
+<script>
+const views=[...document.querySelectorAll('[data-view]')],grid=document.querySelector('section'),w=document.querySelector('#width'),d=document.querySelector('#deal'),mode=document.querySelector('#mode')
+let view='all'
+function show(){
+ views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ grid.replaceChildren()
+ grid.style.setProperty('--w',w.value+'px')
+ for(const v of view==='all'?['D','E','F']:[view]){
+ const a=document.createElement('article')
+ const title=({D:'D · 세로선과 스위치',E:'E · 밑줄과 단일·범위',F:'F · 아이콘과 체크 버튼'})[v]
+ const src='form.html?v='+(v==='current'?v:'C')+'&section=area&money=B&look='+v+'&deal='+encodeURIComponent(d.value)+mode.value
+ a.innerHTML='<h2>'+title+'<a href="'+src+'">단독 보기</a></h2><iframe title="'+title+'" height="'+({320:568,360:740,390:844,430:932})[w.value]+'" src="'+src+'"></iframe>'
+ grid.append(a)
+ }
+}
+views.forEach(b=>b.onclick=()=>{view=b.dataset.view;show()})
+d.onchange=w.onchange=mode.onchange=document.querySelector('#reset').onclick=show
+show()
+</script></html>

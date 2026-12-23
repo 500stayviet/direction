@@ -1,0 +1,42 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 5/8 입주 희망일</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f8;color:#142d49;font:15px/1.55 system-ui,sans-serif;letter-spacing:-.025em}
+main{margin:auto;max-width:1700px;padding:18px}h1{font-size:21px;margin:0}nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,a,select{font:inherit;font-weight:600;border:1px solid #d2deed;border-radius:11px;padding:8px 12px;color:#23436b;background:white;text-decoration:none;cursor:pointer}
+button[aria-pressed=true]{background:#284c91;color:white;border-color:#214dad}p{font-size:14px;color:#485f7c}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),var(--w)));justify-content:center;justify-items:center}
+article{width:100%;max-width:var(--w);min-width:0}
+h2{font-size:16px;display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+h2 a{font-size:13px;padding:6px 8px}
+iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px #20385b10;background:#f9fafb}
+@media(max-width:480px){main{padding:8px}}
+</style><main>
+<h1>고객 등록 · 5/8 입주 희망일</h1>
+
+<nav><button data-view="AB">확정안 · A 카드 + B 달력</button><button data-view="all">세 안 비교</button><button data-view="four">현행 포함</button><button data-view="A">A 중앙형</button><button data-view="B">B 양쪽 정렬형</button><button data-view="C">C 표형</button>
+<select id="mode" aria-label="화면 상태"><option value="">선택 전</option><option value="start">시작일 선택창</option><option value="from">종료일 선택 중</option><option value="range">기간 선택창</option><option value="done">기간 확정</option><option value="single">단일 날짜 확정</option><option value="sale">매매</option><option value="off">매매 비입주</option></select>
+<select id="width" aria-label="화면 너비"><option>320</option><option>360</option><option selected>390</option><option>430</option></select><button id="reset">다시 보기</button></nav>
+<nav><a href="compare.png">선택 전후</a><a href="calendar.png">기간 선택</a><a href="single.png">단일 날짜</a><a href="sale.png">매매 비입주</a><a href="full.png">전체 화면</a><a href="../round-16/CB-summary.png">4/8 선택안</a></nav>
+<p>예시 값을 채우는 데 몇 초 걸립니다. 2026년 12월 23일 기준이며, 시작일만 고르고 선택 완료를 누르면 단일 날짜가 됩니다. 등록 정보는 저장되지 않습니다.</p>
+<section></section></main>
+<script>
+const views=[...document.querySelectorAll('[data-view]')],grid=document.querySelector('section'),w=document.querySelector('#width'),mode=document.querySelector('#mode')
+const labels={AB:'A 중앙형 · B 달력',current:'현행',A:'A · 중앙형',B:'B · 양쪽 정렬형',C:'C · 표형'}
+let view='AB'
+function show(){
+ views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ grid.replaceChildren()
+ grid.style.setProperty('--w',w.value+'px')
+ for(const v of view==='four'?['current','A','B','C']:view==='all'?['A','B','C']:[view]){
+   const a=document.createElement('article')
+   const deal=['off','sale'].includes(mode.value)?'매매':'전세'
+   const src='../round-16/form.html?v='+(v==='current'?v:'C')+'&section=area&money=B&look=D4&loc=CB&preview=chosen&move='+v+'&deal='+deal+'&when='+(mode.value==='sale'?'':mode.value)
+   a.innerHTML='<h2>'+labels[v]+'<a href="'+src+'">단독 보기</a></h2><iframe title="'+labels[v]+'" height="'+({320:568,360:740,390:844,430:932})[w.value]+'" src="'+src+'"></iframe>'
+   grid.append(a)
+ }
+}
+views.forEach(b=>b.onclick=()=>{view=b.dataset.view;show()})
+w.onchange=mode.onchange=document.querySelector('#reset').onclick=show
+show()
+</script></html>

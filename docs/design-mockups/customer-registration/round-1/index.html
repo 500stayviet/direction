@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고객 등록 · 5번 디자인 비교</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;letter-spacing:-.02em;color:#132c4a;background:#edf2f8;margin:0}
+main{max-width:1792px;padding:20px;margin:auto}h1{font-size:23px;margin:0 0 6px}p{margin:6px 0 14px;color:#495f75;font-size:14px}nav,footer{display:flex;flex-wrap:wrap;gap:8px;align-items:center}nav{padding:10px 0}
+select,button,a{font:inherit;padding:8px 12px;cursor:pointer;color:inherit;border-radius:10px;border:1px solid #cbd9e7;background:white;text-decoration:none}
+label{display:flex;gap:6px;align-items:center}button[aria-pressed=true]{background:#204fb4;color:white;border-color:#204fb4}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(var(--w),100%),1fr));gap:18px;justify-items:center;align-items:start;margin:12px auto 20px}
+article{width:100%;max-width:var(--w);min-width:0}h2{font-size:16px;margin:0 0 8px;display:flex;align-items:center;justify-content:space-between}
+h2 a{font-weight:500;padding:5px 8px;font-size:13px}
+iframe{width:100%;border:0;border-radius:16px;display:block;background:#f9fafb;box-shadow:0 2px 13px #0a23360d}
+footer a,footer button{font-size:14px} @media(max-width:620px){main{padding:12px}h1{font-size:20px}}
+</style>
+<main><h1>고객 등록</h1><p>같은 고객의 등록 과정을 비교합니다. 각 화면 안에서 직접 선택하거나 아래 단계로 이동할 수 있습니다.</p>
+<nav><label>화면<select id="stage"></select></label>
+<label>너비<select id="width"><option>320</option><option>360</option><option selected>390</option><option>430</option></select></label>
+<button data-view="all">전체</button><button data-view="A">현행과 A</button><button data-view="B">현행과 B</button><button data-view="C">현행과 C</button>
+<button id="reset">다시 열기</button></nav>
+<p>가상 고객으로 만든 오프라인 시안입니다. 실제 개인정보를 입력하지 마세요. 저장·음성·카메라·메시지 분석·복사는 실행되지 않습니다. PNG는 390px 기준입니다.</p>
+<section></section>
+<footer><a href="methods.png">등록 방식 비교</a><a href="choices.png">조건 비교</a><a href="B-flow.png">B 입력 흐름</a><a href="README.md">설계 기록</a></footer>
+</main>
+<script>
+const $=s=>document.querySelector(s),viewNames={current:'현행',A:'A · 세로 카드',B:'B · 항목별 정렬',C:'C · 두 칸 배치'}
+const stages={home:'입력 방식',first:'직접 입력',missing:'거래 미선택',money:'유형과 금액',date:'지역과 입주',conditions:'조건 · 모두 필요',any:'조건 · 주차 무관',memo:'연락처와 추가내용',review:'입력 내용 확인',share:'공유 범위',saved:'등록 완료',talk:'대화로 입력',msg:'메시지로 입력',photo:'사진으로 입력',blank:'고객등록 양식'}
+for(const [id,t] of Object.entries(stages))$('#stage').add(new Option(t,id))
+let view='all'
+function draw(){
+ const w=Number($('#width').value),h=({320:568,360:740,390:844,430:932})[w],s=$('#stage').value
+ const section=$('section'),data=['money','date','conditions','any','memo','review','share','saved'].includes(s)?'full':''
+ const shot=({missing:'missing',memo:'contact',msg:'message',talk:'mic'})[s]||s
+ section.replaceChildren()
+ section.style.setProperty('--w',w+'px')
+ section.style.maxWidth=(view==='all'?4:2)*(w+18)-18+'px'
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
+ for(const v of view==='all'?Object.keys(viewNames):['current',view]){
+ const a=document.createElement('article')
+ const url='form.html?v='+v+'&data='+data+'&section='+(s==='missing'?'error':s)
+ a.innerHTML='<h2>'+viewNames[v]+'<a href="'+v+'-'+shot+'.png">PNG 확대</a></h2><iframe title="'+viewNames[v]+'" height="'+h+'" src="'+url+'"></iframe>'
+ section.appendChild(a)
+ }
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;draw()})
+$('#stage').onchange=$('#width').onchange=$('#reset').onclick=draw
+draw()
+</script></html>
