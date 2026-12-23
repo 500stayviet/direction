@@ -12,6 +12,9 @@ import {
   navTarget,
 } from "@/lib/aiAssistantActions";
 
+import { agendaKindFromText } from "@/lib/aiAssistantAgenda";
+import type { ScheduleKind } from "@/lib/types";
+
 /** 검색하면서 함께 요청한 것: 전화번호·주소를 소리로 읽기, 전화 걸기(버튼 안내), 네비(상세 안내) */
 export type SearchAsk = { phone: boolean; address: boolean; call: boolean; navi: boolean };
 
@@ -23,7 +26,7 @@ export type AiRouteResult =
   /** 고객·매물 검색. 말한 단어가 모두 들어 있는 항목을 찾는다(목록 화면의 글자 검색과 같은 규칙) */
   | { kind: "search"; target: "customer" | "property" | "both"; words: string[]; ask: SearchAsk }
   /** 방문 일정 만들기(말한 내용을 읽어 칸을 채우는 비서 대화를 시작한다) */
-  | { kind: "agenda" }
+  | { kind: "agenda"; agendaKind: ScheduleKind }
   | { kind: "ask"; say: string }
   | { kind: "choose"; say: string; choices: { targetId: string; label: string; href: string }[] }
   | { kind: "refuse"; say: string }
@@ -175,9 +178,8 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
 
   // "내일 3시 김철수 고객 방문 일정 만들어줘": 방문 일정을 새로 만드는 말(등록된 일정을 가리키는 말은 제외)
   const tn = t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "");
-  if ((t.includes("일정") || t.includes("스케줄")) && t.includes("방문") && NEW_WORDS.some((w) => tn.includes(w))) {
-    return { kind: "agenda" };
-  }
+  const agendaKind = (t.includes("일정") || t.includes("스케줄")) && NEW_WORDS.some((w) => tn.includes(w)) ? agendaKindFromText(t) : null;
+  if (agendaKind) return { kind: "agenda", agendaKind };
 
   const query = findScheduleQuery(t, t.replace(/(등록|추가|입력|작성)(된|한|했)/g, ""));
   if (query) return { kind: "schedule", ...query };

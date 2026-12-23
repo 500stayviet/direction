@@ -15,25 +15,30 @@ import {
   buildScheduleBrief,
   type ScheduleBrief,
 } from "@/lib/aiAssistantSchedule";
-import { scheduleDate } from "@/lib/scheduleAgenda";
+import { SCHEDULE_LABEL, agendaHasCustomer, scheduleDate } from "@/lib/scheduleAgenda";
 import {
   agendaSummary,
+  askFor,
   classifyAgendaReply,
   findCustomerMatches,
   isPastAgenda,
   matchedPropertyFor,
+  mergeAiRead,
   mergeVisitText,
   newAssistantAgenda,
   optionalMissing,
   requiredMissing,
   type AssistantAgenda,
 } from "@/lib/aiAssistantAgenda";
-import { agendaClashes, saveAssistantVisit } from "@/lib/aiAssistantAgendaSave";
+import { agendaClashes, saveAssistantAgenda } from "@/lib/aiAssistantAgendaSave";
+import { AGENDA_AI_MAX_CALLS } from "@/lib/aiAssistantAi";
+import { requestAgendaAi } from "@/lib/aiAssistantAiClient";
 import { visitConvToProperties } from "@/lib/agendaVisitProperties";
-import { applyListedToProperty } from "@/components/PropertyLoadPicker";
+import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
+import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
 import { loadPropertyDetail } from "@/lib/storage";
-import type { Customer } from "@/lib/types";
+import type { Customer, ScheduleKind } from "@/lib/types";
 import { AgendaListCardBody } from "@/components/AgendaCardParts";
 import { CustomerListCard } from "@/components/CustomerListCard";
 import { PropertyListCard } from "@/components/PropertyListCard";
@@ -113,6 +118,8 @@ export function AiAssistantPanel({
   // 방문 일정 만들기 대화(있는 동안은 말을 먼저 이 흐름이 받는다)
   const agenda = useRef<AssistantAgenda | null>(null);
   const agendaBusy = useRef(false);
+  // AI 서비스가 문장을 읽는 동안(그사이 들어온 말은 받지 않는다)
+  const agendaReading = useRef(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const wantFocus = useRef(false);
@@ -217,15 +224,21 @@ export function AiAssistantPanel({
       agenda.current = next;
       reply(line, extra, spoken);
     };
-    const required = requiredMissing(s);
-    if (required.length) {
-      s = { ...s, stage: "collect" };
-      const ask = `${required.join(", ")}을(를) 말씀해 주세요.`;
-      const hasAny = s.draft.date || s.draft.time || s.draft.guestName || s.draft.customerId;
-      return finish(s, hasAny ? `${agendaSummary(s)}\n${ask}` : `방문 일정을 만들게요. ${ask}`, { actions: ["취소"] }, ask);
-    }
+    // 비어 있는 필수 칸은 하나씩 묻는다. 고객 거래 종류·금액은 등록 고객 확인을 마친 뒤에 묻는다.
+    const isDeal = (label: string) => label === "거래 종류" || label === "금액";
+    const askRequired = (label: string) => {
+      const first = askFor(s, label);
+      const retries = first.slot && s.asked === first.slot ? s.retries + 1 : 0;
+      const next: AssistantAgenda = { ...s, stage: "collect", asked: first.slot, retries };
+      const a = askFor(next, label);
+      const hasAny = next.draft.date || next.draft.time || next.draft.guestName || next.draft.customerId || next.draft.contactPhone || next.draft.dealType;
+      const intro = `${next.draft.kind === "visit" ? "방문 일정" : SCHEDULE_LABEL[next.draft.kind]}을 만들게요. 날짜, 시간, 고객명, 장소를 한 번에 말씀하셔도 돼요.`;
+      return finish(next, hasAny ? `${agendaSummary(next)}\n${a.say}` : `${intro}\n${a.say}`, { actions: ["취소"] }, hasAny ? a.spoken : `${a.spoken}`);
+    };
+    const coreNeeds = requiredMissing(s).filter((l) => !isDeal(l));
+    if (coreNeeds.length) return askRequired(coreNeeds[0]!);
     // 같은 이름의 등록 고객이 있는지 확인(없으면 말없이 직접 입력 고객으로 넘어간다)
-    if (!s.draft.customerId && !s.customerChecked) {
+    if (agendaHasCustomer(s.draft.kind) && s.draft.guestName.trim() && !s.draft.customerId && !s.customerChecked) {
       if (customers.loading) return finish(s, SEARCH_LOADING);
       const found = customers.failed ? [] : findCustomerMatches(s.draft.guestName, customers.items, myId);
       if (found.length === 0) s = { ...s, customerChecked: true };
@@ -236,12 +249,15 @@ export function AiAssistantPanel({
           : finish(s, `같은 이름의 등록 고객이 ${found.length}명 있어요. 불러올 고객을 눌러 주세요. 새로 입력하려면 "새로 입력"이라고 말씀해 주세요.`, { customerPick: found, actions: ["새로 입력"] }, `같은 이름의 등록 고객이 ${found.length}명 있어요. 불러올 고객을 눌러 주세요.`);
       }
     }
+    const dealNeeds = requiredMissing(s).filter(isDeal);
+    if (dealNeeds.length) return askRequired(dealNeeds[0]!);
+    if (s.asked || s.retries) s = { ...s, asked: null, retries: 0 };
     // 등록 고객과 매칭된 매물 중에 말한 주소가 있으면 그 매물을 쓴다
-    if (s.draft.customerId && s.prop?.address && !s.matched) {
+    if (s.prop?.address && !s.matched && (s.draft.kind !== "visit" || s.draft.customerId)) {
       try {
         const loaded = await loadListedPropertiesListForEntry();
         const customer = customers.items.find((c) => c.id === s.draft.customerId);
-        const hit = loaded.ok ? matchedPropertyFor(s.prop.address, customer, loaded.items, myId) : null;
+        const hit = loaded.ok ? matchedPropertyFor(s.prop.address, customer, loaded.items, myId, s.draft.kind !== "visit") : null;
         if (hit) s = { ...s, matched: hit };
       } catch {
         /* 못 찾으면 받은 내용으로 직접 입력 매물을 만든다 */
@@ -249,9 +265,17 @@ export function AiAssistantPanel({
     }
     const name = customers.items.find((c) => c.id === s.draft.customerId)?.name;
     const summary = agendaSummary(s, name);
-    if (!s.prop && !s.matched && !s.propDeclined) {
+    // 방문 매물을 한 건 받았으면 더 추가할지 묻는다
+    if (s.draft.kind === "visit" && (s.prop || s.matched) && !s.moreDeclined && s.extra.length + 1 < MAX_SCHEDULE_PROPERTIES) {
+      s = { ...s, stage: "propMore" };
+      return finish(s, `${summary}\n추가할 매물이 더 있나요? 아니면 이대로 진행할까요?`, { actions: ["매물 추가", "이대로 진행"] }, "추가할 매물이 더 있나요? 아니면 이대로 진행할까요?");
+    }
+    // 방문은 방문 매물, 계약·잔금·입주는 물건지 주소를 입력할지 묻는다(임장·기타는 묻지 않는다)
+    const offerKind = s.draft.kind === "visit" ? "방문 매물 정보" : s.draft.kind === "outing" || s.draft.kind === "other" ? "" : "물건지 주소";
+    if (offerKind && !s.prop && !s.matched && !s.propDeclined) {
       s = { ...s, stage: "propOffer" };
-      return finish(s, `${summary}\n방문 매물 정보도 입력할까요? 아니면 이대로 일정을 만들까요?`, { actions: ["매물 입력", "이대로 만들기"] }, "방문 매물 정보도 입력할까요? 아니면 이대로 일정을 만들까요?");
+      const q = `${offerKind}도 입력할까요? 아니면 이대로 일정을 만들까요?`;
+      return finish(s, `${summary}\n${q}`, { actions: [offerKind === "물건지 주소" ? "주소 입력" : "매물 입력", "이대로 만들기"] }, q);
     }
     s = { ...s, stage: "final" };
     return finish(s, `${summary}\n이대로 일정을 만들까요? 빠진 내용을 알려드릴까요?`, { actions: ["일정 만들기", "빠진 내용 알려줘"] }, "이대로 일정을 만들까요? 빠진 내용을 알려드릴까요?");
@@ -279,16 +303,23 @@ export function AiAssistantPanel({
         }
       }
       const uid = myId;
-      const props = s.matched
-        ? await (async () => {
-            const fresh = uid ? await loadPropertyDetail(s.matched!.id, uid) : undefined;
-            if (!fresh || fresh.contractCompleted) throw new Error("선택한 매물을 확인할 수 없어요.");
-            return [{ ...applyListedToProperty(createId("prop"), fresh, ""), visitManualTime: false }];
-          })()
-        : s.prop?.address.trim()
-          ? visitConvToProperties([{ id: createId("prop"), ...s.prop, address: s.prop.address, notes: s.prop.notes }])
-          : [];
-      const saved = await saveAssistantVisit({ ...s.draft, propertyIds: props.map((p) => p.id) }, props);
+      const visit = s.draft.kind === "visit";
+      const entries = [...s.extra, { prop: s.prop, matched: s.matched }];
+      const props = (
+        await Promise.all(
+          entries.map(async (e) => {
+            if (e.matched) {
+              const fresh = uid ? await loadPropertyDetail(e.matched.id, uid) : undefined;
+              if (!fresh || fresh.contractCompleted) throw new Error("선택한 매물을 확인할 수 없어요.");
+              return visit ? [{ ...applyListedToProperty(createId("prop"), fresh, ""), visitManualTime: false }] : [listedToScheduleProperty(fresh)];
+            }
+            return visit && e.prop?.address.trim() ? visitConvToProperties([{ id: createId("prop"), ...e.prop, address: e.prop.address, notes: e.prop.notes }]) : [];
+          })
+        )
+      ).flat();
+      // 방문 외에는 등록 매물이 없으면 말한 주소를 일정의 물건지로 저장한다
+      const location = !visit && !s.matched ? s.prop?.address.trim() ?? "" : "";
+      const saved = await saveAssistantAgenda({ ...s.draft, location, propertyIds: props.map((p) => p.id) }, props);
       agenda.current = null;
       reply("일정을 만들었어요. 일정 화면에서 확인할 수 있어요.", {
         choices: [{ targetId: "schedules", label: "일정 보기", href: `/schedules/${saved.id}?from=schedules` }],
@@ -297,6 +328,34 @@ export function AiAssistantPanel({
       reply(error instanceof Error && error.message ? error.message : "일정을 만들지 못했어요. 다시 말씀해 주세요.");
     } finally {
       agendaBusy.current = false;
+    }
+  };
+
+  /**
+   * 한 문장을 읽어 일정 내용에 합친다. 규칙이 먼저 읽고, 첫 문장이거나 규칙이 아무것도 못 읽었으면 AI 서비스에 보낸다.
+   * AI 호출은 일정 1건당 AGENDA_AI_MAX_CALLS 번까지이고, 넘으면 규칙으로만 읽는다(못 읽은 말은 메모).
+   */
+  const readAgendaSentence = async (s: AssistantAgenda, spoken: string, first: boolean): Promise<AssistantAgenda> => {
+    const now = new Date();
+    const memoLeftover = !first && ["collect", "propInput", "final"].includes(s.stage);
+    const rulesOnly = mergeVisitText(s, spoken, now, { memoLeftover });
+    const changed = JSON.stringify([rulesOnly.draft, rulesOnly.prop]) !== JSON.stringify([s.draft, s.prop]);
+    const wantsAi = spoken.trim().length >= 2 && (first || (!changed && classifyAgendaReply(spoken) === "other"));
+    if (!wantsAi || s.aiCalls >= AGENDA_AI_MAX_CALLS) return rulesOnly;
+    const keyOf: Record<string, string> = { date: "date", time: "time", customer: "guestName", deal: "dealType", amount: "deposit", address: "address", title: "title" };
+    const empty = requiredMissing(s).map((l) => (l === "날짜" ? "date" : l === "시간" ? "time" : l.startsWith("고객명") ? "guestName" : l === "거래 종류" ? "dealType" : l === "금액" ? "deposit" : l === "주소" ? "address" : "title"));
+    const ai = await requestAgendaAi({ text: spoken, kind: s.draft.kind, today: scheduleDate(now), asked: s.asked ? keyOf[s.asked] : undefined, empty });
+    return { ...mergeAiRead(s, ai, spoken, now, { memoLeftover }), aiCalls: s.aiCalls + 1 };
+  };
+
+  /** 처음 한 문장으로 일정 만들기를 시작한다. */
+  const startAgenda = async (kind: ScheduleKind, spoken: string) => {
+    agendaReading.current = true;
+    try {
+      const s = await readAgendaSentence(newAssistantAgenda(kind), spoken, true);
+      await agendaNext(s);
+    } finally {
+      agendaReading.current = false;
     }
   };
 
@@ -313,7 +372,14 @@ export function AiAssistantPanel({
       reply("일정 만들기를 취소했어요.");
       return;
     }
-    const fill = () => void agendaNext(mergeVisitText(s, spoken));
+    const fill = () => {
+      agendaReading.current = true;
+      void readAgendaSentence(s, spoken, false)
+        .then((next) => agendaNext(next))
+        .finally(() => {
+          agendaReading.current = false;
+        });
+    };
     switch (s.stage) {
       case "customer":
         if ((kind === "load" || kind === "yes") && s.candidates.length === 1) return linkCustomer(s, s.candidates[0]!);
@@ -321,12 +387,19 @@ export function AiAssistantPanel({
         if (kind === "newInput" || kind === "no") return void agendaNext({ ...s, customerChecked: true, candidates: [] });
         return fill();
       case "propOffer":
-        if (kind === "yes" || /^매물\s*입력/.test(spoken.trim())) {
+        if (kind === "yes" || /^(?:매물|주소)\s*입력/.test(spoken.trim())) {
           agenda.current = { ...s, stage: "propInput" };
-          return reply("방문 매물 정보를 말씀해 주세요. 주소, 거래 종류, 금액, 유형을 말씀하시면 돼요.");
+          return reply(s.draft.kind === "visit" ? "방문 매물 정보를 말씀해 주세요. 주소, 거래 종류, 금액, 유형을 말씀하시면 돼요." : "물건지 주소를 말씀해 주세요. 거래 종류와 금액도 함께 말씀하셔도 돼요.");
         }
         if (kind === "complete") return void agendaCreate({ ...s, propDeclined: true });
         if (kind === "no") return void agendaNext({ ...s, propDeclined: true });
+        return fill();
+      case "propMore":
+        if (kind === "yes" || /^매물\s*추가/.test(spoken.trim())) {
+          agenda.current = { ...s, extra: [...s.extra, { prop: s.prop, matched: s.matched }], prop: null, matched: null, moreDeclined: false, stage: "propInput" };
+          return reply("추가할 매물 정보를 말씀해 주세요. 주소, 거래 종류, 금액, 유형을 말씀하시면 돼요.");
+        }
+        if (kind === "no" || kind === "complete" || /^이대로\s*진행/.test(spoken.trim())) return void agendaNext({ ...s, moreDeclined: true });
         return fill();
       case "propInput":
         if (kind === "no") return void agendaNext({ ...s, propDeclined: true });
@@ -357,6 +430,7 @@ export function AiAssistantPanel({
 
   function handle(spoken: string) {
     push("me", spoken);
+    if (agendaReading.current) return;
     if (agenda.current) {
       pending.current = [];
       handleAgenda(spoken);
@@ -370,7 +444,7 @@ export function AiAssistantPanel({
     }
     pending.current = [];
     if (result.kind === "agenda") {
-      void agendaNext(mergeVisitText(newAssistantAgenda(), spoken));
+      void startAgenda(result.agendaKind, spoken);
       return;
     }
     if (result.kind === "search") {
