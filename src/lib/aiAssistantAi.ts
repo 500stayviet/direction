@@ -60,6 +60,31 @@ export const AGENDA_KIND_SYSTEM = [
   "두 종류 이상으로 읽히거나 근거가 약하면 confident를 false로 한다. 추측하지 않는다.",
 ].join(" ");
 
+/** 입구에서 규칙이 못 푼 일 문장의 작업 고르기 지시문. 작업 이름 하나만 고르고, 확실하지 않으면 unknown. */
+export const ASSISTANT_TASK_SYSTEM = [
+  "한국 부동산 중개사 앱의 음성 비서 분류기다. 사용자의 한 문장이 아래 작업 중 무엇인지만 고른다. 자기 말로 답하지 않는다.",
+  "go:home 홈, go:customers 고객 목록, go:customers-new 고객 등록 화면, go:properties 매물 목록, go:properties-new 매물 등록 화면,",
+  "go:schedules 일정 목록, go:schedules-new 일정 등록 화면, go:news 뉴스, go:legal 시행 법령, go:guide 사용설명, go:chat 채팅 목록, go:about 서비스 소개, go:terms 약관.",
+  "make:visit 고객 방문 일정 만들기, make:contract 계약서 작성 일정, make:balance 잔금 일정, make:moveIn 입주 일정, make:outing 임장·답사 일정, make:other 그 밖의 업무 일정 만들기.",
+  "일정·고객·매물을 고치거나 삭제하는 말, 계정·비밀번호, 일과 관계없는 말은 unknown이다.",
+  "JSON 객체 하나만 답한다: {\"task\":\"위 이름 중 하나 또는 unknown\",\"confident\":true|false}. 근거가 약하면 confident를 false로 한다. 추측하지 않는다.",
+].join(" ");
+
+/** AI가 고른 입구 작업: 화면 이동(go) 또는 일정 만들기(make). 형식이 틀리거나 확신하지 못했으면 null(다시 말해 달라고 한다). */
+export type AssistantTask = { type: "go"; id: string } | { type: "make"; kind: ScheduleKind };
+export function sanitizeAssistantTask(raw: unknown, navIds: readonly string[]): AssistantTask | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (o.confident !== true || typeof o.task !== "string") return null;
+  const [type, value] = o.task.split(":");
+  if (type === "go" && value && navIds.includes(value)) return { type: "go", id: value };
+  if (type === "make") {
+    const kind = KIND_VALUES.find((k) => k === value);
+    if (kind) return { type: "make", kind };
+  }
+  return null;
+}
+
 const KIND_VALUES: readonly ScheduleKind[] = ["visit", "contract", "balance", "moveIn", "outing", "other"];
 
 /** AI가 고른 종류. 형식이 틀리거나 확신하지 못했으면 null(사용자에게 되묻는다). */

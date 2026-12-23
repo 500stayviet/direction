@@ -126,7 +126,7 @@ test("일정 종류 말: 방문·계약·잔금·입주·임장·기타를 알�
   assert.equal(agendaKindFromText("기타 일정 만들어줘"), "other");
   assert.equal(agendaKindFromText("일정 등록해줘"), null);
   assert.equal(routeAiText("임장 일정 만들어줘").kind, "agenda");
-  assert.equal(routeAiText("계약완료 일정 만들어줘").kind, "refuse");
+  assert.equal(routeAiText("계약완료 일정 만들어줘").kind, "ask"); // 계약완료는 아직 없어 "곧 지원해요"로 안내
 });
 
 test("계약서는 고객명(명칭) 또는 연락처가 필수이고 주소·거래·공동중개는 선택, 잔금·입주는 고객명 또는 주소 중 하나", () => {
@@ -276,7 +276,7 @@ test("입구: 종류 말과 만들기 말이 있으면 '일정'이라는 말이 
   for (const s of ["김철수 방문 알려줘", "내일 방문 보여줘", "입주 매물 등록해줘", "고객 등록해줘", "매물 등록해줘", "방문 고객 찾아줘", "계약서 보여줘", "방문 고객 목록 보여줘"]) {
     assert.notEqual(routeAiText(s).kind, "agenda", s);
   }
-  assert.equal(routeAiText("김철수 계약완료").kind, "refuse");
+  assert.equal(routeAiText("김철수 계약완료").kind, "contractDone"); // 고객·매물 계약완료는 대상을 찾는 대화로 간다
 });
 
 test("남은 필수를 종류별 이름과 예시로 한꺼번에 알려 준다(AI를 쓰는 동안)", () => {
@@ -456,4 +456,17 @@ test("AI가 고른 일정 종류는 확신했을 때만 쓴다", () => {
   assert.equal(sanitizeAgendaKind({ kind: "outing", confident: false }), null);
   assert.equal(sanitizeAgendaKind({ kind: "unknown", confident: true }), null);
   assert.equal(sanitizeAgendaKind("outing"), null);
+});
+
+test("입구 작업 고르기: 확신하고 허용된 이름만 받는다", async () => {
+  const { sanitizeAssistantTask } = await import("./aiAssistantAi");
+  const ids = ["customers", "schedules-new"];
+  assert.deepEqual(sanitizeAssistantTask({ task: "go:customers", confident: true }, ids), { type: "go", id: "customers" });
+  assert.deepEqual(sanitizeAssistantTask({ task: "make:outing", confident: true }, ids), { type: "make", kind: "outing" });
+  assert.equal(sanitizeAssistantTask({ task: "go:customers", confident: false }, ids), null);
+  assert.equal(sanitizeAssistantTask({ task: "go:account", confident: true }, ids), null);
+  assert.equal(sanitizeAssistantTask({ task: "go:/admin", confident: true }, ids), null);
+  assert.equal(sanitizeAssistantTask({ task: "make:delete", confident: true }, ids), null);
+  assert.equal(sanitizeAssistantTask({ task: "unknown", confident: true }, ids), null);
+  assert.equal(sanitizeAssistantTask("go:customers", ids), null);
 });

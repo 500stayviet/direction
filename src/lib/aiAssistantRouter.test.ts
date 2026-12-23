@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AI_EXAMPLES, AI_NAV_TARGETS } from "./aiAssistantActions";
-import { normalizeAiText, routeAiText } from "./aiAssistantRouter";
+import { AI_EXAMPLES, AI_NAV_TARGETS, navTarget } from "./aiAssistantActions";
+import { normalizeAiText, routeAiText, suggestActions } from "./aiAssistantRouter";
 
 function go(text: string) {
   const r = routeAiText(text);
@@ -155,6 +155,50 @@ describe("aiAssistantRouter 고객·매물 검색", () => {
 });
 
 describe("aiAssistantRouter 그 밖", () => {
+  it("요일·다음 주 요일·날짜로 하루 일정을 조회한다(오늘 2026-12-23 수요일)", () => {
+    const NOW = new Date("2026-12-23T03:00:00Z");
+    const q = (text: string) => {
+      const r = routeAiText(text, [], NOW);
+      return r.kind === "schedule" ? { offset: r.offset, read: r.read } : r.kind;
+    };
+    assert.deepEqual(q("오늘 일정 알려줘"), { offset: 0, read: false });
+    assert.deepEqual(q("모레 일정 알려줘"), { offset: 2, read: false });
+    assert.deepEqual(q("금요일 일정 알려줘"), { offset: 2, read: false });
+    assert.deepEqual(q("화요일 일정 알려줘"), { offset: 6, read: false });
+    assert.deepEqual(q("다음 주 화요일 일정 알려줘"), { offset: 6, read: false });
+    assert.deepEqual(q("다음주 월요일 일정 읽어줘"), { offset: 5, read: true });
+    assert.deepEqual(q("이번 주 금요일 일정 어떻게 돼"), { offset: 2, read: false });
+    assert.deepEqual(q("12월 30일 일정 알려줘"), { offset: 7, read: false });
+    assert.deepEqual(q("1월 5일 일정 보여줘"), { offset: 13, read: false });
+    assert.deepEqual(q("30일 일정 알려줘"), { offset: 7, read: false });
+    assert.deepEqual(q("3일 뒤 일정 알려줘"), { offset: 3, read: false });
+    assert.deepEqual(q("일주일 뒤 일정 알려줘"), { offset: 7, read: false });
+    // 이번 주·다음 주·주말·이번 달은 여러 날을 묶어 읽는다(오늘이 수요일 12/23)
+    const span = (text: string) => {
+      const r = routeAiText(text, [], NOW);
+      return r.kind === "schedule" && r.span ? [r.offset, r.span.days, r.span.label] : r.kind;
+    };
+    assert.deepEqual(span("이번 주 일정 알려줘"), [0, 5, "이번 주"]);
+    assert.deepEqual(span("다음 주 일정 알려줘"), [5, 7, "다음 주"]);
+    assert.deepEqual(span("다다음주 일정 알려줘"), [12, 7, "다다음 주"]);
+    assert.deepEqual(span("주말 일정 알려줘"), [3, 2, "이번 주말"]);
+    assert.deepEqual(span("이번 달 일정 알려줘"), [0, 9, "이번 달"]);
+    assert.deepEqual(span("다음 달 일정 알려줘"), [9, 31, "다음 달"]);
+    assert.deepEqual(span("일주일 일정 알려줘"), [0, 7, "앞으로 일주일"]);
+    // 지난 날짜는 이유를 말하고 일정 화면으로 안내한다
+    for (const t of ["어제 일정 알려줘", "지난주 화요일 일정 알려줘", "12월 1일 일정 알려줘"]) {
+      const r = routeAiText(t, [], NOW);
+      assert.equal(r.kind === "navigate" && r.href, "/schedules", t);
+      assert.ok(r.kind === "navigate" && r.say.includes("지난 날짜"), t);
+    }
+    // "일정"이라는 말이 없어도 날짜와 "뭐 있어"가 함께면 조회다
+    assert.deepEqual(q("금요일에 뭐 있지"), { offset: 2, read: false });
+    assert.equal(q("지금 뭐 있어"), "ask");
+    // 만들기·수정 말이 섞이면 조회가 아니다
+    assert.notEqual(q("다음 주 화요일 일정 만들어줘"), { offset: 6, read: false });
+    assert.equal(q("다음 주 화요일 일정 바꿔줘"), "scheduleEdit");
+  });
+
   it("두 곳을 한꺼번에 말하면 둘 중 고르게 한다", () => {
     const r = routeAiText("고객이랑 매물 목록 보여줘");
     assert.equal(r.kind, "choose");
@@ -188,7 +232,7 @@ describe("aiAssistantRouter 그 밖", () => {
     }
   });
 
-  it("삭제·계정·팀·공유·채팅·관리자 등은 거절한다(이동 말이 섞여도)", () => {
+  it("삭제·계정·팀·공유·관리자 등은 거절한다(이동 말이 섞여도)", () => {
     for (const text of [
       "고객 삭제해줘",
       "매물 지워줘",
@@ -196,12 +240,143 @@ describe("aiAssistantRouter 그 밖", () => {
       "비밀번호 바꿔줘",
       "팀 만들어줘",
       "협업공유 켜줘",
-      "채팅 화면으로 이동해줘",
       "관리자 화면 열어줘",
-      "계약완료 처리해줘",
       "고객 목록에서 삭제해줘",
+      // 계정은 이동도 막는다
+      "내 계정 열어줘",
+      "계정 화면으로 이동해줘",
+      "알림 설정 계정 열어줘",
+      "알림 설정 열어줘",
+      "알림 설정 바꿔줘",
+      "계정 삭제하고 채팅 열어줘",
+      "채팅 삭제하고 열어줘",
+      "채팅 목록 공유해줘",
     ]) {
       assert.equal(routeAiText(text).kind, "refuse", text);
+    }
+  });
+
+  it("채팅 목록·서비스 소개·약관은 여러 말투로 열 수 있다", () => {
+    const go = (text: string, id: string) => {
+      const r = routeAiText(text);
+      assert.equal(r.kind === "navigate" && r.targetId, id, `${text} → ${r.kind}`);
+    };
+    for (const t of ["채팅 열어줘", "채팅 목록 보여줘", "채팅 화면으로 이동해줘", "채팅방 열어줘", "문의 열어줘", "문의 화면 열어줘", "문의 확인하러 채팅 목록 갈래", "채팅 목록으로 가줘", "채팅 목록 알려줘"]) go(t, "chat");
+    for (const t of ["서비스 소개 열어줘", "서비스 소개 화면으로 이동해줘", "앱 소개 보여줘"]) go(t, "about");
+    for (const t of ["약관 열어줘", "이용약관 보여줘", "약관 화면으로 이동해줘", "약관 보여줘"]) go(t, "terms");
+    assert.equal(navTarget("chat")?.href, "/chat");
+    assert.equal(navTarget("account"), undefined);
+  });
+
+  it("아직 없는 기능(채팅 읽기·보내기, 계약완료·복구, 알림, 고치기)은 '곧 지원해요'로 안내한다", () => {
+    const soon = (text: string) => {
+      const r = routeAiText(text);
+      assert.ok((r.kind === "navigate" || r.kind === "ask") && r.say.includes("곧 지원해요"), `${text} → ${JSON.stringify(r)}`);
+      return r;
+    };
+    const to = (text: string, href: string) => assert.equal((soon(text) as { href?: string }).href, href, text);
+    for (const t of ["김철수 고객 수정해줘", "고객 정보 변경", "고객 전화번호 고쳐줘"]) to(t, "/customers");
+    for (const t of ["성내동 매물 수정해줘", "매물 가격 변경"]) to(t, "/properties");
+    assert.equal(soon("수정해줘").kind, "ask");
+  });
+
+  it("일정의 완료·복구는 그 일정만 바꾸는 대화로 넘기고, 고객·매물의 계약완료와 섞지 않는다", () => {
+    const done = (text: string) => {
+      const r = routeAiText(text);
+      return r.kind === "scheduleDone" ? r.restore : r.kind;
+    };
+    for (const t of ["내일 9시 일정 완료해줘", "방문 완료", "방문 완료 처리해줘", "방문 다녀왔어", "김철수 방문 일정 완료", "잔금 일정 종료해줘", "내일 9시 일정 계약완료로 만들어줘", "김철수 방문 일정 끝났어"]) assert.equal(done(t), false, t);
+    for (const t of ["어제 방문 일정 복구해줘", "계약서 일정 완료 취소", "일정 복구해줘", "잔금 일정 되돌려줘"]) assert.equal(done(t), true, t);
+    // 고객·매물이 대상이거나 만들기·조회 말이 섞이면 일정 완료가 아니다
+    for (const t of ["김철수 고객 계약완료", "성내동 매물 계약완료", "완료된 일정 보여줘", "계약서 일정 만들어줘", "오늘 일정 알려줘", "고객 복구해줘"]) assert.ok(typeof done(t) === "string", t);
+  });
+
+  it("채팅 읽기·보내기와 알림 읽기는 각자 대화로 넘기고, 채팅 열기·새 채팅은 구분한다", () => {
+    const k = (t: string) => routeAiText(t).kind;
+    for (const t of ["채팅 읽어줘", "문의 온 거 있어", "새 문의 알려줘", "채팅 알려줘", "채팅 온 거 읽어줘", "문의 확인해줘 읽어줘"]) assert.equal(k(t), "chatRead", t);
+    for (const t of ["채팅 보내줘", "김철수한테 채팅 보내줘", "문의 답장해줘", "답장 보내줘", "김철수부동산에 내일 가능해요라고 보내줘", "문의 답장 보내줘"]) assert.equal(k(t), "chatSend", t);
+    for (const t of ["알림 읽어줘", "알림 뭐 왔어", "새 알림 있어", "알람 알려줘"]) assert.equal(k(t), "alertRead", t);
+    for (const t of ["채팅 열어줘", "채팅 목록 보여줘"]) assert.equal(k(t), "navigate", t);
+    const nc = routeAiText("새 채팅 열어줘");
+    assert.ok(nc.kind === "ask" && nc.say.includes("문의하기"));
+    // 삭제·공유·계정이 섞이면 거절
+    for (const t of ["채팅 삭제해줘", "채팅 공유해줘", "알림 설정 열어줘"]) assert.equal(k(t), "refuse", t);
+  });
+
+  it("일정 취소·삭제는 그 일정만 지우는 대화로 넘기고, 고객·매물·한꺼번에 지우기는 거절한다", () => {
+    const k = (t: string) => routeAiText(t).kind;
+    for (const t of ["내일 9시 일정 취소해줘", "방문 일정 취소해줘", "내일 잔금 일정 취소", "김철수 방문 일정 삭제해줘", "잔금 일정 지워줘", "일정 취소"]) assert.equal(k(t), "scheduleDelete", t);
+    for (const t of ["일정 전부 삭제해줘", "고객 삭제해줘", "매물 일정 삭제", "일정 공유 삭제", "모든 일정 지워줘"]) assert.equal(k(t), "refuse", t);
+    // 만들기·조회가 섞이면 삭제가 아니다
+    for (const t of ["내일 일정 알려줘", "방문 일정 만들어줘"]) assert.notEqual(k(t), "scheduleDelete", t);
+  });
+
+  it("계약완료 말이 일정 만들기와 섞이면 어느 쪽인지 안내한다", () => {
+    const r = routeAiText("계약완료 일정 만들어줘");
+    assert.ok(r.kind === "ask" && r.say.includes("일정 완료해줘"));
+  });
+
+  it("고객·매물의 계약완료·복구는 대상을 찾는 대화로 넘긴다", () => {
+    const c = (text: string) => {
+      const r = routeAiText(text);
+      return r.kind === "contractDone" ? r.restore : r.kind;
+    };
+    for (const t of ["김철수 계약완료", "김철수 고객 계약완료 처리해줘", "성내동 매물 계약완료", "계약 완료 처리해줘", "김철수 계약완료로 바꿔줘", "이민수 고객 계약 완료"]) assert.equal(c(t), false, t);
+    for (const t of ["완료 복구", "김철수 계약완료 복구", "성내동 매물 복구해줘", "고객 복구해줘"]) assert.equal(c(t), true, t);
+    // 일정 완료와 섞이지 않는다
+    for (const t of ["내일 9시 일정 계약완료로 만들어줘", "방문 완료"]) assert.equal(routeAiText(t).kind, "scheduleDone", t);
+  });
+
+  it("기존 일정의 날짜·시간 바꾸기는 옮기기 대화로 넘긴다(여러 말투)", () => {
+    for (const t of [
+      "내일 9시 일정 4시로 바꿔줘",
+      "내일 9시 일정 4시로 옮겨줘",
+      "김철수 방문 일정 다음 주 화요일로 옮겨줘",
+      "일정 수정해줘",
+      "일정 변경해줘",
+      "일정 미뤄줘",
+      "잔금 일정 변경해줘",
+      "김철수 방문 일정 4시로 옮겨줘",
+      "내일 3시 일정 한 시간 미뤄줘",
+      "계약서 일정 하루 당겨줘",
+      "내일 일정 시간 바꾸고 싶어",
+    ]) {
+      assert.equal(routeAiText(t).kind, "scheduleEdit", t);
+    }
+    // 만들기·조회·고객/매물 고치기·방문 완료는 옮기기가 아니다
+    for (const t of ["내일 3시 김철수 방문 일정 만들어줘", "내일 일정 알려줘", "고객 정보 수정", "매물 가격 변경", "방문 완료 처리해줘"]) assert.notEqual(routeAiText(t).kind, "scheduleEdit", t);
+  });
+
+  it("일정 만들기·고객 등록은 고치기 안내로 새지 않는다", () => {
+    for (const t of ["내일 3시 김철수 방문 일정 만들어줘", "계약서 작성 일정 만들어줘", "김철수 고객 등록해줘", "성내동 매물 등록해줘"]) {
+      const r = routeAiText(t);
+      assert.ok(!(r.kind === "navigate" && r.say.includes("곧 지원")) && r.kind !== "ask", `${t} → ${r.kind}`);
+    }
+  });
+
+  it("추임새는 무시하고, 인사·날씨·잡담은 AI 없이 정중하게 돌려 예시 버튼을 보여 준다", () => {
+    for (const t of ["음", "아", "어...", "흠", "네네", "ㅎㅎ"]) assert.equal(routeAiText(t).kind, "empty", t);
+    for (const t of ["안녕", "안녕하세요", "고마워", "감사합니다", "오늘 날씨 어때", "점심 뭐 먹지", "배고파", "오늘 기분 좋다"]) {
+      const r = routeAiText(t);
+      assert.ok(r.kind === "ask" && (r.actions?.length ?? 0) >= 3, `${t} → ${JSON.stringify(r)}`);
+      // 예시 버튼은 모두 규칙이 바로 처리하는 문장이어야 한다(눌렀는데 또 못 알아들으면 안 된다)
+      if (r.kind === "ask") for (const a of r.actions ?? []) assert.ok(!["ask", "aiTask", "empty", "refuse"].includes(routeAiText(a).kind), `${t} 예시 ${a}`);
+    }
+    const w = routeAiText("오늘 날씨 어때");
+    assert.ok(w.kind === "ask" && w.say.includes("날씨"));
+    // 말에 섞인 단서에 맞는 예시를 먼저 보여 준다
+    assert.ok(suggestActions("일정 어쩌고").includes("내일 일정 알려줘"));
+    assert.ok(suggestActions("고객 어쩌고").includes("고객 등록해줘"));
+    assert.ok(suggestActions("매물 어쩌고").includes("매물 등록해줘"));
+  });
+
+  it("일 문장 같은데 규칙이 못 푼 말만 AI에게 한 번 묻는다", () => {
+    for (const t of ["김철수 손님 집 좀 봐줘", "성내동 상가 어떻게 됐지", "원룸 하나 보여줄 사람 정리"]) {
+      assert.equal(routeAiText(t).kind, "aiTask", t);
+    }
+    // 규칙이 아는 말은 AI로 가지 않는다
+    for (const t of ["고객 목록 보여줘", "내일 일정 알려줘", "방문 일정 만들어줘", "사용법 알려줘"]) {
+      assert.notEqual(routeAiText(t).kind, "aiTask", t);
     }
   });
 
@@ -218,8 +393,11 @@ describe("aiAssistantRouter 그 밖", () => {
     assert.notEqual(r2.kind, "navigate");
   });
 
-  it("대화창 예시는 모두 실제로 이동 또는 일정 조회로 처리된다", () => {
-    for (const ex of AI_EXAMPLES) assert.ok(["navigate", "schedule"].includes(routeAiText(ex).kind), ex);
+  it("대화창 예시는 모두 실제로 알아듣고 처리된다(못 알아듣거나 거절되지 않는다)", () => {
+    for (const ex of AI_EXAMPLES) {
+      const k = routeAiText(ex, [], new Date("2026-12-23T03:00:00Z")).kind;
+      assert.ok(!["ask", "refuse", "empty", "help", "aiTask"].includes(k), `${ex} → ${k}`);
+    }
     for (const t of AI_NAV_TARGETS) assert.equal(routeAiText(t.example).kind, "navigate", t.example);
   });
 

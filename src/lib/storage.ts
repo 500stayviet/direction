@@ -502,6 +502,11 @@ async function permanentDeleteRow(
     if (msg.includes("linked schedules changed")) {
       throw new Error(LINKED_SCHEDULES_CHANGED);
     }
+    if (msg.includes("daily delete limit")) {
+      throw new Error(
+        `${entityLabel} 삭제 실패: ${entityLabel}은(는) 하루에 3건까지만 삭제할 수 있어요. 내일 다시 해 주세요.`
+      );
+    }
     if (msg.includes("linked schedule is shared")) {
       throw new Error(
         `${entityLabel} 삭제 실패: 연결된 방문 일정의 공유를 먼저 해제해 주세요.`

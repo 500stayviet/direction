@@ -1,6 +1,6 @@
 # AI 비서 기능 지도
 
-2026-12-22 · direction main `5521b3c` · [결정과 이유](AI_ASSISTANT_HANDOFF.md) · [단계별 계획](PLAN_AI_ASSISTANT.md) · [전체 경로·DB](../PROJECT_STATUS.md)
+2026-12-22 · direction main `5521b3c` · 입구 정리 반영 2026-12-23(T01·B04 행) · [결정과 이유](AI_ASSISTANT_HANDOFF.md) · [단계별 계획](PLAN_AI_ASSISTANT.md) · [전체 경로·DB](../PROJECT_STATUS.md)
 
 ## 연결 기준
 
@@ -193,13 +193,13 @@
 
 | ID · 경로와 동작 | 현재 앱 | 비서 처리 | 기존 기능 실행 · 조회·저장/API · 권한/중복/충돌 근거 | 관계 | 복귀 | 확인 |
 |---|---|---|---|---|---|---|
-| T01 /chat 목록·검색·계속 찾기·더 보기·재시도·방 열기 | 있음 | 제외 | ChatListView·I 경로의 listThreads → GET /api/property-inquiries, cursor·계정 세대·목록 캐시. 미읽음은 loadUnread → GET /unread | 타·개 | 검색 초기화 | 코드 |
+| T01 /chat 목록·검색·계속 찾기·더 보기·재시도·방 열기 | 있음 | 화면 안내 + 읽기(안 읽은 문의 요약, 읽음 처리 없음) | ChatListView·I 경로의 listThreads → GET /api/property-inquiries, cursor·계정 세대·목록 캐시. 미읽음은 loadUnread → GET /unread | 타·개 | 검색 초기화 | 코드 |
 | T02 좌/우 밀어 방 숨기기 | 있음 | 제외 | confirmHide → I 경로의 hideInquiryThread → POST /[threadId]/hide. 마지막 메시지·요청 ID·참여자 검사. 상대 기록 유지 | 타·개 | 새 메시지/재문의 시 재등장 | 코드 |
 | T03 /chat/new 문의 대상 확인·기존 방 복귀 | 조건부 | 제외 | DraftChat.refresh·I 경로의 prepareInquiry → POST /prepare. 접근·공개 상태 재확인 | 타·개 | 취소 | 조건 |
 | T04 첫 메시지 전송 | 있음 | 제외 | DraftChat.send·I 경로의 createInquiry → POST /api/property-inquiries → create_property_inquiry. clientRequestId 재전송 구분 | 타·개 | 전송 회수 불가 | 코드 |
 | T05 /chat/[threadId] 최신·과거·새 메시지·맨 아래·재접속 | 있음 | 제외 | ChatThreadView·I 경로의 loadLatestMessages/loadOlderMessages/loadMessageDelta → GET /[threadId]/messages, useInquiryRealtime·가시성·커서·수명 검사 | 타·개 | 닫기 | 코드 |
 | T06 읽음·상대 읽음 상태 확인 | 조건부 | 제외 | I 경로의 markMessagesRead/loadReadStatuses → POST /[threadId]/read 및 /read-status. 보이는 수신 메시지·참여자·중복 ID, mark_property_inquiry_read 또는 051 mark_inquiry_read_and_ack | 타·개 | 원복 미확인 | 조건 |
-| T07 답장·실패 재전송·대기 취소 | 있음 | 제외 | dispatchOutbox·resendOutbox·cancelOutbox → I 경로의 sendInquiryMessage → POST /[threadId]/messages. 진행/요청 ID·거래 종료·만료 검사 | 타·개 | 미발송 취소만 | 코드 |
+| T07 답장·실패 재전송·대기 취소 | 있음 | 확인 카드 + "보내기" 말로만 실행(기존 대화방 한정, 새 채팅 제외) | dispatchOutbox·resendOutbox·cancelOutbox → I 경로의 sendInquiryMessage → POST /[threadId]/messages. 진행/요청 ID·거래 종료·만료 검사 | 타·개 | 미발송 취소만 | 코드 |
 | T08 연결 카드·공개 번호 전화·종료 안내 | 조건부 | 제외 | InquiryOwnMiniCard·InquiryMatchCards·ChatThreadView의 tel, 공개 동의·종료 분기. 033 및 /api/cron/inquiry-cleanup의 보관 정리 | 개·타 | 발신/정리 회수 불가 | 조건 |
 
 ## 8. 로그인·계정·소개·약관
@@ -233,7 +233,7 @@
 | B01 오늘·내일 일정 브리핑 및 기존 3일 일정 상세/전체 연결 | 있음 | 규칙으로 처리 | S·DailyAgendaPrompt·agendaUpcomingItems·agendaDayGroups. 서울 오늘 또는 내일만 필터링, 종료 제외. 이름 누락 시 번호 대신 ‘고객명 없음’. 본문·숫자 임의 낭독 금지 | 개 분리 | 닫기 | 코드 |
 | B02 팝업 닫기·오늘 하루 안 보기 | 있음 | 화면 안내만 | DailyAgendaPrompt.close/hide·shouldShowDailyAgenda, localStorage 사용자·날짜 키. 비서 임의 표시 차단 금지 | 없음 | 다음 날 | 코드 |
 | B03 기기 알림 허용·나중에·계정 화면 켜기/끄기 | 조건부 | 화면 안내만 | PushPermissionPrompt·AccountNotificationSettings.toggle·requestWebNotificationPermission·pushClient.subscribeWebPush/unsubscribeWebPush, POST /api/push/subscribe·/api/push/unsubscribe. iOS Safari 설치 여부·브라우저 권한·사용자 설정 | 개·타 | 설정 변경, 거절은 기기에서 | 조건 |
-| B04 팀·매칭·문의 배지/배너 보기·누르기·닫기 | 조건부 | 제외 | AlertUxHost·AlertBanner·TeamAlertsSync·InquiryUnreadSync, GET /api/network-match-alerts·/api/property-inquiries/unread. 권한·세대·경로 검사, 표시와 읽음 분리 | 팀·타·개 | 배지 원복 미확인 | 조건 |
+| B04 팀·매칭·문의 배지/배너 보기·누르기·닫기 | 조건부 | 읽기만(개수, 읽음·확인 처리 없음) | AlertUxHost·AlertBanner·TeamAlertsSync·InquiryUnreadSync, GET /api/network-match-alerts·/api/property-inquiries/unread. 권한·세대·경로 검사, 표시와 읽음 분리 | 팀·타·개 | 배지 원복 미확인 | 조건 |
 | B05 배너 중복 선점·여러 기기 확인 동기화 | 조건부 | 제외 | claimServerBanner → POST /api/alerts/banner-claim(049), alertAcknowledgements·alertAuth → GET/POST /api/alerts/acknowledgements·GET /api/alerts/preview. 050~051 수신자·사건 키·순번, 로컬/시험 허용 분기 | 팀·타 | 수동 취소 미확인 | 조건 |
 | B06 저장 뒤 즉시 알림·예약 발송·푸시 열기 | 조건부 | 제외 | postImmediateAlertDispatch → POST /api/alerts/dispatch, GET /api/cron/alerts·alert_push_log, notificationNavigation. 서버 대상·구독·중복 검사. 비서의 별도 발송 금지 | 팀·타·개 | 발송 회수 불가 | 조건 |
 

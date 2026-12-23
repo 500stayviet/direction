@@ -43,3 +43,24 @@ describe("039 영구 삭제 마이그레이션 불변식", () => {
     assert.match(sql, /entity was permanently deleted/);
   });
 });
+
+describe("052 고객·매물 하루 삭제 한도", () => {
+  const limit = readFileSync(
+    new URL("../../supabase/migrations/052_daily_delete_limit.sql", import.meta.url),
+    "utf8"
+  );
+  it("039 와 같은 서명으로 다시 정의하고 권한을 유지한다", () => {
+    assert.match(limit, /create or replace function public\.permanent_delete_entity\(\s*p_table text,\s*p_id text,/);
+    assert.match(limit, /grant execute on function public\.permanent_delete_entity\(text, text, text\[\]\) to authenticated/);
+  });
+  it("고객·매물만 각각 3건, 한국 시간 오늘 기준으로 센다(일정은 제외)", () => {
+    assert.match(limit, /p_table in \('customers', 'listed_properties'\)/);
+    assert.match(limit, /l\.entity_table = p_table/);
+    assert.match(limit, /Asia\/Seoul/);
+    assert.match(limit, /v_today_count >= 3/);
+    assert.match(limit, /DE006/);
+  });
+  it("한도 확인이 삭제보다 먼저 온다", () => {
+    assert.ok(limit.indexOf("v_today_count >= 3") < limit.indexOf("delete from public.customers"));
+  });
+});

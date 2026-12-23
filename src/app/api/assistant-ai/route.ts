@@ -3,7 +3,8 @@ import { withApiErrorLog, writeAppErrorLog } from "@/lib/appErrorLog";
 import { getClientIp } from "@/lib/adminAuth";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { callAiJson, describeAiResult, hasAnyAiKey } from "@/lib/aiProvider";
-import { AGENDA_AI_SYSTEM, AGENDA_KIND_SYSTEM, buildAgendaAiUser, sanitizeAgendaAiPatch, sanitizeAgendaKind } from "@/lib/aiAssistantAi";
+import { AGENDA_AI_SYSTEM, AGENDA_KIND_SYSTEM, ASSISTANT_TASK_SYSTEM, buildAgendaAiUser, sanitizeAgendaAiPatch, sanitizeAgendaKind, sanitizeAssistantTask } from "@/lib/aiAssistantAi";
+import { AI_NAV_TARGETS } from "@/lib/aiAssistantActions";
 import { validDate } from "@/lib/scheduleAgenda";
 import type { ScheduleKind } from "@/lib/types";
 
@@ -73,6 +74,23 @@ async function __POST_handler(request: Request) {
         return NextResponse.json({ ok: true, kind: sanitizeAgendaKind(extractJson(picked.content)) });
       } catch {
         return NextResponse.json({ ok: true, kind: null });
+      }
+    }
+    // 입구 작업 고르기: 규칙이 못 푼 일 문장에서 작업 이름만 고른다. 확신하지 못하면 null
+    if (body.mode === "task") {
+      const sentence = typeof body.text === "string" ? body.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+      if (sentence.length < 2 || !hasAnyAiKey() || !allow(auth.user.id)) return NextResponse.json({ ok: true, task: null });
+      preview = `len=${sentence.length}`;
+      const picked = await callAiJson({ system: ASSISTANT_TASK_SYSTEM, user: JSON.stringify({ text: sentence }), maxTokens: 64, temperature: 0 });
+      console.info(describeAiResult("비서 입구 작업 고르기", picked));
+      if (!picked.ok) {
+        log(picked.status === 504 ? 504 : 502, "[AI] 비서 입구 작업 고르기 호출 실패");
+        return NextResponse.json({ ok: true, task: null });
+      }
+      try {
+        return NextResponse.json({ ok: true, task: sanitizeAssistantTask(extractJson(picked.content), AI_NAV_TARGETS.map((t) => t.id)) });
+      } catch {
+        return NextResponse.json({ ok: true, task: null });
       }
     }
     const kind = KINDS.find((k) => k === body.kind);

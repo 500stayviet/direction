@@ -26,6 +26,9 @@ export const AI_NAV_TARGETS: readonly AiNavTarget[] = [
   { id: "news", label: "뉴스", href: "/updates/news", say: "뉴스 목록으로 이동할게요.", example: "뉴스 보여줘" },
   { id: "legal", label: "시행 법령", href: "/updates/legal", say: "시행 법령 목록으로 이동할게요.", example: "시행 법령 보여줘" },
   { id: "guide", label: "사용설명", href: "/about#guide", say: "사용설명 화면으로 이동할게요.", example: "사용설명 보여줘" },
+  { id: "chat", label: "채팅 목록", href: "/chat", say: "채팅 목록으로 이동할게요.", example: "채팅 열어줘" },
+  { id: "about", label: "서비스 소개", href: "/about", say: "서비스 소개 화면으로 이동할게요.", example: "서비스 소개 열어줘" },
+  { id: "terms", label: "약관", href: "/terms", say: "약관 화면으로 이동할게요.", example: "약관 열어줘" },
 ];
 
 const BY_ID = new Map(AI_NAV_TARGETS.map((t) => [t.id, t]));
@@ -61,7 +64,13 @@ export const AI_NOT_UNDERSTOOD =
 export const AI_EXAMPLES: readonly string[] = [
   "고객 등록해줘",
   "매물 등록해줘",
-  "일정 등록해줘",
+  "방문 일정 만들어줘",
   "오늘 일정 어떻게 돼?",
-  "내일 일정 읽어줘",
+  "이번 주 일정 알려줘",
+  "내일 9시 일정 4시로 바꿔줘",
+  "김철수 방문 일정 완료로 해줘",
+  "김철수 계약완료 해줘",
+  "김철수 전화번호 알려줘",
+  "안 읽은 채팅 알려줘",
+  "새 알림 알려줘",
 ];

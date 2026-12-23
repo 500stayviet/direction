@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { useAiAssistantVoice } from "@/hooks/useAiAssistantVoice";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useCustomersList, useSchedulesList } from "@/hooks/useEntityList";
-import { AI_CALL_SAY, AI_EXAMPLES, AI_GREETING, AI_HELP_TEXT, AI_NAV_TARGETS, AI_NAVI_SAY } from "@/lib/aiAssistantActions";
-import { routeAiText, type SearchAsk } from "@/lib/aiAssistantRouter";
+import { AI_CALL_SAY, AI_EXAMPLES, AI_GREETING, AI_HELP_TEXT, AI_NAV_TARGETS, AI_NAVI_SAY, navTarget } from "@/lib/aiAssistantActions";
+import { routeAiText, suggestActions, type SearchAsk } from "@/lib/aiAssistantRouter";
 import {
   BRIEF_FAILED,
   BRIEF_LOADING,
   briefReadText,
   briefSummary,
+  buildRangeBrief,
   buildScheduleBrief,
   type ScheduleBrief,
 } from "@/lib/aiAssistantSchedule";
@@ -37,12 +38,36 @@ import {
 } from "@/lib/aiAssistantAgenda";
 import { agendaClashes, saveAssistantAgenda } from "@/lib/aiAssistantAgendaSave";
 import { AGENDA_AI_MAX_CALLS } from "@/lib/aiAssistantAi";
-import { requestAgendaAi, requestAgendaKindAi } from "@/lib/aiAssistantAiClient";
+import { requestAgendaAi, requestAgendaKindAi, requestAssistantTaskAi } from "@/lib/aiAssistantAiClient";
 import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
-import { loadPropertyDetail } from "@/lib/storage";
+import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadPropertyDetail, loadSchedulesList, upsertSchedule } from "@/lib/storage";
+import { completeShareWarning } from "@/lib/networkShare";
+import { listThreads, loadUnread, newRequestId, sendInquiryMessage, type InquiryThread } from "@/lib/inquiryClient";
+import { getTeamAlertsSnapshot } from "@/lib/teamAlerts";
+import { alertReadText, chatPickLabels, chatReadText, cleanChatBody, findChatTargets, parseChatSend, threadName } from "@/lib/aiAssistantChat";
+import { contractLabels, findContractTargets, parseContractRequest, type ContractEntry, type ContractTarget } from "@/lib/aiAssistantContract";
+import {
+  describeSchedule,
+  describeWhen,
+  completedSchedule,
+  findMoveTargets,
+  mergeMoveChange,
+  moveChangeEmpty,
+  movedSchedule,
+  parseMoveChange,
+  parseMoveRequest,
+  parseMoveTarget,
+  pickIndex,
+  pickLabels,
+  resolveMove,
+  type MoveChange,
+  type MoveTarget,
+} from "@/lib/aiAssistantEdit";
+import { agendaConflicts, scheduleKindOf } from "@/lib/scheduleAgenda";
+import type { ListedProperty, Schedule } from "@/lib/types";
 import type { Customer, ScheduleKind } from "@/lib/types";
 import { AgendaListCardBody } from "@/components/AgendaCardParts";
 import { CustomerListCard } from "@/components/CustomerListCard";
@@ -127,6 +152,19 @@ export function AiAssistantPanel({
   // 방문 일정 만들기 대화(있는 동안은 말을 먼저 이 흐름이 받는다)
   const agenda = useRef<AssistantAgenda | null>(null);
   const agendaBusy = useRef(false);
+  // 일정 옮기기 대화(어느 일정 → 바꿀 내용 → 한 번 더 확인 → 저장). 있는 동안은 말을 먼저 이 흐름이 받는다
+  type EditStage = "target" | "pick" | "change" | "ampm" | "confirm" | "past" | "clash";
+  type EditState = { stage: EditStage; change: MoveChange; cands?: Schedule[]; labels?: string[]; target?: Schedule; to?: { date: string; time: string }; pastOk?: boolean; clashWarned?: boolean; mode?: "done" | "restore" | "delete" };
+  const edit = useRef<EditState | null>(null);
+  const editBusy = useRef(false);
+  // 고객·매물 계약완료 대화(누구 → 한 번 더 확인 → 저장). 복구는 해당 화면으로 안내한다
+  type ContractState = { stage: "target" | "pick" | "confirm"; restore: boolean; target: ContractTarget; cands?: ContractEntry[]; labels?: string[]; chosen?: ContractEntry };
+  const contract = useRef<ContractState | null>(null);
+  const contractBusy = useRef(false);
+  // 채팅 보내기 대화(누구에게 → 어떤 글 → 한 번 더 확인 → "보내기"). "보내기"라고 해야만 보낸다
+  type ChatSendState = { stage: "who" | "pick" | "body" | "confirm"; threads: InquiryThread[]; cands?: InquiryThread[]; labels?: string[]; thread?: InquiryThread; body?: string };
+  const chatSend = useRef<ChatSendState | null>(null);
+  const chatBusy = useRef(false);
   // AI 서비스가 문장을 읽는 동안(그사이 들어온 말은 받지 않는다)
   const agendaReading = useRef(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -448,6 +486,509 @@ export function AiAssistantPanel({
     askKind(spoken, [...SCHEDULE_KINDS], true, "어떤 일정인지 잘 모르겠어요. 아래에서 골라 주세요.");
   };
 
+  /** 규칙이 못 푼 일 문장: AI에게 작업 종류만 한 번 묻는다. 화면 이동이면 이동, 일정 만들기면 그 종류로 시작, 모르면 다시 말해 달라고 한다. */
+  const runAiTask = async (spoken: string) => {
+    agendaReading.current = true;
+    let task: Awaited<ReturnType<typeof requestAssistantTaskAi>> = null;
+    try {
+      task = await requestAssistantTaskAi(spoken);
+    } finally {
+      agendaReading.current = false;
+    }
+    if (task?.type === "go") {
+      const target = navTarget(task.id);
+      if (target) return void go(target.say, target.href);
+    }
+    if (task?.type === "make") return void startAgenda(task.kind, spoken, true);
+    reply("죄송해요, 어떤 일인지 정확히 알아듣지 못했어요. 다시 한 번 말씀해 주시겠어요? 이런 말씀을 해 보세요.", { actions: suggestActions(spoken) });
+  };
+
+  // ───── 일정 옮기기: 기존 일정을 찾고, 여러 개면 묻고, 바뀔 내용을 한 번 더 확인한 뒤 저장한다 ─────
+  const customerOf = (s: Schedule) => (s.customerId ? customers.items.find((c) => c.id === s.customerId) : undefined);
+
+  const editCancel = (say = "일정 옮기기를 취소했어요.") => {
+    edit.current = null;
+    reply(say);
+  };
+
+  /** 옮길 일정이 정해졌다: 바꿀 내용이 있으면 확인으로, 없으면 물어본다 */
+  const editWithTarget = (target: Schedule, change: MoveChange) => {
+    const st: EditState = { stage: "change", change, target };
+    edit.current = st;
+    if (moveChangeEmpty(change)) {
+      return reply(`${describeSchedule(target, customerOf(target))}을 어떻게 바꿀까요? 날짜나 시간을 말씀해 주세요. 예) 내일 오후 4시로`, { actions: ["취소"] });
+    }
+    editResolve(st, undefined);
+  };
+
+  /** 바뀔 날짜·시간을 정해 "이대로 옮길까요?"를 묻는다 */
+  const editResolve = (st: EditState, ampm?: "오전" | "오후") => {
+    const target = st.target!;
+    const r = resolveMove(target, st.change, ampm);
+    if ("needAmPm" in r) {
+      edit.current = { ...st, stage: "ampm" };
+      const { hour, minute } = r.needAmPm;
+      const clock = `${hour}시${minute ? ` ${minute}분` : ""}`;
+      return reply(`오전 ${clock}인가요, 오후 ${clock}인가요?`, { actions: [`오전 ${clock}`, `오후 ${clock}`, "취소"] });
+    }
+    if ("error" in r) {
+      edit.current = { ...st, stage: "change", change: {} };
+      return reply(r.error, { actions: ["취소"] });
+    }
+    if (r.date === target.visitDate && r.time === (target.visitTime ?? "")) {
+      edit.current = { ...st, stage: "change", change: {} };
+      return reply("이미 그 날짜와 시간이에요. 다른 날짜나 시간을 말씀해 주세요.", { actions: ["취소"] });
+    }
+    // 같은 시간에 다른 일정이 있으면 확인 질문에서 바로 알려 준다
+    const clashes = agendaConflicts(schedules.items, r, target.id);
+    const move = `${describeSchedule(target, customerOf(target))}을 ${describeWhen(r)}로 옮길까요?`;
+    if (clashes.length) {
+      edit.current = { ...st, stage: "confirm", to: r, clashWarned: true };
+      const names = clashes.map((c) => describeSchedule(c, customerOf(c)).replace(/^\S+ \S+ \S+ /, "")).join(", ");
+      return reply(`그 시간에 다른 일정이 있어요. ${names}. ${move}`, { actions: ["그래도 옮기기", "시간 다시 말하기", "취소"] });
+    }
+    edit.current = { ...st, stage: "confirm", to: r, clashWarned: false };
+    reply(move, { actions: ["옮기기", "취소"] });
+  };
+
+  /** 말한 단서로 옮길 일정을 찾는다. 하나면 진행, 여러 개면 고르게 하고, 없으면 다시 말하게 한다 */
+  const editFind = (target: MoveTarget, change: MoveChange) => {
+    const found = findMoveTargets(schedules.items, customers.items, myId, target, new Date());
+    if (!found.hasCriteria) {
+      edit.current = { stage: "target", change };
+      return reply("어느 일정을 바꿀까요? 날짜나 시간, 이름을 말씀해 주세요. 예) 내일 오전 9시 김철수 방문", { actions: ["취소"] });
+    }
+    if (found.editable.length === 0) {
+      if (found.sharedOnly) {
+        edit.current = null;
+        return reply("공유된 일정이에요. 공유된 일정은 일정 화면에서 직접 고쳐 주세요.");
+      }
+      edit.current = { stage: "target", change };
+      return reply("말씀하신 일정을 찾지 못했어요. 날짜나 시간, 이름을 다시 말씀해 주세요.", { actions: ["취소"] });
+    }
+    if (found.editable.length === 1) return editWithTarget(found.editable[0]!, change);
+    const labels = pickLabels(found.editable, customers.items);
+    edit.current = { stage: "pick", change, cands: found.editable, labels };
+    const spoken = `맞는 일정이 ${found.editable.length}건 있어요. ${labels.join(", ")}. 어느 일정인가요?`;
+    reply(`맞는 일정이 ${found.editable.length}건 있어요. 어느 일정을 바꿀까요?`, { actions: [...labels, "취소"] }, spoken);
+  };
+
+  /** "4시로 바꿔줘"처럼 처음 한 문장으로 일정 옮기기를 시작한다 */
+  const startEdit = (spoken: string) => {
+    if (schedules.loading) return reply(BRIEF_LOADING);
+    if (schedules.failed) return reply(BRIEF_FAILED);
+    const req = parseMoveRequest(spoken, new Date());
+    if (req.unsupported) {
+      return reply("일정에서 바꿀 수 있는 것은 날짜와 시간이에요. 장소·고객·금액·메모는 일정 화면에서 직접 고쳐 주세요.", { actions: ["일정 화면 열어줘"] });
+    }
+    editFind(req.target, req.change);
+  };
+
+  /** 확인을 받은 뒤 같은 시간 일정과 지난 시간을 확인하고 저장한다 */
+  const editSave = async (st: EditState, ok: { past?: boolean; clash?: boolean } = {}) => {
+    const target = st.target!;
+    const to = st.to!;
+    const now = new Date();
+    if (!ok.past && !st.pastOk && isPastAgenda({ date: to.date, time: to.time }, now)) {
+      edit.current = { ...st, stage: "past" };
+      return reply("이미 지난 시간이에요. 그래도 옮길까요?", { actions: ["그래도 옮기기", "시간 다시 말하기", "취소"] });
+    }
+    if (editBusy.current) return;
+    editBusy.current = true;
+    try {
+      if (!ok.clash) {
+        const list = await loadSchedulesList();
+        if (!list.ok) return reply("일정을 확인하지 못했어요. 잠시 뒤에 다시 말씀해 주세요.");
+        const clashes = agendaConflicts(list.items, to, target.id);
+        if (clashes.length) {
+          edit.current = { ...st, stage: "clash", pastOk: true };
+          const names = clashes.map((c) => describeSchedule(c, customerOf(c)).replace(/^\S+ \S+ \S+ /, "")).join(", ");
+          return reply(`그 시간에 다른 일정이 있어요. ${names}. 그래도 옮길까요?`, { actions: ["그래도 옮기기", "시간 다시 말하기", "취소"] });
+        }
+      }
+      const moved = movedSchedule(target, to, now);
+      await upsertSchedule(moved, undefined, target);
+      edit.current = null;
+      reply(`일정을 옮겼어요. ${describeSchedule(moved, customerOf(moved))}이에요.`);
+    } catch (e) {
+      edit.current = null;
+      reply(e instanceof Error && e.message ? `일정을 옮기지 못했어요. ${e.message}` : "일정을 옮기지 못했어요. 일정 화면에서 확인해 주세요.");
+    } finally {
+      editBusy.current = false;
+    }
+  };
+
+  // ───── 일정 완료·복구: 그 일정만 완료로 바꾸거나 되돌린다(고객·매물은 건드리지 않는다) ─────
+  const doneConfirm = (mode: "done" | "restore" | "delete", target: Schedule) => {
+    if (mode === "restore" && scheduleKindOf(target) === "visit") {
+      edit.current = null;
+      return reply("방문 일정은 완료를 되돌릴 수 없어요. 필요하면 새 일정으로 만들어 주세요.");
+    }
+    edit.current = { stage: "confirm", change: {}, target, mode };
+    const what = describeSchedule(target, customerOf(target));
+    if (mode === "delete") {
+      return reply(`${what}을 삭제할까요? 삭제하면 되돌릴 수 없어요.`, { actions: ["삭제하기", "취소"] });
+    }
+    reply(mode === "done" ? `${what}을 완료로 바꿀까요?` : `${what}의 완료를 되돌릴까요?`, { actions: [mode === "done" ? "완료하기" : "되돌리기", "취소"] });
+  };
+
+  const doneFind = (target: MoveTarget, mode: "done" | "restore" | "delete") => {
+    const found = findMoveTargets(schedules.items, customers.items, myId, target, new Date(), mode);
+    const word = mode === "done" ? "완료할" : mode === "delete" ? "삭제할" : "되돌릴";
+    if (!found.hasCriteria) {
+      edit.current = { stage: "target", change: {}, mode };
+      return reply(`어느 일정을 ${word} 건가요? 날짜나 시간, 이름을 말씀해 주세요. 예) 어제 오전 9시 김철수 방문`, { actions: ["취소"] });
+    }
+    if (found.editable.length === 0) {
+      if (found.sharedOnly) {
+        edit.current = null;
+        return reply("공유된 일정이에요. 공유된 일정은 일정 화면에서 직접 해 주세요.");
+      }
+      edit.current = { stage: "target", change: {}, mode };
+      return reply(mode === "restore" ? "완료된 일정 중에서 찾지 못했어요. 날짜나 시간, 이름을 다시 말씀해 주세요." : mode === "delete" ? "삭제할 일정을 찾지 못했어요. 날짜나 시간, 이름을 다시 말씀해 주세요." : "완료할 일정을 찾지 못했어요. 날짜나 시간, 이름을 다시 말씀해 주세요.", { actions: ["취소"] });
+    }
+    if (found.editable.length === 1) return doneConfirm(mode, found.editable[0]!);
+    const labels = pickLabels(found.editable, customers.items);
+    edit.current = { stage: "pick", change: {}, cands: found.editable, labels, mode };
+    reply(`맞는 일정이 ${found.editable.length}건 있어요. 어느 일정인가요?`, { actions: [...labels, "취소"] }, `맞는 일정이 ${found.editable.length}건 있어요. ${labels.join(", ")}. 어느 일정인가요?`);
+  };
+
+  const startDone = (spoken: string, restore: boolean) => {
+    if (schedules.loading) return reply(BRIEF_LOADING);
+    if (schedules.failed) return reply(BRIEF_FAILED);
+    doneFind(parseMoveTarget(spoken, new Date()), restore ? "restore" : "done");
+  };
+
+  const startDelete = (spoken: string) => {
+    if (schedules.loading) return reply(BRIEF_LOADING);
+    if (schedules.failed) return reply(BRIEF_FAILED);
+    doneFind(parseMoveTarget(spoken, new Date()), "delete");
+  };
+
+  const doneSave = async (st: EditState) => {
+    const target = st.target!;
+    if (editBusy.current) return;
+    editBusy.current = true;
+    try {
+      if (st.mode === "delete") {
+        await deleteSchedule(target.id);
+        edit.current = null;
+        return reply(`일정을 삭제했어요. ${describeSchedule(target, customerOf(target))}이에요.`);
+      }
+      const next = completedSchedule(target, st.mode === "done", new Date());
+      await upsertSchedule(next, undefined, target);
+      edit.current = null;
+      reply(st.mode === "done" ? `일정을 완료로 바꿨어요. ${describeSchedule(next, customerOf(next))}이에요.` : `일정의 완료를 되돌렸어요. ${describeSchedule(next, customerOf(next))}이에요.`);
+    } catch (e) {
+      edit.current = null;
+      reply(e instanceof Error && e.message ? `바꾸지 못했어요. ${e.message}` : "바꾸지 못했어요. 일정 화면에서 확인해 주세요.");
+    } finally {
+      editBusy.current = false;
+    }
+  };
+
+  const handleDone = (st: EditState, spoken: string) => {
+    const kind = classifyAgendaReply(spoken);
+    const mode = st.mode!;
+    if (kind === "cancel" || /^(?:안\s*할래|그만)/.test(spoken.trim())) return editCancel("알겠어요. 바꾸지 않을게요.");
+    switch (st.stage) {
+      case "target":
+        return doneFind(parseMoveTarget(spoken, new Date()), mode);
+      case "pick": {
+        const idx = pickIndex(spoken, st.labels ?? []);
+        if (idx < 0) return reply("몇 번 일정인지 눌러 주시거나 번호로 말씀해 주세요. 예) 1번", { actions: [...(st.labels ?? []), "취소"] });
+        return doneConfirm(mode, st.cands![idx]!);
+      }
+      default:
+        // 지우는 일은 "삭제하기"라고 말하거나 버튼을 눌렀을 때만 한다("네"·"응"은 지우지 않는다)
+        if (mode === "delete") {
+          if (/^(?:삭제하기|삭제\s*해\s*줘|삭제|지워\s*줘)[.!\s]*$/.test(spoken.trim())) return void doneSave(st);
+          if (kind === "no") return editCancel("알겠어요. 삭제하지 않을게요.");
+          return reply("삭제하려면 '삭제하기', 그만두려면 '취소'라고 말씀해 주세요.", { actions: ["삭제하기", "취소"] });
+        }
+        if (kind === "yes" || kind === "complete" || /^(?:완료하기|되돌리기|복구하기|완료해\s*줘|복구해\s*줘|그대로)[.!\s]*$/.test(spoken.trim())) return void doneSave(st);
+        if (kind === "no") return editCancel("알겠어요. 바꾸지 않을게요.");
+        return reply(mode === "done" ? "이대로 완료할까요? '완료하기' 또는 '취소'라고 말씀해 주세요." : "이대로 되돌릴까요? '되돌리기' 또는 '취소'라고 말씀해 주세요.", { actions: [mode === "done" ? "완료하기" : "되돌리기", "취소"] });
+    }
+  };
+
+  // ───── 채팅·알림 읽기, 채팅 보내기 ─────
+  /** 채팅 목록을 불러온다. 실패하면 안내하고 null */
+  const loadChatThreads = async (): Promise<InquiryThread[] | null> => {
+    const r = await listThreads();
+    if (!r.ok) {
+      reply(r.status === 401 ? "로그인이 필요해요." : "채팅을 불러오지 못했어요. 채팅 화면에서 확인해 주세요.");
+      return null;
+    }
+    return r.threads;
+  };
+
+  /** 채팅 읽기: 안 읽은 대화의 상대 이름과 마지막 말을 말해 준다(읽음 처리는 하지 않는다. 전화번호는 말하지 않는다) */
+  const runChatRead = async () => {
+    agendaReading.current = true;
+    try {
+      const threads = await loadChatThreads();
+      if (!threads) return;
+      const r = chatReadText(threads);
+      reply(r.text, { actions: ["채팅 열어줘"] }, r.spoken);
+    } finally {
+      agendaReading.current = false;
+    }
+  };
+
+  /** 알림 읽기: 알림 상태의 개수와 읽지 않은 문의 수만 말한다(읽음·확인 처리는 하지 않는다) */
+  const runAlertRead = async () => {
+    agendaReading.current = true;
+    try {
+      const r = await loadUnread();
+      reply(alertReadText(getTeamAlertsSnapshot(), r.ok ? r.unread.total : null), { actions: ["채팅 열어줘", "고객 목록 보여줘", "매물 목록 보여줘"] });
+    } finally {
+      agendaReading.current = false;
+    }
+  };
+
+  const chatCancel = (say = "알겠어요. 보내지 않을게요.") => {
+    chatSend.current = null;
+    reply(say);
+  };
+
+  /** 보낼 글을 한 번 더 보여 주고(소리로도 다시 읽는다) "보내기"를 기다린다 */
+  const chatConfirm = (st: ChatSendState, thread: InquiryThread, body: string) => {
+    chatSend.current = { ...st, stage: "confirm", thread, body };
+    const name = threadName(thread);
+    reply(`${name}에게 이렇게 보낼까요?\n“${body}”`, { actions: ["보내기", "다시 쓰기", "취소"] }, `${name}에게 이렇게 보낼까요? ${body}. 보내려면 보내기라고 말씀해 주세요.`);
+  };
+
+  const chatWithThread = (st: ChatSendState, thread: InquiryThread, body: string) => {
+    if (body) return chatConfirm(st, thread, body);
+    chatSend.current = { ...st, stage: "body", thread };
+    reply(`${threadName(thread)}에게 보낼 내용을 말씀해 주세요.`, { actions: ["취소"] });
+  };
+
+  const chatFind = (st: ChatSendState, recipient: string, body: string) => {
+    const found = findChatTargets(st.threads, recipient);
+    if (found.open.length === 0) {
+      if (recipient && found.closedOnly) {
+        chatSend.current = null;
+        return reply("거래가 끝난 문의라 새 글을 보낼 수 없어요.");
+      }
+      if (recipient) {
+        chatSend.current = { ...st, stage: "who" };
+        return reply("말씀하신 상대의 채팅을 찾지 못했어요. 업체 이름을 다시 말씀해 주세요.", { actions: ["취소"] });
+      }
+      chatSend.current = null;
+      return reply("보낼 수 있는 채팅이 없어요. 새 채팅은 매물 상세 화면의 문의하기에서 시작해요.");
+    }
+    if (found.open.length === 1) return chatWithThread(st, found.open[0]!, body);
+    const labels = chatPickLabels(found.open);
+    chatSend.current = { ...st, stage: "pick", cands: found.open, labels, body };
+    reply("누구에게 보낼까요?", { actions: [...labels, "취소"] }, `누구에게 보낼까요? ${labels.join(", ")}`);
+  };
+
+  const startChatSend = async (spoken: string) => {
+    agendaReading.current = true;
+    let threads: InquiryThread[] | null = null;
+    try {
+      threads = await loadChatThreads();
+    } finally {
+      agendaReading.current = false;
+    }
+    if (!threads) return;
+    const req = parseChatSend(spoken);
+    chatFind({ stage: "who", threads }, req.recipient, req.body);
+  };
+
+  const chatDoSend = async (st: ChatSendState) => {
+    if (chatBusy.current) return;
+    chatBusy.current = true;
+    try {
+      const r = await sendInquiryMessage(st.thread!.threadId, st.body!, newRequestId());
+      chatSend.current = null;
+      reply(r.ok ? `${threadName(st.thread!)}에게 보냈어요.` : `보내지 못했어요. ${r.message}`);
+    } catch {
+      chatSend.current = null;
+      reply("보내지 못했어요. 채팅 화면에서 확인해 주세요.");
+    } finally {
+      chatBusy.current = false;
+    }
+  };
+
+  const handleChatSend = (spoken: string) => {
+    const st = chatSend.current!;
+    const kind = classifyAgendaReply(spoken);
+    if (kind === "cancel" || /^(?:안\s*할래|그만|보내지\s*마)/.test(spoken.trim())) return chatCancel();
+    switch (st.stage) {
+      case "who": {
+        const req = parseChatSend(spoken);
+        return chatFind(st, req.recipient || spoken.trim(), req.body);
+      }
+      case "pick": {
+        const idx = pickIndex(spoken, st.labels ?? []);
+        if (idx < 0) return reply("몇 번인지 눌러 주시거나 번호로 말씀해 주세요. 예) 1번", { actions: [...(st.labels ?? []), "취소"] });
+        return chatWithThread(st, st.cands![idx]!, st.body ?? "");
+      }
+      case "body": {
+        const body = cleanChatBody(spoken);
+        if (!body) return reply("보낼 내용을 말씀해 주세요.", { actions: ["취소"] });
+        return chatConfirm(st, st.thread!, body);
+      }
+      default:
+        // 보내는 일은 "보내기"라고 말하거나 버튼을 눌렀을 때만 한다("네"·"응"은 보내지 않는다)
+        if (/^(?:보내기|보내\s*줘|전송하기|전송\s*해\s*줘|전송)[.!\s]*$/.test(spoken.trim())) return void chatDoSend(st);
+        if (/^(?:다시\s*쓰기|다시\s*쓸래|다시\s*말할래|수정)[.!\s]*$/.test(spoken.trim()) || kind === "no") {
+          chatSend.current = { ...st, stage: "body" };
+          return reply(`${threadName(st.thread!)}에게 보낼 내용을 다시 말씀해 주세요.`, { actions: ["취소"] });
+        }
+        return reply("보내려면 '보내기', 고치려면 '다시 쓰기', 그만두려면 '취소'라고 말씀해 주세요.", { actions: ["보내기", "다시 쓰기", "취소"] });
+    }
+  };
+
+  // ───── 고객·매물 계약완료: 대상을 찾고, 여러 명이면 묻고, 한 번 더 확인한 뒤 카드의 계약완료와 같은 방식으로 저장한다 ─────
+  const contractConfirm = (st: ContractState, entry: ContractEntry) => {
+    if (st.restore) {
+      // 복구는 카드의 "복구/수정"처럼 상세 화면에서 내용을 확인하고 저장해야 한다
+      contract.current = null;
+      return go(`${entry.label}의 계약완료 복구는 내용을 확인하고 저장해야 해요. 해당 화면을 열게요.`, entry.restoreHref);
+    }
+    contract.current = { ...st, stage: "confirm", chosen: entry };
+    const warn = completeShareWarning((entry.customer ?? entry.property)!);
+    reply(`${entry.label}을(를) 계약완료로 바꿀까요? 비공유 목록 하단으로 이동해요.${warn ? ` ${warn}.` : ""}`, { actions: ["계약완료하기", "취소"] });
+  };
+
+  const contractFind = async (target: ContractTarget, words: string[], restore: boolean) => {
+    const word = restore ? "계약완료를 되돌릴" : "계약완료로 바꿀";
+    if (words.length === 0) {
+      contract.current = { stage: "target", restore, target };
+      return reply(`누구(어느 매물)를 ${word} 건가요? 이름이나 주소를 말씀해 주세요. 예) 김철수, 성내동 매물`, { actions: ["취소"] });
+    }
+    let properties: ListedProperty[] = [];
+    if (target !== "property") {
+      if (customers.loading) return reply(SEARCH_LOADING);
+      if (customers.failed) return reply(SEARCH_FAILED);
+    }
+    if (target !== "customer") {
+      try {
+        const loaded = await loadListedPropertiesListForEntry();
+        if (!loaded.ok) return reply(SEARCH_FAILED);
+        properties = loaded.items;
+      } catch {
+        return reply(SEARCH_FAILED);
+      }
+    }
+    const found = findContractTargets({ customers: target === "property" ? [] : customers.items, properties, target, words, myId, restore });
+    if (found.entries.length === 0) {
+      contract.current = { stage: "target", restore, target };
+      if (found.alreadyDone) return reply("이미 계약완료예요. 되돌리려면 '복구해줘'라고 말씀해 주세요.", { actions: ["취소"] });
+      if (found.blocked) {
+        contract.current = null;
+        return reply(restore ? "계약완료 항목이 아니거나, 팀원이 등록하거나 공유받은 항목이에요. 목록 화면에서 확인해 주세요." : "팀원이 등록했거나 공유받은 항목이에요. 계약완료는 등록한 사람만 할 수 있어요. 목록 화면에서 확인해 주세요.");
+      }
+      return reply("말씀하신 고객이나 매물을 찾지 못했어요. 이름이나 주소를 다시 말씀해 주세요.", { actions: ["취소"] });
+    }
+    const st: ContractState = { stage: "target", restore, target };
+    if (found.entries.length === 1) return contractConfirm(st, found.entries[0]!);
+    const labels = contractLabels(found.entries);
+    contract.current = { ...st, stage: "pick", cands: found.entries, labels };
+    reply(`맞는 항목이 ${found.entries.length}건 있어요. 어느 쪽인가요?`, { actions: [...labels, "취소"] }, `맞는 항목이 ${found.entries.length}건 있어요. ${labels.join(", ")}. 어느 쪽인가요?`);
+  };
+
+  const startContract = (spoken: string, restore: boolean) => {
+    const req = parseContractRequest(spoken);
+    void contractFind(req.target, req.words, restore);
+  };
+
+  const contractSave = async (st: ContractState) => {
+    const entry = st.chosen!;
+    if (contractBusy.current) return;
+    contractBusy.current = true;
+    try {
+      if (entry.kind === "customer") await completeCustomerContract(entry.id);
+      else await completeListedPropertyContract(entry.id);
+      contract.current = null;
+      reply(`${entry.label}을(를) 계약완료로 바꿨어요.`);
+    } catch (e) {
+      contract.current = null;
+      reply(e instanceof Error && e.message ? `바꾸지 못했어요. ${e.message}` : "바꾸지 못했어요. 목록 화면에서 확인해 주세요.");
+    } finally {
+      contractBusy.current = false;
+    }
+  };
+
+  const handleContract = (spoken: string) => {
+    const st = contract.current!;
+    const kind = classifyAgendaReply(spoken);
+    if (kind === "cancel" || /^(?:안\s*할래|그만)/.test(spoken.trim())) {
+      contract.current = null;
+      return reply("알겠어요. 바꾸지 않을게요.");
+    }
+    switch (st.stage) {
+      case "target": {
+        const req = parseContractRequest(spoken);
+        return void contractFind(st.target === "both" ? req.target : st.target, req.words, st.restore);
+      }
+      case "pick": {
+        const idx = pickIndex(spoken, st.labels ?? []);
+        if (idx < 0) return reply("몇 번인지 눌러 주시거나 번호로 말씀해 주세요. 예) 1번", { actions: [...(st.labels ?? []), "취소"] });
+        return contractConfirm(st, st.cands![idx]!);
+      }
+      default:
+        if (kind === "yes" || kind === "complete" || /^(?:계약완료\s*하기|계약완료\s*해\s*줘|그대로)[.!\s]*$/.test(spoken.trim())) return void contractSave(st);
+        if (kind === "no") {
+          contract.current = null;
+          return reply("알겠어요. 바꾸지 않을게요.");
+        }
+        return reply("이대로 계약완료로 바꿀까요? '계약완료하기' 또는 '취소'라고 말씀해 주세요.", { actions: ["계약완료하기", "취소"] });
+    }
+  };
+
+  /** 일정 옮기기 대화 중의 말 */
+  const handleEdit = (spoken: string) => {
+    const st = edit.current!;
+    if (st.mode) return handleDone(st, spoken);
+    const kind = classifyAgendaReply(spoken);
+    if (kind === "cancel" || /^(?:안\s*할래|그만)/.test(spoken.trim())) return editCancel();
+    const now = new Date();
+    switch (st.stage) {
+      case "target":
+        return editFind(parseMoveTarget(spoken, now), st.change);
+      case "pick": {
+        const idx = pickIndex(spoken, st.labels ?? []);
+        if (idx < 0) return reply("몇 번 일정인지 눌러 주시거나 번호로 말씀해 주세요. 예) 1번", { actions: [...(st.labels ?? []), "취소"] });
+        return editWithTarget(st.cands![idx]!, st.change);
+      }
+      case "change": {
+        const change = parseMoveChange(spoken, now);
+        if (moveChangeEmpty(change)) return reply("바꿀 날짜나 시간을 말씀해 주세요. 예) 내일 오후 4시로, 한 시간 미뤄줘", { actions: ["취소"] });
+        return editResolve({ ...st, change }, undefined);
+      }
+      case "ampm": {
+        const pm = /오후|pm/i.test(spoken);
+        const am = /오전|am/i.test(spoken);
+        if (pm === am) {
+          const change = parseMoveChange(spoken, now);
+          return moveChangeEmpty(change) ? reply("오전인지 오후인지 눌러 주세요.", { actions: ["오전", "오후", "취소"] }) : editResolve({ ...st, change }, undefined);
+        }
+        return editResolve(st, pm ? "오후" : "오전");
+      }
+      case "confirm": {
+        if (kind === "yes" || kind === "complete" || /^(?:그래도\s*)?(?:옮기기|바꾸기|변경하기|옮겨\s*줘|바꿔\s*줘|그대로)[.!\s]*$/.test(spoken.trim())) return void editSave(st, { clash: st.clashWarned });
+        if (kind === "no") return editCancel("알겠어요. 일정을 옮기지 않을게요.");
+        const change = parseMoveChange(spoken, now);
+        if (!moveChangeEmpty(change)) return editResolve({ ...st, change: mergeMoveChange(st.change, change) }, undefined);
+        return reply("이대로 옮길까요? '옮기기' 또는 '취소'라고 말씀해 주세요.", { actions: ["옮기기", "취소"] });
+      }
+      case "past":
+      case "clash": {
+        if (kind === "yes" || kind === "complete" || /^그래도\s*옮기기/.test(spoken.trim())) return void editSave(st, { past: true, clash: st.stage === "clash" });
+        if (kind === "no") return editCancel("알겠어요. 일정을 옮기지 않을게요.");
+        edit.current = { ...st, stage: "change", change: {}, pastOk: false };
+        const change = parseMoveChange(spoken, now);
+        if (!moveChangeEmpty(change)) return editResolve({ ...st, change: mergeMoveChange(st.change, change), pastOk: false }, undefined);
+        return reply("바꿀 날짜나 시간을 말씀해 주세요.", { actions: ["취소"] });
+      }
+    }
+  };
+
   const linkCustomer = (s: AssistantAgenda, c: Customer) => {
     void agendaNext({ ...s, draft: { ...s.draft, customerId: c.id, guestName: "" }, customerChecked: true, candidates: [] });
   };
@@ -571,6 +1112,21 @@ export function AiAssistantPanel({
         return;
       }
     }
+    if (chatSend.current) {
+      pending.current = [];
+      handleChatSend(spoken);
+      return;
+    }
+    if (contract.current) {
+      pending.current = [];
+      handleContract(spoken);
+      return;
+    }
+    if (edit.current) {
+      pending.current = [];
+      handleEdit(spoken);
+      return;
+    }
     if (agenda.current) {
       pending.current = [];
       handleAgenda(spoken);
@@ -595,6 +1151,38 @@ export function AiAssistantPanel({
       void classifyAndStart(spoken);
       return;
     }
+    if (result.kind === "scheduleEdit") {
+      startEdit(spoken);
+      return;
+    }
+    if (result.kind === "chatRead") {
+      void runChatRead();
+      return;
+    }
+    if (result.kind === "chatSend") {
+      void startChatSend(spoken);
+      return;
+    }
+    if (result.kind === "alertRead") {
+      void runAlertRead();
+      return;
+    }
+    if (result.kind === "scheduleDelete") {
+      startDelete(spoken);
+      return;
+    }
+    if (result.kind === "contractDone") {
+      startContract(spoken, result.restore);
+      return;
+    }
+    if (result.kind === "scheduleDone") {
+      startDone(spoken, result.restore);
+      return;
+    }
+    if (result.kind === "aiTask") {
+      void runAiTask(spoken);
+      return;
+    }
     if (result.kind === "search") {
       void runSearch(result.target, result.words, result.ask);
       return;
@@ -609,14 +1197,10 @@ export function AiAssistantPanel({
         return;
       }
       const now = new Date();
-      const brief = buildScheduleBrief({
-        items: schedules.items,
-        customers: customers.items,
-        today: scheduleDate(now),
-        offset: result.offset,
-        now,
-        myId,
-      });
+      const base = { items: schedules.items, customers: customers.items, today: scheduleDate(now), now, myId };
+      const brief = result.span
+        ? buildRangeBrief({ ...base, from: result.offset, days: result.span.days, label: result.span.label })
+        : buildScheduleBrief({ ...base, offset: result.offset });
       // 값은 "읽어 줘"라고 한 때만 소리 내고, 아니면 짧은 요약만 읽는다
       reply(briefSummary(brief), { brief }, result.read ? briefReadText(brief) : undefined);
       return;
@@ -624,7 +1208,13 @@ export function AiAssistantPanel({
     pending.current = result.kind === "choose" ? result.choices.map((c) => c.targetId) : [];
     reply(
       result.say,
-      result.kind === "choose" ? { choices: result.choices } : result.kind === "help" ? { lines: AI_EXAMPLES } : undefined
+      result.kind === "choose"
+        ? { choices: result.choices }
+        : result.kind === "help"
+          ? { lines: AI_EXAMPLES }
+          : result.kind === "ask" && result.actions
+            ? { actions: result.actions }
+            : undefined
     );
   }
 

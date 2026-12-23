@@ -8,12 +8,11 @@ import {
   AI_ASK_WHO,
   AI_HELP_TEXT,
   AI_NOT_SUPPORTED,
-  AI_NOT_UNDERSTOOD,
   navTarget,
 } from "@/lib/aiAssistantActions";
 
 import { agendaKindsFromText, agendaLeftover } from "@/lib/aiAssistantAgenda";
-import { parseAgendaText } from "@/lib/scheduleAgenda";
+import { parseAgendaText, scheduleDate } from "@/lib/scheduleAgenda";
 import type { ScheduleKind } from "@/lib/types";
 
 /** 검색하면서 함께 요청한 것: 전화번호·주소를 소리로 읽기, 전화 걸기(버튼 안내), 네비(상세 안내) */
@@ -22,8 +21,8 @@ export type SearchAsk = { phone: boolean; address: boolean; call: boolean; navi:
 export type AiRouteResult =
   | { kind: "navigate"; targetId: string; href: string; say: string }
   | { kind: "help"; say: string }
-  /** 오늘·내일·모레 일정 조회. read 면 소리로 읽어 달라는 뜻(전화번호·주소를 물어도 읽는다) */
-  | { kind: "schedule"; offset: 0 | 1 | 2; read: boolean }
+  /** 하루 일정 조회(오늘 기준 며칠 뒤인지). read 면 소리로 읽어 달라는 뜻(전화번호·주소를 물어도 읽는다) */
+  | { kind: "schedule"; offset: number; read: boolean; span?: { days: number; label: string } }
   /** 고객·매물 검색. 말한 단어가 모두 들어 있는 항목을 찾는다(목록 화면의 글자 검색과 같은 규칙) */
   | { kind: "search"; target: "customer" | "property" | "both"; words: string[]; ask: SearchAsk }
   /** 방문 일정 만들기(말한 내용을 읽어 칸을 채우는 비서 대화를 시작한다) */
@@ -32,7 +31,24 @@ export type AiRouteResult =
   | { kind: "agendaPick"; kinds: ScheduleKind[] }
   /** 만들려는 일정인데 종류 말이 없다: AI에게 종류를 묻고, 모르면 되묻는다 */
   | { kind: "agendaClassify" }
-  | { kind: "ask"; say: string }
+  /** 기존 일정의 날짜·시간 바꾸기("4시로 바꿔줘", "옮겨줘"): 일정을 찾고 확인을 받은 뒤 옮기는 대화를 시작한다 */
+  | { kind: "scheduleEdit" }
+  /** 기존 일정을 완료로 바꾸거나(restore=false) 완료를 되돌리기(restore=true): 일정을 찾고 확인을 받은 뒤 바꾸는 대화를 시작한다 */
+  | { kind: "scheduleDone"; restore: boolean }
+  /** 기존 일정 취소(삭제): 일정을 찾고 "영구 삭제" 확인을 받은 뒤 지운다 */
+  | { kind: "scheduleDelete" }
+  /** 고객·매물 카드의 계약완료(restore=true 는 복구 안내): 대상을 찾고 확인을 받은 뒤 바꾸는 대화를 시작한다 */
+  | { kind: "contractDone"; restore: boolean }
+  /** 채팅 읽기(안 읽은 문의 요약, 읽음 처리 없음) */
+  | { kind: "chatRead" }
+  /** 채팅 보내기: 받는 사람과 글을 확인 카드로 한 번 더 보여 준 뒤 "보내기"를 받아야 보낸다 */
+  | { kind: "chatSend" }
+  /** 알림 읽기(개수만, 읽음 처리 없음) */
+  | { kind: "alertRead" }
+  /** 일 문장 같은데 규칙이 못 풀었다: AI에게 작업 종류만 한 번 묻고, 모르면 다시 말해 달라고 한다 */
+  | { kind: "aiTask" }
+  /** 되묻기·안내. actions 가 있으면 눌러 볼 수 있는 예시 문장 버튼으로 함께 보여 준다 */
+  | { kind: "ask"; say: string; actions?: string[] }
   | { kind: "choose"; say: string; choices: { targetId: string; label: string; href: string }[] }
   | { kind: "refuse"; say: string }
   | { kind: "empty" };
@@ -44,11 +60,64 @@ export function normalizeAiText(raw: string): string {
     .replace(/[\s.,!?~·'"“”‘’…\-_()[\]{}:;/\\]+/g, "");
 }
 
-/** 비서가 하지 않는 일(삭제·계정·팀·공유·채팅·관리자·계약완료 등). 이동 단어보다 먼저 막는다. */
+/** 끝까지 하지 않는 일(삭제·계정·팀·공유·관리자). 이동 단어보다 먼저 막는다. */
 const REFUSE_WORDS = [
   "삭제", "지워", "지우", "탈퇴", "계정", "비밀번호", "비번", "아이디", "로그아웃",
-  "관리자", "팀", "협업", "공유", "채팅", "문의", "계약완료", "복구",
+  "관리자", "팀", "협업", "공유", "알림설정", "알람설정",
 ];
+/** 아래 안내로 풀리지 않은 채팅·문의 말은 거절한다 */
+const REFUSE_REST_WORDS = ["채팅", "문의"];
+
+const CHAT_WORDS = ["채팅", "문의", "대화방"];
+const CHAT_OPEN_WORDS = ["열어", "열기", "이동", "가줘", "가자", "갈래", "들어가", "화면", "페이지", "목록", "보여"];
+/** 채팅 내용을 읽거나 새로 보내는 말(아직 만들지 않음). "알려"는 "목록 알려줘"처럼 열기 말과 함께면 열기로 본다 */
+const CHAT_DO_WORDS = ["읽어", "들려", "말해", "보내", "전송", "답장", "답변", "써줘", "쓰기", "작성", "새채팅", "새로", "온거", "왔", "있어", "있나"];
+
+/** 채팅을 보내 달라는 말(읽기와 구분) */
+const CHAT_SEND_WORDS = ["보내", "전송", "답장", "답변", "써줘", "쓰기", "작성", "전해"];
+const NO_WEATHER_SAY = "날씨는 제가 알려 드리기 어려워요. 대신 일정이나 고객·매물 일을 도와드릴게요. 이런 말씀을 해 보세요.";
+const GREETING_SAY = "안녕하세요! 일정이나 고객·매물 일을 도와드릴게요. 이런 말씀을 해 보세요.";
+const NOT_WORK_SAY = "죄송해요, 말씀을 정확히 알아듣지 못했어요. 다시 한 번 말씀해 주시겠어요? 이런 말씀을 해 보세요.";
+/** 말 없는 소리·추임새: 답하지 않고 무시한다 */
+const FILLER_ONLY = /^(음+|아+|어+|으+|흠+|엄+|에+|이+|그+|저+|네+|예+|응+|웅+|오+|ㅇㅇ+|ㅎㅎ+|ㅋㅋ+|하+|허+|호+)$/;
+const GREETING_ONLY = /^(안녕|안녕하세요|안녕하십니까|하이|헬로|반가워|반갑습니다|고마워|고맙습니다|감사|감사해|감사합니다|수고|수고했어|수고하세요|잘가|잘있어|굿모닝)(요|!)*$/;
+
+const SUGGEST_DEFAULT = ["오늘 일정 알려줘", "방문 일정 만들어줘", "고객 목록 보여줘", "매물 목록 보여줘"];
+/**
+ * 못 알아들었을 때 눌러 볼 수 있는 예시 문장. 말에 섞인 단서(일정·고객·매물)에 맞는 갈래를 먼저 보여 준다.
+ * 모두 규칙으로 바로 처리되는 문장이라 AI가 필요 없다.
+ */
+export function suggestActions(raw: string): string[] {
+  const t = normalizeAiText(raw);
+  if (/일정|스케줄|방문|계약서|잔금|입주|임장|약속|시간/.test(t)) return ["오늘 일정 알려줘", "내일 일정 알려줘", "방문 일정 만들어줘", "다음 주 일정 알려줘"];
+  if (/고객|손님|전화|연락/.test(t)) return ["고객 목록 보여줘", "고객 등록해줘", "김철수 전화번호 알려줘", "오늘 일정 알려줘"];
+  if (/매물|집|상가|원룸|투룸|아파트|빌라|건물|사무실|보증금|월세|전세|매매|주소/.test(t)) return ["매물 목록 보여줘", "매물 등록해줘", "성내동 매물 주소 알려줘", "오늘 일정 알려줘"];
+  return SUGGEST_DEFAULT;
+}
+
+/** "채팅 열어줘"·"문의 화면 열어줘"처럼 채팅 목록 화면을 열라는 말 */
+function isChatOpen(t: string): boolean {
+  return CHAT_WORDS.some((w) => t.includes(w)) && CHAT_OPEN_WORDS.some((w) => t.includes(w)) && !CHAT_DO_WORDS.some((w) => t.includes(w));
+}
+/** 채팅이라는 말 없이 답장이나 업체에게 보내는 말 */
+function isChatSendLoose(t: string): boolean {
+  if (/(?:답장|답변)/.test(t) && /(?:보내|해줘|해주세요|써|전해|전송)/.test(t)) return true;
+  return /(?:라고|라구)(?:보내|전해|전송)/.test(t) && /(?:부동산|업체|사장님|중개|사무소)/.test(t);
+}
+/** 채팅을 읽거나 보내 달라는 말 */
+function isChatDo(t: string): boolean {
+  return CHAT_WORDS.some((w) => t.includes(w)) && (CHAT_DO_WORDS.some((w) => t.includes(w)) || t.includes("알려"));
+}
+
+/** 이미 있는 일정·고객·매물을 고치거나 방문을 완료 처리하는 말(아직 만들지 않음) */
+const EDIT_WORDS = ["수정", "바꿔", "바꾸", "바꿀", "변경", "고쳐", "고치", "옮겨", "옮기", "미뤄", "미루", "당겨", "늦춰", "연기", "취소"];
+/** 일정의 날짜·시간을 바꾸는 말(취소는 아직 없음) */
+const MOVE_WORDS = ["수정", "바꿔", "바꾸", "바꿀", "변경", "고쳐", "고치", "옮겨", "옮기", "미뤄", "미루", "당겨", "늦춰", "연기"];
+const VISIT_DONE_WORDS = ["방문완료", "완료처리", "다녀왔", "끝났", "방문했"];
+const SCHEDULE_ENTITY_WORDS = ["일정", "스케줄", "방문", "계약서", "잔금", "입주", "임장"];
+
+/** 일 문장 같은 말: 규칙이 못 풀어도 AI에게 한 번 물어볼 만한 말 */
+const WORK_WORDS = /고객|손님|매물|일정|스케줄|방문|계약|잔금|입주|임장|전화|주소|등록|수정|알림|채팅|문의|보증금|월세|전세|매매|뉴스|법령|목록|화면|열어|보여|만들|잡아|네비|내비|소개|약관|집|건물|상가|사무실|원룸|투룸|아파트|빌라/;
 
 /** 날짜·시간·만들기 말을 빼도 일정 내용(이름·장소·할 일)이 남는 문장인가 */
 function hasAgendaContent(raw: string): boolean {
@@ -88,11 +157,123 @@ const ADDRESS_WORDS = ["주소", "위치", "어디"];
 const CALL_WORDS = ["전화걸", "전화해", "전화드려", "발신", "연락해"];
 const NAVI_WORDS = ["네비", "내비", "길안내", "길찾기"];
 
-/** "내일 일정 알려줘"처럼 날짜가 분명한 일정 조회. 등록·다른 화면 말이 섞이면 null. */
-function findScheduleQuery(t: string, tn: string): { offset: 0 | 1 | 2; read: boolean } | null {
-  if (!(t.includes("일정") || t.includes("스케줄"))) return null;
+const DONE_WORDS = ["완료", "종료", "끝났", "끝내", "다녀왔", "마쳤", "방문했"];
+const RESTORE_WORDS = ["복구", "되돌", "완료취소", "종료취소", "다시진행", "원래대로"];
+
+/** "내일 9시 일정 완료해줘"·"방문 완료"·"어제 방문 일정 복구해줘" 같은 일정의 완료·복구 말 */
+function scheduleDoneAnswer(t: string): AiRouteResult | null {
+  const restore = RESTORE_WORDS.some((w) => t.includes(w));
+  const done = DONE_WORDS.some((w) => t.includes(w));
+  if (!restore && !done) return null;
+  const hasCustomer = t.includes("고객") || t.includes("손님");
+  const hasProperty = t.includes("매물");
+  const sayWord = t.includes("일정") || t.includes("스케줄");
+  const kindWord = SCHEDULE_ENTITY_WORDS.some((w) => t.includes(w));
+  // 고객·매물이 대상이면 일정이 아니다("김철수 고객 계약완료"). "고객 방문 일정"처럼 일정이라고 말했으면 일정이다
+  if ((hasCustomer || hasProperty) && !sayWord) return null;
+  if (!sayWord && !kindWord) return null;
+  // 일정을 새로 만들거나 조회하는 말이 섞이면 완료가 아니다("완료된 일정 보여줘", "계약서 일정 만들어줘")
+  // "일정 계약완료로 만들어줘"의 '만들어'는 완료로 바꾸라는 뜻이다
+  const toDone = /(?:완료|종료)(?:로|으로)(?:만들|바꿔|바꾸|해|변경|처리)/.test(t);
+  if (!toDone && NEW_WORDS.some((w) => t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "").includes(w)) && !restore) return null;
+  if (NOT_MAKE_WORDS.some((w) => t.includes(w))) return null;
+  if (t.includes("된일정") || t.includes("한일정")) return null;
+  return { kind: "scheduleDone", restore };
+}
+
+const DELETE_WORDS = ["취소", "삭제", "지워", "지우", "없애", "없앨"];
+/** "내일 9시 일정 취소해줘"·"김철수 방문 일정 삭제해줘" 같은 한 일정을 지우는 말 */
+function isScheduleDelete(t: string): boolean {
+  if (!DELETE_WORDS.some((w) => t.includes(w))) return false;
+  if (!(t.includes("일정") || t.includes("스케줄"))) return false;
+  // 매물·팀·공유·계정이 섞이거나 한꺼번에 지우는 말, 만들기·조회 말이 섞인 말은 일정 삭제가 아니다
+  if (t.includes("매물") || /팀|협업|공유|계정|탈퇴|비밀번호|비번|로그아웃|관리자/.test(t)) return false;
+  if (/전부|모든|모두|전체|싹|다지워|다삭제/.test(t)) return false;
+  // "일정 완료 취소"는 완료를 되돌리라는 말이다
+  if (/완료|종료|복구|되돌/.test(t)) return false;
+  if (NEW_WORDS.some((w) => t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "").includes(w)) || NOT_MAKE_WORDS.some((w) => t.includes(w))) return false;
+  return true;
+}
+
+/** "김철수 계약완료"·"성내동 매물 계약완료 처리해줘"·"김철수 계약완료 복구" 같은 고객·매물의 계약완료·복구 말 */
+function contractAnswer(t: string): AiRouteResult | null {
+  const restore = /복구|되돌/.test(t);
+  const done = /계약완료|계약종료/.test(t);
+  if (!restore && !done) return null;
+  // 일정이라고 말한 문장은 일정 쪽이다. 일정 완료 말은 위에서 처리했으니 남은 것은 안내한다
+  if (t.includes("일정") || t.includes("스케줄")) {
+    return { kind: "ask", say: "일정을 완료로 바꾸려면 '내일 9시 일정 완료해줘'처럼 말씀해 주세요. 새 일정은 '계약서 일정 만들어줘'라고 말씀해 주세요." };
+  }
+  // 조회·목록을 뜻하는 말이면("계약완료된 고객 보여줘") 완료 처리가 아니다
+  if (NOT_MAKE_WORDS.some((w) => t.includes(w)) || t.includes("목록") || /(?:된|한|했)(?:고객|매물|손님)/.test(t) || /계약완료(?:된|한|했)/.test(t)) return null;
+  return { kind: "contractDone", restore };
+}
+
+/** 아직 만들지 않은 일정·고객·매물 고치기, 방문 완료. 해당 화면으로 보내며 "곧 지원해요"라고 안내한다. */
+function soonEditAnswer(t: string, tn: string): AiRouteResult | null {
+  const done = VISIT_DONE_WORDS.some((w) => tn.includes(w));
+  const edit = EDIT_WORDS.some((w) => tn.includes(w));
+  if (!done && !edit) return null;
+  const hasSchedule = SCHEDULE_ENTITY_WORDS.some((w) => tn.includes(w));
+  const hasCustomer = tn.includes("고객") || tn.includes("손님");
+  const hasProperty = tn.includes("매물");
+  const go = (id: string, say: string): AiRouteResult => {
+    const target = navTarget(id)!;
+    return { kind: "navigate", targetId: target.id, href: target.href, say };
+  };
+  // 일정이라고 말했거나 종류만 말한 고치기는 일정 옮기기 대화로(고객·매물 자체를 고치는 말은 아래 안내)
+  const sayScheduleWord = tn.includes("일정") || tn.includes("스케줄");
+  if (!done && MOVE_WORDS.some((w) => tn.includes(w)) && (sayScheduleWord || (hasSchedule && !hasCustomer && !hasProperty))) {
+    return { kind: "scheduleEdit" };
+  }
+  if (done || (hasSchedule && !hasCustomer && !hasProperty)) {
+    return go("schedules", "그 일은 곧 지원해요. 지금은 일정 화면에서 직접 해 주세요.");
+  }
+  if (hasCustomer && !hasProperty && !hasSchedule) return go("customers", "고객 정보 수정은 곧 지원해요. 지금은 고객 화면에서 직접 해 주세요.");
+  if (hasProperty && !hasCustomer && !hasSchedule) return go("properties", "매물 정보 수정은 곧 지원해요. 지금은 매물 화면에서 직접 해 주세요.");
+  return { kind: "ask", say: "무엇을 고칠까요? 일정, 고객, 매물 중에서 말씀해 주세요. 고치기는 곧 지원해요." };
+}
+
+const PAST_WORDS = ["지난", "어제", "그제", "그저께", "엊그제"];
+/** 이번 주·다음 주·주말·이번 달처럼 여러 날을 묶는 말: 오늘 기준 시작(며칠 뒤)과 일수 */
+function rangeOf(t: string, today: string): { from: number; days: number; label: string } | null {
+  const dow = new Date(today + "T00:00:00Z").getUTCDay(); // 0=일요일
+  const toNextMonday = ((8 - dow) % 7) || 7;
+  if (t.includes("다다음주")) return { from: toNextMonday + 7, days: 7, label: "다다음 주" };
+  if (t.includes("다음주")) return { from: toNextMonday, days: 7, label: "다음 주" };
+  if (t.includes("이번주말") || t.includes("주말")) {
+    if (dow === 6) return { from: 0, days: 2, label: "이번 주말" };
+    if (dow === 0) return { from: 0, days: 1, label: "이번 주말" };
+    return { from: 6 - dow, days: 2, label: "이번 주말" };
+  }
+  if (t.includes("이번주")) return { from: 0, days: dow === 0 ? 1 : 8 - dow, label: "이번 주" };
+  const [y, m, d] = today.split("-").map(Number) as [number, number, number];
+  const monthEnd = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  if (t.includes("이번달")) return { from: 0, days: monthEnd(y, m) - d + 1, label: "이번 달" };
+  if (t.includes("다음달")) {
+    const ny = m === 12 ? y + 1 : y;
+    const nm = m === 12 ? 1 : m + 1;
+    return { from: monthEnd(y, m) - d + 1, days: monthEnd(ny, nm), label: "다음 달" };
+  }
+  if (/일주일|한주|1주일/.test(t)) return { from: 0, days: 7, label: "앞으로 일주일" };
+  return null;
+}
+
+/** 날짜까지 며칠 남았는지(서울 기준 오늘 today=YYYY-MM-DD). 지난 날짜면 음수 */
+function daysFromToday(today: string, date: string): number {
+  return Math.round((Date.parse(date + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400000);
+}
+
+/**
+ * "내일 일정 알려줘"·"다음 주 화요일 일정"·"12월 30일 일정"·"30일 일정"처럼 하루가 분명한 일정 조회.
+ * 한 주·한 달처럼 범위이거나 지난 날짜면 일정 화면으로 안내한다({go}). 등록·다른 화면 말이 섞이면 null.
+ */
+function findScheduleQuery(t: string, tn: string, now: Date): { offset: number; read: boolean } | { span: { from: number; days: number; label: string }; read: boolean } | { go: string } | null {
+  // "금요일에 뭐 있지"처럼 '일정'이라는 말이 없어도 "뭐 있어·뭐 해"와 날짜 말이 함께면 일정 조회로 본다
+  const asksWhat = /뭐있|뭐해|뭐가있|뭐잡|뭐예정|무슨일/.test(t);
+  if (!(t.includes("일정") || t.includes("스케줄") || asksWhat)) return null;
   if (NEW_WORDS.some((w) => tn.includes(w))) return null;
-  const days: (0 | 1 | 2)[] = [];
+  const days: number[] = [];
   const rest = t.replace("내일모레", "모레").replace("모레", () => {
     days.push(2);
     return "";
@@ -105,11 +286,38 @@ function findScheduleQuery(t: string, tn: string): { offset: 0 | 1 | 2; read: bo
   const read =
     READ_WORDS.some((w) => t.includes(w)) ||
     (days.length > 0 && [...PHONE_WORDS, ...ADDRESS_WORDS].some((w) => t.includes(w)));
-  if (days.length === 0) return read ? { offset: 0, read } : null;
   if (days.length > 1) return null;
-  return { offset: days[0]!, read };
-}
+  if (days.length === 1) return { offset: days[0]!, read };
 
+  // 오늘·내일·모레가 아닌 날짜 말: 요일(화요일·다음 주 화요일), 날짜(12월 30일·30일), 며칠 뒤
+  const today = scheduleDate(now);
+  const pastSay = "지난 날짜의 일정은 여기서 읽어 드리지 않아요. 일정 화면에서 확인해 주세요. 일정 화면으로 이동할게요.";
+  if (PAST_WORDS.some((w) => t.includes(w))) return { go: pastSay };
+  const after = /(\d{1,2})일(?:뒤|후)/.exec(t) ?? (/일주일(?:뒤|후)/.test(t) ? [t, "7"] : null);
+  if (after) return { offset: Number(after[1]), read };
+  let date = parseAgendaText(t, now).date;
+  if (!date) {
+    const dayOnly = /(?<![월\d])(\d{1,2})일(?!뒤|후|간|동안|전)/.exec(t);
+    if (dayOnly) {
+      const day = Number(dayOnly[1]);
+      const [y, m, d] = today.split("-").map(Number) as [number, number, number];
+      const ym = day >= d ? [y, m] : m === 12 ? [y + 1, 1] : [y, m + 1];
+      const cand = `${ym[0]}-${String(ym[1]).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      if (day >= 1 && day <= 31 && new Date(cand + "T00:00:00Z").getUTCDate() === day) date = cand;
+    }
+  }
+  if (date) {
+    const offset = daysFromToday(today, date);
+    if (offset < 0) return { go: pastSay };
+    // "12월 1일"처럼 올해 이미 지난 날짜를 말하면 날짜 읽기는 내년으로 넘기므로, 내년이라고 말하지 않았으면 지난 날짜로 본다
+    if (offset > 300 && !t.includes("내년") && !/\d{4}년/.test(t)) return { go: pastSay };
+    return { offset, read };
+  }
+  const span = rangeOf(t, today);
+  if (span) return { span, read };
+  if (asksWhat && !t.includes("일정") && !t.includes("스케줄")) return null;
+  return read ? { offset: 0, read } : null;
+}
 /** 검색을 뜻하는 말. "찾"·"검색"은 대상(고객·매물)을 말하지 않아도 검색으로 본다 */
 const SEARCH_STRONG = ["찾", "검색"];
 const SEARCH_WEAK = ["조회", "보여", "알려", "있어", "있나", "어디"];
@@ -191,6 +399,8 @@ function findPlaces(t: string): string[] {
   if (t.includes("뉴스") || t.includes("소식")) places.push("news");
   if (t.includes("법령") || t.includes("시행법")) places.push("legal");
   if (GUIDE_WORDS.some((w) => t.includes(w))) places.push("guide");
+  if (t.includes("서비스소개") || t.includes("앱소개") || t.includes("소개화면") || t.includes("소개페이지")) places.push("about");
+  if (t.includes("약관")) places.push("terms");
   if ((t.includes("홈") && !t.includes("홈페이지")) || t.includes("메인") || t.includes("처음화면")) {
     places.push("home");
   }
@@ -200,11 +410,38 @@ function findPlaces(t: string): string[] {
 /**
  * @param pending 직전에 "골라 주세요"라고 물은 곳들. 이어서 "고객"처럼 짧게 답하면 그중에서 고른 것으로 본다.
  */
-export function routeAiText(raw: string, pending: readonly string[] = []): AiRouteResult {
+export function routeAiText(raw: string, pending: readonly string[] = [], now: Date = new Date()): AiRouteResult {
   const t = normalizeAiText(raw);
   if (!t) return { kind: "empty" };
 
+  // 일정 취소·삭제는 그 일정만 지운다(찾고 확인을 받는다). 고객·매물 삭제나 한꺼번에 지우기는 아래에서 거절한다
+  if (isScheduleDelete(t)) return { kind: "scheduleDelete" };
+  // 끝까지 하지 않는 일(삭제·계정·팀·공유·관리자)은 이동 말이 섞여도 막는다
   if (REFUSE_WORDS.some((w) => t.includes(w))) {
+    return { kind: "refuse", say: AI_NOT_SUPPORTED };
+  }
+  // 채팅: 열기는 채팅 목록으로, 읽기·보내기는 아직 없으니 안내하고 채팅 화면으로 보낸다
+  if (isChatOpen(t)) {
+    const target = navTarget("chat")!;
+    return { kind: "navigate", targetId: target.id, href: target.href, say: target.say };
+  }
+  // "답장 보내줘"·"김철수부동산에 내일 가능해요라고 보내줘"처럼 채팅이라는 말 없이 업체에 답을 보내라는 말
+  if (isChatSendLoose(t)) return { kind: "chatSend" };
+  if (isChatDo(t)) {
+    // 새 채팅은 매물 상세의 문의하기에서만 시작한다
+    if (t.includes("새채팅") || t.includes("새로")) {
+      return { kind: "ask", say: "새 채팅은 매물 상세 화면의 문의하기에서 시작할 수 있어요. 이미 있는 채팅에는 '답장 보내줘'라고 말씀해 주세요." };
+    }
+    if (CHAT_SEND_WORDS.some((w) => t.includes(w))) return { kind: "chatSend" };
+    return { kind: "chatRead" };
+  }
+  // 일정의 완료·복구: "일정"이나 일정 종류를 말하고 고객·매물은 말하지 않은 완료 말은 그 일정만 완료로 바꾼다
+  const doneAnswer = scheduleDoneAnswer(t);
+  if (doneAnswer) return doneAnswer;
+  // 고객·매물 카드의 계약완료·복구
+  const contract = contractAnswer(t);
+  if (contract) return contract;
+  if (REFUSE_REST_WORDS.some((w) => t.includes(w))) {
     return { kind: "refuse", say: AI_NOT_SUPPORTED };
   }
 
@@ -220,6 +457,9 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
     Boolean(readWhen.date || readWhen.time) &&
     !NOT_MAKE_WORDS.some((w) => tn.includes(w)) &&
     !CHECK_WORDS.some((w) => tn.includes(w)) &&
+    // "내일 잔금 일정 취소"처럼 이미 있는 일정을 고치는 말이 섞이면 만들기로 보지 않는다
+    !EDIT_WORDS.some((w) => tn.includes(w)) &&
+    !VISIT_DONE_WORDS.some((w) => tn.includes(w)) &&
     (hasAgendaWord ? hasAgendaContent(raw) : MAKE_WEAK.some((w) => tn.includes(w)));
   // "계약서 작성 일정 뭐 있어"의 '작성'처럼 약한 만들기 말은 조회 말이 섞이면 만들기가 아니다(만들·잡아는 분명한 만들기)
   const explicitMake = MAKE_STRONG.some((w) => tn.includes(w)) || (NEW_WORDS.some((w) => tn.includes(w)) && !NOT_MAKE_WORDS.some((w) => tn.includes(w)));
@@ -234,8 +474,19 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
     }
   }
 
-  const query = findScheduleQuery(t, t.replace(/(등록|추가|입력|작성)(된|한|했)/g, ""));
-  if (query) return { kind: "schedule", ...query };
+  // 일정·고객·매물 고치기와 방문 완료는 아직 없으니 안내하고 해당 화면으로 보낸다
+  const soon = soonEditAnswer(t, tn);
+  if (soon) return soon;
+
+  const query = findScheduleQuery(t, tn, now);
+  if (query) {
+    if ("go" in query) {
+      const target = navTarget("schedules")!;
+      return { kind: "navigate", targetId: target.id, href: target.href, say: query.go };
+    }
+    if ("span" in query) return { kind: "schedule", offset: query.span.from, read: query.read, span: { days: query.span.days, label: query.span.label } };
+    return { kind: "schedule", ...query };
+  }
 
   const search = findSearchQuery(raw, t);
   if (search) {
@@ -268,5 +519,12 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
   }
 
   if (HELP_WORDS.some((w) => t.includes(w))) return { kind: "help", say: AI_HELP_TEXT };
-  return { kind: "ask", say: AI_NOT_UNDERSTOOD };
+  if (t.includes("알림") || t.includes("알람")) return { kind: "alertRead" };
+  // 말 없는 소리는 무시하고, 인사·날씨·일과 관계없는 말은 AI 없이 정중하게 돌려 안내한다
+  if (FILLER_ONLY.test(t)) return { kind: "empty" };
+  if (GREETING_ONLY.test(t)) return { kind: "ask", say: GREETING_SAY, actions: SUGGEST_DEFAULT };
+  if (/날씨|기온|미세먼지|비올|비와/.test(t)) return { kind: "ask", say: NO_WEATHER_SAY, actions: SUGGEST_DEFAULT };
+  // 일 문장 같으면 AI에게 작업 종류만 한 번 묻고, 아니면 AI 없이 다시 말해 달라고 한다
+  if (WORK_WORDS.test(t)) return { kind: "aiTask" };
+  return { kind: "ask", say: NOT_WORK_SAY, actions: suggestActions(raw) };
 }
