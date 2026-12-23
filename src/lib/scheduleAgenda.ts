@@ -78,7 +78,7 @@ export function agendaQuestion(d:AgendaDraft):string {
  const missing=agendaMissingField(d);
  if(missing==="date"&&!d.time)return "날짜와 시간을 말씀해 주세요.";
  if(missing==="title")return "업무명을 말씀해 주세요.";
- if(missing==="customer")return "방문할 고객명을 말씀해 주세요.";
+ if(missing==="customer")return "방문할 고객명 또는 명칭을 말씀해 주세요.";
  if(missing==="subject")return "고객명 또는 물건지 주소를 말씀해 주세요.";
  if(missing==="address")return "임장할 주소를 말씀해 주세요.";
  return missing?ISSUE[missing]:"";

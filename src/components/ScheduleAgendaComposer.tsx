@@ -32,7 +32,7 @@ import { listedToScheduleProperty,applyListedToProperty } from "@/components/Pro
 import { applyVisitTimeToArriveTimes,arriveTimeLabel } from "@/lib/arriveTime";
 import { buildRouteSummary, savedVisitRoute } from "@/lib/distance";
 import { SCHEDULE_AI_INPUT_MAX,redactScheduleAiText,scheduleAiInput } from "@/lib/scheduleAiPolicy";
-import { scheduleDate,agendaCustomerCondition,agendaHasDeal,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
+import { scheduleDate,agendaDealLine,agendaCustomerLines,agendaCustomerCondition,agendaHasDeal,agendaConflicts,agendaIssue,agendaLabel,agendaQuestion,agendaHasCustomer,agendaHasAddress,agendaHasJointBrokerage,agendaJointBrokerageLabel,agendaContactLabel,agendaContactToSave,agendaJointPhoneToSave,agendaCustomerTitle,agendaBrokeragePatch,cleanAgendaPhone,cleanJointBrokerageName,resolveAgendaKind,emptyAgenda,formatAgendaPickerDate,validDate,validTime,SCHEDULE_KINDS,SCHEDULE_LABEL, type AgendaDraft } from "@/lib/scheduleAgenda";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { AgendaCardTitle,AgendaPhoneButton,CustomerPhoneModal,stripDealLabel } from "./AgendaCardParts";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
@@ -41,6 +41,7 @@ import { propertyAddressView } from "@/lib/propertyRoomNo";
 import { confirmForeignTeamEdit,isForeignTeamItem } from "@/lib/teamActionGuard";
 import { ownsVisitDraft,visitRegistrationIds,VISIT_REGISTRATION_ENABLED,type VisitRegistrationChoice } from "@/lib/visitPropertyRegistration";
 import { VisitPropertyPicker } from "@/components/VisitPropertyPicker";
+import { visitConvSummary,visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { ScheduleLoadSheet } from "@/components/ScheduleLoadSheet";
 import { AgendaPropertySummary,AgendaPropertyAmount } from "@/components/VisitAddress";
 import { assignVisitSlotTimes,visitCardFacts,moveVisitSlot,visitBadge,visitCanNavigate,visitContact,visitContacts } from "@/lib/visitScheduleProperties";
@@ -227,7 +228,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const stopAndDirect=(revealNotes=false)=>{voiceSession.leave();abortAi();history.current.clear();hiddenReset.current=false;const pending=conversation.current;conversation.current=emptyAgendaConversation();if(pending.pending.length)setDraft(d=>agendaPendingNotes(d,pending));setAdvanced(revealNotes||pending.pending.length>0);setDirectVisited(true);setMode("direct");setConflicts(null);};
  const summarize=(d:AgendaDraft)=>{
   const past=d.date<scheduleDate()||(d.date===scheduleDate()&&d.time<new Date(Date.now()+9*3600000).toISOString().slice(11,16));
-  return ["사용자님께서 입력한 "+SCHEDULE_LABEL[d.kind]+"입니다.",d.date+" "+d.time,d.title&&"제목: "+d.title,agendaHasCustomer(d.kind)&&"고객: "+agendaCustomerTitle(customers.find(c=>c.id===d.customerId)?.name||d.guestName,d.customerId?customers.find(c=>c.id===d.customerId)?.phone:d.contactPhone),d.location&&"장소: "+d.location,d.notes&&"메모: "+d.notes,agendaHasJointBrokerage(d.kind)?d.jointBrokerage?agendaJointBrokerageLabel(d):"공동중개 아님":"",past?"이미 지난 일정입니다. 날짜와 시간을 다시 확인해 주세요.":"","등록하시겠습니까?"].filter(Boolean).join("\n");
+  return ["사용자님께서 입력한 "+SCHEDULE_LABEL[d.kind]+"입니다.",d.date+" "+d.time,d.title&&"제목: "+d.title,agendaHasCustomer(d.kind)&&"고객: "+agendaCustomerTitle(customers.find(c=>c.id===d.customerId)?.name||d.guestName,d.customerId?customers.find(c=>c.id===d.customerId)?.phone:d.contactPhone),d.location&&"장소: "+d.location,d.dealType&&d.kind==="visit"&&"거래: "+agendaDealLine({dealType:d.dealType,terms:agendaCustomerLines({dealType:d.dealType,deposit:d.deposit,monthlyRent:d.monthlyRent,visitPriceKnown:d.deposit!==undefined}).terms}),d.notes&&"메모: "+d.notes,agendaHasJointBrokerage(d.kind)?d.jointBrokerage?agendaJointBrokerageLabel(d):"공동중개 아님":"",past?"이미 지난 일정입니다. 날짜와 시간을 다시 확인해 주세요.":"","등록하시겠습니까?"].filter(Boolean).join("\n");
  };
  const performSave=async(d:AgendaDraft,confirmed=false,chat=false)=>{
    if(busyRef.current)return;
@@ -343,6 +344,11 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    let next=collected.draft;
    if(next.kind==="visit"&&next.location)next={...next,notes:visitNotes(next),location:""};
    conversation.current=collected.session;
+   // 대화로 받은 방문 매물은 방문 매물 칸(1번 매물 카드부터)으로 넣는다.
+   if(next.kind==="visit"&&collected.session.visitStep==="done"&&collected.session.visitProps.length){
+     const slots=visitConvToProperties(collected.session.visitProps);
+     setVisitProperties(slots);next={...next,propertyIds:slots.map(p=>p.id)};
+   }
    setDraft(next);
    const question=ask(next);
    if(question){setStage("details");say(question);return;}
@@ -369,7 +375,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
    setDraft(next);
    const issue=agendaIssue(next),remainingQuestion=ask(next);
    if(issue||remainingQuestion){setStage("details");say(remainingQuestion||agendaQuestion(next));return;}
-   setStage("confirm");say(summarize(next));
+   setStage("confirm");say(summarize(next)+visitConvSummary(conversation.current.visitProps));
  };
  /** 날짜별 추가는 시간이 확정되기 전까지 후속 입력·저장을 잠근다. */
  const timeLocked=Boolean(fixedDate)&&!validTime(draft.time);
@@ -537,7 +543,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        ? visitProperties.some(slot=>slot.listedFromId===p.id)
        : draft.propertyIds.includes(p.id)||picked?.listedFromId===p.id)} userId={peekCurrentUser()?.id??null} onClose={()=>setCustomerPicker(false)} onSelect={c=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}/>:null}
      {directPicker&&draft.kind==="visit"?<VisitPropertyPicker mode="load" customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onConfirm={confirmVisits}/>:null}
-     {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" editId={visitForm.editId} registrationIds={registrationAllowed?registrationIds:undefined} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
+     {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" defaultDealType={draft.dealType} editId={visitForm.editId} registrationIds={registrationAllowed?registrationIds:undefined} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
      {directPicker&&draft.kind!=="visit"?<ScheduleLoadSheet kind="property"
       network={SCHEDULE_NETWORK_PICKER_ENABLED&&!existing?.workspaceShared&&networkScheduleKind(draft.kind)?{
        kind:draft.kind,

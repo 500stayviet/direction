@@ -1,3 +1,4 @@
+import type {AgendaDraft} from "./scheduleAgenda";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {emptyAgenda} from "./scheduleAgenda";
@@ -14,7 +15,7 @@ test("날짜별 대화 입력은 시간이 확정되기 전에 후속 입력을 
  // 다른 날짜 발화는 시간만 반영하고 날짜는 고정일을 유지한다.
  const timed=collectFixedDateAnswer(visit,emptyAgendaConversation(),"내일 오후 두 시",fixed);
  assert.equal(timed.draft.date,fixed);assert.equal(timed.draft.time,"14:00");
- assert.equal(fixedDateConversationQuestion(timed.draft,timed.session,fixed),"방문할 고객명을 말씀해 주세요.");
+ assert.equal(fixedDateConversationQuestion(timed.draft,timed.session,fixed),"방문할 고객명 또는 명칭을 말씀해 주세요.");
  // 시간 확정 뒤 날짜 발화로도 날짜가 바뀌지 않는다.
  const later=collectFixedDateAnswer(timed.draft,timed.session,"12월 25일",fixed);
  assert.equal(later.draft.date,fixed);
@@ -91,7 +92,8 @@ test("공동중개 상호는 계약서·잔금에만 선택 질문이며 건너�
   const no=collectAgendaAnswer(base,emptyAgendaConversation(),"아니오");assert.equal(nextConversationField(no.draft,no.session),"notes");assert.equal(no.draft.jointBrokerageName,undefined);
  }
  const visit={...emptyAgenda("visit"),date:"2026-12-18",time:"14:00",guestName:"김민수"};
- assert.equal(nextConversationField(visit,emptyAgendaConversation()),"notes");
+ assert.equal(nextConversationField(visit,emptyAgendaConversation()),"dealType");
+ assert.equal(nextConversationField(visit,{...emptyAgendaConversation(),dealAnswered:true}),"propAsk");
 });
 
 test("기타일정 한 번 입력: 제목·내용·일시를 모두 채우고 재질문 없음",()=>{
@@ -116,4 +118,80 @@ test("기타일정 업무내용 생략 및 날짜 먼저 답변한 경우 유지
  let d=emptyAgenda("other"),s=emptyAgendaConversation();
  for(const text of ["은행 방문","건너뛰기","모레","오전 열 시"]){const r=collectAgendaAnswer(d,s,text);d=r.draft;s=r.session;}
  assert.equal(d.title,"은행 방문");assert.equal(d.notes,"");assert.equal(d.time,"10:00");assert.equal(nextConversationField(d,s),null);
+});
+
+test("방문 대화 입력: 날짜·시간 → 고객명 또는 명칭 → 거래 종류 → 금액 → 메모 순서로 묻는다",()=>{
+ let d=emptyAgenda("visit");let s=emptyAgendaConversation();
+ const say=(text:string)=>{const r=collectAgendaAnswer(d,s,text);d=r.draft;s=r.session;return conversationQuestion(d,s);};
+ assert.equal(conversationQuestion(d,s),"날짜와 시간을 말씀해 주세요.");
+ assert.equal(say("내일 오후 세 시"),"방문할 고객명 또는 명칭을 말씀해 주세요.");
+ assert.ok(say("성내 현대아파트 사장님").startsWith("거래 종류를 말씀해 주세요."));
+ assert.ok(say("월세").startsWith("보증금과 월세를 말씀해 주세요."));
+ assert.ok(say("보증금 오천만").startsWith("월세는 얼마인가요?"));
+ assert.equal(d.deposit,5000);
+ assert.ok(say("팔십오만").startsWith("방문할 매물이 있나요?"));
+ assert.deepEqual([d.dealType,d.deposit,d.monthlyRent],["월세",5000,85]);
+});
+
+test("방문 대화 입력: 긴 문장으로 한 번에 말하면 받아 두고 빠진 것만 다시 묻는다",()=>{
+ const r=collectAgendaAnswer(emptyAgenda("visit"),emptyAgendaConversation(),"내일 오후 3시 김철수 월세 보증금 5천만 월세 85만");
+ assert.equal(r.draft.time,"15:00");assert.equal(r.draft.guestName,"김철수");
+ assert.deepEqual([r.draft.dealType,r.draft.deposit,r.draft.monthlyRent],["월세",5000,85]);
+ assert.ok(conversationQuestion(r.draft,r.session).startsWith("방문할 매물이 있나요?"));
+ const partial=collectAgendaAnswer(emptyAgenda("visit"),emptyAgendaConversation(),"내일 오후 3시 김철수");
+ assert.ok(conversationQuestion(partial.draft,partial.session).startsWith("거래 종류를"));
+});
+
+test("방문 대화 입력: 거래 종류·금액은 건너뛸 수 있다",()=>{
+ const base=collectAgendaAnswer(emptyAgenda("visit"),emptyAgendaConversation(),"내일 오후 3시 김철수");
+ const skipped=collectAgendaAnswer(base.draft,base.session,"미정");
+ assert.equal(skipped.draft.dealType,undefined);
+ assert.ok(conversationQuestion(skipped.draft,skipped.session).startsWith("방문할 매물이 있나요?"));
+ const noAmount=collectAgendaAnswer(collectAgendaAnswer(base.draft,base.session,"전세").draft,{...base.session},"건너뛰기");
+ assert.ok(conversationQuestion(noAmount.draft,noAmount.session).startsWith("방문할 매물이 있나요?"));
+});
+
+test("고객 목록의 고객을 고른 방문과 다른 일정은 거래 종류를 묻지 않는다",()=>{
+ const withCustomer={...emptyAgenda("visit"),date:"2026-12-24",time:"15:00",customerId:"c1"};
+ assert.ok(conversationQuestion(withCustomer,emptyAgendaConversation()).startsWith("방문할 매물이 있나요?"));
+ const contract={...emptyAgenda("contract"),date:"2026-12-24",time:"15:00",guestName:"김철수"};
+ assert.notEqual(nextConversationField(contract,emptyAgendaConversation()),"dealType");
+});
+
+test("방문 대화 입력: 고객 다음에 매물을 거래(고객 기준 기본값) → 유형 → 금액 → 주소 → 메모 순으로 받고 더 있나요를 묻는다",()=>{
+ let d=emptyAgenda("visit");let s=emptyAgendaConversation();
+ const say=(text:string)=>{const r=collectAgendaAnswer(d,s,text);d=r.draft;s=r.session;return conversationQuestion(d,s);};
+ say("내일 오후 세 시");say("김철수");say("월세");say("보증금 오천만 월세 팔십오만");
+ assert.equal(nextConversationField(d,s),"propAsk");
+ assert.ok(say("있어요").startsWith("고객이 원하는 월세로 넣었어요."));
+ assert.equal(s.visitCur?.dealType,"월세");
+ assert.ok(say("원룸").startsWith("매물 보증금과 월세를 말씀해 주세요."));
+ assert.ok(say("보증금 천만 월세 오십만").startsWith("매물 주소를 말씀해 주세요."));
+ assert.ok(say("성내동 101-3").startsWith("매물 메모가 있으면"));
+ assert.ok(say("집주인 네 시 이후 가능").startsWith("추가할 매물이 더 있나요?"));
+ assert.ok(say("있어요").startsWith("고객이 원하는 월세로 넣었어요."));
+ assert.equal(s.visitProps.length,1);
+ say("건너뛰기");say("건너뛰기");
+ assert.ok(conversationQuestion(d,s).startsWith("매물 주소를"));
+ say("천호동 55-2");say("건너뛰기");
+ assert.equal(say("없어요"),"");
+ assert.equal(s.visitStep,"done");
+ assert.deepEqual(s.visitProps.map(p=>[p.dealType,p.roomType,p.deposit,p.monthlyRent,p.address,p.notes]),[["월세","원룸",1000,50,"성내동 101-3","집주인 네 시 이후 가능"],["월세",undefined,undefined,undefined,"천호동 55-2",""]]);
+});
+test("방문 대화 입력: 매물이 없으면 건너뛰고 일정 메모를 묻고, 주소를 건너뛰면 그 매물은 넣지 않는다",()=>{
+ let d:AgendaDraft={...emptyAgenda("visit"),date:"2026-12-24",time:"15:00",guestName:"김철수",dealType:"전세",deposit:10000};let s={...emptyAgendaConversation(),dealAnswered:true};
+ const say=(text:string)=>{const r=collectAgendaAnswer(d,s,text);d=r.draft;s=r.session;return conversationQuestion(d,s);};
+ assert.ok(say("없어요").startsWith("일정 내용을"));
+ d={...emptyAgenda("visit"),date:"2026-12-24",time:"15:00",guestName:"김철수"};s={...emptyAgendaConversation(),dealAnswered:true};
+ say("있어요");assert.equal(s.visitCur?.dealType,undefined);
+ say("미정");say("건너뛰기");
+ assert.equal(nextConversationField(d,s),"propAddress");
+ assert.ok(say("건너뛰기").startsWith("일정 내용을"));
+ assert.equal(s.visitProps.length,0);
+});
+test("방문 대화 입력: 매물이 있냐는 질문에 주소로 바로 답하면 그 주소로 첫 매물을 시작한다",()=>{
+ const d={...emptyAgenda("visit"),date:"2026-12-24",time:"15:00",guestName:"김철수",dealType:"월세" as const};
+ const r=collectAgendaAnswer(d,{...emptyAgendaConversation(),dealAnswered:true},"성내동 101-3");
+ assert.equal(r.session.visitCur?.address,"성내동 101-3");assert.equal(r.session.visitCur?.dealType,"월세");
+ assert.equal(nextConversationField(r.draft,r.session),"propType");
 });

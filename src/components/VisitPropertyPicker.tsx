@@ -10,11 +10,12 @@ import {listedToScheduleProperty} from "@/components/PropertyLoadPicker";
 import {useMatchAmountFilter} from "@/hooks/useMatchAmountFilter";
 import {useMatchExcludes} from "@/hooks/useMatchPrefs";
 import {useVisitNetworkProperties} from "@/hooks/useScheduleNetworkProperties";
-import {LOAD_TAB_LABEL,PROPERTY_LOAD_TABS,propertyLoadRow,propertyLoadTabs,propertyMatchesQuery} from "@/lib/scheduleLoadSheet";
+import {LOAD_TAB_LABEL,PROPERTY_LOAD_TABS,propertyLoadTabs,propertyMatchesQuery} from "@/lib/scheduleLoadSheet";
 import {MAX_SCHEDULE_PROPERTIES,PROPERTY_OPTIONS,bathroomCountOptionsForType,roomCountOptionsForType} from "@/lib/constants";
 import {formatMoney,formatMoveInRange} from "@/lib/format";
 import {VisitPropertyRegistration} from "@/components/VisitPropertyRegistration";
-import { ScheduleLoadRow, PublicLoadRow, RecommendedHeading, noMatchText } from "./ScheduleLoadRow";
+import { PublicLoadRow, RecommendedHeading, noMatchText } from "./ScheduleLoadRow";
+import { PropertyListCard } from "@/components/PropertyListCard";
 import {isDirectVisitProperty,type VisitRegistrationChoice} from "@/lib/visitPropertyRegistration";
 import {getAuthEpoch} from "@/lib/auth";
 import {addVisitSlot,assignVisitSlotTimes,externalVisitSlot,newVisitSlot,visitAddressLabel,visitBadge,visitDirectFields,visitDealChangePatch,visitDirectPrepare,visitPriceLabel,visitSlotKey} from "@/lib/visitScheduleProperties";
@@ -37,8 +38,8 @@ function Row({name,suffix,children}:{name:string;suffix?:string;children:React.R
 }
 const bare="min-w-0 flex-1 bg-transparent text-[13px] min-h-9 font-semibold outline-none placeholder:font-normal placeholder:text-slate-400";
 
-export function VisitPropertyPicker({customer,properties,selected,startTime,userId,mode,editId,registrationIds,onClose,onConfirm,loading=false,failed=false,onRetry}:{
- customer?:Customer;properties:ListedProperty[];selected:Property[];startTime:string;userId:string|null;
+export function VisitPropertyPicker({customer,defaultDealType,properties,selected,startTime,userId,mode,editId,registrationIds,onClose,onConfirm,loading=false,failed=false,onRetry}:{
+ customer?:Customer;/** 직접 입력 새 매물의 거래 종류 기본값(고객이 원하는 거래 종류) */defaultDealType?:DealType;properties:ListedProperty[];selected:Property[];startTime:string;userId:string|null;
  /** load: 불러오기 시트(매칭·내 매물·팀 공유) / direct: 직접 입력·수정 시트 */
  mode:"load"|"direct";
  /** direct에서 기존 방문 매물을 고칠 때 그 id */
@@ -59,7 +60,9 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
   const old=editId?selected.find(p=>p.id===editId):undefined;
   if(old)return assignVisitSlotTimes(selected,startTime).find(p=>p.id===old.id)??old;
   const fresh=newVisitSlot();
-  return {...fresh,arriveTime:previewAuto(fresh)};
+  const deal=customer?.dealType??defaultDealType;
+  const withDeal=deal==="월세"||deal==="전세"||deal==="매매"?{...fresh,dealType:deal}:fresh;
+  return {...withDeal,arriveTime:previewAuto(withDeal)};
  });
  const [register,setRegister]=useState(()=>Boolean(editId&&registrationIds?.includes(editId)));
  const eligible=Boolean(registrationIds&&userId&&draft&&isDirectVisitProperty(draft));
@@ -205,20 +208,11 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
     </>:<p className="text-[13px] text-slate-600">{visitAddressLabel(d)}</p>}
    </section>
    {slotOnly?<section className="space-y-1">
-     <div className="flex items-baseline justify-between gap-2"><p className={label}>연락처</p><p className="text-[11px] text-slate-400">선택 · 상세 정보 밖</p></div>
-     <Seg name="공동중개 여부" value={visitBadge(d)==="공동중개"?"joint":"own"} disabled={d.visitExternalId?["own"]:[]} options={[{value:"own",label:"내매물"},{value:"joint",label:"공동중개"}]} onChange={v=>patch({hasPartnerAgency:v==="joint"})}/>
-     {visitBadge(d)==="공동중개"?<>
-      <Row name="상호"><input aria-label="부동산 상호 (선택)" className={bare} maxLength={100} placeholder="부동산 상호" value={d.partnerAgency.name} onChange={e=>patch({partnerAgency:{...d.partnerAgency,name:e.target.value}})}/></Row>
-      <Row name="연락처"><input aria-label="연락처 (선택)" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="02-123-4567" value={d.partnerAgency.phone} onChange={e=>patch({partnerAgency:{...d.partnerAgency,phone:e.target.value.replace(/[^\d-]/g,"")}})}/></Row>
-      <p className="text-[11px] text-slate-500">공동중개는 상대 부동산 번호 하나만 받아요</p>
-     </>:<>
-      <Row name="임차인 연락처"><input aria-label="임차인 연락처" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="010-0000-0000" value={d.visitContactPhone??d.tenantPhone??""} onChange={e=>patch({visitContactPhone:e.target.value.replace(/[^\d-]/g,"")})}/></Row>
-      <Row name="임대인 연락처"><input aria-label="임대인 연락처" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="010-0000-0000" value={d.visitLandlordPhone??d.landlordPhone??""} onChange={e=>patch({visitLandlordPhone:e.target.value.replace(/[^\d-]/g,"")})}/></Row>
-      <p className="text-[11px] text-slate-500">둘 다 넣어도 되고 하나만 넣어도 돼요</p>
-     </>}
+    <div className="flex items-baseline justify-between gap-2"><p className={label}>메모</p><p className="text-[11px] text-slate-400">선택</p></div>
+    <textarea aria-label="메모 (선택)" rows={2} className={field} value={d.notes??""} onChange={e=>patch({notes:e.target.value})}/>
    </section>:null}
    {slotOnly?<section>
-    <button type="button" aria-expanded={detailOpen} onClick={()=>setDetailOpen(v=>!v)} className={`flex min-h-10 w-full items-center gap-1 rounded-xl px-2 text-left text-[13px] ${detailOpen?"bg-sky-50 text-[#1D62C9]":"bg-slate-100"}`}><span className="font-bold">상세 정보 (선택)</span>{detailOpen?null:<span className="min-w-0 flex-1 break-keep text-[11px] text-slate-500">평형·관리비·입주·조건 등</span>}<span className="ml-auto shrink-0 text-[12px]">{detailOpen?"접기 ▴":"펼치기 ▾"}</span></button>
+    <button type="button" aria-expanded={detailOpen} onClick={()=>setDetailOpen(v=>!v)} className={`flex min-h-11 w-full items-center gap-1 rounded-xl px-2 text-left text-[11px] ${detailOpen?"bg-sky-50 text-[#1D62C9]":"text-slate-500"}`}><span className="font-semibold">상세 정보 입력</span>{detailOpen?null:<span className="min-w-0 flex-1 break-keep text-slate-400">평형·관리비·입주·조건·옵션</span>}<span className="ml-auto shrink-0">{detailOpen?"접기 ▴":"펼치기 ▾"}</span></button>
     {detailOpen?<div className="mt-2 space-y-3">
      {f.area||f.rooms||f.baths?<div className="grid grid-cols-2 gap-1">
       {f.area?<Row name="평형" suffix="평"><input aria-label="평형 (평)" type="number" inputMode="decimal" min={0} step="0.1" className={bare} value={d.usableArea??""} onChange={e=>patch({usableArea:num(e.target.value)})}/></Row>:null}
@@ -238,7 +232,6 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
      </div>
      {conditionRows.length?<div className="space-y-1"><p className={label}>조건</p>{conditionRows}</div>:null}
      {f.options?<div className="space-y-1"><p className={label}>옵션</p><div className="flex flex-wrap gap-1">{PROPERTY_OPTIONS.map(o=>{const on=d.options.includes(o);return <button key={o} type="button" aria-pressed={on} onClick={()=>patch({options:on?d.options.filter(x=>x!==o):[...d.options,o]})} className={`min-h-9 rounded-full border px-3 text-[13px] ${on?"border-[#3182F6] bg-sky-50 font-semibold text-[#1D62C9]":"border-slate-200 bg-white text-slate-600"}`}>{o}</button>;})}</div></div>:null}
-     <div className="space-y-1"><p className={label}>메모</p><textarea aria-label="메모 (선택)" rows={2} className={field} value={d.notes??""} onChange={e=>patch({notes:e.target.value})}/></div>
     </div>:null}
    </section>:null}
    {eligible?<label className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-slate-100 px-3 text-[13px] font-semibold">
@@ -259,7 +252,7 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
   <Modal open={!timeOpen} onClose={closeSheet} dense dismissOnDrag scheduleBackDismiss title={mode==="direct"?(editing?"방문 매물 수정":"방문 매물 직접 입력"):"방문 매물 불러오기"} showClose footer={footer}>
    {mode==="direct"&&draft?renderForm(draft):<>
     {customer?<div className="rounded-lg bg-sky-50 px-2 py-1 text-[13px] font-bold [overflow-wrap:anywhere]">{customer.name} <span className="text-[11px] font-normal text-slate-500">{[customer.roomType,customer.dealType].filter(Boolean).join(" · ")}</span></div>:null}
-    <div role="tablist" aria-label="매물 구분" className="mt-1 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">{PROPERTY_LOAD_TABS.map(t=>{const key=t;return <button key={t} type="button" role="tab" aria-selected={tab===key} onClick={()=>setTab(key)} className={`min-h-10 rounded-lg text-[13px] font-semibold ${tab===key?"bg-white text-slate-900 shadow-sm":"text-slate-500"}`}>{LOAD_TAB_LABEL[t].property} <span className={tab===key?"text-[#3182F6]":""}>{tabCount(key)}</span></button>;})}</div>
+    <div role="tablist" aria-label="매물 구분" className="mt-1 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">{PROPERTY_LOAD_TABS.map(t=><button key={t} type="button" role="tab" aria-selected={tab===t} onClick={()=>setTab(t)} className={`min-h-10 rounded-lg text-[13px] font-semibold ${tab===t?"bg-white text-slate-900 shadow-sm":"text-slate-500"}`}>{LOAD_TAB_LABEL[t].property} <span className={tab===t?"text-[#3182F6]":""}>{tabCount(t)}</span></button>)}</div>
     <input type="search" aria-label="주소·건물명 검색" className={field+" mt-1"} placeholder="주소·건물명 검색" value={query} onChange={e=>setQuery(e.target.value)}/>
     <p className="mt-1 text-[12px] text-slate-500" role="status">방문 매물 {working.length}/{MAX_SCHEDULE_PROPERTIES}곳 선택
      {limit && <span className="block">최대 {MAX_SCHEDULE_PROPERTIES}곳까지 담을 수 있습니다</span>}
@@ -268,16 +261,19 @@ export function VisitPropertyPicker({customer,properties,selected,startTime,user
     <div className="mt-1 space-y-1">
      {loading&&!displayed.length?<AppLoading compact/>:failed&&!displayed.length?<div role="alert" className="text-[12px] text-slate-500">매물을 불러오지 못했습니다. <button type="button" className="text-[#0E7490] min-h-9 font-semibold" onClick={onRetry}>다시 시도</button></div>:displayed.length?displayed.map(p=>{
       const checked=working.some(x=>visitSlotKey(x)==="listed:"+p.id);
-      const row=propertyLoadRow(p,userId);
-      return <label key={p.id} className="flex min-h-[64px] items-center gap-2 border-b border-slate-100 px-1 py-1 text-[13px]"><input type="checkbox" checked={checked} disabled={!checked&&limit} onChange={()=>toggleListed(p)}/><ScheduleLoadRow property={p} row={row} viewer={userId}/></label>;
-     }):<p className="text-[12px] text-slate-500">{query.trim()?"검색된 매물이 없습니다.":tab==="match"?noMatchText(true,!!customer):"등록한 매물이 없습니다."}</p>}
+      const blocked=!checked&&limit;
+      return <div key={p.id} className="flex items-start gap-1 border-b border-slate-100 py-1">
+       <label className="flex min-h-11 w-11 shrink-0 items-center justify-center"><input type="checkbox" aria-label={`${p.address||"매물"} 선택`} className="h-5 w-5" checked={checked} disabled={blocked} onChange={()=>toggleListed(p)}/></label>
+       <div className="min-w-0 flex-1" onClick={e=>{if(blocked||(e.target as HTMLElement).closest("a,button,input"))return;toggleListed(p);}}><PropertyListCard property={p} variant="list" showListAlerts={false} viewerId={userId??undefined}/></div>
+      </div>;
+     }):<p className="text-[12px] text-slate-500">{query.trim()?"검색된 매물이 없습니다.":tab==="match"?(customer?noMatchText(true,true):"매칭할 고객이 없어요. 신규 매물은 \"직접 입력\"으로 넣어 주세요."):"등록한 매물이 없습니다."}</p>}
      {tab==="match"&&externalAllowed?<>
       <p className="mt-1 text-[12px] font-bold text-violet-600">협업매물 · 다른 중개사 공개{external.status==="ready"?" · "+networkRows.length+"건":""}</p>
       {external.status==="loading"?<AppLoading compact/>:external.status==="ready"?networkRows.length?networkRows.map(p=>{
        const checked=working.some(x=>visitSlotKey(x)==="external:"+p.publicId);
        return <div key={p.publicId} className="flex items-center gap-2 border-b border-slate-100 px-1 py-1"><label className="flex min-w-0 flex-1 items-center gap-2 text-[13px] min-h-10"><input type="checkbox" checked={checked} disabled={!!checking||(!checked&&limit)} onChange={()=>void toggleExternal(p)}/><PublicLoadRow region={p.region} type={p.roomType} price={visitPriceLabel(p)} agency={p.agency.name}/></label>{p.agency.phone?<PhoneLink phone={p.agency.phone} className="p-2"><PhoneHandsetIcon/><span className="sr-only">중개사 전화</span></PhoneLink>:null}</div>;
       }):<p className="text-[12px] text-slate-500">조건에 맞는 협업매물이 없습니다.</p>:<p role="status" className="text-[12px] text-slate-500">협업매물을 확인할 수 없습니다.</p>}
-     </>:tab==="match"&&customer?<p className="text-[11px] text-slate-500">협업매물은 진행 중인 내 고객에서 조회할 수 있습니다.</p>:null}
+     </>:null}
     </div>
     {error?<p role="alert" className="text-[12px] text-orange-600">{error}</p>:null}
    </>}
