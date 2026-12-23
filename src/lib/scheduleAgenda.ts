@@ -110,7 +110,7 @@ export function agendaQuestion(d:AgendaDraft):string {
  if(missing==="address")return "임장할 주소를 말씀해 주세요.";
  return missing?ISSUE[missing]:"";
 }
-const KIND_PATTERNS:readonly [ScheduleKind,RegExp][]=[["visit",/고객\s*방문(?:\s*일정)?|방문\s*일정/],["contract",/계약서\s*작성|계약\s*일정/],["balance",/잔금(?:\s*일정)?/],["moveIn",/입주(?:\s*일정)?/],["outing",/임장(?:\s*일정)?/],["other",/기타\s*일정/]];
+const KIND_PATTERNS:readonly [ScheduleKind,RegExp][]=[["visit",/고객\s*방문(?:\s*일정)?|방문\s*일정/],["contract",/계약서\s*작성|계약\s*일정/],["balance",/잔금(?:\s*일정)?/],["moveIn",/입주(?:\s*일정)?/],["outing",/임장(?:\s*일정)?/],["other",/기타\s*(?:일정|업무|스케줄)|업무\s*(?:일정|스케줄)/]];
 const ORDINAL_WORDS=["첫","두","세","네","다섯","여섯"];
 /** 발화 첫머리의 보기 번호: 서수(1·2) / 번(3·4) / 숫자 단독(5). */
 const NUMBER_HEAD=/^(?:(?:([1-6])|(첫|두|세|네|다섯|여섯))\s*번\s*째|([1-6])\s*번|([일이삼사오육])\s*번|([1-6]))(?:\s*(?:거|것|꺼))?(?=$|[\s.,!?]|으로|로|선택|이요|요|입니다)/;

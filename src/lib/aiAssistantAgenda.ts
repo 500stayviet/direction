@@ -76,7 +76,7 @@ const KIND_WORDS: readonly [ScheduleKind, RegExp][] = [
 ];
 /** "내일 3시 ○○ 계약 일정 만들어줘"처럼 새로 만들 일정의 종류. 종류를 말하지 않았으면 null(일정 화면으로 이동). */
 export function agendaKindFromText(text: string): ScheduleKind | null {
-  if (/(?:기타|업무)\s*(?:일정|스케줄)/.test(text)) return "other";
+  if (/기타\s*(?:일정|업무|스케줄)|업무\s*(?:일정|스케줄)/.test(text)) return "other";
   const found = KIND_WORDS.flatMap(([kind, re]) => {
     const m = re.exec(text);
     return m ? [{ kind, at: m.index }] : [];
@@ -159,7 +159,7 @@ export function readAgendaText(input: string, kind: ScheduleKind, now = new Date
   }
   if (kind === "other") {
     const body = (memo ? text.slice(0, memo.index) : text)
-      .replace(/(?:기타|업무)?\s*(?:일정|스케줄)(?:을|를)?/g, " ")
+      .replace(/(?:기타\s*업무|(?:기타|업무)?\s*(?:일정|스케줄))(?:을|를)?/g, " ")
       .replace(COMMAND, " ");
     const parts = agendaOtherTextParts(body);
     const titled = parts.find((p) => OTHER_LABEL.test(p));

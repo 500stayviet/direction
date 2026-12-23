@@ -440,3 +440,12 @@ test("기타 일정: 쉼표 없이 말해도 업무명과 메모를 나누고, �
   const c = mergeVisitText(newAssistantAgenda("other"), "내일 오후 3시", now);
   assert.deepEqual(requiredMissing(c), ["업무명"]);
 });
+
+test("기타 일정 종류 말: 기타 일정·기타 업무·기타 스케줄·업무 일정", () => {
+  for (const t of ["기타 일정 만들어줘", "기타 업무 만들어줘", "기타 스케줄 잡아줘", "업무 일정 만들어줘"]) {
+    assert.equal(agendaKindFromText(t), "other", t);
+  }
+  const now = new Date("2026-12-23T09:00:00+09:00");
+  const m = mergeVisitText(newAssistantAgenda("other"), "내일 오후 3시 기타 업무 은행 방문", now);
+  assert.equal(m.draft.title, "은행 방문");
+});
