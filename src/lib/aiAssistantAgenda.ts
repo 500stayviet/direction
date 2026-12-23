@@ -52,12 +52,14 @@ export type AssistantAgenda = {
   asked: AskedSlot | null;
   /** 같은 칸을 물었는데 못 읽은 횟수 */
   retries: number;
+  /** 방금 물은 필수 칸 묶음(같은 묶음을 다시 물으면 retries를 올린다) */
+  askKey: string;
 };
 
 export type AskedSlot = "date" | "time" | "customer" | "deal" | "amount" | "address" | "title";
 
 export const newAssistantAgenda = (kind: ScheduleKind = "visit"): AssistantAgenda => ({
-  draft: emptyAgenda(kind), prop: null, extra: [], moreDeclined: false, matched: null, customerChecked: false, candidates: [], stage: "collect", propDeclined: false, pastOk: false, aiCalls: 0, asked: null, retries: 0,
+  draft: emptyAgenda(kind), prop: null, extra: [], moreDeclined: false, matched: null, customerChecked: false, candidates: [], stage: "collect", propDeclined: false, pastOk: false, aiCalls: 0, asked: null, retries: 0, askKey: "",
 });
 
 const KIND_WORDS: readonly [ScheduleKind, RegExp][] = [
@@ -87,7 +89,7 @@ export type ReadAgenda = Partial<Pick<AgendaDraft, "date" | "time" | "guestName"
 const COMMAND = /(?:만들어\s*줘|만들어\s*주세요|만들어줘|등록해\s*줘|등록해\s*주세요|등록해줘|잡아\s*줘|잡아\s*주세요|잡아줘|추가해\s*줘|추가해\s*주세요|추가해줘|입력해\s*줘|작성해\s*줘)[.!]?/g;
 const OTHER_LABEL = /^(?:업무명|제목)(?:은|는|을|를)?\s*[:：]?\s*/;
 
-/** 말 한 문장에서 읽을 수 있는 것만 읽는다. 모르는 부분은 비워 두고 빠진 내용으로 안내한다. */
+/** 말 한 문장에서 읽을 수 있는 것만 읽는다. 모르는 부분은 비워 두고 추가 내용으로 안내한다. */
 export function readAgendaText(input: string, kind: ScheduleKind, now = new Date()): ReadAgenda {
   const out: ReadAgenda = {};
   // 전화번호는 먼저 뽑아 연락처로 쓰고, 문장에서는 빼서 금액·날짜로 잘못 읽지 않게 한다
@@ -203,11 +205,11 @@ function fillAskedSlot(s: AssistantAgenda, text: string, r: ReadAgenda): void {
 }
 
 /** 어느 칸에도 못 넣은 말(명령·일정 종류 말을 뺀 나머지). 메모에 넣을 글. */
-function leftoverText(text: string): string {
+export function agendaLeftover(text: string): string {
   if (classifyAgendaReply(text) !== "other") return "";
   const left = withoutPhones(text)
     .replace(COMMAND, " ")
-    .replace(/(?:기타|업무)?\s*(?:일정|스케줄)(?:을|를)?|방문|계약|잔금|입주|임장/g, " ")
+    .replace(/(?:기타|업무)?\s*(?:일정|스케줄)(?:을|를)?|계약서|방문|계약|잔금|입주|임장|작성|등록|추가|입력|만들어?\s*줘?|잡아\s*줘?/g, " ")
     .replace(/[.,!?\s]+/g, " ")
     .trim();
   return left.length >= 2 ? left : "";
@@ -263,7 +265,7 @@ function mergeRead(s: AssistantAgenda, r: ReadAgenda, text: string, opts: MergeO
   }
   // 어느 칸으로도 못 읽은 말은 메모에 말한 그대로 넣는다
   if (opts.memoLeftover && Object.keys(r).length === 0) {
-    const left = leftoverText(text);
+    const left = agendaLeftover(text);
     if (left) draft.notes = [draft.notes, left].filter(Boolean).join("\n");
   }
   const addressChanged = Boolean(r.address && r.address !== s.prop?.address);
@@ -322,6 +324,13 @@ export function matchedPropertyFor(address: string, customer: Customer | undefin
   return (customer ? tabs.match : tabs.mine).find((p) => propertyMatchesQuery(p, address)) ?? null;
 }
 
+/** 계약서: 등록 매물과 연결되면, 말하지 않은 거래 종류·금액을 그 매물의 값으로 채운다. 말한 값은 그대로 둔다. */
+export function fillDealFromMatched(s: AssistantAgenda): AssistantAgenda {
+  const m = s.matched;
+  if (s.draft.kind !== "contract" || !m || s.draft.dealType || !m.dealType) return s;
+  return { ...s, draft: { ...s.draft, dealType: m.dealType, deposit: m.deposit, monthlyRent: m.dealType === "월세" ? m.monthlyRent : undefined } };
+}
+
 const hasAddress = (s: AssistantAgenda) => Boolean(s.matched || s.prop?.address.trim());
 const hasCustomer = (s: AssistantAgenda) => Boolean(s.draft.customerId || s.draft.guestName.trim());
 
@@ -341,25 +350,68 @@ export const requiredMissing = (s: AssistantAgenda): string[] => {
     }
   }
   if (k === "outing" && !hasAddress(s)) out.push("주소");
-  if ((k === "contract" || k === "balance" || k === "moveIn") && !hasCustomer(s) && !hasAddress(s)) out.push("고객명 또는 명칭, 물건지 주소 중 하나");
+  // 계약서는 고객명(명칭) 또는 연락처 중 하나가 필수이고 물건지 주소는 필수가 아니다(2026-12-23). 잔금·입주는 순서가 올 때까지 고객명 또는 주소.
+  const phoneOk = /\d{7,}/.test(s.draft.contactPhone ?? "");
+  if (k === "contract" && !hasCustomer(s) && !phoneOk) out.push("고객명(명칭) 또는 연락처");
+  if ((k === "balance" || k === "moveIn") && !hasCustomer(s) && !hasAddress(s)) out.push("고객명 또는 명칭, 물건지 주소 중 하나");
   return out;
 };
 
-/** 비어 있는 필수 칸 하나를 묻는 말(예시 포함)과 소리로 읽을 말. */
+const DAY_WORDS: Record<ScheduleKind, [string, string]> = {
+  visit: ["방문일", "방문시간"], contract: ["계약일", "계약시간"], balance: ["잔금일", "잔금시간"],
+  moveIn: ["입주일", "입주시간"], outing: ["임장일", "임장시간"], other: ["날짜", "시간"],
+};
+const DAY_EXAMPLE: Record<ScheduleKind, string> = {
+  visit: "내일", contract: "다음 주 월요일", balance: "12월 28일", moveIn: "모레", outing: "금요일", other: "내일",
+};
+const KIND_TITLE: Record<ScheduleKind, string> = {
+  visit: "방문 일정", contract: "계약서 작성 일정", balance: "잔금 일정", moveIn: "입주 일정", outing: "임장 일정", other: "기타 일정",
+};
+const HINT_AFTER_RETRY = '\n자세히 입력하려면 일정 화면의 "대화로 입력"을 쓰실 수 있어요.';
+
+/** 받침이 있으면 "을", 없으면 "를" */
+const eulReul = (w: string): string => {
+  const last = [...w.replace(/[^가-힣]+$/, "")].pop();
+  if (!last) return "을";
+  return (last.charCodeAt(0) - 0xac00) % 28 === 0 ? "를" : "을";
+};
+
+type NeedItem = { rank: number; label: string; spoken: string; example: string };
+function needItem(s: AssistantAgenda, need: string): NeedItem | null {
+  const k = s.draft.kind;
+  const [dayL, timeL] = DAY_WORDS[k];
+  const rent = s.draft.dealType === "월세";
+  if (need === "날짜") return { rank: 0, label: dayL, spoken: dayL, example: DAY_EXAMPLE[k] };
+  if (need === "시간") return { rank: 1, label: timeL, spoken: timeL, example: "오후 3시" };
+  if (need === "업무명") return { rank: 2, label: "업무명", spoken: "업무명", example: "은행 방문" };
+  if (need === "주소") return { rank: 2, label: "주소", spoken: "주소", example: "성내동 101-3" };
+  if (need.startsWith("고객명")) {
+    if (k === "visit") return { rank: 2, label: "고객명(또는 명칭) 또는 연락처", spoken: "고객명이나 연락처", example: "김철수 고객" };
+    if (k === "contract") return { rank: 2, label: "고객명(또는 명칭) 또는 연락처", spoken: "고객명이나 연락처", example: "김철수 고객" };
+    return { rank: 2, label: "고객명(또는 명칭) 또는 물건지 주소 중 하나", spoken: "고객명이나 물건지 주소", example: "김철수 고객" };
+  }
+  if (need === "거래 종류") return { rank: 3, label: "고객이 원하는 거래 종류와 금액", spoken: "거래 종류와 금액", example: "전세 2억" };
+  if (need === "금액") return { rank: 3, label: rent ? "보증금과 월세" : "고객이 원하는 금액", spoken: rent ? "보증금과 월세" : "금액", example: rent ? "1000에 50" : "2억" };
+  return null;
+}
+
+/** 비어 있는 필수 칸을 한 가지만 물을 때의 말(예시 포함)과 소리로 읽을 말. */
 export function askFor(s: AssistantAgenda, label: string): { slot: AskedSlot | null; say: string; spoken: string } {
   const slot = slotOfLabel(label);
-  const rent = s.draft.dealType === "월세";
-  const say =
-    slot === "date" ? "날짜를 말씀해 주세요. 예: 내일, 12월 25일"
-    : slot === "time" ? "시간을 말씀해 주세요. 예: 오후 3시"
-    : slot === "customer" ? (s.draft.kind === "visit" ? "고객명(명칭) 또는 연락처를 말씀해 주세요. 예: 김철수 고객" : "고객명(명칭) 또는 물건지 주소 중 하나를 말씀해 주세요.")
-    : slot === "deal" ? "고객이 원하는 거래 종류를 말씀해 주세요. 매매, 전세, 월세 중에서요."
-    : slot === "amount" ? (rent ? "보증금과 월세를 말씀해 주세요. 예: 1000에 50" : "금액을 말씀해 주세요. 예: 3억")
-    : slot === "address" ? "주소를 말씀해 주세요. 예: 성내동 123"
-    : slot === "title" ? "업무명을 말씀해 주세요."
-    : `${label}을(를) 말씀해 주세요.`;
-  const spoken = slot === "customer" && s.draft.kind === "visit" ? "고객명이나 연락처를 말씀해 주세요." : say.replace(/\s*예:.*$/, "");
-  return { slot, say: s.retries >= 2 ? `${say}\n자세히 입력하려면 일정 화면의 "대화로 입력"을 쓰실 수 있어요.` : say, spoken };
+  const item = needItem(s, label);
+  const say = item ? `${item.label}${eulReul(item.label)} 말씀해 주세요. 예: ${item.example}` : `${label}${eulReul(label)} 말씀해 주세요.`;
+  const spoken = item ? `${item.spoken}${eulReul(item.spoken)} 말씀해 주세요.` : say;
+  return { slot, say: s.retries >= 2 ? say + HINT_AFTER_RETRY : say, spoken };
+}
+
+/** 남은 필수 칸을 한꺼번에 알려 주는 말(AI를 쓰는 동안). 한 가지만 남았으면 askFor와 같다. */
+export function askAll(s: AssistantAgenda, needs: string[]): { slot: AskedSlot | null; say: string; spoken: string } {
+  const items = needs.map((n) => needItem(s, n)).filter((i): i is NeedItem => Boolean(i)).sort((a, b) => a.rank - b.rank);
+  if (items.length < 2) return askFor(s, needs[0] ?? "");
+  const say = `${KIND_TITLE[s.draft.kind]}을 만들려면 아래 내용이 필요해요.\n${items.map((i) => `• ${i.label}`).join("\n")}\n한 번에 말씀하셔도 돼요. 예) ${items.map((i) => i.example).join(" ")}`;
+  const spokenJoined = items.map((i) => i.spoken).join(", ");
+  const spoken = `${spokenJoined}${eulReul(spokenJoined)} 말씀해 주세요.`;
+  return { slot: null, say: s.retries >= 2 ? say + HINT_AFTER_RETRY : say, spoken };
 }
 
 const dealMissing = (deal: DealType | undefined, deposit: number | undefined, rent: number | undefined, label: string): string[] =>
@@ -373,17 +425,18 @@ export function optionalMissing(s: AssistantAgenda): string[] {
   if (k === "outing") return d.notes.trim() ? [] : ["메모"];
   if (k !== "visit") {
     const out: string[] = [];
-    if (!hasCustomer(s)) out.push("고객명 또는 명칭");
+    if (!hasCustomer(s) && !(k === "contract" && /\d{7,}/.test(d.contactPhone ?? ""))) out.push("고객명 또는 명칭");
     if (!hasAddress(s)) out.push("물건지 주소");
     out.push(...dealMissing(d.dealType, d.deposit, d.monthlyRent, ""));
     return out;
   }
   const out: string[] = [];
   if (s.matched) return out;
-  if (!s.prop) return s.extra.length ? out : [...out, "방문 매물(주소·거래 종류·금액·유형)"];
+  if (!s.prop) return s.extra.length ? out : [...out, "방문 매물(주소·거래 종류·금액·유형·메모)"];
   if (!s.prop.address.trim()) out.push("매물 주소");
   out.push(...dealMissing(s.prop.dealType, s.prop.deposit, s.prop.monthlyRent, "매물 "));
   if (!s.prop.roomType) out.push("매물 유형");
+  if (!s.prop.notes.trim()) out.push("매물 메모");
   return out;
 }
 
@@ -440,10 +493,10 @@ export function classifyAgendaReply(raw: string): AgendaReply {
   if (/^(?:취소|그만|그만할래|그만해|종료)[.!\s]*$/.test(t)) return "cancel";
   if (/^(?:추가하기|별도의?\s*일정(?:으로)?\s*추가(?:해\s*줘)?)[.!\s]*$/.test(t)) return "addSeparate";
   if (/^(?:시간\s*변경|시간\s*바꾸기|시간\s*바꿀래|시간\s*바꿔\s*줘)[.!\s]*$/.test(t)) return "changeTime";
-  if (/^(?:등록\s*고객\s*)?(?:불러오기|불러올게|불러와\s*줘|불러올래)[.!\s]*$/.test(t)) return "load";
-  if (/^(?:새로\s*입력|새로\s*입력할게|새로\s*할게|새로\s*만들어\s*줘)[.!\s]*$/.test(t)) return "newInput";
+  if (/^(?:등록\s*고객\s*)?(?:불러오기|불러올게|불러와\s*줘|불러올래)[.!\s]*$/.test(t) || /^(?:해당\s*)?리스트\s*고객(?:으로)?(?:\s*(?:만들기|만들어\s*줘|할게요?))?[.!\s]*$/.test(t)) return "load";
+  if (/^(?:새로\s*입력|새로\s*입력할게|새로\s*할게|새로\s*만들어\s*줘)[.!\s]*$/.test(t) || /^(?:신규\s*고객(?:으로)?|신규로|신규\s*입력)(?:\s*(?:만들기|만들어\s*줘|할게요?))?[.!\s]*$/.test(t)) return "newInput";
   if (COMPLETE.test(t)) return "complete";
-  if (/^(?:빠진\s*내용(?:을)?\s*(?:알려\s*줘|알려\s*주세요|알려)?|빠진\s*거\s*(?:알려\s*줘)?|뭐가\s*빠졌어|알려\s*줘|알려\s*주세요)[.!\s?]*$/.test(t)) return "missing";
+  if (/^(?:(?:빠진|추가)\s*내용(?:을)?\s*(?:알려\s*줘|알려\s*주세요|알려)?|빠진\s*거\s*(?:알려\s*줘)?|뭐가\s*빠졌어|알려\s*줘|알려\s*주세요)[.!\s?]*$/.test(t)) return "missing";
   if (YES.test(t)) return "yes";
   if (NO.test(t)) return "no";
   return "other";

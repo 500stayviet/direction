@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  agendaLeftover,
+  askAll,
   askFor,
   mergeAiRead,
   agendaKindFromText,
@@ -11,6 +13,7 @@ import {
   mergeVisitText,
   newAssistantAgenda,
   optionalMissing,
+  fillDealFromMatched,
   readVisitText,
   requiredMissing,
 } from "./aiAssistantAgenda";
@@ -61,11 +64,11 @@ test("읽지 못한 것은 비워 두고 필수 빠진 내용으로 알려 준�
 
 test("선택 항목 안내: 고객 거래·금액과 방문 매물 전체를 한꺼번에 말한다", () => {
   const s = mergeVisitText(newAssistantAgenda(), "내일 오후 3시 김철수 고객 방문", NOW);
-  assert.deepEqual(optionalMissing(s), ["방문 매물(주소·거래 종류·금액·유형)"]);
+  assert.deepEqual(optionalMissing(s), ["방문 매물(주소·거래 종류·금액·유형·메모)"]);
   const withProp = mergeVisitText(s, "성내동 101-3 월세", NOW);
   assert.equal(withProp.prop?.address, "성내동 101-3");
   assert.equal(withProp.prop?.dealType, "월세");
-  assert.deepEqual(optionalMissing(withProp), ["매물 금액", "매물 유형"]);
+  assert.deepEqual(optionalMissing(withProp), ["매물 금액", "매물 유형", "매물 메모"]);
 });
 
 test("주소와 함께 말한 거래·금액은 매물 쪽, 주소 없이 말한 직접 입력 고객의 거래는 고객 쪽", () => {
@@ -86,6 +89,7 @@ test("대답 분류: 네·응·그래·그렇게 해줘와 완료 말은 모두 
   for (const t of ["네", "응", "그래", "그렇게 해줘"]) assert.equal(classifyAgendaReply(t), "yes", t);
   for (const t of ["저장", "확정", "만들어 줘", "등록해 줘", "완료", "이대로 일정 만들어줘"]) assert.equal(classifyAgendaReply(t), "complete", t);
   assert.equal(classifyAgendaReply("빠진 내용 알려줘"), "missing");
+  assert.equal(classifyAgendaReply("추가 내용 알려줘"), "missing");
   assert.equal(classifyAgendaReply("추가하기"), "addSeparate");
   assert.equal(classifyAgendaReply("시간 바꾸기"), "changeTime");
   assert.equal(classifyAgendaReply("불러오기"), "load");
@@ -122,9 +126,9 @@ test("일정 종류 말: 방문·계약·잔금·입주·임장·기타를 알�
   assert.equal(routeAiText("계약완료 일정 만들어줘").kind, "refuse");
 });
 
-test("계약·잔금·입주: 고객명 또는 물건지 주소 중 하나면 되고 거래·공동중개는 선택", () => {
+test("계약서는 고객명(명칭) 또는 연락처가 필수이고 주소·거래·공동중개는 선택, 잔금·입주는 고객명 또는 주소 중 하나", () => {
   let s = mergeVisitText(newAssistantAgenda("contract"), "계약서 작성 일정 만들어줘", NOW);
-  assert.deepEqual(requiredMissing(s), ["날짜", "시간", "고객명 또는 명칭, 물건지 주소 중 하나"]);
+  assert.deepEqual(requiredMissing(s), ["날짜", "시간", "고객명(명칭) 또는 연락처"]);
   s = mergeVisitText(s, "내일 오후 2시 박영희 고객 성내동 101-3 매매 5억 성내공인중개사 공동중개", NOW);
   assert.deepEqual(requiredMissing(s), []);
   assert.equal(s.prop?.address, "성내동 101-3");
@@ -136,6 +140,12 @@ test("계약·잔금·입주: 고객명 또는 물건지 주소 중 하나면 �
   const onlyAddress = mergeVisitText(newAssistantAgenda("balance"), "모레 오전 10시 성내동 101-3", NOW);
   assert.deepEqual(requiredMissing(onlyAddress), []);
   assert.deepEqual(optionalMissing(onlyAddress), ["고객명 또는 명칭", "거래 종류"]);
+  // 계약서는 주소만 말하면 고객명(명칭) 또는 연락처를 계속 물으며, 주소는 필수가 아니다
+  const contractAddress = mergeVisitText(newAssistantAgenda("contract"), "모레 오전 10시 성내동 101-3", NOW);
+  assert.deepEqual(requiredMissing(contractAddress), ["고객명(명칭) 또는 연락처"]);
+  const contractName = mergeVisitText(newAssistantAgenda("contract"), "모레 오전 10시 김철수 고객", NOW);
+  assert.deepEqual(requiredMissing(contractName), []);
+  assert.deepEqual(optionalMissing(contractName), ["물건지 주소", "거래 종류"]);
 });
 
 test("임장은 주소가 필수, 기타는 업무명이 필수이고 나머지 말은 메모", () => {
@@ -250,4 +260,70 @@ test("비서가 묻는 말: 하나씩, 예시 포함, 두 번 못 읽으면 대�
   assert.doesNotMatch(askFor(s, "시간").say, /대화로 입력/);
   assert.match(askFor({ ...s, retries: 2 }, "시간").say, /대화로 입력/);
   assert.equal(AGENDA_AI_MAX_CALLS, 4);
+});
+
+test("입구: 종류 말과 만들기 말이 있으면 '일정'이라는 말이 없어도 일정 만들기로 본다", () => {
+  const kindOf = (s: string) => { const r = routeAiText(s); return r.kind === "agenda" ? r.agendaKind : r.kind; };
+  assert.equal(kindOf("계약서 작성 내일 몇시로 만들어줘"), "contract");
+  assert.equal(kindOf("내일 계약서 작성해줘"), "contract");
+  assert.equal(kindOf("내일 오후 3시 김철수 고객 방문 잡아줘"), "visit");
+  assert.equal(kindOf("모레 잔금 만들어줘"), "balance");
+  assert.equal(kindOf("금요일 임장 잡아줘"), "outing");
+  assert.equal(kindOf("계약서 일정 만들어줘"), "contract");
+  // 조회·검색·다른 등록과 헷갈리는 말은 일정 만들기가 아니다
+  for (const s of ["김철수 방문 알려줘", "내일 방문 보여줘", "입주 매물 등록해줘", "고객 등록해줘", "매물 등록해줘", "방문 고객 찾아줘", "계약서 보여줘", "방문 고객 목록 보여줘"]) {
+    assert.notEqual(routeAiText(s).kind, "agenda", s);
+  }
+  assert.equal(routeAiText("김철수 계약완료").kind, "refuse");
+});
+
+test("남은 필수를 종류별 이름과 예시로 한꺼번에 알려 준다(AI를 쓰는 동안)", () => {
+  const contract = mergeVisitText(newAssistantAgenda("contract"), "계약서 작성 일정 만들어줘", NOW);
+  const all = askAll(contract, requiredMissing(contract));
+  assert.equal(all.say, "계약서 작성 일정을 만들려면 아래 내용이 필요해요.\n• 계약일\n• 계약시간\n• 고객명(또는 명칭) 또는 연락처\n한 번에 말씀하셔도 돼요. 예) 다음 주 월요일 오후 3시 김철수 고객");
+  assert.equal(all.spoken, "계약일, 계약시간, 고객명이나 연락처를 말씀해 주세요.");
+  assert.equal(all.slot, null);
+  // 이미 읽은 값은 목록에서 빠지고 예시도 남은 것만 보여 준다
+  const dated = mergeVisitText(newAssistantAgenda("contract"), "내일 오후 3시 계약서 작성 일정 만들어줘", NOW);
+  assert.equal(askAll(dated, requiredMissing(dated)).say, "고객명(또는 명칭) 또는 연락처를 말씀해 주세요. 예: 김철수 고객");
+  const visit = mergeVisitText(newAssistantAgenda("visit"), "내일 방문 일정 만들어줘", NOW);
+  const v = askAll(visit, requiredMissing(visit));
+  assert.match(v.say, /• 방문시간\n• 고객명\(또는 명칭\) 또는 연락처\n• 고객이 원하는 거래 종류와 금액\n/);
+  assert.match(v.say, /예\) 오후 3시 김철수 고객 전세 2억$/);
+  const outing = mergeVisitText(newAssistantAgenda("outing"), "임장 일정 만들어줘", NOW);
+  assert.match(askAll(outing, requiredMissing(outing)).say, /• 임장일\n• 임장시간\n• 주소\n/);
+  assert.equal(agendaLeftover("방문 일정 만들어줘"), "");
+  assert.equal(agendaLeftover("계약서 작성 일정 만들어줘"), "");
+  assert.notEqual(agendaLeftover("내일 몇시로 만들어줘"), "");
+});
+
+test("등록 고객 질문의 버튼 말: 리스트 고객으로 / 신규 고객으로", () => {
+  assert.equal(classifyAgendaReply("리스트 고객으로"), "load");
+  assert.equal(classifyAgendaReply("해당 리스트 고객으로 만들어줘"), "load");
+  assert.equal(classifyAgendaReply("신규 고객으로"), "newInput");
+  assert.equal(classifyAgendaReply("신규로"), "newInput");
+  assert.equal(classifyAgendaReply("불러오기"), "load");
+  assert.equal(classifyAgendaReply("새로 입력"), "newInput");
+});
+
+test("계약서는 연락처만 있어도 고객명을 따로 묻지 않는다(잔금·입주는 기존대로)", () => {
+  const c = mergeVisitText(newAssistantAgenda("contract"), "내일 오후 3시 010-1234-5678 계약서 작성 일정 만들어줘", NOW);
+  assert.deepEqual(requiredMissing(c), []);
+  assert.equal(c.draft.contactPhone, "01012345678");
+  assert.match(agendaSummary(c), /연락처: 010-1234-5678/);
+  const b = mergeVisitText(newAssistantAgenda("balance"), "내일 오후 3시 010-1234-5678 잔금 일정 만들어줘", NOW);
+  assert.deepEqual(requiredMissing(b), ["고객명 또는 명칭, 물건지 주소 중 하나"]);
+});
+
+test("계약서: 등록 매물과 연결되면 말하지 않은 거래·금액을 매물 값으로 채운다", () => {
+  const m = { id: "p1", address: "성내동 101-3", dealType: "월세", deposit: 1000, monthlyRent: 50 } as never;
+  const base = mergeVisitText(newAssistantAgenda("contract"), "내일 오후 3시 김철수 고객", NOW);
+  const filled = fillDealFromMatched({ ...base, matched: m });
+  assert.equal(filled.draft.dealType, "월세");
+  assert.equal(filled.draft.deposit, 1000);
+  assert.equal(filled.draft.monthlyRent, 50);
+  const spoken = fillDealFromMatched({ ...base, draft: { ...base.draft, dealType: "전세", deposit: 20000 }, matched: m });
+  assert.equal(spoken.draft.dealType, "전세");
+  const visit = fillDealFromMatched({ ...mergeVisitText(newAssistantAgenda("visit"), "내일 3시", NOW), matched: m });
+  assert.equal(visit.draft.dealType, undefined);
 });

@@ -46,6 +46,22 @@ const REFUSE_WORDS = [
 ];
 
 const NEW_WORDS = ["등록", "추가", "새로", "만들", "잡아", "입력", "작성"];
+/** "일정"이라는 말이 없을 때 일정 만들기로 보는 근거가 되는 말: 확실한 말(만들·잡아)과 고객·매물 등록과 헷갈릴 수 있는 말 */
+const MAKE_STRONG = ["만들", "잡아"];
+const MAKE_WEAK = ["등록", "추가", "입력", "작성"];
+/** 조회·검색·읽기를 뜻하는 말이 섞이면 만들기가 아니다 */
+const NOT_MAKE_WORDS = ["알려", "보여", "읽어", "들려", "말해", "찾", "검색", "조회", "어디", "뭐", "몇개", "있어", "있나"];
+
+/**
+ * "계약서 작성 내일 몇시로 만들어줘"처럼 "일정"이라는 말은 없어도 종류 말(계약서·잔금·입주·임장·방문)과
+ * 만들기 말이 함께 있는 문장. 고객·매물이 같이 나오면 "고객 등록"과 헷갈리므로 확실한 말(만들·잡아)만 인정한다.
+ */
+function isAgendaMakeWithoutWord(tn: string): boolean {
+  if (NOT_MAKE_WORDS.some((w) => tn.includes(w))) return false;
+  if (MAKE_STRONG.some((w) => tn.includes(w))) return true;
+  const entity = tn.includes("고객") || tn.includes("매물") || tn.includes("손님");
+  return !entity && MAKE_WEAK.some((w) => tn.includes(w));
+}
 const HELP_WORDS = ["사용법", "도움말", "도와줘", "어떻게써", "어떻게해", "뭘할수", "뭐할수", "할수있", "기능"];
 const READ_WORDS = ["읽어", "들려", "말해"];
 const OTHER_PLACE_WORDS = ["고객", "매물", "뉴스", "소식", "법령", "홈", "메인"];
@@ -178,7 +194,8 @@ export function routeAiText(raw: string, pending: readonly string[] = []): AiRou
 
   // "내일 3시 김철수 고객 방문 일정 만들어줘": 방문 일정을 새로 만드는 말(등록된 일정을 가리키는 말은 제외)
   const tn = t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "");
-  const agendaKind = (t.includes("일정") || t.includes("스케줄")) && NEW_WORDS.some((w) => tn.includes(w)) ? agendaKindFromText(t) : null;
+  const hasAgendaWord = t.includes("일정") || t.includes("스케줄");
+  const agendaKind = hasAgendaWord ? (NEW_WORDS.some((w) => tn.includes(w)) ? agendaKindFromText(t) : null) : isAgendaMakeWithoutWord(tn) ? agendaKindFromText(t) : null;
   if (agendaKind) return { kind: "agenda", agendaKind };
 
   const query = findScheduleQuery(t, t.replace(/(등록|추가|입력|작성)(된|한|했)/g, ""));
