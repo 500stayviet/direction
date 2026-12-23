@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AI_EXAMPLES, AI_NAV_TARGETS, navTarget } from "./aiAssistantActions";
+import { AI_EXAMPLES, AI_EXAMPLE_GROUPS, pickAiExamples, AI_NAV_TARGETS, navTarget } from "./aiAssistantActions";
 import { normalizeAiText, routeAiText, suggestActions } from "./aiAssistantRouter";
 
 function go(text: string) {
@@ -391,6 +391,20 @@ describe("aiAssistantRouter 그 밖", () => {
     assert.notEqual(r.kind, "navigate");
     const r2 = routeAiText("https://example.com 열어줘");
     assert.notEqual(r2.kind, "navigate");
+  });
+
+  it("첫 화면 예시는 갈래마다 하나씩 + 하나를 고르고, 연달아 같은 묶음이 나오지 않는다", () => {
+    const a = pickAiExamples();
+    assert.equal(a.length, 5);
+    assert.equal(new Set(a).size, 5);
+    for (const x of a) assert.ok(AI_EXAMPLES.includes(x), x);
+    AI_EXAMPLE_GROUPS.forEach((g) => assert.ok(a.some((x) => g.includes(x))));
+    let prev = pickAiExamples().join("|");
+    for (let i = 0; i < 30; i++) {
+      const cur = pickAiExamples().join("|");
+      assert.notEqual(cur, prev);
+      prev = cur;
+    }
   });
 
   it("대화창 예시는 모두 실제로 알아듣고 처리된다(못 알아듣거나 거절되지 않는다)", () => {

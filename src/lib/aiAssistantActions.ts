@@ -61,16 +61,38 @@ export const AI_NOT_UNDERSTOOD =
  * 인사 다음과 사용법 요청에 보여 줄 예시. 사용자가 실제로 자주 할 말만 둔다.
  * (이동·사용설명 같은 보조 말은 일부러 넣지 않는다. 새 기능이 승인되면 여기에 한 줄씩 추가한다.)
  */
-export const AI_EXAMPLES: readonly string[] = [
-  "고객 등록해줘",
-  "매물 등록해줘",
-  "방문 일정 만들어줘",
-  "오늘 일정 어떻게 돼?",
-  "이번 주 일정 알려줘",
-  "내일 9시 일정 4시로 바꿔줘",
-  "김철수 방문 일정 완료로 해줘",
-  "김철수 계약완료 해줘",
-  "김철수 전화번호 알려줘",
-  "안 읽은 채팅 알려줘",
-  "새 알림 알려줘",
+export const AI_EXAMPLE_GROUPS: readonly (readonly string[])[] = [
+  // 등록
+  ["고객 등록해줘", "매물 등록해줘", "방문 일정 만들어줘"],
+  // 일정
+  ["오늘 일정 어떻게 돼?", "이번 주 일정 알려줘", "내일 9시 일정 4시로 바꿔줘", "김철수 방문 일정 완료로 해줘"],
+  // 고객·매물
+  ["김철수 계약완료 해줘", "김철수 전화번호 알려줘"],
+  // 채팅·알림
+  ["안 읽은 채팅 알려줘", "새 알림 알려줘"],
 ];
+
+/** 사용법 요청에 보여 주는 전체 예시 */
+export const AI_EXAMPLES: readonly string[] = AI_EXAMPLE_GROUPS.flat();
+
+let lastPicked = "";
+
+/**
+ * 첫 화면에 보여 줄 예시. 들어올 때마다 갈래(등록·일정·고객/매물·채팅/알림)마다 하나씩 + 남은 것 중 하나를 골라
+ * 매번 조금씩 다른 예시를 보여 준다(직전과 같은 묶음은 피한다). 전체는 "사용법 알려줘"에서 본다.
+ */
+export function pickAiExamples(rand: () => number = Math.random, extra = 1): string[] {
+  const pickOne = <T,>(list: readonly T[]) => list[Math.min(list.length - 1, Math.floor(rand() * list.length))];
+  let out: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const rest = AI_EXAMPLES.slice();
+    out = AI_EXAMPLE_GROUPS.map((g) => pickOne(g));
+    for (let k = 0; k < extra; k++) {
+      const left = rest.filter((x) => !out.includes(x));
+      if (left.length) out.push(pickOne(left));
+    }
+    if (out.join("|") !== lastPicked) break;
+  }
+  lastPicked = out.join("|");
+  return out;
+}

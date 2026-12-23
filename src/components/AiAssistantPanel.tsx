@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAiAssistantVoice } from "@/hooks/useAiAssistantVoice";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useCustomersList, useSchedulesList } from "@/hooks/useEntityList";
-import { AI_CALL_SAY, AI_EXAMPLES, AI_GREETING, AI_HELP_TEXT, AI_NAV_TARGETS, AI_NAVI_SAY, navTarget } from "@/lib/aiAssistantActions";
+import { AI_CALL_SAY, AI_EXAMPLES, AI_GREETING, pickAiExamples, AI_HELP_TEXT, AI_NAV_TARGETS, AI_NAVI_SAY, navTarget } from "@/lib/aiAssistantActions";
 import { routeAiText, suggestActions, type SearchAsk } from "@/lib/aiAssistantRouter";
 import {
   BRIEF_FAILED,
@@ -144,6 +144,11 @@ export function AiAssistantPanel({
     { id: 0, who: "bot", text: AI_GREETING },
     { id: 1, who: "bot", text: AI_HELP_TEXT, lines: AI_EXAMPLES },
   ]);
+  // 들어올 때마다(패널이 새로 만들어질 때마다) 다른 예시를 보여 준다. 서버 렌더와 어긋나지 않게 마운트 뒤에 바꾼다.
+  useEffect(() => {
+    const picked = pickAiExamples();
+    setMessages((cur) => cur.map((m) => (m.id === 1 && m.lines === AI_EXAMPLES ? { ...m, lines: picked } : m)));
+  }, []);
   const [text, setText] = useState("");
   const [speaking, setSpeaking] = useState(false);
   const nextId = useRef(2);
