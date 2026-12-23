@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { agendaMoveInIssue, emptyAgenda } from "./scheduleAgenda";
 import test from "node:test";
 import {
   agendaLeftover,
@@ -13,6 +14,7 @@ import {
   mergeVisitText,
   newAssistantAgenda,
   optionalMissing,
+  readAgendaText,
   fillDealFromMatched,
   readVisitText,
   requiredMissing,
@@ -144,7 +146,7 @@ test("계약서는 고객명(명칭) 또는 연락처가 필수이고 주소·�
   assert.deepEqual(requiredMissing(contractAddress), ["고객명(명칭) 또는 연락처"]);
   const contractName = mergeVisitText(newAssistantAgenda("contract"), "모레 오전 10시 김철수 고객", NOW);
   assert.deepEqual(requiredMissing(contractName), []);
-  assert.deepEqual(optionalMissing(contractName), ["물건지 주소", "거래 종류"]);
+  assert.deepEqual(optionalMissing(contractName), ["매물 주소", "거래 종류"]);
 });
 
 test("임장은 주소가 필수, 기타는 업무명이 필수이고 나머지 말은 메모", () => {
@@ -341,4 +343,49 @@ test("잔금: 필수는 날짜·시간·고객명 또는 연락처·주소·거�
   assert.deepEqual(optionalMissing(s), ["메모"]);
   const no = mergeVisitText(mergeVisitText(newAssistantAgenda("balance"), "공동중개 아니에요", NOW), "메모는 열쇠 전달", NOW);
   assert.deepEqual(optionalMissing(no), []);
+});
+
+test("입주: 필수는 날짜·시간·고객명 또는 연락처·고객이 원하는 거래·금액, 준필수는 메모·매물 주소·매물 거래·금액", () => {
+  let s = mergeVisitText(newAssistantAgenda("moveIn"), "입주 일정 만들어줘", NOW);
+  assert.deepEqual(requiredMissing(s), ["날짜", "시간", "고객명(명칭) 또는 연락처", "거래 종류"]);
+  s = mergeVisitText(s, "모레 오전 10시 김철수 고객 전세 2억", NOW);
+  assert.deepEqual(requiredMissing(s), []);
+  assert.equal(s.draft.dealType, "전세");
+  assert.equal(s.prop, null);
+  assert.deepEqual(optionalMissing(s), ["메모", "매물 주소", "매물 거래 종류"]);
+  s = mergeVisitText(s, "성내동 101-3 월세 1000에 50", NOW);
+  assert.equal(s.prop?.dealType, "월세");
+  assert.equal(s.draft.dealType, "전세");
+  assert.deepEqual(optionalMissing(s), ["메모"]);
+  assert.match(agendaSummary(s), /고객 희망: 전세/);
+  assert.match(agendaSummary(s), /매물: 성내동 101-3 · 월세/);
+  const phone = mergeVisitText(newAssistantAgenda("moveIn"), "내일 오후 3시 010-1234-5678 입주 일정 전세 1억", NOW);
+  assert.deepEqual(requiredMissing(phone), []);
+});
+
+test("입주: 등록 고객이면 거래 종류·금액을 묻지 않고, 등록 매물과 연결돼도 고객의 거래는 바뀌지 않는다", () => {
+  const base = mergeVisitText(newAssistantAgenda("moveIn"), "내일 오후 3시 김철수 고객 입주 일정", NOW);
+  const registered = { ...base, draft: { ...base.draft, customerId: "c1" } };
+  assert.deepEqual(requiredMissing(registered), []);
+  const m = { id: "p1", address: "성내동 101-3", dealType: "월세", deposit: 1000, monthlyRent: 50 } as never;
+  const linked = fillDealFromMatched({ ...registered, matched: m });
+  assert.equal(linked.draft.dealType, undefined);
+  assert.deepEqual(optionalMissing({ ...registered, matched: m }), ["메모"]);
+});
+
+test("입주 일정 화면 저장 규칙: 새로 만들 때 고객과 직접 입력 고객의 희망 거래·금액이 필수", () => {
+  const d = { ...emptyAgenda("moveIn", "2026-12-25"), time: "10:00" };
+  assert.match(agendaMoveInIssue(d) ?? "", /고객명 또는 연락처/);
+  assert.match(agendaMoveInIssue({ ...d, guestName: "김철수" }) ?? "", /거래 종류와 금액/);
+  assert.match(agendaMoveInIssue({ ...d, guestName: "김철수", customerDealType: "월세", customerDeposit: 1000 }) ?? "", /거래 종류와 금액/);
+  assert.equal(agendaMoveInIssue({ ...d, guestName: "김철수", customerDealType: "월세", customerDeposit: 1000, customerMonthlyRent: 50 }), null);
+  assert.equal(agendaMoveInIssue({ ...d, customerId: "c1" }), null);
+  assert.equal(agendaMoveInIssue({ ...emptyAgenda("contract"), guestName: "" }), null);
+});
+
+test("연도 없이 말한 월·일이 이미 지났으면 내년으로 읽는다", () => {
+  assert.equal(readAgendaText("1월 5일 계약서", "contract", NOW).date, "2027-01-05");
+  assert.equal(readAgendaText("12월 28일 계약서", "contract", NOW).date, "2026-12-28");
+  assert.equal(readAgendaText("12월 23일 계약서", "contract", NOW).date, "2026-12-23");
+  assert.equal(readAgendaText("2026년 1월 5일 계약서", "contract", NOW).date, "2026-01-05");
 });

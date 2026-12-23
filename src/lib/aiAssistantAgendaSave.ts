@@ -8,6 +8,7 @@ import {
   agendaHasDeal,
   agendaHasJointBrokerage,
   agendaIssue,
+  agendaMoveInIssue,
   agendaJointPhoneToSave,
   cleanJointBrokerageName,
   type AgendaDraft,
@@ -25,7 +26,7 @@ export async function agendaClashes(d: Pick<AgendaDraft, "date" | "time">): Prom
 
 /** 방문은 매물 슬롯(방문 직접 입력 포함), 나머지는 일정의 물건지(location) 또는 등록 매물 한 건을 저장한다. */
 export async function saveAssistantAgenda(d: AgendaDraft, properties: Property[]): Promise<Schedule> {
-  const issue = agendaIssue(d, true);
+  const issue = agendaIssue(d, true) || agendaMoveInIssue(d);
   if (issue) throw new Error(issue);
   const now = new Date().toISOString();
   const visit = d.kind === "visit";
@@ -46,6 +47,9 @@ export async function saveAssistantAgenda(d: AgendaDraft, properties: Property[]
     contractDealType: ownDeal ? d.dealType : undefined,
     contractDeposit: ownDeal && d.dealType ? d.deposit : undefined,
     contractMonthlyRent: ownDeal && d.dealType === "월세" ? d.monthlyRent : undefined,
+    customerDealType: d.kind === "moveIn" && !d.customerId ? d.customerDealType : undefined,
+    customerDeposit: d.kind === "moveIn" && !d.customerId && d.customerDealType ? d.customerDeposit : undefined,
+    customerMonthlyRent: d.kind === "moveIn" && !d.customerId && d.customerDealType === "월세" ? d.customerMonthlyRent : undefined,
     contactPhone: agendaContactToSave(d),
     visitDate: d.date,
     visitTime: d.time,

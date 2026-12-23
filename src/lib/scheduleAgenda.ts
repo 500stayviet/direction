@@ -24,7 +24,7 @@ export const scheduleDate = (now = new Date()) => new Date(now.getTime()+9*36000
 export const addAgendaDays = (date:string,days:number) => new Date(new Date(date+"T00:00:00Z").getTime()+days*86400000).toISOString().slice(0,10);
 export const validDate = (v:string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v+"T00:00:00Z")) && new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 export const validTime = (v:string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
-export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string;jointBrokeragePhone?:string;contactPhone?:string;dealType?:DealType;deposit?:number;monthlyRent?:number};
+export type AgendaDraft = {kind:ScheduleKind; title:string; date:string; time:string; customerId:string; guestName:string; location:string; notes:string; propertyIds:string[];jointBrokerage?:boolean;jointBrokerageName?:string;jointBrokeragePhone?:string;contactPhone?:string;dealType?:DealType;deposit?:number;monthlyRent?:number;customerDealType?:DealType;customerDeposit?:number;customerMonthlyRent?:number};
 export const emptyAgenda = (kind:ScheduleKind, date=""):AgendaDraft => ({kind,title:"",date,time:"",customerId:"",guestName:"",location:"",notes:"",propertyIds:[],jointBrokerage:kind==="contract"||kind==="balance"?false:undefined,jointBrokeragePhone:kind==="contract"||kind==="balance"?"":undefined,contactPhone:""});
 export const agendaHasCustomer = (kind:ScheduleKind) => ["visit","contract","balance","moveIn"].includes(kind);
 /** 모든 종류에 선택 연락처 칸이 있다. 이름 칸이 없는 임장·기타는 '연락처', 나머지는 '고객 연락처'. */
@@ -70,6 +70,15 @@ export function agendaMissingField(d:AgendaDraft, requireDetails=true):AgendaMis
   return null;
 }
 const ISSUE:Record<AgendaMissingField,string>={title:"일정명을 입력해 주세요.",date:"날짜를 입력해 주세요.",time:"시간을 입력해 주세요.",customer:"고객명을 입력해 주세요.",address:"매물 주소를 입력해 주세요.",subject:"고객명 또는 매물 주소를 입력해 주세요."};
+/** 입주 일정을 새로 만들 때의 필수: 고객명 또는 연락처, 직접 입력 고객이면 고객이 원하는 거래 종류·금액(2026-12-23). 화면과 AI 비서에서 쓴다. */
+export function agendaMoveInIssue(d:AgendaDraft):string|null {
+  if(d.kind!=="moveIn")return null;
+  if(!(d.customerId||d.guestName.trim()||/\d{7,}/.test(d.contactPhone??"")))return "고객명 또는 연락처를 입력해 주세요.";
+  if(d.customerId)return null;
+  const rentOk=d.customerDealType!=="월세"||d.customerMonthlyRent!==undefined;
+  if(!d.customerDealType||d.customerDeposit===undefined||!rentOk)return "고객이 원하는 거래 종류와 금액을 입력해 주세요.";
+  return null;
+}
 export function agendaIssue(d:AgendaDraft,requireDetails=true):string|null {
   const missing=agendaMissingField(d,requireDetails);
   return missing?ISSUE[missing]:null;
@@ -79,7 +88,7 @@ export function agendaQuestion(d:AgendaDraft):string {
  if(missing==="date"&&!d.time)return "날짜와 시간을 말씀해 주세요.";
  if(missing==="title")return "업무명을 말씀해 주세요.";
  if(missing==="customer")return "방문할 고객명 또는 명칭을 말씀해 주세요.";
- if(missing==="subject")return "고객명 또는 물건지 주소를 말씀해 주세요.";
+ if(missing==="subject")return "고객명 또는 매물 주소를 말씀해 주세요.";
  if(missing==="address")return "임장할 주소를 말씀해 주세요.";
  return missing?ISSUE[missing]:"";
 }
@@ -373,6 +382,8 @@ export function parseAgendaText(text:string, now=new Date()):Partial<AgendaDraft
  const nextMonth=text.match(/다음\s*달\s*(\d{1,2})일/);
  const weekday=text.match(/(?:(다다음|다음|이번)\s*주|(돌아\s*오는|다가\s*오는|오는))?\s*([월화수목금토일])요일/);
  let date=iso?.[1]??(korean?`${korean[1]??today.slice(0,4)}-${korean[2].padStart(2,"0")}-${korean[3].padStart(2,"0")}`:"");
+ // 연도 없이 말한 "1월 5일"이 이미 지난 날짜면 내년으로 본다
+ if(korean&&!korean[1]&&!iso&&validDate(date)&&date<today)date=`${Number(today.slice(0,4))+1}${date.slice(4)}`;
  if(!date&&nextMonth){const month=new Date(today+"T00:00:00Z");month.setUTCDate(1);month.setUTCMonth(month.getUTCMonth()+1);date=month.toISOString().slice(0,7)+"-"+nextMonth[1].padStart(2,"0");}
  if(!date&&weekday){const current=(new Date(today+"T00:00:00Z").getUTCDay()+6)%7,target="월화수목금토일".indexOf(weekday[3]);const week=weekday[1];date=addAgendaDays(today,week?target-current+({이번:0,다음:7,다다음:14}[week]??0):(target-current+7)%7);}
  if(!date)date=text.includes("모레")?addAgendaDays(today,2):text.includes("내일")?addAgendaDays(today,1):text.includes("오늘")?today:"";

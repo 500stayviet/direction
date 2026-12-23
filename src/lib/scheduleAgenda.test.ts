@@ -294,7 +294,7 @@ test("번호·유형 이름 직접 선택 및 짧은 필드 순차 입력에 AI 
  assert.equal(date.needsAi,false);
  assert.equal(date.next.date,"2026-12-18");
  assert.equal(date.next.time,"14:00");
- assert.equal(agendaQuestion(date.next),"고객명 또는 물건지 주소를 말씀해 주세요.");
+ assert.equal(agendaQuestion(date.next),"고객명 또는 매물 주소를 말씀해 주세요.");
  const name=applyAgendaAnswer(date.next,"김민수 고객");
  assert.equal(name.next.guestName,"김민수");
  assert.equal(name.needsAi,false);

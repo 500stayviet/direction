@@ -358,6 +358,10 @@ export interface Schedule extends SharedMeta {
   contractDealType?: DealType;
   contractDeposit?: number;
   contractMonthlyRent?: number;
+  /** 입주 일정에서 고객을 직접 입력했을 때 고객이 원하는 거래 종류·금액(만원). 입주의 contractDeal*은 물건지의 거래다. */
+  customerDealType?: DealType;
+  customerDeposit?: number;
+  customerMonthlyRent?: number;
   /** 계약서/잔금 공동중개 상대 부동산 상호 (선택). */
   jointBrokerageName?: string;
   /** 공동중개 상대 부동산 연락처 (선택, 계약서·잔금 일정). */

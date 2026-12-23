@@ -68,7 +68,7 @@ export function conversationQuestion(d:AgendaDraft,s:AgendaConversation):string{
   case "customer":return "방문할 고객명 또는 명칭을 말씀해 주세요.";
   case "dealType":return "거래 종류를 말씀해 주세요. 매매, 전세, 월세 중에서 말씀해 주세요. 미정이면 건너뛰어도 됩니다.";
   case "amount":return d.dealType==="월세"?(d.deposit!==undefined?"월세는 얼마인가요? 미정이면 건너뛰어도 됩니다.":d.monthlyRent!==undefined?"보증금은 얼마인가요? 미정이면 건너뛰어도 됩니다.":"보증금과 월세를 말씀해 주세요. 미정이면 건너뛰어도 됩니다."):d.dealType==="전세"?"전세 보증금을 말씀해 주세요. 미정이면 건너뛰어도 됩니다.":"매매가를 말씀해 주세요. 미정이면 건너뛰어도 됩니다.";
-  case "subject":return "고객명 또는 물건지 주소를 말씀해 주세요.";
+  case "subject":return "고객명 또는 매물 주소를 말씀해 주세요.";
   case "address":return "임장할 주소를 말씀해 주세요.";
   case "title":return d.kind==="other"?"업무명, 업무내용, 날짜와 시간을 한 번에 말씀하시거나 순서대로 입력해 주세요.":"업무명을 말씀해 주세요.";
   case "propAsk":return "방문할 매물이 있나요? 있으면 '있어요'나 주소를 말씀해 주세요. 없으면 '없어요'라고 말씀해 주세요.";

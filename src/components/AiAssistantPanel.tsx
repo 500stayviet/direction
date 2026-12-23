@@ -275,12 +275,11 @@ export function AiAssistantPanel({
       return finish(s, `${summary}\n추가할 매물이 더 있나요? 아니면 이대로 진행할까요?`, { actions: ["매물 추가", "이대로 진행"] }, "추가할 매물이 더 있나요? 아니면 이대로 진행할까요?");
     }
     // 방문은 방문 매물(준필수)을 입력할지 한 번 묻는다. 계약서·임장·기타는 추가 내용을 마무리 질문의 "추가 내용 알려줘"에서 한꺼번에 알려 준다.
-    // 잔금·입주의 준필수 질문은 순서가 올 때까지 이전처럼 물건지 주소를 묻는다
-    const offerKind = s.draft.kind === "visit" ? "방문 매물 정보" : s.draft.kind === "contract" || s.draft.kind === "balance" || s.draft.kind === "outing" || s.draft.kind === "other" ? "" : "물건지 주소";
+    const offerKind = s.draft.kind === "visit" ? "방문 매물 정보" : s.draft.kind === "contract" || s.draft.kind === "balance" || s.draft.kind === "moveIn" || s.draft.kind === "outing" || s.draft.kind === "other" ? "" : "매물 주소";
     if (offerKind && !s.prop && !s.matched && !s.propDeclined) {
       s = { ...s, stage: "propOffer" };
       const q = `${offerKind}도 입력할까요? 아니면 이대로 일정을 만들까요?`;
-      return finish(s, `${summary}\n${q}`, { actions: [offerKind === "물건지 주소" ? "주소 입력" : "매물 입력", "이대로 만들기"] }, q);
+      return finish(s, `${summary}\n${q}`, { actions: [offerKind === "매물 주소" ? "주소 입력" : "매물 입력", "이대로 만들기"] }, q);
     }
     s = { ...s, stage: "final" };
     // 잔금: 공동중개라고 했는데 업체 연락처가 없으면 알려 달라고 한다
@@ -329,7 +328,20 @@ export function AiAssistantPanel({
       ).flat();
       // 방문 외에는 등록 매물이 없으면 말한 주소를 일정의 물건지로 저장한다
       const location = !visit && !s.matched ? s.prop?.address.trim() ?? "" : "";
-      const saved = await saveAssistantAgenda({ ...s.draft, location, propertyIds: props.map((p) => p.id) }, props);
+      // 입주: 비서가 받은 거래·금액은 고객이 원하는 값이고, 물건지의 거래·금액은 연결된 매물 또는 말한 물건지 값이다
+      const place = s.matched ?? s.prop;
+      const base = s.draft.kind === "moveIn"
+        ? {
+            ...s.draft,
+            customerDealType: s.draft.customerId ? undefined : s.draft.dealType,
+            customerDeposit: s.draft.customerId ? undefined : s.draft.deposit,
+            customerMonthlyRent: s.draft.customerId ? undefined : s.draft.monthlyRent,
+            dealType: place?.dealType,
+            deposit: place?.deposit,
+            monthlyRent: place?.monthlyRent,
+          }
+        : s.draft;
+      const saved = await saveAssistantAgenda({ ...base, location, propertyIds: props.map((p) => p.id) }, props);
       agenda.current = null;
       reply("일정을 만들었어요. 일정 화면에서 확인할 수 있어요.", {
         choices: [{ targetId: "schedules", label: "일정 보기", href: `/schedules/${saved.id}?from=schedules` }],
@@ -403,7 +415,7 @@ export function AiAssistantPanel({
       case "propOffer":
         if (kind === "yes" || /^(?:매물|주소)\s*입력/.test(spoken.trim())) {
           agenda.current = { ...s, stage: "propInput" };
-          return reply(s.draft.kind === "visit" ? "방문 매물 정보를 말씀해 주세요. 주소, 거래 종류, 금액, 유형, 메모를 말씀하시면 돼요." : "물건지 주소를 말씀해 주세요. 거래 종류와 금액도 함께 말씀하셔도 돼요.");
+          return reply(s.draft.kind === "visit" ? "방문 매물 정보를 말씀해 주세요. 주소, 거래 종류, 금액, 유형, 메모를 말씀하시면 돼요." : "매물 주소를 말씀해 주세요. 거래 종류와 금액도 함께 말씀하셔도 돼요.");
         }
         if (kind === "complete") return void agendaCreate({ ...s, propDeclined: true });
         if (kind === "no") return void agendaNext({ ...s, propDeclined: true });

@@ -133,6 +133,8 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const deal=agendaHasDeal(kind)?agendaDealParts(item):{dealType:"",terms:""};
  // 고객을 직접 입력한 방문 일정에 적은 거래 종류·금액
  const ownVisitDealLine=kind==="visit"&&!item.customerId&&item.contractDealType?agendaDealLine(agendaDealParts({...item,properties:[]})):"";
+ // 고객을 직접 입력한 입주 일정에 적은 고객이 원하는 거래 종류·금액
+ const ownMoveInDealLine=kind==="moveIn"&&!item.customerId&&item.customerDealType?agendaDealLine(agendaDealParts({contractDealType:item.customerDealType,contractDeposit:item.customerDeposit,contractMonthlyRent:item.customerMonthlyRent,properties:[]})):"";
  const locationCovered=!location||props.some(p=>visitAddressLabel(p).includes(location));
  const conditionRows=customer?customerListConditions(customer).flat():[],wishOptions=customer?.preferredOptions??[],wishMove=customer?getCustomerMoveInListLabel(customer):"";
  const hasWishInfo=Boolean(conditionRows.length||wishOptions.length||(wishMove&&wishMove!=="-"));
@@ -154,7 +156,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
     </div>:null}
    </div>
    {customerKind?<div className="rounded-xl border border-slate-200 bg-white p-3" data-agenda-customer-card>
-    <AgendaCardTitle deal={(customer?customer.dealType?.trim():ownVisitDealLine?item.contractDealType:undefined)||undefined}/>
+    <AgendaCardTitle deal={(customer?customer.dealType?.trim():ownVisitDealLine?item.contractDealType:ownMoveInDealLine?item.customerDealType:undefined)||undefined}/>
     <div className="flex items-center justify-between gap-2">
      <div className="min-w-0">
       {name||!contactPhone?<h2 className={`${TEXT} text-[17px] font-bold leading-6 ${!name?"text-slate-400":""}`}>
@@ -166,7 +168,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
       <AgendaCustomerName name={formatPhone(contactPhone)} linked={!!customer}/>
      </CustomerPhoneRow>):null}
     </div>
-    {(customer?agendaCustomerCondition(customer):ownVisitDealLine)?<p data-agenda-amount className="mt-2 text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{stripDealLabel(customer?agendaCustomerCondition(customer):ownVisitDealLine)}</p>:null}
+    {(customer?agendaCustomerCondition(customer):ownVisitDealLine||ownMoveInDealLine)?<p data-agenda-amount className="mt-2 text-right text-[16px] font-extrabold leading-snug text-[#175AAA]">{stripDealLabel(customer?agendaCustomerCondition(customer):ownVisitDealLine||ownMoveInDealLine)}</p>:null}
    {isVisit&&customer&&hasWishInfo?<Fold label="고객 조건" className="-mt-2!" open={open.has("wish")} onToggle={()=>toggle("wish")}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
     {wishMove&&wishMove!=="-"?<InfoRow label="입주">{wishMove}</InfoRow>:null}
     {conditionRows.length?<InfoRow label="조건"><span className="flex flex-wrap gap-1">{conditionRows.map(c=><Chip key={c.label} text={conditionDetailText(c)}/>)}</span></InfoRow>:null}
