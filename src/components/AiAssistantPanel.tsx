@@ -469,6 +469,8 @@ export function AiAssistantPanel({
           reply("모르시면 임차인 번호로 등록할게요.");
           return void agendaNext({ ...s, roleDeclined: true, draft: { ...s.draft, contactRole: "임차인" } });
         }
+        // "주인 번호"처럼 애매하면 임대인인지 매도인인지 다시 묻는다
+        if (/주인|소유주|오너|사장|사모님|어르신|관리인|관리소장|관리실/.test(spoken)) return reply("임대인 번호인가요, 매도인 번호인가요?", { actions: ["임대인", "매도인"] });
         return fill();
       }
       case "propInput":
