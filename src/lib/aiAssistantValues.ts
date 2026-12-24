@@ -7,9 +7,11 @@
  */
 import { agendaKindsFromText } from "@/lib/aiAssistantAgenda";
 import { buildScheduleBrief, spokenTime, type BriefEntry } from "@/lib/aiAssistantSchedule";
-import { FILL_LATER, FILL_START, fillState, type FillOffer } from "@/lib/aiAssistantFill";
+import { isBuildingType, isLandType } from "@/lib/constants";
+import { FIELD_DEFS, fieldDef, fieldOfText, isHowToText, type FieldId } from "@/lib/aiAssistantFields";
+import { FILL_LATER, FILL_START, type FillOffer } from "@/lib/aiAssistantFill";
 import { isPrivateItem, propertyEntry, type SearchResult } from "@/lib/aiAssistantSearch";
-import { formatMoney, formatPhone, getPropertyMoveInLabel } from "@/lib/format";
+import { formatMoney, formatParkingFeeText, formatPhone, getPropertyMoveInLabel } from "@/lib/format";
 import { matchesPropertyListQuery } from "@/lib/propertyListView";
 import { propertyListConditions } from "@/lib/listCardPresentation";
 import { propertyAddressView } from "@/lib/propertyRoomNo";
@@ -17,7 +19,7 @@ import { agendaCustomerLines, agendaDealLine, parseAgendaText, SCHEDULE_SHORT_LA
 import type { Customer, ListedProperty, Property, PropertyWithUnit, Schedule, ScheduleKind } from "@/lib/types";
 import { agendaPlace } from "@/lib/visitPlace";
 
-export type ValueField = "price" | "maintenance" | "address" | "partnerPhone" | "elevator" | "parking" | "loan" | "insurance" | "moveIn";
+export type ValueField = FieldId;
 
 export type PropertyFilters = {
   /** 주소·유형 말(동·구·원룸·상가 …): 목록 화면의 글자 검색과 같은 규칙 */
@@ -31,6 +33,8 @@ export type PropertyFilters = {
 export type ValueQuery =
   | { type: "scheduleProperty"; field: ValueField | null; ordinal?: number; date?: string; time?: string; kinds: ScheduleKind[] }
   | { type: "outingAddress"; date?: string }
+  /** 입력 방법을 묻는 말("관리비 어떻게 입력해"): 방법과 예시를 답한다(저장된 값은 보지 않는다) */
+  | { type: "howTo"; field: ValueField }
   | { type: "propertyFind"; field: ValueField | null; filters: PropertyFilters };
 
 /** 앞 답의 대상 기억(10분): 이어 묻기와 정정 말에 쓴다 */
@@ -56,7 +60,7 @@ export type ValueReply = {
 
 export const VALUE_EXAMPLES = ["내일 방문 일정 두 번째 매물 전세가 얼마야", "오늘 임장할 곳 주소가 뭐야", "관리비 6만원인 매물 뭐야"];
 
-const FIELD_WORD: Record<ValueField, string> = { price: "금액", maintenance: "관리비", address: "주소", partnerPhone: "공동중개 전화번호", elevator: "엘리베이터", parking: "주차", loan: "대출", insurance: "보증보험", moveIn: "입주일" };
+const FIELD_WORD = Object.fromEntries(FIELD_DEFS.map((d) => [d.id, d.label])) as Record<ValueField, string>;
 const ORDINAL_WORD = ["", "첫 번째", "두 번째", "세 번째", "네 번째", "다섯 번째", "여섯 번째", "일곱 번째", "여덟 번째", "아홉 번째", "열 번째"];
 /** 받침이 있으면 true(은/는 고르기) */
 const hasBatchim = (w: string) => {
@@ -76,18 +80,7 @@ function ordinalOf(n: string): number | undefined {
   return word ? ORDINAL_MAP[word[1]!] : undefined;
 }
 
-function fieldOf(n: string): ValueField | null {
-  if (/(부동산|공동중개|중개사?무소|중개)(?:.*)(전화|번호|연락)|공동중개번호|부동산번호|부동산전화/.test(n)) return "partnerPhone";
-  if (/관리비/.test(n)) return "maintenance";
-  if (/엘리베이터|엘베/.test(n)) return "elevator";
-  if (/주차/.test(n) && !/주차비|주차료|주차요금/.test(n)) return "parking";
-  if (/보증보험/.test(n)) return "insurance";
-  if (/대출/.test(n)) return "loan";
-  if (/입주일|입주가능|입주시기|입주언제/.test(n)) return "moveIn";
-  if (/주소|어디|위치/.test(n)) return "address";
-  if (/전세가|매매가|보증금|월세가|월세금|가격|금액|얼마|시세/.test(n)) return "price";
-  return null;
-}
+const fieldOf = (n: string): ValueField | null => fieldOfText(n);
 
 /** "6만원"·"6만"·"60000원" → 만원 단위 숫자 */
 export function parseManwon(n: string): number | undefined {
@@ -117,8 +110,9 @@ export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQu
   const n = raw.replace(/[\s.,!?~…'"“”]+/g, "");
   if (!n) return null;
   const field = fieldOf(n);
+  if (field && isHowToText(n)) return { type: "howTo", field };
   const ordinal = ordinalOf(n);
-  const hasProperty = /매물|집|물건/.test(n) && !/집주인|집합|집계/.test(n);
+  const hasProperty = /매물|집|물건/.test(n.replace(/집주인|집합|집계/g, ""));
   const today = new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
   const when = parseAgendaText(raw, now);
 
@@ -183,43 +177,76 @@ function dealLine(p: Property): string {
   return agendaDealLine({ dealType: p.dealType, terms: agendaCustomerLines(p).terms }) ?? "";
 }
 
+/** 값이 없을 때의 말: 비어 있으면 "값이 들어 있지 않아요", 그 종류에 칸이 없으면 "항목이 없어요" */
+function depositWord(p: Property): string {
+  return p.dealType === "매매" || isBuildingType(p.roomType) || isLandType(p.roomType) ? "매매가" : "보증금";
+}
+
+function missingText(p: Property, field: ValueField, state: "empty" | "noSlot"): string {
+  const word = field === "deposit" ? depositWord(p) : FIELD_WORD[field];
+  if (state === "empty") return `${word} 값이 들어 있지 않아요.`;
+  if (field === "parkingFee" && p.parkingType === "무") return "주차가 불가해서 주차비가 없어요.";
+  if ((field === "tenantPhone" || field === "landlordPhone") && p.hasPartnerAgency) return `공동중개 매물은 ${word} 칸이 없어요.`;
+  return `이 매물 종류는 ${word} 항목이 없어요.`;
+}
+
 /** 한 매물의 값 하나. 없는 값은 없다고 말하고 다른 값으로 대신하지 않는다 */
 export function valueOfProperty(p: Property, field: ValueField): OneValue {
+  const def = fieldDef(field);
+  const state = def.state?.(p);
+  if (state === "notPartner") return { state: "notPartner", text: "이 매물은 공동중개가 아니라 내 매물이에요." };
+  if (state === "empty" || state === "noSlot") return { state, text: field === "partnerPhone" ? "공동중개로 등록되어 있지만 전화번호 값이 들어 있지 않아요." : missingText(p, field, state) };
   if (field === "maintenance") {
-    const fee = p.maintenanceFee;
-    if (fee === undefined || fee === null || Number.isNaN(fee)) {
-      return fillState(p, "maintenance") === "noSlot"
-        ? { state: "noSlot", text: "이 매물 종류는 관리비 항목이 없어요." }
-        : { state: "empty", text: "관리비가 비어 있어요." };
-    }
+    const fee = p.maintenanceFee!;
     return { state: "value", text: fee === 0 ? "관리비는 0원(없음)으로 등록되어 있어요." : `관리비는 ${formatMoney(fee)}원이에요.` };
   }
-  if (field === "address") {
-    const a = addressText(p);
-    return a ? { state: "value", text: `주소는 ${a}예요.` } : { state: "empty", text: "주소가 등록되어 있지 않아요." };
+  if (field === "tenantPhone" || field === "landlordPhone") {
+    const phone = (p[field] ?? "").replace(/\D/g, "");
+    return { state: "value", text: `${FIELD_WORD[field]}는 ${formatPhone(phone)}예요.`, phone };
+  }
+  if (field === "partnerName") return { state: "value", text: `공동중개 상호는 ${p.partnerAgency!.name.trim()}이에요.` };
+  if (field === "partnerDong") return { state: "value", text: `공동중개 동은 ${p.partnerAgency!.dong.trim()}이에요.` };
+  if (field === "memo") {
+    const note = (p.notes ?? "").trim();
+    return { state: "value", text: `메모: ${note.length > 200 ? `${note.slice(0, 200)}…(이하 매물 화면에서 확인)` : note}` };
   }
   if (field === "partnerPhone") {
     const phone = (p.partnerAgency?.phone ?? "").replace(/\D/g, "");
-    if (!p.hasPartnerAgency) return { state: "notPartner", text: "이 매물은 공동중개가 아니라 내 매물이에요." };
-    if (phone.length < 7) return { state: "empty", text: "공동중개로 등록되어 있지만 전화번호가 비어 있어요." };
     const name = p.partnerAgency?.name?.trim();
     return { state: "value", text: `${name ? `${name} ` : "공동중개 "}전화번호는 ${formatPhone(phone)}예요.`, phone };
   }
+  if (field === "deposit") {
+    const word = depositWord(p);
+    return { state: "value", text: p.deposit === 0 ? `${word}은 0원(없음)으로 등록되어 있어요.` : `${word}는 ${formatMoney(p.deposit)}원이에요.` };
+  }
+  if (field === "monthlyRent") return { state: "value", text: `월세는 ${formatMoney(p.monthlyRent!)}원이에요.` };
+  if (field === "usableArea") return { state: "value", text: `면적은 ${p.usableArea}평이에요.` };
+  if (field === "roomCount") return { state: "value", text: `방은 ${p.roomCount}개예요.` };
+  if (field === "bathroomCount") return { state: "value", text: `화장실은 ${p.bathroomCount}개예요.` };
+  if (field === "parkingFee") return { state: "value", text: `주차비는 ${formatParkingFeeText(p)}이에요.` };
   if (field === "elevator" || field === "parking" || field === "loan" || field === "insurance") {
     const label = { elevator: "엘베", parking: "주차", loan: "대출", insurance: "보증보험" }[field];
     const word = FIELD_WORD[field];
-    const row = propertyListConditions(p as ListedProperty).flat().find((c) => c.label === label);
-    if (!row) return { state: "noSlot", text: `이 매물 종류는 ${word} 항목이 없어요.` };
-    if (row.value === "미입력") return { state: "empty", text: `${word}가 입력되어 있지 않아요.` };
+    const row = propertyListConditions(p as ListedProperty).flat().find((c) => c.label === label)!;
     const yes = row.value === "유" || row.value === "가능";
     return { state: "value", text: field === "elevator" ? `엘리베이터가 ${yes ? "있어요" : "없어요"}.` : `${word}${hasBatchim(word) ? "은" : "는"} ${yes ? "가능해요" : "불가해요"}.` };
   }
+  if (field === "address") {
+    const a = addressText(p);
+    return a ? { state: "value", text: `주소는 ${a}예요.` } : { state: "empty", text: "주소 값이 들어 있지 않아요." };
+  }
   if (field === "moveIn") {
     const label = getPropertyMoveInLabel(p);
-    return label && label !== "-" ? { state: "value", text: `입주는 ${label}이에요.` } : { state: "empty", text: "입주일이 입력되어 있지 않아요." };
+    return label && label !== "-" ? { state: "value", text: `입주는 ${label}이에요.` } : { state: "empty", text: "입주일 값이 들어 있지 않아요." };
   }
   const line = dealLine(p);
-  return line ? { state: "value", text: `${line}으로 등록되어 있어요.` } : { state: "empty", text: "금액이 등록되어 있지 않아요." };
+  return line ? { state: "value", text: `${line}으로 등록되어 있어요.` } : { state: "empty", text: "금액 값이 들어 있지 않아요." };
+}
+
+/** 입력 방법 답 */
+export function answerHowTo(field: ValueField): ValueReply {
+  const def = fieldDef(field);
+  return { text: `${def.label} 입력 방법: ${def.howTo} 예) ${def.example}` };
 }
 
 function shortValue(p: Property, field: ValueField): string {
@@ -227,7 +254,7 @@ function shortValue(p: Property, field: ValueField): string {
   if (v.state !== "value") return v.state === "notPartner" ? "공동중개 아님(내 매물)" : "값 없음";
   if (field === "price") return dealLine(p);
   if (field === "maintenance") return `관리비 ${formatMoney(p.maintenanceFee)}원`;
-  if (field === "partnerPhone") return formatPhone(v.phone ?? "");
+  if (field === "partnerPhone" || field === "tenantPhone" || field === "landlordPhone") return formatPhone(v.phone ?? "");
   if (field === "address") return addressText(p);
   return v.text.replace(/\.$/, "");
 }
@@ -263,12 +290,12 @@ function answerOneSchedule(entry: BriefEntry, q: Extract<ValueQuery, { type: "sc
   const v = valueOfProperty(p, field);
   const memo: LastValue = { scheduleId: entry.id, prefix, count: props.length, index: q.ordinal, field, at: Date.now() };
   if (v.state === "value") {
-    const text = field === "partnerPhone" ? `${who}의 ${v.text}` : `${who}은(는) ${v.text}`;
+    const text = ["partnerPhone", "partnerName", "partnerDong", "tenantPhone", "landlordPhone", "memo"].includes(field) ? `${who}의 ${v.text}` : `${who}은(는) ${v.text}`;
     return { text, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined, memo };
   }
   // 비어 있는 칸(채울 수 있는 값)이면 말로 채우자고 제안한다. 칸이 없거나 공동중개가 아니면 사실만 말하고 같은 매물의 다른 값을 제안한다
-  if (v.state === "empty" && (field === "maintenance" || field === "partnerPhone")) {
-    return { text: `${who}: 해당 칸은 비어 있어요. 빈칸을 채우시겠어요?`, actions: [FILL_START, FILL_LATER], fill: { field, scheduleId: entry.id, propertyId: p.id, label: `${prefix} ${ordinalWord(q.ordinal)} 매물(${addressText(p) || "주소 미입력"})` }, memo };
+  if (v.state === "empty" && fieldDef(field).fillable) {
+    return { text: `${who}: ${v.text} 채우시겠어요? 입력 예) ${fieldDef(field).example}`, actions: [FILL_START, FILL_LATER], fill: { field, scheduleId: entry.id, propertyId: p.id, label: `${prefix} ${ordinalWord(q.ordinal)} 매물(${addressText(p) || "주소 미입력"})` }, memo };
   }
   return { text: `${who}: ${v.text}`, actions: otherFields(field).map((f) => canonical(prefix, q.ordinal!, f)), memo };
 }
@@ -388,8 +415,8 @@ export function answerPropertyFind(q: Extract<ValueQuery, { type: "propertyFind"
     const p = found[0]!;
     const v = valueOfProperty(p, field);
     const text = `${subject}은 1건이에요. ${addressText(p) || "주소 미입력"}: ${v.text}`;
-    if (v.state === "empty" && (field === "maintenance" || field === "partnerPhone")) {
-      return { text: `${subject}은 1건이에요. ${addressText(p) || "주소 미입력"}: 해당 칸은 비어 있어요. 빈칸을 채우시겠어요?`, actions: [FILL_START, FILL_LATER], fill: { field, listedId: p.id, label: `${addressText(p) || "주소 미입력"} 매물` } };
+    if (v.state === "empty" && fieldDef(field).fillable) {
+      return { text: `${subject}은 1건이에요. ${addressText(p) || "주소 미입력"}: ${v.text} 채우시겠어요? 입력 예) ${fieldDef(field).example}`, actions: [FILL_START, FILL_LATER], fill: { field, listedId: p.id, label: `${addressText(p) || "주소 미입력"} 매물` } };
     }
     return v.state === "value"
       ? { text, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined }

@@ -329,10 +329,15 @@ test("AI 비서 빈 값 채우기: 비어 있는 관리비는 말로 채우되 [
 
     // 비어 있으면 비었다고 말하고 채우기를 제안한다(아직 저장하지 않는다)
     await say("내일 오전 9시 방문 일정 첫 번째 매물 관리비");
-    await expect(dialog.getByText(/해당 칸은 비어 있어요/)).toBeVisible();
+    await expect(dialog.getByText(/관리비 값이 들어 있지 않아요/)).toBeVisible();
     await dialog.getByRole("button", { name: "채우기", exact: true }).click();
     await say("6만원");
     await expect(dialog.getByText(/6만원으로 이 일정에 저장할까요\?/)).toBeVisible();
+    expect(await maintenanceOf()).toBeUndefined();
+
+    // 채우는 중에도 입력 방법은 물어볼 수 있다(채우기는 그대로 이어진다)
+    await say("관리비 어떻게 입력해?");
+    await expect(dialog.getByText(/관리비 입력 방법:/).last()).toBeVisible();
     expect(await maintenanceOf()).toBeUndefined();
 
     // 채우는 중에 다른 말을 하면 새 작업을 시작하지 않고 채우는 중이라고 알려 준다
@@ -355,6 +360,99 @@ test("AI 비서 빈 값 채우기: 비어 있는 관리비는 말로 채우되 [
     await say("내일 오전 9시 방문 일정 첫 번째 매물 관리비");
     await expect(dialog.getByText(/관리비는 6만원이에요/).last()).toBeVisible();
     await expect(dialog.getByRole("button", { name: "채우기", exact: true })).toHaveCount(0);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 빈 값 채우기(유/무 칸): 엘리베이터가 비어 있으면 버튼으로 답하고 [저장하기]를 눌러야만 저장한다", async ({ page }) => {
+  let userId: string | null = null;
+  try {
+    userId = await setup(page);
+    const s = await insertSchedule({
+      ownerUserId: userId!,
+      guestName: "김철수",
+      visitDate: seoulDay(1),
+      visitTime: "09:00",
+      scheduleKind: "visit",
+      propertyPatch: { elevator: undefined, parkingType: undefined },
+    });
+    const elevatorOf = async () => ((await payloadOf(s.id))?.properties as Array<{ elevator?: boolean }> | undefined)?.[0]?.elevator;
+    const { dialog, say } = await openChat(page);
+
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 엘리베이터");
+    await expect(dialog.getByText(/엘리베이터 값이 들어 있지 않아요/)).toBeVisible();
+    await dialog.getByRole("button", { name: "채우기", exact: true }).click();
+    await dialog.getByRole("button", { name: "있어요", exact: true }).click();
+    await expect(dialog.getByText(/있음으로 이 일정에 저장할까요\?/)).toBeVisible();
+    expect(await elevatorOf()).toBeUndefined();
+    await dialog.getByRole("button", { name: "저장하기", exact: true }).click();
+    await expect.poll(elevatorOf, { timeout: 20_000 }).toBe(true);
+
+    // 이미 값이 있으면 값을 말하고 채우자고 하지 않는다
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 엘리베이터");
+    await expect(dialog.getByText(/엘리베이터가 있어요/).last()).toBeVisible();
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 빈 값 채우기(금액): 월세가 비어 있으면 '50만원'을 읽고 [저장하기]를 눌러야만 저장하며, 읽지 못한 말은 다시 묻는다", async ({ page }) => {
+  let userId: string | null = null;
+  try {
+    userId = await setup(page);
+    const s = await insertSchedule({
+      ownerUserId: userId!,
+      guestName: "김철수",
+      visitDate: seoulDay(1),
+      visitTime: "09:00",
+      scheduleKind: "visit",
+      propertyPatch: { dealType: "월세", deposit: 1000, monthlyRent: 0 },
+    });
+    const rentOf = async () => ((await payloadOf(s.id))?.properties as Array<{ monthlyRent?: number }> | undefined)?.[0]?.monthlyRent;
+    const { dialog, say } = await openChat(page);
+
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 월세");
+    await expect(dialog.getByText(/월세 값이 들어 있지 않아요/)).toBeVisible();
+    await dialog.getByRole("button", { name: "채우기", exact: true }).click();
+    await say("글쎄요");
+    await expect(dialog.getByText(/값을 알아듣지 못했어요/)).toBeVisible();
+    await say("50만원");
+    await expect(dialog.getByText(/저장할까요\?/)).toBeVisible();
+    expect(await rentOf()).toBe(0);
+    await dialog.getByRole("button", { name: "저장하기", exact: true }).click();
+    await expect.poll(rentOf, { timeout: 20_000 }).toBe(50);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 빈 값 채우기(메모): 비어 있는 메모에 비밀번호를 적고 [저장하기]를 눌러야만 저장하며, 이미 있으면 덮어쓰지 않는다", async ({ page }) => {
+  let userId: string | null = null;
+  try {
+    userId = await setup(page);
+    const s = await insertSchedule({
+      ownerUserId: userId!,
+      guestName: "김철수",
+      visitDate: seoulDay(1),
+      visitTime: "09:00",
+      scheduleKind: "visit",
+      propertyPatch: { notes: "" },
+    });
+    const notesOf = async () => ((await payloadOf(s.id))?.properties as Array<{ notes?: string }> | undefined)?.[0]?.notes;
+    const { dialog, say } = await openChat(page);
+
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 메모");
+    await expect(dialog.getByText(/메모 값이 들어 있지 않아요/)).toBeVisible();
+    await dialog.getByRole("button", { name: "채우기", exact: true }).click();
+    await say("공동현관 비밀번호 1234");
+    await expect(dialog.getByText(/저장할까요\?/)).toBeVisible();
+    expect(await notesOf()).toBeFalsy();
+    await dialog.getByRole("button", { name: "저장하기", exact: true }).click();
+    await expect.poll(notesOf, { timeout: 20_000 }).toBe("공동현관 비밀번호 1234");
+
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 메모");
+    await expect(dialog.getByText(/메모: 공동현관 비밀번호 1234/).last()).toBeVisible();
   } finally {
     await purgeE2eUser(userId).catch(() => undefined);
   }

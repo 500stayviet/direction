@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Customer, ListedProperty, Schedule } from "./types";
 import {
+  answerHowTo,
   answerOutingAddress,
   answerPropertyFind,
   answerScheduleProperty,
@@ -27,7 +28,7 @@ describe("값 묻기 읽기", () => {
     const q = parseValueQuestion("내일 방문 일정 두 번째 매물 전세가 얼마야", NOW);
     assert.equal(q?.type, "scheduleProperty");
     assert.equal(q?.type === "scheduleProperty" && q.ordinal, 2);
-    assert.equal(q?.type === "scheduleProperty" && q.field, "price");
+    assert.equal(q?.type === "scheduleProperty" && q.field, "deposit");
     assert.equal(routeAiText("내일 방문 일정 두 번째 매물 전세가 얼마야", [], NOW).kind, "valueAsk");
     assert.equal(parseValueQuestion("김철수 전화번호 알려줘", NOW), null);
     assert.equal(parseValueQuestion("성내동 원룸 찾아줘", NOW), null);
@@ -160,13 +161,13 @@ describe("값 묻기 칸 늘리기(엘리베이터·주차·대출·보증보험
     assert.equal(valueOfProperty(p({ dealType: "매매" }), "parking").state, "noSlot");
     assert.equal(valueOfProperty(p({ moveInDate: "협의가능", moveInNegotiable: true }), "moveIn").text, "입주는 협의가능이에요.");
   });
-  it("말에서 칸을 알아본다(주차비는 제외)", () => {
+  it("말에서 칸을 알아본다(주차와 주차비는 따로)", () => {
     const f = (t: string) => (parseValueQuestion(t, NOW) as { field?: string } | null)?.field;
     assert.equal(f("내일 방문 일정 두 번째 매물 엘리베이터 있어"), "elevator");
     assert.equal(f("내일 방문 일정 첫 번째 매물 주차 가능해?"), "parking");
     assert.equal(f("내일 방문 일정 첫 번째 매물 대출 돼?"), "loan");
     assert.equal(f("내일 방문 일정 첫 번째 매물 입주일 언제야"), "moveIn");
-    assert.equal(f("내일 방문 일정 첫 번째 매물 주차비 얼마"), "price");
+    assert.equal(f("내일 방문 일정 첫 번째 매물 주차비 얼마"), "parkingFee");
   });
   it("방금 다룬 매물을 가리키면 직전 일정·몇 번째를 이어서 쓴다", () => {
     const items = [sch({ id: "a", properties: [prop({ elevator: true }), prop({ address: "서울 길동 2", elevator: false })] })];
@@ -174,5 +175,39 @@ describe("값 묻기 칸 늘리기(엘리베이터·주차·대출·보증보험
     const q = parseValueQuestion("그 집 엘리베이터 있어?", NOW)!;
     const r = answerScheduleProperty(q as never, { items, customers, today: TODAY, now: NOW, myId: ME, last: first.memo });
     assert.ok(r.text.includes("두 번째 매물") && r.text.includes("엘리베이터가 없어요"), r.text);
+  });
+});
+
+describe("0단계: 값이 없을 때의 말·주차비·입력 방법", () => {
+  const p = (x: Record<string, unknown>) => ({ id: "p1", address: "서울 강동구 성내동 100", dealType: "월세", roomType: "원룸", deposit: 1000, monthlyRent: 50, ...x }) as never;
+  it("값이 없으면 '값이 들어 있지 않아요', 칸이 없으면 '항목이 없어요'라고 말한다", () => {
+    assert.equal(valueOfProperty(p({}), "maintenance").text, "관리비 값이 들어 있지 않아요.");
+    assert.equal(valueOfProperty(p({}), "elevator").text, "엘리베이터 값이 들어 있지 않아요.");
+    assert.equal(valueOfProperty(p({ dealType: "매매" }), "maintenance").text, "이 매물 종류는 관리비 항목이 없어요.");
+  });
+  it("주차비: 포함·금액·미입력·주차 불가를 구분해 읽는다", () => {
+    assert.equal(valueOfProperty(p({ parkingType: "유", maintenanceFee: 6, maintenanceIncludes: ["주차"] }), "parkingFee").state, "value");
+    const fee = valueOfProperty(p({ parkingType: "유", parkingFeeType: "별도", parkingFee: 10, maintenanceFee: 6 }), "parkingFee");
+    assert.equal(fee.state, "value");
+    assert.ok(fee.text.includes("월"), fee.text);
+    assert.equal(valueOfProperty(p({ parkingType: "유", parkingFeeType: "별도", maintenanceFee: 6 }), "parkingFee").state, "empty");
+    const none = valueOfProperty(p({ parkingType: "무" }), "parkingFee");
+    assert.equal(none.state, "noSlot");
+    assert.equal(none.text, "주차가 불가해서 주차비가 없어요.");
+  });
+  it("채울 수 없는 칸이 비어 있으면 입력 방법을 안내하고, 채울 수 있는 칸은 예시와 함께 채우겠냐고 묻는다", () => {
+    const items = [sch({ properties: [prop({ dealType: "월세" })] })];
+    const ask = (t: string) => answerScheduleProperty(parseValueQuestion(t, NOW) as never, { items, customers, today: TODAY, now: NOW, myId: ME });
+    const fillable = ask("내일 방문 일정 첫 번째 매물 관리비");
+    assert.ok(fillable.text.includes("값이 들어 있지 않아요") && fillable.text.includes("채우시겠어요?") && fillable.text.includes("입력 예) 6만원"), fillable.text);
+    assert.equal(fillable.fill?.field, "maintenance");
+  });
+  it("입력 방법을 물으면 방법과 예시를 답한다(저장된 값은 보지 않는다)", () => {
+    const q = parseValueQuestion("관리비 어떻게 입력해?", NOW);
+    assert.deepEqual(q, { type: "howTo", field: "maintenance" });
+    assert.ok(answerHowTo("maintenance").text.includes("예) 6만원"));
+    assert.equal((parseValueQuestion("주차비 입력 방법 알려줘", NOW) as { field?: string }).field, "parkingFee");
+    assert.equal(routeAiText("관리비 어떻게 입력해", [], NOW).kind, "valueAsk");
+    assert.equal(parseValueQuestion("엘리베이터 있는 매물 어떻게 찾아", NOW), null);
   });
 });

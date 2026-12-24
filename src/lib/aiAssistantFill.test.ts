@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ListedProperty, Schedule } from "./types";
-import { applyFillToProperty, fillConfirmText, fillLaterWord, fillMemoLine, fillState, parseFillValue, planFill, planFillMemo, type FillOffer } from "./aiAssistantFill";
+import { applyFillToProperty, fillConfirmText, fillLaterWord, fillOfferAnswer, fillMemoLine, fillState, parseFillValue, planFill, planFillMemo, type FillOffer } from "./aiAssistantFill";
 import { answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
 
 const NOW = new Date("2026-12-22T00:00:00Z");
@@ -127,5 +127,198 @@ describe("저장 계획", () => {
     assert.equal(plan.where, "원본 매물");
     assert.equal(plan.scheduleNext, undefined);
     assert.equal((plan.listedNext as unknown as { maintenanceFee: number }).maintenanceFee, 0);
+  });
+});
+
+describe("1단계: 유/무·선택 칸 채우기(엘리베이터·주차·대출·보증보험)", () => {
+  const rent = (x: Record<string, unknown> = {}) => prop({ dealType: "전세", roomType: "투룸", deposit: 20000, ...x });
+  it("말을 유·무로 읽는다(부정이 먼저, 모호하면 null)", () => {
+    for (const y of ["있어요", "가능해요", "네", "돼요", "유", "가능합니다"]) assert.equal(parseFillValue(y, "elevator"), "유", y);
+    for (const n of ["없어요", "불가해요", "불가능해요", "안 돼요", "안돼", "무", "아니요"]) assert.equal(parseFillValue(n, "parking"), "무", n);
+    assert.equal(parseFillValue("글쎄요", "loan"), null);
+    assert.equal(parseFillValue("6만원", "insurance"), null);
+  });
+  it("칸 상태: 비어 있음·값 있음(0/false도 값)·칸 없음(아파트 엘리베이터, 매매 주차, 상가 대출, 월세 무보증 보험)", () => {
+    assert.equal(fillState(rent(), "elevator"), "empty");
+    assert.equal(fillState(rent({ elevator: false }), "elevator"), "has");
+    assert.equal(fillState(rent({ roomType: "아파트" }), "elevator"), "noSlot");
+    assert.equal(fillState(rent({ roomType: "토지" }), "elevator"), "noSlot");
+    assert.equal(fillState(rent({ dealType: "매매" }), "parking"), "noSlot");
+    assert.equal(fillState(rent({ roomType: "상가" }), "loan"), "noSlot");
+    assert.equal(fillState(rent({ dealType: "매매" }), "insurance"), "noSlot");
+    assert.equal(fillState(rent(), "insurance"), "empty");
+  });
+  it("값 넣기는 등록 화면과 같은 규칙으로 한다", () => {
+    const a = (f: "elevator" | "parking" | "loan" | "insurance", v: string, x: Record<string, unknown> = {}) => applyFillToProperty(rent(x), f, v) as unknown as Record<string, unknown>;
+    assert.equal(a("elevator", "유").elevator, true);
+    assert.equal(a("elevator", "무").elevator, false);
+    assert.equal(a("loan", "유").loanAvailable, "유");
+    assert.equal(a("insurance", "무").insuranceType, "무");
+    const yes = a("parking", "유");
+    assert.equal(yes.parkingType, "유");
+    assert.equal(yes.parkingFeeType, "별도");
+    const no = a("parking", "무", { parkingFee: 10 });
+    assert.equal(no.parkingType, "무");
+    assert.equal(no.parkingFee, undefined);
+    assert.equal(applyFillToProperty(rent({ elevator: true }), "elevator", "무"), null, "이미 값이 있으면 덮어쓰지 않는다");
+    assert.equal(applyFillToProperty(rent({ roomType: "아파트" }), "elevator", "유"), null, "칸이 없는 유형에는 넣지 않는다");
+  });
+  it("확인 문장은 값을 자연스럽게 말하고, 원본 사본이면 원본도 바뀐다고 알린다", () => {
+    const o = offer({ field: "elevator" });
+    assert.ok(fillConfirmText(o, "유", "이 일정").includes("엘리베이터을(를) 있음으로 이 일정에 저장할까요?"), fillConfirmText(o, "유", "이 일정"));
+    assert.ok(fillConfirmText(offer({ field: "loan" }), "무", "이 일정").includes("불가로 이 일정"));
+    assert.ok(fillConfirmText(offer({ field: "parking" }), "유", "이 일정과 원본 매물").includes("원본 매물의 값도 함께 바뀌어요"));
+  });
+  it("일정 안 매물과 원본 사본에 함께 채운다(주차 불가는 원본 주차비도 비움)", () => {
+    const sp = sch({ properties: [rent({ listedFromId: "L1" })] });
+    const plan = planFill({ offer: offer({ field: "parking" }), value: "무", schedules: [sp], listed: [listed({ dealType: "전세", roomType: "투룸" })], myId: ME });
+    assert.ok(!("error" in plan));
+    if ("error" in plan) return;
+    assert.equal(plan.where, "이 일정과 원본 매물");
+    assert.equal((plan.listedNext as unknown as { parkingType: string }).parkingType, "무");
+  });
+});
+
+describe("채우시겠어요? 에 대한 짧은 답", () => {
+  it("'네'는 값(있어요)이 아니라 채우겠다는 뜻으로 읽는다", () => {
+    assert.equal(fillOfferAnswer("네"), "start");
+    assert.equal(fillOfferAnswer("응 채울게"), null);
+    assert.equal(fillOfferAnswer("채울게요"), "start");
+    assert.equal(fillOfferAnswer("아니요"), "decline");
+    assert.equal(fillOfferAnswer("있어요"), null);
+    assert.equal(fillOfferAnswer("6만원"), null);
+  });
+});
+
+describe("2단계: 금액·주차비·면적·방/화장실 수 채우기", () => {
+  const rent = (x: Record<string, unknown> = {}) => prop({ dealType: "월세", roomType: "투룸", deposit: 1000, monthlyRent: 50, maintenanceFee: 5, maintenanceIncludes: [], parkingType: "유", parkingFeeType: "별도", ...x });
+  it("금액 말을 만원 단위로 읽는다(억·천·만, 한글 숫자, 단위 없으면 null)", () => {
+    const m = (t: string) => parseFillValue(t, "deposit");
+    assert.equal(m("5천만원"), 5000);
+    assert.equal(m("1억 5천"), 15000);
+    assert.equal(m("3억"), 30000);
+    assert.equal(m("3억5천만원"), 35000);
+    assert.equal(m("1억2천5백만원"), 12500);
+    assert.equal(m("오천만원"), 5000);
+    assert.equal(m("천만원"), 1000);
+    assert.equal(m("이억 오천"), 25000);
+    assert.equal(m("5000"), null, "단위 없는 숫자는 읽지 않는다");
+    assert.equal(m("글쎄요"), null);
+    assert.equal(m("0"), null);
+    assert.equal(parseFillValue("50만원", "monthlyRent"), 50);
+    assert.equal(parseFillValue("5만5천원", "monthlyRent"), 5.5);
+    assert.equal(parseFillValue("1억", "monthlyRent"), null, "월세는 3000만원을 넘으면 읽지 않는다");
+  });
+  it("보증금·월세 칸 상태(월세 보증금 0은 무보증이라 값, 전세·매매의 0은 빈 값)", () => {
+    assert.equal(fillState(rent({ deposit: 0 }), "deposit"), "has");
+    assert.equal(fillState(rent({ dealType: "전세", deposit: 0 }), "deposit"), "empty");
+    assert.equal(fillState(rent({ dealType: "전세", deposit: 20000 }), "deposit"), "has");
+    assert.equal(fillState(rent({ monthlyRent: 0 }), "monthlyRent"), "empty");
+    assert.equal(fillState(rent({ dealType: "전세" }), "monthlyRent"), "noSlot");
+    assert.equal(fillState(rent({ roomType: "건물", dealType: "매매" }), "monthlyRent"), "noSlot");
+    assert.equal(valueOfProperty(rent({ dealType: "매매", deposit: 0 }), "deposit").text, "매매가 값이 들어 있지 않아요.");
+    assert.equal(valueOfProperty(rent({ monthlyRent: 0 }), "monthlyRent").text, "월세 값이 들어 있지 않아요.");
+  });
+  it("주차비: 금액·없음·관리비 포함을 읽고 등록 화면과 같은 값으로 넣는다", () => {
+    const p = rent();
+    assert.equal(fillState(p, "parkingFee"), "empty");
+    assert.equal(parseFillValue("월 10만원", "parkingFee"), 10);
+    assert.equal(parseFillValue("없어요", "parkingFee"), 0);
+    assert.equal(parseFillValue("관리비 포함", "parkingFee"), "포함");
+    const fee = applyFillToProperty(p, "parkingFee", 10) as unknown as Record<string, unknown>;
+    assert.equal(fee.parkingFee, 10);
+    assert.equal(fee.parkingFeeType, "별도");
+    const inc = applyFillToProperty(p, "parkingFee", "포함") as unknown as Record<string, unknown>;
+    assert.deepEqual(inc.maintenanceIncludes, ["주차"]);
+    assert.equal(inc.parkingFeeType, "포함");
+    assert.equal(fillState(rent({ parkingType: "무" }), "parkingFee"), "noSlot");
+    assert.equal(fillState(rent({ dealType: "매매" }), "parkingFee"), "noSlot");
+  });
+  it("관리비가 없으면 '관리비 포함'은 저장하지 않고 값을 다시 묻는다", () => {
+    const sp = sch({ properties: [rent({ maintenanceFee: undefined })] });
+    const r = planFill({ offer: offer({ field: "parkingFee" }), value: "포함", schedules: [sp], listed: [], myId: ME });
+    assert.ok("error" in r && r.retry === true, JSON.stringify(r));
+    const ok = planFill({ offer: offer({ field: "parkingFee" }), value: 10, schedules: [sp], listed: [], myId: ME });
+    assert.ok("scheduleNext" in ok);
+  });
+  it("면적: 평·㎡를 평으로 읽고, 토지·건물에는 칸이 없다", () => {
+    assert.equal(parseFillValue("12평", "usableArea"), 12);
+    assert.equal(parseFillValue("12.5평이에요", "usableArea"), 12.5);
+    assert.equal(parseFillValue("40㎡", "usableArea"), 12.1);
+    assert.equal(parseFillValue("12", "usableArea"), null);
+    assert.equal(fillState(rent(), "usableArea"), "empty");
+    assert.equal(fillState(rent({ usableArea: 9 }), "usableArea"), "has");
+    assert.equal(fillState(rent({ roomType: "토지" }), "usableArea"), "noSlot");
+    assert.equal(fillState(rent({ roomType: "건물" }), "usableArea"), "noSlot");
+  });
+  it("방·화장실 수: 개수를 읽고, 유형에 맞는 개수만 저장한다", () => {
+    for (const [t, n] of [["3개", 3], ["세 개", 3], ["두개요", 2], ["2", 2], ["하나", 1]] as const) assert.equal(parseFillValue(t, "roomCount"), n, t);
+    assert.equal(parseFillValue("많아요", "roomCount"), null);
+    const p = rent({ roomCount: undefined, bathroomCount: undefined });
+    assert.equal(fillState(p, "roomCount"), "empty");
+    assert.equal(fillState(rent({ roomType: "원룸" }), "roomCount"), "noSlot");
+    assert.equal(fillState(rent({ roomCount: 2, bathroomCount: 1 }), "bathroomCount"), "has");
+    const sp = sch({ properties: [p] });
+    const bad = planFill({ offer: offer({ field: "roomCount" }), value: 3, schedules: [sp], listed: [], myId: ME });
+    assert.ok("error" in bad && bad.retry === true, "투룸은 방 2개만");
+    const good = planFill({ offer: offer({ field: "roomCount" }), value: 2, schedules: [sp], listed: [], myId: ME });
+    assert.ok("scheduleNext" in good);
+    const tooMany = planFill({ offer: offer({ field: "bathroomCount" }), value: 9, schedules: [sp], listed: [], myId: ME });
+    assert.ok("error" in tooMany);
+  });
+  it("비어 있으면 채우기를 제안하고, 채우는 말과 값 읽기가 서로 가로채지 않는다", () => {
+    const items = [sch({ properties: [rent({ monthlyRent: 0 })] })];
+    const q = parseValueQuestion("내일 방문 일정 첫 번째 매물 월세", NOW)!;
+    const r = answerScheduleProperty(q as never, { items, customers: [], today: "2026-12-22", now: NOW, myId: ME });
+    assert.ok(r.fill && r.fill.field === "monthlyRent", JSON.stringify(r));
+    assert.ok(r.text.includes("월세 값이 들어 있지 않아요"), r.text);
+  });
+});
+
+describe("3단계: 공동중개 상호·동, 임차인·임대인 번호, 메모 채우기", () => {
+  const own = (x: Record<string, unknown> = {}) => prop({ hasPartnerAgency: false, tenantPhone: "", landlordPhone: "", notes: "", ...x });
+  const partner = (x: Record<string, unknown> = {}) => prop({ hasPartnerAgency: true, partnerAgency: { name: "", dong: "", phone: "01012345678" }, ...x });
+  it("공동중개 상호·동: 공동중개 매물만, 빈 것만 채우고 다른 값은 보존", () => {
+    assert.equal(fillState(own(), "partnerName"), "notPartner");
+    assert.equal(fillState(partner(), "partnerName"), "empty");
+    assert.equal(fillState(partner({ partnerAgency: { name: "성내공인", dong: "", phone: "" } }), "partnerName"), "has");
+    assert.equal(parseFillValue("성내 공인중개사예요", "partnerName"), "성내 공인중개사");
+    assert.equal(parseFillValue("12345", "partnerName"), null);
+    assert.equal(parseFillValue("성내동", "partnerDong"), "성내동");
+    assert.equal(parseFillValue("성내", "partnerDong"), null, "동 이름이 아니면 다시 묻는다");
+    const a = applyFillToProperty(partner(), "partnerDong", "성내동") as unknown as { partnerAgency: Record<string, string> };
+    assert.deepEqual(a.partnerAgency, { name: "", dong: "성내동", phone: "01012345678" });
+  });
+  it("임차인·임대인 번호: 공동중개가 아닌 매물만(공동중개는 칸 없음), 번호 형식 검사", () => {
+    assert.equal(fillState(own(), "tenantPhone"), "empty");
+    assert.equal(fillState(own({ landlordPhone: "01011112222" }), "landlordPhone"), "has");
+    assert.equal(fillState(partner(), "tenantPhone"), "noSlot");
+    assert.equal(parseFillValue("010-1234-5678", "tenantPhone"), "01012345678");
+    assert.equal(parseFillValue("123", "landlordPhone"), null);
+    assert.equal(valueOfProperty(partner(), "landlordPhone").text, "공동중개 매물은 임대인 번호 칸이 없어요.");
+    assert.equal((applyFillToProperty(own(), "landlordPhone", "01012345678") as unknown as { landlordPhone: string }).landlordPhone, "01012345678");
+  });
+  it("메모: 비어 있을 때만 적고(덮어쓰지 않음), 비밀번호도 메모로 적으며, 읽을 때 그대로 보여 준다", () => {
+    assert.equal(fillState(own(), "memo"), "empty");
+    assert.equal(fillState(own({ notes: "남향" }), "memo"), "has");
+    assert.equal(parseFillValue("공동현관 비밀번호 1234", "memo"), "공동현관 비밀번호 1234");
+    assert.equal(applyFillToProperty(own({ notes: "남향" }), "memo", "새 메모"), null);
+    assert.equal((applyFillToProperty(own(), "memo", "반려동물 가능") as unknown as { notes: string }).notes, "반려동물 가능");
+    assert.equal(valueOfProperty(own({ notes: "남향, 현관 1234" }), "memo").text, "메모: 남향, 현관 1234");
+    assert.ok(fillConfirmText(offer({ field: "memo" }), "공동현관 1234", "이 일정").includes('메모에 "공동현관 1234"을(를) 이 일정에 저장할까요?'));
+    const sp = sch({ properties: [own()] });
+    const tooLong = planFill({ offer: offer({ field: "memo" }), value: "가".repeat(301), schedules: [sp], listed: [], myId: ME });
+    assert.ok("error" in tooLong && tooLong.retry === true);
+  });
+  it("말에서 칸을 알아본다(공동중개 번호와 상호·동을 헷갈리지 않는다)", () => {
+    const q = (t: string) => { const r = parseValueQuestion(`내일 방문 일정 첫 번째 매물 ${t}`, NOW) as { field?: string } | null; return r?.field; };
+    assert.equal(q("공동중개 전화번호"), "partnerPhone");
+    assert.equal(q("공동중개 상호"), "partnerName");
+    assert.equal(q("부동산 이름"), "partnerName");
+    assert.equal(q("공동중개 동"), "partnerDong");
+    assert.equal(q("임차인 번호"), "tenantPhone");
+    assert.equal(q("집주인 전화번호"), "landlordPhone");
+    assert.equal(q("메모"), "memo");
+    assert.equal(q("공동현관 비밀번호"), "memo");
   });
 });

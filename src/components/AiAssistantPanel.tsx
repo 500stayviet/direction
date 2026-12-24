@@ -6,7 +6,7 @@ import { useAiAssistantVoice } from "@/hooks/useAiAssistantVoice";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useCustomersList, useSchedulesList } from "@/hooks/useEntityList";
 import { AI_CALL_SAY, AI_EXAMPLES, AI_GREETING, AI_GREETING_AGAIN, pickAiExamples, AI_HELP_TEXT, AI_NAV_TARGETS, AI_NAVI_SAY, assistantOptionText, navTarget } from "@/lib/aiAssistantActions";
-import { routeAiText, suggestActions, type SearchAsk } from "@/lib/aiAssistantRouter";
+import { normalizeAiText, routeAiText, suggestActions, type SearchAsk } from "@/lib/aiAssistantRouter";
 import {
   BRIEF_FAILED,
   BRIEF_LOADING,
@@ -85,6 +85,7 @@ import {
   type SearchTarget,
 } from "@/lib/aiAssistantSearch";
 import {
+  answerHowTo,
   answerOutingAddress,
   answerPropertyFind,
   answerScheduleProperty,
@@ -101,6 +102,7 @@ import {
   fillAskText,
   fillConfirmText,
   fillLaterWord,
+  fillOfferAnswer,
   fillMemoLine,
   fillValueText,
   FEE_ASK_ABOVE,
@@ -116,6 +118,7 @@ import {
   planFillMemo,
   type FillOffer,
 } from "@/lib/aiAssistantFill";
+import { fieldDef, fieldOfText, isHowToText } from "@/lib/aiAssistantFields";
 import { loadListedPropertiesListForEntry } from "@/lib/storage";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 import {
@@ -371,6 +374,10 @@ export function AiAssistantPanel({
           fill.current = { ...st, stage: "memo", value, at: Date.now() };
           return void reply(`${fillTag(st)} ${plan.error}`, { actions: [FILL_MEMO, "취소"] });
         }
+        if (plan.retry) {
+          fill.current = { ...st, stage: "value", value: undefined, at: Date.now() };
+          return void reply(`${fillTag(st)} ${plan.error} ${fillAskText(st.offer.field)}`, { actions: [...(fieldDef(st.offer.field).choices ?? []), "취소"] });
+        }
         fill.current = null;
         return void reply(plan.error);
       }
@@ -444,9 +451,16 @@ export function AiAssistantPanel({
       reply("알겠어요. 아무것도 저장하지 않았어요.");
       return true;
     }
+    // 채우는 중에도 입력 방법은 물어볼 수 있다. 답한 뒤 채우기는 그대로 이어진다
+    const spokenKey = normalizeAiText(say);
+    if (isHowToText(spokenKey)) {
+      const asked = fieldOfText(spokenKey) ?? field;
+      reply(`${answerHowTo(asked).text}\n${tag} 이어서 값을 말씀해 주세요. 그만하려면 [취소]를 눌러 주세요.`, { actions: ["취소"] });
+      return true;
+    }
     const ask = () => {
       fill.current = { ...st, stage: "value", at: Date.now() };
-      reply(`${tag} ${fillAskText(field)}`, { actions: field === "maintenance" ? ["없어요", "취소"] : ["취소"] });
+      reply(`${tag} ${fillAskText(field)}`, { actions: [...(fieldDef(field).choices ?? []), "취소"] });
     };
     const take = (value: number | string) => {
       if (field === "maintenance" && Number(value) > FEE_ASK_ABOVE && st.stage !== "big") {
@@ -468,11 +482,19 @@ export function AiAssistantPanel({
       if (say === FILL_YES && st.value !== undefined) return void fillConfirm({ ...st, stage: "value" }, st.value), true;
       if (say === FILL_AGAIN) return ask(), true;
     }
-    if (st.stage === "offer" && say === FILL_START) return ask(), true;
+    if (st.stage === "offer") {
+      const answer = say === FILL_START ? "start" : fillOfferAnswer(say);
+      if (answer === "start") return ask(), true;
+      if (answer === "decline") {
+        fill.current = null;
+        reply("알겠어요. 아무것도 저장하지 않았어요.");
+        return true;
+      }
+    }
     const value = parseFillValue(say, field);
     if (value !== null) return take(value), true;
     if (st.stage === "offer") reply(`${tag} 빈칸을 채우시겠어요? [채우기]를 누르거나 값을 바로 말씀해 주세요. 그만하려면 [나중에]를 눌러 주세요.`, { actions: [FILL_START, FILL_LATER] });
-    else reply(`${tag} 값을 알아듣지 못했어요. ${fillAskText(field)}${field === "maintenance" ? " (너무 큰 값은 읽지 못해요)" : ""}`, { actions: field === "maintenance" ? ["없어요", "취소"] : ["취소"] });
+    else reply(`${tag} 값을 알아듣지 못했어요. ${fillAskText(field)}${field === "maintenance" ? " (너무 큰 값은 읽지 못해요)" : ""}`, { actions: [...(fieldDef(field).choices ?? []), "취소"] });
     return true;
   };
 
@@ -480,6 +502,10 @@ export function AiAssistantPanel({
   const runValue = async (query: ValueQuery) => {
     const now = new Date();
     let out: ValueReply;
+    if (query.type === "howTo") {
+      fill.current = null;
+      return void reply(answerHowTo(query.field).text);
+    }
     if (query.type === "propertyFind") {
       try {
         const loaded = await loadListedPropertiesListForEntry();

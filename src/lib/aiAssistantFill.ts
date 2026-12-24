@@ -8,26 +8,22 @@
 import { visitMemoFields, visitNotes } from "@/lib/visitPlace";
 import { isPrivateOwn } from "@/lib/aiAssistantSchedule";
 import { isPrivateItem } from "@/lib/aiAssistantSearch";
-import { needsMaintenanceFee } from "@/lib/constants";
-import { formatMoney, formatPhone, isTalkPhoneComplete, toKrPhoneDigits } from "@/lib/format";
+import { FEE_ASK_ABOVE, FEE_MAX, FIELD_DEFS, fieldDef, roOf, type FieldId, type FieldState } from "@/lib/aiAssistantFields";
 import type { ListedProperty, Property, Schedule } from "@/lib/types";
 
-export type FillField = "maintenance" | "partnerPhone";
+export { FEE_ASK_ABOVE, FEE_MAX };
 
-/** 한 칸의 상태: has 값 있음, empty 칸은 있고 비어 있음, noSlot 이 매물 종류에는 칸이 없음, notPartner 공동중개가 아님 */
-export type FillState = "has" | "empty" | "noSlot" | "notPartner";
+/** 채울 칸. 실제로 채울 수 있는 칸은 항목 목록에서 fillable 인 것뿐이다 */
+export type FillField = FieldId;
+
+/** 한 칸의 상태: has 값 있음, empty 칸은 있고 값이 없음, noSlot 이 매물 종류에는 칸이 없음, notPartner 공동중개가 아님 */
+export type FillState = FieldState;
 
 export function fillState(p: Property, field: FillField): FillState {
-  if (field === "maintenance") {
-    const fee = p.maintenanceFee;
-    if (fee !== undefined && fee !== null && !Number.isNaN(fee)) return "has";
-    return needsMaintenanceFee(p.dealType, p.roomType) ? "empty" : "noSlot";
-  }
-  if (!p.hasPartnerAgency) return "notPartner";
-  return (p.partnerAgency?.phone ?? "").replace(/\D/g, "").length >= 7 ? "has" : "empty";
+  return fieldDef(field).state?.(p) ?? "has";
 }
 
-export const FILL_FIELD_WORD: Record<FillField, string> = { maintenance: "관리비", partnerPhone: "공동중개 전화번호" };
+export const FILL_FIELD_WORD = Object.fromEntries(FIELD_DEFS.map((d) => [d.id, d.label])) as Record<FillField, string>;
 
 /** 값 묻기가 "비어 있어요"로 답했을 때 함께 내놓는 채우기 제안(대상 매물 하나) */
 export type FillOffer = {
@@ -48,14 +44,16 @@ export const FILL_MEMO = "메모에 남기기";
 export const FILL_YES = "맞아요";
 export const FILL_AGAIN = "다시 말할게요";
 
-/** 관리비가 이 값(만원)을 넘으면 오타일 수 있어 한 번 되묻는다. 이보다 훨씬 큰 값은 읽지 않는다 */
-export const FEE_ASK_ABOVE = 100;
-export const FEE_MAX = 1000;
-
 export function fillAskText(field: FillField): string {
-  return field === "maintenance"
-    ? "관리비를 말씀해 주세요. 예) 6만원, 관리비가 없으면 '없어요'"
-    : "공동중개 전화번호를 말씀해 주세요. 예) 010-1234-5678";
+  return fieldDef(field).ask ?? `${fieldDef(field).label}을(를) 말씀해 주세요. 예) ${fieldDef(field).example}`;
+}
+
+/** "채우시겠어요?"에 대한 짧은 답: 채우겠다(start) / 안 채우겠다(decline) / 그 밖(null). "네"를 값(있어요)으로 읽지 않으려고 값 읽기보다 먼저 본다 */
+export function fillOfferAnswer(raw: string): "start" | "decline" | null {
+  const t = raw.replace(/[\s.!?~,]+/g, "");
+  if (/^(?:네|예|응|그래요?|좋아요?|채울게요?|채워줘|채워주세요|입력할게요?|할게요?|해요|하겠습니다|채우기)$/.test(t)) return "start";
+  if (/^(?:아니요?|아뇨|싫어요?|안할래요?|괜찮아요?)$/.test(t)) return "decline";
+  return null;
 }
 
 export function fillLaterWord(raw: string): boolean {
@@ -63,52 +61,20 @@ export function fillLaterWord(raw: string): boolean {
   return /^(?:나중에|다음에|그만|그만할게요?|됐어요?|괜찮아요?|취소|안할래요?|하지마)$/.test(t);
 }
 
-const KOR_DIGIT: Record<string, number> = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 };
-/** "오백", "삼십오", "육"을 숫자로(만 단위 앞부분) */
-function korNumber(t: string): number | null {
-  const m = t.match(/^(?:(일|이|삼|사|오|육|칠|팔|구)?백)?(?:(일|이|삼|사|오|육|칠|팔|구)?십)?(일|이|삼|사|오|육|칠|팔|구)?$/);
-  if (!m || !m[0]) return null;
-  const hundreds = /백/.test(m[0]) ? (m[1] ? KOR_DIGIT[m[1]]! : 1) : 0;
-  const tens = /십/.test(m[0]) ? (m[2] ? KOR_DIGIT[m[2]]! : 1) : 0;
-  return hundreds * 100 + tens * 10 + (m[3] ? KOR_DIGIT[m[3]]! : 0);
-}
-
-/** 말한 값을 읽는다. 읽지 못하면 null(예시를 주고 다시 묻는다). 관리비는 만원 단위 숫자, 번호는 숫자만.
- *  "한 6만원쯤", "육만 원 정도"처럼 군더더기가 붙어도 읽는다. 너무 큰 값(FEE_MAX 초과)은 읽지 않는다 */
+/** 말한 값을 읽는다. 읽지 못하면 null(예시를 주고 다시 묻는다). 규칙은 항목 목록(aiAssistantFields)에 있다 */
 export function parseFillValue(raw: string, field: FillField): number | string | null {
-  const t = raw.replace(/[\s,]+/g, "").replace(/(?:정도|쯤|가량|대략|약|한|이요|이에요|예요|입니다|요)+/g, "");
-  if (!t) return null;
-  if (field === "partnerPhone") {
-    if (!/\d/.test(t)) return null;
-    const digits = toKrPhoneDigits(t);
-    return isTalkPhoneComplete(digits) ? digits : null;
-  }
-  if (/^(?:관리비)?(?:없어|없음|없는데|없습니다|무료|0원?|영원|0만원?)$/.test(t)) return 0;
-  const cap = (n: number) => (n <= FEE_MAX ? n : null);
-  const manCheon = t.match(/(\d+)만(\d)천/);
-  if (manCheon) return cap(Number(manCheon[1]) + Number(manCheon[2]) / 10);
-  if (/천/.test(t)) return null;
-  const man = t.match(/(\d+(?:\.\d+)?)만원?/);
-  if (man) return cap(Number(man[1]));
-  const won = t.match(/(\d{4,})원/);
-  if (won) return cap(Number(won[1]) / 10000);
-  const kor = t.match(/([일이삼사오육칠팔구십백]+)만원?/);
-  if (kor) {
-    const n = korNumber(kor[1]!);
-    return n === null || n === 0 ? null : cap(n);
-  }
-  return null; // 단위가 없는 숫자("6")는 만원인지 원인지 모르니 다시 묻는다
+  return fieldDef(field).parse?.(raw) ?? null;
 }
 
 export function fillValueText(field: FillField, value: number | string): string {
-  return field === "maintenance" ? (value === 0 ? "0원(관리비 없음)" : `${formatMoney(Number(value))}원`) : formatPhone(String(value));
+  return fieldDef(field).show?.(value) ?? String(value);
 }
 
 /** 그 칸이 비어 있을 때만 값을 채운 사본을 돌려준다. 이미 값이 있거나 칸이 없으면 null */
 export function applyFillToProperty<T extends Property>(p: T, field: FillField, value: number | string): T | null {
-  if (fillState(p, field) !== "empty") return null;
-  if (field === "maintenance") return { ...p, maintenanceFee: Number(value) };
-  return { ...p, partnerAgency: { name: p.partnerAgency?.name ?? "", dong: p.partnerAgency?.dong ?? "", phone: String(value) } };
+  const def = fieldDef(field);
+  if (!def.fillable || !def.apply || fillState(p, field) !== "empty") return null;
+  return def.apply(p, value);
 }
 
 export type FillPlan = {
@@ -124,6 +90,8 @@ export type FillBlocked = {
   error: string;
   /** 원본을 바꿀 수 없어도 내 일정이면 일정 메모에 남기자고 제안할 수 있다 */
   memo?: boolean;
+  /** 값이 이 매물에 맞지 않아 저장만 막았다. 채우기는 끝내지 않고 값을 다시 묻는다 */
+  retry?: boolean;
 };
 
 /** 저장할 곳을 정한다. 확인 전(미리보기)과 저장 직전(최신 데이터)에 같은 함수를 쓴다 */
@@ -137,6 +105,11 @@ export function planFill(o: {
 }): FillPlan | FillBlocked {
   const { offer, value } = o;
   const nowIso = (o.now ?? new Date()).toISOString();
+  const def = fieldDef(offer.field);
+  const refuse = (p: Property): FillBlocked | null => {
+    const why = def.rejects?.(p, value) ?? null;
+    return why ? { error: why, retry: true } : null;
+  };
   const gone: FillBlocked = { error: "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
   if (offer.scheduleId) {
     const sch = o.schedules.find((s) => s.id === offer.scheduleId);
@@ -144,6 +117,8 @@ export function planFill(o: {
     const props = sch.properties ?? [];
     const at = props.findIndex((p) => p.id === offer.propertyId);
     if (at < 0) return gone;
+    const refused = refuse(props[at]!);
+    if (refused) return refused;
     const filled = applyFillToProperty(props[at]!, offer.field, value);
     if (!filled) return gone;
     const scheduleNext: Schedule = { ...sch, properties: props.map((p, i) => (i === at ? filled : p)), updatedAt: nowIso };
@@ -155,12 +130,16 @@ export function planFill(o: {
     if (!isPrivateItem(original, o.myId) || original.contractCompleted) {
       return { error: "이 매물의 원본이 내 매물이 아니거나 공유 중이라 값은 바꿀 수 없어요. 값이 서로 달라지면 안 되기 때문이에요. 일정 메모에 남겨 드릴까요?", memo: true };
     }
+    const origRefused = refuse(original);
+    if (origRefused) return { error: `원본 매물에는 값을 넣을 수 없어서 저장하지 않았어요. ${origRefused.error}` };
     const origNext = applyFillToProperty(original, offer.field, value);
     if (!origNext) return { error: "원본 매물에는 이미 값이 있어서 저장하지 않았어요. 값이 서로 다르지 않게 매물 화면에서 확인해 주세요." };
     return { scheduleNext, scheduleBase: sch, listedNext: { ...origNext, updatedAt: nowIso }, listedBase: original, where: "이 일정과 원본 매물" };
   }
   const original = o.listed.find((l) => l.id === offer.listedId);
   if (!original || !isPrivateItem(original, o.myId) || original.contractCompleted) return { error: "내 매물만 채울 수 있어요. 매물 화면에서 확인해 주세요." };
+  const soloRefused = refuse(original);
+  if (soloRefused) return soloRefused;
   const origNext = applyFillToProperty(original, offer.field, value);
   return origNext ? { listedNext: { ...origNext, updatedAt: nowIso }, listedBase: original, where: "원본 매물" } : gone;
 }
@@ -183,7 +162,9 @@ export function planFillMemo(o: { offer: FillOffer; value: number | string; sche
 
 export function fillConfirmText(offer: FillOffer, value: number | string, where: string): string {
   const both = where.startsWith("이 일정과 원본 매물");
-  return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}을(를) ${fillValueText(offer.field, value)}으로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
+  const shown = fillValueText(offer.field, value);
+  if (offer.field === "memo") return `${offer.label}의 메모에 "${shown}"을(를) ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
+  return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}을(를) ${shown}${roOf(shown)} ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
 }
 
 export type CommitResult =
