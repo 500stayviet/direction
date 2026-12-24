@@ -1,0 +1,378 @@
+/**
+ * AI 비서 신규 고객 등록(10단계).
+ * 말 한 문장을 읽어 칸을 채우고, 빠진 필수 칸을 등록폼 순서대로 한 칸씩 묻는다.
+ * 어떤 칸이 필요한지·값이 맞는지는 앱의 등록 규칙(getMissingCustomerFields, buildCustomerFromDraft)이 정한다.
+ * AI는 값을 읽거나 저장하지 않는다. 저장은 화면과 같은 upsertCustomer 흐름(중복 번호 확인 포함)만 쓴다.
+ */
+import { custFieldDef, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
+import { parseBuildingKind, parseMoneyInput, parsePhoneInput } from "@/lib/aiAssistantFields";
+import { ROOM_TYPES, needsRoomBathCounts } from "@/lib/constants";
+import { buildCustomerFromDraft, customerValidationInputFromDraft, effectiveCustomerDealType } from "@/lib/customerFromDraft";
+import {
+  applyCustomerDealType,
+  applyCustomerDepositInput,
+  applyCustomerRoomType,
+  createCustomerFormDraft,
+  type CustomerFormDraft,
+} from "@/lib/customerFormDraft";
+import { getMissingCustomerFields, type CustomerFieldKey } from "@/lib/customerValidation";
+import { formatDepositRent, formatPhoneInput } from "@/lib/format";
+import { formatDisplayDate } from "@/lib/date";
+import { groupDongsByGu } from "@/lib/preferredLocation";
+import type { BuildingKind, Customer, DealType, RoomType } from "@/lib/types";
+
+export type CustRegState = {
+  draft: CustomerFormDraft;
+  /** 지금 묻고 있는 칸(없으면 처음 말·확인 단계) */
+  asking: CustomerFieldKey | "name" | null;
+  /** 이름을 한 번 물었는지 */
+  nameAsked: boolean;
+  /** 확인 단계(요약을 보여 주고 [저장하기]를 기다림) */
+  stage: "ask" | "confirm";
+  startedAt: number;
+};
+
+export const CUST_REG_TTL_MS = 10 * 60 * 1000;
+export const CUST_REG_SAVE = "저장하기";
+export const CUST_REG_CANCEL = "등록 취소";
+
+export const newCustReg = (now = Date.now()): CustRegState => ({
+  draft: createCustomerFormDraft(),
+  asking: null,
+  nameAsked: false,
+  stage: "ask",
+  startedAt: now,
+});
+
+const ROOM_ALIAS: [RegExp, RoomType][] = [
+  [/아파트/, "아파트"],
+  [/원룸/, "원룸"],
+  [/투룸/, "투룸"],
+  [/쓰리룸|3룸/, "3룸+"],
+  [/오피스텔/, "오피스텔"],
+  [/상가/, "상가"],
+  [/사무실|오피스/, "사무실"],
+  [/토지|땅/, "토지"],
+  [/건물|빌딩/, "건물"],
+];
+
+export function parseRoomTypeInput(raw: string): RoomType | null {
+  const t = raw.replace(/\s+/g, "");
+  for (const [re, type] of ROOM_ALIAS) if (re.test(t)) return type;
+  return ROOM_TYPES.find((r) => t.includes(r)) ?? null;
+}
+
+export function parseDealTypeInput(raw: string): DealType | null {
+  const t = raw.replace(/\s+/g, "");
+  if (/월세|반전세/.test(t)) return "월세";
+  if (/전세/.test(t)) return "전세";
+  if (/매매|매수|사려|살려|구매/.test(t)) return "매매";
+  return null;
+}
+
+/** "2억", "1억5천~2억", "2억에서 3억" 한 칸의 금액(들). 단일이면 to가 없다 */
+export function parseMoneyRange(raw: string): { from: number; to?: number } | null {
+  const parts = raw.split(/\s*(?:~|-|에서|부터|까지)\s*/).filter((p) => p.trim());
+  const one = (s: string): number | null => {
+    let t = s.trim();
+    while (t) {
+      // 단위 없는 숫자는 만원으로 본다("월세 50", "보증금 1000"). 너무 작은 숫자는 읽지 않는다
+      if (/^\d{2,}$/.test(t)) return Number(t);
+      const v = parseMoneyInput(t);
+      if (v !== null) return v;
+      t = t.slice(0, -1);
+    }
+    return null;
+  };
+  const a = parts[0] ? one(parts[0]) : null;
+  if (a === null) return null;
+  const b = parts[1] ? one(parts[1]) : null;
+  return b !== null && b >= a ? { from: a, to: b } : { from: a };
+}
+
+const NEED_KEYS: { re: RegExp; id: CustFieldId }[] = [
+  { re: /대출/, id: "custLoan" },
+  { re: /보증보험/, id: "custInsurance" },
+  { re: /엘리베이터|엘베/, id: "custElevator" },
+  { re: /주차/, id: "custParking" },
+];
+
+/** 등록 칸 키 → 앱 규칙에 쓰는 고객 칸 */
+const KEY_TO_CUST: Partial<Record<CustomerFieldKey, CustFieldId>> = {
+  roomCount: "custRoomCount",
+  bathroomCount: "custBathCount",
+  usableArea: "custArea",
+  preferredLocation: "custLocation",
+  moveIn: "custMoveIn",
+  loan: "custLoan",
+  insurance: "custInsurance",
+  parking: "custParking",
+  elevator: "custElevator",
+};
+
+/** 칸 정의(parse·apply·rejects)로 한 칸을 넣는다. 못 읽으면 null, 안 되는 값이면 { error } */
+function applyDef(d: CustomerFormDraft, id: CustFieldId, raw: string): CustomerFormDraft | { error: string } | null {
+  const def = custFieldDef(id);
+  if (!def.parse || !def.apply) return null;
+  const v = def.parse(raw);
+  if (v === null) return null;
+  const why = def.rejects?.(d as unknown as Customer, v);
+  if (why) return { error: why };
+  const out = def.apply(d as unknown as Customer, v) as unknown as Record<string, unknown>;
+  const next = { ...d } as Record<string, unknown>;
+  for (const k of Object.keys(d)) if (k in out && out[k] !== undefined) next[k] = out[k];
+  return next as unknown as CustomerFormDraft;
+}
+
+const isErr = (x: unknown): x is { error: string } => !!x && typeof x === "object" && "error" in (x as object);
+
+function setMoney(d: CustomerFormDraft, key: "deposit" | "monthlyRent", m: { from: number; to?: number }): CustomerFormDraft {
+  if (key === "deposit") {
+    const base = applyCustomerDepositInput({ ...d, depositSingle: m.to === undefined }, "from", m.from, false);
+    return m.to !== undefined ? applyCustomerDepositInput(base, "to", m.to, false) : base;
+  }
+  return m.to !== undefined
+    ? { ...d, monthlyRent: m.from, monthlyRentTo: m.to, monthlyRentSingle: false }
+    : { ...d, monthlyRent: m.from, monthlyRentTo: m.from, monthlyRentSingle: true };
+}
+
+/** 한 칸에 맞는 대답을 읽는다. null이면 못 읽음, { error }면 안 되는 값 */
+export function answerCustField(s: CustRegState, key: CustomerFieldKey | "name", raw: string): CustomerFormDraft | { error: string } | null {
+  const d = s.draft;
+  const text = raw.trim();
+  if (!text) return null;
+  switch (key) {
+    case "name": {
+      const name = text.replace(/\s*(?:고객|손님|님)?\s*(?:이에요|예요|입니다|이요|요)?[.!]*$/g, "").trim();
+      return name && name.length <= 20 && !/\d{3,}/.test(name) ? { ...d, name } : null;
+    }
+    case "phone": {
+      const p = parsePhoneInput(text);
+      return p ? { ...d, phone: formatPhoneInput(p) } : null;
+    }
+    case "roomType": {
+      const t = parseRoomTypeInput(text);
+      return t ? applyCustomerRoomType(d, t, { clearRentOnLandOrBuilding: true }) : null;
+    }
+    case "buildingKind": {
+      const k = parseBuildingKind(text);
+      return k ? { ...d, buildingKind: k as BuildingKind } : null;
+    }
+    case "dealType": {
+      const t = parseDealTypeInput(text);
+      return t ? applyCustomerDealType(d, t) : null;
+    }
+    case "deposit": {
+      if (d.dealType === "월세" && /보증금?\s*(?:은|이)?\s*없|무보증/.test(text)) {
+        return { ...d, deposit: 0, depositTo: 0, depositSingle: true, depositNone: true, depositToNone: true, insuranceNeeded: "" };
+      }
+      const m = parseMoneyRange(text);
+      return m ? setMoney(d, "deposit", m) : null;
+    }
+    case "depositTo": {
+      const m = parseMoneyRange(text);
+      return m ? applyCustomerDepositInput({ ...d, depositSingle: false }, "to", m.from, false) : null;
+    }
+    case "monthlyRent": {
+      const m = parseMoneyRange(text);
+      return m ? setMoney(d, "monthlyRent", m) : null;
+    }
+    case "monthlyRentTo": {
+      const m = parseMoneyRange(text);
+      return m ? { ...d, monthlyRentTo: m.from, monthlyRentSingle: false } : null;
+    }
+    default: {
+      const id = KEY_TO_CUST[key];
+      return id ? applyDef(d, id, text) : null;
+    }
+  }
+}
+
+/** 한 문장에서 읽을 수 있는 칸을 모두 채운다(이미 채운 칸은 덮어쓰지 않는다). 읽은 칸 수를 함께 준다 */
+export function readCustSentence(s: CustRegState, raw: string): { state: CustRegState; filled: string[]; error?: string } {
+  let d = s.draft;
+  const filled: string[] = [];
+  let error: string | undefined;
+  const put = (label: string, next: CustomerFormDraft | { error: string } | null) => {
+    if (isErr(next)) {
+      error ??= next.error;
+      return;
+    }
+    if (next) {
+      d = next;
+      filled.push(label);
+    }
+  };
+
+  const phone = raw.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/);
+  if (phone && !d.phone) put("전화번호", answerCustField({ ...s, draft: d }, "phone", phone[0]));
+  if (!d.name) {
+    const nm = raw.match(/([가-힣]{2,4})\s*(?:고객|손님)/);
+    const nm2 = nm ?? raw.match(/(?:고객|손님)\s*([가-힣]{2,4})(?![가-힣])/);
+    if (nm2 && !parseRoomTypeInput(nm2[1]!) && !parseDealTypeInput(nm2[1]!) && !/^(?:새|신규|새로운|내|우리|이번|다음|등록|추가|이름|전화|번호|만들|새로|등록해|추가해|입니다)/.test(nm2[1]!)) put("이름", { ...d, name: nm2[1]! });
+  }
+  if (!d.roomType) {
+    const t = parseRoomTypeInput(raw);
+    if (t) put("매물 유형", applyCustomerRoomType(d, t, { clearRentOnLandOrBuilding: true }));
+  }
+  if (d.roomType && d.roomType === "건물" && !d.buildingKind) {
+    const k = parseBuildingKind(raw);
+    if (k) put("건물 종류", { ...d, buildingKind: k as BuildingKind });
+  }
+  if (!d.dealType && d.roomType !== "토지" && d.roomType !== "건물") {
+    const t = parseDealTypeInput(raw);
+    if (t) put("거래종류", applyCustomerDealType(d, t));
+  }
+  const deal = effectiveCustomerDealType(d);
+  const amount = (re: RegExp) => raw.match(re)?.[1];
+  if (deal === "월세") {
+    const dep = amount(/보증금\s*(\d\S*)/);
+    const rent = amount(/월세\s*(\d\S*)/);
+    const slash = raw.match(/(\d[\d,.]*\s*(?:억|천|만)?\d*)\s*\/\s*(\d[\d,.]*\s*(?:만)?)/);
+    if (!d.deposit && /보증금?\s*(?:은|이)?\s*없|무보증/.test(raw)) put("보증금", answerCustField({ ...s, draft: d }, "deposit", "보증금 없음"));
+    else if (!d.deposit) {
+      const m = (dep ? parseMoneyRange(dep) : null) ?? (slash ? parseMoneyRange(slash[1]!) : null);
+      if (m) put("보증금", setMoney(d, "deposit", m));
+    }
+    if (!d.monthlyRent) {
+      const m = (rent ? parseMoneyRange(rent) : null) ?? (slash ? parseMoneyRange(slash[2]!) : null);
+      if (m) put("월세", setMoney(d, "monthlyRent", m));
+    }
+  } else if (deal === "전세" || deal === "매매") {
+    const price = amount(new RegExp(`(?:${deal}(?:가)?|예산|보증금)\\s*(\\S+(?:\\s*(?:~|-|에서|부터)\\s*\\S+)?)`));
+    const m = price ? parseMoneyRange(price) : null;
+    if (m && !d.deposit) put(deal === "매매" ? "매매가" : "보증금", setMoney(d, "deposit", m));
+  }
+  // 대출·보증보험·엘리베이터·주차: 키워드 뒤 ~ 다음 키워드 앞까지를 그 칸의 대답으로 읽는다
+  const hits = NEED_KEYS.map((k) => ({ ...k, at: raw.search(k.re) })).filter((k) => k.at >= 0).sort((a, b) => a.at - b.at);
+  hits.forEach((h, i) => {
+    const seg = raw.slice(h.at, hits[i + 1]?.at ?? raw.length);
+    const key = h.id === "custLoan" ? "loan" : h.id === "custInsurance" ? "insurance" : h.id === "custElevator" ? "elevator" : "parking";
+    const def = custFieldDef(h.id);
+    // 이미 채운 칸·이 고객에게 없는 칸은 읽지 않는다
+    const has = (d as unknown as Record<string, unknown>)[{ loan: "loanNeeded", insurance: "insuranceNeeded", elevator: "elevatorNeeded", parking: "parkingType" }[key]];
+    if ((has === "유" || has === "무") || def.state(d as unknown as Customer) === "noSlot") return;
+    put(def.label, applyDef(d, h.id, seg));
+  });
+  if (!d.preferredDongs.length) put("희망 지역", applyDef(d, "custLocation", raw));
+  if (d.roomType !== "토지") {
+    const mv = raw.search(/입주/);
+    if (mv >= 0 && !d.moveInFrom && !d.nonOccupancy) put("입주일", applyDef(d, "custMoveIn", raw.slice(mv)));
+  }
+  const py = raw.match(/\d+(?:\.\d+)?\s*(?:평|㎡)/);
+  if (py && !d.usableArea && custFieldDef("custArea").state(d as unknown as Customer) === "empty") put("평형", applyDef(d, "custArea", py[0]));
+  if (d.roomType === "토지" && !d.landCategory) put("지목", applyDef(d, "custLand", raw));
+  if (needsRoomBathCounts(d.roomType)) {
+    const rc = raw.match(/방\s*(\d)\s*개?/);
+    if (rc) put("방 수", applyDef(d, "custRoomCount", rc[1]!));
+    const bc = raw.match(/화장실\s*(\d)\s*개?/);
+    if (bc) put("화장실 수", applyDef(d, "custBathCount", bc[1]!));
+  }
+  return { state: { ...s, draft: d }, filled, error };
+}
+
+/** 등록폼에서 비어 있는 필수 칸(화면 순서). 이름은 한 번 물어본다 */
+export function custRegMissing(s: CustRegState): CustomerFieldKey[] {
+  return getMissingCustomerFields(customerValidationInputFromDraft(s.draft, { requireArea: true }));
+}
+
+export function custRegNextKey(s: CustRegState): CustomerFieldKey | "name" | null {
+  if (!s.draft.name.trim() && !s.nameAsked) return "name";
+  return custRegMissing(s)[0] ?? null;
+}
+
+export function custRegAskText(s: CustRegState, key: CustomerFieldKey | "name"): string {
+  const d = s.draft;
+  const deal = effectiveCustomerDealType(d);
+  switch (key) {
+    case "name":
+      return "고객 이름을 말씀해 주세요. 예) 김철수 (이름 없이 하려면 '없음')";
+    case "phone":
+      return "고객 전화번호를 말씀해 주세요. 예) 010-1234-5678";
+    case "roomType":
+      return "어떤 유형을 찾나요? 아파트·원룸·투룸·3룸+·오피스텔·상가·사무실·토지·건물 중에서 말씀해 주세요.";
+    case "buildingKind":
+      return "건물 종류를 말씀해 주세요. 예) 다세대주택, 상가주택(다가구), 단독주택(다중주택), 근생건물";
+    case "roomCount":
+      return custFieldDef("custRoomCount").ask ?? "방은 몇 개인가요?";
+    case "bathroomCount":
+      return custFieldDef("custBathCount").ask ?? "화장실은 몇 개인가요?";
+    case "usableArea":
+      return custFieldDef("custArea").ask ?? "원하는 평형을 말씀해 주세요. 예) 12평";
+    case "dealType":
+      return "거래종류를 말씀해 주세요. 예) 월세 / 전세 / 매매";
+    case "deposit":
+      return d.dealType === "월세" ? "보증금은 얼마인가요? 예) 1000만원 (보증금이 없으면 '없음', 범위는 '500~1000만원')" : `${deal === "매매" ? "매매가" : "보증금"}는 얼마인가요? 예) 2억 (범위는 '2억~3억')`;
+    case "depositTo":
+      return `${deal === "매매" ? "매매가" : "보증금"}의 높은 쪽(까지) 금액을 말씀해 주세요.`;
+    case "monthlyRent":
+      return "월세는 얼마인가요? 예) 50만원 (범위는 '50~70만원')";
+    case "monthlyRentTo":
+      return "월세의 높은 쪽(까지) 금액을 말씀해 주세요.";
+    case "preferredLocation":
+      return custFieldDef("custLocation").ask ?? "희망 지역(동)을 말씀해 주세요. 예) 성내동";
+    case "moveIn":
+      return custFieldDef("custMoveIn").ask ?? "희망 입주일을 말씀해 주세요.";
+    case "loan":
+      return custFieldDef("custLoan").ask ?? "대출이 필요한가요?";
+    case "insurance":
+      return custFieldDef("custInsurance").ask ?? "전세보증보험이 필요한가요?";
+    case "parking":
+      return custFieldDef("custParking").ask ?? "주차가 필요한가요?";
+    case "elevator":
+      return custFieldDef("custElevator").ask ?? "엘리베이터가 필요한가요?";
+    default:
+      return "이 칸을 말씀해 주세요.";
+  }
+}
+
+export const custRegChoices = (key: CustomerFieldKey | "name"): string[] | undefined => {
+  if (key === "roomType") return [...ROOM_TYPES];
+  if (key === "dealType") return ["월세", "전세", "매매"];
+  if (key === "loan" || key === "insurance" || key === "parking" || key === "elevator") return ["필요해요", "무관해요"];
+  if (key === "name") return ["없음"];
+  return undefined;
+};
+
+/** 저장할 고객(등록 화면과 같은 변환). 필수 칸이 빠졌으면 null */
+export function custRegBuild(s: CustRegState, now?: string): Customer | null {
+  if (custRegMissing(s).length) return null;
+  const d = { ...s.draft, name: s.draft.name.trim() || s.draft.phone };
+  return buildCustomerFromDraft(d, { now });
+}
+
+const need = (v: unknown) => (v === "유" ? "필요" : v === "무" ? "무관" : null);
+
+/** 확인 단계에 보여 줄 요약 */
+export function custRegSummary(s: CustRegState): string {
+  const c = custRegBuild(s);
+  if (!c) return "";
+  const rows: string[] = [`이름: ${c.name}`, `전화번호: ${c.phone}`, `유형: ${c.roomType}${c.buildingKind ? `(${c.buildingKind})` : ""}`, `거래: ${c.dealType} ${c.budget || formatDepositRent(c.dealType, c.deposit, c.monthlyRent)}`];
+  if (c.roomCount) rows.push(`방 ${c.roomCount}개 · 화장실 ${c.bathroomCount ?? "-"}개`);
+  if (c.usableArea) rows.push(`평형: ${c.usableArea}평`);
+  if (c.landCategory) rows.push(`지목: ${c.landCategory}`);
+  const g = groupDongsByGu(c.preferredDongs ?? []);
+  const loc = Object.entries(g).map(([gu, dongs]) => `${gu} ${dongs.join("·")}`).join(", ");
+  if (loc) rows.push(`희망 지역: ${loc}`);
+  if (c.nonOccupancy) rows.push("입주: 비입주");
+  else if (c.moveInFrom) rows.push(`입주: ${c.moveInSingle ? formatDisplayDate(c.moveInFrom) : `${formatDisplayDate(c.moveInFrom)} ~ ${formatDisplayDate(c.moveInTo ?? c.moveInFrom)}`}`);
+  for (const [label, v] of [["대출", c.loanNeeded], ["보증보험", c.insuranceNeeded], ["주차", c.parkingType], ["엘리베이터", c.elevatorNeeded]] as const) {
+    const t = need(v);
+    if (t && custAsked(s, label)) rows.push(`${label}: ${t}`);
+  }
+  return rows.join("\n");
+}
+
+/** 등록 화면이 실제로 묻는 칸만 요약에 넣는다(내부 기본값은 보여 주지 않는다) */
+function custAsked(s: CustRegState, label: string): boolean {
+  const id = ({ 대출: "custLoan", 보증보험: "custInsurance", 주차: "custParking", 엘리베이터: "custElevator" } as Record<string, CustFieldId>)[label];
+  return !!id && custFieldDef(id).state(s.draft as unknown as Customer) !== "noSlot";
+}
+
+/** "고객 등록"에 값이 함께 실려 있어 말로 등록을 시작할지 본다(이름·번호·유형·거래·금액·지역 등) */
+export function wantsCustomerRegister(raw: string): boolean {
+  const t = raw.replace(/\s+/g, "");
+  if (!/(?:고객|손님)/.test(t) || !/(?:등록|추가|만들|새로)/.test(t)) return false;
+  if (/(?:화면|페이지|이동|열어|가줘|가자|보여)/.test(t)) return false;
+  return /0\d{1,2}[-]?\d{3,4}[-]?\d{4}/.test(t) || !!parseRoomTypeInput(t) || !!parseDealTypeInput(t) || /[가-힣]{2,4}(?:고객|손님)/.test(raw.replace(/(?:새|신규|새로운)\s*(?:고객|손님)/g, ""));
+}

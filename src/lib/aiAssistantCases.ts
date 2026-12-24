@@ -331,6 +331,8 @@ export function intentOf(r: AiRouteResult): Intent {
       return "search";
     case "valueAsk":
       return "value";
+    case "registerCustomer":
+      return "nav:customers-new";
     case "help":
       return "help";
     case "refuse":

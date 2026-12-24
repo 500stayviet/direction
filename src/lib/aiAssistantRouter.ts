@@ -2,6 +2,7 @@
  * 비서 문장을 규칙으로 해석하는 라우터(0단계). AI를 부르지 않는다.
  * 결과는 이동·사용법·되묻기·거절 중 하나이고, 업무 데이터는 읽거나 쓰지 않는다.
  */
+import { wantsCustomerRegister } from "@/lib/aiAssistantRegister";
 import { parseValueQuestion, type ValueQuery } from "@/lib/aiAssistantValues";
 import {
   AI_ASK_WHICH_PLACE,
@@ -50,6 +51,8 @@ export type AiRouteResult =
   | { kind: "aiTask" }
   /** 저장된 값 묻기(읽기만): 일정의 N번째 매물 값·임장 주소·값 조건으로 매물 찾기. 값은 앱이 저장된 데이터에서 읽는다 */
   | { kind: "valueAsk"; query: ValueQuery }
+  /** 새 고객 등록(말에 이름·번호·조건이 실려 있을 때): 말로 칸을 채우고 저장 전에 확인을 받는다 */
+  | { kind: "registerCustomer" }
   /** 되묻기·안내. actions 가 있으면 눌러 볼 수 있는 예시 문장 버튼으로 함께 보여 준다 */
   | { kind: "ask"; say: string; actions?: string[] }
   | { kind: "choose"; say: string; choices: { targetId: string; label: string; href: string }[] }
@@ -672,6 +675,7 @@ export function ruleScore(raw: string, kind?: AiRouteResult["kind"]): RuleScore 
 
 /** 말을 알아듣는 입구. 규칙이 처리한 결과도 점수가 낮으면 AI에게 넘긴다 */
 export function routeAiText(raw: string, pending: readonly string[] = [], now: Date = new Date()): AiRouteResult {
+  if (pending.length === 0 && !NEGATION.test(normalizeAiText(raw)) && wantsCustomerRegister(raw)) return { kind: "registerCustomer" };
   // 저장된 값을 묻는 말은 규칙이 읽는다(부정·되묻는 중이 아닐 때)
   if (pending.length === 0 && !NEGATION.test(normalizeAiText(raw))) {
     const query = parseValueQuestion(raw, now);

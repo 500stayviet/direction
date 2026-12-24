@@ -230,7 +230,7 @@ const isLand = (p: Property) => isLandType(p.roomType);
 const isBuilding = (p: Property) => isBuildingType(p.roomType);
 
 /** 건물 종류 말: "다세대", "상가주택", "다중주택", "근생". 못 읽으면 null */
-function parseBuildingKind(raw: string): string | null {
+export function parseBuildingKind(raw: string): string | null {
   const t = raw.replace(/[\s.!?~,]+/g, "");
   if (/상가주택|다가구/.test(t)) return "상가주택(다가구)";
   if (/다세대/.test(t)) return "다세대주택";

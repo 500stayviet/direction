@@ -44,6 +44,8 @@ import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
+import { CUST_REG_CANCEL, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custRegBuild, custRegChoices, custRegNextKey, custRegSummary, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
+import { findCustomerBySamePhone } from "@/lib/duplicateEntity";
 import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadCustomersList, loadPropertyDetail, loadSchedulesList, upsertCustomer, upsertListedProperty, upsertSchedule } from "@/lib/storage";
 import { completeShareWarning } from "@/lib/networkShare";
 import { listThreads, loadUnread, newRequestId, sendInquiryMessage, type InquiryThread } from "@/lib/inquiryClient";
@@ -363,6 +365,83 @@ export function AiAssistantPanel({
   /** 비어 있는 값 채우기: offer 제안 → value 값 받기 → (big 큰 값 확인) → confirm [저장하기] / memo 원본을 못 바꿀 때 일정 메모 제안 */
   type FillSt = { stage: "offer" | "value" | "big" | "confirm" | "memo"; offer: FillOffer; value?: number | string; at: number };
   const fill = useRef<FillSt | null>(null);
+  /** 새 고객 등록 중인 대화(말로 칸을 채우고, 저장 전에 요약을 보여 준다) */
+  const custReg = useRef<CustRegState | null>(null);
+  const custRegBusy = useRef(false);
+  const custRegAsk = (s: CustRegState, lead = "") => {
+    const key = custRegNextKey(s);
+    if (!key) {
+      custReg.current = { ...s, asking: null, stage: "confirm", startedAt: Date.now() };
+      return void reply(`${lead}[고객 등록 중] 이대로 등록할까요?\n${custRegSummary(s)}\n공유는 하지 않고 나만 보는 고객으로 저장해요. 공유는 고객 화면에서 바꿀 수 있어요.`, { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
+    }
+    custReg.current = { ...s, asking: key, stage: "ask", nameAsked: s.nameAsked || key === "name", startedAt: Date.now() };
+    const choices = custRegChoices(key);
+    reply(`${lead}[고객 등록 중] ${custRegAskText(s, key)}`, { actions: [...(choices ?? []), CUST_REG_CANCEL] });
+  };
+  const startCustReg = (spoken: string) => {
+    const read = readCustSentence(newCustReg(), spoken);
+    const lead = read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : "";
+    custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${lead}`);
+  };
+  const custRegSave = async (s: CustRegState) => {
+    if (custRegBusy.current) return;
+    custRegBusy.current = true;
+    try {
+      const built = custRegBuild(s);
+      if (!built) return void custRegAsk(s);
+      const list = await loadCustomersList();
+      if (!list.ok) return void reply("고객 목록을 확인하지 못해 저장하지 않았어요. 잠시 뒤에 다시 시도해 주세요.");
+      if (findCustomerBySamePhone(built.phone, list.items)) {
+        custReg.current = null;
+        return void reply("같은 전화번호로 이미 등록된 고객이 있어서 등록하지 않았어요. 고객 목록에서 확인해 주세요.");
+      }
+      try {
+        await upsertCustomer({ ...built, workspaceShared: false, networkShared: false });
+      } catch (e) {
+        return void reply(`저장하지 못했어요.${e instanceof Error && e.message ? ` ${e.message}` : ""} 입력은 그대로 두었어요. 다시 [${CUST_REG_SAVE}]를 눌러 주세요.`, { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
+      }
+      custReg.current = null;
+      reply(`${built.name || "고객"} 고객을 등록했어요. 나만 보는 고객으로 저장했어요.`, { choices: [{ targetId: "customers", label: "고객 보기", href: "/customers", say: "고객 화면으로 이동했어요." }] });
+    } finally {
+      custRegBusy.current = false;
+    }
+  };
+  const handleCustReg = (spoken: string) => {
+    const s = custReg.current!;
+    const t = spoken.trim();
+    if (Date.now() - s.startedAt > CUST_REG_TTL_MS) {
+      custReg.current = null;
+      return false;
+    }
+    if (/^(?:등록\s*)?(?:취소|그만|그만할게요?|안\s*할래요?|됐어요?)$/.test(t)) {
+      custReg.current = null;
+      reply("고객 등록을 취소했어요. 저장된 것은 없어요.");
+      return true;
+    }
+    if (s.stage === "confirm") {
+      if (/^(?:저장하기|저장|네|예|응|좋아요?|등록|등록하기|이대로)$/.test(t)) {
+        void custRegSave(s);
+        return true;
+      }
+      // 확인 단계에서 새 내용을 말하면 고쳐 읽고 다시 확인한다
+      const fix = readCustSentence({ ...s, stage: "ask" }, t);
+      if (fix.filled.length) return void custRegAsk(fix.state, `${fix.filled.join("·")}을(를) 읽었어요. `), true;
+      reply("[고객 등록 중] 저장하려면 [저장하기], 그만두려면 [등록 취소]를 눌러 주세요.", { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
+      return true;
+    }
+    const key = s.asking;
+    if (key) {
+      if (key === "name" && /^(?:없음|없어요|몰라요?|모름|건너뛰기|패스)$/.test(t)) return void custRegAsk({ ...s, nameAsked: true }), true;
+      const ans = answerCustField(s, key, t);
+      if (ans && "error" in ans) return void reply(`[고객 등록 중] ${ans.error} ${custRegAskText(s, key)}`), true;
+      if (ans) return void custRegAsk({ ...s, draft: ans, nameAsked: true }), true;
+    }
+    // 묻는 칸의 대답이 아니면 한 문장에서 다른 칸이라도 읽는다
+    const read = readCustSentence(s, t);
+    if (read.filled.length || read.error) return void custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`), true;
+    reply(`[고객 등록 중] 못 알아들었어요. ${key ? custRegAskText(s, key) : ""}`, { actions: [...(key ? custRegChoices(key) ?? [] : []), CUST_REG_CANCEL] });
+    return true;
+  };
   const fillBusy = useRef(false);
   const fillTag = (st: FillSt) => `[${FILL_FIELD_WORD[st.offer.field]} ${st.offer.change ? "바꾸는" : "채우는"} 중]`;
   const fillData = async () => {
@@ -1490,6 +1569,7 @@ export function AiAssistantPanel({
       handleAgenda(spoken);
       return;
     }
+    if (custReg.current && handleCustReg(spoken)) return;
     if (fill.current && fillStep(spoken)) return;
     // 방금 값을 알려 준 뒤의 정정 말("그거 아냐")은 앞뒤 매물을 제안한다
     if (lastValue.current && isValueFix(spoken)) {
@@ -1522,6 +1602,10 @@ export function AiAssistantPanel({
       return;
     }
     pending.current = [];
+    if (result.kind === "registerCustomer") {
+      startCustReg(spoken);
+      return;
+    }
     if (result.kind === "agenda") {
       void startAgenda(result.agendaKind, spoken);
       return;
