@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { routeAiText } from "./aiAssistantRouter";
+import {
+  answerPropField,
+  newPropReg,
+  parseAddressInput,
+  parseUnitInput,
+  propRegBuild,
+  propRegMissing,
+  propRegNextKey,
+  propRegSummary,
+  readPropSentence,
+  wantsPropertyRegister,
+  type PropRegState,
+} from "./aiAssistantPropRegister";
+
+const read = (t: string) => readPropSentence(newPropReg(), t);
+
+function drive(start: PropRegState, answers: Record<string, string>): PropRegState {
+  let s = start;
+  for (let i = 0; i < 30; i++) {
+    const key = propRegNextKey(s);
+    if (!key) return s;
+    const a = answers[key];
+    assert.ok(a, `답이 없는 칸: ${key}`);
+    const r = answerPropField(s, key, a);
+    assert.ok(r && !("error" in r), `못 읽음: ${key} ← ${a}`);
+    s = r as PropRegState;
+  }
+  throw new Error("끝나지 않음");
+}
+
+describe("10단계 신규 매물 등록: 읽기", () => {
+  it("주소를 앱 모양으로 읽고 번지가 없으면 되묻는다", () => {
+    assert.equal(parseAddressInput("강동구 성내동 123-4"), "서울 강동구 성내동 123-4");
+    assert.equal(parseAddressInput("성내동 100번지"), "서울 강동구 성내동 100");
+    const e = parseAddressInput("성내동 월세");
+    assert.ok(e && typeof e === "object" && "error" in e);
+  });
+  it("호실·건물명을 읽는다", () => {
+    assert.deepEqual(parseUnitInput("행복빌라 502호"), { buildingName: "행복빌라", room: "502호" });
+    assert.deepEqual(parseUnitInput("101동 502호"), { buildingName: "", room: "101동 502호" });
+  });
+  it("한 문장에서 여러 칸을 읽는다", () => {
+    const r = read("강동구 성내동 123-4 행복빌라 502호 원룸 월세 보증금 1000에 월세 50 대출 가능 엘리베이터 없어요 임대인 010-1234-5678");
+    const p = r.state.p;
+    assert.equal(p.address, "서울 강동구 성내동 123-4");
+    assert.equal(p.buildingName, "행복빌라");
+    assert.equal(p.roomNo, "502호");
+    assert.equal(p.roomType, "원룸");
+    assert.equal(p.deposit, 1000);
+    assert.equal(p.monthlyRent, 50);
+    assert.equal(p.loanAvailable, "유");
+    assert.equal(p.elevator, false);
+    assert.match(p.landlordPhone ?? "", /010/);
+  });
+  it("빠진 필수 칸을 순서대로 묻는다(면적부터)", () => {
+    const s = read("강동구 성내동 123-4 502호 원룸 월세 보증금 1000에 월세 50 대출 가능 엘리베이터 없어요 임대인 010-1234-5678").state;
+    assert.equal(propRegNextKey(s), "usableArea");
+  });
+  it("토지는 호실·엘리베이터·입주일을 묻지 않는다", () => {
+    const s = read("성내동 100 토지 매매 5억 임대인 010-1111-2222").state;
+    assert.deepEqual(propRegMissing(s), []);
+  });
+});
+
+describe("10단계 신규 매물 등록: 끝까지 가서 만들기", () => {
+  it("원룸 월세 매물", () => {
+    let s = read("강동구 성내동 123-4 행복빌라 502호 원룸 월세 보증금 1000에 월세 50 대출 가능 엘리베이터 없어요 임대인 010-1234-5678").state;
+    s = drive(s, { usableArea: "8평", options: "없음", insurance: "불가", parking: "가능", moveIn: "협의가능" });
+    const b = propRegBuild(s);
+    assert.ok(b);
+    assert.equal(b.address, "서울 강동구 성내동 123-4");
+    assert.equal(b.roomType, "원룸");
+    assert.equal(b.usableArea, 8);
+    assert.equal(b.workspaceShared, false);
+    assert.equal(b.networkShared, false);
+    assert.equal(b.unitAddress?.ho, "502");
+    assert.match(propRegSummary(s), /502호/);
+  });
+  it("건물 매매는 호실 없이 만들어진다", () => {
+    const s = read("서울 강남구 역삼동 55-1 건물 매매 20억 다세대주택 대출 가능 엘리베이터 있어요 매도인 010-2222-3333").state;
+    const b = propRegBuild(s);
+    assert.ok(b);
+    assert.equal(b.roomType, "건물");
+    assert.equal(b.unitAddress, undefined);
+  });
+  it("호실이 없으면 '없음'으로 넘어간다", () => {
+    let s = read("성내동 123-4 원룸").state;
+    assert.equal(propRegNextKey(s), "unit");
+    const r = answerPropField(s, "unit", "없음");
+    assert.ok(r && !("error" in r));
+    s = r as PropRegState;
+    assert.notEqual(propRegNextKey(s), "unit");
+  });
+  it("월세 보증금 없음을 말하면 무보증으로 받는다", () => {
+    let s = read("성내동 123-4 502호 원룸 월세").state;
+    const r = answerPropField(s, "deposit", "없음");
+    assert.ok(r && !("error" in r));
+    s = r as PropRegState;
+    assert.ok(!propRegMissing(s).includes("deposit"));
+  });
+  it("필수가 남으면 만들지 않고, 엉뚱한 대답은 읽지 않는다", () => {
+    const s = read("성내동 123-4 원룸").state;
+    assert.equal(propRegBuild(s), null);
+    assert.equal(answerPropField(s, "roomType", "글쎄요"), null);
+  });
+});
+
+describe("10단계 신규 매물 등록: 시작 말", () => {
+  it("값이 실려야 말로 시작한다", () => {
+    assert.equal(wantsPropertyRegister("강동구 성내동 123-4 원룸 매물 등록해줘"), true);
+    assert.equal(wantsPropertyRegister("원룸 월세 매물 추가"), true);
+    assert.equal(wantsPropertyRegister("매물 등록해줘"), false);
+    assert.equal(wantsPropertyRegister("매물 등록 화면 열어줘"), false);
+    assert.equal(wantsPropertyRegister("김철수 고객 원룸 월세 등록"), false);
+  });
+  it("라우터", () => {
+    assert.equal(routeAiText("강동구 성내동 123-4 원룸 매물 등록해줘").kind, "registerProperty");
+    assert.equal(routeAiText("매물 등록해줘").kind, "navigate");
+    assert.equal(routeAiText("김철수 고객 등록해줘 010-1234-5678").kind, "registerCustomer");
+  });
+});

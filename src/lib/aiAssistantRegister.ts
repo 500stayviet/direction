@@ -374,5 +374,7 @@ export function wantsCustomerRegister(raw: string): boolean {
   const t = raw.replace(/\s+/g, "");
   if (!/(?:고객|손님)/.test(t) || !/(?:등록|추가|만들|새로)/.test(t)) return false;
   if (/(?:화면|페이지|이동|열어|가줘|가자|보여)/.test(t)) return false;
+  // 이미 등록된 것을 묻는 말("오늘 등록한 전세 매물 몇 개야")은 등록하려는 말이 아니다
+  if (/등록한|등록했|등록된|등록돼|몇|있나|있어|알려|찾|검색|조회|누구|언제/.test(t)) return false;
   return /0\d{1,2}[-]?\d{3,4}[-]?\d{4}/.test(t) || !!parseRoomTypeInput(t) || !!parseDealTypeInput(t) || /[가-힣]{2,4}(?:고객|손님)/.test(raw.replace(/(?:새|신규|새로운)\s*(?:고객|손님)/g, ""));
 }

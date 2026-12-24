@@ -45,7 +45,8 @@ import { applyListedToProperty, listedToScheduleProperty } from "@/components/Pr
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
 import { CUST_REG_CANCEL, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custRegBuild, custRegChoices, custRegNextKey, custRegSummary, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
-import { findCustomerBySamePhone } from "@/lib/duplicateEntity";
+import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
+import { findCustomerBySamePhone, findRegistrationDuplicate } from "@/lib/duplicateEntity";
 import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadCustomersList, loadPropertyDetail, loadSchedulesList, upsertCustomer, upsertListedProperty, upsertSchedule } from "@/lib/storage";
 import { completeShareWarning } from "@/lib/networkShare";
 import { listThreads, loadUnread, newRequestId, sendInquiryMessage, type InquiryThread } from "@/lib/inquiryClient";
@@ -405,6 +406,78 @@ export function AiAssistantPanel({
     } finally {
       custRegBusy.current = false;
     }
+  };
+  /** 새 매물 등록 중인 대화(말로 칸을 채우고, 저장 전에 요약을 보여 준다) */
+  const propReg = useRef<PropRegState | null>(null);
+  const propRegBusy = useRef(false);
+  const propRegAsk = (s: PropRegState, lead = "") => {
+    const key = propRegNextKey(s);
+    if (!key) {
+      propReg.current = { ...s, asking: null, stage: "confirm", startedAt: Date.now() };
+      return void reply(`${lead}[매물 등록 중] 이대로 등록할까요?\n${propRegSummary(s)}\n공유는 하지 않고 나만 보는 매물로 저장해요. 공유는 매물 화면에서 바꿀 수 있어요.`, { actions: [PROP_REG_SAVE, PROP_REG_CANCEL] });
+    }
+    propReg.current = { ...s, asking: key, stage: "ask", startedAt: Date.now() };
+    reply(`${lead}[매물 등록 중] ${propRegAskText(s, key)}`, { actions: [...(propRegChoices(s, key) ?? []), PROP_REG_CANCEL] });
+  };
+  const startPropReg = (spoken: string) => {
+    const read = readPropSentence(newPropReg(), spoken);
+    propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`);
+  };
+  const propRegSave = async (s: PropRegState) => {
+    if (propRegBusy.current) return;
+    propRegBusy.current = true;
+    try {
+      const built = propRegBuild(s);
+      if (!built) return void propRegAsk(s);
+      const list = await loadListedPropertiesListForEntry();
+      if (!list.ok) return void reply("매물 목록을 확인하지 못해 저장하지 않았어요. 잠시 뒤에 다시 시도해 주세요.");
+      if (findRegistrationDuplicate(s.p, list.items)) {
+        propReg.current = null;
+        return void reply("같은 주소·호실로 이미 등록된 매물이 있어서 등록하지 않았어요. 매물 목록에서 확인해 주세요.");
+      }
+      try {
+        await upsertListedProperty(built);
+      } catch (e) {
+        return void reply(`저장하지 못했어요.${e instanceof Error && e.message ? ` ${e.message}` : ""} 입력은 그대로 두었어요. 다시 [${PROP_REG_SAVE}]를 눌러 주세요.`, { actions: [PROP_REG_SAVE, PROP_REG_CANCEL] });
+      }
+      propReg.current = null;
+      reply("매물을 등록했어요. 나만 보는 매물로 저장했어요.", { choices: [{ targetId: "properties", label: "매물 보기", href: "/properties", say: "매물 화면으로 이동했어요." }] });
+    } finally {
+      propRegBusy.current = false;
+    }
+  };
+  const handlePropReg = (spoken: string) => {
+    const s = propReg.current!;
+    const t = spoken.trim();
+    if (Date.now() - s.startedAt > PROP_REG_TTL_MS) {
+      propReg.current = null;
+      return false;
+    }
+    if (/^(?:등록\s*)?(?:취소|그만|그만할게요?|안\s*할래요?|됐어요?)$/.test(t)) {
+      propReg.current = null;
+      reply("매물 등록을 취소했어요. 저장된 것은 없어요.");
+      return true;
+    }
+    if (s.stage === "confirm") {
+      if (/^(?:저장하기|저장|네|예|응|좋아요?|등록|등록하기|이대로)$/.test(t)) {
+        void propRegSave(s);
+        return true;
+      }
+      const fix = readPropSentence({ ...s, stage: "ask" }, t);
+      if (fix.filled.length) return void propRegAsk(fix.state, `${fix.filled.join("·")}을(를) 읽었어요. `), true;
+      reply("[매물 등록 중] 저장하려면 [저장하기], 그만두려면 [등록 취소]를 눌러 주세요.", { actions: [PROP_REG_SAVE, PROP_REG_CANCEL] });
+      return true;
+    }
+    const key = s.asking;
+    if (key) {
+      const ans = answerPropField(s, key, t);
+      if (ans && "error" in ans) return void reply(`[매물 등록 중] ${ans.error} ${propRegAskText(s, key)}`), true;
+      if (ans) return void propRegAsk(ans), true;
+    }
+    const read = readPropSentence(s, t);
+    if (read.filled.length || read.error) return void propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`), true;
+    reply(`[매물 등록 중] 못 알아들었어요. ${key ? propRegAskText(s, key) : ""}`, { actions: [...(key ? propRegChoices(s, key) ?? [] : []), PROP_REG_CANCEL] });
+    return true;
   };
   const handleCustReg = (spoken: string) => {
     const s = custReg.current!;
@@ -1570,6 +1643,7 @@ export function AiAssistantPanel({
       return;
     }
     if (custReg.current && handleCustReg(spoken)) return;
+    if (propReg.current && handlePropReg(spoken)) return;
     if (fill.current && fillStep(spoken)) return;
     // 방금 값을 알려 준 뒤의 정정 말("그거 아냐")은 앞뒤 매물을 제안한다
     if (lastValue.current && isValueFix(spoken)) {
@@ -1602,6 +1676,10 @@ export function AiAssistantPanel({
       return;
     }
     pending.current = [];
+    if (result.kind === "registerProperty") {
+      startPropReg(spoken);
+      return;
+    }
     if (result.kind === "registerCustomer") {
       startCustReg(spoken);
       return;

@@ -333,6 +333,8 @@ export function intentOf(r: AiRouteResult): Intent {
       return "value";
     case "registerCustomer":
       return "nav:customers-new";
+    case "registerProperty":
+      return "nav:properties-new";
     case "help":
       return "help";
     case "refuse":
