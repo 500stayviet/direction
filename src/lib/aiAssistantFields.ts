@@ -192,7 +192,7 @@ export function parseMoneyInput(raw: string, opts: { max?: number } = {}): numbe
 }
 
 /** 전화번호 말을 숫자로(형식 검사는 앱의 isTalkPhoneComplete). 못 읽으면 null */
-function parsePhoneInput(raw: string): string | null {
+export function parsePhoneInput(raw: string): string | null {
   if (!/\d/.test(raw)) return null;
   const digits = toKrPhoneDigits(raw.replace(/[\s,]+/g, ""));
   return isTalkPhoneComplete(digits) ? digits : null;

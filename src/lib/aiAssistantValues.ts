@@ -10,6 +10,7 @@ import { buildScheduleBrief, spokenTime, type BriefEntry } from "@/lib/aiAssista
 import { formatUnitCountsLine, isBuildingType, isLandType } from "@/lib/constants";
 import { FIELD_DEFS, fieldDef, fieldOfText, isHowToText, type FieldId } from "@/lib/aiAssistantFields";
 import { FILL_LATER, FILL_START, type FillOffer } from "@/lib/aiAssistantFill";
+import { isSchedField, scheduleFieldOfText, schedFieldDef, valueOfSchedule, type SchedFieldId } from "@/lib/aiAssistantScheduleFields";
 import { isPrivateItem, propertyEntry, type SearchResult } from "@/lib/aiAssistantSearch";
 import { formatBuildingParking, formatMoney, formatParkingFeeText, formatPhone, getPropertyMoveInLabel } from "@/lib/format";
 import { matchesPropertyListQuery } from "@/lib/propertyListView";
@@ -35,6 +36,8 @@ export type ValueQuery =
   | { type: "outingAddress"; date?: string }
   /** 입력 방법을 묻는 말("관리비 어떻게 입력해"): 방법과 예시를 답한다(저장된 값은 보지 않는다) */
   | { type: "howTo"; field: ValueField }
+  /** 일정 자체의 칸(장소·연락처·일정명·메모) 묻기. howTo 이면 입력 방법 답 */
+  | { type: "scheduleField"; field: SchedFieldId; date?: string; time?: string; kinds: ScheduleKind[]; howTo?: boolean }
   | { type: "propertyFind"; field: ValueField | null; filters: PropertyFilters };
 
 /** 앞 답의 대상 기억(10분): 이어 묻기와 정정 말에 쓴다 */
@@ -126,6 +129,13 @@ export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQu
   // "방금 그 집 엘리베이터 있어?": 직전에 다룬 일정의 매물을 이어서 쓴다(앞 답이 없으면 어느 일정인지 되묻는다)
   if (field && hasProperty && /(?:그|이)(?:집|매물|물건)|방금|아까/.test(n) && !/일정|스케줄|고객|손님/.test(n)) {
     return { type: "scheduleProperty", field, kinds: [] };
+  }
+  // 일정 자체의 칸(매물을 말하지 않고 일정을 말했을 때): "내일 방문 일정 메모", "오늘 계약서 일정 장소"
+  const schedField = scheduleFieldOfText(n);
+  const scheduleWord = /일정|스케줄|임장|계약|잔금|입주|방문|업무/.test(n);
+  if (schedField && scheduleWord && !hasProperty && !/(만들|등록|추가|잡아|넣어|적어|남겨|저장|바꿔|바꾸|수정|변경|옮겨|삭제|지워|취소|완료|전화걸|걸어|고객|손님|채팅|카톡|알림)/.test(n.replace(/고객방문/g, ""))) {
+    if (isHowToText(n)) return { type: "scheduleField", field: schedField, kinds: [], howTo: true };
+    return { type: "scheduleField", field: schedField, date: when.date, time: when.time, kinds: agendaKindsFromText(n) };
   }
   // 임장 주소
   if (/임장/.test(n) && /(주소|어디|곳|위치)/.test(n) && !/(만들|등록|추가|잡아|넣어)/.test(n)) {
@@ -256,7 +266,11 @@ export function valueOfProperty(p: Property, field: ValueField): OneValue {
 }
 
 /** 입력 방법 답 */
-export function answerHowTo(field: ValueField): ValueReply {
+export function answerHowTo(field: ValueField | SchedFieldId): ValueReply {
+  if (isSchedField(field)) {
+    const d = schedFieldDef(field);
+    return { text: `${d.label} 입력 방법: ${d.howTo} 예) ${d.example}` };
+  }
   const def = fieldDef(field);
   return { text: `${def.label} 입력 방법: ${def.howTo} 예) ${def.example}` };
 }
@@ -363,6 +377,34 @@ export function answerScheduleProperty(q: Extract<ValueQuery, { type: "scheduleP
   });
   const first = entries[0]!;
   return { text: `${label}이 ${entries.length}건이에요. ${q.ordinal ? `${ordinalWord(q.ordinal)} 매물의 ${FIELD_WORD[field]}` : "매물 수"}: ${parts.join(" / ")}`, memo: { scheduleId: first.id, prefix: prefixOf(first), count: (first.schedule.properties ?? []).length, index: q.ordinal ?? null, field, at: Date.now() } };
+}
+
+// ── 일정 자체의 칸 ──────────────────────────────────────────────────────────
+
+/** 일정의 장소·연락처·일정명·메모 값. 날짜(시각)로 일정을 찾고, 여럿이면 골라 달라고 한다. 비어 있으면 채우자고 제안한다 */
+export function answerScheduleField(q: Extract<ValueQuery, { type: "scheduleField" }>, o: ScheduleData): ValueReply {
+  const word = schedFieldDef(q.field).label;
+  if (!q.date) {
+    return { text: "어느 날의 일정인가요? 날짜와 함께 말씀해 주세요.", actions: ["오늘", "내일", "모레"].map((d) => `${d} ${q.kinds.length ? SCHEDULE_SHORT_LABEL[q.kinds[0]!] : "방문"} 일정 ${word}`) };
+  }
+  const brief = buildScheduleBrief({ items: o.items, customers: o.customers, today: o.today, now: o.now, myId: o.myId, offset: dayDiff(q.date, o.today) });
+  const day = brief.dayLabel;
+  let entries = q.kinds.length ? brief.entries.filter((e) => q.kinds.includes(e.kindId as ScheduleKind)) : brief.entries;
+  if (q.time) entries = entries.filter((e) => e.time === q.time);
+  const kindWord = q.kinds.length === 1 ? SCHEDULE_SHORT_LABEL[q.kinds[0]!] : "";
+  const label = `${day}${q.time ? ` ${spokenTime(q.time)}` : ""} ${kindWord} 일정`.replace(/\s+/g, " ").trim();
+  if (entries.length === 0) return { text: `${label}이 없어요.` };
+  const prefixOf = (e: BriefEntry) => `${day} ${spokenTime(e.time)} ${e.kind || "방문"} 일정`;
+  if (entries.length > 1) {
+    const lines = entries.slice(0, 5).map((e, i) => `${i + 1}) ${spokenTime(e.time)} ${e.kind || "방문"}${e.subject ? ` ${e.subject}` : ""}`);
+    return { text: `${label}이 ${entries.length}건이에요. ${lines.join(", ")}. 어느 일정인지 골라 주세요.${entries.length > 5 ? " 나머지는 일정 화면에서 확인해 주세요." : ""}`, actions: entries.slice(0, 5).map((e) => `${prefixOf(e)} ${word}`) };
+  }
+  const e = entries[0]!;
+  const prefix = prefixOf(e);
+  const v = valueOfSchedule(e.schedule, q.field);
+  if (v.state === "has") return { text: `${prefix}의 ${v.text}`, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined };
+  if (v.state === "empty") return { text: `${prefix}: ${v.text} 채우시겠어요? 입력 예) ${schedFieldDef(q.field).example}`, actions: [FILL_START, FILL_LATER], fill: { field: q.field, scheduleId: e.id, label: prefix } };
+  return { text: `${prefix}: ${v.text}` };
 }
 
 // ── 임장 주소 ───────────────────────────────────────────────────────────────

@@ -9,21 +9,34 @@ import { visitMemoFields, visitNotes } from "@/lib/visitPlace";
 import { isPrivateOwn } from "@/lib/aiAssistantSchedule";
 import { isPrivateItem } from "@/lib/aiAssistantSearch";
 import { FEE_ASK_ABOVE, FEE_MAX, FIELD_DEFS, fieldDef, roOf, type FieldId, type FieldState } from "@/lib/aiAssistantFields";
+import { isSchedField, planScheduleFill, SCHEDULE_FIELD_DEFS, schedFieldDef, type SchedFieldId } from "@/lib/aiAssistantScheduleFields";
 import type { ListedProperty, Property, Schedule } from "@/lib/types";
 
 export { FEE_ASK_ABOVE, FEE_MAX };
 
 /** 채울 칸. 실제로 채울 수 있는 칸은 항목 목록에서 fillable 인 것뿐이다 */
-export type FillField = FieldId;
+export type FillField = FieldId | SchedFieldId;
+
+/** 항목 목록(매물 칸 + 일정 칸)에서 화면이 쓰는 공통 정보 */
+function uiDef(field: FillField): { label: string; ask?: string; example: string; choices?: string[]; parse?: (raw: string) => number | string | null; show?: (v: number | string) => string } {
+  if (isSchedField(field)) {
+    const d = schedFieldDef(field);
+    return { label: d.label, ask: d.ask, example: d.example, choices: d.choices, parse: d.parse, show: (v) => d.show(String(v)) };
+  }
+  return fieldDef(field);
+}
+/** 눌러서 답하는 버튼 */
+export const fillChoices = (field: FillField): string[] => uiDef(field).choices ?? [];
 
 /** 한 칸의 상태: has 값 있음, empty 칸은 있고 값이 없음, noSlot 이 매물 종류에는 칸이 없음, notPartner 공동중개가 아님 */
 export type FillState = FieldState;
 
 export function fillState(p: Property, field: FillField): FillState {
+  if (isSchedField(field)) return "has";
   return fieldDef(field).state?.(p) ?? "has";
 }
 
-export const FILL_FIELD_WORD = Object.fromEntries(FIELD_DEFS.map((d) => [d.id, d.label])) as Record<FillField, string>;
+export const FILL_FIELD_WORD = Object.fromEntries([...FIELD_DEFS.map((d) => [d.id, d.label]), ...SCHEDULE_FIELD_DEFS.map((d) => [d.id, d.label])]) as Record<FillField, string>;
 
 /** 값 묻기가 "비어 있어요"로 답했을 때 함께 내놓는 채우기 제안(대상 매물 하나) */
 export type FillOffer = {
@@ -45,7 +58,8 @@ export const FILL_YES = "맞아요";
 export const FILL_AGAIN = "다시 말할게요";
 
 export function fillAskText(field: FillField): string {
-  return fieldDef(field).ask ?? `${fieldDef(field).label}을(를) 말씀해 주세요. 예) ${fieldDef(field).example}`;
+  const d = uiDef(field);
+  return d.ask ?? `${d.label}을(를) 말씀해 주세요. 예) ${d.example}`;
 }
 
 /** "채우시겠어요?"에 대한 짧은 답: 채우겠다(start) / 안 채우겠다(decline) / 그 밖(null). "네"를 값(있어요)으로 읽지 않으려고 값 읽기보다 먼저 본다 */
@@ -63,15 +77,16 @@ export function fillLaterWord(raw: string): boolean {
 
 /** 말한 값을 읽는다. 읽지 못하면 null(예시를 주고 다시 묻는다). 규칙은 항목 목록(aiAssistantFields)에 있다 */
 export function parseFillValue(raw: string, field: FillField): number | string | null {
-  return fieldDef(field).parse?.(raw) ?? null;
+  return uiDef(field).parse?.(raw) ?? null;
 }
 
 export function fillValueText(field: FillField, value: number | string): string {
-  return fieldDef(field).show?.(value) ?? String(value);
+  return uiDef(field).show?.(value) ?? String(value);
 }
 
 /** 그 칸이 비어 있을 때만 값을 채운 사본을 돌려준다. 이미 값이 있거나 칸이 없으면 null */
 export function applyFillToProperty<T extends Property>(p: T, field: FillField, value: number | string): T | null {
+  if (isSchedField(field)) return null;
   const def = fieldDef(field);
   if (!def.fillable || !def.apply || fillState(p, field) !== "empty") return null;
   return def.apply(p, value);
@@ -104,8 +119,9 @@ export function planFill(o: {
   now?: Date;
 }): FillPlan | FillBlocked {
   const { offer, value } = o;
+  if (isSchedField(offer.field)) return planScheduleFill({ field: offer.field, scheduleId: offer.scheduleId, value: String(value), schedules: o.schedules, myId: o.myId, now: o.now });
   const nowIso = (o.now ?? new Date()).toISOString();
-  const def = fieldDef(offer.field);
+  const def = fieldDef(offer.field as FieldId);
   const refuse = (p: Property): FillBlocked | null => {
     const why = def.rejects?.(p, value) ?? null;
     return why ? { error: why, retry: true } : null;
@@ -163,7 +179,7 @@ export function planFillMemo(o: { offer: FillOffer; value: number | string; sche
 export function fillConfirmText(offer: FillOffer, value: number | string, where: string): string {
   const both = where.startsWith("이 일정과 원본 매물");
   const shown = fillValueText(offer.field, value);
-  if (offer.field === "unitCounts" || offer.field === "floors" || offer.field === "parkingSpaces") return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}: ${shown}. 이대로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
+  if (isSchedField(offer.field) || offer.field === "unitCounts" || offer.field === "floors" || offer.field === "parkingSpaces") return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}: ${shown}. 이대로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
   if (offer.field === "memo") return `${offer.label}의 메모에 "${shown}"을(를) ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
   return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}을(를) ${shown}${roOf(shown)} ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
 }

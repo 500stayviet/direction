@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import type { ListedProperty, Schedule } from "./types";
 import { parseMoveInInput } from "./aiAssistantFields";
 import { applyFillToProperty, fillConfirmText, fillLaterWord, fillOfferAnswer, fillMemoLine, fillState, parseFillValue, planFill, planFillMemo, type FillOffer } from "./aiAssistantFill";
-import { answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
+import { valueOfSchedule } from "./aiAssistantScheduleFields";
+import { answerScheduleField, answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
 
 const NOW = new Date("2026-12-22T00:00:00Z");
 const ME = "me";
@@ -509,5 +510,69 @@ describe("6단계: 입주일 채우기(분명한 말만 읽고 애매하면 다�
     assert.ok("error" in bad && bad.retry === true, JSON.stringify(bad));
     const ok = planFill({ offer: offer({ field: "moveIn" }), value: "단일|2099-01-02", schedules: [sp], listed: [], myId: ME });
     assert.ok("scheduleNext" in ok);
+  });
+});
+
+describe("7단계: 일정 자체의 칸(장소·연락처·역할·일정명·메모)", () => {
+  const day = "2026-12-23";
+  const S = (kind: string, x: Record<string, unknown> = {}) => sch({ id: "s9", scheduleKind: kind, visitDate: day, ...x });
+  const data = (items: Schedule[]) => ({ items, customers: [], today: "2026-12-22", now: NOW, myId: ME });
+  const ask = (t: string, items: Schedule[]) => answerScheduleField(parseValueQuestion(t, NOW) as never, data(items));
+  it("칸 상태는 일정 종류별 규칙을 따른다", () => {
+    assert.equal(valueOfSchedule(S("outing"), "schedLocation").state, "empty");
+    assert.equal(valueOfSchedule(S("contract", { location: "성내동 1" }), "schedLocation").state, "has");
+    assert.equal(valueOfSchedule(S("visit"), "schedLocation").state, "noSlot");
+    assert.equal(valueOfSchedule(S("other"), "schedTitle").state, "empty");
+    assert.equal(valueOfSchedule(S("visit"), "schedTitle").state, "noSlot");
+    assert.equal(valueOfSchedule(S("visit", { customerId: "c1" }), "schedContact").state, "noSlot", "등록 고객이 있으면 고객의 번호를 쓴다");
+    assert.equal(valueOfSchedule(S("visit", { guestName: "김" }), "schedContact").state, "empty");
+    assert.equal(valueOfSchedule(S("outing", { contactPhone: "01012345678" }), "schedContactRole").state, "empty");
+    assert.equal(valueOfSchedule(S("outing"), "schedContactRole").state, "noSlot");
+    assert.equal(valueOfSchedule(S("contract"), "schedContactRole").state, "noSlot");
+    assert.equal(valueOfSchedule(S("visit"), "schedMemo").state, "empty");
+    assert.equal(valueOfSchedule(S("visit", { notes: "남향" }), "schedMemo").state, "has");
+  });
+  it("말에서 칸을 알아보고, 일정을 찾아 값이나 채우기 제안을 답한다", () => {
+    const r1 = ask("내일 임장 일정 장소", [S("outing", { location: "강동구 성내동 1", visitTime: "10:00" })]);
+    assert.ok(r1.text.includes("장소는 강동구 성내동 1이에요"), r1.text);
+    const r2 = ask("내일 계약서 일정 메모", [S("contract", { visitTime: "10:00" })]);
+    assert.ok(r2.fill && r2.fill.field === "schedMemo" && r2.fill.scheduleId === "s9", JSON.stringify(r2));
+    assert.ok(r2.text.includes("메모 값이 들어 있지 않아요"), r2.text);
+    const r3 = ask("내일 방문 일정 장소", [S("visit", { visitTime: "10:00" })]);
+    assert.ok(r3.text.includes("방문 일정은 방문 매물의 주소") && !r3.fill, r3.text);
+    const r4 = ask("내일 임장 일정 연락처", [S("outing", { visitTime: "10:00", contactPhone: "01012345678", contactRole: "임차인" })]);
+    assert.ok(r4.text.includes("임차인 010-1234-5678") && r4.calls?.length === 1, JSON.stringify(r4));
+    assert.ok(ask("내일 방문 일정 메모", []).text.includes("없어요"));
+    assert.equal((parseValueQuestion("내일 임장 일정 연락처 어떻게 입력해", NOW) as { howTo?: boolean }).howTo, true);
+  });
+  it("쓰기·옮기기 같은 다른 말은 가로채지 않는다", () => {
+    for (const t of ["내일 방문 일정 메모 남겨줘", "내일 일정 장소 바꿔줘", "내일 방문 일정 만들어줘 메모 있어", "고객 김철수 전화번호 알려줘"]) assert.equal(parseValueQuestion(t, NOW), null, t);
+  });
+  it("값 읽기: 임장은 '임차인 010…'처럼 번호와 역할을 함께 읽고 역할이 없으면 다시 묻는다", () => {
+    assert.equal(parseFillValue("임차인 010-1234-5678", "schedContact"), "01012345678|임차인");
+    assert.equal(parseFillValue("010-1234-5678", "schedContact"), "01012345678|");
+    assert.equal(parseFillValue("123", "schedContact"), null);
+    assert.equal(parseFillValue("집주인이에요", "schedContactRole"), "임대인");
+    const sp = S("outing");
+    const noRole = planFill({ offer: { field: "schedContact", scheduleId: "s9", label: "x" }, value: "01012345678|", schedules: [sp], listed: [], myId: ME });
+    assert.ok("error" in noRole && noRole.retry === true, JSON.stringify(noRole));
+    const ok = planFill({ offer: { field: "schedContact", scheduleId: "s9", label: "x" }, value: "01012345678|임차인", schedules: [sp], listed: [], myId: ME });
+    assert.ok("scheduleNext" in ok);
+    const n = (ok as unknown as { scheduleNext: Schedule }).scheduleNext;
+    assert.equal(n.contactPhone, "01012345678");
+    assert.equal(n.contactRole, "임차인");
+    const visit = planFill({ offer: { field: "schedContact", scheduleId: "s9", label: "x" }, value: "01012345678|", schedules: [S("visit", { guestName: "김" })], listed: [], myId: ME });
+    assert.ok("scheduleNext" in visit, "방문은 역할 없이 저장");
+  });
+  it("저장 계획: 내 일정만, 비어 있을 때만, 방문 메모는 화면의 메모 규칙으로", () => {
+    const mine = planFill({ offer: { field: "schedMemo", scheduleId: "s9", label: "x" }, value: "공동현관 1234", schedules: [S("visit")], listed: [], myId: ME });
+    assert.ok("scheduleNext" in mine);
+    const shared = planFill({ offer: { field: "schedMemo", scheduleId: "s9", label: "x" }, value: "a", schedules: [S("visit", { workspaceShared: true })], listed: [], myId: ME });
+    assert.ok("error" in shared);
+    const filled = planFill({ offer: { field: "schedMemo", scheduleId: "s9", label: "x" }, value: "a", schedules: [S("visit", { notes: "있음" })], listed: [], myId: ME });
+    assert.ok("error" in filled && !filled.retry);
+    const other = planFill({ offer: { field: "schedLocation", scheduleId: "s9", label: "x" }, value: "강남역", schedules: [S("balance")], listed: [], myId: ME });
+    assert.equal((other as unknown as { scheduleNext: Schedule }).scheduleNext.location, "강남역");
+    assert.ok(fillConfirmText({ field: "schedMemo", scheduleId: "s9", label: "내일 방문 일정" }, "공동현관 1234", "이 일정").includes("메모: 공동현관 1234. 이대로 이 일정에 저장할까요?"));
   });
 });

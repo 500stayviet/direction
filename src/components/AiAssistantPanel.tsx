@@ -87,6 +87,7 @@ import {
 import {
   answerHowTo,
   answerOutingAddress,
+  answerScheduleField,
   answerPropertyFind,
   answerScheduleProperty,
   answerValueFix,
@@ -100,6 +101,7 @@ import {
 import {
   commitFill,
   fillAskText,
+  fillChoices,
   fillConfirmText,
   fillLaterWord,
   fillOfferAnswer,
@@ -118,7 +120,8 @@ import {
   planFillMemo,
   type FillOffer,
 } from "@/lib/aiAssistantFill";
-import { fieldDef, fieldOfText, isHowToText } from "@/lib/aiAssistantFields";
+import { fieldOfText, isHowToText } from "@/lib/aiAssistantFields";
+import { isSchedField, scheduleFieldOfText } from "@/lib/aiAssistantScheduleFields";
 import { loadListedPropertiesListForEntry } from "@/lib/storage";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 import {
@@ -376,7 +379,7 @@ export function AiAssistantPanel({
         }
         if (plan.retry) {
           fill.current = { ...st, stage: "value", value: undefined, at: Date.now() };
-          return void reply(`${fillTag(st)} ${plan.error} ${fillAskText(st.offer.field)}`, { actions: [...(fieldDef(st.offer.field).choices ?? []), "취소"] });
+          return void reply(`${fillTag(st)} ${plan.error} ${fillAskText(st.offer.field)}`, { actions: [...fillChoices(st.offer.field), "취소"] });
         }
         fill.current = null;
         return void reply(plan.error);
@@ -454,13 +457,13 @@ export function AiAssistantPanel({
     // 채우는 중에도 입력 방법은 물어볼 수 있다. 답한 뒤 채우기는 그대로 이어진다
     const spokenKey = normalizeAiText(say);
     if (isHowToText(spokenKey)) {
-      const asked = fieldOfText(spokenKey) ?? field;
+      const asked = isSchedField(field) ? scheduleFieldOfText(spokenKey) ?? field : fieldOfText(spokenKey) ?? field;
       reply(`${answerHowTo(asked).text}\n${tag} 이어서 값을 말씀해 주세요. 그만하려면 [취소]를 눌러 주세요.`, { actions: ["취소"] });
       return true;
     }
     const ask = () => {
       fill.current = { ...st, stage: "value", at: Date.now() };
-      reply(`${tag} ${fillAskText(field)}`, { actions: [...(fieldDef(field).choices ?? []), "취소"] });
+      reply(`${tag} ${fillAskText(field)}`, { actions: [...fillChoices(field), "취소"] });
     };
     const take = (value: number | string) => {
       if (field === "maintenance" && Number(value) > FEE_ASK_ABOVE && st.stage !== "big") {
@@ -494,7 +497,7 @@ export function AiAssistantPanel({
     const value = parseFillValue(say, field);
     if (value !== null) return take(value), true;
     if (st.stage === "offer") reply(`${tag} 빈칸을 채우시겠어요? [채우기]를 누르거나 값을 바로 말씀해 주세요. 그만하려면 [나중에]를 눌러 주세요.`, { actions: [FILL_START, FILL_LATER] });
-    else reply(`${tag} 값을 알아듣지 못했어요. ${fillAskText(field)}${field === "maintenance" ? " (너무 큰 값은 읽지 못해요)" : ""}`, { actions: [...(fieldDef(field).choices ?? []), "취소"] });
+    else reply(`${tag} 값을 알아듣지 못했어요. ${fillAskText(field)}${field === "maintenance" ? " (너무 큰 값은 읽지 못해요)" : ""}`, { actions: [...fillChoices(field), "취소"] });
     return true;
   };
 
@@ -502,7 +505,7 @@ export function AiAssistantPanel({
   const runValue = async (query: ValueQuery) => {
     const now = new Date();
     let out: ValueReply;
-    if (query.type === "howTo") {
+    if (query.type === "howTo" || (query.type === "scheduleField" && query.howTo)) {
       fill.current = null;
       return void reply(answerHowTo(query.field).text);
     }
@@ -518,7 +521,7 @@ export function AiAssistantPanel({
       if (schedules.loading) return void reply(BRIEF_LOADING);
       if (schedules.failed) return void reply(BRIEF_FAILED);
       const base = { items: schedules.items, customers: customers.items, today: scheduleDate(now), now, myId };
-      out = query.type === "outingAddress" ? answerOutingAddress(query, base) : answerScheduleProperty(query, { ...base, last: lastValue.current });
+      out = query.type === "outingAddress" ? answerOutingAddress(query, base) : query.type === "scheduleField" ? answerScheduleField(query, base) : answerScheduleProperty(query, { ...base, last: lastValue.current });
     }
     if (out.memo) lastValue.current = out.memo;
     fill.current = out.fill ? { stage: "offer", offer: out.fill, at: Date.now() } : null;
