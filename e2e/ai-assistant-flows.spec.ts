@@ -185,3 +185,80 @@ test("AI 비서 되묻기(AI 응답은 가짜로 대신함): 애매한 말은 AI
     await purgeE2eUser(userId).catch(() => undefined);
   }
 });
+
+test("AI 비서 부정 말(AI 응답은 가짜로 대신함): '지우지 마'는 규칙이 삭제로 읽지 않고, 아무것도 바꾸지 않는다고 답한다", async ({ page }) => {
+  let userId: string | null = null;
+  const stats: unknown[] = [];
+  try {
+    userId = await setup(page);
+    await page.route("**/api/assistant-ai", async (route) => {
+      const body = route.request().postDataJSON() as { mode?: string; counts?: unknown };
+      if (body.mode === "stat") {
+        stats.push(body);
+        return route.fulfill({ json: { ok: true } });
+      }
+      if (body.mode !== "task") return route.fallback();
+      return route.fulfill({ json: { ok: true, task: { type: "do", id: "none" }, ask: null } });
+    });
+    const s = await insertSchedule({ ownerUserId: userId!, guestName: "김철수", visitDate: seoulDay(1), visitTime: "09:00", scheduleKind: "visit" });
+    const { dialog, say } = await openChat(page);
+
+    await say("내일 일정은 지우지 마");
+    await expect(dialog.getByText("알겠어요. 아무것도 바꾸지 않았어요.")).toBeVisible({ timeout: 20_000 });
+    // 일정은 그대로 있고, 삭제 확인 질문도 나오지 않는다
+    await expect(dialog.getByText(/삭제하기/)).toHaveCount(0);
+    const { data } = await serviceSupabase().from("schedules").select("id").eq("id", s.id).maybeSingle();
+    expect(data?.id).toBe(s.id);
+
+    // 사용 통계는 건수만 보내고 말한 내용은 담지 않는다(창을 닫으면 모은 건수를 보낸다)
+    await dialog.getByRole("button", { name: /닫기/ }).first().click().catch(() => undefined);
+    await page.waitForTimeout(1500);
+    for (const st of stats) expect(JSON.stringify(st)).not.toContain("지우지");
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
+
+test("AI 비서 명사만·취소·잡담(AI 응답은 가짜로 대신함): 명사만 말하면 이동하지 않고 묻고, 앞 질문 없는 취소는 무엇을 취소할지 묻고, 잡담은 AI가 짧게 답하며 4회가 넘으면 규칙 안내로 마무리한다", async ({ page }) => {
+  let userId: string | null = null;
+  let aiCalls = 0;
+  const budgets: unknown[] = [];
+  try {
+    userId = await setup(page);
+    await page.route("**/api/assistant-ai", async (route) => {
+      const body = route.request().postDataJSON() as { mode?: string; budget?: unknown };
+      if (body.mode === "stat") return route.fulfill({ json: { ok: true } });
+      if (body.mode !== "task") return route.fallback();
+      aiCalls++;
+      budgets.push(body.budget);
+      return route.fulfill({ json: { ok: true, task: null, ask: null, chat: { text: "많이 지치셨겠어요. 일정이 필요하면 말씀해 주세요." } } });
+    });
+    const { dialog, say } = await openChat(page);
+
+    // 명사만 말하면 화면으로 이동하지 않고, 할 수 있는 일을 예시 버튼으로 묻는다(AI를 부르지 않는다)
+    await say("채팅");
+    await expect(dialog.getByText("채팅으로 무엇을 할까요?")).toBeVisible({ timeout: 20_000 });
+    await expect(dialog.getByRole("button", { name: "채팅 읽어줘", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/customers/);
+    // 앞 질문 없는 취소는 무엇을 취소할지 묻는다
+    await say("취소");
+    await expect(dialog.getByText(/무엇을 취소할까요\?/)).toBeVisible();
+    await say("그만");
+    await expect(dialog.getByText(/아무것도 바꾸지 않았어요/).first()).toBeVisible();
+    expect(aiCalls).toBe(0);
+
+    // 일과 관계없는 말은 AI가 짧게 답한다. 한 흐름에서 AI 4회까지만 쓰고, 그다음은 AI 없이 규칙 안내로 마무리한다
+    for (let i = 0; i < 4; i++) {
+      await say(`오늘 너무 힘들다 ${i + 1}`);
+      await expect.poll(() => aiCalls, { timeout: 20_000 }).toBe(i + 1);
+    }
+    expect((budgets[0] as { left?: number } | undefined)?.left).toBe(4);
+    expect((budgets[3] as { left?: number } | undefined)?.left).toBe(1);
+    await expect(dialog.getByText("많이 지치셨겠어요. 일정이 필요하면 말씀해 주세요.").first()).toBeVisible();
+    await say("오늘 정말 너무 힘들다 5");
+    await expect(dialog.getByText("여기까지 도와드렸어요.")).toBeVisible({ timeout: 20_000 });
+    expect(aiCalls).toBe(4);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});

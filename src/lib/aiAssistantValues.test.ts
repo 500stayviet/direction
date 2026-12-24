@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { Customer, ListedProperty, Schedule } from "./types";
+import {
+  answerOutingAddress,
+  answerPropertyFind,
+  answerScheduleProperty,
+  answerValueFix,
+  isValueFix,
+  parseManwon,
+  parseValueQuestion,
+  valueOfProperty,
+} from "./aiAssistantValues";
+import { routeAiText } from "./aiAssistantRouter";
+
+const NOW = new Date("2026-12-22T00:00:00Z"); // 서울 2026-12-22 09:00
+const TODAY = "2026-12-22";
+const ME = "me";
+const customers = [] as unknown as Customer[];
+
+const prop = (p: Record<string, unknown>) => ({ address: "서울 강동구 성내동 100", dealType: "전세", deposit: 20000, monthlyRent: 0, ...p }) as never;
+const sch = (p: Record<string, unknown>) => ({ id: "s", scheduleKind: "visit", visitDate: "2026-12-23", visitTime: "10:00", ownerUserId: ME, properties: [], ...p }) as unknown as Schedule;
+const base = { customers, today: TODAY, now: NOW, myId: ME };
+
+describe("값 묻기 읽기", () => {
+  it("몇 번째 매물 값 묻기는 규칙이 읽고, 기존 검색·일정 말은 가로채지 않는다", () => {
+    const q = parseValueQuestion("내일 방문 일정 두 번째 매물 전세가 얼마야", NOW);
+    assert.equal(q?.type, "scheduleProperty");
+    assert.equal(q?.type === "scheduleProperty" && q.ordinal, 2);
+    assert.equal(q?.type === "scheduleProperty" && q.field, "price");
+    assert.equal(routeAiText("내일 방문 일정 두 번째 매물 전세가 얼마야", [], NOW).kind, "valueAsk");
+    assert.equal(parseValueQuestion("김철수 전화번호 알려줘", NOW), null);
+    assert.equal(parseValueQuestion("성내동 원룸 찾아줘", NOW), null);
+    assert.equal(parseValueQuestion("내일 일정 알려줘", NOW), null);
+    assert.equal(parseValueQuestion("내일 방문 일정 만들어줘", NOW), null);
+    assert.equal(routeAiText("두 번째 매물 지우지 마 전세가", [], NOW).kind, "aiTask");
+  });
+  it("관리비 금액 말을 만원 단위로 읽는다", () => {
+    assert.equal(parseManwon("관리비 6만원"), 6);
+    assert.equal(parseManwon("관리비 육만원"), 6);
+    assert.equal(parseManwon("관리비 60000원"), 6);
+    const q = parseValueQuestion("내가 가진 매물에 관리비 6만원 짜리 매물 뭐야", NOW);
+    assert.equal(q?.type === "propertyFind" && q.filters.maintenance?.value, 6);
+  });
+  it("정정 말을 알아본다", () => {
+    assert.ok(isValueFix("그거 아냐"));
+    assert.ok(isValueFix("아니"));
+    assert.ok(!isValueFix("아니 내일 일정 알려줘 오전 열시"));
+  });
+});
+
+describe("공동중개 전화번호", () => {
+  it("공동중개이고 번호가 있을 때만 알려 주고 전화 버튼을 준다", () => {
+    const v = valueOfProperty(prop({ hasPartnerAgency: true, partnerAgency: { name: "행복", phone: "01012345678" } }), "partnerPhone");
+    assert.equal(v.state, "value");
+    assert.equal(v.phone, "01012345678");
+  });
+  it("공동중개가 아니면 내 매물이라고만 말하고 다른 번호로 대신하지 않는다", () => {
+    const v = valueOfProperty(prop({ hasPartnerAgency: false, landlordPhone: "01099998888" }), "partnerPhone");
+    assert.equal(v.state, "notPartner");
+    assert.ok(!v.text.includes("9999"));
+    assert.equal(v.phone, undefined);
+  });
+  it("공동중개인데 번호가 비면 비었다고 말한다", () => {
+    assert.equal(valueOfProperty(prop({ hasPartnerAgency: true, partnerAgency: { name: "행복", phone: "" } }), "partnerPhone").state, "empty");
+  });
+  it("관리비는 0과 값 없음을 구분한다", () => {
+    assert.ok(valueOfProperty(prop({ maintenanceFee: 0 }), "maintenance").text.includes("0원"));
+    assert.equal(valueOfProperty(prop({}), "maintenance").state, "empty");
+  });
+});
+
+describe("일정의 N번째 매물", () => {
+  const items = [sch({ id: "a", visitTime: "10:00", properties: [prop({ address: "서울 강동구 성내동 1" }), prop({ address: "서울 강동구 길동 2", deposit: 30000 })] })];
+  it("대상을 함께 말하고 값을 읽는다", () => {
+    const q = parseValueQuestion("내일 방문 일정 두 번째 매물 전세가", NOW)!;
+    const r = answerScheduleProperty(q as never, { ...base, items });
+    assert.ok(r.text.includes("내일 오전 10시 방문 일정 두 번째 매물"), r.text);
+    assert.ok(r.text.includes("길동"), r.text);
+    assert.equal(r.memo?.index, 2);
+  });
+  it("매물 수보다 큰 번호는 개수를 알려 준다", () => {
+    const q = parseValueQuestion("내일 방문 일정 다섯 번째 매물 전세가", NOW)!;
+    assert.ok(answerScheduleProperty(q as never, { ...base, items }).text.includes("2개"));
+  });
+  it("그 시간 일정이 없으면 없다고 말한다", () => {
+    const q = parseValueQuestion("내일 오후 3시 방문 일정 첫 번째 매물 전세가", NOW)!;
+    assert.ok(answerScheduleProperty(q as never, { ...base, items }).text.includes("없어요"));
+  });
+  it("공동중개가 아닌 매물의 번호를 물으면 같은 매물의 다른 값을 제안한다", () => {
+    const q = parseValueQuestion("내일 방문 일정 첫 번째 매물 부동산 전화번호", NOW)!;
+    const r = answerScheduleProperty(q as never, { ...base, items });
+    assert.ok(r.text.includes("내 매물"), r.text);
+    assert.ok(r.actions && r.actions.length > 0 && r.actions.every((a) => a.includes("첫 번째 매물")));
+    assert.equal(r.calls, undefined);
+  });
+  it("같은 시각·같은 종류 일정이 둘이면 구분해서 각각 답한다", () => {
+    const two = [
+      sch({ id: "a", guestName: "김철수", properties: [prop({ address: "서울 성내동 1" })] }),
+      sch({ id: "b", guestName: "박민수", properties: [prop({ address: "서울 길동 2", deposit: 30000 })] }),
+    ];
+    const q = parseValueQuestion("내일 오전 10시 방문 일정 첫 번째 매물 전세가", NOW)!;
+    const r = answerScheduleProperty(q as never, { ...base, items: two });
+    assert.ok(r.text.includes("2건"), r.text);
+    assert.ok(r.text.includes("1번째(") && r.text.includes("2번째("), r.text);
+  });
+  it("남의 일정·공유 일정은 쓰지 않는다", () => {
+    const hidden = [sch({ id: "a", ownerUserId: "other", properties: [prop({})] }), sch({ id: "b", workspaceShared: true, properties: [prop({})] })];
+    const q = parseValueQuestion("내일 방문 일정 첫 번째 매물 전세가", NOW)!;
+    assert.ok(answerScheduleProperty(q as never, { ...base, items: hidden }).text.includes("없어요"));
+  });
+  it("정정 말에는 앞뒤 매물을 제안한다", () => {
+    const f = answerValueFix({ scheduleId: "a", prefix: "내일 오전 10시 방문 일정", count: 3, index: 2, field: "price", at: Date.now() });
+    assert.ok(f.text.includes("첫 번째, 세 번째"), f.text);
+    assert.equal(f.actions?.length, 2);
+  });
+});
+
+describe("임장 주소", () => {
+  it("임장 일정이 없으면 없다고 하고 멈춘다", () => {
+    const r = answerOutingAddress({ type: "outingAddress" }, { ...base, items: [sch({ visitDate: TODAY })] });
+    assert.equal(r.text, "오늘은 임장 일정이 없어요.");
+  });
+  it("임장 일정이 있으면 시각과 장소를 말한다", () => {
+    const r = answerOutingAddress({ type: "outingAddress" }, { ...base, items: [sch({ visitDate: TODAY, scheduleKind: "outing", location: "서울 강동구 성내동 5", properties: [] })] });
+    assert.ok(r.text.includes("1건") && r.text.includes("성내동"), r.text);
+  });
+});
+
+describe("값 조건으로 매물 찾기", () => {
+  const mk = (id: string, p: Record<string, unknown>) => ({ ...(prop(p) as object), id, ownerUserId: ME }) as unknown as ListedProperty;
+  const list = [mk("1", { maintenanceFee: 6 }), mk("2", { maintenanceFee: 0 }), mk("3", {}), mk("4", { maintenanceFee: 6, address: "서울 길동 9" })];
+  it("관리비 6만원은 값이 6인 매물만, 값 없음은 0으로 보지 않는다", () => {
+    const q = parseValueQuestion("관리비 6만원인 매물 뭐야", NOW)!;
+    const r = answerPropertyFind(q as never, { items: list, myId: ME });
+    assert.ok(r.text.includes("2건"), r.text);
+  });
+  it("4건 이상이면 건수를 먼저 말하고 목록 화면을 안내한다", () => {
+    const many = Array.from({ length: 6 }, (_, i) => mk(String(i), { maintenanceFee: 6 }));
+    const q = parseValueQuestion("관리비 6만원인 매물 뭐야", NOW)!;
+    const r = answerPropertyFind(q as never, { items: many, myId: ME });
+    assert.ok(r.text.startsWith("관리비 6만원 매물은 6건이에요"), r.text);
+    assert.ok(r.text.includes("목록"));
+    assert.equal(r.search?.[0]?.entries.length, 5);
+  });
+  it("없으면 없다고 말한다", () => {
+    const q = parseValueQuestion("관리비 9만원인 매물 뭐야", NOW)!;
+    assert.ok(answerPropertyFind(q as never, { items: list, myId: ME }).text.includes("없어요"));
+  });
+});

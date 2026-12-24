@@ -484,8 +484,8 @@ test("입구 작업 고르기: 이미 있는 것 다루기(do)는 허용된 이�
   }
   // 지시문은 고를 수 있는 일을 모두 알려 주고, 위험한 것은 unknown 이라고 밝힌다(고정 앞부분 → 캐시)
   for (const id of ASSISTANT_DO_TASKS) assert.ok(ASSISTANT_TASK_SYSTEM.includes(`do:${id}`), id);
-  assert.match(ASSISTANT_TASK_SYSTEM, /unknown: 고객·매물 삭제, 한꺼번에 지우기, 계정/);
-  assert.ok(ASSISTANT_TASK_SYSTEM.length < 1500, `지시문 길이 ${ASSISTANT_TASK_SYSTEM.length}`);
+  assert.match(ASSISTANT_TASK_SYSTEM, /고객·매물 삭제, 한꺼번에 지우기, 계정·비밀번호·팀·공유·관리자는 할 수 없다/);
+  assert.ok(ASSISTANT_TASK_SYSTEM.length < 3400, `지시문 길이 ${ASSISTANT_TASK_SYSTEM.length}`);
 });
 
 test("대상을 가리키기만 한 말('그거 4시로 바꿔줘')은 잡담이 아니라 AI에게 넘긴다", async () => {
@@ -497,18 +497,42 @@ test("대상을 가리키기만 한 말('그거 4시로 바꿔줘')은 잡담이
   assert.equal(routeAiText("점심 뭐 먹지").kind, "ask");
 });
 
-test("AI가 못 정해 되묻는 말: 짧은 존댓말·고를 작업 2~3개만 받고, 약속·링크는 버린다", async () => {
-  const { sanitizeAssistantAsk } = await import("./aiAssistantAi");
+test("AI가 되묻는 말: 쓸 수 없는 문장은 기본 질문으로 바꿔 되묻기를 이어 가고, 선택지는 0~3개만 받는다", async () => {
+  const { sanitizeAssistantAsk, ASSISTANT_ASK_FALLBACK } = await import("./aiAssistantAi");
   const ids = ["customers"];
   const ok = sanitizeAssistantAsk({ ask: "일정을 옮기시려는 건가요, 완료로 바꾸시려는 건가요?", options: ["do:edit", "do:done", "do:bogus", "do:edit"] }, ids);
   assert.deepEqual(ok, { text: "일정을 옮기시려는 건가요, 완료로 바꾸시려는 건가요?", options: [{ type: "do", id: "edit" }, { type: "do", id: "done" }] });
-  assert.equal(sanitizeAssistantAsk({ ask: "일정을 옮길까요?", options: ["do:edit"] }, ids), null, "선택지가 하나면 되묻지 않는다");
-  assert.equal(sanitizeAssistantAsk({ ask: "바로 삭제해 드릴게요, 맞나요?", options: ["do:edit", "do:done"] }, ids), null);
-  assert.equal(sanitizeAssistantAsk({ ask: "이미 완료했어요. 다른 것도 할까요?", options: ["do:edit", "do:done"] }, ids), null);
-  assert.equal(sanitizeAssistantAsk({ ask: "https://example.com 에서 확인하세요", options: ["do:edit", "do:done"] }, ids), null);
-  assert.equal(sanitizeAssistantAsk({ ask: "무엇을 할까요?", options: ["do:deleteAll", "go:/admin"] }, ids), null);
-  assert.equal(sanitizeAssistantAsk({ ask: "가".repeat(80), options: ["do:edit", "do:done"] }, ids), null);
+  // 선택지가 하나여도, 없어도 되묻기는 버리지 않는다(예/아니오 질문, 열린 질문)
+  assert.deepEqual(sanitizeAssistantAsk({ ask: "일정을 옮길까요?", options: ["do:edit"] }, ids), { text: "일정을 옮길까요?", options: [{ type: "do", id: "edit" }] });
+  assert.deepEqual(sanitizeAssistantAsk({ ask: "어떤 일정을 말씀하시나요?", options: [] }, ids), { text: "어떤 일정을 말씀하시나요?", options: [] });
+  // 약속·링크·이미 했다는 말이 섞인 문장은 기본 질문으로 바꾼다
+  for (const bad of ["바로 삭제해 드릴게요, 맞나요?", "이미 삭제했어요. 다른 것도 할까요?", "https://example.com 에서 확인하세요"]) {
+    assert.deepEqual(sanitizeAssistantAsk({ ask: bad, options: ["do:edit", "do:done"] }, ids), { text: ASSISTANT_ASK_FALLBACK, options: [{ type: "do", id: "edit" }, { type: "do", id: "done" }] }, bad);
+  }
+  // 허용되지 않은 선택지는 버리고, 선택지 4개 이상은 3개까지만
+  assert.deepEqual(sanitizeAssistantAsk({ ask: "무엇을 할까요?", options: ["do:deleteAll", "go:/admin"] }, ids), { text: "무엇을 할까요?", options: [] });
+  assert.equal(sanitizeAssistantAsk({ ask: "무엇을 할까요?", options: ["do:edit", "do:done", "do:restore", "do:delete"] }, ids)?.options.length, 3);
+  // 너무 긴 문장은 마지막 완성 문장에서 자른다
+  const long = "일정을 옮기시려는 건가요? " + "마바사아자 ".repeat(30);
+  assert.equal(sanitizeAssistantAsk({ ask: long, options: [] }, ids)?.text, "일정을 옮기시려는 건가요?");
+  // 되물으려는 뜻이 없으면 되묻기가 아니다
+  assert.equal(sanitizeAssistantAsk({ task: "unknown" }, ids), null);
   assert.equal(sanitizeAssistantAsk("x", ids), null);
+});
+
+test("AI 잡담 답: chat 만 받고, 길이를 160자로 제한하고, 약속·링크·번호는 버린다", async () => {
+  const { sanitizeAssistantChat, cleanAssistantLine } = await import("./aiAssistantAi");
+  assert.deepEqual(sanitizeAssistantChat({ task: "chat", reply: "네, 좋은 하루예요! 일정이 필요하면 말씀해 주세요." }), { text: "네, 좋은 하루예요! 일정이 필요하면 말씀해 주세요." });
+  assert.equal(sanitizeAssistantChat({ task: "unknown", reply: "안녕하세요 반가워요" }), null);
+  assert.equal(sanitizeAssistantChat({ task: "chat", reply: "일정을 삭제해 드릴게요" }), null);
+  assert.equal(sanitizeAssistantChat({ task: "chat", reply: "일정을 삭제했어요" }), null);
+  assert.equal(sanitizeAssistantChat({ task: "chat", reply: "여기 보세요 https://x.com" }), null);
+  assert.equal(sanitizeAssistantChat({ task: "chat", reply: "전화는 010-1234-5678 로 하세요" }), null);
+  assert.equal(sanitizeAssistantChat({ task: "chat", reply: 123 }), null);
+  const out = sanitizeAssistantChat({ task: "chat", reply: "오늘도 고생 많으셨어요. " + "정말 열심히 하시네요. ".repeat(20) });
+  assert.ok(out && out.text.length <= 160 && /[.요]$/.test(out.text), out?.text);
+  // 알려드릴게요처럼 자연스러운 말은 막지 않는다
+  assert.equal(cleanAssistantLine("일정은 제가 알려드릴게요.", 100), "일정은 제가 알려드릴게요.");
 });
 
 test("되묻는 버튼의 말은 규칙이 바로 알아듣는 분명한 문장이다(AI를 다시 부르지 않는다)", async () => {
@@ -539,4 +563,34 @@ test("규칙 점수: 분명한 말은 높고, 가리키기만 하거나 여러 �
   for (const t of ["내일 9시꺼 끝났어", "내일 9시 일정 마무리 해줘", "수정해줘", "모레 3시 잔금 일정 다 했어요"]) assert.equal(routeAiText(t).kind, "aiTask", t);
   // 날씨 같은 잡담은 AI에게 보내지 않는다
   assert.equal(routeAiText("오늘 날씨 어때").kind, "ask");
+});
+
+test("비서 사용 통계: 허용된 이름의 건수만 받고, 문장 같은 다른 값은 버린다", async () => {
+  const { sanitizeAssistantStats } = await import("./aiAssistantAi");
+  assert.deepEqual(sanitizeAssistantStats({ rule: 3, ai_task: 1, text: "김철수 전화번호", ai_ask: 2.5, ask_button: -1, ask_typed: 999 }), { rule: 3, ai_task: 1, ask_typed: 50 });
+  assert.deepEqual(sanitizeAssistantStats(null), {});
+  assert.deepEqual(sanitizeAssistantStats([1, 2]), {});
+  assert.deepEqual(sanitizeAssistantStats({ rule: "3" }), {});
+});
+
+test("비서 사용 통계 모음: 건수를 모아 한 번에 보내고, 보내기가 실패해도 비서를 막지 않는다", async () => {
+  const { StatQueue } = await import("./aiAssistantStats");
+  const sent: unknown[] = [];
+  const q = new StatQueue((c) => void sent.push(c), 60_000);
+  q.add("rule");
+  q.add("rule");
+  q.add("ai_task");
+  assert.equal(sent.length, 0);
+  q.flush();
+  assert.deepEqual(sent, [{ rule: 2, ai_task: 1 }]);
+  q.flush();
+  assert.equal(sent.length, 1, "비어 있으면 보내지 않는다");
+  const bad = new StatQueue(() => Promise.reject(new Error("offline")), 60_000);
+  bad.add("rule");
+  assert.doesNotThrow(() => bad.flush());
+  const thrower = new StatQueue(() => {
+    throw new Error("x");
+  }, 60_000);
+  thrower.add("rule");
+  assert.doesNotThrow(() => thrower.flush());
 });

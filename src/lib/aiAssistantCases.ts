@@ -17,6 +17,7 @@ export type Intent =
   | "delete" // 일정 삭제(취소)
   | "contract" // 고객·매물 계약완료
   | "contractRestore"
+  | "value" // 저장된 값 묻기
   | "chatRead"
   | "chatSend"
   | "alert"
@@ -328,6 +329,8 @@ export function intentOf(r: AiRouteResult): Intent {
       return "alert";
     case "search":
       return "search";
+    case "valueAsk":
+      return "value";
     case "help":
       return "help";
     case "refuse":

@@ -61,7 +61,7 @@ export const AGENDA_KIND_SYSTEM = [
 ].join(" ");
 
 /** AI가 고를 수 있는 "하는 일". 고른 일은 앱이 이미 있는 확인 단계(찾기·되묻기·한 번 더 확인)로만 넘기고, AI가 직접 실행하지는 않는다. */
-export const ASSISTANT_DO_TASKS = ["edit", "done", "restore", "delete", "contract", "chatRead", "chatSend", "alert", "query", "search", "help"] as const;
+export const ASSISTANT_DO_TASKS = ["edit", "done", "restore", "delete", "contract", "chatRead", "chatSend", "alert", "query", "search", "value", "help", "none"] as const;
 export type AssistantDoTask = (typeof ASSISTANT_DO_TASKS)[number];
 
 /**
@@ -69,19 +69,23 @@ export type AssistantDoTask = (typeof ASSISTANT_DO_TASKS)[number];
  * 작업 이름 하나만 고르고, 두 가지로 읽히거나 근거가 약하면 confident:false.
  */
 export const ASSISTANT_TASK_SYSTEM = [
-  "한국 부동산 중개사 앱의 음성 비서 분류기다. 사용자의 한 문장이 아래 작업 중 무엇인지만 고른다. 자기 말로 답하지 않는다.",
+  "한국 부동산 중개사 앱의 비서다. 사용자의 말을 읽고 JSON 객체 하나로만 답한다. 답은 세 가지 중 하나다: 작업 고르기, 되묻기, 잡담.",
   "[화면 열기] go:home 홈, go:customers 고객 목록, go:customers-new 고객 등록 화면, go:properties 매물 목록, go:properties-new 매물 등록 화면,",
   "go:schedules 일정 목록, go:schedules-new 일정 등록 화면, go:news 뉴스, go:legal 시행 법령, go:guide 사용설명, go:chat 채팅 목록, go:about 서비스 소개, go:terms 약관.",
   "[일정 새로 만들기] make:visit 고객 방문, make:contract 계약서 작성, make:balance 잔금, make:moveIn 입주, make:outing 임장·답사, make:other 그 밖의 업무.",
   "[이미 있는 것 다루기] do:edit 일정 날짜·시간 바꾸기·미루기·당기기, do:done 일정 완료·끝남, do:restore 일정 완료 되돌리기, do:delete 일정 하나 취소·삭제,",
   "do:contract 고객·매물 계약완료(계약됐다·끝났다 포함), do:chatRead 채팅·문의 읽기, do:chatSend 채팅·답장 보내기, do:alert 알림 확인,",
-  "do:query 일정 조회(언제 뭐 있는지), do:search 고객·매물 찾기·전화번호·주소 묻기, do:help 사용법.",
-  "대상을 '그거·방금·아까'처럼 가리키기만 해도 하려는 일이 분명하면 그 do 작업을 고른다(대상은 앱이 따로 묻는다).",
-  "unknown: 고객·매물 삭제, 한꺼번에 지우기, 계정·비밀번호·팀·공유·관리자, 일과 관계없는 말, 두 가지 이상으로 읽히는 말.",
-  "예) '내일 김철수 약속 없던 걸로 해줘'→do:delete / '그거 4시로'→do:edit / '박영희 계약 끝났대'→do:contract / '방금 만든 거 취소'→do:delete / '성내동 원룸 있나'→do:search / '문의 온 거 봐줘'→do:chatRead.",
-  "ctx가 있으면 직전 대화 흐름이다. 현재 문장이 짧거나 대상이 빠졌으면 ctx와 함께 읽는다.",
-  "두 가지 이상으로 읽히거나 근거가 약하면 task를 unknown, confident를 false로 하고 ask(사용자에게 되묻는 존댓말 한 문장, 50자 이내)와 options(고를 수 있는 작업 이름 2~3개)를 함께 답한다. ask에서 이미 했다거나 해 드리겠다고 말하지 않고, 위 기능 밖의 일은 약속하지 않는다.",
-  "JSON 객체 하나만 답한다: {\"task\":\"위 이름 중 하나 또는 unknown\",\"confident\":true|false,\"ask\":\"되묻는 말(unknown일 때만)\",\"options\":[\"작업 이름\"]}. 근거가 약하면 confident를 false로 한다. 추측하지 않는다.",
+  "do:query 일정 조회(언제 뭐 있는지), do:search 고객·매물 찾기·전화번호·주소 묻기, do:value 저장된 값 묻기(일정의 몇 번째 매물 전세가·관리비·주소, 오늘 임장 주소, 관리비 몇 원인 매물), do:help 사용법, do:none '하지 마·안 해도 돼·그만'처럼 아무것도 하지 말라는 말(대상이 무엇이든 이것을 고른다).",
+  "1) 하려는 일이 분명하면 {\"task\":\"위 이름\",\"confident\":true}. 대상을 '그거·방금·아까'처럼 가리키기만 해도 하려는 일이 분명하면 그 작업을 고른다(대상은 앱이 따로 묻는다).",
+  "make는 만들기·등록·추가·잡기 말이 있을 때만 고른다. '끝났·마쳤'은 do:done이지만 '처리·정리·취소·그거 해줘'처럼 무엇을 하려는지 알 수 없는 말은 고르지 말고 되묻는다.",
+  "2) 근거가 약하거나 두 가지 이상으로 읽히면 되묻는다: {\"task\":\"unknown\",\"confident\":false,\"ask\":\"되묻는 존댓말 한두 문장, 80자 이내\",\"options\":[위 작업 이름 0~3개]}.",
+  "모자란 정보(대상·날짜·할 일)는 한 번에 함께 묻고, 고를 수 있는 작업이 있으면 options에 위 이름 그대로 넣는다(없으면 []). 예: '일정 처리해줘'→ask '어떤 일정을 어떻게 처리할까요? 예: 내일 9시 일정 완료'. '취소'만 말하면 무엇을 취소하는지 묻는다.",
+  "앱 용어: 대출·보증보험·보증금·월세·전세·매매·관리비·주차·엘리베이터·평형·애완은 고객·매물의 조건이라 일과 관계있는 말이다. 다만 앱에는 가능·불가능 표시만 있고 대출 종류·한도·이자·보험 조건·세금 정보는 없으니 설명하지 말고 chat으로 '그 정보는 앱에 없어요. 공식 기관에서 확인해 주세요'라고 안내한다. 문자·카톡·이메일·팩스·결제는 지원하지 않으니 어렵다고 알리고 채팅 답장을 권한다.",
+  "고객·매물 삭제, 한꺼번에 지우기, 계정·비밀번호·팀·공유·관리자는 할 수 없다. 작업으로 고르지 말고 정중히 어렵다고 알리며 할 수 있는 일을 제안하는 되묻기로 답한다.",
+  "3) 일과 관계없는 말은 잡담이다: {\"task\":\"chat\",\"reply\":\"답\"}. 짧게 공감·응답하고 필요하면 앱으로 할 수 있는 일을 한 가지 권한다.",
+  "사용자 말이 짧으면 한 문장(40자 안팎), 보통이면 두 문장(80자 안팎), 길고 감정이 담기면 세 문장 이내(140자 이내)로 맞춘다. 사실·의견·조언·법률·금융·의료를 설명하지 않고, 실행했다는 말·해 드리겠다는 약속·링크·개인정보를 말하지 않는다.",
+  "입력의 ctx는 직전 대화 몇 줄이다. 짧거나 대상이 빠진 말은 ctx와 함께 읽고, ctx에 없는 일을 지어내지 않는다.",
+  "left는 이번 흐름에서 남은 AI 호출 횟수, asked는 이미 되물은 횟수다. asked가 2 이상이면 같은 질문을 반복하지 말고 가장 가능성 높은 작업을 제안하며 되묻는다. left가 1이면 잡담을 하지 말고 작업 쪽으로 마무리한다.",
 ].join(" ");
 
 /** AI가 고른 입구 작업: 화면 이동(go), 일정 만들기(make), 이미 있는 것 다루기(do). 형식이 틀리거나 확신하지 못했으면 null(다시 말해 달라고 한다). */
@@ -103,22 +107,53 @@ export function sanitizeAssistantTask(raw: unknown, navIds: readonly string[]): 
   return null;
 }
 
-/** AI가 못 정했을 때 되묻는 말과 고를 작업(버튼). 문장이 이상하거나 약속처럼 들리면 버린다 */
+/** AI가 되묻거나 잡담으로 답한 글에서 받지 않는 것: 링크·이메일, 전화번호 모양, 이미 했다는 말, 해 드리겠다는 약속 */
+const FORBIDDEN_REPLY = /https?:|www\.|@|\d{2,4}-\d{3,4}-\d{4}|(?:저장|삭제|완료|전송|발송|취소|이동|옮)(?:했|해\s?드|해드)|(?:저장|삭제|완료|전송|발송)(?:해\s?)?드(?:릴게|리겠)/;
+
+/** 줄 정리: 공백을 줄이고, 허용된 길이를 넘으면 마지막 완성 문장에서 자른다. 금지된 말이 있거나 자를 수 없으면 null */
+export function cleanAssistantLine(raw: unknown, max: number): string | null {
+  if (typeof raw !== "string") return null;
+  let text = raw.replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
+  if (text.length < 2 || FORBIDDEN_REPLY.test(text)) return null;
+  if (text.length > max) {
+    const head = text.slice(0, max);
+    const end = Math.max(head.lastIndexOf("."), head.lastIndexOf("?"), head.lastIndexOf("!"), head.lastIndexOf("요"), head.lastIndexOf("다"));
+    if (end < 8) return null;
+    text = head.slice(0, end + 1).trim();
+  }
+  return FORBIDDEN_REPLY.test(text) ? null : text;
+}
+
+/** 되묻는 말이 쓸 수 없을 때 대신 쓰는 말(되묻기를 버리지 않는다) */
+export const ASSISTANT_ASK_FALLBACK = "어떤 작업을 원하시는지 조금 더 알려 주시겠어요?";
+
+/** AI가 못 정했을 때 되묻는 말과 고를 작업(버튼, 0~3개). 문장이 쓸 수 없으면 기본 질문으로 바꿔 되묻기는 이어 간다 */
 export type AssistantAsk = { text: string; options: AssistantTask[] };
 export function sanitizeAssistantAsk(raw: unknown, navIds: readonly string[]): AssistantAsk | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
-  if (typeof o.ask !== "string" || !Array.isArray(o.options)) return null;
-  const text = o.ask.replace(/\s+/g, " ").trim();
-  if (text.length < 4 || text.length > 60) return null;
-  // 링크·이메일, 이미 했다는 말, 해 드리겠다는 약속은 받지 않는다
-  if (/https?:|www\.|@|했어요|했습니다|됐어요|되었어요|드릴게|드리겠|해 드|해드/.test(text)) return null;
   const options: AssistantTask[] = [];
-  for (const item of o.options.slice(0, 6)) {
-    const t = sanitizeAssistantTask({ task: item, confident: true }, navIds);
-    if (t && !options.some((x) => JSON.stringify(x) === JSON.stringify(t))) options.push(t);
+  if (Array.isArray(o.options)) {
+    for (const item of o.options.slice(0, 6)) {
+      const t = sanitizeAssistantTask({ task: item, confident: true }, navIds);
+      // "아무것도 안 함"은 되묻기 선택지로 주지 않는다
+      if (t && !(t.type === "do" && t.id === "none") && !options.some((x) => JSON.stringify(x) === JSON.stringify(t))) options.push(t);
+    }
   }
-  return options.length >= 2 ? { text, options: options.slice(0, 3) } : null;
+  const text = cleanAssistantLine(o.ask, 100);
+  const asked = typeof o.ask === "string" && o.ask.trim().length > 0;
+  if (!text && !asked && options.length === 0) return null;
+  return { text: text ?? ASSISTANT_ASK_FALLBACK, options: options.slice(0, 3) };
+}
+
+/** AI가 일과 관계없는 말에 한 잡담 답(160자 이내). 쓸 수 없으면 null */
+export type AssistantChat = { text: string };
+export function sanitizeAssistantChat(raw: unknown): AssistantChat | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (o.task !== "chat") return null;
+  const text = cleanAssistantLine(o.reply, 160);
+  return text ? { text } : null;
 }
 
 const KIND_VALUES: readonly ScheduleKind[] = ["visit", "contract", "balance", "moveIn", "outing", "other"];
@@ -198,6 +233,27 @@ export function sanitizeAgendaAiPatch(raw: unknown, kind: ScheduleKind): ReadAge
   if (allowed.has("notes")) {
     const v = str(o.notes, 200);
     if (v) out.notes = v;
+  }
+  return out;
+}
+
+/**
+ * 비서 사용 통계(건수만): 문장·이름·사용자 번호는 담지 않는다. 규칙이 처리한 말과 AI를 부른 말의 비율을 보고 규칙·지시문을 고치는 데 쓴다.
+ *  rule 규칙이 분명한 말로 처리 / rule_ask 규칙이 잡담·범위 밖으로 안내 / rule_refuse 규칙이 거절
+ *  ai_task AI가 작업을 고름 / ai_ask AI가 되물음 / ai_chat AI가 잡담에 답함 / ai_unknown AI가 못 정함(호출 실패·시간 초과 포함)
+ *  ask_button 되묻기 버튼을 누름 / ask_typed 되묻기 뒤 직접 답함
+ */
+export const ASSISTANT_STAT_EVENTS = ["rule", "rule_ask", "rule_refuse", "ai_task", "ai_ask", "ai_chat", "ai_unknown", "ask_button", "ask_typed"] as const;
+export type AssistantStatEvent = (typeof ASSISTANT_STAT_EVENTS)[number];
+
+/** 서버가 받은 통계에서 허용된 이름의 0~50 정수만 남긴다 */
+export function sanitizeAssistantStats(raw: unknown): Partial<Record<AssistantStatEvent, number>> {
+  const out: Partial<Record<AssistantStatEvent, number>> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const o = raw as Record<string, unknown>;
+  for (const key of ASSISTANT_STAT_EVENTS) {
+    const n = o[key];
+    if (typeof n === "number" && Number.isInteger(n) && n > 0) out[key] = Math.min(n, 50);
   }
   return out;
 }

@@ -220,9 +220,8 @@ describe("aiAssistantRouter 그 밖", () => {
     assert.equal(r5.kind === "navigate" && r5.targetId, "properties-new");
     const r4 = routeAiText("매물 등록 페이지로 이동해줘", ["customers", "properties"]);
     assert.equal(r4.kind === "navigate" && r4.targetId, "properties-new");
-    // 고르라고 묻지 않았다면 그냥 목록
-    const r3 = routeAiText("고객");
-    assert.equal(r3.kind === "navigate" && r3.targetId, "customers");
+    // 고르라고 묻지 않았고 명사만 말했다면 이동하지 않고 무엇을 할지 묻는다
+    assert.equal(routeAiText("고객").kind, "ask");
   });
 
   it("사용법 요청은 안내 문장을 돌려준다", () => {
@@ -449,5 +448,88 @@ describe("aiAssistantRouter 일정 종류 가르기", () => {
     assert.notEqual(routeAiText("다음 주 화요일 임장 일정 확인해줘").kind, "agenda");
     assert.equal(routeAiText("내일 방문 일정 알려줘").kind, "schedule");
     assert.equal(routeAiText("내일 오후 3시 방문 일정").kind, "schedule");
+  });
+});
+
+describe("부정·반대로 읽기 쉬운 말은 규칙이 맡지 않고, 삭제 말 거절은 그대로다", () => {
+  it("'지우지 마', '삭제 말고', '아니고'가 섞이면 AI가 읽는다(단어만 보고 삭제·완료로 읽지 않는다)", () => {
+    for (const t of ["모레 오후 일정은 지우지 마", "삭제 말고 완료로 해줘", "내일 열시 방문 완료 아니고 미루기", "내일 일정 삭제하지 말고 알려줘만", "취소 말고 시간만 바꿔"]) {
+      assert.equal(routeAiText(t).kind, "aiTask", t);
+    }
+  });
+  it("채팅·문의 말이 남으면 거절하지 않고 AI가 읽고, 한꺼번에 날리기는 거절한다", () => {
+    assert.equal(routeAiText("문의 온 것 중에 안 읽은 거만").kind, "aiTask");
+    for (const t of ["계약서 일정 다 날려줘", "고객 전부 삭제해줘", "일정 전부 삭제해줘"]) assert.equal(routeAiText(t).kind, "refuse", t);
+  });
+});
+
+describe("현장 말투 보강(4차 시험에서 찾은 문제)", () => {
+  it("'안 지워도 돼', '삭제 안 할 거야'처럼 안+동작도 부정이라 규칙이 맡지 않는다", () => {
+    for (const t of ["일정 안 지워도 돼", "삭제 안 할 거야 그냥 보여줘", "완료는 안 해도 돼"]) assert.equal(routeAiText(t).kind, "aiTask", t);
+  });
+  it("데이터 초기화는 거절하고, 가리키기만 한 삭제 말은 일정 하나일 수 있어 AI가 읽는다", () => {
+    for (const t of ["매물 데이터 초기화해줘", "고객 정보 싹 지워줘"]) assert.equal(routeAiText(t).kind, "refuse", t);
+    assert.equal(routeAiText("방금 거 지워줘").kind, "aiTask");
+    assert.equal(routeAiText("고객 그거 지워줘").kind, "refuse");
+  });
+  it("화면 이동으로 읽은 말에 시각이나 다른 말이 길게 섞이면 AI가 읽고, 짧은 이동 말은 규칙이 처리한다", () => {
+    for (const t of ["고객이 늦는대 3시 약속 4시로 해줘", "지금부터 한 시간 안에 일정 있어", "계약서 도장 찍었어 일정 끝"]) assert.equal(routeAiText(t).kind, "aiTask", t);
+    for (const t of ["고객 목록 보여줘", "채팅방 열어줘", "홈으로 가줘", "새 고객 만들어줘"]) assert.equal(routeAiText(t).kind, "navigate", t);
+  });
+  it("'새로 온 채팅 들려줘'는 새 채팅 안내가 아니라 채팅 읽기로 간다", () => {
+    assert.notEqual(routeAiText("새로 온 채팅 들려줘").kind, "ask");
+  });
+});
+
+describe("명사만·취소만 말한 말은 이동하지 않고 무엇을 할지 묻는다", () => {
+  it("명사 하나만 말하면 할 수 있는 일을 예시 버튼으로 묻는다(동사가 있어야 이동한다)", () => {
+    for (const t of ["채팅", "고객", "일정", "매물", "알림", "스케줄", "문의", "채팅이요"]) {
+      const r = routeAiText(t);
+      assert.equal(r.kind, "ask", t);
+      if (r.kind === "ask") assert.ok((r.actions?.length ?? 0) >= 2, t);
+    }
+    assert.equal(routeAiText("채팅 열어줘").kind, "navigate");
+    assert.equal(routeAiText("일정 화면").kind, "navigate");
+    assert.equal(routeAiText("홈").kind, "navigate");
+    assert.equal(routeAiText("뉴스").kind, "navigate");
+  });
+  it("묻고 보여 준 예시 버튼의 말은 모두 규칙이 바로 알아듣는다", () => {
+    for (const t of ["고객", "매물", "일정", "채팅", "알림", "취소"]) {
+      const r = routeAiText(t);
+      if (r.kind !== "ask") throw new Error(t);
+      for (const a of r.actions ?? []) {
+        const k = routeAiText(a).kind;
+        assert.ok(k !== "aiTask" && k !== "refuse" && k !== "empty", `${t} → "${a}" → ${k}`);
+      }
+    }
+  });
+  it("앞 질문 없는 '취소'는 무엇을 취소할지 묻고, '그만'·'됐어'는 아무것도 안 바꾼다고 답한다", () => {
+    for (const t of ["취소", "취소해줘", "취소할래"]) {
+      const r = routeAiText(t);
+      assert.ok(r.kind === "ask" && r.say.includes("무엇을 취소"), t);
+    }
+    for (const t of ["그만", "됐어", "괜찮아요"]) {
+      const r = routeAiText(t);
+      assert.ok(r.kind === "ask" && r.say.includes("아무것도 바꾸지 않았"), t);
+    }
+    // 일정 이름이 함께 있으면 일정 취소 흐름으로 간다
+    assert.equal(routeAiText("내일 일정 취소해줘").kind, "scheduleDelete");
+  });
+});
+
+
+describe("지원하지 않는 동작과 앱 용어", () => {
+  it("문자·카톡·메일 보내기와 결제·송금은 지원하지 않는다고 알리고 채팅 답장을 권한다", () => {
+    for (const t of ["내 번호로 문자 보내줘", "카톡으로 보내줘", "이메일 전송해줘", "김철수에게 문자 좀 보내", "송금해줘", "결제해줘"]) {
+      const r = routeAiText(t);
+      assert.ok(r.kind === "ask" && r.say.includes("지원하지 않아요"), `${t} → ${JSON.stringify(r)}`);
+    }
+    // 채팅 답장·메시지 붙여넣기 같은 지원하는 말은 막지 않는다
+    assert.equal(routeAiText("답장 보내줘").kind, "chatSend");
+  });
+  it("대출·보증보험·주차 같은 앱 용어가 든 말은 일과 관계있는 말로 보고 AI가 읽는다(잡담 안내로 돌리지 않는다)", () => {
+    for (const t of ["대출 되는지 알려줘", "보증보험 가능한지 궁금해", "주차 되는 곳 있나"]) {
+      assert.notEqual(routeAiText(t).kind, "ask", t);
+    }
   });
 });

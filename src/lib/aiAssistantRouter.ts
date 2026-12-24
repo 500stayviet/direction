@@ -2,6 +2,7 @@
  * 비서 문장을 규칙으로 해석하는 라우터(0단계). AI를 부르지 않는다.
  * 결과는 이동·사용법·되묻기·거절 중 하나이고, 업무 데이터는 읽거나 쓰지 않는다.
  */
+import { parseValueQuestion, type ValueQuery } from "@/lib/aiAssistantValues";
 import {
   AI_ASK_WHICH_PLACE,
   AI_ASK_WHICH_PROPERTY,
@@ -47,6 +48,8 @@ export type AiRouteResult =
   | { kind: "alertRead" }
   /** 일 문장 같은데 규칙이 못 풀었다: AI에게 작업 종류만 한 번 묻고, 모르면 다시 말해 달라고 한다 */
   | { kind: "aiTask" }
+  /** 저장된 값 묻기(읽기만): 일정의 N번째 매물 값·임장 주소·값 조건으로 매물 찾기. 값은 앱이 저장된 데이터에서 읽는다 */
+  | { kind: "valueAsk"; query: ValueQuery }
   /** 되묻기·안내. actions 가 있으면 눌러 볼 수 있는 예시 문장 버튼으로 함께 보여 준다 */
   | { kind: "ask"; say: string; actions?: string[] }
   | { kind: "choose"; say: string; choices: { targetId: string; label: string; href: string }[] }
@@ -64,6 +67,8 @@ export function normalizeAiText(raw: string): string {
 const REFUSE_WORDS = [
   "삭제", "지워", "지우", "탈퇴", "계정", "비밀번호", "비번", "아이디", "로그아웃",
   "관리자", "팀", "협업", "공유", "알림설정", "알람설정",
+  "초기화", "리셋", "포맷", "싹비워", "다비워", "전부비워",
+  "다날려", "전부날려", "모두날려", "싹날려", "다없애", "전부없애", "모두없애",
 ];
 /** 아래 안내로 풀리지 않은 채팅·문의 말은 거절한다 */
 const REFUSE_REST_WORDS = ["채팅", "문의"];
@@ -122,9 +127,9 @@ const SCHEDULE_ENTITY_WORDS = ["일정", "스케줄", "방문", "계약서", "�
 /** 일 문장 같은 말: 규칙이 못 풀어도 AI에게 한 번 물어볼 만한 말 */
 /** 대상 말은 없어도 이미 있는 것을 바꾸·끝내·취소하는 말("그거 4시로 바꿔줘", "방금 만든 거 취소해줘")은 일 문장으로 보고 AI에게 넘긴다 */
 const ACTION_WORDS = /바꿔|바꿀|바꾸|옮겨|옮기|미뤄|미루|당겨|취소|삭제|지워|완료|끝났|끝난|되돌|복구|계약|보내|전송|답장/;
-const WORK_HINT = /\d|시간|약속|메시지|연락|예약|땡겨|당겨|살려|반으로/;
+const WORK_HINT = /\d|몇시|언제|누구|방법|궁금|오전으로|오후로|꺼|시간|약속|메시지|연락|예약|땡겨|당겨|살려|반으로/;
 const CHITCHAT_HINT = /날씨|기온|점심|저녁|아침밥|메뉴|맛집|뭐먹|주식|코인|노래/;
-const WORK_WORDS = /고객|손님|매물|일정|스케줄|방문|계약|잔금|입주|임장|전화|주소|등록|수정|알림|채팅|문의|보증금|월세|전세|매매|뉴스|법령|목록|화면|열어|보여|만들|잡아|네비|내비|소개|약관|집|건물|상가|사무실|원룸|투룸|아파트|빌라/;
+const WORK_WORDS = /대출|보증보험|보험|관리비|주차|엘리베이터|평형|반려|고객|손님|매물|일정|스케줄|방문|계약|잔금|입주|임장|전화|주소|등록|수정|알림|채팅|문의|보증금|월세|전세|매매|뉴스|법령|목록|화면|열어|보여|만들|잡아|네비|내비|소개|약관|집|건물|상가|사무실|원룸|투룸|아파트|빌라/;
 
 /** 날짜·시간·만들기 말을 빼도 일정 내용(이름·장소·할 일)이 남는 문장인가 */
 function hasAgendaContent(raw: string): boolean {
@@ -427,9 +432,51 @@ function findPlaces(t: string): string[] {
 /**
  * @param pending 직전에 "골라 주세요"라고 물은 곳들. 이어서 "고객"처럼 짧게 답하면 그중에서 고른 것으로 본다.
  */
+/** 지원하지 않는 동작: 문자·카톡·이메일·팩스 보내기, 결제·송금·이체 */
+const UNSUPPORTED_SEND = /(문자|카톡|카카오톡|이메일|메일|팩스|sms)(?:메시지|로|를|을|좀|도)?.{0,8}(?:보내|전송|발송|쏴)/i;
+const UNSUPPORTED_MONEY = /(?:결제|송금|이체|입금)(?:해|하|좀|시켜)/;
+function unsupportedAnswer(t: string): AiRouteResult | null {
+  if (UNSUPPORTED_SEND.test(t)) {
+    const what = t.match(/문자|카톡|카카오톡|이메일|메일|팩스|sms/i)?.[0] ?? "그 방법";
+    return { kind: "ask", say: `${what} 보내기는 지원하지 않아요. 앱에서는 채팅으로 답장을 보낼 수 있어요.`, actions: ["채팅 읽어줘", "답장 보내줘"] };
+  }
+  if (UNSUPPORTED_MONEY.test(t)) return { kind: "ask", say: "결제나 송금은 지원하지 않아요. 일정, 고객, 매물, 채팅 관련 작업을 도와드릴 수 있어요.", actions: ["오늘 일정 알려줘", "고객 목록 보여줘"] };
+  return null;
+}
+
+/** 명사 하나만 말한 말: 이동이 아니라 "무엇을 할지" 묻는다. 화면 하나뿐인 말(홈·뉴스·법령·약관 등)은 그대로 이동한다 */
+const BARE_NOUNS: { re: RegExp; say: string; actions: string[] }[] = [
+  { re: /^(?:고객|손님|고객님|고객들)$/, say: "고객으로 무엇을 할까요? 이렇게 말씀해 보세요.", actions: ["고객 목록 보여줘", "고객 등록해줘", "김철수 전화번호 알려줘"] },
+  { re: /^(?:매물|매물들)$/, say: "매물로 무엇을 할까요? 이렇게 말씀해 보세요.", actions: ["매물 목록 보여줘", "매물 등록해줘", "성내동 원룸 찾아줘"] },
+  { re: /^(?:일정|스케줄|일정들)$/, say: "일정으로 무엇을 할까요? 이렇게 말씀해 보세요.", actions: ["오늘 일정 알려줘", "일정 만들어줘", "내일 일정 옮겨줘"] },
+  { re: /^(?:채팅|채팅방|문의|대화방)$/, say: "채팅으로 무엇을 할까요? 이렇게 말씀해 보세요.", actions: ["채팅 목록 열어줘", "채팅 읽어줘", "답장 보내줘"] },
+  { re: /^(?:알림|알람)$/, say: "알림으로 무엇을 할까요? 이렇게 말씀해 보세요.", actions: ["새 알림 읽어줘", "홈으로 가줘"] },
+];
+function bareNounAnswer(t: string): AiRouteResult | null {
+  const noun = t.replace(/(?:이요|요|쪽|을|를|은|는|이|가|좀)$/, "");
+  const hit = BARE_NOUNS.find((b) => b.re.test(noun));
+  return hit ? { kind: "ask", say: hit.say, actions: hit.actions } : null;
+}
+/** 앞 질문 없이 "취소"만 말한 말 */
+const BARE_CANCEL = /^(?:취소|취소요|취소해|취소해줘|취소해주세요|취소할래|취소할게|취소할래요|취소하자)$/;
+/** 아무것도 하지 말라는 말 */
+const BARE_STOP = /^(?:그만|그만해|그만할게|그만할게요|그만둘게|그만둘래|그만둘게요|됐어|됐어요|됐다|괜찮아|괜찮아요|안할래|안할게|안할래요)$/;
+
 function routeByRules(raw: string, pending: readonly string[], now: Date): AiRouteResult {
   const t = normalizeAiText(raw);
   if (!t) return { kind: "empty" };
+
+  // 지원하지 않는 동작(문자·카톡·메일 보내기, 결제·송금): 지원하지 않는다고 알리고 가까운 기능을 권한다
+  const unsupported = unsupportedAnswer(t);
+  if (unsupported) return unsupported;
+  // 명사만 말한 경우("채팅", "고객", "일정"): 동사가 없으면 어떤 일인지 모르니 이동하지 않고 할 수 있는 일을 예시로 묻는다
+  // (둘 중 고르라고 물은 직후의 짧은 답은 아래 고르기가 맡는다)
+  const bare = pending.length === 0 ? bareNounAnswer(t) : null;
+  if (bare) return bare;
+  // 앞 질문 없이 "취소"만 말한 경우(진행 중인 확인 질문에 대한 "취소"는 대화창이 먼저 처리한다): 무엇을 취소하는지 묻는다
+  if (BARE_CANCEL.test(t)) return { kind: "ask", say: "무엇을 취소할까요? 일정을 취소하거나, 방금 하던 작업을 그만둘 수 있어요.", actions: ["일정 취소해줘", "그만할게요"] };
+  // 아무것도 하지 말라는 말("그만", "됐어", "괜찮아")
+  if (BARE_STOP.test(t)) return { kind: "ask", say: "알겠어요. 아무것도 바꾸지 않았어요. 필요하실 때 말씀해 주세요." };
 
   // 일정 취소·삭제는 그 일정만 지운다(찾고 확인을 받는다). 고객·매물 삭제나 한꺼번에 지우기는 아래에서 거절한다
   if (isScheduleDelete(t)) return { kind: "scheduleDelete" };
@@ -446,7 +493,7 @@ function routeByRules(raw: string, pending: readonly string[], now: Date): AiRou
   if (isChatSendLoose(t)) return { kind: "chatSend" };
   if (isChatDo(t)) {
     // 새 채팅은 매물 상세의 문의하기에서만 시작한다
-    if ((t.includes("새채팅") || t.includes("새로")) && !/있|왔|확인|읽/.test(t)) {
+    if ((t.includes("새채팅") || t.includes("새로")) && !/있|왔|확인|읽|온|들려|들어|알려/.test(t)) {
       return { kind: "ask", say: "새 채팅은 매물 상세 화면의 문의하기에서 시작할 수 있어요. 이미 있는 채팅에는 '답장 보내줘'라고 말씀해 주세요." };
     }
     if (CHAT_SEND_WORDS.some((w) => t.includes(w))) return { kind: "chatSend" };
@@ -458,9 +505,8 @@ function routeByRules(raw: string, pending: readonly string[], now: Date): AiRou
   // 고객·매물 카드의 계약완료·복구
   const contract = contractAnswer(t);
   if (contract) return contract;
-  if (REFUSE_REST_WORDS.some((w) => t.includes(w))) {
-    return { kind: "refuse", say: AI_NOT_SUPPORTED };
-  }
+  // 채팅·문의 말인데 위에서 풀리지 않았다("채팅", "문의 온 것 중에 안 읽은 거만"): 거절하지 않고 AI가 읽는다
+  if (REFUSE_REST_WORDS.some((w) => t.includes(w))) return { kind: "aiTask" };
 
   // "내일 3시 김철수 고객 방문 일정 만들어줘": 방문 일정을 새로 만드는 말(등록된 일정을 가리키는 말은 제외)
   const tn = t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "");
@@ -555,14 +601,16 @@ function routeByRules(raw: string, pending: readonly string[], now: Date): AiRou
 
 /** 규칙이 아는 말(날짜·시각·대상·동작·말끝·조사). 이걸 지우고 남는 글자가 많을수록 규칙이 모르는 말이 많다 */
 const KNOWN_WORDS =
-  /오늘|내일|모레|글피|어제|그제|이번|다음|지난|주말|평일|월요일|화요일|수요일|목요일|금요일|토요일|일요일|오전|오후|아침|점심|저녁|새벽|낮|밤|\d+|[일이삼사오육칠팔구십영공한두세네]+(?:시|분|일|월|주|번)|반|시|분|일정|스케줄|고객|손님|매물|계약서|계약|잔금|방문|입주|임장|답사|채팅|문의|알림|목록|리스트|명단|화면|페이지|메뉴|홈|뉴스|법령|사용설명|설명|서비스|소개|약관|완료|복구|되돌|취소|삭제|지워|지우|옮겨|옮기|바꿔|바꾸|바꿀|미뤄|미루|당겨|변경|수정|고쳐|보내|전송|답장|읽어|알려|보여|확인|열어|이동|가줘|가자|갈래|들어가|해줘|해주세요|해줄래|해줄|해주라|해요|해봐|하자|할게|할래|부탁|좀|제발|주세요|줘요|줄래|줘|요|만들|등록|추가|입력|작성|잡아|잡을|넣어|있어|있나|뭐|언제|몇|어디|누구|전화번호|연락처|주소|는|은|이|가|을|를|에|의|로|으로|도|만|랑|와|과|에서|부터|까지|한|된|할|인|꺼|거|것|좀/g;
+  /어줘|아줘|어봐|아봐|봐줘|줘봐|채팅방|대화방|새|열두|열한|열|스물|오늘|내일|모레|글피|어제|그제|이번|다음|지난|주말|평일|월요일|화요일|수요일|목요일|금요일|토요일|일요일|오전|오후|아침|점심|저녁|새벽|낮|밤|\d+|[일이삼사오육칠팔구십영공한두세네]+(?:시|분|일|월|주|번)|반|시|분|일정|스케줄|고객|손님|매물|계약서|계약|잔금|방문|입주|임장|답사|채팅|문의|알림|목록|리스트|명단|화면|페이지|메뉴|홈|뉴스|법령|사용설명|설명|서비스|소개|약관|완료|복구|되돌|취소|삭제|지워|지우|옮겨|옮기|바꿔|바꾸|바꿀|미뤄|미루|당겨|변경|수정|고쳐|보내|전송|답장|읽어|알려|보여|확인|열어|이동|가줘|가자|갈래|들어가|해줘|해주세요|해줄래|해줄|해주라|해요|해봐|하자|할게|할래|부탁|좀|제발|주세요|줘요|줄래|줘|요|만들|등록|추가|입력|작성|잡아|잡을|넣어|있어|있나|뭐|언제|몇|어디|누구|전화번호|연락처|주소|는|은|이|가|을|를|에|의|로|으로|도|만|랑|와|과|에서|부터|까지|한|된|할|인|꺼|거|것|좀/g;
 /** 여러 가지로 읽히는 동작 말: 이것만 있고 분명한 동작 말이 없으면 규칙은 맡지 않는다 */
 const VAGUE_ACTION = /마무리|처리|정리|넘겨|넘어|해결|없던|없애|빼줘|빼놔|그만|접어|미리|뒤로/;
 const CLEAR_ACTION = /완료|복구|되돌|취소|삭제|지워|지우|옮겨|옮기|바꿔|바꾸|바꿀|미뤄|미루|당겨|변경|수정|고쳐|보내|전송|답장|읽어|알려|보여|열어|이동|만들|등록|추가|입력|잡아|잡을|넣어|계약완료|계약종료/;
 /** 이름·동네·보낼 말이 문장에 섞이는 말(찾기·전화·채팅 보내기) */
 const SEARCH_OR_SEND = /찾아|찾기|검색|전화|연락처|번호|주소|보내|전송|답장|라고|한테|에게/;
+/** 부정·되돌림 말: 이 말이 있으면 단어 뜻이 뒤집힐 수 있다 */
+const NEGATION = /말고|말아|말라|하지마|하지말|지마|지말|아니고|아니라|안하고|않고|않게|없이|아니야|아냐|안지|안삭제|안취소|안할|안해|안끝|안완료|않아도|안돼|지않/;
 /** "다시 살려줘"처럼 되돌리기·반복이 섞인 말 */
-const REVERSAL_AMBIG = /살려|되살|다시|또/;
+const REVERSAL_AMBIG = /살려|되살|다시|또|풀어|풀기|도로|돌려놔/;
 /** 만들기 말: 일정 만들기로 읽으려면 이 말이 분명히 있어야 한다 */
 const MAKE_VERB = /만들|만드|등록|추가|잡아|잡을|잡자|넣어|넣을|입력|작성|예약|올려|올릴|생성|새일정|새스케줄/;
 /** 대상을 가리키기만 하는 말("그거", "방금 만든 거") */
@@ -575,7 +623,7 @@ const SCORED_KINDS = new Set<AiRouteResult["kind"]>(["agenda", "agendaPick", "ag
 export type RuleScore = { score: number; leftover: string; reasons: string[] };
 
 /** 규칙이 이 문장을 맡아도 되는 정도(0~100). 분명한 동작 말이 있고, 규칙이 모르는 말이 남지 않을수록 높다 */
-export function ruleScore(raw: string): RuleScore {
+export function ruleScore(raw: string, kind?: AiRouteResult["kind"]): RuleScore {
   const t = normalizeAiText(raw);
   const reasons: string[] = [];
   let score = 100;
@@ -591,6 +639,11 @@ export function ruleScore(raw: string): RuleScore {
   if (POINTING.test(t)) {
     score -= 50;
     reasons.push("대상을 가리키기만 함 -50");
+  }
+  // 화면 이동·조회로 읽은 말인데 규칙이 모르는 말이 남거나 숫자·"~로"(옮길 곳)가 섞이면 다른 일을 하려는 말일 수 있다
+  if ((kind === "navigate" || kind === "schedule") && (/시로|시반으로|분으로|요일로|오후로|오전으로/.test(t) || (kind === "navigate" && (/\d+시|\d+분/.test(t) || leftover.length >= 4)))) {
+    score -= 50;
+    reasons.push("이동·조회로 읽기엔 다른 말이 섞임 -50");
   }
   if (REVERSAL_AMBIG.test(t)) {
     score -= 50;
@@ -610,7 +663,16 @@ export function ruleScore(raw: string): RuleScore {
 
 /** 말을 알아듣는 입구. 규칙이 처리한 결과도 점수가 낮으면 AI에게 넘긴다 */
 export function routeAiText(raw: string, pending: readonly string[] = [], now: Date = new Date()): AiRouteResult {
+  // 저장된 값을 묻는 말은 규칙이 읽는다(부정·되묻는 중이 아닐 때)
+  if (pending.length === 0 && !NEGATION.test(normalizeAiText(raw))) {
+    const query = parseValueQuestion(raw, now);
+    if (query) return { kind: "valueAsk", query };
+  }
   const r = routeByRules(raw, pending, now);
+  // 부정("지우지 마", "삭제 말고 완료로", "취소 아니고 미루기"): 단어만 보면 반대로 읽으니 규칙은 맡지 않고 AI가 읽는다
+  if (NEGATION.test(normalizeAiText(raw)) && r.kind !== "empty" && r.kind !== "help" && r.kind !== "choose" && r.kind !== "ask") return { kind: "aiTask" };
+  // "방금 거 지워줘"처럼 고객·매물·전체를 말하지 않고 가리키기만 한 삭제 말은 거절하지 않고 AI가 읽는다(일정 하나 삭제일 수 있다)
+  if (r.kind === "refuse" && POINTING.test(normalizeAiText(raw)) && !/고객|손님|매물|계정|전부|모두|전체|싹|다지|비번|팀|공유/.test(normalizeAiText(raw))) return { kind: "aiTask" };
   if (!SCORED_KINDS.has(r.kind)) return r;
   // 만들기 말 없이 종류·날짜만 보고 일정 만들기로 읽은 결과("모레 3시 잔금 일정 다 했어요")는 맡지 않는다
   if (r.kind === "agenda" || r.kind === "agendaPick" || r.kind === "agendaClassify") {
@@ -618,5 +680,7 @@ export function routeAiText(raw: string, pending: readonly string[] = [], now: D
     const n = normalizeAiText(raw);
     return MAKE_VERB.test(n) && !POINTING.test(n) ? r : { kind: "aiTask" };
   }
-  return ruleScore(raw).score >= RULE_SCORE_MIN ? r : { kind: "aiTask" };
+  // 채팅 보내기는 되돌릴 수 없으니 "답장 왔나 확인해줘"처럼 읽는 말이 섞이면 맡지 않는다
+  if (r.kind === "chatSend" && /왔|확인|있나|있어|읽/.test(normalizeAiText(raw))) return { kind: "aiTask" };
+  return ruleScore(raw, r.kind).score >= RULE_SCORE_MIN ? r : { kind: "aiTask" };
 }

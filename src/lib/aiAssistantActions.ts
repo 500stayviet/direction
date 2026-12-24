@@ -127,7 +127,10 @@ export function assistantOptionText(task: import("@/lib/aiAssistantAi").Assistan
       return "오늘 일정 알려줘";
     case "search":
       return "고객 목록 보여줘";
+    case "value":
+      return "오늘 임장할 곳 주소가 뭐야";
     case "help":
+    case "none":
       return "사용법 알려줘";
   }
 }

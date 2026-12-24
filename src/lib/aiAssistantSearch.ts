@@ -66,7 +66,7 @@ export function matchesCustomerWord(c: Customer, word: string): boolean {
 }
 
 /** 본인 것이고 팀·협업·사이트내로 공유하지 않았는지 */
-function isPrivateOwn(
+export function isPrivateItem(
   item: { ownerUserId?: string; workspaceShared?: boolean; networkShared?: boolean; siteShared?: boolean },
   myId: string | null
 ): boolean {
@@ -88,7 +88,7 @@ function customerEntry(c: Customer): SearchEntry {
   };
 }
 
-function propertyEntry(p: ListedProperty): SearchEntry {
+export function propertyEntry(p: ListedProperty): SearchEntry {
   const view = propertyAddressView(p as PropertyWithUnit);
   const deal = p.dealType ? agendaDealLine({ dealType: p.dealType, terms: agendaCustomerLines(p).terms }) : "";
   return {
@@ -110,8 +110,8 @@ export function searchCustomers(o: {
   limit?: number;
 }): SearchResult {
   const matched = o.items.filter((c) => o.words.every((w) => matchesCustomerWord(c, w)));
-  const mine = matched.filter((c) => isPrivateOwn(c, o.myId) && !c.contractCompleted);
-  const hidden = matched.some((c) => !isPrivateOwn(c, o.myId));
+  const mine = matched.filter((c) => isPrivateItem(c, o.myId) && !c.contractCompleted);
+  const hidden = matched.some((c) => !isPrivateItem(c, o.myId));
   return {
     target: "customer",
     entries: mine.slice(0, o.limit ?? SEARCH_LIMIT).map(customerEntry),
@@ -127,8 +127,8 @@ export function searchProperties(o: {
   limit?: number;
 }): SearchResult {
   const matched = o.items.filter((p) => o.words.every((w) => matchesPropertyListQuery(p, w)));
-  const mine = matched.filter((p) => isPrivateOwn(p, o.myId) && !p.contractCompleted);
-  const hidden = matched.some((p) => !isPrivateOwn(p, o.myId));
+  const mine = matched.filter((p) => isPrivateItem(p, o.myId) && !p.contractCompleted);
+  const hidden = matched.some((p) => !isPrivateItem(p, o.myId));
   return {
     target: "property",
     entries: mine.slice(0, o.limit ?? SEARCH_LIMIT).map(propertyEntry),

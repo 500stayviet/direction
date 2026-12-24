@@ -1,0 +1,384 @@
+/**
+ * 비서의 값 묻기(1단계, 읽기만): 앱에 저장된 값을 대화로 알려 준다. 아무것도 저장하지 않고 AI를 부르지 않는다(값은 AI가 말하지 않는다).
+ * - 일정의 N번째 매물 값("내일 방문 일정 두 번째 매물 전세가"), 오늘 임장 주소, 값 조건으로 매물 찾기("관리비 6만원인 매물").
+ * - 값이 없으면 없다고 말하고, 다른 값으로 대신하지 않는다. 공동중개 번호는 공동중개 매물에 번호가 있을 때만 준다.
+ * - 모든 답은 총 건수로 시작하고, 3건 이하는 특징만 브리핑하며, 4건 이상은 목록 안내와 대표 몇 건만 보여 준다.
+ * - 답에는 어느 일정·몇 번째 매물인지 함께 말한다(틀렸을 때 사용자가 바로 알도록).
+ */
+import { agendaKindsFromText } from "@/lib/aiAssistantAgenda";
+import { buildScheduleBrief, spokenTime, type BriefEntry } from "@/lib/aiAssistantSchedule";
+import { isPrivateItem, propertyEntry, type SearchResult } from "@/lib/aiAssistantSearch";
+import { formatMoney, formatPhone } from "@/lib/format";
+import { matchesPropertyListQuery } from "@/lib/propertyListView";
+import { propertyAddressView } from "@/lib/propertyRoomNo";
+import { agendaCustomerLines, agendaDealLine, parseAgendaText, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
+import type { Customer, ListedProperty, Property, PropertyWithUnit, Schedule, ScheduleKind } from "@/lib/types";
+import { agendaPlace } from "@/lib/visitPlace";
+
+export type ValueField = "price" | "maintenance" | "address" | "partnerPhone";
+
+export type PropertyFilters = {
+  /** 주소·유형 말(동·구·원룸·상가 …): 목록 화면의 글자 검색과 같은 규칙 */
+  words: string[];
+  deal?: "전세" | "월세" | "매매" | "반전세";
+  maintenance?: { op: "eq" | "lte" | "gte" | "lt" | "gt"; value: number };
+  /** 등록일 범위(YYYY-MM-DD, 서울 기준) */
+  createdOn?: { from: string; to: string; label: string };
+};
+
+export type ValueQuery =
+  | { type: "scheduleProperty"; field: ValueField | null; ordinal?: number; date?: string; time?: string; kinds: ScheduleKind[] }
+  | { type: "outingAddress"; date?: string }
+  | { type: "propertyFind"; field: ValueField | null; filters: PropertyFilters };
+
+/** 앞 답의 대상 기억(10분): 이어 묻기와 정정 말에 쓴다 */
+export type LastValue = {
+  scheduleId: string;
+  /** 다시 말할 때 쓰는 앞머리("내일 오전 10시 방문 일정") */
+  prefix: string;
+  count: number;
+  index: number | null;
+  field: ValueField;
+  at: number;
+};
+
+export type ValueReply = {
+  text: string;
+  calls?: { label: string; phone: string }[];
+  actions?: string[];
+  search?: SearchResult[];
+  memo?: LastValue;
+};
+
+export const VALUE_EXAMPLES = ["내일 방문 일정 두 번째 매물 전세가 얼마야", "오늘 임장할 곳 주소가 뭐야", "관리비 6만원인 매물 뭐야"];
+
+const FIELD_WORD: Record<ValueField, string> = { price: "금액", maintenance: "관리비", address: "주소", partnerPhone: "공동중개 전화번호" };
+const ORDINAL_WORD = ["", "첫 번째", "두 번째", "세 번째", "네 번째", "다섯 번째", "여섯 번째", "일곱 번째", "여덟 번째", "아홉 번째", "열 번째"];
+const ordinalWord = (n: number) => ORDINAL_WORD[n] || `${n}번째`;
+
+// ── 묻는 말 읽기 ─────────────────────────────────────────────────────────────
+
+const ORDINAL_MAP: Record<string, number> = { 첫: 1, 한: 1, 일: 1, 두: 2, 이: 2, 세: 3, 삼: 3, 네: 4, 사: 4, 다섯: 5, 오: 5, 여섯: 6, 육: 6, 일곱: 7, 칠: 7, 여덟: 8, 팔: 8, 아홉: 9, 구: 9, 열: 10, 십: 10 };
+
+function ordinalOf(n: string): number | undefined {
+  const digit = n.match(/(\d{1,2})번째?매물/);
+  if (digit) return Number(digit[1]);
+  const word = n.match(/(첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:번째|째)\s*매물?/);
+  return word ? ORDINAL_MAP[word[1]!] : undefined;
+}
+
+function fieldOf(n: string): ValueField | null {
+  if (/(부동산|공동중개|중개사?무소|중개)(?:.*)(전화|번호|연락)|공동중개번호|부동산번호|부동산전화/.test(n)) return "partnerPhone";
+  if (/관리비/.test(n)) return "maintenance";
+  if (/주소|어디|위치/.test(n)) return "address";
+  if (/전세가|매매가|보증금|월세가|월세금|가격|금액|얼마|시세/.test(n)) return "price";
+  return null;
+}
+
+/** "6만원"·"6만"·"60000원" → 만원 단위 숫자 */
+export function parseManwon(n: string): number | undefined {
+  const man = n.match(/(\d+(?:\.\d+)?)\s*만\s*원?/);
+  if (man) return Number(man[1]);
+  const kor = n.match(/(일|이|삼|사|오|육|칠|팔|구|십)\s*만\s*원?/);
+  if (kor) return ORDINAL_MAP[kor[1]!]!;
+  const won = n.match(/(\d{4,})\s*원/);
+  if (won) return Number(won[1]) / 10000;
+  return undefined;
+}
+
+const addDays = (ymd: string, d: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000);
+
+function createdRange(n: string, today: string): PropertyFilters["createdOn"] {
+  if (!/(등록|올린|입력|추가|만든)/.test(n)) return undefined;
+  if (/그제|엊그제/.test(n)) return { from: addDays(today, -2), to: addDays(today, -2), label: "그제" };
+  if (/어제/.test(n)) return { from: addDays(today, -1), to: addDays(today, -1), label: "어제" };
+  if (/오늘/.test(n)) return { from: today, to: today, label: "오늘" };
+  if (/이번주/.test(n)) return { from: addDays(today, -6), to: today, label: "이번 주" };
+  return undefined;
+}
+
+/** 값을 묻는 말이면 읽은 결과, 아니면 null. 일정·고객 조회나 매물 찾기 같은 기존 말은 가로채지 않는다 */
+export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQuery | null {
+  const n = raw.replace(/[\s.,!?~…'"“”]+/g, "");
+  if (!n) return null;
+  const field = fieldOf(n);
+  const ordinal = ordinalOf(n);
+  const hasProperty = /매물/.test(n);
+  const today = new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
+  const when = parseAgendaText(raw, now);
+
+  // 일정의 N번째 매물(또는 일정 매물의 값): 일정 말과 값 말, 또는 몇 번째 매물이 있어야 한다
+  if (ordinal !== undefined && hasProperty) {
+    return { type: "scheduleProperty", field, ordinal, date: when.date, time: when.time, kinds: agendaKindsFromText(n) };
+  }
+  if (/일정|스케줄/.test(n) && hasProperty && field) {
+    return { type: "scheduleProperty", field, date: when.date, time: when.time, kinds: agendaKindsFromText(n) };
+  }
+  // 임장 주소
+  if (/임장/.test(n) && /(주소|어디|곳|위치)/.test(n) && !/(만들|등록|추가|잡아|넣어)/.test(n)) {
+    return { type: "outingAddress", date: when.date };
+  }
+  // 값 조건·값 묻기로 매물 찾기: 값 말이 있고 매물을 말했을 때만(그냥 "성내동 원룸 찾아줘"는 기존 검색이 한다)
+  const maintenanceValue = /관리비/.test(n) ? parseManwon(n) : undefined;
+  const createdAsk = createdRange(n, today);
+  const wantsFind = maintenanceValue !== undefined || !!createdAsk || (field === "maintenance" && /[가-힣]{1,6}동|상가|원룸|투룸|빌라|아파트|오피스텔/.test(n)) || (field === "price" && !!createdAsk);
+  if (!/일정|스케줄|채팅|고객|손님|변경|수정|바꿔|네비|길안내|전화|걸어/.test(n) && (hasProperty || /[가-힣]{1,6}동/.test(n)) && wantsFind) {
+    const words: string[] = [];
+    const dong = n.match(/([가-힣]{1,6}(?:동|읍|면))/);
+    const gu = n.match(/([가-힣]{1,4}구)/);
+    if (dong && !/(전세가|매매가|월세가)/.test(dong[1]!)) words.push(dong[1]!);
+    else if (gu) words.push(gu[1]!);
+    const type = n.match(/원룸|투룸|쓰리룸|상가|사무실|빌라|아파트|오피스텔|주택|건물|토지|다가구/);
+    if (type) words.push(type[0]);
+    const filters: PropertyFilters = { words };
+    const deal = n.replace(/전세가|매매가|월세가/g, "").match(/반전세|전세|월세|매매/);
+    if (deal) filters.deal = deal[0] as PropertyFilters["deal"];
+    if (maintenanceValue !== undefined) {
+      const op = /이하|밑|아래/.test(n) ? "lte" : /미만/.test(n) ? "lt" : /이상/.test(n) ? "gte" : /초과|넘는|넘어/.test(n) ? "gt" : "eq";
+      filters.maintenance = { op, value: maintenanceValue };
+    }
+    const created = createdRange(n, today);
+    if (created) filters.createdOn = created;
+    return { type: "propertyFind", field: maintenanceValue !== undefined && !field ? null : field === "maintenance" && maintenanceValue !== undefined ? null : field, filters };
+  }
+  return null;
+}
+
+/** 앞 답이 틀렸다는 말("아니", "그거 아냐", "다른 거") */
+export function isValueFix(raw: string): boolean {
+  const n = raw.replace(/[\s.,!?~…]+/g, "");
+  return n.length <= 10 && /^(?:아니요?|아냐|그거아냐|그게아냐|그거말고|다른거|틀렸|잘못|아닌데)/.test(n);
+}
+
+// ── 값 읽기 ─────────────────────────────────────────────────────────────────
+
+type OneValue = { state: "value" | "empty" | "notPartner"; text: string; phone?: string };
+
+function addressText(p: Property): string {
+  const view = propertyAddressView(p as PropertyWithUnit);
+  return [view.base || view.display, view.detail].filter(Boolean).join(" ").trim();
+}
+
+function dealLine(p: Property): string {
+  if (!p.dealType) return "";
+  return agendaDealLine({ dealType: p.dealType, terms: agendaCustomerLines(p).terms }) ?? "";
+}
+
+/** 한 매물의 값 하나. 없는 값은 없다고 말하고 다른 값으로 대신하지 않는다 */
+export function valueOfProperty(p: Property, field: ValueField): OneValue {
+  if (field === "maintenance") {
+    const fee = p.maintenanceFee;
+    if (fee === undefined || fee === null || Number.isNaN(fee)) return { state: "empty", text: "관리비가 등록되어 있지 않아요." };
+    return { state: "value", text: fee === 0 ? "관리비는 0원(없음)으로 등록되어 있어요." : `관리비는 ${formatMoney(fee)}원이에요.` };
+  }
+  if (field === "address") {
+    const a = addressText(p);
+    return a ? { state: "value", text: `주소는 ${a}예요.` } : { state: "empty", text: "주소가 등록되어 있지 않아요." };
+  }
+  if (field === "partnerPhone") {
+    const phone = (p.partnerAgency?.phone ?? "").replace(/\D/g, "");
+    if (!p.hasPartnerAgency) return { state: "notPartner", text: "이 매물은 공동중개가 아니라 내 매물이에요." };
+    if (phone.length < 7) return { state: "empty", text: "공동중개로 등록되어 있지만 전화번호가 비어 있어요." };
+    const name = p.partnerAgency?.name?.trim();
+    return { state: "value", text: `${name ? `${name} ` : "공동중개 "}전화번호는 ${formatPhone(phone)}예요.`, phone };
+  }
+  const line = dealLine(p);
+  return line ? { state: "value", text: `${line}으로 등록되어 있어요.` } : { state: "empty", text: "금액이 등록되어 있지 않아요." };
+}
+
+function shortValue(p: Property, field: ValueField): string {
+  const v = valueOfProperty(p, field);
+  if (v.state !== "value") return v.state === "notPartner" ? "공동중개 아님(내 매물)" : "값 없음";
+  if (field === "price") return dealLine(p);
+  if (field === "maintenance") return `관리비 ${formatMoney(p.maintenanceFee)}원`;
+  if (field === "partnerPhone") return formatPhone(v.phone ?? "");
+  return addressText(p);
+}
+
+const otherFields = (field: ValueField): ValueField[] => (["address", "price", "maintenance"] as ValueField[]).filter((f) => f !== field).slice(0, 2);
+
+// ── 일정의 N번째 매물 ────────────────────────────────────────────────────────
+
+type ScheduleData = { items: readonly Schedule[]; customers: readonly Customer[]; today: string; now: Date; myId: string | null };
+
+function canonical(prefix: string, index: number, field: ValueField): string {
+  return `${prefix} ${ordinalWord(index)} 매물 ${FIELD_WORD[field]}`;
+}
+
+function answerOneSchedule(entry: BriefEntry, q: Extract<ValueQuery, { type: "scheduleProperty" }>, prefix: string): ValueReply {
+  const props = entry.schedule.properties ?? [];
+  const field = q.field ?? "price";
+  if (props.length === 0) return { text: `${prefix}에는 매물이 없어요.` };
+  if (q.ordinal === undefined) {
+    // 몇 번째인지 말하지 않았다: 매물이 3개 이하면 하나씩 브리핑하고, 그 이상이면 번호를 골라 달라고 한다
+    const head = `${prefix}에는 매물이 ${props.length}개 있어요.`;
+    if (props.length <= 3) {
+      const lines = props.map((p, i) => `${ordinalWord(i + 1)}: ${addressText(p) || "주소 없음"} · ${shortValue(p, field)}`);
+      return { text: `${head} ${FIELD_WORD[field]}을 알려 드릴게요. ${lines.join(" / ")}`, memo: { scheduleId: entry.id, prefix, count: props.length, index: null, field, at: Date.now() } };
+    }
+    return { text: `${head} 몇 번째 매물인지 말씀해 주세요.`, actions: props.slice(0, 5).map((_, i) => canonical(prefix, i + 1, field)) };
+  }
+  if (q.ordinal < 1 || q.ordinal > props.length) {
+    return { text: `${prefix}의 매물은 ${props.length}개예요. 몇 번째인지 다시 말씀해 주세요.`, actions: props.slice(0, 5).map((_, i) => canonical(prefix, i + 1, field)) };
+  }
+  const p = props[q.ordinal - 1]!;
+  const who = `${prefix} ${ordinalWord(q.ordinal)} 매물(${addressText(p) || "주소 미입력"})`;
+  const v = valueOfProperty(p, field);
+  const memo: LastValue = { scheduleId: entry.id, prefix, count: props.length, index: q.ordinal, field, at: Date.now() };
+  if (v.state === "value") {
+    const text = field === "partnerPhone" ? `${who}의 ${v.text}` : `${who}은(는) ${v.text}`;
+    return { text, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined, memo };
+  }
+  // 값이 없거나 공동중개가 아니면 사실만 말하고, 같은 질문을 되돌리지 않고 같은 매물의 다른 값을 제안한다
+  return { text: `${who}: ${v.text}`, actions: otherFields(field).map((f) => canonical(prefix, q.ordinal!, f)), memo };
+}
+
+/** 일정의 N번째 매물 값. 같은 조건의 일정이 여럿이면 시각·순서로 구분해 말한다 */
+export function answerScheduleProperty(q: Extract<ValueQuery, { type: "scheduleProperty" }>, o: ScheduleData & { last?: LastValue | null }): ValueReply {
+  const field = q.field ?? "price";
+  // 날짜 말이 없으면 직전에 다룬 일정을 이어서 쓴다
+  if (!q.date && o.last && Date.now() - o.last.at < 10 * 60_000) {
+    const hit = o.items.find((s) => s.id === o.last!.scheduleId);
+    if (hit) {
+      const entry: BriefEntry = { id: hit.id, date: hit.visitDate ?? "", time: hit.visitTime ?? "미정", kindId: "visit", kind: "", subject: "", place: "", deal: "", phone: "", schedule: hit };
+      return answerOneSchedule(entry, q, o.last.prefix);
+    }
+  }
+  if (!q.date) {
+    const base = { type: "scheduleProperty" as const, field, ordinal: q.ordinal, kinds: q.kinds };
+    return {
+      text: "어느 날의 일정인가요? 날짜와 함께 말씀해 주세요.",
+      actions: ["오늘", "내일", "모레"].map((d) => `${d} ${base.kinds.length ? SCHEDULE_SHORT_LABEL[base.kinds[0]!] : "방문"} 일정 ${q.ordinal ? ordinalWord(q.ordinal) + " 매물" : "매물"} ${FIELD_WORD[field]}`),
+    };
+  }
+  const offset = dayDiff(q.date, o.today);
+  const brief = buildScheduleBrief({ items: o.items, customers: o.customers, today: o.today, now: o.now, myId: o.myId, offset });
+  const day = brief.dayLabel;
+  const kindWord = q.kinds.length === 1 ? SCHEDULE_SHORT_LABEL[q.kinds[0]!] : "";
+  let entries = q.kinds.length ? brief.entries.filter((e) => q.kinds.includes(e.kindId as ScheduleKind)) : brief.entries.filter((e) => (e.schedule.properties ?? []).length > 0);
+  if (q.time) entries = entries.filter((e) => e.time === q.time);
+  const label = `${day}${q.time ? ` ${spokenTime(q.time)}` : ""} ${kindWord || "매물이 있는"} 일정`.replace(/\s+/g, " ").trim();
+  if (entries.length === 0) return { text: `${label}이 없어요.` };
+
+  const prefixOf = (e: BriefEntry) => `${day} ${spokenTime(e.time)} ${e.kind || "방문"} 일정`;
+  if (entries.length === 1) return answerOneSchedule(entries[0]!, q, prefixOf(entries[0]!));
+
+  const sameTime = entries.every((e) => e.time === entries[0]!.time);
+  if (!sameTime || entries.length > 3) {
+    // 시각이 다르면 번호를 붙여 보여 주고 고르게 한다(시각으로 말하면 그 일정으로 읽는다)
+    const lines = entries.slice(0, 5).map((e, i) => `${i + 1}) ${spokenTime(e.time)}${e.subject ? ` ${e.subject}` : ""}`);
+    return {
+      text: `${label}이 ${entries.length}건이에요. ${lines.join(", ")}. 어느 일정인지 골라 주세요.${entries.length > 5 ? " 나머지는 일정 화면에서 확인해 주세요." : ""}`,
+      actions: entries.slice(0, 5).map((e) => `${day} ${spokenTime(e.time)} ${e.kind || "방문"} 일정 ${q.ordinal ? ordinalWord(q.ordinal) + " 매물" : "매물"} ${FIELD_WORD[field]}`),
+    };
+  }
+  // 같은 시각의 같은 조건 일정이 3건 이하: 구분되는 정보(고객·첫 매물 주소)를 붙여 건별로 모두 답한다
+  const parts = entries.map((e, i) => {
+    const props = e.schedule.properties ?? [];
+    const who = [e.subject, props[0] ? addressText(props[0]) : ""].filter(Boolean).join(" · ") || `${i + 1}번째 일정`;
+    if (q.ordinal === undefined) return `${i + 1}번째(${who}): 매물 ${props.length}개`;
+    const p = props[q.ordinal - 1];
+    if (!p) return `${i + 1}번째(${who}): 매물이 ${props.length}개뿐이에요`;
+    return `${i + 1}번째(${who}): ${shortValue(p, field)}`;
+  });
+  const first = entries[0]!;
+  return { text: `${label}이 ${entries.length}건이에요. ${q.ordinal ? `${ordinalWord(q.ordinal)} 매물의 ${FIELD_WORD[field]}` : "매물 수"}: ${parts.join(" / ")}`, memo: { scheduleId: first.id, prefix: prefixOf(first), count: (first.schedule.properties ?? []).length, index: q.ordinal ?? null, field, at: Date.now() } };
+}
+
+// ── 임장 주소 ───────────────────────────────────────────────────────────────
+
+export function answerOutingAddress(q: Extract<ValueQuery, { type: "outingAddress" }>, o: ScheduleData): ValueReply {
+  const date = q.date || o.today;
+  const brief = buildScheduleBrief({ items: o.items, customers: o.customers, today: o.today, now: o.now, myId: o.myId, offset: dayDiff(date, o.today) });
+  const outings = brief.entries.filter((e) => e.kindId === "outing");
+  const day = brief.dayLabel;
+  if (outings.length === 0) return { text: `${day}은 임장 일정이 없어요.` };
+  const lines = outings.slice(0, 5).map((e) => {
+    const place = agendaPlace(e.schedule) || (e.schedule.properties ?? []).map((p) => addressText(p)).find(Boolean) || "";
+    return `${spokenTime(e.time)} ${place || "장소가 등록되어 있지 않아요"}`;
+  });
+  const head = `${day} 임장 일정은 ${outings.length}건이에요.`;
+  return { text: `${head} ${lines.join(" / ")}${outings.length > 5 ? " 나머지는 일정 화면에서 확인해 주세요." : ""}` };
+}
+
+// ── 값 조건으로 매물 찾기 ────────────────────────────────────────────────────
+
+const seoulDate = (iso: string): string => new Date(new Date(iso).getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
+
+function matchesFilters(p: ListedProperty, f: PropertyFilters): boolean {
+  if (!f.words.every((w) => matchesPropertyListQuery(p, w))) return false;
+  if (f.deal && p.dealType !== f.deal) return false;
+  if (f.maintenance) {
+    const fee = p.maintenanceFee;
+    if (fee === undefined || fee === null) return false; // 값 없음은 0원이 아니다
+    const v = f.maintenance.value;
+    const ok = { eq: fee === v, lte: fee <= v, gte: fee >= v, lt: fee < v, gt: fee > v }[f.maintenance.op];
+    if (!ok) return false;
+  }
+  if (f.createdOn) {
+    if (!p.createdAt) return false;
+    const d = seoulDate(p.createdAt);
+    if (d < f.createdOn.from || d > f.createdOn.to) return false;
+  }
+  return true;
+}
+
+const OP_WORD = { eq: "", lte: " 이하", gte: " 이상", lt: " 미만", gt: " 초과" } as const;
+
+/** 값 조건으로 내 매물 찾기: 총 건수로 시작하고, 3건 이하는 서로 다른 특징만 브리핑하며, 4건 이상은 대표 몇 건과 목록 안내 */
+export function answerPropertyFind(q: Extract<ValueQuery, { type: "propertyFind" }>, o: { items: readonly ListedProperty[]; myId: string | null }): ValueReply {
+  const mine = o.items.filter((p) => isPrivateItem(p, o.myId) && !p.contractCompleted);
+  const found = mine.filter((p) => matchesFilters(p, q.filters));
+  const f = q.filters;
+  const cond = [
+    ...f.words,
+    f.createdOn ? `${f.createdOn.label} 등록한` : "",
+    f.deal ?? "",
+    f.maintenance ? `관리비 ${formatMoney(f.maintenance.value)}원${OP_WORD[f.maintenance.op]}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const subject = `${cond ? `${cond} ` : ""}매물`;
+  if (found.length === 0) return { text: `${subject}은 없어요.` };
+
+  const field = q.field;
+  // 하나뿐이고 값을 물었으면 그 값을 바로 말한다
+  if (found.length === 1 && field) {
+    const p = found[0]!;
+    const v = valueOfProperty(p, field);
+    const text = `${subject}은 1건이에요. ${addressText(p) || "주소 미입력"}: ${v.text}`;
+    return v.state === "value"
+      ? { text, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined }
+      : { text, actions: otherFields(field).map((x) => `${addressText(p)} ${FIELD_WORD[x]}`.trim()) };
+  }
+  const head = `${subject}은 ${found.length}건이에요.`;
+  if (found.length <= 3) {
+    // 서로 다른 특징만: 모두 같은 값이면 머리말에서 한 번만 말한다
+    const attrs = found.map((p) => ({ addr: addressText(p) || "주소 미입력", deal: dealLine(p), partner: p.hasPartnerAgency ? "공동중개" : "내 매물", fee: p.maintenanceFee, date: p.createdAt ? seoulDate(p.createdAt).slice(5).replace("-", "/") : "" }));
+    const same = (k: "deal" | "partner" | "date") => attrs.every((a) => a[k] === attrs[0]![k]);
+    const common = [same("deal") && attrs[0]!.deal && !f.deal ? attrs[0]!.deal : "", same("partner") ? attrs[0]!.partner : ""].filter(Boolean);
+    const lines = attrs.map((a, i) => {
+      const parts = [a.addr, same("deal") ? "" : a.deal, same("partner") ? "" : a.partner, f.createdOn || same("date") ? "" : a.date ? `등록 ${a.date}` : "", field === "maintenance" || f.maintenance ? (a.fee === undefined ? "관리비 값 없음" : `관리비 ${formatMoney(a.fee)}원`) : "", field && field !== "maintenance" ? shortValue(found[i]!, field) : ""].filter(Boolean);
+      return parts.join(" · ");
+    });
+    return { text: `${head}${common.length ? ` 모두 ${common.join(", ")}이에요.` : ""} ${lines.join(" / ")}` };
+  }
+  const shown: SearchResult = { target: "property", entries: found.slice(0, 5).map(propertyEntry), total: found.length, hasHidden: false };
+  return { text: `${head} 매물 목록 화면에서 전체를 확인해 주세요. 대표 ${shown.entries.length}건만 보여 드려요.`, search: [shown] };
+}
+
+// ── 정정 말 ─────────────────────────────────────────────────────────────────
+
+/** "그거 아냐": 바로 앞 답의 앞뒤 매물을 제안한다 */
+export function answerValueFix(last: LastValue | null): ValueReply {
+  if (!last || Date.now() - last.at > 10 * 60_000) return { text: "어느 답을 말씀하시는지 모르겠어요. 다시 한 번 물어봐 주세요." };
+  const idx = last.index;
+  const near = idx ? [idx - 1, idx + 1].filter((i) => i >= 1 && i <= last.count) : Array.from({ length: Math.min(last.count, 3) }, (_, i) => i + 1);
+  if (near.length === 0) return { text: `${last.prefix}의 매물은 ${last.count}개예요. 어떤 점이 다른지 말씀해 주세요.` };
+  const names = near.map(ordinalWord).join(", ");
+  return {
+    text: idx ? `${ordinalWord(idx)} 매물이 아니었군요. ${names} 매물이랑 헷갈리셨나요?` : `어느 매물인지 골라 주세요. ${names} 매물이 있어요.`,
+    actions: near.map((i) => canonical(last.prefix, i, last.field)),
+  };
+}

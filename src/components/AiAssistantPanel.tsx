@@ -39,7 +39,7 @@ import {
 } from "@/lib/aiAssistantAgenda";
 import { agendaClashes, saveAssistantAgenda } from "@/lib/aiAssistantAgendaSave";
 import { AGENDA_AI_MAX_CALLS } from "@/lib/aiAssistantAi";
-import { requestAgendaAi, requestAgendaKindAi, requestAssistantTaskAi } from "@/lib/aiAssistantAiClient";
+import { countAssistantEvent, flushAssistantEvents, requestAgendaAi, requestAgendaKindAi, requestAssistantTaskAi } from "@/lib/aiAssistantAiClient";
 import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
@@ -84,6 +84,18 @@ import {
   type SearchResult,
   type SearchTarget,
 } from "@/lib/aiAssistantSearch";
+import {
+  answerOutingAddress,
+  answerPropertyFind,
+  answerScheduleProperty,
+  answerValueFix,
+  isValueFix,
+  parseValueQuestion,
+  VALUE_EXAMPLES,
+  type LastValue,
+  type ValueQuery,
+  type ValueReply,
+} from "@/lib/aiAssistantValues";
 import { loadListedPropertiesListForEntry } from "@/lib/storage";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 import {
@@ -121,6 +133,8 @@ type Message = {
   actions?: string[];
   /** 일정 만들기: 같은 이름의 등록 고객 카드(눌러서 고른다) */
   customerPick?: Customer[];
+  /** 값 묻기: 전화 걸기 버튼(누르면 전화 앱이 열린다. 자동으로 걸지 않는다) */
+  calls?: { label: string; phone: string }[];
 };
 
 const SILENCE_TEXT = "말씀이 없으시네요. 필요하면 마이크를 눌러 주세요.";
@@ -160,6 +174,11 @@ export function AiAssistantPanel({
   // 인사 바로 다음에 말해 볼 수 있는 예시가 이어서 나온다
   /** AI가 방금 되물었는지(다음 말을 그 답으로 읽는다) */
   const clarifyRef = useRef(false);
+  /** 이번 작업 흐름의 AI 호출 횟수·되물은 횟수(잡담도 센다) */
+  const aiEpisode = useRef({ calls: 0, asked: 0, at: 0 });
+  const resetEpisode = () => {
+    aiEpisode.current = { calls: 0, asked: 0, at: 0 };
+  };
   /** AI가 되물으며 보여 준 버튼의 말(눌렀을 때는 AI에게 다시 묻지 않고 규칙이 바로 처리한다) */
   const clarifyButtons = useRef<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([
@@ -206,7 +225,7 @@ export function AiAssistantPanel({
   soundRef.current = sound;
   const speech = useRef<{ cancel: () => void; then?: () => void } | null>(null);
 
-  const push = (who: Message["who"], body: string, extra?: Pick<Message, "choices" | "lines" | "brief" | "search" | "actions" | "customerPick">) => {
+  const push = (who: Message["who"], body: string, extra?: Pick<Message, "choices" | "lines" | "brief" | "search" | "actions" | "customerPick" | "calls">) => {
     const id = nextId.current++;
     setMessages((prev) => [...prev, { id, who, text: body, ...extra }]);
   };
@@ -251,7 +270,7 @@ export function AiAssistantPanel({
   const voiceLayout = listening || (speaking && micOk);
 
   /** 비서의 말을 글자로 보여 주고, 소리 안내가 켜져 있으면 읽는다. 듣던 중이면 읽는 동안 마이크를 잠시 끈다. */
-  const reply = (line: string, extra?: Pick<Message, "choices" | "lines" | "brief" | "search" | "actions" | "customerPick">, spoken?: string) => {
+  const reply = (line: string, extra?: Pick<Message, "choices" | "lines" | "brief" | "search" | "actions" | "customerPick" | "calls">, spoken?: string) => {
     push("bot", line, extra);
     if (!soundRef.current || !speechSupported()) return;
     const wasListening = voice.state === "listening";
@@ -307,10 +326,35 @@ export function AiAssistantPanel({
     reply(hint ? `${summary} ${hint}` : summary, { search: parts }, spoken ?? (hint ? `${summary} ${hint}` : undefined));
   };
 
+  /** 앞 값 답의 대상 기억(10분): "두 번째 매물 부동산 전화번호"처럼 날짜 없이 이어 묻거나 "그거 아냐"를 푼다 */
+  const lastValue = useRef<LastValue | null>(null);
+
+  /** 저장된 값 묻기(읽기만). 값은 저장된 데이터에서 읽고 AI에 보내지 않는다 */
+  const runValue = async (query: ValueQuery) => {
+    const now = new Date();
+    let out: ValueReply;
+    if (query.type === "propertyFind") {
+      try {
+        const loaded = await loadListedPropertiesListForEntry();
+        if (!loaded.ok) return void reply(SEARCH_FAILED);
+        out = answerPropertyFind(query, { items: loaded.items, myId });
+      } catch {
+        return void reply(SEARCH_FAILED);
+      }
+    } else {
+      if (schedules.loading) return void reply(BRIEF_LOADING);
+      if (schedules.failed) return void reply(BRIEF_FAILED);
+      const base = { items: schedules.items, customers: customers.items, today: scheduleDate(now), now, myId };
+      out = query.type === "outingAddress" ? answerOutingAddress(query, base) : answerScheduleProperty(query, { ...base, last: lastValue.current });
+    }
+    if (out.memo) lastValue.current = out.memo;
+    reply(out.text, { actions: out.actions, calls: out.calls, search: out.search });
+  };
+
   /** 방문 일정 만들기: 지금 상태에서 다음에 할 말을 정해 보여 준다. */
   const agendaNext = async (start: AssistantAgenda) => {
     let s = start;
-    const finish = (next: AssistantAgenda, line: string, extra?: Pick<Message, "actions" | "customerPick">, spoken?: string) => {
+    const finish = (next: AssistantAgenda, line: string, extra?: Pick<Message, "actions" | "customerPick" | "calls">, spoken?: string) => {
       agenda.current = next;
       reply(line, extra, spoken);
     };
@@ -532,26 +576,42 @@ export function AiAssistantPanel({
 
   /** 규칙이 못 푼 일 문장: AI에게 작업 종류만 한 번 묻는다. 화면 이동이면 이동, 일정 만들기면 그 종류로 시작, 모르면 다시 말해 달라고 한다. */
   const runAiTask = async (spoken: string) => {
+    // 한 작업 흐름에서 AI를 부르는 횟수는 일정 만들기와 같이 4회까지다(잡담·되묻기도 센다). 10분 넘게 쉬면 새 흐름이다
+    const ep = aiEpisode.current;
+    if (Date.now() - ep.at > 10 * 60_000) aiEpisode.current = { calls: 0, asked: 0, at: Date.now() };
+    if (aiEpisode.current.calls >= AGENDA_AI_MAX_CALLS) {
+      clarifyRef.current = false;
+      countAssistantEvent("rule_ask");
+      return void reply("여기까지 도와드렸어요. 필요한 작업을 아래 예시처럼 말씀해 주세요.", { actions: suggestActions(spoken) });
+    }
     agendaReading.current = true;
     let answer: Awaited<ReturnType<typeof requestAssistantTaskAi>> = null;
     try {
-      // 직전 대화 1~2줄을 함께 보내 "그거"·짧은 답을 이어서 읽게 한다(전화번호는 보내기 전에 가린다)
+      // 직전 대화 4줄을 함께 보내 "그거"·짧은 답을 이어서 읽게 한다(전화번호는 보내기 전에 가린다)
       const ctx = messages
         .filter((m) => m.text.trim())
-        .slice(-2)
+        .slice(-4)
         .map((m) => `${m.who === "me" ? "사용자" : "비서"}: ${m.text}`);
-      answer = await requestAssistantTaskAi(spoken, ctx);
+      answer = await requestAssistantTaskAi(spoken, ctx, { left: AGENDA_AI_MAX_CALLS - aiEpisode.current.calls, asked: aiEpisode.current.asked });
     } finally {
       agendaReading.current = false;
     }
+    aiEpisode.current = { ...aiEpisode.current, calls: aiEpisode.current.calls + 1, at: Date.now() };
     clarifyRef.current = false;
+    countAssistantEvent(answer ? ("ask" in answer ? "ai_ask" : "chat" in answer ? "ai_chat" : "ai_task") : "ai_unknown");
+    if (answer && "chat" in answer) {
+      // 일과 관계없는 말에 AI가 짧게 답한다(사용자 말 길이에 맞춘 길이는 지시문이 정한다)
+      return void reply(answer.chat.text);
+    }
     if (answer && "ask" in answer) {
-      // AI가 못 정했을 때: 되묻는 한 문장과 고를 버튼. 버튼을 누르면 분명한 문장으로 처리된다
+      // AI가 못 정했을 때: 되묻는 말과 고를 버튼(없으면 열린 질문). 버튼을 누르면 분명한 문장으로 처리된다
       const buttons = answer.ask.options.map((o) => assistantOptionText(o));
+      aiEpisode.current = { ...aiEpisode.current, asked: aiEpisode.current.asked + 1 };
       clarifyRef.current = true;
       clarifyButtons.current = buttons;
-      return void reply(answer.ask.text, { actions: buttons });
+      return void reply(answer.ask.text, { actions: buttons.length === 1 ? [...buttons, "아니요"] : buttons });
     }
+    resetEpisode();
     const task = answer && "task" in answer ? answer.task : null;
     if (task?.type === "go") {
       const target = navTarget(task.id);
@@ -577,6 +637,13 @@ export function AiAssistantPanel({
           return void startChatSend(spoken);
         case "alert":
           return void runAlertRead();
+        case "value": {
+          const query = parseValueQuestion(spoken);
+          if (query) return void runValue(query);
+          return void reply("어떤 값을 알려드릴까요? 이렇게 물어보세요.", { actions: [...VALUE_EXAMPLES] });
+        }
+        case "none":
+          return void reply("알겠어요. 아무것도 바꾸지 않았어요.");
         case "help":
           return void reply(AI_HELP_TEXT, { lines: AI_EXAMPLES });
         case "query":
@@ -585,7 +652,7 @@ export function AiAssistantPanel({
           return void reply("누구(또는 어느 동네 매물)를 찾을까요? 이름이나 동네를 함께 말씀해 주세요. 예) 김철수 전화번호 알려줘", { actions: suggestActions(spoken) });
       }
     }
-    reply("죄송해요, 어떤 일인지 정확히 알아듣지 못했어요. 다시 한 번 말씀해 주시겠어요? 이런 말씀을 해 보세요.", { actions: suggestActions(spoken) });
+    reply("죄송해요, 어떤 작업을 원하시는지 정확히 알아듣지 못했어요. 다시 말씀해 주시겠어요? 이런 말씀을 해 보세요.", { actions: suggestActions(spoken) });
   };
 
   // ───── 일정 옮기기: 기존 일정을 찾고, 여러 개면 묻고, 바뀔 내용을 한 번 더 확인한 뒤 저장한다 ─────
@@ -1232,15 +1299,32 @@ export function AiAssistantPanel({
       handleAgenda(spoken);
       return;
     }
+    // 방금 값을 알려 준 뒤의 정정 말("그거 아냐")은 앞뒤 매물을 제안한다
+    if (lastValue.current && isValueFix(spoken)) {
+      resetEpisode();
+      countAssistantEvent("rule");
+      const fix = answerValueFix(lastValue.current);
+      reply(fix.text, { actions: fix.actions });
+      return;
+    }
     const result = routeAiText(spoken, pending.current);
     if (result.kind === "empty") return;
     // AI가 방금 되물었다면 짧은 답("일정", "첫 번째")도 그 질문의 답이다. 거절·사용법·번호 고르기만 규칙이 먼저 맡는다
-    if (clarifyRef.current && clarifyButtons.current.includes(spoken.trim())) clarifyRef.current = false;
+    if (clarifyRef.current && clarifyButtons.current.includes(spoken.trim())) {
+      clarifyRef.current = false;
+      resetEpisode();
+      countAssistantEvent("ask_button");
+    }
     if (clarifyRef.current && result.kind !== "refuse" && result.kind !== "help" && result.kind !== "choose") {
+      countAssistantEvent("ask_typed");
       void runAiTask(spoken);
       return;
     }
     clarifyRef.current = false;
+    // 규칙이 처리한 말(AI를 부르지 않음)을 센다. 규칙이 AI로 넘긴 말은 runAiTask 에서 결과로 센다
+    if (result.kind !== "aiTask") countAssistantEvent(result.kind === "ask" ? "rule_ask" : result.kind === "refuse" ? "rule_refuse" : "rule");
+    // 규칙이 분명한 작업으로 처리하면 새 흐름이다
+    if (result.kind !== "aiTask" && result.kind !== "ask" && result.kind !== "refuse" && result.kind !== "choose") resetEpisode();
     if (result.kind === "navigate") {
       go(result.say, result.href);
       return;
@@ -1290,6 +1374,10 @@ export function AiAssistantPanel({
       void runAiTask(spoken);
       return;
     }
+    if (result.kind === "valueAsk") {
+      void runValue(result.query);
+      return;
+    }
     if (result.kind === "search") {
       void runSearch(result.target, result.words, result.ask);
       return;
@@ -1327,6 +1415,8 @@ export function AiAssistantPanel({
 
   /** 진행 중이던 대화 단계(확인 대기 포함)를 모두 비운다 */
   const resetFlows = () => {
+    resetEpisode();
+    flushAssistantEvents();
     clarifyRef.current = false;
     agenda.current = null;
     edit.current = null;
@@ -1593,6 +1683,15 @@ export function AiAssistantPanel({
                   >
                     <CustomerListCard customer={c} variant="list" showDeadline={false} showListAlerts={false} />
                   </div>
+                ))}
+              </div>
+            ) : null}
+            {m.calls ? (
+              <div className="aiasst-ch">
+                {m.calls.map((c) => (
+                  <a key={c.phone} className="aiasst-chb" href={`tel:${c.phone}`}>
+                    {c.label}
+                  </a>
                 ))}
               </div>
             ) : null}
