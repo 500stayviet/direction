@@ -593,10 +593,10 @@ export const FIELD_DEFS: readonly FieldDef[] = [
   },
   {
     id: "floors",
-    label: "층수",
-    match: /층수|몇층|몇개층|지상층|지하층/,
+    label: "총층",
+    match: /총층|층수|몇층|몇개층|지상층|지하층/,
     example: "지하 1층 지상 5층",
-    howTo: "건물 매물의 층수를 '지하 1층 지상 5층'처럼 말씀하세요. 지하가 없으면 '지하는 없고 지상 4층'이라고 하세요.",
+    howTo: "건물 매물의 총층을 '지하 1층 지상 5층'처럼 말씀하세요. 지하가 없으면 '지하는 없고 지상 4층'이라고 하세요.",
     fillable: true,
     state: (p) => (!isBuilding(p) ? "noSlot" : (p.floorsAbove ?? 0) > 0 ? "has" : "empty"),
     parse: parseFloors,
@@ -613,7 +613,7 @@ export const FIELD_DEFS: readonly FieldDef[] = [
       const [b, a] = String(v).split("|");
       return `${b !== "" && b !== undefined ? `지하 ${b}층, ` : ""}지상 ${a}층`;
     },
-    ask: "층수를 말씀해 주세요. 예) 지하 1층 지상 5층",
+    ask: "총층을 말씀해 주세요. 예) 지하 1층 지상 5층",
   },
   {
     id: "buildingArea",
@@ -630,8 +630,8 @@ export const FIELD_DEFS: readonly FieldDef[] = [
   },
   {
     id: "unitCounts",
-    label: "방·상가 수",
-    match: /호실수|호수|방상가수|상가수|원룸수|투룸수|몇호실|세대수|몇세대|건물(?:.*)(?:방수|방몇)/,
+    label: "상가수 및 주택수",
+    match: /호실수|호수|방상가수|상가수|주택수|원룸수|투룸수|몇호실|세대수|몇세대|건물(?:.*)(?:방수|방몇)/,
     example: "원룸 8개 투룸 4개 상가 2개 / 1층은 상가 2개, 2~5층은 원룸 4개씩",
     howTo: "건물 안 원룸·투룸·3룸+·상가·사무실 개수를 말씀하세요. '1층은 상가 2개, 2~5층은 원룸 4개씩'처럼 층별로 말하면 합계를 계산해서 확인해 드려요. 앱에는 합계만 저장돼요(층별 개수 칸은 없어요).",
     fillable: true,
@@ -650,7 +650,7 @@ export const FIELD_DEFS: readonly FieldDef[] = [
       const totals = Object.entries(unitCountsOf(String(v))).map(([k, n]) => `${k} ${n}개`).join(" · ");
       return detail ? `${totals} (${detail})` : totals;
     },
-    ask: "건물 안 방·상가 수를 말씀해 주세요. 예) 원룸 8개 투룸 4개 상가 2개, 또는 1층은 상가 2개, 2~5층은 원룸 4개씩",
+    ask: "건물 안 상가수 및 주택수(원룸·투룸 등)를 말씀해 주세요. 예) 원룸 8개 투룸 4개 상가 2개, 또는 1층은 상가 2개, 2~5층은 원룸 4개씩",
     rejects: (p, v) => {
       const allowed = unitKeysForBuildingKind(p.buildingKind) as string[];
       const bad = Object.keys(unitCountsOf(String(v))).find((k) => !allowed.includes(k));

@@ -492,6 +492,7 @@ export function PropertyEditor({
           noDepositConfirmed: noDepositOn,
           // 신규 단계형 등록에서만 옵션 있음/없음 응답을 필수로 본다(수정 화면의 저장된 빈 배열은 막지 않는다)
           requireOptionsAnswer: requireArea,
+          requireMaintenance: requireArea,
           optionsNoneConfirmed: optionsToggleState(property.options, optionsAnswer).value === "없음",
         })
       : [];
@@ -1436,10 +1437,12 @@ export function PropertyEditor({
           )}
         </div>
         {showMaintenance ? (
-          <div className="grid grid-cols-2 gap-2">
+          <div ref={setFieldRef("maintenance")} className="grid grid-cols-2 gap-2">
             <ManWonInput
               label="관리비"
               allowEmpty
+              required={requireArea}
+              invalid={isInvalid("maintenance")}
               value={property.maintenanceFee}
               onChange={(maintenanceFee) => {
                 if (maintenanceFee == null) {
@@ -1454,7 +1457,7 @@ export function PropertyEditor({
                   ...(maintenanceFee > 0 ? {} : { maintenanceIncludes: [] }),
                 });
               }}
-              placeholder="예) 10"
+              placeholder={requireArea ? "예) 10 (없으면 0)" : "예) 10"}
             />
           </div>
         ) : null}

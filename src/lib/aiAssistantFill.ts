@@ -216,7 +216,7 @@ export function changeConfirmText(offer: FillOffer, value: number | string, wher
   const tail = both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : "";
   const word = FILL_FIELD_WORD[offer.field];
   if (offer.field === "memo" || offer.field === "schedMemo" || offer.field === "custMemo") return `${offer.label}의 메모 끝에 "${shown}"을(를) 덧붙여요(기존 메모는 지우지 않아요). ${where}에 저장할까요?${tail}`;
-  const note = offer.field === "buildingKind" ? " 새 종류에 없는 방·상가 수는 0으로 정리돼요." : "";
+  const note = offer.field === "buildingKind" ? " 새 종류에 없는 상가수·주택수는 0으로 정리돼요." : "";
   return `${offer.label}의 ${word}을(를) 바꿔요. 이전: ${before.replace(/\.$/, "")} → 새 값: ${shown}.${note} ${where}에 저장할까요?${tail}`;
 }
 

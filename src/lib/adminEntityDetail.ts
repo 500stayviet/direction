@@ -134,7 +134,7 @@ function buildPropertyFields(
     );
     push(
       fields,
-      "층수 · 주차",
+      "총층 · 주차",
       [
         p.floorsBasement ? `지하 -${p.floorsBasement}` : "",
         p.floorsAbove ? `지상 ${p.floorsAbove}` : "",
@@ -148,7 +148,7 @@ function buildPropertyFields(
     if (p.unitCounts) {
       push(
         fields,
-        "건물내 방 · 상가수",
+        "상가수 및 주택수",
         formatUnitCountsLine(p.unitCounts, p.buildingKind) || "-"
       );
     }

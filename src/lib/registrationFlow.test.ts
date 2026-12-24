@@ -425,7 +425,7 @@ describe("매물 단계 생략", () => {
     assert.equal(firstMissingInStep(propertyMissingFields(p), fields, "deal"), "dealType");
     const rent = { ...p, dealType: "월세" as const };
     assert.equal(firstMissingInStep(propertyMissingFields(rent), fields, "deal"), null);
-    assert.deepEqual(stepFieldsOf(propertySteps(rent)).money, ["deposit", "monthlyRent"]);
+    assert.deepEqual(stepFieldsOf(propertySteps(rent)).money, ["deposit", "monthlyRent", "maintenance"]);
   });
 
   it("신규 매물 제목은 거래·유형·금액·주소·입주 가능일 질문을 공통으로 쓴다", () => {
@@ -966,7 +966,7 @@ describe("월세 매물 필수 월세액 (requireArea)", () => {
       assert.ok(m.includes("monthlyRent"));
       assert.equal(firstMissingInStep(m, fields, "money"), "monthlyRent");
     }
-    const ok = propertyMissingFields(rent({ monthlyRent: 50 }));
+    const ok = propertyMissingFields(rent({ monthlyRent: 50, maintenanceFee: 0 }));
     assert.ok(!ok.includes("monthlyRent"));
     assert.equal(firstMissingInStep(ok, fields, "money"), null);
   });

@@ -45,7 +45,7 @@ import { applyListedToProperty, listedToScheduleProperty } from "@/components/Pr
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
 import { CUST_REG_CANCEL, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custRegBuild, custRegChoices, custRegNextKey, custRegSummary, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
-import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
+import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropDetail, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegDetailAsk, propRegDetailChoices, propRegDetailOf, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
 import { findCustomerBySamePhone, findRegistrationDuplicate } from "@/lib/duplicateEntity";
 import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadCustomersList, loadPropertyDetail, loadSchedulesList, upsertCustomer, upsertListedProperty, upsertSchedule } from "@/lib/storage";
 import { completeShareWarning } from "@/lib/networkShare";
@@ -481,7 +481,8 @@ export function AiAssistantPanel({
     const key = propRegNextKey(s);
     if (!key) {
       propReg.current = { ...s, asking: null, stage: "confirm", startedAt: Date.now() };
-      return void reply(`${lead}[매물 등록 중] 이대로 등록할까요?\n${propRegSummary(s)}\n공유는 하지 않고 나만 보는 매물로 저장해요. 관리비·주차비·메모 등을 더 넣으려면 말씀해 주세요.`, { actions: [PROP_REG_SAVE, PROP_REG_CANCEL] });
+      const more = propRegDetailChoices(s);
+      return void reply(`${lead}[매물 등록 중] 이대로 등록할까요?\n${propRegSummary(s)}\n공유는 하지 않고 나만 보는 매물로 저장해요.${more.length ? " 더 넣을 항목이 있으면 아래 버튼을 눌러 주세요." : ""}`, { actions: [...more, PROP_REG_SAVE, PROP_REG_CANCEL] });
     }
     propReg.current = { ...s, asking: key, stage: "ask", startedAt: Date.now() };
     reply(`${lead}[매물 등록 중] ${propRegAskText(s, key)}`, { actions: [...(propRegChoices(s, key) ?? []), PROP_REG_CANCEL] });
@@ -525,14 +526,28 @@ export function AiAssistantPanel({
       reply("매물 등록을 취소했어요. 저장된 것은 없어요.");
       return true;
     }
+    // 세부 정보 버튼을 눌러 한 칸씩 받는 중
+    if (s.stage === "confirm" && s.detail) {
+      const id = s.detail;
+      if (/^(?:건너뛰기|건너뛸게요?|나중에|그만)$/.test(t)) return void propRegAsk({ ...s, detail: null }), true;
+      const ans = answerPropDetail(s, id, t);
+      if (ans && "error" in ans) return void reply(`[매물 등록 중] ${ans.error} ${propRegDetailAsk(id)}`, { actions: ["건너뛰기"] }), true;
+      if (ans) return void propRegAsk(ans, "반영했어요. "), true;
+      return void reply(`[매물 등록 중] 못 알아들었어요. ${propRegDetailAsk(id)}`, { actions: ["건너뛰기"] }), true;
+    }
     if (s.stage === "confirm") {
       if (/^(?:저장하기|저장|네|예|응|좋아요?|등록|등록하기|이대로)$/.test(t)) {
         void propRegSave(s);
         return true;
       }
+      const detailId = propRegDetailOf(s, t);
+      if (detailId) {
+        propReg.current = { ...s, detail: detailId };
+        return void reply(`[매물 등록 중] ${propRegDetailAsk(detailId)}`, { actions: ["건너뛰기"] }), true;
+      }
       const fix = readPropSentence({ ...s, stage: "ask" }, t);
       if (fix.filled.length) return void propRegAsk(fix.state, `${fix.filled.join("·")}을(를) 읽었어요. `), true;
-      reply("[매물 등록 중] 저장하려면 [저장하기], 그만두려면 [등록 취소]를 눌러 주세요.", { actions: [PROP_REG_SAVE, PROP_REG_CANCEL] });
+      reply("[매물 등록 중] 저장하려면 [저장하기], 그만두려면 [등록 취소]를 눌러 주세요.", { actions: [...propRegDetailChoices(s), PROP_REG_SAVE, PROP_REG_CANCEL] });
       return true;
     }
     const key = s.asking;

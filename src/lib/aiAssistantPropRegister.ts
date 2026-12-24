@@ -25,6 +25,7 @@ import { getMissingRequiredFields, type PropertyFieldKey } from "@/lib/propertyV
 import { composeUnitAddress, parseUnitFromFree, validateUnitAddress } from "@/lib/propertyRoomNo";
 import { propertyUnitError } from "@/lib/registrationReview";
 import { canonicalizeDongName, findAllDongsInText, parseJibunDetail, parseSeoulAddress } from "@/lib/seoulRegions";
+import { normalizeUnitCounts } from "@/lib/constants";
 import { formatDisplayDate } from "@/lib/date";
 import { parsePhoneInput } from "@/lib/aiAssistantFields";
 import type { ListedProperty, PropertyWithUnit, RoomType } from "@/lib/types";
@@ -33,6 +34,8 @@ export type PropRegKey = PropertyFieldKey | "unit";
 
 export type PropRegState = {
   p: PropertyWithUnit;
+  /** 확인 단계에서 세부 정보 버튼을 눌러 한 칸씩 묻는 중인 칸 */
+  detail?: FieldId | null;
   /** 월세 "보증금 없음"을 말했는지(저장하지 않는 초안 상태) */
   noDeposit: boolean;
   /** 옵션 "없음"을 말했는지 */
@@ -47,6 +50,9 @@ export type PropRegState = {
 };
 
 export const PROP_REG_TTL_MS = 10 * 60 * 1000;
+/** 건물 "상가수 및 주택수" 말(세대수·호실수 포함). 긴 말이 먼저 맞는다 */
+const UNIT_KEY = /상가\s*수\s*(?:및|와|과|,)?\s*주택\s*수|방\s*[·,]?\s*상가\s*수|호실\s*수|세대\s*수|몇\s*세대|상가\s*수|주택\s*수/;
+
 export const PROP_REG_SAVE = "저장하기";
 export const PROP_REG_CANCEL = "등록 취소";
 
@@ -235,6 +241,8 @@ export function answerPropField(s: PropRegState, key: PropRegKey, raw: string): 
       const m = parseMoneyRange(text);
       return m ? setDeposit(s, m.from) : null;
     }
+    case "maintenance":
+      return ok(applyDef(p, "maintenance", text));
     case "monthlyRent": {
       const m = parseMoneyRange(text);
       if (!m) return null;
@@ -295,8 +303,11 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
   };
   if (!s.p.address.trim()) put("주소", answerPropField(s, "address", raw));
   if (!s.p.roomType) {
-    const t = parseRoomTypeInput(raw);
-    if (t) put("매물 유형", answerPropField(s, "roomType", raw));
+    // "세대수 원룸 8개 투룸 4개"의 원룸·투룸을 매물 유형으로 읽지 않도록 상가수·주택수 말 앞까지만 본다
+    const cut = raw.search(UNIT_KEY);
+    const typeRaw = cut >= 0 ? raw.slice(0, cut) : raw;
+    const t = parseRoomTypeInput(typeRaw);
+    if (t) put("매물 유형", answerPropField(s, "roomType", typeRaw));
   }
   if (s.p.roomType === "건물" && !s.p.buildingKind) put("건물 종류", answerPropField(s, "buildingKind", raw));
   if (s.p.roomType && !isLandType(s.p.roomType) && !isBuildingType(s.p.roomType) && !s.p.unitAddress?.ho) {
@@ -381,7 +392,8 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
     { re: /지목/, id: "landCategory" },
     { re: /용도지역/, id: "landUse" },
     { re: /대지면적|토지면적/, id: "landArea" },
-    { re: /층수/, id: "floors" },
+    { re: /총\s*층|층수/, id: "floors" },
+    { re: UNIT_KEY, id: "unitCounts" },
     { re: /건축면적|건물면적/, id: "buildingArea" },
     { re: /주차\s*대수/, id: "parkingSpaces" },
     { re: /메모|특이사항/, id: "memo" },
@@ -400,7 +412,7 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
   return { state: s, filled, error };
 }
 
-const ORDER: PropRegKey[] = ["address", "unit", "roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea", "dealType", "deposit", "monthlyRent", "loan", "elevator", "options", "insurance", "parking", "moveIn", "partnerName", "partnerDong", "partnerPhone", "contacts"];
+const ORDER: PropRegKey[] = ["address", "unit", "roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea", "dealType", "deposit", "monthlyRent", "maintenance", "loan", "elevator", "options", "insurance", "parking", "moveIn", "partnerName", "partnerDong", "partnerPhone", "contacts"];
 
 /** 신규 등록에서 비어 있는 필수 칸(묻는 순서) */
 export function propRegMissing(s: PropRegState): PropRegKey[] {
@@ -409,6 +421,7 @@ export function propRegMissing(s: PropRegState): PropRegKey[] {
     requireArea: true,
     noDepositConfirmed: s.noDeposit,
     requireOptionsAnswer: true,
+    requireMaintenance: true,
     optionsNoneConfirmed: s.optionsNone,
   });
   // 공동중개 매물은 상호·동·번호가 연락처다(임차인·임대인 번호 칸은 쓰지 않는다)
@@ -447,6 +460,8 @@ export function propRegAskText(s: PropRegState, key: PropRegKey): string {
       return p.dealType === "월세" ? "보증금은 얼마인가요? 예) 1000만원 (보증금이 없으면 '없음')" : `${p.dealType === "매매" || isLandType(p.roomType) || isBuildingType(p.roomType) ? "매매가" : "보증금"}는 얼마인가요? 예) 2억, 5천만원`;
     case "monthlyRent":
       return "월세는 얼마인가요? 예) 50만원";
+    case "maintenance":
+      return "관리비는 얼마인가요? 예) 6만원 (관리비가 없으면 '없어요')";
     case "loan":
       return fo("loan");
     case "elevator":
@@ -479,6 +494,7 @@ export function propRegChoices(s: PropRegState, key: PropRegKey): string[] | und
   if (key === "dealType") return ["월세", "전세", "매매"];
   if (key === "options") return ["없음", ...PROPERTY_OPTIONS];
   if (key === "deposit" && s.p.dealType === "월세") return ["없음"];
+  if (key === "maintenance") return ["없어요"];
   if (key === "loan" || key === "insurance" || key === "parking") return ["가능해요", "불가해요"];
   if (key === "elevator") return ["있어요", "없어요"];
   if (key === "moveIn") return ["협의가능", "공실"];
@@ -523,8 +539,10 @@ export function propRegSummary(s: PropRegState): string {
   if (p.landCategory) rows.push(`지목: ${p.landCategory}`);
   if (p.landUse) rows.push(`용도지역: ${p.landUse}`);
   if (p.landArea) rows.push(`대지면적: ${p.landArea}평`);
-  if (p.floorsAbove || p.floorsBasement) rows.push(`층수: 지하 ${p.floorsBasement ?? 0}층 · 지상 ${p.floorsAbove ?? 0}층`);
+  if (p.floorsAbove || p.floorsBasement) rows.push(`총층: 지하 ${p.floorsBasement ?? 0}층 · 지상 ${p.floorsAbove ?? 0}층`);
   if (p.buildingArea) rows.push(`건축면적: ${p.buildingArea}평`);
+  const unitRow = p.roomType === "건물" ? Object.entries(normalizeUnitCounts(p.unitCounts)).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}개`).join(" · ") : "";
+  if (unitRow) rows.push(`상가수 및 주택수: ${unitRow}`);
   if (p.notes?.trim()) rows.push(`메모: ${p.notes.length > 60 ? `${p.notes.slice(0, 60)}…` : p.notes}`);
   if (p.hasPartnerAgency) rows.push(`공동중개: ${[p.partnerAgency?.dong, p.partnerAgency?.name, p.partnerAgency?.phone && formatPhoneInput(p.partnerAgency.phone)].filter(Boolean).join(" · ")}`);
   const phones = p.hasPartnerAgency ? [] : [p.tenantPhone && `임차인 ${formatPhoneInput(p.tenantPhone)}`, p.landlordPhone && `${p.dealType === "매매" ? "매도인" : "임대인"} ${formatPhoneInput(p.landlordPhone)}`].filter(Boolean);
@@ -542,3 +560,32 @@ export function wantsPropertyRegister(raw: string): boolean {
   return !!parseAddressInput(raw) || !!parseRoomTypeInput(t) || !!parseDealTypeInput(t);
 }
 
+
+// ── 세부 정보(확인 단계에서 칸별 버튼으로 하나씩 덧붙이기) ───────────────────────────
+
+/** 이 매물 종류에서 덧붙일 수 있는 칸(토지는 주차비·관리비가 없다) */
+const DETAIL_IDS = (p: PropertyWithUnit): FieldId[] =>
+  p.roomType === "건물" ? ["floors", "unitCounts", "parkingSpaces", "buildingArea", "memo"] : p.roomType === "토지" ? ["landCategory", "landUse", "landArea", "memo"] : ["maintenance", "parkingFee", "memo"];
+
+/** 아직 비어 있는 세부 칸의 버튼 글자(칸 이름) */
+export function propRegDetailChoices(s: PropRegState): string[] {
+  return DETAIL_IDS(s.p).filter((id) => fieldDef(id).state?.(s.p) === "empty").map((id) => fieldDef(id).label);
+}
+
+/** 버튼 글자·칸 이름 말을 칸으로(비어 있는 칸만) */
+export function propRegDetailOf(s: PropRegState, text: string): FieldId | null {
+  const t = text.replace(/\s+/g, "");
+  return DETAIL_IDS(s.p).find((id) => fieldDef(id).state?.(s.p) === "empty" && fieldDef(id).label.replace(/\s+/g, "") === t) ?? null;
+}
+
+export function propRegDetailAsk(id: FieldId): string {
+  const d = fieldDef(id);
+  return `${d.ask ?? `${d.label}을(를) 말씀해 주세요. 예) ${d.example}`} (그만두려면 '건너뛰기')`;
+}
+
+/** 세부 칸 하나의 답을 읽는다. 못 읽으면 null, 안 맞으면 error */
+export function answerPropDetail(s: PropRegState, id: FieldId, raw: string): PropRegState | Err | null {
+  const r = applyDef(s.p, id, raw);
+  if (r === null || isErr(r)) return r;
+  return { ...s, p: r, detail: null };
+}

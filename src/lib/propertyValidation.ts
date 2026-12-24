@@ -4,6 +4,7 @@ import {
   isBuildingType,
   isLandType,
   isUnitRoomType,
+  needsMaintenanceFee,
   needsRoomBathCounts,
   propertySkipsElevatorSelection,
   propertySkipsParkingSelection,
@@ -25,6 +26,7 @@ export type PropertyFieldKey =
   | "dealType"
   | "deposit"
   | "monthlyRent"
+  | "maintenance"
   | "moveIn"
   | "loan"
   | "insurance"
@@ -37,6 +39,8 @@ export interface ValidationOptions {
   requireDong?: boolean;
   /** true면 평형(및 화장실 수)과 월세 매물의 월세액을 필수로 본다. 신규 단계형 등록 전용 */
   requireArea?: boolean;
+  /** true면 전세·월세 매물의 관리비(0=없음)를 필수로 본다. 새 등록 전용이라 기존 매물 수정은 막지 않는다 */
+  requireMaintenance?: boolean;
   /**
    * 월세 매물에서 사용자가 `보증금 없음`(또는 0원)을 명시했는지. 초안 상태이며 DB에는 저장하지 않는다.
    * true여도 보증금이 정확히 0인 월세에만 적용하고, 그때는 양수 월세액을 필수로 본다.
@@ -90,6 +94,7 @@ const FIELD_MESSAGES: Record<PropertyFieldKey, (p: Property) => string> = {
   buildingKind: () => requiredInputMessage("건물 종류"),
   dealType: () => requiredInputMessage("거래종류"),
   monthlyRent: () => requiredInputMessage("월세"),
+  maintenance: () => requiredInputMessage("관리비(없으면 0)"),
   deposit: (p) =>
     requiredInputMessage(
       p.dealType === "매매" ? "매매가" : "보증금"
@@ -116,6 +121,7 @@ export const PROPERTY_FIELD_ORDER: PropertyFieldKey[] = [
   "dealType",
   "deposit",
   "monthlyRent",
+  "maintenance",
   "moveIn",
   "address",
   "loan",
@@ -192,6 +198,14 @@ export function getMissingRequiredFields(
     !(typeof property.monthlyRent === "number" && property.monthlyRent > 0)
   ) {
     missing.push("monthlyRent");
+  }
+
+  if (
+    options?.requireMaintenance === true &&
+    needsMaintenanceFee(property.dealType, property.roomType) &&
+    !(typeof property.maintenanceFee === "number" && Number.isFinite(property.maintenanceFee) && property.maintenanceFee >= 0)
+  ) {
+    missing.push("maintenance");
   }
 
   const isLand = isLandType(property.roomType);

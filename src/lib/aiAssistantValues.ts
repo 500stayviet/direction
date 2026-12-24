@@ -318,7 +318,7 @@ export function valueOfProperty(p: Property, field: ValueField): OneValue {
   if (field === "buildingKind") return { state: "value", text: `건물 종류는 ${p.buildingKind}이에요.` };
   if (field === "floors") return { state: "value", text: `${(p.floorsBasement ?? 0) > 0 ? `지하 ${p.floorsBasement}층, ` : ""}지상 ${p.floorsAbove}층이에요.` };
   if (field === "buildingArea") return { state: "value", text: `건축면적은 ${p.buildingArea}평이에요.` };
-  if (field === "unitCounts") return { state: "value", text: `건물 안 방·상가 수는 ${formatUnitCountsLine(p.unitCounts, p.buildingKind).replace(/ · /g, ", ")}이에요.` };
+  if (field === "unitCounts") return { state: "value", text: `건물 안 상가수 및 주택수는 ${formatUnitCountsLine(p.unitCounts, p.buildingKind).replace(/ · /g, ", ")}이에요.` };
   if (field === "parkingSpaces") {
     const text = formatBuildingParking(p.parkingSpacesAbove, p.parkingSpacesBasement, p.parkingSpaces);
     return { state: "value", text: text ? `주차 가능 대수는 ${text}예요.` : "주차는 불가(0대)로 등록되어 있어요." };

@@ -459,9 +459,12 @@ export function propertySteps(property: Property): RegistrationStepSpec[] {
     {
       id: "money",
       title: land || building ? "매매가는요?" : "거래 금액은요?",
+      // 전세·월세는 관리비(0=없음)도 이 단계에서 받는다(새 등록 필수)
       fields: property.dealType === "월세" && !land && !building
-        ? ["deposit", "monthlyRent"]
-        : ["deposit"],
+        ? ["deposit", "monthlyRent", "maintenance"]
+        : property.dealType === "전세" && !land && !building
+          ? ["deposit", "maintenance"]
+          : ["deposit"],
     },
     { id: "address", title: "매물 주소를 입력해 주세요", fields: ["address"] }
   );
@@ -556,7 +559,9 @@ export function propertyReviewRows(
       ? formatMoney(property.monthlyRent)
       : "";
   const maintenance =
-    property.maintenanceFee && property.maintenanceFee > 0
+    property.maintenanceFee === 0
+      ? "없음"
+      : property.maintenanceFee && property.maintenanceFee > 0
       ? [
           `${property.maintenanceFee}만원`,
           (property.maintenanceIncludes ?? []).length > 0
@@ -607,7 +612,7 @@ export function propertyReviewRows(
     rows.push({ key: "monthlyRent", label: "월세", stepId: "money", value: rentValue, fieldKeys: ["monthlyRent"] });
   }
   if (needsMaintenanceFee(property.dealType, property.roomType)) {
-    rows.push({ key: "maintenance", label: "관리비", stepId: "money", value: maintenance, fieldKeys: [] });
+    rows.push({ key: "maintenance", label: "관리비", stepId: "money", value: maintenance, fieldKeys: ["maintenance"] });
   }
   rows.push(
     { key: "address", label: "주소", stepId: "address", value: address, fieldKeys: ["address", UNIT_ADDRESS_FIELD] },
@@ -660,6 +665,7 @@ export function propertyMissingFields(
     requireArea: true,
     noDepositConfirmed: opts.noDeposit === true,
     requireOptionsAnswer: true,
+    requireMaintenance: true,
     optionsNoneConfirmed: opts.optionsNone === true,
   });
   // 신규 등록: 임차인·임대인 중 최소 한 개는 형식이 완성된 번호여야 한다(010 미완성은 불가).

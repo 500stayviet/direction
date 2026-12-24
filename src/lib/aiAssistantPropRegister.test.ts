@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { routeAiText } from "./aiAssistantRouter";
+import { getMissingRequiredFields } from "./propertyValidation";
 import {
+  answerPropDetail,
   answerPropField,
   newPropReg,
   parseAddressInput,
   parseUnitInput,
   propRegBuild,
+  propRegDetailChoices,
+  propRegDetailOf,
   propRegMissing,
   propRegNextKey,
   propRegSummary,
@@ -68,7 +72,7 @@ describe("10단계 신규 매물 등록: 읽기", () => {
 describe("10단계 신규 매물 등록: 끝까지 가서 만들기", () => {
   it("원룸 월세 매물", () => {
     let s = read("강동구 성내동 123-4 행복빌라 502호 원룸 월세 보증금 1000에 월세 50 대출 가능 엘리베이터 없어요 임대인 010-1234-5678").state;
-    s = drive(s, { usableArea: "8평", options: "없음", insurance: "불가", parking: "가능", moveIn: "협의가능" });
+    s = drive(s, { usableArea: "8평", maintenance: "6만원", options: "없음", insurance: "불가", parking: "가능", moveIn: "협의가능" });
     const b = propRegBuild(s);
     assert.ok(b);
     assert.equal(b.address, "서울 강동구 성내동 123-4");
@@ -123,6 +127,54 @@ describe("10단계 신규 매물 등록: 덧붙이는 칸", () => {
     assert.equal(b.floorsAbove, 5);
     assert.equal(b.buildingArea, 40);
   });
+  it("건물 방·상가 수(세대수)를 읽고 확인 행에 보여 준다", () => {
+    const s = read("강남구 역삼동 55-1 건물 매매 20억 다세대주택 세대수 원룸 8개 투룸 4개").state;
+    assert.equal(s.p.unitCounts?.["원룸"], 8);
+    assert.equal(s.p.unitCounts?.["투룸"], 4);
+    assert.match(propRegSummary(s), /상가수 및 주택수: 원룸 8개 · 투룸 4개/);
+    const floors = read("강남구 역삼동 55-1 건물 매매 20억 상가주택 층수 지상 5층 방상가수 1층은 상가 2개, 2~5층은 원룸 4개씩").state.p;
+    assert.equal(floors.unitCounts?.["원룸"], 16);
+    assert.equal(floors.unitCounts?.["상가"], 2);
+    const bad = read("강남구 역삼동 55-1 건물 매매 20억 다세대주택 세대수 상가 2개").state.p;
+    assert.ok(!bad.unitCounts?.["상가"], "다세대에는 상가 칸이 없다");
+  });
+  it("관리비는 전세·월세 새 등록에서 필수이고(0=없음), 월세액 다음에 묻는다", () => {
+    const w = read("강동구 성내동 123-4 502호 원룸 월세 보증금 1000에 월세 50").state;
+    assert.ok(propRegMissing(w).includes("maintenance"));
+    const order = propRegMissing(w);
+    assert.ok(order.indexOf("maintenance") > -1 && order.indexOf("maintenance") < order.indexOf("loan"));
+    const none = answerPropField(w, "maintenance", "없어요") as PropRegState;
+    assert.equal(none.p.maintenanceFee, 0);
+    assert.ok(!propRegMissing(none).includes("maintenance"));
+    const sale = read("강남구 역삼동 55-1 건물 매매 20억 다세대주택").state;
+    assert.ok(!propRegMissing(sale).includes("maintenance"), "매매·건물·토지에는 관리비 칸이 없다");
+    // 수정 화면(requireMaintenance 없음)은 막지 않는다
+    assert.ok(!getMissingRequiredFields(w.p).includes("maintenance"));
+    assert.ok(getMissingRequiredFields(w.p, { requireMaintenance: true }).includes("maintenance"));
+  });
+  it("세부 정보 버튼은 매물 종류별로 비어 있는 칸만 보여 준다(토지에는 주차비·관리비가 없다)", () => {
+    const land = read("성내동 100 토지 매매 5억").state;
+    assert.deepEqual(propRegDetailChoices(land), ["지목", "대지면적", "메모"], "용도지역은 지목이 정해져야 생긴다");
+    const withCategory = read("성내동 100 토지 매매 5억 지목 대").state;
+    assert.ok(propRegDetailChoices(withCategory).includes("용도지역"));
+    const b = read("강남구 역삼동 55-1 건물 매매 20억 다세대주택 총층 지상 5층").state;
+    assert.deepEqual(propRegDetailChoices(b), ["상가수 및 주택수", "주차 대수", "건축면적", "메모"]);
+    const w = read("강동구 성내동 123-4 502호 원룸 월세 관리비 6만원").state;
+    assert.deepEqual(propRegDetailChoices(w), ["메모"], "주차비는 주차가 되는 매물에만 있다");
+    const park = read("강동구 성내동 123-4 502호 원룸 월세 관리비 6만원 주차 가능").state;
+    assert.ok(propRegDetailChoices(park).includes("주차비") || park.p.parkingType !== "유");
+    assert.equal(propRegDetailOf(b, "상가수 및 주택수"), "unitCounts");
+    assert.equal(propRegDetailOf(b, "총층"), null, "이미 있는 칸은 버튼이 없다");
+  });
+  it("세부 칸 하나를 받아 반영하고, 안 맞으면 이유를 알려 준다", () => {
+    const b = read("강남구 역삼동 55-1 건물 매매 20억 다세대주택").state;
+    const ok = answerPropDetail(b, "unitCounts", "원룸 8개 투룸 4개") as PropRegState;
+    assert.equal(ok.p.unitCounts?.["원룸"], 8);
+    const bad = answerPropDetail(b, "unitCounts", "상가 2개");
+    assert.ok(bad && "error" in bad);
+    assert.equal(answerPropDetail(b, "unitCounts", "모르겠어요"), null);
+    assert.equal((answerPropDetail(b, "floors", "지하 1층 지상 5층") as PropRegState).p.floorsAbove, 5);
+  });
   it("이미 있는 값은 덮어쓰지 않는다", () => {
     const first = read("강동구 성내동 123-4 502호 원룸 월세 관리비 6만원").state;
     const again = readPropSentence(first, "관리비 9만원").state;
@@ -142,7 +194,7 @@ describe("신규 매물 등록: 공동중개", () => {
   });
   it("'공동중개'만 말하면 상호·번호를 묻고(소속 지역은 안 묻고), 끝까지 가면 만들어진다", () => {
     let s = read("성내동 123-4 502호 원룸 월세 보증금 1000에 월세 50 대출 가능 엘리베이터 없어요 공동중개").state;
-    s = drive(s, { usableArea: "8평", options: "없음", insurance: "불가", parking: "가능", moveIn: "협의가능", partnerName: "행복부동산", partnerPhone: "010-1111-2222" });
+    s = drive(s, { usableArea: "8평", maintenance: "없어요", options: "없음", insurance: "불가", parking: "가능", moveIn: "협의가능", partnerName: "행복부동산", partnerPhone: "010-1111-2222" });
     const b = propRegBuild(s);
     assert.ok(b);
     assert.equal(b.hasPartnerAgency, true);

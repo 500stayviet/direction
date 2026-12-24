@@ -172,7 +172,7 @@ export function buildPropertyShareText(
           : null,
         property.floorsAbove != null ? `지상 ${property.floorsAbove}` : null,
       ].filter(Boolean);
-      if (floorBits.length) lines.push(`층수: ${floorBits.join(" · ")}`);
+      if (floorBits.length) lines.push(`총층: ${floorBits.join(" · ")}`);
       if (property.landArea != null) {
         lines.push(`토지면적: ${formatLandAreaLine(property.landArea)}`);
       }
@@ -184,7 +184,7 @@ export function buildPropertyShareText(
           property.unitCounts,
           property.buildingKind
         );
-        if (units) lines.push(`건물내 방·상가수: ${units}`);
+        if (units) lines.push(`상가수 및 주택수: ${units}`);
       }
       const parkingLine = formatBuildingParking(
         property.parkingSpacesAbove,

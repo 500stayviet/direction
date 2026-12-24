@@ -58,8 +58,11 @@ const ROOM_ALIAS: [RegExp, RoomType][] = [
 ];
 
 export function parseRoomTypeInput(raw: string): RoomType | null {
-  const t = raw.replace(/\s+/g, "");
+  const all = raw.replace(/\s+/g, "");
+  // 건물 종류 이름("상가주택")의 상가·주택을 매물 유형으로 읽지 않는다. 종류만 말해도 건물이다
+  const t = all.replace(/상가주택|다가구(?:주택)?|다세대(?:주택)?|다중주택|단독주택/g, "");
   for (const [re, type] of ROOM_ALIAS) if (re.test(t)) return type;
+  if (t !== all) return "건물";
   return ROOM_TYPES.find((r) => t.includes(r)) ?? null;
 }
 
