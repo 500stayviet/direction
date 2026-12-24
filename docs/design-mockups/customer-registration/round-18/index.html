@@ -23,7 +23,7 @@ iframe{display:block;width:100%;border:0;border-radius:15px;box-shadow:0 1px 4px
 <script>
 const views=[...document.querySelectorAll('[data-view]')],grid=document.querySelector('section'),w=document.querySelector('#width'),mode=document.querySelector('#mode'),deal=document.querySelector('#deal')
 const labels={current:'현행',A:'A · 한 줄형',B:'B · 두 열형',C:'C · 아이콘형'}
-let view='all'
+let view='four'
 function show(){
  views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view))
  grid.replaceChildren()

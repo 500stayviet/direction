@@ -1,0 +1,120 @@
+/* 6/8 조건. 공통 D4 위치 표시와 S5 완료 색을 등록 화면에 한정한다. */
+@layer theme {
+ html[data-conditions] #amount-preview[data-v=C] #root main [data-flow-step=conditions] {
+   --navy:#284c91;--ink:#142d49;--idle:#f4f5f7;--edge:#dfe5ee;--muted:#475971;
+   --check:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.85%22%3E%3Cpath%20d%3D%22m4%2012%205%205L20%206%22%20stroke-width%3D%223%22%2F%3E%3C%2Fsvg%3E"); --minus:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.85%22%3E%3Cpath%20d%3D%22M5%2012h14%22%20stroke-width%3D%223%22%2F%3E%3C%2Fsvg%3E");
+   & [data-condition=loan] {--symbol:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.85%22%3E%3Cpath%20d%3D%22m2%208%2010-5%2010%205H2ZM5%2011v7m5-7v7m4-7v7m5-7v7M3%2021h18%22%2F%3E%3C%2Fsvg%3E")}
+   & [data-condition=insurance] {--symbol:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.85%22%3E%3Cpath%20d%3D%22M12%202%203.5%205.5v6C3.5%2017%208%2020%2012%2022c4-2%208.5-5%208.5-10.5v-6L12%202Z%22%2F%3E%3Cpath%20d%3D%22m8%2012%202.7%202.7%205.3-5.5%22%2F%3E%3C%2Fsvg%3E")}
+   & [data-condition=parking] {--symbol:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.85%22%3E%3Crect%20x%3D%222.8%22%20y%3D%222.8%22%20width%3D%2218.4%22%20height%3D%2218.4%22%20rx%3D%224%22%2F%3E%3Cpath%20d%3D%22M9.5%2017V7h3.7a3%203%200%200%201%200%206H9.5%22%2F%3E%3C%2Fsvg%3E")}
+   & [data-condition=elevator] {--symbol:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.85%22%3E%3Crect%20x%3D%223%22%20y%3D%227%22%20width%3D%2218%22%20height%3D%2214%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M12%207v14M5%204l2.5-2L10%204m4-2%202.5%202L19%202%22%2F%3E%3C%2Fsvg%3E")}
+   & [data-condition=options] {--symbol:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.85%22%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221.5%22%2F%3E%3Crect%20x%3D%2214%22%20y%3D%223%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221.5%22%2F%3E%3Crect%20x%3D%223%22%20y%3D%2214%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221.5%22%2F%3E%3Cpath%20d%3D%22M14%2017.5h7M17.5%2014v7%22%2F%3E%3C%2Fsvg%3E")}
+   &>article[data-slot=card] {padding:16px 14px 14px!important;border:1px solid #ccdbee!important;border-radius:19px!important;box-shadow:0 2px 5px #1d3d6705!important;gap:0!important}
+   & article>div.pr-12 {margin:0 0 14px!important;padding-bottom:0!important;border:0!important}
+   & h2 {font-size:20px!important;line-height:27px!important;color:var(--ink)!important;letter-spacing:-.035em}
+   & article>[data-slot=badge] {position:absolute!important;right:14px!important;top:17px!important;min-width:42px!important;height:24px!important;border-radius:8px!important;font-size:13px!important;color:var(--navy)!important;background:#eaf1fb!important}
+   &[data-flow-current] article>[data-slot=badge] {background:var(--navy)!important;color:#fff!important}
+   & article div:has(>[data-condition]) {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+   & [data-condition] {min-width:0;margin:0!important;padding:0;border:0;grid-column:auto;scroll-margin-block:78px 196px}
+   & [data-testid^="option-"] {display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+   & [data-testid^="option-"]>.flex {margin:0!important;min-width:0}
+   & [data-testid^="option-"]>.flex p {display:flex;align-items:center;position:relative;color:var(--ink)!important;font-weight:690!important;font-size:15px!important;line-height:20px!important;letter-spacing:-.035em;white-space:nowrap}
+   & [data-testid^="option-"]>.flex p>span {color:var(--color-red-500)!important}
+   & [data-testid^="option-"]>p {grid-area:2/1/3/-1}
+   &[data-flow-current] [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) .items-baseline p::before,
+   &[data-flow-current] [data-condition=options]:has(fieldset>.flex):not(:has([aria-pressed=true])) .items-baseline p::before {content:"";display:inline-block;flex:none;width:4px;height:16px;border-radius:4px;margin-right:7px!important;background:var(--color-red-500)}
+   & [data-condition] [data-testid]>.grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px!important;padding:0;margin:0!important;background:transparent;border-radius:0}
+   & [data-condition] fieldset {min-width:0}
+   & [data-condition] button:where([aria-pressed],.grid button) {
+     display:inline-flex!important;align-items:center;justify-content:center;
+     font-size:15px;font-weight:630!important;min-height:44px!important;line-height:1.25!important;
+     min-width:0!important;white-space:nowrap;letter-spacing:-.02em;
+     color:var(--muted)!important;background:var(--idle)!important;
+     border-radius:12px!important;border:1px solid var(--edge)!important;
+     padding:0 2px!important;box-shadow:none!important;transition:background .13s;
+   }
+   & [data-condition] [data-testid]>.grid button {font-size:15px!important}
+   & [data-condition] button:is([aria-pressed=true],[class*="bg-[#3182F6]"]):not(:disabled) {color:white!important;background:var(--navy)!important;border-color:var(--navy)!important;box-shadow:none!important;font-weight:710!important}
+   & [data-condition] button:is([aria-pressed=true],[class*="bg-[#3182F6]"])::before {
+     content:""!important;display:block;flex:none;width:15px!important;height:15px!important;transform:none!important;
+     margin:0 5px 0 0!important;border:0!important;mask:var(--check) center/contain no-repeat;background:currentColor!important
+   }
+   & [data-condition] .grid button:nth-child(2)[class*="bg-[#3182F6]"]::before {mask-image:var(--minus)}
+   & [data-condition] button:focus-visible {outline:2px solid var(--navy)!important;outline-offset:1px!important}
+   /* 항목명 다음 줄에 선택지 두 개, 그 아래에 기존 순서의 옵션 목록 */
+   & [data-condition] fieldset>div.flex {
+     display:flex!important;flex-wrap:wrap!important;max-width:none!important;
+     gap:7px 6px!important;margin-top:8px!important;
+   }
+   & [data-condition] fieldset>.flex button[aria-pressed] {
+     font-size:14px!important;letter-spacing:-.025em;min-width:74px!important;
+     padding:0 8px!important;position:relative;
+   }
+   & [data-condition] fieldset>.flex button[aria-pressed]:last-child {min-width:96px!important}
+   & [data-condition] fieldset>.flex button[aria-pressed=true]::before {
+     width:13px!important;height:13px!important;margin-right:3px!important
+   }
+   &[data-flow-current] [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) [data-testid]>.grid button,
+   &[data-flow-current] [data-condition=options] fieldset>.flex:not(:has([aria-pressed=true])) button {
+     border:2px solid var(--navy)!important;background:#fff!important;color:var(--navy)!important
+   }
+   @media(max-width:359px){
+     &>article[data-slot=card] {padding-inline:11px!important}
+     & h2 {font-size:18px!important}
+   }
+ }
+ /* B. 같은 질문의 두 답을 한 쌍으로 연결한다. */
+ html[data-conditions=B] #amount-preview[data-v=C] #root main [data-flow-step=conditions] {
+   & [data-condition] [data-testid]>.grid {
+     position:relative;background:#edf1f6;border-radius:13px;padding:3px;gap:0!important;
+   }
+   & [data-condition] [data-testid]>.grid>button {border-radius:10px!important}
+   & [data-condition] [data-testid]>.grid>button:not([class*="bg-[#3182F6]"]) {
+     background:transparent!important;border-color:transparent!important;
+   }
+   &[data-flow-current] [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) [data-testid]>.grid {
+     background:white;box-shadow:inset 0 0 0 2px var(--navy)
+   }
+   &[data-flow-current] [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) [data-testid]>.grid::after {
+     content:"";position:absolute;left:50%;top:13px;bottom:13px;width:1px;background:#c4d1e4
+   }
+   &[data-flow-current] [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) [data-testid]>.grid>button:not(:disabled){
+     border-color:transparent!important;background:transparent!important;
+   }
+   & [data-condition] fieldset>.flex button {border-radius:10px!important}
+ }
+ /* C. 항목명 앞 아이콘과 둥근 버튼. 선택 순서와 칸 수는 현행을 유지한다. */
+ html[data-conditions=C] #amount-preview[data-v=C] #root main [data-flow-step=conditions] {
+   & [data-testid^="option-"]>.flex p::before {order:-2}
+   & [data-testid^="option-"]>.flex p::after {
+     content:"";order:-1;mask:var(--symbol) center/contain no-repeat;
+     width:18px;height:18px;margin-right:6px!important;background:#365d9a
+   }
+   & [data-condition] [data-testid]>.grid button, & [data-condition] fieldset>.flex button {border-radius:24px!important}
+   & [data-condition]:has(.grid button[class*="bg-[#3182F6]"]) [data-testid]>.grid button:not([class*="bg-[#3182F6]"]) {
+     background:#eff3f8!important;border-color:transparent!important;
+   }
+   & article div:has(>[data-condition]) {gap:11px}
+ }
+}
+/* 360px에서도 현행처럼 인덕션까지 첫 줄에 들어가도록 여백만 조정한다. */
+@layer theme {
+ @media(min-width:360px) and (max-width:367px){
+   html[data-conditions] #amount-preview[data-v=C] #root main [data-flow-step=conditions] [data-condition=options] fieldset>.flex button[aria-pressed]:nth-child(-n+4) {
+     min-width:70px!important;padding-inline:3px!important
+   }
+   html[data-conditions] #amount-preview[data-v=C] #root main [data-flow-step=conditions] [data-condition=options] fieldset>.flex button[aria-pressed]:nth-child(4) {
+     min-width:77px!important
+   }
+ }
+}
+/* 430px 너비의 현행 한 줄 옵션. 체크가 나타나도 너비를 고정한다. */
+@layer theme {
+ @media(min-width:428px){
+   html[data-conditions] #amount-preview[data-v=C] #root main [data-flow-step=conditions] [data-condition=options] fieldset>div.flex {
+     gap:4px!important;
+     & button[aria-pressed] {min-width:65px!important;padding-inline:2px!important}
+     & button[aria-pressed]:nth-child(4) {min-width:77px!important}
+     & button[aria-pressed]:last-child {min-width:86px!important}
+   }
+ }
+}

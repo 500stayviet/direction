@@ -22,20 +22,31 @@
      const btn=[...buttons].find(b=>b.textContent.trim()===text)
      if(btn){btn.click();await pause(155)}
    }
+   // 짧은 화면에서는 마지막 질문까지 스크롤하고, 답을 지우면 다시 열린 질문을 보여 준다.
+   const limits=()=>{
+     const bottomOfHeader=document.querySelector('header[data-alert-anchor]')?.getBoundingClientRect().bottom||54
+     const bar=document.querySelector('[data-keyboard-bar]')?.getBoundingClientRect().top||innerHeight-128
+     const assistant=document.querySelector('.aiasst-btn')?.getBoundingClientRect().top||bar
+     return {top:bottomOfHeader+10,bottom:Math.min(bar,assistant)-14}
+   }
    const center=()=>{
      const box=card.getBoundingClientRect()
-     const top=innerWidth<360?78:60
-     const bottom=innerHeight-(version==='current'?137:192)
+     const {top,bottom}=limits()
      const offset=box.height<bottom-top?(bottom-top-box.height)/2+top:bottom-box.height
      window.scrollBy({top:box.top-offset,behavior:'instant'})
    }
-   // 새 항목이 긴 경우에도 아래 두 줄이 고정 영역 뒤에 남지 않게 한다.
-   if(version!=='current')card.addEventListener('click',event=>{
-      if(event.target.closest('[data-condition=options] .grid button:first-child'))setTimeout(()=>{
-        const options=card.querySelector('fieldset>.flex')
-        if(options && options.getBoundingClientRect().bottom>innerHeight-190)center()
-      },280)
-   })
+   let timer
+   const follow=()=>{
+     clearTimeout(timer)
+     timer=setTimeout(()=>{
+       if(!card.hasAttribute('data-flow-current'))return
+       const row=card.querySelector('[data-condition]:last-child')
+       if(!row)return
+       const box=row.getBoundingClientRect()
+       const {top,bottom}=limits()
+       if(box.bottom>bottom||box.top<top)center()
+     },360)
+   }
    if(state!=='first'){
      await choose('loan','필요')
      if(state!=='second'){
@@ -57,6 +68,12 @@
    }
    await pause(510)
    if(state!=='none')center()
+   if(version!=='current'){
+     card.addEventListener('click',event=>{
+       if(event.target.closest('[data-condition] .grid button'))follow()
+     })
+     window.addEventListener('resize',follow)
+   }
    document.documentElement.dataset.conditionReady='yes'
  }
  show()
