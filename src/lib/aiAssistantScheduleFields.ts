@@ -8,11 +8,12 @@ import { isPrivateOwn } from "@/lib/aiAssistantSchedule";
 import { parsePhoneInput, type FieldState } from "@/lib/aiAssistantFields";
 import type { FillBlocked, FillPlan } from "@/lib/aiAssistantFill";
 import { formatPhone } from "@/lib/format";
+import { findCustomerMatches } from "@/lib/aiAssistantAgenda";
 import { agendaHasAddress, agendaHasCustomer, parseContactRole, scheduleKindOf, SCHEDULE_LABEL } from "@/lib/scheduleAgenda";
 import { visitMemoFields, visitNotes } from "@/lib/visitPlace";
-import type { Schedule } from "@/lib/types";
+import type { Customer, Schedule } from "@/lib/types";
 
-export type SchedFieldId = "schedLocation" | "schedContact" | "schedContactRole" | "schedTitle" | "schedMemo";
+export type SchedFieldId = "schedCustomer" | "schedLocation" | "schedContact" | "schedContactRole" | "schedTitle" | "schedMemo";
 
 export type SchedFieldDef = {
   id: SchedFieldId;
@@ -82,6 +83,26 @@ export const SCHEDULE_FIELD_DEFS: readonly SchedFieldDef[] = [
     rejects: (s, v) => (scheduleKindOf(s) === "outing" && !v.split("|")[1] && !s.contactRole ? "임장 일정은 번호가 누구의 번호인지도 필요해요. '임차인 010-1234-5678'처럼 말씀해 주세요." : null),
   },
   {
+    id: "schedCustomer",
+    label: "고객",
+    // 연락처·연락처 역할이 먼저 맞고, 그 밖의 "고객 ○○로 바꿔줘/연결해줘/누구야"는 고객 칸이다
+    match: /고객|손님/,
+    example: "김철수 (같은 이름이 여럿이면 '김철수 1234'처럼 전화번호 끝 네 자리도)",
+    howTo: "내 등록 고객의 이름을 말씀하세요. 같은 이름이 여럿이면 '김철수 1234'처럼 전화번호 끝 네 자리도 말씀해 주세요. 방문·계약서·잔금·입주 일정에만 고객 칸이 있어요. 고객을 연결하면 직접 적어 둔 연락처는 지워지고 고객 정보의 번호를 써요.",
+    state: (s) => (!agendaHasCustomer(scheduleKindOf(s)) ? "noSlot" : s.customerId || (s.guestName ?? "").trim() ? "has" : "empty"),
+    noSlotText: (s) => `${kindWord(s)}에는 고객 칸이 없어요. 방문·계약서·잔금·입주 일정에만 있어요.`,
+    // 값은 "이름|끝네자리"로 읽는다. 실제 고객 찾기는 저장 계획(planScheduleFill)이 한다
+    parse: (raw) => {
+      const t = raw.replace(/[.!?]+$/g, "").trim();
+      const last4 = t.match(/(\d{4})\s*$/)?.[1] ?? "";
+      const name = t.replace(/(\d{4})\s*$/, "").replace(/\s*(?:고객님|고객|손님|님)\s*$/g, "").replace(/(?:으로|로|에게|한테|이에요|예요|입니다|이요|이야|을|를)$/g, "").replace(/\s+/g, "");
+      return /^[가-힣A-Za-z]{2,20}$/.test(name) ? `${name}|${last4}` : null;
+    },
+    apply: (s, v) => ({ ...s, customerId: "", guestName: v.split("|")[0]! }),
+    show: (v) => v.replace("|", " ").trim(),
+    ask: "연결할 고객 이름을 말씀해 주세요. 예) 김철수 (같은 이름이 여럿이면 '김철수 1234')",
+  },
+  {
     id: "schedLocation",
     label: "장소",
     match: /장소|만날곳|어디서/,
@@ -139,7 +160,7 @@ export function scheduleFieldOfText(n: string): SchedFieldId | null {
 }
 
 /** 일정 한 건의 칸 하나를 읽은 결과 */
-export function valueOfSchedule(s: Schedule, id: SchedFieldId): { state: FieldState; text: string; phone?: string } {
+export function valueOfSchedule(s: Schedule, id: SchedFieldId, customers: readonly Customer[] = []): { state: FieldState; text: string; phone?: string } {
   const def = schedFieldDef(id);
   const state = def.state(s);
   if (state === "noSlot") return { state, text: def.noSlotText(s) };
@@ -147,6 +168,10 @@ export function valueOfSchedule(s: Schedule, id: SchedFieldId): { state: FieldSt
   if (id === "schedContact") {
     const phone = digitsOf(s.contactPhone);
     return { state, text: `연락처는 ${s.contactRole ? `${s.contactRole} ` : ""}${formatPhone(phone)}예요.`, phone };
+  }
+  if (id === "schedCustomer") {
+    const c = s.customerId ? customers.find((x) => x.id === s.customerId) : undefined;
+    return { state, text: c ? `고객은 ${c.name}이에요.` : s.customerId ? "등록 고객이 연결되어 있어요." : `고객은 ${(s.guestName ?? "").trim()}이에요(직접 입력한 이름).` };
   }
   if (id === "schedContactRole") return { state, text: `연락처는 ${s.contactRole}의 번호예요.` };
   if (id === "schedLocation") return { state, text: `장소는 ${(s.location ?? "").trim()}이에요.` };
@@ -156,14 +181,40 @@ export function valueOfSchedule(s: Schedule, id: SchedFieldId): { state: FieldSt
 }
 
 /** 일정의 비어 있는 칸을 채울 저장 계획. 내 일정만, 비어 있을 때만. 저장 직전에도 같은 함수로 다시 확인한다 */
-export function planScheduleFill(o: { change?: boolean; field: SchedFieldId; scheduleId?: string; value: string; schedules: readonly Schedule[]; myId: string | null; now?: Date }): FillPlan | FillBlocked {
+export function planScheduleFill(o: { change?: boolean; field: SchedFieldId; scheduleId?: string; value: string; schedules: readonly Schedule[]; customers?: readonly Customer[]; myId: string | null; now?: Date }): FillPlan | FillBlocked {
   const sch = o.schedules.find((s) => s.id === o.scheduleId);
   if (!sch || !isPrivateOwn(sch, o.myId)) return { error: "내 일정만 수정할 수 있어요. 일정을 찾지 못했거나 공유·다른 사람의 일정이라 저장하지 않았어요." };
   const def = schedFieldDef(o.field);
   if (def.state(sch) !== (o.change ? "has" : "empty")) return { error: "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
   const why = def.rejects?.(sch, o.value) ?? null;
   if (why) return { error: why, retry: true };
+  if (o.field === "schedCustomer") return planScheduleCustomer(o, sch);
   const next = o.change && def.change ? def.change(sch, o.value) : def.apply(sch, o.value);
   if (o.change && JSON.stringify(next) === JSON.stringify(sch)) return { error: "이미 같은 값이에요. 바꾸지 않았어요." };
   return { scheduleNext: { ...next, updatedAt: (o.now ?? new Date()).toISOString() }, scheduleBase: sch, where: "이 일정" };
+}
+
+/** 일정에 등록 고객을 연결한다. 내 등록 고객 중 이름(과 번호 끝 네 자리)이 맞는 한 명만. 연결하면 직접 적은 연락처는 저장하지 않는다(일정 화면과 같은 규칙) */
+function planScheduleCustomer(o: { change?: boolean; value: string; customers?: readonly Customer[]; myId: string | null; now?: Date }, sch: Schedule): FillPlan | FillBlocked {
+  const [name, last4] = o.value.split("|");
+  const all = findCustomerMatches(name ?? "", o.customers ?? [], o.myId);
+  const hits = last4 ? all.filter((c) => digitsOf(c.phone).endsWith(last4)) : all;
+  if (hits.length === 0) {
+    return { error: all.length ? `${name} 고객 중 전화번호 끝이 ${last4}인 고객이 없어요.` : `내 등록 고객 중에서 '${name}'을(를) 찾지 못했어요. 이름을 다시 말씀해 주세요.`, retry: true };
+  }
+  if (hits.length > 1) {
+    return { error: `'${name}' 고객이 ${hits.length}명이에요. 전화번호 끝 네 자리도 말씀해 주세요. 예) ${name} ${digitsOf(hits[0]!.phone).slice(-4)} (${hits.map((c) => digitsOf(c.phone).slice(-4)).join(", ")})`, retry: true };
+  }
+  const c = hits[0]!;
+  if (sch.customerId === c.id) return { error: `이미 ${c.name} 고객이 연결되어 있어요. 바꾸지 않았어요.` };
+  const hadPhone = digitsOf(sch.contactPhone).length > 0;
+  const before = sch.customerId ? (o.customers ?? []).find((x) => x.id === sch.customerId)?.name : (sch.guestName ?? "").trim();
+  const next: Schedule = { ...sch, customerId: c.id, guestName: "", contactPhone: undefined, contactRole: undefined, updatedAt: (o.now ?? new Date()).toISOString() };
+  return {
+    scheduleNext: next,
+    scheduleBase: sch,
+    where: hadPhone ? "이 일정(직접 적어 둔 연락처는 고객 정보의 번호로 대체돼 지워져요)" : "이 일정",
+    before: before ? `고객은 ${before}이에요.` : undefined,
+    customerLabel: c.name,
+  };
 }

@@ -113,6 +113,10 @@ export type FillPlan = {
   customerBase?: Customer;
   /** 확인 문장에 적는 저장 위치 */
   where: string;
+  /** 바꾸기 확인에 적을 이전 값 문장(저장 계획이 알고 있을 때) */
+  before?: string;
+  /** 확인 문장에 적을 새 값의 이름(고객 연결: 찾은 고객 이름) */
+  customerLabel?: string;
 };
 export type FillBlocked = {
   error: string;
@@ -134,7 +138,7 @@ export function planFill(o: {
 }): FillPlan | FillBlocked {
   const { offer, value } = o;
   if (isCustField(offer.field)) return planCustomerFill({ change: offer.change, field: offer.field, customerId: offer.customerId, value: String(value), customers: o.customers ?? [], myId: o.myId, now: o.now });
-  if (isSchedField(offer.field)) return planScheduleFill({ change: offer.change, field: offer.field, scheduleId: offer.scheduleId, value: String(value), schedules: o.schedules, myId: o.myId, now: o.now });
+  if (isSchedField(offer.field)) return planScheduleFill({ change: offer.change, field: offer.field, scheduleId: offer.scheduleId, value: String(value), schedules: o.schedules, customers: o.customers, myId: o.myId, now: o.now });
   const nowIso = (o.now ?? new Date()).toISOString();
   const def = fieldDef(offer.field as FieldId);
   const refuse = (p: Property): FillBlocked | null => {

@@ -724,3 +724,76 @@ describe("9단계: 이미 있는 값 바꾸기(이전 값 → 새 값, [바꾸�
     assert.ok("error" in noChange && noChange.error.includes("이미 같은 값"), JSON.stringify(noChange));
   });
 });
+
+describe("일정 고객 연결(채우기·바꾸기)", () => {
+  const day = "2026-12-25";
+  const S = (kind: string, x: Record<string, unknown> = {}) => sch({ id: "s9", scheduleKind: kind, visitDate: day, ownerUserId: ME, ...x });
+  const C = (id: string, name: string, phone: string, x: Record<string, unknown> = {}) => ({ id, name, phone, ownerUserId: ME, ...x }) as unknown as Customer;
+  const offer = (change = false): FillOffer => ({ field: "schedCustomer", scheduleId: "s9", label: "내일 방문 일정", change });
+  const plan = (s: Schedule, v: string, customers: Customer[], change = false) => planFill({ offer: offer(change), value: v, schedules: [s], listed: [], customers, myId: ME, now: NOW });
+
+  it("칸 상태: 방문·계약서·잔금·입주만 있고, 연결·직접 입력 이름은 값이 있는 것", () => {
+    assert.equal(valueOfSchedule(S("visit"), "schedCustomer").state, "empty");
+    assert.equal(valueOfSchedule(S("visit", { guestName: "홍" }), "schedCustomer").state, "has");
+    assert.equal(valueOfSchedule(S("contract", { customerId: "c1" }), "schedCustomer", [C("c1", "김철수", "010-1234-5678")]).text, "고객은 김철수이에요.");
+    assert.equal(valueOfSchedule(S("outing"), "schedCustomer").state, "noSlot");
+    assert.equal(valueOfSchedule(S("other"), "schedCustomer").state, "noSlot");
+  });
+  it("말 읽기: 이름과 번호 끝 네 자리, 조사·님 떼기", () => {
+    const parse = (t: string) => parseFillValue(t, "schedCustomer");
+    assert.equal(parse("김철수"), "김철수|");
+    assert.equal(parse("김철수 고객님"), "김철수|");
+    assert.equal(parse("김철수 1234"), "김철수|1234");
+    assert.equal(parse("4시"), null);
+  });
+  it("한 명이면 연결하고 직접 적은 연락처·이름은 지운다(저장 전 안내 포함)", () => {
+    const r = plan(S("visit", { contactPhone: "01099998888" }), "김철수|", [C("c1", "김철수", "010-1234-5678")]);
+    assert.ok(!("error" in r));
+    if ("error" in r) return;
+    assert.equal(r.scheduleNext?.customerId, "c1");
+    assert.equal(r.scheduleNext?.contactPhone, undefined);
+    assert.equal(r.scheduleNext?.guestName, "");
+    assert.match(r.where, /연락처는 고객 정보의 번호로 대체/);
+  });
+  it("같은 이름이 여럿이면 번호 끝 네 자리를 되묻고, 말하면 그 고객을 연결한다", () => {
+    const cs = [C("c1", "김철수", "010-1111-1234"), C("c2", "김철수", "010-2222-5678")];
+    const a = plan(S("visit"), "김철수|", cs);
+    assert.ok("error" in a && a.retry === true && /5678/.test(a.error));
+    const b = plan(S("visit"), "김철수|5678", cs);
+    assert.ok(!("error" in b) && b.scheduleNext?.customerId === "c2");
+    const c = plan(S("visit"), "김철수|9999", cs);
+    assert.ok("error" in c && c.retry === true);
+  });
+  it("없는 고객·남의 고객·계약완료 고객은 연결하지 않는다", () => {
+    const r1 = plan(S("visit"), "박영희|", [C("c1", "김철수", "010-1234-5678")]);
+    assert.ok("error" in r1 && r1.retry === true);
+    const r2 = plan(S("visit"), "김철수|", [C("c1", "김철수", "010-1234-5678", { ownerUserId: "other" })]);
+    assert.ok("error" in r2);
+    const r3 = plan(S("visit"), "김철수|", [C("c1", "김철수", "010-1234-5678", { contractCompleted: true })]);
+    assert.ok("error" in r3);
+  });
+  it("바꾸기: 다른 고객으로, 같은 고객이면 바꾸지 않고, 이전 값을 알려 준다", () => {
+    const cs = [C("c1", "김철수", "010-1234-5678"), C("c2", "박영희", "010-5555-6666")];
+    const r = plan(S("visit", { customerId: "c1" }), "박영희|", cs, true);
+    assert.ok(!("error" in r));
+    if ("error" in r) return;
+    assert.equal(r.scheduleNext?.customerId, "c2");
+    assert.equal(r.before, "고객은 김철수이에요.");
+    const same = plan(S("visit", { customerId: "c1" }), "김철수|", cs, true);
+    assert.ok("error" in same && /이미/.test(same.error));
+  });
+  it("남의 일정·고객 칸이 없는 일정에는 연결하지 않는다", () => {
+    const cs = [C("c1", "김철수", "010-1234-5678")];
+    assert.ok("error" in plan(S("visit", { ownerUserId: "other" }), "김철수|", cs));
+    assert.ok("error" in plan(S("outing"), "김철수|", cs));
+  });
+  it("말 읽기: 바꾸기·연결·읽기 말은 일정 고객 칸으로 읽고, 일정 옮기기는 가로채지 않는다", () => {
+    const q = (t: string) => parseValueQuestion(t, NOW) as { type?: string; field?: string; change?: { value?: string } } | null;
+    assert.equal(q("내일 방문 일정 고객 박영희로 바꿔줘")?.field, "schedCustomer");
+    assert.equal(q("내일 방문 일정 고객 박영희로 바꿔줘")?.change?.value, "박영희");
+    assert.equal(q("내일 방문 일정에 박영희 고객 연결해줘")?.change?.value, "박영희");
+    assert.equal(q("내일 방문 일정 고객 누구야")?.field, "schedCustomer");
+    assert.equal(q("내일 계약서 일정 김철수 고객 날짜 모레로 바꿔줘"), null);
+    assert.equal(q("김철수 고객 내일 방문 일정 4시로 바꿔줘"), null);
+  });
+});
