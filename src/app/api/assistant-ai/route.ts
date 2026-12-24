@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { withApiErrorLog, writeAppErrorLog } from "@/lib/appErrorLog";
 import { getClientIp } from "@/lib/adminAuth";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
@@ -62,7 +63,16 @@ async function __POST_handler(request: Request) {
     // 사용 통계: 건수만 서버 기록(로그)에 남긴다. 문장·사용자 번호는 담지 않는다
     if (body.mode === "stat") {
       const counts = sanitizeAssistantStats((body as { counts?: unknown }).counts);
-      if (Object.keys(counts).length > 0) console.info("[AI비서 통계]", JSON.stringify(counts));
+      if (Object.keys(counts).length > 0) {
+        console.info("[AI비서 통계]", JSON.stringify(counts));
+        // 날짜별 건수 저장(053). 표가 아직 없거나 실패해도 비서 동작에는 영향이 없다(로그만 남김)
+        try {
+          const admin = createAdminClient();
+          await Promise.all(Object.entries(counts).map(([event, n]) => admin.rpc("ai_assistant_stat_add", { p_event: event, p_n: n })));
+        } catch {
+          console.info("[AI비서 통계] 저장 실패(로그만 남김)");
+        }
+      }
       return NextResponse.json({ ok: true });
     }
     // 일정 종류 분류: 종류만 고르고 확신하지 못하면 null을 돌려 사용자에게 되묻게 한다

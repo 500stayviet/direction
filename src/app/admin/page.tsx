@@ -51,7 +51,8 @@ type Tab =
   | "events"
   | "parser"
   | "errors"
-  | "logs";
+  | "logs"
+  | "aiStats";
 
 type Session = {
   id: string;
@@ -268,7 +269,7 @@ const SUSPEND_PRESETS = [
 
 const menuSections = [
   { name: "관리", tabs: [["accounts","계정"],["teams","팀"],["properties","매물"],["deleted","보관함"]] },
-  { name: "운영", tabs: [["errors","오류"],["logs","감사 기록"]] },
+  { name: "운영", tabs: [["errors","오류"],["logs","감사 기록"],["aiStats","AI 비서"]] },
   { name: "설정", tabs: [["staff","직원"],["parser","파서"],["events","이벤트"],["data","데이터 관리"]] },
 ] as const;
 
@@ -279,6 +280,7 @@ const paths = {
   deleted: "M2 4h20v5H2zM5 9v11h14V9m-9 4h4",
   errors: "M12 3 2 20h20ZM12 9v4m0 3v.5",
   logs: "M5 3h11l3 3v15H5ZM9 9h6m-6 4h6m-6 4h3",
+  aiStats: "M4 20V10m6 10V4m6 16v-7m5 7H2",
   staff: "M2 21v-2q0-5 7-5t7 5v2M13 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 7v6m-3-3h6",
   parser:"m6 6-5 6 5 6m12-12 5 6-5 6M14 3l-4 18",
   events:"M3 10h18v11H3zM2 6h20v4H2zM12 6v15M12 6Q9-2 5 3T12 6Q15-2 19 3T12 6",
@@ -1045,6 +1047,84 @@ function CodeItem({ row, busy, save, reload }: ReturnType<typeof useEventAction>
   );
 }
 
+type AiStatsData = import("@/lib/aiAssistantStatsView").StatSummary;
+
+function Spark({ values, color }: { values: number[]; color: string }) {
+  const max = Math.max(1, ...values);
+  const w = 120;
+  const h = 36;
+  const pts = values.map((v, i) => `${values.length > 1 ? (i / (values.length - 1)) * w : 0},${h - (v / max) * (h - 4) - 2}`);
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="mt-2 h-9 w-full" aria-hidden="true" preserveAspectRatio="none">
+      <polyline points={`0,${h} ${pts.join(" ")} ${w},${h}`} fill={color} fillOpacity="0.12" stroke="none" />
+      <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+function AiStatsPanel({ token, clearSession }: { token: string; clearSession: () => void }) {
+  const [days, setDays] = useState<7 | 30>(7);
+  const [data, setData] = useState<AiStatsData | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const ctl = new AbortController();
+    setData(null);
+    setError("");
+    void (async () => {
+      try {
+        const res = await fetch(`/api/admin/ai-stats?days=${days}`, { headers: authHeaders(token), signal: ctl.signal });
+        if (checkAdminUnauthorized(res)) return clearSession();
+        const body = (await res.json()) as { ok?: boolean; message?: string } & AiStatsData;
+        if (!res.ok || !body.ok) return setError(body.message ?? "통계를 불러오지 못했습니다.");
+        setData(body);
+      } catch {
+        if (!ctl.signal.aborted) setError("통계를 불러오지 못했습니다.");
+      }
+    })();
+    return () => ctl.abort();
+  }, [days, token, clearSession]);
+  const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
+  const pct = (r: number | null) => (r === null ? "-" : `${Math.round(r * 100)}%`);
+  const ratioSeries = data?.daily.map((d) => (d.total ? d.rule / d.total : 0)) ?? [];
+  const card = "rounded-2xl border border-[#dee6f3] bg-white p-3.5";
+  return (
+    <section className={panelStyle}>
+      <h2 className="text-[16px] font-bold lg:text-[20px]">AI 비서 통계</h2>
+      <p className="mt-1 text-xs text-[#657895]">날짜별 건수만 모아요(문장·이름·번호는 저장하지 않아요). 비용은 호출당 약 $0.0002로 계산한 추정값이에요.</p>
+      <div className="mt-3 flex gap-2">
+        {([7, 30] as const).map((n) => (
+          <button key={n} type="button" className={optionStyle} aria-pressed={days === n} onClick={() => setDays(n)}>{n}일</button>
+        ))}
+      </div>
+      {error ? <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600" role="alert">{error}</p> : null}
+      {!data && !error ? <p className="mt-4 text-sm text-[#657895]">불러오는 중…</p> : null}
+      {data ? (
+        <>
+          <p className="mt-3 text-center text-[15px] font-bold">{md(data.days[0]!)} – {md(data.days[data.days.length - 1]!)}</p>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className={card}><p className="text-[13px] text-[#657895]">총 요청 수</p><p className="mt-1 text-[24px] font-bold tabular-nums">{data.total.toLocaleString()}</p><Spark values={data.daily.map((d) => d.total)} color="#2563eb" /></div>
+            <div className={card}><p className="text-[13px] text-[#657895]">규칙 처리 비율</p><p className="mt-1 text-[24px] font-bold tabular-nums">{pct(data.ruleRatio)}</p><Spark values={ratioSeries} color="#059669" /></div>
+            <div className={card}><p className="text-[13px] text-[#657895]">AI 호출 수</p><p className="mt-1 text-[24px] font-bold tabular-nums">{data.aiCalls.toLocaleString()}</p><Spark values={data.daily.map((d) => d.ai)} color="#7c3aed" /></div>
+            <div className={card}><p className="text-[13px] text-[#657895]">AI 추정 비용</p><p className="mt-1 text-[24px] font-bold tabular-nums">${data.costUsd.toFixed(data.costUsd < 1 ? 3 : 2)}</p><Spark values={data.daily.map((d) => d.ai)} color="#d97706" /></div>
+          </div>
+          <div className={card + " mt-3"}>
+            <h3 className="text-[15px] font-bold">이벤트별 횟수 (최근 {days}일)</h3>
+            <table className="mt-2 w-full text-[14px]">
+              <thead><tr className="border-b border-[#e4ebf5] text-left text-[13px] text-[#657895]"><th className="py-1.5 font-semibold">이벤트</th><th className="py-1.5 text-right font-semibold">횟수</th><th className="py-1.5 text-right font-semibold">비율</th></tr></thead>
+              <tbody>
+                {data.events.map((e) => (
+                  <tr key={e.event} className="border-b border-[#eef2f8]"><td className="py-2">{e.label}</td><td className="py-2 text-right tabular-nums">{e.count.toLocaleString()}</td><td className="py-2 text-right tabular-nums">{pct(e.ratio)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+            {data.total === 0 ? <p className="mt-2 text-xs text-[#657895]">아직 쌓인 통계가 없어요. 비서를 쓰면 20초 안팎으로 모여요.</p> : null}
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 function EventsPanel(props: EventProps) {
   const [mode, setMode] = useState<"codes" | "prefetch" | "campaign">("codes");
   const campaign = mode === "campaign";
@@ -1740,6 +1820,7 @@ function AdminSession({ expired, reset }: { expired: boolean; reset: (timeout: b
           </section>
         ) : null}
 
+        {tab === "aiStats" && isSuper ? <AiStatsPanel key={session.token} token={session.token} clearSession={clearSession} /> : null}
         {tab === "events" && isSuper ? <EventsPanel key={session.token} token={session.token} clearSession={clearSession} /> : null}
         {tab === "deleted" ? (
           <ArchivePanel key={archivePath} session={session} path={archivePath} first={recordRequest}
