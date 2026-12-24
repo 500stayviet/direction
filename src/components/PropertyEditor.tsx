@@ -918,6 +918,8 @@ export function PropertyEditor({
             <div ref={setFieldRef("partnerName")}>
               <Input
                 label="상호명"
+                required
+                invalid={isInvalid("partnerName")}
                 value={property.partnerAgency.name}
                 onChange={(e) => updateAgency({ name: e.target.value })}
                 placeholder="OO부동산"
@@ -927,9 +929,7 @@ export function PropertyEditor({
             <div className="grid grid-cols-2 gap-2">
               <div ref={setFieldRef("partnerDong")}>
                 <Input
-                  label="동"
-                  required={requireDong}
-                  invalid={isInvalid("partnerDong")}
+                  label="소속 지역(동)"
                   value={property.partnerAgency.dong}
                   onChange={(e) => updateAgency({ dong: e.target.value })}
                   placeholder="성내동"

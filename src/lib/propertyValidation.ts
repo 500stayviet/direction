@@ -80,7 +80,7 @@ function requiredInputMessage(label: string): string {
 const FIELD_MESSAGES: Record<PropertyFieldKey, (p: Property) => string> = {
   contacts: () => requiredInputMessage("연락처"),
   partnerName: () => requiredInputMessage("상호명"),
-  partnerDong: () => requiredInputMessage("동"),
+  partnerDong: () => requiredInputMessage("소속 지역(동)"),
   partnerPhone: () => requiredInputMessage("연락처"),
   address: () => requiredInputMessage("매물 주소"),
   roomType: () => requiredInputMessage("매물 유형"),
@@ -134,8 +134,9 @@ export function getMissingRequiredFields(
   const missing: PropertyFieldKey[] = [];
 
   if (property.hasPartnerAgency) {
-    if (requireDong && !property.partnerAgency?.dong?.trim()) {
-      missing.push("partnerDong");
+    // 공동중개는 상호가 필수이고 소속 지역(동)은 필수가 아니다(사용자 확정 2026-12-25)
+    if (!property.partnerAgency?.name?.trim()) {
+      missing.push("partnerName");
     }
     if (!onlyDigits(property.partnerAgency?.phone ?? "")) {
       missing.push("partnerPhone");

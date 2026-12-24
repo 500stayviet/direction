@@ -286,7 +286,7 @@ export function valueOfProperty(p: Property, field: ValueField): OneValue {
     return { state: "value", text: text ? `주차 가능 대수는 ${text}예요.` : "주차는 불가(0대)로 등록되어 있어요." };
   }
   if (field === "partnerName") return { state: "value", text: `공동중개 상호는 ${p.partnerAgency!.name.trim()}이에요.` };
-  if (field === "partnerDong") return { state: "value", text: `공동중개 동은 ${p.partnerAgency!.dong.trim()}이에요.` };
+  if (field === "partnerDong") return { state: "value", text: `공동중개 소속 지역(동)은 ${p.partnerAgency!.dong.trim()}이에요.` };
   if (field === "memo") {
     const note = (p.notes ?? "").trim();
     return { state: "value", text: `메모: ${note.length > 200 ? `${note.slice(0, 200)}…(이하 매물 화면에서 확인)` : note}` };

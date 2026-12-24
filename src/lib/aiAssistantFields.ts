@@ -371,10 +371,10 @@ export const FIELD_DEFS: readonly FieldDef[] = [
   },
   {
     id: "partnerDong",
-    label: "공동중개 동",
+    label: "공동중개 소속 지역(동)",
     match: /(부동산|공동중개|중개사?무소|중개)(?:.*)(어느동|몇동|동네|지역|동이|동은|동알려|동$)/,
     example: "성내동",
-    howTo: "공동중개로 등록된 매물에만 입력해요. '성내동'처럼 동 이름을 말씀하세요.",
+    howTo: "공동중개로 등록된 매물에만 입력해요. 부동산이 속한 지역을 '천호동'처럼 동 이름으로 말씀하세요.",
     fillable: true,
     state: (p) => (!p.hasPartnerAgency ? "notPartner" : (p.partnerAgency?.dong ?? "").trim() ? "has" : "empty"),
     parse: (raw) => {
@@ -383,7 +383,7 @@ export const FIELD_DEFS: readonly FieldDef[] = [
     },
     apply: (p, v) => ({ ...p, partnerAgency: { name: p.partnerAgency?.name ?? "", dong: String(v), phone: p.partnerAgency?.phone ?? "" } }),
     show: (v) => String(v),
-    ask: "공동중개 부동산이 있는 동을 말씀해 주세요. 예) 성내동",
+    ask: "공동중개 부동산의 소속 지역(동)을 말씀해 주세요. 예) 천호동",
   },
   {
     id: "tenantPhone",

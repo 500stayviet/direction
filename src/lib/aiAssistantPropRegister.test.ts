@@ -130,6 +130,48 @@ describe("10단계 신규 매물 등록: 덧붙이는 칸", () => {
   });
 });
 
+describe("신규 매물 등록: 공동중개", () => {
+  it("한 문장에서 상호·동·번호를 읽고 임차인·임대인 번호는 쓰지 않는다", () => {
+    const s = read("강동구 성내동 123-4 502호 원룸 월세 보증금 1000에 월세 50 공동중개 성내 공인중개사 천호동 010-9999-8888").state;
+    assert.equal(s.p.hasPartnerAgency, true);
+    assert.equal(s.p.partnerAgency?.name, "성내 공인중개사");
+    assert.equal(s.p.partnerAgency?.dong, "천호동");
+    assert.equal(s.p.partnerAgency?.phone, "01099998888");
+    assert.equal(s.p.tenantPhone, "");
+    assert.ok(!propRegMissing(s).includes("contacts"));
+  });
+  it("'공동중개'만 말하면 상호·번호를 묻고(소속 지역은 안 묻고), 끝까지 가면 만들어진다", () => {
+    let s = read("성내동 123-4 502호 원룸 월세 보증금 1000에 월세 50 대출 가능 엘리베이터 없어요 공동중개").state;
+    s = drive(s, { usableArea: "8평", options: "없음", insurance: "불가", parking: "가능", moveIn: "협의가능", partnerName: "행복부동산", partnerPhone: "010-1111-2222" });
+    const b = propRegBuild(s);
+    assert.ok(b);
+    assert.equal(b.hasPartnerAgency, true);
+    assert.match(propRegSummary(s), /공동중개: 행복부동산/);
+    assert.equal(b.partnerAgency?.dong, "");
+  });
+  it("연락처 질문 하나로 답한다: 상호·동·번호를 말하면 공동중개, '아니요'면 임차인·임대인 번호를 묻는다", () => {
+    const base = read("성내동 123-4 502호 원룸").state;
+    const yes = answerPropField(base, "contacts", "성내 공인중개사 천호동 010-9999-8888") as PropRegState;
+    assert.equal(yes.p.hasPartnerAgency, true);
+    assert.equal(yes.p.partnerAgency?.dong, "천호동");
+    assert.ok(!propRegMissing(yes).includes("partnerDong"));
+    const order = answerPropField(base, "contacts", "천호동 성내 공인중개사 010-9999-8888") as PropRegState;
+    assert.equal(order.p.partnerAgency?.dong, "천호동");
+    assert.equal(order.p.partnerAgency?.name, "성내 공인중개사");
+    assert.equal(order.p.partnerAgency?.phone, "01099998888");
+    const no = answerPropField(base, "contacts", "아니요") as PropRegState;
+    assert.equal(no.notPartner, true);
+    assert.equal(no.p.hasPartnerAgency, false);
+    const num = answerPropField(no, "contacts", "임대인 010-1234-5678") as PropRegState;
+    assert.match(num.p.landlordPhone ?? "", /010/);
+  });
+  it("공동중개가 아니면 임차인·임대인 번호를 받는다", () => {
+    const s = read("성내동 123-4 502호 원룸 임차인 010-1234-5678").state;
+    assert.equal(s.p.hasPartnerAgency, false);
+    assert.match(s.p.tenantPhone ?? "", /010/);
+  });
+});
+
 describe("10단계 신규 매물 등록: 시작 말", () => {
   it("값이 실려야 말로 시작한다", () => {
     assert.equal(wantsPropertyRegister("강동구 성내동 123-4 원룸 매물 등록해줘"), true);

@@ -39,6 +39,8 @@ export type PropRegState = {
   optionsNone: boolean;
   /** 호실이 없는 매물(호실 없음)이라고 답했는지 */
   unitSkipped: boolean;
+  /** 연락처 질문에 "공동중개가 아니에요"라고 답했는지 */
+  notPartner: boolean;
   asking: PropRegKey | null;
   stage: "ask" | "confirm";
   startedAt: number;
@@ -53,6 +55,7 @@ export const newPropReg = (now = Date.now()): PropRegState => ({
   noDeposit: false,
   optionsNone: false,
   unitSkipped: false,
+  notPartner: false,
   asking: null,
   stage: "ask",
   startedAt: now,
@@ -163,7 +166,16 @@ function setDeposit(s: PropRegState, value: number): PropRegState {
   return { ...s, p: applyPropertyListingDefaults(p), noDeposit: false };
 }
 
+/** 공동중개로 등록: 등록 화면과 같이 임차인·임대인 번호는 비우고 상호·동·번호를 받는다 */
+function setPartner(p: PropertyWithUnit): PropertyWithUnit {
+  if (p.hasPartnerAgency) return p;
+  return { ...p, hasPartnerAgency: true, tenantPhone: "", landlordPhone: "", partnerAgency: p.partnerAgency ?? { name: "", phone: "", dong: "" } };
+}
+
+const PARTNER_WORD = /공동\s*중개|타\s*부동산|다른\s*부동산/;
+
 function setRole(p: PropertyWithUnit, raw: string): PropertyWithUnit | null {
+  if (p.hasPartnerAgency) return applyDef(p, "partnerPhone", raw) as PropertyWithUnit | null;
   const phone = raw.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/);
   const digits = phone ? parsePhoneInput(phone[0]) : null;
   if (!digits) return null;
@@ -243,9 +255,24 @@ export function answerPropField(s: PropRegState, key: PropRegKey, raw: string): 
     case "moveIn":
       return ok(applyDef(p, "moveIn", text));
     case "contacts": {
+      // 공동중개가 아니라는 대답: 이어서 임차인·임대인 번호를 묻는다
+      if (!p.hasPartnerAgency && /^(?:아니|아뇨|아냐|공동중개\s*(?:아니|아냐|가\s*아니))/.test(text)) return { ...s, notPartner: true };
+      // 상호·동·번호를 말했거나 공동중개라고 했으면 공동중개 매물로 읽는다
+      if (!p.hasPartnerAgency && (PARTNER_WORD.test(text) || (!s.notPartner && /(?:공인중개사?|중개사무소|부동산)/.test(text)))) {
+        const on = { ...s, p: setPartner(p) };
+        return readPropSentence(on, text).state;
+      }
       const r = setRole(p, text);
       return r ? { ...s, p: r } : null;
     }
+    case "partnerName": {
+      const t = text.replace(/\s*(?:입니다|이에요|예요|이요)$/, "");
+      return ok(applyDef(p, "partnerName", t));
+    }
+    case "partnerDong":
+      return ok(applyDef(p, "partnerDong", text));
+    case "partnerPhone":
+      return ok(applyDef(p, "partnerPhone", text));
     default:
       return null;
   }
@@ -324,7 +351,26 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
   if (mv >= 0 && fieldDef("moveIn").state?.(s.p) === "empty") put("입주일", answerPropField(s, "moveIn", raw.slice(mv)));
   if (/옵션/.test(raw) && !s.p.options.length && !s.optionsNone && !skipsResidentialExtras(s.p.roomType)) put("옵션", answerPropField(s, "options", raw));
   else if (!s.p.options.length && !s.optionsNone && !skipsResidentialExtras(s.p.roomType) && optionsOf(raw).length) put("옵션", answerPropField(s, "options", raw));
-  if (!onlyDigits(s.p.tenantPhone ?? "") && !onlyDigits(s.p.landlordPhone ?? "")) {
+  if (PARTNER_WORD.test(raw) && !s.p.hasPartnerAgency && !onlyDigits(s.p.tenantPhone ?? "") && !onlyDigits(s.p.landlordPhone ?? "")) {
+    s = { ...s, p: setPartner(s.p) };
+    filled.push("공동중개");
+  }
+  if (s.p.hasPartnerAgency) {
+    // "공동중개" 말 뒤만 본다(없으면 대답 전체). 주소의 동과 섞이지 않게 한다
+    const pm = raw.match(PARTNER_WORD);
+    const seg = pm ? raw.slice((pm.index ?? 0) + pm[0].length) : raw;
+    const nm = seg.match(/([가-힣A-Za-z0-9]{1,12}\s*(?:공인중개사사무소|공인중개사|중개사무소|부동산|공인))/);
+    if (nm && nm[1]!.replace(/\s+/g, "").length > 2 && !(s.p.partnerAgency?.name ?? "").trim()) put("공동중개 상호", answerPropField(s, "partnerName", nm[1]!.trim()));
+    // 소속 지역(동)은 상호 바로 앞이나 바로 뒤에서 읽는다
+    const DONG = "([가-힣0-9]{1,10}(?:동|가|읍|면|리))(?![가-힣])";
+    const idx = nm ? seg.indexOf(nm[1]!) : -1;
+    const before = idx >= 0 ? seg.slice(0, idx).match(new RegExp(`${DONG}\\s*(?:의|에\\s*있는)?\\s*$`)) : seg.match(new RegExp(DONG));
+    const after = idx >= 0 ? seg.slice(idx + nm![1]!.length).match(new RegExp(`^\\s*(?:의|에\\s*있는)?\\s*${DONG}`)) : null;
+    const dg = before ?? after;
+    if (dg && !(s.p.partnerAgency?.dong ?? "").trim()) put("공동중개 소속 지역(동)", answerPropField(s, "partnerDong", dg[1]!));
+    const ph = raw.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/);
+    if (ph && !onlyDigits(s.p.partnerAgency?.phone ?? "")) put("공동중개 번호", answerPropField(s, "partnerPhone", ph[0]));
+  } else if (!onlyDigits(s.p.tenantPhone ?? "") && !onlyDigits(s.p.landlordPhone ?? "")) {
     const ph = raw.match(/(?:임대인|집주인|매도인|주인|소유주|건물주|임차인|세입자)?\s*0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/);
     if (ph) put("연락처", answerPropField(s, "contacts", ph[0]));
   }
@@ -354,7 +400,7 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
   return { state: s, filled, error };
 }
 
-const ORDER: PropRegKey[] = ["address", "unit", "roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea", "dealType", "deposit", "monthlyRent", "loan", "elevator", "options", "insurance", "parking", "moveIn", "contacts"];
+const ORDER: PropRegKey[] = ["address", "unit", "roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea", "dealType", "deposit", "monthlyRent", "loan", "elevator", "options", "insurance", "parking", "moveIn", "partnerName", "partnerDong", "partnerPhone", "contacts"];
 
 /** 신규 등록에서 비어 있는 필수 칸(묻는 순서) */
 export function propRegMissing(s: PropRegState): PropRegKey[] {
@@ -365,6 +411,11 @@ export function propRegMissing(s: PropRegState): PropRegKey[] {
     requireOptionsAnswer: true,
     optionsNoneConfirmed: s.optionsNone,
   });
+  // 공동중개 매물은 상호·동·번호가 연락처다(임차인·임대인 번호 칸은 쓰지 않는다)
+  if (s.p.hasPartnerAgency) {
+    const i = miss.indexOf("contacts");
+    if (i >= 0) miss.splice(i, 1);
+  }
   if (!miss.includes("address") && propertyUnitError(s.p)) miss.push("unit");
   else if (s.p.roomType && !isLandType(s.p.roomType) && !isBuildingType(s.p.roomType) && !s.p.unitAddress?.ho && !s.unitSkipped) miss.push("unit");
   return ORDER.filter((k) => miss.includes(k));
@@ -409,7 +460,15 @@ export function propRegAskText(s: PropRegState, key: PropRegKey): string {
     case "moveIn":
       return fo("moveIn");
     case "contacts":
-      return "연락처를 말씀해 주세요. 예) 임차인 010-1234-5678 (임대인·매도인이면 '임대인 010-…'). 공동중개 매물은 화면에서 등록해 주세요.";
+      return s.notPartner
+        ? "임차인 번호인가요, 임대인(매도인) 번호인가요? 번호와 함께 말씀해 주세요. 예) 임차인 010-1234-5678"
+        : "공동중개 매물이면 소속 지역(동), 부동산 이름(공인중개사사무소), 전화번호 순으로 말씀해 주세요(소속 지역은 몰라도 돼요). 예) 천호동 성내 공인중개사 010-1234-5678. 공동중개가 아니면 '아니요'라고 해 주세요.";
+    case "partnerName":
+      return "공동중개 부동산 이름(상호)을 말씀해 주세요. 예) 성내 공인중개사 (소속 지역(동)을 아시면 함께 말씀해 주세요. 예) 천호동 성내 공인중개사)";
+    case "partnerDong":
+      return fo("partnerDong");
+    case "partnerPhone":
+      return fo("partnerPhone");
     default:
       return "이 칸을 말씀해 주세요.";
   }
@@ -423,6 +482,7 @@ export function propRegChoices(s: PropRegState, key: PropRegKey): string[] | und
   if (key === "loan" || key === "insurance" || key === "parking") return ["가능해요", "불가해요"];
   if (key === "elevator") return ["있어요", "없어요"];
   if (key === "moveIn") return ["협의가능", "공실"];
+  if (key === "contacts") return s.notPartner ? undefined : ["아니요"];
   if (key === "roomCount" || key === "bathroomCount") return fieldDef(key).choices;
   return undefined;
 }
@@ -466,7 +526,8 @@ export function propRegSummary(s: PropRegState): string {
   if (p.floorsAbove || p.floorsBasement) rows.push(`층수: 지하 ${p.floorsBasement ?? 0}층 · 지상 ${p.floorsAbove ?? 0}층`);
   if (p.buildingArea) rows.push(`건축면적: ${p.buildingArea}평`);
   if (p.notes?.trim()) rows.push(`메모: ${p.notes.length > 60 ? `${p.notes.slice(0, 60)}…` : p.notes}`);
-  const phones = [p.tenantPhone && `임차인 ${formatPhoneInput(p.tenantPhone)}`, p.landlordPhone && `${p.dealType === "매매" ? "매도인" : "임대인"} ${formatPhoneInput(p.landlordPhone)}`].filter(Boolean);
+  if (p.hasPartnerAgency) rows.push(`공동중개: ${[p.partnerAgency?.dong, p.partnerAgency?.name, p.partnerAgency?.phone && formatPhoneInput(p.partnerAgency.phone)].filter(Boolean).join(" · ")}`);
+  const phones = p.hasPartnerAgency ? [] : [p.tenantPhone && `임차인 ${formatPhoneInput(p.tenantPhone)}`, p.landlordPhone && `${p.dealType === "매매" ? "매도인" : "임대인"} ${formatPhoneInput(p.landlordPhone)}`].filter(Boolean);
   if (phones.length) rows.push(`연락처: ${phones.join(" · ")}`);
   return rows.join("\n");
 }
