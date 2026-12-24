@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ListedProperty, Schedule } from "./types";
+import type { Customer, ListedProperty, Schedule } from "./types";
 import { parseMoveInInput } from "./aiAssistantFields";
 import { applyFillToProperty, fillConfirmText, fillLaterWord, fillOfferAnswer, fillMemoLine, fillState, parseFillValue, planFill, planFillMemo, type FillOffer } from "./aiAssistantFill";
 import { valueOfSchedule } from "./aiAssistantScheduleFields";
-import { answerScheduleField, answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
+import { parseNeedInput, valueOfCustomer } from "./aiAssistantCustomerFields";
+import { answerCustomerField, answerScheduleField, answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
 
 const NOW = new Date("2026-12-22T00:00:00Z");
 const ME = "me";
@@ -574,5 +575,78 @@ describe("7단계: 일정 자체의 칸(장소·연락처·역할·일정명·�
     const other = planFill({ offer: { field: "schedLocation", scheduleId: "s9", label: "x" }, value: "강남역", schedules: [S("balance")], listed: [], myId: ME });
     assert.equal((other as unknown as { scheduleNext: Schedule }).scheduleNext.location, "강남역");
     assert.ok(fillConfirmText({ field: "schedMemo", scheduleId: "s9", label: "내일 방문 일정" }, "공동현관 1234", "이 일정").includes("메모: 공동현관 1234. 이대로 이 일정에 저장할까요?"));
+  });
+});
+
+describe("8단계: 고객 칸 읽기·채우기", () => {
+  const cust = (x: Record<string, unknown> = {}) => ({ id: "c1", name: "김철수", phone: "010-1234-5678", dealType: "전세", roomType: "투룸", deposit: 20000, depositTo: 30000, budget: "전세 2억~3억", moveInFrom: "", moveInTo: "", moveInDate: "", parkingType: "무", petAllowed: "무", ownerUserId: ME, createdAt: "2026-01-01", updatedAt: "2026-01-01", ...x }) as unknown as Customer;
+  const ask = (t: string, list: Customer[]) => answerCustomerField(parseValueQuestion(t, NOW) as never, { customers: list, myId: ME });
+  const plan = (field: string, value: string, list: Customer[]) => planFill({ offer: { field: field as never, customerId: "c1", label: "김철수 고객" }, value, schedules: [], listed: [], customers: list, myId: ME });
+  it("필요/무관은 빈 값이 아니라 하나의 답이다(유=필요, 무=무관, 고르지 않으면 비어 있음)", () => {
+    assert.equal(parseNeedInput("필요해요"), "유");
+    assert.equal(parseNeedInput("무관해요"), "무");
+    assert.equal(parseNeedInput("필요 없어요"), "무");
+    assert.equal(parseNeedInput("글쎄요"), null);
+    assert.equal(valueOfCustomer(cust(), "custLoan").state, "empty");
+    assert.equal(valueOfCustomer(cust({ loanNeeded: "무" }), "custLoan").text, "대출은 무관해요.");
+    assert.equal(valueOfCustomer(cust({ loanNeeded: "유" }), "custLoan").text, "대출은 필요해요.");
+  });
+  it("칸 유무는 고객 등록 화면 규칙을 따른다", () => {
+    assert.equal(valueOfCustomer(cust({ roomType: "토지" }), "custLoan").state, "noSlot");
+    assert.equal(valueOfCustomer(cust({ roomType: "상가" }), "custInsurance").state, "noSlot");
+    assert.equal(valueOfCustomer(cust({ dealType: "매매" }), "custInsurance").state, "noSlot");
+    assert.equal(valueOfCustomer(cust(), "custInsurance").state, "empty");
+    assert.equal(valueOfCustomer(cust({ dealType: "매매" }), "custParking").state, "noSlot");
+    assert.equal(valueOfCustomer(cust({ parkingType: "무" }), "custParking").state, "has");
+    assert.equal(valueOfCustomer(cust({ roomType: "토지" }), "custElevator").state, "noSlot");
+    assert.equal(valueOfCustomer(cust(), "custElevator").state, "empty");
+    assert.equal(valueOfCustomer(cust({ roomType: "토지" }), "custMoveIn").state, "noSlot");
+    assert.equal(valueOfCustomer(cust({ roomType: "원룸" }), "custRoomCount").state, "noSlot");
+    assert.equal(valueOfCustomer(cust({ roomType: "토지" }), "custLand").state, "empty");
+    assert.equal(valueOfCustomer(cust(), "custBudget").text, "예산은 전세 2억~3억이에요.");
+  });
+  it("이름 + 고객 + 칸 이름으로 묻고, 비어 있으면 채우기를 제안하며, 다른 말은 가로채지 않는다", () => {
+    const q = parseValueQuestion("김철수 고객 희망 입주일 뭐야", NOW) as { type: string; field: string; name: string };
+    assert.deepEqual([q.type, q.field, q.name], ["customerField", "custMoveIn", "김철수"]);
+    const r = ask("김철수 고객 엘리베이터", [cust()]);
+    assert.ok(r.fill && r.fill.field === "custElevator" && r.fill.customerId === "c1" && r.text.includes("엘리베이터 값이 들어 있지 않아요"), JSON.stringify(r));
+    assert.ok(ask("김철수 고객 대출", [cust({ loanNeeded: "유" })]).text.includes("대출은 필요"));
+    const dup = ask("김철수 고객 메모", [cust(), cust({ id: "c2", phone: "010-9999-0000" })]);
+    assert.ok(dup.actions?.[1] === "김철수(0000) 고객 메모", JSON.stringify(dup));
+    assert.ok(ask("김철수(0000) 고객 메모", [cust(), cust({ id: "c2", phone: "010-9999-0000", notes: "남향 선호" })]).text.includes("메모: 남향 선호"));
+    assert.ok(ask("박영희 고객 메모", [cust()]).text.includes("찾지 못했어요"));
+    for (const t of ["김철수 전화번호 알려줘", "김철수 고객 전화번호", "김철수 고객 메모 남겨줘", "김철수 고객 계약완료", "김철수 고객 매물 찾아줘", "신규 고객 메모"]) assert.equal(parseValueQuestion(t, NOW)?.type === "customerField", false, t);
+  });
+  it("채우기: 비어 있을 때만, 내 고객만, 등록 화면과 같은 값으로", () => {
+    const ok = plan("custLoan", "무", [cust()]) as unknown as { customerNext: Record<string, unknown> };
+    assert.equal(ok.customerNext.loanNeeded, "무");
+    assert.equal(ok.customerNext.loanType, "해당없음");
+    assert.equal((plan("custLoan", "유", [cust()]) as unknown as { customerNext: Record<string, unknown> }).customerNext.loanType, "");
+    assert.ok("error" in plan("custLoan", "무", [cust({ loanNeeded: "유" })]), "이미 값이 있으면 덮어쓰지 않는다");
+    assert.ok("error" in plan("custLoan", "무", [cust({ workspaceShared: true })]), "공유 중인 고객은 화면에서");
+    assert.ok("error" in plan("custLoan", "무", [cust({ ownerUserId: "other" })]));
+    assert.ok("error" in plan("custLoan", "무", [cust({ contractCompleted: true })]));
+    assert.ok(fillConfirmText({ field: "custLoan", customerId: "c1", label: "김철수 고객" }, "유", "이 고객").includes("김철수 고객의 대출: 필요. 이대로 이 고객에 저장할까요?"));
+  });
+  it("희망 입주일: 날짜·기간·매매의 비입주만(협의가능·공실은 고객에게 없음), 희망 동: 구까지 찾고 겹치는 동은 되묻는다", () => {
+    assert.equal(parseFillValue("12월 25일", "custMoveIn")?.toString().startsWith("단일|"), true);
+    assert.equal(parseFillValue("협의가능", "custMoveIn"), null);
+    assert.equal(parseFillValue("공실", "custMoveIn"), null);
+    assert.equal(parseFillValue("비입주예요", "custMoveIn"), "비입주");
+    const bad = plan("custMoveIn", "비입주", [cust()]);
+    assert.ok("error" in bad && bad.retry === true, "전세 고객은 비입주 불가");
+    const sale = plan("custMoveIn", "비입주", [cust({ dealType: "매매" })]) as unknown as { customerNext: Record<string, unknown> };
+    assert.equal(sale.customerNext.nonOccupancy, true);
+    assert.equal(sale.customerNext.moveInDate, "비입주");
+    const past = plan("custMoveIn", "단일|2020-01-02", [cust()]);
+    assert.ok("error" in past && past.retry === true);
+    const range = plan("custMoveIn", "기간|2099-12-01|2099-12-15", [cust()]) as unknown as { customerNext: Record<string, unknown> };
+    assert.equal(range.customerNext.moveInSingle, false);
+    assert.equal(range.customerNext.moveInTo, "2099-12-15");
+    assert.equal(parseFillValue("성내동", "custLocation"), "강동구|성내동");
+    assert.equal(parseFillValue("글쎄요", "custLocation"), null);
+    const loc = plan("custLocation", "강동구|성내동", [cust()]) as unknown as { customerNext: { preferredDongs: string[]; preferredGus: string[] } };
+    assert.deepEqual(loc.customerNext.preferredDongs, ["강동구|성내동"]);
+    assert.deepEqual(loc.customerNext.preferredGus, ["강동구"]);
   });
 });

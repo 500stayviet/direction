@@ -210,7 +210,7 @@ const OWN_CONTACT_STATE = (key: "tenantPhone" | "landlordPhone") => (p: Property
 
 const CATEGORY_ALIAS: Record<string, string> = { 대지: "대", 논: "답", 밭: "전", 과수: "과수원", 목장: "목장용지", 공장: "공장용지", 학교: "학교용지", 창고: "창고용지", 주유소: "주유소용지", 종교: "종교용지" };
 /** "임야예요", "지목은 대", "논" 같은 말에서 지목 하나(앱의 지목 목록 그대로). 못 읽으면 null */
-function parseLandCategory(raw: string): string | null {
+export function parseLandCategory(raw: string): string | null {
   const t = raw.replace(/[\s.!?~,]+/g, "").replace(/^지목(?:은|는|이)?/, "").replace(/(?:이에요|예요|입니다|이요|이야|요)$/, "");
   if ((LAND_CATEGORIES as readonly string[]).includes(t)) return t;
   return CATEGORY_ALIAS[t] ?? null;

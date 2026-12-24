@@ -10,6 +10,8 @@ import { buildScheduleBrief, spokenTime, type BriefEntry } from "@/lib/aiAssista
 import { formatUnitCountsLine, isBuildingType, isLandType } from "@/lib/constants";
 import { FIELD_DEFS, fieldDef, fieldOfText, isHowToText, type FieldId } from "@/lib/aiAssistantFields";
 import { FILL_LATER, FILL_START, type FillOffer } from "@/lib/aiAssistantFill";
+import { custFieldDef, customerFieldOfText, isCustField, valueOfCustomer, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
+import { findCustomerMatches } from "@/lib/aiAssistantAgenda";
 import { isSchedField, scheduleFieldOfText, schedFieldDef, valueOfSchedule, type SchedFieldId } from "@/lib/aiAssistantScheduleFields";
 import { isPrivateItem, propertyEntry, type SearchResult } from "@/lib/aiAssistantSearch";
 import { formatBuildingParking, formatMoney, formatParkingFeeText, formatPhone, getPropertyMoveInLabel } from "@/lib/format";
@@ -38,6 +40,8 @@ export type ValueQuery =
   | { type: "howTo"; field: ValueField }
   /** 일정 자체의 칸(장소·연락처·일정명·메모) 묻기. howTo 이면 입력 방법 답 */
   | { type: "scheduleField"; field: SchedFieldId; date?: string; time?: string; kinds: ScheduleKind[]; howTo?: boolean }
+  /** 고객 한 명의 칸(희망 입주일·대출·메모 등) 묻기. last4 는 같은 이름 고객을 고를 때 쓰는 번호 뒤 4자리 */
+  | { type: "customerField"; field: CustFieldId; name: string; last4?: string; howTo?: boolean }
   | { type: "propertyFind"; field: ValueField | null; filters: PropertyFilters };
 
 /** 앞 답의 대상 기억(10분): 이어 묻기와 정정 말에 쓴다 */
@@ -109,11 +113,13 @@ function createdRange(n: string, today: string): PropertyFilters["createdOn"] {
 }
 
 /** 값을 묻는 말이면 읽은 결과, 아니면 null. 일정·고객 조회나 매물 찾기 같은 기존 말은 가로채지 않는다 */
+const CUSTOMER_STOP = new Set(["내", "그", "이", "저", "새", "신규", "등록", "우리", "해당", "모든", "전체", "방문", "기존", "다른", "어떤", "무슨", "각", "한", "두"]);
+
 export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQuery | null {
   const n = raw.replace(/[\s.,!?~…'"“”]+/g, "");
   if (!n) return null;
   const field = fieldOf(n);
-  if (field && isHowToText(n)) return { type: "howTo", field };
+  if (field && isHowToText(n) && !/고객|손님/.test(n)) return { type: "howTo", field };
   const ordinal = ordinalOf(n);
   const hasProperty = /매물|집|물건/.test(n.replace(/집주인|집합|집계/g, ""));
   const today = new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -129,6 +135,13 @@ export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQu
   // "방금 그 집 엘리베이터 있어?": 직전에 다룬 일정의 매물을 이어서 쓴다(앞 답이 없으면 어느 일정인지 되묻는다)
   if (field && hasProperty && /(?:그|이)(?:집|매물|물건)|방금|아까/.test(n) && !/일정|스케줄|고객|손님/.test(n)) {
     return { type: "scheduleProperty", field, kinds: [] };
+  }
+  // 고객 한 명의 칸: "김철수 고객 희망 입주일", "박민수 손님 대출" (이름과 고객·손님 말이 있어야 한다)
+  const nameHit = raw.match(/([가-힣]{2,4})(?:\((\d{4})\))?\s*(?:고객|손님)/);
+  const custField = customerFieldOfText(n.replace(/([가-힣]{2,4})(?:\(\d{4}\))?(?:고객|손님)/, ""));
+  if (nameHit && custField && !CUSTOMER_STOP.has(nameHit[1]!) && !hasProperty && !/(만들|등록|추가|잡아|넣어|적어|남겨|저장|바꿔|바꾸|수정|변경|옮겨|삭제|지워|취소|완료|전화걸|걸어|연락해|채팅|카톡|문자|알림|계약|찾아|검색|일정|스케줄|전화번호)/.test(n)) {
+    if (isHowToText(n)) return { type: "customerField", field: custField, name: nameHit[1]!, howTo: true };
+    return { type: "customerField", field: custField, name: nameHit[1]!, last4: nameHit[2] };
   }
   // 일정 자체의 칸(매물을 말하지 않고 일정을 말했을 때): "내일 방문 일정 메모", "오늘 계약서 일정 장소"
   const schedField = scheduleFieldOfText(n);
@@ -266,7 +279,11 @@ export function valueOfProperty(p: Property, field: ValueField): OneValue {
 }
 
 /** 입력 방법 답 */
-export function answerHowTo(field: ValueField | SchedFieldId): ValueReply {
+export function answerHowTo(field: ValueField | SchedFieldId | CustFieldId): ValueReply {
+  if (isCustField(field)) {
+    const d = custFieldDef(field);
+    return { text: `${d.label} 입력 방법: ${d.howTo} 예) ${d.example}` };
+  }
   if (isSchedField(field)) {
     const d = schedFieldDef(field);
     return { text: `${d.label} 입력 방법: ${d.howTo} 예) ${d.example}` };
@@ -377,6 +394,28 @@ export function answerScheduleProperty(q: Extract<ValueQuery, { type: "scheduleP
   });
   const first = entries[0]!;
   return { text: `${label}이 ${entries.length}건이에요. ${q.ordinal ? `${ordinalWord(q.ordinal)} 매물의 ${FIELD_WORD[field]}` : "매물 수"}: ${parts.join(" / ")}`, memo: { scheduleId: first.id, prefix: prefixOf(first), count: (first.schedule.properties ?? []).length, index: q.ordinal ?? null, field, at: Date.now() } };
+}
+
+// ── 고객 한 명의 칸 ─────────────────────────────────────────────────────────
+
+/** 이름으로 내 고객을 찾아 칸 하나를 읽는다. 같은 이름이 여럿이면 번호 뒤 4자리로 고르게 한다. 비어 있으면 채우자고 제안한다 */
+export function answerCustomerField(q: Extract<ValueQuery, { type: "customerField" }>, o: { customers: readonly Customer[]; myId: string | null }): ValueReply {
+  const def = custFieldDef(q.field);
+  let found = findCustomerMatches(q.name, o.customers, o.myId);
+  if (q.last4) found = found.filter((c) => (c.phone ?? "").replace(/\D/g, "").endsWith(q.last4!));
+  if (found.length === 0) return { text: `이름이 ${q.name}인 내 고객을 찾지 못했어요. 계약이 끝났거나 공유받은 고객은 찾지 않아요.` };
+  if (found.length > 1) {
+    return {
+      text: `이름이 ${q.name}인 고객이 ${found.length}명 있어요. 어느 고객인지 골라 주세요.`,
+      actions: found.slice(0, 5).map((c) => `${c.name}(${(c.phone ?? "").replace(/\D/g, "").slice(-4)}) 고객 ${def.label}`),
+    };
+  }
+  const c = found[0]!;
+  const who = `${c.name} 고객`;
+  const v = valueOfCustomer(c, q.field);
+  if (v.state === "has") return { text: `${who}의 ${v.text}` };
+  if (v.state === "empty" && def.fillable) return { text: `${who}: ${v.text} 채우시겠어요? 입력 예) ${def.example}`, actions: [FILL_START, FILL_LATER], fill: { field: q.field, customerId: c.id, label: who } };
+  return { text: `${who}: ${v.text}` };
 }
 
 // ── 일정 자체의 칸 ──────────────────────────────────────────────────────────

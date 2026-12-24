@@ -10,15 +10,20 @@ import { isPrivateOwn } from "@/lib/aiAssistantSchedule";
 import { isPrivateItem } from "@/lib/aiAssistantSearch";
 import { FEE_ASK_ABOVE, FEE_MAX, FIELD_DEFS, fieldDef, roOf, type FieldId, type FieldState } from "@/lib/aiAssistantFields";
 import { isSchedField, planScheduleFill, SCHEDULE_FIELD_DEFS, schedFieldDef, type SchedFieldId } from "@/lib/aiAssistantScheduleFields";
-import type { ListedProperty, Property, Schedule } from "@/lib/types";
+import { custFieldDef, isCustField, planCustomerFill, CUSTOMER_FIELD_DEFS, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
+import type { Customer, ListedProperty, Property, Schedule } from "@/lib/types";
 
 export { FEE_ASK_ABOVE, FEE_MAX };
 
 /** 채울 칸. 실제로 채울 수 있는 칸은 항목 목록에서 fillable 인 것뿐이다 */
-export type FillField = FieldId | SchedFieldId;
+export type FillField = FieldId | SchedFieldId | CustFieldId;
 
 /** 항목 목록(매물 칸 + 일정 칸)에서 화면이 쓰는 공통 정보 */
 function uiDef(field: FillField): { label: string; ask?: string; example: string; choices?: string[]; parse?: (raw: string) => number | string | null; show?: (v: number | string) => string } {
+  if (isCustField(field)) {
+    const d = custFieldDef(field);
+    return { label: d.label, ask: d.ask, example: d.example, choices: d.choices, parse: d.parse, show: d.show ? (v) => d.show!(String(v)) : undefined };
+  }
   if (isSchedField(field)) {
     const d = schedFieldDef(field);
     return { label: d.label, ask: d.ask, example: d.example, choices: d.choices, parse: d.parse, show: (v) => d.show(String(v)) };
@@ -32,11 +37,11 @@ export const fillChoices = (field: FillField): string[] => uiDef(field).choices 
 export type FillState = FieldState;
 
 export function fillState(p: Property, field: FillField): FillState {
-  if (isSchedField(field)) return "has";
+  if (isSchedField(field) || isCustField(field)) return "has";
   return fieldDef(field).state?.(p) ?? "has";
 }
 
-export const FILL_FIELD_WORD = Object.fromEntries([...FIELD_DEFS.map((d) => [d.id, d.label]), ...SCHEDULE_FIELD_DEFS.map((d) => [d.id, d.label])]) as Record<FillField, string>;
+export const FILL_FIELD_WORD = Object.fromEntries([...FIELD_DEFS.map((d) => [d.id, d.label]), ...SCHEDULE_FIELD_DEFS.map((d) => [d.id, d.label]), ...CUSTOMER_FIELD_DEFS.map((d) => [d.id, d.label])]) as Record<FillField, string>;
 
 /** 값 묻기가 "비어 있어요"로 답했을 때 함께 내놓는 채우기 제안(대상 매물 하나) */
 export type FillOffer = {
@@ -45,6 +50,8 @@ export type FillOffer = {
   scheduleId?: string;
   propertyId?: string;
   listedId?: string;
+  /** 고객 칸을 채울 때 대상 고객 */
+  customerId?: string;
   /** 말할 때 쓰는 대상("내일 오전 10시 방문 일정 두 번째 매물(주소)") */
   label: string;
 };
@@ -86,7 +93,7 @@ export function fillValueText(field: FillField, value: number | string): string 
 
 /** 그 칸이 비어 있을 때만 값을 채운 사본을 돌려준다. 이미 값이 있거나 칸이 없으면 null */
 export function applyFillToProperty<T extends Property>(p: T, field: FillField, value: number | string): T | null {
-  if (isSchedField(field)) return null;
+  if (isSchedField(field) || isCustField(field)) return null;
   const def = fieldDef(field);
   if (!def.fillable || !def.apply || fillState(p, field) !== "empty") return null;
   return def.apply(p, value);
@@ -98,6 +105,9 @@ export type FillPlan = {
   listedNext?: ListedProperty;
   /** 일정 저장이 실패했을 때 원본을 되돌리는 값(저장 전의 원본) */
   listedBase?: ListedProperty;
+  /** 고객 칸을 채울 때 저장할 고객(한 건이라 되돌릴 대상은 없다) */
+  customerNext?: Customer;
+  customerBase?: Customer;
   /** 확인 문장에 적는 저장 위치 */
   where: string;
 };
@@ -115,10 +125,12 @@ export function planFill(o: {
   value: number | string;
   schedules: readonly Schedule[];
   listed: readonly ListedProperty[];
+  customers?: readonly Customer[];
   myId: string | null;
   now?: Date;
 }): FillPlan | FillBlocked {
   const { offer, value } = o;
+  if (isCustField(offer.field)) return planCustomerFill({ field: offer.field, customerId: offer.customerId, value: String(value), customers: o.customers ?? [], myId: o.myId, now: o.now });
   if (isSchedField(offer.field)) return planScheduleFill({ field: offer.field, scheduleId: offer.scheduleId, value: String(value), schedules: o.schedules, myId: o.myId, now: o.now });
   const nowIso = (o.now ?? new Date()).toISOString();
   const def = fieldDef(offer.field as FieldId);
@@ -179,7 +191,7 @@ export function planFillMemo(o: { offer: FillOffer; value: number | string; sche
 export function fillConfirmText(offer: FillOffer, value: number | string, where: string): string {
   const both = where.startsWith("이 일정과 원본 매물");
   const shown = fillValueText(offer.field, value);
-  if (isSchedField(offer.field) || offer.field === "unitCounts" || offer.field === "floors" || offer.field === "parkingSpaces") return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}: ${shown}. 이대로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
+  if (isSchedField(offer.field) || isCustField(offer.field) || offer.field === "unitCounts" || offer.field === "floors" || offer.field === "parkingSpaces") return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}: ${shown}. 이대로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
   if (offer.field === "memo") return `${offer.label}의 메모에 "${shown}"을(를) ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
   return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}을(를) ${shown}${roOf(shown)} ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
 }
@@ -191,8 +203,8 @@ export type CommitResult =
 
 /** 저장 순서: 원본(기준 값) 먼저 → 일정. 일정 저장이 실패하면 원본을 되돌려 값이 서로 달라지지 않게 한다. 저장 함수는 바깥에서 넣는다 */
 export async function commitFill(
-  plan: Pick<FillPlan, "scheduleNext" | "scheduleBase" | "listedNext" | "listedBase">,
-  io: { saveListed: (p: ListedProperty) => Promise<unknown>; saveSchedule: (next: Schedule, base?: Schedule) => Promise<unknown>; onRevert?: () => void }
+  plan: Pick<FillPlan, "scheduleNext" | "scheduleBase" | "listedNext" | "listedBase" | "customerNext">,
+  io: { saveListed: (p: ListedProperty) => Promise<unknown>; saveCustomer?: (c: Customer) => Promise<unknown>; saveSchedule: (next: Schedule, base?: Schedule) => Promise<unknown>; onRevert?: () => void }
 ): Promise<CommitResult> {
   let originalSaved = false;
   const whyOf = (e: unknown) => (e instanceof Error && e.message ? e.message : "");
@@ -201,6 +213,7 @@ export async function commitFill(
       await io.saveListed(plan.listedNext);
       originalSaved = true;
     }
+    if (plan.customerNext) await io.saveCustomer?.(plan.customerNext);
     if (plan.scheduleNext) await io.saveSchedule(plan.scheduleNext, plan.scheduleBase);
     return { ok: true };
   } catch (e) {

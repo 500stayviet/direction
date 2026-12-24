@@ -44,7 +44,7 @@ import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
-import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadPropertyDetail, loadSchedulesList, upsertListedProperty, upsertSchedule } from "@/lib/storage";
+import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadCustomersList, loadPropertyDetail, loadSchedulesList, upsertCustomer, upsertListedProperty, upsertSchedule } from "@/lib/storage";
 import { completeShareWarning } from "@/lib/networkShare";
 import { listThreads, loadUnread, newRequestId, sendInquiryMessage, type InquiryThread } from "@/lib/inquiryClient";
 import { getTeamAlertsSnapshot } from "@/lib/teamAlerts";
@@ -87,6 +87,7 @@ import {
 import {
   answerHowTo,
   answerOutingAddress,
+  answerCustomerField,
   answerScheduleField,
   answerPropertyFind,
   answerScheduleProperty,
@@ -122,6 +123,7 @@ import {
 } from "@/lib/aiAssistantFill";
 import { fieldOfText, isHowToText } from "@/lib/aiAssistantFields";
 import { isSchedField, scheduleFieldOfText } from "@/lib/aiAssistantScheduleFields";
+import { customerFieldOfText, isCustField } from "@/lib/aiAssistantCustomerFields";
 import { loadListedPropertiesListForEntry } from "@/lib/storage";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 import {
@@ -361,8 +363,8 @@ export function AiAssistantPanel({
   const fillBusy = useRef(false);
   const fillTag = (st: FillSt) => `[${FILL_FIELD_WORD[st.offer.field]} 채우는 중]`;
   const fillData = async () => {
-    const [sl, ll] = await Promise.all([loadSchedulesList(), loadListedPropertiesListForEntry()]);
-    return sl.ok && ll.ok ? { schedules: sl.items, listed: ll.items } : null;
+    const [sl, ll, cl] = await Promise.all([loadSchedulesList(), loadListedPropertiesListForEntry(), loadCustomersList()]);
+    return sl.ok && ll.ok && cl.ok ? { schedules: sl.items, listed: ll.items, customers: cl.items } : null;
   };
   const fillConfirm = async (st: FillSt, value: number | string) => {
     try {
@@ -403,6 +405,7 @@ export function AiAssistantPanel({
       // 원본(기준 값)을 먼저 저장하고, 일정 저장이 실패하면 원본을 되돌려 값이 서로 달라지지 않게 한다
       const done = await commitFill(plan, {
         saveListed: (p) => upsertListedProperty(p),
+        saveCustomer: (c) => upsertCustomer(c),
         saveSchedule: (next, base) => upsertSchedule(next, undefined, base),
         onRevert: () => void reply("저장 중 문제가 생겨 원래대로 되돌리는 중이에요."),
       });
@@ -457,7 +460,7 @@ export function AiAssistantPanel({
     // 채우는 중에도 입력 방법은 물어볼 수 있다. 답한 뒤 채우기는 그대로 이어진다
     const spokenKey = normalizeAiText(say);
     if (isHowToText(spokenKey)) {
-      const asked = isSchedField(field) ? scheduleFieldOfText(spokenKey) ?? field : fieldOfText(spokenKey) ?? field;
+      const asked = isCustField(field) ? customerFieldOfText(spokenKey) ?? field : isSchedField(field) ? scheduleFieldOfText(spokenKey) ?? field : fieldOfText(spokenKey) ?? field;
       reply(`${answerHowTo(asked).text}\n${tag} 이어서 값을 말씀해 주세요. 그만하려면 [취소]를 눌러 주세요.`, { actions: ["취소"] });
       return true;
     }
@@ -505,7 +508,7 @@ export function AiAssistantPanel({
   const runValue = async (query: ValueQuery) => {
     const now = new Date();
     let out: ValueReply;
-    if (query.type === "howTo" || (query.type === "scheduleField" && query.howTo)) {
+    if (query.type === "howTo" || ((query.type === "scheduleField" || query.type === "customerField") && query.howTo)) {
       fill.current = null;
       return void reply(answerHowTo(query.field).text);
     }
@@ -517,6 +520,10 @@ export function AiAssistantPanel({
       } catch {
         return void reply(SEARCH_FAILED);
       }
+    } else if (query.type === "customerField") {
+      if (customers.loading) return void reply(SEARCH_LOADING);
+      if (customers.failed) return void reply(SEARCH_FAILED);
+      out = answerCustomerField(query, { customers: customers.items, myId });
     } else {
       if (schedules.loading) return void reply(BRIEF_LOADING);
       if (schedules.failed) return void reply(BRIEF_FAILED);
