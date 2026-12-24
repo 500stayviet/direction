@@ -19,7 +19,8 @@ import {
   roomCountOptionsForType,
 } from "@/lib/constants";
 import { LAND_CATEGORIES, landUseZonesForCategory, needsLandUseZone, pruneLandUseForCategory } from "@/lib/landCategories";
-import { formatBuildingParking, formatMoney, formatParkingFeeText, formatPhone, isTalkPhoneComplete, toKrPhoneDigits } from "@/lib/format";
+import { formatDisplayDate, isoFollowingMonthDay, isoFromMonthDay, isoFromYearMonthDay, toISODate } from "@/lib/date";
+import { formatBuildingParking, formatMoney, formatMoveInRange, formatParkingFeeText, formatPhone, isTalkPhoneComplete, toKrPhoneDigits } from "@/lib/format";
 import { propertyListConditions } from "@/lib/listCardPresentation";
 import type { ListedProperty, Property } from "@/lib/types";
 
@@ -300,6 +301,40 @@ function parseUnitCounts(raw: string): string | null {
 }
 const unitCountsOf = (v: string): Record<string, number> =>
   Object.fromEntries((v.split("|")[0] ?? "").split(",").filter(Boolean).map((x) => [x.split(":")[0]!, Number(x.split(":")[1])]));
+
+/**
+ * 입주일 말을 읽는다. 날짜를 잘못 읽으면 곤란해서 분명한 말만 받고, 애매하면 null(다시 묻는다).
+ * 값: "협의" | "공실" | "단일|2026-12-25" | "기간|2026-12-01|2026-12-15".
+ * 월·일만 말하면 올해(지났으면 내년)로 보고, 확인 문장에 연도까지 보여 준다.
+ */
+export function parseMoveInInput(raw: string, now: Date = new Date()): string | null {
+  const t = raw.replace(/\s+/g, "").replace(/[!?]+/g, "").replace(/(?:이에요|예요|입니다|이요|요)$/, "");
+  if (/^협의/.test(t)) return "협의";
+  if (/^공실/.test(t)) return "공실";
+  const toks = [...t.matchAll(/(?:(\d{4})년)?(?:(\d{1,2})월)?(\d{1,2})일|(\d{1,2})[\/.](\d{1,2})(?!\d)/g)];
+  if (!toks.length || toks.length > 2) return null;
+  const at = (m: RegExpMatchArray) => ({ y: m[1] ? Number(m[1]) : undefined, mo: m[2] ? Number(m[2]) : m[4] ? Number(m[4]) : undefined, d: Number(m[3] ?? m[5]) });
+  const a = at(toks[0]!);
+  if (a.mo === undefined) return null;
+  const from = a.y ? isoFromYearMonthDay(a.y, a.mo, a.d) : isoFromMonthDay(a.mo, a.d, now);
+  if (!from) return null;
+  if (toks.length === 1) return /부터|에서|이후|~|-/.test(t) ? null : `단일|${from}`;
+  const b = at(toks[1]!);
+  let to: string | null;
+  if (b.y) to = isoFromYearMonthDay(b.y, b.mo ?? a.mo, b.d);
+  else if (b.mo === undefined) {
+    if (b.d < a.d) return null;
+    to = isoFromYearMonthDay(Number(from.slice(0, 4)), a.mo, b.d);
+  } else to = isoFollowingMonthDay(from, b.mo, b.d);
+  if (!to || to < from) return null;
+  return to === from ? `단일|${from}` : `기간|${from}|${to}`;
+}
+const moveInShow = (v: string): string => {
+  const [kind, a, b] = v.split("|");
+  if (kind === "협의") return "협의가능";
+  if (kind === "공실") return "공실";
+  return kind === "단일" ? formatDisplayDate(a!) : `${formatDisplayDate(a!)} ~ ${formatDisplayDate(b!)}`;
+};
 
 export const FIELD_DEFS: readonly FieldDef[] = [
   {
@@ -687,10 +722,32 @@ export const FIELD_DEFS: readonly FieldDef[] = [
   {
     id: "moveIn",
     label: "입주일",
-    match: /입주일|입주가능|입주시기|입주언제/,
-    example: "12월 1일부터 15일 / 협의가능 / 공실",
-    howTo: "입주일은 날짜(또는 기간), '협의가능', '공실' 중에서 정해요. 매물 화면에서 입력할 수 있어요.",
-    fillable: false,
+    match: /입주일|입주가능|입주시기|입주언제|임대희망일/,
+    example: "12월 25일 / 12월 1일부터 15일까지 / 협의가능 / 공실",
+    howTo: "입주 가능일을 '12월 25일'(하루), '12월 1일부터 15일까지'(기간)처럼 말씀하세요. 정해지지 않았으면 '협의가능', 비어 있으면 '공실'이라고 하세요. 월·일만 말하면 올해(지났으면 내년)로 보고 연도까지 확인해 드려요. 토지·건물은 입주일 칸이 없어요.",
+    fillable: true,
+    state: (p) =>
+      isLandType(p.roomType) || isBuildingType(p.roomType)
+        ? "noSlot"
+        : p.moveInVacant || p.moveInNegotiable || (p.moveInFrom ?? "").trim() || /^\d{4}-\d{2}-\d{2}$/.test(p.moveInDate ?? "")
+          ? "has"
+          : "empty",
+    parse: (raw) => parseMoveInInput(raw),
+    // 등록 화면과 같은 값 묶음(협의가능·공실·단일·기간)으로 넣는다
+    apply: (p, v) => {
+      const [kind, a, b] = String(v).split("|");
+      if (kind === "협의") return { ...p, moveInNegotiable: true, moveInVacant: false, moveInFrom: "", moveInTo: "", moveInSingle: false, moveInDate: "협의가능" };
+      if (kind === "공실") return { ...p, moveInVacant: true, moveInNegotiable: false, moveInFrom: "", moveInTo: "", moveInSingle: false, moveInDate: "공실" };
+      const to = kind === "단일" ? a! : b!;
+      return { ...p, moveInVacant: false, moveInNegotiable: false, moveInSingle: kind === "단일", moveInFrom: a!, moveInTo: to, moveInDate: formatMoveInRange(a, to) };
+    },
+    show: (v) => moveInShow(String(v)),
+    ask: "입주 가능일을 말씀해 주세요. 예) 12월 25일, 12월 1일부터 15일까지, 협의가능, 공실",
+    choices: ["협의가능", "공실"],
+    rejects: (_p, v) => {
+      const [kind, a] = String(v).split("|");
+      return (kind === "단일" || kind === "기간") && a! < toISODate(new Date()) ? "오늘보다 이전 날짜는 입주일로 넣을 수 없어요." : null;
+    },
   },
   {
     id: "memo",

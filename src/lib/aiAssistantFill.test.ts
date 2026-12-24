@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ListedProperty, Schedule } from "./types";
+import { parseMoveInInput } from "./aiAssistantFields";
 import { applyFillToProperty, fillConfirmText, fillLaterWord, fillOfferAnswer, fillMemoLine, fillState, parseFillValue, planFill, planFillMemo, type FillOffer } from "./aiAssistantFill";
 import { answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
 
@@ -452,5 +453,61 @@ describe("5단계: 건물(종류·층수·면적·방·상가 수·주차 대수
     assert.equal(q("주차 대수"), "parkingSpaces");
     assert.equal(q("주차"), "parking");
     assert.equal(q("토지면적"), "landArea");
+  });
+});
+
+describe("6단계: 입주일 채우기(분명한 말만 읽고 애매하면 다시 묻는다)", () => {
+  const D = new Date(2026, 11, 22); // 2026-12-22(로컬)
+  const m = (t: string) => parseMoveInInput(t, D);
+  it("하루·기간·협의가능·공실을 읽는다(연도는 올해, 지났으면 내년)", () => {
+    assert.equal(m("12월 25일"), "단일|2026-12-25");
+    assert.equal(m("12/25이요"), "단일|2026-12-25");
+    assert.equal(m("1월 5일"), "단일|2027-01-05", "지난 월·일은 내년");
+    assert.equal(m("2027년 3월 2일"), "단일|2027-03-02");
+    assert.equal(m("12월 25일부터 12월 31일까지"), "기간|2026-12-25|2026-12-31");
+    assert.equal(m("12월 25일부터 31일까지"), "기간|2026-12-25|2026-12-31");
+    assert.equal(m("12월 25일에서 1월 5일"), "기간|2026-12-25|2027-01-05");
+    assert.equal(m("12/25~12/31"), "기간|2026-12-25|2026-12-31");
+    assert.equal(m("12월 25일부터 25일까지"), "단일|2026-12-25");
+    assert.equal(m("협의가능해요"), "협의");
+    assert.equal(m("공실이에요"), "공실");
+  });
+  it("애매한 말은 읽지 않는다(시작일만, 날짜 없음, 2월 30일, 끝이 시작보다 앞, 셋 이상)", () => {
+    for (const t of ["12월 25일부터", "다음 달 초", "25일", "곧 가능해요", "2월 30일", "12월 25일부터 20일까지", "12월 1일 12월 5일 12월 9일", "바로요"]) assert.equal(m(t), null, t);
+  });
+  it("칸 상태: 비어 있음·값 있음(협의가능·공실·날짜)·칸 없음(토지·건물)", () => {
+    assert.equal(fillState(prop({}), "moveIn"), "empty");
+    assert.equal(fillState(prop({ moveInNegotiable: true }), "moveIn"), "has");
+    assert.equal(fillState(prop({ moveInVacant: true }), "moveIn"), "has");
+    assert.equal(fillState(prop({ moveInFrom: "2026-12-30" }), "moveIn"), "has");
+    assert.equal(fillState(prop({ moveInDate: "2026-12-30" }), "moveIn"), "has");
+    assert.equal(fillState(prop({ roomType: "토지" }), "moveIn"), "noSlot");
+    assert.equal(fillState(prop({ roomType: "건물" }), "moveIn"), "noSlot");
+    assert.equal(valueOfProperty(prop({}), "moveIn").text, "입주일 값이 들어 있지 않아요.");
+  });
+  it("등록 화면과 같은 값 묶음으로 넣고, 확인 문장에는 연도까지 보여 준다", () => {
+    const one = applyFillToProperty(prop({}), "moveIn", "단일|2099-12-25") as unknown as Record<string, unknown>;
+    assert.equal(one.moveInSingle, true);
+    assert.equal(one.moveInFrom, "2099-12-25");
+    assert.equal(one.moveInTo, "2099-12-25");
+    const range = applyFillToProperty(prop({}), "moveIn", "기간|2099-12-01|2099-12-15") as unknown as Record<string, unknown>;
+    assert.equal(range.moveInSingle, false);
+    assert.equal(range.moveInTo, "2099-12-15");
+    const neg = applyFillToProperty(prop({}), "moveIn", "협의") as unknown as Record<string, unknown>;
+    assert.equal(neg.moveInNegotiable, true);
+    assert.equal(neg.moveInDate, "협의가능");
+    assert.equal(neg.moveInFrom, "");
+    const vac = applyFillToProperty(prop({}), "moveIn", "공실") as unknown as Record<string, unknown>;
+    assert.equal(vac.moveInVacant, true);
+    assert.equal(applyFillToProperty(prop({ moveInVacant: true }), "moveIn", "협의"), null, "이미 값이 있으면 덮어쓰지 않는다");
+    const t = fillConfirmText(offer({ field: "moveIn" }), "기간|2099-12-01|2099-12-15", "이 일정");
+    assert.ok(t.includes("2099년 12월 1일 ~ 2099년 12월 15일"), t);
+  });
+  it("오늘보다 이전 날짜는 저장하지 않고 다시 묻는다", () => {
+    const sp = sch({ properties: [prop({})] });
+    const bad = planFill({ offer: offer({ field: "moveIn" }), value: "단일|2020-01-02", schedules: [sp], listed: [], myId: ME });
+    assert.ok("error" in bad && bad.retry === true, JSON.stringify(bad));
+    const ok = planFill({ offer: offer({ field: "moveIn" }), value: "단일|2099-01-02", schedules: [sp], listed: [], myId: ME });
+    assert.ok("scheduleNext" in ok);
   });
 });
