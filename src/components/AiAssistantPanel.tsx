@@ -97,6 +97,7 @@ import {
   type ValueReply,
 } from "@/lib/aiAssistantValues";
 import {
+  commitFill,
   fillAskText,
   fillConfirmText,
   fillLaterWord,
@@ -390,23 +391,16 @@ export function AiAssistantPanel({
       const plan = planFill({ offer: st.offer, value: st.value, ...data, myId });
       if ("error" in plan) return void reply(plan.error);
       // 원본(기준 값)을 먼저 저장하고, 일정 저장이 실패하면 원본을 되돌려 값이 서로 달라지지 않게 한다
-      let originalSaved = false;
-      try {
-        if (plan.listedNext) {
-          await upsertListedProperty(plan.listedNext);
-          originalSaved = true;
-        }
-        if (plan.scheduleNext) await upsertSchedule(plan.scheduleNext, undefined, plan.scheduleBase);
-      } catch (e) {
-        const why = e instanceof Error && e.message ? ` ${e.message}` : "";
-        if (!originalSaved || !plan.listedBase) return void reply(`저장하지 못했어요.${why} 아무것도 바뀌지 않았어요. 다시 시도하거나 매물 화면에서 직접 입력해 주세요.`);
-        reply("저장 중 문제가 생겨 원래대로 되돌리는 중이에요.");
-        try {
-          await upsertListedProperty(plan.listedBase);
-          return void reply("원래대로 되돌렸어요. 아무것도 바뀌지 않았어요. 잠시 뒤에 다시 시도해 주세요.");
-        } catch {
-          return void reply("변경 중 오류가 생겼어요. 일정과 원본 매물의 값이 다를 수 있으니 매물 화면에서 직접 확인해 주세요.");
-        }
+      const done = await commitFill(plan, {
+        saveListed: (p) => upsertListedProperty(p),
+        saveSchedule: (next, base) => upsertSchedule(next, undefined, base),
+        onRevert: () => void reply("저장 중 문제가 생겨 원래대로 되돌리는 중이에요."),
+      });
+      if (!done.ok) {
+        const why = done.why ? ` ${done.why}` : "";
+        if (done.state === "clean") return void reply(`저장하지 못했어요.${why} 아무것도 바뀌지 않았어요. 다시 시도하거나 매물 화면에서 직접 입력해 주세요.`);
+        if (done.state === "reverted") return void reply("원래대로 되돌렸어요. 아무것도 바뀌지 않았어요. 잠시 뒤에 다시 시도해 주세요.");
+        return void reply("변경 중 오류가 생겼어요. 일정과 원본 매물의 값이 다를 수 있으니 매물 화면에서 직접 확인해 주세요.");
       }
       reply(`저장했어요. ${st.offer.label}의 ${FILL_FIELD_WORD[st.offer.field]}: ${fillValueText(st.offer.field, st.value)}${plan.listedNext && plan.scheduleNext ? " (원본 매물에도 반영했어요)" : ""}`);
     } finally {

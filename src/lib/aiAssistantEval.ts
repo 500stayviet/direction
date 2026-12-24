@@ -1,11 +1,11 @@
 // 문장 표 채점: 규칙(routeAiText)만 썼을 때 얼마나 맞히는지 잰다. AI는 부르지 않는다.
 //   node --import tsx src/lib/aiAssistantEval.ts
 import { routeAiText } from "@/lib/aiAssistantRouter";
-import { HOLDOUT2_CASES, HOLDOUT3_CASES, HOLDOUT4_CASES, HOLDOUT5_CASES, HOLDOUT_CASES } from "@/lib/aiAssistantHoldout";
+import { HOLDOUT2_CASES, HOLDOUT3_CASES, HOLDOUT4_CASES, HOLDOUT5_CASES, HOLDOUT6_CASES, HOLDOUT_CASES } from "@/lib/aiAssistantHoldout";
 import { AI_CASES as TUNED_CASES, intentOf, isRight, type Intent } from "@/lib/aiAssistantCases";
 
 // 인자 holdout: 규칙을 맞출 때 보지 않은 채점용 표로 잰다
-const AI_CASES = process.argv[2] === "holdout5" ? HOLDOUT5_CASES : process.argv[2] === "holdout4" ? HOLDOUT4_CASES : process.argv[2] === "holdout3" ? HOLDOUT3_CASES : process.argv[2] === "holdout2" ? HOLDOUT2_CASES : process.argv[2] === "holdout" ? HOLDOUT_CASES : TUNED_CASES;
+const AI_CASES = process.argv[2] === "holdout6" ? HOLDOUT6_CASES : process.argv[2] === "holdout5" ? HOLDOUT5_CASES : process.argv[2] === "holdout4" ? HOLDOUT4_CASES : process.argv[2] === "holdout3" ? HOLDOUT3_CASES : process.argv[2] === "holdout2" ? HOLDOUT2_CASES : process.argv[2] === "holdout" ? HOLDOUT_CASES : TUNED_CASES;
 const NOW = new Date("2026-12-23T03:00:00Z");
 let right = 0;
 let aiCount = 0;

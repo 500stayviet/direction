@@ -9,14 +9,15 @@ import { agendaKindsFromText } from "@/lib/aiAssistantAgenda";
 import { buildScheduleBrief, spokenTime, type BriefEntry } from "@/lib/aiAssistantSchedule";
 import { FILL_LATER, FILL_START, fillState, type FillOffer } from "@/lib/aiAssistantFill";
 import { isPrivateItem, propertyEntry, type SearchResult } from "@/lib/aiAssistantSearch";
-import { formatMoney, formatPhone } from "@/lib/format";
+import { formatMoney, formatPhone, getPropertyMoveInLabel } from "@/lib/format";
 import { matchesPropertyListQuery } from "@/lib/propertyListView";
+import { propertyListConditions } from "@/lib/listCardPresentation";
 import { propertyAddressView } from "@/lib/propertyRoomNo";
 import { agendaCustomerLines, agendaDealLine, parseAgendaText, SCHEDULE_SHORT_LABEL } from "@/lib/scheduleAgenda";
 import type { Customer, ListedProperty, Property, PropertyWithUnit, Schedule, ScheduleKind } from "@/lib/types";
 import { agendaPlace } from "@/lib/visitPlace";
 
-export type ValueField = "price" | "maintenance" | "address" | "partnerPhone";
+export type ValueField = "price" | "maintenance" | "address" | "partnerPhone" | "elevator" | "parking" | "loan" | "insurance" | "moveIn";
 
 export type PropertyFilters = {
   /** 주소·유형 말(동·구·원룸·상가 …): 목록 화면의 글자 검색과 같은 규칙 */
@@ -55,8 +56,13 @@ export type ValueReply = {
 
 export const VALUE_EXAMPLES = ["내일 방문 일정 두 번째 매물 전세가 얼마야", "오늘 임장할 곳 주소가 뭐야", "관리비 6만원인 매물 뭐야"];
 
-const FIELD_WORD: Record<ValueField, string> = { price: "금액", maintenance: "관리비", address: "주소", partnerPhone: "공동중개 전화번호" };
+const FIELD_WORD: Record<ValueField, string> = { price: "금액", maintenance: "관리비", address: "주소", partnerPhone: "공동중개 전화번호", elevator: "엘리베이터", parking: "주차", loan: "대출", insurance: "보증보험", moveIn: "입주일" };
 const ORDINAL_WORD = ["", "첫 번째", "두 번째", "세 번째", "네 번째", "다섯 번째", "여섯 번째", "일곱 번째", "여덟 번째", "아홉 번째", "열 번째"];
+/** 받침이 있으면 true(은/는 고르기) */
+const hasBatchim = (w: string) => {
+  const c = w.charCodeAt(w.length - 1) - 0xac00;
+  return c >= 0 && c <= 11171 && c % 28 !== 0;
+};
 const ordinalWord = (n: number) => ORDINAL_WORD[n] || `${n}번째`;
 
 // ── 묻는 말 읽기 ─────────────────────────────────────────────────────────────
@@ -64,15 +70,20 @@ const ordinalWord = (n: number) => ORDINAL_WORD[n] || `${n}번째`;
 const ORDINAL_MAP: Record<string, number> = { 첫: 1, 한: 1, 일: 1, 두: 2, 이: 2, 세: 3, 삼: 3, 네: 4, 사: 4, 다섯: 5, 오: 5, 여섯: 6, 육: 6, 일곱: 7, 칠: 7, 여덟: 8, 팔: 8, 아홉: 9, 구: 9, 열: 10, 십: 10 };
 
 function ordinalOf(n: string): number | undefined {
-  const digit = n.match(/(\d{1,2})번째?(?:매물|집|물건)/);
+  const digit = n.match(/(\d{1,2})번째?(?:방문|임장|계약|잔금|입주|기타)?(?:매물|집|물건)/);
   if (digit) return Number(digit[1]);
-  const word = n.match(/(첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:번째|째)\s*(?:매물|집|물건)/);
+  const word = n.match(/(첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:번째|째)\s*(?:방문|임장|계약|잔금|입주|기타)?\s*(?:매물|집|물건)/);
   return word ? ORDINAL_MAP[word[1]!] : undefined;
 }
 
 function fieldOf(n: string): ValueField | null {
   if (/(부동산|공동중개|중개사?무소|중개)(?:.*)(전화|번호|연락)|공동중개번호|부동산번호|부동산전화/.test(n)) return "partnerPhone";
   if (/관리비/.test(n)) return "maintenance";
+  if (/엘리베이터|엘베/.test(n)) return "elevator";
+  if (/주차/.test(n) && !/주차비|주차료|주차요금/.test(n)) return "parking";
+  if (/보증보험/.test(n)) return "insurance";
+  if (/대출/.test(n)) return "loan";
+  if (/입주일|입주가능|입주시기|입주언제/.test(n)) return "moveIn";
   if (/주소|어디|위치/.test(n)) return "address";
   if (/전세가|매매가|보증금|월세가|월세금|가격|금액|얼마|시세/.test(n)) return "price";
   return null;
@@ -117,6 +128,10 @@ export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQu
   }
   if (/일정|스케줄/.test(n) && hasProperty && field) {
     return { type: "scheduleProperty", field, date: when.date, time: when.time, kinds: agendaKindsFromText(n) };
+  }
+  // "방금 그 집 엘리베이터 있어?": 직전에 다룬 일정의 매물을 이어서 쓴다(앞 답이 없으면 어느 일정인지 되묻는다)
+  if (field && hasProperty && /(?:그|이)(?:집|매물|물건)|방금|아까/.test(n) && !/일정|스케줄|고객|손님/.test(n)) {
+    return { type: "scheduleProperty", field, kinds: [] };
   }
   // 임장 주소
   if (/임장/.test(n) && /(주소|어디|곳|위치)/.test(n) && !/(만들|등록|추가|잡아|넣어)/.test(n)) {
@@ -190,6 +205,19 @@ export function valueOfProperty(p: Property, field: ValueField): OneValue {
     const name = p.partnerAgency?.name?.trim();
     return { state: "value", text: `${name ? `${name} ` : "공동중개 "}전화번호는 ${formatPhone(phone)}예요.`, phone };
   }
+  if (field === "elevator" || field === "parking" || field === "loan" || field === "insurance") {
+    const label = { elevator: "엘베", parking: "주차", loan: "대출", insurance: "보증보험" }[field];
+    const word = FIELD_WORD[field];
+    const row = propertyListConditions(p as ListedProperty).flat().find((c) => c.label === label);
+    if (!row) return { state: "noSlot", text: `이 매물 종류는 ${word} 항목이 없어요.` };
+    if (row.value === "미입력") return { state: "empty", text: `${word}가 입력되어 있지 않아요.` };
+    const yes = row.value === "유" || row.value === "가능";
+    return { state: "value", text: field === "elevator" ? `엘리베이터가 ${yes ? "있어요" : "없어요"}.` : `${word}${hasBatchim(word) ? "은" : "는"} ${yes ? "가능해요" : "불가해요"}.` };
+  }
+  if (field === "moveIn") {
+    const label = getPropertyMoveInLabel(p);
+    return label && label !== "-" ? { state: "value", text: `입주는 ${label}이에요.` } : { state: "empty", text: "입주일이 입력되어 있지 않아요." };
+  }
   const line = dealLine(p);
   return line ? { state: "value", text: `${line}으로 등록되어 있어요.` } : { state: "empty", text: "금액이 등록되어 있지 않아요." };
 }
@@ -200,7 +228,8 @@ function shortValue(p: Property, field: ValueField): string {
   if (field === "price") return dealLine(p);
   if (field === "maintenance") return `관리비 ${formatMoney(p.maintenanceFee)}원`;
   if (field === "partnerPhone") return formatPhone(v.phone ?? "");
-  return addressText(p);
+  if (field === "address") return addressText(p);
+  return v.text.replace(/\.$/, "");
 }
 
 const otherFields = (field: ValueField): ValueField[] => (["address", "price", "maintenance"] as ValueField[]).filter((f) => f !== field).slice(0, 2);
@@ -251,6 +280,7 @@ export function answerScheduleProperty(q: Extract<ValueQuery, { type: "scheduleP
   if (!q.date && o.last && Date.now() - o.last.at < 10 * 60_000) {
     const hit = o.items.find((s) => s.id === o.last!.scheduleId);
     if (hit) {
+      if (q.ordinal === undefined && o.last.index) q = { ...q, ordinal: o.last.index };
       const entry: BriefEntry = { id: hit.id, date: hit.visitDate ?? "", time: hit.visitTime ?? "미정", kindId: "visit", kind: "", subject: "", place: "", deal: "", phone: "", schedule: hit };
       return answerOneSchedule(entry, q, o.last.prefix);
     }

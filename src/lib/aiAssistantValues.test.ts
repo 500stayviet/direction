@@ -148,3 +148,31 @@ describe("값 조건으로 매물 찾기", () => {
     assert.ok(answerPropertyFind(q as never, { items: list, myId: ME }).text.includes("없어요"));
   });
 });
+
+describe("값 묻기 칸 늘리기(엘리베이터·주차·대출·보증보험·입주일)", () => {
+  const p = (x: Record<string, unknown>) => ({ id: "p1", address: "서울 강동구 성내동 100", dealType: "전세", roomType: "원룸", deposit: 20000, ...x }) as never;
+  it("값이 있으면 읽고, 입력이 없으면 입력되어 있지 않다고, 칸이 없는 종류면 항목이 없다고 말한다", () => {
+    assert.equal(valueOfProperty(p({ elevator: true }), "elevator").text, "엘리베이터가 있어요.");
+    assert.equal(valueOfProperty(p({ elevator: false }), "elevator").text, "엘리베이터가 없어요.");
+    assert.equal(valueOfProperty(p({}), "elevator").state, "empty");
+    assert.equal(valueOfProperty(p({ roomType: "토지" }), "elevator").state, "noSlot");
+    assert.equal(valueOfProperty(p({ parkingType: "유" }), "parking").text, "주차는 가능해요.");
+    assert.equal(valueOfProperty(p({ dealType: "매매" }), "parking").state, "noSlot");
+    assert.equal(valueOfProperty(p({ moveInDate: "협의가능", moveInNegotiable: true }), "moveIn").text, "입주는 협의가능이에요.");
+  });
+  it("말에서 칸을 알아본다(주차비는 제외)", () => {
+    const f = (t: string) => (parseValueQuestion(t, NOW) as { field?: string } | null)?.field;
+    assert.equal(f("내일 방문 일정 두 번째 매물 엘리베이터 있어"), "elevator");
+    assert.equal(f("내일 방문 일정 첫 번째 매물 주차 가능해?"), "parking");
+    assert.equal(f("내일 방문 일정 첫 번째 매물 대출 돼?"), "loan");
+    assert.equal(f("내일 방문 일정 첫 번째 매물 입주일 언제야"), "moveIn");
+    assert.equal(f("내일 방문 일정 첫 번째 매물 주차비 얼마"), "price");
+  });
+  it("방금 다룬 매물을 가리키면 직전 일정·몇 번째를 이어서 쓴다", () => {
+    const items = [sch({ id: "a", properties: [prop({ elevator: true }), prop({ address: "서울 길동 2", elevator: false })] })];
+    const first = answerScheduleProperty(parseValueQuestion("내일 방문 일정 두 번째 매물 전세가", NOW) as never, { items, customers, today: TODAY, now: NOW, myId: ME });
+    const q = parseValueQuestion("그 집 엘리베이터 있어?", NOW)!;
+    const r = answerScheduleProperty(q as never, { items, customers, today: TODAY, now: NOW, myId: ME, last: first.memo });
+    assert.ok(r.text.includes("두 번째 매물") && r.text.includes("엘리베이터가 없어요"), r.text);
+  });
+});

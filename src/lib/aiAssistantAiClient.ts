@@ -55,6 +55,11 @@ export type AssistantAiAnswer = { task: AssistantTask } | { ask: AssistantAsk } 
 export type AssistantAiBudget = { left: number; asked: number };
 
 /** 규칙이 못 푼 말을 AI에게 한 번 묻는다. ctx는 직전 대화 1~2줄(전화번호는 가린다). 작업을 골랐으면 task, 못 정해 되묻는 말을 줬으면 ask, 실패·확신 없음이면 null */
+/** AI 서비스로 보내는 요청 본문. 전화번호는 가리고, 앞 대화는 마지막 4줄·줄마다 120자까지만 보낸다(값·금액·주소는 따로 담지 않는다) */
+export function buildTaskBody(text: string, ctx: readonly string[] = [], budget?: AssistantAiBudget) {
+  return { mode: "task" as const, text: maskPhones(text), ctx: ctx.slice(-4).map((x) => maskPhones(x).slice(0, 120)), ...(budget ? { budget } : {}) };
+}
+
 export async function requestAssistantTaskAi(text: string, ctx: readonly string[] = [], budget?: AssistantAiBudget, signal?: AbortSignal): Promise<AssistantAiAnswer | null> {
   if (typeof window === "undefined") return null;
   try {
@@ -64,7 +69,7 @@ export async function requestAssistantTaskAi(text: string, ctx: readonly string[
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       signal: signal ?? AbortSignal.timeout(10_000),
-      body: JSON.stringify({ mode: "task", text: maskPhones(text), ctx: ctx.slice(-4).map((x) => maskPhones(x).slice(0, 120)), ...(budget ? { budget } : {}) }),
+      body: JSON.stringify(buildTaskBody(text, ctx, budget)),
     });
     if (!res.ok) return null;
     const body = (await res.json()) as { ok?: boolean; task?: unknown; ask?: unknown; chat?: unknown };

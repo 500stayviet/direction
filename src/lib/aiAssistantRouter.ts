@@ -57,10 +57,19 @@ export type AiRouteResult =
   | { kind: "empty" };
 
 /** 띄어쓰기·문장부호·대소문자 차이를 없앤다. */
+/** 음성 인식에서 자주 나오는 틀린 글자(검색어로 읽히지 않게 바로잡는다) */
+const VOICE_FIXES: [RegExp, string][] = [
+  [/목놀|목녹|목롯|몰록|목뇩/g, "목록"],
+  [/고갱|고갴/g, "고객"],
+  [/방분(?=일정|방문)/g, "방문"],
+];
+
 export function normalizeAiText(raw: string): string {
-  return raw
+  let t = raw
     .toLowerCase()
     .replace(/[\s.,!?~·'"“”‘’…\-_()[\]{}:;/\\]+/g, "");
+  for (const [re, to] of VOICE_FIXES) t = t.replace(re, to);
+  return t;
 }
 
 /** 끝까지 하지 않는 일(삭제·계정·팀·공유·관리자). 이동 단어보다 먼저 막는다. */
@@ -162,7 +171,7 @@ function isAgendaMakeWithoutWord(tn: string): boolean {
 /** 화면을 열라는 말(이런 말이 있으면 "일정 등록"도 화면 이동이다) */
 const SCREEN_WORDS = /화면|페이지|열어|열기|열래|이동|가줘|가자|갈래|들어가|목록|리스트|보러|메뉴/;
 const ALL_SCHEDULE_KINDS: ScheduleKind[] = ["visit", "contract", "balance", "moveIn", "outing", "other"];
-const HELP_WORDS = ["사용법", "도움말", "도와줘", "어떻게써", "어떻게해", "뭘할수", "뭐할수", "할수있", "기능"];
+const HELP_WORDS = ["사용법", "도움말", "도와줘", "어떻게써", "어떻게해", "뭘할수", "뭐할수", "할수있", "기능", "뭘말하면", "뭐말하면", "뭘시킬", "뭐시킬", "뭐라고말", "뭘말해"];
 const READ_WORDS = ["읽어", "들려", "말해"];
 const OTHER_PLACE_WORDS = ["고객", "매물", "뉴스", "소식", "법령", "홈", "메인"];
 

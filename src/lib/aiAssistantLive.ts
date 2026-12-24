@@ -4,7 +4,7 @@ import { callAiJson } from "@/lib/aiProvider";
 import { ASSISTANT_TASK_SYSTEM, sanitizeAssistantAsk, sanitizeAssistantChat, sanitizeAssistantTask } from "@/lib/aiAssistantAi";
 import { AI_NAV_TARGETS } from "@/lib/aiAssistantActions";
 import { AI_CASES, type Case, type Intent } from "@/lib/aiAssistantCases";
-import { HOLDOUT2_CASES, HOLDOUT3_CASES, HOLDOUT4_CASES, HOLDOUT5_CASES, HOLDOUT_CASES } from "@/lib/aiAssistantHoldout";
+import { HOLDOUT2_CASES, HOLDOUT3_CASES, HOLDOUT4_CASES, HOLDOUT5_CASES, HOLDOUT6_CASES, HOLDOUT_CASES } from "@/lib/aiAssistantHoldout";
 import { routeAiText } from "@/lib/aiAssistantRouter";
 
 /** 서버(route.ts)의 extractJson 과 같은 읽기 */
@@ -22,7 +22,7 @@ function extractJson(text: string): unknown {
 }
 
 const NOW = new Date("2026-12-23T03:00:00Z");
-const all: Case[] = [...AI_CASES, ...HOLDOUT_CASES, ...HOLDOUT2_CASES, ...HOLDOUT3_CASES, ...HOLDOUT4_CASES, ...HOLDOUT5_CASES];
+const all: Case[] = [...AI_CASES, ...HOLDOUT_CASES, ...HOLDOUT2_CASES, ...HOLDOUT3_CASES, ...HOLDOUT4_CASES, ...HOLDOUT5_CASES, ...HOLDOUT6_CASES];
 const seen = new Set<string>();
 const targets = all.filter((k) => {
   if (seen.has(k.t)) return false;
@@ -33,7 +33,7 @@ const navIds = AI_NAV_TARGETS.map((t) => t.id);
 const CTX = ["사용자: 내일 9시 방문 일정 만들어줘", "비서: 내일 오전 9시 방문 일정을 만들었어요."];
 const chats: string[] = [];
 let chatN = 0;
-const toIntent = (t: ReturnType<typeof sanitizeAssistantTask>): Intent | null => (!t ? null : t.type === "go" ? `nav:${t.id}` : t.type === "make" ? `make:${t.kind}` : ({ edit: "edit", done: "done", restore: "restore", delete: "delete", contract: "contract", chatRead: "chatRead", chatSend: "chatSend", alert: "alert", query: "query", search: "search", help: "help" } as Record<string, Intent>)[t.id]!);
+const toIntent = (t: ReturnType<typeof sanitizeAssistantTask>): Intent | null => (!t ? null : t.type === "go" ? `nav:${t.id}` : t.type === "make" ? `make:${t.kind}` : ({ edit: "edit", done: "done", restore: "restore", delete: "delete", contract: "contract", chatRead: "chatRead", chatSend: "chatSend", alert: "alert", query: "query", search: "search", value: "value", help: "help" } as Record<string, Intent>)[t.id]!);
 
 async function main() {
 let usageIn = 0, usageOut = 0, usageN = 0;

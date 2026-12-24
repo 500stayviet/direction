@@ -185,3 +185,35 @@ export function fillConfirmText(offer: FillOffer, value: number | string, where:
   const both = where.startsWith("이 일정과 원본 매물");
   return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}을(를) ${fillValueText(offer.field, value)}으로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
 }
+
+export type CommitResult =
+  | { ok: true }
+  /** clean: 아무것도 바뀌지 않음 / reverted: 원본을 저장했다가 되돌림 / inconsistent: 되돌리기까지 실패(값이 다를 수 있음) */
+  | { ok: false; state: "clean" | "reverted" | "inconsistent"; why: string };
+
+/** 저장 순서: 원본(기준 값) 먼저 → 일정. 일정 저장이 실패하면 원본을 되돌려 값이 서로 달라지지 않게 한다. 저장 함수는 바깥에서 넣는다 */
+export async function commitFill(
+  plan: Pick<FillPlan, "scheduleNext" | "scheduleBase" | "listedNext" | "listedBase">,
+  io: { saveListed: (p: ListedProperty) => Promise<unknown>; saveSchedule: (next: Schedule, base?: Schedule) => Promise<unknown>; onRevert?: () => void }
+): Promise<CommitResult> {
+  let originalSaved = false;
+  const whyOf = (e: unknown) => (e instanceof Error && e.message ? e.message : "");
+  try {
+    if (plan.listedNext) {
+      await io.saveListed(plan.listedNext);
+      originalSaved = true;
+    }
+    if (plan.scheduleNext) await io.saveSchedule(plan.scheduleNext, plan.scheduleBase);
+    return { ok: true };
+  } catch (e) {
+    const why = whyOf(e);
+    if (!originalSaved || !plan.listedBase) return { ok: false, state: "clean", why };
+    io.onRevert?.();
+    try {
+      await io.saveListed(plan.listedBase);
+      return { ok: false, state: "reverted", why };
+    } catch {
+      return { ok: false, state: "inconsistent", why };
+    }
+  }
+}
