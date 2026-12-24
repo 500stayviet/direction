@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Customer, ListedProperty, Schedule } from "./types";
 import { parseMoveInInput } from "./aiAssistantFields";
-import { applyFillToProperty, fillConfirmText, fillLaterWord, fillOfferAnswer, fillMemoLine, fillState, parseFillValue, planFill, planFillMemo, type FillOffer } from "./aiAssistantFill";
+import { applyFillToProperty, changeConfirmText, fillConfirmText, fillLaterWord, fillOfferAnswer, fillMemoLine, fillState, parseFillValue, planFill, planFillMemo, type FillOffer } from "./aiAssistantFill";
 import { valueOfSchedule } from "./aiAssistantScheduleFields";
 import { parseNeedInput, valueOfCustomer } from "./aiAssistantCustomerFields";
-import { answerCustomerField, answerScheduleField, answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
+import { answerCustomerField, changeBeforeText, answerScheduleField, answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
 
 const NOW = new Date("2026-12-22T00:00:00Z");
 const ME = "me";
@@ -547,7 +547,7 @@ describe("7단계: 일정 자체의 칸(장소·연락처·역할·일정명·�
     assert.equal((parseValueQuestion("내일 임장 일정 연락처 어떻게 입력해", NOW) as { howTo?: boolean }).howTo, true);
   });
   it("쓰기·옮기기 같은 다른 말은 가로채지 않는다", () => {
-    for (const t of ["내일 방문 일정 메모 남겨줘", "내일 일정 장소 바꿔줘", "내일 방문 일정 만들어줘 메모 있어", "고객 김철수 전화번호 알려줘"]) assert.equal(parseValueQuestion(t, NOW), null, t);
+    for (const t of ["내일 방문 일정 메모 남겨줘", "내일 방문 일정 만들어줘 메모 있어", "고객 김철수 전화번호 알려줘"]) assert.equal(parseValueQuestion(t, NOW), null, t);
   });
   it("값 읽기: 임장은 '임차인 010…'처럼 번호와 역할을 함께 읽고 역할이 없으면 다시 묻는다", () => {
     assert.equal(parseFillValue("임차인 010-1234-5678", "schedContact"), "01012345678|임차인");
@@ -648,5 +648,79 @@ describe("8단계: 고객 칸 읽기·채우기", () => {
     const loc = plan("custLocation", "강동구|성내동", [cust()]) as unknown as { customerNext: { preferredDongs: string[]; preferredGus: string[] } };
     assert.deepEqual(loc.customerNext.preferredDongs, ["강동구|성내동"]);
     assert.deepEqual(loc.customerNext.preferredGus, ["강동구"]);
+  });
+});
+
+describe("9단계: 이미 있는 값 바꾸기(이전 값 → 새 값, [바꾸기])", () => {
+  const P = (x: Record<string, unknown> = {}) => prop({ id: "p1", dealType: "월세", roomType: "투룸", deposit: 1000, monthlyRent: 50, maintenanceFee: 6, maintenanceIncludes: ["수도"], hasPartnerAgency: false, ...x });
+  const S9 = (props: unknown[], x: Record<string, unknown> = {}) => sch({ id: "s9", visitTime: "10:00", visitDate: "2026-12-23", properties: props, ...x });
+  const base = (items: Schedule[]) => ({ items, customers: [], today: "2026-12-22", now: NOW, myId: ME });
+  const askP = (t: string, items: Schedule[]) => answerScheduleProperty(parseValueQuestion(t, NOW) as never, base(items));
+  const offerC = (field: string, over: Partial<FillOffer> = {}): FillOffer => ({ field: field as never, scheduleId: "s9", propertyId: "p1", label: "내일 오전 10시 방문 일정 첫 번째 매물", change: true, ...over });
+  it("문장 끝의 바꿔줘 말을 떼고 대상 칸과 새 값을 나눠 읽는다(값 속 날짜가 일정 날짜로 읽히지 않는다)", () => {
+    const q = parseValueQuestion("내일 방문 일정 첫 번째 매물 관리비 8만원으로 바꿔줘", NOW) as { type: string; field: string; ordinal: number; change: { value?: string } };
+    assert.deepEqual([q.type, q.field, q.ordinal, q.change.value], ["scheduleProperty", "maintenance", 1, "8만원"]);
+    const d = parseValueQuestion("내일 방문 일정 첫 번째 매물 입주일 12월 31일로 바꿔줘", NOW) as { date?: string; change: { value?: string } };
+    assert.equal(d.date, "2026-12-23", "일정 날짜는 '내일'이고 12월 31일은 새 값");
+    assert.equal(d.change.value, "12월 31일");
+    assert.equal((parseValueQuestion("내일 방문 일정 첫 번째 매물 엘리베이터 바꿔줘", NOW) as { change: { value?: string } }).change.value, undefined);
+    const c = parseValueQuestion("김철수 고객 희망 입주일 1월 5일로 바꿔줘", NOW) as { type: string; change: { value?: string } };
+    assert.deepEqual([c.type, c.change.value], ["customerField", "1월 5일"]);
+    const sf = parseValueQuestion("내일 임장 일정 장소 강남역 2번 출구로 바꿔줘", NOW) as { type: string; change: { value?: string } };
+    assert.deepEqual([sf.type, sf.change.value], ["scheduleField", "강남역 2번 출구"]);
+    for (const t of ["내일 방문 일정 시간 바꿔줘", "내일 일정 오후 3시로 바꿔줘", "관리비 바꿔줘"]) assert.equal(parseValueQuestion(t, NOW), null, t);
+  });
+  it("값이 있으면 새 값을 받고, 비어 있으면 채우기로, 비서가 못 바꾸는 칸이면 화면 안내", () => {
+    const r = askP("내일 방문 일정 첫 번째 매물 관리비 8만원으로 바꿔줘", [S9([P()])]);
+    assert.ok(r.fill?.change === true && r.inline === "8만원" && r.text.includes("관리비는 6만원이에요"), JSON.stringify(r));
+    const ask = askP("내일 방문 일정 첫 번째 매물 관리비 바꿔줘", [S9([P()])]);
+    assert.ok(ask.fill?.change === true && ask.inline === undefined && ask.text.includes("어떤 값으로 바꿀까요?"), ask.text);
+    const empty = askP("내일 방문 일정 첫 번째 매물 관리비 8만원으로 바꿔줘", [S9([P({ maintenanceFee: undefined })])]);
+    assert.ok(empty.fill && !empty.fill.change && empty.text.includes("채우시겠어요?"), JSON.stringify(empty));
+    const addr = askP("내일 방문 일정 첫 번째 매물 주소 서울 1로 바꿔줘", [S9([P()])]);
+    assert.ok(!addr.fill && addr.text.includes("화면에서 바꿔"), addr.text);
+    const many = askP("내일 방문 일정 첫 번째 매물 관리비 8만원으로 바꿔줘", [S9([P()]), S9([P()], { id: "s10", visitTime: "14:00" })]);
+    assert.ok(!many.fill && many.text.includes("시각을 넣어"), many.text);
+  });
+  it("바꾸기 저장 계획: 값이 있을 때만, 같은 값이면 바꾸지 않고, 일정과 원본을 함께 바꾼다", () => {
+    const sp = S9([P({ listedFromId: "L1" })]);
+    const L = listed({ maintenanceFee: 6, maintenanceIncludes: ["수도"], roomType: "투룸", dealType: "월세", deposit: 1000, monthlyRent: 50 });
+    const ok = planFill({ offer: offerC("maintenance"), value: 8, schedules: [sp], listed: [L], myId: ME }) as unknown as { scheduleNext: Schedule; listedNext: Record<string, unknown>; where: string };
+    assert.equal(ok.where, "이 일정과 원본 매물");
+    assert.equal((ok.scheduleNext.properties[0] as unknown as Record<string, number>).maintenanceFee, 8);
+    assert.equal(ok.listedNext.maintenanceFee, 8);
+    const same = planFill({ offer: offerC("maintenance"), value: 6, schedules: [S9([P()])], listed: [], myId: ME });
+    assert.ok("error" in same && same.error.includes("이미 같은 값"), JSON.stringify(same));
+    const gone = planFill({ offer: offerC("maintenance"), value: 8, schedules: [S9([P({ maintenanceFee: undefined })])], listed: [], myId: ME });
+    assert.ok("error" in gone && gone.error.includes("비어서"));
+    const diverged = planFill({ offer: offerC("maintenance"), value: 8, schedules: [sp], listed: [listed({ maintenanceFee: undefined, roomType: "투룸", dealType: "월세" })], myId: ME });
+    assert.ok("error" in diverged && diverged.error.includes("달라서"));
+    const zero = planFill({ offer: offerC("maintenance"), value: 0, schedules: [S9([P()])], listed: [], myId: ME }) as unknown as { scheduleNext: Schedule };
+    assert.deepEqual((zero.scheduleNext.properties[0] as unknown as { maintenanceIncludes: string[] }).maintenanceIncludes, [], "관리비 0이면 포함 항목도 비운다");
+  });
+  it("메모는 덮어쓰지 않고 덧붙인다, 층수는 지하까지 새로 넣는다, 확인 문장에 이전 값을 보여 준다", () => {
+    const memo = planFill({ offer: offerC("memo"), value: "공동현관 1234", schedules: [S9([P({ notes: "남향" })])], listed: [], myId: ME }) as unknown as { scheduleNext: Schedule };
+    assert.equal((memo.scheduleNext.properties[0] as unknown as { notes: string }).notes, "남향\n공동현관 1234");
+    const B = P({ roomType: "건물", dealType: "매매", floorsAbove: 4, floorsBasement: 1 });
+    const fl = planFill({ offer: offerC("floors"), value: "2|5", schedules: [S9([B])], listed: [], myId: ME }) as unknown as { scheduleNext: Schedule };
+    const nb = fl.scheduleNext.properties[0] as unknown as Record<string, number>;
+    assert.deepEqual([nb.floorsAbove, nb.floorsBasement], [5, 2]);
+    const plan = planFill({ offer: offerC("maintenance"), value: 8, schedules: [S9([P()])], listed: [], myId: ME });
+    const before = changeBeforeText(offerC("maintenance"), plan as never);
+    assert.equal(before, "관리비는 6만원이에요.");
+    const t = changeConfirmText(offerC("maintenance"), 8, "이 일정", before);
+    assert.ok(t.includes("이전: 관리비는 6만원이에요 → 새 값: 8만원") && t.includes("이 일정에 저장할까요?"), t);
+    assert.ok(changeConfirmText(offerC("memo"), "공동현관 1234", "이 일정", "").includes("덧붙여요(기존 메모는 지우지 않아요)"));
+  });
+  it("일정·고객 칸도 바꾼다(고객 희망 지역은 새 목록으로, 기존 값을 읽어 보여 줌)", () => {
+    const so = planFill({ offer: { field: "schedLocation", scheduleId: "s9", label: "x", change: true }, value: "강남역", schedules: [S9([], { scheduleKind: "contract", location: "성내동" })], listed: [], myId: ME }) as unknown as { scheduleNext: Schedule; scheduleBase: Schedule };
+    assert.equal(so.scheduleNext.location, "강남역");
+    assert.equal(changeBeforeText({ field: "schedLocation", scheduleId: "s9", label: "x", change: true }, so as never), "장소는 성내동이에요.");
+    const c = { id: "c1", name: "김철수", phone: "010-1234-5678", dealType: "전세", roomType: "투룸", deposit: 1, budget: "x", moveInFrom: "2099-01-01", moveInTo: "2099-01-01", moveInSingle: true, moveInDate: "1월 1일", loanNeeded: "무", loanType: "해당없음", ownerUserId: ME, createdAt: "", updatedAt: "" } as unknown as Customer;
+    const cp = planFill({ offer: { field: "custLoan", customerId: "c1", label: "김철수 고객", change: true }, value: "유", schedules: [], listed: [], customers: [c], myId: ME }) as unknown as { customerNext: Record<string, unknown> };
+    assert.equal(cp.customerNext.loanNeeded, "유");
+    assert.equal(changeBeforeText({ field: "custLoan", customerId: "c1", label: "x", change: true }, cp as never), "대출은 무관해요.");
+    const noChange = planFill({ offer: { field: "custLoan", customerId: "c1", label: "x", change: true }, value: "무", schedules: [], listed: [], customers: [c], myId: ME });
+    assert.ok("error" in noChange && noChange.error.includes("이미 같은 값"), JSON.stringify(noChange));
   });
 });

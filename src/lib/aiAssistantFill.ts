@@ -50,6 +50,8 @@ export type FillOffer = {
   scheduleId?: string;
   propertyId?: string;
   listedId?: string;
+  /** true 면 이미 값이 있는 칸을 바꾸는 작업(이전 값 → 새 값 확인 뒤 [바꾸기]) */
+  change?: boolean;
   /** 고객 칸을 채울 때 대상 고객 */
   customerId?: string;
   /** 말할 때 쓰는 대상("내일 오전 10시 방문 일정 두 번째 매물(주소)") */
@@ -59,6 +61,7 @@ export type FillOffer = {
 export const FILL_START = "채우기";
 export const FILL_LATER = "나중에";
 export const FILL_SAVE = "저장하기";
+export const FILL_CHANGE = "바꾸기";
 export const FILL_CANCEL = "취소";
 export const FILL_MEMO = "메모에 남기기";
 export const FILL_YES = "맞아요";
@@ -92,11 +95,11 @@ export function fillValueText(field: FillField, value: number | string): string 
 }
 
 /** 그 칸이 비어 있을 때만 값을 채운 사본을 돌려준다. 이미 값이 있거나 칸이 없으면 null */
-export function applyFillToProperty<T extends Property>(p: T, field: FillField, value: number | string): T | null {
+export function applyFillToProperty<T extends Property>(p: T, field: FillField, value: number | string, change = false): T | null {
   if (isSchedField(field) || isCustField(field)) return null;
   const def = fieldDef(field);
-  if (!def.fillable || !def.apply || fillState(p, field) !== "empty") return null;
-  return def.apply(p, value);
+  if (!def.fillable || !def.apply || fillState(p, field) !== (change ? "has" : "empty")) return null;
+  return change && def.change ? def.change(p, value) : def.apply(p, value);
 }
 
 export type FillPlan = {
@@ -130,15 +133,17 @@ export function planFill(o: {
   now?: Date;
 }): FillPlan | FillBlocked {
   const { offer, value } = o;
-  if (isCustField(offer.field)) return planCustomerFill({ field: offer.field, customerId: offer.customerId, value: String(value), customers: o.customers ?? [], myId: o.myId, now: o.now });
-  if (isSchedField(offer.field)) return planScheduleFill({ field: offer.field, scheduleId: offer.scheduleId, value: String(value), schedules: o.schedules, myId: o.myId, now: o.now });
+  if (isCustField(offer.field)) return planCustomerFill({ change: offer.change, field: offer.field, customerId: offer.customerId, value: String(value), customers: o.customers ?? [], myId: o.myId, now: o.now });
+  if (isSchedField(offer.field)) return planScheduleFill({ change: offer.change, field: offer.field, scheduleId: offer.scheduleId, value: String(value), schedules: o.schedules, myId: o.myId, now: o.now });
   const nowIso = (o.now ?? new Date()).toISOString();
   const def = fieldDef(offer.field as FieldId);
   const refuse = (p: Property): FillBlocked | null => {
     const why = def.rejects?.(p, value) ?? null;
     return why ? { error: why, retry: true } : null;
   };
-  const gone: FillBlocked = { error: "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
+  const gone: FillBlocked = { error: offer.change ? "그사이 그 칸의 값이 바뀌었거나 비어서 바꾸지 않았어요. 다시 확인해 주세요." : "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
+  const same: FillBlocked = { error: "이미 같은 값이에요. 바꾸지 않았어요." };
+  const change = offer.change === true;
   if (offer.scheduleId) {
     const sch = o.schedules.find((s) => s.id === offer.scheduleId);
     if (!sch || !isPrivateOwn(sch, o.myId)) return { error: "내 일정만 수정할 수 있어요. 일정을 찾지 못했거나 공유·다른 사람의 일정이라 저장하지 않았어요." };
@@ -147,8 +152,9 @@ export function planFill(o: {
     if (at < 0) return gone;
     const refused = refuse(props[at]!);
     if (refused) return refused;
-    const filled = applyFillToProperty(props[at]!, offer.field, value);
+    const filled = applyFillToProperty(props[at]!, offer.field, value, change);
     if (!filled) return gone;
+    if (change && JSON.stringify(filled) === JSON.stringify(props[at])) return same;
     const scheduleNext: Schedule = { ...sch, properties: props.map((p, i) => (i === at ? filled : p)), updatedAt: nowIso };
     // 원본 매물의 사본이면 원본도 함께 바꾼다. 서로 다른 값을 두지 않으려고, 원본을 바꿀 수 없으면 값은 저장하지 않는다
     const fromId = props[at]!.listedFromId;
@@ -160,15 +166,16 @@ export function planFill(o: {
     }
     const origRefused = refuse(original);
     if (origRefused) return { error: `원본 매물에는 값을 넣을 수 없어서 저장하지 않았어요. ${origRefused.error}` };
-    const origNext = applyFillToProperty(original, offer.field, value);
-    if (!origNext) return { error: "원본 매물에는 이미 값이 있어서 저장하지 않았어요. 값이 서로 다르지 않게 매물 화면에서 확인해 주세요." };
+    const origNext = applyFillToProperty(original, offer.field, value, change);
+    if (!origNext) return { error: change ? "원본 매물의 값이 이 일정의 값과 달라서 저장하지 않았어요. 값이 서로 다르지 않게 매물 화면에서 확인해 주세요." : "원본 매물에는 이미 값이 있어서 저장하지 않았어요. 값이 서로 다르지 않게 매물 화면에서 확인해 주세요." };
     return { scheduleNext, scheduleBase: sch, listedNext: { ...origNext, updatedAt: nowIso }, listedBase: original, where: "이 일정과 원본 매물" };
   }
   const original = o.listed.find((l) => l.id === offer.listedId);
   if (!original || !isPrivateItem(original, o.myId) || original.contractCompleted) return { error: "내 매물만 채울 수 있어요. 매물 화면에서 확인해 주세요." };
   const soloRefused = refuse(original);
   if (soloRefused) return soloRefused;
-  const origNext = applyFillToProperty(original, offer.field, value);
+  const origNext = applyFillToProperty(original, offer.field, value, change);
+  if (origNext && change && JSON.stringify(origNext) === JSON.stringify(original)) return same;
   return origNext ? { listedNext: { ...origNext, updatedAt: nowIso }, listedBase: original, where: "원본 매물" } : gone;
 }
 
@@ -194,6 +201,17 @@ export function fillConfirmText(offer: FillOffer, value: number | string, where:
   if (isSchedField(offer.field) || isCustField(offer.field) || offer.field === "unitCounts" || offer.field === "floors" || offer.field === "parkingSpaces") return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}: ${shown}. 이대로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
   if (offer.field === "memo") return `${offer.label}의 메모에 "${shown}"을(를) ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
   return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}을(를) ${shown}${roOf(shown)} ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
+}
+
+/** 이미 있는 값을 바꾸기 전 확인 문장: 이전 값(읽는 말)과 새 값을 함께 보여 준다. 메모는 덮어쓰지 않고 덧붙인다 */
+export function changeConfirmText(offer: FillOffer, value: number | string, where: string, before: string): string {
+  const both = where.startsWith("이 일정과 원본 매물");
+  const shown = fillValueText(offer.field, value);
+  const tail = both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : "";
+  const word = FILL_FIELD_WORD[offer.field];
+  if (offer.field === "memo" || offer.field === "schedMemo" || offer.field === "custMemo") return `${offer.label}의 메모 끝에 "${shown}"을(를) 덧붙여요(기존 메모는 지우지 않아요). ${where}에 저장할까요?${tail}`;
+  const note = offer.field === "buildingKind" ? " 새 종류에 없는 방·상가 수는 0으로 정리돼요." : "";
+  return `${offer.label}의 ${word}을(를) 바꿔요. 이전: ${before.replace(/\.$/, "")} → 새 값: ${shown}.${note} ${where}에 저장할까요?${tail}`;
 }
 
 export type CommitResult =

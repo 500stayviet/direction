@@ -83,6 +83,8 @@ export type FieldDef = {
   show?: (value: number | string) => string;
   /** 값을 말해 달라는 문장 */
   ask?: string;
+  /** 이미 값이 있는 칸을 바꿀 때의 값 넣기(없으면 apply 를 쓴다). 메모는 덮어쓰지 않고 덧붙인다 */
+  change?: <T extends Property>(p: T, value: number | string) => T;
   /** 읽은 값을 이 매물에는 넣을 수 없을 때 이유(없으면 null). 이유가 있으면 저장하지 않고 다시 묻는다 */
   rejects?: (p: Property, value: number | string) => string | null;
   /** 눌러서 답하는 버튼(누르면 그 글자를 말한 것과 같다) */
@@ -419,6 +421,8 @@ export const FIELD_DEFS: readonly FieldDef[] = [
     state: (p) => (hasNum(p.maintenanceFee) ? "has" : needsMaintenanceFee(p.dealType, p.roomType) ? "empty" : "noSlot"),
     parse: (raw) => parseManwonInput(raw),
     apply: (p, value) => ({ ...p, maintenanceFee: Number(value) }),
+    // 등록 화면과 같은 규칙: 관리비를 0으로 바꾸면 관리비 포함 항목을 비운다
+    change: (p, value) => ({ ...p, maintenanceFee: Number(value), ...(Number(value) > 0 ? {} : { maintenanceIncludes: [] }) }),
     show: (v) => (Number(v) === 0 ? "0원(관리비 없음)" : `${formatMoney(Number(v))}원`),
     ask: "관리비를 말씀해 주세요. 예) 6만원, 관리비가 없으면 '없어요'",
     choices: ["없어요"],
@@ -509,7 +513,7 @@ export const FIELD_DEFS: readonly FieldDef[] = [
   {
     id: "deposit",
     label: "보증금/매매가",
-    match: /보증금|전세가|전세금|매매가|매매금|전세얼마|매매얼마/,
+    match: /보증금|전세가|전세금|매매가|매매금|전세얼마|매매얼마|전세(?=\d)|매매(?=\d)/,
     example: "5천만원 / 1억 5천 / 3억",
     howTo: "전세·월세는 보증금, 매매는 매매가예요. '5천만원', '1억 5천'처럼 말씀하세요. 월세에서 보증금이 0원이면 이미 값이 있는 것으로 봐요.",
     fillable: true,
@@ -522,7 +526,7 @@ export const FIELD_DEFS: readonly FieldDef[] = [
   {
     id: "monthlyRent",
     label: "월세",
-    match: /월세(?:가|금|는|얼마|몇|값|알려)|월세$/,
+    match: /월세(?:가|금|는|얼마|몇|값|알려)|월세$|월세(?=\d)/,
     example: "50만원",
     howTo: "월세 매물에만 입력해요. '50만원'처럼 말씀하세요. 전세·매매·토지·건물은 월세 칸이 없어요.",
     fillable: true,
@@ -600,6 +604,10 @@ export const FIELD_DEFS: readonly FieldDef[] = [
     apply: (p, v) => {
       const [b, a] = String(v).split("|");
       return { ...p, floorsAbove: Number(a), floorsBasement: p.floorsBasement ?? (b ? Number(b) : p.floorsBasement) };
+    },
+    change: (p, v) => {
+      const [b, a] = String(v).split("|");
+      return { ...p, floorsAbove: Number(a), floorsBasement: b ? Number(b) : b === "0" ? 0 : p.floorsBasement };
     },
     show: (v) => {
       const [b, a] = String(v).split("|");
@@ -762,6 +770,7 @@ export const FIELD_DEFS: readonly FieldDef[] = [
       return t.length >= 1 && t.length <= 300 ? t : null;
     },
     apply: (p, v) => ({ ...p, notes: String(v).trim() }),
+    change: (p, v) => ({ ...p, notes: [(p.notes ?? "").trim(), String(v).trim()].filter(Boolean).join("\n") }),
     show: (v) => String(v).trim(),
     ask: "메모에 적을 내용을 말씀해 주세요. 예) 공동현관 비밀번호 1234",
     rejects: (_p, v) => (String(v).trim().length > 300 ? "메모는 300자까지 적을 수 있어요." : null),

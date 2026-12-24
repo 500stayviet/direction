@@ -33,15 +33,18 @@ export type PropertyFilters = {
   createdOn?: { from: string; to: string; label: string };
 };
 
+/** "…로 바꿔줘" 요청: 바꿀 값을 같은 말에서 읽었으면 value (없으면 값을 되묻는다) */
+export type ChangeAsk = { value?: string };
+
 export type ValueQuery =
-  | { type: "scheduleProperty"; field: ValueField | null; ordinal?: number; date?: string; time?: string; kinds: ScheduleKind[] }
+  | { type: "scheduleProperty"; field: ValueField | null; ordinal?: number; date?: string; time?: string; kinds: ScheduleKind[]; change?: ChangeAsk }
   | { type: "outingAddress"; date?: string }
   /** 입력 방법을 묻는 말("관리비 어떻게 입력해"): 방법과 예시를 답한다(저장된 값은 보지 않는다) */
   | { type: "howTo"; field: ValueField }
   /** 일정 자체의 칸(장소·연락처·일정명·메모) 묻기. howTo 이면 입력 방법 답 */
-  | { type: "scheduleField"; field: SchedFieldId; date?: string; time?: string; kinds: ScheduleKind[]; howTo?: boolean }
+  | { type: "scheduleField"; field: SchedFieldId; date?: string; time?: string; kinds: ScheduleKind[]; howTo?: boolean; change?: ChangeAsk }
   /** 고객 한 명의 칸(희망 입주일·대출·메모 등) 묻기. last4 는 같은 이름 고객을 고를 때 쓰는 번호 뒤 4자리 */
-  | { type: "customerField"; field: CustFieldId; name: string; last4?: string; howTo?: boolean }
+  | { type: "customerField"; field: CustFieldId; name: string; last4?: string; howTo?: boolean; change?: ChangeAsk }
   | { type: "propertyFind"; field: ValueField | null; filters: PropertyFilters };
 
 /** 앞 답의 대상 기억(10분): 이어 묻기와 정정 말에 쓴다 */
@@ -63,6 +66,8 @@ export type ValueReply = {
   memo?: LastValue;
   /** 비어 있는 칸을 말로 채울 수 있을 때의 제안(화면이 [직접 입력할게요]를 붙인다) */
   fill?: FillOffer;
+  /** 바꾸기 요청에서 같은 말에서 읽은 새 값(없으면 화면이 값을 되묻는다) */
+  inline?: string;
 };
 
 export const VALUE_EXAMPLES = ["내일 방문 일정 두 번째 매물 전세가 얼마야", "오늘 임장할 곳 주소가 뭐야", "관리비 6만원인 매물 뭐야"];
@@ -115,7 +120,48 @@ function createdRange(n: string, today: string): PropertyFilters["createdOn"] {
 /** 값을 묻는 말이면 읽은 결과, 아니면 null. 일정·고객 조회나 매물 찾기 같은 기존 말은 가로채지 않는다 */
 const CUSTOMER_STOP = new Set(["내", "그", "이", "저", "새", "신규", "등록", "우리", "해당", "모든", "전체", "방문", "기존", "다른", "어떤", "무슨", "각", "한", "두"]);
 
+const NORM_RE = /[\s.,!?~…'"“”]+/g;
+const CHANGE_TAIL = /(?:\s*(?:으로|로))?\s*(?:바꿔|바꾸|바꿀|바꿨|변경|수정|고쳐|고치|정정)\S*\s*$/;
+/** 공백·기호를 뺀 글 n 의 위치를 원래 글의 위치로 */
+function rawIndexOfNorm(raw: string, normEnd: number): number {
+  let count = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (count >= normEnd) return i;
+    if (!new RegExp(NORM_RE.source).test(raw[i]!)) count++;
+  }
+  return raw.length;
+}
+const fieldMatchOf = (q: ValueQuery): RegExp | null => {
+  if (q.type === "scheduleProperty" && q.field) return fieldDef(q.field).match;
+  if (q.type === "scheduleField") return schedFieldDef(q.field).match;
+  if (q.type === "customerField") return custFieldDef(q.field).match;
+  return null;
+};
+
+/**
+ * 값 묻기 말, 또는 "…로 바꿔줘" 바꾸기 요청. 바꾸기는 문장 끝의 바꿔줘 말을 떼고 같은 규칙으로 대상 칸을 읽은 뒤,
+ * 칸 이름 뒤의 말을 새 값으로 본다("두 번째 매물 관리비 8만원으로 바꿔줘" → 관리비, 8만원). 대상과 새 값을 나눈 뒤 대상을 다시 읽어 값 속 날짜가 일정 날짜로 읽히지 않게 한다
+ */
 export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQuery | null {
+  const cm = raw.match(CHANGE_TAIL);
+  if (!cm || cm.index === undefined) return parseValueBase(raw, now);
+  const body = raw.slice(0, cm.index).trim();
+  if (!body) return null;
+  const first = parseValueBase(body, now);
+  const re = first ? fieldMatchOf(first) : null;
+  if (!first || !re) return null;
+  const n = body.replace(NORM_RE, "");
+  const m = re.exec(n);
+  if (!m) return null;
+  const cut = rawIndexOfNorm(body, m.index + m[0].length);
+  const target = parseValueBase(body.slice(0, cut), now);
+  if (!target || target.type !== first.type) return null;
+  const value = body.slice(cut).replace(/^\s*(?:은|는|을|를|이|가|도|만)\s*/, "").replace(/\s*(?:인\s*걸로|걸로|으로|로|라고|이라고|인)\s*$/, "").trim();
+  if (target.type !== "scheduleProperty" && target.type !== "scheduleField" && target.type !== "customerField") return null;
+  return { ...target, change: { value: value || undefined } } as ValueQuery;
+}
+
+function parseValueBase(raw: string, now: Date = new Date()): ValueQuery | null {
   const n = raw.replace(/[\s.,!?~…'"“”]+/g, "");
   if (!n) return null;
   const field = fieldOf(n);
@@ -312,6 +358,22 @@ function canonical(prefix: string, index: number, field: ValueField): string {
   return `${prefix} ${ordinalWord(index)} 매물 ${FIELD_WORD[field]}`;
 }
 
+/** 바꾸기 요청에 대한 답: 값이 있으면 새 값을 받는다(말에서 읽었으면 바로 확인으로), 비어 있으면 채우기, 비서가 못 바꾸는 칸이면 화면 안내 */
+function changeReply(a: { who: string; state: string; text: string; fillable: boolean; example: string; offer: FillOffer; value?: string; memo?: LastValue }): ValueReply {
+  if (a.state === "value" && !a.fillable) return { text: `${a.who}: ${a.text} 이 값은 비서로 바꿀 수 없어요. 화면에서 바꿔 주세요.`, memo: a.memo };
+  if (a.state === "empty" && a.fillable) return { text: `${a.who}: ${a.text} 채우시겠어요? 입력 예) ${a.example}`, actions: [FILL_START, FILL_LATER], fill: a.offer, memo: a.memo };
+  if (a.state !== "value") return { text: `${a.who}: ${a.text}`, memo: a.memo };
+  return { text: `${a.who}: ${a.text} 어떤 값으로 바꿀까요? 입력 예) ${a.example}`, actions: ["취소"], fill: { ...a.offer, change: true }, inline: a.value, memo: a.memo };
+}
+
+/** 바꾸기 확인 문장에 쓸 이전 값(읽는 말). 저장 계획의 이전 상태에서 읽는다 */
+export function changeBeforeText(offer: FillOffer, plan: { scheduleBase?: Schedule; listedBase?: ListedProperty; customerBase?: Customer }): string {
+  if (isCustField(offer.field)) return plan.customerBase ? valueOfCustomer(plan.customerBase, offer.field).text : "";
+  if (isSchedField(offer.field)) return plan.scheduleBase ? valueOfSchedule(plan.scheduleBase, offer.field).text : "";
+  const p = offer.scheduleId ? plan.scheduleBase?.properties?.find((x) => x.id === offer.propertyId) : plan.listedBase;
+  return p ? valueOfProperty(p, offer.field as ValueField).text : "";
+}
+
 function answerOneSchedule(entry: BriefEntry, q: Extract<ValueQuery, { type: "scheduleProperty" }>, prefix: string): ValueReply {
   const props = entry.schedule.properties ?? [];
   const field = q.field ?? "price";
@@ -332,6 +394,10 @@ function answerOneSchedule(entry: BriefEntry, q: Extract<ValueQuery, { type: "sc
   const who = `${prefix} ${ordinalWord(q.ordinal)} 매물(${addressText(p) || "주소 미입력"})`;
   const v = valueOfProperty(p, field);
   const memo: LastValue = { scheduleId: entry.id, prefix, count: props.length, index: q.ordinal, field, at: Date.now() };
+  if (q.change) {
+    const offer: FillOffer = { field, scheduleId: entry.id, propertyId: p.id, label: `${prefix} ${ordinalWord(q.ordinal)} 매물(${addressText(p) || "주소 미입력"})` };
+    return changeReply({ who, state: v.state, text: v.text, fillable: fieldDef(field).fillable, example: fieldDef(field).example, offer, value: q.change.value, memo });
+  }
   if (v.state === "value") {
     const text = ["partnerPhone", "partnerName", "partnerDong", "tenantPhone", "landlordPhone", "memo", "landCategory", "landUse", "landArea", "buildingKind", "floors", "buildingArea", "unitCounts", "parkingSpaces"].includes(field) ? `${who}의 ${v.text}` : `${who}은(는) ${v.text}`;
     return { text, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined, memo };
@@ -373,6 +439,7 @@ export function answerScheduleProperty(q: Extract<ValueQuery, { type: "scheduleP
 
   const prefixOf = (e: BriefEntry) => `${day} ${spokenTime(e.time)} ${e.kind || "방문"} 일정`;
   if (entries.length === 1) return answerOneSchedule(entries[0]!, q, prefixOf(entries[0]!));
+  if (q.change) return { text: `${label}이 ${entries.length}건이에요. 시각을 넣어 다시 말씀해 주세요. 예) ${prefixOf(entries[0]!)} ${q.ordinal ? `${ordinalWord(q.ordinal)} 매물` : "첫 번째 매물"} ${FIELD_WORD[field]} 바꿔줘` };
 
   const sameTime = entries.every((e) => e.time === entries[0]!.time);
   if (!sameTime || entries.length > 3) {
@@ -404,6 +471,7 @@ export function answerCustomerField(q: Extract<ValueQuery, { type: "customerFiel
   let found = findCustomerMatches(q.name, o.customers, o.myId);
   if (q.last4) found = found.filter((c) => (c.phone ?? "").replace(/\D/g, "").endsWith(q.last4!));
   if (found.length === 0) return { text: `이름이 ${q.name}인 내 고객을 찾지 못했어요. 계약이 끝났거나 공유받은 고객은 찾지 않아요.` };
+  if (found.length > 1 && q.change) return { text: `이름이 ${q.name}인 고객이 ${found.length}명 있어요. 번호 뒤 4자리를 넣어 다시 말씀해 주세요. 예) ${q.name}(1234) 고객 ${def.label} 바꿔줘` };
   if (found.length > 1) {
     return {
       text: `이름이 ${q.name}인 고객이 ${found.length}명 있어요. 어느 고객인지 골라 주세요.`,
@@ -413,6 +481,7 @@ export function answerCustomerField(q: Extract<ValueQuery, { type: "customerFiel
   const c = found[0]!;
   const who = `${c.name} 고객`;
   const v = valueOfCustomer(c, q.field);
+  if (q.change) return changeReply({ who, state: v.state === "has" ? "value" : v.state, text: v.text, fillable: def.fillable, example: def.example, offer: { field: q.field, customerId: c.id, label: who }, value: q.change.value });
   if (v.state === "has") return { text: `${who}의 ${v.text}` };
   if (v.state === "empty" && def.fillable) return { text: `${who}: ${v.text} 채우시겠어요? 입력 예) ${def.example}`, actions: [FILL_START, FILL_LATER], fill: { field: q.field, customerId: c.id, label: who } };
   return { text: `${who}: ${v.text}` };
@@ -434,6 +503,7 @@ export function answerScheduleField(q: Extract<ValueQuery, { type: "scheduleFiel
   const label = `${day}${q.time ? ` ${spokenTime(q.time)}` : ""} ${kindWord} 일정`.replace(/\s+/g, " ").trim();
   if (entries.length === 0) return { text: `${label}이 없어요.` };
   const prefixOf = (e: BriefEntry) => `${day} ${spokenTime(e.time)} ${e.kind || "방문"} 일정`;
+  if (entries.length > 1 && q.change) return { text: `${label}이 ${entries.length}건이에요. 시각을 넣어 다시 말씀해 주세요. 예) ${day} ${spokenTime(entries[0]!.time)} ${entries[0]!.kind || "방문"} 일정 ${word} 바꿔줘` };
   if (entries.length > 1) {
     const lines = entries.slice(0, 5).map((e, i) => `${i + 1}) ${spokenTime(e.time)} ${e.kind || "방문"}${e.subject ? ` ${e.subject}` : ""}`);
     return { text: `${label}이 ${entries.length}건이에요. ${lines.join(", ")}. 어느 일정인지 골라 주세요.${entries.length > 5 ? " 나머지는 일정 화면에서 확인해 주세요." : ""}`, actions: entries.slice(0, 5).map((e) => `${prefixOf(e)} ${word}`) };
@@ -441,6 +511,7 @@ export function answerScheduleField(q: Extract<ValueQuery, { type: "scheduleFiel
   const e = entries[0]!;
   const prefix = prefixOf(e);
   const v = valueOfSchedule(e.schedule, q.field);
+  if (q.change) return changeReply({ who: prefix, state: v.state === "has" ? "value" : v.state, text: v.text, fillable: true, example: schedFieldDef(q.field).example, offer: { field: q.field, scheduleId: e.id, label: prefix }, value: q.change.value });
   if (v.state === "has") return { text: `${prefix}의 ${v.text}`, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined };
   if (v.state === "empty") return { text: `${prefix}: ${v.text} 채우시겠어요? 입력 예) ${schedFieldDef(q.field).example}`, actions: [FILL_START, FILL_LATER], fill: { field: q.field, scheduleId: e.id, label: prefix } };
   return { text: `${prefix}: ${v.text}` };

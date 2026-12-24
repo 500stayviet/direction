@@ -46,6 +46,8 @@ export type CustFieldDef = {
   ask?: string;
   choices?: string[];
   rejects?: (c: Customer, value: string) => string | null;
+  /** 이미 값이 있는 칸을 바꿀 때의 값 넣기(없으면 apply). 메모는 덮어쓰지 않고 덧붙인다 */
+  change?: (c: Customer, value: string) => Customer;
 };
 
 /** "필요/무관"을 유·무로. "무관·필요 없다"가 먼저다. 못 읽으면 null */
@@ -134,7 +136,7 @@ export const CUSTOMER_FIELD_DEFS: readonly CustFieldDef[] = [
   {
     id: "custMoveIn",
     label: "희망 입주일",
-    match: /입주|희망일/,
+    match: /입주일|입주|희망일/,
     example: "12월 25일 / 12월 1일부터 15일까지 (매매는 '비입주'도 가능)",
     howTo: "희망 입주일을 '12월 25일'(하루), '12월 1일부터 15일까지'(기간)처럼 말씀하세요. 매매 고객은 '비입주'(투자 등)도 가능해요. 월·일만 말하면 올해(지났으면 내년)로 보고 연도까지 확인해 드려요. 토지 고객은 이 항목이 없어요.",
     fillable: true,
@@ -280,6 +282,7 @@ export const CUSTOMER_FIELD_DEFS: readonly CustFieldDef[] = [
       return t.length >= 1 && t.length <= 300 ? t : null;
     },
     apply: (c, v) => ({ ...c, notes: v.trim() }),
+    change: (c, v) => ({ ...c, notes: [(c.notes ?? "").trim(), v.trim()].filter(Boolean).join("\n") }),
     show: (v) => v.trim(),
     ask: "메모에 적을 내용을 말씀해 주세요. 예) 반려동물 키워요",
   },
@@ -313,12 +316,14 @@ export function valueOfCustomer(c: Customer, id: CustFieldId): { state: FieldSta
 }
 
 /** 고객의 비어 있는 칸을 채울 저장 계획. 내 고객(비공유·계약완료 아님)만, 비어 있을 때만. 저장 직전에도 같은 함수로 다시 확인한다 */
-export function planCustomerFill(o: { field: CustFieldId; customerId?: string; value: string; customers: readonly Customer[]; myId: string | null; now?: Date }): FillPlan | FillBlocked {
+export function planCustomerFill(o: { change?: boolean; field: CustFieldId; customerId?: string; value: string; customers: readonly Customer[]; myId: string | null; now?: Date }): FillPlan | FillBlocked {
   const c = o.customers.find((x) => x.id === o.customerId);
   if (!c || !isPrivateItem(c, o.myId) || c.contractCompleted) return { error: "내 고객만 수정할 수 있어요. 고객을 찾지 못했거나 공유 중·계약완료·다른 사람의 고객이라 저장하지 않았어요. 고객 화면에서 확인해 주세요." };
   const def = custFieldDef(o.field);
-  if (!def.fillable || !def.apply || def.state(c) !== "empty") return { error: "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
+  if (!def.fillable || !def.apply || def.state(c) !== (o.change ? "has" : "empty")) return { error: "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
   const why = def.rejects?.(c, o.value) ?? null;
   if (why) return { error: why, retry: true };
-  return { customerNext: { ...def.apply(c, o.value), updatedAt: (o.now ?? new Date()).toISOString() }, customerBase: c, where: "이 고객" };
+  const next = o.change && def.change ? def.change(c, o.value) : def.apply(c, o.value);
+  if (o.change && JSON.stringify(next) === JSON.stringify(c)) return { error: "이미 같은 값이에요. 바꾸지 않았어요." };
+  return { customerNext: { ...next, updatedAt: (o.now ?? new Date()).toISOString() }, customerBase: c, where: "이 고객" };
 }

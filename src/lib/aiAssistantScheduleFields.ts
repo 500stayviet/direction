@@ -29,6 +29,8 @@ export type SchedFieldDef = {
   ask: string;
   choices?: string[];
   rejects?: (s: Schedule, value: string) => string | null;
+  /** 이미 값이 있는 칸을 바꿀 때의 값 넣기(없으면 apply). 메모는 덮어쓰지 않고 덧붙인다 */
+  change?: (s: Schedule, value: string) => Schedule;
 };
 
 const digitsOf = (v: string | undefined) => (v ?? "").replace(/\D/g, "");
@@ -119,6 +121,10 @@ export const SCHEDULE_FIELD_DEFS: readonly SchedFieldDef[] = [
     },
     // 방문 일정은 화면과 같은 메모 규칙(장소 줄 보존), 그 밖은 메모 칸에 그대로
     apply: (s, v) => (scheduleKindOf(s) === "visit" ? { ...s, ...visitMemoFields(s, v.trim()) } : { ...s, notes: v.trim() }),
+    change: (s, v) => {
+      const next = [memoOf(s).trim(), v.trim()].filter(Boolean).join("\n");
+      return scheduleKindOf(s) === "visit" ? { ...s, ...visitMemoFields(s, next) } : { ...s, notes: next };
+    },
     show: (v) => v.trim(),
     ask: "메모에 적을 내용을 말씀해 주세요. 예) 공동현관 비밀번호 1234",
   },
@@ -150,12 +156,14 @@ export function valueOfSchedule(s: Schedule, id: SchedFieldId): { state: FieldSt
 }
 
 /** 일정의 비어 있는 칸을 채울 저장 계획. 내 일정만, 비어 있을 때만. 저장 직전에도 같은 함수로 다시 확인한다 */
-export function planScheduleFill(o: { field: SchedFieldId; scheduleId?: string; value: string; schedules: readonly Schedule[]; myId: string | null; now?: Date }): FillPlan | FillBlocked {
+export function planScheduleFill(o: { change?: boolean; field: SchedFieldId; scheduleId?: string; value: string; schedules: readonly Schedule[]; myId: string | null; now?: Date }): FillPlan | FillBlocked {
   const sch = o.schedules.find((s) => s.id === o.scheduleId);
   if (!sch || !isPrivateOwn(sch, o.myId)) return { error: "내 일정만 수정할 수 있어요. 일정을 찾지 못했거나 공유·다른 사람의 일정이라 저장하지 않았어요." };
   const def = schedFieldDef(o.field);
-  if (def.state(sch) !== "empty") return { error: "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
+  if (def.state(sch) !== (o.change ? "has" : "empty")) return { error: "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
   const why = def.rejects?.(sch, o.value) ?? null;
   if (why) return { error: why, retry: true };
-  return { scheduleNext: { ...def.apply(sch, o.value), updatedAt: (o.now ?? new Date()).toISOString() }, scheduleBase: sch, where: "이 일정" };
+  const next = o.change && def.change ? def.change(sch, o.value) : def.apply(sch, o.value);
+  if (o.change && JSON.stringify(next) === JSON.stringify(sch)) return { error: "이미 같은 값이에요. 바꾸지 않았어요." };
+  return { scheduleNext: { ...next, updatedAt: (o.now ?? new Date()).toISOString() }, scheduleBase: sch, where: "이 일정" };
 }

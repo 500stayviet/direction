@@ -88,6 +88,7 @@ import {
   answerHowTo,
   answerOutingAddress,
   answerCustomerField,
+  changeBeforeText,
   answerScheduleField,
   answerPropertyFind,
   answerScheduleProperty,
@@ -103,6 +104,7 @@ import {
   commitFill,
   fillAskText,
   fillChoices,
+  changeConfirmText,
   fillConfirmText,
   fillLaterWord,
   fillOfferAnswer,
@@ -113,6 +115,7 @@ import {
   FILL_FIELD_WORD,
   FILL_LATER,
   FILL_MEMO,
+  FILL_CHANGE,
   FILL_SAVE,
   FILL_START,
   FILL_YES,
@@ -361,7 +364,7 @@ export function AiAssistantPanel({
   type FillSt = { stage: "offer" | "value" | "big" | "confirm" | "memo"; offer: FillOffer; value?: number | string; at: number };
   const fill = useRef<FillSt | null>(null);
   const fillBusy = useRef(false);
-  const fillTag = (st: FillSt) => `[${FILL_FIELD_WORD[st.offer.field]} 채우는 중]`;
+  const fillTag = (st: FillSt) => `[${FILL_FIELD_WORD[st.offer.field]} ${st.offer.change ? "바꾸는" : "채우는"} 중]`;
   const fillData = async () => {
     const [sl, ll, cl] = await Promise.all([loadSchedulesList(), loadListedPropertiesListForEntry(), loadCustomersList()]);
     return sl.ok && ll.ok && cl.ok ? { schedules: sl.items, listed: ll.items, customers: cl.items } : null;
@@ -387,7 +390,8 @@ export function AiAssistantPanel({
         return void reply(plan.error);
       }
       fill.current = { ...st, stage: "confirm", value, at: Date.now() };
-      reply(`${fillTag(st)} ${fillConfirmText(st.offer, value, plan.where)}`, { actions: [FILL_SAVE, "취소"] });
+      const confirmText = st.offer.change ? changeConfirmText(st.offer, value, plan.where, changeBeforeText(st.offer, plan)) : fillConfirmText(st.offer, value, plan.where);
+      reply(`${fillTag(st)} ${confirmText}`, { actions: [st.offer.change ? FILL_CHANGE : FILL_SAVE, "취소"] });
     } catch {
       fill.current = null;
       reply("값을 확인하지 못했어요. 잠시 뒤에 다시 말씀해 주세요.");
@@ -415,7 +419,7 @@ export function AiAssistantPanel({
         if (done.state === "reverted") return void reply("원래대로 되돌렸어요. 아무것도 바뀌지 않았어요. 잠시 뒤에 다시 시도해 주세요.");
         return void reply("변경 중 오류가 생겼어요. 일정과 원본 매물의 값이 다를 수 있으니 매물 화면에서 직접 확인해 주세요.");
       }
-      reply(`저장했어요. ${st.offer.label}의 ${FILL_FIELD_WORD[st.offer.field]}: ${fillValueText(st.offer.field, st.value)}${plan.listedNext && plan.scheduleNext ? " (원본 매물에도 반영했어요)" : ""}`);
+      reply(`${st.offer.change ? "바꿨어요." : "저장했어요."} ${st.offer.label}의 ${FILL_FIELD_WORD[st.offer.field]}: ${fillValueText(st.offer.field, st.value)}${plan.listedNext && plan.scheduleNext ? " (원본 매물에도 반영했어요)" : ""}`);
     } finally {
       fill.current = null;
       fillBusy.current = false;
@@ -475,8 +479,9 @@ export function AiAssistantPanel({
       } else void fillConfirm(st, value);
     };
     if (st.stage === "confirm") {
-      if (say === FILL_SAVE) void fillSave(st);
-      else reply(`${tag} 저장하려면 [저장하기], 그만하려면 [취소]를 눌러 주세요.`, { actions: [FILL_SAVE, "취소"] });
+      const yes = st.offer.change ? FILL_CHANGE : FILL_SAVE;
+      if (say === yes || say === FILL_SAVE) void fillSave(st);
+      else reply(`${tag} ${st.offer.change ? "바꾸려면 [바꾸기]" : "저장하려면 [저장하기]"}, 그만하려면 [취소]를 눌러 주세요.`, { actions: [yes, "취소"] });
       return true;
     }
     if (st.stage === "memo") {
@@ -531,7 +536,9 @@ export function AiAssistantPanel({
       out = query.type === "outingAddress" ? answerOutingAddress(query, base) : query.type === "scheduleField" ? answerScheduleField(query, base) : answerScheduleProperty(query, { ...base, last: lastValue.current });
     }
     if (out.memo) lastValue.current = out.memo;
-    fill.current = out.fill ? { stage: "offer", offer: out.fill, at: Date.now() } : null;
+    fill.current = out.fill ? { stage: out.fill.change ? "value" : "offer", offer: out.fill, at: Date.now() } : null;
+    // 바꾸기 요청에서 새 값을 같은 말에서 읽었으면 값을 되묻지 않고 바로 확인으로 간다
+    if (out.fill?.change && out.inline !== undefined) return void fillStep(out.inline);
     reply(out.text, { actions: out.actions, calls: out.calls, search: out.search });
   };
 
