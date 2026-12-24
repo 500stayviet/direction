@@ -44,7 +44,7 @@ import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
-import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadPropertyDetail, loadSchedulesList, upsertSchedule } from "@/lib/storage";
+import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadPropertyDetail, loadSchedulesList, upsertListedProperty, upsertSchedule } from "@/lib/storage";
 import { completeShareWarning } from "@/lib/networkShare";
 import { listThreads, loadUnread, newRequestId, sendInquiryMessage, type InquiryThread } from "@/lib/inquiryClient";
 import { getTeamAlertsSnapshot } from "@/lib/teamAlerts";
@@ -96,6 +96,25 @@ import {
   type ValueQuery,
   type ValueReply,
 } from "@/lib/aiAssistantValues";
+import {
+  fillAskText,
+  fillConfirmText,
+  fillLaterWord,
+  fillMemoLine,
+  fillValueText,
+  FEE_ASK_ABOVE,
+  FILL_AGAIN,
+  FILL_FIELD_WORD,
+  FILL_LATER,
+  FILL_MEMO,
+  FILL_SAVE,
+  FILL_START,
+  FILL_YES,
+  parseFillValue,
+  planFill,
+  planFillMemo,
+  type FillOffer,
+} from "@/lib/aiAssistantFill";
 import { loadListedPropertiesListForEntry } from "@/lib/storage";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 import {
@@ -329,6 +348,140 @@ export function AiAssistantPanel({
   /** 앞 값 답의 대상 기억(10분): "두 번째 매물 부동산 전화번호"처럼 날짜 없이 이어 묻거나 "그거 아냐"를 푼다 */
   const lastValue = useRef<LastValue | null>(null);
 
+  /** 비어 있는 값 채우기: offer 제안 → value 값 받기 → (big 큰 값 확인) → confirm [저장하기] / memo 원본을 못 바꿀 때 일정 메모 제안 */
+  type FillSt = { stage: "offer" | "value" | "big" | "confirm" | "memo"; offer: FillOffer; value?: number | string; at: number };
+  const fill = useRef<FillSt | null>(null);
+  const fillBusy = useRef(false);
+  const fillTag = (st: FillSt) => `[${FILL_FIELD_WORD[st.offer.field]} 채우는 중]`;
+  const fillData = async () => {
+    const [sl, ll] = await Promise.all([loadSchedulesList(), loadListedPropertiesListForEntry()]);
+    return sl.ok && ll.ok ? { schedules: sl.items, listed: ll.items } : null;
+  };
+  const fillConfirm = async (st: FillSt, value: number | string) => {
+    try {
+      const data = await fillData();
+      if (!data) {
+        fill.current = null;
+        return void reply("값을 확인하지 못했어요. 잠시 뒤에 다시 말씀해 주세요.");
+      }
+      const plan = planFill({ offer: st.offer, value, ...data, myId });
+      if ("error" in plan) {
+        if (plan.memo) {
+          fill.current = { ...st, stage: "memo", value, at: Date.now() };
+          return void reply(`${fillTag(st)} ${plan.error}`, { actions: [FILL_MEMO, "취소"] });
+        }
+        fill.current = null;
+        return void reply(plan.error);
+      }
+      fill.current = { ...st, stage: "confirm", value, at: Date.now() };
+      reply(`${fillTag(st)} ${fillConfirmText(st.offer, value, plan.where)}`, { actions: [FILL_SAVE, "취소"] });
+    } catch {
+      fill.current = null;
+      reply("값을 확인하지 못했어요. 잠시 뒤에 다시 말씀해 주세요.");
+    }
+  };
+  const fillSave = async (st: FillSt) => {
+    if (fillBusy.current || st.value === undefined) return;
+    fillBusy.current = true;
+    try {
+      // 저장 직전에 최신 값을 다시 읽어 그사이 채워졌으면 저장하지 않는다
+      const data = await fillData();
+      if (!data) return void reply("값을 확인하지 못해 저장하지 않았어요. 잠시 뒤에 다시 말씀해 주세요.");
+      const plan = planFill({ offer: st.offer, value: st.value, ...data, myId });
+      if ("error" in plan) return void reply(plan.error);
+      // 원본(기준 값)을 먼저 저장하고, 일정 저장이 실패하면 원본을 되돌려 값이 서로 달라지지 않게 한다
+      let originalSaved = false;
+      try {
+        if (plan.listedNext) {
+          await upsertListedProperty(plan.listedNext);
+          originalSaved = true;
+        }
+        if (plan.scheduleNext) await upsertSchedule(plan.scheduleNext, undefined, plan.scheduleBase);
+      } catch (e) {
+        const why = e instanceof Error && e.message ? ` ${e.message}` : "";
+        if (!originalSaved || !plan.listedBase) return void reply(`저장하지 못했어요.${why} 아무것도 바뀌지 않았어요. 다시 시도하거나 매물 화면에서 직접 입력해 주세요.`);
+        reply("저장 중 문제가 생겨 원래대로 되돌리는 중이에요.");
+        try {
+          await upsertListedProperty(plan.listedBase);
+          return void reply("원래대로 되돌렸어요. 아무것도 바뀌지 않았어요. 잠시 뒤에 다시 시도해 주세요.");
+        } catch {
+          return void reply("변경 중 오류가 생겼어요. 일정과 원본 매물의 값이 다를 수 있으니 매물 화면에서 직접 확인해 주세요.");
+        }
+      }
+      reply(`저장했어요. ${st.offer.label}의 ${FILL_FIELD_WORD[st.offer.field]}: ${fillValueText(st.offer.field, st.value)}${plan.listedNext && plan.scheduleNext ? " (원본 매물에도 반영했어요)" : ""}`);
+    } finally {
+      fill.current = null;
+      fillBusy.current = false;
+    }
+  };
+  /** 원본을 바꿀 수 없을 때, 내 일정이면 일정 메모 끝에 한 줄만 남긴다(값 칸은 건드리지 않는다) */
+  const fillMemoSave = async (st: FillSt) => {
+    if (fillBusy.current || st.value === undefined) return;
+    fillBusy.current = true;
+    try {
+      const sl = await loadSchedulesList();
+      if (!sl.ok) return void reply("일정을 확인하지 못해 메모를 남기지 못했어요. 잠시 뒤에 다시 시도해 주세요.");
+      const plan = planFillMemo({ offer: st.offer, value: st.value, schedules: sl.items, myId });
+      if ("error" in plan) return void reply(plan.error);
+      try {
+        await upsertSchedule(plan.scheduleNext, undefined, plan.scheduleBase);
+      } catch (e) {
+        return void reply(`메모를 남기지 못했어요.${e instanceof Error && e.message ? ` ${e.message}` : ""}`);
+      }
+      reply(`일정 메모에 남겼어요. ${fillMemoLine(st.offer, st.value)}`);
+    } finally {
+      fill.current = null;
+      fillBusy.current = false;
+    }
+  };
+  /** 채우는 중에는 채우기가 먼저다: 들어온 말은 모두 여기서 받고, 값이 아니면 무엇을 기다리는지 알려 준다(끝내려면 [취소]·"나중에") */
+  const fillStep = (spoken: string): boolean => {
+    const st = fill.current;
+    if (!st) return false;
+    if (Date.now() - st.at > 10 * 60_000) {
+      fill.current = null;
+      return false;
+    }
+    const say = spoken.trim();
+    const field = st.offer.field;
+    const tag = fillTag(st);
+    if (fillLaterWord(say)) {
+      fill.current = null;
+      reply("알겠어요. 아무것도 저장하지 않았어요.");
+      return true;
+    }
+    const ask = () => {
+      fill.current = { ...st, stage: "value", at: Date.now() };
+      reply(`${tag} ${fillAskText(field)}`, { actions: field === "maintenance" ? ["없어요", "취소"] : ["취소"] });
+    };
+    const take = (value: number | string) => {
+      if (field === "maintenance" && Number(value) > FEE_ASK_ABOVE && st.stage !== "big") {
+        fill.current = { ...st, stage: "big", value, at: Date.now() };
+        reply(`${tag} ${fillValueText(field, value)}이 맞나요?`, { actions: [FILL_YES, FILL_AGAIN, "취소"] });
+      } else void fillConfirm(st, value);
+    };
+    if (st.stage === "confirm") {
+      if (say === FILL_SAVE) void fillSave(st);
+      else reply(`${tag} 저장하려면 [저장하기], 그만하려면 [취소]를 눌러 주세요.`, { actions: [FILL_SAVE, "취소"] });
+      return true;
+    }
+    if (st.stage === "memo") {
+      if (say === FILL_MEMO) void fillMemoSave(st);
+      else reply(`${tag} 일정 메모에 남기려면 [메모에 남기기], 그만하려면 [취소]를 눌러 주세요.`, { actions: [FILL_MEMO, "취소"] });
+      return true;
+    }
+    if (st.stage === "big") {
+      if (say === FILL_YES && st.value !== undefined) return void fillConfirm({ ...st, stage: "value" }, st.value), true;
+      if (say === FILL_AGAIN) return ask(), true;
+    }
+    if (st.stage === "offer" && say === FILL_START) return ask(), true;
+    const value = parseFillValue(say, field);
+    if (value !== null) return take(value), true;
+    if (st.stage === "offer") reply(`${tag} 빈칸을 채우시겠어요? [채우기]를 누르거나 값을 바로 말씀해 주세요. 그만하려면 [나중에]를 눌러 주세요.`, { actions: [FILL_START, FILL_LATER] });
+    else reply(`${tag} 값을 알아듣지 못했어요. ${fillAskText(field)}${field === "maintenance" ? " (너무 큰 값은 읽지 못해요)" : ""}`, { actions: field === "maintenance" ? ["없어요", "취소"] : ["취소"] });
+    return true;
+  };
+
   /** 저장된 값 묻기(읽기만). 값은 저장된 데이터에서 읽고 AI에 보내지 않는다 */
   const runValue = async (query: ValueQuery) => {
     const now = new Date();
@@ -348,6 +501,7 @@ export function AiAssistantPanel({
       out = query.type === "outingAddress" ? answerOutingAddress(query, base) : answerScheduleProperty(query, { ...base, last: lastValue.current });
     }
     if (out.memo) lastValue.current = out.memo;
+    fill.current = out.fill ? { stage: "offer", offer: out.fill, at: Date.now() } : null;
     reply(out.text, { actions: out.actions, calls: out.calls, search: out.search });
   };
 
@@ -1299,6 +1453,7 @@ export function AiAssistantPanel({
       handleAgenda(spoken);
       return;
     }
+    if (fill.current && fillStep(spoken)) return;
     // 방금 값을 알려 준 뒤의 정정 말("그거 아냐")은 앞뒤 매물을 제안한다
     if (lastValue.current && isValueFix(spoken)) {
       resetEpisode();

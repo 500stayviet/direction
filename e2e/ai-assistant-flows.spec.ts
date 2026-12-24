@@ -310,3 +310,52 @@ test("AI 비서 값 묻기(읽기만): 일정의 N번째 매물 값·공동중�
     await purgeE2eUser(userId).catch(() => undefined);
   }
 });
+
+test("AI 비서 빈 값 채우기: 비어 있는 관리비는 말로 채우되 [저장하기]를 눌러야만 저장하고, 이미 있는 값은 덮어쓰지 않는다", async ({ page }) => {
+  let userId: string | null = null;
+  try {
+    userId = await setup(page);
+    const tomorrow = seoulDay(1);
+    const s = await insertSchedule({
+      ownerUserId: userId!,
+      guestName: "김철수",
+      visitDate: tomorrow,
+      visitTime: "09:00",
+      scheduleKind: "visit",
+      propertyPatch: { maintenanceFee: undefined },
+    });
+    const maintenanceOf = async () => ((await payloadOf(s.id))?.properties as Array<{ maintenanceFee?: number }> | undefined)?.[0]?.maintenanceFee;
+    const { dialog, say } = await openChat(page);
+
+    // 비어 있으면 비었다고 말하고 채우기를 제안한다(아직 저장하지 않는다)
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 관리비");
+    await expect(dialog.getByText(/해당 칸은 비어 있어요/)).toBeVisible();
+    await dialog.getByRole("button", { name: "채우기", exact: true }).click();
+    await say("6만원");
+    await expect(dialog.getByText(/6만원으로 이 일정에 저장할까요\?/)).toBeVisible();
+    expect(await maintenanceOf()).toBeUndefined();
+
+    // 채우는 중에 다른 말을 하면 새 작업을 시작하지 않고 채우는 중이라고 알려 준다
+    await say("내일 일정 알려줘");
+    await expect(dialog.getByText(/관리비 채우는 중\]/).last()).toBeVisible();
+
+    // 확인 단계에서 취소하면 저장하지 않는다
+    await dialog.getByRole("button", { name: "취소", exact: true }).click();
+    await expect(dialog.getByText("알겠어요. 아무것도 저장하지 않았어요.")).toBeVisible();
+    expect(await maintenanceOf()).toBeUndefined();
+
+    // 다시 입력해서 [저장하기]를 눌러야만 저장한다
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 관리비");
+    await dialog.getByRole("button", { name: "채우기", exact: true }).click();
+    await say("6만원");
+    await dialog.getByRole("button", { name: "저장하기", exact: true }).click();
+    await expect.poll(maintenanceOf, { timeout: 20_000 }).toBe(6);
+
+    // 이미 값이 있으면 채우자고 하지 않고 값을 말한다
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 관리비");
+    await expect(dialog.getByText(/관리비는 6만원이에요/).last()).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "채우기", exact: true })).toHaveCount(0);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});
