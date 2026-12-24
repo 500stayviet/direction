@@ -1,6 +1,6 @@
 # 고객 등록 디자인 · 앱에서 이어가기
 
-2026-12-24 기준. [디자인 진행표](DESIGN_WORKFLOW.md) 5번 고객 신규 등록의 직접 입력 경로에서 **6/8까지 확정했다.** 7/8은 다음 요청까지 보류한다.
+2026-12-24 기준. [디자인 진행표](DESIGN_WORKFLOW.md) 5번 고객 신규 등록의 직접 입력 경로에서 **7/8까지 확정했다.** 다음 검토 대상은 8/8 추가내용이다. 서비스 적용은 보류한다.
 
 ## 진행 원칙
 
@@ -21,6 +21,7 @@
 | [4/8 희망 지역](design-mockups/customer-registration/round-16/README.md) | C형 한 줄 카드와 B형 동 선택창. 구별로 모든 동을 선택한 경우에만 ‘강남구 · 전체’로 표시하고 실제 동 배열은 유지한다. |
 | [5/8 입주 희망일](design-mockups/customer-registration/round-17/README.md) | [A형 카드](design-mockups/customer-registration/round-17/AB-cards.png)와 [B형 중앙 정렬 달력](design-mockups/customer-registration/round-17/AB-detail.png). 비입주와 단일은 3/8과 같은 36×21px 스위치, 흰 원 15px, 글자 간격 8px이다. 매매의 비입주를 켜면 단일이 꺼지고 비활성화된다. |
 | [6/8 희망 조건](design-mockups/customer-registration/round-19/README.md) | round-19 C형. 현행 세로 배치, 항목별 아이콘, 필요·무관 둥근 버튼. |
+| [7/8 고객 연락처](design-mockups/customer-registration/round-20/README.md) | round-20 B형. 항목명 앞 아이콘, 둥근 입력칸, 값 가운데 정렬. |
 
 ## 6/8 확정 결과
 
@@ -33,4 +34,8 @@
 - 원본 동작은 src/components/CustomerRegistrationFlow.tsx, CustomerFormFields.tsx, CustomerOptionsField.tsx, OptionToggle.tsx와 src/lib/registrationReview.ts, customerParking.ts, customerFormDraft.ts, format.ts, constants.ts를 대조한다. 예시는 전세 아파트 25평, 보증금 2억 5000만원, 2027년 1월 12~21일이다.
 - 전세 아파트는 대출 → 전세보증보험 → 주차 → 엘리베이터 → 희망 옵션 순으로 답한 뒤 다음 질문이 나타난다. 앞 네 항목은 필수이며 희망 옵션은 선택이다. 필요·무관을 모두 유지한다. 희망 옵션 필요 시 에어컨·냉장고·세탁기·인덕션·가스레인지를 원래 순서로 표시하고 여러 개를 선택한 뒤 다음을 누른다. 무관이면 옵션을 비우고 자동으로 넘어간다. 상세에서 제목을 숨기는 규칙을 등록에 적용하지 않는다. 매매 아파트는 전세보증보험과 주차를 생략한다. 나머지 유형도 현행 조건을 따른다.
 
-7/8 연락처, 8/8 추가내용, 일정과 매물 등록은 다음 지시까지 보류한다. 실제 서비스 반영은 별도 승인 후 진행한다.
+## 7/8 확정 결과
+
+**7/8 ‘고객 연락처를 알려주세요’는 [round-20 B형](design-mockups/customer-registration/round-20/partial.png)으로 확정했다(2026-12-24).** 고객명 또는 명칭(선택) → 고객 전화번호(필수) 순서를 유지한다. 항목명 앞에 아이콘을 두고 둥근 입력칸의 값을 가운데 정렬한다. 원터치 전화 안내는 배경 상자 없이 표시한다. D4 현재 항목 표시와 S5 입력 상태, 전화번호 자동 하이픈, 중복 안내와 필수 입력 검증을 유지한다. [상태별 비교와 검증](design-mockups/customer-registration/round-20/README.md) · [직접 조작](design-mockups/customer-registration/round-20/index.html). 서비스 미적용.
+
+8/8 추가내용, 일정과 매물 등록은 다음 지시까지 보류한다. 확정 기록을 모아 전체 디자인 확정 후 별도 요청이 있을 때 서비스에 일괄 반영한다.
