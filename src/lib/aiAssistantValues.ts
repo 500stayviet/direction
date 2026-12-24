@@ -7,11 +7,11 @@
  */
 import { agendaKindsFromText } from "@/lib/aiAssistantAgenda";
 import { buildScheduleBrief, spokenTime, type BriefEntry } from "@/lib/aiAssistantSchedule";
-import { isBuildingType, isLandType } from "@/lib/constants";
+import { formatUnitCountsLine, isBuildingType, isLandType } from "@/lib/constants";
 import { FIELD_DEFS, fieldDef, fieldOfText, isHowToText, type FieldId } from "@/lib/aiAssistantFields";
 import { FILL_LATER, FILL_START, type FillOffer } from "@/lib/aiAssistantFill";
 import { isPrivateItem, propertyEntry, type SearchResult } from "@/lib/aiAssistantSearch";
-import { formatMoney, formatParkingFeeText, formatPhone, getPropertyMoveInLabel } from "@/lib/format";
+import { formatBuildingParking, formatMoney, formatParkingFeeText, formatPhone, getPropertyMoveInLabel } from "@/lib/format";
 import { matchesPropertyListQuery } from "@/lib/propertyListView";
 import { propertyListConditions } from "@/lib/listCardPresentation";
 import { propertyAddressView } from "@/lib/propertyRoomNo";
@@ -186,6 +186,7 @@ function missingText(p: Property, field: ValueField, state: "empty" | "noSlot"):
   const word = field === "deposit" ? depositWord(p) : FIELD_WORD[field];
   if (state === "empty") return `${word} 값이 들어 있지 않아요.`;
   if (field === "parkingFee" && p.parkingType === "무") return "주차가 불가해서 주차비가 없어요.";
+  if (field === "landUse" && isLandType(p.roomType) && !(p.landCategory ?? "").trim()) return "지목을 먼저 입력해야 용도지역을 입력할 수 있어요.";
   if ((field === "tenantPhone" || field === "landlordPhone") && p.hasPartnerAgency) return `공동중개 매물은 ${word} 칸이 없어요.`;
   return `이 매물 종류는 ${word} 항목이 없어요.`;
 }
@@ -203,6 +204,17 @@ export function valueOfProperty(p: Property, field: ValueField): OneValue {
   if (field === "tenantPhone" || field === "landlordPhone") {
     const phone = (p[field] ?? "").replace(/\D/g, "");
     return { state: "value", text: `${FIELD_WORD[field]}는 ${formatPhone(phone)}예요.`, phone };
+  }
+  if (field === "landCategory") return { state: "value", text: `지목은 ${p.landCategory}이에요.` };
+  if (field === "landUse") return { state: "value", text: `용도지역은 ${p.landUse}이에요.` };
+  if (field === "landArea") return { state: "value", text: `${isBuildingType(p.roomType) ? "토지면적" : "대지면적"}은 ${p.landArea}평이에요.` };
+  if (field === "buildingKind") return { state: "value", text: `건물 종류는 ${p.buildingKind}이에요.` };
+  if (field === "floors") return { state: "value", text: `${(p.floorsBasement ?? 0) > 0 ? `지하 ${p.floorsBasement}층, ` : ""}지상 ${p.floorsAbove}층이에요.` };
+  if (field === "buildingArea") return { state: "value", text: `건축면적은 ${p.buildingArea}평이에요.` };
+  if (field === "unitCounts") return { state: "value", text: `건물 안 방·상가 수는 ${formatUnitCountsLine(p.unitCounts, p.buildingKind).replace(/ · /g, ", ")}이에요.` };
+  if (field === "parkingSpaces") {
+    const text = formatBuildingParking(p.parkingSpacesAbove, p.parkingSpacesBasement, p.parkingSpaces);
+    return { state: "value", text: text ? `주차 가능 대수는 ${text}예요.` : "주차는 불가(0대)로 등록되어 있어요." };
   }
   if (field === "partnerName") return { state: "value", text: `공동중개 상호는 ${p.partnerAgency!.name.trim()}이에요.` };
   if (field === "partnerDong") return { state: "value", text: `공동중개 동은 ${p.partnerAgency!.dong.trim()}이에요.` };
@@ -290,7 +302,7 @@ function answerOneSchedule(entry: BriefEntry, q: Extract<ValueQuery, { type: "sc
   const v = valueOfProperty(p, field);
   const memo: LastValue = { scheduleId: entry.id, prefix, count: props.length, index: q.ordinal, field, at: Date.now() };
   if (v.state === "value") {
-    const text = ["partnerPhone", "partnerName", "partnerDong", "tenantPhone", "landlordPhone", "memo"].includes(field) ? `${who}의 ${v.text}` : `${who}은(는) ${v.text}`;
+    const text = ["partnerPhone", "partnerName", "partnerDong", "tenantPhone", "landlordPhone", "memo", "landCategory", "landUse", "landArea", "buildingKind", "floors", "buildingArea", "unitCounts", "parkingSpaces"].includes(field) ? `${who}의 ${v.text}` : `${who}은(는) ${v.text}`;
     return { text, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined, memo };
   }
   // 비어 있는 칸(채울 수 있는 값)이면 말로 채우자고 제안한다. 칸이 없거나 공동중개가 아니면 사실만 말하고 같은 매물의 다른 값을 제안한다

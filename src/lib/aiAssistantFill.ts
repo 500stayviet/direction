@@ -163,6 +163,7 @@ export function planFillMemo(o: { offer: FillOffer; value: number | string; sche
 export function fillConfirmText(offer: FillOffer, value: number | string, where: string): string {
   const both = where.startsWith("이 일정과 원본 매물");
   const shown = fillValueText(offer.field, value);
+  if (offer.field === "unitCounts" || offer.field === "floors" || offer.field === "parkingSpaces") return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}: ${shown}. 이대로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
   if (offer.field === "memo") return `${offer.label}의 메모에 "${shown}"을(를) ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
   return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}을(를) ${shown}${roOf(shown)} ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
 }

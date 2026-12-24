@@ -322,3 +322,135 @@ describe("3단계: 공동중개 상호·동, 임차인·임대인 번호, 메모
     assert.equal(q("공동현관 비밀번호"), "memo");
   });
 });
+
+describe("4단계: 토지(지목·용도지역·대지면적) 채우기", () => {
+  const land = (x: Record<string, unknown> = {}) => prop({ roomType: "토지", dealType: "매매", deposit: 50000, ...x });
+  it("지목은 앱의 지목 목록에 있는 이름만 읽는다(논→답, 대지→대)", () => {
+    for (const [t, c] of [["임야", "임야"], ["지목은 대예요", "대"], ["논이에요", "답"], ["대지", "대"], ["잡종지요", "잡종지"]] as const) assert.equal(parseFillValue(t, "landCategory"), c, t);
+    assert.equal(parseFillValue("아파트", "landCategory"), null);
+    assert.equal(parseFillValue("글쎄요", "landCategory"), null);
+  });
+  it("칸 상태: 토지만, 용도지역은 지목이 용도지역을 고르는 지목일 때만", () => {
+    assert.equal(fillState(land(), "landCategory"), "empty");
+    assert.equal(fillState(land({ landCategory: "대" }), "landCategory"), "has");
+    assert.equal(fillState(prop({}), "landCategory"), "noSlot");
+    assert.equal(fillState(land(), "landUse"), "noSlot", "지목이 없으면 용도지역 칸도 아직 없다");
+    assert.equal(valueOfProperty(land(), "landUse").text, "지목을 먼저 입력해야 용도지역을 입력할 수 있어요.");
+    assert.equal(fillState(land({ landCategory: "대" }), "landUse"), "empty");
+    assert.equal(fillState(land({ landCategory: "임야" }), "landUse"), "noSlot");
+    assert.equal(fillState(land({ landCategory: "대", landUse: "근린상업" }), "landUse"), "has");
+    assert.equal(fillState(land(), "landArea"), "empty");
+    assert.equal(fillState(land({ landArea: 100 }), "landArea"), "has");
+    assert.equal(fillState(prop({ roomType: "건물" }), "landArea"), "empty", "건물의 토지면적도 같은 칸(5단계)");
+    assert.equal(fillState(prop({}), "landArea"), "noSlot");
+  });
+  it("용도지역은 지목에 맞는 것만 저장하고, 맞지 않으면 다시 묻는다", () => {
+    assert.equal(parseFillValue("일반상업", "landUse"), "일반상업");
+    assert.equal(parseFillValue("2종일반주거예요", "landUse"), "제2종일반주거");
+    assert.equal(parseFillValue("일반주거", "landUse"), null);
+    const sp = sch({ properties: [land({ landCategory: "대" })] });
+    const ok = planFill({ offer: offer({ field: "landUse" }), value: "근린상업", schedules: [sp], listed: [], myId: ME });
+    assert.ok("scheduleNext" in ok);
+    const bad = planFill({ offer: offer({ field: "landUse" }), value: "일반상업", schedules: [sp], listed: [], myId: ME });
+    assert.ok("error" in bad && bad.retry === true, JSON.stringify(bad));
+  });
+  it("지목을 채우면 맞지 않는 기존 용도지역은 비운다(등록 화면과 같음), 대지면적은 평으로", () => {
+    const a = applyFillToProperty(land({ landUse: "일반상업" }), "landCategory", "임야") as unknown as Record<string, unknown>;
+    assert.equal(a.landCategory, "임야");
+    assert.ok(!a.landUse, String(a.landUse));
+    assert.equal(parseFillValue("400㎡", "landArea"), 121);
+    assert.equal(parseFillValue("120평", "landArea"), 120);
+  });
+  it("말에서 칸을 알아본다", () => {
+    const q = (t: string) => (parseValueQuestion(`내일 방문 일정 첫 번째 매물 ${t}`, NOW) as { field?: string } | null)?.field;
+    assert.equal(q("지목"), "landCategory");
+    assert.equal(q("용도지역"), "landUse");
+    assert.equal(q("대지면적"), "landArea");
+    assert.equal(q("면적"), "usableArea");
+  });
+});
+
+describe("5단계: 건물(종류·층수·면적·방·상가 수·주차 대수) 채우기", () => {
+  const bld = (x: Record<string, unknown> = {}) => prop({ roomType: "건물", dealType: "매매", deposit: 300000, ...x });
+  it("건물 종류·층수·주차 대수를 읽는다", () => {
+    assert.equal(parseFillValue("다세대예요", "buildingKind"), "다세대주택");
+    assert.equal(parseFillValue("상가주택", "buildingKind"), "상가주택(다가구)");
+    assert.equal(parseFillValue("다중주택", "buildingKind"), "단독주택(다중주택)");
+    assert.equal(parseFillValue("근생", "buildingKind"), "근생건물");
+    assert.equal(parseFillValue("아파트", "buildingKind"), null);
+    assert.equal(parseFillValue("지하 1층 지상 5층", "floors"), "1|5");
+    assert.equal(parseFillValue("지하는 없고 지상 4층이에요", "floors"), "0|4");
+    assert.equal(parseFillValue("5층", "floors"), "|5");
+    assert.equal(parseFillValue("지하 1층", "floors"), null, "지상 층수가 없으면 다시 묻는다");
+    assert.equal(parseFillValue("지상 5대 지하 10대", "parkingSpaces"), "5|10");
+    assert.equal(parseFillValue("8대요", "parkingSpaces"), "8|");
+    assert.equal(parseFillValue("없어요", "parkingSpaces"), "0|0");
+    assert.equal(parseFillValue("많아요", "parkingSpaces"), null);
+  });
+  it("한 문장으로 방·상가 수를 읽는다(층별 말은 합계로 계산하고 읽은 내용을 보여 준다)", () => {
+    const u = (t: string) => parseFillValue(t, "unitCounts") as string | null;
+    assert.equal(u("원룸 8개 투룸 4개 상가 2개")?.split("|")[0], "원룸:8,투룸:4,상가:2");
+    const f = u("1층은 상가 2개, 2~5층은 원룸 4개씩")!;
+    assert.equal(f.split("|")[0], "원룸:16,상가:2");
+    assert.equal(f.split("|")[1], "1층 상가 2개, 2~5층 원룸 4개씩");
+    assert.equal(f.split("|")[2], "5");
+    assert.equal(u("쓰리룸 3개")?.split("|")[0], "3룸+:3");
+    assert.equal(u("1층 상가 2개 2층 원룸 3개")?.split("|")[0], "원룸:3,상가:2");
+    assert.equal(u("좋은 건물이에요"), null);
+    assert.equal(u("5~2층은 원룸 4개씩"), null);
+  });
+  it("칸 상태: 건물만(토지면적도 건물 칸), 값이 있으면 채우지 않는다", () => {
+    assert.equal(fillState(bld(), "buildingKind"), "empty");
+    assert.equal(fillState(bld({ buildingKind: "다세대주택" }), "buildingKind"), "has");
+    assert.equal(fillState(prop({}), "floors"), "noSlot");
+    assert.equal(fillState(bld({ floorsAbove: 4 }), "floors"), "has");
+    assert.equal(fillState(bld(), "landArea"), "empty");
+    assert.equal(fillState(bld(), "buildingArea"), "empty");
+    assert.equal(fillState(bld(), "unitCounts"), "empty");
+    assert.equal(fillState(bld({ unitCounts: { 원룸: 3, 투룸: 0, "3룸+": 0, 상가: 0, 사무실: 0 }, buildingKind: "다세대주택" }), "unitCounts"), "has");
+    assert.equal(fillState(bld({ parkingType: "유" }), "parkingSpaces"), "empty");
+    assert.equal(fillState(bld({ parkingSpacesAbove: 3 }), "parkingSpaces"), "has");
+  });
+  it("방·상가 수는 건물 종류에 맞는 칸만, 지상 층수를 넘는 층은 저장하지 않고 다시 묻는다", () => {
+    const sp = sch({ properties: [bld({ buildingKind: "다세대주택", floorsAbove: 4 })] });
+    const run = (value: string, p = sp) => planFill({ offer: offer({ field: "unitCounts" }), value, schedules: [p], listed: [], myId: ME });
+    const shop = run(parseFillValue("상가 2개", "unitCounts") as string);
+    assert.ok("error" in shop && shop.retry === true, JSON.stringify(shop));
+    const tall = run(parseFillValue("2~5층은 원룸 4개씩", "unitCounts") as string);
+    assert.ok("error" in tall && tall.retry === true && tall.error.includes("지상 4층"), JSON.stringify(tall));
+    const ok = run(parseFillValue("2~4층은 원룸 4개씩", "unitCounts") as string);
+    assert.ok("scheduleNext" in ok);
+    const saved = (ok as unknown as { scheduleNext: { properties: Array<{ unitCounts: Record<string, number> }> } }).scheduleNext.properties[0]!.unitCounts;
+    assert.equal(saved.원룸, 12);
+  });
+  it("값 넣기는 등록 화면과 같다(종류를 바꾸면 방·상가 수 정리, 지하 층수 보존, 주차 대수↔주차 유무)", () => {
+    const k = applyFillToProperty(bld({ unitCounts: { 원룸: 2, 투룸: 0, "3룸+": 0, 상가: 1, 사무실: 0 } }), "buildingKind", "다세대주택") as unknown as { unitCounts: Record<string, number> };
+    assert.equal(k.unitCounts.상가, 0);
+    const fl = applyFillToProperty(bld({ floorsBasement: 2 }), "floors", "1|5") as unknown as Record<string, unknown>;
+    assert.equal(fl.floorsAbove, 5);
+    assert.equal(fl.floorsBasement, 2);
+    const pk = applyFillToProperty(bld(), "parkingSpaces", "5|10") as unknown as Record<string, unknown>;
+    assert.equal(pk.parkingSpaces, 15);
+    assert.equal(pk.parkingType, "유");
+    const none = applyFillToProperty(bld(), "parkingSpaces", "0|0") as unknown as Record<string, unknown>;
+    assert.equal(none.parkingType, "무");
+    assert.equal(none.parkingSpaces, undefined);
+  });
+  it("확인 문장·읽기 문장", () => {
+    const v = parseFillValue("1층은 상가 2개, 2~5층은 원룸 4개씩", "unitCounts") as string;
+    const t = fillConfirmText(offer({ field: "unitCounts" }), v, "이 일정");
+    assert.ok(t.includes("원룸 16개 · 상가 2개 (1층 상가 2개, 2~5층 원룸 4개씩)") && t.includes("이대로 이 일정에 저장할까요?"), t);
+    assert.equal(valueOfProperty(bld({ floorsAbove: 5, floorsBasement: 1 }), "floors").text, "지하 1층, 지상 5층이에요.");
+    assert.equal(valueOfProperty(bld({ parkingSpacesAbove: 5, parkingSpacesBasement: 10, parkingSpaces: 15 }), "parkingSpaces").text, "주차 가능 대수는 지상 5대, 지하 10대예요.");
+  });
+  it("말에서 칸을 알아본다", () => {
+    const q = (t: string) => (parseValueQuestion(`내일 방문 일정 첫 번째 매물 ${t}`, NOW) as { field?: string } | null)?.field;
+    assert.equal(q("건물 종류"), "buildingKind");
+    assert.equal(q("층수"), "floors");
+    assert.equal(q("건축면적"), "buildingArea");
+    assert.equal(q("호실 수"), "unitCounts");
+    assert.equal(q("주차 대수"), "parkingSpaces");
+    assert.equal(q("주차"), "parking");
+    assert.equal(q("토지면적"), "landArea");
+  });
+});

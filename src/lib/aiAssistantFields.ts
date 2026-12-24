@@ -9,12 +9,17 @@ import {
   canIncludeParkingInMaintenance,
   isBuildingType,
   isLandType,
+  normalizeBuildingKind,
   needsMaintenanceFee,
   needsRoomBathCounts,
+  normalizeUnitCounts,
+  pruneUnitCountsForKind,
+  unitKeysForBuildingKind,
   propertySkipsElevatorSelection,
   roomCountOptionsForType,
 } from "@/lib/constants";
-import { formatMoney, formatParkingFeeText, formatPhone, isTalkPhoneComplete, toKrPhoneDigits } from "@/lib/format";
+import { LAND_CATEGORIES, landUseZonesForCategory, needsLandUseZone, pruneLandUseForCategory } from "@/lib/landCategories";
+import { formatBuildingParking, formatMoney, formatParkingFeeText, formatPhone, isTalkPhoneComplete, toKrPhoneDigits } from "@/lib/format";
 import { propertyListConditions } from "@/lib/listCardPresentation";
 import type { ListedProperty, Property } from "@/lib/types";
 
@@ -38,7 +43,15 @@ export type FieldId =
   | "partnerDong"
   | "tenantPhone"
   | "landlordPhone"
-  | "memo";
+  | "memo"
+  | "landCategory"
+  | "landUse"
+  | "landArea"
+  | "buildingKind"
+  | "floors"
+  | "buildingArea"
+  | "parkingSpaces"
+  | "unitCounts";
 
 /** 한 칸의 상태: has 값 있음, empty 칸은 있고 값이 없음, noSlot 이 매물 종류에는 칸이 없음, notPartner 공동중개가 아님 */
 export type FieldState = "has" | "empty" | "noSlot" | "notPartner";
@@ -194,6 +207,100 @@ const phoneText = (p: Property, key: "tenantPhone" | "landlordPhone") => digitsO
 const OWN_CONTACT_STATE = (key: "tenantPhone" | "landlordPhone") => (p: Property): FieldState =>
   p.hasPartnerAgency ? "noSlot" : phoneText(p, key).length > 0 ? "has" : "empty";
 
+const CATEGORY_ALIAS: Record<string, string> = { 대지: "대", 논: "답", 밭: "전", 과수: "과수원", 목장: "목장용지", 공장: "공장용지", 학교: "학교용지", 창고: "창고용지", 주유소: "주유소용지", 종교: "종교용지" };
+/** "임야예요", "지목은 대", "논" 같은 말에서 지목 하나(앱의 지목 목록 그대로). 못 읽으면 null */
+function parseLandCategory(raw: string): string | null {
+  const t = raw.replace(/[\s.!?~,]+/g, "").replace(/^지목(?:은|는|이)?/, "").replace(/(?:이에요|예요|입니다|이요|이야|요)$/, "");
+  if ((LAND_CATEGORIES as readonly string[]).includes(t)) return t;
+  return CATEGORY_ALIAS[t] ?? null;
+}
+
+const ALL_ZONES = [...new Set(LAND_CATEGORIES.flatMap((c) => landUseZonesForCategory(c)))];
+/** "일반상업", "2종일반주거"에서 용도지역 하나(가장 긴 이름 먼저). 못 읽으면 null */
+function parseLandZone(raw: string): string | null {
+  const t = raw.replace(/[\s.!?~,]+/g, "");
+  const hit = [...ALL_ZONES].sort((a, b) => b.length - a.length).find((z) => t.includes(z.replace(/^제/, "")));
+  return hit ?? null;
+}
+const isLand = (p: Property) => isLandType(p.roomType);
+
+const isBuilding = (p: Property) => isBuildingType(p.roomType);
+
+/** 건물 종류 말: "다세대", "상가주택", "다중주택", "근생". 못 읽으면 null */
+function parseBuildingKind(raw: string): string | null {
+  const t = raw.replace(/[\s.!?~,]+/g, "");
+  if (/상가주택|다가구/.test(t)) return "상가주택(다가구)";
+  if (/다세대/.test(t)) return "다세대주택";
+  if (/다중|단독/.test(t)) return "단독주택(다중주택)";
+  if (/근생|근린생활/.test(t)) return "근생건물";
+  return null;
+}
+
+/** "지하 1층 지상 5층", "5층", "지하는 없고 지상 4층"을 "지하|지상"으로. 지상 층수가 없으면 null */
+function parseFloors(raw: string): string | null {
+  const t = raw.replace(/[\s.!?~,]+/g, "");
+  const above = t.match(/지상(\d{1,2})층?/) ?? t.match(/^(\d{1,2})층(?:이에요|예요|입니다|이요|요)?$/);
+  if (!above) return null;
+  const a = Number(above[1]);
+  const bm = t.match(/지하(\d{1,2})층?/);
+  const b = bm ? Number(bm[1]) : /지하(?:는|가|층)?(?:없|0)/.test(t) ? 0 : null;
+  if (a < 1 || a > 99 || (b !== null && b > 20)) return null;
+  return `${b ?? ""}|${a}`;
+}
+
+/** 주차 대수 말: "지상 5대 지하 10대", "5대", "없어요". "지상|지하"로(없으면 "0|0") */
+function parseParkingSpaces(raw: string): string | null {
+  const t = raw.replace(/[\s.!?~,]+/g, "");
+  if (/^(?:없|없어요|없음|불가|0대?)/.test(t)) return "0|0";
+  const a = t.match(/지상(\d{1,3})대?/);
+  const b = t.match(/지하(\d{1,3})대?/);
+  const only = !a && !b ? t.match(/^(\d{1,3})대?(?:이에요|예요|입니다|이요|요)?$/) : null;
+  const above = a ? Number(a[1]) : only ? Number(only[1]) : 0;
+  const base = b ? Number(b[1]) : 0;
+  return above + base > 0 ? `${above || ""}|${base || ""}` : null;
+}
+
+const UNIT_KEYS_ALL = ["원룸", "투룸", "3룸+", "상가", "사무실"] as const;
+const UNIT_RE = /(원룸|투룸|쓰리룸\+?|3룸\+?|삼룸|상가|사무실)(\d{1,3})(?:개|호|곳|세대)?(씩)?/g;
+const unitKeyOf = (w: string) => (/쓰리룸|3룸|삼룸/.test(w) ? "3룸+" : w);
+
+/**
+ * 건물 안 방·상가 수를 한 문장에서 읽는다. "원룸 8개 투룸 4개 상가 2개", "1층은 상가 2개, 2~5층은 원룸 4개씩"(씩이면 층 수만큼 곱한다).
+ * 값은 "원룸:16,상가:2|1층 상가 2개, 2~5층 원룸 4개씩|5"(합계|읽은 내용|가장 높은 층)로 돌려준다. 못 읽으면 null
+ */
+function parseUnitCounts(raw: string): string | null {
+  const t = raw.replace(/[\s.!?]+/g, "").replace(/지하\d+층|지상\d+층/g, "");
+  const parts = t.split(/[,，/·]|(?<![\d~\-])(?<!부터)(?=\d+(?:~|-|부터)?\d*층(?:에서\d+층)?(?:은|는|에는|에|마다)?(?:원룸|투룸|쓰리룸|3룸|삼룸|상가|사무실))/).filter(Boolean);
+  const totals: Record<string, number> = {};
+  const detail: string[] = [];
+  let maxFloor = 0;
+  let sawFloor = false;
+  for (const seg of parts) {
+    const fm = seg.match(/^(\d+)(?:(?:~|-|부터)(\d+))?층(?:에서(\d+)층)?(?:은|는|에는|에|마다)?/);
+    const lo = fm ? Number(fm[1]) : 0;
+    const hi = fm ? Number(fm[2] ?? fm[3] ?? fm[1]) : 0;
+    if (fm && (hi < lo || hi > 99)) return null;
+    const rest = fm ? seg.slice(fm[0].length) : seg;
+    const each = /씩|마다$/.test(seg);
+    for (const m of rest.matchAll(UNIT_RE)) {
+      const key = unitKeyOf(m[1]!);
+      const n = Number(m[2]);
+      const times = fm && (m[3] || each) ? hi - lo + 1 : 1;
+      totals[key] = (totals[key] ?? 0) + n * times;
+      if (fm) {
+        sawFloor = true;
+        maxFloor = Math.max(maxFloor, hi);
+        detail.push(`${lo === hi ? `${lo}층` : `${lo}~${hi}층`} ${key} ${n}개${m[3] || each ? "씩" : ""}`);
+      }
+    }
+  }
+  const list = UNIT_KEYS_ALL.filter((k) => (totals[k] ?? 0) > 0);
+  if (!list.length || list.some((k) => totals[k]! > 999)) return null;
+  return `${list.map((k) => `${k}:${totals[k]}`).join(",")}|${sawFloor ? detail.join(", ") : ""}|${maxFloor || ""}`;
+}
+const unitCountsOf = (v: string): Record<string, number> =>
+  Object.fromEntries((v.split("|")[0] ?? "").split(",").filter(Boolean).map((x) => [x.split(":")[0]!, Number(x.split(":")[1])]));
+
 export const FIELD_DEFS: readonly FieldDef[] = [
   {
     id: "partnerPhone",
@@ -321,7 +428,7 @@ export const FIELD_DEFS: readonly FieldDef[] = [
   {
     id: "parking",
     label: "주차",
-    match: /주차/,
+    match: /주차(?!대수|가능대수|몇대|장몇대)/,
     example: "가능 / 불가",
     howTo: "'가능해요' 또는 '불가해요'라고 말씀하세요. 가능하면 주차비는 따로 입력해요. 매매 아파트·토지처럼 등록 화면에서 묻지 않는 유형은 입력하지 않아요.",
     fillable: true,
@@ -391,6 +498,150 @@ export const FIELD_DEFS: readonly FieldDef[] = [
     ask: "월세를 말씀해 주세요. 예) 50만원",
   },
   {
+    id: "landCategory",
+    label: "지목",
+    match: /지목/,
+    example: "대 / 전 / 임야 / 잡종지",
+    howTo: "토지 매물의 지목을 '대', '임야', '잡종지'처럼 말씀하세요. 지목은 앱의 목록(대·전·답·임야 등)에 있는 이름만 입력할 수 있어요.",
+    fillable: true,
+    state: (p) => (!isLand(p) ? "noSlot" : (p.landCategory ?? "").trim() ? "has" : "empty"),
+    parse: parseLandCategory,
+    apply: (p, v) => ({ ...p, landCategory: String(v), landUse: pruneLandUseForCategory(String(v), p.landUse) }),
+    show: (v) => String(v),
+    ask: "토지의 지목을 말씀해 주세요. 예) 대, 임야, 잡종지",
+    choices: ["대", "전", "답", "임야"],
+  },
+  {
+    id: "landUse",
+    label: "용도지역",
+    match: /용도지역|용도/,
+    example: "일반상업 / 계획관리 / 2종일반주거",
+    howTo: "지목에 맞는 용도지역을 말씀하세요. 지목을 먼저 입력해야 하고, 대·잡종지·공장용지처럼 용도지역을 고르는 지목에만 있어요.",
+    fillable: true,
+    state: (p) => (!isLand(p) || !needsLandUseZone(p.landCategory) ? "noSlot" : (p.landUse ?? "").trim() ? "has" : "empty"),
+    parse: parseLandZone,
+    apply: (p, v) => ({ ...p, landUse: String(v) }),
+    show: (v) => String(v),
+    ask: "용도지역을 말씀해 주세요. 예) 일반상업, 계획관리, 2종일반주거",
+    rejects: (p, v) => (landUseZonesForCategory(p.landCategory).includes(String(v)) ? null : `${p.landCategory} 지목에서는 ${String(v)}을(를) 고를 수 없어요. 지목에 맞는 용도지역을 말씀해 주세요.`),
+  },
+  {
+    id: "landArea",
+    label: "대지면적",
+    match: /대지면적|토지면적|땅면적|대지몇평|토지몇평|땅몇평/,
+    example: "120평 (㎡로 말해도 평으로 바꿔요)",
+    howTo: "토지·건물의 대지(토지)면적을 '120평'처럼 말씀하세요. '400㎡'처럼 말하면 평으로 바꿔 저장해요.",
+    fillable: true,
+    state: (p) => (!isLand(p) && !isBuilding(p) ? "noSlot" : (p.landArea ?? 0) > 0 ? "has" : "empty"),
+    parse: parseAreaInput,
+    apply: (p, v) => ({ ...p, landArea: Number(v) }),
+    show: (v) => `${v}평`,
+    ask: "대지면적이 몇 평인가요? 예) 120평 (㎡로 말해도 돼요)",
+  },
+  {
+    id: "buildingKind",
+    label: "건물 종류",
+    match: /건물종류|건물유형|건물형태|건물타입/,
+    example: "다세대주택 / 상가주택 / 다중주택 / 근생건물",
+    howTo: "건물 매물의 종류를 '다세대', '상가주택', '다중주택', '근생건물' 중에서 말씀하세요. 종류에 따라 방·상가 수 칸이 달라져요.",
+    fillable: true,
+    state: (p) => (!isBuilding(p) ? "noSlot" : normalizeBuildingKind(p.buildingKind) ? "has" : "empty"),
+    parse: parseBuildingKind,
+    apply: (p, v) => ({ ...p, buildingKind: String(v) as Property["buildingKind"], unitCounts: pruneUnitCountsForKind(p.unitCounts, String(v)) }),
+    show: (v) => String(v),
+    ask: "건물 종류를 말씀해 주세요. 예) 다세대, 상가주택, 다중주택, 근생건물",
+    choices: ["다세대", "상가주택", "다중주택", "근생건물"],
+  },
+  {
+    id: "floors",
+    label: "층수",
+    match: /층수|몇층|몇개층|지상층|지하층/,
+    example: "지하 1층 지상 5층",
+    howTo: "건물 매물의 층수를 '지하 1층 지상 5층'처럼 말씀하세요. 지하가 없으면 '지하는 없고 지상 4층'이라고 하세요.",
+    fillable: true,
+    state: (p) => (!isBuilding(p) ? "noSlot" : (p.floorsAbove ?? 0) > 0 ? "has" : "empty"),
+    parse: parseFloors,
+    // 이미 입력된 지하 층수는 덮어쓰지 않는다
+    apply: (p, v) => {
+      const [b, a] = String(v).split("|");
+      return { ...p, floorsAbove: Number(a), floorsBasement: p.floorsBasement ?? (b ? Number(b) : p.floorsBasement) };
+    },
+    show: (v) => {
+      const [b, a] = String(v).split("|");
+      return `${b !== "" && b !== undefined ? `지하 ${b}층, ` : ""}지상 ${a}층`;
+    },
+    ask: "층수를 말씀해 주세요. 예) 지하 1층 지상 5층",
+  },
+  {
+    id: "buildingArea",
+    label: "건축면적",
+    match: /건축면적|건물면적|건평/,
+    example: "40평 (㎡로 말해도 평으로 바꿔요)",
+    howTo: "건물의 건축면적을 '40평'처럼 말씀하세요. '132㎡'처럼 말하면 평으로 바꿔 저장해요.",
+    fillable: true,
+    state: (p) => (!isBuilding(p) ? "noSlot" : (p.buildingArea ?? 0) > 0 ? "has" : "empty"),
+    parse: parseAreaInput,
+    apply: (p, v) => ({ ...p, buildingArea: Number(v) }),
+    show: (v) => `${v}평`,
+    ask: "건축면적이 몇 평인가요? 예) 40평 (㎡로 말해도 돼요)",
+  },
+  {
+    id: "unitCounts",
+    label: "방·상가 수",
+    match: /호실수|호수|방상가수|상가수|원룸수|투룸수|몇호실|세대수|몇세대|건물(?:.*)(?:방수|방몇)/,
+    example: "원룸 8개 투룸 4개 상가 2개 / 1층은 상가 2개, 2~5층은 원룸 4개씩",
+    howTo: "건물 안 원룸·투룸·3룸+·상가·사무실 개수를 말씀하세요. '1층은 상가 2개, 2~5층은 원룸 4개씩'처럼 층별로 말하면 합계를 계산해서 확인해 드려요. 앱에는 합계만 저장돼요(층별 개수 칸은 없어요).",
+    fillable: true,
+    state: (p) => {
+      if (!isBuilding(p)) return "noSlot";
+      const c = normalizeUnitCounts(p.unitCounts);
+      return unitKeysForBuildingKind(p.buildingKind).some((k) => c[k] > 0) ? "has" : "empty";
+    },
+    parse: parseUnitCounts,
+    apply: (p, v) => {
+      const got = unitCountsOf(String(v));
+      return { ...p, unitCounts: pruneUnitCountsForKind({ ...normalizeUnitCounts(p.unitCounts), ...got }, p.buildingKind) };
+    },
+    show: (v) => {
+      const [, detail] = String(v).split("|");
+      const totals = Object.entries(unitCountsOf(String(v))).map(([k, n]) => `${k} ${n}개`).join(" · ");
+      return detail ? `${totals} (${detail})` : totals;
+    },
+    ask: "건물 안 방·상가 수를 말씀해 주세요. 예) 원룸 8개 투룸 4개 상가 2개, 또는 1층은 상가 2개, 2~5층은 원룸 4개씩",
+    rejects: (p, v) => {
+      const allowed = unitKeysForBuildingKind(p.buildingKind) as string[];
+      const bad = Object.keys(unitCountsOf(String(v))).find((k) => !allowed.includes(k));
+      if (bad) return `${p.buildingKind ?? "이 건물 종류"}에는 ${bad} 칸이 없어요. ${allowed.join("·")}만 입력할 수 있어요.`;
+      const top = Number(String(v).split("|")[2] || 0);
+      if (top > 0 && (p.floorsAbove ?? 0) > 0 && top > (p.floorsAbove ?? 0)) return `이 건물은 지상 ${p.floorsAbove}층까지인데 ${top}층이 들어 있어요.`;
+      return null;
+    },
+  },
+  {
+    id: "parkingSpaces",
+    label: "주차 대수",
+    match: /주차대수|주차가능대수|주차몇대|주차장몇대/,
+    example: "지상 5대 지하 10대 / 5대 / 없어요",
+    howTo: "건물 매물의 주차 가능 대수를 '지상 5대 지하 10대'처럼 말씀하세요. 주차가 안 되면 '없어요'라고 하세요.",
+    fillable: true,
+    state: (p) => (!isBuilding(p) ? "noSlot" : (p.parkingSpaces ?? 0) > 0 || (p.parkingSpacesAbove ?? 0) > 0 || (p.parkingSpacesBasement ?? 0) > 0 || p.parkingType === "무" ? "has" : "empty"),
+    parse: parseParkingSpaces,
+    // 등록 화면과 같은 규칙: 대수가 있으면 주차 유, 없으면 주차 무
+    apply: (p, v) => {
+      const [a, b] = String(v).split("|");
+      const above = a ? Number(a) : undefined;
+      const base = b ? Number(b) : undefined;
+      const total = (above ?? 0) + (base ?? 0);
+      return { ...p, parkingSpacesAbove: above, parkingSpacesBasement: base, parkingSpaces: total > 0 ? total : undefined, parkingType: total > 0 ? "유" : "무" };
+    },
+    show: (v) => {
+      const [a, b] = String(v).split("|");
+      return formatBuildingParking(a ? Number(a) : undefined, b ? Number(b) : undefined, undefined) || "없음";
+    },
+    ask: "주차 가능 대수를 말씀해 주세요. 예) 지상 5대 지하 10대, 주차가 안 되면 '없어요'",
+    choices: ["없어요"],
+  },
+  {
     id: "roomCount",
     label: "방 수",
     match: /방수|방개수|방몇|방이몇|룸수|룸몇/,
@@ -425,7 +676,7 @@ export const FIELD_DEFS: readonly FieldDef[] = [
     label: "면적",
     match: /면적|평수|몇평|평형/,
     example: "12평 (㎡로 말해도 평으로 바꿔요)",
-    howTo: "'12평'처럼 평으로 말씀하세요. '40㎡'처럼 말하면 평으로 바꿔 저장해요. 토지·건물은 면적 칸이 달라서 아직 입력하지 않아요.",
+    howTo: "'12평'처럼 평으로 말씀하세요. '40㎡'처럼 말하면 평으로 바꿔 저장해요. 토지는 '대지면적'으로 말씀해 주세요. 건물은 아직 입력하지 않아요.",
     fillable: true,
     state: (p) => (isLandType(p.roomType) || isBuildingType(p.roomType) || !p.roomType ? "noSlot" : (p.usableArea ?? 0) > 0 ? "has" : "empty"),
     parse: parseAreaInput,
