@@ -400,7 +400,7 @@ function canonical(prefix: string, index: number, field: ValueField): string {
 /** 바꾸기 요청에 대한 답: 값이 있으면 새 값을 받는다(말에서 읽었으면 바로 확인으로), 비어 있으면 채우기, 비서가 못 바꾸는 칸이면 화면 안내 */
 function changeReply(a: { who: string; state: string; text: string; fillable: boolean; example: string; offer: FillOffer; value?: string; memo?: LastValue }): ValueReply {
   if (a.state === "value" && !a.fillable) return { text: `${a.who}: ${a.text} 이 값은 비서로 바꿀 수 없어요. 화면에서 바꿔 주세요.`, memo: a.memo };
-  if (a.state === "empty" && a.fillable) return { text: `${a.who}: ${a.text} 채우시겠어요? 입력 예) ${a.example}`, actions: [FILL_START, FILL_LATER], fill: a.offer, memo: a.memo };
+  if (a.state === "empty" && a.fillable) return { text: `${a.who}: ${a.text} 채우시겠어요? 입력 예) ${a.example}`, actions: [FILL_START, FILL_LATER], fill: a.offer, inline: a.value, memo: a.memo };
   if (a.state !== "value") return { text: `${a.who}: ${a.text}`, memo: a.memo };
   return { text: `${a.who}: ${a.text} 어떤 값으로 바꿀까요? 입력 예) ${a.example}`, actions: ["취소"], fill: { ...a.offer, change: true }, inline: a.value, memo: a.memo };
 }

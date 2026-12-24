@@ -65,6 +65,8 @@ describe("대상을 말하지 않은 값 요청", () => {
     assert.ok(r.fill && r.text.includes("성내동"));
     const c = answerListedField({ type: "listedField", field: "maintenance", listedId: "1", change: { value: "8만원" } }, { items: items as never, myId: "me" });
     assert.ok(c.fill?.listedId === "1");
+    const e = answerListedField({ type: "listedField", field: "maintenance", listedId: "1", change: { value: "8만원" } }, { items: [{ ...items[0], maintenanceFee: undefined }] as never, myId: "me" });
+    assert.ok(e.fill && !e.fill.change && e.inline === "8만원", JSON.stringify(e));
     const x = answerListedField({ type: "listedField", field: "maintenance", listedId: "5" }, { items: items as never, myId: "me" });
     assert.match(x.text, /내 매물만/);
   });

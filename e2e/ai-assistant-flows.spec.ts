@@ -281,7 +281,7 @@ test("AI 비서 값 묻기(읽기만): 일정의 N번째 매물 값·공동중�
 
     // 값을 말할 때는 어느 일정·몇 번째 매물인지 함께 말한다
     await say("내일 오전 9시 방문 일정 첫 번째 매물 관리비");
-    await expect(dialog.getByText(/내일 오전 9시 방문 일정 첫 번째 매물/)).toBeVisible();
+    await expect(dialog.getByText(/내일 오전 9시 방문 일정 첫 번째 매물\(/)).toBeVisible();
     await expect(dialog.getByText(/관리비는 6만원이에요/)).toBeVisible();
 
     // 공동중개 번호: 값이 있으면 알려 주고 전화 버튼을 준다(자동으로 걸지 않는다)

@@ -787,8 +787,8 @@ export function AiAssistantPanel({
     }
     if (out.memo) lastValue.current = out.memo;
     fill.current = out.fill ? { stage: out.fill.change ? "value" : "offer", offer: out.fill, at: Date.now() } : null;
-    // 바꾸기 요청에서 새 값을 같은 말에서 읽었으면 값을 되묻지 않고 바로 확인으로 간다
-    if (out.fill?.change && out.inline !== undefined) return void fillStep(out.inline);
+    // 바꾸기 요청에서(칸이 비어 있어도) 새 값을 같은 말에서 읽었으면 값을 되묻지 않고 바로 확인으로 간다
+    if (out.fill && out.inline !== undefined) return void fillStep(out.inline);
     reply(out.text, { actions: out.actions, calls: out.calls, search: out.search });
   };
 
