@@ -262,3 +262,51 @@ test("AI 비서 명사만·취소·잡담(AI 응답은 가짜로 대신함): 명
     await purgeE2eUser(userId).catch(() => undefined);
   }
 });
+
+test("AI 비서 값 묻기(읽기만): 일정의 N번째 매물 값·공동중개 번호(전화 버튼)·임장 주소를 저장된 값 그대로 답하고, 아무것도 바꾸지 않는다", async ({ page }) => {
+  let userId: string | null = null;
+  try {
+    userId = await setup(page);
+    const tomorrow = seoulDay(1);
+    const partner = await insertSchedule({
+      ownerUserId: userId!,
+      guestName: "김철수",
+      visitDate: tomorrow,
+      visitTime: "09:00",
+      scheduleKind: "visit",
+      propertyPatch: { hasPartnerAgency: true, partnerAgency: { name: "행복공인", dong: "성내동", phone: "01055556666" }, maintenanceFee: 6 },
+    });
+    const own = await insertSchedule({ ownerUserId: userId!, guestName: "박민수", visitDate: tomorrow, visitTime: "11:00", scheduleKind: "visit" });
+    const { dialog, say } = await openChat(page);
+
+    // 값을 말할 때는 어느 일정·몇 번째 매물인지 함께 말한다
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 관리비");
+    await expect(dialog.getByText(/내일 오전 9시 방문 일정 첫 번째 매물/)).toBeVisible();
+    await expect(dialog.getByText(/관리비는 6만원이에요/)).toBeVisible();
+
+    // 공동중개 번호: 값이 있으면 알려 주고 전화 버튼을 준다(자동으로 걸지 않는다)
+    await say("내일 오전 9시 방문 일정 첫 번째 매물 부동산 전화번호");
+    await expect(dialog.getByText(/행복공인 전화번호는/)).toBeVisible();
+    await expect(dialog.locator('a[href="tel:01055556666"]')).toBeVisible();
+
+    // 공동중개가 아니면 사실만 말하고, 같은 질문을 되묻지 않고 다른 값을 제안한다. 전화 버튼은 없다
+    await say("내일 오전 11시 방문 일정 첫 번째 매물 부동산 전화번호");
+    await expect(dialog.getByText(/공동중개가 아니라 내 매물이에요/)).toBeVisible();
+    await expect(dialog.locator('a[href^="tel:"]')).toHaveCount(1);
+    await expect(dialog.getByRole("button", { name: /첫 번째 매물 주소/ })).toBeVisible();
+
+    // 매물 수보다 큰 번호는 매물 개수를 알려 준다
+    await say("내일 오전 9시 방문 일정 다섯 번째 매물 전세가");
+    await expect(dialog.getByText(/매물은 1개예요/)).toBeVisible();
+
+    // 임장 일정이 없으면 없다고만 말한다
+    await say("오늘 임장할 곳 주소가 뭐야");
+    await expect(dialog.getByText("오늘은 임장 일정이 없어요.")).toBeVisible();
+
+    // 읽기만 했으니 저장된 값은 그대로다
+    expect((await payloadOf(partner.id))?.visitTime).toBe("09:00");
+    expect((await payloadOf(own.id))?.visitTime).toBe("11:00");
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});

@@ -61,9 +61,9 @@ const ordinalWord = (n: number) => ORDINAL_WORD[n] || `${n}번째`;
 const ORDINAL_MAP: Record<string, number> = { 첫: 1, 한: 1, 일: 1, 두: 2, 이: 2, 세: 3, 삼: 3, 네: 4, 사: 4, 다섯: 5, 오: 5, 여섯: 6, 육: 6, 일곱: 7, 칠: 7, 여덟: 8, 팔: 8, 아홉: 9, 구: 9, 열: 10, 십: 10 };
 
 function ordinalOf(n: string): number | undefined {
-  const digit = n.match(/(\d{1,2})번째?매물/);
+  const digit = n.match(/(\d{1,2})번째?(?:매물|집|물건)/);
   if (digit) return Number(digit[1]);
-  const word = n.match(/(첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:번째|째)\s*매물?/);
+  const word = n.match(/(첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:번째|째)\s*(?:매물|집|물건)/);
   return word ? ORDINAL_MAP[word[1]!] : undefined;
 }
 
@@ -104,7 +104,7 @@ export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQu
   if (!n) return null;
   const field = fieldOf(n);
   const ordinal = ordinalOf(n);
-  const hasProperty = /매물/.test(n);
+  const hasProperty = /매물|집|물건/.test(n) && !/집주인|집합|집계/.test(n);
   const today = new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
   const when = parseAgendaText(raw, now);
 
