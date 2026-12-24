@@ -103,3 +103,28 @@
    }
  }
 }
+/* S5 · 현재 질문에만 입력 테두리. 완료된 답과 미선택 항목은 유지한다. */
+@layer theme {
+ html[data-conditions] #amount-preview[data-v=C] #root main [data-flow-step=conditions][data-flow-current] {
+   & [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) [data-testid]>.grid>button:not(:disabled):not([class*="bg-[#3182F6]"]) {
+     background:#fff!important;
+     border:2px solid var(--navy)!important;
+     color:var(--navy)!important;
+   }
+   & [data-condition=options] fieldset>.flex:not(:has([aria-pressed=true])) button[aria-pressed=false] {
+     border:2px solid var(--navy)!important;background:white!important;color:var(--navy)!important;
+   }
+   & [data-condition] {scroll-margin-block:82px 196px}
+ }
+ html[data-conditions=B] #amount-preview[data-v=C] #root main [data-flow-step=conditions][data-flow-current] {
+   & [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) [data-testid]>.grid {
+     background:white;box-shadow:inset 0 0 0 2px var(--navy);position:relative;
+   }
+   & [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) [data-testid]>.grid::after {
+     content:"";position:absolute;left:50%;top:13px;bottom:13px;width:1px;background:#c4d1e4
+   }
+   & [data-condition]:last-child:not(:has(.grid button[class*="bg-[#3182F6]"])) [data-testid]>.grid>button:not(:disabled):not([class*="bg-[#3182F6]"]) {
+     border-color:transparent!important;
+   }
+ }
+}
