@@ -227,7 +227,7 @@ test("AI 비서 안내 말풍선: 5분 사용 뒤 10초 멈추면 뜨고, 만지
   }
 });
 
-test("AI 비서 대화: 이동·사용법·거절을 규칙으로 처리하고, 닫으면 대화가 지워진다", async ({ page }) => {
+test("AI 비서 대화: 이동·사용법·거절을 규칙으로 처리하고, 닫거나 이동해도 대화가 남으며 새 대화·이전 대화를 쓸 수 있다", async ({ page }) => {
   const user = uniqueUser("aiasst");
   let userId: string | null = null;
   try {
@@ -258,9 +258,10 @@ test("AI 비서 대화: 이동·사용법·거절을 규칙으로 처리하고, 
     // 사용법
     await input.fill("사용법 알려줘");
     await input.press("Enter");
-    // 인사 다음에 한 번, 사용법을 물으면 같은 예시가 한 번 더 나온다
+    // 인사 다음에 한 번(들어올 때마다 달라지는 5개), 사용법을 물으면 전체 예시가 한 번 더 나온다
     await expect(dialog.getByText("이렇게 말씀해 보세요.")).toHaveCount(2);
-    await expect(dialog.getByText("“고객 등록해줘”")).toHaveCount(2);
+    await expect(dialog.getByText("“고객 등록해줘”").first()).toBeVisible();
+    await expect(dialog.getByText("“새 알림 알려줘”").first()).toBeVisible();
 
     // 두 곳을 한꺼번에 말하면 되묻는다
     await input.fill("고객이랑 매물 목록 보여줘");
@@ -275,13 +276,27 @@ test("AI 비서 대화: 이동·사용법·거절을 규칙으로 처리하고, 
     await expect(page).toHaveURL(/\/properties\/new/, { timeout: 30_000 });
     await expect(dialog).not.toHaveAttribute("data-open", "1");
 
-    // 다시 열면 이전 대화는 없다
+    // 10분 안에 다시 열면 같은 대화가 이어지고, 이동했다는 말풍선이 남아 있다
     await page.waitForTimeout(700);
     await page.goto("/schedules");
     await expect(btn).toBeVisible({ timeout: 30_000 });
     await btn.click();
-    await expect(dialog.getByText("안녕하세요! 오늘은 뭘 도와드릴까요?")).toBeVisible();
+    await expect(dialog.getByText("고객 삭제해줘")).toBeVisible();
+    await expect(dialog.getByText("매물 등록 화면으로 이동했어요.")).toBeVisible();
+
+    // 새 대화: 이전 말은 사라지고 "또 어떤 작업이 필요하세요?"로 시작한다
+    await dialog.getByRole("button", { name: "새 대화" }).click();
+    await expect(dialog.getByText("또 어떤 작업이 필요하세요?")).toBeVisible();
     await expect(dialog.getByText("고객 삭제해줘")).toHaveCount(0);
+
+    // 이전 대화: 목록에서 다시 불러오고, 지울 수 있다
+    await dialog.getByRole("button", { name: "이전 대화" }).click();
+    await expect(dialog.getByText("대화는 이 기기에만 7일 동안 보관돼요.")).toBeVisible();
+    await dialog.getByRole("button", { name: /고객 삭제해줘/ }).click();
+    await expect(dialog.getByText("매물 등록 화면으로 이동했어요.")).toBeVisible();
+    await dialog.getByRole("button", { name: "이전 대화" }).click();
+    await dialog.getByRole("button", { name: "전체 삭제" }).click();
+    await expect(dialog.getByText("보관된 대화가 없어요.")).toBeVisible();
   } finally {
     await purgeE2eUser(userId).catch(() => undefined);
   }

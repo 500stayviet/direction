@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAiAssistantVoice } from "@/hooks/useAiAssistantVoice";
 import { useAuthUserId } from "@/hooks/useAuthUserId";
 import { useCustomersList, useSchedulesList } from "@/hooks/useEntityList";
-import { AI_CALL_SAY, AI_EXAMPLES, AI_GREETING, pickAiExamples, AI_HELP_TEXT, AI_NAV_TARGETS, AI_NAVI_SAY, navTarget } from "@/lib/aiAssistantActions";
+import { AI_CALL_SAY, AI_EXAMPLES, AI_GREETING, AI_GREETING_AGAIN, pickAiExamples, AI_HELP_TEXT, AI_NAV_TARGETS, AI_NAVI_SAY, assistantOptionText, navTarget } from "@/lib/aiAssistantActions";
 import { routeAiText, suggestActions, type SearchAsk } from "@/lib/aiAssistantRouter";
 import {
   BRIEF_FAILED,
@@ -14,6 +14,7 @@ import {
   briefSummary,
   buildRangeBrief,
   buildScheduleBrief,
+  isPrivateOwn,
   type ScheduleBrief,
 } from "@/lib/aiAssistantSchedule";
 import { SCHEDULE_KINDS, SCHEDULE_LABEL, SCHEDULE_SHORT_LABEL, agendaContactRoleToSave, agendaContactToSave, agendaHasCustomer, AGENDA_CONTACT_ROLES, parseContactRole, scheduleDate, type AgendaContactRole } from "@/lib/scheduleAgenda";
@@ -85,9 +86,26 @@ import {
 } from "@/lib/aiAssistantSearch";
 import { loadListedPropertiesListForEntry } from "@/lib/storage";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
+import {
+  browserKV,
+  continuableConversation,
+  conversationTitle,
+  conversationWhen,
+  hasUserMessage,
+  loadConversations,
+  loadLastTarget,
+  saveLastTarget,
+  purgeOtherUsers,
+  removeConversation,
+  restoreMessages,
+  saveConversations,
+  toStoredMessage,
+  upsertConversation,
+  type Conversation,
+} from "@/lib/aiAssistantHistory";
 import { saveOutingRegisterPrefill, type OutingRegisterOffer } from "@/lib/outingRegisterOffer";
 
-type Choice = { targetId: string; label: string; href: string };
+type Choice = { targetId: string; label: string; href: string; say?: string };
 type Message = {
   id: number;
   who: "bot" | "me";
@@ -140,15 +158,24 @@ export function AiAssistantPanel({
   const schedules = useSchedulesList();
   const customers = useCustomersList();
   // 인사 바로 다음에 말해 볼 수 있는 예시가 이어서 나온다
+  /** AI가 방금 되물었는지(다음 말을 그 답으로 읽는다) */
+  const clarifyRef = useRef(false);
+  /** AI가 되물으며 보여 준 버튼의 말(눌렀을 때는 AI에게 다시 묻지 않고 규칙이 바로 처리한다) */
+  const clarifyButtons = useRef<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([
     { id: 0, who: "bot", text: AI_GREETING },
     { id: 1, who: "bot", text: AI_HELP_TEXT, lines: AI_EXAMPLES },
   ]);
-  // 들어올 때마다(패널이 새로 만들어질 때마다) 다른 예시를 보여 준다. 서버 렌더와 어긋나지 않게 마운트 뒤에 바꾼다.
-  useEffect(() => {
-    const picked = pickAiExamples();
-    setMessages((cur) => cur.map((m) => (m.id === 1 && m.lines === AI_EXAMPLES ? { ...m, lines: picked } : m)));
-  }, []);
+  // 대화 보관: 열 때 10분 안이면 이어서, 아니면 새 대화(예시는 매번 다르게). 서버 렌더와 어긋나지 않게 열린 뒤에 정한다.
+  const convId = useRef("");
+  const convCreated = useRef(0);
+  const persistedLastId = useRef(-1);
+  const greetRef = useRef(AI_GREETING);
+  const resumed = useRef(false);
+  const myIdRef = useRef<string | null>(null);
+  myIdRef.current = myId;
+  const [view, setView] = useState<"chat" | "history">("chat");
+  const [convs, setConvs] = useState<Conversation[]>([]);
   const [text, setText] = useState("");
   const [speaking, setSpeaking] = useState(false);
   const nextId = useRef(2);
@@ -234,10 +261,21 @@ export function AiAssistantPanel({
     });
   };
 
+  /** 방금 다룬 일정(만들기·옮기기·완료)을 10분간 기억해 "그거 4시로 바꿔줘"의 "그거"를 푼다 */
+  const rememberTarget = (id: string) => saveLastTarget(browserKV(), myIdRef.current, id, Date.now());
+  const recentSchedule = (spoken: string): Schedule | undefined => {
+    if (!/그거|그걸|그일정|그스케줄|이거|방금|아까|조금전|좀전/.test(spoken.replace(/\s+/g, ""))) return undefined;
+    const id = loadLastTarget(browserKV(), myIdRef.current, Date.now());
+    return id ? schedules.items.find((s) => s.id === id && isPrivateOwn(s, myId)) : undefined;
+  };
+
+  /** 결과 말풍선 아래의 "일정 보기" 버튼 */
+  const seeSchedule = (id: string): Choice => ({ targetId: "schedules", label: "일정 보기", href: `/schedules/${id}?from=schedules`, say: "일정 화면으로 이동했어요." });
+
   const go = (say: string, href: string) => {
     pending.current = [];
     endSpeech(false);
-    push("bot", say);
+    push("bot", say.replace(/이동할게요/g, "이동했어요"));
     router.push(href);
     onNavigate();
   };
@@ -420,7 +458,8 @@ export function AiAssistantPanel({
       agenda.current = null;
       // 임장을 직접 말한 주소로 만들었으면 내 매물로도 등록할지 묻는다(등록 매물을 연결한 경우는 묻지 않는다)
       const offerAddress = s.draft.kind === "outing" && !s.matched ? s.prop?.address.trim() ?? "" : "";
-      const showSchedule = [{ targetId: "schedules", label: "일정 보기", href: `/schedules/${saved.id}?from=schedules` }];
+      rememberTarget(saved.id);
+      const showSchedule = [{ targetId: "schedules", label: "일정 보기", href: `/schedules/${saved.id}?from=schedules`, say: "일정 화면으로 이동했어요." }];
       if (offerAddress) {
         registerOffer.current = {
           address: offerAddress,
@@ -494,17 +533,58 @@ export function AiAssistantPanel({
   /** 규칙이 못 푼 일 문장: AI에게 작업 종류만 한 번 묻는다. 화면 이동이면 이동, 일정 만들기면 그 종류로 시작, 모르면 다시 말해 달라고 한다. */
   const runAiTask = async (spoken: string) => {
     agendaReading.current = true;
-    let task: Awaited<ReturnType<typeof requestAssistantTaskAi>> = null;
+    let answer: Awaited<ReturnType<typeof requestAssistantTaskAi>> = null;
     try {
-      task = await requestAssistantTaskAi(spoken);
+      // 직전 대화 1~2줄을 함께 보내 "그거"·짧은 답을 이어서 읽게 한다(전화번호는 보내기 전에 가린다)
+      const ctx = messages
+        .filter((m) => m.text.trim())
+        .slice(-2)
+        .map((m) => `${m.who === "me" ? "사용자" : "비서"}: ${m.text}`);
+      answer = await requestAssistantTaskAi(spoken, ctx);
     } finally {
       agendaReading.current = false;
     }
+    clarifyRef.current = false;
+    if (answer && "ask" in answer) {
+      // AI가 못 정했을 때: 되묻는 한 문장과 고를 버튼. 버튼을 누르면 분명한 문장으로 처리된다
+      const buttons = answer.ask.options.map((o) => assistantOptionText(o));
+      clarifyRef.current = true;
+      clarifyButtons.current = buttons;
+      return void reply(answer.ask.text, { actions: buttons });
+    }
+    const task = answer && "task" in answer ? answer.task : null;
     if (task?.type === "go") {
       const target = navTarget(task.id);
       if (target) return void go(target.say, target.href);
     }
     if (task?.type === "make") return void startAgenda(task.kind, spoken, true);
+    if (task?.type === "do") {
+      // AI는 하려는 일의 이름만 고른다. 대상 찾기·되묻기·한 번 더 확인은 이미 있는 단계가 맡는다
+      switch (task.id) {
+        case "edit":
+          return void startEdit(spoken);
+        case "done":
+          return void startDone(spoken, false);
+        case "restore":
+          return void startDone(spoken, true);
+        case "delete":
+          return void startDelete(spoken);
+        case "contract":
+          return void startContract(spoken, false);
+        case "chatRead":
+          return void runChatRead();
+        case "chatSend":
+          return void startChatSend(spoken);
+        case "alert":
+          return void runAlertRead();
+        case "help":
+          return void reply(AI_HELP_TEXT, { lines: AI_EXAMPLES });
+        case "query":
+          return void reply("언제 일정을 알려드릴까요? 날짜와 함께 말씀해 주세요.", { actions: ["오늘 일정 알려줘", "내일 일정 알려줘", "이번 주 일정 알려줘"] });
+        case "search":
+          return void reply("누구(또는 어느 동네 매물)를 찾을까요? 이름이나 동네를 함께 말씀해 주세요. 예) 김철수 전화번호 알려줘", { actions: suggestActions(spoken) });
+      }
+    }
     reply("죄송해요, 어떤 일인지 정확히 알아듣지 못했어요. 다시 한 번 말씀해 주시겠어요? 이런 말씀을 해 보세요.", { actions: suggestActions(spoken) });
   };
 
@@ -586,6 +666,9 @@ export function AiAssistantPanel({
     if (req.unsupported) {
       return reply("일정에서 바꿀 수 있는 것은 날짜와 시간이에요. 장소·고객·금액·메모는 일정 화면에서 직접 고쳐 주세요.", { actions: ["일정 화면 열어줘"] });
     }
+    // "그거 4시로 바꿔줘": 방금 다룬 일정이 있으면 그 일정으로(한 번 더 확인은 그대로 거친다)
+    const recent = recentSchedule(spoken);
+    if (recent) return editWithTarget(recent, req.change);
     editFind(req.target, req.change);
   };
 
@@ -614,7 +697,8 @@ export function AiAssistantPanel({
       const moved = movedSchedule(target, to, now);
       await upsertSchedule(moved, undefined, target);
       edit.current = null;
-      reply(`일정을 옮겼어요. ${describeSchedule(moved, customerOf(moved))}이에요.`);
+      rememberTarget(moved.id);
+      reply(`일정을 옮겼어요. ${describeSchedule(moved, customerOf(moved))}이에요.`, { choices: [seeSchedule(moved.id)] });
     } catch (e) {
       edit.current = null;
       reply(e instanceof Error && e.message ? `일정을 옮기지 못했어요. ${e.message}` : "일정을 옮기지 못했어요. 일정 화면에서 확인해 주세요.");
@@ -661,12 +745,16 @@ export function AiAssistantPanel({
   const startDone = (spoken: string, restore: boolean) => {
     if (schedules.loading) return reply(BRIEF_LOADING);
     if (schedules.failed) return reply(BRIEF_FAILED);
+    const recent = recentSchedule(spoken);
+    if (recent) return doneConfirm(restore ? "restore" : "done", recent);
     doneFind(parseMoveTarget(spoken, new Date()), restore ? "restore" : "done");
   };
 
   const startDelete = (spoken: string) => {
     if (schedules.loading) return reply(BRIEF_LOADING);
     if (schedules.failed) return reply(BRIEF_FAILED);
+    const recent = recentSchedule(spoken);
+    if (recent) return doneConfirm("delete", recent);
     doneFind(parseMoveTarget(spoken, new Date()), "delete");
   };
 
@@ -683,7 +771,8 @@ export function AiAssistantPanel({
       const next = completedSchedule(target, st.mode === "done", new Date());
       await upsertSchedule(next, undefined, target);
       edit.current = null;
-      reply(st.mode === "done" ? `일정을 완료로 바꿨어요. ${describeSchedule(next, customerOf(next))}이에요.` : `일정의 완료를 되돌렸어요. ${describeSchedule(next, customerOf(next))}이에요.`);
+      rememberTarget(next.id);
+      reply(st.mode === "done" ? `일정을 완료로 바꿨어요. ${describeSchedule(next, customerOf(next))}이에요.` : `일정의 완료를 되돌렸어요. ${describeSchedule(next, customerOf(next))}이에요.`, { choices: [seeSchedule(next.id)] });
     } catch (e) {
       edit.current = null;
       reply(e instanceof Error && e.message ? `바꾸지 못했어요. ${e.message}` : "바꾸지 못했어요. 일정 화면에서 확인해 주세요.");
@@ -910,7 +999,13 @@ export function AiAssistantPanel({
       if (entry.kind === "customer") await completeCustomerContract(entry.id);
       else await completeListedPropertyContract(entry.id);
       contract.current = null;
-      reply(`${entry.label}을(를) 계약완료로 바꿨어요.`);
+      reply(`${entry.label}을(를) 계약완료로 바꿨어요.`, {
+        choices: [
+          entry.kind === "customer"
+            ? { targetId: "customers", label: "고객 보기", href: `/customers/${entry.id}`, say: "고객 화면으로 이동했어요." }
+            : { targetId: "properties", label: "매물 보기", href: `/properties/${entry.id}`, say: "매물 화면으로 이동했어요." },
+        ],
+      });
     } catch (e) {
       contract.current = null;
       reply(e instanceof Error && e.message ? `바꾸지 못했어요. ${e.message}` : "바꾸지 못했어요. 목록 화면에서 확인해 주세요.");
@@ -1139,6 +1234,13 @@ export function AiAssistantPanel({
     }
     const result = routeAiText(spoken, pending.current);
     if (result.kind === "empty") return;
+    // AI가 방금 되물었다면 짧은 답("일정", "첫 번째")도 그 질문의 답이다. 거절·사용법·번호 고르기만 규칙이 먼저 맡는다
+    if (clarifyRef.current && clarifyButtons.current.includes(spoken.trim())) clarifyRef.current = false;
+    if (clarifyRef.current && result.kind !== "refuse" && result.kind !== "help" && result.kind !== "choose") {
+      void runAiTask(spoken);
+      return;
+    }
+    clarifyRef.current = false;
     if (result.kind === "navigate") {
       go(result.say, result.href);
       return;
@@ -1223,13 +1325,103 @@ export function AiAssistantPanel({
     );
   }
 
-  // 열리면 인사를 읽고 마이크를 켠다. 닫히면 소리를 멈춘다.
+  /** 진행 중이던 대화 단계(확인 대기 포함)를 모두 비운다 */
+  const resetFlows = () => {
+    clarifyRef.current = false;
+    agenda.current = null;
+    edit.current = null;
+    contract.current = null;
+    chatSend.current = null;
+    kindPick.current = null;
+    registerOffer.current = null;
+    pending.current = [];
+  };
+
+  /** 새 대화로 시작: 인사와 이번에 보여 줄 예시를 놓는다 */
+  const freshConversation = (hasHistory: boolean) => {
+    const greet = hasHistory ? AI_GREETING_AGAIN : AI_GREETING;
+    greetRef.current = greet;
+    resumed.current = false;
+    resetFlows();
+    setMessages([
+      { id: 0, who: "bot", text: greet },
+      { id: 1, who: "bot", text: AI_HELP_TEXT, lines: pickAiExamples() },
+    ]);
+    nextId.current = 2;
+    convId.current = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    convCreated.current = Date.now();
+    persistedLastId.current = -1;
+    setView("chat");
+  };
+
+  /** 보관한 대화 하나를 현재 대화로 불러온다(확인 대기 단계는 이어지지 않는다) */
+  const loadConversation = (conv: Conversation) => {
+    const r = restoreMessages(conv);
+    resetFlows();
+    setMessages(r.messages as Message[]);
+    nextId.current = r.nextId;
+    convId.current = conv.id;
+    convCreated.current = conv.createdAt;
+    persistedLastId.current = r.messages[r.messages.length - 1]?.id ?? -1;
+    resumed.current = true;
+    setView("chat");
+  };
+
+  /** 열 때: 마지막 대화 뒤 10분 안이면 이어서, 아니면 새 대화 */
+  const beginConversation = () => {
+    const kv = browserKV();
+    const now = Date.now();
+    purgeOtherUsers(kv, myIdRef.current);
+    const list = loadConversations(kv, myIdRef.current, now);
+    const cont = continuableConversation(list, now);
+    if (cont) loadConversation(cont);
+    else freshConversation(list.length > 0);
+  };
+
+  // 열리면 (이어서 보여 주거나 새로 시작한 뒤) 인사를 읽고 마이크를 켠다. 닫히면 소리를 멈춘다.
   useEffect(() => {
-    if (active) sayAloud(AI_GREETING, () => voice.start());
-    else endSpeech(false);
+    if (active) {
+      beginConversation();
+      if (resumed.current) voice.start();
+      else sayAloud(greetRef.current, () => voice.start());
+    } else endSpeech(false);
     return () => endSpeech(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+
+  // 대화가 바뀔 때마다 이 기기에 보관한다(말한 것이 있는 대화만). 연 것만으로는 시간을 늘리지 않는다.
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    const userId = myIdRef.current;
+    if (!last || !userId || !convId.current || last.id === persistedLastId.current) return;
+    if (!hasUserMessage(messages)) return;
+    const kv = browserKV();
+    const now = Date.now();
+    const list = loadConversations(kv, userId, now);
+    const conv: Conversation = { id: convId.current, createdAt: convCreated.current || now, updatedAt: now, messages: messages.map(toStoredMessage) };
+    saveConversations(kv, userId, upsertConversation(list, conv, now));
+    persistedLastId.current = last.id;
+  }, [messages]);
+
+  const openHistory = () => {
+    endSpeech(false);
+    setConvs(loadConversations(browserKV(), myIdRef.current, Date.now()));
+    setView("history");
+  };
+  const deleteConversation = (id: string) => {
+    const kv = browserKV();
+    const next = removeConversation(loadConversations(kv, myIdRef.current, Date.now()), id);
+    saveConversations(kv, myIdRef.current, next);
+    setConvs(next);
+  };
+  const clearConversations = () => {
+    saveConversations(browserKV(), myIdRef.current, []);
+    setConvs([]);
+  };
+  const newConversation = () => {
+    endSpeech(false);
+    freshConversation(true);
+  };
 
   // 소리 안내를 끄면 읽던 소리를 멈추고 바로 마이크를 켠다
   useEffect(() => {
@@ -1255,7 +1447,7 @@ export function AiAssistantPanel({
     endSpeech(false);
     push("me", choice.label);
     const target = AI_NAV_TARGETS.find((t) => t.id === choice.targetId);
-    go(target?.say ?? "이동할게요.", choice.href);
+    go(choice.say ?? target?.say ?? "이동할게요.", choice.href);
   };
 
   /** 카드를 누르면 상세로 간다. 카드 안의 전화·버튼·링크는 그대로 동작한다 */
@@ -1286,7 +1478,62 @@ export function AiAssistantPanel({
 
   return (
     <>
-      <div ref={bodyRef} className="aiasst-pb" aria-live="polite">
+      <div className="aiasst-bar">
+        {view === "history" ? (
+          <button type="button" className="aiasst-bb" onClick={() => setView("chat")}>
+            ← 돌아가기
+          </button>
+        ) : (
+          <>
+            <button type="button" className="aiasst-bb" onClick={openHistory}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden width="18" height="18">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+              이전 대화
+            </button>
+            <button type="button" className="aiasst-bb" onClick={newConversation}>
+              ＋ 새 대화
+            </button>
+          </>
+        )}
+      </div>
+
+      {view === "history" ? (
+        <div className="aiasst-pb">
+          {convs.length > 0 ? (
+            <div className="aiasst-hl">
+              {convs.map((c) => (
+                <div key={c.id} className="aiasst-hi">
+                  <button
+                    type="button"
+                    className="aiasst-ht"
+                    onClick={() => loadConversation(c)}
+                  >
+                    <span className="aiasst-h1">{conversationTitle(c)}</span>
+                    <span className="aiasst-h2">{conversationWhen(c.updatedAt, Date.now())}</span>
+                  </button>
+                  <button type="button" className="aiasst-hx" aria-label="이 대화 지우기" onClick={() => deleteConversation(c.id)}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden width="18" height="18">
+                      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3" />
+                    </svg>
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="aiasst-hn">보관된 대화가 없어요.</div>
+          )}
+          <div className="aiasst-hn">대화는 이 기기에만 7일 동안 보관돼요. 로그아웃하면 모두 지워져요.</div>
+          {convs.length > 0 ? (
+            <button type="button" className="aiasst-hd" onClick={clearConversations}>
+              전체 삭제
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div ref={bodyRef} className="aiasst-pb" aria-live="polite" hidden={view === "history"}>
         {messages.map((m, index) => (
           <Fragment key={m.id}>
             <div className="aiasst-m" data-me={m.who === "me" ? "1" : undefined}>
@@ -1371,7 +1618,7 @@ export function AiAssistantPanel({
         ))}
       </div>
 
-      <form className="aiasst-pf" data-mode={voiceLayout ? "voice" : micOk ? "text" : "nomic"} onSubmit={submit}>
+      <form className="aiasst-pf" data-mode={voiceLayout ? "voice" : micOk ? "text" : "nomic"} onSubmit={submit} hidden={view === "history"}>
         {voiceLayout ? (
           // 듣는 동안 글자 입력창은 마이크 크기로 줄어든다. 누르면 마이크를 멈추고 입력창이 다시 커진다
           <button

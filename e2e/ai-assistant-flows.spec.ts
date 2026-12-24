@@ -144,3 +144,44 @@ test("AI 비서 고객 계약완료·알림 읽기: 확인 뒤에만 저장하�
     await purgeE2eUser(userId).catch(() => undefined);
   }
 });
+
+test("AI 비서 되묻기(AI 응답은 가짜로 대신함): 애매한 말은 AI가 되묻고, 버튼·짧은 답으로 이어 간다", async ({ page }) => {
+  let userId: string | null = null;
+  const calls: string[][] = [];
+  try {
+    userId = await setup(page);
+    // 실제 AI 서비스는 부르지 않는다: /api/assistant-ai 의 작업 고르기만 가짜 응답으로 바꾼다
+    await page.route("**/api/assistant-ai", async (route) => {
+      const body = route.request().postDataJSON() as { mode?: string; text?: string; ctx?: string[] };
+      if (body.mode !== "task") return route.fallback();
+      calls.push(body.ctx ?? []);
+      return route.fulfill({
+        json: { ok: true, task: null, ask: { text: "일정을 옮기시려는 건가요, 완료로 바꾸시려는 건가요?", options: [{ type: "do", id: "edit" }, { type: "do", id: "done" }] } },
+      });
+    });
+    await insertSchedule({ ownerUserId: userId!, guestName: "김철수", visitDate: seoulDay(1), visitTime: "09:00", scheduleKind: "visit" });
+    const { dialog, say } = await openChat(page);
+
+    // 규칙이 확실하게 알아듣는 말은 AI를 부르지 않는다
+    await say("내일 일정 알려줘");
+    await expect(dialog.getByText(/김철수/).first()).toBeVisible({ timeout: 20_000 });
+    expect(calls.length).toBe(0);
+
+    // 애매한 말은 AI가 되묻고 버튼을 준다
+    await say("수정해줘");
+    await expect(dialog.getByText("일정을 옮기시려는 건가요, 완료로 바꾸시려는 건가요?")).toBeVisible({ timeout: 20_000 });
+    expect(calls.length).toBe(1);
+    // 되묻는 질문에 짧게 답하면 화면 이동이 아니라 그 질문의 답으로 읽는다(AI에게 이어서 보낸다)
+    await say("일정");
+    await expect.poll(() => calls.length, { timeout: 20_000 }).toBe(2);
+    expect(calls[1]!.join(" ")).toContain("수정해줘");
+    await expect(page).toHaveURL(/\/customers/);
+
+    // 버튼을 누르면 규칙이 바로 처리한다(AI를 또 부르지 않는다)
+    await dialog.getByRole("button", { name: "일정 옮겨줘", exact: true }).last().click();
+    await expect(dialog.getByText(/어떤 일정을|어느 일정|옮길|몇 시/).first()).toBeVisible({ timeout: 20_000 });
+    expect(calls.length).toBe(2);
+  } finally {
+    await purgeE2eUser(userId).catch(() => undefined);
+  }
+});

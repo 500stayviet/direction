@@ -1,5 +1,5 @@
 import { getAccessToken } from "@/lib/auth";
-import { maskPhones, sanitizeAssistantTask, type AgendaAiRequest, type AssistantTask } from "@/lib/aiAssistantAi";
+import { maskPhones, sanitizeAssistantAsk, sanitizeAssistantTask, type AgendaAiRequest, type AssistantAsk, type AssistantTask } from "@/lib/aiAssistantAi";
 import { AI_NAV_TARGETS } from "@/lib/aiAssistantActions";
 import type { ReadAgenda } from "@/lib/aiAssistantAgenda";
 import type { ScheduleKind } from "@/lib/types";
@@ -49,7 +49,10 @@ export async function requestAgendaKindAi(text: string, signal?: AbortSignal): P
 }
 
 /** 규칙이 못 푼 일 문장의 작업(화면 이동·일정 만들기)을 AI에게 한 번 묻는다. 실패·시간 초과·확신 없음이면 null(다시 말해 달라고 한다). */
-export async function requestAssistantTaskAi(text: string, signal?: AbortSignal): Promise<AssistantTask | null> {
+export type AssistantAiAnswer = { task: AssistantTask } | { ask: AssistantAsk };
+
+/** 규칙이 못 푼 말을 AI에게 한 번 묻는다. ctx는 직전 대화 1~2줄(전화번호는 가린다). 작업을 골랐으면 task, 못 정해 되묻는 말을 줬으면 ask, 실패·확신 없음이면 null */
+export async function requestAssistantTaskAi(text: string, ctx: readonly string[] = [], signal?: AbortSignal): Promise<AssistantAiAnswer | null> {
   if (typeof window === "undefined") return null;
   try {
     const token = (await getAccessToken())?.trim();
@@ -58,14 +61,27 @@ export async function requestAssistantTaskAi(text: string, signal?: AbortSignal)
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       signal: signal ?? AbortSignal.timeout(10_000),
-      body: JSON.stringify({ mode: "task", text: maskPhones(text) }),
+      body: JSON.stringify({ mode: "task", text: maskPhones(text), ctx: ctx.slice(-2).map((x) => maskPhones(x).slice(0, 120)) }),
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { ok?: boolean; task?: unknown };
-    if (!body?.ok || !body.task || typeof body.task !== "object") return null;
-    const t = body.task as { type?: unknown; id?: unknown; kind?: unknown };
+    const body = (await res.json()) as { ok?: boolean; task?: unknown; ask?: unknown };
+    if (!body?.ok) return null;
+    const navIds = AI_NAV_TARGETS.map((x) => x.id);
     // 서버 응답도 한 번 더 검사한다
-    return sanitizeAssistantTask({ task: t.type === "go" ? `go:${String(t.id)}` : `make:${String(t.kind)}`, confident: true }, AI_NAV_TARGETS.map((x) => x.id));
+    if (body.task && typeof body.task === "object") {
+      const t = body.task as { type?: unknown; id?: unknown; kind?: unknown };
+      const task = sanitizeAssistantTask({ task: t.type === "go" ? `go:${String(t.id)}` : t.type === "do" ? `do:${String(t.id)}` : `make:${String(t.kind)}`, confident: true }, navIds);
+      if (task) return { task };
+    }
+    if (body.ask && typeof body.ask === "object") {
+      const a = body.ask as { text?: unknown; options?: unknown };
+      const ask = sanitizeAssistantAsk(
+        { ask: a.text, options: Array.isArray(a.options) ? a.options.map((o: { type?: unknown; id?: unknown; kind?: unknown }) => (o?.type === "go" ? `go:${String(o.id)}` : o?.type === "do" ? `do:${String(o.id)}` : `make:${String(o?.kind)}`)) : [] },
+        navIds,
+      );
+      if (ask) return { ask };
+    }
+    return null;
   } catch {
     return null;
   }

@@ -24,7 +24,6 @@ describe("aiAssistantRouter 이동", () => {
     ["매물 등록해줘!", "properties-new"],
     ["일정 화면 열어줘", "schedules"],
     ["일정 등록 화면 열어줘", "schedules-new"],
-    ["일정 잡아줘", "schedules-new"],
     ["등록된 일정 보여줘", "schedules"],
     ["뉴스 보여줘", "news"],
     ["시행 법령 보여줘", "legal"],
@@ -68,7 +67,7 @@ describe("aiAssistantRouter 일정 조회", () => {
 
   it("등록 말이나 다른 화면 말이 섞이거나 날짜가 둘이면 조회로 보지 않는다", () => {
     assert.notEqual(q("내일 일정 등록해줘"), { offset: 1, read: false });
-    assert.equal(routeAiText("내일 일정 등록해줘").kind, "navigate");
+    assert.equal(routeAiText("내일 일정 등록해줘").kind, "agendaPick");
     // 날짜가 있으면 "내일 고객 일정"처럼 고객 말이 섞여도 일정 조회다(되묻지 않는다)
     assert.equal(routeAiText("내일 고객 일정 보여줘").kind, "schedule");
     assert.equal(routeAiText("내일 뉴스 일정 보여줘").kind, "choose");
@@ -277,7 +276,7 @@ describe("aiAssistantRouter 그 밖", () => {
     const to = (text: string, href: string) => assert.equal((soon(text) as { href?: string }).href, href, text);
     for (const t of ["김철수 고객 수정해줘", "고객 정보 변경", "고객 전화번호 고쳐줘"]) to(t, "/customers");
     for (const t of ["성내동 매물 수정해줘", "매물 가격 변경"]) to(t, "/properties");
-    assert.equal(soon("수정해줘").kind, "ask");
+    assert.equal(routeAiText("수정해줘").kind, "aiTask");
   });
 
   it("일정의 완료·복구는 그 일정만 바꾸는 대화로 넘기고, 고객·매물의 계약완료와 섞지 않는다", () => {
@@ -436,13 +435,16 @@ describe("aiAssistantRouter 일정 종류 가르기", () => {
   });
   it("종류 말 없이 날짜와 내용이 있으면 AI 분류로, 날짜뿐이면 기존 안내로 보낸다", () => {
     assert.equal(routeAiText("내일 오후 3시 성내동 101 일정 만들어줘").kind, "agendaClassify");
-    assert.equal(routeAiText("내일 일정 등록해줘").kind, "navigate");
-    assert.equal(routeAiText("일정 만들어줘").kind, "navigate");
+    // 만들겠다는 말뿐이면 화면으로 보내지 않고 어떤 일정인지 묻는다(화면·페이지·열어줘가 있을 때만 화면 이동)
+    assert.equal(routeAiText("내일 일정 등록해줘").kind, "agendaPick");
+    assert.equal(routeAiText("일정 만들어줘").kind, "agendaPick");
+    assert.equal(routeAiText("일정 등록 화면 열어줘").kind, "navigate");
   });
   it("만들기 말이 없어도 종류·날짜·내용이 있으면 만들기로 읽고, 조회·확인 말이 섞이면 읽지 않는다", () => {
-    assert.deepEqual(routeAiText("12월 28일 오전 11시 정수민 고객 방문 일정"), { kind: "agenda", agendaKind: "visit" });
+    // 만들기 말이 없는 문장은 규칙이 만들기로 단정하지 않고 AI가 읽는다(만들기 말이 있으면 규칙이 바로 처리)
+    assert.equal(routeAiText("12월 28일 오전 11시 정수민 고객 방문 일정").kind, "aiTask");
     assert.deepEqual(routeAiText("12월 30일 오전 10시 김철수 고객 잔금 치르는 날 등록해줘"), { kind: "agenda", agendaKind: "balance" });
-    assert.deepEqual(routeAiText("내일 오후 4시 성내동 임장 일정 세입자 010-1111-2222"), { kind: "agenda", agendaKind: "outing" });
+    assert.equal(routeAiText("내일 오후 4시 성내동 임장 일정 세입자 010-1111-2222").kind, "aiTask");
     assert.notEqual(routeAiText("모레 계약서 작성 일정 뭐 있어").kind, "agenda");
     assert.notEqual(routeAiText("다음 주 화요일 임장 일정 확인해줘").kind, "agenda");
     assert.equal(routeAiText("내일 방문 일정 알려줘").kind, "schedule");

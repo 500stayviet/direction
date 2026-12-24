@@ -102,11 +102,14 @@ function isChatOpen(t: string): boolean {
 /** 채팅이라는 말 없이 답장이나 업체에게 보내는 말 */
 function isChatSendLoose(t: string): boolean {
   if (/(?:답장|답변)/.test(t) && /(?:보내|해줘|해주세요|써|전해|전송)/.test(t)) return true;
-  return /(?:라고|라구)(?:보내|전해|전송)/.test(t) && /(?:부동산|업체|사장님|중개|사무소)/.test(t);
+  return /고(?:보내|전해|전송)/.test(t) && /(?:부동산|업체|사장님|중개|사무소)/.test(t);
 }
 /** 채팅을 읽거나 보내 달라는 말 */
 function isChatDo(t: string): boolean {
-  return CHAT_WORDS.some((w) => t.includes(w)) && (CHAT_DO_WORDS.some((w) => t.includes(w)) || t.includes("알려"));
+  return (
+    CHAT_WORDS.some((w) => t.includes(w)) &&
+    (CHAT_DO_WORDS.some((w) => t.includes(w)) || t.includes("알려") || (t.includes("확인") && !CHAT_OPEN_WORDS.some((w) => t.includes(w))))
+  );
 }
 
 /** 이미 있는 일정·고객·매물을 고치거나 방문을 완료 처리하는 말(아직 만들지 않음) */
@@ -117,6 +120,10 @@ const VISIT_DONE_WORDS = ["방문완료", "완료처리", "다녀왔", "끝났",
 const SCHEDULE_ENTITY_WORDS = ["일정", "스케줄", "방문", "계약서", "잔금", "입주", "임장"];
 
 /** 일 문장 같은 말: 규칙이 못 풀어도 AI에게 한 번 물어볼 만한 말 */
+/** 대상 말은 없어도 이미 있는 것을 바꾸·끝내·취소하는 말("그거 4시로 바꿔줘", "방금 만든 거 취소해줘")은 일 문장으로 보고 AI에게 넘긴다 */
+const ACTION_WORDS = /바꿔|바꿀|바꾸|옮겨|옮기|미뤄|미루|당겨|취소|삭제|지워|완료|끝났|끝난|되돌|복구|계약|보내|전송|답장/;
+const WORK_HINT = /\d|시간|약속|메시지|연락|예약|땡겨|당겨|살려|반으로/;
+const CHITCHAT_HINT = /날씨|기온|점심|저녁|아침밥|메뉴|맛집|뭐먹|주식|코인|노래/;
 const WORK_WORDS = /고객|손님|매물|일정|스케줄|방문|계약|잔금|입주|임장|전화|주소|등록|수정|알림|채팅|문의|보증금|월세|전세|매매|뉴스|법령|목록|화면|열어|보여|만들|잡아|네비|내비|소개|약관|집|건물|상가|사무실|원룸|투룸|아파트|빌라/;
 
 /** 날짜·시간·만들기 말을 빼도 일정 내용(이름·장소·할 일)이 남는 문장인가 */
@@ -130,9 +137,9 @@ function hasAgendaContent(raw: string): boolean {
 
 /** 만들기 말 없이 일정 내용만 있을 때 '확인해 보자'는 뜻이면 만들기로 보지 않는 말 */
 const CHECK_WORDS = ["확인", "체크", "살펴", "점검해"];
-const NEW_WORDS = ["등록", "추가", "새로", "만들", "잡아", "입력", "작성"];
+const NEW_WORDS = ["등록", "추가", "새로", "만들", "잡아", "잡을", "잡자", "넣어", "넣을", "올릴", "올려", "입력", "작성"];
 /** "일정"이라는 말이 없을 때 일정 만들기로 보는 근거가 되는 말: 확실한 말(만들·잡아)과 고객·매물 등록과 헷갈릴 수 있는 말 */
-const MAKE_STRONG = ["만들", "잡아"];
+const MAKE_STRONG = ["만들", "잡아", "잡을", "잡자", "넣어", "넣을"];
 const MAKE_WEAK = ["등록", "추가", "입력", "작성"];
 /** 조회·검색·읽기를 뜻하는 말이 섞이면 만들기가 아니다 */
 const NOT_MAKE_WORDS = ["알려", "보여", "읽어", "들려", "말해", "찾", "검색", "조회", "어디", "뭐", "몇개", "있어", "있나"];
@@ -147,6 +154,9 @@ function isAgendaMakeWithoutWord(tn: string): boolean {
   const entity = tn.includes("고객") || tn.includes("매물") || tn.includes("손님");
   return !entity && MAKE_WEAK.some((w) => tn.includes(w));
 }
+/** 화면을 열라는 말(이런 말이 있으면 "일정 등록"도 화면 이동이다) */
+const SCREEN_WORDS = /화면|페이지|열어|열기|열래|이동|가줘|가자|갈래|들어가|목록|리스트|보러|메뉴/;
+const ALL_SCHEDULE_KINDS: ScheduleKind[] = ["visit", "contract", "balance", "moveIn", "outing", "other"];
 const HELP_WORDS = ["사용법", "도움말", "도와줘", "어떻게써", "어떻게해", "뭘할수", "뭐할수", "할수있", "기능"];
 const READ_WORDS = ["읽어", "들려", "말해"];
 const OTHER_PLACE_WORDS = ["고객", "매물", "뉴스", "소식", "법령", "홈", "메인"];
@@ -157,7 +167,7 @@ const ADDRESS_WORDS = ["주소", "위치", "어디"];
 const CALL_WORDS = ["전화걸", "전화해", "전화드려", "발신", "연락해"];
 const NAVI_WORDS = ["네비", "내비", "길안내", "길찾기"];
 
-const DONE_WORDS = ["완료", "종료", "끝났", "끝내", "다녀왔", "마쳤", "방문했"];
+const DONE_WORDS = ["완료", "종료", "끝났", "끝난", "끝내", "다녀왔", "마쳤", "방문했"];
 const RESTORE_WORDS = ["복구", "되돌", "완료취소", "종료취소", "다시진행", "원래대로"];
 
 /** "내일 9시 일정 완료해줘"·"방문 완료"·"어제 방문 일정 복구해줘" 같은 일정의 완료·복구 말 */
@@ -177,7 +187,7 @@ function scheduleDoneAnswer(t: string): AiRouteResult | null {
   const toDone = /(?:완료|종료)(?:로|으로)(?:만들|바꿔|바꾸|해|변경|처리)/.test(t);
   if (!toDone && NEW_WORDS.some((w) => t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "").includes(w)) && !restore) return null;
   if (NOT_MAKE_WORDS.some((w) => t.includes(w))) return null;
-  if (t.includes("된일정") || t.includes("한일정")) return null;
+  if (!restore && (t.includes("된일정") || t.includes("한일정"))) return null;
   return { kind: "scheduleDone", restore };
 }
 
@@ -198,7 +208,7 @@ function isScheduleDelete(t: string): boolean {
 /** "김철수 계약완료"·"성내동 매물 계약완료 처리해줘"·"김철수 계약완료 복구" 같은 고객·매물의 계약완료·복구 말 */
 function contractAnswer(t: string): AiRouteResult | null {
   const restore = /복구|되돌/.test(t);
-  const done = /계약완료|계약종료/.test(t);
+  const done = /계약완료|계약종료|계약(?:이)?(?:끝났|끝나|됐|되었)/.test(t);
   if (!restore && !done) return null;
   // 일정이라고 말한 문장은 일정 쪽이다. 일정 완료 말은 위에서 처리했으니 남은 것은 안내한다
   if (t.includes("일정") || t.includes("스케줄")) {
@@ -231,7 +241,8 @@ function soonEditAnswer(t: string, tn: string): AiRouteResult | null {
   }
   if (hasCustomer && !hasProperty && !hasSchedule) return go("customers", "고객 정보 수정은 곧 지원해요. 지금은 고객 화면에서 직접 해 주세요.");
   if (hasProperty && !hasCustomer && !hasSchedule) return go("properties", "매물 정보 수정은 곧 지원해요. 지금은 매물 화면에서 직접 해 주세요.");
-  return { kind: "ask", say: "무엇을 고칠까요? 일정, 고객, 매물 중에서 말씀해 주세요. 고치기는 곧 지원해요." };
+  // 무엇을 고치는지 말이 없다("그거 4시로 바꿔줘"): 규칙으로 못 정하니 AI가 읽게 한다. AI도 못 읽으면 예시 버튼으로 되묻는다
+  return { kind: "aiTask" };
 }
 
 const PAST_WORDS = ["지난", "어제", "그제", "그저께", "엊그제"];
@@ -332,13 +343,14 @@ const SEARCH_TAIL =
 const SEARCH_ENTITY = /(고객님|고객|손님|매물)$/;
 /** 찾을 단어가 아닌 말: 조사·물음·전화번호/주소/네비 요청어 */
 const SEARCH_FILLER = new Set([
-  "목록", "리스트", "전체", "좀", "중에", "에서", "의", "이", "가", "을", "를", "은", "는", "도", "만", "에",
+  "목록", "리스트", "명단", "쪽", "전체", "좀", "중에", "에서", "의", "이", "가", "을", "를", "은", "는", "도", "만", "에",
   "전화번호", "연락처", "핸드폰", "휴대폰", "번호", "전화", "주소", "위치", "네비", "내비", "길안내", "길찾기",
   "누구", "몇", "얼마", "어디", "뭐", "알려", "줘",
 ]);
 /** 말뜻만 남는지 볼 때 지우는 말(띄어쓰기가 어긋난 음성 인식도 같게 본다) */
+const PLACE_WORD = /^(?:[가-힣]{2,4}(?:동|구)|원룸|투룸|쓰리룸|빌라|아파트|오피스텔|상가|사무실|월세|전세|매매)$/;
 const SEARCH_ANY =
-  /고객님|고객|손님|매물|목록|리스트|전체|좀|중에|에서|찾아줘|찾아봐|찾아|찾기|찾|검색해줘|검색해|검색|조회해줘|조회|보여줘|보여|알려줘|알려|있어요|있어|있나요|있나|어디|해줘|주세요|줘|전화번호|연락처|핸드폰|휴대폰|번호|전화|주소|위치|네비|내비|길안내|길찾기|켜줘|켜|걸어줘|걸어|누구|몇|얼마|뭐야|뭐예요|뭐지|뭔지|뭐|한테|에게/g;
+  /고객님|고객|손님|매물|목록|리스트|명단|쪽|전체|좀|중에|에서|찾아줘|찾아봐|찾아|찾기|찾|검색해줘|검색해|검색|조회해줘|조회|보여줘|보여|알려줘|알려|있어요|있어|있나요|있나|어디|해줘|주세요|줘|전화번호|연락처|핸드폰|휴대폰|번호|전화|주소|위치|네비|내비|길안내|길찾기|켜줘|켜|걸어줘|걸어|누구|몇|얼마|뭐야|뭐예요|뭐지|뭔지|뭐|한테|에게/g;
 
 type SearchFound =
   | { target: "customer" | "property" | "both"; words: string[]; ask: SearchAsk }
@@ -349,14 +361,17 @@ function findSearchQuery(raw: string, t: string): SearchFound | null {
   if (NEW_WORDS.some((w) => t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "").includes(w))) return null;
   if (SEARCH_BLOCK.some((w) => t.includes(w))) return null;
   const hasCustomer = t.includes("고객") || t.includes("손님");
-  const hasProperty = t.includes("매물");
+  // "성내동 원룸 있어?"·"천호동 월세 매물"처럼 동네와 집 종류·거래 말이면 매물 찾기다
+  const placeLike = /[가-힣]{2,4}(?:동|구)/.test(t) && /원룸|투룸|쓰리룸|빌라|아파트|오피스텔|상가|사무실|월세|전세|매매/.test(t);
+  const hasProperty = t.includes("매물") || placeLike;
   const call = CALL_WORDS.some((w) => t.includes(w));
   const phone = !call && PHONE_WORDS.some((w) => t.includes(w));
   const navi = NAVI_WORDS.some((w) => t.includes(w));
   const address = !navi && ADDRESS_WORDS.some((w) => t.includes(w)) && (hasProperty || t.includes("주소") || t.includes("위치"));
   const ask: SearchAsk = { phone, address, call, navi };
   const intent = call || phone || address || navi;
-  const strong = SEARCH_STRONG.some((w) => t.includes(w));
+  const baseTrigger = SEARCH_STRONG.some((w) => t.includes(w));
+  const strong = baseTrigger || placeLike;
   const weak = SEARCH_WEAK.some((w) => t.includes(w));
   if (!strong && !intent && !(weak && (hasCustomer || hasProperty))) return null;
   // 띄어쓰기가 어긋난 음성 인식("고 객 목 록")이어도, 대상·동사·조사를 빼고 남는 말이 없으면 검색이 아니다
@@ -372,6 +387,8 @@ function findSearchQuery(raw: string, t: string): SearchFound | null {
     }
   }
   if (hasCustomer && hasProperty) return null;
+  // 동네와 집 종류 말만으로 매물 찾기가 된 경우: 다른 말이 섞였으면("성내동 상가 어떻게 됐지") 찾기가 아니다
+  if (placeLike && !baseTrigger && !intent && !(weak && (hasCustomer || t.includes("매물"))) && !words.every((w) => PLACE_WORD.test(w))) return null;
   if (words.length === 0) {
     // 전화번호·전화 걸기·주소·네비를 말했는데 누구·어느 매물인지 없으면 되묻는다
     if (call || phone) return { need: "who" };
@@ -392,7 +409,7 @@ function findPlaces(t: string): string[] {
   const places: string[] = [];
   // "등록된 고객"처럼 이미 있는 것을 가리키는 말은 새로 만드는 뜻이 아니다
   const tn = t.replace(/(등록|추가|입력|작성)(된|한|했)/g, "");
-  const isNew = NEW_WORDS.some((w) => tn.includes(w));
+  const isNew = NEW_WORDS.some((w) => tn.includes(w)) || /새(?:일정|스케줄|고객|손님|매물)/.test(tn);
   if (t.includes("고객")) places.push(isNew ? "customers-new" : "customers");
   if (t.includes("매물")) places.push(isNew ? "properties-new" : "properties");
   if (t.includes("일정") || t.includes("스케줄")) places.push(isNew ? "schedules-new" : "schedules");
@@ -410,7 +427,7 @@ function findPlaces(t: string): string[] {
 /**
  * @param pending 직전에 "골라 주세요"라고 물은 곳들. 이어서 "고객"처럼 짧게 답하면 그중에서 고른 것으로 본다.
  */
-export function routeAiText(raw: string, pending: readonly string[] = [], now: Date = new Date()): AiRouteResult {
+function routeByRules(raw: string, pending: readonly string[], now: Date): AiRouteResult {
   const t = normalizeAiText(raw);
   if (!t) return { kind: "empty" };
 
@@ -429,7 +446,7 @@ export function routeAiText(raw: string, pending: readonly string[] = [], now: D
   if (isChatSendLoose(t)) return { kind: "chatSend" };
   if (isChatDo(t)) {
     // 새 채팅은 매물 상세의 문의하기에서만 시작한다
-    if (t.includes("새채팅") || t.includes("새로")) {
+    if ((t.includes("새채팅") || t.includes("새로")) && !/있|왔|확인|읽/.test(t)) {
       return { kind: "ask", say: "새 채팅은 매물 상세 화면의 문의하기에서 시작할 수 있어요. 이미 있는 채팅에는 '답장 보내줘'라고 말씀해 주세요." };
     }
     if (CHAT_SEND_WORDS.some((w) => t.includes(w))) return { kind: "chatSend" };
@@ -471,6 +488,8 @@ export function routeAiText(raw: string, pending: readonly string[] = [], now: D
     if (!NOT_MAKE_WORDS.some((w) => tn.includes(w))) {
       // "내일 일정 등록해줘"처럼 날짜와 만들기 말뿐이면 분류할 내용이 없으니 기존대로 화면으로 안내한다
       if ((readWhen.date || readWhen.time) && hasAgendaContent(raw)) return { kind: "agendaClassify" };
+      // "일정 등록할게"·"일정 잡아줘"처럼 만들겠다는 말뿐이면 화면으로 보내지 않고 어떤 일정인지 묻는다(화면·페이지·열어줘 같은 말이 있을 때만 화면으로)
+      if (hasAgendaWord && !SCREEN_WORDS.test(t)) return { kind: "agendaPick", kinds: ALL_SCHEDULE_KINDS };
     }
   }
 
@@ -525,6 +544,79 @@ export function routeAiText(raw: string, pending: readonly string[] = [], now: D
   if (GREETING_ONLY.test(t)) return { kind: "ask", say: GREETING_SAY, actions: SUGGEST_DEFAULT };
   if (/날씨|기온|미세먼지|비올|비와/.test(t)) return { kind: "ask", say: NO_WEATHER_SAY, actions: SUGGEST_DEFAULT };
   // 일 문장 같으면 AI에게 작업 종류만 한 번 묻고, 아니면 AI 없이 다시 말해 달라고 한다
-  if (WORK_WORDS.test(t)) return { kind: "aiTask" };
+  // 날짜·시각·약속·메시지 같은 일 말이 있거나 동작·가리키는 말이 있으면 AI가 읽는다(날씨·식사 같은 잡담은 보내지 않는다)
+  if (WORK_WORDS.test(t) || ACTION_WORDS.test(t) || POINTING.test(t) || (WORK_HINT.test(t) && !CHITCHAT_HINT.test(t))) return { kind: "aiTask" };
   return { kind: "ask", say: NOT_WORK_SAY, actions: suggestActions(raw) };
+}
+
+// ── 규칙 점수: 규칙이 "확실하다"고 볼 만큼 말이 분명한지 ──────────────────────────────
+// 규칙이 처리한 결과라도 이 점수가 낮으면(말이 여러 가지로 읽히거나, 규칙이 모르는 말이 많이 남았거나, 대상을 가리키기만 하면)
+// 규칙이 처리하지 않고 AI가 읽게 한다. 점수는 문장 표(aiAssistantEval)로 맞춘다.
+
+/** 규칙이 아는 말(날짜·시각·대상·동작·말끝·조사). 이걸 지우고 남는 글자가 많을수록 규칙이 모르는 말이 많다 */
+const KNOWN_WORDS =
+  /오늘|내일|모레|글피|어제|그제|이번|다음|지난|주말|평일|월요일|화요일|수요일|목요일|금요일|토요일|일요일|오전|오후|아침|점심|저녁|새벽|낮|밤|\d+|[일이삼사오육칠팔구십영공한두세네]+(?:시|분|일|월|주|번)|반|시|분|일정|스케줄|고객|손님|매물|계약서|계약|잔금|방문|입주|임장|답사|채팅|문의|알림|목록|리스트|명단|화면|페이지|메뉴|홈|뉴스|법령|사용설명|설명|서비스|소개|약관|완료|복구|되돌|취소|삭제|지워|지우|옮겨|옮기|바꿔|바꾸|바꿀|미뤄|미루|당겨|변경|수정|고쳐|보내|전송|답장|읽어|알려|보여|확인|열어|이동|가줘|가자|갈래|들어가|해줘|해주세요|해줄래|해줄|해주라|해요|해봐|하자|할게|할래|부탁|좀|제발|주세요|줘요|줄래|줘|요|만들|등록|추가|입력|작성|잡아|잡을|넣어|있어|있나|뭐|언제|몇|어디|누구|전화번호|연락처|주소|는|은|이|가|을|를|에|의|로|으로|도|만|랑|와|과|에서|부터|까지|한|된|할|인|꺼|거|것|좀/g;
+/** 여러 가지로 읽히는 동작 말: 이것만 있고 분명한 동작 말이 없으면 규칙은 맡지 않는다 */
+const VAGUE_ACTION = /마무리|처리|정리|넘겨|넘어|해결|없던|없애|빼줘|빼놔|그만|접어|미리|뒤로/;
+const CLEAR_ACTION = /완료|복구|되돌|취소|삭제|지워|지우|옮겨|옮기|바꿔|바꾸|바꿀|미뤄|미루|당겨|변경|수정|고쳐|보내|전송|답장|읽어|알려|보여|열어|이동|만들|등록|추가|입력|잡아|잡을|넣어|계약완료|계약종료/;
+/** 이름·동네·보낼 말이 문장에 섞이는 말(찾기·전화·채팅 보내기) */
+const SEARCH_OR_SEND = /찾아|찾기|검색|전화|연락처|번호|주소|보내|전송|답장|라고|한테|에게/;
+/** "다시 살려줘"처럼 되돌리기·반복이 섞인 말 */
+const REVERSAL_AMBIG = /살려|되살|다시|또/;
+/** 만들기 말: 일정 만들기로 읽으려면 이 말이 분명히 있어야 한다 */
+const MAKE_VERB = /만들|만드|등록|추가|잡아|잡을|잡자|넣어|넣을|입력|작성|예약|올려|올릴|생성|새일정|새스케줄/;
+/** 대상을 가리키기만 하는 말("그거", "방금 만든 거") */
+const POINTING = /그거|그걸|그게|그건|이거|이걸|저거|방금|아까|조금전|좀전|그일정|그스케줄|그거랑|똑같이/;
+/** 이 점수 이상이어야 규칙이 처리한다(낮으면 AI) */
+export const RULE_SCORE_MIN = 60;
+/** 점수를 매기는 결과 종류: 이미 있는 것을 바꾸거나 읽는 말. 단답·확인·거절·사용법·분명한 만들기는 제외 */
+const SCORED_KINDS = new Set<AiRouteResult["kind"]>(["agenda", "agendaPick", "agendaClassify", "scheduleDone", "scheduleEdit", "scheduleDelete", "contractDone", "chatSend", "chatRead", "alertRead", "schedule", "search", "navigate"]);
+
+export type RuleScore = { score: number; leftover: string; reasons: string[] };
+
+/** 규칙이 이 문장을 맡아도 되는 정도(0~100). 분명한 동작 말이 있고, 규칙이 모르는 말이 남지 않을수록 높다 */
+export function ruleScore(raw: string): RuleScore {
+  const t = normalizeAiText(raw);
+  const reasons: string[] = [];
+  let score = 100;
+  const leftover = t.replace(KNOWN_WORDS, "");
+  // 찾기·채팅 보내기는 이름·동네·보낼 말이 남는 게 당연하니 모르는 말로 세지 않는다
+  const free = SEARCH_OR_SEND.test(t);
+  if (!free && leftover.length >= 3) {
+    // 규칙이 모르는 글자가 3자 이상이면 이름·장소일 수도 있지만, 많을수록 규칙이 놓친 말이 있을 가능성이 크다
+    const cut = Math.min(50, (leftover.length - 2) * 10);
+    score -= cut;
+    reasons.push(`모르는 말 ${leftover.length}자 -${cut}`);
+  }
+  if (POINTING.test(t)) {
+    score -= 50;
+    reasons.push("대상을 가리키기만 함 -50");
+  }
+  if (REVERSAL_AMBIG.test(t)) {
+    score -= 50;
+    reasons.push("되돌리기인지 새로 하기인지 애매 -50");
+  }
+  // "끝났어"는 일정·스케줄을 말했을 때만 완료로 읽는다("9시꺼 끝났어"는 무엇이 끝났는지 모른다)
+  if (/끝났|끝나|끝냈/.test(t) && !/일정|스케줄|계약|방문/.test(t) && !CLEAR_ACTION.test(t)) {
+    score -= 50;
+    reasons.push("무엇이 끝났는지 모름 -50");
+  }
+  if (VAGUE_ACTION.test(t) && !CLEAR_ACTION.test(t)) {
+    score -= 50;
+    reasons.push("동작이 여러 가지로 읽힘 -50");
+  }
+  return { score, leftover, reasons };
+}
+
+/** 말을 알아듣는 입구. 규칙이 처리한 결과도 점수가 낮으면 AI에게 넘긴다 */
+export function routeAiText(raw: string, pending: readonly string[] = [], now: Date = new Date()): AiRouteResult {
+  const r = routeByRules(raw, pending, now);
+  if (!SCORED_KINDS.has(r.kind)) return r;
+  // 만들기 말 없이 종류·날짜만 보고 일정 만들기로 읽은 결과("모레 3시 잔금 일정 다 했어요")는 맡지 않는다
+  if (r.kind === "agenda" || r.kind === "agendaPick" || r.kind === "agendaClassify") {
+    // 만들기 말이 분명하면 규칙이 맡는다(이름·장소·메모가 길게 섞여도 일정 내용이다). 대상을 가리키기만 하면 맡지 않는다
+    const n = normalizeAiText(raw);
+    return MAKE_VERB.test(n) && !POINTING.test(n) ? r : { kind: "aiTask" };
+  }
+  return ruleScore(raw).score >= RULE_SCORE_MIN ? r : { kind: "aiTask" };
 }

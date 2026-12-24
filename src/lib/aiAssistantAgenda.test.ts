@@ -114,7 +114,9 @@ test("라우터: 방문 일정을 새로 만드는 말은 일정 만들기 대�
   assert.equal(routeAiText("내일 3시에 김철수 고객 방문 일정 만들어줘").kind, "agenda");
   assert.equal(routeAiText("방문 일정 등록해줘").kind, "agenda");
   assert.equal(routeAiText("내일 일정 알려줘").kind, "schedule");
-  assert.equal(routeAiText("일정 등록해줘").kind, "navigate");
+  // 만들겠다는 말만 있으면 화면으로 보내지 않고 어떤 일정인지 묻는다. 화면·페이지·열어줘가 있어야 화면 이동
+  assert.equal(routeAiText("일정 등록해줘").kind, "agendaPick");
+  assert.equal(routeAiText("일정 등록 화면 열어줘").kind, "navigate");
 });
 
 test("일정 종류 말: 방문·계약·잔금·입주·임장·기타를 알아듣고 종류가 없으면 null", () => {
@@ -469,4 +471,72 @@ test("입구 작업 고르기: 확신하고 허용된 이름만 받는다", asyn
   assert.equal(sanitizeAssistantTask({ task: "make:delete", confident: true }, ids), null);
   assert.equal(sanitizeAssistantTask({ task: "unknown", confident: true }, ids), null);
   assert.equal(sanitizeAssistantTask("go:customers", ids), null);
+});
+
+test("입구 작업 고르기: 이미 있는 것 다루기(do)는 허용된 이름만, 위험한 것은 받지 않는다", async () => {
+  const { sanitizeAssistantTask, ASSISTANT_DO_TASKS, ASSISTANT_TASK_SYSTEM } = await import("./aiAssistantAi");
+  const ids = ["customers"];
+  for (const id of ASSISTANT_DO_TASKS) assert.deepEqual(sanitizeAssistantTask({ task: `do:${id}`, confident: true }, ids), { type: "do", id });
+  assert.equal(sanitizeAssistantTask({ task: "do:edit", confident: false }, ids), null);
+  // 고객·매물 삭제, 전부 삭제, 계정 같은 것은 고를 수 없다
+  for (const bad of ["do:deleteCustomer", "do:deleteAll", "do:account", "do:logout", "do:", "do:admin"]) {
+    assert.equal(sanitizeAssistantTask({ task: bad, confident: true }, ids), null, bad);
+  }
+  // 지시문은 고를 수 있는 일을 모두 알려 주고, 위험한 것은 unknown 이라고 밝힌다(고정 앞부분 → 캐시)
+  for (const id of ASSISTANT_DO_TASKS) assert.ok(ASSISTANT_TASK_SYSTEM.includes(`do:${id}`), id);
+  assert.match(ASSISTANT_TASK_SYSTEM, /unknown: 고객·매물 삭제, 한꺼번에 지우기, 계정/);
+  assert.ok(ASSISTANT_TASK_SYSTEM.length < 1500, `지시문 길이 ${ASSISTANT_TASK_SYSTEM.length}`);
+});
+
+test("대상을 가리키기만 한 말('그거 4시로 바꿔줘')은 잡담이 아니라 AI에게 넘긴다", async () => {
+  const { routeAiText } = await import("./aiAssistantRouter");
+  for (const t of ["그거 4시로 바꿔줘", "방금 만든 거 취소해줘", "그거 완료로 해줘", "방금 거 4시로 바꿔"]) {
+    assert.equal(routeAiText(t).kind, "aiTask", t);
+  }
+  assert.equal(routeAiText("안녕하세요").kind, "ask");
+  assert.equal(routeAiText("점심 뭐 먹지").kind, "ask");
+});
+
+test("AI가 못 정해 되묻는 말: 짧은 존댓말·고를 작업 2~3개만 받고, 약속·링크는 버린다", async () => {
+  const { sanitizeAssistantAsk } = await import("./aiAssistantAi");
+  const ids = ["customers"];
+  const ok = sanitizeAssistantAsk({ ask: "일정을 옮기시려는 건가요, 완료로 바꾸시려는 건가요?", options: ["do:edit", "do:done", "do:bogus", "do:edit"] }, ids);
+  assert.deepEqual(ok, { text: "일정을 옮기시려는 건가요, 완료로 바꾸시려는 건가요?", options: [{ type: "do", id: "edit" }, { type: "do", id: "done" }] });
+  assert.equal(sanitizeAssistantAsk({ ask: "일정을 옮길까요?", options: ["do:edit"] }, ids), null, "선택지가 하나면 되묻지 않는다");
+  assert.equal(sanitizeAssistantAsk({ ask: "바로 삭제해 드릴게요, 맞나요?", options: ["do:edit", "do:done"] }, ids), null);
+  assert.equal(sanitizeAssistantAsk({ ask: "이미 완료했어요. 다른 것도 할까요?", options: ["do:edit", "do:done"] }, ids), null);
+  assert.equal(sanitizeAssistantAsk({ ask: "https://example.com 에서 확인하세요", options: ["do:edit", "do:done"] }, ids), null);
+  assert.equal(sanitizeAssistantAsk({ ask: "무엇을 할까요?", options: ["do:deleteAll", "go:/admin"] }, ids), null);
+  assert.equal(sanitizeAssistantAsk({ ask: "가".repeat(80), options: ["do:edit", "do:done"] }, ids), null);
+  assert.equal(sanitizeAssistantAsk("x", ids), null);
+});
+
+test("되묻는 버튼의 말은 규칙이 바로 알아듣는 분명한 문장이다(AI를 다시 부르지 않는다)", async () => {
+  const { ASSISTANT_DO_TASKS } = await import("./aiAssistantAi");
+  const { assistantOptionText, AI_NAV_TARGETS } = await import("./aiAssistantActions");
+  const { routeAiText } = await import("./aiAssistantRouter");
+  const tasks = [
+    ...ASSISTANT_DO_TASKS.map((id) => ({ type: "do" as const, id })),
+    ...(["visit", "contract", "balance", "moveIn", "outing", "other"] as const).map((kind) => ({ type: "make" as const, kind })),
+    ...AI_NAV_TARGETS.map((t) => ({ type: "go" as const, id: t.id })),
+  ];
+  for (const task of tasks) {
+    const text = assistantOptionText(task);
+    const r = routeAiText(text);
+    assert.ok(r.kind !== "aiTask" && r.kind !== "ask" && r.kind !== "refuse" && r.kind !== "empty", `${JSON.stringify(task)} "${text}" → ${r.kind}`);
+  }
+});
+
+test("규칙 점수: 분명한 말은 높고, 가리키기만 하거나 여러 가지로 읽히거나 모르는 말이 많으면 낮다", async () => {
+  const { ruleScore, RULE_SCORE_MIN, routeAiText } = await import("./aiAssistantRouter");
+  for (const t of ["내일 9시 일정 완료해줘", "내일 9시 일정 완료해줄래", "오늘 일정 알려줘", "고객 목록 보여줘", "채팅 읽어줘"]) {
+    assert.ok(ruleScore(t).score >= RULE_SCORE_MIN, `${t} ${JSON.stringify(ruleScore(t))}`);
+  }
+  for (const t of ["그거 4시로 바꿔줘", "내일 9시꺼 끝났어", "내일 9시 일정 마무리 해줘", "일정 완료한 거 다시 살려줘", "내일 9시 일정 완료 어쩌고저쩌고 이상한말"]) {
+    assert.ok(ruleScore(t).score < RULE_SCORE_MIN, `${t} ${JSON.stringify(ruleScore(t))}`);
+  }
+  // 점수가 낮으면 규칙이 처리하지 않고 AI에게 넘긴다
+  for (const t of ["내일 9시꺼 끝났어", "내일 9시 일정 마무리 해줘", "수정해줘", "모레 3시 잔금 일정 다 했어요"]) assert.equal(routeAiText(t).kind, "aiTask", t);
+  // 날씨 같은 잡담은 AI에게 보내지 않는다
+  assert.equal(routeAiText("오늘 날씨 어때").kind, "ask");
 });

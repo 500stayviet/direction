@@ -528,6 +528,20 @@ const CSS = `
 .aiasst-spk{width:22px;height:22px;margin:auto}
 .aiasst-px{display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:-4px -4px -4px 0;border:0;border-radius:50%;background:rgba(255,255,255,.24);color:#fff;font-size:20px;line-height:1;cursor:pointer}
 .aiasst-pb{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f7f5ff}
+.aiasst-pb[hidden],.aiasst-pf[hidden]{display:none}
+.aiasst-bar{display:flex;gap:8px;padding:8px 12px;background:#fff;border-bottom:1px solid #ece6ff}
+.aiasst-bb{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 12px;border:1.5px solid #d6cbff;border-radius:999px;background:#fff;color:#5B3BD6;font-size:14.5px;font-weight:700;cursor:pointer}
+.aiasst-bb:active{background:#f1ecff}
+.aiasst-hl{background:#fff;border:1px solid #e6defc;border-radius:12px;overflow:hidden}
+.aiasst-hi{display:flex;align-items:center;border-bottom:1px solid #f1edff}
+.aiasst-hi:last-child{border-bottom:0}
+.aiasst-ht{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-height:56px;padding:8px 6px 8px 12px;border:0;background:transparent;text-align:left;font:inherit;cursor:pointer}
+.aiasst-ht:active{background:#f6f2ff}
+.aiasst-h1{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#2b2160;font-size:15px;font-weight:700}
+.aiasst-h2{color:#6a5fa8;font-size:12.5px;font-weight:500}
+.aiasst-hx{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;background:transparent;color:#a39bd0;cursor:pointer}
+.aiasst-hn{padding:2px 4px;color:#6a5fa8;font-size:12.5px;line-height:1.45}
+.aiasst-hd{margin-top:auto;min-height:44px;border:1.5px solid #f0c9d0;border-radius:999px;background:#fff;color:#c0394f;font-size:14.5px;font-weight:700;cursor:pointer}
 .aiasst-m{align-self:flex-start;max-width:86%;padding:10px 13px;border:1px solid #e3dcff;border-radius:16px;border-top-left-radius:6px;background:#fff;color:#2b2160;font-size:15px;font-weight:600;line-height:1.5}
 .aiasst-m[data-me]{align-self:flex-end;border-color:transparent;border-radius:16px;border-top-right-radius:6px;background:linear-gradient(135deg,#4A7BF4,#7B45E6);color:#fff}
 .aiasst-ch{display:flex;flex-wrap:wrap;gap:8px}

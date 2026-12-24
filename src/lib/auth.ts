@@ -6,6 +6,7 @@ import { createClient, resetBrowserClient } from "./supabase/client";
 import { normalizeUsername } from "./supabase/email";
 import { clearAppAuth, loadAppAuth, saveAppAuth } from "./supabase/appAuth";
 import { clearAiAssistantPosition } from "./aiAssistant";
+import { clearAiAssistantHistory } from "./aiAssistantHistory";
 import { clearEntityCache, patchCreatedByNameInCache } from "./entityCache";
 import { clearListCache } from "./inquiryListCache";
 import { backfillShopName } from "./format";
@@ -837,6 +838,7 @@ export async function logoutUser(): Promise<void> {
   }
   // 1) 로컬/쿠키 먼저 삭제 — 화면 로그인 상태의 핵심
   clearAiAssistantPosition();
+  clearAiAssistantHistory();
   clearAuthRuntimeCache();
 
   // 2) 서버 쿠키도 만료 (Secure 쿠키 대응)

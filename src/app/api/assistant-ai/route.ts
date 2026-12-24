@@ -3,7 +3,7 @@ import { withApiErrorLog, writeAppErrorLog } from "@/lib/appErrorLog";
 import { getClientIp } from "@/lib/adminAuth";
 import { getAuthUserFromToken, getBearerToken } from "@/lib/serverAuth";
 import { callAiJson, describeAiResult, hasAnyAiKey } from "@/lib/aiProvider";
-import { AGENDA_AI_SYSTEM, AGENDA_KIND_SYSTEM, ASSISTANT_TASK_SYSTEM, buildAgendaAiUser, sanitizeAgendaAiPatch, sanitizeAgendaKind, sanitizeAssistantTask } from "@/lib/aiAssistantAi";
+import { AGENDA_AI_SYSTEM, AGENDA_KIND_SYSTEM, ASSISTANT_TASK_SYSTEM, buildAgendaAiUser, maskPhones, sanitizeAgendaAiPatch, sanitizeAgendaKind, sanitizeAssistantAsk, sanitizeAssistantTask } from "@/lib/aiAssistantAi";
 import { AI_NAV_TARGETS } from "@/lib/aiAssistantActions";
 import { validDate } from "@/lib/scheduleAgenda";
 import type { ScheduleKind } from "@/lib/types";
@@ -58,7 +58,7 @@ async function __POST_handler(request: Request) {
   try {
     const auth = await getAuthUserFromToken(getBearerToken(request));
     if (!auth) return empty();
-    const body = (await request.json()) as { text?: unknown; kind?: unknown; asked?: unknown; empty?: unknown; today?: unknown; mode?: unknown };
+    const body = (await request.json()) as { text?: unknown; kind?: unknown; asked?: unknown; empty?: unknown; today?: unknown; mode?: unknown; ctx?: unknown };
     // 일정 종류 분류: 종류만 고르고 확신하지 못하면 null을 돌려 사용자에게 되묻게 한다
     if (body.mode === "classify") {
       const sentence = typeof body.text === "string" ? body.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
@@ -81,14 +81,21 @@ async function __POST_handler(request: Request) {
       const sentence = typeof body.text === "string" ? body.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
       if (sentence.length < 2 || !hasAnyAiKey() || !allow(auth.user.id)) return NextResponse.json({ ok: true, task: null });
       preview = `len=${sentence.length}`;
-      const picked = await callAiJson({ system: ASSISTANT_TASK_SYSTEM, user: JSON.stringify({ text: sentence }), maxTokens: 64, temperature: 0 });
+      // 직전 대화 1~2줄(전화번호는 가린다). 사람 이름·내용 전체가 아니라 흐름만 본다
+      const ctx = Array.isArray(body.ctx)
+        ? body.ctx.filter((x: unknown): x is string => typeof x === "string").slice(-2).map((x: string) => maskPhones(x.replace(/\s+/g, " ").trim()).slice(0, 120))
+        : [];
+      const picked = await callAiJson({ system: ASSISTANT_TASK_SYSTEM, user: JSON.stringify(ctx.length ? { text: sentence, ctx } : { text: sentence }), maxTokens: 200, temperature: 0 });
       console.info(describeAiResult("비서 입구 작업 고르기", picked));
       if (!picked.ok) {
         log(picked.status === 504 ? 504 : 502, "[AI] 비서 입구 작업 고르기 호출 실패");
         return NextResponse.json({ ok: true, task: null });
       }
       try {
-        return NextResponse.json({ ok: true, task: sanitizeAssistantTask(extractJson(picked.content), AI_NAV_TARGETS.map((t) => t.id)) });
+        const json = extractJson(picked.content);
+        const navIds = AI_NAV_TARGETS.map((t) => t.id);
+        const task = sanitizeAssistantTask(json, navIds);
+        return NextResponse.json({ ok: true, task, ask: task ? null : sanitizeAssistantAsk(json, navIds) });
       } catch {
         return NextResponse.json({ ok: true, task: null });
       }

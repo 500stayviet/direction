@@ -39,6 +39,8 @@ export function navTarget(id: string): AiNavTarget | undefined {
 
 /** 대화창 첫 인사 */
 export const AI_GREETING = "안녕하세요! 오늘은 뭘 도와드릴까요?";
+/** 이전 대화가 있을 때(새 대화로 시작하는 두 번째부터)의 인사 */
+export const AI_GREETING_AGAIN = "또 어떤 작업이 필요하세요?";
 
 /** 사용법 안내 머리말. 아래에 AI_EXAMPLES 가 이어진다(인사 바로 다음에 나오는 예시와 같다). */
 export const AI_HELP_TEXT = "이렇게 말씀해 보세요.";
@@ -95,4 +97,37 @@ export function pickAiExamples(rand: () => number = Math.random, extra = 1): str
   }
   lastPicked = out.join("|");
   return out;
+}
+
+/** AI가 되물을 때 보여 주는 선택 버튼의 말. 누르면 이 말을 한 것으로 처리되며, 규칙이 바로 알아듣는 분명한 문장이다 */
+export function assistantOptionText(task: import("@/lib/aiAssistantAi").AssistantTask): string {
+  if (task.type === "go") return navTarget(task.id)?.example ?? "홈으로 가줘";
+  if (task.type === "make") {
+    const label = { visit: "방문", contract: "계약서", balance: "잔금", moveIn: "입주", outing: "임장", other: "업무" }[task.kind];
+    return `${label} 일정 만들어줘`;
+  }
+  switch (task.id) {
+    case "edit":
+      return "일정 옮겨줘";
+    case "done":
+      return "일정 완료해줘";
+    case "restore":
+      return "일정 완료 복구해줘";
+    case "delete":
+      return "일정 취소해줘";
+    case "contract":
+      return "계약완료 처리해줘";
+    case "chatRead":
+      return "채팅 읽어줘";
+    case "chatSend":
+      return "답장 보내줘";
+    case "alert":
+      return "알림 읽어줘";
+    case "query":
+      return "오늘 일정 알려줘";
+    case "search":
+      return "고객 목록 보여줘";
+    case "help":
+      return "사용법 알려줘";
+  }
 }
