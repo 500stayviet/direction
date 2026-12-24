@@ -71,6 +71,8 @@ import {
   type MoveTarget,
 } from "@/lib/aiAssistantEdit";
 import { agendaConflicts, scheduleKindOf } from "@/lib/scheduleAgenda";
+import { conditionsOf, describeCustomer, findCustomersByText, hasCondition } from "@/lib/aiAssistantCustomerPick";
+import { describeProperty, findListedByText, hasPropertyCondition, propertyConditionsOf } from "@/lib/aiAssistantPropertyPick";
 import type { ListedProperty, Schedule } from "@/lib/types";
 import type { Customer, ScheduleKind } from "@/lib/types";
 import { AgendaListCardBody } from "@/components/AgendaCardParts";
@@ -94,6 +96,7 @@ import {
   changeBeforeText,
   answerScheduleField,
   answerPropertyFind,
+  answerListedField,
   answerScheduleProperty,
   answerValueFix,
   isValueFix,
@@ -363,6 +366,70 @@ export function AiAssistantPanel({
   /** 앞 값 답의 대상 기억(10분): "두 번째 매물 부동산 전화번호"처럼 날짜 없이 이어 묻거나 "그거 아냐"를 푼다 */
   const lastValue = useRef<LastValue | null>(null);
 
+  /** 대상을 말하지 않은 값 묻기·바꾸기: 기억나는 정보를 물어 내 매물·고객을 찾은 뒤 처음 요청을 이어 처리한다(10분) */
+  type PickSt = { query: Extract<ValueQuery, { type: "pickTarget" }>; at: number; cands: { kind: "p" | "c"; id: string; name: string; label: string }[] };
+  const pickRef = useRef<PickSt | null>(null);
+  const PICK_ASK = "어느 매물이나 고객인가요? 찾으시는 매물이나 고객이 있으면 기억하시는 정보 몇 가지만 말씀해 주세요. 예) 성내동 원룸 월세 50 5층 / 전세 2억 투룸 손님";
+
+  const pickFind = async (st: PickSt, text: string) => {
+    const q = st.query;
+    let props: ListedProperty[] = [];
+    if (q.propField) {
+      try {
+        const loaded = await loadListedPropertiesListForEntry();
+        if (!loaded.ok) return void reply(SEARCH_FAILED);
+        props = findListedByText(text, loaded.items, myId);
+      } catch {
+        return void reply(SEARCH_FAILED);
+      }
+    }
+    let custs: Customer[] = [];
+    if (q.custField) {
+      if (customers.loading) return void reply(SEARCH_LOADING);
+      if (customers.failed) return void reply(SEARCH_FAILED);
+      custs = findCustomersByText(text, customers.items, myId);
+    }
+    const cands: PickSt["cands"] = [
+      ...props.map((x) => ({ kind: "p" as const, id: x.id, name: "", label: describeProperty(x) })),
+      ...custs.map((c) => ({ kind: "c" as const, id: c.id, name: c.name, label: describeCustomer(c) })),
+    ];
+    if (cands.length === 0) {
+      pickRef.current = { ...st, at: Date.now(), cands: [] };
+      return void reply(`찾지 못했어요. 동·거래종류(전세/월세/매매)·금액·유형·층 중 기억나는 걸 더 말씀해 주세요. 내 매물과 내 고객만 찾아요.`, { actions: ["취소"] });
+    }
+    if (cands.length === 1) return void pickDone(st, cands[0]!);
+    pickRef.current = { ...st, at: Date.now(), cands: cands.slice(0, 5) };
+    reply(`${cands.length}건 찾았어요. 맞는 것을 눌러 주세요. 아니면 정보를 더 말씀해 주세요.`, { actions: [...cands.slice(0, 5).map((c) => c.label), "취소"] });
+  };
+
+  const pickDone = (st: PickSt, c: PickSt["cands"][number]) => {
+    pickRef.current = null;
+    const q = st.query;
+    if (c.kind === "p" && q.propField) return void runValue({ type: "listedField", field: q.propField, listedId: c.id, change: q.change });
+    if (c.kind === "c" && q.custField) return void runValue({ type: "customerField", field: q.custField, name: c.name, id: c.id, change: q.change });
+  };
+
+  /** 대상 고르는 중의 말. 다른 말이면 풀어 주고 false */
+  const handlePick = (say: string): boolean => {
+    const st = pickRef.current;
+    if (!st) return false;
+    if (Date.now() - st.at > 10 * 60 * 1000) return void (pickRef.current = null), false;
+    const t = say.trim();
+    if (/^(?:취소|그만|아니요?|됐어|안\s*할래)/.test(t)) {
+      pickRef.current = null;
+      reply("알겠어요. 아무것도 바꾸지 않았어요.");
+      return true;
+    }
+    const exact = st.cands.find((c) => c.label === t);
+    if (exact) return void pickDone(st, exact), true;
+    if (t.length > 40 || !(hasPropertyCondition(propertyConditionsOf(t)) || hasCondition(conditionsOf(t)) || /^[가-힣A-Za-z0-9 ]{2,}$/.test(t))) {
+      pickRef.current = null;
+      return false;
+    }
+    void pickFind(st, t);
+    return true;
+  };
+
   /** 비어 있는 값 채우기: offer 제안 → value 값 받기 → (big 큰 값 확인) → confirm [저장하기] / memo 원본을 못 바꿀 때 일정 메모 제안 */
   type FillSt = { stage: "offer" | "value" | "big" | "confirm" | "memo"; offer: FillOffer; value?: number | string; at: number };
   const fill = useRef<FillSt | null>(null);
@@ -536,7 +603,7 @@ export function AiAssistantPanel({
         }
         if (plan.retry) {
           fill.current = { ...st, stage: "value", value: undefined, at: Date.now() };
-          return void reply(`${fillTag(st)} ${plan.error} ${fillAskText(st.offer.field)}`, { actions: [...fillChoices(st.offer.field), "취소"] });
+          return void reply(`${fillTag(st)} ${plan.error}${plan.choices ? "" : ` ${fillAskText(st.offer.field)}`}`, { actions: [...(plan.choices ?? fillChoices(st.offer.field)), "취소"] });
         }
         fill.current = null;
         return void reply(plan.error);
@@ -669,7 +736,23 @@ export function AiAssistantPanel({
       fill.current = null;
       return void reply(answerHowTo(query.field).text);
     }
-    if (query.type === "propertyFind") {
+    if (query.type === "pickTarget") {
+      const st: PickSt = { query, at: Date.now(), cands: [] };
+      fill.current = null;
+      const hint = query.hint.trim();
+      if (hint && (hasPropertyCondition(propertyConditionsOf(hint)) || hasCondition(conditionsOf(hint)))) return void pickFind(st, hint);
+      pickRef.current = st;
+      return void reply(PICK_ASK, { actions: ["취소"] });
+    }
+    if (query.type === "listedField") {
+      try {
+        const loaded = await loadListedPropertiesListForEntry();
+        if (!loaded.ok) return void reply(SEARCH_FAILED);
+        out = answerListedField(query, { items: loaded.items, myId });
+      } catch {
+        return void reply(SEARCH_FAILED);
+      }
+    } else if (query.type === "propertyFind") {
       try {
         const loaded = await loadListedPropertiesListForEntry();
         if (!loaded.ok) return void reply(SEARCH_FAILED);
@@ -1642,6 +1725,7 @@ export function AiAssistantPanel({
       handleAgenda(spoken);
       return;
     }
+    if (pickRef.current && handlePick(spoken)) return;
     if (custReg.current && handleCustReg(spoken)) return;
     if (propReg.current && handlePropReg(spoken)) return;
     if (fill.current && fillStep(spoken)) return;

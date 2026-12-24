@@ -612,7 +612,10 @@ describe("8단계: 고객 칸 읽기·채우기", () => {
     assert.ok(r.fill && r.fill.field === "custElevator" && r.fill.customerId === "c1" && r.text.includes("엘리베이터 값이 들어 있지 않아요"), JSON.stringify(r));
     assert.ok(ask("김철수 고객 대출", [cust({ loanNeeded: "유" })]).text.includes("대출은 필요"));
     const dup = ask("김철수 고객 메모", [cust(), cust({ id: "c2", phone: "010-9999-0000" })]);
-    assert.ok(dup.actions?.[1] === "김철수(0000) 고객 메모", JSON.stringify(dup));
+    assert.ok(dup.actions?.[1] === "김철수 0000 고객 메모", JSON.stringify(dup));
+    const byCond = ask("김철수 고객 메모", [cust({ budget: "전세 2억~3억" }), cust({ id: "c2", phone: "010-9999-0000", dealType: "월세", roomType: "원룸", budget: "보증금 1000만원 · 월 50만원", deposit: 1000, depositTo: 1000, monthlyRent: 50 })]);
+    assert.ok(byCond.actions?.[0]?.startsWith("김철수 · 전세") && byCond.actions[1]?.includes("월세"), JSON.stringify(byCond));
+    assert.ok(ask("전세 2억 투룸 손님 메모", [cust({ budget: "전세 2억~3억" })]).text.includes("김철수 고객"), "이름 없이 조건만으로 찾는다");
     assert.ok(ask("김철수(0000) 고객 메모", [cust(), cust({ id: "c2", phone: "010-9999-0000", notes: "남향 선호" })]).text.includes("메모: 남향 선호"));
     assert.ok(ask("박영희 고객 메모", [cust()]).text.includes("찾지 못했어요"));
     for (const t of ["김철수 전화번호 알려줘", "김철수 고객 전화번호", "김철수 고객 메모 남겨줘", "김철수 고객 계약완료", "김철수 고객 매물 찾아줘", "신규 고객 메모"]) assert.equal(parseValueQuestion(t, NOW)?.type === "customerField", false, t);
@@ -668,7 +671,7 @@ describe("9단계: 이미 있는 값 바꾸기(이전 값 → 새 값, [바꾸�
     assert.deepEqual([c.type, c.change.value], ["customerField", "1월 5일"]);
     const sf = parseValueQuestion("내일 임장 일정 장소 강남역 2번 출구로 바꿔줘", NOW) as { type: string; change: { value?: string } };
     assert.deepEqual([sf.type, sf.change.value], ["scheduleField", "강남역 2번 출구"]);
-    for (const t of ["내일 방문 일정 시간 바꿔줘", "내일 일정 오후 3시로 바꿔줘", "관리비 바꿔줘"]) assert.equal(parseValueQuestion(t, NOW), null, t);
+    for (const t of ["내일 방문 일정 시간 바꿔줘", "내일 일정 오후 3시로 바꿔줘"]) assert.equal(parseValueQuestion(t, NOW), null, t);
   });
   it("값이 있으면 새 값을 받고, 비어 있으면 채우기로, 비서가 못 바꾸는 칸이면 화면 안내", () => {
     const r = askP("내일 방문 일정 첫 번째 매물 관리비 8만원으로 바꿔줘", [S9([P()])]);
@@ -741,13 +744,15 @@ describe("일정 고객 연결(채우기·바꾸기)", () => {
   });
   it("말 읽기: 이름과 번호 끝 네 자리, 조사·님 떼기", () => {
     const parse = (t: string) => parseFillValue(t, "schedCustomer");
-    assert.equal(parse("김철수"), "김철수|");
-    assert.equal(parse("김철수 고객님"), "김철수|");
-    assert.equal(parse("김철수 1234"), "김철수|1234");
+    assert.equal(parse("김철수"), "김철수");
+    assert.equal(parse("김철수 고객님"), "김철수 고객님");
+    assert.equal(parse("김철수 1234"), "김철수 1234");
+    assert.equal(parse("전세 2억 투룸"), "전세 2억 투룸");
     assert.equal(parse("4시"), null);
+    assert.equal(parse("내일 오후"), null);
   });
   it("한 명이면 연결하고 직접 적은 연락처·이름은 지운다(저장 전 안내 포함)", () => {
-    const r = plan(S("visit", { contactPhone: "01099998888" }), "김철수|", [C("c1", "김철수", "010-1234-5678")]);
+    const r = plan(S("visit", { contactPhone: "01099998888" }), "김철수", [C("c1", "김철수", "010-1234-5678")]);
     assert.ok(!("error" in r));
     if ("error" in r) return;
     assert.equal(r.scheduleNext?.customerId, "c1");
@@ -757,41 +762,66 @@ describe("일정 고객 연결(채우기·바꾸기)", () => {
   });
   it("같은 이름이 여럿이면 번호 끝 네 자리를 되묻고, 말하면 그 고객을 연결한다", () => {
     const cs = [C("c1", "김철수", "010-1111-1234"), C("c2", "김철수", "010-2222-5678")];
-    const a = plan(S("visit"), "김철수|", cs);
-    assert.ok("error" in a && a.retry === true && /5678/.test(a.error));
-    const b = plan(S("visit"), "김철수|5678", cs);
+    const a = plan(S("visit"), "김철수", cs);
+    assert.ok("error" in a && a.retry === true && /5678/.test(a.error) && a.choices?.includes("김철수 5678"));
+    const b = plan(S("visit"), "김철수 5678", cs);
     assert.ok(!("error" in b) && b.scheduleNext?.customerId === "c2");
-    const c = plan(S("visit"), "김철수|9999", cs);
+    const c = plan(S("visit"), "김철수 9999", cs);
     assert.ok("error" in c && c.retry === true);
   });
+  it("같은 이름은 거래종류·금액·유형 조건으로 구분해 버튼으로 고르고, 이름 없이 조건만으로도 찾는다", () => {
+    const cs = [
+      C("c1", "김철수", "010-1111-1234", { dealType: "전세", roomType: "투룸", deposit: 20000, depositTo: 30000, budget: "보증금 2억~3억" }),
+      C("c2", "김철수", "010-2222-5678", { dealType: "월세", roomType: "원룸", deposit: 1000, depositTo: 1000, monthlyRent: 50, budget: "보증금 1000만원 · 월 50만원" }),
+      C("c3", "박영희", "010-3333-0000", { dealType: "전세", roomType: "투룸", deposit: 15000, depositTo: 15000, budget: "보증금 1억 5000만원" }),
+    ];
+    const a = plan(S("visit"), "김철수", cs);
+    assert.ok("error" in a && a.retry === true && a.choices?.length === 2 && a.choices[0] === "김철수 · 전세 2억~3억 · 투룸", JSON.stringify(a));
+    // 버튼 글자를 그대로 말하면 그 고객이 연결된다
+    for (const [label, id] of [[a.choices![0]!, "c1"], [a.choices![1]!, "c2"]] as const) {
+      const r = plan(S("visit"), label, cs);
+      assert.ok(!("error" in r) && r.scheduleNext?.customerId === id, `${label} → ${JSON.stringify(r)}`);
+    }
+    assert.ok(!("error" in plan(S("visit"), "김철수 월세", cs)));
+    const nameless = plan(S("visit"), "전세 2억 투룸", cs);
+    assert.ok(!("error" in nameless) && nameless.scheduleNext?.customerId === "c1");
+    // 조건에 맞는 고객이 둘이면 버튼으로 되묻는다
+    const two = plan(S("visit"), "전세 투룸", cs);
+    assert.ok("error" in two && two.choices?.length === 2);
+    // 이름(명칭)에 조건 말이 들어 있는 고객
+    const named = plan(S("visit"), "성내 투룸", [C("c9", "성내 투룸 손님", "010-9999-1111", { dealType: "매매", roomType: "아파트", deposit: 50000, depositTo: 50000 })]);
+    assert.ok(!("error" in named) && named.scheduleNext?.customerId === "c9");
+  });
   it("없는 고객·남의 고객·계약완료 고객은 연결하지 않는다", () => {
-    const r1 = plan(S("visit"), "박영희|", [C("c1", "김철수", "010-1234-5678")]);
+    const r1 = plan(S("visit"), "박영희", [C("c1", "김철수", "010-1234-5678")]);
     assert.ok("error" in r1 && r1.retry === true);
-    const r2 = plan(S("visit"), "김철수|", [C("c1", "김철수", "010-1234-5678", { ownerUserId: "other" })]);
+    const r2 = plan(S("visit"), "김철수", [C("c1", "김철수", "010-1234-5678", { ownerUserId: "other" })]);
     assert.ok("error" in r2);
-    const r3 = plan(S("visit"), "김철수|", [C("c1", "김철수", "010-1234-5678", { contractCompleted: true })]);
+    const r3 = plan(S("visit"), "김철수", [C("c1", "김철수", "010-1234-5678", { contractCompleted: true })]);
     assert.ok("error" in r3);
   });
   it("바꾸기: 다른 고객으로, 같은 고객이면 바꾸지 않고, 이전 값을 알려 준다", () => {
     const cs = [C("c1", "김철수", "010-1234-5678"), C("c2", "박영희", "010-5555-6666")];
-    const r = plan(S("visit", { customerId: "c1" }), "박영희|", cs, true);
+    const r = plan(S("visit", { customerId: "c1" }), "박영희", cs, true);
     assert.ok(!("error" in r));
     if ("error" in r) return;
     assert.equal(r.scheduleNext?.customerId, "c2");
     assert.equal(r.before, "고객은 김철수이에요.");
-    const same = plan(S("visit", { customerId: "c1" }), "김철수|", cs, true);
+    const same = plan(S("visit", { customerId: "c1" }), "김철수", cs, true);
     assert.ok("error" in same && /이미/.test(same.error));
   });
   it("남의 일정·고객 칸이 없는 일정에는 연결하지 않는다", () => {
     const cs = [C("c1", "김철수", "010-1234-5678")];
-    assert.ok("error" in plan(S("visit", { ownerUserId: "other" }), "김철수|", cs));
-    assert.ok("error" in plan(S("outing"), "김철수|", cs));
+    assert.ok("error" in plan(S("visit", { ownerUserId: "other" }), "김철수", cs));
+    assert.ok("error" in plan(S("outing"), "김철수", cs));
   });
   it("말 읽기: 바꾸기·연결·읽기 말은 일정 고객 칸으로 읽고, 일정 옮기기는 가로채지 않는다", () => {
     const q = (t: string) => parseValueQuestion(t, NOW) as { type?: string; field?: string; change?: { value?: string } } | null;
     assert.equal(q("내일 방문 일정 고객 박영희로 바꿔줘")?.field, "schedCustomer");
     assert.equal(q("내일 방문 일정 고객 박영희로 바꿔줘")?.change?.value, "박영희");
     assert.equal(q("내일 방문 일정에 박영희 고객 연결해줘")?.change?.value, "박영희");
+    assert.equal(q("내일 방문 일정 고객 전세 2억 투룸으로 바꿔줘")?.change?.value, "전세 2억 투룸");
+    assert.equal(q("내일 방문 일정에 전세 2억 투룸 손님 연결해줘")?.change?.value, "전세 2억 투룸");
     assert.equal(q("내일 방문 일정 고객 누구야")?.field, "schedCustomer");
     assert.equal(q("내일 계약서 일정 김철수 고객 날짜 모레로 바꿔줘"), null);
     assert.equal(q("김철수 고객 내일 방문 일정 4시로 바꿔줘"), null);

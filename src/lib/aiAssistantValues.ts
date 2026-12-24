@@ -11,7 +11,8 @@ import { formatUnitCountsLine, isBuildingType, isLandType } from "@/lib/constant
 import { FIELD_DEFS, fieldDef, fieldOfText, isHowToText, type FieldId } from "@/lib/aiAssistantFields";
 import { FILL_LATER, FILL_START, type FillOffer } from "@/lib/aiAssistantFill";
 import { custFieldDef, customerFieldOfText, isCustField, valueOfCustomer, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
-import { findCustomerMatches } from "@/lib/aiAssistantAgenda";
+import { describeProperty, hasPropertyCondition, propertyConditionsOf } from "@/lib/aiAssistantPropertyPick";
+import { conditionsOf, findCustomersByText, hasCondition, pickPrompt } from "@/lib/aiAssistantCustomerPick";
 import { isSchedField, scheduleFieldOfText, schedFieldDef, valueOfSchedule, type SchedFieldId } from "@/lib/aiAssistantScheduleFields";
 import { isPrivateItem, propertyEntry, type SearchResult } from "@/lib/aiAssistantSearch";
 import { formatBuildingParking, formatMoney, formatParkingFeeText, formatPhone, getPropertyMoveInLabel } from "@/lib/format";
@@ -44,7 +45,11 @@ export type ValueQuery =
   /** 일정 자체의 칸(장소·연락처·일정명·메모) 묻기. howTo 이면 입력 방법 답 */
   | { type: "scheduleField"; field: SchedFieldId; date?: string; time?: string; kinds: ScheduleKind[]; howTo?: boolean; change?: ChangeAsk }
   /** 고객 한 명의 칸(희망 입주일·대출·메모 등) 묻기. last4 는 같은 이름 고객을 고를 때 쓰는 번호 뒤 4자리 */
-  | { type: "customerField"; field: CustFieldId; name: string; last4?: string; howTo?: boolean; change?: ChangeAsk }
+  | { type: "customerField"; field: CustFieldId; name: string; last4?: string; howTo?: boolean; change?: ChangeAsk; id?: string }
+  /** 대상(매물·고객)을 말하지 않은 값 묻기·바꾸기: 기억나는 정보를 물어 대상을 찾은 뒤 이어서 처리한다. hint 는 말에 이미 들어 있던 대상 설명 */
+  | { type: "pickTarget"; propField: ValueField | null; custField: CustFieldId | null; hint: string; change?: ChangeAsk }
+  /** 매물 목록의 매물 한 건의 칸(대상 고르기로 정해진 뒤) */
+  | { type: "listedField"; field: ValueField; listedId: string; change?: ChangeAsk }
   | { type: "propertyFind"; field: ValueField | null; filters: PropertyFilters };
 
 /** 앞 답의 대상 기억(10분): 이어 묻기와 정정 말에 쓴다 */
@@ -135,6 +140,10 @@ const fieldMatchOf = (q: ValueQuery): RegExp | null => {
   if (q.type === "scheduleProperty" && q.field) return fieldDef(q.field).match;
   if (q.type === "scheduleField") return schedFieldDef(q.field).match;
   if (q.type === "customerField") return custFieldDef(q.field).match;
+  if (q.type === "pickTarget") {
+    const parts = [q.propField ? fieldDef(q.propField).match.source : "", q.custField ? custFieldDef(q.custField).match.source : ""].filter(Boolean);
+    return parts.length ? new RegExp(parts.join("|")) : null;
+  }
   return null;
 };
 
@@ -157,13 +166,15 @@ export function parseValueQuestion(raw: string, now: Date = new Date()): ValueQu
   const target = parseValueBase(body.slice(0, cut), now, true);
   if (!target || target.type !== first.type) return null;
   const value = body.slice(cut).replace(/^\s*(?:은|는|을|를|이|가|도|만)\s*/, "").replace(/\s*(?:인\s*걸로|걸로|으로|로|라고|이라고|인)\s*$/, "").trim();
-  if (target.type !== "scheduleProperty" && target.type !== "scheduleField" && target.type !== "customerField") return null;
-  // 고객 칸 바꾸기의 새 값은 사람 이름(과 번호 끝 네 자리)뿐이다. 날짜·시간 말이면 일정 옮기기이므로 맡지 않는다
-  if (target.type === "scheduleField" && target.field === "schedCustomer" && value && (!/^[가-힣]{2,4}(?:\s*\(?\d{4}\)?)?$/.test(value) || /날짜|시간|오전|오후|모레|내일|오늘|다음|이번|요일|일정|스케줄/.test(value))) return null;
-  // "김철수 고객 연결해줘"처럼 이름이 고객 말 앞에 있으면 그 이름이 새 값이다
+  if (target.type !== "scheduleProperty" && target.type !== "scheduleField" && target.type !== "customerField" && target.type !== "pickTarget") return null;
+  // 고객 칸 바꾸기의 새 값은 고객을 가리키는 말(이름·명칭·거래종류·금액·유형)뿐이다. 날짜·시간 말이면 일정 옮기기이므로 맡지 않는다
+  if (target.type === "scheduleField" && target.field === "schedCustomer" && value && (schedFieldDef("schedCustomer").parse(value) === null || /날짜|시간|오전|오후|모레|내일|오늘|다음|이번|요일|일정|스케줄/.test(value))) return null;
+  // "김철수 고객 연결해줘", "일정에 전세 2억 투룸 손님 연결해줘"처럼 고객 말 앞에 있으면 그 말이 새 값이다
   if (target.type === "scheduleField" && target.field === "schedCustomer" && !value) {
+    const between = body.match(/(?:일정|스케줄)\s*(?:에|에게)?\s*(.+?)\s*(?:고객|손님)\s*$/)?.[1]?.trim();
     const nm = body.match(/([가-힣]{2,4})(?:\((\d{4})\))?\s*(?:고객|손님)/);
-    if (nm && !CUSTOMER_STOP.has(nm[1]!) && !/일정|스케줄|계약|방문|임장|잔금|입주|기타|업무|이번|다음/.test(nm[1]!)) return { ...target, change: { value: `${nm[1]}${nm[2] ? ` ${nm[2]}` : ""}` } } as ValueQuery;
+    const guess = between && schedFieldDef("schedCustomer").parse(between) !== null ? between : nm && !CUSTOMER_STOP.has(nm[1]!) && !/일정|스케줄|계약|방문|임장|잔금|입주|기타|업무|이번|다음/.test(nm[1]!) ? `${nm[1]}${nm[2] ? ` ${nm[2]}` : ""}` : "";
+    if (guess) return { ...target, change: { value: guess } } as ValueQuery;
   }
   return { ...target, change: { value: value || undefined } } as ValueQuery;
 }
@@ -190,7 +201,10 @@ function parseValueBase(raw: string, now: Date = new Date(), changing = false): 
     return { type: "scheduleProperty", field, kinds: [] };
   }
   // 고객 한 명의 칸: "김철수 고객 희망 입주일", "박민수 손님 대출" (이름과 고객·손님 말이 있어야 한다)
-  const nameHit = raw.match(/([가-힣]{2,4})(?:\((\d{4})\))?\s*(?:고객|손님)/);
+  let nameHit = raw.match(/([가-힣]{2,4})(?:\((\d{4})\))?\s*(?:고객|손님)/);
+  // 이름 대신 "전세 2억 투룸 손님"처럼 거래종류·금액·유형으로 말한 고객: 고객·손님 말 앞 전체를 찾는 말로 쓴다
+  const pre = raw.match(/^(.{1,40}?)\s*(?:고객|손님)/)?.[1]?.trim();
+  if (pre && !/일정|스케줄|매물|집/.test(pre) && hasCondition(conditionsOf(pre))) nameHit = [raw, pre] as unknown as RegExpMatchArray;
   const custField = customerFieldOfText(n.replace(/([가-힣]{2,4})(?:\(\d{4}\))?(?:고객|손님)/, ""));
   if (nameHit && custField && !CUSTOMER_STOP.has(nameHit[1]!) && !hasProperty && !/(만들|등록|추가|잡아|넣어|적어|남겨|저장|바꿔|바꾸|수정|변경|옮겨|삭제|지워|취소|완료|전화걸|걸어|연락해|채팅|카톡|문자|알림|계약|찾아|검색|일정|스케줄|전화번호)/.test(n)) {
     if (isHowToText(n)) return { type: "customerField", field: custField, name: nameHit[1]!, howTo: true };
@@ -215,7 +229,7 @@ function parseValueBase(raw: string, now: Date = new Date(), changing = false): 
   const maintenanceValue = /관리비/.test(n) ? parseManwon(n) : undefined;
   const createdAsk = createdRange(n, today);
   const wantsFind = maintenanceValue !== undefined || !!createdAsk || (field === "maintenance" && /[가-힣]{1,6}동|상가|원룸|투룸|빌라|아파트|오피스텔/.test(n)) || (field === "price" && !!createdAsk);
-  if (!/일정|스케줄|채팅|고객|손님|변경|수정|바꿔|네비|길안내|전화|걸어/.test(n) && (hasProperty || /[가-힣]{1,6}동/.test(n)) && wantsFind) {
+  if (!changing && !/일정|스케줄|채팅|고객|손님|변경|수정|바꿔|네비|길안내|전화|걸어/.test(n) && (hasProperty || /[가-힣]{1,6}동/.test(n)) && wantsFind) {
     const words: string[] = [];
     const dong = n.match(/([가-힣]{1,6}(?:동|읍|면))/);
     const gu = n.match(/([가-힣]{1,4}구)/);
@@ -233,6 +247,19 @@ function parseValueBase(raw: string, now: Date = new Date(), changing = false): 
     const created = createdRange(n, today);
     if (created) filters.createdOn = created;
     return { type: "propertyFind", field: maintenanceValue !== undefined && !field ? null : field === "maintenance" && maintenanceValue !== undefined ? null : field, filters };
+  }
+  // 대상을 말하지 않은 값 묻기·바꾸기("관리비 8만원으로 바꿔줘", "엘리베이터 있어?"): 대상을 물어 이어서 처리한다
+  const propField = field;
+  const custKey = propField ? null : customerFieldOfText(n);
+  if ((propField || custKey) && !/(일정|스케줄|채팅|카톡|문자|알림|네비|길안내|전화걸|걸어|만들|등록|추가|삭제|지워|취소|완료|계약|고객|손님|그집|이집|방금|아까|비밀번호|계정|공유|팀|관리자|권한|탈퇴|로그인|매물|가격|변경)/.test(n) && !isHowToText(n)) {
+    const question = /(?:알려(?:줘|주세요|줄래)?|얼마(?:야|예요|에요|지|인가요)?|뭐야|뭔지|뭐예요|있어|없어|가능|몇|어때|어떻게돼|어떤가)[요?]*$/.test(n);
+    const re = fieldMatchOf({ type: "pickTarget", propField, custField: custKey, hint: "" });
+    const m = re ? re.exec(n) : null;
+    const hint = m ? raw.slice(0, rawIndexOfNorm(raw, m.index)).trim() : "";
+    // 바꾸기는 말투가 분명해 대상이 없어도 받는다. 묻기는 다른 질문("시세 알려줘", "집주인 전화번호")을 가로채지 않도록 대상 정보가 말에 있을 때만 받는다
+    if (changing || (question && !/시세|이자|보험|세금|취득세|조건|수수료|금리/.test(n) && (hasPropertyCondition(propertyConditionsOf(hint)) || hasCondition(conditionsOf(hint))))) {
+      return { type: "pickTarget", propField, custField: custKey, hint };
+    }
   }
   return null;
 }
@@ -480,15 +507,12 @@ export function answerScheduleProperty(q: Extract<ValueQuery, { type: "scheduleP
 /** 이름으로 내 고객을 찾아 칸 하나를 읽는다. 같은 이름이 여럿이면 번호 뒤 4자리로 고르게 한다. 비어 있으면 채우자고 제안한다 */
 export function answerCustomerField(q: Extract<ValueQuery, { type: "customerField" }>, o: { customers: readonly Customer[]; myId: string | null }): ValueReply {
   const def = custFieldDef(q.field);
-  let found = findCustomerMatches(q.name, o.customers, o.myId);
-  if (q.last4) found = found.filter((c) => (c.phone ?? "").replace(/\D/g, "").endsWith(q.last4!));
-  if (found.length === 0) return { text: `이름이 ${q.name}인 내 고객을 찾지 못했어요. 계약이 끝났거나 공유받은 고객은 찾지 않아요.` };
-  if (found.length > 1 && q.change) return { text: `이름이 ${q.name}인 고객이 ${found.length}명 있어요. 번호 뒤 4자리를 넣어 다시 말씀해 주세요. 예) ${q.name}(1234) 고객 ${def.label} 바꿔줘` };
+  const word = `'${q.name}${q.last4 ? ` ${q.last4}` : ""}'`;
+  const found = q.id ? o.customers.filter((c) => c.id === q.id && !c.contractCompleted && (c.ownerUserId || c.createdBy) === o.myId) : findCustomersByText(`${q.name}${q.last4 ? ` ${q.last4}` : ""}`, o.customers, o.myId);
+  if (found.length === 0) return { text: `내 고객 중에서 ${word}에 맞는 고객을 찾지 못했어요. 이름이나 '전세 2억 투룸'처럼 거래종류·금액·유형으로 말씀해 주세요. 계약이 끝났거나 공유받은 고객은 찾지 않아요.` };
   if (found.length > 1) {
-    return {
-      text: `이름이 ${q.name}인 고객이 ${found.length}명 있어요. 어느 고객인지 골라 주세요.`,
-      actions: found.slice(0, 5).map((c) => `${c.name}(${(c.phone ?? "").replace(/\D/g, "").slice(-4)}) 고객 ${def.label}`),
-    };
+    const pick = pickPrompt(found, word);
+    return { text: pick.text, actions: pick.choices.map((l) => `${l} 고객 ${def.label}`) };
   }
   const c = found[0]!;
   const who = `${c.name} 고객`;
@@ -527,6 +551,21 @@ export function answerScheduleField(q: Extract<ValueQuery, { type: "scheduleFiel
   if (v.state === "has") return { text: `${prefix}의 ${v.text}`, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined };
   if (v.state === "empty") return { text: `${prefix}: ${v.text} 채우시겠어요? 입력 예) ${schedFieldDef(q.field).example}`, actions: [FILL_START, FILL_LATER], fill: { field: q.field, scheduleId: e.id, label: prefix } };
   return { text: `${prefix}: ${v.text}` };
+}
+
+// ── 매물 목록의 매물 한 건 ───────────────────────────────────────────────────
+
+/** 대상 고르기로 정해진 내 매물의 칸 하나를 읽거나(비어 있으면 채우기 제안) 바꾼다 */
+export function answerListedField(q: Extract<ValueQuery, { type: "listedField" }>, o: { items: readonly ListedProperty[]; myId: string | null }): ValueReply {
+  const p = o.items.find((x) => x.id === q.listedId);
+  if (!p || !isPrivateItem(p, o.myId) || p.contractCompleted) return { text: "내 매물만 다룰 수 있어요. 매물을 찾지 못했거나 공유·계약 완료된 매물이에요." };
+  const who = `${describeProperty(p).split(" · ")[0] || "주소 미입력"} 매물`;
+  const v = valueOfProperty(p, q.field);
+  const def = fieldDef(q.field);
+  if (q.change) return changeReply({ who, state: v.state, text: v.text, fillable: def.fillable, example: def.example, offer: { field: q.field, listedId: p.id, label: who }, value: q.change.value });
+  if (v.state === "value") return { text: `${who}의 ${v.text}`, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined };
+  if (v.state === "empty" && def.fillable) return { text: `${who}: ${v.text} 채우시겠어요? 입력 예) ${def.example}`, actions: [FILL_START, FILL_LATER], fill: { field: q.field, listedId: p.id, label: who } };
+  return { text: `${who}: ${v.text}` };
 }
 
 // ── 임장 주소 ───────────────────────────────────────────────────────────────

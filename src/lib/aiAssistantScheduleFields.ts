@@ -8,7 +8,7 @@ import { isPrivateOwn } from "@/lib/aiAssistantSchedule";
 import { parsePhoneInput, type FieldState } from "@/lib/aiAssistantFields";
 import type { FillBlocked, FillPlan } from "@/lib/aiAssistantFill";
 import { formatPhone } from "@/lib/format";
-import { findCustomerMatches } from "@/lib/aiAssistantAgenda";
+import { conditionsOf, findCustomersByText, hasCondition, pickPrompt } from "@/lib/aiAssistantCustomerPick";
 import { agendaHasAddress, agendaHasCustomer, parseContactRole, scheduleKindOf, SCHEDULE_LABEL } from "@/lib/scheduleAgenda";
 import { visitMemoFields, visitNotes } from "@/lib/visitPlace";
 import type { Customer, Schedule } from "@/lib/types";
@@ -87,20 +87,20 @@ export const SCHEDULE_FIELD_DEFS: readonly SchedFieldDef[] = [
     label: "고객",
     // 연락처·연락처 역할이 먼저 맞고, 그 밖의 "고객 ○○로 바꿔줘/연결해줘/누구야"는 고객 칸이다
     match: /고객|손님/,
-    example: "김철수 (같은 이름이 여럿이면 '김철수 1234'처럼 전화번호 끝 네 자리도)",
-    howTo: "내 등록 고객의 이름을 말씀하세요. 같은 이름이 여럿이면 '김철수 1234'처럼 전화번호 끝 네 자리도 말씀해 주세요. 방문·계약서·잔금·입주 일정에만 고객 칸이 있어요. 고객을 연결하면 직접 적어 둔 연락처는 지워지고 고객 정보의 번호를 써요.",
+    example: "김철수 / 전세 2억 투룸 (같은 이름이 여럿이면 거래종류·금액·유형으로 골라요)",
+    howTo: "내 등록 고객의 이름이나 명칭을 말씀하세요. 이름이 기억나지 않으면 '전세 2억 투룸'처럼 거래종류·금액·찾는 유형으로도 찾아요. 여럿이면 버튼으로 골라요. 방문·계약서·잔금·입주 일정에만 고객 칸이 있어요. 고객을 연결하면 직접 적어 둔 연락처는 지워지고 고객 정보의 번호를 써요.",
     state: (s) => (!agendaHasCustomer(scheduleKindOf(s)) ? "noSlot" : s.customerId || (s.guestName ?? "").trim() ? "has" : "empty"),
     noSlotText: (s) => `${kindWord(s)}에는 고객 칸이 없어요. 방문·계약서·잔금·입주 일정에만 있어요.`,
-    // 값은 "이름|끝네자리"로 읽는다. 실제 고객 찾기는 저장 계획(planScheduleFill)이 한다
+    // 말한 그대로(이름·명칭·거래종류·금액·유형)를 값으로 두고, 실제 고객 찾기는 저장 계획(planScheduleFill)이 한다
     parse: (raw) => {
-      const t = raw.replace(/[.!?]+$/g, "").trim();
-      const last4 = t.match(/(\d{4})\s*$/)?.[1] ?? "";
-      const name = t.replace(/(\d{4})\s*$/, "").replace(/\s*(?:고객님|고객|손님|님)\s*$/g, "").replace(/(?:으로|로|에게|한테|이에요|예요|입니다|이요|이야|을|를)$/g, "").replace(/\s+/g, "");
-      return /^[가-힣A-Za-z]{2,20}$/.test(name) ? `${name}|${last4}` : null;
+      const t = raw.replace(/[.!?]+$/g, "").trim().replace(/\s*(?:으로|로|에게|한테|이에요|예요|입니다|이요|이야)$/g, "").trim();
+      if (!t || t.length > 40 || /\d{1,2}\s*시|오전|오후|내일|모레|오늘|날짜|시간|요일|일정|스케줄/.test(t)) return null;
+      const c = conditionsOf(t);
+      return hasCondition(c) || /^[가-힣A-Za-z0-9 ]{2,}$/.test(c.rest) ? t : null;
     },
-    apply: (s, v) => ({ ...s, customerId: "", guestName: v.split("|")[0]! }),
-    show: (v) => v.replace("|", " ").trim(),
-    ask: "연결할 고객 이름을 말씀해 주세요. 예) 김철수 (같은 이름이 여럿이면 '김철수 1234')",
+    apply: (s, v) => ({ ...s, customerId: "", guestName: v }),
+    show: (v) => v,
+    ask: "연결할 고객을 말씀해 주세요. 이름이나 명칭, 또는 거래종류·금액·유형으로요. 예) 김철수 / 전세 2억 투룸",
   },
   {
     id: "schedLocation",
@@ -194,16 +194,16 @@ export function planScheduleFill(o: { change?: boolean; field: SchedFieldId; sch
   return { scheduleNext: { ...next, updatedAt: (o.now ?? new Date()).toISOString() }, scheduleBase: sch, where: "이 일정" };
 }
 
-/** 일정에 등록 고객을 연결한다. 내 등록 고객 중 이름(과 번호 끝 네 자리)이 맞는 한 명만. 연결하면 직접 적은 연락처는 저장하지 않는다(일정 화면과 같은 규칙) */
+/** 일정에 등록 고객을 연결한다. 내 등록 고객 중 말(이름·명칭·거래종류·금액·유형)에 맞는 한 명만. 연결하면 직접 적은 연락처는 저장하지 않는다(일정 화면과 같은 규칙) */
 function planScheduleCustomer(o: { change?: boolean; value: string; customers?: readonly Customer[]; myId: string | null; now?: Date }, sch: Schedule): FillPlan | FillBlocked {
-  const [name, last4] = o.value.split("|");
-  const all = findCustomerMatches(name ?? "", o.customers ?? [], o.myId);
-  const hits = last4 ? all.filter((c) => digitsOf(c.phone).endsWith(last4)) : all;
+  const word = `'${o.value}'`;
+  const hits = findCustomersByText(o.value, o.customers ?? [], o.myId);
   if (hits.length === 0) {
-    return { error: all.length ? `${name} 고객 중 전화번호 끝이 ${last4}인 고객이 없어요.` : `내 등록 고객 중에서 '${name}'을(를) 찾지 못했어요. 이름을 다시 말씀해 주세요.`, retry: true };
+    return { error: `내 등록 고객 중에서 ${word}에 맞는 고객을 찾지 못했어요. 이름이나 '전세 2억 투룸'처럼 거래종류·금액·유형을 다시 말씀해 주세요.`, retry: true };
   }
   if (hits.length > 1) {
-    return { error: `'${name}' 고객이 ${hits.length}명이에요. 전화번호 끝 네 자리도 말씀해 주세요. 예) ${name} ${digitsOf(hits[0]!.phone).slice(-4)} (${hits.map((c) => digitsOf(c.phone).slice(-4)).join(", ")})`, retry: true };
+    const pick = pickPrompt(hits, word);
+    return { error: pick.text, retry: true, choices: pick.choices };
   }
   const c = hits[0]!;
   if (sch.customerId === c.id) return { error: `이미 ${c.name} 고객이 연결되어 있어요. 바꾸지 않았어요.` };
