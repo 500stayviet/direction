@@ -373,7 +373,7 @@ export function AiAssistantPanel({
     const key = custRegNextKey(s);
     if (!key) {
       custReg.current = { ...s, asking: null, stage: "confirm", startedAt: Date.now() };
-      return void reply(`${lead}[고객 등록 중] 이대로 등록할까요?\n${custRegSummary(s)}\n공유는 하지 않고 나만 보는 고객으로 저장해요. 공유는 고객 화면에서 바꿀 수 있어요.`, { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
+      return void reply(`${lead}[고객 등록 중] 이대로 등록할까요?\n${custRegSummary(s)}\n공유는 하지 않고 나만 보는 고객으로 저장해요. 메모·희망 옵션을 더 넣거나 고치려면 말씀해 주세요.`, { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
     }
     custReg.current = { ...s, asking: key, stage: "ask", nameAsked: s.nameAsked || key === "name", startedAt: Date.now() };
     const choices = custRegChoices(key);
@@ -414,7 +414,7 @@ export function AiAssistantPanel({
     const key = propRegNextKey(s);
     if (!key) {
       propReg.current = { ...s, asking: null, stage: "confirm", startedAt: Date.now() };
-      return void reply(`${lead}[매물 등록 중] 이대로 등록할까요?\n${propRegSummary(s)}\n공유는 하지 않고 나만 보는 매물로 저장해요. 공유는 매물 화면에서 바꿀 수 있어요.`, { actions: [PROP_REG_SAVE, PROP_REG_CANCEL] });
+      return void reply(`${lead}[매물 등록 중] 이대로 등록할까요?\n${propRegSummary(s)}\n공유는 하지 않고 나만 보는 매물로 저장해요. 관리비·주차비·메모 등을 더 넣으려면 말씀해 주세요.`, { actions: [PROP_REG_SAVE, PROP_REG_CANCEL] });
     }
     propReg.current = { ...s, asking: key, stage: "ask", startedAt: Date.now() };
     reply(`${lead}[매물 등록 중] ${propRegAskText(s, key)}`, { actions: [...(propRegChoices(s, key) ?? []), PROP_REG_CANCEL] });

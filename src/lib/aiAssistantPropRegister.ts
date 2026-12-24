@@ -328,6 +328,29 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
     const ph = raw.match(/(?:임대인|집주인|매도인|주인|소유주|건물주|임차인|세입자)?\s*0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/);
     if (ph) put("연락처", answerPropField(s, "contacts", ph[0]));
   }
+  // 덧붙이는 칸(관리비·주차비·토지/건물 세부·메모): 키워드 뒤 ~ 다음 키워드 앞을 그 칸의 대답으로 읽는다. 이미 값이 있으면 덮어쓰지 않는다
+  const extraKeys: { re: RegExp; id: FieldId }[] = [
+    { re: /관리비/, id: "maintenance" },
+    { re: /주차비|주차료/, id: "parkingFee" },
+    { re: /지목/, id: "landCategory" },
+    { re: /용도지역/, id: "landUse" },
+    { re: /대지면적|토지면적/, id: "landArea" },
+    { re: /층수/, id: "floors" },
+    { re: /건축면적|건물면적/, id: "buildingArea" },
+    { re: /주차\s*대수/, id: "parkingSpaces" },
+    { re: /메모|특이사항/, id: "memo" },
+  ];
+  const ex = extraKeys.map((k) => ({ ...k, at: raw.search(k.re) })).filter((k) => k.at >= 0).sort((a, b) => a.at - b.at);
+  ex.forEach((h, i) => {
+    const def = fieldDef(h.id);
+    if (def.state?.(s.p) !== "empty") return;
+    // 메모는 말 끝까지(뒤 키워드가 있어도 메모 안의 말로 본다)
+    const end = h.id === "memo" ? raw.length : (ex[i + 1]?.at ?? raw.length);
+    const seg = raw.slice(h.at, end).replace(h.re, "").replace(/^\s*(?:는|은|가|이|:|-)?\s*/, "").replace(/\s*(?:라고|이라고)?\s*(?:적어|남겨|넣어|추가)\s*(?:줘요?|주세요|달라)?[.!]*$/, "").trim();
+    if (!seg) return;
+    const r = applyDef(s.p, h.id, seg);
+    put(def.label, r === null || isErr(r) ? r : { ...s, p: r });
+  });
   return { state: s, filled, error };
 }
 
@@ -435,6 +458,14 @@ export function propRegSummary(s: PropRegState): string {
   if (p.moveInVacant) rows.push("입주: 공실");
   else if (p.moveInNegotiable) rows.push("입주: 협의가능");
   else if (p.moveInFrom) rows.push(`입주: ${p.moveInSingle ? formatDisplayDate(p.moveInFrom) : `${formatDisplayDate(p.moveInFrom)} ~ ${formatDisplayDate(p.moveInTo || p.moveInFrom)}`}`);
+  if ((p.maintenanceFee ?? -1) >= 0 && p.maintenanceFee !== undefined) rows.push(`관리비: ${p.maintenanceFee === 0 ? "없음" : `${formatMoney(p.maintenanceFee)}원`}`);
+  if (p.parkingFee) rows.push(`주차비: 월 ${formatMoney(p.parkingFee)}원`);
+  if (p.landCategory) rows.push(`지목: ${p.landCategory}`);
+  if (p.landUse) rows.push(`용도지역: ${p.landUse}`);
+  if (p.landArea) rows.push(`대지면적: ${p.landArea}평`);
+  if (p.floorsAbove || p.floorsBasement) rows.push(`층수: 지하 ${p.floorsBasement ?? 0}층 · 지상 ${p.floorsAbove ?? 0}층`);
+  if (p.buildingArea) rows.push(`건축면적: ${p.buildingArea}평`);
+  if (p.notes?.trim()) rows.push(`메모: ${p.notes.length > 60 ? `${p.notes.slice(0, 60)}…` : p.notes}`);
   const phones = [p.tenantPhone && `임차인 ${formatPhoneInput(p.tenantPhone)}`, p.landlordPhone && `${p.dealType === "매매" ? "매도인" : "임대인"} ${formatPhoneInput(p.landlordPhone)}`].filter(Boolean);
   if (phones.length) rows.push(`연락처: ${phones.join(" · ")}`);
   return rows.join("\n");

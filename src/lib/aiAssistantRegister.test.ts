@@ -118,6 +118,17 @@ describe("10단계 신규 고객 등록: 끝까지 가서 만들기", () => {
   });
 });
 
+describe("10단계 신규 고객 등록: 덧붙이는 칸", () => {
+  it("메모와 희망 옵션을 읽고 요약에 보인다", () => {
+    const s = read("김철수 고객 010-1234-5678 원룸 월세 옵션 에어컨 냉장고 필요 메모 오전에만 연락");
+    assert.deepEqual(s.state.draft.preferredOptions, ["에어컨", "냉장고"]);
+    assert.equal(s.state.draft.notes, "오전에만 연락");
+  });
+  it("토지 고객은 옵션을 받지 않는다", () => {
+    assert.deepEqual(read("이영수 고객 010-1111-2222 토지 매매 5억 옵션 에어컨 필요").state.draft.preferredOptions, []);
+  });
+});
+
 describe("10단계 신규 고객 등록: 시작 말", () => {
   it("이름·번호·조건이 있어야 말로 시작한다", () => {
     assert.equal(wantsCustomerRegister("김철수 고객 등록해줘 010-1234-5678"), true);

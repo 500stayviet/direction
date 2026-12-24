@@ -6,13 +6,14 @@
  */
 import { custFieldDef, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
 import { parseBuildingKind, parseMoneyInput, parsePhoneInput } from "@/lib/aiAssistantFields";
-import { ROOM_TYPES, needsRoomBathCounts } from "@/lib/constants";
+import { PROPERTY_OPTIONS, ROOM_TYPES, needsRoomBathCounts } from "@/lib/constants";
 import { buildCustomerFromDraft, customerValidationInputFromDraft, effectiveCustomerDealType } from "@/lib/customerFromDraft";
 import {
   applyCustomerDealType,
   applyCustomerDepositInput,
   applyCustomerRoomType,
   createCustomerFormDraft,
+  customerCanSelectOptions,
   type CustomerFormDraft,
 } from "@/lib/customerFormDraft";
 import { getMissingCustomerFields, type CustomerFieldKey } from "@/lib/customerValidation";
@@ -268,6 +269,16 @@ export function readCustSentence(s: CustRegState, raw: string): { state: CustReg
     const bc = raw.match(/화장실\s*(\d)\s*개?/);
     if (bc) put("화장실 수", applyDef(d, "custBathCount", bc[1]!));
   }
+  // 덧붙이는 내용: 메모(말 끝까지), 희망 옵션
+  const memoAt = raw.search(/메모|특이사항/);
+  if (memoAt >= 0 && !d.notes.trim()) {
+    const body = raw.slice(memoAt).replace(/^(?:메모|특이사항)\s*(?:는|은|:|-)?\s*/, "").replace(/\s*(?:라고|이라고)?\s*(?:적어|남겨|넣어|추가)\s*(?:줘요?|주세요|달라)?[.!]*$/, "").trim();
+    if (body) put("메모", applyDef(d, "custMemo", body));
+  }
+  if (customerCanSelectOptions(d.roomType) && !d.preferredOptions.length) {
+    const found = PROPERTY_OPTIONS.filter((o) => raw.includes(o));
+    if (found.length && /옵션|필요|원해|있어야|희망/.test(raw)) put("희망 옵션", { ...d, preferredOptions: found, optionsNone: false });
+  }
   return { state: { ...s, draft: d }, filled, error };
 }
 
@@ -351,6 +362,8 @@ export function custRegSummary(s: CustRegState): string {
   if (c.roomCount) rows.push(`방 ${c.roomCount}개 · 화장실 ${c.bathroomCount ?? "-"}개`);
   if (c.usableArea) rows.push(`평형: ${c.usableArea}평`);
   if (c.landCategory) rows.push(`지목: ${c.landCategory}`);
+  if (c.preferredOptions?.length) rows.push(`희망 옵션: ${c.preferredOptions.join("·")}`);
+  if (c.notes) rows.push(`메모: ${c.notes.length > 60 ? `${c.notes.slice(0, 60)}…` : c.notes}`);
   const g = groupDongsByGu(c.preferredDongs ?? []);
   const loc = Object.entries(g).map(([gu, dongs]) => `${gu} ${dongs.join("·")}`).join(", ");
   if (loc) rows.push(`희망 지역: ${loc}`);

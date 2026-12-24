@@ -108,6 +108,28 @@ describe("10단계 신규 매물 등록: 끝까지 가서 만들기", () => {
   });
 });
 
+describe("10단계 신규 매물 등록: 덧붙이는 칸", () => {
+  it("관리비·메모를 함께 읽고 요약에 보인다", () => {
+    const s = read("강동구 성내동 123-4 502호 원룸 월세 보증금 1000에 월세 50 관리비 6만원 메모 공동현관 비밀번호 1234").state;
+    assert.equal(s.p.maintenanceFee, 6);
+    assert.match(s.p.notes ?? "", /1234/);
+    assert.match(propRegSummary(s), /관리비: 6만원/);
+  });
+  it("토지 지목·대지면적, 건물 층수·건축면적을 읽는다", () => {
+    const land = read("성내동 100 토지 매매 5억 지목 대 대지면적 50평").state.p;
+    assert.equal(land.landCategory, "대");
+    assert.equal(land.landArea, 50);
+    const b = read("강남구 역삼동 55-1 건물 매매 20억 다세대주택 층수 지하 1층 지상 5층 건축면적 40평").state.p;
+    assert.equal(b.floorsAbove, 5);
+    assert.equal(b.buildingArea, 40);
+  });
+  it("이미 있는 값은 덮어쓰지 않는다", () => {
+    const first = read("강동구 성내동 123-4 502호 원룸 월세 관리비 6만원").state;
+    const again = readPropSentence(first, "관리비 9만원").state;
+    assert.equal(again.p.maintenanceFee, 6);
+  });
+});
+
 describe("10단계 신규 매물 등록: 시작 말", () => {
   it("값이 실려야 말로 시작한다", () => {
     assert.equal(wantsPropertyRegister("강동구 성내동 123-4 원룸 매물 등록해줘"), true);
