@@ -707,7 +707,7 @@ export function AiAssistantPanel({
       reply(`${tag} ${fillAskText(field)}`, { actions: [...fillChoices(field), "취소"] });
     };
     const take = (value: number | string) => {
-      if (field === "maintenance" && Number(value) > FEE_ASK_ABOVE && st.stage !== "big") {
+      if (field === "maintenance" && parseFloat(String(value)) > FEE_ASK_ABOVE && st.stage !== "big") {
         fill.current = { ...st, stage: "big", value, at: Date.now() };
         reply(`${tag} ${fillValueText(field, value)}이 맞나요?`, { actions: [FILL_YES, FILL_AGAIN, "취소"] });
       } else void fillConfirm(st, value);

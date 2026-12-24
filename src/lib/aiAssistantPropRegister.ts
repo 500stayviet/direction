@@ -461,7 +461,7 @@ export function propRegAskText(s: PropRegState, key: PropRegKey): string {
     case "monthlyRent":
       return "월세는 얼마인가요? 예) 50만원";
     case "maintenance":
-      return "관리비는 얼마인가요? 예) 6만원 (관리비가 없으면 '없어요')";
+      return fieldDef("maintenance").ask ?? "관리비를 말씀해 주세요.";
     case "loan":
       return fo("loan");
     case "elevator":
@@ -534,7 +534,7 @@ export function propRegSummary(s: PropRegState): string {
   if (p.moveInVacant) rows.push("입주: 공실");
   else if (p.moveInNegotiable) rows.push("입주: 협의가능");
   else if (p.moveInFrom) rows.push(`입주: ${p.moveInSingle ? formatDisplayDate(p.moveInFrom) : `${formatDisplayDate(p.moveInFrom)} ~ ${formatDisplayDate(p.moveInTo || p.moveInFrom)}`}`);
-  if ((p.maintenanceFee ?? -1) >= 0 && p.maintenanceFee !== undefined) rows.push(`관리비: ${p.maintenanceFee === 0 ? "없음" : `${formatMoney(p.maintenanceFee)}원`}`);
+  if ((p.maintenanceFee ?? -1) >= 0 && p.maintenanceFee !== undefined) rows.push(`관리비: ${p.maintenanceFee === 0 ? "없음" : `${formatMoney(p.maintenanceFee)}원${(p.maintenanceIncludes ?? []).length ? ` (포함: ${p.maintenanceIncludes.join("·")})` : ""}`}`);
   if (p.parkingFee) rows.push(`주차비: 월 ${formatMoney(p.parkingFee)}원`);
   if (p.landCategory) rows.push(`지목: ${p.landCategory}`);
   if (p.landUse) rows.push(`용도지역: ${p.landUse}`);

@@ -710,9 +710,9 @@ describe("9단계: 이미 있는 값 바꾸기(이전 값 → 새 값, [바꾸�
     assert.deepEqual([nb.floorsAbove, nb.floorsBasement], [5, 2]);
     const plan = planFill({ offer: offerC("maintenance"), value: 8, schedules: [S9([P()])], listed: [], myId: ME });
     const before = changeBeforeText(offerC("maintenance"), plan as never);
-    assert.equal(before, "관리비는 6만원이에요.");
+    assert.equal(before, "관리비는 6만원이에요. 포함 내역: 수도.");
     const t = changeConfirmText(offerC("maintenance"), 8, "이 일정", before);
-    assert.ok(t.includes("이전: 관리비는 6만원이에요 → 새 값: 8만원") && t.includes("이 일정에 저장할까요?"), t);
+    assert.ok(t.includes("이전: 관리비는 6만원이에요. 포함 내역: 수도 → 새 값: 8만원") && t.includes("이 일정에 저장할까요?"), t);
     assert.ok(changeConfirmText(offerC("memo"), "공동현관 1234", "이 일정", "").includes("덧붙여요(기존 메모는 지우지 않아요)"));
   });
   it("일정·고객 칸도 바꾼다(고객 희망 지역은 새 목록으로, 기존 값을 읽어 보여 줌)", () => {

@@ -306,7 +306,8 @@ export function valueOfProperty(p: Property, field: ValueField): OneValue {
   if (state === "empty" || state === "noSlot") return { state, text: field === "partnerPhone" ? "공동중개로 등록되어 있지만 전화번호 값이 들어 있지 않아요." : missingText(p, field, state) };
   if (field === "maintenance") {
     const fee = p.maintenanceFee!;
-    return { state: "value", text: fee === 0 ? "관리비는 0원(없음)으로 등록되어 있어요." : `관리비는 ${formatMoney(fee)}원이에요.` };
+    const inc = (p.maintenanceIncludes ?? []).length ? ` 포함 내역: ${p.maintenanceIncludes.join("·")}.` : "";
+    return { state: "value", text: fee === 0 ? "관리비는 0원(없음)으로 등록되어 있어요." : `관리비는 ${formatMoney(fee)}원이에요.${inc}` };
   }
   if (field === "tenantPhone" || field === "landlordPhone") {
     const phone = (p[field] ?? "").replace(/\D/g, "");

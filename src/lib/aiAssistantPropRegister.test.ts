@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { routeAiText } from "./aiAssistantRouter";
 import { getMissingRequiredFields } from "./propertyValidation";
+import { parseMaintenanceInput } from "./aiAssistantFields";
 import {
   answerPropDetail,
   answerPropField,
@@ -13,6 +14,7 @@ import {
   propRegDetailOf,
   propRegMissing,
   propRegNextKey,
+  propRegAskText,
   propRegSummary,
   readPropSentence,
   wantsPropertyRegister,
@@ -151,6 +153,20 @@ describe("10단계 신규 매물 등록: 덧붙이는 칸", () => {
     // 수정 화면(requireMaintenance 없음)은 막지 않는다
     assert.ok(!getMissingRequiredFields(w.p).includes("maintenance"));
     assert.ok(getMissingRequiredFields(w.p, { requireMaintenance: true }).includes("maintenance"));
+  });
+  it("관리비 질문은 금액과 포함 내역을 함께 받는다", () => {
+    assert.match(propRegAskText(read("강동구 성내동 123-4 502호 원룸 월세 보증금 1000에 월세 50").state, "maintenance"), /관리비가 있나요\? 있다면 얼마이고 포함 내역은 어떤 것들인가요\?/);
+    const w = read("강동구 성내동 123-4 502호 원룸 월세 보증금 1000에 월세 50").state;
+    const ok = answerPropField(w, "maintenance", "6만원, 인터넷·수도 포함") as PropRegState;
+    assert.equal(ok.p.maintenanceFee, 6);
+    assert.deepEqual(ok.p.maintenanceIncludes, ["인터넷", "수도"]);
+    assert.match(propRegSummary(ok), /관리비: 6만원 \(포함: 인터넷·수도\)/);
+    const only = answerPropField(w, "maintenance", "6만원") as PropRegState;
+    assert.deepEqual(only.p.maintenanceIncludes, []);
+    const none = answerPropField(w, "maintenance", "없어요") as PropRegState;
+    assert.equal(none.p.maintenanceFee, 0);
+    assert.deepEqual(none.p.maintenanceIncludes, []);
+    assert.equal(parseMaintenanceInput("인터넷 포함"), null);
   });
   it("세부 정보 버튼은 매물 종류별로 비어 있는 칸만 보여 준다(토지에는 주차비·관리비가 없다)", () => {
     const land = read("성내동 100 토지 매매 5억").state;

@@ -148,6 +148,44 @@ export function parseManwonInput(raw: string, opts: { zeroWords?: boolean; max?:
 }
 
 
+/** 관리비 포함 내역 말(등록 화면의 선택지와 같은 이름) */
+const INCLUDE_WORDS: [string, RegExp][] = [
+  ["인터넷", /인터넷|와이파이|wifi/gi],
+  ["TV", /티비|텔레비전|유선|tv/gi],
+  ["수도", /수도|물값/g],
+  ["가스", /가스/g],
+  ["전기", /전기/g],
+  ["청소", /청소/g],
+  ["주차", /주차/g],
+];
+
+/**
+ * "6만원", "6만원 인터넷·수도 포함", "없어요"를 읽는다. 값은 금액만이면 숫자, 포함 내역이 있으면 "6|인터넷,수도".
+ * 관리비가 0이면 포함 내역은 없다. 못 읽으면 null.
+ */
+export function parseMaintenanceInput(raw: string): number | string | null {
+  // "주차 가능"처럼 주차 말이 그냥 섞인 경우와 구분하려고 주차는 "포함"과 함께 말했을 때만 포함 내역으로 본다
+  const parkingIncluded = /주차(?:비)?\s*(?:도\s*)?포함|포함[^,]*주차/.test(raw);
+  const items = INCLUDE_WORDS.filter(([name, re]) => (name !== "주차" || parkingIncluded) && new RegExp(re.source, re.flags).test(raw)).map(([name]) => name);
+  let rest = raw;
+  for (const [, re] of INCLUDE_WORDS) rest = rest.replace(new RegExp(re.source, re.flags), " ");
+  rest = rest.replace(/포함(?:돼|되어|됩니다|이에요|해요|임|내역)?|내역|및|이랑|랑|하고|[·,/]/g, " ");
+  const fee = parseManwonInput(rest);
+  if (fee === null) return null;
+  if (fee === 0 || items.length === 0) return fee;
+  return `${fee}|${items.join(",")}`;
+}
+const maintenanceParts = (value: number | string): { fee: number; items: string[] } => {
+  const [fee, items] = String(value).split("|");
+  return { fee: Number(fee), items: (items ?? "").split(",").filter(Boolean) };
+};
+/** 관리비에 넣을 수 있는 포함 내역(주차는 주차가 되는 주거 매물만) */
+const withIncludes = <T extends Property>(p: T, value: number | string): T => {
+  const { fee, items } = maintenanceParts(value);
+  const allowed = items.filter((i) => i !== "주차" || (p.parkingType === "유" && canIncludeParkingInMaintenance({ ...p, maintenanceFee: fee })));
+  return { ...p, maintenanceFee: fee, ...(fee > 0 ? { maintenanceIncludes: allowed.length ? allowed : p.maintenanceIncludes } : { maintenanceIncludes: [] }) };
+};
+
 const KOR_COUNT: Record<string, number> = { 한: 1, 하나: 1, 일: 1, 두: 2, 둘: 2, 이: 2, 세: 3, 셋: 3, 삼: 3, 네: 4, 넷: 4, 사: 4, 다섯: 5, 오: 5, 여섯: 6, 육: 6, 일곱: 7, 칠: 7, 여덟: 8, 팔: 8 };
 /** "3개", "세 개", "두개요", "2"를 개수로. 못 읽으면 null */
 export function parseCountInput(raw: string): number | null {
@@ -415,16 +453,19 @@ export const FIELD_DEFS: readonly FieldDef[] = [
     id: "maintenance",
     label: "관리비",
     match: /관리비/,
-    example: "6만원 (관리비가 없으면 '없어요')",
-    howTo: "금액을 '6만원'처럼 말씀하세요. 관리비가 없으면 '없어요'라고 하면 0원으로 저장해요. 매매·토지·건물처럼 관리비 항목이 없는 매물은 입력하지 않아요.",
+    example: "6만원, 인터넷·수도 포함 / 6만원 (관리비가 없으면 '없어요')",
+    howTo: "금액과 포함 내역을 '6만원, 인터넷·수도 포함'처럼 말씀하세요(포함 내역은 인터넷·TV·수도·가스·전기·청소). 포함 내역이 없으면 금액만 말하고, 관리비가 없으면 '없어요'라고 하면 0원으로 저장해요. 매매·토지·건물처럼 관리비 항목이 없는 매물은 입력하지 않아요.",
     fillable: true,
     state: (p) => (hasNum(p.maintenanceFee) ? "has" : needsMaintenanceFee(p.dealType, p.roomType) ? "empty" : "noSlot"),
-    parse: (raw) => parseManwonInput(raw),
-    apply: (p, value) => ({ ...p, maintenanceFee: Number(value) }),
-    // 등록 화면과 같은 규칙: 관리비를 0으로 바꾸면 관리비 포함 항목을 비운다
-    change: (p, value) => ({ ...p, maintenanceFee: Number(value), ...(Number(value) > 0 ? {} : { maintenanceIncludes: [] }) }),
-    show: (v) => (Number(v) === 0 ? "0원(관리비 없음)" : `${formatMoney(Number(v))}원`),
-    ask: "관리비를 말씀해 주세요. 예) 6만원, 관리비가 없으면 '없어요'",
+    parse: parseMaintenanceInput,
+    apply: (p, value) => withIncludes(p, value),
+    // 등록 화면과 같은 규칙: 관리비를 0으로 바꾸면 관리비 포함 항목을 비운다. 포함 내역을 말하지 않으면 기존 내역은 그대로 둔다
+    change: (p, value) => withIncludes(p, value),
+    show: (v) => {
+      const { fee, items } = maintenanceParts(v);
+      return fee === 0 ? "0원(관리비 없음)" : `${formatMoney(fee)}원${items.length ? ` (포함: ${items.join("·")})` : ""}`;
+    },
+    ask: "관리비가 있나요? 있다면 얼마이고 포함 내역은 어떤 것들인가요? 예) 6만원, 인터넷·수도 포함 (포함 내역이 없으면 금액만, 관리비가 없으면 '없어요')",
     choices: ["없어요"],
   },
   {
