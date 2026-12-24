@@ -1457,7 +1457,7 @@ export function PropertyEditor({
                   ...(maintenanceFee > 0 ? {} : { maintenanceIncludes: [] }),
                 });
               }}
-              placeholder={requireArea ? "예) 10 (없으면 0)" : "예) 10"}
+              placeholder="예) 10"
             />
           </div>
         ) : null}
