@@ -1631,6 +1631,8 @@ export async function upsertListedProperty(
   });
   throwIfRestoreRejected(state.rejectReason, "매물");
   if (state.skipWrite) return peekProperties() ?? [property];
+  // 팀 공유 매물은 등록한 사람만 고친다(DB 055 와 같은 기준).
+  if (existing && existing.user_id !== actor.userId) throw new Error("팀원의 매물은 등록한 사람만 수정할 수 있어요.");
   const boundWorkspace = workspaceId || existing?.workspace_id || null;
   // 복구에서 고른 팀 공유는 팀 자격(워크스페이스 소속)이 없으면 OFF
   const shared = state.useRestoreRpc

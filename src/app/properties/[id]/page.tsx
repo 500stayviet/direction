@@ -70,7 +70,6 @@ import {
 } from "@/lib/storage";
 import {
   confirmForeignTeamDelete,
-  confirmForeignTeamEdit,
   isForeignTeamItem,
 } from "@/lib/teamActionGuard";
 import {
@@ -172,10 +171,7 @@ function PropertyDetailPageContent() {
     if (searchParams.get("restore") !== "1") return;
     restoreStarted.current = true;
     const myId = peekCurrentUser()?.id ?? agent?.id;
-    if (
-      isForeignTeamItem(property.createdBy, myId) &&
-      !confirmForeignTeamEdit("매물")
-    ) {
+    if (isForeignTeamItem(property.createdBy, myId)) {
       router.replace(`/properties/${property.id}`);
       return;
     }
@@ -578,7 +574,7 @@ function PropertyDetailPageContent() {
   };
 
   const startEditing = () => {
-    if (isForeign && !confirmForeignTeamEdit("매물")) return;
+    if (isForeign) return;
     setRestoreMode(false);
     setEditing(true);
   };
@@ -682,19 +678,21 @@ function PropertyDetailPageContent() {
                 내용 복사
               </DetailHeaderButton>
             ) : null}
-            <DetailHeaderButton
-              variant="customerDetail"
-              tone={editing ? "cancel" : "edit"}
-              onClick={() => {
-                if (editing) {
-                  cancelEditing();
-                } else {
-                  startEditing();
-                }
-              }}
-            >
-              {editing ? "취소" : "수정"}
-            </DetailHeaderButton>
+            {!isForeign || editing ? (
+              <DetailHeaderButton
+                variant="customerDetail"
+                tone={editing ? "cancel" : "edit"}
+                onClick={() => {
+                  if (editing) {
+                    cancelEditing();
+                  } else {
+                    startEditing();
+                  }
+                }}
+              >
+                {editing ? "취소" : "수정"}
+              </DetailHeaderButton>
+            ) : null}
             {!editing ? (
               <DetailHeaderButton
                 variant="customerDetail"
