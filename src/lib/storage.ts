@@ -1277,6 +1277,24 @@ export async function loadCustomerDetail(id: string, userId: string): Promise<Cu
   return item;
 }
 
+/**
+ * 일정에 연결된 원본 매물의 상태. missing 은 서버에서 없음·접근 불가를 확인한 것만이며,
+ * 내가 목록에서 숨긴 팀원 매물은 hidden 이다. 조회·세션 확인에 실패하면 throw 한다.
+ */
+export async function checkPropertySource(id: string, userId: string): Promise<"found" | "hidden" | "missing"> {
+  const epoch = getAuthEpoch();
+  const generation = getEntityGen("properties");
+  const row = await findRowOrThrow("listed_properties", id, true);
+  // 세션이 풀리면 오류 없이 빈값이 올 수 있어, 없음으로 판단하기 전에 확인한다.
+  const sessionUser = await getSessionUserId();
+  if (getAuthEpoch() !== epoch || sessionUser !== userId || peekCurrentUser()?.id !== userId) throw new Error("계정 변경");
+  if (!row || row.deleted_at) {
+    if (isEntityGenCurrent("properties", generation)) removePropertyFromCache(id);
+    return "missing";
+  }
+  return isHiddenFromMe("listed_properties", id, row.user_id, rowShareGeneration(row)) ? "hidden" : "found";
+}
+
 export async function loadPropertyDetail(id: string, userId: string): Promise<ListedProperty | undefined> {
   const epoch = getAuthEpoch();
   const generation = getEntityGen("properties");

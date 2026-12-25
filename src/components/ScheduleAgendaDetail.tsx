@@ -18,6 +18,10 @@ import { ScheduleAgendaComposer,scheduleDraftKey,type ScheduleComposerDraft } fr
 import { peekScheduleDraft } from "@/lib/scheduleDraftReturn";
 import { getAuthEpoch } from "@/lib/auth";
 import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
+import { useMissingVisitSources } from "@/hooks/useMissingVisitSources";
+import { GoneVisitModal } from "@/components/GoneVisitModal";
+import { isPastVisit,readVisitProperty } from "@/lib/visitPropertySource";
+import { buildRouteSummary } from "@/lib/distance";
 import {useExternalLaunchGuard} from "@/hooks/useExternalLaunchGuard";
 import {arriveTimeLabel} from "@/lib/arriveTime";
 import {Fold,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow,CustomerPhoneModal,stripDealLabel} from "./AgendaCardParts";
@@ -122,6 +126,9 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const userId=peekCurrentUser()?.id;
  // 화면에는 연결 매물의 원본 최신값을 보인다. 저장·삭제·등록은 item 을 그대로 쓴다.
  const live=useLiveVisitSchedule();
+ const past=isPastVisit(item);
+ const goneSources=useMissingVisitSources((item.scheduleKind??"visit")==="visit"?item.properties??[]:[],!past);
+ const [goneSlot,setGoneSlot]=useState<string|null>(null);
  const canRegister=userId&&ownsVisitDraft(userId,item)&&item.properties?.some(isDirectVisitProperty);
  const [open,setOpen]=useState<ReadonlySet<string>>(new Set());
  const toggle=(key:string)=>setOpen(prev=>{const next=new Set(prev);if(next.has(key))next.delete(key);else next.add(key);return next;});
@@ -134,6 +141,14 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
  const {phone:contactPhone,name}=agendaCustomerContact(item,customer);
  const callingProperty=props.find(p=>p.id===calling);
+ const goneProperty=goneSources.has(goneSlot??"")&&!past?item.properties.find(p=>p.id===goneSlot):undefined;
+ const goneRead=goneProperty?readVisitProperty({slot:goneProperty,original:{status:"missing"},schedule:item,viewer:userId}):undefined;
+ // 내 일정에서만 제거할 수 있다. 원본은 건드리지 않는다.
+ const removeGone=(slotId:string)=>void run(async()=>{
+  const rest=item.properties.filter(p=>p.id!==slotId);
+  await upsertSchedule({...item,properties:rest,routeSummary:buildRouteSummary(rest).filter(r=>visitCanNavigate(rest[r.fromIndex])&&visitCanNavigate(rest[r.toIndex])),updatedAt:new Date().toISOString()},undefined,item);
+  setGoneSlot(null);
+ });
  const dateText=formatAgendaPickerDate(item.visitDate??"")||item.visitDate;
  const timeText=formatAgendaPickerTime(item.visitTime??"")||item.visitTime;
  const customerKind=agendaHasCustomer(kind);
@@ -218,7 +233,8 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
    const info=visitPropertyInfo(p,customer),key=`info:${p.id}`,area=visitArea(p);
    const partnerName=visitBadge(p)==="공동중개"?p.partnerAgency?.name?.trim()??"":"";
    const hasInfo=Boolean(partnerName||area||info.maintenance||info.moveIn||info.conditions.length||info.options.length||info.notes);
-   return <li key={p.id} className="rounded-[14px] border border-slate-200 bg-white p-3" data-visit-property={p.id}>
+   const gone=goneSources.has(p.id)&&!past;
+   return <li key={p.id} data-visit-gone={gone||undefined} onClick={gone?e=>{if(!(e.target as HTMLElement).closest("button,a"))setGoneSlot(p.id);}:undefined} className={`rounded-[14px] border border-slate-200 p-3 ${gone?"cursor-pointer bg-slate-100 grayscale":"bg-white"}`} data-visit-property={p.id}>
     <AgendaCardTitle number={index+1} deal={p.dealType?.trim()||undefined}>{p.arriveTime?<span className="text-[14px] font-bold">{arriveTimeLabel(p.arriveTime)}</span>:null}</AgendaCardTitle>
     <div className="mt-0.5 flex items-center gap-1.5">
      <div className="min-w-0 flex-1">
@@ -229,6 +245,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
      {visitContacts(p).length?<AgendaPhoneButton label={`${index+1}번째 매물 전화`} onClick={()=>setCalling(p.id)}/>:null}
     </div>
     <AgendaPropertyAmount property={p} scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} visit/>
+    {gone?<button type="button" className="block min-h-11 w-full text-left text-[13px] font-bold text-slate-600" onClick={()=>setGoneSlot(p.id)}>공유 종료·삭제 · 눌러서 확인</button>:null}
     {hasInfo?<Fold label="매물 정보" open={open.has(key)} onToggle={()=>toggle(key)}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
      {partnerName?<InfoRow label="공동중개">{partnerName}</InfoRow>:null}
      {area?<InfoRow label="평형">{area}</InfoRow>:null}
@@ -245,6 +262,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {canRegister?<Button fullWidth variant="secondary" onClick={()=>setRegisterIds(props.filter(isDirectVisitProperty).map(p=>p.id))}>내 매물로 등록하기</Button>:null}
   {callingCustomer&&contactPhone?<CustomerPhoneModal name={agendaSubject(item,customer)} phone={contactPhone} onClose={()=>setCallingCustomer(false)}/>:null}
   {callingProperty?<VisitPhoneModal scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} property={callingProperty} onClose={()=>setCalling(null)}/>:null}
+  {goneRead?<GoneVisitModal deletedByMe={goneRead.deletedByMe} busy={busy} onClose={()=>setGoneSlot(null)} onRemove={userId&&ownsVisitDraft(userId,item)?()=>removeGone(goneRead.property.id):undefined}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}
   <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing({item,restore:true});return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next,undefined,item);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>

@@ -50,6 +50,8 @@ import { assignVisitSlotTimes,visitCardFacts,moveVisitSlot,visitBadge,visitCanNa
 import { formatPhone } from "@/lib/format";
 import { isPastVisit,readVisitProperty } from "@/lib/visitPropertySource";
 import { TimePicker } from "@/components/TimePicker";
+import { useMissingVisitSources } from "@/hooks/useMissingVisitSources";
+import { GoneVisitModal } from "@/components/GoneVisitModal";
 
 type Message=AgendaChatMessage;
 const baseInitialMessage="어떤 일정을 등록할까요? 번호를 선택해 주세요.";
@@ -124,10 +126,16 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const [timeSlot,setTimeSlot]=useState<string|null>(null);
  // 연결된 내·팀 매물은 원본 최신값을 보여 주고 저장한다. 지난 일정은 저장해 둔 값을 그대로 둔다.
  const pastVisit=!restore&&isPastVisit(existing);
- const liveVisits=visitProperties.map(p=>{
+ const goneSources=useMissingVisitSources(visitProperties,!pastVisit);
+ const visitReads=visitProperties.map(p=>{
   const item=p.listedFromId?properties.find(x=>x.id===p.listedFromId):undefined;
-  return readVisitProperty({slot:p,original:item?{status:"found",item}:undefined,schedule:restore?undefined:existing,viewer:peekCurrentUser()?.id}).property;
+  const original=goneSources.has(p.id)?{status:"missing" as const}:item?{status:"found" as const,item}:undefined;
+  return readVisitProperty({slot:p,original,schedule:restore?undefined:existing,viewer:peekCurrentUser()?.id});
  });
+ const liveVisits=visitReads.map(r=>r.property);
+ /** 안내창을 연 공유 종료·삭제 매물 칸 */
+ const [goneSlot,setGoneSlot]=useState<string|null>(null);
+ const goneRead=visitReads.find(r=>r.askRemove&&r.property.id===goneSlot);
  const {mode,navigate:setMode,back,finish,point}=useScheduleRegistrationNavigation({
   editing:Boolean(existing),
   resume:resumed?.point,
@@ -570,7 +578,8 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
       {!orderedVisits.length?<div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>방문 매물</p><p className="text-[12px] text-slate-400">최대 {MAX_SCHEDULE_PROPERTIES}곳</p></div>:null}
       {orderedVisits.map((p,i)=>{
        const listedId=p.listedFromId;
-       const open=listedId?()=>openDetail("properties",listedId):()=>openVisitSheet(()=>setVisitForm({editId:p.id}));
+       const gone=goneSources.has(p.id)&&!pastVisit;
+       const open=gone?()=>setGoneSlot(p.id):listedId?()=>openDetail("properties",listedId):()=>openVisitSheet(()=>setVisitForm({editId:p.id}));
        const body=<span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">
         <AgendaPropertySummary large amountBelow hideConditions property={p} scheduleId={existing?.id} scheduleOwner={existing?.ownerUserId||existing?.createdBy}/>
         <AgendaPropertyAmount visit property={p} scheduleId={existing?.id} scheduleOwner={existing?.ownerUserId||existing?.createdBy}/>
@@ -579,8 +588,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
          {visitBadge(p)==="공동중개"&&!visitContact(p)?p.partnerAgency?.name:null}
         </span>
         {p.visitExternalId&&!p.address?<span className="block text-[12px] text-orange-600">주소 미정</span>:null}
+        {gone?<span className="mt-1 block text-[12px] font-bold text-slate-600">공유 종료·삭제 · 눌러서 확인</span>:null}
        </span>;
-       return <div key={p.id} data-visit-slot={i} className="relative mt-4 min-w-0 rounded-xl border border-l-4 border-slate-200 !border-l-emerald-500 bg-white px-2 pb-2 pt-4 first:mt-3">
+       return <div key={p.id} data-visit-slot={i} data-visit-gone={gone||undefined} className={`relative mt-4 min-w-0 rounded-xl border border-l-4 border-slate-200 !border-l-emerald-500 px-2 pb-2 pt-4 first:mt-3 ${gone?"bg-slate-100 grayscale":"bg-white"}`}>
         <button type="button" aria-label={`${i+1}번 방문 시간 ${p.arriveTime?arriveTimeLabel(p.arriveTime):"미정"} 바꾸기`} className="absolute -top-[22px] left-2 flex min-h-11 items-center" onClick={()=>setTimeSlot(p.id)}>
          <span data-visit-time className="flex items-center gap-1 rounded-full border border-emerald-200 bg-white px-3 py-1 text-[13px] font-bold"><span aria-hidden>🕑</span>{p.arriveTime?arriveTimeLabel(p.arriveTime):"미정"}</span>
         </button>
@@ -591,7 +601,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
         <div className="flex min-w-0 items-center gap-1">
          <button type="button" aria-label={`${i+1}번 방문 순서 끌어서 변경`} className="flex h-11 w-8 shrink-0 touch-none items-center justify-center text-slate-400" onKeyDown={e=>{if(e.key==="ArrowUp"){e.preventDefault();reorder(i,i-1);}else if(e.key==="ArrowDown"){e.preventDefault();reorder(i,i+1);}}} onPointerDown={e=>{dragIndex.current=i;e.currentTarget.setPointerCapture(e.pointerId);}} onPointerUp={e=>{const from=dragIndex.current;dragIndex.current=null;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-visit-slot]");if(from!==null&&target)reorder(from,Number(target.dataset.visitSlot));}} onPointerCancel={()=>{dragIndex.current=null;}}><ScheduleIcon kind="grip" className="h-5 w-5"/></button>
          {pastVisit?<div data-visit-locked className="flex min-h-11 min-w-0 flex-1 items-start text-left">{body}</div>
-          :<button type="button" aria-label={listedId?`${i+1}번 매물 상세 보기`:`${i+1}번 방문 매물 수정`} className="flex min-h-11 min-w-0 flex-1 items-start text-left" onClick={open}>{body}</button>}
+          :<button type="button" aria-label={gone?`${i+1}번 공유 종료·삭제 매물`:listedId?`${i+1}번 매물 상세 보기`:`${i+1}번 방문 매물 수정`} className="flex min-h-11 min-w-0 flex-1 items-start text-left" onClick={open}>{body}</button>}
         </div>
        </div>;
       })}
@@ -606,6 +616,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
        ? visitProperties.some(slot=>slot.listedFromId===p.id)
        : draft.propertyIds.includes(p.id)||picked?.listedFromId===p.id)} userId={peekCurrentUser()?.id??null} onClose={()=>setCustomerPicker(false)} onSelect={c=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}/>:null}
      {timeTarget?<TimePicker hideTrigger controlledOpen onOpenChange={next=>{if(!next)setTimeSlot(null);}} value={timeTarget.arriveTime||draft.time||"09:00"} label="방문시간" minHour={0} allowNoon minuteStep={1} onChange={value=>setSlotTime(true,value)} extraAction={timeTarget.visitManualTime?{label:"자동 배정으로",onClick:()=>setSlotTime(false,"")}:undefined}/>:null}
+     {goneRead?<GoneVisitModal deletedByMe={goneRead.deletedByMe} onClose={()=>setGoneSlot(null)} onRemove={()=>{setGoneSlot(null);confirmVisits(visitProperties.filter(x=>x.id!==goneRead.property.id));}}/>:null}
      {directPicker&&draft.kind==="visit"?<VisitPropertyPicker mode="load" customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onConfirm={confirmVisits}/>:null}
      {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" defaultDealType={draft.dealType} editId={visitForm.editId} registrationIds={registrationAllowed?registrationIds:undefined} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
      {directPicker&&draft.kind!=="visit"?<ScheduleLoadSheet kind="property"
