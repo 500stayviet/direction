@@ -348,7 +348,7 @@ describe("parseIntakeText", () => {
     assert.deepEqual(parsed.options, ["에어컨", "냉장고"]);
     const next = applyIntakeToProperty(createEmptyProperty(), parsed);
     assert.equal(next.roomCount, 2);
-    assert.equal(next.bathroomCount, 1);
+    assert.equal(next.bathroomCount, undefined); // 말하지 않은 화장실 수는 채우지 않는다
     const tildeJibun = parseIntakeText(
       "천호동 123~4 원룸 전세",
       "property"
@@ -1481,7 +1481,7 @@ describe("parseIntakeText", () => {
     assert.match(parsed.notes, /현임차인/);
   });
 
-  it("오피스텔은 유형 칸이고 방·화 기본 1·1이다", () => {
+  it("오피스텔은 유형 칸이고, 말하지 않은 화장실 수는 비워 둔다", () => {
     const parsed = parseIntakeText("오피스텔 월세 성내동", "property");
     assert.equal(parsed.roomType, "오피스텔");
     assert.equal(parsed.roomCount, 1);
@@ -1489,7 +1489,7 @@ describe("parseIntakeText", () => {
     const applied = applyIntakeToProperty(createEmptyProperty(), parsed);
     assert.equal(applied.roomType, "오피스텔");
     assert.equal(applied.roomCount, 1);
-    assert.equal(applied.bathroomCount, 1);
+    assert.equal(applied.bathroomCount, undefined);
 
     const withRooms = parseIntakeText("오피 투룸 전세", "property");
     assert.equal(withRooms.roomType, "오피스텔");

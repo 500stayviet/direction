@@ -1,5 +1,7 @@
 import {
   defaultRoomBathCounts,
+  isRoomCountFixed,
+  keptRoomBathCounts,
   isUnitRoomType,
   needsRoomBathCounts,
   normalizeBuildingKind,
@@ -123,9 +125,10 @@ export function createCustomerFormDraft(
 ): CustomerFormDraft {
   const roomType =
     normalizeRoomType(initial?.roomType) ?? initial?.roomType ?? "";
-  const defaults = needsRoomBathCounts(roomType)
-    ? defaultRoomBathCounts(roomType)
-    : { roomCount: 0, bathroomCount: 0 };
+  // 저장된 방·화장실 수가 없으면 비워 둔다(정해진 투룸 방 수만 채운다)
+  const fixedRoomCount = isRoomCountFixed(roomType)
+    ? defaultRoomBathCounts(roomType).roomCount
+    : 0;
   const loc = initialPreferred(initial);
   const deposit = initial?.deposit ?? 0;
   const monthlyRent = initial?.monthlyRent ?? 0;
@@ -142,11 +145,12 @@ export function createCustomerFormDraft(
     roomCount:
       initial?.roomCount && initial.roomCount > 0
         ? initial.roomCount
-        : defaults.roomCount,
+        : fixedRoomCount,
+    // 저장된 화장실 수가 없으면 비워 둔다(기본값으로 채우면 입력하지 않은 값이 저장된다)
     bathroomCount:
       initial?.bathroomCount && initial.bathroomCount > 0
         ? initial.bathroomCount
-        : defaults.bathroomCount,
+        : 0,
     deposit,
     depositTo: initial?.depositTo ?? initial?.deposit ?? 0,
     depositSingle: initialMoneySingle(
@@ -360,9 +364,9 @@ export function applyCustomerRoomType(
     nextDraft.buildingKind = "";
   }
   if (needsRoomBathCounts(next)) {
-    const defaults = defaultRoomBathCounts(next);
-    nextDraft.roomCount = defaults.roomCount;
-    nextDraft.bathroomCount = defaults.bathroomCount;
+    const counts = keptRoomBathCounts(next, draft);
+    nextDraft.roomCount = counts.roomCount;
+    nextDraft.bathroomCount = counts.bathroomCount;
   } else {
     nextDraft.roomCount = 0;
     nextDraft.bathroomCount = 0;

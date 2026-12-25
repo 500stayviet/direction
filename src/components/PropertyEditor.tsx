@@ -11,7 +11,7 @@ import {
   createEmptyProperty,
   isBuildingType,
   isLandType,
-  defaultRoomBathCounts,
+  keptRoomBathCounts,
   isRoomCountFixed,
   roomCountOptionsForType,
   bathroomCountOptionsForType,
@@ -605,20 +605,10 @@ export function PropertyEditor({
       patch.dealType = undefined;
     }
     if (needsRoomBathCounts(roomType)) {
-      const defaults = defaultRoomBathCounts(roomType);
-      if (slide) {
-        // 신규 슬라이드 등록: 고정 투룸 외에는 방·화장실 기본값을 확정하지 않는다.
-        // 기존 값 중 새 유형에서 선택 가능한 값만 보존한다.
-        const keep = (value: number | undefined, options: readonly string[]) =>
-          value && options.includes(String(value)) ? value : undefined;
-        patch.roomCount = isRoomCountFixed(roomType)
-          ? defaults.roomCount
-          : keep(property.roomCount, roomCountOptionsForType(roomType));
-        patch.bathroomCount = keep(property.bathroomCount, bathroomCountOptionsForType(roomType));
-      } else {
-        patch.roomCount = defaults.roomCount;
-        patch.bathroomCount = defaults.bathroomCount;
-      }
+      // 등록·수정 모두 고르지 않은 방·화장실 수는 채우지 않는다
+      const kept = keptRoomBathCounts(roomType, property);
+      patch.roomCount = kept.roomCount || undefined;
+      patch.bathroomCount = kept.bathroomCount || undefined;
     } else if (typeQuestion === "roomType" && roomType === "원룸") {
       patch.roomCount = 1;
       patch.bathroomCount = property.roomType === roomType ? property.bathroomCount : undefined;

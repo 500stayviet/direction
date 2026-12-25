@@ -5,7 +5,7 @@ import {
   customerValidationInputFromDraft,
   effectiveCustomerDealType,
 } from "./customerFromDraft.ts";
-import { createCustomerFormDraft, type CustomerFormDraft } from "./customerFormDraft.ts";
+import { applyCustomerRoomType, createCustomerFormDraft, type CustomerFormDraft } from "./customerFormDraft.ts";
 import { getMissingCustomerFields } from "./customerValidation.ts";
 
 const NOW = "2026-01-01T00:00:00.000Z";
@@ -201,5 +201,25 @@ describe("T5 고객 조건 필수 선택", () => {
     assert.deepEqual(saved.preferredOptions, selected);
     assert.deepEqual(createCustomerFormDraft(saved).preferredOptions, selected);
     assert.deepEqual(createCustomerFormDraft().preferredOptions, []);
+  });
+});
+
+describe("수정 초안의 화장실 수", () => {
+  it("저장된 값이 없으면 기본값으로 채우지 않는다", () => {
+    const draft = createCustomerFormDraft({ roomType: "투룸", roomCount: 2 } as never);
+    assert.equal(draft.bathroomCount, 0);
+  });
+});
+
+describe("유형 변경 시 방·화장실 수", () => {
+  const change = (patch: object, next: "투룸" | "3룸+") =>
+    applyCustomerRoomType({ ...createCustomerFormDraft(), ...patch }, next);
+  it("고른 적 없으면 채우지 않는다(투룸 방 수만 자동)", () => {
+    assert.equal(change({}, "투룸").roomCount, 2);
+    assert.equal(change({}, "투룸").bathroomCount, 0);
+    assert.equal(change({}, "3룸+").roomCount, 0);
+  });
+  it("이미 고른 화장실 수는 남긴다", () => {
+    assert.equal(change({ roomType: "투룸", bathroomCount: 2 }, "3룸+").bathroomCount, 2);
   });
 });

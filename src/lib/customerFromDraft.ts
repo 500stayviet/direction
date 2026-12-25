@@ -123,7 +123,7 @@ export function buildCustomerFromDraft(
     bathroomCount: needsRoomBathCounts(snap.roomType)
       ? snap.bathroomCount > 0
         ? snap.bathroomCount
-        : defaultRoomBathCounts(snap.roomType).bathroomCount
+        : undefined
       : undefined,
     deposit: snap.deposit,
     depositTo: savedDepositTo,

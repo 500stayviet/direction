@@ -1,6 +1,6 @@
 import { parsePropertyOptionsText } from "@/lib/propertyOptions";
 import { customerAsksParking } from "@/lib/customerParking";
-import { DEAL_TYPES, PROPERTY_OPTIONS, applyPropertyListingDefaults, defaultRoomBathCounts, needsRoomBathCounts, needsMaintenanceFee, normalizeBuildingKind, BUILDING_KINDS } from "@/lib/constants";
+import { DEAL_TYPES, PROPERTY_OPTIONS, applyPropertyListingDefaults, keptRoomBathCounts, needsRoomBathCounts, needsMaintenanceFee, normalizeBuildingKind, BUILDING_KINDS } from "@/lib/constants";
 import {
   isoFollowingMonthDay,
   isoFromMonthDay,
@@ -3682,9 +3682,9 @@ export function applyIntakeToProperty(
       next.dealType = "매매";
     }
     if (needsRoomBathCounts(parsed.roomType)) {
-      const defaults = defaultRoomBathCounts(parsed.roomType);
-      next.roomCount = parsed.roomCount ?? defaults.roomCount;
-      next.bathroomCount = parsed.bathroomCount ?? defaults.bathroomCount;
+      const kept = keptRoomBathCounts(parsed.roomType, current);
+      next.roomCount = parsed.roomCount ?? (kept.roomCount || undefined);
+      next.bathroomCount = parsed.bathroomCount ?? (kept.bathroomCount || undefined);
     }
   }
   if (parsed.buildingKind) {
@@ -3816,9 +3816,8 @@ export function applyIntakeToCustomer(
   if (parsed.roomType) {
     next = applyCustomerRoomType(next, parsed.roomType);
     if (needsRoomBathCounts(parsed.roomType)) {
-      const defaults = defaultRoomBathCounts(parsed.roomType);
-      next.roomCount = parsed.roomCount ?? defaults.roomCount;
-      next.bathroomCount = parsed.bathroomCount ?? defaults.bathroomCount;
+      next.roomCount = parsed.roomCount ?? next.roomCount;
+      next.bathroomCount = parsed.bathroomCount ?? next.bathroomCount;
     }
   }
   if (parsed.buildingKind) {

@@ -37,7 +37,7 @@ type Props = {
   embedded?: boolean;
   /** 폼의 방/화장실 버튼을 누르면 유형 모달을 염 */
   onEdit?: () => void;
-  /** true면 화장실 수의 기본 선택을 표시하지 않는다 (신규 슬라이드 등록) */
+  /** true면 방·화장실 수의 기본 선택을 표시하지 않는다 (고른 값만 보여 준다) */
   noBathDefault?: boolean;
 };
 
@@ -54,7 +54,7 @@ function countsFor(
     ? 2
     : roomCount && roomCount >= minRooms
       ? roomCount
-      : defaults && needsRoomBathCounts(roomType)
+      : !noBathDefault && defaults && needsRoomBathCounts(roomType)
         ? defaults.roomCount
         : 0;
   const baths =

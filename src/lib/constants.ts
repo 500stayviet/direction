@@ -129,6 +129,24 @@ export function defaultRoomBathCounts(roomType: string): {
   return { roomCount: 1, bathroomCount: 1 };
 }
 
+/**
+ * 유형을 고를 때 남길 방·화장실 수. 고른 적 없는 값은 채우지 않고(0),
+ * 이미 고른 값은 새 유형에서도 고를 수 있을 때만 남긴다. 방 수가 정해진 유형(투룸)만 자동이다.
+ */
+export function keptRoomBathCounts(
+  roomType: string,
+  current: { roomCount?: number; bathroomCount?: number }
+): { roomCount: number; bathroomCount: number } {
+  const keep = (value: number | undefined, options: readonly string[]) =>
+    value && options.includes(String(value)) ? value : 0;
+  return {
+    roomCount: isRoomCountFixed(roomType)
+      ? defaultRoomBathCounts(roomType).roomCount
+      : keep(current.roomCount, roomCountOptionsForType(roomType)),
+    bathroomCount: keep(current.bathroomCount, bathroomCountOptionsForType(roomType)),
+  };
+}
+
 /** 예전 쓰리룸·쓰리룸+ → 3룸+ */
 export function normalizeRoomType(
   roomType?: string | null
