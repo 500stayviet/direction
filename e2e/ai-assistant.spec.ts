@@ -434,7 +434,8 @@ test("AI 비서 소리 안내: 인사를 읽은 뒤 마이크가 켜지고, 되�
     expect(await spoken()).toEqual(["안녕하세요! 오늘은 뭘 도와드릴까요?", "어느 쪽을 열까요?"]);
     await page.evaluate(() => (window as unknown as { __endSpeech: () => void }).__endSpeech());
     await expect(dialog.getByText("듣고 있어요")).toBeVisible();
-    expect(await starts()).toBe(3);
+    // 말을 마친 뒤 조각을 모으는 동안 마이크가 한 번 더 켜지고(3), 답을 읽은 뒤 다시 켜진다(4)
+    expect(await starts()).toBe(4);
 
     // 닫고 다시 열어 소리를 끄면, 인사는 읽지 않고 바로 듣는다
     await dialog.getByRole("button", { name: "소리 끄기", exact: true }).click();
@@ -453,7 +454,7 @@ test("AI 비서 소리 안내: 인사를 읽은 뒤 마이크가 켜지고, 되�
   }
 });
 
-test("AI 비서 일정 조회: 내일 일정을 카드로 보여 주고, 읽어 달라고 할 때만 값을 읽으며 전화번호·주소는 읽지 않는다", async ({ page }) => {
+test("AI 비서 일정 조회: 내일 일정을 카드로 보여 주고, 요약은 시각·종류·이름만, 읽어 달라고 할 때만 주소·전화번호까지 읽는다", async ({ page }) => {
   const user = uniqueUser("aiasst");
   let userId: string | null = null;
   try {
@@ -483,24 +484,25 @@ test("AI 비서 일정 조회: 내일 일정을 카드로 보여 주고, 읽어 
     await input.press("Enter");
     await expect(dialog.getByText("오늘은 일정이 없어요.")).toBeVisible();
 
-    // 내일 일정: 카드에 시각·종류·이름이 보이고, 소리는 짧은 요약만
+    // 내일 일정: 카드에 시각·종류·이름이 보이고, 소리는 시각·종류·이름까지만 요약(주소·전화번호는 읽지 않음)
     await input.fill("내일 일정 알려줘");
     await input.press("Enter");
     await expect(dialog.getByText("내일 일정은 1건이에요.")).toBeVisible();
-    const card = dialog.locator(".aiasst-bro");
+    const card = dialog.locator(".aiasst-br .aiasst-card");
     await expect(card).toHaveCount(1);
     await expect(card).toContainText("10:00");
     await expect(card).toContainText("방문");
     await expect(card).toContainText("김철수");
-    await expect.poll(async () => (await spoken()).includes("내일 일정은 1건이에요.")).toBe(true);
-    expect((await spoken()).some((s) => s.includes("오전 10시"))).toBe(false);
+    await expect.poll(async () => (await spoken()).some((s) => s.includes("내일 일정은 1건이에요."))).toBe(true);
+    expect((await spoken()).some((s) => s.includes("오전 10시 방문 김철수"))).toBe(true);
+    expect((await spoken()).join(" ")).not.toMatch(/전화번호|성내동/);
 
-    // 읽어 달라고 하면 시각·종류·이름을 읽되 전화번호·주소는 읽지 않는다
+    // 읽어 달라고 할 때만 거래 종류·금액·주소·전화번호까지 읽는다
     await input.fill("내일 일정 읽어줘");
     await input.press("Enter");
     await expect.poll(async () => (await spoken()).some((s) => s.includes("오전 10시, 방문, 김철수"))).toBe(true);
     const all = (await spoken()).join(" ");
-    expect(all).not.toMatch(/010|1234|성내동/);
+    expect(all).toMatch(/성내동/); // 이 시험 일정에는 전화번호가 없어 주소만 읽는다
 
     // 조회만 했으므로 화면은 그대로
     await expect(page).toHaveURL(/\/customers$/);
