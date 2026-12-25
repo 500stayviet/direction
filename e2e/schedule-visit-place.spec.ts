@@ -60,7 +60,7 @@ test("방문 시트의 실제 스크롤 폭과 모든 요소의 좌우 경계",a
   };
   await newForm(page);await btn(page,"＋ 직접 입력").click();
   await measure("direct","방문 매물 직접 입력");
-  await btn(page,"월세").click();await btn(page,"원룸").click();await btn(page,"신규매물").click();
+  await btn(page,"월세").last().click();await btn(page,"원룸").click();await btn(page,"신규매물").click();
   await page.getByRole("button",{name:/상세 정보/}).click();
   await measure("expanded","방문 매물 직접 입력");
   await newForm(page);await btn(page,"고객 불러오기").click();await measure("customer","고객 불러오기");

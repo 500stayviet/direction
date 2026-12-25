@@ -36,7 +36,7 @@ for (const width of [320, 430]) {
       await page.goto("/customers");
       // 거래종류 필터는 '전체' 앞의 버튼 하나 — 누르면 메뉴가 열린다
       const button = page.getByTestId("deal-filter-button");
-      await expect(button).toHaveText("필터 ▾", { timeout: 30_000 });
+      await expect(button).toHaveText("필터▾", { timeout: 30_000 });
       await expect(page.getByTestId("deal-filter-jeonse")).toHaveCount(0);
       const pick = async (key: "all" | "sale" | "jeonse" | "monthly") => {
         await button.click();
@@ -47,7 +47,7 @@ for (const width of [320, 430]) {
       }
 
       await pick("jeonse");
-      await expect(button).toHaveText("필터 ▾");
+      await expect(button).toHaveText("필터▾");
       await expect(button).toHaveAttribute("aria-label", /전세/);
       await expect(page).toHaveURL(/dealType=jeonse/);
       await expect(card(jeonse.id)).toBeVisible();

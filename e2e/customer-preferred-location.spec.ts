@@ -22,7 +22,7 @@ async function assertPreferredOnDetail(page: import("@playwright/test").Page) {
 
   const order = await meta.evaluate((el) =>
     Array.from(el.children).map((child) =>
-      (child as HTMLElement).dataset.testid ?? ""
+      ((child.matches("[data-testid]") ? child : child.querySelector("[data-testid]")) as HTMLElement | null)?.dataset.testid ?? ""
     )
   );
   const amountIdx = order.indexOf("customer-brief-amount");

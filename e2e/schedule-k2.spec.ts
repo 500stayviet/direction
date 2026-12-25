@@ -31,7 +31,7 @@ test("방문 매물 연락처와 모바일 배치",async({page},testInfo)=>{
   await button("＋ 직접 입력").click();
   const details=page.getByRole("button",{name:/상세 정보/});
   await button("신규매물").click();
-  await button("월세").click();
+  await button("월세").last().click();
   await button("원룸").click();
   await expect(details).toHaveAttribute("aria-expanded","false");
   await capture(page,testInfo,"A-input",button("자동 배정"));
@@ -45,7 +45,7 @@ test("방문 매물 연락처와 모바일 배치",async({page},testInfo)=>{
   await capture(page,testInfo,"A-own",details);
   await button("방문 매물 추가").click();
   await button("＋ 직접 입력").click();
-  await button("월세").click();
+  await button("월세").last().click();
   await page.getByRole("button",{name:/그 외/}).click();
   await button("상가").click();
   await page.getByLabel("보증금 (만원)").fill("3000");
@@ -157,10 +157,10 @@ test("입주·임장 일정의 날짜, 내매물 연결, 금액을 상세와 수
    for(const view of ["상세","수정"]){
     if(view==="수정")await page.getByRole("button",{name:"수정",exact:true}).click();
     await expect(card).toContainText("201호");
-    if(kind==="moveIn"&&view==="상세")await expect(page.locator("[data-agenda-amount]")).toHaveText("월세 · 보증금 4,000만 / 월세 180만");
+    if(kind==="moveIn"&&view==="상세")await expect(page.locator("[data-agenda-amount]")).toHaveText("보증금 4,000만 / 월세 180만");
     else if(view==="수정"){
      await expect(card.locator("[data-agenda-facts]")).toHaveText("원룸");
-     if(kind==="outing")await expect(page.locator("[data-agenda-amount]")).toHaveText("월세 · 보증금 4,000만 / 월세 180만");
+     if(kind==="outing")await expect(page.locator("[data-agenda-amount]")).toHaveText("보증금 4,000만 / 월세 180만");
     }else await expect(card.locator("[data-agenda-facts] > span")).toHaveText(["월세 · 원룸","보증금 4,000만 / 월세 180만"]);
     await expect(card.locator("[data-loaded-badge]")).toHaveText([linked?"내 매물":"저장 사본"]);
    }

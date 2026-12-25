@@ -143,6 +143,8 @@ for (const kind of ["customer", "property"] as const) {
 
         const detail = page.getByTestId("network-match-detail");
         await expect(detail).toBeVisible({ timeout: 15_000 });
+        // 창이 뜨는 움직임이 끝난 뒤에 위치를 잰다.
+        await page.waitForTimeout(900);
         const agency = detail.getByTestId("network-detail-agency");
         const contact = detail.getByTestId("network-detail-contact");
         const location = detail.getByTestId("network-detail-location");
@@ -222,7 +224,7 @@ test("방금 본 매물과 연락 확인은 분리하고 연결 가능한 전화
     await loginViaUi(page, user);
     userId = (await getAppAuth(page))?.user?.id;
     if (!userId) throw new Error("no user id");
-    const { id } = await insertCustomer({ ownerUserId: userId, name: "김민수" });
+    const { id } = await insertCustomer({ ownerUserId: userId, name: "김민수", preferredGus: ["강동구"], preferredDongs: ["강동구|천호동"] });
     const own = await insertSharedProperty({ ownerUserId: userId, workspaceId: null, marker: "nmlast", shared: false });
 
     const other = { ...MATCH, publicId: "nm_e2e_design_new", agency: { ...MATCH.agency, phone: "0212345678" } };

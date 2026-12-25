@@ -87,7 +87,7 @@ test("키보드가 열린 방문 등록·수정 / 고객·메모·직접 입력 
    await form(page);
    await checkFields(page,main,"일정 저장","memo",3);
    await btn(page,"＋ 직접 입력").click();
-   await btn(page,"월세").click();
+   await btn(page,"월세").last().click();
    await btn(page,"원룸").click();
    await btn(page,"신규매물").click();
    await page.getByRole("button",{name:/상세 정보/}).click();
@@ -191,7 +191,7 @@ test("화면 높이가 그대로인 모바일 브라우저의 키보드 모사",
    await capture(page,"viewport-memo");
    await resize(820);
    await btn(page,"＋ 직접 입력").click();
-   await btn(page,"월세").click();
+   await btn(page,"월세").last().click();
    await btn(page,"원룸").click();
    await btn(page,"신규매물").click();
    await page.getByRole("button",{name:/상세 정보/}).click();

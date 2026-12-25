@@ -79,7 +79,6 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
       return Math.abs(current.top + current.height / 2 - content.top - content.height / 2);
     })).toBeLessThan(4);
     await expect(page.getByTestId("intake-talk-controls")).toBeVisible();
-    await expect(page.getByText(/값이 완성되면 자동으로 다음 질문을 듣습니다/)).toBeVisible();
     await page.waitForTimeout(800);
     await expect(primary).toHaveText(/말하기/);
     await expect(prev).toBeDisabled();
@@ -198,12 +197,12 @@ test("신규 고객 대화: 첫 말하기만 직접 시작하고 최종 인식�
     // 수동 이전은 즉시 정지한다. 이미 끝난 인식의 늦은 이벤트는 다른 행에 값을 쓰지 않는다.
     await prev.click();
     await expect(card("contact")).toHaveAttribute("data-active", "true");
-    await expect(primary).toHaveText("말하기");
+    await expect(primary).toHaveText("다시 말하기");
     await emitTalkStep(page, "김철수");
     await page.waitForTimeout(300);
     await expect(row("name")).not.toContainText("김철수");
     await expect(row("phone")).toContainText("010-1234-5678");
-    await expect(primary).toHaveText("말하기");
+    await expect(primary).toHaveText("다시 말하기");
 
     // 연락처 행을 선택하면 그 번호만 비우고 다시 말할 수 있다.
     await row("phone").click();

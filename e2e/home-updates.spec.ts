@@ -678,7 +678,9 @@ for (const width of [320, 390, 430]) {
 
 test("홈 복귀: 직전 목록을 바로 보여주고 다시 확인하며, 실패하면 버린다", async ({ page }) => {
   await openMockMemberHome(page);
-  const news = HOME_UPDATES.filter((item) => item.category === "news");
+  // 고정 날짜 소식은 시간이 지나면 기간 밖으로 밀리므로 오늘 날짜로 바꿔 쓴다.
+  const today = new Date().toISOString().slice(0, 10);
+  const news = HOME_UPDATES.filter((item) => item.category === "news").map((item) => ({ ...item, publishedAt: today }));
   const all = [...news];
   let mode: "full" | "not-modified" | "hidden" | "fail" = "full";
   let open = () => {};

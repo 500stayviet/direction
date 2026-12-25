@@ -263,7 +263,7 @@ test("대화 일시정지·재생·완료와 마이크 자동 전송은 같은 �
   await expect(stop).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("내일 오후 2시");});
   await expect(page.getByText("내일 오후 2시",{exact:true})).toBeVisible();
-  await expect(page.getByText("고객명 또는 물건지 주소를 말씀해 주세요.",{exact:true})).toBeVisible();
+  await expect(page.getByText("고객명 또는 매물 주소를 말씀해 주세요.",{exact:true})).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("뒤로");});
   await expect(page.getByText("내일 오후 2시",{exact:true})).toHaveCount(0);
   await expect(page.getByText("날짜와 시간을 말씀해 주세요.",{exact:true})).toBeVisible();
@@ -274,7 +274,7 @@ test("대화 일시정지·재생·완료와 마이크 자동 전송은 같은 �
   await expect(page.getByText("3번 선택",{exact:true})).toHaveCount(0);
   // 이름+내용은 같은 발화의 일시까지 다음 단계로 넘기고, '처음부터'로 보기를 다시 읽는다.
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("잔금일정 내일 오후 2시");});
-  await expect(page.getByText("고객명 또는 물건지 주소를 말씀해 주세요.",{exact:true})).toBeVisible();
+  await expect(page.getByText("고객명 또는 매물 주소를 말씀해 주세요.",{exact:true})).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {agendaVoiceAnswer:(text:string)=>void}).agendaVoiceAnswer("처음부터");});
   await expect(page.getByRole("button",{name:"6. 기타일정"})).toBeVisible();
   await page.evaluate(()=>{const w=window as unknown as {finishAgendaSpeech:()=>void};for(let i=0;i<10;i++)w.finishAgendaSpeech();});
@@ -423,7 +423,7 @@ test("방문 직접 입력: 월세에서 매매로 바꾸면 금액이 비고 �
   await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 천호동 301-7");
   await page.getByLabel("건물명").fill("검수빌");
   await page.getByLabel("호실").fill("검수빌 301호");
-  const deal=page.getByRole("group",{name:"거래 종류"});
+  const deal=page.getByRole("group",{name:"거래 종류"}).last();
   await deal.getByRole("button",{name:"월세"}).click();
   await page.getByLabel("보증금 (만원)").fill("2700");
   await page.getByLabel("월세 (만원)").fill("83");
@@ -437,7 +437,7 @@ test("방문 직접 입력: 월세에서 매매로 바꾸면 금액이 비고 �
   await expect(page.getByText(/2,?700/)).toHaveCount(0);
   await page.getByRole("button",{name:"수정",exact:true}).click();
   await page.getByRole("button",{name:"1번 방문 매물 수정"}).click();
-  await expect(page.getByRole("group",{name:"거래 종류"}).getByRole("button",{name:"매매"})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("group",{name:"거래 종류"}).last().getByRole("button",{name:"매매"})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByLabel("매매가 (만원)")).toHaveValue("");
  } finally {await purgeE2eUser(userId);}
 });
@@ -487,7 +487,7 @@ test("저장 후 목록·상세: 계약은 거래 종류 아래 주소와 그 �
   await prepareAppPage(page);
   await page.goto("/schedules");
   const card=page.locator(`#list-navi-${id}`);
-  await expect(card.locator("[data-agenda-amount]")).toContainText("전세 · ");
+  await expect(card.locator("[data-agenda-amount]")).toContainText("전세");
   await expect(card.locator("[data-agenda-amount]")).toContainText(/1,?000만/);
   const order=await card.locator("[data-agenda-address],[data-agenda-amount]").evaluateAll(els=>els.map(e=>e.hasAttribute("data-agenda-address")?"address":"amount"));
   expect(order).toEqual(["address","amount"]);

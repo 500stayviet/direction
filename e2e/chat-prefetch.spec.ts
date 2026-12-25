@@ -127,7 +127,7 @@ test("미리 준비한 목록은 지연 응답 없이 바로 보이고 방 재�
     await expect.poll(() => Object.keys(calls.messages).length, { timeout: 15_000 }).toBe(3);
     await page.locator('a[href="/chat"]').first().click();
     // 목록: 로딩 문구 없이 즉시 표시
-    await expect(page.getByText("상대 room-a")).toBeVisible({ timeout: 1500 });
+    await expect(page.getByText("상대 room-a").first()).toBeVisible({ timeout: 1500 });
     await expect(page.getByText("채팅 목록을 불러오는 중입니다.")).toHaveCount(0);
     await openRoom(page, "room-a");
     await expect(roomMsg(page, "room-a")).toBeVisible({ timeout: 1500 });
@@ -170,7 +170,7 @@ test("채팅 목록 직접 진입의 첫 대기 문구", async ({ page }) => {
       await expect(page.getByText("채팅 목록을 불러오는 중입니다.").or(page.getByText("채팅을 불러오는 중입니다."))).toBeVisible({
         timeout: 2000,
       });
-      await expect(page.getByText("상대 room-a")).toBeVisible({ timeout: 8000 });
+      await expect(page.getByText("상대 room-a").first()).toBeVisible({ timeout: 8000 });
     },
     { list: 2500 }
   );

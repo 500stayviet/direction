@@ -47,7 +47,7 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
     for (const address of addresses) {
       await click("＋ 직접 입력");
       await click("신규매물");
-      await click("매매");
+      await button(page,"매매").last().click();
       await page.getByRole("button",{name:/그 외/}).click();
       await click("토지");
       await page.getByLabel("매매가 (만원)").fill("40000");

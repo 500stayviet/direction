@@ -228,7 +228,7 @@ test("방문 매물 직접 입력: 거래+호실 저장 후 재열기에 그대�
     await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 천호동 301-7");
     await page.getByLabel("건물명").fill("검수빌");
     await page.getByLabel("호실").fill("검수빌 301호");
-    await page.getByRole("group", { name: "거래 종류" }).getByRole("button", { name: "전세" }).click();
+    await page.getByRole("group", { name: "거래 종류" }).last().getByRole("button", { name: "전세" }).click();
     await page.getByLabel("보증금 (만원)").fill("18300");
     await page.getByRole("button", { name: "방문 매물 추가" }).click();
     await page.getByRole("button", { name: "일정 저장" }).click();
@@ -237,7 +237,7 @@ test("방문 매물 직접 입력: 거래+호실 저장 후 재열기에 그대�
     await expect(page.getByText("검수빌 검수빌")).toHaveCount(0);
     await page.getByRole("button", { name: "수정", exact: true }).click();
     await page.getByRole("button", { name: "1번 방문 매물 수정" }).click();
-    await expect(page.getByRole("group", { name: "거래 종류" }).getByRole("button", { name: "전세" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "거래 종류" }).last().getByRole("button", { name: "전세" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByLabel("보증금 (만원)")).toHaveValue("18300");
     await expect(page.getByLabel("호실")).toHaveValue(/301/);
   } finally {

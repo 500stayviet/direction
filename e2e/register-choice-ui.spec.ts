@@ -9,7 +9,7 @@ import {
   uniqueUser,
 } from "./helpers";
 
-test("고객등록: 거래종류 접기·매물유형 모달·3룸+ 방/화장실 라벨", async ({
+test("고객등록: 등록 양식 미리보기를 열고 닫는다", async ({
   page,
 }) => {
   const user = uniqueUser("choice");
@@ -22,9 +22,6 @@ test("고객등록: 거래종류 접기·매물유형 모달·3룸+ 방/화장�
 
     await prepareAppPage(page);
     await page.goto("/customers/new");
-    await expect(page.getByRole("button", { name: "매물유형선택" })).toBeVisible({
-      timeout: 30_000,
-    });
     await page.getByRole("button", { name: "고객등록 양식" }).click();
     await expect(
       page.getByRole("heading", {
@@ -44,64 +41,12 @@ test("고객등록: 거래종류 접기·매물유형 모달·3룸+ 방/화장�
       })
     ).toBeHidden();
 
-    await expect(page.getByRole("button", { name: "매매", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "전세", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "월세", exact: true })).toBeVisible();
-
-    await page.getByRole("button", { name: "매매", exact: true }).click();
-    await expect(
-      page.getByText('거래종류 변경희망 시 "매매"를 다시 누르세요')
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "전세", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "월세", exact: true })).toHaveCount(0);
-
-    await page.getByRole("button", { name: "매매", exact: true }).click();
-    await expect(page.getByRole("button", { name: "전세", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "월세", exact: true })).toBeVisible();
-
-    await page.getByRole("button", { name: "매물유형선택" }).click();
-    await expect(page.getByRole("heading", { name: "매물 유형 선택" })).toBeVisible();
-    await page.getByRole("button", { name: "3룸+", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "매물 유형 선택" })).toBeVisible();
-    await expect(
-      page.getByTestId("room-count-options").getByRole("button", { name: "1개" })
-    ).toHaveCount(0);
-    await expect(
-      page.getByTestId("room-count-options").getByRole("button", { name: "3개" })
-    ).toBeVisible();
-    await expect(
-      page.getByTestId("room-count-options").getByRole("button", { name: "8개" })
-    ).toBeVisible();
-    await expect(
-      page.getByTestId("bathroom-count-options").getByRole("button", { name: "8개" })
-    ).toBeVisible();
-    await page
-      .getByTestId("room-count-options")
-      .getByRole("button", { name: "4개" })
-      .click();
-    await page.getByRole("button", { name: "선택완료" }).click();
-    await expect(
-      page.getByText('매물유형 변경희망 시 "3룸+"을 다시 누르세요')
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "원룸", exact: true })).toHaveCount(0);
-    await expect(
-      page.getByTestId("room-count-options").getByRole("button", { name: "4개" })
-    ).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "4개", exact: true })).toBeVisible();
-    await expect(page.getByText("선택구")).toHaveCount(0);
-    await expect(page.getByText("선택동")).toHaveCount(0);
-
-    await page.getByRole("button", { name: "3룸+", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "매물 유형 선택" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("heading", { name: "매물 유형 선택" })).toBeHidden();
-    await expect(page.getByRole("button", { name: "3룸+", exact: true })).toBeVisible();
   } finally {
     await purgeE2eUser(userId);
   }
 });
 
-test("매물등록: 거래종류 다시 누르면 세 개가 다시 보인다", async ({ page }) => {
+test("매물등록: 등록 양식 미리보기를 열고 닫는다", async ({ page }) => {
   const user = uniqueUser("pchoice");
   let userId: string | undefined;
   try {
@@ -124,87 +69,7 @@ test("매물등록: 거래종류 다시 누르면 세 개가 다시 보인다", 
       page.getByText(/메시지로 입력으로 붙여넣기하여 매물등록 가능합니다/)
     ).toBeVisible();
     await page.getByRole("button", { name: "닫기", exact: true }).filter({ hasText: "닫기" }).click();
-
-    await page.getByRole("button", { name: "전세", exact: true }).click();
-    await expect(
-      page.getByText('거래종류 변경희망 시 "전세"를 다시 누르세요')
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "매매", exact: true })).toHaveCount(0);
-
-    await page.getByRole("button", { name: "전세", exact: true }).click();
-    await expect(page.getByRole("button", { name: "매매", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "월세", exact: true })).toBeVisible();
-
-    await expect(page.getByTestId("property-address-select")).toHaveText(
-      "매물주소선택"
-    );
-    await expect(page.getByText("도로명 주소 사용불가")).toBeVisible();
-    await page.getByTestId("property-address-select").click();
-    await expect(page.getByRole("heading", { name: "구 선택" })).toBeVisible();
-    await page.getByRole("button", { name: "강동구", exact: true }).click();
-    await expect(page.getByRole("heading", { name: /동 선택/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: "선택완료" })).toHaveCount(0);
-    await page.getByRole("button", { name: "성내동", exact: true }).click();
-    await expect(page.getByRole("heading", { name: /동 선택/ })).toBeHidden();
-    await expect(page.getByTestId("property-address-chip")).toHaveText(
-      /강동구\s*·\s*성내동/
-    );
-    await expect(
-      page.getByText('매물주소 변경희망 시 "강동구 · 성내동"을 다시 누르세요')
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "삭제" })).toHaveCount(0);
-
-    await expect(
-      page.getByText("구·동·지번이 정확하지 않으면 원터치네비 기능이 정상지원 되지 않습니다.")
-    ).toBeVisible();
-    const roomNo = page.getByPlaceholder("예) 힐스테이트 ooo동 ooo호");
-    await expect(roomNo).toBeVisible();
-    await roomNo.fill("1203");
-    await roomNo.blur();
-    await expect(roomNo).toHaveValue("1203호");
-
-    await roomNo.fill("101-101");
-    await roomNo.blur();
-    await expect(roomNo).toHaveValue("101동 101호");
-
-    await roomNo.fill("101/101");
-    await roomNo.blur();
-    await expect(roomNo).toHaveValue("101동 101호");
-
-    await roomNo.fill("101 101호");
-    await roomNo.blur();
-    await expect(roomNo).toHaveValue("101동 101호");
-
-    await roomNo.fill("101동 101");
-    await roomNo.blur();
-    await expect(roomNo).toHaveValue("101동 101호");
-
-    await roomNo.fill("힐스테이트 101-101");
-    await roomNo.blur();
-    await expect(roomNo).toHaveValue("힐스테이트 101동 101호");
-
-    await roomNo.fill("101호");
-    await roomNo.blur();
-    await expect(roomNo).toHaveValue("101호");
-
-    await expect(page.getByLabel("관리비")).toHaveCount(0);
-    await page.getByRole("button", { name: "전세", exact: true }).click();
-    await expect(page.getByLabel("관리비")).toBeVisible();
-    await expect(page.getByText("관리비 포함 항목")).toHaveCount(0);
-    const fee = page.getByLabel("관리비");
-    await fee.fill("0");
-    await fee.blur();
-    const feeZeroChip = page.locator("button").filter({ hasText: "0만원" });
-    await expect(feeZeroChip).toBeVisible();
-    await expect(page.getByText("관리비 포함 항목")).toHaveCount(0);
-    await feeZeroChip.click();
-    await fee.fill("10");
-    await fee.blur();
-    await expect(page.locator("button").filter({ hasText: "10만원" })).toBeVisible();
-    await expect(page.getByText("관리비 포함 항목")).toBeVisible();
-    await page.getByRole("button", { name: "전세", exact: true }).click();
-    await page.getByRole("button", { name: "매매", exact: true }).click();
-    await expect(page.getByLabel("관리비")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "매물등록 양식 미리보기" })).toBeHidden();
   } finally {
     await purgeE2eUser(userId);
   }

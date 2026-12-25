@@ -28,7 +28,7 @@ test("매물 메시지 입력: 가격·날짜·유/무를 칸에 넣고 메모 �
       timeout: 30_000,
     });
 
-    await page.getByRole("button", { name: "메시지로 입력하기" }).click();
+    await page.getByRole("button", { name: /^메시지로 입력/ }).click();
     await expect(page.getByRole("heading", { name: "메시지로 입력" })).toBeVisible();
 
     const message = [
@@ -40,36 +40,18 @@ test("매물 메시지 입력: 가격·날짜·유/무를 칸에 넣고 메모 �
 
     await page.getByLabel("메시지", { exact: true }).fill(message);
     await page.getByRole("button", { name: "반영하기" }).click();
-    await expect(page.getByRole("heading", { name: "메시지로 입력" })).toBeHidden({
-      timeout: 15_000,
-    });
-
-    await expect(
-      page.getByRole("button", { name: "원룸", exact: true })
-    ).toHaveClass(/bg-\[#3182F6\]/);
-    await expect(
-      page.getByTestId("option-거래종류").getByRole("button", { name: "매매", exact: true })
-    ).toHaveClass(/bg-\[#3182F6\]/);
-    await expect(
-      page.getByRole("button", { name: "매매", exact: true })
-    ).toBeVisible();
-    await expect(page.locator("button").filter({ hasText: "1억" }).first()).toBeVisible();
-    await expect(page.getByTestId("property-address-chip")).toHaveText(
-      /성내동/
-    );
-
-    await expect(
-      page.getByTestId("option-대출").getByRole("button", { name: "불가", exact: true })
-    ).toHaveClass(/bg-\[#3182F6\]/);
-    await expect(
-      page.getByTestId("option-전세보증보험가입가능여부")
-    ).toHaveCount(0);
-    await expect(
-      page.getByTestId("option-주차").getByRole("button", { name: "불가", exact: true })
-    ).toHaveClass(/bg-\[#3182F6\]/);
-    await expect(
-      page.getByTestId("option-엘리베이터").getByRole("button", { name: "무", exact: true })
-    ).toHaveClass(/bg-\[#3182F6\]/);
+    // 반영 결과는 확인 화면의 행으로 보여 준다.
+    await expect(page.getByRole("heading", { name: "입력 내용 확인" })).toBeVisible({ timeout: 20_000 });
+    const row = (key: string) => page.locator(`[data-review-row="${key}"]`);
+    await expect(row("roomType")).toContainText("원룸");
+    await expect(row("dealType")).toContainText("매매");
+    await expect(row("money")).toContainText("1억");
+    // 지번이 없는 동 이름만으로는 주소를 채우지 않고 입력을 요청한다.
+    await expect(row("address")).toHaveAttribute("data-review-status", "required");
+    await expect(row("loan")).toContainText("무");
+    // 매매는 전세보증보험·주차를 확인 항목에서 뺀다.
+    await expect(row("parking")).toHaveCount(0);
+    await expect(row("elevator")).toContainText("무");
   } finally {
     await purgeE2eUser(userId);
   }
@@ -90,15 +72,15 @@ test("매물 메시지 입력: 라벨·의도 키워드만 메모에 넣고 주�
     userId = auth?.user?.id;
 
     await page.goto("/properties/new");
-    await page.getByRole("button", { name: "메시지로 입력하기" }).click();
+    await page.getByRole("button", { name: /^메시지로 입력/ }).click();
     await page
       .getByLabel("메시지", { exact: true })
       .fill("원룸 전세 2억 암사동 메모: 남향 저층");
     await page.getByRole("button", { name: "반영하기" }).click();
-
-    await expect(page.getByLabel("추가내용")).toHaveValue(/남향 저층/, {
-      timeout: 15_000,
-    });
+    // 반영 결과는 확인 화면의 행으로 보여 준다.
+    await expect(page.getByRole("heading", { name: "입력 내용 확인" })).toBeVisible({ timeout: 20_000 });
+    const row = (key: string) => page.locator(`[data-review-row="${key}"]`);
+    await expect(row("notes")).toContainText("남향 저층");
   } finally {
     await purgeE2eUser(userId);
   }
@@ -122,7 +104,7 @@ test("고객등록 양식 메시지: 채운 칸만 반영하고 예시·푸터 �
       timeout: 30_000,
     });
 
-    await page.getByRole("button", { name: "메시지로 입력하기" }).click();
+    await page.getByRole("button", { name: /^메시지로 입력/ }).click();
     await expect(page.getByText("/600")).toBeVisible();
 
     const message = [
@@ -159,21 +141,16 @@ test("고객등록 양식 메시지: 채운 칸만 반영하고 예시·푸터 �
 
     await page.getByLabel("메시지", { exact: true }).fill(message);
     await page.getByRole("button", { name: "반영하기" }).click();
-    await expect(page.getByRole("heading", { name: "메시지로 입력" })).toBeHidden({
-      timeout: 15_000,
-    });
-
-    await expect(page.getByLabel(/고객명 또는 명칭/)).toHaveValue(/이몽룡/, {
-      timeout: 20_000,
-    });
-    await expect(page.getByLabel(/고객 전화번호/)).toHaveValue(/010-5555-6666/);
-    await expect(page.getByLabel(/고객 전화번호/)).not.toHaveValue(
-      /010-1111-1111/
-    );
-    await expect(page.getByRole("button", { name: "원룸", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "월세", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: /강동구\s*·\s*성내동/ })).toBeVisible();
-    await expect(page.getByLabel("추가내용")).toHaveValue(/저층/);
+    // 반영 결과는 확인 화면의 행으로 보여 준다.
+    await expect(page.getByRole("heading", { name: "입력 내용 확인" })).toBeVisible({ timeout: 20_000 });
+    const row = (key: string) => page.locator(`[data-review-row="${key}"]`);
+    await expect(row("name")).toContainText("이몽룡");
+    await expect(row("phone")).toContainText("010-5555-6666");
+    await expect(row("phone")).not.toContainText("010-1111-1111");
+    await expect(row("roomType")).toContainText("원룸");
+    await expect(row("dealType")).toContainText("월세");
+    await expect(page.locator("[data-review-row]").filter({ hasText: "성내동" }).first()).toContainText("강동구");
+    await expect(row("notes")).toContainText("저층");
   } finally {
     await purgeE2eUser(userId);
   }

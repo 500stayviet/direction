@@ -129,7 +129,8 @@ test("고객 등록 최종 확인: 희망 옵션을 무관으로 답하면 미�
       await page.getByRole("button", { name: /필요/ }).last().click();
     }
     await page.getByRole("button", { name: "무관", exact: true }).last().click();
-    if (await page.getByPlaceholder("예) 홍길동").count() === 0) await next(page).click();
+    // 자동으로 넘어가지 않은 경우에만 다음을 누른다(칸이 뜨기 전에 한 번 더 누르면 필수 안내가 뜬다).
+    await page.getByPlaceholder("예) 홍길동").waitFor({ timeout: 3_000 }).catch(() => next(page).click());
 
     await page.getByPlaceholder("예) 홍길동").fill("홍길동");
     await page.getByPlaceholder("예) 010-1234-5678").fill("010-1234-5678");

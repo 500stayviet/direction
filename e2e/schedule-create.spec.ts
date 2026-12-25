@@ -132,6 +132,8 @@ test("기본 직접입력: 임장·기타일정은 이름 칸 없이 연락처�
     await page.getByRole("button", { name: "직접 입력" }).click();
     await page.getByRole("button", { name: "5. 임장일정" }).click();
     await expect(page.getByLabel("고객명", { exact: true })).toHaveCount(0);
+    // 임장은 누구의 번호인지 고른 뒤에 연락처 칸이 열린다.
+    await page.getByRole("group", { name: "누구의 번호인가요?" }).getByRole("button", { name: "임차인" }).click();
     await expect(page.getByLabel("연락처 (선택)", { exact: true })).toBeVisible();
     await page.goto("/schedules/new");
     await page.getByRole("button", { name: "직접 입력" }).click();
@@ -177,8 +179,8 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
       await page.getByRole("button", { name: "＋ 직접 입력" }).click();
       const sheet = page.getByRole("heading", { name: "방문 매물 직접 입력" });
       await expect(sheet).toBeVisible();
-      await page.getByRole("button", { name: "월세", exact: true }).click();
-      const labels = ["방문 시간", "거래", "유형", "금액", "주소", "연락처", "상세 정보 (선택)"];
+      await page.getByRole("button", { name: "월세", exact: true }).last().click();
+      const labels = ["방문 시간", "거래", "유형", "금액", "주소", "연락처", "상세 정보 입력"];
       const tops: number[] = [];
       for (const text of labels) {
         const box = await page.getByText(text, { exact: true }).first().boundingBox();
@@ -188,7 +190,7 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
       expect([...tops].sort((a, b) => a - b)).toEqual(tops);
       // 상세 정보는 기본 접힘이고 옵션 "+" 칩이 없다.
       await expect(page.getByRole("button", { name: /상세 정보/ })).toHaveAttribute("aria-expanded", "false");
-      await expect(page.getByRole("group", { name: "거래 종류" })).toBeVisible();
+      await expect(page.getByRole("group", { name: "거래 종류" }).last()).toBeVisible();
       await expect(page.getByText("옵션", { exact: true })).toHaveCount(0);
       // 가로 넘침·잘림 없음
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -199,7 +201,7 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
     await page.getByRole("button", { name: "＋ 직접 입력" }).click();
     await page.getByRole("button", { name: "신규매물", exact: true }).click();
     await page.getByLabel("임차인 연락처", { exact: true }).fill("010-9999-0000");
-    await page.getByRole("button", { name: "전세", exact: true }).click();
+    await page.getByRole("button", { name: "전세", exact: true }).last().click();
     await page.getByLabel("보증금 (만원)").fill("19000");
     await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 천호동 45-12");
     await page.getByLabel("건물명").fill("그린하우스");
@@ -209,10 +211,10 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
     await page.getByRole("button", { name: /상세 정보/ }).click();
     await expect(page.getByRole("button", { name: "보증보험 가능" })).toBeVisible();
     await expect(page.getByRole("button", { name: "주차 가능" })).toBeVisible();
-    await page.getByRole("button", { name: "매매", exact: true }).click();
+    await page.getByRole("button", { name: "매매", exact: true }).last().click();
     await expect(page.getByRole("button", { name: "보증보험 가능" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "주차 가능" })).toHaveCount(0);
-    await page.getByRole("button", { name: "전세", exact: true }).click();
+    await page.getByRole("button", { name: "전세", exact: true }).last().click();
     await page.getByRole("button", { name: "방문 매물 추가" }).click();
 
     // 두 번째 매물(공동중개 기본)
@@ -221,12 +223,12 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
     await page.getByRole("button", { name: "방문 매물 추가" }).click();
 
     const first = page.getByRole("button", { name: "1번 방문 매물 수정" });
-    await expect(page.locator('[data-visit-slot="0"] h3')).toHaveText("1번 매물");
-    await expect(page.locator('[data-visit-slot="0"] h3 + span')).toHaveText("11:00");
+    await expect(page.locator('[data-visit-slot="0"] h3')).toContainText("1번 매물");
+    await expect(page.locator('[data-visit-slot="0"] [data-visit-time]')).toContainText("오전 11시");
     await expect(first).toContainText("천호동 45-12");
     await expect(first).toContainText("그린하우스");
     await expect(first).toContainText("201호");
-    await expect(page.locator('[data-visit-slot="1"] h3 + span')).toHaveText("11:30");
+    await expect(page.locator('[data-visit-slot="1"] [data-visit-time]')).toContainText("오전 11시30분");
 
     // 행을 눌러 수정하기: 값이 채워진 채 열리고 상세 정보는 다시 접힌 상태로 시작한다.
     await first.click();
@@ -242,7 +244,7 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
     await page.getByRole("button", { name: "1번 방문 순서 끌어서 변경" }).focus();
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("button", { name: "1번 방문 매물 수정" })).toContainText("성내동 123-4");
-    await expect(page.locator('[data-visit-slot="0"] h3 + span')).toHaveText("11:00");
+    await expect(page.locator('[data-visit-slot="0"] [data-visit-time]')).toContainText("오전 11시");
     await page.getByRole("button", { name: "2번 방문 순서 끌어서 변경" }).focus();
     await page.keyboard.press("ArrowUp");
     await expect(page.getByRole("button", { name: "1번 방문 매물 수정" })).toContainText("202호");

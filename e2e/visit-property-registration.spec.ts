@@ -43,14 +43,14 @@ test("방문 매물 등록 선택은 확정한 행에만 남고 시트 취소·�
       createRoot(document.getElementById("root")).render(<Preview/>);
     `},
     define:{"process.env.NODE_ENV":'"production"', "process.env":"{}"},
-    bundle:true,write:false,jsx:"automatic",platform:"browser",
+    bundle:true,write:false,outdir:"out",jsx:"automatic",platform:"browser",
     plugins:[{name:"isolated-visit",setup(b){
       b.onResolve({filter:/^@\/(hooks\/(useEntityList|useNetworkMatches|useMatchAmountFilter|useMatchPrefs)|lib\/(auth|networkMatchClient|storage)|components\/(PropertyLoadPicker|AppLoading))$/},
         args=>({path:args.path,namespace:"mock"}));
       b.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
         export const AppLoading=()=>null, networkPairKey=()=>"", getAuthEpoch=()=>1,
          usePropertiesList=()=>{throw Error("unexpected list read in direct input")}, getSessionUserId=()=>null,
-         subscribeAuthChange=()=>()=>{}, fetchScheduleNetworkProperties=async()=>({ok:false}), verifyNetworkCard=async()=>"error", getAccessToken=async()=>null, peekCurrentUser=()=>null,
+         subscribeAuthChange=()=>()=>{}, fetchNetworkAlertPairs=async()=>({ok:false}), fetchScheduleNetworkProperties=async()=>({ok:false}), verifyNetworkCard=async()=>"error", getAccessToken=async()=>null, peekCurrentUser=()=>null,
          readVisitRegistrationListings=async()=>{
            window.readCount=(window.readCount||0)+1;
            if(window.readCount===1)return null;
@@ -72,7 +72,9 @@ test("방문 매물 등록 선택은 확정한 행에만 남고 시트 취소·�
   });
   await page.goto("http://127.0.0.1/preview");
   await page.addStyleTag({content:css.css});
-  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  // CSS 모듈은 별도 파일로 나오므로 스타일과 스크립트를 각각 넣는다.
+  for(const file of bundle.outputFiles.filter(f=>f.path.endsWith(".css")))await page.addStyleTag({content:file.text});
+  await page.addScriptTag({content:bundle.outputFiles.find(f=>f.path.endsWith(".js"))!.text});
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   const choice=page.getByRole("switch",{name:"내 매물 목록에도 저장"});
   const close=()=>button("닫기").last().click();
@@ -122,7 +124,7 @@ test("방문 매물 등록 선택은 확정한 행에만 남고 시트 취소·�
   await expect(page.locator("output")).toBeEmpty();
   await button("B").click();
   await choice.check();
-  await expect(preview).toContainText("중개사무소 동");
+  await expect(preview).toContainText("상호");
   await page.getByLabel("호실",{exact:true}).fill("");
   await button("변경 완료").click();
   await expect(page.locator("output")).toHaveText("B");
