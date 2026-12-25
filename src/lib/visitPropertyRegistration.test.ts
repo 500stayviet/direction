@@ -96,7 +96,9 @@ test("공동중개는 상호·중개사 번호·동만 사용하고 본인 쪽 �
   const source = visit({hasPartnerAgency:true,visitLandlordPhone:"01012345678",tenantPhone:"01023456789"});
   const { missing, draft } = visitRegistrationPreview(source)!;
   assert.deepEqual([draft.tenantPhone, draft.landlordPhone], ["", ""]);
-  for (const key of ["partnerName","partnerPhone","partnerDong"]) assert.ok(missing.includes(key));
+  for (const key of ["partnerName","partnerPhone"]) assert.ok(missing.includes(key));
+  // 소속 지역(동)은 선택 입력이다(사용자 확정 2026-12-25)
+  assert.ok(!missing.includes("partnerDong"));
   const partnerAgency={name:"중개",phone:"0212345678",dong:"천호동"};
   const filled = visitRegistrationPreview({...source,partnerAgency})!;
   assert.deepEqual(filled.draft.partnerAgency,partnerAgency);
