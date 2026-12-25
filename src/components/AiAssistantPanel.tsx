@@ -100,6 +100,7 @@ import {
   answerScheduleProperty,
   answerValueFix,
   isValueFix,
+  otherEmptyLine,
   parseValueQuestion,
   VALUE_EXAMPLES,
   type LastValue,
@@ -685,7 +686,7 @@ export function AiAssistantPanel({
         if (done.state === "reverted") return void reply("원래대로 되돌렸어요. 아무것도 바뀌지 않았어요. 잠시 뒤에 다시 시도해 주세요.");
         return void reply("변경 중 오류가 생겼어요. 일정과 원본 매물의 값이 다를 수 있으니 매물 화면에서 직접 확인해 주세요.");
       }
-      reply(`${st.offer.change ? "바꿨어요." : "저장했어요."} ${st.offer.label}의 ${FILL_FIELD_WORD[st.offer.field]}: ${fillValueText(st.offer.field, st.value)}${plan.listedNext && plan.scheduleNext ? " (원본 매물에도 반영했어요)" : ""}`);
+      reply(`${st.offer.change ? "바꿨어요." : "저장했어요."} ${st.offer.label}의 ${FILL_FIELD_WORD[st.offer.field]}: ${fillValueText(st.offer.field, st.value)}${plan.listedNext && plan.scheduleNext ? " (원본 매물에도 반영했어요)" : ""}${otherEmptyLine({ listed: plan.listedNext, customer: plan.customerNext }, FILL_FIELD_WORD[st.offer.field], st.offer.label)}`);
     } finally {
       fill.current = null;
       fillBusy.current = false;

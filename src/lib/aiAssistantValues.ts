@@ -10,7 +10,7 @@ import { buildScheduleBrief, spokenTime, type BriefEntry } from "@/lib/aiAssista
 import { formatUnitCountsLine, isBuildingType, isLandType } from "@/lib/constants";
 import { FIELD_DEFS, fieldDef, fieldOfText, isHowToText, type FieldId } from "@/lib/aiAssistantFields";
 import { FILL_LATER, FILL_START, type FillOffer } from "@/lib/aiAssistantFill";
-import { custFieldDef, customerFieldOfText, isCustField, valueOfCustomer, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
+import { CUSTOMER_FIELD_DEFS, custFieldDef, customerFieldOfText, isCustField, valueOfCustomer, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
 import { describeProperty, hasPropertyCondition, propertyConditionsOf } from "@/lib/aiAssistantPropertyPick";
 import { conditionsOf, findCustomersByText, hasCondition, pickPrompt } from "@/lib/aiAssistantCustomerPick";
 import { isSchedField, scheduleFieldOfText, schedFieldDef, valueOfSchedule, type SchedFieldId } from "@/lib/aiAssistantScheduleFields";
@@ -298,6 +298,22 @@ function missingText(p: Property, field: ValueField, state: "empty" | "noSlot"):
   return `이 매물 종류는 ${word} 항목이 없어요.`;
 }
 
+/** 값을 알려 준 뒤 다음에 할 말의 예시 한 줄(바꿀 수 있는 칸만) */
+const changeTip = (who: string, label: string): string => `\n바꾸려면 "${who} ${label} 바꿔줘"라고 말씀해 주세요.`;
+
+/** 채우기를 마친 뒤, 같은 대상에서 비어 있는 다른 칸을 한 줄로 알린다(없으면 빈 문자열). 원하면 이어서 채우게 한다 */
+export function otherEmptyLine(o: { listed?: Property; customer?: Customer }, exceptLabel: string, who: string): string {
+  const labels: string[] = [];
+  if (o.listed) {
+    for (const d of FIELD_DEFS) if (d.fillable && d.label !== exceptLabel && valueOfProperty(o.listed, d.id).state === "empty") labels.push(d.label);
+  } else if (o.customer) {
+    for (const d of CUSTOMER_FIELD_DEFS) if (d.fillable && d.label !== exceptLabel && valueOfCustomer(o.customer, d.id).state === "empty") labels.push(d.label);
+  }
+  if (!labels.length) return "";
+  const shown = labels.slice(0, 3);
+  return `\n${shown.join("·")}${labels.length > 3 ? " 등" : ""}도 비어 있어요. 이어서 채우려면 "${who} ${shown[0]} 바꿔줘"라고 말씀해 주세요.`;
+}
+
 /** 한 매물의 값 하나. 없는 값은 없다고 말하고 다른 값으로 대신하지 않는다 */
 export function valueOfProperty(p: Property, field: ValueField): OneValue {
   const def = fieldDef(field);
@@ -519,7 +535,7 @@ export function answerCustomerField(q: Extract<ValueQuery, { type: "customerFiel
   const who = `${c.name} 고객`;
   const v = valueOfCustomer(c, q.field);
   if (q.change) return changeReply({ who, state: v.state === "has" ? "value" : v.state, text: v.text, fillable: def.fillable, example: def.example, offer: { field: q.field, customerId: c.id, label: who }, value: q.change.value });
-  if (v.state === "has") return { text: `${who}의 ${v.text}` };
+  if (v.state === "has") return { text: `${who}의 ${v.text}${def.fillable ? changeTip(who, def.label) : ""}` };
   if (v.state === "empty" && def.fillable) return { text: `${who}: ${v.text} 채우시겠어요? 입력 예) ${def.example}`, actions: [FILL_START, FILL_LATER], fill: { field: q.field, customerId: c.id, label: who } };
   return { text: `${who}: ${v.text}` };
 }
@@ -564,7 +580,7 @@ export function answerListedField(q: Extract<ValueQuery, { type: "listedField" }
   const v = valueOfProperty(p, q.field);
   const def = fieldDef(q.field);
   if (q.change) return changeReply({ who, state: v.state, text: v.text, fillable: def.fillable, example: def.example, offer: { field: q.field, listedId: p.id, label: who }, value: q.change.value });
-  if (v.state === "value") return { text: `${who}의 ${v.text}`, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined };
+  if (v.state === "value") return { text: `${who}의 ${v.text}${def.fillable ? changeTip(who, def.label) : ""}`, calls: v.phone ? [{ label: `전화 걸기 ${formatPhone(v.phone)}`, phone: v.phone }] : undefined };
   if (v.state === "empty" && def.fillable) return { text: `${who}: ${v.text} 채우시겠어요? 입력 예) ${def.example}`, actions: [FILL_START, FILL_LATER], fill: { field: q.field, listedId: p.id, label: who } };
   return { text: `${who}: ${v.text}` };
 }
@@ -623,7 +639,7 @@ export function answerPropertyFind(q: Extract<ValueQuery, { type: "propertyFind"
     .filter(Boolean)
     .join(" ");
   const subject = `${cond ? `${cond} ` : ""}매물`;
-  if (found.length === 0) return { text: `${subject}은 없어요.` };
+  if (found.length === 0) return { text: `${subject}은 없어요. 동·월세/전세·금액으로 다시 말씀해 주세요. 예) 성내동 월세 매물` };
 
   const field = q.field;
   // 하나뿐이고 값을 물었으면 그 값을 바로 말한다
@@ -651,7 +667,7 @@ export function answerPropertyFind(q: Extract<ValueQuery, { type: "propertyFind"
     return { text: `${head}${common.length ? ` 모두 ${common.join(", ")}이에요.` : ""} ${lines.join(" / ")}` };
   }
   const shown: SearchResult = { target: "property", entries: found.slice(0, 5).map(propertyEntry), total: found.length, hasHidden: false };
-  return { text: `${head} 매물 목록 화면에서 전체를 확인해 주세요. 대표 ${shown.entries.length}건만 보여 드려요.`, search: [shown] };
+  return { text: `${head} 매물 목록 화면에서 전체를 확인해 주세요. 대표 ${shown.entries.length}건만 보여 드려요.\n좁히려면 동·월세/전세·금액을 더 말씀해 주세요. 예) 성내동 월세 매물 관리비 6만원`, search: [shown] };
 }
 
 // ── 정정 말 ─────────────────────────────────────────────────────────────────

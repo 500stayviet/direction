@@ -4,7 +4,9 @@ import type { Customer, ListedProperty, Schedule } from "./types";
 import {
   answerHowTo,
   answerOutingAddress,
+  answerListedField,
   answerPropertyFind,
+  otherEmptyLine,
   answerScheduleProperty,
   answerValueFix,
   isValueFix,
@@ -209,5 +211,25 @@ describe("0단계: 값이 없을 때의 말·주차비·입력 방법", () => {
     assert.equal((parseValueQuestion("주차비 입력 방법 알려줘", NOW) as { field?: string }).field, "parkingFee");
     assert.equal(routeAiText("관리비 어떻게 입력해", [], NOW).kind, "valueAsk");
     assert.equal(parseValueQuestion("엘리베이터 있는 매물 어떻게 찾아", NOW), null);
+  });
+});
+
+describe("W4 다음에 할 말 안내", () => {
+  const listed = [{ id: "l1", ownerUserId: ME, ...(prop({ maintenanceFee: 6, maintenanceIncludes: [], notes: "" }) as object) }] as never;
+  it("값을 알려 준 끝에 바꾸는 말 예시를 붙인다", () => {
+    const r = answerListedField({ type: "listedField", field: "maintenance", listedId: "l1" } as never, { items: listed, myId: ME });
+    assert.match(r.text, /관리비는 6만원이에요/);
+    assert.match(r.text, /\n바꾸려면 ".* 관리비 바꿔줘"라고 말씀해 주세요\.$/);
+    // 그 말이 실제로 바꾸기 요청으로 읽힌다
+    assert.equal(parseValueQuestion("관리비 바꿔줘", NOW)?.type, "pickTarget");
+  });
+  it("채운 뒤 같은 대상에서 비어 있는 다른 칸을 한 줄로 알린다", () => {
+    const l = (listed as unknown as { [k: string]: unknown }[])[0] as never;
+    const line = otherEmptyLine({ listed: l }, "관리비", "성내동 매물");
+    assert.match(line, /^\n.*도 비어 있어요\. 이어서 채우려면 "성내동 매물 .* 바꿔줘"라고 말씀해 주세요\.$/);
+    assert.ok(!line.includes("관리비·") && !/^\n관리비도/.test(line));
+  });
+  it("비어 있는 칸이 없으면 아무 말도 붙이지 않는다", () => {
+    assert.equal(otherEmptyLine({}, "관리비", "x"), "");
   });
 });
