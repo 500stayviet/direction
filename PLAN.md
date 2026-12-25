@@ -52,7 +52,7 @@ E2E는 사용자가 요청할 때만 실행한다(`AGENTS.md` 5.2절). 스위치
 - **채팅** · 다른 협업과 같게 만들었고 로컬 격리 DB에서 문의·답장까지 확인했다. 운영 DB에 `054_team_private_inquiry.sql`을 적용·확인한 뒤(2026-12-25) 사용자 승인으로 `teamPrivateChatGate.ts`의 `TEAM_PRIVATE_CHAT_ENABLED`를 켰다. **운영 앱에서 실제 문의·답장은 아직 확인하지 못했다.** 되돌리기는 스위치를 끄고 배포한 뒤 필요하면 `supabase/rollback/054_team_private_inquiry.sql`.
 - **구조** · 원본을 보내는 `/api/match-pool`은 그대로 두고 `publicNetworkMatch.ts`의 요약 경로에만 후보를 더했다. 매칭 자체에는 DB 변경이 없다. 이 기준이 아래 이전 기록의 7-4 ‘타인 비공유 제외’보다 우선한다.
 
-**따로 진행하는 것** · AI 비서 휴대폰 음성 시험은 사용자가 [체크표](docs/AI_ASSISTANT_T7_VOICE_TEST.md)로 진행한다. 고객 등록 디자인은 [인수인계 문서](docs/DESIGN_APP_HANDOFF.md)의 확정안을 기준으로 디자인 브랜치에서 별도 진행하며, 앱 반영 여부는 착수할 때 코드로 확인한다.
+**따로 진행하는 것** · AI 비서 휴대폰 음성 시험(T7)은 **나중에 하기로 보류**(사용자 결정 2026-12-25). 하게 되면 사용자가 [체크표](docs/AI_ASSISTANT_T7_VOICE_TEST.md)로 진행한다. 고객 등록 디자인은 [인수인계 문서](docs/DESIGN_APP_HANDOFF.md)의 확정안을 기준으로 디자인 브랜치에서 별도 진행하며, 앱 반영 여부는 착수할 때 코드로 확인한다.
 
 ## 이전 24개 항목의 실제 상태
 
