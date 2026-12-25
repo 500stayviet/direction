@@ -53,7 +53,7 @@ test("매칭 뱃지는 미리보기 열람 시에만 해제", async ({ page }) =
   await expect(page.getByRole("heading", { name: "조건 매칭 · 매물" })).toBeVisible({
     timeout: 15_000,
   });
-  await page.getByRole("button", { name: "닫기", exact: true }).first().click();
+  await page.getByRole("button", { name: "닫기", exact: true }).last().click();
 
   await page.goto("/customers");
   await expect(card.getByTestId("customer-card-match-count")).toHaveText("매칭 1", { timeout: 30_000 });
