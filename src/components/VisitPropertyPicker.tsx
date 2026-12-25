@@ -208,6 +208,19 @@ export function VisitPropertyPicker({customer,defaultDealType,properties,selecte
     </>:<p className="text-[13px] text-slate-600">{visitAddressLabel(d)}</p>}
    </section>
    {slotOnly?<section className="space-y-1">
+     <div className="flex items-baseline justify-between gap-2"><p className={label}>연락처</p><p className="text-[11px] text-slate-400">선택 · 상세 정보 밖</p></div>
+     <Seg name="공동중개 여부" value={visitBadge(d)==="공동중개"?"joint":"own"} disabled={d.visitExternalId?["own"]:[]} options={[{value:"own",label:"신규매물"},{value:"joint",label:"공동중개"}]} onChange={v=>patch({hasPartnerAgency:v==="joint"})}/>
+     {visitBadge(d)==="공동중개"?<>
+      <Row name="상호"><input aria-label="부동산 상호 (선택)" className={bare} maxLength={100} placeholder="부동산 상호" value={d.partnerAgency.name} onChange={e=>patch({partnerAgency:{...d.partnerAgency,name:e.target.value}})}/></Row>
+      <Row name="연락처"><input aria-label="연락처 (선택)" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="02-123-4567" value={d.partnerAgency.phone} onChange={e=>patch({partnerAgency:{...d.partnerAgency,phone:e.target.value.replace(/[^\d-]/g,"")}})}/></Row>
+      <p className="text-[11px] text-slate-500">공동중개는 상대 부동산 번호 하나만 받아요</p>
+     </>:<>
+      <Row name="임차인 연락처"><input aria-label="임차인 연락처" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="010-0000-0000" value={d.visitContactPhone??d.tenantPhone??""} onChange={e=>patch({visitContactPhone:e.target.value.replace(/[^\d-]/g,"")})}/></Row>
+      <Row name="임대인 연락처"><input aria-label="임대인 연락처" type="tel" inputMode="tel" autoComplete="off" maxLength={20} className={bare} placeholder="010-0000-0000" value={d.visitLandlordPhone??d.landlordPhone??""} onChange={e=>patch({visitLandlordPhone:e.target.value.replace(/[^\d-]/g,"")})}/></Row>
+      <p className="text-[11px] text-slate-500">둘 다 넣어도 되고 하나만 넣어도 돼요</p>
+     </>}
+   </section>:null}
+   {slotOnly?<section className="space-y-1">
     <div className="flex items-baseline justify-between gap-2"><p className={label}>메모</p><p className="text-[11px] text-slate-400">선택</p></div>
     <textarea aria-label="메모 (선택)" rows={2} className={field} value={d.notes??""} onChange={e=>patch({notes:e.target.value})}/>
    </section>:null}

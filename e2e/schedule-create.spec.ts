@@ -197,7 +197,7 @@ test("방문 매물 직접 입력 시트: 시안 순서·상세 접힘·건물/�
     }
 
     await page.getByRole("button", { name: "＋ 직접 입력" }).click();
-    await page.getByRole("button", { name: "내매물", exact: true }).click();
+    await page.getByRole("button", { name: "신규매물", exact: true }).click();
     await page.getByLabel("임차인 연락처", { exact: true }).fill("010-9999-0000");
     await page.getByRole("button", { name: "전세", exact: true }).click();
     await page.getByLabel("보증금 (만원)").fill("19000");

@@ -30,7 +30,7 @@ test("방문 매물 연락처와 모바일 배치",async({page},testInfo)=>{
   await fillAgendaDateTime(page,futureYmd(4),"14:00");
   await button("＋ 직접 입력").click();
   const details=page.getByRole("button",{name:/상세 정보/});
-  await button("내매물").click();
+  await button("신규매물").click();
   await button("월세").click();
   await button("원룸").click();
   await expect(details).toHaveAttribute("aria-expanded","false");

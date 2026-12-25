@@ -392,7 +392,7 @@ test("신규 방문 매물은 일정에만 추가되고 취소 시 변경하지 
   await page.getByLabel("매물 주소 (필수)").fill("서울 강동구 성내동 123-4");
   await expect(page.getByRole("button",{name:"공동중개",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByLabel("부동산 상호 (선택)")).toBeVisible();
-  await page.getByRole("button",{name:"내매물",exact:true}).click();
+  await page.getByRole("button",{name:"신규매물",exact:true}).click();
   await expect(page.getByLabel("부동산 상호 (선택)")).toHaveCount(0);
   await page.getByRole("button",{name:"공동중개",exact:true}).click();
   await page.getByLabel("부동산 상호 (선택)").fill("협력부동산");

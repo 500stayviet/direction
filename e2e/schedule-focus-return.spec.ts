@@ -89,7 +89,7 @@ test("키보드가 열린 방문 등록·수정 / 고객·메모·직접 입력 
    await btn(page,"＋ 직접 입력").click();
    await btn(page,"월세").click();
    await btn(page,"원룸").click();
-   await btn(page,"내매물").click();
+   await btn(page,"신규매물").click();
    await page.getByRole("button",{name:/상세 정보/}).click();
    const sheet=page.locator("div:has(> [data-sheet-drag-handle]) > .app-scroll").last();
    await checkFields(page,sheet,"방문 매물 추가","sheet",10);
@@ -193,7 +193,7 @@ test("화면 높이가 그대로인 모바일 브라우저의 키보드 모사",
    await btn(page,"＋ 직접 입력").click();
    await btn(page,"월세").click();
    await btn(page,"원룸").click();
-   await btn(page,"내매물").click();
+   await btn(page,"신규매물").click();
    await page.getByRole("button",{name:/상세 정보/}).click();
    const detail=page.getByLabel("메모 (선택)",{exact:true});
    await detail.click();

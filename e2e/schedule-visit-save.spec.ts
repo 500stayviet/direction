@@ -46,7 +46,7 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
     const addresses = ["서울 강동구 천호동 301-7", "서울 강동구 성내동 312-8"];
     for (const address of addresses) {
       await click("＋ 직접 입력");
-      await click("내매물");
+      await click("신규매물");
       await click("매매");
       await page.getByRole("button",{name:/그 외/}).click();
       await click("토지");
