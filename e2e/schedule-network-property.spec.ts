@@ -1,12 +1,13 @@
 import { test, expect } from "@playwright/test";
 import { fillAgendaDateTime } from "./formHelpers";
+import { SCHEDULE_NETWORK_PICKER_ENABLED } from "../src/lib/scheduleNetworkGate";
 import {
   futureYmd, serviceSupabase, getAppAuth, insertCustomer, loginViaUi, prepareAppPage, purgeE2eUser,
   requireE2eBackendEnv, signupViaUi, uniqueUser,
 } from "./helpers";
 
-// The enabled build is an isolated copy. This setting only chooses assertions.
-const enabled = process.env.E2E_SCHEDULE_NETWORK_ENABLED === "1";
+// 실제 스위치 값을 따라 기대 화면을 고른다(꺼져 있으면 협업매물이 보이지 않아야 한다).
+const enabled = SCHEDULE_NETWORK_PICKER_ENABLED;
 const example = { publicId:"nm_p_a", region:"서울 강동구 성내동", roomType:"원룸",
   dealType:"전세", deposit:10000, monthlyRent:null, agency:{name:"한결부동산",phone:null} };
 

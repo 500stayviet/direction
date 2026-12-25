@@ -10,11 +10,18 @@ import type { Customer } from "./types";
 import { isDirectVisitProperty } from "./visitPropertyRegistration";
 import { visitCanNavigate, visitAddressLabel } from "./visitScheduleProperties";
 
-test("계약·잔금 전용 스위치가 꺼지면 목록과 단일 선택 모두 차단한다", async () => {
-  assert.equal(SCHEDULE_NETWORK_PICKER_ENABLED, false);
+test("계약·잔금 전용 스위치가 꺼지면 목록과 단일 선택 모두 차단하고, 켜지면 로그인 없이는 열리지 않는다", async () => {
   for (const kind of ["contract","balance"] as const) {
     for (const publicId of [undefined, "nm_test"]) {
       const path = buildNetworkMatchUrl("customer","c",null,{ kind, publicId });
+      if (SCHEDULE_NETWORK_PICKER_ENABLED) {
+        // 켜진 상태: 토큰이 없으면 데이터에 닿기 전에 401로 끝난다.
+        const response = await GET(new Request("http://localhost" + path));
+        assert.equal(response.status,401);
+        assert.deepEqual(await response.json(), { ok:false });
+        assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+        continue;
+      }
       const response = await GET(new Request("http://localhost" + path, {
         headers: { authorization: "Bearer local-fixture" },
       }));

@@ -31,11 +31,13 @@ test("가격·상호·번호·공개 정보가 바뀌면 재선택, 수동 주�
   assert.equal(agendaBrokeragePatch("contract",p).jointBrokerageName,"공개상호");
 });
 
-test("꺼진 상태에서 신규 사본은 저장할 수 없고 기존 사본은 원본 공개 상태를 조회하지 않는다",async()=>{
+// 꺼진 상태는 재선택 안내로, 켜진 상태는 로그인 세대 확인(일정이 변경됐어요)에서 조회 전에 막힌다.
+const BLOCKED=/다시 선택|일정이 변경됐어요/;
+test("로그인 확인이 안 되면 신규 사본은 저장할 수 없고 기존 사본은 원본 공개 상태를 조회하지 않는다",async()=>{
   for(const scheduleKind of ["contract","balance"] as const){
     const s={scheduleKind,customerId:"c",properties:[p]} as Schedule;
-    await assert.rejects(verifyNetworkAppointment(s,undefined,"u",0),/다시 선택/);
+    await assert.rejects(verifyNetworkAppointment(s,undefined,"u",0),BLOCKED);
     await verifyNetworkAppointment({...s,notes:"일정 메모"},s,"u");
-    await assert.rejects(verifyNetworkAppointment({...s,properties:[{...p,id:"new"}]},s,"u",0),/다시 선택/);
+    await assert.rejects(verifyNetworkAppointment({...s,properties:[{...p,id:"new"}]},s,"u",0),BLOCKED);
   }
 });
