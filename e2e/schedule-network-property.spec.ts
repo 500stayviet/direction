@@ -83,8 +83,9 @@ test("계약서·잔금은 본인 등록 고객만 조회하고 최신 공개 �
       await shots(kind+"-list");
       await confirm.click();
       await expect(card).toContainText("성내동");
-      await expect(card).toContainText("원룸 · 전세 · 보증금 9,900");
-      await expect(card).toContainText("공동중개");
+      await expect(card).toContainText("원룸");
+      await expect(card).toContainText("보증금 9,900만");
+      await expect(card).toContainText("공동매물");
       await expect(button("일정 저장")).toBeEnabled();
       await expect(page.getByLabel("정확한 주소 (선택)")).toHaveValue("");
       await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("한결부동산");
@@ -154,7 +155,10 @@ test("계약서·잔금은 본인 등록 고객만 조회하고 최신 공개 �
     await page.goto("/schedules/"+saved.id);
     await expect(page.getByText(notes,{exact:true})).toBeVisible();
     const navi = page.getByRole("button",{name:/^네비/});
-    await expect(navi).toBeDisabled();
+    // 정확한 주소가 없으면 네비 버튼 대신 안내 문구만 보인다
+    await expect(navi).toHaveCount(0);
+    await expect(page.getByText("정확한 주소 입력 필요")).toBeVisible();
+    await expect(page.getByText("보증금 9,900만")).toBeVisible();
     await expect(button("팀 공유하기")).toHaveCount(0);
     await button("수정").click();
     await expect(page.getByLabel("부동산 상호 (선택)")).toHaveValue("한결부동산");
