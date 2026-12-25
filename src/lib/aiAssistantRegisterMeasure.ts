@@ -1,10 +1,11 @@
 // 비서 새 등록 측정(W1): 규칙만으로 등록 하나를 끝내는 데 비서가 몇 번 물었는지, 처음 문장에서 못 읽은 칸이 무엇인지 잰다.
 //   node --import tsx src/lib/aiAssistantRegisterMeasure.ts [prop|cust] [자세히] [부분]
-//   부분: 매물 등록에서 안내된 칸의 앞쪽 절반만 말하는 사용자(덜 이상적인 경우)
+//   부분: 안내된 칸의 앞쪽 절반만 말하는 사용자(덜 이상적인 경우)
 // AI는 부르지 않는다. 가상의 사용자는 "알고 있는 정보를 질문받은 칸에 그대로 답하는 사람"이다.
 // 문장은 제가 만든 것이다(실제 중개사 말투 아님). 실제 말투 문장이 들어오면 CASES에 추가한다.
 import { answerPropField, newPropReg, propRegBuild, propRegGuide, readPropSentence, type PropRegKey, type PropRegState } from "@/lib/aiAssistantPropRegister";
-import { answerCustField, custRegBuild, custRegNextKey, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
+import { answerCustField, custRegBuild, custRegGuide, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
+import type { CustomerFieldKey } from "@/lib/customerValidation";
 
 type Level = "L0" | "L1" | "L2" | "L3";
 const LEVELS: Level[] = ["L0", "L1", "L2", "L3"];
@@ -218,22 +219,59 @@ function cAnswers(f: CFact): Record<string, string> {
   };
 }
 
+/** 사용자가 칸 하나를 말하는 조각 */
+function cFragment(f: CFact, k: CustomerFieldKey | "name"): string {
+  switch (k) {
+    case "name": return `${f.name} 고객`;
+    case "phone": return f.phone;
+    case "dealType": return f.deal;
+    case "roomType": return f.type;
+    case "usableArea": return f.area;
+    case "deposit": return f.deal === "월세" ? `보증금 ${man(f.dep)}` : f.deal === "전세" ? `전세 ${man(f.dep)}` : `매매 ${man(f.dep)}`;
+    case "monthlyRent": return `월세 ${f.rent}만원`;
+    case "preferredLocation": return f.loc;
+    case "moveIn": return "입주 12월 25일";
+    case "loan": return "대출 무관";
+    case "insurance": return "보증보험 무관";
+    case "parking": return "주차 무관";
+    case "elevator": return "엘리베이터 무관";
+    case "roomCount": return "방 1개";
+    case "bathroomCount": return "화장실 1개";
+    case "buildingKind": return "다세대주택";
+    default: return "";
+  }
+}
+
+// W3: 묶음 안내를 따르는 가상 사용자(매물과 같은 방식)
 function runCust(f: CFact, level: Level): Run {
   const first = cFirst(f, level);
   const ans = cAnswers(f);
   const r0 = readCustSentence(newCustReg(), first);
   let s: CustRegState = r0.state;
   const run: Run = { id: first, level, questions: 0, unread: 0, stuck: false, missedFirst: cExpect(f, level).filter((l) => !r0.filled.includes(l)), asked: [], wrong: [] };
+  if (!r0.filled.length && !r0.error) {
+    run.questions++;
+    run.asked.push("opening");
+    const said = (["name", "phone", "dealType", "roomType", "usableArea", "deposit", "monthlyRent", "preferredLocation", "moveIn"] as (CustomerFieldKey | "name")[]).filter((k) => !(k === "monthlyRent" && f.deal !== "월세")).map((k) => cFragment(f, k)).join(" ");
+    s = readCustSentence(s, said).state;
+  }
   let tries = 0;
   for (let i = 0; i < 40; i++) {
-    const key = custRegNextKey(s);
-    if (!key) break;
+    const g = custRegGuide(s);
+    if (!g.shown.length) break;
     run.questions++;
-    run.asked.push(key);
-    const a = ans[key];
-    if (!a) { run.stuck = true; break; }
-    const r = answerCustField(s, key, a);
-    if (r && !("error" in r)) { s = { ...s, draft: r, nameAsked: s.nameAsked || key === "name" }; tries = 0; continue; }
+    run.asked.push(g.single ?? `[${g.shown.join("+")}]`);
+    if (g.single) {
+      const a = ans[g.single];
+      if (!a) { run.stuck = true; break; }
+      const r = answerCustField(s, g.single, a);
+      if (r && !("error" in r)) { s = { ...s, draft: r, nameAsked: s.nameAsked || g.single === "name" }; tries = 0; continue; }
+    } else {
+      const said = PARTIAL ? g.shown.slice(0, Math.max(1, Math.ceil(g.shown.length / 2))) : g.shown;
+      const r = readCustSentence({ ...s, nameAsked: s.nameAsked || g.shown.includes("name") }, said.map((k) => cFragment(f, k)).filter(Boolean).join(" "));
+      s = r.state;
+      if (r.filled.length || r.error) { tries = 0; continue; }
+    }
     run.unread++;
     if (++tries >= 3) { run.stuck = true; break; }
   }

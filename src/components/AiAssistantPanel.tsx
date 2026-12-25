@@ -44,7 +44,7 @@ import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
-import { CUST_REG_CANCEL, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custRegBuild, custRegChoices, custRegNextKey, custRegSummary, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
+import { CUST_REG_CANCEL, CUST_REG_OPENING, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custRegBuild, custRegChoices, custRegGuide, custRegNextKey, custRegSummary, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
 import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropDetail, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegGuide, PROP_REG_OPENING, propRegDetailAsk, propRegDetailChoices, propRegDetailOf, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
 import { findCustomerBySamePhone, findRegistrationDuplicate } from "@/lib/duplicateEntity";
 import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadCustomersList, loadPropertyDetail, loadSchedulesList, upsertCustomer, upsertListedProperty, upsertSchedule } from "@/lib/storage";
@@ -442,12 +442,23 @@ export function AiAssistantPanel({
       custReg.current = { ...s, asking: null, stage: "confirm", startedAt: Date.now() };
       return void reply(`${lead}[고객 등록 중] 이대로 등록할까요?\n${custRegSummary(s)}\n공유는 하지 않고 나만 보는 고객으로 저장해요. 메모·희망 옵션을 더 넣거나 고치려면 말씀해 주세요.`, { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
     }
+    // 빠진 칸이 여럿이면 묶음으로 한꺼번에 알리고(순서 없이 말해도 됨), 하나뿐이면 그 칸의 질문을 쓴다. 안내에 보인 고객명은 물은 것으로 본다
+    const guide = custRegGuide(s);
+    if (!guide.single) {
+      custReg.current = { ...s, asking: null, stage: "ask", nameAsked: s.nameAsked || guide.shown.includes("name"), startedAt: Date.now() };
+      return void reply(`${lead}[고객 등록 중] ${guide.text}`, { actions: [CUST_REG_CANCEL] });
+    }
     custReg.current = { ...s, asking: key, stage: "ask", nameAsked: s.nameAsked || key === "name", startedAt: Date.now() };
     const choices = custRegChoices(key);
     reply(`${lead}[고객 등록 중] ${custRegAskText(s, key)}`, { actions: [...(choices ?? []), CUST_REG_CANCEL] });
   };
   const startCustReg = (spoken: string) => {
     const read = readCustSentence(newCustReg(), spoken);
+    // 정보가 하나도 읽히지 않았으면 예시와 함께 많이 말하게 안내한다
+    if (!read.filled.length && !read.error) {
+      custReg.current = { ...read.state, asking: null, stage: "ask", startedAt: Date.now() };
+      return void reply(`[고객 등록 중] ${CUST_REG_OPENING}`, { actions: [CUST_REG_CANCEL] });
+    }
     const lead = read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : "";
     custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${lead}`);
   };
@@ -610,7 +621,12 @@ export function AiAssistantPanel({
     // 묻는 칸의 대답이 아니면 한 문장에서 다른 칸이라도 읽는다
     const read = readCustSentence(s, t);
     if (read.filled.length || read.error) return void custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`), true;
-    reply(`[고객 등록 중] 못 알아들었어요. ${key ? custRegAskText(s, key) : ""}`, { actions: [...(key ? custRegChoices(key) ?? [] : []), CUST_REG_CANCEL] });
+    // 칸을 하나 묻고 있지 않을 때는 어느 칸인지 모르는 말(예: 숫자만)이다. 칸 이름과 함께 말하게 한다
+    if (!key) {
+      reply(`[고객 등록 중] 어느 칸인지 못 읽었어요. 칸 이름과 함께 말씀해 주세요.\n${custRegGuide(s).text}`, { actions: [CUST_REG_CANCEL] });
+      return true;
+    }
+    reply(`[고객 등록 중] 못 알아들었어요. ${custRegAskText(s, key)}`, { actions: [...(custRegChoices(key) ?? []), CUST_REG_CANCEL] });
     return true;
   };
   const fillBusy = useRef(false);

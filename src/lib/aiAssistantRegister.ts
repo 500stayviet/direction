@@ -280,7 +280,10 @@ export function readCustSentence(s: CustRegState, raw: string): { state: CustReg
   if (!d.preferredDongs.length) put("희망 지역", applyDef(d, "custLocation", raw));
   if (d.roomType !== "토지") {
     const mv = raw.search(/입주/);
-    if (mv >= 0 && !d.moveInFrom && !d.nonOccupancy) put("입주일", applyDef(d, "custMoveIn", raw.slice(mv)));
+    // 입주 말은 다음 조건 말(대출·보증보험·엘리베이터·주차·메모) 앞까지만 본다
+    const tail = raw.slice(mv);
+    const stop = tail.slice(2).search(/대출|보증보험|엘리베이터|엘베|주차|메모|특이사항|옵션/);
+    if (mv >= 0 && !d.moveInFrom && !d.nonOccupancy) put("입주일", applyDef(d, "custMoveIn", stop >= 0 ? tail.slice(0, stop + 2) : tail));
   }
   const py = raw.match(/\d+(?:\.\d+)?\s*(?:평|㎡)/);
   if (py && !d.usableArea && custFieldDef("custArea").state(d as unknown as Customer) === "empty") put("평형", applyDef(d, "custArea", py[0]));
@@ -308,6 +311,80 @@ export function readCustSentence(s: CustRegState, raw: string): { state: CustReg
 export function custRegMissing(s: CustRegState): CustomerFieldKey[] {
   return getMissingCustomerFields(customerValidationInputFromDraft(s.draft, { requireArea: true }));
 }
+
+// ── 빠진 칸을 묶음으로 알리기(앱 고객 입력 단계 `customerSteps` 순서) ───────────────
+const CUST_GUIDE_GROUPS: { label: string; keys: (CustomerFieldKey | "name")[] }[] = [
+  { label: "거래·유형", keys: ["dealType", "roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea"] },
+  { label: "금액", keys: ["deposit", "depositTo", "monthlyRent", "monthlyRentTo"] },
+  { label: "희망 지역", keys: ["preferredLocation"] },
+  { label: "입주·조건", keys: ["moveIn", "loan", "insurance", "parking", "elevator"] },
+  { label: "연락처", keys: ["name", "phone"] },
+];
+const CUST_GUIDE_MAX = 6;
+const CUST_GUIDE_ALL = 8;
+
+const custIsSale = (d: CustomerFormDraft) => effectiveCustomerDealType(d) === "매매" || d.roomType === "토지" || d.roomType === "건물";
+
+function custKeyName(d: CustomerFormDraft, k: CustomerFieldKey | "name"): string {
+  const names: Partial<Record<CustomerFieldKey | "name", string>> = {
+    name: "고객명 또는 명칭(선택)", phone: "전화번호", dealType: "거래종류", roomType: "유형", buildingKind: "건물 종류", roomCount: "방 수", bathroomCount: "화장실 수", usableArea: "평형",
+    deposit: custIsSale(d) ? "매매가" : "보증금", depositTo: custIsSale(d) ? "매매가 상한" : "보증금 상한", monthlyRent: "월세", monthlyRentTo: "월세 상한",
+    preferredLocation: "희망 지역", moveIn: "입주 희망일", loan: "대출", insurance: "보증보험", parking: "주차", elevator: "엘리베이터",
+  };
+  return names[k] ?? k;
+}
+
+/** 칸 하나를 말하는 예시(이 말을 그대로 해도 `readCustSentence`가 읽는다). 상한 칸은 앞 칸 예시에 포함해 따로 보이지 않는다 */
+function custKeyExample(d: CustomerFormDraft, k: CustomerFieldKey | "name"): string {
+  switch (k) {
+    case "name": return "성내동 손님";
+    case "phone": return "010-1234-5678";
+    case "dealType": return "월세";
+    case "roomType": return "원룸";
+    case "buildingKind": return "다세대주택";
+    case "roomCount": return "방 1개";
+    case "bathroomCount": return "화장실 1개";
+    case "usableArea": return "8평";
+    case "deposit": return custIsSale(d) ? "매매 5억" : effectiveCustomerDealType(d) === "전세" ? "전세 2억" : "보증금 1000";
+    case "monthlyRent": return "월세 50";
+    case "preferredLocation": return "강동구 성내동";
+    case "moveIn": return "입주 12월 25일";
+    case "loan": return "대출 무관";
+    case "insurance": return "보증보험 무관";
+    case "parking": return "주차 무관";
+    case "elevator": return "엘리베이터 무관";
+    default: return "";
+  }
+}
+
+export type CustRegGuide = { single: CustomerFieldKey | "name" | null; shown: (CustomerFieldKey | "name")[]; text: string };
+
+/** 빠진 필수 칸(과 아직 묻지 않은 고객명)을 앱 단계 순서의 묶음으로 알린다. 하나만 남으면 single 로 알려 그 칸의 질문을 쓰게 한다 */
+export function custRegGuide(s: CustRegState): CustRegGuide {
+  const missing: (CustomerFieldKey | "name")[] = [...custRegMissing(s)];
+  if (!s.draft.name.trim() && !s.nameAsked) missing.push("name");
+  if (missing.length === 0) return { single: null, shown: [], text: "" };
+  if (missing.length === 1) return { single: missing[0]!, shown: missing, text: "" };
+  const shown: (CustomerFieldKey | "name")[] = [];
+  const parts: string[] = [];
+  const examples: string[] = [];
+  for (const g of CUST_GUIDE_GROUPS) {
+    const ks = g.keys.filter((k) => missing.includes(k));
+    if (!ks.length) continue;
+    if (shown.length && missing.length > CUST_GUIDE_ALL && shown.length + ks.length > CUST_GUIDE_MAX) break;
+    shown.push(...ks);
+    parts.push(`${g.label}(${ks.map((k) => custKeyName(s.draft, k)).join("·")})`);
+    const ex = ks.map((k) => custKeyExample(s.draft, k)).filter(Boolean).join(" ");
+    if (ex) examples.push(ex);
+  }
+  const rest = missing.length - shown.length;
+  const text = `아직 필요한 것: ${parts.join(", ")}\n예) ${examples.join(", ")}${rest > 0 ? "\n나머지는 이어서 알려 드릴게요." : ""}`;
+  return { single: null, shown, text };
+}
+
+/** 처음에 정보가 하나도 읽히지 않았을 때: 많이 말하도록 예시와 함께 안내 */
+export const CUST_REG_OPENING =
+  "고객 등록을 시작할게요. 아는 정보를 한 번에 말씀해 주세요. 빠진 것은 제가 다시 알려 드릴게요.\n예) 성내동 손님 010-1234-5678, 월세 원룸 8평, 보증금 1000에 월세 50, 입주 12월 25일";
 
 /** 묻는 순서: 조건 칸들 → 고객명 또는 명칭(선택) → 전화번호. 앱 등록 화면의 연락처 단계(고객명 또는 명칭 → 전화번호)와 같다 */
 export function custRegNextKey(s: CustRegState): CustomerFieldKey | "name" | null {

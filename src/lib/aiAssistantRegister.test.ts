@@ -5,7 +5,9 @@ import {
   answerCustField,
   custRegAskText,
   custRegBuild,
+  custRegGuide,
   custRegMissing,
+  CUST_REG_OPENING,
   custRegNextKey,
   custRegSummary,
   newCustReg,
@@ -174,5 +176,52 @@ describe("W1 측정에서 찾은 문제(2026-12-25): 고객", () => {
     assert.equal(a.state.draft.name, "김철수");
     assert.ok(a.filled.includes("고객명 또는 명칭"));
     assert.equal(readCustSentence(newCustReg(), "성내동 원룸 월세 고객 등록해줘").state.draft.name, "");
+  });
+});
+
+describe("W3 고객 빠진 칸을 묶음으로 알리기", () => {
+  it("빠진 칸이 여럿이면 앱 단계 순서의 묶음과 예시를 한꺼번에 알린다", () => {
+    const s = readCustSentence(newCustReg(), "성내동 원룸 월세 고객 등록해줘").state;
+    const g = custRegGuide(s);
+    assert.equal(g.single, null);
+    assert.match(g.text, /^아직 필요한 것: 거래·유형\(평형\), 금액\(보증금·월세\)/);
+    assert.match(g.text, /\n예\) /);
+    // 남은 칸이 많으면 앞쪽 묶음만 보이고 나머지는 이어서 알린다
+    assert.match(g.text, /나머지는 이어서 알려 드릴게요/);
+  });
+  it("남은 칸이 많으면 6개 안팎만 보여 주고 나머지는 이어서 알린다", () => {
+    const g = custRegGuide(newCustReg());
+    assert.ok(g.shown.length >= 1 && g.shown.length <= 6, String(g.shown.length));
+    assert.match(g.text, /나머지는 이어서 알려 드릴게요/);
+  });
+  it("안내에 적힌 예시를 그대로 말하면 보인 칸이 모두 채워진다", () => {
+    for (const first of ["성내동 원룸 월세 고객 등록해줘", "전세 투룸 고객 등록해줘", "매매 아파트 성내동 고객 등록해줘", "상가 매매 고객 등록해줘"]) {
+      let s = readCustSentence(newCustReg(), first).state;
+      for (let i = 0; i < 6; i++) {
+        const g = custRegGuide(s);
+        if (g.single || !g.shown.length) break;
+        const example = g.text.split("\n예) ")[1]!.split("\n")[0]!;
+        const r = readCustSentence({ ...s, nameAsked: s.nameAsked || g.shown.includes("name") }, example);
+        const left = custRegGuide(r.state);
+        for (const k of g.shown) assert.ok(k === "name" || !left.shown.includes(k) && left.single !== k, `${first}: ${k} 예시를 읽지 못함 ← ${example}`);
+        s = { ...r.state, nameAsked: s.nameAsked || g.shown.includes("name") };
+      }
+    }
+  });
+  it("전화번호만 남으면 그 칸을 알려 주고, 고객명을 안내에 보였으면 다시 묻지 않는다", () => {
+    let s = readCustSentence(newCustReg(), "성내동 손님 월세 원룸 8평 보증금 1000 월세 50 입주 12월 25일 대출 무관 주차 무관 엘리베이터 무관 보증보험 무관").state;
+    assert.equal(s.draft.name, "성내동");
+    assert.equal(custRegGuide(s).single, "phone");
+    s = readCustSentence(newCustReg(), "월세 원룸 8평 보증금 1000 월세 50 입주 12월 25일 성내동 대출 무관 주차 무관 엘리베이터 무관 보증보험 무관").state;
+    const g = custRegGuide(s);
+    assert.equal(g.single, null);
+    assert.deepEqual(g.shown, ["name", "phone"]);
+    const after = readCustSentence({ ...s, nameAsked: true }, "010-1234-5678").state;
+    assert.equal(custRegGuide(after).shown.length, 0);
+  });
+  it("처음 안내는 예시와 함께 많이 말하게 한다", () => {
+    assert.match(CUST_REG_OPENING, /한 번에 말씀해 주세요/);
+    const r = readCustSentence(newCustReg(), CUST_REG_OPENING.split("\n예) ")[1]!);
+    assert.ok(r.filled.length >= 6, r.filled.join(","));
   });
 });
