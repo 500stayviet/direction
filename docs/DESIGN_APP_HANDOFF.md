@@ -1,5 +1,12 @@
 # 고객·매물 등록 디자인 · 앱에서 이어가기
 
+## 2026-12-26 · 디자인 진행 상황
+
+**방문일정은 [120차 B안](design-mockups/schedule-registration/README.md)을 기준으로 확정했다.** 고객 × 이후의 입력 화면은 고객 입력 페이지를 수정한 뒤 같은 화면을 재사용한다. 금액 디자인 A·B·C는 선택 전이다. 파일명에 붙은 후속 비교 번호는 120차를 다듬은 과정의 식별자다.
+
+매물 등록은 [수정 1~3단계](design-mockups/property-registration/confirmed/edit-119-deal-B.png)와 [입주 조건 우측 정렬](design-mockups/property-registration/confirmed/edit-move-106-B-right.png), [연락처 필수 안내](design-mockups/property-registration/confirmed/talk-contact-missing-114-B.png)를 포함해 119차까지의 확정분을 반영했다. 원본 이미지와 선택 기록만 포함한다. 앱 구현과 배포는 별도 작업이다.
+
+
 2026-12-25 기준. [디자인 진행표](DESIGN_WORKFLOW.md) 5번 고객 신규 등록의 직접 입력 경로에서 **1/8~8/8과 입력 내용 확인 E2-1을 확정했다.** 확인 화면에는 항목별 아이콘과 F2 화이트를 확정했다. 미입력 표시는 B안, 공유 범위 선택은 C안 기본 화면과 B안 선택 칸의 조합으로 확정했다. 등록 완료 안내는 중앙 K안, 등록 취소와 대화 입력의 마이크 사용 확인창은 각각 B안으로 확정했다. [저장·취소 등 공통 확인 모달](UI_GUIDELINES.md#저장취소-등-공통-확인-모달) 시안은 B·K를 참고하되 각 창마다 현행과 A·B·C를 보여 준 뒤 별도 선택을 받는다. 서비스 적용은 보류한다.
 
 **대화로 입력 진행 상황**　매매 아파트 기준 7/8 고객명 또는 명칭 C안·전화번호 A안과 8/8 추가내용 B안까지 확정했다. round-88의 입력 후 확인 버튼·전세보증보험·주차는 보류했다. round-89 대화 입력의 마이크 연결 실패·전화번호 미입력·추가내용 없이 확인은 보류 중이다. 기존 확정안은 그대로 유지한다. 직접 입력의 7/8 B안은 별도 결정이다. 전세보증보험과 주차처럼 매매 아파트에서 생략된 항목은 해당 거래 유형의 시안을 확인하고 별도로 결정한다.
@@ -277,3 +284,234 @@
 3. **AI 분석 중 A안**　메시지에서 ‘반영하기’를 누르면 배경 전체에 남색 막과 흐림 효과를 적용한다. 기존 회전 지구본, 흰색 ‘AI가 분석 중입니다’, ‘글에서 칸을 찾아 넣는 중…’을 화면 중앙에 세로로 배치한다. 지구본 뒤에는 흰 카드를 두지 않는다.
 
 서비스 적용은 전체 디자인을 확정한 뒤 별도 요청이 있을 때 진행한다.
+
+## 2026-12-25 · 매물 등록 · round-106 B·B·B 선택
+
+매물 등록 → 직접 입력 → 전세 아파트 → 입력 내용 확인 → 연필로 수정. 수정 단계 표기와 취소·수정 완료 1대 2 배치를 적용한다. 105차 세 화면은 119차에서 B·B·B로 확정했다.
+
+- [4/8 주소 수정 B](design-mockups/property-registration/confirmed/edit-address-106-B.png) · [구](design-mockups/property-registration/confirmed/edit-gu-106-B.png) · [동](design-mockups/property-registration/confirmed/edit-dong-106-B.png) · [호수](design-mockups/property-registration/confirmed/edit-unit-106-B.png)
+- [5/8 입주 가능일 수정 B 우측 정렬](design-mockups/property-registration/confirmed/edit-move-106-B-right.png) · [단일 선택](design-mockups/property-registration/confirmed/edit-single-106-B-right.png) — 협의가능 → 공실 → 단일 순서로 오른쪽에 모은다. 항목 간격 14px, 350px 미만 11px. 터치 높이 44px 유지. 우측 정렬 ②를 확정했다.
+- [6/8 조건 수정 B](design-mockups/property-registration/confirmed/edit-conditions-106-B.png) · [옵션 변경](design-mockups/property-registration/confirmed/edit-options-106-B.png)
+
+다른 화면의 선택은 유지한다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · round-107 B·B·B 확정
+
+매물 등록 → 직접 입력 → 전세 아파트 → 입력 내용 확인 → 연필로 수정. 106차의 수정 단계와 취소·수정 완료 1대 2 배치를 유지한다.
+
+- [7/8 연락처 수정](design-mockups/property-registration/confirmed/edit-contact-107-B.png) · [번호 편집 중](design-mockups/property-registration/confirmed/edit-phone-107-B.png) · [협력 부동산](design-mockups/property-registration/confirmed/edit-partner-107-B.png) — 역할과 전화번호는 102차의 순서와 가운데 정렬을 유지한다.
+- [8/8 추가내용 수정](design-mockups/property-registration/confirmed/edit-memo-107-B.png) · [입력 중](design-mockups/property-registration/confirmed/edit-typing-107-B.png) · [빈 메모](design-mockups/property-registration/confirmed/edit-empty-107-B.png) — 본문은 왼쪽 정렬, 입력 중에는 흰색 바탕, 완료 시 남색 바탕에 흰 글자를 쓴다.
+- [연락처 미입력 안내](design-mockups/property-registration/confirmed/edit-missing-107-B.png) · [확인 후](design-mockups/property-registration/confirmed/edit-after-107-B.png) — 직접 연락처를 모두 지우고 수정 완료를 누르면 노란 느낌표와 ‘연락처 칸 입력은 필수입니다.’, 흰 확인 버튼을 중앙에 둔다. 닫으면 빈칸이 빨간 테두리로 표시된다. 한쪽 번호만 완성해도 된다.
+
+## 2026-12-25 · 매물 등록 · 108차 B·B·B 확정
+
+- [등록 취소 확인](design-mockups/property-registration/confirmed/cancel-108-B.png) — 화면 전체를 어둡게 처리하고 노란 느낌표와 흰색 ‘계속 입력’ 버튼을 강조한다. 오른쪽에 ‘등록 취소’를 둔다.
+- [마이크 사용 확인](design-mockups/property-registration/confirmed/mic-108-B.png) — 민트색 마이크를 중앙에 배치한다. 30일간 다시 묻지 않는다는 안내와 허용 안 함·허용을 유지한다.
+- [1/8 거래종류](design-mockups/property-registration/confirmed/talk-108-B.png) — 회색 예시 아래 넓은 주황색 파형과 ‘듣는 중…’을 표시한다. [말하기 전](design-mockups/property-registration/confirmed/ready-108-B.png)과 [인식 중](design-mockups/property-registration/confirmed/sample-108-B.png)도 함께 보관한다. 인식한 답은 같은 자리에서 파란색으로 표시한다.
+
+다음 시안은 매물 등록 → 대화로 입력 → 2/8 매물유형, 방 수·화장실 수, 평형 순으로 진행한다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · 109차 B·B·B 확정
+
+매물 등록 → 대화로 입력 → 2/8 ‘어떤 매물인가요?’에서 현재 질문만 보여 준다. 기존 108차의 넓은 파형과 하단 버튼 배치를 유지한다.
+
+- [매물유형](design-mockups/property-registration/confirmed/talk-type-109-B.png) — 매매 유형 9개를 한 줄에 3개씩 왼쪽 정렬로 표시한다. [아파트 인식 중](design-mockups/property-registration/confirmed/talk-type-sample-109-B.png)
+- [방 수와 화장실 수](design-mockups/property-registration/confirmed/talk-rooms-109-B.png) — ‘방 3개 화장실 1개’와 ‘또는 방3 화1’ 두 줄을 왼쪽 정렬로 표시한다. [방 3개와 화장실 2개 인식 중](design-mockups/property-registration/confirmed/talk-rooms-sample-109-B.png)
+- [평형](design-mockups/property-registration/confirmed/talk-area-109-B.png) — 평형 아래 ‘예) 25 또는 25평’을 한 줄에 표시한다. [32평 인식 중](design-mockups/property-registration/confirmed/talk-area-sample-109-B.png)
+
+세 화면 모두 인식한 값은 회색 예시 자리에서 파란색으로 표시한다. 다음 시안은 3/8 거래가액과 4/8 주소지, 나머지 주소다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · 110차 B·B·B 확정
+
+매물 등록 → 대화로 입력에서 숫자와 주소를 회색 예시로 한 줄에 표시한다. 예시가 있던 자리에서 인식 결과를 파란색으로 보여 준다.
+
+- 3/8 거래가액 B — [매매](design-mockups/property-registration/confirmed/talk-money-110-B.png) · [매매 인식](design-mockups/property-registration/confirmed/talk-money-sample-110-B.png) · [전세](design-mockups/property-registration/confirmed/talk-deposit-110-B.png) · [전세 인식](design-mockups/property-registration/confirmed/talk-deposit-sample-110-B.png) · [월세](design-mockups/property-registration/confirmed/talk-rent-110-B.png) · [월세 인식](design-mockups/property-registration/confirmed/talk-rent-sample-110-B.png)
+- 4/8 [주소지 B](design-mockups/property-registration/confirmed/talk-address-110-B.png) — 구와 동, 지번을 순서대로 표시한다. [주소 인식](design-mockups/property-registration/confirmed/talk-address-sample-110-B.png)
+- 4/8 [나머지 주소 B](design-mockups/property-registration/confirmed/talk-unit-110-B.png) — 동과 호수를 표시한다. [동·호수 인식](design-mockups/property-registration/confirmed/talk-unit-sample-110-B.png) 후 건너뛰기가 다음으로 바뀐다.
+
+다음 작업은 5/8 날짜와 6/8 조건 질문이다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · 111차 B·B·B 확정
+
+매물 등록 → 대화로 입력 → 전세 아파트. 예시를 좌우로 나누고 가운데에 옅은 세로선을 넣는다. 음성 파형과 하단 조작부를 그대로 유지한다.
+
+- 5/8 [입주 가능일 B](design-mockups/property-registration/confirmed/talk-dates-111-B.png) — 왼쪽은 단일 날짜, 오른쪽은 기간이다. [단일](design-mockups/property-registration/confirmed/talk-single-111-B.png) 또는 [기간](design-mockups/property-registration/confirmed/talk-range-111-B.png)을 인식하면 예시 자리에 답을 표시한다.
+- 6/8 [대출 B](design-mockups/property-registration/confirmed/talk-loan-111-B.png) — 대출 가능과 대출 불가를 좌우로 표시한다.
+- 6/8 [보증보험 B](design-mockups/property-registration/confirmed/talk-insurance-111-B.png) — 보증보험 가능과 보증보험 불가를 좌우로 표시한다. 아파트 전세 및 보증금이 있는 월세에서 표시한다.
+
+다음 시안은 전세 아파트의 주차, 옵션, 연락처 역할 선택이다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · 112차 B·B·B 확정
+
+매물 등록 → 대화로 입력. 주차와 옵션은 읽는 예시임을 알 수 있도록 세로선으로 나누고 연락처는 직접 누를 수 있는 둥근 버튼으로 표시한다.
+
+- 6/8 [주차 B](design-mockups/property-registration/confirmed/talk-parking-112-B.png) — 주차 가능과 주차 불가를 좌우에 표시한다.
+- 6/8 [옵션 B](design-mockups/property-registration/confirmed/talk-options-112-B.png) — 왼쪽에 에어컨, 세탁기 예시를, 오른쪽에 옵션 없음을 표시한다.
+- 7/8 [연락처 선택 B](design-mockups/property-registration/confirmed/talk-role-112-B.png) — 전세와 월세는 임차인·임대인, [매매 B](design-mockups/property-registration/confirmed/talk-sale-112-B.png)는 임차인·매도인을 표시한다. 역할을 말하거나 선택할 수 있다.
+
+다음 검토는 역할 선택 후 전화번호 입력부터 진행한다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · 113차 ① 수정 B 확정
+
+대화로 입력 7/8에서 먼저 선택한 사람부터 차례로 묻는다. 첫 번호를 저장하기 전에는 지금 바꿀 대상을 둥근 버튼에 표시한다. 누르면 선택 화면을 다시 거치지 않고 해당 번호 입력으로 바로 이동한다. 전환만으로 번호를 건너뛴 것으로 처리하지 않는다.
+
+- 임차인 번호 입력 중에는 [전월세](design-mockups/property-registration/confirmed/talk-first-113-B.png)에서 ‘임대인으로 변경’, [매매](design-mockups/property-registration/confirmed/talk-saleFirst-113-B.png)에서 ‘매도인으로 변경’을 표시한다.
+- [임대인](design-mockups/property-registration/confirmed/talk-owner-113-B.png)이나 [매도인](design-mockups/property-registration/confirmed/talk-saleOwner-113-B.png) 번호 입력 중에는 ‘임차인으로 변경’을 표시한다.
+- [첫 번호 인식 중](design-mockups/property-registration/confirmed/talk-number-113-B.png)에는 버튼을 유지하고 한 번호를 저장하면 숨긴다. 연락처는 한 개 이상 필요하다.
+
+앞선 ①의 문구와 선택 대기 상태를 이 기록으로 갱신한다. 113차 ② 두 번째 번호와 ③ 추가내용은 선택 대기다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · 114차 ③ 수정 B 확정
+
+매물 등록 → 대화로 입력 → 8/8 추가내용. 전세·월세·매매 공통으로 음성 입력이 멈추고 추가할 내용이 없을 때의 화면이다. [확정 화면](design-mockups/property-registration/confirmed/talk-empty-114-B.png)과 [선택 항목 및 실행 버튼 기준](UI_GUIDELINES.md#선택한-항목과-실행-버튼-구분)을 따른다.
+
+> 추가할 내용이 없으면<br>
+> 아래 버튼을 눌러 주세요.
+
+‘추가내용 없음’은 남색 직사각형 실행 버튼이다. 누르면 등록 전 입력 내용 확인으로 이어진다. ‘말하기’로 내용을 추가할 수 있다. 버튼 위 안내의 첫 줄만 고쳤고 질문, 항목명, 버튼명과 하단 조작부는 유지했다.
+
+[320px](design-mockups/property-registration/confirmed/talk-empty-114-B-320.png) · [360px](design-mockups/property-registration/confirmed/talk-empty-114-B-360.png) · [390px](design-mockups/property-registration/confirmed/talk-empty-114-B.png) · [430px](design-mockups/property-registration/confirmed/talk-empty-114-B-430.png)
+
+이 결정은 앞선 114차 ③ 제안을 대체한다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · 114차 ① 연락처 안내 최종 B 확정
+
+대화로 입력 → 7/8 연락처. [전세·월세와 매매](design-mockups/property-registration/confirmed/talk-contact-114-B.png) 모두 ‘연락처를 알려주세요’ 바로 아래에 공통 안내를 둔다. 두 번호를 모두 건너뛴 경우에만 표시한다. 한 번호가 있으면 나머지 번호는 건너뛸 수 있다.
+
+- 전세·월세 — 임차인과 임대인 중 최소 한 명의 전화번호는 입력해야 합니다.
+- 매매 — 임차인과 매도인 중 최소 한 명의 전화번호는 입력해야 합니다.
+
+오른쪽 수정안을 최종 선택했다. 박스 높이는 42px, 글자는 15px다. 제목과 박스 간격은 이전 42px 시안보다 12px 좁혔다. 320 × 568에서는 14px 글자와 5px 간격 축소를 적용한다. 경고 아래와 전화번호 영역 아래에 분리선을 각각 둔다.
+
+[마이크 상태 비교](design-mockups/property-registration/confirmed/talk-contact-state-114-B.png) · [대기 화면](design-mockups/property-registration/confirmed/talk-contact-idle-114-B.png). 대기 중에는 마이크 아이콘과 ‘말하기’를, 음성 인식 중에는 주황색 파형, 마이크 아이콘, ‘듣는 중…’과 정지 버튼을 표시한다. 이 기록은 앞선 경고 위치·크기·마이크 표시 검토 기록을 대체한다.
+
+| 번호 입력 대상 | 상태 | 기본 | 소형 | 360px | 430px |
+| --- | --- | --- | --- | --- | --- |
+| 전세·월세 · 임대인 | 인식 중 | [390px](design-mockups/property-registration/confirmed/talk-contact-missing-114-B-mic.png) | [320px](design-mockups/property-registration/confirmed/talk-contact-missing-114-B-mic-320.png) | [360px](design-mockups/property-registration/confirmed/talk-contact-missing-114-B-mic-360.png) | [430px](design-mockups/property-registration/confirmed/talk-contact-missing-114-B-mic-430.png) |
+| 전세·월세 · 임대인 | 대기 | [390px](design-mockups/property-registration/confirmed/talk-contact-missing-114-B.png) | [320px](design-mockups/property-registration/confirmed/talk-contact-missing-114-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-contact-missing-114-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-contact-missing-114-B-430.png) |
+| 전세·월세 · 임차인 | 인식 중 | [390px](design-mockups/property-registration/confirmed/talk-contact-renter-114-B-mic.png) | [320px](design-mockups/property-registration/confirmed/talk-contact-renter-114-B-mic-320.png) | [360px](design-mockups/property-registration/confirmed/talk-contact-renter-114-B-mic-360.png) | [430px](design-mockups/property-registration/confirmed/talk-contact-renter-114-B-mic-430.png) |
+| 전세·월세 · 임차인 | 대기 | [390px](design-mockups/property-registration/confirmed/talk-contact-renter-114-B.png) | [320px](design-mockups/property-registration/confirmed/talk-contact-renter-114-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-contact-renter-114-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-contact-renter-114-B-430.png) |
+| 매매 · 매도인 | 인식 중 | [390px](design-mockups/property-registration/confirmed/talk-contact-sale-114-B-mic.png) | [320px](design-mockups/property-registration/confirmed/talk-contact-sale-114-B-mic-320.png) | [360px](design-mockups/property-registration/confirmed/talk-contact-sale-114-B-mic-360.png) | [430px](design-mockups/property-registration/confirmed/talk-contact-sale-114-B-mic-430.png) |
+| 매매 · 매도인 | 대기 | [390px](design-mockups/property-registration/confirmed/talk-contact-sale-114-B.png) | [320px](design-mockups/property-registration/confirmed/talk-contact-sale-114-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-contact-sale-114-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-contact-sale-114-B-430.png) |
+| 매매 · 임차인 | 인식 중 | [390px](design-mockups/property-registration/confirmed/talk-contact-tenant-114-B-mic.png) | [320px](design-mockups/property-registration/confirmed/talk-contact-tenant-114-B-mic-320.png) | [360px](design-mockups/property-registration/confirmed/talk-contact-tenant-114-B-mic-360.png) | [430px](design-mockups/property-registration/confirmed/talk-contact-tenant-114-B-mic-430.png) |
+| 매매 · 임차인 | 대기 | [390px](design-mockups/property-registration/confirmed/talk-contact-tenant-114-B.png) | [320px](design-mockups/property-registration/confirmed/talk-contact-tenant-114-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-contact-tenant-114-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-contact-tenant-114-B-430.png) |
+
+114차 ③ 추가내용 없음은 기존 수정 B를 유지한다. 115차의 선택 결과는 아래 확정 기록을 따른다. 서비스 미적용.
+
+## 2026-12-25 · 매물 등록 · 대화로 입력 · 115차 B·B·B·B 확정
+
+①~④ 모두 마이크 표시를 보완한 115차 최종 비교본의 B안을 선택했다. 앞선 113차 ②·③ 및 114차 ② 대기 기록을 대체한다.
+
+1. 7/8 두 번째 번호를 물을 때 먼저 입력한 번호는 연한 파란색 줄에 체크와 함께 표시한다. 임차인부터 입력했다면 전세·월세는 임대인, 매매는 매도인 번호를 묻는다. 반대 순서로도 입력할 수 있다. 한 명의 번호가 있으면 다른 쪽은 생략할 수 있다.
+2. 8/8 추가내용은 두 줄 가운데 정렬로 표시한다. 인식한 문장을 예시 자리에 파란색으로 보여 준다. 듣는 동안 파형, 마이크 아이콘, 듣는 중 표시와 정지 버튼을 유지한다.
+3. 입력을 마치면 ‘정지’ 자리에 오른쪽 화살표가 있는 남색 직사각형 ‘입력 내용 확인’ 버튼을 둔다. 누르면 등록 전 검토 화면으로 이동한다.
+4. 마이크 연결 실패 시 제목 아래 42px 안내 박스를 두고 직사각형 ‘직접 입력으로 이어가기’와 ‘말하기’를 제공한다. 이미 입력한 내용이 있는 경우 직접 입력으로 전환해도 내용을 유지한다.
+
+| 화면 | 기본 | 소형 | 360px | 430px |
+| --- | --- | --- | --- | --- |
+| ① 전세·월세 · 임대인 번호 | [390px](design-mockups/property-registration/confirmed/talk-second-115-B.png) | [320px](design-mockups/property-registration/confirmed/talk-second-115-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-second-115-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-second-115-B-430.png) |
+| ① 매매 · 매도인 번호 | [390px](design-mockups/property-registration/confirmed/talk-seller-115-B.png) | [320px](design-mockups/property-registration/confirmed/talk-seller-115-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-seller-115-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-seller-115-B-430.png) |
+| ① 임대인부터 입력 · 임차인 번호 | [390px](design-mockups/property-registration/confirmed/talk-reverse-115-B.png) | [320px](design-mockups/property-registration/confirmed/talk-reverse-115-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-reverse-115-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-reverse-115-B-430.png) |
+| ② 추가내용 예시 | [390px](design-mockups/property-registration/confirmed/talk-memo-115-B.png) | [320px](design-mockups/property-registration/confirmed/talk-memo-115-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-memo-115-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-memo-115-B-430.png) |
+| ② 추가내용 인식 중 | [390px](design-mockups/property-registration/confirmed/talk-note-115-B.png) | [320px](design-mockups/property-registration/confirmed/talk-note-115-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-note-115-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-note-115-B-430.png) |
+| ③ 입력 내용 확인 | [390px](design-mockups/property-registration/confirmed/talk-review-115-B.png) | [320px](design-mockups/property-registration/confirmed/talk-review-115-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-review-115-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-review-115-B-430.png) |
+| ④ 마이크 연결 실패 | [390px](design-mockups/property-registration/confirmed/talk-failure-115-B.png) | [320px](design-mockups/property-registration/confirmed/talk-failure-115-B-320.png) | [360px](design-mockups/property-registration/confirmed/talk-failure-115-B-360.png) | [430px](design-mockups/property-registration/confirmed/talk-failure-115-B-430.png) |
+
+다음은 매물등록 양식 미리보기, 메시지로 입력, AI 분석 중 화면이다. 실제 서비스에는 적용하지 않았다.
+
+## 2026-12-25 · 매물 등록 · 116차 C·B·A 확정
+
+매물리스트 → 매물 등록. 거래 유형을 고르기 전의 공통 화면이다. 116차 비교의 선택 대기 상태를 아래 결정으로 갱신한다.
+
+1. 양식 미리보기 C. 항목명과 회색 예시를 흰 카드에 표시한다. [18개 항목과 순서](design-mockups/property-registration/confirmed/property-template-116.txt)는 유지한다. 본문만 스크롤하고 닫기와 복사하기를 하단에 고정한다.
+2. 메시지로 입력 B. 가운데 입력창에 말풍선 아이콘과 현재 글자 수를 표시한다. 600자 한도를 유지하고 빈 상태와 공백만 있는 상태에서 반영하기는 비활성화한다.
+3. AI 분석 중 A. 흐린 남색 배경의 중앙에 기존 지구본과 분석 안내를 세로로 배치한다. PNG에는 애니메이션 중 한 장면을 담았다.
+
+| 화면 | 기본 | 소형 | 360px | 430px |
+| --- | --- | --- | --- | --- |
+| ① 양식 처음 · C | [390px](design-mockups/property-registration/confirmed/blank-116-C.png) | [320px](design-mockups/property-registration/confirmed/blank-116-C-320.png) | [360px](design-mockups/property-registration/confirmed/blank-116-C-360.png) | [430px](design-mockups/property-registration/confirmed/blank-116-C-430.png) |
+| ① 양식 끝 · C | [390px](design-mockups/property-registration/confirmed/blank-116-C-end.png) | [320px](design-mockups/property-registration/confirmed/blank-116-C-end-320.png) | [360px](design-mockups/property-registration/confirmed/blank-116-C-end-360.png) | [430px](design-mockups/property-registration/confirmed/blank-116-C-end-430.png) |
+| ② 109자 입력 · B | [390px](design-mockups/property-registration/confirmed/msg-116-B.png) | [320px](design-mockups/property-registration/confirmed/msg-116-B-320.png) | [360px](design-mockups/property-registration/confirmed/msg-116-B-360.png) | [430px](design-mockups/property-registration/confirmed/msg-116-B-430.png) |
+| ② 빈 상태 · B | [390px](design-mockups/property-registration/confirmed/empty-116-B.png) | [320px](design-mockups/property-registration/confirmed/empty-116-B-320.png) | [360px](design-mockups/property-registration/confirmed/empty-116-B-360.png) | [430px](design-mockups/property-registration/confirmed/empty-116-B-430.png) |
+| ③ 분석 중 · A | [390px](design-mockups/property-registration/confirmed/busy-116-A.png) | [320px](design-mockups/property-registration/confirmed/busy-116-A-320.png) | [360px](design-mockups/property-registration/confirmed/busy-116-A-360.png) | [430px](design-mockups/property-registration/confirmed/busy-116-A-430.png) |
+
+다음은 사진으로 입력에서의 접근 허용, 기존 입력 삭제 전 확인, 사진 속 글자 인식 실패 안내다. 실제 서비스에는 적용하지 않았다.
+
+## 2026-12-25 · 매물 등록 · 117차 B·B·B 확정
+
+매물 등록 → 사진으로 입력. 아래 결정으로 117차 선택 대기 상태를 갱신한다.
+
+1. 사진 및 카메라 접근 허용 B. 중앙 민트색 카메라 아이콘과 30일 안내, 왼쪽 허용 안 함과 오른쪽 허용.
+2. 기존 입력 삭제 전 확인 B. 기존 내용이 있을 때 노란 느낌표를 표시하고 흰색 취소 버튼을 강조한다. 취소하면 내용을 유지한다.
+3. 인식 실패 안내 B. 입력 방식 카드 아래에 연분홍 배너를 두고 오류와 후속 안내를 나눈다. 사진 파일 읽기 실패, 글자 인식 실패와 등록 정보 인식 실패의 문구를 구분한다.
+
+| 화면 | 기본 | 소형 | 360px | 430px |
+| --- | --- | --- | --- | --- |
+| ① 접근 허용 · B | [390px](design-mockups/property-registration/confirmed/permission-117-B.png) | [320px](design-mockups/property-registration/confirmed/permission-117-B-320.png) | [360px](design-mockups/property-registration/confirmed/permission-117-B-360.png) | [430px](design-mockups/property-registration/confirmed/permission-117-B-430.png) |
+| ② 삭제 전 확인 · B | [390px](design-mockups/property-registration/confirmed/reset-117-B.png) | [320px](design-mockups/property-registration/confirmed/reset-117-B-320.png) | [360px](design-mockups/property-registration/confirmed/reset-117-B-360.png) | [430px](design-mockups/property-registration/confirmed/reset-117-B-430.png) |
+| ③ 글자 인식 실패 · B | [390px](design-mockups/property-registration/confirmed/error-117-B.png) | [320px](design-mockups/property-registration/confirmed/error-117-B-320.png) | [360px](design-mockups/property-registration/confirmed/error-117-B-360.png) | [430px](design-mockups/property-registration/confirmed/error-117-B-430.png) |
+| ③ 파일 읽기 실패 · B | [390px](design-mockups/property-registration/confirmed/file-117-B.png) | [320px](design-mockups/property-registration/confirmed/file-117-B-320.png) | [360px](design-mockups/property-registration/confirmed/file-117-B-360.png) | [430px](design-mockups/property-registration/confirmed/file-117-B-430.png) |
+| ③ 등록 정보 인식 실패 · B | [390px](design-mockups/property-registration/confirmed/info-117-B.png) | [320px](design-mockups/property-registration/confirmed/info-117-B-320.png) | [360px](design-mockups/property-registration/confirmed/info-117-B-360.png) | [430px](design-mockups/property-registration/confirmed/info-117-B-430.png) |
+
+다음은 입력 내용 확인에서 입력 필요, 확인 필요, 다시 선택 필요 안내다. 실제 서비스에는 적용하지 않았다.
+
+## 2026-12-25 · 매물 등록 · 118차 B·B·B 확정
+
+매물 등록 → 전세 아파트 → 입력 내용 확인. 118차 세 화면 모두 B로 확정했다. 확인할 행의 개수만 제목 아래에 표시하고 모두 처리하면 건수 표시를 숨긴다.
+
+1. 필수 항목 누락 B. 평형이 비어 있으면 값 칸의 연분홍 배경에 빨간 느낌표와 ‘입력 필요’를 표시한다. 선택 사항 누락은 건수에서 제외한다.
+2. 금액 확인 B. 인식한 보증금은 유지하고 그 아래에 주황색 느낌표와 ‘확인 필요’를 표시한다.
+3. 조건 변경에 따른 재선택 B. 금액과 관리비에 기존 값을 남기고 각각 빨간 느낌표와 ‘다시 선택 필요’를 표시한다. 항목명 바탕은 흰색으로 둔다.
+
+| 화면 | 기본 | 소형 | 360px | 430px |
+| --- | --- | --- | --- | --- |
+| ① 평형 입력 필요 · B | [390px](design-mockups/property-registration/confirmed/required-118-B.png) | [320px](design-mockups/property-registration/confirmed/required-118-B-320.png) | [360px](design-mockups/property-registration/confirmed/required-118-B-360.png) | [430px](design-mockups/property-registration/confirmed/required-118-B-430.png) |
+| ② 금액 확인 필요 · B | [390px](design-mockups/property-registration/confirmed/check-118-B.png) | [320px](design-mockups/property-registration/confirmed/check-118-B-320.png) | [360px](design-mockups/property-registration/confirmed/check-118-B-360.png) | [430px](design-mockups/property-registration/confirmed/check-118-B-430.png) |
+| ③ 금액과 관리비 다시 선택 필요 · B | [390px](design-mockups/property-registration/confirmed/reselect-118-B.png) | [320px](design-mockups/property-registration/confirmed/reselect-118-B-320.png) | [360px](design-mockups/property-registration/confirmed/reselect-118-B-360.png) | [430px](design-mockups/property-registration/confirmed/reselect-118-B-430.png) |
+| 두 상태 함께 표시 | [390px](design-mockups/property-registration/confirmed/mixed-118-B.png) | [320px](design-mockups/property-registration/confirmed/mixed-118-B-320.png) | [360px](design-mockups/property-registration/confirmed/mixed-118-B-360.png) | [430px](design-mockups/property-registration/confirmed/mixed-118-B-430.png) |
+| 모두 확인한 뒤 | [390px](design-mockups/property-registration/confirmed/done-118-B.png) | [320px](design-mockups/property-registration/confirmed/done-118-B-320.png) | [360px](design-mockups/property-registration/confirmed/done-118-B-360.png) | [430px](design-mockups/property-registration/confirmed/done-118-B-430.png) |
+
+320px 스크롤 끝 화면　[① 평형 입력 필요 · B](design-mockups/property-registration/confirmed/required-118-B-320-end.png) · [② 금액 확인 필요 · B](design-mockups/property-registration/confirmed/check-118-B-320-end.png) · [③ 금액과 관리비 다시 선택 필요 · B](design-mockups/property-registration/confirmed/reselect-118-B-320-end.png) · [두 상태 함께 표시](design-mockups/property-registration/confirmed/mixed-118-B-320-end.png) · [모두 확인한 뒤](design-mockups/property-registration/confirmed/done-118-B-320-end.png)
+
+360px와 430px는 비율 조정 참고본이다. 105차에서 선택 대기로 남은 거래종류, 매물 유형, 거래 금액 수정 화면을 119차에서 검토한다. 실제 서비스에는 적용하지 않았다.
+
+## 2026-12-25 · 매물 등록 · 119차 B·B·B 확정 및 105차 선택 완료
+
+매물 등록 → 전세 아파트 → 입력 내용 확인 → 연필로 수정. 105차에서 미확정으로 남았던 세 화면은 119차 사용자 선택 B·B·B로 확정한다. 106~107차의 수정 4~8단계는 그대로 유지한다.
+
+상단 AI 비서 아래에 카드를 배치하고 우측 상단에 ‘수정 1/8’처럼 단계를 표시한다. 하단 탭 위에 ‘취소’와 ‘수정 완료’를 1대 2 비율로 고정한다.
+
+1. 거래종류 B. 전세를 한 번 더 눌러 매매·전세·월세를 펼친다.
+2. 매물 유형 B. 아파트 방 3개에서 4개로 수정하는 예시다. 화장실 2개, 25평은 유지한다.
+3. 거래 금액 B. 보증금 8억 5천만원에서 8억 7천만원으로 수정하는 예시다. 관리비 15만원과 수도·주차 포함은 유지한다.
+
+| 화면 | 처음 | 편집 중 | 320px 처음 | 320px 끝 |
+| --- | --- | --- | --- | --- |
+| ① 거래종류 수정 1/8 | [수정 전](design-mockups/property-registration/confirmed/edit-119-deal-B.png) | [수정 중](design-mockups/property-registration/confirmed/edit-119-expand-B.png) | [소형](design-mockups/property-registration/confirmed/edit-119-small-deal-B.png) | 한 화면 |
+| ② 매물 유형 수정 2/8 | [수정 전](design-mockups/property-registration/confirmed/edit-119-type-B.png) | [수정 중](design-mockups/property-registration/confirmed/edit-119-rooms-B.png) | [소형](design-mockups/property-registration/confirmed/edit-119-small-type-B.png) | [스크롤 끝](design-mockups/property-registration/confirmed/edit-119-small-type-B-end.png) |
+| ③ 거래 금액 수정 3/8 | [수정 전](design-mockups/property-registration/confirmed/edit-119-money-B.png) | [수정 중](design-mockups/property-registration/confirmed/edit-119-amount-B.png) | [소형](design-mockups/property-registration/confirmed/edit-119-small-money-B.png) | [스크롤 끝](design-mockups/property-registration/confirmed/edit-119-small-money-B-end.png) |
+
+다음은 일정 만들기 → 직접 입력 → 고객 방문일정이다. 서비스에는 적용하지 않았다.
+
+## 2026-12-26 · 방문일정 120차 B·B·B 재확정
+
+일정 만들기 → 직접 입력 → 고객 방문일정. 신규 등록과 일정 수정에 아래 기준을 적용한다. 기존 원본은 선택 당시의 화면으로 보존하고 이후 결정한 항목을 우선한다.
+
+### 확정 범위
+
+- 120차 [입력 방법 B](design-mockups/schedule-registration/confirmed/method-120-B.png), [일정 종류 B](design-mockups/schedule-registration/confirmed/kind-120-B.png), [방문일정 B](design-mockups/schedule-registration/confirmed/visit-120-B.png)를 유지한다. 날짜·시간, 고객, 메모, 방문 매물 순서다. 고객 불러오기는 [고객명 직접 입력 칸 오른쪽의 연한 파란색 ‘불러오기’ 버튼](design-mockups/schedule-registration/confirmed/timed-120-B.png)이다.
+- 날짜 선택과 시간 선택은 121차 [달력](design-mockups/schedule-registration/confirmed/date-121-B.png)과 [시간 선택창](design-mockups/schedule-registration/confirmed/wheel-121-B.png)을 유지한다. 날짜 지정 진입 시 [시간 선택 안내](design-mockups/schedule-registration/confirmed/fixed-121-B.png)를 따른다. 본문에는 달력 아이콘과 날짜를 키우고 날짜와 시간을 한 줄에 배치해 위아래 여백을 맞춘다.
+- 고객은 파란 선, 매물은 초록 선으로 구분한다. 고객은 사람 아이콘, 거래 유형, 고객명 순으로 표시하고 전화번호 앞에 ‘연락처’를 쓴다. 매물은 번호, 거래 유형, 내 매물 등 출처 순으로 표시한다. 방문 시간은 카드 왼쪽 위 테두리에 걸친다. 주소와 건물명은 왼쪽 정렬하고 긴 금액은 다음 줄 오른쪽에 표시한다.
+- 전화번호는 B2의 좁은 여백을 적용한다. 임차인과 임대인 또는 매도인이 함께 있으면 명칭과 번호 간격을 좁히고 각 번호를 분리한다. AI 비서는 별도 공간 없이 본문 위에 띄운다.
+- 등록된 고객·매물 카드를 누르면 원본 상세로 이동한다. 돌아오면 작성 중인 일정과 스크롤 위치를 유지한다. 원본에 연결되지 않은 직접 입력 항목은 일정에서 편집한다. 전화·시간·×를 누를 때는 상세가 열리지 않게 한다.
+- 매물을 길게 눌러 [방문 순서를 변경](design-mockups/schedule-registration/reference-137/A-reverse-390.png)한다. 자동 배정 시간은 새 순서에 맞추고 직접 지정한 시간은 유지한다. 고객 변경 문구, 별도 매물 수정 버튼과 순서 변경 손잡이는 표시하지 않는다.
+
+### 연결 해제와 후속 작업
+
+고객 또는 매물 카드의 ×는 이 일정에서 해당 항목만 제외한다. 원본은 보존한다. 고객 연결을 해제해도 날짜, 시간, 메모, 방문 매물과 순서는 유지한다.
+
+**고객 × 이후의 입력 화면은 보류한다.** 고객 입력 페이지 수정이 끝나면 그때 확정된 동일한 입력 화면을 재사용한다. 이전 비교용 글자 링크와 임시 복원 화면을 독립된 양식으로 구현하지 않는다.
+
+### 금액 표시 선택 대기
+
+[검정 숫자 A](design-mockups/schedule-registration/reference-137/A-linked-390.png) · [색상 구분 B](design-mockups/schedule-registration/reference-137/B-linked-390.png) · [큰 숫자 두 열 C](design-mockups/schedule-registration/reference-137/C-linked-390.png). 예시 화면에 쓰인 금액 스타일은 선택 전이다. 원본 연결, 접근 권한과 AI 비서의 저장 정책은 저장소 PLAN.md의 방문일정 매물 관리 정책을 따른다. 실제 동작은 별도 구현·검증 대상이다.
