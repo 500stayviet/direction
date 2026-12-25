@@ -5,7 +5,7 @@
  * 저장은 화면과 같은 upsertListedProperty와 같은 중복 확인(findRegistrationDuplicate)만 쓴다. AI는 쓰지 않는다.
  */
 import { fieldDef, parseYesNoInput, type FieldId } from "@/lib/aiAssistantFields";
-import { parseMoneyRange, parseDealTypeInput, parseRoomTypeInput } from "@/lib/aiAssistantRegister";
+import { moneyAfter, parseMoneyRange, parseDealTypeInput, parseRoomTypeInput } from "@/lib/aiAssistantRegister";
 import {
   PROPERTY_OPTIONS,
   applyPropertyListingDefaults,
@@ -71,10 +71,11 @@ type Err = { error: string };
 const isErr = (x: unknown): x is Err => !!x && typeof x === "object" && "error" in (x as object);
 
 /** 칸 정의(parse·apply·rejects)로 한 칸을 넣는다. 이 매물에 없는 칸이면 null */
-function applyDef(p: PropertyWithUnit, id: FieldId, raw: string): PropertyWithUnit | Err | null {
+/** force: 등록 화면이 지금 이 칸을 필수로 묻는 경우(목록 카드에는 안 보이는 칸이라도) 받는다 */
+function applyDef(p: PropertyWithUnit, id: FieldId, raw: string, force = false): PropertyWithUnit | Err | null {
   const def = fieldDef(id);
   if (!def.parse || !def.apply) return null;
-  if (def.state?.(p) === "noSlot") return null;
+  if (!force && def.state?.(p) === "noSlot") return null;
   const v = def.parse(raw);
   if (v === null) return null;
   const why = def.rejects?.(p, v);
@@ -253,7 +254,8 @@ export function answerPropField(s: PropRegState, key: PropRegKey, raw: string): 
     case "insurance":
     case "elevator":
     case "parking":
-      return ok(applyDef(p, key, text));
+      // 등록 화면이 필수로 묻는 칸은 목록 카드에 안 보여도 받는다(매매 상가의 주차 등)
+      return ok(applyDef(p, key, text, propRegMissing(s).includes(key)));
     case "options": {
       const found = optionsOf(text);
       if (found.length) return { ...s, p: { ...p, options: found }, optionsNone: false };
@@ -319,10 +321,9 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
     if (d) put("거래종류", answerPropField(s, "dealType", raw));
   }
   const deal = s.p.dealType;
-  const pick = (re: RegExp) => raw.match(re)?.[1];
   if (deal === "월세") {
-    const dep = pick(/보증금\s*(\d\S*)/);
-    const rent = pick(/월세\s*(\d\S*)/);
+    const dep = moneyAfter(raw, /보증금/);
+    const rent = moneyAfter(raw, /월세/);
     const slash = raw.match(/(\d[\d,.]*\s*(?:억|천|만)?\d*)\s*\/\s*(\d[\d,.]*\s*(?:만)?)/);
     if (!s.p.deposit && !s.noDeposit) {
       if (/보증금?\s*(?:은|이)?\s*없|무보증/.test(raw)) put("보증금", answerPropField(s, "deposit", "보증금 없음"));
@@ -336,7 +337,7 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
       if (m) put("월세", answerPropField(s, "monthlyRent", String(m.from)));
     }
   } else if (deal === "전세" || deal === "매매") {
-    const price = pick(new RegExp(`(?:${deal}(?:가)?|보증금)\\s*(\\d\\S*)`));
+    const price = moneyAfter(raw, new RegExp(`${deal}(?:가)?|보증금`));
     const m = price ? parseMoneyRange(price) : null;
     if (m && !s.p.deposit) put(deal === "매매" ? "매매가" : "보증금", setDeposit(s, m.from));
   }
@@ -355,7 +356,13 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
     const yn = parseYesNoInput(seg.replace(h.re, ""));
     if (!yn) return;
     const st = fieldDef(h.id).state?.(s.p);
-    if (st !== "empty") return;
+    const asked = propRegMissing(s).includes(h.id as PropRegKey);
+    // 이 매물 종류에 없는 칸이면 없다고 알린다(말한 값은 넣지 않는다)
+    if (st === "noSlot" && !asked) {
+      error ??= `이 매물 종류는 ${fieldDef(h.id).label} 항목이 없어요.`;
+      return;
+    }
+    if (st !== "empty" && !asked) return;
     put(fieldDef(h.id).label, answerPropField(s, h.id as PropRegKey, seg.replace(h.re, "")));
   });
   const mv = raw.search(/입주|공실|협의\s*가능/);

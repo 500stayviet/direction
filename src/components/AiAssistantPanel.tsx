@@ -589,7 +589,7 @@ export function AiAssistantPanel({
       if (key === "name" && /^(?:없음|없어요|몰라요?|모름|건너뛰기|패스)$/.test(t)) return void custRegAsk({ ...s, nameAsked: true }), true;
       const ans = answerCustField(s, key, t);
       if (ans && "error" in ans) return void reply(`[고객 등록 중] ${ans.error} ${custRegAskText(s, key)}`), true;
-      if (ans) return void custRegAsk({ ...s, draft: ans, nameAsked: true }), true;
+      if (ans) return void custRegAsk({ ...s, draft: ans, nameAsked: s.nameAsked || key === "name" }), true;
     }
     // 묻는 칸의 대답이 아니면 한 문장에서 다른 칸이라도 읽는다
     const read = readCustSentence(s, t);

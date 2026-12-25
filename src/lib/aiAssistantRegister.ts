@@ -75,15 +75,29 @@ export function parseDealTypeInput(raw: string): DealType | null {
 }
 
 /** "2억", "1억5천~2억", "2억에서 3억" 한 칸의 금액(들). 단일이면 to가 없다 */
+// 금액 한 덩어리("1억 2000만원", "1억 2천", "5천 5백만", "50만원", "1000"). 띄어쓰기가 있어도 억 뒤의 나머지를 버리지 않는다
+const MONEY_ONE = String.raw`\d[\d,.]*\s*억(?:\s*\d[\d,.]*\s*천?\s*만\s*원?|\s*\d[\d,.]*\s*천|\s*\d{3,4}(?![\d가-힣]))?|\d[\d,.]*\s*천(?:\s*\d[\d,.]*\s*백?\s*만\s*원?)?|\d[\d,.]*\s*(?:만\s*)?원?`;
+
+/** 문장에서 `key` 바로 뒤의 금액(범위 포함)을 그대로 떼어 낸다. 없으면 undefined */
+export function moneyAfter(raw: string, key: RegExp): string | undefined {
+  const m = raw.match(new RegExp(`(?:${key.source})\\s*((?:${MONEY_ONE})(?:\\s*(?:~|-|에서|부터)\\s*(?:${MONEY_ONE}))?)`));
+  return m?.[1]?.trim();
+}
+
 export function parseMoneyRange(raw: string): { from: number; to?: number } | null {
   const parts = raw.split(/\s*(?:~|-|에서|부터|까지)\s*/).filter((p) => p.trim());
   const one = (s: string): number | null => {
     let t = s.trim();
+    // "2억 5000"은 2억 5000만원이다(억 뒤 단위 없는 숫자는 만원)
+    const eok = t.match(/^(\d[\d,.]*)\s*억\s*(\d{3,4})$/);
+    if (eok) return Math.round(parseFloat(eok[1]!.replace(/,/g, "")) * 10000) + Number(eok[2]);
+    const full = t;
     while (t) {
       // 단위 없는 숫자는 만원으로 본다("월세 50", "보증금 1000"). 너무 작은 숫자는 읽지 않는다
       if (/^\d{2,}$/.test(t)) return Number(t);
       const v = parseMoneyInput(t);
-      if (v !== null) return v;
+      // 끝을 잘라 읽을 때 잘려 나간 쪽에 숫자가 있으면 금액을 일부만 읽은 것이다. 틀린 값을 넣지 않고 못 읽은 것으로 한다
+      if (v !== null) return /\d/.test(full.slice(t.length)) ? null : v;
       t = t.slice(0, -1);
     }
     return null;
@@ -211,9 +225,15 @@ export function readCustSentence(s: CustRegState, raw: string): { state: CustReg
   const phone = raw.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/);
   if (phone && !d.phone) put("전화번호", answerCustField({ ...s, draft: d }, "phone", phone[0]));
   if (!d.name) {
-    const nm = raw.match(/([가-힣]{2,4})\s*(?:고객|손님)/);
-    const nm2 = nm ?? raw.match(/(?:고객|손님)\s*([가-힣]{2,4})(?![가-힣])/);
-    if (nm2 && !parseRoomTypeInput(nm2[1]!) && !parseDealTypeInput(nm2[1]!) && !/^(?:새|신규|새로운|내|우리|이번|다음|등록|추가|이름|전화|번호|만들|새로|등록해|추가해|입니다)/.test(nm2[1]!)) put("이름", { ...d, name: nm2[1]! });
+    // 후보를 차례로 보고 이름처럼 보이는 첫 번째를 쓴다("고객 등록해줘"의 "등록해줘"는 이름이 아니다)
+    const NOT_NAME = /^(?:새|신규|새로운|내|우리|이번|다음|등록|추가|이름|전화|번호|만들|새로|등록해|추가해|입니다)/;
+    const cands = [
+      raw.match(/([가-힣]{2,4})\s*(?:고객|손님)/)?.[1],
+      raw.match(/(?:고객|손님)\s*([가-힣]{2,4})(?![가-힣])/)?.[1],
+      raw.match(/(?:^|\s)([가-힣]{2,4})\s*(?:님|씨)?\s*0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/)?.[1],
+    ];
+    const name = cands.find((c) => c && !parseRoomTypeInput(c) && !parseDealTypeInput(c) && !NOT_NAME.test(c));
+    if (name) put("고객명 또는 명칭", { ...d, name });
   }
   if (!d.roomType) {
     const t = parseRoomTypeInput(raw);
@@ -228,10 +248,9 @@ export function readCustSentence(s: CustRegState, raw: string): { state: CustReg
     if (t) put("거래종류", applyCustomerDealType(d, t));
   }
   const deal = effectiveCustomerDealType(d);
-  const amount = (re: RegExp) => raw.match(re)?.[1];
   if (deal === "월세") {
-    const dep = amount(/보증금\s*(\d\S*)/);
-    const rent = amount(/월세\s*(\d\S*)/);
+    const dep = moneyAfter(raw, /보증금/);
+    const rent = moneyAfter(raw, /월세/);
     const slash = raw.match(/(\d[\d,.]*\s*(?:억|천|만)?\d*)\s*\/\s*(\d[\d,.]*\s*(?:만)?)/);
     if (!d.deposit && /보증금?\s*(?:은|이)?\s*없|무보증/.test(raw)) put("보증금", answerCustField({ ...s, draft: d }, "deposit", "보증금 없음"));
     else if (!d.deposit) {
@@ -243,7 +262,7 @@ export function readCustSentence(s: CustRegState, raw: string): { state: CustReg
       if (m) put("월세", setMoney(d, "monthlyRent", m));
     }
   } else if (deal === "전세" || deal === "매매") {
-    const price = amount(new RegExp(`(?:${deal}(?:가)?|예산|보증금)\\s*(\\S+(?:\\s*(?:~|-|에서|부터)\\s*\\S+)?)`));
+    const price = moneyAfter(raw, new RegExp(`${deal}(?:가)?|예산|보증금`));
     const m = price ? parseMoneyRange(price) : null;
     if (m && !d.deposit) put(deal === "매매" ? "매매가" : "보증금", setMoney(d, "deposit", m));
   }
@@ -290,9 +309,13 @@ export function custRegMissing(s: CustRegState): CustomerFieldKey[] {
   return getMissingCustomerFields(customerValidationInputFromDraft(s.draft, { requireArea: true }));
 }
 
+/** 묻는 순서: 조건 칸들 → 고객명 또는 명칭(선택) → 전화번호. 앱 등록 화면의 연락처 단계(고객명 또는 명칭 → 전화번호)와 같다 */
 export function custRegNextKey(s: CustRegState): CustomerFieldKey | "name" | null {
+  const missing = custRegMissing(s);
+  const rest = missing.filter((k) => k !== "phone");
+  if (rest.length) return rest[0]!;
   if (!s.draft.name.trim() && !s.nameAsked) return "name";
-  return custRegMissing(s)[0] ?? null;
+  return missing.includes("phone") ? "phone" : null;
 }
 
 export function custRegAskText(s: CustRegState, key: CustomerFieldKey | "name"): string {
@@ -300,7 +323,7 @@ export function custRegAskText(s: CustRegState, key: CustomerFieldKey | "name"):
   const deal = effectiveCustomerDealType(d);
   switch (key) {
     case "name":
-      return "고객 이름을 말씀해 주세요. 예) 김철수 (이름 없이 하려면 '없음')";
+      return "고객명 또는 명칭을 말씀해 주세요. 예) 김철수, 성내동 손님 (없으면 '없음')";
     case "phone":
       return "고객 전화번호를 말씀해 주세요. 예) 010-1234-5678";
     case "roomType":
@@ -361,7 +384,7 @@ const need = (v: unknown) => (v === "유" ? "필요" : v === "무" ? "무관" : 
 export function custRegSummary(s: CustRegState): string {
   const c = custRegBuild(s);
   if (!c) return "";
-  const rows: string[] = [`이름: ${c.name}`, `전화번호: ${c.phone}`, `유형: ${c.roomType}${c.buildingKind ? `(${c.buildingKind})` : ""}`, `거래: ${c.dealType} ${c.budget || formatDepositRent(c.dealType, c.deposit, c.monthlyRent)}`];
+  const rows: string[] = [`고객명 또는 명칭: ${c.name}`, `전화번호: ${c.phone}`, `유형: ${c.roomType}${c.buildingKind ? `(${c.buildingKind})` : ""}`, `거래: ${c.dealType} ${c.budget || formatDepositRent(c.dealType, c.deposit, c.monthlyRent)}`];
   if (c.roomCount) rows.push(`방 ${c.roomCount}개 · 화장실 ${c.bathroomCount ?? "-"}개`);
   if (c.usableArea) rows.push(`평형: ${c.usableArea}평`);
   if (c.landCategory) rows.push(`지목: ${c.landCategory}`);

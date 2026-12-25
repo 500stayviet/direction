@@ -254,3 +254,36 @@ describe("10단계 신규 매물 등록: 시작 말", () => {
     assert.equal(routeAiText("김철수 고객 등록해줘 010-1234-5678").kind, "registerCustomer");
   });
 });
+
+describe("W1 측정에서 찾은 문제(2026-12-25)", () => {
+  it("띄어쓴 금액('1억 2000만원')을 반만 읽지 않는다", () => {
+    for (const [t, dep] of [
+      ["강동구 성내동 88-1 403호 원룸 전세 1억 2000만원 관리비 5만원 7평", 12000],
+      ["강동구 성내동 88-1 403호 원룸 전세 1억2천만원", 12000],
+      ["강동구 성내동 88-1 403호 원룸 전세 2억 5000", 25000],
+      ["강동구 성내동 88-1 403호 원룸 전세 5천5백만원", 5500],
+    ] as const) assert.equal(read(t).state.p.deposit, dep, t);
+    const r = read("성내동 123-4 502호 원룸 월세 보증금 1억 2000만원에 월세 150만원").state.p;
+    assert.equal(r.deposit, 12000);
+    assert.equal(r.monthlyRent, 150);
+    // 억 뒤의 평수를 금액으로 붙이지 않는다
+    assert.equal(read("강동구 성내동 88-1 403호 투룸 전세 1억 8평").state.p.deposit, 10000);
+  });
+  it("매매 상가는 주차를 묻고 답을 받는다(맴돌지 않는다)", () => {
+    let s = read("강동구 성내동 66-2 103호 상가 매매 7억 18평 매물 등록해줘").state;
+    const ans: Record<string, string> = { loan: "가능해요", elevator: "있어요", options: "없음", insurance: "불가해요", parking: "가능해요", moveIn: "협의가능", contacts: "임차인 010-1234-5678", roomCount: "1개", bathroomCount: "1개" };
+    for (let i = 0; i < 20; i++) {
+      const key = propRegNextKey(s);
+      if (!key) break;
+      const r = answerPropField(s, key, ans[key] ?? "");
+      assert.ok(r && !("error" in r), `못 받은 칸: ${key}`);
+      s = r as PropRegState;
+    }
+    assert.equal(propRegNextKey(s), null);
+  });
+  it("이 매물 종류에 없는 칸을 말하면 없다고 알린다", () => {
+    const r = read("강동구 성내동 100 502호 아파트 매매 5억 주차 가능");
+    assert.match(r.error ?? "", /주차 항목이 없어요/);
+    assert.ok(!r.filled.includes("주차"));
+  });
+});

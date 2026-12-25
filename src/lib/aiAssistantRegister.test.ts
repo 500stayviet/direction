@@ -147,3 +147,32 @@ describe("10단계 신규 고객 등록: 시작 말", () => {
     assert.equal(parseMoneyRange("글쎄"), null);
   });
 });
+
+describe("W1 측정에서 찾은 문제(2026-12-25): 고객", () => {
+  it("띄어쓴 금액을 반만 읽지 않는다", () => {
+    assert.equal(readCustSentence(newCustReg(), "성내동 원룸 전세 1억 2000만원 고객 등록해줘").state.draft.deposit, 12000);
+    assert.equal(readCustSentence(newCustReg(), "성내동 원룸 월세 보증금 1억 2000만원 월세 150만원").state.draft.deposit, 12000);
+  });
+  it("고객명 또는 명칭은 조건 칸 다음, 전화번호 앞에서 묻는다", () => {
+    let s = readCustSentence(newCustReg(), "성내동 원룸 월세 보증금 1000 월세 50 8평 고객 등록해줘").state;
+    const order: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const key = custRegNextKey(s);
+      if (!key) break;
+      order.push(key);
+      const ans: Record<string, string> = { moveIn: "12월 25일", loan: "무관해요", insurance: "무관해요", parking: "무관해요", elevator: "무관해요", name: "성내동 손님", phone: "010-1234-5678" };
+      const r = answerCustField(s, key, ans[key] ?? "");
+      assert.ok(r && !("error" in r), `못 받은 칸: ${key}`);
+      s = { ...s, draft: r as typeof s.draft, nameAsked: s.nameAsked || key === "name" };
+    }
+    assert.deepEqual(order.slice(-2), ["name", "phone"]);
+    assert.ok(!order.slice(0, -2).includes("name"));
+    assert.match(custRegAskText(newCustReg(), "name"), /고객명 또는 명칭/);
+  });
+  it("첫 문장의 이름을 읽고, '고객 등록해줘'의 등록해줘는 이름으로 읽지 않는다", () => {
+    const a = readCustSentence(newCustReg(), "김철수 010-1111-2222 성내동 원룸 월세 고객 등록해줘");
+    assert.equal(a.state.draft.name, "김철수");
+    assert.ok(a.filled.includes("고객명 또는 명칭"));
+    assert.equal(readCustSentence(newCustReg(), "성내동 원룸 월세 고객 등록해줘").state.draft.name, "");
+  });
+});
