@@ -250,6 +250,9 @@ test("AI 답은 허용한 칸·형식만 통과한다, 전화번호는 보내기
   assert.deepEqual(sanitizeAgendaAiPatch({ title: "은행", guestName: "김철수", address: "성내동" }, "other"), { title: "은행" });
   assert.deepEqual(sanitizeAgendaAiPatch("x", "visit"), {});
   assert.equal(maskPhones("김철수 010-1234-5678 방문, 02 123 4567"), "김철수 [전화번호] 방문, [전화번호]");
+  // 한글로 말한 번호도 가린다. 금액·지번·날짜는 그대로 둔다
+  for (const t of ["공일공 이삼사오 육칠팔구", "영일공 사삼이일 오육칠팔", "공일공에 일일일일 이이이이", "공일공이삼사오육칠팔구", "010 일이삼사 5678", "공 일 공 일 이 삼 사 오 육 칠 팔"]) assert.equal(maskPhones(`임대인 ${t}`), "임대인 [전화번호]", t);
+  for (const t of ["성내동 100-1 원룸 월세 1000에 50", "천이백에 오십 원룸", "이사 일정 삼월 이십일 오후 두시", "전세 100000000원"]) assert.equal(maskPhones(t), t);
   const user = JSON.parse(buildAgendaAiUser({ text: "김철수 010-1234-5678 내일 3시", kind: "visit", today: "2026-12-23", asked: "guestName", empty: ["date"] }));
   assert.equal(user.text, "김철수 [전화번호] 내일 3시");
   assert.equal(user.todayWeekday, "수요일");

@@ -12,8 +12,12 @@ export const AGENDA_AI_MAX_CALLS = 4;
 
 const PHONE_RE = /(?:\+?82[-\s.]?)?0\d{1,2}[-\s.]?\d{3,4}[-\s.]?\d{4}/g;
 
-/** 문장 속 전화번호를 "[전화번호]"로 바꾼다. */
-export const maskPhones = (text: string): string => text.replace(PHONE_RE, " [전화번호] ").replace(/\s+/g, " ").trim();
+// 한글로 말한 번호("공일공 이삼사오 육칠팔구", "공일공에 …", "010 일이삼사 …"): 공·영·0으로 시작해 숫자 말이 9~11자리 이어지는 것
+const SPOKEN_DIGIT = "[0-9공영일이삼사오육륙칠팔구]";
+const SPOKEN_PHONE_RE = new RegExp(String.raw`(?<![0-9])[0공영](?:\s*(?:[-.,~]|에|의|다시|대시)?\s*${SPOKEN_DIGIT}){8,10}(?!${SPOKEN_DIGIT})`, "g");
+
+/** 문장 속 전화번호(숫자·한글로 말한 것 모두)를 "[전화번호]"로 바꾼다. */
+export const maskPhones = (text: string): string => text.replace(PHONE_RE, " [전화번호] ").replace(SPOKEN_PHONE_RE, " [전화번호] ").replace(/\s+/g, " ").trim();
 
 /** 문장 속 첫 전화번호(숫자와 하이픈만). 없으면 undefined. */
 export function extractPhone(text: string): string | undefined {

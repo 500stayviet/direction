@@ -121,9 +121,14 @@ function parseAddressExact(raw: string): string | Err | null {
   return addr;
 }
 
+/** 지하 호실 말("b01호", "비01호", "B-101호")을 "B01호" 모양으로 맞춘다. "관리비 …"·"b동 101호"는 건드리지 않는다 */
+export function basementHoText(raw: string): string {
+  return raw.replace(/(^|[^가-힣A-Za-z0-9])(?:비|[bB])\s*-?\s*(\d{1,4}\s*호)(?![가-힣])/g, "$1B$2");
+}
+
 /** "502호", "101동 502호", "행복빌라 502호", "지하 101호"에서 건물명·호실을 읽는다 */
 export function parseUnitInput(raw: string): { buildingName: string; room: string } | null {
-  const t = raw.replace(/\s+/g, " ").trim();
+  const t = basementHoText(raw.replace(/\s+/g, " ").trim());
   const m = t.match(/((?:[0-9A-Za-z]+\s*동\s*)?(?:지하\s*|B\s*)?\d{1,4}\s*호?)\s*$/i);
   if (!m || !/\d/.test(m[1]!)) return null;
   const room = m[1]!.replace(/\s+/g, " ").trim();
@@ -324,7 +329,7 @@ export function readPropSentence(s0: PropRegState, rawIn: string): { state: Prop
   if (s.p.roomType === "건물" && !s.p.buildingKind) put("건물 종류", answerPropField(s, "buildingKind", raw));
   // 유형을 아직 말하지 않았어도 "502호"는 호실로 읽는다(토지·건물로 정해지면 아래 유형 처리가 호실을 쓰지 않는다)
   if (!isLandType(s.p.roomType) && !isBuildingType(s.p.roomType) && !s.p.unitAddress?.ho) {
-    const u = raw.match(/(?:[가-힣A-Za-z0-9]{2,12}(?:빌라|맨션|타워|하이츠|캐슬|파크|하우스|타운|빌|텔)\s*)?(?:[0-9A-Za-z]+\s*동\s*)?(?:지하\s*|B)?\d{1,4}\s*호(?![가-힣])/);
+    const u = basementHoText(raw).match(/(?:[가-힣A-Za-z0-9]{2,12}(?:빌라|맨션|타워|하이츠|캐슬|파크|하우스|타운|빌|텔)\s*)?(?:[0-9A-Za-z]+\s*동\s*)?(?:지하\s*|B)?\d{1,4}\s*호(?![가-힣])/);
     if (u) put("호실", answerPropField(s, "unit", u[0]));
   }
   if (!s.p.dealType && !isLandType(s.p.roomType) && !isBuildingType(s.p.roomType)) {

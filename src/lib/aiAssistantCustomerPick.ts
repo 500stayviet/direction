@@ -25,7 +25,7 @@ export function conditionsOf(text: string): Conditions {
   const last4 = plain ? t.match(/(?:^|\s)(\d{4})\s*$/)?.[1] : undefined;
   if (last4) t = t.replace(/(?:^|\s)\d{4}\s*$/, "");
   const amounts: number[] = [];
-  t = t.replace(/\d+(?:\.\d+)?\s*억(?:\s*\d+\s*천)?(?:\s*\d+\s*만)?|\d+\s*천\s*만?|\d+\s*만\s*원?/g, (m) => {
+  t = t.replace(/\d+(?:\.\d+)?\s*억(?:\s*\d+\s*천)?(?:\s*\d\s*백)?(?:\s*\d*\s*만)?|\d+\s*천(?:\s*\d\s*백)?\s*만?|\d\s*백\s*만?|\d+\s*만\s*원?/g, (m) => {
     const v = parseMoneyInput(m.replace(/\s+/g, ""));
     if (v !== null) amounts.push(v);
     return " ";

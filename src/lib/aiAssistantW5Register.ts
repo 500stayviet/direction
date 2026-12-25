@@ -57,6 +57,17 @@ export const W5_PROP: readonly W5Reg[] = [
   r("성내동 123-4 502호 월세 1000에 50 공동중개 성내공인 010-7777-8888", { deposit: 1000, monthlyRent: 50 }),
   r("성내동 123-4 3층 월세 원룸 1000에 50", { deposit: 1000, monthlyRent: 50 }),
   r("성내동 123-4 지하 월세 원룸 500에 40", { deposit: 500, monthlyRent: 40 }),
+  // 2026-12-25 추가: 백 단위 금액·지하 호실·금액 뒤 전화번호
+  r("암사동 501-3 투룸 매매 3억4천5백", { address: "암사동 501-3", dealType: "매매", deposit: 34500 }),
+  r("암사동 501-3 투룸 전세 2억 3천 5백만원", { dealType: "전세", deposit: 23500 }),
+  r("성내동 55 투룸 전세 2억 5백", { dealType: "전세", deposit: 20500 }),
+  r("성내동 55 원룸 전세 5천5백", { dealType: "전세", deposit: 5500 }),
+  r("성내동 55 투룸 매매 3억 4500으로", { dealType: "매매", deposit: 34500 }),
+  r("성내동 55 투룸 전세 3억 010-1234-5678", { deposit: 30000, tenantPhone: "010-1234-5678" }),
+  r("성내동 55 투룸 월세 1억2천3백에 50", { deposit: 12300, monthlyRent: 50 }),
+  r("성내동 55 원룸 보증금 3백 월세 30", { deposit: 300, monthlyRent: 30 }),
+  r("명일동 15-6 b01호 월세 300에 35 원룸", { roomNo: "지하 01호", deposit: 300, monthlyRent: 35 }),
+  r("명일동 15-6 비01호 월세 300에 35 원룸", { roomNo: "지하 01호", deposit: 300, monthlyRent: 35 }),
 ];
 
 /** 고객: 키는 CustomerFormDraft 칸 이름 */
@@ -106,6 +117,13 @@ export const W5_CUST: readonly W5Reg[] = [
   r("매매 토지 3억 손님", { dealType: "매매", roomType: "토지", deposit: 30000 }),
   r("월세 원룸 보증금 2천 월세 70 손님 이름 서민준", { name: "서민준", deposit: 2000, monthlyRent: 70 }),
   r("월세 원룸 보증금 이천 월세 칠십 서민준 고객", { name: "서민준", deposit: 2000, monthlyRent: 70 }),
+  // 2026-12-25 추가: 백 단위 금액·"N에 M~M" 월세 범위
+  r("전세 투룸 3억4천5백 손님", { dealType: "전세", deposit: 34500 }),
+  r("전세 투룸 2억3천5백에서 3억 손님", { deposit: 23500, depositTo: 30000 }),
+  r("월세 500에 40~50 원룸 길동 손님", { deposit: 500, monthlyRent: 40, monthlyRentTo: 50 }),
+  r("월세 500에 40-50 원룸 손님", { deposit: 500, monthlyRent: 40, monthlyRentTo: 50 }),
+  r("월세 오백에 사십에서 오십 원룸 손님", { deposit: 500, monthlyRent: 40, monthlyRentTo: 50 }),
+  r("월세 500~1000에 40~50 원룸 손님", { deposit: 500, depositTo: 1000, monthlyRent: 40, monthlyRentTo: 50 }),
 ];
 
 type Got = Record<string, unknown>;

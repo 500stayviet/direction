@@ -4,7 +4,8 @@ import { routeAiText } from "./aiAssistantRouter";
 import { parseValueQuestion } from "./aiAssistantValues";
 import { W5_CASES } from "./aiAssistantW5Cases";
 import { koreanAreaDigits, expandDongStem } from "./aiAssistantNormalize";
-import { newPropReg, readPropSentence } from "./aiAssistantPropRegister";
+import { answerPropField, newPropReg, readPropSentence, type PropRegState } from "./aiAssistantPropRegister";
+import { newCustReg, readCustSentence } from "./aiAssistantRegister";
 import { runW5Cust, runW5Prop } from "./aiAssistantW5Register";
 import { AI_CASES, intentOf, isRight, type Intent } from "./aiAssistantCases";
 
@@ -87,6 +88,28 @@ describe("W5 등록 첫 문장 읽기(T4 매물·T5 고객)", () => {
 
 describe("W5 일반 규칙 시험(특정 문장이 아니라 말버릇 전체)", () => {
   const route = (t: string) => intentOf(routeAiText(t, [], NOW));
+  it("억·천·백 금액은 어떤 조합·띄어쓰기여도 끝까지 읽는다(매물·고객)", () => {
+    for (const e of [0, 1, 3, 12]) for (let c = 0; c <= 9; c++) for (let b = 0; b <= 9; b++) {
+      const want = e * 10000 + c * 1000 + b * 100;
+      if (!want) continue;
+      const parts = [e && `${e}억`, c && `${c}천`, b && `${b}백`].filter(Boolean);
+      for (const said of [parts.join(""), parts.join(" "), `${parts.join("")}만원`]) {
+        if (/억만원$/.test(said)) continue;
+        assert.equal(readPropSentence(newPropReg(), `성내동 55 투룸 전세 ${said}`).state.p.deposit, want, `매물 전세 ${said}`);
+        assert.equal(readCustSentence(newCustReg(), `투룸 전세 ${said}`).state.draft.deposit, want, `고객 전세 ${said}`);
+        const rent = readCustSentence(newCustReg(), `원룸 월세 ${said}에 40~50`).state.draft;
+        assert.deepEqual([rent.deposit, rent.monthlyRent, rent.monthlyRentTo], [want, 40, 50], `월세 ${said}에 40~50`);
+      }
+    }
+  });
+  it("지하 호실은 b·B·비·지하 어떤 말이어도 지하로 읽고, 관리비·b동은 지하로 읽지 않는다", () => {
+    for (const u of ["b101호", "B101호", "B-101호", "비101호", "비 101호", "지하 101호"]) {
+      for (const p of [readPropSentence(newPropReg(), `명일동 15-6 ${u} 원룸`).state.p, (answerPropField(newPropReg(), "unit", u) as PropRegState).p]) {
+        assert.deepEqual([p.unitAddress?.floorKind, p.unitAddress?.ho], ["basement", "101"], u);
+      }
+    }
+    for (const u of ["101호", "b동 101호", "관리비 101호"]) assert.equal(readPropSentence(newPropReg(), `명일동 15-6 ${u} 원룸`).state.p.unitAddress?.floorKind, "above", u);
+  });
   it("줄여 말한 동 이름(성내→성내동)은 서울 동 이름 표에 있는 말만 동으로 읽는다", () => {
     for (const d of ["성내", "천호", "명일", "암사", "둔촌", "고덕", "상일", "강일", "길", "논현", "역삼"]) {
       const full = `${d}동`;

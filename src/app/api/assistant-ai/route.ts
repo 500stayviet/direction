@@ -77,7 +77,7 @@ async function __POST_handler(request: Request) {
     }
     // 일정 종류 분류: 종류만 고르고 확신하지 못하면 null을 돌려 사용자에게 되묻게 한다
     if (body.mode === "classify") {
-      const sentence = typeof body.text === "string" ? body.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+      const sentence = typeof body.text === "string" ? maskPhones(body.text).slice(0, 400) : "";
       if (sentence.length < 2 || !hasAnyAiKey() || !allow(auth.user.id)) return NextResponse.json({ ok: true, kind: null });
       preview = `len=${sentence.length}`;
       const picked = await callAiJson({ system: AGENDA_KIND_SYSTEM, user: JSON.stringify({ text: sentence }), maxTokens: 64, temperature: 0 });
@@ -94,7 +94,7 @@ async function __POST_handler(request: Request) {
     }
     // 입구 작업 고르기: 규칙이 못 푼 일 문장에서 작업 이름만 고른다. 확신하지 못하면 null
     if (body.mode === "task") {
-      const sentence = typeof body.text === "string" ? body.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+      const sentence = typeof body.text === "string" ? maskPhones(body.text).slice(0, 400) : "";
       if (sentence.length < 2 || !hasAnyAiKey() || !allow(auth.user.id)) return NextResponse.json({ ok: true, task: null });
       preview = `len=${sentence.length}`;
       // 직전 대화 1~2줄(전화번호는 가린다). 사람 이름·내용 전체가 아니라 흐름만 본다

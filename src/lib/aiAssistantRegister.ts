@@ -80,7 +80,9 @@ export function parseDealTypeInput(raw: string): DealType | null {
 
 /** "2억", "1억5천~2억", "2억에서 3억" 한 칸의 금액(들). 단일이면 to가 없다 */
 // 금액 한 덩어리("1억 2000만원", "1억 2천", "5천 5백만", "50만원", "1000"). 띄어쓰기가 있어도 억 뒤의 나머지를 버리지 않는다
-const MONEY_ONE = String.raw`\d[\d,.]*\s*억(?:\s*\d[\d,.]*\s*천?\s*만\s*원?|\s*\d[\d,.]*\s*천|\s*\d{3,4}(?![\d가-힣]))?|\d[\d,.]*\s*천(?:\s*\d[\d,.]*\s*백?\s*만\s*원?)?|\d[\d,.]*\s*(?:만\s*)?원?`;
+// "3억4천5백"·"5천5백"의 백 단위도 버리지 않는다. 억 뒤의 단위 없는 숫자는 전화번호("3억 010-…")·번지·호실·평수가 아닐 때만 금액이다
+const EOK_REST = String.raw`(?:\s*\d[\d,.]*\s*천(?:\s*\d\s*백)?(?:\s*만\s*원?)?|\s*\d\s*백(?:\s*만\s*원?)?|\s*\d[\d,.]*\s*만\s*원?|\s*[1-9]\d{2,3}(?!\d|-\d+(?!\d|\s*억)|\s*(?:호|평|번지|층|동|㎡|년|세대)))?`;
+const MONEY_ONE = String.raw`\d[\d,.]*\s*억${EOK_REST}|\d[\d,.]*\s*천(?:\s*\d\s*백(?:\s*만\s*원?)?|\s*\d[\d,.]*\s*만\s*원?)?|\d\s*백(?:\s*만\s*원?)?(?![가-힣]*\s*(?:호|평))|\d[\d,.]*\s*(?:만\s*)?원?`;
 
 /** 문장에서 `key` 바로 뒤의 금액(범위 포함)을 그대로 떼어 낸다. 없으면 undefined */
 export function moneyAfter(raw: string, key: RegExp): string | undefined {
@@ -130,8 +132,10 @@ export function koreanMoneyDigits(raw: string): string {
   });
 }
 
-const PAIR_TOK = String.raw`\d[\d,.]*(?:\s*(?:억(?:\s*\d[\d,]*\s*천?)?|천(?:\s*\d[\d,]*\s*백?)?|만원?|만))?`;
-const PAIR_ENA = new RegExp(String.raw`(?<![\d-])(${PAIR_TOK})\s*(?:에(?!서)|\/)\s*(?:월세?)?\s*(\d[\d,.]*\s*(?:만원?|만|천)?)(?![\d-]|\s*(?:평|호|층|㎡|개|동|번|시|월|일|년|명))`);
+const PAIR_TOK = String.raw`(?:\d[\d,.]*\s*억${EOK_REST}|\d[\d,.]*\s*천(?:\s*\d\s*백)?(?:\s*만\s*원?)?|\d\s*백(?:\s*만\s*원?)?|\d[\d,.]*(?:\s*만\s*원?)?)`;
+const PAIR_RENT = String.raw`\d[\d,.]*\s*(?:백\s*(?:만\s*원?)?|만\s*원?|천)?`;
+// 앞뒤 금액이 범위("500~1000에 40~50")이면 상한까지 함께 떼어 낸다
+const PAIR_ENA = new RegExp(String.raw`(?<![\d.,-]|\d\s*[억천백]\s*)(${PAIR_TOK}(?:\s*(?:~|에서|부터)\s*${PAIR_TOK})?)\s*(?:에(?!서)|\/)\s*(?:월세?)?\s*(${PAIR_RENT}(?:\s*(?:~|-|에서|부터)\s*${PAIR_RENT})?)(?![\d-]|\s*(?:평|호|층|㎡|개|동|번|시|월|일|년|명))`);
 const PAIR_SPACE = new RegExp(String.raw`(?<![\d-])(\d{3,4})\s+(\d{2,3})(?![\d-]|\s*(?:평|호|층|㎡|개|동|번|시|월|일|년|명))`);
 
 /** 월세 거래의 보증금·월세 말. "보증금 1000 월세 50", "월세 1000에 50", "1000/50", "보증금 500에 월 45", "월세 1000 50"을 읽는다 */
