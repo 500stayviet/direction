@@ -32,7 +32,8 @@ export const openModals = { count: 0 };
 
 export function isAnyModalOpen(): boolean {
   if (openModals.count > 0) return true;
-  return typeof document !== "undefined" && Boolean(document.querySelector('[role="dialog"]'));
+  // 닫힌 채 화면에 남아 있는 대화창(AI 비서 등)은 inert 라서 열린 팝업으로 세지 않는다.
+  return typeof document !== "undefined" && Boolean(document.querySelector('[role="dialog"]:not([inert])'));
 }
 
 export function leaveRegistration(

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyListedToProperty, isPastVisit, readVisitProperty } from "./visitPropertySource";
+import { applyListedToProperty, isPastVisit, liveVisitSchedule, readVisitProperty } from "./visitPropertySource";
 import { newVisitSlot } from "./visitScheduleProperties";
-import type { ListedProperty, Property } from "./types";
+import type { ListedProperty, Property, Schedule } from "./types";
 
 const NOW = new Date("2026-12-26T03:00:00Z"); // 서울 12:00
 const upcoming = { visitDate: "2026-12-26", visitTime: "14:00" };
@@ -102,4 +102,22 @@ test("직접 입력과 협업 매물은 일정에 저장한 값을 읽는다", (
   }
   const gone = readVisitProperty({ slot: external, original: { status: "missing" }, schedule: upcoming, viewer: "me", now: NOW });
   assert.deepEqual([gone.reason, gone.askRemove, gone.deletedByMe], ["gone", true, false]);
+});
+
+test("화면 표시용 일정: 예정 방문 일정의 연결 매물만 바꾸고 나머지는 같은 객체", () => {
+  const direct = { ...newVisitSlot(), address: "직접 주소" };
+  const base = { id: "s1", scheduleKind: "visit", ...upcoming, properties: [slot(), direct] } as unknown as Schedule;
+  const live = liveVisitSchedule(base, [listed()], "me", NOW);
+  assert.notEqual(live, base);
+  assert.equal(live.properties[0]!.address, "원본 주소");
+  assert.equal(live.properties[1], direct);
+  assert.equal(base.properties[0]!.address, "담을 때 주소");
+  for (const same of [
+    { ...base, ...past },
+    { ...base, scheduleKind: "contract" },
+    { ...base, properties: [direct] },
+  ] as Schedule[]) assert.equal(liveVisitSchedule(same, [listed()], "me", NOW), same);
+  assert.equal(liveVisitSchedule(base, [], "me", NOW), base);
+  // 종류를 적지 않은 옛 방문 일정도 같은 기준으로 읽는다.
+  assert.equal(liveVisitSchedule({ ...base, scheduleKind: undefined }, [listed()], "me", NOW).properties[0]!.address, "원본 주소");
 });

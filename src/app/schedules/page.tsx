@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
 import { useAgendaReturn, type AgendaPosition } from "@/hooks/useAgendaReturn";
 import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
 
@@ -73,10 +74,11 @@ export default function SchedulesPage() {
 
   const today = scheduleDate();
   const needle = query.trim().toLowerCase();
+  const liveSchedule = useLiveVisitSchedule();
   const matches = useCallback((s: Schedule) => {
     const customer = customers[s.customerId ?? ""];
-    return [agendaLabel(s,customer),s.title,s.location,s.notes,agendaJointBrokerageLabel(s),...s.properties.map(p=>p.address)].join(" ").toLowerCase().includes(needle);
-  }, [customers, needle]);
+    return [agendaLabel(s,customer),s.title,s.location,s.notes,agendaJointBrokerageLabel(s),...liveSchedule(s).properties.map(p=>p.address)].join(" ").toLowerCase().includes(needle);
+  }, [customers, needle, liveSchedule]);
   const upcoming = agendaUpcomingList(schedules.filter(matches),today);
   const upcomingTotal = agendaUpcomingList(schedules,today).length;
 
@@ -442,7 +444,7 @@ export default function SchedulesPage() {
               <PrefetchHref href={href}/>
               <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{markShareRowSeen("navi",s,myId);goTo(href);}} onSwipeLeft={()=>{if(done){markShareRowSeen("navi",s,myId);goTo(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                 <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
-                  <AgendaListCardBody s={s} customer={s.customerId?customers[s.customerId]:undefined} upcomingMode={upcomingMode}>
+                  <AgendaListCardBody s={liveSchedule(s)} customer={s.customerId?customers[s.customerId]:undefined} upcomingMode={upcomingMode}>
                     {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}
                     {!done?<ListCardAlertBadges floating={false} badges={getListCardAlertBadges({tab:"navi",id:s.id,entity:s})}/>:null}
                   </AgendaListCardBody>

@@ -17,6 +17,7 @@ import { MemoText, VisitMemoSummary } from "./VisitMemo";
 import { ScheduleAgendaComposer,scheduleDraftKey,type ScheduleComposerDraft } from "@/components/ScheduleAgendaComposer";
 import { peekScheduleDraft } from "@/lib/scheduleDraftReturn";
 import { getAuthEpoch } from "@/lib/auth";
+import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
 import {useExternalLaunchGuard} from "@/hooks/useExternalLaunchGuard";
 import {arriveTimeLabel} from "@/lib/arriveTime";
 import {Fold,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow,CustomerPhoneModal,stripDealLabel} from "./AgendaCardParts";
@@ -119,6 +120,8 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const [callingCustomer,setCallingCustomer]=useState(false);
  const [registerIds,setRegisterIds]=useState<string[]>();
  const userId=peekCurrentUser()?.id;
+ // 화면에는 연결 매물의 원본 최신값을 보인다. 저장·삭제·등록은 item 을 그대로 쓴다.
+ const live=useLiveVisitSchedule();
  const canRegister=userId&&ownsVisitDraft(userId,item)&&item.properties?.some(isDirectVisitProperty);
  const [open,setOpen]=useState<ReadonlySet<string>>(new Set());
  const toggle=(key:string)=>setOpen(prev=>{const next=new Set(prev);if(next.has(key))next.delete(key);else next.add(key);return next;});
@@ -127,7 +130,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const run=async(action:()=>Promise<void>)=>{if(busy)return;setBusy(true);setError("");try{await action();}catch(e){setError(e instanceof Error?e.message:"처리하지 못했습니다.");}finally{setBusy(false);}};
  if(canRegister&&registerIds)return <VisitListingBatch schedule={item} userId={userId} ids={registerIds} onClose={()=>setRegisterIds(undefined)}/>;
  if(editing)return <ScheduleAgendaComposer existing={editing.item} restore={editing.restore} onCancel={()=>{setOpen(new Set());setEditing(null);}} onSaved={()=>{setOpen(new Set());setEditing(null);}}/>;
- const kind=scheduleKindOf(item),isVisit=kind==="visit",chip=SCHEDULE_CHIP[kind],props=item.properties??[];
+ const kind=scheduleKindOf(item),isVisit=kind==="visit",chip=SCHEDULE_CHIP[kind],view=live(item),props=view.properties??[];
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
  const {phone:contactPhone,name}=agendaCustomerContact(item,customer);
  const callingProperty=props.find(p=>p.id===calling);
@@ -137,7 +140,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const jointName=cleanJointBrokerageName(item.jointBrokerageName),jointPhone=item.jointBrokeragePhone?.trim()??"";
  const locationLabel=LOCATION_LABEL[kind]??"장소";
  const location=item.location?.trim()??"";
- const deal=agendaHasDeal(kind)?agendaDealParts(item):{dealType:"",terms:""};
+ const deal=agendaHasDeal(kind)?agendaDealParts(view):{dealType:"",terms:""};
  // 고객을 직접 입력한 방문 일정에 적은 거래 종류·금액
  const ownVisitDealLine=kind==="visit"&&!item.customerId&&item.contractDealType?agendaDealLine(agendaDealParts({...item,properties:[]})):"";
  // 고객을 직접 입력한 입주 일정에 적은 고객이 원하는 거래 종류·금액

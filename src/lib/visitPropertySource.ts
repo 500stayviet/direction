@@ -81,3 +81,21 @@ export function readVisitProperty({ slot, original = { status: "unknown" }, sche
     deletedByMe: false,
   };
 }
+
+/**
+ * 화면 표시용: 방문 일정의 연결 매물을 원본 최신값으로 바꾼 일정. 바뀔 것이 없으면 같은 객체를 돌려준다.
+ * 저장·삭제에는 원래 일정을 쓴다.
+ */
+export function liveVisitSchedule<T extends Schedule>(schedule: T, listed: readonly ListedProperty[], viewer: string | null | undefined, now?: Date): T {
+  if (schedule.scheduleKind && schedule.scheduleKind !== "visit") return schedule;
+  let changed = false;
+  const properties = (schedule.properties ?? []).map(slot => {
+    const item = slot.listedFromId ? listed.find(x => x.id === slot.listedFromId) : undefined;
+    if (!item) return slot;
+    const read = readVisitProperty({ slot, original: { status: "found", item }, schedule, viewer, now });
+    if (read.source !== "original") return slot;
+    changed = true;
+    return read.property;
+  });
+  return changed ? { ...schedule, properties } : schedule;
+}

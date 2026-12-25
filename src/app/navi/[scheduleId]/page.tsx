@@ -17,13 +17,16 @@ import { PhoneChip } from "@/components/PhoneLink";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { useNaviLaunch } from "@/hooks/useNaviLaunch";
 import { useCustomersList } from "@/hooks/useEntityList";
+import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
 import { getScheduleById } from "@/lib/storage";
 import type { Property, PropertyWithUnit, Schedule } from "@/lib/types";
 
 export default function FieldLeadPage() {
   const params = useParams<{ scheduleId: string }>();
   const router = useRouter();
-  const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const [stored, setSchedule] = useState<Schedule | null>(null);
+  const live = useLiveVisitSchedule();
+  const schedule = useMemo(() => (stored ? live(stored) : null), [stored, live]);
   const { items: customers } = useCustomersList();
   const customer = schedule?.customerId
     ? customers.find((c) => c.id === schedule.customerId) ?? null

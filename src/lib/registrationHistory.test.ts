@@ -3,8 +3,7 @@ import { test } from "node:test";
 import {
   ensureRegistrationStepHistory,
   promoteIntakeModalHistory,
-  pushIntakeModalHistory,
-} from "./registrationHistory";
+  pushIntakeModalHistory, isAnyModalOpen } from "./registrationHistory";
 
 function historyFixture() {
   const base = { __NA: true, tree: ["registration"] };
@@ -83,5 +82,18 @@ test("메시지와 사진 OCR 문자 재입력은 폐기된 고객의 전화·�
     assert.equal(secondDraft.phone.replace(/\D/g, ""), "01077770002");
     assert.equal(secondDraft.deposit, 2000);
     assert.ok(!secondDraft.notes.includes("첫 고객"));
+  }
+});
+
+test("닫힌 채 inert 로 남은 대화창은 열린 팝업으로 세지 않는다", () => {
+  const asked: string[] = [];
+  const had = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { querySelector: (q: string) => { asked.push(q); return null; } } });
+  try {
+    assert.equal(isAnyModalOpen(), false);
+    assert.deepEqual(asked, ['[role="dialog"]:not([inert])']);
+  } finally {
+    if (had) Object.defineProperty(globalThis, "document", had);
+    else delete (globalThis as { document?: unknown }).document;
   }
 });

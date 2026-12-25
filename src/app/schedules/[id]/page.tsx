@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
 import { withDetailDeadline } from "@/lib/detailLoad";
 import { AppLoading } from "@/components/AppLoading";
 
@@ -134,6 +135,7 @@ function ScheduleDetailInner() {
   const fromList = fromParam === "schedules" || fromParam === "navi";
   const router = useRouter();
   const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const live = useLiveVisitSchedule();
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [failedAttempt, setFailedAttempt] = useState<number>();
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -421,6 +423,8 @@ function ScheduleDetailInner() {
 
   const myId = peekCurrentUser()?.id ?? agent?.id;
   const isForeign = isForeignTeamItem(schedule.createdBy, myId);
+  // 조회 화면의 매물 값만 원본 최신값. 수정·저장은 schedule 을 그대로 쓴다.
+  const shownProperties = live(schedule).properties;
 
   const handleDelete = () => {
     // 타인 팀공유 항목은 영구 삭제가 아니라 내 목록 숨김(기존 안내 유지)
@@ -1080,7 +1084,7 @@ function ScheduleDetailInner() {
             )}
           </div>
 
-          {schedule.properties.map((property, index) => (
+          {shownProperties.map((property, index) => (
             <div
               key={property.id}
               ref={(el) => {
@@ -1092,7 +1096,7 @@ function ScheduleDetailInner() {
               <PropertyBrief
                 index={index}
                 property={property}
-                allProperties={schedule.properties}
+                allProperties={shownProperties}
                 onSwapWith={(target) =>
                   void handleViewSwap(index, target)
                 }
