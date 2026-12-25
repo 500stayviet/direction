@@ -2,15 +2,29 @@
 
 2026-12-25 기준. [디자인 진행표](DESIGN_WORKFLOW.md) 5번 고객 신규 등록의 직접 입력 경로에서 **1/8~8/8과 입력 내용 확인 E2-1을 확정했다.** 확인 화면에는 항목별 아이콘과 F2 화이트를 확정했다. 미입력 표시는 B안, 공유 범위 선택은 C안 기본 화면과 B안 선택 칸의 조합으로 확정했다. 등록 완료 안내는 중앙 K안, 등록 취소와 대화 입력의 마이크 사용 확인창은 각각 B안으로 확정했다. [저장·취소 등 공통 확인 모달](UI_GUIDELINES.md#저장취소-등-공통-확인-모달) 시안은 B·K를 참고하되 각 창마다 현행과 A·B·C를 보여 준 뒤 별도 선택을 받는다. 서비스 적용은 보류한다.
 
-**대화로 입력 진행 상황**　매매 아파트 기준 6/8 옵션 선택 C안까지 확정했다. 다음 검토는 7/8 고객 연락처다. 직접 입력의 7/8 B안은 별도 결정이다. 전세보증보험과 주차처럼 매매 아파트에서 생략된 항목은 해당 거래 유형의 시안을 확인하고 별도로 결정한다.
+**대화로 입력 진행 상황**　매매 아파트 기준 7/8 고객명 또는 명칭 C안·전화번호 A안과 8/8 추가내용 B안까지 확정했다. round-88의 입력 후 확인 버튼·전세보증보험·주차는 보류했다. round-89 대화 입력의 마이크 연결 실패·전화번호 미입력·추가내용 없이 확인은 보류 중이다. 기존 확정안은 그대로 유지한다. 직접 입력의 7/8 B안은 별도 결정이다. 전세보증보험과 주차처럼 매매 아파트에서 생략된 항목은 해당 거래 유형의 시안을 확인하고 별도로 결정한다.
+
+**고객 등록 · round-90 확정**　① 고객등록 양식 미리보기 C안 → ② 메시지로 입력 B안 → ③ 메시지 반영 후 AI 분석 중 A안. 세 화면은 확정 목록에 포함하며 다음 시안으로 다시 제안하지 않는다.
+
+**고객 등록 · round-91 사진으로 입력 B·B·B 확정**　접근 허용 → 기존 입력이 있을 때만 삭제 전 확인 → 사진 속 글자 인식 실패 시 안내. 거래 유형 공통이며 세 화면 모두 재제안하지 않는다.
+
+**고객 등록 · round-92 v3 수정 카드 위치 A·A·A 확정**　전세 아파트 예시. 고객 등록 → 입력 내용 확인 → 연필로 연 1/8 거래종류, 2/8 매물 유형, 3/8 희망 금액 카드를 모두 상단 AI 비서 아래에 배치한다. 펼치거나 값을 바꿔도 카드 윗선을 유지한다. v3의 A는 위치 결정이며 이전 비교의 단계 표시와 버튼 비율은 예시로 남긴다.
+
+**고객 등록 · round-93 수정 화면 B·B·B 확정**　전세 아파트 예시. 고객 등록 → 입력 내용 확인 → 연필로 여는 4/8 희망 지역, 5/8 입주 희망일, 6/8 희망 조건은 B안이다. 상단 AI 비서 아래에 카드를 두고 우측 상단에 ‘수정 4/8’처럼 단계를 표시한다. 하단 탭 위에 왼쪽 ‘취소’와 오른쪽 ‘수정 완료’를 1대 2 비율로 고정한다. 기존 지역 C형과 동 선택창 B형, 날짜 카드 A형과 달력 B형, 조건 C형을 유지한다. 다른 단계의 확정 범위는 그대로 둔다.
+
+**고객 등록 · round-94 수정 및 필수 입력 안내 B·B·B 확정**　전세 아파트 예시. 입력 내용 확인에서 연필로 여는 연락처·추가내용 수정은 기존 직접 입력 B형 카드를 유지한다. 상단 AI 비서 아래에 배치하고 우측 상단에 ‘수정 7/8’ 또는 ‘수정 8/8’을 표시한다. 하단 탭 위의 취소와 수정 완료는 1대 2로 고정한다. 고객명과 전화번호는 가운데, 메모 본문은 왼쪽에 정렬한다. 번호를 비우고 수정 완료를 누르면 흐린 남색 배경 중앙에 노란 느낌표, ‘고객 전화번호 칸 입력은 필수입니다.’와 흰 확인 버튼을 표시한다. 확인 후 빈 전화번호 칸에 빨간 테두리를 유지한다. 대화 입력 중 미입력 안내는 별도로 검토한다.
 
 ## 진행 원칙
 
+- 고객 등록 ‘입력 내용 확인’에서 연필로 여는 수정 화면은 해당 단계의 직접 입력 확정 원본과 먼저 대조한다. 같은 항목의 카드, 순서, 아이콘, 선택색·체크, 입력 상태와 스위치 모양을 유지한다. 수정 상태 표시와 ‘취소·수정 완료’ 버튼을 비교하되 각 수정안은 사용자가 선택한 뒤에 확정한다.
+
+- [같은 항목의 확정 시안 재사용](UI_GUIDELINES.md#같은-항목의-확정-시안-재사용)을 모든 경로에 적용한다. 고객 등록 수정 카드의 위치를 검토할 때도 앞서 확정한 직접 입력 카드와 대조하고, 위치 선택을 단계 배지나 하단 버튼의 확정으로 간주하지 않는다.
+
 - [AI 비서가 떠 있는 화면의 공통 규칙](UI_GUIDELINES.md#ai-비서가-떠-있는-화면)을 적용한다. 개선 시안은 AI 비서를 상단에 띄운다. 고객 등록 확인 화면의 ‘고객등록하기’와 ‘취소’는 하단 탭 바로 위에 두며 두 버튼 아래에 비서 전용 줄을 두지 않는다.
 
-- 먼저 AGENTS.md, PROJECT_STATUS.md, [공통 UI 지침](UI_GUIDELINES.md), [디자인 프롬프트](DESIGN_PROMPT.md), [진행표](DESIGN_WORKFLOW.md)를 확인한다. 사용자와 한 화면씩 결정한다.
+- 먼저 AGENTS.md, PROJECT_STATUS.md, [공통 UI 지침](UI_GUIDELINES.md), [디자인 프롬프트](DESIGN_PROMPT.md), [진행표](DESIGN_WORKFLOW.md)를 확인한다. [시안 저장 확인과 다음 화면 검토](UI_GUIDELINES.md#시안-저장-확인과-다음-화면-검토)에 따라 마지막 확정 문서와 PNG 및 원격 반영 범위를 확인한 뒤 다음 미확정 화면 약 3개를 묶어 보여 준다.
 - 실제 서비스 적용은 모든 디자인이 확정된 뒤 별도 요청으로 진행한다. 지금은 문서와 로컬 시안만 작업한다. 서비스 소스, DB, 마이그레이션, 환경 파일, 기능 설정을 건드리지 않는다. 기존 다른 변경도 보존한다.
-- 실제 문구·기능·노출 조건·순서와 진행 동작을 유지한다. 로컬 shadcn/ui 시안 양식에서 렌더링한 PNG를 대화에 직접 보여 주고, 확대 원본과 비교 결과 및 추천안을 제공한다. 링크 대상을 먼저 열어 확인한다. 사용자가 고르기 전 다음 화면으로 넘어가지 않는다.
+- 실제 문구·기능·노출 조건·순서와 진행 동작을 유지한다. 경로와 상태를 밝히고 로컬 shadcn/ui로 렌더링한 현행·A·B·C 전체 화면 PNG를 대화에 먼저 보여 준다. 제목부터 하단 탭까지 담고 모달은 배경과 함께 표시한다. 확대본은 보조로만 쓰며 전체 원본과 비교 결과 및 추천안을 제공한다. 링크 대상을 먼저 열어 확인한다. 선택한 화면만 확정한다. 나머지는 검토 대기로 남긴다.
 
 ## 확정한 디자인
 
@@ -43,6 +57,22 @@
 | [대화로 입력 · 엘리베이터 C안](design-mockups/customer-registration/confirmed/talk-elevator-C.png) | ‘엘리베이터 필요’와 ‘엘리베이터 무관’을 세로 구분선 양쪽에 표시한다. |
 | [대화로 입력 · 희망 옵션 필요 여부 C안](design-mockups/customer-registration/confirmed/talk-options-need-C.png) | 먼저 ‘옵션 필요’와 ‘옵션 무관’을 좌우로 표시한다. 필요일 때만 다음 질문에서 옵션을 고른다. |
 | [대화로 입력 · 옵션 선택 C안](design-mockups/customer-registration/confirmed/talk-options-C.png) | 음성과 터치로 여러 개를 선택한다. 선택한 항목은 남색 바탕에 흰 체크와 글자로 표시한다. |
+| [대화로 입력 · 고객명 또는 명칭 C안](design-mockups/customer-registration/confirmed/talk-name-C.png) | 사람 아이콘 옆에는 이름, 태그 아이콘 옆에는 고객을 구분하는 명칭을 예시로 표시한다. |
+| [고객등록 양식 미리보기 C안](design-mockups/customer-registration/confirmed/blank-C.png) | 항목별 흰색 카드와 회색 예시. [양식 끝](design-mockups/customer-registration/confirmed/blank-C-end.png)까지 스크롤해도 닫기·복사하기는 하단에 유지한다. |
+| [메시지로 입력 B안](design-mockups/customer-registration/confirmed/msg-B.png) | 중앙 입력창에 메시지 아이콘과 글자 수를 표시한다. [빈 입력창](design-mockups/customer-registration/confirmed/msg-B-empty.png)에서 반영하기는 비활성화된다. |
+| [메시지 반영 후 AI 분석 중 A안](design-mockups/customer-registration/confirmed/busy-A.png) | 흐린 남색 배경 위에 기존 지구본 애니메이션과 안내 문구를 중앙 정렬한다. |
+| [사진으로 입력 · 사진 및 카메라 접근 허용 B안](design-mockups/customer-registration/confirmed/photo-permission-B.png) | 중앙의 민트색 카메라 아이콘과 30일 안내, 왼쪽 ‘허용 안 함’과 오른쪽 ‘허용’. |
+| [사진으로 입력 · 기존 입력 내용 삭제 전 확인 B안](design-mockups/customer-registration/confirmed/photo-reset-B.png) | 제목 위 노란 느낌표와 ‘다시 입력할까요?’ 안내. ‘취소’를 흰색으로 강조하고 ‘다시 입력’은 테두리 버튼으로 둔다. |
+| [사진으로 입력 · 사진 속 글자 인식 실패 B안](design-mockups/customer-registration/confirmed/photo-error-B.png) | 입력 방식 카드 아래 연분홍 배너에 경고 아이콘, 굵은 오류 문구와 ‘메시지로 입력해 주세요.’ 안내를 두 줄로 배치한다. 메시지 카드를 별도로 강조하지 않는다. |
+| [1/8 거래종류 수정 A안](design-mockups/customer-registration/confirmed/edit-deal-92v3-A.png) · [거래종류 펼침](design-mockups/customer-registration/confirmed/edit-deal-92v3-A-open.png) | round-92 v3 상단 배치 확정. |
+| [2/8 매물 유형 수정 A안](design-mockups/customer-registration/confirmed/edit-type-92v3-A.png) · [방 4개 선택](design-mockups/customer-registration/confirmed/edit-type-92v3-A-open.png) | round-92 v3 상단 배치 확정. |
+| [3/8 희망 금액 수정 A안](design-mockups/customer-registration/confirmed/edit-money-92v3-A.png) · [보증금 범위 전환](design-mockups/customer-registration/confirmed/edit-money-92v3-A-open.png) | round-92 v3 상단 배치 확정. |
+| [4/8 희망 지역 수정 B안](design-mockups/customer-registration/confirmed/edit-location-93-B.png) · [강동구 동 선택창](design-mockups/customer-registration/confirmed/edit-location-93-B-open.png) | round-93 B안. 상단 배치, 수정 단계 표시, 넓은 완료 버튼. |
+| [5/8 입주 희망일 수정 B안](design-mockups/customer-registration/confirmed/edit-move-93-B.png) · [기간 달력](design-mockups/customer-registration/confirmed/edit-move-93-B-open.png) | round-93 B안. 상단 배치, 수정 단계 표시, 넓은 완료 버튼. |
+| [6/8 희망 조건 수정 B안](design-mockups/customer-registration/confirmed/edit-conditions-93-B.png) · [냉장고 추가 선택](design-mockups/customer-registration/confirmed/edit-conditions-93-B-open.png) | round-93 B안. 상단 배치, 수정 단계 표시, 넓은 완료 버튼. |
+| [7/8 연락처 수정 B안](design-mockups/customer-registration/confirmed/edit-contact-94-B.png) · [전화번호 편집 중](design-mockups/customer-registration/confirmed/edit-contact-94-B-open.png) | round-94 B안. 수정 7/8, 가운데 정렬, 넓은 완료 버튼. |
+| [8/8 추가내용 수정 B안](design-mockups/customer-registration/confirmed/edit-memo-94-B.png) · [메모 편집 중](design-mockups/customer-registration/confirmed/edit-memo-94-B-open.png) | round-94 B안. 수정 8/8, 메모 왼쪽 정렬, 넓은 완료 버튼. |
+| [수정 중 전화번호 미입력 안내 B안](design-mockups/customer-registration/confirmed/edit-missing-94-B.png) · [확인 후 빈 전화번호 칸](design-mockups/customer-registration/confirmed/edit-missing-94-B-open.png) | round-94 B안. 중앙 노란 느낌표와 확인 버튼. |
 
 ## 6/8 확정 결과
 
@@ -142,5 +172,31 @@
 - 미선택은 옅은 회색 바탕과 가는 테두리다. [하나 선택](design-mockups/customer-registration/confirmed/talk-options-C-one.png)과 [여러 개 선택](design-mockups/customer-registration/confirmed/talk-options-C-multi.png) 모두 선택한 칸에만 #284C91 바탕과 흰 체크·글자를 적용한다. 음성으로 인식한 항목을 터치해 해제하거나 다른 항목을 추가할 수 있다.
 - 선택 전에는 ‘건너뛰기’, 한 개 이상 고르면 ‘다음’을 표시한다. ‘이전’은 옵션 필요 여부 C안으로 돌아간다. ‘다음’은 선택한 항목을 가지고 7/8 고객 연락처로 진행한다.
 - 상단 AI 비서와 아래 구분선에서 16px 떨어진 파형을 유지한다. 선택 수가 바뀌어도 칸과 파형은 움직이지 않는다. 인식한 항목을 하단에 중복해서 표시하지 않는다.
+
+## 대화로 입력 · 7/8 고객명 또는 명칭 C안
+
+[round-85 C안](design-mockups/customer-registration/confirmed/talk-name-C.png)을 확정했다. ‘고객 연락처를 알려주세요’ 아래에 ‘고객명 또는 명칭’을 표시한다. ‘예)’ 오른쪽에는 사람 아이콘과 ‘홍길동’, 세로 구분선 다음에는 태그 아이콘과 ‘포레온 30평대 전세 고객’을 두 줄로 배치한다. 명칭은 고객을 구별하기 위한 별칭이다. 이름과 명칭은 하나의 선택 입력란에 들어간다.
+
+[개인 이름](design-mockups/customer-registration/confirmed/talk-name-C-name.png) 또는 [긴 명칭](design-mockups/customer-registration/confirmed/talk-name-C-alias.png)을 인식하면 예시 자리에 전체 문구를 파란색으로 표시한다. 숫자와 공백이 포함된 명칭을 유지하고, 명칭에 들어 있는 평형이나 거래종류로 앞서 입력한 값을 바꾸지 않는다. 이름을 건너뛰고 전화번호부터 말할 수 있다.
+
+현행 음성 입력 로직은 ‘포레온 30평대 전세 고객’ 중 ‘포레온’만 이름으로 처리한다. 전체 문구 표시는 확정 시안의 목표다. 서비스 적용 시 음성 처리와 실제 저장 결과를 별도로 검증해야 한다.
+
+## 대화로 입력 · 7/8 전화번호 A안
+
+[round-86 A안](design-mockups/customer-registration/confirmed/talk-phone-A.png)을 확정했다. ‘고객 연락처를 알려주세요’ 아래에 ‘전화번호’만 표시한다. 회색 예시 ‘예) 010-1234-5678’ 자리에 [인식 중인 번호](design-mockups/customer-registration/confirmed/talk-phone-A-live.png)를 파란색 한 줄로 표시한다. 010 휴대전화 번호는 하이픈으로 3·4·4자리씩 나누고, 빈칸 표시나 별도 입력 칸은 두지 않는다.
+
+이미 답한 고객명과 하단의 중복 인식 문구는 숨긴다. 상단 AI 비서와 구분선 아래 16px 간격의 파형을 유지한다. 전화번호가 완성되면 기존 흐름대로 8/8 추가내용으로 넘어간다.
+
+## 대화로 입력 · 8/8 추가내용 B안
+
+[round-87 B안](design-mockups/customer-registration/confirmed/talk-memo-B.png)을 확정했다. ‘추가내용을 남기시겠어요?’와 ‘추가내용’ 아래에 회색 문장 ‘예) 고층에 남향이면 좋겠어요’를 둔다. [짧은 문장](design-mockups/customer-registration/confirmed/talk-memo-B-short.png)과 [긴 문장](design-mockups/customer-registration/confirmed/talk-memo-B-long.png) 모두 예시 자리에 인식한 문장을 파란색으로 한 번만 표시한다. 두 줄까지는 질문과 파형 위치를 유지한다. 구분선과 붉은 주황색 파형 사이 간격은 16px이다. 음성 입력을 마친 뒤의 확인 버튼 배치는 별도 검토한다.
+
+## 고객 등록 · round-90 양식과 메시지 입력 C·B·A
+
+2026-12-25에 고객 등록의 세 화면을 아래 순서로 확정했다. 등록 첫 화면의 상단 C형 배치와 AI 비서 위치는 그대로 유지한다.
+
+1. **고객등록 양식 미리보기 C안**　고객 등록 상단의 ‘고객등록 양식’에서 연다. 연한 회색 바탕 위에 문서 아이콘과 제목을 두고, 기존 15개 항목을 원래 순서대로 흰색 카드에 나눠 담는다. 항목명 아래에 회색 예시를 둔다. 양식 본문만 스크롤하고 ‘닫기’와 ‘복사하기’는 고정한다. 복사할 양식의 원문은 유지한다.
+2. **메시지로 입력 B안**　중앙의 흰 창 안에 말풍선 아이콘, 제목, 사용 안내, 연한 청회색 입력 영역, ‘취소’와 ‘반영하기’를 순서대로 둔다. 입력란 오른쪽 아래에 현재 글자 수와 600자 한도를 표시한다. 공백뿐이거나 비어 있으면 반영하기를 비활성화한다.
+3. **AI 분석 중 A안**　메시지에서 ‘반영하기’를 누르면 배경 전체에 남색 막과 흐림 효과를 적용한다. 기존 회전 지구본, 흰색 ‘AI가 분석 중입니다’, ‘글에서 칸을 찾아 넣는 중…’을 화면 중앙에 세로로 배치한다. 지구본 뒤에는 흰 카드를 두지 않는다.
 
 서비스 적용은 전체 디자인을 확정한 뒤 별도 요청이 있을 때 진행한다.
