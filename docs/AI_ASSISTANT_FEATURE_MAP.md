@@ -37,7 +37,7 @@
 
 ### 분류를 바꾼 근거
 
-- **계약완료·복구는 안내만**. 고객 목록 122~126·222행, 매물 목록 112~116·238행 → useListShareActions.complete → storage.completeCustomerContract / completeListedPropertyContract → 028_network_shared.sql 230~268행. 소유자 미삭제 행의 완료 처리와 동시에 팀·협업공유 두 열을 false로 쓴다. 029의 복구는 공개 범위를 다시 정한다. 일정의 visitCompleted와 별개다.
+- **계약완료는 확인 카드로 실행(본인 것만, 팀원·공유받은 것은 목록 화면 안내만), 복구는 상세 화면 안내만**(2026-12-24 7단계, `aiAssistantContract.ts`). 고객 목록 122~126·222행, 매물 목록 112~116·238행 → useListShareActions.complete → storage.completeCustomerContract / completeListedPropertyContract → 028_network_shared.sql 230~268행. 소유자 미삭제 행의 완료 처리와 동시에 팀·협업공유 두 열을 false로 쓴다. 029의 복구는 공개 범위를 다시 정한다. 일정의 visitCompleted와 별개다.
 - **검색은 항목 일치만**. 고객 matchesQuery는 여러 항목을 OR로 검사한다. format.ts 108행 이후의 전화·금액은 숫자 부분 일치도 가능하다. 검색 숫자가 전화인지 예산인지 불명확하면 항목을 먼저 묻는다. 매물 matchesPropertyListQuery는 문자열 포함 검사다. 전화 원문은 기기 안에서만 비교하고 모델·음성 응답·기록에 남기지 않는다.
 - **오늘·내일 요약은 기존 조회**. DailyAgendaPrompt.tsx 16·26~27행의 목록을 scheduleAgenda.ts 347~350행 agendaUpcomingItems가 오늘부터 모레까지 정렬한다. 비서는 요청일의 본인 미종료 건만 고른다. 15~16·237~244행은 이름 대신 전화번호를 넣을 수 있어 낭독용 텍스트를 별도로 제한한다.
 - **비서 자체**. H11은 입력 장치와 처리 흐름의 향후 연결을 설명하는 예외 행이다. 원래 업무가 없으면 실행 목록에 추가하지 않는다. 등록·수정 문장과 저장 버튼의 역할은 C04/C06, P05/P07, K01~06/S17처럼 분리한다.
@@ -46,7 +46,7 @@
 
 - 요청하지 않은 값 낭독과 여러 고객·매물 일괄 수정은 **제외**다(값은 사용자가 ‘읽어 줘’라고 할 때만 읽는다). 후자는 단일 저장 함수를 여러 번 호출해서도 안 된다. 번호 낭독과 일괄 수정 자체를 지원하는 별도 사용자 메뉴는 미확인이다.
 - 규칙의 역할은 의도·항목을 구분하는 데서 끝난다. 예컨대 ‘저장’ 글자를 인식하는 것과 실제 저장은 분리한다. 확인 카드 버튼을 누른 후 C+/P+/S+가 수행하는 검사·DB 반영·캐시·알림은 기존 코드 실행이다. 조회 결과 원문이나 화면 접점에 딸린 알림을 외부 모델에 넘기지 않는다.
-- 단계는 홈·이동·사용법 0, 입력 1, 조회 2, 일정 만들기 3, 일정 변경·완료 4, 고객 5, 매물 6, 계약완료 위치 안내 7이다. 일정 관리의 복구는 계약완료 복구와 구분한다.
+- 단계는 홈·이동·사용법 0, 입력 1, 조회 2, 일정 만들기 3, 일정 변경·완료 4, 고객 5, 매물 6, 계약완료(확인 카드)·복구 안내 7이다. 일정 관리의 복구는 계약완료 복구와 구분한다.
 
 ## 1. 홈·공통·소식
 
@@ -91,7 +91,7 @@
 | C08 고객 한 건의 비민감 조건 변경 문장·초안 | 있음 | AI 문장 해석 + 기존 기능 실행 | canEdit·startEditing → CustomerForm.handleSubmit → C+. 소유자 한정. 수정 시 같은 번호 힌트가 있으나 신규와 같은 강제 차단은 미확인. 저장은 C15 | 개 분리 | 재수정 | 코드 |
 | C15 고객 수정 취소·검증·저장 | 있음 | 규칙으로 처리 | CustomerForm.handleSubmit → getMissingCustomerFields·buildCustomerFromDraft → C+. 자기 ID 제외·소유자 확인, 충돌 시 기존 화면 안내. 취소는 쓰기 없음 | 개 분리 | 재수정 | 코드 |
 | C09 목록/상세 팀·협업 전환·공유 일괄 해제 | 조건부 | 제외 | useListShareActions·toggleTeamShare→C+, toggleNetworkShare→setCustomerNetworkShared, clearCustomerAllSharing→028. 소유·멤버·완료 검사 | 팀·타 | 재설정 | 조건 |
-| C10 목록 스와이프 계약완료 | 있음 | 화면 안내만 | confirmPending → actions.complete → completeCustomerContract → 028 complete_entity_contract. 소유자, 공유 동시 해제. 공유 건은 항상 제외 | 팀·타 가능 | C11 | 코드 |
+| C10 목록 스와이프 계약완료 | 있음 | 확인 카드 + 기존 기능 실행(본인 것만, 복구는 화면 안내) | confirmPending → actions.complete → completeCustomerContract → 028 complete_entity_contract. 소유자, 공유 동시 해제. 공유 건은 항상 제외 | 팀·타 가능 | C11 | 코드 |
 | C11 완료 건 복구/수정 | 조건부 | 화면 안내만 | ?restore=1 → confirmRestoreShare → C+ → 029 restore_entity_contract. 완료 상태·소유자·공유 재선택 검사 | 팀·타 | 다시 완료 | 조건 |
 | C12 목록/상세 삭제 | 있음 | 제외 | D 경로의 deleteCustomer, getSchedulesByCustomer·expectedLinkedIds, 039. 본인 연결 일정도 삭제, 공유·목록 변경 시 차단/재확인 | 삭·개·팀 | 불가 | 코드 |
 | C13 타인 고객 숨기기 | 조건부 | 제외 | D의 hideForeignSharedRow·teamShareHides.hideSharedEntity, 외부 원본 유지 | 팀·타 | 수동 복원 UI 미확인 | 조건 |
@@ -114,7 +114,7 @@
 | P18 매물 수정 취소·검증·저장 | 있음 | 규칙으로 처리 | handleSave → getMissingRequiredFields·validateUnitAddress·findDuplicateProperty(자기 제외) → proceedSave·saveProperty → P+. 중복 예외는 P16, 취소 시 미저장 | 개 분리 | 재수정 | 코드 |
 | P10 공유 문구 미리보기·호실/추가내용 제외·복사 | 있음 | 제외 | SharePropertyModal, 클립보드 실패 시 수동 복사 안내. 전송 API 없음 | 타·개 | 복사 회수 불가 | 코드 |
 | P11 팀·협업 전환/일괄 해제 | 조건부 | 제외 | useListShareActions·toggleTeamShare→P+, setListedPropertyNetworkShared·clearListedPropertyAllSharing. 소유자·팀·완료 검사 | 팀·타 | 재설정 | 조건 |
-| P12 목록 계약완료 | 있음 | 화면 안내만 | confirmPending → completeListedPropertyContract → 028 complete_entity_contract. 소유자·공유 해제. 공유 건 제외 | 팀·타 가능 | P13 | 코드 |
+| P12 목록 계약완료 | 있음 | 확인 카드 + 기존 기능 실행(본인 것만, 복구는 화면 안내) | confirmPending → completeListedPropertyContract → 028 complete_entity_contract. 소유자·공유 해제. 공유 건 제외 | 팀·타 가능 | P13 | 코드 |
 | P13 완료 복구·수정 | 조건부 | 화면 안내만 | ?restore=1·confirmRestoreShare → P+ → 029 restore_entity_contract. RPC 소유자/완료 상태·공유 재선택 | 팀·타 | 다시 완료 | 조건 |
 | P14 삭제 | 있음 | 제외 | D 경로의 deleteListedProperty·PermanentDeleteConfirmModal. 본인 소유·공유 해제 | 삭·개 | 불가 | 코드 |
 | P15 팀 매물 숨기기 | 조건부 | 제외 | D 경로의 hideForeignSharedRow·confirmForeignTeamDelete. 상대 원본 유지 | 팀·타 | 수동 복원 UI 미확인 | 조건 |

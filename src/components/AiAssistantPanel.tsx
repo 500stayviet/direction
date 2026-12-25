@@ -44,6 +44,7 @@ import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
+import { placeHint } from "@/lib/aiAssistantPlaceFix";
 import { CUST_REG_CANCEL, CUST_REG_OPENING, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custReadBack, custRegBuild, custRegChoices, custRegGuide, custRegNextKey, custRegSummary, newCustReg, readCustSentence, readLead, type CustRegState } from "@/lib/aiAssistantRegister";
 import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropDetail, propReadBack, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegGuide, PROP_REG_OPENING, propRegDetailAsk, propRegDetailChoices, propRegDetailOf, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
 import { findCustomerBySamePhone, findRegistrationDuplicate } from "@/lib/duplicateEntity";
@@ -449,11 +450,11 @@ export function AiAssistantPanel({
     const guide = custRegGuide(s);
     if (!guide.single) {
       custReg.current = { ...s, asking: null, stage: "ask", nameAsked: s.nameAsked || guide.shown.includes("name"), startedAt: Date.now() };
-      return void reply(`${lead}[고객 등록 중] ${guide.text}`, { actions: [CUST_REG_CANCEL] });
+      return void reply(`${lead}[고객 등록 중] ${guide.text}`, { actions: [...takePlaceFixes(), CUST_REG_CANCEL] });
     }
     custReg.current = { ...s, asking: key, stage: "ask", nameAsked: s.nameAsked || key === "name", startedAt: Date.now() };
     const choices = custRegChoices(key);
-    reply(`${lead}[고객 등록 중] ${custRegAskText(s, key)}`, { actions: [...(choices ?? []), CUST_REG_CANCEL] });
+    reply(`${lead}[고객 등록 중] ${custRegAskText(s, key)}`, { actions: [...takePlaceFixes(), ...(choices ?? []), CUST_REG_CANCEL] });
   };
   const startCustReg = (spoken: string) => {
     const read = readCustSentence(newCustReg(), spoken);
@@ -463,6 +464,7 @@ export function AiAssistantPanel({
       return void reply(`[고객 등록 중] ${CUST_REG_OPENING}`, { actions: [CUST_REG_CANCEL] });
     }
     const lead = readLead(read.filled, custReadBack(read.state.draft, read.filled));
+    setPlaceFixes(spoken, !!read.error);
     custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${lead}`);
   };
   const custRegSave = async (s: CustRegState) => {
@@ -491,6 +493,16 @@ export function AiAssistantPanel({
   /** 새 매물 등록 중인 대화(말로 칸을 채우고, 저장 전에 요약을 보여 준다) */
   const propReg = useRef<PropRegState | null>(null);
   const propRegBusy = useRef(false);
+  /** 구·동 이름을 잘못 받아쓴 것 같을 때 눌러 고를 후보(주소 부분만 고친 말). 다음 안내 한 번에만 붙인다 */
+  const placeFixes = useRef<string[]>([]);
+  const takePlaceFixes = (): string[] => {
+    const f = placeFixes.current;
+    placeFixes.current = [];
+    return f;
+  };
+  const setPlaceFixes = (spoken: string, hadError: boolean) => {
+    placeFixes.current = hadError ? (placeHint(spoken, { jibun: false })?.fixes ?? []).slice(0, 3) : [];
+  };
   const propRegAsk = (s: PropRegState, lead = "") => {
     const key = propRegNextKey(s);
     if (!key) {
@@ -502,10 +514,10 @@ export function AiAssistantPanel({
     const guide = propRegGuide(s);
     if (!guide.single) {
       propReg.current = { ...s, asking: null, stage: "ask", startedAt: Date.now() };
-      return void reply(`${lead}[매물 등록 중] ${guide.text}`, { actions: [PROP_REG_CANCEL] });
+      return void reply(`${lead}[매물 등록 중] ${guide.text}`, { actions: [...takePlaceFixes(), PROP_REG_CANCEL] });
     }
     propReg.current = { ...s, asking: key, stage: "ask", startedAt: Date.now() };
-    reply(`${lead}[매물 등록 중] ${propRegAskText(s, key)}`, { actions: [...(propRegChoices(s, key) ?? []), PROP_REG_CANCEL] });
+    reply(`${lead}[매물 등록 중] ${propRegAskText(s, key)}`, { actions: [...takePlaceFixes(), ...(propRegChoices(s, key) ?? []), PROP_REG_CANCEL] });
   };
   const startPropReg = (spoken: string) => {
     const read = readPropSentence(newPropReg(), spoken);
@@ -514,6 +526,7 @@ export function AiAssistantPanel({
       propReg.current = { ...read.state, asking: null, stage: "ask", startedAt: Date.now() };
       return void reply(`[매물 등록 중] ${PROP_REG_OPENING}`, { actions: [PROP_REG_CANCEL] });
     }
+    setPlaceFixes(spoken, !!read.error);
     propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${readLead(read.filled, propReadBack(read.state.p, read.filled))}`);
   };
   const propRegSave = async (s: PropRegState) => {
@@ -578,11 +591,15 @@ export function AiAssistantPanel({
     const key = s.asking;
     if (key) {
       const ans = answerPropField(s, key, t);
-      if (ans && "error" in ans) return void reply(`[매물 등록 중] ${ans.error} ${propRegAskText(s, key)}`), true;
+      if (ans && "error" in ans) return void reply(`[매물 등록 중] ${ans.error} ${propRegAskText(s, key)}`, { actions: placeHint(t, { jibun: false })?.fixes.slice(0, 3) }), true;
       if (ans) return void propRegAsk(ans), true;
     }
     const read = readPropSentence(s, t);
-    if (read.filled.length || read.error) return void propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${readLead(read.filled, propReadBack(read.state.p, read.filled))}`), true;
+    if (read.filled.length || read.error) {
+      setPlaceFixes(t, !!read.error);
+      propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${readLead(read.filled, propReadBack(read.state.p, read.filled))}`);
+      return true;
+    }
     // 칸을 하나 묻고 있지 않을 때는 어느 칸인지 모르는 말(예: 숫자만)이다. 칸 이름과 함께 말하게 한다
     if (!key) {
       reply(`[매물 등록 중] 어느 칸인지 못 읽었어요. 칸 이름과 함께 말씀해 주세요.\n${propRegGuide(s).text}`, { actions: [PROP_REG_CANCEL] });
@@ -623,7 +640,11 @@ export function AiAssistantPanel({
     }
     // 묻는 칸의 대답이 아니면 한 문장에서 다른 칸이라도 읽는다
     const read = readCustSentence(s, t);
-    if (read.filled.length || read.error) return void custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${readLead(read.filled, custReadBack(read.state.draft, read.filled))}`), true;
+    if (read.filled.length || read.error) {
+      setPlaceFixes(t, !!read.error);
+      custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${readLead(read.filled, custReadBack(read.state.draft, read.filled))}`);
+      return true;
+    }
     // 칸을 하나 묻고 있지 않을 때는 어느 칸인지 모르는 말(예: 숫자만)이다. 칸 이름과 함께 말하게 한다
     if (!key) {
       reply(`[고객 등록 중] 어느 칸인지 못 읽었어요. 칸 이름과 함께 말씀해 주세요.\n${custRegGuide(s).text}`, { actions: [CUST_REG_CANCEL] });

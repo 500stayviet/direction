@@ -82,3 +82,31 @@ describe("중요한 값 되읽기", () => {
     assert.equal(readLead([], "x"), "");
   });
 });
+
+describe("후보 선택 버튼(고친 말)", () => {
+  it("버튼으로 보낼 말은 주소 부분만 고친 짧은 말이고, 그대로 보내면 주소로 읽힌다", () => {
+    const h = placeHint("성래동 123-4 원룸 월세 보증금 1000에 50")!;
+    assert.deepEqual(h.fixes, ["성내동 123-4", "성산동 123-4", "성북동 123-4"]);
+    for (const f of h.fixes) assert.equal(typeof parseAddressInput(f), "string", f);
+    const g = placeHint("강남구 성내동 123-4 원룸 월세")!;
+    assert.deepEqual(g.fixes, ["강동구 성내동 123-4"]);
+    assert.equal(parseAddressInput(g.fixes[0]!), "서울 강동구 성내동 123-4");
+  });
+  it("틀린 구는 말에 있는 동이 속한 구로 좁혀 후보를 준다", () => {
+    const h = placeHint("강둥구 성내동 123-4")!;
+    assert.deepEqual(h.fixes, ["강동구 성내동 123-4"]);
+  });
+  it("틀린 동 하나로 만든 모든 후보 말이 실제로 주소가 된다(오인식 전수)", () => {
+    let n = 0;
+    for (const gu of SEOUL_GU_LIST) for (const dong of SEOUL_DONG_BY_GU[gu as keyof typeof SEOUL_DONG_BY_GU] ?? []) {
+      if (!/^[가-힣]+동$/.test(dong) || dong.length < 3) continue;
+      const wrong = `${dong.slice(0, -2)}래동`;
+      if (isKnownSeoulDong(wrong)) continue;
+      const h = placeHint(`${gu} ${wrong} 12-3`);
+      assert.ok(h && h.fixes.length > 0, `${gu} ${wrong}`);
+      for (const f of h.fixes) assert.equal(typeof parseAddressInput(f), "string", `${gu} ${wrong} → ${f}`);
+      n++;
+    }
+    assert.ok(n > 250, String(n));
+  });
+});
