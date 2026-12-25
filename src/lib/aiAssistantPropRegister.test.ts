@@ -12,6 +12,8 @@ import {
   propRegBuild,
   propRegDetailChoices,
   propRegDetailOf,
+  propRegGuide,
+  PROP_REG_OPENING,
   propRegMissing,
   propRegNextKey,
   propRegAskText,
@@ -285,5 +287,53 @@ describe("W1 측정에서 찾은 문제(2026-12-25)", () => {
     const r = read("강동구 성내동 100 502호 아파트 매매 5억 주차 가능");
     assert.match(r.error ?? "", /주차 항목이 없어요/);
     assert.ok(!r.filled.includes("주차"));
+  });
+});
+
+describe("W2 빠진 칸을 묶음으로 알리기", () => {
+  it("빠진 칸이 여럿이면 앱 단계 순서의 묶음과 예시를 한꺼번에 알린다", () => {
+    const s = read("강동구 성내동 123-4 502호 월세 원룸 매물 등록해줘").state;
+    const g = propRegGuide(s);
+    assert.equal(g.single, null);
+    assert.match(g.text, /^아직 필요한 것: 거래·유형\(평형\), 금액\(보증금·월세·관리비\)/);
+    assert.match(g.text, /\n예\) /);
+    assert.ok(g.shown.length <= 6);
+  });
+  it("한 번에 보이는 칸은 6개 안팎이고 나머지는 이어서 알린다", () => {
+    const g = propRegGuide(newPropReg());
+    assert.ok(g.shown.length >= 1 && g.shown.length <= 6, String(g.shown.length));
+    assert.match(g.text, /나머지는 이어서 알려 드릴게요/);
+  });
+  it("안내에 적힌 예시를 그대로 말하면 보인 칸이 모두 채워진다", () => {
+    for (const first of [
+      "강동구 성내동 123-4 502호 월세 원룸 매물 등록해줘",
+      "강동구 성내동 88-1 403호 전세 투룸 매물 등록해줘",
+      "강동구 성내동 66-2 103호 상가 매매 7억 18평 매물 등록해줘",
+      "강동구 고덕동 300 101동 1502호 아파트 전세 4억 매물 등록해줘",
+    ]) {
+      let s = read(first).state;
+      for (let i = 0; i < 6; i++) {
+        const g = propRegGuide(s);
+        if (g.single || !g.shown.length) break;
+        const example = g.text.split("\n예) ")[1]!.split("\n")[0]!;
+        const r = readPropSentence(s, example);
+        const left = propRegMissing(r.state);
+        for (const k of g.shown) assert.ok(!left.includes(k), `${first}: ${k} 예시를 읽지 못함 ← ${example}`);
+        s = r.state;
+      }
+    }
+  });
+  it("칸이 하나만 남으면 그 칸을 알려 준다", () => {
+    let s = read("강동구 성내동 123-4 502호 월세 원룸 8평 보증금 1000 월세 50 관리비 6만원 대출 가능 엘리베이터 없어요 주차 가능 보증보험 불가 옵션 없음 협의 가능").state;
+    const g = propRegGuide(s);
+    assert.equal(g.single, "contacts");
+    assert.equal(g.text, "");
+    s = answerPropField(s, "contacts", "임차인 010-1234-5678") as PropRegState;
+    assert.equal(propRegGuide(s).shown.length, 0);
+  });
+  it("처음 안내는 예시와 함께 많이 말하게 한다", () => {
+    assert.match(PROP_REG_OPENING, /한 번에 말씀해 주세요/);
+    const r = readPropSentence(newPropReg(), PROP_REG_OPENING.split("\n예) ")[1]!);
+    assert.ok(r.filled.length >= 6, r.filled.join(","));
   });
 });

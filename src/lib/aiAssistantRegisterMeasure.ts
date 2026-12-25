@@ -1,8 +1,9 @@
 // 비서 새 등록 측정(W1): 규칙만으로 등록 하나를 끝내는 데 비서가 몇 번 물었는지, 처음 문장에서 못 읽은 칸이 무엇인지 잰다.
-//   node --import tsx src/lib/aiAssistantRegisterMeasure.ts [prop|cust] [자세히]
+//   node --import tsx src/lib/aiAssistantRegisterMeasure.ts [prop|cust] [자세히] [부분]
+//   부분: 매물 등록에서 안내된 칸의 앞쪽 절반만 말하는 사용자(덜 이상적인 경우)
 // AI는 부르지 않는다. 가상의 사용자는 "알고 있는 정보를 질문받은 칸에 그대로 답하는 사람"이다.
 // 문장은 제가 만든 것이다(실제 중개사 말투 아님). 실제 말투 문장이 들어오면 CASES에 추가한다.
-import { answerPropField, newPropReg, propRegBuild, propRegNextKey, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
+import { answerPropField, newPropReg, propRegBuild, propRegGuide, readPropSentence, type PropRegKey, type PropRegState } from "@/lib/aiAssistantPropRegister";
 import { answerCustField, custRegBuild, custRegNextKey, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
 
 type Level = "L0" | "L1" | "L2" | "L3";
@@ -86,22 +87,64 @@ function pAnswers(f: PFact): Record<string, string> {
   };
 }
 
+/** 사용자가 칸 하나를 말하는 조각(질문받은 칸 이름을 붙여 말하는 사람) */
+function pFragment(f: PFact, k: PropRegKey): string {
+  switch (k) {
+    case "dealType": return f.deal;
+    case "roomType": return f.type;
+    case "usableArea": return f.area;
+    case "deposit": return f.deal === "월세" ? `보증금 ${man(f.dep)}` : f.deal === "전세" ? `전세 ${man(f.dep)}` : `매매 ${man(f.dep)}`;
+    case "monthlyRent": return `월세 ${f.rent}만원`;
+    case "maintenance": return f.fee > 0 ? `관리비 ${f.fee}만원` : "관리비 없어요";
+    case "address": return f.addr;
+    case "unit": return f.unit;
+    case "moveIn": return "협의 가능";
+    case "loan": return "대출 가능";
+    case "insurance": return "보증보험 불가";
+    case "parking": return "주차 가능";
+    case "elevator": return "엘리베이터 있음";
+    case "options": return "옵션 없음";
+    case "contacts": return "임차인 010-1234-5678";
+    case "roomCount": return "방 1개";
+    case "bathroomCount": return "화장실 1개";
+    case "buildingKind": return "다세대주택";
+    default: return "";
+  }
+}
+
+// W2: 묶음 안내를 따르는 가상 사용자. 칸이 여럿 남으면 안내에 나온 칸들을 한 문장으로 말하고, 하나 남으면 그 칸의 질문에 답한다.
 function runProp(f: PFact, level: Level): Run {
   const first = pFirst(f, level);
   const ans = pAnswers(f);
   const r0 = readPropSentence(newPropReg(), first);
   let s: PropRegState = r0.state;
   const run: Run = { id: first, level, questions: 0, unread: 0, stuck: false, missedFirst: pExpect(f, level).filter((l) => !r0.filled.includes(l)), asked: [], wrong: [] };
+  if (!r0.filled.length && !r0.error) {
+    // 정보가 하나도 없으면 비서가 예시와 함께 많이 말하게 안내한다. 사용자는 예시처럼 거래·유형, 금액, 주소를 한꺼번에 말한다
+    run.questions++;
+    run.asked.push("opening");
+    const said = (["dealType", "roomType", "usableArea", "deposit", "monthlyRent", "maintenance", "address", "unit"] as PropRegKey[]).filter((k) => !(k === "monthlyRent" && f.deal !== "월세") && !(k === "maintenance" && f.deal === "매매")).map((k) => pFragment(f, k)).join(" ");
+    s = readPropSentence(s, said).state;
+  }
   let tries = 0;
   for (let i = 0; i < 40; i++) {
-    const key = propRegNextKey(s);
-    if (!key) break;
+    const g = propRegGuide(s);
+    if (!g.shown.length) break;
     run.questions++;
-    run.asked.push(key);
-    const a = ans[key];
-    if (!a) { run.stuck = true; break; }
-    const r = answerPropField(s, key, a);
-    if (r && !("error" in r)) { s = r as PropRegState; tries = 0; continue; }
+    run.asked.push(g.single ?? `[${g.shown.join("+")}]`);
+    if (g.single) {
+      const a = ans[g.single];
+      if (!a) { run.stuck = true; break; }
+      const r = answerPropField(s, g.single, a);
+      if (r && !("error" in r)) { s = r as PropRegState; tries = 0; continue; }
+    } else {
+      const before = g.shown.length;
+      // 부분: 안내된 칸의 앞쪽 절반만 말하는 사용자(실제 사용자는 다 말하지 않을 수 있다)
+      const said = PARTIAL ? g.shown.slice(0, Math.max(1, Math.ceil(g.shown.length / 2))) : g.shown;
+      const r = readPropSentence(s, said.map((k) => pFragment(f, k)).filter(Boolean).join(" "));
+      s = r.state;
+      if (r.filled.length || r.error) { if (r.filled.length < before) run.unread += before - r.filled.length; tries = 0; continue; }
+    }
     run.unread++;
     if (++tries >= 3) { run.stuck = true; break; }
   }
@@ -201,6 +244,7 @@ function runCust(f: CFact, level: Level): Run {
 // ── 집계 ───────────────────────────────────────────────────────────────────
 const which = process.argv[2] === "cust" ? "cust" : process.argv[2] === "prop" ? "prop" : "both";
 const verbose = process.argv.includes("자세히");
+const PARTIAL = process.argv.includes("부분");
 
 function report(title: string, runs: Run[]) {
   console.log(`\n=== ${title} (${runs.length}건) ===`);

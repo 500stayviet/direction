@@ -443,6 +443,95 @@ export function propRegMissing(s: PropRegState): PropRegKey[] {
 
 export const propRegNextKey = (s: PropRegState): PropRegKey | null => propRegMissing(s)[0] ?? null;
 
+// ── 빠진 칸을 묶음으로 알리기(앱 입력 단계 `propertySteps` 순서) ─────────────────
+const GUIDE_GROUPS: { label: string; keys: PropRegKey[] }[] = [
+  { label: "거래·유형", keys: ["dealType", "roomType", "buildingKind", "roomCount", "bathroomCount", "usableArea"] },
+  { label: "금액", keys: ["deposit", "monthlyRent", "maintenance"] },
+  { label: "주소", keys: ["address", "unit"] },
+  { label: "입주·조건", keys: ["moveIn", "loan", "insurance", "parking", "elevator", "options"] },
+  { label: "연락처", keys: ["contacts", "partnerName", "partnerDong", "partnerPhone"] },
+];
+/** 한 번의 안내에 보여 주는 칸 수의 기준. 남은 칸이 GUIDE_ALL개 이하면 한 번에 모두 보여 준다(한두 칸 때문에 한 번 더 묻지 않도록) */
+const GUIDE_MAX = 6;
+const GUIDE_ALL = 8;
+
+const isSale = (p: PropertyWithUnit) => p.dealType === "매매" || isLandType(p.roomType) || isBuildingType(p.roomType);
+
+function keyName(p: PropertyWithUnit, k: PropRegKey): string {
+  const names: Partial<Record<PropRegKey, string>> = {
+    dealType: "거래종류", roomType: "유형", buildingKind: "건물 종류", roomCount: "방 수", bathroomCount: "화장실 수", usableArea: "평형",
+    deposit: isSale(p) ? "매매가" : "보증금", monthlyRent: "월세", maintenance: "관리비",
+    address: "주소", unit: "호실", moveIn: "입주 가능일", loan: "대출", insurance: "보증보험", parking: "주차", elevator: "엘리베이터", options: "옵션",
+    contacts: "연락처", partnerName: "공동중개 상호", partnerDong: "소속 동", partnerPhone: "공동중개 번호",
+  };
+  return names[k] ?? k;
+}
+
+/** 칸 하나를 말하는 예시(이 말을 그대로 해도 `readPropSentence`가 읽는다) */
+function keyExample(p: PropertyWithUnit, k: PropRegKey): string {
+  switch (k) {
+    case "dealType": return "월세";
+    case "roomType": return "원룸";
+    case "buildingKind": return "다세대주택";
+    case "roomCount": return "방 1개";
+    case "bathroomCount": return "화장실 1개";
+    case "usableArea": return "8평";
+    case "deposit": return isSale(p) ? "매매가 5억" : p.dealType === "전세" ? "전세 2억" : "보증금 1000";
+    case "monthlyRent": return "월세 50";
+    case "maintenance": return "관리비 6만원";
+    case "address": return "강동구 성내동 123-4";
+    case "unit": return "502호";
+    case "moveIn": return "협의 가능";
+    case "loan": return "대출 가능";
+    case "insurance": return "보증보험 불가";
+    case "parking": return "주차 가능";
+    case "elevator": return "엘리베이터 있음";
+    case "options": return "옵션 없음";
+    case "contacts": return "임차인 010-1234-5678";
+    case "partnerName": return "성내 공인중개사";
+    case "partnerDong": return "천호동";
+    case "partnerPhone": return "010-1234-5678";
+    default: return "";
+  }
+}
+
+export type PropRegGuide = {
+  /** 빠진 칸이 하나뿐이면 그 칸(그 칸의 질문을 그대로 쓴다). 여럿이면 null */
+  single: PropRegKey | null;
+  /** 이번 안내에 보여 주는 칸 */
+  shown: PropRegKey[];
+  /** 안내문("아직 필요한 것: … / 예) …") */
+  text: string;
+};
+
+/**
+ * 빠진 필수 칸을 앱 입력 단계 순서의 묶음으로 알린다. 한 번에 보이는 칸은 6개 안팎이며 앞쪽 묶음부터 채운다.
+ * 칸이 하나만 남았으면 single 로 알려 그 칸의 질문을 쓰게 한다.
+ */
+export function propRegGuide(s: PropRegState): PropRegGuide {
+  const missing = propRegMissing(s);
+  if (missing.length === 0) return { single: null, shown: [], text: "" };
+  if (missing.length === 1) return { single: missing[0]!, shown: missing, text: "" };
+  const shown: PropRegKey[] = [];
+  const parts: string[] = [];
+  const examples: string[] = [];
+  for (const g of GUIDE_GROUPS) {
+    const ks = missing.filter((k) => g.keys.includes(k));
+    if (!ks.length) continue;
+    if (shown.length && missing.length > GUIDE_ALL && shown.length + ks.length > GUIDE_MAX) break;
+    shown.push(...ks);
+    parts.push(`${g.label}(${ks.map((k) => keyName(s.p, k)).join("·")})`);
+    examples.push(ks.map((k) => keyExample(s.p, k)).join(" "));
+  }
+  const rest = missing.length - shown.length;
+  const text = `아직 필요한 것: ${parts.join(", ")}\n예) ${examples.join(", ")}${rest > 0 ? "\n나머지는 이어서 알려 드릴게요." : ""}`;
+  return { single: null, shown, text };
+}
+
+/** 처음에 정보가 하나도 읽히지 않았을 때: 많이 말하도록 예시와 함께 안내 */
+export const PROP_REG_OPENING =
+  "매물 등록을 시작할게요. 아는 정보를 한 번에 말씀해 주세요. 빠진 것은 제가 다시 알려 드릴게요.\n예) 강동구 성내동 123-4 502호 월세 원룸 8평, 보증금 1000에 월세 50, 관리비 6만원";
+
 export function propRegAskText(s: PropRegState, key: PropRegKey): string {
   const p = s.p;
   const fo = (id: FieldId) => fieldDef(id).ask ?? "값을 말씀해 주세요.";

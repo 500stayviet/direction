@@ -45,7 +45,7 @@ import { applyListedToProperty, listedToScheduleProperty } from "@/components/Pr
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
 import { CUST_REG_CANCEL, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custRegBuild, custRegChoices, custRegNextKey, custRegSummary, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
-import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropDetail, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegDetailAsk, propRegDetailChoices, propRegDetailOf, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
+import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropDetail, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegGuide, PROP_REG_OPENING, propRegDetailAsk, propRegDetailChoices, propRegDetailOf, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
 import { findCustomerBySamePhone, findRegistrationDuplicate } from "@/lib/duplicateEntity";
 import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadCustomersList, loadPropertyDetail, loadSchedulesList, upsertCustomer, upsertListedProperty, upsertSchedule } from "@/lib/storage";
 import { completeShareWarning } from "@/lib/networkShare";
@@ -484,11 +484,22 @@ export function AiAssistantPanel({
       const more = propRegDetailChoices(s);
       return void reply(`${lead}[매물 등록 중] 이대로 등록할까요?\n${propRegSummary(s)}\n공유는 하지 않고 나만 보는 매물로 저장해요.${more.length ? " 더 넣을 항목이 있으면 아래 버튼을 눌러 주세요." : ""}`, { actions: [...more, PROP_REG_SAVE, PROP_REG_CANCEL] });
     }
+    // 빠진 칸이 여럿이면 묶음으로 한꺼번에 알리고(순서 없이 말해도 됨), 하나뿐이면 그 칸의 질문을 쓴다
+    const guide = propRegGuide(s);
+    if (!guide.single) {
+      propReg.current = { ...s, asking: null, stage: "ask", startedAt: Date.now() };
+      return void reply(`${lead}[매물 등록 중] ${guide.text}`, { actions: [PROP_REG_CANCEL] });
+    }
     propReg.current = { ...s, asking: key, stage: "ask", startedAt: Date.now() };
     reply(`${lead}[매물 등록 중] ${propRegAskText(s, key)}`, { actions: [...(propRegChoices(s, key) ?? []), PROP_REG_CANCEL] });
   };
   const startPropReg = (spoken: string) => {
     const read = readPropSentence(newPropReg(), spoken);
+    // 정보가 하나도 읽히지 않았으면 예시와 함께 많이 말하게 안내한다
+    if (!read.filled.length && !read.error) {
+      propReg.current = { ...read.state, asking: null, stage: "ask", startedAt: Date.now() };
+      return void reply(`[매물 등록 중] ${PROP_REG_OPENING}`, { actions: [PROP_REG_CANCEL] });
+    }
     propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`);
   };
   const propRegSave = async (s: PropRegState) => {
@@ -558,7 +569,12 @@ export function AiAssistantPanel({
     }
     const read = readPropSentence(s, t);
     if (read.filled.length || read.error) return void propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`), true;
-    reply(`[매물 등록 중] 못 알아들었어요. ${key ? propRegAskText(s, key) : ""}`, { actions: [...(key ? propRegChoices(s, key) ?? [] : []), PROP_REG_CANCEL] });
+    // 칸을 하나 묻고 있지 않을 때는 어느 칸인지 모르는 말(예: 숫자만)이다. 칸 이름과 함께 말하게 한다
+    if (!key) {
+      reply(`[매물 등록 중] 어느 칸인지 못 읽었어요. 칸 이름과 함께 말씀해 주세요.\n${propRegGuide(s).text}`, { actions: [PROP_REG_CANCEL] });
+      return true;
+    }
+    reply(`[매물 등록 중] 못 알아들었어요. ${propRegAskText(s, key)}`, { actions: [...(propRegChoices(s, key) ?? []), PROP_REG_CANCEL] });
     return true;
   };
   const handleCustReg = (spoken: string) => {

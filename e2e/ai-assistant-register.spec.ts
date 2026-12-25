@@ -112,44 +112,38 @@ test("AI 비서 대상 없는 값 요청: 매물을 말하지 않고 '관리비 
   }
 });
 
-test("AI 비서 새 등록: 전세·월세 새 등록에서는 관리비를 건너뛸 수 없고, 포함 내역과 함께 말하면 둘 다 저장된다", async ({ page }) => {
+test("AI 비서 새 등록: 빠진 칸을 묶음으로 한꺼번에 알리고, 관리비는 건너뛸 수 없으며, 금액과 포함 내역을 함께 말하면 둘 다 저장된다", async ({ page }) => {
   let userId: string | null = null;
   try {
     userId = await setup(page);
     const { dialog, say } = await openChat(page);
-    await say("강동구 성내동 123-4 원룸 월세 매물 등록해줘");
 
-    const answers: Array<[RegExp, string]> = [
-      [/호실을 말씀해/, "502호"],
-      [/유형인가요/, "원룸"],
-      [/방은 몇 개/, "1개"],
-      [/욕실|화장실/, "1개"],
-      [/전용면적|평수|몇 평/, "8평"],
-      [/거래종류/, "월세"],
-      [/보증금은 얼마/, "1000만원"],
-      [/월세는 얼마/, "50만원"],
-    ];
-    const seen = new Set<string>();
-    for (let i = 0; i < 12; i += 1) {
-      const text = (await dialog.locator("[data-ai-message], p, div").allInnerTexts()).join("\n");
-      if (/관리비가 있나요/.test(text)) break;
-      const hit = answers.find(([re]) => re.test(text.split("\n").slice(-12).join("\n")) && !seen.has(String(re)));
-      if (!hit) {
-        await page.waitForTimeout(800);
-        continue;
-      }
-      seen.add(String(hit[0]));
-      await say(hit[1]);
-      await page.waitForTimeout(600);
-    }
-    // 관리비를 묻기 전에는 저장 확인으로 가지 않는다
-    await expect(dialog.getByText(/관리비가 있나요\? 있다면 얼마이고 포함 내역은 어떤 것들인가요\?/).last()).toBeVisible();
+    // 아는 정보를 한 번에 말하면 읽은 것은 넣고, 빠진 필수 칸을 묶음으로 한꺼번에 알린다(관리비 포함)
+    await say("강동구 성내동 123-4 502호 월세 원룸 8평 보증금 1000 월세 50 매물 등록해줘");
+    await expect(dialog.getByText(/아직 필요한 것: .*금액\(관리비\)/).last()).toBeVisible();
+    await expect(dialog.getByText(/아직 필요한 것: .*입주·조건/).last()).toBeVisible();
+    await expect(dialog.getByText(/예\) .*관리비 6만원/).last()).toBeVisible();
+    // 관리비를 말하기 전에는 저장 확인으로 가지 않는다
     await expect(dialog.getByRole("button", { name: "저장하기", exact: true })).toHaveCount(0);
 
-    // 금액과 포함 내역을 한 번에 말한다
-    await say("6만원, 인터넷·수도 포함");
-    await expect(dialog.getByText(/6만원/).last()).toBeVisible();
-    await expect(dialog.getByText(/관리비가 있나요/).last()).not.toBeVisible().catch(() => undefined);
+    // 남은 칸을 순서 없이 한 번에 말한다(관리비는 포함 내역과 함께)
+    await say("관리비 6만원 인터넷 수도 포함, 협의 가능, 대출 가능, 엘리베이터 있음, 주차 가능, 보증보험 불가, 옵션 없음");
+    // 칸이 하나(연락처)만 남으면 그 칸의 질문으로 바뀐다
+    await expect(dialog.getByText(/임차인 번호인가요|공동중개 매물이면/).last()).toBeVisible();
+    await say("임차인 010-1234-5678");
+    await expect(dialog.getByText(/이대로 등록할까요\?/).last()).toBeVisible();
+    await expect(dialog.getByText(/관리비/).last()).toBeVisible();
+
+    // [저장하기]를 눌러야만 저장된다. 관리비와 포함 내역이 함께 저장된다
+    const db = serviceSupabase();
+    const read = async () => {
+      const { data } = await db.from("listed_properties").select("payload").eq("user_id", userId!).maybeSingle();
+      return data ? (data.payload as Record<string, unknown>) : null;
+    };
+    expect(await read()).toBeNull();
+    await dialog.getByRole("button", { name: "저장하기", exact: true }).click();
+    await expect.poll(async () => (await read())?.maintenanceFee, { timeout: 20_000 }).toBe(6);
+    expect((await read())?.maintenanceIncludes).toEqual(expect.arrayContaining(["인터넷", "수도"]));
   } finally {
     await purgeE2eUser(userId).catch(() => undefined);
   }
