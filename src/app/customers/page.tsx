@@ -5,6 +5,7 @@ import { AppLoading, RoutePendingNotice } from "@/components/AppLoading";
 import { ListLoadFailedNotice } from "@/components/ListLoadFailedNotice";
 import { Fragment, Suspense, useEffect, useMemo, useRef, useState, useTransition, useSyncExternalStore } from "react";
 import { ListPageHeader } from "@/components/ListPageHeader";
+import { PullToRefresh } from "@/components/PullToRefresh";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ListScrollShareTarget } from "@/components/ListScrollShareTarget";
 import { PrefetchHref } from "@/components/PrefetchHref";
@@ -23,6 +24,7 @@ import {
   completeCustomerContract,
   deleteCustomer,
   getSchedulesByCustomer,
+  loadCustomersList,
   LINKED_SCHEDULES_CHANGED,
   setCustomerNetworkShared,
   upsertCustomer,
@@ -372,6 +374,7 @@ function CustomerListPageInner() {
         }
       />
       <ListPageHeader kind="customer" count={customers.length} loading={loading} />
+      <PullToRefresh load={loadCustomersList} disabled={loading} />
 
       <div className="space-y-3 pb-2">
         <ListSearchInput

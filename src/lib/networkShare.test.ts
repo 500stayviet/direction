@@ -679,7 +679,7 @@ it("고객·매물 공용 목록 헤더는 뒤로가기 없이 안전영역+12px
     const page = readFileSync(`src/app/${path}/page.tsx`, "utf8");
     assert.ok(page.includes(`<ListPageHeader kind="${kind}"`));
     assert.doesNotMatch(page, /aria-label="뒤로"/);
-    assert.match(page, /<ListPageHeader[^>]*\/>\s*<div[^>]*>\s*<ListSearchInput/);
+    assert.match(page, /<ListPageHeader[^>]*\/>\s*<PullToRefresh [^>]*\/>\s*<div[^>]*>\s*<ListSearchInput/);
   }
   const shell = readFileSync("src/components/AppShell.tsx", "utf8");
   assert.match(shell, /listHeaderPage = pathname === "\/customers" \|\| pathname === "\/properties"/);
