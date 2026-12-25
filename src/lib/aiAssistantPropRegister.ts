@@ -5,7 +5,7 @@
  * 저장은 화면과 같은 upsertListedProperty와 같은 중복 확인(findRegistrationDuplicate)만 쓴다. AI는 쓰지 않는다.
  */
 import { fieldDef, parseYesNoInput, type FieldId } from "@/lib/aiAssistantFields";
-import { moneyAfter, parseMoneyRange, parseDealTypeInput, parseRoomTypeInput } from "@/lib/aiAssistantRegister";
+import { moneyAfter, parseMoneyRange, readPriceMoney, readRentMoney, parseDealTypeInput, parseRoomTypeInput } from "@/lib/aiAssistantRegister";
 import {
   PROPERTY_OPTIONS,
   applyPropertyListingDefaults,
@@ -322,22 +322,20 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
   }
   const deal = s.p.dealType;
   if (deal === "월세") {
-    const dep = moneyAfter(raw, /보증금/);
-    const rent = moneyAfter(raw, /월세/);
-    const slash = raw.match(/(\d[\d,.]*\s*(?:억|천|만)?\d*)\s*\/\s*(\d[\d,.]*\s*(?:만)?)/);
+    const { dep, rent } = readRentMoney(raw);
     if (!s.p.deposit && !s.noDeposit) {
       if (/보증금?\s*(?:은|이)?\s*없|무보증/.test(raw)) put("보증금", answerPropField(s, "deposit", "보증금 없음"));
       else {
-        const m = (dep ? parseMoneyRange(dep) : null) ?? (slash ? parseMoneyRange(slash[1]!) : null);
+        const m = dep ? parseMoneyRange(dep) : null;
         if (m) put("보증금", setDeposit(s, m.from));
       }
     }
     if (!(s.p.monthlyRent ?? 0)) {
-      const m = (rent ? parseMoneyRange(rent) : null) ?? (slash ? parseMoneyRange(slash[2]!) : null);
+      const m = rent ? parseMoneyRange(rent) : null;
       if (m) put("월세", answerPropField(s, "monthlyRent", String(m.from)));
     }
   } else if (deal === "전세" || deal === "매매") {
-    const price = moneyAfter(raw, new RegExp(`${deal}(?:가)?|보증금`));
+    const price = readPriceMoney(raw, new RegExp(`${deal}(?:가)?|보증금`));
     const m = price ? parseMoneyRange(price) : null;
     if (m && !s.p.deposit) put(deal === "매매" ? "매매가" : "보증금", setDeposit(s, m.from));
   }

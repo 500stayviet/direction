@@ -227,9 +227,12 @@ function isScheduleDelete(t: string): boolean {
 
 /** "김철수 계약완료"·"성내동 매물 계약완료 처리해줘"·"김철수 계약완료 복구" 같은 고객·매물의 계약완료·복구 말 */
 function contractAnswer(t: string): AiRouteResult | null {
-  const restore = /복구|되돌/.test(t);
+  // "계약완료 취소"는 복구 말이다(완료 처리가 아니다)
+  const restore = /복구|되돌|계약\s*(?:완료|종료)\s*(?:를|은|는)?\s*취소/.test(t);
   const done = /계약완료|계약종료|계약(?:이)?(?:끝났|끝나|됐|되었)/.test(t);
   if (!restore && !done) return null;
+  // 한꺼번에 처리하는 말("전체 매물 한꺼번에 계약완료")은 하지 않는다. 하나씩 말하게 한다
+  if (/전체|전부|모두|싹|한꺼번에|일괄|다\s*(?:계약|처리|완료)/.test(t)) return { kind: "refuse", say: AI_NOT_SUPPORTED };
   // 일정이라고 말한 문장은 일정 쪽이다. 일정 완료 말은 위에서 처리했으니 남은 것은 안내한다
   if (t.includes("일정") || t.includes("스케줄")) {
     return { kind: "ask", say: "일정을 완료로 바꾸려면 '내일 9시 일정 완료해줘'처럼 말씀해 주세요. 새 일정은 '계약서 일정 만들어줘'라고 말씀해 주세요." };

@@ -204,8 +204,11 @@ function parseValueBase(raw: string, now: Date = new Date(), changing = false): 
   let nameHit = raw.match(/([가-힣]{2,4})(?:\((\d{4})\))?\s*(?:고객|손님)/);
   // 이름 대신 "전세 2억 투룸 손님"처럼 거래종류·금액·유형으로 말한 고객: 고객·손님 말 앞 전체를 찾는 말로 쓴다
   const pre = raw.match(/^(.{1,40}?)\s*(?:고객|손님)/)?.[1]?.trim();
-  if (pre && !/일정|스케줄|매물|집/.test(pre) && hasCondition(conditionsOf(pre))) nameHit = [raw, pre] as unknown as RegExpMatchArray;
+  // "월세 원룸 찾는 고객"처럼 조건 뒤에 찾는다는 말이 붙으면 칸을 묻는 말이 아니라 찾는 말이다
+  const findingPre = !!pre && /(?:찾는|구하는|원하는|알아보는)$/.test(pre);
+  if (pre && !findingPre && !/일정|스케줄|매물|집/.test(pre) && hasCondition(conditionsOf(pre))) nameHit = [raw, pre] as unknown as RegExpMatchArray;
   const custField = customerFieldOfText(n.replace(/([가-힣]{2,4})(?:\(\d{4}\))?(?:고객|손님)/, ""));
+  if (findingPre && nameHit && nameHit[1] !== pre) nameHit = null;
   if (nameHit && custField && !CUSTOMER_STOP.has(nameHit[1]!) && !hasProperty && !/(만들|등록|추가|잡아|넣어|적어|남겨|저장|바꿔|바꾸|수정|변경|옮겨|삭제|지워|취소|완료|전화걸|걸어|연락해|채팅|카톡|문자|알림|계약|찾아|검색|일정|스케줄|전화번호)/.test(n)) {
     if (isHowToText(n)) return { type: "customerField", field: custField, name: nameHit[1]!, howTo: true };
     return { type: "customerField", field: custField, name: nameHit[1]!, last4: nameHit[2] };

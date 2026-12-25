@@ -71,6 +71,8 @@ export function parseDealTypeInput(raw: string): DealType | null {
   if (/월세|반전세/.test(t)) return "월세";
   if (/전세/.test(t)) return "전세";
   if (/매매|매수|사려|살려|구매/.test(t)) return "매매";
+  // "보증금 500에 월 45"처럼 월세라는 말 없이 보증금과 월 금액을 말하면 월세다
+  if (/보증금\d.*(?:에|\/)월\d/.test(t)) return "월세";
   return null;
 }
 
@@ -84,10 +86,89 @@ export function moneyAfter(raw: string, key: RegExp): string | undefined {
   return m?.[1]?.trim();
 }
 
+// ── 한글 금액·"1000에 50"·"전세 투룸 2억" 읽기(매물·고객 등록 공통) ────────────────────
+const KOR_DIGIT: Record<string, number> = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 };
+/** "이천오백"→2500, "오십"→50 (천·백·십 단위, 9999까지) */
+function korSmall(str: string): number {
+  let total = 0;
+  let cur = 0;
+  for (const ch of str) {
+    if (KOR_DIGIT[ch]) cur = KOR_DIGIT[ch]!;
+    else if (ch === "천" || ch === "백" || ch === "십") {
+      total += (cur || 1) * (ch === "천" ? 1000 : ch === "백" ? 100 : 10);
+      cur = 0;
+    }
+  }
+  return total + cur;
+}
+/** 한글 금액 한 덩어리를 만원 단위 숫자로("이억오천"→25000, "오십만"→50, "천오백"→1500). 읽지 못하면 null */
+function korAmount(run: string): number | null {
+  const t = run.replace(/\s+/g, "");
+  if (t.includes("억")) {
+    const [a = "", b = ""] = t.split("억");
+    const big = korSmall(a) || 1;
+    const rest = korSmall(b.replace(/만$/, ""));
+    return big * 10000 + rest;
+  }
+  const v = korSmall(t.replace(/만$/, ""));
+  return v > 0 ? v : null;
+}
+const KOR_RUN = "[일이삼사오육칠팔구십백천]+(?:억[일이삼사오육칠팔구십백천]*)?만?|억[일이삼사오육칠팔구십백천]*만?";
+/** 문장 속 한글 금액("이억 오천", "천오백", "팔십")을 "25000만", "1500만", "80만"처럼 숫자로 바꾼다. 단위(천·백·십·억)가 없는 말("이사")은 건드리지 않는다 */
+export function koreanMoneyDigits(raw: string): string {
+  const re = new RegExp(`(?<![가-힣\\d])((?:${KOR_RUN})(?:\\s+(?:${KOR_RUN}))?)(?=원|에|이하|이상|부터|까지|정도|쯤|으로|[^가-힣]|$)`, "g");
+  return raw.replace(re, (m, run: string) => {
+    if (!/[천백십억]/.test(run)) return m;
+    let r = run;
+    // 두 덩어리("일억 이천")는 앞이 억으로 끝날 때만 한 금액으로 합친다
+    const parts = r.split(/\s+/);
+    if (parts.length === 2 && !/억$|억[일이삼사오육칠팔구십백천]*$/.test(parts[0]!)) r = parts[0]!;
+    const v = korAmount(r);
+    return v === null ? m : `${v}만${m.slice(r.length)}`;
+  });
+}
+
+const PAIR_TOK = String.raw`\d[\d,.]*(?:\s*(?:억(?:\s*\d[\d,]*\s*천?)?|천(?:\s*\d[\d,]*\s*백?)?|만원?|만))?`;
+const PAIR_ENA = new RegExp(String.raw`(?<![\d-])(${PAIR_TOK})\s*(?:에(?!서)|\/)\s*(?:월세?)?\s*(\d[\d,.]*\s*(?:만원?|만|천)?)(?![\d-]|\s*(?:평|호|층|㎡|개|동|번|시|월|일|년|명))`);
+const PAIR_SPACE = new RegExp(String.raw`(?<![\d-])(\d{3,4})\s+(\d{2,3})(?![\d-]|\s*(?:평|호|층|㎡|개|동|번|시|월|일|년|명))`);
+
+/** 월세 거래의 보증금·월세 말. "보증금 1000 월세 50", "월세 1000에 50", "1000/50", "보증금 500에 월 45", "월세 1000 50"을 읽는다 */
+export function readRentMoney(raw: string): { dep?: string; rent?: string } {
+  const t = koreanMoneyDigits(raw);
+  const dep = moneyAfter(t, /보증금/);
+  const rent = moneyAfter(t, /월세/);
+  if (dep && rent) return { dep, rent };
+  const sp = dep ? null : t.match(PAIR_SPACE);
+  const pair = t.match(PAIR_ENA) ?? (sp && (!rent || sp[1] === rent.replace(/\D/g, "")) ? sp : null);
+  if (pair) return { dep: pair[1]!.trim(), rent: pair[2]!.trim() };
+  return { dep, rent };
+}
+
+const PRICE_STOP = /관리비|월세|보증금|입주|대출|주차|엘리베이터|엘베|보증보험|메모|특이사항|옵션|임차인|임대인|집주인|010/;
+/** 전세·매매 금액 말. 거래종류 바로 뒤가 아니어도("전세 투룸 2억", "매매 아파트 5억 5천") 몇 글자 안의 금액을 읽는다. 평수·방 수 같은 숫자는 건너뛴다 */
+export function readPriceMoney(raw: string, keyRe: RegExp): string | undefined {
+  const t = koreanMoneyDigits(raw);
+  const direct = moneyAfter(t, keyRe);
+  // "전세 3룸 3억"의 3처럼 금액이 아닌 숫자를 읽었으면 그다음 금액을 찾는다
+  if (direct && parseMoneyRange(direct)) return direct;
+  const k = t.match(keyRe);
+  if (!k || k.index === undefined) return undefined;
+  let win = t.slice(k.index + k[0].length, k.index + k[0].length + 24);
+  const stop = win.search(PRICE_STOP);
+  if (stop >= 0) win = win.slice(0, stop);
+  for (const m of win.matchAll(/(?<![\d-])\d[\d,.]*/g)) {
+    const after = win.slice(m.index! + m[0].length);
+    if (/^\s*(?:룸|평|호|층|개|명|㎡|동|번|시|일|월|년|%|명)/.test(after) && !/^\s*(?:억|천|만)/.test(after)) continue;
+    const got = moneyAfter(win.slice(m.index!), /(?:)/);
+    if (got && parseMoneyRange(got)) return got;
+  }
+  return undefined;
+}
+
 export function parseMoneyRange(raw: string): { from: number; to?: number } | null {
   const parts = raw.split(/\s*(?:~|-|에서|부터|까지)\s*/).filter((p) => p.trim());
   const one = (s: string): number | null => {
-    let t = s.trim();
+    let t = s.trim().replace(/,/g, "");
     // "2억 5000"은 2억 5000만원이다(억 뒤 단위 없는 숫자는 만원)
     const eok = t.match(/^(\d[\d,.]*)\s*억\s*(\d{3,4})$/);
     if (eok) return Math.round(parseFloat(eok[1]!.replace(/,/g, "")) * 10000) + Number(eok[2]);
@@ -228,6 +309,7 @@ export function readCustSentence(s: CustRegState, raw: string): { state: CustReg
     // 후보를 차례로 보고 이름처럼 보이는 첫 번째를 쓴다("고객 등록해줘"의 "등록해줘"는 이름이 아니다)
     const NOT_NAME = /^(?:새|신규|새로운|내|우리|이번|다음|등록|추가|이름|전화|번호|만들|새로|등록해|추가해|입니다)/;
     const cands = [
+      raw.match(/이름(?:은|이)?\s*([가-힣]{2,4})(?![가-힣])/)?.[1],
       raw.match(/([가-힣]{2,4})\s*(?:고객|손님)/)?.[1],
       raw.match(/(?:고객|손님)\s*([가-힣]{2,4})(?![가-힣])/)?.[1],
       raw.match(/(?:^|\s)([가-힣]{2,4})\s*(?:님|씨)?\s*0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/)?.[1],
@@ -249,20 +331,18 @@ export function readCustSentence(s: CustRegState, raw: string): { state: CustReg
   }
   const deal = effectiveCustomerDealType(d);
   if (deal === "월세") {
-    const dep = moneyAfter(raw, /보증금/);
-    const rent = moneyAfter(raw, /월세/);
-    const slash = raw.match(/(\d[\d,.]*\s*(?:억|천|만)?\d*)\s*\/\s*(\d[\d,.]*\s*(?:만)?)/);
+    const { dep, rent } = readRentMoney(raw);
     if (!d.deposit && /보증금?\s*(?:은|이)?\s*없|무보증/.test(raw)) put("보증금", answerCustField({ ...s, draft: d }, "deposit", "보증금 없음"));
     else if (!d.deposit) {
-      const m = (dep ? parseMoneyRange(dep) : null) ?? (slash ? parseMoneyRange(slash[1]!) : null);
+      const m = dep ? parseMoneyRange(dep) : null;
       if (m) put("보증금", setMoney(d, "deposit", m));
     }
     if (!d.monthlyRent) {
-      const m = (rent ? parseMoneyRange(rent) : null) ?? (slash ? parseMoneyRange(slash[2]!) : null);
+      const m = rent ? parseMoneyRange(rent) : null;
       if (m) put("월세", setMoney(d, "monthlyRent", m));
     }
   } else if (deal === "전세" || deal === "매매") {
-    const price = moneyAfter(raw, new RegExp(`${deal}(?:가)?|예산|보증금`));
+    const price = readPriceMoney(raw, new RegExp(`${deal}(?:가)?|예산|보증금`));
     const m = price ? parseMoneyRange(price) : null;
     if (m && !d.deposit) put(deal === "매매" ? "매매가" : "보증금", setMoney(d, "deposit", m));
   }
