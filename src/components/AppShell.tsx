@@ -72,6 +72,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // 목록 공용 헤더가 safe-area 여백을 직접 책임진다(초기/스크롤 위치에서 중복 방지).
   const listHeaderPage = pathname === "/customers" || pathname === "/properties" || pathname === "/schedules";
 
+  // 등록 화면은 끝까지 내렸을 때 마지막 버튼이 떠 있는 AI 비서 버튼보다 위에 오게 한다.
+  const registerPage = pathname === "/customers/new" || pathname === "/properties/new";
+
   return (
     <div className="min-h-dvh bg-[#F9FAFB] text-gray-900">
       <div className={isAdmin
@@ -104,7 +107,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
                         : stickySave
                           ? "pb-[calc(10.5rem+env(safe-area-inset-bottom))]"
-                          : "pb-[calc(5rem+env(safe-area-inset-bottom))]",
+                          : registerPage
+                            ? "pb-[calc(8rem+env(safe-area-inset-bottom))]"
+                            : "pb-[calc(5rem+env(safe-area-inset-bottom))]",
                 ].join(" ")}
               >
                 {children}
