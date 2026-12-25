@@ -48,6 +48,8 @@ import { ScheduleLoadSheet } from "@/components/ScheduleLoadSheet";
 import { AgendaPropertySummary,AgendaPropertyAmount } from "@/components/VisitAddress";
 import { assignVisitSlotTimes,visitCardFacts,moveVisitSlot,visitBadge,visitCanNavigate,visitContact,visitContacts } from "@/lib/visitScheduleProperties";
 import { formatPhone } from "@/lib/format";
+import { isPastVisit,readVisitProperty } from "@/lib/visitPropertySource";
+import { TimePicker } from "@/components/TimePicker";
 
 type Message=AgendaChatMessage;
 const baseInitialMessage="어떤 일정을 등록할까요? 번호를 선택해 주세요.";
@@ -118,6 +120,14 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  /** 방문 매물 직접 입력·수정 시트. editId가 있으면 그 방문 매물을 고친다. */
  const [visitForm,setVisitForm]=useState<{editId?:string}|null>(null);
  const dragIndex=useRef<number|null>(null);
+ /** 방문 시간을 고치는 매물 칸 */
+ const [timeSlot,setTimeSlot]=useState<string|null>(null);
+ // 연결된 내·팀 매물은 원본 최신값을 보여 주고 저장한다. 지난 일정은 저장해 둔 값을 그대로 둔다.
+ const pastVisit=!restore&&isPastVisit(existing);
+ const liveVisits=visitProperties.map(p=>{
+  const item=p.listedFromId?properties.find(x=>x.id===p.listedFromId):undefined;
+  return readVisitProperty({slot:p,original:item?{status:"found",item}:undefined,schedule:restore?undefined:existing,viewer:peekCurrentUser()?.id}).property;
+ });
  const {mode,navigate:setMode,back,finish,point}=useScheduleRegistrationNavigation({
   editing:Boolean(existing),
   resume:resumed?.point,
@@ -284,7 +294,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      const clashes=agendaConflicts(result.items,d,existing?.id);
      if(clashes.length&&!confirmed){setConflicts(clashes);if(chat){setStage("conflict");say(`${d.date} ${d.time}에 겹치는 일정이 있어요.\n1번 별도의 일정으로 추가, 2번 시간 변경 중 선택해 주세요.`,clashes);}return;}
      const now=new Date().toISOString();
-     const chosen:Property[]=d.kind==="visit"?await Promise.all(visitProperties.map(async p=>{
+     const chosen:Property[]=d.kind==="visit"?await Promise.all(liveVisits.map(async p=>{
        if(!p.listedFromId||existing?.properties.some(old=>old.id===p.id))return p;
        const userId=peekCurrentUser()?.id;
        if(!userId)throw Error("로그인이 필요합니다.");
@@ -428,7 +438,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const [customerCall,setCustomerCall]=useState(false);
  const customerFacts=selectedCustomer?[selectedCustomer.usableArea&&selectedCustomer.usableArea>0?`${selectedCustomer.usableArea}평`:"",...visitCardFacts(selectedCustomer)].filter(Boolean).join(" · "):"";
  const openVisitSheet=(next:()=>void)=>{if(!existing&&!validTime(draft.time)){setError("시간을 먼저 선택해 주세요.");return;}setError("");next();};
- const orderedVisits=assignVisitSlotTimes(visitProperties,draft.time);
+ const orderedVisits=assignVisitSlotTimes(liveVisits,draft.time);
+ const timeTarget=orderedVisits.find(p=>p.id===timeSlot);
+ const setSlotTime=(manual:boolean,time:string)=>{setVisitProperties(items=>items.map(p=>p.id===timeSlot?{...p,visitManualTime:manual,arriveTime:time}:p));setTimeSlot(null);};
  const reorder=(from:number,to:number)=>{const next=moveVisitSlot(visitProperties,from,to);if(next!==visitProperties){setVisitProperties(next);patch({propertyIds:next.map(p=>p.id)});}};
  const confirmVisits=(items:Property[],choice?:VisitRegistrationChoice)=>{
   setRegistrationIds(prev=>registrationAllowed?visitRegistrationIds(prev,items,choice):[]);
@@ -471,14 +483,15 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
   });
   setDirectPicker(false);
  };
- const customerCard=showCustomer?<section className={card}>
-  <AgendaCardTitle deal={(selectedCustomer?selectedCustomer.dealType?.trim():draft.kind==="visit"?draft.dealType:undefined)||undefined}>{!selectedCustomer?<p className="text-[11px]">직접 입력</p>:<button type="button" className="min-h-8 text-[12px] font-semibold underline" onClick={()=>patch({customerId:"",guestName:""})}>직접 입력으로 바꾸기</button>}</AgendaCardTitle>
+ const visitCustomerCard=draft.kind==="visit";
+ const customerCard=showCustomer?<section className={card+(visitCustomerCard?" border-l-4 !border-l-[#3182F6]":"")}>
+  <AgendaCardTitle deal={(selectedCustomer?selectedCustomer.dealType?.trim():draft.kind==="visit"?draft.dealType:undefined)||undefined}>{!selectedCustomer?<p className="text-[11px]">직접 입력</p>:visitCustomerCard?<button type="button" aria-label="고객 연결 해제" className="-my-1 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center text-[18px] text-slate-500" onClick={()=>patch({customerId:"",guestName:""})}>✕</button>:<button type="button" className="min-h-8 text-[12px] font-semibold underline" onClick={()=>patch({customerId:"",guestName:""})}>직접 입력으로 바꾸기</button>}</AgendaCardTitle>
   {selectedCustomer?<div data-agenda-customer-card onClick={e=>{if(!(e.target as HTMLElement).closest("button,a"))openDetail("customers",selectedCustomer.id);}} className="min-w-0 cursor-pointer space-y-0.5 break-keep text-[12px] leading-snug text-slate-600 [overflow-wrap:anywhere]">
    <div className="flex items-center justify-between gap-2">
     <button type="button" aria-label="고객 상세 보기" onClick={()=>openDetail("customers",selectedCustomer.id)} className={`min-h-11 min-w-0 text-left text-[17px] font-bold ${selectedCustomer.name?.trim()||linkedCustomerPhone?"text-slate-900":"text-slate-400"}`}>
      <AgendaCustomerName name={customerTitle} linked/>
     </button>
-    <button type="button" aria-label="고객 변경" className="min-h-11 shrink-0 px-1 text-[13px] font-bold text-[#1D62C9]" onClick={()=>setCustomerPicker(true)}>변경</button>
+    {visitCustomerCard?null:<button type="button" aria-label="고객 변경" className="min-h-11 shrink-0 px-1 text-[13px] font-bold text-[#1D62C9]" onClick={()=>setCustomerPicker(true)}>변경</button>}
    </div>
    <div className="flex items-center justify-between gap-2">
     {customerFacts?<p data-agenda-facts className="min-w-0 text-[15px] font-semibold text-[#243B56]">{customerFacts}</p>:<span/>}
@@ -555,24 +568,33 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      </section>:null}
      {draft.kind==="visit"?<section className={card}>
       {!orderedVisits.length?<div className="flex items-baseline justify-between gap-2"><p className={cardTitle}>방문 매물</p><p className="text-[12px] text-slate-400">최대 {MAX_SCHEDULE_PROPERTIES}곳</p></div>:null}
-      {orderedVisits.map((p,i)=><div key={p.id} data-visit-slot={i} className="min-w-0 pt-3 first:pt-0">
-       <AgendaCardTitle number={i+1} deal={p.dealType?.trim()||undefined}><span className="text-[14px] font-bold">{p.arriveTime?arriveTimeLabel(p.arriveTime):"미정"}</span></AgendaCardTitle>
-       <div className="-mx-2 flex min-w-0 items-center gap-1">
-       <button type="button" aria-label={`${i+1}번 방문 순서 끌어서 변경`} className="flex h-11 w-9 shrink-0 touch-none items-center justify-center text-slate-400" onKeyDown={e=>{if(e.key==="ArrowUp"){e.preventDefault();reorder(i,i-1);}else if(e.key==="ArrowDown"){e.preventDefault();reorder(i,i+1);}}} onPointerDown={e=>{dragIndex.current=i;e.currentTarget.setPointerCapture(e.pointerId);}} onPointerUp={e=>{const from=dragIndex.current;dragIndex.current=null;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-visit-slot]");if(from!==null&&target)reorder(from,Number(target.dataset.visitSlot));}} onPointerCancel={()=>{dragIndex.current=null;}}><ScheduleIcon kind="grip" className="h-5 w-5"/></button>
-       <button type="button" aria-label={`${i+1}번 방문 매물 수정`} className="flex min-h-11 min-w-0 flex-1 items-start gap-1 text-left" onClick={()=>openVisitSheet(()=>setVisitForm({editId:p.id}))}>
-        <span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">
-         <AgendaPropertySummary large amountBelow hideConditions property={p} scheduleId={existing?.id} scheduleOwner={existing?.ownerUserId||existing?.createdBy}/>
-         <AgendaPropertyAmount visit property={p} scheduleId={existing?.id} scheduleOwner={existing?.ownerUserId||existing?.createdBy}/>
-         <span className="mt-0.5 block text-[12px] leading-snug text-slate-500">
-          {visitContacts(p).map(({label,phone},index)=><span key={label}>{index?" · ":null}<span className="inline-block max-w-full">{label} {formatPhone(phone)}</span></span>)}
-          {visitBadge(p)==="공동중개"&&!visitContact(p)?p.partnerAgency?.name:null}
-         </span>
-         {p.visitExternalId&&!p.address?<span className="block text-[12px] text-orange-600">주소 미정</span>:null}
-         <span className="mt-0.5 block text-[12px] font-semibold text-[#1D62C9]">눌러 수정하기</span></span>
-       </button>
-       <button type="button" aria-label="방문 매물 삭제" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[16px] text-slate-500" onClick={()=>confirmVisits(visitProperties.filter(x=>x.id!==p.id))}>✕</button>
-       </div>
-      </div>)}
+      {orderedVisits.map((p,i)=>{
+       const listedId=p.listedFromId;
+       const open=listedId?()=>openDetail("properties",listedId):()=>openVisitSheet(()=>setVisitForm({editId:p.id}));
+       const body=<span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">
+        <AgendaPropertySummary large amountBelow hideConditions property={p} scheduleId={existing?.id} scheduleOwner={existing?.ownerUserId||existing?.createdBy}/>
+        <AgendaPropertyAmount visit property={p} scheduleId={existing?.id} scheduleOwner={existing?.ownerUserId||existing?.createdBy}/>
+        <span className="mt-0.5 block text-[12px] leading-snug text-slate-500">
+         {visitContacts(p).map(({label,phone},index)=><span key={label}>{index?" · ":null}<span className="inline-block max-w-full">{label} {formatPhone(phone)}</span></span>)}
+         {visitBadge(p)==="공동중개"&&!visitContact(p)?p.partnerAgency?.name:null}
+        </span>
+        {p.visitExternalId&&!p.address?<span className="block text-[12px] text-orange-600">주소 미정</span>:null}
+       </span>;
+       return <div key={p.id} data-visit-slot={i} className="relative mt-4 min-w-0 rounded-xl border border-l-4 border-slate-200 !border-l-emerald-500 bg-white px-2 pb-2 pt-4 first:mt-3">
+        <button type="button" aria-label={`${i+1}번 방문 시간 ${p.arriveTime?arriveTimeLabel(p.arriveTime):"미정"} 바꾸기`} className="absolute -top-[22px] left-2 flex min-h-11 items-center" onClick={()=>setTimeSlot(p.id)}>
+         <span data-visit-time className="flex items-center gap-1 rounded-full border border-emerald-200 bg-white px-3 py-1 text-[13px] font-bold"><span aria-hidden>🕑</span>{p.arriveTime?arriveTimeLabel(p.arriveTime):"미정"}</span>
+        </button>
+        <div className="flex items-center justify-between gap-2">
+         <h3 className="flex min-w-0 flex-wrap items-center gap-1.5 text-[15px] font-bold">{i+1}번 매물{p.dealType?.trim()?<span className="rounded-md bg-sky-50 px-2 py-0.5 text-[12px] text-[#175AAA]">{p.dealType.trim()}</span>:null}</h3>
+         <button type="button" aria-label="방문 매물 삭제" className="-mr-1 flex h-11 w-11 shrink-0 items-center justify-center text-[18px] text-slate-500" onClick={()=>confirmVisits(visitProperties.filter(x=>x.id!==p.id))}>✕</button>
+        </div>
+        <div className="flex min-w-0 items-center gap-1">
+         <button type="button" aria-label={`${i+1}번 방문 순서 끌어서 변경`} className="flex h-11 w-8 shrink-0 touch-none items-center justify-center text-slate-400" onKeyDown={e=>{if(e.key==="ArrowUp"){e.preventDefault();reorder(i,i-1);}else if(e.key==="ArrowDown"){e.preventDefault();reorder(i,i+1);}}} onPointerDown={e=>{dragIndex.current=i;e.currentTarget.setPointerCapture(e.pointerId);}} onPointerUp={e=>{const from=dragIndex.current;dragIndex.current=null;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-visit-slot]");if(from!==null&&target)reorder(from,Number(target.dataset.visitSlot));}} onPointerCancel={()=>{dragIndex.current=null;}}><ScheduleIcon kind="grip" className="h-5 w-5"/></button>
+         {pastVisit?<div data-visit-locked className="flex min-h-11 min-w-0 flex-1 items-start text-left">{body}</div>
+          :<button type="button" aria-label={listedId?`${i+1}번 매물 상세 보기`:`${i+1}번 방문 매물 수정`} className="flex min-h-11 min-w-0 flex-1 items-start text-left" onClick={open}>{body}</button>}
+        </div>
+       </div>;
+      })}
       <div className="grid grid-cols-2 gap-2"><button type="button" disabled={visitProperties.length>=MAX_SCHEDULE_PROPERTIES} className="min-h-11 rounded-xl bg-slate-100 text-[13px] font-bold text-slate-700 disabled:opacity-40" onClick={()=>openVisitSheet(()=>setVisitForm({}))}>＋ 직접 입력</button><button type="button" aria-label="방문 매물 불러오기" disabled={visitProperties.length>=MAX_SCHEDULE_PROPERTIES} className={loadBtn} onClick={()=>openVisitSheet(()=>setDirectPicker(true))}>불러오기</button></div>
      </section>:null}
      {draft.kind==="other"?<><section className={card}><p className={cardTitle}>제목</p><input aria-label="일정명" className={cardInput+" w-full"} value={draft.title} placeholder="제목 입력" onChange={e=>patch({title:e.target.value})}/></section>{memoBlock}<section className={card}><label className={cardTitle} htmlFor="agenda-other-location">주소 <span className="text-[12px] font-normal text-slate-400">(선택)</span></label><input id="agenda-other-location" className={cardInput+" w-full"} placeholder="주소 입력" value={draft.location} onChange={e=>patch({location:e.target.value})}/></section><section className={card}><p className={cardTitle}>연락처 · 선택</p>{contactField}</section></>:null}
@@ -583,6 +605,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
      {customerPicker?<ScheduleLoadSheet kind="customer" customers={customers} property={properties.find(p=>draft.kind==="visit"
        ? visitProperties.some(slot=>slot.listedFromId===p.id)
        : draft.propertyIds.includes(p.id)||picked?.listedFromId===p.id)} userId={peekCurrentUser()?.id??null} onClose={()=>setCustomerPicker(false)} onSelect={c=>{patch({customerId:c.id,guestName:""});setCustomerPicker(false);}}/>:null}
+     {timeTarget?<TimePicker hideTrigger controlledOpen onOpenChange={next=>{if(!next)setTimeSlot(null);}} value={timeTarget.arriveTime||draft.time||"09:00"} label="방문시간" minHour={0} allowNoon minuteStep={1} onChange={value=>setSlotTime(true,value)} extraAction={timeTarget.visitManualTime?{label:"자동 배정으로",onClick:()=>setSlotTime(false,"")}:undefined}/>:null}
      {directPicker&&draft.kind==="visit"?<VisitPropertyPicker mode="load" customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} loading={propertiesLoading} failed={propertiesFailed} onRetry={retryProperties} onClose={()=>setDirectPicker(false)} onConfirm={confirmVisits}/>:null}
      {visitForm&&draft.kind==="visit"?<VisitPropertyPicker mode="direct" defaultDealType={draft.dealType} editId={visitForm.editId} registrationIds={registrationAllowed?registrationIds:undefined} customer={selectedCustomer} properties={properties} selected={visitProperties} startTime={draft.time} userId={peekCurrentUser()?.id??null} onClose={()=>setVisitForm(null)} onConfirm={confirmVisits}/>:null}
      {directPicker&&draft.kind!=="visit"?<ScheduleLoadSheet kind="property"

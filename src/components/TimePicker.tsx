@@ -35,6 +35,8 @@ interface TimePickerProps {
   onBack?: ()=>void;
   allowNoon?: boolean;
   minuteStep?: 1 | 10;
+  /** 선택창 아래의 추가 동작(예: 자동 배정으로 되돌리기) */
+  extraAction?: { label: string; onClick: () => void };
 }
 
 const ITEM_H = 48;
@@ -228,6 +230,7 @@ export function TimePicker({
   onBack,
   allowNoon = false,
   minuteStep = 10,
+  extraAction,
 }: TimePickerProps) {
   const [localOpen,setLocalOpen]=useState(false);
   const open=controlledOpen??localOpen;
@@ -463,6 +466,7 @@ export function TimePicker({
             선택하기
           </Button>
         </div>
+        {extraAction?<button type="button" className="mt-1.5 min-h-11 w-full text-[14px] font-semibold text-[#1D62C9]" onClick={extraAction.onClick}>{extraAction.label}</button>:null}
       </Modal>
     </div>
   );
