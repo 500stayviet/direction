@@ -1,4 +1,4 @@
-# 고객 등록 디자인 · 앱에서 이어가기
+# 고객·매물 등록 디자인 · 앱에서 이어가기
 
 2026-12-25 기준. [디자인 진행표](DESIGN_WORKFLOW.md) 5번 고객 신규 등록의 직접 입력 경로에서 **1/8~8/8과 입력 내용 확인 E2-1을 확정했다.** 확인 화면에는 항목별 아이콘과 F2 화이트를 확정했다. 미입력 표시는 B안, 공유 범위 선택은 C안 기본 화면과 B안 선택 칸의 조합으로 확정했다. 등록 완료 안내는 중앙 K안, 등록 취소와 대화 입력의 마이크 사용 확인창은 각각 B안으로 확정했다. [저장·취소 등 공통 확인 모달](UI_GUIDELINES.md#저장취소-등-공통-확인-모달) 시안은 B·K를 참고하되 각 창마다 현행과 A·B·C를 보여 준 뒤 별도 선택을 받는다. 서비스 적용은 보류한다.
 
@@ -13,6 +13,80 @@
 **고객 등록 · round-93 수정 화면 B·B·B 확정**　전세 아파트 예시. 고객 등록 → 입력 내용 확인 → 연필로 여는 4/8 희망 지역, 5/8 입주 희망일, 6/8 희망 조건은 B안이다. 상단 AI 비서 아래에 카드를 두고 우측 상단에 ‘수정 4/8’처럼 단계를 표시한다. 하단 탭 위에 왼쪽 ‘취소’와 오른쪽 ‘수정 완료’를 1대 2 비율로 고정한다. 기존 지역 C형과 동 선택창 B형, 날짜 카드 A형과 달력 B형, 조건 C형을 유지한다. 다른 단계의 확정 범위는 그대로 둔다.
 
 **고객 등록 · round-94 수정 및 필수 입력 안내 B·B·B 확정**　전세 아파트 예시. 입력 내용 확인에서 연필로 여는 연락처·추가내용 수정은 기존 직접 입력 B형 카드를 유지한다. 상단 AI 비서 아래에 배치하고 우측 상단에 ‘수정 7/8’ 또는 ‘수정 8/8’을 표시한다. 하단 탭 위의 취소와 수정 완료는 1대 2로 고정한다. 고객명과 전화번호는 가운데, 메모 본문은 왼쪽에 정렬한다. 번호를 비우고 수정 완료를 누르면 흐린 남색 배경 중앙에 노란 느낌표, ‘고객 전화번호 칸 입력은 필수입니다.’와 흰 확인 버튼을 표시한다. 확인 후 빈 전화번호 칸에 빨간 테두리를 유지한다. 대화 입력 중 미입력 안내는 별도로 검토한다.
+
+**고객 등록 · round-95 입력 확인 및 등록 진행 B·B·B 확정**　희망 금액 다시 선택은 값 칸 연분홍 강조, 중복 전화번호 안내는 중앙 노란 느낌표, 공유 범위 선택 후 등록 중에는 버튼 안의 원형 진행 표시를 사용한다.
+
+## 매물 등록 · round-96 B·B·B 확정
+
+매물리스트 → 매물 등록(`/properties/new`) → 직접 입력. 첫 화면, 1/8 거래종류, 2/8 매물 유형 모두 B안이다. 고객 등록의 C형 첫 화면, F1 거래종류, B형 매물 유형을 기준으로 한다. AI 비서를 우측 상단에 띄우고 카드는 비서 아래에 둔다. 직접 입력의 이전·다음·취소는 하단 탭 위에 고정한다. 방 수·화장실 수·평형은 round-97에서 정했다.
+
+- [입력 방법 선택 B안](design-mockups/property-registration/confirmed/method-96-B.png) — 직접 입력·대화로 입력·메시지로 입력·사진으로 입력을 2×2로 배치하고 직접 입력 카드를 진한 파랑으로 강조한다.
+- [1/8 거래종류 B안](design-mockups/property-registration/confirmed/deal-96-B.png) — ‘어떤 거래인가요?’ 아래에 매매·전세·월세 순으로 아이콘과 거래명을 카드 가운데에 정렬한다. 선택 후 한 줄로 접고 다시 누르면 펼친다.
+- [2/8 매물 유형 B안](design-mockups/property-registration/confirmed/type-96-B.png) · [매매 9개](design-mockups/property-registration/confirmed/sale-96-B.png) — ‘어떤 매물인가요?’ 아래에 전세·월세 7개는 4+3으로, 토지와 건물을 포함한 매매 9개는 3×3으로 표시한다.
+
+## 매물 등록 · round-97 B·B·B 확정
+
+매물 등록 → 직접 입력 → 전세 → 아파트의 2/8 단계다. 방 수·화장실 수·평형 모두 B안으로 정했다. 입력 중인 항목에는 빨간 세로 표시를 붙인다. 선택한 값은 진한 파랑(#284C91)과 흰 체크로 표시하고 다시 누르면 수정할 수 있다.
+
+- [방 수](design-mockups/property-registration/confirmed/rooms-97-B.png) · [방 수 다시 선택](design-mockups/property-registration/confirmed/rooms-open-97-B.png) — 1~6개를 3열 2행으로 놓고 각 숫자 위에 방 구획 그림을 표시한다.
+- [화장실 수](design-mockups/property-registration/confirmed/baths-97-B.png) · [화장실 수 다시 선택](design-mockups/property-registration/confirmed/baths-open-97-B.png) — 샤워기 아이콘 아래 1~6개를 3열 2행으로 표시한다. 선택한 방 수와 화장실 수는 나란히 접는다.
+- [평형](design-mockups/property-registration/confirmed/area-97-B.png) · [빈칸](design-mockups/property-registration/confirmed/empty-97-B.png) · [완료](design-mockups/property-registration/confirmed/done-97-B.png) · [㎡ 입력](design-mockups/property-registration/confirmed/reverse-97-B.png) — 고객 등록 S5를 따른다. 흰색 입력칸의 포커스는 남색 단일선 2px, 자동 환산 칸은 회색 화살표로 표시한다. 25평 → 82.64㎡, 99.17㎡ → 30평 양방향 환산 후 두 칸을 파란색으로 표시한다.
+
+## 매물 등록 · round-98 B·B·B 확정
+
+매물 등록 → 직접 입력 → 아파트 → 3/8 거래 금액. 매매·전세·월세 모두 B안이다. 고객 등록 D4의 전폭 입력칸과 항목별 구분선을 유지한다. 금액은 단일 값이며 범위 선택이 없다. 현재 입력 라벨에 빨간 세로 표시, 흰 입력칸에 남색 단일 테두리, 완료 시 진한 파랑과 흰 체크를 쓴다.
+
+- [매매가](design-mockups/property-registration/confirmed/sale-98-B.png) · [매매 완료](design-mockups/property-registration/confirmed/sale-done-98-B.png) — 만원 단위로 매매가를 입력하면 라벨 오른쪽에 억·만원으로 환산한 금액을 표시한다.
+- [전세](design-mockups/property-registration/confirmed/jeonse-98-B.png) · [전세 완료](design-mockups/property-registration/confirmed/jeonse-done-98-B.png) — 보증금 → 관리비 순서로 입력한다. 관리비가 양수일 때만 포함 항목을 4+3으로 보여 준다.
+- [월세](design-mockups/property-registration/confirmed/monthly-98-B.png) · [월세 완료](design-mockups/property-registration/confirmed/monthly-done-98-B.png) · [무보증·관리비 0원](design-mockups/property-registration/confirmed/zero-98-B.png) — 보증금 → 월세 → 관리비 순서다. 보증금에 직접 입력한 0과 미입력을 구별한다. 관리비가 0이면 포함 항목을 숨긴다.
+
+## 매물 등록 · round-99 B·B·B 확정
+
+매물 등록 → 직접 입력 → 전세 → 아파트 → 4/8 매물 주소. 주소 입력·구 선택·동 선택을 모두 B안으로 정했다. 고객 등록 round-16에서 확정한 C형 한 줄 카드와 B형 선택창을 기준으로 한다. 구와 동을 각각 한 곳만 선택한다.
+
+- [매물 주소](design-mockups/property-registration/confirmed/address-99-B.png) · [주소 선택 후](design-mockups/property-registration/confirmed/selected-99-B.png) — 왼쪽에 매물 주소와 도로명 주소 사용불가 안내, 오른쪽에 지도 아이콘과 선택 버튼을 둔다. 선택 후 진한 파랑과 흰 체크를 표시한다. 본번과 부번은 나란히 배치하고 아래에 원터치네비 안내를 둔다.
+- [구 선택](design-mockups/property-registration/confirmed/gu-99-B.png) · [구 다시 선택](design-mockups/property-registration/confirmed/gu-reopen-99-B.png) — 가운데에 서울 25개 구를 둥근 버튼 4열로 표시한다. 작은 화면은 3열과 내부 스크롤을 사용한다. 하단에 닫기를 둔다.
+- [동 선택](design-mockups/property-registration/confirmed/dong-99-B.png) · [동 다시 선택](design-mockups/property-registration/confirmed/dong-reopen-99-B.png) — 강동구 예시는 3열이다. 동을 누르면 즉시 반영하고 취소하면 구 선택으로 돌아간다. 다시 열면 기존 선택에 진한 파랑과 흰 체크를 표시한다.
+
+## 매물 등록 · round-100 B·B·B 확정
+
+매물 등록 → 직접 입력 → 전세 → 아파트. 4/8 상세 주소, 5/8 입주 가능일 카드와 기간 달력을 모두 B안으로 확정했다. 앞서 선택한 round-99 주소 카드·구 선택·동 선택을 유지한다. 입주 가능일은 고객 등록 round-17 A형 카드와 B형 달력이 기준이다.
+
+- [4/8 상세 주소](design-mockups/property-registration/confirmed/unit-100-B.png) · [건물명 없음 기본 상태](design-mockups/property-registration/confirmed/empty-100-B.png) · [동 없음·지하](design-mockups/property-registration/confirmed/none-100-B.png) — 지번의 본번 입력 뒤 건물명 → 동·호 순으로 표시한다. 건물명 없음이 기본이며 없음·동 없음·지하는 스위치로 표시한다. 동과 호는 나란히 두고 입력 중인 칸에는 남색 단일 테두리, 완료한 칸에는 진한 파랑과 흰 체크를 쓴다.
+- [5/8 입주 가능일](design-mockups/property-registration/confirmed/move-100-B.png) · [단일 날짜](design-mockups/property-registration/confirmed/single-100-B.png) — 협의가능·단일·공실을 한 줄의 스위치로 두고 아래에 달력 아이콘과 기간 또는 단일 날짜 선택 버튼을 둔다.
+- [기간 달력](design-mockups/property-registration/confirmed/calendar-100-B.png) — 시작일과 종료일을 각 칸 중앙에 표시한다. 양 끝 날짜는 남색 원, 그 사이는 연한 파란색으로 연결한다. 하단에 이전과 선택 완료를 둔다.
+
+## 매물 등록 · round-101 B·B·B 확정
+
+매물 등록 → 직접 입력 → 전세 → 아파트 → 6/8 조건. 대출·전세보증보험·주차, 주차비, 옵션을 모두 B안으로 확정했다. 고객 등록 round-19 C형의 아이콘과 둥근 버튼, 진한 파랑과 흰 체크를 유지하고 매물의 선택지와 표시 순서를 따른다. 아파트는 엘리베이터 질문을 생략한다.
+
+- [대출·전세보증보험·주차](design-mockups/property-registration/confirmed/basic-101-B.png) · [대출 선택 전](design-mockups/property-registration/confirmed/first-101-B.png) · [전세보증보험 선택 전](design-mockups/property-registration/confirmed/insurance-101-B.png) — 순서대로 열리는 각 질문 아래에 가능·불가를 나란히 배치한다. 현재 항목은 빨간 세로선과 남색 테두리로 구분한다.
+- [주차비 입력](design-mockups/property-registration/confirmed/fee-101-B.png) · [관리비 포함](design-mockups/property-registration/confirmed/included-101-B.png) — 주차 가능 시 주차비 항목 오른쪽에 관리비 포함 스위치를 둔다. 별도 금액 입력칸은 만원 단위이며 포함을 켜면 관리비 포함으로 표시한다.
+- [옵션 복수 선택](design-mockups/property-registration/confirmed/options-101-B.png) · [옵션 펼침](design-mockups/property-registration/confirmed/expand-101-B.png) — 있음·없음에서 있음을 고르면 에어컨·냉장고·세탁기·인덕션·가스레인지가 순서대로 열린다. 고객 등록과 동일한 둥근 텍스트 버튼을 사용한다. 선택한 옵션은 진한 파랑과 흰 체크로 구분한다.
+
+## 매물 등록 · round-102 B·B·B 확정
+
+매물 등록 → 직접 입력 → 전세 → 아파트 → 7/8 연락처. 직접 연락처 선택, 두 번째 전화번호, 협력 부동산 매물을 모두 B안으로 확정했다. 안내 문구는 “임차인 또는 임대인을 선택해 주세요.”로 짧게 바꿨다. 고객 등록 round-20 B형의 아이콘과 가운데 정렬된 둥근 입력칸을 유지한다.
+
+- [연락처 선택](design-mockups/property-registration/confirmed/role-102-B.png) · [첫 번호 입력 중](design-mockups/property-registration/confirmed/first-102-B.png) — 협력 부동산 매물 스위치 아래에 임차인·임대인 버튼을 나란히 둔다. 한쪽의 번호를 입력하면 다른 역할 선택을 잠근다.
+- [추가 연락처](design-mockups/property-registration/confirmed/phones-102-B.png) · [두 번호 입력 완료](design-mockups/property-registration/confirmed/done-102-B.png) — 첫 전화번호를 입력하고 다음을 누르면 다른 쪽 전화번호가 열린다. 두 번째 번호는 건너뛸 수 있다. 입력 완료 칸은 진한 파랑과 흰 체크로 표시한다.
+- [협력 부동산 선택](design-mockups/property-registration/confirmed/agencyEmpty-102-B.png) · [협력 부동산 연락처](design-mockups/property-registration/confirmed/agency-102-B.png) · [입력 완료](design-mockups/property-registration/confirmed/agencyDone-102-B.png) — 스위치를 켜면 상호명 → 소속 지역(동) → 연락처를 한 칸씩 세로로 표시한다. 상호명과 연락처만 필수다.
+
+## 매물 등록 · round-103 B·B·B 확정
+
+매물 등록 → 직접 입력 → 전세 → 아파트. 8/8 추가내용과 입력 내용 확인(직접 연락처·협력 부동산)을 모두 B안으로 확정했다. 고객 등록의 round-21 B형과 E2-1·F2 화이트, 미입력 B형을 기준으로 한다. 매물등록하기 이후의 모달은 별도로 검토한다.
+
+- [8/8 추가내용](design-mockups/property-registration/confirmed/memo-103-B.png) · [추가내용 입력 전](design-mockups/property-registration/confirmed/empty-103-B.png) · [작성 중](design-mockups/property-registration/confirmed/typing-103-B.png) — 편집 아이콘과 왼쪽 정렬된 둥근 메모칸을 쓴다. 입력을 마치면 남색 배경에 흰 글자와 체크를 표시한다. 하단은 이전 → 입력 내용 확인 → 취소 순서다.
+- [입력 내용 확인 · 직접 연락처](design-mockups/property-registration/confirmed/review-103-B.png) — 상단 AI 비서 아래 흰색 왼쪽 열과 파란 아이콘, 오른쪽 연필을 유지한다. 입력한 순서대로 매물 정보, 조건, 연락처·추가내용을 구분한다. 가능과 선택 옵션은 남색 체크 버튼으로 표시한다. 임차인·임대인 라벨 옆에 각각 전화번호를 표시한다. 하단 탭 위에 매물등록하기와 취소를 고정한다.
+- [입력 내용 확인 · 협력 부동산](design-mockups/property-registration/confirmed/partner-103-B.png) — 협력 부동산 행의 첫 줄에 상호명과 옅은 파란 지역 라벨, 그 아래에 전화번호를 표시한다. 선택 사항인 추가내용을 비우면 회색 미입력 배지를 표시한다.
+
+## 매물 등록 · round-104 B·B·B 확정
+
+매물 등록 → 직접 입력 → 전세 아파트 → 입력 내용 확인 → 매물등록하기. 중복 매물 안내, 공유 범위 선택, 등록 완료를 B·B·B로 확정했다. 매물 등록의 세 화면에 한정하며 다른 업무의 모달은 별도 시안으로 검토한다.
+
+- [중복 매물 안내](design-mockups/property-registration/confirmed/duplicate-104-B.png) — 같은 주소와 호실의 매물이 있을 때만 표시한다. 반투명 남색 배경 중앙에 연노랑 느낌표, “같은 주소와 호실의 매물이 있습니다.”와 굵은 “그래도 저장할까요?”를 둔다. 왼쪽 취소는 테두리, 오른쪽 그래도 저장은 흰 바탕이다. 취소하면 확인 화면으로 돌아가고 그래도 저장은 공유 범위 선택으로 이어진다.
+- [공유 선택 전](design-mockups/property-registration/confirmed/off-104-B.png) · [팀만 선택](design-mockups/property-registration/confirmed/share-104-B.png) · [협업업체만 선택](design-mockups/property-registration/confirmed/network-104-B.png) · [두 곳 선택](design-mockups/property-registration/confirmed/both-104-B.png) · [등록 중](design-mockups/property-registration/confirmed/saving-104-B.png) — 고객 등록 C형의 남색 제목줄, 아이콘과 구분선을 유지한다. 처음에는 두 스위치 모두 꺼져 있고 팀이 없으면 팀 항목을 숨긴다. 켠 행에만 B형의 옅은 파란 배경과 2px 남색 테두리를 적용한다. 등록 중에는 스위치와 버튼을 잠그고 등록 버튼 안에 원형 진행 표시를 둔다.
+- [등록 완료](design-mockups/property-registration/confirmed/complete-104-B.png) — 고객 등록 K형과 같은 중앙 민트색 원형 체크와 흰색 “등록이 완료되었습니다” 문구를 사용한다. 1.6초 후 닫히고 저장한 공유 상태에 맞는 매물 목록으로 이동한다.
 
 ## 진행 원칙
 
@@ -73,6 +147,9 @@
 | [7/8 연락처 수정 B안](design-mockups/customer-registration/confirmed/edit-contact-94-B.png) · [전화번호 편집 중](design-mockups/customer-registration/confirmed/edit-contact-94-B-open.png) | round-94 B안. 수정 7/8, 가운데 정렬, 넓은 완료 버튼. |
 | [8/8 추가내용 수정 B안](design-mockups/customer-registration/confirmed/edit-memo-94-B.png) · [메모 편집 중](design-mockups/customer-registration/confirmed/edit-memo-94-B-open.png) | round-94 B안. 수정 8/8, 메모 왼쪽 정렬, 넓은 완료 버튼. |
 | [수정 중 전화번호 미입력 안내 B안](design-mockups/customer-registration/confirmed/edit-missing-94-B.png) · [확인 후 빈 전화번호 칸](design-mockups/customer-registration/confirmed/edit-missing-94-B-open.png) | round-94 B안. 중앙 노란 느낌표와 확인 버튼. |
+| [희망 금액 다시 선택 B안](design-mockups/customer-registration/confirmed/reselect-95-B.png) | round-95 B안. 기존 금액을 유지하고 오른쪽 값 칸을 연분홍으로 강조한다. 금액 아래에 빨간 느낌표와 ‘다시 선택 필요’를 표시한다. 왼쪽 항목명은 흰 바탕을 유지한다. |
+| [중복 고객 등록 안내 B안](design-mockups/customer-registration/confirmed/duplicate-95-B.png) | round-95 B안. 고객등록하기를 눌렀을 때 동일한 전화번호가 있으면 공유 범위 선택 전에 멈춘다. 흐린 남색 배경 중앙에 노란 느낌표와 ‘같은 전화번호로 이미 등록된 고객이 있습니다.’를 표시한다. 흰색 확인 버튼을 누르면 입력 내용 확인 화면으로 돌아간다. |
+| [고객 등록 진행 중 B안](design-mockups/customer-registration/confirmed/saving-95-B.png) | round-95 B안. 공유 범위 선택 창과 선택한 칸의 강조를 유지한다. 남색 등록 버튼에 흰색 원형 진행 표시와 ‘등록 중...’ 문구를 함께 둔다. 저장 중에는 선택 변경, 닫기, 취소와 중복 제출을 막는다. |
 
 ## 6/8 확정 결과
 
