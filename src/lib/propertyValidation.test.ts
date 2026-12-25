@@ -147,14 +147,12 @@ describe("매물별 무보증 확정 상태(일정 등 복수 매물)", () => {
   });
 });
 
-test("투룸 이상은 평형과 화장실 수를 모두 요구한다", () => {
+test("매물 수정 검사(requireSize)는 투룸에서 화장실 수를 먼저, 그다음 평형을 요구한다", () => {
   const two = { ...createEmptyProperty(), roomType: "투룸" as const, roomCount: 2 };
-  for (const options of [{ requireArea: true }, { requireSize: true }]) {
-    const missing = getMissingRequiredFields(two, options);
-    assert.ok(missing.includes("bathroomCount"));
-    assert.ok(missing.includes("usableArea"));
-  }
-  assert.ok(!getMissingRequiredFields(two).includes("usableArea"));
+  assert.ok(getMissingRequiredFields(two, { requireSize: true }).includes("bathroomCount"));
+  const picked = { ...two, bathroomCount: 1 };
+  assert.ok(getMissingRequiredFields(picked, { requireSize: true }).includes("usableArea"));
+  assert.ok(!getMissingRequiredFields(picked).includes("usableArea"));
 });
 
 test("매물 수정 검사(requireSize)는 관리비·월세액을 새로 요구하지 않는다", () => {

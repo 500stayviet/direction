@@ -403,6 +403,7 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
               roomCount={roomCount}
               bathroomCount={bathroomCount}
               invalidRoomCount={isInvalid("roomCount")}
+              noBathDefault
               onChange={({ roomCount: nextRooms, bathroomCount: nextBaths }) => {
                 onPatch({ roomCount: nextRooms, bathroomCount: nextBaths });
               }}
@@ -435,12 +436,15 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
         />
       ) : null}
 
-      <div ref={setFieldRef("roomCount")}>
+      <div ref={(node) => { setFieldRef("roomCount")(node); setFieldRef("bathroomCount")(node); }}>
         <RoomBathCountFields
           roomType={roomType}
           roomCount={roomCount}
           bathroomCount={bathroomCount}
           invalidRoomCount={isInvalid("roomCount")}
+          requireBathCount
+          invalidBathCount={isInvalid("bathroomCount")}
+          noBathDefault
           onEdit={() => onRoomTypeOpenChange(true)}
           onChange={({ roomCount: nextRooms, bathroomCount: nextBaths }) => {
             onPatch({ roomCount: nextRooms, bathroomCount: nextBaths });
@@ -449,13 +453,17 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
       </div>
 
       {isUnitRoomType(roomType) ? (
-        <LandAreaDualFields
-          label="평형"
-          labelNote="(약)"
-          pyeong={usableArea}
-          onChange={(next) => onPatch({ usableArea: next })}
-          pyeongPlaceholder="예) 10평"
-        />
+        <div ref={setFieldRef("usableArea")}>
+          <LandAreaDualFields
+            label="평형"
+            labelNote="(약)"
+            required
+            invalid={isInvalid("usableArea")}
+            pyeong={usableArea}
+            onChange={(next) => onPatch({ usableArea: next })}
+            pyeongPlaceholder="예) 10평"
+          />
+        </div>
       ) : null}
       </>
       ) : null}

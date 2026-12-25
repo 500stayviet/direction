@@ -155,6 +155,9 @@ export function CustomerForm({
     requireTeamShare: false,
     preferredGus: draft.preferredGus,
     preferredDongs: draft.preferredDongs,
+    bathroomCount: draft.bathroomCount,
+    usableArea: draft.usableArea,
+    requireArea: true,
   };
 
   const missingFields = validationActive
@@ -226,7 +229,7 @@ export function CustomerForm({
     const snap = draftRef.current;
     const savedDealType = effectiveCustomerDealType(snap);
     const missing = getMissingCustomerFields(
-      customerValidationInputFromDraft(snap)
+      customerValidationInputFromDraft(snap, { requireArea: true })
     );
     if (missing.length > 0) {
       const field = missing[0];

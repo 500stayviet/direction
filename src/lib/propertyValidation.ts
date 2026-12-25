@@ -179,8 +179,7 @@ export function getMissingRequiredFields(
       !(property.bathroomCount && property.bathroomCount > 0)
     ) {
       missing.push("bathroomCount");
-    }
-    if (
+    } else if (
       isUnitRoomType(property.roomType) &&
       !(typeof property.usableArea === "number" && property.usableArea > 0)
     ) {
