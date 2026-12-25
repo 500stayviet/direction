@@ -28,6 +28,7 @@ import {
   NetworkShareConfirmModal,
   type ShareChoice,
 } from "@/components/NetworkShareConfirmModal";
+import { SCHEDULE_DETAIL_FROM } from "@/lib/scheduleDraftReturn";
 import { AppLoading, DetailLoading } from "@/components/AppLoading";
 import { withDetailDeadline } from "@/lib/detailLoad";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
@@ -97,6 +98,8 @@ function PropertyDetailPageContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
+  // 일정 작성 화면에서 온 경우 뒤로는 목록이 아니라 그 화면으로 돌아간다.
+  const scheduleBack = searchParams.get("from") === SCHEDULE_DETAIL_FROM ? () => router.back() : undefined;
   const [property, setProperty] = useState<ListedProperty | null>(null);
   const { items: customers } = useCustomersList();
   const { items: listed } = usePropertiesList();
@@ -438,14 +441,14 @@ function PropertyDetailPageContent() {
 
   if (!property) {
     const backHref = safeChatReturn(searchParams.get("chatReturn")) ?? "/properties";
-    if (detailFailed) return <DetailLoading title="매물 정보" backHref={backHref} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
+    if (detailFailed) return <DetailLoading title="매물 정보" backHref={backHref} onBack={scheduleBack} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
     const cached = peekOwnPropertyDetail(params.id, authUserId);
     if (cached) return <main className="space-y-2">
-      <PageHeader title="매물 정보" titlePlacement="inline" titleAlign="left" variant="customerDetail" backHref={backHref}/>
+      <PageHeader title="매물 정보" titlePlacement="inline" titleAlign="left" variant="customerDetail" backHref={scheduleBack ? undefined : backHref} onBack={scheduleBack}/>
       <div inert><PropertyBrief property={cached} index={0} showTitle={false} showArriveTime={false} variant="detail"/></div>
       <AppLoading compact/>
     </main>;
-    return <DetailLoading title="매물 정보" backHref={backHref}/>;
+    return <DetailLoading title="매물 정보" backHref={backHref} onBack={scheduleBack}/>;
   }
 
   const isForeign = isForeignTeamItem(property.createdBy, myId);
@@ -659,13 +662,13 @@ function PropertyDetailPageContent() {
         titlePlacement="inline"
         titleAlign="left"
         variant="customerDetail"
-        backHref={editing ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/properties"}
+        backHref={editing || scheduleBack ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/properties"}
         onBack={
           editing
             ? () => {
                 cancelEditing();
               }
-            : undefined
+            : scheduleBack
         }
         right={
           <>

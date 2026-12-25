@@ -5,13 +5,15 @@ import {dismissScheduleModalForBack} from "@/lib/registrationHistory";
 import {nextScheduleHistory,readScheduleHistory,scheduleHistoryState,type ScheduleMode} from "@/lib/scheduleNavigation";
 
 /** 동일 URL 내에서 등록 단계만 history로 관리. 기존 Next 메타데이터 보존. */
-export function useScheduleRegistrationNavigation({editing,onReturn,onStepBack}:{
+export function useScheduleRegistrationNavigation({editing,onReturn,onStepBack,resume}:{
  editing:boolean;onReturn:()=>void;onStepBack:()=>void;
+ /** 상세에 다녀온 경우: 떠날 때의 단계 기록을 이어 쓴다. 처음 마운트할 때만 읽는다. */
+ resume?:{token:string;depth:number;mode:ScheduleMode};
 }){
- const [mode,setMode]=useState<ScheduleMode>(editing?"direct":"method");
+ const [mode,setMode]=useState<ScheduleMode>(resume?.mode??(editing?"direct":"method"));
  const current=useRef<ScheduleMode>(mode);
- const depth=useRef(0);
- const token=useRef("");
+ const depth=useRef(resume?.depth??0);
+ const token=useRef(resume?.token??"");
  const route=useRef("");
  const leaving=useRef<(()=>void)|null>(null);
  const callbacks=useRef({onReturn,onStepBack});
@@ -74,5 +76,7 @@ export function useScheduleRegistrationNavigation({editing,onReturn,onStepBack}:
   leaving.current=done;
   window.history.go(-depth.current);
  }
- return {mode,navigate,back,finish};
+ /** 다른 화면으로 떠나기 직전의 단계 기록 */
+ function point(){return {token:token.current,depth:depth.current,mode:current.current};}
+ return {mode,navigate,back,finish,point};
 }

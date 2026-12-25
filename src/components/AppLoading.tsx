@@ -9,9 +9,9 @@ export function AppLoading({compact=false, label="불러오는 중…"}:{compact
   </div>;
 }
 
-export function DetailLoading({title,backHref,onRetry}:{title:string;backHref:string;onRetry?:()=>void}) {
+export function DetailLoading({title,backHref,onBack,onRetry}:{title:string;backHref:string;onBack?:()=>void;onRetry?:()=>void}) {
   return <main className="space-y-2">
-    <PageHeader title={title} backHref={backHref} titlePlacement="below"/>
+    <PageHeader title={title} backHref={onBack?undefined:backHref} onBack={onBack} titlePlacement="below"/>
     {onRetry?<div role="alert" className="rounded-2xl border border-gray-100 bg-white px-4 py-8 text-center">
       <p className="text-[13px] text-slate-600">정보를 불러오지 못했습니다. 다시 시도해 주세요.</p>
       <button type="button" onClick={onRetry} className="mt-3 min-h-11 rounded-lg bg-[#0E7490] px-4 text-[13px] font-semibold text-white">다시 시도</button>

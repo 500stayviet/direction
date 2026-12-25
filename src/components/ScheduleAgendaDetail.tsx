@@ -14,7 +14,9 @@ import {AgendaPropertySummary,AgendaPropertyAmount,VisitAddress} from "@/compone
 import {useRouter} from "next/navigation";
 import { visitNotes } from "@/lib/visitPlace";
 import { MemoText, VisitMemoSummary } from "./VisitMemo";
-import {ScheduleAgendaComposer} from "@/components/ScheduleAgendaComposer";
+import { ScheduleAgendaComposer,scheduleDraftKey,type ScheduleComposerDraft } from "@/components/ScheduleAgendaComposer";
+import { peekScheduleDraft } from "@/lib/scheduleDraftReturn";
+import { getAuthEpoch } from "@/lib/auth";
 import {useExternalLaunchGuard} from "@/hooks/useExternalLaunchGuard";
 import {arriveTimeLabel} from "@/lib/arriveTime";
 import {Fold,AgendaCardTitle,AgendaPhoneButton,CustomerPhoneRow,CustomerPhoneModal,stripDealLabel} from "./AgendaCardParts";
@@ -105,7 +107,12 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const launch=(address:string)=>{armGuard();launchNavi(address);};
  // Keep the original version only for an active edit, so a remote change cannot replace user input.
  const [editing,setEditing]=useState<{item:Schedule;restore:boolean}|null>(
-   restore?{item,restore:true}:null
+   ()=>{
+    const back=typeof window==="undefined"?null:peekScheduleDraft<ScheduleComposerDraft>(scheduleDraftKey(item.id),peekCurrentUser()?.id,getAuthEpoch(),window.history.state);
+    // 상세에 다녀온 수정은 떠날 때 보던 판본으로 이어 간다.
+    if(back?.data.existing)return {item:back.data.existing,restore:back.data.restore};
+    return restore?{item,restore:true}:null;
+   }
  );
  const [deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [calling,setCalling]=useState<string|null>(null);

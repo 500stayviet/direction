@@ -24,6 +24,7 @@ import {
   NetworkShareConfirmModal,
   type ShareChoice,
 } from "@/components/NetworkShareConfirmModal";
+import { SCHEDULE_DETAIL_FROM } from "@/lib/scheduleDraftReturn";
 import { AppLoading, DetailLoading } from "@/components/AppLoading";
 import { withDetailDeadline } from "@/lib/detailLoad";
 import { deleteBlockReason, listShareRights } from "@/lib/networkShare";
@@ -89,6 +90,8 @@ function CustomerDetailPageContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
+  // 일정 작성 화면에서 온 경우 뒤로는 목록이 아니라 그 화면으로 돌아간다.
+  const scheduleBack = searchParams.get("from") === SCHEDULE_DETAIL_FROM ? () => router.back() : undefined;
   const [customer, setCustomer] = useState<Customer | null>(null);
   const { items: properties } = usePropertiesList();
   const [editing, setEditing] = useState(false);
@@ -435,14 +438,14 @@ function CustomerDetailPageContent() {
 
   if (!customer) {
     const backHref = safeChatReturn(searchParams.get("chatReturn")) ?? "/customers";
-    if (detailFailed) return <DetailLoading title="고객 정보" backHref={backHref} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
+    if (detailFailed) return <DetailLoading title="고객 정보" backHref={backHref} onBack={scheduleBack} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
     const cached = peekOwnCustomerDetail(params.id, authUserId);
     if (cached) return <main className="space-y-2">
-      <PageHeader title="고객 정보" titlePlacement="inline" titleAlign="left" variant="customerDetail" backHref={backHref}/>
+      <PageHeader title="고객 정보" titlePlacement="inline" titleAlign="left" variant="customerDetail" backHref={scheduleBack ? undefined : backHref} onBack={scheduleBack}/>
       <div inert><CustomerBrief customer={cached} variant="detail"/></div>
       <AppLoading compact/>
     </main>;
-    return <DetailLoading title="고객 정보" backHref={backHref}/>;
+    return <DetailLoading title="고객 정보" backHref={backHref} onBack={scheduleBack}/>;
   }
 
   const labeled = splitVisiblePropertyLabels(customer, visibleMatches.own, myId);
@@ -650,7 +653,8 @@ function CustomerDetailPageContent() {
         titlePlacement="inline"
         titleAlign="left"
         variant="customerDetail"
-        backHref={safeChatReturn(searchParams.get("chatReturn")) ?? "/customers"}
+        backHref={scheduleBack ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/customers"}
+        onBack={scheduleBack ? () => (editing ? stopEditing() : scheduleBack()) : undefined}
         right={
           <>
             {canEdit || editing ? (
