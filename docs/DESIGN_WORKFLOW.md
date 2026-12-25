@@ -258,4 +258,56 @@ AGENTS.md, PROJECT_STATUS.md, docs/UI_GUIDELINES.md, docs/DESIGN_PROMPT.md와 1�
 - **2026-12-25 대화로 입력 6/8 희망 조건 · 대출**　[round-78 좌우 구분 C안](design-mockups/customer-registration/confirmed/talk-loan-C.png) 확정. ‘대출 필요’와 ‘대출 무관’을 좌우로 나누고 인식 중인 답변을 중앙에 표시한다. 서비스 미적용.
 - **2026-12-25 대화로 입력 6/8 희망 조건 · 엘리베이터**　[round-79 좌우 구분 C안](design-mockups/customer-registration/confirmed/talk-elevator-C.png) 확정. 대출과 동일하게 전체 답변 예시를 좌우로 구분한다. 서비스 미적용.
 - **2026-12-25 대화로 입력 6/8 희망 조건 · 희망 옵션 필요 여부**　[round-81 좌우 구분 C안](design-mockups/customer-registration/confirmed/talk-options-need-C.png) 확정. ‘옵션 필요’만 6/8 옵션 선택 질문으로 이어진다. ‘옵션 무관’과 미입력은 구분하고 둘 다 7/8로 넘어간다. 서비스 미적용.
-- **2026-12-25 대화로 입력 6/8 희망 조건 · 옵션 선택**　[round-82 다중 선택 C안](design-mockups/customer-registration/confirmed/talk-options-C.png) 확정. 가전 5개를 3개와 2개로 나눠 표시한다. 음성으로 고른 항목을 터치로 수정할 수 있다. [한 개](design-mockups/customer-registration/confirmed/talk-options-C-one.png) · [여러 개](design-mockups/customer-registration/confirmed/talk-options-C-multi.png) 선택. 매매 아파트 기준 다음은 대화로 입력 7/8 고객 연락처다. 서비스 미적용.
+- **2026-12-25 대화로 입력 6/8 희망 조건 · 옵션 선택**　[round-82 다중 선택 C안](design-mockups/customer-registration/confirmed/talk-options-C.png) 확정. 가전 5개를 3개와 2개로 나눠 표시한다. 음성으로 고른 항목을 터치로 수정할 수 있다. [한 개](design-mockups/customer-registration/confirmed/talk-options-C-one.png) · [여러 개](design-mockups/customer-registration/confirmed/talk-options-C-multi.png) 선택. 서비스 미적용.
+- **2026-12-25 대화로 입력 7/8 고객명 또는 명칭**　[round-85 C안](design-mockups/customer-registration/confirmed/talk-name-C.png) 확정. 이름과 고객을 구분하는 명칭을 좌우 예시로 표시한다. [숫자와 공백을 포함한 긴 명칭](design-mockups/customer-registration/confirmed/talk-name-C-alias.png)은 전체 문구를 유지한다. 서비스 미적용.
+- **2026-12-25 대화로 입력 7/8 전화번호**　[round-86 A안](design-mockups/customer-registration/confirmed/talk-phone-A.png) 확정. [인식 중인 번호](design-mockups/customer-registration/confirmed/talk-phone-A-live.png)는 회색 예시 자리에 하이픈을 넣어 파란색으로 한 번만 표시한다. 서비스 미적용.
+- **2026-12-25 대화로 입력 8/8 추가내용**　[round-87 B안](design-mockups/customer-registration/confirmed/talk-memo-B.png) 확정. 회색 문장 예시에 이어 인식한 문구를 파란색으로 표시한다. 서비스 미적용.
+- **다음 검토**　[저장 확인 절차](UI_GUIDELINES.md#시안-저장-확인과-다음-화면-검토)를 따른다. round-88의 추가내용 입력 후 확인 전환, 전세 아파트 6/8 전세보증보험과 주차는 각각 미확정으로 보류한다.
+- **2026-12-25 round-89 검토 중**　마이크 연결 실패, 전화번호 미입력 시 안내, 추가내용 없이 확인을 비교한다. 현행·A·B·C를 전체 화면으로 먼저 제공하며, 부분 확대는 보조 자료로만 제공한다. 직접 입력 6~8단계 C·B·B와 대화 입력의 확정 내용은 유지한다.
+
+### 2026-12-25 · 고객 등록 round-90 C·B·A 확정
+
+- ① [고객등록 양식 미리보기 C안](design-mockups/customer-registration/confirmed/blank-C.png) · [양식 끝](design-mockups/customer-registration/confirmed/blank-C-end.png) — 항목별 카드와 하단 고정 버튼.
+- ② [메시지로 입력 B안](design-mockups/customer-registration/confirmed/msg-B.png) · [입력 전](design-mockups/customer-registration/confirmed/msg-B-empty.png) — 중앙 입력창과 내부 글자 수 표시.
+- ③ [메시지 반영 후 AI 분석 중 A안](design-mockups/customer-registration/confirmed/busy-A.png) — 흐린 남색 배경, 중앙 지구본과 안내 문구.
+- [인수인계](DESIGN_APP_HANDOFF.md)와 전체 화면 원본 5장에 기록했다. 서비스 미적용.
+
+### 2026-12-25 · 고객 등록 · round-91 사진으로 입력 B·B·B 확정
+
+고객 등록 첫 화면 → 사진으로 입력. 거래 유형 공통이며 두 번째 창은 기존 입력이 있을 때만, 세 번째 안내는 인식 실패 시에만 표시한다.
+
+- ① [사진으로 입력 · 사진 및 카메라 접근 허용 B안](design-mockups/customer-registration/confirmed/photo-permission-B.png) — 중앙의 민트색 카메라 아이콘과 30일 안내, 왼쪽 ‘허용 안 함’과 오른쪽 ‘허용’.
+- ② [사진으로 입력 · 기존 입력 내용 삭제 전 확인 B안](design-mockups/customer-registration/confirmed/photo-reset-B.png) — 제목 위 노란 느낌표와 ‘다시 입력할까요?’ 안내. ‘취소’를 흰색으로 강조하고 ‘다시 입력’은 테두리 버튼으로 둔다.
+- ③ [사진으로 입력 · 사진 속 글자 인식 실패 B안](design-mockups/customer-registration/confirmed/photo-error-B.png) — 입력 방식 카드 아래 연분홍 배너에 경고 아이콘, 굵은 오류 문구와 ‘메시지로 입력해 주세요.’ 안내를 두 줄로 배치한다. 메시지 카드를 별도로 강조하지 않는다.
+
+[인수인계](DESIGN_APP_HANDOFF.md)와 전체 화면 원본 3장에 기록했다. 서비스 미적용.
+
+### 2026-12-25 · 고객 등록 · round-92 v3 수정 카드 위치 A·A·A 확정
+
+전세 아파트 예시. 고객 등록 → 입력 내용 확인 → 연필로 연 1/8 거래종류, 2/8 매물 유형, 3/8 희망 금액 카드를 모두 상단 AI 비서 아래에 배치한다. 펼치거나 값을 바꿔도 카드 윗선을 유지한다. v3의 A는 위치 결정이며 이전 비교의 단계 표시와 버튼 비율은 예시로 남긴다.
+
+- [1/8 거래종류 수정 A안](design-mockups/customer-registration/confirmed/edit-deal-92v3-A.png) · [거래종류 펼침](design-mockups/customer-registration/confirmed/edit-deal-92v3-A-open.png)
+- [2/8 매물 유형 수정 A안](design-mockups/customer-registration/confirmed/edit-type-92v3-A.png) · [방 4개 선택](design-mockups/customer-registration/confirmed/edit-type-92v3-A-open.png)
+- [3/8 희망 금액 수정 A안](design-mockups/customer-registration/confirmed/edit-money-92v3-A.png) · [보증금 범위 전환](design-mockups/customer-registration/confirmed/edit-money-92v3-A-open.png)
+
+[인수인계](DESIGN_APP_HANDOFF.md)와 전체 화면 원본 6장에 기록했다. 서비스 미적용.
+
+### 2026-12-25 · 고객 등록 · round-93 수정 화면 B·B·B 확정
+
+전세 아파트 예시. 고객 등록 → 입력 내용 확인 → 연필로 여는 4/8 희망 지역, 5/8 입주 희망일, 6/8 희망 조건은 B안이다. 상단 AI 비서 아래에 카드를 두고 우측 상단에 ‘수정 4/8’처럼 단계를 표시한다. 하단 탭 위에 왼쪽 ‘취소’와 오른쪽 ‘수정 완료’를 1대 2 비율로 고정한다. 기존 지역 C형과 동 선택창 B형, 날짜 카드 A형과 달력 B형, 조건 C형을 유지한다. 다른 단계의 확정 범위는 그대로 둔다.
+
+- [4/8 희망 지역 수정 B안](design-mockups/customer-registration/confirmed/edit-location-93-B.png) · [강동구 동 선택창](design-mockups/customer-registration/confirmed/edit-location-93-B-open.png)
+- [5/8 입주 희망일 수정 B안](design-mockups/customer-registration/confirmed/edit-move-93-B.png) · [기간 달력](design-mockups/customer-registration/confirmed/edit-move-93-B-open.png)
+- [6/8 희망 조건 수정 B안](design-mockups/customer-registration/confirmed/edit-conditions-93-B.png) · [냉장고 추가 선택](design-mockups/customer-registration/confirmed/edit-conditions-93-B-open.png)
+
+[인수인계](DESIGN_APP_HANDOFF.md)와 전체 화면 원본 6장에 기록했다. 서비스 미적용.
+
+### 2026-12-25 · 고객 등록 · round-94 수정 및 필수 입력 안내 B·B·B 확정
+
+전세 아파트 예시. 입력 내용 확인에서 연필로 여는 연락처·추가내용 수정은 기존 직접 입력 B형 카드를 유지한다. 상단 AI 비서 아래에 배치하고 우측 상단에 ‘수정 7/8’ 또는 ‘수정 8/8’을 표시한다. 하단 탭 위의 취소와 수정 완료는 1대 2로 고정한다. 고객명과 전화번호는 가운데, 메모 본문은 왼쪽에 정렬한다. 번호를 비우고 수정 완료를 누르면 흐린 남색 배경 중앙에 노란 느낌표, ‘고객 전화번호 칸 입력은 필수입니다.’와 흰 확인 버튼을 표시한다. 확인 후 빈 전화번호 칸에 빨간 테두리를 유지한다. 대화 입력 중 미입력 안내는 별도로 검토한다.
+
+- [7/8 연락처 수정 B안](design-mockups/customer-registration/confirmed/edit-contact-94-B.png) · [전화번호 편집 중](design-mockups/customer-registration/confirmed/edit-contact-94-B-open.png)
+- [8/8 추가내용 수정 B안](design-mockups/customer-registration/confirmed/edit-memo-94-B.png) · [메모 편집 중](design-mockups/customer-registration/confirmed/edit-memo-94-B-open.png)
+- [수정 중 전화번호 미입력 안내 B안](design-mockups/customer-registration/confirmed/edit-missing-94-B.png) · [확인 후 빈 전화번호 칸](design-mockups/customer-registration/confirmed/edit-missing-94-B-open.png)
+
+[인수인계](DESIGN_APP_HANDOFF.md)와 전체 화면 원본 6장에 기록했다. 서비스 미적용.
