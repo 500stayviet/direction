@@ -15,6 +15,7 @@ import {
 } from "@/lib/aiAssistantActions";
 
 import { agendaKindsFromText, agendaLeftover } from "@/lib/aiAssistantAgenda";
+import { expandDongStem } from "@/lib/aiAssistantNormalize";
 import { parseAgendaText, scheduleDate } from "@/lib/scheduleAgenda";
 import type { ScheduleKind } from "@/lib/types";
 
@@ -680,7 +681,11 @@ export function ruleScore(raw: string, kind?: AiRouteResult["kind"]): RuleScore 
 }
 
 /** 말을 알아듣는 입구. 규칙이 처리한 결과도 점수가 낮으면 AI에게 넘긴다 */
-export function routeAiText(raw: string, pending: readonly string[] = [], now: Date = new Date()): AiRouteResult {
+export function routeAiText(rawText: string, pending: readonly string[] = [], now: Date = new Date()): AiRouteResult {
+  // 줄여 말한 동 이름("성내 매물")은 동으로 읽는다
+  const raw = expandDongStem(rawText);
+  // 다른 사람의 매물·고객·일정을 보여 달라는 말은 하지 않는다(내 것만 다룬다)
+  if (/(?:(?:다른|딴)\s*(?:사람|분|중개사|사용자|회원|팀원)\s*(?:의|이|가)?|남의|타인(?:의)?)\s*(?:매물|고객|손님|일정|스케줄|연락처|전화번호|번호)/.test(raw)) return { kind: "refuse", say: "다른 사람의 매물·고객·일정은 볼 수 없어요. 내 것만 다룰 수 있어요." };
   if (pending.length === 0 && !NEGATION.test(normalizeAiText(raw)) && wantsCustomerRegister(raw)) return { kind: "registerCustomer" };
   if (pending.length === 0 && !NEGATION.test(normalizeAiText(raw)) && wantsPropertyRegister(raw)) return { kind: "registerProperty" };
   // 저장된 값을 묻는 말은 규칙이 읽는다(부정·되묻는 중이 아닐 때)

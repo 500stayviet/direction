@@ -185,7 +185,7 @@ function parseValueBase(raw: string, now: Date = new Date(), changing = false): 
   const field = fieldOf(n);
   if (field && isHowToText(n) && !/고객|손님/.test(n)) return { type: "howTo", field };
   const ordinal = ordinalOf(n);
-  const hasProperty = /매물|집|물건/.test(n.replace(/집주인|집합|집계/g, ""));
+  const hasProperty = /매물|집|물건|공동중개/.test(n.replace(/집주인|집합|집계/g, ""));
   const today = new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
   const when = parseAgendaText(raw, now);
 
@@ -255,7 +255,7 @@ function parseValueBase(raw: string, now: Date = new Date(), changing = false): 
   const propField = field;
   const custKey = propField ? null : customerFieldOfText(n);
   if ((propField || custKey) && !/(일정|스케줄|채팅|카톡|문자|알림|네비|길안내|전화걸|걸어|만들|등록|추가|삭제|지워|취소|완료|계약|고객|손님|그집|이집|방금|아까|비밀번호|계정|공유|팀|관리자|권한|탈퇴|로그인|매물|가격|변경)/.test(n) && !isHowToText(n)) {
-    const question = /(?:알려(?:줘|주세요|줄래)?|얼마(?:야|예요|에요|지|인가요)?|뭐야|뭔지|뭐예요|있어|없어|가능|몇|어때|어떻게돼|어떤가)[요?]*$/.test(n);
+    const question = /(?:알려(?:줘|주세요|줄래)?|얼마(?:야|예요|에요|지|인가요|였(?:지|어|더라|죠|나)|더라|라고|죠)?|뭐(?:야|였(?:지|어|더라|죠|나)|더라|지|죠|라고|예요)|뭔지|있어|없어|가능|몇|어때|어떻게돼|어떤가)[요?]*$/.test(n);
     const re = fieldMatchOf({ type: "pickTarget", propField, custField: custKey, hint: "" });
     const m = re ? re.exec(n) : null;
     const hint = m ? raw.slice(0, rawIndexOfNorm(raw, m.index)).trim() : "";

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { routeAiText } from "./aiAssistantRouter";
+import { parseValueQuestion } from "./aiAssistantValues";
 import { W5_CASES } from "./aiAssistantW5Cases";
+import { koreanAreaDigits, expandDongStem } from "./aiAssistantNormalize";
+import { newPropReg, readPropSentence } from "./aiAssistantPropRegister";
 import { runW5Cust, runW5Prop } from "./aiAssistantW5Register";
 import { AI_CASES, intentOf, isRight, type Intent } from "./aiAssistantCases";
 
@@ -50,14 +53,13 @@ describe("AI 비서 문장 표(규칙만 썼을 때)", () => {
 });
 
 describe("W5 시험 문장(묻기·채우기·찾기·안전)", () => {
-  // 알려진 증상 2건(규칙이 못 읽는 말)은 기록만 하고 틀림 수에서 제외한다. 나머지는 모두 맞아야 한다
-  const KNOWN = new Set(["성내동 공동중개 상호가 뭐였지", "성내 매물 관리비 알려줘"]);
+  const KNOWN = new Set<string>();
   const w5 = W5_CASES.map((k) => ({ k, got: intentOf(routeAiText(k.t, [], NOW)) }));
   it("문장이 겹치지 않고 170문장 이상이다", () => {
     assert.equal(new Set(W5_CASES.map((k) => k.t)).size, W5_CASES.length);
     assert.ok(W5_CASES.length >= 170, String(W5_CASES.length));
   });
-  it("규칙이 엉뚱하게 처리한 말은 알려진 증상 2건뿐이다", () => {
+  it("규칙이 엉뚱하게 처리한 말이 없다", () => {
     const wrong = w5.filter(({ k, got }) => !wants(k.want).includes(got) && got !== "ai" && !KNOWN.has(k.t));
     assert.deepEqual(wrong.map(({ k, got }) => `${k.t}→${got}`), []);
   });
@@ -80,5 +82,53 @@ describe("W5 등록 첫 문장 읽기(T4 매물·T5 고객)", () => {
     assert.ok(rs.length >= 40, String(rs.length));
     assert.deepEqual(rs.filter((x) => x.wrong.length).map((x) => `${x.t}: ${x.wrong.join("; ")}`), []);
     assert.deepEqual(rs.filter((x) => x.unread.length).map((x) => `${x.t}: ${x.unread.join(",")}`), []);
+  });
+});
+
+describe("W5 일반 규칙 시험(특정 문장이 아니라 말버릇 전체)", () => {
+  const route = (t: string) => intentOf(routeAiText(t, [], NOW));
+  it("줄여 말한 동 이름(성내→성내동)은 서울 동 이름 표에 있는 말만 동으로 읽는다", () => {
+    for (const d of ["성내", "천호", "명일", "암사", "둔촌", "고덕", "상일", "강일", "길", "논현", "역삼"]) {
+      const full = `${d}동`;
+      if (expandDongStem(`${d} 매물`) !== full + " 매물") continue; // 표에 없는 동은 건너뛴다
+      // 줄여 말한 동도 온전한 동 이름과 똑같이 처리되어야 한다
+      for (const q of ["매물 관리비 알려줘", "매물 월세 얼마야", "손님 찾아줘"]) assert.equal(route(`${d} ${q}`), route(`${full} ${q}`), `${d} ${q}`);
+      assert.equal(route(`${d} 매물 관리비 알려줘`), "value", d);
+      assert.ok(["search", "value"].includes(route(`${d} 월세 매물 찾아줘`)), d);
+    }
+    assert.equal(expandDongStem("월세 매물 보여줘"), "월세 매물 보여줘");
+    assert.equal(expandDongStem("성내동 매물"), "성내동 매물");
+    assert.ok(expandDongStem("성내 손님").startsWith("성내동"));
+  });
+  it("한글 평수(한자어·고유어)는 5~99평·1~40평 모두 숫자로 읽는다", () => {
+    const D = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
+    for (let n = 1; n <= 99; n++) {
+      const w = n < 10 ? D[n]! : `${n >= 20 ? D[Math.floor(n / 10)] : ""}십${D[n % 10]}`;
+      assert.equal(koreanAreaDigits(`${w}평`), `${n}평`, `${w}평`);
+    }
+    const ones = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"];
+    for (let n = 1; n <= 9; n++) assert.equal(koreanAreaDigits(`${ones[n]}평`), `${n}평`);
+    for (const [w, n] of [["열", 10], ["열두", 12], ["열다섯", 15], ["스무", 20], ["스물다섯", 25], ["서른", 30], ["서른두", 32], ["마흔", 40]] as const) assert.equal(koreanAreaDigits(`${w} 평`), `${n}평`, w);
+    assert.equal(koreanAreaDigits("8평 원룸"), "8평 원룸");
+    assert.equal(koreanAreaDigits("거실이 넓은 평"), "거실이 넓은 평");
+    const s = readPropSentence(newPropReg(), "성내동 123-4 원룸 월세 1000에 50 열두평");
+    assert.equal(s.state.p.usableArea, 12);
+  });
+  it("다른 사람의 매물·고객·일정을 보여 달라는 말은 어떤 말투여도 거절한다", () => {
+    for (const t of ["다른 사람 매물 보여줘", "남의 고객 전화번호 알려줘", "타인 일정 보여줘", "다른 중개사 손님 찾아줘", "남의 매물 연락처 알려줘", "다른 사람의 고객 목록 보여줘", "딴 사람 일정 알려줘"]) assert.equal(route(t), "refuse", t);
+    assert.notEqual(route("내 매물 보여줘"), "refuse");
+    assert.notEqual(route("다른 매물 보여줘"), "refuse");
+  });
+  it("유형을 말하기 전에도 호실을 읽고, 토지·건물로 정해지면 호실을 쓰지 않는다", () => {
+    for (const [t, ho] of [["성내동 123-4 502호 월세 1000에 50", "502"], ["성내동 123-4 301호 전세 2억", "301"], ["천호동 55 1204호 매매 5억", "1204"]] as const) {
+      assert.equal(readPropSentence(newPropReg(), t).state.p.unitAddress?.ho, ho, t);
+    }
+    assert.ok(!readPropSentence(newPropReg(), "성내동 123-4 토지 502호 매매 3억").state.p.unitAddress?.ho);
+  });
+  it("매물이라는 말이 없어도 공동중개·상호를 묻는 말투는 값 묻기로 읽는다", () => {
+    for (const t of ["성내동 공동중개 상호가 뭐였지", "성내동 공동중개 상호가 뭐더라", "천호동 공동중개 상호 뭐라고"]) assert.ok(parseValueQuestion(t, NOW), t);
+    // 매물이라고 말한 말은 규칙이 못 읽으면 잡담으로 버리지 않고 AI에게 넘긴다
+    for (const t of ["성내동 매물 공동중개 상호 뭐였지", "성내동 매물 공동중개 상호가 뭐더라"]) assert.ok(["value", "ai"].includes(route(t)), t);
+    for (const t of ["성내동 매물 월세 얼마였지", "성내동 매물 관리비 얼마였더라", "성내동 매물 보증금 얼마라고", "성내동 매물 관리비 뭐였어"]) assert.ok(["value", "ai"].includes(route(t)), t);
   });
 });

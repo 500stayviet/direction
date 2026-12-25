@@ -5,6 +5,7 @@
  * 저장은 화면과 같은 upsertListedProperty와 같은 중복 확인(findRegistrationDuplicate)만 쓴다. AI는 쓰지 않는다.
  */
 import { fieldDef, parseYesNoInput, type FieldId } from "@/lib/aiAssistantFields";
+import { koreanAreaDigits } from "@/lib/aiAssistantNormalize";
 import { moneyAfter, parseMoneyRange, readPriceMoney, readRentMoney, parseDealTypeInput, parseRoomTypeInput } from "@/lib/aiAssistantRegister";
 import {
   PROPERTY_OPTIONS,
@@ -289,7 +290,8 @@ export function answerPropField(s: PropRegState, key: PropRegKey, raw: string): 
 }
 
 /** 한 문장에서 읽을 수 있는 칸을 모두 채운다(이미 채운 칸은 덮어쓰지 않는다) */
-export function readPropSentence(s0: PropRegState, raw: string): { state: PropRegState; filled: string[]; error?: string } {
+export function readPropSentence(s0: PropRegState, rawIn: string): { state: PropRegState; filled: string[]; error?: string } {
+  const raw = koreanAreaDigits(rawIn);
   let s = s0;
   const filled: string[] = [];
   let error: string | undefined;
@@ -312,7 +314,8 @@ export function readPropSentence(s0: PropRegState, raw: string): { state: PropRe
     if (t) put("매물 유형", answerPropField(s, "roomType", typeRaw));
   }
   if (s.p.roomType === "건물" && !s.p.buildingKind) put("건물 종류", answerPropField(s, "buildingKind", raw));
-  if (s.p.roomType && !isLandType(s.p.roomType) && !isBuildingType(s.p.roomType) && !s.p.unitAddress?.ho) {
+  // 유형을 아직 말하지 않았어도 "502호"는 호실로 읽는다(토지·건물로 정해지면 아래 유형 처리가 호실을 쓰지 않는다)
+  if (!isLandType(s.p.roomType) && !isBuildingType(s.p.roomType) && !s.p.unitAddress?.ho) {
     const u = raw.match(/(?:[가-힣A-Za-z0-9]{2,12}(?:빌라|맨션|타워|하이츠|캐슬|파크|하우스|타운|빌|텔)\s*)?(?:[0-9A-Za-z]+\s*동\s*)?(?:지하\s*|B)?\d{1,4}\s*호(?![가-힣])/);
     if (u) put("호실", answerPropField(s, "unit", u[0]));
   }
