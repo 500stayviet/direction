@@ -131,6 +131,7 @@ export default function NewPropertyPage() {
     e.preventDefault();
     if (saving || savedOpen || shareSnapshot) return;
     const missing = getMissingRequiredFields(property, {
+      requireSize: true,
       noDepositConfirmed: noDeposit,
     });
     if (missing.length > 0) {
@@ -225,6 +226,7 @@ export default function NewPropertyPage() {
           focusField={focusField}
           structuredAddress
           registrationSurface
+          requireSize
         />
       </form>
 

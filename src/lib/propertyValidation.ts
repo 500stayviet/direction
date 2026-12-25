@@ -39,6 +39,8 @@ export interface ValidationOptions {
   requireDong?: boolean;
   /** true면 평형(및 화장실 수)과 월세 매물의 월세액을 필수로 본다. 신규 단계형 등록 전용 */
   requireArea?: boolean;
+  /** true면 평형·화장실 수만 추가로 필수(매물 수정 저장용) */
+  requireSize?: boolean;
   /** true면 전세·월세 매물의 관리비(0=없음)를 필수로 본다. 새 등록 전용이라 기존 매물 수정은 막지 않는다 */
   requireMaintenance?: boolean;
   /**
@@ -171,13 +173,14 @@ export function getMissingRequiredFields(
     const min = property.roomType === "3룸+" ? 3 : 1;
     if (!rooms || rooms < min) missing.push("roomCount");
   }
-  if (options?.requireArea && property.roomType) {
+  if ((options?.requireArea || options?.requireSize) && property.roomType) {
     if (
       needsRoomBathCounts(property.roomType) &&
       !(property.bathroomCount && property.bathroomCount > 0)
     ) {
       missing.push("bathroomCount");
-    } else if (
+    }
+    if (
       isUnitRoomType(property.roomType) &&
       !(typeof property.usableArea === "number" && property.usableArea > 0)
     ) {

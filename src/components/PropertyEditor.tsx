@@ -199,6 +199,8 @@ interface PropertyEditorProps {
   requireDong?: boolean;
   /** 신규 슬라이드 검증 기준(평형·화장실·월세 필수) */
   requireArea?: boolean;
+  /** 평형·화장실 수를 필수로 본다(매물 수정) */
+  requireSize?: boolean;
   /** 전체 매물 수 — 제목 탭으로 순서 변경할 때 사용 */
   propertyCount?: number;
   /** 순서 변경 모달에 보여줄 전체 매물 목록 */
@@ -262,6 +264,7 @@ export function PropertyEditor({
   focusField,
   requireDong = true,
   requireArea = false,
+  requireSize = false,
   propertyCount,
   allProperties,
   onSwapWith,
@@ -489,6 +492,7 @@ export function PropertyEditor({
       ? getMissingRequiredFields(property, {
           requireDong,
           requireArea,
+          requireSize,
           noDepositConfirmed: noDepositOn,
           // 신규 단계형 등록에서만 옵션 있음/없음 응답을 필수로 본다(수정 화면의 저장된 빈 배열은 막지 않는다)
           requireOptionsAnswer: requireArea,
@@ -1259,6 +1263,7 @@ export function PropertyEditor({
               roomCount={property.roomCount}
               bathroomCount={property.bathroomCount}
               invalidRoomCount={isInvalid("roomCount")}
+              noBathDefault={requireSize}
               onChange={({ roomCount, bathroomCount }) =>
                 update({ roomCount, bathroomCount })
               }
@@ -1323,7 +1328,7 @@ export function PropertyEditor({
           </div>
         ) : null}
         </div>
-      <div ref={setFieldRef("roomCount")}>
+      <div ref={(node) => { setFieldRef("roomCount")(node); setFieldRef("bathroomCount")(node); }}>
         <RoomBathCountFields
           roomType={
             normalizeRoomType(property.roomType) ?? property.roomType
@@ -1331,6 +1336,9 @@ export function PropertyEditor({
           roomCount={property.roomCount}
           bathroomCount={property.bathroomCount}
           invalidRoomCount={isInvalid("roomCount")}
+          requireBathCount={requireSize}
+          noBathDefault={requireSize}
+          invalidBathCount={isInvalid("bathroomCount")}
           onEdit={() => setRoomTypeOpen(true)}
           onChange={({ roomCount, bathroomCount }) =>
             update({ roomCount, bathroomCount })
@@ -1340,13 +1348,17 @@ export function PropertyEditor({
       {isUnitRoomType(
         normalizeRoomType(property.roomType) ?? property.roomType
       ) ? (
-        <LandAreaDualFields
-          label="평형"
-          labelNote="(약)"
-          pyeong={property.usableArea}
-          onChange={(usableArea) => update({ usableArea })}
-          pyeongPlaceholder="예) 10평"
-        />
+        <div ref={setFieldRef("usableArea")}>
+          <LandAreaDualFields
+            label="평형"
+            labelNote="(약)"
+            required={requireSize}
+            invalid={isInvalid("usableArea")}
+            pyeong={property.usableArea}
+            onChange={(usableArea) => update({ usableArea })}
+            pyeongPlaceholder="예) 10평"
+          />
+        </div>
       ) : null}
       </div>
       )}

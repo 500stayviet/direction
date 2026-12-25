@@ -35,6 +35,7 @@ import { preferredLocationRows } from "@/lib/preferredLocation";
 import { MatchAgencyContactBlock } from "@/components/MatchAgencyContactBlock";
 import { resolveMatchAgencyContact } from "@/lib/matchAgencyContact";
 import { conditionToneClass } from "@/components/ListConditionBadges";
+import { MissingValue } from "@/components/MissingValue";
 
 const chipBase =
   "inline-flex items-center rounded-full px-3.5 py-2 text-[14px] font-bold leading-none tracking-tight";
@@ -288,7 +289,7 @@ export function CustomerBrief({
                 <p className={labelClass}>방 · 화장실</p>
                 <p className="text-[14px] font-extrabold leading-snug tracking-tight text-gray-900">
                   방 {roomNorm === "투룸" ? 2 : customer.roomCount ?? "-"}개{" · "}
-                  화장실 {customer.bathroomCount ?? 1}개
+                  {customer.bathroomCount ? `화장실 ${customer.bathroomCount}개` : <MissingValue label="화장실" />}
                 </p>
               </div>
             ) : null}
@@ -456,7 +457,7 @@ export function CustomerBrief({
                 <p className="mt-1 text-[14px] font-extrabold leading-snug tracking-tight text-gray-900">
                   방 {roomNorm === "투룸" ? 2 : customer.roomCount ?? "-"}개
                   {" · "}
-                  화장실 {customer.bathroomCount ?? 1}개
+                  {customer.bathroomCount ? `화장실 ${customer.bathroomCount}개` : <MissingValue label="화장실" />}
                 </p>
               </div>
             ) : null}

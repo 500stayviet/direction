@@ -31,6 +31,8 @@ type Props = {
   bathroomCount?: number;
   onChange: (next: { roomCount: number; bathroomCount: number }) => void;
   invalidRoomCount?: boolean;
+  requireBathCount?: boolean;
+  invalidBathCount?: boolean;
   /** true면 유형 모달 안에 숫자 칸을 바로 보여 줌 */
   embedded?: boolean;
   /** 폼의 방/화장실 버튼을 누르면 유형 모달을 염 */
@@ -216,6 +218,9 @@ export function RoomBathCountFields({
   bathroomCount,
   onChange,
   invalidRoomCount,
+  requireBathCount,
+  invalidBathCount,
+  noBathDefault,
   embedded,
   onEdit,
 }: Props) {
@@ -236,7 +241,8 @@ export function RoomBathCountFields({
   const { fixedRooms, rooms, baths } = countsFor(
     roomType,
     roomCount,
-    bathroomCount
+    bathroomCount,
+    noBathDefault
   );
   const openEdit = () => onEdit?.();
 
@@ -251,6 +257,8 @@ export function RoomBathCountFields({
       />
       <CountButton
         label="화장실 수"
+        required={requireBathCount}
+        invalid={invalidBathCount}
         valueLabel={baths > 0 ? `${baths}개` : ""}
         onClick={openEdit}
       />

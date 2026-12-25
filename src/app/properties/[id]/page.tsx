@@ -507,6 +507,7 @@ function PropertyDetailPageContent() {
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     const missing = getMissingRequiredFields(property, {
+      requireSize: true,
       noDepositConfirmed:
         noDepositState ?? (property ? isSavedNoDepositRental(property) : false),
     });
@@ -729,6 +730,7 @@ function PropertyDetailPageContent() {
               }
               onNoDepositChange={setNoDepositState}
               registrationSurface
+              requireSize
               validationActive={validationActive}
               focusField={focusField}
               onChange={(next) =>

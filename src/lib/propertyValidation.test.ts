@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import { createEmptyProperty } from "./constants.ts";
 import {
   findPropertiesValidationIssue,
@@ -145,4 +145,22 @@ describe("매물별 무보증 확정 상태(일정 등 복수 매물)", () => {
     assert.equal(isSavedNoDepositRental(rent("s", { deposit: 500 })), false);
     assert.equal(isSavedNoDepositRental(rent("s", { dealType: "전세" })), false);
   });
+});
+
+test("투룸 이상은 평형과 화장실 수를 모두 요구한다", () => {
+  const two = { ...createEmptyProperty(), roomType: "투룸" as const, roomCount: 2 };
+  for (const options of [{ requireArea: true }, { requireSize: true }]) {
+    const missing = getMissingRequiredFields(two, options);
+    assert.ok(missing.includes("bathroomCount"));
+    assert.ok(missing.includes("usableArea"));
+  }
+  assert.ok(!getMissingRequiredFields(two).includes("usableArea"));
+});
+
+test("매물 수정 검사(requireSize)는 관리비·월세액을 새로 요구하지 않는다", () => {
+  const old = { ...createEmptyProperty(), roomType: "원룸" as const, dealType: "월세" as const, deposit: 1000 };
+  const missing = getMissingRequiredFields(old, { requireSize: true });
+  assert.ok(missing.includes("usableArea"));
+  assert.ok(!missing.includes("monthlyRent"));
+  assert.ok(!missing.includes("maintenance"));
 });

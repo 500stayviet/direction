@@ -38,6 +38,7 @@ import { MatchAgencyContactBlock } from "@/components/MatchAgencyContactBlock";
 import { resolveMatchAgencyContact } from "@/lib/matchAgencyContact";
 import { dealTypeBarClass, dealTypeTextClass } from "@/components/ListEdgeChips";
 import { notesWithDoorPasswords } from "@/lib/propertyPasswords";
+import { MissingValue } from "@/components/MissingValue";
 import { useState, type ReactNode } from "react";
 
 function NaviGlyph({ className = "h-5 w-5" }: { className?: string }) {
@@ -210,7 +211,7 @@ export function PropertyBrief({
       <p className="text-[11px] font-bold leading-none text-gray-400">방 · 화장실</p>
       <p className="mt-1 text-[14px] font-extrabold leading-snug tracking-tight text-gray-900">
         방 {property.roomType === "투룸" ? 2 : property.roomCount ?? "-"}개{" · "}
-        화장실 {property.bathroomCount ?? 1}개
+        {property.bathroomCount ? `화장실 ${property.bathroomCount}개` : <MissingValue label="화장실" />}
       </p>
     </div>
   ) : null;

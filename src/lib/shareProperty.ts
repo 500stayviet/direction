@@ -146,7 +146,7 @@ export function buildPropertyShareText(
     if (needsRoomBathCounts(property.roomType)) {
       const rooms = property.roomType === "투룸" ? 2 : property.roomCount;
       lines.push(
-        `방·화장실: 방 ${rooms ?? "-"}개 · 화장실 ${property.bathroomCount ?? 1}개`
+        `방·화장실: 방 ${rooms ?? "-"}개${property.bathroomCount ? ` · 화장실 ${property.bathroomCount}개` : ""}`
       );
     }
     if (property.usableArea != null) {

@@ -103,7 +103,7 @@ function buildPropertyFields(
     push(
       fields,
       "방 · 화장실",
-      `방 ${p.roomType === "투룸" ? 2 : p.roomCount ?? "-"}개 · 화장실 ${p.bathroomCount ?? 1}개`
+      `방 ${p.roomType === "투룸" ? 2 : p.roomCount ?? "-"}개 · 화장실 ${p.bathroomCount || "-"}개`
     );
   }
   if (p.usableArea != null) {
@@ -280,7 +280,7 @@ export function buildAdminCustomerDetail(args: {
     push(
       fields,
       "방 · 화장실",
-      `방 ${c.roomType === "투룸" ? 2 : c.roomCount ?? "-"}개 · 화장실 ${c.bathroomCount ?? 1}개`
+      `방 ${c.roomType === "투룸" ? 2 : c.roomCount ?? "-"}개 · 화장실 ${c.bathroomCount || "-"}개`
     );
   }
   push(fields, "금액", getCustomerBudgetLabel(c));
