@@ -5,6 +5,7 @@
  * AI는 값을 읽거나 저장하지 않는다. 저장은 화면과 같은 upsertCustomer 흐름(중복 번호 확인 포함)만 쓴다.
  */
 import { koreanAreaDigits } from "@/lib/aiAssistantNormalize";
+import { spokenPhoneDigits } from "@/lib/aiAssistantAi";
 import { placeHint } from "@/lib/aiAssistantPlaceFix";
 import { custFieldDef, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
 import { parseBuildingKind, parseMoneyInput, parsePhoneInput } from "@/lib/aiAssistantFields";
@@ -295,7 +296,7 @@ export function answerCustField(s: CustRegState, key: CustomerFieldKey | "name",
 
 /** 한 문장에서 읽을 수 있는 칸을 모두 채운다(이미 채운 칸은 덮어쓰지 않는다). 읽은 칸 수를 함께 준다 */
 export function readCustSentence(s: CustRegState, rawIn: string): { state: CustRegState; filled: string[]; error?: string } {
-  const raw = koreanAreaDigits(rawIn);
+  const raw = koreanAreaDigits(spokenPhoneDigits(rawIn));
   let d = s.draft;
   const filled: string[] = [];
   let error: string | undefined;

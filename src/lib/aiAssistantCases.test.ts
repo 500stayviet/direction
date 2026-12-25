@@ -5,7 +5,8 @@ import { parseValueQuestion } from "./aiAssistantValues";
 import { W5_CASES } from "./aiAssistantW5Cases";
 import { koreanAreaDigits, expandDongStem } from "./aiAssistantNormalize";
 import { answerPropField, newPropReg, readPropSentence, type PropRegState } from "./aiAssistantPropRegister";
-import { newCustReg, readCustSentence } from "./aiAssistantRegister";
+import { answerCustField, newCustReg, readCustSentence } from "./aiAssistantRegister";
+import { extractPhone, maskPhones, spokenPhoneDigits } from "./aiAssistantAi";
 import { runW5Cust, runW5Prop } from "./aiAssistantW5Register";
 import { AI_CASES, intentOf, isRight, type Intent } from "./aiAssistantCases";
 
@@ -109,6 +110,29 @@ describe("W5 일반 규칙 시험(특정 문장이 아니라 말버릇 전체)",
       }
     }
     for (const u of ["101호", "b동 101호", "관리비 101호"]) assert.equal(readPropSentence(newPropReg(), `명일동 15-6 ${u} 원룸`).state.p.unitAddress?.floorKind, "above", u);
+  });
+  it("한글로 말한 전화번호를 등록 칸에 채우고, 자릿수가 틀리면 넣지 않는다", () => {
+    const D = "공일이삼사오육칠팔구";
+    for (let i = 0; i < 200; i++) {
+      const n = `010${String((i * 48271 + 12345678) % 100000000).padStart(8, "0")}`;
+      const w = [...n].map((c) => D[Number(c)]!).join("");
+      const want = `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7)}`;
+      for (const said of [w, `${w.slice(0, 3)} ${w.slice(3, 7)} ${w.slice(7)}`, `${w}이에요`, `${w.slice(0, 3)}에 ${w.slice(3, 7)}에 ${w.slice(7)}입니다`]) {
+        assert.equal((answerCustField(newCustReg(), "phone", said) as { phone: string }).phone, want, said);
+        assert.equal((answerPropField(newPropReg(), "contacts", `임대인 ${said}`) as PropRegState).p.landlordPhone, want, said);
+        assert.equal(extractPhone(said), n, said);
+        assert.equal(maskPhones(`임대인 ${said}`).replace(/ .*$/, "") + (/[공영]일/.test(maskPhones(said)) ? " 남음" : ""), "임대인", said);
+      }
+    }
+    for (const bad of ["공일공 이삼사오 육칠팔", "공일공 이삼사오 육칠팔구 일", "이사 삼월 이십일"]) assert.equal(answerCustField(newCustReg(), "phone", bad), null, bad);
+    assert.equal(spokenPhoneDigits("공일공 일이삼사 오육칠팔 이사 1월"), "010-1234-5678 이사 1월");
+    for (const name of ["김영일", "박공일", "김철수"]) {
+      const d = readCustSentence(newCustReg(), `${name} 공일공 일이삼사 오육칠팔 전세 투룸 2억`).state.draft;
+      assert.deepEqual([d.name, d.phone, d.deposit], [name, "010-1234-5678", 20000], name);
+      assert.equal(maskPhones(`${name} 공일공 일이삼사 오육칠팔`), `${name} [전화번호]`);
+    }
+    assert.equal(spokenPhoneDigits("공이 일이삼 사오육칠"), "02-123-4567");
+    for (const t of ["월세 천에 오십", "성내동 100-1 원룸", "김영일 사장님 이사"]) assert.equal(spokenPhoneDigits(t), t);
   });
   it("줄여 말한 동 이름(성내→성내동)은 서울 동 이름 표에 있는 말만 동으로 읽는다", () => {
     for (const d of ["성내", "천호", "명일", "암사", "둔촌", "고덕", "상일", "강일", "길", "논현", "역삼"]) {

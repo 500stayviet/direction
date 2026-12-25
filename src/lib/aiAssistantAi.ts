@@ -3,6 +3,7 @@
  * - 보내는 것: 말한 문장 전체(전화번호는 "[전화번호]"로 가림), 채울 칸 이름, 오늘 날짜. 앱에 저장된 값은 보내지 않는다.
  * - 받는 것: 칸별 값만. 형식이 틀린 값은 버린다.
  */
+import { formatPhoneInput, isTalkPhoneComplete } from "./format";
 import { validDate, validTime } from "./scheduleAgenda";
 import type { ReadAgenda } from "./aiAssistantAgenda";
 import type { DealType, RoomType, ScheduleKind } from "./types";
@@ -13,22 +14,44 @@ export const AGENDA_AI_MAX_CALLS = 4;
 const PHONE_RE = /(?:\+?82[-\s.]?)?0\d{1,2}[-\s.]?\d{3,4}[-\s.]?\d{4}/g;
 
 // 한글로 말한 번호("공일공 이삼사오 육칠팔구", "공일공에 …", "010 일이삼사 …"): 공·영·0으로 시작해 숫자 말이 9~11자리 이어지는 것
-const SPOKEN_DIGIT = "[0-9공영일이삼사오육륙칠팔구]";
-const SPOKEN_PHONE_RE = new RegExp(String.raw`(?<![0-9])[0공영](?:\s*(?:[-.,~]|에|의|다시|대시)?\s*${SPOKEN_DIGIT}){8,10}(?!${SPOKEN_DIGIT})`, "g");
+// 말끝의 "이"("…칠팔이에요")는 숫자 2가 아니다
+const SPOKEN_DIGIT = "(?:[0-9공영일삼사오육륙칠팔구]|이(?!에요|예요|요|야|고|며|라))";
+const SPOKEN_NEXT = String.raw`\s*(?:[-.,~]|에|의|다시|대시)?\s*${SPOKEN_DIGIT}`;
+// "김영일 공일공 …"처럼 이름 끝의 "영일"은 번호의 시작이 아니다
+const SPOKEN_START = String.raw`(?<![0-9])(?!(?<=[가-힣])[공영]일\s+[공영]\s*[일1]\s*[공영])`;
+// 가릴 때: 조금 넘치거나 모자라도 가린다
+const SPOKEN_PHONE_RE = new RegExp(`${SPOKEN_START}[0공영](?:${SPOKEN_NEXT}){8,10}(?![0-9])`, "g");
+// 값으로 읽을 때: 휴대폰은 꼭 11자리, 그 밖의 번호는 뒤에 숫자 말이 더 없을 때만(틀린 번호를 넣지 않고 다시 묻는다)
+const SPOKEN_READ_RE = new RegExp(
+  `${SPOKEN_START}(?:[0공영]\\s*[1일](?:${SPOKEN_NEXT}){9}(?![0-9]|\\s*${SPOKEN_DIGIT}(?![가-힣]))|(?<![공영일]\\s*)[0공영]\\s*(?![1일])${SPOKEN_DIGIT}(?:${SPOKEN_NEXT}){7,9}(?!${SPOKEN_NEXT}))`,
+  "g"
+);
+const SPOKEN_TO_DIGIT: Record<string, string> = { 공: "0", 영: "0", 일: "1", 이: "2", 삼: "3", 사: "4", 오: "5", 육: "6", 륙: "6", 칠: "7", 팔: "8", 구: "9" };
+
+/** 한글로 말한 전화번호를 숫자 번호로 바꾼다("공일공 이삼사오 육칠팔구" → "010-2345-6789"). 자릿수가 맞지 않으면 그대로 둔다 */
+export function spokenPhoneDigits(text: string): string {
+  return text.replace(SPOKEN_READ_RE, (m: string, at: number) => {
+    if (!/[가-힣]/.test(m)) return m;
+    const digits = m.replace(/[공영일이삼사오육륙칠팔구]/g, (c) => SPOKEN_TO_DIGIT[c]!).replace(/\D/g, "");
+    if (!isTalkPhoneComplete(digits)) return m;
+    const pad = (c: string | undefined) => (c && !/\s/.test(c) ? " " : "");
+    return `${pad(text[at - 1])}${formatPhoneInput(digits)}${pad(text[at + m.length])}`;
+  });
+}
 
 /** 문장 속 전화번호(숫자·한글로 말한 것 모두)를 "[전화번호]"로 바꾼다. */
 export const maskPhones = (text: string): string => text.replace(PHONE_RE, " [전화번호] ").replace(SPOKEN_PHONE_RE, " [전화번호] ").replace(/\s+/g, " ").trim();
 
 /** 문장 속 첫 전화번호(숫자와 하이픈만). 없으면 undefined. */
 export function extractPhone(text: string): string | undefined {
-  const m = new RegExp(PHONE_RE.source).exec(text);
+  const m = new RegExp(PHONE_RE.source).exec(spokenPhoneDigits(text));
   if (!m) return undefined;
   const digits = m[0].replace(/\D/g, "").replace(/^82/, "0");
   return digits.length >= 9 && digits.length <= 11 ? digits : undefined;
 }
 
 /** 전화번호 부분을 뺀 문장(규칙이 금액·날짜로 잘못 읽지 않게). */
-export const withoutPhones = (text: string): string => text.replace(PHONE_RE, " ");
+export const withoutPhones = (text: string): string => spokenPhoneDigits(text).replace(PHONE_RE, " ");
 
 const SLOT_KEYS: Record<ScheduleKind, string[]> = {
   visit: ["date", "time", "guestName", "dealType", "deposit", "monthlyRent", "address", "roomType", "notes"],

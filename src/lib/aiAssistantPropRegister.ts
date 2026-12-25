@@ -6,6 +6,7 @@
  */
 import { fieldDef, parseYesNoInput, type FieldId } from "@/lib/aiAssistantFields";
 import { koreanAreaDigits } from "@/lib/aiAssistantNormalize";
+import { spokenPhoneDigits } from "@/lib/aiAssistantAi";
 import { placeHint } from "@/lib/aiAssistantPlaceFix";
 import { parseMoneyRange, readPriceMoney, readRentMoney, parseDealTypeInput, parseRoomTypeInput } from "@/lib/aiAssistantRegister";
 import {
@@ -195,7 +196,8 @@ function setPartner(p: PropertyWithUnit): PropertyWithUnit {
 
 const PARTNER_WORD = /공동\s*중개|타\s*부동산|다른\s*부동산/;
 
-function setRole(p: PropertyWithUnit, raw: string): PropertyWithUnit | null {
+function setRole(p: PropertyWithUnit, said: string): PropertyWithUnit | null {
+  const raw = spokenPhoneDigits(said);
   if (p.hasPartnerAgency) return applyDef(p, "partnerPhone", raw) as PropertyWithUnit | null;
   const phone = raw.match(/0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}/);
   const digits = phone ? parsePhoneInput(phone[0]) : null;
@@ -304,7 +306,7 @@ export function answerPropField(s: PropRegState, key: PropRegKey, raw: string): 
 
 /** 한 문장에서 읽을 수 있는 칸을 모두 채운다(이미 채운 칸은 덮어쓰지 않는다) */
 export function readPropSentence(s0: PropRegState, rawIn: string): { state: PropRegState; filled: string[]; error?: string } {
-  const raw = koreanAreaDigits(rawIn);
+  const raw = koreanAreaDigits(spokenPhoneDigits(rawIn));
   let s = s0;
   const filled: string[] = [];
   let error: string | undefined;

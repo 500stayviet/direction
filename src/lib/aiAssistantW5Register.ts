@@ -68,6 +68,10 @@ export const W5_PROP: readonly W5Reg[] = [
   r("성내동 55 원룸 보증금 3백 월세 30", { deposit: 300, monthlyRent: 30 }),
   r("명일동 15-6 b01호 월세 300에 35 원룸", { roomNo: "지하 01호", deposit: 300, monthlyRent: 35 }),
   r("명일동 15-6 비01호 월세 300에 35 원룸", { roomNo: "지하 01호", deposit: 300, monthlyRent: 35 }),
+  // 한글로 받아쓴 전화번호
+  r("성내동 123-4 502호 원룸 월세 1000에 50 임대인 공일공 이삼사오 육칠팔구", { deposit: 1000, monthlyRent: 50, landlordPhone: "010-2345-6789" }),
+  r("성내동 55 투룸 전세 3억 임차인 영일공사삼이일오육칠팔이에요", { deposit: 30000, tenantPhone: "010-4321-5678" }),
+  r("성내동 55 투룸 전세 이억 오천 임차인 공일공에 일이삼사 오육칠팔", { deposit: 25000, tenantPhone: "010-1234-5678" }),
 ];
 
 /** 고객: 키는 CustomerFormDraft 칸 이름 */
@@ -124,6 +128,8 @@ export const W5_CUST: readonly W5Reg[] = [
   r("월세 500에 40-50 원룸 손님", { deposit: 500, monthlyRent: 40, monthlyRentTo: 50 }),
   r("월세 오백에 사십에서 오십 원룸 손님", { deposit: 500, monthlyRent: 40, monthlyRentTo: 50 }),
   r("월세 500~1000에 40~50 원룸 손님", { deposit: 500, depositTo: 1000, monthlyRent: 40, monthlyRentTo: 50 }),
+  r("김철수 공일공 이삼사오 육칠팔구 전세 투룸 이억", { name: "김철수", phone: "010-2345-6789", dealType: "전세", deposit: 20000 }),
+  r("박영희 손님 010 일이삼사 5678 월세 원룸 500에 40", { name: "박영희", phone: "010-1234-5678", deposit: 500, monthlyRent: 40 }),
 ];
 
 type Got = Record<string, unknown>;
