@@ -146,7 +146,7 @@ export function ScheduleLoadSheet(props: PropertySheetProps | CustomerSheetProps
             return <button key={"network:" + p.publicId} type="button" role="radio" aria-checked={on}
               disabled={external.checking} onClick={() => setPicked({id:p.publicId, externalKey:external.key})}
               className="flex min-h-[64px] w-full items-center gap-2.5 py-2 text-left">
-              <PublicLoadRow region={p.region} type={p.roomType} price={visitPriceLabel(p)} agency={p.agency.name}/>
+              <PublicLoadRow region={p.region} type={p.roomType} price={visitPriceLabel(p)} agency={p.agency.name} teamPrivate={p.teamPrivate}/>
               <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${on ? "border-[#3182F6]" : "border-slate-300"}`}>{on ? <span className="h-3 w-3 rounded-full bg-[#3182F6]" /> : null}</span>
             </button>;
           }) : <p className="py-3 text-[12px] text-slate-500">조건에 맞는 협업매물이 없습니다.</p>}

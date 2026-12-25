@@ -18,10 +18,11 @@ export function ScheduleLoadRow({row,property,viewer}: Props) {
   </span>;
 }
 
-export function PublicLoadRow({region,type,price,agency}:{region?:string|null;type?:string|null;price:string;agency?:string|null}) {
+export function PublicLoadRow({region,type,price,agency,teamPrivate}:{region?:string|null;type?:string|null;price:string;agency?:string|null;teamPrivate?:boolean}) {
   return <span className="min-w-0 flex-1 break-keep leading-snug [overflow-wrap:anywhere]">
     <span className="flex flex-wrap items-center gap-x-1 text-[14px] font-bold">
       <PropertyBadges source="저장 사본" joint/>
+      {teamPrivate?<span className="inline-flex h-[18px] items-center rounded-md bg-[#475569] px-1.5 text-[11px] font-bold leading-none text-white">팀원 비공유</span>:null}
       <span className="min-w-0">{[region,type].filter(Boolean).join(" · ") || "협업매물"}</span>
     </span>
     <span className="mt-0.5 block text-[13px] font-semibold text-slate-600">{price}<PriceAuthor name={agency?.trim()}/></span>

@@ -63,3 +63,21 @@ test("공개 항목만 전달하며 지역은 주소·지도·내 매물 등록�
   assert.equal(isDirectVisitProperty(p),false);
   assert.equal(selectedNetworkProperty({...item,roomType:"미등록"}).roomType,undefined);
 });
+
+test("팀원 비공유 표시는 계약·잔금 응답에도 남고, 주소·내부 값은 여전히 나가지 않는다", () => {
+  const base = {publicId:"nm_t",region:"서울 강동구 성내동",roomType:"원룸",dealType:"월세",
+    deposit:1000,monthlyRent:50,agency:{name:"팀원업체",phone:null}};
+  const source = {...base, teamPrivate:true as const, address:"비공개 주소", roomNo:"502호", tenantPhone:"010-0000-0000",
+    user_id:"원본", id:"내부", agency:{...base.agency, privatePhone:"비공개"}};
+  const out = scheduleNetworkProperty(source);
+  assert.deepEqual(out, {...base, teamPrivate:true});
+  const text = JSON.stringify(out);
+  for (const secret of ["비공개 주소","502호","010-0000-0000","원본","내부","비공개"]) assert.ok(!text.includes(secret), secret);
+  // 팀원 비공유가 아닌 항목에는 표시를 만들지 않는다(false·undefined 모두)
+  assert.ok(!("teamPrivate" in scheduleNetworkProperty(base)));
+  assert.ok(!("teamPrivate" in scheduleNetworkProperty({...base, teamPrivate:false as unknown as true})));
+  // 선택해 저장하는 값에는 표시도 지역 외 주소도 들어가지 않는다
+  const picked = selectedNetworkProperty(out);
+  assert.equal(picked.visitExternalId, "nm_t");
+  assert.ok(!JSON.stringify(picked).includes("teamPrivate"));
+});
