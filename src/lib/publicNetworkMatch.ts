@@ -3,7 +3,7 @@
  *
  * - 기준 기록은 요청자 본인 소유·미삭제·미완료 건만 인정한다.
  * - 후보는 network_shared=true 인 타인 건. 같은 팀의 팀 공유 ON 건은 내부 매칭이 우선이라 제외한다.
- * - 같은 팀 구성원이 두 공유를 모두 끈 건도 요약만 후보에 넣는다(번호·채팅 없음, 다른 팀에는 나가지 않음).
+ * - 같은 팀 구성원이 두 공유를 모두 끈 건도 요약만 후보에 넣는다(다른 팀에는 나가지 않음).
  * - 판정은 기존 `propertyMatchesCustomer` 를 그대로 쓴다.
  * - 응답은 공개 허용 항목만으로 새로 구성한다(원본 객체를 펼치지 않는다).
  */
@@ -21,6 +21,7 @@ import {
 } from "@/lib/format";
 import { createHmac } from "node:crypto";
 import { loadPublicPhones } from "@/lib/publicContact";
+import { TEAM_PRIVATE_CHAT_ENABLED } from "@/lib/teamPrivateChatGate";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import {
   BUILDING_KINDS,
@@ -107,7 +108,7 @@ export type PublicNetworkProperty = {
   agency: PublicAgency;
   /** 한국 시간 기준 YYYY-MM-DD */
   registeredDate: string | null;
-  /** 같은 팀 구성원이 공유하지 않은 건 — 번호 공개·채팅 문의 없이 요약만 보인다. 다른 팀에는 나가지 않는다. */
+  /** 같은 팀 구성원이 공유하지 않은 건 — 다른 협업처럼 요약만 보인다. 다른 팀에는 나가지 않는다. */
   teamPrivate?: true;
 };
 
@@ -133,7 +134,7 @@ export type PublicNetworkCustomer = {
   wantsInsurance?: "유" | "무" | null;
   agency: PublicAgency;
   registeredDate: string | null;
-  /** 같은 팀 구성원이 공유하지 않은 건 — 번호 공개·채팅 문의 없이 요약만 보인다. 다른 팀에는 나가지 않는다. */
+  /** 같은 팀 구성원이 공유하지 않은 건 — 다른 협업처럼 요약만 보인다. 다른 팀에는 나가지 않는다. */
   teamPrivate?: true;
 };
 
@@ -400,7 +401,6 @@ export function isExternalCandidate<T extends { contractCompleted?: boolean }>(
  * 같은 팀 구성원이 두 공유를 모두 끈 건 — 요약만 매칭에 쓴다.
  * 소유자가 지금 같은 팀인지는 조회(`loadTeamPrivateCandidates`)가 확인해 `team_private` 로 표시하고,
  * 여기서 나머지 조건을 다시 본다. 다른 팀에 묶여 등록된 기록은 제외한다.
- * 채팅 문의·대화방 카드는 `isExternalCandidate` 만 쓰므로 이 건에는 열리지 않는다.
  */
 export function isTeamPrivateCandidate<T extends { contractCompleted?: boolean }>(
   row: NetworkRow<T>,
@@ -419,7 +419,7 @@ export function isTeamPrivateCandidate<T extends { contractCompleted?: boolean }
   );
 }
 
-function isMatchCandidate<T extends { contractCompleted?: boolean }>(
+export function isMatchCandidate<T extends { contractCompleted?: boolean }>(
   row: NetworkRow<T>,
   viewerUserId: string,
   viewerWorkspaceId: string | null
@@ -430,11 +430,12 @@ function isMatchCandidate<T extends { contractCompleted?: boolean }>(
   );
 }
 
-/** 팀원 비공유 건은 업체가 번호 공개에 동의했더라도 번호를 내보내지 않는다. */
+/** 번호는 다른 협업과 같이 공개에 동의한 업체 번호만 온다(`loadAgencies`). */
 function publicMark(row: NetworkRow<unknown>, agency: PublicAgency) {
-  return row.team_private === true
-    ? { agency: { name: agency.name, phone: null }, teamPrivate: true as const }
-    : { agency: { name: agency.name, phone: agency.phone } };
+  return {
+    agency: { name: agency.name, phone: agency.phone },
+    ...(row.team_private === true ? { teamPrivate: true as const } : {}),
+  };
 }
 
 /** 기준 기록 자격 — 본인 소유·미삭제·미완료만. */
@@ -634,7 +635,7 @@ async function loadCandidates<T>(
 const MAX_TEAM_MEMBERS = 500;
 
 /** 요청자를 뺀 현재 팀 구성원. 팀이 없으면 빈 목록. */
-async function loadTeammateIds(
+export async function loadTeammateIds(
   admin: Admin,
   userId: string,
   workspaceId: string | null
@@ -1345,7 +1346,7 @@ export type InquiryResolveResult =
   | { ok: false; reason: "base_not_found" | "target_unavailable" };
 
 /**
- * 팀원 비공유 건은 문의 대상이 아니다(DB 함수도 협업 공유 ON만 받는다).
+ * 팀원 비공유 건은 DB 054 적용 뒤 스위치를 켰을 때만 문의 대상이 된다.
  * 로그인, 기준 기록 소유권, 후보 공유 상태(협업 공유 ON·팀 공유 중복 제외),
  * 삭제·완료, 매칭 조건을 모두 다시 확인한다. 공유 해제·완료·삭제된 건은 target_unavailable.
  */
@@ -1357,7 +1358,8 @@ export async function resolveInquiryTarget(
     baseId: string;
     targetPublicId: string;
     filter?: MatchAmountFilter | null;
-  }
+  },
+  allowTeamPrivate = TEAM_PRIVATE_CHAT_ENABLED
 ): Promise<InquiryResolveResult> {
   const secret = networkMatchSecret();
   const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
@@ -1365,7 +1367,9 @@ export async function resolveInquiryTarget(
   if (input.baseKind === "customer") {
     const base = await loadOwnedBase<Customer>(admin, "customers", input.baseId, viewerUserId);
     if (!base || !isOwnedBase(base, viewerUserId)) return { ok: false, reason: "base_not_found" };
-    const candidates = await loadCandidates<ListedProperty>(admin, "listed_properties", viewerUserId);
+    const candidates = allowTeamPrivate
+      ? await loadMatchCandidates<ListedProperty>(admin, "listed_properties", viewerUserId, viewerWorkspaceId)
+      : await loadCandidates<ListedProperty>(admin, "listed_properties", viewerUserId);
     const hit = candidates.find((r) => publicIdFor("property", r.id, secret) === input.targetPublicId);
     if (!hit) return { ok: false, reason: "target_unavailable" };
     const agencies = await loadAgencies(admin, [hit.user_id]);
@@ -1397,7 +1401,9 @@ export async function resolveInquiryTarget(
 
   const base = await loadOwnedBase<ListedProperty>(admin, "listed_properties", input.baseId, viewerUserId);
   if (!base || !isOwnedBase(base, viewerUserId)) return { ok: false, reason: "base_not_found" };
-  const candidates = await loadCandidates<Customer>(admin, "customers", viewerUserId);
+  const candidates = allowTeamPrivate
+    ? await loadMatchCandidates<Customer>(admin, "customers", viewerUserId, viewerWorkspaceId)
+    : await loadCandidates<Customer>(admin, "customers", viewerUserId);
   const hit = candidates.find((r) => publicIdFor("customer", r.id, secret) === input.targetPublicId);
   if (!hit) return { ok: false, reason: "target_unavailable" };
   const agencies = await loadAgencies(admin, [hit.user_id]);

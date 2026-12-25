@@ -64,7 +64,7 @@ async function expectNoSecrets(scope: Locator) {
   }
 }
 
-/** 팀원 비공유 건 — 상호와 동까지만 보이고 정확한 주소·업체 번호·전화·채팅은 없다 */
+/** 팀원 비공유 건 — 상호와 동까지만 보이고 정확한 주소와 공개에 동의하지 않은 업체 번호는 없다 */
 async function expectSummaryOnly(scope: Locator, shopName: string, phone: string, jibun: string) {
   await expect(scope.getByText(shopName, { exact: false }).first()).toBeVisible({ timeout: 30_000 });
   await expect(scope.getByText("천호동", { exact: false }).first()).toBeVisible();
@@ -72,7 +72,6 @@ async function expectSummaryOnly(scope: Locator, shopName: string, phone: string
   await expect(scope.getByText(phone, { exact: false })).toHaveCount(0);
   await expect(scope.getByText(jibun, { exact: false })).toHaveCount(0);
   await expect(scope.locator('a[href^="tel:"]')).toHaveCount(0);
-  await expect(scope.getByTestId("network-card-chat")).toHaveCount(0);
   await expectNoSecrets(scope);
 }
 

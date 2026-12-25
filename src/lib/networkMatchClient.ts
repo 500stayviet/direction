@@ -3,6 +3,7 @@
  * 외부 공개 ID(nm_…)와 내부 원본 ID 영역을 섞지 않도록 신규 기록·제외 키를 외부 전용으로 만든다.
  * 내부 매칭과의 중복 제거는 서버 판정에 맡기고, 공개 ID와 내부 ID를 직접 비교하지 않는다.
  */
+import { TEAM_PRIVATE_CHAT_ENABLED } from "@/lib/teamPrivateChatGate";
 import type { NetworkScheduleKind, ScheduleNetworkProperty } from "./scheduleNetworkProperties";
 import { SCHEDULE_NETWORK_PICKER_ENABLED } from "./scheduleNetworkGate";
 import { formatManReadable } from "@/lib/format";
@@ -439,6 +440,11 @@ export function compactPublicRegions(regions: readonly string[]): string {
     ...(whole ? [gu] : []),
     ...(dongs.length ? [`${gu} · ${dongs.join(", ")}`] : []),
   ]).join(" / ");
+}
+
+/** 채팅 문의를 보일지 — 팀원 비공유 건은 DB 준비 스위치를 따른다. 서버도 같은 스위치로 다시 막는다. */
+export function networkChatOpen(item: Pick<NetworkMatchItem, "teamPrivate">): boolean {
+  return !item.teamPrivate || TEAM_PRIVATE_CHAT_ENABLED;
 }
 
 export type NetworkItemSummary = {

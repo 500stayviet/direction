@@ -1,6 +1,7 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import {
-  isExternalCandidate,
+  isMatchCandidate,
+  loadTeammateIds,
   toPublicCustomer,
   toPublicProperty,
   type InquiryRowState,
@@ -155,7 +156,7 @@ async function loadRowsById<T>(admin: Admin, table: "customers" | "listed_proper
  * 방 목록(또는 한 방)의 내 카드·상대 공개 카드를 한꺼번에 검증해 만든다.
  * - 링크의 양쪽 소유자가 방의 소유자와 같고 viewer 가 정확히 한쪽일 때만.
  * - 내 기록: 내 소유·미삭제이면 본인에게 공개 형식으로(비공유여도).
- * - 상대 기록: 상대 소유이며 isExternalCandidate(협업 공유 ON·미삭제·미완료·팀 중복 제외)일 때만. 아니면 null.
+ * - 상대 기록: 상대 소유이며 매칭 화면과 같은 자격(협업 공유 ON 또는 지금 같은 팀원의 비공유, 미삭제·미완료·팀 중복 제외)일 때만. 아니면 null.
  * 스냅샷(target_summary)은 사용하지 않는다. 실패는 예외 — 호출부가 보강만 생략한다.
  */
 export async function loadThreadMatchData(admin: Admin, threads: ThreadRow[], viewer: string): Promise<Map<string, ThreadMatchData>> {
@@ -196,11 +197,19 @@ export async function loadThreadMatchData(admin: Admin, threads: ThreadRow[], vi
     }),
   ]);
   const rowOf = (kind: MatchKind, owner: string, id: string): NetworkRow<unknown> | undefined => (kind === "customer" ? customers : properties).get(ownerKey(owner, id));
+  // 공유하지 않은 상대 기록이 있을 때만 지금 같은 팀인지 확인한다
+  const unshared = plans.some((p) => {
+    const r = rowOf(p.otherKind, p.otherOwner, p.otherId);
+    return r && !r.network_shared && !r.workspace_shared;
+  });
+  const teammates = new Set(unshared ? await loadTeammateIds(admin, viewer, workspaceId) : []);
   for (const p of plans) {
     const ownRow = rowOf(p.own.kind, viewer, p.own.id);
     const validOwn = ownRow && ownRow.user_id === viewer && !ownRow.deleted_at ? ownRow : null;
-    const otherRow = rowOf(p.otherKind, p.otherOwner, p.otherId);
-    const validOther = otherRow && otherRow.user_id === p.otherOwner && isExternalCandidate(otherRow as NetworkRow<{ contractCompleted?: boolean }>, viewer, workspaceId)
+    const found = rowOf(p.otherKind, p.otherOwner, p.otherId);
+    const otherRow = found && !found.network_shared && !found.workspace_shared && teammates.has(found.user_id)
+      ? { ...found, team_private: true as const } : found;
+    const validOther = otherRow && otherRow.user_id === p.otherOwner && isMatchCandidate(otherRow as NetworkRow<{ contractCompleted?: boolean }>, viewer, workspaceId)
       ? otherRow : null;
     out.set(p.thread.id, {
       ownRecord: validOwn ? ownInquiryCardOf(p.own.kind, p.own.id, validOwn.payload) : null,

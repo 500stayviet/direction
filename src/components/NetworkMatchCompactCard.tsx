@@ -5,7 +5,7 @@ import { ListConditionBadges } from "@/components/ListConditionBadges";
 import { PhoneHandsetIcon } from "@/components/PhoneLink";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { displayRoomType } from "@/lib/constants";
-import { compactPublicRegions, summarizeNetworkItem, type NetworkBaseKind, type NetworkMatchItem } from "@/lib/networkMatchClient";
+import { compactPublicRegions, networkChatOpen, summarizeNetworkItem, type NetworkBaseKind, type NetworkMatchItem } from "@/lib/networkMatchClient";
 import { unreadBadgeText } from "@/lib/inquiryUnread";
 import { listCardBudgetText, publicCustomerConditions, publicPropertyConditions, type ListConditionRows } from "@/lib/listCardPresentation";
 import { formatCardAddress } from "@/lib/seoulRegions";
@@ -57,11 +57,11 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
           <span className="max-w-full break-keep text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">{displayRoomType(item.roomType ?? undefined, item.buildingKind ?? undefined)}</span>
         </div>
         <div className="flex min-w-0 flex-1 flex-col px-2.5 pb-1 pt-3">
-          <ListCardInfo actions={item.teamPrivate ? null : <>
-            <button type="button" data-testid="network-card-chat" aria-label={unread ? `채팅 문의, 미읽음 ${unread}건` : "채팅 문의"} disabled={!ready} className={`${action} disabled:opacity-50`} onClick={(e) => { e.stopPropagation(); onChat(); }}>
+          <ListCardInfo actions={<>
+            {networkChatOpen(item) && <button type="button" data-testid="network-card-chat" aria-label={unread ? `채팅 문의, 미읽음 ${unread}건` : "채팅 문의"} disabled={!ready} className={`${action} disabled:opacity-50`} onClick={(e) => { e.stopPropagation(); onChat(); }}>
               <span className={icon}><svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/><circle cx="8" cy="11" r=".8"/><circle cx="12" cy="11" r=".8"/><circle cx="16" cy="11" r=".8"/></svg></span>
               {unread > 0 && <span data-testid="network-card-unread" className="absolute right-0 top-0 min-w-[17px] rounded-full border border-white bg-[#DC2626] px-1 text-center text-[10px] font-extrabold leading-[15px] text-white">{unreadBadgeText(unread)}</span>}
-            </button>
+            </button>}
             {phone ? (
               <a href={`tel:${phone}`} aria-label="협업업체 전화" className={action} onClick={(e) => { e.stopPropagation(); onCall(); }}>
                 <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>

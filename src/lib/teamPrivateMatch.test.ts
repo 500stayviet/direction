@@ -12,6 +12,9 @@ import {
   type NetworkRow,
 } from "./publicNetworkMatch";
 import { readNetworkMatchSnapshot, saveNetworkMatchSnapshot } from "./networkMatchSnapshot";
+import { networkChatOpen } from "./networkMatchClient";
+import { TEAM_PRIVATE_CHAT_ENABLED } from "./teamPrivateChatGate";
+import { loadThreadMatchData } from "./serverInquiryOwnCard";
 import { canEnterMatchPool } from "./matchPoolEligibility";
 
 /**
@@ -44,7 +47,7 @@ const propertyPayload = {
 };
 const LEAKS = [
   "비밀", "담당자실명", "고객메모", "매물메모", "비번", "777-8", "암사동", "37.5123", "127.1234", MATE, "raw-",
-  "010-1111-2222", "01011112222", "010-3333-4444", "01033334444", "010-5555-6666", "02-777-8888", "010-9999-0000", "0212345678",
+  "010-1111-2222", "01011112222", "010-3333-4444", "01033334444", "010-5555-6666", "02-777-8888", "010-9999-0000",
 ];
 
 function rec(id: string, user: string, payload: Record<string, unknown>, over: Record<string, unknown> = {}): Row {
@@ -57,10 +60,11 @@ const cust = (id: string, user: string, over = {}, more = {}) => rec(id, user, {
 const prop = (id: string, user: string, over = {}, more = {}) => rec(id, user, { ...propertyPayload, ...more }, over);
 
 /** 조건을 실제로 적용하는 가짜 DB */
-function db(tables: { customers?: Row[]; listed_properties?: Row[]; members?: Record<string, string> }, failMembers = false) {
+function db(tables: { customers?: Row[]; listed_properties?: Row[]; members?: Record<string, string>; links?: Record<string, unknown>[] }, failMembers = false) {
   const members = tables.members ?? { [ME]: TEAM, [MATE]: TEAM };
   const source = (t: string): Record<string, unknown>[] => {
     if (t === "workspace_members") return Object.entries(members).map(([user_id, workspace_id]) => ({ user_id, workspace_id }));
+    if (t === "property_inquiry_thread_links") return tables.links ?? [];
     if (t === "profiles") return [ME, MATE, OTHER].map((id) => ({ id, shop_name: "강동공인", phone: "0212345678" }));
     return (t === "customers" ? tables.customers : tables.listed_properties) ?? [];
   };
@@ -91,7 +95,7 @@ function db(tables: { customers?: Row[]; listed_properties?: Row[]; members?: Re
     },
     rpc: async (name: string) => name === "network_match_revision"
       ? { data: [{ candidates: 1, agencies: 1 }], error: null }
-      // 소유자가 번호 공개에 동의한 상황 — 그래도 비공유 건에서는 나가면 안 된다
+      // 소유자가 업체 번호 공개에 동의한 상황
       : { data: [{ user_id: MATE, phone: "0212345678" }], error: null },
   };
   return admin as never;
@@ -110,7 +114,8 @@ describe("팀원 비공유 매칭", () => {
     assert.equal(r?.matches.length, 1);
     const m = r!.matches[0];
     assert.equal(m.teamPrivate, true);
-    assert.deepEqual(m.agency, { name: "강동공인", phone: null });
+    // 다른 협업과 같이 공개에 동의한 업체 번호는 보인다
+    assert.deepEqual(m.agency, { name: "강동공인", phone: "0212345678" });
     assert.equal("region" in m && m.region, "서울 강동구 천호동");
     const text = JSON.stringify(r);
     for (const leak of LEAKS) assert.ok(!text.includes(leak), leak);
@@ -167,15 +172,38 @@ describe("팀원 비공유 매칭", () => {
     assert.deepEqual((await loadNetworkAlertPairs(mineP, ME)).map((p) => p.publicId), [cid]);
   });
 
-  it("채팅 문의 대상이 아니고, 원본을 보내는 팀 매칭 풀에도 들어가지 않는다", async () => {
-    const r = await resolveInquiryTarget(
-      db({ customers: [cust("raw-c", ME)], listed_properties: [prop("raw-p", MATE)] }), ME,
-      { baseKind: "customer", baseId: "raw-c", targetPublicId: publicIdFor("property", "raw-p", SECRET) }
-    );
-    assert.deepEqual(r, { ok: false, reason: "target_unavailable" });
+  it("원본을 보내는 팀 매칭 풀에는 들어가지 않는다", () => {
     const row = prop("raw-p", MATE);
     assert.equal(isExternalCandidate(row as unknown as NetworkRow<{ contractCompleted?: boolean }>, ME, TEAM), false);
     assert.equal(canEnterMatchPool(row as never, ME), false);
+  });
+
+  it("채팅 문의는 스위치를 켠 경우에만, 지금 같은 팀원의 건에만 열린다", async () => {
+    const ask = (members: Record<string, string>, on: boolean, over = {}) => resolveInquiryTarget(
+      db({ customers: [cust("raw-c", ME)], listed_properties: [prop("raw-p", MATE, over)], members }), ME,
+      { baseKind: "customer", baseId: "raw-c", targetPublicId: publicIdFor("property", "raw-p", SECRET) }, on
+    );
+    const team = { [ME]: TEAM, [MATE]: TEAM };
+    const denied = { ok: false, reason: "target_unavailable" };
+    assert.deepEqual(await ask(team, false), denied);
+    const ok = await ask(team, true);
+    assert.ok(ok.ok && ok.target.ownerId === MATE && ok.target.targetState.network_shared === false);
+    assert.deepEqual(await ask({ [ME]: TEAM }, true), denied);
+    assert.deepEqual(await ask({ [ME]: TEAM, [MATE]: "team-2" }, true), denied);
+    assert.deepEqual(await ask(team, true, { workspace_shared: true }), denied);
+    assert.equal(networkChatOpen({ teamPrivate: true }), TEAM_PRIVATE_CHAT_ENABLED);
+    assert.equal(networkChatOpen({}), true);
+  });
+
+  it("채팅방의 상대 카드도 지금 같은 팀원의 비공유 건만 요약으로 보인다", async () => {
+    const thread = { id: "t1", customer_owner_id: ME, property_owner_id: MATE } as never;
+    const links = [{ thread_id: "t1", customer_owner_id: ME, property_owner_id: MATE, customer_id: "raw-c", property_id: "raw-p" }];
+    const card = async (members?: Record<string, string>) => (await loadThreadMatchData(
+      db({ customers: [cust("raw-c", ME)], listed_properties: [prop("raw-p", MATE)], members, links }), [thread], ME)).get("t1")?.matchCards.other;
+    const text = JSON.stringify(await card());
+    assert.match(text, /천호동/);
+    for (const leak of LEAKS) assert.ok(!text.includes(leak), leak);
+    assert.equal(await card({ [ME]: TEAM }), null);
   });
 
   it("비공유 건의 수정·공유 전환·팀원 변동이 있으면 다시 조회한다", async () => {

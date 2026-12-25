@@ -12,7 +12,7 @@ test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
 });
 
-// 팀원이 공유하지 않은 건도 요약으로 매칭한다. 정확한 주소·번호·채팅은 나오지 않는다(publicNetworkMatch)
+// 팀원이 공유하지 않은 건도 요약으로 매칭한다. 정확한 주소·고객 정보는 나오지 않는다(publicNetworkMatch)
 test("팀원 매물 — 비공유여도 가린 채 매칭하고 팀 공유하면 팀 매칭으로 바뀐다", async ({ browser }) => {
   const pair = await createTeamPair(browser);
   const ownerAuth = await getAppAuth(pair.ownerPage);

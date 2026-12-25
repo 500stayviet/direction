@@ -10,7 +10,7 @@ import { SwipeRevealRow } from "@/components/SwipeRevealRow";
 import { CHECK_ERROR_TEXT, ExcludeConfirmModal } from "@/components/MatchListPanel";
 import type { CardCheck } from "@/lib/matchPoolFreshness";
 import {
-  summarizeNetworkItem,
+  networkChatOpen, summarizeNetworkItem,
   type NetworkBaseKind,
   type NetworkMatchItem,
 } from "@/lib/networkMatchClient";
@@ -261,13 +261,13 @@ export function useNetworkCardController({
       <Modal
         open={phoneDialogOpen}
         title={foundPhone ? "업체 전화번호를 확인했어요" : "공개된 업체 전화번호가 없어요"}
-        description={foundPhone ? "전화를 걸어 주세요." : "채팅으로 문의해 주세요."}
+        description={foundPhone ? "전화를 걸어 주세요." : phoneItem && !networkChatOpen(phoneItem) ? "등록한 팀원에게 직접 확인해 주세요." : "채팅으로 문의해 주세요."}
         onClose={cancelPhoneAsk}
         position="center"
         dense
         overlayClassName="z-[80]"
       >
-        <div className="grid grid-cols-2 gap-2" data-testid="network-phone-dialog">
+        <div className="grid auto-cols-fr grid-flow-col gap-2" data-testid="network-phone-dialog">
           <button type="button" onClick={cancelPhoneAsk} className="min-h-[44px] rounded-xl bg-gray-100 text-sm font-bold text-gray-700">
             닫기
           </button>
@@ -275,7 +275,7 @@ export function useNetworkCardController({
             <PhoneLink phone={foundPhone} showIcon={false} onCall={() => { if (phoneItem) onOpen?.(phoneItem.publicId); }} className="!flex min-h-[44px] !items-center !justify-center !rounded-xl !bg-[#0E7490] text-sm !font-bold !text-white">
               전화 걸기
             </PhoneLink>
-          ) : (
+          ) : phoneItem && !networkChatOpen(phoneItem) ? null : (
             <button type="button" onClick={() => { if (phoneAsk) void startInquiry(phoneAsk.id); }} className="min-h-[44px] rounded-xl bg-[#0E7490] text-sm font-bold text-white">
               채팅 문의
             </button>

@@ -9,7 +9,7 @@ import { displayRoomType } from "@/lib/constants";
 import { formatMoney, formatPhone } from "@/lib/format";
 import { conditionDetailParts, publicCustomerConditions, publicPropertyConditions } from "@/lib/listCardPresentation";
 import { unreadBadgeText } from "@/lib/inquiryUnread";
-import { compactPublicRegions, summarizeNetworkItem, type NetworkBaseKind, type NetworkMatchItem } from "@/lib/networkMatchClient";
+import { compactPublicRegions, networkChatOpen, summarizeNetworkItem, type NetworkBaseKind, type NetworkMatchItem } from "@/lib/networkMatchClient";
 import type { PublicNetworkCustomer, PublicNetworkProperty } from "@/lib/publicNetworkMatch";
 import { formatCardAddress } from "@/lib/seoulRegions";
 
@@ -49,6 +49,7 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCa
   const property = kind === "customer" ? (item as PublicNetworkProperty) : null;
   const customer = kind === "property" ? (item as PublicNetworkCustomer) : null;
   const summary = summarizeNetworkItem(kind, item);
+  const chatOpen = networkChatOpen(item);
   const phone = ready && summary.phone && /^[0-9]{8,11}$/.test(summary.phone) ? summary.phone : null;
   const amount = item.dealType && summary.title.startsWith(`${item.dealType} `)
     ? summary.title.slice(item.dealType.length + 1)
@@ -87,11 +88,12 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCa
           <span className={detailContactLabel}>등록 업체</span>
           <p className="text-[15px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{summary.agencyName}</p>
         </div>
-        {item.teamPrivate ? (
+        {item.teamPrivate && (
           <p className="break-keep rounded-xl bg-[#F1F5F9] px-3 py-2.5 text-[13px] font-semibold leading-snug text-slate-700" data-testid="network-detail-team-private">
-            팀원이 공유하지 않은 {property ? "매물" : "고객"}이라 요약만 보여요. 자세한 내용은 등록한 팀원에게 확인해 주세요.
+            팀원이 공유하지 않은 {property ? "매물" : "고객"}이라 요약만 보여요.
           </p>
-        ) : <div className="grid grid-cols-2 gap-2" data-testid="network-detail-contact">
+        )}
+        <div className={`grid gap-2 ${chatOpen ? "grid-cols-2" : "grid-cols-1"}`} data-testid="network-detail-contact">
           {phone ? (
             <PhoneLink phone={phone} showIcon={false} onCall={onCall} className={`${detailContactBox} !flex-col`}>
               <span className={detailContactLabel}>업체 전화</span>
@@ -104,14 +106,14 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCa
               <span className="text-[16px] font-extrabold">{checkingPhone ? "확인 중..." : "전화 걸기"}</span>
             </button>
           )}
-          <button type="button" disabled={!ready} onClick={onChat} className={`${detailContactBox} disabled:opacity-50`}>
+          {chatOpen && <button type="button" disabled={!ready} onClick={onChat} className={`${detailContactBox} disabled:opacity-50`}>
             <span className={detailContactLabel}>업체 문의</span>
             <span className="text-[16px] font-extrabold">
               채팅 문의
               {unread > 0 ? <span className="ml-1.5 rounded-full bg-[#DC2626] px-1.5 text-[11px] text-white">{unreadBadgeText(unread)}</span> : null}
             </span>
-          </button>
-        </div>}
+          </button>}
+        </div>
       </div>
 
       <Info label="금액" value={amount} testId="network-detail-amount" />
