@@ -9,6 +9,9 @@ import { createId } from "@/lib/id";
 import { getListedProperties } from "@/lib/storage";
 import { peekCurrentUser } from "@/lib/auth";
 import type { ListedProperty, Property } from "@/lib/types";
+import { applyListedToProperty } from "@/lib/visitPropertySource";
+
+export { applyListedToProperty };
 
 interface PropertyLoadPickerProps {
   onSelect: (property: ListedProperty) => void;
@@ -120,26 +123,6 @@ export function PropertyLoadPicker({ onSelect }: PropertyLoadPickerProps) {
       </Modal>
     </>
   );
-}
-
-/** 리스트 매물 → 일정 매물 슬롯에 복사 (슬롯 id·방문 약속 시간은 유지) */
-export function applyListedToProperty(
-  currentId: string,
-  listed: ListedProperty,
-  arriveTime = ""
-): Property {
-  const {
-    createdAt,
-    updatedAt,
-    contractCompleted,
-    ...rest
-  } = listed;
-  return {
-    ...rest,
-    id: currentId,
-    arriveTime,
-    listedFromId: listed.id,
-  };
 }
 
 export function isLockedListedProperty(property: Property): boolean {
