@@ -5,6 +5,7 @@
  * AI는 값을 읽거나 저장하지 않는다. 저장은 화면과 같은 upsertCustomer 흐름(중복 번호 확인 포함)만 쓴다.
  */
 import { koreanAreaDigits } from "@/lib/aiAssistantNormalize";
+import { placeHint } from "@/lib/aiAssistantPlaceFix";
 import { custFieldDef, type CustFieldId } from "@/lib/aiAssistantCustomerFields";
 import { parseBuildingKind, parseMoneyInput, parsePhoneInput } from "@/lib/aiAssistantFields";
 import { PROPERTY_OPTIONS, ROOM_TYPES, needsRoomBathCounts } from "@/lib/constants";
@@ -18,7 +19,7 @@ import {
   type CustomerFormDraft,
 } from "@/lib/customerFormDraft";
 import { getMissingCustomerFields, type CustomerFieldKey } from "@/lib/customerValidation";
-import { formatDepositRent, formatPhoneInput } from "@/lib/format";
+import { formatDepositRent, formatMoney, formatPhoneInput } from "@/lib/format";
 import { formatDisplayDate } from "@/lib/date";
 import { groupDongsByGu } from "@/lib/preferredLocation";
 import type { BuildingKind, Customer, DealType, RoomType } from "@/lib/types";
@@ -359,7 +360,10 @@ export function readCustSentence(s: CustRegState, rawIn: string): { state: CustR
     if ((has === "유" || has === "무") || def.state(d as unknown as Customer) === "noSlot") return;
     put(def.label, applyDef(d, h.id, seg));
   });
-  if (!d.preferredDongs.length) put("희망 지역", applyDef(d, "custLocation", raw));
+  // 말한 구·동 이름이 서울에 없거나 그 구에 속하지 않으면 비슷한 이름을 되묻는다(조용히 바꿔 넣지 않는다)
+  const placeFix = !d.preferredDongs.length ? placeHint(raw, { jibun: false }) : null;
+  if (placeFix) error ??= placeFix.message;
+  else if (!d.preferredDongs.length) put("희망 지역", applyDef(d, "custLocation", raw));
   if (d.roomType !== "토지") {
     const mv = raw.search(/입주/);
     // 입주 말은 다음 조건 말(대출·보증보험·엘리베이터·주차·메모) 앞까지만 본다
@@ -392,6 +396,24 @@ export function readCustSentence(s: CustRegState, rawIn: string): { state: CustR
 /** 등록폼에서 비어 있는 필수 칸(화면 순서). 이름은 한 번 물어본다 */
 export function custRegMissing(s: CustRegState): CustomerFieldKey[] {
   return getMissingCustomerFields(customerValidationInputFromDraft(s.draft, { requireArea: true }));
+}
+
+/** 읽은 칸을 알리는 말. 틀리면 안 되는 값(금액·전화번호·주소)은 값까지 되읽어 말로 고치게 한다 */
+export function readLead(filled: readonly string[], back: string): string {
+  if (!filled.length) return "";
+  return `${filled.join("·")}을(를) 읽었어요${back ? ` (${back}). 틀린 것이 있으면 바로 말씀해 주세요` : ""}. `;
+}
+
+/** 읽은 칸 중 금액·전화번호·희망 지역의 값을 되읽는 말(없으면 빈 문자열) */
+export function custReadBack(d: CustomerFormDraft, filled: readonly string[]): string {
+  const out: string[] = [];
+  const sale = effectiveCustomerDealType(d) === "매매";
+  const range = (a: number, b: number, noun: string) => `${noun} ${formatMoney(a)}원${b > a ? `~${formatMoney(b)}원` : ""}`;
+  if (filled.includes("보증금") || filled.includes("매매가")) out.push(range(d.deposit, d.depositTo, sale ? "매매가" : "보증금"));
+  if (filled.includes("월세")) out.push(range(d.monthlyRent, d.monthlyRentTo, "월세"));
+  if (filled.includes("전화번호")) out.push(`전화 ${formatPhoneInput(d.phone)}`);
+  if (filled.includes("희망 지역") && d.preferredDongs.length) out.push(`지역 ${d.preferredDongs.map((x) => x.split("|").reverse().join(" ")).join(", ")}`);
+  return out.join(", ");
 }
 
 // ── 빠진 칸을 묶음으로 알리기(앱 고객 입력 단계 `customerSteps` 순서) ───────────────

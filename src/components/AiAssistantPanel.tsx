@@ -44,8 +44,8 @@ import { visitConvToProperties } from "@/lib/agendaVisitProperties";
 import { applyListedToProperty, listedToScheduleProperty } from "@/components/PropertyLoadPicker";
 import { createId } from "@/lib/id";
 import { MAX_SCHEDULE_PROPERTIES } from "@/lib/constants";
-import { CUST_REG_CANCEL, CUST_REG_OPENING, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custRegBuild, custRegChoices, custRegGuide, custRegNextKey, custRegSummary, newCustReg, readCustSentence, type CustRegState } from "@/lib/aiAssistantRegister";
-import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropDetail, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegGuide, PROP_REG_OPENING, propRegDetailAsk, propRegDetailChoices, propRegDetailOf, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
+import { CUST_REG_CANCEL, CUST_REG_OPENING, CUST_REG_SAVE, CUST_REG_TTL_MS, answerCustField, custRegAskText, custReadBack, custRegBuild, custRegChoices, custRegGuide, custRegNextKey, custRegSummary, newCustReg, readCustSentence, readLead, type CustRegState } from "@/lib/aiAssistantRegister";
+import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropDetail, propReadBack, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegGuide, PROP_REG_OPENING, propRegDetailAsk, propRegDetailChoices, propRegDetailOf, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
 import { findCustomerBySamePhone, findRegistrationDuplicate } from "@/lib/duplicateEntity";
 import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadCustomersList, loadPropertyDetail, loadSchedulesList, upsertCustomer, upsertListedProperty, upsertSchedule } from "@/lib/storage";
 import { completeShareWarning } from "@/lib/networkShare";
@@ -301,6 +301,8 @@ export function AiAssistantPanel({
     autoStart: false,
     onTranscript: (spoken) => handle(spoken),
     onSilence: () => reply(SILENCE_TEXT),
+    // 등록 중 여러 칸을 보여 준 안내(묻는 칸이 없음)에 답하는 때는 길게 말하므로 더 기다린다
+    multi: () => (propReg.current ? propReg.current.asking == null : custReg.current ? custReg.current.asking == null : false),
   });
   const listening = voice.state === "listening";
   // 안내 소리가 나는 동안에도 마이크 자리는 유지한다(마이크를 쓸 수 있는 기기에서만)
@@ -460,7 +462,7 @@ export function AiAssistantPanel({
       custReg.current = { ...read.state, asking: null, stage: "ask", startedAt: Date.now() };
       return void reply(`[고객 등록 중] ${CUST_REG_OPENING}`, { actions: [CUST_REG_CANCEL] });
     }
-    const lead = read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : "";
+    const lead = readLead(read.filled, custReadBack(read.state.draft, read.filled));
     custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${lead}`);
   };
   const custRegSave = async (s: CustRegState) => {
@@ -512,7 +514,7 @@ export function AiAssistantPanel({
       propReg.current = { ...read.state, asking: null, stage: "ask", startedAt: Date.now() };
       return void reply(`[매물 등록 중] ${PROP_REG_OPENING}`, { actions: [PROP_REG_CANCEL] });
     }
-    propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`);
+    propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${readLead(read.filled, propReadBack(read.state.p, read.filled))}`);
   };
   const propRegSave = async (s: PropRegState) => {
     if (propRegBusy.current) return;
@@ -569,7 +571,7 @@ export function AiAssistantPanel({
         return void reply(`[매물 등록 중] ${propRegDetailAsk(detailId)}`, { actions: ["건너뛰기"] }), true;
       }
       const fix = readPropSentence({ ...s, stage: "ask" }, t);
-      if (fix.filled.length) return void propRegAsk(fix.state, `${fix.filled.join("·")}을(를) 읽었어요. `), true;
+      if (fix.filled.length) return void propRegAsk(fix.state, readLead(fix.filled, propReadBack(fix.state.p, fix.filled))), true;
       reply("[매물 등록 중] 저장하려면 [저장하기], 그만두려면 [등록 취소]를 눌러 주세요.", { actions: [...propRegDetailChoices(s), PROP_REG_SAVE, PROP_REG_CANCEL] });
       return true;
     }
@@ -580,7 +582,7 @@ export function AiAssistantPanel({
       if (ans) return void propRegAsk(ans), true;
     }
     const read = readPropSentence(s, t);
-    if (read.filled.length || read.error) return void propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`), true;
+    if (read.filled.length || read.error) return void propRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${readLead(read.filled, propReadBack(read.state.p, read.filled))}`), true;
     // 칸을 하나 묻고 있지 않을 때는 어느 칸인지 모르는 말(예: 숫자만)이다. 칸 이름과 함께 말하게 한다
     if (!key) {
       reply(`[매물 등록 중] 어느 칸인지 못 읽었어요. 칸 이름과 함께 말씀해 주세요.\n${propRegGuide(s).text}`, { actions: [PROP_REG_CANCEL] });
@@ -608,7 +610,7 @@ export function AiAssistantPanel({
       }
       // 확인 단계에서 새 내용을 말하면 고쳐 읽고 다시 확인한다
       const fix = readCustSentence({ ...s, stage: "ask" }, t);
-      if (fix.filled.length) return void custRegAsk(fix.state, `${fix.filled.join("·")}을(를) 읽었어요. `), true;
+      if (fix.filled.length) return void custRegAsk(fix.state, readLead(fix.filled, custReadBack(fix.state.draft, fix.filled))), true;
       reply("[고객 등록 중] 저장하려면 [저장하기], 그만두려면 [등록 취소]를 눌러 주세요.", { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
       return true;
     }
@@ -621,7 +623,7 @@ export function AiAssistantPanel({
     }
     // 묻는 칸의 대답이 아니면 한 문장에서 다른 칸이라도 읽는다
     const read = readCustSentence(s, t);
-    if (read.filled.length || read.error) return void custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${read.filled.length ? `${read.filled.join("·")}을(를) 읽었어요. ` : ""}`), true;
+    if (read.filled.length || read.error) return void custRegAsk(read.state, `${read.error ? `${read.error} ` : ""}${readLead(read.filled, custReadBack(read.state.draft, read.filled))}`), true;
     // 칸을 하나 묻고 있지 않을 때는 어느 칸인지 모르는 말(예: 숫자만)이다. 칸 이름과 함께 말하게 한다
     if (!key) {
       reply(`[고객 등록 중] 어느 칸인지 못 읽었어요. 칸 이름과 함께 말씀해 주세요.\n${custRegGuide(s).text}`, { actions: [CUST_REG_CANCEL] });
@@ -2046,7 +2048,9 @@ export function AiAssistantPanel({
       endSpeech(false);
       voice.start();
     } else if (listening) {
-      voice.stop();
+      // 말한 것이 기다리는 중이면 기다리지 않고 바로 보낸다. 없으면 마이크를 끈다
+      if (voice.pending) voice.flush();
+      else voice.stop();
     } else {
       voice.start();
     }
@@ -2239,13 +2243,13 @@ export function AiAssistantPanel({
             type="button"
             className="aiasst-mic"
             data-on={voiceLayout && !speaking ? "1" : undefined}
-            aria-label={speaking ? "안내를 멈추고 말하기" : voiceLayout ? "마이크 끄기" : "마이크 켜기"}
+            aria-label={speaking ? "안내를 멈추고 말하기" : voice.pending ? "말한 것 바로 보내기" : voiceLayout ? "마이크 끄기" : "마이크 켜기"}
             onClick={onMicClick}
           >
             <MicIcon stroke="#fff" />
             {voiceLayout ? (
               <span className="aiasst-ml" role="status">
-                {speaking ? "안내 중이에요" : voice.interim ? `“${voice.interim}”` : "듣고 있어요"}
+                {speaking ? "안내 중이에요" : voice.pending || voice.interim ? `“${[voice.pending, voice.interim].filter(Boolean).join(" ")}”` : "듣고 있어요"}
               </span>
             ) : null}
           </button>

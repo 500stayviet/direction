@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { silenceExpired } from "@/lib/aiAssistant";
+import { createVoiceBuffer } from "@/lib/aiAssistantVoiceMerge";
 
 /**
  * AI 비서 전용 마이크(글자로 바꾸기만 한다). 일정 대화·등록 마이크와 분리돼 있다.
  * - listening: 듣는 중, off: 멈춤, denied: 허용 거부, unsupported: 이 기기에서 못 씀
- * - 한 번 말하면 결과를 넘기고 계속 듣는다. 말이 없어 끝나면 멈추고 onSilence 를 부른다.
+ * - 확정된 인식 조각은 바로 넘기지 않고 모아 두었다가, 새 말이 없는 시간이 대기 시간만큼 이어지면 합쳐서 넘긴다(숨 고르는 사이에 앞부분만 처리되는 것을 막는다).
+ * - 말이 없어 끝나면 멈추고 onSilence 를 부른다.
  */
 export type AiVoiceState = "listening" | "off" | "denied" | "unsupported";
 
@@ -42,11 +44,15 @@ export function useAiAssistantVoice(o: {
   autoStart?: boolean;
   onTranscript: (text: string) => void;
   onSilence: () => void;
+  /** 지금 여러 칸을 한 번에 말하는 때(등록 안내가 여러 칸을 보여 준 상태)인지. 그러면 더 오래 기다린다 */
+  multi?: () => boolean;
 }) {
   const [state, setState] = useState<AiVoiceState>(() =>
     recognitionConstructor() ? "off" : "unsupported"
   );
   const [interim, setInterim] = useState("");
+  /** 확정됐지만 아직 처리하지 않고 기다리는 말 */
+  const [pending, setPending] = useState("");
   const rec = useRef<Recognition | null>(null);
   const wanted = useRef(false);
   const gotResult = useRef(false);
@@ -55,6 +61,15 @@ export function useAiAssistantVoice(o: {
   const restartTimer = useRef<number | undefined>(undefined);
   const callbacks = useRef(o);
   callbacks.current = o;
+  const buffer = useRef<ReturnType<typeof createVoiceBuffer> | null>(null);
+  if (!buffer.current) {
+    buffer.current = createVoiceBuffer({
+      onFlush: (text) => {
+        setPending("");
+        callbacks.current.onTranscript(text);
+      },
+    });
+  }
 
   const teardown = useCallback(() => {
     wanted.current = false;
@@ -95,11 +110,16 @@ export function useAiAssistantVoice(o: {
         else partial += piece;
       }
       setInterim(partial);
+      if (partial.trim()) {
+        silentSince.current = Date.now();
+        buffer.current?.speaking();
+      }
       if (finalText.trim()) {
         gotResult.current = true;
         silentSince.current = Date.now();
         setInterim("");
-        callbacks.current.onTranscript(finalText.trim());
+        buffer.current?.push(finalText, { multi: callbacks.current.multi?.() ?? false });
+        setPending(buffer.current?.pending() ?? "");
       }
     };
     r.onerror = (event) => {
@@ -156,10 +176,12 @@ export function useAiAssistantVoice(o: {
 
   /** 안내 소리가 마이크에 섞이지 않게 잠시 끈다. 상태 표시는 그대로 두고, 다시 켜려면 start 를 부른다. */
   const pause = useCallback(() => {
+    buffer.current?.flush();
     teardown();
   }, [teardown]);
 
   const stop = useCallback(() => {
+    buffer.current?.flush();
     teardown();
     setState((prev) => (prev === "listening" ? "off" : prev));
   }, [teardown]);
@@ -168,9 +190,15 @@ export function useAiAssistantVoice(o: {
   useEffect(() => {
     if (!o.active) stop();
     else if (o.autoStart ?? true) start();
-    return () => teardown();
+    return () => {
+      buffer.current?.cancel();
+      teardown();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.active]);
 
-  return { state, interim, start, stop, pause };
+  /** 기다리지 않고 지금까지 말한 것을 바로 보낸다 */
+  const flush = useCallback(() => buffer.current?.flush(), []);
+
+  return { state, interim, pending, start, stop, pause, flush };
 }

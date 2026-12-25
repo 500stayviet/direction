@@ -6,7 +6,8 @@
  */
 import { fieldDef, parseYesNoInput, type FieldId } from "@/lib/aiAssistantFields";
 import { koreanAreaDigits } from "@/lib/aiAssistantNormalize";
-import { moneyAfter, parseMoneyRange, readPriceMoney, readRentMoney, parseDealTypeInput, parseRoomTypeInput } from "@/lib/aiAssistantRegister";
+import { placeHint } from "@/lib/aiAssistantPlaceFix";
+import { parseMoneyRange, readPriceMoney, readRentMoney, parseDealTypeInput, parseRoomTypeInput } from "@/lib/aiAssistantRegister";
 import {
   PROPERTY_OPTIONS,
   applyPropertyListingDefaults,
@@ -86,6 +87,13 @@ function applyDef(p: PropertyWithUnit, id: FieldId, raw: string, force = false):
 
 /** "강동구 성내동 123-4", "성내동 123번지"를 앱 주소 모양("서울 강동구 성내동 123-4")으로. 번지가 없으면 error */
 export function parseAddressInput(raw: string): string | Err | null {
+  // 구·동 이름이 서울에 없거나 그 구에 속하지 않으면(받아쓰기 오류) 비슷한 이름을 되묻는다. 조용히 바꿔 넣지 않는다
+  const hint = placeHint(raw);
+  if (hint) return { error: hint.message };
+  return parseAddressExact(raw);
+}
+
+function parseAddressExact(raw: string): string | Err | null {
   const t = raw.replace(/\s+/g, " ");
   let gu = "";
   let dong = "";
@@ -616,6 +624,20 @@ export function propRegBuild(s: PropRegState, now = new Date().toISOString()): L
 }
 
 /** 확인 단계에 보여 줄 요약 */
+/** 읽은 칸 중 금액·전화번호·주소의 값을 되읽는 말(없으면 빈 문자열) */
+export function propReadBack(p: PropertyWithUnit, filled: readonly string[]): string {
+  const out: string[] = [];
+  if (filled.includes("주소") && p.address) out.push(`주소 ${p.address}`);
+  if (filled.includes("보증금") || filled.includes("매매가")) out.push(`${filled.includes("매매가") ? "매매가" : "보증금"} ${formatMoney(p.deposit)}원`);
+  if (filled.includes("월세")) out.push(`월세 ${formatMoney(p.monthlyRent ?? 0)}원`);
+  if (filled.includes("관리비")) out.push(`관리비 ${formatMoney(p.maintenanceFee ?? 0)}원`);
+  if (filled.includes("연락처")) {
+    const ph = p.tenantPhone || p.landlordPhone;
+    if (ph) out.push(`${p.tenantPhone ? "임차인" : "임대인"} ${formatPhoneInput(ph)}`);
+  }
+  return out.join(", ");
+}
+
 export function propRegSummary(s: PropRegState): string {
   const p = s.p;
   const rows: string[] = [`주소: ${p.address}${p.buildingName || p.roomNo ? ` ${[p.buildingName, p.roomNo].filter(Boolean).join(" ")}` : ""}`];
