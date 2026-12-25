@@ -234,7 +234,7 @@ export function useNetworkCardController({
       <Modal
         // 번호 안내가 열린 동안에는 미리보기를 잠시 감춘다 — Escape 한 번에 두 모달이 함께 닫히지 않는다
         open={Boolean(preview) && !phoneDialogOpen}
-        title={kind === "customer" ? "협력업체 매물" : "협력업체 고객"}
+        title={`${preview?.teamPrivate ? "팀원" : "협력업체"} ${target}`}
         onClose={() => {
           cancelPhoneAsk();
           setPreviewId(null);

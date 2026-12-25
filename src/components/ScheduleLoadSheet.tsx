@@ -134,7 +134,7 @@ export function ScheduleLoadSheet(props: PropertySheetProps | CustomerSheetProps
         }) : <p className="py-3 text-[12px] text-slate-500">{emptyText}</p>}
         {showExternal && <>
           <p className="py-1 text-[12px] font-bold text-violet-600">
-            협업매물 · 다른 중개사 공개{external.status === "ready" ? " · " + publicRows.length + "건" : ""}
+            협업매물 · 다른 중개사·팀원 요약{external.status === "ready" ? " · " + publicRows.length + "건" : ""}
           </p>
           {external.status === "loading" ? <AppLoading compact /> : external.status !== "ready" ? (
             <div role="alert" className="py-2 text-[12px] text-slate-500">

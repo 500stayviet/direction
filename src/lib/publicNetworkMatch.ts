@@ -3,6 +3,7 @@
  *
  * - 기준 기록은 요청자 본인 소유·미삭제·미완료 건만 인정한다.
  * - 후보는 network_shared=true 인 타인 건. 같은 팀의 팀 공유 ON 건은 내부 매칭이 우선이라 제외한다.
+ * - 같은 팀 구성원이 두 공유를 모두 끈 건도 요약만 후보에 넣는다(번호·채팅 없음, 다른 팀에는 나가지 않음).
  * - 판정은 기존 `propertyMatchesCustomer` 를 그대로 쓴다.
  * - 응답은 공개 허용 항목만으로 새로 구성한다(원본 객체를 펼치지 않는다).
  */
@@ -65,6 +66,8 @@ export type NetworkRow<T> = {
   network_shared: boolean;
   deleted_at: string | null;
   payload: T;
+  /** 서버 조회가 현재 같은 팀 구성원의 두 공유 OFF 기록으로 확인한 행에만 붙인다. DB 열이 아니다. */
+  team_private?: true;
 };
 
 export type PublicAgency = {
@@ -104,6 +107,8 @@ export type PublicNetworkProperty = {
   agency: PublicAgency;
   /** 한국 시간 기준 YYYY-MM-DD */
   registeredDate: string | null;
+  /** 같은 팀 구성원이 공유하지 않은 건 — 번호 공개·채팅 문의 없이 요약만 보인다. 다른 팀에는 나가지 않는다. */
+  teamPrivate?: true;
 };
 
 export type PublicNetworkCustomer = {
@@ -128,6 +133,8 @@ export type PublicNetworkCustomer = {
   wantsInsurance?: "유" | "무" | null;
   agency: PublicAgency;
   registeredDate: string | null;
+  /** 같은 팀 구성원이 공유하지 않은 건 — 번호 공개·채팅 문의 없이 요약만 보인다. 다른 팀에는 나가지 않는다. */
+  teamPrivate?: true;
 };
 
 export type NetworkMatchBase =
@@ -304,7 +311,7 @@ export function toPublicProperty(
     loan: needsLoanFlag(p.roomType) || (p.roomType === "상가" && propertyAvailValue(p.loanAvailable) !== null)
       ? propertyAvailValue(p.loanAvailable) : null,
     insurance: needsJeonseInsurance(p.dealType, p.roomType, p.deposit) ? propertyInsuranceValue(p.insuranceType) : null,
-    agency: { name: agency.name, phone: agency.phone },
+    ...publicMark(row, agency),
     registeredDate: toKstDate(p.createdAt),
   };
 }
@@ -357,7 +364,7 @@ export function toPublicCustomer(
     wantsLoan: needsLoanFlag(c.roomType) ? customerLoanValue(c) : null,
     wantsInsurance: needsJeonseInsurance(c.dealType, c.roomType, insuranceDepositOf(c.deposit, c.depositTo))
       ? customerNeedValue(c.insuranceNeeded) : null,
-    agency: { name: agency.name, phone: agency.phone },
+    ...publicMark(row, agency),
     registeredDate: toKstDate(c.createdAt),
   };
 }
@@ -387,6 +394,47 @@ export function isExternalCandidate<T extends { contractCompleted?: boolean }>(
     return false;
   }
   return true;
+}
+
+/**
+ * 같은 팀 구성원이 두 공유를 모두 끈 건 — 요약만 매칭에 쓴다.
+ * 소유자가 지금 같은 팀인지는 조회(`loadTeamPrivateCandidates`)가 확인해 `team_private` 로 표시하고,
+ * 여기서 나머지 조건을 다시 본다. 다른 팀에 묶여 등록된 기록은 제외한다.
+ * 채팅 문의·대화방 카드는 `isExternalCandidate` 만 쓰므로 이 건에는 열리지 않는다.
+ */
+export function isTeamPrivateCandidate<T extends { contractCompleted?: boolean }>(
+  row: NetworkRow<T>,
+  viewerUserId: string,
+  viewerWorkspaceId: string | null
+): boolean {
+  return (
+    row.team_private === true &&
+    viewerWorkspaceId !== null &&
+    row.user_id !== viewerUserId &&
+    row.workspace_shared !== true &&
+    row.network_shared !== true &&
+    (row.workspace_id === null || row.workspace_id === viewerWorkspaceId) &&
+    !row.deleted_at &&
+    row.payload?.contractCompleted !== true
+  );
+}
+
+function isMatchCandidate<T extends { contractCompleted?: boolean }>(
+  row: NetworkRow<T>,
+  viewerUserId: string,
+  viewerWorkspaceId: string | null
+): boolean {
+  return (
+    isExternalCandidate(row, viewerUserId, viewerWorkspaceId) ||
+    isTeamPrivateCandidate(row, viewerUserId, viewerWorkspaceId)
+  );
+}
+
+/** 팀원 비공유 건은 업체가 번호 공개에 동의했더라도 번호를 내보내지 않는다. */
+function publicMark(row: NetworkRow<unknown>, agency: PublicAgency) {
+  return row.team_private === true
+    ? { agency: { name: agency.name, phone: null }, teamPrivate: true as const }
+    : { agency: { name: agency.name, phone: agency.phone } };
 }
 
 /** 기준 기록 자격 — 본인 소유·미삭제·미완료만. */
@@ -476,7 +524,7 @@ export function buildNetworkMatches(input: BuildNetworkMatchesInput): NetworkMat
     const customer = base.row.payload;
     const hits = sortByMatchOrder(
       input.candidateProperties
-        .filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+        .filter((r) => isMatchCandidate(r, viewerUserId, viewerWorkspaceId))
         .filter((r) => propertyMatchesCustomer(customer, r.payload, manualFor("customer", input.manualFilter))),
       (r) => amountFitnessForPair(customer, r.payload)
     );
@@ -491,7 +539,7 @@ export function buildNetworkMatches(input: BuildNetworkMatchesInput): NetworkMat
   const property = base.row.payload;
   const hits = sortByMatchOrder(
     input.candidateCustomers
-      .filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+      .filter((r) => isMatchCandidate(r, viewerUserId, viewerWorkspaceId))
       .filter((r) => propertyMatchesCustomer(r.payload, property, manualFor("property", input.manualFilter))),
     (r) => amountFitnessForPair(r.payload, property)
   );
@@ -582,6 +630,97 @@ async function loadCandidates<T>(
   throw new NetworkMatchLoadError();
 }
 
+/** 팀 인원 조회 상한 — 넘으면 일부 팀원만 빠뜨리지 않고 오류로 끝낸다. */
+const MAX_TEAM_MEMBERS = 500;
+
+/** 요청자를 뺀 현재 팀 구성원. 팀이 없으면 빈 목록. */
+async function loadTeammateIds(
+  admin: Admin,
+  userId: string,
+  workspaceId: string | null
+): Promise<string[]> {
+  if (!workspaceId) return [];
+  const { data, error } = await admin
+    .from("workspace_members")
+    .select("user_id")
+    .eq("workspace_id", workspaceId)
+    .order("user_id", { ascending: true })
+    .limit(MAX_TEAM_MEMBERS + 1);
+  if (error || !data || data.length > MAX_TEAM_MEMBERS) throw new NetworkMatchLoadError();
+  return (data as { user_id: string }[]).map((m) => m.user_id).filter((id) => id !== userId);
+}
+
+/** 같은 팀 구성원의 두 공유 OFF 행을 소유자·id 순으로 끝까지 읽는다. */
+async function loadTeamPrivateRows(
+  admin: Admin,
+  table: Table,
+  teammateIds: string[],
+  columns: string,
+  maxRows = Infinity
+): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  if (teammateIds.length === 0) return out;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const from = page * PAGE_SIZE;
+    const { data, error } = await admin
+      .from(table)
+      .select(columns)
+      .in("user_id", teammateIds)
+      .eq("workspace_shared", false)
+      .eq("network_shared", false)
+      .is("deleted_at", null)
+      .order("user_id", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error || !data) throw new NetworkMatchLoadError();
+    out.push(...(data as unknown as Record<string, unknown>[]));
+    if (out.length > maxRows) throw new NetworkMatchLoadError();
+    if (data.length < PAGE_SIZE) return out;
+  }
+  throw new NetworkMatchLoadError();
+}
+
+/** 매칭 후보 전체 — 협업 공유 ON 건과, 같은 팀 구성원의 비공유 건(요약 전용). */
+async function loadMatchCandidates<T extends { contractCompleted?: boolean }>(
+  admin: Admin,
+  table: Table,
+  userId: string,
+  workspaceId: string | null,
+  maxRows = Infinity
+): Promise<NetworkRow<T>[]> {
+  const loadPrivate = async () =>
+    loadTeamPrivateRows(admin, table, await loadTeammateIds(admin, userId, workspaceId), COLS, maxRows);
+  const [shared, privateRows] = await Promise.all([
+    loadCandidates<T>(admin, table, userId, maxRows),
+    loadPrivate(),
+  ]);
+  const teamPrivate = privateRows
+    .map((r): NetworkRow<T> => ({ ...normalizeRow<T>(r), team_private: true }))
+    .filter((r) => isTeamPrivateCandidate(r, userId, workspaceId));
+  // 두 조회 사이에 공유를 켠 건이 양쪽에 잡히면 공유 건 하나만 남긴다
+  const sharedIds = new Set(shared.map((r) => r.id));
+  const out = [...shared, ...teamPrivate.filter((r) => !sharedIds.has(r.id))];
+  if (out.length > maxRows) throw new NetworkMatchLoadError();
+  return out;
+}
+
+/**
+ * 팀원 비공유 건의 변경 표시 — 046 버전은 협업 공유 건만 세므로 조회 버전에 따로 더한다.
+ * 저장·복구는 모두 updated_at 을 바꾸고, 공유·삭제는 목록 자체에서 드나든다. 본문은 읽지 않는다.
+ */
+async function teamPrivateRevision(
+  admin: Admin,
+  table: Table,
+  userId: string,
+  workspaceId: string | null
+): Promise<unknown> {
+  const teammates = await loadTeammateIds(admin, userId, workspaceId);
+  const rows = await loadTeamPrivateRows(
+    admin, table, teammates, "id, user_id, workspace_id, updated_at, done:payload->contractCompleted"
+  );
+  return [teammates, rows.map((r) => [r.user_id, r.id, r.workspace_id ?? null, r.updated_at ?? null, r.done === true])];
+}
+
 /** 조건에 맞은 업체만 묶음으로 조회한다. 번호는 최신 공개 동의 기준으로만 채운다. */
 async function loadAgencies(
   admin: Admin,
@@ -629,10 +768,10 @@ export async function loadPublicNetworkMatches(
   if (target.kind === "customer") {
     const row = await loadOwnedBase<Customer>(admin, "customers", target.id, viewerUserId);
     if (!row || !isOwnedBase(row, viewerUserId)) return null;
-    const [viewerWorkspaceId, candidateProperties] = await Promise.all([
-      loadViewerWorkspaceId(admin, viewerUserId),
-      loadCandidates<ListedProperty>(admin, "listed_properties", viewerUserId),
-    ]);
+    const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
+    const candidateProperties = await loadMatchCandidates<ListedProperty>(
+      admin, "listed_properties", viewerUserId, viewerWorkspaceId
+    );
     const first = buildNetworkMatches({
       base: { kind: "customer", row },
       viewerUserId,
@@ -667,10 +806,10 @@ export async function loadPublicNetworkMatches(
     viewerUserId
   );
   if (!row || !isOwnedBase(row, viewerUserId)) return null;
-  const [viewerWorkspaceId, candidateCustomers] = await Promise.all([
-    loadViewerWorkspaceId(admin, viewerUserId),
-    loadCandidates<Customer>(admin, "customers", viewerUserId),
-  ]);
+  const viewerWorkspaceId = await loadViewerWorkspaceId(admin, viewerUserId);
+  const candidateCustomers = await loadMatchCandidates<Customer>(
+    admin, "customers", viewerUserId, viewerWorkspaceId
+  );
   const first = buildNetworkMatches({
     base: { kind: "property", row },
     viewerUserId,
@@ -748,8 +887,13 @@ async function readQueryVersion(
     viewerUserId
   );
   if (!row || !isOwnedBase(row, viewerUserId)) return null;
-  const [workspaceId, revisions] = await Promise.all([
-    loadViewerWorkspaceId(admin, viewerUserId),
+  const [[workspaceId, teamPrivate], revisions] = await Promise.all([
+    loadViewerWorkspaceId(admin, viewerUserId).then(async (id) => [
+      id,
+      await teamPrivateRevision(
+        admin, target.kind === "customer" ? "listed_properties" : "customers", viewerUserId, id
+      ),
+    ] as const),
     // 고객 기준이면 매물 후보, 매물 기준이면 고객 후보
     loadRevisions(admin, viewerUserId, target.kind === "customer" ? "property" : "customer"),
   ]);
@@ -760,7 +904,7 @@ async function readQueryVersion(
   const digest = createHmac("sha256", secret)
     .update(
       JSON.stringify([
-        "v3",
+        "v4", // 팀원 비공유 건 포함
         todayISO(), // 서버 현지 날짜와 별도로 서울 자정에 카드 D-day를 갱신한다.
         viewerUserId,
         target.kind,
@@ -769,6 +913,7 @@ async function readQueryVersion(
         workspaceId,
         payload,
         revisions,
+        teamPrivate,
         `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`,
       ])
     )
@@ -844,10 +989,11 @@ export async function loadCustomerExternalMatchIds(
   }
   if (bases.length === 0) return out;
 
-  const candidateProperties = await loadCandidates<ListedProperty>(
+  const candidateProperties = await loadMatchCandidates<ListedProperty>(
     admin,
     "listed_properties",
     viewerUserId,
+    viewerWorkspaceId,
     MAX_ALERT_CANDIDATE_ROWS
   );
   if (bases.length * candidateProperties.length > MAX_COUNT_COMPARISONS) {
@@ -904,10 +1050,11 @@ export async function loadPropertyExternalMatchIds(
   }
   if (bases.length === 0) return out;
 
-  const candidateCustomers = await loadCandidates<Customer>(
+  const candidateCustomers = await loadMatchCandidates<Customer>(
     admin,
     "customers",
     viewerUserId,
+    viewerWorkspaceId,
     MAX_ALERT_CANDIDATE_ROWS
   );
   if (bases.length * candidateCustomers.length > MAX_COUNT_COMPARISONS) {
@@ -1006,12 +1153,12 @@ export function buildNetworkAlertPairs(input: BuildNetworkAlertPairsInput): Netw
   // 본인 기준 기록이 없는 방향은 후보 자격 검사·묶음 자체를 생략한다
   const propertiesByDeal = ownCustomers.length
     ? groupByDealType(
-        input.candidateProperties.filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+        input.candidateProperties.filter((r) => isMatchCandidate(r, viewerUserId, viewerWorkspaceId))
       )
     : new Map<unknown, NetworkRow<ListedProperty>[]>();
   const customersByDeal = ownProperties.length
     ? groupByDealType(
-        input.candidateCustomers.filter((r) => isExternalCandidate(r, viewerUserId, viewerWorkspaceId))
+        input.candidateCustomers.filter((r) => isMatchCandidate(r, viewerUserId, viewerWorkspaceId))
       )
     : new Map<unknown, NetworkRow<Customer>[]>();
 
@@ -1102,10 +1249,10 @@ export async function loadNetworkAlertPairs(admin: Admin, viewerUserId: string):
   const needCustomers = ownProperties.some((r) => isOwnedBase(r, viewerUserId));
   const [candidateCustomers, candidateProperties] = await Promise.all([
     needCustomers
-      ? loadCandidates<Customer>(admin, "customers", viewerUserId, MAX_ALERT_CANDIDATE_ROWS)
+      ? loadMatchCandidates<Customer>(admin, "customers", viewerUserId, viewerWorkspaceId, MAX_ALERT_CANDIDATE_ROWS)
       : Promise.resolve([] as NetworkRow<Customer>[]),
     needProperties
-      ? loadCandidates<ListedProperty>(admin, "listed_properties", viewerUserId, MAX_ALERT_CANDIDATE_ROWS)
+      ? loadMatchCandidates<ListedProperty>(admin, "listed_properties", viewerUserId, viewerWorkspaceId, MAX_ALERT_CANDIDATE_ROWS)
       : Promise.resolve([] as NetworkRow<ListedProperty>[]),
   ]);
   const owners = new Map<string, string>();
@@ -1198,6 +1345,7 @@ export type InquiryResolveResult =
   | { ok: false; reason: "base_not_found" | "target_unavailable" };
 
 /**
+ * 팀원 비공유 건은 문의 대상이 아니다(DB 함수도 협업 공유 ON만 받는다).
  * 로그인, 기준 기록 소유권, 후보 공유 상태(협업 공유 ON·팀 공유 중복 제외),
  * 삭제·완료, 매칭 조건을 모두 다시 확인한다. 공유 해제·완료·삭제된 건은 target_unavailable.
  */

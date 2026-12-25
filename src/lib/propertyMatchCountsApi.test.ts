@@ -75,7 +75,7 @@ function fakeAdmin(opts: {
     from(table: string) {
       const st: { ids?: string[]; range?: boolean } = {};
       const chain: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is", "neq", "order"]) chain[m] = () => chain;
+      for (const m of ["select", "eq", "is", "neq", "order", "limit"]) chain[m] = () => chain;
       chain.in = (_c: string, ids: string[]) => {
         st.ids = ids;
         return chain;

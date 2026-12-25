@@ -47,7 +47,9 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
     <div className="relative" style={{ paddingTop: NETWORK_MATCH_CARD_BADGE_SPACE }}>
       <div className="pointer-events-none absolute inset-x-3 top-0 z-[2] flex justify-between gap-1">
         {lastViewed ? <LastViewedBadge /> : unseen ? <span className={`inline-flex h-[22px] items-center rounded-md bg-[#C2410C] px-2 text-[11px] font-extrabold text-white ${unseenStyles.shine}`}>새 매칭</span> : <span />}
-        <span className="inline-flex h-[22px] items-center rounded-md border border-[#0E7490] bg-[#0E7490] px-2 text-[11px] font-bold text-white">협업공유</span>
+        {item.teamPrivate
+          ? <span className="inline-flex h-[22px] items-center rounded-md border border-[#475569] bg-[#475569] px-2 text-[11px] font-bold text-white">팀원 비공유</span>
+          : <span className="inline-flex h-[22px] items-center rounded-md border border-[#0E7490] bg-[#0E7490] px-2 text-[11px] font-bold text-white">협업공유</span>}
       </div>
       <article data-testid="network-compact-card" className={`flex min-h-[96px] overflow-hidden rounded-xl border bg-white ${unseen ? unseenStyles.unseenCard : "border-gray-200"}`}>
         <div style={{ backgroundColor: dealBlockColor(item.dealType) }} className="flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-white">
@@ -55,7 +57,7 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
           <span className="max-w-full break-keep text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">{displayRoomType(item.roomType ?? undefined, item.buildingKind ?? undefined)}</span>
         </div>
         <div className="flex min-w-0 flex-1 flex-col px-2.5 pb-1 pt-3">
-          <ListCardInfo actions={<>
+          <ListCardInfo actions={item.teamPrivate ? null : <>
             <button type="button" data-testid="network-card-chat" aria-label={unread ? `채팅 문의, 미읽음 ${unread}건` : "채팅 문의"} disabled={!ready} className={`${action} disabled:opacity-50`} onClick={(e) => { e.stopPropagation(); onChat(); }}>
               <span className={icon}><svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/><circle cx="8" cy="11" r=".8"/><circle cx="12" cy="11" r=".8"/><circle cx="16" cy="11" r=".8"/></svg></span>
               {unread > 0 && <span data-testid="network-card-unread" className="absolute right-0 top-0 min-w-[17px] rounded-full border border-white bg-[#DC2626] px-1 text-center text-[10px] font-extrabold leading-[15px] text-white">{unreadBadgeText(unread)}</span>}

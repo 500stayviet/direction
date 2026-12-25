@@ -268,7 +268,7 @@ export function VisitPropertyPicker({customer,defaultDealType,properties,selecte
       </div>;
      }):<p className="text-[12px] text-slate-500">{query.trim()?"검색된 매물이 없습니다.":tab==="match"?(customer?noMatchText(true,true):"매칭할 고객이 없어요. 신규 매물은 \"직접 입력\"으로 넣어 주세요."):"등록한 매물이 없습니다."}</p>}
      {tab==="match"&&externalAllowed?<>
-      <p className="mt-1 text-[12px] font-bold text-violet-600">협업매물 · 다른 중개사 공개{external.status==="ready"?" · "+networkRows.length+"건":""}</p>
+      <p className="mt-1 text-[12px] font-bold text-violet-600">협업매물 · 다른 중개사·팀원 요약{external.status==="ready"?" · "+networkRows.length+"건":""}</p>
       {external.status==="loading"?<AppLoading compact/>:external.status==="ready"?networkRows.length?networkRows.map(p=>{
        const checked=working.some(x=>visitSlotKey(x)==="external:"+p.publicId);
        return <div key={p.publicId} className="flex items-center gap-2 border-b border-slate-100 px-1 py-1"><label className="flex min-w-0 flex-1 items-center gap-2 text-[13px] min-h-10"><input type="checkbox" checked={checked} disabled={!!checking||(!checked&&limit)} onChange={()=>void toggleExternal(p)}/><PublicLoadRow region={p.region} type={p.roomType} price={visitPriceLabel(p)} agency={p.agency.name}/></label>{p.agency.phone?<PhoneLink phone={p.agency.phone} className="p-2"><PhoneHandsetIcon/><span className="sr-only">중개사 전화</span></PhoneLink>:null}</div>;

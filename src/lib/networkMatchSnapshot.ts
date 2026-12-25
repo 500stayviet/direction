@@ -72,6 +72,7 @@ export function saveNetworkMatchSnapshot(
       dealType: item.dealType, areaBand: item.areaBand, roomCount: item.roomCount,
       bathroomCount: item.bathroomCount, moveInLabel: item.moveInLabel,
       agency: { name: item.agency.name, phone: null }, registeredDate: item.registeredDate,
+      ...(item.teamPrivate === true ? { teamPrivate: true as const } : {}),
       ...(item.cachedPhoneAvailable || (item.agency.phone && /^[0-9]{8,11}$/.test(item.agency.phone))
         ? { cachedPhoneAvailable: true }
         : {}),

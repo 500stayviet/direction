@@ -79,7 +79,7 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCa
     <Card data-testid="network-match-detail" className="space-y-1.5 !px-3 !pb-2.5 !pt-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <DetailDealBadge dealType={item.dealType ?? ""} details={[roomType === "-" ? "" : roomType, item.areaBand ? (customer ? `희망 ${item.areaBand}` : item.areaBand) : ""]} />
-        <span className="rounded-md bg-[#0E7490] px-2 py-1 text-[11px] font-bold leading-none text-white">협업공유</span>
+        <span className={`rounded-md px-2 py-1 text-[11px] font-bold leading-none text-white ${item.teamPrivate ? "bg-[#475569]" : "bg-[#0E7490]"}`}>{item.teamPrivate ? "팀원 비공유" : "협업공유"}</span>
       </div>
 
       <div className="space-y-2.5 pt-1.5">
@@ -87,7 +87,11 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCa
           <span className={detailContactLabel}>등록 업체</span>
           <p className="text-[15px] font-extrabold leading-snug text-gray-900 [overflow-wrap:anywhere]">{summary.agencyName}</p>
         </div>
-        <div className="grid grid-cols-2 gap-2" data-testid="network-detail-contact">
+        {item.teamPrivate ? (
+          <p className="break-keep rounded-xl bg-[#F1F5F9] px-3 py-2.5 text-[13px] font-semibold leading-snug text-slate-700" data-testid="network-detail-team-private">
+            팀원이 공유하지 않은 {property ? "매물" : "고객"}이라 요약만 보여요. 자세한 내용은 등록한 팀원에게 확인해 주세요.
+          </p>
+        ) : <div className="grid grid-cols-2 gap-2" data-testid="network-detail-contact">
           {phone ? (
             <PhoneLink phone={phone} showIcon={false} onCall={onCall} className={`${detailContactBox} !flex-col`}>
               <span className={detailContactLabel}>업체 전화</span>
@@ -107,7 +111,7 @@ export function NetworkMatchDetail({ kind, item, ready, unread = 0, onChat, onCa
               {unread > 0 ? <span className="ml-1.5 rounded-full bg-[#DC2626] px-1.5 text-[11px] text-white">{unreadBadgeText(unread)}</span> : null}
             </span>
           </button>
-        </div>
+        </div>}
       </div>
 
       <Info label="금액" value={amount} testId="network-detail-amount" />

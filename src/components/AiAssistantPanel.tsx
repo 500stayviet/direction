@@ -444,7 +444,7 @@ export function AiAssistantPanel({
     const key = custRegNextKey(s);
     if (!key) {
       custReg.current = { ...s, asking: null, stage: "confirm", startedAt: Date.now() };
-      return void reply(`${lead}[고객 등록 중] 이대로 등록할까요?\n${custRegSummary(s)}\n공유는 하지 않고 나만 보는 고객으로 저장해요. 메모·희망 옵션을 더 넣거나 고치려면 말씀해 주세요.`, { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
+      return void reply(`${lead}[고객 등록 중] 이대로 등록할까요?\n${custRegSummary(s)}\n공유하지 않고 저장해요. 팀원에게는 이름·번호 없이 조건만 매칭돼요. 메모·희망 옵션을 더 넣거나 고치려면 말씀해 주세요.`, { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
     }
     // 빠진 칸이 여럿이면 묶음으로 한꺼번에 알리고(순서 없이 말해도 됨), 하나뿐이면 그 칸의 질문을 쓴다. 안내에 보인 고객명은 물은 것으로 본다
     const guide = custRegGuide(s);
@@ -485,7 +485,7 @@ export function AiAssistantPanel({
         return void reply(`저장하지 못했어요.${e instanceof Error && e.message ? ` ${e.message}` : ""} 입력은 그대로 두었어요. 다시 [${CUST_REG_SAVE}]를 눌러 주세요.`, { actions: [CUST_REG_SAVE, CUST_REG_CANCEL] });
       }
       custReg.current = null;
-      reply(`${built.name || "고객"} 고객을 등록했어요. 나만 보는 고객으로 저장했어요.`, { choices: [{ targetId: "customers", label: "고객 보기", href: "/customers", say: "고객 화면으로 이동했어요." }] });
+      reply(`${built.name || "고객"} 고객을 등록했어요. 공유하지 않은 고객으로 저장했어요.`, { choices: [{ targetId: "customers", label: "고객 보기", href: "/customers", say: "고객 화면으로 이동했어요." }] });
     } finally {
       custRegBusy.current = false;
     }
@@ -508,7 +508,7 @@ export function AiAssistantPanel({
     if (!key) {
       propReg.current = { ...s, asking: null, stage: "confirm", startedAt: Date.now() };
       const more = propRegDetailChoices(s);
-      return void reply(`${lead}[매물 등록 중] 이대로 등록할까요?\n${propRegSummary(s)}\n공유는 하지 않고 나만 보는 매물로 저장해요.${more.length ? " 더 넣을 항목이 있으면 아래 버튼을 눌러 주세요." : ""}`, { actions: [...more, PROP_REG_SAVE, PROP_REG_CANCEL] });
+      return void reply(`${lead}[매물 등록 중] 이대로 등록할까요?\n${propRegSummary(s)}\n공유하지 않고 저장해요. 팀원에게는 정확한 주소·번호 없이 조건만 매칭돼요.${more.length ? " 더 넣을 항목이 있으면 아래 버튼을 눌러 주세요." : ""}`, { actions: [...more, PROP_REG_SAVE, PROP_REG_CANCEL] });
     }
     // 빠진 칸이 여럿이면 묶음으로 한꺼번에 알리고(순서 없이 말해도 됨), 하나뿐이면 그 칸의 질문을 쓴다
     const guide = propRegGuide(s);
@@ -547,7 +547,7 @@ export function AiAssistantPanel({
         return void reply(`저장하지 못했어요.${e instanceof Error && e.message ? ` ${e.message}` : ""} 입력은 그대로 두었어요. 다시 [${PROP_REG_SAVE}]를 눌러 주세요.`, { actions: [PROP_REG_SAVE, PROP_REG_CANCEL] });
       }
       propReg.current = null;
-      reply("매물을 등록했어요. 나만 보는 매물로 저장했어요.", { choices: [{ targetId: "properties", label: "매물 보기", href: "/properties", say: "매물 화면으로 이동했어요." }] });
+      reply("매물을 등록했어요. 공유하지 않은 매물로 저장했어요.", { choices: [{ targetId: "properties", label: "매물 보기", href: "/properties", say: "매물 화면으로 이동했어요." }] });
     } finally {
       propRegBusy.current = false;
     }
