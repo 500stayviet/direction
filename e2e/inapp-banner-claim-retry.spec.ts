@@ -481,10 +481,12 @@ test("새 방식 공유: 확인 조회 지연·실패와 확인 응답 유실 �
       ctl.faulted = 0;
       const started = Date.now();
       const prop = await share(fault);
-      // 조회 실패 뒤에는 최대 60초 주기의 다음 조회로 복구된다
+      // 조회 실패 뒤에는 60초 주기를 기다리지 않고 약 5초 뒤 다시 조회한다
       await expect.poll(() => shownOf(prop.id), { timeout: 90_000, message: `${fault} 표시` }).toBe(1);
       waits[fault] = Math.round((Date.now() - started) / 1000);
       expect(ctl.faulted, `${fault}: 이상 적용`).toBeGreaterThanOrEqual(1);
+      // 응답 보류는 8초 제한 + 5초 재시도, 나머지 여유는 화면 반영 시간
+      expect(waits[fault], `${fault}: 60초 주기 전에 복구`).toBeLessThan(30);
       await page.waitForTimeout(7_000);
       expect(await shownOf(prop.id), `${fault}: 사건당 화면 1회`).toBe(1);
     }

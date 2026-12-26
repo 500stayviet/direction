@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import {
+  ACK_RETRY_DELAYS_MS,
   ACK_MAX_ITEMS,
   ACK_OUTBOX_MAX,
   ACK_OUTBOX_TTL_MS,
@@ -962,5 +963,100 @@ describe("내부 매칭 확인(D1) — 키·전송 대기", () => {
     assert.equal(server.acks.length, 1);
     assert.deepEqual([...storage.m.keys()].filter((x) => x.startsWith("realty_alert_ack_outbox_v2:")), []);
     assert.equal(second.sync.isServerAcknowledged("match", pairEventKey(C1, P1)), true);
+  });
+});
+
+describe("맞추기 실패 뒤 재시도", () => {
+  const settle = async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); await new Promise((r) => setImmediate(r)); };
+
+  async function run(opts: { kinds?: readonly ("synthetic" | "share")[]; retryDelaysMs?: readonly number[] }, body: (h: {
+    sync: ReturnType<typeof createAckSync>; calls: () => number; fail: (v: "all" | "shares" | null) => void; tick: (ms: number) => Promise<void>;
+  }) => Promise<void>) {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    let failing: "all" | "shares" | null = "all";
+    let calls = 0;
+    const fetchImpl = (async (input: string) => {
+      const shares = String(input).includes("shares=1");
+      if (!shares) calls += 1;
+      if (failing === "all" || (failing === "shares" && shares)) throw new TypeError("network");
+      return { status: 200, json: async () => (shares ? { events: [], count: 0 } : { ok: true, acks: [], latest: 0, hasMore: false, reset: false }) };
+    }) as unknown as typeof fetch;
+    const sync = createAckSync({
+      userId: U1, enabledKinds: opts.kinds ?? ["synthetic"], getToken: async () => "tok", isCurrent: () => true,
+      fetchImpl, storage: memStorage(), retryDelaysMs: opts.retryDelaysMs,
+    });
+    try {
+      await sync.start();
+      await body({ sync, calls: () => calls, fail: (v) => { failing = v; }, tick: async (ms) => { mock.timers.tick(ms); await settle(); } });
+    } finally {
+      sync.stop();
+      mock.timers.reset();
+    }
+  }
+
+  it("한 번 실패하면 60초 주기를 기다리지 않고 5초 뒤 복구하고, 복구 뒤에는 더 요청하지 않는다", async () => {
+    await run({}, async (h) => {
+      assert.equal(h.sync.isReady(), false);
+      h.fail(null);
+      await h.tick(4_999);
+      assert.equal(h.calls(), 1);
+      await h.tick(1);
+      assert.equal(h.calls(), 2);
+      assert.equal(h.sync.isReady(), true);
+      await h.tick(50_000);
+      assert.equal(h.calls(), 2);
+    });
+  });
+
+  it("계속 실패하면 간격을 늘리다가 멈추고 주기 조회에 맡긴다", async () => {
+    assert.deepEqual([...ACK_RETRY_DELAYS_MS], [5_000, 10_000, 20_000, 40_000]);
+    await run({ retryDelaysMs: [5_000, 10_000] }, async (h) => {
+      await h.tick(5_000);
+      assert.equal(h.calls(), 2);
+      await h.tick(9_999);
+      assert.equal(h.calls(), 2);
+      await h.tick(1);
+      assert.equal(h.calls(), 3);
+      await h.tick(44_999);
+      assert.equal(h.calls(), 3, "재시도를 모두 쓰면 주기 조회까지 요청하지 않는다");
+      await h.tick(1);
+      assert.equal(h.calls(), 4, "60초 주기 조회");
+    });
+  });
+
+  it("복구한 뒤 다시 실패하면 5초부터 다시 센다", async () => {
+    await run({}, async (h) => {
+      await h.tick(5_000);
+      h.fail(null);
+      await h.tick(10_000);
+      assert.equal(h.sync.isReady(), true);
+      h.fail("all");
+      await h.sync.resync();
+      const before = h.calls();
+      h.fail(null);
+      await h.tick(5_000);
+      assert.equal(h.calls(), before + 1);
+      assert.equal(h.sync.isReady(), true);
+    });
+  });
+
+  it("공유 목록만 실패해도 5초 뒤 다시 읽는다", async () => {
+    await run({ kinds: ["share"] }, async (h) => {
+      h.fail("shares");
+      await h.sync.resync();
+      assert.equal(h.sync.shareSnapshot(), null);
+      h.fail(null);
+      await h.tick(5_000);
+      assert.notEqual(h.sync.shareSnapshot(), null);
+    });
+  });
+
+  it("멈추면 예약한 재시도를 보내지 않는다", async () => {
+    await run({}, async (h) => {
+      h.sync.stop();
+      h.fail(null);
+      await h.tick(120_000);
+      assert.equal(h.calls(), 1);
+    });
   });
 });

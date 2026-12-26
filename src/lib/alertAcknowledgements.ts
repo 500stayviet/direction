@@ -466,11 +466,16 @@ export type AckSyncDeps = {
   now?: () => number;
   /** 주기적 안전 조회(ms). 0 이면 끈다. 기본 60초 */
   safetyIntervalMs?: number;
+  /** 맞추기에 실패했을 때 다시 시도하는 간격(ms). 모두 쓰면 주기 조회에 맡긴다. 주기 조회를 끄면 기본값도 쓰지 않는다. */
+  retryDelaysMs?: readonly number[];
   pageLimit?: number;
   requestTimeoutMs?: number;
 };
 
 export type AckSync = ReturnType<typeof createAckSync>;
+
+/** 잠깐의 실패는 5초 뒤 복구하고, 서버 장애가 길어지면 요청이 몰리지 않게 간격을 늘린다 */
+export const ACK_RETRY_DELAYS_MS: readonly number[] = [5_000, 10_000, 20_000, 40_000];
 
 export function createAckSync(deps: AckSyncDeps) {
   const active = deps.enabledKinds.length > 0;
@@ -490,6 +495,9 @@ export function createAckSync(deps: AckSyncDeps) {
   let shares: ShareEvent[] | null = null;
   let running: Promise<void> | null = null;
   let again = false;
+  const retryDelays = deps.retryDelaysMs ?? (deps.safetyIntervalMs === 0 ? [] : ACK_RETRY_DELAYS_MS);
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retries = 0;
   const cleanups: Array<() => void> = [];
   const changeListeners = new Set<() => void>();
   const rejectListeners = new Set<(kind: AckKind, eventKey: string) => void>();
@@ -667,10 +675,24 @@ export function createAckSync(deps: AckSyncDeps) {
   const isAcked = (kind: AckKind, eventKey: string): boolean =>
     state.keys[ackStateKey(kind, eventKey)] !== undefined || outbox.some((o) => o.kind === kind && outboxEventKey(o) === eventKey);
 
+  function clearRetry() {
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  /** 끝난 조회의 결과로 재시도를 정한다. 공유 목록만 실패해도 공유 배너가 막히므로 실패로 본다. */
+  function settleRetry() {
+    clearRetry();
+    if (!alive()) return;
+    if (ready && (shares !== null || !deps.enabledKinds.includes("share"))) { retries = 0; return; }
+    if (retries >= retryDelays.length) return;
+    retryTimer = setTimeout(() => { retryTimer = null; retries += 1; void resync(); }, retryDelays[retries]);
+  }
+
   function resync(): Promise<void> {
     if (!active || !started || !alive()) return Promise.resolve();
     if (running) { again = true; return running; }
-    running = runOnce().finally(() => { running = null; });
+    clearRetry(); // 지금 조회하므로 예약한 재시도는 필요 없다
+    running = runOnce().finally(() => { running = null; settleRetry(); });
     return running;
   }
 
@@ -701,6 +723,7 @@ export function createAckSync(deps: AckSyncDeps) {
     stop(): void {
       stopped = true;
       ready = false;
+      clearRetry();
       for (const c of cleanups.splice(0)) { try { c(); } catch { /* ignore */ } }
       changeListeners.clear();
       rejectListeners.clear();
