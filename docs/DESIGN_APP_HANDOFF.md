@@ -112,6 +112,7 @@
 | 화면 | 확정 내용 |
 | --- | --- |
 | 목록과 상세 | 고객·매물 목록 R2, 상세 A38과 H2. 구체적인 조건과 방문일정 버튼 동작은 진행표 참조. |
+| 매물 변경 표시 | [확정 시안과 이유](design-mockups/property-change-20261226/README.md). 매물리스트·매물 상세·방문일정에 함께 넣는다. 구현 전. |
 | [등록 첫 화면](design-mockups/customer-registration/round-1/README.md) | 상단 C형 2×2 배치 |
 | [1/8 거래종류](design-mockups/customer-registration/round-5/README.md) | F형 카드 안에 E형 중앙 정렬을 적용한 F1 |
 | [2/8 매물 유형](design-mockups/customer-registration/round-6/README.md) | B형. [방 수 C형과 화장실 A형](design-mockups/customer-registration/round-11/README.md)은 방만 표시하고 샤워기 아이콘을 사용한다. |

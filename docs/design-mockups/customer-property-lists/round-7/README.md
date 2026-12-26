@@ -6,6 +6,8 @@
 
 [기본 화면](R14-short.png) · [상세 입력](R14-long.png) · [입력량별 변화](R14-steps.png)
 
+**2026-12-26 추가**　매물 카드 아래에 [매물 변경 표시](../../property-change-20261226/README.md)를 함께 넣는다. [확정 그림](../../property-change-20261226/confirmed/list.png)
+
 ## 나중에 시안을 수정할 때
 
 [6차 미리보기](../round-6/index.html)와 [목록 원본](../round-6/list.html)을 같은 폴더에 복사해 R을 선택한다. 원본의 R은 테두리가 더 진하다. 복사본에서 아래 두 테두리 값만 바꾸면 R2 기준을 재현할 수 있다. 기존 PNG는 비교용으로 보존한다.
