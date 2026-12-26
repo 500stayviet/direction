@@ -18,6 +18,9 @@ import { ScheduleAgendaComposer,scheduleDraftKey,type ScheduleComposerDraft } fr
 import { peekScheduleDraft } from "@/lib/scheduleDraftReturn";
 import { getAuthEpoch } from "@/lib/auth";
 import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
+import { usePropertiesList } from "@/hooks/useEntityList";
+import { findVisitLinkCandidate } from "@/lib/visitPropertyLink";
+import { saveVisitLink } from "@/lib/visitPropertyLinkSave";
 import { useMissingVisitSources } from "@/hooks/useMissingVisitSources";
 import { GoneVisitModal } from "@/components/GoneVisitModal";
 import { isPastVisit,readVisitProperty } from "@/lib/visitPropertySource";
@@ -127,6 +130,8 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const [calling,setCalling]=useState<string|null>(null);
  const [callingCustomer,setCallingCustomer]=useState(false);
  const [registerIds,setRegisterIds]=useState<string[]>();
+ const [linkSlot,setLinkSlot]=useState<string|null>(null);
+ const {items:listings}=usePropertiesList();
  const userId=peekCurrentUser()?.id;
  // 화면에는 연결 매물의 원본 최신값을 보인다. 저장·삭제·등록은 item 을 그대로 쓴다.
  const live=useLiveVisitSchedule();
@@ -143,7 +148,8 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const customer=customers.find(c=>c.id===item.customerId);
  const foreign=isForeignTeamItem(item.createdBy,peekCurrentUser()?.id);
  const run=async(action:()=>Promise<void>)=>{if(busy)return;setBusy(true);setError("");try{await action();}catch(e){setError(e instanceof Error?e.message:"처리하지 못했습니다.");}finally{setBusy(false);}};
- if(canRegister&&registerIds)return <VisitListingBatch schedule={item} userId={userId} ids={registerIds} onClose={()=>setRegisterIds(undefined)}/>;
+ // 연결하면 직접 입력 칸이 없어지므로, 등록 화면은 canRegister 가 아니라 소유 여부로 유지한다
+ if(userId&&ownsVisitDraft(userId,item)&&registerIds)return <VisitListingBatch schedule={item} userId={userId} ids={registerIds} onClose={()=>setRegisterIds(undefined)}/>;
  if(editing)return <ScheduleAgendaComposer existing={editing.item} restore={editing.restore} onCancel={()=>{setOpen(new Set());setEditing(null);}} onSaved={()=>{setOpen(new Set());setEditing(null);}}/>;
  const kind=scheduleKindOf(item),isVisit=kind==="visit",chip=SCHEDULE_CHIP[kind],view=live(item),props=view.properties??[];
  // 등록 고객은 고객 레코드의 번호를 그때그때 보여 주고, 직접 입력한 고객·임장·기타만 일정에 저장된 번호를 쓴다.
@@ -151,6 +157,9 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  const callingProperty=props.find(p=>p.id===calling);
  const goneProperty=goneSources.has(goneSlot??"")&&!past?item.properties.find(p=>p.id===goneSlot):undefined;
  const goneRead=goneProperty?readVisitProperty({slot:goneProperty,original:{status:"missing"},schedule:item,viewer:userId}):undefined;
+ // 매물 화면에서 따로 등록한 같은 주소·호실의 내 매물은 물어보고 잇는다
+ const linkable=(p:typeof props[number])=>!locked&&userId&&ownsVisitDraft(userId,item)?findVisitLinkCandidate(p,listings,userId):undefined;
+ const linkProperty=item.properties?.find(p=>p.id===linkSlot),linkTarget=linkProperty?linkable(linkProperty):undefined;
  // 내 일정에서만 제거할 수 있다. 원본은 건드리지 않는다.
  const removeGone=(slotId:string)=>void run(async()=>{
   const rest=item.properties.filter(p=>p.id!==slotId);
@@ -253,6 +262,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
      {visitContacts(p).length?<AgendaPhoneButton label={`${index+1}번째 매물 전화`} onClick={()=>setCalling(p.id)}/>:null}
     </div>
     <AgendaPropertyAmount property={p} scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} visit/>
+    {linkable(p)?<button type="button" className="block min-h-11 w-full text-left text-[13px] font-bold text-[#1D62C9]" onClick={()=>setLinkSlot(p.id)}>같은 주소의 내 매물이 있어요 · 연결하기</button>:null}
     {gone?<button type="button" className="block min-h-11 w-full text-left text-[13px] font-bold text-slate-600" onClick={()=>setGoneSlot(p.id)}>공유 종료·삭제 · 눌러서 확인</button>:null}
     {hasInfo?<Fold label="매물 정보" open={open.has(key)} onToggle={()=>toggle(key)}><dl className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[13px]">
      {partnerName?<InfoRow label="공동중개">{partnerName}</InfoRow>:null}
@@ -271,6 +281,11 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {callingCustomer&&contactPhone?<CustomerPhoneModal name={agendaSubject(item,customer)} phone={contactPhone} onClose={()=>setCallingCustomer(false)}/>:null}
   {callingProperty?<VisitPhoneModal scheduleId={item.id} scheduleOwner={item.ownerUserId||item.createdBy} property={callingProperty} onClose={()=>setCalling(null)}/>:null}
   {goneRead?<GoneVisitModal deletedByMe={goneRead.deletedByMe} busy={busy} onClose={()=>setGoneSlot(null)} onRemove={userId&&ownsVisitDraft(userId,item)?()=>removeGone(goneRead.property.id):undefined}/>:null}
+  <Modal open={!!linkTarget} dense title="내 매물과 연결할까요?" onClose={()=>{if(!busy)setLinkSlot(null);}}>
+   {linkTarget?<><p className={`${TEXT} mb-1 text-[14px] font-bold`}>{visitAddressLabel(linkTarget)} · {linkTarget.dealType}</p>
+    <p className="mb-3 text-[13px] text-slate-600">연결하면 이 일정의 매물 정보가 내 매물의 값으로 바뀌고, 매물을 고치면 함께 반영돼요.</p>
+    <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>setLinkSlot(null)}>그대로 두기</Button><Button disabled={busy} onClick={()=>void run(async()=>{await saveVisitLink(item.id,linkSlot!,linkTarget);setLinkSlot(null);})}>연결하기</Button></div></>:null}
+  </Modal>
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}
   {locked?<>

@@ -118,11 +118,11 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
     await page.reload();
     const badges=page.locator("[data-visit-property] [data-loaded-badge]");
     await expect(badges).toHaveText(["내 매물","미등록"]);
+    // 첫 매물은 이미 연결돼서 남은 직접 입력 한 건만 나온다
     await click("내 매물로 등록하기");
-    await expect(saved).toHaveCount(1);
     await click("정보 확인");
     await click("비공개로 등록");
-    await expect(saved).toHaveCount(2);
+    await expect(saved).toHaveCount(1);
     expect(posts).toBe(3);
     await click("일정으로 돌아가기");
     await expect(badges).toHaveText(["내 매물","내 매물"]);
@@ -131,7 +131,11 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
     const after = await listings();
     expect(after).toHaveLength(before.length+2);
     expect(after).toContainEqual(first);
-    expect((await schedules()).find(r=>r.id===schedule.id)).toEqual(schedule);
+    // 등록한 두 칸은 원본과 연결되고 칸 ID·순서는 그대로다
+    const linked=(await schedules()).find(r=>r.id===schedule.id)!.payload.properties;
+    expect(linked.map((p:{id:string})=>p.id)).toEqual(schedule.payload.properties.map((p:{id:string})=>p.id));
+    expect(linked.map((p:{listedFromId?:string})=>p.listedFromId).sort()).toEqual(
+      after.filter(r=>!before.some(b=>b.id===r.id)).map(r=>r.id).sort());
     expect(await read("customers")).toEqual(customers);
   } finally {
     await purgeE2eUser(userId);
@@ -225,19 +229,59 @@ test("두 탭이 동시에 등록해도 한 건만 남고 영구 삭제 후 같�
     const saved = after.find(row => !initial.some(old => old.id === row.id))!;
     expect(requests).toEqual([saved.id, saved.id]);
     expect(saved.payload).toMatchObject({address, tenantPhone:"01022223333"});
-    expect((await read("schedules")).find(row => row.id === id)).toEqual(original);
+    const slotOf = async () => (await read("schedules")).find(row => row.id === id)!.payload.properties[0];
+    await expect.poll(async () => (await slotOf()).listedFromId).toBe(saved.id);
+    expect((await slotOf()).id).toBe(original!.payload.properties[0].id);
     await other.close();
     await page.goto("/properties/" + saved.id);
     await button(page,"삭제").click();
     await button(page,"영구 삭제").click();
     await expect(page).toHaveURL(/\/properties$/);
     expect(await read("listed_properties")).toEqual(initial);
-    await review(page);
-    await button(page,"비공개로 등록").click();
-    await expect(page.getByText(/이미 삭제한 매물이에요/)).toBeVisible();
-    expect(requests).toEqual([saved.id,saved.id,saved.id]);
+    // 연결된 칸은 다시 등록할 수 없고, 삭제한 매물로 안내한다
+    await page.goto("/schedules/" + id);
+    await expect(page.locator("[data-visit-gone]")).toHaveCount(1);
+    await expect(button(page,"내 매물로 등록하기")).toHaveCount(0);
+    expect(requests).toEqual([saved.id,saved.id]);
     expect(await read("listed_properties")).toEqual(initial);
-    expect((await read("schedules")).find(row => row.id === id)).toEqual(original);
+  } finally {
+    await purgeE2eUser(userId);
+  }
+});
+
+test("매물 화면에서 따로 등록한 같은 주소 매물은 물어보고 연결한다", async ({ page }, info) => {
+  requireE2eBackendEnv(test);
+  const user = uniqueUser("klink");
+  let userId: string | undefined;
+  try {
+    await prepareAppPage(page);
+    await signupViaUi(page, user);
+    await loginViaUi(page, user);
+    userId = (await getAppAuth(page))!.user.id;
+    const db = serviceSupabase();
+    const address = "서울 강동구 천호동 301-7";
+    const now = new Date().toISOString();
+    const listedId = "prop_link_" + Date.now();
+    const { error } = await db.from("listed_properties").insert({ id: listedId, user_id: userId, created_at: now, updated_at: now,
+      payload: { id: listedId, createdAt: now, updatedAt: now, address, roomNo: "", roomType: "토지", dealType: "매매", deposit: 55000 } });
+    if (error) throw error;
+    const { id } = await insertSchedule({ ownerUserId: userId, visitDate: futureYmd(7), scheduleKind: "visit", guestName: "방문 고객",
+      propertyPatch: { visitScheduleOnly: true, visitPriceKnown: true, address, roomNo: "", roomType: "토지", dealType: "매매", deposit: 40000 } });
+    const slot = async () => (await db.from("schedules").select("payload").eq("user_id", userId!).eq("id", id).single()).data!.payload.properties[0];
+
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto("/schedules/" + id);
+    await button(page, "같은 주소의 내 매물이 있어요 · 연결하기").click();
+    await page.screenshot({ path: info.outputPath("link-ask-320.png"), animations: "disabled" });
+    await button(page, "그대로 두기").click();
+    expect((await slot()).listedFromId).toBeUndefined();
+    await button(page, "같은 주소의 내 매물이 있어요 · 연결하기").click();
+    await button(page, "연결하기").click();
+    await expect.poll(async () => (await slot()).listedFromId).toBe(listedId);
+    expect((await slot()).deposit).toBe(55000);
+    await expect(page.locator("[data-visit-property] [data-loaded-badge]")).toHaveText(["내 매물"]);
+    await expect(button(page, "내 매물로 등록하기")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("link-done-320.png"), animations: "disabled" });
   } finally {
     await purgeE2eUser(userId);
   }
