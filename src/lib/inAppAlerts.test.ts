@@ -822,7 +822,9 @@ describe("AlertBanner 선점 연결(ALERT-MULTI 2단계 소스 계약)", () => {
     // D1: 닫는 중인 카드(exiting)는 후보에서 빠져도 합류 목록에 더하고, joinable 은 D1 내부 매칭만 d1Ready 로 거른다. 기존 suppression·visibleAlerts 보호는 그대로
     assert.match(banner, /const exiting = d1Active\s+\? q\.filter\(\(a\) => pendingTimers\.current\.has\(a\.id\) && !joinable\.some\(\(j\) => j\.id === a\.id\)\)\s+: \[\];/);
     assert.match(banner, /prefsReady && !d1Active\s+\? candidates\s+: candidates\.filter\(/);
-    assert.match(banner, /\(d1Active && isDeviceBanner\(c\) \? d1Ready : prefsReady\)/);
+    // 내부 매칭은 새 방식에서도 계정 설정(전환 전 다른 기기의 읽음)을 받은 뒤에 합류·입장한다
+    assert.match(banner, /\(d1Active && isDeviceBanner\(c\) \? d1Ready && \(!isInternalAckCard\(c\) \|\| prefsReady\) : prefsReady\)/);
+    assert.match(banner, /isInternalAckReady\(uid\) && \(!isInternalAckCard\(a\) \|\| isUiPrefsReady\(uid\)\)/);
     assert.match(
       banner,
       /mergeQueue\(\s*q,\s*exiting\.length > 0 \? \[\.\.\.joinable, \.\.\.exiting\] : joinable,\s*shown,\s*new Set\(visibleAlerts\(q\)\.map\(\(a\) => a\.id\)\),\s*suppressedRef\.current\s*\)/

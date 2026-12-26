@@ -229,8 +229,6 @@ for (const history of ["shown", "read", "new"] as const) {
         : "새 매칭은 서버 설정을 읽은 뒤 한 번 선점한다",
     { tag: "@mock" },
     async ({ page, baseURL }) => {
-      // 계정 설정을 기다린 뒤 서버 선점하는 것은 기존 방식이다. 새 방식은 alert-internal-match-sync 가 검사한다.
-      test.skip(D1, "기존 방식 전용");
       const appOrigin = new URL(baseURL!).origin;
       const user = {
         id: "6ee77278-a98a-41d7-94ad-d16651d0214d",
@@ -245,7 +243,8 @@ for (const history of ["shown", "read", "new"] as const) {
         Buffer.from(JSON.stringify({ sub: user.id, role: "authenticated", exp: 4102444800 })).toString("base64url"),
         "fixture",
       ].join(".");
-      const pair = "fresh-qa-customer::fresh-qa-property";
+      // 새 방식은 UUID 쌍만 다룬다
+      const pair = "0b8f3c1e-5a57-4a2b-9d0e-1f2a3b4c5d6e::7c9d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f";
       const key = "pair:" + pair;
       const gate = Promise.withResolvers<void>();
       let reads = 0;
@@ -265,6 +264,8 @@ for (const history of ["shown", "read", "new"] as const) {
             return route.fulfill({ json: { status: "active", authenticated: true } });
           }
           if (pathname === "/api/workspace/status") return route.fulfill({ json: { hasTeam: false } });
+          // 새 방식은 확인 기록을 받은 뒤에만 매칭 배너를 띄운다
+          if (pathname === "/api/alerts/acknowledgements") return route.fulfill({ json: { ok: true, acks: [], latest: 0, hasMore: false, reset: false } });
           if (pathname.startsWith("/api/")) return route.fulfill({ json: {} });
           return route.continue();
         }
@@ -310,7 +311,16 @@ for (const history of ["shown", "read", "new"] as const) {
         await expect(card).toHaveCount(0);
         gate.resolve();
 
-        if (history !== "new") {
+        if (D1) {
+          // 새 방식: 설정을 받은 뒤 다른 기기에서 읽은 매칭만 거른다. 다른 기기의 표시 기록은 이 기기 표시를 막지 않는다(기기마다 1회).
+          if (history === "read") {
+            await page.waitForTimeout(900);
+            await expect(card).toHaveCount(0);
+          } else {
+            await expect(card).toBeVisible();
+            await expect(card).toHaveCount(1);
+          }
+        } else if (history !== "new") {
           await page.waitForTimeout(900);
           await expect(card).toHaveCount(0);
           expect(claims).toBe(0);

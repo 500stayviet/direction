@@ -700,7 +700,8 @@ function AlertQueueHost({ uid }: { uid: string }) {
       isCard: isDeviceBanner,
       check: (a) => {
         // 복귀 신호와 React 렌더 사이에는 동기화 상태가 먼저 바뀔 수 있다. 미준비는 보류한다.
-        const ready = d1Ref.current.ready && isInternalAckReady(uid);
+        // 내부 매칭은 계정 설정(다른 기기의 읽음)도 받은 뒤에 띄운다. 전환 전에 읽은 매칭이 다시 뜨지 않게 한다.
+        const ready = d1Ref.current.ready && isInternalAckReady(uid) && (!isInternalAckCard(a) || isUiPrefsReady(uid));
         if (a.chatKeys) {
           if (getAuthEpoch() !== mountEpochRef.current) return "drop";
           const sync = getInternalAckSync(uid);
@@ -843,7 +844,7 @@ function AlertQueueHost({ uid }: { uid: string }) {
           : candidates.filter(
               (c) =>
                 !c.bannerKey ||
-                (d1Active && isDeviceBanner(c) ? d1Ready : prefsReady) ||
+                (d1Active && isDeviceBanner(c) ? d1Ready && (!isInternalAckCard(c) || prefsReady) : prefsReady) ||
                 cards.some((card) => card.id === c.id)
             );
       // D1: 닫는 애니메이션 중인 카드는 확인으로 후보가 먼저 사라져도 끝까지 그린다(타이머가 정리한다)
