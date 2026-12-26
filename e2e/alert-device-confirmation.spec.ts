@@ -87,7 +87,13 @@ window.__d0 = {
       }
       remove(e.alertId);
     });
+    // 조회가 겹치는 동안에는 잠깐 준비 안 됨이 된다. 앱(AlertBanner)처럼 버리지 않고 기다린다. 오프라인은 기다리지 않는다.
+    async function whenReady() {
+      const until = Date.now() + 10_000;
+      while (navigator.onLine && !sync.isReady() && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+    }
     async function begin(key) {
+      await whenReady();
       if (!sync.canAdmit("synthetic", key)) return "blocked";
       return history.reserve(uid, key);
     }
@@ -245,6 +251,7 @@ test.describe("알림 확인 공통 기반 D0 (합성 사건)", () => {
   });
 
   test("앱은 D0 에서 구독·요청·저장을 추가하지 않는다(모든 실서비스 종류 OFF)", async ({ browser }) => {
+    test.skip(process.env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED === "1", "새 방식(D1)을 끈 조합 전용");
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     const hits: string[] = [];
@@ -487,7 +494,7 @@ test.describe("알림 확인 공통 기반 D0 (합성 사건)", () => {
 
     const { error } = await admin().from("alert_synthetic_events").update({ generation: 1 }).eq("event_id", e);
     expect(error).toBeNull();
-    expect(await call<boolean>(b, "canAdmit", k1)).toBe(true);
+    await expect.poll(() => call<boolean>(b, "canAdmit", k1), { timeout: 10_000 }).toBe(true);
     expect(await Promise.all([call<string>(a1, "admit", k1), call<string>(b, "admit", k1)])).toEqual(["displayed", "displayed"]);
 
     // 세대가 이미 올라간 뒤 지연 도착한 이전 세대 확인 요청은 거절된다 — 새 세대는 그대로 미확인
@@ -508,7 +515,7 @@ test.describe("알림 확인 공통 기반 D0 (합성 사건)", () => {
 
     await call(c, "resync");
     expect(await call<boolean>(c, "isAcked", kMine)).toBe(false);
-    expect(await call<boolean>(c, "canAdmit", kMine)).toBe(true); // 다른 계정의 확인에 막히지 않는다(사건 자체는 권한이 없다)
+    await expect.poll(() => call<boolean>(c, "canAdmit", kMine), { timeout: 10_000 }).toBe(true); // 다른 계정의 확인에 막히지 않는다(사건 자체는 권한이 없다)
     // 다른 계정이 내 사건을 확인하려 하면 서버가 거절하고 내 기록은 변하지 않는다
     const before = await serverKeys(id1);
     const res = await c.request.post(ACK_URL, { headers: { Authorization: `Bearer ${tok2}` }, data: { acks: [{ kind: "synthetic", eventId: mine, generation: 0 }] } });

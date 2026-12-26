@@ -27,6 +27,11 @@ test.beforeEach(({ page: _page }, testInfo) => {
   requireE2eBackendEnv(testInfo);
 });
 
+/** 새 방식(D1)은 서버 선점 없이 기기마다 표시한다 — 선점 요청을 제어하는 시험은 기존 방식 전용이다 */
+const D1 = isAlertD1BuildEnabled({
+  NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: process.env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED,
+  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+});
 const CLAIM_URL = "/api/alerts/banner-claim";
 const UNREAD_URL = /\/api\/property-inquiries\/unread(?:\?|$)/;
 const REPEAT = 3;
@@ -37,7 +42,7 @@ type ClaimLog = { status: number; result: string | null; type: string | null };
 async function instrument(page: Page): Promise<ClaimLog[]> {
   await page.addInitScript(() => {
     const key = "e2e-claim-retry-displays";
-    const seen = JSON.parse(sessionStorage.getItem(key) ?? "[]") as Array<{ id: string; kind: string }>;
+    const seen = JSON.parse(sessionStorage.getItem(key) ?? "[]") as Array<{ id: string; kind: string; at: number }>;
     const mounted = new WeakSet<HTMLElement>();
     const record = () => {
       let changed = false;
@@ -45,7 +50,7 @@ async function instrument(page: Page): Promise<ClaimLog[]> {
         const id = el.dataset.alertId;
         if (!id || mounted.has(el)) return;
         mounted.add(el);
-        seen.push({ id, kind: el.dataset.alertKind ?? "" });
+        seen.push({ id, kind: el.dataset.alertKind ?? "", at: Date.now() });
         changed = true;
       });
       if (changed) sessionStorage.setItem(key, JSON.stringify(seen));
@@ -134,10 +139,7 @@ async function insertMessage(threadId: string, senderId: string): Promise<{ id: 
 }
 
 test("채팅: 지연·미도달·응답 보류(8초 오류→재시도 lost)를 각 3회 — 사건당 화면 1회, 복귀·새로고침 재등장 0회, 새 메시지는 별도 1회", async ({ browser }) => {
-  test.skip(isAlertD1BuildEnabled({
-    NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: process.env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED,
-    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-  }), "채팅 2-C는 기존 049 선점 모드 전용");
+  test.skip(D1, "채팅 2-C는 기존 049 선점 모드 전용");
   test.setTimeout(900_000);
   const pair = await createTeamPair(browser);
   let ownerId: string | undefined, memberId: string | undefined;
@@ -223,6 +225,7 @@ test("채팅: 지연·미도달·응답 보류(8초 오류→재시도 lost)를 
 });
 
 test("공유: 응답 보류(오류→재시도 lost)는 1회 표시, 첫 lost 와 재공유는 각각 규칙대로, 새로고침 재등장 0회", async ({ browser }) => {
+  test.skip(D1, "공유 2-C는 기존 049 선점 모드 전용");
   test.setTimeout(600_000);
   const pair = await createTeamPair(browser);
   let ownerId: string | undefined, memberId: string | undefined;
@@ -394,6 +397,7 @@ async function runMatchScenario(browser: Browser, mode: MatchMode): Promise<{ sc
 }
 
 test("매칭: 저장 응답 지연·유실 뒤 유효한 재시도는 각 1회 표시, 읽음 우선·이미 읽은 건은 0회", async ({ browser }) => {
+  test.skip(D1, "매칭 2-C는 기존 ui_prefs 선점 모드 전용");
   test.setTimeout(600_000);
   const delayed = await runMatchScenario(browser, "delay");
   expect(delayed.recorded, "지연: 선점 기록 반영").toBe(true);
@@ -408,4 +412,159 @@ test("매칭: 저장 응답 지연·유실 뒤 유효한 재시도는 각 1회 �
   expect(read.recorded).toBe(true);
   expect(read.screen, "읽음 우선: 0회").toBe(0);
   console.log("[2-C match tally]", JSON.stringify({ delay: delayed.screen, drop: dropped.screen, read: read.screen }));
+});
+
+type AckFault = "delay" | "unreached" | "withhold";
+
+/**
+ * 새 방식(D1)의 통신 이상 — 배너는 서버 확인 목록(GET)을 받은 뒤에만 뜨고, 직접 닫으면 확인을 보낸다(POST).
+ *  - delay    : 확인 조회를 2.5초 늦춤
+ *  - unreached: 확인 조회가 서버에 닿지 못함(abort)
+ *  - withhold : 응답을 9.5초 보류 → 클라이언트 8초 제한 오류
+ *  - 확인 전송은 서버가 처리한 뒤 응답만 유실시킨다
+ */
+async function controlAcks(page: Page) {
+  const ctl = { fault: null as AckFault | null, faulted: 0, dropPost: false, posts: 0, claims: 0, firstOkAt: 0 };
+  page.on("request", (r) => {
+    if (r.url().includes(CLAIM_URL)) ctl.claims += 1;
+  });
+  page.on("response", (r) => {
+    if (!ctl.firstOkAt && r.request().method() === "GET" && /acknowledgements\?after=/.test(r.url()) && r.status() === 200) ctl.firstOkAt = Date.now();
+  });
+  await page.route("**/api/alerts/acknowledgements*", async (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      ctl.posts += 1;
+      if (!ctl.dropPost) return route.continue().catch(() => undefined);
+      ctl.dropPost = false;
+      await route.fetch(); // 서버에는 반영된다
+      return route.abort("failed").catch(() => undefined);
+    }
+    // 한 번의 동기화는 확인 목록과 공유 목록을 함께 읽는다 — 이상을 켠 뒤 처음 두 요청에만 적용한다
+    const fault = ctl.fault && ctl.faulted < 2 ? ctl.fault : null;
+    if (!fault) return route.continue().catch(() => undefined);
+    ctl.faulted += 1;
+    if (fault === "unreached") return route.abort("failed").catch(() => undefined);
+    await new Promise((r) => setTimeout(r, fault === "delay" ? 2_500 : 9_500));
+    return route.continue().catch(() => undefined);
+  });
+  return ctl;
+}
+
+const ackRows = async (uid: string) => {
+  const { data, error } = await serviceSupabase().from("alert_acknowledgements").select("kind,event_key").eq("user_id", uid);
+  if (error) throw error;
+  return data ?? [];
+};
+
+test("새 방식 공유: 확인 조회 지연·실패와 확인 응답 유실 뒤에도 사건당 화면 1회, 서버 확인 1건, 재등장 0회", async ({ browser }) => {
+  test.skip(!D1, "새 방식(D1) 빌드 전용");
+  test.setTimeout(600_000);
+  const pair = await createTeamPair(browser);
+  let ownerId: string | undefined, memberId: string | undefined;
+  try {
+    ownerId = (await getAppAuth(pair.ownerPage))?.user?.id;
+    memberId = (await getAppAuth(pair.memberPage))?.user?.id;
+    if (!ownerId || !memberId) throw new Error("team auth missing");
+    const page = pair.memberPage;
+    await instrument(page);
+    const ctl = await controlAcks(page);
+    await page.setViewportSize({ width: 390, height: 820 });
+    await page.goto("/properties");
+    await page.waitForFunction((uid) => localStorage.getItem(`realty_share_baseline_v1:${uid}`) !== null, memberId, { timeout: 30_000 });
+    const share = (marker: string) => insertSharedProperty({ ownerUserId: ownerId!, workspaceId: pair.ws.workspaceId, shared: true, marker: `${marker}-${Date.now()}` });
+    const shownOf = (id: string) => seenIds(page, "share").then((x) => x.filter((k) => k.includes(id)).length);
+
+    const waits: Record<string, number> = {};
+    for (const fault of ["delay", "unreached", "withhold"] as const) {
+      ctl.fault = fault;
+      ctl.faulted = 0;
+      const started = Date.now();
+      const prop = await share(fault);
+      // 조회 실패 뒤에는 최대 60초 주기의 다음 조회로 복구된다
+      await expect.poll(() => shownOf(prop.id), { timeout: 90_000, message: `${fault} 표시` }).toBe(1);
+      waits[fault] = Math.round((Date.now() - started) / 1000);
+      expect(ctl.faulted, `${fault}: 이상 적용`).toBeGreaterThanOrEqual(1);
+      await page.waitForTimeout(7_000);
+      expect(await shownOf(prop.id), `${fault}: 사건당 화면 1회`).toBe(1);
+    }
+    ctl.fault = null;
+    expect(await ackRows(memberId), "자동 종료는 확인이 아니다").toHaveLength(0);
+
+    const last = await share("ack");
+    await expect.poll(() => shownOf(last.id), { timeout: 90_000 }).toBe(1);
+    const postsBefore = ctl.posts;
+    ctl.dropPost = true;
+    const card = page.locator(`[data-alert-id*="${last.id}"]`);
+    await card.getByRole("button", { name: "알림 닫기" }).click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => ctl.posts - postsBefore, { timeout: 90_000, message: "응답 유실 뒤 재전송" }).toBeGreaterThanOrEqual(2);
+    const rows = (await ackRows(memberId)).filter((x) => String(x.event_key).includes(last.id));
+    expect(rows, "서버 확인은 1건").toHaveLength(1);
+
+    const total = (await seenIds(page, "share")).length;
+    await page.reload();
+    await page.waitForTimeout(12_000);
+    expect((await seenIds(page, "share")).length, "새로고침 뒤 재등장 0회").toBe(total);
+    expect(ctl.claims, "새 방식은 서버 선점을 요청하지 않는다").toBe(0);
+    console.log("[D1 share waits(s)]", JSON.stringify(waits));
+  } finally {
+    await Promise.all([pair.ownerCtx.close(), pair.memberCtx.close()].map((p) => p.catch(() => undefined)));
+    await purgeE2eUser(memberId);
+    await purgeE2eUser(ownerId);
+  }
+});
+
+test("새 방식 매칭: 첫 확인 조회 지연·실패 동안은 표시하지 않고 복구 뒤 1회, 재등장 0회", async ({ browser }) => {
+  test.skip(!D1, "새 방식(D1) 빌드 전용");
+  test.setTimeout(600_000);
+  const waits: Record<string, number> = {};
+  for (const fault of ["delay", "unreached", "withhold"] as const) {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    let uid: string | undefined;
+    try {
+      await instrument(page);
+      const user = uniqueUser("e2e");
+      await signupViaUi(page, user);
+      await loginViaUi(page, user);
+      uid = (await getAppAuth(page))?.user?.id;
+      if (!uid) throw new Error("auth missing");
+      await page.setViewportSize({ width: 390, height: 820 });
+      await page.goto("/about");
+      await page.waitForFunction((u) => {
+        try { return JSON.parse(localStorage.getItem(`realty_team_alerts_v2:${u}`) ?? "{}").matchSeeded === true; } catch { return false; }
+      }, uid, { timeout: 25_000 });
+      const prop = await insertSharedProperty({ ownerUserId: uid, workspaceId: null, marker: "d1-match", shared: false });
+      await page.waitForTimeout(1_800);
+      const ctl = await controlAcks(page);
+      ctl.fault = fault;
+      const shown = () => page.evaluate((id) => {
+        const seen = JSON.parse(sessionStorage.getItem("e2e-claim-retry-displays") ?? "[]") as Array<{ id: string }>;
+        return seen.filter((x) => x.id.includes(id)).length;
+      }, prop.id);
+      const started = Date.now();
+      await page.reload();
+      await insertCustomer({ ownerUserId: uid, name: "검수", preferredDongs: ["강동구|천호동"] });
+      await expect.poll(shown, { timeout: 90_000, message: `${fault} 표시` }).toBe(1);
+      waits[fault] = Math.round((Date.now() - started) / 1000);
+      expect(ctl.faulted, `${fault}: 이상 적용`).toBeGreaterThanOrEqual(1);
+      const shownAt = await page.evaluate((id) => {
+        const seen = JSON.parse(sessionStorage.getItem("e2e-claim-retry-displays") ?? "[]") as Array<{ id: string; at: number }>;
+        return seen.find((x) => x.id.includes(id))?.at ?? 0;
+      }, prop.id);
+      console.log(`[D1 match ${fault}] reload→ok ${ctl.firstOkAt - started}ms, reload→shown ${shownAt - started}ms, faulted ${ctl.faulted}`);
+      expect(ctl.firstOkAt, `${fault}: 확인 조회 성공`).toBeGreaterThan(0);
+      // 응답 이벤트는 브라우저 밖에서 기록돼 조금 늦을 수 있다
+      expect(shownAt, `${fault}: 확인 조회가 성공하기 전에는 표시하지 않는다`).toBeGreaterThanOrEqual(ctl.firstOkAt - 200);
+      await page.waitForTimeout(7_000);
+      await page.reload();
+      await page.waitForTimeout(10_000);
+      expect(await shown(), `${fault}: 새로고침 뒤에도 1회`).toBe(1);
+    } finally {
+      await ctx.close().catch(() => undefined);
+      await purgeE2eUser(uid);
+    }
+  }
+  console.log("[D1 match waits(s)]", JSON.stringify(waits));
 });

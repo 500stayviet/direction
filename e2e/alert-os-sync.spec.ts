@@ -7,7 +7,7 @@ import { ALERT_D1_BUILD_ENABLED, isLoopbackHostname } from "../src/lib/alertAckn
 import { dispatchAllAlertsForUser, dispatchShareAlertForEntity } from "../src/lib/serverAlertDispatch";
 import { ackShareItems } from "../src/lib/serverShareAck";
 import { browserIdentity } from "../src/lib/pushEventIdentity";
-import { shareScope } from "../src/lib/resharePush";
+import { RESHARE_PUSH_ENABLED, shareScope } from "../src/lib/resharePush";
 import { pushAccountKey } from "../src/lib/webPushSend";
 
 test.beforeEach(({baseURL}) => {
@@ -15,6 +15,7 @@ test.beforeEach(({baseURL}) => {
 });
 
 test("D5 • 실제 격리 DB, 구독 사이 확인·기존 키 보존·세 종류 TTL", async ({browser}) => {
+  test.skip(RESHARE_PUSH_ENABLED, "기존 발송 기록 키 검증 — 재공유 발송을 끈 조합 전용");
   const pair = await createTeamPair(browser);
   const ownerId = (await getAppAuth(pair.ownerPage))!.user!.id;
   const uid = (await getAppAuth(pair.memberPage))!.user!.id;
