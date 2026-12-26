@@ -278,7 +278,7 @@ export function MatchingPropertiesSection({
       </div>
       <CardNotice text={notice} />
       {items.length === 0 ? (
-        <Card className="!p-3">
+        <Card data-match-empty className="!p-3">
           <div className="text-sm leading-relaxed text-gray-500">{emptyText}</div>
         </Card>
       ) : (
@@ -523,7 +523,7 @@ export function MatchingCustomersSection({
       </div>
       <CardNotice text={notice} />
       {items.length === 0 ? (
-        <Card className="!p-3">
+        <Card data-match-empty className="!p-3">
           <div className="text-sm leading-relaxed text-gray-500">{emptyText}</div>
         </Card>
       ) : (

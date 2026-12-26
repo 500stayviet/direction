@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { CustomerForm } from "@/components/CustomerForm";
 import { CustomerBrief } from "@/components/CustomerBrief";
+import { DetailMatchPanel } from "@/components/DetailPageSheet";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
 import { ListShareChips } from "@/components/ListShareChips";
@@ -16,7 +17,6 @@ import {
   MatchingPropertiesSection,
 } from "@/components/MatchListPanel";
 import {
-  DetailMatchHeading,
   MatchAmountFilterModal,
 } from "@/components/MatchAmountFilterModal";
 import { SaveCompleteModal } from "@/components/SaveCompleteModal";
@@ -440,9 +440,9 @@ function CustomerDetailPageContent() {
     const backHref = safeChatReturn(searchParams.get("chatReturn")) ?? "/customers";
     if (detailFailed) return <DetailLoading title="고객 정보" backHref={backHref} onBack={scheduleBack} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
     const cached = peekOwnCustomerDetail(params.id, authUserId);
-    if (cached) return <main className="space-y-2">
-      <PageHeader title="고객 정보" titlePlacement="inline" titleAlign="left" variant="customerDetail" backHref={scheduleBack ? undefined : backHref} onBack={scheduleBack}/>
-      <div inert><CustomerBrief customer={cached} variant="detail"/></div>
+    if (cached) return <main className="-mx-4 -mt-[max(0.5rem,env(safe-area-inset-top))] min-h-screen bg-[#EFF3F7] px-3 pb-2 shadow-[0_200px_0_#EFF3F7]">
+      <PageHeader title="고객 정보" titlePlacement="inline" titleAlign="left" variant="detailPage" backHref={scheduleBack ? undefined : backHref} onBack={scheduleBack}/>
+      <div inert><CustomerBrief customer={cached} variant="page"/></div>
       <AppLoading compact/>
     </main>;
     return <DetailLoading title="고객 정보" backHref={backHref} onBack={scheduleBack}/>;
@@ -621,7 +621,7 @@ function CustomerDetailPageContent() {
   const matchCountKnown = poolReady && (!externalVisible || external.status === "ready");
   const showShareLabels = showTeamShare || shareRights.canToggleShare;
   const topLabels = showShareLabels ? (
-    <span className="ml-auto">
+    <>
       <ListShareChips
         networkShared={customer.networkShared === true}
         teamShared={customer.workspaceShared === true}
@@ -632,11 +632,11 @@ function CustomerDetailPageContent() {
         canToggle={shareRights.canToggleShare}
         onToggleNetwork={() => void toggleNetworkShare()}
         onToggleTeam={() => void toggleTeamShare()}
-        variant="label"
+        variant="switch"
         teamNew={teamNew}
         foreignHintText="팀원으로부터 공유받은 고객입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
       />
-    </span>
+    </>
   ) : null;
 
   return (
@@ -645,21 +645,21 @@ function CustomerDetailPageContent() {
       className={
         editing
           ? undefined
-          : "-mx-4 min-h-screen bg-gradient-to-b from-[#E0F2FE] to-[#F8FAFC] px-4 pb-2"
+          : "-mx-4 -mt-[max(0.5rem,env(safe-area-inset-top))] min-h-screen bg-[#EFF3F7] px-3 pb-2 shadow-[0_200px_0_#EFF3F7]"
       }
     >
       <PageHeader
         title={editing ? "고객 정보 수정" : "고객 정보"}
         titlePlacement="inline"
         titleAlign="left"
-        variant="customerDetail"
+        variant={editing ? "customerDetail" : "detailPage"}
         backHref={scheduleBack ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/customers"}
         onBack={scheduleBack ? () => (editing ? stopEditing() : scheduleBack()) : undefined}
         right={
           <>
             {canEdit || editing ? (
               <DetailHeaderButton
-                variant="customerDetail"
+                variant={editing ? "customerDetail" : "detailPage"}
                 tone={editing ? "cancel" : "edit"}
                 onClick={() => {
                   if (editing) stopEditing();
@@ -671,7 +671,7 @@ function CustomerDetailPageContent() {
             ) : null}
             {!editing ? (
               <DetailHeaderButton
-                variant="customerDetail"
+                variant={editing ? "customerDetail" : "detailPage"}
                 tone={isForeign ? "cancel" : "delete"}
                 aria-label={isForeign ? "내 목록에서 숨기기" : undefined}
                 disabled={deleting}
@@ -713,19 +713,19 @@ function CustomerDetailPageContent() {
             <CustomerBrief
               customer={customer}
               showPhoneHint
-              variant="detail"
+              variant="page"
               topLabels={editing ? null : topLabels}
             />
 
-            <div className="space-y-3">
-              <DetailMatchHeading
+            <div>
+              <DetailMatchPanel
                 title="조건에 맞는 매물"
                 count={matchCountKnown ? shownMatchIds.size : null}
                 countTestId="customer-detail-match-count"
                 active={filterActive}
                 onOpen={() => setFilterOpen(true)}
                 onShowDefault={() => applyFilterAndEndDefault(null)}
-              />
+              >
               {!poolReady && matchPool.lastFailed ? (
                 <p role="status" className="text-xs text-slate-500">최신 매칭을 확인하지 못했습니다.</p>
               ) : !poolReady && matches.own.length === 0 ? <AppLoading compact/> : null}
@@ -810,12 +810,13 @@ function CustomerDetailPageContent() {
                   onRequestExclude={externalCards.requestExclude}
                 />
               ) : null}
+              </DetailMatchPanel>
             </div>
           </div>
 
-          <StickyActionBar>
-            <Link href={`/schedules/new?customerId=${customer.id}`}>
-              <Button fullWidth size="lg">
+          <StickyActionBar foldOnScroll>
+            <Link href={`/schedules/new?customerId=${customer.id}`} className="block">
+              <Button fullWidth size="lg" className="!rounded-[13px] !bg-[#285AD8]">
                 이 고객으로 방문 일정 만들기
               </Button>
             </Link>

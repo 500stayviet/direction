@@ -8,7 +8,7 @@ export function RoundActionIcon({ tone, children }: { tone: "navi" | "phone"; ch
   return (
     <span
       className={[
-        "flex h-[38px] w-[38px] items-center justify-center rounded-full border",
+        "flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full border",
         tone === "navi" ? "border-[rgba(40,90,216,.14)] text-[#285AD8]" : "border-[rgba(11,132,119,.14)] text-[#06796F]",
       ].join(" ")}
     >
@@ -25,7 +25,7 @@ const TONE: Record<ConditionTone, { text: string; path: string | null }> = {
 };
 
 /** 색과 함께 ✓ 필요·가능 / ✕ 불가 / − 무관 / 점 미입력 기호로 구분한다. 계약완료는 기호 없이 회색 */
-function ConditionMarks({ rows, done }: { rows: ListConditionRows; done: boolean }) {
+export function ConditionMarks({ rows, done = false }: { rows: ListConditionRows; done?: boolean }) {
   const items = rows.flat();
   if (!items.length) return null;
   return (

@@ -384,7 +384,7 @@ export function NetworkMatchList({
         status === "loading" ? (
           <AppLoading compact/>
         ) : status === "ready" || status === "refreshing" ? (
-          <Card className="!p-3">
+          <Card data-match-empty className="!p-3">
             <p className="text-sm leading-relaxed text-gray-500">{emptyText}</p>
           </Card>
         ) : null

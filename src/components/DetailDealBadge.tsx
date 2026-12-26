@@ -2,7 +2,7 @@
 export const detailLabelBadgeClass =
   "rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-500";
 
-function dealTint(dealType: string) {
+export function dealTint(dealType: string) {
   if (dealType === "월세") return { bg: "#E3EEF7", fg: "#2F6F9F" };
   if (dealType === "전세") return { bg: "#DFF1EE", fg: "#2D7A6E" };
   if (dealType === "매매") return { bg: "#ECE9F7", fg: "#6458A8" };

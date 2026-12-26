@@ -21,7 +21,7 @@ import {
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { propertyListBasicFacts, propertyListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
 import { ListCardInfo, ListMoveIn } from "@/components/ListMoveIn";
-import { ListPageCard } from "@/components/ListPageCard";
+import { ConditionMarks, ListPageCard } from "@/components/ListPageCard";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import { formatSavedDate } from "@/lib/date";
 import { peekCurrentUser } from "@/lib/auth";
@@ -198,7 +198,8 @@ export function PropertyListCard({
     const hasTopLabels = Boolean(lastViewed || hasNew || showMatchCount || (!done && right));
     const days = done || p.roomType === "토지" || rawMoveIn === "공실" || rawMoveIn === "협의가능" || rawMoveIn === "협의 가능"
       ? null : cardMoveInDays(moveInStart);
-    const actionLook = variant === "page" ? "round" : "square";
+    // 상세 화면의 매칭 카드(matchFooter)는 리스트 페이지와 같은 원형 버튼·기호를 쓴다. AI 비서·방문 매물 불러오기는 기존 모양
+    const actionLook = variant === "page" || matchFooter ? "round" : "square";
     const actions = <>
       {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton look={actionLook} onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
       {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
@@ -319,7 +320,7 @@ export function PropertyListCard({
                 ) : null}
               </ListCardInfo>
               <ListMoveIn label={moveInListText} days={days} done={done} testId="property-card-move-in" />
-              <ListConditionBadges rows={propertyListConditions(p)} done={done} />
+              {matchFooter ? <ConditionMarks rows={propertyListConditions(p)} done={done} /> : <ListConditionBadges rows={propertyListConditions(p)} done={done} />}
               {budget}
               {matchFooter ? (
                 <div className="mt-px flex w-full min-w-0 items-center gap-1">

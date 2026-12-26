@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { PropertyBrief } from "@/components/PropertyBrief";
+import { DetailMatchPanel } from "@/components/DetailPageSheet";
 import { PropertyEditor } from "@/components/PropertyEditor";
 import { SharePropertyModal } from "@/components/SharePropertyModal";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
@@ -17,7 +18,6 @@ import {
   MatchingCustomersSection,
 } from "@/components/MatchListPanel";
 import {
-  DetailMatchHeading,
   MatchAmountFilterModal,
 } from "@/components/MatchAmountFilterModal";
 import { getCurrentUser, peekCurrentUser } from "@/lib/auth";
@@ -439,9 +439,9 @@ function PropertyDetailPageContent() {
     const backHref = safeChatReturn(searchParams.get("chatReturn")) ?? "/properties";
     if (detailFailed) return <DetailLoading title="매물 정보" backHref={backHref} onBack={scheduleBack} onRetry={() => { setDetailFailed(false); setRetryTick(n => n+1); }}/>;
     const cached = peekOwnPropertyDetail(params.id, authUserId);
-    if (cached) return <main className="space-y-2">
-      <PageHeader title="매물 정보" titlePlacement="inline" titleAlign="left" variant="customerDetail" backHref={scheduleBack ? undefined : backHref} onBack={scheduleBack}/>
-      <div inert><PropertyBrief property={cached} index={0} showTitle={false} showArriveTime={false} variant="detail"/></div>
+    if (cached) return <main className="-mx-4 -mt-[max(0.5rem,env(safe-area-inset-top))] min-h-screen bg-[#EFF3F7] px-3 pb-2 shadow-[0_200px_0_#EFF3F7]">
+      <PageHeader title="매물 정보" titlePlacement="inline" titleAlign="left" variant="detailPage" backHref={scheduleBack ? undefined : backHref} onBack={scheduleBack}/>
+      <div inert><PropertyBrief property={cached} index={0} showTitle={false} showArriveTime={false} variant="page"/></div>
       <AppLoading compact/>
     </main>;
     return <DetailLoading title="매물 정보" backHref={backHref} onBack={scheduleBack}/>;
@@ -652,12 +652,15 @@ function PropertyDetailPageContent() {
   const matchCountKnown = poolReady && (!externalVisible || external.status === "ready");
 
   return (
-    <main data-app-editing={editing ? "true" : undefined}>
+    <main
+      data-app-editing={editing ? "true" : undefined}
+      className={editing ? undefined : "-mx-4 -mt-[max(0.5rem,env(safe-area-inset-top))] min-h-screen bg-[#EFF3F7] px-3 pb-2 shadow-[0_200px_0_#EFF3F7]"}
+    >
       <PageHeader
         title={editing ? "매물 정보 수정" : "매물 정보"}
         titlePlacement="inline"
         titleAlign="left"
-        variant="customerDetail"
+        variant={editing ? "customerDetail" : "detailPage"}
         backHref={editing || scheduleBack ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/properties"}
         onBack={
           editing
@@ -670,7 +673,7 @@ function PropertyDetailPageContent() {
           <>
             {!editing ? (
               <DetailHeaderButton
-                variant="customerDetail"
+                variant={editing ? "customerDetail" : "detailPage"}
                 tone="share"
                 data-testid="property-detail-share"
                 onClick={() => setShareOpen(true)}
@@ -680,7 +683,7 @@ function PropertyDetailPageContent() {
             ) : null}
             {!isForeign || editing ? (
               <DetailHeaderButton
-                variant="customerDetail"
+                variant={editing ? "customerDetail" : "detailPage"}
                 tone={editing ? "cancel" : "edit"}
                 onClick={() => {
                   if (editing) {
@@ -695,7 +698,7 @@ function PropertyDetailPageContent() {
             ) : null}
             {!editing ? (
               <DetailHeaderButton
-                variant="customerDetail"
+                variant={editing ? "customerDetail" : "detailPage"}
                 tone={isForeign ? "cancel" : "delete"}
                 aria-label={isForeign ? "내 목록에서 숨기기" : undefined}
                 disabled={deleting}
@@ -757,7 +760,7 @@ function PropertyDetailPageContent() {
             property={property}
             showTitle={false}
             showArriveTime={false}
-            variant="detail"
+            variant="page"
             topLabels={
               showShareLabels ? (
                 <ListShareChips
@@ -770,7 +773,7 @@ function PropertyDetailPageContent() {
                   canToggle={shareRights.canToggleShare}
                   onToggleNetwork={() => void toggleNetworkShare()}
                   onToggleTeam={() => void toggleTeamShare()}
-                  variant="label"
+                  variant="switch"
                   teamNew={teamNew}
                   foreignHintText="팀원으로부터 공유받은 매물입니다. 공유 해제는 등록한 팀원만 할 수 있습니다."
                 />
@@ -778,15 +781,15 @@ function PropertyDetailPageContent() {
             }
           />
 
-          <div className="space-y-3">
-            <DetailMatchHeading
+          <div>
+            <DetailMatchPanel
               title="조건에 맞는 고객"
               count={matchCountKnown ? shownMatchIds.size : null}
               countTestId="property-detail-match-count"
               active={filterActive}
               onOpen={() => setFilterOpen(true)}
               onShowDefault={() => applyFilterAndEndDefault(null)}
-            />
+            >
             {!poolReady && matchPool.lastFailed ? (
               <p role="status" className="text-xs text-slate-500">최신 매칭을 확인하지 못했습니다.</p>
             ) : !poolReady && matches.own.length === 0 ? <AppLoading compact/> : null}
@@ -846,6 +849,7 @@ function PropertyDetailPageContent() {
                 onRequestExclude={externalCards.requestExclude}
               />
             ) : null}
+            </DetailMatchPanel>
           </div>
         </div>
       )}

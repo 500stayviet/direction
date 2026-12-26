@@ -1,7 +1,7 @@
 "use client";
 
 import { ListCardInfo, ListMoveIn } from "@/components/ListMoveIn";
-import { ListConditionBadges } from "@/components/ListConditionBadges";
+import { ConditionMarks, RoundActionIcon } from "@/components/ListPageCard";
 import { PhoneHandsetIcon } from "@/components/PhoneLink";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { displayRoomType } from "@/lib/constants";
@@ -15,7 +15,6 @@ import unseenStyles from "@/components/CustomerUnseenBadge.module.css";
 import { ExcludeIconButton, LastViewedBadge } from "@/components/CustomerDetailMatchCard";
 
 const action = "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]";
-const icon = "flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]";
 
 export const NETWORK_MATCH_CARD_BADGE_SPACE = 11;
 
@@ -59,19 +58,19 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
         <div className="flex min-w-0 flex-1 flex-col px-2.5 pb-1 pt-3">
           <ListCardInfo actions={<>
             {networkChatOpen(item) && <button type="button" data-testid="network-card-chat" aria-label={unread ? `채팅 문의, 미읽음 ${unread}건` : "채팅 문의"} disabled={!ready} className={`${action} disabled:opacity-50`} onClick={(e) => { e.stopPropagation(); onChat(); }}>
-              <span className={icon}><svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/><circle cx="8" cy="11" r=".8"/><circle cx="12" cy="11" r=".8"/><circle cx="16" cy="11" r=".8"/></svg></span>
+              <RoundActionIcon tone="navi"><svg viewBox="0 0 24 24" className="h-[21px] w-[21px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/><circle cx="8" cy="11" r=".8"/><circle cx="12" cy="11" r=".8"/><circle cx="16" cy="11" r=".8"/></svg></RoundActionIcon>
               {unread > 0 && <span data-testid="network-card-unread" className="absolute right-0 top-0 min-w-[17px] rounded-full border border-white bg-[#DC2626] px-1 text-center text-[10px] font-extrabold leading-[15px] text-white">{unreadBadgeText(unread)}</span>}
             </button>}
             {phone ? (
               <a href={`tel:${phone}`} aria-label="협업업체 전화" className={action} onClick={(e) => { e.stopPropagation(); onCall(); }}>
-                <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
+                <RoundActionIcon tone="phone"><PhoneHandsetIcon className="h-[21px] w-[21px]" /></RoundActionIcon>
               </a>
             ) : (
               <button type="button" aria-label="협업업체 전화 확인" aria-busy={checkingPhone} className={`${action} ${checkingPhone ? "animate-pulse" : ""}`} onClick={(e) => {
                 e.stopPropagation();
                 onCheckPhone();
               }}>
-                <span className={icon}><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
+                <RoundActionIcon tone="phone"><PhoneHandsetIcon className="h-[21px] w-[21px]" /></RoundActionIcon>
               </button>
             )}
           </>}>
@@ -79,7 +78,7 @@ export function NetworkMatchCompactCard({ kind, item, fresh = false, lastViewed 
             {facts.length > 0 && <p className="mt-auto break-keep text-[12.5px] font-semibold leading-[1.15] text-gray-600">{facts.join(" · ")}</p>}
           </ListCardInfo>
           <ListMoveIn label={item.moveInLabel ? "입주 " + item.moveInLabel : ""} days={item.moveInDays} />
-          <ListConditionBadges rows={rows} />
+          <ConditionMarks rows={rows} />
           <p className="mt-auto break-keep pt-[3px] text-right text-[20px] font-extrabold leading-[1.1] tracking-tight text-gray-900 [overflow-wrap:anywhere] max-[340px]:text-[17px]">{amount}</p>
           <div className="mt-px flex min-w-0 items-center justify-end gap-1">
             {onExclude && <div className="mr-auto shrink-0"><ExcludeIconButton onClick={onExclude} /></div>}

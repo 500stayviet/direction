@@ -41,9 +41,10 @@ const TOP_LIMIT = 72;
 const PANEL_SIDE = 12;
 const DRAG_THRESHOLD = 6;
 
-type Geo = { width: number; height: number; barTop: number; btnW: number; btnH: number };
+type Geo = { width: number; height: number; barTop: number; floorTop: number | null; btnW: number; btnH: number };
 
 /** 일정 대화·채팅 입력줄처럼 아래쪽 조작을 가리면 안 되는 화면의 표시. */
+const AI_FLOOR_SELECTOR = "[data-ai-floor]";
 const AWAY_SELECTOR = "[data-agenda-controls],[data-ai-assistant-hide]";
 
 function readStorage(key: string): string | null {
@@ -121,7 +122,8 @@ function AiAssistant() {
         btnW: geo.btnW,
         btnH: geo.btnH,
         top: TOP_LIMIT,
-        bottom: geo.height - geo.barTop + 8,
+        // 고객 상세는 방문 일정 버튼 위 16px에 머문다. 버튼이 접혀도 자리는 움직이지 않는다
+        bottom: geo.floorTop === null ? geo.height - geo.barTop + 8 : geo.height - geo.floorTop + 9,
       })
     : null;
   const px = range ? (dragPos ?? ratioToPx(ratio, range)) : { x: 0, y: 0 };
@@ -141,11 +143,13 @@ function AiAssistant() {
     const r = frame.getBoundingClientRect();
     const bar = document.querySelector("[data-bottom-tab-bar]");
     const barTop = bar ? bar.getBoundingClientRect().top - r.top : r.height - 16;
+    const floor = document.querySelector(AI_FLOOR_SELECTOR);
     const btn = btnRef.current;
     setGeo({
       width: r.width,
       height: r.height,
       barTop,
+      floorTop: floor ? floor.getBoundingClientRect().top - r.top : null,
       btnW: btn?.offsetWidth || 112,
       btnH: btn?.offsetHeight || 40,
     });
@@ -172,12 +176,19 @@ function AiAssistant() {
   }, [measure]);
 
   useEffect(() => {
-    const check = () => setAway(document.querySelector(AWAY_SELECTOR) !== null);
+    let floor: Element | null = null;
+    const check = () => {
+      setAway(document.querySelector(AWAY_SELECTOR) !== null);
+      const next = document.querySelector(AI_FLOOR_SELECTOR);
+      if (next === floor) return;
+      floor = next;
+      measure();
+    };
     check();
     const observer = new MutationObserver(check);
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, []);
+  }, [measure]);
 
   // ----- 안내 말풍선: 사용 시간이 쌓이고 화면이 멈췄을 때만 -----
   const persistHint = useCallback(() => {
@@ -384,7 +395,7 @@ function AiAssistant() {
     <div
       ref={frameRef}
       className="aiasst pointer-events-none fixed inset-x-0 top-0 z-[41] mx-auto h-[100dvh] max-w-[430px]"
-      style={{ visibility: geo ? "visible" : "hidden" }}
+      style={{ visibility: geo ? "visible" : "hidden", zIndex: geo && geo.floorTop !== null ? 46 : undefined }}
     >
       <style>{CSS}</style>
 

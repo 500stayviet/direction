@@ -59,31 +59,28 @@ for (const width of [320, 430]) {
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(3);
       // 320px에서도 제목이 잘리지 않는다
       expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
-      await expect(edit).toHaveClass(/bg-white/);
-      await expect(edit).toHaveClass(/border-gray-300/);
-      await expect(edit).toHaveClass(/text-gray-800/);
+      await expect(edit.locator("span")).toHaveCSS("color", "rgb(25, 84, 189)");
 
       await expect(share).toHaveText("내용 복사");
-      // 협업공유 라벨은 고객 상세처럼 카드 윗선 오른쪽에 걸친다
+      // 협업공유 스위치는 첫 카드 첫 줄 오른쪽에 있다
       const netBox = await page.getByRole("button", { name: "협업공유", exact: true }).boundingBox();
       if (!netBox) throw new Error("no network box");
       expect(netBox.x + netBox.width).toBeLessThanOrEqual(width);
-      await expect(del).toHaveClass(/bg-red-50/);
-      await expect(del).toHaveClass(/text-red-600/);
+      await expect(del.locator("span")).toHaveCSS("color", "rgb(183, 46, 68)");
       const matching = page.getByTestId("detail-match-heading");
       await expect(matching.getByRole("heading", { name: "조건에 맞는 고객" })).toBeVisible();
       await expect(matching.getByTestId("property-detail-match-count")).toHaveText(/^총 매칭 \d+건$/, { timeout: 30_000 });
 
-      // 팀이 없으면 협업공유 배지만 독립적으로 보인다
+      // 팀이 없으면 협업공유 스위치만 독립적으로 보인다
       await expect(page.getByRole("button", { name: "협업공유", exact: true })).toHaveAttribute("aria-pressed", "false");
       await expect(page.getByRole("button", { name: "팀공유", exact: true })).toHaveCount(0);
-      await expect(page.getByText("대출 가능", { exact: true })).toHaveCSS("background-color", "rgb(232, 248, 241)");
-      await expect(page.getByText("주차 불가", { exact: true })).toHaveCSS("color", "rgb(185, 28, 28)");
-      await expect(page.getByText("엘리베이터 미입력", { exact: true })).toHaveClass(/bg-gray-100/);
+      const chip = (text: string) => page.getByTestId("detail-conditions").locator(":scope > span", { hasText: text });
+      await expect(chip("대출")).toHaveCSS("background-color", "rgb(237, 247, 242)");
+      await expect(chip("주차 불가")).toHaveCSS("color", "rgb(181, 43, 38)");
+      await expect(chip("엘리베이터 입력 안 됨")).toHaveCSS("background-color", "rgb(241, 244, 248)");
       // 상태 문구는 읽기 보조용(sr-only)으로만 유지하고 화면에는 라벨만 보인다
-      await expect(page.getByText("대출 가능", { exact: true }).locator(".sr-only")).toHaveText("가능");
-      await expect(page.getByText("에어컨", { exact: true })).toHaveCSS("background-color", "rgb(232, 248, 241)");
-      await expect(page.getByText("에어컨", { exact: true })).toHaveClass(/rounded-full/);
+      await expect(chip("대출").locator(".sr-only")).toHaveText("가능");
+      await expect(chip("에어컨")).toHaveCSS("background-color", "rgb(237, 247, 242)");
       const rows = await Promise.all(
         ["금액", "관리비", "평형 (약)", "방 · 화장실"].map(
           (name) => page.getByText(name, { exact: true }).locator("..").boundingBox()
@@ -91,12 +88,12 @@ for (const width of [320, 430]) {
       );
       const [amountRow, maintenanceRow, areaRow, roomsRow] = rows;
       expect(amountRow && maintenanceRow && areaRow && roomsRow &&
-        amountRow.y < maintenanceRow.y && maintenanceRow.y < areaRow.y && areaRow.y < roomsRow.y &&
-        amountRow.width === maintenanceRow.width).toBeTruthy();
-      for (const name of ["금액", "관리비"]) {
+        amountRow.y < maintenanceRow.y && Math.abs(maintenanceRow.y - areaRow.y) <= 1 &&
+        areaRow.x >= maintenanceRow.x + maintenanceRow.width && maintenanceRow.y < roomsRow.y).toBeTruthy();
+      for (const name of ["관리비", "평형 (약)"]) {
         const label = page.getByText(name, { exact: true });
         const labelBox = await label.boundingBox();
-        const valueBox = await label.locator("..").locator("p").nth(1).boundingBox();
+        const valueBox = await label.locator("..").locator("div").first().boundingBox();
         expect(labelBox && valueBox && valueBox.y >= labelBox.y + labelBox.height &&
           Math.abs(valueBox.x - labelBox.x) <= 1).toBeTruthy();
       }
@@ -138,10 +135,9 @@ for (const width of [320, 430]) {
         const button = await target.boundingBox();
         const badge = await target.getByText(label, { exact: true }).boundingBox();
         expect(button && badge && badge.x > button.x && badge.x - button.x <= 12 &&
-          Math.abs(badge.y + badge.height / 2 - button.y) <= 2).toBeTruthy();
+          badge.y >= button.y).toBeTruthy();
       }
-      await expect(address.locator("svg")).toHaveCount(0);
-      await expect(addressValue).toHaveCSS("text-align", "center");
+      await expect(address.locator("svg")).toHaveCount(1);
       // 상세 카드에는 왼쪽 거래색 띠가 없다
       await expect(page.locator('div[aria-hidden][class*="w-1.5 shrink-0"]')).toHaveCount(0);
       const fullAddress = (await addressValue.textContent())?.trim() ?? "";
@@ -173,15 +169,15 @@ for (const width of [320, 430]) {
         await page.reload();
         const badge = page.getByTestId("detail-deal-badge");
         await expect(badge).toHaveText(`${patch.dealType} · ${patch.roomType}`);
-        await expect(badge).toHaveCSS("background-color", bg);
-        await expect(badge).toHaveCSS("color", fg);
+        await expect(badge.locator("b")).toHaveCSS("background-color", bg);
+        await expect(badge.locator("b")).toHaveCSS("color", fg);
         await expectOneLine();
         if (patch.maintenanceIncludes?.includes("주차")) {
-          const parkingChip = page.locator("span.rounded-full", { hasText: "관리비 포함" });
+          const parkingChip = chip("관리비 포함");
           await expect(parkingChip).toBeVisible();
           // 읽기 보조(sr-only)와 보이는 비용 부분을 구분한다
           await expect(parkingChip.locator(".sr-only")).toHaveText("가능");
-          await expect(parkingChip).toHaveText(/^주차\s*가능\s*·\s*관리비 포함$/);
+          await expect(parkingChip).toHaveText(/^주차\s*가능\s*관리비 포함$/);
         }
         if (patch.buildingName) {
           await expect(place).toContainText(patch.buildingName);

@@ -23,8 +23,8 @@ interface PageHeaderProps {
   titlePlacement?: "inline" | "below";
   /** 상세 페이지 구분 — 제목 글자색만 */
   titleTone?: PageHeaderTitleTone;
-  /** customerDetail: 고객 상세 전용 청록·하늘색 톤(기본은 기존 스타일 그대로) */
-  variant?: "default" | "customerDetail";
+  /** detailPage: 고객·매물 상세 조회 · customerDetail: 수정·등록의 청록·하늘색 톤(기본은 기존 스타일 그대로) */
+  variant?: "default" | "customerDetail" | "detailPage";
 }
 
 const titleToneText: Record<PageHeaderTitleTone, string> = {
@@ -46,13 +46,16 @@ export function PageHeader({
   titleTone,
   variant = "default",
 }: PageHeaderProps) {
+  const detailPage = variant === "detailPage";
   const customerDetail = variant === "customerDetail";
   const leftTitle = titleAlign === "left";
   const titleBelow = titlePlacement === "below";
-  const backClass = customerDetail
+  const backClass = detailPage
+    ? "-ml-[11px] flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-[#152944] outline-none focus-visible:ring-2 focus-visible:ring-[#4A7BF4] active:bg-[#DCE5EF]"
+    : customerDetail
     ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-sky-200 bg-white text-[#0E7490] transition-colors hover:bg-[#E0F2FE] active:bg-[#E0F2FE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490] focus-visible:ring-offset-1"
     : "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-gray-700 shadow-sm active:scale-95 transition-all duration-150";
-  const backIcon = customerDetail ? (
+  const backIcon = customerDetail || detailPage ? (
     <svg
       viewBox="0 0 24 24"
       width="20"
@@ -102,7 +105,7 @@ export function PageHeader({
       >
         <h1
           className={[
-            "truncate text-[17px] font-bold",
+            detailPage ? "truncate text-[19px] font-extrabold tracking-[-0.04em] !text-[#152944] max-[345px]:text-[17px]" : "truncate text-[17px] font-bold",
             titleTone ? titleToneText[titleTone] : "text-gray-900",
           ].join(" ")}
         >
@@ -168,6 +171,22 @@ export function PageHeader({
           ) : null}
         </div>
       </>
+    );
+  }
+
+  if (detailPage) {
+    return (
+      <header
+        data-alert-anchor
+        className="sticky top-0 z-20 -mx-3 mb-0.5 bg-[#EFF3F7] px-3"
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
+      >
+        <div className="flex min-h-14 items-center">
+          {backControl}
+          {titleBlock}
+          <div className="flex shrink-0 justify-end gap-1.5 max-[379px]:gap-1">{right}</div>
+        </div>
+      </header>
     );
   }
 

@@ -36,6 +36,7 @@ import { MatchAgencyContactBlock } from "@/components/MatchAgencyContactBlock";
 import { resolveMatchAgencyContact } from "@/lib/matchAgencyContact";
 import { conditionToneClass } from "@/components/ListConditionBadges";
 import { MissingValue } from "@/components/MissingValue";
+import { DetailHeadCard, DetailInfoCard, DetailNameBox, DetailPhoneBox, type DetailCondition, type DetailField } from "@/components/DetailPageSheet";
 
 const chipBase =
   "inline-flex items-center rounded-full px-3.5 py-2 text-[14px] font-bold leading-none tracking-tight";
@@ -175,15 +176,15 @@ export function CustomerBrief({
   customer: Customer;
   showPhoneHint?: boolean;
   matchPartnerPreview?: boolean;
-  /** detail=고객 상세 전용(이름·번호 최상단, 금액 우측 정렬). 기본·미리보기는 기존 그대로 */
-  variant?: "default" | "detail";
-  /** detail 전용 — 첫 카드 윗선에 걸치는 이름표(매칭 수·공유). 없으면 표시하지 않음 */
+  /** page=고객 상세 화면 · detail=매칭 미리보기 팝업 · 기본=그 밖의 기존 화면 */
+  variant?: "default" | "detail" | "page";
+  /** page·detail 전용 — 공유 표시. 없으면 표시하지 않음 */
   topLabels?: ReactNode;
 }) {
   const roomNorm = normalizeRoomType(customer.roomType) ?? customer.roomType;
   const showRoomBath = needsRoomBathCounts(roomNorm);
   const preferredRows = preferredLocationRows(customer, {
-    collapseFullGu: variant === "detail" && !matchPartnerPreview,
+    collapseFullGu: variant !== "default" && !matchPartnerPreview,
   });
   const showLoanInsurancePet = !(
     customer.roomType === "상가" ||
@@ -203,6 +204,56 @@ export function CustomerBrief({
   const dealLabel = customer.dealType?.trim() || "";
   const typeLabel = displayRoomType(customer.roomType, customer.buildingKind);
   const typeText = typeLabel && typeLabel !== "-" ? typeLabel : "유형";
+
+  if (variant === "page" && !matchPartnerPreview) {
+    const need = (label: string, value: string | null | undefined): DetailCondition => {
+      const tone = customerDetailTone(value);
+      return { label, tone, suffix: tone === "any" ? "무관" : undefined, spoken: tone === "yes" ? "필요" : tone === "neutral" ? "입력 안 됨" : undefined };
+    };
+    const conditions: DetailCondition[] = [
+      ...(needsLoanFlag(customer.roomType) ? [need("대출", loanLabel)] : []),
+      ...(showLoanInsurancePet && needsJeonseInsurance(customer.dealType, customer.roomType, insuranceDepositOf(customer.deposit, customer.depositTo))
+        ? [need("보증보험", insurance)] : []),
+      ...(showParking ? [need("주차", parkingLabel)] : []),
+      ...(showElevator ? [need("엘리베이터", elevator)] : []),
+      ...(Array.isArray(customer.preferredOptions) ? customer.preferredOptions : []).map((label): DetailCondition => ({ label, tone: "yes", spoken: "희망 옵션" })),
+    ];
+    const fields: DetailField[] = [];
+    if (preferredRows.length > 0) fields.push({
+      label: "선호지역", wide: true, testId: "customer-brief-preferred",
+      value: preferredRows.map((row) => <p key={row.gu}>{row.gu}{row.dongsLabel ? ` · ${row.dongsLabel}` : ""}</p>),
+    });
+    if (customer.roomType === "토지" && customer.landCategory?.trim()) fields.push({ label: "지목", value: customer.landCategory.trim(), testId: "customer-brief-land-category" });
+    if (showRoomBath) fields.push({
+      label: "방 · 화장실",
+      value: <>방 {roomNorm === "투룸" ? 2 : customer.roomCount ?? "-"}개{" · "}{customer.bathroomCount ? `화장실 ${customer.bathroomCount}개` : <MissingValue label="화장실" />}</>,
+    });
+    if (customer.roomType !== "토지") fields.push({ label: "입주희망", value: getCustomerMoveInLabel(customer) || "-", testId: "customer-brief-movein" });
+    return (
+      <div className="space-y-2.5" data-testid="customer-detail-information">
+        <DetailHeadCard
+          dealType={dealLabel}
+          details={[typeText, typeof customer.usableArea === "number" && customer.usableArea > 0 ? `${customer.usableArea}평` : ""]}
+          share={topLabels}
+        >
+          <DetailNameBox name={customer.name.trim() || "이름 미입력"} />
+          <DetailPhoneBox role="고객 전화" phone={customer.phone?.trim()} />
+        </DetailHeadCard>
+        <DetailInfoCard
+          amount={detailBudgetGroups(customer)
+            .map((g) => {
+              const label = typeof customer.deposit === "number" && g.label === "월세" ? "월" : g.label;
+              return label ? `${label} ${g.value}` : g.value;
+            })}
+          amountTestIds={{ box: "customer-brief-amount", value: "customer-brief-amount-value" }}
+          fields={fields}
+          fieldsTestId="customer-brief-meta"
+          conditions={conditions}
+          note={customer.notes?.trim() ?? ""}
+        />
+      </div>
+    );
+  }
 
   if (variant === "detail" && !matchPartnerPreview) {
     const rowClass =

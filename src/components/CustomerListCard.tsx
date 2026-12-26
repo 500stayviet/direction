@@ -12,7 +12,7 @@ import { displayRoomType } from "@/lib/constants";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { customerListBasicFacts, customerListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
 import { ListCardInfo, ListMoveIn } from "@/components/ListMoveIn";
-import { ListPageCard, RoundActionIcon } from "@/components/ListPageCard";
+import { ConditionMarks, ListPageCard, RoundActionIcon } from "@/components/ListPageCard";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import {
   formatPhone,
@@ -352,7 +352,10 @@ export function CustomerListCard({
                 <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
                   onClick={(e) => { e.stopPropagation(); onCall?.(); }}
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#2A93A9]">
-                  <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]"><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
+                  {/* 상세 화면의 매칭 카드(matchFooter)는 리스트 페이지와 같은 원형 버튼·기호를 쓴다 */}
+                  {matchFooter ? <RoundActionIcon tone="phone"><PhoneHandsetIcon className="h-[21px] w-[21px]" /></RoundActionIcon> : (
+                    <span className="flex h-9 w-10 items-center justify-center rounded-xl border-[1.5px] border-[#2A93A9] bg-white text-[#2A93A9]"><PhoneHandsetIcon className="h-[22px] w-[22px]" /></span>
+                  )}
                 </a>
               ) : null}>
                 {preferredLabel ? (
@@ -367,7 +370,7 @@ export function CustomerListCard({
                 done={done}
                 testId="customer-card-move-in"
               />
-              <ListConditionBadges rows={customerListConditions(c)} done={done} />
+              {matchFooter ? <ConditionMarks rows={customerListConditions(c)} done={done} /> : <ListConditionBadges rows={customerListConditions(c)} done={done} />}
               {!phone && !done ? <p className="text-right text-[11px] font-medium text-gray-400">전화번호 미입력</p> : null}
               {amount ? (
                 <p data-testid="customer-card-budget" className={["mt-auto pt-[3px] text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>

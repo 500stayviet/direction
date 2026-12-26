@@ -39,6 +39,7 @@ import { resolveMatchAgencyContact } from "@/lib/matchAgencyContact";
 import { dealTypeBarClass, dealTypeTextClass } from "@/components/ListEdgeChips";
 import { notesWithDoorPasswords } from "@/lib/propertyPasswords";
 import { MissingValue } from "@/components/MissingValue";
+import { DetailAddressBox, DetailHeadCard, DetailInfoCard, DetailPhoneBox, type DetailCondition, type DetailField } from "@/components/DetailPageSheet";
 import { useState, type ReactNode } from "react";
 
 function NaviGlyph({ className = "h-5 w-5" }: { className?: string }) {
@@ -76,8 +77,8 @@ interface PropertyBriefProps {
   matchPreview?: boolean;
   /** 사이트내 공유 매칭 — 임차인·임대인 대신 등록 부동산 연락처 */
   matchPartnerPreview?: boolean;
-  /** detail=매물 상세 전용 조건 배지 색. 일정·매칭 미리보기는 기본 유지 */
-  variant?: "default" | "detail";
+  /** page=매물 상세 화면 · detail=매칭 미리보기 팝업 · 기본=일정 등 그 밖의 기존 화면 */
+  variant?: "default" | "detail" | "page";
   /** 매물 상세 전용 — 카드 위에 표시하는 공유 이름표 */
   topLabels?: ReactNode;
 }
@@ -215,6 +216,64 @@ export function PropertyBrief({
       </p>
     </div>
   ) : null;
+
+  if (variant === "page") {
+    const can = (label: string, value: string | null, no = "불가", spoken = "가능"): DetailCondition => {
+      const tone = value === null ? "neutral" as const : value === "유" ? "yes" as const : "no" as const;
+      return { label, tone, suffix: tone === "no" ? no : undefined, spoken: tone === "yes" ? spoken : tone === "neutral" ? "입력 안 됨" : undefined };
+    };
+    const conditions: DetailCondition[] = [];
+    if (needsLoanFlag(property.roomType) || (property.roomType === "상가" && loanValue !== null)) conditions.push(can("대출", loanValue ?? null));
+    if (showResidentialExtras && needsJeonseInsurance(property.dealType, property.roomType, property.deposit)) conditions.push(can("보증보험", insuranceType ?? null));
+    if (dealLabel !== "매매" && property.roomType !== "토지" && property.roomType !== "건물") {
+      conditions.push({ ...can("주차", parkingValue ?? null), extra: formatParkingFeeText(property) ?? undefined });
+    }
+    if (property.roomType !== "토지") conditions.push(can("엘리베이터", elevatorValue ?? null, "없음", "있음"));
+    if (showResidentialExtras) conditions.push(...(property.options ?? []).map((label): DetailCondition => ({ label, tone: "yes", spoken: "있음" })));
+
+    const fields: DetailField[] = [];
+    if (property.roomType === "토지") fields.push({
+      label: ["대지면적", property.landCategory?.trim() ? "지목" : "", property.landUse?.trim() ? "용도지역" : ""].filter(Boolean).join(" · "),
+      wide: true,
+      value: [formatLandAreaLine(property.landArea), property.landCategory?.trim(), property.landUse?.trim()].filter(Boolean).join(" · ") || "-",
+    });
+    else if (property.roomType === "건물") fields.push({
+      label: "총층",
+      wide: true,
+      value: [property.floorsBasement ? `지하 -${property.floorsBasement}` : "", property.floorsAbove ? `지상 ${property.floorsAbove}` : ""].filter(Boolean).join(" · ") || "-",
+    });
+    else if (showMaintenance) fields.push({
+      label: "관리비",
+      value: <>
+        {formatMoney(property.maintenanceFee)}
+        {!skipsResidentialExtras(property.roomType) && (property.maintenanceIncludes?.length ?? 0) > 0 ? (
+          <span className="text-[12px] font-semibold text-[#5F6E84]"> ({property.maintenanceIncludes.join(", ")})</span>
+        ) : null}
+      </>,
+    });
+    if (property.roomType === "건물" && property.unitCounts) fields.push({ label: "상가수 및 주택수", wide: true, value: formatUnitCountsLine(property.unitCounts, property.buildingKind) || "-" });
+    if (isUnitRoomType(property.roomType) && property.usableArea != null) fields.push({ label: "평형 (약)", value: formatLandAreaLine(property.usableArea).replace(/ (?=\S+$)/, "\u00a0") || "-" });
+    if (needsRoomBathCounts(property.roomType)) fields.push({
+      label: "방 · 화장실",
+      value: <>방 {property.roomType === "투룸" ? 2 : property.roomCount ?? "-"}개{" · "}{property.bathroomCount ? `화장실 ${property.bathroomCount}개` : <MissingValue label="화장실" />}</>,
+    });
+    if (showMoveIn) fields.push({ label: "입주 가능", value: moveInLabel || "-" });
+    const phones = [
+      ...(property.tenantPhone ? [{ role: "임차인", phone: property.tenantPhone }] : []),
+      ...(property.landlordPhone ? [{ role: "임대인", phone: property.landlordPhone }] : []),
+    ];
+    return (
+      <div className="space-y-2.5" data-testid="property-detail-information">
+        <DetailHeadCard dealType={dealLabel ?? ""} details={[typeText]} share={topLabels}>
+          <DetailAddressBox address={property.address} shown={naviAddress} place={placeLine} />
+          {showPartnerContact ? (
+            <DetailPhoneBox role={partnerLabel} dong={property.partnerAgency?.dong?.trim()} phone={property.partnerAgency?.phone} />
+          ) : phones.map((x) => <DetailPhoneBox key={x.role} {...x} half={phones.length === 2} />)}
+        </DetailHeadCard>
+        <DetailInfoCard amount={amountText.split(" · ")} fields={fields} conditions={conditions} note={memoText} />
+      </div>
+    );
+  }
 
   const inner = (
     <>
