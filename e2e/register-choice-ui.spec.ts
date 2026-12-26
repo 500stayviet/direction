@@ -31,8 +31,8 @@ test("고객등록: 등록 양식 미리보기를 열고 닫는다", async ({
     await expect(
       page.getByText(/메시지로 입력으로 붙여넣기하여 고객등록 가능합니다/)
     ).toBeVisible();
-    await expect(page.getByText(/고객명 \(예: 홍길동\)/)).toBeVisible();
-    await expect(page.getByText(/매물 유형 \(예: 아파트/)).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: /고객명 :\s*\(예: 홍길동\)/ })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: /매물 유형 :\s*\(예: 아파트/ })).toBeVisible();
     await expect(page.getByText("-제공-")).toBeVisible();
     await page.getByRole("button", { name: "닫기", exact: true }).filter({ hasText: "닫기" }).click();
     await expect(

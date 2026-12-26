@@ -17,6 +17,8 @@ import {
   requiredStarClass,
   controlStatusClass, idleChoiceClass,
 } from "@/lib/uiInvalid";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegIcon, RegTick } from "@/components/RegIcons";
 import { addPreferredHint, reselectHintClass } from "@/lib/choiceHint";
 
 /** 구·동 다중 선택. 고르기 전에는 빈 칸을 두지 않음. */
@@ -36,6 +38,7 @@ export function PreferredLocationPicker({
   onConfirm?: () => void;
   invalid?: boolean;
 }) {
+  const navy = useRegLook();
   const [guOpen, setGuOpen] = useState(false);
   const [dongOpen, setDongOpen] = useState(false);
   const [boxGu, setBoxGu] = useState("");
@@ -149,36 +152,41 @@ export function PreferredLocationPicker({
   );
 
   return (
-    <div className="space-y-1">
-      <div className="flex items-baseline justify-between gap-2">
-        <p className={`shrink-0 ${labelClass}`}>
+    <div
+      className={navy ? (hasSelection ? "space-y-2" : "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1") : "space-y-1"}
+      data-q
+      data-done={hasSelection || undefined}
+    >
+      <div className={navy && hasSelection ? "flex flex-wrap items-center justify-between gap-x-2" : "flex items-baseline justify-between gap-2"}>
+        <p data-q-label className={`shrink-0 ${labelClass}`}>
           선호지역
           {star}
         </p>
         {hasSelection ? (
-          <p className={reselectHintClass}>
+          <p className={navy ? "text-[12px] font-medium leading-[1.45] text-[#52647C] [word-break:keep-all]" : reselectHintClass}>
             {addPreferredHint}
           </p>
         ) : null}
       </div>
       {invalid ? (
-        <p className={`text-xs ${invalidHintClass}`}>미입력</p>
+        <p className={`text-xs ${invalidHintClass} ${navy && !hasSelection ? "order-last col-span-2" : ""}`}>미입력</p>
       ) : null}
 
       {hasSelection
         ? resultGus.map((gu) => {
             const dongs = grouped[gu] ?? [];
+            const whole = navy && dongs.length > 0 && (SEOUL_DONG_BY_GU[gu] ?? []).every((d) => dongs.includes(d));
             return (
               <div
                 key={gu}
                 className={[
-                  "flex min-h-[36px] w-full items-center gap-2 rounded-xl px-4 text-[15px]",
+                  navy ? "flex min-h-[46px] w-full items-center rounded-xl pl-3 text-[15px]" : "flex min-h-[36px] w-full items-center gap-2 rounded-xl px-4 text-[15px]",
                   controlStatusClass({ filled: true }),
                 ].join(" ")}
               >
                 <button
                   type="button"
-                  className="min-w-0 flex-1 truncate text-left"
+                  className={navy ? "min-h-[46px] min-w-0 flex-1 break-keep py-2.5 text-left leading-[1.45] [overflow-wrap:anywhere]" : "min-w-0 flex-1 truncate text-left"}
                   onClick={() => {
                     setEditingGu(gu);
                     setBoxGu(gu);
@@ -187,13 +195,14 @@ export function PreferredLocationPicker({
                   }}
                 >
                   {gu}
-                  {dongs.length > 0 ? ` · ${dongs.join(", ")}` : ""}
+                  {dongs.length > 0 ? ` · ${whole ? "전체" : dongs.join(", ")}` : ""}
                 </button>
                 <button
                   type="button"
-                  className="shrink-0 text-[11px] font-normal text-white/80"
+                  className={navy ? "flex min-h-[44px] w-[70px] shrink-0 items-center justify-center gap-[5px] text-[13px] font-medium text-white before:mr-1 before:h-[17px] before:w-px before:bg-white/40" : "shrink-0 text-[11px] font-normal text-white/80"}
                   onClick={() => removeGu(gu)}
                 >
+                  {navy ? <RegIcon name="trash" className="h-[15px] w-[15px]" /> : null}
                   삭제
                 </button>
               </div>
@@ -203,6 +212,7 @@ export function PreferredLocationPicker({
 
       <button
         type="button"
+        data-pick
         data-testid={
           hasSelection ? "preferred-region-add" : "preferred-region-label"
         }
@@ -213,6 +223,7 @@ export function PreferredLocationPicker({
           "active:scale-95 transition-all duration-150",
         ].join(" ")}
       >
+        {navy && !hasSelection ? <RegIcon name="map" className="h-[19px] w-[19px]" /> : null}
         {hasSelection ? "+ 선호지역 (구) 추가" : "선호지역선택"}
       </button>
 
@@ -229,13 +240,16 @@ export function PreferredLocationPicker({
           </Button>
         }
       >
-        <div className="grid max-h-[55vh] grid-cols-3 gap-1.5 overflow-y-auto pb-1">
+        <div data-gu-grid className="grid max-h-[55vh] grid-cols-3 gap-1.5 overflow-y-auto pb-1">
           {SEOUL_GU_LIST.map((gu) => {
             const inResult = resultGus.includes(gu);
             return (
               <button
                 key={gu}
                 type="button"
+                data-pick
+                data-round="area"
+                data-on={inResult || undefined}
                 onClick={() => pickGu(gu)}
                 className={[
                   "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
@@ -245,6 +259,7 @@ export function PreferredLocationPicker({
                 ].join(" ")}
               >
                 {gu}
+                {navy && inResult ? <RegTick /> : null}
               </button>
             );
           })}
@@ -279,6 +294,9 @@ export function PreferredLocationPicker({
               <button
                 key={dong}
                 type="button"
+                data-pick
+                data-round="area"
+                data-on={active || undefined}
                 onClick={() => toggleDong(dong)}
                 className={[
                   "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
@@ -288,11 +306,15 @@ export function PreferredLocationPicker({
                 ].join(" ")}
               >
                 {dong}
+                {navy && active ? <RegTick /> : null}
               </button>
             );
           })}
           <button
             type="button"
+            data-pick
+            data-round="area"
+            data-on={allDraftSelected || undefined}
             onClick={toggleAllDongs}
             className={[
               "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
@@ -302,6 +324,7 @@ export function PreferredLocationPicker({
             ].join(" ")}
           >
             전체
+            {navy && allDraftSelected ? <RegTick /> : null}
           </button>
         </div>
       </Modal>

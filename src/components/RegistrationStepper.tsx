@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { StickyActionBar } from "@/components/StickyActionBar";
-import { INTAKE_STACK_BUTTON_CLASS } from "@/components/IntakeSourceBar";
+import { INTAKE_STACK_BUTTON_CLASS, IntakeMethodCard } from "@/components/IntakeSourceBar";
+import { NoticeIcon } from "@/components/RegNotice";
+import { RegIcon } from "@/components/RegIcons";
+import { RegReviewTable } from "@/components/RegReviewTable";
+import { useRegLook } from "@/lib/regLookContext";
 import {
   revealNextStep,
   stepCounter,
@@ -131,6 +135,7 @@ export function RegistrationStepper({
   saving = false,
   registerLabel,
 }: RegistrationStepperProps) {
+  const navy = useRegLook();
   const [phase, setPhase] = useState<Phase>({ kind: "method" });
   const [warn, setWarn] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -379,6 +384,17 @@ export function RegistrationStepper({
     }
   }, [phase]);
 
+  // 고객 등록: 확인 화면과 거기서 연 수정 카드는 이전 화면의 스크롤과 무관하게 맨 위부터 보여 준다.
+  const topKey =
+    phase.kind === "review" && !phase.scrollKey
+      ? "review"
+      : phase.kind === "step" && phase.fromReview
+        ? `edit-${phase.id}`
+        : null;
+  useLayoutEffect(() => {
+    if (navy && topKey) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [navy, topKey]);
+
   const returnToMethod = () => {
     setCancelOpen(false);
     setWarn(null);
@@ -428,21 +444,41 @@ export function RegistrationStepper({
   );
 
   if (phase.kind === "method") {
+    const startDirect = () => {
+      if (!steps[0]) return;
+      // 직접 탭과 같은 이벤트 안에서 기록을 추가해 브라우저 뒤로가기와의 경합을 줄인다.
+      pushStepHistory();
+      // 첫 질문만 열어 두고, 이후 질문은 다음을 누를 때 한 묶음씩 아래에 연다.
+      setRevealed([steps[0].id]);
+      setLeft([]);
+      setPhase({ kind: "step", id: steps[0].id, fromReview: false });
+    };
+    if (navy) {
+      return (
+        <div className="grid grid-cols-2 gap-2.5">
+          <IntakeMethodCard label="직접 입력" icon="pencil" primary onClick={startDirect} />
+          {intakeSource}
+          {hasContent ? (
+            <button
+              type="button"
+              className="col-span-2 flex min-h-[54px] items-center gap-2.5 rounded-[15px] border border-[#D7E3F0] bg-white px-[17px] text-[16px] font-bold text-[#142D49] outline-none focus-visible:ring-2 focus-visible:ring-[#284C91] active:bg-[#EDF3FB]"
+              onClick={() => setPhase({ kind: "review" })}
+            >
+              <RegIcon name="list" className="h-5 w-5 text-[#2354B9]" />
+              입력 내용 확인
+              <RegIcon name="chevron" strokeWidth={2.2} className="ml-auto h-4 w-4 text-[#8496AC]" />
+            </button>
+          ) : null}
+        </div>
+      );
+    }
     return (
       // 직접 입력·대화·메시지·사진·확인 버튼 사이 간격을 모두 8px로 통일한다
       <div className="space-y-2">
         <button
           type="button"
           className={INTAKE_STACK_BUTTON_CLASS}
-          onClick={() => {
-            if (!steps[0]) return;
-            // 직접 탭과 같은 이벤트 안에서 기록을 추가해 브라우저 뒤로가기와의 경합을 줄인다.
-            pushStepHistory();
-            // 첫 질문만 열어 두고, 이후 질문은 다음을 누를 때 한 묶음씩 아래에 연다.
-            setRevealed([steps[0].id]);
-            setLeft([]);
-            setPhase({ kind: "step", id: steps[0].id, fromReview: false });
-          }}
+          onClick={startDirect}
         >
           <svg
             className="h-[24px] w-[24px] shrink-0 text-[#3182F6]"
@@ -549,7 +585,7 @@ export function RegistrationStepper({
       return (
         <div
           ref={flowRef}
-          className={`space-y-3 ${fixedFlowActions ? "pb-28" : ""}`}
+          className={`${navy ? "space-y-2.5" : "space-y-3"} ${fixedFlowActions ? "pb-28" : ""}`}
           style={fixedFlowActions && keyboardSpace > 0 ? { paddingBottom: `calc(7rem + ${keyboardSpace}px)` } : undefined}
           data-testid="registration-flow"
         >
@@ -578,12 +614,13 @@ export function RegistrationStepper({
                 }}
               >
                 <Card
-                  className={`relative space-y-4 !p-4 ${registrationSurfaceClass} ${
+                  data-step-card={navy || undefined}
+                  className={navy ? "space-y-3" : `relative space-y-4 !p-4 ${registrationSurfaceClass} ${
                     current ? "ring-2 ring-blue-200" : ""
                   }`}
                 >
                   {sCounter ? (
-                    <span className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
+                    <span data-step-badge className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
                       {sCounter.current}/{sCounter.total}
                     </span>
                   ) : null}
@@ -612,7 +649,7 @@ export function RegistrationStepper({
                   </div>
                   <div>{s.render()}</div>
                   {children.length > 0 ? (
-                  <div className={pairedChoices ? "grid grid-cols-2 items-start gap-2" : "space-y-4"}>
+                  <div className={`${pairedChoices ? "grid grid-cols-2 items-start gap-2" : "space-y-4"} ${navy ? "border-t border-[#E6EBF2] pt-3" : ""}`}>
                   {children.map((c) => {
                     const childCurrent = c.id === step.id;
                     const childState = c.state ?? stepFlowState(rows, c.id);
@@ -667,7 +704,7 @@ export function RegistrationStepper({
             );
           })}
           {fixedFlowActions ? (
-            <StickyActionBar followKeyboard>
+            <StickyActionBar followKeyboard aiFloor={navy}>
               <div data-testid="registration-flow-actions">
                 {skipButton}
                 <div className="grid grid-cols-[1fr_1.75fr_1fr] gap-2">
@@ -699,12 +736,26 @@ export function RegistrationStepper({
         </div>
       );
     }
+    const editActions = (
+      <div className={navy ? "grid grid-cols-[1fr_2fr] gap-2" : "grid grid-cols-2 gap-2"}>
+        <Button variant="secondary" size="lg" onClick={goPrev}>
+          취소
+        </Button>
+        <Button size="lg" onClick={finishReviewEdit}>
+          수정 완료
+        </Button>
+      </div>
+    );
     return (
-      <div>
-        <Card className={`relative mt-1 space-y-4 !p-4 ${registrationSurfaceClass}`}>
+      <div className={navy ? "pb-10" : undefined}>
+        <Card
+          data-step-card={navy || undefined}
+          data-q-scope={navy || undefined}
+          className={navy ? "space-y-3" : `relative mt-1 space-y-4 !p-4 ${registrationSurfaceClass}`}
+        >
           {counter ? (
-            <span className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
-              {counter.current}/{counter.total}
+            <span data-step-badge className="absolute right-4 top-3 text-[13px] font-bold text-gray-400">
+              {navy ? "수정 " : ""}{counter.current}/{counter.total}
             </span>
           ) : null}
           <h2 className="pr-12 text-[20px] font-extrabold text-gray-900">
@@ -712,16 +763,11 @@ export function RegistrationStepper({
           </h2>
           <div key={step.id}>{step.render(true)}</div>
         </Card>
-        <div className="mt-3">
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" size="lg" onClick={goPrev}>
-              취소
-            </Button>
-            <Button size="lg" onClick={finishReviewEdit}>
-              수정 완료
-            </Button>
-          </div>
-        </div>
+        {navy ? (
+          <StickyActionBar followKeyboard aiFloor>{editActions}</StickyActionBar>
+        ) : (
+          <div className="mt-3">{editActions}</div>
+        )}
         <RegistrationCancelModal
           open={cancelOpen}
           onKeep={() => setCancelOpen(false)}
@@ -742,18 +788,19 @@ export function RegistrationStepper({
     (row) => row.status === "required" || row.status === "reselect" || row.status === "check"
   ).length;
   return (
-    <div>
-      <div className="mb-2 mt-1 flex items-baseline justify-between gap-2">
+    <div className={navy ? "pb-10" : undefined}>
+      <div className={navy ? "mb-2.5 flex min-h-7 items-center justify-between gap-2" : "mb-2 mt-1 flex items-baseline justify-between gap-2"}>
         <h2
           ref={reviewHeadingRef}
           tabIndex={-1}
-          className="text-[20px] font-extrabold text-gray-900 outline-none"
+          className={navy ? "flex items-center gap-2 text-[20px] font-extrabold tracking-[-0.04em] text-[#142D49] outline-none" : "text-[20px] font-extrabold text-gray-900 outline-none"}
         >
+          {navy ? <RegIcon name="list" className="h-5 w-5 text-[#284C91]" /> : null}
           입력 내용 확인
         </h2>
         {actionCount > 0 ? (
           <span
-            className="shrink-0 text-[13px] font-bold text-red-500"
+            className={navy ? "shrink-0 rounded-md bg-[#FFECEC] px-2 text-[13px] font-bold leading-6 text-[#B72E36]" : "shrink-0 text-[13px] font-bold text-red-500"}
             role="status"
             data-testid="review-action-count"
           >
@@ -761,6 +808,13 @@ export function RegistrationStepper({
           </span>
         ) : null}
       </div>
+      {navy ? (
+        <RegReviewTable
+          rows={rows}
+          statusText={STATUS_TEXT}
+          onEdit={(row) => setPhase({ kind: "step", id: row.stepId, fromReview: true, rowKey: row.key })}
+        />
+      ) : (
       <Card className="divide-y divide-gray-100 overflow-hidden !p-0">
         {rows.map((row) => {
           const statusText =
@@ -833,6 +887,32 @@ export function RegistrationStepper({
           );
         })}
       </Card>
+      )}
+      {navy ? (
+        <StickyActionBar aiFloor>
+          <div className="grid grid-cols-[2.9fr_1fr] gap-2">
+            <Button
+              className="!bg-[#23477F]"
+              onClick={() => {
+                if (!saving) onRegister();
+              }}
+              disabled={saving}
+            >
+              <RegIcon name="personAdd" className="h-5 w-5" />
+              {registerLabel}
+            </Button>
+            <Button
+              variant="outline"
+              className="!px-1 !text-[#364962]"
+              onClick={requestCancel}
+              disabled={saving}
+              data-testid="registration-cancel"
+            >
+              취소
+            </Button>
+          </div>
+        </StickyActionBar>
+      ) : (
       <div className="mt-3">
         <Button
           fullWidth
@@ -845,8 +925,9 @@ export function RegistrationStepper({
           {registerLabel}
         </Button>
         <div className="mt-2">{cancelButton}</div>
-        {cancelModal}
       </div>
+      )}
+      {cancelModal}
     </div>
   );
 }
@@ -863,19 +944,23 @@ export function RegistrationCancelModal({
   onConfirm: () => void;
   returnToMethod?: boolean;
 }) {
+  const navy = useRegLook();
+  const lead = "입력한 내용이 저장되지 않습니다.";
+  const question = returnToMethod ? "입력 방법 선택으로 돌아갈까요?" : "등록을 취소할까요?";
   return (
     <Modal
       open={open}
       onClose={onKeep}
       position="center"
       dense
-      title={returnToMethod ? "입력한 내용이 저장되지 않습니다. 입력 방법 선택으로 돌아갈까요?" : "입력한 내용이 저장되지 않습니다. 등록을 취소할까요?"}
+      noticeIcon={<NoticeIcon tone="warn" />}
+      title={navy ? <><small>{lead} </small>{question}</> : `${lead} ${question}`}
     >
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="secondary" onClick={onKeep}>
+        <Button variant="secondary" data-tone="solid" onClick={onKeep}>
           계속 입력
         </Button>
-        <Button onClick={onConfirm}>등록 취소</Button>
+        <Button data-tone="line" onClick={onConfirm}>등록 취소</Button>
       </div>
     </Modal>
   );

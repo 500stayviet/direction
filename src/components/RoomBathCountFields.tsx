@@ -13,13 +13,17 @@ import {
   requiredStarClass,
   controlStatusClass, idleChoiceClass,
 } from "@/lib/uiInvalid";
+import { useRegLook } from "@/lib/regLookContext";
+import { CountGlyph, RegTick, ShowerGlyph } from "@/components/RegIcons";
 
-export function FixedRoomCount({ count }: { count: number }) {
+export function FixedRoomCount({ count, required = false }: { count: number; required?: boolean }) {
+  const navy = useRegLook();
   return (
     <div className="space-y-1.5">
-      <p className="text-[13px] font-semibold text-gray-600">방 수</p>
-      <p className={`flex min-h-11 items-center justify-center rounded-xl px-2 text-[14px] font-bold ${controlStatusClass({ filled: true })}`}>
+      <p data-q-label className="text-[13px] font-semibold text-gray-600">방 수{required ? <span className={requiredStarClass}>*</span> : null}</p>
+      <p data-pick data-on className={`flex min-h-11 items-center justify-center rounded-xl px-2 text-[14px] font-bold ${controlStatusClass({ filled: true })}`}>
         방 {count}개
+        {navy ? <RegTick /> : null}
       </p>
     </div>
   );
@@ -82,6 +86,7 @@ export function RoomBathCountGrids({
   invalidRoomCount,
   noBathDefault,
 }: Props) {
+  const navy = useRegLook();
   if (!needsRoomBathCounts(roomType)) return null;
   const { fixedRooms, roomOptions, bathOptions, rooms, baths } = countsFor(
     roomType,
@@ -94,6 +99,7 @@ export function RoomBathCountGrids({
     <div className="mt-3 grid grid-cols-2 gap-2 border-t border-gray-100 pt-3">
       <div className="min-w-0 space-y-1">
         <p
+          data-q-label
           className={[
             "text-[13px] font-semibold",
             invalidRoomCount && !fixedRooms
@@ -112,6 +118,9 @@ export function RoomBathCountGrids({
                 key={opt}
                 type="button"
                 disabled={fixedRooms}
+                data-pick
+                data-tile="count"
+                data-on={active || undefined}
                 onClick={() =>
                   onChange({ roomCount: Number(opt), bathroomCount: baths })
                 }
@@ -124,14 +133,16 @@ export function RoomBathCountGrids({
                     : `${idleChoiceClass} text-gray-600`,
                 ].join(" ")}
               >
+                {navy ? <CountGlyph count={Number(opt)} /> : null}
                 {opt}개
+                {navy && active ? <RegTick /> : null}
               </button>
             );
           })}
         </div>
       </div>
       <div className="min-w-0 space-y-1">
-        <p className="text-[13px] font-semibold text-gray-600">화장실 수</p>
+        <p data-q-label className="text-[13px] font-semibold text-gray-600">화장실 수</p>
         <div className="grid grid-cols-3 gap-1.5" data-testid="bathroom-count-options">
           {bathOptions.map((opt) => {
             const active = String(baths) === opt;
@@ -139,6 +150,9 @@ export function RoomBathCountGrids({
               <button
                 key={opt}
                 type="button"
+                data-pick
+                data-tile="count"
+                data-on={active || undefined}
                 onClick={() =>
                   onChange({
                     roomCount: fixedRooms ? 2 : rooms,
@@ -153,7 +167,9 @@ export function RoomBathCountGrids({
                     : `${idleChoiceClass} text-gray-600`,
                 ].join(" ")}
               >
+                {navy ? <ShowerGlyph /> : null}
                 {opt}개
+                {navy && active ? <RegTick /> : null}
               </button>
             );
           })}

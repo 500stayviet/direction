@@ -11,6 +11,8 @@ import {
   idleSurfaceClass,
 } from "@/lib/uiInvalid";
 import { reselectHintClass } from "@/lib/choiceHint";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegIcon, RegTick } from "@/components/RegIcons";
 
 interface FieldProps {
   label: string;
@@ -35,6 +37,8 @@ interface FieldProps {
   suffixCompact?: boolean;
   /** 라벨 바로 옆 작은 표시. 예: (약) */
   labelNote?: string;
+  /** 항목명 앞 그림. 고객 등록·수정에서만 쓴다 */
+  labelIcon?: React.ReactNode;
   /** identity: 이름·전화 — 채워지면 짙은 초록, 가운데. plain: 로그인 등 기본 입력 */
   filledVariant?: "field" | "identity" | "plain";
 }
@@ -50,9 +54,13 @@ export function Field({
   unitHint,
   labelHint,
   labelNote,
+  labelIcon,
+  done = false,
   children,
 }: FieldProps & {
   children: React.ReactNode;
+  /** 값이 채워졌는지. 고객 등록·수정의 현재 항목 표시에 쓴다 */
+  done?: boolean;
   labelRight?: React.ReactNode;
 }) {
   const inputOnly = invalidHighlight === "input";
@@ -66,18 +74,26 @@ export function Field({
   const farRight = besideLabelInvalid ? null : labelRight;
 
   return (
-    <label className="block space-y-1">
+    <label
+      className="block space-y-1"
+      data-field
+      data-q={label ? true : undefined}
+      data-done={done || undefined}
+      data-invalid={invalid || undefined}
+    >
       {label || besideLabelInvalid || farRight || unitHint || labelHint || labelNote ? (
         <span className="flex items-baseline justify-between gap-2">
           {label || besideLabelInvalid ? (
             <span className="flex min-w-0 items-baseline gap-1.5">
               {label ? (
                 <span
+                  data-q-label
                   className={[
                     "shrink-0 text-[13px] font-semibold",
                     invalid ? invalidLabelClass : "text-gray-600",
                   ].join(" ")}
                 >
+                  {labelIcon}
                   {label}
                   {labelNote ? (
                     <span className="ml-1 text-[12px] font-medium text-gray-400">
@@ -146,6 +162,7 @@ export function Input({
   suffix,
   suffixCompact = false,
   labelNote,
+  labelIcon,
   filledVariant = "field",
   className = "",
   ...props
@@ -155,6 +172,7 @@ export function Input({
     /** 입력칸 안쪽 앞 표시. 예: 지하 층수 - */
     prefix?: string;
   }) {
+  const navy = useRegLook();
   const hasValue = String(props.value ?? "").trim().length > 0;
   const useFilledStyle = filledVariant !== "plain";
   const filledClass =
@@ -239,6 +257,11 @@ export function Input({
           </span>
         ) : null}
       </span>
+    ) : navy ? (
+      <span data-control>
+        {inputEl}
+        {hasValue && !invalid ? <RegTick /> : null}
+      </span>
     ) : (
       inputEl
     );
@@ -255,6 +278,8 @@ export function Input({
       unitHint={unitHint}
       labelHint={labelHint}
       labelNote={labelNote}
+      labelIcon={labelIcon}
+      done={hasValue}
     >
       {control}
     </Field>
@@ -273,6 +298,7 @@ export const TextArea = forwardRef<
     hint,
     required,
     invalid,
+    labelIcon,
     filledVariant = "field",
     className = "",
     value,
@@ -281,6 +307,7 @@ export const TextArea = forwardRef<
   },
   ref
 ) {
+  const navy = useRegLook();
   const innerRef = useRef<HTMLTextAreaElement | null>(null);
   const hasValue = String(value ?? "").trim().length > 0;
   const useFilledStyle = filledVariant !== "plain";
@@ -307,7 +334,15 @@ export const TextArea = forwardRef<
   };
 
   return (
-    <Field label={label} hint={hint} required={required} invalid={invalid}>
+    <Field
+      label={label}
+      hint={hint}
+      required={required}
+      invalid={invalid}
+      labelIcon={labelIcon}
+      labelRight={navy && hasValue ? <RegIcon name="check" className="h-[17px] w-[17px] self-center text-[#284C91]" strokeWidth={2.4} /> : undefined}
+      done={hasValue}
+    >
       <textarea
         {...props}
         ref={setRefs}

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useRegLook } from "@/lib/regLookContext";
+import { NoticeIcon } from "@/components/RegNotice";
 
 export function SaveCompleteModal({
   open,
@@ -11,6 +13,7 @@ export function SaveCompleteModal({
   onClose: () => void;
   message?: string;
 }) {
+  const navy = useRegLook();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -21,6 +24,23 @@ export function SaveCompleteModal({
   }, [open]);
 
   if (!open) return null;
+
+  if (navy) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center px-6">
+        <button
+          type="button"
+          aria-label="닫기"
+          className="absolute inset-0 bg-[rgba(9,25,51,0.71)] backdrop-blur-[5px]"
+          onClick={onClose}
+        />
+        <div role="status" className="pointer-events-none relative text-center animate-in">
+          <NoticeIcon tone="done" />
+          <p className="text-[21px] font-bold leading-snug tracking-[-0.035em] text-white [word-break:keep-all]">{message}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-10">

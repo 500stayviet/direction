@@ -57,6 +57,7 @@ import {
   CustomerFormLocationMoveInFields,
   CustomerFormTypeMoneyFields,
 } from "@/components/CustomerFormFields";
+import { RegLook } from "@/components/RegLook";
 import {
   RegistrationCancelModal,
   RegistrationStepper,
@@ -100,7 +101,6 @@ export function CustomerRegistrationFlow({
   /** 오류를 표시 중인 단계. "*"는 전체(인테이크 반영 직후), null은 표시 없음 */
   const [validationStep, setValidationStep] = useState<string | null>(null);
   const [phoneNonce, setPhoneNonce] = useState(0);
-  const [roomTypeOpen, setRoomTypeOpen] = useState(false);
   const [marks, setMarks] = useState<string[]>([]);
   const [reviewKeys, setReviewKeys] = useState<string[]>([]);
   const [jumpTo, setJumpTo] = useState<{ stepId: string; nonce: number; fromReview?: boolean; rowKey?: string } | null>(null);
@@ -186,7 +186,6 @@ export function CustomerRegistrationFlow({
   const resetDraft = useCallback(() => {
     setDraft(createCustomerFormDraft());
     setValidationStep(null);
-    setRoomTypeOpen(false);
     setPhoneNonce((n) => n + 1);
     setMarks([]);
     setReviewKeys([]);
@@ -214,8 +213,7 @@ export function CustomerRegistrationFlow({
     hasDraftContent: hasContent,
     onResetDraft: resetDraft,
     onApplyParsed: applyIntakeParsed,
-    sourceClassName: "space-y-1",
-    photoErrorClassName: "-mt-1 text-[12px] font-semibold text-red-400",
+    cards: true,
   });
 
   const steps = useMemo(() => customerSteps(draft), [draft]);
@@ -371,8 +369,6 @@ export function CustomerRegistrationFlow({
             effectiveDealType={effectiveDealType}
             isLandOrBuilding={isLandOrBuilding}
             isInvalid={isInvalid}
-            roomTypeOpen={roomTypeOpen}
-            onRoomTypeOpenChange={setRoomTypeOpen}
             onRoomType={applyRoomType}
             onDealType={handleDealTypeChange}
             {...common}
@@ -380,6 +376,7 @@ export function CustomerRegistrationFlow({
         );
       case "contact":
         return (
+          <div className="space-y-3">
           <CustomerFormIdentityFields
             name={draft.name}
             phone={draft.phone}
@@ -391,6 +388,7 @@ export function CustomerRegistrationFlow({
             onNameChange={onNameChange}
             onPhoneChange={onPhoneChange}
           />
+          </div>
         );
       case "type":
       case "deal":
@@ -402,8 +400,6 @@ export function CustomerRegistrationFlow({
             effectiveDealType={effectiveDealType}
             isLandOrBuilding={isLandOrBuilding}
             isInvalid={isInvalid}
-            roomTypeOpen={roomTypeOpen}
-            onRoomTypeOpenChange={setRoomTypeOpen}
             onRoomType={(next) => applyRoomType(next, !fromReview)}
             onDealType={handleDealTypeChange}
             keepDealOnReselect
@@ -482,9 +478,10 @@ export function CustomerRegistrationFlow({
 
   return (
     <>
-      {intake.overlay}
+      <RegLook>{intake.overlay}</RegLook>
+      {/* 대화로 입력은 아직 기존 모양이라 새 디자인 영역 밖에 둔다 */}
       {intake.talkPage}
-      <div hidden={Boolean(intake.talkPage)}>
+      <RegLook page hidden={Boolean(intake.talkPage)}>
       {header}
       <RegistrationStepper
         steps={stepDefs}
@@ -512,7 +509,8 @@ export function CustomerRegistrationFlow({
         saving={saving}
         registerLabel={submitLabel}
       />
-      </div>
+      </RegLook>
+      <RegLook>
       <RegistrationCancelModal
         open={cancelOpen}
         onKeep={() => setCancelOpen(false)}
@@ -522,6 +520,7 @@ export function CustomerRegistrationFlow({
         }}
       />
       {intake.modals}
+      </RegLook>
     </>
   );
 }

@@ -10,7 +10,6 @@ import {
 } from "@/lib/customerValidation";
 import { useCustomersList } from "@/hooks/useEntityList";
 import { Button } from "@/components/ui/Button";
-import { registrationSurfaceClass } from "@/lib/uiInvalid";
 import { Card } from "@/components/ui/Card";
 import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { StickyActionBar } from "@/components/StickyActionBar";
@@ -70,7 +69,6 @@ export function CustomerForm({
   const fieldRefs = useRef<Partial<Record<CustomerFieldKey, HTMLDivElement | null>>>({});
   const warnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [phoneNonce, setPhoneNonce] = useState(0);
-  const [roomTypeOpen, setRoomTypeOpen] = useState(false);
 
   const patch = useCallback((next: Partial<CustomerFormDraft>) => {
     setDraft((prev) => ({ ...prev, ...next }));
@@ -254,10 +252,10 @@ export function CustomerForm({
         id={FORM_ID}
         noValidate
         onSubmit={handleSubmit}
-        className="space-y-3 pb-2"
+        className="space-y-2.5 pb-2"
       >
         {intake.sourceSection}
-        <Card className={`space-y-2.5 ${registrationSurfaceClass}`}>
+        <Card data-step-card className="space-y-3">
           <CustomerFormIdentityFields
             name={draft.name}
             phone={draft.phone}
@@ -269,18 +267,21 @@ export function CustomerForm({
             onNameChange={onNameChange}
             onPhoneChange={onPhoneChange}
           />
+        </Card>
+        <Card data-step-card className="space-y-3">
           <CustomerFormTypeMoneyFields
             draft={typeMoneyDraft}
             effectiveDealType={effectiveDealType}
             isLandOrBuilding={isLandOrBuilding}
             isInvalid={isInvalid}
             setFieldRef={setFieldRef}
-            roomTypeOpen={roomTypeOpen}
-            onRoomTypeOpenChange={setRoomTypeOpen}
+            keepDealOnReselect
             onRoomType={applyRoomType}
             onDealType={handleDealTypeChange}
             onPatch={patch}
           />
+        </Card>
+        <Card data-step-card className="space-y-3">
           <CustomerFormLocationMoveInFields
             preferredGus={draft.preferredGus}
             preferredDongs={draft.preferredDongs}
@@ -296,6 +297,8 @@ export function CustomerForm({
             onPreferredChange={patch}
             onPatch={patch}
           />
+        </Card>
+        <Card data-step-card className="space-y-3">
           <CustomerFormExtraFields
             deposit={draft.deposit}
             depositTo={draft.depositTo}
@@ -316,7 +319,7 @@ export function CustomerForm({
         </Card>
       </form>
 
-      <StickyActionBar>
+      <StickyActionBar aiFloor>
         <Button type="submit" form={FORM_ID} fullWidth size="lg">
           {submitLabel}
         </Button>

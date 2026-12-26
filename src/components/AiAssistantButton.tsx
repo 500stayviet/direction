@@ -115,18 +115,27 @@ function AiAssistant() {
   const hintId = useRef(0);
   const stateRef = useRef({ open: false, dragging: false, hint: false, ready: false });
 
-  const range = geo
+  // 사용자가 옮겨 둔 자리는 모든 화면에서 같다. 하단 버튼이 있는 화면에서 그 버튼과 겹칠 때만 바로 위로 올린다
+  const homeRange = geo
     ? buttonRange({
         width: geo.width,
         height: geo.height,
         btnW: geo.btnW,
         btnH: geo.btnH,
         top: TOP_LIMIT,
-        // 고객 상세는 방문 일정 버튼 위 16px에 머문다. 버튼이 접혀도 자리는 움직이지 않는다
-        bottom: geo.floorTop === null ? geo.height - geo.barTop + 8 : geo.height - geo.floorTop + 9,
+        bottom: geo.height - geo.barTop + 8,
       })
     : null;
-  const px = range ? (dragPos ?? ratioToPx(ratio, range)) : { x: 0, y: 0 };
+  const range = geo && homeRange
+    ? geo.floorTop === null
+      ? homeRange
+      : { ...homeRange, maxY: Math.min(homeRange.maxY, Math.max(homeRange.minY, geo.floorTop - 9 - geo.btnH)) }
+    : null;
+  const px = range && homeRange
+    ? (dragPos ?? clampToRange(ratioToPx(ratio, homeRange), range))
+    : { x: 0, y: 0 };
+
+  const hasRange = range !== null;
 
   useEffect(() => {
     stateRef.current = {
@@ -167,11 +176,21 @@ function AiAssistant() {
 
   useEffect(() => {
     const viewport = window.visualViewport;
-    window.addEventListener("resize", measure);
-    viewport?.addEventListener("resize", measure);
+    let frame = 0;
+    // 하단 버튼이 키보드를 따라 움직인 뒤의 자리로 한 번 더 잰다
+    const onResize = () => {
+      measure();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(measure);
+      });
+    };
+    window.addEventListener("resize", onResize);
+    viewport?.addEventListener("resize", onResize);
     return () => {
-      window.removeEventListener("resize", measure);
-      viewport?.removeEventListener("resize", measure);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", onResize);
+      viewport?.removeEventListener("resize", onResize);
     };
   }, [measure]);
 
@@ -287,7 +306,7 @@ function AiAssistant() {
   }, [hint]);
 
   useLayoutEffect(() => {
-    if (!hint || !geo || !range) return;
+    if (!hint || !geo || !hasRange) return;
     const bubbleH = bubbleRef.current?.offsetHeight || 48;
     const bubbleW = (measureRef.current?.offsetWidth ?? 220) + 47;
     const next = bubblePlacement({
@@ -302,7 +321,7 @@ function AiAssistant() {
     setPlacement((prev) =>
       prev && prev.below === next.below && prev.left === next.left ? prev : next
     );
-  }, [hint, geo, range, px.x, px.y]);
+  }, [hint, geo, hasRange, px.x, px.y]);
 
   // ----- 열기·닫기 -----
   const close = useCallback(() => {
@@ -356,13 +375,13 @@ function AiAssistant() {
   const endDrag = () => {
     const d = drag.current;
     drag.current = null;
-    if (!d?.moved || !range || !geo) {
+    if (!d?.moved || !range || !homeRange || !geo) {
       setDragPos(null);
       return;
     }
     const last = lastDragPos.current ?? px;
     const snapped = { x: snapToSide(last.x, range, snapZone(geo.width)), y: last.y };
-    const nextRatio = pxToRatio(snapped, range);
+    const nextRatio = pxToRatio(snapped, homeRange);
     setRatio(nextRatio);
     writeStorage(AI_POS_KEY, JSON.stringify(nextRatio));
     setDragPos(null);

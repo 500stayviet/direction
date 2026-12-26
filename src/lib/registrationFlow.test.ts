@@ -1502,9 +1502,16 @@ describe("등록 미선택 흰색 표면(8-21-2)", () => {
 
   it("스코프는 등록 화면 루트(편집기·스테퍼·고객 폼)에만 적용한다", async () => {
     const { readFileSync } = await import("node:fs");
-    for (const f of ["PropertyEditor", "RegistrationStepper", "CustomerForm"]) {
+    for (const f of ["PropertyEditor", "RegistrationStepper"]) {
       assert.match(readFileSync(`src/components/${f}.tsx`, "utf8"), /registrationSurfaceClass/, f);
     }
+    // 고객 등록·수정은 RegLook 이 같은 변수(미입력·disabled)를 새 디자인 색으로 정한다
+    const look = readFileSync("src/components/reg-look.css", "utf8");
+    for (const name of ["surface", "border", "disabled", "disabled-filled", "disabled-border", "disabled-text", "disabled-opacity"]) {
+      assert.match(look, new RegExp(`--idle-${name}: `), name);
+    }
+    assert.match(readFileSync("src/components/CustomerRegistrationFlow.tsx", "utf8"), /<RegLook page/);
+    assert.match(readFileSync("src/app/customers/[id]/page.tsx", "utf8"), /<RegLook>\s*<CustomerForm/);
     // 공통 컴포넌트 자체는 스코프를 켜지 않는다(회원가입·계정 등 다른 화면 영향 방지)
     for (const f of ["ui/Input", "OptionToggle", "ui/Card", "ui/Modal"]) {
       assert.doesNotMatch(readFileSync(`src/components/${f}.tsx`, "utf8"), /registrationSurfaceClass/, f);
@@ -1582,11 +1589,11 @@ describe("등록 미선택 흰색 최종 마무리(8-21-2 최종)", () => {
 
   it("disabled+filled 는 같은 important 계층의 :disabled 유틸로 우선하고 기본 fallback 은 기존 파랑·초록이다", async () => {
     const { filledInputClass, filledIdentityInputClass } = await import("./uiInvalid.ts");
-    assert.match(filledInputClass, /!bg-\[#3182F6\]/); // 기존 파랑 유지
+    assert.match(filledInputClass, /!bg-\[color:var\(--pick,#3182F6\)\]/); // 고객 등록·수정 밖은 기존 파랑 유지
     assert.match(filledInputClass, /disabled:!bg-\[color:var\(--idle-disabled-filled,#3182F6\)\]/);
     assert.match(filledInputClass, /disabled:!text-\[color:var\(--idle-disabled-text,#fff\)\]/);
     assert.match(filledInputClass, /disabled:!border-\[color:var\(--idle-disabled-border,#3182F6\)\]/);
-    assert.match(filledIdentityInputClass, /!bg-\[#03B26C\]/);
+    assert.match(filledIdentityInputClass, /!bg-\[color:var\(--pick,#03B26C\)\]/);
     assert.match(filledIdentityInputClass, /disabled:!bg-\[color:var\(--idle-disabled-filled,#03B26C\)\]/);
   });
 

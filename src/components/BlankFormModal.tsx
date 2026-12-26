@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/Button";
 import {
   buildCustomerBlankFormText,
   buildPropertyBlankFormText,
+  customerBlankFormItems,
 } from "@/lib/blankIntakeForm";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegIcon } from "@/components/RegIcons";
 import type { User } from "@/lib/types";
 
 type Kind = "customer" | "property";
@@ -24,6 +27,7 @@ export function BlankFormModal({
   agent,
   onClose,
 }: BlankFormModalProps) {
+  const navy = useRegLook();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
@@ -67,6 +71,55 @@ export function BlankFormModal({
       setBusy(false);
     }
   };
+
+  if (navy && kind === "customer") {
+    const items = customerBlankFormItems(agent);
+    return (
+      <Modal
+        open={open}
+        onClose={onClose}
+        position="center"
+        dense
+        className="!bg-[#F6F9FE]"
+        title={<>고객등록 양식 미리보기 <span className="block text-[13px] font-medium text-[#344F6A]">(아파트 또는 주택, 원룸용)</span></>}
+        description="필요시 고객에게 전달하여 양식을 완성하세요. 그후 메시지로 입력으로 붙여넣기하여 고객등록 가능합니다."
+        footer={
+          <div>
+            {copied ? (
+              <p role="status" className="mb-2 text-center text-[14px] font-bold text-[#284C91]">양식 내용이 복사되었습니다.</p>
+            ) : null}
+            {error ? (
+              <p role="alert" className="mb-2 text-center text-[13px] font-semibold text-red-600">{error}</p>
+            ) : null}
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" onClick={onClose} disabled={busy}>
+                닫기
+              </Button>
+              <Button onClick={() => void handleCopy()} disabled={busy || !text}>
+                {busy ? "복사 중..." : "복사하기"}
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <p className="mb-2 flex items-center gap-1.5 text-[15px] font-bold text-[#284C91]">
+          <RegIcon name="document" />
+          고객등록 양식
+        </p>
+        <ul className="select-text space-y-1.5 pr-1">
+          {items.fields.map((item) => (
+            <li key={item.label} className="rounded-[11px] border border-[#D7E1EE] bg-white px-3 py-2 text-[14px] leading-[22px] text-[#52647C]">
+              <b className="font-bold text-[#142D49]">{item.label}</b> :
+              <span className="block break-keep">{item.example}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-3 select-text pb-2 text-[14px] leading-[22px] text-[#52647C] [overflow-wrap:anywhere]">
+          {items.footer.map((line, i) => <p key={i}>{line}</p>)}
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal open={open} onClose={onClose} title={modalTitle} dense>

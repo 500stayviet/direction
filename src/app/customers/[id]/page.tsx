@@ -7,6 +7,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { CustomerForm } from "@/components/CustomerForm";
+import { REG_PAGE_CLASS, RegLook } from "@/components/RegLook";
 import { CustomerBrief } from "@/components/CustomerBrief";
 import { DetailMatchPanel } from "@/components/DetailPageSheet";
 import { StickyActionBar } from "@/components/StickyActionBar";
@@ -644,7 +645,7 @@ function CustomerDetailPageContent() {
       data-app-editing={editing ? "true" : undefined}
       className={
         editing
-          ? undefined
+          ? REG_PAGE_CLASS
           : "-mx-4 -mt-[max(0.5rem,env(safe-area-inset-top))] min-h-screen bg-[#EFF3F7] px-3 pb-2 shadow-[0_200px_0_#EFF3F7]"
       }
     >
@@ -652,14 +653,14 @@ function CustomerDetailPageContent() {
         title={editing ? "고객 정보 수정" : "고객 정보"}
         titlePlacement="inline"
         titleAlign="left"
-        variant={editing ? "customerDetail" : "detailPage"}
+        variant={editing ? "navy" : "detailPage"}
         backHref={scheduleBack ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/customers"}
         onBack={scheduleBack ? () => (editing ? stopEditing() : scheduleBack()) : undefined}
         right={
           <>
             {canEdit || editing ? (
               <DetailHeaderButton
-                variant={editing ? "customerDetail" : "detailPage"}
+                variant={editing ? "navy" : "detailPage"}
                 tone={editing ? "cancel" : "edit"}
                 onClick={() => {
                   if (editing) stopEditing();
@@ -671,7 +672,7 @@ function CustomerDetailPageContent() {
             ) : null}
             {!editing ? (
               <DetailHeaderButton
-                variant={editing ? "customerDetail" : "detailPage"}
+                variant="detailPage"
                 tone={isForeign ? "cancel" : "delete"}
                 aria-label={isForeign ? "내 목록에서 숨기기" : undefined}
                 disabled={deleting}
@@ -687,6 +688,7 @@ function CustomerDetailPageContent() {
       />
 
       {editing && canEdit ? (
+        <RegLook>
         <CustomerForm
           initial={customer}
           restoreMode={restoreMode}
@@ -707,6 +709,7 @@ function CustomerDetailPageContent() {
               });
           }}
         />
+        </RegLook>
       ) : (
         <>
           <div className="space-y-3 pb-4">
@@ -846,6 +849,7 @@ function CustomerDetailPageContent() {
         onClose={() => setFilterOpen(false)}
       />
 
+      <RegLook>
       <NetworkShareConfirmModal
         open={restoreDraft !== null}
         hasTeam={hasTeam}
@@ -862,6 +866,7 @@ function CustomerDetailPageContent() {
         open={savedOpen}
         onClose={() => setSavedOpen(false)}
       />
+      </RegLook>
       <PermanentDeleteConfirmModal
         open={deleteConfirmOpen}
         kind="고객"

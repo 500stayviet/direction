@@ -33,9 +33,9 @@ import { ManAmountInput } from "@/components/ManAmountInput";
 import { SiteShareFormField } from "@/components/SiteShareUi";
 import { TeamShareFormField } from "@/components/TeamShareFormField";
 import { DealTypeToggle } from "@/components/DealTypeToggle";
-import { FixedRoomCount, RoomBathCountFields, RoomBathCountGrids } from "@/components/RoomBathCountFields";
+import { FixedRoomCount, RoomBathCountGrids } from "@/components/RoomBathCountFields";
 import { CircleCheck } from "@/components/ui/CircleCheck";
-import { ModalChoice } from "@/components/ModalChoice";
+import { CountGlyph, RegIcon, RoomGlyph, ShowerGlyph, roomTintName } from "@/components/RegIcons";
 import { OptionToggle } from "@/components/OptionToggle";
 import { DatePicker } from "@/components/DatePicker";
 import { DateRangePicker } from "@/components/DateRangePicker";
@@ -48,6 +48,13 @@ import { LandAreaDualFields } from "@/components/LandAreaDualFields";
 import { PreferredLocationPicker } from "@/components/PreferredLocationPicker";
 import { CustomerOptionsField } from "@/components/CustomerOptionsField";
 import { requiredStarClass, invalidHintClass, invalidLabelClass, controlStatusClass } from "@/lib/uiInvalid";
+
+/** 매물 유형 그림 카드 */
+const ROOM_LOOK = {
+  tile: "room" as const,
+  glyph: (room: string) => <RoomGlyph room={room} />,
+  tint: roomTintName,
+};
 
 type FieldRef = (key: CustomerFieldKey) => (node: HTMLDivElement | null) => void;
 
@@ -84,6 +91,8 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
       <div ref={setFieldRef("name")}>
         <Input
           label="고객명 또는 명칭"
+          labelIcon={<RegIcon name="person" />}
+          className="reg-pill"
           invalid={nameInvalid}
           filledVariant="identity"
           value={name}
@@ -97,6 +106,7 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
         <PhoneInput
           key={phoneNonce}
           label="고객 전화번호"
+          labelIcon={<RegIcon name="phone" />}
           required
           invalid={phoneInvalid}
           value={phone}
@@ -105,7 +115,7 @@ export const CustomerFormIdentityFields = memo(function CustomerFormIdentityFiel
           labelRight={duplicateHint ? "동일 고객이 존재합니다" : undefined}
           hint=""
         />
-        <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold leading-snug text-amber-800">
+        <p className="px-[3px] text-[13px] font-medium leading-[19px] text-[#85511C] [text-wrap:balance] [word-break:keep-all]">
           전화번호는 정확하지 않으면 원터치 전화 기능이 정상지원 되지
           않습니다.
         </p>
@@ -123,7 +133,10 @@ function CustomerTypeInline({
   onRoomType,
   onPatch,
   typeQuestion,
+  editing = false,
 }: {
+  /** 등록된 고객 수정: 필수 표시와 다시 고르는 방법을 함께 적는다 */
+  editing?: boolean;
   draft: Pick<
     CustomerFormDraft,
     | "roomType"
@@ -147,9 +160,11 @@ function CustomerTypeInline({
     const fixed = !isRoom && isRoomCountFixed(roomType);
     return (
       <div className={fixed ? "grid grid-cols-2 items-start gap-2 [&>[data-expanded-choices]]:col-span-full" : undefined}>
-        {fixed ? <FixedRoomCount count={2} /> : null}
+        {fixed ? <FixedRoomCount count={2} required={editing} /> : null}
         <InlineChoice
           label={isRoom ? "방 수" : "화장실 수"}
+          required={editing}
+          look={{ tile: "count", glyph: (option) => isRoom ? <CountGlyph count={parseInt(option, 10)} /> : <ShowerGlyph /> }}
           value={value ? `${value}개` : undefined}
           options={(isRoom ? roomCountOptionsForType : bathroomCountOptionsForType)(roomType).map(
             (count) => `${count}개`
@@ -189,6 +204,9 @@ function CustomerTypeInline({
       <div className="space-y-3">
         <InlineChoice
           label="매물 유형"
+          look={ROOM_LOOK}
+          required={editing}
+          withReselectHint={editing}
           value={roomType}
           options={roomTypesForDeal(effectiveDealType)}
           onChange={onRoomType}
@@ -198,6 +216,7 @@ function CustomerTypeInline({
         {roomType === "건물" ? (
           <InlineChoice
             label="건물 종류"
+            required={editing}
             value={normalizeBuildingKind(draft.buildingKind) ?? draft.buildingKind}
             options={BUILDING_KINDS}
             onChange={(next) => onPatch({ buildingKind: next })}
@@ -224,6 +243,7 @@ function CustomerTypeInline({
     <div className="space-y-3">
       <InlineChoice
         label="매물 유형"
+        look={ROOM_LOOK}
         value={roomType}
         options={roomTypesForDeal(effectiveDealType)}
         onChange={onRoomType}
@@ -285,8 +305,6 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
   isLandOrBuilding,
   isInvalid,
   setFieldRef,
-  roomTypeOpen,
-  onRoomTypeOpenChange,
   onRoomType,
   onDealType,
   keepDealOnReselect = false,
@@ -321,17 +339,12 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
   isLandOrBuilding: boolean;
   isInvalid: (key: CustomerFieldKey) => boolean;
   setFieldRef: FieldRef;
-  roomTypeOpen: boolean;
-  onRoomTypeOpenChange: (open: boolean) => void;
   onRoomType: (next: RoomType) => void;
   onDealType: (next: DealType | "") => void;
   onPatch: (patch: Partial<CustomerFormDraft>) => void;
 }) {
   const {
     roomType,
-    buildingKind,
-    roomCount,
-    bathroomCount,
     deposit,
     depositTo,
     depositSingle,
@@ -340,8 +353,6 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
     monthlyRent,
     monthlyRentTo,
     monthlyRentSingle,
-    landCategory,
-    usableArea,
   } = draft;
   // 월세 보증금은 공란과 명시적 0을 구분한다(별도 `보증금 없음` 체크 없음).
   const isRentDeal = effectiveDealType === "월세" && !isLandOrBuilding;
@@ -363,10 +374,25 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
     });
   };
 
+  const depositDone = (deposit > 0 || depositNone) && (depositSingle || depositTo > 0 || depositToNone);
+  const rentDone = monthlyRent > 0 && (monthlyRentSingle || monthlyRentTo > 0);
+
   const showType = !part || part === "type";
   // 신규 슬라이드: `deal` 장은 거래종류만, `money` 장은 금액만 보여준다(거래종류 → 유형 → 금액).
   const showDeal = !part || (part === "deal" && !isLandOrBuilding);
   const showMoney = !part || part === "money";
+
+  const typeQuestionOf = (question: CustomerTypeQuestion) => (
+    <CustomerTypeInline
+      draft={draft}
+      effectiveDealType={effectiveDealType}
+      isInvalid={isInvalid}
+      onRoomType={onRoomType}
+      onPatch={onPatch}
+      typeQuestion={question}
+      editing
+    />
+  );
 
   if (part === "type") {
     return (
@@ -385,85 +411,20 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
     <>
       {showType ? (
       <>
-      <div ref={setFieldRef("roomType")}>
-        <ModalChoice
-          label="매물 유형"
-          required
-          invalid={isInvalid("roomType")}
-          value={roomType || undefined}
-          options={roomTypesForDeal(effectiveDealType)}
-          onChange={onRoomType}
-          columns={4}
-          keepOpen={(type) => needsRoomBathCounts(type)}
-          open={roomTypeOpen}
-          onOpenChange={onRoomTypeOpenChange}
-          extra={
-            <RoomBathCountGrids
-              roomType={roomType}
-              roomCount={roomCount}
-              bathroomCount={bathroomCount}
-              invalidRoomCount={isInvalid("roomCount")}
-              noBathDefault
-              onChange={({ roomCount: nextRooms, bathroomCount: nextBaths }) => {
-                onPatch({ roomCount: nextRooms, bathroomCount: nextBaths });
-              }}
-            />
-          }
-        />
+      <div ref={(node) => { setFieldRef("roomType")(node); setFieldRef("buildingKind")(node); }}>
+        {typeQuestionOf("roomType")}
       </div>
-
-      {roomType === "건물" ? (
-        <div ref={setFieldRef("buildingKind")}>
-          <ModalChoice
-            label="건물 종류"
-            required
-            invalid={isInvalid("buildingKind")}
-            value={
-              normalizeBuildingKind(buildingKind) ??
-              (buildingKind || undefined)
-            }
-            options={BUILDING_KINDS}
-            onChange={(next) => onPatch({ buildingKind: next })}
-            columns={1}
-          />
+      {needsRoomBathCounts(roomType) ? (
+        <div
+          ref={(node) => { setFieldRef("roomCount")(node); setFieldRef("bathroomCount")(node); }}
+          className="grid grid-cols-2 items-start gap-2 [&>*:has([data-expanded-choices])]:col-span-full"
+        >
+          {isRoomCountFixed(roomType) ? null : typeQuestionOf("roomCount")}
+          <div className={isRoomCountFixed(roomType) ? "col-span-full" : undefined}>{typeQuestionOf("bathroomCount")}</div>
         </div>
       ) : null}
-
-      {roomType === "토지" ? (
-        <LandCategoryPicker
-          value={landCategory}
-          onChange={(next) => onPatch({ landCategory: next })}
-        />
-      ) : null}
-
-      <div ref={(node) => { setFieldRef("roomCount")(node); setFieldRef("bathroomCount")(node); }}>
-        <RoomBathCountFields
-          roomType={roomType}
-          roomCount={roomCount}
-          bathroomCount={bathroomCount}
-          invalidRoomCount={isInvalid("roomCount")}
-          requireBathCount
-          invalidBathCount={isInvalid("bathroomCount")}
-          noBathDefault
-          onEdit={() => onRoomTypeOpenChange(true)}
-          onChange={({ roomCount: nextRooms, bathroomCount: nextBaths }) => {
-            onPatch({ roomCount: nextRooms, bathroomCount: nextBaths });
-          }}
-        />
-      </div>
-
       {isUnitRoomType(roomType) ? (
-        <div ref={setFieldRef("usableArea")}>
-          <LandAreaDualFields
-            label="평형"
-            labelNote="(약)"
-            required
-            invalid={isInvalid("usableArea")}
-            pyeong={usableArea}
-            onChange={(next) => onPatch({ usableArea: next })}
-            pyeongPlaceholder="예) 10평"
-          />
-        </div>
+        <div ref={setFieldRef("usableArea")}>{typeQuestionOf("usableArea")}</div>
       ) : null}
       </>
       ) : null}
@@ -484,20 +445,16 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
 
       {showMoney ? (
       <div className="space-y-2">
-        <div
-          className={
-            effectiveDealType === "월세"
-              ? part
-                ? "space-y-3" // 신규 슬라이드: 보증금 위·월세 아래 전폭
-                : "grid grid-cols-2 gap-2"
-              : undefined
-          }
-        >
+        {/* 월세는 보증금 위·월세 아래로 전폭을 쓴다 */}
+        <div className="space-y-2.5">
           <div
             className="space-y-1"
+            data-q
+            data-done={depositDone || undefined}
           >
             <div className="flex items-center justify-between gap-2">
               <p
+                data-q-label
                 className={[
                   "flex min-w-0 flex-1 items-baseline gap-1 text-[13px] font-semibold",
                   isInvalid("deposit") || isInvalid("depositTo")
@@ -510,11 +467,11 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
                   <span className={requiredStarClass}>*</span>
                 </span>
                 {effectiveDealType === "매매" ? (
-                  <span className="min-w-0 truncate font-medium text-gray-400">
+                  <span className="ml-1.5 min-w-0 truncate text-[13px] font-medium text-[#667891]">
                     예: 5억 → 50000
                   </span>
                 ) : effectiveDealType === "전세" ? (
-                  <span className="min-w-0 truncate font-medium text-gray-400">
+                  <span className="ml-1.5 min-w-0 truncate text-[13px] font-medium text-[#667891]">
                     예: 1억 → 10000
                   </span>
                 ) : null}
@@ -582,10 +539,13 @@ export const CustomerFormTypeMoneyFields = memo(function CustomerFormTypeMoneyFi
 
           {effectiveDealType === "월세" ? (
             <div
-              className="space-y-1"
+              className="space-y-1 border-t border-[#E6EBF2] pt-2.5"
+              data-q
+              data-done={rentDone || undefined}
             >
               <div className="flex items-center justify-between gap-2">
                 <p
+                  data-q-label
                   className={[
                     "text-[13px] font-semibold",
                     isInvalid("monthlyRent") || isInvalid("monthlyRentTo")
@@ -725,11 +685,14 @@ export const CustomerFormLocationMoveInFields = memo(
           <div
             ref={setFieldRef("moveIn")}
             className="space-y-1"
+            data-q
+            data-done={nonOccupancy || moveInFrom ? true : undefined}
           >
             <div className="flex items-center justify-between gap-2">
               <p
+                data-q-label
                 className={[
-                  "text-[13px] font-semibold",
+                  "shrink-0 text-[13px] font-semibold",
                   moveInInvalid ? invalidLabelClass : "text-gray-600",
                 ].join(" ")}
               >
@@ -793,6 +756,8 @@ export const CustomerFormLocationMoveInFields = memo(
             ) : null}
             {nonOccupancy ? (
               <div
+                data-pick
+                data-on
                 className={[
                   "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px] font-medium text-gray-700",
                   controlStatusClass({ filled: true }),
@@ -929,14 +894,15 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
     <div
       ref={conditionRoot}
       className={
-        part ? "space-y-1.5" : "mt-2 space-y-1.5 border-t border-gray-200 pt-3"
+        "space-y-[11px]"
       }
     >
-      {!part && <p className="text-sm font-bold text-gray-800">기타</p>}
+      {!part && <p className="text-[16px] font-extrabold text-[#142D49]">기타</p>}
       {!hideLoanInsurance && inPart("loan") && (
         <div data-condition="loan" ref={setFieldRef("loan")}>
           <OptionToggle
             label="대출"
+            labelIcon={<RegIcon name="loan" />}
             required
             invalid={isInvalid("loan")}
             columns={2}
@@ -951,6 +917,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
         <div data-condition="insurance" ref={setFieldRef("insurance")}>
           <OptionToggle
             label="전세보증보험"
+            labelIcon={<RegIcon name="insurance" />}
             required
             invalid={isInvalid("insurance")}
             columns={2}
@@ -968,6 +935,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
         <div data-condition="parking" ref={setFieldRef("parking")}>
           <OptionToggle
             label="주차"
+            labelIcon={<RegIcon name="parking" />}
             required
             invalid={isInvalid("parking")}
             columns={2}
@@ -982,6 +950,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
         <div data-condition="elevator" ref={setFieldRef("elevator")}>
           <OptionToggle
             label="엘리베이터"
+            labelIcon={<RegIcon name="elevator" />}
             required
             invalid={isInvalid("elevator")}
             columns={2}
@@ -1009,7 +978,7 @@ export const CustomerFormExtraFields = memo(function CustomerFormExtraFields({
           <div>
             <TextArea
               label="추가내용"
-              filledVariant="plain"
+              labelIcon={<RegIcon name="memo" />}
               value={notes}
               onChange={(e) => onPatch({ notes: e.target.value })}
               placeholder={customerMemoPlaceholder(roomType, dealType)}

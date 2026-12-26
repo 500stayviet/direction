@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { Field, Input } from "@/components/ui/Input";
 import { formatManReadable } from "@/lib/format";
-import { controlStatusClass } from "@/lib/uiInvalid";
+import { controlStatusClass, requiredStarClass } from "@/lib/uiInvalid";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegTick } from "@/components/RegIcons";
 
 /** 매매가·보증금 — 입력 후 파란 칸에 억·만원으로 표시 */
 export function ManAmountInput({
-  label,
+  label: labelProp,
   value,
   onChange,
   required,
@@ -36,8 +38,25 @@ export function ManAmountInput({
   const explicitZero = zeroMode?.active === true && value === 0;
   const showChip = (value > 0 || explicitZero) && !focused && !invalid;
 
+  // 고객 등록·수정의 범위 금액은 부터·까지를 칸 안에 넣는다. 화면 읽기는 label 감싸기로 같은 이름을 읽는다.
+  const navy = useRegLook();
+  const tileLabel = navy ? labelProp : "";
+  const label = navy ? "" : labelProp;
+  const inTile = (control: React.ReactNode) =>
+    tileLabel ? (
+      <div data-amount-tile data-done={showChip || undefined}>
+        <span data-amount-label>
+          {tileLabel}
+          {required ? <span className={requiredStarClass}>*</span> : null}
+        </span>
+        {control}
+      </div>
+    ) : (
+      control
+    );
+
   if (showChip) {
-    return (
+    return inTile(
       <Field
         label={label}
         required={required}
@@ -48,6 +67,9 @@ export function ManAmountInput({
         <button
           type="button"
           onClick={() => setFocused(true)}
+          data-pick
+          data-on
+          aria-label={tileLabel ? `${tileLabel} ${explicitZero ? "0원" : formatManReadable(value)}` : undefined}
           data-testid={explicitZero ? "deposit-zero-chip" : undefined}
           className={[
             "flex h-[36px] min-h-[36px] w-full items-center justify-center rounded-xl px-3.5 text-[16px]",
@@ -56,14 +78,16 @@ export function ManAmountInput({
           ].join(" ")}
         >
           {explicitZero ? "0원" : formatManReadable(value)}
+          {navy ? <RegTick /> : null}
         </button>
       </Field>
     );
   }
 
-  return (
+  return inTile(
     <Input
       label={label}
+      aria-label={tileLabel || undefined}
       required={required}
       invalid={invalid}
       hint={hint}

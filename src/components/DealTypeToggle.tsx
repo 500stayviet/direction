@@ -4,6 +4,8 @@ import { useState } from "react";
 import type { DealType } from "@/lib/types";
 import { DEAL_TYPES } from "@/lib/constants";
 import { reselectHint, reselectHintClass } from "@/lib/choiceHint";
+import { useRegLook } from "@/lib/regLookContext";
+import { DealGlyph, RegTick, dealTintName } from "@/components/RegIcons";
 import {
   invalidControlClass,
   invalidHintClass,
@@ -34,6 +36,7 @@ export function DealTypeToggle({
   hint,
   keepOnReselect = false,
 }: DealTypeToggleProps) {
+  const navy = useRegLook();
   const allowed: DealType[] = types.filter((type) =>
     DEAL_TYPES.includes(type)
   );
@@ -47,9 +50,10 @@ export function DealTypeToggle({
     collapsed && selected ? [selected] : allowed;
 
   return (
-    <div className="space-y-1" data-testid={`option-${label.replace(/\s+/g, "")}`}>
+    <div className={navy ? "space-y-1.5" : "space-y-1"} data-q data-done={selected || undefined} data-testid={`option-${label.replace(/\s+/g, "")}`}>
       <div className="flex items-baseline justify-between gap-2">
         <p
+          data-q-label
           className={[
             "shrink-0 text-[13px] font-semibold",
             invalid ? invalidLabelClass : "text-gray-600",
@@ -67,7 +71,7 @@ export function DealTypeToggle({
             {hint}
           </p>
         ) : collapsed ? (
-          <p className={reselectHintClass}>{reselectHint(label, selected)}</p>
+          <p className={navy ? "min-w-0 flex-1 text-right text-[12px] font-medium leading-snug text-[#235AAB] [word-break:keep-all]" : reselectHintClass}>{reselectHint(label, selected)}</p>
         ) : null}
       </div>
       {invalid && <p className={`text-xs ${invalidHintClass}`}>미입력</p>}
@@ -75,7 +79,7 @@ export function DealTypeToggle({
         className={
           collapsed || shown.length === 1
             ? "flex"
-            : "grid grid-cols-3 gap-1.5"
+            : navy ? "grid grid-cols-3 gap-2" : "grid grid-cols-3 gap-1.5"
         }
       >
         {shown.map((type: DealType) => {
@@ -84,6 +88,11 @@ export function DealTypeToggle({
             <button
               key={type}
               type="button"
+              data-pick
+              data-on={active || undefined}
+              data-invalid={invalid || undefined}
+              data-tile={collapsed || shown.length === 1 ? undefined : "deal"}
+              data-tint={collapsed ? undefined : dealTintName(type)}
               onClick={() => {
                 if (keepOnReselect) {
                   if (active && canToggleOff) {
@@ -108,7 +117,9 @@ export function DealTypeToggle({
                     : `${idleChoiceClass} text-gray-600`,
               ].join(" ")}
             >
+              {navy ? <DealGlyph deal={type} /> : null}
               {type}
+              {navy && active ? <RegTick /> : null}
             </button>
           );
         })}

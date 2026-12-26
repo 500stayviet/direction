@@ -1,6 +1,9 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { reselectHint, reselectHintClass } from "@/lib/choiceHint";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegIcon } from "@/components/RegIcons";
 import {
   idleChoiceClass,
   invalidControlClass,
@@ -22,6 +25,8 @@ interface OptionToggleProps<T extends string> {
   keepLayout?: boolean;
   invalid?: boolean;
   disabled?: boolean;
+  /** 항목명 앞 그림. 고객 등록·수정에서만 보인다 */
+  labelIcon?: ReactNode;
 }
 
 export function OptionToggle<T extends string>({
@@ -35,7 +40,9 @@ export function OptionToggle<T extends string>({
   keepLayout = false,
   invalid,
   disabled = false,
+  labelIcon,
 }: OptionToggleProps<T>) {
+  const navy = useRegLook();
   const selected = (value || "") as T | "";
   const canToggleOff = options.length > 1;
   const collapsed = !keepLayout && Boolean(selected) && canToggleOff;
@@ -54,14 +61,16 @@ export function OptionToggle<T extends string>({
             : "grid grid-cols-3 gap-1.5";
 
   return (
-    <div className="space-y-1" data-testid={`option-${label.replace(/\s+/g, "")}`}>
+    <div className="space-y-1" data-q data-done={selected || undefined} data-testid={`option-${label.replace(/\s+/g, "")}`}>
       <div className="flex items-baseline justify-between gap-2">
         <p
+          data-q-label
           className={[
             "shrink-0 text-[13px] font-semibold",
             invalid ? invalidLabelClass : "text-gray-600",
           ].join(" ")}
         >
+          {navy ? labelIcon : null}
           {label}
           {required && (
             <span className={requiredStarClass}>
@@ -86,6 +95,11 @@ export function OptionToggle<T extends string>({
               key={option}
               type="button"
               disabled={disabled}
+              data-pick
+              data-round="yesno"
+              data-on={active || undefined}
+              data-invalid={invalid || undefined}
+              aria-pressed={navy ? active : undefined}
               onClick={() => {
                 if (disabled) return;
                 if (active && canToggleOff) onChange("");
@@ -105,6 +119,7 @@ export function OptionToggle<T extends string>({
                     : `${idleChoiceClass} text-gray-600 disabled:bg-[color:var(--idle-disabled,var(--idle-surface,var(--color-gray-100)))]`,
               ].join(" ")}
             >
+              {navy && active ? <RegIcon name={option === "무관" ? "minus" : "check"} strokeWidth={3} /> : null}
               {option}
             </button>
           );

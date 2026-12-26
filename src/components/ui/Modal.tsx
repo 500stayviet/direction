@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type ReactNode, type PointerEvent, type Ref } from "react";
 import { shouldDismissScheduleSheet } from "@/lib/scheduleNavigation";
 import { registerScheduleBackDismiss,openModals } from "@/lib/registrationHistory";
+import { useRegLook } from "@/lib/regLookContext";
 
 interface ModalProps {
   open: boolean;
-  title?: string;
+  title?: ReactNode;
   description?: ReactNode;
   onClose: () => void;
   children: React.ReactNode;
@@ -39,6 +40,10 @@ interface ModalProps {
    * 여백 값은 자손이 `var(--modal-pad)`로 읽는다.
    */
   aboveTabBar?: boolean;
+  /** 화면 가운데 창도 키보드 위로 옮긴다(고객 등록 메시지 입력). */
+  followKeyboard?: boolean;
+  /** 고객 등록·수정에서만 — 흐린 남색 막 가운데에 이 그림과 문구를 바로 띄운다. */
+  noticeIcon?: ReactNode;
 }
 
 /** 키보드가 가린 높이(px). visualViewport가 확대되어 있으면 0 */
@@ -85,10 +90,14 @@ export function Modal({
   dismissOnDrag=false,
   scheduleBackDismiss=false,
   aboveTabBar=false,
+  followKeyboard=false,
+  noticeIcon,
 }: ModalProps) {
+  const navy = useRegLook();
+  const notice = navy && noticeIcon !== undefined;
   const followSheet = scheduleBackDismiss && dismissOnDrag && position === "bottom";
-  const keyboardInset = useKeyboardInset((aboveTabBar || followSheet) && open);
-  const modalPad = aboveTabBar || (followSheet && keyboardInset > 0)
+  const keyboardInset = useKeyboardInset((aboveTabBar || followSheet || followKeyboard) && open);
+  const modalPad = aboveTabBar || ((followSheet || followKeyboard) && keyboardInset > 0)
     ? keyboardInset > 0
       ? `${keyboardInset}px`
       : "calc(60px + env(safe-area-inset-bottom))"
@@ -154,6 +163,7 @@ export function Modal({
 
   return (
     <div
+      data-modal={navy ? (notice ? "notice" : "sheet") : undefined}
       className={[
         "fixed inset-0 flex justify-center px-4",
         overlayClassName,
@@ -172,6 +182,7 @@ export function Modal({
         onClick={onClose}
       />
       <div
+        data-modal-panel
         className={[
           "relative flex w-full max-w-[430px] flex-col overflow-x-hidden bg-white shadow-xl animate-in",
           dense ? "px-4 pt-4" : "px-5 pt-5",
@@ -207,6 +218,7 @@ export function Modal({
         {!centered && (
           dragEnabled?<div data-sheet-drag-handle role="button" tabIndex={0} aria-label="아래로 내려 닫기" className="mx-auto -mt-2 mb-1 flex h-6 w-full shrink-0 cursor-grab items-center justify-center active:cursor-grabbing" {...dragHandlers} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onClose();}}}><span className="h-1 w-10 rounded-full bg-gray-300"/></div>:<div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-gray-200" />
         )}
+        {notice ? noticeIcon : null}
         {title || headerRight ? (
           <div
             {...dragHandlers}
@@ -234,6 +246,7 @@ export function Modal({
         ) : null}
         {description && (
           <p
+            data-modal-desc
             className={[
               "mt-1 shrink-0 text-gray-500",
               descriptionClassName || "text-sm",
@@ -244,6 +257,7 @@ export function Modal({
         )}
         <div
           ref={bodyRef}
+          data-modal-body
           className={[
             // 일정 시트의 스크롤 트랙은 바깥 여백으로 옮긴다. 겹치는 막대도 입력칸을 가리지 않는다.
             scheduleBackDismiss && dragEnabled ? "-mr-2 pr-2 min-w-0" : "",

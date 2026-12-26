@@ -72,6 +72,17 @@ export function buildCustomerBlankFormText(agent: Agent): string {
   return buildBlankForm(CUSTOMER_BLANK_FORM_TITLE, CUSTOMER_BLANK_LABELS, agent);
 }
 
+/** 고객등록 양식 미리보기용 항목. 복사되는 글은 buildCustomerBlankFormText 그대로다. */
+export function customerBlankFormItems(agent: Agent) {
+  return {
+    fields: CUSTOMER_BLANK_LABELS.map((text) => {
+      const at = text.indexOf(" (");
+      return { label: text.slice(0, at), example: text.slice(at + 1) };
+    }),
+    footer: buildAgentShareFooterLines(agent),
+  };
+}
+
 export function buildPropertyBlankFormText(agent: Agent): string {
   return buildBlankForm(PROPERTY_BLANK_FORM_TITLE, PROPERTY_BLANK_LABELS, agent);
 }

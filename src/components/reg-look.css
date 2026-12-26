@@ -1,0 +1,574 @@
+/*
+ * 고객 등록·고객 정보 수정 전용 모양. RegLook 이 감싼 영역(.reg-navy)에만 적용된다.
+ * 빈 칸 = 옅은 회색, 입력 중 = 흰 바탕 + 남색 2px, 완료 = 남색 바탕 + 흰 글자 + 체크.
+ */
+.reg-navy {
+  --navy: #284c91;
+  --ink: #142d49;
+  --muted: #52647c;
+  --edge: #dfe5ee;
+  --pick: #284c91;
+  --pick-ring: transparent;
+  --idle-surface: #f4f5f7;
+  --idle-border: #dfe5ee;
+  --idle-disabled: #eef1f5;
+  --idle-disabled-filled: #d5dce6;
+  --idle-disabled-border: #c5cfdb;
+  --idle-disabled-text: #3e4f65;
+  --idle-disabled-opacity: 1;
+}
+
+/* ── 질문 카드 ── */
+.reg-navy [data-step-card] {
+  position: relative;
+  padding: 16px 14px 14px;
+  border: 1px solid #ccdbee;
+  border-radius: 19px;
+  background: #fff;
+  box-shadow: 0 2px 5px #1d3d6705;
+}
+.reg-navy [data-step-card] h2 {
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 27px;
+  letter-spacing: -0.035em;
+  word-break: keep-all;
+}
+.reg-navy [data-step-badge] {
+  position: absolute;
+  top: 17px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: #eaf1fb;
+  color: var(--navy);
+  font-size: 13px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.reg-navy [data-flow-current] [data-step-badge],
+.reg-navy [data-q-scope] [data-step-badge] {
+  background: var(--navy);
+  color: #fff;
+}
+
+/* ── 항목명과 현재 항목 표시(빨간 세로선) ── */
+.reg-navy [data-q-label] {
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 22px;
+  letter-spacing: -0.03em;
+}
+.reg-navy [data-q-label] > svg {
+  margin-right: 6px;
+  color: #365d9a;
+}
+.reg-navy [data-q-label].text-red-500 {
+  color: #c32d31;
+}
+.reg-navy
+  :is([data-flow-current], [data-q-scope]):not(:has(input:not([type="checkbox"]):focus, textarea:focus))
+  [data-q]:not([data-done]):not([data-q]:not([data-done]) ~ [data-q])
+  [data-q-label]::before,
+.reg-navy [data-q]:has(input:not([type="checkbox"]):focus, textarea:focus) [data-q-label]::before {
+  content: "";
+  flex: none;
+  width: 4px;
+  height: 16px;
+  margin-right: 7px;
+  border-radius: 4px;
+  background: var(--color-red-500);
+}
+
+/* ── 고르는 칸 ── */
+.reg-navy [data-pick] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 46px;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #f4f5f7;
+  box-shadow: none;
+  color: #30445f;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+.reg-navy [data-pick][data-invalid] {
+  border-color: #eea2a2;
+  background: #fff7f7;
+}
+.reg-navy [data-pick][data-on] {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+  font-weight: 700;
+}
+.reg-navy [data-pick]:focus-visible,
+.reg-navy [data-btn]:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+.reg-tick {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  width: 17px;
+  height: 17px;
+  transform: translateY(-50%);
+  color: #fff;
+  pointer-events: none;
+}
+.reg-navy [data-pick] > [data-glyph] {
+  flex: none;
+  width: 23px;
+  height: 23px;
+}
+
+/* 그림 카드(거래종류·매물 유형·방 수·화장실 수) */
+.reg-navy [data-pick][data-tile] {
+  --tint: #edf4ff;
+  --accent: #2354b9;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 74px;
+  padding: 0 2px;
+  border-color: transparent;
+  border-radius: 13px;
+  background: var(--tint);
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.reg-navy [data-tile][data-tint="purple"] {
+  --tint: #f3f0ff;
+  --accent: #6846b4;
+}
+.reg-navy [data-tile][data-tint="green"] {
+  --tint: #e8f7f4;
+  --accent: #097c74;
+}
+.reg-navy [data-tile] > [data-glyph] {
+  width: 26px;
+  height: 26px;
+  color: var(--accent);
+}
+.reg-navy [data-tile="deal"] {
+  min-height: 97px;
+  gap: 7px;
+  border-radius: 14px;
+  font-size: 16px;
+}
+.reg-navy [data-tile="deal"] > [data-glyph] {
+  width: 31px;
+  height: 31px;
+}
+.reg-navy [data-tile="count"] {
+  --tint: #f5f8fe;
+  min-height: 71px;
+  border-color: #d7e3f5;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.reg-navy [data-tile="count"] > [data-glyph] {
+  width: 28px;
+  height: 24px;
+}
+.reg-navy [data-tile][data-invalid] {
+  border-color: #eea2a2;
+  background: #fff7f7;
+}
+.reg-navy [data-tile][data-on] {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+.reg-navy [data-tile][data-on] > [data-glyph] {
+  color: #fff;
+}
+.reg-navy [data-tile] > .reg-tick {
+  top: 13px;
+  right: 6px;
+  width: 13px;
+  height: 13px;
+}
+.reg-navy [data-room-grid="7"] {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+.reg-navy [data-room-grid="7"] > button {
+  grid-column: span 3;
+  min-height: 80px;
+}
+.reg-navy [data-room-grid="7"] > button:nth-child(n + 5) {
+  grid-column: span 4;
+}
+@media (max-height: 660px) {
+  .reg-navy [data-pick][data-tile] {
+    min-height: 56px;
+    gap: 2px;
+  }
+  .reg-navy [data-tile="deal"][data-pick] {
+    min-height: 82px;
+  }
+  .reg-navy [data-tile]:not([data-tile="deal"]) > [data-glyph] {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* 둥근 버튼(필요·무관, 희망 옵션) */
+.reg-navy [data-pick][data-round] {
+  min-height: 44px;
+  gap: 5px;
+  padding: 0 6px;
+  border-radius: 24px;
+  white-space: nowrap;
+}
+.reg-navy [data-round] > svg {
+  width: 15px;
+  height: 15px;
+}
+.reg-navy [data-pick][data-round="option"] {
+  min-width: 74px;
+  gap: 3px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+.reg-navy [data-round="option"] > svg {
+  width: 13px;
+  height: 13px;
+}
+@media (max-width: 345px) {
+  .reg-navy [data-control] > .reg-tick {
+    right: 7px;
+    width: 14px;
+    height: 14px;
+  }
+  .reg-navy [data-pick][data-round="area"][data-on] {
+    padding-right: 17px;
+    font-size: 13px;
+  }
+}
+/* 지금 답할 조건 — 흰 바탕에 남색 테두리 */
+.reg-navy [data-flow-current] [data-q]:not([data-done]) [data-round="yesno"]:not([data-on], [data-invalid]),
+.reg-navy [data-flow-current] :has(> [data-round="option"]):not(:has(> [data-on])) > [data-round="option"] {
+  border: 2px solid var(--navy);
+  background: #fff;
+  color: var(--navy);
+}
+/* 구·동 고르기 */
+.reg-navy [data-pick][data-round="area"] {
+  min-height: 45px;
+  padding: 0 3px;
+  border-color: transparent;
+  font-size: 14px;
+  word-break: keep-all;
+}
+.reg-navy [data-pick][data-round="area"][data-on] {
+  border-color: var(--navy);
+}
+.reg-navy [data-round="area"] > .reg-tick {
+  right: 7px;
+  width: 12px;
+  height: 12px;
+}
+@media (min-width: 370px) {
+  .reg-navy [data-gu-grid] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .reg-navy [data-gu-grid] .reg-tick {
+    top: 9px;
+    right: 6px;
+    width: 10px;
+    height: 10px;
+  }
+}
+
+/* ── 직접 쓰는 칸 ── */
+.reg-navy [data-field] input,
+.reg-navy [data-field] textarea {
+  border-color: var(--edge);
+  border-radius: 12px;
+  color: var(--ink);
+  font-weight: 620;
+  text-align: center;
+}
+.reg-navy [data-field] input {
+  height: 46px;
+  min-height: 46px;
+}
+.reg-navy [data-field] textarea {
+  padding: 12px 14px;
+  border-radius: 20px;
+  line-height: 1.5;
+  text-align: left;
+}
+.reg-navy [data-field] :is(input, textarea)::placeholder {
+  color: #667891;
+  font-size: 14px;
+  font-weight: 480;
+}
+.reg-navy [data-field] input.reg-pill {
+  padding: 0 38px;
+  border-radius: 24px;
+}
+.reg-navy [data-field] :is(input, textarea):focus {
+  border-width: 2px;
+}
+.reg-navy [data-field][data-invalid] :is(input, textarea) {
+  border: 2px solid var(--color-red-500);
+  background: #fff6f6;
+}
+.reg-navy [data-control] {
+  position: relative;
+  display: block;
+}
+.reg-navy [data-control]:focus-within > .reg-tick {
+  display: none;
+}
+
+/* 범위 금액: 부터·까지 글자를 칸 안에 둔다 */
+.reg-navy [data-amount-tile] {
+  position: relative;
+}
+.reg-navy [data-amount-tile] > [data-amount-label] {
+  position: absolute;
+  z-index: 1;
+  top: 7px;
+  left: 12px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 16px;
+  pointer-events: none;
+}
+.reg-navy [data-amount-tile][data-done] > [data-amount-label] {
+  color: #fff;
+}
+.reg-navy [data-amount-tile] [data-field] input,
+.reg-navy [data-amount-tile] [data-pick] {
+  height: 60px;
+  min-height: 60px;
+  padding: 20px 6px 2px;
+}
+.reg-navy [data-amount-tile] .reg-tick {
+  top: 15px;
+  right: 10px;
+  width: 15px;
+  height: 15px;
+}
+
+/* ── 단일·비입주 스위치 ── */
+.reg-navy label:has(> [data-switch]) {
+  min-height: 44px;
+  justify-content: flex-end;
+}
+.reg-navy label > [data-switch] {
+  order: 1;
+}
+.reg-navy label:has(> [data-switch] > input:focus-visible) {
+  border-radius: 12px;
+  outline: 2px solid var(--navy);
+  outline-offset: 1px;
+}
+
+/* ── 실행 버튼 ── */
+.reg-navy [data-btn] {
+  min-height: 48px;
+  border-radius: 13px;
+  box-shadow: none;
+  font-size: 16px;
+  font-weight: 680;
+}
+.reg-navy [data-btn="primary"] {
+  background: #214dad;
+}
+.reg-navy [data-btn="secondary"] {
+  background: #eef2f7;
+  color: #364962;
+}
+.reg-navy [data-btn]:disabled {
+  background: #e5eaf1;
+  color: #708097;
+  opacity: 1;
+}
+
+/* ── 선택 창 ── */
+.reg-navy [data-modal="sheet"] > button[aria-label="닫기"] {
+  background: #0d1b3380;
+  backdrop-filter: blur(2px);
+}
+.reg-navy [data-modal="sheet"] [data-modal-panel] {
+  color: var(--ink);
+}
+.reg-navy [data-modal="sheet"] h2 {
+  color: var(--ink);
+  letter-spacing: -0.03em;
+}
+.reg-navy [data-modal="sheet"] [data-modal-desc] {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.reg-navy [data-modal="sheet"] [data-btn="primary"]:not(:disabled) {
+  background: var(--navy);
+}
+
+/* 달력 */
+.reg-navy [data-cal] {
+  padding: 0 1px;
+  background: #fff;
+}
+.reg-navy [data-cal] button[aria-label] {
+  background: #fff;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 23px;
+}
+.reg-navy [data-cal-day] {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.reg-navy [data-cal-day]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 38px;
+  height: 38px;
+  margin: auto;
+  border-radius: 50%;
+}
+.reg-navy [data-cal-day="today"]::before {
+  box-shadow: inset 0 0 0 1px #94a9ce;
+}
+.reg-navy [data-cal-day="on"] {
+  color: #fff;
+  font-weight: 740;
+}
+.reg-navy [data-cal-day="on"]::before {
+  background: var(--navy);
+}
+.reg-navy [data-cal-day="range"] {
+  color: var(--navy);
+  font-weight: 650;
+}
+.reg-navy [data-cal-day="range"]::before {
+  width: 100%;
+  border-radius: 0;
+  background: #e7effc;
+}
+.reg-navy [data-cal-day="range"]:nth-child(7n)::before {
+  border-radius: 0 24px 24px 0;
+}
+.reg-navy [data-cal-day="range"]:nth-child(7n + 1)::before {
+  border-radius: 24px 0 0 24px;
+}
+.reg-navy [data-cal-end] {
+  min-height: 58px;
+  padding: 7px 10px;
+  border-radius: 15px;
+  background: #f4f5f7;
+  color: var(--muted);
+  text-align: center;
+}
+.reg-navy [data-cal-end="current"] {
+  background: #fff;
+  box-shadow: inset 0 0 0 2px var(--navy);
+  color: var(--navy);
+}
+.reg-navy [data-cal-end="done"] {
+  background: var(--navy);
+  color: #fff;
+}
+
+/* ── 안내·확인 창: 흐린 남색 막 가운데에 바로 띄운다 ── */
+.reg-navy [data-modal="notice"] > button[aria-label="닫기"] {
+  background: rgba(9, 25, 51, 0.71);
+  backdrop-filter: blur(5px);
+}
+.reg-navy [data-modal="notice"] [data-modal-panel] {
+  max-width: 310px;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+  color: #fff;
+  text-align: center;
+}
+.reg-navy [data-modal="notice"] h2 {
+  color: #fff;
+  font-size: clamp(18px, 5.6vw, 22px);
+  font-weight: 700;
+  line-height: 1.36;
+  letter-spacing: -0.035em;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.reg-navy [data-modal="notice"] h2 > small {
+  display: block;
+  margin-bottom: 5px;
+  color: #edf2fa;
+  font-size: 16px;
+  font-weight: 500;
+}
+.reg-navy [data-modal="notice"] [data-modal-desc] {
+  margin-top: 7px;
+  color: #edf2fa;
+  font-size: 16px;
+  word-break: keep-all;
+}
+.reg-navy [data-modal="notice"] [data-modal-body] {
+  margin-top: 23px;
+}
+.reg-navy [data-modal="notice"] [data-btn] {
+  min-height: 46px;
+  border-radius: 12px;
+}
+.reg-navy [data-btn][data-tone="solid"] {
+  background: #fff;
+  color: #1c3a72;
+}
+.reg-navy [data-btn][data-tone="line"] {
+  border: 1px solid #b9c5d8;
+  background: transparent;
+  color: #fff;
+}
+.reg-navy [data-modal="notice"] [data-btn]:focus-visible {
+  outline-color: #fff;
+}
+
+@media (max-width: 359px) {
+  .reg-navy [data-step-card] {
+    padding-inline: 11px;
+  }
+  .reg-navy [data-step-card] h2 {
+    font-size: 18px;
+  }
+  .reg-navy [data-q-label] {
+    font-size: 14px;
+  }
+  .reg-navy [data-cal-end] {
+    padding-inline: 6px;
+  }
+}

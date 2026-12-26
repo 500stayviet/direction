@@ -14,6 +14,8 @@ import {
   parseISODate,
   todayISO,
 } from "@/lib/date";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegIcon } from "@/components/RegIcons";
 import { controlStatusClass, requiredStarClass, invalidHintClass, invalidLabelClass } from "@/lib/uiInvalid";
 
 interface DateRangePickerProps {
@@ -44,6 +46,7 @@ export function DateRangePicker({
   invalid,
   placeholder = "시작일 ~ 종료일 선택",
 }: DateRangePickerProps) {
+  const navy = useRegLook();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("from");
   const [draftFrom, setDraftFrom] = useState(from);
@@ -160,6 +163,8 @@ export function DateRangePicker({
 
       <button
         type="button"
+        data-pick
+        data-on={summary ? true : undefined}
         onClick={openPicker}
         className={[
           "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px]",
@@ -167,6 +172,7 @@ export function DateRangePicker({
           controlStatusClass({ invalid: Boolean(invalid && !summary), filled: Boolean(summary) }),
         ].join(" ")}
       >
+        {navy ? <RegIcon name="calendar" className="h-5 w-5" /> : null}
         <span className="text-center leading-snug">
           {summary || placeholder}
         </span>
@@ -191,6 +197,7 @@ export function DateRangePicker({
         <div className="mb-3 grid grid-cols-2 gap-2">
           <button
             type="button"
+            data-cal-end={draftFrom ? "done" : step === "from" ? "current" : ""}
             onClick={() => setStep("from")}
             className={[
               "rounded-2xl px-3 py-3 text-left active:scale-95 transition-all duration-150",
@@ -204,6 +211,7 @@ export function DateRangePicker({
           </button>
           <button
             type="button"
+            data-cal-end={draftTo ? "done" : step === "to" ? "current" : ""}
             onClick={() => {
               if (!draftFrom) return;
               setStep("to");
@@ -223,7 +231,7 @@ export function DateRangePicker({
           </button>
         </div>
 
-        <div className="rounded-2xl bg-gray-50 p-3">
+        <div data-cal className="rounded-2xl bg-gray-50 p-3">
           <div className="mb-3 flex items-center justify-between px-1">
             <button
               type="button"
@@ -273,7 +281,7 @@ export function DateRangePicker({
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-y-1">
+          <div className={navy ? "grid grid-cols-7" : "grid grid-cols-7 gap-y-1"}>
             {cells.map((cell, idx) => {
               if (!cell.iso || cell.day == null) {
                 return <div key={`empty-${idx}`} className="h-11" />;
@@ -293,6 +301,7 @@ export function DateRangePicker({
                   key={cell.iso}
                   type="button"
                   disabled={disabled}
+                  data-cal-day={isCurrent || isFrom || (navy && cell.iso === draftTo) ? "on" : inRange ? "range" : cell.isToday ? "today" : ""}
                   onClick={() => selectDay(cell.iso!)}
                   className={[
                     "mx-auto flex h-11 w-11 items-center justify-center rounded-full text-[15px] font-semibold",

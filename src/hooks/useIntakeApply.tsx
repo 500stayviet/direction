@@ -12,6 +12,7 @@ import { IntakeSourceBar, type IntakeMethod } from "@/components/IntakeSourceBar
 import { IntakeResetModal } from "@/components/IntakeResetModal";
 import { IntakeMessageModal, IntakeTalkModal } from "@/components/intakeLazy";
 import { IntakeAiBusyOverlay } from "@/components/IntakeAiBusyOverlay";
+import { AlertDot } from "@/components/RegIcons";
 import { useModalBackClose } from "@/hooks/useModalBackClose";
 import { getAccessToken } from "@/lib/auth";
 import type { IntakeKind, IntakeParseResult } from "@/lib/intakeParse";
@@ -39,6 +40,8 @@ export function useIntakeApply(opts: {
   sourceOrder?: IntakeMethod[];
   /** 신규 등록: 대화 입력을 카드 단위로 진행하고 `다음`을 기다린다 */
   waitForNext?: boolean;
+  /** 고객 등록 첫 화면: 입력 방식 카드 2×2 아래에 사진 오류를 안내 상자로 보여 준다. */
+  cards?: boolean;
   /** 단계형 신규 등록 성공 시 모달 기록을 확인 화면에 인계한다. */
   reviewOnApply?: boolean;
   photoErrorClassName?: string;
@@ -200,13 +203,22 @@ export function useIntakeApply(opts: {
   const overlay = <IntakeAiBusyOverlay open={aiBusy} />;
 
   const sourceSection = enabled ? (
-    <div className={opts.sourceClassName}>
+    <div className={opts.cards ? "contents" : opts.sourceClassName}>
       <IntakeSourceBar
         onSelect={requestIntake}
         layout={opts.sourceLayout}
         order={opts.sourceOrder}
       />
-      {photoError ? (
+      {photoError && opts.cards ? (
+        <div role="alert" className="col-span-2 mt-1.5 flex items-start gap-2.5 rounded-[13px] border border-[#F3C9C6] bg-[#FFF1F0] px-3.5 py-3 text-[15px] leading-[23px] [word-break:keep-all]">
+          <AlertDot className="mt-[3px]" />
+          <p className="min-w-0 text-[#3E4F65]">
+            {photoError.split(/(?<=\.)\s+/).map((line, i) => (
+              <span key={i} className={i === 0 ? "block font-bold text-[#A62B31]" : "block"}>{line}{" "}</span>
+            ))}
+          </p>
+        </div>
+      ) : photoError ? (
         <p
           className={
             opts.photoErrorClassName ??

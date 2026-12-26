@@ -6,14 +6,15 @@ export const invalidHintClass = "font-semibold text-red-400";
 /** 필수 표시 * — 회원가입·고객·매물 등록 공통, 항상 붉은색 */
 export const requiredStarClass = "ml-0.5 text-red-500";
 
+/** `--pick`은 고객 등록·수정(reg-look.css)에서만 남색으로 설정된다. 그 외 화면은 기존 파랑·초록이다. */
 /** 탭·포커스 — 검은 테두리 대신 파란 테두리 */
 export const inputFocusClass =
-  "outline-none focus:outline-none focus-visible:outline-none focus:!border-[#3182F6] focus:!bg-white focus:!text-gray-900 focus:!caret-gray-900 focus:!ring-2 focus:!ring-[#3182F6]/20";
+  "outline-none focus:outline-none focus-visible:outline-none focus:!border-[color:var(--pick,#3182F6)] focus:!bg-white focus:!text-gray-900 focus:!caret-gray-900 focus:!ring-2 focus:!ring-[color:var(--pick-ring,rgba(49,130,246,0.2))]";
 
 /** 값이 있는 일반 입력칸 — 선택 버튼과 같은 진한 파란, 가운데 */
 export const filledInputClass =
   [
-    "!border-[#3182F6] !bg-[#3182F6] text-center font-bold !text-white caret-white",
+    "!border-[color:var(--pick,#3182F6)] !bg-[color:var(--pick,#3182F6)] text-center font-bold !text-white caret-white",
     // 실제 disabled — 같은 important 계층에서 :disabled 특이도로 우선한다(등록 스코프 변수가 있을 때만 회색, 기본은 기존 파랑)
     "disabled:!border-[color:var(--idle-disabled-border,#3182F6)] disabled:!bg-[color:var(--idle-disabled-filled,#3182F6)] disabled:!text-[color:var(--idle-disabled-text,#fff)]",
   ].join(" ");
@@ -21,13 +22,13 @@ export const filledInputClass =
 /** 이름·전화 — 입력되면 파란 칸과 같이 짙은 초록, 가운데 */
 export const filledIdentityInputClass =
   [
-    "!border-[#03B26C] !bg-[#03B26C] text-center font-bold !text-white caret-white",
+    "!border-[color:var(--pick,#03B26C)] !bg-[color:var(--pick,#03B26C)] text-center font-bold !text-white caret-white",
     "disabled:!border-[color:var(--idle-disabled-border,#03B26C)] disabled:!bg-[color:var(--idle-disabled-filled,#03B26C)] disabled:!text-[color:var(--idle-disabled-text,#fff)]",
   ].join(" ");
 
 /** 값이 있는 버튼형 칸 (날짜·선택 결과) — 선택된 것처럼 */
 export const filledControlClass =
-  "border border-[#3182F6] bg-[#3182F6] text-white font-bold";
+  "border border-[color:var(--pick,#3182F6)] bg-[color:var(--pick,#3182F6)] text-white font-bold";
 
 /**
  * 등록·편집 화면의 활성 미입력/미선택 칸 — 흰색 + 연한 회색 테두리.

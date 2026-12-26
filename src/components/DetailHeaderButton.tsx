@@ -1,6 +1,7 @@
 "use client";
 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { RegIcon } from "@/components/RegIcons";
 
 export type DetailHeaderTone =
   | "team"
@@ -55,8 +56,18 @@ export function DetailHeaderButton({
   tone: DetailHeaderTone;
   children: ReactNode;
   /** detailPage: 상세 조회 화면 · customerDetail: 수정·등록 화면 스타일(share/edit/delete/cancel). 기본은 기존 스타일 그대로 */
-  variant?: "default" | "customerDetail" | "detailPage";
+  variant?: "default" | "customerDetail" | "detailPage" | "navy";
 }) {
+  if (variant === "navy") {
+    return (
+      <button type="button" className={`group inline-flex h-11 shrink-0 items-center outline-none disabled:opacity-60 ${className}`} {...props}>
+        <span className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-[11px] border border-white/40 bg-white/10 px-3 text-[14px] font-bold leading-none tracking-[-0.03em] text-white group-focus-visible:ring-2 group-focus-visible:ring-white group-active:bg-white/20 max-[345px]:px-2 max-[345px]:text-[13px]">
+          {tone === "form" ? <RegIcon name="clipboard" className="h-[17px] w-[17px] max-[345px]:hidden" /> : null}
+          {children}
+        </span>
+      </button>
+    );
+  }
   const page = variant === "detailPage" ? pageTone[tone] : undefined;
   if (page) {
     return (

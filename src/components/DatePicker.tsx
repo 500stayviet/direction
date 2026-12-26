@@ -13,6 +13,8 @@ import {
   parseISODate,
   todayISO,
 } from "@/lib/date";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegIcon } from "@/components/RegIcons";
 import { controlStatusClass, requiredStarClass, invalidHintClass, invalidLabelClass } from "@/lib/uiInvalid";
 
 interface DatePickerProps {
@@ -48,6 +50,7 @@ export function DatePicker({
   selectImmediately = false,
   compactMonth = false,
 }: DatePickerProps) {
+  const navy = useRegLook();
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
   const setOpen = (next:boolean) => { if(controlledOpen===undefined)setLocalOpen(next);onOpenChange?.(next); };
@@ -113,6 +116,8 @@ export function DatePicker({
       ) : null}
       <button
         type="button"
+        data-pick
+        data-on={value ? true : undefined}
         onClick={openPicker}
         className={[
           "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px]",
@@ -120,6 +125,7 @@ export function DatePicker({
           controlStatusClass({ invalid: Boolean(invalid && !value), filled: Boolean(value) }),
         ].join(" ")}
       >
+        {navy ? <RegIcon name="calendar" className="h-5 w-5" /> : null}
         <span className="text-center leading-snug">
           {value ? formatDisplayDate(value) : placeholder}
         </span>
@@ -134,7 +140,7 @@ export function DatePicker({
         title={label || "날짜 선택"}
         description={selectImmediately?undefined:`${currentYear()}년 기준으로 오늘부터 선택해요`}
       >
-        <div className="rounded-2xl bg-gray-50 p-3">
+        <div data-cal className="rounded-2xl bg-gray-50 p-3">
           <div className="mb-3 flex items-center justify-between px-1">
             <button
               type="button"
@@ -184,7 +190,7 @@ export function DatePicker({
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-y-1">
+          <div className={navy ? "grid grid-cols-7" : "grid grid-cols-7 gap-y-1"}>
             {cells.map((cell, idx) => {
               if (!cell.iso || cell.day == null) {
                 return <div key={`empty-${idx}`} className={selectImmediately?"h-10":"h-11"} />;
@@ -198,6 +204,7 @@ export function DatePicker({
                   key={cell.iso}
                   type="button"
                   disabled={disabled}
+                  data-cal-day={selected ? "on" : cell.isToday ? "today" : ""}
                   aria-label={selectImmediately?cell.iso:undefined}
                   aria-pressed={selectImmediately?selected:undefined}
                   onClick={() => {

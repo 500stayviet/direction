@@ -55,8 +55,8 @@ select {
 
 /* 이름·전화: 값 있고 포커스 아님 — 짙은 초록 + 흰 글씨 (Tailwind bg 충돌 방지) */
 input.input-identity-filled:not(:focus) {
-  background-color: #03b26c !important;
-  border-color: #03b26c !important;
+  background-color: var(--pick, #03b26c) !important;
+  border-color: var(--pick, #03b26c) !important;
   color: #fff !important;
   -webkit-text-fill-color: #fff;
   caret-color: #fff;
@@ -66,14 +66,14 @@ input.input-identity-filled:not(:focus):-webkit-autofill,
 input.input-identity-filled:not(:focus):-webkit-autofill:hover {
   -webkit-text-fill-color: #fff;
   caret-color: #fff;
-  box-shadow: 0 0 0 1000px #03b26c inset;
+  box-shadow: 0 0 0 1000px var(--pick, #03b26c) inset;
 }
 
 /* 일반 입력칸: 값 있고 포커스 아님 — 선택 버튼과 같은 진한 파란 */
 input.input-field-filled:not(:focus),
 select.input-field-filled:not(:focus) {
-  background-color: #3182f6 !important;
-  border-color: #3182f6 !important;
+  background-color: var(--pick, #3182f6) !important;
+  border-color: var(--pick, #3182f6) !important;
   color: #fff !important;
   -webkit-text-fill-color: #fff;
   text-align: center;
@@ -81,8 +81,8 @@ select.input-field-filled:not(:focus) {
 }
 
 textarea.input-field-filled:not(:focus) {
-  background-color: #3182f6 !important;
-  border-color: #3182f6 !important;
+  background-color: var(--pick, #3182f6) !important;
+  border-color: var(--pick, #3182f6) !important;
   color: #fff !important;
   -webkit-text-fill-color: #fff;
   caret-color: #fff;
@@ -93,7 +93,7 @@ input.input-field-filled:not(:focus):-webkit-autofill,
 input.input-field-filled:not(:focus):-webkit-autofill:hover {
   -webkit-text-fill-color: #fff;
   caret-color: #fff;
-  box-shadow: 0 0 0 1000px #3182f6 inset;
+  box-shadow: 0 0 0 1000px var(--pick, #3182f6) inset;
 }
 
 /*

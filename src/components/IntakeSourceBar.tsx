@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { DeviceConsentModal } from "@/components/DeviceConsentModal";
+import { RegIcon, type RegIconName } from "@/components/RegIcons";
+import { useRegLook } from "@/lib/regLookContext";
 import {
   consentKindForIntake,
   grantDeviceConsent,
@@ -94,6 +96,38 @@ const ITEMS = [
 export const INTAKE_STACK_BUTTON_CLASS =
   "flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white px-5 text-[17px] font-bold text-gray-800 shadow-sm active:scale-95 transition-all duration-150";
 
+/** 고객 등록 첫 화면의 2×2 카드 */
+export function IntakeMethodCard({ label, icon, primary = false, tint = "", onClick }: {
+  label: string;
+  icon: RegIconName;
+  primary?: boolean;
+  /** 그림 칸 색 */
+  tint?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`relative flex min-h-[122px] min-w-0 flex-col items-start justify-between rounded-[19px] border p-[17px] text-left text-[17px] font-bold tracking-[-0.03em] outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-[#284C91] focus-visible:ring-offset-2 active:scale-[0.98] max-[345px]:p-3.5 max-[345px]:text-[16px] ${
+        primary ? "border-[#214DAD] bg-[#214DAD] text-white" : "border-[#D7E3F0] bg-white text-[#142D49]"
+      }`}
+    >
+      <span className={`flex h-10 w-10 items-center justify-center rounded-[11px] ${primary ? "bg-white/15" : tint}`}>
+        <RegIcon name={icon} className="h-[23px] w-[23px]" />
+      </span>
+      <RegIcon name="chevron" strokeWidth={2.2} className={`absolute right-3 top-[17px] h-4 w-4 ${primary ? "text-white/70" : "text-[#8496AC]"}`} />
+      {label}
+    </button>
+  );
+}
+
+const CARD_LOOK: Record<IntakeMethod, { icon: RegIconName; tint: string }> = {
+  talk: { icon: "mic", tint: "bg-[#EEEBFF] text-[#6846B4]" },
+  message: { icon: "message", tint: "bg-[#EBF2FF] text-[#2354B9]" },
+  photo: { icon: "photo", tint: "bg-[#E1F6F2] text-[#097C74]" },
+};
+
 const STACK_LABELS: Record<IntakeMethod, string> = {
   message: "메시지로 입력",
   talk: "대화로 입력",
@@ -111,6 +145,7 @@ export function IntakeSourceBar({
   /** stack 버튼 표시 순서(미지정 시 기본 순서). 신규 고객 등록: 대화 → 메시지 → 사진 */
   order?: IntakeMethod[];
 }) {
+  const navy = useRegLook();
   const items =
     layout === "stack" && order
       ? order
@@ -145,10 +180,12 @@ export function IntakeSourceBar({
   return (
     <>
       <div
-        className={layout === "stack" ? "flex flex-col gap-2" : "grid grid-cols-3 gap-2"}
+        className={layout === "stack" ? (navy ? "contents" : "flex flex-col gap-2") : "grid grid-cols-3 gap-2"}
       >
         {items.map((item) =>
-          layout === "stack" ? (
+          layout === "stack" && navy ? (
+            <IntakeMethodCard key={item.id} label={STACK_LABELS[item.id]} {...CARD_LOOK[item.id]} onClick={() => requestMethod(item.id)} />
+          ) : layout === "stack" ? (
             <button
               key={item.id}
               type="button"
@@ -163,11 +200,17 @@ export function IntakeSourceBar({
             key={item.id}
             type="button"
             onClick={() => requestMethod(item.id)}
-            className="flex flex-col items-center rounded-2xl border border-gray-200 bg-white px-1.5 py-2.5 text-[16px] font-bold leading-tight text-gray-800 shadow-sm active:scale-95 transition-all duration-150"
+            className={`${navy ? "!border-[#CCDBEE] !text-[#142D49] !shadow-none " : ""}flex flex-col items-center rounded-2xl border border-gray-200 bg-white px-1.5 py-2.5 text-[16px] font-bold leading-tight text-gray-800 shadow-sm active:scale-95 transition-all duration-150`}
           >
-            <item.Icon className="h-[28px] w-[28px] shrink-0 text-[#3182F6]" />
-            <span className="mt-1 text-center">{item.label}</span>
-            <span className="mt-0.5 text-center text-[10px] font-medium leading-snug text-gray-400">
+            {navy ? (
+              <span className={`flex h-9 w-9 items-center justify-center rounded-[11px] ${CARD_LOOK[item.id].tint}`}>
+                <RegIcon name={CARD_LOOK[item.id].icon} className="h-[21px] w-[21px]" />
+              </span>
+            ) : (
+              <item.Icon className="h-[28px] w-[28px] shrink-0 text-[#3182F6]" />
+            )}
+            <span className={`mt-1 text-center ${navy ? "text-[15px] tracking-[-0.03em] [text-wrap:balance] [word-break:keep-all]" : ""}`}>{item.label}</span>
+            <span className={`mt-0.5 text-center text-[10px] font-medium leading-snug ${navy ? "!text-[11px] tracking-[-0.04em] text-[#52647C]" : "text-gray-400"}`}>
               {item.hint}
             </span>
           </button>

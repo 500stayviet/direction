@@ -3,6 +3,7 @@
 import { customerShareViewHref, homeShareView } from "@/lib/networkShare";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { RegLook } from "@/components/RegLook";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
 import { CustomerForm } from "@/components/CustomerForm";
@@ -108,10 +109,11 @@ export default function NewCustomerPage() {
   const header = (
       <PageHeader
         title="고객 등록"
+        variant="navy"
         onBack={!USE_STEP_REGISTRATION || methodVisible ? goBack : undefined}
         subtitle="방문 일정과 같은 고객 정보로 등록해요"
         right={
-          <DetailHeaderButton tone="form" onClick={() => setFormOpen(true)}>
+          <DetailHeaderButton variant="navy" tone="form" onClick={() => setFormOpen(true)}>
             고객등록 양식
           </DetailHeaderButton>
         }
@@ -134,15 +136,16 @@ export default function NewCustomerPage() {
           hideTeamShare
         />
       ) : (
-        <>
+        <RegLook page>
         {header}
         <CustomerForm
           onSubmit={handleSubmit}
           submitLabel="고객등록하기"
           hideTeamShare
         />
-        </>
+        </RegLook>
       )}
+      <RegLook>
       <BlankFormModal
         open={formOpen}
         kind="customer"
@@ -169,6 +172,7 @@ export default function NewCustomerPage() {
           leaveRegistration(router, savedHref); // 저장된 공유 상태에 맞는 탭으로 이동
         }}
       />
+      </RegLook>
     </main>
   );
 }

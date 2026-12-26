@@ -5,6 +5,8 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { LAND_CATEGORIES } from "@/lib/landCategories";
 import { controlStatusClass, idleChoiceClass } from "@/lib/uiInvalid";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegTick } from "@/components/RegIcons";
 
 export function LandSelectPicker({
   label,
@@ -23,15 +25,18 @@ export function LandSelectPicker({
   options: readonly string[];
   onChange: (next: string) => void;
 }) {
+  const navy = useRegLook();
   const [open, setOpen] = useState(false);
   const hasValue = Boolean(value.trim());
 
   return (
-    <div className="space-y-1">
-      <p className="text-[13px] font-semibold text-gray-600">{label}</p>
+    <div className="space-y-1" data-q data-done={hasValue || undefined}>
+      <p data-q-label className="text-[13px] font-semibold text-gray-600">{label}</p>
       {hasValue ? (
         <button
           type="button"
+          data-pick
+          data-on={hasValue || undefined}
           onClick={() => setOpen(true)}
           className={[
             "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px]",
@@ -40,10 +45,13 @@ export function LandSelectPicker({
           ].join(" ")}
         >
           {value}
+          {navy ? <RegTick /> : null}
         </button>
       ) : (
         <button
           type="button"
+          data-pick
+          data-on={hasValue || undefined}
           onClick={() => setOpen(true)}
           className={[
             "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px] font-bold",
@@ -74,6 +82,9 @@ export function LandSelectPicker({
               <button
                 key={opt}
                 type="button"
+                data-pick
+                data-round="area"
+                data-on={active || undefined}
                 onClick={() => {
                   onChange(opt);
                   setOpen(false);
@@ -86,6 +97,7 @@ export function LandSelectPicker({
                 ].join(" ")}
               >
                 {opt}
+                {navy && active ? <RegTick /> : null}
               </button>
             );
           })}

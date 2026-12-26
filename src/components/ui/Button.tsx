@@ -30,6 +30,7 @@ export function Button({
   return (
     <button
       type={type}
+      data-btn={variant}
       className={[
         "inline-flex items-center justify-center gap-2 rounded-2xl font-semibold",
         "active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:active:scale-100",

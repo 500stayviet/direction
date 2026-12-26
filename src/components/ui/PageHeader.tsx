@@ -23,8 +23,8 @@ interface PageHeaderProps {
   titlePlacement?: "inline" | "below";
   /** 상세 페이지 구분 — 제목 글자색만 */
   titleTone?: PageHeaderTitleTone;
-  /** detailPage: 고객·매물 상세 조회 · customerDetail: 수정·등록의 청록·하늘색 톤(기본은 기존 스타일 그대로) */
-  variant?: "default" | "customerDetail" | "detailPage";
+  /** navy: 고객 등록·수정(처음부터 끝까지 남색) · detailPage: 고객·매물 상세 조회 · customerDetail: 수정·등록의 청록·하늘색 톤(기본은 기존 스타일 그대로) */
+  variant?: "default" | "customerDetail" | "detailPage" | "navy";
 }
 
 const titleToneText: Record<PageHeaderTitleTone, string> = {
@@ -47,15 +47,18 @@ export function PageHeader({
   variant = "default",
 }: PageHeaderProps) {
   const detailPage = variant === "detailPage";
+  const navy = variant === "navy";
   const customerDetail = variant === "customerDetail";
-  const leftTitle = titleAlign === "left";
+  const leftTitle = navy || titleAlign === "left";
   const titleBelow = titlePlacement === "below";
-  const backClass = detailPage
+  const backClass = navy
+    ? "-ml-[9px] flex h-11 w-9 shrink-0 items-center justify-center rounded-[10px] text-white outline-none focus-visible:ring-2 focus-visible:ring-white active:bg-white/15"
+    : detailPage
     ? "-ml-[11px] flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-[#152944] outline-none focus-visible:ring-2 focus-visible:ring-[#4A7BF4] active:bg-[#DCE5EF]"
     : customerDetail
     ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-sky-200 bg-white text-[#0E7490] transition-colors hover:bg-[#E0F2FE] active:bg-[#E0F2FE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0E7490] focus-visible:ring-offset-1"
     : "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-gray-700 shadow-sm active:scale-95 transition-all duration-150";
-  const backIcon = customerDetail || detailPage ? (
+  const backIcon = customerDetail || detailPage || navy ? (
     <svg
       viewBox="0 0 24 24"
       width="20"
@@ -105,7 +108,7 @@ export function PageHeader({
       >
         <h1
           className={[
-            detailPage ? "truncate text-[19px] font-extrabold tracking-[-0.04em] !text-[#152944] max-[345px]:text-[17px]" : "truncate text-[17px] font-bold",
+            navy ? "truncate text-[19px] font-extrabold leading-[25px] tracking-[-0.04em] !text-white" : detailPage ? "truncate text-[19px] font-extrabold tracking-[-0.04em] !text-[#152944] max-[345px]:text-[17px]" : "truncate text-[17px] font-bold",
             titleTone ? titleToneText[titleTone] : "text-gray-900",
           ].join(" ")}
         >
@@ -114,7 +117,7 @@ export function PageHeader({
         {titleExtra}
       </div>
       {subtitle && (
-        <p className="truncate text-[12px] text-gray-500">{subtitle}</p>
+        <p className={navy ? "truncate text-[12px] leading-4 text-[#DCE7F7] max-[345px]:text-[11px] max-[345px]:tracking-[-0.05em]" : "truncate text-[12px] text-gray-500"}>{subtitle}</p>
       )}
     </div>
   );
@@ -171,6 +174,22 @@ export function PageHeader({
           ) : null}
         </div>
       </>
+    );
+  }
+
+  if (navy) {
+    return (
+      <header
+        data-alert-anchor
+        className="sticky top-0 z-20 -mx-3 mb-3 bg-[#23477F] px-3"
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
+      >
+        <div className="flex min-h-[58px] items-center gap-1">
+          {backControl}
+          {titleBlock}
+          <div className="flex shrink-0 justify-end gap-1.5">{right}</div>
+        </div>
+      </header>
     );
   }
 

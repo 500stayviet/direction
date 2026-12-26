@@ -10,6 +10,8 @@ import {
   pyeongToM2,
 } from "@/lib/landArea";
 import { controlStatusClass } from "@/lib/uiInvalid";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegTick } from "@/components/RegIcons";
 
 function AreaUnitInput({
   unit,
@@ -24,6 +26,7 @@ function AreaUnitInput({
   placeholder: string;
   ariaLabel: string;
 }) {
+  const navy = useRegLook();
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState("");
   const hasValue = value != null && Number.isFinite(value);
@@ -33,6 +36,8 @@ function AreaUnitInput({
     return (
       <button
         type="button"
+        data-pick
+        data-on
         aria-label={ariaLabel}
         onClick={() => {
           setFocused(true);
@@ -46,6 +51,7 @@ function AreaUnitInput({
       >
         {formatAreaChip(value)}
         {unit}
+        {navy ? <RegTick /> : null}
       </button>
     );
   }
@@ -105,6 +111,7 @@ export function LandAreaDualFields({
       invalid={invalid}
       invalidHighlight="input"
       invalidLabelRight="입력 필요"
+      done={pyeong != null}
     >
       <div className="grid grid-cols-2 gap-2">
         <AreaUnitInput

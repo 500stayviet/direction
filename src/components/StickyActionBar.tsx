@@ -10,6 +10,8 @@ interface StickyActionBarProps {
   followKeyboard?: boolean;
   /** 고객 상세 전용 — 화면을 움직이는 동안 접었다가 멈추면 다시 올린다. AI 비서는 이 바 위에 머문다 */
   foldOnScroll?: boolean;
+  /** 고객 등록·수정 — AI 비서가 이 바에 가려지지 않게 바로 위까지만 내려온다 */
+  aiFloor?: boolean;
 }
 
 /** 모바일 프레임(430px) 너비에 맞춘 하단 고정 액션바 */
@@ -18,6 +20,7 @@ export function StickyActionBar({
   aboveTab = true,
   followKeyboard = false,
   foldOnScroll = false,
+  aiFloor = false,
 }: StickyActionBarProps) {
   const root = useRef<HTMLDivElement>(null);
   const hasFocus = useCallback(() => Boolean(root.current?.contains(document.activeElement)), []);
@@ -48,7 +51,7 @@ export function StickyActionBar({
     <div
       ref={root}
       data-keyboard-bar={followKeyboard || undefined}
-      data-ai-floor={foldOnScroll || undefined}
+      data-ai-floor={foldOnScroll || aiFloor || undefined}
       data-folded={folded || undefined}
       className="pointer-events-none fixed inset-x-0 z-[45] flex justify-center"
       style={{
@@ -65,7 +68,9 @@ export function StickyActionBar({
         ? `w-full max-w-[430px] border-t border-gray-100 bg-white px-3 pb-2.5 pt-[7px] shadow-[0_-4px_16px_rgba(0,0,0,0.04)] motion-reduce:transition-none ${folded
           ? "pointer-events-none translate-y-full opacity-0 transition-[transform,opacity] duration-[160ms] ease-in"
           : "pointer-events-auto transition-[transform,opacity] duration-[280ms] ease-out"}`
-        : "pointer-events-auto w-full max-w-[430px] border-t border-gray-100 bg-white/95 px-4 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.04)] backdrop-blur"}>
+        : aiFloor
+          ? "pointer-events-auto w-full max-w-[430px] border-t border-[#E3E9F1] bg-white px-3 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.04)]"
+          : "pointer-events-auto w-full max-w-[430px] border-t border-gray-100 bg-white/95 px-4 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.04)] backdrop-blur"}>
         {children}
       </div>
     </div>
