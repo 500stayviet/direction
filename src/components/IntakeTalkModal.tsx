@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { CustomerTalkView, type CustomerTalkChip } from "@/components/CustomerTalkView";
+import { PROPERTY_OPTIONS } from "@/lib/constants";
+import { customerOptionsAnswer } from "@/lib/customerTalkAnswers";
 import type { DealType } from "@/lib/types";
 import type { IntakeKind, IntakeParseResult } from "@/lib/intakeParse";
 import { talkRoomBathExplicitInput } from "@/lib/intakeParse";
@@ -33,6 +36,7 @@ import {
   roomBathStepReadyToAdvance,
   looksLikeTalkBathroomContinuation,
   formatTalkRoomBathLivePreview,
+  parseIntakeStep,
   parseIntakeStepChain,
   splitIntakeStepCancel,
   stepPartialsFromRecords,
@@ -266,6 +270,65 @@ function ListeningMicMeter({ live }: { live: string }) {
   );
 }
 
+/** 고객 대화 화면의 가운데 답. 조건은 말한 그대로가 아니라 `대출 필요`처럼 정리된 말로만 보여 준다. */
+function customerTalkValue(q: {
+  key: IntakeStepKey;
+  live: string;
+  saved: string;
+  notes: string;
+  roomBath: string;
+  optionsPicked: boolean;
+}): string {
+  if (q.key === "options") {
+    if (!q.live) return q.optionsPicked ? "옵션 필요" : q.saved;
+    if (customerOptionsAnswer(q.live)) return "옵션 필요";
+    const parsed = parseIntakeStep(q.live, q.key, "customer");
+    return parsed.ok ? parsed.display : q.optionsPicked ? "옵션 필요" : q.saved;
+  }
+  if (customerTalkCardOfVoiceKey(q.key) === "conditions") {
+    const parsed = q.live ? parseIntakeStep(q.live, q.key, "customer") : null;
+    return parsed?.ok ? parsed.display : q.saved;
+  }
+  if (q.key === "notes") return q.notes || q.saved;
+  if (q.key === "dates") return (q.saved || q.live).replace(" ~ ", " ~\n");
+  return (q.key === "roomBath" && q.roomBath) || q.live || q.saved;
+}
+
+/** 지금 질문을 뺀 나머지 답과, 지나왔지만 비어 있는 질문 */
+function customerTalkChips(
+  cards: TalkCardView[],
+  guide: readonly { key: IntakeStepKey; name: string }[],
+  steps: Partial<Record<IntakeStepKey, StepRecord>>,
+  activeCardIndex: number,
+  currentKey: IntakeStepKey,
+  openedCards: readonly string[]
+): CustomerTalkChip[] {
+  const partials = stepPartialsFromRecords(steps);
+  const chips: CustomerTalkChip[] = [];
+  cards.forEach((card, cardIndex) => {
+    const active = cardIndex === activeCardIndex;
+    // 이미 지나온 질문만 `입력 필요`·`건너뜀`으로 알린다
+    const passed = active
+      ? card.voiceKeys.slice(0, card.voiceKeys.indexOf(currentKey))
+      : cardIndex < activeCardIndex || openedCards.includes(card.id) ? card.voiceKeys : [];
+    const missingKey = talkCardMissingOf("customer", partials, card.id).length > 0
+      ? firstUnansweredTalkKey("customer", passed, steps, true)
+      : undefined;
+    const answered = card.voiceKeys.some((k) => steps[k]?.display || steps[k]?.complete);
+    const skippedKey = active || missingKey || answered ? undefined : passed[0];
+    for (const key of card.voiceKeys) {
+      const line = guide.find((l) => l.key === key);
+      if (key === currentKey || !line) continue;
+      // 같은 해가 두 번 나오는 기간은 뒤의 해를 줄인다
+      const display = (steps[key]?.display ?? "").replace(/(\d{4}년)( .+ ~ )\1 /, "$1$2");
+      const state = key === missingKey ? "입력 필요" : key === skippedKey ? "건너뜀" : undefined;
+      if (!display && !state) continue;
+      chips.push({ key, label: display || line.name, state: state && { cardId: card.id, text: state } });
+    }
+  });
+  return chips;
+}
+
 export function IntakeTalkModal({
   open,
   kind,
@@ -370,6 +433,10 @@ export function IntakeTalkModal({
   /** 신규 고객 대화 입력: 직접 입력 슬라이드와 같은 카드(최대 7장) 단위로 진행한다 */
   const cardMode = waitForNext;
   const propertyCardMode = cardMode && kind === "property";
+  /** 신규 고객 대화: 지금 질문 하나만 보여 주고 이전·다음도 질문 하나씩 움직인다 */
+  const customerCardMode = cardMode && kind === "customer";
+  /** 희망 옵션 질문에서 `옵션 필요` 다음의 고르기 화면인지 */
+  const [optionPick, setOptionPick] = useState(false);
   const talkCardsRef = useRef<HTMLDivElement>(null);
   const talkBodyRef = useRef<HTMLDivElement>(null);
   const [openedPropertyRows, setOpenedPropertyRows] = useState<IntakeStepKey[]>([]);
@@ -915,6 +982,18 @@ export function IntakeTalkModal({
     [clearFieldHoldTimer, clearStepSpeechBuffer, setNotesDraftBoth]
   );
 
+  /** 고른 옵션 목록을 그대로 저장한다. 하나도 없으면 미입력으로 되돌린다(`옵션 무관`과 구분). */
+  const setCustomerOptions = useCallback((options: string[]) => {
+    const next = { ...stepsRef.current };
+    if (options.length > 0) {
+      next.options = { partial: { options }, display: "옵션 " + options.join(" · "), skipped: false };
+    } else {
+      delete next.options;
+    }
+    stepsRef.current = next;
+    setSteps(next);
+  }, []);
+
   const processUtterance = useCallback(
     (raw: string) => {
       const startIndex = activeIndexRef.current;
@@ -969,6 +1048,19 @@ export function IntakeTalkModal({
         return true;
       }
       const piece = remainder || trimmed;
+      if (customerCardMode && key === "options") {
+        const before = cancel ? [] : (stepsRef.current.options?.partial?.options ?? []);
+        const answer = customerOptionsAnswer(piece, before);
+        if (answer) {
+          // `옵션 필요` 또는 옵션 이름: 고르기 화면에서 이어 듣고, 사용자가 `다음`을 누를 때 넘어간다
+          heardCommittedRef.current = true;
+          setCustomerOptions(answer.type === "items" ? answer.options : before);
+          setOptionPick(true);
+          clearStepSpeechBuffer();
+          resetStepSpeech();
+          return true;
+        }
+      }
       stepSpeechRef.current =
         key === "phone" || key === "tenantPhone" || key === "landlordPhone"
           ? absorbPhoneSpeech(stepSpeechRef.current, piece)
@@ -986,6 +1078,7 @@ export function IntakeTalkModal({
           ? {
               skipNameForPhone: true,
               splitConditions: true,
+              fullAlias: true,
               ...(kind === "property"
                 ? {
                     requireContactRole: true,
@@ -1213,12 +1306,15 @@ export function IntakeTalkModal({
       cardMode,
       clearStep,
       clearStepSpeechBuffer,
+      customerCardMode,
       guide,
       kind,
       nextPropertyContact,
       openContactQuestion,
       propertyCardMode,
+      resetStepSpeech,
       scheduleFieldHoldAdvance,
+      setCustomerOptions,
       setNotesDraftBoth,
       setRolePick,
     ]
@@ -1856,10 +1952,15 @@ export function IntakeTalkModal({
     if (!open || !cardMode || !currentKey) return;
     setOpenedPropertyRows((opened) => opened.includes(currentKey) ? opened : [...opened, currentKey]);
   }, [currentKey, open, cardMode]);
+  // 옵션 질문으로 들어올 때: 고른 옵션이 있으면 고르기 화면, 없으면 필요 여부부터 묻는다
+  useEffect(() => {
+    if (!open || !customerCardMode) return;
+    setOptionPick(currentKey === "options" && (stepsRef.current.options?.partial?.options?.length ?? 0) > 0);
+  }, [currentKey, customerCardMode, open]);
   const typeVoiceKeys = activeCard && (
+    customerCardMode ||
     activeCard.id === "conditions" ||
-    (propertyCardMode && activeCard.id === "type") ||
-    (kind === "customer" && activeCard.id === "contact")
+    (propertyCardMode && activeCard.id === "type")
   ) ? activeCard.voiceKeys : [];
   const typeVoiceIndex = currentKey ? typeVoiceKeys.indexOf(currentKey) : -1;
   const currentRowFilled = Boolean(
@@ -1878,7 +1979,8 @@ export function IntakeTalkModal({
       currentKey &&
       !steps[currentKey]?.display &&
       !steps[currentKey]?.complete &&
-      talkCardMissingOf(kind, stepPartialsFromRecords(steps), activeCard.id).length === 0
+      ((customerCardMode && currentKey === "options") ||
+        talkCardMissingOf(kind, stepPartialsFromRecords(steps), activeCard.id).length === 0)
   );
   const isFirstCard = talkCards ? activeCardIndex === 0 : activeIndex === 0;
   const isLastCard = talkCards
@@ -1919,7 +2021,10 @@ export function IntakeTalkModal({
       else {
         const key = guide[activeIndexRef.current]?.key;
         // 미완료 조건은 이미 답한 대출 등을 지우지 않고 주차 등 남은 항목만 이어서 받는다.
-        const preserve = key === "flags" && !guideStepComplete(key, stepsRef.current[key], stepsRef.current, kind);
+        const preserve =
+          (key === "flags" && !guideStepComplete(key, stepsRef.current[key], stepsRef.current, kind)) ||
+          // 고른 옵션은 그대로 두고 이어서 더하거나 뺀다
+          (customerCardMode && key === "options" && (stepsRef.current.options?.partial?.options?.length ?? 0) > 0);
         startListening(preserve);
       }
       return;
@@ -1941,7 +2046,10 @@ export function IntakeTalkModal({
     if (!key) return;
     // 신규 등록에서 행을 다시 누르면 해당 답만 비우고 말하기를 기다린다.
     settleTake();
-    if (cardMode) {
+    const keepOptions =
+      customerCardMode && key === "options" && (stepsRef.current.options?.partial?.options?.length ?? 0) > 0;
+    if (customerCardMode && key === "options") setOptionPick(keepOptions);
+    if (cardMode && !keepOptions) {
       if (stepsRef.current[key]?.display || stepsRef.current[key]?.complete) setRetakeKey(key);
       clearStep(key);
     }
@@ -1984,9 +2092,14 @@ export function IntakeTalkModal({
       if (stepsRef.current[other]?.display) openContactQuestion(other);
       return;
     }
+    if (customerCardMode && currentKey === "options" && optionPick) {
+      setOptionPick(false);
+      return;
+    }
     if (talkCards) {
       const prev = talkCards[Math.max(0, activeCardIndex - 1)];
-      const firstKey = typeVoiceKeys[typeVoiceIndex - 1] ?? prev?.voiceKeys[0];
+      const firstKey = typeVoiceKeys[typeVoiceIndex - 1] ??
+        (customerCardMode ? prev?.voiceKeys[prev.voiceKeys.length - 1] : prev?.voiceKeys[0]);
       const found = firstKey ? guide.findIndex((l) => l.key === firstKey) : -1;
       const idx = found >= 0 ? found : 0;
       activeIndexRef.current = idx;
@@ -2009,7 +2122,10 @@ export function IntakeTalkModal({
    * 수동 `다음`은 듣기를 즉시 멈추고, 비어 있는 선택 질문의 `건너뛰기`는 듣는 중이면 계속 듣는다.
    */
   const goNextCard = () => {
-    const keepListening = skipAction && listeningRef.current;
+    const picking = customerCardMode && currentKey === "options" && optionPick;
+    // 고객 화면은 말하던 도중에 넘기면 멈춘다 — 늦게 도착한 말이 다음 질문(고객명)에 들어가지 않게 한다
+    const keepListening = (skipAction || picking) && listeningRef.current &&
+      !(customerCardMode && stepLiveRef.current.trim());
     if (keepListening) {
       clearFieldHoldTimer();
       clearStepSpeechBuffer();
@@ -2018,6 +2134,13 @@ export function IntakeTalkModal({
       settleTake();
     }
     if (!talkCards || !activeCard) return;
+    if (
+      customerCardMode && currentKey === "options" && !optionPick &&
+      (stepsRef.current.options?.partial?.options?.length ?? 0) > 0
+    ) {
+      setOptionPick(true);
+      return;
+    }
     if (activeCard.id === "contact") {
       if (propertyCardMode && isPropertyPhoneKey(currentKey)) {
         if (rolePick || stepsRef.current.tenantPhone?.display || stepsRef.current.landlordPhone?.display) {
@@ -2360,7 +2483,7 @@ export function IntakeTalkModal({
         </div>
   );
 
-  const questions = (
+  const questions = customerCardMode ? null : (
     <>
       {waitForNext
         ? (() => {
@@ -2880,16 +3003,76 @@ export function IntakeTalkModal({
     </>
   );
 
+  const pickedOptions = steps.options?.partial?.options ?? [];
+  const customerValue = customerCardMode && currentKey
+    ? customerTalkValue({
+        key: currentKey,
+        live: composedLive.trim(),
+        saved: steps[currentKey]?.display ?? "",
+        notes: notesPreview.trim(),
+        roomBath: roomBathLivePreview,
+        optionsPicked: pickedOptions.length > 0,
+      })
+    : "";
+  const customerChips = customerCardMode && talkCards && currentKey
+    ? customerTalkChips(talkCards, guide, steps, activeCardIndex, currentKey, openedCards)
+    : [];
+  const selectChip = (key: IntakeStepKey) => {
+    const index = guide.findIndex((line) => line.key === key);
+    if (index >= 0) selectGuideRow(index);
+  };
+  const toggleOption = (option: string) => {
+    const now = stepsRef.current.options?.partial?.options ?? [];
+    setCustomerOptions(PROPERTY_OPTIONS.filter((o) => (o === option ? !now.includes(o) : now.includes(o))));
+  };
+  const pickingOptions = currentKey === "options" && optionPick;
+
   return (
     <>
-      {cardMode ? (
+      {customerCardMode ? (
+        activeCard && talkCards && currentKey ? (
+          <CustomerTalkView
+            hidden={!open}
+            cardId={activeCard.id}
+            questionKey={currentKey}
+            progress={`${activeCardIndex + 1}/${talkCards.length}`}
+            title={activeCard.title}
+            itemName={guide[activeIndex]?.name ?? ""}
+            value={customerValue}
+            example={guide[activeIndex]?.example ?? ""}
+            roomType={steps.roomType?.partial?.roomType}
+            dealType={resolvedDealForGuide}
+            chips={customerChips}
+            onSelectChip={selectChip}
+            pickedOptions={pickingOptions ? pickedOptions : undefined}
+            onToggleOption={toggleOption}
+            error={error}
+            notice={cardNotice}
+            listening={listening}
+            live={composedLive}
+            speechSupported={speechSupported}
+            primaryLabel={pickingOptions && !listening ? "말하기" : primaryLabel}
+            reviewReady={reviewReady}
+            memoEmpty={isLastCard && !listening && !reviewReady}
+            prevDisabled={isFirstCard && typeVoiceIndex <= 0}
+            nextDisabled={isLastCard}
+            nextLabel={skipAction && !isLastCard ? "건너뛰기" : "다음"}
+            onPrimary={handlePrimary}
+            onPrev={goPrevious}
+            onNext={goNextCard}
+            onApply={handleApply}
+            onManual={continueManually}
+            onClose={onClose}
+          />
+        ) : null
+      ) : cardMode ? (
         <section
           hidden={!open}
           className="-mb-[15px] flex h-[calc(100dvh-65px-env(safe-area-inset-bottom)-max(0.5rem,env(safe-area-inset-top)))] flex-col"
           data-testid="intake-talk-page"
         >
           <PageHeader
-            title={`${kind === "customer" ? "고객" : "매물"} - 대화로 입력`}
+            title="매물 - 대화로 입력"
             subtitle="말하면 다음 질문이 열려요."
             onBack={onClose}
           />

@@ -1,3 +1,4 @@
+import { customerTalkName } from "@/lib/customerTalkAnswers";
 import type { IntakeGuideKey } from "@/lib/intakeGuideHits";
 import { formatRoomBathGuide, intakeGuideHits } from "@/lib/intakeGuideHits";
 import {
@@ -1669,6 +1670,8 @@ export function parseIntakeStepChain(
     /** 신규 매물 카드: 매매에서도 임차인(선택) 연락처 질문을 유지한다 */
     keepSaleTenant?: boolean;
     splitConditions?: boolean;
+    /** 신규 고객 카드: 숫자·띄어쓰기가 있는 명칭을 통째로 받는다 */
+    fullAlias?: boolean;
   }
 ): IntakeStepChainResult {
   const steps = { ...existingSteps };
@@ -1727,6 +1730,7 @@ export function parseIntakeStepChain(
       standaloneAnswer,
       requireContactRole: opts?.requireContactRole,
       rolelessFor: opts?.rolelessFor,
+      fullAlias: opts?.fullAlias,
     });
     if (kind === "customer" && key === "flags" && guide[index + 1]?.key === "elevator") {
       // 고객 조건 카드의 여러 항목을 한 번에 말하면 각각의 행에 보관한다.
@@ -1888,6 +1892,8 @@ export function parseIntakeStep(
      */
     requireContactRole?: boolean;
     rolelessFor?: IntakeStepKey;
+    /** 신규 고객 카드: 숫자·띄어쓰기가 있는 명칭을 통째로 받는다 */
+    fullAlias?: boolean;
   }
 ): IntakeStepParseOutcome {
   const mode = talkNormalizeModeForStep(step);
@@ -1902,7 +1908,8 @@ export function parseIntakeStep(
   }
 
   if (step === "name") {
-    const name = parseTalkNameStep(text);
+    const name =
+      kind === "customer" && opts?.fullAlias ? customerTalkName(text) : parseTalkNameStep(text);
     if (!name) return { ok: false, partial: {}, display: "" };
     const partial: Partial<IntakeParseResult> = {
       name,
