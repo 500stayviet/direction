@@ -1,5 +1,9 @@
 # 현장동선 모바일 시안 작업 순서와 새 창 인수인계
 
+## 2026-12-26 · 디자인 후속 작업 복구
+
+[복구 인수인계 및 확정 결정](WORK_REPORTS/2026-12-26-design-recovery.md) · [방문 매물 순차등록 확정 원본](design-mockups/schedule-registration/confirmed/visit-120-sequential-registration/README.md) · [복구 시안 목록](design-mockups/schedule-registration/review/recovered-2026-12-26/README.md). 원본 254개 변경 목록을 모두 확보한 것은 아니며, 앱 코드는 변경하지 않았다. 계약서 작성 등록·수정 및 상세 후속 결정은 보고서 참고. 잔금일정 검토부터 이어간다.
+
 ## 2026-12-26 · 디자인 진행 상황
 
 **방문일정은 [120차 B안](design-mockups/schedule-registration/README.md)을 기준으로 확정했다.** 고객 × 이후의 입력 화면은 고객 입력 페이지를 수정한 뒤 같은 화면을 재사용한다. 금액 디자인 A·B·C는 선택 전이다. 파일명에 붙은 후속 비교 번호는 120차를 다듬은 과정의 식별자다.
