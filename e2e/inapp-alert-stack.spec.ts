@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { getAppAuth, insertSharedProperty, requireE2eBackendEnv, purgeE2eUser } from "./helpers";
 import { createTeamPair } from "./teamHelpers";
+import { isAlertD1BuildEnabled } from "../src/lib/alertAcknowledgements";
+
+// 새 방식(D1) 빌드는 직접 닫은 배너를 확인으로 보고, 매칭 배너의 기준도 다르다. 서버 빌드와 같은 환경 변수로 실행한다.
+const D1 = isAlertD1BuildEnabled({
+  NEXT_PUBLIC_ALERT_D1_TEST_ENABLED: process.env.NEXT_PUBLIC_ALERT_D1_TEST_ENABLED,
+  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+});
 
 test.beforeEach(({ page: _page }, testInfo) => {
   if (!testInfo.tags.includes("@mock")) requireE2eBackendEnv(testInfo);
@@ -80,10 +87,13 @@ test(`상단 3개 알림: 중간 건 ${direction} 스와이프, 맨 위부터 �
     await expect(stack.locator(`[data-alert-id="${first}"]`)).toHaveCount(0,{timeout:8000});
     await expect(cards.nth(0)).toHaveAttribute("data-alert-id",third!);
     await expect(cards.nth(0)).toHaveAttribute("data-alert-auto","on");
-    // 배너만 제거했으므로 신규 팀공유 읽음 및 공유 자체는 그대로.
-    const swipedId = items.find(p => second?.includes(`:${p.id}@`))?.id;
-    expect(swipedId).toBeTruthy();
-    await expect(page.locator(`#list-property-${swipedId}`).getByText("신규 팀공유",{exact:true})).toBeVisible();
+    const listCard = (alertId: string | null) => page.locator(`#list-property-${items.find(p => alertId?.includes(`:${p.id}@`))?.id}`);
+    const fresh = (alertId: string | null) => listCard(alertId).getByText("신규 팀공유",{exact:true});
+    // 저절로 닫힌 배너는 확인이 아니다.
+    await expect(fresh(first)).toBeVisible();
+    // 직접 민 배너: 새 방식은 확인으로 보고 이름표를 내린다. 기존 방식은 배너만 지운다. 어느 쪽이든 공유는 그대로다.
+    await expect(listCard(second)).toBeVisible();
+    await expect(fresh(second)).toHaveCount(D1 ? 0 : 1);
     // 개별 카드 탭은 그 링크로만 이동한다.
     const nextLink = cards.nth(0).getByRole("link");
     const href = await nextLink.getAttribute("href");
@@ -219,6 +229,8 @@ for (const history of ["shown", "read", "new"] as const) {
         : "새 매칭은 서버 설정을 읽은 뒤 한 번 선점한다",
     { tag: "@mock" },
     async ({ page, baseURL }) => {
+      // 계정 설정을 기다린 뒤 서버 선점하는 것은 기존 방식이다. 새 방식은 alert-internal-match-sync 가 검사한다.
+      test.skip(D1, "기존 방식 전용");
       const appOrigin = new URL(baseURL!).origin;
       const user = {
         id: "6ee77278-a98a-41d7-94ad-d16651d0214d",
