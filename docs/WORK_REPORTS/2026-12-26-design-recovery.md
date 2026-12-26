@@ -6,9 +6,9 @@
 
 - [방문 매물 순차 등록 확정 원본](../design-mockups/schedule-registration/confirmed/visit-120-sequential-registration/README.md)
 - [보관 자료 목록](../design-mockups/schedule-registration/review/recovered-2026-12-26/README.md)
-- 기존 일정 등록·수정 폼 규칙: 원본 확보, 후속 업로드 대상.
-- 1~119차 결정 기록 HTML: 원본 확보, 후속 업로드 대상.: 기존 결정 및 변경 의도 복구 결과. 당시 요청·기록에 근거한 이유와 설계상 추론, 미확인 항목을 구분한다. 추론이 사용자 확정 의도를 의미하지 않는다.
-- 계약서 작성과 잔금 일정의 등록·수정 기준은 contract-schedule.html 및 schedule-forms.html(원본 확보, 후속 업로드 대상)을 확인한다.
+- 기존 일정 등록·수정 폼 규칙은 원본 확보, 후속 업로드 대상.
+- [1~119차 결정 기록 Markdown 복구본](../DESIGN_DECISIONS_001_119.md): 119개 차수별 기록을 모두 보관 HTML에서 추출했으며 참조 경로 96개를 확인했다. 기존 결정 및 변경 의도 복구 결과. 당시 요청·기록에 근거한 이유와 설계상 추론, 미확인 항목을 구분한다. 추론이 사용자 확정 의도를 의미하지 않는다.
+- 계약서 작성과 잔금 일정의 등록·수정 기준은 [시안 HTML](../design-mockups/schedule-registration/review/recovered-2026-12-26/contract-and-balance/contract-schedule.html)을 확인한다. 종합 비교 HTML은 후속 반영 대상.
 
 ## 공통 디자인·기능 기록 규칙
 
