@@ -21,6 +21,10 @@ import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
 import { useMissingVisitSources } from "@/hooks/useMissingVisitSources";
 import { GoneVisitModal } from "@/components/GoneVisitModal";
 import { isPastVisit,readVisitProperty } from "@/lib/visitPropertySource";
+import { isLockedSchedule } from "@/lib/scheduleReuse";
+import { ScheduleReuseButtons } from "@/components/ScheduleReuseButtons";
+import { isPastAgenda } from "@/lib/aiAssistantAgenda";
+import { scheduleDate } from "@/lib/scheduleAgenda";
 import { buildRouteSummary } from "@/lib/distance";
 import {useExternalLaunchGuard} from "@/hooks/useExternalLaunchGuard";
 import {arriveTimeLabel} from "@/lib/arriveTime";
@@ -116,7 +120,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
     const back=typeof window==="undefined"?null:peekScheduleDraft<ScheduleComposerDraft>(scheduleDraftKey(item.id),peekCurrentUser()?.id,getAuthEpoch(),window.history.state);
     // 상세에 다녀온 수정은 떠날 때 보던 판본으로 이어 간다.
     if(back?.data.existing)return {item:back.data.existing,restore:back.data.restore};
-    return restore?{item,restore:true}:null;
+    return restore&&!isLockedSchedule(item)?{item,restore:true}:null;
    }
  );
  const [deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -127,6 +131,10 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
  // 화면에는 연결 매물의 원본 최신값을 보인다. 저장·삭제·등록은 item 을 그대로 쓴다.
  const live=useLiveVisitSchedule();
  const past=isPastVisit(item);
+ // 지난 방문일정은 보기만. 시간이 남았는데 누른 완료만 되돌린다.
+ const locked=isLockedSchedule(item);
+ const undoable=locked&&!!item.visitCompleted&&!isPastAgenda({date:item.visitDate??"",time:item.visitTime??""});
+ const completable=locked&&!item.visitCompleted&&item.visitDate===scheduleDate();
  const goneSources=useMissingVisitSources((item.scheduleKind??"visit")==="visit"?item.properties??[]:[],!past);
  const [goneSlot,setGoneSlot]=useState<string|null>(null);
  const canRegister=userId&&ownsVisitDraft(userId,item)&&item.properties?.some(isDirectVisitProperty);
@@ -167,7 +175,7 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   :item.notes?<Card label={kind==="other"?"일정 내용":"일정 메모"}><MemoText memo={item.notes}/></Card>:null;
  const naviOf=(p:typeof props[number])=>visitCanNavigate(p)?<button type="button" className={NAVI_BTN} onClick={()=>launch(visitMapAddress(p))}>네비<span className="sr-only"> {visitAddressLabel(p)}</span></button>:null;
  return <main className="space-y-2">
-  <PageHeader title="일정 상세" titlePlacement="below" backHref="/schedules" right={<button onClick={()=>setEditing({item,restore:!isVisit&&!!item.visitCompleted})} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
+  <PageHeader title="일정 상세" titlePlacement="below" backHref="/schedules" right={locked?undefined:<button onClick={()=>setEditing({item,restore:!isVisit&&!!item.visitCompleted})} className="text-[#3182F6] font-bold text-sm">수정</button>}/>
   <section className="space-y-2" data-schedule-summary>
    <div className="relative mt-4 space-y-2 rounded-xl border border-slate-200 bg-white p-3 pt-6" data-schedule-header>
     <span data-schedule-kind-badge className="absolute -top-3 left-3 whitespace-nowrap rounded-full border border-white px-2.5 py-1 text-[12px] font-bold shadow-sm" style={{backgroundColor:chip.bg,color:chip.fg}}>{SCHEDULE_LABEL[kind]}</span>
@@ -265,7 +273,12 @@ function ScheduleAgendaView({item,restore}:{item:Schedule;restore:boolean}){
   {goneRead?<GoneVisitModal deletedByMe={goneRead.deletedByMe} busy={busy} onClose={()=>setGoneSlot(null)} onRemove={userId&&ownsVisitDraft(userId,item)?()=>removeGone(goneRead.property.id):undefined}/>:null}
   <NaviAppModal open={modalOpen} address={pendingAddress??""} onClose={closeModal}/>
   {error?<p role="alert" className="text-orange-600 text-[13px]">{error}</p>:null}
-  <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing({item,restore:true});return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next,undefined,item);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>
+  {locked?<>
+   {!foreign?<ScheduleReuseButtons schedule={item}/>:null}
+   {undoable||completable?<Button fullWidth variant="secondary" disabled={busy} onClick={()=>{if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{await upsertSchedule({...item,visitCompleted:undoable?false:true,updatedAt:new Date().toISOString()},undefined,item);});}}>{undoable?"완료 취소":"일정 완료"}</Button>:null}
+   {foreign?<Button fullWidth variant="secondary" disabled={busy} onClick={()=>setDeleting(true)}>숨기기</Button>:null}
+  </>:
+  <div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={busy} onClick={()=>{if(!foreign&&item.workspaceShared){setError("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setDeleting(true);}}>{foreign?"숨기기":"삭제"}</Button><Button disabled={busy} onClick={()=>{if(item.visitCompleted){setEditing({item,restore:true});return;}if(foreign&&!confirmForeignTeamEdit("일정"))return;void run(async()=>{const next={...item,visitCompleted:true,updatedAt:new Date().toISOString()};await upsertSchedule(next,undefined,item);});}}>{item.visitCompleted?"복구/수정":"일정 완료"}</Button></div>}
   <Modal open={deleting} dense title={foreign?"내 목록에서 숨길까요?":"일정을 영구 삭제할까요?"} onClose={()=>{if(!busy)setDeleting(false);}}><div className="grid grid-cols-2 gap-2"><Button variant="secondary" onClick={()=>setDeleting(false)}>취소</Button><Button disabled={busy} onClick={()=>void run(async()=>{await deleteSchedule(item.id);router.replace("/schedules");})}>{foreign?"숨기기":"영구 삭제"}</Button></div></Modal>
  </main>;
 }

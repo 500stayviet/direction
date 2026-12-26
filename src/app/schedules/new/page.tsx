@@ -14,6 +14,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { visitMemoFields } from "@/lib/visitPlace";
 import { VisitMemo } from "@/components/VisitMemo";
 import { ScheduleAgendaComposer } from "@/components/ScheduleAgendaComposer";
+import { ScheduleReuseEntry } from "@/components/ScheduleReuseEntry";
+import { reuseSeed } from "@/lib/scheduleReuse";
 import { agendaFixedDate, scheduleDate } from "@/lib/scheduleAgenda";
 import { useLegacyScheduleConflict } from "@/components/LegacyScheduleConflict";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -596,7 +598,13 @@ function ScheduleCreateInner() {
 
 function ScheduleNewEntry() {
   const params = useSearchParams();
-  return params.get("customerId") || params.get("legacy") === "1" ? <ScheduleCreateInner /> : <ScheduleAgendaComposer fromHome={params.get("from") === "home"} fixedDate={agendaFixedDate(params.get("date"), scheduleDate())} />;
+  if (params.get("legacy") === "1") return <ScheduleCreateInner />;
+  const from = params.get("from");
+  const reuse = params.get("reuse");
+  if (from && (reuse === "customer" || reuse === "properties")) return <ScheduleReuseEntry id={from} mode={reuse} />;
+  const customerId = params.get("customerId");
+  if (customerId) return <ScheduleAgendaComposer preset={reuseSeed({ customerId }, "customer")} />;
+  return <ScheduleAgendaComposer fromHome={params.get("from") === "home"} fixedDate={agendaFixedDate(params.get("date"), scheduleDate())} />;
 }
 
 export default function NewSchedulePage() {

@@ -49,6 +49,7 @@ import { CUST_REG_CANCEL, CUST_REG_OPENING, CUST_REG_SAVE, CUST_REG_TTL_MS, answ
 import { PROP_REG_CANCEL, PROP_REG_SAVE, PROP_REG_TTL_MS, answerPropDetail, propReadBack, answerPropField, newPropReg, propRegAskText, propRegBuild, propRegChoices, propRegGuide, PROP_REG_OPENING, propRegDetailAsk, propRegDetailChoices, propRegDetailOf, propRegNextKey, propRegSummary, readPropSentence, type PropRegState } from "@/lib/aiAssistantPropRegister";
 import { findCustomerBySamePhone, findRegistrationDuplicate } from "@/lib/duplicateEntity";
 import { completeCustomerContract, completeListedPropertyContract, deleteSchedule, loadCustomersList, loadPropertyDetail, loadSchedulesList, upsertCustomer, upsertListedProperty, upsertSchedule } from "@/lib/storage";
+import { isLockedSchedule, LOCKED_SCHEDULE_MESSAGE } from "@/lib/scheduleReuse";
 import { completeShareWarning } from "@/lib/networkShare";
 import { listThreads, loadUnread, newRequestId, sendInquiryMessage, type InquiryThread } from "@/lib/inquiryClient";
 import { getTeamAlertsSnapshot } from "@/lib/teamAlerts";
@@ -1241,6 +1242,10 @@ export function AiAssistantPanel({
     const target = st.target!;
     const to = st.to!;
     const now = new Date();
+    if (isLockedSchedule(target, now)) {
+      edit.current = null;
+      return reply(LOCKED_SCHEDULE_MESSAGE);
+    }
     if (!ok.past && !st.pastOk && isPastAgenda({ date: to.date, time: to.time }, now)) {
       edit.current = { ...st, stage: "past" };
       return reply("이미 지난 시간이에요. 그래도 옮길까요?", { actions: ["그래도 옮기기", "시간 다시 말하기", "취소"] });
@@ -1276,6 +1281,10 @@ export function AiAssistantPanel({
     if (mode === "restore" && scheduleKindOf(target) === "visit") {
       edit.current = null;
       return reply("방문 일정은 완료를 되돌릴 수 없어요. 필요하면 새 일정으로 만들어 주세요.");
+    }
+    if (mode === "delete" && isLockedSchedule(target)) {
+      edit.current = null;
+      return reply(LOCKED_SCHEDULE_MESSAGE);
     }
     edit.current = { stage: "confirm", change: {}, target, mode };
     const what = describeSchedule(target, customerOf(target));

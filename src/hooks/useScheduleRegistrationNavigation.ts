@@ -5,12 +5,12 @@ import {dismissScheduleModalForBack} from "@/lib/registrationHistory";
 import {nextScheduleHistory,readScheduleHistory,scheduleHistoryState,type ScheduleMode} from "@/lib/scheduleNavigation";
 
 /** 동일 URL 내에서 등록 단계만 history로 관리. 기존 Next 메타데이터 보존. */
-export function useScheduleRegistrationNavigation({editing,onReturn,onStepBack,resume}:{
- editing:boolean;onReturn:()=>void;onStepBack:()=>void;
+export function useScheduleRegistrationNavigation({editing,startDirect=false,onReturn,onStepBack,resume}:{
+ editing:boolean;/** 값이 채워진 새 일정은 입력 방법 선택을 건너뛴다 */startDirect?:boolean;onReturn:()=>void;onStepBack:()=>void;
  /** 상세에 다녀온 경우: 떠날 때의 단계 기록을 이어 쓴다. 처음 마운트할 때만 읽는다. */
  resume?:{token:string;depth:number;mode:ScheduleMode};
 }){
- const [mode,setMode]=useState<ScheduleMode>(resume?.mode??(editing?"direct":"method"));
+ const [mode,setMode]=useState<ScheduleMode>(resume?.mode??(editing||startDirect?"direct":"method"));
  const current=useRef<ScheduleMode>(mode);
  const depth=useRef(resume?.depth??0);
  const token=useRef(resume?.token??"");
@@ -51,7 +51,7 @@ export function useScheduleRegistrationNavigation({editing,onReturn,onStepBack,r
    callbacks.current.onStepBack();
    depth.current=nextDepth;
    if(editing&&!entry){callbacks.current.onReturn();return;}
-   setCurrent(entry?.mode??"method");
+   setCurrent(entry?.mode??(startDirect?"direct":"method"));
   };
   window.addEventListener("popstate",pop);
   return()=>window.removeEventListener("popstate",pop);

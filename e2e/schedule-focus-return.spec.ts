@@ -135,7 +135,7 @@ test("날짜와 목록 위치 복귀 / 상단 뒤로·브라우저·수정·완�
      }
      if(action==="complete"){
        await btn(page,"일정 완료").click();
-       await expect(btn(page,"복구/수정")).toBeVisible();
+       await expect(btn(page,"완료 취소")).toBeVisible();
      }
      if(action==="delete"){
        await btn(page,"삭제").click();

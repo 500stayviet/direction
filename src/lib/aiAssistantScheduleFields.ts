@@ -12,6 +12,7 @@ import { conditionsOf, findCustomersByText, hasCondition, pickPrompt } from "@/l
 import { agendaHasAddress, agendaHasCustomer, parseContactRole, scheduleKindOf, SCHEDULE_LABEL } from "@/lib/scheduleAgenda";
 import { visitMemoFields, visitNotes } from "@/lib/visitPlace";
 import type { Customer, Schedule } from "@/lib/types";
+import { isLockedSchedule, LOCKED_SCHEDULE_MESSAGE } from "@/lib/scheduleReuse";
 
 export type SchedFieldId = "schedCustomer" | "schedLocation" | "schedContact" | "schedContactRole" | "schedTitle" | "schedMemo";
 
@@ -184,6 +185,7 @@ export function valueOfSchedule(s: Schedule, id: SchedFieldId, customers: readon
 export function planScheduleFill(o: { change?: boolean; field: SchedFieldId; scheduleId?: string; value: string; schedules: readonly Schedule[]; customers?: readonly Customer[]; myId: string | null; now?: Date }): FillPlan | FillBlocked {
   const sch = o.schedules.find((s) => s.id === o.scheduleId);
   if (!sch || !isPrivateOwn(sch, o.myId)) return { error: "내 일정만 수정할 수 있어요. 일정을 찾지 못했거나 공유·다른 사람의 일정이라 저장하지 않았어요." };
+  if (isLockedSchedule(sch, o.now)) return { error: LOCKED_SCHEDULE_MESSAGE };
   const def = schedFieldDef(o.field);
   if (def.state(sch) !== (o.change ? "has" : "empty")) return { error: "그사이 그 칸이 채워졌거나 바뀌어서 저장하지 않았어요. 다시 확인해 주세요." };
   const why = def.rejects?.(sch, o.value) ?? null;

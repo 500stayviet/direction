@@ -68,7 +68,7 @@ function AgendaMicMeter({enabled}:{enabled:boolean}){
 export type ScheduleComposerDraft={draft:AgendaDraft;visitProperties:Property[];initial:{draft:AgendaDraft;visitProperties:Property[]};advanced:boolean;registrationIds:string[];directVisited:boolean;networkPreview?:{property:Property;epoch:number;customerId:string};needsSelection:boolean;pendingVisit:{id:string;userId:string;ids:string[]}|null;scrollY:number;existing?:Schedule;restore:boolean};
 export const scheduleDraftKey=(existingId?:string)=>existingId?"edit:"+existingId:"new:"+window.location.pathname+window.location.search;
 
-export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,fromHome=false,fixedDate:fixedDateProp=""}: {existing?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void;fromHome?:boolean;/** 날짜별 추가: 오늘 이후 유효한 날짜만 전달. 신규 등록에서만 적용. */fixedDate?:string}) {
+export function ScheduleAgendaComposer({existing,preset,onSaved,onCancel,restore=false,fromHome=false,fixedDate:fixedDateProp=""}: {existing?:Schedule;/** 새 일정에 미리 채울 값(지난 일정·고객 상세에서 시작). 저장 대상이 아니다 */preset?:Schedule;restore?:boolean;onSaved?:(s:Schedule)=>void;onCancel?:()=>void;fromHome?:boolean;/** 날짜별 추가: 오늘 이후 유효한 날짜만 전달. 신규 등록에서만 적용. */fixedDate?:string}) {
  const router=useRouter();
  const [resumed]=useState(()=>typeof window==="undefined"?null:peekScheduleDraft<ScheduleComposerDraft>(scheduleDraftKey(existing?.id),peekCurrentUser()?.id,getAuthEpoch(),window.history.state));
  const kept=resumed?.data;
@@ -85,7 +85,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const {items:rawCustomers}=useCustomersList(),{items:rawProperties,loading:propertiesLoading,failed:propertiesFailed,retry:retryProperties}=usePropertiesList();
  const customers=useHiddenFiltered(rawCustomers,"customers",peekCurrentUser()?.id);
  const properties=useHiddenFiltered(rawProperties,"properties",peekCurrentUser()?.id);
- const [draft,setDraft]=useState<AgendaDraft>(()=>kept?kept.draft:existing?{...emptyAgenda(existing.scheduleKind??"visit",existing.visitDate??""),title:existing.title??"",time:existing.visitTime??"",customerId:existing.customerId??"",guestName:existing.guestName??"",location:existing.scheduleKind==="visit"?"":existing.location??(privateNetworkSchedule(existing)?existing.properties[0]?.address??"":""),notes:existing.scheduleKind==="visit"?visitNotes(existing):existing.notes??"",propertyIds:existing.properties.map(p=>p.id),jointBrokerage:existing.jointBrokerage??false,jointBrokerageName:existing.jointBrokerage?cleanJointBrokerageName(existing.jointBrokerageName):undefined,jointBrokeragePhone:existing.jointBrokerage?cleanAgendaPhone(existing.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(existing.contactPhone),contactRole:existing.contactRole,...((existing.scheduleKind??"visit")==="moveIn"?{customerDealType:existing.customerDealType,customerDeposit:existing.customerDeposit,customerMonthlyRent:existing.customerMonthlyRent}:{}),...(agendaHasDeal(existing.scheduleKind??"visit")?(()=>{const linked=existing.properties.find(p=>p.dealType),own=existing.contractDealType!==undefined;return {dealType:own?existing.contractDealType:linked?.dealType,deposit:own?existing.contractDeposit:linked?.deposit,monthlyRent:own?existing.contractMonthlyRent:linked?.monthlyRent};})():(existing.scheduleKind??"visit")==="visit"&&!existing.customerId&&existing.contractDealType!==undefined?{dealType:existing.contractDealType,deposit:existing.contractDeposit,monthlyRent:existing.contractMonthlyRent}:{}),...(existing.jointBrokerage==null&&existing.properties[0]?.visitExternalId?agendaBrokeragePatch(existing.scheduleKind??"visit",existing.properties[0]):{})}:emptyAgenda("visit",fixedDate));
+ // 처음 채우는 값의 출처. 저장은 existing 만 본다.
+ const source=existing??preset;
+ const [draft,setDraft]=useState<AgendaDraft>(()=>kept?kept.draft:source?{...emptyAgenda(source.scheduleKind??"visit",source.visitDate??""),title:source.title??"",time:source.visitTime??"",customerId:source.customerId??"",guestName:source.guestName??"",location:source.scheduleKind==="visit"?"":source.location??(privateNetworkSchedule(source)?source.properties[0]?.address??"":""),notes:source.scheduleKind==="visit"?visitNotes(source):source.notes??"",propertyIds:source.properties.map(p=>p.id),jointBrokerage:source.jointBrokerage??false,jointBrokerageName:source.jointBrokerage?cleanJointBrokerageName(source.jointBrokerageName):undefined,jointBrokeragePhone:source.jointBrokerage?cleanAgendaPhone(source.jointBrokeragePhone):"",contactPhone:cleanAgendaPhone(source.contactPhone),contactRole:source.contactRole,...((source.scheduleKind??"visit")==="moveIn"?{customerDealType:source.customerDealType,customerDeposit:source.customerDeposit,customerMonthlyRent:source.customerMonthlyRent}:{}),...(agendaHasDeal(source.scheduleKind??"visit")?(()=>{const linked=source.properties.find(p=>p.dealType),own=source.contractDealType!==undefined;return {dealType:own?source.contractDealType:linked?.dealType,deposit:own?source.contractDeposit:linked?.deposit,monthlyRent:own?source.contractMonthlyRent:linked?.monthlyRent};})():(source.scheduleKind??"visit")==="visit"&&!source.customerId&&source.contractDealType!==undefined?{dealType:source.contractDealType,deposit:source.contractDeposit,monthlyRent:source.contractMonthlyRent}:{}),...(source.jointBrokerage==null&&source.properties[0]?.visitExternalId?agendaBrokeragePatch(source.scheduleKind??"visit",source.properties[0]):{})}:emptyAgenda("visit",fixedDate));
  const [messages,setMessages]=useState<Message[]>([{role:"assistant",text:initialMessage}]);
  const [stage,setStage]=useState<AgendaChatStage>("kind");
  const [textMode,setTextMode]=useState(false);const textModeRef=useRef(false);
@@ -114,7 +116,7 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const [batch,setBatch]=useState<{schedule:Schedule;ids:string[];userId:string}>();
  const pendingVisit=useRef<{id:string;userId:string;ids:string[]}|null>(kept?.pendingVisit??null);
  const registrationAllowed=VISIT_REGISTRATION_ENABLED&&ownsVisitDraft(peekCurrentUser()?.id??null,existing);
- const [visitProperties,setVisitProperties]=useState<Property[]>(()=>kept?kept.visitProperties:existing?.scheduleKind==="visit"?existing.properties.map(p=>({...p,visitManualTime:p.visitManualTime??Boolean(p.arriveTime)})):[]);
+ const [visitProperties,setVisitProperties]=useState<Property[]>(()=>kept?kept.visitProperties:source?.scheduleKind==="visit"?source.properties.map(p=>({...p,visitManualTime:p.visitManualTime??Boolean(p.arriveTime)})):[]);
  const [directVisited,setDirectVisited]=useState(kept?.directVisited??false);
  const [customerPicker,setCustomerPicker]=useState(false);
  const initialVisit=useRef(kept?.initial??{draft,visitProperties});
@@ -138,8 +140,9 @@ export function ScheduleAgendaComposer({existing,onSaved,onCancel,restore=false,
  const goneRead=visitReads.find(r=>r.askRemove&&r.property.id===goneSlot);
  const {mode,navigate:setMode,back,finish,point}=useScheduleRegistrationNavigation({
   editing:Boolean(existing),
+  startDirect:Boolean(preset),
   resume:resumed?.point,
-  onReturn:()=>{if(existing&&onCancel)onCancel();else if(existing)router.back();else if(!fromHome)router.replace("/schedules");else if(window.history.length>1)router.back();else router.replace("/");},
+  onReturn:()=>{if(existing&&onCancel)onCancel();else if(existing||(preset&&window.history.length>1))router.back();else if(!fromHome)router.replace("/schedules");else if(window.history.length>1)router.back();else router.replace("/");},
   onStepBack:()=>{voiceSession.leave();if(mode==="chat"){resetChatState(true);}else{abortAi();}setError("");setConflicts(null);setDirectPicker(false);setVisitForm(null);setCustomerPicker(false);},
  });
  // 되살린 뒤에는 보관값을 비우고 떠나기 전 위치로 내린다.

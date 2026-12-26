@@ -1,5 +1,7 @@
 "use client";
 
+import { isLockedSchedule } from "@/lib/scheduleReuse";
+import { ScheduleReuseButtons } from "@/components/ScheduleReuseButtons";
 import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
 import { withDetailDeadline } from "@/lib/detailLoad";
 import { AppLoading } from "@/components/AppLoading";
@@ -285,7 +287,7 @@ function ScheduleDetailInner() {
     if (!schedule || restoreStarted.current) return;
     if (searchParams.get("restore") !== "1") return;
     restoreStarted.current = true;
-    if (schedule.scheduleKind) return;
+    if (schedule.scheduleKind || isLockedSchedule(schedule)) return;
     const myId = peekCurrentUser()?.id ?? agent?.id;
     if (
       isForeignTeamItem(schedule.createdBy, myId) &&
@@ -423,6 +425,8 @@ function ScheduleDetailInner() {
 
   const myId = peekCurrentUser()?.id ?? agent?.id;
   const isForeign = isForeignTeamItem(schedule.createdBy, myId);
+  // 지난 방문일정은 보기만. 새 일정의 재료로만 쓴다.
+  const locked = isLockedSchedule(schedule);
   // 조회 화면의 매물 값만 원본 최신값. 수정·저장은 schedule 을 그대로 쓴다.
   const shownProperties = live(schedule).properties;
 
@@ -535,6 +539,7 @@ function ScheduleDetailInner() {
   };
 
   const handleViewSwap = async (fromIndex: number, toIndex: number) => {
+    if (isLockedSchedule(schedule ?? undefined)) return;
     if (!schedule || fromIndex === toIndex) return;
     const nextProperties = swapPropertySlots(
       schedule.properties,
@@ -645,7 +650,7 @@ function ScheduleDetailInner() {
                 공유하기
               </DetailHeaderButton>
             ) : null}
-            <DetailHeaderButton
+            {locked && !editing ? null : <DetailHeaderButton
               tone={editing ? "cancel" : "edit"}
               onClick={() => {
                 if (editing) {
@@ -673,8 +678,8 @@ function ScheduleDetailInner() {
               }}
             >
               {editing ? "취소" : "수정"}
-            </DetailHeaderButton>
-            {!editing ? (
+            </DetailHeaderButton>}
+            {!editing && !(locked && !isForeign) ? (
               <DetailHeaderButton
                 tone="delete"
                 disabled={deleting}
@@ -1097,7 +1102,7 @@ function ScheduleDetailInner() {
                 index={index}
                 property={property}
                 allProperties={shownProperties}
-                onSwapWith={(target) =>
+                onSwapWith={locked ? undefined : (target) =>
                   void handleViewSwap(index, target)
                 }
               />
@@ -1106,6 +1111,8 @@ function ScheduleDetailInner() {
               )}
             </div>
           ))}
+
+          {locked && !isForeign ? <ScheduleReuseButtons schedule={schedule} /> : null}
 
           <StickyActionBar>
             {(() => {

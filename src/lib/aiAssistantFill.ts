@@ -5,6 +5,7 @@
  * - 일정 안의 매물을 채우고, 원본 매물의 사본이면 원본(내 매물·비공유·같은 칸이 빔)도 함께 채운다.
  * 이 파일은 순수 함수만 둔다(저장·화면 없음).
  */
+import { isLockedSchedule, LOCKED_SCHEDULE_MESSAGE } from "./scheduleReuse";
 import { visitMemoFields, visitNotes } from "@/lib/visitPlace";
 import { isPrivateOwn } from "@/lib/aiAssistantSchedule";
 import { isPrivateItem } from "@/lib/aiAssistantSearch";
@@ -153,6 +154,7 @@ export function planFill(o: {
   if (offer.scheduleId) {
     const sch = o.schedules.find((s) => s.id === offer.scheduleId);
     if (!sch || !isPrivateOwn(sch, o.myId)) return { error: "내 일정만 수정할 수 있어요. 일정을 찾지 못했거나 공유·다른 사람의 일정이라 저장하지 않았어요." };
+    if (isLockedSchedule(sch, o.now)) return { error: LOCKED_SCHEDULE_MESSAGE };
     const props = sch.properties ?? [];
     const at = props.findIndex((p) => p.id === offer.propertyId);
     if (at < 0) return gone;
@@ -194,6 +196,7 @@ export function fillMemoLine(offer: FillOffer, value: number | string): string {
 export function planFillMemo(o: { offer: FillOffer; value: number | string; schedules: readonly Schedule[]; myId: string | null; now?: Date }): { scheduleNext: Schedule; scheduleBase: Schedule } | FillBlocked {
   const sch = o.schedules.find((s) => s.id === o.offer.scheduleId);
   if (!sch || !isPrivateOwn(sch, o.myId)) return { error: "내 일정만 메모를 남길 수 있어요. 공유·다른 사람의 일정이라 남기지 않았어요." };
+  if (isLockedSchedule(sch, o.now)) return { error: LOCKED_SCHEDULE_MESSAGE };
   const prev = visitNotes(sch);
   const line = fillMemoLine(o.offer, o.value);
   if (prev.includes(line)) return { error: "같은 메모가 이미 있어요." };

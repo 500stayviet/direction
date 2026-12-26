@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Customer, ListedProperty, Schedule } from "./types";
 import { parseMoveInInput } from "./aiAssistantFields";
-import { applyFillToProperty, changeConfirmText, fillConfirmText, fillLaterWord, fillOfferAnswer, fillMemoLine, fillState, parseFillValue, planFill, planFillMemo, type FillOffer } from "./aiAssistantFill";
+import { applyFillToProperty, changeConfirmText, fillConfirmText, fillLaterWord, fillOfferAnswer, fillMemoLine, fillState, parseFillValue, planFill as planFillAt, planFillMemo as planFillMemoAt, type FillOffer } from "./aiAssistantFill";
 import { valueOfSchedule } from "./aiAssistantScheduleFields";
 import { parseNeedInput, valueOfCustomer } from "./aiAssistantCustomerFields";
 import { answerCustomerField, changeBeforeText, answerScheduleField, answerScheduleProperty, parseValueQuestion, valueOfProperty } from "./aiAssistantValues";
 
 const NOW = new Date("2026-12-22T00:00:00Z");
 const ME = "me";
+// 고정 날짜의 일정을 쓰므로 기준 시각도 고정한다(지난 일정은 저장 계획에서 막힌다).
+const planFill = (o: Parameters<typeof planFillAt>[0]) => planFillAt({ now: NOW, ...o });
+const planFillMemo = (o: Parameters<typeof planFillMemoAt>[0]) => planFillMemoAt({ now: NOW, ...o });
 const prop = (p: Record<string, unknown>) => ({ id: "p1", address: "서울 강동구 성내동 100", dealType: "전세", roomType: "원룸", deposit: 20000, ...p }) as never;
 const sch = (p: Record<string, unknown>) => ({ id: "s1", scheduleKind: "visit", visitDate: "2026-12-23", visitTime: "10:00", ownerUserId: ME, properties: [], ...p }) as unknown as Schedule;
 const listed = (p: Record<string, unknown>) => ({ ...(prop({ id: "L1", ...p }) as object), ownerUserId: ME }) as unknown as ListedProperty;
@@ -825,5 +828,14 @@ describe("일정 고객 연결(채우기·바꾸기)", () => {
     assert.equal(q("내일 방문 일정 고객 누구야")?.field, "schedCustomer");
     assert.equal(q("내일 계약서 일정 김철수 고객 날짜 모레로 바꿔줘"), null);
     assert.equal(q("김철수 고객 내일 방문 일정 4시로 바꿔줘"), null);
+  });
+});
+
+describe("지난 방문일정", () => {
+  it("칸 채우기와 메모 남기기를 모두 거절한다", () => {
+    const past = [sch({ visitDate: "2026-12-21", properties: [prop({})] })];
+    for (const plan of [planFill({ offer: offer(), value: 6, schedules: past, listed: [], myId: ME }), planFillMemo({ offer: offer(), value: 6, schedules: past, myId: ME })]) {
+      assert.match((plan as { error: string }).error, /지난 일정/);
+    }
   });
 });

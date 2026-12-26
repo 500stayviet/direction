@@ -241,7 +241,7 @@ test("접두어가 저장된 방문과 종류 없는 옛 방문은 한 영역에
  }finally{await purgeE2eUser(uid);}
 });
 
-test("완료 방문의 일반 수정은 완료와 경로를 유지하고 명시적인 복원만 완료를 푼다",async({page})=>{
+test("완료한 방문 일정은 보기만 하고, 방문 시간 전이면 완료만 취소한다",async({page})=>{
  requireE2eBackendEnv(test);
  if(!/^http:\/\/(127\.0\.0\.1|localhost):/.test(process.env.NEXT_PUBLIC_SUPABASE_URL??""))throw Error("격리 DB 전용");
  const user=uniqueUser("e2e");
@@ -266,39 +266,23 @@ test("완료 방문의 일반 수정은 완료와 경로를 유지하고 명시�
   const many=await insertSchedule({ownerUserId:uid,scheduleKind:"visit",visitDate:futureYmd(17),
    guestName:"검증 고객",payloadPatch:{visitCompleted:true,notes:"원래 메모",properties,routeSummary}});
   await prepareAppPage(page);
-  const memo=page.getByRole("textbox",{name:"일정 메모",exact:true});
   const snapshots=[];
   for(const {id} of [one,many]){
    const path="/schedules/"+id;
    const before=await read(id);
-   await page.goto(path);
+   await page.goto(path+"?from=schedules&restore=1");
    await expect(page.getByText(/완료된 일정/)).toBeVisible();
-   await btn(page,"수정").click();
-   await expect(memo).toHaveValue("원래 메모");
-   await memo.fill("수정 메모");
-   await btn(page,"수정 완료").click();
+   await expect(btn(page,"수정")).toHaveCount(0);
+   await expect(btn(page,"삭제")).toHaveCount(0);
+   await expect(btn(page,"일정 저장")).toHaveCount(0);
+   await btn(page,"완료 취소").click();
    await expect(btn(page,"수정")).toBeVisible();
-   await page.goto(path);
-   await expect(page.getByText(/완료된 일정/)).toBeVisible();
-   await expect(page.getByText("수정 메모",{exact:true})).toBeVisible();
-   await expect(page.getByRole("region",{name:"일정 메모",exact:true}).getByRole("button")).toHaveCount(0);
-   const edited=await read(id);
-   const expected={properties:before.properties,routeSummary:before.routeSummary,guestName:before.guestName,
-    visitDate:before.visitDate,visitTime:before.visitTime,notes:"수정 메모"};
-   expect(edited).toMatchObject({...expected,visitCompleted:true});
-   expect(edited.properties).toEqual(before.properties);
-   if(id===one.id)await btn(page,"복구/수정").click();
-   else await page.goto(path+"?from=schedules&restore=1");
-   await expect(memo).toHaveValue("수정 메모");
-   await btn(page,"일정 저장").click();
-   await expect(btn(page,"일정 완료")).toBeVisible();
-   await page.goto(path);
-   await expect(btn(page,"일정 완료")).toBeVisible();
    await expect(page.getByText(/완료된 일정/)).toHaveCount(0);
    const restored=await read(id);
-   expect(restored).toMatchObject({...expected,visitCompleted:false});
+   expect(restored).toMatchObject({visitCompleted:false,notes:"원래 메모",visitDate:before.visitDate,visitTime:before.visitTime});
    expect(restored.properties).toEqual(before.properties);
-   snapshots.push([before,edited,restored].map(s=>({completed:s.visitCompleted,stops:s.properties.length,
+   expect(restored.routeSummary).toEqual(before.routeSummary);
+   snapshots.push([before,restored].map(s=>({completed:s.visitCompleted,stops:s.properties.length,
     times:s.properties.map(p=>p.arriveTime),route:s.routeSummary})));
   }
   if(dir)writeFileSync(dir+"/completed.json",JSON.stringify(snapshots,null,2));

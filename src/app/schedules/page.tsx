@@ -1,4 +1,5 @@
 "use client";
+import { isLockedSchedule } from "@/lib/scheduleReuse";
 
 import { useLiveVisitSchedule } from "@/hooks/useLiveVisitSchedule";
 import { useAgendaReturn, type AgendaPosition } from "@/hooks/useAgendaReturn";
@@ -437,12 +438,13 @@ export default function SchedulesPage() {
           {!day.items.length&&canAdd&&!query.trim()?<button type="button" data-agenda-add={day.date} aria-label={addLabel} onClick={goAdd} className="flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 text-[13px] font-bold text-[#1B65CA] active:bg-sky-50">{addIcon}일정 추가</button>:null}
           {day.items.map((s,index)=>{
             const kind=scheduleKindOf(s);
-            const done=isScheduleEnded(s),href=`/schedules/${s.id}?from=schedules`;
+            const done=isScheduleEnded(s),locked=isLockedSchedule(s),href=`/schedules/${s.id}?from=schedules`;
+            const own=!isForeignTeamItem(s.createdBy,myId);
             const sharer=isForeignTeamItem(s.createdBy,myId)?teamSharerLabel(s.createdByName,s.createdBy,myId):"";
             return <div key={s.id} id={`list-navi-${s.id}`} >
               {index?<div aria-hidden data-agenda-gap className="-mx-[8px] h-2 bg-[#EAF0F8]"/>:null}
               <PrefetchHref href={href}/>
-              <SwipeRevealRow leftActionLabel={done?"복구/수정":"종료"} onTap={()=>{markShareRowSeen("navi",s,myId);goTo(href);}} onSwipeLeft={()=>{if(done){markShareRowSeen("navi",s,myId);goTo(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={()=>{if(!isForeignTeamItem(s.createdBy,myId)&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
+              <SwipeRevealRow leftActionLabel={locked?"열기":done?"복구/수정":"종료"} onTap={()=>{markShareRowSeen("navi",s,myId);goTo(href);}} onSwipeLeft={()=>{if(locked){markShareRowSeen("navi",s,myId);goTo(href);}else if(done){markShareRowSeen("navi",s,myId);goTo(href+"&restore=1");}else setPending({id:s.id,type:"complete"});}} onSwipeRight={locked&&own?undefined:()=>{if(own&&s.workspaceShared){alert("공유를 모두 끈 후 삭제할 수 있습니다.");return;}setPending({id:s.id,type:"delete"});}}>
                 <div className={`bg-white ${upcomingMode?"min-h-[52px] py-2":"min-h-11 py-1.5"}`} data-agenda-row={s.id}>
                   <AgendaListCardBody s={liveSchedule(s)} customer={s.customerId?customers[s.customerId]:undefined} upcomingMode={upcomingMode}>
                     {sharer?<p className="text-[11px] leading-[15px] text-[#7A8CA2] break-words">{sharer}</p>:null}

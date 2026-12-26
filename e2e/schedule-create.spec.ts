@@ -49,7 +49,8 @@ test("방문 일정 만들기: 고객없음·매물 1개·팀공유 없음·생�
 
     await page.getByRole("button", { name: "방문일정 생성하기" }).click();
     await expect(page).toHaveURL(/\/schedules\/[^/?#]+$/, { timeout: 30_000 });
-    await expect(page.getByText(guestName)).toBeVisible();
+    // 오늘 일정이면 알림창에도 이름이 떠서 상세 본문에서만 찾는다
+    await expect(page.getByRole("main").getByText(guestName)).toBeVisible();
     await expect(
       page.getByRole("button", { name: "네비게이션 시작" })
     ).toBeVisible();
