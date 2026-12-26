@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { safeChatReturn } from "@/lib/inquiryOwnCard";
+import { REG_PAGE_CLASS, RegLook } from "@/components/RegLook";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { StickyActionBar } from "@/components/StickyActionBar";
@@ -654,13 +655,13 @@ function PropertyDetailPageContent() {
   return (
     <main
       data-app-editing={editing ? "true" : undefined}
-      className={editing ? undefined : "-mx-4 -mt-[max(0.5rem,env(safe-area-inset-top))] min-h-screen bg-[#EFF3F7] px-3 pb-2 shadow-[0_200px_0_#EFF3F7]"}
+      className={editing ? REG_PAGE_CLASS : "-mx-4 -mt-[max(0.5rem,env(safe-area-inset-top))] min-h-screen bg-[#EFF3F7] px-3 pb-2 shadow-[0_200px_0_#EFF3F7]"}
     >
       <PageHeader
         title={editing ? "매물 정보 수정" : "매물 정보"}
         titlePlacement="inline"
         titleAlign="left"
-        variant={editing ? "customerDetail" : "detailPage"}
+        variant={editing ? "navy" : "detailPage"}
         backHref={editing || scheduleBack ? undefined : safeChatReturn(searchParams.get("chatReturn")) ?? "/properties"}
         onBack={
           editing
@@ -673,7 +674,7 @@ function PropertyDetailPageContent() {
           <>
             {!editing ? (
               <DetailHeaderButton
-                variant={editing ? "customerDetail" : "detailPage"}
+                variant="detailPage"
                 tone="share"
                 data-testid="property-detail-share"
                 onClick={() => setShareOpen(true)}
@@ -683,7 +684,7 @@ function PropertyDetailPageContent() {
             ) : null}
             {!isForeign || editing ? (
               <DetailHeaderButton
-                variant={editing ? "customerDetail" : "detailPage"}
+                variant={editing ? "navy" : "detailPage"}
                 tone={editing ? "cancel" : "edit"}
                 onClick={() => {
                   if (editing) {
@@ -698,7 +699,7 @@ function PropertyDetailPageContent() {
             ) : null}
             {!editing ? (
               <DetailHeaderButton
-                variant={editing ? "customerDetail" : "detailPage"}
+                variant="detailPage"
                 tone={isForeign ? "cancel" : "delete"}
                 aria-label={isForeign ? "내 목록에서 숨기기" : undefined}
                 disabled={deleting}
@@ -714,7 +715,7 @@ function PropertyDetailPageContent() {
       />
 
       {editing ? (
-        <>
+        <RegLook>
           <form
             id="property-edit-form"
             noValidate
@@ -747,12 +748,12 @@ function PropertyDetailPageContent() {
               }
             />
           </form>
-          <StickyActionBar>
+          <StickyActionBar aiFloor>
             <Button type="submit" form="property-edit-form" fullWidth size="lg">
               변경사항 저장
             </Button>
           </StickyActionBar>
-        </>
+        </RegLook>
       ) : (
         <div className="space-y-3 pb-4">
           <PropertyBrief
@@ -883,8 +884,10 @@ function PropertyDetailPageContent() {
         onClose={() => setShareOpen(false)}
       />
 
+      <RegLook>
       <DuplicatePropertyModal
         open={dupOpen}
+        confirmLabel="그래도 저장"
         onCancel={() => setDupOpen(false)}
         onConfirm={() => {
           setDupOpen(false);
@@ -912,6 +915,7 @@ function PropertyDetailPageContent() {
         open={savedOpen}
         onClose={() => setSavedOpen(false)}
       />
+      </RegLook>
       <PermanentDeleteConfirmModal
         open={deleteConfirmOpen}
         kind="매물"

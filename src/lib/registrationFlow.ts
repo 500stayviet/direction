@@ -18,6 +18,10 @@ export interface ReviewRowDef {
   partial?: string;
   /** 이 행의 필수 검증 키 (검증에서 빠진 키가 있으면 `입력 필요`) */
   fieldKeys: readonly string[];
+  /** 매물 연락처: 새 확인 표가 역할과 번호를 나눠 보여 준다 */
+  contacts?: readonly { role: string; phone: string }[];
+  /** 협력 부동산 매물: 상호명·지역·번호를 나눠 보여 준다 */
+  agency?: { name: string; dong: string; phone: string };
 }
 
 export interface ReviewRow extends ReviewRowDef {

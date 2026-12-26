@@ -8,7 +8,7 @@ import "./reg-look.css";
 export const REG_PAGE_CLASS =
   "-mx-4 -mt-[max(0.5rem,env(safe-area-inset-top))] min-h-screen bg-[#F1F5FA] px-3 pb-2 shadow-[0_200px_0_#F1F5FA]";
 
-/** 고객 등록·수정의 남색 디자인 영역. `page`는 화면 본문, 없으면 모달만 감싼다. */
+/** 고객·매물 등록·수정의 남색 디자인 영역. `page`는 화면 본문, 없으면 모달만 감싼다. */
 export function RegLook({
   children,
   page = false,

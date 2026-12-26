@@ -50,6 +50,7 @@ import type { IntakeParseResult } from "@/lib/intakeParse";
 import { useHasTeam } from "@/hooks/useHasTeam";
 import { useIntakeApply } from "@/hooks/useIntakeApply";
 import { PropertyEditor, type PropertySlide, type PropertyTypeQuestion } from "@/components/PropertyEditor";
+import { RegLook } from "@/components/RegLook";
 import {
   RegistrationCancelModal,
   RegistrationStepper,
@@ -71,6 +72,17 @@ interface PropertyRegistrationFlowProps {
   visitReview?: { noDeposit: boolean };
   /** 일정에서 넘어온 값을 채운 뒤 첫 질문부터 바로 시작한다. */
   autoStart?: boolean;
+}
+
+/** 새 디자인은 매물 등록 화면에만 켠다. 방문일정에서 이어지는 등록은 기존 모양을 유지한다. */
+function FlowLook({ navy, page = false, hidden, children }: {
+  navy: boolean;
+  page?: boolean;
+  hidden?: boolean;
+  children: ReactNode;
+}) {
+  if (navy) return <RegLook page={page} hidden={hidden}>{children}</RegLook>;
+  return page ? <div hidden={hidden}>{children}</div> : <>{children}</>;
 }
 
 type PropertyFlowStep = RegistrationStepSpec & { typeQuestion?: PropertyTypeQuestion };
@@ -120,6 +132,7 @@ export function PropertyRegistrationFlow({
   visitReview,
   autoStart = false,
 }: PropertyRegistrationFlowProps) {
+  const navy = !visitReview;
   const hasTeam = useHasTeam();
   /** 오류를 표시 중인 단계. "*"는 전체(인테이크 반영 직후), null은 표시 없음 */
   const [validationStep, setValidationStep] = useState<string | null>(null);
@@ -248,6 +261,7 @@ export function PropertyRegistrationFlow({
     hasDraftContent: hasContent,
     onResetDraft: resetDraft,
     onApplyParsed: applyIntakeParsed,
+    cards: navy,
     sourceClassName: "space-y-1",
     photoErrorClassName: "-mt-1 text-[12px] font-semibold text-red-400",
   });
@@ -433,9 +447,10 @@ export function PropertyRegistrationFlow({
 
   return (
     <>
-      {intake.overlay}
+      <FlowLook navy={navy}>{intake.overlay}</FlowLook>
+      {/* 대화로 입력은 아직 기존 모양이라 새 디자인 영역 밖에 둔다 */}
       {intake.talkPage}
-      <div hidden={Boolean(intake.talkPage)}>
+      <FlowLook navy={navy} page hidden={Boolean(intake.talkPage)}>
       {header}
       <RegistrationStepper
         steps={stepDefs}
@@ -478,8 +493,10 @@ export function PropertyRegistrationFlow({
         jumpTo={jumpTo}
         saving={saving}
         registerLabel={registerLabel}
+        registerIcon="company"
       />
-      </div>
+      </FlowLook>
+      <FlowLook navy={navy}>
       <RegistrationCancelModal
         open={cancelOpen}
         onKeep={() => setCancelOpen(false)}
@@ -489,6 +506,7 @@ export function PropertyRegistrationFlow({
         }}
       />
       {intake.modals}
+      </FlowLook>
     </>
   );
 }

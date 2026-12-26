@@ -7,6 +7,7 @@ import {
   buildCustomerBlankFormText,
   buildPropertyBlankFormText,
   customerBlankFormItems,
+  propertyBlankFormItems,
 } from "@/lib/blankIntakeForm";
 import { useRegLook } from "@/lib/regLookContext";
 import { RegIcon } from "@/components/RegIcons";
@@ -72,8 +73,10 @@ export function BlankFormModal({
     }
   };
 
-  if (navy && kind === "customer") {
-    const items = customerBlankFormItems(agent);
+  if (navy) {
+    const customer = kind === "customer";
+    const items = customer ? customerBlankFormItems(agent) : propertyBlankFormItems(agent);
+    const formName = customer ? "고객등록 양식" : "매물등록 양식";
     return (
       <Modal
         open={open}
@@ -81,8 +84,14 @@ export function BlankFormModal({
         position="center"
         dense
         className="!bg-[#F6F9FE]"
-        title={<>고객등록 양식 미리보기 <span className="block text-[13px] font-medium text-[#344F6A]">(아파트 또는 주택, 원룸용)</span></>}
-        description="필요시 고객에게 전달하여 양식을 완성하세요. 그후 메시지로 입력으로 붙여넣기하여 고객등록 가능합니다."
+        title={
+          customer ? (
+            <>고객등록 양식 미리보기 <span className="block text-[13px] font-medium text-[#344F6A]">(아파트 또는 주택, 원룸용)</span></>
+          ) : (
+            <span className="flex items-center gap-2"><RegIcon name="document" className="h-[22px] w-[22px] text-[#365D9A]" />매물등록 양식 미리보기</span>
+          )
+        }
+        description={`필요시 고객에게 전달하여 양식을 완성하세요. 그후 메시지로 입력으로 붙여넣기하여 ${customer ? "고객등록" : "매물등록"} 가능합니다.`}
         footer={
           <div>
             {copied ? (
@@ -103,8 +112,8 @@ export function BlankFormModal({
         }
       >
         <p className="mb-2 flex items-center gap-1.5 text-[15px] font-bold text-[#284C91]">
-          <RegIcon name="document" />
-          고객등록 양식
+          {customer ? <RegIcon name="document" /> : null}
+          {formName}
         </p>
         <ul className="select-text space-y-1.5 pr-1">
           {items.fields.map((item) => (

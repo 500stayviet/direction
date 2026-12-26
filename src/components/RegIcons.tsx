@@ -1,4 +1,4 @@
-/** 고객 등록·수정 화면의 보조 그림. 이름은 항상 옆의 글자로 읽히므로 화면 읽기에서는 숨긴다. */
+/** 고객·매물 등록·수정 화면의 보조 그림. 이름은 항상 옆의 글자로 읽히므로 화면 읽기에서는 숨긴다. */
 
 const PATHS = {
   check: "m4 12 5 5L20 6",
@@ -27,6 +27,9 @@ const PATHS = {
   document: "M6 2.5h8L20 8v11.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM14 3v5h5M8 13h8m-8 4h5",
   company: "M4 21V4.5A1.5 1.5 0 0 1 5.5 3h7A1.5 1.5 0 0 1 14 4.5V21M14 9h4.5A1.5 1.5 0 0 1 20 10.5V21M2.5 21h19M7.5 7h.1m3 0h.1m-3.2 4h.1m3 0h.1m-3.2 4h.1m3 0h.1M17 13h.1M17 17h.1",
   team: "M9 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7ZM2.5 20v-1.5c0-3 2.5-4.5 6.5-4.5s6.5 1.5 6.5 4.5V20M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.5c2.3.5 3.5 1.8 3.5 4V20",
+  store: "M4 11v9.5h16V11M2.5 9 5 3.5h14L21.5 9a2.4 2.4 0 0 1-4.75 0 2.4 2.4 0 0 1-4.75 0 2.4 2.4 0 0 1-4.75 0 2.4 2.4 0 0 1-4.75 0ZM9.5 20.5v-5.5h5v5.5",
+  receipt: "M5 3h14v18l-2.4-1.7-2.3 1.7-2.3-1.7L9.7 21l-2.3-1.7L5 21V3ZM8.5 8h7m-7 4h7m-7 4h4",
+  card: "M4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11A1.5 1.5 0 0 1 4.5 5ZM3 9.5h18M7 15h3",
   pencil: "M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Zm9.5-13.5 3 3",
   message: "M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-4 3.2V6.5Z",
   mic: "M12 3.5a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0v-4a3 3 0 0 1 3-3ZM7 11a5 5 0 0 0 10 0M12 16v3.2M8.5 20.5h7",
@@ -118,6 +121,23 @@ export function RoomGlyph({ room }: { room: string }) {
     <svg data-glyph viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
   );
 }
+
+/** `InlineChoice`에 넘기는 매물 유형 그림 카드 */
+export const ROOM_LOOK = {
+  tile: "room" as const,
+  glyph: (room: string) => <RoomGlyph room={room} />,
+  tint: roomTintName,
+};
+
+/** `InlineChoice`에 넘기는 방 수·화장실 수 그림 카드 */
+export const ROOM_COUNT_LOOK = {
+  tile: "count" as const,
+  glyph: (option: string) => <CountGlyph count={parseInt(option, 10)} />,
+};
+export const BATH_COUNT_LOOK = {
+  tile: "count" as const,
+  glyph: () => <ShowerGlyph />,
+};
 
 /** 방 개수만큼 칸을 나눈 그림. 실제 구조나 면적을 뜻하지 않는다. */
 export function CountGlyph({ count }: { count: number }) {

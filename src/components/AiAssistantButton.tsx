@@ -196,17 +196,24 @@ function AiAssistant() {
 
   useEffect(() => {
     let floor: Element | null = null;
+    // `건너뛰기`처럼 줄이 늘어 하단 버튼 묶음의 높이가 바뀌어도 자리를 다시 잰다
+    const size = new ResizeObserver(() => measure());
     const check = () => {
       setAway(document.querySelector(AWAY_SELECTOR) !== null);
       const next = document.querySelector(AI_FLOOR_SELECTOR);
       if (next === floor) return;
       floor = next;
+      size.disconnect();
+      if (next) size.observe(next);
       measure();
     };
     check();
     const observer = new MutationObserver(check);
     observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      size.disconnect();
+    };
   }, [measure]);
 
   // ----- 안내 말풍선: 사용 시간이 쌓이고 화면이 멈췄을 때만 -----

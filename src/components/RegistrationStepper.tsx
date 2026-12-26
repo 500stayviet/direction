@@ -8,7 +8,7 @@ import { RequiredFieldWarnModal } from "@/components/RequiredFieldWarnModal";
 import { StickyActionBar } from "@/components/StickyActionBar";
 import { INTAKE_STACK_BUTTON_CLASS, IntakeMethodCard } from "@/components/IntakeSourceBar";
 import { NoticeIcon } from "@/components/RegNotice";
-import { RegIcon } from "@/components/RegIcons";
+import { RegIcon, type RegIconName } from "@/components/RegIcons";
 import { RegReviewTable } from "@/components/RegReviewTable";
 import { useRegLook } from "@/lib/regLookContext";
 import {
@@ -102,6 +102,8 @@ interface RegistrationStepperProps {
   autoStart?: boolean;
   saving?: boolean;
   registerLabel: string;
+  /** 새 디자인의 등록 버튼 앞 그림 */
+  registerIcon?: RegIconName;
 }
 
 const STATUS_TEXT: Record<ReviewRow["status"], string> = {
@@ -134,6 +136,7 @@ export function RegistrationStepper({
   autoStart = false,
   saving = false,
   registerLabel,
+  registerIcon = "personAdd",
 }: RegistrationStepperProps) {
   const navy = useRegLook();
   const [phase, setPhase] = useState<Phase>({ kind: "method" });
@@ -898,7 +901,7 @@ export function RegistrationStepper({
               }}
               disabled={saving}
             >
-              <RegIcon name="personAdd" className="h-5 w-5" />
+              <RegIcon name={registerIcon} className="h-5 w-5" />
               {registerLabel}
             </Button>
             <Button

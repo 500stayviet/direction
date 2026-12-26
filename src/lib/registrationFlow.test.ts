@@ -239,7 +239,7 @@ describe("거래 변경 그룹", () => {
     // 옵션이 켜지면 onChange("")를 부르지 않고 return 한다
     assert.match(toggle, /if \(keepOnReselect\) \{[\s\S]*?return;[\s\S]*?\}\s*if \(active && canToggleOff\) onChange\(""\)/);
     const editor = readFileSync("src/components/PropertyEditor.tsx", "utf8");
-    assert.match(editor, /keepOnReselect=\{Boolean\(slide\)\}/);
+    assert.match(editor, /keepOnReselect=\{Boolean\(slide\) \|\| navyEdit\}/);
     assert.match(editor, /onChoice\?\.\("deal"\)/);
     const customer = readFileSync("src/components/CustomerRegistrationFlow.tsx", "utf8");
     assert.match(customer, /keepDealOnReselect/);

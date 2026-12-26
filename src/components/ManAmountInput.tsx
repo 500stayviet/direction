@@ -18,6 +18,7 @@ export function ManAmountInput({
   hint,
   unitHint,
   zeroMode,
+  single = false,
 }: {
   label: string;
   value: number;
@@ -33,6 +34,8 @@ export function ManAmountInput({
    * 다시 눌러 수정할 수 있다.
    */
   zeroMode?: { active: boolean };
+  /** 매물의 한 가지 금액 — 새 디자인에서 항목명을 칸 위에 두고, 쓰는 동안 읽기 쉬운 금액을 옆에 보인다 */
+  single?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const explicitZero = zeroMode?.active === true && value === 0;
@@ -40,8 +43,9 @@ export function ManAmountInput({
 
   // 고객 등록·수정의 범위 금액은 부터·까지를 칸 안에 넣는다. 화면 읽기는 label 감싸기로 같은 이름을 읽는다.
   const navy = useRegLook();
-  const tileLabel = navy ? labelProp : "";
-  const label = navy ? "" : labelProp;
+  const tileLabel = navy && !single ? labelProp : "";
+  const label = navy && !single ? "" : labelProp;
+  const wide = navy && single;
   const inTile = (control: React.ReactNode) =>
     tileLabel ? (
       <div data-amount-tile data-done={showChip || undefined}>
@@ -63,6 +67,7 @@ export function ManAmountInput({
         invalid={invalid}
         hint={hint}
         unitHint={unitHint}
+        done
       >
         <button
           type="button"
@@ -92,6 +97,9 @@ export function ManAmountInput({
       invalid={invalid}
       hint={hint}
       unitHint={unitHint}
+      labelHint={wide && value > 0 ? formatManReadable(value) : undefined}
+      suffix={wide ? "만원" : undefined}
+      className={wide ? "!px-11" : undefined}
       type="text"
       inputMode="numeric"
       autoFocus={focused}

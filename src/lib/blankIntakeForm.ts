@@ -74,8 +74,17 @@ export function buildCustomerBlankFormText(agent: Agent): string {
 
 /** 고객등록 양식 미리보기용 항목. 복사되는 글은 buildCustomerBlankFormText 그대로다. */
 export function customerBlankFormItems(agent: Agent) {
+  return blankFormItems(CUSTOMER_BLANK_LABELS, agent);
+}
+
+/** 매물등록 양식 미리보기용 항목. 복사되는 글은 buildPropertyBlankFormText 그대로다. */
+export function propertyBlankFormItems(agent: Agent) {
+  return blankFormItems(PROPERTY_BLANK_LABELS, agent);
+}
+
+function blankFormItems(labels: readonly string[], agent: Agent) {
   return {
-    fields: CUSTOMER_BLANK_LABELS.map((text) => {
+    fields: labels.map((text) => {
       const at = text.indexOf(" (");
       return { label: text.slice(0, at), example: text.slice(at + 1) };
     }),

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/Input";
+import { useRegLook } from "@/lib/regLookContext";
 import { CircleCheck } from "@/components/ui/CircleCheck";
 import {
   composeUnitAddress,
@@ -57,6 +58,7 @@ export function PropertyUnitAddressField({
   alwaysTextKeyboard = false,
   keepDongInPlace = false,
 }: PropertyUnitAddressFieldProps) {
+  const navy = useRegLook();
   // 공용 주소 파서의 구형 데이터 기본값은 유지하고, 편집을 시작할 때만 빈 건물명을 닫는다.
   const [openedEmpty, setOpenedEmpty] = useState(false);
   const current = unit ?? { ...defaultUnitAddress(), buildingNameNone: true };
@@ -127,6 +129,7 @@ export function PropertyUnitAddressField({
   const heading = (text: string, check: React.ReactNode, invalid = false) => (
     <div className="flex items-center justify-between gap-2">
       <p
+        data-q-label
         className={[
           "text-[13px] font-semibold",
           invalid ? "text-red-500" : "text-gray-600",
@@ -157,7 +160,7 @@ export function PropertyUnitAddressField({
   );
 
   const hoBlock = (
-    <div className="min-w-0 space-y-1.5">
+    <div className="min-w-0 space-y-1.5" data-q data-done={current.ho.trim() ? true : undefined}>
       {heading(
         "호",
         <SideCheck
@@ -179,7 +182,7 @@ export function PropertyUnitAddressField({
 
   return (
     <div className="min-w-0 space-y-3">
-      <div className="space-y-1.5">
+      <div className="space-y-1.5" data-q data-done={buildingNone || current.buildingName.trim() ? true : undefined}>
         {heading(
           "건물명",
           <SideCheck
@@ -208,13 +211,13 @@ export function PropertyUnitAddressField({
       {single && !keepDongInPlace ? (
         // 동 없음 — 동 입력은 숨기고(해제는 제목 줄 체크로) 호를 전폭으로 넓힌다
         <div className="space-y-3">
-          <div className="space-y-1.5">{dongHeading}</div>
+          <div className="space-y-1.5" data-q data-done>{dongHeading}</div>
           {hoBlock}
         </div>
       ) : (
         // 동·호 동일 폭 한 줄
-        <div className="grid grid-cols-2 items-start gap-2">
-          <div className="min-w-0 space-y-1.5">
+        <div className={`grid grid-cols-2 items-start ${navy ? "gap-3" : "gap-2"}`} data-q-wait={buildingNone || current.buildingName.trim() ? undefined : true}>
+          <div className="min-w-0 space-y-1.5" data-q data-done={single || current.dong.trim() ? true : undefined}>
             {dongHeading}
             <Input
               label=""
@@ -252,7 +255,7 @@ export function PropertyUnitAddressField({
         <button
           type="button"
           onClick={() => setTextKeyboardOn((v) => !v)}
-          className="min-h-[36px] text-[12px] font-semibold text-[#3182F6] underline underline-offset-2"
+          className="min-h-[36px] text-[12px] font-semibold text-[color:var(--pick,#3182F6)] underline underline-offset-2"
         >
           {textKeyboardOn ? "숫자 키보드로 전환" : "A·B동, 문자 호는 문자 키보드로 전환"}
         </button>

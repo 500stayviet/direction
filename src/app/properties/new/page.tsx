@@ -3,6 +3,7 @@
 import { homeShareView, listShareViewHref } from "@/lib/networkShare";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { RegLook } from "@/components/RegLook";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { DetailHeaderButton } from "@/components/DetailHeaderButton";
@@ -175,10 +176,11 @@ export default function NewPropertyPage() {
   const header = (
       <PageHeader
         title="매물 등록"
+        variant="navy"
         onBack={!USE_STEP_REGISTRATION || methodVisible ? goBack : undefined}
         subtitle="방문 일정과 같은 매물 정보로 등록해요"
         right={
-          <DetailHeaderButton tone="form" onClick={() => setFormOpen(true)}>
+          <DetailHeaderButton variant="navy" tone="form" onClick={() => setFormOpen(true)}>
             매물등록 양식
           </DetailHeaderButton>
         }
@@ -204,7 +206,7 @@ export default function NewPropertyPage() {
           autoStart={prefilled}
         />
       ) : (
-        <>
+        <RegLook page>
       {header}
       <form
         id="property-create-form"
@@ -230,14 +232,15 @@ export default function NewPropertyPage() {
         />
       </form>
 
-      <StickyActionBar>
+      <StickyActionBar aiFloor>
         <Button type="submit" form="property-create-form" fullWidth size="lg">
           매물등록하기
         </Button>
       </StickyActionBar>
-        </>
+        </RegLook>
       )}
 
+      <RegLook>
       <BlankFormModal
         open={formOpen}
         kind="property"
@@ -272,6 +275,7 @@ export default function NewPropertyPage() {
           leaveRegistration(router, savedHref); // 저장된 공유 상태에 맞는 탭으로 이동
         }}
       />
+      </RegLook>
     </main>
   );
 }

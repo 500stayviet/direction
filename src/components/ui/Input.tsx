@@ -37,7 +37,7 @@ interface FieldProps {
   suffixCompact?: boolean;
   /** 라벨 바로 옆 작은 표시. 예: (약) */
   labelNote?: string;
-  /** 항목명 앞 그림. 고객 등록·수정에서만 쓴다 */
+  /** 항목명 앞 그림. 고객·매물 등록·수정에서만 쓴다 */
   labelIcon?: React.ReactNode;
   /** identity: 이름·전화 — 채워지면 짙은 초록, 가운데. plain: 로그인 등 기본 입력 */
   filledVariant?: "field" | "identity" | "plain";
@@ -59,7 +59,7 @@ export function Field({
   children,
 }: FieldProps & {
   children: React.ReactNode;
-  /** 값이 채워졌는지. 고객 등록·수정의 현재 항목 표시에 쓴다 */
+  /** 값이 채워졌는지. 고객·매물 등록·수정의 현재 항목 표시에 쓴다 */
   done?: boolean;
   labelRight?: React.ReactNode;
 }) {
@@ -128,7 +128,7 @@ export function Field({
                   {farRight}
                 </span>
               ) : labelHint ? (
-                <span className={reselectHintClass}>{labelHint}</span>
+                <span data-label-hint className={reselectHintClass}>{labelHint}</span>
               ) : null}
             </span>
           ) : null}

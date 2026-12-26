@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Property, PropertyWithUnit, RoomType } from "@/lib/types";
 import {
@@ -113,19 +113,47 @@ import { useHasTeam } from "@/hooks/useHasTeam";
 import { useIntakeApply } from "@/hooks/useIntakeApply";
 import { invalidLabelClass, requiredStarClass, invalidHintClass, controlStatusClass, idleChoiceClass, registrationSurfaceClass } from "@/lib/uiInvalid";
 import { reselectHint, reselectHintClass } from "@/lib/choiceHint";
+import { useRegLook } from "@/lib/regLookContext";
+import { BATH_COUNT_LOOK, RegIcon, RegTick, ROOM_COUNT_LOOK, ROOM_LOOK } from "@/components/RegIcons";
+
+/** 저장된 매물 수정(새 디자인)에서만 묶음마다 카드로 나눈다. 그 외에는 기존 구조 그대로다. */
+function EditorGroup({
+  card,
+  className,
+  children,
+}: {
+  card: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (card) return <Card data-step-card className="space-y-3">{children}</Card>;
+  return className === undefined ? <>{children}</> : <div className={className}>{children}</div>;
+}
+
+/** 새 디자인에서 금액 칸을 세로로 쌓고 사이에 구분선을 둔다 */
+const MONEY_STACK = "space-y-3 [&>*+*]:border-t [&>*+*]:border-[#E6EBF2] [&>*+*]:pt-3";
 
 function ChipToggle({
   label,
   active,
   onClick,
+  look = "option",
 }: {
   label: string;
   active: boolean;
   onClick: () => void;
+  /** 새 디자인의 모양: 둥근 옵션 또는 네 칸으로 나란한 관리비 포함 항목 */
+  look?: "option" | "fee";
 }) {
+  const navy = useRegLook();
   return (
     <button
       type="button"
+      data-pick
+      data-round={look === "option" ? "option" : undefined}
+      data-fee={look === "fee" || undefined}
+      data-on={active || undefined}
+      aria-pressed={navy ? active : undefined}
       onClick={onClick}
       className={[
         "rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-all duration-150 active:scale-95",
@@ -134,7 +162,9 @@ function ChipToggle({
           : `${idleChoiceClass} text-gray-600 hover:bg-gray-50`,
       ].join(" ")}
     >
+      {navy && active && look === "option" ? <RegIcon name="check" strokeWidth={3} /> : null}
       {label}
+      {navy && active && look === "fee" ? <RegTick /> : null}
     </button>
   );
 }
@@ -277,6 +307,9 @@ export function PropertyEditor({
   registrationSurface = false,
   contactFlow,
 }: PropertyEditorProps) {
+  const navy = useRegLook();
+  /** 새 디자인의 저장된 매물 수정 */
+  const navyEdit = navy && !slide;
   const fieldRefs = useRef<Partial<Record<PropertyFieldKey, HTMLDivElement | null>>>(
     {}
   );
@@ -473,7 +506,9 @@ export function PropertyEditor({
   const cond = (id: ConditionId) =>
     !slide || (slide === "conditions" && visibleConds.includes(id));
   /** 기존 한 화면 폼의 그룹 구분선. 슬라이드에서는 구분선·위 여백을 쓰지 않는다. */
-  const groupCls = slide
+  const groupCls = navy
+    ? "space-y-3"
+    : slide
     ? "space-y-1.5"
     : "mt-2 space-y-1.5 border-t border-gray-200 pt-3";
 
@@ -638,6 +673,143 @@ export function PropertyEditor({
     </>
   ) : null;
 
+  const memoField = (
+    <TextArea
+      label="추가내용"
+      labelIcon={navy ? <RegIcon name="memo" /> : undefined}
+      filledVariant={navy ? "field" : "plain"}
+      value={property.notes ?? ""}
+      onChange={(e) => update({ notes: e.target.value })}
+      placeholder={propertyNotesPlaceholder(property.roomType)}
+    />
+  );
+
+  const landFields = (
+    <>
+      <LandCategoryPicker
+        value={property.landCategory ?? ""}
+        onChange={(landCategory) =>
+          update({
+            landCategory,
+            landUse: pruneLandUseForCategory(landCategory, property.landUse),
+          })
+        }
+      />
+      {needsLandUseZone(property.landCategory) ? (
+        <LandSelectPicker
+          label="용도지역"
+          selectLabel="용도지역선택"
+          title="용도지역 선택"
+          description="지목에 맞는 용도지역을 선택하세요"
+          value={landUseValue}
+          options={landUseOptions}
+          onChange={(landUse) => update({ landUse })}
+        />
+      ) : null}
+      <LandAreaDualFields
+        label="대지면적"
+        pyeong={property.landArea}
+        onChange={(landArea) => update({ landArea })}
+      />
+    </>
+  );
+
+  // 빨간 세로선은 지금 쓸 칸 하나에만 — 앞 금액을 마칠 때까지 뒤 칸은 기다린다
+  const depositDone = (property.deposit ?? 0) > 0 || noDepositOn;
+  const moneyDone = depositDone && (property.dealType !== "월세" || (property.monthlyRent ?? 0) > 0);
+
+  const countValue = (count?: number) => (count ? `${count}개` : undefined);
+  /** 새 디자인의 매물 정보 수정: 유형·방·화장실·평형을 창 없이 카드에서 바로 고른다 */
+  const editTypeFields = navyEdit ? (
+    <>
+      <div ref={setFieldRef("roomType")}>
+        <InlineChoice
+          label="매물 유형"
+          look={ROOM_LOOK}
+          required
+          withReselectHint
+          keepOnReselect
+          value={normalizeRoomType(property.roomType) ?? property.roomType}
+          options={roomTypesForDeal(isBuilding || isLand ? "매매" : property.dealType ?? "")}
+          onChange={handleRoomTypeChange}
+          invalid={isInvalid("roomType")}
+        />
+      </div>
+      {isBuilding ? (
+        <div ref={setFieldRef("buildingKind")}>
+          <InlineChoice
+            label="건물 종류"
+            required
+            columns={1}
+            keepOnReselect
+            invalid={isInvalid("buildingKind")}
+            value={normalizeBuildingKind(property.buildingKind) ?? property.buildingKind}
+            options={BUILDING_KINDS}
+            onChange={(next) =>
+              update({
+                buildingKind: next,
+                unitCounts: pruneUnitCountsForKind(property.unitCounts, next),
+              })
+            }
+          />
+        </div>
+      ) : null}
+      {isLand ? <div className="space-y-3">{landFields}</div> : null}
+      {needsRoomBathCounts(property.roomType) ? (
+        <div className="grid grid-cols-2 items-start gap-2 [&>*:has([data-expanded-choices])]:col-span-full">
+          <div ref={setFieldRef("roomCount")}>
+            {isRoomCountFixed(property.roomType) ? (
+              <FixedRoomCount count={2} required />
+            ) : (
+              <InlineChoice
+                label="방 수"
+                look={ROOM_COUNT_LOOK}
+                required
+                keepOnReselect
+                compactSelected
+                value={countValue(property.roomCount)}
+                options={roomCountOptionsForType(property.roomType).map((count) => `${count}개`)}
+                invalid={isInvalid("roomCount")}
+                onChange={(next) => update({ roomCount: parseInt(next, 10) })}
+              />
+            )}
+          </div>
+          <div ref={setFieldRef("bathroomCount")}>
+            <InlineChoice
+              label="화장실 수"
+              look={BATH_COUNT_LOOK}
+              required={requireSize}
+              keepOnReselect
+              compactSelected
+              value={countValue(property.bathroomCount)}
+              options={bathroomCountOptionsForType(property.roomType).map((count) => `${count}개`)}
+              invalid={isInvalid("bathroomCount")}
+              onChange={(next) =>
+                update({
+                  bathroomCount: parseInt(next, 10),
+                  ...(isRoomCountFixed(property.roomType) ? { roomCount: 2 } : {}),
+                })
+              }
+            />
+          </div>
+        </div>
+      ) : null}
+      {isUnitRoomType(normalizeRoomType(property.roomType) ?? property.roomType) ? (
+        <div ref={setFieldRef("usableArea")}>
+          <LandAreaDualFields
+            label="평형"
+            labelNote="(약)"
+            required={requireSize}
+            invalid={isInvalid("usableArea")}
+            pyeong={property.usableArea}
+            onChange={(usableArea) => update({ usableArea })}
+            pyeongPlaceholder="예) 10평"
+          />
+        </div>
+      ) : null}
+    </>
+  ) : null;
+
   const schedulePasswordFields =
     showArriveTime && !isLand && (hasFloorPw || hasRoomPw) ? (
       <div className="grid grid-cols-2 gap-2">
@@ -661,6 +833,107 @@ export function PropertyEditor({
         ) : null}
       </div>
     ) : null;
+
+  const switchLabelClass = `flex min-h-[36px] items-center ${navy ? "gap-2 max-[349px]:gap-1.5" : "gap-1.5"} active:scale-95 transition-all duration-150`;
+  const switchTextClass = navy
+    ? "text-[14px] font-semibold tracking-[-0.03em] text-[#364962]"
+    : "text-[13px] font-semibold text-gray-700";
+  const negotiableSwitch = (
+    <label className={switchLabelClass}>
+      <CircleCheck
+        checked={Boolean(property.moveInNegotiable)}
+        onChange={(e) => {
+          const on = e.target.checked;
+          if (on) {
+            update({
+              moveInNegotiable: true,
+              moveInVacant: false,
+              moveInFrom: "",
+              moveInTo: "",
+              moveInSingle: false,
+              moveInDate: "협의가능",
+            });
+            if (slide) onChoice?.("moveIn");
+            return;
+          }
+          update({
+            moveInNegotiable: false,
+            moveInFrom: "",
+            moveInTo: "",
+            moveInSingle: false,
+            moveInDate: "",
+          });
+        }}
+      />
+      <span className={switchTextClass}>
+        협의가능
+      </span>
+    </label>
+  );
+  const singleSwitch = (
+    <label className={switchLabelClass}>
+      <CircleCheck
+        checked={
+          moveInSingle &&
+          !property.moveInVacant &&
+          !property.moveInNegotiable
+        }
+        onChange={(e) => {
+          const on = e.target.checked;
+          const to = on ? moveInFrom : "";
+          update({
+            moveInVacant: false,
+            moveInNegotiable: false,
+            moveInSingle: on,
+            moveInFrom,
+            moveInTo: to,
+            moveInDate: formatMoveInRange(
+              moveInFrom,
+              to || undefined
+            ),
+          });
+        }}
+      />
+      <span className={switchTextClass}>
+        단일
+      </span>
+    </label>
+  );
+  const vacantSwitch = (
+    <label className={switchLabelClass}>
+      <CircleCheck
+        checked={Boolean(property.moveInVacant)}
+        onChange={(e) => {
+          const on = e.target.checked;
+          if (on) {
+            update({
+              moveInVacant: true,
+              moveInNegotiable: false,
+              moveInFrom: "",
+              moveInTo: "",
+              moveInSingle: false,
+              moveInDate: "공실",
+            });
+            if (slide) onChoice?.("moveIn");
+            return;
+          }
+          update({
+            moveInVacant: false,
+            moveInFrom: "",
+            moveInTo: "",
+            moveInSingle: false,
+            moveInDate: "",
+          });
+        }}
+      />
+      <span className={switchTextClass}>
+        공실
+      </span>
+    </label>
+  );
+
+  // 새 디자인에서는 단계 카드(등록)나 묶음 카드(수정)가 바탕이므로 카드를 겹치지 않는다
+  const Shell = navy ? "div" : Card;
 
   if (lockedListedId) {
     return (
@@ -788,14 +1061,18 @@ export function PropertyEditor({
     <>
     {intake.overlay}
     {slide ? null : intake.sourceSection}
-    <Card
-      className={[
-        "space-y-2 !p-3",
-        registrationSurface ? registrationSurfaceClass : "",
-        showTitle
-          ? "border-2 border-gray-200 shadow-md"
-          : "",
-      ].join(" ")}
+    <Shell
+      className={
+        navy
+          ? "space-y-2.5"
+          : [
+              "space-y-2 !p-3",
+              registrationSurface ? registrationSurfaceClass : "",
+              showTitle
+                ? "border-2 border-gray-200 shadow-md"
+                : "",
+            ].join(" ")
+      }
     >
       {enableLoad && !slide && (
         <PropertyLoadPicker
@@ -869,9 +1146,9 @@ export function PropertyEditor({
       )}
 
       {show("contact") && (
-      <div className="space-y-1.5">
+      <EditorGroup card={navyEdit} className={navy ? "space-y-3" : "space-y-1.5"}>
         <label
-          className={[
+          className={navy ? "flex items-center gap-2 border-b border-[#D3DEEC] pb-1.5" : [
             "flex min-h-[38px] items-center gap-3 rounded-xl border px-3.5",
             "active:scale-[0.99] transition-all duration-150",
             property.hasPartnerAgency
@@ -900,19 +1177,22 @@ export function PropertyEditor({
             }}
           />
           <span
-            className={[
+            className={navy ? "mr-auto flex items-center gap-1.5 text-[15px] font-bold tracking-[-0.03em] text-[#142D49]" : [
               "text-[15px] font-bold",
               property.hasPartnerAgency ? "text-emerald-800" : "text-gray-900",
             ].join(" ")}
           >
+            {navy ? <RegIcon name="store" className="h-[18px] w-[18px] text-[#365D9A]" /> : null}
             협력 부동산 매물
           </span>
         </label>
         {property.hasPartnerAgency ? (
-          <div className="space-y-1.5">
+          <div className={navy ? "space-y-2.5" : "space-y-1.5"}>
             <div ref={setFieldRef("partnerName")}>
               <Input
                 label="상호명"
+                labelIcon={navy ? <RegIcon name="store" /> : undefined}
+                className={navy ? "reg-pill" : undefined}
                 required
                 invalid={isInvalid("partnerName")}
                 value={property.partnerAgency.name}
@@ -921,19 +1201,22 @@ export function PropertyEditor({
                 filledVariant="identity"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div ref={setFieldRef("partnerDong")}>
+            <div className={navy ? "space-y-2.5" : "grid grid-cols-2 gap-2"}>
+              <div ref={setFieldRef("partnerDong")} data-q-wait>
                 <Input
                   label="소속 지역(동)"
+                  labelIcon={navy ? <RegIcon name="pin" /> : undefined}
+                  className={navy ? "reg-pill" : undefined}
                   value={property.partnerAgency.dong}
                   onChange={(e) => updateAgency({ dong: e.target.value })}
                   placeholder="성내동"
                   filledVariant="identity"
                 />
               </div>
-              <div ref={setFieldRef("partnerPhone")}>
+              <div ref={setFieldRef("partnerPhone")} data-q-wait={property.partnerAgency.name.trim() ? undefined : true}>
                 <PhoneInput
                   label="연락처"
+                  labelIcon={navy ? <RegIcon name="phone" /> : undefined}
                   required
                   invalid={isInvalid("partnerPhone")}
                   value={property.partnerAgency.phone}
@@ -949,13 +1232,16 @@ export function PropertyEditor({
 
         {showContactFields ? (
           <div ref={setFieldRef("contacts")} className="space-y-1.5">
-            <div className="flex items-baseline gap-1.5">
-              <p className="shrink-0 text-[13px] font-semibold text-gray-600">
+            <div className={navy ? undefined : "flex items-baseline gap-1.5"}>
+              <p data-q-label className="shrink-0 text-[13px] font-semibold text-gray-600">
+                {navy ? <RegIcon name="person" /> : null}
                 연락처
                 <span className={requiredStarClass}>*</span>
               </p>
-              <p className="text-[11px] font-semibold leading-snug text-red-400">
-                {slide
+              <p className={navy ? "text-[13px] font-semibold leading-[20px] tracking-[-0.03em] text-[#C32D31]" : "text-[11px] font-semibold leading-snug text-red-400"}>
+                {slide && navy
+                  ? `임차인 또는 ${sellerContactLabel ? "매도인" : "임대인"}을 선택해 주세요.`
+                  : slide
                   ? `등록 전까지 임차인 또는 ${
                       sellerContactLabel ? "매도인" : "임대인"
                     } 중 한 곳이 필요합니다.`
@@ -974,6 +1260,7 @@ export function PropertyEditor({
                 const renderPhone = (r: ContactRole, placeholder: string) => (
                   <div key={r} data-registration-phone={r}>
                   <PhoneInput
+                    labelIcon={navy ? <RegIcon name="phone" /> : undefined}
                     label={`${contactRoleLabel(r, sellerContactLabel)} 전화번호`}
                     value={formatPhoneInput(phones[r] ?? "")}
                     onChange={(v) => update({ [phoneKey(r)]: v })}
@@ -1003,6 +1290,9 @@ export function PropertyEditor({
                             type="button"
                             aria-pressed={selected}
                             disabled={locked}
+                            data-pick
+                            data-round="yesno"
+                            data-on={selected || undefined}
                             onClick={() =>
                               contactFlow.onChange({
                                 first: r,
@@ -1017,6 +1307,7 @@ export function PropertyEditor({
                               locked ? "opacity-40" : "",
                             ].join(" ")}
                           >
+                            {navy && selected ? <RegIcon name="check" strokeWidth={3} /> : null}
                             {contactRoleLabel(r, sellerContactLabel)}
                           </button>
                         );
@@ -1032,7 +1323,7 @@ export function PropertyEditor({
                       : null}
                     {state.first && showSecondContact(state, phones) ? (
                       <>
-                        <p className="text-[12px] font-semibold text-gray-500">
+                        <p className={navy ? "text-[13px] font-medium tracking-[-0.03em] text-[#52647C] [text-wrap:balance] [word-break:keep-all]" : "text-[12px] font-semibold text-gray-500"}>
                           다른 쪽 번호도 아시면 입력해 주세요. 없으면 비워 두세요.
                         </p>
                         {renderPhone(
@@ -1047,8 +1338,9 @@ export function PropertyEditor({
                 );
               })()
             ) : (
-            <div className="grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-2">
+            <div className={navy ? "space-y-2.5" : "grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-2"}>
               <PhoneInput
+                labelIcon={navy ? <RegIcon name="phone" /> : undefined}
                 label="임차인 전화번호"
                 value={formatPhoneInput(property.tenantPhone ?? "")}
                 onChange={(tenantPhone) => update({ tenantPhone })}
@@ -1056,6 +1348,7 @@ export function PropertyEditor({
                 invalid={isInvalid("contacts")}
               />
               <PhoneInput
+                labelIcon={navy ? <RegIcon name="phone" /> : undefined}
                 label={sellerContactLabel ? "매도인 전화번호" : "임대인 전화번호"}
                 value={formatPhoneInput(property.landlordPhone ?? "")}
                 onChange={(landlordPhone) => update({ landlordPhone })}
@@ -1064,13 +1357,13 @@ export function PropertyEditor({
               />
             </div>
             )}
-            <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold leading-snug text-amber-800">
+            <p className={navy ? "px-[3px] text-[13px] font-medium leading-[19px] text-[#85511C] [text-wrap:balance] [word-break:keep-all]" : "rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold leading-snug text-amber-800"}>
               전화번호는 정확하지 않으면 원터치 전화 기능이 정상지원 되지
               않습니다.
             </p>
           </div>
         ) : null}
-      </div>
+      </EditorGroup>
       )}
 
       {slide === "type" && (
@@ -1079,6 +1372,7 @@ export function PropertyEditor({
         <div ref={setFieldRef("roomType")}>
         <InlineChoice
           label="매물 유형"
+          look={ROOM_LOOK}
           value={normalizeRoomType(property.roomType) ?? property.roomType}
           options={roomTypesForDeal(
             isBuilding || isLand ? "매매" : property.dealType ?? ""
@@ -1113,31 +1407,7 @@ export function PropertyEditor({
         ) : null}
         {isLand && (!typeQuestion || typeQuestion === "landDetails") ? (
           <div className="space-y-1.5">
-            <LandCategoryPicker
-              value={property.landCategory ?? ""}
-              onChange={(landCategory) =>
-                update({
-                  landCategory,
-                  landUse: pruneLandUseForCategory(landCategory, property.landUse),
-                })
-              }
-            />
-            {needsLandUseZone(property.landCategory) ? (
-              <LandSelectPicker
-                label="용도지역"
-                selectLabel="용도지역선택"
-                title="용도지역 선택"
-                description="지목에 맞는 용도지역을 선택하세요"
-                value={landUseValue}
-                options={landUseOptions}
-                onChange={(landUse) => update({ landUse })}
-              />
-            ) : null}
-            <LandAreaDualFields
-              label="대지면적"
-              pyeong={property.landArea}
-              onChange={(landArea) => update({ landArea })}
-            />
+            {landFields}
           </div>
         ) : null}
         {!typeQuestion && needsRoomBathCounts(property.roomType) ? (
@@ -1167,6 +1437,7 @@ export function PropertyEditor({
             {showFixedCount ? <FixedRoomCount count={fixedRoomCount} /> : null}
             <InlineChoice
               label={countQuestion === "roomCount" ? "방 수" : "화장실 수"}
+              look={countQuestion === "roomCount" ? ROOM_COUNT_LOOK : BATH_COUNT_LOOK}
               value={property[countQuestion] ? `${property[countQuestion]}개` : undefined}
               options={(countQuestion === "roomCount" ? roomCountOptionsForType : bathroomCountOptionsForType)(
                 property.roomType
@@ -1200,7 +1471,9 @@ export function PropertyEditor({
         ) : null}
       </div>
       )}
-      {slide !== "type" && show("type") && (
+      <EditorGroup card={navyEdit}>
+      {editTypeFields}
+      {!navyEdit && slide !== "type" && show("type") && (
       <div className={groupCls}>
         <div
           ref={setFieldRef("roomType")}
@@ -1287,34 +1560,7 @@ export function PropertyEditor({
         ) : null}
         {isLand ? (
           <div className="space-y-1.5 pt-1.5">
-            <LandCategoryPicker
-              value={property.landCategory ?? ""}
-              onChange={(landCategory) =>
-                update({
-                  landCategory,
-                  landUse: pruneLandUseForCategory(
-                    landCategory,
-                    property.landUse
-                  ),
-                })
-              }
-            />
-            {needsLandUseZone(property.landCategory) ? (
-              <LandSelectPicker
-                label="용도지역"
-                selectLabel="용도지역선택"
-                title="용도지역 선택"
-                description="지목에 맞는 용도지역을 선택하세요"
-                value={landUseValue}
-                options={landUseOptions}
-                onChange={(landUse) => update({ landUse })}
-              />
-            ) : null}
-            <LandAreaDualFields
-              label="대지면적"
-              pyeong={property.landArea}
-              onChange={(landArea) => update({ landArea })}
-            />
+            {landFields}
           </div>
         ) : null}
         </div>
@@ -1355,9 +1601,9 @@ export function PropertyEditor({
 
       {show("deal") && (
       <div className={groupCls}>
-        {!slide && <p className="text-sm font-bold text-gray-800">금액 & 조건</p>}
+        {!slide && !navy && <p className="text-sm font-bold text-gray-800">금액 & 조건</p>}
         {only("deal") && !(slide && (isBuilding || isLand)) && (
-        <div className={slide ? undefined : "border-b border-gray-200 pb-3"}>
+        <div className={slide || navy ? undefined : "border-b border-gray-200 pb-3"}>
         <div ref={setFieldRef("dealType")}>
           <DealTypeToggle
             label="거래종류"
@@ -1366,7 +1612,7 @@ export function PropertyEditor({
             value={
               isBuilding || isLand ? "매매" : property.dealType ?? ""
             }
-            keepOnReselect={Boolean(slide)}
+            keepOnReselect={Boolean(slide) || navyEdit}
             onChange={(dealType) => {
               update({ dealType: dealType || undefined });
               // 신규 등록: 거래가 확정되면 다음 질문을 연다
@@ -1380,10 +1626,12 @@ export function PropertyEditor({
         </div>
         )}
         {only("money") && (
-        <>
+        <EditorGroup card={false} className={navy ? MONEY_STACK : undefined}>
         <div
           className={
-            property.dealType === "월세" && !isBuilding && !isLand
+            navy
+              ? MONEY_STACK
+              : property.dealType === "월세" && !isBuilding && !isLand
               ? slide
                 ? "space-y-3" // 신규 슬라이드: 보증금 위·월세 아래 전폭
                 : "grid grid-cols-2 gap-2"
@@ -1392,6 +1640,7 @@ export function PropertyEditor({
         >
           <div ref={setFieldRef("deposit")}>
             <ManAmountInput
+              single
               label={
                 property.dealType === "매매" || isBuilding || isLand
                   ? "매매가"
@@ -1424,7 +1673,7 @@ export function PropertyEditor({
             />
           </div>
           {property.dealType === "월세" && !isBuilding && !isLand && (
-            <div ref={setFieldRef("monthlyRent")}>
+            <div ref={setFieldRef("monthlyRent")} data-q-wait={depositDone ? undefined : true}>
               <ManWonInput
                 label="월세"
                 required
@@ -1439,7 +1688,7 @@ export function PropertyEditor({
           )}
         </div>
         {showMaintenance ? (
-          <div ref={setFieldRef("maintenance")} className="grid grid-cols-2 gap-2">
+          <div ref={setFieldRef("maintenance")} data-q-wait={moneyDone ? undefined : true} className={navy ? undefined : "grid grid-cols-2 gap-2"}>
             <ManWonInput
               label="관리비"
               allowEmpty
@@ -1466,14 +1715,15 @@ export function PropertyEditor({
         {showMaintenance &&
           !hideResidentialExtras &&
           (property.maintenanceFee ?? 0) > 0 && (
-          <div>
-            <p className="mb-1.5 text-[13px] font-semibold text-gray-600">
+          <div data-q data-q-wait={moneyDone ? undefined : true} data-done={property.maintenanceIncludes.length > 0 || undefined}>
+            <p data-q-label className="mb-1.5 text-[13px] font-semibold text-gray-600">
               관리비 포함 항목
             </p>
-            <div className="flex flex-wrap gap-1.5">
+            <div className={navy ? "grid grid-cols-4 gap-1.5" : "flex flex-wrap gap-1.5"}>
               {MAINTENANCE_OPTIONS.map((opt) => (
                 <ChipToggle
                   key={opt}
+                  look="fee"
                   label={opt}
                   active={property.maintenanceIncludes.includes(opt)}
                   onClick={() => toggleList("maintenanceIncludes", opt)}
@@ -1482,14 +1732,15 @@ export function PropertyEditor({
             </div>
           </div>
         )}
-        </>
+        </EditorGroup>
         )}
       </div>
       )}
+      </EditorGroup>
 
       {show("place") && (
-      <div className={groupCls}>
-        {!slide && <p className="text-sm font-bold text-gray-800">위치 / 현장</p>}
+      <EditorGroup card={navyEdit} className={groupCls}>
+        {!slide && !navy && <p className="text-sm font-bold text-gray-800">위치 / 현장</p>}
         {only("address") && (
         <>
         <div ref={setFieldRef("address")}>
@@ -1502,7 +1753,7 @@ export function PropertyEditor({
             onJibunMainChange={setAddressMain}
           />
         </div>
-        <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold leading-snug text-amber-800">
+        <p className={navy ? "rounded-[11px] bg-[#FFF6E5] px-3 py-2 text-[13px] font-medium leading-[19px] text-[#7A4A0C] [text-wrap:balance] [word-break:keep-all]" : "rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold leading-snug text-amber-800"}>
           구·동·지번이 정확하지 않으면 원터치네비 기능이 정상지원 되지
           않습니다.
         </p>
@@ -1554,13 +1805,16 @@ export function PropertyEditor({
           {only("moveIn") && (
           <div
             ref={setFieldRef("moveIn")}
-            className={slide ? undefined : "border-t border-gray-200 pt-3"}
+            className={slide ? undefined : navy ? "border-t border-[#E6EBF2] pt-3" : "border-t border-gray-200 pt-3"}
           >
           <div
             className="space-y-1"
+            data-q
+            data-done={property.moveInNegotiable || property.moveInVacant || moveInFrom ? true : undefined}
           >
-            <div className="flex flex-col gap-0.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2">
+            <div className={navy ? undefined : "flex flex-col gap-0.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2"}>
               <p
+                data-q-label
                 className={[
                   "text-[13px] font-semibold",
                   isInvalid("moveIn") ? invalidLabelClass : "text-gray-600",
@@ -1569,94 +1823,10 @@ export function PropertyEditor({
                 {slide ? "입주 가능일" : "임대희망일"}
                 <span className={requiredStarClass}>*</span>
               </p>
-              <div className="flex flex-nowrap items-center justify-end gap-x-2.5 whitespace-nowrap">
-                <label className="flex min-h-[36px] items-center gap-1.5 active:scale-95 transition-all duration-150">
-                  <CircleCheck
-                    checked={Boolean(property.moveInNegotiable)}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      if (on) {
-                        update({
-                          moveInNegotiable: true,
-                          moveInVacant: false,
-                          moveInFrom: "",
-                          moveInTo: "",
-                          moveInSingle: false,
-                          moveInDate: "협의가능",
-                        });
-                        if (slide) onChoice?.("moveIn");
-                        return;
-                      }
-                      update({
-                        moveInNegotiable: false,
-                        moveInFrom: "",
-                        moveInTo: "",
-                        moveInSingle: false,
-                        moveInDate: "",
-                      });
-                    }}
-                  />
-                  <span className="text-[13px] font-semibold text-gray-700">
-                    협의가능
-                  </span>
-                </label>
-                <label className="flex min-h-[36px] items-center gap-1.5 active:scale-95 transition-all duration-150">
-                  <CircleCheck
-                    checked={
-                      moveInSingle &&
-                      !property.moveInVacant &&
-                      !property.moveInNegotiable
-                    }
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      const to = on ? moveInFrom : "";
-                      update({
-                        moveInVacant: false,
-                        moveInNegotiable: false,
-                        moveInSingle: on,
-                        moveInFrom,
-                        moveInTo: to,
-                        moveInDate: formatMoveInRange(
-                          moveInFrom,
-                          to || undefined
-                        ),
-                      });
-                    }}
-                  />
-                  <span className="text-[13px] font-semibold text-gray-700">
-                    단일
-                  </span>
-                </label>
-                <label className="flex min-h-[36px] items-center gap-1.5 active:scale-95 transition-all duration-150">
-                  <CircleCheck
-                    checked={Boolean(property.moveInVacant)}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      if (on) {
-                        update({
-                          moveInVacant: true,
-                          moveInNegotiable: false,
-                          moveInFrom: "",
-                          moveInTo: "",
-                          moveInSingle: false,
-                          moveInDate: "공실",
-                        });
-                        if (slide) onChoice?.("moveIn");
-                        return;
-                      }
-                      update({
-                        moveInVacant: false,
-                        moveInFrom: "",
-                        moveInTo: "",
-                        moveInSingle: false,
-                        moveInDate: "",
-                      });
-                    }}
-                  />
-                  <span className="text-[13px] font-semibold text-gray-700">
-                    공실
-                  </span>
-                </label>
+              <div className={`flex flex-nowrap items-center justify-end whitespace-nowrap ${navy ? "gap-x-3.5 max-[349px]:gap-x-[11px]" : "gap-x-2.5"}`}>
+                {negotiableSwitch}
+                {navy ? vacantSwitch : singleSwitch}
+                {navy ? singleSwitch : vacantSwitch}
               </div>
             </div>
             {isInvalid("moveIn") ? (
@@ -1664,21 +1834,27 @@ export function PropertyEditor({
             ) : null}
             {property.moveInNegotiable ? (
               <div
+                data-pick
+                data-on
                 className={[
                   "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px]",
                   controlStatusClass({ filled: true }),
                 ].join(" ")}
               >
                 협의가능
+                {navy ? <RegTick /> : null}
               </div>
             ) : property.moveInVacant ? (
               <div
+                data-pick
+                data-on
                 className={[
                   "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px]",
                   controlStatusClass({ filled: true }),
                 ].join(" ")}
               >
                 공실
+                {navy ? <RegTick /> : null}
               </div>
             ) : moveInSingle ? (
               <DatePicker
@@ -1728,24 +1904,27 @@ export function PropertyEditor({
           )}
           </>
         )}
-      </div>
+      </EditorGroup>
       )}
 
       {show("extra") && (
       <>
       {isBuilding && (
-        <div className={groupCls}>
+        <EditorGroup card={navyEdit} className={groupCls}>
           {only("buildingInfo") && (
+          <div data-q-wait>
           <BuildingLandFields
             property={property}
             onChange={update}
           />
+          </div>
           )}
-          <div className="mt-3 space-y-1.5">
+          <div className={navy ? "space-y-[11px]" : "mt-3 space-y-1.5"}>
             {cond("loan") && (
             <div ref={setFieldRef("loan")}>
               <OptionToggle
                 label="대출"
+                labelIcon={<RegIcon name="loan" />}
                 required
                 invalid={isInvalid("loan")}
                 columns={2}
@@ -1762,6 +1941,7 @@ export function PropertyEditor({
             <div ref={setFieldRef("elevator")}>
             <OptionToggle
               label="엘리베이터"
+              labelIcon={<RegIcon name="elevator" />}
               required
               invalid={isInvalid("elevator")}
               columns={2}
@@ -1778,44 +1958,33 @@ export function PropertyEditor({
             {only("memo") && (
             <>
             <div>
-              <TextArea
-                label="추가내용"
-                filledVariant="plain"
-                value={property.notes ?? ""}
-                onChange={(e) => update({ notes: e.target.value })}
-                placeholder={propertyNotesPlaceholder(property.roomType)}
-              />
+              {memoField}
             </div>
             {teamShareFields}
             </>
             )}
           </div>
-        </div>
+        </EditorGroup>
       )}
 
       {isLand && only("memo") && (
-        <div className={groupCls}>
+        <EditorGroup card={navyEdit} className={groupCls}>
           <div>
-            <TextArea
-              label="추가내용"
-              filledVariant="plain"
-              value={property.notes ?? ""}
-              onChange={(e) => update({ notes: e.target.value })}
-              placeholder={propertyNotesPlaceholder(property.roomType)}
-            />
+            {memoField}
           </div>
           {teamShareFields}
-        </div>
+        </EditorGroup>
       )}
 
       {!isLand && !isBuilding && (
-        <div className={slide ? "flex flex-col gap-1.5" : groupCls}>
-          {!slide && <p className="text-sm font-bold text-gray-800">기타</p>}
+        <EditorGroup card={navyEdit} className={slide ? `flex flex-col ${navy ? "gap-[11px]" : "gap-1.5"}` : groupCls}>
+          {!slide && <p className={navy ? "text-[16px] font-extrabold text-[#142D49]" : "text-sm font-bold text-gray-800"}>기타</p>}
           {!hideResidentialExtras && cond("options") && (
             <div data-condition="options" ref={setFieldRef("options")} className={slide ? "order-5 space-y-1.5" : undefined}>
               {slide ? (
                 <OptionToggle
                   label="옵션"
+                  labelIcon={<RegIcon name="options" />}
                   required={requireArea}
                   invalid={isInvalid("options")}
                   columns={2}
@@ -1831,7 +2000,8 @@ export function PropertyEditor({
                   }}
                 />
               ) : (
-                <p className="mb-1.5 text-[13px] font-semibold text-gray-600">
+                <p data-q-label className="mb-1.5 text-[13px] font-semibold text-gray-600">
+                  {navy ? <RegIcon name="options" /> : null}
                   옵션
                 </p>
               )}
@@ -1853,6 +2023,7 @@ export function PropertyEditor({
             <div data-condition="loan" ref={setFieldRef("loan")} className={slide ? "order-1" : undefined}>
               <OptionToggle
                 label="대출"
+                labelIcon={<RegIcon name="loan" />}
                 required
                 invalid={isInvalid("loan")}
                 columns={2}
@@ -1870,6 +2041,7 @@ export function PropertyEditor({
             <div data-condition="insurance" ref={setFieldRef("insurance")} className={slide ? "order-2" : undefined}>
               <OptionToggle
                 label="전세보증보험 가입 가능 여부"
+                labelIcon={<RegIcon name="insurance" />}
                 required
                 invalid={isInvalid("insurance")}
                 columns={2}
@@ -1890,6 +2062,7 @@ export function PropertyEditor({
             ) ? (
             <OptionToggle
               label="주차"
+              labelIcon={<RegIcon name="parking" />}
               required
               invalid={isInvalid("parking")}
               columns={2}
@@ -1926,9 +2099,10 @@ export function PropertyEditor({
               property.roomType,
               property.dealType
             ) && (
-            <div className={slide ? "order-3 space-y-1" : "space-y-1"}>
+            <div className={slide ? "order-3 space-y-1" : "space-y-1"} data-q data-q-wait>
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[13px] font-semibold text-gray-600">
+                <p data-q-label className="text-[13px] font-semibold text-gray-600">
+                  {navy ? <RegIcon name="card" /> : null}
                   주차비
                 </p>
                 {showMaintenance && !hideResidentialExtras ? (
@@ -1946,16 +2120,20 @@ export function PropertyEditor({
               </div>
               {parkingIncludedInMaintenance ? (
                 <div
+                  data-pick
+                  data-on
                   className={[
                     "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px] font-medium",
                     controlStatusClass({ filled: true }),
                   ].join(" ")}
                 >
                   관리비 포함
+                  {navy ? <RegTick /> : null}
                 </div>
               ) : (
                 <ManWonInput
                   label=""
+                  ariaLabel="주차비"
                   allowEmpty
                   value={property.parkingFee}
                   onChange={(parkingFee) =>
@@ -1973,6 +2151,7 @@ export function PropertyEditor({
           <div data-condition="elevator" ref={setFieldRef("elevator")} className={slide ? "order-4" : undefined}>
           <OptionToggle
             label="엘리베이터"
+            labelIcon={<RegIcon name="elevator" />}
             required
             invalid={isInvalid("elevator")}
             columns={2}
@@ -1989,22 +2168,16 @@ export function PropertyEditor({
           {only("memo") && (
           <>
           <div>
-            <TextArea
-              label="추가내용"
-              filledVariant="plain"
-              value={property.notes ?? ""}
-              onChange={(e) => update({ notes: e.target.value })}
-              placeholder={propertyNotesPlaceholder(property.roomType)}
-            />
+            {memoField}
           </div>
           {teamShareFields}
           </>
           )}
-        </div>
+        </EditorGroup>
       )}
       </>
       )}
-    </Card>
+    </Shell>
     {intake.modals}
     </>
   );

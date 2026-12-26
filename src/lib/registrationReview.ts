@@ -531,15 +531,25 @@ export function propertyReviewRows(
   opts: PropertyDraftOptions = {}
 ): ReviewRowDef[] {
   const building = isBuildingType(property.roomType);
-  const contact = property.hasPartnerAgency
-    ? [property.partnerAgency?.name, property.partnerAgency?.dong, property.partnerAgency?.phone]
-        .map((v) => (v ?? "").trim())
-        .filter(Boolean)
-        .join(" · ")
-    : [property.tenantPhone, property.landlordPhone]
-        .filter((v) => onlyDigits(v ?? "").length > 0)
-        .map((v) => formatPhoneInput(v ?? ""))
-        .join(" · ");
+  const agency = property.hasPartnerAgency
+    ? {
+        name: (property.partnerAgency?.name ?? "").trim(),
+        dong: (property.partnerAgency?.dong ?? "").trim(),
+        phone: (property.partnerAgency?.phone ?? "").trim(),
+      }
+    : undefined;
+  const ownerRole = property.dealType === "매매" || building || isLandType(property.roomType) ? "매도인" : "임대인";
+  const contacts = agency
+    ? undefined
+    : [
+        { role: "임차인", phone: property.tenantPhone },
+        { role: ownerRole, phone: property.landlordPhone },
+      ]
+        .filter((c) => onlyDigits(c.phone ?? "").length > 0)
+        .map((c) => ({ role: c.role, phone: formatPhoneInput(c.phone ?? "") }));
+  const contact = agency
+    ? [agency.name, agency.dong, agency.phone].filter(Boolean).join(" · ")
+    : (contacts ?? []).map((c) => c.phone).join(" · ");
   const typeValue = [
     property.roomType,
     building ? property.buildingKind : "",
@@ -651,6 +661,8 @@ export function propertyReviewRows(
       label: "연락처",
       stepId: "contact",
       value: contact,
+      contacts,
+      agency,
       fieldKeys: ["partnerName", "partnerDong", "partnerPhone", "contacts"],
     },
     { key: "notes", label: "추가내용", stepId: "memo", value: (property.notes ?? "").trim(), fieldKeys: [] }

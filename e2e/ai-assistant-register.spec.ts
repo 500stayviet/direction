@@ -163,7 +163,7 @@ test("매물 새 등록 화면: 전세에서 관리비를 비워 두면 확인 �
     await button("다음").click();
     await page.getByPlaceholder(/1억/).fill("23000");
     // 관리비 칸은 필수 표시(*)가 붙는다
-    await expect(page.getByRole("textbox", { name: /관리비\*/ })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /관리비\s*\*/ })).toBeVisible();
     await button("다음").click();
     await pickPropertyAddress(page, { main: "7803" });
     await page.locator("[data-registration-unit-address]").getByText("동 없음", { exact: true }).click();
@@ -180,7 +180,7 @@ test("매물 새 등록 화면: 전세에서 관리비를 비워 두면 확인 �
     await expect(page.getByRole("button", { name: "관리비, 입력 필요, 수정" })).toBeVisible();
     await button("매물등록하기").click();
     // 등록으로 넘어가지 않고 빈 관리비 칸으로 돌아간다
-    await expect(page.getByRole("textbox", { name: /관리비\*/ })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /관리비\s*\*/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: "공유 범위 선택" })).toHaveCount(0);
   } finally {
     await purgeE2eUser(userId).catch(() => undefined);

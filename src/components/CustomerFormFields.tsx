@@ -35,7 +35,7 @@ import { TeamShareFormField } from "@/components/TeamShareFormField";
 import { DealTypeToggle } from "@/components/DealTypeToggle";
 import { FixedRoomCount, RoomBathCountGrids } from "@/components/RoomBathCountFields";
 import { CircleCheck } from "@/components/ui/CircleCheck";
-import { CountGlyph, RegIcon, RoomGlyph, ShowerGlyph, roomTintName } from "@/components/RegIcons";
+import { BATH_COUNT_LOOK, RegIcon, ROOM_COUNT_LOOK, ROOM_LOOK } from "@/components/RegIcons";
 import { OptionToggle } from "@/components/OptionToggle";
 import { DatePicker } from "@/components/DatePicker";
 import { DateRangePicker } from "@/components/DateRangePicker";
@@ -48,13 +48,6 @@ import { LandAreaDualFields } from "@/components/LandAreaDualFields";
 import { PreferredLocationPicker } from "@/components/PreferredLocationPicker";
 import { CustomerOptionsField } from "@/components/CustomerOptionsField";
 import { requiredStarClass, invalidHintClass, invalidLabelClass, controlStatusClass } from "@/lib/uiInvalid";
-
-/** 매물 유형 그림 카드 */
-const ROOM_LOOK = {
-  tile: "room" as const,
-  glyph: (room: string) => <RoomGlyph room={room} />,
-  tint: roomTintName,
-};
 
 type FieldRef = (key: CustomerFieldKey) => (node: HTMLDivElement | null) => void;
 
@@ -164,7 +157,7 @@ function CustomerTypeInline({
         <InlineChoice
           label={isRoom ? "방 수" : "화장실 수"}
           required={editing}
-          look={{ tile: "count", glyph: (option) => isRoom ? <CountGlyph count={parseInt(option, 10)} /> : <ShowerGlyph /> }}
+          look={isRoom ? ROOM_COUNT_LOOK : BATH_COUNT_LOOK}
           value={value ? `${value}개` : undefined}
           options={(isRoom ? roomCountOptionsForType : bathroomCountOptionsForType)(roomType).map(
             (count) => `${count}개`

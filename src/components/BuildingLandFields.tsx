@@ -144,7 +144,7 @@ export function BuildingLandFields({
 
   return (
     <div className="space-y-1.5">
-      <p className="text-sm font-bold text-gray-800">건물 정보</p>
+      <p data-q-label className="text-sm font-bold text-gray-800">건물 정보</p>
 
       <div className="grid grid-cols-2 gap-2">
         <Input
@@ -194,7 +194,7 @@ export function BuildingLandFields({
       />
 
       <div className="mt-3 space-y-1">
-        <p className="text-[13px] font-semibold text-gray-600">
+        <p data-q-label className="text-[13px] font-semibold text-gray-600">
           상가수 및 주택수
         </p>
         <div

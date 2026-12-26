@@ -13,6 +13,8 @@ import {
   parseSeoulAddress,
 } from "@/lib/seoulRegions";
 import { reselectHint, reselectHintClass } from "@/lib/choiceHint";
+import { useRegLook } from "@/lib/regLookContext";
+import { RegIcon, RegTick } from "@/components/RegIcons";
 import {
   requiredStarClass,
   invalidHintClass,
@@ -44,6 +46,7 @@ export function SeoulAddressField({
   invalid,
   labelRight,
 }: SeoulAddressFieldProps) {
+  const navy = useRegLook();
   const parsed = useMemo(() => parseSeoulAddress(value), [value]);
   const initialJibun = parseJibunDetail(parsed.detail);
   const [gu, setGu] = useState(parsed.gu);
@@ -131,8 +134,50 @@ export function SeoulAddressField({
     setGuOpen(true);
   };
 
+  const addressButton = (
+    <button
+      type="button"
+      data-testid={hasSelection ? "property-address-chip" : "property-address-select"}
+      data-pick
+      data-on={hasSelection || undefined}
+      data-invalid={(addressInvalid && !hasSelection) || undefined}
+      onClick={openPicker}
+      className={[
+        "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px]",
+        "active:scale-95 transition-all duration-150",
+        controlStatusClass(hasSelection ? { filled: true } : { invalid: addressInvalid, filled: false }),
+      ].join(" ")}
+    >
+      {navy ? <RegIcon name="map" className="h-5 w-5 max-[345px]:hidden" /> : null}
+      {hasSelection ? selectedLabel : "매물주소선택"}
+      {navy && hasSelection ? <RegTick /> : null}
+    </button>
+  );
+
   return (
-    <div className="space-y-1">
+    <div className={navy ? "space-y-2.5" : "space-y-1"}>
+      {navy ? (
+        <div data-q data-done={hasSelection || undefined}>
+          <div className="grid grid-cols-[minmax(108px,1fr)_minmax(0,2fr)] items-center gap-2 max-[345px]:grid-cols-[100px_minmax(0,1fr)]">
+            <div className="min-w-0">
+              <p data-q-label className={addressInvalid ? invalidLabelClass : undefined}>
+                매물 주소
+                {required ? <span className={requiredStarClass}>*</span> : null}
+              </p>
+              <p className="whitespace-nowrap text-[12px] font-semibold leading-[18px] tracking-[-0.04em] text-[#C32D31]">도로명 주소 사용불가</p>
+            </div>
+            {addressButton}
+          </div>
+          {addressInvalid ? (
+            <p className={`mt-1 text-xs ${invalidHintClass}`}>미입력</p>
+          ) : hasSelection ? (
+            <p className="mt-1.5 text-right text-[12px] font-medium leading-snug text-[#235AAB] [word-break:keep-all]">
+              {reselectHint("매물주소", selectedLabel)}
+            </p>
+          ) : null}
+        </div>
+      ) : (
+      <>
       <div className="flex items-baseline justify-between gap-2">
         <p
           className={[
@@ -167,35 +212,11 @@ export function SeoulAddressField({
         </p>
       ) : null}
 
-      {hasSelection ? (
-        <button
-          type="button"
-          data-testid="property-address-chip"
-          onClick={openPicker}
-          className={[
-            "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px]",
-            "active:scale-95 transition-all duration-150",
-            controlStatusClass({ filled: true }),
-          ].join(" ")}
-        >
-          {selectedLabel}
-        </button>
-      ) : (
-        <button
-          type="button"
-          data-testid="property-address-select"
-          onClick={openPicker}
-          className={[
-            "flex min-h-[36px] w-full items-center justify-center rounded-xl px-4 text-[15px]",
-            "active:scale-95 transition-all duration-150",
-            controlStatusClass({ invalid: addressInvalid, filled: false }),
-          ].join(" ")}
-        >
-          매물주소선택
-        </button>
+      {addressButton}
+      </>
       )}
 
-      <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-1.5">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-1.5" data-q-wait={hasSelection ? undefined : true}>
           <Input
             label="본번"
             required={required}
@@ -209,9 +230,10 @@ export function SeoulAddressField({
             }}
             placeholder="123"
           />
-          <span className="flex h-[36px] items-center text-[18px] font-bold text-gray-400">
+          <span className={`flex items-center text-[18px] font-bold text-gray-400 ${navy ? "h-[46px]" : "h-[36px]"}`}>
             -
           </span>
+          <div className="min-w-0" data-q-wait>
           <Input
             label="부번"
             inputMode="numeric"
@@ -223,6 +245,7 @@ export function SeoulAddressField({
             }}
             placeholder="45"
           />
+          </div>
       </div>
 
       <Modal
@@ -238,13 +261,16 @@ export function SeoulAddressField({
           </Button>
         }
       >
-        <div className="grid max-h-[55vh] grid-cols-3 gap-1.5 overflow-y-auto pb-1">
+        <div data-gu-grid className="grid max-h-[55vh] grid-cols-3 gap-1.5 overflow-y-auto pb-1">
           {SEOUL_GU_LIST.map((item) => {
             const active = (draftGu || gu) === item;
             return (
               <button
                 key={item}
                 type="button"
+                data-pick
+                data-round="area"
+                data-on={active || undefined}
                 onClick={() => pickGu(item)}
                 className={[
                   "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
@@ -254,6 +280,7 @@ export function SeoulAddressField({
                 ].join(" ")}
               >
                 {item}
+                {navy && active ? <RegTick /> : null}
               </button>
             );
           })}
@@ -280,6 +307,9 @@ export function SeoulAddressField({
               <button
                 key={item}
                 type="button"
+                data-pick
+                data-round="area"
+                data-on={active || undefined}
                 onClick={() => pickDong(item)}
                 className={[
                   "min-h-[44px] rounded-xl text-[13px] font-bold transition-all active:scale-95",
@@ -289,6 +319,7 @@ export function SeoulAddressField({
                 ].join(" ")}
               >
                 {item}
+                {navy && active ? <RegTick /> : null}
               </button>
             );
           })}
