@@ -84,13 +84,25 @@ describe("저장 계획", () => {
     assert.equal(plan.where, "이 일정");
     assert.equal(plan.listedNext, undefined);
   });
-  it("원본 매물에서 가져온 매물은 원본도 함께 채우고 확인 문장에 알린다", () => {
-    const plan = planFill({ offer: offer(), value: 6, schedules: [sch({ properties: [prop({ listedFromId: "L1" })] })], listed: [listed({})], myId: ME });
+  it("방문일정에 연결된 매물은 원본에만 저장하고 예정 일정 반영을 알린다", () => {
+    const linked = [prop({ listedFromId: "L1" })];
+    const schedules = [sch({ properties: linked }), sch({ id: "s2", properties: linked }), sch({ id: "s3", visitDate: "2026-12-01", properties: linked })];
+    const plan = planFill({ offer: offer(), value: 6, schedules, listed: [listed({})], myId: ME });
     assert.ok(!("error" in plan));
     if ("error" in plan) return;
-    assert.equal(plan.where, "이 일정과 원본 매물");
+    assert.equal(plan.where, "원본 매물");
+    assert.equal(plan.scheduleNext, undefined, "일정 사본에는 저장하지 않는다");
     assert.equal((plan.listedNext as unknown as { maintenanceFee: number }).maintenanceFee, 6);
-    assert.ok(fillConfirmText(offer(), 6, plan.where).includes("원본 매물의 값도 함께 바뀌어요"));
+    assert.equal(plan.upcoming, 2, "지난 일정은 세지 않는다");
+    assert.ok(fillConfirmText(offer(), 6, plan.where, plan.upcoming).includes("예정 방문일정 2건에도 반영돼요"));
+  });
+  it("원본이 없으면 사본만 고치지 않고 일정 메모를 제안한다", () => {
+    const r = planFill({ offer: offer(), value: 6, schedules: [sch({ properties: [prop({ listedFromId: "L1" })] })], listed: [], myId: ME });
+    assert.ok("error" in r && r.memo === true);
+  });
+  it("방문이 아닌 일정의 사본은 일정과 원본에 함께 저장한다", () => {
+    const plan = planFill({ offer: offer(), value: 6, schedules: [sch({ scheduleKind: "outing", properties: [prop({ listedFromId: "L1" })] })], listed: [listed({})], myId: ME });
+    assert.ok(!("error" in plan) && plan.where === "이 일정과 원본 매물" && plan.scheduleNext && plan.listedNext);
   });
   it("원본을 바꿀 수 없으면(이미 값·공유·남의 것) 서로 다른 값이 생기지 않게 저장하지 않는다", () => {
     const s = [sch({ properties: [prop({ listedFromId: "L1" })] })];
@@ -175,12 +187,12 @@ describe("1단계: 유/무·선택 칸 채우기(엘리베이터·주차·대출
     assert.ok(fillConfirmText(offer({ field: "loan" }), "무", "이 일정").includes("불가로 이 일정"));
     assert.ok(fillConfirmText(offer({ field: "parking" }), "유", "이 일정과 원본 매물").includes("원본 매물의 값도 함께 바뀌어요"));
   });
-  it("일정 안 매물과 원본 사본에 함께 채운다(주차 불가는 원본 주차비도 비움)", () => {
+  it("일정에 연결된 매물은 원본에 채운다(주차 불가는 원본 주차비도 비움)", () => {
     const sp = sch({ properties: [rent({ listedFromId: "L1" })] });
     const plan = planFill({ offer: offer({ field: "parking" }), value: "무", schedules: [sp], listed: [listed({ dealType: "전세", roomType: "투룸" })], myId: ME });
     assert.ok(!("error" in plan));
     if ("error" in plan) return;
-    assert.equal(plan.where, "이 일정과 원본 매물");
+    assert.equal(plan.where, "원본 매물");
     assert.equal((plan.listedNext as unknown as { parkingType: string }).parkingType, "무");
   });
 });
@@ -688,19 +700,20 @@ describe("9단계: 이미 있는 값 바꾸기(이전 값 → 새 값, [바꾸�
     const many = askP("내일 방문 일정 첫 번째 매물 관리비 8만원으로 바꿔줘", [S9([P()]), S9([P()], { id: "s10", visitTime: "14:00" })]);
     assert.ok(!many.fill && many.text.includes("시각을 넣어"), many.text);
   });
-  it("바꾸기 저장 계획: 값이 있을 때만, 같은 값이면 바꾸지 않고, 일정과 원본을 함께 바꾼다", () => {
+  it("바꾸기 저장 계획: 값이 있을 때만, 같은 값이면 바꾸지 않고, 연결 매물은 원본만 바꾼다", () => {
     const sp = S9([P({ listedFromId: "L1" })]);
     const L = listed({ maintenanceFee: 6, maintenanceIncludes: ["수도"], roomType: "투룸", dealType: "월세", deposit: 1000, monthlyRent: 50 });
-    const ok = planFill({ offer: offerC("maintenance"), value: 8, schedules: [sp], listed: [L], myId: ME }) as unknown as { scheduleNext: Schedule; listedNext: Record<string, unknown>; where: string };
-    assert.equal(ok.where, "이 일정과 원본 매물");
-    assert.equal((ok.scheduleNext.properties[0] as unknown as Record<string, number>).maintenanceFee, 8);
+    const ok = planFill({ offer: offerC("maintenance"), value: 8, schedules: [sp], listed: [L], myId: ME }) as unknown as { scheduleNext?: Schedule; listedNext: Record<string, unknown>; where: string };
+    assert.equal(ok.where, "원본 매물");
+    assert.equal(ok.scheduleNext, undefined);
     assert.equal(ok.listedNext.maintenanceFee, 8);
+    assert.ok(changeBeforeText(offerC("maintenance"), ok as never).includes("6만원"), "이전 값은 원본에서 읽는다");
     const same = planFill({ offer: offerC("maintenance"), value: 6, schedules: [S9([P()])], listed: [], myId: ME });
     assert.ok("error" in same && same.error.includes("이미 같은 값"), JSON.stringify(same));
     const gone = planFill({ offer: offerC("maintenance"), value: 8, schedules: [S9([P({ maintenanceFee: undefined })])], listed: [], myId: ME });
     assert.ok("error" in gone && gone.error.includes("비어서"));
-    const diverged = planFill({ offer: offerC("maintenance"), value: 8, schedules: [sp], listed: [listed({ maintenanceFee: undefined, roomType: "투룸", dealType: "월세" })], myId: ME });
-    assert.ok("error" in diverged && diverged.error.includes("달라서"));
+    const emptied = planFill({ offer: offerC("maintenance"), value: 8, schedules: [sp], listed: [listed({ maintenanceFee: undefined, roomType: "투룸", dealType: "월세" })], myId: ME });
+    assert.ok("error" in emptied && emptied.error.includes("비어서"));
     const zero = planFill({ offer: offerC("maintenance"), value: 0, schedules: [S9([P()])], listed: [], myId: ME }) as unknown as { scheduleNext: Schedule };
     assert.deepEqual((zero.scheduleNext.properties[0] as unknown as { maintenanceIncludes: string[] }).maintenanceIncludes, [], "관리비 0이면 포함 항목도 비운다");
   });

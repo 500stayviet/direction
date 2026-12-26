@@ -2,7 +2,8 @@
  * 비서의 빈 값 채우기(2단계): 값 묻기에서 "비어 있어요"로 나온 칸을 말로 채운다.
  * - 빈 값만 채우고 덮어쓰지 않는다. 칸 자체가 없는 매물 종류(관리비 항목이 없는 매매·토지·건물 등)는 채우자고 하지 않는다.
  * - 값은 규칙이 읽는다(AI 사용 안 함). 저장은 화면의 [저장하기]를 눌렀을 때만, 기존 저장 경로로 한다.
- * - 일정 안의 매물을 채우고, 원본 매물의 사본이면 원본(내 매물·비공유·같은 칸이 빔)도 함께 채운다.
+ * - 방문일정에 연결된 매물은 원본(내 비공개·계약 전 매물)에만 저장한다. 일정의 저장값은 DB(056)가 맞춘다.
+ * - 방문이 아닌 일정의 사본이면 원본과 일정을 함께 저장한다.
  * 이 파일은 순수 함수만 둔다(저장·화면 없음).
  */
 import { isLockedSchedule, LOCKED_SCHEDULE_MESSAGE } from "./scheduleReuse";
@@ -114,6 +115,8 @@ export type FillPlan = {
   customerBase?: Customer;
   /** 확인 문장에 적는 저장 위치 */
   where: string;
+  /** 원본을 바꾸면 함께 반영되는 예정 방문일정 수 */
+  upcoming?: number;
   /** 바꾸기 확인에 적을 이전 값 문장(저장 계획이 알고 있을 때) */
   before?: string;
   /** 확인 문장에 적을 새 값의 이름(고객 연결: 찾은 고객 이름) */
@@ -128,6 +131,12 @@ export type FillBlocked = {
   /** 다시 물을 때 보여 줄 버튼(여러 고객 중 고르기 등). 없으면 칸의 기본 버튼 */
   choices?: string[];
 };
+
+/** 그 원본 매물이 담긴 지나지 않은 방문일정 수(확인 문장에 적는다) */
+function upcomingVisits(schedules: readonly Schedule[], listedId: string, now?: Date): number {
+  return schedules.filter((s) => (s.scheduleKind ?? "visit") === "visit" && !isLockedSchedule(s, now)
+    && (s.properties ?? []).some((p) => p.listedFromId === listedId && !p.visitExternalId)).length;
+}
 
 /** 저장할 곳을 정한다. 확인 전(미리보기)과 저장 직전(최신 데이터)에 같은 함수를 쓴다 */
 export function planFill(o: {
@@ -158,6 +167,19 @@ export function planFill(o: {
     const props = sch.properties ?? [];
     const at = props.findIndex((p) => p.id === offer.propertyId);
     if (at < 0) return gone;
+    const linkedId = props[at]!.visitExternalId ? undefined : props[at]!.listedFromId;
+    if (linkedId && (sch.scheduleKind ?? "visit") === "visit") {
+      // 원본이 기준: 일정 사본에는 저장하지 않는다
+      const original = o.listed.find((l) => l.id === linkedId);
+      if (!original) return { error: "원본 매물을 확인할 수 없어 값은 바꿀 수 없어요. 삭제됐거나 지금은 볼 수 없는 매물이에요. 일정 메모에 남겨 드릴까요?", memo: true };
+      if (!isPrivateItem(original, o.myId) || original.contractCompleted) return { error: "이 매물은 내 매물이 아니거나 공유 중·계약 완료라 값은 바꿀 수 없어요. 일정 메모에 남겨 드릴까요?", memo: true };
+      const why = refuse(original);
+      if (why) return why;
+      const next = applyFillToProperty(original, offer.field, value, change);
+      if (!next) return gone;
+      if (change && JSON.stringify(next) === JSON.stringify(original)) return same;
+      return { listedNext: { ...next, updatedAt: nowIso }, listedBase: original, where: "원본 매물", upcoming: upcomingVisits(o.schedules, linkedId, o.now) };
+    }
     const refused = refuse(props[at]!);
     if (refused) return refused;
     const filled = applyFillToProperty(props[at]!, offer.field, value, change);
@@ -184,7 +206,7 @@ export function planFill(o: {
   if (soloRefused) return soloRefused;
   const origNext = applyFillToProperty(original, offer.field, value, change);
   if (origNext && change && JSON.stringify(origNext) === JSON.stringify(original)) return same;
-  return origNext ? { listedNext: { ...origNext, updatedAt: nowIso }, listedBase: original, where: "원본 매물" } : gone;
+  return origNext ? { listedNext: { ...origNext, updatedAt: nowIso }, listedBase: original, where: "원본 매물", upcoming: upcomingVisits(o.schedules, original.id, o.now) } : gone;
 }
 
 /** 일정 메모에 남길 한 줄(규칙으로 만든다, AI 아님) */
@@ -204,7 +226,13 @@ export function planFillMemo(o: { offer: FillOffer; value: number | string; sche
   return { scheduleNext: { ...sch, ...visitMemoFields(sch, draft), updatedAt: (o.now ?? new Date()).toISOString() }, scheduleBase: sch };
 }
 
-export function fillConfirmText(offer: FillOffer, value: number | string, where: string): string {
+const upcomingNote = (count?: number): string => (count ? ` 이 매물이 담긴 예정 방문일정 ${count}건에도 반영돼요.` : "");
+
+export function fillConfirmText(offer: FillOffer, value: number | string, where: string, upcoming?: number): string {
+  return `${fillQuestion(offer, value, where)}${upcomingNote(upcoming)}`;
+}
+
+function fillQuestion(offer: FillOffer, value: number | string, where: string): string {
   const both = where.startsWith("이 일정과 원본 매물");
   const shown = fillValueText(offer.field, value);
   if (isSchedField(offer.field) || isCustField(offer.field) || offer.field === "unitCounts" || offer.field === "floors" || offer.field === "parkingSpaces") return `${offer.label}의 ${FILL_FIELD_WORD[offer.field]}: ${shown}. 이대로 ${where}에 저장할까요?${both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : ""}`;
@@ -213,7 +241,11 @@ export function fillConfirmText(offer: FillOffer, value: number | string, where:
 }
 
 /** 이미 있는 값을 바꾸기 전 확인 문장: 이전 값(읽는 말)과 새 값을 함께 보여 준다. 메모는 덮어쓰지 않고 덧붙인다 */
-export function changeConfirmText(offer: FillOffer, value: number | string, where: string, before: string): string {
+export function changeConfirmText(offer: FillOffer, value: number | string, where: string, before: string, upcoming?: number): string {
+  return `${changeQuestion(offer, value, where, before)}${upcomingNote(upcoming)}`;
+}
+
+function changeQuestion(offer: FillOffer, value: number | string, where: string, before: string): string {
   const both = where.startsWith("이 일정과 원본 매물");
   const shown = fillValueText(offer.field, value);
   const tail = both ? " 원본 매물에서 가져온 매물이라 원본 매물의 값도 함께 바뀌어요." : "";

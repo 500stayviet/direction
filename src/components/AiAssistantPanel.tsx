@@ -137,6 +137,7 @@ import { fieldOfText, isHowToText } from "@/lib/aiAssistantFields";
 import { isSchedField, scheduleFieldOfText } from "@/lib/aiAssistantScheduleFields";
 import { customerFieldOfText, isCustField } from "@/lib/aiAssistantCustomerFields";
 import { loadListedPropertiesListForEntry } from "@/lib/storage";
+import { liveVisitSchedule } from "@/lib/visitPropertySource";
 import { speakText, speechSupported } from "@/lib/aiAssistantSpeech";
 import {
   browserKV,
@@ -681,7 +682,7 @@ export function AiAssistantPanel({
         return void reply(plan.error);
       }
       fill.current = { ...st, stage: "confirm", value, at: Date.now() };
-      const confirmText = st.offer.change ? changeConfirmText(st.offer, value, plan.where, changeBeforeText(st.offer, plan)) : fillConfirmText(st.offer, value, plan.where);
+      const confirmText = st.offer.change ? changeConfirmText(st.offer, value, plan.where, changeBeforeText(st.offer, plan), plan.upcoming) : fillConfirmText(st.offer, value, plan.where, plan.upcoming);
       reply(`${fillTag(st)} ${confirmText}`, { actions: [st.offer.change ? FILL_CHANGE : FILL_SAVE, "취소"] });
     } catch {
       fill.current = null;
@@ -710,7 +711,7 @@ export function AiAssistantPanel({
         if (done.state === "reverted") return void reply("원래대로 되돌렸어요. 아무것도 바뀌지 않았어요. 잠시 뒤에 다시 시도해 주세요.");
         return void reply("변경 중 오류가 생겼어요. 일정과 원본 매물의 값이 다를 수 있으니 매물 화면에서 직접 확인해 주세요.");
       }
-      reply(`${st.offer.change ? "바꿨어요." : "저장했어요."} ${st.offer.label}의 ${FILL_FIELD_WORD[st.offer.field]}: ${fillValueText(st.offer.field, st.value)}${plan.listedNext && plan.scheduleNext ? " (원본 매물에도 반영했어요)" : ""}${otherEmptyLine({ listed: plan.listedNext, customer: plan.customerNext }, FILL_FIELD_WORD[st.offer.field], st.offer.label)}`);
+      reply(`${st.offer.change ? "바꿨어요." : "저장했어요."} ${st.offer.label}의 ${FILL_FIELD_WORD[st.offer.field]}: ${fillValueText(st.offer.field, st.value)}${plan.listedNext && plan.scheduleNext ? " (원본 매물에도 반영했어요)" : plan.listedNext && st.offer.scheduleId ? " (원본 매물에 저장했어요)" : ""}${otherEmptyLine({ listed: plan.listedNext, customer: plan.customerNext }, FILL_FIELD_WORD[st.offer.field], st.offer.label)}`);
     } finally {
       fill.current = null;
       fillBusy.current = false;
@@ -800,6 +801,17 @@ export function AiAssistantPanel({
     return true;
   };
 
+  /** 방문일정의 연결 매물을 원본 최신값으로 바꾼 일정(답변용). 원본 목록을 못 읽으면 저장해 둔 값을 쓴다 */
+  const liveSchedules = async (now: Date) => {
+    if (!schedules.items.some((s) => s.properties?.some((p) => p.listedFromId))) return schedules.items;
+    try {
+      const loaded = await loadListedPropertiesListForEntry();
+      return loaded.ok ? schedules.items.map((s) => liveVisitSchedule(s, loaded.items, myId, now)) : schedules.items;
+    } catch {
+      return schedules.items;
+    }
+  };
+
   /** 저장된 값 묻기(읽기만). 값은 저장된 데이터에서 읽고 AI에 보내지 않는다 */
   const runValue = async (query: ValueQuery) => {
     const now = new Date();
@@ -839,7 +851,7 @@ export function AiAssistantPanel({
     } else {
       if (schedules.loading) return void reply(BRIEF_LOADING);
       if (schedules.failed) return void reply(BRIEF_FAILED);
-      const base = { items: schedules.items, customers: customers.items, today: scheduleDate(now), now, myId };
+      const base = { items: await liveSchedules(now), customers: customers.items, today: scheduleDate(now), now, myId };
       out = query.type === "outingAddress" ? answerOutingAddress(query, base) : query.type === "scheduleField" ? answerScheduleField(query, base) : answerScheduleProperty(query, { ...base, last: lastValue.current });
     }
     if (out.memo) lastValue.current = out.memo;
@@ -1910,12 +1922,14 @@ export function AiAssistantPanel({
         return;
       }
       const now = new Date();
-      const base = { items: schedules.items, customers: customers.items, today: scheduleDate(now), now, myId };
-      const brief = result.span
-        ? buildRangeBrief({ ...base, from: result.offset, days: result.span.days, label: result.span.label })
-        : buildScheduleBrief({ ...base, offset: result.offset });
-      // 값은 "읽어 줘"라고 한 때만 소리 내고, 아니면 짧은 요약만 읽는다
-      reply(briefSummary(brief), { brief }, result.read ? briefReadText(brief) : undefined);
+      void liveSchedules(now).then((items) => {
+        const base = { items, customers: customers.items, today: scheduleDate(now), now, myId };
+        const brief = result.span
+          ? buildRangeBrief({ ...base, from: result.offset, days: result.span.days, label: result.span.label })
+          : buildScheduleBrief({ ...base, offset: result.offset });
+        // 값은 "읽어 줘"라고 한 때만 소리 내고, 아니면 짧은 요약만 읽는다
+        reply(briefSummary(brief), { brief }, result.read ? briefReadText(brief) : undefined);
+      });
       return;
     }
     pending.current = result.kind === "choose" ? result.choices.map((c) => c.targetId) : [];

@@ -429,7 +429,8 @@ export function changeBeforeText(offer: FillOffer, plan: { scheduleBase?: Schedu
   if (plan.before) return plan.before;
   if (isCustField(offer.field)) return plan.customerBase ? valueOfCustomer(plan.customerBase, offer.field).text : "";
   if (isSchedField(offer.field)) return plan.scheduleBase ? valueOfSchedule(plan.scheduleBase, offer.field).text : "";
-  const p = offer.scheduleId ? plan.scheduleBase?.properties?.find((x) => x.id === offer.propertyId) : plan.listedBase;
+  // 원본만 바꾸는 계획에는 일정이 없다
+  const p = offer.scheduleId && plan.scheduleBase ? plan.scheduleBase.properties?.find((x) => x.id === offer.propertyId) : plan.listedBase;
   return p ? valueOfProperty(p, offer.field as ValueField).text : "";
 }
 
