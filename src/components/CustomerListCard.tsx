@@ -12,6 +12,7 @@ import { displayRoomType } from "@/lib/constants";
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { customerListBasicFacts, customerListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
 import { ListCardInfo, ListMoveIn } from "@/components/ListMoveIn";
+import { ListPageCard, RoundActionIcon } from "@/components/ListPageCard";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import {
   formatPhone,
@@ -60,8 +61,8 @@ interface CustomerListCardProps {
   matchPartnerContact?: boolean;
   /** 현재 로그인 사용자 id. 넘기면 카드마다 세션을 다시 읽지 않음 */
   viewerId?: string;
-  /** list: 고객 목록 전용 디자인(DESIGN-1). 기본은 기존 UI */
-  variant?: "default" | "list";
+  /** page: 고객리스트 페이지 · list: AI 비서 등에서 쓰는 이전 목록 카드 · 기본은 기존 UI */
+  variant?: "default" | "list" | "page";
   /** list 전용 — 삭제·제외를 뺀 유효 매칭 총수. undefined(로딩·실패)면 숫자를 보이지 않는다 */
   matchCount?: number;
   /** list 전용 — 키보드 Enter 로 카드 열기(탭과 같은 경로) */
@@ -197,7 +198,7 @@ export function CustomerListCard({
         c.createdBy,
         viewerId ?? peekCurrentUser()?.id
       );
-  const isList = variant === "list";
+  const isList = variant !== "default";
   const preferredLabel = formatPreferredLocationLabel(
     c,
     isList ? { collapseFullGu: true } : undefined
@@ -218,7 +219,7 @@ export function CustomerListCard({
     ? resolveMatchAgencyContact(c)
     : null;
 
-  if (variant === "list") {
+  if (isList) {
     // 새 팀공유 알림은 여기서 다루지 않고 팀공유 이름표('신규 팀공유')가 맡는다
     const newMatchTotal = badges.reduce((sum, b) => {
       if (b.kind !== "match" && b.kind !== "newMatch") return sum;
@@ -241,6 +242,42 @@ export function CustomerListCard({
         ? moveInLabel
         : `입주 ${moveInLabel}`
       : "";
+    if (variant === "page") {
+      return (
+        <ListPageCard
+          kind="customer"
+          dealLabel={dealLabel}
+          dealColor={dealBlockBg}
+          typeLabel={typeLabel && typeLabel !== "-" ? typeLabel : ""}
+          done={done}
+          newMatchTotal={newMatchTotal}
+          matchCount={matchCount}
+          share={done ? null : right}
+          location={preferredLabel ? (
+            <p data-testid="customer-card-preferred" title={`선호지역: ${preferredLabel}`}
+              className={`min-w-0 break-keep text-[18px] font-extrabold leading-[21px] tracking-[-0.035em] [overflow-wrap:anywhere] ${done ? "text-[#697586]" : ""}`}>{preferredLabel}</p>
+          ) : null}
+          actions={phone && !done ? (
+            <a href={toTelHref(phone)} aria-label={`전화 걸기 ${formatPhone(phone)}`}
+              onClick={(e) => { e.stopPropagation(); onCall?.(); }}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#4A7BF4]">
+              <RoundActionIcon tone="phone"><PhoneHandsetIcon className="h-[21px] w-[21px]" /></RoundActionIcon>
+            </a>
+          ) : null}
+          facts={facts}
+          moveInText={moveInText}
+          days={cardMoveInDays(getCustomerMoveInTarget(c))}
+          conditions={customerListConditions(c)}
+          missingPhone={!phone && !done}
+          amount={amount}
+          saved={saved}
+          sharer={listSharer}
+          onOpen={onOpen}
+          renderCard={renderCard}
+          className={className}
+        />
+      );
+    }
     const showChips = !done;
     const hasTopLabels = Boolean(hasNew || showMatchCount || (!done && right));
     return (

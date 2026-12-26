@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { formatDepositRent } from "@/lib/format";
 import { formatSavedDate } from "@/lib/date";
 import { formatCardAddress } from "@/lib/seoulRegions";
 import { propertyListBaseAddress, propertyListPlaceLine } from "@/lib/propertyRoomNo";
-import { PropertyCardAddressActions, PropertyListPlace } from "@/components/PropertyListAddress";
+import { PropertyListAddress, PropertyListPlace } from "@/components/PropertyListAddress";
 import { PropertyListNaviButton, PropertyListPhoneButton, PropertyListPhoneSelectButton } from "@/components/PropertyListPhoneButton";
 import { canRecheckSharedPhone, propertyListPhoneContacts } from "@/lib/propertyListContacts";
 import { teamSharerLabel } from "@/lib/teamActionGuard";
@@ -41,11 +40,11 @@ export function TeamPropertyGroupCard({
   const place = items.every((p) => propertyListPlaceLine(p) === firstPlace) ? firstPlace : "";
   const callable = items.filter((p) => propertyListPhoneContacts(p).length > 0 || canRecheckSharedPhone(p, viewerId));
   const visibleItems = mode === "phone" ? callable : items;
-  const phoneButton = (p: ListedProperty, onSelect: () => void) => {
+  const phoneButton = (p: ListedProperty, onSelect: () => void, look: "square" | "round" = "square") => {
     const contacts = propertyListPhoneContacts(p);
     return contacts.length === 0 && canRecheckSharedPhone(p, viewerId)
-      ? <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={onSelect} />
-      : <PropertyListPhoneButton contacts={contacts} onSelect={onSelect} />;
+      ? <PropertyListPhoneSelectButton look={look} label="공유 연락처 확인" onSelect={onSelect} />
+      : <PropertyListPhoneButton look={look} contacts={contacts} onSelect={onSelect} />;
   };
 
   return (
@@ -54,30 +53,34 @@ export function TeamPropertyGroupCard({
       {items.slice(1).map((p) => (
         <span key={p.id} id={`list-property-${p.id}`} aria-hidden />
       ))}
-      <Card className="!p-2.5">
-        <PropertyCardAddressActions address={first.address} actions={<>
-          {propertyListBaseAddress(first.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(first.address))} /> : null}
+      <article className="rounded-[15px] border border-[#D8E0E9] bg-white px-3 pb-0.5 pt-2 max-[370px]:px-[9px]">
+        <div className="flex items-start gap-1">
+          <div className="min-w-0 flex-1">
+            <PropertyListAddress look="page" address={first.address} />
+            <PropertyListPlace look="page" place={place} />
+          </div>
+          <div data-testid="property-card-actions" className="flex shrink-0 items-start gap-0.5 empty:hidden">
+          {propertyListBaseAddress(first.address) ? <PropertyListNaviButton look="round" onNavigate={() => onNavigate(propertyListBaseAddress(first.address))} /> : null}
           {callable.length === 1 ? (
-            phoneButton(callable[0], () => onPhoneChoice(callable[0].id))
+            phoneButton(callable[0], () => onPhoneChoice(callable[0].id), "round")
           ) : callable.length > 1 ? (
-            <PropertyListPhoneSelectButton label="전화할 등록건 선택" onSelect={() => setMode("phone")} />
+            <PropertyListPhoneSelectButton look="round" label="전화할 등록건 선택" onSelect={() => setMode("phone")} />
           ) : null}
-        </>}>
-          <PropertyListPlace place={place} />
-          <div className="text-right">
+          </div>
+        </div>
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={() => setMode("detail")}
-              className="inline-flex min-h-11 max-w-full items-center justify-end text-left"
+              className="inline-flex min-h-11 max-w-full items-center justify-end rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-[#4A7BF4]"
               aria-label={`${address} 등록 ${items.length}건`}
             >
-              <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-0.5 text-[12px] font-bold text-[#3182F6]">
+              <span className="shrink-0 rounded-md border border-[#C7D8FC] bg-[#EEF5FF] px-[9px] py-1 text-[12px] font-bold leading-none text-[#2356BB]">
                 등록 {items.length}건
               </span>
             </button>
           </div>
-        </PropertyCardAddressActions>
-      </Card>
+      </article>
       <Modal
         open={mode !== null}
         onClose={() => setMode(null)}

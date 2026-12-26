@@ -1,6 +1,6 @@
 "use client";
 
-import { TeamShareChip } from "@/components/SiteShareUi";
+import { ShareSwitch, TeamShareChip } from "@/components/SiteShareUi";
 
 /** 리스트 카드 오른쪽 — 협업 공유 버튼과 기존 팀 공유 칩. 클릭이 카드 열기·스와이프로 번지지 않는다 */
 export function ListShareChips({
@@ -27,14 +27,33 @@ export function ListShareChips({
   canToggle: boolean;
   onToggleNetwork: () => void;
   onToggleTeam: () => void;
-  /** label: 고객 목록 — 카드 윗선에 걸치는 가로 이름표(켜짐 #0E7490 + 체크). 기본은 기존 UI */
-  variant?: "default" | "label";
+  /** switch: 고객·매물리스트 페이지의 켜고 끄는 스위치 · label: 상세의 가로 이름표(켜짐 #0E7490 + 체크). 기본은 기존 UI */
+  variant?: "default" | "label" | "switch";
   /** label 전용 — 새로 공유받아 미확인인 팀공유('신규 팀공유' + 파란 테두리) */
   teamNew?: boolean;
   /** label 전용 — 공유받은 카드의 해제 시도 경고 문구 */
   foreignHintText?: string;
 }) {
   const showNetwork = !foreign && !done;
+  if (variant === "switch") {
+    return (
+      <div className="flex items-center gap-2.5 max-[370px]:gap-[7px] max-[345px]:gap-[5px]">
+        {showNetwork ? <ShareSwitch label="협업공유" on={networkShared} disabled={disabled || !canToggle} onToggle={onToggleNetwork} /> : null}
+        {showTeam ? (
+          <TeamShareChip
+            shared={teamShared}
+            done={done}
+            disabled={disabled}
+            locked={foreign}
+            tone="switch"
+            isNew={teamNew}
+            hintText={foreignHintText}
+            onToggle={onToggleTeam}
+          />
+        ) : null}
+      </div>
+    );
+  }
   if (variant === "label") {
     return (
       <div className="flex items-center gap-1">

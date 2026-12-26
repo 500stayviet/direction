@@ -42,8 +42,8 @@ for (const width of [320, 360, 390, 430]) {
       const registerBox = await header.getByRole("link", { name: "+ 매물 등록" }).boundingBox();
       const searchBox = await page.getByRole("textbox", { name: "매물 검색" }).boundingBox();
       expect(headerBox && registerBox && searchBox).toBeTruthy();
-      expect(Math.abs(registerBox!.y - headerBox!.y - 12)).toBeLessThanOrEqual(1);
-      expect(Math.abs(searchBox!.y - headerBox!.y - headerBox!.height - 4)).toBeLessThanOrEqual(1);
+      expect(Math.abs(registerBox!.y - headerBox!.y - 6)).toBeLessThanOrEqual(1);
+      expect(Math.abs(searchBox!.y - registerBox!.y - registerBox!.height - 6)).toBeLessThanOrEqual(1);
       expect(registerBox!.height).toBeGreaterThanOrEqual(44);
 
       await expect(page.locator('a[href="/properties/new"]')).toHaveCount(1);
@@ -53,12 +53,12 @@ for (const width of [320, 360, 390, 430]) {
       const card = page.locator(`#list-property-${id}`);
       await expect(card).toBeVisible({ timeout: 30_000 });
 
-      // 왼쪽 68px 거래유형 블록에 거래종류·방 종류가 글자로 있다
+      // 카드 윗줄의 거래유형 블록에 거래종류·방 종류가 글자로 있다
       const block = card.getByTestId("property-card-conditions");
       await expect(block).toContainText("월세");
       await expect(card.getByTestId("property-card-room-type")).toHaveText("원룸");
-      const blockBox = await block.boundingBox();
-      expect(blockBox && Math.round(blockBox.width) === 68).toBeTruthy();
+      const blockBox = await block.locator("> span").first().boundingBox();
+      expect(blockBox && Math.round(blockBox.width)).toBe(width <= 370 ? 35 : 41);
 
       // 금액은 오른쪽 정렬, 숫자에 '원'이 붙지 않는다
       const budget = card.getByTestId("property-card-budget");
@@ -101,28 +101,26 @@ for (const width of [320, 360, 390, 430]) {
         const facts = await card.getByTestId("property-card-facts").boundingBox();
         expect(addressBox && iconBox && addressBox.x + addressBox.width <= iconBox.x &&
           Math.abs(addressBox.y - iconBox.y) <= 1).toBeTruthy();
-        expect(dateRow && iconBox && dateRow.y >= iconBox.y + iconBox.height).toBeTruthy();
-        expect(facts && dateRow && Math.abs(dateRow.y - facts.y - facts.height - 1) < 0.1).toBeTruthy();
+        // 입주일은 버튼과 겹치지 않고, 자리가 있으면 기본정보와 같은 줄·없으면 바로 다음 줄이다.
+        expect(dateRow && iconBox && dateRow.x + dateRow.width <= iconBox.x).toBeTruthy();
+        expect(facts && dateRow && (Math.abs(dateRow.y - facts.y) <= 1 || Math.abs(dateRow.y - facts.y - facts.height) <= 1)).toBeTruthy();
       }).toPass({ timeout: 5_000 });
       const article = await card.locator("article").boundingBox();
       expect(article).not.toBeNull();
-      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 155 : 180);
+      expect(article!.height).toBeLessThanOrEqual(width >= 390 ? 170 : 190);
       await expect(card.getByTestId("list-condition-badges")).not.toContainText("옵션");
       // 금융과 시설 조건은 같은 줄, 가격은 그 아래에 둔다.
-      const chips = card.getByTestId("list-condition-badges").locator("span:not(.sr-only)");
+      const chips = card.getByTestId("list-condition-badges").locator("> span");
       const rects = await chips.evaluateAll((els) => els.map(el => el.getBoundingClientRect().toJSON()));
       expect(rects.length).toBeGreaterThanOrEqual(4);
       expect(new Set(rects.map(r => r.y)).size).toBe(1);
       expect((await budget.boundingBox())!.y).toBeGreaterThanOrEqual(rects[0].bottom - 1);
-      // 조건은 본문 전체 폭을 채우지 않고 글자와 기존 패딩에 맞춘다.
-      const snug = await card.getByTestId("list-condition-badges").locator("span:not(.sr-only)").evaluateAll((els) =>
+      // 조건은 본문 전체 폭을 채우지 않고 높이 20px의 짧은 표시로 둔다.
+      const snug = await card.getByTestId("list-condition-badges").locator("> span").evaluateAll((els) =>
         els.length > 0 && els.every((el) => {
           const css = getComputedStyle(el);
-          const text = document.createRange();
-          // 뒤의 sr-only 상태 문구는 실제 배지 폭을 차지하지 않는다.
-          text.selectNodeContents(el.firstChild!);
-          const expected = text.getBoundingClientRect().width + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
-          return css.fontSize === "12px" && el.getBoundingClientRect().height === 18 && css.flexGrow === "0" && Math.abs(el.getBoundingClientRect().width - expected) <= 2;
+          return ["12px", "12.5px"].includes(css.fontSize) && el.getBoundingClientRect().height === 20 && css.flexGrow === "0" &&
+            el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().width <= 80;
         })
       );
       expect(snug).toBeTruthy();
@@ -159,6 +157,11 @@ for (const width of [320, 360, 390, 430]) {
       // 입주 줄에 연도가 없다(있다면)
       const moveIn = card.getByTestId("property-card-move-in");
       if ((await moveIn.count()) > 0) await expect(moveIn).not.toContainText("년");
+
+      // 공유 스위치는 윗줄 표시와 겹치지 않는다
+      const topRow = await block.boundingBox();
+      const share1 = await card.getByRole("button", { name: "협업공유", exact: true }).boundingBox();
+      if (topRow && share1) expect(topRow.x + topRow.width).toBeLessThanOrEqual(share1.x);
 
       // 새 매칭과 확정 총수는 동시에 보이지 않는다
       await expect(

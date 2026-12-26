@@ -74,7 +74,7 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
   const confirmed = card.getByRole("button", {name:"팀원공유",exact:true});
   await expect(confirmed).toBeVisible();
   await expect(confirmed).toHaveAttribute("aria-pressed", "true");
-  await expect(confirmed).toHaveCSS("background-color", "rgb(37, 99, 235)");
+  await expect(confirmed).toHaveCSS("background-color", "rgb(238, 245, 255)");
   await confirmed.click();
   await expect(pair.memberPage.getByRole("heading", {name:"공유 중단"})).toBeVisible();
   await pair.memberPage.getByRole("button",{name:"확인",exact:true}).click();
@@ -84,7 +84,7 @@ test("팀공유 뱃지는 scrollShare만으로는 안 꺼지고 카드 탭 시 �
   const ownerCard = pair.ownerPage.locator(`#list-property-${prop.id}`);
   const ownerShare = ownerCard.getByRole("button", {name:"팀공유",exact:true});
   await expect(ownerShare).toHaveAttribute("aria-pressed","true");
-  await expect(ownerShare).toHaveCSS("background-color","rgb(14, 116, 144)");
+  await expect(ownerShare.locator("span")).toHaveCSS("background-color","rgb(7, 130, 153)");
   await expect(ownerCard.getByText("팀원공유",{exact:true})).toHaveCount(0);
   await pair.memberPage.reload();
   await expect(card.getByText("팀원공유", {exact:true})).toBeVisible();

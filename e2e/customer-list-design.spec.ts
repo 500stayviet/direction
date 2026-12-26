@@ -118,8 +118,8 @@ for (const width of [320, 360, 390, 430]) {
       const registerBox = await header.getByRole("link", { name: "+ 고객 등록" }).boundingBox();
       const searchBox = await page.getByRole("textbox", { name: "고객 검색" }).boundingBox();
       expect(headerBox && registerBox && searchBox).toBeTruthy();
-      expect(Math.abs(registerBox!.y - headerBox!.y - 12)).toBeLessThanOrEqual(1);
-      expect(Math.abs(searchBox!.y - headerBox!.y - headerBox!.height - 4)).toBeLessThanOrEqual(1);
+      expect(Math.abs(registerBox!.y - headerBox!.y - 6)).toBeLessThanOrEqual(1);
+      expect(Math.abs(searchBox!.y - registerBox!.y - registerBox!.height - 6)).toBeLessThanOrEqual(1);
       expect(registerBox!.height).toBeGreaterThanOrEqual(44);
 
 
@@ -136,19 +136,16 @@ for (const width of [320, 360, 390, 430]) {
       const article = await card.locator("article").boundingBox();
       expect(phone && phone.width >= 44 && phone.height >= 44).toBeTruthy();
       expect(article).not.toBeNull();
-      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 140 : 170);
+      expect(article!.height).toBeLessThanOrEqual(width === 430 ? 150 : 175);
       // 희망지역은 상단, 입주·조건 행은 전화와 겹치지 않고 금액은 하단.
       const budget = await card.getByTestId("customer-card-budget").boundingBox();
       const badges = await card.getByTestId("list-condition-badges").boundingBox();
-      // 조건은 본문 전체 폭을 채우지 않고 글자와 기존 패딩에 맞춘다.
-      const snug = await card.getByTestId("list-condition-badges").locator("span:not(.sr-only)").evaluateAll((els) =>
+      // 조건은 본문 전체 폭을 채우지 않고 높이 20px의 짧은 표시로 둔다.
+      const snug = await card.getByTestId("list-condition-badges").locator("> span").evaluateAll((els) =>
         els.length > 0 && els.every((el) => {
           const css = getComputedStyle(el);
-          const text = document.createRange();
-          // 뒤의 sr-only 상태 문구는 실제 배지 폭을 차지하지 않는다.
-          text.selectNodeContents(el.firstChild!);
-          const expected = text.getBoundingClientRect().width + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
-          return css.fontSize === "12px" && el.getBoundingClientRect().height === 18 && css.flexGrow === "0" && Math.abs(el.getBoundingClientRect().width - expected) <= 2;
+          return ["12px", "12.5px"].includes(css.fontSize) && el.getBoundingClientRect().height === 20 && css.flexGrow === "0" &&
+            el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().width <= 80;
         })
       );
       expect(snug).toBeTruthy();
@@ -156,15 +153,15 @@ for (const width of [320, 360, 390, 430]) {
       const dateRow = await moveIn.locator("..").boundingBox();
       expect(preferredBox && phone && preferredBox.x + preferredBox.width <= phone.x &&
         Math.abs(preferredBox.y - phone.y) <= 1).toBeTruthy();
-      expect(dateRow && phone && dateRow.y >= phone.y + phone.height).toBeTruthy();
+      expect(dateRow && phone && dateRow.x + dateRow.width <= phone.x).toBeTruthy();
       const facts = await card.getByTestId("customer-card-facts").boundingBox();
-      if (facts && dateRow) expect(dateRow.y - facts.y - facts.height).toBeCloseTo(1, 1);
+      if (facts && dateRow) expect(Math.abs(dateRow.y - facts.y) <= 1 || Math.abs(dateRow.y - facts.y - facts.height) <= 1).toBeTruthy();
       expect(badges && budget && badges.y + badges.height <= budget.y + 1).toBeTruthy();
       expect(phone && budget && phone.y + phone.height <= budget.y + 1).toBeTruthy();
       expect(budget && meta && meta.y >= budget.y + budget.height - 1).toBeTruthy();
       // 메타는 하단 전체 폭 행(카드 콘텐츠 폭과 같다)
-      // 메타는 본문(68px 거래유형 블록 오른쪽) 전체 폭 행이고 카드 밖으로 나가지 않는다
-      expect(meta && article && meta.x >= article.x + 68 && meta.x + meta.width <= article.x + article.width).toBeTruthy();
+      // 메타는 카드 밖으로 나가지 않는다
+      expect(meta && article && meta.x >= article.x && meta.x + meta.width <= article.x + article.width).toBeTruthy();
       // 430px에서는 날짜가 한 줄(13px 글자 한 줄 높이)
       if (width === 430) expect(moveInBox && moveInBox.height < 24).toBeTruthy();
       // 날짜에 연도가 없다

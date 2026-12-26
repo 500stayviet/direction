@@ -21,7 +21,7 @@ export function ListShareFilter({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex w-full flex-nowrap gap-[3px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div role="group" aria-label={label} className="flex h-full w-full flex-nowrap gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {LIST_SHARE_VIEW_ORDER.map((v) => {
         const on = value === v;
         return (
@@ -31,14 +31,14 @@ export function ListShareFilter({
             aria-pressed={on}
             onClick={() => onChange(v)}
             className={[
-              "inline-flex min-h-[34px] min-w-0 flex-1 basis-auto shrink-0 items-center justify-center gap-0.5 whitespace-nowrap rounded-full border px-[1.3cqw] text-[clamp(10px,4cqw,13px)] font-bold transition-colors active:scale-[0.98]",
+              "inline-flex min-h-[39px] min-w-0 flex-1 basis-auto shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[7px] px-1 text-[13px] font-bold leading-[1.15] tracking-[-0.03em] transition-colors active:scale-[0.98] max-[370px]:gap-0.5 max-[345px]:flex-col max-[345px]:gap-px",
               on
-                ? "border-[#0E7490] bg-[#0E7490] text-white"
-                : "border-gray-300 bg-white text-gray-600",
+                ? "bg-[#E5EFFF] text-[#154DBC]"
+                : "bg-white text-[#546177]",
             ].join(" ")}
           >
             <span>{LIST_SHARE_VIEW_LABEL[v]}</span>
-            <span className={on ? "text-white/80" : "text-gray-400"}>{counts[v]}</span>
+            <span className="text-[12px] tabular-nums">{counts[v]}</span>
           </button>
         );
       })}

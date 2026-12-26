@@ -203,7 +203,7 @@ export function BottomTabBar() {
       <div className={inChat ? "shrink-0" : "pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center"}>
         <nav
           data-bottom-tab-bar
-          className="pointer-events-auto w-full max-w-[430px] border-t border-gray-100 bg-white/95 backdrop-blur"
+          className="pointer-events-auto w-full max-w-[430px] border-t border-gray-100 bg-white"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >
           <div className="grid grid-cols-5 px-1 pt-1">

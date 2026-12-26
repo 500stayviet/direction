@@ -54,12 +54,13 @@ export function DealTypeFilter({
         data-testid="deal-filter-button"
         onClick={() => setOpen((v) => !v)}
         className={[
-          "inline-flex min-h-[34px] items-center gap-0.5 whitespace-nowrap rounded-full border px-[1.6cqw] text-[clamp(10px,4cqw,13px)] font-bold transition-colors active:scale-[0.98]",
+          "inline-flex h-full min-h-[39px] items-center gap-1 whitespace-nowrap rounded-[7px] px-1 text-[13px] font-bold tracking-[-0.03em] transition-colors active:scale-[0.98]",
           active
-            ? "border-sky-600 bg-sky-600 text-white"
-            : "border-gray-300 bg-white text-gray-600",
+            ? "bg-[#264FBC] text-white"
+            : "bg-white text-[#546177]",
         ].join(" ")}
       >
+        <svg viewBox="0 0 24 24" className="h-[15px] w-[15px] shrink-0 max-[370px]:hidden" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h9m5 0h4" /><circle cx="9.5" cy="7" r="2.5" /><circle cx="14.5" cy="17" r="2.5" /></svg>
         <span>필터</span>
         <span aria-hidden className="text-[10px]">▾</span>
       </button>
@@ -84,7 +85,7 @@ export function DealTypeFilter({
                   }}
                   className={[
                     "flex min-h-[44px] w-full items-center justify-between gap-2 px-3 text-left text-[14px]",
-                    on ? "bg-sky-50 font-bold text-sky-700" : "text-gray-700",
+                    on ? "bg-[#E9F1FF] font-bold text-[#234CB0]" : "text-gray-700",
                   ].join(" ")}
                 >
                   <span>{DEAL_FILTER_LABEL[f]}</span>

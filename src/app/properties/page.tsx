@@ -289,7 +289,7 @@ function PropertyListPageInner() {
           <PropertyListCard
             property={p}
             viewerId={myId}
-            variant="list"
+            variant="page"
             matchCount={matchCounts.get(p.id)}
             onOpen={() => openProperty(p)}
             onNavigate={openAddressNavi}
@@ -306,13 +306,14 @@ function PropertyListPageInner() {
                   canToggle={rights.canToggleShare}
                   onToggleNetwork={() => void actions.toggleNetwork(p)}
                   onToggleTeam={() => void actions.toggleTeam(p)}
-                  variant="label"
+                  variant="switch"
                   teamNew={isShareUnseen("properties", p.id, p)}
                 />
               ) : null
             }
             renderCard={(card) => (
               <SwipeRevealRow
+                revealActionsOnDrag
                 disabled={busy}
                 hintNudge={nudgeFirstCard && index === 0}
                 leftActionLabel={done ? "복구/수정" : "계약완료"}
@@ -370,7 +371,7 @@ function PropertyListPageInner() {
     );
 
   return (
-    <main className="-mx-4 min-h-dvh bg-gradient-to-b from-[#E0F2FE] from-0% to-[#F8FAFC] to-[360px] px-4 pb-4">
+    <main className="-mx-4 min-h-dvh bg-[#F0F4F8] shadow-[0_160px_0_#F0F4F8] px-3 pb-4 max-[370px]:px-[9px]">
       {routePending ? <RoutePendingNotice/> : null}
       <ListScrollShareTarget
         idPrefix="list-property"
@@ -389,15 +390,18 @@ function PropertyListPageInner() {
       <ListPageHeader kind="property" count={properties.length} loading={loading} />
       <PullToRefresh load={loadListedPropertiesList} disabled={loading} />
 
-      <div className="space-y-3 pb-2">
+      <div className="-mx-3 space-y-1.5 bg-[linear-gradient(#142D50_75px,transparent_75px)] px-3 pb-2 pt-px max-[370px]:-mx-[9px] max-[370px]:px-[9px]">
+        <div className="relative">
+        <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-[13px] top-1/2 z-[1] h-[19px] w-[19px] -translate-y-1/2 text-[#627289]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" /></svg>
         <ListSearchInput
           value={query}
           onChange={setQuery}
           placeholder="주소 · 호실 · 유형"
           aria-label="매물 검색"
-          className="min-h-[44px] rounded-[10px] border-sky-300 bg-white px-4 shadow-none"
+          className="min-h-[44px] !rounded-[13px] !border-[#D8E0E9] !pl-[41px] !pr-2.5 !text-[16px] placeholder:!text-[#617086]"
         />
-        <div className="@container flex w-full items-stretch gap-[3px]">
+        </div>
+        <div className="flex w-full items-stretch gap-1.5 rounded-[12px] bg-white p-[3px] shadow-[0_2px_5px_rgba(23,52,84,.07)] max-[370px]:gap-[3px]">
           <DealTypeFilter value={dealFilter} counts={dealCounts} onChange={setDealFilter} />
           <div className="min-w-0 flex-1">
             <ListShareFilter label="매물 공유 필터" value={shareView} counts={counts} onChange={setShareView} />
@@ -435,7 +439,7 @@ function PropertyListPageInner() {
             ) : null}
           </div>
         ) : (
-          <div className="space-y-px overflow-visible">
+          <div className="space-y-1.5 overflow-visible">
             {entries.map((entry, index) => renderEntry(entry, index))}
             {completed.length > 0 ? (
               <>

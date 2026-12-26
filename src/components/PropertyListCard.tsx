@@ -21,6 +21,7 @@ import {
 import { dealBlockColor } from "@/lib/customerDetailFormat";
 import { propertyListBasicFacts, propertyListConditions, listCardBudgetText } from "@/lib/listCardPresentation";
 import { ListCardInfo, ListMoveIn } from "@/components/ListMoveIn";
+import { ListPageCard } from "@/components/ListPageCard";
 import { ListConditionBadges } from "@/components/ListConditionBadges";
 import { formatSavedDate } from "@/lib/date";
 import { peekCurrentUser } from "@/lib/auth";
@@ -89,8 +90,8 @@ interface PropertyListCardProps {
   viewerId?: string;
   /** 고객 상세 전용 카드 — 있으면 기본 카드 대신 렌더링(기본 사용처는 영향 없음) */
   customCard?: ReactElement;
-  /** list: 매물 목록 전용 디자인(DESIGN-7). 기본은 기존 UI */
-  variant?: "default" | "list";
+  /** page: 매물리스트 페이지 · list: 방문 매물 불러오기·AI 비서 등에서 쓰는 이전 목록 카드 · 기본은 기존 UI */
+  variant?: "default" | "list" | "page";
   /** list 전용 — 삭제·제외를 뺀 유효 매칭 총수. undefined(로딩·실패)면 숫자를 보이지 않는다 */
   matchCount?: number;
   /** list 전용 — 키보드 Enter 로 카드 열기(탭과 같은 경로) */
@@ -169,7 +170,7 @@ export function PropertyListCard({
       ? p.partnerAgency?.name?.trim() || ""
       : "";
 
-  if (variant === "list" && !customCard) {
+  if (variant !== "default" && !customCard) {
     const newMatchTotal = badges.reduce((sum, b) => {
       if (b.kind !== "match" && b.kind !== "newMatch") return sum;
       const n = Number(b.label.match(/\d+/)?.[0] ?? "1");
@@ -197,6 +198,44 @@ export function PropertyListCard({
     const hasTopLabels = Boolean(lastViewed || hasNew || showMatchCount || (!done && right));
     const days = done || p.roomType === "토지" || rawMoveIn === "공실" || rawMoveIn === "협의가능" || rawMoveIn === "협의 가능"
       ? null : cardMoveInDays(moveInStart);
+    const actionLook = variant === "page" ? "round" : "square";
+    const actions = <>
+      {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton look={actionLook} onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
+      {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
+        <PropertyListPhoneSelectButton look={actionLook} label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />
+      ) : (
+        <PropertyListPhoneButton look={actionLook} contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} onCall={onCall} />
+      )}
+    </>;
+    if (variant === "page") {
+      return (
+        <ListPageCard
+          kind="property"
+          dealLabel={dealLabel}
+          dealColor={blockBg}
+          typeLabel={roomText}
+          done={done}
+          newMatchTotal={newMatchTotal}
+          matchCount={matchCount}
+          share={done ? null : right}
+          location={<>
+            <PropertyListAddress look="page" address={p.address} done={done} />
+            {!matchPartnerContact ? <PropertyListPlace look="page" place={propertyListPlaceLine(p)} done={done} /> : null}
+          </>}
+          actions={actions}
+          facts={facts}
+          moveInText={moveInListText}
+          days={days}
+          conditions={propertyListConditions(p)}
+          amount={amount}
+          saved={saved}
+          sharer={listSharer}
+          onOpen={onOpen}
+          renderCard={renderCard}
+          className={className}
+        />
+      );
+    }
     const budget = amount ? (
       <p data-testid="property-card-budget" className={["mt-auto pt-[3px] min-w-0 max-w-full text-right text-[20px] font-extrabold leading-[1.1] tracking-tight break-keep [overflow-wrap:anywhere] max-[340px]:text-[17px]", done ? "text-gray-500" : "text-gray-900"].join(" ")}>{amount}</p>
     ) : null;
@@ -270,15 +309,8 @@ export function PropertyListCard({
               {done ? <span className="text-[10px] font-bold leading-none">계약완료</span> : null}
             </div>
             <div className={["flex min-w-0 flex-1 flex-col px-2.5 pb-1", hasTopLabels ? "pt-3" : "pt-1.5"].join(" ")}>
-              <ListCardInfo actions={<>
-                {onNavigate && propertyListBaseAddress(p.address) ? <PropertyListNaviButton onNavigate={() => onNavigate(propertyListBaseAddress(p.address))} /> : null}
-                {listContacts.length === 0 && !matchPartnerContact && canRecheckSharedPhone(p, viewer) && onPhoneChoice ? (
-                  <PropertyListPhoneSelectButton label="공유 연락처 확인" onSelect={() => onPhoneChoice(p.id)} />
-                ) : (
-                  <PropertyListPhoneButton contacts={listContacts} onSelect={onPhoneChoice ? () => onPhoneChoice(p.id) : undefined} onCall={onCall} />
-                )}
-              </>}>
-                <PropertyListAddress listCard address={p.address} done={done} />
+              <ListCardInfo actions={actions}>
+                <PropertyListAddress look="list" address={p.address} done={done} />
                 {!matchPartnerContact ? <PropertyListPlace place={propertyListPlaceLine(p)} done={done} /> : null}
                 {facts.length > 0 ? (
                   <p data-testid="property-card-facts" className={["mt-auto break-keep text-[12.5px] font-semibold leading-[1.15] [overflow-wrap:anywhere] max-[380px]:text-[12px]", done ? "text-gray-400" : "text-gray-600"].join(" ")}>
