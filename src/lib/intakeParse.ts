@@ -3726,11 +3726,14 @@ export function applyIntakeToProperty(
       parsed.gu ||
       (parsed.dong ? resolveGuFromDong(parsed.dong) : undefined) ||
       "";
-    next.address = composeSeoulAddress(
-      gu,
-      parsed.dong ?? "",
-      parsed.jibun ?? ""
-    );
+    // 여러 구에 있는 동은 동만 남기지 않는다. 주소를 비워 두고 구부터 다시 입력받는다.
+    if (gu || !parsed.dong) {
+      next.address = composeSeoulAddress(
+        gu,
+        parsed.dong ?? "",
+        parsed.jibun ?? ""
+      );
+    }
   }
   if (parsed.roomNo) next.roomNo = parsed.roomNo;
   if (parsed.buildingName) next.buildingName = parsed.buildingName;

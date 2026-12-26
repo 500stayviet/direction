@@ -560,6 +560,14 @@ describe("parseIntakeText", () => {
     assert.equal(parsed.gu, undefined);
   });
 
+  it("매물 주소: 한 구에만 있는 동은 구를 함께 채우고, 겹치는 동은 동만 남기지 않는다", () => {
+    const apply = (text: string) =>
+      applyIntakeToProperty(createEmptyProperty(), parseIntakeText(text, "property")).address;
+    assert.equal(apply("원룸 전세 성내동"), "서울특별시 강동구 성내동");
+    assert.equal(apply("원룸 전세 신사동"), createEmptyProperty().address);
+    assert.equal(apply("원룸 전세 은평구 신사동"), "서울특별시 은평구 신사동");
+  });
+
   it("겹치는 동도 구가 있으면 그 구를 쓴다", () => {
     const parsed = parseIntakeText("원룸 전세 은평구 신사동", "customer");
     assert.equal(parsed.dong, "신사동");

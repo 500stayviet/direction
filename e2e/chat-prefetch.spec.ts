@@ -40,6 +40,8 @@ type Calls = { list: number; messages: Record<string, number>; writes: string[] 
 async function mockChat(page: Page, delay: { list?: number; messages?: number } = {}): Promise<Calls> {
   const calls: Calls = { list: 0, messages: {}, writes: [] };
   const wait = (ms?: number) => (ms ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
+  // 실시간 연결 직후 신호는 목록을 무효화해 방 미리 조회를 중단시킨다(앱의 의도된 규칙) — 요청 수를 재는 시험에서는 연결을 막는다
+  await page.routeWebSocket(/\/realtime\//, () => {});
   await page.route(/\/api\/property-inquiries(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== "GET") {
       calls.writes.push(`${route.request().method()} ${route.request().url()}`);

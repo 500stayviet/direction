@@ -14,6 +14,8 @@ export interface ReviewRowDef {
   stepId: string;
   /** 표시용 값. 비어 있으면 미입력 */
   value: string;
+  /** `입력 필요`일 때도 보여 줄, 이미 채워진 부분 */
+  partial?: string;
   /** 이 행의 필수 검증 키 (검증에서 빠진 키가 있으면 `입력 필요`) */
   fieldKeys: readonly string[];
 }

@@ -28,7 +28,7 @@ import {
   onlyDigits,
 } from "@/lib/format";
 import { composeRestAddress, validateUnitAddress } from "@/lib/propertyRoomNo";
-import { isPlaceholderAddress } from "@/lib/seoulRegions";
+import { isPlaceholderAddress, parseJibunDetail, parseSeoulAddress } from "@/lib/seoulRegions";
 import { formatPreferredLocationLabel } from "@/lib/preferredLocation";
 import {
   visibleConditions,
@@ -520,6 +520,12 @@ export function propertyUnitError(
   return validateUnitAddress(property.unitAddress, { required: true });
 }
 
+/** 구·동은 채워졌고 지번만 없을 때 확인 화면에 보여 줄 문구 */
+function addressWithoutJibun(address: string | undefined): string | undefined {
+  const { gu, dong, detail } = parseSeoulAddress(address ?? "");
+  return gu && dong && !parseJibunDetail(detail).main ? `${gu} ${dong} · 지번 필요` : undefined;
+}
+
 export function propertyReviewRows(
   property: Property,
   opts: PropertyDraftOptions = {}
@@ -615,7 +621,7 @@ export function propertyReviewRows(
     rows.push({ key: "maintenance", label: "관리비", stepId: "money", value: maintenance, fieldKeys: ["maintenance"] });
   }
   rows.push(
-    { key: "address", label: "주소", stepId: "address", value: address, fieldKeys: ["address", UNIT_ADDRESS_FIELD] },
+    { key: "address", label: "주소", stepId: "address", value: address, partial: addressWithoutJibun(property.address), fieldKeys: ["address", UNIT_ADDRESS_FIELD] },
     { key: "moveIn", label: "입주 가능일", stepId: "moveIn", value: moveIn, fieldKeys: ["moveIn"] },
     { key: "loan", label: "대출", stepId: "conditions", value: yesNo("", property.loanAvailable).trim(), fieldKeys: ["loan"] },
     {

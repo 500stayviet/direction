@@ -766,7 +766,9 @@ export function RegistrationStepper({
           const statusText =
             row.status === "filled" ? "" : STATUS_TEXT[row.status];
           const valueText =
-            row.status === "filled" || row.status === "reselect" || row.status === "check" ? row.value : "";
+            row.status === "filled" || row.status === "reselect" || row.status === "check"
+              ? row.value
+              : row.status === "required" ? (row.partial ?? "") : "";
           return (
             <button
               key={row.key}
@@ -810,7 +812,7 @@ export function RegistrationStepper({
                     ) : null}
                   </>
                 ) : (
-                  STATUS_TEXT[row.status]
+                  valueText || STATUS_TEXT[row.status]
                 )}
               </span>
               <svg

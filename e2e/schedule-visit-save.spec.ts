@@ -138,7 +138,7 @@ test("일정 저장 이후에만 비공개로 추가하고 부분 실패·응답
   }
 });
 
-test("직접 입력한 공동중개 매물을 등록하면 출처만 바뀌고 상세·수정·불러오기에 두 배지가 보인다",async({page})=>{
+test("직접 입력한 공동중개 매물을 등록하면 출처가 상세·수정·불러오기에 반영된다",async({page})=>{
   requireE2eBackendEnv(test);
   const user=uniqueUser("schjoint");
   let owner:string|undefined;
@@ -166,8 +166,9 @@ test("직접 입력한 공동중개 매물을 등록하면 출처만 바뀌고 �
     await expect(page.locator("[data-visit-slot] [data-loaded-badge]")).toHaveText(["내 매물"]);
     await button(page,"방문 매물 불러오기").click();
     await page.getByRole("tab",{name:/내 매물/}).click();
-    const row=page.locator("label").filter({has:page.getByRole("checkbox"),hasText:"301-7"});
-    await expect(row.locator("[data-loaded-badge]")).toHaveText(["내 매물"]);
+    const row=page.getByRole("group",{name:/카드/}).filter({hasText:"301-7"});
+    // 불러오기 목록은 원본 매물 카드를 쓴다 — 배지 대신 `내 매물` 탭과 등록자 `나`로 구분한다.
+    await expect(row).toContainText(/·\s*나/);
   }finally{await purgeE2eUser(owner)}
 });
 

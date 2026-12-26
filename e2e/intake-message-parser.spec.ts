@@ -46,8 +46,9 @@ test("매물 메시지 입력: 가격·날짜·유/무를 칸에 넣고 메모 �
     await expect(row("roomType")).toContainText("원룸");
     await expect(row("dealType")).toContainText("매매");
     await expect(row("money")).toContainText("1억");
-    // 지번이 없는 동 이름만으로는 주소를 채우지 않고 입력을 요청한다.
+    // 한 구에만 있는 동은 구를 함께 채워 보여 주고, 지번은 입력을 요청한다.
     await expect(row("address")).toHaveAttribute("data-review-status", "required");
+    await expect(row("address")).toContainText("강동구 성내동 · 지번 필요");
     await expect(row("loan")).toContainText("무");
     // 매매는 전세보증보험·주차를 확인 항목에서 뺀다.
     await expect(row("parking")).toHaveCount(0);

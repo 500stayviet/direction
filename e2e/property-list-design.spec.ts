@@ -89,18 +89,21 @@ for (const width of [320, 360, 390, 430]) {
         await choices.getByRole("button", {name:"취소"}).click();
         await expect(choices).toHaveCount(0);
       }
-      const addressBox = await address.boundingBox();
-      const phoneBox = await phone.boundingBox();
-      const budgetBox = await budget.boundingBox();
-      const iconBox = await icon.boundingBox();
-      expect(addressBox && phoneBox && budgetBox && iconBox && Math.abs(iconBox.y - phoneBox.y) <= 1 && iconBox.x < phoneBox.x && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
-      expect(phoneBox && phoneBox.height >= 44 && iconBox && iconBox.height >= 44).toBeTruthy();
-      const dateRow = await card.getByTestId("property-card-move-in").locator("..").boundingBox();
-      const facts = await card.getByTestId("property-card-facts").boundingBox();
-      expect(addressBox && iconBox && addressBox.x + addressBox.width <= iconBox.x &&
-        Math.abs(addressBox.y - iconBox.y) <= 1).toBeTruthy();
-      expect(dateRow && iconBox && dateRow.y >= iconBox.y + iconBox.height).toBeTruthy();
-      expect(facts && dateRow && Math.abs(dateRow.y - facts.y - facts.height - 1) < 0.1).toBeTruthy();
+      // 위치를 하나씩 재는 사이에 화면이 움직이면 어긋나므로 자리 잡을 때까지 묶어서 다시 잰다.
+      await expect(async () => {
+        const addressBox = await address.boundingBox();
+        const phoneBox = await phone.boundingBox();
+        const budgetBox = await budget.boundingBox();
+        const iconBox = await icon.boundingBox();
+        expect(addressBox && phoneBox && budgetBox && iconBox && Math.abs(iconBox.y - phoneBox.y) <= 1 && iconBox.x < phoneBox.x && phoneBox.y + phoneBox.height <= budgetBox.y).toBeTruthy();
+        expect(phoneBox && phoneBox.height >= 44 && iconBox && iconBox.height >= 44).toBeTruthy();
+        const dateRow = await card.getByTestId("property-card-move-in").locator("..").boundingBox();
+        const facts = await card.getByTestId("property-card-facts").boundingBox();
+        expect(addressBox && iconBox && addressBox.x + addressBox.width <= iconBox.x &&
+          Math.abs(addressBox.y - iconBox.y) <= 1).toBeTruthy();
+        expect(dateRow && iconBox && dateRow.y >= iconBox.y + iconBox.height).toBeTruthy();
+        expect(facts && dateRow && Math.abs(dateRow.y - facts.y - facts.height - 1) < 0.1).toBeTruthy();
+      }).toPass({ timeout: 5_000 });
       const article = await card.locator("article").boundingBox();
       expect(article).not.toBeNull();
       expect(article!.height).toBeLessThanOrEqual(width === 430 ? 155 : 180);

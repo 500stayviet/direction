@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { dealFilterParam, parseDealFilter, type DealFilter } from "@/lib/listDealFilter";
 
 /**
@@ -10,7 +10,6 @@ import { dealFilterParam, parseDealFilter, type DealFilter } from "@/lib/listDea
  * `useSearchParams` 를 쓰므로 Suspense 안에서 호출해야 한다.
  */
 export function useDealTypeFilter(): [DealFilter, (next: DealFilter) => void] {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const filter = parseDealFilter(searchParams.get("dealType"));
@@ -24,9 +23,10 @@ export function useDealTypeFilter(): [DealFilter, (next: DealFilter) => void] {
       if (v) params.set("dealType", v);
       else params.delete("dealType");
       const qs = params.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      // 새로고침 뒤 router.replace 로 쿼리를 모두 지우면 반영되지 않아 history API 를 쓴다(Next 가 동기화한다)
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
     },
-    [pathname, router, searchParams]
+    [pathname, searchParams]
   );
   return [filter, setFilter];
 }
