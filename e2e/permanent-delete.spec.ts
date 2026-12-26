@@ -3,6 +3,7 @@ import {
   getAppAuth,
   insertCustomer,
   insertSchedule,
+  futureYmd,
   loginViaUi,
   prepareAppPage,
   purgeE2eUser,
@@ -43,7 +44,8 @@ test("고객 상세 영구 삭제: 경고 → 취소는 유지, 확인은 원본
       ownerUserId: userId,
       name: `삭제${user.username}`,
     });
-    const sch = await insertSchedule({ ownerUserId: userId, customerId: id });
+    // 가까운 날짜면 `다가오는 일정` 알림창이 상세의 버튼을 가린다
+    const sch = await insertSchedule({ ownerUserId: userId, customerId: id, visitDate: futureYmd(10) });
 
     await prepareAppPage(page);
     await page.goto(`/customers/${id}`);

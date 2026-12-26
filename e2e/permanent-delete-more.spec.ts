@@ -4,6 +4,7 @@ import {
   getAppAuth,
   insertCustomer,
   insertSchedule,
+  futureYmd,
   insertSharedProperty,
   loginViaUi,
   prepareAppPage,
@@ -95,8 +96,9 @@ test("일정 상세: 비공유는 영구 삭제, 공유 중은 차단", async ({
   try {
     const s = await signupLogin(page, "pdels2");
     userId = s.userId;
-    const own = await insertSchedule({ ownerUserId: userId, guestName: "삭제대상" });
-    const shared = await insertSchedule({ ownerUserId: userId, guestName: "공유대상" });
+    // 가까운 날짜면 `다가오는 일정` 알림창이 상세의 버튼을 가린다
+    const own = await insertSchedule({ ownerUserId: userId, guestName: "삭제대상", visitDate: futureYmd(10) });
+    const shared = await insertSchedule({ ownerUserId: userId, guestName: "공유대상", visitDate: futureYmd(11) });
     await serviceSupabase()
       .from("schedules")
       .update({ workspace_shared: true })
