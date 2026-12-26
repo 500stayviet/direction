@@ -2,13 +2,15 @@
 
 ## 상태와 범위
 
-기존 디자인 브랜치의 기준 커밋 915f838에서 원래 작업 환경의 254개 변경 파일을 전부 확인할 수 없었다. 저장된 PNG, HTML, Markdown, ZIP 원본을 대조해 복구 가능한 자료를 정리한다. 비교용 이미지/HTML에서 확정 여부를 임의로 추정하지 않는다. 앱 코드와 실제 배포는 변경하지 않는다. 이 기록은 원본 문서의 대체본이 아니라 확인한 결정 사항을 보완하는 복구 보고서다.
+기존 디자인 브랜치의 기준 커밋 915f838에서 원래 작업 환경의 254개 변경 파일을 전부 확인할 수 없었다. 저장된 PNG, HTML, Markdown, ZIP 원본을 대조해 복구 가능한 자료를 정리한다. 비교용 이미지/HTML에서 확정 여부를 임의로 추정하지 않는다. 앱 코드와 실제 배포는 변경하지 않는다. 기존 브랜치 3,652개 파일과 대조했으며 복구된 파일 191개를 고유 변경 자료로 분류했다. 130개 과거 ZIP 이미지 항목(고유 86개)은 이미 존재해 중복 제외했고, 승인 ZIP과 별도 보관 이미지 사이의 중복 2개도 제외했다. 이 기록은 원본 문서의 대체본이 아니라 확인한 결정 사항을 보완하는 복구 보고서다.
 
 - [방문 매물 순차 등록 확정 원본](../design-mockups/schedule-registration/confirmed/visit-120-sequential-registration/README.md)
 - [보관 자료 목록](../design-mockups/schedule-registration/review/recovered-2026-12-26/README.md)
-- 기존 일정 등록·수정 폼 규칙은 원본 확보, 후속 업로드 대상.
-- [1~119차 결정 기록 Markdown 복구본](../DESIGN_DECISIONS_001_119.md): 119개 차수별 기록을 모두 보관 HTML에서 추출했으며 참조 경로 96개를 확인했다. 기존 결정 및 변경 의도 복구 결과. 당시 요청·기록에 근거한 이유와 설계상 추론, 미확인 항목을 구분한다. 추론이 사용자 확정 의도를 의미하지 않는다.
-- 계약서 작성과 잔금 일정의 등록·수정 기준은 [시안 HTML](../design-mockups/schedule-registration/review/recovered-2026-12-26/contract-and-balance/contract-schedule.html)을 확인한다. 종합 비교 HTML은 후속 반영 대상.
+- [기존 일정 등록·수정 폼 규칙](../design-mockups/schedule-registration/review/recovered-2026-12-26/rules/schedule-form-rules.md)
+- [1~119차 결정 기록 Markdown 복구본](../DESIGN_DECISIONS_001_119.md): 119개 차수별 기록을 보관 HTML에서 추출했으며 기존 참조 경로 96개를 확인했다.
+- [카드 결정 복구 참고](../DESIGN_CARD_DECISIONS_RECOVERED.md): 원본 카드 보고서와 구분한다.
+- [1~119차 결정 기록 HTML](../design-mockups/schedule-registration/review/recovered-2026-12-26/design-history/design-decisions-001-119.html): 기존 결정 및 변경 의도 복구 결과. 당시 요청·기록에 근거한 이유와 설계상 추론, 미확인 항목을 구분한다. 추론이 사용자 확정 의도를 의미하지 않는다.
+- 계약서 작성 등록·수정은 [계약서 작성 시안 HTML](../design-mockups/schedule-registration/review/recovered-2026-12-26/contract-and-balance/contract-schedule.html), 잔금일정 검토는 [계약서 작성·잔금 종합 비교 HTML](../design-mockups/schedule-registration/review/recovered-2026-12-26/contract-and-balance/schedule-forms.html)을 확인한다. 종합 비교 HTML의 잔금 탭은 검토용이며 이후 공동중개 배지 및 보증금 결정 전의 자료다. 최신 조건은 아래 기록을 우선한다.
 
 ## 공통 디자인·기능 기록 규칙
 

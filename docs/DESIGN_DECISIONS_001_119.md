@@ -2890,4 +2890,3 @@ A2-2에서 구분선을 빼고 10px 간격을 시험했다. 이 선택은 69차�
 **관련 원본 또는 최종 참조**
 - [design-mockups/property-registration/confirmed/edit-119-expand-B.png](design-mockups/property-registration/confirmed/edit-119-expand-B.png)
 - DESIGN_WORKFLOW.md
-
