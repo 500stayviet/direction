@@ -2382,6 +2382,72 @@ describe("11-b 매매 고객 대화 flags", () => {
 const prgCardIds = (steps: Parameters<typeof propertyTalkCards>[0]) =>
   propertyTalkCards(steps).map((c) => c.id);
 
+describe("신규 매물 대화 — 관리비 질문", () => {
+  const rent = {
+    roomType: { roomType: "아파트" as const, options: [] },
+    dealType: { dealType: "월세" as const, options: [] },
+  };
+  const opts = { splitConditions: true, keepSaleTenant: true, requireContactRole: true };
+  const at = (steps: Parameters<typeof propertyTalkCards>[0], key: string) =>
+    talkGuideSteps("property", steps.roomType?.roomType, steps.dealType?.dealType, opts).findIndex((l) => l.key === key);
+  const say = (text: string, key: string, steps: Parameters<typeof propertyTalkCards>[0] = rent) =>
+    parseIntakeStepChain(text, at(steps, key), "property", steps, new Date(), opts).commits;
+
+  it("전세·월세만 금액 바로 뒤에 묻고 매매·토지·고객·구형 가이드는 묻지 않는다", () => {
+    for (const deal of ["전세", "월세"] as const) {
+      const card = propertyTalkCards({ ...rent, dealType: { dealType: deal, options: [] } }).find((c) => c.id === "money");
+      assert.deepEqual(card?.voiceKeys, ["money", "maintenance"], deal);
+    }
+    const sale = propertyTalkCards({ ...rent, dealType: { dealType: "매매", options: [] } }).find((c) => c.id === "money");
+    assert.deepEqual(sale?.voiceKeys, ["money"]);
+    assert.ok(!talkGuideSteps("property", "토지", "월세", opts).some((l) => l.key === "maintenance"));
+    assert.ok(!talkGuideSteps("customer", "아파트", "월세", opts).some((l) => l.key === "maintenance"));
+    assert.ok(!talkGuideSteps("property", "아파트", "월세").some((l) => l.key === "maintenance"));
+  });
+
+  it("금액·없음을 만원 단위로 읽는다", () => {
+    const cases: [string, number][] = [
+      ["15만원", 15], ["15", 15], ["15만 원이요", 15], ["십오만원", 15], ["관리비 15만원", 15], ["관리비는 이십만 원입니다", 20],
+      ["월 7만원", 7], ["한 달에 10만원", 10], ["150,000원", 15], ["150000원", 15], ["만원", 1], ["10만 5천원", 11], ["네 15만원", 15],
+      ["없음", 0], ["없어요.", 0], ["관리비 없음", 0], ["관리비는 없습니다", 0], ["0원", 0], ["무료", 0],
+    ];
+    for (const [text, fee] of cases) {
+      const row = say(text, "maintenance")[0];
+      assert.equal(row?.key, "maintenance", text);
+      assert.equal(row?.partial.maintenanceFee, fee, text);
+    }
+    assert.equal(say("15만원", "maintenance")[0]?.display, "관리비 15만원");
+    assert.equal(say("없음", "maintenance")[0]?.display, "관리비 없음");
+  });
+
+  it("관리비로 볼 수 없는 말은 받지 않고 다시 묻는다", () => {
+    for (const text of ["음", "모르겠어요", "3억", "1월 5일", "보증금", "5천원", "이천만원"]) {
+      assert.deepEqual(say(text, "maintenance"), [], text);
+    }
+  });
+
+  it("금액과 함께 말한 관리비는 관리비 답으로 옮기고 금액에는 남기지 않는다", () => {
+    for (const [text, fee] of [["보증금 5000 월세 120 관리비 15만원", 15], ["보증금 5000 월세 120 관리비 없음", 0]] as const) {
+      const rows = Object.fromEntries(say(text, "money").map((r) => [r.key, r]));
+      assert.equal(rows.maintenance?.partial.maintenanceFee, fee, text);
+      assert.equal(rows.money?.partial.maintenanceFee, undefined, text);
+      assert.equal(rows.money?.partial.monthlyRent, 120, text);
+      assert.ok(!rows.money?.display.includes("관리"), text);
+    }
+    assert.deepEqual(say("보증금 5000 월세 120", "money").map((r) => r.key), ["money"]);
+  });
+
+  it("관리비까지 답해야 금액 카드의 입력 필요가 사라지고 확인 화면으로 넘어간다", () => {
+    const money = { ...rent, money: { deposit: 5000, monthlyRent: 120, dealType: "월세" as const, options: [] } };
+    assert.deepEqual(propertyTalkCardMissing(money, "money"), ["maintenance"]);
+    const done = { ...money, maintenance: { maintenanceFee: 0, options: [] } };
+    assert.deepEqual(propertyTalkCardMissing(done, "money"), []);
+    assert.equal(buildIntakeFromSteps(done, "property", { splitConditions: true }).maintenanceFee, 0);
+    const sale = { ...done, dealType: { dealType: "매매" as const, options: [] } };
+    assert.equal(buildIntakeFromSteps(sale, "property", { splitConditions: true }).maintenanceFee, undefined);
+  });
+});
+
 describe("PRG1 신규 매물 대화 카드", () => {
   it("거래종류 → 유형 → 금액 → 주소 → 날짜 → 조건 → 연락처 → 추가내용 순서로 거친다", () => {
     const list = prgCardIds({

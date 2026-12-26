@@ -448,7 +448,7 @@ export function PropertyRegistrationFlow({
   return (
     <>
       <FlowLook navy={navy}>{intake.overlay}</FlowLook>
-      {/* 대화로 입력은 아직 기존 모양이라 새 디자인 영역 밖에 둔다 */}
+      {/* 대화로 입력은 화면 전체를 쓰는 자체 디자인이라 등록 화면 영역 밖에 둔다 */}
       {intake.talkPage}
       <FlowLook navy={navy} page hidden={Boolean(intake.talkPage)}>
       {header}

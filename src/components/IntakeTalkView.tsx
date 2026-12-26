@@ -5,21 +5,40 @@ import { AlertDot, RegIcon } from "@/components/RegIcons";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PROPERTY_OPTIONS } from "@/lib/constants";
 import { moneyStepExample, type IntakeStepKey } from "@/lib/intakeSteps";
+import type { IntakeKind } from "@/lib/intakeParse";
 import type { DealType } from "@/lib/types";
 
 /**
- * 고객 등록 → 대화로 입력 화면(보여 주기만 한다. 음성 인식·진행 규칙은 IntakeTalkModal이 맡는다).
+ * 고객·매물 등록 → 대화로 입력 화면(보여 주기만 한다. 음성 인식·진행 규칙은 IntakeTalkModal이 맡는다).
  * 지금 질문 하나만 가운데에 두고, 이미 답한 내용은 제목줄 아래 한 줄로 작게 모은다.
  */
 
-export type CustomerTalkChip = {
+export type IntakeTalkChip = {
   key: IntakeStepKey;
   label: string;
   /** 입력 필요: 필수인데 비어 있음 · 건너뜀: 비워 둔 선택 항목 */
   state?: { cardId: string; text: "입력 필요" | "건너뜀" };
 };
 
-type CustomerTalkViewProps = {
+type PhoneKey = "tenantPhone" | "landlordPhone";
+
+/** 매물 연락처 질문: 누구 번호인지 고른 뒤 그 번호를 받는다 */
+export type IntakeTalkContact = {
+  /** 임대인(매매는 매도인) */
+  ownerRole: string;
+  /** 아직 누구 번호인지 고르지 않았으면 역할 버튼만 보인다 */
+  needsRole: boolean;
+  onPickRole: (key: PhoneKey) => void;
+  /** 첫 번호를 받는 동안 바로 바꿀 수 있는 다른 역할 */
+  switchTo?: PhoneKey;
+  /** 이미 받은 다른 역할의 번호 */
+  saved?: { key: PhoneKey; phone: string };
+  /** 번호를 모를 때 넘어가는 방법 안내 */
+  showSkipHint: boolean;
+};
+
+type IntakeTalkViewProps = {
+  kind: IntakeKind;
   hidden: boolean;
   cardId: string;
   questionKey: IntakeStepKey;
@@ -31,15 +50,18 @@ type CustomerTalkViewProps = {
   example: string;
   roomType?: string;
   dealType?: DealType | "";
-  chips: CustomerTalkChip[];
+  chips: IntakeTalkChip[];
   onSelectChip: (key: IntakeStepKey) => void;
   /** 옵션 고르기 질문일 때만 넘긴다 */
   pickedOptions?: readonly string[];
   onToggleOption: (option: string) => void;
+  /** 매물 연락처 질문일 때만 넘긴다 */
+  contact?: IntakeTalkContact;
   error: string;
   notice: string;
   listening: boolean;
   live: string;
+  listeningText?: string;
   speechSupported: boolean;
   primaryLabel: string;
   reviewReady: boolean;
@@ -71,12 +93,15 @@ function Halves({ left, right, className }: { left: string; right: string; class
   );
 }
 
-function QuestionExample({ questionKey, example, roomType, dealType }: {
+function QuestionExample({ kind, questionKey, example, roomType, dealType }: {
+  kind: IntakeKind;
   questionKey: IntakeStepKey;
   example: string;
   roomType?: string;
   dealType?: DealType | "";
 }) {
+  const property = kind === "property";
+  const [yes, no] = property ? ["가능", "불가"] : ["필요", "무관"];
   switch (questionKey) {
     case "dealType":
       return <p className={`${EXAMPLE} text-[30px] max-[345px]:text-[26px]`}>예) 매매, 전세, 월세</p>;
@@ -115,15 +140,19 @@ function QuestionExample({ questionKey, example, roomType, dealType }: {
         </div>
       );
     case "loan":
-      return <Halves left="대출 필요" right="대출 무관" className="text-[21px]" />;
+      return <Halves left={`대출 ${yes}`} right={`대출 ${no}`} className="text-[21px]" />;
     case "insurance":
-      return <Halves left="보증보험 필요" right="보증보험 무관" className="text-[clamp(16px,4.9vw,19px)]" />;
+      return <Halves left={`보증보험 ${yes}`} right={`보증보험 ${no}`} className="text-[clamp(16px,4.9vw,19px)]" />;
     case "parking":
-      return <Halves left="주차 필요" right="주차 무관" className="text-[21px]" />;
+      return <Halves left={`주차 ${yes}`} right={`주차 ${no}`} className="text-[21px]" />;
     case "elevator":
+      if (property) return <Halves left="엘리베이터 유" right="엘리베이터 무" className="text-[clamp(16px,4.9vw,19px)]" />;
       return <Halves left="엘리베이터 필요" right="엘리베이터 무관" className="text-[clamp(14px,4.3vw,17px)]" />;
     case "options":
+      if (property) return <Halves left="에어컨, 세탁기" right="옵션 없음" className="text-[clamp(16px,5.1vw,20px)]" />;
       return <Halves left="옵션 필요" right="옵션 무관" className="text-[21px]" />;
+    case "maintenance":
+      return <Halves left="15만원" right="관리비 없음" className="text-[21px]" />;
     case "name":
       return (
         <div className={`flex items-center justify-center whitespace-nowrap text-[21px] max-[345px]:text-[18px] ${EXAMPLE}`}>
@@ -138,13 +167,13 @@ function QuestionExample({ questionKey, example, roomType, dealType }: {
     case "notes": {
       const home = !["토지", "건물", "상가", "사무실"].includes(roomType ?? "");
       return (
-        <p className={`text-[21px] leading-[30px] max-[345px]:text-[19px] ${EXAMPLE}`}>
-          예) {home ? "고층에 남향이면 좋겠어요" : example}
+        <p className={`text-[21px] leading-[30px] text-balance break-keep max-[345px]:text-[19px] ${EXAMPLE}`}>
+          예) {!home ? example : property ? <>현관·호실 비밀번호,<br />남향 저층</> : "고층에 남향이면 좋겠어요"}
         </p>
       );
     }
     case "money":
-      return <p className={`text-[21px] leading-[30px] ${EXAMPLE}`}>예) {moneyStepExample(dealType || undefined)}</p>;
+      return <p className={`text-[21px] leading-[30px] ${EXAMPLE}`}>예) {property ? example : moneyStepExample(dealType || undefined)}</p>;
     default:
       return <p className={`text-[21px] leading-[30px] ${EXAMPLE}`}>예) {example}</p>;
   }
@@ -210,7 +239,7 @@ function TalkWave({ talking }: { talking: boolean }) {
   );
 }
 
-function ChipRow({ chips, onSelect }: { chips: CustomerTalkChip[]; onSelect: (key: IntakeStepKey) => void }) {
+function ChipRow({ chips, onSelect }: { chips: IntakeTalkChip[]; onSelect: (key: IntakeStepKey) => void }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const count = chips.length;
   // 방금 답한 내용이 보이도록 끝으로 옮긴다
@@ -307,7 +336,7 @@ function PinkNotice({ children, testId }: { children: ReactNode; testId: string 
       className="mt-2 flex min-h-[42px] items-center justify-center gap-2.5 rounded-[10px] bg-[#FFF0EF] px-3 py-1.5 text-center text-[14px] font-bold leading-[19px] tracking-[-0.04em] text-[#A62B31]"
     >
       <AlertDot />
-      <span className="min-w-0 break-keep">{children}</span>
+      <span className="min-w-0 whitespace-pre-line break-keep">{children}</span>
     </p>
   );
 }
@@ -315,8 +344,39 @@ function PinkNotice({ children, testId }: { children: ReactNode; testId: string 
 const WIDE_BUTTON = `mx-auto flex h-11 w-full max-w-[265px] items-center justify-center rounded-[13px] bg-[#23477F] text-[16px] font-bold tracking-[-0.04em] text-white active:bg-[#1B3967] ${FOCUS}`;
 const SIDE_BUTTON = `inline-flex h-12 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded-full text-[17px] font-bold tracking-[-0.05em] text-[#142D49] active:bg-black/5 disabled:text-[#9AA9BA] disabled:active:bg-transparent max-[345px]:gap-1 max-[345px]:text-[15px] ${FOCUS}`;
 
-export function CustomerTalkView(p: CustomerTalkViewProps) {
-  const title = p.pickedOptions ? "어떤 옵션이 필요하세요?" : p.title;
+const ROLE_BUTTON = `rounded-full bg-[#E8EFFA] font-bold tracking-[-0.05em] text-[#1D3A6B] active:bg-[#D8E4F6] ${FOCUS}`;
+
+function ContactRoleQuestion({ contact }: { contact: IntakeTalkContact }) {
+  return (
+    <div
+      className="mt-4 border-y border-[#D3DFEA] pb-[26px] pt-[22px]"
+      data-testid="intake-talk-contact-role"
+      aria-current="step"
+    >
+      <p className="text-[17px] font-semibold leading-6 tracking-[-0.05em] text-[#52647C] max-[345px]:text-[15px]">
+        누구의 번호인지 말하거나 선택해 주세요.
+      </p>
+      <div className="-mx-1 mt-5 grid grid-cols-2 gap-3">
+        {(["tenantPhone", "landlordPhone"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => contact.onPickRole(key)}
+            data-testid={`intake-talk-role-${key}`}
+            className={`h-14 text-[21px] ${ROLE_BUTTON}`}
+          >
+            {key === "tenantPhone" ? "임차인" : contact.ownerRole}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function IntakeTalkView(p: IntakeTalkViewProps) {
+  const title = p.pickedOptions
+    ? "어떤 옵션이 필요하세요?"
+    : p.questionKey === "maintenance" ? "관리비는 얼마인가요?" : p.title;
   const itemName = p.pickedOptions ? "옵션 선택" : p.itemName;
   const showManual = !p.speechSupported || Boolean(p.error);
   const showMemoEmpty = p.memoEmpty && !showManual;
@@ -329,7 +389,7 @@ export function CustomerTalkView(p: CustomerTalkViewProps) {
       <div className="shrink-0">
         <PageHeader
           variant="navy"
-          title="고객 - 대화로 입력"
+          title={p.kind === "property" ? "매물 - 대화로 입력" : "고객 - 대화로 입력"}
           subtitle="말하면 다음 질문이 열려요."
           onBack={p.onClose}
         />
@@ -354,45 +414,79 @@ export function CustomerTalkView(p: CustomerTalkViewProps) {
           ) : p.notice ? (
             <PinkNotice testId="intake-talk-notice">{p.notice}</PinkNotice>
           ) : null}
-          <div
-            className={`${p.error || p.notice ? "mt-3" : "mt-4"} border-y border-[#D3DFEA] pb-[26px] pt-[17px]`}
-            data-testid={`intake-talk-row-${p.questionKey}`}
-            aria-current="step"
-          >
-            <p className="flex items-center justify-center gap-2.5 text-[24px] font-extrabold leading-8 tracking-[-0.05em] text-[#1D3A5F]">
-              <span className="h-4 w-1 rounded-full bg-[#F04444]" aria-hidden />
-              {itemName}
-            </p>
-            {p.pickedOptions ? (
-              <div className="-mx-3 -mb-2 pt-3">
-                <OptionButtons selected={p.pickedOptions} onToggle={p.onToggleOption} />
-              </div>
-            ) : (
-              <div
-                className={`-mx-2 mt-3 flex flex-col justify-center ${valueMinHeight(p.questionKey)}`}
-                data-testid="intake-talk-card-value"
-              >
-                {p.value ? (
-                  <p
-                    className={`whitespace-pre-line break-keep font-extrabold tracking-[-0.05em] text-[#284C91] [overflow-wrap:anywhere] ${valueSize(p.value)}`}
-                  >
-                    {p.value}
-                  </p>
-                ) : (
-                  <QuestionExample
-                    questionKey={p.questionKey}
-                    example={p.example}
-                    roomType={p.roomType}
-                    dealType={p.dealType}
-                  />
-                )}
-              </div>
-            )}
-          </div>
+          {p.contact?.needsRole ? (
+            <ContactRoleQuestion contact={p.contact} />
+          ) : (
+            <div
+              className={`${p.error || p.notice ? "mt-3" : "mt-4"} border-y border-[#D3DFEA] ${p.contact ? "pb-[18px] pt-[13px]" : "pb-[26px] pt-[17px]"}`}
+              data-testid={`intake-talk-row-${p.questionKey}`}
+              aria-current="step"
+            >
+              {p.contact?.saved ? (
+                <button
+                  type="button"
+                  onClick={() => p.contact?.saved && p.onSelectChip(p.contact.saved.key)}
+                  data-testid={`intake-talk-row-${p.contact.saved.key}`}
+                  className={`mb-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-[10px] bg-[#EFF4FC] px-3 text-[16px] font-bold tracking-[-0.04em] text-[#284C91] ${FOCUS}`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <RegIcon name="check" className="h-4 w-4" strokeWidth={2.6} />
+                    {p.contact.saved.key === "tenantPhone" ? "임차인" : p.contact.ownerRole}
+                  </span>
+                  <span className="tabular-nums">{p.contact.saved.phone}</span>
+                </button>
+              ) : null}
+              <p className="flex items-center justify-center gap-2.5 text-[24px] font-extrabold leading-8 tracking-[-0.05em] text-[#1D3A5F]">
+                <span className="h-4 w-1 rounded-full bg-[#F04444]" aria-hidden />
+                {itemName}
+              </p>
+              {p.pickedOptions ? (
+                <div className="-mx-3 -mb-2 pt-3">
+                  <OptionButtons selected={p.pickedOptions} onToggle={p.onToggleOption} />
+                </div>
+              ) : (
+                <div
+                  className={`-mx-2 flex flex-col justify-center ${p.contact ? "mt-1 min-h-[36px]" : `mt-3 ${valueMinHeight(p.questionKey)}`}`}
+                  data-testid="intake-talk-card-value"
+                >
+                  {p.value ? (
+                    <p
+                      className={`whitespace-pre-line break-keep font-extrabold tracking-[-0.05em] text-[#284C91] [overflow-wrap:anywhere] ${valueSize(p.value)}`}
+                    >
+                      {p.value}
+                    </p>
+                  ) : (
+                    <QuestionExample
+                      kind={p.kind}
+                      questionKey={p.questionKey}
+                      example={p.example}
+                      roomType={p.roomType}
+                      dealType={p.dealType}
+                    />
+                  )}
+                </div>
+              )}
+              {p.contact?.showSkipHint ? (
+                <p className="mt-1 text-[15px] font-semibold leading-[21px] tracking-[-0.05em] text-[#52647C] max-[345px]:text-[14px]">
+                  번호를 모르면 ‘없음’이라고 말하거나<br />‘다음’을 눌러 주세요.
+                </p>
+              ) : null}
+              {p.contact?.switchTo ? (
+                <button
+                  type="button"
+                  onClick={() => p.contact?.switchTo && p.contact.onPickRole(p.contact.switchTo)}
+                  data-testid="intake-talk-role-switch"
+                  className={`-mb-1 mt-2 inline-flex h-11 items-center justify-center px-7 text-[16px] ${ROLE_BUTTON}`}
+                >
+                  {p.contact.switchTo === "tenantPhone" ? "임차인" : p.contact.ownerRole}으로 변경
+                </button>
+              ) : null}
+            </div>
+          )}
           {p.listening ? (
             <div className="pt-4" role="status">
               <TalkWave talking={p.live.trim().length > 0} />
-              <p className="mt-2.5 text-[20px] font-semibold leading-7 tracking-[-0.05em] text-[#24364F]">듣는 중…</p>
+              <p className="mt-2.5 text-[20px] font-semibold leading-7 tracking-[-0.05em] text-[#24364F]">{p.listeningText || "듣는 중…"}</p>
             </div>
           ) : !p.reviewReady && !showManual && !showMemoEmpty ? (
             <p

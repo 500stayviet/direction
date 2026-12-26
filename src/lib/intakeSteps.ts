@@ -248,6 +248,12 @@ const USABLE_AREA_LINE: IntakeStepLine = {
   example: "25 또는 25평",
 };
 
+const MAINTENANCE_LINE: IntakeStepLine = {
+  key: "maintenance",
+  name: "관리비",
+  example: "15만원 또는 관리비 없음",
+};
+
 function talkNotesExample(
   kind: IntakeKind,
   roomType?: string | null,
@@ -285,6 +291,7 @@ export function talkInsuranceDepositOf(
 /**
  * 신규 등록 대화 전용 가이드 옵션.
  * `keepSaleTenant`: 매매에서도 임차인(두 번째 선택 연락처) 질문을 유지한다. 구형 가이드는 매매 임차인을 생략한다.
+ * `splitConditions`: 묶어 받던 값을 한 질문씩 나눈다 — 대출·보증보험·주차, 그리고 전세·월세 매물의 관리비(금액 바로 뒤).
  */
 export type TalkGuideOptions = { keepSaleTenant?: boolean; splitConditions?: boolean; conditionDeposit?: number };
 
@@ -372,6 +379,12 @@ export function talkGuideSteps(
       lines.push({ ...line, example: "매매" });
     } else {
       lines.push(line);
+    }
+    if (
+      line.key === "money" && kind === "property" && guideOpts?.splitConditions &&
+      needsMaintenanceFee(forcedDeal, roomType)
+    ) {
+      lines.push(MAINTENANCE_LINE);
     }
     if (line.key === "roomType") {
       if (talkNeedsRoomBathStep(roomType)) {
@@ -581,7 +594,7 @@ function isConditionKey(key: IntakeStepKey): key is keyof typeof CONDITION_LABEL
 }
 
 export function talkStepUsesStandaloneAnswer(key: IntakeStepKey): boolean {
-  return key === "usableArea" || isConditionKey(key) || key === "elevator" || key === "options";
+  return key === "usableArea" || key === "maintenance" || isConditionKey(key) || key === "elevator" || key === "options";
 }
 
 /** 단독 답 앞의 맞장구(네·예·응)는 값이 아니므로 뗀다 */
@@ -1619,11 +1632,18 @@ export type IntakeStepChainResult = {
 const BARE_AREA_MAX_PYEONG = 1000;
 /** 현재 평형 질문에 한해 음성 전사의 정수·소수·한글 수사를 평으로 읽는다. */
 function parseBareAreaNumber(text: string): number | undefined {
-  const cleaned = text.normalize("NFKC").trim()
-    .replace(/[.,!?。！？]+$/g, "")
-    .replace(/(?:평형|평)?\s*요$/, "")
-    .replace(/\s*(?:평형|평)$/, "")
-    .trim();
+  const n = parseBareNumber(
+    text.normalize("NFKC").trim()
+      .replace(/[.,!?。！？]+$/g, "")
+      .replace(/(?:평형|평)?\s*요$/, "")
+      .replace(/\s*(?:평형|평)$/, "")
+      .trim()
+  );
+  return n === undefined || n > BARE_AREA_MAX_PYEONG ? undefined : n;
+}
+
+/** 정수·소수·한글 수사로만 된 양수 */
+function parseBareNumber(cleaned: string): number | undefined {
   let n: number;
   if (/^\d+(?:\.\d+)?$/.test(cleaned)) {
     n = Number(cleaned);
@@ -1651,8 +1671,40 @@ function parseBareAreaNumber(text: string): number | undefined {
       n = (tens[native[1]] ?? 0) + (ones[native[2]] ?? 0);
     }
   }
-  if (!Number.isFinite(n) || n <= 0 || n > BARE_AREA_MAX_PYEONG) return undefined;
+  if (!Number.isFinite(n) || n <= 0) return undefined;
   return n;
+}
+
+/**
+ * 관리비 답을 만원 단위로 읽는다(`없음`은 0). 직접 입력과 같이 만원 단위 정수로 맞춘다.
+ * `standalone`이 아니면 `관리비`라고 말한 부분만 받는다.
+ */
+export function parseTalkMaintenanceFee(text: string, standalone = true): number | undefined {
+  const at = text.lastIndexOf("관리비");
+  if (at < 0 && !standalone) return undefined;
+  const answer = (at < 0 ? text : text.slice(at + 3))
+    .normalize("NFKC")
+    .replace(/[\s,.!?。！？](?!\d)|,|\s/g, "")
+    .replace(/^(?:은|는|이|가|도)/, "")
+    .replace(STANDALONE_ACK, "")
+    .replace(/^(?:(?:한달에?|매달|매월|월|약|대략)(?=.))+/, "");
+  if (/^(?:없|안(?:내|받|나)|무료|공짜|무$|0(?:만?원)?(?:이?요|입니다)?$|영원)/.test(answer)) return 0;
+  const m = answer.match(/^([\d.]+|[일이삼사오육륙칠팔구십백]+)?(만)?(?:([\d]|[일이삼사오육륙칠팔구])?천)?(원)?/);
+  if (!m?.[0] || (!m[1] && !m[2])) return undefined;
+  // 붙어 온 뒷말이 다른 값(예: 억)이면 관리비로 보지 않는다
+  if (/^(?:\d|억|월|일|호|층|평|개|대|번|동)/.test(answer.slice(m[0].length))) return undefined;
+  let fee = m[1] ? parseBareNumber(m[1]) : 1;
+  if (fee === undefined) return undefined;
+  if (m[2]) {
+    if (m[0].includes("천")) fee += (m[3] ? (parseBareNumber(m[3]) ?? 0) : 1) / 10;
+  } else if (m[0].includes("천")) {
+    return undefined;
+  } else if (m[4] || fee >= 10000) {
+    // `150000원`처럼 원 단위로 들어온 경우. `15원`은 만원을 빠뜨린 말로 본다
+    if (fee >= 1000) fee /= 10000;
+  }
+  fee = Math.round(fee);
+  return fee >= 1 && fee <= 999 ? fee : undefined;
 }
 
 export function parseIntakeStepChain(
@@ -1817,6 +1869,18 @@ export function parseIntakeStepChain(
       break;
     }
 
+    if (key === "money" && guide[index + 1]?.key === "maintenance") {
+      // 관리비를 따로 묻는 화면: 금액과 함께 말한 관리비는 관리비 질문의 답으로 옮긴다
+      const spoken = parsed.partial.maintenanceFee;
+      const fee = parseTalkMaintenanceFee(normalizeTalkStep(text, "maintenance"), false) ?? (spoken || undefined);
+      delete parsed.partial.maintenanceFee;
+      parsed.display = stepDisplay({ ...prior, ...parsed.partial, maintenanceFee: undefined }, kind, key);
+      if (fee !== undefined) {
+        const row = maintenanceOutcome(fee);
+        commits.push({ key: "maintenance", partial: row.partial, display: row.display });
+        steps.maintenance = row.partial;
+      }
+    }
     commits.push({
       key,
       partial: parsed.partial,
@@ -1873,6 +1937,14 @@ export function parseIntakeStepChain(
   }
 
   return { commits, nextIndex: index, leftover: text.trim() };
+}
+
+function maintenanceOutcome(fee: number): IntakeStepParseOutcome {
+  return {
+    ok: true,
+    partial: { maintenanceFee: fee, options: [] },
+    display: fee > 0 ? `관리비 ${fee}만원` : "관리비 없음",
+  };
 }
 
 export function parseIntakeStep(
@@ -1958,6 +2030,11 @@ export function parseIntakeStep(
       partial: { [step]: value },
       display: label + " " + formatTalkFlagLabel(value, kind),
     };
+  }
+
+  if (step === "maintenance") {
+    const fee = parseTalkMaintenanceFee(text, opts?.standaloneAnswer !== false);
+    return fee === undefined ? { ok: false, partial: {}, display: "" } : maintenanceOutcome(fee);
   }
 
   if (step === "elevator") {

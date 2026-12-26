@@ -30,6 +30,7 @@ export type IntakeGuideKey =
   | "location"
   | "restAddress"
   | "money"
+  | "maintenance"
   | "dates"
   | "flags"
   | "loan"

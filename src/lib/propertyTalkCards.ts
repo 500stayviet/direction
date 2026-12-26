@@ -59,6 +59,7 @@ const VOICE_KEY_CARD: Partial<Record<IntakeStepKey, PropertyTalkCardId>> = {
   landArea: "type",
   usableArea: "type",
   money: "money",
+  maintenance: "money",
   location: "address",
   restAddress: "address",
   dates: "moveIn",
@@ -207,6 +208,8 @@ export function propertyTalkExample(
       return "에어컨, 세탁기 또는 옵션 없음";
     case "money":
       return deal === "월세" || !deal ? "보증금 3000 · 월세 50" : moneyStepExample(deal);
+    case "maintenance":
+      return "15만원 또는 관리비 없음";
     case "location":
       return "강동구 성내동 111-1";
     case "restAddress":
